@@ -141,6 +141,50 @@ function prisilniKonec(otrok, platforma, zazeni = execFile, dnevnik = (v) => con
   }
 }
 
+/**
+ * 0.2.44 Z3: sesutje streznika ne sme zapreti cele Line (telefon, Global Link in SIP so odvisni od lupine). Do NAJVEC sesutij v oknu
+ * deset minut se streznik zazene znova z narascajocim zamikom; potem lastnik dobi obvestilo, lupina ostane v pladnju.
+ */
+function odlocitevPonovnegaZagona(sesutja, zdaj, najvec = 3, okno = 10 * 60_000) {
+  const zadnja = sesutja.filter((t) => zdaj - t <= okno);
+  if (zadnja.length > najvec) return { ponovi: false, zamikMs: 0 };
+  return { ponovi: true, zamikMs: [2000, 5000, 15000][Math.min(zadnja.length, 3) - 1] ?? 15000 };
+}
+
+/** Skrivnosti iz vrstice stderr strezniku: Bearer/Basic zetoni, sk-/ghp_/xox kljuci, dolgi hex nizi in base64 podobni nizi. */
+function zakrijVrstico(v) {
+  return String(v)
+    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, "$1 [skrito]")
+    .replace(/\b(sk|pk|rk)-[A-Za-z0-9_-]{16,}/g, "[skrito]")
+    .replace(/\b(ghp|gho|ghs|github_pat|xox[abprs])[_-][A-Za-z0-9_-]{16,}/g, "[skrito]")
+    .replace(/\b[0-9a-fA-F]{32,}\b/g, "[skrito]")
+    .replace(/\b[A-Za-z0-9+/_-]{40,}={0,2}(?![A-Za-z0-9])/g, "[skrito]");
+}
+
+/** Dnevnik napak strezniku (stderr): <mapa>/streznik-napake.log, 0600, ob prekoracitvi najvecB se preimenuje v .log.1 (ena rezerva). */
+function dnevnikStreznika(mapa, najvecB = 512 * 1024) {
+  const pot = path.join(mapa, "streznik-napake.log");
+  let velikost = 0;
+  try { velikost = fs.statSync(pot).size; } catch { /* ni datoteke */ }
+  return {
+    pisi(kos) {
+      const vrstice = String(kos).split("\n");
+      const besedilo = vrstice.map((v, i) => (i === vrstice.length - 1 && v === "" ? "" : zakrijVrstico(v) + (i < vrstice.length - 1 ? "\n" : ""))).join("");
+      if (!besedilo) return;
+      try {
+        if (velikost + Buffer.byteLength(besedilo) > najvecB) {
+          fs.renameSync(pot, `${pot}.1`);
+          velikost = 0;
+        }
+      } catch { /* ni kaj vrteti */ }
+      try {
+        fs.appendFileSync(pot, besedilo, { mode: 0o600 });
+        velikost += Buffer.byteLength(besedilo);
+      } catch { /* dnevnik ni pogoj za delovanje */ }
+    },
+  };
+}
+
 /** Najkrajsi zeton za --koncaj (lupina ustvari 24 bajtov = 48 znakov hex). */
 const NAJKRAJSI_ZETON_KONCAJ = 32;
 
@@ -260,4 +304,4 @@ async function stalnaVrata(mapa) {
   return vrata;
 }
 
-module.exports = { prostaVrata, stalnaVrata, APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO };
+module.exports = { odlocitevPonovnegaZagona, zakrijVrstico, dnevnikStreznika, prostaVrata, stalnaVrata, APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO };

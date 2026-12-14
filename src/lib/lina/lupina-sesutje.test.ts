@@ -1,0 +1,57 @@
+/**
+ * Lina 0.2.44 Z3: sesutje streznika ne zapre cele Line (telefon, Global Link, SIP): stderr gre v dnevnik v mapi podatkov (vrtenje,
+ * brez skrivnosti), do 3 samodejnih ponovnih zagonov z zamikom, nato obvestilo (ne modalno okno) in ostane v pladnju.
+ */
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+
+type Odlocitev = { ponovi: boolean; zamikMs: number };
+const P = createRequire(import.meta.url)("../../../lupina/pomocniki.js") as {
+  odlocitevPonovnegaZagona: (sesutja: number[], zdaj: number) => Odlocitev;
+  zakrijVrstico: (v: string) => string;
+  dnevnikStreznika: (mapa: string, najvecB?: number) => { pisi: (b: Buffer | string) => void };
+};
+
+test("Z3: prva tri sesutja v desetih minutah se ponovno zazenejo z narascajocim zamikom, cetrto ne", () => {
+  const t0 = 1_000_000;
+  const a = P.odlocitevPonovnegaZagona([t0], t0);
+  const b = P.odlocitevPonovnegaZagona([t0, t0 + 5_000], t0 + 5_000);
+  const c = P.odlocitevPonovnegaZagona([t0, t0 + 5_000, t0 + 20_000], t0 + 20_000);
+  const d = P.odlocitevPonovnegaZagona([t0, t0 + 5_000, t0 + 20_000, t0 + 40_000], t0 + 40_000);
+  assert.deepEqual([a.ponovi, b.ponovi, c.ponovi, d.ponovi], [true, true, true, false]);
+  assert.ok(a.zamikMs > 0 && b.zamikMs > a.zamikMs && c.zamikMs > b.zamikMs);
+});
+
+test("Z3: stara sesutja (izven okna) se ne stejejo", () => {
+  const t0 = 1_000_000;
+  const dolgo = 11 * 60_000;
+  const o = P.odlocitevPonovnegaZagona([t0, t0 + 1000, t0 + 2000, t0 + dolgo], t0 + dolgo);
+  assert.equal(o.ponovi, true);
+});
+
+test("Z3: skrivnosti v stderr se zakrijejo", () => {
+  const v = P.zakrijVrstico("napaka Bearer abcdefghijklmnop1234567890 sk-abcdefghijklmnopqrstuv0123 x=0123456789abcdef0123456789abcdef0123456789abcdef");
+  assert.ok(!/abcdefghijklmnop1234567890|sk-abcdefghijklmnopqrstuv0123|0123456789abcdef0123456789abcdef/.test(v), v);
+  assert.match(P.zakrijVrstico("navadna napaka v modulu"), /navadna napaka v modulu/);
+});
+
+test("Z3: dnevnik streznika pise v datoteko 0600 v mapi podatkov in se vrti", async () => {
+  const mapa = await mkdtemp(path.join(tmpdir(), "lina-dn-"));
+  try {
+    const d = P.dnevnikStreznika(mapa, 200);
+    d.pisi("prva Bearer abcdefghijklmnop1234567890\n");
+    for (let i = 0; i < 20; i++) d.pisi(`vrstica ${i} ${"x".repeat(30)}\n`);
+    const imena = (await readdir(mapa)).filter((i) => i.startsWith("streznik-napake"));
+    assert.ok(imena.includes("streznik-napake.log") && imena.includes("streznik-napake.log.1"), imena.join(","));
+    assert.equal((await stat(path.join(mapa, "streznik-napake.log"))).mode & 0o777, 0o600);
+    assert.ok((await stat(path.join(mapa, "streznik-napake.log"))).size <= 400);
+    const vse = (await readFile(path.join(mapa, "streznik-napake.log"), "utf8")) + (await readFile(path.join(mapa, "streznik-napake.log.1"), "utf8"));
+    assert.ok(!/abcdefghijklmnop1234567890/.test(vse));
+  } finally {
+    await rm(mapa, { recursive: true, force: true });
+  }
+});

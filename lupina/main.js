@@ -1,13 +1,13 @@
 // Lupina programa Lina (Electron): zazene lokalni streznik, odpre okno, tece v ozadju (ikona v pladnju).
 // Streznik poslusa samo 127.0.0.1; zeton lupine je nakljucen ob vsakem zagonu in ne zapusti procesa.
-const { app, BrowserWindow, Tray, Menu, nativeImage, shell, dialog, session, screen } = require("electron");
+const { app, BrowserWindow, Tray, Menu, nativeImage, shell, dialog, session, screen, Notification } = require("electron");
 const { spawn } = require("child_process");
 const crypto = require("crypto");
 const http = require("http");
 const net = require("net");
 const path = require("path");
 const fs = require("fs");
-const { stalnaVrata, APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO } = require("./pomocniki");
+const { odlocitevPonovnegaZagona, dnevnikStreznika, stalnaVrata, APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO } = require("./pomocniki");
 
 const NAMESTITEV = app.isPackaged ? path.join(process.resourcesPath, "lina") : path.join(__dirname, "..");
 const IKONA = path.join(__dirname, "ikona.png");
@@ -17,6 +17,9 @@ let pladenj = null;
 let koncujem = false;
 let naslov = "";
 let mapaPodatkovLupine = "";
+let dnevnikNapak = null;
+const casiSesutij = [];
+let ponovniZagonTece = false;
 // Zeton lupine (nakljucen ob zagonu): streznik ga dobi v okolju, okno ga posilja samo strezniku (naloga 9, V6).
 const zetonLupine = crypto.randomBytes(24).toString("hex");
 // Zeton za »--koncaj« (naloga 9, V10): streznik ga da samo skripti posodobitve. Ni meja proti procesu istega uporabnika (meja je geslo).
@@ -88,21 +91,55 @@ async function zazeniStreznik() {
       LINA_KONCAJ_ZETON: zetonKoncaja,
     },
     // kanal IPC: ustavitev s pospravljanjem tudi na Windows (tam je SIGTERM trd konec); streznik konca tudi, ce lupina umre
-    stdio: ["ignore", "ignore", "ignore", "ipc"],
+    // stderr gre v dnevnik v mapi podatkov (Z3 0.2.44: sesutje ni vec brez sledi)
+    stdio: ["ignore", "ignore", "pipe", "ipc"],
   });
+  dnevnikNapak ??= dnevnikStreznika(podatki);
+  strez.stderr.on("data", (kos) => dnevnikNapak.pisi(kos));
   strez.on("exit", (koda, signal) => {
     strez = null;
     if (koncujem) return;
     // naloga 87 (R4-14): sesutje streznika ni vec tiho (stdio je ignore, dnevnika ni) - lastnik vidi kodo izhoda
     // SIGTERM/SIGINT/SIGHUP (odjava, zaustavitev) in cist izhod 0 nista sesutje; SIGKILL (OOM), SIGSEGV, SIGABRT in koda != 0 sta
     const sesutje = signal ? !["SIGTERM", "SIGINT", "SIGHUP"].includes(signal) : koda !== 0;
-    if (naslov && app.isReady() && sesutje) dialog.showErrorBox("Lina", `Strežnik Line se je nepričakovano ustavil (koda ${koda ?? signal ?? "?"}). Lina se bo zaprla; odprite jo znova.`);
-    app.quit();
+    if (!sesutje) { app.quit(); return; }
+    // Z3 0.2.44: sesutje ne zapre cele Line (telefon, Global Link in SIP so odvisni od lupine): do 3 samodejnih zagonov z zamikom,
+    // nato obvestilo (ne modalno okno); lupina ostane v pladnju. Stari streznik je ze mrtev (exit), zato je se vedno en sam (pravilo 8a).
+    dnevnikNapak?.pisi(`lupina: streznik se je sesul (koda ${koda ?? signal ?? "?"})\n`);
+    casiSesutij.push(Date.now());
+    const o = odlocitevPonovnegaZagona(casiSesutij, Date.now());
+    if (!naslov || !app.isReady()) { app.quit(); return; }
+    if (!o.ponovi) {
+      obvesti("Lina", "Strežnik Line se je večkrat ustavil in se ne zažene. Odprite meni v pladnju in izberite »Znova zaženi strežnik«.");
+      return;
+    }
+    obvesti("Lina", "Strežnik Line se je ustavil; zaganjam ga znova.");
+    setTimeout(() => ponovnoZazeniStreznik(), o.zamikMs);
   });
   await pocakajStreznik(vrata);
   // naloga 87 (R4-4): odgovoril je moral nas otrok - vrata ne sme drzati drug uporabnik, otrok mora biti ziv
   if (tujPoslusalec(vrata) || !jeZiv(strez)) throw new Error("vrata strežnika je zasedel drug program");
   naslov = `http://127.0.0.1:${vrata}`;
+}
+
+function obvesti(naslovObvestila, besedilo) {
+  try { if (Notification.isSupported()) new Notification({ title: naslovObvestila, body: besedilo }).show(); else console.error(`${naslovObvestila}: ${besedilo}`); } catch { /* brez obvestila */ }
+}
+
+async function ponovnoZazeniStreznik() {
+  if (koncujem || ponovniZagonTece || jeZiv(strez)) return;
+  ponovniZagonTece = true;
+  try {
+    await zazeniStreznik();
+    if (okno && !okno.isDestroyed()) okno.loadURL(naslov);
+  } catch (e) {
+    dnevnikNapak?.pisi(`lupina: ponovni zagon ni uspel: ${e.message}\n`);
+    const o = odlocitevPonovnegaZagona((casiSesutij.push(Date.now()), casiSesutij), Date.now());
+    if (o.ponovi && !koncujem) setTimeout(() => ponovnoZazeniStreznik(), o.zamikMs);
+    else obvesti("Lina", "Strežnika Line ni bilo mogoče znova zagnati. Izberite »Znova zaženi strežnik« v pladnju.");
+  } finally {
+    ponovniZagonTece = false;
+  }
 }
 
 function pokazi() {
@@ -195,6 +232,7 @@ function ustvariPladenj() {
   pladenj.setToolTip("Lina");
   pladenj.setContextMenu(Menu.buildFromTemplate([
     { label: "Odpri Lino", click: pokazi },
+    { label: "Znova zaženi strežnik", click: () => { casiSesutij.length = 0; ponovnoZazeniStreznik(); } },
     { label: "Končaj (Lina ne bo več sprejemala klicev)", click: () => app.quit() },
   ]));
   pladenj.on("click", pokazi);
