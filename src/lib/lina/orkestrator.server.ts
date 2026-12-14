@@ -361,7 +361,7 @@ export async function preberiNastavitveOrkestratorja(dir?: string): Promise<Nast
 }
 
 export async function nastaviMozganeProgramiranja(
-  mozgani: "gemini" | "vertex" | "openrouter" | "omniroute" | "nvidia" | "openai" | "grok",
+  mozgani: "gemini" | "vertex" | "openrouter" | "omniroute" | "nvidia" | "openai" | "grok" | "custom",
   dir?: string,
 ): Promise<void> {
   const root = resolveDataDir(dir);
@@ -373,7 +373,8 @@ export async function nastaviMozganeProgramiranja(
 
 // --- privzete odvisnosti --------------------------------------------------------------------------------------------
 
-export const DOVOLJENI_MOZGANI_PROGRAMIRANJA = new Set(["gemini", "vertex", "openrouter", "omniroute", "nvidia", "openai", "grok"]);
+// S7 (c), lastnik 14. 12. 2026: lasten strežnik (custom) je dovoljen, sicer zasebno pravilo ustavi nalogo po prvem branju datoteke
+export const DOVOLJENI_MOZGANI_PROGRAMIRANJA = new Set(["gemini", "vertex", "openrouter", "omniroute", "nvidia", "openai", "grok", "custom"]);
 
 /** NALOGA-57: naloga, za katero je klic (prednost naucenih mozganov) in povratni klic z mozgani, ki so odgovorili (ponudnik|model). */
 type UcenjeKlica = { naloga: string; tip: string; naMozgane: (id: string) => void };
@@ -407,7 +408,7 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicMo
     // Brez izrecne izbire za programiranje: najmocnejsi dovoljeni po zahtevnosti (zahtevno), brezplacni nikoli; nadomestek samo v prvem obratu.
     if (!izbrani) {
       if (pripet) return callProviderZOrodji(pripet, zakrito, orodja, { ...moznosti, vsebinaKlica: false });
-      const nacrt0 = await nacrtMozganov(dir, { besedilo: "", vrsta: "orodja" }, { dovoljeni: DOVOLJENI_MOZGANI_PROGRAMIRANJA, zaupno: true }).catch(() => null);
+      const nacrt0 = await nacrtMozganov(dir, { besedilo: "", vrsta: "orodja" }, { dovoljeni: DOVOLJENI_MOZGANI_PROGRAMIRANJA, zaupno: true, zasebno: true }).catch(() => null);
       // model, ki orodij ne podpira (openaiBrezOrodij), bi nalogo koncal, ceprav je na voljo drug ponudnik: v nacrtu ga ni.
       // Ce je bil prvi, ostanejo samo enako mocni ali mocnejsi (nikoli tiho sibkejsi); ce ne ostane nihce, jasna napaka prvega
       // (brez omrezja) namesto stare poti spodaj, ki bi lahko poklicala brezplacen model pogovora.
@@ -498,7 +499,7 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicMo
     if (!brain) {
       return {
         ok: false,
-        sporocilo: "Za programiranje izberite primerne možgane (Gemini, OpenRouter, OmniRoute, NVIDIA, OpenAI ali Grok) v Nastavitvah.",
+        sporocilo: "Za programiranje izberite primerne možgane (Gemini, OpenRouter, OmniRoute, NVIDIA, OpenAI, Grok ali Lasten strežnik) v Nastavitvah.",
         brezOmrezja: true,
       };
     }

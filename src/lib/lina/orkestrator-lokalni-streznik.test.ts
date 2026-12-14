@@ -13,7 +13,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import { setupOwner } from "./auth.server.ts";
-import { saveBrain } from "./keys.server.ts";
+import { writeFile } from "node:fs/promises";
+import { NASTAVITVE_IZBIRE } from "./izbira-mozganov.server.ts";
+import { saveBrain, shraniLastniStreznik } from "./keys.server.ts";
 import type { OrodjeOrkestratorja } from "./orkestrator.ts";
 import { nastaviMozganeProgramiranja, ustvariOrkestrator } from "./orkestrator.server.ts";
 import { pozabiZamenjaveModelov } from "./providers.ts";
@@ -84,8 +86,8 @@ function beri(prebrano: string[]): OrodjeOrkestratorja {
   };
 }
 
-// Lokalni model (Ollama, llama.cpp) za orkestrator gre prek ponudnika »omniroute« (prehod, http samo na 127.0.0.1). »custom« (lasten
-// streznik) je po lastnikovi odlocitvi 21. 11. 2026 samo za pogovor (keys.server.ts): spodnji preizkus to zapise kot stanje, ne kot napako.
+// Lokalni model (Ollama, llama.cpp) za orkestrator gre prek »omniroute« ali, od 14. 12. 2026, prek lastnega streznika (»custom«, glej S7 c
+// spodaj). Za klice tajnice custom ostane zavrnjen (lastnik 21. 11. 2026, keys.server.ts).
 for (const ponudnik of ["omniroute"] as const) {
   describe(`orkestrator proti lazni lokalni strezniku (${ponudnik})`, () => {
     async function pripravi() {
@@ -142,11 +144,72 @@ for (const ponudnik of ["omniroute"] as const) {
   });
 }
 
-describe("lasten streznik (custom) ni mozgan za naloge orkestratorja", () => {
-  it("saveBrain ga kot mozgane za klice in naloge zavrne (lastnik 21. 11. 2026); kdor hoce lokalni model v orkestratorju, uporabi OmniRoute", async () => {
+describe("lasten streznik (custom) ni mozgan za klice", () => {
+  it("saveBrain ga kot mozgane za klice zavrne (lastnik 21. 11. 2026); v orkestratorju je dovoljen od 14. 12. 2026 (S7 c)", async () => {
     const dir = await mkdtemp(path.join(KOREN, "d-"));
     process.env.LINA_DATA = dir;
     const token = await setupOwner("geslo-test-1234", dir);
     await assert.rejects(saveBrain({ provider: "custom", key: "lokalni-izmisljen-kljuc-0001", naslov: osnova, model: "qwen3-lokalni", zaKlice: true } as never, token, dir), /samo za pogovor/);
+  });
+});
+
+// S7 (c), lastnik 14. 12. 2026: ob zasebnem pravilu orkestrator dela z lastnim streznikom; OmniRoute velja za oblak (fail-closed),
+// dokler ni dokazano, da je izbrani model lokalen (mehanizma za dokaz se ni).
+describe("S7 (c): orkestrator ob zasebnem pravilu", () => {
+  async function pravilo(dir: string) {
+    await writeFile(path.join(dir, NASTAVITVE_IZBIRE), JSON.stringify({ samodejno: true, zasebnoLokalno: true, prvi: {} }));
+  }
+  it("lasten streznik: naloga po branju datoteke nadaljuje lokalno in konca", async () => {
+    const dir = await mkdtemp(path.join(KOREN, "d-"));
+    process.env.LINA_DATA = dir;
+    const token = await setupOwner("geslo-test-1234", dir);
+    await shraniLastniStreznik({ naslov: osnova, model: "qwen3-lokalni", key: "lokalni-izmisljen-kljuc-0001" }, token, dir);
+    await pravilo(dir);
+    skript = [klic("beri", `{"pot":"a"}`), besedilo("Koncano: a prebran.")];
+    const prebrano: string[] = [];
+    const o = ustvariOrkestrator(dir, { ...brez, orodja: [beri(prebrano)] });
+    const s = await o.teci((await o.nova({ cilj: "Preberi a." })).id);
+    assert.equal(s.faza, "koncano", `razlog: ${s.razlog}; odgovor: ${s.odgovor}`);
+    assert.deepEqual(prebrano, ["a"]);
+    assert.equal(zahteve.length, 2);
+    assert.ok(zahteve[1]!.sporocila.some((m) => m.role === "tool" && String(m.content).includes("vsebina a")), "izid orodja gre lokalnemu strezniku");
+  });
+  it("lasten streznik in oblacni kljuc: naloga gre samo lokalno, 0 zahtevkov v oblak", async () => {
+    const dir = await mkdtemp(path.join(KOREN, "d-"));
+    process.env.LINA_DATA = dir;
+    const token = await setupOwner("geslo-test-1234", dir);
+    await saveBrain({ provider: "gemini", model: "gemini-3-pro", key: "AIzaIzmisljenKljucGemini0057" }, token, dir);
+    await shraniLastniStreznik({ naslov: osnova, model: "qwen3-lokalni", key: "lokalni-izmisljen-kljuc-0001" }, token, dir);
+    await pravilo(dir);
+    const pravi = globalThis.fetch;
+    const oblak: string[] = [];
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const u = new URL(String(url instanceof Request ? url.url : url));
+      if (u.hostname === "127.0.0.1") return pravi(url, init);
+      oblak.push(u.hostname);
+      return Response.json({ candidates: [{ content: { parts: [{ functionCall: { name: "beri", args: { pot: "a" } } }] }, finishReason: "STOP" }] });
+    }) as typeof fetch;
+    try {
+      skript = [klic("beri", `{"pot":"a"}`), besedilo("Koncano: a prebran.")];
+      const o = ustvariOrkestrator(dir, { ...brez, orodja: [beri([])] });
+      const s = await o.teci((await o.nova({ cilj: "Preberi a." })).id);
+      assert.deepEqual(oblak, []);
+      assert.equal(s.faza, "koncano", `razlog: ${s.razlog}; odgovor: ${s.odgovor}`);
+    } finally {
+      globalThis.fetch = pravi;
+    }
+  });
+  it("OmniRoute (tudi na 127.0.0.1) velja za oblak: po branju datoteke ni nobenega klica vec", async () => {
+    const dir = await mkdtemp(path.join(KOREN, "d-"));
+    process.env.LINA_DATA = dir;
+    const token = await setupOwner("geslo-test-1234", dir);
+    await saveBrain({ provider: "omniroute", key: "lokalni-izmisljen-kljuc-0001", naslov: osnova, model: "qwen3-lokalni", zaKlice: true } as never, token, dir);
+    await nastaviMozganeProgramiranja("omniroute", dir);
+    await pravilo(dir);
+    skript = [klic("beri", `{"pot":"a"}`), besedilo("Koncano.")];
+    const o = ustvariOrkestrator(dir, { ...brez, orodja: [beri([])] });
+    const s = await o.teci((await o.nova({ cilj: "Preberi a." })).id);
+    assert.notEqual(s.faza, "koncano");
+    assert.equal(zahteve.length, 1, "vsebina datoteke ne gre prek OmniRoute");
   });
 });

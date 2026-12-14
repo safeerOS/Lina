@@ -172,6 +172,7 @@ export function NacrtStikalo({ id }: { id: string }) {
           <option value="nvidia">NVIDIA</option>
           <option value="openai">OpenAI</option>
           <option value="grok">Grok (xAI)</option>
+          <option value="custom">{t("orkMozganiLasten")}</option>
         </select>
       </div>
     </Razdelek>
