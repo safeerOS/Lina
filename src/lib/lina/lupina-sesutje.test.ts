@@ -248,3 +248,10 @@ test("Grok 0.2.45 #4: vrednost v narekovajih, daljsa od 512 znakov, se zakrije c
   const v = P.zakrijVrstico('password="' + "ab ".repeat(257) + '"');
   assert.doesNotMatch(v, /ab ab/, v.slice(0, 80));
 });
+
+test("Pregled delte: nezakljucen narekovaj za imenom skrivnosti zakrije vse do konca vrstice", () => {
+  const v = P.zakrijVrstico('password="my secret phrase');
+  assert.doesNotMatch(v, /secret|phrase/, v);
+  assert.doesNotMatch(P.zakrijVrstico("token='abc def"), /def/);
+  assert.match(P.zakrijVrstico('user="ana" ok'), /ana/);
+});

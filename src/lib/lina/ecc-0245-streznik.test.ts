@@ -53,7 +53,7 @@ describe("ECC 0.2.45 strežnik", () => {
       await cakajNa(() => stanjeVprasanjZaRoot(root).vprasanja.some((x) => x.naloga === n.id && x.stanje === "caka" && x.id !== v1.id) || izvedeno.length >= 3);
       assert.deepEqual(izvedeno, ["orca:y", "beri"], `ponovljen »y« je stekel brez vprasanja: ${izvedeno.join(",")}`);
     });
-    assert.equal(kljucEnojneOrce({ dejanje: "poslji", terminal: "T", besedilo: "npm run test:unit" }), kljucEnojneOrce({ dejanje: "poslji", terminal: "T", besedilo: "npm run test:unit" }));
+    assert.equal(kljucEnojneOrce({ dejanje: "poslji", terminal: "T", besedilo: "npm run test:unit -- --ci" }), kljucEnojneOrce({ dejanje: "poslji", terminal: "T", besedilo: "npm run test:unit -- --ci" }));
   });
 
   it("R6: Ustavi med predogledom (adb visi) konca hitro, vprasanje se ne zastavi", async () => {
@@ -134,5 +134,17 @@ describe("Grok 0.2.45 #3", () => {
     for (const b of ["ja", "Ja", "oui", "si", "sì", "nein", "sure", "yep", "okay", "all", "always", "q", "y", "", "1", "tak", "ano", "sim", "да", "はい", "yes!", "y.", "yes please", "1000", "jawohl", "y/n", "continue", "proceed", "accept", "allow", "ls", "npm test"]) {
       assert.notEqual(kljucEnojneOrce({ dejanje: "poslji", terminal: "T", besedilo: b }), kljucEnojneOrce({ dejanje: "poslji", terminal: "T", besedilo: b }), b);
     }
+  });
+});
+
+describe("Pregled delte b9acd1d3", () => {
+  it("nevidni in krmilni znaki ne podaljsajo kratkega odgovora (ZWSP, vec vrstic y)", () => {
+    for (const b of ["y" + "​".repeat(15), "y\ny\ny\ny\ny\ny\ny\ny\ny", "y" + "\u0007".repeat(20)]) {
+      assert.notEqual(kljucEnojneOrce({ dejanje: "poslji", terminal: "T", besedilo: b }), kljucEnojneOrce({ dejanje: "poslji", terminal: "T", besedilo: b }), JSON.stringify(b));
+    }
+    assert.equal(kljucEnojneOrce({ dejanje: "poslji", terminal: "T", besedilo: "npm run build:all -- --ci" }), kljucEnojneOrce({ dejanje: "poslji", terminal: "T", besedilo: "npm run build:all -- --ci" }));
+  });
+  it("enkratni kljuci kratkih odgovorov se ne shranijo v potrjeniKljuci (ne izrinejo pravih)", () => {
+    assert.match(vir("./orkestrator.server.ts"), /if \(kljucKlica && !kljucKlica\.startsWith\('\["poslji-kratko"'\)\) s\.potrjeniKljuci/);
   });
 });
