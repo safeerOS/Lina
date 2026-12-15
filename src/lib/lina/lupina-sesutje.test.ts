@@ -111,10 +111,26 @@ test("Z2: lupina ob sporocilu streznika drzi in sprosca powerSaveBlocker, sprost
 test("ECC #10: neuspel ponovni zagon ubije obstalega otroka; oznaka velja samo za tega otroka, star izhod ne prepise novega", () => {
   const main = readFileSync(new URL("../../../lupina/main.js", import.meta.url), "utf8");
   const ulov = main.slice(main.indexOf("async function ponovnoZazeniStreznik"), main.indexOf("function pokazi()"));
-  assert.match(ulov, /catch \(e\)[\s\S]*if \(jeZiv\(strez\)\)[\s\S]*prisilniKonec\(strez, process\.platform\)/, "catch ne ubije obstalega otroka");
+  assert.match(ulov, /catch \(e\)[\s\S]*if \(jeZiv\(strez\)\)[\s\S]*prisilniKonec\((?:strez|ubit), process\.platform\)/, "catch ne ubije obstalega otroka");
   // globalna oznaka bi ostala nastavljena, ce uboj ne uspe, in pogoltnila naslednje pravo sesutje
   assert.doesNotMatch(main, /let ubijamNeuspelega/);
   const izhod = main.slice(main.indexOf('.on("exit"'), main.indexOf("await pocakajStreznik"));
   assert.match(izhod, /if \(strez !== ta\) return;/, "izhod starega otroka ne sme ponastaviti novega");
   assert.match(izhod, /if \(ubiti\.has\(ta\)\) return;/, "namerni uboj ni novo sesutje");
+});
+
+test("pregled delte 2: vse sheme Authorization, dolga imena, cookie=, geslo z / v URL; brez laznih zadetkov", () => {
+  const vhodi = ["Authorization: Negotiate YIIabc123secret", "authorization: AWS4-HMAC-SHA256 Credential=xyzsecret", "Authorization: Bearer: abcsecret", `${"A".repeat(41)}_TOKEN=abc123secret`, "cookie=abcsecret", "http://u:p/wsecret@host/x"];
+  for (const t of vhodi) assert.doesNotMatch(P.zakrijVrstico(t), /secret/, t);
+  for (const t of ["tests pass: 5 ok", "http://h:80/x?e=a@b", "monkey: banana", "hotkey=ctrl"]) assert.equal(P.zakrijVrstico(t), t);
+  for (const v of ["Authorization: " + "a ".repeat(50000), "_TOKEN".repeat(20000) + "=", "http://u:" + "/".repeat(100000)]) {
+    const t = performance.now(); P.zakrijVrstico(v);
+    assert.ok(performance.now() - t < 300, `${v.slice(0, 12)}: ${Math.round(performance.now() - t)} ms`);
+  }
+});
+
+test("pregled delte 2 (S3): neuspel uboj ne pusti otroka za vedno oznacenega; lastnik izve", () => {
+  const main = readFileSync(new URL("../../../lupina/main.js", import.meta.url), "utf8");
+  const ulov = main.slice(main.indexOf("async function ponovnoZazeniStreznik"), main.indexOf("function pokazi()"));
+  assert.match(ulov, /setTimeout\(\(\) => \{ if \(jeZiv\(ubit\)\) \{ ubiti\.delete\(ubit\); obvesti\(/, "po neuspelem uboju oznaka ostane");
 });

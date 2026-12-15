@@ -161,7 +161,13 @@ async function ponovnoZazeniStreznik() {
   } catch (e) {
     dnevnikNapak?.pisi(`lupina: ponovni zagon ni uspel: ${e.message}\n`);
     // ECC #10: otrok, ki se ni oglasil ali vrat ni dobil, ostane ziv in bi zaklenil vse nadaljnje poskuse (jeZiv)
-    if (jeZiv(strez)) { ubiti.add(strez); prisilniKonec(strez, process.platform); }
+    if (jeZiv(strez)) {
+      const ubit = strez;
+      ubiti.add(ubit);
+      prisilniKonec(ubit, process.platform);
+      // uboj lahko ne uspe (taskkill): oznaka ne sme pogoltniti poznejsega pravega sesutja, lastnik izve
+      setTimeout(() => { if (jeZiv(ubit)) { ubiti.delete(ubit); obvesti("Lina", "Strežnika Line ni bilo mogoče ustaviti. Zaprite Lino in jo znova odprite."); } }, 8000);
+    }
     // slepi pregled: ce je otrok padel med zagonom, je izhod ze stet in nov zagon ze zamaknjen (brez dvojnega stetja)
     if (zadnjiIzhodMs >= zacetekPoskusa) return;
     const o = odlocitevPonovnegaZagona((casiSesutij.push(Date.now()), casiSesutij), Date.now());
