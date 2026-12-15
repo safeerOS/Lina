@@ -258,6 +258,7 @@ function ustvariOkno() {
     if (d.reason === "clean-exit") return;
     const o = odlocitevPonovnegaZagona((padciIzrisa.push(Date.now()), padciIzrisa), Date.now());
     if (o.ponovi) setTimeout(() => { if (!oknoIzrisa.isDestroyed()) oknoIzrisa.webContents.reload(); }, o.zamikMs);
+    else obvesti("Lina", "Okno Line se ni moglo znova izrisati (premalo pomnilnika?). Zaprite Lino v pladnju in jo znova odprite.");
   });
   okno.on("close", (e) => { clearTimeout(zamik); shraniOkno(); if (!koncujem) { e.preventDefault(); okno.hide(); } }); // Lina ostane v ozadju
   okno.on("closed", () => { okno = null; });
