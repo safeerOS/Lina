@@ -28,7 +28,7 @@ export function StrokeKartica({ razred }: { razred: string }) {
   const [sporocilo, setSporocilo] = useState("");
   const [zaposlen, setZaposlen] = useState(false);
   const [potrdi, setPotrdi] = useState(false);
-  const [nov, setNov] = useState({ izraz: "", razlaga: "" });
+  const [nov, setNov] = useState({ izraz: "", razlaga: "", slisano: "" });
   const en = jezikVmesnika() === "en";
 
   useEffect(() => {
@@ -61,7 +61,7 @@ export function StrokeKartica({ razred }: { razred: string }) {
     try {
       const r = await dodajIzrazStrokeFn({ data: nov });
       setP(r.pogled);
-      if (r.ok) setNov({ izraz: "", razlaga: "" });
+      if (r.ok) setNov({ izraz: "", razlaga: "", slisano: "" });
       else setSporocilo(t2("strZavrnjen"));
     } catch {
       setSporocilo(t2("strNapaka"));
@@ -152,6 +152,10 @@ export function StrokeKartica({ razred }: { razred: string }) {
           <label className="grid gap-0.5">
             <span>{t2("strDodajRazlaga")}</span>
             <input value={nov.razlaga} maxLength={160} onChange={(e) => setNov((x) => ({ ...x, razlaga: e.target.value }))} className="rounded-lg border border-[var(--color-rule)] bg-[var(--color-sheet)] p-1" />
+          </label>
+          <label className="grid gap-0.5">
+            <span>{t2("strDodajSlisano")}</span>
+            <input value={nov.slisano} maxLength={200} placeholder={t2("strDodajSlisanoPrimer")} onChange={(e) => setNov((x) => ({ ...x, slisano: e.target.value }))} className="rounded-lg border border-[var(--color-rule)] bg-[var(--color-sheet)] p-1" />
           </label>
           <button type="submit" disabled={zaposlen || !nov.izraz.trim()} className={gumb}>
             {t2("strDodaj")}

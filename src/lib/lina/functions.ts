@@ -2694,11 +2694,11 @@ export const izbrisiIzrazStrokeFn = createServerFn({ method: "POST" })
   });
 
 export const dodajIzrazStrokeFn = createServerFn({ method: "POST" })
-  .validator((data: { izraz?: unknown; razlaga?: unknown }) => data)
+  .validator((data: { izraz?: unknown; razlaga?: unknown; slisano?: unknown }) => data)
   .handler(async ({ data }) => {
     const { root, m } = await lastnikStrok();
     if (typeof data?.izraz !== "string") throw new Error("Manjka izraz.");
-    const r = await m.dodajIzraz(data.izraz, typeof data.razlaga === "string" ? data.razlaga : "", root);
+    const r = await m.dodajIzraz(data.izraz, typeof data.razlaga === "string" ? data.razlaga : "", root, new Date(), typeof data.slisano === "string" ? data.slisano : "");
     return { ok: r.ok, pogled: await m.pogledStrok(root) };
   });
 

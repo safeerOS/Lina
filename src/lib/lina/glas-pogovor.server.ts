@@ -87,11 +87,16 @@ export async function prepisiZvok(zvokB64: string, mime: string, token: string |
       const obrazec = new FormData();
       obrazec.append("model", "whisper-1");
       obrazec.append("language", "sl");
+      // 0.2.46 osebni slovar: whisper-1 sprejme seznam kljucnih besed kot prompt
+      const strokeOai = await preberiStanjeStrok(root).catch(() => null);
+      const kljucne = strokeOai ? namigiPrepoznave(strokeOai, 40) : [];
+      if (kljucne.length) obrazec.append("prompt", kljucne.join(", ").slice(0, 800));
       obrazec.append("file", new Blob([Buffer.from(zvokB64, "base64")], { type: mime.split(";")[0] }), "govor.webm");
       const odgovor = await httpsFetch("https://api.openai.com/v1/audio/transcriptions", { method: "POST", headers: { authorization: `Bearer ${brain.key}` }, body: obrazec }, 25_000);
       if (!odgovor.ok) return { ok: false, sporocilo: `Ponudnik je zavrnil prepis (${odgovor.status}).` };
       const json = (await odgovor.json()) as { text?: unknown };
-      const besedilo = typeof json.text === "string" ? hideSecret(json.text, brain.key).trim() : "";
+      const surovo = typeof json.text === "string" ? hideSecret(json.text, brain.key).trim() : "";
+      const besedilo = strokeOai ? popraviPrepoznavoIzrazov(strokeOai, surovo) : surovo;
       return besedilo ? { ok: true, besedilo } : { ok: false, sporocilo: "Nisem slišala govora. Poskusite znova." };
     } catch (e) {
       return { ok: false, sporocilo: hideSecret(e instanceof Error ? e.message : "Prepis ni uspel.", brain.key) };
