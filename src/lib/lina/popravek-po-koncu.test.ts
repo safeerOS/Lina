@@ -1,6 +1,6 @@
 // Po koncu naloge: lastnik v isti seji napiše popravek in delo se nadaljuje; mapa naloge se odpre samo iz podpisanega zapisa projekta.
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -30,6 +30,30 @@ async function narejen(podatki: string, delo: string) {
   assert.equal((await preberiProjekt(podatki, p.id))?.faza, "narejeno");
   return p.id;
 }
+
+describe("merilo sprememba: groba ura datotecnega sistema", () => {
+  // CI 15. 12. 2026 (bfd52916): mtime je lahko nekaj ms PRED casom »od« (jedro pise mtime z grobo uro); datoteka, napisana takoj
+  // po odprtju projekta, se ni stela kot sprememba in projekt je ostal »izvajam« (nakljucen padec preizkusa »Ustavi vse«)
+  async function zMtime(odmikMs: number) {
+    return zMapama(async (podatki, delo) => {
+      const p = await odpriProjekt(podatki, "Naredi a.txt", { delovnaMapa: delo, potrdiTakoj: true });
+      const od = Date.parse((p.merila.find((m) => m.vrsta === "sprememba")?.preverjanje as { od?: string } | undefined)?.od ?? "");
+      assert.ok(Number.isFinite(od), "projekt nima merila sprememba z »od«");
+      const a = path.join(delo, "a.txt");
+      await writeFile(a, "a", "utf8");
+      const t = new Date(od + odmikMs);
+      await utimes(a, t, t);
+      await obKoncuDelavca(podatki, { id: "o-0000000000000000", projekt: p.id, odgovor: null }, "x");
+      return (await preberiProjekt(podatki, p.id))?.faza;
+    });
+  }
+  it("datoteka z mtime 5 ms pred »od« (groba ura) je sprememba", async () => {
+    assert.equal(await zMtime(-5), "narejeno");
+  });
+  it("datoteka, spremenjena 10 s pred odprtjem projekta, ni sprememba", async () => {
+    assert.notEqual(await zMtime(-10_000), "narejeno");
+  });
+});
 
 const lokalna = { address: "127.0.0.1", host: "127.0.0.1:8446", origin: "http://127.0.0.1:8446", fetchSite: "same-origin" };
 const jeKoda = (koda: string) => (e: unknown) => e instanceof OrkestratorNapaka && e.koda === koda;

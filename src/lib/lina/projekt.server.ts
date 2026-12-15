@@ -941,7 +941,8 @@ export async function preveriMerilo(
   }
 
   if (prev.vrsta === "sprememba") {
-    const od = Date.parse(prev.od);
+    // jedro pise mtime z grobo uro (nekaj ms za Date.now), FAT/exFAT na 2 s: datoteka tik po odprtju mora steti kot sprememba
+    const od = Date.parse(prev.od) - 2000;
     const spremenjene: string[] = [];
     for (const d of await datotekeMape(baseDir)) {
       const st = await stat(d).catch(() => null);
