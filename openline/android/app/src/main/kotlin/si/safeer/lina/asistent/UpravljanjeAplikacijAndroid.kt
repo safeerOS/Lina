@@ -260,7 +260,7 @@ class ObvestiloUpravljanja(c: Context, private val opis: String, private val obU
         // Besedila iz virov v jeziku vmesnika (CodeRabbit 114a, 5).
         return when (val d = p.dejanje) {
             is Dejanje.Tap -> k.getString(R.string.app_ctrl_act_tap, cilj)
-            is Dejanje.Vnos -> k.getString(R.string.app_ctrl_act_input, if (skrijVnos) "[${d.besedilo.length}]" else OdgovorPotrditve.prikazVnosa(d.besedilo), cilj)
+            is Dejanje.Vnos -> k.getString(R.string.app_ctrl_act_input, if (skrijVnos) "•••• (${d.besedilo.length})" else OdgovorPotrditve.prikazVnosa(d.besedilo), cilj)
             is Dejanje.Odpri -> k.getString(R.string.app_ctrl_act_open, d.paket)
             is Dejanje.Drsi -> k.getString(R.string.app_ctrl_act_scroll, k.getString(when (d.smer) {
                 Smer.GOR -> R.string.app_ctrl_dir_up

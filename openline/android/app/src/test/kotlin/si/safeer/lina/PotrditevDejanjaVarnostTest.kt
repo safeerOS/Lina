@@ -38,6 +38,7 @@ class PotrditevDejanjaVarnostTest {
     @Test fun obvestiloNeKazeBesedilaVnosa() {
         val k = vir("kotlin/si/safeer/lina/asistent/UpravljanjeAplikacijAndroid.kt")
         assertTrue(k.contains("opisDejanja(p, skrijVnos = true)"))
+        assertTrue(k.contains("if (skrijVnos) \"•••• (\${d.besedilo.length})\" else"))
         assertTrue(k.contains(".setContentText(zaObvestilo).setStyle(Notification.BigTextStyle().bigText(zaObvestilo))"))
     }
 
