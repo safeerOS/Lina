@@ -325,6 +325,7 @@ async function preklopiNarek() {
     if (!ok) { koncajNarek(); obvesti("Lina", "Narek se ni mogel začeti (mikrofon)."); return; }
     if (!globalShortcut.register("Escape", zavrziNarek)) { zavrziNarek(); obvesti("Lina", "Narek zavržen: tipka Esc ni na voljo za preklic."); return; }
     pladenj?.setToolTip("Lina: narek posluša (Ctrl+Alt+D konča, Esc zavrže)");
+    setTimeout(() => { if (seja === sejaNareka && narekTece) { zavrziNarek(); obvesti("Lina", "Narek je bil zavržen po eni minuti (mikrofon je zaprt)."); } }, 60_000);
     obvesti("Lina posluša", "Narek: Ctrl+Alt+D konča in prilepi, Esc zavrže.");
     return;
   }

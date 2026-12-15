@@ -9,11 +9,15 @@ export function namestiMostNareka(): () => void {
   let snemalnik: MediaRecorder | null = null;
   let kosi: Blob[] = [];
   const zapri = () => {
+    clearTimeout(rok);
     snemalnik?.stream.getTracks().forEach((s) => s.stop());
     snemalnik = null;
     kosi = [];
   };
   let odpiram = false;
+  // pozabljen narek: mikrofon se sam zapre (lupina ima svoj rok in uporabnika obvesti)
+  const NAJDALJSI_NAREK_MS = 60_000;
+  let rok: ReturnType<typeof setTimeout> | undefined;
   w.__linaNarekZacni = async () => {
     if (snemalnik || odpiram) return Boolean(snemalnik);
     odpiram = true;
@@ -29,6 +33,7 @@ export function namestiMostNareka(): () => void {
       kosi = [];
       snemalnik.ondataavailable = (e) => kosi.push(e.data);
       snemalnik.start();
+      rok = setTimeout(() => w.__linaNarekZavrzi?.(), NAJDALJSI_NAREK_MS + 5_000);
       return true;
     } catch {
       tok?.getTracks().forEach((s) => s.stop());

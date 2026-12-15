@@ -382,7 +382,7 @@ function odlocitevLepljenja({ razredOkna, wayland, besedilo, ohraniVrstice = fal
   const razred = String(razredOkna ?? "");
   if (!razred) return { zavrni: "Okna ni mogoče preveriti; narek ne prilepi (na Waylandu še ne deluje)." };
   if (ZAVRNJENA_OKNA.test(razred)) return { zavrni: "Narek ne piše v upravljalnik gesel." };
-  if (TERMINALI.test(razred)) ohraniVrstice = false;
+  if (TERMINALI.test(razred)) return { zavrni: "Narek ne piše v terminal (Ctrl+V tam ne prilepi, vrstica bi se izvedla)." };
   // potrjen predlog (alineje) obdrzi vrstice; navaden narek nikoli (terminal bi vrstico izvedel)
   const b = (ohraniVrstice ? String(besedilo ?? "").replace(/\r\n?/g, "\n") : String(besedilo ?? "").replace(/[\r\n]+/g, " ")).trim();
   if (!b) return { zavrni: "Nisem slišala govora." };

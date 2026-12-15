@@ -85,5 +85,5 @@ test("lupina: narek je izklopljen privzeto, Esc zavrze, odlozisce se vrne", () =
   // pozabljen narek: mikrofon se sam zapre po najvec minuti (advisor)
   assert.match(most, /NAJDALJSI_NAREK_MS = 60_000/);
   assert.match(most, /clearTimeout\(rok\)/);
-  assert.match(m, /__linaNarekPotekel/);
+  assert.match(m, /if \(seja === sejaNareka && narekTece\) \{ zavrziNarek\(\);/);
 });
