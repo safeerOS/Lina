@@ -175,12 +175,18 @@ function odlocitevPonovnegaZagona(sesutja, zdaj, najvec = 3, okno = 10 * 60_000)
 
 /** Skrivnosti iz vrstice stderr strezniku: Bearer/Basic zetoni, sk-/ghp_/xox kljuci, dolgi hex nizi in base64 podobni nizi. */
 const NAJDALJSA_VRSTICA = 8192;
+/** Odreze zadnjo nedokoncano besedo (kos kljuca na meji reza); linearno - regex /\S*$/ je na dolgem nizu brez presledkov kvadraten. */
+function brezZadnjeBesede(s) {
+  let i = s.length;
+  while (i > 0 && !/\s/.test(s[i - 1])) i--;
+  return s.slice(0, i);
+}
 const IMENA_SKRIVNOSTI = "password|passwd|passphrase|pwd|\\bpw|secret|token|zeton|api[_-]?key|apikey|[_-]key|\\bkey|\\bcookie|\\bauthorization|\\bauth|credentials?|sess(?:ion)?[_-]?id|[_-]pass\\b";
 const LOCILO = "([\"']?\\s*(?:[=:]|%3[dD])\\s*)";
 function zakrijVrstico(v) {
   let s = String(v);
   // ECC 0.2.45 R2: dolzina omejena (regexi so na izdelani vrstici kvadratni); zadnja nedokoncana beseda pade, da ne ostane kos kljuca
-  if (s.length > NAJDALJSA_VRSTICA) s = `${s.slice(0, NAJDALJSA_VRSTICA).replace(/\S*$/, "")} [odrezano ${s.length - NAJDALJSA_VRSTICA} znakov]`;
+  if (s.length > NAJDALJSA_VRSTICA) s = `${brezZadnjeBesede(s.slice(0, NAJDALJSA_VRSTICA))} [odrezano ${s.length - NAJDALJSA_VRSTICA} znakov]`;
   return s
     .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, "$1 [skrito]")
     .replace(/\b(sk|pk|rk)-[A-Za-z0-9_-]{16,}/g, "[skrito]")
@@ -231,7 +237,7 @@ function dnevnikStreznika(mapa, najvecB = 512 * 1024) {
         if (vrstice.length) { vrstice.shift(); rezem = false; } else ostanek = "";
       }
       zapisi(vrstice.map((v) => zakrijVrstico(v) + "\n").join(""));
-      if (ostanek.length > 4096) { zapisi(zakrijVrstico(ostanek.replace(/\S*$/, "")) + " [vrstica odrezana]\n"); ostanek = ""; rezem = true; }
+      if (ostanek.length > 4096) { zapisi(zakrijVrstico(brezZadnjeBesede(ostanek.slice(0, 4096))) + " [vrstica odrezana]\n"); ostanek = ""; rezem = true; }
     },
     izprazni() {
       if (ostanek) zapisi(zakrijVrstico(ostanek) + "\n");

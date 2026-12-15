@@ -31,7 +31,7 @@ class PotrditevDejanjaVarnostTest {
             assertTrue("$jezik: $vrstica", vrstica.contains("%1\$s") && vrstica.contains("%2\$s") && !vrstica.contains("%1\$d"))
         }
         val k = vir("kotlin/si/safeer/lina/asistent/UpravljanjeAplikacijAndroid.kt")
-        assertTrue(k.contains("R.string.app_ctrl_act_input, OdgovorPotrditve.prikazVnosa(d.besedilo)"))
+        assertTrue(k.contains("else OdgovorPotrditve.prikazVnosa(d.besedilo)"))
     }
 
     // pregled opomb 0.2.45: besedilo vnosa (lahko geslo ali koda) samo v oknu Line, v obvestilu le dolzina (poteg obvestil, poslusalci obvestil)

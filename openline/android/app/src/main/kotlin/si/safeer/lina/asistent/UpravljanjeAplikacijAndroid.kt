@@ -223,12 +223,14 @@ class ObvestiloUpravljanja(c: Context, private val opis: String, private val obU
         potekel = false
         val par = z to l
         val besedilo = k.getString(R.string.app_ctrl_confirm_text, k.getString(tveganje(p.tveganje)), p.paket, opisDejanja(p))
+        // besedilo vnosa (lahko geslo ali koda) samo v oknu Line; obvestilo vidijo poteg in poslusalci obvestil (pregled opomb 0.2.45)
+        val zaObvestilo = k.getString(R.string.app_ctrl_confirm_text, k.getString(tveganje(p.tveganje)), p.paket, opisDejanja(p, skrijVnos = true))
         // ECC #6: opis pred zetonom, da zaslon potrditve nikoli ne vidi novega zetona brez opisa
         cakajocOpis = besedilo
         cakajoca.set(par)
         val o = Notification.Builder(k, KANAL).setSmallIcon(R.drawable.ic_stat_lina)
             .setContentTitle(k.getString(R.string.app_ctrl_confirm_title))
-            .setContentText(besedilo).setStyle(Notification.BigTextStyle().bigText(besedilo))
+            .setContentText(zaObvestilo).setStyle(Notification.BigTextStyle().bigText(zaObvestilo))
             .setOngoing(true).setVisibility(Notification.VISIBILITY_PRIVATE).setCategory(Notification.CATEGORY_REMINDER)
             .addAction(Notification.Action.Builder(null, k.getString(R.string.app_ctrl_open_confirm), odpriPotrditev(z)).build())
             .addAction(Notification.Action.Builder(null, k.getString(R.string.app_ctrl_deny), namen("ne", z, nakljucno.nextInt())).build())
@@ -253,12 +255,12 @@ class ObvestiloUpravljanja(c: Context, private val opis: String, private val obU
     }
 
     /** Opis dejanja za lastnika: sestavi ga koda (vrsta dejanja + napis cilja z zaslona, skrajšan), ne model. */
-    private fun opisDejanja(p: Potrditev): String {
+    private fun opisDejanja(p: Potrditev, skrijVnos: Boolean = false): String {
         val cilj = DrevoZaslona.enaVrstica(p.cilj).take(60)
         // Besedila iz virov v jeziku vmesnika (CodeRabbit 114a, 5).
         return when (val d = p.dejanje) {
             is Dejanje.Tap -> k.getString(R.string.app_ctrl_act_tap, cilj)
-            is Dejanje.Vnos -> k.getString(R.string.app_ctrl_act_input, OdgovorPotrditve.prikazVnosa(d.besedilo), cilj)
+            is Dejanje.Vnos -> k.getString(R.string.app_ctrl_act_input, if (skrijVnos) "[${d.besedilo.length}]" else OdgovorPotrditve.prikazVnosa(d.besedilo), cilj)
             is Dejanje.Odpri -> k.getString(R.string.app_ctrl_act_open, d.paket)
             is Dejanje.Drsi -> k.getString(R.string.app_ctrl_act_scroll, k.getString(when (d.smer) {
                 Smer.GOR -> R.string.app_ctrl_dir_up
