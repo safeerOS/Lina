@@ -36,5 +36,8 @@ describe("A8 napredek med tekom", () => {
     assert.deepEqual(vrsticeNapredka([k("narejeno", [{ stanje: "dokazano", besedilo: "a" }], 1)], false), []);
     // narejeno brez dokazanega merila ni »dokaz«
     assert.deepEqual(vrsticeNapredka([k("narejeno", [], 1)], false, zdaj), ["narejeno: popravi napako · brez strojnega dokaza"]);
+    // Grok 15. 12.: tekoce delo je pred koncanim (rez na 5 ga ne izrine)
+    const tece = { cilj: "teče", faza: "izvajam", merila: [] };
+    assert.equal(vrsticeNapredka([k("narejeno", [], 1), tece], false, zdaj)[0], "delam: teče");
   });
 });
