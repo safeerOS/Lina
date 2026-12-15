@@ -17,7 +17,7 @@ export function ocistiNarek(surovo: string): { besedilo: string; surovo?: string
       return;
     }
     // jecljanje: ista kratka beseda dvakrat brez locila vmes (»je je«); »zelo zelo« in »da, da« ostaneta
-    if (prej && jedro.length <= 2 && /^\p{L}+$/u.test(jedro) && !LOCILO.test(prej) && prej.toLocaleLowerCase("sl") === jedro.toLocaleLowerCase("sl")) {
+    if (prej && jedro.length <= 2 && /^\p{L}+$/u.test(jedro) && !/^(ne|da|ja|no)$/iu.test(jedro) && !LOCILO.test(prej) && prej.toLocaleLowerCase("sl") === jedro.toLocaleLowerCase("sl")) {
       izid[izid.length - 1] = b;
       return;
     }

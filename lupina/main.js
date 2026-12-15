@@ -294,8 +294,20 @@ function izXdotool(argumenti) {
   if (process.env.WAYLAND_DISPLAY) return Promise.resolve("");
   return new Promise((v) => execFile("xdotool", argumenti, { timeout: 2000 }, (n, izhod) => v(n ? "" : String(izhod).trim())));
 }
-const razredAktivnegaOkna = () => izXdotool(["getactivewindow", "getwindowclassname"]);
 const idAktivnegaOkna = () => izXdotool(["getactivewindow"]);
+// razred istega okna, katerega id je preverjen (ne ponovno »aktivnega«)
+const razredOkna = (id) => (/^\d+$/.test(id) ? izXdotool(["getwindowclassname", id]) : Promise.resolve(""));
+// Ctrl+V in vrnitev odlozisca pod zaklepom seje (Grok 2. krog)
+function prilepi(o) {
+  return new Promise((v) => {
+    const prejOdlozisce = clipboard.readText();
+    clipboard.writeText(o.besedilo);
+    execFile(o.ukaz, o.argumenti, { timeout: 3000 }, (napaka) => {
+      if (napaka) { obvesti("Lina", `Lepljenje ni uspelo (${o.ukaz} manjka?). Besedilo je v odložišču.`); v(); return; }
+      setTimeout(() => { if (clipboard.readText() === o.besedilo) clipboard.writeText(prejOdlozisce); v(); }, 500);
+    });
+  });
+}
 function zavrziNarek() {
   okno?.webContents.executeJavaScript("window.__linaNarekZavrzi && window.__linaNarekZavrzi()").catch(() => undefined);
   sejaNareka++;
@@ -339,17 +351,12 @@ async function preklopiNarek() {
       besedilo = predlog.besedilo;
     }
     const idPrej = await idAktivnegaOkna();
-    const o = odlocitevLepljenja({ razredOkna: await razredAktivnegaOkna(), wayland: Boolean(process.env.WAYLAND_DISPLAY), besedilo, ohraniVrstice: Boolean(ukaz) });
+    const o = odlocitevLepljenja({ razredOkna: await razredOkna(idPrej), wayland: Boolean(process.env.WAYLAND_DISPLAY), besedilo, ohraniVrstice: Boolean(ukaz) });
     if ("zavrni" in o) { obvesti("Lina", o.zavrni); return; }
     // Grok 4: okno se med branjem razreda in lepljenjem ne sme zamenjati
     if (!idPrej || (await idAktivnegaOkna()) !== idPrej) { obvesti("Lina", "Okno se je zamenjalo; nič ni prilepljeno."); return; }
     // besedilo nareka ne gre v dnevnik; odlozisce se vrne, ce je v njem se vedno narek (Grok 5)
-    const prejOdlozisce = clipboard.readText();
-    clipboard.writeText(o.besedilo);
-    execFile(o.ukaz, o.argumenti, { timeout: 3000 }, (napaka) => {
-      if (napaka) obvesti("Lina", `Lepljenje ni uspelo (${o.ukaz} manjka?). Besedilo je v odložišču.`);
-      else setTimeout(() => { if (clipboard.readText() === o.besedilo) clipboard.writeText(prejOdlozisce); }, 500);
-    });
+    await prilepi(o);
   } finally {
     zasedeno = false;
   }

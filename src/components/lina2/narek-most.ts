@@ -17,8 +17,9 @@ export function namestiMostNareka(): () => void {
   w.__linaNarekZacni = async () => {
     if (snemalnik || odpiram) return Boolean(snemalnik);
     odpiram = true;
+    let tok: MediaStream | null = null;
     try {
-      const tok = await odpriMikrofon();
+      tok = await odpriMikrofon();
       if (!odpiram) {
         // zavrzeno med odpiranjem: mikrofon takoj zapri
         tok.getTracks().forEach((s) => s.stop());
@@ -30,6 +31,7 @@ export function namestiMostNareka(): () => void {
       snemalnik.start();
       return true;
     } catch {
+      tok?.getTracks().forEach((s) => s.stop());
       zapri();
       return false;
     } finally {
