@@ -52,7 +52,7 @@ test("lepljenje: zavrne upravljalnike gesel in prazno, nikoli Enter, nova vrstic
   const w = P.odlocitevLepljenja({ razredOkna: "gedit", wayland: true, besedilo: "a" });
   assert.deepEqual(w, { besedilo: "a", ukaz: "wtype", argumenti: ["-M", "ctrl", "v", "-m", "ctrl"] });
   // Grok 4: v terminal nikoli nova vrstica, tudi potrjena ne
-  for (const t of ["gnome-terminal-server", "Konsole", "kitty", "Alacritty", "xterm", "Tilix", "org.wezfurlong.wezterm", "Xfce4-terminal"]) {
+  for (const t of ["gnome-terminal-server", "Konsole", "kitty", "Alacritty", "xterm", "Tilix", "org.wezfurlong.wezterm", "Xfce4-terminal", "kgx", "Ptyxis", "org.gnome.Console", "dev.warp.Warp", "st-256color", "Terminology", "Hyper", "Tabby", "cool-retro-term"]) {
     assert.equal((P.odlocitevLepljenja({ razredOkna: t, wayland: false, besedilo: "ls\nrm x", ohraniVrstice: true }) as { besedilo: string }).besedilo, "ls rm x", t);
   }
   assert.deepEqual(P.odlocitevLepljenja({ razredOkna: "gedit", wayland: false, besedilo: "- a\n- b\n", ohraniVrstice: true }), { besedilo: "- a\n- b", ukaz: "xdotool", argumenti: ["key", "--clearmodifiers", "ctrl+v"] });
@@ -73,9 +73,13 @@ test("lupina: narek je izklopljen privzeto, Esc zavrze, odlozisce se vrne", () =
   assert.match(m, /clipboard\.readText\(\) === o\.besedilo/);
   // Grok 4: okno se ne sme zamenjati med branjem razreda in lepljenjem
   assert.match(m, /idAktivnegaOkna\(\)/);
+  // Grok 2. krog: razred se bere za isti id; lepljenje in vrnitev odlozisca sta pod zaklepom
+  assert.match(m, /razredOkna\(idPrej\)/);
+  assert.match(m, /await prilepi\(o\)/);
   // Grok 9: Esc ni na voljo = narek se zavrze
   assert.match(m, /if \(!globalShortcut\.register\("Escape"/);
   // narek-most: zapri v finally
   const most = readFileSync(new URL("../../components/lina2/narek-most.ts", import.meta.url), "utf8");
   assert.match(most, /finally \{\s*zapri\(\);/);
+  assert.match(most, /catch \{\s*tok\?\.getTracks\(\)\.forEach/);
 });

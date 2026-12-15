@@ -7,6 +7,8 @@ test("0.2.46 (Wispr Light): masila gredo ven, pomen ostane", () => {
   assert.equal(ocistiNarek("Eee, pošlji mi ehm račun za december.").besedilo, "Pošlji mi račun za december.");
   assert.equal(ocistiNarek("odpri mmm brskalnik hmm in poišči vreme").besedilo, "odpri brskalnik in poišči vreme");
   assert.equal(ocistiNarek("to je je v v redu").besedilo, "to je v redu", "jecljanje kratkih besed");
+  assert.equal(ocistiNarek("ne ne grem").besedilo, "ne ne grem", "poudarek ne/da ostane (Grok 2. krog)");
+  assert.equal(ocistiNarek("da da prav").besedilo, "da da prav");
   assert.equal(ocistiNarek("zelo zelo dobro").besedilo, "zelo zelo dobro", "poudarek daljse besede ostane");
   assert.equal(ocistiNarek("da, da, prav").besedilo, "da, da, prav", "z locilom ni jecljanje");
   assert.equal(ocistiNarek("Ne, shrani osnutek.").besedilo, "Ne, shrani osnutek.", "samopopravkov ne ugibamo (pomen)");
