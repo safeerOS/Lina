@@ -93,6 +93,9 @@ test("lupina: narek je izklopljen privzeto, Esc zavrze, odlozisce se vrne", () =
   assert.match(most, /catch \{\s*tok\?\.getTracks\(\)\.forEach/);
   // ECC 5: rod (generacija) namesto boola, da hiter ponovni zagon ne odpre drugega toka
   assert.match(most, /const moj = \+\+rodOdpiranja;/);
+  // Grok 4. krog: star klic, ki pade, ne zapre novega posnetka; zacetek ima finally za zaklep
+  assert.match(most, /catch \{\s*tok\?\.getTracks\(\)\.forEach\(\(s\) => s\.stop\(\)\);\s*if \(moj === rodOdpiranja\) zapri\(\);/);
+  assert.match(m, /try \{\s*ciljNareka = await idAktivnegaOkna\(\);/);
   // pozabljen narek: mikrofon se sam zapre po najvec minuti (advisor)
   assert.match(most, /NAJDALJSI_NAREK_MS = 60_000/);
   assert.match(most, /clearTimeout\(rok\)/);
