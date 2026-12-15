@@ -374,10 +374,15 @@ async function stalnaVrata(mapa) {
 }
 
 // 0.2.46 narek v tuje polje: kam in kako prilepiti. Nikoli Enter (nova vrstica postane presledek), nikoli v upravljalnik gesel.
-// shortcut: razred okna pozna samo X11 (xdotool); na Waylandu ga ni in seznam ne velja - polje gesla ni zaznano (AT-SPI bi ga), dokler lastnik ne odloci.
+// Razred okna pozna samo X11 (xdotool); brez razreda (Wayland, napaka) se ne lepi (Grok 3).
+// shortcut: polje gesla v brskalniku ni zaznano (AT-SPI bi ga), dokler lastnik ne odloci.
 const ZAVRNJENA_OKNA = /keepass|bitwarden|1password|seahorse|pinentry|polkit|gnome-keyring|kwallet|lastpass|enpass|proton.?pass/i;
+const TERMINALI = /terminal|konsole|kitty|alacritty|xterm|urxvt|tilix|terminator|wezterm|foot|ghostty|yakuake|guake/i;
 function odlocitevLepljenja({ razredOkna, wayland, besedilo, ohraniVrstice = false }) {
-  if (ZAVRNJENA_OKNA.test(String(razredOkna ?? ""))) return { zavrni: "Narek ne piše v upravljalnik gesel." };
+  const razred = String(razredOkna ?? "");
+  if (!razred) return { zavrni: "Okna ni mogoče preveriti; narek ne prilepi (na Waylandu še ne deluje)." };
+  if (ZAVRNJENA_OKNA.test(razred)) return { zavrni: "Narek ne piše v upravljalnik gesel." };
+  if (TERMINALI.test(razred)) ohraniVrstice = false;
   // potrjen predlog (alineje) obdrzi vrstice; navaden narek nikoli (terminal bi vrstico izvedel)
   const b = (ohraniVrstice ? String(besedilo ?? "").replace(/\r\n?/g, "\n") : String(besedilo ?? "").replace(/[\r\n]+/g, " ")).trim();
   if (!b) return { zavrni: "Nisem slišala govora." };

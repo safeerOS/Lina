@@ -280,52 +280,81 @@ function ustvariPladenj() {
 // Izklopljeno privzeto: lupina ga vklopi samo z LINA_NAREK=1 (preizkus na testnem PC pred vklopom za vse).
 const NAREK = process.env.LINA_NAREK === "1";
 if (NAREK && process.platform === "linux") app.commandLine.appendSwitch("enable-features", "GlobalShortcutsPortal");
+const NAJVEC_PRIKAZA = 2000;
 let narekTece = false;
+// Grok 1: vsak pritisk dobi svojo sejo PRED prvim await; pozno lepljenje stare seje odpade
+let sejaNareka = 0;
+let zasedeno = false;
 function koncajNarek() {
   narekTece = false;
   globalShortcut.unregister("Escape");
   pladenj?.setToolTip("Lina");
 }
-function razredAktivnegaOkna() {
+function izXdotool(argumenti) {
   if (process.env.WAYLAND_DISPLAY) return Promise.resolve("");
-  return new Promise((v) => execFile("xdotool", ["getactivewindow", "getwindowclassname"], { timeout: 2000 }, (n, izhod) => v(n ? "" : String(izhod).trim())));
+  return new Promise((v) => execFile("xdotool", argumenti, { timeout: 2000 }, (n, izhod) => v(n ? "" : String(izhod).trim())));
+}
+const razredAktivnegaOkna = () => izXdotool(["getactivewindow", "getwindowclassname"]);
+const idAktivnegaOkna = () => izXdotool(["getactivewindow"]);
+function zavrziNarek() {
+  okno?.webContents.executeJavaScript("window.__linaNarekZavrzi && window.__linaNarekZavrzi()").catch(() => undefined);
+  sejaNareka++;
+  koncajNarek();
 }
 async function preklopiNarek() {
-  if (!okno || okno.isDestroyed()) return;
+  if (!okno || okno.isDestroyed() || zasedeno) return;
+  const seja = ++sejaNareka;
   if (!narekTece) {
-    const ok = await okno.webContents.executeJavaScript("window.__linaNarekZacni ? window.__linaNarekZacni() : false").catch(() => false);
-    if (!ok) { obvesti("Lina", "Narek se ni mogel začeti (mikrofon)."); return; }
+    zasedeno = true;
     narekTece = true;
+    const ok = await okno.webContents.executeJavaScript("window.__linaNarekZacni ? window.__linaNarekZacni() : false").catch(() => false);
+    zasedeno = false;
+    if (seja !== sejaNareka) return;
+    if (!ok) { koncajNarek(); obvesti("Lina", "Narek se ni mogel začeti (mikrofon)."); return; }
+    if (!globalShortcut.register("Escape", zavrziNarek)) { zavrziNarek(); obvesti("Lina", "Narek zavržen: tipka Esc ni na voljo za preklic."); return; }
     pladenj?.setToolTip("Lina: narek posluša (Ctrl+Alt+D konča, Esc zavrže)");
     obvesti("Lina posluša", "Narek: Ctrl+Alt+D konča in prilepi, Esc zavrže.");
-    globalShortcut.register("Escape", () => { okno?.webContents.executeJavaScript("window.__linaNarekZavrzi && window.__linaNarekZavrzi()").catch(() => undefined); koncajNarek(); });
     return;
   }
   koncajNarek();
-  const izid = await okno.webContents.executeJavaScript("window.__linaNarekKoncaj ? window.__linaNarekKoncaj() : null").catch(() => null);
-  if (!izid || izid.ok !== true) { obvesti("Lina", (izid && typeof izid.sporocilo === "string" && izid.sporocilo) || "Narek ni uspel."); return; }
-  let besedilo = String(izid.besedilo ?? "");
-  const ukaz = prepoznajUkazOznacenega(besedilo);
-  if (ukaz) {
-    // ukaz nad oznacenim (X11 PRIMARY): predlog pokazem, zamenjam samo po »Zamenjaj«
-    const oznaceno = clipboard.readText("selection");
-    if (!oznaceno.trim()) { obvesti("Lina", "Ni označenega besedila za ukaz."); return; }
-    const predlog = await okno.webContents.executeJavaScript(`window.__linaUrediOznaceno ? window.__linaUrediOznaceno(${JSON.stringify(ukaz)}, ${JSON.stringify(oznaceno)}) : null`).catch(() => null);
-    if (!predlog || predlog.ok !== true) { obvesti("Lina", (predlog && typeof predlog.sporocilo === "string" && predlog.sporocilo) || "Urejanje ni uspelo."); return; }
-    const { response } = await dialog.showMessageBox({ type: "question", title: "Lina", message: "Zamenjam označeno besedilo s tem?", detail: String(predlog.besedilo).slice(0, 2000), buttons: ["Zamenjaj", "Prekliči"], defaultId: 1, cancelId: 1 });
-    if (response !== 0) return;
-    besedilo = String(predlog.besedilo);
+  zasedeno = true;
+  try {
+    const izid = await okno.webContents.executeJavaScript("window.__linaNarekKoncaj ? window.__linaNarekKoncaj() : null").catch(() => null);
+    if (seja !== sejaNareka) return;
+    if (!izid || izid.ok !== true) { obvesti("Lina", (izid && typeof izid.sporocilo === "string" && izid.sporocilo) || "Narek ni uspel."); return; }
+    let besedilo = String(izid.besedilo ?? "");
+    const ukaz = prepoznajUkazOznacenega(besedilo);
+    if (ukaz) {
+      // ukaz nad oznacenim (X11 PRIMARY): predlog pokazem v celoti, zamenjam samo po »Zamenjaj«
+      const oznaceno = clipboard.readText("selection").slice(0, 4000);
+      if (!oznaceno.trim()) { obvesti("Lina", "Ni označenega besedila za ukaz."); return; }
+      obvesti("Lina", "Označeno besedilo pošiljam k izbranim možganom (zasebni način to zapre).");
+      const predlog = await okno.webContents.executeJavaScript(`window.__linaUrediOznaceno ? window.__linaUrediOznaceno(${JSON.stringify(ukaz)}, ${JSON.stringify(oznaceno)}) : null`).catch(() => null);
+      if (seja !== sejaNareka) return;
+      if (!predlog || predlog.ok !== true || typeof predlog.besedilo !== "string") { obvesti("Lina", (predlog && typeof predlog.sporocilo === "string" && predlog.sporocilo) || "Urejanje ni uspelo."); return; }
+      // Grok 2: prilepi se samo, kar je uporabnik v celoti videl
+      if (predlog.besedilo.length > NAJVEC_PRIKAZA) { obvesti("Lina", "Predlog je predolg za potrditev; nič ni zamenjano."); return; }
+      const { response } = await dialog.showMessageBox({ type: "question", title: "Lina", message: "Zamenjam označeno besedilo s tem?", detail: predlog.besedilo, buttons: ["Zamenjaj", "Prekliči"], defaultId: 1, cancelId: 1 });
+      if (response !== 0 || seja !== sejaNareka) return;
+      besedilo = predlog.besedilo;
+    }
+    const idPrej = await idAktivnegaOkna();
+    const o = odlocitevLepljenja({ razredOkna: await razredAktivnegaOkna(), wayland: Boolean(process.env.WAYLAND_DISPLAY), besedilo, ohraniVrstice: Boolean(ukaz) });
+    if ("zavrni" in o) { obvesti("Lina", o.zavrni); return; }
+    // Grok 4: okno se med branjem razreda in lepljenjem ne sme zamenjati
+    if (!idPrej || (await idAktivnegaOkna()) !== idPrej) { obvesti("Lina", "Okno se je zamenjalo; nič ni prilepljeno."); return; }
+    // besedilo nareka ne gre v dnevnik; odlozisce se vrne, ce je v njem se vedno narek (Grok 5)
+    const prejOdlozisce = clipboard.readText();
+    clipboard.writeText(o.besedilo);
+    execFile(o.ukaz, o.argumenti, { timeout: 3000 }, (napaka) => {
+      if (napaka) obvesti("Lina", `Lepljenje ni uspelo (${o.ukaz} manjka?). Besedilo je v odložišču.`);
+      else setTimeout(() => { if (clipboard.readText() === o.besedilo) clipboard.writeText(prejOdlozisce); }, 500);
+    });
+  } finally {
+    zasedeno = false;
   }
-  const o = odlocitevLepljenja({ razredOkna: await razredAktivnegaOkna(), wayland: Boolean(process.env.WAYLAND_DISPLAY), besedilo, ohraniVrstice: Boolean(ukaz) });
-  if ("zavrni" in o) { obvesti("Lina", o.zavrni); return; }
-  // besedilo nareka ne gre v dnevnik; odlozisce se po lepljenju vrne
-  const prejOdlozisce = clipboard.readText();
-  clipboard.writeText(o.besedilo);
-  execFile(o.ukaz, o.argumenti, { timeout: 3000 }, (napaka) => {
-    if (napaka) obvesti("Lina", `Lepljenje ni uspelo (${o.ukaz} manjka?). Besedilo je v odložišču.`);
-    else setTimeout(() => clipboard.writeText(prejOdlozisce), 500);
-  });
 }
+
 app.on("will-quit", () => globalShortcut.unregisterAll());
 
 app.whenReady().then(async () => {

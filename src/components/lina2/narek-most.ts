@@ -13,10 +13,17 @@ export function namestiMostNareka(): () => void {
     snemalnik = null;
     kosi = [];
   };
+  let odpiram = false;
   w.__linaNarekZacni = async () => {
-    if (snemalnik) return true;
+    if (snemalnik || odpiram) return Boolean(snemalnik);
+    odpiram = true;
     try {
       const tok = await odpriMikrofon();
+      if (!odpiram) {
+        // zavrzeno med odpiranjem: mikrofon takoj zapri
+        tok.getTracks().forEach((s) => s.stop());
+        return false;
+      }
       snemalnik = new MediaRecorder(tok);
       kosi = [];
       snemalnik.ondataavailable = (e) => kosi.push(e.data);
@@ -25,16 +32,24 @@ export function namestiMostNareka(): () => void {
     } catch {
       zapri();
       return false;
+    } finally {
+      odpiram = false;
     }
   };
   w.__linaNarekKoncaj = async () => {
     const r = snemalnik;
     if (!r) return { ok: false, sporocilo: "Narek ni tekel." };
-    const konec = new Promise((v) => (r.onstop = v));
-    r.stop();
-    await konec;
-    const blob = new Blob(kosi, { type: r.mimeType });
-    zapri();
+    let blob: Blob;
+    try {
+      const konec = new Promise((v) => (r.onstop = v));
+      r.stop();
+      await konec;
+      blob = new Blob(kosi, { type: r.mimeType });
+    } catch {
+      return { ok: false, sporocilo: "Narek ni uspel." };
+    } finally {
+      zapri();
+    }
     try {
       return await narekFn({ data: { zvok: await kodiraj(blob), mime: blob.type } });
     } catch {
@@ -43,6 +58,7 @@ export function namestiMostNareka(): () => void {
   };
   w.__linaUrediOznaceno = (ukaz, oznaceno) => urediOznacenoFn({ data: { ukaz, oznaceno } }).catch(() => ({ ok: false, sporocilo: "Urejanje ni uspelo." }));
   w.__linaNarekZavrzi = () => {
+    odpiram = false;
     if (snemalnik?.state === "recording") snemalnik.stop();
     zapri();
   };
