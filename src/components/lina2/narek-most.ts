@@ -1,0 +1,54 @@
+/** 0.2.46 narek v tuje polje: lupina (main.js) klice te funkcije z executeJavaScript; besedilo prilepi lupina sama. */
+import { narekFn } from "@/lib/lina/functions.ts";
+import { kodiraj, odpriMikrofon } from "./pogovor.tsx";
+
+type Okno = Window & { __linaNarekZacni?: () => Promise<boolean>; __linaNarekKoncaj?: () => Promise<unknown>; __linaNarekZavrzi?: () => void };
+
+export function namestiMostNareka(): () => void {
+  const w = window as Okno;
+  let snemalnik: MediaRecorder | null = null;
+  let kosi: Blob[] = [];
+  const zapri = () => {
+    snemalnik?.stream.getTracks().forEach((s) => s.stop());
+    snemalnik = null;
+    kosi = [];
+  };
+  w.__linaNarekZacni = async () => {
+    if (snemalnik) return true;
+    try {
+      const tok = await odpriMikrofon();
+      snemalnik = new MediaRecorder(tok);
+      kosi = [];
+      snemalnik.ondataavailable = (e) => kosi.push(e.data);
+      snemalnik.start();
+      return true;
+    } catch {
+      zapri();
+      return false;
+    }
+  };
+  w.__linaNarekKoncaj = async () => {
+    const r = snemalnik;
+    if (!r) return { ok: false, sporocilo: "Narek ni tekel." };
+    const konec = new Promise((v) => (r.onstop = v));
+    r.stop();
+    await konec;
+    const blob = new Blob(kosi, { type: r.mimeType });
+    zapri();
+    try {
+      return await narekFn({ data: { zvok: await kodiraj(blob), mime: blob.type } });
+    } catch {
+      return { ok: false, sporocilo: "Narek ni uspel." };
+    }
+  };
+  w.__linaNarekZavrzi = () => {
+    if (snemalnik?.state === "recording") snemalnik.stop();
+    zapri();
+  };
+  return () => {
+    w.__linaNarekZavrzi?.();
+    delete w.__linaNarekZacni;
+    delete w.__linaNarekKoncaj;
+    delete w.__linaNarekZavrzi;
+  };
+}

@@ -373,4 +373,16 @@ async function stalnaVrata(mapa) {
   return vrata;
 }
 
-module.exports = { pocakajStreznik, odlocitevPonovnegaZagona, zakrijVrstico, dnevnikStreznika, prostaVrata, stalnaVrata, APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO };
+// 0.2.46 narek v tuje polje: kam in kako prilepiti. Nikoli Enter (nova vrstica postane presledek), nikoli v upravljalnik gesel.
+// shortcut: razred okna pozna samo X11 (xdotool); na Waylandu ga ni in seznam ne velja - polje gesla ni zaznano (AT-SPI bi ga), dokler lastnik ne odloci.
+const ZAVRNJENA_OKNA = /keepass|bitwarden|1password|seahorse|pinentry|polkit|gnome-keyring|kwallet|lastpass|enpass|proton.?pass/i;
+function odlocitevLepljenja({ razredOkna, wayland, besedilo }) {
+  if (ZAVRNJENA_OKNA.test(String(razredOkna ?? ""))) return { zavrni: "Narek ne piše v upravljalnik gesel." };
+  const b = String(besedilo ?? "").replace(/[\r\n]+/g, " ").trim();
+  if (!b) return { zavrni: "Nisem slišala govora." };
+  return wayland
+    ? { besedilo: b, ukaz: "wtype", argumenti: ["-M", "ctrl", "v", "-m", "ctrl"] }
+    : { besedilo: b, ukaz: "xdotool", argumenti: ["key", "--clearmodifiers", "ctrl+v"] };
+}
+
+module.exports = { odlocitevLepljenja, pocakajStreznik, odlocitevPonovnegaZagona, zakrijVrstico, dnevnikStreznika, prostaVrata, stalnaVrata, APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO };

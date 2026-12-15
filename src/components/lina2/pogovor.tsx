@@ -119,7 +119,7 @@ function IkonaMikrofon({ konec }: { konec: boolean }) {
   );
 }
 
-function kodiraj(blob: Blob): Promise<string> {
+export function kodiraj(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const bralnik = new FileReader();
     bralnik.onerror = () => reject(new Error(t("d2PosnetkaNiBrati")));
@@ -130,7 +130,7 @@ function kodiraj(blob: Blob): Promise<string> {
 
 // Privzeta naprava (ALSA/PipeWire) na nekaterih računalnikih ne zažene zvoka (NotReadableError),
 // konkretne naprave pa delujejo: če privzeta odpove, poskusimo vse vhode (najprej tiste s programsko pretvorbo).
-async function odpriMikrofon(): Promise<MediaStream> {
+export async function odpriMikrofon(): Promise<MediaStream> {
   const md = navigator.mediaDevices;
   try {
     return await md.getUserMedia({ audio: omejitveMikrofona() });

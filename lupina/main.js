@@ -1,12 +1,12 @@
 // Lupina programa Lina (Electron): zazene lokalni streznik, odpre okno, tece v ozadju (ikona v pladnju).
 // Streznik poslusa samo 127.0.0.1; zeton lupine je nakljucen ob vsakem zagonu in ne zapusti procesa.
-const { app, BrowserWindow, Tray, Menu, nativeImage, shell, dialog, session, screen, Notification, powerSaveBlocker } = require("electron");
-const { spawn } = require("child_process");
+const { app, BrowserWindow, Tray, Menu, nativeImage, shell, dialog, session, screen, Notification, powerSaveBlocker, globalShortcut, clipboard } = require("electron");
+const { spawn, execFile } = require("child_process");
 const crypto = require("crypto");
 const net = require("net");
 const path = require("path");
 const fs = require("fs");
-const { pocakajStreznik, odlocitevPonovnegaZagona, dnevnikStreznika, stalnaVrata, APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO } = require("./pomocniki");
+const { pocakajStreznik, odlocitevPonovnegaZagona, dnevnikStreznika, stalnaVrata, APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO, odlocitevLepljenja } = require("./pomocniki");
 
 const NAMESTITEV = app.isPackaged ? path.join(process.resourcesPath, "lina") : path.join(__dirname, "..");
 const IKONA = path.join(__dirname, "ikona.png");
@@ -276,8 +276,49 @@ function ustvariPladenj() {
   pladenj.on("click", pokazi);
 }
 
+// 0.2.46 narek v tuje polje (po Wispr): Ctrl+Alt+D zacne, Ctrl+Alt+D konca in prilepi, Esc zavrze. Samo lokalni prepis.
+// Izklopljeno privzeto: lupina ga vklopi samo z LINA_NAREK=1 (preizkus na testnem PC pred vklopom za vse).
+const NAREK = process.env.LINA_NAREK === "1";
+if (NAREK && process.platform === "linux") app.commandLine.appendSwitch("enable-features", "GlobalShortcutsPortal");
+let narekTece = false;
+function koncajNarek() {
+  narekTece = false;
+  globalShortcut.unregister("Escape");
+  pladenj?.setToolTip("Lina");
+}
+function razredAktivnegaOkna() {
+  if (process.env.WAYLAND_DISPLAY) return Promise.resolve("");
+  return new Promise((v) => execFile("xdotool", ["getactivewindow", "getwindowclassname"], { timeout: 2000 }, (n, izhod) => v(n ? "" : String(izhod).trim())));
+}
+async function preklopiNarek() {
+  if (!okno || okno.isDestroyed()) return;
+  if (!narekTece) {
+    const ok = await okno.webContents.executeJavaScript("window.__linaNarekZacni ? window.__linaNarekZacni() : false").catch(() => false);
+    if (!ok) { obvesti("Lina", "Narek se ni mogel začeti (mikrofon)."); return; }
+    narekTece = true;
+    pladenj?.setToolTip("Lina: narek posluša (Ctrl+Alt+D konča, Esc zavrže)");
+    obvesti("Lina posluša", "Narek: Ctrl+Alt+D konča in prilepi, Esc zavrže.");
+    globalShortcut.register("Escape", () => { okno?.webContents.executeJavaScript("window.__linaNarekZavrzi && window.__linaNarekZavrzi()").catch(() => undefined); koncajNarek(); });
+    return;
+  }
+  koncajNarek();
+  const izid = await okno.webContents.executeJavaScript("window.__linaNarekKoncaj ? window.__linaNarekKoncaj() : null").catch(() => null);
+  if (!izid || izid.ok !== true) { obvesti("Lina", (izid && typeof izid.sporocilo === "string" && izid.sporocilo) || "Narek ni uspel."); return; }
+  const o = odlocitevLepljenja({ razredOkna: await razredAktivnegaOkna(), wayland: Boolean(process.env.WAYLAND_DISPLAY), besedilo: String(izid.besedilo ?? "") });
+  if ("zavrni" in o) { obvesti("Lina", o.zavrni); return; }
+  // besedilo nareka ne gre v dnevnik; odlozisce se po lepljenju vrne
+  const prejOdlozisce = clipboard.readText();
+  clipboard.writeText(o.besedilo);
+  execFile(o.ukaz, o.argumenti, { timeout: 3000 }, (napaka) => {
+    if (napaka) obvesti("Lina", `Lepljenje ni uspelo (${o.ukaz} manjka?). Besedilo je v odložišču.`);
+    else setTimeout(() => clipboard.writeText(prejOdlozisce), 500);
+  });
+}
+app.on("will-quit", () => globalShortcut.unregisterAll());
+
 app.whenReady().then(async () => {
   if (SAMO_KONCAJ) return;
+  if (NAREK && !globalShortcut.register("Control+Alt+D", () => { void preklopiNarek(); })) dnevnikNapak?.lupina("lupina: bliznjica nareka Ctrl+Alt+D ni na voljo\n");
   try {
     await zazeniStreznik();
   } catch (e) {

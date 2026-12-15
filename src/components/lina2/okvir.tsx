@@ -1,5 +1,6 @@
 import { useRouter } from "@tanstack/react-router";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { namestiMostNareka } from "./narek-most.ts";
 import { LinaDesk } from "@/components/lina-desk.tsx";
 import { izberiModelFn, logoutFn, obvestiloPosodobitveFn, stanjeVprasanjAgentovFn, telefonZaLinijoFn } from "@/lib/lina/functions.ts";
 import type { ObvestiloPosodobitve } from "@/lib/lina/posodobitev-samodejno.server.ts";
@@ -57,6 +58,8 @@ export function Lina2Okvir(props: Props) {
   const [vecRocno, setVecRocno] = useState<boolean | null>(null);
   const vecViden = vecRocno ?? skupine.vecOdprt;
   useEffect(() => { setVecRocno(null); }, [aktivnaStran]);
+  // 0.2.46 narek v tuje polje: most za lupino (izklopljen, dokler lupina ne nastavi LINA_NAREK=1)
+  useEffect(() => namestiMostNareka(), []);
   // NALOGA-58: brez izrecnega cilja (#stran, ?stran=, zavihek lupine) Lina odpre zadnji zaslon in drsnik, kjer je uporabnik ostal.
   const spominNalozen = useRef(false);
   // NALOGA-67: zacetni in iz spomina obnovljeni zaslon nista obisk uporabnika

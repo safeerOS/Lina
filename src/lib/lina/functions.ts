@@ -1272,6 +1272,16 @@ export const prepisFn = createServerFn({ method: "POST" })
     return prepisiZvok(String(data?.zvok ?? ""), String(data?.mime ?? ""), await sessionToken());
   });
 
+/** 0.2.46 narek v tuje polje: samo lokalni RSDO (lupina, bliznjica Ctrl+Alt+D, LINA_NAREK=1). */
+export const narekFn = createServerFn({ method: "POST" })
+  .validator((data: { zvok?: string; mime?: string }) => data ?? {})
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { narekLokalno } = await import("./narek-lokalno.server.ts");
+    return narekLokalno(String(data?.zvok ?? ""), String(data?.mime ?? ""), await sessionToken());
+  });
+
 export const govorFn = createServerFn({ method: "POST" })
   .validator((data: { besedilo?: string }) => data ?? {})
   .handler(async ({ data }) => {
