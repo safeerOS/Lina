@@ -18,6 +18,7 @@ test("stevilke, enote in kratice ostanejo (advisor)", () => {
   assert.equal(ocistiNarek("papir 210 mm krat 297 mm").besedilo, "papir 210 mm krat 297 mm");
   assert.equal(ocistiNarek("baterije AAA").besedilo, "baterije AAA");
   assert.equal(ocistiNarek("mmm, baterije AAA").besedilo, "Baterije AAA");
+  assert.equal(ocistiNarek("eee iPhone je tu").besedilo, "iPhone je tu", "mesane zacetnice ostanejo (Grok 7)");
 });
 
 test("surovi prepis ostane za razveljavitev, samo ce se je kaj spremenilo", () => {

@@ -46,8 +46,15 @@ test("lepljenje: zavrne upravljalnike gesel in prazno, nikoli Enter, nova vrstic
   assert.ok("zavrni" in P.odlocitevLepljenja({ razredOkna: "gedit", wayland: false, besedilo: "  " }));
   const x = P.odlocitevLepljenja({ razredOkna: "gedit", wayland: false, besedilo: "prva\nnaslednja\r\n" });
   assert.deepEqual(x, { besedilo: "prva naslednja", ukaz: "xdotool", argumenti: ["key", "--clearmodifiers", "ctrl+v"] });
-  const w = P.odlocitevLepljenja({ razredOkna: "", wayland: true, besedilo: "a" });
+  // Grok 3: neznan razred okna (Wayland, napaka xdotool) = zavrni; zavrnitve gesel brez razreda ni mogoce preveriti
+  assert.ok("zavrni" in P.odlocitevLepljenja({ razredOkna: "", wayland: true, besedilo: "a" }));
+  assert.ok("zavrni" in P.odlocitevLepljenja({ razredOkna: "", wayland: false, besedilo: "a" }));
+  const w = P.odlocitevLepljenja({ razredOkna: "gedit", wayland: true, besedilo: "a" });
   assert.deepEqual(w, { besedilo: "a", ukaz: "wtype", argumenti: ["-M", "ctrl", "v", "-m", "ctrl"] });
+  // Grok 4: v terminal nikoli nova vrstica, tudi potrjena ne
+  for (const t of ["gnome-terminal-server", "Konsole", "kitty", "Alacritty", "xterm", "Tilix", "org.wezfurlong.wezterm", "Xfce4-terminal"]) {
+    assert.equal((P.odlocitevLepljenja({ razredOkna: t, wayland: false, besedilo: "ls\nrm x", ohraniVrstice: true }) as { besedilo: string }).besedilo, "ls rm x", t);
+  }
   assert.deepEqual(P.odlocitevLepljenja({ razredOkna: "gedit", wayland: false, besedilo: "- a\n- b\n", ohraniVrstice: true }), { besedilo: "- a\n- b", ukaz: "xdotool", argumenti: ["key", "--clearmodifiers", "ctrl+v"] });
   for (const o of [x, w]) assert.doesNotMatch(JSON.stringify(o), /Return|Enter|KP_Enter/);
 });
@@ -59,4 +66,16 @@ test("lupina: narek je izklopljen privzeto, Esc zavrze, odlozisce se vrne", () =
   assert.match(m, /globalShortcut\.unregister\("Escape"\)/);
   assert.match(m, /odlocitevLepljenja\(/);
   assert.match(m, /clipboard\.writeText\(prejOdlozisce\)/);
+  // Grok 1: seja nareka se steje PRED prvim await; pozno lepljenje stare seje odpade
+  assert.match(m, /const seja = \+\+sejaNareka;/);
+  assert.match(m, /if \(seja !== sejaNareka\) return;/);
+  // Grok 5: odlozisce se vrne samo, ce je v njem se vedno narek
+  assert.match(m, /clipboard\.readText\(\) === o\.besedilo/);
+  // Grok 4: okno se ne sme zamenjati med branjem razreda in lepljenjem
+  assert.match(m, /idAktivnegaOkna\(\)/);
+  // Grok 9: Esc ni na voljo = narek se zavrze
+  assert.match(m, /if \(!globalShortcut\.register\("Escape"/);
+  // narek-most: zapri v finally
+  const most = readFileSync(new URL("../../components/lina2/narek-most.ts", import.meta.url), "utf8");
+  assert.match(most, /finally \{\s*zapri\(\);/);
 });

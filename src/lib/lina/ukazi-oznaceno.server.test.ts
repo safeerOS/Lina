@@ -32,4 +32,10 @@ test("lupina: zamenjava samo po potrditvi v pogovornem oknu", () => {
   assert.match(m, /showMessageBox\(\{[^\n]*buttons: \["Zamenjaj", "Prekliči"\][^\n]*cancelId: 1/);
   // potrjen predlog (alineje) obdrzi vrstice; navaden narek ne
   assert.match(m, /ohraniVrstice: Boolean\(ukaz\)/);
+  // Grok 2: prilepi se samo, kar je bilo v celoti v dialogu (brez .slice v detail)
+  assert.match(m, /detail: predlog\.besedilo,/);
+  assert.match(m, /predlog\.besedilo\.length > NAJVEC_PRIKAZA/);
+  // Grok 12 in 6: rez oznacenega pred executeJavaScript; obvestilo, da gre k moznganom
+  assert.match(m, /readText\("selection"\)\.slice\(0, 4000\)/);
+  assert.match(m, /k izbranim možganom/);
 });
