@@ -138,6 +138,16 @@ export async function pozabiSlack(token: string | null, dir?: string): Promise<S
   return { povezan: false, nacin: null, ekipa: null };
 }
 
+const NEZNAN_IZID_SLACK =
+  "Povezava se je prekinila med pošiljanjem, zato ne vem, ali je sporočilo prišlo v Slack (morda že poslano). Preverite v Slacku, preden ga pošljete znova.";
+const PRED_ODDAJO = new Set(["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED"]);
+/** Povezava sploh ni nastala (ime, zavrnitev) ali naslov ni dovoljen: zahteva ni odsla, izid je znan. */
+function napakaPredOddajo(e: unknown): boolean {
+  if (e instanceof Error && e.message === "Nedovoljen naslov Slack.") return true;
+  const koda = (e as { cause?: { code?: unknown } } | null)?.cause?.code;
+  return typeof koda === "string" && PRED_ODDAJO.has(koda);
+}
+
 /** Slack je odgovoril z napako: izid je znan (nic poslano), za razliko od prekinjene povezave. */
 class OdgovorSlack extends Error {}
 
@@ -171,7 +181,9 @@ async function slackApi(
   const j = odg.json && typeof odg.json === "object" ? (odg.json as Record<string, unknown>) : null;
   if (odg.status !== 200 || !j || j.ok !== true) {
     const err = j && typeof j.error === "string" ? j.error : `HTTP ${odg.status}`;
-    throw new OdgovorSlack(`Napaka Slack API (${err}).`);
+    // Neberljivo telo ali napaka prehoda (5xx) ni Slackov odgovor: izid ni znan.
+    const znano = j !== null || (odg.status >= 400 && odg.status < 500);
+    throw znano ? new OdgovorSlack(`Napaka Slack API (${err}).`) : new Error(`Slack API: HTTP ${odg.status}`);
   }
   return j;
 }
@@ -301,6 +313,7 @@ export async function posljiSlack(
         headers: { "Content-Type": "application/json; charset=utf-8" },
         body: JSON.stringify({ text: besedilo, ...(nit ? { thread_ts: nit } : {}) }),
       });
+      if (odg.status >= 500) return { ok: false, napaka: NEZNAN_IZID_SLACK };
       if (odg.status !== 200) {
         return { ok: false, napaka: `Pošiljanje na Slack Webhook ni uspelo (HTTP ${odg.status}).` };
       }
@@ -319,10 +332,8 @@ export async function posljiSlack(
     const ts = typeof odg.ts === "string" ? odg.ts : "";
     return { ok: true, rezultat: `Sporočilo je bilo poslano v Slack kanal ${kanalVnos}${ts ? ` (ts=${ts})` : ""}.` };
   } catch (e) {
-    if (oddano && !(e instanceof OdgovorSlack)) return { ok: false, napaka: NEZNAN_IZID_SLACK };
+    if (oddano && !(e instanceof OdgovorSlack) && !napakaPredOddajo(e)) return { ok: false, napaka: NEZNAN_IZID_SLACK };
     return { ok: false, napaka: zakrijZnaneSkrivnosti(e instanceof Error ? e.message : "Pošiljanje na Slack ni uspelo.") };
   }
 }
 
-const NEZNAN_IZID_SLACK =
-  "Povezava se je prekinila med pošiljanjem, zato ne vem, ali je sporočilo prišlo v Slack (morda že poslano). Preverite v Slacku, preden ga pošljete znova.";

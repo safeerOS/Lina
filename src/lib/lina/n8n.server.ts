@@ -639,7 +639,8 @@ export async function potrdiPredlogN8n(
     p.potrjeno = zdaj.toISOString();
     // Zacasno oznaci kot zakljucen/v obdelavi, da ponovna potrditev takoj pade
     p.stanje = "napaka";
-    p.razlog = p.vrsta === "ustvari" ? "ustvari" : "zagon";
+    // posta: sesutje po oddaji pusti »izid ni znan«, ne »ni uspelo« (koncni zapis ga prepise)
+    p.razlog = p.vrsta === "ustvari" ? "ustvari" : p.vhod ? "neznan-izid" : "zagon";
     await zapisiPredloge(root, s);
     return { ...p };
   });
@@ -688,9 +689,11 @@ export async function potrdiPredlogN8n(
             signal: AbortSignal.timeout(prevzet.vhod ? 60_000 : ROK_API_MS),
           });
           ok = wh.ok;
-        } catch {
+          neznano = Boolean(prevzet.vhod) && wh.status >= 500; // napaka prehoda ali vozlisca po SMTP: posta je morda odsla
+        } catch (e) {
           ok = false;
-          neznano = Boolean(prevzet.vhod);
+          const koda = (e as { cause?: { code?: unknown } } | null)?.cause?.code;
+          neznano = Boolean(prevzet.vhod) && !(typeof koda === "string" && ["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED"].includes(koda));
         }
       } else {
         // Uradni ukaz n8n CLI v vsebniku (brez lupine, ID preverjen z veljavenIdTokaN8n)
