@@ -40,7 +40,7 @@ export function namestiMostNareka(): () => void {
       return true;
     } catch {
       tok?.getTracks().forEach((s) => s.stop());
-      zapri();
+      if (moj === rodOdpiranja) zapri();
       return false;
     } finally {
       if (moj === rodOdpiranja) odpiram = false;

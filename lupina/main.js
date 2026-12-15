@@ -331,12 +331,18 @@ async function preklopiNarek() {
   if (!narekTece) {
     zasedeno = true;
     narekTece = true;
-    ciljNareka = await idAktivnegaOkna();
-    if (!/^\d+$/.test(ciljNareka)) { zasedeno = false; koncajNarek(); obvesti("Lina", "Okna ni mogoče preveriti; narek ne začne (na Waylandu še ne deluje)."); return; }
-    const ok = await zRokom(okno.webContents.executeJavaScript("window.__linaNarekZacni ? window.__linaNarekZacni() : false").catch(() => false), 15_000, false);
-    zasedeno = false;
+    let ok = false;
+    try {
+      ciljNareka = await idAktivnegaOkna();
+      if (!/^\d+$/.test(ciljNareka)) { koncajNarek(); obvesti("Lina", "Okna ni mogoče preveriti; narek ne začne (na Waylandu še ne deluje)."); return; }
+      ok = await zRokom(okno.webContents.executeJavaScript("window.__linaNarekZacni ? window.__linaNarekZacni() : false").catch(() => false), 15_000, false);
+    } catch {
+      ok = false;
+    } finally {
+      zasedeno = false;
+    }
     if (seja !== sejaNareka) return;
-    if (!ok) { okno.webContents.executeJavaScript("window.__linaNarekZavrzi && window.__linaNarekZavrzi()").catch(() => undefined); koncajNarek(); obvesti("Lina", "Narek se ni mogel začeti (mikrofon)."); return; }
+    if (!ok) { okno?.webContents.executeJavaScript("window.__linaNarekZavrzi && window.__linaNarekZavrzi()").catch(() => undefined); koncajNarek(); obvesti("Lina", "Narek se ni mogel začeti (mikrofon)."); return; }
     if (!globalShortcut.register("Escape", zavrziNarek)) { zavrziNarek(); obvesti("Lina", "Narek zavržen: tipka Esc ni na voljo za preklic."); return; }
     pladenj?.setToolTip("Lina: narek posluša (Ctrl+Alt+D konča, Esc zavrže)");
     setTimeout(() => { if (seja === sejaNareka && narekTece) { zavrziNarek(); obvesti("Lina", "Narek je bil zavržen po eni minuti (mikrofon je zaprt)."); } }, 60_000);
