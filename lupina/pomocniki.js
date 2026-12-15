@@ -143,10 +143,6 @@ function prisilniKonec(otrok, platforma, zazeni = execFile, dnevnik = (v) => con
 }
 
 /**
- * 0.2.44 Z3: sesutje streznika ne sme zapreti cele Line (telefon, Global Link in SIP so odvisni od lupine). Do NAJVEC sesutij v oknu
- * deset minut se streznik zazene znova z narascajocim zamikom; potem lastnik dobi obvestilo, lupina ostane v pladnju.
- */
-/**
  * Caka, da streznik na vratih odgovori. ECC 0.2.45 R1: ce otrok medtem umre (ziv() je false), zavrne takoj - sicer je ponovni zagon
  * 30 s drzal ponovniZagonTece in pogoltnil naslednji poskus (streznik je ostal mrtev brez obvestila).
  */
@@ -167,6 +163,10 @@ function pocakajStreznik(vrata, rok = 30000, ziv = () => true) {
   });
 }
 
+/**
+ * 0.2.44 Z3: sesutje streznika ne sme zapreti cele Line (telefon, Global Link in SIP so odvisni od lupine). Do NAJVEC sesutij v oknu
+ * deset minut se streznik zazene znova z narascajocim zamikom; potem lastnik dobi obvestilo, lupina ostane v pladnju.
+ */
 function odlocitevPonovnegaZagona(sesutja, zdaj, najvec = 3, okno = 10 * 60_000) {
   const zadnja = sesutja.filter((t) => zdaj - t <= okno);
   if (zadnja.length > najvec) return { ponovi: false, zamikMs: 0 };
@@ -230,8 +230,8 @@ function dnevnikStreznika(mapa, najvecB = 512 * 1024) {
       if (rezem) {
         if (vrstice.length) { vrstice.shift(); rezem = false; } else ostanek = "";
       }
-      if (ostanek.length > 4096) { zapisi(zakrijVrstico(ostanek.replace(/\S*$/, "")) + " [vrstica odrezana]\n"); ostanek = ""; rezem = true; }
       zapisi(vrstice.map((v) => zakrijVrstico(v) + "\n").join(""));
+      if (ostanek.length > 4096) { zapisi(zakrijVrstico(ostanek.replace(/\S*$/, "")) + " [vrstica odrezana]\n"); ostanek = ""; rezem = true; }
     },
     izprazni() {
       if (ostanek) zapisi(zakrijVrstico(ostanek) + "\n");
