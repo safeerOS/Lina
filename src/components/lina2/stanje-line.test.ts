@@ -60,7 +60,7 @@ test("pogovor.tsx: vidna oznaka stanja, nedosegljiva ob omrezni napaki, prekinja
   assert.match(src, /\} catch \{\s*zapri\(\);/, "napaka po getUserMedia zapre tok");
   assert.match(src, /if \(!aktivno\) utisaj\(\)/, "zaprto okno utisa Lino in zapre mikrofon");
   assert.doesNotMatch(src, /<ul data-napredek-nalog="true" aria-live/, "eno vljudno obmocje, ne podvojeno");
-  assert.match(src, /if \(!govori\) return;[\s\S]{0,400}omejitveMikrofona\(\)/, "mikrofon za prekinjanje samo, ko Lina govori");
+  assert.match(src, /if \(!govori\) return;[\s\S]{0,700}omejitveMikrofona\(\)/, "mikrofon za prekinjanje samo, ko Lina govori");
   assert.match(src, /prekinitev\.okvir\([\s\S]{0,200}utisaj\(\);[\s\S]{0,80}zacniSnemanje\(\)/);
   assert.match(src, /getTracks\(\)\.forEach\(\(s\) => s\.stop\(\)\)[\s\S]{0,40}cancelAnimationFrame/, "poslusanje za prekinitev se ob koncu govora zapre");
 });

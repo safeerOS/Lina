@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Ustavljeno, zUstavitvijo } from "../../lib/lina/ustavi-cakanje.ts";
 import { strazaGovora } from "./straza-govora.ts";
-import { PrekinitevGovora, jeDelo, stanjeLine, type StanjeLine } from "./stanje-line.ts";
+import { PrekinitevGovora, StevecNedosegljivosti, jeDelo, stanjeLine, type StanjeLine } from "./stanje-line.ts";
 import { en, jezikVmesnika, sl, sporociloNapake, sporociloStreznika, t } from "@/lib/lina/besedila.ts";
 import { asistentFn, napredekNalogFn, osnutekOdgovoraFn, zgodovinaZaOsvezitevFn, ustaviPogovorFn, pripraviPonovitevFn, asistentSibkejsiFn, dovoliZasebnoFn, nadaljujPorabaDanesFn, asistentZgodovinaFn, govorFn, koledarSeznamFn, koledarSpremeniFn, nastavitveObvestilFn, nastavitveZvokaFn, prepisFn, ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
 import { PRAG_GOVORA_RMS, ZaznavaGovora, omejitveMikrofona } from "@/lib/lina/zvok-mikrofon.ts";
@@ -98,7 +98,7 @@ function ZnakStanja({ stanje, vrstice }: { stanje: StanjeLine; vrstice: string[]
         <span>{t(BESEDILO_STANJA[stanje])}</span>
       </p>
       {vrstice.length ? (
-        <ul data-napredek-nalog="true" aria-live="polite">
+        <ul data-napredek-nalog="true">
           {vrstice.map((v) => <li key={v}>{v}</li>)}
         </ul>
       ) : null}
@@ -202,6 +202,8 @@ export function AsistentPanel({
     // velja tudi za mikrofon, ki se šele odpira: po zagonu se takoj ustavi in posnetek zavrže
     zavrziPosnetek.current = true;
     snemanje.current?.ustavi();
+    utisaj(); // skrit pogovor: Lina utihne, mikrofon za prekinjanje se zapre
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nacin]);
   const sejeOrk = sejeIzStanja(stanjeSej);
   const seje = [...sejeOrk, ...useSejeAgentov(!kompakt)];
@@ -215,11 +217,12 @@ export function AsistentPanel({
   const [napredek, setNapredek] = useState<string[]>([]);
   // 0.2.46 vidno stanje: »nedosegljiva« samo ob omrezni napaki (strežnik Line ne odgovori), ne ob zavrnitvi zahteve
   const [nedosegljiva, setNedosegljiva] = useState(false);
+  const [nedosegljivost] = useState(() => new StevecNedosegljivosti());
   useEffect(() => {
     let zivo = true;
     const preberi = () => {
       if (document.visibilityState !== "visible") return;
-      void napredekNalogFn().then((o) => { if (zivo) { setNapredek(o.vrstice); setNedosegljiva(false); } }).catch((e: unknown) => { if (zivo) setNedosegljiva(e instanceof TypeError); });
+      void napredekNalogFn().then((o) => { if (zivo) { setNapredek(Array.isArray(o?.vrstice) ? o.vrstice : []); setNedosegljiva(nedosegljivost.uspeh()); } }).catch((e: unknown) => { if (zivo) setNedosegljiva(nedosegljivost.padec(e instanceof TypeError)); });
     };
     preberi();
     const casovnik = setInterval(preberi, 4000);
@@ -253,7 +256,14 @@ export function AsistentPanel({
   const [glasOn, setGlasOn] = useState(true);
   const [govori, setGovori] = useState(false);
   const [straza] = useState(strazaGovora);
+  const zapriPrekinjanje = useRef<(() => void) | null>(null);
   const [aktivno, setAktivno] = useState(false);
+  // zaprto kompaktno okno: Lina utihne in mikrofon za prekinjanje se zapre (Grok 15. 12.)
+  useEffect(() => {
+    if (!kompakt) return;
+    if (!aktivno) utisaj();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aktivno]);
   const [priponke, setPriponke] = useState<IzbranaPriponka[]>([]);
   const [vlecenje, setVlecenje] = useState(false);
   const izbirnik = useRef<HTMLInputElement | null>(null);
@@ -400,7 +410,8 @@ export function AsistentPanel({
     let okvir = 0;
     let tok: MediaStream | null = null;
     let ctx: AudioContext | null = null;
-    const zapri = () => { konec = true; tok?.getTracks().forEach((s) => s.stop()); cancelAnimationFrame(okvir); void ctx?.close().catch(() => undefined); ctx = null; };
+    const zapri = () => { zapriPrekinjanje.current = null; konec = true; tok?.getTracks().forEach((s) => s.stop()); cancelAnimationFrame(okvir); void ctx?.close().catch(() => undefined); ctx = null; };
+    zapriPrekinjanje.current = zapri;
     void (async () => {
       try {
         const t0 = await navigator.mediaDevices.getUserMedia({ audio: omejitveMikrofona() });
@@ -421,7 +432,7 @@ export function AsistentPanel({
         };
         okvir = requestAnimationFrame(zanka);
       } catch {
-        /* mikrofon ni na voljo: prekinjanje z govorom izpade, Utišaj in Esc delujeta */
+        zapri(); // mikrofon ni na voljo ali priprava zvoka je padla: tok se zapre; Utišaj in Esc delujeta
       }
     })();
     return zapri;
@@ -430,6 +441,7 @@ export function AsistentPanel({
 
   function utisaj() {
     straza.prekini();
+    zapriPrekinjanje.current?.(); // sinhrono, preden zacniSnemanje odpre mikrofon
     zvok.current?.pause();
     zvok.current = null;
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();

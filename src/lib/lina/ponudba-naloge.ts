@@ -18,7 +18,9 @@ const KONCANO_VIDNO_MS = 10 * 60_000;
  * Z `zdaj` tudi nedavno končane (do 10 min): kaj je narejeno in katera merila so dokazana.
  */
 export function vrsticeNapredka(projekti: ReadonlyArray<ProjektZaNapredek>, en: boolean, zdaj?: number): string[] {
-  return projekti.flatMap((p) => {
+  // tekoce delo najprej, da ga rez (5 vrstic) ne izrine s koncanimi
+  const tece = (p: ProjektZaNapredek) => p.faza === "izvajam" || p.faza === "preverjam";
+  return [...projekti.filter(tece), ...projekti.filter((p) => !tece(p))].flatMap((p) => {
     const skupaj = p.merila.length;
     const dokazana = p.merila.filter((m) => m.stanje === "dokazano");
     const cilj = p.cilj.replace(/\s+/g, " ").trim().slice(0, 80);
