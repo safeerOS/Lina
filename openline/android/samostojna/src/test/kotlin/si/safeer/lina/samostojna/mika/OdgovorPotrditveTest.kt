@@ -30,7 +30,9 @@ class OdgovorPotrditveTest {
     /** 0.2.44 Z8: model ne sme brez vprasanja ustaviti ali znova zagnati aplikacije (vkljucno z Lino). */
     @Test
     fun `prisilna ustavitev in ponovni zagon sta tvegani dejanji`() {
-        for (napis in listOf("Prisilno ustavi", "Force stop", "Znova zaženi", "Restart", "Zaustavi", "Ponovni zagon", "Neu starten", "Forzar detención")) {
+        for (napis in listOf("Prisilno ustavi", "Force stop", "Znova zaženi", "Restart", "Zaustavi", "Ponovni zagon", "Neu starten", "Forzar detención",
+            // ECC 0.2.44 A3: napisi Androida v nemscini, francoscini in italijanscini
+            "Beenden erzwingen", "Forcer l'arrêt", "Forcer l'arret", "Arresto forzato", "Force quit", "Detener")) {
             val z = Zaslon("com.android.settings", listOf(el(napis)), 1080, 2400)
             val o = VrataDejanj.oceni(Dejanje.Tap(1), z, false, setOf("com.android.settings"))
             assertTrue(o is Odlocitev.Potrdi, "$napis: $o")
@@ -74,5 +76,23 @@ class OdgovorPotrditveTest {
         // samo doma je korak opravljen (ni zahtevan); doma brez povezave ostane odprt
         assertEquals(true, KorakStrezniku.DOMA_SAMO.opravljen)
         assertEquals(false, KorakStrezniku.NEDOSEGLJIV.opravljen)
+    }
+
+    /** ECC 0.2.44 A4: namen z zastarelim zetonom ne zapre okna, ki kaze se veljavno vprasanje. */
+    @Test
+    fun `zastarel zeton ne zapre veljavnega okna`() {
+        assertEquals(OdgovorPotrditve.Prikaz.POKAZI, OdgovorPotrditve.prikazNamena(zetonVeljaven = true, prikazanoVeljavno = true))
+        assertEquals(OdgovorPotrditve.Prikaz.POKAZI, OdgovorPotrditve.prikazNamena(zetonVeljaven = true, prikazanoVeljavno = false))
+        assertEquals(OdgovorPotrditve.Prikaz.PUSTI, OdgovorPotrditve.prikazNamena(zetonVeljaven = false, prikazanoVeljavno = true))
+        assertEquals(OdgovorPotrditve.Prikaz.ZAPRI, OdgovorPotrditve.prikazNamena(zetonVeljaven = false, prikazanoVeljavno = false))
+    }
+
+    /** ECC 0.2.44 A2: potrditev vnosa pokaze besedilo v eni vrstici, skrajsano z oznako in s stevilom znakov. */
+    @Test
+    fun `prikaz vnosa pokaze besedilo`() {
+        assertEquals("ana@primer.si", OdgovorPotrditve.prikazVnosa("ana@primer.si"))
+        assertEquals("a b", OdgovorPotrditve.prikazVnosa("a\nb"))
+        val dolgo = OdgovorPotrditve.prikazVnosa("x".repeat(500))
+        assertTrue(dolgo.startsWith("x".repeat(200)) && dolgo.endsWith("… (500)"), dolgo)
     }
 }

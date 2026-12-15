@@ -145,3 +145,51 @@ test("pregled delte 2 (N4): sporocilo »zaklenjen« samo, ko je vzrok res zaklep
   assert.match(akt, /izid == IzidOdgovora\.ZAKLENJENO\) R\.string\.app_ctrl_res_locked/, "toast izbere besedilo po stanju zaklepa, ne po vzroku");
   assert.doesNotMatch(akt, /if \(odkl\) R\.string\.app_ctrl_res_noanswer/);
 });
+
+// --- ECC 0.2.45 (pregled izdane 0.2.44) ---
+
+test("ECC 0.2.45 R1: cakanje na streznik se konca takoj, ko otrok umre (sicer 30 s tisine in ponovni zagon se ne ponovi)", async () => {
+  const W = P as unknown as { pocakajStreznik: (vrata: number, rok: number, ziv: () => boolean) => Promise<void> };
+  const net = await import("node:net");
+  const vrata = await new Promise<number>((res) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const v = (s.address() as { port: number }).port; s.close(() => res(v)); }); });
+  const t = performance.now();
+  await assert.rejects(W.pocakajStreznik(vrata, 10_000, () => false), /koncal/);
+  assert.ok(performance.now() - t < 2000, `${Math.round(performance.now() - t)} ms`);
+  const main = readFileSync(new URL("../../../lupina/main.js", import.meta.url), "utf8");
+  assert.match(main, /await pocakajStreznik\(vrata, \d+, \(\) => jeZiv\(ta\)\)/, "main.js ne poda zivosti otroka");
+});
+
+test("ECC 0.2.45 R2: zakrivanje izdelane vrstice z mnogo »://a:« je hitro (ne kvadratno)", () => {
+  for (const v of ["://a:".repeat(16000), "://a:".repeat(40000)]) {
+    const t = performance.now();
+    P.zakrijVrstico(v);
+    assert.ok(performance.now() - t < 100, `${v.length} znakov: ${Math.round(performance.now() - t)} ms`);
+  }
+});
+
+test("ECC 0.2.45 R3: skrivnost na meji reza 4096 znakov ne uide v naslednjo vrstico", async () => {
+  const mapa = await mkdtemp(path.join(tmpdir(), "lina-dn-"));
+  try {
+    const d = P.dnevnikStreznika(mapa);
+    d.pisi("a ".repeat(2050) + "password=hun");
+    d.pisi("ter2-SECRETTAIL nadaljevanje\nnaslednja vrstica ostane\n");
+    d.izprazni();
+    const vse = await readFile(path.join(mapa, "streznik-napake.log"), "utf8");
+    assert.doesNotMatch(vse, /SECRETTAIL|hun/, vse.slice(-300));
+    assert.match(vse, /naslednja vrstica ostane/);
+  } finally {
+    await rm(mapa, { recursive: true, force: true });
+  }
+});
+
+test("ECC 0.2.45 R7: dodatna imena, vrednosti v narekovajih s presledkom, geslo z # v URL in %3D se zakrijejo", () => {
+  const vhodi = ["passphrase=abcsecret", "pw=abcsecret", "db_pass: abcsecret", "sessionid=abcsecret", "session_id: abcsecret", "auth=abcsecret", "credential: abcsecret",
+    '"password":"abc secret"', "password='x secret'", "postgres://u:pa#secret@h/db", "password%3Dabcsecret"];
+  for (const t of vhodi) assert.doesNotMatch(P.zakrijVrstico(t), /secret/, `${t} -> ${P.zakrijVrstico(t)}`);
+  for (const t of ["tests pass: 5 ok", "author: Bob", "http://h:80/x?e=a@b", "sessions: 3"]) assert.equal(P.zakrijVrstico(t), t);
+});
+
+test("ECC 0.2.45 R9: stderr streznika se bere kot UTF-8 (sumniki na meji kosa niso pokvarjeni)", () => {
+  const main = readFileSync(new URL("../../../lupina/main.js", import.meta.url), "utf8");
+  assert.match(main, /strez\.stderr\.setEncoding\("utf8"\)/);
+});
