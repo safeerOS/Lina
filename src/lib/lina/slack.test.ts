@@ -85,7 +85,7 @@ describe("Slack", () => {
       if (!r.ok) assert.match(r.napaka, /morda že poslano/);
       else assert.fail("prekinjeno ne sme vrniti ok");
       // glave prejete, telo okrnjeno (json null) ali prehod 502: izid ni znan
-      for (const odgovor of [{ status: 200, json: null }, { status: 502, json: null }]) {
+      for (const odgovor of [{ status: 200, json: null }, { status: 502, json: null }, { status: 502, json: { ok: false, error: "bad_gateway" } }]) {
         const okrnjeno: ZahtevaSlack = async (url, init) => (url.includes("chat.postMessage") ? odgovor : z(url, init));
         const ro = await posljiSlack({ besedilo: "Pozdrav", kanal: "#splosno" }, dir, okrnjeno);
         if (!ro.ok) assert.match(ro.napaka, /morda že poslano/, `odgovor ${odgovor.status}`);
@@ -99,6 +99,14 @@ describe("Slack", () => {
       const rz = await posljiSlack({ besedilo: "Pozdrav", kanal: "#splosno" }, dir, zavrnjenaPovezava);
       if (!rz.ok) assert.doesNotMatch(rz.napaka, /morda že poslano/);
       else assert.fail("zavrnjena povezava ne sme vrniti ok");
+      // omrezje nedosegljivo, koda v AggregateError (Node »happy eyeballs«): znano
+      const nedosegljivo: ZahtevaSlack = async (url, init) => {
+        if (url.includes("chat.postMessage")) throw new Error("fetch failed", { cause: new AggregateError([Object.assign(new Error("x"), { code: "ENETUNREACH" })]) });
+        return z(url, init);
+      };
+      const rn = await posljiSlack({ besedilo: "Pozdrav", kanal: "#splosno" }, dir, nedosegljivo);
+      if (!rn.ok) assert.doesNotMatch(rn.napaka, /morda že poslano/);
+      else assert.fail("nedosegljivo ne sme vrniti ok");
       // napaka PRED posiljanjem (kanal) je znana: nic ni odslo
       const pred: ZahtevaSlack = async (url, init) => {
         if (url.includes("conversations.list")) throw new Error("fetch failed");

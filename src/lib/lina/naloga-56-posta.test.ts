@@ -337,6 +337,28 @@ describe("naloga 56: e-posta prek n8n", () => {
     assert.equal(mock.webhooki.length, 0);
   });
 
+  it("posta: webhook uspe, starejsa izvedba toka z napako ne obrne izida v »ni uspelo«; EHOSTUNREACH je znan", async () => {
+    await asistentPogovor("Preberi prejeto pošto", token, dir);
+    odgovorModela = "Hvala za sporočilo.";
+    await asistentPogovor("pripravi odgovor na pošto 1", token, dir);
+    const p = predlogi()[0]!;
+    const staraNapaka = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).includes("/api/v1/executions")) return new Response(JSON.stringify({ data: [{ id: "77", status: "error" }] }), { status: 200, headers: { "content-type": "application/json" } });
+      return praviFetch(url, init);
+    }) as typeof fetch;
+    const izid = await potrdiPredlogN8n(dir, String(p.id), String(p.zgostitev), { fetchFn: staraNapaka });
+    assert.equal(mock.webhooki.length, 1);
+    assert.equal(izid.stanje, "koncano");
+    await asistentPogovor("pripravi odgovor na pošto 1", token, dir);
+    const q = predlogi().find((x) => x.stanje === "caka")!;
+    const nedosegljiv = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).includes("/webhook/")) throw new Error("fetch failed", { cause: new AggregateError([Object.assign(new Error("x"), { code: "EHOSTUNREACH" })]) });
+      return praviFetch(url, init);
+    }) as typeof fetch;
+    const izid2 = await potrdiPredlogN8n(dir, String(q.id), String(q.zgostitev), { fetchFn: nedosegljiv });
+    assert.equal(izid2.razlog, "zagon");
+  });
+
   it("spremenjen prejemnik v shranjenem predlogu = neujemanje zgostitve, nic ni poslano", async () => {
     await asistentPogovor("Preberi prejeto pošto", token, dir);
     odgovorModela = "Hvala za sporočilo.";
