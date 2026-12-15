@@ -483,4 +483,17 @@ class UpravljanjeAplikacijTest {
         assertNull(UkaziAdb.paketIzDumpsys("  mCurrentFocus=null"))
         assertNull(UkaziAdb.paketIzDumpsys("mFocusedApp=ActivityRecord{1 u0 com.zlo/.A}"))
     }
+
+    /** Grok 0.2.45: vrednost polja za geslo ne sme v napis (cilj potrditve, obvestilo, vseBesedilo), polje pa ostane za dotik. */
+    @Test
+    fun `vrednost gesla ne gre v napis ne v obvestilo`() {
+        val xml = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0"><node index="0" text="" class="android.widget.FrameLayout" package="com.primer" content-desc="" clickable="false" password="false" bounds="[0,0][1080,2400]"><node index="0" text="Skrivnost123" resource-id="com.primer:id/geslo" class="android.widget.EditText" package="com.primer" content-desc="" clickable="true" password="true" bounds="[0,300][800,400]" /></node></hierarchy>"""
+        val z = DrevoZaslona.razclenji(xml)!!
+        val el = z.elementi.single { it.geslo }
+        assertFalse(el.napis.contains("skrivnost", ignoreCase = true), el.napis)
+        assertFalse(z.vseBesedilo.contains("skrivnost", ignoreCase = true))
+        val o = VrataDejanj.oceni(Dejanje.Tap(el.ref), z, false, emptySet())
+        assertTrue(o is Odlocitev.Potrdi)
+        assertFalse((o as Odlocitev.Potrdi).toString().contains("Skrivnost", ignoreCase = true), o.toString())
+    }
 }
