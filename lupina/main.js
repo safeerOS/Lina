@@ -250,6 +250,15 @@ function ustvariOkno() {
   okno.loadURL(zavihek ? `${naslov}#${zavihek}` : naslov);
   okno.webContents.setWindowOpenHandler(({ url }) => { if (/^https:/.test(url)) shell.openExternal(url).catch(() => undefined); return { action: "deny" }; });
   okno.webContents.on("will-navigate", (e, url) => { if (!istiIzvor(url, naslov)) e.preventDefault(); });
+  // testni PC 15. 12. 2026: OOM je ubil izrisovalnik, okno je ostalo belo (strežnik je tekel) - zapiši in znova naloži, z omejitvijo
+  const oknoIzrisa = okno;
+  const padciIzrisa = [];
+  okno.webContents.on("render-process-gone", (_e, d) => {
+    dnevnikNapak?.lupina(`lupina: izris okna se je koncal (${d.reason}, koda ${d.exitCode})\n`);
+    if (d.reason === "clean-exit") return;
+    const o = odlocitevPonovnegaZagona((padciIzrisa.push(Date.now()), padciIzrisa), Date.now());
+    if (o.ponovi) setTimeout(() => { if (!oknoIzrisa.isDestroyed()) oknoIzrisa.webContents.reload(); }, o.zamikMs);
+  });
   okno.on("close", (e) => { clearTimeout(zamik); shraniOkno(); if (!koncujem) { e.preventDefault(); okno.hide(); } }); // Lina ostane v ozadju
   okno.on("closed", () => { okno = null; });
 }
