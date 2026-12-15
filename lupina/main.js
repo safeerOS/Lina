@@ -255,10 +255,11 @@ function ustvariOkno() {
   const padciIzrisa = [];
   okno.webContents.on("render-process-gone", (_e, d) => {
     dnevnikNapak?.lupina(`lupina: izris okna se je koncal (${d.reason}, koda ${d.exitCode})\n`);
-    if (d.reason === "clean-exit") return;
-    const o = odlocitevPonovnegaZagona((padciIzrisa.push(Date.now()), padciIzrisa), Date.now());
-    if (o.ponovi) setTimeout(() => { if (!oknoIzrisa.isDestroyed()) oknoIzrisa.webContents.reload(); }, o.zamikMs);
-    else obvesti("Lina", "Okno Line se ni moglo znova izrisati (premalo pomnilnika?). Zaprite Lino v pladnju in jo znova odprite.");
+    if (d.reason === "clean-exit" || koncujem) return;
+    // launch-failed / integrity-failure: ponovni izris ne pomaga
+    const o = ["launch-failed", "integrity-failure"].includes(d.reason) ? { ponovi: false } : odlocitevPonovnegaZagona((padciIzrisa.push(Date.now()), padciIzrisa), Date.now());
+    if (o.ponovi) setTimeout(() => { if (koncujem || oknoIzrisa.isDestroyed()) return; try { oknoIzrisa.webContents.reload(); } catch { /* okno se je vmes zaprlo */ } }, o.zamikMs);
+    else obvesti("Lina", "Okno Line se ni moglo znova izrisati. Zaprite Lino v pladnju in jo znova odprite.");
   });
   okno.on("close", (e) => { clearTimeout(zamik); shraniOkno(); if (!koncujem) { e.preventDefault(); okno.hide(); } }); // Lina ostane v ozadju
   okno.on("closed", () => { okno = null; });
