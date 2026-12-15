@@ -53,7 +53,7 @@ describe("ECC 0.2.45 strežnik", () => {
       await cakajNa(() => stanjeVprasanjZaRoot(root).vprasanja.some((x) => x.naloga === n.id && x.stanje === "caka" && x.id !== v1.id) || izvedeno.length >= 3);
       assert.deepEqual(izvedeno, ["orca:y", "beri"], `ponovljen »y« je stekel brez vprasanja: ${izvedeno.join(",")}`);
     });
-    assert.equal(kljucEnojneOrce({ dejanje: "poslji", terminal: "T", besedilo: "npm test" }), kljucEnojneOrce({ dejanje: "poslji", terminal: "T", besedilo: "npm test" }));
+    assert.equal(kljucEnojneOrce({ dejanje: "poslji", terminal: "T", besedilo: "npm run test:unit" }), kljucEnojneOrce({ dejanje: "poslji", terminal: "T", besedilo: "npm run test:unit" }));
   });
 
   it("R6: Ustavi med predogledom (adb visi) konca hitro, vprasanje se ne zastavi", async () => {
@@ -131,7 +131,7 @@ describe("ECC 0.2.45 R13", () => {
 
 describe("Grok 0.2.45 #3", () => {
   it("kratki pritrdilni odgovori v vec jezikih (ja, oui, si, sure, y) dobijo enkraten kljuc", () => {
-    for (const b of ["ja", "Ja", "oui", "si", "sì", "nein", "sure", "yep", "okay", "all", "always", "q", "y", "", "1"]) {
+    for (const b of ["ja", "Ja", "oui", "si", "sì", "nein", "sure", "yep", "okay", "all", "always", "q", "y", "", "1", "tak", "ano", "sim", "да", "はい", "yes!", "y.", "yes please", "1000", "jawohl", "y/n", "continue", "proceed", "accept", "allow", "ls", "npm test"]) {
       assert.notEqual(kljucEnojneOrce({ dejanje: "poslji", terminal: "T", besedilo: b }), kljucEnojneOrce({ dejanje: "poslji", terminal: "T", besedilo: b }), b);
     }
   });

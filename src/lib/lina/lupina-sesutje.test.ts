@@ -225,9 +225,13 @@ test("Grok 0.2.45 #2: rep odrezane vrstice, ki pride po izhodu streznika, se ne 
     d.pisi("geslo" + "x".repeat(5000));
     d.lupina("lupina: streznik se je sesul (koda 1)\n");
     d.pisi(" horse battery staple\nnova vrstica\n");
+    d.pisi("geslo" + "y".repeat(5000));
+    d.lupina("lupina: druga\n");
+    d.pisi(" correct pony glue");
     d.izprazni();
     const vse = await readFile(path.join(mapa, "streznik-napake.log"), "utf8");
     assert.doesNotMatch(vse, /horse battery staple/);
+    assert.doesNotMatch(vse, /correct pony glue/, "rep brez nove vrstice ob zaprtju cevi");
     assert.match(vse, /streznik se je sesul/);
     assert.match(vse, /nova vrstica/);
   } finally {

@@ -148,7 +148,8 @@ describe("enojna potrditev / Turbo: nezaupano in argumenti", () => {
   it("ECC: kljuc Orce ne trci in ne vsebuje polj, ki jih izvedba ignorira", () => {
     // poslji: mapa se ne porabi; locilo v besedilu ne sme ponarediti drugega kljuca
     assert.notEqual(kljucEnojneOrce({ dejanje: "poslji", terminal: "T", mapa: "c|d", besedilo: "ls" }), kljucEnojneOrce({ dejanje: "poslji", terminal: "T", mapa: "c", besedilo: "d|ls" }));
-    assert.equal(kljucEnojneOrce({ dejanje: "poslji", terminal: "T", mapa: "a", besedilo: "ls" }), kljucEnojneOrce({ dejanje: "poslji", terminal: "T", mapa: "b", besedilo: "ls" }));
+    // 0.2.45: besedilo do 15 znakov dobi enkraten kljuc (odgovor terminalu), zato tu dalj ukaz
+    assert.equal(kljucEnojneOrce({ dejanje: "poslji", terminal: "T", mapa: "a", besedilo: "git status --short" }), kljucEnojneOrce({ dejanje: "poslji", terminal: "T", mapa: "b", besedilo: "git status --short" }));
     // odpri: izvede se ukaz, zato mora biti v kljucu; besedilo se ignorira
     assert.notEqual(kljucEnojneOrce({ dejanje: "odpri", mapa: "/m", besedilo: "x", ukaz: "ls" }), kljucEnojneOrce({ dejanje: "odpri", mapa: "/m", besedilo: "x", ukaz: "rm -rf ~" }));
     assert.equal(kljucEnojneOrce({ dejanje: "seznam" }), null);
