@@ -74,6 +74,9 @@ describe("ECC 0.2.45 strežnik", () => {
       assert.equal(s.faza, "ustavljeno");
       await tek;
       assert.ok(!stanjeVprasanjZaRoot(root).vprasanja.some((x) => x.naloga === n.id && x.stanje === "caka"), "po Ustavi je ostalo odprto vprasanje");
+      // Grok (stanje po Ustavi): po prekinitvi predogleda se odlozeno vprasanje sploh ne zastavi in ne zapise
+      assert.ok(!stanjeVprasanjZaRoot(root).vprasanja.some((x) => x.naloga === n.id), "po Ustavi je bilo zastavljeno vprasanje brez predogleda");
+      assert.ok(!(await o.preberi(n.id))!.dogodki.some((d) => /Odlozeno do potrditve/.test(d.besedilo)), "dogodek odloga po Ustavi");
     });
   });
 

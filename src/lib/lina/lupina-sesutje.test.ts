@@ -255,3 +255,20 @@ test("Pregled delte: nezakljucen narekovaj za imenom skrivnosti zakrije vse do k
   assert.doesNotMatch(P.zakrijVrstico("token='abc def"), /def/);
   assert.match(P.zakrijVrstico('user="ana" ok'), /ana/);
 });
+
+test("Odprto 0.2.45: nov otrok zacne s cistim dnevnikom (rez prejsnjega ne poje prve vrstice), pozni kos starega otroka se po zagonu novega ne zapise", async () => {
+  const main = readFileSync(new URL("../../../lupina/main.js", import.meta.url), "utf8");
+  assert.match(main, /dnevnikNapak\.izprazni\(\); \/\/ nov otrok/);
+  assert.match(main, /strez\.stderr\.on\("data", \(kos\) => \{ if \(strez === otrok \|\| strez === null\) dnevnikNapak\.pisi\(kos\); \}\)/);
+  const mapa = await mkdtemp(path.join(tmpdir(), "lina-dn-"));
+  try {
+    const d = P.dnevnikStreznika(mapa);
+    d.pisi("geslo" + "z".repeat(5000));
+    d.izprazni();
+    d.pisi("prva vrstica novega\n");
+    d.izprazni();
+    assert.match(await readFile(path.join(mapa, "streznik-napake.log"), "utf8"), /prva vrstica novega/);
+  } finally {
+    await rm(mapa, { recursive: true, force: true });
+  }
+});

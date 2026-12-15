@@ -761,3 +761,15 @@ describe("0.2.44 V4: potrditev dotika kaze element, fokus tik pred vnosom, en se
     assert.deepEqual([...kotlin].sort(), [...ZASEBNI_PAKETI_SPOROCILA].sort());
   });
 });
+
+it("Freefall/Grok 0.2.45: besedilo polja z password=\"true\" ne gre modelu, v merilo ne v podpis potrditve", () => {
+  const xml = `<hierarchy><node text="Uporabnik" class="android.widget.EditText" package="si.app" clickable="true" focused="false" password="false" bounds="[0,0][100,50]" />` +
+    `<node text="Skrivnost123" class="android.widget.EditText" package="si.app" clickable="true" focused="true" password="true" resource-id="si.app:id/geslo" bounds="[0,60][100,110]" /></hierarchy>`;
+  const d = razcleniDrevo(xml, "si.app");
+  assert.doesNotMatch(d.vrstice.join("\n") + d.besedilo, /Skrivnost123/);
+  assert.match(d.vrstice.join("\n"), /\[geslo\].*id=geslo/, "polje ostane vidno za dotik, brez vrednosti");
+  assert.match(d.vrstice.join("\n"), /Uporabnik/);
+  const e = elementNaTocki(xml, "si.app", 50, 80)!;
+  assert.doesNotMatch(e.opis + e.podpis, /Skrivnost123/);
+  assert.match(e.opis, /\[geslo\]/);
+});

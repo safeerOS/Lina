@@ -34,7 +34,9 @@ class OdgovorPotrditveTest {
             // ECC 0.2.44 A3: napisi Androida v nemscini, francoscini in italijanscini
             "Beenden erzwingen", "Forcer l'arrêt", "Forcer l'arret", "Arresto forzato", "Force quit", "Detener",
             // pregled opomb 0.2.45: ponovni zagon v francoscini in italijanscini
-            "Redémarrer", "Redemarrer", "Riavvia")) {
+            "Redémarrer", "Redemarrer", "Riavvia",
+            // odprto 0.2.45: nemski »Neustart« (Samsung, sistemski meni)
+            "Neustart", "Neustarten")) {
             val z = Zaslon("com.android.settings", listOf(el(napis)), 1080, 2400)
             val o = VrataDejanj.oceni(Dejanje.Tap(1), z, false, setOf("com.android.settings"))
             assertTrue(o is Odlocitev.Potrdi, "$napis: $o")
