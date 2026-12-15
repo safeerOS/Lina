@@ -22,4 +22,19 @@ describe("A8 napredek med tekom", () => {
   it("narejeno, ni-narejeno in čakanje se ne prikažejo kot delo", () => {
     assert.deepEqual(vrsticeNapredka([p("narejeno", ["dokazano"]), p("ni-narejeno", []), p("cakam-listino", [])], false), []);
   });
+  it("0.2.46 dokaz na koncu: nedavno koncana naloga pokaze, kaj je narejeno, in dokazana merila", () => {
+    const zdaj = Date.parse("2026-12-15T20:00:00Z");
+    const k = (faza: string, merila: { stanje: string; besedilo: string }[], minut: number) => ({ cilj: "popravi  napako", faza, merila, posodobljeno: new Date(zdaj - minut * 60_000).toISOString() });
+    assert.deepEqual(
+      vrsticeNapredka([k("narejeno", [{ stanje: "dokazano", besedilo: "preizkusi so zeleni" }, { stanje: "dokazano", besedilo: "datoteka README obstaja" }], 2)], false, zdaj),
+      ["narejeno: popravi napako · dokaz: merila 2/2 (preizkusi so zeleni; datoteka README obstaja)"],
+    );
+    assert.deepEqual(vrsticeNapredka([k("ni-narejeno", [{ stanje: "dokazano", besedilo: "a" }, { stanje: "padlo", besedilo: "b" }], 3)], false, zdaj), ["ni narejeno: popravi napako · dokazano 1/2"]);
+    assert.deepEqual(vrsticeNapredka([k("narejeno", [{ stanje: "dokazano", besedilo: "a" }], 3)], true, zdaj), ["done: popravi napako · proof: criteria 1/1 (a)"]);
+    // starejse od 10 minut ne zasede pogovora; brez zdaj (stari klicatelji) ostane kot prej
+    assert.deepEqual(vrsticeNapredka([k("narejeno", [{ stanje: "dokazano", besedilo: "a" }], 11)], false, zdaj), []);
+    assert.deepEqual(vrsticeNapredka([k("narejeno", [{ stanje: "dokazano", besedilo: "a" }], 1)], false), []);
+    // narejeno brez dokazanega merila ni »dokaz«
+    assert.deepEqual(vrsticeNapredka([k("narejeno", [], 1)], false, zdaj), ["narejeno: popravi napako · brez strojnega dokaza"]);
+  });
 });
