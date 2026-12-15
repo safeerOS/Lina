@@ -92,6 +92,12 @@ describe("Slack", () => {
       const r2 = await posljiSlack({ besedilo: "Pozdrav", kanal: "#splosno" }, dir, pred);
       assert.equal(r2.ok, false);
       if (!r2.ok) assert.doesNotMatch(r2.napaka, /morda že poslano/);
+      // Slack je odgovoril z napako: izid znan, nic ni odslo
+      const zavrnjeno: ZahtevaSlack = async (url, init) =>
+        url.includes("chat.postMessage") ? { status: 200, json: { ok: false, error: "channel_not_found" } } : z(url, init);
+      const r4 = await posljiSlack({ besedilo: "Pozdrav", kanal: "#splosno" }, dir, zavrnjeno);
+      if (!r4.ok) assert.match(r4.napaka, /channel_not_found/);
+      else assert.fail("zavrnjeno ne sme vrniti ok");
       await poveziSlack(token, HOOK, dir, z);
       const whPrekinjen: ZahtevaSlack = async (url, init) => {
         if (url === HOOK && init.method === "POST" && init.body?.includes("Pozdrav")) throw new Error("fetch failed");

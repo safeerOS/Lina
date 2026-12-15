@@ -33,6 +33,7 @@ export const RAZLOGI_N8N = [
   "ustvari",
   "ukaz",
   "neveljaven-naslov",
+  "neznan-izid",
 ] as const;
 export type RazlogN8n = (typeof RAZLOGI_N8N)[number];
 
@@ -648,6 +649,7 @@ export function oblikujIzidN8n(
   p: Pick<PredlogN8n, "vrsta" | "imeToka" | "tokId" | "stanje" | "rezultat" | "izvedbaId" | "razlog">,
   jezik: Jezik = "sl",
 ): string {
+  if (p.stanje === "napaka" && p.razlog === "neznan-izid") return opisRazlogaN8n("neznan-izid", jezik);
   if (p.stanje === "napaka") {
     const r = p.razlog ?? "zagon";
     return jezik === "en"
@@ -681,6 +683,7 @@ export function opisRazlogaN8n(razlog: RazlogN8n, jezik: Jezik = "sl"): string {
       case "zagon": return "Running the n8n workflow failed.";
       case "ustvari": return "Creating the n8n workflow failed.";
       case "neveljaven-naslov": return "Only local 127.0.0.1 n8n addresses are allowed.";
+      case "neznan-izid": return "The connection broke after the message was handed to n8n, so I do not know whether it was sent (maybe already sent). Check sent mail before sending again.";
       default: return "Unknown n8n command.";
     }
   }
@@ -698,6 +701,7 @@ export function opisRazlogaN8n(razlog: RazlogN8n, jezik: Jezik = "sl"): string {
     case "zagon": return "Zagon toka v n8n ni uspel.";
     case "ustvari": return "Ustvarjanje toka v n8n ni uspelo.";
     case "neveljaven-naslov": return "Dovoljen je samo lokalni naslov n8n na 127.0.0.1.";
+    case "neznan-izid": return "Povezava se je prekinila, ko je bilo sporočilo že oddano n8n, zato ne vem, ali je odšlo (morda že poslano). Preverite poslano pošto, preden ga pošljete znova.";
     default: return "Neznan ukaz za n8n.";
   }
 }

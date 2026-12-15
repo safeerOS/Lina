@@ -675,6 +675,8 @@ export async function potrdiPredlogN8n(
       if ((tok.posta === "posiljanje") !== Boolean(prevzet.vhod) || (prevzet.vhod && !jePotPosiljanja(tok.webhookPot))) throw new N8nNapaka("oblika");
       if (prevzet.vhod && (prevzet.opis !== `posiljanje|${tok.posodobljen ?? ""}` || !jeLininTokPosiljanja((rTok.data as { data?: unknown })?.data ?? rTok.data))) throw new N8nNapaka("oblika");
       let ok = false;
+      // Linger (15. 12. 2026): posta je bila oddana, odgovora ni - izid ni znan (ne »ni uspelo«, da lastnik ne poslje znova na slepo).
+      let neznano = false;
       if (tok.webhookPot) {
         try {
           const wh = await o.fetchFn(`${o.naslov}/webhook/${tok.webhookPot}`, {
@@ -688,6 +690,7 @@ export async function potrdiPredlogN8n(
           ok = wh.ok;
         } catch {
           ok = false;
+          neznano = Boolean(prevzet.vhod);
         }
       } else {
         // Uradni ukaz n8n CLI v vsebniku (brez lupine, ID preverjen z veljavenIdTokaN8n)
@@ -714,7 +717,7 @@ export async function potrdiPredlogN8n(
         tokId: tok.id,
         imeToka: tok.ime,
         izvedbaId,
-        razlog: ok ? null : "zagon",
+        razlog: ok ? null : neznano ? "neznan-izid" : "zagon",
         zakljuceno: o.zdaj().toISOString(),
       };
       koncni.rezultat = hideSecret(oblikujIzidN8n(koncni, o.jezik), skrivnost);
