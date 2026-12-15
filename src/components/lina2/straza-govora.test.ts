@@ -23,4 +23,12 @@ test("pogovor.tsx: izgovori po sintezi preveri strazo, Ustavi utisa, Esc ustavi 
   assert.match(uts, /straza\.prekini\(\)/);
   assert.match(src, /const ustavi = \(\) => \{[^\n]*utisaj\(\)/, "Ustavi utisa tudi govor");
   assert.match(src, /"Escape"[\s\S]{0,300}defaultPrevented[\s\S]{0,300}utisaj\(\)/, "Esc ustavi govor (ce ga ni obdelal dialog)");
+  // Grok 15. 12.: play() in odmontiranje, zastarel setGovori, IME, dialogi
+  assert.match(izg, /await el\.play\(\)[^\n]*\n[^\n]*straza\.velja\(rod\)/, "po play() se preveri, ali je bil vmes utisan");
+  assert.match(izg, /el\.onended = \(\) => \{ if \(straza\.velja\(rod\)\)/);
+  assert.match(izg, /u\.onend = \(\) => \{ if \(straza\.velja\(rod\)\)/);
+  assert.match(src, /isComposing \|\| e\.keyCode === 229/, "Esc med sestavljanjem znakov (IME) ne ustavi");
+  assert.match(src, /closest\?\.\("dialog, \[role='dialog'\], \[aria-modal='true'\]"\)/, "Esc v dialogu zapre dialog, ne ustavi Line");
+  const ciscenje = src.slice(src.indexOf("clearInterval(osvezi);"), src.indexOf("clearInterval(osvezi);") + 300);
+  assert.match(ciscenje, /straza\.prekini\(\)/, "odmontiranje razveljavi govor v pripravi");
 });
