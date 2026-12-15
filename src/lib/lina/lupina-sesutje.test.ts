@@ -284,4 +284,7 @@ test("Testni PC 15. 12.: izrisovalnik okna, ki ga ubije OOM, se znova nalozi (ne
   assert.match(blok, /webContents\.reload\(\)/);
   assert.match(blok, /isDestroyed\(\)/);
   assert.match(blok, /else obvesti\(/, "po izcrpanih poskusih okno ne sme tiho ostati belo");
+  assert.match(blok, /koncujem/, "med koncem Line se okno ne nalaga znova (Grok 15. 12.)");
+  assert.match(blok, /launch-failed/, "launch-failed in integrity-failure se ne ponavljata");
+  assert.match(blok, /try \{[^}]*reload\(\)/, "reload na unicenem webContents ne sme vreci");
 });
