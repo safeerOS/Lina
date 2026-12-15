@@ -164,7 +164,8 @@ function zakrijVrstico(v) {
     // geslo v URL do zadnjega @ v delu z gostiteljem (geslo lahko vsebuje @), ne cez pot ali poizvedbo
     .replace(/:\/\/[^/\s:@]+:[^\s/?#]*@/g, "://[skrito]@")
     // imena s predpono (access_token, DB_PASSWORD, client_secret, accessToken); gola beseda »pass« samo z =
-    .replace(/\b([A-Za-z0-9_-]*?(?:password|passwd|pwd|secret|token|zeton|api[_-]?key|apikey|[_-]key)|key)(["']?\s*[=:]\s*["']?)[^\s"',;&]+/gi, "$1$2[skrito]")
+    // predpona omejena na 40 znakov: neomejena je pri dolgi vrstici »a-a-a-…« vracala kvadratno (4,6 s na 100 KB v glavnem procesu)
+    .replace(/\b([A-Za-z0-9_-]{0,40}?(?:password|passwd|pwd|secret|token|zeton|api[_-]?key|apikey|[_-]key)|key)(["']?\s*[=:]\s*["']?)[^\s"',;&]+/gi, "$1$2[skrito]")
     .replace(/\b(pass)(\s*=\s*)[^\s"',;&]+/gi, "$1$2[skrito]")
     .replace(/\b[0-9a-fA-F]{32,}\b/g, "[skrito]")
     .replace(/\b[A-Za-z0-9+/_-]{40,}={0,2}(?![A-Za-z0-9])/g, "[skrito]");

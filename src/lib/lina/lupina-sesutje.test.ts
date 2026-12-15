@@ -48,6 +48,14 @@ test("ECC: pogoste skrivnosti v stderr se zakrijejo (geslo, Googlov kljuc, Autho
   }
 });
 
+test("pregled delte: zakrivanje dolge vrstice ne blokira lupine (brez kvadratnega vracanja regexa)", () => {
+  for (const v of ["a-".repeat(50000), "a_".repeat(50000), "x".repeat(100000), "token".repeat(20000)]) {
+    const t = performance.now();
+    P.zakrijVrstico(v);
+    assert.ok(performance.now() - t < 300, `${v.slice(0, 6)}: ${Math.round(performance.now() - t)} ms`);
+  }
+});
+
 test("ECC delta: imena s predpono, vsi piskotki in geslo z @ se zakrijejo; navadno besedilo ostane", () => {
   const vhodi = ["access_token=abcd1234efgh", "DB_PASSWORD=hunter2", "client_secret: s3cr3tvalue", "accessToken=abc12345", "Cookie: a=1; sid=secretval", "Set-Cookie: sid=secretval; Path=/", "postgres://u:p@ss@host/db"];
   for (const t of vhodi) {
@@ -98,4 +106,15 @@ test("Z2: lupina ob sporocilu streznika drzi in sprosca powerSaveBlocker, sprost
   assert.match(main, /powerSaveBlocker\.start\("prevent-app-suspension"\)/);
   assert.match(main, /powerSaveBlocker\.stop\(zaporaSpanjaId\)/);
   assert.match(main, /strez\.on\("exit"[\s\S]{0,120}sprostiZaporoSpanja\(\)/);
+});
+
+test("ECC #10: neuspel ponovni zagon ubije obstalega otroka; oznaka velja samo za tega otroka, star izhod ne prepise novega", () => {
+  const main = readFileSync(new URL("../../../lupina/main.js", import.meta.url), "utf8");
+  const ulov = main.slice(main.indexOf("async function ponovnoZazeniStreznik"), main.indexOf("function pokazi()"));
+  assert.match(ulov, /catch \(e\)[\s\S]*if \(jeZiv\(strez\)\)[\s\S]*prisilniKonec\(strez, process\.platform\)/, "catch ne ubije obstalega otroka");
+  // globalna oznaka bi ostala nastavljena, ce uboj ne uspe, in pogoltnila naslednje pravo sesutje
+  assert.doesNotMatch(main, /let ubijamNeuspelega/);
+  const izhod = main.slice(main.indexOf('.on("exit"'), main.indexOf("await pocakajStreznik"));
+  assert.match(izhod, /if \(strez !== ta\) return;/, "izhod starega otroka ne sme ponastaviti novega");
+  assert.match(izhod, /if \(ubiti\.has\(ta\)\) return;/, "namerni uboj ni novo sesutje");
 });

@@ -17,6 +17,14 @@
         <item name="android:alertDialogTheme">@style/Gw.Dialog</item>
     </style>
 
+    <!-- 0.2.44 Kotlin 7: potrditev dejanja je samo pogovorno okno nad prosojno aktivnostjo (paleta in temna tema aplikacije ostaneta). -->
+    <style name="Theme.HttpGateway.Prosojno">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
+
     <!-- Dialogs follow the app palette (values-night swaps it), so text stays readable in dark mode. -->
     <style name="Gw.Dialog" parent="android:style/Theme.Material.Light.Dialog.Alert">
         <item name="android:fontFamily">@font/public_sans</item>
