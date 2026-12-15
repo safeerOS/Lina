@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Ustavljeno, zUstavitvijo } from "../../lib/lina/ustavi-cakanje.ts";
 import { strazaGovora } from "./straza-govora.ts";
+import { PrekinitevGovora, jeDelo, stanjeLine, type StanjeLine } from "./stanje-line.ts";
 import { en, jezikVmesnika, sl, sporociloNapake, sporociloStreznika, t } from "@/lib/lina/besedila.ts";
 import { asistentFn, napredekNalogFn, osnutekOdgovoraFn, zgodovinaZaOsvezitevFn, ustaviPogovorFn, pripraviPonovitevFn, asistentSibkejsiFn, dovoliZasebnoFn, nadaljujPorabaDanesFn, asistentZgodovinaFn, govorFn, koledarSeznamFn, koledarSpremeniFn, nastavitveObvestilFn, nastavitveZvokaFn, prepisFn, ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
 import { PRAG_GOVORA_RMS, ZaznavaGovora, omejitveMikrofona } from "@/lib/lina/zvok-mikrofon.ts";
@@ -74,6 +75,36 @@ const NAJDALJSI_POSNETEK_MS = 60_000;
 const TISINA_PO_GOVORU_MS = 1_600;
 const BREZ_GOVORA_MS = 8_000;
 const STOLPCEV = 56;
+/** Prekinjanje z govorom: toliko neprekinjenega govora uporabnika, da odmev Line in kratek zvok ne prekineta. */
+const PRAG_PREKINITVE_MS = 350;
+
+const BESEDILO_STANJA = {
+  pripravljena: "stanjePripravljena",
+  poslusam: "stanjePoslusam",
+  prepisujem: "stanjePrepisujem",
+  govorim: "stanjeGovorim",
+  razmisljam: "stanjeRazmisljam",
+  izvajam: "stanjeIzvajam",
+  nedosegljiva: "stanjeNedosegljiva",
+} as const satisfies Record<StanjeLine, Parameters<typeof t>[0]>;
+
+/** 0.2.46: eno vidno stanje Line; pri delu tudi kaj izvaja, ob koncu dokaz (vrstice napredka strežnika). */
+function ZnakStanja({ stanje, vrstice }: { stanje: StanjeLine; vrstice: string[] }) {
+  const barva = stanje === "nedosegljiva" ? "text-[var(--color-signal)]" : stanje === "pripravljena" ? "text-[var(--color-moss)]" : "text-[var(--aurora-2)]";
+  return (
+    <div className="lina-odgovor-stanje" data-stanje-line={stanje}>
+      <p role="status" aria-live="polite" className="flex items-center gap-2">
+        <span aria-hidden="true" className={`inline-block h-2 w-2 rounded-full bg-current ${barva}`} />
+        <span>{t(BESEDILO_STANJA[stanje])}</span>
+      </p>
+      {vrstice.length ? (
+        <ul data-napredek-nalog="true" aria-live="polite">
+          {vrstice.map((v) => <li key={v}>{v}</li>)}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
 
 function IkonaMikrofon({ konec }: { konec: boolean }) {
   return konec ? (
@@ -182,11 +213,13 @@ export function AsistentPanel({
   cakaRef.current = caka;
   // A8: napredek tekocih nalog (cilj, merila z dokazom); lahka poizvedba na 4 s samo ko je zavihek viden
   const [napredek, setNapredek] = useState<string[]>([]);
+  // 0.2.46 vidno stanje: »nedosegljiva« samo ob omrezni napaki (strežnik Line ne odgovori), ne ob zavrnitvi zahteve
+  const [nedosegljiva, setNedosegljiva] = useState(false);
   useEffect(() => {
     let zivo = true;
     const preberi = () => {
       if (document.visibilityState !== "visible") return;
-      void napredekNalogFn().then((o) => { if (zivo) setNapredek(o.vrstice); }).catch(() => undefined);
+      void napredekNalogFn().then((o) => { if (zivo) { setNapredek(o.vrstice); setNedosegljiva(false); } }).catch((e: unknown) => { if (zivo) setNedosegljiva(e instanceof TypeError); });
     };
     preberi();
     const casovnik = setInterval(preberi, 4000);
@@ -358,6 +391,42 @@ export function AsistentPanel({
     window.addEventListener("keydown", naEsc);
     return () => window.removeEventListener("keydown", naEsc);
   });
+
+  // 0.2.46 prekinjanje z govorom: med Lininim glasovnim odgovorom (samo v glasovnem pogovoru, ki ga je začel uporabnik)
+  // poslušamo; neprekinjen govor uporabnika Lino utiša in začne snemanje. Brez mikrofona ostaneta Utišaj in Esc.
+  useEffect(() => {
+    if (!govori) return;
+    let konec = false;
+    let okvir = 0;
+    let tok: MediaStream | null = null;
+    let ctx: AudioContext | null = null;
+    const zapri = () => { konec = true; tok?.getTracks().forEach((s) => s.stop()); cancelAnimationFrame(okvir); void ctx?.close().catch(() => undefined); ctx = null; };
+    void (async () => {
+      try {
+        const t0 = await navigator.mediaDevices.getUserMedia({ audio: omejitveMikrofona() });
+        tok = t0;
+        if (konec) { t0.getTracks().forEach((s) => s.stop()); return; }
+        ctx = new AudioContext();
+        const analiza = ctx.createAnalyser();
+        analiza.fftSize = 1024;
+        ctx.createMediaStreamSource(t0).connect(analiza);
+        const zaznava = new ZaznavaGovora(ctx.sampleRate);
+        const prekinitev = new PrekinitevGovora(PRAG_PREKINITVE_MS);
+        const vzorec = new Float32Array(analiza.fftSize);
+        const zanka = (zdaj: number) => {
+          if (konec) return;
+          analiza.getFloatTimeDomainData(vzorec);
+          if (prekinitev.okvir(zaznava.okvir(vzorec, zdaj), zdaj)) { zapri(); utisaj(); void zacniSnemanje(); return; }
+          okvir = requestAnimationFrame(zanka);
+        };
+        okvir = requestAnimationFrame(zanka);
+      } catch {
+        /* mikrofon ni na voljo: prekinjanje z govorom izpade, Utišaj in Esc delujeta */
+      }
+    })();
+    return zapri;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [govori]);
 
   function utisaj() {
     straza.prekini();
@@ -746,6 +815,7 @@ export function AsistentPanel({
   }
 
   const poslusam = stanje === "poslusam";
+  const stanjeZdaj = stanjeLine({ nedosegljiva, poslusam, prepisujem: stanje === "prepisujem", govori, caka, izvaja: jeDelo(napredek) });
   if (kompakt) {
     if (!aktivno) return null;
     const zadnje = sporocila[sporocila.length - 1];
@@ -755,11 +825,7 @@ export function AsistentPanel({
         <div className="lina-odgovor-telo">
           {vprasanje ? <p className="lina-odgovor-vprasanje">{vprasanje.besedilo}</p> : null}
           {zadnje?.vloga === "lina" ? <p className="lina-odgovor-besedilo">{zadnje.besedilo}</p> : null}
-          {napredek.length ? (
-            <ul className="lina-odgovor-stanje" data-napredek-nalog="true" aria-live="polite">
-              {napredek.map((v) => <li key={v}>{v}</li>)}
-            </ul>
-          ) : null}
+          <ZnakStanja stanje={stanjeZdaj} vrstice={napredek} />
           {caka && osnutek ? (
             <div className="flex items-start gap-3 w-full opacity-70" aria-live="off" data-osnutek="true">
               <div className="flex-1 min-w-0 text-[var(--color-ink)] text-[16px] leading-[1.65] break-words">
@@ -1073,6 +1139,7 @@ export function AsistentPanel({
               <button type="button" className="lina-gumb-majhen" onClick={ustavi} aria-keyshortcuts="Escape">{t("pogovorUstavi")}</button>
             </div>
           ) : null}
+          <ZnakStanja stanje={stanjeZdaj} vrstice={napredek} />
           <div ref={konec} />
           </div>
         </div>

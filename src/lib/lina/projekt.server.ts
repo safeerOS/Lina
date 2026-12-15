@@ -588,7 +588,7 @@ export async function napredekNalog(token: string | null, dir?: string): Promise
   const { vrsticeNapredka } = await import("./ponudba-naloge.ts");
   const naloge = (await orkestrator(dir).seznam()).filter((x) => !x.nepreverjeno);
   const projekti = await seznamProjektov(root, naloge);
-  return vrsticeNapredka(projekti, false).slice(0, 5);
+  return vrsticeNapredka(projekti, false, Date.now()).slice(0, 5);
 }
 
 /** Kaj Lina zapiše v pogovor, ko zagon obstane: čakanje na lastnika ni zaključek. */

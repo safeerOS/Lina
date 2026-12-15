@@ -8,18 +8,34 @@ export function ukazIzPonudbeNaloge(besedilo: string): string | null {
   return m ? m[1]!.trim() : null;
 }
 
-type ProjektZaNapredek = { cilj: string; faza: string; merila: ReadonlyArray<{ stanje: string }> };
+type ProjektZaNapredek = { cilj: string; faza: string; merila: ReadonlyArray<{ stanje: string; besedilo?: string }>; posodobljeno?: string };
 
-/** Vrstice »Lina dela« za projekte, ki zdaj tečejo: merila z dokazom / vsa merila (brez ugibanja odstotka). */
-export function vrsticeNapredka(projekti: ReadonlyArray<ProjektZaNapredek>, en: boolean): string[] {
-  return projekti
-    .filter((p) => p.faza === "izvajam" || p.faza === "preverjam")
-    .map((p) => {
-      const skupaj = p.merila.length;
-      const dokazana = p.merila.filter((m) => m.stanje === "dokazano").length;
-      const cilj = p.cilj.replace(/\s+/g, " ").trim().slice(0, 80);
+/** Koliko casa koncana naloga ostane v pogovoru z dokazom (0.2.46: »pokažem dokaz«). */
+const KONCANO_VIDNO_MS = 10 * 60_000;
+
+/**
+ * Vrstice »Lina dela« za projekte, ki zdaj tečejo: merila z dokazom / vsa merila (brez ugibanja odstotka).
+ * Z `zdaj` tudi nedavno končane (do 10 min): kaj je narejeno in katera merila so dokazana.
+ */
+export function vrsticeNapredka(projekti: ReadonlyArray<ProjektZaNapredek>, en: boolean, zdaj?: number): string[] {
+  return projekti.flatMap((p) => {
+    const skupaj = p.merila.length;
+    const dokazana = p.merila.filter((m) => m.stanje === "dokazano");
+    const cilj = p.cilj.replace(/\s+/g, " ").trim().slice(0, 80);
+    if (p.faza === "izvajam" || p.faza === "preverjam") {
       const kaj = p.faza === "preverjam" ? (en ? "checking" : "preverjam") : (en ? "working" : "delam");
-      const merila = skupaj ? (en ? ` · criteria ${dokazana}/${skupaj}` : ` · merila ${dokazana}/${skupaj}`) : "";
-      return `${kaj}: ${cilj}${merila}`;
-    });
+      const merila = skupaj ? (en ? ` · criteria ${dokazana.length}/${skupaj}` : ` · merila ${dokazana.length}/${skupaj}`) : "";
+      return [`${kaj}: ${cilj}${merila}`];
+    }
+    const nedavno = zdaj !== undefined && p.posodobljeno !== undefined && zdaj - Date.parse(p.posodobljeno) <= KONCANO_VIDNO_MS;
+    if (!nedavno) return [];
+    if (p.faza === "narejeno") {
+      if (!dokazana.length) return [en ? `done: ${cilj} · no machine proof` : `narejeno: ${cilj} · brez strojnega dokaza`];
+      const opis = dokazana.slice(0, 2).map((m) => (m.besedilo ?? "").replace(/\s+/g, " ").trim().slice(0, 60)).filter(Boolean).join("; ");
+      const kaj = en ? `done: ${cilj} · proof: criteria ${dokazana.length}/${skupaj}` : `narejeno: ${cilj} · dokaz: merila ${dokazana.length}/${skupaj}`;
+      return [opis ? `${kaj} (${opis})` : kaj];
+    }
+    if (p.faza === "ni-narejeno") return [en ? `not done: ${cilj} · proven ${dokazana.length}/${skupaj}` : `ni narejeno: ${cilj} · dokazano ${dokazana.length}/${skupaj}`];
+    return [];
+  });
 }
