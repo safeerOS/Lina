@@ -1,0 +1,25 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { ocistiNarek } from "./ciscenje-nareka.ts";
+
+test("0.2.46 (Wispr Light): masila gredo ven, pomen ostane", () => {
+  assert.equal(ocistiNarek("Eee, pošlji mi ehm račun za december.").besedilo, "Pošlji mi račun za december.");
+  assert.equal(ocistiNarek("odpri mmm brskalnik hmm in poišči vreme").besedilo, "odpri brskalnik in poišči vreme");
+  assert.equal(ocistiNarek("to je je v v redu").besedilo, "to je v redu", "jecljanje kratkih besed");
+  assert.equal(ocistiNarek("zelo zelo dobro").besedilo, "zelo zelo dobro", "poudarek daljse besede ostane");
+  assert.equal(ocistiNarek("da, da, prav").besedilo, "da, da, prav", "z locilom ni jecljanje");
+  assert.equal(ocistiNarek("Ne, shrani osnutek.").besedilo, "Ne, shrani osnutek.", "samopopravkov ne ugibamo (pomen)");
+  assert.equal(ocistiNarek("Nemo je riba in Eva ima ehm emu").besedilo, "Nemo je riba in Eva ima emu", "besede, ki vsebujejo e/m, ostanejo");
+});
+
+test("surovi prepis ostane za razveljavitev, samo ce se je kaj spremenilo", () => {
+  assert.deepEqual(ocistiNarek("eee živjo"), { besedilo: "Živjo", surovo: "eee živjo" });
+  assert.deepEqual(ocistiNarek("živjo"), { besedilo: "živjo" });
+  assert.deepEqual(ocistiNarek("eee"), { besedilo: "", surovo: "eee" });
+});
+
+test("prepis (Gemini in OpenAI) gre skozi ciscenje in vrne surovo", () => {
+  const src = readFileSync(new URL("./glas-pogovor.server.ts", import.meta.url), "utf8");
+  assert.equal((src.match(/ocistiNarek\(/g) ?? []).length, 2);
+});
