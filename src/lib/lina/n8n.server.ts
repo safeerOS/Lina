@@ -11,6 +11,7 @@
  * izbral »Velja tudi za vse podobne« (namizje, seja lastnika) ali ce naprava naloge kanala nosi podpisano dovoljenje za ta predogled.
  * USTVARJANJE toka se vedno vprasa. Predlog iz oznake modela (izvor »lina«) in s telefona je vedno samo predlog.
  */
+import { napakaPredOddajo } from "./napaka-pred-oddajo.ts";
 import { imaPosixDovoljenja } from "./platforma.server.ts";
 import { randomBytes } from "node:crypto";
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
@@ -692,8 +693,7 @@ export async function potrdiPredlogN8n(
           neznano = Boolean(prevzet.vhod) && wh.status >= 500; // napaka prehoda ali vozlisca po SMTP: posta je morda odsla
         } catch (e) {
           ok = false;
-          const koda = (e as { cause?: { code?: unknown } } | null)?.cause?.code;
-          neznano = Boolean(prevzet.vhod) && !(typeof koda === "string" && ["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED"].includes(koda));
+          neznano = Boolean(prevzet.vhod) && !napakaPredOddajo(e);
         }
       } else {
         // Uradni ukaz n8n CLI v vsebniku (brez lupine, ID preverjen z veljavenIdTokaN8n)
@@ -710,7 +710,8 @@ export async function potrdiPredlogN8n(
         if (zadnja && (typeof zadnja.id === "string" || typeof zadnja.id === "number")) {
           const cId = ocistiBesediloN8n(String(zadnja.id), 64);
           if (cId) izvedbaId = cId;
-          if (zadnja.status === "error") ok = false;
+          // posta: webhook »lastNode« ze pove izid; zadnja izvedba ni vezana na to potrditev (lahko je starejsa)
+          if (zadnja.status === "error" && !(prevzet.vhod && ok)) ok = false;
         }
       }
 
