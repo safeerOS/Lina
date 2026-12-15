@@ -285,6 +285,7 @@ export function AsistentPanel({
     return () => {
       clearInterval(osvezi);
       ziv.current = false;
+      straza.prekini();
       snemanje.current?.ustavi();
       zvok.current?.pause();
       if ("speechSynthesis" in window) window.speechSynthesis.cancel();
@@ -348,7 +349,9 @@ export function AsistentPanel({
   // Esc ustavi cakanje na Lino in njen govor (0.2.46); dialog, ki Esc obdela sam, ima prednost.
   useEffect(() => {
     const naEsc = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+      // Esc v dialogu zapre dialog (brskalnik ga zapre sele po poslusalcih, zato defaultPrevented tu ne zadostuje)
+      if ((e.target as Element | null)?.closest?.("dialog, [role='dialog'], [aria-modal='true']")) return;
       if (cakaRef.current) ustavi();
       else utisaj();
     };
@@ -371,14 +374,14 @@ export function AsistentPanel({
     try {
       const izid = await govorFn({ data: { besedilo: odgovor } });
       if (!ziv.current || !straza.velja(rod)) return; // utisano med pripravo govora
-
       if (izid.ok) {
         const el = new Audio(`data:audio/wav;base64,${izid.wavB64}`);
         zvok.current = el;
-        el.onended = () => setGovori(false);
-        el.onerror = () => setGovori(false);
+        el.onended = () => { if (straza.velja(rod)) setGovori(false); };
+        el.onerror = () => { if (straza.velja(rod)) setGovori(false); };
         setGovori(true);
-        await el.play().catch(() => setGovori(false));
+        await el.play().catch(() => { if (straza.velja(rod)) setGovori(false); });
+        if (!ziv.current || !straza.velja(rod)) el.pause(); // utisano med zagonom predvajanja
         return;
       }
     } catch {
@@ -391,8 +394,8 @@ export function AsistentPanel({
         const u = new SpeechSynthesisUtterance(odgovor);
         u.voice = glas;
         u.lang = glas.lang;
-        u.onend = () => setGovori(false);
-        u.onerror = () => setGovori(false);
+        u.onend = () => { if (straza.velja(rod)) setGovori(false); };
+        u.onerror = () => { if (straza.velja(rod)) setGovori(false); };
         setGovori(true);
         window.speechSynthesis.speak(u);
         return;
@@ -1227,7 +1230,7 @@ export function AsistentPanel({
                   {jezikVmesnika() === "en" ? (hitraOdprta ? "Hide quick actions ▴" : "Quick actions ▾") : (hitraOdprta ? "Skrij hitra dejanja ▴" : "Hitra dejanja ▾")}
                 </button>
                 {govori ? (
-                  <button type="button" onClick={utisaj} className="rounded-full border border-[var(--color-rule)] px-2.5 py-1 text-xs text-[var(--color-ink)] hover:bg-[var(--color-rule)]">
+                  <button type="button" onClick={utisaj} aria-keyshortcuts="Escape" className="rounded-full border border-[var(--color-rule)] px-2.5 py-1 text-xs text-[var(--color-ink)] hover:bg-[var(--color-rule)]">
                     {t("glasUtisaj")}
                   </button>
                 ) : null}
