@@ -193,3 +193,17 @@ test("ECC 0.2.45 R9: stderr streznika se bere kot UTF-8 (sumniki na meji kosa ni
   const main = readFileSync(new URL("../../../lupina/main.js", import.meta.url), "utf8");
   assert.match(main, /strez\.stderr\.setEncoding\("utf8"\)/);
 });
+
+test("ECC 0.2.45 pregled opomb: dolg kos stderr brez presledkov ne blokira lupine (rez pred iskanjem zadnje besede)", async () => {
+  const mapa = await mkdtemp(path.join(tmpdir(), "lina-dn-"));
+  try {
+    const d = P.dnevnikStreznika(mapa);
+    for (const kos of ["A".repeat(65000) + " x", "a=".repeat(30000) + " "]) {
+      const t = performance.now();
+      d.pisi(kos);
+      assert.ok(performance.now() - t < 150, `${kos.slice(0, 4)}: ${Math.round(performance.now() - t)} ms`);
+    }
+  } finally {
+    await rm(mapa, { recursive: true, force: true });
+  }
+});

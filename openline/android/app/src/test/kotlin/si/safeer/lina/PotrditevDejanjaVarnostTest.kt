@@ -34,6 +34,13 @@ class PotrditevDejanjaVarnostTest {
         assertTrue(k.contains("R.string.app_ctrl_act_input, OdgovorPotrditve.prikazVnosa(d.besedilo)"))
     }
 
+    // pregled opomb 0.2.45: besedilo vnosa (lahko geslo ali koda) samo v oknu Line, v obvestilu le dolzina (poteg obvestil, poslusalci obvestil)
+    @Test fun obvestiloNeKazeBesedilaVnosa() {
+        val k = vir("kotlin/si/safeer/lina/asistent/UpravljanjeAplikacijAndroid.kt")
+        assertTrue(k.contains("opisDejanja(p, skrijVnos = true)"))
+        assertTrue(k.contains(".setContentText(zaObvestilo).setStyle(Notification.BigTextStyle().bigText(zaObvestilo))"))
+    }
+
     /** A6: gumb Dovoli se odzove sele po kratkem zamiku (okno se pokaze pod prstom). */
     @Test fun dovoliZZamikom() {
         val a = vir("kotlin/si/safeer/lina/asistent/PotrditevDejanjaActivity.kt")
