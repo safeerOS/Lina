@@ -93,6 +93,8 @@ async function zazeniStreznik() {
   });
   // izhod starega otroka ne sme ponastaviti novega (zapora spanja, strez)
   const ta = strez;
+  // ECC 0.2.45 R9: exit pride lahko pred zadnjim kosom stderr; ob zaprtju cevi se izprazni tudi ta (lahko za vrstico o sesutju)
+  ta.stderr.on("close", () => dnevnikNapak?.izprazni());
   strez.on("exit", (koda, signal) => {
     if (strez !== ta) return;
     sprostiZaporoSpanja();

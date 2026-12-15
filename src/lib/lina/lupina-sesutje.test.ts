@@ -207,3 +207,8 @@ test("ECC 0.2.45 pregled opomb: dolg kos stderr brez presledkov ne blokira lupin
     await rm(mapa, { recursive: true, force: true });
   }
 });
+
+test("ECC 0.2.45 R9: zadnji kos stderr, ki pride po izhodu streznika, se izprazni ob zaprtju cevi (ne ostane v ostanku)", () => {
+  const main = readFileSync(new URL("../../../lupina/main.js", import.meta.url), "utf8");
+  assert.match(main, /ta\.stderr\.on\("close", \(\) => dnevnikNapak\?\.izprazni\(\)\)/);
+});
