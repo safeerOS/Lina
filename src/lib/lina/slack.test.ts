@@ -82,8 +82,23 @@ describe("Slack", () => {
         return z(url, init);
       };
       const r = await posljiSlack({ besedilo: "Pozdrav", kanal: "#splosno" }, dir, prekinjeno);
-      assert.equal(r.ok, false);
       if (!r.ok) assert.match(r.napaka, /morda že poslano/);
+      else assert.fail("prekinjeno ne sme vrniti ok");
+      // glave prejete, telo okrnjeno (json null) ali prehod 502: izid ni znan
+      for (const odgovor of [{ status: 200, json: null }, { status: 502, json: null }]) {
+        const okrnjeno: ZahtevaSlack = async (url, init) => (url.includes("chat.postMessage") ? odgovor : z(url, init));
+        const ro = await posljiSlack({ besedilo: "Pozdrav", kanal: "#splosno" }, dir, okrnjeno);
+        if (!ro.ok) assert.match(ro.napaka, /morda že poslano/, `odgovor ${odgovor.status}`);
+        else assert.fail("okrnjeno ne sme vrniti ok");
+      }
+      // povezava zavrnjena PRED oddajo (ECONNREFUSED): znano, nic ni odslo
+      const zavrnjenaPovezava: ZahtevaSlack = async (url, init) => {
+        if (url.includes("chat.postMessage")) throw new Error("fetch failed", { cause: { code: "ECONNREFUSED" } });
+        return z(url, init);
+      };
+      const rz = await posljiSlack({ besedilo: "Pozdrav", kanal: "#splosno" }, dir, zavrnjenaPovezava);
+      if (!rz.ok) assert.doesNotMatch(rz.napaka, /morda že poslano/);
+      else assert.fail("zavrnjena povezava ne sme vrniti ok");
       // napaka PRED posiljanjem (kanal) je znana: nic ni odslo
       const pred: ZahtevaSlack = async (url, init) => {
         if (url.includes("conversations.list")) throw new Error("fetch failed");

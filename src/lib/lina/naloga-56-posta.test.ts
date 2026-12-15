@@ -305,6 +305,38 @@ describe("naloga 56: e-posta prek n8n", () => {
     assert.equal(mock.webhooki.length, 1);
   });
 
+  it("posta: vmesni zapis pred oddajo je »neznan-izid« (sesutje sredi posiljanja ne pusti »ni uspelo«); 502 in zavrnjena povezava", async () => {
+    await asistentPogovor("Preberi prejeto pošto", token, dir);
+    odgovorModela = "Hvala za sporočilo.";
+    await asistentPogovor("pripravi odgovor na pošto 1", token, dir);
+    const p = predlogi()[0]!;
+    let vmesni: unknown = null;
+    const opazuj = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).includes("/webhook/")) {
+        vmesni = predlogi().find((x) => x.id === p.id)?.razlog;
+        return new Response("Bad Gateway", { status: 502 });
+      }
+      return praviFetch(url, init);
+    }) as typeof fetch;
+    const izid = await potrdiPredlogN8n(dir, String(p.id), String(p.zgostitev), { fetchFn: opazuj });
+    assert.equal(vmesni, "neznan-izid", "zapis tik pred oddajo");
+    assert.equal(izid.razlog, "neznan-izid", "502 prehoda: izid ni znan");
+  });
+
+  it("posta: povezava zavrnjena pred oddajo je znana napaka (nic ni odslo)", async () => {
+    await asistentPogovor("Preberi prejeto pošto", token, dir);
+    odgovorModela = "Hvala za sporočilo.";
+    await asistentPogovor("pripravi odgovor na pošto 1", token, dir);
+    const p = predlogi()[0]!;
+    const zavrnjen = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).includes("/webhook/")) throw new Error("fetch failed", { cause: { code: "ECONNREFUSED" } });
+      return praviFetch(url, init);
+    }) as typeof fetch;
+    const izid = await potrdiPredlogN8n(dir, String(p.id), String(p.zgostitev), { fetchFn: zavrnjen });
+    assert.equal(izid.razlog, "zagon");
+    assert.equal(mock.webhooki.length, 0);
+  });
+
   it("spremenjen prejemnik v shranjenem predlogu = neujemanje zgostitve, nic ni poslano", async () => {
     await asistentPogovor("Preberi prejeto pošto", token, dir);
     odgovorModela = "Hvala za sporočilo.";
