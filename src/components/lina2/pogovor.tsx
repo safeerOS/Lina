@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Ustavljeno, zUstavitvijo } from "../../lib/lina/ustavi-cakanje.ts";
+import { strazaGovora } from "./straza-govora.ts";
 import { en, jezikVmesnika, sl, sporociloNapake, sporociloStreznika, t } from "@/lib/lina/besedila.ts";
 import { asistentFn, napredekNalogFn, osnutekOdgovoraFn, zgodovinaZaOsvezitevFn, ustaviPogovorFn, pripraviPonovitevFn, asistentSibkejsiFn, dovoliZasebnoFn, nadaljujPorabaDanesFn, asistentZgodovinaFn, govorFn, koledarSeznamFn, koledarSpremeniFn, nastavitveObvestilFn, nastavitveZvokaFn, prepisFn, ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
 import { PRAG_GOVORA_RMS, ZaznavaGovora, omejitveMikrofona } from "@/lib/lina/zvok-mikrofon.ts";
@@ -156,7 +157,7 @@ export function AsistentPanel({
   const cakaRef = useRef(false);
   const ustaviRef = useRef<AbortController | null>(null);
   /** F2: prekine klic modela na strezniku, nato se cakanje v brskalniku (odgovor ostane obvestilo v pogovoru). */
-  const ustavi = () => { void ustaviPogovorFn().catch(() => undefined); ustaviRef.current?.abort(); };
+  const ustavi = () => { utisaj(); void ustaviPogovorFn().catch(() => undefined); ustaviRef.current?.abort(); };
   // Pregledna povrsina kot pogovorno okno: stranski pregled dneva je privzeto zlozen in na voljo z gumbom na vrhu.
   const [prikaziDanes, setPrikaziDanes] = useState(false);
   // na isti strani se preklaplja med pogovorom in nalogami (vsaka naloga je seja); osnutek sporočila ob preklopu ostane
@@ -218,6 +219,7 @@ export function AsistentPanel({
   const [stanje, setStanje] = useState<StanjeMika>("mirno");
   const [glasOn, setGlasOn] = useState(true);
   const [govori, setGovori] = useState(false);
+  const [straza] = useState(strazaGovora);
   const [aktivno, setAktivno] = useState(false);
   const [priponke, setPriponke] = useState<IzbranaPriponka[]>([]);
   const [vlecenje, setVlecenje] = useState(false);
@@ -343,7 +345,19 @@ export function AsistentPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [glas]);
 
+  // Esc ustavi cakanje na Lino in njen govor (0.2.46); dialog, ki Esc obdela sam, ima prednost.
+  useEffect(() => {
+    const naEsc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (cakaRef.current) ustavi();
+      else utisaj();
+    };
+    window.addEventListener("keydown", naEsc);
+    return () => window.removeEventListener("keydown", naEsc);
+  });
+
   function utisaj() {
+    straza.prekini();
     zvok.current?.pause();
     zvok.current = null;
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
@@ -352,10 +366,12 @@ export function AsistentPanel({
 
   async function izgovori(odgovor: string) {
     utisaj();
+    const rod = straza.zacni();
     setNamig("");
     try {
       const izid = await govorFn({ data: { besedilo: odgovor } });
-      if (!ziv.current) return;
+      if (!ziv.current || !straza.velja(rod)) return; // utisano med pripravo govora
+
       if (izid.ok) {
         const el = new Audio(`data:audio/wav;base64,${izid.wavB64}`);
         zvok.current = el;
@@ -368,6 +384,7 @@ export function AsistentPanel({
     } catch {
       /* Poskusimo z glasom sistema. */
     }
+    if (!ziv.current || !straza.velja(rod)) return;
     if ("speechSynthesis" in window) {
       const glas = window.speechSynthesis.getVoices().find((g) => /^sl/i.test(g.lang));
       if (glas) {
@@ -749,7 +766,7 @@ export function AsistentPanel({
               </div>
             </div>
           ) : null}
-          {caka ? <p className="lina-odgovor-stanje">{t("pogovorPremislja")}{" "}<button type="button" className="lina-gumb-majhen" onClick={ustavi}>{t("pogovorUstavi")}</button></p> : null}
+          {caka ? <p className="lina-odgovor-stanje">{t("pogovorPremislja")}{" "}<button type="button" className="lina-gumb-majhen" onClick={ustavi} aria-keyshortcuts="Escape">{t("pogovorUstavi")}</button></p> : null}
           {poslusam ? <p className="lina-odgovor-stanje">{t("mikPoslusam")}</p> : null}
           {stanje === "prepisujem" ? <p className="lina-odgovor-stanje">{t("mikPrepisujem")}</p> : null}
           {napaka ? <p role="alert" className="lina-odgovor-napaka">{napaka}</p> : null}
@@ -763,7 +780,7 @@ export function AsistentPanel({
             <button type="button" onClick={preklopiMikrofon}>{t("mikKonec")}</button>
           ) : null}
           {govori ? (
-            <button type="button" onClick={utisaj}>{t("glasUtisaj")}</button>
+            <button type="button" onClick={utisaj} aria-keyshortcuts="Escape">{t("glasUtisaj")}</button>
           ) : null}
           {onOdpriPogovor ? (
             <button type="button" onClick={onOdpriPogovor}>{t("d2OdpriPogovor")} ›</button>
@@ -1050,7 +1067,7 @@ export function AsistentPanel({
             <div className="flex items-center gap-2.5 text-sm text-[var(--aurora-2)] py-1">
               <span aria-hidden="true" className="inline-block h-2.5 w-2.5 rounded-full bg-[var(--aurora-2)] animate-ping motion-reduce:animate-none" />
               <span>{t("pogovorPremislja")}</span>
-              <button type="button" className="lina-gumb-majhen" onClick={ustavi}>{t("pogovorUstavi")}</button>
+              <button type="button" className="lina-gumb-majhen" onClick={ustavi} aria-keyshortcuts="Escape">{t("pogovorUstavi")}</button>
             </div>
           ) : null}
           <div ref={konec} />
