@@ -83,8 +83,11 @@ async function zazeniStreznik() {
     stdio: ["ignore", "ignore", "pipe", "ipc"],
   });
   dnevnikNapak ??= dnevnikStreznika(podatki);
+  dnevnikNapak.izprazni(); // nov otrok: rep prejsnjega se zapise ali zavrze, rez se ponastavi (odprto 0.2.45)
+  const otrok = strez;
   strez.stderr.setEncoding("utf8");
-  strez.stderr.on("data", (kos) => dnevnikNapak.pisi(kos));
+  // pozni kos starega otroka (po izhodu, strez === null) se zapise; ko tece ze nov otrok, ne (ne pomesa se v njegove vrstice)
+  strez.stderr.on("data", (kos) => { if (strez === otrok || strez === null) dnevnikNapak.pisi(kos); });
   // Z2 0.2.44: streznik prosi za zaporo spanja, dokler tece naloga (powerSaveBlocker; sprosti se tudi ob izhodu streznika)
   strez.on("message", (m) => {
     if (!m || typeof m !== "object" || m.lina !== "zapora-spanja") return;

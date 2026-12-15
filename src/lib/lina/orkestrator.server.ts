@@ -1565,7 +1565,12 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         if (!s.enojnaPotrditev && !zDiska && !s.okuzeno && !zavezaVprasa && !BREZ_ODLOGA.has(k.ime)) {
           const isti = odlozeni.find((e) => odtisKlica(e.klic.ime, e.klic.argumenti) === odtis);
           if (isti || odlozeni.length < NAJVEC_ODLOZENIH) {
-            if (!isti) s.odlozeni = [...odlozeni, { klic: { id: k.id, ime: k.ime, argumenti: k.argumenti }, vprasanjeId: zastaviOdlozen(s, k, orodje.predogledZa ? await medPrekinitvijo(orodje.predogledZa(k.argumenti, { nalogaId: s.id, klicId: k.id }).catch(() => PREDOGLED_NI), signal) : null) }];
+            if (!isti) {
+              const predogled = orodje.predogledZa ? await medPrekinitvijo(orodje.predogledZa(k.argumenti, { nalogaId: s.id, klicId: k.id }).catch(() => PREDOGLED_NI), signal) : null;
+              // Grok (stanje po Ustavi): po prekinitvi ni vprasanja brez predogleda ne zapisa odlozenega koraka
+              if (signal.aborted) return false;
+              s.odlozeni = [...odlozeni, { klic: { id: k.id, ime: k.ime, argumenti: k.argumenti }, vprasanjeId: zastaviOdlozen(s, k, predogled) }];
+            }
             s.sporocila.push({
               vloga: "orodje", id: k.id, ime: k.ime, odlozeno: true,
               rezultat: isti
@@ -1589,10 +1594,10 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         // NALOGA-92: razlog zaveze (npr. »datoteka ima 3.412 vrstic, nova vsebina 9«) je prvi v vprasanju, ki ga lastnik vidi
         // prazno = obicajno vprasanje brez stevilk; ce vrata ob izvedbi vprasajo, potrditev zanj ne velja (slepi pregled 92, 3. krog)
         if (zavezaVprasa) s.cakanje.opozorilo = vrata!.besedilo;
-        opozorilaVprasanj.set(kljucPotrditve(s, k), zavezaVprasa ? vrata!.besedilo : "");
         // ECC 0.2.45 R6: Ustavi ne caka na adb predogleda (do ~1 min); napaka predogleda je v vprasanju izrecna
         const predogled = orodje.predogledZa ? await medPrekinitvijo(orodje.predogledZa(k.argumenti, { nalogaId: s.id, klicId: k.id }).catch(() => PREDOGLED_NI), signal) : null;
         if (signal.aborted) return false;
+        opozorilaVprasanj.set(kljucPotrditve(s, k), zavezaVprasa ? vrata!.besedilo : ""); // sele po preverbi prekinitve (ne ostane v pomnilniku)
         s.cakanje.vprasanjeId = zastavi(s, k.ime, vnosVprasanja(k.argumenti, s.cakanje.opozorilo, predogled));
         dogodek(s, "caka-potrditev", `Caka potrditev: ${k.ime}`, { orodje: k.ime, klicId: k.id });
         await zapisi(s);

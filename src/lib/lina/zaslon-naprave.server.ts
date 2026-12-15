@@ -301,12 +301,15 @@ export function razcleniDrevo(xml: string, paket: string): { vrstice: string[]; 
     const a: Record<string, string> = {};
     for (const x of m[1]!.matchAll(/([A-Za-z-]+)="([^"]*)"/g)) a[x[1]!] = x[2]!;
     if (a.package !== paket) continue;
+    // polje za geslo: vrednost nikoli modelu ne v merilo (zamisel Freefall privacy.rs, MIT); polje ostane vidno za dotik
+    const geslo = a.password === "true";
+    if (geslo) a.text = "";
     const napis = kratko(a.text ?? "");
     const opis = kratko(a["content-desc"] ?? "");
     const klik = a.clickable === "true";
     const fokus = a.focused === "true";
     if (!napis && !opis && !klik && !fokus) continue;
-    const vrsta = /EditText/.test(a.class ?? "") ? "polje" : klik ? "gumb" : "napis";
+    const vrsta = geslo ? "geslo" : /EditText/.test(a.class ?? "") ? "polje" : klik ? "gumb" : "napis";
     const b = /\[(\d+),(\d+)\]\[(\d+),(\d+)\]/.exec(a.bounds ?? "");
     const sredina = b ? ` (${Math.round((+b[1]! + +b[3]!) / 2)},${Math.round((+b[2]! + +b[4]!) / 2)})` : "";
     const id = (a["resource-id"] ?? "").split("/").pop()?.slice(0, 60) ?? "";
@@ -333,13 +336,15 @@ export function elementNaTocki(xml: string, paket: string, x: number, y: number)
     if (x < x1 || x >= x2 || y < y1 || y >= y2) continue;
     const povrsina = (x2 - x1) * (y2 - y1);
     if (najboljsi && povrsina >= najboljsi.povrsina) continue;
+    const geslo = a.password === "true";
+    if (geslo) a.text = ""; // vrednost gesla ne v opis ne v podpis potrditve
     // slepi pregled: narekovaji v besedilu aplikacije ne smejo zapreti navedka ne ponarediti id/opis v vrstici potrditve
     const napis = kratko(a.text ?? "").replace(/&quot;|"/g, "'");
     const opis = kratko(a["content-desc"] ?? "").replace(/&quot;|"/g, "'");
     // ECC #7: id in razred gresta skozi kratko (vidni znaki, meja), kot napis in opis
     const id = kratko((a["resource-id"] ?? "").split("/").pop() ?? "", 60);
     const razred = kratko((a.class ?? "").split(".").pop() ?? "", 60);
-    const vrsta = /EditText/.test(razred) ? "polje" : a.clickable === "true" ? "gumb" : "napis";
+    const vrsta = geslo ? "geslo" : /EditText/.test(razred) ? "polje" : a.clickable === "true" ? "gumb" : "napis";
     najboljsi = {
       povrsina,
       opis: `[${vrsta}] ${napis ? `"${napis}"` : ""}${opis ? ` opis "${opis}"` : ""}${id ? ` id=${id}` : ""} ${razred}`.replace(/\s+/g, " ").trim(),
