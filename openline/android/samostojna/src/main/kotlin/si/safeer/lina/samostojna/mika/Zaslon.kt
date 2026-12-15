@@ -113,7 +113,8 @@ object DrevoZaslona {
                 sirina = m[2]; visina = m[3]
             }
             if (m != null && m[2] > m[0] && m[3] > m[1]) {
-                val bes = enaVrstica(e.getAttribute("text"))
+                // Grok 0.2.45: vrednost polja za geslo nikoli v napis, cilj potrditve ali obvestilo (zamisel Freefall privacy.rs, MIT)
+                val bes = if (e.getAttribute("password") == "true") "" else enaVrstica(e.getAttribute("text"))
                 val opis = enaVrstica(e.getAttribute("content-desc"))
                 val klik = e.getAttribute("clickable") == "true" || e.getAttribute("long-clickable") == "true"
                 val ured = razred.contains("EditText") || razred.endsWith("AutoCompleteTextView")
