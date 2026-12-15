@@ -272,3 +272,15 @@ test("Odprto 0.2.45: nov otrok zacne s cistim dnevnikom (rez prejsnjega ne poje 
     await rm(mapa, { recursive: true, force: true });
   }
 });
+
+test("Testni PC 15. 12.: izrisovalnik okna, ki ga ubije OOM, se znova nalozi (ne ostane belo okno), z omejitvijo ponovitev", () => {
+  const main = readFileSync(new URL("../../../lupina/main.js", import.meta.url), "utf8");
+  const i = main.indexOf('"render-process-gone"');
+  assert.ok(i > 0, "ni obdelave render-process-gone");
+  const blok = main.slice(i, i + 700);
+  assert.match(blok, /dnevnikNapak\?\.lupina\(/, "padec izrisa mora v dnevnik");
+  assert.match(blok, /clean-exit/);
+  assert.match(blok, /odlocitevPonovnegaZagona\(/, "brez omejitve bi se okno lahko nalagalo v zanki");
+  assert.match(blok, /webContents\.reload\(\)/);
+  assert.match(blok, /isDestroyed\(\)/);
+});
