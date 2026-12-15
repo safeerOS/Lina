@@ -3,11 +3,10 @@
 const { app, BrowserWindow, Tray, Menu, nativeImage, shell, dialog, session, screen, Notification, powerSaveBlocker } = require("electron");
 const { spawn } = require("child_process");
 const crypto = require("crypto");
-const http = require("http");
 const net = require("net");
 const path = require("path");
 const fs = require("fs");
-const { odlocitevPonovnegaZagona, dnevnikStreznika, stalnaVrata, APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO } = require("./pomocniki");
+const { pocakajStreznik, odlocitevPonovnegaZagona, dnevnikStreznika, stalnaVrata, APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO } = require("./pomocniki");
 
 const NAMESTITEV = app.isPackaged ? path.join(process.resourcesPath, "lina") : path.join(__dirname, "..");
 const IKONA = path.join(__dirname, "ikona.png");
@@ -60,19 +59,6 @@ if (!app.requestSingleInstanceLock({ koncaj: process.env.LINA_KONCAJ_ZETON || ""
   });
 }
 
-function pocakajStreznik(vrata, rok = 30000) {
-  const zacetek = Date.now();
-  return new Promise((resolve, reject) => {
-    const ponovi = () => (Date.now() - zacetek > rok ? reject(new Error("streznik se ni zagnal")) : setTimeout(poskus, 150));
-    const poskus = () => {
-      const z = http.get({ host: "127.0.0.1", port: vrata, path: "/", timeout: 1000 }, (odg) => { odg.resume(); resolve(); });
-      z.on("error", ponovi);
-      z.on("timeout", () => { z.destroy(); });
-    };
-    poskus();
-  });
-}
-
 async function zazeniStreznik() {
   const vrata = await stalnaVrata(app.getPath("userData"));
   const podatki = mapaPodatkov(process.platform, process.env, app.getPath("userData"));
@@ -97,6 +83,7 @@ async function zazeniStreznik() {
     stdio: ["ignore", "ignore", "pipe", "ipc"],
   });
   dnevnikNapak ??= dnevnikStreznika(podatki);
+  strez.stderr.setEncoding("utf8");
   strez.stderr.on("data", (kos) => dnevnikNapak.pisi(kos));
   // Z2 0.2.44: streznik prosi za zaporo spanja, dokler tece naloga (powerSaveBlocker; sprosti se tudi ob izhodu streznika)
   strez.on("message", (m) => {
@@ -133,7 +120,7 @@ async function zazeniStreznik() {
     obvesti("Lina", "Strežnik Line se je ustavil; zaganjam ga znova.");
     setTimeout(() => ponovnoZazeniStreznik(), o.zamikMs);
   });
-  await pocakajStreznik(vrata);
+  await pocakajStreznik(vrata, 30000, () => jeZiv(ta));
   // naloga 87 (R4-4): odgovoril je moral nas otrok - vrata ne sme drzati drug uporabnik, otrok mora biti ziv
   if (tujPoslusalec(vrata) || !jeZiv(strez)) throw new Error("vrata strežnika je zasedel drug program");
   naslov = `http://127.0.0.1:${vrata}`;

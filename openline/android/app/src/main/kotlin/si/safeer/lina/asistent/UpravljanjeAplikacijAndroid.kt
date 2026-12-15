@@ -234,12 +234,16 @@ class ObvestiloUpravljanja(c: Context, private val opis: String, private val obU
             .addAction(Notification.Action.Builder(null, k.getString(R.string.app_ctrl_deny), namen("ne", z, nakljucno.nextInt())).build())
             .addAction(gumbUstavi()).build()
         aktivna.set(this)
-        nm?.notify(ID, o)
-        val pravocasno = try { l.await(ROK_POTRDITVE_MS, TimeUnit.MILLISECONDS) } catch (e: InterruptedException) { Thread.currentThread().interrupt(); false }
-        cakajoca.compareAndSet(par, null)
-        aktivna.compareAndSet(this, null)
-        cakajocOpis = ""
-        PotrditevDejanjaActivity.zapri()
+        // ECC A7: ce prikaz obvestila vrze, vprasanje ne sme ostati odprto
+        val pravocasno = try {
+            nm?.notify(ID, o)
+            try { l.await(ROK_POTRDITVE_MS, TimeUnit.MILLISECONDS) } catch (e: InterruptedException) { Thread.currentThread().interrupt(); false }
+        } finally {
+            cakajoca.compareAndSet(par, null)
+            aktivna.compareAndSet(this, null)
+            cakajocOpis = ""
+            PotrditevDejanjaActivity.zapri()
+        }
         // Žeton velja enkrat: po odgovoru se zamenja, star gumb na obvestilu ne potrdi naslednjega dejanja.
         val da = pravocasno && odobreno == z
         potekel = !pravocasno
@@ -254,7 +258,7 @@ class ObvestiloUpravljanja(c: Context, private val opis: String, private val obU
         // Besedila iz virov v jeziku vmesnika (CodeRabbit 114a, 5).
         return when (val d = p.dejanje) {
             is Dejanje.Tap -> k.getString(R.string.app_ctrl_act_tap, cilj)
-            is Dejanje.Vnos -> k.getString(R.string.app_ctrl_act_input, d.besedilo.length, cilj)
+            is Dejanje.Vnos -> k.getString(R.string.app_ctrl_act_input, OdgovorPotrditve.prikazVnosa(d.besedilo), cilj)
             is Dejanje.Odpri -> k.getString(R.string.app_ctrl_act_open, d.paket)
             is Dejanje.Drsi -> k.getString(R.string.app_ctrl_act_scroll, k.getString(when (d.smer) {
                 Smer.GOR -> R.string.app_ctrl_dir_up

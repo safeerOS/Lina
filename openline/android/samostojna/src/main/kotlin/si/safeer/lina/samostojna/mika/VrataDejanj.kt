@@ -117,7 +117,9 @@ object VrataDejanj {
                 "dovoli", "allow", "zavrni", "deny", "permission", "dovoljenj", "namesti", "install", "aktiviraj", "activate", "skrbni", "admin",
                 "erlaub", "permit", "autoriz", "consent",
                 // 0.2.44 Z8: ustavitev in ponovni zagon aplikacij (tudi Line)
-                "prisilno ustav", "force stop", "force-stop", "znova zaženi", "znova zazeni", "ponovni zagon", "restart", "reboot", "zaustavi", "neu starten", "forzar"),
+                "prisilno ustav", "force stop", "force-stop", "znova zaženi", "znova zazeni", "ponovni zagon", "restart", "reboot", "zaustavi", "neu starten", "forzar",
+                // ECC 0.2.44 A3: »Beenden erzwingen«, »Forcer l'arrêt«, »Arresto forzato«, »Force quit«, »Detener«
+                "erzwingen", "forcer l", "arresto forzato", "force quit", "detener"),
                 cela = false),
         ),
     )

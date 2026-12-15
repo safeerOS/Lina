@@ -954,7 +954,7 @@
     <string name="app_ctrl_risk_captcha">CAPTCHA</string>
     <string name="app_ctrl_risk_unknown">Unclear action</string>
     <string name="app_ctrl_act_tap">Tap “%1$s”</string>
-    <string name="app_ctrl_act_input">Type (%1$d characters) into “%2$s”</string>
+    <string name="app_ctrl_act_input">Type “%1$s” into “%2$s”</string>
     <string name="app_ctrl_act_open">Open %1$s</string>
     <string name="app_ctrl_act_scroll">Scroll %1$s</string>
     <string name="app_ctrl_dir_up">up</string>

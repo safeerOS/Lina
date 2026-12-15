@@ -947,7 +947,7 @@
     <string name="app_ctrl_risk_captcha">CAPTCHA</string>
     <string name="app_ctrl_risk_unknown">Azione poco chiara</string>
     <string name="app_ctrl_act_tap">Tocca «%1$s»</string>
-    <string name="app_ctrl_act_input">Scrivi (%1$d caratteri) in «%2$s»</string>
+    <string name="app_ctrl_act_input">Scrivi «%1$s» in «%2$s»</string>
     <string name="app_ctrl_act_open">Apri %1$s</string>
     <string name="app_ctrl_act_scroll">Scorri verso %1$s</string>
     <string name="app_ctrl_dir_up">l\'alto</string>

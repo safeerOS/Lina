@@ -3,6 +3,7 @@
  * Tu so samo ciste funkcije (oblika klica, razrez ukaza); izvedba in pravila so v lina-kernel.server.ts (orodje »orca«).
  * Lastnik 8. 12. 2026: »lina naj zna uporabljati tudi orca«. Komentarji brez sumnikov.
  */
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 
 export const DEJANJA_ORCE = ["seznam", "preberi", "poslji", "odpri"] as const;
@@ -171,6 +172,8 @@ export function vrsticeSeznama(stdout: string): string[] | null {
 
 /** ECC pregled 0.2.44: kljuc enojne potrditve vsebuje samo polja, ki jih argvOrce res porabi (JSON, da locilo ne trci). */
 export function kljucEnojneOrce(a: Record<string, unknown>): string | null {
+  // ECC 0.2.45 R8: kratek odgovor (»y«, »1«, Enter) je odvisen od vprasanja, ki ga terminal ravno kaze - vsakic ga vidi lastnik
+  if (a.dejanje === "poslji" && /^(?:|[a-z]|\d{1,3}|yes|no|da|ne|ok)$/i.test(String(a.besedilo ?? "").trim())) return JSON.stringify(["poslji-kratko", randomUUID()]);
   if (a.dejanje === "poslji") return JSON.stringify(["poslji", a.terminal ?? "", a.besedilo ?? ""]);
   if (a.dejanje === "odpri") return JSON.stringify(["odpri", a.mapa ?? "", a.ukaz ?? ""]);
   return null;

@@ -955,7 +955,7 @@
     <string name="app_ctrl_risk_captcha">CAPTCHA</string>
     <string name="app_ctrl_risk_unknown">Nejasno dejanje</string>
     <string name="app_ctrl_act_tap">Tapni »%1$s«</string>
-    <string name="app_ctrl_act_input">Vpiši (%1$d znakov) v »%2$s«</string>
+    <string name="app_ctrl_act_input">Vpiši »%1$s« v »%2$s«</string>
     <string name="app_ctrl_act_open">Odpri %1$s</string>
     <string name="app_ctrl_act_scroll">Podrsaj %1$s</string>
     <string name="app_ctrl_dir_up">gor</string>

@@ -946,7 +946,7 @@
     <string name="app_ctrl_risk_captcha">CAPTCHA</string>
     <string name="app_ctrl_risk_unknown">Unklare Aktion</string>
     <string name="app_ctrl_act_tap">Tippen auf „%1$s“</string>
-    <string name="app_ctrl_act_input">Eingabe (%1$d Zeichen) in „%2$s“</string>
+    <string name="app_ctrl_act_input">„%1$s“ in „%2$s“ eingeben</string>
     <string name="app_ctrl_act_open">%1$s öffnen</string>
     <string name="app_ctrl_act_scroll">Wischen nach %1$s</string>
     <string name="app_ctrl_dir_up">oben</string>

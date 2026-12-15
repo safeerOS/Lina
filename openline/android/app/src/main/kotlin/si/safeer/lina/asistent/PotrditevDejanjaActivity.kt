@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Bundle
 import si.safeer.lina.R
 import si.safeer.lina.pokaziVarno
+import si.safeer.lina.samostojna.mika.OdgovorPotrditve
 
 /**
  * 0.2.44 V2: zaslon potrditve tveganega dejanja. Neizvozena aktivnost brez showWhenLocked: odpre se samo pri odklenjeni napravi, gumba
@@ -17,6 +18,7 @@ import si.safeer.lina.pokaziVarno
  */
 class PotrditevDejanjaActivity : Activity() {
     private var okno: AlertDialog? = null
+    private var prikazanZeton: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,6 +41,7 @@ class PotrditevDejanjaActivity : Activity() {
 
     companion object {
         @Volatile private var odprta: PotrditevDejanjaActivity? = null
+        private const val ZAMIK_GUMBA_MS = 500L
 
         /** Vprasanje je poteklo ali je bilo ustavljeno: staro okno ne sme ostati odprto z opisom preteklega dejanja. */
         fun zapri() { odprta?.let { a -> a.runOnUiThread { a.finish() } } }
@@ -47,11 +50,17 @@ class PotrditevDejanjaActivity : Activity() {
     private fun odklenjena(): Boolean = !(getSystemService(KeyguardManager::class.java)?.isKeyguardLocked ?: true)
 
     private fun pokazi(namen: Intent) {
-        runCatching { okno?.dismiss() }
-        okno = null
         val zeton = namen.getStringExtra(ObvestiloUpravljanja.ZETON_NAMEN)
         val ob = ObvestiloUpravljanja.aktivna.get()
-        if (zeton == null || ob == null || ob.cakajocOpis.isEmpty() || !ob.zetonVeljaven(zeton)) { finish(); return }
+        val veljaven = zeton != null && ob != null && ob.cakajocOpis.isNotEmpty() && ob.zetonVeljaven(zeton)
+        val prikazanoVeljavno = okno?.isShowing == true && ob != null && prikazanZeton?.let { ob.zetonVeljaven(it) } == true
+        when (OdgovorPotrditve.prikazNamena(veljaven, prikazanoVeljavno)) {
+            OdgovorPotrditve.Prikaz.PUSTI -> return // ECC A4: zastarel namen ne zapre veljavnega vprasanja
+            OdgovorPotrditve.Prikaz.ZAPRI -> { runCatching { okno?.dismiss() }; okno = null; finish(); return }
+            OdgovorPotrditve.Prikaz.POKAZI -> { runCatching { okno?.dismiss() }; okno = null }
+        }
+        if (zeton == null || ob == null) return
+        prikazanZeton = zeton
         okno = AlertDialog.Builder(this)
             .setTitle(R.string.app_ctrl_confirm_screen_title)
             .setMessage(ob.cakajocOpis)
@@ -64,7 +73,17 @@ class PotrditevDejanjaActivity : Activity() {
                 }
                 finish()
             }
-            .setNegativeButton(R.string.app_ctrl_deny) { _, _ -> ob.odgovoriIzZaslona(zeton, false, odklenjena()); finish() }
+            .setNegativeButton(R.string.app_ctrl_deny) { _, _ ->
+                // ECC A7: tudi zavrnitev poteklega vprasanja pove, da odgovor ni bil sprejet (enako kot Dovoli)
+                if (ob.odgovoriIzZaslona(zeton, false, odklenjena()) != IzidOdgovora.SPREJET) {
+                    android.widget.Toast.makeText(this, R.string.app_ctrl_res_noanswer, android.widget.Toast.LENGTH_LONG).show()
+                }
+                finish()
+            }
             .pokaziVarno()
+            .also { d ->
+                // ECC A6: okno se lahko pokaze pod prstom; Dovoli se odzove sele po kratkem zamiku
+                d.getButton(AlertDialog.BUTTON_POSITIVE)?.let { g -> g.isEnabled = false; g.postDelayed({ g.isEnabled = true }, ZAMIK_GUMBA_MS) }
+            }
     }
 }

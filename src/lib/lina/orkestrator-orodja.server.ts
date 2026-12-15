@@ -827,8 +827,8 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
           if (kont?.signal?.aborted) return napaka("Preizkusi so bili prekinjeni (izid se ne zapise).");
           const nap = e as { code?: number; stdout?: string; stderr?: string; message?: string; killed?: boolean; signal?: string | null };
           const iz = izidPoNapakiPreizkusa(nap, 120);
+          // ECC 0.2.45 R5: izid po roku ni znan - ne zapise se (koda 1 bi stela kot »rdec« preizkus za najprej-preizkus)
           if (iz.prekinjeno) {
-            await zapisiIzid(1, ukaz);
             return { ok: true, rezultat: `${iz.opis} (ukaz: ${ukaz})` };
           }
           const koda = iz.koda;

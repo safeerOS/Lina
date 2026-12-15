@@ -101,6 +101,17 @@ export const NAJVEC_ODLOZENIH = 5;
 const NAJVEC_ODREZANIH = 200;
 /** Naloga 49: orodja, ki sama cakajo (pomocnik), se ne odlozijo - njihov izid je cakanje, ne izid. */
 const BREZ_ODLOGA = new Set(["dodeli_pomocniku", "vprasaj_lastnika"]);
+/** ECC 0.2.45 R6: predogled, ki ni uspel - lastnik v vprasanju vidi, da stanja zaslona ni bilo mogoce prebrati. */
+const PREDOGLED_NI = "Predogleda zaslona ni bilo mogoče pripraviti (izvedba ga bo zavrnila).";
+/** Pocaka na obljubo ali prekinitev (Ustavi); ob prekinitvi vrne null in ne caka na pocasni adb. */
+function medPrekinitvijo<T>(p: Promise<T>, signal: AbortSignal): Promise<T | null> {
+  if (signal.aborted) return Promise.resolve(null);
+  return new Promise((r) => {
+    const ob = () => r(null);
+    signal.addEventListener("abort", ob, { once: true });
+    p.then((v) => { signal.removeEventListener("abort", ob); r(v); }, () => { signal.removeEventListener("abort", ob); r(null); });
+  });
+}
 /** Kratek odgovor (manj kot 3 besede: »da«, »Da, prosim.«, »seveda«) na vprasanje, ki ga je sestavil model, ni lastnikovo sporocilo. */
 
 export type Faza = "tece" | "caka-potrditev" | "caka-lastnika" | "caka-pomocnika" | "koncano" | "ustavljeno" | "napaka";
@@ -1554,7 +1565,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         if (!s.enojnaPotrditev && !zDiska && !s.okuzeno && !zavezaVprasa && !BREZ_ODLOGA.has(k.ime)) {
           const isti = odlozeni.find((e) => odtisKlica(e.klic.ime, e.klic.argumenti) === odtis);
           if (isti || odlozeni.length < NAJVEC_ODLOZENIH) {
-            if (!isti) s.odlozeni = [...odlozeni, { klic: { id: k.id, ime: k.ime, argumenti: k.argumenti }, vprasanjeId: zastaviOdlozen(s, k, orodje.predogledZa ? await orodje.predogledZa(k.argumenti, { nalogaId: s.id, klicId: k.id }).catch(() => null) : null) }];
+            if (!isti) s.odlozeni = [...odlozeni, { klic: { id: k.id, ime: k.ime, argumenti: k.argumenti }, vprasanjeId: zastaviOdlozen(s, k, orodje.predogledZa ? await medPrekinitvijo(orodje.predogledZa(k.argumenti, { nalogaId: s.id, klicId: k.id }).catch(() => PREDOGLED_NI), signal) : null) }];
             s.sporocila.push({
               vloga: "orodje", id: k.id, ime: k.ime, odlozeno: true,
               rezultat: isti
@@ -1579,7 +1590,9 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         // prazno = obicajno vprasanje brez stevilk; ce vrata ob izvedbi vprasajo, potrditev zanj ne velja (slepi pregled 92, 3. krog)
         if (zavezaVprasa) s.cakanje.opozorilo = vrata!.besedilo;
         opozorilaVprasanj.set(kljucPotrditve(s, k), zavezaVprasa ? vrata!.besedilo : "");
-        const predogled = orodje.predogledZa ? await orodje.predogledZa(k.argumenti, { nalogaId: s.id, klicId: k.id }).catch(() => null) : null;
+        // ECC 0.2.45 R6: Ustavi ne caka na adb predogleda (do ~1 min); napaka predogleda je v vprasanju izrecna
+        const predogled = orodje.predogledZa ? await medPrekinitvijo(orodje.predogledZa(k.argumenti, { nalogaId: s.id, klicId: k.id }).catch(() => PREDOGLED_NI), signal) : null;
+        if (signal.aborted) return false;
         s.cakanje.vprasanjeId = zastavi(s, k.ime, vnosVprasanja(k.argumenti, s.cakanje.opozorilo, predogled));
         dogodek(s, "caka-potrditev", `Caka potrditev: ${k.ime}`, { orodje: k.ime, klicId: k.id });
         await zapisi(s);
@@ -2063,7 +2076,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     const tece = tecejo.get(id);
     if (tece) return tece;
     const sprostiSpanje = (o.zaporaSpanja ?? zaporaProcesa).zapri();
-    const p = vVrsti(id, () => zanka(id)).finally(() => { tecejo.delete(id); sprostiSpanje(); });
+    const p = vVrsti(id, () => zanka(id)).finally(() => { tecejo.delete(id); spanjeNaloge.delete(id); sprostiSpanje(); });
     tecejo.set(id, p);
     return p;
   };

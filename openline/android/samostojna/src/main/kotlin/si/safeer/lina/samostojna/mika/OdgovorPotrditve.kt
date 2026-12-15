@@ -11,6 +11,23 @@ object OdgovorPotrditve {
         vir == Vir.ZASLON_LINE && odklenjena
 
     fun smeZavrniti(@Suppress("UNUSED_PARAMETER") vir: Vir): Boolean = true
+
+    enum class Prikaz { POKAZI, PUSTI, ZAPRI }
+
+    /** ECC 0.2.44 A4: namen z zastarelim zetonom (star gumb, dvojni dotik) ne zapre okna, ki kaze se veljavno vprasanje. */
+    fun prikazNamena(zetonVeljaven: Boolean, prikazanoVeljavno: Boolean): Prikaz = when {
+        zetonVeljaven -> Prikaz.POKAZI
+        prikazanoVeljavno -> Prikaz.PUSTI
+        else -> Prikaz.ZAPRI
+    }
+
+    private const val NAJVEC_ZNAKOV_VNOSA = 200
+
+    /** ECC 0.2.44 A2: besedilo vnosa za potrditev (lastnik vidi, kaj se bo vpisalo); ena vrstica, dolgo skrajsano s skupnim stevilom znakov. */
+    fun prikazVnosa(besedilo: String): String {
+        val ena = besedilo.replace(Regex("\\s+"), " ")
+        return if (ena.length <= NAJVEC_ZNAKOV_VNOSA) ena else ena.take(NAJVEC_ZNAKOV_VNOSA) + "… (${besedilo.length})"
+    }
 }
 
 /** 0.2.44 Z9: razlog, zakaj zaslona ni mogoce brati (za jasno sporocilo in zgodnjo zavrnitev naloge). */

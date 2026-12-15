@@ -1,5 +1,6 @@
 const fs = require("fs");
 const net = require("net");
+const http = require("http");
 // Pomocniki lupine (Linux in Windows), loceni od Electrona, da jih preizkus pozene z lazno platformo (src/lib/lina/lupina-windows.test.ts).
 // Lupina ne more uvoziti src/lib/lina/platforma.server.ts (TypeScript v svezenju streznika), zato je ta datoteka edina izjema
 // zaklepa platforma-ena.test.ts; vejitve po platformi v lupini so samo tu.
@@ -145,6 +146,27 @@ function prisilniKonec(otrok, platforma, zazeni = execFile, dnevnik = (v) => con
  * 0.2.44 Z3: sesutje streznika ne sme zapreti cele Line (telefon, Global Link in SIP so odvisni od lupine). Do NAJVEC sesutij v oknu
  * deset minut se streznik zazene znova z narascajocim zamikom; potem lastnik dobi obvestilo, lupina ostane v pladnju.
  */
+/**
+ * Caka, da streznik na vratih odgovori. ECC 0.2.45 R1: ce otrok medtem umre (ziv() je false), zavrne takoj - sicer je ponovni zagon
+ * 30 s drzal ponovniZagonTece in pogoltnil naslednji poskus (streznik je ostal mrtev brez obvestila).
+ */
+function pocakajStreznik(vrata, rok = 30000, ziv = () => true) {
+  const zacetek = Date.now();
+  return new Promise((resolve, reject) => {
+    const ponovi = () => {
+      if (!ziv()) return reject(new Error("streznik se je koncal med zagonom"));
+      if (Date.now() - zacetek > rok) return reject(new Error("streznik se ni zagnal"));
+      setTimeout(poskus, 150);
+    };
+    const poskus = () => {
+      const z = http.get({ host: "127.0.0.1", port: vrata, path: "/", timeout: 1000 }, (odg) => { odg.resume(); resolve(); });
+      z.on("error", ponovi);
+      z.on("timeout", () => { z.destroy(); });
+    };
+    poskus();
+  });
+}
+
 function odlocitevPonovnegaZagona(sesutja, zdaj, najvec = 3, okno = 10 * 60_000) {
   const zadnja = sesutja.filter((t) => zdaj - t <= okno);
   if (zadnja.length > najvec) return { ponovi: false, zamikMs: 0 };
@@ -152,8 +174,14 @@ function odlocitevPonovnegaZagona(sesutja, zdaj, najvec = 3, okno = 10 * 60_000)
 }
 
 /** Skrivnosti iz vrstice stderr strezniku: Bearer/Basic zetoni, sk-/ghp_/xox kljuci, dolgi hex nizi in base64 podobni nizi. */
+const NAJDALJSA_VRSTICA = 8192;
+const IMENA_SKRIVNOSTI = "password|passwd|passphrase|pwd|\\bpw|secret|token|zeton|api[_-]?key|apikey|[_-]key|\\bkey|\\bcookie|\\bauthorization|\\bauth|credentials?|sess(?:ion)?[_-]?id|[_-]pass\\b";
+const LOCILO = "([\"']?\\s*(?:[=:]|%3[dD])\\s*)";
 function zakrijVrstico(v) {
-  return String(v)
+  let s = String(v);
+  // ECC 0.2.45 R2: dolzina omejena (regexi so na izdelani vrstici kvadratni); zadnja nedokoncana beseda pade, da ne ostane kos kljuca
+  if (s.length > NAJDALJSA_VRSTICA) s = `${s.slice(0, NAJDALJSA_VRSTICA).replace(/\S*$/, "")} [odrezano ${s.length - NAJDALJSA_VRSTICA} znakov]`;
+  return s
     .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, "$1 [skrito]")
     .replace(/\b(sk|pk|rk)-[A-Za-z0-9_-]{16,}/g, "[skrito]")
     .replace(/\b(ghp|gho|ghs|github_pat|xox[abprs])[_-][A-Za-z0-9_-]{16,}/g, "[skrito]")
@@ -161,11 +189,13 @@ function zakrijVrstico(v) {
     .replace(/\bAuthorization\s*:.*$/gim, "Authorization: [skrito]")
     .replace(/\b((?:Set-)?Cookie)\s*:.*$/gim, "$1: [skrito]")
     .replace(/\bAIza[0-9A-Za-z_-]{35}\b/g, "[skrito]")
-    // geslo v URL do zadnjega @ v delu z gostiteljem (geslo lahko vsebuje @), ne cez pot ali poizvedbo
-    .replace(/:\/\/[^/\s:@]+:[^\s?#]*@/g, "://[skrito]@")
+    // geslo v URL do zadnjega @ v delu z gostiteljem (geslo lahko vsebuje @, / ali #), ne cez poizvedbo; omejeno na 256 znakov (R2)
+    .replace(/:\/\/[^/\s:@]+:[^\s?]{0,256}@/g, "://[skrito]@")
+    // R7: vrednost v narekovajih do zakljucnega narekovaja (tudi s presledkom)
+    .replace(new RegExp(`(${IMENA_SKRIVNOSTI})${LOCILO}(["'])[^"'\\n]{0,512}\\3`, "gi"), "$1$2$3[skrito]$3")
     // imena s predpono (access_token, DB_PASSWORD, client_secret, accessToken); gola beseda »pass« samo z =
     // kljucna beseda brez predpone (ime ostane vidno, vrednost ne): predpona v regexu je pri »a-a-a-…« vracala kvadratno
-    .replace(/(password|passwd|pwd|secret|token|zeton|api[_-]?key|apikey|[_-]key|\bkey|\bcookie|\bauthorization)(["']?\s*[=:]\s*["']?)[^\s"',;&]+/gi, "$1$2[skrito]")
+    .replace(new RegExp(`(${IMENA_SKRIVNOSTI})${LOCILO}(["']?)(?!\\[skrito\\])[^\\s"',;&]+`, "gi"), "$1$2$3[skrito]")
     .replace(/\b(pass)(\s*=\s*)[^\s"',;&]+/gi, "$1$2[skrito]")
     .replace(/\b[0-9a-fA-F]{32,}\b/g, "[skrito]")
     .replace(/\b[A-Za-z0-9+/_-]{40,}={0,2}(?![A-Za-z0-9])/g, "[skrito]");
@@ -178,6 +208,8 @@ function dnevnikStreznika(mapa, najvecB = 512 * 1024) {
   try { velikost = fs.statSync(pot).size; } catch { /* ni datoteke */ }
   // slepi pregled: zakrivanje po vrsticah, ne po kosih; nedokoncana vrstica caka do novega reda (ali izpraznitve / prevelikosti)
   let ostanek = "";
+  // ECC 0.2.45 R3: po rezu predolge vrstice se njen preostanek do novega reda zavrze (skrivnost na meji ne uide nezakrita)
+  let rezem = false;
   function zapisi(besedilo) {
     if (!besedilo) return;
     try {
@@ -195,7 +227,10 @@ function dnevnikStreznika(mapa, najvecB = 512 * 1024) {
     pisi(kos) {
       const vrstice = (ostanek + String(kos)).split("\n");
       ostanek = vrstice.pop() ?? "";
-      if (ostanek.length > 4096) { zapisi(zakrijVrstico(ostanek) + "\n"); ostanek = ""; }
+      if (rezem) {
+        if (vrstice.length) { vrstice.shift(); rezem = false; } else ostanek = "";
+      }
+      if (ostanek.length > 4096) { zapisi(zakrijVrstico(ostanek.replace(/\S*$/, "")) + " [vrstica odrezana]\n"); ostanek = ""; rezem = true; }
       zapisi(vrstice.map((v) => zakrijVrstico(v) + "\n").join(""));
     },
     izprazni() {
@@ -324,4 +359,4 @@ async function stalnaVrata(mapa) {
   return vrata;
 }
 
-module.exports = { odlocitevPonovnegaZagona, zakrijVrstico, dnevnikStreznika, prostaVrata, stalnaVrata, APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO };
+module.exports = { pocakajStreznik, odlocitevPonovnegaZagona, zakrijVrstico, dnevnikStreznika, prostaVrata, stalnaVrata, APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO };

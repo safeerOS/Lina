@@ -318,7 +318,7 @@ export function razcleniDrevo(xml: string, paket: string): { vrstice: string[]; 
 }
 
 /**
- * 0.2.44 V4: element aplikacije na tocki (x,y) iz drevesa uiautomator (najmanjsi, ki jo pokriva). podpis = razred|id|besedilo|opis:
+ * 0.2.44 V4: element aplikacije na tocki (x,y) iz drevesa uiautomator (najmanjsi, ki jo pokriva). podpis = razred|id|besedilo|opis|meje:
  * dotik se izvede samo, ce je ob izvedbi na tocki isti element kot ob potrditvi.
  */
 export function elementNaTocki(xml: string, paket: string, x: number, y: number): { opis: string; podpis: string } | null {
@@ -343,7 +343,8 @@ export function elementNaTocki(xml: string, paket: string, x: number, y: number)
     najboljsi = {
       povrsina,
       opis: `[${vrsta}] ${napis ? `"${napis}"` : ""}${opis ? ` opis "${opis}"` : ""}${id ? ` id=${id}` : ""} ${razred}`.replace(/\s+/g, " ").trim(),
-      podpis: `${a.class ?? ""}|${a["resource-id"] ?? ""}|${a.text ?? ""}|${a["content-desc"] ?? ""}`,
+      // ECC 0.2.45 R13: tudi meje - element, zamenjan ali premaknjen med potrditvijo in dotikom, ni isti
+      podpis: `${a.class ?? ""}|${a["resource-id"] ?? ""}|${a.text ?? ""}|${a["content-desc"] ?? ""}|${a.bounds ?? ""}`,
     };
   }
   return najboljsi ? { opis: najboljsi.opis, podpis: najboljsi.podpis } : null;
