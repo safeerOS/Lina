@@ -1,8 +1,8 @@
 /** 0.2.46 narek v tuje polje: lupina (main.js) klice te funkcije z executeJavaScript; besedilo prilepi lupina sama. */
-import { narekFn } from "@/lib/lina/functions.ts";
+import { narekFn, urediOznacenoFn } from "@/lib/lina/functions.ts";
 import { kodiraj, odpriMikrofon } from "./pogovor.tsx";
 
-type Okno = Window & { __linaNarekZacni?: () => Promise<boolean>; __linaNarekKoncaj?: () => Promise<unknown>; __linaNarekZavrzi?: () => void };
+type Okno = Window & { __linaUrediOznaceno?: (ukaz: string, oznaceno: string) => Promise<unknown>; __linaNarekZacni?: () => Promise<boolean>; __linaNarekKoncaj?: () => Promise<unknown>; __linaNarekZavrzi?: () => void };
 
 export function namestiMostNareka(): () => void {
   const w = window as Okno;
@@ -41,6 +41,7 @@ export function namestiMostNareka(): () => void {
       return { ok: false, sporocilo: "Narek ni uspel." };
     }
   };
+  w.__linaUrediOznaceno = (ukaz, oznaceno) => urediOznacenoFn({ data: { ukaz, oznaceno } }).catch(() => ({ ok: false, sporocilo: "Urejanje ni uspelo." }));
   w.__linaNarekZavrzi = () => {
     if (snemalnik?.state === "recording") snemalnik.stop();
     zapri();
@@ -50,5 +51,6 @@ export function namestiMostNareka(): () => void {
     delete w.__linaNarekZacni;
     delete w.__linaNarekKoncaj;
     delete w.__linaNarekZavrzi;
+    delete w.__linaUrediOznaceno;
   };
 }

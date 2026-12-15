@@ -36,7 +36,7 @@ test("neveljaven zvok se zavrne pred RSDO", async () => {
 });
 
 const P = createRequire(import.meta.url)("../../../lupina/pomocniki.js") as {
-  odlocitevLepljenja: (v: { razredOkna: string; wayland: boolean; besedilo: string }) => { zavrni: string } | { besedilo: string; ukaz: string; argumenti: string[] };
+  odlocitevLepljenja: (v: { razredOkna: string; wayland: boolean; besedilo: string; ohraniVrstice?: boolean }) => { zavrni: string } | { besedilo: string; ukaz: string; argumenti: string[] };
 };
 
 test("lepljenje: zavrne upravljalnike gesel in prazno, nikoli Enter, nova vrstica postane presledek", () => {
@@ -48,6 +48,7 @@ test("lepljenje: zavrne upravljalnike gesel in prazno, nikoli Enter, nova vrstic
   assert.deepEqual(x, { besedilo: "prva naslednja", ukaz: "xdotool", argumenti: ["key", "--clearmodifiers", "ctrl+v"] });
   const w = P.odlocitevLepljenja({ razredOkna: "", wayland: true, besedilo: "a" });
   assert.deepEqual(w, { besedilo: "a", ukaz: "wtype", argumenti: ["-M", "ctrl", "v", "-m", "ctrl"] });
+  assert.deepEqual(P.odlocitevLepljenja({ razredOkna: "gedit", wayland: false, besedilo: "- a\n- b\n", ohraniVrstice: true }), { besedilo: "- a\n- b", ukaz: "xdotool", argumenti: ["key", "--clearmodifiers", "ctrl+v"] });
   for (const o of [x, w]) assert.doesNotMatch(JSON.stringify(o), /Return|Enter|KP_Enter/);
 });
 

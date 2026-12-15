@@ -29,5 +29,7 @@ test("lupina: zamenjava samo po potrditvi v pogovornem oknu", () => {
   const m = readFileSync(new URL("../../../lupina/main.js", import.meta.url), "utf8");
   assert.match(m, /clipboard\.readText\("selection"\)/);
   assert.match(m, /prepoznajUkazOznacenega\(/);
-  assert.match(m, /showMessageBox\([^)]*buttons: \["Zamenjaj", "Prekliči"\][^)]*cancelId: 1/s);
+  assert.match(m, /showMessageBox\(\{[^\n]*buttons: \["Zamenjaj", "Prekliči"\][^\n]*cancelId: 1/);
+  // potrjen predlog (alineje) obdrzi vrstice; navaden narek ne
+  assert.match(m, /ohraniVrstice: Boolean\(ukaz\)/);
 });

@@ -1272,6 +1272,16 @@ export const prepisFn = createServerFn({ method: "POST" })
     return prepisiZvok(String(data?.zvok ?? ""), String(data?.mime ?? ""), await sessionToken());
   });
 
+/** 0.2.46 glasovni ukaz nad oznacenim: predlog, zamenja ga lupina po potrditvi. */
+export const urediOznacenoFn = createServerFn({ method: "POST" })
+  .validator((data: { ukaz?: string; oznaceno?: string }) => data ?? {})
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { urediOznaceno } = await import("./ukazi-oznaceno.server.ts");
+    return urediOznaceno(String(data?.ukaz ?? ""), String(data?.oznaceno ?? ""), await sessionToken());
+  });
+
 /** 0.2.46 narek v tuje polje: samo lokalni RSDO (lupina, bliznjica Ctrl+Alt+D, LINA_NAREK=1). */
 export const narekFn = createServerFn({ method: "POST" })
   .validator((data: { zvok?: string; mime?: string }) => data ?? {})

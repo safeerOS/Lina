@@ -6,7 +6,7 @@ const crypto = require("crypto");
 const net = require("net");
 const path = require("path");
 const fs = require("fs");
-const { pocakajStreznik, odlocitevPonovnegaZagona, dnevnikStreznika, stalnaVrata, APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO, odlocitevLepljenja } = require("./pomocniki");
+const { pocakajStreznik, odlocitevPonovnegaZagona, dnevnikStreznika, stalnaVrata, APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO, odlocitevLepljenja, prepoznajUkazOznacenega } = require("./pomocniki");
 
 const NAMESTITEV = app.isPackaged ? path.join(process.resourcesPath, "lina") : path.join(__dirname, "..");
 const IKONA = path.join(__dirname, "ikona.png");
@@ -304,7 +304,19 @@ async function preklopiNarek() {
   koncajNarek();
   const izid = await okno.webContents.executeJavaScript("window.__linaNarekKoncaj ? window.__linaNarekKoncaj() : null").catch(() => null);
   if (!izid || izid.ok !== true) { obvesti("Lina", (izid && typeof izid.sporocilo === "string" && izid.sporocilo) || "Narek ni uspel."); return; }
-  const o = odlocitevLepljenja({ razredOkna: await razredAktivnegaOkna(), wayland: Boolean(process.env.WAYLAND_DISPLAY), besedilo: String(izid.besedilo ?? "") });
+  let besedilo = String(izid.besedilo ?? "");
+  const ukaz = prepoznajUkazOznacenega(besedilo);
+  if (ukaz) {
+    // ukaz nad oznacenim (X11 PRIMARY): predlog pokazem, zamenjam samo po »Zamenjaj«
+    const oznaceno = clipboard.readText("selection");
+    if (!oznaceno.trim()) { obvesti("Lina", "Ni označenega besedila za ukaz."); return; }
+    const predlog = await okno.webContents.executeJavaScript(`window.__linaUrediOznaceno ? window.__linaUrediOznaceno(${JSON.stringify(ukaz)}, ${JSON.stringify(oznaceno)}) : null`).catch(() => null);
+    if (!predlog || predlog.ok !== true) { obvesti("Lina", (predlog && typeof predlog.sporocilo === "string" && predlog.sporocilo) || "Urejanje ni uspelo."); return; }
+    const { response } = await dialog.showMessageBox({ type: "question", title: "Lina", message: "Zamenjam označeno besedilo s tem?", detail: String(predlog.besedilo).slice(0, 2000), buttons: ["Zamenjaj", "Prekliči"], defaultId: 1, cancelId: 1 });
+    if (response !== 0) return;
+    besedilo = String(predlog.besedilo);
+  }
+  const o = odlocitevLepljenja({ razredOkna: await razredAktivnegaOkna(), wayland: Boolean(process.env.WAYLAND_DISPLAY), besedilo, ohraniVrstice: Boolean(ukaz) });
   if ("zavrni" in o) { obvesti("Lina", o.zavrni); return; }
   // besedilo nareka ne gre v dnevnik; odlozisce se po lepljenju vrne
   const prejOdlozisce = clipboard.readText();
