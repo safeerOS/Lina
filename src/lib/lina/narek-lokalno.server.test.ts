@@ -52,6 +52,8 @@ test("lepljenje: zavrne upravljalnike gesel in prazno, nikoli Enter, nova vrstic
   const w = P.odlocitevLepljenja({ razredOkna: "gedit", wayland: true, besedilo: "a" });
   assert.deepEqual(w, { besedilo: "a", ukaz: "wtype", argumenti: ["-M", "ctrl", "v", "-m", "ctrl"] });
   // terminal: Ctrl+V tam ne prilepi in vrstica bi se izvedla - zavrni (advisor)
+  // ECC 6: ne prezirokih zavrnitev
+  for (const ok of ["Footnote", "Hyperion", "Warpinator-docs"]) assert.ok(!("zavrni" in P.odlocitevLepljenja({ razredOkna: ok, wayland: false, besedilo: "x" })), ok);
   for (const t of ["gnome-terminal-server", "Konsole", "kitty", "Alacritty", "xterm", "Tilix", "org.wezfurlong.wezterm", "Xfce4-terminal", "kgx", "Ptyxis", "org.gnome.Console", "dev.warp.Warp", "st-256color", "Terminology", "Hyper", "Tabby", "cool-retro-term"]) {
     assert.ok("zavrni" in P.odlocitevLepljenja({ razredOkna: t, wayland: false, besedilo: "ls\nrm x", ohraniVrstice: true }), t);
   }
@@ -74,7 +76,14 @@ test("lupina: narek je izklopljen privzeto, Esc zavrze, odlozisce se vrne", () =
   // Grok 4: okno se ne sme zamenjati med branjem razreda in lepljenjem
   assert.match(m, /idAktivnegaOkna\(\)/);
   // Grok 2. krog: razred se bere za isti id; lepljenje in vrnitev odlozisca sta pod zaklepom
-  assert.match(m, /razredOkna\(idPrej\)/);
+  // ECC 1, 2: ciljno okno se zabelezi ob zacetku; razred se preveri PRED posiljanjem oznacenega; po dialogu isto okno
+  assert.match(m, /ciljNareka = await idAktivnegaOkna\(\)/);
+  assert.match(m, /const razred = await razredOkna\(ciljNareka\);[\s\S]*if \(ukaz\) \{/);
+  assert.match(m, /\(await idAktivnegaOkna\(\)\) !== ciljNareka/);
+  // ECC 4: klici v izrisovalnik imajo rok, zaklep se vedno sprosti
+  assert.match(m, /zRokom\(/);
+  // ECC 3: nebesedilno odlozisce se ne prepise s praznim
+  assert.match(m, /availableFormats\(\)/);
   assert.match(m, /await prilepi\(o\)/);
   // Grok 9: Esc ni na voljo = narek se zavrze
   assert.match(m, /if \(!globalShortcut\.register\("Escape"/);
@@ -82,6 +91,8 @@ test("lupina: narek je izklopljen privzeto, Esc zavrze, odlozisce se vrne", () =
   const most = readFileSync(new URL("../../components/lina2/narek-most.ts", import.meta.url), "utf8");
   assert.match(most, /finally \{\s*zapri\(\);/);
   assert.match(most, /catch \{\s*tok\?\.getTracks\(\)\.forEach/);
+  // ECC 5: rod (generacija) namesto boola, da hiter ponovni zagon ne odpre drugega toka
+  assert.match(most, /const moj = \+\+rodOdpiranja;/);
   // pozabljen narek: mikrofon se sam zapre po najvec minuti (advisor)
   assert.match(most, /NAJDALJSI_NAREK_MS = 60_000/);
   assert.match(most, /clearTimeout\(rok\)/);

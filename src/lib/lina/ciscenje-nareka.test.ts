@@ -26,6 +26,7 @@ test("stevilke, enote in kratice ostanejo (advisor)", () => {
 test("surovi prepis ostane za razveljavitev, samo ce se je kaj spremenilo", () => {
   assert.deepEqual(ocistiNarek("eee živjo"), { besedilo: "Živjo", surovo: "eee živjo" });
   assert.deepEqual(ocistiNarek("živjo"), { besedilo: "živjo" });
+  assert.deepEqual(ocistiNarek(" živjo "), { besedilo: "živjo" }, "presledki niso sprememba (ECC 9)");
   assert.deepEqual(ocistiNarek("eee"), { besedilo: "", surovo: "eee" });
 });
 
