@@ -51,9 +51,9 @@ test("lepljenje: zavrne upravljalnike gesel in prazno, nikoli Enter, nova vrstic
   assert.ok("zavrni" in P.odlocitevLepljenja({ razredOkna: "", wayland: false, besedilo: "a" }));
   const w = P.odlocitevLepljenja({ razredOkna: "gedit", wayland: true, besedilo: "a" });
   assert.deepEqual(w, { besedilo: "a", ukaz: "wtype", argumenti: ["-M", "ctrl", "v", "-m", "ctrl"] });
-  // Grok 4: v terminal nikoli nova vrstica, tudi potrjena ne
+  // terminal: Ctrl+V tam ne prilepi in vrstica bi se izvedla - zavrni (advisor)
   for (const t of ["gnome-terminal-server", "Konsole", "kitty", "Alacritty", "xterm", "Tilix", "org.wezfurlong.wezterm", "Xfce4-terminal", "kgx", "Ptyxis", "org.gnome.Console", "dev.warp.Warp", "st-256color", "Terminology", "Hyper", "Tabby", "cool-retro-term"]) {
-    assert.equal((P.odlocitevLepljenja({ razredOkna: t, wayland: false, besedilo: "ls\nrm x", ohraniVrstice: true }) as { besedilo: string }).besedilo, "ls rm x", t);
+    assert.ok("zavrni" in P.odlocitevLepljenja({ razredOkna: t, wayland: false, besedilo: "ls\nrm x", ohraniVrstice: true }), t);
   }
   assert.deepEqual(P.odlocitevLepljenja({ razredOkna: "gedit", wayland: false, besedilo: "- a\n- b\n", ohraniVrstice: true }), { besedilo: "- a\n- b", ukaz: "xdotool", argumenti: ["key", "--clearmodifiers", "ctrl+v"] });
   for (const o of [x, w]) assert.doesNotMatch(JSON.stringify(o), /Return|Enter|KP_Enter/);
@@ -82,4 +82,8 @@ test("lupina: narek je izklopljen privzeto, Esc zavrze, odlozisce se vrne", () =
   const most = readFileSync(new URL("../../components/lina2/narek-most.ts", import.meta.url), "utf8");
   assert.match(most, /finally \{\s*zapri\(\);/);
   assert.match(most, /catch \{\s*tok\?\.getTracks\(\)\.forEach/);
+  // pozabljen narek: mikrofon se sam zapre po najvec minuti (advisor)
+  assert.match(most, /NAJDALJSI_NAREK_MS = 60_000/);
+  assert.match(most, /clearTimeout\(rok\)/);
+  assert.match(m, /__linaNarekPotekel/);
 });
