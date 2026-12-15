@@ -121,6 +121,9 @@ class AdbZaslonVir(c: Context, private val ustavljeno: () -> Boolean) : ZaslonVi
  * gumba Dovoli / Zavrni na obvestilu. Sprejemnik ni izvožen (samo naši PendingIntenti); vsaka potrditev ima svoj žeton in velja enkrat.
  * Brez odgovora v [ROK_POTRDITVE_MS] = NE.
  */
+/** Izid odgovora z zaslona Line; ZAKLENJENO samo, ko je zeton veljaven in je zavrnitev zaradi zaklepa. */
+enum class IzidOdgovora { SPREJET, NI_VPRASANJA, ZAKLENJENO }
+
 class ObvestiloUpravljanja(c: Context, private val opis: String, private val obUstavi: () -> Unit) {
     private val k = c.applicationContext
     private val nm = k.getSystemService(NotificationManager::class.java)
@@ -140,15 +143,16 @@ class ObvestiloUpravljanja(c: Context, private val opis: String, private val obU
     /** 0.2.44 V2: odgovor z zaslona Line. Odobritev velja samo z istim zetonom in pri odklenjeni napravi. */
     fun zetonVeljaven(zeton: String): Boolean = cakajoca.get()?.first == zeton
 
-    fun odgovoriIzZaslona(zeton: String, da: Boolean, odklenjena: Boolean): Boolean {
-        val (z, l) = cakajoca.get() ?: return false
-        if (z != zeton) return false
+    fun odgovoriIzZaslona(zeton: String, da: Boolean, odklenjena: Boolean): IzidOdgovora {
+        // N4: najprej zeton (poteklo ali zamenjano vprasanje), sele nato zaklep - sicer zaklenjen telefon prekrije pravi vzrok
+        val (z, l) = cakajoca.get() ?: return IzidOdgovora.NI_VPRASANJA
+        if (z != zeton) return IzidOdgovora.NI_VPRASANJA
         if (da) {
-            if (!OdgovorPotrditve.smeOdobriti(OdgovorPotrditve.Vir.ZASLON_LINE, odklenjena, Tveganje.NEZNANO)) return false
+            if (!OdgovorPotrditve.smeOdobriti(OdgovorPotrditve.Vir.ZASLON_LINE, odklenjena, Tveganje.NEZNANO)) return IzidOdgovora.ZAKLENJENO
             odobreno = z
         }
         l.countDown()
-        return true
+        return IzidOdgovora.SPREJET
     }
 
     private fun zeton() = ByteArray(16).also { nakljucno.nextBytes(it) }.joinToString("") { "%02x".format(it) }

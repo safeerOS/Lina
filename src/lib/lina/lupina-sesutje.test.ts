@@ -134,3 +134,14 @@ test("pregled delte 2 (S3): neuspel uboj ne pusti otroka za vedno oznacenega; la
   const ulov = main.slice(main.indexOf("async function ponovnoZazeniStreznik"), main.indexOf("function pokazi()"));
   assert.match(ulov, /setTimeout\(\(\) => \{ if \(jeZiv\(ubit\)\) \{ ubiti\.delete\(ubit\); obvesti\(/, "po neuspelem uboju oznaka ostane");
 });
+
+test("pregled delte 2 (N4): sporocilo »zaklenjen« samo, ko je vzrok res zaklep (ne potekel ali zamenjan zeton)", () => {
+  const kt = (p: string) => readFileSync(new URL(`../../../openline/android/app/src/main/kotlin/si/safeer/lina/asistent/${p}`, import.meta.url), "utf8");
+  const upr = kt("UpravljanjeAplikacijAndroid.kt");
+  const odg = upr.slice(upr.indexOf("fun odgovoriIzZaslona"), upr.indexOf("private fun zeton()"));
+  assert.match(odg, /fun odgovoriIzZaslona\([^)]*\): IzidOdgovora/, "odgovor ne pove vzroka zavrnitve");
+  assert.ok(odg.indexOf("IzidOdgovora.NI_VPRASANJA") >= 0 && odg.indexOf("IzidOdgovora.NI_VPRASANJA") < odg.indexOf("IzidOdgovora.ZAKLENJENO"), "zeton se mora preveriti pred zaklepom");
+  const akt = kt("PotrditevDejanjaActivity.kt");
+  assert.match(akt, /izid == IzidOdgovora\.ZAKLENJENO\) R\.string\.app_ctrl_res_locked/, "toast izbere besedilo po stanju zaklepa, ne po vzroku");
+  assert.doesNotMatch(akt, /if \(odkl\) R\.string\.app_ctrl_res_noanswer/);
+});

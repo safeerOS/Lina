@@ -656,6 +656,17 @@ describe("0.2.44 V4: potrditev dotika kaze element, fokus tik pred vnosom, en se
     assert.doesNotMatch(e!.opis, /\u202e/);
   });
 
+  it("N5: najvec 200 predogledov; najstarejsi izpade, zadnji ostane veljaven", async () => {
+    const root = await koren();
+    const l = lazno({ fokus: OSPREDJE, xml: XML });
+    const v = poImenu(orodjaLine(root, { zaslon: l.odv })).get("vnos_na_napravi")!;
+    for (let i = 0; i < 201; i++) await v.predogledZa!(TAP, ctx(`n${i}`));
+    const prvi = await v.izvedi(TAP, ctx("n0"));
+    assert.ok("ok" in prvi && !prvi.ok && /predogleda ni/.test(prvi.napaka), JSON.stringify(prvi));
+    const zadnji = await v.izvedi(TAP, ctx("n200"));
+    assert.ok("ok" in zadnji && zadnji.ok, JSON.stringify(zadnji));
+  });
+
   it("predogled potrditve pokaze element na (x,y), ne samo koordinat", async () => {
     const root = await koren();
     const l = lazno({ fokus: OSPREDJE, xml: XML });
