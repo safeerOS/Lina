@@ -283,4 +283,5 @@ test("Testni PC 15. 12.: izrisovalnik okna, ki ga ubije OOM, se znova nalozi (ne
   assert.match(blok, /odlocitevPonovnegaZagona\(/, "brez omejitve bi se okno lahko nalagalo v zanki");
   assert.match(blok, /webContents\.reload\(\)/);
   assert.match(blok, /isDestroyed\(\)/);
+  assert.match(blok, /else obvesti\(/, "po izcrpanih poskusih okno ne sme tiho ostati belo");
 });
