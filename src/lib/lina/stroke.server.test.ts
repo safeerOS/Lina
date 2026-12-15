@@ -130,6 +130,14 @@ describe("ucenje iz lastnikovega pogovora in dokumentov", () => {
     await dodajIzraz("Lina", "", d, new Date(), "a1, a2, a3, a4, a5, a6, a7");
     assert.equal((await preberiStanjeStrok(d)).izrazi.find((i) => i.izraz === "Lina")?.napake.length, 5);
   });
+  it("0.2.46 slovar: napacno slisane oblike so vidne v pogledu in na kartici", async () => {
+    const d = await novaMapa();
+    await dodajIzraz("Safeer", "", d, new Date(), "safer");
+    assert.deepEqual((await pogledStrok(d)).izrazi.find((i) => i.izraz === "Safeer")?.napake, ["safer"]);
+    const { readFile: rf } = await import("node:fs/promises");
+    const k = await rf(new URL("../../components/lina2/stroke-kartica.tsx", import.meta.url), "utf8");
+    assert.match(k, /i\.napake\?\.length/);
+  });
   it("izklopljeno stikalo: nic se ne uci in nic ne gre v navodila ali namige", async () => {
     const d = await novaMapa();
     await izberiStroko("tisk", true, d);
