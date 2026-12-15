@@ -654,7 +654,8 @@ describe("naloga G2 TwiML: Play, vmesni stavek, cakanje, rezerva", { concurrency
     const vmes = await klic(dir, "/api/voice/turn?obr=2", { CallSid: SID, From: OD, SpeechResult: "Ali delate kavč?" }, moznosti);
     // Webhook je odgovoril, ceprav sinteza visi (cakamo na dogodek »sinteza se je zacela«, ne na cas).
     // G3c: odgovor ima dva kosa (prvi stavek in ostanek); prvi visi, drugi je takoj pripravljen.
-    const zaceta = () => glas.klici.some((b) => /Izdelka Kavč/.test(b)) && glas.klici.some((b) => /Delamo: Alba/.test(b));
+    // Natanko kosa tega odgovora (^): »Delamo: Alba …« je tudi na koncu stalnih stavkov (enako kot povzetek.test.ts, CI 15. 12. 2026).
+    const zaceta = () => glas.klici.some((b) => /^Izdelka Kavč/.test(b)) && glas.klici.some((b) => /^Delamo: Alba/.test(b));
     for (let i = 0; i < 2_000 && !zaceta(); i += 1) await new Promise((resolve) => setTimeout(resolve, 2));
     assert.ok(zaceta());
     assert.ok(steviloSintezVTeku() >= 1);
