@@ -54,7 +54,7 @@ test("lepljenje: zavrne upravljalnike gesel in prazno, nikoli Enter, nova vrstic
   // terminal: Ctrl+V tam ne prilepi in vrstica bi se izvedla - zavrni (advisor)
   // ECC 6: ne prezirokih zavrnitev
   for (const ok of ["Footnote", "Hyperion", "Warpinator-docs"]) assert.ok(!("zavrni" in P.odlocitevLepljenja({ razredOkna: ok, wayland: false, besedilo: "x" })), ok);
-  for (const t of ["gnome-terminal-server", "Konsole", "kitty", "Alacritty", "xterm", "Tilix", "org.wezfurlong.wezterm", "Xfce4-terminal", "kgx", "Ptyxis", "org.gnome.Console", "dev.warp.Warp", "st-256color", "Terminology", "Hyper", "Tabby", "cool-retro-term"]) {
+  for (const t of ["gnome-terminal-server", "Konsole", "kitty", "Alacritty", "xterm", "Tilix", "org.wezfurlong.wezterm", "Xfce4-terminal", "kgx", "Ptyxis", "org.gnome.Console", "dev.warp.Warp", "st-256color", "Terminology", "Hyper", "Tabby", "cool-retro-term", "Rxvt", "Sakura", "Tilda", "com.raggesilver.BlackBox"]) {
     assert.ok("zavrni" in P.odlocitevLepljenja({ razredOkna: t, wayland: false, besedilo: "ls\nrm x", ohraniVrstice: true }), t);
   }
   assert.deepEqual(P.odlocitevLepljenja({ razredOkna: "gedit", wayland: false, besedilo: "- a\n- b\n", ohraniVrstice: true }), { besedilo: "- a\n- b", ukaz: "xdotool", argumenti: ["key", "--clearmodifiers", "ctrl+v"] });
