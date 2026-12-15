@@ -199,6 +199,8 @@ function zakrijVrstico(v) {
     .replace(/:\/\/[^/\s:@]+:[^\s?]*@/g, "://[skrito]@")
     // R7: vrednost v narekovajih do zakljucnega narekovaja (tudi s presledkom)
     .replace(new RegExp(`(${IMENA_SKRIVNOSTI})${LOCILO}(["'])[^"'\\n]*\\3`, "gi"), "$1$2$3[skrito]$3")
+    // nezakljucen narekovaj (odrezana vrstica): zakrij do konca vrstice, ne samo prve besede (pregled delte b9acd1d3)
+    .replace(new RegExp(`(${IMENA_SKRIVNOSTI})${LOCILO}(["'])(?!\\[skrito\\])[^"'\\n]*$`, "i"), "$1$2$3[skrito]")
     // imena s predpono (access_token, DB_PASSWORD, client_secret, accessToken); gola beseda »pass« samo z =
     // kljucna beseda brez predpone (ime ostane vidno, vrednost ne): predpona v regexu je pri »a-a-a-…« vracala kvadratno
     .replace(new RegExp(`(${IMENA_SKRIVNOSTI})${LOCILO}(["']?)(?!\\[skrito\\])[^\\s"',;&]+`, "gi"), "$1$2$3[skrito]")

@@ -1246,7 +1246,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         // »da« za branje terminala (orca seznam/preberi) ne odobri nadaljnjega pisanja v terminal: lastnik mora videti prvo besedilo (slepi pregled 4 N6)
         const branjeOrce = k.ime === "orca" && (k.argumenti.dejanje === "seznam" || k.argumenti.dejanje === "preberi");
         const kljucKlica = register.get(k.ime)?.kljucEnojne?.(k.argumenti) ?? null;
-        if (kljucKlica) s.potrjeniKljuci = [...new Set([...(s.potrjeniKljuci ?? []), kljucKlica])].slice(-50);
+        if (kljucKlica && !kljucKlica.startsWith('["poslji-kratko"')) s.potrjeniKljuci = [...new Set([...(s.potrjeniKljuci ?? []), kljucKlica])].slice(-50);
         if (s.enojnaPotrditev && !s.okuzeno && !branjeOrce) {
           s.odobrenaNaloga = true;
           dogodek(s, "korak-zacet", `Lastnik je potrdil ${k.ime} (velja za celo nalogo brez dodatnih vprašanj).`, { orodje: k.ime, klicId: k.id });
