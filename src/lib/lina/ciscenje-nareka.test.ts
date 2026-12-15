@@ -13,6 +13,13 @@ test("0.2.46 (Wispr Light): masila gredo ven, pomen ostane", () => {
   assert.equal(ocistiNarek("Nemo je riba in Eva ima ehm emu").besedilo, "Nemo je riba in Eva ima emu", "besede, ki vsebujejo e/m, ostanejo");
 });
 
+test("stevilke, enote in kratice ostanejo (advisor)", () => {
+  assert.equal(ocistiNarek("pokliči 041 55 55 12").besedilo, "pokliči 041 55 55 12");
+  assert.equal(ocistiNarek("papir 210 mm krat 297 mm").besedilo, "papir 210 mm krat 297 mm");
+  assert.equal(ocistiNarek("baterije AAA").besedilo, "baterije AAA");
+  assert.equal(ocistiNarek("mmm, baterije AAA").besedilo, "Baterije AAA");
+});
+
 test("surovi prepis ostane za razveljavitev, samo ce se je kaj spremenilo", () => {
   assert.deepEqual(ocistiNarek("eee živjo"), { besedilo: "Živjo", surovo: "eee živjo" });
   assert.deepEqual(ocistiNarek("živjo"), { besedilo: "živjo" });
