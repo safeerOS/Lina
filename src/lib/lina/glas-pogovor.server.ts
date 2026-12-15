@@ -10,6 +10,7 @@ import { potPrepisaZa, prepisiRsdo, type OdvisnostiRsdo } from "./rsdo-motor.ser
 import { preberiStanjeStrok } from "./stroke.server.ts";
 import { ciscenjeKlicevVklopljeno } from "./zvok-ciscenje.server.ts";
 import { namigiPrepoznave, popraviPrepoznavoIzrazov } from "./stroke.ts";
+import { ocistiNarek } from "./ciscenje-nareka.ts";
 
 /**
  * Glasovni pogovor z Lino (lastnik 17. 11. 2026: »pogovor z mikrofonom ter da odgovarja«).
@@ -53,7 +54,7 @@ export function wavIzPcm(pcm: Buffer, hitrost = 24_000): Buffer {
 }
 
 /** pot: ali je bil uporabljen namig RSDO (»gemini-rsdo«) in zakaj ne (razlog); samo za dnevnik in preizkuse. */
-export type IzidPrepisa = { ok: true; besedilo: string; pot?: string; razlog?: string } | { ok: false; sporocilo: string };
+export type IzidPrepisa = { ok: true; besedilo: string; pot?: string; razlog?: string; surovo?: string } | { ok: false; sporocilo: string };
 
 export async function prepisiZvok(zvokB64: string, mime: string, token: string | null, dir?: string, rsdo: OdvisnostiRsdo = {}): Promise<IzidPrepisa> {
   const root = resolveDataDir(dir);
@@ -78,9 +79,10 @@ export async function prepisiZvok(zvokB64: string, mime: string, token: string |
     if (!izid.ok) return { ok: false, sporocilo: izid.sporocilo };
     // Lastnikov narek: znane napake prepoznave stroke se zamenjajo z izrazom (besedilo gre v vnosno polje, lastnik ga vidi pred posiljanjem).
     const surovo = izid.text.replace(/^["»„]|["«“]$/g, "").trim();
-    const besedilo = stroke ? popraviPrepoznavoIzrazov(stroke, surovo) : surovo;
+    const cist = ocistiNarek(stroke ? popraviPrepoznavoIzrazov(stroke, surovo) : surovo);
+    const besedilo = cist.besedilo;
     const razlog = pot.pot === "gemini-rsdo" && !namig ? "rsdo-brez-izida" : pot.razlog;
-    return besedilo ? { ok: true, besedilo, pot: namig ? "gemini-rsdo" : "gemini", razlog } : { ok: false, sporocilo: "Nisem slišala govora. Poskusite znova." };
+    return besedilo ? { ok: true, besedilo, pot: namig ? "gemini-rsdo" : "gemini", razlog, ...(cist.surovo ? { surovo: cist.surovo } : {}) } : { ok: false, sporocilo: "Nisem slišala govora. Poskusite znova." };
   }
   if (brain.provider === "openai") {
     try {
@@ -96,8 +98,9 @@ export async function prepisiZvok(zvokB64: string, mime: string, token: string |
       if (!odgovor.ok) return { ok: false, sporocilo: `Ponudnik je zavrnil prepis (${odgovor.status}).` };
       const json = (await odgovor.json()) as { text?: unknown };
       const surovo = typeof json.text === "string" ? hideSecret(json.text, brain.key).trim() : "";
-      const besedilo = strokeOai ? popraviPrepoznavoIzrazov(strokeOai, surovo) : surovo;
-      return besedilo ? { ok: true, besedilo } : { ok: false, sporocilo: "Nisem slišala govora. Poskusite znova." };
+      const cist = ocistiNarek(strokeOai ? popraviPrepoznavoIzrazov(strokeOai, surovo) : surovo);
+      const besedilo = cist.besedilo;
+      return besedilo ? { ok: true, besedilo, ...(cist.surovo ? { surovo: cist.surovo } : {}) } : { ok: false, sporocilo: "Nisem slišala govora. Poskusite znova." };
     } catch (e) {
       return { ok: false, sporocilo: hideSecret(e instanceof Error ? e.message : "Prepis ni uspel.", brain.key) };
     }
