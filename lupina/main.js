@@ -98,7 +98,6 @@ async function zazeniStreznik() {
   strez.on("exit", (koda, signal) => {
     if (strez !== ta) return;
     sprostiZaporoSpanja();
-    dnevnikNapak?.izprazni();
     zadnjiIzhodMs = Date.now();
     strez = null;
     // ECC #10: otroka, ki se ni pravocasno oglasil, ubije ponovni zagon sam; ta izhod ni novo sesutje (steje ga catch spodaj).
@@ -111,7 +110,7 @@ async function zazeniStreznik() {
     if (!sesutje) { app.quit(); return; }
     // Z3 0.2.44: sesutje ne zapre cele Line (telefon, Global Link in SIP so odvisni od lupine): do 3 samodejnih zagonov z zamikom,
     // nato obvestilo (ne modalno okno); lupina ostane v pladnju. Stari streznik je ze mrtev (exit), zato je se vedno en sam (pravilo 8a).
-    dnevnikNapak?.pisi(`lupina: streznik se je sesul (koda ${koda ?? signal ?? "?"})\n`);
+    dnevnikNapak?.lupina(`lupina: streznik se je sesul (koda ${koda ?? signal ?? "?"})\n`);
     casiSesutij.push(Date.now());
     const o = odlocitevPonovnegaZagona(casiSesutij, Date.now());
     if (!naslov || !app.isReady()) { app.quit(); return; }
@@ -148,7 +147,7 @@ async function ponovnoZazeniStreznik() {
     await zazeniStreznik();
     if (okno && !okno.isDestroyed()) okno.loadURL(naslov);
   } catch (e) {
-    dnevnikNapak?.pisi(`lupina: ponovni zagon ni uspel: ${e.message}\n`);
+    dnevnikNapak?.lupina(`lupina: ponovni zagon ni uspel: ${e.message}\n`);
     // ECC #10: otrok, ki se ni oglasil ali vrat ni dobil, ostane ziv in bi zaklenil vse nadaljnje poskuse (jeZiv)
     if (jeZiv(strez)) {
       const ubit = strez;

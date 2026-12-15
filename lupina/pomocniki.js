@@ -195,10 +195,10 @@ function zakrijVrstico(v) {
     .replace(/\bAuthorization\s*:.*$/gim, "Authorization: [skrito]")
     .replace(/\b((?:Set-)?Cookie)\s*:.*$/gim, "$1: [skrito]")
     .replace(/\bAIza[0-9A-Za-z_-]{35}\b/g, "[skrito]")
-    // geslo v URL do zadnjega @ v delu z gostiteljem (geslo lahko vsebuje @, / ali #), ne cez poizvedbo; omejeno na 256 znakov (R2)
-    .replace(/:\/\/[^/\s:@]+:[^\s?]{0,256}@/g, "://[skrito]@")
+    // geslo v URL do zadnjega @ v delu z gostiteljem (geslo lahko vsebuje @, / ali #), ne cez poizvedbo; brez meje kvantifikatorja (Grok #1), vrstica je ze omejena na NAJDALJSA_VRSTICA (R2)
+    .replace(/:\/\/[^/\s:@]+:[^\s?]*@/g, "://[skrito]@")
     // R7: vrednost v narekovajih do zakljucnega narekovaja (tudi s presledkom)
-    .replace(new RegExp(`(${IMENA_SKRIVNOSTI})${LOCILO}(["'])[^"'\\n]{0,512}\\3`, "gi"), "$1$2$3[skrito]$3")
+    .replace(new RegExp(`(${IMENA_SKRIVNOSTI})${LOCILO}(["'])[^"'\\n]*\\3`, "gi"), "$1$2$3[skrito]$3")
     // imena s predpono (access_token, DB_PASSWORD, client_secret, accessToken); gola beseda »pass« samo z =
     // kljucna beseda brez predpone (ime ostane vidno, vrednost ne): predpona v regexu je pri »a-a-a-…« vracala kvadratno
     .replace(new RegExp(`(${IMENA_SKRIVNOSTI})${LOCILO}(["']?)(?!\\[skrito\\])[^\\s"',;&]+`, "gi"), "$1$2$3[skrito]")
@@ -239,9 +239,15 @@ function dnevnikStreznika(mapa, najvecB = 512 * 1024) {
       zapisi(vrstice.map((v) => zakrijVrstico(v) + "\n").join(""));
       if (ostanek.length > 4096) { zapisi(zakrijVrstico(brezZadnjeBesede(ostanek.slice(0, 4096))) + " [vrstica odrezana]\n"); ostanek = ""; rezem = true; }
     },
+    // ob zaprtju cevi: nedokoncana vrstica se zapise, rep odrezane vrstice (rezem) pa zavrze (Grok #2)
     izprazni() {
-      if (ostanek) zapisi(zakrijVrstico(ostanek) + "\n");
+      if (ostanek && !rezem) zapisi(zakrijVrstico(ostanek) + "\n");
       ostanek = "";
+      rezem = false;
+    },
+    /** Vrstica lupine (ne otroka): mimo ostanka in reza, da ne pojé repa odrezane vrstice in ne izgine sama (Grok #2). */
+    lupina(besedilo) {
+      zapisi(zakrijVrstico(String(besedilo).replace(/\n$/, "")) + "\n");
     },
   };
 }

@@ -172,8 +172,8 @@ export function vrsticeSeznama(stdout: string): string[] | null {
 
 /** ECC pregled 0.2.44: kljuc enojne potrditve vsebuje samo polja, ki jih argvOrce res porabi (JSON, da locilo ne trci). */
 export function kljucEnojneOrce(a: Record<string, unknown>): string | null {
-  // ECC 0.2.45 R8: kratek odgovor (»y«, »1«, Enter) je odvisen od vprasanja, ki ga terminal ravno kaze - vsakic ga vidi lastnik
-  if (a.dejanje === "poslji" && /^(?:|[a-z]|\d{1,3}|yes|no|da|ne|ok)$/i.test(String(a.besedilo ?? "").trim())) return JSON.stringify(["poslji-kratko", randomUUID()]);
+  // ECC 0.2.45 R8: kratek odgovor (»y«, »ja«, »1«, Enter; vec jezikov, Grok #3) je odvisen od vprasanja, ki ga terminal ravno kaze - vsakic ga vidi lastnik
+  if (a.dejanje === "poslji" && /^(?:|[a-z]|\d{1,3}|yes|yep|yeah|sure|no|nope|da|ja|ne|nein|oui|non|si|sì|ok|okay|all|always|never|quit|exit)$/i.test(String(a.besedilo ?? "").trim())) return JSON.stringify(["poslji-kratko", randomUUID()]);
   if (a.dejanje === "poslji") return JSON.stringify(["poslji", a.terminal ?? "", a.besedilo ?? ""]);
   if (a.dejanje === "odpri") return JSON.stringify(["odpri", a.mapa ?? "", a.ukaz ?? ""]);
   return null;
