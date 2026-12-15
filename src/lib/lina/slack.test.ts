@@ -71,4 +71,37 @@ describe("Slack", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+  it("prekinitev med posiljanjem: izid ni znan, Lina ne rece »ni uspelo« (Linger: neznan izid se pove, ne ponovi)", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "lina-slack-neznano-"));
+    try {
+      const token = await setupOwner("geslo-slack-1234", dir);
+      const { z } = lazni();
+      await poveziSlack(token, BOT, dir, z);
+      const prekinjeno: ZahtevaSlack = async (url, init) => {
+        if (url.includes("chat.postMessage")) throw new Error("fetch failed");
+        return z(url, init);
+      };
+      const r = await posljiSlack({ besedilo: "Pozdrav", kanal: "#splosno" }, dir, prekinjeno);
+      assert.equal(r.ok, false);
+      if (!r.ok) assert.match(r.napaka, /morda že poslano/);
+      // napaka PRED posiljanjem (kanal) je znana: nic ni odslo
+      const pred: ZahtevaSlack = async (url, init) => {
+        if (url.includes("conversations.list")) throw new Error("fetch failed");
+        return z(url, init);
+      };
+      const r2 = await posljiSlack({ besedilo: "Pozdrav", kanal: "#splosno" }, dir, pred);
+      assert.equal(r2.ok, false);
+      if (!r2.ok) assert.doesNotMatch(r2.napaka, /morda že poslano/);
+      await poveziSlack(token, HOOK, dir, z);
+      const whPrekinjen: ZahtevaSlack = async (url, init) => {
+        if (url === HOOK && init.method === "POST" && init.body?.includes("Pozdrav")) throw new Error("fetch failed");
+        return z(url, init);
+      };
+      const r3 = await posljiSlack({ besedilo: "Pozdrav" }, dir, whPrekinjen);
+      if (!r3.ok) assert.match(r3.napaka, /morda že poslano/);
+      else assert.fail("webhook prekinjen ne sme vrniti ok");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

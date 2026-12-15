@@ -285,6 +285,26 @@ describe("naloga 56: e-posta prek n8n", () => {
     assert.equal(mock.webhooki.length, 1);
   });
 
+  it("prekinitev po oddaji poste: izid ni znan, ne »ni uspelo«; drugi »da« ne poslje znova", async () => {
+    await asistentPogovor("Preberi prejeto pošto", token, dir);
+    odgovorModela = "Hvala za sporočilo.";
+    await asistentPogovor("pripravi odgovor na pošto 1", token, dir);
+    const p = predlogi()[0]!;
+    const prekinjen = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).includes("/webhook/")) {
+        await praviFetch(url, init);
+        throw new Error("fetch failed");
+      }
+      return praviFetch(url, init);
+    }) as typeof fetch;
+    const izid = await potrdiPredlogN8n(dir, String(p.id), String(p.zgostitev), { fetchFn: prekinjen });
+    assert.equal(mock.webhooki.length, 1);
+    assert.equal(izid.razlog, "neznan-izid");
+    assert.match(String(izid.rezultat), /morda že poslano/);
+    await assert.rejects(potrdiPredlogN8n(dir, String(p.id), String(p.zgostitev), { fetchFn: prekinjen }));
+    assert.equal(mock.webhooki.length, 1);
+  });
+
   it("spremenjen prejemnik v shranjenem predlogu = neujemanje zgostitve, nic ni poslano", async () => {
     await asistentPogovor("Preberi prejeto pošto", token, dir);
     odgovorModela = "Hvala za sporočilo.";
