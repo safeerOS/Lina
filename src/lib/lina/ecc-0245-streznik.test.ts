@@ -128,3 +128,11 @@ describe("ECC 0.2.45 R13", () => {
     assert.notEqual(a.podpis, b.podpis);
   });
 });
+
+describe("Grok 0.2.45 #3", () => {
+  it("kratki pritrdilni odgovori v vec jezikih (ja, oui, si, sure, y) dobijo enkraten kljuc", () => {
+    for (const b of ["ja", "Ja", "oui", "si", "sì", "nein", "sure", "yep", "okay", "all", "always", "q", "y", "", "1"]) {
+      assert.notEqual(kljucEnojneOrce({ dejanje: "poslji", terminal: "T", besedilo: b }), kljucEnojneOrce({ dejanje: "poslji", terminal: "T", besedilo: b }), b);
+    }
+  });
+});

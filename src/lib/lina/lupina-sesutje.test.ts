@@ -212,3 +212,35 @@ test("ECC 0.2.45 R9: zadnji kos stderr, ki pride po izhodu streznika, se izprazn
   const main = readFileSync(new URL("../../../lupina/main.js", import.meta.url), "utf8");
   assert.match(main, /ta\.stderr\.on\("close", \(\) => \{ if \(strez === ta \|\| strez === null\) dnevnikNapak\?\.izprazni\(\); \}\)/, "close starega otroka ne sme izprazniti vrstice novega");
 });
+
+test("Grok 0.2.45 #1: geslo v URL, daljse od 256 znakov, se zakrije", () => {
+  const v = P.zakrijVrstico("postgres://app:" + "a.b.".repeat(70) + "@db.local/lina");
+  assert.doesNotMatch(v, /a\.b\.a\.b/, v.slice(0, 80));
+});
+
+test("Grok 0.2.45 #2: rep odrezane vrstice, ki pride po izhodu streznika, se ne zapise; vrstica lupine o sesutju ostane", async () => {
+  const mapa = await mkdtemp(path.join(tmpdir(), "lina-dn-"));
+  try {
+    const d = P.dnevnikStreznika(mapa) as ReturnType<typeof P.dnevnikStreznika> & { lupina: (b: string) => void };
+    d.pisi("geslo" + "x".repeat(5000));
+    d.lupina("lupina: streznik se je sesul (koda 1)\n");
+    d.pisi(" horse battery staple\nnova vrstica\n");
+    d.izprazni();
+    const vse = await readFile(path.join(mapa, "streznik-napake.log"), "utf8");
+    assert.doesNotMatch(vse, /horse battery staple/);
+    assert.match(vse, /streznik se je sesul/);
+    assert.match(vse, /nova vrstica/);
+  } finally {
+    await rm(mapa, { recursive: true, force: true });
+  }
+  const main = readFileSync(new URL("../../../lupina/main.js", import.meta.url), "utf8");
+  assert.match(main, /dnevnikNapak\?\.lupina\(`lupina: streznik se je sesul/);
+  // exit ne sme izprazniti (ponastavi rez pred zadnjim kosom); izprazni samo zaprtje cevi
+  const izhod = main.slice(main.indexOf('strez.on("exit"'), main.indexOf("await pocakajStreznik"));
+  assert.doesNotMatch(izhod, /izprazni\(\)/);
+});
+
+test("Grok 0.2.45 #4: vrednost v narekovajih, daljsa od 512 znakov, se zakrije cela", () => {
+  const v = P.zakrijVrstico('password="' + "ab ".repeat(257) + '"');
+  assert.doesNotMatch(v, /ab ab/, v.slice(0, 80));
+});
