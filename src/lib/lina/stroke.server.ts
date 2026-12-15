@@ -335,7 +335,7 @@ export type PogledStrok = {
   vklopljen: boolean;
   predlaganaStroka: string | null;
   stroke: Array<{ kljuc: string; ime: { sl: string; en: string }; izbrana: boolean; predlagana: boolean; izrazov: number }>;
-  izrazi: Array<{ id?: string; izraz: string; razlaga: string; stroka: string; vir: VirIzraza; predlog: boolean; n: number; znano: boolean; izvor?: string }>;
+  izrazi: Array<{ id?: string; izraz: string; razlaga: string; stroka: string; vir: VirIzraza; predlog: boolean; n: number; znano: boolean; izvor?: string; napake?: string[] }>;
   skritih: number;
 };
 
@@ -356,6 +356,7 @@ export async function pogledStrok(dir?: string): Promise<PogledStrok> {
       n: s.uporaba[v.izraz.toLowerCase()]?.n ?? 0,
       znano: izrazJeZnan(s, v.izraz),
       ...(v.izvor ? { izvor: v.izvor } : {}),
+      ...(v.vir === "rocno" && v.napake.length ? { napake: v.napake } : {}),
     })),
     skritih: s.skriti.length,
   };

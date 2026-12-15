@@ -116,6 +116,7 @@ export function StrokeKartica({ razred }: { razred: string }) {
             <li key={i.izraz} className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--color-rule)] p-1.5">
               <strong>{i.izraz}</strong>
               {i.razlaga ? <span className="text-[var(--color-moss)]">{i.razlaga}</span> : null}
+              {i.napake?.length ? <span className="text-[var(--color-moss)]">{t2("strSlisanoKot")} {i.napake.join(", ")}</span> : null}
               <span className="text-[var(--color-brass)]">
                 {t2("strVir")}: {t2(VIR[i.vir])}
                 {i.izvor ? ` (${i.izvor})` : ""} · {t2("strRabljeno")}: {i.n}
