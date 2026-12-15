@@ -27,5 +27,5 @@ export function ocistiNarek(surovo: string): { besedilo: string; surovo?: string
   // veliko zacetnico samo, ce je prva beseda v celoti malih crk (»iPhone« ostane)
   const prva = besedilo.split(" ")[0] ?? "";
   if (zacetnoMasilo && prva && prva === prva.toLocaleLowerCase("sl")) besedilo = besedilo[0]!.toLocaleUpperCase("sl") + besedilo.slice(1);
-  return besedilo === surovo ? { besedilo } : { besedilo, surovo };
+  return besedilo === surovo.trim() ? { besedilo } : { besedilo, surovo };
 }

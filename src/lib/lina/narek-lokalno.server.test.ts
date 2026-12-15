@@ -67,7 +67,7 @@ test("lupina: narek je izklopljen privzeto, Esc zavrze, odlozisce se vrne", () =
   assert.match(m, /globalShortcut\.register\("Escape"/);
   assert.match(m, /globalShortcut\.unregister\("Escape"\)/);
   assert.match(m, /odlocitevLepljenja\(/);
-  assert.match(m, /clipboard\.writeText\(prejOdlozisce\)/);
+  assert.match(m, /clipboard\.write\(\{ text: prej\.text/);
   // Grok 1: seja nareka se steje PRED prvim await; pozno lepljenje stare seje odpade
   assert.match(m, /const seja = \+\+sejaNareka;/);
   assert.match(m, /if \(seja !== sejaNareka\) return;/);

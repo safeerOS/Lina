@@ -15,16 +15,19 @@ export function namestiMostNareka(): () => void {
     kosi = [];
   };
   let odpiram = false;
+  // ECC 5: rod odpiranja - star klic, ki se zbudi po zavrzenju, zapre svoj tok
+  let rodOdpiranja = 0;
   // pozabljen narek: mikrofon se sam zapre (lupina ima svoj rok in uporabnika obvesti)
   const NAJDALJSI_NAREK_MS = 60_000;
   let rok: ReturnType<typeof setTimeout> | undefined;
   w.__linaNarekZacni = async () => {
     if (snemalnik || odpiram) return Boolean(snemalnik);
+    const moj = ++rodOdpiranja;
     odpiram = true;
     let tok: MediaStream | null = null;
     try {
       tok = await odpriMikrofon();
-      if (!odpiram) {
+      if (moj !== rodOdpiranja) {
         // zavrzeno med odpiranjem: mikrofon takoj zapri
         tok.getTracks().forEach((s) => s.stop());
         return false;
@@ -40,7 +43,7 @@ export function namestiMostNareka(): () => void {
       zapri();
       return false;
     } finally {
-      odpiram = false;
+      if (moj === rodOdpiranja) odpiram = false;
     }
   };
   w.__linaNarekKoncaj = async () => {
@@ -65,6 +68,7 @@ export function namestiMostNareka(): () => void {
   };
   w.__linaUrediOznaceno = (ukaz, oznaceno) => urediOznacenoFn({ data: { ukaz, oznaceno } }).catch(() => ({ ok: false, sporocilo: "Urejanje ni uspelo." }));
   w.__linaNarekZavrzi = () => {
+    rodOdpiranja++;
     odpiram = false;
     if (snemalnik?.state === "recording") snemalnik.stop();
     zapri();

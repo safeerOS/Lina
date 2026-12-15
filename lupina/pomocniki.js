@@ -377,7 +377,7 @@ async function stalnaVrata(mapa) {
 // Razred okna pozna samo X11 (xdotool); brez razreda (Wayland, napaka) se ne lepi (Grok 3).
 // shortcut: polje gesla v brskalniku ni zaznano (AT-SPI bi ga), dokler lastnik ne odloci.
 const ZAVRNJENA_OKNA = /keepass|bitwarden|1password|seahorse|pinentry|polkit|gnome-keyring|kwallet|lastpass|enpass|proton.?pass/i;
-const TERMINALI = /terminal|konsole|kitty|alacritty|xterm|urxvt|tilix|terminator|wezterm|foot|ghostty|yakuake|guake|kgx|ptyxis|console|warp|^st(-|$)|terminology|hyper|tabby|cool-retro-term/i;
+const TERMINALI = /terminal|konsole|kitty|alacritty|xterm|urxvt|tilix|terminator|wezterm|^foot$|ghostty|yakuake|guake|^kgx$|ptyxis|^org\.gnome\.console$|warp\.warp$|^st(-|$)|terminology|^hyper$|^tabby$|cool-retro-term/i;
 function odlocitevLepljenja({ razredOkna, wayland, besedilo, ohraniVrstice = false }) {
   const razred = String(razredOkna ?? "");
   if (!razred) return { zavrni: "Okna ni mogoče preveriti; narek ne prilepi (na Waylandu še ne deluje)." };

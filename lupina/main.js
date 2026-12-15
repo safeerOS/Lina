@@ -285,6 +285,10 @@ let narekTece = false;
 // Grok 1: vsak pritisk dobi svojo sejo PRED prvim await; pozno lepljenje stare seje odpade
 let sejaNareka = 0;
 let zasedeno = false;
+// ECC 2: ciljno okno se zabelezi ob zacetku nareka; prilep gre samo vanj
+let ciljNareka = "";
+// ECC 4: klic v izrisovalnik ne sme zakleniti bliznjice za vedno
+const zRokom = (p, ms, privzeto) => Promise.race([p, new Promise((v) => setTimeout(() => v(privzeto), ms))]);
 function koncajNarek() {
   narekTece = false;
   globalShortcut.unregister("Escape");
@@ -300,11 +304,19 @@ const razredOkna = (id) => (/^\d+$/.test(id) ? izXdotool(["getwindowclassname", 
 // Ctrl+V in vrnitev odlozisca pod zaklepom seje (Grok 2. krog)
 function prilepi(o) {
   return new Promise((v) => {
-    const prejOdlozisce = clipboard.readText();
+    // ECC 3: vrne se tudi HTML in slika, prazno odlozisce ostane prazno
+    const formati = clipboard.availableFormats();
+    const prej = { text: clipboard.readText(), html: formati.some((f) => f.includes("html")) ? clipboard.readHTML() : "", slika: formati.some((f) => f.startsWith("image/")) ? clipboard.readImage() : null };
     clipboard.writeText(o.besedilo);
     execFile(o.ukaz, o.argumenti, { timeout: 3000 }, (napaka) => {
       if (napaka) { obvesti("Lina", `Lepljenje ni uspelo (${o.ukaz} manjka?). Besedilo je v odložišču.`); v(); return; }
-      setTimeout(() => { if (clipboard.readText() === o.besedilo) clipboard.writeText(prejOdlozisce); v(); }, 500);
+      setTimeout(() => {
+        if (clipboard.readText() === o.besedilo) {
+          if (!formati.length) clipboard.clear();
+          else clipboard.write({ text: prej.text, ...(prej.html ? { html: prej.html } : {}), ...(prej.slika && !prej.slika.isEmpty() ? { image: prej.slika } : {}) });
+        }
+        v();
+      }, 500);
     });
   });
 }
@@ -319,10 +331,12 @@ async function preklopiNarek() {
   if (!narekTece) {
     zasedeno = true;
     narekTece = true;
-    const ok = await okno.webContents.executeJavaScript("window.__linaNarekZacni ? window.__linaNarekZacni() : false").catch(() => false);
+    ciljNareka = await idAktivnegaOkna();
+    if (!/^\d+$/.test(ciljNareka)) { zasedeno = false; koncajNarek(); obvesti("Lina", "Okna ni mogoče preveriti; narek ne začne (na Waylandu še ne deluje)."); return; }
+    const ok = await zRokom(okno.webContents.executeJavaScript("window.__linaNarekZacni ? window.__linaNarekZacni() : false").catch(() => false), 15_000, false);
     zasedeno = false;
     if (seja !== sejaNareka) return;
-    if (!ok) { koncajNarek(); obvesti("Lina", "Narek se ni mogel začeti (mikrofon)."); return; }
+    if (!ok) { okno.webContents.executeJavaScript("window.__linaNarekZavrzi && window.__linaNarekZavrzi()").catch(() => undefined); koncajNarek(); obvesti("Lina", "Narek se ni mogel začeti (mikrofon)."); return; }
     if (!globalShortcut.register("Escape", zavrziNarek)) { zavrziNarek(); obvesti("Lina", "Narek zavržen: tipka Esc ni na voljo za preklic."); return; }
     pladenj?.setToolTip("Lina: narek posluša (Ctrl+Alt+D konča, Esc zavrže)");
     setTimeout(() => { if (seja === sejaNareka && narekTece) { zavrziNarek(); obvesti("Lina", "Narek je bil zavržen po eni minuti (mikrofon je zaprt)."); } }, 60_000);
@@ -332,17 +346,22 @@ async function preklopiNarek() {
   koncajNarek();
   zasedeno = true;
   try {
-    const izid = await okno.webContents.executeJavaScript("window.__linaNarekKoncaj ? window.__linaNarekKoncaj() : null").catch(() => null);
+    const izid = await zRokom(okno.webContents.executeJavaScript("window.__linaNarekKoncaj ? window.__linaNarekKoncaj() : null").catch(() => null), 90_000, null);
     if (seja !== sejaNareka) return;
     if (!izid || izid.ok !== true) { obvesti("Lina", (izid && typeof izid.sporocilo === "string" && izid.sporocilo) || "Narek ni uspel."); return; }
     let besedilo = String(izid.besedilo ?? "");
     const ukaz = prepoznajUkazOznacenega(besedilo);
+    const wayland = Boolean(process.env.WAYLAND_DISPLAY);
+    // ECC 1: razred ciljnega okna se preveri PRED posiljanjem oznacenega k moznganom
+    const razred = await razredOkna(ciljNareka);
+    const predhodno = odlocitevLepljenja({ razredOkna: razred, wayland, besedilo, ohraniVrstice: Boolean(ukaz) });
+    if ("zavrni" in predhodno) { obvesti("Lina", predhodno.zavrni); return; }
     if (ukaz) {
       // ukaz nad oznacenim (X11 PRIMARY): predlog pokazem v celoti, zamenjam samo po »Zamenjaj«
       const oznaceno = clipboard.readText("selection").slice(0, 4000);
       if (!oznaceno.trim()) { obvesti("Lina", "Ni označenega besedila za ukaz."); return; }
       obvesti("Lina", "Označeno besedilo pošiljam k izbranim možganom (zasebni način to zapre).");
-      const predlog = await okno.webContents.executeJavaScript(`window.__linaUrediOznaceno ? window.__linaUrediOznaceno(${JSON.stringify(ukaz)}, ${JSON.stringify(oznaceno)}) : null`).catch(() => null);
+      const predlog = await zRokom(okno.webContents.executeJavaScript(`window.__linaUrediOznaceno ? window.__linaUrediOznaceno(${JSON.stringify(ukaz)}, ${JSON.stringify(oznaceno)}) : null`).catch(() => null), 45_000, null);
       if (seja !== sejaNareka) return;
       if (!predlog || predlog.ok !== true || typeof predlog.besedilo !== "string") { obvesti("Lina", (predlog && typeof predlog.sporocilo === "string" && predlog.sporocilo) || "Urejanje ni uspelo."); return; }
       // Grok 2: prilepi se samo, kar je uporabnik v celoti videl
@@ -351,11 +370,10 @@ async function preklopiNarek() {
       if (response !== 0 || seja !== sejaNareka) return;
       besedilo = predlog.besedilo;
     }
-    const idPrej = await idAktivnegaOkna();
-    const o = odlocitevLepljenja({ razredOkna: await razredOkna(idPrej), wayland: Boolean(process.env.WAYLAND_DISPLAY), besedilo, ohraniVrstice: Boolean(ukaz) });
+    const o = odlocitevLepljenja({ razredOkna: razred, wayland, besedilo, ohraniVrstice: Boolean(ukaz) });
     if ("zavrni" in o) { obvesti("Lina", o.zavrni); return; }
-    // Grok 4: okno se med branjem razreda in lepljenjem ne sme zamenjati
-    if (!idPrej || (await idAktivnegaOkna()) !== idPrej) { obvesti("Lina", "Okno se je zamenjalo; nič ni prilepljeno."); return; }
+    // ECC 2 / Grok 4: prilep gre samo v okno, ki je bilo aktivno ob zacetku nareka
+    if ((await idAktivnegaOkna()) !== ciljNareka) { obvesti("Lina", "Aktivno je drugo okno kot ob začetku nareka; nič ni prilepljeno."); return; }
     // besedilo nareka ne gre v dnevnik; odlozisce se vrne, ce je v njem se vedno narek (Grok 5)
     await prilepi(o);
   } finally {
