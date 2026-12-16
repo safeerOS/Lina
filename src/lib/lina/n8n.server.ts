@@ -723,7 +723,7 @@ export async function potrdiPredlogN8n(
         stanje: ok ? "koncano" : "napaka",
         tokId: tok.id,
         imeToka: tok.ime,
-        izvedbaId,
+        izvedbaId: neznano ? null : izvedbaId,
         razlog: ok ? null : neznano ? "neznan-izid" : "zagon",
         zakljuceno: o.zdaj().toISOString(),
       };
