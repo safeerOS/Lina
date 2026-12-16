@@ -395,6 +395,7 @@ describe("glas Line za OpenLine (16. 12. 2026)", () => {
     const n = zapisi.length;
     await new Promise((r) => setTimeout(r, 30));
     assert.equal(zapisi.length, n, "po ustavitvi nic vec");
-    assert.deepEqual(zapisi.slice(0, 3), [vrsticaGlasu(true), vrsticaGlasu(false), vrsticaGlasu(true)]);
+    // vsak krog znova (izgubljena vrstica ali ponovno zagnan OpenLine se popravi sam; OpenLine javi napravam samo spremembo)
+    assert.deepEqual(zapisi.slice(0, 5), [vrsticaGlasu(true), vrsticaGlasu(true), vrsticaGlasu(false), vrsticaGlasu(false), vrsticaGlasu(true)]);
   });
 });
