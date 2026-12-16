@@ -404,9 +404,63 @@ def _beri_zeton_brez_povezave(pot: Path) -> str | None:
         os.close(fd)
 
 
+PODATKI_ZASLONA: Path | None = None  # mapa podatkov Line (--podatki): tam Lina zapise okolje svojega zaslona (F1)
+
+
+def _beri_mojo_datoteko(pot: Path) -> str | None:
+    """Navadna datoteka last uporabnika, odprta brez sledenja povezavam (FIFO ne zatakne: O_NONBLOCK); max 4 KB."""
+    try:
+        fd = os.open(pot, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_size >= 4096:
+            return None
+        return os.read(fd, 4096).decode("utf-8", "replace")
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+
+
+def _moja_vticnica(pot: str) -> bool:
+    try:
+        st = os.stat(pot)
+    except OSError:
+        return False
+    return stat.S_ISSOCK(st.st_mode) and st.st_uid == os.getuid()
+
+
+def okolje_zaslona(podatki: Path | None = None) -> dict[str, str]:
+    """F1 (16. 12. 2026): ce Lina vodi svoj zaslon (linin-zaslon.okolje), otroski ukazi dobijo njegov DISPLAY in piskotek.
+    Zaupa se samo datotekam v mapi podatkov (navadne, last uporabnika, brez povezav); stevilka mora biti v obmocju Line (:47-:99),
+    X vticnica mora biti uporabnikova in pid Line v zapisu mora zivet (ostanek po sesutju ne preusmeri ukazov).
+    Ni veljavnega zapisa = uporabnikovo okolje kot prej."""
+    podatki = podatki or PODATKI_ZASLONA
+    if podatki is None:
+        return {}
+    piskotek = podatki / "linin-zaslon.auth"
+    vsebina = _beri_mojo_datoteko(podatki / "linin-zaslon.okolje")
+    if vsebina is None or _beri_mojo_datoteko(piskotek) is None:
+        return {}
+    try:
+        zapis = json.loads(vsebina)
+        zaslon, pid = zapis.get("DISPLAY"), zapis.get("pid")
+    except (ValueError, AttributeError):
+        return {}
+    m = re.fullmatch(r":(4[7-9]|[5-9][0-9])", zaslon) if isinstance(zaslon, str) else None
+    if not m or not _moja_vticnica(f"/tmp/.X11-unix/X{m.group(1)}"):
+        return {}
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid < 2 or not os.path.exists(f"/proc/{pid}"):
+        return {}
+    return {"DISPLAY": zaslon, "XAUTHORITY": str(piskotek)}
+
+
 def okolje_otroka() -> dict[str, str]:
-    """Naloga 40: otroski ukazi dobijo samo PATH, HOME in jezik (ne zetona, ne okolja iz zahteve: LD_PRELOAD, PATH, GIT_*)."""
-    return {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": os.environ.get("HOME", ""), "LANG": "C.UTF-8"}
+    """Naloga 40: otroski ukazi dobijo samo PATH, HOME in jezik (ne zetona, ne okolja iz zahteve: LD_PRELOAD, PATH, GIT_*).
+    F1: ce Lina vodi svoj zaslon, se doda se njegov DISPLAY in XAUTHORITY (okolje_zaslona)."""
+    return {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": os.environ.get("HOME", ""), "LANG": "C.UTF-8", **okolje_zaslona()}
 
 
 NAJVEC_IZHODA = 1_000_000  # bajtov stdout/stderr, ki jih streznik vrne (slepi pregled 40 F15)
@@ -850,6 +904,8 @@ def zazeni_streznik(gostitelj: str = PRIVZETI_HOST, vrata: int = PRIVZETA_VRATA,
     KernelHandler.strežnik_žeton = veljaven_zeton
     KernelHandler.dovoli_izvajanje = dovoli_izvajanje
     KernelHandler.podatki = Path(podatki).resolve() if podatki else None
+    global PODATKI_ZASLONA
+    PODATKI_ZASLONA = KernelHandler.podatki
     KernelHandler.dovoljene_mape = [Path(m).resolve() for m in (dovoljene_mape or []) if os.path.isabs(m)]
     KernelHandler.adb_pot = najdi_adb()
 

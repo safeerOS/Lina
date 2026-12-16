@@ -136,6 +136,28 @@ class KernelStreznik(unittest.TestCase):
         status, _ = self.ukaz(["ls"], okolje={"LD_PRELOAD": "/tmp/x.so"})
         self.assertEqual(status, 400)
 
+    # --- F1: okolje Lininega zaslona (povezava zagon streznika -> okolje ukazov) ---------------------------------------
+
+    def test_ukaz_dobi_display_lininega_zaslona(self) -> None:
+        pot = Path("/tmp/.X11-unix/X49")
+        if pot.exists():
+            self.skipTest("X49 je v uporabi")
+        nova_mapa = not pot.parent.exists()
+        if nova_mapa:
+            pot.parent.mkdir()
+            pot.parent.chmod(0o1777)
+        sock = socket.socket(socket.AF_UNIX)
+        sock.bind(str(pot))
+        self.addCleanup(lambda: (sock.close(), pot.unlink(), pot.parent.rmdir() if nova_mapa else None))
+        status0, o0 = self.ukaz(["env"], potrjeno=True)
+        self.assertNotIn("DISPLAY=:49", json.dumps(o0))
+        (self.podatki / "linin-zaslon.auth").write_text("")
+        (self.podatki / "linin-zaslon.okolje").write_text(json.dumps({"DISPLAY": ":49", "pid": os.getpid()}))
+        status, o = self.ukaz(["env"], potrjeno=True)
+        self.assertEqual((status0, status), (200, 200), (o0, o))
+        self.assertIn("DISPLAY=:49", json.dumps(o))
+        self.assertIn(f"XAUTHORITY={self.podatki}/linin-zaslon.auth", json.dumps(o))
+
     # --- skrivnosti -------------------------------------------------------------------------------------------------
 
     def test_pisanje_v_ssh_zavrnjeno_tudi_s_potrditvijo(self) -> None:
@@ -723,6 +745,99 @@ class AdbAbsolutnaPot(unittest.TestCase):
         self.h._obdelaj_stanje(z_adb=True)
         self.h._obdelaj_adb()
         self.assertEqual(self.klici, [])
+
+
+class OkoljeLininegaZaslona(unittest.TestCase):
+    """F1: okolje_otroka doda DISPLAY/XAUTHORITY Lininega zaslona samo za veljaven zapis v mapi podatkov."""
+
+    def setUp(self) -> None:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("lina_kernel_zaslon", SKRIPTA)
+        self.k = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.k)
+        self.dir = Path(tempfile.mkdtemp(prefix="lina-zaslon-k-"))
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.k.PODATKI_ZASLONA = self.dir
+
+    def _pripravi(self, zapis: object = None, piskotek: bool = True) -> None:
+        zapis = {"DISPLAY": ":47", "pid": os.getpid()} if zapis is None else zapis
+        (self.dir / "linin-zaslon.okolje").write_text(zapis if isinstance(zapis, str) else json.dumps(zapis))
+        if piskotek:
+            (self.dir / "linin-zaslon.auth").write_text("")
+
+    def _vticnica(self, n: int = 47) -> None:
+        """Pravi unix vticnik kot X streznik (touch bi dal navadno datoteko, ki je kernel ne sme sprejeti)."""
+        pot = Path(f"/tmp/.X11-unix/X{n}")
+        if pot.exists():
+            self.skipTest(f"X{n} je v uporabi")
+        nova_mapa = not pot.parent.exists()
+        if nova_mapa:
+            pot.parent.mkdir()
+            pot.parent.chmod(0o1777)
+        sock = socket.socket(socket.AF_UNIX)
+        sock.bind(str(pot))
+        self.addCleanup(lambda: (sock.close(), pot.unlink(), pot.parent.rmdir() if nova_mapa else None))
+
+    def _brez(self, razlog: str) -> None:
+        self.assertNotIn("DISPLAY", self.k.okolje_otroka(), razlog)
+
+    def test_brez_zapisa_okolje_ostane_staro(self) -> None:
+        self._brez("prazna mapa")
+
+    def test_veljaven_zapis_doda_display_in_piskotek(self) -> None:
+        self._vticnica()
+        self._pripravi()
+        o = self.k.okolje_otroka()
+        self.assertEqual((o["DISPLAY"], o["XAUTHORITY"]), (":47", str(self.dir / "linin-zaslon.auth")))
+
+    def test_neveljavni_zapisi_se_prezrejo(self) -> None:
+        self._vticnica()
+        for zaslon in (":0", ":46", ":100", "tcp/evil:47", ":47\n", ":47.0", 47, None):
+            self._pripravi({"DISPLAY": zaslon, "pid": os.getpid()})
+            self._brez(repr(zaslon))
+        for zapis in ("[]", "5", "ni json", '{"DISPLAY": ":47"}', json.dumps({"DISPLAY": ":47", "pid": True}), json.dumps({"DISPLAY": ":47", "pid": "1"})):
+            self._pripravi(zapis)
+            self._brez(zapis)
+
+    def test_mrtev_pid_line_ni_preusmeritve(self) -> None:
+        self._vticnica()
+        p = subprocess.Popen(["true"])
+        p.wait()
+        self._pripravi({"DISPLAY": ":47", "pid": p.pid})
+        self._brez("ostanek po sesutju Line")
+
+    def test_navadna_datoteka_ni_x_vticnica(self) -> None:
+        pot = Path("/tmp/.X11-unix/X48")
+        if pot.exists():
+            self.skipTest("X48 je v uporabi")
+        nova_mapa = not pot.parent.exists()
+        if nova_mapa:
+            pot.parent.mkdir()
+            pot.parent.chmod(0o1777)
+        pot.touch()
+        self.addCleanup(lambda: (pot.unlink(), pot.parent.rmdir() if nova_mapa else None))
+        self._pripravi({"DISPLAY": ":48", "pid": os.getpid()})
+        self._brez("navadna datoteka na mestu vticnice")
+
+    def test_piskotek_okolje_povezava_fifo_velikost(self) -> None:
+        self._vticnica()
+        self._pripravi(piskotek=False)
+        self._brez("brez piskotka")
+        (self.dir / "linin-zaslon.auth").symlink_to("/etc/passwd")
+        self._brez("piskotek je povezava")
+        (self.dir / "linin-zaslon.auth").unlink()
+        (self.dir / "linin-zaslon.auth").write_text("")
+        okolje = self.dir / "linin-zaslon.okolje"
+        okolje.unlink()
+        okolje.symlink_to("/etc/passwd")
+        self._brez("okolje je povezava")
+        okolje.unlink()
+        os.mkfifo(okolje)
+        self._brez("okolje je FIFO (ne sme zatakniti)")
+        okolje.unlink()
+        okolje.write_text(json.dumps({"DISPLAY": ":47", "pid": os.getpid(), "x": "a" * 5000}))
+        self._brez("prevelika datoteka")
 
 
 if __name__ == "__main__":

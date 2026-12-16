@@ -9,7 +9,7 @@
  */
 import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { resolveDataDir } from "./store.server.ts";
@@ -28,6 +28,8 @@ export type OdvisnostiZaslona = {
   /** Cas zagona procesa (polje 22 v /proc/<pid>/stat). */
   zagonProcesa?: (pid: number) => string | null;
   okolje?: NodeJS.ProcessEnv;
+  /** Zapis datoteke okolja za Kernel (preizkus: napaka zapisa). */
+  zapisiOkolje?: (pot: string, vsebina: string) => void;
 };
 export type IzidZaslona = { ok: true; stevilka: number; vrsta: VrstaZaslona } | { ok: false; napaka: string };
 
@@ -37,6 +39,8 @@ const PRVA = 47; // visoko, da ne trci z zasloni seje (0-10)
 const ZADNJA = 99;
 const AUTH = "linin-zaslon.auth";
 const PID = "linin-zaslon.pid";
+const OKOLJE = "linin-zaslon.okolje"; // za Kernel (scripts/lina-kernel.py okolje_zaslona): ukazi dobijo DISPLAY tega zaslona
+// shortcut: Kernel preveri le, da /proc/<pid> Line obstaja (ne casa zagona); pri ponovni uporabi pida po sesutju ukazi lahko gredo na osirotel zaslon, dokler tece (vticnica in piskotek sta uporabnikova). Nadgradnja: cas zagona v zapis in primerjava (skupaj z novim odtisom zaveze).
 
 export function argumentiZaslona(vrsta: VrstaZaslona, stevilka: number, auth: string): { program: string; args: string[] } {
   const skupno = [`:${stevilka}`, "-nolisten", "tcp", "-auth", auth];
@@ -85,23 +89,36 @@ export function zOkoljemLininegaZaslona(e: NodeJS.ProcessEnv): NodeJS.ProcessEnv
 }
 
 function pocisti(auth: string, pidfile?: string) {
-  for (const p of [auth, `${auth}-c`, `${auth}-l`, `${auth}-n`, ...(pidfile ? [pidfile] : [])]) rmSync(p, { force: true });
+  for (const p of [auth, `${auth}-c`, `${auth}-l`, `${auth}-n`, path.join(path.dirname(auth), OKOLJE), ...(pidfile ? [pidfile] : [])]) rmSync(p, { force: true });
 }
 
 /** Ustavi Linin zaslon (ali vklop v teku). true = nekaj je bilo vklopljeno. */
-export function ustaviZaslon(): boolean {
+export function ustaviZaslon(dir?: string, odv: Pick<OdvisnostiZaslona, "koncajStari"> = {}): boolean {
   if (vTeku) {
     vTeku.preklicano = true;
     try { vTeku.proc?.ustavi(); } catch { /* ze koncal */ }
     return true;
   }
-  if (!stanje) return false;
+  if (!stanje) return dir !== undefined && pocistiOstanke(dir, odv);
   const s = stanje;
   stanje = null;
   poslusaj(false);
   try { s.proc.ustavi(); } catch { /* proces je ze koncal */ }
   pocisti(s.auth, s.pidfile);
   return true;
+}
+
+/** Ostanki po sesutju Line (SIGKILL): osirotel zaslon, piskotek, okolje za Kernel. true = nekaj je bilo za pocistiti. */
+function pocistiOstanke(dir: string, odv: Pick<OdvisnostiZaslona, "koncajStari">): boolean {
+  const root = resolveDataDir(dir);
+  const pidfile = path.join(root, PID);
+  const nekaj = [pidfile, path.join(root, OKOLJE), path.join(root, AUTH)].some((p) => existsSync(p));
+  try {
+    const [star, zagon] = readFileSync(pidfile, "utf8").trim().split(" ");
+    if (Number.isInteger(Number(star)) && Number(star) > 1 && zagon) (odv.koncajStari ?? privzetoKoncajStari)(Number(star), zagon);
+  } catch { /* ni starega zaslona */ }
+  pocisti(path.join(root, AUTH), pidfile);
+  return nekaj;
 }
 
 // Lina se konca: njen zaslon gre z njo (SIGKILL tega ne ujame - zato pidfile ob naslednjem vklopu)
@@ -209,6 +226,15 @@ async function vklopi(dir: string | undefined, vrsta: VrstaZaslona, odv: Odvisno
     return { ok: false, napaka: t.preklicano ? "Linin zaslon je bil ustavljen med vklopom." : "Linin zaslon se ni zagnal." };
   }
   stanje = { stevilka, vrsta, auth, pidfile, proc };
+  try {
+    // pid Line: Kernel ukazov ne preusmeri, ce Line ni vec (zaslon, osirotel po sesutju, ni vec njen)
+    (odv.zapisiOkolje ?? ((pot, vsebina) => writeFileSync(pot, vsebina, { mode: 0o600 })))(path.join(root, OKOLJE), JSON.stringify({ DISPLAY: `:${stevilka}`, pid: process.pid }));
+  } catch {
+    stanje = null;
+    try { proc.ustavi(); } catch { /* ze koncal */ }
+    pocisti(auth, pidfile);
+    return { ok: false, napaka: "Okolja zaslona ni bilo mogoče zapisati." };
+  }
   poslusaj(true);
   // zaslon se je koncal sam (uporabnik je zaprl okno Xephyr): stanje in piskotek se pocistita
   void proc.konec.then(() => { if (stanje?.proc === proc) { pocisti(auth, pidfile); stanje = null; poslusaj(false); } });

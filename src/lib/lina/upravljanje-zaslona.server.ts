@@ -14,7 +14,7 @@
  * - brez sudo in brez novih paketov: ce kaj manjka, orodje pove, kaj namestiti.
  * Besedilo iz drevesa je nezaupan podatek (ovije ga orkestrator). Komentarji brez sumnikov.
  */
-import { zOkoljemLininegaZaslona } from "./navidezni-zaslon.server.ts";
+import { ustaviZaslon, vklopiZaslon, zOkoljemLininegaZaslona, type OdvisnostiZaslona } from "./navidezni-zaslon.server.ts";
 import { constants, existsSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { lstat, open, readFile } from "node:fs/promises";
@@ -43,6 +43,8 @@ export type OdvisnostiUpravljanja = {
   rokIskanjaMs?: number;
   /** Pot pomocnika lina-atspi.py (preizkus). */
   skripta?: string;
+  /** Odvisnosti Lininega zaslona (preizkus: lazen Xvfb). */
+  zaslon?: OdvisnostiZaslona;
 };
 
 const NASTAVITVE = "upravljanje-zaslona.json";
@@ -182,7 +184,7 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
   /** Okolje, v katerem upravljanje sploh lahko tece; null = da, sicer razlog z navodilom. */
   const okoljeRazlog = (): string | null => {
     if (windows()) return NAVODILA.windows;
-    const e = okolje();
+    const e = zOkoljemLininegaZaslona(okolje()); // Linin zaslon je X11 tudi na uporabnikovem Waylandu
     if (e.WAYLAND_DISPLAY || e.XDG_SESSION_TYPE === "wayland") return NAVODILA.wayland;
     if (!e.DISPLAY) return NAVODILA.zaslon;
     return null;
@@ -589,6 +591,40 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
           return { ok: true, rezultat: `Klik z miško na (${t.x},${t.y}) v oknu »${kratko(v.naslov, 200)}« (potrdil lastnik). ${OPOZORILO_KLIKA}${spremenjeno}` };
         });
       },
+    },
+    {
+      // F1 16. 12. 2026: Linin lastni zaslon (navidezni-zaslon.server.ts); vklop vedno »Dovoli enkrat«, ustavitev brez potrditve
+      razred: "pisanje",
+      potrditev: true,
+      definicija: {
+        ime: "vklopi_linin_zaslon",
+        opis: "Vklopi Linin lastni zaslon, na katerem dela Lina, ne da bi motila lastnikov zaslon. vrsta: ozadje (privzeto, brez okna) ali ogled (okno, ki ga lastnik vidi); vedno »Dovoli enkrat«. Zaslon se ustavi z ustavi_linin_zaslon ali ko se Lina konča.",
+        parametri: {
+          type: "object",
+          properties: { vrsta: { type: "string", enum: ["ozadje", "ogled"] }, namen: { type: "string", minLength: 3, maxLength: 300 } },
+          required: ["namen"],
+        },
+      },
+      izvedi: async (a, k) => {
+        const p = zahtevaPotrjeno(k);
+        if (p) return p;
+        if (windows()) return napaka(NAVODILA.windows);
+        const off = await stikali(true);
+        if (off) return off;
+        const vrsta = a.vrsta === "ogled" ? "ogled" : "ozadje";
+        const izid = await vklopiZaslon(dir, vrsta, { okolje: okolje(), ...odv.zaslon });
+        return izid.ok ? { ok: true, rezultat: `Linin zaslon je vklopljen (${izid.vrsta === "ogled" ? "ogled" : "v ozadju"}, :${izid.stevilka}). Okna in zaslon na njem so ločeni od lastnikovega zaslona.` } : napaka(izid.napaka);
+      },
+    },
+    {
+      razred: "pisanje",
+      potrditev: false,
+      definicija: {
+        ime: "ustavi_linin_zaslon",
+        opis: "Ustavi Linin lastni zaslon (programi na njem se zaprejo). Lastnikov zaslon ostane nedotaknjen.",
+        parametri: { type: "object", properties: { namen: { type: "string", minLength: 3, maxLength: 300 } }, required: ["namen"] },
+      },
+      izvedi: async () => (ustaviZaslon(root, odv.zaslon) ? { ok: true, rezultat: "Linin zaslon je ustavljen." } : { ok: true, rezultat: "Linin zaslon ni bil vklopljen." }),
     },
   ];
 }

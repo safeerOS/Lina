@@ -5,10 +5,11 @@
  */
 import assert from "node:assert/strict";
 import { mkdtemp, stat } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, it } from "node:test";
+import { orodjaUpravljanja } from "./upravljanje-zaslona.server.ts";
 import {
   argumentiZaslona,
   okoljeLininegaZaslona,
@@ -139,7 +140,6 @@ describe("vklopiZaslon / ustaviZaslon", () => {
 
 describe("orodja za okna delajo na Lininem zaslonu", () => {
   it("ko je Linin zaslon vklopljen, xdotool/xprop dobijo njen DISPLAY in XAUTHORITY; brez njega uporabnikovega", async () => {
-    const { orodjaUpravljanja } = await import("./upravljanje-zaslona.server.ts");
     const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
     const okolja: NodeJS.ProcessEnv[] = [];
     const t = orodjaUpravljanja(root, {
@@ -320,5 +320,75 @@ describe("pidfile brez casa zagona", () => {
     l.odv.koncajStari = (pid) => void koncani.push(pid);
     await vklopiZaslon(root, "ozadje", l.odv);
     assert.deepEqual(koncani, []);
+  });
+});
+
+describe("vstopna tocka: orodji vklopi/ustavi_linin_zaslon", () => {
+  const orodja = (root: string, l: ReturnType<typeof lazno>, okolje: NodeJS.ProcessEnv = { DISPLAY: ":0", HOME: "/dom" }) =>
+    orodjaUpravljanja(root, { okolje, windows: false, najdi: (ime) => `/usr/bin/${ime}`, izvedi: async () => Promise.reject(new Error("lazno")), zaslon: l.odv });
+  const k = (potrjeno: boolean) => ({ nalogaId: "n-zaslon", signal: AbortSignal.timeout(5000), potrjeno });
+
+  it("vklop brez lastnikove potrditve ne zazene zaslona; s potrditvijo ga; ustavitev ga ustavi", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    const l = lazno();
+    const t = orodja(root, l);
+    const vklopi = t.find((o) => o.definicija.ime === "vklopi_linin_zaslon")!;
+    const ustavi = t.find((o) => o.definicija.ime === "ustavi_linin_zaslon")!;
+    assert.equal(vklopi.potrditev, true);
+    assert.deepEqual(await vklopi.izvedi({ namen: "preizkus" }, k(false)), { ok: false, napaka: "Dejanje potrebuje lastnikovo potrditev »Dovoli enkrat«." });
+    assert.equal(l.zagoni.length, 0);
+    const izid = await vklopi.izvedi({ namen: "preizkus" }, k(true));
+    assert.deepEqual("ok" in izid && izid.ok, true);
+    assert.equal(l.zagoni[0].program, "/usr/bin/Xvfb");
+    assert.equal(okoljeLininegaZaslona()?.DISPLAY, ":48");
+    assert.deepEqual(await ustavi.izvedi({ namen: "konec dela" }, k(false)), { ok: true, rezultat: "Linin zaslon je ustavljen." });
+    assert.equal(l.ustavljen(), 1);
+    assert.equal(okoljeLininegaZaslona(), null);
+  });
+
+  it("upravljanje na Waylandu javi napako, razen ce ima Lina svoj zaslon", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    const l = lazno();
+    const t = orodja(root, l, { WAYLAND_DISPLAY: "wayland-0", XDG_SESSION_TYPE: "wayland", HOME: "/dom" });
+    const okno = t.find((o) => o.definicija.ime === "okno_v_ospredju_racunalnika")!;
+    const prej = await okno.izvedi({ namen: "katero okno" }, k(false));
+    assert.match((prej as { napaka: string }).napaka, /Wayland/);
+    await vklopiZaslon(root, "ozadje", l.odv);
+    const potem = await okno.izvedi({ namen: "katero okno" }, k(false));
+    assert.doesNotMatch((potem as { napaka?: string }).napaka ?? "", /Wayland|Ni zaslona/);
+  });
+});
+
+describe("Kernel dobi okolje Lininega zaslona prek datoteke", () => {
+  it("vklop zapise linin-zaslon.okolje, ustavitev jo odstrani", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    const l = lazno();
+    await vklopiZaslon(root, "ozadje", l.odv);
+    assert.deepEqual(JSON.parse(readFileSync(path.join(root, "linin-zaslon.okolje"), "utf8")), { DISPLAY: ":48", pid: process.pid });
+    assert.equal((statSync(path.join(root, "linin-zaslon.okolje")).mode & 0o777), 0o600);
+    ustaviZaslon();
+    assert.equal(existsSync(path.join(root, "linin-zaslon.okolje")), false);
+  });
+});
+
+describe("ECC pregled F1: ostanki po sesutju in napaka zapisa okolja", () => {
+  it("ustavi brez vklopljenega zaslona pocisti ostanke (okolje, piskotek, pidfile) in ustavi osirotel zaslon", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    for (const d of ["linin-zaslon.okolje", "linin-zaslon.auth"]) writeFileSync(path.join(root, d), "{}");
+    writeFileSync(path.join(root, "linin-zaslon.pid"), "4242 777\n");
+    const koncani: [number, string][] = [];
+    assert.equal(ustaviZaslon(root, { koncajStari: (pid, zagon) => void koncani.push([pid, zagon]) }), true);
+    assert.deepEqual(koncani, [[4242, "777"]]);
+    for (const d of ["linin-zaslon.okolje", "linin-zaslon.auth", "linin-zaslon.pid"]) assert.equal(existsSync(path.join(root, d)), false, d);
+    assert.equal(ustaviZaslon(root), false, "drugic ni nicesar");
+  });
+
+  it("zapis okolja ne uspe: vklop javi napako, zaslon se ustavi", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    const l = lazno();
+    const izid = await vklopiZaslon(root, "ozadje", { ...l.odv, zapisiOkolje: () => { throw new Error("EACCES"); } });
+    assert.equal(izid.ok, false);
+    assert.equal(l.ustavljen(), 1);
+    assert.equal(okoljeLininegaZaslona(), null);
   });
 });

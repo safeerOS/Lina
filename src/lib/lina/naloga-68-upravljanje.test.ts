@@ -154,7 +154,9 @@ async function dovoljeno(l: ReturnType<typeof lazno>, root: string) {
   return t;
 }
 
-const DEJANJA = ["dovoli_okno_racunalnika", "dejanje_v_oknu_racunalnika", "klik_v_oknu_racunalnika"];
+const DEJANJA = ["dovoli_okno_racunalnika", "dejanje_v_oknu_racunalnika", "klik_v_oknu_racunalnika", "vklopi_linin_zaslon"];
+// ustavitev Lininega zaslona deluje vedno (tudi ko sta stikali izklopljeni): ustavi samo njen lastni proces
+const USTAVI = "ustavi_linin_zaslon";
 const BRANJE = ["okno_v_ospredju_racunalnika", "drevo_okna_racunalnika", "najdi_v_oknu_racunalnika", "element_na_tocki_okna"];
 const brezDrevesa = () => ({ ok: false, koda: "brez_drevesa", napaka: "ni drevesa" });
 
@@ -163,7 +165,8 @@ describe("naloga 68: upravljanje dovoljenega okna", () => {
     const imena = orodjaLine(await koren()).map((o) => o.definicija.ime);
     for (const i of [...BRANJE, ...DEJANJA]) assert.ok(imena.includes(i), i);
     const t = orodjaUpravljanja(await koren(), lazno().odv);
-    assert.equal(t.length, BRANJE.length + DEJANJA.length);
+    assert.equal(t.length, BRANJE.length + DEJANJA.length + 1);
+    assert.equal(orodje(t, USTAVI).potrditev, false);
     for (const i of DEJANJA) assert.equal(orodje(t, i).razred, "pisanje", i);
     for (const i of BRANJE) assert.equal(orodje(t, i).razred, "branje", i);
   });
@@ -482,7 +485,7 @@ describe("naloga 68: upravljanje dovoljenega okna", () => {
     const t = await dovoljeno(l, root);
     const prej = { x: l.klici.length, p: l.pomocnikKlici.length };
     await writeJson(root, "zaslon-nastavitve.json", { vklopljen: false });
-    for (const o of t) {
+    for (const o of t.filter((x) => x.definicija.ime !== USTAVI)) {
       const r = await o.izvedi({ namen: "x x x", ime: "Shrani", id: "7", vloga: "push button", dejanje: "klik", x: 1, y: 1, okno: PRIVZETO_OKNO.xid, aplikacija: "Gedit", naslov: PRIVZETO_OKNO.naslov }, k(true));
       assert.match(tekst(r), /ne sme videti zaslona/, o.definicija.ime);
     }
@@ -502,7 +505,7 @@ describe("naloga 68: upravljanje dovoljenega okna", () => {
     const t = await dovoljeno(l, root);
     await writeJson(root, "zaslon-nastavitve.json", { stopnja: "nikoli", vklopljen: false });
     const prej = l.pomocnikKlici.length;
-    for (const o of t) assert.match(tekst(await o.izvedi({ namen: "x x x", ime: "Shrani", id: "7", vloga: "push button", dejanje: "klik", x: 1, y: 1, okno: PRIVZETO_OKNO.xid, aplikacija: "Gedit", naslov: PRIVZETO_OKNO.naslov }, k(true))), /»Nikoli«/, o.definicija.ime);
+    for (const o of t.filter((x) => x.definicija.ime !== USTAVI)) assert.match(tekst(await o.izvedi({ namen: "x x x", ime: "Shrani", id: "7", vloga: "push button", dejanje: "klik", x: 1, y: 1, okno: PRIVZETO_OKNO.xid, aplikacija: "Gedit", naslov: PRIVZETO_OKNO.naslov }, k(true))), /»Nikoli«/, o.definicija.ime);
     assert.equal(l.pomocnikKlici.length, prej);
     await writeJson(root, "zaslon-nastavitve.json", { stopnja: "naloga", vklopljen: true });
     assert.match(tekst(await orodje(t, "drevo_okna_racunalnika").izvedi({ namen: "poglej" }, k())), /^Drevo okna/);
