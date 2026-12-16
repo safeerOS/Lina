@@ -1423,7 +1423,7 @@ class DialerActivity : Activity() {
 
     private fun preberiStanjeVrstice() = StanjeVrstice(
         isDefault = getSystemService(android.app.role.RoleManager::class.java).isRoleHeld(android.app.role.RoleManager.ROLE_DIALER),
-        pcConnected = GatewayRuntime.isConnected(),
+        pcConnected = GatewayRuntime.racunalnikPrevzame(), // shortcut: osvezi se ob naslednjem osvezevanju vrstice, ne ob spremembi glasu
         localReady = si.safeer.lina.telecom.SamostojnaPripravljenost.jePripravljena(this),
         skupno = si.safeer.lina.shell.TajnicaZdravje.skupno(this),
         vzroki = si.safeer.lina.shell.TajnicaZdravje.vzroki(this),
