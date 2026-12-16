@@ -1960,14 +1960,6 @@ export function Knowledge({
             <KopijePrepisov onError={onError} />
           </div>
         ),
-        "zn-spomin": (
-          <div id="zn-spomin" className="grid gap-5 rounded-3xl bg-[var(--color-sheet)] p-4">
-            <h2 className="display text-2xl">{t("znPodSpomin")}</h2>
-            <p className="text-sm text-[var(--color-moss)]">{t("kajVemRazlaga")}</p>
-            <SpominLastnika onError={onError} />
-            <GrafZnanjaKartica onError={onError} />
-          </div>
-        ),
       }}
     />
   );
@@ -2771,6 +2763,14 @@ export function NastavitveVsebina({
         "nast-github": <GithubDostop id="nast-github" onError={onError} />,
         "nast-agenti": <NacrtStikalo id="nast-agenti" />,
         "nast-o-lini": <OLiniPanel id="nast-o-lini" />,
+        "nast-kaj-vem": (
+          <div id="nast-kaj-vem" className="grid gap-5 rounded-3xl bg-[var(--color-sheet)] p-4">
+            <h2 className="display text-2xl">{t("znPodSpomin")}</h2>
+            <p className="text-sm text-[var(--color-moss)]">{t("kajVemRazlaga")}</p>
+            <SpominLastnika onError={onError} />
+            <GrafZnanjaKartica onError={onError} />
+          </div>
+        ),
         "nast-iphone": <IphoneNavodila />,
         "nast-mozgani": (
           <div className="grid gap-6">

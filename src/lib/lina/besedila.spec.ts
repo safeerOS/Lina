@@ -134,6 +134,8 @@ const POLJA_NASTAVITVE: Record<string, string[]> = {
   github: ['id="nast-github"', 'id="ghd-kljuc"', sl.ghdPotKljuc],
   agenti: ['id="nast-agenti"', 'id="nacrt-diagram-vklop"', sl.nacrtStikalo],
   olini: ['id="nast-o-lini"', sl.opozNaslov, sl.opozT3],
+  // »Kaj vem o tebi« (16. 12. 2026): spomin lastnika in graf znanja sta v Nastavitvah (Znanje je v osebnem nacinu skrito)
+  kajvem: ['id="nast-kaj-vem"', 'id="sp-naslov"', 'id="gz-naslov"'],
 };
 const POLJA_ZNANJE: Record<string, string[]> = {
   podjetje: ["Dejavnost", "Telefon", "O delavnici", 'id="znanje-besedilo"'],
@@ -142,7 +144,7 @@ const POLJA_ZNANJE: Record<string, string[]> = {
   splet: ['id="splet-naslov"'],
   vrzeli: [],
   kljuci: ['id="tf-naslov"', 'id="br-naslov"'],
-  spomin: ['id="nu-naslov"', 'id="sp-naslov"'],
+  spomin: ['id="nu-naslov"'],
   avtonomija: ['id="zn-avtonomija"', sl.samostojnoNaslov],
 };
 
@@ -301,7 +303,7 @@ describe("podokna Znanje: gumba za shranjevanje in naslovi", () => {
     expect(deli.kljuci).toContain(sl.tfNaslov);
     expect(deli.kljuci).toContain(sl.brNaslov);
     expect(deli.spomin).toContain(sl.nujniNaslov);
-    expect(deli.spomin).toContain(sl.spominNaslov);
+    expect(deli.spomin).not.toContain(sl.spominNaslov);
   });
 });
 

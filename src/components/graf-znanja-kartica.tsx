@@ -91,6 +91,7 @@ export function GrafZnanjaKartica({ onError }: { onError: (m: string) => void })
                   <span>{t("grafStanje")}</span>
                   <select
                     id={`gz-s-${z.id}`}
+                    aria-label={`${t("grafStanje")}: ${z.trditev}`}
                     value={z.status}
                     disabled={zaposlen}
                     className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-sheet)] text-[var(--color-ink)] px-2 py-1"
