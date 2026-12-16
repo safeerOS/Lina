@@ -91,6 +91,7 @@ export class StreamManager {
       const brezGlasu = this.options.linaGlas?.() === false && this.jeLina(target?.url);
       if (target && this.allowed(call.remoteNumber) && !brezGlasu) {
         call = this.options.state.setCallStream(call.id, target) ?? call;
+        // shortcut: glas se tu ne bere znova; ce pade v tej 1 s, telefon klic ze caka - preklic bi bil slabsi od opravicila.
         setTimeout(() => this.command(call, "answer"), 1_000);
         claimed = true;
       }
