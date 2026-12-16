@@ -710,8 +710,11 @@ export async function potrdiPredlogN8n(
         if (zadnja && (typeof zadnja.id === "string" || typeof zadnja.id === "number")) {
           const cId = ocistiBesediloN8n(String(zadnja.id), 64);
           if (cId) izvedbaId = cId;
-          // posta: webhook »lastNode« ze pove izid; zadnja izvedba ni vezana na to potrditev (lahko je starejsa)
-          if (zadnja.status === "error" && !(prevzet.vhod && ok)) ok = false;
+          // posta: uspesen webhook in izvedba z napako se ne izkljucujeta (zgodnji odgovor toka ali starejsa izvedba) - izid ni znan
+          if (zadnja.status === "error") {
+            if (prevzet.vhod && ok) neznano = true;
+            ok = false;
+          }
         }
       }
 
