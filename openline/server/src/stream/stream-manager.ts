@@ -88,7 +88,7 @@ export class StreamManager {
       const target = this.incomingTarget();
       // Brez seznama (ali ce stevilke ni na njem) klic ne prevzamemo.
       // Lina brez glasu bi klic sprejela samo z opravicilom, Lina, ki ne sprejema, pa bi ga zavrnila (tisina): ne prevzemi,
-      // telefon se oglasi sam (brez glasu) ali zvoni uporabniku (ne sprejema).
+      // brez glasu se telefon oglasi sam (ce je pripravljen) ali zvoni uporabniku; ko Lina ne sprejema, zvoni samo uporabniku.
       const stanje = this.options.linaGlas?.();
       const brezGlasu = stanje !== undefined && (!stanje.glas || !stanje.sprejema) && this.jeLina(target?.url);
       if (target && this.allowed(call.remoteNumber) && !brezGlasu) {
