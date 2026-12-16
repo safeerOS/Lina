@@ -239,6 +239,36 @@ describe("openline-zagon.server in openline-start.mjs", () => {
     }
   });
 
+  it("glas za klic (16. 12. 2026): Lina pise otroku po stdin tudi po vrnitvi zagona, vsak krog", async () => {
+    const ok = await narediOkoljePreizkusa();
+    const vrstice: string[] = [];
+    const sled = ovitiZazeni();
+    const zazeni: Odvisnosti["zazeni"] = (ukaz, args, opcije) => {
+      const otrok = sled.zazeni(ukaz, args, opcije);
+      const pisi = otrok.stdin!.write.bind(otrok.stdin!);
+      otrok.stdin!.write = ((kos: unknown, ...ostalo: unknown[]) => {
+        vrstice.push(String(kos));
+        return (pisi as (...a: unknown[]) => boolean)(kos, ...ostalo);
+      }) as typeof otrok.stdin.write;
+      return otrok;
+    };
+    try {
+      await zagotoviOpenLine(ok.root, "127.0.0.1", {
+        korenOpenLine: () => ok.koren,
+        pripraviLino: laznaPripravaLine(),
+        zazeni,
+        glasZaKlic: async () => false,
+        glasMs: 20,
+      });
+      const obVrnitvi = vrstice.length;
+      await new Promise((r) => setTimeout(r, 150));
+      const po = vrstice.slice(obVrnitvi).filter((v) => v === '{"tip":"glas","glas":false}\n');
+      assert.ok(po.length >= 2, `vrstic glasu po vrnitvi zagona: ${po.length}`);
+    } finally {
+      await ok.pocisti();
+    }
+  });
+
   it("idempotentnost: drugi klic in dva hkratna klica za isti naslov zazenejo en sam proces", async () => {
     const ok = await narediOkoljePreizkusa();
     const sled = ovitiZazeni();

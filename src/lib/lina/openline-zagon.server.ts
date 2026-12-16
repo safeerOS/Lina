@@ -45,6 +45,8 @@ export type Odvisnosti = {
   dnevnik: (dogodek: string) => void;
   /** 16. 12. 2026: ali ima Lina glas za klic s telefona; OpenLine ga dobi po stdin (lina-glas.ts). Brez nje se nic ne javlja. */
   glasZaKlic?: (root: string) => Promise<boolean>;
+  /** Razmik preverbe glasu (privzeto 30 s; manj samo v preizkusih). */
+  glasMs?: number;
 };
 
 export type StanjeOpenLine = { tece: boolean; vrata: number; naslov: string; odtis: string };
@@ -305,6 +307,7 @@ export function privzeteOdvisnosti(delne?: Partial<Odvisnosti>): Odvisnosti {
     rokUstavitveMs: delne?.rokUstavitveMs ?? PRIVZETI_ROK_USTAVITVE_MS,
     dnevnik: delne?.dnevnik ?? (() => undefined),
     glasZaKlic: delne?.glasZaKlic,
+    glasMs: delne?.glasMs,
   };
 }
 
@@ -508,7 +511,7 @@ export async function zagotoviOpenLine(
               if (otrok?.stdin?.writable) otrok.stdin.write(v);
             },
             preveri: () => glasZaKlic(root),
-            ms: 30_000,
+            ms: o.glasMs ?? 30_000,
           });
           otrok.once("exit", ustaviGlas);
         }
