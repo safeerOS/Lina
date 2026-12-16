@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { mkdtemp, stat } from "node:fs/promises";
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, it } from "node:test";
@@ -35,6 +35,7 @@ function lazno(o: { prezgodajKonec?: boolean; pripravljen?: boolean } = {}) {
       return { pid: 4242, ustavi: () => void ustavljen++, konec: o.prezgodajKonec ? Promise.resolve() : new Promise<void>(() => {}) };
     },
     pripravljen: async () => o.pripravljen ?? true,
+    vodilo: async () => null, // brez pravega dbus-daemon v enotskih preizkusih
     okolje: { DISPLAY: ":0", XAUTHORITY: "/dom/.Xauthority", HOME: "/dom", SKRIVNI_KLJUC: "x", PATH: "/usr/bin" },
   };
   return { odv, zagoni, xauth, ustavljen: () => ustavljen };
@@ -441,5 +442,109 @@ describe("vmesnik lastnika: platforma, druga vrsta, kode napak", () => {
     await ukazZaslonaLastnik("ustavi", token, root, l.odv);
     const brez = await ukazZaslonaLastnik("ozadje", token, root, { ...l.odv, najdi: () => null, windows: false });
     assert.equal(brez.koda, "ni-xvfb");
+  });
+});
+
+describe("lastno vodilo seje za AT-SPI", () => {
+  const fakeVodilo = (root: string, ustavljeno: string[]) => async () => {
+    const run = path.join(root, "linin-zaslon-run");
+    mkdirSync(run, { recursive: true });
+    return { naslov: "unix:path=/tmp/dbus-lazno", run, pid: 5151, ustavi: () => void ustavljeno.push("vodilo") };
+  };
+  const UPORABNIKOVO = { DISPLAY: ":0", WAYLAND_DISPLAY: "w0", DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus", XDG_RUNTIME_DIR: "/run/user/1000", AT_SPI_BUS_ADDRESS: "x", HOME: "/dom" };
+
+  it("okolje otrok: Linino vodilo in lasten XDG_RUNTIME_DIR, nikoli uporabnikov /run/user", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    const ust: string[] = [];
+    const l = lazno();
+    await vklopiZaslon(root, "ozadje", { ...l.odv, vodilo: fakeVodilo(root, ust) });
+    const e = zOkoljemLininegaZaslona(UPORABNIKOVO);
+    assert.equal(e.DBUS_SESSION_BUS_ADDRESS, "unix:path=/tmp/dbus-lazno");
+    assert.equal(e.XDG_RUNTIME_DIR, path.join(root, "linin-zaslon-run"));
+    assert.equal(e.GTK_A11Y, "atspi");
+    assert.equal(e.WAYLAND_DISPLAY, undefined);
+    assert.equal(e.AT_SPI_BUS_ADDRESS, undefined);
+    assert.ok(!String(e.XDG_RUNTIME_DIR).startsWith("/run/user"));
+    assert.deepEqual(readFileSync(path.join(root, "linin-zaslon.dbus"), "utf8").trim().split(" ")[0], "5151");
+    ustaviZaslon();
+    assert.deepEqual(ust, ["vodilo"]);
+    assert.equal(existsSync(path.join(root, "linin-zaslon.dbus")), false);
+    assert.equal(existsSync(path.join(root, "linin-zaslon-run")), false);
+  });
+
+  it("brez vodila (ni dbus-daemon ali napaka): zaslon deluje, uporabnikovega XDG_RUNTIME_DIR in vodila ni", async () => {
+    for (const vodilo of [async () => null, async () => { throw new Error("dbus"); }]) {
+      const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+      const izid = await vklopiZaslon(root, "ozadje", { ...lazno().odv, vodilo });
+      assert.equal(izid.ok, true);
+      const e = zOkoljemLininegaZaslona(UPORABNIKOVO);
+      assert.equal(e.XDG_RUNTIME_DIR, undefined, "Gio bi sicer nasel uporabnikovo vodilo seje");
+      assert.equal(e.DBUS_SESSION_BUS_ADDRESS, undefined);
+      assert.equal(e.DISPLAY, ":48");
+      ustaviZaslon();
+    }
+  });
+
+  it("ustavitev med zagonom vodila ustavi tudi vodilo", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    const ust: string[] = [];
+    let sprosti!: () => void;
+    const p = vklopiZaslon(root, "ozadje", { ...lazno().odv, vodilo: () => new Promise((ok) => (sprosti = () => ok(fakeVodilo(root, ust)().then((v) => v)) as unknown as void)) });
+    while (!sprosti) await new Promise((r) => setTimeout(r, 1));
+    ustaviZaslon();
+    sprosti();
+    const izid = await p;
+    assert.equal(izid.ok, false);
+    assert.deepEqual(ust, ["vodilo"]);
+    assert.equal(okoljeLininegaZaslona(), null);
+    assert.equal(existsSync(path.join(root, "linin-zaslon-run")), false);
+  });
+
+  it("osirotelo vodilo po sesutju: ustavi in nov vklop ga ustavita (samo dbus-daemon z istim casom zagona)", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    writeFileSync(path.join(root, "linin-zaslon.dbus"), "6161 999\n");
+    mkdirSync(path.join(root, "linin-zaslon-run"));
+    const koncani: [number, string, string[] | undefined][] = [];
+    assert.equal(ustaviZaslon(root, { koncajStari: (pid, zagon, imena) => void koncani.push([pid, zagon, imena]) }), true);
+    assert.deepEqual(koncani, [[6161, "999", ["dbus-daemon"]]]);
+    assert.equal(existsSync(path.join(root, "linin-zaslon.dbus")), false);
+    assert.equal(existsSync(path.join(root, "linin-zaslon-run")), false);
+  });
+
+  it("pocistiMapoBrezPriklopov: odstrani vsebino, povezave samo odstrani (ne sledi jim)", async () => {
+    const { pocistiMapoBrezPriklopov } = await import("./navidezni-zaslon.server.ts");
+    const { symlinkSync } = await import("node:fs");
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    const zunaj = await mkdtemp(path.join(tmpdir(), "lina-zunaj-"));
+    writeFileSync(path.join(zunaj, "pomembno.txt"), "x");
+    const run = path.join(root, "run");
+    mkdirSync(path.join(run, "at-spi", "globoko"), { recursive: true });
+    writeFileSync(path.join(run, "at-spi", "globoko", "vticnica"), "");
+    symlinkSync(zunaj, path.join(run, "povezava"));
+    pocistiMapoBrezPriklopov(run);
+    assert.equal(existsSync(run), false);
+    assert.equal(existsSync(path.join(zunaj, "pomembno.txt")), true, "povezavi se ne sledi");
+  });
+
+  it("zapis okolja ne uspe: ustavi se tudi vodilo (ne uhaja)", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    const ust: string[] = [];
+    const izid = await vklopiZaslon(root, "ozadje", { ...lazno().odv, vodilo: fakeVodilo(root, ust), zapisiOkolje: () => { throw new Error("EACCES"); } });
+    assert.equal(izid.ok, false);
+    assert.deepEqual(ust, ["vodilo"]);
+    assert.equal(existsSync(path.join(root, "linin-zaslon.dbus")), false);
+  });
+
+  it("pocistiMapoBrezPriklopov: povezava kot zacetna mapa se odstrani, cilj ostane poln", async () => {
+    const { pocistiMapoBrezPriklopov } = await import("./navidezni-zaslon.server.ts");
+    const { symlinkSync } = await import("node:fs");
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    const zunaj = await mkdtemp(path.join(tmpdir(), "lina-zunaj-"));
+    writeFileSync(path.join(zunaj, "pomembno.txt"), "x");
+    const run = path.join(root, "run");
+    symlinkSync(zunaj, run);
+    pocistiMapoBrezPriklopov(run);
+    assert.equal(existsSync(run), false);
+    assert.equal(existsSync(path.join(zunaj, "pomembno.txt")), true);
   });
 });

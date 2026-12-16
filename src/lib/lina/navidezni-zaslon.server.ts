@@ -9,7 +9,7 @@
  */
 import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
@@ -26,16 +26,20 @@ export type OdvisnostiZaslona = {
   /** Ali streznik s tem pid streze zaslon :n (lock datoteka nosi nas pid). */
   pripravljen?: (stevilka: number, pid: number) => Promise<boolean>;
   /** Ustavi zaslon iz prejsnjega zagona Line, ce pid res pripada Xvfb/Xephyr in ima isti cas zagona (pid se ponovno dodeli). */
-  koncajStari?: (pid: number, zagon: string) => void;
+  koncajStari?: (pid: number, zagon: string, imena?: string[]) => void;
   /** Cas zagona procesa (polje 22 v /proc/<pid>/stat). */
   zagonProcesa?: (pid: number) => string | null;
   okolje?: NodeJS.ProcessEnv;
+  /** Lastno vodilo seje (dbus) za AT-SPI na Lininem zaslonu; null = ni (zaslon deluje brez dostopnosti). */
+  vodilo?: (root: string, env: NodeJS.ProcessEnv) => Promise<Vodilo | null>;
   /** Preizkus: platforma (privzeto dejanska). */
   windows?: boolean;
   /** Zapis datoteke okolja za Kernel (preizkus: napaka zapisa). */
   zapisiOkolje?: (pot: string, vsebina: string) => void;
 };
 /** koda: x11, ni-program, ni-stevilke, piskotek, okolje, ustavljen, ne-zagnal (vmesnik jo prevede; napaka = slovensko besedilo za model). */
+/** Lastno vodilo seje Lininega zaslona: svoj XDG_RUNTIME_DIR pod mapo podatkov (nikoli pod /run/user: POROCILO-64). */
+export type Vodilo = { naslov: string; run: string; pid: number; ustavi: () => void };
 export type IzidZaslona = { ok: true; stevilka: number; vrsta: VrstaZaslona } | { ok: false; napaka: string; koda: string };
 
 const SIRINA = 1920;
@@ -44,6 +48,8 @@ const PRVA = 47; // visoko, da ne trci z zasloni seje (0-10)
 const ZADNJA = 99;
 const AUTH = "linin-zaslon.auth";
 const PID = "linin-zaslon.pid";
+const RUN = "linin-zaslon-run";
+const DBUS = "linin-zaslon.dbus"; // pid in cas zagona vodila (osirotelo vodilo po sesutju)
 const OKOLJE = "linin-zaslon.okolje"; // za Kernel (scripts/lina-kernel.py okolje_zaslona): ukazi dobijo DISPLAY tega zaslona
 // shortcut: Kernel preveri le, da /proc/<pid> Line obstaja (ne casa zagona); pri ponovni uporabi pida po sesutju ukazi lahko gredo na osirotel zaslon, dokler tece (vticnica in piskotek sta uporabnikova). Nadgradnja: cas zagona v zapis in primerjava (skupaj z novim odtisom zaveze).
 
@@ -63,9 +69,9 @@ export function prostaStevilka(zaseden: (n: number) => boolean): number | null {
   return null;
 }
 
-type Stanje = { stevilka: number; vrsta: VrstaZaslona; auth: string; pidfile: string; proc: ProcesZaslona };
+type Stanje = { stevilka: number; vrsta: VrstaZaslona; auth: string; pidfile: string; proc: ProcesZaslona; vodilo: Vodilo | null };
 let stanje: Stanje | null = null;
-type Vklop = { obljuba: Promise<IzidZaslona>; preklicano: boolean; proc: ProcesZaslona | null };
+type Vklop = { obljuba: Promise<IzidZaslona>; preklicano: boolean; proc: ProcesZaslona | null; vodilo?: Vodilo | null };
 let vTeku: Vklop | null = null;
 const SIGNALI = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
 
@@ -82,18 +88,52 @@ export function okoljeLininegaZaslona(): { DISPLAY: string; XAUTHORITY: string }
   return stanje ? { DISPLAY: `:${stanje.stevilka}`, XAUTHORITY: stanje.auth } : null;
 }
 
+/** Lastno vodilo seje in omogocena dostopnost za programe na Lininem zaslonu ({} brez vodila). */
+function okoljeVodila(): NodeJS.ProcessEnv {
+  const v = stanje?.vodilo;
+  return v ? { DBUS_SESSION_BUS_ADDRESS: v.naslov, XDG_RUNTIME_DIR: v.run, GTK_A11Y: "atspi", QT_ACCESSIBILITY: "1", QT_LINUX_ACCESSIBILITY_ALWAYS_ON: "1", GNOME_ACCESSIBILITY: "1", NO_AT_BRIDGE: "0" } : {};
+}
+
 /**
- * Okolje otroka z Lininim zaslonom namesto uporabnikovega (ce je vklopljen). Vodila seje in Wayland uporabnika se izpustijo,
- * da program ali pomocnik AT-SPI ne pristane na uporabnikovem namizju (raje ne deluje kot da dela tam).
+ * Okolje otroka z Lininim zaslonom namesto uporabnikovega (ce je vklopljen). Vodila seje, XDG_RUNTIME_DIR (od tam Gio najde
+ * uporabnikovo vodilo seje) in Wayland uporabnika se izpustijo: program ali pomocnik AT-SPI ne sme pristati na uporabnikovem
+ * namizju (raje ne deluje kot da dela tam). Namesto njih pride Linino vodilo seje, ce ga ima.
  */
 export function zOkoljemLininegaZaslona(e: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const z = okoljeLininegaZaslona();
   if (!z) return e;
-  const { WAYLAND_DISPLAY: _w, DBUS_SESSION_BUS_ADDRESS: _d, AT_SPI_BUS_ADDRESS: _a, ...ostalo } = e;
-  return { ...ostalo, ...z, XDG_SESSION_TYPE: "x11" };
+  const { WAYLAND_DISPLAY: _w, DBUS_SESSION_BUS_ADDRESS: _d, AT_SPI_BUS_ADDRESS: _a, XDG_RUNTIME_DIR: _x, ...ostalo } = e;
+  return { ...ostalo, ...z, ...okoljeVodila(), XDG_SESSION_TYPE: "x11" };
+}
+
+/**
+ * Izprazni in odstrani mapo vodila BREZ prehoda cez priklope: v XDG_RUNTIME_DIR programi (xdg-document-portal) priklopijo FUSE (doc/),
+ * rekurzivni rm bi lahko brisal tuje datoteke. Datoteke in mape na drugi napravi (st_dev) se preskocijo, povezave se samo odstranijo.
+ */
+export function pocistiMapoBrezPriklopov(mapa: string): void {
+  let dev: number;
+  try {
+    const st0 = lstatSync(mapa);
+    if (st0.isSymbolicLink() || !st0.isDirectory()) { rmSync(mapa, { force: true }); return; } // povezava na mapo: odstrani povezavo, cilja ne prazni
+    dev = st0.dev;
+  } catch { return; }
+  const pojdi = (m: string) => {
+    for (const ime of readdirSync(m)) {
+      const pot = path.join(m, ime);
+      try {
+        const st = lstatSync(pot);
+        if (st.dev !== dev) continue; // priklop (FUSE, tmpfs): ne diraj
+        if (st.isDirectory()) { pojdi(pot); rmdirSync(pot); } else rmSync(pot, { force: true });
+      } catch { /* zasedeno ali ze odstranjeno */ }
+    }
+  };
+  try { pojdi(mapa); rmdirSync(mapa); } catch { /* ostane, ce je kaj priklopljeno: naslednji vklop jo poskusi znova */ }
 }
 
 function pocisti(auth: string, pidfile?: string) {
+  const mapa = path.dirname(auth);
+  rmSync(path.join(mapa, DBUS), { force: true });
+  pocistiMapoBrezPriklopov(path.join(mapa, RUN));
   for (const p of [auth, `${auth}-c`, `${auth}-l`, `${auth}-n`, path.join(path.dirname(auth), OKOLJE), ...(pidfile ? [pidfile] : [])]) rmSync(p, { force: true });
 }
 
@@ -102,12 +142,14 @@ export function ustaviZaslon(dir?: string, odv: Pick<OdvisnostiZaslona, "koncajS
   if (vTeku) {
     vTeku.preklicano = true;
     try { vTeku.proc?.ustavi(); } catch { /* ze koncal */ }
+    try { vTeku.vodilo?.ustavi(); } catch { /* ze koncalo */ }
     return true;
   }
   if (!stanje) return dir !== undefined && pocistiOstanke(dir, odv);
   const s = stanje;
   stanje = null;
   poslusaj(false);
+  try { s.vodilo?.ustavi(); } catch { /* ze koncalo */ }
   try { s.proc.ustavi(); } catch { /* proces je ze koncal */ }
   pocisti(s.auth, s.pidfile);
   return true;
@@ -117,11 +159,15 @@ export function ustaviZaslon(dir?: string, odv: Pick<OdvisnostiZaslona, "koncajS
 function pocistiOstanke(dir: string, odv: Pick<OdvisnostiZaslona, "koncajStari">): boolean {
   const root = resolveDataDir(dir);
   const pidfile = path.join(root, PID);
-  const nekaj = [pidfile, path.join(root, OKOLJE), path.join(root, AUTH)].some((p) => existsSync(p));
+  const nekaj = [pidfile, path.join(root, OKOLJE), path.join(root, AUTH), path.join(root, DBUS), path.join(root, RUN)].some((p) => existsSync(p));
   try {
     const [star, zagon] = readFileSync(pidfile, "utf8").trim().split(" ");
     if (Number.isInteger(Number(star)) && Number(star) > 1 && zagon) (odv.koncajStari ?? privzetoKoncajStari)(Number(star), zagon);
   } catch { /* ni starega zaslona */ }
+  try {
+    const [star, zagon] = readFileSync(path.join(root, DBUS), "utf8").trim().split(" ");
+    if (Number.isInteger(Number(star)) && Number(star) > 1 && zagon) (odv.koncajStari ?? privzetoKoncajStari)(Number(star), zagon, ["dbus-daemon"]);
+  } catch { /* ni starega vodila */ }
   pocisti(path.join(root, AUTH), pidfile);
   return nekaj;
 }
@@ -166,11 +212,34 @@ const privzetZagonProcesa = (pid: number): string | null => {
     return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19] ?? null; // polje 22 (ime v oklepajih ima lahko presledke)
   } catch { return null; }
 };
-const privzetoKoncajStari = (pid: number, zagon: string) => {
+const privzetoKoncajStari = (pid: number, zagon: string, imena: string[] = ["Xvfb", "Xephyr"]) => {
   try {
     const ime = readFileSync(`/proc/${pid}/comm`, "utf8").trim();
-    if ((ime === "Xvfb" || ime === "Xephyr") && privzetZagonProcesa(pid) === zagon) process.kill(pid, "SIGTERM");
+    if (imena.includes(ime) && privzetZagonProcesa(pid) === zagon) process.kill(pid, "SIGTERM");
   } catch { /* procesa ni vec */ }
+};
+
+/** dbus-daemon --session z DISPLAY Lininega zaslona (iz njegovega okolja se zazene at-spi-bus-launcher) in lastnim XDG_RUNTIME_DIR. */
+const privzetoVodilo = async (root: string, env: NodeJS.ProcessEnv): Promise<Vodilo | null> => {
+  const dbus = "/usr/bin/dbus-daemon";
+  if (!existsSync(dbus)) return null;
+  const run = path.join(root, RUN);
+  pocistiMapoBrezPriklopov(run);
+  try { mkdirSync(run, { mode: 0o700, recursive: false }); } catch (e) { const st = (e as NodeJS.ErrnoException).code === "EEXIST" ? lstatSync(run, { throwIfNoEntry: false }) : undefined; if (!st?.isDirectory() || st.uid !== process.getuid?.()) return null; chmodSync(run, 0o700); }
+  const p = spawn(dbus, ["--session", "--nofork", "--print-address=1"], { env: { ...env, XDG_RUNTIME_DIR: run }, stdio: ["ignore", "pipe", "ignore"] });
+  const naslov = await new Promise<string | null>((ok) => {
+    let b = "";
+    const rok = setTimeout(() => ok(null), 5000);
+    p.stdout!.on("data", (d: Buffer) => { b += d.toString(); const i = b.indexOf("\n"); if (i >= 0) { clearTimeout(rok); ok(b.slice(0, i).trim()); } });
+    p.once("exit", () => { clearTimeout(rok); ok(null); });
+    p.once("error", () => { clearTimeout(rok); ok(null); });
+  });
+  if (!naslov || !/^unix:[A-Za-z0-9_=,:/.\-]+$/.test(naslov) || p.pid === undefined) {
+    p.kill("SIGTERM");
+    pocistiMapoBrezPriklopov(run);
+    return null;
+  }
+  return { naslov, run, pid: p.pid, ustavi: () => void p.kill("SIGTERM") };
 };
 
 const NAMESTI: Record<VrstaZaslona, string> = {
@@ -202,6 +271,10 @@ async function vklopi(dir: string | undefined, vrsta: VrstaZaslona, odv: Odvisno
     const [star, zagon] = (await readFile(pidfile, "utf8")).trim().split(" ");
     if (Number.isInteger(Number(star)) && Number(star) > 1 && zagon) (odv.koncajStari ?? privzetoKoncajStari)(Number(star), zagon);
   } catch { /* ni starega zaslona */ }
+  try {
+    const [star, zagon] = (await readFile(path.join(root, DBUS), "utf8")).trim().split(" ");
+    if (Number.isInteger(Number(star)) && Number(star) > 1 && zagon) (odv.koncajStari ?? privzetoKoncajStari)(Number(star), zagon, ["dbus-daemon"]);
+  } catch { /* ni starega vodila */ }
   const stevilka = prostaStevilka(odv.zaseden ?? privzetoZaseden);
   if (stevilka === null) return { ok: false, napaka: "Ni proste številke zaslona.", koda: "ni-stevilke" };
   try {
@@ -230,19 +303,35 @@ async function vklopi(dir: string | undefined, vrsta: VrstaZaslona, odv: Odvisno
     pocisti(auth, pidfile);
     return { ok: false, napaka: t.preklicano ? "Linin zaslon je bil ustavljen med vklopom." : "Linin zaslon se ni zagnal.", koda: t.preklicano ? "ustavljen" : "ne-zagnal" };
   }
-  stanje = { stevilka, vrsta, auth, pidfile, proc };
+  // lastno vodilo seje za AT-SPI (brez njega zaslon deluje, a brez dostopnosti); okolje demona = zaslon Line + lasten XDG_RUNTIME_DIR
+  let vodilo: Vodilo | null = null;
+  try {
+    vodilo = await (odv.vodilo ?? privzetoVodilo)(root, { PATH: "/usr/bin:/bin", LANG: "C.UTF-8", ...(okolje.HOME ? { HOME: okolje.HOME } : {}), DISPLAY: `:${stevilka}`, XAUTHORITY: auth });
+  } catch { vodilo = null; }
+  t.vodilo = vodilo;
+  if (t.preklicano) {
+    try { vodilo?.ustavi(); } catch { /* ze koncalo */ }
+    pocisti(auth, pidfile);
+    return { ok: false, napaka: "Linin zaslon je bil ustavljen med vklopom.", koda: "ustavljen" };
+  }
+  if (vodilo) {
+    const zv = (odv.zagonProcesa ?? privzetZagonProcesa)(vodilo.pid);
+    await writeFile(path.join(root, DBUS), `${vodilo.pid} ${zv ?? ""}\n`, { mode: 0o600 }).catch(() => undefined);
+  }
+  stanje = { stevilka, vrsta, auth, pidfile, proc, vodilo };
   try {
     // pid Line: Kernel ukazov ne preusmeri, ce Line ni vec (zaslon, osirotel po sesutju, ni vec njen)
     (odv.zapisiOkolje ?? ((pot, vsebina) => writeFileSync(pot, vsebina, { mode: 0o600 })))(path.join(root, OKOLJE), JSON.stringify({ DISPLAY: `:${stevilka}`, pid: process.pid }));
   } catch {
     stanje = null;
+    try { vodilo?.ustavi(); } catch { /* ze koncalo */ }
     try { proc.ustavi(); } catch { /* ze koncal */ }
     pocisti(auth, pidfile);
     return { ok: false, napaka: "Okolja zaslona ni bilo mogoče zapisati.", koda: "okolje" };
   }
   poslusaj(true);
   // zaslon se je koncal sam (uporabnik je zaprl okno Xephyr): stanje in piskotek se pocistita
-  void proc.konec.then(() => { if (stanje?.proc === proc) { pocisti(auth, pidfile); stanje = null; poslusaj(false); } });
+  void proc.konec.then(() => { if (stanje?.proc === proc) { try { stanje.vodilo?.ustavi(); } catch { /* ze koncalo */ } pocisti(auth, pidfile); stanje = null; poslusaj(false); } });
   return { ok: true, stevilka, vrsta };
 }
 
