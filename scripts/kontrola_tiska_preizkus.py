@@ -59,6 +59,11 @@ def izhodna_mapa(argv):
     return os.path.abspath(argv[2] if len(argv) > 2 else "rezultati")
 
 
+def pdftoppm_ukaz(pdftoppm, pdf, izhod):
+    # »--« konca moznosti: poti sta vedno imeni datotek (Suricode 16. 12. 2026, tek 2f7408dc)
+    return [pdftoppm, "-r", "300", "-gray", "-png", "-singlefile", "--", pdf, izhod]
+
+
 def main():
     N = int(sys.argv[1]) if len(sys.argv) > 1 else 10
     izh = izhodna_mapa(sys.argv)
@@ -166,7 +171,7 @@ def main():
         pot = os.path.join(izh, "oznake.pdf")
         with open(pot, "wb") as f:
             f.write(pdf)
-        subprocess.run([pdftoppm, "-r", "300", "-gray", "-png", "-singlefile", pot, os.path.join(izh, "oznake")], check=True)
+        subprocess.run(pdftoppm_ukaz(pdftoppm, pot, os.path.join(izh, "oznake")), check=True)
         g = cv2.imread(os.path.join(izh, "oznake.png"), cv2.IMREAD_GRAYSCALE)
         vog, ids, _ = cv2.aruco.ArucoDetector(cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)).detectMarkers(g)
         stranice = [float(np.mean([np.linalg.norm(v.reshape(4, 2)[k] - v.reshape(4, 2)[(k + 1) % 4]) for k in range(4)])) * 25.4 / 300

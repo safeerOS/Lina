@@ -19,6 +19,13 @@ class IzhodnaMapa(unittest.TestCase):
     def test_privzeto_absolutno(self):
         self.assertEqual(kp.izhodna_mapa(["x"]), os.path.abspath("rezultati"))
 
+    def test_konec_moznosti_pred_potmi(self):
+        # Suricode 16. 12. 2026 (tek 2f7408dc): poti za pdftoppm sele za »--«
+        u = kp.pdftoppm_ukaz("/usr/bin/pdftoppm", "-a.pdf", "-izhod")
+        i = u.index("--")
+        self.assertEqual(u[i + 1:], ["-a.pdf", "-izhod"])
+        self.assertTrue(all(a.startswith("-") or a.isdigit() for a in u[1:i]))
+
 
 if __name__ == "__main__":
     unittest.main()
