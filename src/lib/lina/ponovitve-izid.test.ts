@@ -18,6 +18,8 @@ async function tek(izid: (n: number) => string, klicev: number, razred: "branje"
   const stanje: OrodjeOrkestratorja = {
     razred,
     potrditev: false,
+    // zaupen izid: brez tega varovalo nezaupanega izida (naloga 41) ustavi ne-bralno orodje ze po prvem klicu in zanke ne preizkusi
+    zaupenIzid: async () => true,
     definicija: { ime: "stanje_razvoja", opis: "x", parametri: { type: "object", properties: { mapa: { type: "string" } } } },
     izvedi: async () => (ok ? { ok: true, rezultat: izid(n++) } : { ok: false, napaka: izid(n++) }),
   };
