@@ -825,10 +825,12 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
   const drevoZaKlic = (k: KlicOrodja) =>
     k.ime === "zazeni_preizkuse" && typeof k.argumenti.mapa === "string" ? drevoPreizkusa(k.argumenti.mapa).catch(() => null) : Promise.resolve(null);
   /** Isti klic (ime + argumenti), ki vrne izid, ki ga ta naloga se ni videla, je napredek (stanje_razvoja po commitu): stevec ponovitev se ponastavi. Hrani samo odtis izida (izid je lahko zaseben). */
-  const zapomniIzidPoTeku = (s: StanjeNaloge, k: KlicOrodja, izid: IzidOrodja) => {
-    if ("vmesno" in izid || "caka" in izid) return;
+  // ECC 16. 12. 2026: samo uspesen izid BRALNEGA orodja (pisanje z novim id/casom in menjajoca se napaka ostaneta ponovitev).
+  // shortcut: cikel z vec kot NAJVEC_IZIDOV_PONOVITVE razlicnimi izidi se ne ujame (ostanejo meje korakov, zetonov in casa); vecje okno, ce se pojavi.
+  const zapomniIzidPoTeku = (s: StanjeNaloge, k: KlicOrodja, orodje: OrodjeOrkestratorja, izid: IzidOrodja) => {
+    if ("vmesno" in izid || "caka" in izid || !izid.ok || orodje.razred !== "branje") return;
     const odtis = odtisKlica(k.ime, k.argumenti);
-    const h = odtisKlica("izid", { b: izid.ok ? String(izid.rezultat) : izid.napaka });
+    const h = odtisKlica("izid", { b: izid.rezultat });
     const videni = s.izidiPonovitev?.[odtis] ?? [];
     if (videni.includes(h)) return;
     if (videni.length) s.ponovitve[odtis] = 1;
@@ -1452,7 +1454,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         await dodajIzid(s, k, izid.ok ? { ok: true, besedilo: izid.rezultat, zaupno } : { ok: false, besedilo: izid.napaka }, true);
       }
       await zapomniDrevoPoTeku(s, k);
-      zapomniIzidPoTeku(s, k, izid);
+      zapomniIzidPoTeku(s, k, orodje, izid);
       dogodek(s, "korak-koncan", `${k.ime} (odlozeni korak)`, { orodje: k.ime, klicId: k.id });
       if (await zastoj(s, k, orodje, izid)) return true;
       await zapisi(s);
@@ -1640,7 +1642,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         const zaupno = izid.ok && orodje.zaupenIzid ? await orodje.zaupenIzid(k.argumenti, { nalogaId: s.id }).catch(() => false) : false;
         await dodajIzid(s, k, izid.ok ? { ok: true, besedilo: izid.rezultat, zaupno } : { ok: false, besedilo: izid.napaka });
         await zapomniDrevoPoTeku(s, k);
-        zapomniIzidPoTeku(s, k, izid);
+        zapomniIzidPoTeku(s, k, orodje, izid);
         dogodek(s, "korak-koncan", k.ime, { orodje: k.ime, klicId: k.id });
         if (await zastoj(s, k, orodje, izid)) return false;
       }

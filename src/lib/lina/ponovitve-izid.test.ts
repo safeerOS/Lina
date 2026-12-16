@@ -12,13 +12,14 @@ import { ustvariOrkestrator, type KlicModela } from "./orkestrator.server.ts";
 
 const brez = { oceni: null, ucenje: null, imaGeslo: async () => true } as const;
 
-async function tek(izid: (n: number) => string, klicev: number) {
+async function tek(izid: (n: number) => string, klicev: number, razred: "branje" | "pisanje" = "branje", ok = true) {
   const root = await mkdtemp(path.join(tmpdir(), "lina-pi-"));
   let n = 0;
   const stanje: OrodjeOrkestratorja = {
-    razred: "branje",
+    razred,
+    potrditev: false,
     definicija: { ime: "stanje_razvoja", opis: "x", parametri: { type: "object", properties: { mapa: { type: "string" } } } },
-    izvedi: async () => ({ ok: true, rezultat: izid(n++) }),
+    izvedi: async () => (ok ? { ok: true, rezultat: izid(n++) } : { ok: false, napaka: izid(n++) }),
   };
   let i = 0;
   const model: KlicModela = async () => {
@@ -45,4 +46,16 @@ test("isti klic z enakim izidom se se vedno ustavi kot ponovitev", async () => {
 test("izmenjujoc izid A-B-A-B ni napredek: ustavi kot ponovitev", async () => {
   const { s } = await tek((k) => (k % 2 ? "A" : "B"), 10);
   assert.equal(s.razlog, "ponovitev");
+});
+
+test("ne-bralno orodje z novim izidom (id, cas) se se vedno ustavi: ponastavitev velja samo za branje (ECC 16. 12. 2026)", async () => {
+  const { s, n } = await tek((k) => `poslano, id ${k}`, 10, "pisanje");
+  assert.equal(s.razlog, "ponovitev");
+  assert.ok(n() < 10, `izvedenih ${n()}`);
+});
+
+test("bralno orodje z menjajoco se NAPAKO ne ponastavi stevca", async () => {
+  const { s, n } = await tek((k) => `casovna omejitev po ${k} s`, 10, "branje", false);
+  assert.equal(s.razlog, "ponovitev");
+  assert.ok(n() <= 4, `izvedenih ${n()}`);
 });
