@@ -46,7 +46,7 @@ object SamostojnaPripravljenost {
 
     /** Razlog za zapis neprevzetega klica: med premorom modela NI_POTI (»samostojni nacin ni pripravljen«) ne drzi, zato [modelNedosegljiv]. */
     fun razlogNeprevzema(razlog: String?, racunalnik: Boolean, samostojnaPripravljena: Boolean, potLive: Boolean, modelNedosegljiv: String, glasRacunalnika: Boolean? = null): String? =
-        if (razlog == si.safeer.lina.protocol.RingTimeoutGate.NI_POTI && !racunalnik && samostojnaPripravljena && !potLive) modelNedosegljiv
+        if (razlog == si.safeer.lina.protocol.RingTimeoutGate.NI_POTI && (!racunalnik || glasRacunalnika == false) && samostojnaPripravljena && !potLive) modelNedosegljiv
         else if (razlog == si.safeer.lina.protocol.RingTimeoutGate.NI_POTI && racunalnik && glasRacunalnika == false) si.safeer.lina.protocol.RingTimeoutGate.NI_GLASU_RACUNALNIKA
         else razlog
 
