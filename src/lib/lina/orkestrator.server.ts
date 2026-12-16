@@ -89,6 +89,8 @@ const NAJVEC_SAMOPREGLEDOV = 2;
 const NAJVEC_KLICEV_NA_ODGOVOR = 8;
 /** Naloga 69 (N54-1): po tolikih enakih napakah istega orodja se naloga ustavi kot zastoj. */
 export const NAJVEC_ISTIH_NAPAK = 3;
+/** Koliko razlicnih izidov istega klica si naloga zapomni (A-B-A-B ni nov izid, zato se se ustavi). */
+const NAJVEC_IZIDOV_PONOVITVE = 8;
 /** Kljuc v stanju `ponovitve` za slabe klice modela brez vmesnega veljavnega odgovora (ni odtis klica orodja, zato se z njimi ne more prekriti). */
 const KLJUC_SLABEGA_KLICA = "model:slab-klic";
 /** Pregled 6: odgovor brez potrjenega konca (razlog »drugo«) je ze dobil prosnjo za potrditev - enkrat na nalogo. */
@@ -154,6 +156,8 @@ export type StanjeNaloge = {
   ponovitve: Record<string, number>;
   /** Naloga 53: drevo delovne kopije po zadnjem teku zazeni_preizkuse (po odtisu klica); drugacno drevo pred novim tekom = nov poskus. */
   drevesaPreizkusov?: Record<string, string>;
+  /** Ponovitve z izidom (ideja PraisonAI loop_guard, MIT): odtisi izidov po odtisu klica (najvec NAJVEC_IZIDOV_PONOVITVE); nov izid = napredek. */
+  izidiPonovitev?: Record<string, string[]>;
   /** NALOGA-92: poti, ki jih je bralno orodje v tej nalogi vrnilo samo delno; zapis cele datoteke iz njih vrata zavrnejo. */
   odrezanaBranja?: string[];
   /** NALOGA-92: velikost in vrstice datoteke ob prvem prepisu v tej nalogi (postopno krajsanje se primerja z njim). */
@@ -740,6 +744,7 @@ export function razlogNeveljavnegaStanja(x: unknown, id: string, imaOrodje: (ime
   if (!obj(x.ponovitve) || !Object.values(x.ponovitve).every(st)) return "ponovitve";
   if (x.primer !== undefined && x.primer !== "caka" && x.primer !== "dan") return "primer";
   if (x.projekt !== undefined && (typeof x.projekt !== "string" || !/^p-[a-f0-9]{16}$/.test(x.projekt))) return "projekt";
+  if (x.izidiPonovitev !== undefined && !(obj(x.izidiPonovitev) && Object.values(x.izidiPonovitev).every((v) => nizi(v) && (v as string[]).length <= NAJVEC_IZIDOV_PONOVITVE && (v as string[]).every((h) => /^[0-9a-f]{64}$/.test(h))))) return "izidiPonovitev";
   if (x.drevesaPreizkusov !== undefined && !(obj(x.drevesaPreizkusov) && Object.values(x.drevesaPreizkusov).every((v) => niz(v) && /^[0-9a-f]{40}$/.test(v as string)))) return "drevesaPreizkusov";
   if (x.izhodiscaPrepisov !== undefined && !(obj(x.izhodiscaPrepisov) && Object.keys(x.izhodiscaPrepisov).length <= NAJVEC_ODREZANIH && Object.values(x.izhodiscaPrepisov).every((v) => obj(v) && st(v.velikost) && st(v.vrstic) && niz(v.sha256) && /^[0-9a-f]{64}$/.test(v.sha256 as string)))) return "izhodiscaPrepisov";
   if (x.odrezanaBranja !== undefined && !(nizi(x.odrezanaBranja) && (x.odrezanaBranja as string[]).length <= NAJVEC_ODREZANIH)) return "odrezanaBranja";
@@ -819,6 +824,16 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
   /** Naloga 53: drevo kopije za klic zazeni_preizkuse (drugi klici in napaka = null: stetje ponovitev kot prej). */
   const drevoZaKlic = (k: KlicOrodja) =>
     k.ime === "zazeni_preizkuse" && typeof k.argumenti.mapa === "string" ? drevoPreizkusa(k.argumenti.mapa).catch(() => null) : Promise.resolve(null);
+  /** Isti klic (ime + argumenti), ki vrne izid, ki ga ta naloga se ni videla, je napredek (stanje_razvoja po commitu): stevec ponovitev se ponastavi. Hrani samo odtis izida (izid je lahko zaseben). */
+  const zapomniIzidPoTeku = (s: StanjeNaloge, k: KlicOrodja, izid: IzidOrodja) => {
+    if ("vmesno" in izid || "caka" in izid) return;
+    const odtis = odtisKlica(k.ime, k.argumenti);
+    const h = odtisKlica("izid", { b: izid.ok ? String(izid.rezultat) : izid.napaka });
+    const videni = s.izidiPonovitev?.[odtis] ?? [];
+    if (videni.includes(h)) return;
+    if (videni.length) s.ponovitve[odtis] = 1;
+    s.izidiPonovitev = { ...s.izidiPonovitev, [odtis]: [...videni, h].slice(-NAJVEC_IZIDOV_PONOVITVE) };
+  };
   const zapomniDrevoPoTeku = async (s: StanjeNaloge, k: KlicOrodja) => {
     const d = await drevoZaKlic(k);
     if (d) s.drevesaPreizkusov = { ...s.drevesaPreizkusov, [odtisKlica(k.ime, k.argumenti)]: d };
@@ -1437,6 +1452,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         await dodajIzid(s, k, izid.ok ? { ok: true, besedilo: izid.rezultat, zaupno } : { ok: false, besedilo: izid.napaka }, true);
       }
       await zapomniDrevoPoTeku(s, k);
+      zapomniIzidPoTeku(s, k, izid);
       dogodek(s, "korak-koncan", `${k.ime} (odlozeni korak)`, { orodje: k.ime, klicId: k.id });
       if (await zastoj(s, k, orodje, izid)) return true;
       await zapisi(s);
@@ -1624,6 +1640,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         const zaupno = izid.ok && orodje.zaupenIzid ? await orodje.zaupenIzid(k.argumenti, { nalogaId: s.id }).catch(() => false) : false;
         await dodajIzid(s, k, izid.ok ? { ok: true, besedilo: izid.rezultat, zaupno } : { ok: false, besedilo: izid.napaka });
         await zapomniDrevoPoTeku(s, k);
+        zapomniIzidPoTeku(s, k, izid);
         dogodek(s, "korak-koncan", k.ime, { orodje: k.ime, klicId: k.id });
         if (await zastoj(s, k, orodje, izid)) return false;
       }
