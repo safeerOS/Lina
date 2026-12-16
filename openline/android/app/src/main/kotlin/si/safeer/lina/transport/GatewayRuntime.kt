@@ -38,6 +38,7 @@ object GatewayRuntime : si.safeer.lina.telecom.CallEventSink {
     private var controller: CallCommandController? = null
     private var transport: GatewayTransport? = null
     private var connected = false
+    private var glasRacunalnika: Boolean? = null
     private var onConnectionChanged: ((Boolean) -> Unit)? = null
     private var reconnectAttempt = 0
     private var intentionallyClosed = false
@@ -131,6 +132,16 @@ object GatewayRuntime : si.safeer.lina.telecom.CallEventSink {
 
     fun isConnected(): Boolean = synchronized(lock) { connected }
 
+    /** 16. 12. 2026: ali ima Lina na racunalniku glas za klic (LinaGlasSporocilo); null = ni javila ali povezave ni. */
+    fun glasRacunalnika(): Boolean? = synchronized(lock) { if (connected) glasRacunalnika else null }
+
+    /**
+     * Klic in njegov zvok gresta racunalniku: povezan IN ni javil, da je brez glasu (enako kot potPrevzema). En vir za prevzem,
+     * predgretje in pot zvoka, da telefon ne prevzame sam, zvok pa poslje racunalniku (tisina).
+     * shortcut: vrednost se prebere ob vsakem koraku; ce se glas spremeni sredi klica, se pot zvoka lahko razlikuje - izbrano pot podaj naprej, ce se to pokaze.
+     */
+    fun racunalnikPrevzame(): Boolean = synchronized(lock) { connected && glasRacunalnika != false }
+
     /** Obvestilo povezave. Klic takoj z dejanskim stanjem, nato ob vsaki spremembi. */
     fun setConnectionChangedListener(listener: ((Boolean) -> Unit)?) {
         val current = synchronized(lock) {
@@ -222,6 +233,10 @@ object GatewayRuntime : si.safeer.lina.telecom.CallEventSink {
                 }
 
                 override fun onMessage(text: String) {
+                    si.safeer.lina.protocol.LinaGlasSporocilo.razberi(text)?.let { glas ->
+                        synchronized(lock) { glasRacunalnika = glas }
+                        return
+                    }
                     when (val parsed = GatewayCommandParser.parse(text)) {
                         is CommandParseResult.Success -> execute(parsed.command)
                         is CommandParseResult.Error -> Unit
@@ -229,13 +244,13 @@ object GatewayRuntime : si.safeer.lina.telecom.CallEventSink {
                 }
 
                 override fun onClosed() {
-                    synchronized(lock) { connected = false }
+                    synchronized(lock) { connected = false; glasRacunalnika = null }
                     publishConnection(false)
                     scheduleReconnect()
                 }
 
                 override fun onFailure() {
-                    synchronized(lock) { connected = false }
+                    synchronized(lock) { connected = false; glasRacunalnika = null }
                     publishConnection(false)
                     scheduleReconnect()
                 }

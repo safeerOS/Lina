@@ -297,3 +297,38 @@ export class ZbiralnikIzpisa {
     }
   }
 }
+
+/** 16. 12. 2026: vrstica za OpenLine (stdin), ali ima Lina glas za klic s telefona (openline/server/src/lina-glas.ts). */
+export function vrsticaGlasu(glas: boolean): string {
+  return `${JSON.stringify({ tip: "glas", glas })}\n`;
+}
+
+/**
+ * Takoj in nato vsakih `ms` preveri glas; OpenLine dobi prvo stanje in vsako spremembo. Napaka preverbe = brez glasu (telefon se
+ * raje oglasi sam, kot da klic dobi samo opravicilo). Vrne ustavitev.
+ */
+export function spremljajGlas(o: { pisi: (vrstica: string) => void; preveri: () => Promise<boolean>; ms: number }): () => void {
+  let zadnje: boolean | undefined;
+  let ustavljeno = false;
+  let tece = false;
+  const enkrat = async () => {
+    if (tece || ustavljeno) return;
+    tece = true;
+    try {
+      const glas = await o.preveri().catch(() => false);
+      if (!ustavljeno && glas !== zadnje) {
+        zadnje = glas;
+        o.pisi(vrsticaGlasu(glas));
+      }
+    } finally {
+      tece = false;
+    }
+  };
+  void enkrat();
+  const casovnik = setInterval(() => void enkrat(), o.ms);
+  casovnik.unref?.();
+  return () => {
+    ustavljeno = true;
+    clearInterval(casovnik);
+  };
+}

@@ -13,6 +13,7 @@ import {
   novKljucApi,
   PRIVZETA_VRATA_OPENLINE,
   sestaviOkoljeOpenLine,
+  spremljajGlas,
   zOsnovnimOkoljemWindows,
   ZbiralnikIzpisa,
   type DovoljeniKlici,
@@ -42,6 +43,8 @@ export type Odvisnosti = {
   rokPripravljenostiMs: number;
   rokUstavitveMs: number;
   dnevnik: (dogodek: string) => void;
+  /** 16. 12. 2026: ali ima Lina glas za klic s telefona; OpenLine ga dobi po stdin (lina-glas.ts). Brez nje se nic ne javlja. */
+  glasZaKlic?: (root: string) => Promise<boolean>;
 };
 
 export type StanjeOpenLine = { tece: boolean; vrata: number; naslov: string; odtis: string };
@@ -301,6 +304,7 @@ export function privzeteOdvisnosti(delne?: Partial<Odvisnosti>): Odvisnosti {
     rokPripravljenostiMs: delne?.rokPripravljenostiMs ?? PRIVZETI_ROK_PRIPRAVLJENOSTI_MS,
     rokUstavitveMs: delne?.rokUstavitveMs ?? PRIVZETI_ROK_USTAVITVE_MS,
     dnevnik: delne?.dnevnik ?? (() => undefined),
+    glasZaKlic: delne?.glasZaKlic,
   };
 }
 
@@ -495,6 +499,19 @@ export async function zagotoviOpenLine(
         }).catch((e: unknown) => {
           throw new Error((e as NodeJS.ErrnoException)?.code === "ENOSPC" ? "disk poln" : "zapis");
         });
+
+        // 16. 12. 2026: glas za klice s telefona (brez glasu OpenLine klica ne prevzame, telefon se oglasi sam)
+        const glasZaKlic = o.glasZaKlic;
+        if (glasZaKlic) {
+          const ustaviGlas = spremljajGlas({
+            pisi: (v) => {
+              if (otrok?.stdin?.writable) otrok.stdin.write(v);
+            },
+            preveri: () => glasZaKlic(root),
+            ms: 30_000,
+          });
+          otrok.once("exit", ustaviGlas);
+        }
 
         // Dogodek 'exit' pride sele v naslednjih krogih zanke dogodkov: otrok, ki umre med zapisom, je lahko se »ziv«
         // (CI 24. 11. 2026: zapis je trajal manj kot izhod). Kratko okno zivosti, preden ga razglasimo za pripravljenega.

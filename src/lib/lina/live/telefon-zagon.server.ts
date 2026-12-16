@@ -33,6 +33,17 @@ export async function sprejemKlicaTelefona(root: string, sid: string, zdaj: () =
   return (await prevzemiLinijo(root, sid)) ? null : "zasedeno";
 }
 
+/**
+ * 16. 12. 2026: ali bi Lina klic s telefona zdaj res sprejela z glasom (OpenLine dobi to po stdin; brez glasu klica ne prevzame in
+ * telefon se oglasi sam ali zvoni uporabniku, namesto da klicatelj slisi samo opravicilo). Ura in nacin prevzema tu nista: odlocita ob klicu.
+ */
+export async function glasZaKlicTelefona(root: string): Promise<boolean> {
+  const { glasTelefonaTece } = await import("../glas-telefon.server.ts");
+  if (!glasTelefonaTece() || !(await opozoriloPotrjeno(root))) return false;
+  if (!(await loadLine(root)).open) return false;
+  return (await import("../glas.server.ts")).glasNaVoljo(root);
+}
+
 /** Opozorilo ob prvem zagonu (lastnik 24. 11. 2026): brez potrditve »Razumem« Lina klica telefona ne sprejme. */
 export async function sprejemTelefonaZOpozorilom(root: string, sid: string, zdaj: () => Date = () => new Date()): Promise<IzidSprejema | null> {
   return (await opozoriloPotrjeno(root)) ? sprejemKlicaTelefona(root, sid, zdaj) : "zaprto";

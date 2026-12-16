@@ -34,6 +34,8 @@ const PING_INTERVAL_MS = 20_000;
 export class DeviceWebSocketHub implements DeviceCommandChannel {
   private readonly server = new WebSocketServer({ noServer: true, maxPayload: DEVICE_CHANNEL_MAX_PAYLOAD });
   private readonly sockets = new Map<string, WebSocket>();
+  /** Sporocilo, ki ga dobi vsaka na novo povezana naprava (glas Line); null = nic. */
+  private obPovezavi: (() => unknown) | null = null;
 
   constructor(
     private readonly state: StateStore,
@@ -64,6 +66,8 @@ export class DeviceWebSocketHub implements DeviceCommandChannel {
       if (previous && previous !== socket) previous.close(4000, "replaced by newer connection");
       this.sockets.set(deviceId, socket);
       this.state.setDeviceConnected(deviceId, true);
+      const prvo = this.obPovezavi?.();
+      if (prvo) sendJson(socket, prvo);
 
       // Samo noga in koda. Vsebina sporocila in id naprave ne gresta v dnevnik.
       socket.on("error", (e: Error & { code?: string }) => {
@@ -148,6 +152,14 @@ export class DeviceWebSocketHub implements DeviceCommandChannel {
 
   isConnected(deviceId: string): boolean {
     return this.sockets.get(deviceId)?.readyState === WebSocket.OPEN;
+  }
+
+  /** Obvestilo vsem povezanim napravam (ne ukaz: brez callId), in isto vsaki, ki se poveze pozneje. */
+  obvestiVse(sporocilo: () => unknown): void {
+    this.obPovezavi = sporocilo;
+    const v = sporocilo();
+    if (!v) return;
+    for (const socket of this.sockets.values()) sendJson(socket, v);
   }
 
   disconnect(deviceId: string): void {

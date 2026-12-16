@@ -64,6 +64,7 @@ export function ustvariVezoKlicev(delne?: Partial<Odvisnosti>): VezaKlicevOpenLi
   const odv = privzeteOdvisnosti({
     pripraviLino: pripraviLinoPrivzeto,
     korenOpenLine: () => process.env.LINA_OPENLINE_DIR || null,
+    glasZaKlic: async (root) => (await import("./live/telefon-zagon.server.ts")).glasZaKlicTelefona(root),
     ...delne,
   });
   return {

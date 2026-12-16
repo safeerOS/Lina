@@ -23,6 +23,8 @@ export interface StreamManagerOptions {
   linaCertSha256?: string;
   mediaCaPem?: string;
   mediaFingerprint?: string;
+  /** Ali ima Lina glas za klic (lina-glas.ts); undefined = ni javila (stara Lina), ravnaj kot doslej. */
+  linaGlas?: () => boolean | undefined;
 }
 
 const LIVE_STATES = new Set<CallRecord["state"]>(["queued", "dialing", "ringing", "active", "held"]);
@@ -85,7 +87,9 @@ export class StreamManager {
     if (event === "call.ringing" && call.direction === "incoming" && !call.stream) {
       const target = this.incomingTarget();
       // Brez seznama (ali ce stevilke ni na njem) klic ne prevzamemo.
-      if (target && this.allowed(call.remoteNumber)) {
+      // Lina brez glasu bi klic sprejela samo z opravicilom: ne prevzemi, telefon se oglasi sam ali zvoni uporabniku.
+      const brezGlasu = this.options.linaGlas?.() === false && this.jeLina(target?.url);
+      if (target && this.allowed(call.remoteNumber) && !brezGlasu) {
         call = this.options.state.setCallStream(call.id, target) ?? call;
         setTimeout(() => this.command(call, "answer"), 1_000);
         claimed = true;
@@ -136,6 +140,15 @@ export class StreamManager {
       token = undefined;
     }
     return { ...rest, url, ...(token ? { token } : {}) };
+  }
+
+  private jeLina(url: string | undefined): boolean {
+    if (!url) return false;
+    try {
+      return !this.options.linaOrigin || new URL(stripSecretQuery(url)).origin === this.options.linaOrigin;
+    } catch {
+      return false;
+    }
   }
 
   private allowed(number: string | null | undefined): boolean {
