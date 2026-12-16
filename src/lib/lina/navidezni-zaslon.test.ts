@@ -549,3 +549,116 @@ describe("lastno vodilo seje za AT-SPI", () => {
     assert.equal(existsSync(path.join(zunaj, "pomembno.txt")), true);
   });
 });
+
+describe("F2: nacini upravljanja (vodenje, dry-run, ozadje)", () => {
+  const orodja = (root: string, l: ReturnType<typeof lazno>) =>
+    orodjaUpravljanja(root, { okolje: { DISPLAY: ":0", HOME: "/dom" }, windows: false, najdi: (ime) => `/usr/bin/${ime}`, izvedi: async () => Promise.reject(new Error("izvedi: dry-run in ozadje ne smeta do tod")), zaslon: l.odv });
+  const k = (potrjeno: boolean) => ({ nalogaId: "n-nacin", signal: AbortSignal.timeout(5000), potrjeno });
+  const ime = (t: ReturnType<typeof orodja>, i: string) => t.find((o) => o.definicija.ime === i)!;
+  const DEJANJA: Record<string, Record<string, unknown>> = {
+    dovoli_okno_racunalnika: { okno: "4194311", aplikacija: "Gedit", naslov: "zapiski", namen: "shrani zapiske" },
+    dejanje_v_oknu_racunalnika: { id: "7", vloga: "push button", ime: "Shrani", dejanje: "klik", namen: "shrani zapiske" },
+    klik_v_oknu_racunalnika: { x: 10, y: 10, namen: "klik v okno" },
+    vklopi_linin_zaslon: { namen: "delo v ozadju" },
+  };
+  const nastavi = async (root: string, nacin: unknown) => {
+    const { writeJson } = await import("./store.server.ts");
+    await writeJson(root, "upravljanje-zaslona.json", { vklopljen: true, nacin });
+  };
+
+  it("nacin: privzeto vodenje, neznan ali pokvarjen nacin = vodenje, izklopljeno ostane izklopljeno", async () => {
+    const { nacinUpravljanja, jeUpravljanjeVklopljeno } = await import("./upravljanje-zaslona.server.ts");
+    const root = await mkdtemp(path.join(tmpdir(), "lina-nacin-"));
+    assert.equal(await nacinUpravljanja(root), "vodenje");
+    for (const n of ["dry-run", "ozadje", "vodenje"]) {
+      await nastavi(root, n);
+      assert.equal(await nacinUpravljanja(root), n);
+    }
+    for (const n of ["DRY-RUN", "", 5, null, ["dry-run"], "__proto__"]) {
+      await nastavi(root, n);
+      assert.equal(await nacinUpravljanja(root), "vodenje", String(n));
+    }
+    const { writeJson } = await import("./store.server.ts");
+    await writeJson(root, "upravljanje-zaslona.json", { vklopljen: false, nacin: "dry-run" });
+    assert.equal(await jeUpravljanjeVklopljeno(root), false, "nacin ne vklopi izklopljenega upravljanja");
+  });
+
+  it("lastnik: nacin in vklop se spreminjata vsak zase; neveljavno zavrnjeno; brez zetona zavrnjeno", async () => {
+    const { setupOwner } = await import("./auth.server.ts");
+    const { nastaviUpravljanjeLastnik, stanjeUpravljanjaLastnik } = await import("./upravljanje-zaslona.server.ts");
+    const root = await mkdtemp(path.join(tmpdir(), "lina-nacin-"));
+    const token = await setupOwner("geslo-test-1234", root);
+    await assert.rejects(nastaviUpravljanjeLastnik(undefined, null, root, "dry-run"));
+    assert.deepEqual(await nastaviUpravljanjeLastnik(undefined, token, root, "dry-run"), { vklopljen: true, nacin: "dry-run" });
+    assert.deepEqual(await nastaviUpravljanjeLastnik(false, token, root), { vklopljen: false, nacin: "dry-run" }, "vklop ne izbrise nacina");
+    assert.deepEqual(await nastaviUpravljanjeLastnik(true, token, root, "ozadje"), { vklopljen: true, nacin: "ozadje" });
+    for (const [v, n] of [[undefined, undefined], [undefined, "hitro"], ["da", undefined], [undefined, 3], [true, null]] as const) {
+      await assert.rejects(nastaviUpravljanjeLastnik(v, token, root, n), /Neveljavna nastavitev/, JSON.stringify([v, n]));
+    }
+    const s = await stanjeUpravljanjaLastnik(token, root, "linux");
+    assert.equal(s.nacin, "ozadje");
+    assert.equal(s.vklopljen, true);
+  });
+
+  it("hkratni spremembi vklopa in nacina ne izgubita nobene (zapis po vrsti)", async () => {
+    const { setupOwner } = await import("./auth.server.ts");
+    const { nastaviUpravljanjeLastnik, stanjeUpravljanjaLastnik } = await import("./upravljanje-zaslona.server.ts");
+    const root = await mkdtemp(path.join(tmpdir(), "lina-nacin-"));
+    const token = await setupOwner("geslo-test-1234", root);
+    await Promise.all([nastaviUpravljanjeLastnik(false, token, root), nastaviUpravljanjeLastnik(undefined, token, root, "dry-run")]);
+    const s = await stanjeUpravljanjaLastnik(token, root, "linux");
+    assert.deepEqual({ v: s.vklopljen, n: s.nacin }, { v: false, n: "dry-run" });
+  });
+
+  it("dry-run: nobeno dejanje se ne izvede in ne vprasa; Lina dobi opis; zaslon se ne zazene", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-nacin-"));
+    await nastavi(root, "dry-run");
+    const l = lazno();
+    const t = orodja(root, l);
+    for (const [i, arg] of Object.entries(DEJANJA)) {
+      const o = ime(t, i);
+      assert.equal(await o.potrditevZa!(arg, { nalogaId: "n-nacin", imaPodatke: false }), false, `${i}: v dry-runu brez vprasanja`);
+      for (const potrjeno of [false, true]) {
+        const r = await o.izvedi(arg, k(potrjeno));
+        assert.equal("ok" in r && r.ok, true, i);
+        assert.match("ok" in r && r.ok ? r.rezultat : "", /Dry-run.*NI izvedeno/s, i);
+        assert.match("ok" in r && r.ok ? r.rezultat : "", new RegExp(String(arg.namen)), `${i}: namen v opisu`);
+      }
+    }
+    assert.equal(l.zagoni.length, 0, "dry-run ne zazene zaslona");
+    assert.equal(okoljeLininegaZaslona(), null);
+  });
+
+  it("dry-run ne zavaruje ustavitve in izklopa: ustavi_linin_zaslon dela, izklopljeno upravljanje vseeno zavrne", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-nacin-"));
+    const { writeJson } = await import("./store.server.ts");
+    await writeJson(root, "upravljanje-zaslona.json", { vklopljen: false, nacin: "dry-run" });
+    const t = orodja(root, lazno());
+    const r = await ime(t, "dejanje_v_oknu_racunalnika").izvedi(DEJANJA.dejanje_v_oknu_racunalnika!, k(true));
+    assert.equal("ok" in r && r.ok, false, "dry-run ne sme prikriti izklopa; Lina ne sme trditi, da bi dejanje uspelo");
+  });
+
+  it("vodenje: vsako dejanje se se vedno vprasa (potrditevZa true)", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-nacin-"));
+    await nastavi(root, "vodenje");
+    const t = orodja(root, lazno());
+    for (const [i, arg] of Object.entries(DEJANJA)) assert.equal(await ime(t, i).potrditevZa!(arg, { nalogaId: "n-nacin", imaPodatke: false }), true, i);
+  });
+
+  it("ozadje: orodja za okna brez Lininega zaslona zavrnjena (uporabnikov zaslon se ne dotakne); vklop zaslona dela", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-nacin-"));
+    await nastavi(root, "ozadje");
+    const l = lazno();
+    const t = orodja(root, l);
+    for (const i of ["dovoli_okno_racunalnika", "dejanje_v_oknu_racunalnika", "klik_v_oknu_racunalnika", "okno_v_ospredju_racunalnika", "drevo_okna_racunalnika", "najdi_v_oknu_racunalnika", "element_na_tocki_okna"]) {
+      const o = ime(t, i);
+      const arg = DEJANJA[i] ?? { okno: "4194311", id: "7", ime: "x", vloga: "frame", x: 1, y: 1, namen: "preizkus ozadja" };
+      const r = await o.izvedi(arg, k(true));
+      assert.equal("ok" in r && r.ok, false, i);
+      assert.match("napaka" in r ? r.napaka : "", /Ozadje/, i);
+    }
+    const v = await ime(t, "vklopi_linin_zaslon").izvedi(DEJANJA.vklopi_linin_zaslon!, k(true));
+    assert.equal("ok" in v && v.ok, true, "vklop zaslona ni blokiran z nacinom ozadje");
+    assert.equal(l.zagoni.length, 1);
+  });
+});
