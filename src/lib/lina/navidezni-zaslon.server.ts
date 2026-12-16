@@ -12,6 +12,8 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { requireOwner } from "./auth.server.ts";
+import { jeWindows } from "./platforma.server.ts";
 import { resolveDataDir } from "./store.server.ts";
 
 export type VrstaZaslona = "ogled" | "ozadje";
@@ -28,10 +30,13 @@ export type OdvisnostiZaslona = {
   /** Cas zagona procesa (polje 22 v /proc/<pid>/stat). */
   zagonProcesa?: (pid: number) => string | null;
   okolje?: NodeJS.ProcessEnv;
+  /** Preizkus: platforma (privzeto dejanska). */
+  windows?: boolean;
   /** Zapis datoteke okolja za Kernel (preizkus: napaka zapisa). */
   zapisiOkolje?: (pot: string, vsebina: string) => void;
 };
-export type IzidZaslona = { ok: true; stevilka: number; vrsta: VrstaZaslona } | { ok: false; napaka: string };
+/** koda: x11, ni-program, ni-stevilke, piskotek, okolje, ustavljen, ne-zagnal (vmesnik jo prevede; napaka = slovensko besedilo za model). */
+export type IzidZaslona = { ok: true; stevilka: number; vrsta: VrstaZaslona } | { ok: false; napaka: string; koda: string };
 
 const SIRINA = 1920;
 const VISINA = 1080;
@@ -186,9 +191,9 @@ export function vklopiZaslon(dir: string | undefined, vrsta: VrstaZaslona, odv: 
 async function vklopi(dir: string | undefined, vrsta: VrstaZaslona, odv: OdvisnostiZaslona, t: Vklop): Promise<IzidZaslona> {
   const okolje = odv.okolje ?? process.env;
   const pot = (odv.najdi ?? privzetoNajdi)(vrsta === "ogled" ? "Xephyr" : "Xvfb");
-  if (!pot) return { ok: false, napaka: NAMESTI[vrsta] };
+  if (!pot) return { ok: false, napaka: NAMESTI[vrsta], koda: vrsta === "ogled" ? "ni-xephyr" : "ni-xvfb" };
   if (vrsta === "ogled" && (!okolje.DISPLAY || okolje.WAYLAND_DISPLAY)) {
-    return { ok: false, napaka: "Ogled potrebuje grafično sejo X11; uporabi zaslon v ozadju." };
+    return { ok: false, napaka: "Ogled potrebuje grafično sejo X11; uporabi zaslon v ozadju.", koda: "x11" };
   }
   const root = resolveDataDir(dir);
   const auth = path.join(root, AUTH);
@@ -198,7 +203,7 @@ async function vklopi(dir: string | undefined, vrsta: VrstaZaslona, odv: Odvisno
     if (Number.isInteger(Number(star)) && Number(star) > 1 && zagon) (odv.koncajStari ?? privzetoKoncajStari)(Number(star), zagon);
   } catch { /* ni starega zaslona */ }
   const stevilka = prostaStevilka(odv.zaseden ?? privzetoZaseden);
-  if (stevilka === null) return { ok: false, napaka: "Ni proste številke zaslona." };
+  if (stevilka === null) return { ok: false, napaka: "Ni proste številke zaslona.", koda: "ni-stevilke" };
   try {
     pocisti(auth, pidfile);
     await writeFile(auth, "", { mode: 0o600, flag: "wx" }); // wx = O_EXCL: nova datoteka, ne sledi povezavi
@@ -206,14 +211,14 @@ async function vklopi(dir: string | undefined, vrsta: VrstaZaslona, odv: Odvisno
     chmodSync(auth, 0o600); // xauth datoteko zamenja (rename), dovoljenja ponovno nastavimo
   } catch {
     pocisti(auth);
-    return { ok: false, napaka: "Piškotka zaslona ni bilo mogoče zapisati." };
+    return { ok: false, napaka: "Piškotka zaslona ni bilo mogoče zapisati.", koda: "piskotek" };
   }
   // otrok dobi samo PATH, HOME, jezik in (za Xephyr) gostiteljev zaslon - nobenih kljucev iz okolja Line
   const env: NodeJS.ProcessEnv = { PATH: "/usr/bin:/bin" };
   for (const k of ["HOME", "LANG", ...(vrsta === "ogled" ? ["DISPLAY", "XAUTHORITY"] : [])]) if (okolje[k]) env[k] = okolje[k];
   if (t.preklicano) {
     pocisti(auth, pidfile);
-    return { ok: false, napaka: "Linin zaslon je bil ustavljen med vklopom." };
+    return { ok: false, napaka: "Linin zaslon je bil ustavljen med vklopom.", koda: "ustavljen" };
   }
   const proc = (odv.zazeni ?? privzetZagon)(pot, argumentiZaslona(vrsta, stevilka, auth).args, env);
   t.proc = proc;
@@ -223,7 +228,7 @@ async function vklopi(dir: string | undefined, vrsta: VrstaZaslona, odv: Odvisno
   if (!pripravljen || t.preklicano) {
     if (!t.preklicano) try { proc.ustavi(); } catch { /* ze koncal */ } // ob preklicu ga je ustavil ze ustaviZaslon
     pocisti(auth, pidfile);
-    return { ok: false, napaka: t.preklicano ? "Linin zaslon je bil ustavljen med vklopom." : "Linin zaslon se ni zagnal." };
+    return { ok: false, napaka: t.preklicano ? "Linin zaslon je bil ustavljen med vklopom." : "Linin zaslon se ni zagnal.", koda: t.preklicano ? "ustavljen" : "ne-zagnal" };
   }
   stanje = { stevilka, vrsta, auth, pidfile, proc };
   try {
@@ -233,10 +238,39 @@ async function vklopi(dir: string | undefined, vrsta: VrstaZaslona, odv: Odvisno
     stanje = null;
     try { proc.ustavi(); } catch { /* ze koncal */ }
     pocisti(auth, pidfile);
-    return { ok: false, napaka: "Okolja zaslona ni bilo mogoče zapisati." };
+    return { ok: false, napaka: "Okolja zaslona ni bilo mogoče zapisati.", koda: "okolje" };
   }
   poslusaj(true);
   // zaslon se je koncal sam (uporabnik je zaprl okno Xephyr): stanje in piskotek se pocistita
   void proc.konec.then(() => { if (stanje?.proc === proc) { pocisti(auth, pidfile); stanje = null; poslusaj(false); } });
   return { ok: true, stevilka, vrsta };
+}
+
+
+/* ------------------------------------------------------------------ vmesnik lastnika (kartica »Lina dela nalogo«) */
+
+export type StanjeZaslonaLastnik = { vklopljen: boolean; stevilka: number | null; vrsta: VrstaZaslona | null; naVoljo: boolean };
+export type UkazZaslona = "ozadje" | "ogled" | "ustavi";
+
+const stanjeZaslona = (windows = jeWindows()): StanjeZaslonaLastnik => ({ vklopljen: !!stanje, stevilka: stanje?.stevilka ?? null, vrsta: stanje?.vrsta ?? null, naVoljo: !windows });
+
+export async function stanjeZaslonaLastnik(token: string | null, dir?: string): Promise<StanjeZaslonaLastnik> {
+  await requireOwner(token, resolveDataDir(dir));
+  return stanjeZaslona();
+}
+
+/** Klik lastnika v vmesniku je njegova potrditev (kot stikalo upravljanja); model uporablja orodji z »Dovoli enkrat«. */
+export async function ukazZaslonaLastnik(ukaz: unknown, token: string | null, dir?: string, odv?: OdvisnostiZaslona): Promise<StanjeZaslonaLastnik & { koda?: string }> {
+  const root = resolveDataDir(dir);
+  await requireOwner(token, root);
+  if (ukaz !== "ozadje" && ukaz !== "ogled" && ukaz !== "ustavi") throw new Error("Neveljaven ukaz.");
+  const windows = odv?.windows ?? jeWindows();
+  if (ukaz === "ustavi") {
+    ustaviZaslon(root, odv);
+    return stanjeZaslona(windows);
+  }
+  if (windows) return { ...stanjeZaslona(windows), koda: "windows" };
+  if (stanje && stanje.vrsta !== ukaz) return { ...stanjeZaslona(windows), koda: "druga-vrsta" }; // vklop bi tiho vrnil obstojeci zaslon
+  const izid = await vklopiZaslon(root, ukaz, odv);
+  return izid.ok ? stanjeZaslona(windows) : { ...stanjeZaslona(windows), koda: izid.koda };
 }

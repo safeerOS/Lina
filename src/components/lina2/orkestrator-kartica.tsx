@@ -9,6 +9,7 @@ import { deliRutine, odprtiDeli } from "@/lib/lina/openbot/routine-planner.ts";
 import { oblikujPredogledDejanja, ponujaTrajnoDovoljenje } from "@/lib/lina/openbot/standing-rules.ts";
 import { datumInUra } from "@/lib/lina/ui-videz.ts";
 import { Ikona } from "./domov.tsx";
+import { LininZaslon } from "./linin-zaslon.tsx";
 import { sl2, t2, type Beseda2 } from "./besedila.ts";
 import { oznakaOrodja } from "./oznake-orodij.ts";
 import { GumbIzbrisiSejo, ProjektBlok, ProjektKartica } from "./projekt-kartica.tsx";
@@ -164,6 +165,7 @@ export function OrkestratorKartica({
         <input type="checkbox" className="mt-0.5 h-4 w-4" checked={st.turbo} disabled={zaposlen} onChange={(e) => void ukaz({ vrsta: "turbo", vklop: e.target.checked })} />
         <span><strong>{t2("turboNaslov")}</strong> — <span className="text-[var(--color-moss)]">{t2("turboOpis")}</span></span>
       </label>
+      <LininZaslon />
       {st.vklopljen && !brezObrazca ? (
         <>
           <form

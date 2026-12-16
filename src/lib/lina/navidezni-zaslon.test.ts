@@ -392,3 +392,54 @@ describe("ECC pregled F1: ostanki po sesutju in napaka zapisa okolja", () => {
     assert.equal(okoljeLininegaZaslona(), null);
   });
 });
+
+describe("vmesnik lastnika: kartica »Lina dela nalogo«", () => {
+  it("samo lastnik; neveljaven ukaz zavrnjen; vklop in ustavitev prek ukaza", async () => {
+    const { setupOwner } = await import("./auth.server.ts");
+    const { stanjeZaslonaLastnik, ukazZaslonaLastnik } = await import("./navidezni-zaslon.server.ts");
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    const token = await setupOwner("geslo-test-1234", root);
+    await assert.rejects(stanjeZaslonaLastnik(null, root));
+    await assert.rejects(ukazZaslonaLastnik("ozadje", null, root, lazno().odv));
+    await assert.rejects(ukazZaslonaLastnik("rm -rf", token, root, lazno().odv), /Neveljaven ukaz/);
+    const l = lazno();
+    const vklop = await ukazZaslonaLastnik("ozadje", token, root, l.odv);
+    assert.deepEqual({ v: vklop.vklopljen, n: vklop.stevilka, r: vklop.vrsta }, { v: true, n: 48, r: "ozadje" });
+    assert.equal((await stanjeZaslonaLastnik(token, root)).vklopljen, true);
+    assert.equal((await ukazZaslonaLastnik("ustavi", token, root, l.odv)).vklopljen, false);
+    assert.equal(l.ustavljen(), 1);
+  });
+
+  it("vklop, ki ne uspe, vrne napako; besedila sl in en imata enake kljuce", async () => {
+    const { setupOwner } = await import("./auth.server.ts");
+    const { ukazZaslonaLastnik } = await import("./navidezni-zaslon.server.ts");
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    const token = await setupOwner("geslo-test-1234", root);
+    const izid = await ukazZaslonaLastnik("ogled", token, root, { ...lazno().odv, okolje: { HOME: "/dom" } }); // brez DISPLAY: ogled ni mogoc
+    assert.equal(izid.vklopljen, false);
+    assert.equal(izid.koda, "x11");
+    const b = readFileSync(new URL("../../components/lina2/besedila.ts", import.meta.url), "utf8");
+    for (const k of ["linZaslonNaslov", "linZaslonOpis", "linZaslonVklopljen", "linZaslonIzklopljen", "linZaslonOzadje", "linZaslonOgled", "linZaslonUstavi", "linZaslonNapaka", "linZaslonNiNaVoljo", "linZaslonVrstaOgled", "linZaslonVrstaOzadje", "linZaslonNapakaX11", "linZaslonNapakaNiXephyr", "linZaslonNapakaNiXvfb", "linZaslonNapakaDrugaVrsta"]) {
+      assert.equal((b.match(new RegExp(`${k}:`, "g")) ?? []).length, 2, `${k}: sl in en`);
+    }
+  });
+});
+
+describe("vmesnik lastnika: platforma, druga vrsta, kode napak", () => {
+  it("Windows: koda windows, zaslon se ne zazene; druga vrsta ne vrne tihega uspeha; manjkajoc program ima kodo", async () => {
+    const { setupOwner } = await import("./auth.server.ts");
+    const { ukazZaslonaLastnik } = await import("./navidezni-zaslon.server.ts");
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    const token = await setupOwner("geslo-test-1234", root);
+    const l = lazno();
+    const w = await ukazZaslonaLastnik("ozadje", token, root, { ...l.odv, windows: true });
+    assert.deepEqual({ koda: w.koda, naVoljo: w.naVoljo, zagoni: l.zagoni.length }, { koda: "windows", naVoljo: false, zagoni: 0 });
+    assert.equal((await ukazZaslonaLastnik("ozadje", token, root, { ...l.odv, windows: false })).vklopljen, true);
+    const druga = await ukazZaslonaLastnik("ogled", token, root, { ...l.odv, windows: false });
+    assert.equal(druga.koda, "druga-vrsta");
+    assert.equal(l.zagoni.length, 1, "drugega zaslona ni zagnal");
+    await ukazZaslonaLastnik("ustavi", token, root, l.odv);
+    const brez = await ukazZaslonaLastnik("ozadje", token, root, { ...l.odv, najdi: () => null, windows: false });
+    assert.equal(brez.koda, "ni-xvfb");
+  });
+});

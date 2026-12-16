@@ -2939,6 +2939,23 @@ export const nastaviUpravljanjeStikaloFn = createServerFn({ method: "POST" })
     return nastaviUpravljanjeLastnik(data?.vklop, await sessionToken());
   });
 
+// --- F1 (16. 12. 2026): Linin lastni zaslon (kartica »Lina dela nalogo«), samo lastnik.
+export const linZaslonStanjeFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { stanjeZaslonaLastnik } = await import("./navidezni-zaslon.server.ts");
+  return stanjeZaslonaLastnik(await sessionToken());
+});
+
+export const linZaslonUkazFn = createServerFn({ method: "POST" })
+  .validator((data: { ukaz?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { ukazZaslonaLastnik } = await import("./navidezni-zaslon.server.ts");
+    return ukazZaslonaLastnik(data?.ukaz, await sessionToken());
+  });
+
 // ---- Svetovalec lokalnega modela (claude, agy, grok), samo lastnik --------------------------------------------------------
 
 export const svetovalecFn = createServerFn({ method: "GET" }).handler(async () => {
