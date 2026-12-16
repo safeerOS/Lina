@@ -506,14 +506,15 @@ export async function zagotoviOpenLine(
         // 16. 12. 2026: glas za klice s telefona (brez glasu OpenLine klica ne prevzame, telefon se oglasi sam)
         const glasZaKlic = o.glasZaKlic;
         if (glasZaKlic) {
+          const tekoci = otrok; // `otrok` se ob uspehu postavi na null (catch ga ne sme ustaviti); pisanje rabi proces
           const ustaviGlas = spremljajGlas({
             pisi: (v) => {
-              if (otrok?.stdin?.writable) otrok.stdin.write(v);
+              if (tekoci.stdin?.writable) tekoci.stdin.write(v);
             },
             preveri: () => glasZaKlic(root),
             ms: o.glasMs ?? 30_000,
           });
-          otrok.once("exit", ustaviGlas);
+          tekoci.once("exit", ustaviGlas);
         }
 
         // Dogodek 'exit' pride sele v naslednjih krogih zanke dogodkov: otrok, ki umre med zapisom, je lahko se »ziv«

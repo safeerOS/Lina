@@ -249,7 +249,7 @@ describe("openline-zagon.server in openline-start.mjs", () => {
       otrok.stdin!.write = ((kos: unknown, ...ostalo: unknown[]) => {
         vrstice.push(String(kos));
         return (pisi as (...a: unknown[]) => boolean)(kos, ...ostalo);
-      }) as typeof otrok.stdin.write;
+      }) as NonNullable<typeof otrok.stdin>["write"];
       return otrok;
     };
     try {
