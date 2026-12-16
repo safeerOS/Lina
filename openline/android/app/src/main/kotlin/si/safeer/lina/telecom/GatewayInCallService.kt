@@ -212,6 +212,7 @@ class GatewayInCallService : InCallService() {
                 GatewayRuntime.emitCallRemoved(callId, call)
             }
             // samostojni klic: pocisti prehod in zapisi zapis klica
+            GatewayRuntime.potKlica.pozabi(callId)
             if (lokalniKlici.remove(callId)) LokalniKrmilnik(this).emitCallRemoved(callId, call)
             LinaCallGate.clear(callId)
             UtisanMikrofon.uskladiPoOdstranitvi(this, bilaLina = linaOwned || linaAnnounced)
@@ -357,6 +358,7 @@ class GatewayInCallService : InCallService() {
                             return@post
                         }
                     } else { preklicPredgretja(callId); null } // pot ni samostojna (racunalnik): predgreta seja ni potrebna
+                    GatewayRuntime.potKlica.zapomni(callId, lokalno = pot == si.safeer.lina.protocol.PotPrevzema.SAMOSTOJNO)
                     LinaCallGate.announce(callId)
                     // Lastnik 22. 11. in 4. 12. 2026: mikrofon telefona je pri Lininem klicu izklopljen v OBEH poteh (samostojno in racunalnik);
                     // vklopljen je le, ko uporabnik klic sprejme ali prevzame sam. Izklop: lina_zvok/utisaj_mikrofon = false.

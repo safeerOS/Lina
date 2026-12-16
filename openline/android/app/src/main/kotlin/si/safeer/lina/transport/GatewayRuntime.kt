@@ -138,8 +138,10 @@ object GatewayRuntime : si.safeer.lina.telecom.CallEventSink {
     /**
      * Klic in njegov zvok gresta racunalniku: povezan IN ni javil, da je brez glasu (enako kot potPrevzema). En vir za prevzem,
      * predgretje in pot zvoka, da telefon ne prevzame sam, zvok pa poslje racunalniku (tisina).
-     * shortcut: vrednost se prebere ob vsakem koraku; ce se glas spremeni sredi klica, se pot zvoka lahko razlikuje - izbrano pot podaj naprej, ce se to pokaze.
      */
+    /** Pot zvoka po klicu, odlocena ob prevzemu (GatewayInCallService); CallAudioBridge je ne racuna znova. */
+    val potKlica = si.safeer.lina.protocol.PotKlica()
+
     fun racunalnikPrevzame(): Boolean = synchronized(lock) { connected && glasRacunalnika != false }
 
     /** Obvestilo povezave. Klic takoj z dejanskim stanjem, nato ob vsaki spremembi. */

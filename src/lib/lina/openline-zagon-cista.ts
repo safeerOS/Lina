@@ -304,11 +304,10 @@ export function vrsticaGlasu(glas: boolean): string {
 }
 
 /**
- * Takoj in nato vsakih `ms` preveri glas; OpenLine dobi prvo stanje in vsako spremembo. Napaka preverbe = brez glasu (telefon se
+ * Takoj in nato vsakih `ms` preveri glas in ga javi OpenLine (vsakic, ne samo spremembe). Napaka preverbe = brez glasu (telefon se
  * raje oglasi sam, kot da klic dobi samo opravicilo). Vrne ustavitev.
  */
 export function spremljajGlas(o: { pisi: (vrstica: string) => void; preveri: () => Promise<boolean>; ms: number }): () => void {
-  let zadnje: boolean | undefined;
   let ustavljeno = false;
   let tece = false;
   const enkrat = async () => {
@@ -316,10 +315,8 @@ export function spremljajGlas(o: { pisi: (vrstica: string) => void; preveri: () 
     tece = true;
     try {
       const glas = await o.preveri().catch(() => false);
-      if (!ustavljeno && glas !== zadnje) {
-        zadnje = glas;
-        o.pisi(vrsticaGlasu(glas));
-      }
+      // vsak krog znova: izgubljena vrstica ali ponovno zagnan OpenLine se popravi sam (napravam OpenLine javi samo spremembo)
+      if (!ustavljeno) o.pisi(vrsticaGlasu(glas));
     } finally {
       tece = false;
     }
