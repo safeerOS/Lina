@@ -1,7 +1,7 @@
 {
   "opis": "NALOGA-76: odtis datotek Linine zaveze (sprememba = izdaja po lastnikovem da)",
   "datoteke": {
-    "scripts/lina-kernel.py": "996e32e5388e75071ca22ac2e9c08c7e90659161e4b3fdde8eeecfa7edcfb56d",
+    "scripts/lina-kernel.py": "3b5dffba6c623928cacd0cf52ee097747961c0ef86b45f20a82d7c013025f0b7",
     "src/lib/lina/git-varno.ts": "893262f5cbe275055695d53295acaae193c584aa68e27447fba3662458af48ad",
     "src/lib/lina/kalibracija-skilov.ts": "a5a20f9bc082625d6ea5e4c1d59e21c7ac08102c3de7c8a3d15dfe88baa56464",
     "src/lib/lina/rdeca-ekipa-zaveza.test.ts": "cde19bad279ea109c4b758bc8b96ace5abf8da1ebbdd0ddfc41834a25caa97c7",

@@ -662,5 +662,68 @@ class ZetonPravice(unittest.TestCase):
         self.assertEqual(self.datoteka.read_text(), drugi)
 
 
+class AdbAbsolutnaPot(unittest.TestCase):
+    """Suricode 16. 12. (main 8aa3c03c): adb se je zagnal po imenu (iskanje po PATH), ne po absolutni poti."""
+
+    def setUp(self) -> None:
+        import importlib.util
+        from unittest import mock
+
+        self.mock = mock
+        spec = importlib.util.spec_from_file_location("lina_kernel_adb", SKRIPTA)
+        self.modul = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.modul)
+        self.baza = Path(tempfile.mkdtemp(prefix="lina-adb-py-")).resolve()
+        self.adb = self.baza / "bin" / "adb"
+        self.adb.parent.mkdir()
+        self.adb.write_text("#!/bin/sh\n")
+        self.adb.chmod(0o755)
+        self.klici: list[list[str]] = []
+
+        def lazni_run(argv, **kw):
+            self.klici.append(list(argv))
+            return subprocess.CompletedProcess(argv, 0, "List of devices attached\n", "")
+
+        self.run = mock.patch.object(self.modul.subprocess, "run", side_effect=lazni_run)
+        self.run.start()
+        self.h = self.modul.KernelHandler.__new__(self.modul.KernelHandler)
+        self.h.adb_pot = str(self.adb)
+        self.h.dovoli_izvajanje = False
+        self.h._poslji_json = lambda *a, **k: None
+        self.h._zavrni = lambda *a, **k: None
+
+    def tearDown(self) -> None:
+        self.run.stop()
+        shutil.rmtree(self.baza, ignore_errors=True)
+
+    def test_najdi_adb_vrne_absolutno_pot(self) -> None:
+        with self.mock.patch.dict(os.environ, {"PATH": str(self.adb.parent)}):
+            self.assertEqual(self.modul.najdi_adb(), str(self.adb))
+        with self.mock.patch.dict(os.environ, {"PATH": str(self.baza / "prazno")}):
+            self.assertEqual(self.modul.najdi_adb(), "")
+        # povezava (SDK: /usr/bin/adb -> platform-tools/adb) ostane povezava: ovojnica se lahko zanasa na ime
+        povezave = self.baza / "povezave"
+        povezave.mkdir()
+        (povezave / "adb").symlink_to(self.adb)
+        with self.mock.patch.dict(os.environ, {"PATH": str(povezave)}):
+            self.assertEqual(self.modul.najdi_adb(), str(povezave / "adb"))
+
+    def test_stanje_zazene_adb_po_absolutni_poti(self) -> None:
+        self.h._obdelaj_stanje(z_adb=True)
+        self.assertEqual([k[0] for k in self.klici], [str(self.adb)])
+
+    def test_ukaz_adb_po_absolutni_poti(self) -> None:
+        self.h._preberi_json_telo = lambda: {"ukaz": ["devices"]}
+        self.h._obdelaj_adb()
+        self.assertEqual([k[0] for k in self.klici], [str(self.adb)])
+
+    def test_brez_adb_ni_klica(self) -> None:
+        self.h.adb_pot = ""
+        self.h._preberi_json_telo = lambda: {"ukaz": ["devices"]}
+        self.h._obdelaj_stanje(z_adb=True)
+        self.h._obdelaj_adb()
+        self.assertEqual(self.klici, [])
+
+
 if __name__ == "__main__":
     unittest.main()

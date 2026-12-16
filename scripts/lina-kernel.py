@@ -461,7 +461,7 @@ def _ob_ustavitvi(*_: Any) -> None:
 class KernelHandler(BaseHTTPRequestHandler):
     strežnik_žeton: str = ""
     dovoli_izvajanje: bool = False
-    adb_pot: str = "/usr/bin/adb"
+    adb_pot: str = ""  # absolutna pot, najdena enkrat ob zagonu (najdi_adb); prazno = adb ni namescen
     podatki: Path | None = None
     dovoljene_mape: list[Path] = []
 
@@ -552,11 +552,12 @@ class KernelHandler(BaseHTTPRequestHandler):
 
     def _obdelaj_stanje(self, z_adb: bool = False) -> None:
         """Vrne stanje strežnika, sistemske podatke in povezane ADB naprave."""
-        adb_obstaja = shutil.which("adb") is not None
+        adb_obstaja = bool(self.adb_pot)
         naprave: list[dict[str, str]] = []
         if adb_obstaja and z_adb:
             try:
-                res = subprocess.run(["adb", "devices", "-l"], capture_output=True, text=True, timeout=3)
+                res = subprocess.run([self.adb_pot, "devices", "-l"], capture_output=True, text=True, timeout=3,
+                                     env=okolje_otroka(), stdin=subprocess.DEVNULL)
                 if res.returncode == 0:
                     for vrstica in res.stdout.strip().splitlines()[1:]:
                         if vrstica.strip() and not vrstica.startswith("*"):
@@ -791,7 +792,10 @@ class KernelHandler(BaseHTTPRequestHandler):
         if naprava is not None and (not isinstance(naprava, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,100}", naprava)):
             self._poslji_json(HTTPStatus.BAD_REQUEST, {"uspeh": False, "napaka": "Neveljavna serijska stevilka naprave."})
             return
-        adb_cmd = ["adb"]
+        if not self.adb_pot:
+            self._poslji_json(HTTPStatus.SERVICE_UNAVAILABLE, {"uspeh": False, "napaka": "ADB ni namescen."})
+            return
+        adb_cmd = [self.adb_pot]
         if naprava:
             adb_cmd.extend(["-s", naprava])
 
@@ -826,6 +830,13 @@ class KernelHandler(BaseHTTPRequestHandler):
             self._poslji_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"uspeh": False, "napaka": f"Napaka pri ADB: {e}"})
 
 
+def najdi_adb() -> str:
+    """Suricode 16. 12.: adb se zazene po absolutni poti, najdeni enkrat ob zagonu (ne po imenu ob vsakem klicu)."""
+    pot = shutil.which("adb")
+    # abspath, ne realpath: povezava ostane (ovojnica SDK se lahko zanasa na ime ali mapo argv[0])
+    return os.path.abspath(pot) if pot and os.path.isabs(pot) else ""
+
+
 def zazeni_streznik(gostitelj: str = PRIVZETI_HOST, vrata: int = PRIVZETA_VRATA, zeton: str | None = None, dovoli_izvajanje: bool = False,
                     podatki: str | None = None, dovoljene_mape: list[str] | None = None) -> None:
     # naloga 40: samo 127.0.0.1 (»localhost« lahko razresi tudi drugam)
@@ -840,6 +851,7 @@ def zazeni_streznik(gostitelj: str = PRIVZETI_HOST, vrata: int = PRIVZETA_VRATA,
     KernelHandler.dovoli_izvajanje = dovoli_izvajanje
     KernelHandler.podatki = Path(podatki).resolve() if podatki else None
     KernelHandler.dovoljene_mape = [Path(m).resolve() for m in (dovoljene_mape or []) if os.path.isabs(m)]
+    KernelHandler.adb_pot = najdi_adb()
 
     stars = os.getppid()
     signal.signal(signal.SIGTERM, _ob_ustavitvi)
