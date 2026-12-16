@@ -373,3 +373,28 @@ describe("ZbiralnikIzpisa", () => {
     assert.equal(z.odtis(), ODTIS_DVOPICJA_MALI);
   });
 });
+
+describe("glas Line za OpenLine (16. 12. 2026)", () => {
+  it("vrstica stdin in spremljanje: prvo stanje, samo spremembe, napaka preverbe = brez glasu, ustavitev", async () => {
+    const { vrsticaGlasu, spremljajGlas } = await import("./openline-zagon-cista.ts");
+    assert.equal(vrsticaGlasu(true), '{"tip":"glas","glas":true}\n');
+    const zapisi: string[] = [];
+    const odgovori: Array<boolean | Error> = [true, true, false, new Error("x"), true];
+    let i = 0;
+    const ustavi = spremljajGlas({
+      pisi: (v) => void zapisi.push(v),
+      preveri: async () => {
+        const o = odgovori[Math.min(i++, odgovori.length - 1)]!;
+        if (o instanceof Error) throw o;
+        return o;
+      },
+      ms: 5,
+    });
+    await new Promise((r) => setTimeout(r, 80));
+    ustavi();
+    const n = zapisi.length;
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(zapisi.length, n, "po ustavitvi nic vec");
+    assert.deepEqual(zapisi.slice(0, 3), [vrsticaGlasu(true), vrsticaGlasu(false), vrsticaGlasu(true)]);
+  });
+});

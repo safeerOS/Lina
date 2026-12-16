@@ -51,4 +51,14 @@ class GatewayProtocolTest {
         assertEquals(GatewayCallState.DISCONNECTED, CallStateMapper.fromAndroidState(7))
         assertEquals(GatewayCallState.UNKNOWN, CallStateMapper.fromAndroidState(999))
     }
+
+    @Test
+    fun linaGlasSporociloInPokvarjenVhod() {
+        // 16. 12. 2026: racunalnik javi, ali ima glas za klice s telefona; vse drugo (tudi ukaz) ni to sporocilo
+        kotlin.test.assertEquals(true, LinaGlasSporocilo.razberi("""{"type":"lina.glas","glas":true}"""))
+        kotlin.test.assertEquals(false, LinaGlasSporocilo.razberi("""{"type":"lina.glas","glas":false}"""))
+        for (s in listOf("{", "", "[]", """{"type":"lina.glas"}""", """{"type":"lina.glas","glas":"true"}""", """{"type":"command","glas":true}""", """{"glas":true}""")) {
+            kotlin.test.assertNull(LinaGlasSporocilo.razberi(s), s)
+        }
+    }
 }

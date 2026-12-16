@@ -20,6 +20,16 @@ class GatewayInCallServiceAppTest {
     }
 
     @Test
+    fun `racunalnik brez glasu ne dobi klica - telefon se oglasi sam ali zvoni uporabniku`() {
+        // 16. 12. 2026: prej je povezan racunalnik brez glasu (brez Vertexa) klic dvignil in predvajal samo opravicilo
+        assertEquals(PotPrevzema.SAMOSTOJNO, SamostojnaPripravljenost.potPrevzema(racunalnik = true, samostojnaPripravljena = true, potLive = true, glasRacunalnika = false))
+        assertEquals(PotPrevzema.NI, SamostojnaPripravljenost.potPrevzema(racunalnik = true, samostojnaPripravljena = false, potLive = true, glasRacunalnika = false))
+        // racunalnik z glasom ali stara Lina, ki glasu ne javi (null): kot doslej
+        assertEquals(PotPrevzema.RACUNALNIK, SamostojnaPripravljenost.potPrevzema(racunalnik = true, samostojnaPripravljena = true, potLive = true, glasRacunalnika = true))
+        assertEquals(PotPrevzema.RACUNALNIK, SamostojnaPripravljenost.potPrevzema(racunalnik = true, samostojnaPripravljena = false, potLive = false, glasRacunalnika = null))
+    }
+
+    @Test
     fun `zapis neprevzetega klica med premorom modela pove resnico, ne »samostojni nacin ni pripravljen«`() {
         val ni = si.safeer.lina.protocol.RingTimeoutGate.NI_POTI
         val nedosegljiv = "model nedosegljiv"
