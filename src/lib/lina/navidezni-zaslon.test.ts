@@ -1,0 +1,324 @@
+/**
+ * F1 Linin navidezni zaslon (lastnik 16. 12. 2026: »lina dobi svoj virtualni zaslon tako omogocimo da ne moti uporabnika in uporabnik
+ * lahko spremlja njen virtualni zaslon ... na drugem zaslonu poveznao z hdmi ...«). Xephyr = okno, ki je Linin zaslon (ogled);
+ * Xvfb = brez ogleda. Samo lokalno (-nolisten tcp), s piskotkom (-auth, 600), ustavitev po PID. NACRT-LINA-FREEFALL-NAVIDEZNI-ZASLON.md.
+ */
+import assert from "node:assert/strict";
+import { mkdtemp, stat } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, describe, it } from "node:test";
+import {
+  argumentiZaslona,
+  okoljeLininegaZaslona,
+  prostaStevilka,
+  ustaviZaslon,
+  vklopiZaslon,
+  zOkoljemLininegaZaslona,
+  type OdvisnostiZaslona,
+} from "./navidezni-zaslon.server.ts";
+
+afterEach(() => void ustaviZaslon());
+
+function lazno(o: { prezgodajKonec?: boolean; pripravljen?: boolean } = {}) {
+  const zagoni: { program: string; args: string[]; env: NodeJS.ProcessEnv }[] = [];
+  const xauth: { auth: string; stevilka: number; piskotek: string }[] = [];
+  let ustavljen = 0;
+  const odv: OdvisnostiZaslona = {
+    zaseden: (n) => n === 47,
+    najdi: (ime) => `/usr/bin/${ime}`,
+    xauth: async (auth, stevilka, piskotek) => void xauth.push({ auth, stevilka, piskotek }),
+    zazeni: (program, args, env) => {
+      zagoni.push({ program, args, env });
+      return { pid: 4242, ustavi: () => void ustavljen++, konec: o.prezgodajKonec ? Promise.resolve() : new Promise<void>(() => {}) };
+    },
+    pripravljen: async () => o.pripravljen ?? true,
+    okolje: { DISPLAY: ":0", XAUTHORITY: "/dom/.Xauthority", HOME: "/dom", SKRIVNI_KLJUC: "x", PATH: "/usr/bin" },
+  };
+  return { odv, zagoni, xauth, ustavljen: () => ustavljen };
+}
+
+describe("argumentiZaslona", () => {
+  it("Xvfb (ozadje): samo lokalno, s piskotkom, prava velikost", () => {
+    const { program, args } = argumentiZaslona("ozadje", 48, "/p/zaslon.auth");
+    assert.equal(program, "Xvfb");
+    assert.equal(args[0], ":48");
+    assert.equal(args[args.indexOf("-nolisten") + 1], "tcp");
+    assert.equal(args[args.indexOf("-auth") + 1], "/p/zaslon.auth");
+    assert.ok(args.includes("1920x1080x24"));
+    assert.ok(!args.includes("-listen"));
+  });
+  it("Xephyr (ogled): okno z naslovom, samo lokalno, s piskotkom, brez zajema tipkovnice gostitelja", () => {
+    const { program, args } = argumentiZaslona("ogled", 48, "/p/zaslon.auth");
+    assert.equal(program, "Xephyr");
+    assert.equal(args[0], ":48");
+    assert.equal(args[args.indexOf("-nolisten") + 1], "tcp");
+    assert.equal(args[args.indexOf("-auth") + 1], "/p/zaslon.auth");
+    assert.equal(args[args.indexOf("-screen") + 1], "1920x1080");
+    assert.ok(args.includes("-no-host-grab"));
+    assert.equal(args[args.indexOf("-title") + 1], "Linin zaslon");
+  });
+});
+
+describe("prostaStevilka", () => {
+  it("preskoci zasedene, vrne null, ko ni proste", () => {
+    assert.equal(prostaStevilka((n) => n < 50), 50);
+    assert.equal(prostaStevilka(() => true), null);
+  });
+});
+
+describe("vklopiZaslon / ustaviZaslon", () => {
+  it("zazene zaslon s piskotkom (600) in ozkim okoljem; orodja dobijo DISPLAY Lininega zaslona; ustavitev pocisti", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    const l = lazno();
+    const r = await vklopiZaslon(root, "ogled", l.odv);
+    assert.deepEqual(r, { ok: true, stevilka: 48, vrsta: "ogled" });
+    assert.equal(l.zagoni.length, 1);
+    assert.equal(l.zagoni[0].program, "/usr/bin/Xephyr");
+    const auth = l.zagoni[0].args[l.zagoni[0].args.indexOf("-auth") + 1];
+    assert.ok(auth.startsWith(root), auth);
+    assert.equal((await stat(auth)).mode & 0o777, 0o600);
+    assert.match(l.xauth[0].piskotek, /^[0-9a-f]{32}$/);
+    assert.equal(l.xauth[0].stevilka, 48);
+    // Xephyr potrebuje gostiteljev zaslon, a ne kljucev iz okolja Line
+    assert.equal(l.zagoni[0].env.DISPLAY, ":0");
+    assert.equal(l.zagoni[0].env.SKRIVNI_KLJUC, undefined);
+    assert.deepEqual(okoljeLininegaZaslona(), { DISPLAY: ":48", XAUTHORITY: auth });
+    const e = zOkoljemLininegaZaslona({ DISPLAY: ":0", XAUTHORITY: "/dom/.Xauthority", HOME: "/dom" });
+    assert.equal(e.DISPLAY, ":48");
+    assert.equal(e.XAUTHORITY, auth);
+    assert.equal(e.HOME, "/dom");
+    const r2 = await vklopiZaslon(root, "ogled", l.odv);
+    assert.equal(r2.ok, true);
+    assert.equal(l.zagoni.length, 1, "drugi vklop ne zazene drugega zaslona");
+    assert.equal(ustaviZaslon(), true);
+    assert.equal(l.ustavljen(), 1);
+    assert.equal(okoljeLininegaZaslona(), null);
+    assert.equal(existsSync(auth), false, "piskotek se po ustavitvi izbrise");
+    assert.equal(zOkoljemLininegaZaslona({ DISPLAY: ":0" }).DISPLAY, ":0", "brez Lininega zaslona ostane uporabnikov");
+  });
+
+  it("Xvfb (ozadje) ne dobi gostiteljevega DISPLAY", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    const l = lazno();
+    await vklopiZaslon(root, "ozadje", l.odv);
+    assert.equal(l.zagoni[0].program, "/usr/bin/Xvfb");
+    assert.equal(l.zagoni[0].env.DISPLAY, undefined);
+  });
+
+  it("ogled brez gostiteljevega zaslona: napaka brez zagona", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    const l = lazno();
+    l.odv.okolje = { HOME: "/dom" };
+    const r = await vklopiZaslon(root, "ogled", l.odv);
+    assert.equal(r.ok, false);
+    assert.equal(l.zagoni.length, 0);
+  });
+
+  it("zaslon se ne pripravi ali se takoj konca: napaka, proces ustavljen, stanje prazno", async () => {
+    for (const o of [{ pripravljen: false }, { prezgodajKonec: true, pripravljen: false }]) {
+      const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+      const l = lazno(o);
+      const r = await vklopiZaslon(root, "ozadje", l.odv);
+      assert.equal(r.ok, false, JSON.stringify(o));
+      assert.equal(okoljeLininegaZaslona(), null);
+      assert.equal(l.ustavljen(), 1, "proces, ki se ni pripravil, se ustavi");
+    }
+  });
+
+  it("brez programa (Xephyr ni namescen): napaka z navodilom", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    const l = lazno();
+    l.odv.najdi = () => null;
+    const r = await vklopiZaslon(root, "ogled", l.odv);
+    assert.equal(r.ok, false);
+    assert.match(r.ok ? "" : r.napaka, /xserver-xephyr/);
+  });
+});
+
+describe("orodja za okna delajo na Lininem zaslonu", () => {
+  it("ko je Linin zaslon vklopljen, xdotool/xprop dobijo njen DISPLAY in XAUTHORITY; brez njega uporabnikovega", async () => {
+    const { orodjaUpravljanja } = await import("./upravljanje-zaslona.server.ts");
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    const okolja: NodeJS.ProcessEnv[] = [];
+    const t = orodjaUpravljanja(root, {
+      izvedi: async (_p, _a, op) => (okolja.push(op?.env ?? {}), Promise.reject(new Error("lazno"))),
+      najdi: (ime) => `/usr/bin/${ime}`,
+      okolje: { DISPLAY: ":0", XAUTHORITY: "/dom/.Xauthority", HOME: "/dom" },
+      windows: false,
+      zagonProcesa: async () => "1",
+      skripta: "/lazno/lina-atspi.py",
+    });
+    const okno = t.find((o) => o.definicija.ime === "okno_v_ospredju_racunalnika")!;
+    const k = { nalogaId: "n-zaslon", signal: AbortSignal.timeout(5000), potrjeno: false };
+    await okno.izvedi({ namen: "katero okno" }, k);
+    assert.ok(okolja.length > 0);
+    assert.ok(okolja.every((e) => e.DISPLAY === ":0"), JSON.stringify(okolja));
+    okolja.length = 0;
+    const l = lazno();
+    await vklopiZaslon(root, "ozadje", l.odv);
+    const auth = okoljeLininegaZaslona()!.XAUTHORITY;
+    await okno.izvedi({ namen: "katero okno" }, k);
+    assert.ok(okolja.length > 0);
+    assert.ok(okolja.every((e) => e.DISPLAY === ":48" && e.XAUTHORITY === auth), JSON.stringify(okolja));
+  });
+});
+
+describe("ECC 16. 12.: dirke, pripravljenost, piskotek, ostanki, okolje", () => {
+  it("socasen vklop zazene en sam zaslon", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    const l = lazno();
+    const [a, b] = await Promise.all([vklopiZaslon(root, "ozadje", l.odv), vklopiZaslon(root, "ozadje", l.odv)]);
+    assert.equal(a.ok && b.ok, true);
+    assert.equal(l.zagoni.length, 1);
+  });
+
+  it("ustavitev med vklopom: zaslon se ustavi, stanje ostane prazno", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    const l = lazno();
+    let sprosti!: (v: boolean) => void;
+    l.odv.pripravljen = () => new Promise((r) => (sprosti = r));
+    const p = vklopiZaslon(root, "ozadje", l.odv);
+    while (!sprosti) await new Promise((r) => setTimeout(r, 1));
+    assert.equal(ustaviZaslon(), true, "vklop v teku se steje kot vklopljen");
+    assert.equal(l.ustavljen(), 1, "proces se ustavi takoj, ne sele po pripravljenosti (ECC 2. krog)");
+    sprosti(true);
+    const r = await p;
+    assert.equal(r.ok, false);
+    assert.equal(okoljeLininegaZaslona(), null);
+    assert.equal(l.ustavljen(), 1);
+  });
+
+  it("pripravljenost se preveri za NAS proces (pid), ne za tuj vticnik z isto stevilko", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    const l = lazno();
+    const pidi: number[] = [];
+    l.odv.pripravljen = async (_n, pid) => (pidi.push(pid), true);
+    await vklopiZaslon(root, "ozadje", l.odv);
+    assert.deepEqual(pidi, [4242]);
+  });
+
+  it("piskotek gre xauth prek stdin, ne v argumentih (privzetXauth)", async () => {
+    const { argumentiXauth } = await import("./navidezni-zaslon.server.ts");
+    const { args, vhod } = argumentiXauth("/p/a.auth", 48, "ab".repeat(16));
+    assert.ok(!args.join(" ").includes("ab".repeat(16)), args.join(" "));
+    assert.deepEqual(args, ["-f", "/p/a.auth", "source", "-"]);
+    assert.equal(vhod, `add :48 . ${"ab".repeat(16)}\n`);
+  });
+
+  it("neuspel xauth: napaka (ne izjema), brez datotek piskotka", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    const l = lazno();
+    l.odv.xauth = async () => { throw new Error("x"); };
+    const r = await vklopiZaslon(root, "ozadje", l.odv);
+    assert.equal(r.ok, false);
+    assert.equal(l.zagoni.length, 0);
+    assert.equal(existsSync(path.join(root, "linin-zaslon.auth")), false);
+  });
+
+  it("obstojeca datoteka piskotka (644 ali povezava) se zamenja z novo 600", async () => {
+    const { writeFile: wf, symlink } = await import("node:fs/promises");
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    await wf(path.join(root, "drugo.txt"), "ne prepisi", { mode: 0o644 });
+    await symlink(path.join(root, "drugo.txt"), path.join(root, "linin-zaslon.auth"));
+    const l = lazno();
+    const r = await vklopiZaslon(root, "ozadje", l.odv);
+    assert.equal(r.ok, true);
+    const { readFile, lstat } = await import("node:fs/promises");
+    assert.equal(await readFile(path.join(root, "drugo.txt"), "utf8"), "ne prepisi");
+    const st = await lstat(path.join(root, "linin-zaslon.auth"));
+    assert.equal(st.isSymbolicLink(), false);
+    assert.equal(st.mode & 0o777, 0o600);
+  });
+
+  it("nemapa podatkov: napaka, ne izjema", async () => {
+    const l = lazno();
+    const r = await vklopiZaslon(path.join(tmpdir(), "lina-ne-obstaja-" + Date.now(), "x"), "ozadje", l.odv);
+    assert.equal(r.ok, false);
+  });
+
+  it("uporabnik zapre okno (proces se konca): stanje se pocisti", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    const l = lazno();
+    let konec!: () => void;
+    l.odv.zazeni = (program, args, env) => (l.zagoni.push({ program, args, env }), { pid: 4242, ustavi: () => {}, konec: new Promise<void>((r) => (konec = r)) });
+    await vklopiZaslon(root, "ogled", l.odv);
+    assert.ok(okoljeLininegaZaslona());
+    konec();
+    await new Promise((r) => setTimeout(r, 5));
+    assert.equal(okoljeLininegaZaslona(), null);
+  });
+
+  it("star zaslon iz prejsnjega zagona Line (pidfile) se ustavi pred novim", async () => {
+    const { writeFile: wf } = await import("node:fs/promises");
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    await wf(path.join(root, "linin-zaslon.pid"), "777 55501\n");
+    const l = lazno();
+    const koncani: [number, string][] = [];
+    l.odv.koncajStari = (pid, zagon) => void koncani.push([pid, zagon]);
+    l.odv.zagonProcesa = (pid) => (pid === 4242 ? "99901" : null);
+    await vklopiZaslon(root, "ozadje", l.odv);
+    assert.deepEqual(koncani, [[777, "55501"]], "stari se ustavi samo z ujemajocim casom zagona (ne ponovno dodeljen pid)");
+    const { readFile } = await import("node:fs/promises");
+    assert.equal((await readFile(path.join(root, "linin-zaslon.pid"), "utf8")).trim(), "4242 99901");
+    ustaviZaslon();
+    assert.equal(existsSync(path.join(root, "linin-zaslon.pid")), false);
+  });
+
+  it("z Lininim zaslonom otrok ne dobi vodil in Waylanda uporabnikove seje", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    const l = lazno();
+    await vklopiZaslon(root, "ozadje", l.odv);
+    const e = zOkoljemLininegaZaslona({
+      DISPLAY: ":0", WAYLAND_DISPLAY: "wayland-0", DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1/bus",
+      AT_SPI_BUS_ADDRESS: "unix:path=/x", XDG_SESSION_TYPE: "wayland", HOME: "/dom",
+    });
+    assert.equal(e.WAYLAND_DISPLAY, undefined);
+    assert.equal(e.DBUS_SESSION_BUS_ADDRESS, undefined);
+    assert.equal(e.AT_SPI_BUS_ADDRESS, undefined);
+    assert.equal(e.XDG_SESSION_TYPE, "x11");
+    assert.equal(l.zagoni[0].env.XAUTHORITY, undefined, "Xvfb ne dobi uporabnikovega piskotka");
+  });
+});
+
+describe("ECC 16. 12. (2. krog)", () => {
+  it("vklop takoj po ustavitvi med vklopom uspe", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    const l = lazno();
+    let sprosti!: (v: boolean) => void;
+    l.odv.pripravljen = () => new Promise((r) => (sprosti = r));
+    const p = vklopiZaslon(root, "ozadje", l.odv);
+    while (!sprosti) await new Promise((r) => setTimeout(r, 1));
+    ustaviZaslon();
+    l.odv.pripravljen = async () => true;
+    const p2 = vklopiZaslon(root, "ozadje", l.odv);
+    sprosti(true);
+    assert.equal((await p).ok, false);
+    assert.equal((await p2).ok, true);
+    assert.ok(okoljeLininegaZaslona());
+  });
+
+  it("ustavitev Line s signalom ustavi zaslon (poslusalci samo, ko je zaslon vklopljen)", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    const pred = ["SIGTERM", "SIGINT", "SIGHUP"].map((s) => process.listenerCount(s));
+    const l = lazno();
+    await vklopiZaslon(root, "ozadje", l.odv);
+    assert.deepEqual(["SIGTERM", "SIGINT", "SIGHUP"].map((s) => process.listenerCount(s)), pred.map((n) => n + 1));
+    ustaviZaslon();
+    assert.deepEqual(["SIGTERM", "SIGINT", "SIGHUP"].map((s) => process.listenerCount(s)), pred);
+  });
+});
+
+describe("pidfile brez casa zagona", () => {
+  it("star zapis samo s pid ne ustavi nicesar (pid je morda ze tuj)", async () => {
+    const { writeFile: wf } = await import("node:fs/promises");
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    await wf(path.join(root, "linin-zaslon.pid"), "777\n");
+    const l = lazno();
+    const koncani: number[] = [];
+    l.odv.koncajStari = (pid) => void koncani.push(pid);
+    await vklopiZaslon(root, "ozadje", l.odv);
+    assert.deepEqual(koncani, []);
+  });
+});

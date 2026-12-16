@@ -14,6 +14,7 @@
  * - brez sudo in brez novih paketov: ce kaj manjka, orodje pove, kaj namestiti.
  * Besedilo iz drevesa je nezaupan podatek (ovije ga orkestrator). Komentarji brez sumnikov.
  */
+import { zOkoljemLininegaZaslona } from "./navidezni-zaslon.server.ts";
 import { constants, existsSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { lstat, open, readFile } from "node:fs/promises";
@@ -172,7 +173,7 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
   const python = () => program("python3");
   /** Otroci dobijo samo spremenljivke za zaslon in vodilo (brez kljucev in zetonov iz okolja Line) in stalen PATH. */
   const ozkoOkolje = (): NodeJS.ProcessEnv => {
-    const e = okolje();
+    const e = zOkoljemLininegaZaslona(okolje()); // F1 16. 12. 2026: ce ima Lina svoj zaslon, dela tam (uporabnikov :0 ostane nedotaknjen)
     const izid: NodeJS.ProcessEnv = { PATH: "/usr/bin:/bin" };
     for (const k of ["DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "AT_SPI_BUS_ADDRESS", "XDG_RUNTIME_DIR", "XDG_SESSION_TYPE", "WAYLAND_DISPLAY", "HOME", "LANG", "LC_ALL"]) if (e[k]) izid[k] = e[k];
     return izid;
