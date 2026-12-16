@@ -168,6 +168,7 @@ object RingTimeoutGate {
 
     const val NI_POMOCNIKA = "Lina klica ni prevzela: zvočni pomočnik v telefonu ni tekel. Odpri Lino, ko je telefon na Wi-Fi, da se pomočnik znova zažene."
     const val NI_POTI = "Lina klica ni prevzela: ni povezave z računalnikom in samostojni način ni pripravljen."
+    const val NI_GLASU_RACUNALNIKA = "Lina klica ni prevzela: računalnik je povezan, a Lina na njem nima glasu za klic, samostojni način pa ni pripravljen."
 }
 
 /** Naslov prehoda. Predpona wss:// ni dovolj: prazen, presledek ali odprt oklepaj sesuje OkHttp. */

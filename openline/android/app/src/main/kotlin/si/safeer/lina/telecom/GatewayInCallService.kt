@@ -337,7 +337,8 @@ class GatewayInCallService : InCallService() {
                 val racunalnik = GatewayRuntime.isConnected()
                 val samostojnaPripravljena = SamostojnaPripravljenost.jePripravljena(this)
                 val potLive = SamostojnaPripravljenost.glasovnaPot(this) != null
-                val pot = SamostojnaPripravljenost.potPrevzema(racunalnik, samostojnaPripravljena, potLive, GatewayRuntime.glasRacunalnika())
+                val glas = GatewayRuntime.glasRacunalnika()
+                val pot = SamostojnaPripravljenost.potPrevzema(racunalnik, samostojnaPripravljena, potLive, glas)
 
                 handler.post {
                     val still = CallRegistry.get(callId) ?: return@post
@@ -346,7 +347,7 @@ class GatewayInCallService : InCallService() {
                         preklicPredgretja(callId)
                         SamostojnaPripravljenost.razlogNeprevzema(
                             RingTimeoutGate.razlogNeprevzema(verdict, fresh, pot, zdaj), racunalnik, samostojnaPripravljena, potLive,
-                            getString(si.safeer.lina.R.string.call_not_taken_model_unavailable),
+                            getString(si.safeer.lina.R.string.call_not_taken_model_unavailable), glas,
                         )?.let { zapisiNeprevzet(callId, still, it) }
                         return@post
                     }
