@@ -42,5 +42,7 @@ class GatewayInCallServiceAppTest {
         // 16. 12. 2026: povezan racunalnik brez glasu ni »ni povezave z racunalnikom«
         assertEquals(si.safeer.lina.protocol.RingTimeoutGate.NI_GLASU_RACUNALNIKA, SamostojnaPripravljenost.razlogNeprevzema(ni, racunalnik = true, samostojnaPripravljena = false, potLive = false, modelNedosegljiv = nedosegljiv, glasRacunalnika = false))
         assertEquals(ni, SamostojnaPripravljenost.razlogNeprevzema(ni, racunalnik = false, samostojnaPripravljena = false, potLive = false, modelNedosegljiv = nedosegljiv, glasRacunalnika = null))
+        // samostojni nacin pripravljen, model ne tece, racunalnik brez glasu: vzrok je model
+        assertEquals(nedosegljiv, SamostojnaPripravljenost.razlogNeprevzema(ni, racunalnik = true, samostojnaPripravljena = true, potLive = false, modelNedosegljiv = nedosegljiv, glasRacunalnika = false))
     }
 }
