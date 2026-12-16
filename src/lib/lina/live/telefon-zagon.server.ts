@@ -35,12 +35,12 @@ export async function sprejemKlicaTelefona(root: string, sid: string, zdaj: () =
 
 /**
  * 16. 12. 2026: ali bi Lina klic s telefona zdaj res sprejela z glasom (OpenLine dobi to po stdin; brez glasu klica ne prevzame in
- * telefon se oglasi sam ali zvoni uporabniku, namesto da klicatelj slisi samo opravicilo). Ura in nacin prevzema tu nista: odlocita ob klicu.
+ * telefon se oglasi sam ali zvoni uporabniku, namesto da klicatelj slisi samo opravicilo). Linija, opozorilo, ura in nacin prevzema tu niso: odlocijo ob klicu.
  */
 export async function glasZaKlicTelefona(root: string): Promise<boolean> {
   const { glasTelefonaTece } = await import("../glas-telefon.server.ts");
-  if (!glasTelefonaTece() || !(await opozoriloPotrjeno(root))) return false;
-  if (!(await loadLine(root)).open) return false;
+  // Zaprta linija in nepotrjeno opozorilo sta lastnikovi odlocitvi (racunalnik klic zavrne kot doslej), ne manjkajoc glas.
+  if (!glasTelefonaTece()) return false;
   return (await import("../glas.server.ts")).glasNaVoljo(root);
 }
 
