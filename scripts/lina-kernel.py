@@ -426,16 +426,30 @@ def _beri_mojo_datoteko(pot: Path) -> str | None:
 
 def _moja_vticnica(pot: str) -> bool:
     try:
-        st = os.stat(pot)
+        st = os.lstat(pot)  # lstat: povezava na tujo vticnico ni vticnica
     except OSError:
         return False
     return stat.S_ISSOCK(st.st_mode) and st.st_uid == os.getuid()
 
 
+VODILO_GUID = r"(,guid=[0-9a-f]{32})?"  # Linino vodilo: vticnica <podatki>/linin-zaslon-run/bus (dbus-daemon --address), ne /tmp
+A11Y_OKOLJE = {"GTK_A11Y": "atspi", "QT_ACCESSIBILITY": "1", "QT_LINUX_ACCESSIBILITY_ALWAYS_ON": "1", "GNOME_ACCESSIBILITY": "1", "NO_AT_BRIDGE": "0"}
+
+
+def _moja_mapa(pot: Path) -> bool:
+    try:
+        st = pot.lstat()
+    except OSError:
+        return False
+    return stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid() and (st.st_mode & 0o077) == 0
+
+
 def okolje_zaslona(podatki: Path | None = None) -> dict[str, str]:
-    """F1 (16. 12. 2026): ce Lina vodi svoj zaslon (linin-zaslon.okolje), otroski ukazi dobijo njegov DISPLAY in piskotek.
-    Zaupa se samo datotekam v mapi podatkov (navadne, last uporabnika, brez povezav); stevilka mora biti v obmocju Line (:47-:99),
-    X vticnica mora biti uporabnikova in pid Line v zapisu mora zivet (ostanek po sesutju ne preusmeri ukazov).
+    """F1 (16. 12. 2026): ce Lina vodi svoj zaslon (linin-zaslon.okolje), otroski ukazi dobijo njegov DISPLAY in piskotek, ob
+    veljavnem lastnem vodilu seje se doda se vodilo (DBUS_SESSION_BUS_ADDRESS) in lasten XDG_RUNTIME_DIR (nikoli uporabnikov
+    /run/user) z omogoceno dostopnostjo. Zaupa se samo datotekam v mapi podatkov (navadne, last uporabnika, brez povezav);
+    stevilka mora biti v obmocju Line (:47-:99), X vticnica uporabnikova, pid Line v zapisu mora zivet. Mapa vodila ni iz zapisa:
+    je vedno <podatki>/linin-zaslon-run; naslov vodila mora biti natanko unix:path=<mapa vodila>/bus z uporabnikovo vticnico (lstat).
     Ni veljavnega zapisa = uporabnikovo okolje kot prej."""
     podatki = podatki or PODATKI_ZASLONA
     if podatki is None:
@@ -446,7 +460,7 @@ def okolje_zaslona(podatki: Path | None = None) -> dict[str, str]:
         return {}
     try:
         zapis = json.loads(vsebina)
-        zaslon, pid = zapis.get("DISPLAY"), zapis.get("pid")
+        zaslon, pid, vodilo = zapis.get("DISPLAY"), zapis.get("pid"), zapis.get("dbus")
     except (ValueError, AttributeError):
         return {}
     m = re.fullmatch(r":(4[7-9]|[5-9][0-9])", zaslon) if isinstance(zaslon, str) else None
@@ -454,7 +468,13 @@ def okolje_zaslona(podatki: Path | None = None) -> dict[str, str]:
         return {}
     if not isinstance(pid, int) or isinstance(pid, bool) or pid < 2 or not os.path.exists(f"/proc/{pid}"):
         return {}
-    return {"DISPLAY": zaslon, "XAUTHORITY": str(piskotek)}
+    okolje = {"DISPLAY": zaslon, "XAUTHORITY": str(piskotek)}
+    run = podatki / "linin-zaslon-run"
+    vticnica = str(run / "bus")
+    v = re.fullmatch("unix:path=" + re.escape(vticnica) + VODILO_GUID, vodilo) if isinstance(vodilo, str) else None
+    if v and _moja_mapa(run) and _moja_vticnica(vticnica):
+        okolje.update(DBUS_SESSION_BUS_ADDRESS=vodilo, XDG_RUNTIME_DIR=str(run), XDG_SESSION_TYPE="x11", **A11Y_OKOLJE)
+    return okolje
 
 
 def okolje_otroka() -> dict[str, str]:

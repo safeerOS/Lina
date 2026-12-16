@@ -158,6 +158,33 @@ class KernelStreznik(unittest.TestCase):
         self.assertIn("DISPLAY=:49", json.dumps(o))
         self.assertIn(f"XAUTHORITY={self.podatki}/linin-zaslon.auth", json.dumps(o))
 
+    def test_ukaz_dobi_linino_vodilo_seje(self) -> None:
+        """Zivi kernel s --podatki: ukaz dobi vodilo in XDG_RUNTIME_DIR Lininega zaslona, ne uporabnikovega."""
+        zaslon = Path("/tmp/.X11-unix/X49")
+        if zaslon.exists():
+            self.skipTest("X49 je v uporabi")
+        nova_mapa = not zaslon.parent.exists()
+        if nova_mapa:
+            zaslon.parent.mkdir()
+            zaslon.parent.chmod(0o1777)
+        xs = socket.socket(socket.AF_UNIX)
+        xs.bind(str(zaslon))
+        self.addCleanup(lambda: (xs.close(), zaslon.unlink(), zaslon.parent.rmdir() if nova_mapa else None))
+        run = self.podatki / "linin-zaslon-run"
+        run.mkdir(mode=0o700)
+        dbus = run / "bus"
+        ds = socket.socket(socket.AF_UNIX)
+        ds.bind(str(dbus))
+        self.addCleanup(ds.close)
+        (self.podatki / "linin-zaslon.auth").write_text("")
+        (self.podatki / "linin-zaslon.okolje").write_text(json.dumps({"DISPLAY": ":49", "pid": os.getpid(), "dbus": f"unix:path={dbus}"}))
+        status, o = self.ukaz(["env"], potrjeno=True)
+        izpis = json.dumps(o)
+        self.assertEqual(status, 200, o)
+        self.assertIn(f"DBUS_SESSION_BUS_ADDRESS=unix:path={dbus}", izpis)
+        self.assertIn(f"XDG_RUNTIME_DIR={run}", izpis)
+        self.assertNotIn("/run/user", izpis)
+
     # --- skrivnosti -------------------------------------------------------------------------------------------------
 
     def test_pisanje_v_ssh_zavrnjeno_tudi_s_potrditvijo(self) -> None:
@@ -838,6 +865,95 @@ class OkoljeLininegaZaslona(unittest.TestCase):
         okolje.unlink()
         okolje.write_text(json.dumps({"DISPLAY": ":47", "pid": os.getpid(), "x": "a" * 5000}))
         self._brez("prevelika datoteka")
+
+    # --- lastno vodilo seje (F1: AT-SPI na Lininem zaslonu) ---
+
+    def _vodilo(self, guid: bool = True) -> str:
+        """Pravi unix vticnik <podatki>/linin-zaslon-run/bus (kot ga naredi dbus-daemon --address) in mapa vodila 0700."""
+        run = self.dir / "linin-zaslon-run"
+        run.mkdir(mode=0o700)
+        os.chmod(run, 0o700)
+        pot = run / "bus"
+        sock = socket.socket(socket.AF_UNIX)
+        sock.bind(str(pot))
+        self.addCleanup(sock.close)
+        return f"unix:path={pot}" + (",guid=" + "a1" * 16 if guid else "")
+
+    def _zapisi(self, dbus: object) -> None:
+        self._pripravi({"DISPLAY": ":47", "pid": os.getpid(), "dbus": dbus})
+
+    def test_vodilo_veljavno_doda_vodilo_run_in_dostopnost(self) -> None:
+        self._vticnica()
+        naslov = self._vodilo()
+        self._zapisi(naslov)
+        o = self.k.okolje_otroka()
+        self.assertEqual(o["DBUS_SESSION_BUS_ADDRESS"], naslov)
+        self.assertEqual(o["XDG_RUNTIME_DIR"], str(self.dir / "linin-zaslon-run"))
+        self.assertEqual((o["GTK_A11Y"], o["QT_ACCESSIBILITY"], o["XDG_SESSION_TYPE"]), ("atspi", "1", "x11"))
+        self.assertFalse(o["XDG_RUNTIME_DIR"].startswith("/run/user"))
+
+    def test_vodilo_brez_guid_je_veljavno(self) -> None:
+        self._vticnica()
+        self._zapisi(self._vodilo(guid=False))
+        self.assertIn("DBUS_SESSION_BUS_ADDRESS", self.k.okolje_otroka())
+
+    def test_vodilo_neveljavni_naslovi_dajo_samo_zaslon(self) -> None:
+        self._vticnica()
+        pravi = self._vodilo()
+        drugo = Path(tempfile.mktemp(prefix="dbus-", dir="/tmp"))  # vodilo uporabnikove seje iz /tmp (dbus-launch): NE
+        ds = socket.socket(socket.AF_UNIX)
+        ds.bind(str(drugo))
+        self.addCleanup(lambda: (ds.close(), drugo.unlink()))
+        for naslov in ("unix:path=/run/user/1000/bus", f"unix:path={drugo}", "unix:abstract=/tmp/dbus-abcdef", "tcp:host=evil,port=1",
+                       pravi + ";unix:path=/x", pravi.replace("linin-zaslon-run/", "linin-zaslon-run/../linin-zaslon-run/"),
+                       pravi.split(",")[0] + ",guid=short", pravi + ",x=y", pravi + "\n", 5, None, ["x"]):
+            self._zapisi(naslov)
+            o = self.k.okolje_otroka()
+            self.assertEqual(o.get("DISPLAY"), ":47", repr(naslov))
+            self.assertNotIn("DBUS_SESSION_BUS_ADDRESS", o, repr(naslov))
+            self.assertNotIn("XDG_RUNTIME_DIR", o, repr(naslov))
+
+    def test_vodilo_povezava_na_tujo_vticnico(self) -> None:
+        self._vticnica()
+        tuja = Path(tempfile.mktemp(prefix="dbus-", dir="/tmp"))
+        ds = socket.socket(socket.AF_UNIX)
+        ds.bind(str(tuja))
+        self.addCleanup(lambda: (ds.close(), tuja.unlink()))
+        run = self.dir / "linin-zaslon-run"
+        run.mkdir(mode=0o700)
+        (run / "bus").symlink_to(tuja)
+        self._zapisi(f"unix:path={run / 'bus'}")
+        self.assertNotIn("DBUS_SESSION_BUS_ADDRESS", self.k.okolje_otroka(), "povezava na uporabnikovo vodilo")
+
+    def test_vodilo_navadna_datoteka_namesto_vticnice(self) -> None:
+        self._vticnica()
+        run = self.dir / "linin-zaslon-run"
+        run.mkdir(mode=0o700)
+        (run / "bus").touch()
+        self._zapisi(f"unix:path={run / 'bus'}")
+        self.assertNotIn("DBUS_SESSION_BUS_ADDRESS", self.k.okolje_otroka())
+
+    def test_vodilo_mapa_run_napacna(self) -> None:
+        self._vticnica()
+        naslov = self._vodilo()
+        run = self.dir / "linin-zaslon-run"
+        self._zapisi(naslov)
+        for nacin in (0o755, 0o750, 0o770, 0o705):
+            os.chmod(run, nacin)
+            self.assertNotIn("DBUS_SESSION_BUS_ADDRESS", self.k.okolje_otroka(), f"mapa {oct(nacin)}")
+        os.chmod(run, 0o700)
+        self.assertIn("DBUS_SESSION_BUS_ADDRESS", self.k.okolje_otroka())
+        shutil.rmtree(run)
+        run.symlink_to("/etc")
+        self.assertNotIn("DBUS_SESSION_BUS_ADDRESS", self.k.okolje_otroka(), "mapa je povezava")
+        run.unlink()
+        self.assertNotIn("DBUS_SESSION_BUS_ADDRESS", self.k.okolje_otroka(), "mape ni")
+
+    def test_vodilo_run_iz_zapisa_se_ne_uposteva(self) -> None:
+        self._vticnica()
+        naslov = self._vodilo()
+        self._pripravi({"DISPLAY": ":47", "pid": os.getpid(), "dbus": naslov, "run": "/etc"})
+        self.assertEqual(self.k.okolje_otroka()["XDG_RUNTIME_DIR"], str(self.dir / "linin-zaslon-run"))
 
 
 if __name__ == "__main__":

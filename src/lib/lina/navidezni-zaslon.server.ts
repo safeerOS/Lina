@@ -226,7 +226,7 @@ const privzetoVodilo = async (root: string, env: NodeJS.ProcessEnv): Promise<Vod
   const run = path.join(root, RUN);
   pocistiMapoBrezPriklopov(run);
   try { mkdirSync(run, { mode: 0o700, recursive: false }); } catch (e) { const st = (e as NodeJS.ErrnoException).code === "EEXIST" ? lstatSync(run, { throwIfNoEntry: false }) : undefined; if (!st?.isDirectory() || st.uid !== process.getuid?.()) return null; chmodSync(run, 0o700); }
-  const p = spawn(dbus, ["--session", "--nofork", "--print-address=1"], { env: { ...env, XDG_RUNTIME_DIR: run }, stdio: ["ignore", "pipe", "ignore"] });
+  const p = spawn(dbus, ["--session", "--nofork", "--print-address=1", `--address=unix:path=${path.join(run, "bus")}`], { env: { ...env, XDG_RUNTIME_DIR: run }, stdio: ["ignore", "pipe", "ignore"] });
   const naslov = await new Promise<string | null>((ok) => {
     let b = "";
     const rok = setTimeout(() => ok(null), 5000);
@@ -234,7 +234,7 @@ const privzetoVodilo = async (root: string, env: NodeJS.ProcessEnv): Promise<Vod
     p.once("exit", () => { clearTimeout(rok); ok(null); });
     p.once("error", () => { clearTimeout(rok); ok(null); });
   });
-  if (!naslov || !/^unix:[A-Za-z0-9_=,:/.\-]+$/.test(naslov) || p.pid === undefined) {
+  if (!naslov || !naslov.startsWith(`unix:path=${path.join(run, "bus")}`) || !/^unix:[A-Za-z0-9_=,:/.\-]+$/.test(naslov) || p.pid === undefined) { // vticnica MORA biti v nasi mapi run (Kernel to preveri)
     p.kill("SIGTERM");
     pocistiMapoBrezPriklopov(run);
     return null;
@@ -321,7 +321,7 @@ async function vklopi(dir: string | undefined, vrsta: VrstaZaslona, odv: Odvisno
   stanje = { stevilka, vrsta, auth, pidfile, proc, vodilo };
   try {
     // pid Line: Kernel ukazov ne preusmeri, ce Line ni vec (zaslon, osirotel po sesutju, ni vec njen)
-    (odv.zapisiOkolje ?? ((pot, vsebina) => writeFileSync(pot, vsebina, { mode: 0o600 })))(path.join(root, OKOLJE), JSON.stringify({ DISPLAY: `:${stevilka}`, pid: process.pid }));
+    (odv.zapisiOkolje ?? ((pot, vsebina) => writeFileSync(pot, vsebina, { mode: 0o600 })))(path.join(root, OKOLJE), JSON.stringify({ DISPLAY: `:${stevilka}`, pid: process.pid, ...(vodilo ? { dbus: vodilo.naslov } : {}) }));
   } catch {
     stanje = null;
     try { vodilo?.ustavi(); } catch { /* ze koncalo */ }

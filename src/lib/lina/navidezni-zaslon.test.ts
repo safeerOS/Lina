@@ -449,7 +449,7 @@ describe("lastno vodilo seje za AT-SPI", () => {
   const fakeVodilo = (root: string, ustavljeno: string[]) => async () => {
     const run = path.join(root, "linin-zaslon-run");
     mkdirSync(run, { recursive: true });
-    return { naslov: "unix:path=/tmp/dbus-lazno", run, pid: 5151, ustavi: () => void ustavljeno.push("vodilo") };
+    return { naslov: "unix:path=/tmp/x/linin-zaslon-run/bus", run, pid: 5151, ustavi: () => void ustavljeno.push("vodilo") };
   };
   const UPORABNIKOVO = { DISPLAY: ":0", WAYLAND_DISPLAY: "w0", DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus", XDG_RUNTIME_DIR: "/run/user/1000", AT_SPI_BUS_ADDRESS: "x", HOME: "/dom" };
 
@@ -459,13 +459,14 @@ describe("lastno vodilo seje za AT-SPI", () => {
     const l = lazno();
     await vklopiZaslon(root, "ozadje", { ...l.odv, vodilo: fakeVodilo(root, ust) });
     const e = zOkoljemLininegaZaslona(UPORABNIKOVO);
-    assert.equal(e.DBUS_SESSION_BUS_ADDRESS, "unix:path=/tmp/dbus-lazno");
+    assert.equal(e.DBUS_SESSION_BUS_ADDRESS, "unix:path=/tmp/x/linin-zaslon-run/bus");
     assert.equal(e.XDG_RUNTIME_DIR, path.join(root, "linin-zaslon-run"));
     assert.equal(e.GTK_A11Y, "atspi");
     assert.equal(e.WAYLAND_DISPLAY, undefined);
     assert.equal(e.AT_SPI_BUS_ADDRESS, undefined);
     assert.ok(!String(e.XDG_RUNTIME_DIR).startsWith("/run/user"));
     assert.deepEqual(readFileSync(path.join(root, "linin-zaslon.dbus"), "utf8").trim().split(" ")[0], "5151");
+    assert.deepEqual(JSON.parse(readFileSync(path.join(root, "linin-zaslon.okolje"), "utf8")), { DISPLAY: ":48", pid: process.pid, dbus: "unix:path=/tmp/x/linin-zaslon-run/bus" }, "Kernel dobi naslov vodila");
     ustaviZaslon();
     assert.deepEqual(ust, ["vodilo"]);
     assert.equal(existsSync(path.join(root, "linin-zaslon.dbus")), false);
