@@ -830,6 +830,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
   const zapomniIzidPoTeku = (s: StanjeNaloge, k: KlicOrodja, orodje: OrodjeOrkestratorja, izid: IzidOrodja) => {
     if ("vmesno" in izid || "caka" in izid || !izid.ok || orodje.razred !== "branje") return;
     const odtis = odtisKlica(k.ime, k.argumenti);
+    // naloga 53: za klic z zapisanim drevesom (zazeni_preizkuse) je napredek sprememba drevesa, ne drugacen izpis (stevec v izpisu)
+    if (s.drevesaPreizkusov?.[odtis]) return;
     const h = odtisKlica("izid", { b: izid.rezultat });
     const videni = s.izidiPonovitev?.[odtis] ?? [];
     if (videni.includes(h)) return;
