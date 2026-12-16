@@ -257,12 +257,12 @@ describe("openline-zagon.server in openline-start.mjs", () => {
         korenOpenLine: () => ok.koren,
         pripraviLino: laznaPripravaLine(),
         zazeni,
-        glasZaKlic: async () => false,
+        glasZaKlic: async () => ({ glas: false, sprejema: true }),
         glasMs: 20,
       });
       const obVrnitvi = vrstice.length;
       await new Promise((r) => setTimeout(r, 150));
-      const po = vrstice.slice(obVrnitvi).filter((v) => v === '{"tip":"glas","glas":false}\n');
+      const po = vrstice.slice(obVrnitvi).filter((v) => v === '{"tip":"glas","glas":false,"sprejema":true}\n');
       assert.ok(po.length >= 2, `vrstic glasu po vrnitvi zagona: ${po.length}`);
     } finally {
       await ok.pocisti();

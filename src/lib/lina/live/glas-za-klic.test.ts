@@ -6,19 +6,46 @@ import path from "node:path";
 import { test } from "node:test";
 import { nastaviSintezoZaPreizkus } from "../glas.server.ts";
 import { loadLine } from "../service.server.ts";
-import { glasZaKlicTelefona } from "./telefon-zagon.server.ts";
+import { setupOwner } from "../auth.server.ts";
+import { formaCatalog } from "../catalog.ts";
+import { potrdiOpozorilo } from "../opozorilo.server.ts";
+import { savePravila } from "../pravila.server.ts";
+import { publishLine } from "../service.server.ts";
+import { glasZaKlicTelefona, linaSprejemaKlice } from "./telefon-zagon.server.ts";
 
 test("glasZaKlicTelefona: stikalo izklopljeno = brez glasu; z glasom tudi ob zaprti liniji in nepotrjenem opozorilu", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "lina-glas-klic-"));
   try {
     nastaviSintezoZaPreizkus(async () => Buffer.alloc(0));
-    assert.equal(await glasZaKlicTelefona(root, () => false), false);
+    assert.equal((await glasZaKlicTelefona(root, () => false)).glas, false);
     assert.equal((await loadLine(root)).open, false, "preizkus predpostavlja zaprto linijo");
-    assert.equal(await glasZaKlicTelefona(root, () => true), true);
+    assert.deepEqual(await glasZaKlicTelefona(root, () => true), { glas: true, sprejema: false }, "zaprta linija: glas je, sprejema ne");
     nastaviSintezoZaPreizkus(null);
-    assert.equal(await glasZaKlicTelefona(root, () => true), false, "brez Vertexa ni glasu");
+    assert.equal((await glasZaKlicTelefona(root, () => true)).glas, false, "brez Vertexa ni glasu");
   } finally {
     nastaviSintezoZaPreizkus(null);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("linaSprejemaKlice (lastnik 16. 12. 2026): opozorilo, odprta linija in nacin ob tej uri - eno pravilo s sprejemom klica", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "lina-sprejema-"));
+  const sreda10 = () => new Date(2026, 11, 16, 10, 0);
+  const sreda20 = () => new Date(2026, 11, 16, 20, 0);
+  try {
+    assert.equal(await linaSprejemaKlice(root, sreda10), false, "nova namestitev brez »Razumem«");
+    const token = await setupOwner("geslo-test-1234", root);
+    await publishLine({ open: true, catalog: formaCatalog() }, { token }, root);
+    await savePravila({ prevzem: "vsi" }, token, root);
+    await potrdiOpozorilo(root);
+    assert.equal(await linaSprejemaKlice(root, sreda10), true);
+    await savePravila({ prevzem: "izven" }, token, root);
+    assert.equal(await linaSprejemaKlice(root, sreda10), false, "izven: med delovnim casom ne");
+    assert.equal(await linaSprejemaKlice(root, sreda20), true, "izven: po delovnem casu da");
+    await savePravila({ prevzem: "vsi" }, token, root);
+    await publishLine({ open: false, catalog: formaCatalog() }, { token }, root);
+    assert.equal(await linaSprejemaKlice(root, sreda10), false, "zaprta linija");
+  } finally {
     await rm(root, { recursive: true, force: true });
   }
 });

@@ -61,4 +61,14 @@ class GatewayProtocolTest {
             kotlin.test.assertNull(LinaGlasSporocilo.razberi(s), s)
         }
     }
+
+    @Test
+    fun linaGlasSprejema() {
+        // 16. 12. 2026 (lastnik): »Lina ne sprejema« - telefon zvoni uporabniku, tudi samostojna Lina se ne oglasi
+        assertEquals(false, LinaGlasSporocilo.razberiSprejema("""{"type":"lina.glas","glas":true,"sprejema":false}"""))
+        assertEquals(true, LinaGlasSporocilo.razberiSprejema("""{"type":"lina.glas","glas":true,"sprejema":true}"""))
+        for (raw in listOf("""{"type":"lina.glas","glas":true}""", """{"type":"lina.glas","glas":true,"sprejema":"ne"}""", """{"type":"command","sprejema":false}""", "{")) {
+            assertEquals(null, LinaGlasSporocilo.razberiSprejema(raw), raw)
+        }
+    }
 }
