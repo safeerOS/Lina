@@ -35,6 +35,7 @@
     <string name="stop_message">The audio helper is stopped and the local key is deleted. The key on the phone was not removed. In Settings, Developer options, Wireless debugging, forget the paired device and turn wireless debugging off.</string>
     <string name="open_wireless">Open Wireless debugging</string>
     <string name="close">Close</string>
+    <string name="lina_ne_sprejema">Lina is not taking calls now (set in Lina), calls ring for you</string>
     <string name="lina_answers_pc">Lina answers via computer</string>
     <string name="lina_answers_local">Lina answers on this phone</string>
     <string name="lina_silent_no_key">Lina stays silent: add a key in Settings</string>

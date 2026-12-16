@@ -35,6 +35,7 @@
     <string name="stop_message">L’assistant audio est arrêté et la clé locale est supprimée. La clé présente sur le téléphone n’a pas été retirée. Dans Paramètres, Options pour les développeurs, Débogage sans fil, oubliez l’appareil associé et désactivez le débogage sans fil.</string>
     <string name="open_wireless">Ouvrir le débogage sans fil</string>
     <string name="close">Fermer</string>
+    <string name="lina_ne_sprejema">Lina ne prend pas d\'appels pour le moment (réglé dans Lina), les appels sonnent chez vous</string>
     <string name="lina_answers_pc">Lina répond via l\'ordinateur</string>
     <string name="lina_answers_local">Lina répond sur ce téléphone</string>
     <string name="lina_silent_no_key">Lina reste silencieuse : ajoutez une clé dans les Paramètres</string>

@@ -35,6 +35,7 @@
     <string name="stop_message">Lupina je ustavljena in lokalni ključ je izbrisan. Ključa na telefonu nisem odstranil. V Nastavitve, Možnosti za razvijalce, Brezžično odpravljanje napak odstrani seznanjeno napravo in izklopi brezžično odpravljanje napak.</string>
     <string name="open_wireless">Odpri brezžično odpravljanje napak</string>
     <string name="close">Zapri</string>
+    <string name="lina_ne_sprejema">Lina zdaj ne sprejema klicev (nastavitev v Lini), klici zvonijo vam</string>
     <string name="lina_answers_pc">Lina odgovarja prek računalnika</string>
     <string name="lina_answers_local">Lina odgovarja sama v tem telefonu</string>
     <string name="lina_silent_no_key">Lina se ne oglasi: dodajte ključ v Nastavitvah</string>

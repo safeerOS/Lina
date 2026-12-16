@@ -44,7 +44,7 @@ export type Odvisnosti = {
   rokUstavitveMs: number;
   dnevnik: (dogodek: string) => void;
   /** 16. 12. 2026: ali ima Lina glas za klic s telefona; OpenLine ga dobi po stdin (lina-glas.ts). Brez nje se nic ne javlja. */
-  glasZaKlic?: (root: string) => Promise<boolean>;
+  glasZaKlic?: (root: string) => Promise<{ glas: boolean; sprejema: boolean }>;
   /** Razmik preverbe glasu (privzeto 30 s; manj samo v preizkusih). */
   glasMs?: number;
 };

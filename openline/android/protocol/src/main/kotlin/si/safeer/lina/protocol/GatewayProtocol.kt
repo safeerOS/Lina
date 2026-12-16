@@ -108,11 +108,16 @@ object GatewayCommandParser {
 object LinaGlasSporocilo {
     private val json = Json { ignoreUnknownKeys = true }
 
-    fun razberi(raw: String): Boolean? {
+    fun razberi(raw: String): Boolean? = polje(raw, "glas")
+
+    /** Lastnik 16. 12. 2026: false = »Lina ne sprejema« (linija, opozorilo, ure, nacin) - telefon zvoni uporabniku. null = ni javljeno. */
+    fun razberiSprejema(raw: String): Boolean? = if (razberi(raw) == null) null else polje(raw, "sprejema")
+
+    private fun polje(raw: String, ime: String): Boolean? {
         if (raw.length > 256) return null
         val root = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return null
         if ((root["type"] as? JsonPrimitive)?.contentOrNull != "lina.glas") return null
-        val glas = root["glas"] as? JsonPrimitive ?: return null
+        val glas = root[ime] as? JsonPrimitive ?: return null
         if (glas.isString) return null
         return when (glas.contentOrNull) {
             "true" -> true

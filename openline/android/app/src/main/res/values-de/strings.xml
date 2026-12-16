@@ -35,6 +35,7 @@
     <string name="stop_message">Der Audio-Helfer wurde gestoppt und der lokale Schlüssel gelöscht. Der Schlüssel auf dem Telefon wurde nicht entfernt. Entfernen Sie unter Einstellungen, Entwickleroptionen, Kabelloses Debugging das gekoppelte Gerät und schalten Sie das kabellose Debugging aus.</string>
     <string name="open_wireless">Kabelloses Debugging öffnen</string>
     <string name="close">Schließen</string>
+    <string name="lina_ne_sprejema">Lina nimmt gerade keine Anrufe an (in Lina eingestellt), Anrufe klingeln bei Ihnen</string>
     <string name="lina_answers_pc">Lina antwortet über den Computer</string>
     <string name="lina_answers_local">Lina antwortet auf diesem Telefon</string>
     <string name="lina_silent_no_key">Lina bleibt stumm: Fügen Sie einen Schlüssel in den Einstellungen hinzu</string>

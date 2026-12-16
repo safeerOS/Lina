@@ -338,7 +338,8 @@ class GatewayInCallService : InCallService() {
                 val samostojnaPripravljena = SamostojnaPripravljenost.jePripravljena(this)
                 val potLive = SamostojnaPripravljenost.glasovnaPot(this) != null
                 val glas = GatewayRuntime.glasRacunalnika()
-                val pot = SamostojnaPripravljenost.potPrevzema(racunalnik, samostojnaPripravljena, potLive, glas)
+                val sprejema = GatewayRuntime.sprejemaRacunalnik()
+                val pot = SamostojnaPripravljenost.potPrevzema(racunalnik, samostojnaPripravljena, potLive, glas, sprejema)
 
                 handler.post {
                     val still = CallRegistry.get(callId) ?: return@post
@@ -347,7 +348,7 @@ class GatewayInCallService : InCallService() {
                         preklicPredgretja(callId)
                         SamostojnaPripravljenost.razlogNeprevzema(
                             RingTimeoutGate.razlogNeprevzema(verdict, fresh, pot, zdaj), racunalnik, samostojnaPripravljena, potLive,
-                            getString(si.safeer.lina.R.string.call_not_taken_model_unavailable), glas,
+                            getString(si.safeer.lina.R.string.call_not_taken_model_unavailable), glas, sprejema,
                         )?.let { zapisiNeprevzet(callId, still, it) }
                         return@post
                     }
@@ -433,6 +434,7 @@ class GatewayInCallService : InCallService() {
             if (evaluate(callId, call) == TakeoverVerdict.REFUSE) return@Runnable
             if (!si.safeer.lina.asistent.PredgretjeSeje.vklopljeno(this)) return@Runnable // privzeto vklopljeno (lastnik 13. 12. 2026); izklop: podatki ostanejo doma do prevzema
             if (GatewayRuntime.racunalnikPrevzame()) return@Runnable // racunalnik z glasom ima prednost, sejo odpre on
+            if (GatewayRuntime.sprejemaRacunalnik() == false) return@Runnable // Lina ne sprejema: prevzema ne bo, seje ne odpiraj
             val gemini = LokalniPrehodUpravljalnik.gemini ?: return@Runnable
             if (SamostojnaPripravljenost.glasovnaPot(this) != si.safeer.lina.samostojna.live.GlasovnaPot.GEMINI) return@Runnable
             predgreti.add(callId)

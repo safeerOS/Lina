@@ -38,15 +38,19 @@ object SamostojnaPripravljenost {
         potLive: Boolean,
         /** 16. 12. 2026: racunalnik je javil, da glasu nima (false) - klic bi dobil samo opravicilo; null = ni javil (kot doslej). */
         glasRacunalnika: Boolean? = null,
+        /** Lastnik 16. 12. 2026: false = Lina ne sprejema; velja povsod, tudi samostojna Lina se ne oglasi (zvoni uporabniku). */
+        sprejemaRacunalnik: Boolean? = null,
     ): si.safeer.lina.protocol.PotPrevzema = when {
+        racunalnik && sprejemaRacunalnik == false -> si.safeer.lina.protocol.PotPrevzema.NI
         racunalnik && glasRacunalnika != false -> si.safeer.lina.protocol.PotPrevzema.RACUNALNIK
         samostojnaPripravljena && potLive -> si.safeer.lina.protocol.PotPrevzema.SAMOSTOJNO
         else -> si.safeer.lina.protocol.PotPrevzema.NI
     }
 
     /** Razlog za zapis neprevzetega klica: med premorom modela NI_POTI (»samostojni nacin ni pripravljen«) ne drzi, zato [modelNedosegljiv]. */
-    fun razlogNeprevzema(razlog: String?, racunalnik: Boolean, samostojnaPripravljena: Boolean, potLive: Boolean, modelNedosegljiv: String, glasRacunalnika: Boolean? = null): String? =
-        if (razlog == si.safeer.lina.protocol.RingTimeoutGate.NI_POTI && (!racunalnik || glasRacunalnika == false) && samostojnaPripravljena && !potLive) modelNedosegljiv
+    fun razlogNeprevzema(razlog: String?, racunalnik: Boolean, samostojnaPripravljena: Boolean, potLive: Boolean, modelNedosegljiv: String, glasRacunalnika: Boolean? = null, sprejemaRacunalnik: Boolean? = null): String? =
+        if (razlog == si.safeer.lina.protocol.RingTimeoutGate.NI_POTI && racunalnik && sprejemaRacunalnik == false) si.safeer.lina.protocol.RingTimeoutGate.LINA_NE_SPREJEMA
+        else if (razlog == si.safeer.lina.protocol.RingTimeoutGate.NI_POTI && (!racunalnik || glasRacunalnika == false) && samostojnaPripravljena && !potLive) modelNedosegljiv
         else if (razlog == si.safeer.lina.protocol.RingTimeoutGate.NI_POTI && racunalnik && glasRacunalnika == false) si.safeer.lina.protocol.RingTimeoutGate.NI_GLASU_RACUNALNIKA
         else razlog
 

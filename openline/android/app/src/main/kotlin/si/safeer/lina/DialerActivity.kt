@@ -1442,6 +1442,8 @@ class DialerActivity : Activity() {
             s.skupno == si.safeer.lina.protocol.ZdravjeTajnice.Stanje.NAPAKA ->
                 R.color.bad to (s.besediloStanja ?: getString(R.string.zdravje_napaka))
             s.pcConnected -> R.color.live to getString(R.string.lina_answers_pc)
+            // lastnik 16. 12. 2026: Lina ne sprejema (nastavitev v Lini) - klici zvonijo uporabniku
+            GatewayRuntime.sprejemaRacunalnik() == false -> R.color.line to getString(R.string.lina_ne_sprejema)
             !s.isDefault -> R.color.bad to getString(R.string.lina_silent_no_role)
             // NALOGA-105/113: pravilo v ZdravjeTajnice.vrsticaLokalno (preizkus vseh kombinacij prijave Google in kljuca Gemini)
             else -> when (si.safeer.lina.protocol.ZdravjeTajnice.vrsticaLokalno(s.localReady, s.skupno, s.vzroki, s.nadomestekPot)) {

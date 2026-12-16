@@ -36,6 +36,8 @@ test("linaSprejemaKlice (lastnik 16. 12. 2026): opozorilo, odprta linija in naci
     assert.equal(await linaSprejemaKlice(root, sreda10), false, "nova namestitev brez »Razumem«");
     const token = await setupOwner("geslo-test-1234", root);
     await publishLine({ open: true, catalog: formaCatalog() }, { token }, root);
+    await publishLine({ open: true, brezGlasu: true }, { token }, root); // kot adc.server.test: odpiranje brez glasu Vertex
+    assert.equal((await loadLine(root)).open, true);
     await savePravila({ prevzem: "vsi" }, token, root);
     await potrdiOpozorilo(root);
     assert.equal(await linaSprejemaKlice(root, sreda10), true);

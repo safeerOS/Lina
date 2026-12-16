@@ -24,24 +24,36 @@ export type IzidSprejema = "zaprto" | "prevzem" | "zasedeno";
  * zasedenost (en klic naenkrat, skupaj s potjo Twilio). Nastavitev naPot tu NE velja: stikalo glasu telefona je locena odlocitev lastnika.
  */
 export async function sprejemKlicaTelefona(root: string, sid: string, zdaj: () => Date = () => new Date()): Promise<IzidSprejema | null> {
+  return (await nesprejemLinije(root, zdaj)) ?? ((await prevzemiLinijo(root, sid)) ? null : "zasedeno");
+}
+
+/** Linija in nacin prevzema ob tej uri (brez zasedenosti): en vir za sprejem klica in za »Lina sprejema« (OpenLine, telefon). */
+async function nesprejemLinije(root: string, zdaj: () => Date): Promise<"zaprto" | "prevzem" | null> {
   const [line, pravila] = await Promise.all([loadLine(root), loadPravila(root)]);
   if (!line.open) return "zaprto";
   const odlocitev = odlocitevLinije({
     nacin: pravila.prevzem, cakanjeSekund: pravila.cakanjeSekund, zvonjenjeSekund: pravila.cakanjeSekund, now: zdaj(), hours: line.catalog.company.hours,
   });
-  if (odlocitev !== "lina") return "prevzem";
-  return (await prevzemiLinijo(root, sid)) ? null : "zasedeno";
+  return odlocitev === "lina" ? null : "prevzem";
+}
+
+/**
+ * Lastnik 16. 12. 2026: »Lina ne sprejema« (opozorilo ni potrjeno, linija zaprta, nacin ob tej uri) velja povsod - telefon tak klic
+ * pusti zvoniti uporabniku, tudi Lina na telefonu se ne oglasi. Zasedenost tu ni (velja za posamezen klic).
+ */
+export async function linaSprejemaKlice(root: string, zdaj: () => Date = () => new Date()): Promise<boolean> {
+  return (await opozoriloPotrjeno(root)) && (await nesprejemLinije(root, zdaj)) === null;
 }
 
 /**
  * 16. 12. 2026: ali bi Lina klic s telefona zdaj res sprejela z glasom (OpenLine dobi to po stdin; brez glasu klica ne prevzame in
- * telefon se oglasi sam ali zvoni uporabniku, namesto da klicatelj slisi samo opravicilo). Linija, opozorilo, ura in nacin prevzema tu niso: odlocijo ob klicu.
+ * telefon se oglasi sam ali zvoni uporabniku, namesto da klicatelj slisi samo opravicilo) in ali Lina sploh sprejema (linaSprejemaKlice).
  */
-export async function glasZaKlicTelefona(root: string, tece?: () => boolean): Promise<boolean> {
+export async function glasZaKlicTelefona(root: string, tece?: () => boolean): Promise<{ glas: boolean; sprejema: boolean }> {
   const teceGlas = tece ?? (await import("../glas-telefon.server.ts")).glasTelefonaTece; // `tece` samo v preizkusih
-  // Zaprta linija in nepotrjeno opozorilo sta lastnikovi odlocitvi (racunalnik klic zavrne kot doslej), ne manjkajoc glas.
-  if (!teceGlas()) return false;
-  return (await import("../glas.server.ts")).glasNaVoljo(root);
+  const sprejema = await linaSprejemaKlice(root);
+  const glas = teceGlas() && (await (await import("../glas.server.ts")).glasNaVoljo(root));
+  return { glas, sprejema };
 }
 
 /** Opozorilo ob prvem zagonu (lastnik 24. 11. 2026): brez potrditve »Razumem« Lina klica telefona ne sprejme. */

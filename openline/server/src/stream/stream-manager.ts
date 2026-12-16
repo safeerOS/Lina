@@ -24,7 +24,7 @@ export interface StreamManagerOptions {
   mediaCaPem?: string;
   mediaFingerprint?: string;
   /** Ali ima Lina glas za klic (lina-glas.ts); undefined = ni javila (stara Lina), ravnaj kot doslej. */
-  linaGlas?: () => boolean | undefined;
+  linaGlas?: () => { glas: boolean; sprejema: boolean } | undefined;
 }
 
 const LIVE_STATES = new Set<CallRecord["state"]>(["queued", "dialing", "ringing", "active", "held"]);
@@ -87,8 +87,10 @@ export class StreamManager {
     if (event === "call.ringing" && call.direction === "incoming" && !call.stream) {
       const target = this.incomingTarget();
       // Brez seznama (ali ce stevilke ni na njem) klic ne prevzamemo.
-      // Lina brez glasu bi klic sprejela samo z opravicilom: ne prevzemi, telefon se oglasi sam ali zvoni uporabniku.
-      const brezGlasu = this.options.linaGlas?.() === false && this.jeLina(target?.url);
+      // Lina brez glasu bi klic sprejela samo z opravicilom, Lina, ki ne sprejema, pa bi ga zavrnila (tisina): ne prevzemi,
+      // telefon se oglasi sam (brez glasu) ali zvoni uporabniku (ne sprejema).
+      const stanje = this.options.linaGlas?.();
+      const brezGlasu = stanje !== undefined && (!stanje.glas || !stanje.sprejema) && this.jeLina(target?.url);
       if (target && this.allowed(call.remoteNumber) && !brezGlasu) {
         call = this.options.state.setCallStream(call.id, target) ?? call;
         // shortcut: glas se tu ne bere znova; ce pade v tej 1 s, telefon klic ze caka - preklic bi bil slabsi od opravicila.

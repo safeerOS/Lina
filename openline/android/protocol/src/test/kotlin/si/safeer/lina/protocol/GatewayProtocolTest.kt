@@ -68,7 +68,7 @@ class GatewayProtocolTest {
         assertEquals(false, LinaGlasSporocilo.razberiSprejema("""{"type":"lina.glas","glas":true,"sprejema":false}"""))
         assertEquals(true, LinaGlasSporocilo.razberiSprejema("""{"type":"lina.glas","glas":true,"sprejema":true}"""))
         for (raw in listOf("""{"type":"lina.glas","glas":true}""", """{"type":"lina.glas","glas":true,"sprejema":"ne"}""", """{"type":"command","sprejema":false}""", "{")) {
-            assertEquals(null, LinaGlasSporocilo.razberiSprejema(raw), raw)
+            assertEquals<Boolean?>(null, LinaGlasSporocilo.razberiSprejema(raw), raw)
         }
     }
 }
