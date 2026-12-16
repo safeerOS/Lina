@@ -28,7 +28,7 @@ import { odsekPravilIzPopravkov, zabeleziPopravek } from "./ucenje-popravkov.ser
 import { jePopravekLastnika } from "./ucenje-popravkov.ts";
 import { naucIzDokumenta, odsekStrokPogovor, zabeleziPogovorLastnika } from "./stroke.server.ts";
 import { ucenjeLHOdsek, ucenjeLHSporocilo } from "./ucenje-lh-vrata.server.ts";
-import { obdelajOznakeZnanja, odsekGrafaZnanja } from "./graf-znanja.server.ts";
+import { obdelajOznakeZnanja, odsekGrafaZnanja, trenutniRodGrafa } from "./graf-znanja.server.ts";
 import { izvediSodelovanjeModelov, jeZahtevaZaSodelovanje } from "./sodelovanje-modelov.ts";
 import { optimizirajVnos } from "./optimizacija-vnosa.ts";
 import { odsekNaprednihNacinov } from "./napredni-nacini.ts";
@@ -1391,6 +1391,8 @@ async function asistentPogovorNotranji(
   // slepi pregled S1: z nezaupano vsebino v oknu modela predlog naloge vedno caka lastnika (brez dovoljenja za podobne); dokumenti so tudi nezaupani
   const podatekVOknu = dokumenti.length > 0 || zgodovinaVMeji(zgodovina, celo, okno).some(jePodatek);
   const jezik = await razresiJezikUporabnika(root);
+  // »Kaj vem o tebi«: ce uporabnik med odgovorom popravi ali izbrise graf, ta odgovor trditev ne zapise nazaj
+  const rodGrafa = trenutniRodGrafa();
   const grafOdsek = await odsekGrafaZnanja(root, novo, jezik === "en" ? "en" : "sl");
   const napredniOdsek = odsekNaprednihNacinov(novo, jezik === "en" ? "en" : "sl");
   const vhod = sestaviAsistenta(zgodovina, celo, pravila.slog, pravila.navodila, SKILI_ASISTENTKE, spomin, `${uc.odsek}${popravkiPravila}${stroke}${enote}${grafOdsek}${napredniOdsek}${odsekDok}`, { povzetek: await preberiPovzetek(root), razlicica: await razlicicaLine(), jezik, najvecZnakov: okno });
@@ -1559,7 +1561,7 @@ async function asistentPogovorNotranji(
   // (slepi pregled 56 (5)); neposredni ukazi lastnika gredo mimo modela
   const brezDok = dokumenti.length === 0;
   const lastnikoveBesede = [...zgodovina.slice(-MEJA_ZA_MODEL).filter((s) => s.vloga === "lastnik").map((s) => s.besedilo.slice(0, MEJA_BESEDILA)), novo].join("\n");
-  const obdelanZnanje = await obdelajOznakeZnanja(root, cisto, brezDok && !podatekVOknu);
+  const obdelanZnanje = await obdelajOznakeZnanja(root, cisto, brezDok && !podatekVOknu, new Date(), rodGrafa);
   const poN8n = await obdelajOznakeN8n(root, await obdelajGradnjo(root, await obdelajClaudeCode(root, await obdelajUci(root, obdelanZnanje, uc.vklopljeno && brezDok), brezDok, {}, podatekVOknu, { lastnik: lastnikoveBesede, jezik, oNapravi }), brezDok, {}, podatekVOknu), brezDok);
   let obdelanSurovo = await obdelajOrkestrator(root, poN8n, brezDok && !podatekVOknu, { lastnik: novo, jezik });
   // Samodejna varovalka proti haluciniranju izvedbe (kadar klepetalni model o nalogi le govori namesto da bi jo sprožil)

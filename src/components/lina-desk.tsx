@@ -16,6 +16,7 @@ import { oznakaLinije, type TelefonLinije } from "@/lib/lina/oznaka-linije.ts";
 import { casKlica, korakiNastavitve, uraGlave, stanjeKlica, vstavi, type RazdelekLine } from "@/lib/lina/ui-videz.ts";
 import { FOKUS, GUMB, GUMB_OBROBA, GUMB_SIGNAL, IZBIRA, NAMIG, OZNAKA_POLJA, PLOSCA, POLJE, Podrazdelek, Razdelek, StanjeNapaka, StanjePrazno, Znacka } from "@/components/ui-lina.tsx";
 import { SpominLastnika } from "@/components/spomin-lastnika.tsx";
+import { GrafZnanjaKartica } from "@/components/graf-znanja-kartica.tsx";
 import { TemaPreklop } from "@/components/tema-preklop.tsx";
 import { JezikPreklop } from "@/components/jezik-preklop.tsx";
 import { GooglePrijava } from "@/components/google-prijava.tsx";
@@ -1962,7 +1963,9 @@ export function Knowledge({
         "zn-spomin": (
           <div id="zn-spomin" className="grid gap-5 rounded-3xl bg-[var(--color-sheet)] p-4">
             <h2 className="display text-2xl">{t("znPodSpomin")}</h2>
+            <p className="text-sm text-[var(--color-moss)]">{t("kajVemRazlaga")}</p>
             <SpominLastnika onError={onError} />
+            <GrafZnanjaKartica onError={onError} />
           </div>
         ),
       }}

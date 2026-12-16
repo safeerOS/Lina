@@ -19,6 +19,8 @@ export type TrditevZnanja = {
 export type GrafZnanja = {
   razlicica: 1;
   trditve: TrditevZnanja[];
+  /** »Kaj vem o tebi«: uporabnik je izklopil zapis in rabo grafa (manjka = vklopljeno). */
+  izklopljeno?: true;
 };
 
 export const PRAZEN_GRAF_ZNANJA: GrafZnanja = { razlicica: 1, trditve: [] };
@@ -76,7 +78,7 @@ export function poisciRelevantneTrditve(graf: GrafZnanja, vprasanje: string, mej
     .slice(0, Math.min(4, meja));
 }
 
-function ocistiPolje(s: string, najvec: number): string {
+export function ocistiPolje(s: string, najvec: number): string {
   return s.replace(/[\r\n\[\]]+/g, " ").replace(/\s+/g, " ").trim().slice(0, najvec);
 }
 
@@ -176,5 +178,6 @@ export function posodobiGraf(graf: GrafZnanja, predlog: PredlogZnanja, zdajIso: 
   const omejene = naslednje
     .sort((a, b) => b.posodobljeno.localeCompare(a.posodobljeno))
     .slice(0, NAJVEC_TRDITEV);
-  return { razlicica: 1, trditve: omejene };
+  // ohrani izklopljeno in druga polja grafa (ECC 16. 12. 2026)
+  return { ...graf, razlicica: 1, trditve: omejene };
 }

@@ -1110,6 +1110,46 @@ export const izvoziSpominFn = createServerFn({ method: "GET" }).handler(async ()
   return izvoziSpomin(await sessionToken());
 });
 
+// »Kaj vem o tebi« (16. 12. 2026): graf znanja, ki ga Lina zapise med pogovorom, je viden, popravljiv in izbrisljiv. Samo lastnik.
+async function grafZnanjaLastnik() {
+  noStore();
+  clearLegacyCookie();
+  const root = resolveDataDir();
+  await requireOwner(await sessionToken(), root);
+  return { root, g: await import("./graf-znanja.server.ts") };
+}
+
+export const grafZnanjaFn = createServerFn({ method: "GET" }).handler(async () => {
+  const { root, g } = await grafZnanjaLastnik();
+  return g.pregledGrafaZnanja(root);
+});
+
+export const nastaviGrafZnanjaFn = createServerFn({ method: "POST" })
+  .validator((data: { vklopljen?: unknown }) => data)
+  .handler(async ({ data }) => {
+    const { root, g } = await grafZnanjaLastnik();
+    return g.nastaviGrafZnanja(root, data?.vklopljen);
+  });
+
+export const urediTrditevZnanjaFn = createServerFn({ method: "POST" })
+  .validator((data: { id?: unknown; trditev?: unknown; status?: unknown }) => data)
+  .handler(async ({ data }) => {
+    const { root, g } = await grafZnanjaLastnik();
+    return g.urediTrditevZnanja(root, data?.id, { trditev: data?.trditev, status: data?.status });
+  });
+
+export const izbrisiTrditevZnanjaFn = createServerFn({ method: "POST" })
+  .validator((data: { id?: unknown }) => data)
+  .handler(async ({ data }) => {
+    const { root, g } = await grafZnanjaLastnik();
+    return g.izbrisiTrditevZnanja(root, data?.id);
+  });
+
+export const pozabiGrafZnanjaFn = createServerFn({ method: "POST" }).handler(async () => {
+  const { root, g } = await grafZnanjaLastnik();
+  return g.pozabiGrafZnanja(root);
+});
+
 /** Napake naprav (nastavitve in vnos): podobno kot nujni klici, v isti komponenti. */
 export const napakeNastavitveFn = createServerFn({ method: "GET" }).handler(async () => {
   noStore();
