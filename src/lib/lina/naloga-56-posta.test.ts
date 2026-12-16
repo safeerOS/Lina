@@ -337,7 +337,7 @@ describe("naloga 56: e-posta prek n8n", () => {
     assert.equal(mock.webhooki.length, 0);
   });
 
-  it("posta: webhook uspe, starejsa izvedba toka z napako ne obrne izida v »ni uspelo«; EHOSTUNREACH je znan", async () => {
+  it("posta: webhook uspe, zadnja izvedba z napako = izid ni znan (ne »ni uspelo«, ne »koncano«); EHOSTUNREACH je znan", async () => {
     await asistentPogovor("Preberi prejeto pošto", token, dir);
     odgovorModela = "Hvala za sporočilo.";
     await asistentPogovor("pripravi odgovor na pošto 1", token, dir);
@@ -348,7 +348,9 @@ describe("naloga 56: e-posta prek n8n", () => {
     }) as typeof fetch;
     const izid = await potrdiPredlogN8n(dir, String(p.id), String(p.zgostitev), { fetchFn: staraNapaka });
     assert.equal(mock.webhooki.length, 1);
-    assert.equal(izid.stanje, "koncano");
+    // webhook uspe, zadnja izvedba je napaka (stara ali SMTP po zgodnjem odgovoru): izid ni znan, brez stevilke tuje izvedbe
+    assert.equal(izid.razlog, "neznan-izid");
+    assert.doesNotMatch(String(izid.rezultat), /77/);
     await asistentPogovor("pripravi odgovor na pošto 1", token, dir);
     const q = predlogi().find((x) => x.stanje === "caka")!;
     const nedosegljiv = (async (url: string | URL | Request, init?: RequestInit) => {
