@@ -18,6 +18,7 @@ import re
 import secrets
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -25,6 +26,11 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+
+try:
+    import fcntl  # zaklep zapisa zetona (Kernel tece na Linuxu; drugje brez zaklepa)
+except ImportError:  # pragma: no cover
+    fcntl = None  # type: ignore[assignment]
 
 RAZLICICA = "0.1.0"
 PRIVZETI_HOST = "127.0.0.1"
@@ -342,22 +348,60 @@ def preberi_ali_ustvari_zeton(podana_pot: str | None = None) -> str:
     privzeta_mapa = Path.home() / ".config" / "Lina" / "podatki"
     zeton_datoteka = privzeta_mapa / "lina-kernel.zeton"
 
-    if zeton_datoteka.exists():
-        try:
-            vsebina = zeton_datoteka.read_text("utf-8").strip()
-            if len(vsebina) >= 16:
-                return vsebina
-        except Exception:
-            pass
+    # neodvisni pregled 16. 12.: zeton se bere in pise brez sledenja simbolni povezavi (O_NOFOLLOW na samem odprtju, brez
+    # okna med preverbo in branjem), datoteka je 0600 ze ob nastanku, zapis je pod zaklepom (hkraten zagon ne prepise
+    # ze zapisanega), mapa podatkov je 0700
+    obstojeci = _beri_zeton_brez_povezave(zeton_datoteka)
+    if obstojeci:
+        return obstojeci
 
     nov_zeton = secrets.token_hex(32)
     try:
-        privzeta_mapa.mkdir(parents=True, exist_ok=True)
-        zeton_datoteka.write_text(nov_zeton, encoding="utf-8")
-        zeton_datoteka.chmod(0o600)
-    except Exception:
-        pass
+        privzeta_mapa.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if not os.path.islink(privzeta_mapa):  # chmod bi sledil povezavi na tujo mapo
+            try:
+                os.chmod(privzeta_mapa, 0o700)  # obstojeca mapa ima lahko sirse pravice
+            except OSError:
+                pass
+        zaklep_fd = os.open(privzeta_mapa / "lina-kernel.zeton.zaklep", os.O_RDWR | os.O_CREAT | _BREZ_POVEZAVE, 0o600)
+        with os.fdopen(zaklep_fd, "r+b") as zaklep:
+            if fcntl is not None:
+                fcntl.flock(zaklep.fileno(), fcntl.LOCK_EX)
+            obstojeci = _beri_zeton_brez_povezave(zeton_datoteka)  # drug zagon ga je morda zapisal, medtem ko smo cakali
+            if obstojeci:
+                return obstojeci
+            fd = os.open(zeton_datoteka, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | _BREZ_POVEZAVE, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                os.fchmod(f.fileno(), 0o600)  # tudi obstojeca prekratka datoteka s sirsimi pravicami
+                f.write(nov_zeton)
+    except Exception as e:
+        sys.stderr.write(f"Lina-Kernel: zetona ni bilo mogoce shraniti ({type(e).__name__}); velja samo za ta zagon\n")
     return nov_zeton
+
+
+# brez sledenja povezavi; O_NONBLOCK: podtaknjen FIFO na mestu zetona ne obesi odprtja (za navadno datoteko brez ucinka)
+_BREZ_POVEZAVE = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+
+
+def _beri_zeton_brez_povezave(pot: Path) -> str | None:
+    """Zeton iz navadne datoteke (povezava, mapa ali prekratka vsebina = None); pravice zozi na 0600 (stara razlicica: 0644)."""
+    try:
+        fd = os.open(pot, os.O_RDONLY | _BREZ_POVEZAVE)
+    except OSError:
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        vsebina = os.read(fd, 4096).decode("utf-8", "replace").strip()
+        if len(vsebina) < 16:
+            return None
+        try:
+            os.fchmod(fd, 0o600)
+        except OSError:
+            pass
+        return vsebina
+    finally:
+        os.close(fd)
 
 
 def okolje_otroka() -> dict[str, str]:

@@ -522,5 +522,145 @@ class Razvrstitev(unittest.TestCase):
             shutil.rmtree(dom, ignore_errors=True)
 
 
+class ZetonPravice(unittest.TestCase):
+    """Neodvisni pregled 16. 12.: zeton se je zapisal s pravicami po umask in sele nato dobil 0600."""
+
+    def setUp(self) -> None:
+        import importlib.util
+        from unittest import mock
+
+        self.mock = mock
+        self.dom = Path(tempfile.mkdtemp(prefix="lina-zeton-py-")).resolve()
+        self.mapa = self.dom / ".config" / "Lina" / "podatki"
+        self.datoteka = self.mapa / "lina-kernel.zeton"
+        self.stara = os.umask(0o022)
+        spec = importlib.util.spec_from_file_location("lina_kernel_zeton", SKRIPTA)
+        self.modul = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.modul)
+        okolje = {k: v for k, v in os.environ.items() if k != "LINA_KERNEL_TOKEN"}
+        okolje["HOME"] = str(self.dom)
+        self.okolje = mock.patch.dict(os.environ, okolje, clear=True)
+        self.okolje.start()
+
+    def tearDown(self) -> None:
+        self.okolje.stop()
+        os.umask(self.stara)
+        shutil.rmtree(self.dom, ignore_errors=True)
+
+    def test_zeton_nastane_z_0600_tudi_brez_chmod(self) -> None:
+        # chmod po zapisu odpade (prekinitev): datoteka mora biti 0600 ze ob nastanku
+        with self.mock.patch.object(Path, "chmod", lambda *a, **k: None):
+            zeton = self.modul.preberi_ali_ustvari_zeton()
+        self.assertEqual(self.datoteka.read_text("utf-8"), zeton)
+        self.assertEqual(self.datoteka.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.mapa.stat().st_mode & 0o777, 0o700)
+
+    def test_obstojeca_prekratka_0644_postane_0600(self) -> None:
+        self.mapa.mkdir(parents=True)
+        self.datoteka.write_text("x")
+        self.datoteka.chmod(0o644)
+        zeton = self.modul.preberi_ali_ustvari_zeton()
+        self.assertEqual(self.datoteka.read_text("utf-8"), zeton)
+        self.assertEqual(self.datoteka.stat().st_mode & 0o777, 0o600)
+
+    def test_obstojeca_veljavna_0644_postane_0600(self) -> None:
+        # datoteka stare razlicice: zeton ostane, pravice se zozijo
+        self.mapa.mkdir(parents=True)
+        star = "a" * 32
+        self.datoteka.write_text(star)
+        self.datoteka.chmod(0o644)
+        self.assertEqual(self.modul.preberi_ali_ustvari_zeton(), star)
+        self.assertEqual(self.datoteka.stat().st_mode & 0o777, 0o600)
+
+    def test_ne_pise_skozi_simbolno_povezavo(self) -> None:
+        self.mapa.mkdir(parents=True)
+        tuja = self.dom / "tuja"
+        tuja.write_text("tuja vsebina")
+        self.datoteka.symlink_to(tuja)
+        self.modul.preberi_ali_ustvari_zeton()
+        self.assertEqual(tuja.read_text(), "tuja vsebina")
+
+    def test_neuspel_zapis_se_javi(self) -> None:
+        import io
+
+        izhod = io.StringIO()
+        with self.mock.patch.object(self.modul.os, "open", side_effect=PermissionError("x")), self.mock.patch.object(self.modul.sys, "stderr", izhod):
+            zeton = self.modul.preberi_ali_ustvari_zeton()
+        self.assertGreaterEqual(len(zeton), 16)
+        self.assertIn("zetona ni bilo mogoce shraniti", izhod.getvalue())
+
+    def test_hkraten_zagon_vzame_ze_zapisan_zeton(self) -> None:
+        # drug zagon je zeton zapisal med preverbo in zapisom: velja njegov, ne prepise se
+        self.mapa.mkdir(parents=True)
+        drugi = "b" * 64
+        pravi_open = os.open
+
+        def open_z_dirko(pot, zastavice, *a):
+            if not self.datoteka.exists():
+                self.datoteka.write_text(drugi)
+            return pravi_open(pot, zastavice, *a)
+
+        with self.mock.patch.object(self.modul.os, "open", side_effect=open_z_dirko):
+            self.assertEqual(self.modul.preberi_ali_ustvari_zeton(), drugi)
+        self.assertEqual(self.datoteka.read_text(), drugi)
+
+    def test_obstojeca_mapa_0755_postane_0700(self) -> None:
+        self.mapa.mkdir(parents=True)
+        self.mapa.chmod(0o755)
+        self.modul.preberi_ali_ustvari_zeton()
+        self.assertEqual(self.mapa.stat().st_mode & 0o777, 0o700)
+
+    def test_branje_ne_sledi_povezavi_ki_nastane_po_preverbi(self) -> None:
+        # okno med preverbo is_symlink in branjem: branje samo mora zavrniti povezavo
+        self.mapa.mkdir(parents=True)
+        tuja = self.dom / "tuja"
+        tuja.write_text("c" * 40)
+        self.datoteka.symlink_to(tuja)
+        with self.mock.patch.object(Path, "is_symlink", lambda *a, **k: False):
+            self.assertNotEqual(self.modul.preberi_ali_ustvari_zeton(), "c" * 40)
+        self.assertEqual(tuja.read_text(), "c" * 40)
+
+    def test_fifo_na_mestu_zetona_ne_blokira(self) -> None:
+        import threading
+
+        self.mapa.mkdir(parents=True)
+        os.mkfifo(self.datoteka)
+        izid: list[str] = []
+        nit = threading.Thread(target=lambda: izid.append(self.modul.preberi_ali_ustvari_zeton()), daemon=True)
+        nit.start()
+        nit.join(3)
+        self.assertFalse(nit.is_alive(), "branje ali zapis zetona je obvisel na FIFO")
+        self.assertEqual(len(izid), 1)
+
+    def test_mapa_kot_povezava_ne_spremeni_pravic_cilja(self) -> None:
+        cilj = self.dom / "cilj"
+        cilj.mkdir(mode=0o755)
+        cilj.chmod(0o755)
+        self.mapa.parent.mkdir(parents=True)
+        self.mapa.symlink_to(cilj)
+        self.modul.preberi_ali_ustvari_zeton()
+        self.assertEqual(cilj.stat().st_mode & 0o777, 0o755)
+
+    def test_zapis_pocaka_zaklep_in_vzame_zeton_drugega_zagona(self) -> None:
+        # drugi zagon drzi zaklep in sele nato zapise zeton v prej prazno datoteko: ta zagon ga ne sme prepisati
+        import fcntl
+        import threading
+
+        self.mapa.mkdir(parents=True)
+        self.datoteka.write_text("")
+        drugi = "d" * 64
+        izid: list[str] = []
+        with open(self.mapa / "lina-kernel.zeton.zaklep", "a") as zaklep:
+            fcntl.flock(zaklep.fileno(), fcntl.LOCK_EX)
+            nit = threading.Thread(target=lambda: izid.append(self.modul.preberi_ali_ustvari_zeton()))
+            nit.start()
+            time.sleep(0.3)
+            self.datoteka.write_text(drugi)
+            fcntl.flock(zaklep.fileno(), fcntl.LOCK_UN)
+        nit.join(5)
+        self.assertEqual(izid, [drugi])
+        self.assertEqual(self.datoteka.read_text(), drugi)
+
+
 if __name__ == "__main__":
     unittest.main()
