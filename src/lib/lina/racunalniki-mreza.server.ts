@@ -154,6 +154,7 @@ type IzidPripete = { status: number; data: unknown } | { napaka: "odtis" | "nedo
 function pripetaZahteva(cilj: { naslov: string; vrata?: number }, odtis: string, metoda: "GET" | "POST", pot: string, telo: unknown, timeoutMs: number): Promise<IzidPripete> {
   return new Promise((ok) => {
     let konec = false;
+    // Pripenjanje po odtisu (docs/VARNOSTNE-ODLOCITVE.md, tocka 1): odtis se preveri pred prvim write.
     const v = tlsConnect({ host: cilj.naslov.replace(/^\[|\]$/g, ""), port: cilj.vrata || 8446, rejectUnauthorized: false, minVersion: "TLSv1.2" });
     const koncaj = (izid: IzidPripete) => {
       if (konec) return;

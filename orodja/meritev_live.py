@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import json
 import base64
 import time
@@ -13,13 +14,11 @@ except ImportError:
 
 def dobi_sistemsko_navodilo():
     pot = "openline/android/samostojna/src/main/kotlin/si/safeer/lina/samostojna/SistemskoNavodilo.kt"
-    try:
+    with contextlib.suppress(OSError, UnicodeDecodeError):  # brez datoteke ostane kratko navodilo
         with open(pot, "r", encoding="utf-8") as f:
             for vrstica in f:
                 if "Si Lina, osebna asistentka" in vrstica:
                     return "Si Lina, osebna asistentka z umetno inteligenco v uporabnikovem telefonu. Delas samostojno, racunalnika ne potrebujes. Odgovarjaj kratko in jasno, v jeziku, v katerem te uporabnik nagovori (privzeto slovensko; o sebi govori v zenski obliki). Ne izmisljuj dejstev: ce nekaj ne veš, to povej."
-    except Exception:
-        pass
     return "Si Lina, osebna asistentka z umetno inteligenco v uporabnikovem telefonu. Odgovarjaj kratko in jasno."
 
 async def izmeri(st_ponovitev=3):

@@ -11,6 +11,7 @@ Pravila:
 - iskanje ima casovno mejo (rokMs) in mejo vozlisc; ob preseganju jasna napaka.
 Besedilo iz drevesa je nezaupan podatek (ovije ga orkestrator). Komentarji brez sumnikov.
 """
+import contextlib
 import json
 import os
 import re
@@ -242,23 +243,17 @@ def opis_vozlisca(Atspi, o, g):
             v["stanje"].append("onemogoceno")
     except Exception:  # noqa: BLE001
         v["stanje"] = []
-    try:
+    with contextlib.suppress(Exception):  # noqa: BLE001 - element lahko medtem izgine; polje je neobvezno
         e = o.get_extents(Atspi.CoordType.SCREEN)
         v["obseg"] = [e.x, e.y, e.width, e.height]
-    except Exception:  # noqa: BLE001
-        pass
-    try:
+    with contextlib.suppress(Exception):  # noqa: BLE001 - element lahko medtem izgine; polje je neobvezno
         if o.get_action_iface() is not None:
             v["dejanja"] = [Atspi.Action.get_action_name(o, i) for i in range(min(Atspi.Action.get_n_actions(o), 8))]
-    except Exception:  # noqa: BLE001
-        pass
     # besedilo polj samo, ce ni geslo (vloga, atribut, ime polja) - pri geslu se get_text nikoli ne poklice
     if not je_geslo(Atspi, o, strogo=True) and not ime_gesla(o):
-        try:
+        with contextlib.suppress(Exception):  # noqa: BLE001 - element lahko medtem izgine; polje je neobvezno
             if o.get_text_iface() is not None and v["vloga"] in ("text", "entry", "terminal", "paragraph", "editbar", "combo box", "spin button"):
                 v["besedilo"] = Atspi.Text.get_text(o, 0, min(Atspi.Text.get_character_count(o), 200))
-        except Exception:  # noqa: BLE001
-            pass
     return v
 
 

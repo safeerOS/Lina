@@ -130,6 +130,7 @@ function zahtevaOpenLine(n: { vrata: number; odtis: string; naslov: string }, za
 }
 
 /**
+ * Pripenjanje po odtisu (docs/VARNOSTNE-ODLOCITVE.md, tocka 1) velja za obe povezavi spodaj.
  * Enkratna koda OpenLine za telefon. `javniNaslov` = https://<zasebni naslov>:<vrata> (telefon ga doseze v domacem omrezju).
  * Odtis potrdila se preveri, preden gre kljuc API po povezavi; odgovor 3xx se ne sledi.
  */

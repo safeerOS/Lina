@@ -156,11 +156,12 @@ def main():
     pdf_izid = {"predogled_id": sorted(int(i) for i in ids.ravel()) if ids is not None else []}
     import shutil
     import subprocess
-    if shutil.which("pdftoppm"):
+    pdftoppm = shutil.which("pdftoppm")
+    if pdftoppm:
         pot = os.path.join(izh, "oznake.pdf")
         with open(pot, "wb") as f:
             f.write(pdf)
-        subprocess.run(["pdftoppm", "-r", "300", "-gray", "-png", "-singlefile", pot, os.path.join(izh, "oznake")], check=True)
+        subprocess.run([pdftoppm, "-r", "300", "-gray", "-png", "-singlefile", pot, os.path.join(izh, "oznake")], check=True)
         g = cv2.imread(os.path.join(izh, "oznake.png"), cv2.IMREAD_GRAYSCALE)
         vog, ids, _ = cv2.aruco.ArucoDetector(cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)).detectMarkers(g)
         stranice = [float(np.mean([np.linalg.norm(v.reshape(4, 2)[k] - v.reshape(4, 2)[(k + 1) % 4]) for k in range(4)])) * 25.4 / 300
