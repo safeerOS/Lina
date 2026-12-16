@@ -54,9 +54,14 @@ def zadet(napake, x, y, rob=6.0):
     return False
 
 
+def izhodna_mapa(argv):
+    # absolutna pot se nikoli ne zacne z »-«, zato je pdftoppm ne prebere kot moznost (Suricode 16. 12. 2026)
+    return os.path.abspath(argv[2] if len(argv) > 2 else "rezultati")
+
+
 def main():
     N = int(sys.argv[1]) if len(sys.argv) > 1 else 10
-    izh = sys.argv[2] if len(sys.argv) > 2 else "rezultati"
+    izh = izhodna_mapa(sys.argv)
     os.makedirs(izh, exist_ok=True)
     motiv = sn.motiv()
     cv2.imwrite(os.path.join(izh, "motiv.png"), motiv)
