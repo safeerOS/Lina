@@ -351,6 +351,7 @@ describe("naloga 56: e-posta prek n8n", () => {
     // webhook uspe, zadnja izvedba je napaka (stara ali SMTP po zgodnjem odgovoru): izid ni znan, brez stevilke tuje izvedbe
     assert.equal(izid.razlog, "neznan-izid");
     assert.doesNotMatch(String(izid.rezultat), /77/);
+    assert.equal(izid.izvedbaId, null, "tuja izvedba se ne pripne neznanemu izidu");
     await asistentPogovor("pripravi odgovor na pošto 1", token, dir);
     const q = predlogi().find((x) => x.stanje === "caka")!;
     const nedosegljiv = (async (url: string | URL | Request, init?: RequestInit) => {
