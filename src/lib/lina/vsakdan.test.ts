@@ -210,3 +210,101 @@ test("serija: opis brez oznak HTML, najvec 3 zadetki, ni zadetka", async () => {
   assert.match(b, /Vir: TVmaze/);
   assert.match(napaka(await izvediVsakdan({ dejanje: "serija", poizvedba: "qqq" }, lazni([]).odv)), /ne pozna te serije/);
 });
+
+// --- mestna kolesa, radio, besede, podpora, sonce, raziskave, javni podatki ---
+
+test("kolesa: najblizje postaje iz omrezij v 25 km, popravljen casovni zig, stanje se osvezi po minuti", async () => {
+  const C = "https://api.citybik.es/v2/networks";
+  const omrezje = (id: string, latitude: number) => ({ id, name: id, location: { latitude, longitude: 139.76 } });
+  const postaja = (name: string, latitude: number, d = {}) => ({ name, latitude, longitude: 139.7638947, timestamp: "2026-12-17T18:22:40.460105+00:00Z", free_bikes: 0, empty_slots: 14, ...d });
+  const { odv, klici } = poNaslovu({
+    [OSM]: TOKIO,
+    [`${C}?`]: { networks: [omrezje("dalec", 36.5), omrezje("a/../b", 35.68), omrezje("..", 35.68), omrezje("blizu", 35.7)] },
+    [`${C}/blizu?`]: { network: { stations: [postaja("Druga", 35.7, { free_bikes: null }), postaja("Prva", 35.6778601, { extra: { renting: false } }), postaja("Predalec", 36)] } },
+  });
+  const b = besedilo(await izvediVsakdan({ dejanje: "kolesa", kraj: "Tokio" }, odv));
+  assert.match(b, /\nPrva \(blizu\), 0\.1 km: prosta kolesa 0, prosta stojala 14, izposoja zdaj ni mogoča, stanje 17\. 12\. 2026, 19:22\nDruga \(blizu\), 2\.6 km: prosta kolesa ni podatka[^\n]*\nVir: CityBikes https:\/\/citybik\.es/);
+  assert.equal(klici.length, 3);
+  await izvediVsakdan({ dejanje: "kolesa", kraj: "Tokio" }, { ...odv, zdaj: () => odv.zdaj() + 61_000 });
+  assert.deepEqual(klici.slice(3), [`${C}/blizu?fields=stations`]);
+  const c = poNaslovu({ [OSM]: TOKIO, [`${C}?`]: { networks: [omrezje("dalec", 36.5)] } });
+  assert.match(besedilo(await izvediVsakdan({ dejanje: "kolesa", kraj: "Tokio" }, c.odv)), /ne navaja nobene postaje/);
+});
+
+test("radio: najprej ime, nato zvrst; lokalni naslovi in druge sheme niso izpisani", async () => {
+  const R = "https://all.api.radio-browser.info/json/stations/search?";
+  const { odv, klici } = poNaslovu({
+    [`${R}name=`]: [],
+    [`${R}tag=`]: [{ name: "A", country: "Slovenia", tags: "jazz", url_resolved: "http://192.168.0.1/reboot", url: "http://radio.example.com/a" }, { name: "B", url: "javascript:alert(1)" }],
+  });
+  const b = besedilo(await izvediVsakdan({ dejanje: "radio", poizvedba: "jazz&x" }, odv));
+  assert.match(b, /^A \(Slovenia\): jazz, http:\/\/radio\.example\.com\/a\nB \(država ni navedena\): brez oznak, naslov toka ni uporaben\nVir: Radio Browser/);
+  assert.ok(klici.every((k) => k.includes("=jazz%26x&")));
+  assert.match(napaka(await izvediVsakdan({ dejanje: "radio", poizvedba: "qq" }, lazni([]).odv)), /ne najdem/);
+});
+
+test("beseda: velika zacetnica, anglesko kot rezerva, »|« ne loci naslovov", async () => {
+  const stran = { query: { pages: [{ title: "hiša", extract: "\n== Slovenščina ==\nhiša, samostalnik\n", fullurl: "https://sl.wiktionary.org/wiki/hi%C5%A1a" }] } };
+  const a = poNaslovu({ "https://sl.wiktionary.org/w/api.php?action=query&titles=hi%C5%A1a&": stran, "https://": { query: { pages: [{ missing: true }] } } });
+  assert.equal(besedilo(await izvediVsakdan({ dejanje: "beseda", poizvedba: "Hiša" }, a.odv)), "hiša: Slovenščina: hiša, samostalnik\nVir: Wikislovar (sl, CC BY-SA 4.0) https://sl.wiktionary.org/wiki/hi%C5%A1a");
+  const b = poNaslovu({ "https://": { query: { pages: [{ missing: true }] } } });
+  assert.match(napaka(await izvediVsakdan({ dejanje: "beseda", poizvedba: "a|b" }, b.odv)), /Wikislovarju ni/);
+  assert.deepEqual(b.klici.map((k) => [new URL(k).hostname, new URL(k).searchParams.get("titles")]), [["sl.wiktionary.org", "a b"], ["en.wiktionary.org", "a b"]]);
+});
+
+test("podpora: tocen izdelek, razlicica po celih besedah, stanje popravkov brez ugibanja", async () => {
+  const E = "https://endoflife.date/api/v1/products";
+  const izdaja = (label: string, d: object) => ({ name: label.toLowerCase().replaceAll(" ", "-"), label, ...d });
+  const poti = {
+    [`${E}/samsung-mobile/`]: { result: { releases: [
+      izdaja("Galaxy S25", { isEol: false, eolFrom: "2032-01-31" }), izdaja("Galaxy S2", { isEol: true, eolFrom: "2014-01-01" }),
+      izdaja("Galaxy S2 Plus", { isEol: false, eolFrom: null, eoesFrom: "2030-01-01" }), izdaja("Galaxy S2 X", { isEol: null, eolFrom: null }),
+    ] } },
+    [E]: { result: [{ name: "samsung-mobile", label: "Samsung Mobile", aliases: ["samsungmobile"] }, { name: "samsung-tv", label: "Samsung TV", aliases: [] }, { name: "..", label: "Zlo", aliases: [] }] },
+  };
+  const p = async (izdelek: string, razlicica?: string) => izvediVsakdan({ dejanje: "podpora", izdelek, razlicica }, poNaslovu(poti).odv);
+  assert.match(besedilo(await p("Samsung Mobile", "s25")), /Galaxy S25: varnostne popravke še dobiva, predvidoma do 2032-01-31\nVir: endoflife/);
+  const b = besedilo(await p("samsung-mobile", "galaxy s2"));
+  assert.match(b, /Galaxy S2: varnostnih popravkov ni več \(od 2014-01-01\)\nGalaxy S2 Plus: baza ne navaja konca podpore; preveri pri proizvajalcu; podaljšana \(pogosto plačljiva\) podpora do 2030-01-01\nGalaxy S2 X: ni podatka o popravkih/);
+  assert.doesNotMatch(b, /S25/);
+  assert.match(besedilo(await p("samsung-mobile", "s99")), /Te različice v bazi ni/);
+  assert.match(besedilo(await p("Samsung Galaxy S25")), /ni enoznačen[^]*samsung-mobile \(Samsung Mobile\), samsung-tv/);
+  const zlo = poNaslovu(poti);
+  assert.match(napaka(await izvediVsakdan({ dejanje: "podpora", izdelek: "Zlo" }, zlo.odv)), /v bazi endoflife\.date ni/);
+  assert.deepEqual(zlo.klici, [E], "ime izdelka iz vira ne gre nepreverjeno v naslov");
+});
+
+test("sonce: najboljsa lega ali podana streha, zaokrozen kraj, meje vnosov", async () => {
+  const V = "https://re.jrc.ec.europa.eu/api/v5_3/PVcalc?lat=35.68&lon=139.76&peakpower=";
+  const odgovor = { inputs: { mounting_system: { fixed: { slope: { value: 36 }, azimuth: { value: 0 } } } }, outputs: { monthly: { fixed: [{ month: 1, E_m: 58.03 }, { month: 13, E_m: 1 }] }, totals: { fixed: { E_y: 5171.37 } } } };
+  const a = poNaslovu({ [OSM]: TOKIO, [V]: odgovor });
+  assert.match(besedilo(await izvediVsakdan({ dejanje: "sonce", kraj: "Tokio", moc: 5 }, a.odv)), /5 kWp, Tokio, Japonska: približno 5171 kWh na leto\nNaklon 36 °, odmik od juga 0 °[^\n]*\nPo mesecih \(kWh\): jan 58\n[^]*PVGIS/);
+  assert.equal(a.klici[1], `${V}5&loss=14&optimalangles=1&outputformat=json`);
+  besedilo(await izvediVsakdan({ dejanje: "sonce", kraj: "Tokio", naklon: 0, azimut: -90 }, a.odv));
+  assert.equal(a.klici[2], `${V}1&loss=14&angle=0&aspect=-90&outputformat=json`);
+  besedilo(await izvediVsakdan({ dejanje: "sonce", kraj: "Tokio", azimut: 90 }, a.odv));
+  assert.equal(a.klici[3], `${V}1&loss=14&angle=35&aspect=90&outputformat=json`);
+  const n = a.klici.length;
+  for (const x of [{ moc: 0 }, { moc: 1e9 }, { naklon: 91 }, { naklon: "a" }, { azimut: 181 }, { azimut: "a" }, { kraj: "" }]) napaka(await izvediVsakdan({ dejanje: "sonce", kraj: "Tokio", ...x }, a.odv));
+  assert.equal(a.klici.length, n);
+  assert.match(napaka(await izvediVsakdan({ dejanje: "sonce", kraj: "Tokio" }, poNaslovu({ [OSM]: TOKIO, [V]: {} }).odv)), /neveljaven odgovor/);
+});
+
+test("raziskave: samo naslovi s povezavo in opozorilom, neveljaven id ne gre v naslov", async () => {
+  const E = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/";
+  const a = poNaslovu({ [`${E}esearch`]: { esearchresult: { count: "2", idlist: ["11", "1&db=x", "22"] } }, [`${E}esummary`]: { result: { 11: { title: "Naslov.", source: "J", pubdate: "2025 Oct" } } } });
+  assert.equal(besedilo(await izvediVsakdan({ dejanje: "raziskave", poizvedba: "migraine" }, a.odv)), "Raziskave v PubMed (zadetkov: 2):\nNaslov. J, 2025 Oct, https://pubmed.ncbi.nlm.nih.gov/11/\nBrez naslova revija ni navedena, brez datuma, https://pubmed.ncbi.nlm.nih.gov/22/\nSeznam zadetkov ni ocena dokazov in ne zdravniški nasvet; za zdravljenje vprašaj zdravnika.\nVir: PubMed (NLM)");
+  assert.match(a.klici[1], /id=11,22&/);
+  assert.match(napaka(await izvediVsakdan({ dejanje: "raziskave", poizvedba: "qq" }, lazni({ esearchresult: { idlist: [] } }).odv)), /ni zadetka/);
+});
+
+test("javni podatki: licenca zbirke, brez e-naslovov skrbnikov", async () => {
+  const z = { name: "lekarne", title: "Lekarne", publisher: "Občina", licence: "CC BY 4.0", metadata_modified: "2021-05-10T07:53:08", "foi-email": "oseba@example.si" };
+  const b = besedilo(await izvediVsakdan({ dejanje: "javni_podatki", poizvedba: "lekarne" }, lazni({ result: { count: 23, results: [z, { title: "X", name: "../a" }] } }).odv));
+  assert.equal(b, "Javne zbirke (zadetkov: 23):\nLekarne, Občina, spremenjeno 2021-05-10, licenca CC BY 4.0, https://podatki.gov.si/dataset/lekarne\nX, izdajatelj ni naveden, spremenjeno ni podatka, licenca ni navedena, brez povezave\nVir: podatki.gov.si (navedi tudi izdajatelja zbirke)");
+});
+
+test("javni podatki brez zadetka in podedovana imena dejanj", async () => {
+  assert.match(napaka(await izvediVsakdan({ dejanje: "javni_podatki", poizvedba: "qq" }, lazni({ result: { count: 0, results: [] } }).odv)), /ni zadetka/);
+  assert.match(napaka(await izvediVsakdan({ dejanje: "toString", poizvedba: "qq" }, lazni({}).odv)), /Neznano dejanje/);
+});

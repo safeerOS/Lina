@@ -1,20 +1,25 @@
 /**
  * Vsakdanji podatki iz prostih virov brez kljuca (lastnik 17. 12. 2026: »izberi koristne« s seznama public-apis, tudi globalne): vreme
  * (ARSO, v tujini MET Norway), kraji (OpenStreetMap Nominatim), valute (Frankfurter), zivila (Open Food Facts), pojmi (Wikipedija), potresi
- * (EMSC), drzave (Svetovna banka), serije (TVmaze). Samo GET prek varenGet (https, dolocen gostitelj, rok, meja), predpomnilnik 10 minut.
+ * (EMSC), drzave (Svetovna banka), serije (TVmaze), mestna kolesa (CityBikes), radio (Radio Browser), besede (Wikislovar), podpora
+ * izdelkov (endoflife.date), soncna elektrarna (PVGIS), raziskave (PubMed) in slovenski javni podatki (podatki.gov.si). Samo GET prek varenGet (https, dolocen gostitelj, rok, meja), predpomnilnik 10 minut.
  * Pogoji, prebrani 17. 12. 2026: ARSO - ponovna uporaba dovoljena, vir je treba navesti; Frankfurter - tudi komercialno, brez kljuca;
  * Open Food Facts - ODbL, vir, 15 branj na minuto na naslov IP; MET Norway - CC BY 4.0, vir in stik v User-Agent; Nominatim - ODbL, vir,
  * najvec 1 zahteva na sekundo, brez samodokoncanja; Wikipedija - CC BY-SA, stik; EMSC in Svetovna banka - CC BY 4.0; TVmaze - CC BY-SA.
- * Izpusceno: Open-Meteo, MusicBrainz, RainViewer, Nager.Date (samo nekomercialno), VIES (samo za lastno poslovanje).
+ * CityBikes - vidna navedba s povezavo; Radio Browser - tudi v neprostih programih, streznik prek DNS; Wikislovar - CC BY-SA, stik;
+ * endoflife.date - MIT; PVGIS - prost dostop (komercialna raba ni izrecno omenjena); PubMed - najvec 3 klici na sekundo, povzetkov
+ * (pravice avtorjev) ne prikazemo; podatki.gov.si - CC BY 4.0, licenca zbirke je izpisana.
+ * Izpusceno: OpenLigaDB (hoce osrednji predpomnilnik), Open-Meteo, MusicBrainz, RainViewer, Nager.Date (samo nekomercialno), VIES (samo za lastno poslovanje).
  * Vse je nezaupan podatek tretjih: besedila gredo skozi varnoEnaVrstica. Komentarji brez sumnikov.
  */
 import { varenGet, type KnjigeOdv } from "./knjige.server.ts";
 import { samoHttps } from "./kripto-trg.server.ts";
+import { urlZaOdpiranje } from "./lokalni-ukazi.ts";
 import { varnoEnaVrstica } from "./samoucenje-pogovor.server.ts";
 
 export type VsakdanOdv = KnjigeOdv & { zdaj?: () => number; pocakaj?: (ms: number) => Promise<void> };
 
-export const DEJANJA_VSAKDANA = ["vreme", "valute", "zivilo", "kraj", "pojem", "potresi", "drzava", "serija"] as const;
+export const DEJANJA_VSAKDANA = ["vreme", "valute", "zivilo", "kraj", "pojem", "potresi", "drzava", "serija", "kolesa", "radio", "beseda", "podpora", "sonce", "raziskave", "javni_podatki"] as const;
 /** Viri zahtevajo prepoznavno ime in stik; lastnik je 17. 12. 2026 odobril naslov strani (brez imena in e-naslova). */
 const GLAVE = { "user-agent": "Lina/1.0 (https://safeer.si)" };
 const ZIVLJENJE_MS = 10 * 60_000;
@@ -46,10 +51,10 @@ export function pocistiPredpomnilnikVsakdana(): void {
 }
 
 /** Prazen odgovor (EMSC: 204, ni dogodkov) = null. */
-async function json(naslov: string, odv: VsakdanOdv): Promise<unknown> {
+async function json(naslov: string, odv: VsakdanOdv, zivljenje = ZIVLJENJE_MS): Promise<unknown> {
   const zdaj = (odv.zdaj ?? Date.now)();
   const p = predpomnilnik.get(naslov);
-  if (p && zdaj - p.cas < ZIVLJENJE_MS) return p.podatek;
+  if (p && zdaj - p.cas < zivljenje) return p.podatek;
   const besedilo = await varenGet(naslov, NAJVEC_BAJTOV, odv, new Set([new URL(naslov).hostname]), ROK_MS, GLAVE);
   let podatek: unknown = null;
   try {
@@ -252,6 +257,158 @@ async function serija(iskana: string, odv: VsakdanOdv): Promise<string[]> {
   return [...vrstice, "Vir: TVmaze (CC BY-SA 4.0)"];
 }
 
+/** Zracna razdalja v km. */
+function razdalja(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
+  const r = Math.PI / 180;
+  const h = Math.sin(((b.lat - a.lat) * r) / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(((b.lon - a.lon) * r) / 2) ** 2;
+  return 12_742 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+async function kolesa(iskani: string, odv: VsakdanOdv): Promise<string[]> {
+  const k = (await poisciKraje(iskani, odv))[0];
+  const blizu = <T extends { lat: unknown; lon: unknown }>(x: T) => {
+    const [lat, lon] = [st(x.lat), st(x.lon)];
+    return { ...x, km: lat === null || lon === null ? Infinity : razdalja(k, { lat, lon }) };
+  };
+  const omrezja = sez(obj(await json("https://api.citybik.es/v2/networks?fields=id,name,location", odv)).networks)
+    .map((x0) => { const x = obj(x0); const l = obj(x.location); return blizu({ id: niz(x.id, 80), ime: niz(x.name), lat: l.latitude, lon: l.longitude }); })
+    .filter((x) => x.km <= 25 && /^[a-z0-9][a-z0-9._-]*$/i.test(x.id))
+    .sort((a, b) => a.km - b.km)
+    .slice(0, 2);
+  const postaje = [];
+  for (const o of omrezja) {
+    // prosta kolesa se hitro spreminjajo: predpomnilnik samo 1 minuto
+    for (const p0 of sez(obj(obj(await json(`https://api.citybik.es/v2/networks/${o.id}?fields=stations`, odv, 60_000)).network).stations)) {
+      const p = obj(p0);
+      postaje.push({ ...blizu({ lat: p.latitude, lon: p.longitude }), p, omrezje: o.ime });
+    }
+  }
+  const vrstice = postaje.filter((x) => x.km <= 25).sort((a, b) => a.km - b.km).slice(0, 5).map(({ p, km, omrezje }) =>
+    `${niz(p.name) || "Postaja brez imena"} (${omrezje}), ${km.toFixed(1)} km: prosta kolesa ${st(p.free_bikes) ?? "ni podatka"}, prosta stojala ${st(p.empty_slots) ?? "ni podatka"}${obj(p.extra).renting === false ? ", izposoja zdaj ni mogoča" : ""}, stanje ${ura(typeof p.timestamp === "string" ? p.timestamp.replace(/([+-]\d\d:\d\d)Z$/, "$1") : null)}`);
+  return [
+    `Mestna kolesa, zračna razdalja od: ${k.ime}`,
+    ...(vrstice.length ? vrstice : ["Med omrežji s središčem do 25 km stran vir ne navaja nobene postaje."]),
+    "Vir: CityBikes https://citybik.es",
+    VIR_OSM,
+  ];
+}
+
+async function radio(iskano: string, odv: VsakdanOdv): Promise<string[]> {
+  let postaje: O[] = [];
+  for (const polje of ["name", "tag"]) {
+    postaje = sez(await json(`https://all.api.radio-browser.info/json/stations/search?${polje}=${encodeURIComponent(iskano)}&limit=5&hidebroken=true&order=votes&reverse=true`, odv)).map(obj);
+    if (postaje.length) break;
+  }
+  if (!postaje.length) throw new Error(NI_ZADETKA);
+  // naslove vpisujejo uporabniki: lokalni naslovi (usmerjevalnik) in druge sheme odpadejo
+  const tok = (x: O) => [x.url_resolved, x.url].map((u) => (typeof u === "string" ? urlZaOdpiranje(u) : null)).find((u) => u && u.length <= 300);
+  return [
+    ...postaje.slice(0, 5).map((x) => `${niz(x.name) || "Brez imena"} (${niz(x.country, 60) || "država ni navedena"}): ${niz(x.tags) || "brez oznak"}, ${tok(x) ?? "naslov toka ni uporaben"}`),
+    "Vir: Radio Browser (radio-browser.info); za vsebino odgovarjajo postaje.",
+  ];
+}
+
+async function beseda(iskana: string, jeziki: string[], odv: VsakdanOdv): Promise<string[]> {
+  const naslov = iskana.replaceAll("|", " "); // »|« loci vec naslovov
+  for (const j of jeziki) {
+    for (const t of new Set([naslov, naslov.toLowerCase()])) {
+      const r = obj(await json(`https://${j}.wiktionary.org/w/api.php?action=query&titles=${encodeURIComponent(t)}&prop=extracts%7Cinfo&explaintext=1&inprop=url&redirects=1&format=json&formatversion=2`, odv));
+      const p = obj(sez(obj(r.query).pages)[0]);
+      const opis = typeof p.extract === "string" ? varnoEnaVrstica(p.extract.replace(/^=+\s*(.*?)\s*=+$/gm, "$1:"), 1500) : "";
+      if (opis) return [`${niz(p.title)}: ${opis}`, `Vir: Wikislovar (${j}, CC BY-SA 4.0) ${samoHttps(p.fullurl) ?? ""}`.trim()];
+    }
+  }
+  throw new Error(NI_ZADETKA);
+}
+
+const poenostavi = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+async function podpora(izdelek: string, razlicica: string, odv: VsakdanOdv): Promise<string[]> {
+  const iskan = poenostavi(izdelek);
+  const vsi = sez(obj(await json("https://endoflife.date/api/v1/products", odv)).result).map((x0) => {
+    const x = obj(x0);
+    const ime = niz(x.name, 80);
+    return { ime, oznaka: niz(x.label), imena: [ime, niz(x.label), ...sez(x.aliases).map((y) => niz(y))].map(poenostavi) };
+  }).filter((x) => /^[a-z0-9][a-z0-9._-]*$/.test(x.ime));
+  const izbran = vsi.find((x) => x.imena.includes(iskan));
+  if (!izbran) {
+    const besede = iskan.split(" ").filter((b) => b.length > 2);
+    const podobni = vsi.filter((x) => x.imena.some((i) => i.split(" ").some((b) => besede.includes(b)))).slice(0, 10);
+    if (!podobni.length) throw new Error(NI_ZADETKA);
+    return [`Izdelek ni enoznačen. Ponovi s točnim imenom (izdelek) in modelom ali različico (razlicica): ${podobni.map((x) => `${x.ime} (${x.oznaka})`).join(", ")}`, "Vir: endoflife.date"];
+  }
+  const r = obj(obj(await json(`https://endoflife.date/api/v1/products/${izbran.ime}/`, odv)).result);
+  const besede = poenostavi(razlicica).split(" ").filter(Boolean);
+  const izdaje = sez(r.releases).map(obj).filter((x) => {
+    const v = `${poenostavi(niz(x.label))} ${poenostavi(niz(x.name))}`.split(" ");
+    return besede.every((b) => v.includes(b));
+  });
+  const datum = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+  const vrstice = izdaje.slice(0, 8).map((x) => {
+    const [od, dlje] = [datum(x.eolFrom), datum(x.eoesFrom)];
+    const stanje = x.isEol === true ? `varnostnih popravkov ni več${od ? ` (od ${od})` : ""}` : x.isEol === false ? (od ? `varnostne popravke še dobiva, predvidoma do ${od}` : "baza ne navaja konca podpore; preveri pri proizvajalcu") : "ni podatka o popravkih";
+    return `${niz(x.label) || niz(x.name)}: ${stanje}${dlje ? `; podaljšana (pogosto plačljiva) podpora do ${dlje}` : ""}`;
+  });
+  return [
+    `${izbran.oznaka || izbran.ime}${besede.length ? `, različica »${razlicica}«` : ", najnovejše izdaje"}:`,
+    ...(vrstice.length ? vrstice : ["Te različice v bazi ni."]),
+    ...(izdaje.length > 8 ? [`Še ${izdaje.length - 8} drugih; navedi natančnejšo različico.`] : []),
+    `Vir: endoflife.date (MIT, zbira skupnost) https://endoflife.date/${izbran.ime}`,
+  ];
+}
+
+const MESECI = ["jan", "feb", "mar", "apr", "maj", "jun", "jul", "avg", "sep", "okt", "nov", "dec"];
+
+async function sonce(iskani: string, moc: number, naklon: number | null, azimut: number | null, odv: VsakdanOdv): Promise<string[]> {
+  const k = (await poisciKraje(iskani, odv))[0];
+  const lega = naklon === null && azimut === null ? "optimalangles=1" : `angle=${naklon ?? 35}&aspect=${azimut ?? 0}`;
+  const r = obj(await json(`https://re.jrc.ec.europa.eu/api/v5_3/PVcalc?lat=${k.lat.toFixed(2)}&lon=${k.lon.toFixed(2)}&peakpower=${moc}&loss=14&${lega}&outputformat=json`, odv));
+  const izhod = obj(r.outputs);
+  const leto = st(obj(obj(izhod.totals).fixed).E_y);
+  if (leto === null) throw new Error("neveljaven odgovor");
+  const lezi = obj(obj(obj(r.inputs).mounting_system).fixed);
+  const meseci = sez(obj(izhod.monthly).fixed).map(obj).flatMap((m) => {
+    const [i, e] = [st(m.month), st(m.E_m)];
+    return i === null || e === null || !MESECI[i - 1] ? [] : [`${MESECI[i - 1]} ${Math.round(e)}`];
+  });
+  return [
+    `Sončna elektrarna ${moc} kWp, ${k.ime}: približno ${Math.round(leto)} kWh na leto`,
+    `Naklon ${zEnoto(obj(lezi.slope).value, "°")}, odmik od juga ${zEnoto(obj(lezi.azimuth).value, "°")} (minus = vzhod, plus = zahod), izgube 14 %`,
+    ...(meseci.length ? [`Po mesecih (kWh): ${meseci.join(", ")}`] : []),
+    "Ocena iz večletnega povprečja; senc dreves in stavb ter stanja strehe ne upošteva.",
+    "Vir: PVGIS, © Evropska unija",
+    VIR_OSM,
+  ];
+}
+
+async function raziskave(iskano: string, odv: VsakdanOdv): Promise<string[]> {
+  const E = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils";
+  const r = obj(obj(await json(`${E}/esearch.fcgi?db=pubmed&term=${encodeURIComponent(iskano)}&retmode=json&retmax=5&sort=relevance&tool=lina`, odv)).esearchresult);
+  const idji = sez(r.idlist).filter((x): x is string => typeof x === "string" && /^\d{1,12}$/.test(x)).slice(0, 5);
+  if (!idji.length) throw new Error(NI_ZADETKA);
+  const p = obj(obj(await json(`${E}/esummary.fcgi?db=pubmed&id=${idji.join(",")}&retmode=json&tool=lina`, odv)).result);
+  return [
+    `Raziskave v PubMed (zadetkov: ${st(r.count) ?? "ni podatka"}):`,
+    ...idji.map((i) => {
+      const x = obj(p[i]);
+      return `${niz(x.title, 300) || "Brez naslova"} ${niz(x.source) || "revija ni navedena"}, ${niz(x.pubdate, 20) || "brez datuma"}, https://pubmed.ncbi.nlm.nih.gov/${i}/`;
+    }),
+    "Seznam zadetkov ni ocena dokazov in ne zdravniški nasvet; za zdravljenje vprašaj zdravnika.",
+    "Vir: PubMed (NLM)",
+  ];
+}
+
+async function javniPodatki(iskano: string, odv: VsakdanOdv): Promise<string[]> {
+  const r = obj(obj(await json(`https://podatki.gov.si/api/3/action/package_search?q=${encodeURIComponent(iskano)}&rows=5`, odv)).result);
+  const zbirke = sez(r.results).map(obj).slice(0, 5);
+  if (!zbirke.length) throw new Error(NI_ZADETKA);
+  return [
+    `Javne zbirke (zadetkov: ${st(r.count) ?? "ni podatka"}):`,
+    ...zbirke.map((x) => `${niz(x.title, 200) || "Brez naslova"}, ${niz(x.publisher, 120) || "izdajatelj ni naveden"}, spremenjeno ${niz(x.metadata_modified, 10) || "ni podatka"}, licenca ${niz(x.licence) || "ni navedena"}, ${typeof x.name === "string" && /^[a-z0-9_-]+$/.test(x.name) ? `https://podatki.gov.si/dataset/${x.name}` : "brez povezave"}`),
+    "Vir: podatki.gov.si (navedi tudi izdajatelja zbirke)",
+  ];
+}
+
 /** Samo znana sporocila varenGet; drugo brez podrobnosti (lahko nosi besedilo tretje osebe). */
 function napakaVira(e: unknown, ni: string): string {
   const m = e instanceof Error ? e.message : "";
@@ -260,6 +417,15 @@ function napakaVira(e: unknown, ni: string): string {
   return /^HTTP [1-5]\d\d$/.test(m) || m === "neveljaven odgovor" ? `Vir ni dosegljiv (${m}).` : "Vir ni dosegljiv.";
 }
 
+/** Dejanja, ki potrebujejo samo poizvedbo (in jezik), s sporocilom, kadar zadetka ni. */
+const PO_BESEDILU: Record<string, readonly [(iskano: string, jeziki: string[], odv: VsakdanOdv) => Promise<string[]>, string]> = {
+  pojem: [pojem, "V Wikipediji ni zadetka."],
+  beseda: [beseda, "Te besede v Wikislovarju ni."],
+  serija: [(i, _j, o) => serija(i, o), "TVmaze ne pozna te serije."],
+  radio: [(i, _j, o) => radio(i, o), "Radijske postaje s tem imenom ali zvrstjo ne najdem."],
+  raziskave: [(i, _j, o) => raziskave(i, o), "V PubMed ni zadetka. Poskusi z angleškimi izrazi."],
+  javni_podatki: [(i, _j, o) => javniPodatki(i, o), "Na podatki.gov.si ni zadetka."],
+};
 const NI_KRAJA = "Tega kraja ne najdem. Poskusi z imenom večjega kraja in države.";
 
 /** Izvede eno bralno dejanje; vrne besedilo ali napako. */
@@ -282,11 +448,31 @@ export async function izvediVsakdan(a: O, odv: VsakdanOdv = {}): Promise<{ ok: t
       if (najmanj === null || najmanj < 0 || najmanj > 10) return ne("Najmanjša magnituda mora biti število od 0 do 10.");
       ni = NI_KRAJA;
       vrstice = await potresi(iskaniKraj, najmanj, odv);
-    } else if (a.dejanje === "pojem" || a.dejanje === "serija") {
+    } else if (a.dejanje === "kolesa") {
+      if (iskaniKraj.length < 2) return ne("Podaj kraj ali naslov.");
+      ni = NI_KRAJA;
+      vrstice = await kolesa(iskaniKraj, odv);
+    } else if (a.dejanje === "sonce") {
+      const moc = a.moc === undefined ? 1 : st(a.moc);
+      const naklon = a.naklon === undefined ? null : st(a.naklon);
+      const azimut = a.azimut === undefined ? null : st(a.azimut);
+      if (iskaniKraj.length < 2) return ne("Podaj kraj.");
+      if (moc === null || moc <= 0 || moc > 10_000) return ne("Moč (moc) mora biti med 0 in 10000 kWp.");
+      if (a.naklon !== undefined && (naklon === null || naklon < 0 || naklon > 90)) return ne("Naklon mora biti od 0 do 90 stopinj.");
+      if (a.azimut !== undefined && (azimut === null || azimut < -180 || azimut > 180)) return ne("Azimut mora biti od -180 do 180 stopinj (0 = jug, -90 = vzhod, 90 = zahod).");
+      ni = NI_KRAJA;
+      vrstice = await sonce(iskaniKraj, moc, naklon, azimut, odv);
+    } else if (a.dejanje === "podpora") {
+      const izdelek = niz(a.izdelek, 80);
+      if (izdelek.length < 2) return ne("Podaj izdelek, npr. samsung-mobile, iphone ali windows.");
+      ni = "Tega izdelka v bazi endoflife.date ni.";
+      vrstice = await podpora(izdelek, niz(a.razlicica, 60), odv);
+    } else if (typeof a.dejanje === "string" && Object.hasOwn(PO_BESEDILU, a.dejanje)) {
       const iskano = niz(a.poizvedba, 120);
       if (iskano.length < 2) return ne("Podaj poizvedbo (2 do 120 znakov).");
-      ni = a.dejanje === "pojem" ? "V Wikipediji ni zadetka." : "TVmaze ne pozna te serije.";
-      vrstice = a.dejanje === "pojem" ? await pojem(iskano, a.jezik === "en" ? ["en"] : ["sl", "en"], odv) : await serija(iskano, odv);
+      const [izvedi, niZadetka] = PO_BESEDILU[a.dejanje];
+      ni = niZadetka;
+      vrstice = await izvedi(iskano, a.jezik === "en" ? ["en"] : ["sl", "en"], odv);
     } else if (a.dejanje === "drzava") {
       const koda = String(a.drzava ?? "").trim().toUpperCase();
       if (!/^[A-Z]{3}$/.test(koda)) return ne("Podaj trimestno kodo države ISO, npr. SVN ali JPN.");
