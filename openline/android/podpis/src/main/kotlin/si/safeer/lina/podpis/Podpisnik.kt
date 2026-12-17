@@ -124,6 +124,12 @@ class Podpisnik(
         return podpisi(niz.toByteArray(Charsets.UTF_8))
     }
 
+    /** Ustavitev ne potrebuje »Razumem«: nicesar ne zazene. */
+    fun podpisiUstaviVse(cas: Long, enkratni: String): String? {
+        val niz = NiziLine.nizUstaviVse(idNaprave(), cas, enkratni) ?: return null
+        return podpisi(niz.toByteArray(Charsets.UTF_8))
+    }
+
     fun podpisiApkGradnje(cas: Long, enkratni: String): String? {
         if (!sme()) return null
         val niz = NiziLine.nizApkGradnje(idNaprave(), cas, enkratni) ?: return null

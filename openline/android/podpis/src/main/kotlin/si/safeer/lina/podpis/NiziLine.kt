@@ -200,6 +200,7 @@ object NiziLine {
     const val PREDPONA_AGENTI_STANJE = "safeer-lina-agenti-stanje-v1"
     const val PREDPONA_AGENT_DODELI = "safeer-lina-agent-dodeli-v1"
     const val PREDPONA_AGENT_PREKLICI = "safeer-lina-agent-preklici-v1"
+    const val PREDPONA_USTAVI_VSE = "safeer-lina-ustavi-vse-v1"
 
     /** Vrsta nalog agentov (kanal-claude.ts nizStanjaAgentNalog, 24. 11. 2026): branje. */
     fun nizStanjaAgentNalog(posiljatelj: String, cas: Long, enkratni: String): String? {
@@ -217,6 +218,12 @@ object NiziLine {
     fun nizPreklicaAgentNaloge(posiljatelj: String, id: String, cas: Long, enkratni: String): String? {
         if (!skupno(posiljatelj, cas, enkratni) || !AgentiLine.ID.matches(id)) return null
         return "$PREDPONA_AGENT_PREKLICI\n$posiljatelj\n$id\n$cas\n$enkratni"
+    }
+
+    /** »Ustavi vse« (kanal-claude.ts nizUstaviVse): ustavi agente, Kernel in naloge na racunalniku; nadaljuje samo lastnik na racunalniku. */
+    fun nizUstaviVse(posiljatelj: String, cas: Long, enkratni: String): String? {
+        if (!skupno(posiljatelj, cas, enkratni)) return null
+        return "$PREDPONA_USTAVI_VSE\n$posiljatelj\n$cas\n$enkratni"
     }
 
     /** Besedilo brez osamljenih nadomestnih znakov; tako besedilo se zavrne, ne popravi (praviUnicode v Lini). */

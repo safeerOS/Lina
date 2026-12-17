@@ -842,6 +842,10 @@
     <string name="agents_cancel">Aufgabe abbrechen</string>
     <string name="agents_cancel_msg">Diese Aufgabe abbrechen?\n\nAgent: %1$s\nOrdner: %2$s\n\n%3$s</string>
     <string name="agents_cancelled">Aufgabe abgebrochen.</string>
+    <string name="agents_stop_all">Alles stoppen</string>
+    <string name="agents_stop_all_msg">Lina und ihre Agenten auf dem Computer stoppen? Ein Agent in einem offenen Terminalfenster muss dort gestoppt werden. Fortsetzen ist nur am Computer möglich.</string>
+    <string name="agents_stopped_all">Lina und ihre Agenten sind gestoppt. Ein Agent in einem offenen Terminalfenster arbeitet eventuell weiter. Fortsetzen ist nur am Computer möglich.</string>
+    <string name="agents_stopped_part">Neue Aktionen sind gesperrt, aber nicht alles konnte gestoppt werden. Prüfe es am Computer.</string>
     <string name="agents_none_ready">Kein Agent auf dem Computer ist bereit. Schalten Sie in Lina auf dem Computer einen Agenten ein und prüfen Sie ihn erneut.</string>
     <string name="agents_no_folders">Es gibt noch keinen erlaubten Ordner. Fügen Sie einen in Lina auf dem Computer hinzu (Tab Computer).</string>
     <string name="agents_pick_agent">Agent</string>

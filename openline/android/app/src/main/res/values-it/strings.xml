@@ -843,6 +843,10 @@
     <string name="agents_cancel">Annulla attività</string>
     <string name="agents_cancel_msg">Annullare questa attività?\n\nAgente: %1$s\nCartella: %2$s\n\n%3$s</string>
     <string name="agents_cancelled">Attività annullata.</string>
+    <string name="agents_stop_all">Ferma tutto</string>
+    <string name="agents_stop_all_msg">Fermare Lina e gli agenti che gestisce sul computer? Un agente in una finestra di terminale aperta va fermato lì. Si può riprendere solo dal computer.</string>
+    <string name="agents_stopped_all">Lina e i suoi agenti sono fermi. Un agente in una finestra di terminale aperta può essere ancora al lavoro. Si può riprendere solo dal computer.</string>
+    <string name="agents_stopped_part">Le nuove azioni sono bloccate, ma non è stato possibile fermare tutto. Controlla sul computer.</string>
     <string name="agents_none_ready">Nessun agente sul computer è pronto. In Lina sul computer attiva un agente e verificalo di nuovo.</string>
     <string name="agents_no_folders">Non c’è ancora nessuna cartella consentita. Aggiungine una in Lina sul computer (scheda Computer).</string>
     <string name="agents_pick_agent">Agente</string>

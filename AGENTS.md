@@ -2148,7 +2148,7 @@ varovala NISO v pozivu, ampak v kodi pred vsakim dejanjem: model predlaga, koda 
   Brez gita (patch) odloca drevo pred in po patch ter po preizkusih; z gitom in pri posodobitvi z izvirnikom commit med preizkusi = spor.
   Odtis SHA-256 v `zaveza-odtis.json` (preizkus `zaveza-odtis.test.ts`); nov odtis (`scripts/zaveza-odtis.mts`) samo po lastnikovem »da«.
   To je zaznava spremembe, ne podpis z lastnikovim kljucem.
-- »Ustavi vse« (Avtonomija, obstojeci gumb; z naprave ozjega kroga podpisan `POST /ustavi-vse`, gumba na telefonu se NI): najprej trajno stanje,
+- »Ustavi vse« (Avtonomija, obstojeci gumb; z naprave ozjega kroga podpisan `POST /ustavi-vse`, gumb v »Agenti in naloge« na telefonu; odgovor `ustavljeno: false` in `napake`, ce se kak del ni ustavil): najprej trajno stanje,
   nato takoj procesi (agenti, ki jih je zagnala Lina, Grok v ozadju, vsi Kerneli), nato z rokom 5 s naloge orkestratorja in naloge agentov
   (dodeljene in cakajoce se PREKLICEJO, ne cakajo na Nadaljuj), nato procesi se enkrat; vrata znova tik pred zagonom agenta in ukazom Kernela; med
   ustavitvijo vrata zavrnejo vsako dejanje, nova naloga orkestratorja in naloga s telefona (423) se ne zacneta. »Nadaljuj« samo lastnik na

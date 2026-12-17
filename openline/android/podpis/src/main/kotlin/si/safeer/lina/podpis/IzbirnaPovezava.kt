@@ -77,6 +77,7 @@ class IzbirnaPovezava(
         po { it.stanjeAgentNalog(posiljatelj, cas, enkratni, podpis) }
     override fun dodeliAgentNalogo(telo: String) = po { it.dodeliAgentNalogo(telo) }
     override fun prekliciAgentNalogo(telo: String) = po { it.prekliciAgentNalogo(telo) }
+    override fun ustaviVse(telo: String) = po { it.ustaviVse(telo) }
 
     fun zapri() = close()
 

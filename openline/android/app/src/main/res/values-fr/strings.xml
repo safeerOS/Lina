@@ -843,6 +843,10 @@
     <string name="agents_cancel">Annuler la tâche</string>
     <string name="agents_cancel_msg">Annuler cette tâche ?\n\nAgent : %1$s\nDossier : %2$s\n\n%3$s</string>
     <string name="agents_cancelled">Tâche annulée.</string>
+    <string name="agents_stop_all">Tout arrêter</string>
+    <string name="agents_stop_all_msg">Arrêter Lina et les agents qu’elle dirige sur l’ordinateur ? Un agent dans une fenêtre de terminal ouverte doit y être arrêté. La reprise n’est possible que sur l’ordinateur.</string>
+    <string name="agents_stopped_all">Lina et ses agents sont arrêtés. Un agent dans une fenêtre de terminal ouverte peut encore travailler. La reprise n’est possible que sur l’ordinateur.</string>
+    <string name="agents_stopped_part">Les nouvelles actions sont bloquées, mais tout n’a pas pu être arrêté. Vérifiez sur l’ordinateur.</string>
     <string name="agents_none_ready">Aucun agent n’est prêt sur l’ordinateur. Dans Lina sur l’ordinateur, activez un agent et vérifiez-le de nouveau.</string>
     <string name="agents_no_folders">Il n’y a encore aucun dossier autorisé. Ajoutez-en un dans Lina sur l’ordinateur (onglet Ordinateur).</string>
     <string name="agents_pick_agent">Agent</string>

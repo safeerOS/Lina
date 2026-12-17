@@ -59,6 +59,8 @@ sealed class IzidAgentov {
     data class Stanje(val stanje: StanjeAgentov) : IzidAgentov()
     data class Dodeljeno(val id: String) : IzidAgentov()
     data class Preklicano(val id: String) : IzidAgentov()
+    /** [vse] = false: nova dejanja so zaprta, kak tekoc del pa se ni ustavil. */
+    data class Ustavljeno(val vse: Boolean) : IzidAgentov()
     data class Napaka(val vrsta: NapakaGradenj, val razlog: String? = null) : IzidAgentov()
 }
 
@@ -375,6 +377,18 @@ object AgentiLine {
      */
     fun jePreklicljiva(n: NalogaAgenta): Boolean =
         n.stanje in PREKLICLJIVA || n.stanje == "caka" || (n.stanje in setOf("tece", "zaganja") && n.agent == "grok-ozadje")
+
+    /** »Ustavi vse« na racunalniku; [IzidAgentov.Ustavljeno.vse] samo, ko racunalnik potrdi vse dele. [podpisi] = Podpisnik.podpisiUstaviVse. */
+    fun ustaviVse(pov: PovezavaZLino, posiljatelj: String, cas: Long, enkratni: String, podpisi: (Long, String) -> String?): IzidAgentov {
+        val podpis = podpisi(cas, enkratni) ?: return IzidAgentov.Napaka(NapakaGradenj.NAPAKA)
+        val o = pov.ustaviVse(buildJsonObject { put("posiljatelj", posiljatelj); put("cas", cas); put("enkratni", enkratni); put("podpis", podpis) }.toString())
+        val ok = (o as? OdgovorLine.Ok) ?: return napaka(o)
+        return when (runCatching { (json.parseToJsonElement(ok.telo).jsonObject["ustavljeno"] as? JsonPrimitive)?.content }.getOrNull()) {
+            "true" -> IzidAgentov.Ustavljeno(true)
+            "false" -> IzidAgentov.Ustavljeno(false)
+            else -> IzidAgentov.Napaka(NapakaGradenj.NAPAKA)
+        }
+    }
 
     /** Preklic naloge, ki je [jePreklicljiva]; [podpisi] = Podpisnik.podpisiPreklicAgentNaloge. */
     fun preklici(pov: PovezavaZLino, posiljatelj: String, n: NalogaAgenta, cas: Long, enkratni: String, podpisi: (String, Long, String) -> String?): IzidAgentov {

@@ -55,6 +55,9 @@ class AgentiNalogePogled(private val a: Activity, starsi: LinearLayout, mesto: I
         koren.addView(TextView(a, null, 0, R.style.Gw_Muted).apply { setText(R.string.agents_desc) })
         dodeli.setOnClickListener { izberiAgenta() }
         koren.addView(dodeli, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+        // v sili: deluje tudi med osvezevanjem in ko seznama nalog ni mogoce prebrati
+        koren.addView(Button(a, null, 0, R.style.Gw_Button).apply { setText(R.string.agents_stop_all); setOnClickListener { potrdiUstaviVse() } },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         koren.addView(povzetekEkipe, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8); bottomMargin = dp(6) })
         koren.addView(stanje)
         koren.addView(seznam)
@@ -104,8 +107,8 @@ class AgentiNalogePogled(private val a: Activity, starsi: LinearLayout, mesto: I
     private fun povezava(): IzbirnaPovezava? = PovezavaLine.ustvari(a, prenos)
 
     /** Klic na Lino v ozadju (domace omrezje ali Global Link). Ena zahteva naenkrat. */
-    private fun vOzadju(delo: (IzbirnaPovezava, String) -> IzidAgentov, obUspehu: (IzidAgentov) -> Unit) {
-        if (dela) return
+    private fun vOzadju(delo: (IzbirnaPovezava, String) -> IzidAgentov, vedno: Boolean = false, obUspehu: (IzidAgentov) -> Unit) {
+        if (dela && !vedno) return
         dela = true
         dodeli.isEnabled = false
         stanje.setText(R.string.builds_loading)
@@ -124,6 +127,7 @@ class AgentiNalogePogled(private val a: Activity, starsi: LinearLayout, mesto: I
                 dodeli.isEnabled = zadnje != null
                 if (izid is IzidAgentov.Napaka) {
                     stanje.text = sporocilo(izid)
+                    if (vedno) android.widget.Toast.makeText(a, sporocilo(izid), android.widget.Toast.LENGTH_LONG).show()
                     if (izid.vrsta == NapakaGradenj.NI_POTRDITVE) pokaziOpozorilo()
                 } else obUspehu(izid)
             }
@@ -333,6 +337,30 @@ class AgentiNalogePogled(private val a: Activity, starsi: LinearLayout, mesto: I
                         NapravaKljuc.podpisiDodelitevAgentNaloge(z, c, e)
                     }
                 }) { glavna.post { osvezi(R.string.agents_assigned) } }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .pokaziVarno()
+    }
+
+    /** Vrstico stanja lahko hkratno osvezevanje prepise; izid ustavitve mora lastnik videti. */
+    private fun sporociUstavitev(besedilo: Int) {
+        stanje.setText(besedilo)
+        android.widget.Toast.makeText(a, besedilo, android.widget.Toast.LENGTH_LONG).show()
+    }
+
+    /** Nadaljevanje je mogoce samo na racunalniku, zato pred ustavitvijo vprasa. */
+    private fun potrdiUstaviVse() {
+        AlertDialog.Builder(a, R.style.Gw_Dialog)
+            .setTitle(R.string.agents_stop_all)
+            .setMessage(R.string.agents_stop_all_msg)
+            .setPositiveButton(R.string.agents_stop_all) { _, _ ->
+                vOzadju({ pov, id ->
+                    AgentiLine.ustaviVse(pov, id, System.currentTimeMillis(), NalogaLine.nakljucno(32)) { c, e -> NapravaKljuc.podpisiUstaviVse(c, e) }
+                }, vedno = true) { izid ->
+                    val besedilo = if ((izid as? IzidAgentov.Ustavljeno)?.vse == true) R.string.agents_stopped_all else R.string.agents_stopped_part
+                    sporociUstavitev(besedilo)
+                    glavna.post { osvezi(besedilo) }
+                }
             }
             .setNegativeButton(android.R.string.cancel, null)
             .pokaziVarno()

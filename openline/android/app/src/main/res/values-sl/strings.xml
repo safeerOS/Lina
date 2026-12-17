@@ -716,6 +716,10 @@
     <string name="agents_cancel">Prekliči nalogo</string>
     <string name="agents_cancel_msg">Prekličem to nalogo?\n\nAgent: %1$s\nMapa: %2$s\n\n%3$s</string>
     <string name="agents_cancelled">Naloga je preklicana.</string>
+    <string name="agents_stop_all">Ustavi vse</string>
+    <string name="agents_stop_all_msg">Ustavim Lino in agente, ki jih vodi na računalniku? Agenta v odprtem oknu terminala moraš ustaviti tam. Nadaljevanje je mogoče samo na računalniku.</string>
+    <string name="agents_stopped_all">Lina in njeni agenti so ustavljeni. Agent v odprtem oknu terminala lahko še dela. Nadaljuješ lahko samo na računalniku.</string>
+    <string name="agents_stopped_part">Nova dejanja so zaprta, a vsega ni bilo mogoče ustaviti. Preveri na računalniku.</string>
     <string name="agents_none_ready">Noben agent na računalniku ni pripravljen. V Lini na računalniku vklopi agenta in ga preveri znova.</string>
     <string name="agents_no_folders">Dovoljene mape še ni. Dodaj jo v Lini na računalniku (zavihek Računalnik).</string>
     <string name="agents_pick_agent">Agent</string>

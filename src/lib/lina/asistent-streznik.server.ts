@@ -466,7 +466,7 @@ export type MoznostiStreznika = {
    * /agent-naloge in /agent-naloga/* odgovorijo 404. Napaka z lastnostjo razlog postane 409. Poti so v POTI_ODDALJENO (lastnik 25. 11. 2026: tudi prek Global Linka).
    */
   /** NALOGA-76: »Ustavi vse« z naprave (ustavi-vse.server.ts ustaviVseZNaprave); brez nje /ustavi-vse odgovori 404. */
-  ustaviVse?: (naprava: string) => Promise<unknown>;
+  ustaviVse?: (naprava: string) => Promise<{ napake: string[] }>;
   /**
    * Lokalni model (lasten streznik) za asistentko na telefonu (lokalni-model-telefon.server.ts); brez njega /lokalni-model odgovori 404
    * in /stanje polja lokalniModel nima. `vprasaj` klice SAMO lasten streznik - ob napaki telefon dobi napako, ne drugega ponudnika.
@@ -1899,8 +1899,8 @@ export class AsistentStreznik {
     if (!this.m.ustaviVse) throw new Napaka(404, "ni", "Ni take poti.");
     const { posiljatelj } = t;
     await this.preveri(posiljatelj, t, (c, e) => nizUstaviVse(posiljatelj as string, c, e));
-    await this.m.ustaviVse(posiljatelj as string);
-    return { status: 202, telo: { ustavljeno: true } };
+    const { napake } = await this.m.ustaviVse(posiljatelj as string);
+    return { status: 202, telo: { ustavljeno: napake.length === 0, napake } };
   }
 
   /**

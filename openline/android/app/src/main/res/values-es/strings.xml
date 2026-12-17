@@ -843,6 +843,10 @@
     <string name="agents_cancel">Cancelar tarea</string>
     <string name="agents_cancel_msg">¿Cancelar esta tarea?\n\nAgente: %1$s\nCarpeta: %2$s\n\n%3$s</string>
     <string name="agents_cancelled">Tarea cancelada.</string>
+    <string name="agents_stop_all">Detener todo</string>
+    <string name="agents_stop_all_msg">¿Detener a Lina y a los agentes que dirige en el ordenador? Un agente en una ventana de terminal abierta debe detenerse allí. Solo se puede reanudar en el ordenador.</string>
+    <string name="agents_stopped_all">Lina y sus agentes están detenidos. Un agente en una ventana de terminal abierta puede seguir trabajando. Solo se puede reanudar en el ordenador.</string>
+    <string name="agents_stopped_part">Las acciones nuevas están bloqueadas, pero no se ha podido detener todo. Compruébalo en el ordenador.</string>
     <string name="agents_none_ready">Ningún agente del ordenador está listo. En Lina en el ordenador, active un agente y vuelva a comprobarlo.</string>
     <string name="agents_no_folders">Todavía no hay ninguna carpeta permitida. Añada una en Lina en el ordenador (pestaña Ordenador).</string>
     <string name="agents_pick_agent">Agente</string>

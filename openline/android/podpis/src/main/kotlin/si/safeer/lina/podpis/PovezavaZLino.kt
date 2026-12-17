@@ -45,6 +45,8 @@ interface PovezavaZLino {
     fun dodeliAgentNalogo(telo: String): OdgovorLine = OdgovorLine.Napaka(404, "ni")
     /** POST /agent-naloga/preklici. */
     fun prekliciAgentNalogo(telo: String): OdgovorLine = OdgovorLine.Napaka(404, "ni")
+    /** POST /ustavi-vse. */
+    fun ustaviVse(telo: String): OdgovorLine = OdgovorLine.Napaka(404, "ni")
 }
 
 /** Kaj uporabnik izve ob napaki (kljuc besedila v aplikaciji). Vse 403 so ista koda (Lina ne pove razloga). */

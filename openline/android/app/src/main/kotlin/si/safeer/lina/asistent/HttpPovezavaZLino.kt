@@ -124,6 +124,7 @@ class HttpPovezavaZLino(
         get("agent-naloge", AgentiLine.NAJVEC_ODGOVORA, podpisanaPoizvedba(posiljatelj, cas, enkratni, podpis))
     override fun dodeliAgentNalogo(telo: String) = post("agent-naloga/dodeli", telo, spreminja = true)
     override fun prekliciAgentNalogo(telo: String) = post("agent-naloga/preklici", telo, spreminja = true)
+    override fun ustaviVse(telo: String) = post("ustavi-vse", telo, spreminja = true)
 
     /**
      * GET /gradnja/apk v [mapa] (cacheDir): pretok z lastnim stetjem bajtov in rokom (ne prek izvedi, ki omeji velikost in bere

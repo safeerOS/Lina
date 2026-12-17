@@ -715,6 +715,10 @@
     <string name="agents_cancel">Cancel task</string>
     <string name="agents_cancel_msg">Cancel this task?\n\nAgent: %1$s\nFolder: %2$s\n\n%3$s</string>
     <string name="agents_cancelled">Task cancelled.</string>
+    <string name="agents_stop_all">Stop everything</string>
+    <string name="agents_stop_all_msg">Stop Lina and the agents she runs on the computer? An agent in an open terminal window must be stopped there. You can resume only on the computer.</string>
+    <string name="agents_stopped_all">Lina and her agents are stopped. An agent in an open terminal window may still be working. You can resume only on the computer.</string>
+    <string name="agents_stopped_part">New actions are blocked, but not everything could be stopped. Check on the computer.</string>
     <string name="agents_none_ready">No agent on the computer is ready. In Lina on the computer, turn an agent on and check it again.</string>
     <string name="agents_no_folders">There is no allowed folder yet. Add one in Lina on the computer (Computer tab).</string>
     <string name="agents_pick_agent">Agent</string>
