@@ -2956,7 +2956,7 @@ export const linZaslonUkazFn = createServerFn({ method: "POST" })
     return ukazZaslonaLastnik(data?.ukaz, await sessionToken());
   });
 
-// ---- Svetovalec lokalnega modela (claude, agy, grok), samo lastnik --------------------------------------------------------
+// ---- Svetovalec lokalnega modela (claude, agy, grok, chatgpt), samo lastnik --------------------------------------------------------
 
 export const svetovalecFn = createServerFn({ method: "GET" }).handler(async () => {
   noStore();

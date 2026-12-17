@@ -3,7 +3,7 @@ import { NAMIG, OZNAKA_POLJA } from "@/components/ui-lina.tsx";
 import { izberiSvetovalceFn, preizkusiSvetovalcaFn, svetovalecFn } from "@/lib/lina/functions.ts";
 import { t2 } from "./besedila.ts";
 
-const IMENA = { claude: "Claude", agy: "Antigravity (agy)", grok: "Grok" } as const;
+const IMENA = { claude: "Claude", agy: "Antigravity (agy)", grok: "Grok", chatgpt: "ChatGPT (Codex)" } as const;
 type Agent = keyof typeof IMENA;
 
 /** Svetovalci: lastnik samo označi že prijavljene programe; ob označitvi se povezava takoj preizkusi. */
