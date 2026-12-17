@@ -938,8 +938,9 @@ export function AsistentPanel({
     );
   }
   return (
-    <section className="lina-pogovor-okvir flex flex-1 flex-col lg:flex-row h-[calc(100vh-5rem)] min-h-[420px] w-full gap-4 overflow-hidden">
-      <div className="flex shrink-0 flex-col gap-4 lg:w-60 lg:overflow-y-auto">
+    <section className="lina-pogovor-okvir flex flex-1 flex-col lg:flex-row h-[calc(100vh-6.25rem)] min-h-[420px] w-full gap-4 overflow-hidden">
+      {/* relative na drsnikih: sicer skrito besedilo (sr-only) raztegne celo stran v prazno crnino */}
+      <div className="relative flex shrink-0 flex-col gap-4 lg:w-60 lg:overflow-y-auto">
         <PreklopNacina nacin={nacin} onNacin={setNacin} cakajo={seje.filter((s) => s.stanje === "caka").length + cakaVprasanj} />
         {nacin === "naloge" ? (
           <>
@@ -951,7 +952,7 @@ export function AsistentPanel({
         ) : null}
       </div>
       {nacin === "naloge" ? (
-        <div className="flex flex-1 min-w-0 flex-col overflow-y-auto rounded-2xl bg-[var(--color-sheet)]/90 p-4 sm:p-6">
+        <div className="relative flex flex-1 min-w-0 flex-col overflow-y-auto rounded-2xl bg-[var(--color-sheet)]/90 p-4 sm:p-6">
           {orodja ? (
             <RacunalnikPanel key={izbranaSeja ?? orodja} vNalogah zacetni={orodja} />
           ) : seja ? (
@@ -1041,7 +1042,7 @@ export function AsistentPanel({
             priDnu.current = blizu;
             if (blizu) setPokaziNaDno(false);
           }}
-          className={`lina-pogovor flex-1 min-h-0 overflow-y-auto px-1 sm:px-4 py-4 motion-safe:scroll-smooth ${vlecenje ? "rounded-xl ring-2 ring-[var(--aurora-1)]/30 bg-[var(--aurora-1)]/5" : ""}`}
+          className={`lina-pogovor relative flex-1 min-h-0 overflow-y-auto px-1 sm:px-4 py-4 motion-safe:scroll-smooth ${vlecenje ? "rounded-xl ring-2 ring-[var(--aurora-1)]/30 bg-[var(--aurora-1)]/5" : ""}`}
           onDragOver={(e) => {
             if (!Array.from(e.dataTransfer.types).includes("Files")) return;
             e.preventDefault();
@@ -1412,7 +1413,7 @@ export function AsistentPanel({
 
       {/* Stranski pregled dneva (privzeto skrit, na voljo z gumbom) */}
       {prikaziDanes ? (
-        <div className="w-72 xl:w-80 shrink-0 flex flex-col overflow-y-auto">
+        <div className="relative w-72 xl:w-80 shrink-0 flex flex-col overflow-y-auto">
           <DanesPregled
             osveziPopravke={sporocila.length}
             onPredlog={(b) => {
