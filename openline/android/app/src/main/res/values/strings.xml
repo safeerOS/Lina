@@ -773,6 +773,7 @@
     <string name="chat_listen_started">I am listening. Say what you need; to end, say stop listening.</string>
     <string name="chat_listen_stopped">I stopped listening.</string>
     <string name="chat_listen_stopped_silence">I heard no speech three times in a row, so I stopped listening to save battery.</string>
+    <string name="chat_listen_queued">I will send this to the computer as soon as it finishes the current task.</string>
     <string name="chat_listen_unavailable">Continuous listening needs Gemini or a Google sign-in (Vertex) as the brain and “Noise reduction” turned on.</string>
     <string name="set_noise_reduction">Noise reduction</string>
     <string name="set_noise_reduction_note">For noisy rooms. Calls: Lina filters the caller\'s background noise. Assistant microphone: Lina records with the phone\'s noise reduction, detects the end of speech herself and your Gemini provider transcribes the recording. Off: as before (system speech recognition).</string>

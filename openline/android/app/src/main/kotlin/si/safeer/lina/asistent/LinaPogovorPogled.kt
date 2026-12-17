@@ -271,6 +271,10 @@ class LinaPogovorPogled(
     /** Vklop caka na dovoljenje za mikrofon (okno dovoljenja sprozi onPause in s tem ustaviMikrofon). */
     private var neprekinjenoPoDovoljenju = false
     private var prepisujem = false
+    /** Naloga na racunalniku tece (sprejeta, koncni izid se ni prisel): tisina med cakanjem ne ustavi poslusanja. */
+    private var racunalnikDela = false
+    /** Glasovno narocilo, ki je dobilo ZASEDENO: gre racunalniku, ko tekoca naloga konca (eno; novejse ga zamenja). */
+    private var cakajocaNaloga: Pair<Asistent, String>? = null
     private val ukazPoslusanja = si.safeer.lina.samostojna.NeprekinjenoPoslusanje()
     /** Kar Lina pove na glas, ko mikrofon ne poslusa (ne govori cez odprt mikrofon, da ne slisi sebe). */
     private val zaGovor = mutableListOf<String>()
@@ -359,7 +363,7 @@ class LinaPogovorPogled(
     private fun obdelajPrepis(prepis: String) {
         prepisujem = false
         if (!neprekinjeno) return
-        when (val u = ukazPoslusanja.odloci(prepis)) {
+        when (val u = ukazPoslusanja.odloci(prepis, cakaRacunalnik = racunalnikDela)) {
             si.safeer.lina.samostojna.UkazPoslusanja.Konec -> ustaviNeprekinjeno(R.string.chat_listen_stopped)
             si.safeer.lina.samostojna.UkazPoslusanja.PrevecPraznih -> ustaviNeprekinjeno(R.string.chat_listen_stopped_silence)
             si.safeer.lina.samostojna.UkazPoslusanja.Prazno -> poslusajNaprej()
@@ -562,6 +566,12 @@ class LinaPogovorPogled(
         sporocila += true to c
         // Na glas samo koncni izid in izid dejanja; sprotni koraki racunalnika (»💻 …«, AsistentKontroler) ne.
         if (!c.startsWith("💻")) povejNaGlas(c)
+        if (c.startsWith("✅") || c.startsWith("⚠️")) {
+            racunalnikDela = false
+            ukazPoslusanja.ponastavi()
+            // narocilo iz vrste: zdaj je racunalnik prost
+            cakajocaNaloga?.let { (asist, t) -> cakajocaNaloga = null; glavna.post { predajNalogo(asist, t) } }
+        }
         if (sporocila.size > NAJVEC_PRIKAZANIH) sporocila.removeAt(0)
         prisilnoNaDno = true
         osvezi()
@@ -1196,8 +1206,15 @@ class LinaPogovorPogled(
             si.safeer.lina.samostojna.IzidPredaje.ZAGON_NI_SPREJELA -> R.string.local_task_zagon_ni_sprejela
         }
         // naloga 23t (slepi pregled N5): vmesni izid samo pokaze; v zgodovino modela gre sele koncni (sicer model misli, da ni predana)
-        if (izid == si.safeer.lina.samostojna.IzidPredaje.ODPIRA) { obvestilo(a.getString(kljuc)); return }
+        if (izid == si.safeer.lina.samostojna.IzidPredaje.ODPIRA) { racunalnikDela = true; obvestilo(a.getString(kljuc)); return }
+        // neprekinjeno poslusanje: drugo narocilo med tekoco nalogo pocaka v vrsti, namesto da se izgubi
+        if (izid == si.safeer.lina.samostojna.IzidPredaje.ZASEDENO && neprekinjeno) {
+            cakajocaNaloga = asist to besedilo
+            obvestilo(a.getString(R.string.chat_listen_queued))
+            return
+        }
         val sprejeta = izid == si.safeer.lina.samostojna.IzidPredaje.SPREJETA
+        if (sprejeta) racunalnikDela = true
         val sporocilo = if (sprejeta) a.getString(kljuc, besedilo, si.safeer.lina.samostojna.PredajaNaloge.stevilka(id ?: "")) else a.getString(kljuc)
         nit.execute { if (sprejeta) asist.nalogaPredana(besedilo) else asist.nalogaNiPredana(besedilo, sporocilo) }
         obvestilo(sporocilo)

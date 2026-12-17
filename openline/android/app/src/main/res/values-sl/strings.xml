@@ -774,6 +774,7 @@
     <string name="chat_listen_started">Poslušam. Povejte, kaj potrebujete; za konec recite nehaj poslušati.</string>
     <string name="chat_listen_stopped">Nehala sem poslušati.</string>
     <string name="chat_listen_stopped_silence">Trikrat zapored nisem slišala govora, zato sem nehala poslušati (varčujem baterijo).</string>
+    <string name="chat_listen_queued">To pošljem računalniku, takoj ko konča trenutno nalogo.</string>
     <string name="chat_listen_unavailable">Neprekinjeno poslušanje deluje z možgani Gemini ali prijavo Google (Vertex) in vklopljenim »Zmanjšanje hrupa«.</string>
     <string name="set_noise_reduction">Zmanjšanje hrupa</string>
     <string name="set_noise_reduction_note">Za hrupne prostore. Klici: Lina filtrira hrup v ozadju klicatelja. Mikrofon asistentke: Lina snema z zmanjšanjem hrupa telefona, sama zazna konec govora, posnetek pa prepiše vaš ponudnik Gemini. Izklopljeno: kot prej (sistemska prepoznava govora).</string>

@@ -706,6 +706,7 @@
     <string name="chat_listen_started">Je vous écoute. Dites ce dont vous avez besoin ; pour arrêter, dites stop listening ou touchez Arrêter d\'écouter.</string>
     <string name="chat_listen_stopped">J\'ai arrêté d\'écouter.</string>
     <string name="chat_listen_stopped_silence">Je n\'ai entendu aucune parole trois fois de suite, j\'ai donc arrêté d\'écouter pour économiser la batterie.</string>
+    <string name="chat_listen_queued">Je l’enverrai à l’ordinateur dès qu’il aura terminé la tâche en cours.</string>
     <string name="chat_listen_unavailable">L\'écoute continue nécessite Gemini ou une connexion Google (Vertex) comme cerveau et la « Réduction du bruit » activée.</string>
     <string name="set_noise_reduction">Réduction du bruit</string>
     <string name="set_noise_reduction_note">Pour les lieux bruyants. Appels : Lina filtre le bruit de fond de l\'appelant. Micro de l\'assistante : Lina enregistre avec la réduction de bruit du téléphone, détecte elle-même la fin de la parole et votre fournisseur Gemini transcrit l\'enregistrement. Désactivé : comme avant (reconnaissance vocale du système).</string>

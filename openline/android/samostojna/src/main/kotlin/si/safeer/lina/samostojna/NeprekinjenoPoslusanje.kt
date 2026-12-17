@@ -23,10 +23,12 @@ sealed interface UkazPoslusanja {
 class NeprekinjenoPoslusanje(private val najvecPraznih: Int = NAJVEC_PRAZNIH) {
     private var praznih = 0
 
-    fun odloci(prepis: String): UkazPoslusanja {
+    /** cakaRacunalnik: naloga na racunalniku tece - tisina je cakanje na izid, ne konec (ne steje). */
+    fun odloci(prepis: String, cakaRacunalnik: Boolean = false): UkazPoslusanja {
         val n = normaliziraj(prepis)
         // »Hvala«, »OK«, »No« so odgovor uporabnika (gre Lini), ne tisina
         if (n.isEmpty()) {
+            if (cakaRacunalnik) { praznih = 0; return UkazPoslusanja.Prazno }
             praznih++
             if (praznih < najvecPraznih) return UkazPoslusanja.Prazno
             praznih = 0

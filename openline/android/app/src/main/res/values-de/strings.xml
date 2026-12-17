@@ -705,6 +705,7 @@
     <string name="chat_listen_started">Ich höre zu. Sagen Sie, was Sie brauchen; zum Beenden sagen Sie stop listening oder tippen Sie auf Zuhören beenden.</string>
     <string name="chat_listen_stopped">Ich habe aufgehört zuzuhören.</string>
     <string name="chat_listen_stopped_silence">Ich habe dreimal hintereinander keine Sprache gehört und deshalb aufgehört zuzuhören, um den Akku zu schonen.</string>
+    <string name="chat_listen_queued">Ich sende das an den Computer, sobald er die aktuelle Aufgabe beendet hat.</string>
     <string name="chat_listen_unavailable">Durchgehendes Zuhören braucht Gemini oder eine Google-Anmeldung (Vertex) als Gehirn und eingeschaltete „Rauschunterdrückung“.</string>
     <string name="set_noise_reduction">Rauschunterdrückung</string>
     <string name="set_noise_reduction_note">Für laute Räume. Anrufe: Lina filtert Hintergrundgeräusche des Anrufers. Mikrofon der Assistentin: Lina nimmt mit der Rauschunterdrückung des Telefons auf, erkennt das Sprechende selbst und Ihr Gemini-Anbieter transkribiert die Aufnahme. Aus: wie bisher (Spracherkennung des Systems).</string>

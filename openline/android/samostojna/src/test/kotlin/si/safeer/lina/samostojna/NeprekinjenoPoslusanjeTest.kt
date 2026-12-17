@@ -52,4 +52,14 @@ class NeprekinjenoPoslusanjeTest {
         p.ponastavi()
         assertEquals(UkazPoslusanja.Prazno, p.odloci(""))
     }
+
+    @Test
+    fun tisinaMedNalogoNaRacunalnikuNeUstavi() {
+        val p = NeprekinjenoPoslusanje(najvecPraznih = 3)
+        repeat(10) { assertEquals(UkazPoslusanja.Prazno, p.odloci("", cakaRacunalnik = true)) }
+        // po koncu naloge stetje zacne znova
+        assertEquals(UkazPoslusanja.Prazno, p.odloci(""))
+        assertEquals(UkazPoslusanja.Prazno, p.odloci(""))
+        assertEquals(UkazPoslusanja.PrevecPraznih, p.odloci(""))
+    }
 }
