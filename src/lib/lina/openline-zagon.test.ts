@@ -733,15 +733,16 @@ describe("openline-zagon.server in openline-start.mjs", () => {
 
   it("privzeta prostaVrata: preskoci zasedena privzeta vrata in najde naslednja prosta", async () => {
     const zasedi = net.createServer();
+    // vrata lahko ze zaseda tekoca Lina na razvijalcevem racunalniku: tudi tako so zasedena, preizkus velja enako
+    const nase = await new Promise<boolean>((resolve, reject) => {
+      zasedi.once("error", (e: NodeJS.ErrnoException) => (e.code === "EADDRINUSE" ? resolve(false) : reject(e)));
+      zasedi.listen({ host: "127.0.0.1", port: PRIVZETA_VRATA_OPENLINE, exclusive: true }, () => resolve(true));
+    });
     try {
-      await new Promise<void>((resolve, reject) => {
-        zasedi.once("error", reject);
-        zasedi.listen({ host: "127.0.0.1", port: PRIVZETA_VRATA_OPENLINE, exclusive: true }, () => resolve());
-      });
       const vrata = await privzeteOdvisnosti().prostaVrata("127.0.0.1");
       assert.ok(vrata > PRIVZETA_VRATA_OPENLINE && vrata <= PRIVZETA_VRATA_OPENLINE + 7);
     } finally {
-      await new Promise<void>((resolve) => zasedi.close(() => resolve()));
+      if (nase) await new Promise<void>((resolve) => zasedi.close(() => resolve()));
     }
   });
 
