@@ -7,6 +7,7 @@
  * datoteka piskotka vedno nova (O_EXCL, brez povezav), pidfile za zaslon iz prejsnjega zagona Line, otrok brez vodil uporabnikove seje.
  * Piskotek lahko prebere vsak proces istega uporabnika (kot ~/.Xauthority) - zascita velja proti drugim uporabnikom in omrezju.
  */
+import { odstraniKazalecZaslona, zapisiKazalecZaslona } from "./kazalec-zaslona.server.ts";
 import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
@@ -130,8 +131,12 @@ export function pocistiMapoBrezPriklopov(mapa: string): void {
   try { pojdi(mapa); rmdirSync(mapa); } catch { /* ostane, ce je kaj priklopljeno: naslednji vklop jo poskusi znova */ }
 }
 
+/** XDG_RUNTIME_DIR, kamor je bil zapisan kazalec za Safeer Link (undefined = ni zapisan). */
+let runKazalca: string | undefined;
+
 function pocisti(auth: string, pidfile?: string) {
   const mapa = path.dirname(auth);
+  if (runKazalca) { odstraniKazalecZaslona(mapa, runKazalca); runKazalca = undefined; }
   rmSync(path.join(mapa, DBUS), { force: true });
   pocistiMapoBrezPriklopov(path.join(mapa, RUN));
   for (const p of [auth, `${auth}-c`, `${auth}-l`, `${auth}-n`, path.join(path.dirname(auth), OKOLJE), ...(pidfile ? [pidfile] : [])]) rmSync(p, { force: true });
@@ -364,6 +369,9 @@ async function vklopi(dir: string | undefined, vrsta: VrstaZaslona, odv: Odvisno
     pocisti(auth, pidfile);
     return { ok: false, napaka: "Okolja zaslona ni bilo mogoče zapisati.", koda: "okolje" };
   }
+  // kazalec za Safeer Link (izbrana mapa podatkov); brez njega Safeer bere LINA_DATA in privzeto mapo
+  const run = (odv.okolje ?? process.env).XDG_RUNTIME_DIR;
+  if (zapisiKazalecZaslona(root, run)) runKazalca = run;
   poslusaj(true);
   // vodilo je umrlo samo (sesutje, SIGKILL): Kernel ga ne sme vec dajati ukazom; vticnica bi lahko ostala in prestala njegovo preverbo
   void vodilo?.konec?.then(async () => {

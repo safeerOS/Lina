@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { mkdtemp, stat } from "node:fs/promises";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, it } from "node:test";
@@ -19,6 +19,8 @@ import {
   zOkoljemLininegaZaslona,
   type OdvisnostiZaslona,
 } from "./navidezni-zaslon.server.ts";
+// kazalec za Safeer Link se v preizkusih ne sme zapisati v pravi XDG_RUNTIME_DIR
+process.env.XDG_RUNTIME_DIR = mkdtempSync(path.join(tmpdir(), "lina-zaslon-run-"));
 
 afterEach(() => void ustaviZaslon());
 /** Cas zagona tega procesa (polje 22 v /proc/self/stat): Kernel ga primerja s pidom v zapisu okolja. */
@@ -233,6 +235,17 @@ describe("ECC 16. 12.: dirke, pripravljenost, piskotek, ostanki, okolje", () => 
     const st = await lstat(path.join(root, "linin-zaslon.auth"));
     assert.equal(st.isSymbolicLink(), false);
     assert.equal(st.mode & 0o777, 0o600);
+  });
+
+  it("kazalec za Safeer Link: ob vklopu kaže na mapo podatkov, ob izklopu ga ni več", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    const run = await mkdtemp(path.join(tmpdir(), "lina-run-"));
+    const l = lazno();
+    const r = await vklopiZaslon(root, "ozadje", { ...l.odv, okolje: { ...process.env, XDG_RUNTIME_DIR: run } });
+    assert.equal(r.ok, true);
+    assert.equal(readFileSync(path.join(run, "lina", "linin-zaslon.pot"), "utf8"), `${root}\n`);
+    ustaviZaslon();
+    assert.equal(existsSync(path.join(run, "lina", "linin-zaslon.pot")), false);
   });
 
   it("nemapa podatkov: napaka, ne izjema", async () => {
