@@ -120,6 +120,18 @@ describe("povezava OS: skupni vektorji (pravi streznik)", () => {
 });
 
 describe("povezava OS: usmerjanje", () => {
+  it("fraza za dejanje MCP z vticnice je vedno zavrnjena (tudi ce zadnje sporocilo ni vprasanje MCP)", async () => {
+    const { root, run } = await okolje();
+    const l = laznice(root);
+    await zStreznikom(run, l.odv, async (pot) => {
+      for (const vir of ["glas", "tipkovnica"]) for (const besedilo of ["da, pomočnik", "Lina, da pomocnik."]) {
+        const o = await poslji(pot, zahteva({ vir, besedilo }));
+        assert.deepEqual([o.koda, o.besedilo], ["zavrnjeno", P.POTRDI_V_LINI], `${vir} ${besedilo}`);
+      }
+    });
+    assert.deepEqual([l.pogovori, l.izvedbe], [[], []]);
+  });
+
   it("glas + varen ukaz: izvajalec brez pogovora; tipkovnica in nevaren glasovni ukaz: pogovor", async () => {
     const { root, run } = await okolje();
     const l = laznice(root);

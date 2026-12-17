@@ -17,7 +17,7 @@ import path from "node:path";
 import { sejaPovezaveOS } from "./auth.server.ts";
 import { mapa } from "./kazalec-zaslona.server.ts";
 import { razberiLokalniUkaz, varenZaGlas, type LokalniUkaz } from "./lokalni-ukazi.ts";
-import { jePonudbaPotrditve, POTRDI_V_LINI } from "./ponudba-potrditve.ts";
+import { jePonudbaPotrditve, jePotrditevMcp, POTRDI_V_LINI } from "./ponudba-potrditve.ts";
 import { resolveDataDir } from "./store.server.ts";
 
 export const IME_VTICNICE = "ukazi.sock";
@@ -133,7 +133,7 @@ async function izvedi(z: Zahteva, root: string, odv: OdvPovezaveOS): Promise<Odg
   const zgodovina = await (odv.zgodovina ?? privzetaZgodovina)(root).catch(() => [] as Sporocilo[]);
   const zadnja = [...zgodovina].reverse().find((s) => s.vloga === "lina");
   const caka = !!zadnja && (zadnja.cakaPotrditev === true || jePonudbaPotrditve(zadnja.besedilo));
-  if (jeGoloPritrdilo(z.besedilo) || (caka && zacneSPritrdilom(z.besedilo))) return odgovor("zavrnjeno", POTRDI_V_LINI, z.id);
+  if (jeGoloPritrdilo(z.besedilo) || jePotrditevMcp(z.besedilo) || (caka && zacneSPritrdilom(z.besedilo))) return odgovor("zavrnjeno", POTRDI_V_LINI, z.id);
   const seja = await sejaPovezaveOS(root);
   if (!seja) return odgovor("ni_dovoljeno", "Lina nima nastavljenega lastnika (gesla).", z.id);
   try {

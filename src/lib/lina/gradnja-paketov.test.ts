@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import {
@@ -49,7 +49,7 @@ test("poisciNajnovejsiDeb: izbere najvisjo razlicico paketa", async () => {
   }
 });
 
-test("zgradiDebPaket: simulacija gradnje z laznim izvajalcem", async () => {
+for (const mcp of [true, false]) test(`zgradiDebPaket: simulacija gradnje z laznim izvajalcem (svezenj MCP: ${mcp})`, async () => {
   const tmp = await mkdtemp(path.join(os.tmpdir(), "lina-test-deb-sim-"));
   try {
     const koren = path.join(tmp, "projekt");
@@ -59,6 +59,11 @@ test("zgradiDebPaket: simulacija gradnje z laznim izvajalcem", async () => {
     await mkdir(izhodna, { recursive: true });
 
     await writeFile(path.join(outputDir, "server.mjs"), "console.log('streznik')", "utf8");
+    if (mcp) {
+      await mkdir(path.join(koren, "dist"));
+      await writeFile(path.join(koren, "dist/lina-mcp.mjs"), "nov svezenj");
+    }
+    let vPaketu: string | null = null;
     const osnovniDeb = path.join(izhodna, "lina-lupina_0.2.14_amd64.deb");
     await writeFile(osnovniDeb, "osnovni deb");
 
@@ -76,6 +81,7 @@ test("zgradiDebPaket: simulacija gradnje z laznim izvajalcem", async () => {
           const tarDir = args[2]!;
           await mkdir(path.join(tarDir, "DEBIAN"), { recursive: true });
           await mkdir(path.join(tarDir, "opt/Lina/resources/lina"), { recursive: true });
+          await writeFile(path.join(tarDir, "opt/Lina/resources/lina/lina-mcp.mjs"), "star svezenj");
           await writeFile(path.join(tarDir, "DEBIAN/control"), "Package: lina-lupina\nVersion: 0.2.14\nInstalled-Size: 100\n", "utf8");
           return { stdout: "", stderr: "" };
         }
@@ -84,6 +90,7 @@ test("zgradiDebPaket: simulacija gradnje z laznim izvajalcem", async () => {
         }
         if (program === "dpkg-deb" && args[0] === "--root-owner-group") {
           const outDeb = args[3]!;
+          vPaketu = await readFile(path.join(args[2]!, "opt/Lina/resources/lina/lina-mcp.mjs"), "utf8").catch(() => null);
           await writeFile(outDeb, "nov zgrajen deb", "utf8");
           return { stdout: "", stderr: "" };
         }
@@ -93,6 +100,7 @@ test("zgradiDebPaket: simulacija gradnje z laznim izvajalcem", async () => {
 
     assert.equal(izid.ok, true);
     assert.equal(izid.razlicica, "0.2.14.2");
+    assert.equal(vPaketu, mcp ? "nov svezenj" : null, "star svezenj iz osnovnega paketa ne ostane");
     assert.ok(izid.pot?.endsWith("lina-lupina_0.2.14.2_amd64.deb"));
     assert.ok(izid.sha256);
     assert.ok(ukazi.some((u) => u.program === "dpkg-deb" && u.args[0] === "--root-owner-group"));
