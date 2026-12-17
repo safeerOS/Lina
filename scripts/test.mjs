@@ -13,7 +13,9 @@ function zberi(mapa) {
 }
 const datoteke = zberi("src").sort();
 // LINA_PODROBNI_POTEK=1: stari preizkusi poteka zbiranja podatkov (privzeti potek podjetja je kratek zakljucek).
-const izid = spawnSync(process.execPath, ["--experimental-strip-types", "--test", "--test-concurrency=1", "--test-timeout=120000", ...datoteke], {
+// Node 22: --test-timeout velja za celo datoteko (ne za preizkus) in bi ubil vsako datoteko, ki skupaj tece dlje; CI in paket sta na Node 24.
+const rok = Number(process.versions.node.split(".")[0]) >= 24 ? ["--test-timeout=120000"] : [];
+const izid = spawnSync(process.execPath, ["--experimental-strip-types", "--test", "--test-concurrency=1", ...rok, ...datoteke], {
   cwd: koren,
   stdio: "inherit",
   env: { ...process.env, TZ: "Europe/Ljubljana", LINA_PODROBNI_POTEK: "1" },
