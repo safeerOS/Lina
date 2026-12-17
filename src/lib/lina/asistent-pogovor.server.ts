@@ -1095,12 +1095,12 @@ async function asistentPogovorNotranji(
   const celo = besedilo.trim().slice(0, MEJA_VNOSA);
   const okno = oknoVnosa(celo.length);
   if (!novo) return { ok: false, sporocilo: "Napišite sporočilo.", zgodovina };
-  async function zakljuci(odgovorKode: string) {
+  async function zakljuci(odgovorKode: string, zapisLastnika = celo) {
     const nova = await dodajVPogovor(root, [
-      { vloga: "lastnik" as const, besedilo: celo, cas: new Date().toISOString() },
+      { vloga: "lastnik" as const, besedilo: zapisLastnika, cas: new Date().toISOString() },
       { vloga: "lina" as const, besedilo: odgovorKode, cas: new Date().toISOString() },
     ]);
-    await zapisiIzmenjavo(root, novo, odgovorKode);
+    await zapisiIzmenjavo(root, zapisLastnika === celo ? novo : zapisLastnika, odgovorKode);
     return { ok: true as const, sporocilo: "", zgodovina: nova };
   }
   const zdaj = new Date();
@@ -1119,6 +1119,16 @@ async function asistentPogovorNotranji(
       async (ukaz) => (await import("./orkestrator.server.ts")).ukazOrkestratorja(token, ukaz, root),
       { en: (await razresiJezikUporabnika(root)) === "en" });
     if (listina !== null) return zakljuci(listina);
+  }
+  // OpenSky: lokalni ukaz lastnika (pomakni dol, nov zavihek, vpiši ...) brez modela, skozi vrata upravljanja racunalnika
+  {
+    const { lokalniUkazIzBesedila, izvediLokalniUkaz } = await import("./lokalni-ukazi.server.ts");
+    const lokalni = lokalniUkazIzBesedila(root, novo);
+    if (lokalni) {
+      const iz = await izvediLokalniUkaz(root, lokalni);
+      // vpisano besedilo (lahko geslo) se ne shrani v zgodovino ali spomin
+      return zakljuci(iz.ok ? iz.rezultat : iz.napaka, lokalni.vrsta === "vpisi" ? `vpiši: (${lokalni.besedilo.length} znakov)` : celo);
+    }
   }
   // Navodilo za dostavo (paket-klepet.server.ts): samo iz lastnikovega besedila, pred koledarjem in modelom; shrani sele po »da«.
   const paket = await paketKlepet(root, token, novo, zdaj);

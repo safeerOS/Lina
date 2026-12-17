@@ -148,7 +148,7 @@ export const vezavaNaloge = (nalogaId: string): VezavaOkna | undefined => vezave
 
 /** Ena miska na racunalniku: vsi kliki z misko (vse naloge) tecejo zaporedno. */
 let vrstaMiske: Promise<unknown> = Promise.resolve();
-function zaporednoMiska<T>(delo: () => Promise<T>): Promise<T> {
+export function zaporednoMiska<T>(delo: () => Promise<T>): Promise<T> {
   const zdaj = vrstaMiske.then(delo, delo);
   vrstaMiske = zdaj.catch(() => undefined);
   return zdaj;
@@ -174,7 +174,7 @@ const napaka = (n: string): IzidOrodja => ({ ok: false, napaka: n });
 /** Okna Line in Safeerja (tudi okno s potrditvijo »Dovoli enkrat«): Lina jih nikoli ne upravlja. */
 const LASTNO_OKNO = /\blina\b|safeer/i;
 /** Zasebno (posta, klepet, gesla - vzorec naloge 43) ali lastno okno Line. */
-const prepovedanoOkno = (razred: string, naslov: string) => zasebnoNaRacunalniku(`${razred}\t${naslov}`) || LASTNO_OKNO.test(`${razred}\t${naslov}`);
+export const prepovedanoOkno = (razred: string, naslov: string) => zasebnoNaRacunalniku(`${razred}\t${naslov}`) || LASTNO_OKNO.test(`${razred}\t${naslov}`);
 const VZOREC_ZA_POMOCNIKA = `(?:${ZASEBNO_OKNO_RACUNALNIKA.source})|${LASTNO_OKNO.source}`;
 const kratko = (s: unknown, n = 120) => zakrijZnaneSkrivnosti(vidniZnaki(String(s ?? ""))).replace(/\s+/g, " ").trim().slice(0, n);
 
@@ -194,7 +194,8 @@ type OdgovorPomocnika = Record<string, unknown> & { ok?: boolean; koda?: string;
 
 /* ------------------------------------------------------------------ orodja */
 
-export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {}): OrodjeOrkestratorja[] {
+/** Skupna vrata in pomocniki upravljanja (orodja modela in lokalni ukazi lastnika uporabljajo iste). */
+export function kontekstUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {}) {
   const root = resolveDataDir(dir);
   const izvedi = odv.izvedi ?? privzetiIzvajalec;
   const okolje = () => odv.okolje ?? process.env;
@@ -385,6 +386,11 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
   };
 
   const zahtevaPotrjeno = (k: KontekstOrodja): IzidOrodja | null => (k.potrjeno === true ? null : napaka("Dejanje potrebuje lastnikovo potrditev »Dovoli enkrat«."));
+  return { root, izvedi, okolje, windows, najdi, zagonProcesa, rokIskanja, besedilo, program, python, ozkoOkolje, okoljeRazlog, stikali, suhoZagon, vprasajRazenVDryRun, zaslonZaklenjen, ZAKLENJEN, xdotool, podatkiOkna, obsegOkna, oknoVOspredju, pomocnik, razlogPomocnika, vezava, argVezave, vrsticaElementa, tocka, zahtevaPotrjeno };
+}
+
+export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {}): OrodjeOrkestratorja[] {
+  const { root, izvedi, okolje, windows, najdi, zagonProcesa, rokIskanja, besedilo, program, python, ozkoOkolje, okoljeRazlog, stikali, suhoZagon, vprasajRazenVDryRun, zaslonZaklenjen, ZAKLENJEN, xdotool, podatkiOkna, obsegOkna, oknoVOspredju, pomocnik, razlogPomocnika, vezava, argVezave, vrsticaElementa, tocka, zahtevaPotrjeno } = kontekstUpravljanja(dir, odv);
 
   return [
     {
