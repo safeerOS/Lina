@@ -3012,6 +3012,23 @@ export const nastaviUpravljanjeStikaloFn = createServerFn({ method: "POST" })
     return nastaviUpravljanjeLastnik(data?.vklop, await sessionToken(), undefined, data?.nacin, data?.takojsnji);
   });
 
+/** Lina MCP (F6): stanje, vklop, izklop ali nov zeton streznika za Claude Code, Codex in Cursor; privzeto izklopljen, samo lastnik. */
+export const linaMcpFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { stanjeLinaMcpLastnik } = await import("./lina-mcp-izvedba.server.ts");
+  return stanjeLinaMcpLastnik(await sessionToken());
+});
+
+export const nastaviLinaMcpFn = createServerFn({ method: "POST" })
+  .validator((data: { vklop?: unknown; novZeton?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nastaviLinaMcpLastnik } = await import("./lina-mcp-izvedba.server.ts");
+    return nastaviLinaMcpLastnik(data?.vklop, await sessionToken(), undefined, {}, data?.novZeton);
+  });
+
 // --- F1 (16. 12. 2026): Linin lastni zaslon (kartica »Lina dela nalogo«), samo lastnik.
 export const linZaslonStanjeFn = createServerFn({ method: "GET" }).handler(async () => {
   noStore();

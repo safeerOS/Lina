@@ -25,7 +25,7 @@ import { OrkestratorKartica } from "./orkestrator-kartica.tsx";
 import { PreklopNacina, SejeSeznam, useStanjeSej } from "./seje.tsx";
 import { PrejsnjiPogovori } from "./prejsnji-pogovori.tsx";
 import { MarkdownMini } from "./markdown-mini.tsx";
-import { jePonudbaPotrditve } from "@/lib/lina/ponudba-potrditve.ts";
+import { jePonudbaPotrditve, jeVprasanjeMcp } from "@/lib/lina/ponudba-potrditve.ts";
 import { ukazIzPonudbeNaloge } from "@/lib/lina/ponudba-naloge.ts";
 import { HitraAnalizaKodeKartica, PREDPONA_AGENTA, RacunalnikPanel, VprasanjaAgentaKartica, useSejeAgentov } from "./racunalnik.tsx";
 
@@ -1167,14 +1167,17 @@ export function AsistentPanel({
                       jePonudbaPotrditve(s.besedilo)
                     ) ? (
                       <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          className="flex items-center gap-1 rounded-lg bg-gradient-to-r from-emerald-700 to-teal-700 hover:opacity-95 text-white font-medium px-3 py-1 text-xs shadow-sm transition-all"
-                          onClick={() => void poslji("da")}
-                        >
-                          <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12" /></svg>
-                          <span>{t("paketPotrdi")}</span>
-                        </button>
+                        {/* dejanje MCP potrdi samo izrecna fraza iz vprasanja, ne klik */}
+                        {jeVprasanjeMcp(s.besedilo) ? null : (
+                          <button
+                            type="button"
+                            className="flex items-center gap-1 rounded-lg bg-gradient-to-r from-emerald-700 to-teal-700 hover:opacity-95 text-white font-medium px-3 py-1 text-xs shadow-sm transition-all"
+                            onClick={() => void poslji("da")}
+                          >
+                            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12" /></svg>
+                            <span>{t("paketPotrdi")}</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="flex items-center gap-1 rounded-lg border border-[var(--color-rule)] bg-[var(--color-surface)] hover:bg-[var(--color-sheet)] text-[var(--color-moss)] px-2.5 py-1 text-xs transition-colors"

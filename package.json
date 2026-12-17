@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "vite dev --host 127.0.0.1 --port 8080",
     "build": "vite build",
-    "postbuild": "node scripts/preveri-skil-v-gradnji.mjs && node scripts/preveri-skile-asistentke-v-gradnji.mjs",
+    "postbuild": "node scripts/gradi-lina-mcp.mjs && node scripts/preveri-skil-v-gradnji.mjs && node scripts/preveri-skile-asistentke-v-gradnji.mjs",
     "start": "node scripts/start.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/test.mjs",

@@ -40,6 +40,7 @@ import { opisRazlogaN8n, type RazlogN8n } from "@/lib/lina/n8n.ts";
 import { jezikVmesnika } from "@/lib/lina/besedila.ts";
 import { Ikona } from "./domov.tsx";
 import { OrkestratorKartica } from "./orkestrator-kartica.tsx";
+import { LinaMcpStikalo } from "./lina-mcp-stikalo.tsx";
 import { SejeSeznam } from "./seje.tsx";
 import { sejeIzStanja, type VrsticaSeje } from "@/lib/lina/seje.ts";
 import { MojiRacunalnikiKartica } from "./moji-racunalniki.tsx";
@@ -1129,6 +1130,7 @@ export function AgentiKartica({ stanje, zaposlen, onUkaz }: { stanje: JavnoStanj
       <button type="button" className="lina-gumb-majhen self-start" disabled={zaposlen} onClick={() => void onUkaz({ ukaz: "preveri-agente" })}>
         {t("agPreveri")}
       </button>
+      <LinaMcpStikalo />
 
       <form
         className="flex flex-col gap-3"

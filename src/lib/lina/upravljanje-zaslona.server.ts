@@ -175,7 +175,7 @@ export function zaporednoMiska<T>(delo: () => Promise<T>): Promise<T> {
 
 /* ------------------------------------------------------------------ privzete odvisnosti */
 
-const privzetiIzvajalec: IzvajalecZaslona = (program, args, o) =>
+export const privzetiIzvajalec: IzvajalecZaslona = (program, args, o) =>
   new Promise((res, rej) => {
     const otrok = execFile(program, args, { encoding: "buffer", timeout: o?.timeout ?? ROK_POMOCNIKA_MS, maxBuffer: o?.maxBuffer ?? 4_000_000, env: o?.env ?? process.env, windowsHide: true }, (e, stdout, stderr) =>
       e ? rej(Object.assign(e, { stdout, stderr })) : res({ stdout: stdout as Buffer, stderr: stderr as Buffer }),

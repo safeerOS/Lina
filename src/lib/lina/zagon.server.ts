@@ -112,6 +112,8 @@ async function izvediZagon(dir: string | undefined, glave: Record<string, string
     .catch(() => undefined);
   // povezava OS -> Lina ($XDG_RUNTIME_DIR/lina/ukazi.sock, dogovor v1 17. 12. 2026): idempotentno; ob izhodu procesa se vticnica odstrani
   void import("./povezava-os.server.ts").then((m) => m.zazeniPovezavoOS({ root: resolveDataDir(dir) })).catch(() => undefined);
+  // Lina MCP (F6, vrstica 29): vticnica <mapa>/kanal/lina-mcp.sock samo, ce je lastnik MCP vklopil (zeton) in ima geslo
+  void import("./lina-mcp-izvedba.server.ts").then((m) => m.zazeniLinaMcp({ root: resolveDataDir(dir) })).catch(() => undefined);
   // naloga 31: OmniRoute, ki ga je namestila Lina in je v Mozganih, se zazene v ozadju (samo 127.0.0.1; ob koncu Line se ustavi)
   void import("./omniroute-namestitev.server.ts").then((m) => m.zazeniObZagonu(dir)).catch(() => undefined);
   // urnik samostojnih opravil (pravila avtonomije): sam nic ne vklopi; brez vklopljenih pravil obhod ne naredi nicesar

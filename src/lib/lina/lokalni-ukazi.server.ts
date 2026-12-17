@@ -25,6 +25,10 @@ import { kontekstUpravljanja, nacinUpravljanja, orodjaUpravljanja, prepovedanoOk
 import { opazujSpremembe, type OpcijeOpazovanja, type ZacetekOpazovanja } from "./spremembe-zaslona.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { okoljeLininegaZaslona } from "./navidezni-zaslon.server.ts";
+import { ustavljenoVse } from "./vrata-dejanj.server.ts";
+import { brezLocil, jePotrditevMcp, jeVprasanjeMcp, KONEC_MCP } from "./ponudba-potrditve.ts";
+import { jeZasebniIp } from "./splet.ts";
+import { razresiDns } from "./splet-povezava.server.ts";
 import { jeZaslonVklopljen, zasebnoNaRacunalniku } from "./zaslon-naprave.server.ts";
 
 export type OdvisnostiLokalnih = OdvisnostiUpravljanja & {
@@ -36,6 +40,8 @@ export type OdvisnostiLokalnih = OdvisnostiUpravljanja & {
   ubij?: (pid: number) => void;
   /** Premor med koraki postopka (preizkus: takoj). */
   pocakaj?: (ms: number) => Promise<void>;
+  /** Vsi naslovi IP gostitelja (privzeto DNS; preizkus: lazno). */
+  razresi?: (gostitelj: string) => Promise<string[]>;
   /** F4: opazovalec sprememb Lininega zaslona (preizkus: lazen zajem). */
   opazuj?: (o: OpcijeOpazovanja) => ZacetekOpazovanja;
 };
@@ -48,17 +54,19 @@ export const ROK_MIRU_MS = 3000;
 type Element = { id: string; vloga: string; ime: string; obseg: number[] | null };
 type Potrditev = { vrsta: "potrdi_klik"; el: Element; okno: Okno } | { vrsta: "potrdi_snemanje"; sekund: number; okno: Okno };
 /** pricakuj: korak postopka »počakaj na X« / »pričakuj X« (en element s tem imenom v oknu pod Lino). */
-export type UkazStreznika = LokalniUkaz | Potrditev | { vrsta: "pricakuj"; ime: string; ms: number };
+/** sporocilo_mcp: odgovor kode na »da« ali »ne« ob vprasanju MCP (brez dejanja). */
+export type UkazStreznika = LokalniUkaz | Potrditev | { vrsta: "pricakuj"; ime: string; ms: number } | { vrsta: "sporocilo_mcp"; besedilo: string };
 /** Lokalni ukazi imajo svojo »nalogo« za vezavo okna, eno na mapo podatkov (vezava se ob vsakem ukazu naredi znova za okno pod Lino). */
 const nalogaLokalnih = (root: string) => `o-${createHash("sha256").update(`lokalni:${root}`).digest("hex").slice(0, 16)}`;
 /** Okno, iz katerega je seznam: klik po »da« samo, ce je vezano isto okno (isti id, PID in cas zagona procesa). */
-type Okno = { xid: string; pid: number; zagon: string };
+type Okno = { xid: string; pid: number; zagon: string; /** Samo MCP: naslov okna, ki ga je lastnik videl v vprasanju. */ naslov?: string };
 const KLIK = ["click", "press", "activate", "toggle", "jump"];
 const ROK_STEVILK_MS = 5 * 60_000;
 const ROK_POTRDITVE_MS = 60_000;
 const stevilke = new Map<string, { cas: number; elementi: Element[]; okno: Okno }>();
 /** vprasanje: besedilo »Kliknem N?« ali »Posnamem N s?«; »da« potrdi samo, ce je to zadnje Linino sporocilo v pogovoru. */
-const cakajociKlik = new Map<string, { cas: number; ukaz: Potrditev; vprasanje: string }>();
+type Cakajoci = { cas: number; ukaz: UkazStreznika; vprasanje: string; /** Besedilo vprasanja MCP brez opomnika. */ izvorno?: string };
+const cakajociKlik = new Map<string, Cakajoci>();
 /** Sporocilo, ki ne gre skozi lokalne ukaze (priponka, ponovitev s sibkejsim), zavrze cakajoci klik ali snemanje. */
 export function zavrziCakajociKlik(dir: string | undefined): void {
   cakajociKlik.delete(resolveDataDir(dir));
@@ -78,9 +86,35 @@ export function lokalniUkazIzBesedila(dir: string | undefined, besedilo: string,
   // »da« velja samo za sporocilo takoj za vprasanjem »Kliknem N?« (zadnje Linino sporocilo, ne izid naloge vmes) in eno minuto; vsako drugo sporocilo ga zavrze
   const c = cakajociKlik.get(root);
   cakajociKlik.delete(root);
-  if (c && Date.now() - c.cas < ROK_POTRDITVE_MS && zadnjiLinin === c.vprasanje && /^(?:da|ja|yes)[.!]?$/i.test(besedilo.trim())) return c.ukaz;
+  if (zadnjiLinin !== undefined) {
+    const mcp = odgovorNaMcp(root, besedilo, zadnjiLinin, c);
+    if (mcp) return mcp;
+  }
+  if (c && !opazovani.has(c.ukaz) && Date.now() - c.cas < ROK_POTRDITVE_MS && zadnjiLinin === c.vprasanje && /^(?:da|ja|yes)[.!]?$/i.test(besedilo.trim())) return c.ukaz;
   const u = stanje(root).razberi(besedilo);
   return u?.vrsta === "postopek" && !jeUkazPostopka(root, u) ? null : u;
+}
+
+/**
+ * Odgovor na vprasanje MCP: izvede ga samo FRAZA_MCP. Goli »da« (lahko namenjen drugemu vprasanju) in prehitra fraza ga pustita cakati,
+ * lastnik pa dobi opomnik s frazo; rok se ne podaljsa. »ne« ga zavrze. null = sporocilo ni odgovor na MCP.
+ */
+function odgovorNaMcp(root: string, besedilo: string, zadnjiLinin: string, c: Cakajoci | undefined): UkazStreznika | null {
+  const fraza = jePotrditevMcp(besedilo);
+  const b = brezLocil(besedilo);
+  const pritrdilo = /^(?:da|ja|yes|yep|ok|okej|okay|potrdi|potrjujem|dovoli|dovolim|odobri|odobrim|confirm|seveda|izvedi|zacni|nadaljuj|v redu|lahko|kar daj)$/.test(b);
+  if (!c?.izvorno || zadnjiLinin !== c.vprasanje || Date.now() - c.cas >= ROK_POTRDITVE_MS) {
+    // mrtvo vprasanje MCP: »da« nanj ne sme k modelu ali h kateri od drugih potrditev
+    return fraza || (pritrdilo && jeVprasanjeMcp(zadnjiLinin)) ? { vrsta: "sporocilo_mcp", besedilo: "Dejanje zunanjega pomočnika (MCP) ne čaka več na potrditev; nič ni izvedeno. Če ste odgovorili na drugo vprašanje, odgovorite še enkrat." } : null;
+  }
+  if (fraza && Date.now() - c.cas >= PREMISLEK_MCP_MS) return c.ukaz;
+  if (fraza || pritrdilo) {
+    // opomnik postane zadnje Linino sporocilo, zato ponovi dejanje in vprasanje se veze nanj
+    const opomnik = `Ni še izvedeno: samo »da« dejanja zunanjega pomočnika ne potrdi. ${c.izvorno}`;
+    cakajociKlik.set(root, { ...c, vprasanje: opomnik });
+    return { vrsta: "sporocilo_mcp", besedilo: opomnik };
+  }
+  return /^(?:ne|no|nikar|preklici|odpovej)$/.test(b) ? { vrsta: "sporocilo_mcp", besedilo: "Dejanje zunanjega pomočnika (MCP) je zavrnjeno; nič ni izvedeno." } : null;
 }
 
 /**
@@ -88,6 +122,8 @@ export function lokalniUkazIzBesedila(dir: string | undefined, besedilo: string,
  * Ostali lokalni ukazi (vpis, postopek z vrednostjo ...) ostanejo lokalni: njihovo besedilo je lahko geslo in ne sme modelu.
  */
 export async function brezModela(dir: string | undefined, u: UkazStreznika): Promise<boolean> {
+  // potrjeno dejanje MCP ostane lokalno, sicer bi lastnikova potrditev ob izklopljenem stikalu sla modelu
+  if (opazovani.has(u)) return true;
   // samo navigacija (drsenje, varne tipke); stevilke ostanejo lokalne, sicer bi »pokaži številke« sel modelu, »klikni N« pa ne
   const takojsnji = u.vrsta === "drsi" || u.vrsta === "odpri_url" || (u.vrsta === "tipke" && varenZaGlas(u));
   return !takojsnji || (await takojsnjiUkaziVklopljeni(dir));
@@ -129,17 +165,97 @@ const privzetZagon = (program: string, args: string[], env: NodeJS.ProcessEnv) =
 
 const OPIS: Record<UkazStreznika["vrsta"], string> = {
   stevilke: "številke elementov", klikni_st: "klik po številki", pokazi: "kazalec na element", potrdi_klik: "potrjen klik",
-  drsi: "drsenje", tipke: "tipke", klik: "klik", vpisi: "vpis", oznaka: "oznaka na zaslonu", odpri: "odpiranje", odpri_url: "odpiranje strani v brskalniku", posnetek: "posnetek zaslona v odložišče", snemaj: "snemanje zaslona",
-  skrij_stevilke: "skrij številke", postopek: "postopek", potrdi_snemanje: "potrjeno snemanje zaslona", pricakuj: "čakanje na element",
+  drsi: "drsenje", tipke: "tipke", klik: "klik", vpisi: "vpis", oznaka: "oznaka na zaslonu", odpri: "odpiranje", posnetek: "posnetek zaslona v odložišče", snemaj: "snemanje zaslona",
+  skrij_stevilke: "skrij številke", postopek: "postopek", potrdi_snemanje: "potrjeno snemanje zaslona", pricakuj: "čakanje na element", odpri_url: "odpiranje strani v brskalniku", sporocilo_mcp: "odgovor zunanjemu pomočniku",
 };
 
 type Kontekst = ReturnType<typeof kontekstUpravljanja>;
 type VOknu = Extract<LokalniUkaz, { vrsta: "drsi" | "tipke" | "klik" | "vpisi" }>;
 const napaka = (n: string): IzidLokalnega => ({ ok: false, napaka: n });
 
+/* ------------------------------------------------------------------ Lina MCP (lina-mcp-izvedba.server.ts) */
+
+/** Ukazi odjemalca MCP, ki cakajo lastnikovo potrditev, in okno, ki ga je lastnik videl v vprasanju (null = brez vezave). */
+const opazovani = new WeakMap<object, Okno | null>();
+/** Izid izvedbe po potrditvi za stanje_naloge. */
+const izidiOpazovanih = new WeakMap<object, IzidLokalnega>();
+export const PREDPONA_MCP = "Zunanji pomočnik (MCP) prosi: ";
+export const PREMISLEK_MCP_MS = 2000;
+
+/** Ali lastnik ze odloca o kliku, snemanju ali dejanju MCP (odjemalec MCP vprasanja nikoli ne zamenja). */
+export function cakaPotrditevLokalnih(dir: string | undefined): boolean {
+  const c = cakajociKlik.get(resolveDataDir(dir));
+  return !!c && Date.now() - c.cas < ROK_POTRDITVE_MS;
+}
+
+export type UkazMcp = Extract<UkazStreznika, { vrsta: "drsi" | "tipke" | "vpisi" | "odpri" | "odpri_url" | "stevilke" | "potrdi_klik" }>;
+
+/**
+ * Dejanje odjemalca MCP caka lastnikovo frazo (ponudba-potrditve.ts FRAZA_MCP) v Lini (velja samo za zadnje Linino sporocilo in eno minuto). Vprasanje sestavi koda;
+ * klicatelj ga doda v pogovor. Po potrditvi gre ukaz znova skozi vsa vrata. null = lastnik ze odloca: preverba in zapis sta v istem
+ * koraku (brez await), zato MCP nikoli ne zamenja lastnikovega vprasanja; lastnikovo pa zamenja vprasanje MCP.
+ */
+export function cakajPotrditevMcp(dir: string | undefined, ukaz: UkazMcp, opis: string, okno: Okno | null): string | null {
+  if (cakaPotrditevLokalnih(dir)) return null;
+  const vprasanje = `${PREDPONA_MCP}${opis}${KONEC_MCP}`;
+  cakajociKlik.set(resolveDataDir(dir), { cas: Date.now(), ukaz, vprasanje, izvorno: vprasanje });
+  opazovani.set(ukaz, okno);
+  return vprasanje;
+}
+
+/** Umakne to (ali katero koli) cakajoce dejanje MCP, nikoli lastnikovega vprasanja, ki ga je medtem zamenjalo. */
+export function umakniPotrditevMcp(dir: string | undefined, ukaz?: object): void {
+  const root = resolveDataDir(dir);
+  const c = cakajociKlik.get(root);
+  if (c && (ukaz ? c.ukaz === ukaz : opazovani.has(c.ukaz))) cakajociKlik.delete(root);
+}
+
+/** »klikni N« za odjemalca MCP: element s seznama stevilk in okno z naslovom, kot je bilo ob seznamu. */
+export function klikMcp(dir: string | undefined, st: number): { ukaz: UkazMcp; opis: string; okno: Okno } | { napaka: string } {
+  const e = elementSt(resolveDataDir(dir), st);
+  if ("napaka" in e) return e;
+  return { ukaz: { vrsta: "potrdi_klik", el: e.el, okno: e.okno }, opis: `klik ${st}: ${e.opis} v oknu »${kratko(e.okno.naslov ?? "", 80)}«`, okno: e.okno };
+}
+
+/** Ali ima gostitelj naslova samo javne naslove IP (brez odgovora DNS = ne). */
+// shortcut: brskalnik ime razresi znova (DNS rebinding med preverbo in odpiranjem ostane mozen); poln popravek je le posrednik z vezanim IP
+export async function jeJavenGostitelj(url: string, odv: OdvisnostiLokalnih): Promise<boolean> {
+  // pocasen DNS ne sme ustaviti vrste dejanj: po 3 s velja, da naslov ni javen
+  let ura: NodeJS.Timeout | undefined;
+  const rok = new Promise<string[]>((r) => { ura = setTimeout(r, 3_000, []); });
+  const ip = await Promise.race([(odv.razresi ?? razresiDns)(new URL(url).hostname).catch(() => [] as string[]), rok]).finally(() => clearTimeout(ura));
+  return ip.length > 0 && !ip.some(jeZasebniIp);
+}
+
+/** Stanje dejanja MCP: se caka, izvedeno (z izidom) ali ni potrjeno (zavrzeno, poteklo, drugo sporocilo). */
+export function stanjePotrditveMcp(dir: string | undefined, ukaz: object): { stanje: "caka_potrditev" | "ni_potrjeno" } | { stanje: "izvedeno"; izid: IzidLokalnega } {
+  const izid = izidiOpazovanih.get(ukaz);
+  if (izid) return { stanje: "izvedeno", izid };
+  const c = cakajociKlik.get(resolveDataDir(dir));
+  return c?.ukaz === ukaz && Date.now() - c.cas < ROK_POTRDITVE_MS ? { stanje: "caka_potrditev" } : { stanje: "ni_potrjeno" };
+}
+
 /** Izvede lokalni ukaz; odgovor je kratek opis za pogovor (uspeh ali razlog z navodilom). */
 export async function izvediLokalniUkaz(dir: string | undefined, u: UkazStreznika, odv: OdvisnostiLokalnih = {}): Promise<IzidLokalnega> {
+  if (!opazovani.has(u)) return izvediUkaz(dir, u, odv);
+  const izid = (await zadrzekMcp(dir, opazovani.get(u) ?? null, odv)) ?? (await izvediUkaz(dir, u, odv));
+  izidiOpazovanih.set(u, izid);
+  return izid;
+}
+
+/** Po potrditvi dejanja MCP: »Ustavi vse« in isto okno, kot ga je lastnik videl v vprasanju; null = naprej skozi obicajna vrata. */
+async function zadrzekMcp(dir: string | undefined, okno: Okno | null, odv: OdvisnostiLokalnih): Promise<IzidLokalnega | null> {
+  if (await ustavljenoVse(resolveDataDir(dir))) return napaka("Lastnik je ustavil vse (»Ustavi vse«): dejanje ni izvedeno.");
+  if (!okno) return null;
   const k = kontekstUpravljanja(dir, odv);
+  const o = await k.oknoVOspredju();
+  const isto = typeof o !== "string" && o.xid === okno.xid && o.pid === okno.pid && (okno.naslov === undefined || o.naslov === okno.naslov) && (await k.zagonProcesa(o.pid)) === okno.zagon;
+  return isto ? null : napaka("Okno pod Lino se je od vprašanja zamenjalo: Lina dejanja ni izvedla.");
+}
+
+async function izvediUkaz(dir: string | undefined, u: UkazStreznika, odv: OdvisnostiLokalnih): Promise<IzidLokalnega> {
+  const k = kontekstUpravljanja(dir, odv);
+  if (u.vrsta === "sporocilo_mcp") return { ok: true, rezultat: u.besedilo, izVirov: true }; // opomnik ponovi besedilo odjemalca
   // urejanje postopkov je datoteka v Linini mapi (ne dejanje na zaslonu); zagon gre skozi vrata pri vsakem koraku
   if (u.vrsta === "postopek") return postopek(dir, u, odv);
   // skrivanje lastnih oznak ni dejanje v oknu
@@ -159,7 +275,7 @@ export async function izvediLokalniUkaz(dir: string | undefined, u: UkazStreznik
   if (suho) return izVrat(suho);
   if (await k.zaslonZaklenjen()) return { ok: false, napaka: k.ZAKLENJEN };
   if (u.vrsta === "odpri") return odpri(k, u.kaj, odv);
-  if (u.vrsta === "odpri_url") return odpriUrl(k, u.url, odv);
+  if (u.vrsta === "odpri_url") return odpriUrl(k, u.url, odv, opazovani.has(u));
   if (u.vrsta === "klikni_st") return kliknemN(k.root, u.st);
   // izpis in napake teh ukazov nosijo besedilo tujega okna (imena, naslov): v zgodovini so podatek
   if (u.vrsta === "stevilke" || u.vrsta === "pokazi" || u.vrsta === "potrdi_klik") return { ...(await vDrevesu(k, u, odv)), izVirov: true };
@@ -270,11 +386,13 @@ async function odpri(k: Kontekst, kaj: CiljOdpiranja, odv: OdvisnostiLokalnih): 
 }
 
 /** F3 »odpri example.com«: privzeti brskalnik prek xdg-open (brez lupine); zasebne strani (posta, banka, gesla) Lina ne odpira. */
-async function odpriUrl(k: Kontekst, url: string, odv: OdvisnostiLokalnih): Promise<IzidLokalnega> {
+async function odpriUrl(k: Kontekst, url: string, odv: OdvisnostiLokalnih, izMcp: boolean): Promise<IzidLokalnega> {
   // meja zaupanja: ukaz lahko pride tudi iz shranjenega postopka
   const href = urlZaOdpiranje(url);
   if (!href) return napaka("Naslov ni veljaven (samo http ali https, brez uporabniškega imena in gesla).");
   if (zasebnoNaRacunalniku(new URL(href).hostname)) return napaka("To je zasebna stran (pošta, klepet, gesla, banka): odprite jo sami.");
+  // naslov je izbral zunanji pomocnik: tudi DNS mora kazati v javno omrezje
+  if (izMcp && !(href.startsWith("https:") && (await jeJavenGostitelj(href, odv)))) return napaka("Naslov kaže v zasebno omrežje ali ga ni mogoče razrešiti: Lina ga ni odprla.");
   const xo = k.program("xdg-open");
   if (!xo || !(await (odv.zazeni ?? privzetZagon)(xo, [href], k.ozkoOkolje()))) return napaka("Odpiranje strani ni uspelo (xdg-open).");
   return { ok: true, rezultat: `Odprla sem ${new URL(href).hostname} v brskalniku.` };
@@ -352,7 +470,7 @@ async function vDrevesu(k: Kontekst, u: Extract<UkazStreznika, { vrsta: "stevilk
   if (u.vrsta === "stevilke") {
     const klik = el.filter((e) => e.klik).slice(0, 60).map(({ id, vloga, ime, obseg }) => ({ id, vloga, ime, obseg }));
     if (!klik.length) return { ok: false, napaka: "V oknu pod Lino ni elementov, na katere bi lahko kliknila." };
-    stevilke.set(k.root, { cas: Date.now(), elementi: klik, okno: { xid: v.xid, pid: v.pid, zagon: v.zagon } });
+    stevilke.set(k.root, { cas: Date.now(), elementi: klik, okno: { xid: v.xid, pid: v.pid, zagon: v.zagon, naslov: v.naslov } });
     const vrstice = klik.map((e, i) => `${i + 1}. [${kratko(e.vloga, 30)}] ${kratko(e.ime, 80) || "(brez imena)"}`);
     // OpenSky: stevilke tudi na zaslonu (20 s), levo zgoraj na elementu; samo stevilke (ne imena), samo znotraj vezanega okna, brez prekrivanja
     const g = await k.obsegOkna(v.xid);
@@ -383,14 +501,20 @@ async function vDrevesu(k: Kontekst, u: Extract<UkazStreznika, { vrsta: "stevilk
   return ok === null ? { ok: false, napaka: "Premik kazalca ni uspel." } : { ok: true, izVirov: true, rezultat: `Kazalec je na [${kratko(z.vloga, 30)}] »${kratko(z.ime, 80)}«.` };
 }
 
+function elementSt(root: string, st: number): { el: Element; okno: Okno; opis: string } | { napaka: string } {
+  const s = stevilke.get(root);
+  if (!s || Date.now() - s.cas > ROK_STEVILK_MS) return { napaka: "Najprej recite »pokaži številke« (seznam velja 5 minut)." };
+  const el = s.elementi[st - 1];
+  if (!el) return { napaka: `Številke ${st} ni (seznam ima ${s.elementi.length} elementov).` };
+  return { el, okno: s.okno, opis: `[${kratko(el.vloga, 30)}] »${kratko(el.ime, 80) || "(brez imena)"}«` };
+}
+
 /** »klikni N«: samo vprasanje; klik sele po lastnikovem »da« v naslednjem sporocilu. */
 function kliknemN(root: string, st: number): IzidLokalnega {
-  const s = stevilke.get(root);
-  if (!s || Date.now() - s.cas > ROK_STEVILK_MS) return { ok: false, napaka: "Najprej recite »pokaži številke« (seznam velja 5 minut)." };
-  const el = s.elementi[st - 1];
-  if (!el) return { ok: false, napaka: `Številke ${st} ni (seznam ima ${s.elementi.length} elementov).` };
-  const vprasanje = `Kliknem ${st}: [${kratko(el.vloga, 30)}] »${kratko(el.ime, 80) || "(brez imena)"}«? Odgovorite »da« (velja 1 minuto).`;
-  cakajociKlik.set(root, { cas: Date.now(), ukaz: { vrsta: "potrdi_klik", el, okno: s.okno }, vprasanje });
+  const e = elementSt(root, st);
+  if ("napaka" in e) return napaka(e.napaka);
+  const vprasanje = `Kliknem ${st}: ${e.opis}? Odgovorite »da« (velja 1 minuto).`;
+  cakajociKlik.set(root, { cas: Date.now(), ukaz: { vrsta: "potrdi_klik", el: e.el, okno: e.okno }, vprasanje });
   return { ok: true, izVirov: true, rezultat: vprasanje };
 }
 

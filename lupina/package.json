@@ -65,6 +65,10 @@
         "to": "lina/lina-atspi.py"
       },
       {
+        "from": "../dist/lina-mcp.mjs",
+        "to": "lina/lina-mcp.mjs"
+      },
+      {
         "from": "../src/lib/lina/podatki",
         "to": "lina/podatki"
       },

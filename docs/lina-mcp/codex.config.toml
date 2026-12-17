@@ -1,0 +1,6 @@
+# Lina MCP za Codex: vnos v config.toml Codexa (zamenjaj oznaki <...> s svojima absolutnima potema).
+# Lina mora teci in lastnik mora MCP vklopiti v Lini; dejanja s potrditvijo potrdi samo lastnik v Lini.
+[mcp_servers.lina]
+command = "node"
+args = ["--experimental-strip-types", "--no-warnings", "<POT_DO_LINE>/scripts/lina-mcp.mts"]
+env = { LINA_DATA = "<MAPA_PODATKOV_LINE>" }
