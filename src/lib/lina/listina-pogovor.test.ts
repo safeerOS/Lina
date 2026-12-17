@@ -41,7 +41,7 @@ describe("potrditev listine v pogovoru", () => {
     await zMapo(async (root) => {
       await zapomniListino(root, Z);
       const r = await obdelajListinoVPogovoru(root, "ne", CAS, async () => { throw new Error("geslo"); }, { zdaj: ZDAJ });
-      assert.match(r ?? "", /geslo lastnika ni nastavljeno \(Nastavitve, gumb »Nastavi geslo«\).*gumb/);
+      assert.match(r ?? "", /geslo lastnika ni nastavljeno \(Nastavitve, razdelek »Nastavitev gesla lastnika«\).*gumb/);
     });
   });
 

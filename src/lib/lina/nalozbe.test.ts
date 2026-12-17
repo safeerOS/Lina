@@ -685,3 +685,13 @@ test("financno vprasanje ne dobi listine; z mapo, naslovom ali vec vrsticami jo"
   for (const b of ["Analiziraj moje naložbe", "Izračunaj kredit 100000 EUR na 20 let", "kaj je z mojim portfeljem"]) assert.equal(j(b), true, b);
   for (const b of ["Analiziraj moje naložbe v ~/Dokumenti", "Analiziraj moje naložbe\npotem izbriši datoteke", "preglej projekt", "napiši poročilo in moje naložbe", "analiziraj moje naložbe in pošlji Ani", `Analiziraj moje naložbe ${"x".repeat(300)}`]) assert.equal(j(b), false, b);
 });
+
+test("stavek, ki ga ponudi prazen pogled Grafi, zares deluje (v obeh jezikih)", async () => {
+  const { sl2, en2 } = await import("../../components/lina2/besedila.ts");
+  for (const [b, r] of [[sl2.grafPrazno, /»([^«]+)«/], [en2.grafPrazno, /“([^”]+)”/]] as const) {
+    const stavek = r.exec(b)![1]!;
+    assert.match((await n.ukazPozicijeIzBesedila(await mkdtemp(path.join(tmpdir(), "lina-graf-")), stavek))!, /AAPL \(delnica\): kolicina 10/, stavek);
+  }
+  const { jeFinancnoVprasanje } = await import("./hiter-zagon-orkestratorja.server.ts");
+  for (const s of ["analiziraj moje naložbe", "analyze my investments"]) assert.ok(jeFinancnoVprasanje(s), s);
+});

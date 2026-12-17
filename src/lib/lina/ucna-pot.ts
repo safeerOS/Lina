@@ -10,7 +10,8 @@ const MIT = "https://openlearninglibrary.mit.edu/courses/course-v1:";
 const BREZ = /(?!)/;
 const JEDRO_PROGRAMIRANJA = ["spd", "razredi", "jeziki", "objekti", "arhitektura"] as const;
 
-/** Vrstni red zapisa je vrstni red nacrta (jedro od zgoraj navzdol). */
+/** Povezave preverjene 17. 12. 2026. Tecaj SQL iz nacrta (edX) ne obstaja vec (404), zato vodi na odprti tecaj CS 186 (Berkeley).
+ * Vrstni red zapisa je vrstni red nacrta (jedro od zgoraj navzdol). */
 export const TECAJI: Readonly<Record<string, Tecaj>> = {
   python: { ime: "Uvod v računalništvo in Python", tednov: 14, ur: [6, 10], prej: [], url: `${O}intro-cs/README.md`, tema: /python|uvod v (?:ra[cč]unalni|programir)/iu },
   spd: { ime: "Sistematično načrtovanje programov", tednov: 13, ur: [8, 10], prej: ["python"], url: `${O}spd/README.md`, tema: BREZ },
@@ -33,7 +34,7 @@ export const TECAJI: Readonly<Record<string, Tecaj>> = {
   varnakoda: { ime: "Načela varnega programiranja", tednov: 4, ur: [4, 4], prej: ["varnost"], url: "https://www.coursera.org/learn/secure-coding-principles", tema: BREZ },
   ranljivosti: { ime: "Prepoznavanje ranljivosti", tednov: 4, ur: [4, 4], prej: ["varnakoda"], url: "https://www.coursera.org/learn/identifying-security-vulnerabilities", tema: /(?:kibernetsk|ra[cč]unalni[sš]k|informacijsk|spletn)\p{L}* varnost|varno programir|cyber\s?security|(?:computer|information|web) security/iu },
   bazemodel: { ime: "Podatkovne baze: model in teorija", tednov: 2, ur: [10, 10], prej: JEDRO_PROGRAMIRANJA, url: "https://www.edx.org/learn/databases/stanford-university-databases-modeling-and-theory", tema: BREZ },
-  bazesql: { ime: "Podatkovne baze: relacijske baze in SQL", tednov: 2, ur: [10, 10], prej: ["bazemodel"], url: "https://www.edx.org/learn/relational-databases/stanford-university-databases-relational-databases-and-sql", tema: /\bsql\b|podatkovn\p{L}* baz|\bbaz[ae]?\b|databas/iu },
+  bazesql: { ime: "Podatkovne baze: relacijske baze in SQL", tednov: 2, ur: [10, 10], prej: ["bazemodel"], url: "https://cs186berkeley.net/", tema: /\bsql\b|podatkovn\p{L}* baz|\bbaz[ae]?\b|databas/iu },
   ucenje: { ime: "Strojno učenje", tednov: 11, ur: [9, 9], prej: ["python"], url: "https://www.deeplearning.ai/courses/machine-learning-specialization/", tema: /strojn\p{L}* u[cč]enj|umetn\p{L}* inteligenc|machine learning|\b(?:ai|ml)\b/iu },
   grafika: { ime: "Računalniška grafika", tednov: 6, ur: [12, 12], prej: ["objekti"], url: "https://cseweb.ucsd.edu/~viscomp/classes/cse167/wi22/schedule.html", tema: /grafik|computer graphics/iu },
   inzenirstvo: { ime: "Programsko inženirstvo", tednov: 6, ur: [8, 10], prej: JEDRO_PROGRAMIRANJA, url: "https://github.com/ubccpsc/310/blob/main/resources/README.md", tema: /programsk\p{L}* in[zž]enir|razvoj\p{L}* programsk|software engineering/iu },

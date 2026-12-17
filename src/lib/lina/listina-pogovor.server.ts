@@ -59,8 +59,8 @@ export async function obdelajListinoVPogovoru(
   } catch (e) {
     const koda = String(e instanceof Error ? e.message : e).slice(0, 200);
     const razlog = koda !== "geslo" ? koda : en
-      ? "no owner password is set (Settings, Set password). You can also use the button on the card under Tasks."
-      : "geslo lastnika ni nastavljeno (Nastavitve, gumb »Nastavi geslo«). Lahko uporabite tudi gumb na kartici v zavihku Naloge.";
+      ? "no owner password is set (Settings, “Set the owner password”). You can also use the button on the card under Tasks."
+      : "geslo lastnika ni nastavljeno (Nastavitve, razdelek »Nastavitev gesla lastnika«). Lahko uporabite tudi gumb na kartici v zavihku Naloge.";
     return en ? `I could not ${odlocitev === "da" ? "start" : "cancel"} the project: ${razlog}` : `Projekta nisem mogla ${odlocitev === "da" ? "začeti" : "preklicati"}: ${razlog}`;
   }
 }
