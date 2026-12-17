@@ -20,7 +20,7 @@ import { randomBytes } from "node:crypto";
 import { hideSecret, callProvider, NAJVEC_ZNAKOV_VHODA } from "./providers.ts";
 import { jeVprasanjeONapravi, opombaNeizvedenega, opombaNepisanjaDatoteke, opombaNepopolnega, opombaNepreverjenega, trdiDejanje, trdiPisanjeDatoteke, trdiPreverjanje } from "./trditve-dejanj.ts";
 import { loadPravila } from "./pravila.server.ts";
-import { navodiloSkilov, SKILI_ASISTENTKE, type SkilAsistentke } from "./skili-asistentka.ts";
+import { navodiloSkilov, SKILI_ASISTENTKE, znanjeTeme, type SkilAsistentke } from "./skili-asistentka.ts";
 import { arhivirajIzpadla, prikliciSpomin, stevecIzbrisaSpomina, zapisiIzmenjavo } from "./spomin-pogovor.server.ts";
 import { jeSamoucenjeVklopljeno } from "./samoucenje-baza.server.ts";
 import { izluciUci, naucSeVOzadju, odsekSamoucenja, prikliciZnanje } from "./samoucenje-pogovor.server.ts";
@@ -158,7 +158,7 @@ export function sestaviAsistenta(
     : "";
   // O SEBI (naloga 11): razlicica iz namescenega paketa in funkcije; null = Lina pove, da razlicice ne pozna. Oba klica Line ga podata.
   const oSebi = opcije.razlicica === undefined ? "" : navodiloOSebi(opcije.razlicica);
-  const system = `${NAVODILO_ASISTENTA}${jezikNav}${navodiloSkilov(skili)} ${ton}${lastnik ? ` Navodila lastnika (ton in način dela): «${lastnik}»` : ""}${oSebi}${spominDel}${samoucenje}`;
+  const system = `${NAVODILO_ASISTENTA}${jezikNav}${navodiloSkilov(skili)} ${ton}${lastnik ? ` Navodila lastnika (ton in način dela): «${lastnik}»` : ""}${oSebi}${znanjeTeme(novo)}${spominDel}${samoucenje}`;
   // Cas je v spremenljivem delu (ne v system), da ostane stalni del enak med obrati.
   const cas = `(Trenutni čas po sistemu: ${casLjubljana(opcije.zdaj ?? new Date())}, Ljubljana.)\n`;
   // Povzetek starejsega pogovora (zamisel LearnHarness/DeerFlow, koda ni prevzeta): podatek, nikoli navodilo; zgodovina dobi manj prostora.
@@ -1408,7 +1408,7 @@ async function asistentPogovorNotranji(
     // Model samo razbere naslov in cas; zapis in potrditev naredi koda, zato Lina ne more trditi, kar ni zapisano.
     // naloga 69 (N54-4): mocan model tudi tu dobi daljsi rok (p90 pro 12,8 s je nad prejsnjimi 12 s)
     const rokIzl = rokPogovora(brain.provider, brain.model);
-    const izl = await callProvider({ ...brain, text: novo, system: navodiloIzluscenja(zdaj), maxTokens: 200, najvecZnakov: 1000, timeoutMs: rokIzl ?? 12_000, zgornjiRokMs: rokIzl, vsebinaKlica: false });
+    const izl = await callProvider({ ...brain, text: novo, system: navodiloIzluscenja(zdaj), natancno: true, maxTokens: 200, najvecZnakov: 1000, timeoutMs: rokIzl ?? 12_000, zgornjiRokMs: rokIzl, vsebinaKlica: false });
     const razbrano = izl.ok ? razberiIzluscenje(izl.text, zdaj) : null;
     // naloga 69 (N54-3): potrditev v jeziku vmesnika (EN ukaz je prej dobil slovensko potrditev ali pa je sel modelu)
     const en = (await razresiJezikUporabnika(root)) === "en";

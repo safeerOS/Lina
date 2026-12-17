@@ -307,7 +307,7 @@ describe("skili za asistentko Line (mehanizem)", () => {
     assert.ok(!sSkili.text.includes("test-skil"));
   });
 
-  it("locenost od klicev: uvoz skili-asistentka nastopa samo v asistent-pogovor.server.ts; skil-lina ga ne omenja", () => {
+  it("locenost od klicev: uvoz skili-asistentka samo v asistent-pogovor.server.ts in orkestrator.server.ts (naloge lastnika); skil-lina ga ne omenja", () => {
     const mapaLina = path.join(KOREN, "src/lib/lina");
     const uvoziSkiliAsistentka: string[] = [];
 
@@ -329,7 +329,7 @@ describe("skili za asistentko Line (mehanizem)", () => {
       }
     };
     obhod(mapaLina);
-    assert.deepEqual(uvoziSkiliAsistentka, ["asistent-pogovor.server.ts"]);
+    assert.deepEqual(uvoziSkiliAsistentka.sort(), ["asistent-pogovor.server.ts", "orkestrator.server.ts"]);
 
     assert.ok(!readFileSync(path.join(mapaLina, "skil-lina.ts"), "utf8").includes("skili-asistentka"));
     assert.ok(!readFileSync(path.join(mapaLina, "skil-lina.generated.ts"), "utf8").includes("skili-asistentka"));

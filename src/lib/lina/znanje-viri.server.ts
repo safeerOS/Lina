@@ -155,7 +155,7 @@ export async function naloziVir(
   if (kljuc && varno.besedilo.trim()) {
     const vhod = oznaciPodatke(varno.besedilo);
     // Vir je ze shranjen: napaka modela ali omrezja ne sme zavrniti nalaganja (sicer vir ostane brez obvestila); samo brez predloga.
-    const odgovor = await callProvider({ provider: kljuc.provider, model: kljuc.model, key: kljuc.key, system: vhod.sistem, text: vhod.podatki, maxTokens: 800 }).catch(
+    const odgovor = await callProvider({ provider: kljuc.provider, model: kljuc.model, key: kljuc.key, system: vhod.sistem, text: vhod.podatki, natancno: true, maxTokens: 800 }).catch(
       () => ({ ok: false }) as const,
     );
     if (odgovor.ok) {

@@ -281,7 +281,7 @@ export async function razumiOsebniIzrek(
   const modeli = b.provider === "vertex" ? [...OSEBNI_MODELI] : [b.model];
   const poskusi = modeli.map(
     (model) => async (ostaneMs: number) => {
-      const izid = await callProvider({ ...b, model, ...(b.provider === "vertex" ? { location: "global" } : {}), text: vhod, system: NAVODILO_OSEBNEGA, maxTokens: 220, timeoutMs: ostaneMs });
+      const izid = await callProvider({ ...b, model, ...(b.provider === "vertex" ? { location: "global" } : {}), text: vhod, system: NAVODILO_OSEBNEGA, natancno: true, maxTokens: 220, timeoutMs: ostaneMs });
       return izid.ok ? izid.text : null;
     },
   );

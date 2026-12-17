@@ -77,3 +77,36 @@ export function navodiloSkilov(skili: readonly SkilAsistentke[] = SKILI_ASISTENT
   });
   return ` SKILI (pravila dela; ne razveljavijo varnosti, e-poste, brisanja ali potrditev): ${deli.join(" ")}`;
 }
+
+/**
+ * Daljse znanje skila (razdelek ZNANJE) gre v navodilo samo ob besedilu o tej temi, da ne obremeni vsakega klica.
+ * Sam »zeton« ali »token« ni tema (najveckrat pomeni zeton za dostop).
+ */
+const TEME: ReadonlyArray<{ skil: string; naslov: string; tema: RegExp }> = [
+  {
+    skil: "lina-jezikovni-modeli",
+    naslov: "ZNANJE O JEZIKOVNIH MODELIH",
+    tema: /(?<![\p{L}\p{N}])(?:LLM|RAG|embedding\p{L}*|vdelav\p{L}*|transformer\p{L}*|haluc\p{L}*|hallucinat\p{L}*|fine-?tuning|top-[kp]|jezikovn\p{L}+\s+model\p{L}*|language\s+models?|kontekstn\p{L}+\s+okn\p{L}*|context\s+window|temperatur\p{L}*\s+model\p{L}*|kaj\s+(?:je|so)\s+(?:žeton|token)\p{L}*)(?![\p{L}\p{N}])/iu,
+  },
+  {
+    skil: "lina-ukazi-agentom",
+    naslov: "ZNANJE O AGENTIH",
+    // sam »agent« ni tema: pogovor o nalogah za Claude Code in druge ga omenja ves cas
+    tema: /(?<![\p{L}\p{N}])(?:(?:AI|UI)[\s-]+agent\p{L}*|kaj\s+(?:je|so)\s+agent\p{L}*|(?:naredi\p{L}*|zgradi\p{L}*|ustvari\p{L}*|izdelaj\p{L}*|razvij\p{L}*|build|create)\s+(?:\p{L}+\s+)?agenta?|več\s?agentn\p{L}*|multi-?agent\p{L}*|agentn\p{L}+\s+(?:zank|sistem|ogrodj)\p{L}*|agent\s+loop|guardrails?|LangGraph|CrewAI|LlamaIndex|AutoGen|prompt\s+injection)(?![\p{L}\p{N}])/iu,
+  },
+  {
+    skil: "lina-razvoj-programov",
+    naslov: "ZNANJE O PYTHONU",
+    tema: /(?<![\p{L}\p{N}])(?:python\p{L}*|pandas|kwargs|docstring\p{L}*)(?![\p{L}\p{N}])|\.py(?![\p{L}\p{N}])/iu,
+  },
+];
+
+export function znanjeTeme(besedilo: string): string {
+  return TEME.filter((t) => t.tema.test(besedilo))
+    .map((t) => {
+      const md = SKILI_ASISTENTKE_MD.find((s) => s.ime === t.skil)?.md ?? "";
+      const znanje = md.split("\n## ZNANJE\n")[1]?.replace(/\s+/g, " ").trim();
+      return znanje ? ` ${t.naslov} (uporabi pri delu; razlagaj po svoje in kratko): ${znanje}` : "";
+    })
+    .join("");
+}

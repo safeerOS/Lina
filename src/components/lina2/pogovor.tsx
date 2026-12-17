@@ -3,7 +3,8 @@ import { Ustavljeno, zUstavitvijo } from "../../lib/lina/ustavi-cakanje.ts";
 import { strazaGovora } from "./straza-govora.ts";
 import { PrekinitevGovora, StevecNedosegljivosti, jeDelo, stanjeLine, type StanjeLine } from "./stanje-line.ts";
 import { en, jezikVmesnika, sl, sporociloNapake, sporociloStreznika, t } from "@/lib/lina/besedila.ts";
-import { asistentFn, napredekNalogFn, osnutekOdgovoraFn, zgodovinaZaOsvezitevFn, ustaviPogovorFn, pripraviPonovitevFn, asistentSibkejsiFn, dovoliZasebnoFn, nadaljujPorabaDanesFn, asistentZgodovinaFn, govorFn, koledarSeznamFn, koledarSpremeniFn, nastavitveObvestilFn, nastavitveZvokaFn, prepisFn, ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
+import { jeUkazUstavi } from "./ukaz-ustavi.ts";
+import { asistentFn, ukazAvtonomijeFn, napredekNalogFn, osnutekOdgovoraFn, zgodovinaZaOsvezitevFn, ustaviPogovorFn, pripraviPonovitevFn, asistentSibkejsiFn, dovoliZasebnoFn, nadaljujPorabaDanesFn, asistentZgodovinaFn, govorFn, koledarSeznamFn, koledarSpremeniFn, nastavitveObvestilFn, nastavitveZvokaFn, prepisFn, ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
 import { PRAG_GOVORA_RMS, ZaznavaGovora, omejitveMikrofona } from "@/lib/lina/zvok-mikrofon.ts";
 import { PRIVZETE_NASTAVITVE_OBVESTIL, odlociObvestilo } from "@/lib/lina/obvestila-odlocitev.ts";
 import { pregledDneva, razberiCas, uraBesedilo, type ZapisKoledar } from "@/lib/lina/koledar.ts";
@@ -519,8 +520,28 @@ export function AsistentPanel({
     await poslji(r.besedilo);
   }
 
+  /** »ustavi« v pogovoru: prekine odgovor in pritisne »Ustavi vse« (streznik preveri lastnika); velja tudi, ko Lina se odgovarja. */
+  async function ustaviVse(vnos: boolean) {
+    ustavi();
+    if (vnos) setBesedilo("");
+    setNapaka("");
+    setNamig("");
+    setSibkejsi(null);
+    setPrivolitev(null);
+    try {
+      const stanje = await ukazAvtonomijeFn({ data: { ukaz: { ukaz: "ustavi" } } });
+      if (!ziv.current) return;
+      // pocisti tudi »Ustavljeno ...« prekinjenega odgovora: velja samo eno sporocilo
+      setNapaka(stanje.ustavljeno ? "" : t2("pogUstaviNiUspelo"));
+      setNamig(stanje.ustavljeno ? t2("pogUstaviVse") : "");
+    } catch (e) {
+      if (ziv.current) setNapaka(fault(e));
+    }
+  }
+
   async function poslji(vsebina?: string, glasovno = false) {
     const novo = (vsebina ?? besedilo).trim();
+    if (jeUkazUstavi(novo)) return ustaviVse(vsebina === undefined);
     // Pri glasovnem ali ukaznem sporocilu (vsebina podana) priponke ostanejo za naslednje vnosno sporocilo.
     const zPriponkami = vsebina === undefined ? priponke : [];
     if ((!novo && zPriponkami.length === 0) || caka) return;
