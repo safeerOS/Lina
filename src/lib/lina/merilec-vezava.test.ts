@@ -90,4 +90,23 @@ describe("ucno gradivo v zanki orkestratorja", () => {
     assert.match(vhodi[1] ?? "", /PREVERBA PYTHON.*vrstica 1: privzeta vrednost/);
     assert.match(sistemi[0] ?? "", /ZNANJE O PYTHONU/);
   });
+
+  it("zapis .sql: model vidi najdbo preverbe SQL", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-sql-vezava-"));
+    const pot = path.join(root, "a.sql");
+    const zapisi: OrodjeOrkestratorja = { razred: "branje", definicija: { ime: "zapisi_datoteko", opis: "zapisi", parametri: { type: "object", properties: {} } }, izvedi: async () => {
+      await writeFile(pot, "SELECT a FROM t WHERE b = NULL;\n");
+      return { ok: true, rezultat: `Zapisano: ${pot} (31 znakov, nova datoteka).` };
+    } };
+    const vhodi: string[] = [];
+    const f: KlicModela = async (s) => {
+      vhodi.push(JSON.stringify(s));
+      return vhodi.length === 1
+        ? { ok: true, besedilo: "", klici: [{ id: "k1", ime: "zapisi_datoteko", argumenti: {} }], usage: null, razlogKonca: "orodje" }
+        : { ok: true, besedilo: "Koncano.", klici: [], usage: null, razlogKonca: "konec" };
+    };
+    const o = ustvariOrkestrator(root, { ...brez, orodja: [zapisi], klicModela: f });
+    await o.teci((await o.nova({ cilj: "Pripravi poizvedbo." })).id);
+    assert.match(vhodi[1] ?? "", /PREVERBA SQL.*vrstica 1: primerjava z NULL/);
+  });
 });

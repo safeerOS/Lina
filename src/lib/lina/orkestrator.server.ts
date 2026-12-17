@@ -9,7 +9,8 @@
  * orkestrator-orodja.server.ts in jih dobi primerek Line (orkestrator()); ukazov in brisanja ni. Tajnica (klici) te datoteke ne uvaza.
  * Komentarji brez sumnikov.
  */
-import { preveriPython, zapisanPython } from "./preverba-python.server.ts";
+import { preveriPython, zapisanaKoda } from "./preverba-python.server.ts";
+import { preveriSql } from "./preverba-sql.server.ts";
 import { znanjeTeme } from "./skili-asistentka.ts";
 import { nastaviObSpanju, zaporaProcesa, type ZaporaSpanja } from "./zapora-spanja.server.ts";
 import { access, appendFile, chmod, lstat, mkdir, readdir, statfs, unlink } from "node:fs/promises";
@@ -1419,9 +1420,9 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     } catch (e) {
       izid = { ok: false, napaka: `Orodje ni uspelo: ${e instanceof Error ? e.message.slice(0, 200) : "napaka"}` };
     }
-    // samo po uspelem zapisu .py: opomba o pogostih napakah gre modelu z izidom orodja
-    const python = "ok" in izid && izid.ok ? zapisanPython(k.ime, izid.rezultat) : null;
-    if (python && "ok" in izid && izid.ok) izid = { ...izid, rezultat: izid.rezultat + (await preveriPython(python)) };
+    // samo po uspelem zapisu .py ali .sql: opomba o pogostih napakah gre modelu z izidom orodja
+    const koda = "ok" in izid && izid.ok ? zapisanaKoda(k.ime, izid.rezultat) : null;
+    if (koda && "ok" in izid && izid.ok) izid = { ...izid, rezultat: izid.rezultat + (await (koda.endsWith(".sql") ? preveriSql : preveriPython)(koda)) };
     // NALOGA-92: odrezano branje gre v stanje naloge (zapisano z nalogo, velja tudi po ponovnem zagonu)
     if ("ok" in izid && izid.ok && typeof izid.odrezano === "string") s.odrezanaBranja = [...(s.odrezanaBranja ?? []).filter((x) => x !== izid.odrezano), izid.odrezano].slice(-NAJVEC_ODREZANIH);
     s.casMs += Math.max(0, zdaj() - t0);

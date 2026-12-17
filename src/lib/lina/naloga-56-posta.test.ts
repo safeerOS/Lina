@@ -396,14 +396,23 @@ describe("NALOGA-86: razvrscanje poste v pogovoru", () => {
     odgovorModela = "Povzetek.";
     const r = await asistentPogovor("Preberi prejeto pošto", token, dir);
     const b = zadnji(r.zgodovina);
-    assert.match(b, /Razvrstitev: Nujno: #2 · Ostalo: #1/);
+    assert.match(b, /Razvrstitev: Sumljivo: #2 · Ostalo: #1/);
     assert.match(b, /#1 Od: Ana Kos <stranka@podjetje\.example> · Zadeva: Termin servisa · 2026-11-28 · \[Ostalo\]/);
-    assert.match(b, /#2 Od: .* · \[Nujno\]/);
+    assert.match(b, /#2 Od: .* · \[Sumljivo\]\nPri sumljivih ne odpirajte povezav/);
+    assert.doesNotMatch(b, /v pošti ni zapisano/);
     const shranjeno = JSON.parse(readFileSync(path.join(dir, DATOTEKA_ZADNJE_POSTE), "utf8")) as { posta: Array<{ naslov: string }> };
     assert.equal(shranjeno.posta[0]!.naslov, "stranka@podjetje.example");
     odgovorModela = "Hvala, preverim.";
     const o = await asistentPogovor("pripravi odgovor na pošto 1", token, dir);
     assert.match(zadnji(o.zgodovina), /Za: stranka@podjetje\.example;/);
+  });
+
+  it("izmisljena stevilka v povzetku in osnutku: opomba, potrditev osnutka ostane", async () => {
+    odgovorModela = "#1 Ana sprašuje za torek, cena je 950 €.";
+    assert.match(zadnji((await asistentPogovor("Preberi prejeto pošto", token, dir)).zgodovina), /cena je 950 €\.\nPreverite: 950 v pošti ni zapisano\./);
+    odgovorModela = "Termin je prost ob 14:30.";
+    const o = zadnji((await asistentPogovor("pripravi odgovor na pošto 1", token, dir)).zgodovina);
+    assert.match(o, /Preverite: 14:30 v pošti ni zapisano\.\n[\s\S]*Za: stranka@podjetje\.example;/);
   });
 
   it("izklopljeno stikalo: seznam brez oznak in brez vrstice skupin", async () => {

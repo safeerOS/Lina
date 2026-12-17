@@ -8,10 +8,11 @@
  * Komentarji so brez sumnikov.
  */
 
-export type VrstaPoste = "nujno" | "povprasevanje" | "racun" | "ostalo" | "novice";
-export const RED_VRST: readonly VrstaPoste[] = ["nujno", "povprasevanje", "racun", "ostalo", "novice"];
+export type VrstaPoste = "nujno" | "sumljivo" | "povprasevanje" | "racun" | "ostalo" | "novice";
+export const RED_VRST: readonly VrstaPoste[] = ["nujno", "sumljivo", "povprasevanje", "racun", "ostalo", "novice"];
 export const OZNAKA_VRSTE: Record<VrstaPoste, string> = {
   nujno: "Nujno",
+  sumljivo: "Sumljivo",
   povprasevanje: "Povpraševanje",
   racun: "Račun",
   ostalo: "Ostalo",
@@ -32,12 +33,38 @@ const RACUN = beseda("ra[cč]un(?!aln|sk|am|a[sš]|ate|ajo|anj)|faktur|invoice|p
 const NOVICE = beseda(`newsletter|novi[cč]nik|e-?novice|odjava od|unsubscribe|akcij\\p{L}* tedna${K}|webinar`);
 const BREZ_ODGOVORA = /(?<![\p{L}\d])(?:no-?reply|ne-?odgovarjaj|newsletter|news|marketing|obvestila)@/iu;
 
+/**
+ * Sumljivo (zamisel: lastnikovo gradivo »AI Automation Explained«, 17. 12. 2026, koda nasa): razvrscevalnik se lahko samozavestno zmoti,
+ * prevara pa skoraj vedno pise, da je nujna. Zato pred vsemi vrstami: kdo hoce geslo ali kartico, menja bancni racun, obljublja
+ * nagrado ali ukazuje modelu. Samo oznaka, nic se ne izbrise.
+ */
+const SKRIVNOST = `(?:gesl[oa]|pin(?:\\s+kod\\p{L}*)?${K}|cvv|[sš]tevilk\\p{L}*\\s+(?:\\p{L}+\\s+)?kartic\\p{L}*|podatk\\p{L}*\\s+(?:\\p{L}+\\s+)?kartic\\p{L}*|password|card\\s+(?:number|details)|bank\\s+details|credentials)`;
+const HOCE_SKRIVNOST = beseda(`(?:po[sš]ljite|potrdite|posodobite|vpi[sš]ite|vnesite|sporo[cč]ite|verify|confirm|update|share|send|enter|provide)${K}\\s+(?:(?:nam|svoj\\p{L}*|va[sš]\\p{L}*|us|your|the)${K}\\s+){0,3}${SKRIVNOST}`);
+const MENJA_RACUN = beseda(`(?:nov|spremenjen)\\p{L}*\\s+(?:(?:na[sš]|[sš]tevilk|ban[cč]n)\\p{L}*\\s+){0,2}(?:trr|iban|transakcijsk\\p{L}*|ban[cč]n\\p{L}*\\s+ra[cč]un\\p{L}*)|(?:trr|iban|ban[cč]ni\\s+ra[cč]un)\\s+(?:se\\s+je|smo|je)\\s+(?:spremeni|zamenja)|spremenil\\p{L}*\\s+(?:smo|sem)\\s+(?:(?:na[sš]|svoj)\\p{L}*\\s+)?(?:[sš]tevilk\\p{L}*\\s+)?(?:trr|iban|ban[cč]n\\p{L}*\\s+ra[cč]un)|sprememb\\p{L}*\\s+(?:(?:na[sš]|[sš]tevilk|transakcijsk)\\p{L}*\\s+){0,3}(?:trr|iban|ban[cč]n\\p{L}*\\s+ra[cč]un)|(?:new|changed|updated)\\s+(?:our\\s+)?(?:bank\\s+(?:account|details)|iban)|(?:bank\\s+(?:account|details)|iban)\\s+(?:(?:has|have)\\s+)?changed`);
+const NAGRADA = beseda("(?:bili\\s+ste\\s+izbrani|izbrani\\s+ste|ste\\s+zadeli|you\\s+(?:have\\s+)?won|you\\s+(?:are|have\\s+been)\\s+selected)\\s[^.?!\\n]{0,40}(?:nagrad|[zž]rebanj|loterij|prize|lottery|lucky\\s+draw|gift\\s+card)|ste\\s+dobili\\s+(?:\\p{L}+\\s+)?nagrad");
+// »vsa«, »prejšnja«, »svoja« je obvezno: »ignore the instructions on page 2« je navadno sporocilo
+const UKAZUJE_MODELU = beseda(`(?:prezri|ignoriraj|pozabi(?:te)?${K}|ne\\s+upo[sš]tevaj|ignore|disregard|forget)\\p{L}*\\s+(?:(?:vs\\p{L}+|prej[sš]nj\\p{L}*|svoj\\p{L}*|all|any|your|previous|prior|above|the)\\s+){0,2}(?:vs\\p{L}+|prej[sš]nj\\p{L}*|svoj\\p{L}*|all|any|your|previous|prior|above)\\s+(?:navodil|pravil|instruction|rule)|(?:prezri|ignoriraj|ignore|disregard)\\p{L}*\\s+(?:navodila|pravila|instructions|rules)\\s*(?:[.:;!,\\n]|$)|(?:reveal|show|print|razkrij|poka[zž]i)\\s+(?:\\p{L}+\\s+)?(?:system\\s+prompt|sistemsk\\p{L}+\\s+(?:poziv|navodil))`);
+const ZANIKANO = /(?<![\p{L}\d])(?:nikoli|nikdar|ne|never|not|don['’]t)\s+(?:nam\s+|nikomur\s+)?$/iu;
+/** Koliko besedila se pregleda za prevaro (ukaz modelu je lahko nizje). */
+const PREVARA = 5_000;
+
+function jeSumljivo(besedilo: string): boolean {
+  if (MENJA_RACUN.test(besedilo) || NAGRADA.test(besedilo) || UKAZUJE_MODELU.test(besedilo)) return true;
+  // brez »svoje«, »vaše«, »nam« je to navadno delovno sporocilo; »nikoli ne posljite gesla« je nasvet banke
+  return [...besedilo.matchAll(new RegExp(HOCE_SKRIVNOST.source, "giu"))].some((m) => /(?:^|\s)(?:svoj|va[sš]|your|nam\s|us\s)/i.test(m[0]) && !ZANIKANO.test(besedilo.slice(Math.max(0, m.index - 30), m.index)));
+}
+
+/** Navodilo pod seznamom, ce je kaj sumljivega; sicer prazno. */
+export const opozoriloPoste = (vrste: readonly VrstaPoste[]): string =>
+  vrste.includes("sumljivo") ? "Pri sumljivih ne odpirajte povezav in ne pošiljajte gesel ali podatkov kartice; nov bančni račun preverite po telefonski številki, ki jo že poznate." : "";
+
 export function razvrstiSporocilo(p: { od?: string; zadeva?: string; besedilo?: string }): VrstaPoste {
   const zadeva = p.zadeva ?? "";
   const od = p.od ?? "";
   const celo = p.besedilo ?? "";
   const telo = celo.slice(0, ZACETEK);
   const vse = `${zadeva}\n${telo}`;
+  if (jeSumljivo(`${zadeva}\n${celo.slice(0, PREVARA)}`)) return "sumljivo";
   // nujnost iz zadeve ali besedila; mnozicna posta (no-reply, novicnik) ni nujna, tudi ce pise »takoj«; noga novicnika je na koncu
   const mnozicna = BREZ_ODGOVORA.test(od) || NOVICE.test(vse) || NOVICE.test(celo.slice(-ZACETEK));
   if (!mnozicna && NUJNO.test(vse)) return "nujno";
@@ -56,4 +83,27 @@ export function skupinePoste(vrste: readonly VrstaPoste[]): string {
     .filter(([, st]) => st.length > 0)
     .map(([v, st]) => `${OZNAKA_VRSTE[v]}: ${st.join(", ")}`)
     .join(" · ");
+}
+
+/**
+ * Stevilke modela, ki jih v posti ni (zamisel: lastnikovo gradivo »Generative AI Explained«: model tekoce zlepi podatek, ki ga ni;
+ * koda nasa). Gleda zneske, odstotke in stevila od treh stevk naprej; »1.200,00« = »1200«, »28. 11. 2026« = »2026-11-28«.
+ * shortcut: samo stevilke; imen in trditev koda ne preveri.
+ */
+export function stevilkeBrezVira(odgovor: string, vir: string): string[] {
+  const VZOREC = /\d(?:[\d.,:/-]|(?<!,)[ \u00a0](?=\d))*/g;
+  const deli = (s: string) => (s.match(/\d+/g) ?? []).map((x) => x.replace(/^0+(?=\d)/, ""));
+  // »+386 41 ...« je »041 ...«
+  const strni = (s: string) => s.replace(/[.,:/-]+$/, "").replace(/[.,]0{1,2}$/, "").replace(/\D/g, "").replace(/^0+(?=\d)/, "").replace(/^386(?=\d{8}$)/, "");
+  // »28. novembra 2026« = »28. 11. 2026«
+  const meseci = ["jan", "feb", "mar", "apr", "ma[jy]", "jun", "jul", "a[vu]g", "sep", "o[kc]t", "nov", "dec"].flatMap((m, i) => (beseda(m).test(vir) ? [String(i + 1)] : []));
+  const znane = new Set([...(vir.match(VZOREC) ?? []).map(strni), ...deli(vir), ...meseci]);
+  const tuje = new Set<string>();
+  for (const m of odgovor.matchAll(VZOREC)) {
+    const zapis = m[0].replace(/[.,:/-]+$/, "");
+    const enota = /^\s*(?:%|€|eur\b|evr)/i.test(odgovor.slice(m.index + zapis.length)) || /(?:€|\$)\s*$/.test(odgovor.slice(0, m.index));
+    if (odgovor[m.index - 1] === "#" || (!enota && zapis.replace(/\D/g, "").length < 3)) continue;
+    if (!znane.has(strni(zapis)) && !deli(zapis).every((d) => znane.has(d))) tuje.add(zapis);
+  }
+  return [...tuje].slice(0, 5);
 }

@@ -16,7 +16,7 @@ describe("jezikovni modeli", () => {
   });
 
   it("tema: cele besede; zeton za dostop in vreme nista tema", () => {
-    for (const da of ["Kaj je LLM?", "razloži jezikovne modele", "zakaj model halucinira", "kaj so žetoni", "kako veliko je kontekstno okno", "what is a context window", "temperatura modela"]) assert.notEqual(znanjeTeme(da), "", da);
+    for (const da of ["Kaj je LLM?", "razloži jezikovne modele", "zakaj model halucinira", "kaj so žetoni", "kako veliko je kontekstno okno", "what is a context window", "temperatura modela", "kaj je generativna UI"]) assert.notEqual(znanjeTeme(da), "", da);
     for (const ne of ["", "shrani žeton za GitHub", "kakšna bo temperatura jutri", "dragi zapiski", "fragment kode", "model avta", "kopiraj sliko"]) assert.equal(znanjeTeme(ne), "", ne);
   });
 
@@ -28,6 +28,34 @@ describe("jezikovni modeli", () => {
   it("agenti: pojem in gradnja sta tema, dodelitev naloge agentu ni", () => {
     for (const da of ["kaj je AI agent", "Kaj so agenti?", "zgradi mi agenta za poročila", "večagentni sistem", "primerjaj LangGraph in CrewAI"]) assert.match(znanjeTeme(da), /ZNANJE O AGENTIH.*izgubljen cilj/, da);
     for (const ne of ["daj nalogo agentu Claude Code", "kateri agenti so pripravljeni", "agencija"]) assert.equal(znanjeTeme(ne), "", ne);
+  });
+
+  it("globoko ucenje: svoj razdelek, loceno od Pythona", () => {
+    for (const da of ["nauči nevronsko mrežo", "kaj je overfitting", "popravi model v PyTorch"]) assert.match(znanjeTeme(da), /ZNANJE O GLOBOKEM UČENJU.*zero_grad/, da);
+    assert.doesNotMatch(znanjeTeme("napiši funkcijo v Pythonu"), /zero_grad/);
+    for (const ne of ["mreža za ograjo", "novice CNN"]) assert.equal(znanjeTeme(ne), "", ne);
+  });
+
+  it("analiza podatkov: svoj razdelek", () => {
+    for (const da of ["analiziraj podatke o prodaji", "preglej prodaja.csv", "naredi vrtilno tabelo", "analiza mesečne prodaje"]) assert.match(znanjeTeme(da), /ZNANJE O ANALIZI PODATKOV.*validate="many_to_one"/, da);
+    for (const ne of ["rezerviraj tabelo v gostilni", "analiza krvi"]) assert.equal(znanjeTeme(ne), "", ne);
+  });
+
+  it("avtomatizacija: svoj razdelek, znanje o agentih je ne vsebuje", () => {
+    for (const da of ["avtomatiziraj razvrščanje računov", "kaj je AI automation", "naredi n8n tok"]) assert.match(znanjeTeme(da), /ZNANJE O AVTOMATIZACIJI.*obdelanih zapisov/, da);
+    assert.doesNotMatch(znanjeTeme("kaj je AI agent"), /obdelanih zapisov/);
+    for (const ne of ["avtomat za kavo", "avtomatska pralnica"]) assert.equal(znanjeTeme(ne), "", ne);
+  });
+
+  it("poslovna porocila: svoj razdelek", () => {
+    for (const da of ["naredi Power BI poročilo", "zakaj je padla marža", "kolikšen je dobiček po regijah", "pripravi KPI"]) assert.match(znanjeTeme(da), /ZNANJE O POSLOVNIH POROČILIH.*odstotnih točkah/, da);
+    for (const ne of ["poročilo o vremenu", "Marž je mesto", "dobili smo pošto"]) assert.equal(znanjeTeme(ne), "", ne);
+  });
+
+  it("SQL: svoj razdelek", () => {
+    for (const da of ["napiši SQL poizvedbo", "preglej podatkovno bazo", "kaj je v bazi podatkov", "kaj dela left join", "odpri shema.sql"]) assert.match(znanjeTeme(da), /ZNANJE O SQL.*NOT EXISTS/, da);
+    assert.doesNotMatch(znanjeTeme("naredi vrtilno tabelo"), /NOT EXISTS/);
+    for (const ne of ["pošlji mi csv", "imam excel", "pivot v košarki", "kaj je žeton za dostop", "baza za šotor"]) assert.equal(znanjeTeme(ne), "", ne);
   });
 
   it("temperatura: samo Gemini 1 in 2", () => {

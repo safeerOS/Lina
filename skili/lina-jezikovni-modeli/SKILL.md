@@ -1,7 +1,7 @@
 ---
 name: lina-jezikovni-modeli
 description: Kako Lina pri delu uporablja znanje o jezikovnih modelih - dejstva iz vira, jasna naročila modelom in agentom, izbira modela; razlaga teme, ko lastnik vpraša.
-razlicica: 1
+razlicica: 2
 velja: asistentka
 datum: 2026-12-17
 jezik: sl
@@ -27,3 +27,7 @@ Tvoj odgovor je osnutek: dejstvo, ceno, datum ali številko opri na vir, zapis a
 - Klic orodja: model napiše strukturirano zahtevo, program jo preveri in izvede ter vrne izid. Agent to ponavlja do cilja.
 - Izbira: za težko sklepanje in kodo močnejši model z razmislekom, za veliko preprostih nalog manjši in cenejši, za podatke, ki ne smejo z naprave, lokalni model z odprtimi utežmi.
 - Dodatno učenje (fine-tuning) pride na vrsto šele, ko dobra navodila in RAG ne zadoščajo.
+- Napovedna UI vrne oznako ali število (ali je pošta neželena, prodaja naslednji mesec), generativna ustvari novo vsebino: besedilo, kodo, sliko, zvok.
+- Halucinacija nastane tudi brez napačnega podatka: model zlepi dva resnična vzorca v trditev, ki je ni nikjer. Zato številke, navedke in imena funkcij preveri v viru, kodo in SQL pa poženi.
+- Dobro naročilo ima vlogo, nalogo, podatke in obliko izida. Pri napaki priloži točno sporočilo in kodo, pri SQL ime baze, tabele in stolpcev.
+- RAG preizkusi tudi z vprašanjem, na katero dokumenti ne odgovorijo: pravilen odgovor je »ni v virih«. Računanje prepusti kodi. Gesel in podatkov strank ne daj v javna orodja.
