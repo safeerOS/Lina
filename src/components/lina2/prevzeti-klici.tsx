@@ -175,7 +175,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="display flex items-center gap-2.5 text-2xl font-bold tracking-tight text-[var(--color-ink)] sm:text-3xl">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600">
+            <span className="flex h-9 w-9 items-center text-base justify-center rounded-xl bg-emerald-500/10 text-emerald-600">
               <Ikona ime="klic" />
             </span>
             {t2("kliciNaslov")}

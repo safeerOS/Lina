@@ -47,8 +47,9 @@ export const IKONE: Record<string, ReactNode> = {
 };
 
 export function Ikona({ ime }: { ime: string }) {
+  // privzeta velikost: kjer je slog ne doloci, bi se ikona raztegnila cez celo kartico (pogled Rutine, 17. 12. 2026); CSS jo povozi
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg viewBox="0 0 24 24" width="1.25em" height="1.25em" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {IKONE[ime] ?? IKONE.domov}
     </svg>
   );

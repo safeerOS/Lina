@@ -643,7 +643,7 @@ test("stavek, ki ga predlaga pogled Grafi, shrani pozicijo takoj (brez modela in
     // z vticnice OS se nalozbe ne spremenijo
     assert.equal(await n.ukazPozicijeIzBesedila(root, "pokaži moje naložbe"), "Ni shranjenih pozicij.");
     const r = await a.asistentPogovor(stavek, token, root);
-    assert.match(r.zgodovina.at(-1)!.besedilo, /AAPL \(delnica\): kolicina 10/, stavek);
+    assert.match(r.zgodovina.at(-1)!.besedilo, /AAPL \(delnica\): količina 10/, stavek);
     assert.doesNotMatch(r.zgodovina.at(-1)!.besedilo, /listin|projekt|git/i);
     assert.deepEqual(await n.preberiPozicije(root), [{ simbol: "AAPL", vrsta: "delnica", kolicina: 10 }]);
     await a.asistentPogovor("odstrani AAPL iz mojih naložb", token, root, undefined, undefined, undefined, undefined, true).catch(() => undefined);
@@ -654,19 +654,19 @@ test("stavek, ki ga predlaga pogled Grafi, shrani pozicijo takoj (brez modela in
 test("ukaz o poziciji: vrsta, kolicina, cena, zamenjava pokaze prejsnje stanje, dvoumno stevilo se vprasa, drugo ni ukaz", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "lina-nalozbe-uk-"));
   const u = (b: string) => n.ukazPozicijeIzBesedila(root, b);
-  assert.match((await u("Dodaj 0,5 btc v moje naložbe."))!, /bitcoin \(kripto\): kolicina 0\.5/);
+  assert.match((await u("Dodaj 0,5 btc v moje naložbe."))!, /bitcoin \(kripto\): količina 0\.5/);
   assert.match((await u("dodaj solana 3 v moje naložbe"))!, /solana \(kripto\)/);
   await u("odstrani solana iz mojih naložb");
-  assert.match((await u("dodaj xauusd 2 v moj portfelj"))!, /GC=F \(kovina\): kolicina 2 unc/);
-  assert.match((await u("dodaj delnice KRKG.LJ 20 po 180,5 EUR v moje naložbe"))!, /KRKG\.LJ \(delnica\): kolicina 20, nakupna cena 180\.5 EUR/);
-  assert.match((await u("dodaj KRKG.LJ 30 v moje naložbe"))!, /že imate: KRKG\.LJ \(delnica\): kolicina 20.*»nastavi KRKG\.LJ 30/);
+  assert.match((await u("dodaj xauusd 2 v moj portfelj"))!, /GC=F \(kovina\): količina 2 unc/);
+  assert.match((await u("dodaj delnice KRKG.LJ 20 po 180,5 EUR v moje naložbe"))!, /KRKG\.LJ \(delnica\): količina 20, nakupna cena 180\.5 EUR/);
+  assert.match((await u("dodaj KRKG.LJ 30 v moje naložbe"))!, /že imate: KRKG\.LJ \(delnica\): količina 20.*»nastavi KRKG\.LJ 30/);
   assert.equal((await n.preberiPozicije(root)).find((p) => p.simbol === "KRKG.LJ")!.kolicina, 20, "dodaj ne zamenja tiho");
   // nova kolicina ohrani prejsnjo nakupno ceno
-  assert.match((await u("nastavi KRKG.LJ 30 v mojih naložbah"))!, /Spremenjeno.*kolicina 30, nakupna cena 180\.5 EUR \(prej: KRKG\.LJ \(delnica\): kolicina 20/);
+  assert.match((await u("nastavi KRKG.LJ 30 v mojih naložbah"))!, /Spremenjeno.*količina 30, nakupna cena 180\.5 EUR \(prej: KRKG\.LJ \(delnica\): količina 20/);
   assert.match((await u("nastavi btc 1 po 60000 usd v mojih naložbah"))!, /Nisem shranila.*v EUR/);
   assert.match((await u("nastavi budilko 10 v moje naložbe"))!, /ne poznam/);
   assert.equal(await u("nastavi zvok 5 in moje naložbe"), null);
-  assert.match((await u("nastavi zlato 3 v mojih naložbah"))!, /GC=F \(kovina\): kolicina 3/);
+  assert.match((await u("nastavi zlato 3 v mojih naložbah"))!, /GC=F \(kovina\): količina 3/);
   for (const b of ["dodaj AAPL 1.000 v moje naložbe", "dodaj AAPL 1,000 v moje naložbe"]) assert.match((await u(b))!, /tisoč ali decimalno/);
   assert.match((await u("dodaj AAPL 0 v moje naložbe"))!, /nisem shranila/);
   assert.equal((await n.preberiPozicije(root)).length, 3);
@@ -690,7 +690,7 @@ test("stavek, ki ga ponudi prazen pogled Grafi, zares deluje (v obeh jezikih)", 
   const { sl2, en2 } = await import("../../components/lina2/besedila.ts");
   for (const [b, r] of [[sl2.grafPrazno, /»([^«]+)«/], [en2.grafPrazno, /“([^”]+)”/]] as const) {
     const stavek = r.exec(b)![1]!;
-    assert.match((await n.ukazPozicijeIzBesedila(await mkdtemp(path.join(tmpdir(), "lina-graf-")), stavek))!, /AAPL \(delnica\): kolicina 10/, stavek);
+    assert.match((await n.ukazPozicijeIzBesedila(await mkdtemp(path.join(tmpdir(), "lina-graf-")), stavek))!, /AAPL \(delnica\): količina 10/, stavek);
   }
   const { jeFinancnoVprasanje } = await import("./hiter-zagon-orkestratorja.server.ts");
   for (const s of ["analiziraj moje naložbe", "analyze my investments"]) assert.ok(jeFinancnoVprasanje(s), s);

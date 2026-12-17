@@ -83,7 +83,7 @@ export function preveriPozicijo(x: unknown): { ok: true; p: Pozicija } | { ok: f
     valuta = "EUR";
   }
   const kolicina = stevilo(o.kolicina);
-  if (!Number.isFinite(kolicina) || kolicina <= 0 || kolicina > NAJVEC_KOLICINE) return { ok: false, razlog: "Kolicina mora biti pozitivno stevilo." };
+  if (!Number.isFinite(kolicina) || kolicina <= 0 || kolicina > NAJVEC_KOLICINE) return { ok: false, razlog: "Količina mora biti pozitivno število." };
   const p: Pozicija = { simbol, vrsta: vrsta as VrstaNalozbe, kolicina };
   if (o.nakupnaCena !== undefined && o.nakupnaCena !== null) {
     const c = stevilo(o.nakupnaCena);
@@ -539,7 +539,7 @@ export async function jeShranjenaPozicija(root: string, simbol: unknown, vrsta: 
 }
 
 export function vrsticaPozicije(p: Pozicija): string {
-  return `- ${p.simbol} (${p.vrsta}): kolicina ${p.kolicina}${p.vrsta === "kovina" ? " unc (troy oz)" : ""}${p.nakupnaCena ? `, nakupna cena ${p.nakupnaCena}` : ""}${p.valuta ? ` ${p.valuta}` : ""}`;
+  return `- ${p.simbol} (${p.vrsta}): količina ${p.kolicina}${p.vrsta === "kovina" ? " unc (troy oz)" : ""}${p.nakupnaCena ? `, nakupna cena ${p.nakupnaCena}` : ""}${p.valuta ? ` ${p.valuta}` : ""}`;
 }
 
 export function oblikujAnalizo(pozicije: readonly Pozicija[], a: Analiza): string {
