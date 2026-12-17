@@ -74,6 +74,7 @@ import { imaPosixDovoljenja } from "./platforma.server.ts";
 import { readJsonFile, resolveDataDir, writeJson, zamenjajDatoteko } from "./store.server.ts";
 import { potiIzArgumentov, ustavljenoVse, vrataDejanja } from "./vrata-dejanj.server.ts";
 import { razdeliArgumente } from "./zaveza.ts";
+import { ustvariSled } from "./sled-dejanj.server.ts";
 import { SPOROCILO_UGASNILA, orodjaKernela, sprostiKernelNaloge } from "./lina-kernel.server.ts";
 import { koncajTekVLini, odpriTekVLini, prekliciVprasanjeVLini, vrsticaTekaVLini, zastaviVprasanjeVLini, type OdgovorVLini } from "./vprasanja-agentov.server.ts";
 
@@ -857,6 +858,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
   const zdaj = o.zdaj ?? Date.now;
   const iso = () => new Date(zdaj()).toISOString();
   const rokVprasanja = o.rokVprasanjaMs;
+  // F6: sled dejanj (ena vrstica na izvedeno orodje, brez argumentov); izklop v nastavitvah orkestratorja (sledDejanj: false)
+  const sled = ustvariSled(root, { zdaj });
   // naloga 53: stikalo »najprej preizkus« se prebere ob vsakem koncu (izklop velja tudi za nalogo, ki ze tece); napaka branja = vklopljeno
   const razlogKonca = o.razlogKonca ?? (async (id: string) => (await import("./razvojni-tok.server.ts")).razlogProtiKoncu(root, id, undefined, {
     najprejPreizkus: (await preberiNastavitveOrkestratorja(root).catch(() => null))?.najprejPreizkus !== false,
@@ -1418,6 +1421,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     if ("ok" in izid && izid.ok && typeof izid.odrezano === "string") s.odrezanaBranja = [...(s.odrezanaBranja ?? []).filter((x) => x !== izid.odrezano), izid.odrezano].slice(-NAJVEC_ODREZANIH);
     s.casMs += Math.max(0, zdaj() - t0);
     s.casiOrodij = { ...s.casiOrodij, [k.ime]: (s.casiOrodij?.[k.ime] ?? 0) + Math.max(0, zdaj() - t0) };
+    sled.zapisi(s, k, orodje.razred, potrjeno, Math.max(0, zdaj() - t0), izid);
     return izid;
   };
 
