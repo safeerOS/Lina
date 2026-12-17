@@ -40,6 +40,7 @@ export const IKONE: Record<string, ReactNode> = {
   racunalnik: <path d="M3 5h18v11H3zM8 20h8M12 16v4" />,
   poraba: <path d="M4 17a8 8 0 1 1 16 0M12 17l4-5M4 20h16" />,
   zvezki: <path d="M6 3h11a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6zM9 3v18M12 8h4M12 12h4" />,
+  grafi: <path d="M4 20h16M7 16V9M7 9h0M11 16V5M15 16v-6M19 16V8M6 9h2M10 5h2M14 10h2M18 8h2" />,
   kontrola: <path d="M4 4h11v11H4zM7 8h5M7 11h3M14 14l6 6M3 20h6" />,
   mik: <path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM6 11a6 6 0 0 0 12 0M12 17v4" />,
   vec: <path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth="3" />,

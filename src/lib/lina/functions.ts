@@ -2040,6 +2040,23 @@ export const nastaviDokumenteFn = createServerFn({ method: "POST" })
     return nastaviDokumente(await sessionToken(), { vklop: data?.vklop, mapa: data?.mapa });
   });
 
+// --- Grafi (OpenCharts, samo branje): simboli = lastnikove pozicije, sveče samo za shranjene pozicije. Samo lastnik.
+export const grafiSimboliFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { simboliGrafovLastnik } = await import("./grafi.server.ts");
+  return simboliGrafovLastnik(await sessionToken());
+});
+
+export const grafiSveceFn = createServerFn({ method: "POST" })
+  .validator((data: { simbol?: unknown; vrsta?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { sveceGrafaLastnik } = await import("./grafi.server.ts");
+    return sveceGrafaLastnik(await sessionToken(), data?.simbol, data?.vrsta);
+  });
+
 // --- NALOGA-91: zvezki virov s citati (privzeto vklopljeno), samo lastnik.
 export const zvezkiFn = createServerFn({ method: "GET" }).handler(async () => {
   noStore();

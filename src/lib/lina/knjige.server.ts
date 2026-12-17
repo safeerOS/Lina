@@ -61,13 +61,13 @@ async function beriZMejo(res: Response, meja: number): Promise<string> {
   return Buffer.concat(deli).toString("utf8");
 }
 
-/** GET z rocnimi preusmeritvami: vsak skok mora ostati na dovoljenem gostitelju. */
-async function varenGet(naslov: string, meja: number, odv: KnjigeOdv, gostitelji: ReadonlySet<string> = DOVOLJENI_GOSTITELJI): Promise<string> {
+/** GET z rocnimi preusmeritvami: vsak skok mora ostati na dovoljenem gostitelju. Naložbe (nalozbe.server.ts) ga uporabijo s svojimi gostitelji in rokom. */
+export async function varenGet(naslov: string, meja: number, odv: KnjigeOdv, gostitelji: ReadonlySet<string> = DOVOLJENI_GOSTITELJI, rokMs = ROK_MS, glave: Record<string, string> = {}): Promise<string> {
   const f = odv.fetch ?? fetch;
-  const signal = odv.signal ? AbortSignal.any([odv.signal, AbortSignal.timeout(ROK_MS)]) : AbortSignal.timeout(ROK_MS);
+  const signal = odv.signal ? AbortSignal.any([odv.signal, AbortSignal.timeout(rokMs)]) : AbortSignal.timeout(rokMs);
   let url = dovoljenNaslov(naslov, gostitelji);
   for (let skok = 0; url && skok <= NAJVEC_PRESKOKOV; skok++) {
-    const res = await f(url.toString(), { redirect: "manual", signal, headers: { accept: "application/json, text/plain" } });
+    const res = await f(url.toString(), { redirect: "manual", signal, headers: { accept: "application/json, text/plain", ...glave } });
     if (res.status >= 300 && res.status < 400) {
       const kam = res.headers.get("location");
       await res.body?.cancel().catch(() => undefined);
