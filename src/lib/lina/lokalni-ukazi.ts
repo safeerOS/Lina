@@ -104,13 +104,15 @@ function govorjeno(vnos: string): string {
 const DOBESEDNO = /^(?:vpisi|vpiši|natipkaj|type)(?:\s*:\s*([^\n]+)|\s+"([^"\n]+)")$/i;
 const OZNAKA = /^(?:oznaka|label)(?:\s*:\s*([^\n]+)|\s+"([^"\n]+)")$/i;
 export const NAJVEC_VPISA = 300;
+/** Krmilni znaki (C0 z \r in \t, DEL, locila vrstic): xdotool type jih poslje kot tipke (\r = Return v terminalu izvede ukaz). */
+const KRMILNI = /[\u0000-\u001F\u007F\u2028\u2029]/;
 
 export function razberiLokalniUkaz(vnos: string): LokalniUkaz | null {
   const surovo = vnos.trim();
   const vpis = DOBESEDNO.exec(surovo);
   if (vpis) {
     const b = vpis[1] ?? vpis[2] ?? "";
-    return b.trim() && b.length <= NAJVEC_VPISA ? { vrsta: "vpisi", besedilo: b } : null;
+    return b.trim() && b.length <= NAJVEC_VPISA && !KRMILNI.test(b) ? { vrsta: "vpisi", besedilo: b } : null;
   }
   const oznaka = OZNAKA.exec(surovo);
   if (oznaka) {
@@ -167,7 +169,7 @@ export function razberiLokalniUkaz(vnos: string): LokalniUkaz | null {
   return null;
 }
 
-/** Stanje za »še malo« (OpenSky »a little more«): samo 15 s po uspesnem lokalnem drsenju; vsak drug vnos ga pozabi. */
+/** Stanje za »še malo« (OpenSky »a little more«): samo 15 s po uspesnem lokalnem drsenju; vsak drug vnos ga pozabi. Golo »še« ni ukaz (v klepetu pomeni kaj drugega). */
 export class LokalniUkazi {
   private prejsnje: { cas: number; smer: number } | null = null;
   private readonly zdaj: () => number;
@@ -177,7 +179,7 @@ export class LokalniUkazi {
   razberi(vnos: string): LokalniUkaz | null {
     const p = this.prejsnje;
     this.prejsnje = null;
-    if (p && this.zdaj() - p.cas < 15_000 && /^(?:se malo|se|a little more|a bit more|scroll a little more)$/.test(govorjeno(vnos))) {
+    if (p && this.zdaj() - p.cas < 15_000 && /^(?:se malo|a little more|a bit more|scroll a little more)$/.test(govorjeno(vnos))) {
       return { vrsta: "drsi", dy: p.smer * 200 };
     }
     return razberiLokalniUkaz(vnos);

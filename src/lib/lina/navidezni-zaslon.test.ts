@@ -21,6 +21,8 @@ import {
 } from "./navidezni-zaslon.server.ts";
 
 afterEach(() => void ustaviZaslon());
+/** Cas zagona tega procesa (polje 22 v /proc/self/stat): Kernel ga primerja s pidom v zapisu okolja. */
+const ZAGON_LINE = (() => { const st = readFileSync(`/proc/${process.pid}/stat`, "utf8"); return st.slice(st.lastIndexOf(")") + 2).split(" ")[19]; })();
 
 function lazno(o: { prezgodajKonec?: boolean; pripravljen?: boolean } = {}) {
   const zagoni: { program: string; args: string[]; env: NodeJS.ProcessEnv }[] = [];
@@ -365,7 +367,7 @@ describe("Kernel dobi okolje Lininega zaslona prek datoteke", () => {
     const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
     const l = lazno();
     await vklopiZaslon(root, "ozadje", l.odv);
-    assert.deepEqual(JSON.parse(readFileSync(path.join(root, "linin-zaslon.okolje"), "utf8")), { DISPLAY: ":48", pid: process.pid });
+    assert.deepEqual(JSON.parse(readFileSync(path.join(root, "linin-zaslon.okolje"), "utf8")), { DISPLAY: ":48", pid: process.pid, zagon: ZAGON_LINE });
     assert.equal((statSync(path.join(root, "linin-zaslon.okolje")).mode & 0o777), 0o600);
     ustaviZaslon();
     assert.equal(existsSync(path.join(root, "linin-zaslon.okolje")), false);
@@ -466,7 +468,7 @@ describe("lastno vodilo seje za AT-SPI", () => {
     assert.equal(e.AT_SPI_BUS_ADDRESS, undefined);
     assert.ok(!String(e.XDG_RUNTIME_DIR).startsWith("/run/user"));
     assert.deepEqual(readFileSync(path.join(root, "linin-zaslon.dbus"), "utf8").trim().split(" ")[0], "5151");
-    assert.deepEqual(JSON.parse(readFileSync(path.join(root, "linin-zaslon.okolje"), "utf8")), { DISPLAY: ":48", pid: process.pid, dbus: "unix:path=/tmp/x/linin-zaslon-run/bus" }, "Kernel dobi naslov vodila");
+    assert.deepEqual(JSON.parse(readFileSync(path.join(root, "linin-zaslon.okolje"), "utf8")), { DISPLAY: ":48", pid: process.pid, zagon: ZAGON_LINE, dbus: "unix:path=/tmp/x/linin-zaslon-run/bus" }, "Kernel dobi naslov vodila");
     ustaviZaslon();
     assert.deepEqual(ust, ["vodilo"]);
     assert.equal(existsSync(path.join(root, "linin-zaslon.dbus")), false);
@@ -544,7 +546,7 @@ describe("lastno vodilo seje za AT-SPI", () => {
     // atomsko (nova datoteka + zamenjava): Kernel med prepisom nikoli ne prebere prazne ali polovicne datoteke
     assert.notEqual(statSync(path.join(root, "linin-zaslon.okolje")).ino, inode, "prepis na mestu (skrajsaj + pisi) ni atomski");
     assert.deepEqual(readdirSync(root).filter((f) => f.endsWith(".tmp")), [], "brez ostanka zacasne datoteke");
-    assert.deepEqual(JSON.parse(readFileSync(path.join(root, "linin-zaslon.okolje"), "utf8")), { DISPLAY: ":48", pid: process.pid }, "brez dbus");
+    assert.deepEqual(JSON.parse(readFileSync(path.join(root, "linin-zaslon.okolje"), "utf8")), { DISPLAY: ":48", pid: process.pid, zagon: ZAGON_LINE }, "brez dbus");
     assert.equal(existsSync(path.join(root, "linin-zaslon.dbus")), false);
     assert.equal(existsSync(path.join(root, "linin-zaslon-run", "bus")), false, "stara vticnica bi sicer prestala preverbo Kernela");
     assert.equal(zOkoljemLininegaZaslona(UPORABNIKOVO).DBUS_SESSION_BUS_ADDRESS, undefined);

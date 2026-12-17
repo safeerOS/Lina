@@ -51,7 +51,7 @@ const PID = "linin-zaslon.pid";
 const RUN = "linin-zaslon-run";
 const DBUS = "linin-zaslon.dbus"; // pid in cas zagona vodila (osirotelo vodilo po sesutju)
 const OKOLJE = "linin-zaslon.okolje"; // za Kernel (scripts/lina-kernel.py okolje_zaslona): ukazi dobijo DISPLAY tega zaslona
-// shortcut: Kernel preveri le, da /proc/<pid> Line obstaja (ne casa zagona); pri ponovni uporabi pida po sesutju ukazi lahko gredo na osirotel zaslon, dokler tece (vticnica in piskotek sta uporabnikova). Nadgradnja: cas zagona v zapis in primerjava (skupaj z novim odtisom zaveze).
+// shortcut: zapis nosi pid in cas zagona Line (zagon, polje 22), Kernel pa zaenkrat preveri le, da /proc/<pid> obstaja; primerjava casa zagona v lina-kernel.py caka na lastnikov »da« za nov odtis zaveze (do takrat gre lahko ukaz po sesutju in ponovni uporabi pida na osirotel zaslon).
 
 export function argumentiZaslona(vrsta: VrstaZaslona, stevilka: number, auth: string): { program: string; args: string[] } {
   const skupno = [`:${stevilka}`, "-nolisten", "tcp", "-auth", auth];
@@ -356,7 +356,7 @@ async function vklopi(dir: string | undefined, vrsta: VrstaZaslona, odv: Odvisno
   const zapisiOkolje = odv.zapisiOkolje ?? ((pot: string, vsebina: string) => writeFileSync(pot, vsebina, { mode: 0o600 }));
   try {
     // pid Line: Kernel ukazov ne preusmeri, ce Line ni vec (zaslon, osirotel po sesutju, ni vec njen)
-    zapisiOkolje(path.join(root, OKOLJE), JSON.stringify({ DISPLAY: `:${stevilka}`, pid: process.pid, ...(vodilo ? { dbus: vodilo.naslov } : {}) }));
+    zapisiOkolje(path.join(root, OKOLJE), JSON.stringify({ DISPLAY: `:${stevilka}`, pid: process.pid, zagon: privzetZagonProcesa(process.pid) ?? "", ...(vodilo ? { dbus: vodilo.naslov } : {}) }));
   } catch {
     stanje = null;
     try { vodilo?.ustavi(); } catch { /* ze koncalo */ }
@@ -371,7 +371,7 @@ async function vklopi(dir: string | undefined, vrsta: VrstaZaslona, odv: Odvisno
     stanje.vodilo = null;
     rmSync(path.join(root, DBUS), { force: true });
     rmSync(path.join(vodilo.run, "bus"), { force: true });
-    const vsebina = JSON.stringify({ DISPLAY: `:${stevilka}`, pid: process.pid });
+    const vsebina = JSON.stringify({ DISPLAY: `:${stevilka}`, pid: process.pid, zagon: privzetZagonProcesa(process.pid) ?? "" });
     // zamenjava, ne prepis na mestu: Kernel bi med skrajsanjem prebral prazno datoteko in ukaze poslal na uporabnikov zaslon
     try { await (odv.zapisiOkolje ? Promise.resolve(odv.zapisiOkolje(path.join(root, OKOLJE), vsebina)) : zapisiAtomsko(path.join(root, OKOLJE), vsebina, () => stanje?.proc === proc)); } catch { /* brez vticnice Kernel vodila ne da */ }
   });

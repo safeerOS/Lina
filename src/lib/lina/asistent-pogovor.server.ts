@@ -1119,12 +1119,15 @@ async function asistentPogovorNotranji(
     const listina = await obdelajListinoVPogovoru(root, potrditevVPogovoru(novo), zadnjiLininCas,
       async (ukaz) => (await import("./orkestrator.server.ts")).ukazOrkestratorja(token, ukaz, root),
       { en: (await razresiJezikUporabnika(root)) === "en" });
-    if (listina !== null) return zakljuci(listina);
+    if (listina !== null) {
+      (await import("./lokalni-ukazi.server.ts")).zavrziCakajociKlik(root); // »da« je sel listini, ne cakajocemu kliku
+      return zakljuci(listina);
+    }
   }
   // OpenSky: lokalni ukaz lastnika (pomakni dol, nov zavihek, vpiši ...) brez modela, skozi vrata upravljanja racunalnika
   {
     const { lokalniUkazIzBesedila, izvediLokalniUkaz } = await import("./lokalni-ukazi.server.ts");
-    const lokalni = lokalniUkazIzBesedila(root, novo);
+    const lokalni = lokalniUkazIzBesedila(root, novo, zadnjiLinin);
     if (lokalni) {
       const iz = await izvediLokalniUkaz(root, lokalni);
       if (iz.izVirov) {

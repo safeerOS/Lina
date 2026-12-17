@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { after, describe, it } from "node:test";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { writeJson } from "./store.server.ts";
@@ -28,12 +28,16 @@ const LINA: Okno = { xid: "100", razred: "Lina", naslov: "Lina", pid: 10 };
 const UREJ: Okno = { xid: "200", razred: "Xed", naslov: "zapiski.txt", pid: 20 };
 const POSTA: Okno = { xid: "300", razred: "Thunderbird", naslov: "Prejeto - Thunderbird", pid: 30 };
 
-function lazno(o: { okna?: Okno[]; aktivno?: string; poAktivaciji?: string; podKazalcem?: string; sklad?: string[]; zaklenjen?: boolean; brezXdotool?: boolean; okolje?: NodeJS.ProcessEnv; poAktivacijiNaslov?: string; xdgPot?: string; drevo?: unknown[] } = {}) {
+// podKazalcem: okno pod kazalcem (zaporedje = vsako branje naslednje, zadnje ostane); poPremiku: okno pod kazalcem po mousemove;
+// fokusObNaslovu: okno, ki prevzame fokus, ko Lina bere naslov (getwindowname)
+function lazno(o: { okna?: Okno[]; aktivno?: string; poAktivaciji?: string; podKazalcem?: string | string[]; poPremiku?: string; fokusObNaslovu?: string; sklad?: string[]; zaklenjen?: boolean; brezXdotool?: boolean; okolje?: NodeJS.ProcessEnv; poAktivacijiNaslov?: string; xdgPot?: string; drevo?: unknown[]; naslovi?: Record<string, string[]> } = {}) {
   const okna = (o.okna ?? [LINA, UREJ]).map((w) => ({ ...w }));
   const klici: string[][] = [];
   const zagoni: string[][] = [];
   const pomocnik: Array<{ ukaz: string; arg: Record<string, unknown> }> = [];
   let aktivno = o.aktivno ?? LINA.xid;
+  const pod = [o.podKazalcem ?? LINA.xid].flat();
+  let kazalec = { x: 500, y: 400 };
   const izvedi: IzvajalecZaslona = async (program, args) => {
     const ime = path.basename(program);
     klici.push([ime, ...args]);
@@ -45,10 +49,19 @@ function lazno(o: { okna?: Okno[]; aktivno?: string; poAktivaciji?: string; podK
       const [u] = args;
       if (u === "getactivewindow") return ok(`${aktivno}\n`);
       if (u === "windowactivate") { aktivno = o.poAktivaciji ?? args[2]!; if (o.poAktivacijiNaslov) okno(aktivno)!.naslov = o.poAktivacijiNaslov; return ok(""); }
+      if (u === "getwindowname" && o.fokusObNaslovu) aktivno = o.fokusObNaslovu;
+      // naslovi: zaporedje naslovov okna (vsako branje naslednji, zadnji ostane), npr. zavihek, ki postane zaseben
+      if (u === "getwindowname" && o.naslovi?.[args[1]!]?.length) { const n = o.naslovi[args[1]!]!; return ok(n.length > 1 ? n.shift()! : n[0]!); }
       if (u === "getwindowname") return okno(args[1]) ? ok(okno(args[1])!.naslov) : Promise.reject(new Error("BadWindow"));
       if (u === "getwindowpid") return okno(args[1]) ? ok(String(okno(args[1])!.pid)) : Promise.reject(new Error("BadWindow"));
-      if (u === "getmouselocation") return ok(`X=500\nY=400\nSCREEN=0\nWINDOW=${o.podKazalcem ?? LINA.xid}\n`);
-      if (["mousemove", "click", "key", "type"].includes(u!)) return ok("");
+      if (u === "getmouselocation") return ok(`X=${kazalec.x}\nY=${kazalec.y}\nSCREEN=0\nWINDOW=${pod.length > 1 ? pod.shift() : pod[0]}\n`);
+      if (u === "mousemove") {
+        const [x, y] = args.filter((a) => /^\d+$/.test(a)).map(Number);
+        kazalec = { x: x!, y: y! };
+        pod.splice(0, pod.length, o.poPremiku ?? UREJ.xid);
+        return ok("");
+      }
+      if (["click", "key", "type"].includes(u!)) return ok("");
       throw new Error(`neznan xdotool ${args.join(" ")}`);
     }
     if (ime === "xprop") {
@@ -106,7 +119,7 @@ describe("stevilke, klikni N, pokazi na (OpenSky)", () => {
     const v = await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "klikni 2")!, l.odv);
     assert.match(v.ok ? v.rezultat : "", /Kliknem 2: \[push button\] »Zapri okno«\?/);
     assert.ok(!l.pomocnik.some((p) => p.ukaz === "dejanje"), "brez »da« ni klika");
-    const da = lokalniUkazIzBesedila(r, "da")!;
+    const da = lokalniUkazIzBesedila(r, "da", v.ok ? v.rezultat : "")!;
     assert.equal(da.vrsta, "potrdi_klik");
     const k = await izvediLokalniUkaz(r, da, l.odv);
     assert.equal(k.ok, true, JSON.stringify(k));
@@ -121,10 +134,31 @@ describe("stevilke, klikni N, pokazi na (OpenSky)", () => {
     const l = lazno();
     assert.equal(lokalniUkazIzBesedila(r, "da"), null);
     await izvediLokalniUkaz(r, { vrsta: "stevilke" }, l.odv);
-    await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "klikni 1")!, l.odv);
-    assert.equal(lokalniUkazIzBesedila(r, "kaj je to"), null);
-    assert.equal(lokalniUkazIzBesedila(r, "da"), null, "vmesno sporocilo zavrze cakajoci klik");
+    const v = await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "klikni 1")!, l.odv);
+    const vpr = v.ok ? v.rezultat : "";
+    assert.equal(lokalniUkazIzBesedila(r, "kaj je to", vpr), null);
+    assert.equal(lokalniUkazIzBesedila(r, "da", vpr), null, "vmesno sporocilo zavrze cakajoci klik");
     assert.ok(!l.pomocnik.some((p) => p.ukaz === "dejanje"));
+  });
+
+  it("»da« potrdi klik samo, ce je zadnje Linino sporocilo vprasanje »Kliknem N?« (ne izid naloge vmes)", async () => {
+    const r = await koren();
+    const l = lazno();
+    await izvediLokalniUkaz(r, { vrsta: "stevilke" }, l.odv);
+    await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "klikni 1")!, l.odv);
+    assert.equal(lokalniUkazIzBesedila(r, "da", "Naloga »izdaja« je končana. Potrdim izdajo?"), null);
+    assert.equal(lokalniUkazIzBesedila(r, "da"), null, "brez zadnjega Lininega sporocila ni potrditve");
+    assert.ok(!l.pomocnik.some((p) => p.ukaz === "dejanje"));
+  });
+
+  it("pokazi na: vec elementov vsebuje iskano = brez premika, nasteje zadetke", async () => {
+    const r = await koren();
+    const l = lazno();
+    const p = await izvediLokalniUkaz(r, { vrsta: "pokazi", ime: "zap" }, l.odv);
+    assert.equal(p.ok, false);
+    assert.match(p.ok ? "" : p.napaka, /Več elementov.*zapiski\.txt.*Zapri okno/);
+    assert.ok(!l.xd().some((a) => a.startsWith("mousemove")), l.xd().join(" | "));
+    assert.equal((await izvediLokalniUkaz(r, { vrsta: "pokazi", ime: "zapri" }, l.odv)).ok, true, "en sam zadetek velja");
   });
 
   it("klikni N brez seznama ali z neobstojeco stevilko: nic", async () => {
@@ -163,12 +197,12 @@ describe("stevilke, klikni N, pokazi na (OpenSky)", () => {
     const r = await koren();
     const a = lazno();
     await izvediLokalniUkaz(r, { vrsta: "stevilke" }, a.odv);
-    await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "klikni 1")!, a.odv);
+    const v = await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "klikni 1")!, a.odv);
     // lastnik preklopi na drugo okno iste aplikacije (enaki gumbi) - »pokaži na« ga veze
     const DRUGO = { xid: "400", razred: "Xed", naslov: "drugo.txt", pid: 40 };
     const b = lazno({ okna: [LINA, DRUGO], sklad: ["0x190", "0x64"] });
     assert.equal((await izvediLokalniUkaz(r, { vrsta: "pokazi", ime: "shrani" }, b.odv)).ok, true);
-    const da = lokalniUkazIzBesedila(r, "da");
+    const da = lokalniUkazIzBesedila(r, "da", v.ok ? v.rezultat : "");
     assert.equal(da?.vrsta, "potrdi_klik");
     const k = await izvediLokalniUkaz(r, da!, b.odv);
     assert.match(k.ok ? "" : k.napaka, /zamenjalo/);
@@ -179,14 +213,15 @@ describe("stevilke, klikni N, pokazi na (OpenSky)", () => {
     const r = await koren();
     const l = lazno();
     await izvediLokalniUkaz(r, { vrsta: "stevilke" }, l.odv);
-    await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "klikni 1")!, l.odv);
+    const v = await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "klikni 1")!, l.odv);
+    const vpr = v.ok ? v.rezultat : "";
     zavrziCakajociKlik(r);
-    assert.equal(lokalniUkazIzBesedila(r, "da"), null);
+    assert.equal(lokalniUkazIzBesedila(r, "da", vpr), null);
     await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "klikni 1")!, l.odv);
     const prej = Date.now;
     Date.now = () => prej() + 61_000;
     try {
-      assert.equal(lokalniUkazIzBesedila(r, "da"), null);
+      assert.equal(lokalniUkazIzBesedila(r, "da", vpr), null);
     } finally {
       Date.now = prej;
     }
@@ -204,8 +239,17 @@ describe("izvediLokalniUkaz", () => {
     const key = xd.indexOf("key --clearmodifiers ctrl+t");
     assert.ok(akt >= 0 && key > akt, xd.join(" | "));
     const med = xd.slice(akt + 1, key);
-    assert.ok(med.includes("getactivewindow"), "po aktivaciji preveri ospredje");
-    assert.ok(med.includes("getwindowname 200"), "in znova prebere naslov okna");
+    assert.ok(med.includes("getwindowname 200"), "po aktivaciji znova prebere naslov okna");
+    const vsi = l.klici.map((k) => k.join(" "));
+    assert.equal(vsi[vsi.indexOf("xdotool key --clearmodifiers ctrl+t") - 1], "xdotool getactivewindow", "zadnji klic pred tipkami je preverba ospredja");
+  });
+
+  it("tipke: fokus prevzame drugo okno med branjem naslova = nic se ne vpise", async () => {
+    const r = await koren();
+    const l = lazno({ okna: [LINA, UREJ, POSTA], fokusObNaslovu: POSTA.xid });
+    const izid = await izvediLokalniUkaz(r, { vrsta: "vpisi", besedilo: "skrivnost" }, l.odv);
+    assert.equal(izid.ok, false);
+    assert.ok(!l.xd().some((a) => /^(key|type) /.test(a)), l.xd().join(" | "));
   });
 
   it("tipke: ce okno ni prislo v ospredje, Lina NE pritisne nicesar", async () => {
@@ -237,6 +281,28 @@ describe("izvediLokalniUkaz", () => {
     assert.ok(dobro.xd().includes("click --repeat 2 --delay 80 1"));
   });
 
+  it("klik: okno pod kazalcem se zamenja tik pred klikom = brez klika", async () => {
+    const r = await koren();
+    const l = lazno({ okna: [LINA, UREJ, POSTA], podKazalcem: [UREJ.xid, POSTA.xid] });
+    const izid = await izvediLokalniUkaz(r, { vrsta: "klik", gumb: 1, krat: 1 }, l.odv);
+    assert.equal(izid.ok, false);
+    assert.ok(!l.xd().some((a) => a.startsWith("click")), l.xd().join(" | "));
+  });
+
+  it("klik: isto okno tik pred klikom dobi zaseben naslov (zavihek) = brez klika", async () => {
+    const r = await koren();
+    const l = lazno({ okna: [LINA, UREJ, POSTA], podKazalcem: UREJ.xid, naslovi: { [UREJ.xid]: [UREJ.naslov, "Prejeto - Thunderbird"] } });
+    assert.equal((await izvediLokalniUkaz(r, { vrsta: "klik", gumb: 1, krat: 1 }, l.odv)).ok, false);
+    assert.ok(!l.xd().some((a) => a.startsWith("click")), l.xd().join(" | "));
+  });
+
+  it("drsenje: sredina okna pod Lino je pokrita (Lina, zasebno okno) = brez kolesca", async () => {
+    const r = await koren();
+    const l = lazno({ poPremiku: LINA.xid });
+    assert.equal((await izvediLokalniUkaz(r, { vrsta: "drsi", dy: 600 }, l.odv)).ok, false);
+    assert.ok(!l.xd().some((a) => a.startsWith("click")), l.xd().join(" | "));
+  });
+
   it("drsenje: pod kazalcem nad dovoljenim oknom; nad Lino kazalec na sredino okna pod njo", async () => {
     const r = await koren();
     const a = lazno({ podKazalcem: UREJ.xid });
@@ -245,7 +311,7 @@ describe("izvediLokalniUkaz", () => {
     assert.ok(!a.xd().some((x) => x.startsWith("mousemove")));
     const b = lazno();
     assert.equal((await izvediLokalniUkaz(r, { vrsta: "drsi", dy: -200 }, b.odv)).ok, true);
-    assert.ok(b.xd().includes("mousemove 400 300"));
+    assert.ok(b.xd().includes("mousemove --sync 400 300"));
     assert.ok(b.xd().includes("click --repeat 2 --delay 15 4"));
   });
 
@@ -265,6 +331,26 @@ describe("izvediLokalniUkaz", () => {
     const c = lazno({ zaklenjen: true, podKazalcem: UREJ.xid });
     assert.equal((await izvediLokalniUkaz(r3, { vrsta: "klik", gumb: 1, krat: 1 }, c.odv)).ok, false);
     for (const l of [a, b, c]) assert.ok(!l.xd().some((x) => /^(click|key|type|mousemove|windowactivate) /.test(x)), l.xd().join(" | "));
+  });
+
+  it("dry-run: vpisano besedilo (geslo) ni v odgovoru, samo dolzina", async () => {
+    const r = await koren();
+    await writeJson(r, "upravljanje-zaslona.json", { vklopljen: true, nacin: "dry-run" });
+    const l = lazno();
+    const izid = await izvediLokalniUkaz(r, { vrsta: "vpisi", besedilo: "SkrivnoGeslo123" }, l.odv);
+    assert.equal(izid.ok, true, JSON.stringify(izid));
+    assert.ok(!JSON.stringify(izid).includes("SkrivnoGeslo123"), JSON.stringify(izid));
+    assert.match(izid.ok ? izid.rezultat : "", /NI izvedeno.*15/);
+  });
+
+  it("nacin »Ozadje« brez Lininega zaslona: odpri ne zazene nicesar (bil bi lastnikov zaslon)", async () => {
+    const r = await koren();
+    await writeJson(r, "upravljanje-zaslona.json", { vklopljen: true, nacin: "ozadje" });
+    const l = lazno();
+    const izid = await izvediLokalniUkaz(r, { vrsta: "odpri", kaj: "kalkulator" }, l.odv);
+    assert.equal(izid.ok, false);
+    assert.match(izid.ok ? "" : izid.napaka, /Ozadje/);
+    assert.equal(l.zagoni.length, 0);
   });
 
   it("Wayland ali brez zaslona: razlog z navodilom, brez klicev", async () => {
@@ -296,11 +382,24 @@ describe("izvediLokalniUkaz", () => {
     assert.equal(l.zagoni.length, 0);
   });
 
+  it("mapa, ki je povezava iz domace mape drugam (~/Prenosi -> zunaj), se ne odpre", async () => {
+    const r = await koren();
+    const dom = path.dirname(path.dirname(path.dirname(r)));
+    const zunaj = await mkdtemp(path.join(tmpdir(), "lina-lok-zunaj-"));
+    mape.push(zunaj);
+    await symlink(zunaj, path.join(dom, "Prenosi"));
+    const l = lazno({ okolje: { DISPLAY: ":168", HOME: dom, PATH: "/usr/bin" } });
+    assert.equal((await izvediLokalniUkaz(r, { vrsta: "odpri", kaj: "prenosi" }, l.odv)).ok, false);
+    assert.equal(l.zagoni.length, 0);
+  });
+
   it("odpri mapo prek xdg-user-dir in xdg-open (samo v domaci mapi); program brez lupine", async () => {
     const r = await koren();
-    const l = lazno();
+    const dom = path.dirname(path.dirname(path.dirname(r)));
+    await mkdir(path.join(dom, "Prenosi"));
+    const l = lazno({ okolje: { DISPLAY: ":168", HOME: dom, PATH: "/usr/bin" } });
     assert.equal((await izvediLokalniUkaz(r, { vrsta: "odpri", kaj: "prenosi" }, l.odv)).ok, true);
-    assert.deepEqual(l.zagoni[0], ["xdg-open", "/home/x/Prenosi"]);
+    assert.deepEqual(l.zagoni[0], ["xdg-open", path.join(dom, "Prenosi")]);
     assert.equal((await izvediLokalniUkaz(r, { vrsta: "odpri", kaj: "kalkulator" }, l.odv)).ok, true);
     assert.deepEqual(l.zagoni[1], ["gnome-calculator"]);
     const zunaj = lazno({ okolje: { DISPLAY: ":1", HOME: "/home/drug" } });
@@ -340,6 +439,54 @@ describe("pogovor: lokalni ukaz gre mimo modela", () => {
       assert.equal(razberiLokalniUkazIzStreznika("napiši mi pesem"), null);
     } finally {
       if (staro === undefined) delete process.env.LINA_DATA; else process.env.LINA_DATA = staro;
+    }
+  });
+
+  it("vprasanje »Kliknem N?« prezivi zapis v pogovor: »da« za njim iz shranjene zgodovine potrdi klik", async () => {
+    const { setupOwner } = await import("./auth.server.ts");
+    const { asistentZgodovina, dodajVPogovorZaPreizkus } = await import("./asistent-pogovor.server.ts");
+    const r = await koren();
+    const token = await setupOwner("geslo-test-lokalni-1234", r);
+    const l = lazno();
+    await izvediLokalniUkaz(r, { vrsta: "stevilke" }, l.odv);
+    const v = await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "klikni 1")!, l.odv);
+    assert.equal(v.ok, true);
+    const cas = new Date().toISOString();
+    await dodajVPogovorZaPreizkus(r, [{ vloga: "lastnik", besedilo: "klikni 1", cas }, { vloga: "lina", besedilo: v.ok ? v.rezultat : "", cas, izVirov: true }]);
+    const zadnjiLinin = [...(await asistentZgodovina(token, r))].reverse().find((s) => s.vloga === "lina")?.besedilo;
+    assert.equal(lokalniUkazIzBesedila(r, "da", zadnjiLinin)?.vrsta, "potrdi_klik");
+  });
+
+  it("dry-run »vpiši: geslo«: gesla ni v odgovoru, zgodovini, spominu ali kateri koli datoteki podatkov", async () => {
+    const { setupOwner } = await import("./auth.server.ts");
+    const { asistentPogovor } = await import("./asistent-pogovor.server.ts");
+    const r = await koren();
+    const dom = path.dirname(path.dirname(path.dirname(r)));
+    const imena = ["LINA_DATA", "DISPLAY", "WAYLAND_DISPLAY", "XDG_SESSION_TYPE"] as const;
+    const staro = Object.fromEntries(imena.map((k) => [k, process.env[k]]));
+    process.env.LINA_DATA = r;
+    // dry-run ne izvede nicesar; zaslon :4242 ne obstaja (nikoli lastnikov zaslon), potreben je le, da vrata pridejo do opisa dry-run
+    process.env.DISPLAY = ":4242";
+    delete process.env.WAYLAND_DISPLAY;
+    delete process.env.XDG_SESSION_TYPE;
+    try {
+      const token = await setupOwner("geslo-test-lokalni-1234", r);
+      await writeJson(r, "upravljanje-zaslona.json", { vklopljen: true, nacin: "dry-run" });
+      const v = await asistentPogovor("vpiši: SkrivnoGeslo123", token, r);
+      assert.match(v.zgodovina.at(-1)?.besedilo ?? "", /NI izvedeno/, "odgovor je od dry-run");
+      assert.ok(!JSON.stringify(v).includes("SkrivnoGeslo123"), JSON.stringify(v.zgodovina.at(-1)));
+      const najdeno: string[] = [];
+      const preglej = async (m: string): Promise<void> => {
+        for (const e of await readdir(m, { withFileTypes: true })) {
+          const pot = path.join(m, e.name);
+          if (e.isDirectory()) await preglej(pot);
+          else if (e.isFile() && (await readFile(pot)).includes("SkrivnoGeslo123")) najdeno.push(pot);
+        }
+      };
+      await preglej(dom);
+      assert.deepEqual(najdeno, []);
+    } finally {
+      for (const k of imena) if (staro[k] === undefined) delete process.env[k]; else process.env[k] = staro[k];
     }
   });
 });

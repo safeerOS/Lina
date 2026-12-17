@@ -74,6 +74,9 @@ describe("razberiLokalniUkaz", () => {
     assert.equal(razberiLokalniUkaz("type of cable should I buy?"), null);
     assert.equal(razberiLokalniUkaz("vpiši kaj o tem"), null, "brez dvopicja ali narekovajev ni vpis");
     assert.equal(razberiLokalniUkaz("vpiši: ls\nrm -rf ~"), null, "nova vrstica bi v terminalu izvedla ukaz");
+    assert.equal(razberiLokalniUkaz("vpiši: ls\rrm -rf ~"), null, "\\r je v xdotool Return: v terminalu izvede ukaz");
+    for (const z of ["\t", "\u0000", "\u001b", "\u007f", "\u2028", "\u2029"]) assert.equal(razberiLokalniUkaz(`vpiši: a${z}b`), null, JSON.stringify(z));
+    assert.equal(razberiLokalniUkaz('vpiši "a\rb"'), null, "tudi v narekovajih");
     assert.equal(razberiLokalniUkaz("vpiši: " + "a".repeat(301)), null);
   });
 
@@ -128,5 +131,13 @@ describe("LokalniUkazi: »še malo« samo 15 s po uspesnem drsenju", () => {
     u.izvedeno({ vrsta: "drsi", dy: 600 });
     assert.equal(u.razberi("nov zavihek")?.vrsta, "tipke");
     assert.equal(u.razberi("še malo"), null);
+  });
+
+  it("golo »še« ali »se« ni nadaljevanje drsenja", () => {
+    const u = new LokalniUkazi(() => 0);
+    for (const v of ["še", "se", "Še!"]) {
+      u.izvedeno({ vrsta: "drsi", dy: 600 });
+      assert.equal(u.razberi(v), null, v);
+    }
   });
 });
