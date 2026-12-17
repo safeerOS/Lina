@@ -5,6 +5,7 @@ import si.safeer.lina.samostojna.DatotecnaShramba
 import si.safeer.lina.samostojna.KljucGemini
 import si.safeer.lina.samostojna.SifraZapisov
 import si.safeer.lina.samostojna.SifriranaShramba
+import si.safeer.lina.samostojna.kopirajNeberljivo
 import java.io.File
 import java.io.IOException
 import java.security.SecureRandom
@@ -37,8 +38,22 @@ object ZasebniZapisi {
         shramba.shraniTrajno(nov) && shramba.preberi()?.izpostavi() == nov.izpostavi()
     }.getOrDefault(false).also { if (!it) shramba.izbrisi() }
 
+    /**
+     * Ob zagonu, ne na glavni niti: prvo branje zaklene stare nesifrirane zapise, tudi ce lastnik po posodobitvi ne zacne pogovora
+     * (17. 12. 2026, WP28 S: spomin je ostal nesifriran). Samo prek skupnih primerkov, da se zapis ne prekriva s pisanjem.
+     */
+    fun zakleniStare(context: Context) {
+        val c = context.applicationContext
+        runCatching { SpominPogovorovPogled.spomin(c).zakleniStare() }
+        runCatching { SpominPogovorovPogled.seja(c) ?: datoteka(c, "zgodovina_seje.json").preberi() }
+        runCatching { UcniGrafShramba(c).trditve() }
+        runCatching { ZapiskiShramba(c).beri() }
+        runCatching { DnevnikKlicevSkupni.dobi(c) }
+        runCatching { PogovorSkupni.dobi(c) }
+    }
+
     fun datoteka(context: Context, ime: String): SifriranaShramba {
         val f = File(context.applicationContext.filesDir, ime)
-        return SifriranaShramba(DatotecnaShramba(f), sifra(context)) { f.copyTo(File(f.parentFile, "$ime.neberljivo.${System.currentTimeMillis()}")) }
+        return SifriranaShramba(DatotecnaShramba(f), sifra(context)) { kopirajNeberljivo(f) }
     }
 }

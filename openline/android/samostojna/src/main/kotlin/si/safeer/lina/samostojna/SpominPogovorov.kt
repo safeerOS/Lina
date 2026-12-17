@@ -94,7 +94,7 @@ class SpominPogovorov(
     private fun zaZapis(vrstica: String) = (sifra?.zakleni(vrstica) ?: vrstica) + "\n"
 
     /** Enkrat na proces: vrstice iz casa pred sifriranjem se zaklenejo (atomarno; ob napaki ostane stara datoteka). */
-    private fun zakleniStare() {
+    fun zakleniStare(): Unit = synchronized(zaklep) {
         if (sifra == null || stareZaklenjene || !datoteka.exists()) return
         val vrstice = datoteka.readLines()
         if (vrstice.any { it.isNotBlank() && !SifraZapisov.jeSifrirano(it) }) {

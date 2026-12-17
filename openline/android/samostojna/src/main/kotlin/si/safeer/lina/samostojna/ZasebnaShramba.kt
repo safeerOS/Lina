@@ -92,6 +92,16 @@ class SifriranaShramba(
     }
 }
 
+/** Kopija trajno neberljive datoteke; ime je iz vsebine, zato ista vsebina ob vsakem zagonu ne dobi nove kopije. */
+fun kopirajNeberljivo(f: File) {
+    val odtis = java.security.MessageDigest.getInstance("SHA-256").digest(f.readBytes()).take(8).joinToString("") { "%02x".format(it) }
+    val kopija = File(f.parentFile, "${f.name}.neberljivo.$odtis")
+    if (kopija.exists()) return
+    // natancni bajti in sele nato koncno ime: prekinjena kopija ne sme veljati za celo
+    val zacasna = f.copyTo(File(f.parentFile, "${kopija.name}.tmp"), overwrite = true)
+    if (!zacasna.renameTo(kopija)) throw IOException("kopije ni mogoce shraniti")
+}
+
 /** Uporabnikov izbris: datoteka [ime] in njene kopije (»ime.*«), tudi ko ključ ni na voljo. true = nič od tega ni ostalo. */
 fun izbrisiZapis(mapa: File, ime: String): Boolean {
     val vse = { mapa.listFiles { f -> f.name == ime || f.name.startsWith("$ime.") }.orEmpty() }

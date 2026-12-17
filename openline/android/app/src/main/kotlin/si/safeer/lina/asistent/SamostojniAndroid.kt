@@ -275,7 +275,7 @@ class ZapiskiShramba(private val context: Context) {
     }
 
     /** Ob nedosegljivem kljucu prazen seznam; [shrani] je do uspesnega branja zaprt, zato se nic ne prepise. */
-    @Synchronized fun beri(): List<Zapisek> {
+    fun beri(): List<Zapisek> = synchronized(zaklep) {
         val cisto = try { shramba.preberi() } catch (_: java.io.IOException) { null } ?: return emptyList()
         zapiskiIzJsona(cisto)?.let { return it }
         shraniPoskodovano(prefs().getString(ZAPISKI, null) ?: return emptyList())
@@ -289,7 +289,11 @@ class ZapiskiShramba(private val context: Context) {
     }
 
     /** false = zapisek NI shranjen (kljuc ta hip ni na voljo). */
-    @Synchronized fun shrani(zapiski: List<Zapisek>): Boolean = runCatching { shramba.shrani(zapiskiVJson(zapiski)) }.isSuccess
+    fun shrani(zapiski: List<Zapisek>): Boolean = synchronized(zaklep) { runCatching { shramba.shrani(zapiskiVJson(zapiski)) }.isSuccess }
 
-    private companion object { const val ZAPISKI = "zapiski"; const val ZAPISKI_POSKODOVANI = "zapiski_poskodovani" }
+    private companion object {
+        const val ZAPISKI = "zapiski"; const val ZAPISKI_POSKODOVANI = "zapiski_poskodovani"
+        /** Skupen vsem primerkom: prehod starih zapisov ob zagonu ne sme povoziti pravkar shranjenega zapiska. */
+        val zaklep = Any()
+    }
 }

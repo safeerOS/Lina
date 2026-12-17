@@ -206,4 +206,30 @@ class ZasebnaShrambaTest {
         SpominPogovorov(mapa, mejaB = 20_000, sifra = sifra()).zapisi("se eno", "se en")
         assertEquals(n + 2, SpominPogovorov(mapa, mejaB = 20_000, sifra = sifra()).vsi().size)
     }
+
+    @Test
+    fun `ob zagonu se stari spomin zaklene brez branja pogovora`() {
+        SpominPogovorov(mapa).zapisi("stara banka", "stari odgovor")
+        SpominPogovorov(mapa, sifra = sifra()).zakleniStare()
+        val vrstice = File(mapa, "spomin-pogovorov.tsv").readLines()
+        assertEquals(2, vrstice.size)
+        assertTrue(vrstice.all { SifraZapisov.jeSifrirano(it) })
+        assertEquals(listOf("stara banka", "stari odgovor"), SpominPogovorov(mapa, sifra = sifra()).vsi().map { it.besedilo })
+    }
+
+    @Test
+    fun `ista neberljiva vsebina dobi eno kopijo, druga svojo`() {
+        mapa.mkdirs()
+        val f = File(mapa, "graf.json").apply { writeText("LINA1:prva") }
+        repeat(3) { kopirajNeberljivo(f) }
+        f.writeText("LINA1:druga")
+        kopirajNeberljivo(f)
+        assertEquals(setOf("LINA1:prva", "LINA1:druga"), mapa.listFiles { x -> x.name.startsWith("graf.json.neberljivo.") }!!.map { it.readText() }.toSet())
+        assertEquals(3, mapa.listFiles()!!.size)
+        val bajti = "LINA1:".toByteArray() + byteArrayOf(-1, -2, 0)
+        f.writeBytes(bajti)
+        kopirajNeberljivo(f)
+        assertTrue(mapa.listFiles { x -> x.name.startsWith("graf.json.neberljivo.") }!!.any { it.readBytes().contentEquals(bajti) })
+        assertTrue(izbrisiZapis(mapa, "graf.json"))
+    }
 }
