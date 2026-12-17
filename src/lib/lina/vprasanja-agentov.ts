@@ -11,6 +11,7 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
+import { sumljivZapis } from "./sumljiva-vsebina.ts";
 
 /** Ime MCP streznika (ne »lina«: to je kanal Claude Code, IME_KANALA). Samo crke, da ga Claude Code ne preimenuje v imenu orodja. */
 export const IME_STREZNIKA_VPRASANJ = "linavprasanja";
@@ -35,7 +36,7 @@ export const NAJVEC_AGENTOVIH_POTI = 500;
 export const NAJVEC_ZNAKOV_AGENTOVE_POTI = 4096;
 
 export type Odlocitev = "dovoli" | "zavrni";
-export type RazlogNevarnosti = "brisanje" | "git-push" | "sudo" | "omrezje" | "namescanje" | "zunaj-mape" | "nastavitve" | "sestavljen" | "neznano" | "agentova-datoteka";
+export type RazlogNevarnosti = "brisanje" | "git-push" | "sudo" | "omrezje" | "namescanje" | "zunaj-mape" | "nastavitve" | "sestavljen" | "neznano" | "agentova-datoteka" | "sumljiva-vsebina";
 
 export class VprasanjeNapaka extends Error {
   readonly razlog: "ni-vprasanja" | "zgostitev" | "geslo" | "oblika" | "odrezano";
@@ -136,6 +137,7 @@ export function razvrstiDejanje(orodje: string, vnos: Record<string, unknown>, d
   } else if (!ZNANA_DRUGA.has(orodje)) {
     r.add("neznano");
   }
+  if (jeOrodjeZapisa(orodje) && sumljivZapis(vnos, zapisanaPot(orodje, vnos, delovna)).length) r.add("sumljiva-vsebina");
   const razlogi = [...r];
   return { nevarno: razlogi.length > 0, razlogi };
 }

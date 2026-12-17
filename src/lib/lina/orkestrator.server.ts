@@ -79,6 +79,8 @@ import { potiIzArgumentov, ustavljenoVse, vrataDejanja } from "./vrata-dejanj.se
 import { razdeliArgumente } from "./zaveza.ts";
 import { ustvariSled } from "./sled-dejanj.server.ts";
 import { SPOROCILO_UGASNILA, orodjaKernela, sprostiKernelNaloge } from "./lina-kernel.server.ts";
+import { jeOrodjeZapisa } from "./vprasanja-agentov.ts";
+import { sumljivZapis } from "./sumljiva-vsebina.ts";
 import { koncajTekVLini, odpriTekVLini, prekliciVprasanjeVLini, vrsticaTekaVLini, zastaviVprasanjeVLini, type OdgovorVLini } from "./vprasanja-agentov.server.ts";
 
 export const MAPA_ORKESTRATORJA = "orkestrator";
@@ -955,8 +957,10 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
   const vnosVprasanja = (a: Record<string, unknown>, opozorilo?: string, predogled?: string | null) => {
     const v = vnosZaPotrditev(a);
     // 0.2.44 V4: »na_zaslonu« postavi streznik iz stanja naprave; ime polja modela ga ne more nadomestiti
-    const dodatno = predogled ? { na_zaslonu: predogled } : {};
-    const brezLastnih = Object.fromEntries(Object.entries(v).filter(([x]) => x !== "opozorilo_line" && x !== "na_zaslonu"));
+    // razlog podpisov (samo zapis datoteke ima »pot«), da lastnik ve, zakaj vprasanje pride tudi v nacinu Turbo
+    const sumljivo = typeof a.pot === "string" ? sumljivZapis(a, a.pot) : [];
+    const dodatno = { ...(sumljivo.length ? { sumljiva_vsebina: sumljivo.join(", ") } : {}), ...(predogled ? { na_zaslonu: predogled } : {}) };
+    const brezLastnih = Object.fromEntries(Object.entries(v).filter(([x]) => x !== "opozorilo_line" && x !== "na_zaslonu" && x !== "sumljiva_vsebina"));
     return opozorilo ? { opozorilo_line: opozorilo, ...dodatno, ...brezLastnih } : { ...dodatno, ...brezLastnih };
   };
   // naloga 12 #2: klici, ki jih je odprl ta proces (odgovor modela); klic z diska (po zagonu, vrnjeno stanje), ki ni branje, caka potrditev
@@ -1632,7 +1636,9 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       ]);
       // Lina 0.2.26: po enkratni potrditvi lastnika za nalogo (s telefona ali racunalnika) nadaljnji nenevarni koraki tecejo brez ponovnih vprasanj.
       // naloga 40: potrditev po argumentih (pravilo, ne izvedba); napaka pravila = vprasaj lastnika
-      const poArgumentih = !potrjeno && !zDiska && orodje.potrditevZa ? await orodje.potrditevZa(k.argumenti, { nalogaId: s.id, imaPodatke: imaPodatke(s) }).catch(() => true) : undefined;
+      // 17. 12. 2026: sumljiva vsebina zapisa (podpisi) vpraša tudi v nacinu Turbo in po enojni potrditvi
+      const sumljivo = jeOrodjeZapisa(k.ime) && sumljivZapis(k.argumenti, typeof k.argumenti.pot === "string" ? k.argumenti.pot : null).length > 0;
+      const poArgumentih = sumljivo ? true : !potrjeno && !zDiska && orodje.potrditevZa ? await orodje.potrditevZa(k.argumenti, { nalogaId: s.id, imaPodatke: imaPodatke(s) }).catch(() => true) : undefined;
       // lastnik 9. 12. 2026: potrjen načrt ne preskoči tveganih ukazov po argumentih (rm, namestitev) in zunanjih orodij s potrditvijo
       const nacrtVprasa = s.odobrenNacrt === true && (orodje.razred === "zunanje" || poArgumentih === true);
       // zunanji pregled 12. 12. 2026 (B1/D1): enojna potrditev ne obide »potrditve po zasebnih podatkih«; 0.2.44 (V1): tudi ne »potrditve po

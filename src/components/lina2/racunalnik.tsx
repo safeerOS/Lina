@@ -540,7 +540,7 @@ export function RacunalnikPanel({ vNalogah = false, zacetni }: { vNalogah?: bool
 
 const RAZLOG_NEVARNOSTI: Record<RazlogNevarnosti, Beseda> = {
   brisanje: "vaRbrisanje", "git-push": "vaRgitPush", sudo: "vaRsudo", omrezje: "vaRomrezje", namescanje: "vaRnamescanje",
-  "zunaj-mape": "vaRzunajMape", nastavitve: "vaRnastavitve", sestavljen: "vaRsestavljen", neznano: "vaRneznano", "agentova-datoteka": "vaRagentova",
+  "zunaj-mape": "vaRzunajMape", nastavitve: "vaRnastavitve", sestavljen: "vaRsestavljen", neznano: "vaRneznano", "agentova-datoteka": "vaRagentova", "sumljiva-vsebina": "vaRsumljiva",
 };
 
 /**
