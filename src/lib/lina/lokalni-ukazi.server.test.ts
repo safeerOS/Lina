@@ -38,9 +38,11 @@ function lazno(o: { okna?: Okno[]; aktivno?: string; poAktivaciji?: string; podK
   let aktivno = o.aktivno ?? LINA.xid;
   const pod = [o.podKazalcem ?? LINA.xid].flat();
   let kazalec = { x: 500, y: 400 };
-  const izvedi: IzvajalecZaslona = async (program, args) => {
+  const vhodi: string[] = [];
+  const izvedi: IzvajalecZaslona = async (program, args, opc) => {
     const ime = path.basename(program);
     klici.push([ime, ...args]);
+    if (opc?.vhod !== undefined) vhodi.push(opc.vhod);
     const ok = (s: string) => ({ stdout: Buffer.from(s), stderr: Buffer.alloc(0) });
     const okno = (id?: string) => okna.find((w) => w.xid === id);
     if (ime === "loginctl") return ok(o.zaklenjen ? "yes\n" : "no\n");
@@ -92,7 +94,7 @@ function lazno(o: { okna?: Okno[]; aktivno?: string; poAktivaciji?: string; podK
     skripta: "/lazno/lina-atspi.py",
   };
   const xd = () => klici.filter((k) => k[0] === "xdotool").map((k) => k.slice(1).join(" "));
-  return { odv, klici, zagoni, xd, pomocnik };
+  return { odv, klici, zagoni, xd, pomocnik, vhodi };
 }
 
 // okno je na (100,100) velikosti 600x400 (xwininfo v laznem)
@@ -242,6 +244,16 @@ describe("izvediLokalniUkaz", () => {
     assert.ok(med.includes("getwindowname 200"), "po aktivaciji znova prebere naslov okna");
     const vsi = l.klici.map((k) => k.join(" "));
     assert.equal(vsi[vsi.indexOf("xdotool key --clearmodifiers ctrl+t") - 1], "xdotool getactivewindow", "zadnji klic pred tipkami je preverba ospredja");
+  });
+
+  it("vpiši: besedilo (geslo) ni v argumentih xdotool (/proc/<pid>/cmdline), gre po standardnem vhodu", async () => {
+    const r = await koren();
+    const l = lazno();
+    const izid = await izvediLokalniUkaz(r, { vrsta: "vpisi", besedilo: "SkrivnoGeslo123" }, l.odv);
+    assert.equal(izid.ok, true, JSON.stringify(izid));
+    assert.ok(!l.klici.some((k) => k.join(" ").includes("SkrivnoGeslo123")), JSON.stringify(l.klici));
+    assert.ok(l.xd().includes("type --clearmodifiers --delay 12 --file -"), l.xd().join(" | "));
+    assert.deepEqual(l.vhodi, ["SkrivnoGeslo123"]);
   });
 
   it("tipke: fokus prevzame drugo okno med branjem naslova = nic se ne vpise", async () => {

@@ -177,7 +177,8 @@ async function vOknu(k: Kontekst, u: VOknu): Promise<IzidLokalnega> {
   if ((await k.xdotool(["getactivewindow"])) !== o.xid) return { ok: false, napaka: "Okno se ni postavilo v ospredje, zato Lina ni pritisnila ničesar (tipke bi šle v drugo okno)." };
   const ok = u.vrsta === "tipke"
     ? await k.xdotool(["key", "--clearmodifiers", u.tipke])
-    : await k.xdotool(["type", "--clearmodifiers", "--delay", "12", "--", u.besedilo]);
+    // besedilo (lahko geslo) po standardnem vhodu, ne v argumentih: /proc/<pid>/cmdline vidi vsak proces uporabnika
+    : await k.xdotool(["type", "--clearmodifiers", "--delay", "12", "--file", "-"], u.besedilo);
   if (ok === null) return { ok: false, napaka: "Pošiljanje tipk ni uspelo (xdotool)." };
   return { ok: true, rezultat: u.vrsta === "tipke" ? `Pritisnila sem ${u.tipke} v oknu pod Lino.` : `Vpisala sem ${u.besedilo.length} znakov v okno pod Lino.` };
 }

@@ -30,7 +30,8 @@ import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 export type IzvajalecZaslona = (
   program: string,
   args: string[],
-  o?: { timeout?: number; maxBuffer?: number; env?: NodeJS.ProcessEnv },
+  /** vhod: besedilo na standardni vhod (npr. vpisano geslo: ne v argumente, ki jih vidi vsak proces v /proc/<pid>/cmdline). */
+  o?: { timeout?: number; maxBuffer?: number; env?: NodeJS.ProcessEnv; vhod?: string },
 ) => Promise<{ stdout: Buffer; stderr: Buffer }>;
 
 export type OdvisnostiZaslona = {

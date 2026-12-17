@@ -158,9 +158,11 @@ export function zaporednoMiska<T>(delo: () => Promise<T>): Promise<T> {
 
 const privzetiIzvajalec: IzvajalecZaslona = (program, args, o) =>
   new Promise((res, rej) => {
-    execFile(program, args, { encoding: "buffer", timeout: o?.timeout ?? ROK_POMOCNIKA_MS, maxBuffer: o?.maxBuffer ?? 4_000_000, env: o?.env ?? process.env, windowsHide: true }, (e, stdout, stderr) =>
+    const otrok = execFile(program, args, { encoding: "buffer", timeout: o?.timeout ?? ROK_POMOCNIKA_MS, maxBuffer: o?.maxBuffer ?? 4_000_000, env: o?.env ?? process.env, windowsHide: true }, (e, stdout, stderr) =>
       e ? rej(Object.assign(e, { stdout, stderr })) : res({ stdout: stdout as Buffer, stderr: stderr as Buffer }),
     );
+    otrok.stdin?.on("error", () => undefined); // program se je koncal pred branjem vhoda: napako javi execFile
+    otrok.stdin?.end(o?.vhod ?? "");
   });
 
 async function privzetZagonProcesa(pid: number): Promise<string | null> {
@@ -258,10 +260,10 @@ export function kontekstUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {
   };
   const ZAKLENJEN = "Zaslon računalnika je zaklenjen (ohranjevalnik ali zaklep): dejanja v oknu ni bilo. Odklenite računalnik in poskusite znova.";
 
-  const xdotool = async (args: string[]): Promise<string | null> => {
+  const xdotool = async (args: string[], vhod?: string): Promise<string | null> => {
     const xd = program("xdotool");
     if (!xd) return null;
-    return izvedi(xd, args, { timeout: 5000, env: ozkoOkolje() }).then((r) => besedilo(r.stdout).trim()).catch(() => null);
+    return izvedi(xd, args, { timeout: 5000, env: ozkoOkolje(), ...(vhod !== undefined ? { vhod } : {}) }).then((r) => besedilo(r.stdout).trim()).catch(() => null);
   };
 
   /** Razred (WM_CLASS prek xprop: xdotool 3.20160805 na Mint 22 ukaza getwindowclassname nima), naslov in PID okna X11. */
