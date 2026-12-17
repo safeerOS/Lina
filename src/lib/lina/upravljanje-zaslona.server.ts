@@ -15,6 +15,7 @@
  * Besedilo iz drevesa je nezaupan podatek (ovije ga orkestrator). Komentarji brez sumnikov.
  */
 import { okoljeLininegaZaslona, ustaviZaslon, vklopiZaslon, zOkoljemLininegaZaslona, type OdvisnostiZaslona } from "./navidezni-zaslon.server.ts";
+import { pocakajPoDejanju, ustaviSkupnegaOpazovalca, type Zajem } from "./spremembe-zaslona.server.ts";
 import { constants, existsSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { lstat, open, readFile } from "node:fs/promises";
@@ -45,6 +46,8 @@ export type OdvisnostiUpravljanja = {
   skripta?: string;
   /** Odvisnosti Lininega zaslona (preizkus: lazen Xvfb). */
   zaslon?: OdvisnostiZaslona;
+  /** Zajem slicice Lininega zaslona za cakanje po dejanju (preizkus: lazen). */
+  zajem?: Zajem;
 };
 
 const NASTAVITVE = "upravljanje-zaslona.json";
@@ -147,12 +150,17 @@ async function zapisiNastavitve(root: string, vklop: unknown, nacin: unknown, ta
   return novo as Nastavitve;
 }
 
+/** F4: stikala za opazovanje Lininega zaslona (upravljanje, »videti«, ne dry-run); bere se pred vsako sliko. */
+export const smeOpazovati = async (dir?: string): Promise<boolean> =>
+  (await nacinUpravljanja(dir)) !== "dry-run" && (await jeUpravljanjeVklopljeno(dir)) && (await jeZaslonVklopljen(dir));
+
 /* ------------------------------------------------------------------ vezava okna na nalogo */
 
 export type VezavaOkna = { xid: string; pid: number; zagon: string; razred: string; naslov: string; bus: string | null; okno: string | null };
 const vezave = new Map<string, VezavaOkna>();
 export function pozabiOknoNaloge(nalogaId: string): void {
   vezave.delete(nalogaId);
+  if (!vezave.size) ustaviSkupnegaOpazovalca(); // druga naloga z oknom lahko se caka na mir
 }
 /** Za preizkuse. */
 export const vezavaNaloge = (nalogaId: string): VezavaOkna | undefined => vezave.get(nalogaId);
@@ -405,6 +413,20 @@ export function kontekstUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {
 export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {}): OrodjeOrkestratorja[] {
   const { root, izvedi, okolje, windows, najdi, zagonProcesa, rokIskanja, besedilo, program, python, ozkoOkolje, okoljeRazlog, stikali, suhoZagon, vprasajRazenVDryRun, zaslonZaklenjen, ZAKLENJEN, xdotool, podatkiOkna, obsegOkna, oknoVOspredju, pomocnik, razlogPomocnika, vezava, argVezave, vrsticaElementa, tocka, zahtevaPotrjeno } = kontekstUpravljanja(dir, odv);
 
+  /**
+   * F4: po uspelem dejanju na LININEM zaslonu pocaka, da se zaslon umiri (najvec 1,5 s, prekinitev naloge velja takoj). Dejanje na
+   * uporabnikovem zaslonu ne caka in se ne zajema; izid dejanja se nikoli ne spremeni.
+   */
+  const zMirom = (dejanje: OrodjeOrkestratorja["izvedi"]): OrodjeOrkestratorja["izvedi"] => async (a, k) => {
+    const prej = okoljeLininegaZaslona()?.DISPLAY; // undefined = uporabnikov zaslon (pocakajPoDejanju ga zavrne)
+    const izid = await dejanje(a, k);
+    if (!("ok" in izid) || !izid.ok || okoljeLininegaZaslona()?.DISPLAY !== prej) return izid;
+    // brez dovoljenega okna (naloga se je med dejanjem koncala) se zajem ne zacne znova
+    const dovoljeno = async () => (await smeOpazovati(root)) && vezave.size > 0;
+    await pocakajPoDejanju(k.signal, { okolje: okolje(), zajem: odv.zajem, dovoljeno });
+    return izid;
+  };
+
   return [
     {
       razred: "branje",
@@ -558,7 +580,7 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
           required: ["id", "vloga", "ime", "dejanje", "namen"],
         },
       },
-      izvedi: async (a, k) => {
+      izvedi: zMirom(async (a, k) => {
         const suho = await suhoZagon("dejanje_v_oknu_racunalnika", a, true, true);
         if (suho) return suho;
         const p = zahtevaPotrjeno(k);
@@ -582,7 +604,7 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
         if (h.ok !== true) return napaka(razlogPomocnika(h));
         const opis = `[${kratko(a.vloga, 40)}] »${kratko(a.ime)}«`;
         return { ok: true, rezultat: a.dejanje === "klik" ? `Klik na ${opis} v oknu »${kratko(v.naslov, 200)}« (potrdil lastnik).` : `Vnos v ${opis} v oknu »${kratko(v.naslov, 200)}«${h.enako === true ? "" : " (besedilo v polju se razlikuje od vnesenega)"} (potrdil lastnik).` };
-      },
+      }),
     },
     {
       razred: "branje",
@@ -622,7 +644,7 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
           required: ["x", "y", "namen"],
         },
       },
-      izvedi: async (a, k) => {
+      izvedi: zMirom(async (a, k) => {
         const suho = await suhoZagon("klik_v_oknu_racunalnika", a, true, true);
         if (suho) return suho;
         const p = zahtevaPotrjeno(k);
@@ -668,7 +690,7 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
           const spremenjeno = po.pid !== v.pid || po.naslov !== v.naslov ? (prepovedanoOkno(po.razred, po.naslov) || !po.pid ? " Po kliku se je okno spremenilo." : ` Po kliku se je okno spremenilo (»${kratko(po.naslov, 200)}«).`) : "";
           return { ok: true, rezultat: `Klik z miško na (${t.x},${t.y}) v oknu »${kratko(v.naslov, 200)}« (potrdil lastnik). ${OPOZORILO_KLIKA}${spremenjeno}` };
         });
-      },
+      }),
     },
     {
       // F1 16. 12. 2026: Linin lastni zaslon (navidezni-zaslon.server.ts); vklop vedno »Dovoli enkrat«, ustavitev brez potrditve

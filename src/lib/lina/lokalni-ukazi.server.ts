@@ -21,10 +21,11 @@ export type IzidLokalnega = { ok: true; rezultat: string; izVirov?: true; okno?:
 /** Vrata vracajo samo ok/napaka; drugo (cakanje) pri lokalnem ukazu ne obstaja. */
 const izVrat = (i: IzidOrodja): IzidLokalnega => ("ok" in i ? (i.ok ? { ok: true, rezultat: i.rezultat } : i) : { ok: false, napaka: "Lokalni ukaz ni mogoč." });
 import { LokalniUkazi, MAPE, razberiLokalniUkaz, urlZaOdpiranje, varenZaGlas, type CiljOdpiranja, type LokalniUkaz } from "./lokalni-ukazi.ts";
-import { kontekstUpravljanja, orodjaUpravljanja, prepovedanoOkno, takojsnjiUkaziVklopljeni, vezavaNaloge, zaporednoMiska, type OdvisnostiUpravljanja, type VezavaOkna } from "./upravljanje-zaslona.server.ts";
+import { kontekstUpravljanja, nacinUpravljanja, orodjaUpravljanja, prepovedanoOkno, smeOpazovati, takojsnjiUkaziVklopljeni, vezavaNaloge, zaporednoMiska, type OdvisnostiUpravljanja, type VezavaOkna } from "./upravljanje-zaslona.server.ts";
+import { opazujSpremembe, type OpcijeOpazovanja, type ZacetekOpazovanja } from "./spremembe-zaslona.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { okoljeLininegaZaslona } from "./navidezni-zaslon.server.ts";
-import { zasebnoNaRacunalniku } from "./zaslon-naprave.server.ts";
+import { jeZaslonVklopljen, zasebnoNaRacunalniku } from "./zaslon-naprave.server.ts";
 
 export type OdvisnostiLokalnih = OdvisnostiUpravljanja & {
   /** Zagon programa v ozadju (preizkus: lazen); vrne true, ce je proces zagnan. */
@@ -35,7 +36,13 @@ export type OdvisnostiLokalnih = OdvisnostiUpravljanja & {
   ubij?: (pid: number) => void;
   /** Premor med koraki postopka (preizkus: takoj). */
   pocakaj?: (ms: number) => Promise<void>;
+  /** F4: opazovalec sprememb Lininega zaslona (preizkus: lazen zajem). */
+  opazuj?: (o: OpcijeOpazovanja) => ZacetekOpazovanja;
 };
+
+/** F4: po »počakaj« zaslon miren toliko casa (z rokom); brez opazovalca stari fiksni premor. */
+export const MIR_MS = 300;
+export const ROK_MIRU_MS = 3000;
 
 /** Element okna za »klikni N« in »pokaži na« (iz drevesa dostopnosti, zaslonske koordinate). */
 type Element = { id: string; vloga: string; ime: string; obseg: number[] | null };
@@ -662,34 +669,49 @@ async function zazeniPostopek(dir: string | undefined, ime: string, koraki: Kora
   const ustavi = (i: number, zakaj: string): IzidLokalnega => ({ ok: false, napaka: `Postopek »${ime}« se je ustavil pri koraku ${i + 1}/${koraki.length}: ${zakaj}${izidi.length ? `\nOpravljeno:\n${izidi.join("\n")}` : ""}`, ...(izVirov ? { izVirov: true as const } : {}) });
   // OpenSky »Paused · You took control«: premik miske med koraki (vec kot 5 tock od polozaja po prejsnjem koraku) ustavi postopek
   const k = kontekstUpravljanja(dir, odv);
-  const meri = async () => (k.okoljeRazlog() ? null : podKazalcem(k)); // brez veljavnega zaslona nic ne beremo
-  let kazalec = await meri();
-  for (const [i, kor] of koraki.entries()) {
-    const zdaj = i ? await meri() : kazalec;
-    // brez znanega polozaja kazalca prevzema ni mogoce zaznati: postopek se ne izvaja (zaprto)
-    if (!kazalec || !zdaj) return ustavi(i, "položaja kazalca ni mogoče preveriti (zaslon, xdotool), zato Lina ne ve, ali ste prevzeli nadzor.");
-    if (Math.hypot(zdaj.x - kazalec.x, zdaj.y - kazalec.y) > 5) return ustavi(i, "premaknili ste miško (prevzeli ste nadzor).");
-    if (kor.vrsta === "cakaj") {
-      await (odv.pocakaj ?? pocakajPrivzeto)(400);
-      izidi.push(`${i + 1}. Počakala sem 0,4 s.`);
-      kazalec = await meri();
-      continue;
+  // F4: med postopkom Lina opazuje spremembe SVOJEGA zaslona (zavrne uporabnikov zaslon, dry-run, »videti« = Nikoli, izklop)
+  const zac = okoljeLininegaZaslona()
+    ? (odv.opazuj ?? opazujSpremembe)({
+        okolje: odv.okolje,
+        dryRun: (await nacinUpravljanja(dir).catch(() => "dry-run")) === "dry-run",
+        videti: await jeZaslonVklopljen(dir).catch(() => false),
+        dovoljeno: () => smeOpazovati(dir), // izklop med dolgim postopkom ustavi zajem pred naslednjo sliko
+      })
+    : null;
+  const opaz = zac?.ok ? zac.opazovalec : null;
+  try {
+    const meri = async () => (k.okoljeRazlog() ? null : podKazalcem(k)); // brez veljavnega zaslona nic ne beremo
+    let kazalec = await meri();
+    for (const [i, kor] of koraki.entries()) {
+      const zdaj = i ? await meri() : kazalec;
+      // brez znanega polozaja kazalca prevzema ni mogoce zaznati: postopek se ne izvaja (zaprto)
+      if (!kazalec || !zdaj) return ustavi(i, "položaja kazalca ni mogoče preveriti (zaslon, xdotool), zato Lina ne ve, ali ste prevzeli nadzor.");
+      if (Math.hypot(zdaj.x - kazalec.x, zdaj.y - kazalec.y) > 5) return ustavi(i, "premaknili ste miško (prevzeli ste nadzor).");
+      if (kor.vrsta === "cakaj") {
+        const mir = opaz ? await opaz.pocakajMir(MIR_MS, ROK_MIRU_MS) : "ustavljeno";
+        if (mir === "ustavljeno") await (odv.pocakaj ?? pocakajPrivzeto)(400);
+        izidi.push(`${i + 1}. ${mir === "mir" ? "Zaslon se je umiril." : mir === "rok" ? `Zaslon se ni umiril v ${ROK_MIRU_MS / 1000} s.` : "Počakala sem 0,4 s."}`);
+        kazalec = await meri();
+        continue;
+      }
+      // OpenSky: pogoj in naslednje dejanje morata veljati za isto okno
+      if (pricakovanoOkno && kor.vrsta !== "pricakuj") {
+        const o = await k.oknoVOspredju();
+        if (typeof o === "string" || o.xid !== pricakovanoOkno) return ustavi(i, "okno pod Lino se je zamenjalo.");
+        pricakovanoOkno = null;
+      }
+      const iz = await izvediLokalniUkaz(dir, kor.vrsta === "vpisi_polje" ? { vrsta: "vpisi", besedilo: vpis ?? "" } : kor, odv);
+      if (iz.izVirov) izVirov = true;
+      if (!iz.ok) return ustavi(i, iz.napaka);
+      izidi.push(`${i + 1}. ${iz.rezultat}`);
+      // kazalec premakne samo Lina pri »pokaži na« in drsenju (sredina okna); po drugih korakih ostane izhodisce
+      if (kor.vrsta === "pokazi" || kor.vrsta === "drsi") kazalec = await meri();
+      if (kor.vrsta === "pricakuj") pricakovanoOkno = iz.okno ?? null;
     }
-    // OpenSky: pogoj in naslednje dejanje morata veljati za isto okno
-    if (pricakovanoOkno && kor.vrsta !== "pricakuj") {
-      const o = await k.oknoVOspredju();
-      if (typeof o === "string" || o.xid !== pricakovanoOkno) return ustavi(i, "okno pod Lino se je zamenjalo.");
-      pricakovanoOkno = null;
-    }
-    const iz = await izvediLokalniUkaz(dir, kor.vrsta === "vpisi_polje" ? { vrsta: "vpisi", besedilo: vpis ?? "" } : kor, odv);
-    if (iz.izVirov) izVirov = true;
-    if (!iz.ok) return ustavi(i, iz.napaka);
-    izidi.push(`${i + 1}. ${iz.rezultat}`);
-    // kazalec premakne samo Lina pri »pokaži na« in drsenju (sredina okna); po drugih korakih ostane izhodisce
-    if (kor.vrsta === "pokazi" || kor.vrsta === "drsi") kazalec = await meri();
-    if (kor.vrsta === "pricakuj") pricakovanoOkno = iz.okno ?? null;
+    return { ok: true, rezultat: `Postopek »${ime}« je končan:\n${izidi.join("\n")}`, ...(izVirov ? { izVirov: true as const } : {}) };
+  } finally {
+    opaz?.ustavi(); // konec ali prekinitev postopka (vsak return) ustavi zajem
   }
-  return { ok: true, rezultat: `Postopek »${ime}« je končan:\n${izidi.join("\n")}`, ...(izVirov ? { izVirov: true as const } : {}) };
 }
 
 /* ------------------------------------------------------------------ ukazna vrstica (OpenSky opensky-cli) */
