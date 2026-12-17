@@ -697,6 +697,16 @@
     <string name="chat_mic_transcribing">Transcribiendo…</string>
     <string name="chat_mic_no_speech">No he oído ninguna voz.</string>
     <string name="chat_mic_fail">La transcripción falló. Inténtelo de nuevo o escriba el mensaje.</string>
+    <!-- Neprekinjeno poslusanje (17. 12. 2026) -->
+    <string name="chat_listen_start">Escuchar sin parar</string>
+    <string name="chat_listen_active">Escuchando… (diga «stop listening» para terminar)</string>
+    <string name="chat_listen_speaking">Hablando…</string>
+    <string name="chat_listen_waiting">Espero y luego sigo escuchando…</string>
+    <string name="chat_listen_stop">Dejar de escuchar</string>
+    <string name="chat_listen_started">Le escucho. Diga lo que necesita; para terminar, diga stop listening o toque Dejar de escuchar.</string>
+    <string name="chat_listen_stopped">He dejado de escuchar.</string>
+    <string name="chat_listen_stopped_silence">No he oído ninguna voz tres veces seguidas, así que he dejado de escuchar para ahorrar batería.</string>
+    <string name="chat_listen_unavailable">La escucha continua necesita Gemini o un inicio de sesión de Google (Vertex) como cerebro y la «Reducción de ruido» activada.</string>
     <string name="set_noise_reduction">Reducción de ruido</string>
     <string name="set_noise_reduction_note">Para lugares ruidosos. Llamadas: Lina filtra el ruido de fondo de quien llama. Micrófono de la asistente: Lina graba con la reducción de ruido del teléfono, detecta sola el final de la voz y su proveedor Gemini transcribe la grabación. Desactivado: como antes (reconocimiento de voz del sistema).</string>
     <string name="set_prewarm">Respuesta más rápida: abrir la sesión del asesor mientras suena</string>
