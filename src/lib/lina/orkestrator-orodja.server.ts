@@ -61,6 +61,8 @@ export type OdvisnostiOrodij = {
   slack?: import("./slack.server.ts").ZahtevaSlack;
   /** Naloga 83 (preizkus): simulirana platforma (peskovnik preizkusov in besedilo na Windows). */
   platforma?: Platforma;
+  /** Revizija dodatkov 17. 12. (preizkus): stikalo n8n in lazni seznam/zagon tokov. */
+  n8n?: { vklopljen: () => Promise<boolean>; seznam: () => Promise<string>; zazeni: (tok: string) => Promise<string> };
 };
 
 /** Naloga 83: zazeni_preizkuse na Windows (peskovnik bubblewrap je samo Linux; koda projekta se brez njega ne izvaja). */
@@ -1398,6 +1400,37 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         if (!p.ok) return p;
         const vrstice = p.v.najdbe.map((n) => `- ${n.id} [${n.vir}, ${n.resnost}] ${n.datoteka}${n.vrstica ? `:${n.vrstica}` : ""}: ${n.opis.slice(0, 400)}${n.scenarij ? ` Scenarij: ${n.scenarij.slice(0, 300)}` : ""}`);
         return { ok: true, rezultat: `Pregled commita ${p.v.commit.slice(0, 12)}: ${p.v.opomba} Slepi pregled opravljen. Najdb: ${p.v.najdbe.length}.\n${vrstice.join("\n")}${p.v.najdbe.length ? "\nVsako najdbo popravi (nov commit s preizkusom, nato nov pregled) ali zavrni z razlogom (oznaci_najdbo; zavrnitev potrdi lastnik)." : "\nNaprej: poln_preizkus."}` };
+      },
+    },
+    {
+      // revizija dodatkov 17. 12. 2026: dodatek n8n je bil orkestratorju nedosegljiv; seznam je branje, zagon toka vedno čaka lastnika
+      razred: "pisanje",
+      potrditevZa: async (a) => a.dejanje !== "seznam",
+      definicija: {
+        ime: "n8n",
+        opis: "Dodatek n8n na tem računalniku: seznam tokov ali zagon obstoječega toka po ID iz seznama (ime ni dovolj). Zagon potrdi lastnik. Deluje samo, ko je n8n vklopljen v Nastavitve → Dodatki.",
+        parametri: {
+          type: "object",
+          properties: { dejanje: { type: "string", enum: ["seznam", "zazeni"] }, tok: { type: "string", maxLength: 200 } },
+          required: ["dejanje"],
+        },
+      },
+      izvedi: async (a, k) => {
+        const n = odv.n8n ?? {
+          vklopljen: async () => (await (await import("./pravila.server.ts")).loadPravila(root)).dodatki?.n8n === true,
+          seznam: async () => (await import("./n8n.server.ts")).kanalSeznamN8n(root),
+          // samo ID: lastnik potrdi natanko ta tok (ime bi se razrešilo šele po potrditvi; pregled 17. 12.)
+          zazeni: async (tok: string) => (await import("./n8n.server.ts")).kanalZazeniN8n(root, tok, {}, { samoId: true }),
+        };
+        if (!(await n.vklopljen().catch(() => false))) return napaka("Dodatek n8n je izklopljen. Lastnik ga vklopi v Nastavitve → Dodatki.");
+        try {
+          if (a.dejanje === "seznam") return { ok: true, rezultat: await n.seznam() };
+          if (a.dejanje !== "zazeni" || typeof a.tok !== "string" || !a.tok.trim()) return napaka("Za zagon navedi ID toka (dejanje seznam).");
+          if (k.potrjeno !== true) return napaka("Zagon toka n8n potrdi lastnik.");
+          return { ok: true, rezultat: await n.zazeni(a.tok.trim()) };
+        } catch (e) {
+          return napaka(`n8n: ${e instanceof Error ? e.message.slice(0, 300) : "napaka"}`);
+        }
       },
     },
     {

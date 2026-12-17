@@ -272,3 +272,27 @@ test("zavrnitev s telefona konča nalogo: telefon dobi en konec in nič novih pr
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("naloga s telefona: vklopljeni Programi (CLI-Anything) so v cilju orkestratorja, izklopljeni ne (revizija dodatkov 17. 12.)", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "lina-test-programi-"));
+  const o = orkestrator(dir) as any;
+  const nova = o.nova;
+  const cilji: string[] = [];
+  o.nova = async (v: { cilj: string }) => { cilji.push(v.cilj); throw new Error("ustavljeno v preizkusu"); };
+  const naloga = (id: string): Naloga => ({ id, besedilo: "Pretvori slike v mapi", posiljatelj: "n-1", izvor: "asistent" });
+  // hitri zagon bere ~/Lina-naloge: v preizkusu začasna domača mapa, ne prava
+  const home = process.env.HOME;
+  process.env.HOME = dir;
+  try {
+    await assert.rejects(new IzvajalecOrkestrator({ root: dir, programi: async () => ["gimp", "linuxmint"] }).zacni(naloga("p1"), () => undefined));
+    await assert.rejects(new IzvajalecOrkestrator({ root: dir, programi: async () => [] }).zacni(naloga("p2"), () => undefined));
+    assert.equal(cilji.length, 2, JSON.stringify(cilji));
+    assert.match(cilji[0]!, /gimp, linuxmint/);
+    assert.match(cilji[0]!, /kernel_ukaz/);
+    assert.doesNotMatch(cilji[1]!, /cli-anything/);
+  } finally {
+    if (home === undefined) delete process.env.HOME; else process.env.HOME = home;
+    o.nova = nova;
+    await rm(dir, { recursive: true, force: true });
+  }
+});

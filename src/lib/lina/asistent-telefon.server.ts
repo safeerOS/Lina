@@ -528,6 +528,8 @@ export function uskladiAsistenta(dir?: string, o: { zamenjajRezervoVrat?: boolea
         pot: async () => potVticnice(root, process.platform, (await preberiKanal(root)).imeCevi),
         zeton: async () => (await preberiKanal(root)).zeton,
         ozjiKrog: () => krog,
+        // dodatek Programi: imena nameščenih cli-anything-* samo, ko je stikalo vklopljeno (revizija 17. 12.: prej ni bilo povezano)
+        programi: async () => (await import("./programi-dodatek.server.ts")).programiZaModel(async () => (await import("./pravila.server.ts")).loadPravila(root)),
         // orodje dodatki v Claude Code: stanje/n8n_seznam takoj, preklop in n8n ustvarjanje/zagon samo po podpisani odobritvi naprave
         dodatki: {
           stanje: async () => opisStanjaDodatkov(await stanjeDodatkovZaTelefon(root)),

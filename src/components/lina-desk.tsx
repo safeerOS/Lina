@@ -3296,6 +3296,9 @@ const RAZLOG_SLOVENSKI: Record<string, Beseda> = {
 };
 
 /** Dodatki (Paperclip, n8n, AFFiNE): privzeto izklopljeni; vklop samo dovoli uporabo, zagon vrata telemetrija (glej pravila.dodatki). */
+/** Lokalni vmesnik zagnanega dodatka (dodatki.server.ts: samo 127.0.0.1). */
+const NASLOV_DODATKA: Partial<Record<string, string>> = { paperclip: "http://127.0.0.1:3100", n8n: "http://127.0.0.1:5678" };
+
 function DodatkiPanel({ pravila, busy, onChange, onSave, onError }: { pravila: Pravila; busy: boolean; onChange: (pravila: Pravila) => void; onSave: () => void; onError: (sporocilo: string) => void }) {
   const dodatki = pravila.dodatki ?? {
     paperclip: false,
@@ -3333,7 +3336,6 @@ function DodatkiPanel({ pravila, busy, onChange, onSave, onError }: { pravila: P
   const vrstice: Array<[keyof NonNullable<Pravila["dodatki"]>, string]> = [
     ["paperclip", t("uiDodatkiPaperclip")],
     ["n8n", t("uiDodatkiN8n")],
-    ["affine", t("uiDodatkiAffine")],
     ["programi", t("uiDodatkiProgrami")],
     ["slovenski", t("uiDodatkiSlovenski")],
   ];
@@ -3361,6 +3363,12 @@ function DodatkiPanel({ pravila, busy, onChange, onSave, onError }: { pravila: P
               {oznaka}
               {napisStanja(kljuc) ? <span className="ml-2 text-xs text-[var(--color-moss)]">({napisStanja(kljuc)})</span> : null}
             </label>
+            {/* revizija dodatkov 17. 12.: zagnan dodatek mora biti uporaben, zato povezava na njegov lokalni vmesnik */}
+            {stanja[kljuc] === "deluje" && NASLOV_DODATKA[kljuc] ? (
+              <a className="ml-8 inline-flex min-h-11 items-center text-sm underline" href={NASLOV_DODATKA[kljuc]} target="_blank" rel="noopener noreferrer">
+                {t("uiDodatekOdpri")} {oznaka.split(" (")[0]}
+              </a>
+            ) : null}
           </li>
         ))}
       </ul>
