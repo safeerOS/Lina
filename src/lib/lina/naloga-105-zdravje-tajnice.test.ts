@@ -20,6 +20,7 @@ import { verigaKlica } from "./preklop-ponudnikov.server.ts";
 import { mapaPrijave } from "./google-poti.server.ts";
 import { potAdc } from "./prijava-google.server.ts";
 import { writeJson } from "./store.server.ts";
+import { nastaviOgrevanjeZaPreizkus } from "./ogrevanje-klica.server.ts";
 
 const KOREN = mkdtempSync(path.join(tmpdir(), "lina-n105-"));
 process.on("exit", () => rmSync(KOREN, { recursive: true, force: true }));
@@ -33,6 +34,9 @@ beforeEach(() => {
   pocistiIzlocitve();
   zabeleziZdravjePrijave("neznano");
   zahtevkov = 0;
+  // saveBrain(vertex) v pripravi sprozi ogrevanje povezav po 1 s (obnoviOsvezevanjePoMenjavi); pod obremenitvijo je padlo v merjeni
+  // del preizkusa (HEAD /generate_204) in stelo kot klic pregleda. Ogrevanje ni predmet tega preizkusa.
+  nastaviOgrevanjeZaPreizkus(async () => {});
   // pregled zdravja ne sme nicesar poslati navzven (tudi ne preizkusnega klica modela)
   globalThis.fetch = (async () => {
     zahtevkov++;
@@ -41,6 +45,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   globalThis.fetch = praviFetch;
+  nastaviOgrevanjeZaPreizkus(null);
   pocistiIzlocitve();
   zabeleziZdravjePrijave("neznano");
   for (const [ime, v] of Object.entries(okolje)) {
