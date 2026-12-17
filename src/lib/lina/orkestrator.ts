@@ -526,6 +526,56 @@ export function oznaciNepreverjeneIzide(odgovor: string, izpisi: readonly string
   }).join(" ")).join("\n");
 }
 
+// --- vitka orodja (ideja: aartiq/servicenow-mcp »lean mode«, ELv2, samo ideja; koda lastna) ------------------------------------
+
+/** Orodje, s katerim model poisce in nalozi definicije orodij zunaj jedra (vitki nacin). */
+export const IME_ISKANJA_ORODIJ = "poisci_orodja";
+
+/**
+ * Jedro vitkega nacina: definicije, ki gredo modelu ob vsakem klicu (ostala orodja model nalozi s poisci_orodja). Izbira: vgrajeno
+ * porocanje in vprasanje lastniku (orkestrator sam odpira klice vprasaj_lastnika), svetovalec (filter po izbiri lastnika ostane),
+ * iskanje orodij ter najpogostejsa orodja branja, iskanja, urejanja kode in preizkusov iz NAVODILO_ORKESTRATORJA.
+ */
+export const JEDRO_ORODIJ: ReadonlyArray<string> = [
+  "porocaj_vmesno", "vprasaj_lastnika", "vprasaj_svetovalca", IME_ISKANJA_ORODIJ,
+  "seznam_mape", "preberi_datoteko", "preberi_dokument", "poisci_v_znanju", "isci_splet", "preberi_stran",
+  "isci_v_kodi", "zapisi_datoteko", "uredi_kodo", "zazeni_preizkuse", "stanje_razvoja", "kernel_ukaz",
+  // skrajsan izpis orodja napoti na isci_v_izpisu: brez njega v jedru bi vsak tak korak stal en krog vec
+  "isci_v_izpisu",
+];
+
+export const NAVODILO_VITKIH_ORODIJ =
+  " Vitki nacin: ob vsakem koraku vidis samo jedro orodij. Ce orodja za korak ni med danimi (npr. gradnja APK, naprava, okno racunalnika, " +
+  `Slack, commit, potisk), ga najprej poisci z ${IME_ISKANJA_ORODIJ} (kljucne besede); najdena orodja so na voljo od naslednjega koraka.`;
+
+const zlozi = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+const besede = (s: string) => zlozi(s).split(/[^a-z0-9]+/).filter(Boolean);
+
+/**
+ * Vitki nacin: orodja, ki ustrezajo poizvedbi (brez sumnikov in velikih crk). Tocke: celo ime 100, beseda imena 3, beseda opisa 1;
+ * beseda poizvedbe se primerja s korenom (brez zadnjih dveh crk pri daljsih besedah: »datoteke« najde »datoteko«).
+ * shortcut: preprosto ujemanje predpon brez slovarja; ce model pogosto ne najde orodja, dodaj sopomenke v opise orodij.
+ */
+export function poisciOrodja(definicije: ReadonlyArray<DefinicijaOrodja>, poizvedba: string, najvec = 5): DefinicijaOrodja[] {
+  const q = zlozi(poizvedba).trim();
+  const koreni = [...new Set(besede(poizvedba).filter((b) => b.length >= 3).map((b) => (b.length > 4 ? b.slice(0, -2) : b)))];
+  const tocke = definicije.map((d, i) => {
+    const ime = d.ime.toLowerCase();
+    if (ime === q || ime === q.replace(/\s+/g, "_")) return { d, i, t: 100 };
+    const deliImena = ime.split(/[_-]+/);
+    const opis = besede(d.opis);
+    let t = 0;
+    for (const k of koreni) {
+      if (deliImena.some((x) => x.startsWith(k))) t += 3;
+      else if (opis.some((x) => x.startsWith(k))) t += 1;
+    }
+    return { d, i, t };
+  });
+  // celo ime: samo to orodje (brez sosedov)
+  if (tocke.some((x) => x.t === 100)) return tocke.filter((x) => x.t === 100).map((x) => x.d);
+  return tocke.filter((x) => x.t > 0).sort((a, b) => b.t - a.t || a.i - b.i).slice(0, Math.max(1, najvec)).map((x) => x.d);
+}
+
 export const NAVODILO_ORKESTRATORJA =
   "Si Lina, asistentka, ki samostojno izvede nalogo lastnika z orodji. Delaj po korakih: najprej kratek nacrt (orodje porocaj_vmesno), " +
   "nato orodja; po vsakem pomembnem koraku porocaj_vmesno z izidom. " +
