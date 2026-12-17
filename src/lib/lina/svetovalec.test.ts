@@ -4,7 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { setupOwner } from "./auth.server.ts";
-import { izberiSvetovalce, NAJVEC_STEVCEV_NALOG, NAJVEC_VPRASANJ_NA_NALOGO, preizkusiSvetovalcaLastnik, stejVprasanje, stanjeSvetovalca, vprasajSvetovalca, type Zagon } from "./svetovalec.server.ts";
+import { izberiSvetovalce, NAJVEC_STEVCEV_NALOG, NAJVEC_VPRASANJ_NA_NALOGO, preizkusiSvetovalcaLastnik, stejVprasanje, svetovalecLastnik, stanjeSvetovalca, vprasajSvetovalca, type Zagon } from "./svetovalec.server.ts";
 
 test("svetovalec: brez zastavice ga ni; z njo dobi samo vprašanje v prazni mapi, brez ključev, in zapiše se", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "lina-sv-"));
@@ -17,7 +17,7 @@ test("svetovalec: brez zastavice ga ni; z njo dobi samo vprašanje v prazni mapi
     let klic: { ukaz: string; args: string[]; env: NodeJS.ProcessEnv } | null = null;
     const zagon: Zagon = async (ukaz, args, _cwd, env) => ((klic = { ukaz, args, env }), "nasvet");
     await izberiSvetovalce(["claude"], dir);
-    assert.deepEqual(await stanjeSvetovalca(dir), { naVoljo: [], izbrani: [] });
+    assert.deepEqual(await stanjeSvetovalca(dir), { naVoljo: [], izbrani: [], vloge: {} });
     assert.equal((await vprasajSvetovalca("Kako?", dir, zagon)).ok, false);
     assert.equal(klic, null);
     await writeFile(path.join(dir, "svetovalec-narocnina"), "");
@@ -54,6 +54,18 @@ test("svetovalec: brez zastavice ga ni; z njo dobi samo vprašanje v prazni mapi
     assert.deepEqual(await preizkusiSvetovalcaLastnik("claude", zeton, dir, odgovarja("Please log in")), { ok: false });
     assert.deepEqual(await preizkusiSvetovalcaLastnik("claude", zeton, dir, odgovarja("")), { ok: false });
     await assert.rejects(preizkusiSvetovalcaLastnik("claude", null, dir, odgovarja("DA")));
+    // vloge iz Nastavitev: shranijo se samo znane vloge za znane svetovalce; »samodejno« (prazno) vlogo odstrani
+    await svetovalecLastnik(zeton, { agenti: ["claude"], vloge: { claude: "kritik", grok: "neznana", __proto__: "x", agy: 5 } }, dir);
+    assert.deepEqual((await svetovalecLastnik(zeton, undefined, dir)).vloge, { claude: "kritik" });
+    await svetovalecLastnik(zeton, { vloge: { claude: "" } }, dir);
+    assert.deepEqual((await svetovalecLastnik(zeton, undefined, dir)).vloge, {});
+    assert.ok((await svetovalecLastnik(zeton, undefined, dir)).izbrani.includes("claude"), "samo vloge ne spremenijo izbire");
+    await assert.rejects(svetovalecLastnik(null, { vloge: { claude: "kritik" } }, dir));
+    // kljukica in vloga hkrati: oba zapisa ostaneta (po vrsti, brez povozitve)
+    await Promise.all([svetovalecLastnik(zeton, { agenti: ["claude"] }, dir), svetovalecLastnik(zeton, { vloge: { claude: "kritik" } }, dir)]);
+    const oba = await svetovalecLastnik(zeton, undefined, dir);
+    assert.ok(oba.izbrani.includes("claude") && oba.vloge.claude === "kritik", JSON.stringify(oba));
+    await svetovalecLastnik(zeton, { vloge: { claude: "" } }, dir);
     // stari zapis z enim svetovalcem ostane veljaven
     await writeFile(path.join(dir, "svetovalec.json"), '{"agent":"claude"}');
     assert.deepEqual((await stanjeSvetovalca(dir)).izbrani, ["claude"]);

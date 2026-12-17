@@ -2966,12 +2966,12 @@ export const svetovalecFn = createServerFn({ method: "GET" }).handler(async () =
 });
 
 export const izberiSvetovalceFn = createServerFn({ method: "POST" })
-  .validator((data: { agenti?: unknown }) => data)
+  .validator((data: { agenti?: unknown; vloge?: unknown }) => data)
   .handler(async ({ data }) => {
     noStore();
     clearLegacyCookie();
     const { svetovalecLastnik } = await import("./svetovalec.server.ts");
-    return svetovalecLastnik(await sessionToken(), { agenti: data?.agenti });
+    return svetovalecLastnik(await sessionToken(), { agenti: data?.agenti, vloge: data?.vloge });
   });
 
 export const preizkusiSvetovalcaFn = createServerFn({ method: "POST" })

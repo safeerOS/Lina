@@ -98,14 +98,21 @@ async function ukazAgenta(kdo: Svetovalec, v: string, cwd: string): Promise<[str
   ]];
 }
 
-export async function stanjeSvetovalca(dir?: string): Promise<{ naVoljo: Svetovalec[]; izbrani: Svetovalec[] }> {
+/** Samo znane vloge za znane svetovalce (vrednost iz datoteke ali od odjemalca ne pride v poziv, samo ime iz VLOGE_SVETOVALCEV). */
+function cisteVloge(x: unknown): Partial<Record<Svetovalec, string>> {
+  if (!x || typeof x !== "object") return {};
+  const v = x as Record<string, unknown>;
+  return Object.fromEntries(SVETOVALCI.filter((s) => Object.hasOwn(v, s) && typeof v[s] === "string" && Object.hasOwn(VLOGE_SVETOVALCEV, v[s] as string)).map((s) => [s, v[s] as string]));
+}
+
+export async function stanjeSvetovalca(dir?: string): Promise<{ naVoljo: Svetovalec[]; izbrani: Svetovalec[]; vloge: Partial<Record<Svetovalec, string>> }> {
   const root = resolveDataDir(dir);
-  if (!(await access(path.join(root, ZASTAVICA)).then(() => true, () => false))) return { naVoljo: [], izbrani: [] };
+  if (!(await access(path.join(root, ZASTAVICA)).then(() => true, () => false))) return { naVoljo: [], izbrani: [], vloge: {} };
   const naVoljo: Svetovalec[] = [];
   for (const s of SVETOVALCI) if (await ukazAgenta(s, "", "/tmp")) naVoljo.push(s);
-  const z = await readJsonFile<{ agent?: unknown; agenti?: unknown }>(root, NASTAVITEV).catch(() => null);
+  const z = await readJsonFile<{ agent?: unknown; agenti?: unknown; vloge?: unknown }>(root, NASTAVITEV).catch(() => null);
   const shranjeni: unknown[] = Array.isArray(z?.agenti) ? z.agenti : [z?.agent];
-  return { naVoljo, izbrani: naVoljo.filter((s) => shranjeni.includes(s)) };
+  return { naVoljo, izbrani: naVoljo.filter((s) => shranjeni.includes(s)), vloge: cisteVloge((z as { vloge?: unknown } | null)?.vloge) };
 }
 
 export async function izberiSvetovalce(agenti: unknown, dir?: string): Promise<void> {
@@ -115,10 +122,28 @@ export async function izberiSvetovalce(agenti: unknown, dir?: string): Promise<v
   await writeJson(resolveDataDir(dir), NASTAVITEV, { agenti: izbrani, ...(vloge && typeof vloge === "object" ? { vloge } : {}) });
 }
 
-export async function svetovalecLastnik(token: string | null, nov?: { agenti?: unknown }, dir?: string) {
+/** Zapisi nastavitve svetovalcev gredo po vrsti (kljukica in vloga hkrati ne povozita druga druge). */
+const vrstaZapisov = new Map<string, Promise<unknown>>();
+
+export async function svetovalecLastnik(token: string | null, nov?: { agenti?: unknown; vloge?: unknown }, dir?: string) {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
-  if (nov) await izberiSvetovalce(nov.agenti, root);
+  const prej = vrstaZapisov.get(root) ?? Promise.resolve();
+  const zdaj = prej.catch(() => undefined).then(() => zapisiSvetovalce(root, nov));
+  vrstaZapisov.set(root, zdaj);
+  return zdaj;
+}
+
+async function zapisiSvetovalce(root: string, nov?: { agenti?: unknown; vloge?: unknown }) {
+  if (nov?.agenti !== undefined) await izberiSvetovalce(nov.agenti, root);
+  if (nov?.vloge && typeof nov.vloge === "object") {
+    // vloge iz Nastavitev: prazna vrednost = samodejno (vloga odpade); neznane se ne shranijo
+    const z = (await readJsonFile<Record<string, unknown>>(root, NASTAVITEV).catch(() => null)) ?? {};
+    const vhod = nov.vloge as Record<string, unknown>;
+    const vloge = { ...cisteVloge(z.vloge), ...cisteVloge(vhod) };
+    for (const s of SVETOVALCI) if (Object.hasOwn(vhod, s) && vhod[s] === "") delete vloge[s];
+    await writeJson(root, NASTAVITEV, { ...z, vloge });
+  }
   return stanjeSvetovalca(root);
 }
 
@@ -160,7 +185,7 @@ export async function vprasajSvetovalca(vprasanje: string, dir?: string, zagon: 
   const cist = (o: { kdo: Svetovalec; nasvet: string }) => !pregledOdhodnega(o.nasvet).zadetki.length;
   const vprasaj = (kdo: Svetovalec, poziv: string) => (klicev++, klic(kdo, poziv, zagon));
   // vsak svetovalec dobi svojo vlogo (lastnikova iz svetovalec.json »vloge« ali po vrsti); en sam svetovalec je brez vloge
-  const lastnikove = (await readJsonFile<{ vloge?: Record<string, unknown> }>(root, NASTAVITEV).catch(() => null))?.vloge ?? {};
+  const lastnikove: Record<string, unknown> = cisteVloge((await readJsonFile<{ vloge?: unknown }>(root, NASTAVITEV).catch(() => null))?.vloge);
   const privzete = Object.keys(VLOGE_SVETOVALCEV);
   const vloga = (kdo: Svetovalec, i: number) => {
     const ime = typeof lastnikove[kdo] === "string" && Object.hasOwn(VLOGE_SVETOVALCEV, lastnikove[kdo] as string) ? lastnikove[kdo] as string : privzete[i % privzete.length]!;
