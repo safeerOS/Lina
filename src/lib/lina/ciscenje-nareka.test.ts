@@ -30,7 +30,7 @@ test("surovi prepis ostane za razveljavitev, samo ce se je kaj spremenilo", () =
   assert.deepEqual(ocistiNarek("eee"), { besedilo: "", surovo: "eee" });
 });
 
-test("prepis (Gemini in OpenAI) gre skozi ciscenje in vrne surovo", () => {
+test("prepis (Gemini, OpenAI in lokalni Whisper) gre skozi ciscenje in vrne surovo", () => {
   const src = readFileSync(new URL("./glas-pogovor.server.ts", import.meta.url), "utf8");
-  assert.equal((src.match(/ocistiNarek\(/g) ?? []).length, 2);
+  assert.equal((src.match(/ocistiNarek\(/g) ?? []).length, 3);
 });

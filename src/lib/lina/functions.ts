@@ -1305,11 +1305,66 @@ export const koledarIzbrisiFn = createServerFn({ method: "POST" })
   });
 
 export const prepisFn = createServerFn({ method: "POST" })
-  .validator((data: { zvok?: string; mime?: string }) => data ?? {})
+  .validator((data: { zvok?: string; mime?: string; jezik?: unknown }) => data ?? {})
   .handler(async ({ data }) => {
     noStore();
     clearLegacyCookie();
-    return prepisiZvok(String(data?.zvok ?? ""), String(data?.mime ?? ""), await sessionToken());
+    return prepisiZvok(String(data?.zvok ?? ""), String(data?.mime ?? ""), await sessionToken(), undefined, undefined, { jezik: data?.jezik });
+  });
+
+/** F5 pretocni glas: kosi PCM med snemanjem (zeton seje, lastnik ob vsakem kosu); takojsnji ukaz pred koncem govora. */
+export const zacniGlasTokFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { zacniTok } = await import("./glas-tok.server.ts");
+  return zacniTok(await sessionToken());
+});
+
+export const kosGlasTokaFn = createServerFn({ method: "POST" })
+  .validator((data: { id?: string; st?: number; pcm?: string }) => data ?? {})
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { kosToka } = await import("./glas-tok.server.ts");
+    return kosToka(String(data?.id ?? ""), Number(data?.st), String(data?.pcm ?? ""), await sessionToken());
+  });
+
+export const koncajGlasTokFn = createServerFn({ method: "POST" })
+  .validator((data: { id?: string }) => data ?? {})
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { koncajTok } = await import("./glas-tok.server.ts");
+    return koncajTok(String(data?.id ?? ""), await sessionToken());
+  });
+
+/** F5 nastavitve glasu: pretocni glas (privzeto vklopljen) in lokalni Whisper (stanje, izbira, pripravljen ukaz - nikoli izveden). */
+export const nastavitveGlasuFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const token = await sessionToken();
+  const { preberiStanjeWhisperja } = await import("./whisper-lokalno.server.ts");
+  const whisper = await preberiStanjeWhisperja(token);
+  const { tokVklopljen } = await import("./glas-tok.server.ts");
+  return { tok: await tokVklopljen(), whisper };
+});
+
+export const nastaviGlasTokFn = createServerFn({ method: "POST" })
+  .validator((data: { vklop?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nastaviTok } = await import("./glas-tok.server.ts");
+    return nastaviTok(data?.vklop, await sessionToken());
+  });
+
+export const nastaviWhisperFn = createServerFn({ method: "POST" })
+  .validator((data: { izbran?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nastaviWhisper } = await import("./whisper-lokalno.server.ts");
+    return nastaviWhisper(data?.izbran, await sessionToken());
   });
 
 /** 0.2.46 glasovni ukaz nad oznacenim: predlog, zamenja ga lupina po potrditvi. */

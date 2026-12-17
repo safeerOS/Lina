@@ -23,6 +23,9 @@ import {
   nastaviSamodejniZagonFn,
   samodejniZagonFn,
   nastavitveZvokaFn,
+  nastavitveGlasuFn,
+  nastaviGlasTokFn,
+  nastaviWhisperFn,
 } from "@/lib/lina/functions.ts";
 import { jezikVmesnika } from "@/lib/lina/besedila.ts";
 import { t2 } from "./besedila.ts";
@@ -416,6 +419,87 @@ export function CiscenjeZvokaStikalo({ razred }: { razred: string }) {
         {t2("zvokCiscenje")}
       </label>
       <p className="mt-1 text-xs text-[var(--color-moss)]">{t2("zvokCiscenjeOpis")}</p>
+      {napaka ? (
+        <p role="alert" className="text-xs text-[var(--color-signal)]">
+          {t2("zvokNapaka")}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * F5 glas v Nastavitvah: takojsnji ukazi med govorjenjem (privzeto vklopljeno) in lokalni Whisper (privzeto izklopljen, ker zahteva
+ * prenos). Gumb »Pripravi ukaz« samo PRIKAZE ukaz za lastnika; Lina nicesar ne prenese (prenos potrebuje lastnikov »da«).
+ */
+export function GlasNastavitve({ razred }: { razred: string }) {
+  type Stanje = Awaited<ReturnType<typeof nastavitveGlasuFn>>;
+  const [s, setS] = useState<Stanje | null>(null);
+  const [ukaz, setUkaz] = useState(false);
+  const [napaka, setNapaka] = useState(false);
+  useEffect(() => {
+    let zivo = true;
+    nastavitveGlasuFn()
+      .then((n) => {
+        if (zivo) setS(n);
+      })
+      .catch(() => undefined);
+    return () => {
+      zivo = false;
+    };
+  }, []);
+  async function tok(vklop: boolean) {
+    setNapaka(false);
+    try {
+      const r = await nastaviGlasTokFn({ data: { vklop } });
+      setS((p) => (p ? { ...p, tok: r.vklop } : p));
+    } catch {
+      setNapaka(true);
+    }
+  }
+  async function whisper(izbran: boolean) {
+    setNapaka(false);
+    try {
+      const w = await nastaviWhisperFn({ data: { izbran } });
+      setS((p) => (p ? { ...p, whisper: { ...p.whisper, ...w } } : p));
+    } catch {
+      setNapaka(true);
+    }
+  }
+  if (!s) return null;
+  const w = s.whisper;
+  return (
+    <div className="mt-4">
+      <label className={razred}>
+        <input type="checkbox" checked={s.tok} onChange={(e) => void tok(e.target.checked)} />
+        {t2("glasTok")}
+      </label>
+      <p className="mt-1 text-xs text-[var(--color-moss)]">{t2("glasTokOpis")}</p>
+      <label className={`${razred} mt-3`}>
+        <input type="checkbox" checked={w.izbran} disabled={!w.pripravljen && !w.izbran} onChange={(e) => void whisper(e.target.checked)} />
+        {t2("whisperIzberi")}
+      </label>
+      <p className="mt-1 text-xs text-[var(--color-moss)]">
+        {t2("whisperOpis")} {w.datoteka} ({Math.round(w.velikost / 1_048_576)} MB).
+      </p>
+      {w.pripravljen ? (
+        <p className="mt-1 text-xs text-[var(--color-moss)]">{t2("whisperPripravljen")}</p>
+      ) : (
+        <>
+          <p className="mt-1 text-xs text-[var(--color-moss)]">
+            {w.binarka ? null : t2("whisperBrezBinarke")} {w.model ? null : t2("whisperBrezModela")}
+          </p>
+          <button type="button" className="lina-gumb-majhen mt-2" aria-expanded={ukaz} onClick={() => setUkaz((x) => !x)}>
+            {t2("whisperPripravi")}
+          </button>
+          {ukaz ? (
+            <>
+              <p className="mt-2 text-xs text-[var(--color-moss)]">{t2("whisperUkazOpis")}</p>
+              <pre className="mt-1 overflow-x-auto whitespace-pre-wrap break-all text-xs" tabIndex={0}>{w.ukaz}</pre>
+            </>
+          ) : null}
+        </>
+      )}
       {napaka ? (
         <p role="alert" className="text-xs text-[var(--color-signal)]">
           {t2("zvokNapaka")}
