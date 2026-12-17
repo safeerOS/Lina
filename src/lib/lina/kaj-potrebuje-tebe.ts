@@ -8,13 +8,19 @@
  * Komentarji so brez sumnikov.
  */
 
-export type VirPotrebe = "tajnica" | "vprasanja" | "avtonomija" | "n8n" | "posta" | "poraba" | "preklop" | "povezave" | "klici";
+export type VirPotrebe = "tajnica" | "vprasanja" | "avtonomija" | "n8n" | "posta" | "poraba" | "preklop" | "povezave" | "okolje" | "klici";
+
+/** F6 doctor: manjkajoci deli za upravljanje racunalnika (okolje-racunalnika.server.ts); streznik vrne samo id-je, besedilo je v vmesniku. */
+export type IdOkolja = "wayland" | "xvfb" | "xephyr" | "xdotool" | "atspi" | "rsdo" | "lokalni" | "safeerctl";
+/** Brez teh upravljanje racunalnika ne dela: samo ti so na Domovu. Ostali so neobvezni in samo v porocilu scripts/lina-doctor.mts. */
+export const OBVEZNO_OKOLJE: ReadonlySet<IdOkolja> = new Set<IdOkolja>(["wayland", "xvfb", "xdotool", "atspi"]);
+export const RED_OKOLJA: readonly IdOkolja[] = ["wayland", "xvfb", "xephyr", "xdotool", "atspi", "rsdo", "lokalni", "safeerctl"];
 
 /** Vrstni red na kartici: najprej tajnica (klici), nato kar ustavi delo agentov, nato posta, poraba in povezave. */
-export const RED_VIROV: readonly VirPotrebe[] = ["tajnica", "vprasanja", "avtonomija", "n8n", "posta", "poraba", "preklop", "povezave", "klici"];
+export const RED_VIROV: readonly VirPotrebe[] = ["tajnica", "vprasanja", "avtonomija", "n8n", "posta", "poraba", "preklop", "povezave", "okolje", "klici"];
 
 export type IzidVira =
-  | { vir: VirPotrebe; stevilo: number; najstarejse: string | null; stopnja?: "opozorilo" | "dosezena"; pot?: "nadomestek" | "brez"; prek?: string }
+  | { vir: VirPotrebe; stevilo: number; najstarejse: string | null; stopnja?: "opozorilo" | "dosezena"; pot?: "nadomestek" | "brez"; prek?: string; manjka?: IdOkolja[] }
   | { vir: VirPotrebe; napaka: true };
 
 export type KajPotrebujeTebe = { vklop: boolean; viri: IzidVira[] };
@@ -31,6 +37,8 @@ export const STRAN_VIRA: Record<VirPotrebe, string> = {
   // NALOGA-95: izlocen ponudnik (potekla prijava Google, neveljaven kljuc) - Nastavitve → Možgani
   preklop: "nastavitve",
   povezave: "nastavitve",
+  // F6: Linin zaslon in upravljanje oken sta na strani Racunalnik
+  okolje: "racunalnik",
   klici: "klic",
 };
 

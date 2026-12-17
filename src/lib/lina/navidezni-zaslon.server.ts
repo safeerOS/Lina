@@ -181,7 +181,7 @@ function pocistiOstanke(dir: string, odv: Pick<OdvisnostiZaslona, "koncajStari">
 process.once("exit", () => void ustaviZaslon());
 
 const privzetoZaseden = (n: number) => existsSync(`/tmp/.X11-unix/X${n}`) || existsSync(`/tmp/.X${n}-lock`);
-const privzetoNajdi = (ime: string) => (existsSync(`/usr/bin/${ime}`) ? `/usr/bin/${ime}` : null);
+export const privzetoNajdi = (ime: string) => (existsSync(`/usr/bin/${ime}`) ? `/usr/bin/${ime}` : null);
 const privzetXauth = (auth: string, stevilka: number, piskotek: string) =>
   new Promise<void>((ok, ne) => {
     const { args, vhod } = argumentiXauth(auth, stevilka, piskotek);
@@ -244,7 +244,7 @@ async function zapisiAtomsko(pot: string, vsebina: string, veljavno: () => boole
     await zamenjajDatoteko(tmp, pot);
   } catch (e) { rmSync(tmp, { force: true }); throw e; }
 }
-const ZAGANJALNIK_ATSPI = ["/usr/libexec/at-spi-bus-launcher", "/usr/lib/at-spi2-core/at-spi-bus-launcher"];
+export const ZAGANJALNIK_ATSPI = ["/usr/libexec/at-spi-bus-launcher", "/usr/lib/at-spi2-core/at-spi-bus-launcher"];
 
 /** dbus-daemon z lastno nastavitvijo (samo AT-SPI), DISPLAY Lininega zaslona (iz njegovega okolja se zazene at-spi-bus-launcher) in lastnim XDG_RUNTIME_DIR. */
 export const privzetoVodilo = async (root: string, env: NodeJS.ProcessEnv): Promise<Vodilo | null> => {
@@ -281,7 +281,7 @@ export const privzetoVodilo = async (root: string, env: NodeJS.ProcessEnv): Prom
   return { naslov, run, pid: p.pid, ustavi: () => void p.kill("SIGTERM"), konec };
 };
 
-const NAMESTI: Record<VrstaZaslona, string> = {
+export const NAMESTI: Record<VrstaZaslona, string> = {
   ogled: "Xephyr ni nameščen (paket xserver-xephyr).",
   ozadje: "Xvfb ni nameščen (paket xvfb).",
 };

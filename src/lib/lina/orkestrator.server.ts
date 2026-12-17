@@ -281,11 +281,13 @@ export type NastavitveOrkestratorja = {
   merilec?: boolean;
   /** Vitki nacin (privzeto vklopljeno): modelu gre jedro orodij, ostala nalozi s poisci_orodja. Velja za nove naloge. */
   vitkaOrodja?: boolean;
+  /** F5 (privzeto vklopljeno): preprost korak na zaslonu gre hitremu modelu (hitri-korak.ts); izklop samo z izrecnim false. */
+  hitriKoraki?: boolean;
 };
 
 /** Naloga 53: stikala pravil programiranja (privzeto vklopljena; izklop samo z izrecnim false). */
-export type PraviloProgramiranja = "najprejPreizkus" | "primerVhodIzhod";
-const PRAVILA_PROGRAMIRANJA: ReadonlySet<string> = new Set<PraviloProgramiranja>(["najprejPreizkus", "primerVhodIzhod"]);
+export type PraviloProgramiranja = "najprejPreizkus" | "primerVhodIzhod" | "hitriKoraki";
+const PRAVILA_PROGRAMIRANJA: ReadonlySet<string> = new Set<PraviloProgramiranja>(["najprejPreizkus", "primerVhodIzhod", "hitriKoraki"]);
 
 export async function nastaviPraviloProgramiranja(pravilo: unknown, vklop: unknown, dir?: string): Promise<boolean> {
   if (typeof pravilo !== "string" || !PRAVILA_PROGRAMIRANJA.has(pravilo) || typeof vklop !== "boolean") throw new OrkestratorNapaka("oblika");
@@ -451,7 +453,7 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica, nalogaId?: stri
     const zavrzeno = [...slabi].filter((r) => r !== izid).map((r) => (r.ok ? r.usage : null));
     return zavrzeno.length ? { ...izid, zavrzeno } : izid;
   };
-  return async (sporocila, orodja, moznosti) => {
+  const glavni: KlicModela = async (sporocila, orodja, moznosti) => {
     const root = resolveDataDir(dir);
     const n = await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null);
     // S7 (c): ob zasebnem pravilu in razpolozljivem lokalnem modelu izrecna izbira oblaka ne velja (pravilo ima prednost)
@@ -606,6 +608,16 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica, nalogaId?: stri
     // naloga 41: callProviderZOrodji nima izhodnega filtra (callProvider ga ima) - skrivnosti ne gredo v oblak
     return callProviderZOrodji(brain, zakrito, orodja, { ...moznosti, vsebinaKlica: false });
   };
+  // F5 hitri model koraka (hitri-korak.ts): preprost korak na zaslonu gre najhitrejsemu modelu iz istega nacrta (dovoljeni, zasebno,
+  // z orodji); nacrtovanje in preverjanje ostaneta na pripetem modelu naloge. Izklop: hitriKoraki: false.
+  const { hitriModelKoraka, zHitrimKorakom } = await import("./hitri-korak.ts");
+  return zHitrimKorakom(glavni, async (sporocila) => {
+    const n = await readJsonFile<NastavitveOrkestratorja>(resolveDataDir(dir), NASTAVITVE_ORKESTRATORJA).catch(() => null);
+    if (!pripet || n?.hitriKoraki === false) return null;
+    const nacrt = await nacrtMozganov(dir, { besedilo: "", vrsta: "orodja" }, { dovoljeni: DOVOLJENI_MOZGANI_PROGRAMIRANJA, zaupno: true, zasebno: true }).catch(() => null);
+    const red = (nacrt?.red ?? []).filter((m) => !openaiBrezOrodij(m.provider, m.model) && (!n?.mozganiProgramiranja || m.provider === n.mozganiProgramiranja));
+    return hitriModelKoraka(sporocila, red, pripet);
+  }, (m, sporocila, orodja, moznosti) => callProviderZOrodji(m, zakrijZaModel(sporocila), orodja, { ...moznosti, vsebinaKlica: false }));
 }
 
 /** Naloga 44: isti model programiranja za slepi pregled kode (razvojni-tok.server.ts), locen klic brez orodij. */

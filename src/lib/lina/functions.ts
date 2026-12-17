@@ -2398,6 +2398,7 @@ export const stanjeAgentPomociFn = createServerFn({ method: "GET" }).handler(asy
     // naloga 53: pravila programiranja (privzeto vklopljena)
     najprejPreizkus: orkNast.najprejPreizkus !== false,
     primerVhodIzhod: orkNast.primerVhodIzhod !== false,
+    hitriKoraki: orkNast.hitriKoraki !== false,
     // naloga 40: Lina sama zazene in ugasne Lina-Kernel (privzeto vklopljeno)
     kernel: await (await import("./lina-kernel.server.ts")).jeKernelVklopljen(root),
     // naloga 97d/6: Lina-Kernel na Windows ni preverjen (python3, PATH /usr/bin:/bin) - vmesnik ga oznaci
@@ -3177,9 +3178,19 @@ export const stanjeKajPotrebujeFn = createServerFn({ method: "GET" }).handler(as
   noStore();
   clearLegacyCookie();
   await requireOwner(await sessionToken(), resolveDataDir());
-  const { jeKajPotrebujeVklopljeno } = await import("./kaj-potrebuje-tebe.server.ts");
-  return { vklop: await jeKajPotrebujeVklopljeno() };
+  const { jeKajPotrebujeVklopljeno, jeOkoljeVklopljeno } = await import("./kaj-potrebuje-tebe.server.ts");
+  return { vklop: await jeKajPotrebujeVklopljeno(), okolje: await jeOkoljeVklopljeno() };
 });
+
+/** F6 doctor: stikalo vrstice »Za upravljanje racunalnika manjka« (privzeto vklopljeno). */
+export const nastaviOkoljeKajPotrebujeFn = createServerFn({ method: "POST" })
+  .validator((data: { okolje?: unknown }) => ({ okolje: data?.okolje !== false }))
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nastaviOkoljeKajPotrebuje } = await import("./kaj-potrebuje-tebe.server.ts");
+    return nastaviOkoljeKajPotrebuje(data.okolje, await sessionToken());
+  });
 
 export const nastaviKajPotrebujeFn = createServerFn({ method: "POST" })
   .validator((data: { vklop?: unknown }) => ({ vklop: data?.vklop !== false }))
