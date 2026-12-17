@@ -188,6 +188,8 @@ describe("vitka orodja: orkestrator", () => {
     assert.equal(poslano.length, 0);
     await cakaj(() => stanjeVprasanjZaRoot(d).vprasanja.some((v) => v.naloga === n.id && v.stanje === "caka"));
 
+    // pocakaj zadnji zapis o2, sicer pod obremenitvijo prepise podtaknjeno datoteko z veljavno
+    await cakaj(async () => (await o2.preberi(n.id))?.faza === "caka-potrditev");
     // podtaknjen seznam (brez novega podpisa) naloge ne nalozi
     const datoteka = path.join(d, "orkestrator", `${n.id}.json`);
     const x = JSON.parse(await readFile(datoteka, "utf8"));

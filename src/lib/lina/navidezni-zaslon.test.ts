@@ -680,9 +680,9 @@ describe("F2: nacini upravljanja (vodenje, dry-run, ozadje)", () => {
     const root = await mkdtemp(path.join(tmpdir(), "lina-nacin-"));
     const token = await setupOwner("geslo-test-1234", root);
     await assert.rejects(nastaviUpravljanjeLastnik(undefined, null, root, "dry-run"));
-    assert.deepEqual(await nastaviUpravljanjeLastnik(undefined, token, root, "dry-run"), { vklopljen: true, nacin: "dry-run" });
-    assert.deepEqual(await nastaviUpravljanjeLastnik(false, token, root), { vklopljen: false, nacin: "dry-run" }, "vklop ne izbrise nacina");
-    assert.deepEqual(await nastaviUpravljanjeLastnik(true, token, root, "ozadje"), { vklopljen: true, nacin: "ozadje" });
+    assert.deepEqual(await nastaviUpravljanjeLastnik(undefined, token, root, "dry-run"), { vklopljen: true, nacin: "dry-run", takojsnjiUkazi: true });
+    assert.deepEqual(await nastaviUpravljanjeLastnik(false, token, root), { vklopljen: false, nacin: "dry-run", takojsnjiUkazi: true }, "vklop ne izbrise nacina");
+    assert.deepEqual(await nastaviUpravljanjeLastnik(true, token, root, "ozadje"), { vklopljen: true, nacin: "ozadje", takojsnjiUkazi: true });
     for (const [v, n] of [[undefined, undefined], [undefined, "hitro"], ["da", undefined], [undefined, 3], [true, null]] as const) {
       await assert.rejects(nastaviUpravljanjeLastnik(v, token, root, n), /Neveljavna nastavitev/, JSON.stringify([v, n]));
     }

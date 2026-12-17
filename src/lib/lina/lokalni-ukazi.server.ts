@@ -20,10 +20,11 @@ import type { IzidOrodja } from "./orkestrator.ts";
 export type IzidLokalnega = { ok: true; rezultat: string; izVirov?: true; okno?: string } | { ok: false; napaka: string; izVirov?: true };
 /** Vrata vracajo samo ok/napaka; drugo (cakanje) pri lokalnem ukazu ne obstaja. */
 const izVrat = (i: IzidOrodja): IzidLokalnega => ("ok" in i ? (i.ok ? { ok: true, rezultat: i.rezultat } : i) : { ok: false, napaka: "Lokalni ukaz ni mogoč." });
-import { LokalniUkazi, MAPE, razberiLokalniUkaz, type CiljOdpiranja, type LokalniUkaz } from "./lokalni-ukazi.ts";
-import { kontekstUpravljanja, orodjaUpravljanja, prepovedanoOkno, vezavaNaloge, zaporednoMiska, type OdvisnostiUpravljanja, type VezavaOkna } from "./upravljanje-zaslona.server.ts";
+import { LokalniUkazi, MAPE, razberiLokalniUkaz, urlZaOdpiranje, varenZaGlas, type CiljOdpiranja, type LokalniUkaz } from "./lokalni-ukazi.ts";
+import { kontekstUpravljanja, orodjaUpravljanja, prepovedanoOkno, takojsnjiUkaziVklopljeni, vezavaNaloge, zaporednoMiska, type OdvisnostiUpravljanja, type VezavaOkna } from "./upravljanje-zaslona.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { okoljeLininegaZaslona } from "./navidezni-zaslon.server.ts";
+import { zasebnoNaRacunalniku } from "./zaslon-naprave.server.ts";
 
 export type OdvisnostiLokalnih = OdvisnostiUpravljanja & {
   /** Zagon programa v ozadju (preizkus: lazen); vrne true, ce je proces zagnan. */
@@ -76,6 +77,16 @@ export function lokalniUkazIzBesedila(dir: string | undefined, besedilo: string,
 }
 
 /**
+ * F3: sme ukaz mimo modela? Takojsnji (varni) ukazi samo, ce stikalo »takojsnjiUkazi« ni izklopljeno; izklopljeno = gre modelu.
+ * Ostali lokalni ukazi (vpis, postopek z vrednostjo ...) ostanejo lokalni: njihovo besedilo je lahko geslo in ne sme modelu.
+ */
+export async function brezModela(dir: string | undefined, u: UkazStreznika): Promise<boolean> {
+  // samo navigacija (drsenje, varne tipke); stevilke ostanejo lokalne, sicer bi »pokaži številke« sel modelu, »klikni N« pa ne
+  const takojsnji = u.vrsta === "drsi" || u.vrsta === "odpri_url" || (u.vrsta === "tipke" && varenZaGlas(u));
+  return !takojsnji || (await takojsnjiUkaziVklopljeni(dir));
+}
+
+/**
  * »zaženi postopek izdaje« je lahko navaden pogovor: lokalni ukaz je samo, ce postopek obstaja, ali ce nosi korake ali vrednost
  * (ti sta lahko geslo in ne smeta modelu, tudi ob tipkarski napaki v imenu).
  */
@@ -111,7 +122,7 @@ const privzetZagon = (program: string, args: string[], env: NodeJS.ProcessEnv) =
 
 const OPIS: Record<UkazStreznika["vrsta"], string> = {
   stevilke: "številke elementov", klikni_st: "klik po številki", pokazi: "kazalec na element", potrdi_klik: "potrjen klik",
-  drsi: "drsenje", tipke: "tipke", klik: "klik", vpisi: "vpis", oznaka: "oznaka na zaslonu", odpri: "odpiranje", posnetek: "posnetek zaslona v odložišče", snemaj: "snemanje zaslona",
+  drsi: "drsenje", tipke: "tipke", klik: "klik", vpisi: "vpis", oznaka: "oznaka na zaslonu", odpri: "odpiranje", odpri_url: "odpiranje strani v brskalniku", posnetek: "posnetek zaslona v odložišče", snemaj: "snemanje zaslona",
   skrij_stevilke: "skrij številke", postopek: "postopek", potrdi_snemanje: "potrjeno snemanje zaslona", pricakuj: "čakanje na element",
 };
 
@@ -141,6 +152,7 @@ export async function izvediLokalniUkaz(dir: string | undefined, u: UkazStreznik
   if (suho) return izVrat(suho);
   if (await k.zaslonZaklenjen()) return { ok: false, napaka: k.ZAKLENJEN };
   if (u.vrsta === "odpri") return odpri(k, u.kaj, odv);
+  if (u.vrsta === "odpri_url") return odpriUrl(k, u.url, odv);
   if (u.vrsta === "klikni_st") return kliknemN(k.root, u.st);
   // izpis in napake teh ukazov nosijo besedilo tujega okna (imena, naslov): v zgodovini so podatek
   if (u.vrsta === "stevilke" || u.vrsta === "pokazi" || u.vrsta === "potrdi_klik") return { ...(await vDrevesu(k, u, odv)), izVirov: true };
@@ -250,6 +262,17 @@ async function odpri(k: Kontekst, kaj: CiljOdpiranja, odv: OdvisnostiLokalnih): 
   return { ok: false, napaka: `Za »${kaj}« na tem računalniku ni nameščenega programa.` };
 }
 
+/** F3 »odpri example.com«: privzeti brskalnik prek xdg-open (brez lupine); zasebne strani (posta, banka, gesla) Lina ne odpira. */
+async function odpriUrl(k: Kontekst, url: string, odv: OdvisnostiLokalnih): Promise<IzidLokalnega> {
+  // meja zaupanja: ukaz lahko pride tudi iz shranjenega postopka
+  const href = urlZaOdpiranje(url);
+  if (!href) return napaka("Naslov ni veljaven (samo http ali https, brez uporabniškega imena in gesla).");
+  if (zasebnoNaRacunalniku(new URL(href).hostname)) return napaka("To je zasebna stran (pošta, klepet, gesla, banka): odprite jo sami.");
+  const xo = k.program("xdg-open");
+  if (!xo || !(await (odv.zazeni ?? privzetZagon)(xo, [href], k.ozkoOkolje()))) return napaka("Odpiranje strani ni uspelo (xdg-open).");
+  return { ok: true, rezultat: `Odprla sem ${new URL(href).hostname} v brskalniku.` };
+}
+
 /** Okno pod Lino veze na nalogo lokalnih ukazov prek orodja dovoli_okno (iste preverbe: zasebno, PID, cas zagona, drevo). */
 async function vezi(k: Kontekst, odv: OdvisnostiLokalnih): Promise<VezavaOkna | string> {
   const o = await k.oknoVOspredju();
@@ -280,7 +303,8 @@ async function elementiOkna(k: Kontekst, v: VezavaOkna): Promise<Array<Element &
 }
 
 const kratko = (s: string, n: number) => s.replace(/\s+/g, " ").trim().slice(0, n);
-const norm = (s: string) => s.toLowerCase().replace(/[čć]/g, "c").replace(/š/g, "s").replace(/ž/g, "z").replace(/\s+/g, " ").trim();
+// naglasi stran kot v govorjeno() (lokalni-ukazi.ts): »pokaži na Café« mora najti element »Café«
+const norm = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").normalize("NFC").toLowerCase().replace(/[čć]/g, "c").replace(/š/g, "s").replace(/ž/g, "z").replace(/\s+/g, " ").trim();
 const BESEDE_VLOG = /^(?:gumb|gumbu|povezav[ao]|polje|meni|zavihek|button|link|field|menu|tab) | (?:gumb|povezava|polje|button|link|field)$/g;
 
 const pocakajPrivzeto = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));

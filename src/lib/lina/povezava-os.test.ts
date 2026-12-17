@@ -490,3 +490,14 @@ describe("povezava OS: pregled varnosti (F1-F7)", () => {
     assert.equal(A.ustaviPogovorPovezaveOS(root), false, "nic ne tece");
   });
 });
+
+describe("povezava OS: stikalo takojsnjih ukazov", () => {
+  it("izklopljeno stikalo: »pomakni dol« z glasom gre v pogovor, ne naravnost v okno", async () => {
+    const { root, run } = await okolje();
+    fs.writeFileSync(path.join(root, "upravljanje-zaslona.json"), JSON.stringify({ vklopljen: true, nacin: "vodenje", takojsnjiUkazi: false }));
+    const l = laznice(root);
+    await zStreznikom(run, l.odv, (pot) => poslji(pot, zahteva({})));
+    assert.deepEqual(l.izvedbe, []);
+    assert.deepEqual(l.pogovori.map((p) => p.besedilo), ["pomakni dol"]);
+  });
+});

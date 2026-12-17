@@ -7,6 +7,8 @@ export function UpravljanjeStikalo({ razred }: { razred: string }) {
   const [vklop, setVklop] = useState<boolean | null>(null);
   const [naVoljo, setNaVoljo] = useState(true);
   const [nacin, setNacin] = useState<"vodenje" | "dry-run" | "ozadje">("vodenje");
+  const [takojsnji, setTakojsnji] = useState(true);
+  const takojsnjiId = useId();
   const opisId = useId();
   const nacinId = useId();
   const nacinOpisId = useId();
@@ -20,6 +22,7 @@ export function UpravljanjeStikalo({ razred }: { razred: string }) {
         setVklop(n.vklopljen);
         setNaVoljo(n.naVoljo);
         setNacin(n.nacin);
+        setTakojsnji(n.takojsnjiUkazi);
       })
       .catch(() => undefined);
     return () => {
@@ -45,6 +48,17 @@ export function UpravljanjeStikalo({ razred }: { razred: string }) {
       setShranjujem(false);
     }
   }
+  async function spremeniTakojsnji(nov: boolean) {
+    setSporocilo("");
+    setShranjujem(true);
+    try {
+      setTakojsnji((await nastaviUpravljanjeStikaloFn({ data: { takojsnji: nov } })).takojsnjiUkazi);
+    } catch {
+      setSporocilo(t2("upravljanjeNapaka"));
+    } finally {
+      setShranjujem(false);
+    }
+  }
   if (vklop === null) return null;
   return (
     <div className="mt-4">
@@ -64,6 +78,11 @@ export function UpravljanjeStikalo({ razred }: { razred: string }) {
             <option value="ozadje">{t2("upravljanjeNacinOzadje")}</option>
           </select>
           <p id={nacinOpisId} className="mt-1 text-xs text-[var(--color-moss)]">{t2(nacin === "dry-run" ? "upravljanjeOpisDryRun" : nacin === "ozadje" ? "upravljanjeOpisOzadje" : "upravljanjeOpisVodenje")}</p>
+          <label className={`${razred} mt-2`}>
+            <input type="checkbox" checked={takojsnji} disabled={shranjujem} aria-describedby={takojsnjiId} onChange={(e) => void spremeniTakojsnji(e.target.checked)} />
+            {t2("upravljanjeTakojsnji")}
+          </label>
+          <p id={takojsnjiId} className="mt-1 text-xs text-[var(--color-moss)]">{t2("upravljanjeOpisTakojsnji")}</p>
         </div>
       ) : null}
       {sporocilo ? (

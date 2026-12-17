@@ -140,10 +140,10 @@ async function izvedi(z: Zahteva, root: string, odv: OdvPovezaveOS): Promise<Odg
     if (z.vir === "glas") {
       const u = razberiLokalniUkaz(z.besedilo);
       // hitra glasovna pot: samo varni ukazi (drsenje, varne tipke, stevilke); vse drugo gre v pogovor
-      if (varenZaGlas(u)) {
+      if (u && varenZaGlas(u) && (await (await import("./lokalni-ukazi.server.ts")).brezModela(root, u))) {
         // kot vsako drugo sporocilo zavrze cakajoci »Kliknem N?«: lastnikov »da« v Lini potem ne klikne v pomaknjeno okno
         await (odv.zavrziKlik ?? privzetoZavrzi)(root);
-        const iz = await (odv.izvedi ?? privzetoIzvedi)(root, u!);
+        const iz = await (odv.izvedi ?? privzetoIzvedi)(root, u);
         // vrata (zasebno okno, zaklenjen zaslon, stikala) in odpoved orodja vrnejo isto obliko: oboje je zavrnjeno
         return iz.ok ? odgovor("ok", iz.rezultat, z.id) : odgovor("zavrnjeno", iz.napaka, z.id);
       }
