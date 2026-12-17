@@ -41,6 +41,8 @@ export type OdvisnostiOrodij = {
   novice?: import("./novice.server.ts").NovicePogovorOdv;
   /** Branje strani brez vidnega besedila; privzeto TinyFish z lastnikovim kljucem. */
   tinyfish?: (naslov: string) => Promise<string | null>;
+  /** Brskanje po cilju (16. 12. 2026); privzeto TinyFish TinyAgent z lastnikovim kljucem in mesecno mejo korakov. */
+  brskaj?: (naslov: string, cilj: string) => Promise<import("./tinyfish.server.ts").IzidBrskanja>;
   /** Naloga 20 (preizkus): nastavitev mozganov za izbiro generatorja in odvisnosti generatorja slik. */
   slike?: Pick<MoznostiGeneriranja, "fetch" | "zeton" | "prevedi" | "nakljucno"> & { mozgani?: () => Promise<{ provider?: unknown; project?: unknown } | null> };
   /** Preizkusi programske kode (nadomestek za testno izvajanje brez pravega bwrapa). */
@@ -352,6 +354,34 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         const viri = await isci(String(a.poizvedba)).catch(() => null);
         if (!viri?.length) return napaka("Iskanje ni uspelo: ni kljuca Brave (Nastavitve), dosezena mesecna meja ali ni zadetkov.");
         return { ok: true, rezultat: viri.slice(0, 8).map((v) => `- ${v.naslov} (${v.url})\n  ${v.izvlecki.join(" ").slice(0, 600)}`).join("\n") };
+      },
+    },
+    {
+      // 16. 12. 2026 (lastnik: TinyFish za brskanje; zamisel Freefall): brskalnik TinyFish klika in bere po cilju; samo branje,
+      // nepovratni cilji (posiljanje, nakup, prijava ...) so zavrnjeni v brskajPrekTinyFish. Izid je nezaupan podatek kot pri preberi_stran.
+      // Mehka meja (ECC 16. 12. 2026, najdba 2): navodilo »samo branje« je besedilo za oddaljenega agenta; vbrizg na strani ga lahko preglasi.
+      // Skodo omejijo prazen brskalnik TinyFish brez prijav (use_vault:false) in to, da izid po nezaupanem branju ne sprozi pisanja brez lastnika.
+      razred: "zunanje",
+      potrditev: false,
+      potrditevPoZasebnih: true,
+      samoBere: true,
+      rokMs: 180_000,
+      definicija: {
+        ime: "brskaj_splet",
+        opis:
+          "Brska po javni spletni strani v oddaljenem brskalniku (TinyFish): po cilju v naravnem jeziku klika, pomika, odpira podstrani in vrne kratek odgovor. " +
+          "Za strani, kjer branje ene strani ni dovolj (filtri, naslednja stran, iskalnik na strani). Samo branje: brez prijave, obrazcev, nakupa, posiljanja in brisanja. " +
+          "Naslov in cilj ne smeta vsebovati zasebnih podatkov. Placljivo po korakih (mesecna meja).",
+        parametri: {
+          type: "object",
+          properties: { naslov: { type: "string", maxLength: 2000 }, cilj: { type: "string", minLength: 3, maxLength: 1500 } },
+          required: ["naslov", "cilj"],
+        },
+      },
+      izvedi: async (a) => {
+        const brskaj = odv.brskaj ?? (async (n: string, c: string) => (await import("./tinyfish.server.ts")).brskajPrekTinyFish(n, c, root));
+        const izid = await brskaj(String(a.naslov), String(a.cilj)).catch((e) => ({ ok: false as const, napaka: e instanceof Error ? e.message : "napaka" }));
+        return izid.ok ? { ok: true, rezultat: `Brskanje ${String(a.naslov).slice(0, 200)}:\n${izid.besedilo}` } : napaka(izid.napaka);
       },
     },
     {

@@ -35,6 +35,7 @@ const F2 = [
   "preberi_dokument", // E0i (13. 12. 2026): PDF/DOCX/XLSX iz dovoljene mape ali prejetih datotek
   "knjige", // knjige (17. 12. 2026): Gutendex, Gutenberg, Open Library
   "n8n", // dodatki (17. 12. 2026): seznam tokov brez potrditve, zagon po lastnikovem »da«
+  "brskaj_splet", // 16. 12. 2026: TinyFish TinyAgent, samo branje (brskaj-splet.test.ts)
 ];
 /** Naloga 38: orodja programiranja (delo Antigravity, lastnik 28. 11. 2026); register je zaklenjen, nova orodja se dodajo tu z varovali. */
 const PROGRAMIRANJE_BRANJE = [

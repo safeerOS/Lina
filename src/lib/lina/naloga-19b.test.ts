@@ -334,6 +334,7 @@ describe("naloga 19b N6: razvrstitev orodij orkestratorja", () => {
     assert.deepEqual(razvrstiDejanje("ustvari_opomnik", { vrsta: "opomnik", naslov: "x", cas: "2026-11-27T10:00" }, "").razlogi, []);
     assert.deepEqual(razvrstiDejanje("isci_splet", { poizvedba: "x" }, "").razlogi, ["omrezje"]);
     assert.deepEqual(razvrstiDejanje("preberi_stran", { naslov: "https://x.si/" }, "").razlogi, ["omrezje"]);
+    assert.deepEqual(razvrstiDejanje("brskaj_splet", { naslov: "https://x.si/", cilj: "preberi ceno" }, "").razlogi, ["omrezje"]); // 16. 12. 2026
     assert.deepEqual(razvrstiDejanje("neko_orodje", {}, "").razlogi, ["neznano"]);
   });
 });
