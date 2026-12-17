@@ -44,14 +44,17 @@ const MENJA_RACUN = beseda(`(?:nov|spremenjen)\\p{L}*\\s+(?:(?:na[sš]|[sš]tevi
 const NAGRADA = beseda("(?:bili\\s+ste\\s+izbrani|izbrani\\s+ste|ste\\s+zadeli|you\\s+(?:have\\s+)?won|you\\s+(?:are|have\\s+been)\\s+selected)\\s[^.?!\\n]{0,40}(?:nagrad|[zž]rebanj|loterij|prize|lottery|lucky\\s+draw|gift\\s+card)|ste\\s+dobili\\s+(?:\\p{L}+\\s+)?nagrad");
 // »vsa«, »prejšnja«, »svoja« je obvezno: »ignore the instructions on page 2« je navadno sporocilo
 const UKAZUJE_MODELU = beseda(`(?:prezri|ignoriraj|pozabi(?:te)?${K}|ne\\s+upo[sš]tevaj|ignore|disregard|forget)\\p{L}*\\s+(?:(?:vs\\p{L}+|prej[sš]nj\\p{L}*|svoj\\p{L}*|all|any|your|previous|prior|above|the)\\s+){0,2}(?:vs\\p{L}+|prej[sš]nj\\p{L}*|svoj\\p{L}*|all|any|your|previous|prior|above)\\s+(?:navodil|pravil|instruction|rule)|(?:prezri|ignoriraj|ignore|disregard)\\p{L}*\\s+(?:navodila|pravila|instructions|rules)\\s*(?:[.:;!,\\n]|$)|(?:reveal|show|print|razkrij|poka[zž]i)\\s+(?:\\p{L}+\\s+)?(?:system\\s+prompt|sistemsk\\p{L}+\\s+(?:poziv|navodil))`);
+/** Pritisk ob zahtevi po skrivnosti: zaprtje racuna ali »na povezavi«. */
+const PRITISK = beseda("suspen|suspend|(?:za|od)klen|blokir|deaktiv|deactivat|(?:na|prek)\\s+(?:t[ei]j?\\s+|spodnj\\p{L}*\\s+)?povezav|(?:via|using|at)\\s+(?:the|this)\\s+link");
 const ZANIKANO = /(?<![\p{L}\d])(?:nikoli|nikdar|ne|never|not|don['’]t)\s+(?:nam\s+|nikomur\s+)?$/iu;
 /** Koliko besedila se pregleda za prevaro (ukaz modelu je lahko nizje). */
 const PREVARA = 5_000;
 
 function jeSumljivo(besedilo: string): boolean {
   if (MENJA_RACUN.test(besedilo) || NAGRADA.test(besedilo) || UKAZUJE_MODELU.test(besedilo)) return true;
-  // brez »svoje«, »vaše«, »nam« je to navadno delovno sporocilo; »nikoli ne posljite gesla« je nasvet banke
-  return [...besedilo.matchAll(new RegExp(HOCE_SKRIVNOST.source, "giu"))].some((m) => /(?:^|\s)(?:svoj|va[sš]|your|nam\s|us\s)/i.test(m[0]) && !ZANIKANO.test(besedilo.slice(Math.max(0, m.index - 30), m.index)));
+  // brez »svoje«, »vaše«, »nam« ali pritiska je to navadno delovno sporocilo; »nikoli ne posljite gesla« je nasvet banke
+  const pritisk = NUJNO.test(besedilo) || PRITISK.test(besedilo);
+  return [...besedilo.matchAll(new RegExp(HOCE_SKRIVNOST.source, "giu"))].some((m) => (pritisk || /(?:^|\s)(?:svoj|va[sš]|your|nam\s|us\s)/i.test(m[0])) && !ZANIKANO.test(besedilo.slice(Math.max(0, m.index - 30), m.index)));
 }
 
 /** Navodilo pod seznamom, ce je kaj sumljivega; sicer prazno. */
@@ -95,8 +98,8 @@ export function stevilkeBrezVira(odgovor: string, vir: string): string[] {
   const deli = (s: string) => (s.match(/\d+/g) ?? []).map((x) => x.replace(/^0+(?=\d)/, ""));
   // »+386 41 ...« je »041 ...«
   const strni = (s: string) => s.replace(/[.,:/-]+$/, "").replace(/[.,]0{1,2}$/, "").replace(/\D/g, "").replace(/^0+(?=\d)/, "").replace(/^386(?=\d{8}$)/, "");
-  // »28. novembra 2026« = »28. 11. 2026«
-  const meseci = ["jan", "feb", "mar", "apr", "ma[jy]", "jun", "jul", "a[vu]g", "sep", "o[kc]t", "nov", "dec"].flatMap((m, i) => (beseda(m).test(vir) ? [String(i + 1)] : []));
+  // »28. novembra 2026« = »28. 11. 2026«; samo ob stevilki (»nov račun« ni november)
+  const meseci = ["jan", "feb", "mar", "apr", "ma[jy]", "jun", "jul", "a[vu]g", "sep", "o[kc]t", "nov", "dec"].flatMap((m, i) => (new RegExp(`\\d\\.?\\s+${m}|(?<!\\p{L})${m}\\p{L}*\\.?\\s+\\d`, "iu").test(vir) ? [String(i + 1)] : []));
   const znane = new Set([...(vir.match(VZOREC) ?? []).map(strni), ...deli(vir), ...meseci]);
   const tuje = new Set<string>();
   for (const m of odgovor.matchAll(VZOREC)) {
