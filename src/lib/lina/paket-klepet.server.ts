@@ -88,12 +88,13 @@ export async function zavrziPaketPredlog(root: string): Promise<void> {
  * Obdela izrek lastnika (klicatelj je ze preveril lastnika z requireOwner). Vrne odgovor Line ali null, ce izrek ne zadeva dostave.
  * Ce izrek ni potrditev ali nova namera, se cakajoci predlog zavrze.
  */
-export async function paketKlepet(root: string, token: string | null, besedilo: string, zdaj = new Date()): Promise<string | null> {
+/** potrjuje=false (povezava OS): »da« ne shrani cakajocega predloga (kot vsako drugo sporocilo ga zavrze). */
+export async function paketKlepet(root: string, token: string | null, besedilo: string, zdaj = new Date(), potrjuje = true): Promise<string | null> {
   const predlog = await readJsonFile<Predlog>(root, DATOTEKA).catch(() => null);
   const izrek = brezNagovora(besedilo);
   if (predlog && typeof predlog.mesto === "string" && typeof predlog.cas === "number") {
     const svez = zdaj.getTime() - predlog.cas >= 0 && zdaj.getTime() - predlog.cas <= PAKET_PREDLOG_MS;
-    if (svez && DA.test(izrek)) {
+    if (potrjuje && svez && DA.test(izrek)) {
       await zavrziPaketPredlog(root);
       try {
         await savePravila({ paketNavodilo: predlog.mesto, paketDo: predlog.do }, token, root);
@@ -105,7 +106,7 @@ export async function paketKlepet(root: string, token: string | null, besedilo: 
       return aktivnoNavodiloPaketa(p, zdaj) ? odg : `${odg} ${t("paketKlepetNeVelja")}`;
     }
     await zavrziPaketPredlog(root);
-    if (svez && NE.test(izrek)) return t("paketKlepetOpusceno");
+    if (potrjuje && svez && NE.test(izrek)) return t("paketKlepetOpusceno");
   }
   const namera = razberiPaketKlepet(izrek, zdaj);
   if (!namera) return null;

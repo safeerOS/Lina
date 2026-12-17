@@ -46,7 +46,7 @@ import { izluciImeProjekta, odgovorOIzvorniKodi, poisciIzvornoKodo, razresiProje
 import { jeVklopljeno as jeGradnjaVklopljena, obdelajGradnjo } from "./gradnje-github.server.ts";
 import { NAVODILO_OZNAKE_GRADNJE } from "./gradnje-github.ts";
 import { obdelajNeposredniN8n, obdelajOznakeN8n } from "./n8n.server.ts";
-import { NAVODILO_OZNAKE_N8N, brezOznakInPotrditve, brezOznakePotrditveN8n } from "./n8n.ts";
+import { NAVODILO_OZNAKE_N8N, brezOznakInPotrditve, brezOznakePotrditveN8n, razberiNameroN8n } from "./n8n.ts";
 import { paketKlepet, zavrziPaketPredlog } from "./paket-klepet.server.ts";
 import { navodiloOSebi, odgovorOPosodobitvah, odgovorORazlicici, odgovorOZmoznostih, razlicicaLine, vprasanjeOPosodobitvah, vprasanjeORazlicici, vprasanjeOZmoznostih } from "./o-sebi.server.ts";
 import { NAVODILO_NOVIC, jeOdgovorNovic, vprasanjeONovicah } from "./novice-pogovor.ts";
@@ -60,8 +60,9 @@ import path from "node:path";
 
 /** Pogovor lastnika z Lino (prva stran programa). Shranjen samo lokalno v podatkovni mapi uporabnika. */
 /** izPriponke: Linin odgovor na priponko (vsebina datoteke je podatek; drugi pregled 0.2.10, S2). izVirov: novice iz virov (naloga 32), prav tako podatek. */
-import { jePonudbaPotrditve } from "./ponudba-potrditve.ts";
-export type SporociloAsistenta = { vloga: "lastnik" | "lina"; besedilo: string; cas: string; izPriponke?: true; izVirov?: true; mozgani?: OznakaMozganov; cakaPotrditev?: true };
+import { jePonudbaPotrditve, POTRDI_V_LINI } from "./ponudba-potrditve.ts";
+export { POTRDI_V_LINI };
+export type SporociloAsistenta = { vloga: "lastnik" | "lina"; besedilo: string; cas: string; izPriponke?: true; izVirov?: true; mozgani?: OznakaMozganov; cakaPotrditev?: true; izPovezaveOS?: true };
 
 const DATOTEKA = "asistent.json";
 export const MEJA_SPOROCIL = 200;
@@ -1000,10 +1001,28 @@ export async function ustaviPogovor(token: string | null, dir?: string): Promise
   c.abort();
   return true;
 }
+/** Pogovori z vticnice OS (izPovezaveOS): samo te ustavi rok povezave OS, nikoli lastnikovega pogovora v Lini. */
+const prekinitveOS = new WeakSet<AbortController>();
+export function ustaviPogovorPovezaveOS(dir: string): boolean {
+  const c = prekinitve.get(resolveDataDir(dir));
+  if (!c || c.signal.aborted || !prekinitveOS.has(c)) return false;
+  c.abort();
+  return true;
+}
+/**
+ * »Ponovno generiraj« / »Uredi in pošlji znova« (pogovor-ponovi.server.ts) sporočila z vticnice OS: odjemalec ga pošlje znova kot
+ * običajno sporočilo. Če je besedilo enako umaknjenemu (ponovitev), velja še naprej kot sporočilo z vticnice (nikoli potrditev);
+ * spremenjeno besedilo je lastnik natipkal v Lini. Oznaka velja za naslednje sporočilo in najdlje 10 minut.
+ */
+const ponovitveOS = new Map<string, { besedilo: string; cas: number }>();
+export function oznaciPonovitevOS(dir: string, besedilo: string): void {
+  ponovitveOS.set(resolveDataDir(dir), { besedilo: besedilo.trim(), cas: Date.now() });
+}
 async function zPrekinitvijo(args: Parameters<typeof asistentPogovorNotranji>): ReturnType<typeof asistentPogovorNotranji> {
   const root = resolveDataDir(args[2]);
   const c = new AbortController();
   prekinitve.set(root, c);
+  if (args[7] === true) prekinitveOS.add(c);
   let delnoBesedilo = "";
   try {
     const osnutek = new OsnutekPretoka();
@@ -1073,9 +1092,17 @@ async function asistentPogovorNotranji(
   odvGithub?: OdvGithubKoda,
   /** Naloga 49: kandidat iz porabljene ponudbe (samo asistentPogovorSibkejsi) - velja samo za to sporocilo. */
   vsiliKandidat?: string,
+  /** Povezava OS (povezava-os.server.ts): sporocilo z vticnice nikoli ni lastnikova potrditev ali zavrnitev cakajocega dejanja. */
+  izPovezaveOS = false,
 ): Promise<{ ok: boolean; sporocilo: string; zgodovina: SporociloAsistenta[]; sibkejsi?: PonudbaSibkejsega; mejaPorabe?: true; privolitev?: ProsnjaPrivolitve }> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
+  const ponovitev = ponovitveOS.get(root);
+  ponovitveOS.delete(root);
+  if (ponovitev && ponovitev.besedilo === besedilo.trim() && Date.now() - ponovitev.cas < 10 * 60_000) izPovezaveOS = true;
+  // povezava OS: oznaka na lastnikovem zapisu in brez vseh poti potrditve spodaj (listina, klik, paket, orkestrator, naloga, izdaja, n8n)
+  const oznakaOS = izPovezaveOS ? { izPovezaveOS: true as const } : {};
+  const potrjuje = !izPovezaveOS;
   const zgodovina = await asistentZgodovina(token, root);
   // NALOGA-65 (b): izid prejsnjega odgovora s skili (popravek ali »ne« = neuspeh) - pred vsemi zgodnjimi izhodi (tudi priponke), samo kode;
   // v ozadju (ne zadrzi odgovora), napaka uvoza ali zapisa ne podre pogovora
@@ -1098,7 +1125,7 @@ async function asistentPogovorNotranji(
   if (!novo) return { ok: false, sporocilo: "Napišite sporočilo.", zgodovina };
   async function zakljuci(odgovorKode: string, zapisLastnika = celo) {
     const nova = await dodajVPogovor(root, [
-      { vloga: "lastnik" as const, besedilo: zapisLastnika, cas: new Date().toISOString() },
+      { ...oznakaOS, vloga: "lastnik" as const, besedilo: zapisLastnika, cas: new Date().toISOString() },
       { vloga: "lina" as const, besedilo: odgovorKode, cas: new Date().toISOString() },
     ]);
     await zapisiIzmenjavo(root, zapisLastnika === celo ? novo : zapisLastnika, odgovorKode);
@@ -1116,7 +1143,7 @@ async function asistentPogovorNotranji(
   {
     const { obdelajListinoVPogovoru } = await import("./listina-pogovor.server.ts");
     const zadnjiLininCas = [...zgodovina].reverse().find((s) => s.vloga === "lina")?.cas;
-    const listina = await obdelajListinoVPogovoru(root, potrditevVPogovoru(novo), zadnjiLininCas,
+    const listina = await obdelajListinoVPogovoru(root, potrjuje ? potrditevVPogovoru(novo) : null, zadnjiLininCas,
       async (ukaz) => (await import("./orkestrator.server.ts")).ukazOrkestratorja(token, ukaz, root),
       { en: (await razresiJezikUporabnika(root)) === "en" });
     if (listina !== null) {
@@ -1127,7 +1154,8 @@ async function asistentPogovorNotranji(
   // OpenSky: lokalni ukaz lastnika (pomakni dol, nov zavihek, vpiši ...) brez modela, skozi vrata upravljanja racunalnika
   {
     const { lokalniUkazIzBesedila, izvediLokalniUkaz, zapisUkaza } = await import("./lokalni-ukazi.server.ts");
-    const lokalni = lokalniUkazIzBesedila(root, novo, zadnjiLinin);
+    // brez zadnjega Lininega sporocila »da« nikoli ne potrdi cakajocega klika ali snemanja
+    const lokalni = lokalniUkazIzBesedila(root, novo, potrjuje ? zadnjiLinin : undefined);
     if (lokalni) {
       const iz = await izvediLokalniUkaz(root, lokalni);
       // vpisano besedilo in vrednost postopka (lahko geslo) se ne shranita v zgodovino ali spomin
@@ -1135,7 +1163,7 @@ async function asistentPogovorNotranji(
       if (iz.izVirov) {
         // besedilo tujega okna (imena elementov) je podatek: v zgodovini z oznako izVirov, v spomin samo kratek zapis
         const nova = await dodajVPogovor(root, [
-          { vloga: "lastnik" as const, besedilo: zapis, cas: new Date().toISOString() },
+          { ...oznakaOS, vloga: "lastnik" as const, besedilo: zapis, cas: new Date().toISOString() },
           { vloga: "lina" as const, besedilo: iz.ok ? iz.rezultat : iz.napaka, cas: new Date().toISOString(), izVirov: true as const },
         ]);
         await zapisiIzmenjavo(root, zapis === celo ? novo : zapis, "Lokalni ukaz v oknu računalnika.");
@@ -1145,26 +1173,26 @@ async function asistentPogovorNotranji(
     }
   }
   // Navodilo za dostavo (paket-klepet.server.ts): samo iz lastnikovega besedila, pred koledarjem in modelom; shrani sele po »da«.
-  const paket = await paketKlepet(root, token, novo, zdaj);
+  const paket = await paketKlepet(root, token, novo, zdaj, potrjuje);
   if (paket !== null) return zakljuci(paket);
   // Naloga 44 (tocka 8): »da«/»ne« na vprasanje orkestratorja; napoved velja samo za sporocilo takoj za njo (vsako drugo jo izbrise)
-  const potrditevOrkestratorja = await obdelajPotrditevOrkestratorja(root, token, novo, napovedano, zdaj);
+  const potrditevOrkestratorja = potrjuje ? await obdelajPotrditevOrkestratorja(root, token, novo, napovedano, zdaj) : null;
   if (potrditevOrkestratorja !== null) {
     if (!potrditevOrkestratorja.napoved) return zakljuci(potrditevOrkestratorja.besedilo);
     napovediVprasanj.set(root, potrditevOrkestratorja.napoved);
     // predogled je vnos modela (podatek): v pogovor z oznako izVirov, v spomin samo kratek zapis brez predogleda
     const nova = await dodajVPogovor(root, [
-      { vloga: "lastnik" as const, besedilo: celo, cas: new Date().toISOString() },
+      { ...oznakaOS, vloga: "lastnik" as const, besedilo: celo, cas: new Date().toISOString() },
       { vloga: "lina" as const, besedilo: potrditevOrkestratorja.besedilo, cas: new Date().toISOString(), izVirov: true as const },
     ]);
     await zapisiIzmenjavo(root, novo, "Pokazala sem dejanje, ki čaka potrditev.");
     return { ok: true, sporocilo: "", zgodovina: nova };
   }
   // Neposredna potrditev ali preklic cakajoce naloge lastnika z »da« ali »ne«
-  const potrditevNaloge = await obdelajPotrditevNaloge(root, token, novo, zdaj);
+  const potrditevNaloge = potrjuje ? await obdelajPotrditevNaloge(root, token, novo, zdaj) : null;
   if (potrditevNaloge !== null) return zakljuci(potrditevNaloge);
   // 1-klik cevovod izdaje (Lina 0.2.23): eno vprasanje -> potrditev z »da« na racunalniku ALI na telefonu
-  const predlogIzdaje = await cakajociPredlogIzdaje(root).catch(() => null);
+  const predlogIzdaje = potrjuje ? await cakajociPredlogIzdaje(root).catch(() => null) : null;
   if (predlogIzdaje && jePotrditevIzdaje(novo)) {
     const en = (await razresiJezikUporabnika(root)) === "en";
     const izidIzdaje = await potrdiInIzvediIzdajo(root, { en });
@@ -1266,7 +1294,10 @@ async function asistentPogovorNotranji(
   }
   // Neposredni n8n ukazi lastnika (seznam, predlog, potrditev/preklic zadnjega predloga): odloca koda iz BESEDILA LASTNIKA, po paketu
   // (njegov »da« ima prednost, ce caka njegov predlog). Zagon istega toka brez vprasanja samo z lastnikovim dovoljenjem za podobne.
-  const n8nOdgovor = await obdelajNeposredniN8n(root, novo, zadnjiLinin);
+  // povezava OS: »potrdi n8n ...« in kratek »da« na predlog n8n nista potrditev; potrdi lastnik v Lini
+  const namN8n = potrjuje ? null : razberiNameroN8n(novo)?.vrsta;
+  if (namN8n === "potrdi" || namN8n === "odkloni") return zakljuci(POTRDI_V_LINI);
+  const n8nOdgovor = await obdelajNeposredniN8n(root, novo, potrjuje ? zadnjiLinin : "");
   if (n8nOdgovor !== null) return zakljuci(n8nOdgovor);
   // Sporedu dneva ne razlaga model: odgovor sestavi koda iz koledarja, zato ne more izmisliti dogodka.
   // Lina o posodobitvah in svoji različici odgovori iz nameščenega paketa (naloga 11), ne model.
@@ -1281,7 +1312,7 @@ async function asistentPogovorNotranji(
     // slepi pregled N5: napaka diska ali vira ne podre pogovora
     const odgovor = await noviceZaPogovor(novice.tema, root, odvNovic).catch(() => "Novic zdaj ne morem prebrati. Poskusite čez nekaj minut ali odprite zaslon Novice.");
     const nova = await dodajVPogovor(root, [
-      { vloga: "lastnik" as const, besedilo: celo, cas: new Date().toISOString() },
+      { ...oznakaOS, vloga: "lastnik" as const, besedilo: celo, cas: new Date().toISOString() },
       { vloga: "lina" as const, besedilo: odgovor, cas: new Date().toISOString(), izVirov: true as const },
     ]);
     // v spomin samo zapis brez naslovov virov (priklic jih ne vrne kot Linino besedo)
@@ -1343,7 +1374,7 @@ async function asistentPogovorNotranji(
     if (posta !== null && prosnjaPoste) return brezZasebnegaVOblak(root, "e-pošta, prebrana prek n8n", novo, zgodovina);
     if (posta !== null) {
       const nova = await dodajVPogovor(root, [
-        { vloga: "lastnik" as const, besedilo: celo, cas: new Date().toISOString() },
+        { ...oznakaOS, vloga: "lastnik" as const, besedilo: celo, cas: new Date().toISOString() },
         { vloga: "lina" as const, besedilo: posta.besedilo, cas: new Date().toISOString(), ...(posta.podatek ? { izVirov: true as const } : {}) },
       ]);
       await zapisiIzmenjavo(root, novo, posta.podatek ? "Prebrala sem e-pošto prek n8n (vsebina ni v spominu)." : posta.besedilo);
@@ -1669,7 +1700,7 @@ async function asistentPogovorNotranji(
   const opozoriloMeje = sPredlogom ? await opozoriloDnevneMeje(jezik === "en" ? "en" : "sl", { dir: root }).catch(() => null) : null;
   const odgovor = opozoriloMeje ? `${sPredlogom}\n\n${opozoriloMeje}` : sPredlogom;
   const nova = await dodajVPogovor(root, [
-    { vloga: "lastnik" as const, besedilo: celo, cas },
+    { ...oznakaOS, vloga: "lastnik" as const, besedilo: celo, cas },
     // slepi pregled 56 (4): odgovor iz dokumentov je podatek (izVirov): ne v povzetek, naslednje sporocilo ostane pod varovali podatka
     { vloga: "lina" as const, besedilo: odgovor || "…", cas: new Date().toISOString(), ...(izbira ? { mozgani: izbira.mozgani } : {}), ...(brezDok ? {} : { izVirov: true as const }) },
   ]);

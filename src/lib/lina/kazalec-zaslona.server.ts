@@ -8,7 +8,8 @@ import path from "node:path";
 
 const IME = "linin-zaslon.pot";
 
-function mapa(run: string | undefined): string | null {
+/** $XDG_RUNTIME_DIR/lina: ustvari 0700, sprejme samo pravo mapo istega uid (ne simbolne povezave); uporablja jo tudi povezava-os.server.ts. */
+export function mapa(run: string | undefined): string | null {
   if (!run || !path.isAbsolute(run)) return null;
   const m = path.join(run, "lina");
   try {
