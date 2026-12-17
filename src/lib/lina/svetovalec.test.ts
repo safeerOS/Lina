@@ -83,6 +83,23 @@ test("svetovalec: brez zastavice ga ni; z njo dobi samo vprašanje v prazni mapi
     assert.match(vprasanja[4]!.v, /odgovor [34] \(claude\)[\s\S]*odgovor [34] \(grok\)|odgovor [34] \(grok\)[\s\S]*odgovor [34] \(claude\)/);
     assert.match(vprasanja[4]!.v, /strinja/);
 
+    // vloge (zamisel Girru, MIT: ekipa z razlicnimi vlogami, ne en pomocnik): v krogu 1 ima vsak svoj pogled
+    assert.match(vprasanja[0]!.v + vprasanja[1]!.v, /Tvoja vloga v posvetu: načrtovalec[\s\S]*Tvoja vloga v posvetu: kritik|Tvoja vloga v posvetu: kritik[\s\S]*Tvoja vloga v posvetu: načrtovalec/);
+    // lastnik vlogo doloci sam (svetovalec.json »vloge«)
+    await writeFile(path.join(dir, "svetovalec.json"), JSON.stringify({ agenti: ["claude", "grok"], vloge: { grok: "preizkuševalec" } }));
+    await izberiSvetovalce(["grok", "claude"], dir);
+    assert.match(await readFile(path.join(dir, "svetovalec.json"), "utf8"), /preizkuševalec/, "ponovna izbira obdrži vloge");
+    const vl: string[] = [];
+    await vprasajSvetovalca("Kako?", dir, async (u, args) => (vl.push(args.at(-1)!), `v (${kdoJe(u, args)})`));
+    assert.match(vl.find((x) => /Tvoja vloga/.test(x) && x.includes("preizkuševalec")) ?? "", /preizkuševalec/);
+
+    // podedovani kljuc (constructor) ni vloga: velja privzeta
+    await writeFile(path.join(dir, "svetovalec.json"), JSON.stringify({ agenti: ["claude", "grok"], vloge: { grok: "constructor" } }));
+    const pr: string[] = [];
+    await vprasajSvetovalca("Kako?", dir, async (u, args) => (pr.push(args.at(-1)!), `v (${kdoJe(u, args)})`));
+    assert.ok(!pr.some((x) => /vloga v posvetu: constructor|native code/.test(x)));
+    await writeFile(path.join(dir, "svetovalec.json"), JSON.stringify({ agenti: ["claude", "grok"] }));
+
     // popravek enega ne uspe: ostane njegov prvi odgovor; skupni se vseeno naredi
     let n = 0;
     const pade: Zagon = async (u, args) => {

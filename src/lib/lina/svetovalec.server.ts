@@ -30,6 +30,13 @@ const NAJVEC_NASVET = 12_000;
 const NAJVEC_V_POSVETU = 6000;
 export const NAJVEC_VPRASANJ_NA_NALOGO = 5;
 const ROK_POSVETA_MS = 6 * 60_000;
+/** Vloge v posvetu (zamisel Girru, github.com/Dpro-at/Girru @8d42d4fc, MIT: ekipa z vlogami, ne en pomocnik): razlicni pogledi namesto istega odgovora. */
+export const VLOGE_SVETOVALCEV: Record<string, string> = {
+  "načrtovalec": "predlagaj najboljši načrt in vrstni red korakov",
+  "kritik": "išči tveganja, napake, varnostne luknje in kaj lahko gre narobe",
+  "preizkuševalec": "povej, kako preverimo, da deluje (preizkusi, merila, robni primeri)",
+  "poenostavljalec": "predlagaj najmanjšo rešitev, ki res deluje, in kaj je odveč",
+};
 
 const ARGUMENTI: Record<Svetovalec, (v: string) => string[]> = {
   claude: (v) => ["-p", "--safe-mode", "--no-session-persistence", "--tools", "", "--strict-mcp-config", "--disallowedTools", "mcp__*", "--disable-slash-commands", "--", v],
@@ -103,7 +110,9 @@ export async function stanjeSvetovalca(dir?: string): Promise<{ naVoljo: Svetova
 
 export async function izberiSvetovalce(agenti: unknown, dir?: string): Promise<void> {
   const izbrani = SVETOVALCI.filter((s) => Array.isArray(agenti) && agenti.includes(s));
-  await writeJson(resolveDataDir(dir), NASTAVITEV, { agenti: izbrani });
+  // lastnikove vloge ostanejo ob ponovni izbiri
+  const vloge = (await readJsonFile<{ vloge?: unknown }>(resolveDataDir(dir), NASTAVITEV).catch(() => null))?.vloge;
+  await writeJson(resolveDataDir(dir), NASTAVITEV, { agenti: izbrani, ...(vloge && typeof vloge === "object" ? { vloge } : {}) });
 }
 
 export async function svetovalecLastnik(token: string | null, nov?: { agenti?: unknown }, dir?: string) {
@@ -150,7 +159,14 @@ export async function vprasajSvetovalca(vprasanje: string, dir?: string, zagon: 
   // odgovor s skrivnostjo (svetovalec je prebral svojo prijavo ali datoteko) ne gre k drugemu ponudniku in ne v izid (pregled ECC 17. 12.)
   const cist = (o: { kdo: Svetovalec; nasvet: string }) => !pregledOdhodnega(o.nasvet).zadetki.length;
   const vprasaj = (kdo: Svetovalec, poziv: string) => (klicev++, klic(kdo, poziv, zagon));
-  const prvi = await Promise.all(izbrani.map((kdo) => vprasaj(kdo, v).then((nasvet) => ({ kdo, nasvet }), () => null)));
+  // vsak svetovalec dobi svojo vlogo (lastnikova iz svetovalec.json »vloge« ali po vrsti); en sam svetovalec je brez vloge
+  const lastnikove = (await readJsonFile<{ vloge?: Record<string, unknown> }>(root, NASTAVITEV).catch(() => null))?.vloge ?? {};
+  const privzete = Object.keys(VLOGE_SVETOVALCEV);
+  const vloga = (kdo: Svetovalec, i: number) => {
+    const ime = typeof lastnikove[kdo] === "string" && Object.hasOwn(VLOGE_SVETOVALCEV, lastnikove[kdo] as string) ? lastnikove[kdo] as string : privzete[i % privzete.length]!;
+    return `Tvoja vloga v posvetu: ${ime} (${VLOGE_SVETOVALCEV[ime]}). Odgovori celovito, a s tega pogleda.\n\n`;
+  };
+  const prvi = await Promise.all(izbrani.map((kdo, i) => vprasaj(kdo, izbrani.length > 1 ? `${vloga(kdo, i)}${v}` : v).then((nasvet) => ({ kdo, nasvet }), () => null)));
   const odgovori = prvi.filter((x) => x !== null).filter(cist);
   const zadrzani = prvi.filter((x) => x !== null && !cist(x)).map((x) => x!.kdo);
   let izid: { ok: true; nasvet: string; kdo: string } | { ok: false; napaka: string } = { ok: false, napaka: zadrzani.length ? "Odgovor svetovalca je vseboval skrivnost, zato je zadržan." : "svetovalec ni odgovoril" };
