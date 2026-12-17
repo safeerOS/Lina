@@ -78,11 +78,12 @@ const SESTAVLJEN = /[|;&`<>]|\$\(|\b(bash|sh|zsh|dash|fish|eval|exec|xargs|tee|e
 const ORODJA_PISANJA = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 const ORODJA_OMREZJA = new Set(["WebFetch", "WebSearch"]);
 const ORODJA_BRANJA = new Set(["Read", "Glob", "Grep", "LS"]);
-const ZNANA_DRUGA = new Set(["TodoWrite", "Task", "ExitPlanMode", "ustvari_opomnik"]);
+// osebne_finance: lokalni izracuni in proracun lastnika (brez omrezja, brez poti)
+const ZNANA_DRUGA = new Set(["TodoWrite", "Task", "ExitPlanMode", "ustvari_opomnik", "osebne_finance"]);
 // naloga 19b N6: orodja orkestratorja F2 (Linin koledar je znan in varen; splet nese podatke ven; zapis je omejen na dovoljene mape lastnika,
 // delovna mapa teka orkestratorja je prazna, zato zunaj-mape tu ne velja - oznaci se zapis nastavitev in izvrsljivih datotek)
 // naloga 30: ustvari_sliko nese opis v lastnikov projekt Google (potrditev po branju zasebnih podatkov) - oznaka omrezje, ne neznano
-const ORKESTRATOR_SPLET = new Set(["isci_splet", "preberi_stran", "ustvari_sliko", "knjige"]);
+const ORKESTRATOR_SPLET = new Set(["isci_splet", "preberi_stran", "ustvari_sliko", "knjige", "nalozbe", "kripto_trg"]);
 const IZVRSLJIVO = /\.(?:sh|bash|zsh|fish|ps1|psm1|bat|cmd|exe|com|py|js|mjs|cjs|ts|tsx|jsx|rb|pl|php|jar|desktop|service)$|(?:^|[\\/])(?:Makefile|Dockerfile|Justfile)$/i;
 /** Pisanje sem spremeni, kako se agent ali git obnasata pozneje (kljuke, pravila, MCP), zato je vedno nevarno. */
 // NALOGA-97: locilo »/« ali »\« (path.normalize na Windows da »\«; prej na Windows nobena pot ni bila »nastavitve«), brez razlikovanja

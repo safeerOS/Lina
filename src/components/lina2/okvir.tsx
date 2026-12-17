@@ -1,5 +1,5 @@
 import { useRouter } from "@tanstack/react-router";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { namestiMostNareka } from "./narek-most.ts";
 import { LinaDesk } from "@/components/lina-desk.tsx";
 import { izberiModelFn, logoutFn, obvestiloPosodobitveFn, stanjeVprasanjAgentovFn, telefonZaLinijoFn } from "@/lib/lina/functions.ts";
@@ -16,6 +16,8 @@ import { MedijiPanel } from "./mediji.tsx";
 import { NovicePanel } from "./novice.tsx";
 import { PorabaPanel } from "./poraba.tsx";
 import { ZvezkiPanel } from "./zvezki.tsx";
+// grafi: knjiznica grafov samo v brskalniku in sele ob odprtju strani
+const GrafiPanel = lazy(() => import("../grafi/grafi.tsx"));
 import { KontrolaTiskaPanel } from "./kontrola-tiska.tsx";
 import { AsistentPanel } from "./pogovor.tsx";
 import { PrevzetiKliciPanel } from "./prevzeti-klici.tsx";
@@ -33,7 +35,7 @@ import { DOGODEK_POZABI } from "@/lib/lina/spomin-vmesnika.ts";
  */
 type Props = Parameters<typeof LinaDesk>[0];
 
-const LASTNI: ReadonlyArray<Stran> = ["domov", "pogovor", "koledar", "imenik", "novice", "mediji", "kontrola", "racunalnik", "poraba", "zvezki", "klic"];
+const LASTNI: ReadonlyArray<Stran> = ["domov", "pogovor", "koledar", "imenik", "novice", "mediji", "kontrola", "racunalnik", "poraba", "zvezki", "grafi", "klic"];
 const KLJUC_MENIJA = "lina2-menu-zmanjsan";
 const KLJUC_OGLED = "lina-klici-ogled";
 const KLJUC_OBVESTILA_POSODOBITVE = "lina-obvestilo-posodobitve";
@@ -468,6 +470,11 @@ export function Lina2Okvir(props: Props) {
             {aktivnaStran === "kontrola" ? <KontrolaTiskaPanel /> : null}
             {aktivnaStran === "poraba" ? <PorabaPanel /> : null}
             {aktivnaStran === "zvezki" ? <ZvezkiPanel klici={props.calls} /> : null}
+            {aktivnaStran === "grafi" ? (
+              <Suspense fallback={null}>
+                <GrafiPanel />
+              </Suspense>
+            ) : null}
             {aktivnaStran === "klic" ? (
               <PrevzetiKliciPanel
                 calls={props.calls}

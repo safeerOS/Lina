@@ -27,6 +27,16 @@ const UKAZ_RACUNALNIK_AKCIJA =
 const UKAZ_DELO_V_MAPI_ALI_REPOJU =
   /(?:^(?:preveri|poglej|za[zž]eni|popravi|ustvari|naredi|preglej|izvedi|posodobi|zgradi|poi[sš][cč]i|o[cč]isti)\b[^?]{0,120}(?:\b(?:git|repo|repozitorij|test\w*|preizkus\w*|gradnj\w*|build|map[aioe]|datotek\w*|kodo|projekt\w*|paket|apk|deb|npm|pnpm|node|script|skript|odvisnost\w*|aplikacij\w*|stre[zž]nik\w*|sesuv\w*|knji[zž]nic\w*)\b|~\/|\/home\/))/iu;
 
+// Nalozbe in osebne finance (lastnik 17. 12. 2026): v orkestrator (orodji nalozbe, osebne_finance) gre samo (a) svojilni zaimek lastnika TIK pred
+// financnim samostalnikom (»mojimi naložbami«, »my portfolio«) ali (b) sporocilo, ki se zacne z glagolom izracuna/nasveta. »Sestra mi je
+// posojila«, »Napiši Ani, da sem izračunal kredit« in splosna vprasanja (»kaj so delnice«) ostanejo v pogovoru.
+const SAMOSTALNIK_FINANCE =
+  "(?:nalo[zž]b|portfelj|portfolio|investment|delnic|stock|kript|crypto|bitcoin|prora[cč]un|budget|posojil|kredit|loan|dolg(?:ov\\w*)?\\b|debt|var[cč]evan|savings|rezerv[aoei]?\\b|zlat[ou]\\b|srebr[ou]\\b|kovin|\\bgold\\b|\\bsilver\\b|\\bmetals?\\b)";
+const UKAZ_FINANCE = new RegExp(
+  `(?:\\b(?:moj|svoj)\\p{L}*|\\bmy)\\s+${SAMOSTALNIK_FINANCE}|^(?:(?:lina|prosim)[\\s,!:]+)*(?:analiziraj\\p{L}*|svetuj\\p{L}*|izra[cč]unaj\\p{L}*|koliko|analy[sz]e|calculate)\\b[^\\n]{0,80}?${SAMOSTALNIK_FINANCE}`,
+  "iu",
+);
+
 const UKAZ_USTVARI_DATOTEKO = /(?:^|[\s,])(?:ustvari|naredi|shrani)\s[^?]{0,100}?(?:datotek|\bmap[aoiue]\b)/iu;
 
 /**
@@ -48,6 +58,8 @@ export function jeCistUkaz(besedilo: string): boolean {
 export function jeNeposrednoDeloVOrkestratorju(besedilo: string): boolean {
   const c = besedilo.trim();
   if (!c) return false;
+  // pred informativnim vprasanjem: »kaj je z mojim portfeljem« je vprasanje o lastnikovih podatkih (rabi orodje), »kaj je ETF« ne zadene
+  if (UKAZ_FINANCE.test(c)) return true;
   if (INFORMATIVNO_VPRASANJE.test(c)) return false;
   // Povezave GitHub obravnava namenski bralnik kode GitHub (z vsemi varovali podatkov tretjih)
   if (/https?:\/\/(?:www\.)?github\.com\//i.test(c)) return false;

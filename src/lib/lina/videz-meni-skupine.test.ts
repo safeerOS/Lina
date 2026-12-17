@@ -7,7 +7,7 @@ test("skupineMenija: na prvi ravni samo glavne strani, Nastavitve na dnu, ostalo
   const s = skupineMenija(menijStrani("podjetje", "sl"), "domov");
   assert.deepEqual(s.glavno.map((v) => v.id), ["domov", "pogovor", "klic", "narocila", "znanje", "telefon"]);
   assert.deepEqual(s.dno.map((v) => v.id), ["nastavitve"]);
-  assert.deepEqual(s.vec.map((v) => v.id), ["koledar", "imenik", "novice", "mediji", "dnevnik", "zapiski", "zvezki", "linija", "poraba"]);
+  assert.deepEqual(s.vec.map((v) => v.id), ["koledar", "imenik", "novice", "mediji", "dnevnik", "zapiski", "zvezki", "grafi", "linija", "poraba"]);
   assert.equal(s.vecOdprt, false);
   assert.ok(s.glavno.length + s.dno.length <= 7);
 });
