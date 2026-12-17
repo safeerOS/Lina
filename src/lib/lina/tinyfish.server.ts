@@ -134,7 +134,7 @@ export async function preberiPrekTinyFish(
  * NEPREVERJENO s pravim kljucem do lastnikovega preizkusa.
  */
 const PORABA_KORAKOV = "tinyfish-poraba.json";
-/** Najvec korakov enega teka (TinyAgent agent_config.max_steps, privzeto 150). */
+/** Rezervacija korakov za en tek pred klicem (mesecna meja); dejanska poraba je num_of_steps (max_steps je pri TinyFish samo beta). */
 export const NAJVEC_KORAKOV_TEKA = 25;
 /** Korakov na koledarski mesec (~$4.80 pri $0.016 na korak). shortcut: stalna meja; ko jo kdo potrebuje drugacno, nastavitev kot pri Brave. */
 export const MESECNA_MEJA_KORAKOV = 300;
@@ -184,12 +184,12 @@ type PorabaKorakov = { mesec: string; korakov: number };
 const vrstaPorabe = new Map<string, Promise<unknown>>();
 
 /** Zaporedno na mapo podatkov (kot Brave rezervirajZahtevo): delta > 0 rezervira (false, ce ni prostora), delta < 0 vrne. */
-function spremeniPorabo(root: string, zdaj: Date, delta: number): Promise<boolean> {
+function spremeniPorabo(root: string, zdaj: Date, delta: number, zePorabljeno = false): Promise<boolean> {
   const mesec = zdaj.toISOString().slice(0, 7);
   const delo = (vrstaPorabe.get(root) ?? Promise.resolve()).then(async () => {
     const p = await readJsonFile<PorabaKorakov>(root, PORABA_KORAKOV);
     const n = p && p.mesec === mesec && Number.isInteger(p.korakov) && p.korakov >= 0 ? p.korakov : 0;
-    if (delta > 0 && n + delta > MESECNA_MEJA_KORAKOV) return false;
+    if (delta > 0 && !zePorabljeno && n + delta > MESECNA_MEJA_KORAKOV) return false; // ze porabljeni koraki se zapisejo vedno
     await writeJson(root, PORABA_KORAKOV, { mesec, korakov: Math.max(0, n + delta) } satisfies PorabaKorakov);
     return true;
   });
@@ -236,29 +236,34 @@ export async function brskajPrekTinyFish(
         url: url.toString(),
         goal: c + SAMO_BRANJE,
         browser_profile: "lite",
-        agent_config: { max_steps: NAJVEC_KORAKOV_TEKA, max_duration_seconds: NAJVEC_SEKUND_TEKA },
+        // brez max_steps: 17. 12. 2026 zivo 403 »not enabled for custom max steps yet« (samo beta); tek omejuje trajanje, poraba steje dejanske korake
+        agent_config: { max_duration_seconds: NAJVEC_SEKUND_TEKA },
         use_vault: false,
       }),
     });
     const j = (odg.json && typeof odg.json === "object" ? odg.json : {}) as {
       status?: unknown; result?: unknown; num_of_steps?: unknown; run_id?: unknown; error?: { message?: unknown; code?: unknown } | null;
     };
-    if (Number.isInteger(j.num_of_steps) && (j.num_of_steps as number) >= 0) porabljeno = Math.min(j.num_of_steps as number, NAJVEC_KORAKOV_TEKA);
+    if (Number.isInteger(j.num_of_steps) && (j.num_of_steps as number) >= 0) porabljeno = Math.min(j.num_of_steps as number, MESECNA_MEJA_KORAKOV); // nesmiselna vrednost ne zaklene vec kot mesec
     // zavrnjena zahteva (kljuc, dobroimetje, preobremenjenost) ni zagnala teka: rezervacija se vrne (ECC 16. 12. 2026, najdba 3)
     // 5xx z run_id: tek je morda stekel, rezervacija ostane (ECC 2. krog)
     else if (odg.status !== 200 && !(odg.status >= 500 && typeof j.run_id === "string")) porabljeno = 0;
     if (odg.status === 402) return { ok: false, napaka: "TinyFish: ni dovolj dobroimetja (napolni denarnico TinyFish)." };
-    if (odg.status === 401 || odg.status === 403) return { ok: false, napaka: "TinyFish kljuca ni sprejel." };
-    const sporocilo = typeof j.error?.message === "string" ? j.error.message.slice(0, 300) : "";
+    const sporocilo = typeof j.error?.message === "string" ? j.error.message.replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 300) : "";
+    if (odg.status === 401) return { ok: false, napaka: "TinyFish kljuca ni sprejel." };
+    // 403 = kljuc velja, a funkcija ali racun nista dovoljena (beta, omejitev) - ne pravimo »napacen kljuc«
+    if (odg.status === 403) return { ok: false, napaka: `TinyFish zavrnil zahtevo${sporocilo ? `: ${sporocilo}` : " (HTTP 403)"}.` };
     if (odg.status !== 200 || j.status !== "COMPLETED") {
       return { ok: false, napaka: `Brskanje ni uspelo${sporocilo ? `: ${sporocilo}` : ` (HTTP ${odg.status})`}.` };
     }
-    const besedilo = typeof j.result === "string" ? j.result : JSON.stringify(j.result ?? null);
+    // zivo 17. 12. 2026: result je {"result": "<besedilo>"}; odvijemo, da Lina dobi berljivo besedilo
+    const notranji = j.result && typeof j.result === "object" ? (j.result as { result?: unknown }).result : undefined;
+    const besedilo = typeof j.result === "string" ? j.result : typeof notranji === "string" ? notranji : JSON.stringify(j.result ?? null);
     if (!besedilo || besedilo === "null") return { ok: false, napaka: "TinyFish ni vrnil rezultata." };
     return { ok: true, besedilo: besedilo.slice(0, MEJA_ZNAKOV_REZULTATA) };
   } catch (e) {
     return { ok: false, napaka: `Brskanje ni uspelo: ${e instanceof Error ? e.message.slice(0, 200) : "napaka"}` };
   } finally {
-    if (porabljeno < NAJVEC_KORAKOV_TEKA) await spremeniPorabo(root, zdaj, porabljeno - NAJVEC_KORAKOV_TEKA).catch(() => undefined);
+    if (porabljeno !== NAJVEC_KORAKOV_TEKA) await spremeniPorabo(root, zdaj, porabljeno - NAJVEC_KORAKOV_TEKA, true).catch(() => undefined);
   }
 }

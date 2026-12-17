@@ -97,12 +97,38 @@ describe("brskajPrekTinyFish", () => {
     assert.equal(k.telo.url, "https://trgovina.si/izdelki");
     assert.match(String(k.telo.goal), /poisci ceno izdelka X/);
     assert.match(String(k.telo.goal), /do not log in/i);
-    assert.equal((k.telo.agent_config as { max_steps: number }).max_steps, NAJVEC_KORAKOV_TEKA);
+    // 17. 12. 2026 zivo: agent_config.max_steps vrne 403 »not enabled for custom max steps yet« (samo beta) - ne posiljamo ga
+    assert.equal((k.telo.agent_config as { max_steps?: number }).max_steps, undefined);
     assert.ok((k.telo.agent_config as { max_duration_seconds: number }).max_duration_seconds <= 180);
     assert.equal(k.telo.use_vault, false, "shranjenih prijav TinyFish izrecno ne uporabimo");
     // poraba = dejanski koraki (7), ne rezervacija
     const p = await readJsonFile<{ mesec: string; korakov: number }>(root, "tinyfish-poraba.json");
     assert.deepEqual(p, { mesec: "2026-12", korakov: 7 });
+  });
+
+  it("403 ni napacen kljuc: Lina pokaze sporocilo TinyFish (npr. funkcija samo za beta)", async () => {
+    const root = await okolje();
+    const r = await brskajPrekTinyFish("https://trgovina.si/", "preberi ceno", root,
+      lazniTinyFish({ status: 403, json: { error: { code: "FORBIDDEN", message: "Your account is not enabled for custom max steps yet." } } }).zahteva);
+    assert.equal(r.ok, false);
+    assert.doesNotMatch(r.ok ? "" : r.napaka, /kljuca ni sprejel/i);
+    assert.match(r.ok ? "" : r.napaka, /not enabled for custom max steps/);
+  });
+
+  it("tek brez nase meje korakov: poraba steje dejanske korake, tudi nad rezervacijo", async () => {
+    const root = await okolje();
+    const r = await brskajPrekTinyFish("https://trgovina.si/", "preberi ceno", root,
+      lazniTinyFish({ status: 200, json: { run_id: "r2", status: "COMPLETED", num_of_steps: NAJVEC_KORAKOV_TEKA + 12, result: "x", error: null } }).zahteva, new Date("2026-12-16T10:00:00Z"));
+    assert.equal(r.ok, true);
+    const p = await readJsonFile<{ korakov: number }>(root, "tinyfish-poraba.json");
+    assert.equal(p?.korakov, NAJVEC_KORAKOV_TEKA + 12);
+  });
+
+  it("odgovor oblike {result: besedilo} vrne golo besedilo (oblika zivega TinyFish 17. 12. 2026)", async () => {
+    const root = await okolje();
+    const r = await brskajPrekTinyFish("https://trgovina.si/", "preberi ceno", root,
+      lazniTinyFish({ status: 200, json: { run_id: "r3", status: "COMPLETED", num_of_steps: 3, result: { result: "Cena: 5 EUR" }, error: null } }).zahteva);
+    assert.equal(r.ok ? r.besedilo : "", "Cena: 5 EUR");
   });
 
   it("tvegan cilj zavrne BREZ klica TinyFish", async () => {
@@ -153,7 +179,7 @@ describe("brskajPrekTinyFish", () => {
       lazniTinyFish({ status: 200, json: { status: "FAILED", result: null, error: { message: "Site blocked" } } }).zahteva, zdaj);
     assert.equal(f.ok, false);
     assert.match(f.ok ? "" : f.napaka, /Site blocked/);
-    for (const [status, vzorec] of [[402, /dobroimetj/i], [401, /kljuca/i], [503, /HTTP 503/]] as const) {
+    for (const [status, vzorec] of [[402, /dobroimetj/i], [401, /kljuca/i], [503, /HTTP 503/], [403, /TinyFish zavrnil/i]] as const) {
       const k = await brskajPrekTinyFish("https://trgovina.si/", "preberi ceno", root,
         lazniTinyFish({ status, json: { error: { code: "X", message: "" } } }).zahteva, zdaj);
       assert.equal(k.ok, false);
