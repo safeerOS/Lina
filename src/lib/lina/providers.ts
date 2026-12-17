@@ -95,6 +95,8 @@ export type ProviderCall = {
   text: string;
   system?: string;
   maxTokens?: number;
+  /** Branje podatkov in odgovori iz virov: temperatura 0 pri modelih Gemini, ki jo se sprejmejo (drugi jo ze dobijo ali je nimajo). */
+  natancno?: boolean;
   project?: string;
   location?: string;
   /** Naslov lastnega streznika (»custom«, samo pogovor z asistentko) ali prehoda OmniRoute (»omniroute«; brez njega shranjeni). */
@@ -503,6 +505,14 @@ export function podpiraMinimalniRazmislek(model: string): boolean {
   return /^gemini-3(?:\.\d+)?-flash(?:-|$)/.test(model.trim().toLowerCase());
 }
 
+/**
+ * Google (ai.google.dev, gemini-3 in prompting-strategies, 17. 12. 2026): od Gemini 3.5 naprej je temperature opuscen in ga je treba
+ * odstraniti (prihodnji modeli lahko vrnejo 400), pri prejsnjih Gemini 3 ostane privzet. Posljemo ga samo druzinama 1 in 2.
+ */
+export function geminiSprejmeTemperaturo(model: string): boolean {
+  return /^(?:models\/)?gemini-[12](?:[.-]|$)/i.test(model.trim());
+}
+
 function geminiBody(input: ProviderCall, text: string, model: string): unknown {
   return {
     ...(input.system ? { systemInstruction: { parts: [{ text: input.system }] } } : {}),
@@ -517,6 +527,7 @@ function geminiBody(input: ProviderCall, text: string, model: string): unknown {
       },
     ],
     ...(podpiraMinimalniRazmislek(model) ? { generationConfig: { thinkingConfig: { thinkingLevel: "minimal" } } } : {}),
+    ...(input.natancno && geminiSprejmeTemperaturo(model) ? { generationConfig: { temperature: 0 } } : {}),
   };
 }
 
@@ -1477,7 +1488,7 @@ export function providerRequestZOrodji(
         : {}),
       generationConfig: {
         maxOutputTokens: maxTokens,
-        temperature: temperatura,
+        ...(geminiSprejmeTemperaturo(model) ? { temperature: temperatura } : {}),
       },
     };
   } else if (

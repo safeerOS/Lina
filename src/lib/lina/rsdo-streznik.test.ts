@@ -14,7 +14,9 @@ import {
   NAJVEC_BESEDILA,
   izklopiRsdo,
   nastaviOdvisnostiRsdoStreznika,
+  prepisiDelnoPrekStreznika,
   prepisiPrekStreznika,
+  rsdoProst,
   stanjeRsdo,
   uskladiRsdo,
   vklopiRsdo,
@@ -578,4 +580,56 @@ test("naloga 3, pregled 029b najdba 5: rsdo-streznik.py prebere starsa ob nalaga
   ].join("\n");
   const r = spawnSync("python3", ["-B", "-I", "-c", koda], { encoding: "utf8" });
   assert.equal(r.stdout.trim(), "KONEC", r.stdout + r.stderr);
+});
+
+test("F5 delni prepis: samo, ko je RSDO prost (nic v delu in nic v vrsti); koncni prepis caka najvec eno tekoco zahtevo", async () => {
+  const dnevnik = nastavi("pocasen");
+  assert.equal(rsdoProst(), false);
+  assert.equal(await prepisiDelnoPrekStreznika("/tmp/d0.wav"), null);
+  await vklopiRsdo();
+  await pocakaj(() => stanjeRsdo().stanje === "pripravljen");
+  // prost: delni gre; med njim se drugi delni izpusti takoj, koncni pa pride na vrsto takoj za prvim
+  const zaporedje: string[] = [];
+  const belezi = (p: Promise<string | null>) => p.then((b) => (zaporedje.push(String(b)), b));
+  const d1 = belezi(prepisiDelnoPrekStreznika("/tmp/d1.wav"));
+  const d2 = belezi(prepisiDelnoPrekStreznika("/tmp/d2.wav"));
+  const k = belezi(prepisiPrekStreznika("/tmp/k.wav"));
+  const d3 = belezi(prepisiDelnoPrekStreznika("/tmp/d3.wav"));
+  assert.equal(rsdoProst(), false);
+  await Promise.all([d1, d2, k, d3]);
+  assert.deepEqual(zaporedje, ["null", "null", "prepis:d1.wav", "prepis:k.wav"]);
+  assert.equal(vrstice(dnevnik, "zahteva").length, 2);
+  // po koncu je spet prost (stevec se vrne na 0)
+  await pocakaj(() => rsdoProst());
+  assert.equal(await prepisiDelnoPrekStreznika("/tmp/d4.wav"), "prepis:d4.wav");
+});
+
+test("F5 delni prepis: rok ne ubije procesa in ne steje kot zaporedni rok; navaden prepis ohrani svoje pravilo", async () => {
+  const dnevnik = nastavi("ok", { rokZahteveMs: 150 });
+  await vklopiRsdo();
+  await pocakaj(() => stanjeRsdo().stanje === "pripravljen");
+  const pid = stanjeRsdo().pid!;
+  // vec rokov delnih, kot je dovoljenih zaporednih rokov (3): isti proces, brez napake »proces-visi«
+  for (let i = 0; i < 4; i++) {
+    assert.equal(await prepisiDelnoPrekStreznika("/tmp/visi.wav"), null);
+    await pocakaj(() => rsdoProst());
+  }
+  assert.deepEqual(stanjeRsdo(), { stanje: "pripravljen", razlog: null, pid });
+  assert.equal(await prepisiPrekStreznika("/tmp/a.wav"), "prepis:a.wav");
+  // dva prava roka za delnimi: proces se zazene znova, a se ni »visi« (delni niso zvisali stevca)
+  for (let i = 0; i < 2; i++) {
+    await prepisiDelnoPrekStreznika("/tmp/visi.wav");
+    await pocakaj(() => rsdoProst());
+    const prej = stanjeRsdo().pid;
+    assert.equal(await prepisiPrekStreznika("/tmp/visi.wav"), null);
+    await pocakaj(() => stanjeRsdo().stanje === "pripravljen" && stanjeRsdo().pid !== prej);
+  }
+  assert.equal(vrstice(dnevnik, "zagon").length, 3);
+});
+
+test("F5 vezava: pretocni glas klice samo delno pot RSDO", () => {
+  const src = readFileSync(new URL("./glas-tok.server.ts", import.meta.url), "utf8");
+  assert.match(src, /await prepisiDelnoPrekStreznika\(wav\)/);
+  assert.match(src, /\.rsdoProst\(\)/);
+  assert.doesNotMatch(src, /prepisiPrekStreznika|rsdoPripravljen\(\)/);
 });

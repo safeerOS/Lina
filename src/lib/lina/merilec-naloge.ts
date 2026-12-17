@@ -17,3 +17,12 @@ export function vrsticaMerilca(s: StanjeMerilca, meje: MejeMerilca): string {
   const kontekst = kratko(Math.ceil(st(s.znakovKonteksta) / 4));
   return `[merilec] korak ${korak} · kontekst ≈${kontekst} žetonov · poraba ${kratko(st(s.vhod) + st(s.izhod))}/${kratko(st(meje.najvecZetonov))} žetonov · čas ${min(s.casMs)} min/${min(meje.rokMs)} min`;
 }
+
+/** Od tega koraka naprej model ob merilcu znova vidi cilj (ucno gradivo »AI Agents Complete Notes«, prebrano 17. 12. 2026: izgubljen cilj). */
+export const KORAK_OPOMNIKA_CILJA = 5;
+/** Od dolgega cilja ostaneta zacetek in konec: lastnikov popravek koncane naloge je pripet na konec. */
+export function opomnikCilja(korak: number, cilj: string): string {
+  if (korak < KORAK_OPOMNIKA_CILJA) return "";
+  const c = cilj.replace(/\s+/g, " ").trim();
+  return c ? `\n[zacetni cilj naloge; veljajo tudi poznejsi popravki lastnika] ${c.length > 500 ? `${c.slice(0, 250)} … ${c.slice(-250)}` : c}` : "";
+}

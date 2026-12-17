@@ -6,6 +6,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { KajPotrebujeTebePogled, StanjePovezavSeznam, odpriVir } from "../../components/lina2/kaj-potrebuje-tebe.tsx";
+import { en2, sl2 } from "../../components/lina2/besedila.ts";
 import { nastaviJezikVmesnika } from "./besedila.ts";
 import { slF, tF } from "./besedila-founderos.ts";
 import { SIDRO_VIRA, STRAN_VIRA, type KajPotrebujeTebe } from "./kaj-potrebuje-tebe.ts";
@@ -43,6 +44,17 @@ describe("NALOGA-90: kartica Kaj potrebuje vas", () => {
     expect(h).toMatch(/<span class="lina-znacka">7<\/span>/);
     expect(h).toContain("lina2-pika-slaba");
     expect((h.match(/<button type="button"/g) ?? []).length).toBe(5);
+  });
+
+  it("F6 doctor: vrstica okolja pove vsak manjkajoci del v jeziku vmesnika, brez neznanih id-jev", () => {
+    const o: KajPotrebujeTebe = { vklop: true, viri: [{ vir: "okolje", stevilo: 2, najstarejse: null, manjka: ["xvfb", "atspi", "constructor" as never] }] };
+    const h = izris(o);
+    for (const b of [sl2.okoNaslov, sl2.okoXvfb, sl2.okoAtspi]) expect(h).toContain(b);
+    expect(h).not.toContain(sl2.okoXdotool);
+    expect((h.match(/data-okolje=/g) ?? []).length).toBe(2);
+    expect(h).toMatch(/<button type="button" class="[^"]*min-h-11/);
+    nastaviJezikVmesnika("en");
+    expect(izris(o)).toContain(en2.okoXvfb);
   });
 
   it("prazno: besedilo »Nič ne čaka«; izklopljeno ali se nalaga: kartice ni; napaka celote je vidna (slepi pregled 90, 4)", () => {

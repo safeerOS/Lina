@@ -1305,11 +1305,66 @@ export const koledarIzbrisiFn = createServerFn({ method: "POST" })
   });
 
 export const prepisFn = createServerFn({ method: "POST" })
-  .validator((data: { zvok?: string; mime?: string }) => data ?? {})
+  .validator((data: { zvok?: string; mime?: string; jezik?: unknown }) => data ?? {})
   .handler(async ({ data }) => {
     noStore();
     clearLegacyCookie();
-    return prepisiZvok(String(data?.zvok ?? ""), String(data?.mime ?? ""), await sessionToken());
+    return prepisiZvok(String(data?.zvok ?? ""), String(data?.mime ?? ""), await sessionToken(), undefined, undefined, { jezik: data?.jezik });
+  });
+
+/** F5 pretocni glas: kosi PCM med snemanjem (zeton seje, lastnik ob vsakem kosu); takojsnji ukaz pred koncem govora. */
+export const zacniGlasTokFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { zacniTok } = await import("./glas-tok.server.ts");
+  return zacniTok(await sessionToken());
+});
+
+export const kosGlasTokaFn = createServerFn({ method: "POST" })
+  .validator((data: { id?: string; st?: number; pcm?: string }) => data ?? {})
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { kosToka } = await import("./glas-tok.server.ts");
+    return kosToka(String(data?.id ?? ""), Number(data?.st), String(data?.pcm ?? ""), await sessionToken());
+  });
+
+export const koncajGlasTokFn = createServerFn({ method: "POST" })
+  .validator((data: { id?: string }) => data ?? {})
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { koncajTok } = await import("./glas-tok.server.ts");
+    return koncajTok(String(data?.id ?? ""), await sessionToken());
+  });
+
+/** F5 nastavitve glasu: pretocni glas (privzeto vklopljen) in lokalni Whisper (stanje, izbira, pripravljen ukaz - nikoli izveden). */
+export const nastavitveGlasuFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const token = await sessionToken();
+  const { preberiStanjeWhisperja } = await import("./whisper-lokalno.server.ts");
+  const whisper = await preberiStanjeWhisperja(token);
+  const { tokVklopljen } = await import("./glas-tok.server.ts");
+  return { tok: await tokVklopljen(), whisper };
+});
+
+export const nastaviGlasTokFn = createServerFn({ method: "POST" })
+  .validator((data: { vklop?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nastaviTok } = await import("./glas-tok.server.ts");
+    return nastaviTok(data?.vklop, await sessionToken());
+  });
+
+export const nastaviWhisperFn = createServerFn({ method: "POST" })
+  .validator((data: { izbran?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nastaviWhisper } = await import("./whisper-lokalno.server.ts");
+    return nastaviWhisper(data?.izbran, await sessionToken());
   });
 
 /** 0.2.46 glasovni ukaz nad oznacenim: predlog, zamenja ga lupina po potrditvi. */
@@ -2398,6 +2453,7 @@ export const stanjeAgentPomociFn = createServerFn({ method: "GET" }).handler(asy
     // naloga 53: pravila programiranja (privzeto vklopljena)
     najprejPreizkus: orkNast.najprejPreizkus !== false,
     primerVhodIzhod: orkNast.primerVhodIzhod !== false,
+    hitriKoraki: orkNast.hitriKoraki !== false,
     // naloga 40: Lina sama zazene in ugasne Lina-Kernel (privzeto vklopljeno)
     kernel: await (await import("./lina-kernel.server.ts")).jeKernelVklopljen(root),
     // naloga 97d/6: Lina-Kernel na Windows ni preverjen (python3, PATH /usr/bin:/bin) - vmesnik ga oznaci
@@ -2948,12 +3004,12 @@ export const upravljanjeStikaloFn = createServerFn({ method: "GET" }).handler(as
 });
 
 export const nastaviUpravljanjeStikaloFn = createServerFn({ method: "POST" })
-  .validator((data: { vklop?: unknown; nacin?: unknown }) => data)
+  .validator((data: { vklop?: unknown; nacin?: unknown; takojsnji?: unknown }) => data)
   .handler(async ({ data }) => {
     noStore();
     clearLegacyCookie();
     const { nastaviUpravljanjeLastnik } = await import("./upravljanje-zaslona.server.ts");
-    return nastaviUpravljanjeLastnik(data?.vklop, await sessionToken(), undefined, data?.nacin);
+    return nastaviUpravljanjeLastnik(data?.vklop, await sessionToken(), undefined, data?.nacin, data?.takojsnji);
   });
 
 /** Lina MCP (F6): stanje, vklop, izklop ali nov zeton streznika za Claude Code, Codex in Cursor; privzeto izklopljen, samo lastnik. */
@@ -3194,9 +3250,19 @@ export const stanjeKajPotrebujeFn = createServerFn({ method: "GET" }).handler(as
   noStore();
   clearLegacyCookie();
   await requireOwner(await sessionToken(), resolveDataDir());
-  const { jeKajPotrebujeVklopljeno } = await import("./kaj-potrebuje-tebe.server.ts");
-  return { vklop: await jeKajPotrebujeVklopljeno() };
+  const { jeKajPotrebujeVklopljeno, jeOkoljeVklopljeno } = await import("./kaj-potrebuje-tebe.server.ts");
+  return { vklop: await jeKajPotrebujeVklopljeno(), okolje: await jeOkoljeVklopljeno() };
 });
+
+/** F6 doctor: stikalo vrstice »Za upravljanje racunalnika manjka« (privzeto vklopljeno). */
+export const nastaviOkoljeKajPotrebujeFn = createServerFn({ method: "POST" })
+  .validator((data: { okolje?: unknown }) => ({ okolje: data?.okolje !== false }))
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nastaviOkoljeKajPotrebuje } = await import("./kaj-potrebuje-tebe.server.ts");
+    return nastaviOkoljeKajPotrebuje(data.okolje, await sessionToken());
+  });
 
 export const nastaviKajPotrebujeFn = createServerFn({ method: "POST" })
   .validator((data: { vklop?: unknown }) => ({ vklop: data?.vklop !== false }))

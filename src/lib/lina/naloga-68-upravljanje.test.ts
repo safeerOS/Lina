@@ -12,6 +12,7 @@ import { writeJson } from "./store.server.ts";
 import { ovijPodatek, zahtevaPotrditev, type IzidOrodja, type OrodjeOrkestratorja } from "./orkestrator.ts";
 import { orodjaLine } from "./orkestrator-orodja.server.ts";
 import type { IzvajalecZaslona } from "./zaslon-naprave.server.ts";
+import { ustaviZaslon, vklopiZaslon } from "./navidezni-zaslon.server.ts";
 import { NAVODILA, jeUpravljanjeVklopljeno, orodjaUpravljanja, pozabiOknoNaloge, vezavaNaloge, type OdvisnostiUpravljanja } from "./upravljanje-zaslona.server.ts";
 
 const NALOGA = "o-00000000000000b1";
@@ -531,5 +532,109 @@ describe("naloga 68: upravljanje dovoljenega okna", () => {
     assert.match(tekst(r2), /zaklenjen/i);
     assert.equal(l.pomocnikKlici.filter((x) => x.ukaz === "dejanje").length, pomocniki);
     assert.equal(l.klici.some((c) => c[0] === "xdotool" && (c[1] === "click" || c[1] === "mousemove")), false);
+  });
+});
+
+describe("F4: po dejanju na Lininem zaslonu orodje pocaka, da se zaslon umiri", () => {
+  type Zajem = NonNullable<OdvisnostiUpravljanja["zajem"]>;
+  const ravna = () => ({ w: 160, h: 90, px: new Uint8Array(160 * 90) });
+  const vklopi = async (r: string) => {
+    const izid = await vklopiZaslon(r, "ozadje", {
+      zaseden: () => false, najdi: (i) => `/usr/bin/${i}`, xauth: async () => undefined, pripravljen: async () => true, vodilo: async () => null,
+      zazeni: () => ({ pid: 4242, ustavi: () => undefined, konec: new Promise<void>(() => {}) }), okolje: { HOME: "/dom", PATH: "/usr/bin" },
+    });
+    assert.equal(izid.ok, true, JSON.stringify(izid));
+  };
+  // skupni opazovalec izklop zaslona opazi pred naslednjo sliko (0,5 s)
+  const pospravi = async () => { ustaviZaslon(); await new Promise((r) => setTimeout(r, 1500)); };
+  async function tek(o: { linin: boolean; klik?: boolean; signal?: AbortSignal; zajem?: Zajem; pred?: (r: string) => Promise<void>; pomocnik?: Lazno["pomocnik"]; poKlicu?: (ukaz: string) => Promise<void>; poKoncu?: (slik: () => number) => Promise<void> }) {
+    const r = await koren();
+    const l = lazno({ pomocnik: o.klik ? (u, a) => (u === "okno" ? { ok: false, koda: "brez_drevesa" } : privzetPomocnik(u, a)) : o.pomocnik });
+    const zasloni: string[] = [];
+    const izvedi = l.odv.izvedi!;
+    l.odv.izvedi = async (p, a, op) => { const i = await izvedi(p, a, op); if (path.basename(p) === "python3") await o.poKlicu?.(a[2]!); return i; };
+    l.odv.zajem = async (z, s) => { zasloni.push(z.DISPLAY); return o.zajem ? o.zajem(z, s) : ravna(); };
+    if (o.linin) await vklopi(r);
+    try {
+      const orodja = orodjaUpravljanja(r, l.odv);
+      const klic = (ime: string, a: Record<string, unknown>, signal = new AbortController().signal) => orodja.find((x) => x.definicija.ime === ime)!.izvedi(a, { nalogaId: NALOGA, signal, potrjeno: true });
+      const d = await klic("dovoli_okno_racunalnika", { okno: l.okno.xid, aplikacija: l.okno.razred, naslov: l.okno.naslov, namen: "preizkus" });
+      assert.ok("ok" in d && d.ok, JSON.stringify(d));
+      assert.equal(zasloni.length, 0, "dovoljenje okna ni dejanje");
+      await o.pred?.(r);
+      const t0 = Date.now();
+      const izid = o.klik
+        ? await klic("klik_v_oknu_racunalnika", { x: 10, y: 10, namen: "preizkus" }, o.signal)
+        : await klic("dejanje_v_oknu_racunalnika", { id: "7", vloga: "push button", ime: "Shrani", dejanje: "klik", namen: "preizkus" }, o.signal);
+      return { izid, ms: Date.now() - t0, slik: zasloni.length, zasloni };
+    } finally {
+      pozabiOknoNaloge(NALOGA);
+      await o.poKoncu?.(() => zasloni.length);
+      await pospravi();
+    }
+  }
+  const uspeh = (i: IzidOrodja) => "ok" in i && i.ok;
+
+  for (const klik of [false, true]) {
+    it(`${klik ? "klik z misko" : "dejanje dostopnosti"}: na Lininem zaslonu caka mir, na uporabnikovem ne caka in nic ne zajame`, async () => {
+      const a = await tek({ linin: true, klik });
+      assert.ok(uspeh(a.izid), JSON.stringify(a.izid));
+      assert.ok(a.ms >= 300 && a.slik >= 2, `${a.ms} ms, ${a.slik} slik`);
+      assert.ok(a.zasloni.every((z) => z === ":47"), a.zasloni.join());
+      const b = await tek({ linin: false, klik });
+      assert.ok(uspeh(b.izid), JSON.stringify(b.izid));
+      assert.ok(b.slik === 0, `${b.ms} ms, ${b.slik} slik`);
+    });
+  }
+
+  it("neuspelo dejanje ne caka", async () => {
+    const a = await tek({ linin: true, pomocnik: (u, x) => (u === "dejanje" ? { ok: false, koda: "zastarelo", napaka: "x" } : privzetPomocnik(u, x)) });
+    assert.equal(uspeh(a.izid), false);
+    assert.equal(a.slik, 0);
+  });
+
+  it("dejanje na uporabnikovem zaslonu, Linin zaslon vklopljen med njim: ne caka in ne zajame", async () => {
+    let vklop: Promise<void> | null = null;
+    let koren = "";
+    const a = await tek({ linin: false, pred: async (r) => { koren = r; }, poKlicu: async (ukaz) => { if (ukaz === "dejanje") await (vklop ??= vklopi(koren)); } });
+    assert.ok(vklop && uspeh(a.izid), JSON.stringify(a.izid));
+    assert.equal(a.slik, 0);
+  });
+
+  it("»videti« = Nikoli, nastavljeno med dejanjem: po dejanju ni zajema", async () => {
+    let koren = "";
+    const a = await tek({ linin: true, pred: async (r) => { koren = r; }, poKlicu: async (ukaz) => { if (ukaz === "dejanje") await writeJson(koren, "zaslon-nastavitve.json", { stopnja: "nikoli" }); } });
+    assert.ok(uspeh(a.izid), JSON.stringify(a.izid));
+    assert.equal(a.slik, 0);
+  });
+
+  it("konec naloge ustavi zajem takoj, ceprav Linin zaslon ostane vklopljen", async () => {
+    let prej = -1;
+    let potem = -1;
+    await tek({ linin: true, poKoncu: async (slik) => { prej = slik(); await new Promise((r) => setTimeout(r, 1800)); potem = slik(); } });
+    assert.ok(prej >= 2, `${prej} slik med nalogo`);
+    assert.equal(potem, prej, "po koncu naloge ni nove slike");
+  });
+  it("naloga se konca med dejanjem: zajem se ne zacne", async () => {
+    const a = await tek({ linin: true, poKlicu: async (u) => { if (u === "dejanje") pozabiOknoNaloge(NALOGA); } });
+    assert.ok(uspeh(a.izid), JSON.stringify(a.izid));
+    assert.equal(a.slik, 0);
+  });
+  it("dry-run: ni dejanja, ni cakanja, ni zajema", async () => {
+    const a = await tek({ linin: true, pred: (r) => writeJson(r, "upravljanje-zaslona.json", { vklopljen: true, nacin: "dry-run" }) });
+    assert.match("ok" in a.izid && a.izid.ok ? a.izid.rezultat : "", /Dry-run/);
+    assert.equal(a.slik, 0);
+  });
+
+  it("prekinitev naloge med cakanjem: orodje se vrne takoj, uspelo dejanje ostane uspelo", async () => {
+    const ac = new AbortController();
+    const a = await tek({ linin: true, signal: ac.signal, zajem: async () => { setTimeout(() => ac.abort(), 20); return ravna(); } });
+    assert.ok(uspeh(a.izid), JSON.stringify(a.izid));
+    assert.ok(a.slik === 1, `${a.ms} ms, ${a.slik} slik`);
+  });
+
+  it("zajem pade: uspelo dejanje ostane uspelo", async () => {
+    const a = await tek({ linin: true, zajem: async () => { throw new Error("import"); } });
+    assert.ok(uspeh(a.izid), JSON.stringify(a.izid));
   });
 });

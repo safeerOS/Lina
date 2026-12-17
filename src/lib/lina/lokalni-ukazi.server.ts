@@ -20,14 +20,16 @@ import type { IzidOrodja } from "./orkestrator.ts";
 export type IzidLokalnega = { ok: true; rezultat: string; izVirov?: true; okno?: string } | { ok: false; napaka: string; izVirov?: true };
 /** Vrata vracajo samo ok/napaka; drugo (cakanje) pri lokalnem ukazu ne obstaja. */
 const izVrat = (i: IzidOrodja): IzidLokalnega => ("ok" in i ? (i.ok ? { ok: true, rezultat: i.rezultat } : i) : { ok: false, napaka: "Lokalni ukaz ni mogoč." });
-import { LokalniUkazi, MAPE, razberiLokalniUkaz, type CiljOdpiranja, type LokalniUkaz } from "./lokalni-ukazi.ts";
-import { kontekstUpravljanja, orodjaUpravljanja, prepovedanoOkno, vezavaNaloge, zaporednoMiska, type OdvisnostiUpravljanja, type VezavaOkna } from "./upravljanje-zaslona.server.ts";
+import { LokalniUkazi, MAPE, razberiLokalniUkaz, urlZaOdpiranje, varenZaGlas, type CiljOdpiranja, type LokalniUkaz } from "./lokalni-ukazi.ts";
+import { kontekstUpravljanja, nacinUpravljanja, orodjaUpravljanja, prepovedanoOkno, smeOpazovati, takojsnjiUkaziVklopljeni, vezavaNaloge, zaporednoMiska, type OdvisnostiUpravljanja, type VezavaOkna } from "./upravljanje-zaslona.server.ts";
+import { opazujSpremembe, type OpcijeOpazovanja, type ZacetekOpazovanja } from "./spremembe-zaslona.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { okoljeLininegaZaslona } from "./navidezni-zaslon.server.ts";
 import { ustavljenoVse } from "./vrata-dejanj.server.ts";
 import { brezLocil, jePotrditevMcp, jeVprasanjeMcp, KONEC_MCP } from "./ponudba-potrditve.ts";
 import { jeZasebniIp } from "./splet.ts";
 import { razresiDns } from "./splet-povezava.server.ts";
+import { jeZaslonVklopljen, zasebnoNaRacunalniku } from "./zaslon-naprave.server.ts";
 
 export type OdvisnostiLokalnih = OdvisnostiUpravljanja & {
   /** Zagon programa v ozadju (preizkus: lazen); vrne true, ce je proces zagnan. */
@@ -40,14 +42,20 @@ export type OdvisnostiLokalnih = OdvisnostiUpravljanja & {
   pocakaj?: (ms: number) => Promise<void>;
   /** Vsi naslovi IP gostitelja (privzeto DNS; preizkus: lazno). */
   razresi?: (gostitelj: string) => Promise<string[]>;
+  /** F4: opazovalec sprememb Lininega zaslona (preizkus: lazen zajem). */
+  opazuj?: (o: OpcijeOpazovanja) => ZacetekOpazovanja;
 };
+
+/** F4: po »počakaj« zaslon miren toliko casa (z rokom); brez opazovalca stari fiksni premor. */
+export const MIR_MS = 300;
+export const ROK_MIRU_MS = 3000;
 
 /** Element okna za »klikni N« in »pokaži na« (iz drevesa dostopnosti, zaslonske koordinate). */
 type Element = { id: string; vloga: string; ime: string; obseg: number[] | null };
 type Potrditev = { vrsta: "potrdi_klik"; el: Element; okno: Okno } | { vrsta: "potrdi_snemanje"; sekund: number; okno: Okno };
 /** pricakuj: korak postopka »počakaj na X« / »pričakuj X« (en element s tem imenom v oknu pod Lino). */
-/** sporocilo_mcp: odgovor kode na »da« ali »ne« ob vprasanju MCP (brez dejanja). odpri_url: samo z MCP (lina-mcp.ts javniNaslov) in samo po lastnikovi potrditvi (cakajPotrditevMcp). */
-export type UkazStreznika = LokalniUkaz | Potrditev | { vrsta: "pricakuj"; ime: string; ms: number } | { vrsta: "odpri_url"; url: string } | { vrsta: "sporocilo_mcp"; besedilo: string };
+/** sporocilo_mcp: odgovor kode na »da« ali »ne« ob vprasanju MCP (brez dejanja). */
+export type UkazStreznika = LokalniUkaz | Potrditev | { vrsta: "pricakuj"; ime: string; ms: number } | { vrsta: "sporocilo_mcp"; besedilo: string };
 /** Lokalni ukazi imajo svojo »nalogo« za vezavo okna, eno na mapo podatkov (vezava se ob vsakem ukazu naredi znova za okno pod Lino). */
 const nalogaLokalnih = (root: string) => `o-${createHash("sha256").update(`lokalni:${root}`).digest("hex").slice(0, 16)}`;
 /** Okno, iz katerega je seznam: klik po »da« samo, ce je vezano isto okno (isti id, PID in cas zagona procesa). */
@@ -110,6 +118,18 @@ function odgovorNaMcp(root: string, besedilo: string, zadnjiLinin: string, c: Ca
 }
 
 /**
+ * F3: sme ukaz mimo modela? Takojsnji (varni) ukazi samo, ce stikalo »takojsnjiUkazi« ni izklopljeno; izklopljeno = gre modelu.
+ * Ostali lokalni ukazi (vpis, postopek z vrednostjo ...) ostanejo lokalni: njihovo besedilo je lahko geslo in ne sme modelu.
+ */
+export async function brezModela(dir: string | undefined, u: UkazStreznika): Promise<boolean> {
+  // potrjeno dejanje MCP ostane lokalno, sicer bi lastnikova potrditev ob izklopljenem stikalu sla modelu
+  if (opazovani.has(u)) return true;
+  // samo navigacija (drsenje, varne tipke); stevilke ostanejo lokalne, sicer bi »pokaži številke« sel modelu, »klikni N« pa ne
+  const takojsnji = u.vrsta === "drsi" || u.vrsta === "odpri_url" || (u.vrsta === "tipke" && varenZaGlas(u));
+  return !takojsnji || (await takojsnjiUkaziVklopljeni(dir));
+}
+
+/**
  * »zaženi postopek izdaje« je lahko navaden pogovor: lokalni ukaz je samo, ce postopek obstaja, ali ce nosi korake ali vrednost
  * (ti sta lahko geslo in ne smeta modelu, tudi ob tipkarski napaki v imenu).
  */
@@ -146,7 +166,7 @@ const privzetZagon = (program: string, args: string[], env: NodeJS.ProcessEnv) =
 const OPIS: Record<UkazStreznika["vrsta"], string> = {
   stevilke: "številke elementov", klikni_st: "klik po številki", pokazi: "kazalec na element", potrdi_klik: "potrjen klik",
   drsi: "drsenje", tipke: "tipke", klik: "klik", vpisi: "vpis", oznaka: "oznaka na zaslonu", odpri: "odpiranje", posnetek: "posnetek zaslona v odložišče", snemaj: "snemanje zaslona",
-  skrij_stevilke: "skrij številke", postopek: "postopek", potrdi_snemanje: "potrjeno snemanje zaslona", pricakuj: "čakanje na element", odpri_url: "odpiranje naslova", sporocilo_mcp: "odgovor zunanjemu pomočniku",
+  skrij_stevilke: "skrij številke", postopek: "postopek", potrdi_snemanje: "potrjeno snemanje zaslona", pricakuj: "čakanje na element", odpri_url: "odpiranje strani v brskalniku", sporocilo_mcp: "odgovor zunanjemu pomočniku",
 };
 
 type Kontekst = ReturnType<typeof kontekstUpravljanja>;
@@ -255,7 +275,7 @@ async function izvediUkaz(dir: string | undefined, u: UkazStreznika, odv: Odvisn
   if (suho) return izVrat(suho);
   if (await k.zaslonZaklenjen()) return { ok: false, napaka: k.ZAKLENJEN };
   if (u.vrsta === "odpri") return odpri(k, u.kaj, odv);
-  if (u.vrsta === "odpri_url") return odpriUrl(k, u.url, odv);
+  if (u.vrsta === "odpri_url") return odpriUrl(k, u.url, odv, opazovani.has(u));
   if (u.vrsta === "klikni_st") return kliknemN(k.root, u.st);
   // izpis in napake teh ukazov nosijo besedilo tujega okna (imena, naslov): v zgodovini so podatek
   if (u.vrsta === "stevilke" || u.vrsta === "pokazi" || u.vrsta === "potrdi_klik") return { ...(await vDrevesu(k, u, odv)), izVirov: true };
@@ -365,13 +385,17 @@ async function odpri(k: Kontekst, kaj: CiljOdpiranja, odv: OdvisnostiLokalnih): 
   return { ok: false, napaka: `Za »${kaj}« na tem računalniku ni nameščenega programa.` };
 }
 
-/** Naslov (preverjen v lina-mcp.ts javniNaslov) v privzetem brskalniku; argument je en sam, brez lupine. */
-async function odpriUrl(k: Kontekst, url: string, odv: OdvisnostiLokalnih): Promise<IzidLokalnega> {
-  if (!/^https:\/\/[^\s]+$/.test(url)) return napaka("Naslov ni dovoljen.");
-  if (!(await jeJavenGostitelj(url, odv))) return napaka("Naslov kaže v zasebno omrežje ali ga ni mogoče razrešiti: Lina ga ni odprla.");
+/** F3 »odpri example.com«: privzeti brskalnik prek xdg-open (brez lupine); zasebne strani (posta, banka, gesla) Lina ne odpira. */
+async function odpriUrl(k: Kontekst, url: string, odv: OdvisnostiLokalnih, izMcp: boolean): Promise<IzidLokalnega> {
+  // meja zaupanja: ukaz lahko pride tudi iz shranjenega postopka
+  const href = urlZaOdpiranje(url);
+  if (!href) return napaka("Naslov ni veljaven (samo http ali https, brez uporabniškega imena in gesla).");
+  if (zasebnoNaRacunalniku(new URL(href).hostname)) return napaka("To je zasebna stran (pošta, klepet, gesla, banka): odprite jo sami.");
+  // naslov je izbral zunanji pomocnik: tudi DNS mora kazati v javno omrezje
+  if (izMcp && !(href.startsWith("https:") && (await jeJavenGostitelj(href, odv)))) return napaka("Naslov kaže v zasebno omrežje ali ga ni mogoče razrešiti: Lina ga ni odprla.");
   const xo = k.program("xdg-open");
-  if (!xo || !(await (odv.zazeni ?? privzetZagon)(xo, [url], k.ozkoOkolje()))) return napaka("Odpiranje naslova ni uspelo (xdg-open).");
-  return { ok: true, rezultat: "Odprla sem naslov v brskalniku." };
+  if (!xo || !(await (odv.zazeni ?? privzetZagon)(xo, [href], k.ozkoOkolje()))) return napaka("Odpiranje strani ni uspelo (xdg-open).");
+  return { ok: true, rezultat: `Odprla sem ${new URL(href).hostname} v brskalniku.` };
 }
 
 /** Okno pod Lino veze na nalogo lokalnih ukazov prek orodja dovoli_okno (iste preverbe: zasebno, PID, cas zagona, drevo). */
@@ -404,7 +428,8 @@ async function elementiOkna(k: Kontekst, v: VezavaOkna): Promise<Array<Element &
 }
 
 const kratko = (s: string, n: number) => s.replace(/\s+/g, " ").trim().slice(0, n);
-const norm = (s: string) => s.toLowerCase().replace(/[čć]/g, "c").replace(/š/g, "s").replace(/ž/g, "z").replace(/\s+/g, " ").trim();
+// naglasi stran kot v govorjeno() (lokalni-ukazi.ts): »pokaži na Café« mora najti element »Café«
+const norm = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").normalize("NFC").toLowerCase().replace(/[čć]/g, "c").replace(/š/g, "s").replace(/ž/g, "z").replace(/\s+/g, " ").trim();
 const BESEDE_VLOG = /^(?:gumb|gumbu|povezav[ao]|polje|meni|zavihek|button|link|field|menu|tab) | (?:gumb|povezava|polje|button|link|field)$/g;
 
 const pocakajPrivzeto = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -768,34 +793,49 @@ async function zazeniPostopek(dir: string | undefined, ime: string, koraki: Kora
   const ustavi = (i: number, zakaj: string): IzidLokalnega => ({ ok: false, napaka: `Postopek »${ime}« se je ustavil pri koraku ${i + 1}/${koraki.length}: ${zakaj}${izidi.length ? `\nOpravljeno:\n${izidi.join("\n")}` : ""}`, ...(izVirov ? { izVirov: true as const } : {}) });
   // OpenSky »Paused · You took control«: premik miske med koraki (vec kot 5 tock od polozaja po prejsnjem koraku) ustavi postopek
   const k = kontekstUpravljanja(dir, odv);
-  const meri = async () => (k.okoljeRazlog() ? null : podKazalcem(k)); // brez veljavnega zaslona nic ne beremo
-  let kazalec = await meri();
-  for (const [i, kor] of koraki.entries()) {
-    const zdaj = i ? await meri() : kazalec;
-    // brez znanega polozaja kazalca prevzema ni mogoce zaznati: postopek se ne izvaja (zaprto)
-    if (!kazalec || !zdaj) return ustavi(i, "položaja kazalca ni mogoče preveriti (zaslon, xdotool), zato Lina ne ve, ali ste prevzeli nadzor.");
-    if (Math.hypot(zdaj.x - kazalec.x, zdaj.y - kazalec.y) > 5) return ustavi(i, "premaknili ste miško (prevzeli ste nadzor).");
-    if (kor.vrsta === "cakaj") {
-      await (odv.pocakaj ?? pocakajPrivzeto)(400);
-      izidi.push(`${i + 1}. Počakala sem 0,4 s.`);
-      kazalec = await meri();
-      continue;
+  // F4: med postopkom Lina opazuje spremembe SVOJEGA zaslona (zavrne uporabnikov zaslon, dry-run, »videti« = Nikoli, izklop)
+  const zac = okoljeLininegaZaslona()
+    ? (odv.opazuj ?? opazujSpremembe)({
+        okolje: odv.okolje,
+        dryRun: (await nacinUpravljanja(dir).catch(() => "dry-run")) === "dry-run",
+        videti: await jeZaslonVklopljen(dir).catch(() => false),
+        dovoljeno: () => smeOpazovati(dir), // izklop med dolgim postopkom ustavi zajem pred naslednjo sliko
+      })
+    : null;
+  const opaz = zac?.ok ? zac.opazovalec : null;
+  try {
+    const meri = async () => (k.okoljeRazlog() ? null : podKazalcem(k)); // brez veljavnega zaslona nic ne beremo
+    let kazalec = await meri();
+    for (const [i, kor] of koraki.entries()) {
+      const zdaj = i ? await meri() : kazalec;
+      // brez znanega polozaja kazalca prevzema ni mogoce zaznati: postopek se ne izvaja (zaprto)
+      if (!kazalec || !zdaj) return ustavi(i, "položaja kazalca ni mogoče preveriti (zaslon, xdotool), zato Lina ne ve, ali ste prevzeli nadzor.");
+      if (Math.hypot(zdaj.x - kazalec.x, zdaj.y - kazalec.y) > 5) return ustavi(i, "premaknili ste miško (prevzeli ste nadzor).");
+      if (kor.vrsta === "cakaj") {
+        const mir = opaz ? await opaz.pocakajMir(MIR_MS, ROK_MIRU_MS) : "ustavljeno";
+        if (mir === "ustavljeno") await (odv.pocakaj ?? pocakajPrivzeto)(400);
+        izidi.push(`${i + 1}. ${mir === "mir" ? "Zaslon se je umiril." : mir === "rok" ? `Zaslon se ni umiril v ${ROK_MIRU_MS / 1000} s.` : "Počakala sem 0,4 s."}`);
+        kazalec = await meri();
+        continue;
+      }
+      // OpenSky: pogoj in naslednje dejanje morata veljati za isto okno
+      if (pricakovanoOkno && kor.vrsta !== "pricakuj") {
+        const o = await k.oknoVOspredju();
+        if (typeof o === "string" || o.xid !== pricakovanoOkno) return ustavi(i, "okno pod Lino se je zamenjalo.");
+        pricakovanoOkno = null;
+      }
+      const iz = await izvediLokalniUkaz(dir, kor.vrsta === "vpisi_polje" ? { vrsta: "vpisi", besedilo: vpis ?? "" } : kor, odv);
+      if (iz.izVirov) izVirov = true;
+      if (!iz.ok) return ustavi(i, iz.napaka);
+      izidi.push(`${i + 1}. ${iz.rezultat}`);
+      // kazalec premakne samo Lina pri »pokaži na« in drsenju (sredina okna); po drugih korakih ostane izhodisce
+      if (kor.vrsta === "pokazi" || kor.vrsta === "drsi") kazalec = await meri();
+      if (kor.vrsta === "pricakuj") pricakovanoOkno = iz.okno ?? null;
     }
-    // OpenSky: pogoj in naslednje dejanje morata veljati za isto okno
-    if (pricakovanoOkno && kor.vrsta !== "pricakuj") {
-      const o = await k.oknoVOspredju();
-      if (typeof o === "string" || o.xid !== pricakovanoOkno) return ustavi(i, "okno pod Lino se je zamenjalo.");
-      pricakovanoOkno = null;
-    }
-    const iz = await izvediLokalniUkaz(dir, kor.vrsta === "vpisi_polje" ? { vrsta: "vpisi", besedilo: vpis ?? "" } : kor, odv);
-    if (iz.izVirov) izVirov = true;
-    if (!iz.ok) return ustavi(i, iz.napaka);
-    izidi.push(`${i + 1}. ${iz.rezultat}`);
-    // kazalec premakne samo Lina pri »pokaži na« in drsenju (sredina okna); po drugih korakih ostane izhodisce
-    if (kor.vrsta === "pokazi" || kor.vrsta === "drsi") kazalec = await meri();
-    if (kor.vrsta === "pricakuj") pricakovanoOkno = iz.okno ?? null;
+    return { ok: true, rezultat: `Postopek »${ime}« je končan:\n${izidi.join("\n")}`, ...(izVirov ? { izVirov: true as const } : {}) };
+  } finally {
+    opaz?.ustavi(); // konec ali prekinitev postopka (vsak return) ustavi zajem
   }
-  return { ok: true, rezultat: `Postopek »${ime}« je končan:\n${izidi.join("\n")}`, ...(izVirov ? { izVirov: true as const } : {}) };
 }
 
 /* ------------------------------------------------------------------ ukazna vrstica (OpenSky opensky-cli) */

@@ -5,7 +5,7 @@ import { mapaPrijave } from "./google-poti.server.ts";
 import { zdravjePrijave } from "./google-prijava-stanje.ts";
 import {
   stanjeGoogla, stanjeN8nBrezOmrezja, stanjeSipa, steviloNapakPovezav, zdravjeTajnice, RED_POVEZAV,
-  type IdPovezave, type IzidVira, type KajPotrebujeTebe, type Povezava, type StanjePovezave, type VirPotrebe,
+  type IdOkolja, type IdPovezave, type IzidVira, type KajPotrebujeTebe, type Povezava, type StanjePovezave, type VirPotrebe,
 } from "./kaj-potrebuje-tebe.ts";
 import { stanjeMejePorabe } from "./meja-porabe.server.ts";
 import { CAKA_N8N_MS } from "./n8n.ts";
@@ -17,6 +17,7 @@ import { potAdc } from "./prijava-google.server.ts";
 import { preberiNastavitveSip, stanjeRegistracijeSip } from "./sip/sluzba-sip.server.ts";
 import { steviloIzlocenih, verigaKlica } from "./preklop-ponudnikov.server.ts";
 import { jeIzlocen } from "./preklop-ponudnikov.ts";
+import { preveriOkolje } from "./okolje-racunalnika.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { googleNeUporabljam } from "./google-ne-uporabljam.server.ts";
 import { stanjeVprasanjZaRoot } from "./vprasanja-agentov.server.ts";
@@ -39,11 +40,27 @@ export async function nastaviKajPotrebuje(vklop: unknown, token: string | null, 
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   const v = vklop !== false;
-  await writeJson(root, DATOTEKA_KAJ_POTREBUJE, { vklop: v });
+  const z = await readJsonFile<Record<string, unknown>>(root, DATOTEKA_KAJ_POTREBUJE).catch(() => null);
+  await writeJson(root, DATOTEKA_KAJ_POTREBUJE, { ...z, vklop: v });
   return { vklop: v };
 }
 
-type Stetje = { stevilo: number; najstarejse: string | null; stopnja?: "opozorilo" | "dosezena"; pot?: "nadomestek" | "brez"; prek?: string };
+/** F6 doctor: vrstica »Okolje za upravljanje racunalnika« (privzeto vklopljena; izklop samo z izrecnim false). */
+export async function jeOkoljeVklopljeno(dir?: string): Promise<boolean> {
+  const z = await readJsonFile<{ okolje?: unknown }>(resolveDataDir(dir), DATOTEKA_KAJ_POTREBUJE).catch(() => null);
+  return z?.okolje !== false;
+}
+
+export async function nastaviOkoljeKajPotrebuje(vklop: unknown, token: string | null, dir?: string): Promise<{ okolje: boolean }> {
+  const root = resolveDataDir(dir);
+  await requireOwner(token, root);
+  const v = vklop !== false;
+  const z = await readJsonFile<Record<string, unknown>>(root, DATOTEKA_KAJ_POTREBUJE).catch(() => null);
+  await writeJson(root, DATOTEKA_KAJ_POTREBUJE, { ...z, okolje: v });
+  return { okolje: v };
+}
+
+type Stetje = { stevilo: number; najstarejse: string | null; stopnja?: "opozorilo" | "dosezena"; pot?: "nadomestek" | "brez"; prek?: string; manjka?: IdOkolja[] };
 /** Bralec vira; null = vir ne velja (npr. razvrscanje poste izklopljeno) in se ne pokaze. */
 export type BralecVira = (root: string, token: string | null, zdaj: Date) => Promise<Stetje | null>;
 
@@ -101,6 +118,12 @@ export const PRIVZETI_BRALCI: Record<Exclude<VirPotrebe, "klici" | "avtonomija">
   // NALOGA-95: ponudniki, ki jih je veriga preklopa izlocila (od zagona Line); Lina medtem dela prek drugega vnesenega kljuca
   preklop: async (root) => ({ stevilo: await steviloIzlocenih(root), najstarejse: null }),
   povezave: async (root, token) => ({ stevilo: steviloNapakPovezav(await preberiPovezave(root, token)), najstarejse: null }),
+  // F6 doctor: samo branje (okolje-racunalnika.server.ts), izid velja 60 s; Windows = ni vrstice
+  okolje: async (root) => {
+    if (!(await jeOkoljeVklopljeno(root))) return null;
+    const manjka = await preveriOkolje(root, { samoObvezno: true });
+    return manjka && { stevilo: manjka.length, najstarejse: null, manjka };
+  },
 };
 
 /** SIP nastavljen, Twilio nastavljen ali glas telefona vklopljen: klici gredo prek verige na racunalniku. */

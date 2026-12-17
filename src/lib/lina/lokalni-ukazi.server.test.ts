@@ -837,8 +837,206 @@ describe("hitri glas (OpenSky fast voice)", () => {
         assert.notEqual((iz as { pot?: string }).pot, "rsdo-ukaz", b);
         assert.ok(klicev > pred, `${b}: pot ponudnika`);
       }
+      // F3 stikalo izklopljeno: tudi varen ukaz gre ponudniku (model)
+      await writeJson(r, "upravljanje-zaslona.json", { vklopljen: true, nacin: "vodenje", takojsnjiUkazi: false });
+      const pred = klicev;
+      assert.notEqual((await prepisiZvok("A".repeat(400), "audio/webm", token, r, rsdo("Pomakni dol.")) as { pot?: string }).pot, "rsdo-ukaz");
+      assert.ok(klicev > pred);
     } finally {
       globalThis.fetch = prej;
     }
+  });
+});
+
+describe("F3 takojsnji ukazi: ista vrata kot orodja modela", () => {
+  const F3 = ["pomakni dol", "naslednji zavihek", "pojdi nazaj", "page down", "zoom in", "zapri pojavno okno"];
+  const DEJANJE = /^(click|key|type|mousemove|windowactivate) /;
+
+  it("vodenje: izvede; izklopljeno, zaklenjeno, »Ozadje« brez Lininega zaslona: zavrnjeno brez dejanja; dry-run: samo opis", async () => {
+    for (const s of F3) {
+      const u = lokalniUkazIzBesedila(await koren(), s)!;
+      assert.ok(u, s);
+      const vodi = lazno({ aktivno: LINA.xid, podKazalcem: UREJ.xid });
+      assert.equal((await izvediLokalniUkaz(await koren(), u, vodi.odv)).ok, true, s);
+      assert.ok(vodi.xd().some((x) => /^(click|key) /.test(x)), `${s}: ${vodi.xd().join(" | ")}`);
+
+      const izkl = await koren();
+      await writeJson(izkl, "upravljanje-zaslona.json", { vklopljen: false });
+      const zakl = await koren();
+      const ozadje = await koren();
+      await writeJson(ozadje, "upravljanje-zaslona.json", { vklopljen: true, nacin: "ozadje" });
+      for (const [r, l] of [[izkl, lazno({ podKazalcem: UREJ.xid })], [zakl, lazno({ zaklenjen: true, podKazalcem: UREJ.xid })], [ozadje, lazno({ podKazalcem: UREJ.xid })]] as const) {
+        assert.equal((await izvediLokalniUkaz(r, u, l.odv)).ok, false, s);
+        assert.ok(!l.xd().some((x) => DEJANJE.test(x)), `${s}: ${l.xd().join(" | ")}`);
+      }
+
+      const suho = await koren();
+      await writeJson(suho, "upravljanje-zaslona.json", { vklopljen: true, nacin: "dry-run" });
+      const d = lazno({ podKazalcem: UREJ.xid });
+      const iz = await izvediLokalniUkaz(suho, u, d.odv);
+      assert.match(iz.ok ? iz.rezultat : iz.napaka, /NI izvedeno/, s);
+      assert.ok(!d.xd().some((x) => DEJANJE.test(x)), `${s}: ${d.xd().join(" | ")}`);
+      // dry-run ima ista vrata: zaklenjen zaslon tudi v dry-runu ni »bi uspelo«
+      const dz = lazno({ zaklenjen: true, podKazalcem: UREJ.xid });
+      assert.equal((await izvediLokalniUkaz(suho, u, dz.odv)).ok, false, s);
+    }
+  });
+});
+
+describe("F3 odpri example.com: ista vrata, zasebne strani ne", () => {
+  it("vodenje: xdg-open s preverjenim naslovom; zasebna stran, izklop, dry-run, »Ozadje« brez zaslona, zaklep: nic se ne zazene", async () => {
+    const u = lokalniUkazIzBesedila(await koren(), "odpri Example.com/Pot")!;
+    assert.equal(u, null, "pot ni gol gostitelj");
+    const ok = lokalniUkazIzBesedila(await koren(), "odpri https://example.com/Pot")!;
+    const a = lazno();
+    assert.equal((await izvediLokalniUkaz(await koren(), ok, a.odv)).ok, true);
+    assert.deepEqual(a.zagoni, [["xdg-open", "https://example.com/Pot"]]);
+
+    const zas = lazno();
+    const iz = await izvediLokalniUkaz(await koren(), lokalniUkazIzBesedila(await koren(), "odpri mail.google.com")!, zas.odv);
+    assert.equal(iz.ok, false);
+    assert.equal(zas.zagoni.length, 0);
+    // meja zaupanja: neveljaven naslov iz postopka zavrne tudi izvajalec
+    const zla = lazno();
+    assert.equal((await izvediLokalniUkaz(await koren(), { vrsta: "odpri_url", url: "javascript:alert(1)" }, zla.odv)).ok, false);
+    assert.equal(zla.zagoni.length, 0);
+
+    const izkl = await koren();
+    await writeJson(izkl, "upravljanje-zaslona.json", { vklopljen: false });
+    const suho = await koren();
+    await writeJson(suho, "upravljanje-zaslona.json", { vklopljen: true, nacin: "dry-run" });
+    const ozadje = await koren();
+    await writeJson(ozadje, "upravljanje-zaslona.json", { vklopljen: true, nacin: "ozadje" });
+    for (const [r, l, uspeh] of [[izkl, lazno(), false], [suho, lazno(), true], [ozadje, lazno(), false], [await koren(), lazno({ zaklenjen: true }), false]] as const) {
+      const i = await izvediLokalniUkaz(r, ok, l.odv);
+      assert.equal(i.ok, uspeh, JSON.stringify(i));
+      if (uspeh) assert.match(i.ok ? i.rezultat : "", /NI izvedeno/);
+      assert.equal(l.zagoni.length, 0, r);
+    }
+  });
+});
+
+describe("F4: »čakaj« v postopku čaka miren Linin zaslon (opazovalec sprememb)", () => {
+  /** Linin zaslon (Xvfb) z laznim zagonom: brez pravega X streznika. */
+  const vklopiLazno = async (r: string) => {
+    const { vklopiZaslon } = await import("./navidezni-zaslon.server.ts");
+    const izid = await vklopiZaslon(r, "ozadje", {
+      zaseden: () => false, najdi: (i) => `/usr/bin/${i}`, xauth: async () => undefined, pripravljen: async () => true, vodilo: async () => null,
+      zazeni: () => ({ pid: 4242, ustavi: () => undefined, konec: new Promise<void>(() => {}) }), okolje: { HOME: "/dom", PATH: "/usr/bin" },
+    });
+    assert.equal(izid.ok, true, JSON.stringify(izid));
+  };
+  const ustaviLazno = async () => (await import("./navidezni-zaslon.server.ts")).ustaviZaslon();
+  function opazovalec(mir: "mir" | "rok" | "ustavljeno" = "mir") {
+    const s = { opcije: [] as OpcijeOpazovanjaT[], mir: [] as number[][], ustavljen: 0 };
+    const opazuj = (o: OpcijeOpazovanjaT) => {
+      s.opcije.push(o);
+      return { ok: true as const, opazovalec: { pocakajMir: async (m: number, rok: number) => (s.mir.push([m, rok]), mir), ustavi: () => void s.ustavljen++, ustavljen: false } };
+    };
+    return { s, opazuj };
+  }
+  type OpcijeOpazovanjaT = import("./spremembe-zaslona.server.ts").OpcijeOpazovanja;
+
+  it("z Lininim zaslonom: namesto 0,4 s caka mir (300 ms, rok 3 s), po koncu se opazovanje ustavi", async () => {
+    const r = await koren();
+    await vklopiLazno(r);
+    try {
+      const l = lazno();
+      const premori: number[] = [];
+      l.odv.pocakaj = async (ms) => void premori.push(ms);
+      const { s, opazuj } = opazovalec();
+      l.odv.opazuj = opazuj;
+      await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "shrani postopek m: nov zavihek; čakaj; pomakni dol")!, l.odv);
+      const z = await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "zaženi postopek m")!, l.odv);
+      assert.equal(z.ok, true, JSON.stringify(z));
+      assert.match(z.ok ? z.rezultat : "", /2\. Zaslon se je umiril\./);
+      assert.deepEqual(s.mir, [[300, 3000]]);
+      assert.ok(!premori.includes(400), premori.join());
+      assert.equal(s.ustavljen, 1);
+      assert.equal(s.opcije[0].dryRun, false);
+      assert.equal(s.opcije[0].videti, true);
+      // stikala se berejo pred vsako sliko: izklop med postopkom ustavi zajem
+      assert.equal(await s.opcije[0].dovoljeno?.(), true);
+      await writeJson(r, "upravljanje-zaslona.json", { vklopljen: false });
+      assert.equal(await s.opcije[0].dovoljeno?.(), false);
+    } finally { await ustaviLazno(); }
+  });
+
+  it("korak pade (prekinitev postopka): opazovanje se vseeno ustavi", async () => {
+    const r = await koren();
+    await vklopiLazno(r);
+    try {
+      const l = lazno();
+      const { s, opazuj } = opazovalec();
+      l.odv.opazuj = opazuj;
+      await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "shrani postopek p: čakaj; nov zavihek")!, l.odv);
+      await writeJson(r, "upravljanje-zaslona.json", { vklopljen: false });
+      const z = await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "zaženi postopek p")!, l.odv);
+      assert.equal(z.ok, false);
+      assert.equal(s.opcije.length, 1);
+      assert.equal(s.ustavljen, 1);
+    } finally { await ustaviLazno(); }
+  });
+
+  it("dry-run se preda opazovalcu (ta ga zavrne): stari premor 0,4 s", async () => {
+    const r = await koren();
+    await vklopiLazno(r);
+    try {
+      const l = lazno();
+      const premori: number[] = [];
+      l.odv.pocakaj = async (ms) => void premori.push(ms);
+      const { opazujSpremembe } = await import("./spremembe-zaslona.server.ts");
+      const opcije: OpcijeOpazovanjaT[] = [];
+      l.odv.opazuj = (o) => { opcije.push(o); return opazujSpremembe({ ...o, zajem: async () => { throw new Error("zajem v dry-runu"); } }); };
+      await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "shrani postopek d: čakaj")!, l.odv);
+      await writeJson(r, "upravljanje-zaslona.json", { vklopljen: true, nacin: "dry-run" });
+      const z = await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "zaženi postopek d")!, l.odv);
+      assert.equal(opcije[0]?.dryRun, true);
+      assert.match(z.ok ? z.rezultat : z.napaka, /Počakala sem 0,4 s/);
+      assert.deepEqual(premori, [400]);
+    } finally { await ustaviLazno(); }
+  });
+
+  it("stikalo »videti« = Nikoli se preda opazovalcu", async () => {
+    const r = await koren();
+    await vklopiLazno(r);
+    try {
+      const l = lazno();
+      const { s, opazuj } = opazovalec();
+      l.odv.opazuj = opazuj;
+      await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "shrani postopek v: čakaj")!, l.odv);
+      await writeJson(r, "zaslon-nastavitve.json", { stopnja: "nikoli" });
+      await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "zaženi postopek v")!, l.odv);
+      assert.equal(s.opcije[0]?.videti, false);
+    } finally { await ustaviLazno(); }
+  });
+
+  it("opazovalec se ustavi (zajem ne dela): stari premor 0,4 s", async () => {
+    const r = await koren();
+    await vklopiLazno(r);
+    try {
+      const l = lazno();
+      const premori: number[] = [];
+      l.odv.pocakaj = async (ms) => void premori.push(ms);
+      l.odv.opazuj = opazovalec("ustavljeno").opazuj;
+      await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "shrani postopek u: čakaj")!, l.odv);
+      const z = await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "zaženi postopek u")!, l.odv);
+      assert.match(z.ok ? z.rezultat : "", /Počakala sem 0,4 s/);
+      assert.deepEqual(premori, [400]);
+    } finally { await ustaviLazno(); }
+  });
+
+  it("brez Lininega zaslona (uporabnikov zaslon) se opazovanje sploh ne zacne", async () => {
+    const r = await koren();
+    const l = lazno();
+    const premori: number[] = [];
+    l.odv.pocakaj = async (ms) => void premori.push(ms);
+    const { s, opazuj } = opazovalec();
+    l.odv.opazuj = opazuj;
+    await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "shrani postopek n: čakaj")!, l.odv);
+    const z = await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "zaženi postopek n")!, l.odv);
+    assert.equal(z.ok, true, JSON.stringify(z));
+    assert.equal(s.opcije.length, 0);
+    assert.deepEqual(premori, [400]);
   });
 });

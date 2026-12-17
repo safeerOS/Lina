@@ -15,7 +15,7 @@ import { asistentPogovor, dodajSporociloLine, preberiZgodovino } from "./asisten
 import { dokazMcp, javniNaslov, NAJVEC_BESEDILA, NAJVEC_KLICEV_NA_MINUTO, NAJVEC_SLIKE_B, NAJVEC_VRSTICA_ZAHTEVE, nastavitveOdjemalcev, ORODJA_MCP, razberiKlic, ROK_PRIJAVE_MS, vRezultatMcp, type IzidMcp, type KlicMcp } from "./lina-mcp.ts";
 import { LinaMcpStdio, potVticniceMcp, preberiZetonMcp, zapisiZetonMcp } from "./lina-mcp.server.ts";
 import { izvediKlicMcp, NAJVEC_PONUDB_NA_URO, nastaviLinaMcpLastnik, PREMOR_PONUDBE_MS, ROK_PONUDBE_MS, stanjeLinaMcpLastnik, ustaviLinaMcp, zazeniLinaMcp, type MoznostiStreznikaMcp, type OdvMcp } from "./lina-mcp-izvedba.server.ts";
-import { izvediLokalniUkaz, jeJavenGostitelj, lokalniUkazIzBesedila } from "./lokalni-ukazi.server.ts";
+import { brezModela, izvediLokalniUkaz, jeJavenGostitelj, lokalniUkazIzBesedila } from "./lokalni-ukazi.server.ts";
 import { ROK_PREDLOGA_IZDAJE_MS } from "./cevovod-izdaje.ts";
 import { CAKA_MS } from "./claude-naloge.ts";
 import { CAKA_MS as CAKA_GRADNJE_MS } from "./gradnje-github.ts";
@@ -457,6 +457,24 @@ describe("Lina MCP: potrdi samo lastnik", () => {
     assert.equal(await jeJavenGostitelj("https://pocasen.example/", { razresi: () => new Promise(() => {}) }), false);
     assert.ok(Date.now() - t0 < 10_000);
     assert.equal(await jeJavenGostitelj("https://hiter.example/", { razresi: async () => ["93.184.216.34"] }), true);
+  });
+
+  it("zdruzitev s F3: potrjeno dejanje MCP ostane lokalno ob izklopljenih takojsnjih ukazih, zasebna stran se ne odpre", async () => {
+    const r = await koren();
+    await writeJson(r, "upravljanje-zaslona.json", { vklopljen: true, nacin: "vodenje", takojsnjiUkazi: false });
+    const l = lazno();
+    for (const [url, ok] of [["https://example.com/", true], ["https://mail.google.com/", false]] as const) {
+      zamrzni();
+      assert.equal((await poklici(r, l, "odpri_naslov", { url })).koda, "caka_potrditev");
+      mock.timers.tick(5000);
+      const u = lokalniUkazIzBesedila(r, "da, pomočnik", l.vprasanja.at(-1))!;
+      assert.equal(await brezModela(r, u), true, "ne gre modelu");
+      assert.equal((await izvediLokalniUkaz(r, u, l.odv)).ok, ok, url);
+      mock.timers.reset();
+    }
+    // lastnikov ukaz »odpri example.com« ne potrebuje DNS (opozori brskalnik sam)
+    l.st.ip = [];
+    assert.equal((await izvediLokalniUkaz(r, { vrsta: "odpri_url", url: "https://example.com/" }, l.odv)).ok, true);
   });
 
   it("L2: ime, ki kaze v zasebno omrezje ali se ne razresi, je zavrnjeno ob vprasanju in znova ob izvedbi", async () => {

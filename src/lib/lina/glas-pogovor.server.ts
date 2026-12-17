@@ -12,6 +12,7 @@ import { ciscenjeKlicevVklopljeno } from "./zvok-ciscenje.server.ts";
 import { namigiPrepoznave, popraviPrepoznavoIzrazov } from "./stroke.ts";
 import { ocistiNarek } from "./ciscenje-nareka.ts";
 import { razberiLokalniUkaz, varenZaGlas } from "./lokalni-ukazi.ts";
+import type { OdvisnostiWhisper } from "./whisper-lokalno.server.ts";
 
 /**
  * Glasovni pogovor z Lino (lastnik 17. 11. 2026: »pogovor z mikrofonom ter da odgovarja«).
@@ -57,12 +58,21 @@ export function wavIzPcm(pcm: Buffer, hitrost = 24_000): Buffer {
 /** pot: ali je bil uporabljen namig RSDO (»gemini-rsdo«) in zakaj ne (razlog); samo za dnevnik in preizkuse. */
 export type IzidPrepisa = { ok: true; besedilo: string; pot?: string; razlog?: string; surovo?: string } | { ok: false; sporocilo: string };
 
-export async function prepisiZvok(zvokB64: string, mime: string, token: string | null, dir?: string, rsdo: OdvisnostiRsdo = {}): Promise<IzidPrepisa> {
+export async function prepisiZvok(zvokB64: string, mime: string, token: string | null, dir?: string, rsdo: OdvisnostiRsdo = {}, whisper: OdvisnostiWhisper = {}): Promise<IzidPrepisa> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   if (!DOVOLJEN_ZVOK.test(mime)) return { ok: false, sporocilo: "Oblika zvoka ni podprta." };
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(zvokB64) || zvokB64.length < 200) return { ok: false, sporocilo: "Posnetek je prekratek. Poskusite znova." };
   if (zvokB64.length > NAJVEC_ZVOKA_B64) return { ok: false, sporocilo: "Posnetek je predolg. Govorite do eno minuto." };
+  // F5: lokalni Whisper (izbran in namescen, model preverjen) namesto prepisa v oblaku; samo ce ni izbran, gre po obicajni poti spodaj
+  const lokalno = await (await import("./whisper-lokalno.server.ts")).prepisiWhisperCeIzbran(Buffer.from(zvokB64, "base64"), mime, root, whisper);
+  if (lokalno) {
+    if ("napaka" in lokalno) return { ok: false, sporocilo: lokalno.napaka };
+    if (!lokalno.besedilo) return { ok: false, sporocilo: "Nisem slišala govora. Poskusite znova." };
+    const strokeW = await preberiStanjeStrok(root).catch(() => null);
+    const cistW = ocistiNarek(strokeW ? popraviPrepoznavoIzrazov(strokeW, lokalno.besedilo) : lokalno.besedilo);
+    return !cistW.besedilo ? { ok: false, sporocilo: "Nisem slišala govora. Poskusite znova." } : { ok: true, besedilo: cistW.besedilo, pot: "whisper-lokalno", ...(cistW.surovo ? { surovo: cistW.surovo } : {}) };
+  }
   const brain = await activeBrain(root);
   if (!brain) return { ok: false, sporocilo: "Lina še nima možganov. Izberite ponudnika v Nastavitve → Možgani." };
   // S7: glas lastnika je zasebna vsebina; ob zasebnem pravilu ne gre oblaku
@@ -77,7 +87,7 @@ export async function prepisiZvok(zvokB64: string, mime: string, token: string |
     const namig = pot.pot === "gemini-rsdo" ? await prepisiRsdo(Buffer.from(zvokB64, "base64"), mime, { ...rsdo, ciscenje }) : null;
     // OpenSky »fast voice«: lokalni prepis je varen lokalni ukaz (pomakni dol, nov zavihek ...; ne vpis, postopek, klik, posnetek) - govor ne gre v oblak, ukaz gre v pogovor takoj
     // (brez stanja: »da« in »še malo« razbere pogovor sam)
-    if (namig && varenZaGlas(razberiLokalniUkaz(namig))) return { ok: true, besedilo: namig, pot: "rsdo-ukaz" };
+    if (namig && varenZaGlas(razberiLokalniUkaz(namig)) && (await (await import("./upravljanje-zaslona.server.ts")).takojsnjiUkaziVklopljeni(root))) return { ok: true, besedilo: namig, pot: "rsdo-ukaz" };
     const stroke = await preberiStanjeStrok(root).catch(() => null);
     const izid = await callProvider({ ...brain, text: navodiloZNamigom(navodiloPrepisa(stroke ? namigiPrepoznave(stroke, 40) : []), namig), audio: { mime, data: zvokB64 }, maxTokens: 600, timeoutMs: 20_000 });
     if (!izid.ok) return { ok: false, sporocilo: izid.sporocilo };

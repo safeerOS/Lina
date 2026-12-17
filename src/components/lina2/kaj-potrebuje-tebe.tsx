@@ -7,7 +7,8 @@ import { useEffect, useState } from "react";
 import { NAMIG, Podrazdelek } from "@/components/ui-lina.tsx";
 import { tF, type BesedaF } from "@/lib/lina/besedila-founderos.ts";
 import { IME_PONUDNIKA, type BrainProvider } from "@/lib/lina/types.ts";
-import { googleNeUporabljamFn, kajPotrebujeTebeFn, nastaviGoogleNeUporabljamFn, nastaviKajPotrebujeFn, stanjeKajPotrebujeFn, stanjePovezavFn } from "@/lib/lina/functions.ts";
+import { NAPIS_OKOLJA, t2 } from "./besedila.ts";
+import { googleNeUporabljamFn, kajPotrebujeTebeFn, nastaviGoogleNeUporabljamFn, nastaviKajPotrebujeFn, nastaviOkoljeKajPotrebujeFn, stanjeKajPotrebujeFn, stanjePovezavFn } from "@/lib/lina/functions.ts";
 import {
   SIDRO_VIRA, STRAN_VIRA, jeNapakaVira, jePrijavaObvezna, skupajPotreb, vrsticePotreb, zKlici,
   type IdPovezave, type IzidVira, type KajPotrebujeTebe, type Povezava, type StanjePovezave, type VirPotrebe,
@@ -15,7 +16,7 @@ import {
 
 const OSVEZI_MS = 60_000;
 
-const NAPIS_VIRA: Record<VirPotrebe, BesedaF> = {
+const NAPIS_VIRA: Record<Exclude<VirPotrebe, "okolje">, BesedaF> = {
   tajnica: "tajnica", vprasanja: "vprasanja", avtonomija: "avtonomija", n8n: "n8n", posta: "posta", poraba: "porabaOpozorilo", preklop: "preklop", povezave: "povezave", klici: "klici",
 };
 
@@ -38,6 +39,7 @@ export function napisVrstice(v: IzidVira): string {
   }
   // slepi pregled 105 (2): napaka branja ostane »Ne morem prebrati: Zdravje tajnice«, ne trditev »brez delujoce poti«
   if (v.vir === "tajnica" && !jeNapakaVira(v) && v.pot === "brez") return tF("tajnicaBrez");
+  if (v.vir === "okolje") return t2("okoNaslov");
   return tF(NAPIS_VIRA[v.vir]);
 }
 
@@ -111,6 +113,11 @@ export function KajPotrebujeTebePogled({ stanje, nepregledaniKlici, onOdpri, kda
                   {!jeNapakaVira(v) && v.vir === "posta" && v.najstarejse && kdaj ? (
                     <span className="block text-xs text-[var(--color-moss)]">{tF("postaStarost").replace("{kdaj}", () => kdaj(v.najstarejse ?? ""))}</span>
                   ) : null}
+                  {!jeNapakaVira(v) && v.vir === "okolje"
+                    ? (v.manjka ?? []).filter((id) => Object.hasOwn(NAPIS_OKOLJA, id)).map((id) => (
+                        <span key={id} className="mt-1 block text-xs text-[var(--color-moss)]" data-okolje={id}>{t2(NAPIS_OKOLJA[id])}</span>
+                      ))
+                    : null}
                 </span>
                 {jeNapakaVira(v) || v.vir === "poraba" || v.vir === "tajnica" ? null : <span className="font-semibold tabular-nums">{v.stevilo}</span>}
               </>
@@ -140,10 +147,14 @@ export function KajPotrebujeTebePogled({ stanje, nepregledaniKlici, onOdpri, kda
 /** Stikalo kartice (privzeto vklopljeno), v Nastavitve → Dodatki. */
 export function KajPotrebujeStikalo({ busy, onError }: { busy: boolean; onError: (message: string) => void }) {
   const [vklop, setVklop] = useState<boolean | null>(null);
+  const [okolje, setOkolje] = useState(true);
   const [poteka, setPoteka] = useState(false);
   useEffect(() => {
     void stanjeKajPotrebujeFn()
-      .then((s) => setVklop(s.vklop))
+      .then((s) => {
+        setVklop(s.vklop);
+        setOkolje(s.okolje);
+      })
       .catch((e) => onError(e instanceof Error ? e.message : String(e)));
   }, []);
   if (vklop === null) return null;
@@ -169,6 +180,26 @@ export function KajPotrebujeStikalo({ busy, onError }: { busy: boolean; onError:
         {tF("stikalo")}
       </label>
       <p className={NAMIG}>{tF("stikaloOpis")}</p>
+      <label className="flex min-h-11 items-center gap-3 text-sm" htmlFor="stikalo-kaj-potrebuje-okolje">
+        <input
+          id="stikalo-kaj-potrebuje-okolje"
+          type="checkbox"
+          role="switch"
+          aria-checked={okolje}
+          disabled={busy || poteka || !vklop}
+          checked={okolje}
+          onChange={(e) => {
+            const v = e.target.checked;
+            setPoteka(true);
+            void nastaviOkoljeKajPotrebujeFn({ data: { okolje: v } })
+              .then((r) => setOkolje(r.okolje))
+              .catch((err) => onError(err instanceof Error ? err.message : String(err)))
+              .finally(() => setPoteka(false));
+          }}
+        />
+        {t2("okoStikalo")}
+      </label>
+      <p className={NAMIG}>{t2("okoStikaloOpis")}</p>
     </div>
   );
 }

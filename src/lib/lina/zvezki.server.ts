@@ -444,6 +444,7 @@ async function poklici(b: Mozgani, system: string, text: string, vsebinaKlica: b
     naslov: b.naslov,
     system,
     text,
+    natancno: true,
     maxTokens: 1500,
     najvecZnakov: 6000,
     najvecVhoda: mejaVhoda(b),

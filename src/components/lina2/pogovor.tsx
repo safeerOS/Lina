@@ -3,7 +3,10 @@ import { Ustavljeno, zUstavitvijo } from "../../lib/lina/ustavi-cakanje.ts";
 import { strazaGovora } from "./straza-govora.ts";
 import { PrekinitevGovora, StevecNedosegljivosti, jeDelo, stanjeLine, type StanjeLine } from "./stanje-line.ts";
 import { en, jezikVmesnika, sl, sporociloNapake, sporociloStreznika, t } from "@/lib/lina/besedila.ts";
-import { asistentFn, napredekNalogFn, osnutekOdgovoraFn, zgodovinaZaOsvezitevFn, ustaviPogovorFn, pripraviPonovitevFn, asistentSibkejsiFn, dovoliZasebnoFn, nadaljujPorabaDanesFn, asistentZgodovinaFn, govorFn, koledarSeznamFn, koledarSpremeniFn, nastavitveObvestilFn, nastavitveZvokaFn, prepisFn, ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
+import { jeUkazUstavi } from "./ukaz-ustavi.ts";
+import { asistentFn, ukazAvtonomijeFn, napredekNalogFn, osnutekOdgovoraFn, zgodovinaZaOsvezitevFn, ustaviPogovorFn, pripraviPonovitevFn, asistentSibkejsiFn, dovoliZasebnoFn, nadaljujPorabaDanesFn, asistentZgodovinaFn, govorFn, koledarSeznamFn, koledarSpremeniFn, nastavitveObvestilFn, nastavitveZvokaFn, prepisFn, ukazOrkestratorjaFn, zacniGlasTokFn, kosGlasTokaFn, koncajGlasTokFn } from "@/lib/lina/functions.ts";
+import { ustvariTok } from "./glas-tok-odjemalec.ts";
+import { wav16k } from "@/lib/lina/glas-tok.ts";
 import { PRAG_GOVORA_RMS, ZaznavaGovora, omejitveMikrofona } from "@/lib/lina/zvok-mikrofon.ts";
 import { PRIVZETE_NASTAVITVE_OBVESTIL, odlociObvestilo } from "@/lib/lina/obvestila-odlocitev.ts";
 import { pregledDneva, razberiCas, uraBesedilo, type ZapisKoledar } from "@/lib/lina/koledar.ts";
@@ -519,8 +522,28 @@ export function AsistentPanel({
     await poslji(r.besedilo);
   }
 
+  /** »ustavi« v pogovoru: prekine odgovor in pritisne »Ustavi vse« (streznik preveri lastnika); velja tudi, ko Lina se odgovarja. */
+  async function ustaviVse(vnos: boolean) {
+    ustavi();
+    if (vnos) setBesedilo("");
+    setNapaka("");
+    setNamig("");
+    setSibkejsi(null);
+    setPrivolitev(null);
+    try {
+      const stanje = await ukazAvtonomijeFn({ data: { ukaz: { ukaz: "ustavi" } } });
+      if (!ziv.current) return;
+      // pocisti tudi »Ustavljeno ...« prekinjenega odgovora: velja samo eno sporocilo
+      setNapaka(stanje.ustavljeno ? "" : t2("pogUstaviNiUspelo"));
+      setNamig(stanje.ustavljeno ? t2("pogUstaviVse") : "");
+    } catch (e) {
+      if (ziv.current) setNapaka(fault(e));
+    }
+  }
+
   async function poslji(vsebina?: string, glasovno = false) {
     const novo = (vsebina ?? besedilo).trim();
+    if (jeUkazUstavi(novo)) return ustaviVse(vsebina === undefined);
     // Pri glasovnem ali ukaznem sporocilu (vsebina podana) priponke ostanejo za naslednje vnosno sporocilo.
     const zPriponkami = vsebina === undefined ? priponke : [];
     if ((!novo && zPriponkami.length === 0) || caka) return;
@@ -693,6 +716,35 @@ export function AsistentPanel({
     }
     const tok = odprto.tok;
     const { ctx, zaznava, analiza, rec } = odprto.vrednost;
+    // F5: stranski pretocni kanal (stikalo na strezniku, privzeto vklopljeno). Takojsnji ukaz se izvede ob premoru,
+    // snemanje tece naprej; v prepis gre potem samo govor za ukazom (sicer bi ga asistent izvedel se enkrat). Brez ukaza vse kot doslej.
+    let ukazStekel = false;
+    const pokaziUkaz = (u: { uspeh: boolean; sporocilo: string }) => {
+      if (u.uspeh) setNamig(u.sporocilo);
+      else setNapaka(sporociloStreznika(u.sporocilo));
+    };
+    const pretok = ustvariTok({
+      zacni: () => zacniGlasTokFn(),
+      poslji: (id, st, pcm) => kosGlasTokaFn({ data: { id, st, pcm } }),
+      koncaj: (id) => koncajGlasTokFn({ data: { id } }),
+      obIzvedenem: (u) => {
+        if (!ziv.current) return;
+        ukazStekel = true;
+        pokaziUkaz(u);
+      },
+      // konec po strezniku velja samo ob ukazu ali govoru, ki ga je zaznal tudi vmesnik (udarec in tisina ne odrezeta lastnika)
+      obKoncu: () => {
+        if (ukazStekel || govoril) ustavi();
+      },
+    });
+    try {
+      const zajem = ctx.createScriptProcessor(4096, 1, 1);
+      zajem.onaudioprocess = (e) => pretok.dodaj(e.inputBuffer.getChannelData(0), ctx.sampleRate);
+      ctx.createMediaStreamSource(tok).connect(zajem);
+      zajem.connect(ctx.destination);
+    } catch {
+      void pretok.ustavi();
+    }
     const kosi: Blob[] = [];
     rec.ondataavailable = (e) => {
       if (e.data.size > 0) kosi.push(e.data);
@@ -764,6 +816,7 @@ export function AsistentPanel({
       if (rec.state !== "inactive") rec.stop();
     }
     rec.onstop = async () => {
+      const konecToka = pretok.ustavi();
       tok.getTracks().forEach((s) => s.stop());
       zaklepMikrofona.current.zaseden = false;
       void ctx.close();
@@ -775,15 +828,25 @@ export function AsistentPanel({
         setStanje("mirno");
         return;
       }
-      if (!govoril && !slisno) {
+      setStanje("prepisujem");
+      const ukaz = await konecToka;
+      if (!ziv.current) return;
+      if (ukaz) {
+        if (!ukazStekel) pokaziUkaz(ukaz);
+        // ukaz je zapisan v pogovor kot natipkan: pokazi ga takoj
+        void asistentZgodovinaFn().then((z) => { if (ziv.current && !cakaRef.current) setSporocila(z); }).catch(() => undefined);
+        if (!ukaz.ostanek) {
+          setStanje("mirno");
+          return;
+        }
+      } else if (!govoril && !slisno) {
         setStanje("mirno");
         setNapaka(t("mikNicGovora"));
         return;
       }
-      setStanje("prepisujem");
       try {
-        const blob = new Blob(kosi, { type: rec.mimeType || "audio/webm" });
-        const izid = await prepisFn({ data: { zvok: await kodiraj(blob), mime: blob.type } });
+        const blob = ukaz?.ostanek ? new Blob([wav16k(ukaz.ostanek)], { type: "audio/wav" }) : new Blob(kosi, { type: rec.mimeType || "audio/webm" });
+        const izid = await prepisFn({ data: { zvok: await kodiraj(blob), mime: blob.type, jezik: jezikVmesnika() } });
         if (!ziv.current) return;
         setStanje("mirno");
         if (!izid.ok) setNapaka(sporociloStreznika(izid.sporocilo));
@@ -799,6 +862,7 @@ export function AsistentPanel({
     try {
       rec.start();
     } catch {
+      void pretok.ustavi();
       tok.getTracks().forEach((s) => s.stop());
       void ctx.close();
       snemanje.current = null;

@@ -9,6 +9,8 @@
  * orkestrator-orodja.server.ts in jih dobi primerek Line (orkestrator()); ukazov in brisanja ni. Tajnica (klici) te datoteke ne uvaza.
  * Komentarji brez sumnikov.
  */
+import { preveriPython, zapisanPython } from "./preverba-python.server.ts";
+import { znanjeTeme } from "./skili-asistentka.ts";
 import { nastaviObSpanju, zaporaProcesa, type ZaporaSpanja } from "./zapora-spanja.server.ts";
 import { access, appendFile, chmod, lstat, mkdir, readdir, statfs, unlink } from "node:fs/promises";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
@@ -69,11 +71,12 @@ import { zaznajVbrizg } from "./vbrizg.ts";
 import type { DefinicijaOrodja, KlicOrodja, MoznostiOrodij, RezultatOrodij, SporociloOrodja } from "./providers.ts";
 import { NAJVEC_JAVLJENIH_ZETONOV, verjetnaPoraba } from "./poraba-modelov.ts";
 import { IME_ORODJA_SVETOVALCA, NAVODILO_SVETOVALCA, orodjeSvetovalca, stanjeSvetovalca } from "./svetovalec.server.ts";
-import { vrsticaMerilca } from "./merilec-naloge.ts";
+import { opomnikCilja, vrsticaMerilca } from "./merilec-naloge.ts";
 import { imaPosixDovoljenja } from "./platforma.server.ts";
 import { readJsonFile, resolveDataDir, writeJson, zamenjajDatoteko } from "./store.server.ts";
 import { potiIzArgumentov, ustavljenoVse, vrataDejanja } from "./vrata-dejanj.server.ts";
 import { razdeliArgumente } from "./zaveza.ts";
+import { ustvariSled } from "./sled-dejanj.server.ts";
 import { SPOROCILO_UGASNILA, orodjaKernela, sprostiKernelNaloge } from "./lina-kernel.server.ts";
 import { koncajTekVLini, odpriTekVLini, prekliciVprasanjeVLini, vrsticaTekaVLini, zastaviVprasanjeVLini, type OdgovorVLini } from "./vprasanja-agentov.server.ts";
 
@@ -281,11 +284,13 @@ export type NastavitveOrkestratorja = {
   merilec?: boolean;
   /** Vitki nacin (privzeto vklopljeno): modelu gre jedro orodij, ostala nalozi s poisci_orodja. Velja za nove naloge. */
   vitkaOrodja?: boolean;
+  /** F5 (privzeto vklopljeno): preprost korak na zaslonu gre hitremu modelu (hitri-korak.ts); izklop samo z izrecnim false. */
+  hitriKoraki?: boolean;
 };
 
 /** Naloga 53: stikala pravil programiranja (privzeto vklopljena; izklop samo z izrecnim false). */
-export type PraviloProgramiranja = "najprejPreizkus" | "primerVhodIzhod";
-const PRAVILA_PROGRAMIRANJA: ReadonlySet<string> = new Set<PraviloProgramiranja>(["najprejPreizkus", "primerVhodIzhod"]);
+export type PraviloProgramiranja = "najprejPreizkus" | "primerVhodIzhod" | "hitriKoraki";
+const PRAVILA_PROGRAMIRANJA: ReadonlySet<string> = new Set<PraviloProgramiranja>(["najprejPreizkus", "primerVhodIzhod", "hitriKoraki"]);
 
 export async function nastaviPraviloProgramiranja(pravilo: unknown, vklop: unknown, dir?: string): Promise<boolean> {
   if (typeof pravilo !== "string" || !PRAVILA_PROGRAMIRANJA.has(pravilo) || typeof vklop !== "boolean") throw new OrkestratorNapaka("oblika");
@@ -451,7 +456,7 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica, nalogaId?: stri
     const zavrzeno = [...slabi].filter((r) => r !== izid).map((r) => (r.ok ? r.usage : null));
     return zavrzeno.length ? { ...izid, zavrzeno } : izid;
   };
-  return async (sporocila, orodja, moznosti) => {
+  const glavni: KlicModela = async (sporocila, orodja, moznosti) => {
     const root = resolveDataDir(dir);
     const n = await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null);
     // S7 (c): ob zasebnem pravilu in razpolozljivem lokalnem modelu izrecna izbira oblaka ne velja (pravilo ima prednost)
@@ -606,6 +611,16 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica, nalogaId?: stri
     // naloga 41: callProviderZOrodji nima izhodnega filtra (callProvider ga ima) - skrivnosti ne gredo v oblak
     return callProviderZOrodji(brain, zakrito, orodja, { ...moznosti, vsebinaKlica: false });
   };
+  // F5 hitri model koraka (hitri-korak.ts): preprost korak na zaslonu gre najhitrejsemu modelu iz istega nacrta (dovoljeni, zasebno,
+  // z orodji); nacrtovanje in preverjanje ostaneta na pripetem modelu naloge. Izklop: hitriKoraki: false.
+  const { hitriModelKoraka, zHitrimKorakom } = await import("./hitri-korak.ts");
+  return zHitrimKorakom(glavni, async (sporocila) => {
+    const n = await readJsonFile<NastavitveOrkestratorja>(resolveDataDir(dir), NASTAVITVE_ORKESTRATORJA).catch(() => null);
+    if (!pripet || n?.hitriKoraki === false) return null;
+    const nacrt = await nacrtMozganov(dir, { besedilo: "", vrsta: "orodja" }, { dovoljeni: DOVOLJENI_MOZGANI_PROGRAMIRANJA, zaupno: true, zasebno: true }).catch(() => null);
+    const red = (nacrt?.red ?? []).filter((m) => !openaiBrezOrodij(m.provider, m.model) && (!n?.mozganiProgramiranja || m.provider === n.mozganiProgramiranja));
+    return hitriModelKoraka(sporocila, red, pripet);
+  }, (m, sporocila, orodja, moznosti) => callProviderZOrodji(m, zakrijZaModel(sporocila), orodja, { ...moznosti, vsebinaKlica: false }));
 }
 
 /** Naloga 44: isti model programiranja za slepi pregled kode (razvojni-tok.server.ts), locen klic brez orodij. */
@@ -845,6 +860,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
   const zdaj = o.zdaj ?? Date.now;
   const iso = () => new Date(zdaj()).toISOString();
   const rokVprasanja = o.rokVprasanjaMs;
+  // F6: sled dejanj (ena vrstica na izvedeno orodje, brez argumentov); izklop v nastavitvah orkestratorja (sledDejanj: false)
+  const sled = ustvariSled(root, { zdaj });
   // naloga 53: stikalo »najprej preizkus« se prebere ob vsakem koncu (izklop velja tudi za nalogo, ki ze tece); napaka branja = vklopljeno
   const razlogKonca = o.razlogKonca ?? (async (id: string) => (await import("./razvojni-tok.server.ts")).razlogProtiKoncu(root, id, undefined, {
     najprejPreizkus: (await preberiNastavitveOrkestratorja(root).catch(() => null))?.najprejPreizkus !== false,
@@ -1402,10 +1419,14 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     } catch (e) {
       izid = { ok: false, napaka: `Orodje ni uspelo: ${e instanceof Error ? e.message.slice(0, 200) : "napaka"}` };
     }
+    // samo po uspelem zapisu .py: opomba o pogostih napakah gre modelu z izidom orodja
+    const python = "ok" in izid && izid.ok ? zapisanPython(k.ime, izid.rezultat) : null;
+    if (python && "ok" in izid && izid.ok) izid = { ...izid, rezultat: izid.rezultat + (await preveriPython(python)) };
     // NALOGA-92: odrezano branje gre v stanje naloge (zapisano z nalogo, velja tudi po ponovnem zagonu)
     if ("ok" in izid && izid.ok && typeof izid.odrezano === "string") s.odrezanaBranja = [...(s.odrezanaBranja ?? []).filter((x) => x !== izid.odrezano), izid.odrezano].slice(-NAJVEC_ODREZANIH);
     s.casMs += Math.max(0, zdaj() - t0);
     s.casiOrodij = { ...s.casiOrodij, [k.ime]: (s.casiOrodij?.[k.ime] ?? 0) + Math.max(0, zdaj() - t0) };
+    sled.zapisi(s, k, orodje.razred, potrjeno, Math.max(0, zdaj() - t0), izid);
     return izid;
   };
 
@@ -1845,12 +1866,12 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         // tocka 15 (ideja microsoft/FreeHand, MIT): od drugega obrata naprej model vidi stanje naloge (korak, kontekst, poraba, cas)
         const merilec = s.koraki > 1 && (await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null))?.merilec !== false;
         const vhodZaModel = merilec
-          ? zMerilcem(osnovaVhoda, vrsticaMerilca({ korak: s.koraki, znakovKonteksta: JSON.stringify(osnovaVhoda).length, vhod: s.poraba.vhod, izhod: s.poraba.izhod, casMs: s.casMs }, proracunKroga(s.proracun, s.krogi ?? 0, brezStropa)))
+          ? zMerilcem(osnovaVhoda, vrsticaMerilca({ korak: s.koraki, znakovKonteksta: JSON.stringify(osnovaVhoda).length, vhod: s.poraba.vhod, izhod: s.poraba.izhod, casMs: s.casMs }, proracunKroga(s.proracun, s.krogi ?? 0, brezStropa)) + opomnikCilja(s.koraki, zakrijZnaneSkrivnosti(s.cilj)))
           : osnovaVhoda;
         // svetovalca ponudimo modelu samo, kadar ga je lastnik izbral
         const svetovalec = (await stanjeSvetovalca(root)).izbrani.length > 0;
         const zaModel = svetovalec ? definicijeZa(s) : definicijeZa(s).filter((d) => d.ime !== IME_ORODJA_SVETOVALCA);
-        const sistem = NAVODILO_ORKESTRATORJA + (svetovalec ? NAVODILO_SVETOVALCA : "") + (s.nalozenaOrodja ? NAVODILO_VITKIH_ORODIJ : "");
+        const sistem = NAVODILO_ORKESTRATORJA + (svetovalec ? NAVODILO_SVETOVALCA : "") + (s.nalozenaOrodja ? NAVODILO_VITKIH_ORODIJ : "") + znanjeTeme(s.cilj);
         const r = await km(vhodZaModel, zaModel, { system: sistem, signal: ac.signal, predpomniPredpono: true });
         s.casMs += Math.max(0, zdaj() - t0);
         if (ac.signal.aborted) return (await preberi(id)) ?? s;
