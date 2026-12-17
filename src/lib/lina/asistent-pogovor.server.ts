@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { IzidLokalnega, UkazStreznika } from "./lokalni-ukazi.server.ts";
 import { OsnutekPretoka } from "./osnutek-pretoka.ts";
 import { createHash } from "node:crypto";
 import { requireOwner } from "./auth.server.ts";
@@ -361,6 +362,24 @@ function dodajVPogovor(root: string, nova: SporociloAsistenta[]): Promise<Sporoc
     }
     return zgodovina;
   });
+}
+
+/**
+ * Zapis izvedenega lokalnega ukaza v pogovor in spomin: ista pot za natipkan ukaz in za ukaz iz pretocnega glasu (glas-tok.server.ts).
+ * Vpisano besedilo in vrednost postopka (lahko geslo) se ne shranita (zapisUkaza); besedilo tujega okna (imena elementov) je podatek:
+ * v zgodovini z oznako izVirov, v spomin samo kratek zapis.
+ */
+export async function zapisiLokalniUkaz(root: string, ukaz: UkazStreznika, besedilo: string, iz: IzidLokalnega, oznaka: { izPovezaveOS?: true } = {}): Promise<SporociloAsistenta[]> {
+  const { zapisUkaza } = await import("./lokalni-ukazi.server.ts");
+  const celo = besedilo.trim().slice(0, MEJA_VNOSA);
+  const zapis = zapisUkaza(ukaz, celo);
+  const odgovor = iz.ok ? iz.rezultat : iz.napaka;
+  const nova = await dodajVPogovor(root, [
+    { ...oznaka, vloga: "lastnik" as const, besedilo: zapis, cas: new Date().toISOString() },
+    { vloga: "lina" as const, besedilo: odgovor, cas: new Date().toISOString(), ...(iz.izVirov ? { izVirov: true as const } : {}) },
+  ]);
+  await zapisiIzmenjavo(root, zapis === celo ? celo.slice(0, MEJA_BESEDILA) : zapis, iz.izVirov ? "Lokalni ukaz v oknu računalnika." : odgovor);
+  return nova;
 }
 
 /** Lina sama pove izid gradnje na GitHubu (gradnje-github.server.ts): sporocilo, ki ga sestavi KODA, gre na konec pogovora. */
@@ -1153,23 +1172,12 @@ async function asistentPogovorNotranji(
   }
   // OpenSky: lokalni ukaz lastnika (pomakni dol, nov zavihek, vpiši ...) brez modela, skozi vrata upravljanja racunalnika
   {
-    const { lokalniUkazIzBesedila, izvediLokalniUkaz, zapisUkaza, brezModela } = await import("./lokalni-ukazi.server.ts");
+    const { lokalniUkazIzBesedila, izvediLokalniUkaz, brezModela } = await import("./lokalni-ukazi.server.ts");
     // brez zadnjega Lininega sporocila »da« nikoli ne potrdi cakajocega klika ali snemanja
     const lokalni = lokalniUkazIzBesedila(root, novo, potrjuje ? zadnjiLinin : undefined);
     if (lokalni && (await brezModela(root, lokalni))) {
       const iz = await izvediLokalniUkaz(root, lokalni);
-      // vpisano besedilo in vrednost postopka (lahko geslo) se ne shranita v zgodovino ali spomin
-      const zapis = zapisUkaza(lokalni, celo);
-      if (iz.izVirov) {
-        // besedilo tujega okna (imena elementov) je podatek: v zgodovini z oznako izVirov, v spomin samo kratek zapis
-        const nova = await dodajVPogovor(root, [
-          { ...oznakaOS, vloga: "lastnik" as const, besedilo: zapis, cas: new Date().toISOString() },
-          { vloga: "lina" as const, besedilo: iz.ok ? iz.rezultat : iz.napaka, cas: new Date().toISOString(), izVirov: true as const },
-        ]);
-        await zapisiIzmenjavo(root, zapis === celo ? novo : zapis, "Lokalni ukaz v oknu računalnika.");
-        return { ok: true as const, sporocilo: "", zgodovina: nova };
-      }
-      return zakljuci(iz.ok ? iz.rezultat : iz.napaka, zapis);
+      return { ok: true as const, sporocilo: "", zgodovina: await zapisiLokalniUkaz(root, lokalni, besedilo, iz, oznakaOS) };
     }
   }
   // Navodilo za dostavo (paket-klepet.server.ts): samo iz lastnikovega besedila, pred koledarjem in modelom; shrani sele po »da«.
