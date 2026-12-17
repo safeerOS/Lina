@@ -218,7 +218,6 @@ test("dodatki: stanje za telefon = shranjeno stikalo + dejansko stanje; branje D
     assert.deepEqual(s.dodatki, [
       { id: "paperclip", vklopljen: false, stanje: "izklopljen", razlog: "" },
       { id: "n8n", vklopljen: true, stanje: "deluje", razlog: "" },
-      { id: "affine", vklopljen: false, stanje: "ni_na_voljo", razlog: "" },
       { id: "slovenski", vklopljen: true, stanje: "napaka", razlog: "namestitev-ni-uspela" },
     ]);
     assert.ok(ukazi.every((a) => a[0] === "container" && a[1] === "inspect"), JSON.stringify(ukazi));

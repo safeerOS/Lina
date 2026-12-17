@@ -174,7 +174,8 @@ export function nizDatoteke(posiljatelj: string, cas: number, enkratni: string, 
 }
 
 /** Dodatki na racunalniku, ki jih sme naprava ozjega kroga videti in preklopiti (lastnik 23. 11. 2026); zaprt seznam. */
-export const DODATKI_TELEFONA = ["paperclip", "n8n", "affine", "slovenski"] as const;
+// affine ni ponujen: v registru ni slike (dodatki.server.ts affine: null), vklop se ne bi nikoli zagnal (revizija 17. 12. 2026)
+export const DODATKI_TELEFONA = ["paperclip", "n8n", "slovenski"] as const;
 export type DodatekTelefona = (typeof DODATKI_TELEFONA)[number];
 export function jeDodatekTelefona(x: unknown): x is DodatekTelefona {
   return typeof x === "string" && (DODATKI_TELEFONA as readonly string[]).includes(x);
@@ -458,7 +459,7 @@ export const NAVODILO_KANALA =
   "SAMO, ko je naloga v celoti koncana ali je ne mores narediti (takrat napisi izid). Brez polja vrsta Lina odgovor steje kot " +
   'vmesno in caka naprej. Oznaka nadaljevanje="da" je odgovor Line ali lastnika na tvoje vprasanje v isti nalogi. Oznaka ' +
   'ustavi="da" pomeni, da je naloga ustavljena (lastnik, rok ali umik naprave): prenehaj z delom na njej in poslji reply z vrsta="koncano". ' +
-  "Dodatke na tem racunalniku (paperclip, n8n, affine, slovenski) upravljaj z orodjem dodatki (stanje, vklopi, izklopi, n8n_seznam, n8n_zazeni, n8n_ustvari), ne z Dockerjem " +
+  "Dodatke na tem racunalniku (paperclip, n8n, slovenski) upravljaj z orodjem dodatki (stanje, vklopi, izklopi, n8n_seznam, n8n_zazeni, n8n_ustvari), ne z Dockerjem " +
   "ali datotekami: vklop, izklop ter ustvarjanje in zagon n8n tokov izvede Lina sele, ko jih lastnik odobri na napravi.";
 
 /** Razcleni eno vrstico JSON; neveljavna ali predolga vrstica je null (nikoli izjema). */

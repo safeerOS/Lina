@@ -15,6 +15,7 @@ import path from "node:path";
 import { dovoljenaNaloga, type Naloga } from "./asistent.server.ts";
 import {
   ORODJE_DODATKI,
+  DODATKI_TELEFONA,
   jeDodatekTelefona,
   opisDodatka,
   opisN8nUstvari,
@@ -513,7 +514,7 @@ export class KanalStreznik {
       vec = { opis: opisToka, ...(imeToka ? { ime: imeToka } : {}) };
       // ustvarjanje novega toka: dovoljenja za podobne ni, vedno odobritev
     } else {
-      return izid("dejanje je stanje, vklopi, izklopi, n8n_seznam, n8n_zazeni (tok) ali n8n_ustvari (opis, ime); dodatek je paperclip, n8n, affine ali slovenski.");
+      return izid("dejanje je stanje, vklopi, izklopi, n8n_seznam, n8n_zazeni (tok) ali n8n_ustvari (opis, ime); dodatek je paperclip, n8n ali slovenski.");
     }
     this.pocistiOdprte();
     if (this.odprte.size >= NAJVEC_ODPRTIH || this.izdane.size >= NAJVEC_IZDANIH) return izid("Prevec odprtih odobritev; poskusi pozneje.");
@@ -857,13 +858,13 @@ export class KanalStreznik {
             },
           }, {
             name: "dodatki",
-            description: "Dodatki na racunalniku lastnika (paperclip, n8n, affine, slovenski model): stanje, vklopi, izklopi ter n8n tokovi (n8n_seznam, n8n_zazeni, n8n_ustvari). Stanje in n8n_seznam odgovorita takoj; vsa ostala dejanja izvede Lina sele, ko jih lastnik odobri na napravi.",
+            description: "Dodatki na racunalniku lastnika (paperclip, n8n, slovenski model): stanje, vklopi, izklopi ter n8n tokovi (n8n_seznam, n8n_zazeni, n8n_ustvari). Stanje in n8n_seznam odgovorita takoj; vsa ostala dejanja izvede Lina sele, ko jih lastnik odobri na napravi.",
             inputSchema: {
               type: "object",
               properties: {
                 chat_id: { type: "string", description: "chat_id naloge iz oznake <channel>" },
                 dejanje: { type: "string", enum: ["stanje", "vklopi", "izklopi", "n8n_seznam", "n8n_zazeni", "n8n_ustvari"] },
-                dodatek: { type: "string", enum: ["paperclip", "n8n", "affine", "slovenski"], description: "Obvezno za vklopi in izklopi" },
+                dodatek: { type: "string", enum: [...DODATKI_TELEFONA], description: "Obvezno za vklopi in izklopi" },
                 tok: { type: "string", description: "ID ali ime n8n toka (obvezno za n8n_zazeni)" },
                 opis: { type: "string", description: "Opis novega n8n toka (obvezno za n8n_ustvari)" },
                 ime: { type: "string", description: "Neobvezno kratko ime novega n8n toka (n8n_ustvari)" },
