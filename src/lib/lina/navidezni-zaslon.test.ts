@@ -629,6 +629,33 @@ describe("F2: nacini upravljanja (vodenje, dry-run, ozadje)", () => {
     assert.equal(okoljeLininegaZaslona(), null);
   });
 
+  it("dry-run ne trdi »bi uspelo«, kjer bi pravo dejanje zavrnilo okolje (brez zaslona, Wayland) ali zaklenjen zaslon", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-nacin-"));
+    await nastavi(root, "dry-run");
+    const l = lazno();
+    const brez = (okolje: Record<string, string>, stdout = "") =>
+      orodjaUpravljanja(root, { okolje, windows: false, najdi: (i) => `/usr/bin/${i}`, izvedi: async () => ({ stdout: Buffer.from(stdout), stderr: Buffer.alloc(0) }) as never, zaslon: l.odv });
+    for (const okolje of [{ HOME: "/dom" }, { DISPLAY: ":0", WAYLAND_DISPLAY: "wayland-0" }] as Record<string, string>[]) {
+      for (const i of ["dovoli_okno_racunalnika", "dejanje_v_oknu_racunalnika", "klik_v_oknu_racunalnika"]) {
+        const r = await ime(brez(okolje), i).izvedi(DEJANJA[i]!, k(true));
+        assert.equal("ok" in r && r.ok, false, `${i} ${JSON.stringify(okolje)}`);
+      }
+    }
+    for (const i of ["dejanje_v_oknu_racunalnika", "klik_v_oknu_racunalnika"]) {
+      const r = await ime(brez({ DISPLAY: ":0" }, "yes\n"), i).izvedi(DEJANJA[i]!, k(true));
+      assert.equal("ok" in r && r.ok, false, `${i}: zaklenjen zaslon`);
+    }
+    const r = await ime(brez({ DISPLAY: ":0" }, "no\n"), "dejanje_v_oknu_racunalnika").izvedi(DEJANJA.dejanje_v_oknu_racunalnika!, k(true));
+    assert.equal("ok" in r && r.ok, true, "odklenjen zaslon z DISPLAY: dry-run opis");
+    const win = orodjaUpravljanja(root, { okolje: { DISPLAY: ":0" }, windows: true, najdi: (i) => `/usr/bin/${i}`, izvedi: async () => Promise.reject(new Error("izvedi")), zaslon: l.odv });
+    for (const i of Object.keys(DEJANJA)) {
+      const w = await ime(win, i).izvedi(DEJANJA[i]!, k(true));
+      assert.equal("ok" in w && w.ok, false, `${i}: Windows ni podprt, dry-run ne sme reci »bi uspelo«`);
+    }
+    const v = await ime(brez({ HOME: "/dom" }), "vklopi_linin_zaslon").izvedi(DEJANJA.vklopi_linin_zaslon!, k(true));
+    assert.equal("ok" in v && v.ok, true, "vklop zaslona ne potrebuje uporabnikovega DISPLAY");
+  });
+
   it("dry-run ne zavaruje ustavitve in izklopa: ustavi_linin_zaslon dela, izklopljeno upravljanje vseeno zavrne", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "lina-nacin-"));
     const { writeJson } = await import("./store.server.ts");

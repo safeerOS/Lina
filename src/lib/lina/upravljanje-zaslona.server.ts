@@ -234,10 +234,15 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
   };
 
   /** Dry-run: dejanje v oknu se ne izvede (tudi brez potrditve); Lina dobi opis, kaj bi se zgodilo. null = drug nacin. */
-  const suhoZagon = async (ime: string, a: Record<string, unknown>): Promise<IzidOrodja | null> => {
+  const suhoZagon = async (ime: string, a: Record<string, unknown>, uporabnikovZaslon = true, zaklep = false): Promise<IzidOrodja | null> => {
     if ((await nacinUpravljanja(root)) !== "dry-run") return null;
+    if (windows()) return napaka(NAVODILA.windows); // prava pot zavrne Windows pred vsem drugim (tudi vklopi_linin_zaslon)
     const off = await stikali(true, false); // izklopljeno upravljanje se v dry-runu ne sme tvarno dozdevati kot »bi uspelo«
     if (off) return off;
+    // enaka vrata kot pri pravem dejanju: kjer bi okolje ali zaklep dejanje zavrnila, dry-run ne sme reci »bi uspelo«
+    const r = uporabnikovZaslon ? okoljeRazlog() : null;
+    if (r) return napaka(r);
+    if (zaklep && (await zaslonZaklenjen())) return napaka(ZAKLENJEN);
     return { ok: true, rezultat: `Dry-run (način upravljanja »Dry-run«): dejanje NI izvedeno. Orodje ${ime}, namen: »${kratko(String(a.namen ?? ""), 300)}«. Lastniku opiši, kaj bi naredila; če naj dejanje res izvedeš, naj način spremeni v Nastavitvah.` };
   };
   const vprasajRazenVDryRun = async () => (await nacinUpravljanja(root)) !== "dry-run";
@@ -535,7 +540,7 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
         },
       },
       izvedi: async (a, k) => {
-        const suho = await suhoZagon("dejanje_v_oknu_racunalnika", a);
+        const suho = await suhoZagon("dejanje_v_oknu_racunalnika", a, true, true);
         if (suho) return suho;
         const p = zahtevaPotrjeno(k);
         if (p) return p;
@@ -599,7 +604,7 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
         },
       },
       izvedi: async (a, k) => {
-        const suho = await suhoZagon("klik_v_oknu_racunalnika", a);
+        const suho = await suhoZagon("klik_v_oknu_racunalnika", a, true, true);
         if (suho) return suho;
         const p = zahtevaPotrjeno(k);
         if (p) return p;
@@ -661,7 +666,7 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
         },
       },
       izvedi: async (a, k) => {
-        const suho = await suhoZagon("vklopi_linin_zaslon", a);
+        const suho = await suhoZagon("vklopi_linin_zaslon", a, false);
         if (suho) return suho;
         const p = zahtevaPotrjeno(k);
         if (p) return p;
