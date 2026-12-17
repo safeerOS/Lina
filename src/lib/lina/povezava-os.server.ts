@@ -290,6 +290,7 @@ async function zazeni(odv: OdvPovezaveOS): Promise<string | null> {
     streznik.listen(pot, () => { poslusa = true; res(true); });
   });
   if (!ok) return null;
+  streznik.unref(); // Lino drzi pri zivljenju njen streznik HTTP; sama vticnica procesa ne zadrzi (CI 17. 12. 2026: preizkus zagona se ni koncal)
   try {
     chmodSync(pot, 0o600);
     const s = lstatSync(pot);

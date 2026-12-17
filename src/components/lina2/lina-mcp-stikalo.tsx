@@ -4,7 +4,7 @@ import { t2, type Beseda2 } from "./besedila.ts";
 
 type Stanje = Awaited<ReturnType<typeof linaMcpFn>>;
 type Ukaz = { vklop: boolean; novZeton?: true };
-const NAPAKE: Record<string, Beseda2> = { windows: "mcpNapakaWindows", skripta: "mcpNapakaSkripta", pot: "mcpNapakaPot", vticnica: "mcpNapakaVticnica" };
+const NAPAKE: Record<string, Beseda2> = { windows: "mcpNapakaWindows", skripta: "mcpNapakaSkripta", pot: "mcpNapakaPot", vticnica: "mcpNapakaVticnica", geslo: "mcpNapakaGeslo" };
 const PROGRAMI = [["claude", "Claude Code", ".mcp.json"], ["codex", "Codex", "~/.codex/config.toml"], ["cursor", "Cursor", "~/.cursor/mcp.json"]] as const;
 
 /** Prikaz brez stanja (preizkus ga klice neposredno). */

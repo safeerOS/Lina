@@ -37,6 +37,14 @@ describe("potrditev listine v pogovoru", () => {
     });
   });
 
+  it("brez nastavljenega gesla pove, kaj narediti, ne gole kode »geslo«", async () => {
+    await zMapo(async (root) => {
+      await zapomniListino(root, Z);
+      const r = await obdelajListinoVPogovoru(root, "ne", CAS, async () => { throw new Error("geslo"); }, { zdaj: ZDAJ });
+      assert.match(r ?? "", /geslo lastnika ni nastavljeno \(Nastavitve, gumb »Nastavi geslo«\).*gumb/);
+    });
+  });
+
   it("vmes drugo Linino sporočilo (drug predlog) ali potekel rok: »da« ne potrdi listine", async () => {
     for (const [lina, zdaj] of [["2026-12-09T10:05:00.000Z", ZDAJ], [CAS, Date.parse(CAS) + ROK_LISTINE_V_POGOVORU_MS + 1]] as const) {
       await zMapo(async (root, ukazi) => {

@@ -136,6 +136,79 @@ export async function odstraniPozicijo(root: string, simbol: unknown, vrsta?: un
   return true;
 }
 
+const MOJE_NALOZBE = "(?:moj\\p{L}*|my)\\s+(?:nalo[zž]b\\p{L}*|portfelj\\p{L}*|portfolio|investments?)";
+const ZACETEK = "^(?:(?:lina|prosim|please)[\\s,:!]+)*";
+const STEVILO = "\\d{1,12}(?:[.,]\\d{1,8})?";
+const VRSTA_V_STAVKU = "(?:(?<vrsta>delnic\\p{L}*|stocks?|shares?|kripto\\p{L}*|crypto|kovin\\p{L}*|metals?)\\s+)?";
+const DODAJ_RE = new RegExp(
+  `${ZACETEK}(?<glagol>dodaj|vpi[sš]i|add|nastavi|spremeni|set|change)\\s+(?:(?<k1>${STEVILO})\\s+)?${VRSTA_V_STAVKU}(?<simbol>[\\p{L}\\d.^=-]{1,40})(?:\\s+(?<k2>${STEVILO}))?(?:\\s+(?:po|at|@)\\s+(?<cena>${STEVILO})(?:\\s+(?<valuta>[a-z]{3}))?)?\\s+(?:v|med|to|in(?=\\s+my))\\s+${MOJE_NALOZBE}[.!]?$`, "iu");
+const ODSTRANI_RE = new RegExp(`${ZACETEK}(?:odstrani|izbri[sš]i|remove)\\s+${VRSTA_V_STAVKU}(?<simbol>[\\p{L}\\d.^=-]{1,40})\\s+(?:iz|from)\\s+${MOJE_NALOZBE}[.!]?$`, "iu");
+const SEZNAM_RE = new RegExp(`${ZACETEK}(?:(?:poka[zž]i|na[sš]tej|show|list)(?:\\s+mi|\\s+me)?\\s+)?${MOJE_NALOZBE}[.!?]?$`, "iu");
+
+/** Imena, ki jih lastnik napise namesto simbola (»zlato 2« ni delnica ZLATO). */
+const IMENA_KOVIN: Readonly<Record<string, string>> = {
+  zlato: "xauusd", zlata: "xauusd", gold: "xauusd", srebro: "xagusd", srebra: "xagusd", silver: "xagusd",
+  platina: "xptusd", platine: "xptusd", platinum: "xptusd", paladij: "xpdusd", paladija: "xpdusd", palladium: "xpdusd",
+};
+const simbolIzImena = (s: string) => (Object.hasOwn(IMENA_KOVIN, s.toLowerCase()) ? IMENA_KOVIN[s.toLowerCase()]! : s);
+
+function vrstaSimbola(beseda: string | undefined, simbol: string): VrstaNalozbe {
+  if (beseda) return /^(?:kripto|crypto)/iu.test(beseda) ? "kripto" : /^(?:kovin|metal)/iu.test(beseda) ? "kovina" : "delnica";
+  const s = simbol.toLowerCase();
+  if (Object.hasOwn(KOVINE, s) || KOVINE_YAHOO.has(simbol.toUpperCase())) return "kovina";
+  return Object.hasOwn(KRIPTO_OZNAKE, s) || Object.values(KRIPTO_OZNAKE).includes(s) ? "kripto" : "delnica";
+}
+
+/**
+ * Lastnikov cel stavek »dodaj AAPL 10 v moje naložbe« (tako ga predlaga pogled Grafi), »odstrani AAPL iz mojih naložb«, »pokaži moje
+ * naložbe«: takoj, brez modela in brez listine projekta (17. 12. 2026 v živo: dobil je listino za programiranje). Stavek je lastnikov
+ * ukaz; klicatelj ga ne poda iz vticnice OS. null = ni tak stavek. Zapis samo lokalno; Lina nicesar ne kupi.
+ */
+export async function ukazPozicijeIzBesedila(root: string, besedilo: string, en = false): Promise<string | null> {
+  const c = besedilo.trim();
+  if (c.length > 160) return null;
+  if (SEZNAM_RE.test(c)) {
+    const p = await preberiPozicije(root);
+    return p.length ? `${en ? "Your positions" : "Vaše pozicije"} (${p.length}):\n${p.map(vrsticaSeznama).join("\n")}` : en ? "No saved positions." : "Ni shranjenih pozicij.";
+  }
+  const o = ODSTRANI_RE.exec(c)?.groups;
+  if (o) {
+    const simbol = simbolIzImena(o.simbol!);
+    const vrsta = vrstaSimbola(o.vrsta, simbol);
+    const je = await odstraniPozicijo(root, simbol, vrsta);
+    return je ? (en ? `Removed ${o.simbol} (${vrsta}).` : `Odstranjeno: ${o.simbol} (${vrsta}).`) : en ? `There is no ${o.simbol} (${vrsta}) in your positions.` : `Pozicije ${o.simbol} (${vrsta}) ni med vašimi naložbami.`;
+  }
+  const d = DODAJ_RE.exec(c)?.groups;
+  if (!d || !/\p{L}/u.test(d.simbol!) || !!d.k1 === !!d.k2) return null;
+  const kolicina = d.k1 ?? d.k2!;
+  // »1.000« je v slovenscini tisoc, v anglescini ena: brez ugibanja
+  if ([kolicina, d.cena].some((x) => x && /^\d{1,3}[.,]\d{3}$/.test(x) && !x.startsWith("0"))) {
+    return en ? "Is that a thousand or a decimal number? Write it without a separator, e.g. 1000 or 1.5." : "Je to tisoč ali decimalno število? Napišite brez ločila tisočic, npr. 1000 ali 1,5.";
+  }
+  const simbol = simbolIzImena(d.simbol!);
+  const vnos = { simbol, vrsta: vrstaSimbola(d.vrsta, simbol), kolicina: kolicina.replace(",", "."), nakupnaCena: d.cena?.replace(",", "."), valuta: d.valuta };
+  // »dodaj budilko 10 v moje naložbe«: dolga beseda z malimi crkami ni oznaka delnice
+  if (!d.vrsta && vnos.vrsta === "delnica" && /^\p{Ll}{6,}$/u.test(simbol)) {
+    return en ? `I do not know "${simbol}". Use the symbol, e.g. "add AAPL 10 to my investments", or say "crypto ${simbol}".` : `»${simbol}« ne poznam. Napišite oznako, npr. »dodaj AAPL 10 v moje naložbe«, ali »kripto ${simbol}«.`;
+  }
+  const p = preveriPozicijo(vnos);
+  if (!p.ok) return en ? `I did not save the position: ${p.razlog}` : `Pozicije nisem shranila: ${p.razlog}`;
+  // kripto je vedno v EUR, kovine v USD: cene v drugi valuti ne zapisemo tiho z napacno oznako
+  if (d.valuta && p.p.valuta !== d.valuta.toUpperCase()) {
+    return en ? `I did not save it: for ${p.p.simbol} I keep the purchase price in ${p.p.valuta}. Please give the price in ${p.p.valuta}.` : `Nisem shranila: za ${p.p.simbol} vodim nakupno ceno v ${p.p.valuta}. Napišite ceno v ${p.p.valuta}.`;
+  }
+  const stara = (await preberiPozicije(root)).find((x) => kljuc(x) === kljuc(p.p));
+  const nastavi = /^(?:nastavi|spremeni|set|change)$/iu.test(d.glagol!);
+  // »dodaj 5« ob obstojecih 10 je lahko 15 ali 5: brez ugibanja
+  if (stara && !nastavi) {
+    return en ? `You already have ${vrsticaPozicije(stara).slice(2)}. Write the new total, e.g. "set ${d.simbol} ${kolicina} in my investments".` : `To pozicijo že imate: ${vrsticaPozicije(stara).slice(2)}. Napišite novo skupno količino, npr. »nastavi ${d.simbol} ${kolicina} v mojih naložbah«.`;
+  }
+  // nova kolicina brez cene ne izbrise prejsnje nakupne cene
+  const r = await dodajPozicijo(root, stara?.nakupnaCena && !d.cena ? { ...vnos, nakupnaCena: stara.nakupnaCena, valuta: stara.valuta } : vnos);
+  if (!r.ok) return en ? `I did not save the position: ${r.razlog}` : `Pozicije nisem shranila: ${r.razlog}`;
+  return `${stara ? (en ? "Changed" : "Spremenjeno") : en ? "Saved" : "Shranjeno"}: ${vrsticaPozicije(r.p).slice(2)}${stara ? (en ? ` (before: ${vrsticaPozicije(stara).slice(2)})` : ` (prej: ${vrsticaPozicije(stara).slice(2)})`) : ""}. ${en ? "The chart is under More > Charts. I only keep the record; I never buy or sell." : "Graf je pod Več > Grafi. Samo vodim zapis, nikoli ne kupujem ali prodajam."}`;
+}
+
 /** Lastnikove poti (seja lastnika, kot slack.server.ts). */
 export async function seznamPozicijLastnik(token: string | null, dir?: string): Promise<Pozicija[]> {
   const root = resolveDataDir(dir);

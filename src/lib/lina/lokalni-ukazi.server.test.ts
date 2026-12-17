@@ -962,6 +962,18 @@ describe("F4: »čakaj« v postopku čaka miren Linin zaslon (opazovalec spremem
     } finally { await ustaviLazno(); }
   });
 
+  it("odprta stran ali program: ob Lininem zaslonu odgovor pove, kje je okno; brez njega ne", async () => {
+    const r = await koren();
+    const url = lokalniUkazIzBesedila(r, "odpri https://example.com/")!;
+    const brez = await izvediLokalniUkaz(r, url, lazno().odv);
+    assert.equal(brez.ok && brez.rezultat, "Odprla sem example.com v brskalniku.");
+    await vklopiLazno(r);
+    try {
+      const na = await izvediLokalniUkaz(r, url, lazno().odv);
+      assert.equal(na.ok && na.rezultat, "Odprla sem example.com v brskalniku na Lininem zaslonu.");
+    } finally { await ustaviLazno(); }
+  });
+
   it("korak pade (prekinitev postopka): opazovanje se vseeno ustavi", async () => {
     const r = await koren();
     await vklopiLazno(r);

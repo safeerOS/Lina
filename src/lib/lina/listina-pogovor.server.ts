@@ -57,7 +57,10 @@ export async function obdelajListinoVPogovoru(
     await izvedi({ vrsta: "projekt-zavrni", projekt: z.projekt });
     return en ? `Cancelled - project ${z.projekt} will not start.` : `Preklicano - projekta ${z.projekt} ne začnem.`;
   } catch (e) {
-    const razlog = String(e instanceof Error ? e.message : e).slice(0, 200);
+    const koda = String(e instanceof Error ? e.message : e).slice(0, 200);
+    const razlog = koda !== "geslo" ? koda : en
+      ? "no owner password is set (Settings, Set password). You can also use the button on the card under Tasks."
+      : "geslo lastnika ni nastavljeno (Nastavitve, gumb »Nastavi geslo«). Lahko uporabite tudi gumb na kartici v zavihku Naloge.";
     return en ? `I could not ${odlocitev === "da" ? "start" : "cancel"} the project: ${razlog}` : `Projekta nisem mogla ${odlocitev === "da" ? "začeti" : "preklicati"}: ${razlog}`;
   }
 }

@@ -536,7 +536,7 @@ async function zazeniOrkestratorIzPogovora(
   ciljJeLastnikov = false,
 ): Promise<{ ok: true; id: string | null; projektId: string; sporocilo: string } | { ok: false; sporocilo: string }> {
   try {
-    const [{ pripraviHitriZagon }, { odpriProjekt, zazeniProjekt }] = await Promise.all([
+    const [{ pripraviHitriZagon, jeFinancnoVprasanje }, { odpriProjekt, zazeniProjekt }] = await Promise.all([
       import("./hiter-zagon-orkestratorja.server.ts"),
       import("./projekt.server.ts"),
     ]);
@@ -549,7 +549,9 @@ async function zazeniOrkestratorIzPogovora(
     // A5 (lastnik 13. 12. 2026: »da« naj ne bo potreben vsakic): mapo je lastnik sam napisal v svojem ukazu (cela pot ~/ ali /home/) =
     // to je njegova potrditev; tvegani koraki (potisk, namestitev, brisanje, omrezje) se vseeno vprasajo. Mapo, ki jo je izbral model, listina se vedno caka.
     const mapaVUkazu = ciljJeLastnikov && /(?:^|\s)(?:~\/|\/(?:home|mnt|tmp|var|opt)\/)/i.test(cilj);
-    const samaZacne = zagon.samodejnoUstvarjena || mapaVUkazu;
+    // financno vprasanje ne dela v nobeni mapi: listina za programiranje je bila odvec; tvegani koraki se vseeno vprasajo (brez odobrenNacrt)
+    const finance = ciljJeLastnikov && !zagon.delovnaMapa && jeFinancnoVprasanje(cilj);
+    const samaZacne = zagon.samodejnoUstvarjena || mapaVUkazu || finance;
     const projekt = await odpriProjekt(root, dopolnjenCilj, {
       jezik: en ? "en" : "sl",
       delovnaMapa: zagon.delovnaMapa,
@@ -1179,6 +1181,16 @@ async function asistentPogovorNotranji(
       const iz = await izvediLokalniUkaz(root, lokalni);
       return { ok: true as const, sporocilo: "", zgodovina: await zapisiLokalniUkaz(root, lokalni, besedilo, iz, oznakaOS) };
     }
+  }
+  // »dodaj AAPL 10 v moje naložbe«: lastnikov stavek, lokalni zapis brez modela; sporocilo z vticnice OS ne spreminja nalozb
+  if (potrjuje) {
+    const pozicija = await (await import("./nalozbe.server.ts")).ukazPozicijeIzBesedila(root, polnoBesedilo, (await razresiJezikUporabnika(root)) === "en");
+    if (pozicija !== null) return zakljuci(pozicija);
+  }
+  // »učna pot za algoritme«: vrstni red tecajev iz predpogojev (OSSU), izracun brez modela in brez omrezja
+  {
+    const pot = (await import("./ucna-pot.ts")).ucnaPotIzBesedila(polnoBesedilo, (await razresiJezikUporabnika(root)) === "en");
+    if (pot !== null) return zakljuci(pot);
   }
   // Navodilo za dostavo (paket-klepet.server.ts): samo iz lastnikovega besedila, pred koledarjem in modelom; shrani sele po »da«.
   const paket = await paketKlepet(root, token, novo, zdaj, potrjuje);

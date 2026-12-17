@@ -956,6 +956,15 @@ describe("Lina MCP: nastavitev v Lini", NA_WINDOWS, () => {
     }
   });
 
+  it("brez gesla lastnika pove, da ga je treba nastaviti (ne krivi mape »kanal«)", async () => {
+    const root = await koren();
+    const { odpriLokalnoSejo } = await import("./auth.server.ts");
+    const seja = await odpriLokalnoSejo({ address: "127.0.0.1", forwardedFor: null, forwarded: null, host: "localhost:3000", origin: null, fetchSite: null }, root);
+    assert.ok(seja);
+    assert.deepEqual(await nastaviLinaMcpLastnik(true, seja, root, { dnevnik: () => undefined }), { naVoljo: true, vklopljen: false, koda: "geslo", nastavitve: null });
+    assert.equal(await preberiZetonMcp(root), null);
+  });
+
   it("neuspel vklop pove razlog in ne pusti zetona (sicer bi se vklopil ob naslednjem zagonu)", async () => {
     const root = await koren();
     const token = await setupOwner(GESLO, root);

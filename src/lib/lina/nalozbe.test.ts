@@ -631,3 +631,57 @@ test("napake vira so fiksno besedilo: JSON.parse in neznana sporocila ne prenese
   const { analiza } = await n.analizirajNalozbe(root, { fetch: fe2 });
   assert.deepEqual(analiza.preskocene.map((p) => p.razlog), ["vir ni dosegljiv"]);
 });
+
+test("stavek, ki ga predlaga pogled Grafi, shrani pozicijo takoj (brez modela in brez listine projekta), v obeh jezikih", async () => {
+  const besedila = await readFile(new URL("../../components/lina2/besedila.ts", import.meta.url), "utf8");
+  const predlogi = [...besedila.matchAll(/grafPrazno: ".*?[»“](.+?)[«”]/g)].map((m) => m[1]!);
+  assert.equal(predlogi.length, 2);
+  const a = await import("./asistent-pogovor.server.ts");
+  for (const stavek of predlogi) {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-nalozbe-pog-"));
+    const token = await setupOwner("geslo-nalozbe-1234", root);
+    // z vticnice OS se nalozbe ne spremenijo
+    assert.equal(await n.ukazPozicijeIzBesedila(root, "pokaži moje naložbe"), "Ni shranjenih pozicij.");
+    const r = await a.asistentPogovor(stavek, token, root);
+    assert.match(r.zgodovina.at(-1)!.besedilo, /AAPL \(delnica\): kolicina 10/, stavek);
+    assert.doesNotMatch(r.zgodovina.at(-1)!.besedilo, /listin|projekt|git/i);
+    assert.deepEqual(await n.preberiPozicije(root), [{ simbol: "AAPL", vrsta: "delnica", kolicina: 10 }]);
+    await a.asistentPogovor("odstrani AAPL iz mojih naložb", token, root, undefined, undefined, undefined, undefined, true).catch(() => undefined);
+    assert.equal((await n.preberiPozicije(root)).length, 1, "vticnica OS ne odstrani pozicije");
+  }
+});
+
+test("ukaz o poziciji: vrsta, kolicina, cena, zamenjava pokaze prejsnje stanje, dvoumno stevilo se vprasa, drugo ni ukaz", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "lina-nalozbe-uk-"));
+  const u = (b: string) => n.ukazPozicijeIzBesedila(root, b);
+  assert.match((await u("Dodaj 0,5 btc v moje naložbe."))!, /bitcoin \(kripto\): kolicina 0\.5/);
+  assert.match((await u("dodaj solana 3 v moje naložbe"))!, /solana \(kripto\)/);
+  await u("odstrani solana iz mojih naložb");
+  assert.match((await u("dodaj xauusd 2 v moj portfelj"))!, /GC=F \(kovina\): kolicina 2 unc/);
+  assert.match((await u("dodaj delnice KRKG.LJ 20 po 180,5 EUR v moje naložbe"))!, /KRKG\.LJ \(delnica\): kolicina 20, nakupna cena 180\.5 EUR/);
+  assert.match((await u("dodaj KRKG.LJ 30 v moje naložbe"))!, /že imate: KRKG\.LJ \(delnica\): kolicina 20.*»nastavi KRKG\.LJ 30/);
+  assert.equal((await n.preberiPozicije(root)).find((p) => p.simbol === "KRKG.LJ")!.kolicina, 20, "dodaj ne zamenja tiho");
+  // nova kolicina ohrani prejsnjo nakupno ceno
+  assert.match((await u("nastavi KRKG.LJ 30 v mojih naložbah"))!, /Spremenjeno.*kolicina 30, nakupna cena 180\.5 EUR \(prej: KRKG\.LJ \(delnica\): kolicina 20/);
+  assert.match((await u("nastavi btc 1 po 60000 usd v mojih naložbah"))!, /Nisem shranila.*v EUR/);
+  assert.match((await u("nastavi budilko 10 v moje naložbe"))!, /ne poznam/);
+  assert.equal(await u("nastavi zvok 5 in moje naložbe"), null);
+  assert.match((await u("nastavi zlato 3 v mojih naložbah"))!, /GC=F \(kovina\): kolicina 3/);
+  for (const b of ["dodaj AAPL 1.000 v moje naložbe", "dodaj AAPL 1,000 v moje naložbe"]) assert.match((await u(b))!, /tisoč ali decimalno/);
+  assert.match((await u("dodaj AAPL 0 v moje naložbe"))!, /nisem shranila/);
+  assert.equal((await n.preberiPozicije(root)).length, 3);
+  assert.match((await u("pokaži moje naložbe"))!, /Vaše pozicije \(3\)/);
+  assert.match((await u("odstrani btc iz mojih naložb"))!, /^Odstranjeno: btc \(kripto\)/);
+  assert.match((await u("odstrani btc iz mojih naložb"))!, /ni med vašimi/);
+  for (const b of [
+    "dodaj AAPL v moje naložbe", "dodaj 10 AAPL 5 v moje naložbe", "dodaj 10 20 v moje naložbe", "ne dodaj AAPL 10 v moje naložbe",
+    "Ana piše: dodaj AAPL 10 v moje naložbe", "dodaj AAPL 10 v moje naložbe in pošlji Ani", "dodaj mleko 2 na seznam", "kupi AAPL 10",
+    "analiziraj moje naložbe", "dodaj AAPL 10 v moje naložbe\ndodaj TSLA 5 v moje naložbe",
+  ]) assert.equal(await u(b), null, b);
+});
+
+test("financno vprasanje ne dobi listine; z mapo, naslovom ali vec vrsticami jo", async () => {
+  const { jeFinancnoVprasanje: j } = await import("./hiter-zagon-orkestratorja.server.ts");
+  for (const b of ["Analiziraj moje naložbe", "Izračunaj kredit 100000 EUR na 20 let", "kaj je z mojim portfeljem"]) assert.equal(j(b), true, b);
+  for (const b of ["Analiziraj moje naložbe v ~/Dokumenti", "Analiziraj moje naložbe\npotem izbriši datoteke", "preglej projekt", "napiši poročilo in moje naložbe", "analiziraj moje naložbe in pošlji Ani", `Analiziraj moje naložbe ${"x".repeat(300)}`]) assert.equal(j(b), false, b);
+});

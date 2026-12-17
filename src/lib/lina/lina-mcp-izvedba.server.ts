@@ -290,7 +290,7 @@ let zaganjanje: Promise<Zagon> | null = null;
 const odprte = new Set<net.Socket>();
 
 /** Zakaj MCP ne tece; vmesnik pokaze besedilo za kodo. */
-export type RazlogMcp = "windows" | "skripta" | "pot" | "vticnica";
+export type RazlogMcp = "windows" | "skripta" | "pot" | "vticnica" | "geslo";
 type Zagon = { pot: string } | { koda: RazlogMcp | "izklopljen" };
 
 /** skripta in windows: samo preizkusi. */
@@ -360,6 +360,8 @@ export async function nastaviLinaMcpLastnik(vklop: unknown, token: string | null
     return stanjeMcp(root, m);
   }
   if (ovira(m)) return stanjeMcp(root, m);
+  // brez gesla lastnika zazeni() MCP ne odpre; lastniku povemo pravi razlog, ne »mapa kanal« (v zivo 17. 12. 2026)
+  if (!(await ownerExists(root))) return stanjeMcp(root, m, "geslo");
   if (novZeton === true || !(await preberiZetonMcp(root))) {
     await zapisiZetonMcp(root, true);
     prekiniSeje(root);
@@ -405,6 +407,7 @@ async function zazeni(m: MoznostiStreznikaMcp): Promise<Zagon> {
     streznik.listen(pot, () => res(true));
   });
   if (!ok) return { koda: "vticnica" };
+  streznik.unref(); // kot povezava-os: vticnica sama ne drzi procesa
   await chmod(pot, 0o600);
   aktivni = { streznik, pot };
   dnevnik("lina-mcp: vticnica pripravljena");

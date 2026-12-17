@@ -33,6 +33,7 @@ import { GLAVA_ZAGONA, handleZagonRequest, novZetonZagona, POT_ZAGONA } from "./
 process.env.LINA_LLM = "0";
 
 const KOREN = mkdtempSync(path.join(tmpdir(), "lina-g3b-"));
+process.env.XDG_RUNTIME_DIR = KOREN; // zagon odpre vticnico OS: nikoli v pravi mapi uporabnika
 process.on("exit", () => rmSync(KOREN, { recursive: true, force: true }));
 const temps: string[] = [];
 const zapore: Array<() => void> = [];

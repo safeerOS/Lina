@@ -69,7 +69,7 @@ describe("stikalo Lina MCP", () => {
   });
 
   it("napaka je vidna z razlogom", () => {
-    for (const [koda, b] of [["pot", sl2.mcpNapakaPot], ["vticnica", sl2.mcpNapakaVticnica]] as const) expect(html({ st: { ...IZKLOPLJENO, koda } })).toContain(`role="alert" class="mt-1 text-xs text-[var(--color-signal)]">${b}`);
+    for (const [koda, b] of [["pot", sl2.mcpNapakaPot], ["vticnica", sl2.mcpNapakaVticnica], ["geslo", sl2.mcpNapakaGeslo]] as const) expect(html({ st: { ...IZKLOPLJENO, koda } })).toContain(`role="alert" class="mt-1 text-xs text-[var(--color-signal)]">${b}`);
     for (const [koda, b] of [["windows", sl2.mcpNapakaWindows], ["skripta", sl2.mcpNapakaSkripta]] as const) expect(html({ st: { ...IZKLOPLJENO, naVoljo: false, koda } })).toContain(b);
     expect(html({ napaka: "NAPAKA" })).toMatch(/role="alert"[^>]*>NAPAKA</);
     expect(html({ sporocilo: "KOPIRANO" })).toMatch(/role="status"[^>]*>KOPIRANO</);

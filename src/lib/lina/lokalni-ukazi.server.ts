@@ -362,6 +362,9 @@ async function vOknu(k: Kontekst, u: VOknu): Promise<IzidLokalnega> {
   return { ok: true, rezultat: u.vrsta === "tipke" ? `Pritisnila sem ${u.tipke} v oknu pod Lino.` : `Vpisala sem ${u.besedilo.length} znakov v okno pod Lino.` };
 }
 
+/** Ob delu v ozadju lastnik okna ne vidi: povej, kje je. */
+const kjeOdprto = () => (okoljeLininegaZaslona() ? " na Lininem zaslonu" : "");
+
 async function odpri(k: Kontekst, kaj: CiljOdpiranja, odv: OdvisnostiLokalnih): Promise<IzidLokalnega> {
   const zazeni = odv.zazeni ?? privzetZagon;
   const env = k.ozkoOkolje();
@@ -375,12 +378,12 @@ async function odpri(k: Kontekst, kaj: CiljOdpiranja, odv: OdvisnostiLokalnih): 
     if (rel.startsWith("..") || path.isAbsolute(rel)) return { ok: false, napaka: `Mape »${kaj}« ni mogoče najti (xdg-user-dir).` };
     const xo = k.program("xdg-open");
     if (!xo || !(await zazeni(xo, [pravaPot], env))) return { ok: false, napaka: "Odpiranje mape ni uspelo (xdg-open)." };
-    return { ok: true, rezultat: `Odprla sem mapo ${kaj}.` };
+    return { ok: true, rezultat: `Odprla sem mapo ${kaj}${kjeOdprto()}.` };
   }
   for (const [ime, ...args] of PROGRAMI[kaj as keyof typeof PROGRAMI]) {
     const prog = k.program(ime!);
     if (!prog) continue;
-    if (await zazeni(prog, args.map((x) => (x === "~" ? dom : x)), env)) return { ok: true, rezultat: `Odprla sem ${kaj}.` };
+    if (await zazeni(prog, args.map((x) => (x === "~" ? dom : x)), env)) return { ok: true, rezultat: `Odprla sem ${kaj}${kjeOdprto()}.` };
   }
   return { ok: false, napaka: `Za »${kaj}« na tem računalniku ni nameščenega programa.` };
 }
@@ -395,7 +398,7 @@ async function odpriUrl(k: Kontekst, url: string, odv: OdvisnostiLokalnih, izMcp
   if (izMcp && !(href.startsWith("https:") && (await jeJavenGostitelj(href, odv)))) return napaka("Naslov kaže v zasebno omrežje ali ga ni mogoče razrešiti: Lina ga ni odprla.");
   const xo = k.program("xdg-open");
   if (!xo || !(await (odv.zazeni ?? privzetZagon)(xo, [href], k.ozkoOkolje()))) return napaka("Odpiranje strani ni uspelo (xdg-open).");
-  return { ok: true, rezultat: `Odprla sem ${new URL(href).hostname} v brskalniku.` };
+  return { ok: true, rezultat: `Odprla sem ${new URL(href).hostname} v brskalniku${kjeOdprto()}.` };
 }
 
 /** Okno pod Lino veze na nalogo lokalnih ukazov prek orodja dovoli_okno (iste preverbe: zasebno, PID, cas zagona, drevo). */

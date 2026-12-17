@@ -37,6 +37,14 @@ const UKAZ_FINANCE = new RegExp(
   "iu",
 );
 
+/** Kratko lastnikovo financno vprasanje v eni vrstici, brez mape ali naslova: branje podatkov, ki ne potrebuje listine projekta. */
+export function jeFinancnoVprasanje(besedilo: string): boolean {
+  const c = besedilo.trim();
+  // glagol zapisa ali posiljanja: to ni vec samo vprasanje, listina ostane
+  const dejanje = /(?<!\p{L})(?:ustvari|naredi|shrani|zapi[sš]i|napi[sš]i|pripravi|zgradi|po[sš]lji|objavi|izbri[sš]i|odstrani|namesti|za[zž]eni|create|make|write|build|save|send|delete|remove|install|run)(?!\p{L})/iu;
+  return c.length <= 300 && !/[\n/~\\]/.test(c) && !dejanje.test(c) && UKAZ_FINANCE.test(c);
+}
+
 const UKAZ_USTVARI_DATOTEKO = /(?:^|[\s,])(?:ustvari|naredi|shrani)\s[^?]{0,100}?(?:datotek|\bmap[aoiue]\b)/iu;
 
 /**
