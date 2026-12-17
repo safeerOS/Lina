@@ -710,6 +710,11 @@ export const sl2 = {
   prZgostitev: "Zgostitev listine",
   prOcena: "Okvirna ocena: do {m} min dela in {z} žetonov. Če jo naloga preseže, ti sporočim porabo do takrat in novo oceno ter nadaljujem; kaj je narejeno, vidiš v seji naloge. Ustaviš lahko kadarkoli, narejeno ostane. Vprašam te, če na disku ostane manj kot 500 MB prostora.",
   prProjektiNaslov: "Projekti, ki čakajo nate",
+  svMozNaslov: "Možgani pogovora",
+  svMozObicajni: "Običajni model (privzeto)",
+  svMozSvetovalci: "Svetovalci",
+  svMozOpis: "Na sporočila v pogovoru odgovorijo označeni svetovalci. En označen odgovori sam; če jih označite več, se posvetujejo in vrnejo en usklajen odgovor. Samo besedilo: koledar, pošta, povezave GitHub in naloge ostanejo pri običajnem modelu. Skrivnosti in podatki iz priponk, novic ali pošte ne gredo svetovalcem.",
+  svMozNapaka: "Izbire možganov pogovora ni mogoče shraniti.",
 } as const;
 
 export type Beseda2 = keyof typeof sl2;
@@ -1417,6 +1422,11 @@ export const en2: { [K in Beseda2]: string } = {
   prZgostitev: "Charter hash",
   prOcena: "Rough estimate: up to {m} min of work and {z} tokens. If the task exceeds it, I tell you the usage so far and a new estimate, and continue; what is done is in the task session. You can stop at any time and what is done stays. I ask you when less than 500 MB of disk space is left.",
   prProjektiNaslov: "Projects that need you",
+  svMozNaslov: "Chat brain",
+  svMozObicajni: "Usual model (default)",
+  svMozSvetovalci: "Advisors",
+  svMozOpis: "The ticked advisors answer your chat messages. One ticked advisor answers alone; if you tick several, they consult and return one agreed answer. Text only: calendar, mail, GitHub links and tasks stay with the usual model. Secrets and data from attachments, news or mail are not sent to the advisors.",
+  svMozNapaka: "The chat brain choice could not be saved.",
 };
 
 /** Privzeto jezik vmesnika (glej jezikVmesnika v lib/lina/besedila.ts). */

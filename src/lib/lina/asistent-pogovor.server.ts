@@ -50,7 +50,7 @@ import { noviceZaPogovor, type NovicePogovorOdv } from "./novice.server.ts";
 import { razresiJezikUporabnika } from "./jezik.server.ts";
 import { iskanjeDokumentovAktivno, zadetkiDokumentov } from "./dokumenti-podjetja.server.ts";
 import { jeVprasanjeODokumentih, odsekDokumentov, preveriViriOdgovora } from "./dokumenti-viri.ts";
-import { GLAVA_OSNUTKA, GLAVA_POSTE, obdelajPostoVPogovoru } from "./posta-pogovor.server.ts";
+import { GLAVA_OSNUTKA, GLAVA_POSTE, obdelajPostoVPogovoru, razberiNameroPoste } from "./posta-pogovor.server.ts";
 import { existsSync } from "node:fs";
 import path from "node:path";
 
@@ -1096,6 +1096,22 @@ export async function asistentPogovor(
     nacrt = { ...nacrt, razlog: "lastnik je za to sporočilo izbral šibkejši model", red: [k] };
   }
   // stranski klici (ucenje-lh, koledar, povzetek, omniroute in slovenska rezerva) ostanejo na stari poti; usmerjen je samo glavni odgovor
+  // Svetovalci kot možgani pogovora (lastnik 17. 12. 2026), samo besedilo: dejanja (koledar, pošta, GitHub) ostanejo pri običajnih
+  // možganih. Podatki tretjih (priponke, novice, pošta) svetovalcem ne gredo; odgovor ne sproži oznak [[...]] (brezOznak, brez obdelave).
+  // Daljše sporočilo (nad MEJA_BESEDILA) in zadetki dokumentov podjetja ostanejo pri običajnih možganih (svetovalcem ne gredo, poziv ima mejo).
+  if (vsiliKandidat === undefined && celo.length <= MEJA_BESEDILA && !dokumenti.length && !povezave.length && !jeKoledarskaNamera(novo) && !razberiNameroPoste(novo)) {
+    const sv = await import("./svetovalec-mozgani.server.ts");
+    if (await sv.soSvetovalciMozgani(root)) {
+      // ura učenja (pregled 17. 12.): stanje vodi koda modula, ne svetovalci; brez običajnih možganov modul dobi klic, ki vrne null
+      const navaden = (await pogovorBrain(root).catch(() => null)) ?? { provider: "brez", model: "", key: "" };
+      const ucenjeSv = await ucenjeLHSporocilo(root, novo, navaden as Parameters<typeof ucenjeLHSporocilo>[2], zdaj, false, false);
+      if (ucenjeSv !== null) return zakljuci(ucenjeSv);
+      // zasebna veja še nima »Ustavi« (prekinitevALS): velja skupni rok odgovora svetovalcev
+      const iz = await sv.odgovorSvetovalcev(root, zgodovina.filter((s) => !jePodatek(s)), novo, (await razresiJezikUporabnika(root)) === "en", {});
+      // »(n8n ID: …)« v odgovoru bi lastnikov naslednji »da« vezal na star predlog (obdelajNeposredniN8n bere zadnje Linino sporočilo)
+      return iz.ok ? zakljuci(brezOznak(iz.besedilo).replace(/\(n8n ID:[^)]*\)/gi, "")) : { ok: false, sporocilo: iz.sporocilo, zgodovina };
+    }
+  }
   const izbranZaPogovor = (await pogovorBrain(root)) ?? nacrt?.red[0] ?? null;
   // slepi pregled 56 (3): z dokumenti v oknu tudi rezervni brezplacni model OpenRouter odpade (podatek gre samo placljivemu modelu)
   // krog 2 (2): velja za vsak podatek tretjih v oknu (dokumenti ali podatek v zgodovini), ne samo za zadetke tega sporocila

@@ -3058,3 +3058,11 @@ export const stanjePovezavFn = createServerFn({ method: "GET" }).handler(async (
   const { stanjePovezav } = await import("./kaj-potrebuje-tebe.server.ts");
   return stanjePovezav(await sessionToken());
 });
+export const svetovalecMozganiFn = createServerFn({ method: "POST" })
+  .validator((data: { vklop?: unknown } | undefined) => data ?? {})
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { svetovalecMozganiLastnik } = await import("./svetovalec-mozgani.server.ts");
+    return svetovalecMozganiLastnik(await sessionToken(), { vklop: data?.vklop });
+  });
