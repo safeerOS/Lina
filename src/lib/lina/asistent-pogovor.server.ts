@@ -1126,9 +1126,9 @@ async function asistentPogovorNotranji(
   }
   // OpenSky: lokalni ukaz lastnika (pomakni dol, nov zavihek, vpiši ...) brez modela, skozi vrata upravljanja racunalnika
   {
-    const { lokalniUkazIzBesedila, izvediLokalniUkaz, zapisUkaza } = await import("./lokalni-ukazi.server.ts");
+    const { lokalniUkazIzBesedila, izvediLokalniUkaz, zapisUkaza, brezModela } = await import("./lokalni-ukazi.server.ts");
     const lokalni = lokalniUkazIzBesedila(root, novo, zadnjiLinin);
-    if (lokalni) {
+    if (lokalni && (await brezModela(root, lokalni))) {
       const iz = await izvediLokalniUkaz(root, lokalni);
       // vpisano besedilo in vrednost postopka (lahko geslo) se ne shranita v zgodovino ali spomin
       const zapis = zapisUkaza(lokalni, celo);

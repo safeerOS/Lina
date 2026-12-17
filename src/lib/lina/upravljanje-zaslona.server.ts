@@ -73,24 +73,29 @@ export type NacinUpravljanja = "vodenje" | "dry-run" | "ozadje";
 export const NACINI_UPRAVLJANJA: readonly NacinUpravljanja[] = ["vodenje", "dry-run", "ozadje"];
 const jeNacin = (v: unknown): v is NacinUpravljanja => typeof v === "string" && (NACINI_UPRAVLJANJA as readonly string[]).includes(v);
 
-/** Nastavitve upravljanja: ni datoteke = vklopljeno, vodenje; sicer samo izrecni vklopljen true; pokvarjeno = izklopljeno; neznan nacin = vodenje. */
-async function preberiNastavitve(root: string): Promise<{ vklopljen: boolean; nacin: NacinUpravljanja }> {
+/**
+ * Nastavitve upravljanja: ni datoteke = vklopljeno, vodenje; sicer samo izrecni vklopljen true; pokvarjeno = izklopljeno; neznan nacin = vodenje.
+ * takojsnjiUkazi (F3): varni ukazi brez modela (pomakni dol, naslednji zavihek ...); ni polja = vklopljeno, samo izrecni false izklopi.
+ */
+type Nastavitve = { vklopljen: boolean; nacin: NacinUpravljanja; takojsnjiUkazi: boolean };
+async function preberiNastavitve(root: string): Promise<Nastavitve> {
   const pot = path.join(root, NASTAVITVE);
   let st;
   try {
     st = await lstat(pot);
   } catch (e) {
-    return { vklopljen: (e as NodeJS.ErrnoException).code === "ENOENT", nacin: "vodenje" };
+    const ni = (e as NodeJS.ErrnoException).code === "ENOENT";
+    return { vklopljen: ni, nacin: "vodenje", takojsnjiUkazi: ni };
   }
-  const izklopljeno = { vklopljen: false, nacin: "vodenje" as const };
+  const izklopljeno = { vklopljen: false, nacin: "vodenje" as const, takojsnjiUkazi: false };
   if (!st.isFile() || st.size > MEJA_NASTAVITEV_B) return izklopljeno;
   const h = await odpriBrezPovezave(pot, O_VARNO_BRANJE).catch(() => null);
   if (!h) return izklopljeno;
   try {
     const b = Buffer.alloc(MEJA_NASTAVITEV_B);
     const { bytesRead } = await h.read(b, 0, b.length, 0);
-    const j = JSON.parse(b.subarray(0, bytesRead).toString("utf8")) as { vklopljen?: unknown; nacin?: unknown };
-    return { vklopljen: j.vklopljen === true, nacin: jeNacin(j.nacin) ? j.nacin : "vodenje" };
+    const j = JSON.parse(b.subarray(0, bytesRead).toString("utf8")) as { vklopljen?: unknown; nacin?: unknown; takojsnjiUkazi?: unknown };
+    return { vklopljen: j.vklopljen === true, nacin: jeNacin(j.nacin) ? j.nacin : "vodenje", takojsnjiUkazi: j.takojsnjiUkazi !== false };
   } catch {
     return izklopljeno;
   } finally {
@@ -107,33 +112,39 @@ export async function nacinUpravljanja(dir?: string): Promise<NacinUpravljanja> 
   return (await preberiNastavitve(resolveDataDir(dir))).nacin;
 }
 
+/** F3: smejo varni ukazi (varenZaGlas) mimo modela? Izklopljeno = besedilo gre modelu (vrata ostanejo ista). */
+export async function takojsnjiUkaziVklopljeni(dir?: string): Promise<boolean> {
+  return (await preberiNastavitve(resolveDataDir(dir))).takojsnjiUkazi;
+}
+
 /** naVoljo (naloga 83): na Windows upravljanja ni (UI Automation ni izmerjen) - stikalo je privzeto vklopljeno, a ne sme obljubljati dejanj. */
-export async function stanjeUpravljanjaLastnik(token: string | null, dir?: string, platforma?: Platforma): Promise<{ vklopljen: boolean; naVoljo: boolean; nacin: NacinUpravljanja }> {
+export async function stanjeUpravljanjaLastnik(token: string | null, dir?: string, platforma?: Platforma): Promise<Nastavitve & { naVoljo: boolean }> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   return { ...(await preberiNastavitve(root)), naVoljo: !jeWindows(platforma) };
 }
 
-/** vklop in/ali nacin; kar ni podano, ostane. Brez obeh = neveljavna nastavitev. */
+/** vklop, nacin in/ali takojsnji (F3); kar ni podano, ostane. Brez vseh = neveljavna nastavitev. */
 let zapisNastavitev: Promise<unknown> = Promise.resolve();
-export async function nastaviUpravljanjeLastnik(vklop: unknown, token: string | null, dir?: string, nacin?: unknown): Promise<{ vklopljen: boolean; nacin: NacinUpravljanja }> {
+export async function nastaviUpravljanjeLastnik(vklop: unknown, token: string | null, dir?: string, nacin?: unknown, takojsnji?: unknown): Promise<Nastavitve> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   // branje in zapis po vrsti: hkratna sprememba stikala in nacina ne izgubi nobene (read-modify-write)
-  const delo = zapisNastavitev.then(() => zapisiNastavitve(root, vklop, nacin));
+  const delo = zapisNastavitev.then(() => zapisiNastavitve(root, vklop, nacin, takojsnji));
   zapisNastavitev = delo.catch(() => undefined);
   return delo;
 }
 
-async function zapisiNastavitve(root: string, vklop: unknown, nacin: unknown): Promise<{ vklopljen: boolean; nacin: NacinUpravljanja }> {
-  if (vklop === undefined && nacin === undefined) throw new Error("Neveljavna nastavitev.");
+async function zapisiNastavitve(root: string, vklop: unknown, nacin: unknown, takojsnji: unknown): Promise<Nastavitve> {
+  if (vklop === undefined && nacin === undefined && takojsnji === undefined) throw new Error("Neveljavna nastavitev.");
   const prej = await preberiNastavitve(root);
-  const novVklop = vklop === undefined ? prej.vklopljen : vklop;
-  const novNacin = nacin === undefined ? prej.nacin : nacin;
-  if (typeof novVklop !== "boolean" || !jeNacin(novNacin)) throw new Error("Neveljavna nastavitev.");
-  await writeJson(root, NASTAVITVE, { vklopljen: novVklop, nacin: novNacin });
-  if (!novVklop) vezave.clear(); // izklop velja takoj, tudi za ze dovoljena okna
-  return { vklopljen: novVklop, nacin: novNacin };
+  // null ni »ni podano« (neveljavno), zato === undefined in ne ??
+  const ali = (v: unknown, p: unknown) => (v === undefined ? p : v);
+  const novo = { vklopljen: ali(vklop, prej.vklopljen), nacin: ali(nacin, prej.nacin), takojsnjiUkazi: ali(takojsnji, prej.takojsnjiUkazi) };
+  if (typeof novo.vklopljen !== "boolean" || !jeNacin(novo.nacin) || typeof novo.takojsnjiUkazi !== "boolean") throw new Error("Neveljavna nastavitev.");
+  await writeJson(root, NASTAVITVE, novo);
+  if (!novo.vklopljen) vezave.clear(); // izklop velja takoj, tudi za ze dovoljena okna
+  return novo as Nastavitve;
 }
 
 /* ------------------------------------------------------------------ vezava okna na nalogo */

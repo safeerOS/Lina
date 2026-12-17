@@ -2931,12 +2931,12 @@ export const upravljanjeStikaloFn = createServerFn({ method: "GET" }).handler(as
 });
 
 export const nastaviUpravljanjeStikaloFn = createServerFn({ method: "POST" })
-  .validator((data: { vklop?: unknown; nacin?: unknown }) => data)
+  .validator((data: { vklop?: unknown; nacin?: unknown; takojsnji?: unknown }) => data)
   .handler(async ({ data }) => {
     noStore();
     clearLegacyCookie();
     const { nastaviUpravljanjeLastnik } = await import("./upravljanje-zaslona.server.ts");
-    return nastaviUpravljanjeLastnik(data?.vklop, await sessionToken(), undefined, data?.nacin);
+    return nastaviUpravljanjeLastnik(data?.vklop, await sessionToken(), undefined, data?.nacin, data?.takojsnji);
   });
 
 // --- F1 (16. 12. 2026): Linin lastni zaslon (kartica »Lina dela nalogo«), samo lastnik.

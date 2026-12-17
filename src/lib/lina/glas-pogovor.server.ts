@@ -77,7 +77,7 @@ export async function prepisiZvok(zvokB64: string, mime: string, token: string |
     const namig = pot.pot === "gemini-rsdo" ? await prepisiRsdo(Buffer.from(zvokB64, "base64"), mime, { ...rsdo, ciscenje }) : null;
     // OpenSky »fast voice«: lokalni prepis je varen lokalni ukaz (pomakni dol, nov zavihek ...; ne vpis, postopek, klik, posnetek) - govor ne gre v oblak, ukaz gre v pogovor takoj
     // (brez stanja: »da« in »še malo« razbere pogovor sam)
-    if (namig && varenZaGlas(razberiLokalniUkaz(namig))) return { ok: true, besedilo: namig, pot: "rsdo-ukaz" };
+    if (namig && varenZaGlas(razberiLokalniUkaz(namig)) && (await (await import("./upravljanje-zaslona.server.ts")).takojsnjiUkaziVklopljeni(root))) return { ok: true, besedilo: namig, pot: "rsdo-ukaz" };
     const stroke = await preberiStanjeStrok(root).catch(() => null);
     const izid = await callProvider({ ...brain, text: navodiloZNamigom(navodiloPrepisa(stroke ? namigiPrepoznave(stroke, 40) : []), namig), audio: { mime, data: zvokB64 }, maxTokens: 600, timeoutMs: 20_000 });
     if (!izid.ok) return { ok: false, sporocilo: izid.sporocilo };

@@ -11,6 +11,8 @@ export type LokalniUkaz =
   | { vrsta: "vpisi"; besedilo: string }
   | { vrsta: "oznaka"; besedilo: string }
   | { vrsta: "odpri"; kaj: CiljOdpiranja }
+  /** F3 »odpri example.com«: samo gol gostitelj ali naslov http(s), preverjen z urlZaOdpiranje (href). */
+  | { vrsta: "odpri_url"; url: string }
   | { vrsta: "posnetek" }
   | { vrsta: "snemaj"; sekund: number }
   /** OpenSky »show numbers«: ostevilcen seznam elementov okna pod Lino (drevo dostopnosti). */
@@ -65,6 +67,9 @@ const TIPKE: Record<string, string> = {
   "podcrtaj izbrano": "ctrl+u", "underline the selection": "ctrl+u", "underline selected text": "ctrl+u",
   "pojdi nazaj": "alt+Left", "go back": "alt+Left",
   "pojdi naprej": "alt+Right", "go forward": "alt+Right",
+  // F3: Escape zapre pojavno okno, meni ali prekrivni sloj; samo vecbesedno (golo »zapri« / »close« v klepetu pomeni kaj drugega)
+  "zapri pojavno okno": "Escape", "zapri pojavni meni": "Escape", "zapri prekrivni sloj": "Escape",
+  "close popup": "Escape", "close the popup": "Escape", "close the overlay": "Escape", "dismiss the popup": "Escape",
   "preklopi aplikacijo": "alt+Tab", "preklopi okno": "alt+Tab", "switch apps": "alt+Tab",
   "na vrh": "ctrl+Home", "pojdi na vrh": "ctrl+Home", "scroll to the top": "ctrl+Home",
   "na dno": "ctrl+End", "pojdi na dno": "ctrl+End", "scroll to the bottom": "ctrl+End",
@@ -97,10 +102,11 @@ export function tipkeIzBesedila(s: string): string | null {
 }
 
 const brezSumnikov = (s: string) => s.replace(/[čć]/g, "c").replace(/š/g, "s").replace(/ž/g, "z").replace(/đ/g, "d");
-/** Pogovorni ovoj (»Lina, prosim ...«, »hey, can you ...«) in koncna locila stran; male crke, en presledek. */
+/** Pogovorni ovoj (»Lina, prosim ...«, »hey, can you ...«), narekovaji in koncna locila stran; male crke brez naglasov (tudi NFD), en presledek. */
 function govorjeno(vnos: string): string {
-  let t = brezSumnikov(vnos.trim().toLowerCase()).replace(/[.!?]+$/, "").trim().replace(/\s+/g, " ");
-  t = t.replace(/^(?:(?:hej|hey|zivjo),?\s+)?lina,?\s+/, "").replace(/^(?:prosim|please),?\s+/, "").replace(/^(?:(?:can|could) you|ali lahko|lahko)\s+/, "");
+  const crke = brezSumnikov(vnos.normalize("NFD").replace(/\p{M}/gu, "").normalize("NFC").trim().toLowerCase());
+  let t = crke.replace(/^["'»«„“”‘’]+|["'»«„“”‘’]+$/g, "").replace(/[.!?…]+$/, "").trim().replace(/\s+/g, " ");
+  t = t.replace(/^(?:(?:hej|hey|zivjo),?\s+)?lina[,:]?\s+/, "").replace(/^(?:prosim|please),?\s+/, "").replace(/^(?:(?:can|could) you|ali lahko|lahko)\s+/, "");
   return t.replace(/,?\s+(?:prosim|please)$/, "");
 }
 
@@ -121,6 +127,32 @@ const STEVILA: Record<string, number> = Object.fromEntries([
 /** Postopek (OpenSky »workflow«): predpona velja tudi ob napaki v nadaljevanju (nepravilen zapis ne gre modelu). Velike crke ostanejo (koraki, vrednost). */
 const POSTOPEK = /^(?:(?:hej|hey|živjo|zivjo),?\s+)?(?:lina,?\s+)?(?:(?:prosim|please),?\s+)?(shrani|zaženi|zazeni|poženi|pozeni|izbriši|izbrisi|save|run|delete)\s+(?:postopek|workflow)\b\s*([\s\S]*)$/i;
 const DEJANJE_POSTOPKA: Record<string, "shrani" | "zazeni" | "izbrisi"> = { shrani: "shrani", save: "shrani", zazeni: "zazeni", pozeni: "zazeni", run: "zazeni", izbrisi: "izbrisi", delete: "izbrisi" };
+
+/** Koncnice datotek: »odpri zapiski.txt« ni spletna stran (shortcut: kratek seznam, razsiri ob napacnem zadetku). */
+const KONCNICE = /\.(?:txt|md|rst|pdf|docx?|odt|ods|xlsx?|pptx?|csv|json|xml|ya?ml|toml|lock|env|cfg|png|jpe?g|gif|svg|webp|ico|mp[34]|mkv|webm|wav|ogg|zip|tar|gz|xz|7z|rar|deb|rpm|apk|exe|msi|sh|bash|py|ts|tsx|js|jsx|mjs|cjs|rs|go|java|kt|kts|c|h|cpp|hpp|cs|rb|php|swift|dart|lua|sql|qml|html?|css|scss|log|conf|ini|bak|tmp|iso|img)$/i;
+const GOL_GOSTITELJ = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\/?$/i;
+
+/** Usmerjevalnik, localhost in naslovi IP: brez modela jih ne odpiramo (GET na skrbniske strani). URL zapise 127.1 in 0x7f.1 ze pretvori v obliko s stirimi stevili. */
+const jeLokalniGostitelj = (g: string) => {
+  const h = g.replace(/\.$/, "");
+  return !h.includes(".") || /^\d+(?:\.\d+){3}$/.test(h) || /\.(?:local|localhost|lan|internal|home\.arpa)$/i.test(h);
+};
+
+/** Naslov za brskalnik ali null: gol gostitelj (-> https) ali http(s) brez uporabnika/gesla; nobena druga shema (javascript:, file:, data: ...). */
+export function urlZaOdpiranje(s: string): string | null {
+  if (!s || s.length > 2048 || /[\s\u0000-\u001F\u007F]/.test(s)) return null;
+  const gol = GOL_GOSTITELJ.test(s);
+  if (gol && KONCNICE.test(s.replace(/\/$/, ""))) return null;
+  if (!gol && !/^https?:\/\//i.test(s)) return null;
+  let u: URL;
+  try {
+    u = new URL(gol ? `https://${s}` : s);
+  } catch {
+    return null;
+  }
+  if ((u.protocol !== "https:" && u.protocol !== "http:") || u.username || u.password || jeLokalniGostitelj(u.hostname)) return null;
+  return u.href;
+}
 
 export function razberiLokalniUkaz(vnos: string): LokalniUkaz | null {
   const surovo = vnos.trim();
@@ -180,6 +212,13 @@ export function razberiLokalniUkaz(vnos: string): LokalniUkaz | null {
     return s >= 1 && s <= 15 ? { vrsta: "snemaj", sekund: s } : null;
   }
 
+  // »odpri example.com« / »open https://...«: en sam zeton; velike crke poti vzamemo iz izvirnika
+  const splet = /^(?:odpri|open)(?: (?:stran|spletno stran|website|the website|page))? (\S+)$/.exec(t);
+  if (splet && /[.:]/.test(splet[1]!)) {
+    const izvirnik = surovo.split(/\s+/).map((w) => w.replace(/^["'»«„“]+|["'»«“”,.!?…]+$/g, "")).find((w) => w.toLowerCase() === splet[1]!.replace(/[.]+$/, ""));
+    const url = izvirnik ? urlZaOdpiranje(izvirnik) : null;
+    return url ? { vrsta: "odpri_url", url } : null;
+  }
   const odpri = /^(?:odpri|open)(?: up)? (?:(?:moj[eia]?|my|the) )?(?:(?:mapo|aplikacijo|program|folder|app) )?([a-z ]+?)(?: (?:mapo|aplikacijo|program|folder|app))?$/.exec(t);
   if (odpri) {
     const kaj = IMENA[odpri[1]!];
@@ -209,7 +248,7 @@ export class LokalniUkazi {
 }
 
 /** Tipke brez posledic za vsebino (premik, zavihki, povecava, iskanje): samo te gredo po hitri glasovni poti. */
-const VARNE_TIPKE = /^(?:Next|Prior|Home|End|Left|Right|Up|Down|ctrl\+(?:Tab|shift\+Tab|[1-9]|Home|End|plus|minus|0|t|l|f)|alt\+(?:Left|Right|Tab))$/;
+const VARNE_TIPKE = /^(?:Escape|Next|Prior|Home|End|Left|Right|Up|Down|ctrl\+(?:Tab|shift\+Tab|[1-9]|Home|End|plus|minus|0|t|l|f)|alt\+(?:Left|Right|Tab))$/;
 /**
  * Hitra glasovna pot (OpenSky fast voice): okoliski zvok ali napacen prepis ne sme vpisati besedila, zagnati postopka, klikniti,
  * posneti ali snemati - taki ukazi gredo po obicajni poti pogovora (prepis ponudnika).
