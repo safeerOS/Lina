@@ -18,7 +18,11 @@ export type LokalniUkaz =
   /** »klikni N« po seznamu stevilk: vedno z lastnikovim »da«. */
   | { vrsta: "klikni_st"; st: number }
   /** OpenSky »point to«: kazalec na element (brez klika). */
-  | { vrsta: "pokazi"; ime: string };
+  | { vrsta: "pokazi"; ime: string }
+  /** OpenSky »hide numbers«: skrije oznake na zaslonu in porabi seznam. */
+  | { vrsta: "skrij_stevilke" }
+  /** OpenSky »save/run/delete/list workflow«: ostanek (ime in koraki ali vrednost) preveri streznik. */
+  | { vrsta: "postopek"; dejanje: "shrani" | "zazeni" | "izbrisi" | "seznam"; ostanek: string };
 
 export const MAPE = ["prenosi", "dokumenti", "slike", "videi", "namizje"] as const;
 export const PROGRAMI = ["brskalnik", "datoteke", "kalkulator", "urejevalnik", "nastavitve"] as const;
@@ -41,9 +45,9 @@ const IMENA: Record<string, CiljOdpiranja> = {
 /** Frazni ukazi -> tipke xdotool (Linux: primary = ctrl). Brez samostojnih besed (»nazaj«, »kopiraj«, »povečaj«, »krepko« ...): v klepetu z Lino pomenijo kaj drugega. */
 const TIPKE: Record<string, string> = {
   "nov zavihek": "ctrl+t", "odpri nov zavihek": "ctrl+t", "new tab": "ctrl+t", "open a new tab": "ctrl+t", "open new tab": "ctrl+t",
-  "naslednji zavihek": "ctrl+Tab", "next tab": "ctrl+Tab",
-  "prejsnji zavihek": "ctrl+shift+Tab", "previous tab": "ctrl+shift+Tab",
-  "zadnji zavihek": "ctrl+9", "last tab": "ctrl+9",
+  "naslednji zavihek": "ctrl+Tab", "next tab": "ctrl+Tab", "pojdi na naslednji zavihek": "ctrl+Tab", "go to the next tab": "ctrl+Tab", "switch to the next tab": "ctrl+Tab",
+  "prejsnji zavihek": "ctrl+shift+Tab", "previous tab": "ctrl+shift+Tab", "pojdi na prejsnji zavihek": "ctrl+shift+Tab", "go to the previous tab": "ctrl+shift+Tab", "switch to the previous tab": "ctrl+shift+Tab",
+  "zadnji zavihek": "ctrl+9", "last tab": "ctrl+9", "pojdi na zadnji zavihek": "ctrl+9", "go to the last tab": "ctrl+9", "switch to the last tab": "ctrl+9",
   "znova odpri zaprt zavihek": "ctrl+shift+t", "odpri zaprt zavihek": "ctrl+shift+t", "reopen closed tab": "ctrl+shift+t", "reopen the last tab": "ctrl+shift+t",
   "zapri zavihek": "ctrl+w", "close tab": "ctrl+w",
   "naslovna vrstica": "ctrl+l", "address bar": "ctrl+l", "focus the address bar": "ctrl+l", "select the address bar": "ctrl+l",
@@ -107,8 +111,21 @@ export const NAJVEC_VPISA = 300;
 /** Krmilni znaki (C0 z \r in \t, DEL, locila vrstic): xdotool type jih poslje kot tipke (\r = Return v terminalu izvede ukaz). */
 const KRMILNI = /[\u0000-\u001F\u007F\u2028\u2029]/;
 
+/** Stevila z besedo za glas (»klikni številko tri«, »click number two«), 1-20. */
+const STEVILA: Record<string, number> = Object.fromEntries([
+  ..."ena dve tri stiri pet sest sedem osem devet deset enajst dvanajst trinajst stirinajst petnajst sestnajst sedemnajst osemnajst devetnajst dvajset".split(" ").map((b, i) => [b, i + 1]),
+  ..."one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split(" ").map((b, i) => [b, i + 1]),
+  ["en", 1], ["eno", 1], ["dva", 2],
+]);
+
+/** Postopek (OpenSky »workflow«): predpona velja tudi ob napaki v nadaljevanju (nepravilen zapis ne gre modelu). Velike crke ostanejo (koraki, vrednost). */
+const POSTOPEK = /^(?:(?:hej|hey|živjo|zivjo),?\s+)?(?:lina,?\s+)?(?:(?:prosim|please),?\s+)?(shrani|zaženi|zazeni|poženi|pozeni|izbriši|izbrisi|save|run|delete)\s+(?:postopek|workflow)\b\s*([\s\S]*)$/i;
+const DEJANJE_POSTOPKA: Record<string, "shrani" | "zazeni" | "izbrisi"> = { shrani: "shrani", save: "shrani", zazeni: "zazeni", pozeni: "zazeni", run: "zazeni", izbrisi: "izbrisi", delete: "izbrisi" };
+
 export function razberiLokalniUkaz(vnos: string): LokalniUkaz | null {
   const surovo = vnos.trim();
+  const postopek = POSTOPEK.exec(surovo);
+  if (postopek) return { vrsta: "postopek", dejanje: DEJANJE_POSTOPKA[brezSumnikov(postopek[1]!.toLowerCase())]!, ostanek: postopek[2]!.trim() };
   const vpis = DOBESEDNO.exec(surovo);
   if (vpis) {
     const b = vpis[1] ?? vpis[2] ?? "";
@@ -122,8 +139,9 @@ export function razberiLokalniUkaz(vnos: string): LokalniUkaz | null {
   const t = govorjeno(vnos);
   if (!t) return null;
 
+  if (/^(?:seznam postopkov|pokazi postopke|list workflows)$/.test(t)) return { vrsta: "postopek", dejanje: "seznam", ostanek: "" };
   if (Object.hasOwn(TIPKE, t)) return { vrsta: "tipke", tipke: TIPKE[t]! };
-  const zavihek = /^(?:(?:pojdi|preklopi) na |go to |switch to )?(?:zavihek|tab) ([1-8])$/.exec(t);
+  const zavihek = /^(?:(?:pojdi|preklopi) na |go to |switch to )?(?:zavihek|tab) ([1-9])$/.exec(t);
   if (zavihek) return { vrsta: "tipke", tipke: `ctrl+${zavihek[1]}` };
   const puscica = /^(?:pritisni|press) (?:the )?(?:puscico )?(levo|desno|gor|dol|left|right|up|down)(?: arrow)?(?: key| tipko)?$/.exec(t);
   if (puscica) return { vrsta: "tipke", tipke: PUSCICE[puscica[1]!]! };
@@ -133,7 +151,7 @@ export function razberiLokalniUkaz(vnos: string): LokalniUkaz | null {
     return k ? { vrsta: "tipke", tipke: k } : null;
   }
 
-  const drsi = /^(?:pomakni|premakni|drsi|scroll)(?: se)? (dol|navzdol|down|gor|navzgor|up)(?: (malo|se malo|a bit|a little(?: bit)?|more|again|\d{1,4}))?$/.exec(t);
+  const drsi = /^(?:pomakni|premakni|drsi|scroll)(?: se)? (dol|navzdol|down|gor|navzgor|up)(?: (malo|se malo|a bit(?: more)?|a little(?: bit)?(?: more)?|more|again|\d{1,4}))?$/.exec(t);
   if (drsi) {
     const gor = /^(?:gor|navzgor|up)$/.test(drsi[1]!);
     const k = drsi[2];
@@ -143,9 +161,10 @@ export function razberiLokalniUkaz(vnos: string): LokalniUkaz | null {
   }
 
   if (/^(?:pokazi|show|ostevilci)(?: (?:stevilke|numbers|elemente))?$/.test(t) && t !== "pokazi" && t !== "show") return { vrsta: "stevilke" };
-  const st = /^(?:klikni|click)(?: (?:stevilko|st\.?|number))? (\d{1,3})$/.exec(t);
-  if (st) {
-    const n = Number(st[1]);
+  if (/^(?:skrij|hide)(?: the)? (?:stevilke|numbers)$/.test(t)) return { vrsta: "skrij_stevilke" };
+  const st = /^(?:klikni|click)(?: (?:stevilko|st\.?|number))? (\d{1,3}|[a-z]+)$/.exec(t);
+  if (st && (/^\d/.test(st[1]!) || Object.hasOwn(STEVILA, st[1]!))) {
+    const n = /^\d/.test(st[1]!) ? Number(st[1]) : STEVILA[st[1]!]!;
     return n >= 1 && n <= 200 ? { vrsta: "klikni_st", st: n } : null;
   }
   const pokazi = /^(?:pokazi na|point to|point at) (?:the )?(.{1,80})$/.exec(t);
@@ -187,4 +206,16 @@ export class LokalniUkazi {
   izvedeno(u: LokalniUkaz): void {
     if (u.vrsta === "drsi" && u.dy) this.prejsnje = { cas: this.zdaj(), smer: Math.sign(u.dy) };
   }
+}
+
+/** Tipke brez posledic za vsebino (premik, zavihki, povecava, iskanje): samo te gredo po hitri glasovni poti. */
+const VARNE_TIPKE = /^(?:Next|Prior|Home|End|Left|Right|Up|Down|ctrl\+(?:Tab|shift\+Tab|[1-9]|Home|End|plus|minus|0|t|l|f)|alt\+(?:Left|Right|Tab))$/;
+/**
+ * Hitra glasovna pot (OpenSky fast voice): okoliski zvok ali napacen prepis ne sme vpisati besedila, zagnati postopka, klikniti,
+ * posneti ali snemati - taki ukazi gredo po obicajni poti pogovora (prepis ponudnika).
+ */
+export function varenZaGlas(u: LokalniUkaz | null): boolean {
+  if (!u) return false;
+  if (u.vrsta === "drsi" || u.vrsta === "stevilke" || u.vrsta === "skrij_stevilke") return true;
+  return u.vrsta === "tipke" && VARNE_TIPKE.test(u.tipke);
 }

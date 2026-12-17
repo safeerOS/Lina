@@ -4,12 +4,12 @@
  */
 import assert from "node:assert/strict";
 import { after, describe, it } from "node:test";
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { writeJson } from "./store.server.ts";
 import type { IzvajalecZaslona } from "./zaslon-naprave.server.ts";
-import { izvediLokalniUkaz, lokalniUkazIzBesedila, zavrziCakajociKlik, type OdvisnostiLokalnih } from "./lokalni-ukazi.server.ts";
+import { izvediLokalniUkaz, lokalniUkazIzBesedila, ukaznaVrstica, zapisUkaza, zavrziCakajociKlik, type OdvisnostiLokalnih } from "./lokalni-ukazi.server.ts";
 import { razberiLokalniUkaz as razberiLokalniUkazIzStreznika } from "./lokalni-ukazi.ts";
 
 const mape: string[] = [];
@@ -30,7 +30,7 @@ const POSTA: Okno = { xid: "300", razred: "Thunderbird", naslov: "Prejeto - Thun
 
 // podKazalcem: okno pod kazalcem (zaporedje = vsako branje naslednje, zadnje ostane); poPremiku: okno pod kazalcem po mousemove;
 // fokusObNaslovu: okno, ki prevzame fokus, ko Lina bere naslov (getwindowname)
-function lazno(o: { okna?: Okno[]; aktivno?: string; poAktivaciji?: string; podKazalcem?: string | string[]; poPremiku?: string; fokusObNaslovu?: string; sklad?: string[]; zaklenjen?: boolean; brezXdotool?: boolean; okolje?: NodeJS.ProcessEnv; poAktivacijiNaslov?: string; xdgPot?: string; drevo?: unknown[]; naslovi?: Record<string, string[]> } = {}) {
+function lazno(o: { okna?: Okno[]; aktivno?: string; poAktivaciji?: string; podKazalcem?: string | string[]; poPremiku?: string; fokusObNaslovu?: string; sklad?: string[]; zaklenjen?: boolean; brezXdotool?: boolean; okolje?: NodeJS.ProcessEnv; poAktivacijiNaslov?: string; xdgPot?: string; drevo?: unknown[]; naslovi?: Record<string, string[]>; brez?: string[]; obZagonu?: Record<string, (okna: Okno[]) => void>; zagon?: string; geometrija?: Record<string, number[]>; poTipkahKazalec?: { x: number; y: number }; skrita?: string[]; brezKazalca?: boolean } = {}) {
   const okna = (o.okna ?? [LINA, UREJ]).map((w) => ({ ...w }));
   const klici: string[][] = [];
   const zagoni: string[][] = [];
@@ -45,6 +45,7 @@ function lazno(o: { okna?: Okno[]; aktivno?: string; poAktivaciji?: string; podK
     if (opc?.vhod !== undefined) vhodi.push(opc.vhod);
     const ok = (s: string) => ({ stdout: Buffer.from(s), stderr: Buffer.alloc(0) });
     const okno = (id?: string) => okna.find((w) => w.xid === id);
+    o.obZagonu?.[ime]?.(okna);
     if (ime === "loginctl") return ok(o.zaklenjen ? "yes\n" : "no\n");
     if (ime === "xdg-user-dir") return ok(`${o.xdgPot ?? `${(o.okolje ?? {}).HOME ?? "/home/x"}/Prenosi`}\n`);
     if (ime === "xdotool") {
@@ -56,6 +57,7 @@ function lazno(o: { okna?: Okno[]; aktivno?: string; poAktivaciji?: string; podK
       if (u === "getwindowname" && o.naslovi?.[args[1]!]?.length) { const n = o.naslovi[args[1]!]!; return ok(n.length > 1 ? n.shift()! : n[0]!); }
       if (u === "getwindowname") return okno(args[1]) ? ok(okno(args[1])!.naslov) : Promise.reject(new Error("BadWindow"));
       if (u === "getwindowpid") return okno(args[1]) ? ok(String(okno(args[1])!.pid)) : Promise.reject(new Error("BadWindow"));
+      if (u === "getmouselocation" && o.brezKazalca) return Promise.reject(new Error("ni kazalca"));
       if (u === "getmouselocation") return ok(`X=${kazalec.x}\nY=${kazalec.y}\nSCREEN=0\nWINDOW=${pod.length > 1 ? pod.shift() : pod[0]}\n`);
       if (u === "mousemove") {
         const [x, y] = args.filter((a) => /^\d+$/.test(a)).map(Number);
@@ -63,12 +65,14 @@ function lazno(o: { okna?: Okno[]; aktivno?: string; poAktivaciji?: string; podK
         pod.splice(0, pod.length, o.poPremiku ?? UREJ.xid);
         return ok("");
       }
+      // poTipkahKazalec: lastnik premakne misko takoj po tipkah (prevzem nadzora med koraki postopka)
+      if (u === "key" && o.poTipkahKazalec) kazalec = o.poTipkahKazalec;
       if (["click", "key", "type"].includes(u!)) return ok("");
       throw new Error(`neznan xdotool ${args.join(" ")}`);
     }
     if (ime === "xprop") {
       if (args[0] === "-root") return ok(`_NET_CLIENT_LIST_STACKING(WINDOW): window id # ${(o.sklad ?? ["0xc8", "0x64"]).join(", ")}\n`);
-      if (args[2] === "_NET_WM_STATE") return ok("_NET_WM_STATE(ATOM) = \n");
+      if (args[2] === "_NET_WM_STATE") return ok(`_NET_WM_STATE(ATOM) = ${o.skrita?.includes(args[1]!) ? "_NET_WM_STATE_HIDDEN" : ""}\n`);
       const w = okno(args[1]);
       return w ? ok(`WM_CLASS(STRING) = "${w.razred.toLowerCase()}", "${w.razred}"\n`) : Promise.reject(new Error("BadWindow"));
     }
@@ -79,23 +83,37 @@ function lazno(o: { okna?: Okno[]; aktivno?: string; poAktivaciji?: string; podK
       if (ukaz === "okno") return ok(JSON.stringify({ ok: true, bus: ":1.42", okno: "12", pid: arg.pid }));
       if (ukaz === "drevo") return ok(JSON.stringify({ ok: true, vozlisca: o.drevo ?? DREVO, prekinjeno: null }));
       if (ukaz === "dejanje") return ok(JSON.stringify({ ok: true, dejanje: "press", element: arg }));
+      if (ukaz === "oznake") return ok(JSON.stringify({ ok: true, pid: 777 }));
       return ok(JSON.stringify({ ok: false, koda: "argumenti", napaka: "?" }));
     }
-    if (ime === "xwininfo") return ok("  Absolute upper-left X:  100\n  Absolute upper-left Y:  100\n  Width: 600\n  Height: 400\n");
+    if (ime === "import") return { stdout: PNG, stderr: Buffer.alloc(0) };
+    if (ime === "ffmpeg") { await writeFile(args.at(-1)!, "webm"); return ok(""); }
+    if (ime === "xwininfo") {
+      // okno Line je privzeto desno od ostalih (ne prekriva jih); geometrija: x, y, sirina, visina
+      const [gx, gy, gw, gh] = o.geometrija?.[args[1]!] ?? (args[1] === LINA.xid ? [800, 0, 300, 300] : [100, 100, 600, 400]);
+      return ok(`  Absolute upper-left X:  ${gx}\n  Absolute upper-left Y:  ${gy}\n  Width: ${gw}\n  Height: ${gh}\n`);
+    }
     throw new Error(`neznan program ${program}`);
   };
   const odv: OdvisnostiLokalnih = {
     izvedi,
-    najdi: (ime) => (ime === "xdotool" && o.brezXdotool ? null : `/usr/bin/${ime}`),
+    najdi: (ime) => ((ime === "xdotool" && o.brezXdotool) || o.brez?.includes(ime) ? null : `/usr/bin/${ime}`),
     okolje: o.okolje ?? { DISPLAY: ":168", HOME: "/home/x", PATH: "/usr/bin" },
     windows: false,
     zazeni: async (p, a) => { zagoni.push([path.basename(p), ...a]); return true; },
-    zagonProcesa: async () => "123456",
+    zagonProcesa: async () => o.zagon ?? "123456",
     skripta: "/lazno/lina-atspi.py",
+    odlozisce: async (p, a, png) => { odlozisce.push({ args: [path.basename(p), ...a], png }); return true; },
+    ubij: (pid) => { ubiti.push(pid); },
+    pocakaj: async () => undefined,
   };
+  const odlozisce: Array<{ args: string[]; png: Buffer }> = [];
+  const ubiti: number[] = [];
   const xd = () => klici.filter((k) => k[0] === "xdotool").map((k) => k.slice(1).join(" "));
-  return { odv, klici, zagoni, xd, pomocnik, vhodi };
+  return { odv, klici, zagoni, xd, pomocnik, vhodi, odlozisce, ubiti };
 }
+
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("lazno")]);
 
 // okno je na (100,100) velikosti 600x400 (xwininfo v laznem)
 const DREVO = [
@@ -499,6 +517,328 @@ describe("pogovor: lokalni ukaz gre mimo modela", () => {
       assert.deepEqual(najdeno, []);
     } finally {
       for (const k of imena) if (staro[k] === undefined) delete process.env[k]; else process.env[k] = staro[k];
+    }
+  });
+});
+
+describe("oznake na zaslonu (OpenSky label, show/hide numbers)", () => {
+  it("oznaka: besedilo ob kazalcu za 7 s prek pomocnika »oznake«", async () => {
+    const r = await koren();
+    const l = lazno({ podKazalcem: UREJ.xid });
+    const izid = await izvediLokalniUkaz(r, { vrsta: "oznaka", besedilo: "Poglej tukaj" }, l.odv);
+    assert.equal(izid.ok, true, JSON.stringify(izid));
+    const p = l.pomocnik.find((x) => x.ukaz === "oznake");
+    assert.deepEqual(p?.arg.oznake, [{ x: 514, y: 414, besedilo: "Poglej tukaj" }]);
+    assert.equal(p?.arg.sekund, 7);
+  });
+
+  it("stevilke: na zaslonu samo stevilke (ne imena) znotraj okna; »skrij številke« ustavi isti proces in porabi seznam", async () => {
+    const r = await koren();
+    const l = lazno();
+    const s = await izvediLokalniUkaz(r, { vrsta: "stevilke" }, l.odv);
+    assert.equal(s.ok, true, JSON.stringify(s));
+    const p = l.pomocnik.find((x) => x.ukaz === "oznake")!;
+    assert.deepEqual(p.arg.oznake, [{ x: 310, y: 194, besedilo: "1" }, { x: 500, y: 194, besedilo: "2" }], "element zunaj okna (Skrito) nima oznake");
+    assert.equal(p.arg.sekund, 20);
+    const h = await izvediLokalniUkaz(r, { vrsta: "skrij_stevilke" }, l.odv);
+    assert.equal(h.ok, true);
+    assert.deepEqual(l.ubiti, [777]);
+    const k = await izvediLokalniUkaz(r, { vrsta: "klikni_st", st: 1 }, l.odv);
+    assert.match(k.ok ? "" : k.napaka, /Najprej recite/);
+  });
+
+  it("PID oznak z drugim casom zagona (ponovno uporabljen PID) se ne ustavi", async () => {
+    const r = await koren();
+    const a = lazno();
+    await izvediLokalniUkaz(r, { vrsta: "stevilke" }, a.odv);
+    const b = lazno({ zagon: "999" });
+    await izvediLokalniUkaz(r, { vrsta: "skrij_stevilke" }, b.odv);
+    assert.deepEqual(b.ubiti, []);
+  });
+});
+
+describe("posnetek v odlozisce (OpenSky screenshot)", () => {
+  it("samo okno pod Lino (import -window), slika gre xclip po standardnem vhodu, nic na disk", async () => {
+    const r = await koren();
+    const l = lazno();
+    const izid = await izvediLokalniUkaz(r, { vrsta: "posnetek" }, l.odv);
+    assert.equal(izid.ok, true, JSON.stringify(izid));
+    assert.ok(l.klici.some((k) => k.join(" ") === "import -silent -window 200 png:-"), JSON.stringify(l.klici));
+    assert.deepEqual(l.odlozisce.map((x) => x.args), [["xclip", "-selection", "clipboard", "-t", "image/png", "-i"]]);
+    assert.ok(l.odlozisce[0]!.png.equals(PNG));
+    assert.deepEqual((await readdir(r)).filter((f) => /png|posnet/i.test(f)), []);
+  });
+
+  it("zasebno okno pod Lino ali manjkajoc xclip: ni posnetka", async () => {
+    const r = await koren();
+    const z = lazno({ okna: [LINA, POSTA], sklad: ["0x12c", "0x64"] });
+    assert.match((await izvediLokalniUkaz(r, { vrsta: "posnetek" }, z.odv)).ok ? "" : "zasebno", /zasebno/);
+    const m = lazno({ brez: ["xclip"] });
+    const izid = await izvediLokalniUkaz(r, { vrsta: "posnetek" }, m.odv);
+    assert.match(izid.ok ? "" : izid.napaka, /sudo apt install xclip/);
+    for (const l of [z, m]) assert.ok(!l.klici.some((k) => k[0] === "import") && !l.odlozisce.length);
+  });
+
+  it("okno med posnetkom postane zasebno (zavihek): slika ne gre v odlozisce", async () => {
+    const r = await koren();
+    const l = lazno({ obZagonu: { import: (okna) => { okna.find((w) => w.xid === UREJ.xid)!.naslov = "Gmail - Prejeto"; } } });
+    const izid = await izvediLokalniUkaz(r, { vrsta: "posnetek" }, l.odv);
+    assert.equal(izid.ok, false);
+    assert.equal(l.odlozisce.length, 0);
+  });
+});
+
+describe("prekrito okno: posnetek in snemanje zajameta slikovne pike zaslona", () => {
+  it("okno Line (ali drugo) nad ciljem seka pravokotnik: ni posnetka in ni snemanja", async () => {
+    const r = await koren();
+    const l = lazno({ geometrija: { [LINA.xid]: [500, 300, 400, 300] } });
+    const p = await izvediLokalniUkaz(r, { vrsta: "posnetek" }, l.odv);
+    assert.match(p.ok ? "" : p.napaka, /prekrito/);
+    const s = await izvediLokalniUkaz(r, { vrsta: "potrdi_snemanje", sekund: 2, okno: { xid: UREJ.xid, pid: UREJ.pid, zagon: "123456" } }, l.odv);
+    assert.match(s.ok ? "" : s.napaka, /prekrito/);
+    assert.ok(!l.klici.some((k) => k[0] === "import" || k[0] === "ffmpeg") && !l.odlozisce.length);
+  });
+
+  it("okno se med posnetkom prekrije: slika ne gre v odlozisce", async () => {
+    const r = await koren();
+    const geometrija: Record<string, number[]> = {};
+    const l = lazno({ geometrija, obZagonu: { import: () => { geometrija[LINA.xid] = [150, 150, 100, 100]; } } });
+    assert.equal((await izvediLokalniUkaz(r, { vrsta: "posnetek" }, l.odv)).ok, false);
+    assert.equal(l.odlozisce.length, 0);
+  });
+});
+
+describe("snemanje zaslona (OpenSky record 1-15 s)", () => {
+  it("»snemaj 5« samo vprasa; po »da« posname pravokotnik okna v datoteko 0600 v Linini mapi", async () => {
+    const r = await koren();
+    const l = lazno();
+    const v = await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "snemaj 5")!, l.odv);
+    assert.match(v.ok ? v.rezultat : JSON.stringify(v), /Posnamem 5 s okna .*zapiski\.txt.*»da«/);
+    assert.ok(!l.klici.some((k) => k[0] === "ffmpeg"), "brez »da« ni snemanja");
+    const da = lokalniUkazIzBesedila(r, "da", v.ok ? v.rezultat : "")!;
+    assert.equal(da.vrsta, "potrdi_snemanje");
+    const izid = await izvediLokalniUkaz(r, da, l.odv);
+    assert.equal(izid.ok, true, JSON.stringify(izid));
+    const ff = l.klici.find((k) => k[0] === "ffmpeg")!.join(" ");
+    assert.match(ff, /-f x11grab .*-video_size 600x400 -i :168\+100,100 -t 5 -an /);
+    const pot = ff.split(" ").at(-1)!;
+    assert.equal(path.dirname(pot), path.join(r, "posnetki-zaslona"));
+    assert.equal((await stat(pot)).mode & 0o777, 0o600);
+  });
+
+  it("izvrsitelj zavrne vec kot 15 s (postopek in ukazna vrstica gresta mimo razclenjevalnika)", async () => {
+    const r = await koren();
+    const l = lazno();
+    const izid = await izvediLokalniUkaz(r, { vrsta: "potrdi_snemanje", sekund: 16, okno: { xid: UREJ.xid, pid: UREJ.pid, zagon: "123456" } }, l.odv);
+    assert.equal(izid.ok, false);
+    assert.equal((await izvediLokalniUkaz(r, { vrsta: "snemaj", sekund: 0 }, l.odv)).ok, false);
+    assert.ok(!l.klici.some((k) => k[0] === "ffmpeg"));
+  });
+
+  it("okno se med vprasanjem in »da« zamenja: ni snemanja", async () => {
+    const r = await koren();
+    const l = lazno();
+    const v = await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "snemaj 3")!, l.odv);
+    const da = lokalniUkazIzBesedila(r, "da", v.ok ? v.rezultat : "")!;
+    const DRUGO = { xid: "400", razred: "Xed", naslov: "drugo.txt", pid: 40 };
+    const b = lazno({ okna: [LINA, DRUGO], sklad: ["0x190", "0x64"] });
+    const izid = await izvediLokalniUkaz(r, da, b.odv);
+    assert.match(izid.ok ? "" : izid.napaka, /zamenjalo/);
+    assert.ok(!b.klici.some((k) => k[0] === "ffmpeg"));
+  });
+
+  it("okno med snemanjem postane zasebno: datoteka je izbrisana", async () => {
+    const r = await koren();
+    const l = lazno({ obZagonu: { ffmpeg: (okna) => { okna.find((w) => w.xid === UREJ.xid)!.naslov = "Signal"; } } });
+    const izid = await izvediLokalniUkaz(r, { vrsta: "potrdi_snemanje", sekund: 2, okno: { xid: UREJ.xid, pid: UREJ.pid, zagon: "123456" } }, l.odv);
+    assert.equal(izid.ok, false, JSON.stringify(izid));
+    assert.deepEqual(await readdir(path.join(r, "posnetki-zaslona")), []);
+  });
+});
+
+describe("snemanje: okno se med snemanjem premakne ali pomanjsa", () => {
+  const OKNO = { xid: UREJ.xid, pid: UREJ.pid, zagon: "123456" };
+  it("premaknjeno okno (drug pravokotnik): datoteka izbrisana", async () => {
+    const r = await koren();
+    const geometrija: Record<string, number[]> = {};
+    const l = lazno({ geometrija, obZagonu: { ffmpeg: () => { geometrija[UREJ.xid] = [140, 100, 600, 400]; } } });
+    const izid = await izvediLokalniUkaz(r, { vrsta: "potrdi_snemanje", sekund: 2, okno: OKNO }, l.odv);
+    assert.match(izid.ok ? "" : izid.napaka, /premaknilo/);
+    assert.deepEqual(await readdir(path.join(r, "posnetki-zaslona")), []);
+  });
+
+  it("pomanjsano okno po snemanju: datoteka izbrisana", async () => {
+    const r = await koren();
+    const skrita: string[] = [];
+    const l = lazno({ skrita, obZagonu: { ffmpeg: () => { skrita.push(UREJ.xid); } } });
+    const izid = await izvediLokalniUkaz(r, { vrsta: "potrdi_snemanje", sekund: 2, okno: OKNO }, l.odv);
+    assert.equal(izid.ok, false, JSON.stringify(izid));
+    assert.deepEqual(await readdir(path.join(r, "posnetki-zaslona")), []);
+  });
+
+  it("obstojeca mapa posnetkov z 0755 se zapre na 0700", async () => {
+    const r = await koren();
+    await mkdir(path.join(r, "posnetki-zaslona"), { mode: 0o755 });
+    const { chmod } = await import("node:fs/promises");
+    await chmod(path.join(r, "posnetki-zaslona"), 0o755);
+    const l = lazno();
+    assert.equal((await izvediLokalniUkaz(r, { vrsta: "potrdi_snemanje", sekund: 2, okno: OKNO }, l.odv)).ok, true);
+    assert.equal((await stat(path.join(r, "posnetki-zaslona"))).mode & 0o777, 0o700);
+  });
+});
+
+describe("postopki (OpenSky workflows)", () => {
+  it("shrani, seznam, zaženi z vrednostjo (vpis po standardnem vhodu), izbriši", async () => {
+    const r = await koren();
+    const l = lazno();
+    const u = (s: string) => izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, s)!, l.odv);
+    const s = await u("shrani postopek Iskanje besedila: najdi na strani; čakaj; vpiši: {{iskano}}");
+    assert.equal(s.ok, true, JSON.stringify(s));
+    assert.equal((await stat(path.join(r, "postopki.json"))).mode & 0o777, 0o600);
+    assert.match((await u("seznam postopkov")).ok ? "iskanje-besedila" : "", /iskanje-besedila/);
+    const z = await u("zaženi postopek iskanje besedila z Vozovnice za trajekt");
+    assert.equal(z.ok, true, JSON.stringify(z));
+    assert.ok(l.xd().includes("key --clearmodifiers ctrl+f"), l.xd().join(" | "));
+    assert.deepEqual(l.vhodi, ["Vozovnice za trajekt"]);
+    assert.ok(!JSON.stringify(z).includes("Vozovnice"), "vrednost ni v odgovoru");
+    assert.equal((await u("izbriši postopek iskanje-besedila")).ok, true);
+    assert.equal((await u("zaženi postopek iskanje-besedila z x")).ok, false);
+  });
+
+  it("vpis z besedilom, klik po stevilki in snemanje se ne shranijo; napaka ne ponovi besedila", async () => {
+    const r = await koren();
+    const l = lazno();
+    const u = (s: string) => izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, s)!, l.odv);
+    const g = await u("shrani postopek prijava: vpiši: SkrivnoGeslo123; pritisni enter");
+    assert.equal(g.ok, false);
+    assert.ok(!JSON.stringify(g).includes("SkrivnoGeslo123"));
+    assert.equal((await u("shrani postopek a: klikni 2")).ok, false);
+    assert.equal((await u("shrani postopek b: snemaj 5")).ok, false);
+    assert.equal((await u("shrani postopek c: zaženi postopek a")).ok, false);
+    assert.equal((await u("shrani postopek d: pomakni dol; to ni ukaz")).ok, false);
+    await assert.rejects(readFile(path.join(r, "postopki.json")));
+  });
+
+  it("datoteka je meja zaupanja: rocno dodan vpis z besedilom se ob zagonu ne izvede", async () => {
+    const r = await koren();
+    await writeJson(r, "postopki.json", { vdor: ["vpiši: rm -rf ~", "pritisni enter"] });
+    const l = lazno();
+    const z = await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "zaženi postopek vdor")!, l.odv);
+    assert.equal(z.ok, false);
+    assert.ok(!l.xd().some((a) => /^(key|type) /.test(a)), l.xd().join(" | "));
+  });
+
+  it("vsak korak gre skozi vrata: izklopljeno upravljanje ustavi prvi korak", async () => {
+    const r = await koren();
+    const l = lazno();
+    await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "shrani postopek x: nov zavihek; pomakni dol")!, l.odv);
+    await writeJson(r, "upravljanje-zaslona.json", { vklopljen: false });
+    const z = await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "zaženi postopek x")!, l.odv);
+    assert.match(z.ok ? "" : z.napaka, /koraku 1\/2.*ne sme upravljati/s);
+    assert.ok(!l.xd().some((a) => /^(key|click|windowactivate) /.test(a)), l.xd().join(" | "));
+  });
+
+  it("»počakaj na X« veze okno; naslednji korak samo v istem oknu", async () => {
+    const r = await koren();
+    const l = lazno();
+    await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, 'shrani postopek s ["počakaj na Shrani", "pritisni enter"]')!, l.odv);
+    const z = await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "zaženi postopek s")!, l.odv);
+    assert.equal(z.ok, true, JSON.stringify(z));
+    assert.ok(l.xd().includes("key --clearmodifiers Return"));
+    // okno pod Lino se po »počakaj na« zamenja: brez tipk
+    const DRUGO = { xid: "400", razred: "Xed", naslov: "drugo.txt", pid: 40 };
+    let n = 0;
+    const m = lazno({ okna: [LINA, UREJ, DRUGO], sklad: ["0xc8", "0x64"], obZagonu: { python3: () => { n++; } } });
+    const pred = m.odv.izvedi!;
+    m.odv.izvedi = async (p, a, o) => (n > 0 && path.basename(p) === "xprop" && a[0] === "-root" ? { stdout: Buffer.from("_NET_CLIENT_LIST_STACKING(WINDOW): window id # 0x190, 0x64\n"), stderr: Buffer.alloc(0) } : pred(p, a, o));
+    const z2 = await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "zaženi postopek s")!, m.odv);
+    assert.match(z2.ok ? "" : z2.napaka, /zamenjalo/);
+    assert.ok(!m.xd().some((a) => /^key /.test(a)), m.xd().join(" | "));
+  });
+
+  it("»zaženi postopek izdaje« brez shranjenega postopka in brez vrednosti je pogovor (gre modelu); z vrednostjo ostane lokalno", async () => {
+    const r = await koren();
+    assert.equal(lokalniUkazIzBesedila(r, "Zaženi postopek izdaje."), null);
+    assert.equal(lokalniUkazIzBesedila(r, "izbriši postopek starih računov"), null);
+    assert.equal(lokalniUkazIzBesedila(r, "shrani postopek prodaje v CRM"), null);
+    assert.equal(lokalniUkazIzBesedila(r, "zaženi postopek prijava z SkrivnoGeslo123")?.vrsta, "postopek", "vrednost ne gre modelu");
+    assert.equal(lokalniUkazIzBesedila(r, "shrani postopek p: vpiši: SkrivnoGeslo123")?.vrsta, "postopek");
+  });
+
+  it("premik miske med koraki (prevzem nadzora) ustavi postopek", async () => {
+    const r = await koren();
+    const a = lazno({ podKazalcem: UREJ.xid });
+    await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "shrani postopek dol: nov zavihek; pomakni dol")!, a.odv);
+    const mirno = await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "zaženi postopek dol")!, a.odv);
+    assert.equal(mirno.ok, true, JSON.stringify(mirno));
+    const b = lazno({ podKazalcem: UREJ.xid, poTipkahKazalec: { x: 530, y: 400 } });
+    const z = await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "zaženi postopek dol")!, b.odv);
+    assert.match(z.ok ? "" : z.napaka, /koraku 2\/2.*miško/s);
+    assert.ok(!b.xd().some((x) => x.startsWith("click")), b.xd().join(" | "));
+  });
+
+  it("polozaja kazalca ni mogoce prebrati: postopek se ne izvede (zaprto)", async () => {
+    const r = await koren();
+    await writeJson(r, "postopki.json", { z: ["nov zavihek"] });
+    const l = lazno({ brezKazalca: true });
+    const z = await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "zaženi postopek z")!, l.odv);
+    assert.match(z.ok ? "" : z.napaka, /kazalca/);
+    assert.ok(!l.xd().some((a) => /^(key|windowactivate) /.test(a)), l.xd().join(" | "));
+  });
+
+  it("zgodovina: vrednost postopka in vpisano besedilo se ne zapiseta", () => {
+    const u = razberiLokalniUkazIzStreznika("zaženi postopek iskanje z SkrivnoGeslo123")!;
+    assert.equal(zapisUkaza(u, "zaženi postopek iskanje z SkrivnoGeslo123"), "zaženi postopek iskanje z (15 znakov)");
+    const s = razberiLokalniUkazIzStreznika("shrani postopek p: vpiši: SkrivnoGeslo123")!;
+    assert.ok(!zapisUkaza(s, "x").includes("SkrivnoGeslo123"));
+  });
+});
+
+describe("ukazna vrstica (OpenSky opensky-cli)", () => {
+  it("en ukaz iz argumentov; neznano = 2 (brez modela); klik po stevilki in snemanje = 1 brez dejanja", async () => {
+    const r = await koren();
+    const l = lazno({ podKazalcem: UREJ.xid });
+    const izpis: string[] = [], napake: string[] = [];
+    const o = { dir: r, odv: l.odv, izpis: (s: string) => izpis.push(s), napake: (s: string) => napake.push(s) };
+    assert.equal(await ukaznaVrstica(["pomakni", "dol"], o), 0);
+    assert.match(izpis.join(), /Pomaknila sem dol/);
+    assert.equal(await ukaznaVrstica(["napiši mi pesem"], o), 2);
+    await izvediLokalniUkaz(r, { vrsta: "stevilke" }, l.odv);
+    assert.equal(await ukaznaVrstica([], { ...o, vrstice: ["klikni 1", "da", "snemaj 3"] }), 2, "»da« ni lokalni ukaz");
+    assert.ok(!l.pomocnik.some((p) => p.ukaz === "dejanje") && !l.klici.some((k) => k[0] === "ffmpeg"));
+    assert.equal(await ukaznaVrstica([], { ...o, vrstice: ["snemaj 3"] }), 1);
+  });
+});
+
+describe("hitri glas (OpenSky fast voice)", () => {
+  it("lokalni prepis RSDO je lokalni ukaz: govor ne gre ponudniku, besedilo gre v pogovor", async () => {
+    const { setupOwner } = await import("./auth.server.ts");
+    const { saveBrain } = await import("./keys.server.ts");
+    const { prepisiZvok } = await import("./glas-pogovor.server.ts");
+    const r = await koren();
+    const token = await setupOwner("geslo-test-lokalni-1234", r);
+    await saveBrain({ provider: "gemini", model: "gemini-3-pro", key: "AIzaIzmisljenKljucGeminiLok1" }, token, r);
+    // neposredno v datoteko (kot dodatki-telefon.test.ts): savePravila bi ob vklopu dodatka sprozil pravi motor RSDO
+    await writeFile(path.join(r, "pravila.json"), JSON.stringify({ dodatki: { slovenski: true } }));
+    const prej = globalThis.fetch;
+    let klicev = 0;
+    globalThis.fetch = (async () => { klicev++; return new Response("{}", { status: 500 }); }) as typeof fetch;
+    try {
+      const rsdo = (besedilo: string) => ({ izvajalec: async () => ({ koda: 0, izhod: "" }), ciscenje: false, streznik: { pripravljen: () => true, prepisi: async () => besedilo } });
+      const izid = await prepisiZvok("A".repeat(400), "audio/webm", token, r, rsdo("Pomakni dol."));
+      assert.deepEqual(izid, { ok: true, besedilo: "Pomakni dol.", pot: "rsdo-ukaz" });
+      assert.equal(klicev, 0);
+      assert.equal((await prepisiZvok("A".repeat(400), "audio/webm", token, r, rsdo("pojdi na naslednji zavihek")) as { pot?: string }).pot, "rsdo-ukaz");
+      assert.equal(klicev, 0);
+      // navaden govor in nevarni ukazi (vpis, postopek, klik, posnetek, snemanje, zapri zavihek) gredo naprej k ponudniku
+      for (const b of ["kakšno bo vreme jutri", "zaženi postopek prijava z geslo", "naredi posnetek", "klikni", "klikni tri", "snemaj 5", "zapri zavihek", "pritisni enter"]) {
+        const pred = klicev;
+        const iz = await prepisiZvok("A".repeat(400), "audio/webm", token, r, rsdo(b));
+        assert.notEqual((iz as { pot?: string }).pot, "rsdo-ukaz", b);
+        assert.ok(klicev > pred, `${b}: pot ponudnika`);
+      }
+    } finally {
+      globalThis.fetch = prej;
     }
   });
 });

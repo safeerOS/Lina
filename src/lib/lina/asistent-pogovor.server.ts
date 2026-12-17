@@ -1126,21 +1126,22 @@ async function asistentPogovorNotranji(
   }
   // OpenSky: lokalni ukaz lastnika (pomakni dol, nov zavihek, vpiši ...) brez modela, skozi vrata upravljanja racunalnika
   {
-    const { lokalniUkazIzBesedila, izvediLokalniUkaz } = await import("./lokalni-ukazi.server.ts");
+    const { lokalniUkazIzBesedila, izvediLokalniUkaz, zapisUkaza } = await import("./lokalni-ukazi.server.ts");
     const lokalni = lokalniUkazIzBesedila(root, novo, zadnjiLinin);
     if (lokalni) {
       const iz = await izvediLokalniUkaz(root, lokalni);
+      // vpisano besedilo in vrednost postopka (lahko geslo) se ne shranita v zgodovino ali spomin
+      const zapis = zapisUkaza(lokalni, celo);
       if (iz.izVirov) {
         // besedilo tujega okna (imena elementov) je podatek: v zgodovini z oznako izVirov, v spomin samo kratek zapis
         const nova = await dodajVPogovor(root, [
-          { vloga: "lastnik" as const, besedilo: celo, cas: new Date().toISOString() },
+          { vloga: "lastnik" as const, besedilo: zapis, cas: new Date().toISOString() },
           { vloga: "lina" as const, besedilo: iz.ok ? iz.rezultat : iz.napaka, cas: new Date().toISOString(), izVirov: true as const },
         ]);
-        await zapisiIzmenjavo(root, novo, "Lokalni ukaz v oknu računalnika.");
+        await zapisiIzmenjavo(root, zapis === celo ? novo : zapis, "Lokalni ukaz v oknu računalnika.");
         return { ok: true as const, sporocilo: "", zgodovina: nova };
       }
-      // vpisano besedilo (lahko geslo) se ne shrani v zgodovino ali spomin
-      return zakljuci(iz.ok ? iz.rezultat : iz.napaka, lokalni.vrsta === "vpisi" ? `vpiši: (${lokalni.besedilo.length} znakov)` : celo);
+      return zakljuci(iz.ok ? iz.rezultat : iz.napaka, zapis);
     }
   }
   // Navodilo za dostavo (paket-klepet.server.ts): samo iz lastnikovega besedila, pred koledarjem in modelom; shrani sele po »da«.
