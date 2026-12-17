@@ -56,7 +56,7 @@ export function SvetovalecIzbira() {
           {stanje.izbrani.length > 1 && stanje.izbrani.includes(a) ? (
             <select
               aria-label={`${IMENA[a]}: ${t2("svetovalecVloga")}`}
-              className="min-h-9 rounded border px-2 text-sm"
+              className="min-h-11 rounded border px-2 text-sm"
               value={stanje.vloge[a] ?? ""}
               onChange={(e) => void shrani({ vloge: { [a]: e.target.value } }).catch(() => undefined)}
             >
