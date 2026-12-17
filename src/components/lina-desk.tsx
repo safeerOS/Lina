@@ -3365,7 +3365,7 @@ function DodatkiPanel({ pravila, busy, onChange, onSave, onError }: { pravila: P
             </label>
             {/* revizija dodatkov 17. 12.: zagnan dodatek mora biti uporaben, zato povezava na njegov lokalni vmesnik */}
             {stanja[kljuc] === "deluje" && NASLOV_DODATKA[kljuc] ? (
-              <a className="ml-8 inline-flex min-h-9 items-center text-sm underline" href={NASLOV_DODATKA[kljuc]} target="_blank" rel="noopener noreferrer">
+              <a className="ml-8 inline-flex min-h-11 items-center text-sm underline" href={NASLOV_DODATKA[kljuc]} target="_blank" rel="noopener noreferrer">
                 {t("uiDodatekOdpri")} {oznaka.split(" (")[0]}
               </a>
             ) : null}

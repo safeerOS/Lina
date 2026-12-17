@@ -4,6 +4,7 @@
  * orkestratorja z vgrajenimi orodji (raziskovanje kode, Gradle CLI gradnja, preizkusi, popravki)
  * ali predlagati pomočnika (dodeli_pomocniku), ne da bi bil Claude Code potreben ali nameščen.
  */
+import { besediloZPrograni } from "./asistent.server.ts";
 import { createHash } from "node:crypto";
 import type { Izvajalec, Naloga, Dogodek } from "./asistent.server.ts";
 import type { Dokaz } from "./kanal-claude.ts";
@@ -15,6 +16,8 @@ import { odgovoriNaVprasanje, stanjeVprasanjZaRoot } from "./vprasanja-agentov.s
 export type MoznostiIzvajalcaOrkestrator = {
   root?: string;
   odmikPoizvedovanjaMs?: number;
+  /** Imena nameščenih cli-anything-* (preizkus); privzeto samo, ko je dodatek Programi vklopljen. */
+  programi?: () => Promise<string[]>;
 };
 
 /** Zaporedna branja brez veljavnega zapisa (pri 350 ms približno 7 s), preden spremljanje odneha. */
@@ -61,10 +64,13 @@ export class IzvajalecOrkestrator implements Izvajalec {
   private readonly root: string;
   private readonly intervalMs: number;
   private readonly aktivne = new Map<string, AktivnaNalogaOrkestratorja>();
+  private readonly programi: () => Promise<string[]>;
 
   constructor(moznosti: MoznostiIzvajalcaOrkestrator = {}) {
     this.root = resolveDataDir(moznosti.root);
     this.intervalMs = moznosti.odmikPoizvedovanjaMs ?? 350;
+    const root = this.root;
+    this.programi = moznosti.programi ?? (async () => (await import("./programi-dodatek.server.ts")).programiZaModel(async () => (await import("./pravila.server.ts")).loadPravila(root)));
   }
 
   async razpolozljiv(): Promise<boolean> {
@@ -86,9 +92,15 @@ export class IzvajalecOrkestrator implements Izvajalec {
     const zagon = await import("./hiter-zagon-orkestratorja.server.ts").then((m) => m.pripraviHitriZagon(this.root, naloga.besedilo)).catch(() => null);
     // delavec mora vedeti, katero mapo sodnik meri (enako kot pri zagonu iz pogovora)
     const cilj = zagon?.delovnaMapa ? `${naloga.besedilo}\n\n[Pripravljena delovna mapa: ${zagon.delovnaMapa}]` : naloga.besedilo;
+    // dodatek Programi: pripis gre nalogi (cilj projekta je omejen na 240 znakov); program zažene orodje kernel_ukaz, dejanje potrdi lastnik
+    const programi = await this.programi().catch(() => [] as string[]);
+    const zProgrami = (c: string) => {
+      const z = programi.length ? `${besediloZPrograni(c, programi)}\n[Program zaženi z orodjem kernel_ukaz, npr. ["cli-anything-${programi[0]}", "--json", ...].]` : c;
+      return z.length <= 4000 ? z : c; // meja cilja orkestratorja (NAJVEC_ZNAKOV_CILJA): naloga brez pripisa je boljša od zavrnjene
+    };
     const projekt = await pr.odpriProjekt(this.root, cilj, { delovnaMapa: zagon?.delovnaMapa ?? null, potrdiTakoj: true });
     const { naloga: s } = await pr.pripniNalogo(this.root, projekt.id, (ciljNaloge, projektId) =>
-      o.nova({ cilj: ciljNaloge, tip: "programiranje", enojnaPotrditev: true, projekt: projektId, brezStropa: true, izvor: { naprava: naloga.posiljatelj, zahteva: naloga.id } }),
+      o.nova({ cilj: zProgrami(ciljNaloge), tip: "programiranje", enojnaPotrditev: true, projekt: projektId, brezStropa: true, izvor: { naprava: naloga.posiljatelj, zahteva: naloga.id } }),
     ).catch(async (e) => {
       // naloga se ni ustvarila (npr. polna vrsta): projekt ne sme ostati odprt brez delavca
       await pr.oznacNiNarejeno(this.root, projekt.id, "napaka").catch(() => undefined);
