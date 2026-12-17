@@ -4,6 +4,7 @@
  * Najdba ni napaka orodja: zapis je uspel, opomba gre modelu, da jo popravi.
  */
 import { execFile } from "node:child_process";
+import { jeWindows } from "./platforma.server.ts";
 
 const ROK_MS = 5_000;
 
@@ -213,7 +214,7 @@ for v, b in sorted(set(najdbe))[:10]:
 `;
 
 /** Opomba k izidu zapisa; prazno, ce ni najdb. Brez Pythona to pove, ker »brez opombe« ne sme pomeniti »preverjeno«. */
-export function preveriPython(pot: string, program = process.platform === "win32" ? "python" : "python3"): Promise<string> {
+export function preveriPython(pot: string, program = jeWindows() ? "python" : "python3"): Promise<string> {
   return new Promise((r) => {
     execFile(program, ["-I", "-c", SKRIPTA, pot], { env: { PATH: process.env.PATH ?? "/usr/bin:/bin", ...(process.env.SYSTEMROOT ? { SYSTEMROOT: process.env.SYSTEMROOT } : {}) }, timeout: ROK_MS, maxBuffer: 64 * 1024, windowsHide: true }, (napaka, izpis) => {
       if (napaka) return r(" Python preverba ni bila izvedena.");
