@@ -28,6 +28,9 @@ const ZAGON_LINE = (() => { const st = readFileSync(`/proc/${process.pid}/stat`,
 
 function lazno(o: { prezgodajKonec?: boolean; pripravljen?: boolean } = {}) {
   const zagoni: { program: string; args: string[]; env: NodeJS.ProcessEnv }[] = [];
+  /** Upravljalnik oken (zadnji zagon na Lininem zaslonu), loceno od X streznika. */
+  const upravljalniki: ((typeof zagoni)[number] & { poStrezniku: boolean })[] = [];
+  let upravljalnikUstavljen = 0;
   const xauth: { auth: string; stevilka: number; piskotek: string }[] = [];
   let ustavljen = 0;
   const odv: OdvisnostiZaslona = {
@@ -35,6 +38,10 @@ function lazno(o: { prezgodajKonec?: boolean; pripravljen?: boolean } = {}) {
     najdi: (ime) => `/usr/bin/${ime}`,
     xauth: async (auth, stevilka, piskotek) => void xauth.push({ auth, stevilka, piskotek }),
     zazeni: (program, args, env) => {
+      if (/\/(metacity|marco)$/.test(program)) {
+        upravljalniki.push({ program, args, env, poStrezniku: zagoni.length > 0 });
+        return { pid: 4343, ustavi: () => void upravljalnikUstavljen++, konec: new Promise<void>(() => {}) };
+      }
       zagoni.push({ program, args, env });
       return { pid: 4242, ustavi: () => void ustavljen++, konec: o.prezgodajKonec ? Promise.resolve() : new Promise<void>(() => {}) };
     },
@@ -42,7 +49,7 @@ function lazno(o: { prezgodajKonec?: boolean; pripravljen?: boolean } = {}) {
     vodilo: async () => null, // brez pravega dbus-daemon v enotskih preizkusih
     okolje: { DISPLAY: ":0", XAUTHORITY: "/dom/.Xauthority", HOME: "/dom", SKRIVNI_KLJUC: "x", PATH: "/usr/bin" },
   };
-  return { odv, zagoni, xauth, ustavljen: () => ustavljen };
+  return { odv, zagoni, upravljalniki, xauth, ustavljen: () => ustavljen, upravljalnikUstavljen: () => upravljalnikUstavljen };
 }
 
 describe("argumentiZaslona", () => {
@@ -258,7 +265,7 @@ describe("ECC 16. 12.: dirke, pripravljenost, piskotek, ostanki, okolje", () => 
     const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
     const l = lazno();
     let konec!: () => void;
-    l.odv.zazeni = (program, args, env) => (l.zagoni.push({ program, args, env }), { pid: 4242, ustavi: () => {}, konec: new Promise<void>((r) => (konec = r)) });
+    l.odv.zazeni = (program, args, env) => (l.zagoni.push({ program, args, env }), { pid: 4242, ustavi: () => {}, konec: new Promise<void>((r) => (konec ??= r)) }); // prvi = X streznik
     await vklopiZaslon(root, "ogled", l.odv);
     assert.ok(okoljeLininegaZaslona());
     konec();
@@ -778,5 +785,44 @@ describe("F2: nacini upravljanja (vodenje, dry-run, ozadje)", () => {
     const v = await ime(t, "vklopi_linin_zaslon").izvedi(DEJANJA.vklopi_linin_zaslon!, k(true));
     assert.equal("ok" in v && v.ok, true, "vklop zaslona ni blokiran z nacinom ozadje");
     assert.equal(l.zagoni.length, 1);
+  });
+});
+
+describe("upravljalnik oken na Lininem zaslonu", () => {
+  it("po vklopu tece na zaslonu Line, z njenim piskotkom in brez uporabnikovega okolja", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-wm-"));
+    const l = lazno();
+    assert.equal((await vklopiZaslon(root, "ozadje", l.odv)).ok, true);
+    const wm = l.upravljalniki;
+    assert.deepEqual(wm.map((z) => z.program), ["/usr/bin/metacity"]);
+    assert.deepEqual(wm[0]!.env, {
+      HOME: path.join(root, "linin-zaslon-run"), PATH: "/usr/bin:/bin", LANG: "C.UTF-8", DISPLAY: ":48", XAUTHORITY: path.join(root, "linin-zaslon.auth"),
+      GSETTINGS_BACKEND: "memory", DBUS_SESSION_BUS_ADDRESS: "disabled:",
+    });
+    assert.equal(wm[0]!.poStrezniku, true, "sele po X strezniku");
+    ustaviZaslon();
+    assert.equal(l.upravljalnikUstavljen(), 1, "ustavitev zaslona ustavi tudi upravljalnik");
+  });
+  it("z Lininim vodilom dobi njegov naslov in mapo, tudi pri ogledu nikoli uporabnikovega zaslona", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-wm-"));
+    const l = lazno();
+    const vodilo = async () => ({ naslov: "unix:path=/p/run/bus", run: "/p/run", pid: 4444, ustavi: () => {} });
+    assert.equal((await vklopiZaslon(root, "ogled", { ...l.odv, vodilo })).ok, true);
+    const e = l.upravljalniki[0]!.env;
+    assert.deepEqual([e.DISPLAY, e.DBUS_SESSION_BUS_ADDRESS, e.XDG_RUNTIME_DIR], [":48", "unix:path=/p/run/bus", "/p/run"]);
+  });
+  it("metacity manjka: marco; ni nobenega ali zagon pade: zaslon se vseeno vklopi", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-wm-"));
+    const a = lazno();
+    assert.equal((await vklopiZaslon(root, "ozadje", { ...a.odv, najdi: (i) => (i === "metacity" ? null : `/usr/bin/${i}`) })).ok, true);
+    assert.equal(a.upravljalniki.at(-1)!.program, "/usr/bin/marco");
+    ustaviZaslon();
+    const b = lazno();
+    assert.equal((await vklopiZaslon(root, "ozadje", { ...b.odv, najdi: (i) => (i === "Xvfb" ? "/usr/bin/Xvfb" : null) })).ok, true);
+    assert.equal(b.upravljalniki.length, 0);
+    ustaviZaslon();
+    const c = lazno();
+    const zazeni = c.odv.zazeni!;
+    assert.equal((await vklopiZaslon(root, "ozadje", { ...c.odv, zazeni: (p, args, e) => { if (p.endsWith("metacity")) throw new Error("EAGAIN"); return zazeni(p, args, e); } })).ok, true);
   });
 });

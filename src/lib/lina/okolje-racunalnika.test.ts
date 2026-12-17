@@ -44,6 +44,8 @@ describe("F6 doctor: pregled okolja", () => {
     assert.deepEqual(await preveri(vse({ okolje: { XDG_SESSION_TYPE: "wayland" } })), ["wayland"]);
     assert.deepEqual(await preveri(vse({ najdiZaslon: (i) => (i === "Xvfb" ? null : "/x") })), ["xvfb"]);
     assert.deepEqual(await preveri(vse({ najdiZaslon: (i) => (i === "Xephyr" ? null : "/x") })), ["xephyr"]);
+    assert.deepEqual(await preveri(vse({ najdiZaslon: (i) => (/^(metacity|marco)$/.test(i) ? null : "/x") })), ["upravljalnik"]);
+    assert.deepEqual(await preveri(vse({ najdiZaslon: (i) => (i === "metacity" ? null : "/x") })), [], "marco zadosca");
     assert.deepEqual(await preveri(vse({ najdi: (i) => (i === "xdotool" ? null : "/x") })), ["xdotool"]);
     assert.deepEqual(await preveri(vse({ obstaja: (p) => !p.includes("at-spi-bus-launcher") })), ["atspi"]);
     assert.deepEqual(await preveri(vse({ obstaja: (p) => !p.endsWith("Atspi-2.0.typelib") })), ["atspi"]);
@@ -112,7 +114,7 @@ describe("F6 doctor: vir »okolje« v kartici »Kaj potrebuje vas«", () => {
     const dir = mkdtempSync(path.join(KOREN, "d-"));
     const token = await setupOwner("geslo-test-1234", dir);
     ponastaviOkolje();
-    await preveriOkolje(dir, vse({ samoObvezno: true, najdiZaslon: () => null }), Date.now());
+    await preveriOkolje(dir, vse({ samoObvezno: true, najdiZaslon: (i) => (i === "Xvfb" ? null : "/x") }), Date.now());
     assert.equal(await jeOkoljeVklopljeno(dir), true);
     const k = await kajPotrebujeTebe(token, dir);
     assert.deepEqual(k.viri.find((v) => v.vir === "okolje"), { vir: "okolje", stevilo: 1, najstarejse: null, manjka: ["xvfb"] });

@@ -70,7 +70,7 @@ export function prostaStevilka(zaseden: (n: number) => boolean): number | null {
   return null;
 }
 
-type Stanje = { stevilka: number; vrsta: VrstaZaslona; auth: string; pidfile: string; proc: ProcesZaslona; vodilo: Vodilo | null };
+type Stanje = { stevilka: number; vrsta: VrstaZaslona; auth: string; pidfile: string; proc: ProcesZaslona; vodilo: Vodilo | null; upravljalnik?: ProcesZaslona | null };
 let stanje: Stanje | null = null;
 type Vklop = { obljuba: Promise<IzidZaslona>; preklicano: boolean; proc: ProcesZaslona | null; vodilo?: Vodilo | null };
 let vTeku: Vklop | null = null;
@@ -154,6 +154,7 @@ export function ustaviZaslon(dir?: string, odv: Pick<OdvisnostiZaslona, "koncajS
   const s = stanje;
   stanje = null;
   poslusaj(false);
+  try { s.upravljalnik?.ustavi(); } catch { /* ze koncal */ }
   try { s.vodilo?.ustavi(); } catch { /* ze koncalo */ }
   try { s.proc.ustavi(); } catch { /* proces je ze koncal */ }
   pocisti(s.auth, s.pidfile);
@@ -281,6 +282,25 @@ export const privzetoVodilo = async (root: string, env: NodeJS.ProcessEnv): Prom
   return { naslov, run, pid: p.pid, ustavi: () => void p.kill("SIGTERM"), konec };
 };
 
+/**
+ * Upravljalnik oken na Lininem zaslonu: brez njega ni okna v ospredju (xdotool getactivewindow pade) in Lina ne more tipkati ali
+ * klikati. Nastavitve so v pomnilniku, vodilo in HOME sta Linina (nikoli uporabnikova). Brez openboxa: njegov meni na praznem
+ * namizju zazene terminal mimo Lininih vrat.
+ */
+export const UPRAVLJALNIKI_OKEN: ReadonlyArray<readonly [string, readonly string[]]> = [["metacity", ["--sm-disable"]], ["marco", ["--sm-disable", "--no-composite"]]];
+function zazeniUpravljalnik(stevilka: number, auth: string, vodilo: Vodilo | null, odv: OdvisnostiZaslona): ProcesZaslona | null {
+  const najdi = odv.najdi ?? privzetoNajdi;
+  for (const [ime, args] of UPRAVLJALNIKI_OKEN) {
+    const pot = najdi(ime);
+    if (!pot) continue;
+    return (odv.zazeni ?? privzetZagon)(pot, [...args], {
+      HOME: path.join(path.dirname(auth), RUN), PATH: "/usr/bin:/bin", LANG: "C.UTF-8", DISPLAY: `:${stevilka}`, XAUTHORITY: auth, GSETTINGS_BACKEND: "memory",
+      DBUS_SESSION_BUS_ADDRESS: vodilo?.naslov ?? "disabled:", ...(vodilo ? { XDG_RUNTIME_DIR: vodilo.run } : {}),
+    });
+  }
+  return null;
+}
+
 export const NAMESTI: Record<VrstaZaslona, string> = {
   ogled: "Xephyr ni nameščen (paket xserver-xephyr).",
   ozadje: "Xvfb ni nameščen (paket xvfb).",
@@ -373,6 +393,7 @@ async function vklopi(dir: string | undefined, vrsta: VrstaZaslona, odv: Odvisno
   const run = (odv.okolje ?? process.env).XDG_RUNTIME_DIR;
   if (zapisiKazalecZaslona(root, run)) runKazalca = run;
   poslusaj(true);
+  try { stanje.upravljalnik = zazeniUpravljalnik(stevilka, auth, vodilo, odv); } catch { /* zaslon deluje za ogled; manjkajoci program pove pregled okolja */ }
   // vodilo je umrlo samo (sesutje, SIGKILL): Kernel ga ne sme vec dajati ukazom; vticnica bi lahko ostala in prestala njegovo preverbo
   void vodilo?.konec?.then(async () => {
     if (stanje?.vodilo !== vodilo) return; // nasa ustavitev ali ze drug zaslon
@@ -384,7 +405,7 @@ async function vklopi(dir: string | undefined, vrsta: VrstaZaslona, odv: Odvisno
     try { await (odv.zapisiOkolje ? Promise.resolve(odv.zapisiOkolje(path.join(root, OKOLJE), vsebina)) : zapisiAtomsko(path.join(root, OKOLJE), vsebina, () => stanje?.proc === proc)); } catch { /* brez vticnice Kernel vodila ne da */ }
   });
   // zaslon se je koncal sam (uporabnik je zaprl okno Xephyr): stanje in piskotek se pocistita
-  void proc.konec.then(() => { if (stanje?.proc === proc) { try { stanje.vodilo?.ustavi(); } catch { /* ze koncalo */ } pocisti(auth, pidfile); stanje = null; poslusaj(false); } });
+  void proc.konec.then(() => { if (stanje?.proc === proc) { try { stanje.upravljalnik?.ustavi(); } catch { /* ze koncal */ } try { stanje.vodilo?.ustavi(); } catch { /* ze koncalo */ } pocisti(auth, pidfile); stanje = null; poslusaj(false); } });
   return { ok: true, stevilka, vrsta };
 }
 

@@ -9,7 +9,7 @@ import { existsSync } from "node:fs";
 import { en2, NAPIS_OKOLJA, sl2 } from "../../components/lina2/besedila.ts";
 import { OBVEZNO_OKOLJE, RED_OKOLJA, type IdOkolja } from "./kaj-potrebuje-tebe.ts";
 import { lokalniNamesceni } from "./lokalni-mozgani.server.ts";
-import { privzetoNajdi as najdiZaslon, ZAGANJALNIK_ATSPI } from "./navidezni-zaslon.server.ts";
+import { privzetoNajdi as najdiZaslon, UPRAVLJALNIKI_OKEN, ZAGANJALNIK_ATSPI } from "./navidezni-zaslon.server.ts";
 import { jeWindows } from "./platforma.server.ts";
 import { rsdoNamescen } from "./rsdo-motor.server.ts";
 import { privzetoNajdi } from "./zaslon-naprave.server.ts";
@@ -58,6 +58,7 @@ async function preveri(dir: string | undefined, odv: OdvisnostiOkolja): Promise<
   if (env.WAYLAND_DISPLAY || env.XDG_SESSION_TYPE === "wayland") m.add("wayland");
   if (!zaslon("Xvfb")) m.add("xvfb");
   if (!zaslon("Xephyr")) m.add("xephyr");
+  if (!UPRAVLJALNIKI_OKEN.some(([ime]) => zaslon(ime))) m.add("upravljalnik");
   if (!najdi("xdotool")) m.add("xdotool");
   if (!ZAGANJALNIK_ATSPI.some(obstaja) || !TIPI_ATSPI.some(obstaja)) m.add("atspi");
   if (odv.samoObvezno) return RED_OKOLJA.filter((id) => m.has(id) && OBVEZNO_OKOLJE.has(id));

@@ -265,6 +265,7 @@ export const sl2 = {
   okoWayland: "Seja Wayland: Lina oken na vašem zaslonu ne upravlja (dela na svojem zaslonu v ozadju). Za upravljanje oken se prijavite v sejo X11 (Cinnamon).",
   okoXvfb: "Xvfb ni nameščen (paket xvfb): Lina ne more delati na svojem zaslonu v ozadju. Namestite sami: sudo apt install xvfb",
   okoXephyr: "Xephyr ni nameščen (paket xserver-xephyr): Lininega zaslona ne morete gledati v oknu. Namestite sami: sudo apt install xserver-xephyr",
+  okoUpravljalnik: "Manjka upravljalnik oken: Lina na svojem zaslonu ne more tipkati in klikati. Namestite sami: sudo apt install metacity",
   okoXdotool: "Manjka xdotool: Lina ne najde okna v ospredju in ne klikne po točki. Namestite sami: sudo apt install xdotool",
   okoAtspi: "Manjka dostopnost AT-SPI: Lina ne bere oštevilčenih elementov okna. Namestite sami: sudo apt install at-spi2-core gir1.2-atspi-2.0 python3-gi",
   okoRsdo: "Slovenski prepis RSDO ni nameščen: slovenski govor razume samo spletni prepoznavalnik. Namestite ga v Nastavitve → Dodatki.",
@@ -1051,6 +1052,7 @@ export const en2: { [K in Beseda2]: string } = {
   okoWayland: "Wayland session: Lina does not control windows on your screen (she works on her own background screen). To control windows, sign in to an X11 session (Cinnamon).",
   okoXvfb: "Xvfb is not installed (package xvfb): Lina cannot work on her own background screen. Install it yourself: sudo apt install xvfb",
   okoXephyr: "Xephyr is not installed (package xserver-xephyr): you cannot watch Lina's screen in a window. Install it yourself: sudo apt install xserver-xephyr",
+  okoUpravljalnik: "A window manager is missing: Lina cannot type or click on her own screen. Install it yourself: sudo apt install metacity",
   okoXdotool: "xdotool is missing: Lina cannot find the foreground window or click at a point. Install it yourself: sudo apt install xdotool",
   okoAtspi: "AT-SPI accessibility is missing: Lina cannot read the numbered elements of a window. Install it yourself: sudo apt install at-spi2-core gir1.2-atspi-2.0 python3-gi",
   okoRsdo: "RSDO Slovenian transcription is not installed: only the online recogniser understands Slovenian speech. Install it in Settings → Add-ons.",
@@ -1579,7 +1581,7 @@ export const en2: { [K in Beseda2]: string } = {
 
 /** F6 doctor: vrstica za vsak manjkajoci del (kaj omogoca in kako ga namestite sami); kartica na Domovu in scripts/lina-doctor.mts. */
 export const NAPIS_OKOLJA: Record<IdOkolja, Beseda2> = {
-  wayland: "okoWayland", xvfb: "okoXvfb", xephyr: "okoXephyr", xdotool: "okoXdotool", atspi: "okoAtspi", rsdo: "okoRsdo", lokalni: "okoLokalni", safeerctl: "okoSafeerctl",
+  wayland: "okoWayland", xvfb: "okoXvfb", xephyr: "okoXephyr", upravljalnik: "okoUpravljalnik", xdotool: "okoXdotool", atspi: "okoAtspi", rsdo: "okoRsdo", lokalni: "okoLokalni", safeerctl: "okoSafeerctl",
 };
 
 /** Privzeto jezik vmesnika (glej jezikVmesnika v lib/lina/besedila.ts). */
