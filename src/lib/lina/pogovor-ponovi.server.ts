@@ -8,7 +8,7 @@ import { appendFile } from "node:fs/promises";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
-import { vVrstiPogovora, type SporociloAsistenta } from "./asistent-pogovor.server.ts";
+import { oznaciPonovitevOS, vVrstiPogovora, type SporociloAsistenta } from "./asistent-pogovor.server.ts";
 
 export const DATOTEKA_ZAVRZENO = "pogovor-zavrzeno.jsonl";
 export type IzidPonovitve = { ok: true; besedilo: string; zgodovina: SporociloAsistenta[] } | { ok: false; razlog: "ni-sporocila" | "naloga-nastala" | "priponke" | "prazno" | "caka-potrditev"; zgodovina: SporociloAsistenta[] };
@@ -32,6 +32,8 @@ export async function pripraviPonovitev(token: string | null, dir?: string, novo
     await appendFile(path.join(root, DATOTEKA_ZAVRZENO), zg.slice(i).map((x) => JSON.stringify(x)).join("\n") + "\n", { mode: 0o600 });
     const ostane = zg.slice(0, i);
     await writeJson(root, "asistent.json", ostane);
+    // sporocilo z vticnice OS ostane ob ponovitvi sporocilo z vticnice (ne lastnikova potrditev); spremenjeno besedilo je lastnikovo
+    if (staro.izPovezaveOS) oznaciPonovitevOS(root, staro.besedilo);
     return { ok: true, besedilo, zgodovina: ostane };
   });
 }
