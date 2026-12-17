@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { mkdtemp, stat } from "node:fs/promises";
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, it } from "node:test";
@@ -538,8 +538,12 @@ describe("lastno vodilo seje za AT-SPI", () => {
       return { ...v, konec };
     };
     await vklopiZaslon(root, "ozadje", { ...lazno().odv, vodilo });
+    const inode = statSync(path.join(root, "linin-zaslon.okolje")).ino;
     umri();
-    await new Promise((r) => setTimeout(r, 10));
+    for (let i = 0; i < 200 && statSync(path.join(root, "linin-zaslon.okolje")).ino === inode; i++) await new Promise((r) => setTimeout(r, 10));
+    // atomsko (nova datoteka + zamenjava): Kernel med prepisom nikoli ne prebere prazne ali polovicne datoteke
+    assert.notEqual(statSync(path.join(root, "linin-zaslon.okolje")).ino, inode, "prepis na mestu (skrajsaj + pisi) ni atomski");
+    assert.deepEqual(readdirSync(root).filter((f) => f.endsWith(".tmp")), [], "brez ostanka zacasne datoteke");
     assert.deepEqual(JSON.parse(readFileSync(path.join(root, "linin-zaslon.okolje"), "utf8")), { DISPLAY: ":48", pid: process.pid }, "brez dbus");
     assert.equal(existsSync(path.join(root, "linin-zaslon.dbus")), false);
     assert.equal(existsSync(path.join(root, "linin-zaslon-run", "bus")), false, "stara vticnica bi sicer prestala preverbo Kernela");

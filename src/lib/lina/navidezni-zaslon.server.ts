@@ -14,7 +14,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
 import { jeWindows } from "./platforma.server.ts";
-import { resolveDataDir } from "./store.server.ts";
+import { resolveDataDir, zamenjajDatoteko } from "./store.server.ts";
 
 export type VrstaZaslona = "ogled" | "ozadje";
 export type ProcesZaslona = { pid: number; ustavi: () => void; konec: Promise<void> };
@@ -230,6 +230,15 @@ export function nastavitevVodila(run: string, storitve: string): string {
 <deny send_destination="org.freedesktop.DBus" send_interface="org.freedesktop.DBus" send_member="UpdateActivationEnvironment"/></policy></busconfig>
 `;
 }
+/** Nova datoteka (wx, 0600) in atomska zamenjava cilja. */
+async function zapisiAtomsko(pot: string, vsebina: string, veljavno: () => boolean = () => true): Promise<void> {
+  const tmp = `${pot}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+  try {
+    await writeFile(tmp, vsebina, { mode: 0o600, flag: "wx" });
+    if (!veljavno()) { rmSync(tmp, { force: true }); return; } // med pisanjem ustavljen ali nov zaslon: ne prepisi njegovega okolja
+    await zamenjajDatoteko(tmp, pot);
+  } catch (e) { rmSync(tmp, { force: true }); throw e; }
+}
 const ZAGANJALNIK_ATSPI = ["/usr/libexec/at-spi-bus-launcher", "/usr/lib/at-spi2-core/at-spi-bus-launcher"];
 
 /** dbus-daemon z lastno nastavitvijo (samo AT-SPI), DISPLAY Lininega zaslona (iz njegovega okolja se zazene at-spi-bus-launcher) in lastnim XDG_RUNTIME_DIR. */
@@ -357,12 +366,14 @@ async function vklopi(dir: string | undefined, vrsta: VrstaZaslona, odv: Odvisno
   }
   poslusaj(true);
   // vodilo je umrlo samo (sesutje, SIGKILL): Kernel ga ne sme vec dajati ukazom; vticnica bi lahko ostala in prestala njegovo preverbo
-  void vodilo?.konec?.then(() => {
+  void vodilo?.konec?.then(async () => {
     if (stanje?.vodilo !== vodilo) return; // nasa ustavitev ali ze drug zaslon
     stanje.vodilo = null;
     rmSync(path.join(root, DBUS), { force: true });
     rmSync(path.join(vodilo.run, "bus"), { force: true });
-    try { zapisiOkolje(path.join(root, OKOLJE), JSON.stringify({ DISPLAY: `:${stevilka}`, pid: process.pid })); } catch { /* brez vticnice Kernel vodila ne da */ }
+    const vsebina = JSON.stringify({ DISPLAY: `:${stevilka}`, pid: process.pid });
+    // zamenjava, ne prepis na mestu: Kernel bi med skrajsanjem prebral prazno datoteko in ukaze poslal na uporabnikov zaslon
+    try { await (odv.zapisiOkolje ? Promise.resolve(odv.zapisiOkolje(path.join(root, OKOLJE), vsebina)) : zapisiAtomsko(path.join(root, OKOLJE), vsebina, () => stanje?.proc === proc)); } catch { /* brez vticnice Kernel vodila ne da */ }
   });
   // zaslon se je koncal sam (uporabnik je zaprl okno Xephyr): stanje in piskotek se pocistita
   void proc.konec.then(() => { if (stanje?.proc === proc) { try { stanje.vodilo?.ustavi(); } catch { /* ze koncalo */ } pocisti(auth, pidfile); stanje = null; poslusaj(false); } });
