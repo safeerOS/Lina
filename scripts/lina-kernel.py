@@ -444,11 +444,22 @@ def _moja_mapa(pot: Path) -> bool:
     return stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid() and (st.st_mode & 0o077) == 0
 
 
+def _zagon_procesa(pid: int) -> str | None:
+    """Cas zagona procesa (polje 22 v /proc/<pid>/stat; ime v oklepajih ima lahko presledke)."""
+    try:
+        stat_vrstica = Path(f"/proc/{pid}/stat").read_text()
+    except OSError:
+        return None
+    polja = stat_vrstica[stat_vrstica.rfind(")") + 2:].split(" ")
+    return polja[19] if len(polja) > 19 else None
+
+
 def okolje_zaslona(podatki: Path | None = None) -> dict[str, str]:
     """F1 (16. 12. 2026): ce Lina vodi svoj zaslon (linin-zaslon.okolje), otroski ukazi dobijo njegov DISPLAY in piskotek, ob
     veljavnem lastnem vodilu seje se doda se vodilo (DBUS_SESSION_BUS_ADDRESS) in lasten XDG_RUNTIME_DIR (nikoli uporabnikov
     /run/user) z omogoceno dostopnostjo. Zaupa se samo datotekam v mapi podatkov (navadne, last uporabnika, brez povezav);
-    stevilka mora biti v obmocju Line (:47-:99), X vticnica uporabnikova, pid Line v zapisu mora zivet. Mapa vodila ni iz zapisa:
+    stevilka mora biti v obmocju Line (:47-:99), X vticnica uporabnikova, pid Line v zapisu mora zivet z istim casom zagona
+    (po sesutju Line se pid lahko ponovno dodeli drugemu procesu). Mapa vodila ni iz zapisa:
     je vedno <podatki>/linin-zaslon-run; naslov vodila mora biti natanko unix:path=<mapa vodila>/bus z uporabnikovo vticnico (lstat).
     Ni veljavnega zapisa = uporabnikovo okolje kot prej."""
     podatki = podatki or PODATKI_ZASLONA
@@ -460,13 +471,13 @@ def okolje_zaslona(podatki: Path | None = None) -> dict[str, str]:
         return {}
     try:
         zapis = json.loads(vsebina)
-        zaslon, pid, vodilo = zapis.get("DISPLAY"), zapis.get("pid"), zapis.get("dbus")
+        zaslon, pid, vodilo, zagon = zapis.get("DISPLAY"), zapis.get("pid"), zapis.get("dbus"), zapis.get("zagon")
     except (ValueError, AttributeError):
         return {}
     m = re.fullmatch(r":(4[7-9]|[5-9][0-9])", zaslon) if isinstance(zaslon, str) else None
     if not m or not _moja_vticnica(f"/tmp/.X11-unix/X{m.group(1)}"):
         return {}
-    if not isinstance(pid, int) or isinstance(pid, bool) or pid < 2 or not os.path.exists(f"/proc/{pid}"):
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid < 2 or not isinstance(zagon, str) or not zagon or _zagon_procesa(pid) != zagon:
         return {}
     okolje = {"DISPLAY": zaslon, "XAUTHORITY": str(piskotek)}
     run = podatki / "linin-zaslon-run"

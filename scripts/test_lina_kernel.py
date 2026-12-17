@@ -19,6 +19,8 @@ import urllib.request
 from pathlib import Path
 
 SKRIPTA = Path(__file__).resolve().parent / "lina-kernel.py"
+_STAT = Path(f"/proc/{os.getpid()}/stat").read_text()
+ZAGON_TESTA = _STAT[_STAT.rfind(")") + 2:].split(" ")[19]  # cas zagona tega procesa (polje 22): zapis okolja ga nosi za pid
 
 
 def prosta_vrata() -> int:
@@ -152,7 +154,7 @@ class KernelStreznik(unittest.TestCase):
         status0, o0 = self.ukaz(["env"], potrjeno=True)
         self.assertNotIn("DISPLAY=:49", json.dumps(o0))
         (self.podatki / "linin-zaslon.auth").write_text("")
-        (self.podatki / "linin-zaslon.okolje").write_text(json.dumps({"DISPLAY": ":49", "pid": os.getpid()}))
+        (self.podatki / "linin-zaslon.okolje").write_text(json.dumps({"DISPLAY": ":49", "pid": os.getpid(), "zagon": ZAGON_TESTA}))
         status, o = self.ukaz(["env"], potrjeno=True)
         self.assertEqual((status0, status), (200, 200), (o0, o))
         self.assertIn("DISPLAY=:49", json.dumps(o))
@@ -177,7 +179,7 @@ class KernelStreznik(unittest.TestCase):
         ds.bind(str(dbus))
         self.addCleanup(ds.close)
         (self.podatki / "linin-zaslon.auth").write_text("")
-        (self.podatki / "linin-zaslon.okolje").write_text(json.dumps({"DISPLAY": ":49", "pid": os.getpid(), "dbus": f"unix:path={dbus}"}))
+        (self.podatki / "linin-zaslon.okolje").write_text(json.dumps({"DISPLAY": ":49", "pid": os.getpid(), "zagon": ZAGON_TESTA, "dbus": f"unix:path={dbus}"}))
         status, o = self.ukaz(["env"], potrjeno=True)
         izpis = json.dumps(o)
         self.assertEqual(status, 200, o)
@@ -788,7 +790,7 @@ class OkoljeLininegaZaslona(unittest.TestCase):
         self.k.PODATKI_ZASLONA = self.dir
 
     def _pripravi(self, zapis: object = None, piskotek: bool = True) -> None:
-        zapis = {"DISPLAY": ":47", "pid": os.getpid()} if zapis is None else zapis
+        zapis = {"DISPLAY": ":47", "pid": os.getpid(), "zagon": ZAGON_TESTA} if zapis is None else zapis
         (self.dir / "linin-zaslon.okolje").write_text(zapis if isinstance(zapis, str) else json.dumps(zapis))
         if piskotek:
             (self.dir / "linin-zaslon.auth").write_text("")
@@ -821,11 +823,20 @@ class OkoljeLininegaZaslona(unittest.TestCase):
     def test_neveljavni_zapisi_se_prezrejo(self) -> None:
         self._vticnica()
         for zaslon in (":0", ":46", ":100", "tcp/evil:47", ":47\n", ":47.0", 47, None):
-            self._pripravi({"DISPLAY": zaslon, "pid": os.getpid()})
+            self._pripravi({"DISPLAY": zaslon, "pid": os.getpid(), "zagon": ZAGON_TESTA})
             self._brez(repr(zaslon))
         for zapis in ("[]", "5", "ni json", '{"DISPLAY": ":47"}', json.dumps({"DISPLAY": ":47", "pid": True}), json.dumps({"DISPLAY": ":47", "pid": "1"})):
             self._pripravi(zapis)
             self._brez(zapis)
+
+    def test_pid_z_drugim_casom_zagona_ni_preusmeritve(self) -> None:
+        """Po sesutju Line (SIGKILL) se pid ponovno dodeli: zivi pid z drugim casom zagona ni Lina."""
+        self._vticnica()
+        self._pripravi({"DISPLAY": ":47", "pid": os.getpid(), "zagon": str(int(ZAGON_TESTA) + 1)})
+        self._brez("pid je ponovno dodeljen")
+        for zagon in (None, "", int(ZAGON_TESTA)):
+            self._pripravi({"DISPLAY": ":47", "pid": os.getpid(), **({} if zagon is None else {"zagon": zagon})})
+            self._brez(repr(zagon))
 
     def test_mrtev_pid_line_ni_preusmeritve(self) -> None:
         self._vticnica()
@@ -844,7 +855,7 @@ class OkoljeLininegaZaslona(unittest.TestCase):
             pot.parent.chmod(0o1777)
         pot.touch()
         self.addCleanup(lambda: (pot.unlink(), pot.parent.rmdir() if nova_mapa else None))
-        self._pripravi({"DISPLAY": ":48", "pid": os.getpid()})
+        self._pripravi({"DISPLAY": ":48", "pid": os.getpid(), "zagon": ZAGON_TESTA})
         self._brez("navadna datoteka na mestu vticnice")
 
     def test_piskotek_okolje_povezava_fifo_velikost(self) -> None:
@@ -863,7 +874,7 @@ class OkoljeLininegaZaslona(unittest.TestCase):
         os.mkfifo(okolje)
         self._brez("okolje je FIFO (ne sme zatakniti)")
         okolje.unlink()
-        okolje.write_text(json.dumps({"DISPLAY": ":47", "pid": os.getpid(), "x": "a" * 5000}))
+        okolje.write_text(json.dumps({"DISPLAY": ":47", "pid": os.getpid(), "zagon": ZAGON_TESTA, "x": "a" * 5000}))
         self._brez("prevelika datoteka")
 
     # --- lastno vodilo seje (F1: AT-SPI na Lininem zaslonu) ---
@@ -880,7 +891,7 @@ class OkoljeLininegaZaslona(unittest.TestCase):
         return f"unix:path={pot}" + (",guid=" + "a1" * 16 if guid else "")
 
     def _zapisi(self, dbus: object) -> None:
-        self._pripravi({"DISPLAY": ":47", "pid": os.getpid(), "dbus": dbus})
+        self._pripravi({"DISPLAY": ":47", "pid": os.getpid(), "zagon": ZAGON_TESTA, "dbus": dbus})
 
     def test_vodilo_veljavno_doda_vodilo_run_in_dostopnost(self) -> None:
         self._vticnica()
@@ -952,7 +963,7 @@ class OkoljeLininegaZaslona(unittest.TestCase):
     def test_vodilo_run_iz_zapisa_se_ne_uposteva(self) -> None:
         self._vticnica()
         naslov = self._vodilo()
-        self._pripravi({"DISPLAY": ":47", "pid": os.getpid(), "dbus": naslov, "run": "/etc"})
+        self._pripravi({"DISPLAY": ":47", "pid": os.getpid(), "zagon": ZAGON_TESTA, "dbus": naslov, "run": "/etc"})
         self.assertEqual(self.k.okolje_otroka()["XDG_RUNTIME_DIR"], str(self.dir / "linin-zaslon-run"))
 
 

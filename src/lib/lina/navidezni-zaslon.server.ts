@@ -51,7 +51,7 @@ const PID = "linin-zaslon.pid";
 const RUN = "linin-zaslon-run";
 const DBUS = "linin-zaslon.dbus"; // pid in cas zagona vodila (osirotelo vodilo po sesutju)
 const OKOLJE = "linin-zaslon.okolje"; // za Kernel (scripts/lina-kernel.py okolje_zaslona): ukazi dobijo DISPLAY tega zaslona
-// shortcut: zapis nosi pid in cas zagona Line (zagon, polje 22), Kernel pa zaenkrat preveri le, da /proc/<pid> obstaja; primerjava casa zagona v lina-kernel.py caka na lastnikov »da« za nov odtis zaveze (do takrat gre lahko ukaz po sesutju in ponovni uporabi pida na osirotel zaslon).
+// zapis nosi pid in cas zagona Line (zagon, polje 22); Kernel preusmeri samo, ce zivi proces s tem pidom ima isti cas zagona (po sesutju in ponovni uporabi pida ne).
 
 export function argumentiZaslona(vrsta: VrstaZaslona, stevilka: number, auth: string): { program: string; args: string[] } {
   const skupno = [`:${stevilka}`, "-nolisten", "tcp", "-auth", auth];
