@@ -432,6 +432,7 @@ class DialerActivity : Activity() {
         wifiDialog?.dismiss()
         odkrivanje?.ustavi()
         if (::asistent.isInitialized) asistent.zapri()
+        if (::samostojniPogled.isInitialized) samostojniPogled.zapri()
         bralnikStanja.shutdown()
         super.onDestroy()
     }

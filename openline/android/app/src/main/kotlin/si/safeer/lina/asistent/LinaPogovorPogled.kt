@@ -145,7 +145,17 @@ class LinaPogovorPogled(
                 }
             }
         })
-        a.findViewById<View>(R.id.assistantChatMic).setOnClickListener { govori() }
+        a.findViewById<View>(R.id.assistantChatMic).apply {
+            setOnClickListener { govori() }
+            // Dolg pritisk = gumb »Poslušaj neprekinjeno« nad poljem (vklop ali izklop).
+            setOnLongClickListener { preklopiNeprekinjeno(); true }
+        }
+        a.findViewById<View>(R.id.assistantListenToggle).setOnClickListener { preklopiNeprekinjeno() }
+        // Potrditveno ali sistemsko okno vzame fokus (onPause se ne zgodi): mikrofon pocaka na odgovor lastnika, nato poslusa naprej.
+        klepetVnos.viewTreeObserver.addOnWindowFocusChangeListener { fokus ->
+            if (neprekinjeno && !fokus) { zajem?.ustavi(zavrzi = true); zajem = null }
+            poslusajNaprej()
+        }
         a.findViewById<View>(R.id.assistantChatAttach).setOnClickListener { izberiPriponke() }
         a.findViewById<View>(R.id.assistantChatPhoto).setOnClickListener { fotografiraj() }
         a.findViewById<android.widget.Switch>(R.id.assistantShareSwitch).apply {
@@ -222,6 +232,7 @@ class LinaPogovorPogled(
      */
     private fun govori() {
         zajem?.let { it.ustavi(); return }
+        if (neprekinjeno) return // med neprekinjenim poslusanjem dotik samo konca trenutni izrek
         val ponudnik = if (imaKljucAsistentke()) Ponudnik.OPENROUTER else SkupniKljuci.aktivniPonudnik(a)
         if (imaDostop() && si.safeer.lina.samostojna.lastniZajemGovora(ZmanjsanjeHrupa.vklopljeno(a), ponudnik)) {
             if (a.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) zacniZajem()
@@ -231,22 +242,154 @@ class LinaPogovorPogled(
         sistemskaPrepoznava()
     }
 
-    /** Izid vprasanja za mikrofon (DialerActivity): brez dovoljenja sistemska prepoznava kot prej. */
-    fun poDovoljenjuMikrofona(dano: Boolean) = if (dano) zacniZajem() else sistemskaPrepoznava()
+    /** Izid vprasanja za mikrofon (DialerActivity): brez dovoljenja sistemska prepoznava kot prej (neprekinjeno: samo obvestilo). */
+    fun poDovoljenjuMikrofona(dano: Boolean) {
+        if (neprekinjenoPoDovoljenju) {
+            neprekinjenoPoDovoljenju = false
+            if (dano) zacniNeprekinjeno() else opozori(a.getString(R.string.chat_listen_unavailable))
+            return
+        }
+        if (dano) zacniZajem() else sistemskaPrepoznava()
+    }
 
-    /** Aktivnost gre v ozadje: zajem se ustavi in zavrze (mikrofon ne tece v ozadju). */
-    fun ustaviMikrofon() { zajem?.ustavi(zavrzi = true); zajem = null }
+    /** Aktivnost gre v ozadje: zajem se ustavi in zavrze (mikrofon ne tece v ozadju), neprekinjeno poslusanje se konca. */
+    fun ustaviMikrofon() {
+        zajem?.ustavi(zavrzi = true); zajem = null
+        ustaviNeprekinjeno(R.string.chat_listen_stopped, obdrziDovoljenje = true)
+    }
+
+    /** Activity se unici: sprosti govorni motor. */
+    fun zapri() {
+        glas?.zapri()
+        glas = null
+    }
 
     private var zajem: ZajemMikrofona? = null
 
+    // --- Neprekinjeno poslusanje (lastnik 17. 12. 2026): samo, ko je Pogovor odprt; brez storitve v ozadju. ---
+    private var neprekinjeno = false
+    /** Vklop caka na dovoljenje za mikrofon (okno dovoljenja sprozi onPause in s tem ustaviMikrofon). */
+    private var neprekinjenoPoDovoljenju = false
+    private var prepisujem = false
+    /** Naloga na racunalniku tece (sprejeta, koncni izid se ni prisel): tisina med cakanjem ne ustavi poslusanja. */
+    private var racunalnikDela = false
+    /** Glasovno narocilo, ki je dobilo ZASEDENO: gre racunalniku, ko tekoca naloga konca (eno; novejse ga zamenja). */
+    private var cakajocaNaloga: Pair<Asistent, String>? = null
+    private val ukazPoslusanja = si.safeer.lina.samostojna.NeprekinjenoPoslusanje()
+    /** Kar Lina pove na glas, ko mikrofon ne poslusa (ne govori cez odprt mikrofon, da ne slisi sebe). */
+    private val zaGovor = mutableListOf<String>()
+    private var glas: GlasOdgovorov? = null
+    private val gumbPoslusanja: Button by lazy { a.findViewById(R.id.assistantListenToggle) }
+    private val stanjePoslusanja: TextView by lazy {
+        a.findViewById<TextView>(R.id.assistantListenStatus).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+    }
+
+    private fun preklopiNeprekinjeno() = if (neprekinjeno) ustaviNeprekinjeno(R.string.chat_listen_stopped) else zacniNeprekinjeno()
+
+    private fun zacniNeprekinjeno() {
+        if (neprekinjeno) return
+        val ponudnik = if (imaKljucAsistentke()) Ponudnik.OPENROUTER else SkupniKljuci.aktivniPonudnik(a)
+        // shortcut: samo lastni zajem (Gemini/Vertex + Zmanjsanje hrupa); sistemska prepoznava odpre svoje okno in zanke ne zmore.
+        // Nadgradnja: android.speech.SpeechRecognizer brez okna za druge ponudnike.
+        if (!imaDostop() || !si.safeer.lina.samostojna.lastniZajemGovora(ZmanjsanjeHrupa.vklopljeno(a), ponudnik)) {
+            opozori(a.getString(R.string.chat_listen_unavailable))
+            return
+        }
+        if (a.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            neprekinjenoPoDovoljenju = true
+            a.requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), KODA_MIKROFON)
+            return
+        }
+        zajem?.ustavi(zavrzi = true); zajem = null
+        neprekinjeno = true
+        prepisujem = false
+        ukazPoslusanja.ponastavi()
+        // Telefon lezi na mizi: brez tega zaslon ugasne, onPause pa poslusanje ustavi.
+        a.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (glas == null) glas = GlasOdgovorov(a, java.util.Locale.forLanguageTag("sl-SI")) { poslusajNaprej() }
+        gumbPoslusanja.setText(R.string.chat_listen_stop)
+        zaGovor += a.getString(R.string.chat_listen_started)
+        poslusajNaprej()
+    }
+
+    /** Konec poslusanja: gumb, glasovni ukaz, tisina, onPause. [obdrziDovoljenje]: vklop, ki caka na dovoljenje, ostane. */
+    private fun ustaviNeprekinjeno(razlog: Int, obdrziDovoljenje: Boolean = false) {
+        if (!obdrziDovoljenje) neprekinjenoPoDovoljenju = false
+        if (!neprekinjeno) return
+        neprekinjeno = false
+        zajem?.ustavi(zavrzi = true); zajem = null
+        prepisujem = false
+        zaGovor.clear()
+        glas?.utihni()
+        a.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        gumbPoslusanja.setText(R.string.chat_listen_start)
+        stanjePoslusanja.text = ""
+        opozori(a.getString(razlog)) // Toast prebere tudi TalkBack
+    }
+
+    /**
+     * Edini korak zanke, klice se ob vsaki spremembi (osvezi, konec govora, fokus okna, prepis): najprej pove, kar caka, nato
+     * poslusa naprej, ce Lina ne caka na odgovor, ne govori in ni odprtega okna.
+     */
+    private fun poslusajNaprej() {
+        if (!neprekinjeno || a.isFinishing) return
+        if (zajem == null && zaGovor.isNotEmpty()) {
+            val g = glas
+            for (b in zaGovor) g?.povej(b)
+            zaGovor.clear()
+        }
+        if (zajem == null && !prepisujem && !caka && glas?.govori() != true && a.hasWindowFocus()) {
+            // Lastnik je odsel na drug zavihek: tam Lina ne poslusa.
+            if (!klepetBlok.isShown) { ustaviNeprekinjeno(R.string.chat_listen_stopped); return }
+            zacniZajem()
+        }
+        val stanje = a.getString(when {
+            zajem != null -> R.string.chat_listen_active
+            prepisujem -> R.string.chat_mic_transcribing
+            glas?.govori() == true -> R.string.chat_listen_speaking
+            else -> R.string.chat_listen_waiting
+        })
+        if (stanjePoslusanja.text.toString() != stanje) stanjePoslusanja.text = stanje
+    }
+
+    /** Med neprekinjenim poslusanjem Lina odgovor pove na glas (brez markdowna in zacetnih znakov, kot je ✅). */
+    private fun povejNaGlas(besedilo: String) {
+        if (!neprekinjeno) return
+        val b = si.safeer.lina.samostojna.besediloBrezMarkdowna(besedilo).trimStart { !it.isLetterOrDigit() }
+        if (b.isNotBlank()) zaGovor += b
+    }
+
+    /** Prepis izreka med neprekinjenim poslusanjem: konec, znova ali narocilo po isti poti kot gumb Poslji. */
+    private fun obdelajPrepis(prepis: String) {
+        prepisujem = false
+        if (!neprekinjeno) return
+        when (val u = ukazPoslusanja.odloci(prepis, cakaRacunalnik = racunalnikDela)) {
+            si.safeer.lina.samostojna.UkazPoslusanja.Konec -> ustaviNeprekinjeno(R.string.chat_listen_stopped)
+            si.safeer.lina.samostojna.UkazPoslusanja.PrevecPraznih -> ustaviNeprekinjeno(R.string.chat_listen_stopped_silence)
+            si.safeer.lina.samostojna.UkazPoslusanja.Prazno -> poslusajNaprej()
+            is si.safeer.lina.samostojna.UkazPoslusanja.Poslji -> when {
+                !klepetBlok.isShown -> { vstaviGovor(u.besedilo); ustaviNeprekinjeno(R.string.chat_listen_stopped) }
+                // Odgovor se se pripravlja (npr. lastnik je vmes tapnil predlog): besedilo v polje, nic se ne izgubi.
+                caka -> { vstaviGovor(u.besedilo); poslusajNaprej() }
+                else -> posljiGlasovno(u.besedilo)
+            }
+        }
+    }
+
     private fun zacniZajem() {
         if (zajem != null) return
-        opozori(a.getString(R.string.chat_mic_listening))
-        val nov = ZajemMikrofona { pcm, govor ->
+        if (!neprekinjeno) opozori(a.getString(R.string.chat_mic_listening))
+        lateinit var nov: ZajemMikrofona
+        nov = ZajemMikrofona { pcm, govor ->
             glavna.post {
+                if (zajem !== nov) return@post // zavrzen ali ze nadomescen zajem
                 zajem = null
                 if (a.isFinishing) return@post
-                if (govor) prepisi(pcm) else opozori(a.getString(R.string.chat_mic_no_speech))
+                when {
+                    govor -> prepisi(pcm)
+                    neprekinjeno -> obdelajPrepis("")
+                    else -> opozori(a.getString(R.string.chat_mic_no_speech))
+                }
             }
         }
         zajem = nov
@@ -254,7 +397,7 @@ class LinaPogovorPogled(
     }
 
     private fun prepisi(pcm: ByteArray) {
-        opozori(a.getString(R.string.chat_mic_transcribing))
+        if (neprekinjeno) { prepisujem = true; poslusajNaprej() } else opozori(a.getString(R.string.chat_mic_transcribing))
         val odjemalec = odjemalecAsistentke()
         val wav = si.safeer.lina.samostojna.wavIzPcm(pcm)
         val posnetek = si.safeer.lina.samostojna.Priponka("govor.wav", "audio/wav", java.util.Base64.getEncoder().encodeToString(wav), si.safeer.lina.samostojna.VrstaPriponke.ZVOK)
@@ -265,8 +408,13 @@ class LinaPogovorPogled(
                     listOf(si.safeer.lina.samostojna.Sporocilo("user", "Prepiši posnetek.", listOf(posnetek))), si.safeer.lina.samostojna.NAVODILO_PREPISA))
             } catch (e: Exception) { "" }
             glavna.post {
-                if (a.isFinishing || mojRod != rod) return@post
-                if (prepis.isEmpty()) opozori(a.getString(R.string.chat_mic_fail)) else vstaviGovor(prepis)
+                if (a.isFinishing) return@post
+                if (mojRod != rod) { prepisujem = false; poslusajNaprej(); return@post }
+                when {
+                    neprekinjeno -> obdelajPrepis(prepis)
+                    prepis.isEmpty() -> opozori(a.getString(R.string.chat_mic_fail))
+                    else -> vstaviGovor(prepis)
+                }
             }
         }
     }
@@ -416,6 +564,14 @@ class LinaPogovorPogled(
         val c = besedilo.trim()
         if (c.isEmpty() || sporocila.lastOrNull()?.second == c) return
         sporocila += true to c
+        // Na glas samo koncni izid in izid dejanja; sprotni koraki racunalnika (»💻 …«, AsistentKontroler) ne.
+        if (!c.startsWith("💻")) povejNaGlas(c)
+        if (c.startsWith("✅") || c.startsWith("⚠️")) {
+            racunalnikDela = false
+            ukazPoslusanja.ponastavi()
+            // narocilo iz vrste: zdaj je racunalnik prost
+            cakajocaNaloga?.let { (asist, t) -> cakajocaNaloga = null; glavna.post { predajNalogo(asist, t) } }
+        }
         if (sporocila.size > NAJVEC_PRIKAZANIH) sporocila.removeAt(0)
         prisilnoNaDno = true
         osvezi()
@@ -436,6 +592,7 @@ class LinaPogovorPogled(
         if (namig.visibility != View.GONE) namig.visibility = View.GONE
         narisiSporocila()
         klepetPosli.isEnabled = !caka
+        poslusajNaprej()
         if (!zapiskiPrvicOsvezeni || !klepetBlok.isShown) {
             zapiskiPrvicOsvezeni = true
             nastavitveKljuci.osvezi()
@@ -620,6 +777,7 @@ class LinaPogovorPogled(
         napakaZaPonovitev = null
         sporocila += true to besedilo
         runCatching { PogovorSkupni.dobi(a).dodaj("lina", besedilo) }
+        povejNaGlas(besedilo)
         osvezi()
     }
 
@@ -655,6 +813,13 @@ class LinaPogovorPogled(
         posljiBesedilo(prikaz, besediloZPriponkami(vnos.ifEmpty { PRIVZETA_ZAHTEVA_PRIPONKE }, izbrane), binarne, nezaupano = nezaupano)
     }
 
+    /** Glasovno narocilo (neprekinjeno poslusanje) po isti poti kot gumb Poslji: »poišči v mojih dokumentih« ostane na telefonu. */
+    private fun posljiGlasovno(vnos: String) {
+        if (DokumentiLokalno.vklopljeno(a)) zahtevaIskanjaVDokumentih(vnos)?.let { isciVDokumentih(vnos, it); return }
+        // Glas lastnika: zaupano; osnutek, priponke in oznaka deljenja v polju ostanejo nedotaknjeni.
+        posljiBesedilo(vnos, vnos)
+    }
+
     /**
      * »Poišči v mojih dokumentih …« (23. 11. 2026): isce samo lokalni indeks na telefonu. Vprasanje in rezultat sta samo na
      * zaslonu: ne gresta v trajni pogovor, sinhronizacijo z racunalnikom ali model, dokler uporabnik rezultata ne poslje Lini.
@@ -666,6 +831,7 @@ class LinaPogovorPogled(
         val poizvedba = poizvedbaFts(iskano)
         if (poizvedba == null || !DokumentiLokalno.imaIndeks(a)) {
             sporocila += true to a.getString(R.string.docs_chat_no_index)
+            povejNaGlas(a.getString(R.string.docs_chat_no_index))
             osvezi()
             return
         }
@@ -681,6 +847,7 @@ class LinaPogovorPogled(
                         (z.stran?.let { a.getString(R.string.docs_source_page_fmt, z.ime, it) } ?: z.ime) + "\n" + z.izrezek
                     }
                 sporocila += true to besedilo
+                povejNaGlas(besedilo)
                 if (zadetki.isNotEmpty()) lokalniRezultati += besedilo
                 osvezi()
             }
@@ -969,6 +1136,7 @@ class LinaPogovorPogled(
                 }
                 val vrstica = true to besedilo
                 sporocila += vrstica
+                povejNaGlas(besedilo)
                 if (odgovor is Odgovor.Napaka) { napakaZaPonovitev = Triple(prikaz, vnos, binarne); vrsticiZaPonovitev.zapomni(prosnja, vrstica); dodatekZaPonovitev = dodatek; nezaupanoZaPonovitev = nezaupano }
                 if (odgovor !is Odgovor.Napaka) runCatching {
                     val trajen = PogovorSkupni.dobi(a)
@@ -1038,8 +1206,15 @@ class LinaPogovorPogled(
             si.safeer.lina.samostojna.IzidPredaje.ZAGON_NI_SPREJELA -> R.string.local_task_zagon_ni_sprejela
         }
         // naloga 23t (slepi pregled N5): vmesni izid samo pokaze; v zgodovino modela gre sele koncni (sicer model misli, da ni predana)
-        if (izid == si.safeer.lina.samostojna.IzidPredaje.ODPIRA) { obvestilo(a.getString(kljuc)); return }
+        if (izid == si.safeer.lina.samostojna.IzidPredaje.ODPIRA) { racunalnikDela = true; obvestilo(a.getString(kljuc)); return }
+        // neprekinjeno poslusanje: drugo narocilo med tekoco nalogo pocaka v vrsti, namesto da se izgubi
+        if (izid == si.safeer.lina.samostojna.IzidPredaje.ZASEDENO && neprekinjeno) {
+            cakajocaNaloga = asist to besedilo
+            obvestilo(a.getString(R.string.chat_listen_queued))
+            return
+        }
         val sprejeta = izid == si.safeer.lina.samostojna.IzidPredaje.SPREJETA
+        if (sprejeta) racunalnikDela = true
         val sporocilo = if (sprejeta) a.getString(kljuc, besedilo, si.safeer.lina.samostojna.PredajaNaloge.stevilka(id ?: "")) else a.getString(kljuc)
         nit.execute { if (sprejeta) asist.nalogaPredana(besedilo) else asist.nalogaNiPredana(besedilo, sporocilo) }
         obvestilo(sporocilo)
@@ -1138,6 +1313,7 @@ class LinaPogovorPogled(
                 runCatching { nit.execute { cilj.zapisiUpravljanje(besedilo, o.oznaka) } }
                 if (a.isFinishing) return@post
                 sporocila += true to besedilo
+                povejNaGlas(besedilo)
                 osvezi()
             }
         }, "lina-upravljanje").apply { isDaemon = true }.start()

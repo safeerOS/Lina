@@ -696,6 +696,17 @@
     <string name="chat_mic_transcribing">Wird transkribiert …</string>
     <string name="chat_mic_no_speech">Ich habe keine Sprache gehört.</string>
     <string name="chat_mic_fail">Transkription fehlgeschlagen. Versuchen Sie es erneut oder schreiben Sie die Nachricht.</string>
+    <!-- Neprekinjeno poslusanje (17. 12. 2026) -->
+    <string name="chat_listen_start">Durchgehend zuhören</string>
+    <string name="chat_listen_active">Ich höre zu … (zum Beenden „Zuhören beenden“ sagen)</string>
+    <string name="chat_listen_speaking">Ich spreche …</string>
+    <string name="chat_listen_waiting">Ich warte und höre dann weiter zu …</string>
+    <string name="chat_listen_stop">Zuhören beenden</string>
+    <string name="chat_listen_started">Ich höre zu. Sagen Sie, was Sie brauchen; zum Beenden sagen Sie stop listening oder tippen Sie auf Zuhören beenden.</string>
+    <string name="chat_listen_stopped">Ich habe aufgehört zuzuhören.</string>
+    <string name="chat_listen_stopped_silence">Ich habe dreimal hintereinander keine Sprache gehört und deshalb aufgehört zuzuhören, um den Akku zu schonen.</string>
+    <string name="chat_listen_queued">Ich sende das an den Computer, sobald er die aktuelle Aufgabe beendet hat.</string>
+    <string name="chat_listen_unavailable">Durchgehendes Zuhören braucht Gemini oder eine Google-Anmeldung (Vertex) als Gehirn und eingeschaltete „Rauschunterdrückung“.</string>
     <string name="set_noise_reduction">Rauschunterdrückung</string>
     <string name="set_noise_reduction_note">Für laute Räume. Anrufe: Lina filtert Hintergrundgeräusche des Anrufers. Mikrofon der Assistentin: Lina nimmt mit der Rauschunterdrückung des Telefons auf, erkennt das Sprechende selbst und Ihr Gemini-Anbieter transkribiert die Aufnahme. Aus: wie bisher (Spracherkennung des Systems).</string>
     <string name="set_prewarm">Schnellere Antwort: Berater-Sitzung beim Klingeln öffnen</string>
