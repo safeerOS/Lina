@@ -4,6 +4,7 @@
  * Skupna besedila aplikacije ostanejo v lib/lina/besedila.ts; tu so samo tista, ki jih uporablja okvir.
  */
 import { jezikVmesnika, type Jezik } from "../../lib/lina/besedila.ts";
+import type { IdOkolja } from "../../lib/lina/kaj-potrebuje-tebe.ts";
 
 export const sl2 = {
   navAria: "Glavni meni",
@@ -257,6 +258,24 @@ export const sl2 = {
   linZaslonNapakaNiXephyr: "Xephyr ni nameščen (paket xserver-xephyr). Lina ne namešča paketov.",
   linZaslonNapakaNiXvfb: "Xvfb ni nameščen (paket xvfb). Lina ne namešča paketov.",
   linZaslonNapakaDrugaVrsta: "Zaslon je že vklopljen v drugačni vrsti. Najprej ga ustavite.",
+  // F6 doctor: kaj manjka za upravljanje racunalnika (kartica »Kaj potrebuje vas«, scripts/lina-doctor.mts); Lina ne namesca sama
+  okoNaslov: "Za upravljanje računalnika manjka",
+  okoWayland: "Seja Wayland: Lina oken na vašem zaslonu ne upravlja (dela na svojem zaslonu v ozadju). Za upravljanje oken se prijavite v sejo X11 (Cinnamon).",
+  okoXvfb: "Xvfb ni nameščen (paket xvfb): Lina ne more delati na svojem zaslonu v ozadju. Namestite sami: sudo apt install xvfb",
+  okoXephyr: "Xephyr ni nameščen (paket xserver-xephyr): Lininega zaslona ne morete gledati v oknu. Namestite sami: sudo apt install xserver-xephyr",
+  okoXdotool: "Manjka xdotool: Lina ne najde okna v ospredju in ne klikne po točki. Namestite sami: sudo apt install xdotool",
+  okoAtspi: "Manjka dostopnost AT-SPI: Lina ne bere oštevilčenih elementov okna. Namestite sami: sudo apt install at-spi2-core gir1.2-atspi-2.0 python3-gi",
+  okoRsdo: "Slovenski prepis RSDO ni nameščen: slovenski govor razume samo spletni prepoznavalnik. Namestite ga v Nastavitve → Dodatki.",
+  okoLokalni: "Lokalni model ni nameščen: hitri koraki na zaslonu in zasebne naloge gredo v oblak. Namestite ga v Nastavitve → Možgani → Lokalni možgani.",
+  okoSafeerctl: "Safeer Link (safeerctl) ni nameščen: Lina ne upravlja TV in drugih vaših naprav. Namestite Safeer OS ali Safeer Control.",
+  okoVse: "Vse za upravljanje računalnika je nameščeno.",
+  okoObveznoVse: "Vse, kar upravljanje računalnika nujno potrebuje, je nameščeno.",
+  okoNeobvezno: "neobvezno",
+  okoWindows: "Na Windows Lina oken še ne upravlja; pregleda okolja ni.",
+  hkNaslov: "Hitri koraki na zaslonu",
+  hkOpis: "Ko Lina prebere okno in mora samo izbrati naslednji element, odloči hitrejši ali cenejši nastavljeni model; načrt in preverjanje ostaneta na modelu naloge. Potrditve ostanejo enake. Pri modelih Gemini in Vertex še ne velja.",
+  okoStikalo: "V »Kaj potrebuje vas« pokaži, kaj manjka za upravljanje računalnika",
+  okoStikaloOpis: "Lina samo preveri, kaj je nameščeno (največ enkrat na minuto); sama ne namešča ničesar.",
   uciNapaka: "Nastavitve samoučenja ni mogoče shraniti.",
   lhNaslov: "Lina se uči postopkov iz vaših navodil",
   lhOpis: "Recite »Nauči se postopka …« in naštejte korake: Lina sestavi učno enoto, jo uporablja v pogovoru z vami in z »preveri me iz …« izmeri, kaj že znate, ter preveri razumevanje po koraku. Enote ostanejo samo na tem računalniku, nikoli pri klicih. Metoda: LearnHarness (AGPL-3.0).",
@@ -1024,6 +1043,23 @@ export const en2: { [K in Beseda2]: string } = {
   linZaslonNapakaNiXephyr: "Xephyr is not installed (package xserver-xephyr). Lina does not install packages.",
   linZaslonNapakaNiXvfb: "Xvfb is not installed (package xvfb). Lina does not install packages.",
   linZaslonNapakaDrugaVrsta: "The screen is already running in a different mode. Stop it first.",
+  okoNaslov: "Missing for computer control",
+  okoWayland: "Wayland session: Lina does not control windows on your screen (she works on her own background screen). To control windows, sign in to an X11 session (Cinnamon).",
+  okoXvfb: "Xvfb is not installed (package xvfb): Lina cannot work on her own background screen. Install it yourself: sudo apt install xvfb",
+  okoXephyr: "Xephyr is not installed (package xserver-xephyr): you cannot watch Lina's screen in a window. Install it yourself: sudo apt install xserver-xephyr",
+  okoXdotool: "xdotool is missing: Lina cannot find the foreground window or click at a point. Install it yourself: sudo apt install xdotool",
+  okoAtspi: "AT-SPI accessibility is missing: Lina cannot read the numbered elements of a window. Install it yourself: sudo apt install at-spi2-core gir1.2-atspi-2.0 python3-gi",
+  okoRsdo: "RSDO Slovenian transcription is not installed: only the online recogniser understands Slovenian speech. Install it in Settings → Add-ons.",
+  okoLokalni: "The local model is not installed: quick screen steps and private tasks go to the cloud. Install it in Settings → AI → Local brains.",
+  okoSafeerctl: "Safeer Link (safeerctl) is not installed: Lina cannot control your TV and other devices. Install Safeer OS or Safeer Control.",
+  okoVse: "Everything for computer control is installed.",
+  okoObveznoVse: "Everything computer control needs is installed.",
+  okoNeobvezno: "optional",
+  okoWindows: "On Windows Lina does not control windows yet; there is no environment check.",
+  hkNaslov: "Quick screen steps",
+  hkOpis: "When Lina has read a window and only needs to pick the next element, a faster or cheaper configured model decides; planning and checking stay on the task's model. Confirmations stay the same. Does not apply to Gemini and Vertex models yet.",
+  okoStikalo: "Show in »What needs you« what is missing for computer control",
+  okoStikaloOpis: "Lina only checks what is installed (at most once a minute); she installs nothing herself.",
   uciNapaka: "The self-learning setting could not be saved.",
   lhNaslov: "Lina learns procedures from your instructions",
   lhOpis: "Say “Learn the procedure …” and list the steps: Lina builds a learning unit, uses it in conversations with you, and with “quiz me on …” measures what you already know and checks understanding step by step. Units stay on this computer only, never in calls. Method: LearnHarness (AGPL-3.0).",
@@ -1535,6 +1571,11 @@ export const en2: { [K in Beseda2]: string } = {
   prZgostitev: "Charter hash",
   prOcena: "Rough estimate: up to {m} min of work and {z} tokens. If the task exceeds it, I tell you the usage so far and a new estimate, and continue; what is done is in the task session. You can stop at any time and what is done stays. I ask you when less than 500 MB of disk space is left.",
   prProjektiNaslov: "Projects that need you",
+};
+
+/** F6 doctor: vrstica za vsak manjkajoci del (kaj omogoca in kako ga namestite sami); kartica na Domovu in scripts/lina-doctor.mts. */
+export const NAPIS_OKOLJA: Record<IdOkolja, Beseda2> = {
+  wayland: "okoWayland", xvfb: "okoXvfb", xephyr: "okoXephyr", xdotool: "okoXdotool", atspi: "okoAtspi", rsdo: "okoRsdo", lokalni: "okoLokalni", safeerctl: "okoSafeerctl",
 };
 
 /** Privzeto jezik vmesnika (glej jezikVmesnika v lib/lina/besedila.ts). */
