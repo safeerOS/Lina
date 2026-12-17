@@ -29,6 +29,16 @@ test("Paperclip tece v vsebniku Node 24 kot uporabnik node", () => {
   assert.ok(args.join(" ").includes("su -s /bin/sh node"));
 });
 
+test("Paperclip: obe stikali telemetrije in pripeta razlicica (ne @latest)", () => {
+  const args = ukazZagona(DODATKI.paperclip!);
+  // README paperclipai/paperclip (17. 12. 2026): telemetrija privzeto vklopljena; lastnik 19. 11.: izklop PRED zagonom
+  assert.ok(args.includes("PAPERCLIP_TELEMETRY_DISABLED=1"));
+  assert.ok(args.includes("DO_NOT_TRACK=1"));
+  const ukaz = args.join(" ");
+  assert.ok(!ukaz.includes("@latest"), "ob ponovnem zagonu vsebnika se ne sme nalozit nepregledana nova razlicica");
+  assert.match(ukaz, /paperclipai@\d{4}\.\d+\.\d+ onboard/);
+});
+
 test("vklopljen dodatek se zazene, izklopljen ustavi", async () => {
   const klici: string[][] = [];
   const izid = await uskladiDodatke({ n8n: true, paperclip: false }, lazni({ "lina-dodatek-paperclip": "running" }, klici));

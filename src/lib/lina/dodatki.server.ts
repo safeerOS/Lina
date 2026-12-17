@@ -30,6 +30,10 @@ export const izvajalecDocker: Izvajalec = (args) =>
     });
   });
 
+// Pripeta razlicica (npm 17. 12. 2026): @latest bi ob vsakem ponovnem zagonu vsebnika nalozil nepregledano novo kodo.
+// shortcut: nadgradnja je rocna sprememba te vrstice; ko bo pogosta, stikalo »posodobi dodatek« s pregledom.
+const PAPERCLIP_RAZLICICA = "2026.1214.0";
+
 export const DODATKI: Record<DodatekId, OpisDodatka | null> = {
   n8n: {
     id: "n8n",
@@ -57,12 +61,13 @@ export const DODATKI: Record<DodatekId, OpisDodatka | null> = {
     vratVsebnika: 3100,
     nosilec: "lina-dodatek-paperclip",
     potNosilca: "/home/node/.paperclip",
-    okolje: ["DO_NOT_TRACK=1"],
+    // telemetrija je pri Paperclipu privzeto vklopljena (README, 17. 12. 2026): obe stikali, kot je odlocil lastnik 19. 11.
+    okolje: ["PAPERCLIP_TELEMETRY_DISABLED=1", "DO_NOT_TRACK=1"],
     // Postgres (vgrajen) ne tece kot root: zagon kot uporabnik node; onboard je idempotenten (obstojec nastavitev ostane).
     ukaz: [
       "sh",
       "-c",
-      'chown node /home/node/.paperclip && exec su -s /bin/sh node -c "cd /home/node && npx --yes paperclipai@latest onboard --yes --bind lan && exec npx --yes paperclipai@latest run"',
+      `chown node /home/node/.paperclip && exec su -s /bin/sh node -c "cd /home/node && npx --yes paperclipai@${PAPERCLIP_RAZLICICA} onboard --yes --bind lan && exec npx --yes paperclipai@${PAPERCLIP_RAZLICICA} run"`,
     ],
   },
   affine: null,
