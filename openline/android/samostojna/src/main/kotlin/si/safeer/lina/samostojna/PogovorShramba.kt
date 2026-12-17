@@ -15,13 +15,23 @@ class PogovorShramba(private val shramba: Shramba) {
         private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     }
 
+    /** false = zadnje branje ni uspelo (npr. kljuc ta hip ni na voljo); [dopolni] ga poskusi znova. */
+    private var prebrano = false
     private var sporocila: MutableList<PogovorSinhron> = nalozi()
 
     private fun nalozi(): MutableList<PogovorSinhron> = try {
+        prebrano = false
         val s = shramba.preberi()
+        prebrano = true
         if (s.isNullOrBlank()) mutableListOf() else json.decodeFromString<List<PogovorSinhron>>(s).filter(::veljavno).toMutableList()
     } catch (_: Exception) {
         mutableListOf()
+    }
+
+    private fun dopolni() {
+        if (prebrano) return
+        val vmes = sporocila
+        sporocila = (nalozi() + vmes).distinct().sortedBy { java.time.Instant.parse(it.cas) }.toMutableList()
     }
 
     /** Zapis meje (F3 »Nov pogovor«): sporocila z istim ali starejsim casom niso vec del pogovora in jih sinhronizacija ne vrne. */
@@ -37,6 +47,7 @@ class PogovorShramba(private val shramba: Shramba) {
     /** Sporocila tekocega pogovora (brez starih pred mejo in brez mej). */
     @Synchronized
     fun vsa(): List<PogovorSinhron> {
+        dopolni()
         val meja = mejaCas()
         return sporocila.filter { !jeMeja(it) && (meja == null || java.time.Instant.parse(it.cas) > meja) }
     }
@@ -47,6 +58,7 @@ class PogovorShramba(private val shramba: Shramba) {
      */
     @Synchronized
     fun novPogovor(cas: java.time.Instant = java.time.Instant.now()) {
+        dopolni()
         val zadnji = sporocila.filter { !jeMeja(it) }.maxOfOrNull { java.time.Instant.parse(it.cas) } ?: cas
         sporocila.add(PogovorSinhron(MEJA, "-", maxOf(zadnji, cas).toString()))
         sporocila = sporocila.sortedBy { java.time.Instant.parse(it.cas) }.takeLast(NAJVEC + 1).toMutableList()
@@ -65,6 +77,7 @@ class PogovorShramba(private val shramba: Shramba) {
     /** Kot [zlij], vrne pa dodana sporocila (za spomin pogovorov: samo nova, brez podvajanja). */
     @Synchronized
     fun zlijInVrni(prejeta: List<PogovorSinhron>): List<PogovorSinhron> {
+        dopolni()
         val znana = sporocila.map { Triple(it.vloga, it.cas, it.besedilo) }.toHashSet()
         val meja = mejaCas()
         val dodana = mutableListOf<PogovorSinhron>()

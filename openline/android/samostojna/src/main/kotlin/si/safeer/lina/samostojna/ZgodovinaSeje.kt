@@ -31,21 +31,33 @@ class ZgodovinaSeje(private val shramba: Shramba, private val najvec: Int = NAJV
 
     data class Obnova(val danes: List<Sporocilo>, val povzetek: String)
 
+    /** false = zadnje branje ni uspelo (npr. kljuc ta hip ni na voljo); [dopolni] ga poskusi znova. */
+    private var prebrano = false
     private var obrati: MutableList<ObratSeje> = nalozi()
 
     private fun nalozi(): MutableList<ObratSeje> = try {
+        prebrano = false
         val s = shramba.preberi()
+        prebrano = true
         if (s.isNullOrBlank()) mutableListOf()
         else json.decodeFromString<List<ObratSeje>>(s).filter { it.vloga == MEJA || ((it.vloga == "user" || it.vloga == "model") && it.besedilo.isNotBlank()) }.toMutableList()
     } catch (_: Exception) {
         mutableListOf()
     }
 
+    private fun dopolni() {
+        if (prebrano) return
+        val vmes = obrati
+        obrati = nalozi()
+        val sj = tekoca()
+        vmes.mapTo(obrati) { it.copy(seja = it.seja + sj) }
+    }
+
     /** Stevilka tekocega pogovora: najvisja znana (nov pogovor jo poveca, tudi ce se ni obratov). */
     private fun tekoca(): Int = obrati.maxOfOrNull { it.seja } ?: 0
 
     @Synchronized
-    fun vsi(): List<ObratSeje> = obrati.filter { it.vloga != MEJA }
+    fun vsi(): List<ObratSeje> { dopolni(); return obrati.filter { it.vloga != MEJA } }
 
     /**
      * F3: nov pogovor. Stari obrati OSTANEJO v zgodovini (nic se ne izbrise): ob naslednjem zagonu pridejo kot povzetek
@@ -53,6 +65,7 @@ class ZgodovinaSeje(private val shramba: Shramba, private val najvec: Int = NAJV
      */
     @Synchronized
     fun novaSeja(cas: Long) {
+        dopolni()
         obrati.add(ObratSeje(MEJA, "", cas, tekoca() + 1))
         while (obrati.size > najvec) obrati.removeAt(0)
         try { shramba.shrani(json.encodeToString(obrati.toList())) } catch (_: Exception) { /* ostane v pomnilniku */ }
@@ -64,6 +77,7 @@ class ZgodovinaSeje(private val shramba: Shramba, private val najvec: Int = NAJV
         val u = uporabnik.trim()
         val l = lina.trim()
         if (u.isEmpty() || l.isEmpty() || SpominPogovorov.jeSkrivnost(u) || SpominPogovorov.jeSkrivnost(l)) return false
+        dopolni()
         val sj = tekoca()
         obrati.add(ObratSeje("user", u.take(NAJVEC_ZNAKOV), cas, sj))
         obrati.add(ObratSeje("model", l.take(NAJVEC_ZNAKOV), cas, sj))
@@ -73,9 +87,9 @@ class ZgodovinaSeje(private val shramba: Shramba, private val najvec: Int = NAJV
     }
 
     @Synchronized
-    fun izbrisi() {
+    fun izbrisi(): Boolean {
         obrati.clear()
-        try { shramba.shrani("[]") } catch (_: Exception) { }
+        return runCatching { shramba.shrani("[]") }.isSuccess
     }
 
     /**
@@ -84,6 +98,7 @@ class ZgodovinaSeje(private val shramba: Shramba, private val najvec: Int = NAJV
      */
     @Synchronized
     fun obnovi(danes: LocalDate, cona: ZoneId): Obnova {
+        dopolni()
         val dan = { o: ObratSeje -> Instant.ofEpochMilli(o.cas).atZone(cona).toLocalDate() }
         val sj = tekoca()
         val danasnji = obrati.filter { it.vloga != MEJA && dan(it) == danes && it.seja == sj }.dropWhile { it.vloga != "user" }.let { s -> if (s.lastOrNull()?.vloga == "user") s.dropLast(1) else s }

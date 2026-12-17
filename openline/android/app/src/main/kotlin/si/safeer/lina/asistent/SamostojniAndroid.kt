@@ -10,6 +10,8 @@ import si.safeer.lina.samostojna.OdgovorHttp
 import si.safeer.lina.samostojna.Ponudnik
 import si.safeer.lina.samostojna.Prenos
 import si.safeer.lina.samostojna.ShranjevalnikKljuca
+import si.safeer.lina.samostojna.Shramba
+import si.safeer.lina.samostojna.SifriranaShramba
 import si.safeer.lina.samostojna.Zapisek
 import si.safeer.lina.samostojna.zapiskiIzJsona
 import si.safeer.lina.samostojna.zapiskiVJson
@@ -90,6 +92,9 @@ class KeystoreShranjevalnik private constructor(
     companion object {
         /** NALOGA-35: stanje uskladitve kljucev za mozgane (z vrednostmi in kljucem para) - svoj AES kljuc in zapis. */
         fun zaKljuceMozganov(context: Context) = KeystoreShranjevalnik(context, "lina_kljuci_mozganov", "kljuci_mozganov_stanje")
+
+        /** Podatkovni kljuc zasebnih zapisov ([ZasebniZapisi]): svoj AES kljuc in zapis. */
+        fun zaZasebneZapise(context: Context) = KeystoreShranjevalnik(context, "lina_zasebni_zapisi", "zasebni_zapisi_kljuc")
     }
 
     private fun kljucAes(ustvari: Boolean): SecretKey? {
@@ -116,11 +121,16 @@ class KeystoreShranjevalnik private constructor(
         KljucGemini(String(c.doFinal(vse, 12, vse.size - 12), Charsets.UTF_8))
     } catch (_: Exception) { null }
 
-    override fun shrani(k: KljucGemini) {
+    override fun shrani(k: KljucGemini) = zapisi(k).apply()
+
+    /** Kot [shrani], a vrne sele, ko je zapis na disku. */
+    fun shraniTrajno(k: KljucGemini): Boolean = zapisi(k).commit()
+
+    private fun zapisi(k: KljucGemini): android.content.SharedPreferences.Editor {
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.ENCRYPT_MODE, kljucAes(true)!!)
         val tajnopis = c.doFinal(k.izpostavi().toByteArray(Charsets.UTF_8))
-        prefs().edit().putString(KLJUC, Base64.encodeToString(c.iv + tajnopis, Base64.NO_WRAP)).apply()
+        return prefs().edit().putString(KLJUC, Base64.encodeToString(c.iv + tajnopis, Base64.NO_WRAP))
     }
 
     /** Zapis obstaja (tudi ce ga Keystore ta hip ne odpre) - loci »ni kljuca« od »neberljiv« (NALOGA-35, slepi S4). */
@@ -257,19 +267,29 @@ object SkupniKljuci {
 /** Zapiski na telefonu. Poskodovan zapis se pred prvim novim zapisom shrani kot varnostna kopija, nikoli ne izgine tiho. */
 class ZapiskiShramba(private val context: Context) {
     private fun prefs() = context.getSharedPreferences(SHRAMBA, Context.MODE_PRIVATE)
+    private val shramba by lazy {
+        SifriranaShramba(object : Shramba {
+            override fun preberi(): String? = prefs().getString(ZAPISKI, null)
+            override fun shrani(vsebina: String) { prefs().edit().putString(ZAPISKI, vsebina).apply() }
+        }, ZasebniZapisi.sifra(context), ::shraniPoskodovano)
+    }
 
+    /** Ob nedosegljivem kljucu prazen seznam; [shrani] je do uspesnega branja zaprt, zato se nic ne prepise. */
     @Synchronized fun beri(): List<Zapisek> {
-        val surovo = prefs().getString(ZAPISKI, null) ?: return emptyList()
-        zapiskiIzJsona(surovo)?.let { return it }
-        // vsak razlicen poskodovan zapis dobi svojo kopijo
-        val kopija = if (prefs().getString(ZAPISKI_POSKODOVANI, surovo) == surovo) ZAPISKI_POSKODOVANI else ZAPISKI_POSKODOVANI + "_" + surovo.hashCode()
-        if (!prefs().contains(kopija)) prefs().edit().putString(kopija, surovo).apply()
+        val cisto = try { shramba.preberi() } catch (_: java.io.IOException) { null } ?: return emptyList()
+        zapiskiIzJsona(cisto)?.let { return it }
+        shraniPoskodovano(prefs().getString(ZAPISKI, null) ?: return emptyList())
         return emptyList()
     }
 
-    @Synchronized fun shrani(zapiski: List<Zapisek>) {
-        prefs().edit().putString(ZAPISKI, zapiskiVJson(zapiski)).apply()
+    private fun shraniPoskodovano(surovo: String) {
+        // vsak razlicen poskodovan zapis dobi svojo kopijo
+        val kopija = if (prefs().getString(ZAPISKI_POSKODOVANI, surovo) == surovo) ZAPISKI_POSKODOVANI else ZAPISKI_POSKODOVANI + "_" + surovo.hashCode()
+        if (!prefs().contains(kopija)) prefs().edit().putString(kopija, surovo).apply()
     }
+
+    /** false = zapisek NI shranjen (kljuc ta hip ni na voljo). */
+    @Synchronized fun shrani(zapiski: List<Zapisek>): Boolean = runCatching { shramba.shrani(zapiskiVJson(zapiski)) }.isSuccess
 
     private companion object { const val ZAPISKI = "zapiski"; const val ZAPISKI_POSKODOVANI = "zapiski_poskodovani" }
 }

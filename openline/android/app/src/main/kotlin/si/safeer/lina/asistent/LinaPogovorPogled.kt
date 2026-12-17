@@ -601,9 +601,10 @@ class LinaPogovorPogled(
         }
     }
 
-    private fun shraniZapiske(novi: List<Zapisek>) {
-        zapiski.shrani(novi)
+    private fun shraniZapiske(novi: List<Zapisek>): Boolean {
+        val uspelo = zapiski.shrani(novi)
         izvoziZapiske()
+        return uspelo
     }
 
     private fun izvoziZapiske() {
@@ -654,7 +655,11 @@ class LinaPogovorPogled(
             vrstica.addView(vsebina, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             vrstica.addView(Button(a, null, 0, R.style.Gw_Button).apply {
                 text = a.getString(R.string.local_note_delete)
-                setOnClickListener { shraniZapiske(izbrisiZapisek(zapiski.beri(), z.id, System.currentTimeMillis())); osveziZapiske() }
+                setOnClickListener {
+                    val uspelo = shraniZapiske(izbrisiZapisek(zapiski.beri(), z.id, System.currentTimeMillis()))
+                    if (!uspelo) android.widget.Toast.makeText(a, R.string.summary_delete_failed, android.widget.Toast.LENGTH_LONG).show()
+                    osveziZapiske()
+                }
             })
             zapiskiSeznam.addView(vrstica)
         }
@@ -1082,8 +1087,8 @@ class LinaPogovorPogled(
                         if (dodatek.isBlank()) zOpombo else zOpombo.trimEnd() + "\n\n" + dodatek
                     }
                     is Odgovor.Zapisek -> {
-                        shraniZapiske(dodajZapisek(zapiski.beri(), odgovor.besedilo, System.currentTimeMillis(), UUID.randomUUID().toString()))
-                        odgovor.prikaz(a.getString(R.string.local_note_saved, odgovor.besedilo))
+                        val uspelo = shraniZapiske(dodajZapisek(zapiski.beri(), odgovor.besedilo, System.currentTimeMillis(), UUID.randomUUID().toString()))
+                        odgovor.prikaz(if (uspelo) a.getString(R.string.local_note_saved, odgovor.besedilo) else a.getString(R.string.didnt_work))
                     }
                     is Odgovor.Opomnik -> {
                         // 2j: pravi alarm ob casu; neveljaven ali pretekel cas se ne nastavi tiho, ampak se uporabniku pove.
