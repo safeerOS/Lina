@@ -8,10 +8,10 @@
  * Komentarji brez sumnikov (slog projekta).
  */
 import { constants } from "node:fs";
-import { lstat, mkdir, open, readdir, rename, unlink } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, unlink } from "node:fs/promises";
 import path from "node:path";
 import type { IzidOrodja, RazredTveganja } from "./orkestrator.ts";
-import { readJsonFile } from "./store.server.ts";
+import { readJsonFile, zamenjajDatoteko } from "./store.server.ts";
 
 export const MAPA_SLEDI = "sled-dejanj";
 export const DATOTEKA_SLEDI = "sled.jsonl";
@@ -189,7 +189,7 @@ export function ustvariSled(root: string, o: OdvisnostiSledi = {}): Sled {
     else if (st?.size) {
       const zacetek = await casPrveVrstice();
       if (st.size + Buffer.byteLength(vrstica) > meja || zdaj() - zacetek >= DAN_SLEDI_MS) {
-        await rename(pot, path.join(mapa, `sled-${String(zacetek).padStart(13, "0")}.jsonl`));
+        await zamenjajDatoteko(pot, path.join(mapa, `sled-${String(zacetek).padStart(13, "0")}.jsonl`));
         pometeno = false;
       }
     }
