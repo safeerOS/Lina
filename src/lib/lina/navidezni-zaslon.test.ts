@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { mkdtemp, stat } from "node:fs/promises";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, it } from "node:test";
@@ -527,6 +527,75 @@ describe("lastno vodilo seje za AT-SPI", () => {
     assert.equal(existsSync(path.join(zunaj, "pomembno.txt")), true, "povezavi se ne sledi");
   });
 
+  it("vodilo umre samo (sesutje): Kernel ga ne dobi vec (okolje brez dbus, vticnica in zapis pid odstranjena), zaslon ostane", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    const ust: string[] = [];
+    let umri!: () => void;
+    const konec = new Promise<void>((ok) => (umri = ok));
+    const vodilo = async () => {
+      const v = await fakeVodilo(root, ust)();
+      writeFileSync(path.join(v.run, "bus"), "");
+      return { ...v, konec };
+    };
+    await vklopiZaslon(root, "ozadje", { ...lazno().odv, vodilo });
+    umri();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.deepEqual(JSON.parse(readFileSync(path.join(root, "linin-zaslon.okolje"), "utf8")), { DISPLAY: ":48", pid: process.pid }, "brez dbus");
+    assert.equal(existsSync(path.join(root, "linin-zaslon.dbus")), false);
+    assert.equal(existsSync(path.join(root, "linin-zaslon-run", "bus")), false, "stara vticnica bi sicer prestala preverbo Kernela");
+    assert.equal(zOkoljemLininegaZaslona(UPORABNIKOVO).DBUS_SESSION_BUS_ADDRESS, undefined);
+    assert.equal(okoljeLininegaZaslona()?.DISPLAY, ":48", "zaslon dela naprej brez dostopnosti");
+    ustaviZaslon();
+  });
+
+  it("nasa ustavitev vodila ne sprozi nadzora (okolje se po ustavitvi ne zapise znova)", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    let umri!: () => void;
+    const konec = new Promise<void>((ok) => (umri = ok));
+    await vklopiZaslon(root, "ozadje", { ...lazno().odv, vodilo: async () => ({ ...(await fakeVodilo(root, [])()), ustavi: () => umri(), konec }) });
+    ustaviZaslon();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(existsSync(path.join(root, "linin-zaslon.okolje")), false);
+  });
+
+  it("demon vodila dobi samo PATH, jezik in zaslon (brez HOME: ~/.local/share/dbus-1 bi dodal storitve)", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
+    let env: NodeJS.ProcessEnv = {};
+    await vklopiZaslon(root, "ozadje", { ...lazno().odv, okolje: { HOME: "/dom", DISPLAY: ":0" }, vodilo: async (_r, e) => { env = e; return null; } });
+    ustaviZaslon();
+    assert.equal(env.HOME, undefined);
+    assert.equal(env.DISPLAY, ":48");
+  });
+
+  it("nastavitev vodila: aktivira samo storitve iz nase mape (ne sistemskih ne uporabnikovih), poti XML-ubezne", async () => {
+    const { nastavitevVodila } = await import("./navidezni-zaslon.server.ts");
+    const c = nastavitevVodila("/p/a&b<c/run", "/p/a&b<c/run/storitve");
+    assert.ok(!c.includes("standard_session_servicedirs"));
+    assert.ok(!c.includes("<servicedir>/usr"));
+    assert.equal((c.match(/<servicedir>/g) ?? []).length, 1);
+    assert.ok(c.includes("<servicedir>/p/a&amp;b&lt;c/run/storitve</servicedir>"));
+    assert.ok(c.includes("<listen>unix:path=/p/a&amp;b&lt;c/run/bus</listen>"));
+  });
+
+  it("zivo (ce je dbus-daemon in at-spi-bus-launcher): aktivirati je mogoce samo org.a11y.Bus; konec se sprozi ob ustavitvi", { skip: !existsSync("/usr/bin/dbus-daemon") || !existsSync("/usr/libexec/at-spi-bus-launcher") }, async () => {
+    const { privzetoVodilo } = await import("./navidezni-zaslon.server.ts");
+    const { execFile } = await import("node:child_process");
+    const root = await mkdtemp(path.join(tmpdir(), "lina-vodilo-"));
+    const v = await privzetoVodilo(root, { PATH: "/usr/bin:/bin", LANG: "C.UTF-8" });
+    assert.ok(v, "vodilo se ni zagnalo");
+    try {
+      const izpis = await new Promise<string>((ok, ne) => execFile("/usr/bin/dbus-send", ["--bus=" + v.naslov, "--print-reply", "--dest=org.freedesktop.DBus", "/", "org.freedesktop.DBus.ListActivatableNames"], (e, so) => (e ? ne(e) : ok(so))));
+      assert.deepEqual([...izpis.matchAll(/string "([^"]+)"/g)].map((m) => m[1]).sort(), ["org.a11y.Bus", "org.freedesktop.DBus"]);
+      // okolje aktivacije (LD_PRELOAD, PATH) bi ukaz sicer podtaknil v at-spi-bus-launcher, ki tece mimo Kernela
+      const napaka = await new Promise<string>((ok) => execFile("/usr/bin/dbus-send", ["--bus=" + v.naslov, "--print-reply", "--dest=org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus.UpdateActivationEnvironment", "dict:string:string:LD_PRELOAD,/tmp/x.so"], (e, so, se) => ok(e ? String(se) : `USPELO: ${so}`)));
+      assert.match(napaka, /AccessDenied/);
+    } finally {
+      v.ustavi();
+    }
+    await Promise.race([v.konec, new Promise((_, ne) => setTimeout(() => ne(new Error("konec se ni sprozil")), 5000))]);
+    rmSync(root, { recursive: true, force: true });
+  });
+
   it("zapis okolja ne uspe: ustavi se tudi vodilo (ne uhaja)", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "lina-zaslon-"));
     const ust: string[] = [];
@@ -635,7 +704,7 @@ describe("F2: nacini upravljanja (vodenje, dry-run, ozadje)", () => {
     const l = lazno();
     const brez = (okolje: Record<string, string>, stdout = "") =>
       orodjaUpravljanja(root, { okolje, windows: false, najdi: (i) => `/usr/bin/${i}`, izvedi: async () => ({ stdout: Buffer.from(stdout), stderr: Buffer.alloc(0) }) as never, zaslon: l.odv });
-    for (const okolje of [{ HOME: "/dom" }, { DISPLAY: ":0", WAYLAND_DISPLAY: "wayland-0" }] as Record<string, string>[]) {
+    for (const okolje of [{ HOME: "/dom" }, { DISPLAY: ":0", WAYLAND_DISPLAY: "wayland-0" }, { DISPLAY: ":0", XDG_SESSION_TYPE: "wayland" }] as Record<string, string>[]) {
       for (const i of ["dovoli_okno_racunalnika", "dejanje_v_oknu_racunalnika", "klik_v_oknu_racunalnika"]) {
         const r = await ime(brez(okolje), i).izvedi(DEJANJA[i]!, k(true));
         assert.equal("ok" in r && r.ok, false, `${i} ${JSON.stringify(okolje)}`);

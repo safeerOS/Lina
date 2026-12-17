@@ -39,7 +39,7 @@ export type OdvisnostiZaslona = {
 };
 /** koda: x11, ni-program, ni-stevilke, piskotek, okolje, ustavljen, ne-zagnal (vmesnik jo prevede; napaka = slovensko besedilo za model). */
 /** Lastno vodilo seje Lininega zaslona: svoj XDG_RUNTIME_DIR pod mapo podatkov (nikoli pod /run/user: POROCILO-64). */
-export type Vodilo = { naslov: string; run: string; pid: number; ustavi: () => void };
+export type Vodilo = { naslov: string; run: string; pid: number; ustavi: () => void; /** Konec procesa vodila (nadzor: umrlo vodilo se ne daje vec ukazom). */ konec?: Promise<void> };
 export type IzidZaslona = { ok: true; stevilka: number; vrsta: VrstaZaslona } | { ok: false; napaka: string; koda: string };
 
 const SIRINA = 1920;
@@ -219,14 +219,39 @@ const privzetoKoncajStari = (pid: number, zagon: string, imena: string[] = ["Xvf
   } catch { /* procesa ni vec */ }
 };
 
-/** dbus-daemon --session z DISPLAY Lininega zaslona (iz njegovega okolja se zazene at-spi-bus-launcher) in lastnim XDG_RUNTIME_DIR. */
-const privzetoVodilo = async (root: string, env: NodeJS.ProcessEnv): Promise<Vodilo | null> => {
+const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+/** Nastavitev vodila: aktivirajo se samo storitve iz nase mape (AT-SPI), ne 128 sistemskih in ne ~/.local/share/dbus-1/services
+ *  (privzeta seja bi ukazu z dbus-send/gdbus/busctl zagnala katerokoli storitev mimo pravil Kernela). UpdateActivationEnvironment je
+ *  zavrnjen: sicer bi ukaz podtaknil LD_PRELOAD/PATH v aktiviran at-spi-bus-launcher. deny za allow, da prevlada. */
+export function nastavitevVodila(run: string, storitve: string): string {
+  return `<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig><type>session</type><keep_umask/><listen>unix:path=${xml(path.join(run, "bus"))}</listen><auth>EXTERNAL</auth><servicedir>${xml(storitve)}</servicedir>
+<policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/>
+<deny send_destination="org.freedesktop.DBus" send_interface="org.freedesktop.DBus" send_member="UpdateActivationEnvironment"/></policy></busconfig>
+`;
+}
+const ZAGANJALNIK_ATSPI = ["/usr/libexec/at-spi-bus-launcher", "/usr/lib/at-spi2-core/at-spi-bus-launcher"];
+
+/** dbus-daemon z lastno nastavitvijo (samo AT-SPI), DISPLAY Lininega zaslona (iz njegovega okolja se zazene at-spi-bus-launcher) in lastnim XDG_RUNTIME_DIR. */
+export const privzetoVodilo = async (root: string, env: NodeJS.ProcessEnv): Promise<Vodilo | null> => {
   const dbus = "/usr/bin/dbus-daemon";
   if (!existsSync(dbus)) return null;
   const run = path.join(root, RUN);
   pocistiMapoBrezPriklopov(run);
   try { mkdirSync(run, { mode: 0o700, recursive: false }); } catch (e) { const st = (e as NodeJS.ErrnoException).code === "EEXIST" ? lstatSync(run, { throwIfNoEntry: false }) : undefined; if (!st?.isDirectory() || st.uid !== process.getuid?.()) return null; chmodSync(run, 0o700); }
-  const p = spawn(dbus, ["--session", "--nofork", "--print-address=1", `--address=unix:path=${path.join(run, "bus")}`], { env: { ...env, XDG_RUNTIME_DIR: run }, stdio: ["ignore", "pipe", "ignore"] });
+  const storitve = path.join(run, "storitve");
+  const nastavitev = path.join(run, "vodilo.conf");
+  try {
+    mkdirSync(storitve, { mode: 0o700 });
+    const atspi = ZAGANJALNIK_ATSPI.find((z) => existsSync(z)); // brez zaganjalnika: vodilo brez storitev (zaslon dela, brez dostopnosti)
+    if (atspi) writeFileSync(path.join(storitve, "org.a11y.Bus.service"), `[D-BUS Service]\nName=org.a11y.Bus\nExec=${atspi}\n`, { mode: 0o600, flag: "wx" });
+    writeFileSync(nastavitev, nastavitevVodila(run, storitve), { mode: 0o600, flag: "wx" });
+  } catch {
+    pocistiMapoBrezPriklopov(run);
+    return null;
+  }
+  const p = spawn(dbus, [`--config-file=${nastavitev}`, "--nofork", "--print-address=1", `--address=unix:path=${path.join(run, "bus")}`], { env: { ...env, XDG_RUNTIME_DIR: run }, stdio: ["ignore", "pipe", "ignore"] });
+  const konec = new Promise<void>((ok) => { p.once("exit", () => ok()); p.once("error", () => ok()); });
   const naslov = await new Promise<string | null>((ok) => {
     let b = "";
     const rok = setTimeout(() => ok(null), 5000);
@@ -239,7 +264,7 @@ const privzetoVodilo = async (root: string, env: NodeJS.ProcessEnv): Promise<Vod
     pocistiMapoBrezPriklopov(run);
     return null;
   }
-  return { naslov, run, pid: p.pid, ustavi: () => void p.kill("SIGTERM") };
+  return { naslov, run, pid: p.pid, ustavi: () => void p.kill("SIGTERM"), konec };
 };
 
 const NAMESTI: Record<VrstaZaslona, string> = {
@@ -281,7 +306,7 @@ async function vklopi(dir: string | undefined, vrsta: VrstaZaslona, odv: Odvisno
     pocisti(auth, pidfile);
     await writeFile(auth, "", { mode: 0o600, flag: "wx" }); // wx = O_EXCL: nova datoteka, ne sledi povezavi
     await (odv.xauth ?? privzetXauth)(auth, stevilka, randomBytes(16).toString("hex"));
-    chmodSync(auth, 0o600); // xauth datoteko zamenja (rename), dovoljenja ponovno nastavimo
+    chmodSync(auth, 0o600); // xauth datoteko zamenja z novo, dovoljenja ponovno nastavimo
   } catch {
     pocisti(auth);
     return { ok: false, napaka: "Piškotka zaslona ni bilo mogoče zapisati.", koda: "piskotek" };
@@ -306,7 +331,7 @@ async function vklopi(dir: string | undefined, vrsta: VrstaZaslona, odv: Odvisno
   // lastno vodilo seje za AT-SPI (brez njega zaslon deluje, a brez dostopnosti); okolje demona = zaslon Line + lasten XDG_RUNTIME_DIR
   let vodilo: Vodilo | null = null;
   try {
-    vodilo = await (odv.vodilo ?? privzetoVodilo)(root, { PATH: "/usr/bin:/bin", LANG: "C.UTF-8", ...(okolje.HOME ? { HOME: okolje.HOME } : {}), DISPLAY: `:${stevilka}`, XAUTHORITY: auth });
+    vodilo = await (odv.vodilo ?? privzetoVodilo)(root, { PATH: "/usr/bin:/bin", LANG: "C.UTF-8", DISPLAY: `:${stevilka}`, XAUTHORITY: auth }); // brez HOME (glej nastavitevVodila)
   } catch { vodilo = null; }
   t.vodilo = vodilo;
   if (t.preklicano) {
@@ -319,9 +344,10 @@ async function vklopi(dir: string | undefined, vrsta: VrstaZaslona, odv: Odvisno
     await writeFile(path.join(root, DBUS), `${vodilo.pid} ${zv ?? ""}\n`, { mode: 0o600 }).catch(() => undefined);
   }
   stanje = { stevilka, vrsta, auth, pidfile, proc, vodilo };
+  const zapisiOkolje = odv.zapisiOkolje ?? ((pot: string, vsebina: string) => writeFileSync(pot, vsebina, { mode: 0o600 }));
   try {
     // pid Line: Kernel ukazov ne preusmeri, ce Line ni vec (zaslon, osirotel po sesutju, ni vec njen)
-    (odv.zapisiOkolje ?? ((pot, vsebina) => writeFileSync(pot, vsebina, { mode: 0o600 })))(path.join(root, OKOLJE), JSON.stringify({ DISPLAY: `:${stevilka}`, pid: process.pid, ...(vodilo ? { dbus: vodilo.naslov } : {}) }));
+    zapisiOkolje(path.join(root, OKOLJE), JSON.stringify({ DISPLAY: `:${stevilka}`, pid: process.pid, ...(vodilo ? { dbus: vodilo.naslov } : {}) }));
   } catch {
     stanje = null;
     try { vodilo?.ustavi(); } catch { /* ze koncalo */ }
@@ -330,6 +356,14 @@ async function vklopi(dir: string | undefined, vrsta: VrstaZaslona, odv: Odvisno
     return { ok: false, napaka: "Okolja zaslona ni bilo mogoče zapisati.", koda: "okolje" };
   }
   poslusaj(true);
+  // vodilo je umrlo samo (sesutje, SIGKILL): Kernel ga ne sme vec dajati ukazom; vticnica bi lahko ostala in prestala njegovo preverbo
+  void vodilo?.konec?.then(() => {
+    if (stanje?.vodilo !== vodilo) return; // nasa ustavitev ali ze drug zaslon
+    stanje.vodilo = null;
+    rmSync(path.join(root, DBUS), { force: true });
+    rmSync(path.join(vodilo.run, "bus"), { force: true });
+    try { zapisiOkolje(path.join(root, OKOLJE), JSON.stringify({ DISPLAY: `:${stevilka}`, pid: process.pid })); } catch { /* brez vticnice Kernel vodila ne da */ }
+  });
   // zaslon se je koncal sam (uporabnik je zaprl okno Xephyr): stanje in piskotek se pocistita
   void proc.konec.then(() => { if (stanje?.proc === proc) { try { stanje.vodilo?.ustavi(); } catch { /* ze koncalo */ } pocisti(auth, pidfile); stanje = null; poslusaj(false); } });
   return { ok: true, stevilka, vrsta };
