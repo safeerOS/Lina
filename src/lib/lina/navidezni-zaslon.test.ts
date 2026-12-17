@@ -575,6 +575,9 @@ describe("lastno vodilo seje za AT-SPI", () => {
     assert.equal((c.match(/<servicedir>/g) ?? []).length, 1);
     assert.ok(c.includes("<servicedir>/p/a&amp;b&lt;c/run/storitve</servicedir>"));
     assert.ok(c.includes("<listen>unix:path=/p/a&amp;b&lt;c/run/bus</listen>"));
+    // brez zivega dbus (CI brez at-spi) mora izpad zavrnitve vseeno pasti: deny obstaja in je za allow (zadnje pravilo prevlada)
+    const deny = c.indexOf('<deny send_destination="org.freedesktop.DBus" send_interface="org.freedesktop.DBus" send_member="UpdateActivationEnvironment"/>');
+    assert.ok(deny > c.lastIndexOf("<allow "), "UpdateActivationEnvironment mora biti zavrnjen za vsemi allow");
   });
 
   it("zivo (ce je dbus-daemon in at-spi-bus-launcher): aktivirati je mogoce samo org.a11y.Bus; konec se sprozi ob ustavitvi", { skip: !existsSync("/usr/bin/dbus-daemon") || !existsSync("/usr/libexec/at-spi-bus-launcher") }, async () => {
