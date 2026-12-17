@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { writeJson } from "./store.server.ts";
 import type { IzvajalecZaslona } from "./zaslon-naprave.server.ts";
-import { izvediLokalniUkaz, lokalniUkazIzBesedila, type OdvisnostiLokalnih } from "./lokalni-ukazi.server.ts";
+import { izvediLokalniUkaz, lokalniUkazIzBesedila, zavrziCakajociKlik, type OdvisnostiLokalnih } from "./lokalni-ukazi.server.ts";
 import { razberiLokalniUkaz as razberiLokalniUkazIzStreznika } from "./lokalni-ukazi.ts";
 
 const mape: string[] = [];
@@ -28,10 +28,11 @@ const LINA: Okno = { xid: "100", razred: "Lina", naslov: "Lina", pid: 10 };
 const UREJ: Okno = { xid: "200", razred: "Xed", naslov: "zapiski.txt", pid: 20 };
 const POSTA: Okno = { xid: "300", razred: "Thunderbird", naslov: "Prejeto - Thunderbird", pid: 30 };
 
-function lazno(o: { okna?: Okno[]; aktivno?: string; poAktivaciji?: string; podKazalcem?: string; sklad?: string[]; zaklenjen?: boolean; brezXdotool?: boolean; okolje?: NodeJS.ProcessEnv; poAktivacijiNaslov?: string; xdgPot?: string } = {}) {
+function lazno(o: { okna?: Okno[]; aktivno?: string; poAktivaciji?: string; podKazalcem?: string; sklad?: string[]; zaklenjen?: boolean; brezXdotool?: boolean; okolje?: NodeJS.ProcessEnv; poAktivacijiNaslov?: string; xdgPot?: string; drevo?: unknown[] } = {}) {
   const okna = (o.okna ?? [LINA, UREJ]).map((w) => ({ ...w }));
   const klici: string[][] = [];
   const zagoni: string[][] = [];
+  const pomocnik: Array<{ ukaz: string; arg: Record<string, unknown> }> = [];
   let aktivno = o.aktivno ?? LINA.xid;
   const izvedi: IzvajalecZaslona = async (program, args) => {
     const ime = path.basename(program);
@@ -56,6 +57,15 @@ function lazno(o: { okna?: Okno[]; aktivno?: string; poAktivaciji?: string; podK
       const w = okno(args[1]);
       return w ? ok(`WM_CLASS(STRING) = "${w.razred.toLowerCase()}", "${w.razred}"\n`) : Promise.reject(new Error("BadWindow"));
     }
+    if (ime === "python3") {
+      const ukaz = args[2]!;
+      const arg = JSON.parse(args[3]!) as Record<string, unknown>;
+      pomocnik.push({ ukaz, arg });
+      if (ukaz === "okno") return ok(JSON.stringify({ ok: true, bus: ":1.42", okno: "12", pid: arg.pid }));
+      if (ukaz === "drevo") return ok(JSON.stringify({ ok: true, vozlisca: o.drevo ?? DREVO, prekinjeno: null }));
+      if (ukaz === "dejanje") return ok(JSON.stringify({ ok: true, dejanje: "press", element: arg }));
+      return ok(JSON.stringify({ ok: false, koda: "argumenti", napaka: "?" }));
+    }
     if (ime === "xwininfo") return ok("  Absolute upper-left X:  100\n  Absolute upper-left Y:  100\n  Width: 600\n  Height: 400\n");
     throw new Error(`neznan program ${program}`);
   };
@@ -65,10 +75,123 @@ function lazno(o: { okna?: Okno[]; aktivno?: string; poAktivaciji?: string; podK
     okolje: o.okolje ?? { DISPLAY: ":168", HOME: "/home/x", PATH: "/usr/bin" },
     windows: false,
     zazeni: async (p, a) => { zagoni.push([path.basename(p), ...a]); return true; },
+    zagonProcesa: async () => "123456",
+    skripta: "/lazno/lina-atspi.py",
   };
   const xd = () => klici.filter((k) => k[0] === "xdotool").map((k) => k.slice(1).join(" "));
-  return { odv, klici, zagoni, xd };
+  return { odv, klici, zagoni, xd, pomocnik };
 }
+
+// okno je na (100,100) velikosti 600x400 (xwininfo v laznem)
+const DREVO = [
+  { id: "1", vloga: "frame", globina: 0, ime: "zapiski.txt", obseg: [100, 100, 600, 400] },
+  { id: "7", vloga: "push button", globina: 2, ime: "Shrani", obseg: [310, 194, 180, 64], dejanja: ["press"] },
+  { id: "8", vloga: "push button", globina: 2, ime: "Zapri okno", obseg: [500, 194, 100, 64], dejanja: ["click"] },
+  { id: "9", vloga: "geslo", globina: 2, ime: "Geslo", obseg: [120, 300, 300, 40], dejanja: ["activate"] },
+  { id: "10", vloga: "label", globina: 2, ime: "Napis", obseg: [120, 260, 100, 20] },
+  { id: "11", vloga: "push button", globina: 2, ime: "Skrito", obseg: [900, 900, 50, 20], dejanja: ["press"] },
+];
+
+describe("stevilke, klikni N, pokazi na (OpenSky)", () => {
+  it("stevilke: samo elementi s klikom, brez gesel; klikni 2 vprasa, »da« klikne prek dejanja dostopnosti", async () => {
+    const r = await koren();
+    const l = lazno();
+    const s = await izvediLokalniUkaz(r, { vrsta: "stevilke" }, l.odv);
+    assert.equal(s.ok, true, JSON.stringify(s));
+    assert.ok(s.ok && s.izVirov === true, "imena elementov so podatek tujega okna");
+    const besedilo = s.ok ? s.rezultat : "";
+    assert.match(besedilo, /1\. \[push button\] Shrani/);
+    assert.match(besedilo, /2\. \[push button\] Zapri okno/);
+    assert.ok(!/Geslo|Napis/.test(besedilo), besedilo);
+    const v = await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "klikni 2")!, l.odv);
+    assert.match(v.ok ? v.rezultat : "", /Kliknem 2: \[push button\] »Zapri okno«\?/);
+    assert.ok(!l.pomocnik.some((p) => p.ukaz === "dejanje"), "brez »da« ni klika");
+    const da = lokalniUkazIzBesedila(r, "da")!;
+    assert.equal(da.vrsta, "potrdi_klik");
+    const k = await izvediLokalniUkaz(r, da, l.odv);
+    assert.equal(k.ok, true, JSON.stringify(k));
+    const d = l.pomocnik.filter((p) => p.ukaz === "dejanje");
+    assert.equal(d.length, 1);
+    assert.equal(d[0]!.arg.id, "8");
+    assert.equal(d[0]!.arg.vrsta, "klik");
+  });
+
+  it("»da« po drugem sporocilu ali brez vprasanja ni potrditev", async () => {
+    const r = await koren();
+    const l = lazno();
+    assert.equal(lokalniUkazIzBesedila(r, "da"), null);
+    await izvediLokalniUkaz(r, { vrsta: "stevilke" }, l.odv);
+    await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "klikni 1")!, l.odv);
+    assert.equal(lokalniUkazIzBesedila(r, "kaj je to"), null);
+    assert.equal(lokalniUkazIzBesedila(r, "da"), null, "vmesno sporocilo zavrze cakajoci klik");
+    assert.ok(!l.pomocnik.some((p) => p.ukaz === "dejanje"));
+  });
+
+  it("klikni N brez seznama ali z neobstojeco stevilko: nic", async () => {
+    const r = await koren();
+    const l = lazno();
+    assert.equal((await izvediLokalniUkaz(r, { vrsta: "klikni_st", st: 1 }, l.odv)).ok, false);
+    await izvediLokalniUkaz(r, { vrsta: "stevilke" }, l.odv);
+    assert.equal((await izvediLokalniUkaz(r, { vrsta: "klikni_st", st: 9 }, l.odv)).ok, false);
+    assert.equal(lokalniUkazIzBesedila(r, "da"), null);
+  });
+
+  it("pokazi na: kazalec na sredino elementa; element zunaj okna ali neznan = brez premika", async () => {
+    const r = await koren();
+    const l = lazno();
+    const p = await izvediLokalniUkaz(r, { vrsta: "pokazi", ime: "gumb shrani" }, l.odv);
+    assert.equal(p.ok, true, JSON.stringify(p));
+    assert.ok(l.xd().includes("mousemove 400 226"), l.xd().join(" | "));
+    const z = lazno();
+    const zunaj = await izvediLokalniUkaz(r, { vrsta: "pokazi", ime: "skrito" }, z.odv);
+    assert.match(zunaj.ok ? "" : zunaj.napaka, /zunaj okna/);
+    assert.equal(zunaj.izVirov, true, "tudi napaka z imenom tujega elementa je podatek");
+    const ni = await izvediLokalniUkaz(r, { vrsta: "pokazi", ime: "neobstojece" }, z.odv);
+    assert.match(ni.ok ? "" : ni.napaka, /v oknu pod Lino ni/);
+    assert.ok(!z.xd().some((a) => a.startsWith("mousemove")));
+  });
+
+  it("zasebno okno pod Lino: brez drevesa in brez vezave", async () => {
+    const r = await koren();
+    const l = lazno({ okna: [LINA, POSTA], sklad: ["0x12c", "0x64"] });
+    const z = await izvediLokalniUkaz(r, { vrsta: "stevilke" }, l.odv);
+    assert.match(z.ok ? "" : z.napaka, /[Zz]asebn/);
+    assert.equal(l.pomocnik.length, 0);
+  });
+
+  it("okno se med seznamom in »da« zamenja: Lina ne klikne", async () => {
+    const r = await koren();
+    const a = lazno();
+    await izvediLokalniUkaz(r, { vrsta: "stevilke" }, a.odv);
+    await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "klikni 1")!, a.odv);
+    // lastnik preklopi na drugo okno iste aplikacije (enaki gumbi) - »pokaži na« ga veze
+    const DRUGO = { xid: "400", razred: "Xed", naslov: "drugo.txt", pid: 40 };
+    const b = lazno({ okna: [LINA, DRUGO], sklad: ["0x190", "0x64"] });
+    assert.equal((await izvediLokalniUkaz(r, { vrsta: "pokazi", ime: "shrani" }, b.odv)).ok, true);
+    const da = lokalniUkazIzBesedila(r, "da");
+    assert.equal(da?.vrsta, "potrdi_klik");
+    const k = await izvediLokalniUkaz(r, da!, b.odv);
+    assert.match(k.ok ? "" : k.napaka, /zamenjalo/);
+    assert.ok(!b.pomocnik.some((p) => p.ukaz === "dejanje") && !a.pomocnik.some((p) => p.ukaz === "dejanje"));
+  });
+
+  it("»da« po 60 s ali po sporocilu s priponko ni potrditev", async () => {
+    const r = await koren();
+    const l = lazno();
+    await izvediLokalniUkaz(r, { vrsta: "stevilke" }, l.odv);
+    await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "klikni 1")!, l.odv);
+    zavrziCakajociKlik(r);
+    assert.equal(lokalniUkazIzBesedila(r, "da"), null);
+    await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "klikni 1")!, l.odv);
+    const prej = Date.now;
+    Date.now = () => prej() + 61_000;
+    try {
+      assert.equal(lokalniUkazIzBesedila(r, "da"), null);
+    } finally {
+      Date.now = prej;
+    }
+  });
+});
 
 describe("izvediLokalniUkaz", () => {
   it("tipke: aktivira okno pod Lino, preveri ospredje, nato pritisne", async () => {

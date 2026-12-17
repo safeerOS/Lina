@@ -12,7 +12,13 @@ export type LokalniUkaz =
   | { vrsta: "oznaka"; besedilo: string }
   | { vrsta: "odpri"; kaj: CiljOdpiranja }
   | { vrsta: "posnetek" }
-  | { vrsta: "snemaj"; sekund: number };
+  | { vrsta: "snemaj"; sekund: number }
+  /** OpenSky »show numbers«: ostevilcen seznam elementov okna pod Lino (drevo dostopnosti). */
+  | { vrsta: "stevilke" }
+  /** »klikni N« po seznamu stevilk: vedno z lastnikovim »da«. */
+  | { vrsta: "klikni_st"; st: number }
+  /** OpenSky »point to«: kazalec na element (brez klika). */
+  | { vrsta: "pokazi"; ime: string };
 
 export const MAPE = ["prenosi", "dokumenti", "slike", "videi", "namizje"] as const;
 export const PROGRAMI = ["brskalnik", "datoteke", "kalkulator", "urejevalnik", "nastavitve"] as const;
@@ -134,6 +140,14 @@ export function razberiLokalniUkaz(vnos: string): LokalniUkaz | null {
     return { vrsta: "drsi", dy: gor ? -dy : dy };
   }
 
+  if (/^(?:pokazi|show|ostevilci)(?: (?:stevilke|numbers|elemente))?$/.test(t) && t !== "pokazi" && t !== "show") return { vrsta: "stevilke" };
+  const st = /^(?:klikni|click)(?: (?:stevilko|st\.?|number))? (\d{1,3})$/.exec(t);
+  if (st) {
+    const n = Number(st[1]);
+    return n >= 1 && n <= 200 ? { vrsta: "klikni_st", st: n } : null;
+  }
+  const pokazi = /^(?:pokazi na|point to|point at) (?:the )?(.{1,80})$/.exec(t);
+  if (pokazi) return { vrsta: "pokazi", ime: pokazi[1]!.trim() };
   if (/^(?:klikni|klik|click)$/.test(t)) return { vrsta: "klik", gumb: 1, krat: 1 };
   if (/^(?:dvoklik|dvojni klik|dvakrat klikni|double[ -]click)$/.test(t)) return { vrsta: "klik", gumb: 1, krat: 2 };
   if (/^(?:desni klik|klikni desno|right[ -]click)$/.test(t)) return { vrsta: "klik", gumb: 3, krat: 1 };

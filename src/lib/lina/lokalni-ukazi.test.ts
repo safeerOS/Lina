@@ -86,6 +86,18 @@ describe("razberiLokalniUkaz", () => {
     assert.equal(razberiLokalniUkaz("odpri moj bancni racun"), null);
   });
 
+  it("stevilke, klikni N, pokazi na", () => {
+    assert.deepEqual(razberiLokalniUkaz("pokaži številke"), { vrsta: "stevilke" });
+    assert.deepEqual(razberiLokalniUkaz("show numbers"), { vrsta: "stevilke" });
+    assert.deepEqual(razberiLokalniUkaz("klikni 3"), { vrsta: "klikni_st", st: 3 });
+    assert.deepEqual(razberiLokalniUkaz("click number 12"), { vrsta: "klikni_st", st: 12 });
+    assert.equal(razberiLokalniUkaz("klikni 0"), null);
+    assert.equal(razberiLokalniUkaz("klikni 1000"), null);
+    assert.deepEqual(razberiLokalniUkaz("pokaži na gumb Shrani"), { vrsta: "pokazi", ime: "gumb shrani" });
+    assert.deepEqual(razberiLokalniUkaz("point to the Save button"), { vrsta: "pokazi", ime: "save button" });
+    assert.equal(razberiLokalniUkaz("pokaži na"), null);
+  });
+
   it("posnetek in snemanje", () => {
     assert.deepEqual(razberiLokalniUkaz("posnetek zaslona"), { vrsta: "posnetek" });
     assert.deepEqual(razberiLokalniUkaz("take a screenshot"), { vrsta: "posnetek" });

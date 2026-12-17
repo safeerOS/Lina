@@ -1084,6 +1084,7 @@ async function asistentPogovorNotranji(
   void kalibracija?.oceniPrejsnjiOdgovor(root, { popravek: jePopravekLastnika(zaOceno), potrditev: potrditevVPogovoru(zaOceno), brezBesedila: kalibracija.brezBesedila(zaOceno, priponke) }).catch(() => 0);
   const imaPriponke = Array.isArray(priponke) && priponke.length > 0;
   // Priponka je podatek: nikoli ne nastavi navodila za dostavo, cakajoci predlog pa zavrze (»da« potem ne shrani starega).
+  if (imaPriponke || vsiliKandidat !== undefined) (await import("./lokalni-ukazi.server.ts")).zavrziCakajociKlik(root);
   if (imaPriponke) {
     await zavrziPaketPredlog(root);
     return pogovorSPriponkami(root, zgodovina, besedilo, priponke);
@@ -1126,6 +1127,15 @@ async function asistentPogovorNotranji(
     const lokalni = lokalniUkazIzBesedila(root, novo);
     if (lokalni) {
       const iz = await izvediLokalniUkaz(root, lokalni);
+      if (iz.izVirov) {
+        // besedilo tujega okna (imena elementov) je podatek: v zgodovini z oznako izVirov, v spomin samo kratek zapis
+        const nova = await dodajVPogovor(root, [
+          { vloga: "lastnik" as const, besedilo: celo, cas: new Date().toISOString() },
+          { vloga: "lina" as const, besedilo: iz.ok ? iz.rezultat : iz.napaka, cas: new Date().toISOString(), izVirov: true as const },
+        ]);
+        await zapisiIzmenjavo(root, novo, "Lokalni ukaz v oknu računalnika.");
+        return { ok: true as const, sporocilo: "", zgodovina: nova };
+      }
       // vpisano besedilo (lahko geslo) se ne shrani v zgodovino ali spomin
       return zakljuci(iz.ok ? iz.rezultat : iz.napaka, lokalni.vrsta === "vpisi" ? `vpiši: (${lokalni.besedilo.length} znakov)` : celo);
     }
