@@ -4,31 +4,43 @@
  * Cilj: okno pod Lino (oknoVOspredju) ali okno pod kazalcem; nikoli okno Line ali zasebno okno (posta, klepet, gesla, banka).
  * Tipke in vpis gredo v okno s fokusom, zato Lina okno aktivira in TIK PRED tipkami preveri, da je v ospredju res to okno.
  * Ukaz lastnika je hkrati njegova potrditev (kot v OpenSkyju: vgrajeni ukazi se izvedejo takoj).
- * Klicatelj: asistent-pogovor.server.ts (samo lastnikovo besedilo po requireOwner, brez priponk).
+ * Klicatelj: asistent-pogovor.server.ts (samo lastnikovo besedilo po requireOwner, brez priponk) in ukazna vrstica (scripts/lina-ukaz.mts).
+ * Oznake na zaslonu (stevilke, »oznaka:«): majhna okna override-redirect iz pomocnika lina-atspi.py (ukaz »oznake«, GTK, razred okna
+ * »Lina«, vhod gre skozi) - izbira: pogovor slik ne prikazuje, okno X11 pa je brez novega paketa in ga zavrne prepovedanoOkno.
  */
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
-import { realpath } from "node:fs/promises";
+import { createHash, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { chmod, lstat, mkdir, open, realpath, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import type { IzidOrodja } from "./orkestrator.ts";
 
-/** izVirov: rezultat nosi besedilo tujega okna (imena elementov, naslov) - v zgodovini je podatek, ne Linina izjava. */
-export type IzidLokalnega = { ok: true; rezultat: string; izVirov?: true } | { ok: false; napaka: string; izVirov?: true };
+/** izVirov: rezultat nosi besedilo tujega okna (imena elementov, naslov) - v zgodovini je podatek, ne Linina izjava. okno: vezano okno po »počakaj na« (postopek). */
+export type IzidLokalnega = { ok: true; rezultat: string; izVirov?: true; okno?: string } | { ok: false; napaka: string; izVirov?: true };
 /** Vrata vracajo samo ok/napaka; drugo (cakanje) pri lokalnem ukazu ne obstaja. */
 const izVrat = (i: IzidOrodja): IzidLokalnega => ("ok" in i ? (i.ok ? { ok: true, rezultat: i.rezultat } : i) : { ok: false, napaka: "Lokalni ukaz ni mogoč." });
-import { LokalniUkazi, MAPE, type CiljOdpiranja, type LokalniUkaz } from "./lokalni-ukazi.ts";
+import { LokalniUkazi, MAPE, razberiLokalniUkaz, type CiljOdpiranja, type LokalniUkaz } from "./lokalni-ukazi.ts";
 import { kontekstUpravljanja, orodjaUpravljanja, prepovedanoOkno, vezavaNaloge, zaporednoMiska, type OdvisnostiUpravljanja, type VezavaOkna } from "./upravljanje-zaslona.server.ts";
-import { resolveDataDir } from "./store.server.ts";
+import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
+import { okoljeLininegaZaslona } from "./navidezni-zaslon.server.ts";
 
 export type OdvisnostiLokalnih = OdvisnostiUpravljanja & {
   /** Zagon programa v ozadju (preizkus: lazen); vrne true, ce je proces zagnan. */
   zazeni?: (program: string, args: string[], env: NodeJS.ProcessEnv) => Promise<boolean>;
+  /** Slika v odlozisce (xclip ostane lastnik odlozisca v ozadju); preizkus: lazno. */
+  odlozisce?: (program: string, args: string[], png: Buffer, env: NodeJS.ProcessEnv) => Promise<boolean>;
+  /** Ustavi proces oznak (preizkus: lazno, nikoli pravi PID). */
+  ubij?: (pid: number) => void;
+  /** Premor med koraki postopka (preizkus: takoj). */
+  pocakaj?: (ms: number) => Promise<void>;
 };
 
 /** Element okna za »klikni N« in »pokaži na« (iz drevesa dostopnosti, zaslonske koordinate). */
 type Element = { id: string; vloga: string; ime: string; obseg: number[] | null };
-export type UkazStreznika = LokalniUkaz | { vrsta: "potrdi_klik"; el: Element; okno: Okno };
+type Potrditev = { vrsta: "potrdi_klik"; el: Element; okno: Okno } | { vrsta: "potrdi_snemanje"; sekund: number; okno: Okno };
+/** pricakuj: korak postopka »počakaj na X« / »pričakuj X« (en element s tem imenom v oknu pod Lino). */
+export type UkazStreznika = LokalniUkaz | Potrditev | { vrsta: "pricakuj"; ime: string; ms: number };
 /** Lokalni ukazi imajo svojo »nalogo« za vezavo okna, eno na mapo podatkov (vezava se ob vsakem ukazu naredi znova za okno pod Lino). */
 const nalogaLokalnih = (root: string) => `o-${createHash("sha256").update(`lokalni:${root}`).digest("hex").slice(0, 16)}`;
 /** Okno, iz katerega je seznam: klik po »da« samo, ce je vezano isto okno (isti id, PID in cas zagona procesa). */
@@ -37,12 +49,14 @@ const KLIK = ["click", "press", "activate", "toggle", "jump"];
 const ROK_STEVILK_MS = 5 * 60_000;
 const ROK_POTRDITVE_MS = 60_000;
 const stevilke = new Map<string, { cas: number; elementi: Element[]; okno: Okno }>();
-/** vprasanje: besedilo »Kliknem N?«; »da« potrdi samo, ce je to zadnje Linino sporocilo v pogovoru. */
-const cakajociKlik = new Map<string, { cas: number; el: Element; okno: Okno; vprasanje: string }>();
-/** Sporocilo, ki ne gre skozi lokalne ukaze (priponka, ponovitev s sibkejsim), zavrze cakajoci klik. */
+/** vprasanje: besedilo »Kliknem N?« ali »Posnamem N s?«; »da« potrdi samo, ce je to zadnje Linino sporocilo v pogovoru. */
+const cakajociKlik = new Map<string, { cas: number; ukaz: Potrditev; vprasanje: string }>();
+/** Sporocilo, ki ne gre skozi lokalne ukaze (priponka, ponovitev s sibkejsim), zavrze cakajoci klik ali snemanje. */
 export function zavrziCakajociKlik(dir: string | undefined): void {
   cakajociKlik.delete(resolveDataDir(dir));
 }
+/** Proces oznak na zaslonu (PID in cas zagona: ustavi se samo isti proces, ne ponovno uporabljen PID). */
+const oznakeNaZaslonu = new Map<string, { pid: number; zagon: string }>();
 
 const stanja = new Map<string, LokalniUkazi>();
 const stanje = (root: string) => {
@@ -56,8 +70,26 @@ export function lokalniUkazIzBesedila(dir: string | undefined, besedilo: string,
   // »da« velja samo za sporocilo takoj za vprasanjem »Kliknem N?« (zadnje Linino sporocilo, ne izid naloge vmes) in eno minuto; vsako drugo sporocilo ga zavrze
   const c = cakajociKlik.get(root);
   cakajociKlik.delete(root);
-  if (c && Date.now() - c.cas < ROK_POTRDITVE_MS && zadnjiLinin === c.vprasanje && /^(?:da|ja|yes)[.!]?$/i.test(besedilo.trim())) return { vrsta: "potrdi_klik", el: c.el, okno: c.okno };
-  return stanje(root).razberi(besedilo);
+  if (c && Date.now() - c.cas < ROK_POTRDITVE_MS && zadnjiLinin === c.vprasanje && /^(?:da|ja|yes)[.!]?$/i.test(besedilo.trim())) return c.ukaz;
+  const u = stanje(root).razberi(besedilo);
+  return u?.vrsta === "postopek" && !jeUkazPostopka(root, u) ? null : u;
+}
+
+/**
+ * »zaženi postopek izdaje« je lahko navaden pogovor: lokalni ukaz je samo, ce postopek obstaja, ali ce nosi korake ali vrednost
+ * (ti sta lahko geslo in ne smeta modelu, tudi ob tipkarski napaki v imenu).
+ */
+function jeUkazPostopka(root: string, u: Extract<LokalniUkaz, { vrsta: "postopek" }>): boolean {
+  if (u.dejanje === "seznam") return true;
+  if (u.dejanje === "shrani") return /[:[]/.test(u.ostanek);
+  const { ime, vrednost } = razcleniPostopek(u);
+  if (vrednost !== undefined) return true;
+  try {
+    const j = JSON.parse(readFileSync(path.join(root, DATOTEKA_POSTOPKOV), "utf8")) as unknown;
+    return !!j && typeof j === "object" && Object.hasOwn(j, ime);
+  } catch {
+    return false;
+  }
 }
 
 const XDG_MAPA: Record<(typeof MAPE)[number], string> = { prenosi: "DOWNLOAD", dokumenti: "DOCUMENTS", slike: "PICTURES", videi: "VIDEOS", namizje: "DESKTOP" };
@@ -79,15 +111,25 @@ const privzetZagon = (program: string, args: string[], env: NodeJS.ProcessEnv) =
 
 const OPIS: Record<UkazStreznika["vrsta"], string> = {
   stevilke: "številke elementov", klikni_st: "klik po številki", pokazi: "kazalec na element", potrdi_klik: "potrjen klik",
-  drsi: "drsenje", tipke: "tipke", klik: "klik", vpisi: "vpis", oznaka: "oznaka na zaslonu", odpri: "odpiranje", posnetek: "posnetek zaslona", snemaj: "snemanje zaslona",
+  drsi: "drsenje", tipke: "tipke", klik: "klik", vpisi: "vpis", oznaka: "oznaka na zaslonu", odpri: "odpiranje", posnetek: "posnetek zaslona v odložišče", snemaj: "snemanje zaslona",
+  skrij_stevilke: "skrij številke", postopek: "postopek", potrdi_snemanje: "potrjeno snemanje zaslona", pricakuj: "čakanje na element",
 };
 
 type Kontekst = ReturnType<typeof kontekstUpravljanja>;
 type VOknu = Extract<LokalniUkaz, { vrsta: "drsi" | "tipke" | "klik" | "vpisi" }>;
+const napaka = (n: string): IzidLokalnega => ({ ok: false, napaka: n });
 
 /** Izvede lokalni ukaz; odgovor je kratek opis za pogovor (uspeh ali razlog z navodilom). */
 export async function izvediLokalniUkaz(dir: string | undefined, u: UkazStreznika, odv: OdvisnostiLokalnih = {}): Promise<IzidLokalnega> {
   const k = kontekstUpravljanja(dir, odv);
+  // urejanje postopkov je datoteka v Linini mapi (ne dejanje na zaslonu); zagon gre skozi vrata pri vsakem koraku
+  if (u.vrsta === "postopek") return postopek(dir, u, odv);
+  // skrivanje lastnih oznak ni dejanje v oknu
+  if (u.vrsta === "skrij_stevilke") {
+    stevilke.delete(k.root);
+    await skrijOznake(k, odv);
+    return { ok: true, rezultat: "Številke sem skrila." };
+  }
   const r = k.okoljeRazlog();
   if (r) return { ok: false, napaka: r };
   // tudi »odpri«: v nacinu »Ozadje« brez Lininega zaslona bi se program odprl na lastnikovem zaslonu
@@ -102,10 +144,12 @@ export async function izvediLokalniUkaz(dir: string | undefined, u: UkazStreznik
   if (u.vrsta === "klikni_st") return kliknemN(k.root, u.st);
   // izpis in napake teh ukazov nosijo besedilo tujega okna (imena, naslov): v zgodovini so podatek
   if (u.vrsta === "stevilke" || u.vrsta === "pokazi" || u.vrsta === "potrdi_klik") return { ...(await vDrevesu(k, u, odv)), izVirov: true };
-  if (u.vrsta === "oznaka" || u.vrsta === "posnetek" || u.vrsta === "snemaj") {
-    return { ok: false, napaka: `Lokalni ukaz »${OPIS[u.vrsta]}« v tej različici Line še ni na voljo.` };
-  }
+  if (u.vrsta === "pricakuj") return vDrevesu(k, u, odv);
   if (!k.program("xdotool")) return { ok: false, napaka: "Manjka program xdotool. Namestite ga sami: sudo apt install xdotool (Lina ne namešča paketov)." };
+  if (u.vrsta === "oznaka") return oznaka(k, u.besedilo, odv);
+  if (u.vrsta === "posnetek") return posnetekVOdlozisce(k, odv);
+  if (u.vrsta === "snemaj") return vprasajSnemanje(k, u.sekund);
+  if (u.vrsta === "potrdi_snemanje") return snemaj(k, u);
   const izid = await zaporednoMiska(() => vOknu(k, u));
   if (izid.ok) stanje(k.root).izvedeno(u);
   return izid;
@@ -239,9 +283,27 @@ const kratko = (s: string, n: number) => s.replace(/\s+/g, " ").trim().slice(0, 
 const norm = (s: string) => s.toLowerCase().replace(/[čć]/g, "c").replace(/š/g, "s").replace(/ž/g, "z").replace(/\s+/g, " ").trim();
 const BESEDE_VLOG = /^(?:gumb|gumbu|povezav[ao]|polje|meni|zavihek|button|link|field|menu|tab) | (?:gumb|povezava|polje|button|link|field)$/g;
 
-async function vDrevesu(k: Kontekst, u: Extract<UkazStreznika, { vrsta: "stevilke" | "pokazi" | "potrdi_klik" }>, odv: OdvisnostiLokalnih): Promise<IzidLokalnega> {
+const pocakajPrivzeto = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+async function vDrevesu(k: Kontekst, u: Extract<UkazStreznika, { vrsta: "stevilke" | "pokazi" | "potrdi_klik" | "pricakuj" }>, odv: OdvisnostiLokalnih): Promise<IzidLokalnega> {
+  if (u.vrsta === "pricakuj") {
+    // OpenSky »wait for« / »expect«: natanko en element s tem imenom (brez besed vlog); vezano okno gre postopku za preverbo naslednjega koraka
+    const isci = norm(u.ime).replace(BESEDE_VLOG, "").trim();
+    const konec = Date.now() + u.ms;
+    for (;;) {
+      const v = await vezi(k, odv);
+      if (typeof v === "string") return napaka(v);
+      const el = await elementiOkna(k, v);
+      if (typeof el === "string") return napaka(el);
+      const n = el.filter((e) => norm(e.ime) === isci).length;
+      if (n === 1) return { ok: true, rezultat: `Element »${kratko(u.ime, 80)}« je v oknu pod Lino.`, okno: v.xid };
+      if (Date.now() >= konec) return napaka(n > 1 ? `V oknu je več elementov »${kratko(u.ime, 80)}«.` : `Elementa »${kratko(u.ime, 80)}« v oknu pod Lino ni.`);
+      await (odv.pocakaj ?? pocakajPrivzeto)(150);
+    }
+  }
   if (u.vrsta === "potrdi_klik") {
     stevilke.delete(k.root);
+    await skrijOznake(k, odv);
     const zdaj = vezavaNaloge(nalogaLokalnih(k.root));
     if (!zdaj || zdaj.xid !== u.okno.xid || zdaj.pid !== u.okno.pid || zdaj.zagon !== u.okno.zagon) return { ok: false, napaka: "Okno se je od seznama številk zamenjalo: Lina ni kliknila. Recite znova »pokaži številke«." };
     // dejanje dostopnosti (brez miske) prek orodja: znova preveri vezavo, vlogo in ime elementa
@@ -251,8 +313,9 @@ async function vDrevesu(k: Kontekst, u: Extract<UkazStreznika, { vrsta: "stevilk
   }
   const v = await vezi(k, odv);
   if (typeof v === "string") return { ok: false, napaka: v };
-  // nova vezava (tudi »pokaži na«) razveljavi star seznam stevilk
+  // nova vezava (tudi »pokaži na«) razveljavi star seznam stevilk in njegove oznake
   stevilke.delete(k.root);
+  await skrijOznake(k, odv);
   const el = await elementiOkna(k, v);
   if (typeof el === "string") return { ok: false, napaka: el };
   if (u.vrsta === "stevilke") {
@@ -260,7 +323,17 @@ async function vDrevesu(k: Kontekst, u: Extract<UkazStreznika, { vrsta: "stevilk
     if (!klik.length) return { ok: false, napaka: "V oknu pod Lino ni elementov, na katere bi lahko kliknila." };
     stevilke.set(k.root, { cas: Date.now(), elementi: klik, okno: { xid: v.xid, pid: v.pid, zagon: v.zagon } });
     const vrstice = klik.map((e, i) => `${i + 1}. [${kratko(e.vloga, 30)}] ${kratko(e.ime, 80) || "(brez imena)"}`);
-    return { ok: true, izVirov: true, rezultat: `Elementi okna pod Lino (recite »klikni N«):\n${vrstice.join("\n")}` };
+    // OpenSky: stevilke tudi na zaslonu (20 s), levo zgoraj na elementu; samo stevilke (ne imena), samo znotraj vezanega okna, brez prekrivanja
+    const g = await k.obsegOkna(v.xid);
+    const oznake: Array<{ x: number; y: number; besedilo: string }> = [];
+    klik.forEach((e, i) => {
+      const [x, y] = (e.obseg ?? []) as number[];
+      if (!g || x === undefined || y === undefined || x < g.X || y < g.Y || x >= g.X + g.WIDTH || y >= g.Y + g.HEIGHT) return;
+      if (oznake.some((o) => Math.abs(o.x - x) < 24 && Math.abs(o.y - y) < 20)) return;
+      oznake.push({ x, y, besedilo: String(i + 1) });
+    });
+    const r = oznake.length ? await pokaziOznake(k, odv, oznake, 20) : "elementi nimajo položaja v oknu";
+    return { ok: true, izVirov: true, rezultat: `Elementi okna pod Lino (recite »klikni N« ali »skrij številke«):\n${vrstice.join("\n")}${r ? `\n(Številk na zaslonu ni: ${r})` : ""}` };
   }
   // pokazi: enako ime ali en sam element, katerega ime vsebuje iskano (brez besed vlog: »gumb Shrani« = »Shrani«); vec zadetkov = vprasaj
   const isci = norm(u.ime).replace(BESEDE_VLOG, "").trim();
@@ -286,6 +359,354 @@ function kliknemN(root: string, st: number): IzidLokalnega {
   const el = s.elementi[st - 1];
   if (!el) return { ok: false, napaka: `Številke ${st} ni (seznam ima ${s.elementi.length} elementov).` };
   const vprasanje = `Kliknem ${st}: [${kratko(el.vloga, 30)}] »${kratko(el.ime, 80) || "(brez imena)"}«? Odgovorite »da« (velja 1 minuto).`;
-  cakajociKlik.set(root, { cas: Date.now(), el, okno: s.okno, vprasanje });
+  cakajociKlik.set(root, { cas: Date.now(), ukaz: { vrsta: "potrdi_klik", el, okno: s.okno }, vprasanje });
   return { ok: true, izVirov: true, rezultat: vprasanje };
+}
+
+/* ------------------------------------------------------------------ oznake na zaslonu */
+
+async function skrijOznake(k: Kontekst, odv: OdvisnostiLokalnih): Promise<void> {
+  const p = oznakeNaZaslonu.get(k.root);
+  oznakeNaZaslonu.delete(k.root);
+  if (!p || (await k.zagonProcesa(p.pid)) !== p.zagon) return; // proces je ze koncal (PID je morda zdaj drug proces)
+  try {
+    (odv.ubij ?? ((pid: number) => process.kill(pid, "SIGTERM")))(p.pid);
+  } catch {
+    /* ze koncal */
+  }
+}
+
+/** Oznake (x, y v zaslonskih tockah) za `sekund` s; null = prikazane, sicer razlog. */
+async function pokaziOznake(k: Kontekst, odv: OdvisnostiLokalnih, oznake: Array<{ x: number; y: number; besedilo: string }>, sekund: number): Promise<string | null> {
+  await skrijOznake(k, odv);
+  const h = await k.pomocnik("oznake", { oznake, sekund });
+  if (h.ok !== true || typeof h.pid !== "number") return k.razlogPomocnika(h);
+  const zagon = await k.zagonProcesa(h.pid);
+  if (zagon) oznakeNaZaslonu.set(k.root, { pid: h.pid, zagon });
+  return null;
+}
+
+/** OpenSky »label«: dobesedno besedilo ob kazalcu za 7 s. */
+async function oznaka(k: Kontekst, besedilo: string, odv: OdvisnostiLokalnih): Promise<IzidLokalnega> {
+  const p = await podKazalcem(k);
+  if (!p) return napaka("Položaja kazalca ni mogoče ugotoviti.");
+  const r = await pokaziOznake(k, odv, [{ x: p.x + 14, y: p.y + 14, besedilo }], 7);
+  return r ? napaka(`Oznake ni na zaslonu: ${r}`) : { ok: true, rezultat: "Oznaka je ob kazalcu (7 sekund)." };
+}
+
+/* ------------------------------------------------------------------ posnetek v odlozisce, snemanje */
+
+const jePng = (b: Buffer) => b.length > 8 && b[0] === 0x89 && b.subarray(1, 4).toString("ascii") === "PNG";
+
+/**
+ * Posnetek in snemanje zajameta slikovne pike zaslona, ne vsebine okna: okno nad ciljem (tudi Lina s pogovorom ali posta) bi bilo na sliki.
+ * Zato nobeno vidno okno nad ciljem (_NET_CLIENT_LIST_STACKING, od spodaj navzgor) ne sme sekati njegovega pravokotnika; neznano = zavrnjeno.
+ * Pojavna okna brez upravljalnika (obvestila, meniji) v tem seznamu niso.
+ */
+async function prekrito(k: Kontekst, xid: string): Promise<string | null> {
+  const xp = k.program("xprop");
+  if (!xp) return "Manjka program xprop. Namestite ga sami: sudo apt install x11-utils (Lina ne namešča paketov).";
+  const g = await k.obsegOkna(xid);
+  if (!g) return "Velikosti okna ni mogoče ugotoviti (xwininfo).";
+  const beri = (args: string[]) => k.izvedi(xp, args, { timeout: 5000, env: k.ozkoOkolje() }).then((r) => k.besedilo(r.stdout)).catch(() => "");
+  const idji = [...(await beri(["-root", "_NET_CLIENT_LIST_STACKING"])).matchAll(/0x[0-9a-fA-F]{1,10}/g)].map((m) => String(parseInt(m[0], 16)));
+  const i = idji.indexOf(xid);
+  if (i < 0) return "Okna ni na seznamu upravljalnika oken, zato Lina ne ve, ali ga kaj prekriva.";
+  for (const id of idji.slice(i + 1)) {
+    if (/_NET_WM_STATE_HIDDEN/.test(await beri(["-id", id, "_NET_WM_STATE"]))) continue;
+    const o = await k.obsegOkna(id);
+    if (!o || (o.X < g.X + g.WIDTH && g.X < o.X + o.WIDTH && o.Y < g.Y + g.HEIGHT && g.Y < o.Y + o.HEIGHT)) {
+      return "Okno pod Lino je delno prekrito z drugim oknom (lahko z Lino): premaknite okna, da je celo vidno, in poskusite znova.";
+    }
+  }
+  return null;
+}
+
+/** xclip prebere sliko s standardnega vhoda, se odcepi in ostane lastnik odlozisca; brez cevi na izhodu (sicer bi cakanje viselo). */
+const privzetoOdlozisce = (program: string, args: string[], png: Buffer, env: NodeJS.ProcessEnv) =>
+  new Promise<boolean>((res) => {
+    const p = spawn(program, args, { env, stdio: ["pipe", "ignore", "ignore"], detached: true });
+    const t = setTimeout(() => (p.unref(), res(true)), 5000); // ostal je v ospredju: je lastnik odlozisca
+    p.once("error", () => (clearTimeout(t), res(false)));
+    p.once("exit", (koda) => (clearTimeout(t), res(koda === 0)));
+    p.stdin!.on("error", () => undefined);
+    p.stdin!.end(png);
+  });
+
+/** OpenSky »screenshot«: posnetek okna pod Lino (ne celega zaslona: zasebna okna ostanejo zunaj) v odlozisce; slika ne gre na disk ali modelu. */
+async function posnetekVOdlozisce(k: Kontekst, odv: OdvisnostiLokalnih): Promise<IzidLokalnega> {
+  const imp = k.program("import");
+  if (!imp) return napaka("Manjka program import (ImageMagick). Namestite ga sami: sudo apt install imagemagick (Lina ne namešča paketov).");
+  const xc = k.program("xclip");
+  if (!xc) return napaka("Manjka program xclip. Namestite ga sami: sudo apt install xclip (Lina ne namešča paketov).");
+  const o = await k.oknoVOspredju();
+  if (typeof o === "string") return napaka(o);
+  if (prepovedanoOkno(o.razred, o.naslov)) return napaka("Okno pod Lino je zasebno (pošta, klepet, gesla, banka): Lina ga ne posname.");
+  const pokrito = await prekrito(k, o.xid);
+  if (pokrito) return napaka(pokrito);
+  // import -window <id>: samo to okno (gnome-screenshot -w in scrot -u bi posnela okno s fokusom, to je Lino)
+  const png = await k.izvedi(imp, ["-silent", "-window", o.xid, "png:-"], { timeout: 20_000, maxBuffer: 60_000_000, env: k.ozkoOkolje() }).then((r) => r.stdout).catch(() => null);
+  if (!png || !jePng(png)) return napaka("Posnetek ni uspel (import).");
+  // okno se je med posnetkom spremenilo (zavihek je postal posta): slika ne gre v odlozisce
+  const po = await k.podatkiOkna(o.xid);
+  if (po.pid !== o.pid || po.razred !== o.razred || po.naslov !== o.naslov || prepovedanoOkno(po.razred, po.naslov) || (await prekrito(k, o.xid))) return napaka("Okno se je med posnetkom spremenilo ali ga je prekrilo drugo okno: posnetka ni v odložišču.");
+  const ok = await (odv.odlozisce ?? privzetoOdlozisce)(xc, ["-selection", "clipboard", "-t", "image/png", "-i"], png, k.ozkoOkolje());
+  const kje = okoljeLininegaZaslona() ? "v odložišču Lininega zaslona" : "v odložišču. Prilepite ga s Ctrl+V";
+  return ok ? { ok: true, rezultat: `Posnetek okna pod Lino (${Math.max(1, Math.round(png.length / 1024))} KB) je ${kje}.` } : napaka("Kopiranje v odložišče ni uspelo (xclip).");
+}
+
+const NAJVEC_SNEMANJA_S = 15;
+const veljavnihSekund = (s: number) => Number.isInteger(s) && s >= 1 && s <= NAJVEC_SNEMANJA_S;
+
+/** OpenSky »record N«: samo vprasanje; snemanje sele po lastnikovem »da« (kot »klikni N«). */
+async function vprasajSnemanje(k: Kontekst, sekund: number): Promise<IzidLokalnega> {
+  if (!veljavnihSekund(sekund)) return napaka(`Snemam lahko 1 do ${NAJVEC_SNEMANJA_S} sekund.`);
+  if (!k.program("ffmpeg")) return napaka("Manjka program ffmpeg. Namestite ga sami: sudo apt install ffmpeg (Lina ne namešča paketov).");
+  const o = await k.oknoVOspredju();
+  if (typeof o === "string") return napaka(o);
+  if (prepovedanoOkno(o.razred, o.naslov)) return napaka("Okno pod Lino je zasebno (pošta, klepet, gesla, banka): Lina ga ne snema.");
+  const zagon = await k.zagonProcesa(o.pid);
+  if (!zagon) return napaka("Procesa okna ni mogoče preveriti, zato Lina ne snema.");
+  const vprasanje = `Posnamem ${sekund} s okna »${kratko(o.razred, 40)} – ${kratko(o.naslov, 80)}« (brez zvoka, datoteka ostane v Linini mapi)? Odgovorite »da« (velja 1 minuto).`;
+  cakajociKlik.set(k.root, { cas: Date.now(), ukaz: { vrsta: "potrdi_snemanje", sekund, okno: { xid: o.xid, pid: o.pid, zagon } }, vprasanje });
+  return { ok: true, izVirov: true, rezultat: vprasanje };
+}
+
+/** Po »da«: isto okno (id, PID, cas zagona), samo njegov pravokotnik, datoteka 0600 v Linini mapi; zasebno po snemanju = datoteka izbrisana. */
+async function snemaj(k: Kontekst, u: Extract<Potrditev, { vrsta: "potrdi_snemanje" }>): Promise<IzidLokalnega> {
+  if (!veljavnihSekund(u.sekund)) return napaka(`Snemam lahko 1 do ${NAJVEC_SNEMANJA_S} sekund.`);
+  const ff = k.program("ffmpeg");
+  if (!ff) return napaka("Manjka program ffmpeg. Namestite ga sami: sudo apt install ffmpeg (Lina ne namešča paketov).");
+  const o = await k.oknoVOspredju();
+  if (typeof o === "string" || o.xid !== u.okno.xid || o.pid !== u.okno.pid || (await k.zagonProcesa(o.pid)) !== u.okno.zagon) return napaka("Okno pod Lino se je od vprašanja zamenjalo: Lina ni snemala. Recite znova »snemaj N«.");
+  if (prepovedanoOkno(o.razred, o.naslov)) return napaka("Okno pod Lino je zasebno (pošta, klepet, gesla, banka): Lina ga ne snema.");
+  const pokrito = await prekrito(k, o.xid);
+  if (pokrito) return napaka(pokrito);
+  const g = await k.obsegOkna(o.xid);
+  if (!g) return napaka("Velikosti okna ni mogoče ugotoviti (xwininfo).");
+  const zaslon = k.ozkoOkolje().DISPLAY ?? "";
+  if (!/^[A-Za-z0-9._-]*:\d{1,4}(?:\.\d{1,2})?$/.test(zaslon)) return napaka("Ni zaslona (DISPLAY).");
+  const x = Math.max(0, g.X), y = Math.max(0, g.Y);
+  const w = (g.WIDTH - (x - g.X)) & ~1, h = (g.HEIGHT - (y - g.Y)) & ~1; // libvpx: sode mere
+  if (w < 2 || h < 2) return napaka("Okno je premajhno za snemanje.");
+  const mapa = path.join(k.root, "posnetki-zaslona");
+  await mkdir(mapa, { recursive: true, mode: 0o700 });
+  // lstat: povezava ni mapa; tuja ali presiroka obstojeca mapa se zapre na 0700
+  const m = await lstat(mapa);
+  if (!m.isDirectory() || (process.getuid && m.uid !== process.getuid())) return napaka("Mapa posnetkov ni prava mapa.");
+  await chmod(mapa, 0o700);
+  const pot = path.join(mapa, `zaslon-${Date.now()}-${randomBytes(3).toString("hex")}.webm`);
+  // datoteka nastane 0600 pred ffmpeg (ta jo z -y samo prepise in ohrani pravice)
+  await (await open(pot, "wx", 0o600)).close();
+  const ok = await k
+    .izvedi(ff, ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-f", "x11grab", "-framerate", "15", "-video_size", `${w}x${h}`, "-i", `${zaslon}+${x},${y}`, "-t", String(u.sekund), "-an", "-c:v", "libvpx", "-deadline", "realtime", "-b:v", "1M", pot], { timeout: (u.sekund + 20) * 1000, env: k.ozkoOkolje() })
+    .then(() => true, () => false);
+  const po = await k.podatkiOkna(o.xid);
+  const velikost = (await stat(pot).catch(() => null))?.size ?? 0;
+  // premaknjeno, pomanjsano ali spremenjeno okno: pravokotnik je zajel nekaj drugega
+  const g2 = await k.obsegOkna(o.xid);
+  const xp = k.program("xprop");
+  const stanjeOkna = xp ? await k.izvedi(xp, ["-id", o.xid, "_NET_WM_STATE"], { timeout: 5000, env: k.ozkoOkolje() }).then((r) => k.besedilo(r.stdout)).catch(() => null) : null;
+  const premaknjeno = !g2 || g2.X !== g.X || g2.Y !== g.Y || g2.WIDTH !== g.WIDTH || g2.HEIGHT !== g.HEIGHT || stanjeOkna === null || /_NET_WM_STATE_HIDDEN/.test(stanjeOkna);
+  // shortcut: okno, ki se cilju za hip pokaze vmes in izgine, ni zaznano (preverba samo pred in po snemanju)
+  if (!ok || !velikost || premaknjeno || po.pid !== o.pid || prepovedanoOkno(po.razred, po.naslov) || (await prekrito(k, o.xid))) {
+    await rm(pot, { force: true });
+    return napaka(ok && velikost ? "Okno je med snemanjem postalo zasebno, se je premaknilo, pomanjšalo ali zaprlo ali ga je prekrilo drugo okno: posnetek je izbrisan." : "Snemanje ni uspelo (ffmpeg).");
+  }
+  return { ok: true, rezultat: `Posnela sem ${u.sekund} s okna (brez zvoka): ${pot}` };
+}
+
+/* ------------------------------------------------------------------ postopki (OpenSky »workflows«) */
+
+const DATOTEKA_POSTOPKOV = "postopki.json";
+const NAJVEC_KORAKOV = 8;
+const NAJVEC_POSTOPKOV = 50;
+type Korak = UkazStreznika | { vrsta: "cakaj" } | { vrsta: "vpisi_polje"; polje: string };
+
+/**
+ * Korak postopka: lokalni ukaz ali »čakaj« / »počakaj na X« / »pričakuj X«. Vpis samo kot »vpiši: {{polje}}« (besedilo se ne shrani,
+ * vrednost da lastnik ob zagonu); ukazi, ki potrebujejo »da« (klikni N, snemaj), in gnezdeni postopki niso dovoljeni.
+ * Napake ne ponovijo besedila koraka (lahko bi bilo geslo).
+ */
+function prevediKorak(s: unknown): Korak | string {
+  if (typeof s !== "string" || !s.trim() || s.length > 400) return "korak mora biti kratek lokalni ukaz";
+  const t = s.trim();
+  if (/^(?:čakaj|cakaj|počakaj|pocakaj|wait)$/i.test(t)) return { vrsta: "cakaj" };
+  const na = /^(?:(počakaj na|pocakaj na|wait for)|pričakuj|pricakuj|expect)\s+(.{1,96})$/i.exec(t);
+  if (na) return { vrsta: "pricakuj", ime: na[2]!.trim(), ms: na[1] ? 4000 : 0 };
+  const polje = /^(?:vpiši|vpisi|natipkaj|type)\s*:\s*\{\{([a-z][a-z0-9_]{0,31})\}\}$/i.exec(t);
+  if (polje) return { vrsta: "vpisi_polje", polje: polje[1]!.toLowerCase() };
+  const u = razberiLokalniUkaz(t);
+  if (!u) return "ni lokalni ukaz";
+  if (u.vrsta === "vpisi") return "vpis v postopku je samo »vpiši: {{polje}}« (besedilo se ne shrani)";
+  if (u.vrsta === "klikni_st" || u.vrsta === "snemaj") return "ta ukaz potrebuje vaš »da«, zato ga ni v postopku";
+  if (u.vrsta === "postopek") return "postopek ne more zagnati postopka";
+  return u;
+}
+
+function prevediPostopek(koraki: unknown): { koraki: Korak[]; polja: string[] } | string {
+  if (!Array.isArray(koraki) || !koraki.length || koraki.length > NAJVEC_KORAKOV) return `Postopek ima 1 do ${NAJVEC_KORAKOV} korakov.`;
+  const izid: Korak[] = [];
+  for (const [i, s] of koraki.entries()) {
+    const k = prevediKorak(s);
+    if (typeof k === "string") return `Korak ${i + 1}: ${k}.`;
+    izid.push(k);
+  }
+  const polja = [...new Set(izid.flatMap((k) => (k.vrsta === "vpisi_polje" ? [k.polje] : [])))];
+  return polja.length > 1 ? "Postopek ima lahko samo eno polje za vpis (npr. {{besedilo}})." : { koraki: izid, polja };
+}
+
+const kljucPostopka = (ime: string) => norm(ime).replace(/[.!?]+$/, "").trim().replace(/ /g, "-");
+const IME_POSTOPKA = /^[a-z][a-z0-9-]{0,47}$/;
+
+/** Ostanek ukaza: ime in koraki (»: a; b« ali JSON seznam) ali vrednost (»z ...« / »with ...«). */
+export function razcleniPostopek(u: Extract<LokalniUkaz, { vrsta: "postopek" }>): { ime: string; koraki?: string; vrednost?: string } {
+  const m = u.dejanje === "shrani"
+    ? /^([\p{L}][\p{L}\p{N} -]*?)\s*(?::\s*([\s\S]*)|(\[[\s\S]*\]))?$/u.exec(u.ostanek)
+    : u.dejanje === "zazeni"
+      ? /^([\p{L}][\p{L}\p{N} -]*?)(?:\s+(?:z|with)\s+([\s\S]+)|[.!?]*)$/u.exec(u.ostanek)
+      : /^([\p{L}][\p{L}\p{N} -]*?)[.!?]*$/u.exec(u.ostanek);
+  if (!m) return { ime: "" };
+  return { ime: kljucPostopka(m[1]!), ...(u.dejanje === "shrani" ? { koraki: m[2] ?? m[3] ?? "" } : m[2] !== undefined ? { vrednost: m[2] } : {}) };
+}
+
+/** Zapis ukaza v zgodovino pogovora: vpisano besedilo in vrednost postopka (lahko geslo) se ne shranita. */
+export function zapisUkaza(u: UkazStreznika, celo: string): string {
+  if (u.vrsta === "vpisi") return `vpiši: (${u.besedilo.length} znakov)`;
+  if (u.vrsta !== "postopek" || u.dejanje === "seznam") return celo;
+  const { ime, vrednost } = razcleniPostopek(u);
+  const glagol = { shrani: "shrani", zazeni: "zaženi", izbrisi: "izbriši" }[u.dejanje];
+  return `${glagol} postopek ${ime || "(neveljavno ime)"}${vrednost !== undefined ? ` z (${vrednost.length} znakov)` : ""}`;
+}
+
+/** Shranjeni postopki: datoteka je meja zaupanja (vsak postopek se ob branju znova preveri). */
+async function preberiPostopke(root: string): Promise<Record<string, string[]> | string> {
+  const j = await readJsonFile<unknown>(root, DATOTEKA_POSTOPKOV).catch(() => undefined);
+  if (j === null) return {};
+  if (!j || typeof j !== "object" || Array.isArray(j)) return "Datoteka postopkov je pokvarjena (postopki.json).";
+  return j as Record<string, string[]>;
+}
+
+async function postopek(dir: string | undefined, u: Extract<LokalniUkaz, { vrsta: "postopek" }>, odv: OdvisnostiLokalnih): Promise<IzidLokalnega> {
+  const root = resolveDataDir(dir);
+  const vsi = await preberiPostopke(root);
+  if (typeof vsi === "string") return napaka(vsi);
+  if (u.dejanje === "seznam") {
+    const imena = Object.keys(vsi).filter((i) => IME_POSTOPKA.test(i)).sort();
+    return { ok: true, rezultat: imena.length ? `Shranjeni postopki: ${imena.join(", ")}.` : "Ni shranjenih postopkov." };
+  }
+  const { ime, koraki, vrednost } = razcleniPostopek(u);
+  if (!IME_POSTOPKA.test(ime)) return napaka("Ime postopka: do 48 črk, številk ali vezajev, na začetku črka.");
+  const obstaja = Object.hasOwn(vsi, ime);
+  if (u.dejanje === "shrani") {
+    if (obstaja) return napaka(`Postopek »${ime}« že obstaja. Najprej ga izbrišite (»izbriši postopek ${ime}«).`);
+    if (Object.keys(vsi).length >= NAJVEC_POSTOPKOV) return napaka(`Shranjenih je že ${NAJVEC_POSTOPKOV} postopkov.`);
+    let vrstice: unknown;
+    try {
+      vrstice = koraki?.trim().startsWith("[") ? JSON.parse(koraki) : (koraki ?? "").split(";").map((s) => s.trim()).filter(Boolean);
+    } catch {
+      return napaka("Preverite zapis korakov (JSON seznam ali koraki, ločeni s podpičjem).");
+    }
+    const p = prevediPostopek(vrstice);
+    if (typeof p === "string") return napaka(p);
+    await writeJson(root, DATOTEKA_POSTOPKOV, { ...vsi, [ime]: (vrstice as string[]).map((s) => s.trim()) });
+    return { ok: true, rezultat: `Shranila sem postopek »${ime}« (${p.koraki.length} korakov${p.polja.length ? `, vpis: ${p.polja[0]}` : ""}).` };
+  }
+  if (!obstaja) return napaka(`Postopka »${ime}« ni. Recite »seznam postopkov«.`);
+  if (u.dejanje === "izbrisi") {
+    const { [ime]: _, ...ostali } = vsi;
+    await writeJson(root, DATOTEKA_POSTOPKOV, ostali);
+    return { ok: true, rezultat: `Izbrisala sem postopek »${ime}«.` };
+  }
+  const p = prevediPostopek(vsi[ime]);
+  if (typeof p === "string") return napaka(`Shranjeni postopek »${ime}« ni veljaven: ${p}`);
+  // vrednost samo za vpis, enaka pravila kot »vpiši:« (ena vrstica, brez krmilnih znakov)
+  let vpis: string | null = null;
+  if (p.polja.length) {
+    const v = vrednost !== undefined ? razberiLokalniUkaz(`vpiši: ${vrednost}`) : null;
+    if (v?.vrsta !== "vpisi") return napaka(`Postopek »${ime}« potrebuje vrednost za ${p.polja[0]}: »zaženi postopek ${ime} z ...« (ena vrstica do 300 znakov).`);
+    vpis = v.besedilo;
+  } else if (vrednost !== undefined) return napaka(`Postopek »${ime}« nima vpisa.`);
+  return zazeniPostopek(dir, ime, p.koraki, vpis, odv);
+}
+
+/** Vsak korak skozi izvediLokalniUkaz (vsa vrata znova); prva napaka ustavi postopek, opravljeni koraki ostanejo. */
+async function zazeniPostopek(dir: string | undefined, ime: string, koraki: Korak[], vpis: string | null, odv: OdvisnostiLokalnih): Promise<IzidLokalnega> {
+  const izidi: string[] = [];
+  let izVirov = false;
+  let pricakovanoOkno: string | null = null;
+  const ustavi = (i: number, zakaj: string): IzidLokalnega => ({ ok: false, napaka: `Postopek »${ime}« se je ustavil pri koraku ${i + 1}/${koraki.length}: ${zakaj}${izidi.length ? `\nOpravljeno:\n${izidi.join("\n")}` : ""}`, ...(izVirov ? { izVirov: true as const } : {}) });
+  // OpenSky »Paused · You took control«: premik miske med koraki (vec kot 5 tock od polozaja po prejsnjem koraku) ustavi postopek
+  const k = kontekstUpravljanja(dir, odv);
+  const meri = async () => (k.okoljeRazlog() ? null : podKazalcem(k)); // brez veljavnega zaslona nic ne beremo
+  let kazalec = await meri();
+  for (const [i, kor] of koraki.entries()) {
+    const zdaj = i ? await meri() : kazalec;
+    // brez znanega polozaja kazalca prevzema ni mogoce zaznati: postopek se ne izvaja (zaprto)
+    if (!kazalec || !zdaj) return ustavi(i, "položaja kazalca ni mogoče preveriti (zaslon, xdotool), zato Lina ne ve, ali ste prevzeli nadzor.");
+    if (Math.hypot(zdaj.x - kazalec.x, zdaj.y - kazalec.y) > 5) return ustavi(i, "premaknili ste miško (prevzeli ste nadzor).");
+    if (kor.vrsta === "cakaj") {
+      await (odv.pocakaj ?? pocakajPrivzeto)(400);
+      izidi.push(`${i + 1}. Počakala sem 0,4 s.`);
+      kazalec = await meri();
+      continue;
+    }
+    // OpenSky: pogoj in naslednje dejanje morata veljati za isto okno
+    if (pricakovanoOkno && kor.vrsta !== "pricakuj") {
+      const o = await k.oknoVOspredju();
+      if (typeof o === "string" || o.xid !== pricakovanoOkno) return ustavi(i, "okno pod Lino se je zamenjalo.");
+      pricakovanoOkno = null;
+    }
+    const iz = await izvediLokalniUkaz(dir, kor.vrsta === "vpisi_polje" ? { vrsta: "vpisi", besedilo: vpis ?? "" } : kor, odv);
+    if (iz.izVirov) izVirov = true;
+    if (!iz.ok) return ustavi(i, iz.napaka);
+    izidi.push(`${i + 1}. ${iz.rezultat}`);
+    // kazalec premakne samo Lina pri »pokaži na« in drsenju (sredina okna); po drugih korakih ostane izhodisce
+    if (kor.vrsta === "pokazi" || kor.vrsta === "drsi") kazalec = await meri();
+    if (kor.vrsta === "pricakuj") pricakovanoOkno = iz.okno ?? null;
+  }
+  return { ok: true, rezultat: `Postopek »${ime}« je končan:\n${izidi.join("\n")}`, ...(izVirov ? { izVirov: true as const } : {}) };
+}
+
+/* ------------------------------------------------------------------ ukazna vrstica (OpenSky opensky-cli) */
+
+const NAVODILO_UKAZNE_VRSTICE = `Uporaba: node --experimental-strip-types scripts/lina-ukaz.mts [ukaz ...]
+Izvede lokalni ukaz Line (npr. »pomakni dol«, »nov zavihek«, »zaženi postopek iskanje z ...«) z istimi vrati kot pogovor.
+Brez ukaza bere en ukaz na vrstico s standardnega vhoda. Ukazi brez modela; česar Lina ne pozna, se ne izvede.
+Klik po številki in snemanje potrebujeta »da«, zato sta samo v pogovoru z Lino.
+Standardni vhod velja kot lastnikov vnos (zaupan): ne preusmerjajte vanj besedila iz drugih virov.
+Izhod: 0 vse uspelo, 1 ukaz ni uspel, 2 ni lokalni ukaz ali napačna uporaba.`;
+
+export async function ukaznaVrstica(
+  argv: string[],
+  o: { dir?: string; odv?: OdvisnostiLokalnih; vrstice?: AsyncIterable<string> | Iterable<string>; izpis: (s: string) => void; napake: (s: string) => void },
+): Promise<number> {
+  if (argv.some((a) => a === "-h" || a === "--help")) {
+    o.izpis(NAVODILO_UKAZNE_VRSTICE);
+    return 0;
+  }
+  const en = argv.join(" ").trim();
+  let koda = 0;
+  for await (const vrstica of en ? [en] : (o.vrstice ?? [])) {
+    if (!vrstica.trim()) continue;
+    // brez zadnjega Lininega sporocila »da« nikoli ni potrditev
+    const u = lokalniUkazIzBesedila(o.dir, vrstica);
+    if (!u) {
+      o.napake("Ni lokalni ukaz Line (ukazna vrstica ne kliče modela).");
+      koda = Math.max(koda, 2);
+      continue;
+    }
+    if (u.vrsta === "klikni_st" || u.vrsta === "snemaj") {
+      o.napake("Klik po številki in snemanje potrebujeta vaš »da«: uporabite pogovor z Lino.");
+      koda = Math.max(koda, 1);
+      continue;
+    }
+    const iz = await izvediLokalniUkaz(o.dir, u, o.odv);
+    if (iz.ok) o.izpis(iz.rezultat);
+    else {
+      o.napake(iz.napaka);
+      koda = Math.max(koda, 1);
+    }
+  }
+  return koda;
 }

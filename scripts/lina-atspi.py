@@ -430,12 +430,81 @@ def ukaz_dejanje(Atspi, arg):
     napaka("argumenti", "vrsta mora biti klik ali vnesi")
 
 
+def ukaz_oznake(arg):
+    """Oznake na zaslonu (OpenSky »show numbers«, »label«): majhna okna override-redirect za `sekund` s.
+
+    Razred okna »Lina« (prepovedanoOkno: klik ali drsenje nad oznako Lina zavrne), brez fokusa, vhod gre skozi (prazna oblika vhoda).
+    Proces se odcepi: Lina dobi PID takoj in ga lahko ustavi (»skrij številke«). Brez AT-SPI.
+    """
+    oznake, sekund = arg.get("oznake"), arg.get("sekund")
+    if not isinstance(oznake, list) or not 1 <= len(oznake) <= 200 or not isinstance(sekund, int) or not 1 <= sekund <= 60:
+        napaka("argumenti", "oznake: 1-200, sekund: 1-60")
+    for o in oznake:
+        if not isinstance(o, dict) or not all(isinstance(o.get(k), int) and 0 <= o[k] <= 30000 for k in ("x", "y")) \
+                or not isinstance(o.get("besedilo"), str) or not 1 <= len(o["besedilo"]) <= 120:
+            napaka("argumenti", "oznaka: x, y in besedilo do 120 znakov")
+    try:
+        import gi
+        gi.require_version("Gtk", "3.0")
+        gi.require_version("Gdk", "3.0")
+    except (ImportError, ValueError):
+        napaka("ni_gtk", "Manjka GTK za Python. Namestite ga sami: sudo apt install gir1.2-gtk-3.0 python3-gi (Lina ne namešča paketov).")
+    beri, pisi = os.pipe()
+    pid = os.fork()
+    if pid:
+        # ok sele, ko otrok javi, da so oznake na zaslonu (sicer bi napaka GTK ostala skrita)
+        os.close(pisi)
+        import select
+        prikazano = select.select([beri], [], [], 10)[0] and os.read(beri, 1) == b"1"
+        if not prikazano:
+            # otrok, ki se ni javil pravocasno, ne sme ostati kot sirota (oznake bi se pokazale pozneje brez PID pri Lini)
+            import signal
+            with contextlib.suppress(OSError):
+                os.kill(pid, signal.SIGKILL)
+                os.waitpid(pid, 0)
+            napaka("ni_prikaza", "oznak ni bilo mogoce prikazati (GTK ali zaslon)")
+        izhod({"ok": True, "pid": pid})
+    # otrok: brez cevi starsa (Lina ne caka nanj), lastna seja
+    os.close(beri)
+    os.setsid()
+    nic = os.open(os.devnull, os.O_RDWR)
+    for fd in (0, 1, 2):
+        os.dup2(nic, fd)
+    try:
+        from gi.repository import Gdk, GLib, Gtk
+        if not Gtk.init_check()[0]:
+            os._exit(0)
+        css = Gtk.CssProvider()
+        css.load_from_data(b"window{background:#ffd400;border:1px solid #000;} label{color:#000;font:bold 14px sans-serif;padding:0 4px;}")
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        try:
+            import cairo
+        except ImportError:
+            cairo = None
+        for o in oznake:
+            w = Gtk.Window(type=Gtk.WindowType.POPUP)
+            w.set_wmclass("lina-oznake", "Lina")
+            w.set_title("Lina oznake")
+            w.set_accept_focus(False)
+            w.add(Gtk.Label(label=o["besedilo"]))
+            w.move(o["x"], o["y"])
+            w.show_all()
+            if cairo is not None:
+                w.get_window().input_shape_combine_region(cairo.Region(), 0, 0)
+        os.write(pisi, b"1")
+        os.close(pisi)
+        GLib.timeout_add(sekund * 1000, Gtk.main_quit)
+        Gtk.main()
+    finally:
+        os._exit(0)
+
+
 UKAZI = {"okno": ukaz_okno, "drevo": ukaz_drevo, "najdi": ukaz_najdi, "na_tocki": ukaz_na_tocki, "dejanje": ukaz_dejanje}
 
 
 def main():
-    if len(sys.argv) != 3 or sys.argv[1] not in UKAZI:
-        napaka("argumenti", "uporaba: lina-atspi.py <okno|drevo|najdi|na_tocki|dejanje> <json>")
+    if len(sys.argv) != 3 or (sys.argv[1] not in UKAZI and sys.argv[1] != "oznake"):
+        napaka("argumenti", "uporaba: lina-atspi.py <okno|drevo|najdi|na_tocki|dejanje|oznake> <json>")
     try:
         arg = json.loads(sys.argv[2])
     except ValueError:
@@ -444,6 +513,8 @@ def main():
         napaka("argumenti", "argument mora biti objekt")
     if os.environ.get("WAYLAND_DISPLAY") or os.environ.get("XDG_SESSION_TYPE") == "wayland":
         napaka("wayland", "na Waylandu upravljanje oken ni preizkuseno")
+    if sys.argv[1] == "oznake":
+        ukaz_oznake(arg)
     Atspi = nalozi_atspi()
     try:
         UKAZI[sys.argv[1]](Atspi, arg)

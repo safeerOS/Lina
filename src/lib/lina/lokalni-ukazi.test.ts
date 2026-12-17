@@ -141,3 +141,28 @@ describe("LokalniUkazi: »še malo« samo 15 s po uspesnem drsenju", () => {
     }
   });
 });
+
+describe("razberiLokalniUkaz: ostale zmoznosti OpenSky", () => {
+  it("stevilka z besedo za glas, skrij stevilke, zavihek 9 in relativni zavihki", () => {
+    assert.deepEqual(razberiLokalniUkaz("klikni številko tri"), { vrsta: "klikni_st", st: 3 });
+    assert.deepEqual(razberiLokalniUkaz("Click number two."), { vrsta: "klikni_st", st: 2 });
+    assert.equal(razberiLokalniUkaz("klikni shrani"), null, "beseda, ki ni stevilo, gre modelu");
+    assert.deepEqual(razberiLokalniUkaz("skrij številke"), { vrsta: "skrij_stevilke" });
+    assert.deepEqual(razberiLokalniUkaz("hide numbers"), { vrsta: "skrij_stevilke" });
+    assert.deepEqual(razberiLokalniUkaz("zavihek 9"), { vrsta: "tipke", tipke: "ctrl+9" });
+    assert.deepEqual(razberiLokalniUkaz("go to the next tab"), { vrsta: "tipke", tipke: "ctrl+Tab" });
+    assert.deepEqual(razberiLokalniUkaz("scroll down a little bit more"), { vrsta: "drsi", dy: 200 });
+  });
+
+  it("postopki: predpona velja tudi ob napaki (nepravilen zapis ne gre modelu), velike crke ostanejo", () => {
+    assert.deepEqual(razberiLokalniUkaz("Lina, shrani postopek Iskanje: najdi na strani; vpiši: {{q}}"), { vrsta: "postopek", dejanje: "shrani", ostanek: "Iskanje: najdi na strani; vpiši: {{q}}" });
+    assert.deepEqual(razberiLokalniUkaz("zaženi postopek iskanje z Vozovnice"), { vrsta: "postopek", dejanje: "zazeni", ostanek: "iskanje z Vozovnice" });
+    assert.deepEqual(razberiLokalniUkaz("run workflow find-text with ferry"), { vrsta: "postopek", dejanje: "zazeni", ostanek: "find-text with ferry" });
+    assert.deepEqual(razberiLokalniUkaz("delete workflow x"), { vrsta: "postopek", dejanje: "izbrisi", ostanek: "x" });
+    assert.deepEqual(razberiLokalniUkaz("seznam postopkov"), { vrsta: "postopek", dejanje: "seznam", ostanek: "" });
+    assert.deepEqual(razberiLokalniUkaz("list workflows"), { vrsta: "postopek", dejanje: "seznam", ostanek: "" });
+    assert.deepEqual(razberiLokalniUkaz("shrani postopek ["), { vrsta: "postopek", dejanje: "shrani", ostanek: "[" });
+    assert.equal(razberiLokalniUkaz("shrani postopke v datoteko"), null);
+    assert.equal(razberiLokalniUkaz("postopki"), null, "samostojna beseda ni ukaz");
+  });
+});
