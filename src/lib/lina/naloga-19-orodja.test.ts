@@ -33,6 +33,7 @@ const F2 = [
   "dodaj_na_konec", // naloga 92
   "vklopi_linin_zaslon", "ustavi_linin_zaslon", // F1 (16. 12. 2026): Linin navidezni zaslon
   "preberi_dokument", // E0i (13. 12. 2026): PDF/DOCX/XLSX iz dovoljene mape ali prejetih datotek
+  "n8n", // dodatki (17. 12. 2026): seznam tokov brez potrditve, zagon po lastnikovem »da«
 ];
 /** Naloga 38: orodja programiranja (delo Antigravity, lastnik 28. 11. 2026); register je zaklenjen, nova orodja se dodajo tu z varovali. */
 const PROGRAMIRANJE_BRANJE = [
