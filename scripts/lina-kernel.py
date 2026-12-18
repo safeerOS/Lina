@@ -967,9 +967,13 @@ def zazeni_streznik(gostitelj: str = PRIVZETI_HOST, vrata: int = PRIVZETA_VRATA,
 def samotestiranje() -> int:
     """Preveri osnovno delovanje funkcij modula lina-kernel."""
     zeton = preberi_ali_ustvari_zeton()
-    assert len(zeton) >= 16, "Žeton je prekratek"
-    assert hmac.compare_digest(zeton, zeton), "HMAC primerjava mora uspeti"
-    assert not hmac.compare_digest(zeton, "napacen"), "HMAC primerjava mora zavrniti napačnega"
+    # brez assert: python -O bi preverbe izpustil (Suricode)
+    for ok, sporocilo in ((len(zeton) >= 16, "Žeton je prekratek"),
+                          (hmac.compare_digest(zeton, zeton), "HMAC primerjava mora uspeti"),
+                          (not hmac.compare_digest(zeton, "napacen"), "HMAC primerjava mora zavrniti napačnega")):
+        if not ok:
+            print(f"Lina-Kernel v{RAZLICICA}: samotestiranje ni uspelo: {sporocilo}", file=sys.stderr)
+            return 1
     print(f"Lina-Kernel v{RAZLICICA}: samotestiranje uspešno.")
     return 0
 

@@ -520,6 +520,17 @@ class KernelStreznik(unittest.TestCase):
         self.assertFalse(self.adb_klici.exists(), "preverba pripravljenosti je poklicala adb")
 
 
+class Samotestiranje(unittest.TestCase):
+    def test_suricode_preveri_deluje_tudi_s_python_O(self) -> None:
+        # assert izgine pod -O; prekratek zeton mora samotest zavrniti tudi takrat
+        with tempfile.TemporaryDirectory() as dom:
+            izid = subprocess.run([sys.executable, "-O", str(SKRIPTA), "--preveri"], capture_output=True, text=True, timeout=20,
+                                  env={"PATH": "/usr/bin:/bin", "HOME": dom, "LINA_KERNEL_TOKEN": "kratek"})
+            self.assertEqual(izid.returncode, 1, izid.stdout + izid.stderr)
+            self.assertNotIn("uspešno", izid.stdout)
+            self.assertIn("prekratek", izid.stderr)
+
+
 class Razvrstitev(unittest.TestCase):
     def test_razvrsti_brez_zagona(self) -> None:
         dom = Path(tempfile.mkdtemp(prefix="lina-n40-razv-")).resolve()
