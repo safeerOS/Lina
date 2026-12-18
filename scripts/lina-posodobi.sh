@@ -78,19 +78,26 @@ if [ "$PAKET" = "safeer-os" ]; then
     sporoci "Namestitev ni uspela (ostaja $ZDAJ2). Podrobnosti: $DNEVNIK"; izid false napaka; exit 1
   fi
 fi
+ukaz_procesa() { tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null; }
+# Lina brez --koncaj (starejsa ali odprta med namestitvijo): SIGTERM samo glavnemu procesu (brez --type in brez streznika).
+zapri_zagnane() {
+  local p a i
+  for p in $(pgrep -u "$(id -u)" -x lina-lupina); do
+    a=$(ukaz_procesa "$p")
+    case "$a" in *--type=*|*index.mjs*) ;; *) kill -TERM "$p" 2>/dev/null ;; esac
+  done
+  for i in $(seq 1 10); do pgrep -u "$(id -u)" -x lina-lupina >/dev/null || break; sleep 1; done
+}
 # Cisto zaprtje (od 0.2.7). Ne pkill: ubil bi tudi procese Chromiuma in Lina bi se sesula.
 /opt/Lina/lina-lupina --koncaj >/dev/null 2>&1 < /dev/null 9>&-
 # Zeton za --koncaj velja samo za to Lino; nova (setsid spodaj) ga ne sme podedovati.
 unset LINA_KONCAJ_ZETON
-for i in $(seq 1 15); do pgrep -x lina-lupina >/dev/null || break; sleep 1; done
-# Starejsa Lina brez --koncaj: SIGTERM samo glavnemu procesu (brez --type in brez streznika).
-for p in $(pgrep -x lina-lupina); do
-  a=$(tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null)
-  case "$a" in *--type=*|*index.mjs*) ;; *) kill -TERM "$p" 2>/dev/null ;; esac
-done
-for i in $(seq 1 10); do pgrep -x lina-lupina >/dev/null || break; sleep 1; done
+for i in $(seq 1 15); do pgrep -u "$(id -u)" -x lina-lupina >/dev/null || break; sleep 1; done
+zapri_zagnane
 /usr/bin/pkexec /usr/bin/dpkg -i "$DEB" >> "$DNEVNIK" 2>&1
 KODA=$?
+# Lina, odprta MED namestitvijo (z namizja; 18. 12. 2026), tece iz izbrisane stare datoteke in bi ostala namesto nove.
+zapri_zagnane
 # Lina se odpre znova vedno, tudi ob preklicanem geslu.
 # 9>&-: nova Lina ne sme podedovati zaklepa, sicer bi naslednja posodobitev dobila »ze tece«.
 setsid /opt/Lina/lina-lupina >/dev/null 2>&1 < /dev/null 9>&- &
