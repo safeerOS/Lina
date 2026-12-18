@@ -54,6 +54,9 @@ function readCookie(header: string | undefined, name: string): string | undefine
   return undefined;
 }
 
+/** SQLite razsirjena koda za krsitev UNIQUE (node:sqlite: error.errcode). */
+const SQLITE_CONSTRAINT_UNIQUE = 2067;
+
 /**
  * Who may use the API: the root key from server/.env, API keys created in the console (stored as
  * hashes), and console sessions (password login, httpOnly cookie).
@@ -124,9 +127,20 @@ export class AuthService {
    * Creates the first account. On this PC (localhost) email and password are enough; through a
    * tunnel the setup key from server/.env is also required, so a stranger can't claim the console.
    */
-  setup(input: { email: string; password: string; setupKey?: string }, local: boolean): "ok" | "invalid_key" | "already_set" {
+  setup(
+    input: { email: string; password: string; setupKey?: string },
+    local: boolean,
+    client: ClientId = { key: null, local: false },
+  ): "ok" | "invalid_key" | "already_set" | "throttled" {
     if (!this.setupRequired) return "already_set";
-    if (!local && !isApiKeyValid(input.setupKey, this.rootApiKey)) return "invalid_key";
+    if (!local) {
+      // Ugibanje kljuca za prvo nastavitev omeji ista meja kot prijavo (I6).
+      if (!this.loginThrottle.allowed(client)) return "throttled";
+      if (!isApiKeyValid(input.setupKey, this.rootApiKey)) {
+        this.loginThrottle.failure(client);
+        return "invalid_key";
+      }
+    }
     this.addUser(input.email, input.password);
     return "ok";
   }
@@ -137,8 +151,10 @@ export class AuthService {
       this.db
         .prepare("INSERT INTO users (id, email, password_hash, created_at) VALUES (?, ?, ?, ?)")
         .run(user.id, user.email, hashPassword(password), user.createdAt);
-    } catch {
-      return "exists";
+    } catch (error) {
+      // Samo podvojen e-naslov je "exists"; druge napake baze (disk, zaklep) gredo naprej (#19).
+      if ((error as { errcode?: number }).errcode === SQLITE_CONSTRAINT_UNIQUE) return "exists";
+      throw error;
     }
     return user;
   }
@@ -160,17 +176,32 @@ export class AuthService {
     return "ok";
   }
 
-  /** Signs out the user's other browsers. */
-  changePassword(userId: string, current: string, next: string, keepToken?: string): boolean {
-    const row = this.db.prepare("SELECT password_hash FROM users WHERE id = ?").get(userId) as
-      | { password_hash: string }
+  /**
+   * Signs out the user's other browsers. Napacna trenutna gesla steje vedro tega racuna, ki ga tujec brez seje
+   * ne doseze (vedro znanih naprav), zato napadalec s prijavami ne zaklene lastnikove menjave gesla (#9).
+   */
+  changePassword(
+    userId: string,
+    current: string,
+    next: string,
+    keepToken: string | undefined,
+    client: ClientId,
+  ): "ok" | "invalid" | "throttled" {
+    const row = this.db.prepare("SELECT email, password_hash FROM users WHERE id = ?").get(userId) as
+      | { email: string; password_hash: string }
       | undefined;
-    if (!row || !verifyPassword(current, row.password_hash)) return false;
+    if (!row) return "invalid";
+    if (!this.loginThrottle.allowed(client, row.email, true)) return "throttled";
+    if (!verifyPassword(current, row.password_hash)) {
+      this.loginThrottle.failure(client, row.email, true);
+      return "invalid";
+    }
+    this.loginThrottle.success(row.email, true);
     this.db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(hashPassword(next), userId);
     this.db
       .prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?")
       .run(userId, keepToken ? hashToken(keepToken) : "");
-    return true;
+    return "ok";
   }
 
   /** Returns a new session token, or why not. `client` je obvezen: brez privzete vrednosti "local" (NALOGA-98d, T13). */

@@ -4,7 +4,17 @@
  * Javni gostitelj in ws:// / http:// se zavrneta (SSRF, prislusk).
  */
 
-const SECRET_QUERY = ["token", "access_token", "apikey", "api_key", "devicetoken", "device_token"];
+const SECRET_QUERY = [
+  "token",
+  "access_token",
+  "apikey",
+  "api_key",
+  "devicetoken",
+  "device_token",
+  "secret",
+  "password",
+  // key in sig namenoma ne: imata nesecretne rabe (?key=room1), seznam pa tudi tiho cisti shranjene naslove
+];
 
 export function isPrivateOrLocalHost(hostname: string): boolean {
   let host = hostname.trim().toLowerCase().replace(/\.$/, "");

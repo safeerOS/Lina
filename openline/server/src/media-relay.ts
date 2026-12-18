@@ -17,7 +17,7 @@ import { registerUpgrade } from "./upgrade-router.js";
  *   server -> client : {type:"start", callId, format} | {type:"stop", callId, reason}
  *   client -> server : {type:"clear"}  (drop queued agent audio, e.g. on barge-in)
  *
- * Listen-only monitors (`?mode=listen`, any number per call) hear both sides without taking the
+ * Listen-only monitors (`?mode=listen`, at most MAX_MONITORS per call) hear both sides without taking the
  * client slot. Their binary frames carry a 1-byte channel prefix: 0x01 remote party, 0x02 the
  * audio injected into the call. They also receive start/stop and {type:"clear"}.
  */
@@ -50,6 +50,9 @@ export const CLIENT_MEDIA_MAX_PAYLOAD = 1024 * 1024;
  * posilja hitreje, kot telefon sprejema, bi sicer polnil pomnilnik streznika brez meje.
  */
 export const DEVICE_BACKLOG_MAX_BYTES = 2 * CLIENT_MEDIA_MAX_PAYLOAD;
+
+/** Najvec nadzornih kanalov na klic: vsak dobi kopijo zvoka, zato brez meje ni omejen pomnilnik ne CPE (I4). */
+export const MAX_MONITORS = 4;
 
 export const DEVICE_MEDIA_PATH = "/v1/device-media";
 export const MONITOR_CHANNEL = { remote: 0x01, injected: 0x02 } as const;
@@ -231,6 +234,10 @@ export class MediaRelay {
   }
 
   private addMonitor(session: MediaSession, callId: string, ws: WebSocket): void {
+    if (session.monitors.size >= MAX_MONITORS) {
+      ws.close(1013, "too many monitors");
+      return;
+    }
     session.monitors.add(ws);
     if (session.device?.readyState === WebSocket.OPEN) sendJson(ws, startMessage(callId));
     ws.on("close", () => {

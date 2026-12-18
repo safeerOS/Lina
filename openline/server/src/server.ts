@@ -81,7 +81,7 @@ export function createGatewayServer(options: GatewayServerOptions): GatewayServe
   const auth = new AuthService(db, options.apiKey);
   const state = new StateStore(db);
   const dispatcher =
-    options.webhookDispatcher ?? new HttpWebhookDispatcher(options.webhookSecret ?? options.apiKey);
+    options.webhookDispatcher ?? new HttpWebhookDispatcher(options.webhookSecret || options.apiKey);
   const events = new DeviceEventService(state, dispatcher, () => config.get("webhookUrl"), db);
   const deviceHub = new DeviceWebSocketHub(state, (deviceId, event) => events.ingest(deviceId, event));
   const media = new MediaRelay(state, auth);
