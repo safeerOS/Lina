@@ -20,6 +20,12 @@ function funkcija(ime: string): string {
 }
 
 describe("posodobitev: Lina, odprta med namestitvijo", () => {
+  it("ce se stara Lina ni zaprla, skripta ne trdi »namescena in zagnana«", () => {
+    assert.match(SKRIPTA, /ZAPRTA=1\nzapri_zagnane \|\| \{ ZAPRTA=0; sporoci /);
+    assert.match(SKRIPTA, /if \[ \$ZAPRTA = 1 \]; then sporoci "Lina \$NOVA je namescena in zagnana\."; else /);
+    assert.equal((SKRIPTA.match(/namescena in zagnana/g) ?? []).length, 1);
+  });
+
   it("zapri_zagnane poslje TERM samo glavnemu procesu vsake tekoce Line in pocaka", () => {
     // 11 = glavni proces Line, odprte med dpkg; 12 = streznik; 13 = otrok Chromiuma. Po TERM glavnega procesa ni vec.
     const bash = `
@@ -52,7 +58,7 @@ describe("posodobitev: Lina, odprta med namestitvijo", () => {
   });
 
   it("po dpkg neuspelo zapiranje zapise in sporoci (ne tiho)", () => {
-    assert.match(SKRIPTA, /^zapri_zagnane \|\| sporoci "Stara Lina se ni zaprla\. Zapri Lino in jo odpri znova\."$/m);
+    assert.match(SKRIPTA, /^zapri_zagnane \|\| \{ ZAPRTA=0; sporoci "Stara Lina se ni zaprla\. Zapri Lino in jo odpri znova\."; \}$/m);
   });
 
   it("po dpkg in pred ponovnim zagonom skripta zapre Lino, ki se je odprla med namestitvijo", () => {

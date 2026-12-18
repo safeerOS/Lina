@@ -350,6 +350,18 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
     setZdaj(new Date());
   }, []);
 
+  const besediloOblacka = !novaRazlicica
+    ? ""
+    : stanjeZagona === "delam"
+    ? t2("posGovorZacenjam")
+    : stanjeZagona === "zacela"
+    ? t2("posGovorZacela")
+    : stanjeZagona === "namescena"
+    ? t2("posGovorNamescena").replace("{r}", () => ciljZagona ?? novaRazlicica)
+    : stanjeZagona === "napaka"
+    ? t2("posGovorNapaka")
+    : t2("posGovorNaslov").replace("{r}", () => novaRazlicica);
+
   const { nepreverjeniCount: novih } = usePreverjeniKlici(calls);
   const klici = kliciZaPrikaz(calls, imenik, 6);
   const zadnji = zadnjiKliciDomov(klici);
@@ -361,6 +373,8 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
         <img className="lina-scena-lik" src="/lina/lina-domov.webp" alt="" width={802} height={1100} loading="eager" decoding="async" />
         <div className="lina-scena-sredina">
           <div className="lina-scena-glava">
+          {/* Ziva regija zunaj gumba: otroci role=button so za bralnike zaslona predstavitveni. */}
+          <p className="sr-only" role="status" aria-live="polite">{stanjeZagona ? besediloOblacka : ""}</p>
           {novaRazlicica ? (
             <div
               role="button"
@@ -385,17 +399,7 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
                   {stanjeZagona === "delam" ? t2("posZnackaDelam") : stanjeZagona === "zacela" ? t2("posZnackaZagnano") : stanjeZagona === "namescena" ? t2("posZnackaNamescena") : stanjeZagona === "napaka" ? t2("splNapaka") : t2("posZnackaNova")}
                 </span>
               </div>
-              <h2 aria-live="polite">
-                {stanjeZagona === "delam"
-                  ? t2("posGovorZacenjam")
-                  : stanjeZagona === "zacela"
-                  ? t2("posGovorZacela")
-                  : stanjeZagona === "namescena"
-                  ? t2("posGovorNamescena").replace("{r}", () => ciljZagona ?? novaRazlicica)
-                  : stanjeZagona === "napaka"
-                  ? t2("posGovorNapaka")
-                  : t2("posGovorNaslov").replace("{r}", () => novaRazlicica)}
-              </h2>
+              <h2>{besediloOblacka}</h2>
               <p className="lina-hero-poziv">
                 {stanjeZagona === "" ? (
                   <>

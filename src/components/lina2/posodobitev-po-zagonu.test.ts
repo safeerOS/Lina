@@ -48,5 +48,7 @@ test("domov.tsx: v stanju »zacela« oblacek preverja stanje in pozna »namescen
   assert.ok(tsx.includes('t2("posGovorNamescena")'));
   // cilj je razlicica ob kliku, ne ziva novaRazlicica (ta se med cakanjem lahko spremeni ali izgine)
   assert.ok(tsx.includes("stanjePoZagonu(s, ciljZagona, zacetekZagona)"));
-  assert.ok(tsx.includes('aria-live="polite"'));
+  // ziva regija ni znotraj gumba (pregled 0.2.49): loceno sr-only obvestilo s stanjem
+  assert.ok(tsx.includes('<p className="sr-only" role="status" aria-live="polite">{stanjeZagona ? besediloOblacka : ""}</p>'));
+  assert.ok(!tsx.includes('<h2 aria-live'));
 });

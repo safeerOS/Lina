@@ -99,13 +99,16 @@ zapri_zagnane
 KODA=$?
 # Lina, odprta MED namestitvijo (z namizja; 18. 12. 2026), tece iz izbrisane stare datoteke in bi ostala namesto nove.
 # Ce se po TERM ne zapre, to zapisemo in povemo, da se ne ponovi tiho (seja Line, 18. 12. 2026).
-zapri_zagnane || sporoci "Stara Lina se ni zaprla. Zapri Lino in jo odpri znova."
+ZAPRTA=1
+zapri_zagnane || { ZAPRTA=0; sporoci "Stara Lina se ni zaprla. Zapri Lino in jo odpri znova."; }
 # Lina se odpre znova vedno, tudi ob preklicanem geslu.
 # 9>&-: nova Lina ne sme podedovati zaklepa, sicer bi naslednja posodobitev dobila »ze tece«.
 setsid /opt/Lina/lina-lupina >/dev/null 2>&1 < /dev/null 9>&- &
 ZDAJ2=$(/usr/bin/dpkg-query -W -f='${Version}' lina-lupina 2>/dev/null)
 if [ $KODA = 0 ] && [ "$ZDAJ2" = "$NOVA" ]; then
-  sporoci "Lina $NOVA je namescena in zagnana."; izid true namesceno
+  # Stara Lina, ki se ni zaprla, drzi zaklep enega primerka: nova se ni zagnala, zato ne recemo »zagnana«.
+  if [ $ZAPRTA = 1 ]; then sporoci "Lina $NOVA je namescena in zagnana."; else sporoci "Lina $NOVA je namescena. Staro Lino zapri in jo odpri znova."; fi
+  izid true namesceno
 elif [ $KODA = 126 ] || [ $KODA = 127 ]; then
   # pkexec: 126 = uporabnik je zavrnil ali zaprl okno za geslo, 127 = ni pooblastila.
   sporoci "Posodobitev je preklicana (geslo ni bilo vpisano)."; izid false preklicano; exit 1
