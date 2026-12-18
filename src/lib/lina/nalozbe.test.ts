@@ -695,3 +695,12 @@ test("stavek, ki ga ponudi prazen pogled Grafi, zares deluje (v obeh jezikih)", 
   const { jeFinancnoVprasanje } = await import("./hiter-zagon-orkestratorja.server.ts");
   for (const s of ["analiziraj moje naložbe", "analyze my investments"]) assert.ok(jeFinancnoVprasanje(s), s);
 });
+
+test("Pregled 0250 N7: socasno dodajanje in odstranjevanje pozicij ne izgubi zapisa", async () => {
+  const root = await mkdtemp(path.join(OKOLJE, "n7-"));
+  assert.ok((await n.dodajPozicijo(root, { simbol: "ODSTRANI", kolicina: 1 })).ok);
+  const simboli = ["AAPL", "MSFT", "NVDA", "AMZN", "META"];
+  await Promise.all([...simboli.map((simbol) => n.dodajPozicijo(root, { simbol, kolicina: 1 })), n.odstraniPozicijo(root, "ODSTRANI")]);
+  const vse = (await n.preberiPozicije(root)).map((p) => p.simbol).sort();
+  assert.deepEqual(vse, [...simboli].sort());
+});

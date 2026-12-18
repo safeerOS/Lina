@@ -113,27 +113,39 @@ export async function preberiPozicije(root: string): Promise<Pozicija[]> {
   return out;
 }
 
+/** Vrsta na koren: branje in zapis nalozbe.json se ne prekrivata (sicer socasna sprememba izgubi drugo). */
+const vrste = new Map<string, Promise<unknown>>();
+function vVrsti<T>(root: string, delo: () => Promise<T>): Promise<T> {
+  const tek = (vrste.get(root) ?? Promise.resolve()).then(delo, delo);
+  vrste.set(root, tek.catch(() => undefined));
+  return tek;
+}
+
 /** Doda pozicijo ali zamenja obstojeco z istim simbolom in vrsto (notranje: orodje orkestratorja po lastnikovi potrditvi). */
 export async function dodajPozicijo(root: string, vnos: unknown): Promise<{ ok: true; p: Pozicija } | { ok: false; razlog: string }> {
   const r = preveriPozicijo(vnos);
   if (!r.ok) return r;
-  const vse = await preberiPozicije(root);
-  const i = vse.findIndex((y) => kljuc(y) === kljuc(r.p));
-  if (i < 0 && vse.length >= NAJVEC_POZICIJ) return { ok: false, razlog: `Najvec ${NAJVEC_POZICIJ} pozicij.` };
-  if (i < 0) vse.push(r.p);
-  else vse[i] = r.p;
-  await writeJson(root, DATOTEKA_NALOZB, { pozicije: vse });
-  return r;
+  return vVrsti(root, async (): Promise<{ ok: true; p: Pozicija } | { ok: false; razlog: string }> => {
+    const vse = await preberiPozicije(root);
+    const i = vse.findIndex((y) => kljuc(y) === kljuc(r.p));
+    if (i < 0 && vse.length >= NAJVEC_POZICIJ) return { ok: false, razlog: `Najvec ${NAJVEC_POZICIJ} pozicij.` };
+    if (i < 0) vse.push(r.p);
+    else vse[i] = r.p;
+    await writeJson(root, DATOTEKA_NALOZB, { pozicije: vse });
+    return r;
+  });
 }
 
 export async function odstraniPozicijo(root: string, simbol: unknown, vrsta?: unknown): Promise<boolean> {
   const r = preveriPozicijo({ simbol, vrsta, kolicina: 1 });
   if (!r.ok) return false;
-  const vse = await preberiPozicije(root);
-  const ostale = vse.filter((y) => kljuc(y) !== kljuc(r.p));
-  if (ostale.length === vse.length) return false;
-  await writeJson(root, DATOTEKA_NALOZB, { pozicije: ostale });
-  return true;
+  return vVrsti(root, async () => {
+    const vse = await preberiPozicije(root);
+    const ostale = vse.filter((y) => kljuc(y) !== kljuc(r.p));
+    if (ostale.length === vse.length) return false;
+    await writeJson(root, DATOTEKA_NALOZB, { pozicije: ostale });
+    return true;
+  });
 }
 
 const MOJE_NALOZBE = "(?:moj\\p{L}*|my)\\s+(?:nalo[zž]b\\p{L}*|portfelj\\p{L}*|portfolio|investments?)";

@@ -71,4 +71,21 @@ describe("kopirajBesedilo", () => {
     assert.equal(ukaz, "copy");
     assert.equal(mockTextarea.value, "Rezervni tekst");
   });
+
+  it("Pregled 0250 N21: execCommand vrze napako -> textarea ne ostane v DOM", async () => {
+    Object.defineProperty(globalThis, "navigator", { value: {}, configurable: true, writable: true });
+    const vDom = new Set<unknown>();
+    const el = { value: "", style: {} as Record<string, string>, setAttribute: () => {}, focus: () => {}, select: () => {}, setSelectionRange: () => {} };
+    Object.defineProperty(globalThis, "document", {
+      value: {
+        createElement: () => el,
+        body: { appendChild: (x: unknown) => vDom.add(x), removeChild: (x: unknown) => vDom.delete(x) },
+        execCommand: () => { throw new Error("ni podprto"); },
+      },
+      configurable: true,
+      writable: true,
+    });
+    assert.equal(await kopirajBesedilo("Skrito besedilo"), false);
+    assert.equal(vDom.size, 0);
+  });
 });

@@ -334,3 +334,16 @@ describe("smeti po sporocilu: najvec enkrat vprasanje, drugic slovo", () => {
     assert.equal(b.call.order.tajnica?.sporocilo, prvi.call.order.tajnica?.sporocilo);
   });
 });
+
+describe("Pregled 0250 N24: ime v odgovoru samo v celoti ali s sklonsko koncnico", () => {
+  it("Peter: Petra/Petru/Peter da, petek/petdeset ne; Ana: Ano/Ani da", () => {
+    const d = { imeLastnika: "Peter", stevilkaBesedno: "", izrek: "x", zapisano: false };
+    for (const b of ["Peter ni tukaj.", "Petra ni tukaj.", "Petru ni tukaj."]) assert.equal(varenOdgovorOsebna(b, d), b, b);
+    for (const b of ["Petek ni tukaj.", "Petdeset ni tukaj."]) assert.equal(varenOdgovorOsebna(b, d), null, b);
+    const a = { ...d, imeLastnika: "Ana" };
+    for (const b of ["Ano ni tukaj.", "Ani ni tukaj."]) assert.equal(varenOdgovorOsebna(b, a), b, b);
+    assert.equal(varenOdgovorOsebna("Anja ni tukaj.", a), null);
+    const j = { ...d, imeLastnika: "Jure" };
+    for (const b of ["Jureta ni tukaj.", "Juretu ni tukaj."]) assert.equal(varenOdgovorOsebna(b, j), b, b);
+  });
+});

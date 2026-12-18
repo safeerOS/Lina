@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { NAVODILO_ASISTENTA, asistentPogovor, obdelajClaudeCode, sestaviAsistenta } from "./asistent-pogovor.server.ts";
 import { setupOwner } from "./auth.server.ts";
 import { shraniLastniStreznik } from "./keys.server.ts";
-import { FUNKCIJE_LINE, navodiloOSebi, odgovorORazlicici, razlicicaLine, vprasanjeORazlicici } from "./o-sebi.server.ts";
+import { FUNKCIJE_LINE, navodiloOSebi, odgovorOPosodobitvah, odgovorORazlicici, razlicicaLine, vprasanjeORazlicici } from "./o-sebi.server.ts";
 
 const trdiPosiljanje = /po[sš]iljam|poslala|predala|predajam/i;
 
@@ -107,4 +107,12 @@ test("odstranitev trditev ohrani vrstice z drugimi oznakami in prelome", async (
   const r = await obdelajClaudeCode(root, "Pošiljam nalogo računalniku.\nPrva vrstica ostane.\n[[gradnja: lina | apk, ko je naloga predala računalniku]]\n[[claude-code: /nikjer/X | popravi]]", true);
   assert.match(r, /Prva vrstica ostane\.\n\[\[gradnja: lina \| apk, ko je naloga predala računalniku\]\]/);
   assert.doesNotMatch(r, /Pošiljam/);
+});
+
+test("Pregled 0250 N9/E6: neznana razlicica ni izmisljena, brez trdo zapisanega seznama novosti", () => {
+  const brez = odgovorOPosodobitvah(null);
+  assert.doesNotMatch(brez, /0\.2\.15/);
+  assert.match(brez, /različica ni znana/i);
+  assert.match(odgovorOPosodobitvah("0.2.50"), /Lina 0\.2\.50/);
+  for (const b of [brez, navodiloOSebi("0.2.50")]) assert.doesNotMatch(b, /Označi vse kot preverjeno/);
 });

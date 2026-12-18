@@ -111,26 +111,12 @@ export function vprasanjeOPosodobitvah(besedilo: string): boolean {
 }
 
 export function odgovorOPosodobitvah(razlicica: string | null): string {
-  const v = razlicica ?? "0.2.15";
-  return `Preverila sem nameščeno posodobitev programa Lina:
-Trenutno je nameščena različica Lina ${v} (vir: nameščeni paket ${IME_PAKETA} na tem računalniku).
-
-Zadnje nameščene posodobitve in novosti:
-• Označevanje preverjenih klicev:
-  – Vsak sprejeti klic lahko posamično označite kot preverjenega ali nepreverjenega.
-  – Gumb »Označi vse kot preverjeno« za hiter pregled vseh klicev.
-  – Števec ob zavihku Klici prikazuje le še število novih nepreverjenih klicev (ko so vsi preverjeni, se števec skrije).
-• Pametno jezikovno usmerjanje (prevod v slovenščino):
-  – Asistentka model za klice (npr. Gemini; to ni slovenski model) za prevod angleškega odgovora v slovenščino uporablja le, kadar je uporabnikov jezik nastavljen na slovenščino.
-  – Pri nastavitvi na angleščino ali drug jezik odgovarja neposredno v izbranem jeziku.
-• Hitrost in zanesljivost modelov:
-  – Odpravljeni klici nedosegljivih modelov in dolgi timeouti (odziv je takojšen in brez nepotrebnega čakanja).
-  – Samodejni preklop na preverjeno delujoč rezervni model v primeru izpada.
-• Uporabniški vmesnik na telefonu (Android):
-  – Povrnjen čist raven seznam nastavitev in prepoznavna mornarsko modra barvna tema (enako kot na OnePlus telefonu).
-  – Označevanje sprejetih klicev neposredno na telefonu.
-• Polna podpora obstoječim zmožnostim:
-  – Sprejem klicev, glasovni pogovor, koledar in opomniki, naloge za zunanje agente, iskanje po spletu, novice, znanje podjetja iz datotek, spomin pogovorov in prilagodljiv kontekst.`;
+  const namescena = razlicica
+    ? `Trenutno je nameščena različica Lina ${razlicica} (vir: nameščeni paket ${IME_PAKETA} na tem računalniku).`
+    : "Nameščena različica ni znana.";
+  // seznama novosti namescena koda nima; trdo zapisan seznam bi zastarel ob vsaki izdaji
+  return `Preverila sem nameščeno posodobitev programa Lina:\n${namescena}\n\n` +
+    "Seznama novosti nameščene različice na tem računalniku nimam; opombe nove izdaje pokažem ob obvestilu o posodobitvi.";
 }
 
 /** Odsek za navodilo modelu: dejstvo iz paketa, ne ugibanje. */
@@ -138,7 +124,6 @@ export function navodiloOSebi(razlicica: string | null): string {
   return (
     " O SEBI (iz nameščenega paketa, ne ugibaj): " +
     (razlicica ? `nameščena različica je ${razlicica}. ` : "Različice ne poznaš; če te vprašajo, povej, da je ne veš. ") +
-    "Zadnje nameščene posodobitve vključujejo označevanje preverjenih klicev (posamezno in »Označi vse kot preverjeno« z novim števcem nepreverjenih klicev), pametno usmerjanje slovenskega modela le ob nastavljenem slovenskem jeziku ter optimizacijo odzivnosti modelov brez klicanja nedosegljivih povezav. " +
     `Glavne funkcije v tej gradnji: ${FUNKCIJE_LINE.map((f) => f.ime).join("; ")}. Seznam ni popoln: veljajo tudi sposobnosti, ki jih opisujejo ta navodila. ` +
     "O funkciji, ki je ni ne tu ne v navodilih, ne trdi, da jo znaš, in ne, da je »samo v izvorni kodi«: povej, da tega ne veš zagotovo."
   );

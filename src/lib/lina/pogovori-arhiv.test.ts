@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { asistentZgodovina, dodajSporociloLine } from "./asistent-pogovor.server.ts";
+import { asistentZgodovina, dodajSporociloLine, vVrstiPogovora } from "./asistent-pogovor.server.ts";
 import { izmenjajSinhron } from "./sinhron-telefon.server.ts";
 import { setupOwner } from "./auth.server.ts";
 import { ARHIV_POGOVORA, izbrisiSpominPogovorov } from "./spomin-pogovor.server.ts";
@@ -105,5 +105,30 @@ describe("F3: nov pogovor in sinhronizacija s telefonom", () => {
       const o2 = await izmenjajSinhron({ rev: 0, klici: [], pogovor: [novo], navodila: null }, dir);
       assert.deepEqual(o2.pogovor.map((x) => x.besedilo), ["novo s telefona"]);
     } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+describe("Pregled 0250 N11: nadaljevanje arhiva v eni vrsti", () => {
+  it("sporocilo, ki pride med arhiviranjem in vrnitvijo, se ne izgubi", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "lina-n11-"));
+    try {
+      const token = await setupOwner("geslo-pogovori-1234", dir);
+      await dodajSporociloLine(dir, "stari pogovor");
+      const { id } = await novPogovor(token, dir);
+      await dodajSporociloLine(dir, "trenutni pogovor");
+      let spusti = () => {};
+      const vrata = new Promise<void>((r) => { spusti = r; });
+      void vVrstiPogovora(dir, () => vrata); // vrsta zasedena, dokler se ne spusti
+      const nadaljuj = nadaljujArhiviranPogovor(token, id, dir);
+      await new Promise((r) => setTimeout(r, 150)); // nadaljuj je ze v vrsti
+      const vmes = dodajSporociloLine(dir, "sporocilo vmes");
+      spusti();
+      await Promise.all([nadaljuj, vmes]);
+      const v = (await asistentZgodovina(token, dir)).map((x) => x.besedilo);
+      const vArhivu = (await isciPogovore(token, "sporocilo vmes", dir)).length > 0;
+      assert.ok(v.includes("sporocilo vmes") || vArhivu, `izgubljeno: ${JSON.stringify(v)}`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

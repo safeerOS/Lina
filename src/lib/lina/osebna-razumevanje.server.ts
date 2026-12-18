@@ -98,6 +98,18 @@ const DOVOLJENE = new Set(
   ).split(/\s+/),
 );
 
+const KONCNICE_OSNOVE = /^(?:a|e|i|o|u|om|em)$/u;
+/** Na celem imenu tudi j- in t-koncnice (Andrej -> Andreja, Jure -> Jureta). */
+const KONCNICE_IMENA = /^(?:a|e|i|o|u|om|em|ju|ja|jo|ji|jem|ta|tu|tom)?$/u;
+
+/** Ime v celoti ali s sklonsko koncnico (Peter -> Petra, Petru; Ana -> Ano, Ani); »petek« za Petra in »Anja« za Ano ne veljata. */
+function jeOblikaImena(beseda: string, ime: string): boolean {
+  if (beseda.startsWith(ime) && KONCNICE_IMENA.test(beseda.slice(ime.length))) return true;
+  // osnovi: brez koncnega samoglasnika (Ana -> An), brez neobstojnega e (Peter -> Petr)
+  const osnove = [ime.replace(/[aeiou]$/u, ""), ime.replace(/e(?=[^aeiou]$)/u, "")].filter((o) => o !== ime && o.length >= 2);
+  return osnove.some((o) => beseda.startsWith(o) && KONCNICE_OSNOVE.test(beseda.slice(o.length)));
+}
+
 export function varenOdgovorOsebna(odgovor: string | null | undefined, d: DejstvaOsebna): string | null {
   if (typeof odgovor !== "string") return null;
   const besedilo = odgovor.replace(/\s+/g, " ").trim();
@@ -117,7 +129,7 @@ export function varenOdgovorOsebna(odgovor: string | null | undefined, d: Dejstv
       if (!d.zapisano && /^(zapis|posredova|prejet|prejel|prejela)/.test(beseda)) return null;
       continue;
     }
-    if (imena.some((ime) => beseda.length >= 3 && beseda.startsWith(ime.slice(0, Math.max(3, ime.length - 2))))) continue;
+    if (imena.some((ime) => jeOblikaImena(beseda, ime))) continue;
     return null;
   }
   return besedilo;

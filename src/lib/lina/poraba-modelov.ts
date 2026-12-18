@@ -144,6 +144,8 @@ export function razberiPoraboIzBesedila(surovo: string): PorabaZetonov | null {
 
 let zacetekPorabe = new Date().toISOString();
 const poKljucu = new Map<string, ZapisPorabe>();
+/** Poraba vrstic, izrinjenih ob meji NAJVEC_VRSTIC_PORABE: ostane v skupni vsoti, da ta ne pade. */
+let izrinjeno = { klici: 0, vhod: 0, izhod: 0, predpomnjeni: 0, zapisPredpomnilnika: 0 };
 
 /**
  * Zabelezi porabo enega uspesnega klica v stevec v pomnilniku.
@@ -178,7 +180,11 @@ export function zabeleziPorabo(
 
   if (poKljucu.size >= NAJVEC_VRSTIC_PORABE) {
     const najstarejsi = poKljucu.keys().next().value;
-    if (najstarejsi !== undefined) poKljucu.delete(najstarejsi);
+    if (najstarejsi !== undefined) {
+      const z = poKljucu.get(najstarejsi)!;
+      for (const k of Object.keys(izrinjeno) as Array<keyof typeof izrinjeno>) izrinjeno[k] += z[k];
+      poKljucu.delete(najstarejsi);
+    }
   }
 
   poKljucu.set(kljuc, {
@@ -197,7 +203,7 @@ export function zabeleziPorabo(
 /** Nepromenljiv posnetek porabe zetonov za vmesnik (brez vsebine sporocil in brez kljucev). */
 export function posnetekPorabe(): PosnetekPorabe {
   const poModelu: ZapisPorabe[] = [];
-  const skupaj = { klici: 0, vhod: 0, izhod: 0, predpomnjeni: 0, zapisPredpomnilnika: 0 };
+  const skupaj = { ...izrinjeno };
   for (const z of poKljucu.values()) {
     poModelu.push({ ...z });
     skupaj.klici += z.klici;
@@ -212,5 +218,6 @@ export function posnetekPorabe(): PosnetekPorabe {
 /** Ponastavi stevec porabe v pomnilniku. */
 export function pocistiPorabo(zdaj: Date = new Date()): void {
   poKljucu.clear();
+  izrinjeno = { klici: 0, vhod: 0, izhod: 0, predpomnjeni: 0, zapisPredpomnilnika: 0 };
   zacetekPorabe = zdaj.toISOString();
 }

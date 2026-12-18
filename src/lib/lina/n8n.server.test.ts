@@ -292,6 +292,35 @@ describe("n8n: priprava lastnika, shranjevanje ključa in prvi vklop", () => {
     }
   });
 
+  it("Pregled 0250 N6: zapis racuna ne uspe -> lastnik v n8n se ne ustvari (geslo se ne izgubi)", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "lina-n8n-n6-"));
+    const mock = await lazniN8n();
+    try {
+      mkdirSync(path.join(dir, "n8n-racun.json")); // mapa namesto datoteke: zapis racuna pade
+      await assert.rejects(pripraviRacunN8n(dir, { naslov: mock.naslov }));
+      assert.equal(mock.getLastnik(), null);
+      assert.equal(mock.dnevnikiZahtev.filter((x) => x.pot === "/rest/owner/setup").length, 0);
+    } finally {
+      await mock.zapri();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("Pregled 0250 N6: n8n zavrne ustvarjanje lastnika -> na disku ne ostane geslo, ki ga n8n ne pozna", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "lina-n8n-n6b-"));
+    const mock = await lazniN8n();
+    try {
+      const fetchFn = (async (u: string | URL | Request, init?: RequestInit) =>
+        String(u).endsWith("/rest/owner/setup") ? new Response("{}", { status: 400 }) : fetch(u, init)) as typeof fetch;
+      assert.deepEqual(await pripraviRacunN8n(dir, { naslov: mock.naslov, fetchFn }), { ok: false, zePripravljen: false, razlog: "ni-kljuca" });
+      const zapis = JSON.parse(readFileSync(path.join(dir, "n8n-racun.json"), "utf8")) as Record<string, unknown>;
+      assert.equal("geslo" in zapis, false);
+    } finally {
+      await mock.zapri();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("vklop dodatka n8n (false -> true) sproži pripravo n8n po uskladitvi", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "lina-n8n-vklop-"));
     try {

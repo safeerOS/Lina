@@ -52,6 +52,15 @@ describe("osnutek: filter na zbranem besedilu, rep, oznake", () => {
     assert.ok(!varenOsnutek(`${dolgo(8)}[[nic:nedokoncano`).includes("nedokon"));
   });
 
+  it("Pregled 0250 N14: predpona skrivnosti, daljse od 160 znakov, ne pride v osnutek", () => {
+    const skrivnost = Array.from({ length: 300 }, (_, i) => "qwzx"[i % 4]).join("");
+    const besedilo = "Tu je odgovor modela. ".repeat(10);
+    for (const del of [40, 120, 200, 299]) {
+      const v = varenOsnutek(besedilo + skrivnost.slice(0, del), [skrivnost]);
+      assert.ok(!v.includes(skrivnost.slice(0, 10)), `predpona ${del}: ${v.slice(-30)}`);
+    }
+  });
+
   it("rep je zadrzan (>= 80 znakov), kratek odgovor se se ne pokaze, osnutek raste ko pride vec besedila", () => {
     const o = new OsnutekPretoka();
     assert.equal(o.dodaj("Kratek odgovor."), "");

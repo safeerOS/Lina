@@ -60,12 +60,17 @@ export function razberiProfil(z: unknown): ProfilPredlogov {
   return p;
 }
 
-export const danIso = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+/** Lokalni datum (YYYY-MM-DD) uporabnika, ne UTC: obisk ob 00:30 sodi v nov dan. */
+export const danIso = (ms: number): string => {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
 
-/** Dnevi v oknu stetja (vkljucno z danasnjim). */
+/** Dnevi v oknu stetja (vkljucno z danasnjim); korak po koledarju, ker ima dan ob premiku ure 23 ali 25 ur. */
 function dniOkna(zdaj: number): Set<string> {
   const s = new Set<string>();
-  for (let i = 0; i < DNI_OKNA; i++) s.add(danIso(zdaj - i * 86_400_000));
+  const d = new Date(zdaj);
+  for (let i = 0; i < DNI_OKNA; i++) s.add(danIso(new Date(d.getFullYear(), d.getMonth(), d.getDate() - i, 12).getTime()));
   return s;
 }
 

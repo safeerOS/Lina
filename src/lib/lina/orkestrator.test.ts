@@ -570,6 +570,20 @@ describe("orkestrator: pregled svetovalca (nikoli neskoncno, zombi, stikalo, las
   });
 });
 
+describe("Pregled 0250 N20: izkusnje iste teme v vrsti", () => {
+  it("dve socasni nalogi iste teme (dva vmesnika) obdrzita obe izkusnji", async () => {
+    const root = await mapa();
+    const izid = (naloga: string, cas: string) => ({ tip: "kontrola-tiska", izid: "uspeh" as const, delovalo: ["beri"], ni: [], razlog: "dosezeno", koraki: 1, naloga, cas });
+    await Promise.all([
+      ucenjeSamoucenje(root).poNalogi(izid("o-0123456789abcdef", "2026-11-25T14:00:00.000Z")),
+      ucenjeSamoucenje(root).poNalogi(izid("o-fedcba9876543210", "2026-11-25T15:00:00.000Z")),
+    ]);
+    const vidno = JSON.stringify(await ucenjeSamoucenje(root).predKorakom({ tip: "kontrola-tiska", cilj: "", korak: 0 }));
+    assert.match(vidno, /o-0123456789abcdef/);
+    assert.match(vidno, /o-fedcba9876543210/);
+  });
+});
+
 export type { StanjeNaloge };
 
 describe("B11: ustvarjanje nalog je atomarno", () => {
