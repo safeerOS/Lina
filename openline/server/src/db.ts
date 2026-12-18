@@ -19,7 +19,17 @@ export function openDatabase(dataDir?: string): Database {
   db.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 3000; PRAGMA foreign_keys = ON;");
   migrate(db);
   if (dataDir) importLegacyFiles(db, dataDir);
+  pruneOldRows(db);
   return db;
+}
+
+/** Hramba: surovi dogodki klicev in dnevnik dostav webhookov rasteta brez meje, zato ob zagonu izbrisemo starejse od 30 dni. */
+export const EVENT_RETENTION_DAYS = 30;
+
+function pruneOldRows(db: Database): void {
+  const cutoff = new Date(Date.now() - EVENT_RETENTION_DAYS * 86_400_000).toISOString();
+  db.prepare("DELETE FROM call_events WHERE received_at < ?").run(cutoff);
+  db.prepare("DELETE FROM webhook_deliveries WHERE at < ?").run(cutoff);
 }
 
 const MIGRATIONS: string[] = [
@@ -140,9 +150,13 @@ function migrate(db: Database): void {
 function importLegacyFiles(db: Database, dataDir: string): void {
   const devicesFile = path.join(dataDir, "devices.json");
   if (existsSync(devicesFile)) {
-    const saved = JSON.parse(readFileSync(devicesFile, "utf8")) as {
-      devices?: { id: string; name?: string; metadata?: unknown; registeredAt: string; tokenHash?: string }[];
-    };
+    let saved: { devices?: { id: string; name?: string; metadata?: unknown; registeredAt: string; tokenHash?: string }[] } = {};
+    try {
+      saved = JSON.parse(readFileSync(devicesFile, "utf8")) as typeof saved;
+    } catch {
+      // Pokvarjena stara datoteka ne ustavi zagona; ostane preimenovana kot *.imported za rocni pregled.
+      console.error("legacy_import_failed", "devices.json");
+    }
     const insert = db.prepare(
       `INSERT OR IGNORE INTO devices (id, name, metadata, token_hash, registered_at, last_seen_at)
        VALUES (?, ?, ?, ?, ?, ?)`,
@@ -166,10 +180,16 @@ function importLegacyFiles(db: Database, dataDir: string): void {
     const upsert = db.prepare(
       "INSERT OR REPLACE INTO messages (call_id, body, taken_at) VALUES (?, ?, ?)",
     );
+    let skipped = 0;
     for (const line of readFileSync(messagesFile, "utf8").split("\n").filter(Boolean)) {
-      const message = JSON.parse(line) as { callId: string; takenAt: string };
-      upsert.run(message.callId, line, message.takenAt);
+      try {
+        const message = JSON.parse(line) as { callId: string; takenAt: string };
+        upsert.run(message.callId, line, message.takenAt);
+      } catch {
+        skipped += 1; // pokvarjena vrstica (ali brez callId) se preskoci
+      }
     }
+    if (skipped) console.error("legacy_import_skipped", "agent-messages.jsonl", skipped);
     renameSync(messagesFile, `${messagesFile}.imported`);
   }
 }

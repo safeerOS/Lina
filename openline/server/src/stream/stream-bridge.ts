@@ -1,6 +1,6 @@
 import tls from "node:tls";
 import { WebSocket, type ClientOptions, type RawData } from "ws";
-import { MEDIA_FORMAT, MEDIA_FRAME_BYTES, assertLoopbackMediaUrl } from "../media-relay.js";
+import { CLIENT_MEDIA_MAX_PAYLOAD, MEDIA_FORMAT, MEDIA_FRAME_BYTES, assertLoopbackMediaUrl } from "../media-relay.js";
 import type { CallRecord, StreamConfig } from "../types.js";
 import { stripSecretQuery } from "../lan-url.js";
 import { mediaTlsOptions, pinnedWsOptions, resolveStreamPin } from "../tls-pin.js";
@@ -99,7 +99,8 @@ export class StreamBridge {
         socketOptions = { headers, rejectUnauthorized: true };
       }
     }
-    const agent = new WebSocket(url, socketOptions as ClientOptions);
+    // Ista meja kot za zunanjega odjemalca medijev: agent ne napolni pomnilnika z enim sporocilom (#12).
+    const agent = new WebSocket(url, { ...socketOptions, maxPayload: CLIENT_MEDIA_MAX_PAYLOAD } as ClientOptions);
     this.agent = agent;
     agent.on("open", () => {
       if (this.options.config.format === "twilio") {
@@ -163,14 +164,19 @@ export class StreamBridge {
         return;
       }
     }
-    const ws = new WebSocket(url, options as ClientOptions);
+    const ws = new WebSocket(url, { ...options, maxPayload: CLIENT_MEDIA_MAX_PAYLOAD } as ClientOptions);
     this.media = ws;
     ws.on("message", (data: RawData, isBinary) => {
       if (isBinary) {
         if (this.started) this.forwardCallerAudio(data as Buffer);
         return;
       }
-      const control = JSON.parse(data.toString()) as { type?: string };
+      let control: { type?: string };
+      try {
+        control = JSON.parse(data.toString()) as { type?: string };
+      } catch {
+        return; // neveljaven JSON ne sme vreci iz obdelovalca sporocila in podreti procesa
+      }
       if (control.type === "stop") {
         this.onMediaLost();
         return;

@@ -33,7 +33,8 @@ export function isPrivateBindHost(host: string): boolean {
     if (a === 172 && b >= 16 && b <= 31) return true;
     return false;
   }
-  return /^(fc|fd)[0-9a-f]{0,2}:/i.test(bare);
+  // fc00::/7 kot isUla v lan-url.ts: prvi blok mora imeti 4 znake (fc::1 je 00fc::1, ni ULA).
+  return /^f[cd][0-9a-f]{2}:/i.test(bare);
 }
 
 export function isLoopbackHost(host: string): boolean {
@@ -48,7 +49,7 @@ export function isLoopbackHost(host: string): boolean {
  */
 export function listenHosts(host: string): string[] {
   const bound = host.trim() === "localhost" ? "127.0.0.1" : host.trim();
-  if (isLoopbackHost(bound)) return [bound];
+  if (bound === "127.0.0.1") return [bound];
   return [bound, "127.0.0.1"];
 }
 
