@@ -2184,6 +2184,23 @@ export const shraniObvestilaFn = createServerFn({ method: "POST" })
     return shraniNastavitveObvestil(data?.popravek, await sessionToken());
   });
 
+// --- 18. 12. 2026: kraj uporabnika (privzeti kraj za vreme, kolesa, sonce), samo lastnik.
+export const krajUporabnikaFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { preberiKrajUporabnika } = await import("./kraj-uporabnika.server.ts");
+  return preberiKrajUporabnika(await sessionToken());
+});
+
+export const shraniKrajUporabnikaFn = createServerFn({ method: "POST" })
+  .validator((data: { kraj?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { shraniKrajUporabnika } = await import("./kraj-uporabnika.server.ts");
+    return shraniKrajUporabnika(data?.kraj, await sessionToken());
+  });
+
 // --- NALOGA-85: dnevna meja porabe placljivih modelov in pregled porabe (samo lastnik).
 export const stanjePorabeFn = createServerFn({ method: "GET" }).handler(async () => {
   noStore();

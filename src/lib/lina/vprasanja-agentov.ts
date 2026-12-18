@@ -84,7 +84,7 @@ const ZNANA_DRUGA = new Set(["TodoWrite", "Task", "ExitPlanMode", "ustvari_opomn
 // naloga 19b N6: orodja orkestratorja F2 (Linin koledar je znan in varen; splet nese podatke ven; zapis je omejen na dovoljene mape lastnika,
 // delovna mapa teka orkestratorja je prazna, zato zunaj-mape tu ne velja - oznaci se zapis nastavitev in izvrsljivih datotek)
 // naloga 30: ustvari_sliko nese opis v lastnikov projekt Google (potrditev po branju zasebnih podatkov) - oznaka omrezje, ne neznano
-const ORKESTRATOR_SPLET = new Set(["isci_splet", "preberi_stran", "ustvari_sliko", "knjige", "nalozbe", "kripto_trg", "brskaj_splet"]); // brskaj_splet: 16. 12. 2026
+const ORKESTRATOR_SPLET = new Set(["isci_splet", "preberi_stran", "ustvari_sliko", "knjige", "nalozbe", "kripto_trg", "vsakdan", "brskaj_splet"]); // brskaj_splet: 16. 12. 2026
 const IZVRSLJIVO = /\.(?:sh|bash|zsh|fish|ps1|psm1|bat|cmd|exe|com|py|js|mjs|cjs|ts|tsx|jsx|rb|pl|php|jar|desktop|service)$|(?:^|[\\/])(?:Makefile|Dockerfile|Justfile)$/i;
 /** Pisanje sem spremeni, kako se agent ali git obnasata pozneje (kljuke, pravila, MCP), zato je vedno nevarno. */
 // NALOGA-97: locilo »/« ali »\« (path.normalize na Windows da »\«; prej na Windows nobena pot ni bila »nastavitve«), brez razlikovanja

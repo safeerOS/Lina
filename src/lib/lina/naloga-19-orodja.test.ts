@@ -37,6 +37,7 @@ const F2 = [
   "nalozbe", // nalozbe (17. 12. 2026): portfelj, tecaji Yahoo/CoinGecko, brez narocil
   "kripto_trg", // nalozbe (17. 12. 2026): CoinGecko brez kljuca, samo branje
   "osebne_finance", // nalozbe (17. 12. 2026): proracun, rezerva, posojilo, dolgovi, cilj (lokalno)
+  "vsakdan", // prosti viri (17. 12. 2026): prosti javni viri brez kljuca, samo branje
   "n8n", // dodatki (17. 12. 2026): seznam tokov brez potrditve, zagon po lastnikovem »da«
   "brskaj_splet", // 16. 12. 2026: TinyFish TinyAgent, samo branje (brskaj-splet.test.ts)
 ];
