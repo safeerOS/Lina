@@ -14,10 +14,13 @@
  */
 import { varenGet, type KnjigeOdv } from "./knjige.server.ts";
 import { samoHttps } from "./kripto-trg.server.ts";
+import { krajUporabnika, type KrajUporabnika } from "./kraj-uporabnika.server.ts";
 import { urlZaOdpiranje } from "./lokalni-ukazi.ts";
 import { varnoEnaVrstica } from "./samoucenje-pogovor.server.ts";
 
-export type VsakdanOdv = KnjigeOdv & { zdaj?: () => number; pocakaj?: (ms: number) => Promise<void> };
+export type VsakdanOdv = KnjigeOdv & { zdaj?: () => number; pocakaj?: (ms: number) => Promise<void>; krajUporabnika?: () => Promise<KrajUporabnika | null> };
+/** Dejanja, ki brez podanega kraja vzamejo kraj uporabnika (potresi brez kraja ostanejo svetovni). */
+const S_KRAJEM_UPORABNIKA = new Set(["vreme", "kraj", "kolesa", "sonce"]);
 
 export const DEJANJA_VSAKDANA = ["vreme", "valute", "zivilo", "kraj", "pojem", "potresi", "drzava", "serija", "kolesa", "radio", "beseda", "podpora", "sonce", "raziskave", "javni_podatki"] as const;
 /** Viri zahtevajo prepoznavno ime in stik; lastnik je 17. 12. 2026 odobril naslov strani (brez imena in e-naslova). */
@@ -431,12 +434,14 @@ const NI_KRAJA = "Tega kraja ne najdem. Poskusi z imenom večjega kraja in drža
 /** Izvede eno bralno dejanje; vrne besedilo ali napako. */
 export async function izvediVsakdan(a: O, odv: VsakdanOdv = {}): Promise<{ ok: true; besedilo: string } | { ok: false; napaka: string }> {
   const ne = (napaka: string) => ({ ok: false as const, napaka });
-  const iskaniKraj = niz(a.kraj, 120);
+  const podan = niz(a.kraj, 120);
+  const privzet = podan.length < 2 && typeof a.dejanje === "string" && S_KRAJEM_UPORABNIKA.has(a.dejanje) ? await (odv.krajUporabnika ?? (() => krajUporabnika()))().catch(() => null) : null;
+  const iskaniKraj = privzet?.kraj ?? podan;
   let ni = "Vir ne pozna te poizvedbe.";
   try {
     let vrstice: string[];
     if (a.dejanje === "vreme") {
-      if (iskaniKraj.length < 2) return ne("Podaj kraj, npr. Ljubljana.");
+      if (iskaniKraj.length < 2) return ne("Podaj kraj, npr. Ljubljana, ali ga vpiši v nastavitvah Line.");
       ni = NI_KRAJA;
       vrstice = await vreme(iskaniKraj, odv);
     } else if (a.dejanje === "kraj") {
@@ -492,6 +497,7 @@ export async function izvediVsakdan(a: O, odv: VsakdanOdv = {}): Promise<{ ok: t
       ni = "Tega živila ni v bazi Open Food Facts.";
       vrstice = await zivilo(koda, odv);
     } else return ne(`Neznano dejanje (${DEJANJA_VSAKDANA.join(", ")}).`);
+    if (privzet) vrstice.unshift(`Kraj: ${privzet.kraj} (${privzet.vir === "nastavitev" ? "tvoj kraj iz nastavitev" : "približno po časovnem pasu sistema; svoj kraj vpiši v nastavitvah Line"})`);
     return { ok: true, besedilo: vrstice.join("\n") };
   } catch (e) {
     return ne(napakaVira(e, ni));

@@ -308,3 +308,19 @@ test("javni podatki brez zadetka in podedovana imena dejanj", async () => {
   assert.match(napaka(await izvediVsakdan({ dejanje: "javni_podatki", poizvedba: "qq" }, lazni({ result: { count: 0, results: [] } }).odv)), /ni zadetka/);
   assert.match(napaka(await izvediVsakdan({ dejanje: "toString", poizvedba: "qq" }, lazni({}).odv)), /Neznano dejanje/);
 });
+
+test("brez kraja: kraj uporabnika z oznako vira, potresi ostanejo svetovni", async () => {
+  const a = poNaslovu({ [OSM]: TOKIO });
+  const kraj = (k: { kraj: string; vir: "nastavitev" | "sistem" } | null) => ({ ...a.odv, krajUporabnika: async () => k });
+  assert.match(besedilo(await izvediVsakdan({ dejanje: "kraj" }, kraj({ kraj: "Tokio", vir: "nastavitev" }))), /^Kraj: Tokio \(tvoj kraj iz nastavitev\)\n/);
+  assert.match(besedilo(await izvediVsakdan({ dejanje: "kraj", kraj: "" }, kraj({ kraj: "Tokio", vir: "sistem" }))), /^Kraj: Tokio \(približno po časovnem pasu/);
+  assert.equal(new URL(a.klici[0]).searchParams.get("q"), "Tokio");
+  assert.doesNotMatch(besedilo(await izvediVsakdan({ dejanje: "kraj", kraj: "Tokio" }, kraj({ kraj: "Drugje", vir: "nastavitev" }))), /^Kraj:/);
+  assert.match(napaka(await izvediVsakdan({ dejanje: "vreme" }, kraj(null))), /vpiši v nastavitvah/);
+  const n = a.klici.length;
+  napaka(await izvediVsakdan({ dejanje: "kraj" }, { ...a.odv, krajUporabnika: async () => { throw new Error("x"); } }));
+  assert.equal(a.klici.length, n);
+  let vprasan = false;
+  await izvediVsakdan({ dejanje: "potresi" }, { ...poNaslovu({ "https://": { features: [] } }).odv, krajUporabnika: async () => { vprasan = true; return null; } });
+  assert.equal(vprasan, false);
+});

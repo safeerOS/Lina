@@ -65,6 +65,7 @@ import { ZapomniNastavitve } from "@/components/lina2/zapomni-nastavitve.tsx";
 import { TestniPcKartica } from "@/components/lina2/testni-pc.tsx";
 import { GradnjeStikalo } from "@/components/lina2/racunalnik.tsx";
 import { ObvestilaNastavitve } from "@/components/lina2/obvestila-nastavitve.tsx";
+import { KrajNastavitev } from "@/components/lina2/kraj-nastavitev.tsx";
 import {
   NASTAVITVE,
   ZNANJE,
@@ -2191,6 +2192,7 @@ export function NastavitveVsebina({
               <StrokeKartica razred={IZBIRA} />
               <GradnjeStikalo razred={IZBIRA} />
               <TestniPcKartica razred={IZBIRA} />
+              <KrajNastavitev />
               <ObvestilaNastavitve razred={IZBIRA} />
               {pravila.nacinKlica !== "osebna" ? (
                 <label className={`${IZBIRA} mt-2`}>
