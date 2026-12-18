@@ -130,7 +130,7 @@ describe("nizke najdbe 0.2.50", () => {
     expect(headers["x-openline-signature"]).toBe(`sha256=${expected}`);
   });
 
-  it("I3 ob zagonu se izbrisejo dogodki in dostave, starejse od 30 dni", () => {
+  it("I3 lastnik 18. 12. 2026: stari dogodki in dostave ostanejo, brez samodejnega brisanja", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "gw-retention-"));
     const old = new Date(Date.now() - 31 * 86_400_000).toISOString();
     const fresh = new Date().toISOString();
@@ -148,8 +148,8 @@ describe("nizke najdbe 0.2.50", () => {
     first.close();
     const db = openDatabase(dir);
     cleanup.push(() => db.close());
-    expect(db.prepare("SELECT event_id FROM call_events").all()).toEqual([{ event_id: "novo" }]);
-    expect(db.prepare("SELECT event_id FROM webhook_deliveries").all()).toEqual([{ event_id: "novo" }]);
+    expect(db.prepare("SELECT event_id FROM call_events ORDER BY event_id DESC").all()).toEqual([{ event_id: "staro" }, { event_id: "novo" }]);
+    expect(db.prepare("SELECT event_id FROM webhook_deliveries ORDER BY event_id DESC").all()).toEqual([{ event_id: "staro" }, { event_id: "novo" }]);
   });
 
   it("I4 najvec 4 nadzorni kanali na klic", async () => {

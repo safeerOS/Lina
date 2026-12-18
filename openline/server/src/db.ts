@@ -19,17 +19,7 @@ export function openDatabase(dataDir?: string): Database {
   db.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 3000; PRAGMA foreign_keys = ON;");
   migrate(db);
   if (dataDir) importLegacyFiles(db, dataDir);
-  pruneOldRows(db);
   return db;
-}
-
-/** Hramba: surovi dogodki klicev in dnevnik dostav webhookov rasteta brez meje, zato ob zagonu izbrisemo starejse od 30 dni. */
-export const EVENT_RETENTION_DAYS = 30;
-
-function pruneOldRows(db: Database): void {
-  const cutoff = new Date(Date.now() - EVENT_RETENTION_DAYS * 86_400_000).toISOString();
-  db.prepare("DELETE FROM call_events WHERE received_at < ?").run(cutoff);
-  db.prepare("DELETE FROM webhook_deliveries WHERE at < ?").run(cutoff);
 }
 
 const MIGRATIONS: string[] = [
