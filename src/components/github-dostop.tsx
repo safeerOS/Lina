@@ -35,12 +35,16 @@ export function GithubDostop({ id, onError }: { id: string; onError: (m: string)
   const [lokalna, setLokalna] = useState("");
   const [zaposlen, setZaposlen] = useState(false);
   const casovnik = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // odgovor, ki je na poti ob odpetju, ne sme nastaviti novega casovnika ali stanja (Grok D #13)
+  const zivo = useRef(true);
 
   useEffect(() => {
+    zivo.current = true;
     void stanjeGithubFn()
       .then(setStanje)
       .catch(() => setStanje(null));
     return () => {
+      zivo.current = false;
       if (casovnik.current) clearTimeout(casovnik.current);
     };
   }, []);
@@ -64,6 +68,7 @@ export function GithubDostop({ id, onError }: { id: string; onError: (m: string)
     casovnik.current = setTimeout(() => {
       void preveriPrijavoGithubFn()
         .then((r) => {
+          if (!zivo.current) return;
           if (r.izid === "cakaj") cakaj(r.intervalSek ?? intervalSek);
           else {
             setKoda(null);
@@ -73,6 +78,7 @@ export function GithubDostop({ id, onError }: { id: string; onError: (m: string)
           }
         })
         .catch((cause) => {
+          if (!zivo.current) return;
           setKoda(null);
           setLokalna(cause instanceof Error ? cause.message : "");
         });
@@ -204,7 +210,7 @@ function IzbiraTokov({ onError }: { onError: (m: string) => void }) {
     });
   }
 
-  const vsi = izbira.flatMap((r) => r.tokovi.map((x) => `${r.repozitorij} · ${x.tok} (${t(VRSTE.find(([v]) => v === x.vrsta)![1])})`));
+  const vsi = izbira.flatMap((r) => r.tokovi.map((x) => `${r.repozitorij} · ${x.tok} (${t(VRSTE.find(([v]) => v === x.vrsta)?.[1] ?? "ghdVrstaDrugo")})`));
   return (
     <Podrazdelek naslov={t("ghdRepoNaslov")} opis={t("ghdRepoUvod")}>
       <div className="grid gap-3">

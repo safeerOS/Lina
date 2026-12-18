@@ -272,6 +272,8 @@ export function zacniPrijavo(gcloud: string, mapaKonfig: string, moznosti: Mozno
   stanje = { ...mirno(), faza: "caka" };
   let izpis = "";
   const pridobi = (kos: Buffer) => {
+    // G7: izpis starega procesa po preklicu in novi prijavi ne sme pisati v skupno stanje
+    if (otrok !== proces) return;
     izpis = (izpis + kos.toString("utf8")).slice(-8_000);
     if (stanje.faza !== "caka") return;
     const povezava = razberiPovezavoPrijave(izpis);
@@ -381,6 +383,10 @@ export async function pozabiGoogle(
 ): Promise<void> {
   preklicPrijave();
   if (gcloud && existsSync(potAdc(mapaKonfig))) await preklici(gcloud, okoljeGcloud(mapaKonfig));
-  rmSync(mapaKonfig, { recursive: true, force: true });
-  pozabiZeton();
+  // G5: zeton v procesu se pozabi tudi, ce brisanje mape pade
+  try {
+    rmSync(mapaKonfig, { recursive: true, force: true });
+  } finally {
+    pozabiZeton();
+  }
 }

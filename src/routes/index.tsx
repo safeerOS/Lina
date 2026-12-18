@@ -26,6 +26,7 @@ import {
   soglasjeFn,
 } from "@/lib/lina/functions.ts";
 import { t } from "@/lib/lina/besedila.ts";
+import { t2 } from "@/components/lina2/besedila.ts";
 import { OpozoriloPrviZagon } from "@/components/opozorilo.tsx";
 
 export const Route = createFileRoute("/")({
@@ -140,18 +141,25 @@ function Soglasje({ onDone }: { onDone: () => void }) {
 /** Prva nastavitev in prijava: en korak, en gumb, en stavek (AGENTS.md »Nastavitev mora biti zelo enostavna«). */
 function Gate({ needsSetup, onDone }: { needsSetup: boolean; onDone: () => void | Promise<void> }) {
   const [password, setPassword] = useState("");
+  const [ponovi, setPonovi] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [pokazi, setPokazi] = useState(false);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    setBusy(true);
     setError("");
+    // prvo geslo s ponovitvijo kot lina-geslo-nastavi.tsx: tipkarska napaka se ne shrani (Grok D #24)
+    if (needsSetup && password !== ponovi) {
+      setError(t2("gesNeujemanje"));
+      return;
+    }
+    setBusy(true);
     try {
       if (needsSetup) await setupOwnerFn({ data: { password } });
       else await loginFn({ data: { password } });
       setPassword("");
+      setPonovi("");
       await onDone();
     } catch (cause) {
       setError(cause instanceof Error && cause.message ? cause.message : t("uiPrijavaNiUspela"));
@@ -193,6 +201,24 @@ function Gate({ needsSetup, onDone }: { needsSetup: boolean; onDone: () => void 
         <p id="geslo-namig" className={NAMIG}>
           {t("uiGesloNamig")}
         </p>
+        {needsSetup ? (
+          <>
+            <label className={`${OZNAKA_POLJA} mt-4`} htmlFor="geslo-ponovi">
+              {t2("gesPonovi")}
+            </label>
+            <input
+              id="geslo-ponovi"
+              type={pokazi ? "text" : "password"}
+              autoComplete="new-password"
+              minLength={8}
+              required
+              aria-invalid={error ? true : undefined}
+              value={ponovi}
+              onChange={(event) => setPonovi(event.target.value)}
+              className={`${POLJE} mt-1.5`}
+            />
+          </>
+        ) : null}
         {error ? (
           <div className="mt-4">
             <StanjeNapaka razlog={error} />

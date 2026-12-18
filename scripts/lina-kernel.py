@@ -739,7 +739,12 @@ class KernelHandler(BaseHTTPRequestHandler):
             self._zavrni("Mapa je prepovedana.")
             return
 
-        najvec_ravni = int(telo.get("najvec_ravni", 3))
+        # Grok D #8: neveljaven tip ni sled izjeme, globina je omejena (1-8), da drevo ne preisce celega diska
+        try:
+            najvec_ravni = min(max(int(telo.get("najvec_ravni", 3)), 1), 8)
+        except (TypeError, ValueError, OverflowError):
+            self._poslji_json(HTTPStatus.BAD_REQUEST, {"uspeh": False, "napaka": "Neveljaven parameter 'najvec_ravni'"})
+            return
         skrij_git = bool(telo.get("skrij_git", True))
 
         def _zgradi_drevo(trenutna: Path, nivo: int) -> dict[str, Any]:

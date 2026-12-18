@@ -86,6 +86,22 @@ class KernelStreznik(unittest.TestCase):
     def ukaz(self, ukaz: object, **dod: object) -> tuple[int, dict]:
         return self._zahteva("POST", "/api/terminal", {"ukaz": ukaz, "mapa": str(self.baza), **dod})
 
+    def test_grok_d8_drevo_globina_omejena_in_neveljaven_tip(self) -> None:
+        globoka = self.delo
+        for i in range(12):
+            globoka = globoka / f"r{i}"
+        globoka.mkdir(parents=True)
+        koda, odg = self._zahteva("POST", "/api/datoteke/drevo", {"mapa": str(self.delo), "najvec_ravni": 100000})
+        self.assertEqual(koda, 200, odg)
+        globina, vozel = 0, odg["koren"]
+        while vozel["otroci"]:
+            vozel, globina = vozel["otroci"][0], globina + 1
+        self.assertLessEqual(globina, 8)
+        koda, odg = self._zahteva("POST", "/api/datoteke/drevo", {"mapa": str(self.delo), "najvec_ravni": "x"})
+        self.assertEqual(koda, 400, odg)
+        koda, odg = self._zahteva("POST", "/api/datoteke/drevo", {"mapa": str(self.delo), "najvec_ravni": float("inf")})
+        self.assertEqual(koda, 400, odg)
+
     # --- lupina in obid ---------------------------------------------------------------------------------------------
 
     def test_niz_lupine_ni_ukaz(self) -> None:

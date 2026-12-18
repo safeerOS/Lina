@@ -186,6 +186,38 @@ describe("Lina: popravki po pregledu kode (CodeRabbit)", { concurrency: 1 }, () 
     }
   });
 
+  it("start: streznik ne dobi NODE_OPTIONS, NODE_TLS_REJECT_UNAUTHORIZED, LD_PRELOAD; LD_LIBRARY_PATH in ostalo okolje ostane (Grok D #1)", { skip: samoLinux("scripts/start.mjs je zagon za Linux") }, async () => {
+    const mapa = novaMapa("okolje");
+    const izpis = path.join(mapa, "okolje.json");
+    const skripta = path.join(TMP, "streznik-okolje.mjs");
+    writeFileSync(skripta, `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(izpis)}, JSON.stringify(Object.keys(process.env)));\n`);
+    const z = zazeniLino({ ...okoljeLine(mapa, await prostaVrata(), skripta), NODE_TLS_REJECT_UNAUTHORIZED: "0", LD_PRELOAD: "/tmp/nic.so", LD_LIBRARY_PATH: "/tmp/lib", SSH_AUTH_SOCK: "/tmp/x" });
+    assert.equal(await koncaSe(z), 0, z.izpis());
+    const kljuci: string[] = JSON.parse(readFileSync(izpis, "utf8"));
+    assert.ok(kljuci.includes("LINA_DATA") && kljuci.includes("PORT") && kljuci.includes("SSH_AUTH_SOCK"), kljuci.join(","));
+    assert.ok(!kljuci.includes("NODE_TLS_REJECT_UNAUTHORIZED") && !kljuci.includes("LD_PRELOAD") && kljuci.includes("LD_LIBRARY_PATH"), kljuci.join(","));
+  });
+
+  it("start: pripravljenost sele ob odgovoru HTTP; sprejet TCP brez HTTP ni »Lina poslusa« (Grok D I9)", { skip: samoLinux("scripts/start.mjs je zagon za Linux") }, async () => {
+    const tcp = path.join(TMP, "streznik-tcp.mjs");
+    writeFileSync(tcp, `import net from "node:net";\nnet.createServer((s) => s.end("ni-http")).listen(Number(process.env.PORT), "127.0.0.1");\n`);
+    const z = zazeniLino(okoljeLine(novaMapa("tcp"), await prostaVrata(), tcp));
+    try {
+      await new Promise((r) => setTimeout(r, 1500));
+      assert.doesNotMatch(z.izpis(), /Lina poslusa/, z.izpis());
+    } finally {
+      z.proces.kill("SIGTERM");
+      await koncaSe(z);
+    }
+    const h = zazeniLino(okoljeLine(novaMapa("http"), await prostaVrata(), LAZNI));
+    try {
+      await pocakaj(() => /Lina poslusa/.test(h.izpis()));
+    } finally {
+      h.proces.kill("SIGTERM");
+      await koncaSe(h);
+    }
+  });
+
   describe("odstranitev storitve", () => {
     const enota = (mapa: string) => {
       const mapaEnot = path.join(mapa, "systemd", "user");

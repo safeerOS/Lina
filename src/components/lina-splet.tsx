@@ -1,3 +1,4 @@
+import { intervalVidno } from "@/components/vidno-interval.ts";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { t } from "@/lib/lina/besedila.ts";
@@ -33,12 +34,11 @@ export function SpletPanel({
   }, []);
   useEffect(() => {
     if (!bere) return;
-    const id = window.setInterval(() => {
+    return intervalVidno(() => {
       potekSpletaFn()
         .then((stanje) => setStrani(stanje.strani))
         .catch(() => void 0);
     }, 700);
-    return () => window.clearInterval(id);
   }, [bere]);
   async function preberi() {
     const vrednost = naslov.trim();

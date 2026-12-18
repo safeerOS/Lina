@@ -141,6 +141,19 @@ describe("zagon prijave z lazno gcloud skripto", { skip: process.platform === "w
     await pocakaj(() => stanjePrijave().faza === "uspeh");
     assert.equal(readFileSync(izhod, "utf8").trim(), KONF);
   });
+  it("G7: izpis starega procesa po preklicu ne pise v stanje nove prijave", async () => {
+    const stari = skripta("gcloud-stari", 'trap \'echo "https://accounts.google.com/o/oauth2/auth?s=STARI"; exit 0\' TERM; sleep 30 & wait');
+    zacniPrijavo(stari, KONF);
+    await new Promise((r) => setTimeout(r, 300));
+    preklicPrijave();
+    zacniPrijavo(skripta(`gcloud-novi-${process.pid}`, "sleep 30"), KONF);
+    await new Promise((r) => setTimeout(r, 500));
+    try {
+      assert.equal(stanjePrijave().povezava, null, "povezava starega procesa v novi prijavi");
+    } finally {
+      preklicPrijave();
+    }
+  });
   it("neobstojec gcloud je napaka, ne izjema", async () => {
     zacniPrijavo(path.join(KOREN, "ne-obstaja"), KONF);
     await pocakaj(() => stanjePrijave().faza === "napaka");
@@ -175,6 +188,20 @@ describe("lastna mapa in pozabi racun", () => {
     writeFileSync(potAdc(mapa), "{}");
     await pozabiGoogle("/g", mapa, () => {}, async () => {});
     assert.equal(existsSync(mapa), false);
+  });
+  it("G5: pozabiGoogle pozabi zeton tudi, ce brisanje mape pade", { skip: process.platform === "win32" || process.getuid?.() === 0 }, async () => {
+    const stars = path.join(KOREN, "pozabi-zaklenjeno");
+    const mapa = path.join(stars, "lina");
+    mkdirSync(mapa, { recursive: true });
+    writeFileSync(path.join(mapa, "x"), "1");
+    chmodSync(stars, 0o555);
+    let zeton = 0;
+    try {
+      await assert.rejects(pozabiGoogle(null, mapa, () => zeton++));
+    } finally {
+      chmodSync(stars, 0o755);
+    }
+    assert.equal(zeton, 1);
   });
   it("pozabiGoogle brez ADC datoteke ne klice gcloud", async () => {
     const mapa = path.join(KOREN, "pozabi-prazno");
