@@ -439,7 +439,8 @@ export function predajaKoraka(odgovor: string): string | null {
 }
 
 /** Clen 3: izid zaprtega vmesnega koraka - dokaz je izmerjen ali pa je izrecno oznacen kot trditev modela (nikoli tiho »dokazan«). */
-export function izidZaprtegaKoraka(steviloMeril: number): string {
+export function izidZaprtegaKoraka(steviloMeril: number, padlih = 0): string {
+  if (padlih > 0) return `zaprt po 3 poskusih: ${steviloMeril - padlih}/${steviloMeril} meril prestalo`;
   return steviloMeril > 0 ? `dokazan: ${steviloMeril}/${steviloMeril} meril izmerjenih` : "zaprt brez strojnega merila (trditev modela)";
 }
 

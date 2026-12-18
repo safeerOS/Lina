@@ -81,7 +81,7 @@ export function jeProsnjaZaCakanje(izrek: string): boolean {
  * Slovo (»se slisimo kasneje«, »nasvidenje«, »adijo«, »ciao«, »to je vse«, »ne hvala«, tudi STT-zgresene oblike »ne to slisimo kasneje«) na
  * koncu izreka: vsebina = izrek pred slovom (lahko prazna). Klic K5: »ne to slisimo kasneje« je koncalo v sporocilu.
  */
-const SLOVO = /^((ne |no |ja |in |pa |ok )*(to )?(se )?(slisimo|vidimo)( se)?( kasneje| jutri| kmalu| potem| spet)*|kasneje|nasvidenje|na svidenje|adijo|ciao|ciau|to je vse|to bo vse|nic vec|nic drugega|konec klica|ne hvala)( hvala| in lep dan| lep dan| nasvidenje| adijo)*$/;
+const SLOVO = /^((ne |no |ja |in |pa |ok )*(to )?(se )?(slisimo|vidimo)( se)?( kasneje| jutri| kmalu| potem| spet)*|nasvidenje|na svidenje|adijo|ciao|ciau|to je vse|to bo vse|nic vec|nic drugega|konec klica|ne hvala)( hvala| in lep dan| lep dan| nasvidenje| adijo)*$/;
 export function lociSlovo(izrek: string): { vsebina: string; slovo: boolean } {
   const besede = izrek.trim().split(/\s+/).filter(Boolean);
   for (let i = 0; i < besede.length; i += 1) {

@@ -59,18 +59,18 @@ export function vprasanjeZaPotrditevIzdaje(p: PredlogIzdaje, en = false): string
     return (
       `I prepared the full release pipeline for ${p.mapa} (branch ${p.veja}, target: ${p.vrsta}):\n` +
       "1. CodeRabbit review (stops if errors found)\n" +
-      "2. Tests + git push (no force-push, no deletions)\n" +
+      "2. git push (no force-push, no deletions)\n" +
       "3. GitHub Actions CI + package build/download (.deb / signed .apk)\n" +
-      "4. Non-destructive install & launch (keeps all user data)\n\n" +
+      "Tests and install are not run: you install the package yourself.\n\n" +
       "Reply **yes** (here or on your phone) to allow the entire pipeline, or **no** to cancel."
     );
   }
   return (
     `Pripravila sem enoten cevovod izdaje za ${p.mapa} (veja ${p.veja}, cilj: ${p.vrsta === "android" ? "Android APK" : "Linux .deb"}):\n` +
     "1. CodeRabbit pregled kode (ustavi se, če najde napake)\n" +
-    "2. Preizkusi in potisk na GitHub (brez force-push, brez brisanja)\n" +
+    "2. Potisk na GitHub (brez force-push, brez brisanja)\n" +
     "3. GitHub Actions CI ter gradnja/prenos paketa (.deb ali podpisan .apk)\n" +
-    "4. Namestitev brez brisanja podatkov in zagon\n\n" +
+    "Preizkusov in namestitve cevovod ne izvede: paket namestiš sam.\n\n" +
     "Ali dovoliš izvedbo celotnega cevovoda? Odgovori z **»da«** (tukaj na računalniku ali na telefonu) ali **»ne«** za preklic."
   );
 }

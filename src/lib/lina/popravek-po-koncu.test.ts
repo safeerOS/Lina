@@ -483,4 +483,17 @@ describe("mapa naloge", () => {
       assert.match(r2.odlocitev === "nadaljuj" ? r2.sporocilo : "", /k2/);
     });
   });
+
+  it("G7: korak, zaprt po 3 neuspelih poskusih, ne nosi oznake »dokazan N/N« (0.2.50)", async () => {
+    await zMapama(async (podatki, delo) => {
+      const cilj = "Naredi:\n1. Ustvari datoteko a.txt v mapi\n2. Ustvari datoteko b.txt v mapi\n3. Preveri obe datoteki";
+      const p = await odpriProjekt(podatki, cilj, { delovnaMapa: delo, potrdiTakoj: true });
+      const st = { id: "o-0000000000000000", projekt: p.id, odgovor: null };
+      for (let i = 0; i < 4; i += 1) await obKoncuDelavca(podatki, st, "x");
+      const k1 = (await preberiProjekt(podatki, p.id))!.koraki[0]!;
+      assert.notEqual(k1.stanje, "tece", "po 3 poskusih se korak zapre");
+      assert.doesNotMatch(k1.zadnjiIzid ?? "", /^dokazan/);
+      assert.match(k1.zadnjiIzid ?? "", /0\/1/);
+    });
+  });
 });

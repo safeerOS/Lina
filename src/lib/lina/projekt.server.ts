@@ -1225,7 +1225,7 @@ export async function obKoncuDelavca(
     p = (await spremeniProjekt(root, p!.id, (sv) => ({
       ...sv,
       faza: "izvajam",
-      koraki: sv.koraki.map((k) => (k.id === korakId ? { ...k, stanje: "dokazan" as const, zadnjiIzid: izidZaprtegaKoraka(koraknaMerila.length), predaja: predajaKoraka(odgovorModela) } : k.id === naslednji.id ? { ...k, stanje: "tece" as const } : k)),
+      koraki: sv.koraki.map((k) => (k.id === korakId ? { ...k, stanje: "dokazan" as const, zadnjiIzid: izidZaprtegaKoraka(koraknaMerila.length, padliVmesni.length), predaja: predajaKoraka(odgovorModela) } : k.id === naslednji.id ? { ...k, stanje: "tece" as const } : k)),
     }))) ?? p;
     return {
       odlocitev: "nadaljuj",

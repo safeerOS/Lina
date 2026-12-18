@@ -21,8 +21,9 @@ export const NAJKRAJSI_ZETON = 32;
 export type StanjeLupine = { linija: "odprta" | "zaprta"; klicVTeku: boolean };
 
 export function veljavenZetonLupine(dan: string | null | undefined, pricakovan: string | null | undefined): boolean {
-  if (!pricakovan || pricakovan.length < NAJKRAJSI_ZETON || !dan || dan.length !== pricakovan.length) return false;
-  return timingSafeEqual(Buffer.from(dan), Buffer.from(pricakovan));
+  if (!pricakovan || pricakovan.length < NAJKRAJSI_ZETON || !dan) return false;
+  const a = Buffer.from(dan), b = Buffer.from(pricakovan); // dolzina v bajtih: vecbajtni znak sicer vrze RangeError
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 /** Linija, ki caka na odprtje, steje kot odprta: raje vprasati ob zaprtju kot tiho ustaviti sprejem klicev. */

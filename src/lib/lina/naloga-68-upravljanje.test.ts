@@ -233,6 +233,16 @@ describe("naloga 68: upravljanje dovoljenega okna", () => {
     assert.equal(l.pomocnikKlici.length, prej, "pomocnik ni bil klican");
   });
 
+  it("0.2.50 (regresija): kljuc, viden v terminalu, ne gre modelu z drevesom okna (kratko zakrije)", async () => {
+    const root = await koren();
+    const kljuc = "sk-ant-api03-" + "Ab1".repeat(14);
+    const l = lazno({ pomocnik: (u, a) => (u === "drevo" ? { ok: true, vozlisca: [{ id: "15", vloga: "terminal", globina: 1, ime: "Terminal", besedilo: `$ export ANTHROPIC_API_KEY=${kljuc}` }] } : privzetPomocnik(u, a)) });
+    const t = await dovoljeno(l, root);
+    const r = tekst(await orodje(t, "drevo_okna_racunalnika").izvedi({ namen: "poglej" }, k()));
+    assert.match(r, /\[terminal\] "Terminal" id=15/);
+    assert.doesNotMatch(r, /Ab1Ab1Ab1/);
+  });
+
   it("tocka 6: zasebna okna - ospredje, vezava in sprotna sprememba v zasebno (zavihek) so zavrnjeni", async () => {
     const root = await koren();
     const zas: Okno = { xid: "77", razred: "Thunderbird", naslov: "Prejeto - Pošta", pid: 99 };

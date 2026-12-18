@@ -36,8 +36,9 @@ export function novZetonZagona(): string {
 
 function jeVeljavenZeton(dan: string): boolean {
   const shranjen = (globalThis as Globalno)[KLJUC];
-  if (!shranjen || dan.length !== shranjen.length) return false;
-  return timingSafeEqual(Buffer.from(dan), Buffer.from(shranjen));
+  if (!shranjen) return false;
+  const a = Buffer.from(dan), b = Buffer.from(shranjen); // dolzina v bajtih: vecbajtni znak sicer vrze RangeError
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 /** Pregled racunalnika A4: izvede korak do `poskusi`-krat; napake so izpisane, ne pogoltnjene. Vrne true ob uspehu. */

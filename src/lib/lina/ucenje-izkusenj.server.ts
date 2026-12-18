@@ -197,7 +197,8 @@ export function oznaciUporabo(dir: string | undefined, naloga: string, id: strin
   if (!n) return;
   if (n.uporabljene.some((v) => v.id === id)) n.uporabljeno.add(id);
   if (id === n.kandidat && n.krak === "z") n.uporabljenoAB = true;
-  else if (!n.sprejeta && n.uporabljene.some((v) => v.id === id && v.stanje === "sprejeta")) n.sprejeta = id;
+  // splosna lekcija (vrsta opozorilo) ne naredi kraka »s«: naloga ostane izhodisce, sicer se iskanje novih vescin ustavi za vse vrste
+  else if (!n.sprejeta && n.uporabljene.some((v) => v.id === id && v.stanje === "sprejeta" && v.tip !== TIP_SPLOSNO)) n.sprejeta = id;
 }
 /** Kandidat in krak za zapis: »z« samo, ce je bil kandidat res uporabljen; »s« samo, ce je bila sprejeta vescina res uporabljena. */
 function kandidatZaZapis(n: NacrtNaloge | undefined): { kandidat: string; krak: Krak } {
@@ -214,8 +215,10 @@ function kandidatZaZapis(n: NacrtNaloge | undefined): { kandidat: string; krak: 
 export function nacrtVescin(s: Stanje, naloga: string, tip: string, orodja?: OrodjaZaUcenje): NacrtVescin {
   if (!s.vklopljen) return { uporabljene: [], kandidat: "", krak: "" };
   const t = normirajTip(tip);
-  // splosne lekcije (vrsta opozorilo, TIP_SPLOSNO) veljajo za vse vrste nalog
-  const zive = s.vescine.filter((v) => (v.tip === t || (v.vrsta === "opozorilo" && v.tip === TIP_SPLOSNO)) && !v.izklop);
+  // splosne lekcije (vrsta opozorilo, TIP_SPLOSNO) veljajo za vse vrste nalog, razen ce sprejeta vescina vrste ze nosi isto kodo
+  const svoje = s.vescine.filter((v) => v.tip === t && !v.izklop);
+  const kodeVrste = new Set(svoje.filter((v) => v.stanje === "sprejeta").map((v) => v.opozorilo));
+  const zive = [...svoje, ...s.vescine.filter((v) => v.vrsta === "opozorilo" && v.tip === TIP_SPLOSNO && !v.izklop && !kodeVrste.has(v.opozorilo))];
   // NALOGA-65: sprejeta vescina s poskusom razlicice dobi krak iz id naloge; v kraku »nova« velja vsebina poskusa
   const kraki: Record<string, "stara" | "nova"> = {};
   const sprejete = zive.filter((v) => v.stanje === "sprejeta").map((v) => {
@@ -226,12 +229,15 @@ export function nacrtVescin(s: Stanje, naloga: string, tip: string, orodja?: Oro
     return { ...brez, veriga: [...v.poskus.veriga], ...(v.poskus.opozorilo ? { opozorilo: v.poskus.opozorilo } : {}), razlicica: v.poskus.razlicica };
   });
   const k = Object.keys(kraki).length ? { kraki } : {};
-  const ab = zive.filter((v) => v.stanje === "preizkus").sort((a, b) => (a.id < b.id ? -1 : 1))[0];
+  // Grok pred 0.2.50: kandidat vrste ima edino A/B mesto pred splosno lekcijo (prej je zmagal manjsi id)
+  const ab = zive.filter((v) => v.stanje === "preizkus").sort((a, b) => Number(a.tip === TIP_SPLOSNO) - Number(b.tip === TIP_SPLOSNO) || (a.id < b.id ? -1 : 1))[0];
   if (ab) {
     const krak = krakNaloge(naloga, ab.id);
     return { uporabljene: krak === "z" ? [...sprejete, ab] : sprejete, kandidat: ab.id, krak, ...k };
   }
-  return sprejete.length ? { uporabljene: sprejete, kandidat: sprejete[0]!.id, krak: "s", ...k } : { uporabljene: [], kandidat: "", krak: "" };
+  // sprejeta splosna lekcija tece, a ne naredi kraka »s« (naloga ostane izhodisce)
+  const vrste = sprejete.filter((v) => v.tip !== TIP_SPLOSNO);
+  return vrste.length ? { uporabljene: sprejete, kandidat: vrste[0]!.id, krak: "s", ...k } : { uporabljene: sprejete, kandidat: "", krak: "", ...k };
 }
 
 /**

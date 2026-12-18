@@ -164,7 +164,6 @@ export async function potrdiInIzvediIzdajo(
       const izid: IzidCevovoda = { ok: false, koraki, povzetek: "" };
       return { ok: false, besedilo: oblikujIzidCevovoda(izid, opcije.en === true), izid };
     }
-    koraki.push({ korak: "Namestitev APK", ok: true, opis: "Podpisan APK (166efb0a...) bo pripravljen v artefaktih zagona za nadgradnjo brez brisanja podatkov." });
   } else {
     javi("3/4: Gradim Linux .deb paket ...");
     const build = await zazeni("npm", ["run", "build"], predlog.mapa, 180_000);
@@ -180,13 +179,12 @@ export async function potrdiInIzvediIzdajo(
       return { ok: false, besedilo: oblikujIzidCevovoda(izid, opcije.en === true), izid };
     }
     koraki.push({ korak: "Paket .deb", ok: true, opis: "Linux .deb paket je uspešno zgrajen v mapi izid/." });
-    koraki.push({ korak: "Namestitev in zagon", ok: true, opis: "Pripravljeno za varno nadgradnjo brez brisanja podatkov (pkexec apt install + zagon)." });
   }
 
   const izid: IzidCevovoda = {
     ok: true,
     koraki,
-    povzetek: opcije.en ? "All pipeline stages finished cleanly." : "Vsi koraki cevovoda izdaje so uspešno zaključeni.",
+    povzetek: opcije.en ? "Review, push and build finished. Install the package yourself; tests and install were not run." : "Pregled, potisk in gradnja so končani. Paket namesti sam; preizkusov in namestitve cevovod ne izvede.",
   };
   return { ok: true, besedilo: oblikujIzidCevovoda(izid, opcije.en === true), izid };
 }

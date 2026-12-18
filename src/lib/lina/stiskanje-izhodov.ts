@@ -184,7 +184,7 @@ export async function jeStiskanjeVklopljeno(dir?: string): Promise<boolean> {
     const j = JSON.parse(buf.subarray(0, bytesRead).toString("utf8")) as { vklopljen?: unknown };
     return j.vklopljen !== false;
   } catch {
-    return true;
+    return false; // pokvarjena datoteka: raje izklop kot tiho preklican lastnikov izklop
   } finally {
     await h.close().catch(() => undefined);
   }

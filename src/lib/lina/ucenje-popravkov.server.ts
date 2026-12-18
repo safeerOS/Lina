@@ -91,7 +91,7 @@ async function preberiStanje(root: string): Promise<StanjePopravkov> {
       pravila,
     };
   } catch {
-    return privzetoStanje();
+    return { ...privzetoStanje(), vklopljen: false }; // pokvarjena datoteka: raje izklop kot tiho preklican lastnikov izklop
   } finally {
     await h.close().catch(() => undefined);
   }
