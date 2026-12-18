@@ -416,7 +416,9 @@ export function createApp(deps: AppDependencies) {
   });
 
   app.get("/v1/agent/messages", (request, response) => {
-    const limit = Number(request.query.limit) || undefined;
+    // SQLite LIMIT -1 pomeni brez meje, zato 1..200 kot pri dostavah webhookov.
+    const asked = Math.trunc(Number(request.query.limit));
+    const limit = asked ? Math.min(Math.max(asked, 1), 200) : undefined;
     response.json({ messages: deps.agents?.listMessages(limit) ?? [] });
   });
 
