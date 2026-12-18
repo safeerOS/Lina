@@ -79,6 +79,8 @@ export function UcenjePopravkovKartica({ osveziZnak }: { osveziZnak?: number }) 
 
   if (!stanje) return null;
   const cakajoci = stanje.kandidati.filter((k) => k.stanje === "caka");
+  // pravila, ki niso v navodilu asistentke (izracuna streznik z istim merilom kot navodilo: meja, skrivnost)
+  const izpadla = new Set(stanje.izpadla ?? []);
 
   return (
     <div className="flex flex-col gap-2 border-t border-[var(--color-rule)] pt-4">
@@ -140,12 +142,15 @@ export function UcenjePopravkovKartica({ osveziZnak }: { osveziZnak?: number }) 
       {stanje.pravila.length > 0 ? (
         <details className="mt-1 text-xs">
           <summary className="cursor-pointer font-medium">
-            {t2("popShranjena")} ({stanje.pravila.length})
+            {t2("popShranjena")} ({stanje.pravila.length}{izpadla.size ? `, ${izpadla.size} ${t2("popIzpadlih")}` : ""})
           </summary>
           <ul className="mt-1.5 flex flex-col gap-1.5">
             {stanje.pravila.map((p) => (
               <li key={p.id} className="flex items-start justify-between gap-2 rounded-lg border border-[var(--color-rule)] p-2">
-                <span>{p.besedilo}</span>
+                <span>
+                  {p.besedilo}
+                  {izpadla.has(p.id) ? <span className="mt-0.5 block font-medium">{t2("popNiVNavodilu")}</span> : null}
+                </span>
                 <button type="button" disabled={zaposlen} className="shrink-0 underline" onClick={() => void pozabi(p.id)}>
                   {t2("popPozabi")}
                 </button>

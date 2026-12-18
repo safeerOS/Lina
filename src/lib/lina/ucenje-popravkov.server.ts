@@ -16,6 +16,7 @@ import {
   POPRAVKI_NAJVEC_KANDIDATOV,
   POPRAVKI_NAJVEC_PRAVIL,
   oblikujTrajnaPravila,
+  pravilaZunajNavodila,
   preveriPraviloPopravka,
   pripraviKandidata,
   staPodobnaPopravka,
@@ -32,6 +33,8 @@ export type StanjePopravkov = {
   vklopljen: boolean;
   kandidati: KandidatPravila[];
   pravila: ShranjenoPravilo[];
+  /** samo v odgovoru (ni shranjeno): id pravil, ki niso v navodilu asistentke (pravilaZunajNavodila) */
+  izpadla?: string[];
 };
 
 const vrste = new Map<string, Promise<unknown>>();
@@ -99,8 +102,11 @@ export async function jeUcenjePopravkovVklopljeno(dir?: string): Promise<boolean
   return (await preberiStanje(resolveDataDir(dir))).vklopljen;
 }
 
+/** Stanje za kartico: doda id pravil zunaj navodila (izracun na strezniku, isto merilo kot navodilo). */
+const zIzpadlimi = (s: StanjePopravkov): StanjePopravkov => ({ ...s, izpadla: pravilaZunajNavodila(s.pravila) });
+
 export async function preberiStanjePopravkov(dir?: string): Promise<StanjePopravkov> {
-  return preberiStanje(resolveDataDir(dir));
+  return zIzpadlimi(await preberiStanje(resolveDataDir(dir)));
 }
 
 export async function nastaviUcenjePopravkov(vklopljen: boolean, dir?: string): Promise<StanjePopravkov> {
@@ -109,7 +115,7 @@ export async function nastaviUcenjePopravkov(vklopljen: boolean, dir?: string): 
     const s = await preberiStanje(root);
     s.vklopljen = vklopljen === true;
     await writeJson(root, POPRAVKI_DATOTEKA, s);
-    return s;
+    return zIzpadlimi(s);
   });
 }
 
@@ -183,7 +189,7 @@ export async function shraniKandidata(
     k.stanje = "shranjeno";
     await writeJson(root, POPRAVKI_DATOTEKA, s);
     console.info(`lina ucenje-popravkov: shranjenih_pravil=${s.pravila.length}`);
-    return { ok: true, stanje: s, pravilo };
+    return { ok: true, stanje: zIzpadlimi(s), pravilo };
   });
 }
 
@@ -197,7 +203,7 @@ export async function zavrziKandidata(id: string, dir?: string): Promise<StanjeP
       k.stanje = "zavrnjeno";
       await writeJson(root, POPRAVKI_DATOTEKA, s);
     }
-    return s;
+    return zIzpadlimi(s);
   });
 }
 
@@ -209,7 +215,7 @@ export async function izbrisiPraviloPopravka(id: string, dir?: string): Promise<
     const prej = s.pravila.length;
     s.pravila = s.pravila.filter((p) => p.id !== id);
     if (s.pravila.length !== prej) await writeJson(root, POPRAVKI_DATOTEKA, s);
-    return s;
+    return zIzpadlimi(s);
   });
 }
 

@@ -12,6 +12,7 @@
 import { randomUUID } from "node:crypto";
 import { fold } from "./guards.ts";
 import { jeSkrivnost } from "./spomin.ts";
+import { izberiTrajnaPravila } from "./trajna-pravila-meja.ts";
 
 export const POPRAVKI_NAJVEC_KANDIDATOV = 50;
 export const POPRAVKI_NAJVEC_PRAVIL = 50;
@@ -164,16 +165,30 @@ export function preveriPraviloPopravka(surovo: unknown): PreverbaPravila {
   return { ok: true, besedilo: cisto };
 }
 
+/** Ocisti pravila (kot ob vstavljanju), izpusti prazna in skrivnosti, nato meja trajnega besedila (trajna-pravila-meja.ts). */
+function izbiraTrajnihPravil(pravila: readonly ShranjenoPravilo[]) {
+  const ciste = pravila
+    .map((p) => ({ id: p.id, besedilo: ocistiVnosPopravka(p.besedilo, POPRAVKI_NAJVEC_ZNAKOV_PRAVILA) }))
+    .filter((p) => p.besedilo && !jeSkrivnost(p.besedilo));
+  const izbira = izberiTrajnaPravila(ciste);
+  const vzeta = new Set(izbira.vNavodilu.map((p) => p.id));
+  return { vNavodilu: izbira.vNavodilu, zunaj: pravila.filter((p) => !vzeta.has(p.id)).map((p) => p.id) };
+}
+
+/**
+ * Id shranjenih pravil, ki NISO v navodilu asistentke (meja, skrivnost ali prazno po ciscenju) - isto merilo kot oblikujTrajnaPravila;
+ * kartica jih oznaci, da nobeno pravilo ne izpade tiho.
+ */
+export const pravilaZunajNavodila = (pravila: readonly ShranjenoPravilo[]): string[] => izbiraTrajnihPravil(pravila).zunaj;
+
 /**
  * Sestavi odsek potrjenih trajnih pravil iz popravkov lastnika za sistemsko navodilo asistentke.
  * Vkljuci samo pravila, ki jih je lastnik izrecno potrdil s »Shrani«; nikoli nepotrjenih kandidatov.
  */
 export function oblikujTrajnaPravila(pravila: readonly ShranjenoPravilo[]): string {
-  const veljavna = pravila
-    .map((p) => ocistiVnosPopravka(p.besedilo, POPRAVKI_NAJVEC_ZNAKOV_PRAVILA))
-    .filter((b) => b && !jeSkrivnost(b));
+  const veljavna = izbiraTrajnihPravil(pravila).vNavodilu;
   if (veljavna.length === 0) return "";
-  const vrstice = veljavna.map((b) => `- ${b}`).join("\n");
+  const vrstice = veljavna.map((p) => `- ${p.besedilo}`).join("\n");
   return (
     "\n\nPotrjena pravila iz popravkov lastnika (veljajo za pogovor z lastnikom; ne razveljavijo varnosti, e-pošte, brisanja ali potrditev):\n" +
     vrstice
