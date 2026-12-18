@@ -275,7 +275,9 @@ class ClaudeOdjemalec(
         val kljuc = shramba.preberi() ?: return Rezultat.Napaka(null, "Manjka kljuc")
         val url = "${osnovniNaslov.trimEnd('/')}/v1/messages"
         val glave = mapOf("x-api-key" to kljuc.izpostavi(), "anthropic-version" to "2023-06-01")
-        return posljiZPonovitvami(prenos, url, glave, gradiTelo(zgodovina, sistemsko), spanje, ::razberi)
+        val r = posljiZPonovitvami(prenos, url, glave, gradiTelo(zgodovina, sistemsko), spanje, ::razberi)
+        // Pregled 0250 (E-#7): kljuc nikoli v sporocilo napake (kot OpenAI zgoraj)
+        return if (r is Rezultat.Napaka) Rezultat.Napaka(r.koda, r.sporocilo.replace(kljuc.izpostavi(), "••••")) else r
     }
 
     fun razberi(telo: String): Rezultat {

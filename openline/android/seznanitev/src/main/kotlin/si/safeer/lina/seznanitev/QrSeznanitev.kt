@@ -84,7 +84,8 @@ object QrSeznanitev {
         val server = polje("url")?.trimEnd('/') ?: return null
         val code = polje("code") ?: return null
         val fp = polje("fp")?.trim().orEmpty()
-        if (!server.startsWith("https://") || fp.isEmpty()) return null
+        // Pregled 0250 (E-I4): odtis mora biti SHA-256 (64 hex) kot v v1. Ime gostitelja ostane dovoljeno: stari QR je za Tailscale (*.ts.net).
+        if (!server.startsWith("https://") || !ODTIS.matches(fp)) return null
         return KlicnoVabilo(server, code, fp)
     }
 }
