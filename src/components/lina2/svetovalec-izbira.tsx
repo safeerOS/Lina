@@ -16,10 +16,18 @@ export function SvetovalecIzbira() {
   const krog = useRef<Partial<Record<Agent, number>>>({});
   // odgovor starejše zahteve ne povozi novejšega stanja
   const zahteva = useRef(0);
+  // napaka shranjevanja ni vec pozrta (Grok D I4); stanje ostane strezniski odgovor, zato ga ni treba vracati
+  const [napaka, setNapaka] = useState(false);
   const shrani = async (data: { agenti?: Agent[]; vloge?: Record<string, string> }) => {
     const moja = ++zahteva.current;
-    const n = await izberiSvetovalceFn({ data });
-    if (moja === zahteva.current) setStanje(n);
+    setNapaka(false);
+    try {
+      const n = await izberiSvetovalceFn({ data });
+      if (moja === zahteva.current) setStanje(n);
+    } catch (e) {
+      if (moja === zahteva.current) setNapaka(true);
+      throw e;
+    }
   };
   useEffect(() => {
     let zivo = true;
@@ -71,6 +79,7 @@ export function SvetovalecIzbira() {
           </span>
         </div>
       ))}
+      {napaka ? <p role="alert" className="text-xs text-[var(--color-brass)]">{t2("svetovalecNapaka")}</p> : null}
       <p className={NAMIG}>{t2("svetovalecOpis")}</p>
     </fieldset>
   );

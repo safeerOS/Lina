@@ -18,6 +18,8 @@ export function GrafiPanel() {
   const [izbran, setIzbran] = useState<string | null>(null);
   const [okvir, setOkvir] = useState<string>("");
   const [napaka, setNapaka] = useState(false);
+  // stevilcna alternativa platnu za bralnik zaslona (Grok D I7)
+  const [povzetek, setPovzetek] = useState("");
   const plosca = useRef<HTMLDivElement>(null);
 
   const adapter = useMemo(
@@ -55,6 +57,7 @@ export function GrafiPanel() {
     let ziv = true;
     let pocisti = () => {};
     setNapaka(false);
+    setPovzetek("");
     void (async () => {
       const [lc, { TooltipPrimitive }, ind] = await Promise.all([
         import("lightweight-charts"),
@@ -88,6 +91,11 @@ export function GrafiPanel() {
         smaS.setData(ind.sma(sv, 20).map((p) => ({ time: cas(p.time), value: p.value })));
         emaS.setData(ind.ema(sv, 50).map((p) => ({ time: cas(p.time), value: p.value })));
         graf.timeScale().fitContent();
+        if (sv.length > 0) {
+          const st = (x: number) => x.toLocaleString();
+          const vrednosti: Record<string, string> = { n: String(sv.length), zadnja: st(sv[sv.length - 1].close), min: st(Math.min(...sv.map((s) => s.low))), max: st(Math.max(...sv.map((s) => s.high))) };
+          setPovzetek(t2("grafPovzetek").replace(/\{(n|zadnja|min|max)\}/g, (_, k: string) => vrednosti[k]));
+        }
       } catch {
         if (ziv) setNapaka(true);
       }
@@ -117,7 +125,7 @@ export function GrafiPanel() {
           </ul>
           <div className="opencharts-graf">
             {okvir ? <p className="opencharts-okvir">{okvir === "4h" ? t2("grafOkvir4h") : t2("grafOkvir1d")}</p> : null}
-            <div ref={plosca} className="opencharts-platno" role="img" aria-label={t2("grafPlatno")} />
+            <div ref={plosca} className="opencharts-platno" role="img" aria-label={povzetek ? `${t2("grafPlatno")}: ${povzetek}` : t2("grafPlatno")} />
           </div>
         </div>
       ) : null}

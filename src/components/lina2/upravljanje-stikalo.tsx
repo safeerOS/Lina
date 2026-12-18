@@ -31,10 +31,13 @@ export function UpravljanjeStikalo({ razred }: { razred: string }) {
   }, []);
   async function spremeni(nov: boolean) {
     setSporocilo("");
+    setShranjujem(true); // tudi glavno stikalo: vklop in takojsnji izklop ne smeta tekmovati (Grok D #4)
     try {
       setVklop((await nastaviUpravljanjeStikaloFn({ data: { vklop: nov } })).vklopljen);
     } catch {
       setSporocilo(t2("upravljanjeNapaka"));
+    } finally {
+      setShranjujem(false);
     }
   }
   async function spremeniNacin(nov: string) {
@@ -63,7 +66,7 @@ export function UpravljanjeStikalo({ razred }: { razred: string }) {
   return (
     <div className="mt-4">
       <label className={razred}>
-        <input type="checkbox" checked={vklop && naVoljo} disabled={!naVoljo} aria-describedby={opisId} onChange={(e) => void spremeni(e.target.checked)} />
+        <input type="checkbox" checked={vklop && naVoljo} disabled={!naVoljo || shranjujem} aria-describedby={opisId} onChange={(e) => void spremeni(e.target.checked)} />
         {t2("upravljanjeNaslov")}
       </label>
       <p id={opisId} className="mt-1 text-xs text-[var(--color-moss)]">{t2(naVoljo ? "upravljanjeOpis" : "upravljanjeNiNaVoljoWindows")}</p>

@@ -181,7 +181,7 @@ function brezZadnjeBesede(s) {
   while (i > 0 && !/\s/.test(s[i - 1])) i--;
   return s.slice(0, i);
 }
-const IMENA_SKRIVNOSTI = "password|passwd|passphrase|pwd|\\bpw|secret|token|zeton|api[_-]?key|apikey|[_-]key|\\bkey|\\bcookie|\\bauthorization|\\bauth|credentials?|sess(?:ion)?[_-]?id|[_-]pass\\b";
+const IMENA_SKRIVNOSTI = "password|passwd|geslo|passphrase|pwd|\\bpw|secret|token|zeton|api[_-]?key|apikey|[_-]key|\\bkey|\\bcookie|\\bauthorization|\\bauth|credentials?|sess(?:ion)?[_-]?id|[_-]pass\\b";
 const LOCILO = "([\"']?\\s*(?:[=:]|%3[dD])\\s*)";
 function zakrijVrstico(v) {
   let s = String(v);

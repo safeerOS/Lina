@@ -288,3 +288,8 @@ test("Testni PC 15. 12.: izrisovalnik okna, ki ga ubije OOM, se znova nalozi (ne
   assert.match(blok, /launch-failed/, "launch-failed in integrity-failure se ne ponavljata");
   assert.match(blok, /try \{[^}]*reload\(\)/, "reload na unicenem webContents ne sme vreci");
 });
+
+test("Grok D #26: slovensko ime gesla (geslo=, \"geslo\":) je zakrito, navadno besedilo z besedo geslo ostane", () => {
+  for (const t of ["geslo=secret123", '{"geslo":"abcsecret"}', "LINA_GESLO=secretx", "novo_geslo: secretz"]) assert.doesNotMatch(P.zakrijVrstico(t), /secret/, `${t} -> ${P.zakrijVrstico(t)}`);
+  assert.equal(P.zakrijVrstico("geslo ni nastavljeno"), "geslo ni nastavljeno");
+});

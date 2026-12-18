@@ -1,3 +1,4 @@
+import { intervalVidno } from "@/components/vidno-interval.ts";
 /**
  * NALOGA-90 (zamisel iz FounderOS, MIT; koda napisana na novo): kartica »Kaj potrebuje vas« na Domovu, stikalo zanjo in pregled
  * »Stanje povezav« v Nastavitve → Dodatki. Kartica samo steje in odpre zaslon, kjer lastnik odloci (brez podvojenih gumbov
@@ -64,10 +65,10 @@ export function KajPotrebujeTebeKartica({ nepregledaniKlici, onOdpri, kdaj, stra
         .catch((e) => (ziv && st === zadnji ? setStanje(jePrijavaObvezna(e) ? null : "napaka") : undefined));
     };
     osvezi();
-    const c = setInterval(osvezi, OSVEZI_MS);
+    const ustavi = intervalVidno(osvezi, OSVEZI_MS); // skrit zavihek ne poizveduje (Grok D I1)
     return () => {
       ziv = false;
-      clearInterval(c);
+      ustavi();
     };
   }, []);
   return <KajPotrebujeTebePogled stanje={stanje} nepregledaniKlici={nepregledaniKlici} onOdpri={onOdpri} kdaj={kdaj} strani={strani} />;

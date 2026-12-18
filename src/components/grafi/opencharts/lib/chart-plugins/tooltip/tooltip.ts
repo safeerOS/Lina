@@ -1,4 +1,4 @@
-// Vir: dylanpersonguy/OpenCharts @0deff15, MIT (glej LICENSE in NOTICE v tej mapi). Kopirano nespremenjeno, samo grafi.
+// Vir: dylanpersonguy/OpenCharts @0deff15, MIT (glej LICENSE in NOTICE v tej mapi). Kopirano, samo grafi; Lina: logical == null v _onMouseMove (Grok D #21).
 import { CanvasRenderingTarget2D } from "fancy-canvas";
 import {
   CrosshairMode,
@@ -208,7 +208,7 @@ export class TooltipPrimitive implements ISeriesPrimitive<Time> {
     const chart = this.chart();
     const series = this.series();
     const logical = param.logical;
-    if (!logical || !chart || !series) {
+    if (logical == null || !chart || !series) { // indeks 0 je prva sveca (Grok D #21)
       this._hideCrosshair();
       return;
     }

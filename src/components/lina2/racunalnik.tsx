@@ -1,3 +1,4 @@
+import { intervalVidno } from "@/components/vidno-interval.ts";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { t, type Beseda } from "@/lib/lina/besedila.ts";
 import { PodobneIzbira } from "@/components/podobne-izbira.tsx";
@@ -157,8 +158,7 @@ export function useSejeAgentov(dejavno: boolean): VrsticaSeje[] {
     if (!dejavno) return;
     const osvezi = () => void stanjeClaudeNalogFn().then(setSt).catch(() => undefined);
     osvezi();
-    const c = setInterval(osvezi, 15_000);
-    return () => clearInterval(c);
+    return intervalVidno(osvezi, 15_000); // skrit zavihek ne poizveduje (Grok D I1)
   }, [dejavno]);
   return sejeAgentovIz(st);
 }
@@ -203,14 +203,13 @@ export function RacunalnikPanel({ vNalogah = false, zacetni }: { vNalogah?: bool
   const dejavnaOrk = !!orkStanje?.naloge.some((n) => !["koncano", "ustavljeno", "napaka"].includes(n.faza) && !n.nepreverjeno);
   useEffect(() => {
     const ms = dejavnaOrk ? 2000 : dejavnaKl ? 15_000 : 30_000;
-    const c = setInterval(() => {
+    return intervalVidno(() => {
       void stanjeOrkestratorjaFn().then(setOrkStanje).catch(() => undefined);
       void stanjeRutinFn().then(setRutineStanje).catch(() => undefined);
       if (dejavnaKl) {
         void stanjeClaudeNalogFn().then((s) => setStanje(s)).catch(() => undefined);
       }
     }, ms);
-    return () => clearInterval(c);
   }, [dejavnaOrk, dejavnaKl]);
 
   async function ukaz(u: Record<string, unknown>): Promise<boolean> {
@@ -557,8 +556,7 @@ export function VprasanjaAgentaKartica() {
   useEffect(osvezi, [osvezi]);
   const dejavno = !!st && (st.teki.some((x) => x.stanje === "tece") || st.vprasanja.some((v) => v.stanje === "caka"));
   useEffect(() => {
-    const c = setInterval(osvezi, dejavno ? 3000 : 30_000);
-    return () => clearInterval(c);
+    return intervalVidno(osvezi, dejavno ? 3000 : 30_000);
   }, [dejavno, osvezi]);
 
   async function odgovori(v: JavnoVprasanje, odlocitev: "dovoli" | "zavrni") {
@@ -1349,8 +1347,7 @@ export function GradnjeKartica() {
   const aktivna = !!stanje?.gradnje.some((g) => AKTIVNA_GRADNJA.includes(g.stanje));
   useEffect(() => {
     if (!aktivna) return;
-    const c = setInterval(osvezi, 30_000);
-    return () => clearInterval(c);
+    return intervalVidno(osvezi, 30_000);
   }, [aktivna, osvezi]);
 
   async function ukaz(u: Record<string, unknown>): Promise<boolean> {
@@ -1607,6 +1604,7 @@ export function GradnjeStikalo({ razred }: { razred: string }) {
 function AgentPomocStikala() {
   const [spomin, setSpomin] = useState<boolean | null>(null);
   const [pregled, setPregled] = useState<boolean | null>(null);
+  const [napaka, setNapaka] = useState(false);
   useEffect(() => {
     let zivo = true;
     stanjeAgentPomociFn()
@@ -1632,7 +1630,9 @@ function AgentPomocStikala() {
           onChange={(e) => {
             const v = e.target.checked;
             setSpomin(v);
-            void nastaviSpominNalogFn({ data: { vklop: v } }).then((r) => setSpomin(r.vklopljen)).catch(() => undefined);
+            setNapaka(false);
+            // ob napaki vrni prejsnje stanje, da stikalo ne kaze drugega kot streznik (Grok D #20)
+            void nastaviSpominNalogFn({ data: { vklop: v } }).then((r) => setSpomin(r.vklopljen)).catch(() => { setSpomin(!v); setNapaka(true); });
           }}
         />
         <span>{t2("agSpominStikalo")}</span>
@@ -1645,11 +1645,18 @@ function AgentPomocStikala() {
           onChange={(e) => {
             const v = e.target.checked;
             setPregled(v);
-            void nastaviPregledProjektaFn({ data: { vklop: v } }).then((r) => setPregled(r.vklopljen)).catch(() => undefined);
+            setNapaka(false);
+            // ob napaki vrni prejsnje stanje, da stikalo ne kaze drugega kot streznik (Grok D #20)
+            void nastaviPregledProjektaFn({ data: { vklop: v } }).then((r) => setPregled(r.vklopljen)).catch(() => { setPregled(!v); setNapaka(true); });
           }}
         />
         <span>{t2("agPregledStikalo")}</span>
       </label>
+      {napaka ? (
+        <p role="status" className="text-xs text-[var(--color-brass)]">
+          {t2("agPomocNapaka")}
+        </p>
+      ) : null}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { intervalVidno } from "@/components/vidno-interval.ts";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { sporociloStreznika, t } from "@/lib/lina/besedila.ts";
 import { stanjePoZagonu } from "./posodobitev-po-zagonu.ts";
@@ -302,10 +303,10 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
         });
     };
     osveziPosodobitev();
-    const c = setInterval(osveziPosodobitev, 60_000);
+    const ustavi = intervalVidno(osveziPosodobitev, 60_000); // skrit zavihek ne poizveduje (Grok D I1)
     return () => {
       ziv = false;
-      clearInterval(c);
+      ustavi();
     };
   }, []);
 
@@ -339,10 +340,10 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
         })
         .catch(() => undefined);
     };
-    const c = setInterval(preveri, 5_000);
+    const ustavi = intervalVidno(preveri, 5_000);
     return () => {
       ziv = false;
-      clearInterval(c);
+      ustavi();
     };
   }, [stanjeZagona, ciljZagona, zacetekZagona]);
 

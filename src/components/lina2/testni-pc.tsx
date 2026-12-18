@@ -20,19 +20,23 @@ export function TestniPcKartica({ razred }: { razred: string }) {
   const [nalozeno, setNalozeno] = useState(false);
   const [sporocilo, setSporocilo] = useState("");
   const [zaposlen, setZaposlen] = useState(false);
+  // napaka nalaganja ni vec tiha: sporocilo in »Poskusi znova« (Grok D I3)
+  const [niNalozeno, setNiNalozeno] = useState(false);
+  const [poskus, setPoskus] = useState(0);
   useEffect(() => {
     let zivo = true;
+    setNiNalozeno(false);
     testniPcFn()
       .then((s) => {
         if (!zivo) return;
         if (s.obrazec) setO(s.obrazec);
         setNalozeno(true);
       })
-      .catch(() => undefined);
+      .catch(() => zivo && setNiNalozeno(true));
     return () => {
       zivo = false;
     };
-  }, []);
+  }, [poskus]);
   async function shrani() {
     setZaposlen(true);
     setSporocilo("");
@@ -57,7 +61,16 @@ export function TestniPcKartica({ razred }: { razred: string }) {
       setZaposlen(false);
     }
   }
-  if (!nalozeno) return null;
+  if (!nalozeno) {
+    if (!niNalozeno) return null;
+    return (
+      <fieldset className="mt-4">
+        <legend className={razred}>{t2("tpcNaslov")}</legend>
+        <p role="alert" className="mt-1 text-xs">{t2("tpcNiNalozeno")}</p>
+        <button type="button" className="lina-gumb-majhen mt-2" onClick={() => setPoskus((n) => n + 1)}>{t2("poskusiZnova")}</button>
+      </fieldset>
+    );
+  }
   return (
     <fieldset className="mt-4">
       <legend className={razred}>{t2("tpcNaslov")}</legend>

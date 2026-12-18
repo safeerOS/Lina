@@ -1,3 +1,4 @@
+import { intervalVidno } from "@/components/vidno-interval.ts";
 import { TinyFishKljuc } from "@/components/tinyfish-kljuc.tsx";
 import { GithubDostop } from "@/components/github-dostop.tsx";
 import { NacrtStikalo } from "@/components/nacrt-stikalo.tsx";
@@ -174,6 +175,7 @@ export function LinaDesk({
   const [izSeznama, setIzSeznama] = useState(false);
   const [gesloOdprto, setGesloOdprto] = useState(false);
   const [novoGeslo, setNovoGeslo] = useState("");
+  const [novoGesloPonovi, setNovoGesloPonovi] = useState("");
   const [gesloNapaka, setGesloNapaka] = useState("");
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -435,9 +437,15 @@ export function LinaDesk({
           onSubmit={async (event) => {
             event.preventDefault();
             setGesloNapaka("");
+            // Grok D #24: ponovitev gesla kot lina-geslo-nastavi.tsx
+            if (novoGeslo !== novoGesloPonovi) {
+              setGesloNapaka(t2("gesNeujemanje"));
+              return;
+            }
             try {
               await setupOwnerFn({ data: { password: novoGeslo } });
               setNovoGeslo("");
+              setNovoGesloPonovi("");
               setGesloOdprto(false);
               await refresh();
             } catch (cause) {
@@ -457,6 +465,19 @@ export function LinaDesk({
             required={true}
             value={novoGeslo}
             onChange={(event) => setNovoGeslo(event.target.value)}
+            className={POLJE}
+          />
+          <label className={`${OZNAKA_POLJA} mt-4`} htmlFor="novo-geslo-ponovi">
+            {t2("gesPonovi")}
+          </label>
+          <input
+            id="novo-geslo-ponovi"
+            type="password"
+            autoComplete="new-password"
+            minLength={8}
+            required={true}
+            value={novoGesloPonovi}
+            onChange={(event) => setNovoGesloPonovi(event.target.value)}
             className={POLJE}
           />
           {gesloNapaka ? (
@@ -3321,8 +3342,8 @@ function DodatkiPanel({ pravila, busy, onChange, onSave, onError }: { pravila: P
       return stanjeDodatkovFn().then((s) => { if (!konec && moja > uporabljena) { uporabljena = moja; setStanja(s); } }).catch(() => {});
     };
     osvezi();
-    const id = setInterval(osvezi, 5000);
-    return () => { konec = true; clearInterval(id); };
+    const ustavi = intervalVidno(osvezi, 5000); // skrit zavihek ne poizveduje (Grok D I1)
+    return () => { konec = true; ustavi(); };
   }, []);
   const napisStanja = (k: string): string => {
     const s = stanja[k];
