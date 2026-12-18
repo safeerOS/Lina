@@ -1086,22 +1086,17 @@ class LinaPogovorPogled(
                         val zOpombo = if (opombe.isEmpty()) odgovor.besedilo else odgovor.besedilo.trimEnd() + "\n\n" + opombe
                         if (dodatek.isBlank()) zOpombo else zOpombo.trimEnd() + "\n\n" + dodatek
                     }
-                    is Odgovor.Zapisek -> {
-                        val uspelo = shraniZapiske(dodajZapisek(zapiski.beri(), odgovor.besedilo, System.currentTimeMillis(), UUID.randomUUID().toString()))
-                        odgovor.prikaz(if (uspelo) a.getString(R.string.local_note_saved, odgovor.besedilo) else a.getString(R.string.didnt_work))
-                    }
-                    is Odgovor.Opomnik -> {
-                        // 2j: pravi alarm ob casu; neveljaven ali pretekel cas se ne nastavi tiho, ampak se uporabniku pove.
-                        val casMs = si.safeer.lina.samostojna.OpomnikCas.izracunaj(odgovor.cas, System.currentTimeMillis())
-                        if (casMs == null) a.getString(R.string.local_reminder_bad, odgovor.besedilo)
-                        else {
-                            val natancno = si.safeer.lina.asistent.OpomnikAlarm.nastavi(
-                                a, si.safeer.lina.samostojna.CakajociOpomnik(UUID.randomUUID().toString(), casMs, odgovor.besedilo),
-                            )
-                            val kdaj = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(casMs))
-                            a.getString(R.string.local_reminder_set, odgovor.besedilo, kdaj) + if (natancno) "" else " " + a.getString(R.string.local_reminder_approx)
-                        }
-                    }
+                    // Pregled 0250: po nezaupani vsebini (splet, koledar, priponke) zapisek in opomnik sele po potrditvi lastnika.
+                    is Odgovor.Zapisek ->
+                        if (odgovor.potrditev) {
+                            potrdiDejanje(R.string.local_note_confirm_title, odgovor.besedilo, R.string.name_save) { shraniZapisekZdaj(odgovor) }
+                            odgovor.prikaz(a.getString(R.string.local_note_proposed, odgovor.besedilo))
+                        } else odgovor.prikaz(shraniZapisekZdaj(odgovor))
+                    is Odgovor.Opomnik ->
+                        if (odgovor.potrditev) {
+                            potrdiDejanje(R.string.local_reminder_confirm_title, odgovor.besedilo + "\n" + odgovor.cas, R.string.local_alarm_add) { nastaviOpomnikZdaj(odgovor) }
+                            a.getString(R.string.local_reminder_proposed, odgovor.besedilo)
+                        } else nastaviOpomnikZdaj(odgovor)
                     is Odgovor.NovaBudilka ->
                         if (potrdiBudilko(odgovor, asist.zadnjiObratPoOrodjih)) a.getString(R.string.local_alarm_proposed, opisBudilke(odgovor))
                         else a.getString(R.string.sys_alarm_auto, opisBudilke(odgovor))
@@ -1153,6 +1148,32 @@ class LinaPogovorPogled(
                 osvezi()
             }
         }
+    }
+
+    private fun shraniZapisekZdaj(o: Odgovor.Zapisek): String {
+        val uspelo = shraniZapiske(dodajZapisek(zapiski.beri(), o.besedilo, System.currentTimeMillis(), UUID.randomUUID().toString()))
+        return if (uspelo) a.getString(R.string.local_note_saved, o.besedilo) else a.getString(R.string.didnt_work)
+    }
+
+    /** 2j: pravi alarm ob casu; neveljaven ali pretekel cas se ne nastavi tiho, ampak se uporabniku pove. */
+    private fun nastaviOpomnikZdaj(o: Odgovor.Opomnik): String {
+        val casMs = si.safeer.lina.samostojna.OpomnikCas.izracunaj(o.cas, System.currentTimeMillis())
+            ?: return a.getString(R.string.local_reminder_bad, o.besedilo)
+        val natancno = si.safeer.lina.asistent.OpomnikAlarm.nastavi(
+            a, si.safeer.lina.samostojna.CakajociOpomnik(UUID.randomUUID().toString(), casMs, o.besedilo),
+        )
+        val kdaj = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(casMs))
+        return a.getString(R.string.local_reminder_set, o.besedilo, kdaj) + if (natancno) "" else " " + a.getString(R.string.local_reminder_approx)
+    }
+
+    /** Dejanje iz nezaupanega obrata: izvede se sele po lastnikovem gumbu, izid se pokaze kot pri dogodku (sporociIzid). */
+    private fun potrdiDejanje(naslov: Int, sporocilo: String, gumb: Int, izvedi: () -> String) {
+        android.app.AlertDialog.Builder(a)
+            .setTitle(naslov)
+            .setMessage(sporocilo)
+            .setPositiveButton(gumb) { _, _ -> val izid = izvedi(); opozori(izid); dodajObvestiloRacunalnika(izid) }
+            .setNegativeButton(R.string.local_event_cancel, null)
+            .pokaziVarno()
     }
 
     /** Dogodek gre v koledar telefona sele po uporabnikovi potrditvi; brez dovoljenj se najprej zahtevajo (nato uporabnik znova povej). */

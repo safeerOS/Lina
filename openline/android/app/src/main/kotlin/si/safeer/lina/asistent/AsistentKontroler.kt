@@ -751,7 +751,7 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
                     } else {
                         zaporednih++
                         val s = NapakaLine.sporocilo(odg)
-                        naGlavni { napaka = s }
+                        napakaPoizvedbe(s, zaporednih)?.let { p -> naGlavni { napaka = p } }
                         if (s == SporociloNapake.NI_NALOGE || s == SporociloNapake.ZAVRNJENO) {
                             naGlavni { if (nalogaId == id) { nalogaId = null; odprta = null }; if (spremljana == id) spremljana = null; cakaOdgovor = false }
                             return@Thread
@@ -914,3 +914,8 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
         val klicePozneje = si.safeer.lina.podpis.KliciPozneje()
     }
 }
+
+/** Pregled 0250: napaka poizvedbe dogodkov, ki jo pokaze zavihek; null = prikaza ne spreminjaj. */
+// Neznan izid branja ni »morda izvedeno«: zanka poskusi znova z novim nizom, zato se pokaze sele po treh zaporednih.
+internal fun napakaPoizvedbe(s: SporociloNapake?, zaporednih: Int): SporociloNapake? =
+    if (s == SporociloNapake.NEZNAN_IZID && zaporednih < 3) null else s

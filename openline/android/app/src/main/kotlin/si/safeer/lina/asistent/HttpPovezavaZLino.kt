@@ -170,7 +170,8 @@ class HttpPovezavaZLino(
             .addQueryParameter("id", id).addQueryParameter("posiljatelj", posiljatelj).addQueryParameter("cas", cas.toString())
             .addQueryParameter("enkratni", enkratni).addQueryParameter("podpis", podpis).addQueryParameter("od", od.toString()).addQueryParameter("caka", cakaS.coerceIn(0, 25).toString())
             .build()
-        return izvedi(Request.Builder().url(url).get().build())
+        // Pregled 0250: enkratni niz je oddan tudi pri branju (kot get): pretrgana poizvedba je neznan izid, rele je ne ponovi
+        return izvedi(Request.Builder().url(url).get().build(), spreminja = true)
     }
 
     fun zapri() {

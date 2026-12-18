@@ -298,6 +298,10 @@
     <string name="local_you">Vous</string>
     <string name="local_lina">Lina</string>
     <string name="local_note_saved">Note enregistrée : %1$s</string>
+    <string name="local_note_confirm_title">Enregistrer la note ?</string>
+    <string name="local_note_proposed">Note proposée : %1$s. Confirmez-la dans la fenêtre ; sans confirmation, elle n’est pas enregistrée.</string>
+    <string name="local_reminder_confirm_title">Régler le rappel ?</string>
+    <string name="local_reminder_proposed">Rappel proposé : %1$s. Confirmez-le dans la fenêtre ; sans confirmation, il n’est pas réglé.</string>
     <string name="local_task_proposed">Lina propose une tâche pour l\'ordinateur : %1$s\nLa conversation contient du texte d\'une autre personne (appelant, application partagée ou document) : la tâche n\'est envoyée qu\'après votre confirmation.</string>
     <string name="local_task_sprejeta">L\'ordinateur a accepté la tâche n° %2$s : %1$s\nLe suivi et le résultat sont dans l\'onglet Ordinateur.</string>
     <string name="local_task_nedosegljiv">Je n\'ai pas pu envoyer la tâche car l\'ordinateur n\'est pas joignable (ni sur le réseau domestique ni via Global Link). Je peux l\'enregistrer et l\'envoyer dès qu\'il sera joignable.</string>
