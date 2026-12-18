@@ -297,6 +297,10 @@
     <string name="local_you">You</string>
     <string name="local_lina">Lina</string>
     <string name="local_note_saved">Note saved: %1$s</string>
+    <string name="local_note_confirm_title">Save the note?</string>
+    <string name="local_note_proposed">Proposed note: %1$s. Confirm it in the dialog; it is not saved until you do.</string>
+    <string name="local_reminder_confirm_title">Set the reminder?</string>
+    <string name="local_reminder_proposed">Proposed reminder: %1$s. Confirm it in the dialog; it is not set until you do.</string>
     <string name="local_task_proposed">Lina proposes a task for your computer: %1$s\nThe conversation contains text from someone else (a caller, a shared app or a document), so the task is sent only when you confirm it.</string>
     <string name="local_task_sprejeta">The computer accepted task no. %2$s: %1$s\nProgress and result are in the Computer tab.</string>
     <string name="local_task_nedosegljiv">I could not send the task because the computer is not reachable (neither on the home network nor via Global Link). I can save it and send it when it is reachable.</string>

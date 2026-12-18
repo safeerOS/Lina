@@ -298,6 +298,10 @@
     <string name="local_you">Tu</string>
     <string name="local_lina">Lina</string>
     <string name="local_note_saved">Nota salvata: %1$s</string>
+    <string name="local_note_confirm_title">Salvare la nota?</string>
+    <string name="local_note_proposed">Nota proposta: %1$s. Confermala nella finestra; senza conferma non viene salvata.</string>
+    <string name="local_reminder_confirm_title">Impostare il promemoria?</string>
+    <string name="local_reminder_proposed">Promemoria proposto: %1$s. Confermalo nella finestra; senza conferma non viene impostato.</string>
     <string name="local_task_proposed">Lina propone un\'attività per il computer: %1$s\nLa conversazione contiene testo di un\'altra persona (chi chiama, un\'app condivisa o un documento), quindi l\'attività viene inviata solo dopo la tua conferma.</string>
     <string name="local_task_sprejeta">Il computer ha accettato l\'attività n. %2$s: %1$s\nAvanzamento ed esito sono nella scheda Computer.</string>
     <string name="local_task_nedosegljiv">Non ho potuto inviare l\'attività perché il computer non è raggiungibile (né sulla rete di casa né tramite Global Link). Posso salvarla e inviarla quando sarà raggiungibile.</string>

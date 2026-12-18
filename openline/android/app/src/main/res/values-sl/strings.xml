@@ -299,6 +299,10 @@
     <string name="local_you">Vi</string>
     <string name="local_lina">Lina</string>
     <string name="local_note_saved">Zapisano: %1$s</string>
+    <string name="local_note_confirm_title">Shranim zapisek?</string>
+    <string name="local_note_proposed">Predlagan zapisek: %1$s. Potrdi ga v oknu; brez potrditve se ne shrani.</string>
+    <string name="local_reminder_confirm_title">Nastavim opomnik?</string>
+    <string name="local_reminder_proposed">Predlagan opomnik: %1$s. Potrdi ga v oknu; brez potrditve se ne nastavi.</string>
     <string name="local_task_proposed">Lina predlaga nalogo za računalnik: %1$s\nPogovor vsebuje besedilo nekoga drugega (klicatelj, deljena aplikacija ali dokument), zato gre naloga šele, ko jo potrdiš.</string>
     <string name="local_task_sprejeta">Računalnik je sprejel nalogo št. %2$s: %1$s\nPotek in izid sta v zavihku Računalnik.</string>
     <string name="local_task_nedosegljiv">Naloge nisem mogla poslati, ker računalnik ni dosegljiv (ne v domačem omrežju ne prek Global Linka). Lahko jo shranim in pošljem, ko bo dosegljiv.</string>

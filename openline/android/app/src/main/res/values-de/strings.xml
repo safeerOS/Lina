@@ -297,6 +297,10 @@
     <string name="local_you">Sie</string>
     <string name="local_lina">Lina</string>
     <string name="local_note_saved">Notiz gespeichert: %1$s</string>
+    <string name="local_note_confirm_title">Notiz speichern?</string>
+    <string name="local_note_proposed">Vorgeschlagene Notiz: %1$s. Bestätigen Sie sie im Dialog; ohne Bestätigung wird sie nicht gespeichert.</string>
+    <string name="local_reminder_confirm_title">Erinnerung einstellen?</string>
+    <string name="local_reminder_proposed">Vorgeschlagene Erinnerung: %1$s. Bestätigen Sie sie im Dialog; ohne Bestätigung wird sie nicht eingestellt.</string>
     <string name="local_task_proposed">Lina schlägt eine Aufgabe für den Computer vor: %1$s\nDas Gespräch enthält Text von jemand anderem (Anrufer, geteilte App oder Dokument), daher wird die Aufgabe erst nach deiner Bestätigung gesendet.</string>
     <string name="local_task_sprejeta">Der Computer hat Aufgabe Nr. %2$s angenommen: %1$s\nVerlauf und Ergebnis im Tab Computer.</string>
     <string name="local_task_nedosegljiv">Ich konnte die Aufgabe nicht senden, weil der Computer nicht erreichbar ist (weder im Heimnetz noch über Global Link). Ich kann sie speichern und senden, sobald er erreichbar ist.</string>

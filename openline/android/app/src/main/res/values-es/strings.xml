@@ -298,6 +298,10 @@
     <string name="local_you">Usted</string>
     <string name="local_lina">Lina</string>
     <string name="local_note_saved">Nota guardada: %1$s</string>
+    <string name="local_note_confirm_title">¿Guardar la nota?</string>
+    <string name="local_note_proposed">Nota propuesta: %1$s. Confírmela en el cuadro de diálogo; sin confirmación no se guarda.</string>
+    <string name="local_reminder_confirm_title">¿Poner el recordatorio?</string>
+    <string name="local_reminder_proposed">Recordatorio propuesto: %1$s. Confírmelo en el cuadro de diálogo; sin confirmación no se pone.</string>
     <string name="local_task_proposed">Lina propone una tarea para el ordenador: %1$s\nLa conversación contiene texto de otra persona (quien llama, una app compartida o un documento), así que la tarea se envía solo cuando la confirmes.</string>
     <string name="local_task_sprejeta">El ordenador aceptó la tarea n.º %2$s: %1$s\nEl progreso y el resultado están en la pestaña Ordenador.</string>
     <string name="local_task_nedosegljiv">No pude enviar la tarea porque el ordenador no está accesible (ni en la red de casa ni a través de Global Link). Puedo guardarla y enviarla cuando esté accesible.</string>
