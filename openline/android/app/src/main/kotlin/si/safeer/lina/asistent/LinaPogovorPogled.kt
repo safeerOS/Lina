@@ -1094,8 +1094,13 @@ class LinaPogovorPogled(
                         } else odgovor.prikaz(shraniZapisekZdaj(odgovor))
                     is Odgovor.Opomnik ->
                         if (odgovor.potrditev) {
-                            potrdiDejanje(R.string.local_reminder_confirm_title, odgovor.besedilo + "\n" + odgovor.cas, R.string.local_alarm_add) { nastaviOpomnikZdaj(odgovor) }
-                            a.getString(R.string.local_reminder_proposed, odgovor.besedilo)
+                            // neveljaven cas se pove takoj (ne sele po dotiku), v oknu je lokalni cas namesto surovega ISO
+                            val casMs = si.safeer.lina.samostojna.OpomnikCas.izracunaj(odgovor.cas, System.currentTimeMillis())
+                            if (casMs == null) a.getString(R.string.local_reminder_bad, odgovor.besedilo) else {
+                                val kdaj = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(casMs))
+                                potrdiDejanje(R.string.local_reminder_confirm_title, odgovor.besedilo + "\n" + kdaj, R.string.local_alarm_add) { nastaviOpomnikZdaj(odgovor) }
+                                a.getString(R.string.local_reminder_proposed, odgovor.besedilo)
+                            }
                         } else nastaviOpomnikZdaj(odgovor)
                     is Odgovor.NovaBudilka ->
                         if (potrdiBudilko(odgovor, asist.zadnjiObratPoOrodjih)) a.getString(R.string.local_alarm_proposed, opisBudilke(odgovor))

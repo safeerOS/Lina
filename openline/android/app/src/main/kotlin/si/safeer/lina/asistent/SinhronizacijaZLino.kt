@@ -21,6 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 object SinhronizacijaZLino {
     private const val NAJMANJ_MED_ZAGONI_MS = 30_000L
     private val teka = AtomicBoolean(false)
+    private val ponovi = AtomicBoolean(false)
     @Volatile private var zadnjiZagon = 0L
 
     /** Naloga 34: revizija izmenjave je PO RACUNALNIKU (vsak racunalnik ima svoje stanje; skupna bi drugemu izpustila zapise). */
@@ -45,11 +46,25 @@ object SinhronizacijaZLino {
         val app = context.applicationContext
         val zdaj = System.currentTimeMillis()
         if (!takoj && zdaj - zadnjiZagon < NAJMANJ_MED_ZAGONI_MS) return
-        if (!teka.compareAndSet(false, true)) return
         zadnjiZagon = zdaj
+        // NALOGA-35: kljuci za mozgane ob istih sprozilcih (odprtje, odgovor, konec klica); doma ali prek Global Linka
+        zazeniDelo { runCatching { izvedi(app) }; runCatching { UskladitevKljucev.izvedi(app) } }
+    }
+
+    /**
+     * Pregled 0250 (E-I2): zahteva med tekocim zagonom se ne zavrze, ampak tekoci zagon steci se enkrat (npr. konec klica med izmenjavo).
+     * ponovi se nastavi PRED poskusom zaklepa: tekoci zagon jo vidi, tudi ce zaklep sprosti tik po neuspelem poskusu.
+     */
+    internal fun zazeniDelo(delo: () -> Unit) {
+        ponovi.set(true)
+        if (!teka.compareAndSet(false, true)) return
         Thread({
-            // NALOGA-35: kljuci za mozgane ob istih sprozilcih (odprtje, odgovor, konec klica); doma ali prek Global Linka
-            try { runCatching { izvedi(app) }; runCatching { UskladitevKljucev.izvedi(app) } } finally { teka.set(false) }
+            while (true) {
+                ponovi.set(false)
+                runCatching(delo)
+                teka.set(false)
+                if (!ponovi.get() || !teka.compareAndSet(false, true)) break
+            }
         }, "lina-sinhron").start()
     }
 
