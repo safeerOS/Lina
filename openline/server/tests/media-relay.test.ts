@@ -280,4 +280,25 @@ describe("media relay", () => {
     expect(forwardFramed({ ...target, readyState: WebSocket.CLOSED } as never, audio)).toBe(true);
     expect(forwardFramed(undefined, audio)).toBe(true);
   });
+
+  it("koncan klic ne ozivi po poznem dogodku telefona, noga odjemalca pa vrne 410", async () => {
+    const { gateway, port, callId } = await startGateway();
+    const event = (eventId: string, name: "call.disconnected" | "call.active" | "call.ringing") =>
+      gateway.events.ingest(DEVICE_ID, {
+        type: "event",
+        eventId,
+        callId,
+        event: name,
+        timestamp: new Date().toISOString(),
+        payload: {},
+      });
+    await event("konec", "call.disconnected");
+    expect(gateway.state.getCall(callId)?.state).toBe("ended");
+    // Dogodka, ki prideta prepozno (izven vrstnega reda), ne smeta klica vrniti v zivo stanje.
+    await event("pozen-active", "call.active");
+    await event("pozen-ringing", "call.ringing");
+    expect(gateway.state.getCall(callId)?.state).toBe("ended");
+    // Kot noga telefona (N12-3): koncan klic ne sprejme nove noge odjemalca.
+    await expect(openClient(port, callId)).rejects.toThrow(/410/);
+  });
 });

@@ -230,7 +230,7 @@
     clearHint: "Pošljite <code>clear</code>, da prekinete čakajoči govor, ko klicatelj vskoči. Tudi dohodni klici lahko gredo vašemu agentu: naslov nastavite v nastavitvah.",
     settingsLede: "Shranjeno v bazi strežnika. Vrednosti tukaj preglasijo <code>server\\.env</code>.",
     webhookHint: "Dobiva vsak dogodek klica, podpisan z HMAC-SHA256. Lastni <code>webhookUrl</code> klica ima prednost.",
-    apiKeyIntro: "Vsaki aplikaciji ali agentu dajte svoj ključ, da enega prekličete, ne da bi se dotaknili ostalih. Pošljite ga kot <code>Authorization: Bearer <key></code>.",
+    apiKeyIntro: "Vsaki aplikaciji ali agentu dajte svoj ključ, da enega prekličete, ne da bi se dotaknili ostalih. Pošljite ga kot <code>Authorization: Bearer &lt;key&gt;</code>.",
     copyKeyNow: "<b>Ta ključ kopirajte zdaj.</b> Ne bo več prikazan.",
     scanStep: "Odprite aplikacijo in tapnite <b>Skeniraj QR</b> ali to kodo preberite s kamero telefona.",
   };

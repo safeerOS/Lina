@@ -272,7 +272,9 @@ export class StateStore {
       event.payload.direction === "incoming" || event.payload.direction === "outgoing"
         ? event.payload.direction
         : undefined;
-    const state = eventToCallState(event.event);
+    const reported = eventToCallState(event.event);
+    // Koncan klic ostane koncan: pozen dogodek (izven vrstnega reda) ga ne vrne v zivo stanje.
+    const state = current && ENDED_STATES.has(current.state) && !ENDED_STATES.has(reported) ? current.state : reported;
     const answeredAt = state === "active" ? now : null;
     const endedAt = ENDED_STATES.has(state) ? now : null;
 

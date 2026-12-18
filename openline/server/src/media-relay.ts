@@ -179,8 +179,14 @@ export class MediaRelay {
       reject(socket, 401, "Unauthorized");
       return;
     }
-    if (!this.state.getCall(callId)) {
+    const call = this.state.getCall(callId);
+    if (!call) {
       reject(socket, 404, "Not Found");
+      return;
+    }
+    // Kot noga telefona: koncan klic ne sprejme nove noge odjemalca (N12-3).
+    if (isEndedCallState(call.state)) {
+      reject(socket, 410, "Gone");
       return;
     }
 

@@ -296,6 +296,9 @@ describe("konzola in zaklep", () => {
     const i18n = readFileSync(path.join(serverDir, "public/console-i18n.js"), "utf8");
     expect(i18n).toContain("openline.lang");
     expect(i18n).toContain("Prijava");
+    // HTML_SL gre v innerHTML: <key> bi bil prazen element in besedilo bi izginilo.
+    expect(i18n).toContain("Bearer &lt;key&gt;");
+    expect(i18n).not.toContain("Bearer <key>");
     const bat = readFileSync(path.join(serverDir, "../run-server.bat"), "utf8");
     expect(bat).toContain("npm ci");
     expect(bat).not.toContain("npm install");

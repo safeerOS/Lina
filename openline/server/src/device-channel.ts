@@ -1,6 +1,6 @@
 import type { Server as HttpServer, IncomingMessage } from "node:http";
 import { randomUUID } from "node:crypto";
-import { WebSocket, WebSocketServer } from "ws";
+import { WebSocket, WebSocketServer, type RawData } from "ws";
 import { deviceHealthSchema, deviceInboundMessageSchema } from "./schemas.js";
 import type { StateStore } from "./state.js";
 import type { DeviceAction, DeviceCommand, DeviceEvent } from "./types.js";
@@ -93,7 +93,14 @@ export class DeviceWebSocketHub implements DeviceCommandChannel {
         this.state.setDeviceLatency(deviceId, Date.now() - pingSentAt);
       });
 
-      socket.on("message", async (raw) => {
+      // Napaka baze (SQLITE_BUSY, poln disk) v async poslusalcu bi bila neujeta zavrnitev in bi koncala proces.
+      socket.on("message", (raw) => {
+        handleMessage(raw).catch((error: unknown) => {
+          // Brez vsebine sporocila in id naprave: samo vrsta napake.
+          console.error("device-channel message failed:", error instanceof Error ? error.message : "unknown");
+        });
+      });
+      const handleMessage = async (raw: RawData): Promise<void> => {
         this.state.touchDevice(deviceId);
         let decoded: unknown;
         try {
@@ -139,13 +146,18 @@ export class DeviceWebSocketHub implements DeviceCommandChannel {
             eventId: parsed.data.eventId,
           });
         }
-      });
+      };
 
       socket.on("close", () => {
         clearInterval(pinger);
         if (this.sockets.get(deviceId) === socket) {
           this.sockets.delete(deviceId);
-          this.state.setDeviceConnected(deviceId, false);
+          try {
+            this.state.setDeviceConnected(deviceId, false);
+          } catch (error) {
+            // Neujeta izjema v poslusalcu "close" bi koncala proces; stanje v pomnilniku je ze posodobljeno.
+            console.error("device-channel close failed:", error instanceof Error ? error.message : "unknown");
+          }
         }
       });
   }

@@ -1,5 +1,5 @@
 import request from "supertest";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Resampler } from "../src/agent/gemini-call-agent.js";
 import { createGatewayServer } from "../src/server.js";
 
@@ -46,5 +46,24 @@ describe("AI assistant API", () => {
       transcript: [],
     });
     expect((await request(httpServer).get("/v1/agent/messages").set(auth)).body).toEqual({ messages: [] });
+  });
+
+  it("omeji limit za /v1/agent/messages na 1..200 (SQLite LIMIT -1 pomeni brez meje)", async () => {
+    const { httpServer, agents } = createGatewayServer({ apiKey: API_KEY });
+    const auth = { "x-api-key": API_KEY };
+    const list = vi.spyOn(agents, "listMessages");
+    for (const [limit, expected] of [
+      ["-1", 1],
+      ["1000000", 200],
+      ["2.5", 2],
+      ["50", 50],
+    ] as const) {
+      list.mockClear();
+      await request(httpServer).get(`/v1/agent/messages?limit=${limit}`).set(auth).expect(200);
+      expect(list).toHaveBeenCalledWith(expected);
+    }
+    list.mockClear();
+    await request(httpServer).get("/v1/agent/messages").set(auth).expect(200);
+    expect(list).toHaveBeenCalledWith(undefined);
   });
 });
