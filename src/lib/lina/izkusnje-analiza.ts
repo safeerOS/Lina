@@ -67,7 +67,8 @@ export type RazlicicaVescine = {
 export type Dokaz = { n: number; uspehov: number; nPrimerjava: number; uspehovPrimerjava: number };
 export type Vescina = {
   id: string;
-  vrsta: "veriga" | "mozgani";
+  /** opozorilo: splosna lekcija (tip TIP_SPLOSNO) - samo koda iz kataloga OPOZORILA, velja za vse vrste nalog (kandidatiSplosnih) */
+  vrsta: "veriga" | "mozgani" | "opozorilo";
   tip: string;
   /** vrsta veriga: zacetek verige orodij (1-3 imena iz registra) */
   veriga?: string[];
@@ -105,6 +106,11 @@ export type Vescina = {
 };
 
 const delez = (u: number, n: number) => (n > 0 ? u / n : 0);
+
+/** Tip splosnih lekcij (veljajo za vse vrste nalog). */
+export const TIP_SPLOSNO = "splosno";
+/** V koliko razlicnih vrstah nalog mora biti isto opozorilo sprejeto (A/B), preden postane kandidat za vse vrste. */
+export const MIN_TIPOV_SPLOSNE = 2;
 
 /** z dveh delezev (zdruzena varianca); 0, ce varianca 0. */
 export function zDvehDelezev(u1: number, n1: number, u2: number, n2: number): number {
@@ -271,7 +277,34 @@ export function posodobiVescine(
   const aktivnih = nove.filter((v) => v.stanje === "preizkus" || v.stanje === "sprejeta").length;
   // NALOGA-65 (slepi pregled 65 #6): po kalibraciji se vsebina vescine lahko razlikuje od id; znana je tudi trenutna vsebina
   const znane = [...nove, ...nove.filter((v) => v.vrsta === "veriga" && v.veriga?.length).map((v) => ({ id: idVescine("veriga", v.tip, v.veriga!.join(">")) }))];
-  return [...nove, ...najdiKandidate(zapisi, znane, o).slice(0, Math.max(0, NAJVEC_VESCIN - aktivnih))];
+  return [...nove, ...[...najdiKandidate(zapisi, znane, o), ...kandidatiSplosnih(nove, znane, o.zdaj)].slice(0, Math.max(0, NAJVEC_VESCIN - aktivnih))];
+}
+
+/**
+ * Splosne lekcije (Harness², google-research/harness2 Apache-2.0: locene lekcije o nacinu dela za vse naloge od lekcij za eno vrsto;
+ * samo zamisel). Opozorilo iz zaprtega kataloga, ki je v vsaj MIN_TIPOV_SPLOSNE vrstah nalog sprejeto z A/B (abRazlicice) na vklopljeni
+ * vescini, postane kandidat vrste »opozorilo« za tip TIP_SPLOSNO: vedno v stanju preizkus (A/B na novih nalogah vseh vrst), nikoli
+ * neposredno sprejet; brez besedila mimo kataloga; znan id (tudi nagrobnik) ne nastane znova.
+ */
+export function kandidatiSplosnih(vescine: readonly Vescina[], obstojece: readonly Pick<Vescina, "id">[], zdaj: number): Vescina[] {
+  const znani = new Set([...obstojece, ...vescine].map((v) => v.id));
+  const poKodi = new Map<KodaOpozorila, Vescina[]>();
+  for (const v of vescine) {
+    if (v.vrsta !== "veriga" || v.stanje !== "sprejeta" || v.izklop || v.tip === TIP_SPLOSNO || !jeKodaOpozorila(v.opozorilo) || !v.abRazlicice) continue;
+    poKodi.set(v.opozorilo, [...(poKodi.get(v.opozorilo) ?? []), v]);
+  }
+  const izhod: Vescina[] = [];
+  for (const [koda, vs] of poKodi) {
+    if (new Set(vs.map((v) => v.tip)).size < MIN_TIPOV_SPLOSNE) continue;
+    const id = idVescine("opozorilo", TIP_SPLOSNO, koda);
+    if (znani.has(id)) continue;
+    const vsota = (f: (a: ABRazlicice) => number) => vs.reduce((n, v) => n + f(v.abRazlicice!), 0);
+    izhod.push({
+      id, vrsta: "opozorilo", tip: TIP_SPLOSNO, opozorilo: koda, stanje: "preizkus", ustvarjena: zdaj,
+      odkritje: { n: vsota((a) => a.nova), uspehov: vsota((a) => a.novaUspehov), nPrimerjava: vsota((a) => a.stara), uspehovPrimerjava: vsota((a) => a.staraUspehov) },
+    });
+  }
+  return izhod;
 }
 
 const odstotek = (u: number, n: number) => `${Math.round(delez(u, n) * 100)} %`;
@@ -281,6 +314,8 @@ const odstotek = (u: number, n: number) => `${Math.round(delez(u, n) * 100)} %`;
  * in stevila. Vescina mozganov ne gre v kontekst (vpliva samo na vrstni red mozganov). null = ni kaj povedati.
  */
 export function besediloVescine(v: Vescina, register: ReadonlySet<string>, zahtevaPotrditev: ReadonlySet<string>): string | null {
+  // splosna lekcija: samo stavek iz kataloga (preoblikovan za vse vrste) in varovalo; podtaknjena koda ali drug tip = nic
+  if (v.vrsta === "opozorilo") return v.tip === TIP_SPLOSNO && jeKodaOpozorila(v.opozorilo) ? `${OPOZORILA[v.opozorilo].replace("Pri tej vrsti nalog", "Pri vec vrstah nalog")} ${VAROVALO_BESEDILA}` : null;
   // slepi pregled 57 #3: tudi ob uporabi samo bralna orodja iz registra (podtaknjena »sprejeta« veriga z orodjem s potrditvijo ne gre v kontekst)
   if (v.vrsta !== "veriga" || !v.veriga?.length || !v.veriga.every((x) => /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(x) && register.has(x) && !zahtevaPotrditev.has(x))) return null;
   const [prvo, ...ostala] = v.veriga;

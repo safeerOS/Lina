@@ -18,7 +18,7 @@
  */
 import { cpus, loadavg } from "node:os";
 import type { UcenjeVmesnik } from "./orkestrator-ucenje.ts";
-import { besediloVescine, jeKodaOpozorila, krakNaloge, posodobiVescine, statistike, type RazlicicaVescine, type Statistike, type Vescina } from "./izkusnje-analiza.ts";
+import { besediloVescine, jeKodaOpozorila, krakNaloge, posodobiVescine, statistike, TIP_SPLOSNO, type RazlicicaVescine, type Statistike, type Vescina } from "./izkusnje-analiza.ts";
 import { kalibriraj, krakRazlicice, povrniRazlicico, preveriRazlicico, predlogiSkilovLastnika, trenutnaRazlicica, vplivNaUporabnika, type PredlogSkilaLastnika, type VplivNaUporabnika } from "./kalibracija-skilov.ts";
 import { naucIinPrimerjaj, type LokalniModel, DIM } from "./izkusnje-model.ts";
 import { dodajIzkusnjo, dodajUporabe, generacijaIzkusenj, preberiIzkusnje, preberiUporabe, pozabiIzkusnje, type Krak, type UporabaSkila, type ZapisIzkusnje } from "./izkusnje-zapis.server.ts";
@@ -72,7 +72,9 @@ function veljavnaVescina(x: unknown): Vescina | null {
   if (!x || typeof x !== "object") return null;
   const v = x as Record<string, unknown>;
   if (typeof v.id !== "string" || !ID.test(v.id) || typeof v.tip !== "string" || !TIP.test(v.tip)) return null;
-  if (v.vrsta !== "veriga" && v.vrsta !== "mozgani") return null;
+  if (v.vrsta !== "veriga" && v.vrsta !== "mozgani" && v.vrsta !== "opozorilo") return null;
+  // splosna lekcija: samo tip TIP_SPLOSNO in koda iz kataloga, brez verige in mozganov
+  if (v.vrsta === "opozorilo" && (v.tip !== TIP_SPLOSNO || !jeKodaOpozorila(v.opozorilo) || v.veriga !== undefined || v.mozgani !== undefined)) return null;
   if (!["preizkus", "sprejeta", "zavrnjena", "izbrisana"].includes(v.stanje as string)) return null;
   const d = v.odkritje as Record<string, unknown> | undefined;
   // uspehov <= n (podtaknjena datoteka ne sme kazati 5000 % - slepi pregled 57 #3)
@@ -85,7 +87,7 @@ function veljavnaVescina(x: unknown): Vescina | null {
   if (ab !== undefined && !(ab && nn(ab.z) && nn(ab.zUspehov) && nn(ab.brez) && nn(ab.brezUspehov) && (ab.zUspehov as number) <= (ab.z as number) && (ab.brezUspehov as number) <= (ab.brez as number))) return null;
   // NALOGA-65: polja kalibracije (vescina iz naloge 57 jih nima in ostane veljavna); neveljavno polje = cela vescina zavrnjena
   if (v.razlicica !== undefined && (!nn(v.razlicica, 1e6) || (v.razlicica as number) < 1)) return null;
-  if (v.opozorilo !== undefined && (v.vrsta !== "veriga" || !jeKodaOpozorila(v.opozorilo))) return null;
+  if (v.opozorilo !== undefined && (v.vrsta === "mozgani" || !jeKodaOpozorila(v.opozorilo))) return null;
   const zakaj = v.zakaj === undefined ? undefined : veljavenZakaj(v.zakaj);
   if (zakaj === null) return null;
   const poskus = v.poskus === undefined ? undefined : veljavnaRazlicica(v.poskus);
@@ -99,7 +101,7 @@ function veljavnaVescina(x: unknown): Vescina | null {
   return {
     id: v.id, vrsta: v.vrsta, tip: v.tip, stanje: v.stanje as Vescina["stanje"], ustvarjena: v.ustvarjena as number,
     odkritje: { n: d.n as number, uspehov: d.uspehov as number, nPrimerjava: d.nPrimerjava as number, uspehovPrimerjava: d.uspehovPrimerjava as number },
-    ...(v.vrsta === "veriga" ? { veriga: [...(veriga as string[])] } : { mozgani: v.mozgani as string }),
+    ...(v.vrsta === "veriga" ? { veriga: [...(veriga as string[])] } : v.vrsta === "mozgani" ? { mozgani: v.mozgani as string } : {}),
     ...(ab ? { ab: { z: ab.z as number, zUspehov: ab.zUspehov as number, brez: ab.brez as number, brezUspehov: ab.brezUspehov as number } } : {}),
     ...(v.odlocena !== undefined ? { odlocena: v.odlocena as number } : {}),
     ...(v.izklop === true ? { izklop: true as const } : {}),
@@ -212,7 +214,8 @@ function kandidatZaZapis(n: NacrtNaloge | undefined): { kandidat: string; krak: 
 export function nacrtVescin(s: Stanje, naloga: string, tip: string, orodja?: OrodjaZaUcenje): NacrtVescin {
   if (!s.vklopljen) return { uporabljene: [], kandidat: "", krak: "" };
   const t = normirajTip(tip);
-  const zive = s.vescine.filter((v) => v.tip === t && !v.izklop);
+  // splosne lekcije (vrsta opozorilo, TIP_SPLOSNO) veljajo za vse vrste nalog
+  const zive = s.vescine.filter((v) => (v.tip === t || (v.vrsta === "opozorilo" && v.tip === TIP_SPLOSNO)) && !v.izklop);
   // NALOGA-65: sprejeta vescina s poskusom razlicice dobi krak iz id naloge; v kraku »nova« velja vsebina poskusa
   const kraki: Record<string, "stara" | "nova"> = {};
   const sprejete = zive.filter((v) => v.stanje === "sprejeta").map((v) => {
@@ -425,7 +428,7 @@ export async function izbrisiVescino(id: string, dir?: string): Promise<PregledU
   if (!ID.test(id)) throw new Error("Neznana vescina.");
   await spremeni(dir, (s) => ({
     ...s,
-    vescine: s.vescine.map((v) => (v.id !== id ? v : { id: v.id, vrsta: v.vrsta, tip: v.tip, ...(v.vrsta === "veriga" ? { veriga: v.veriga } : { mozgani: v.mozgani }), stanje: "izbrisana" as const, odkritje: { n: 0, uspehov: 0, nPrimerjava: 0, uspehovPrimerjava: 0 }, ustvarjena: v.ustvarjena, odlocena: Date.now() })),
+    vescine: s.vescine.map((v) => (v.id !== id ? v : { id: v.id, vrsta: v.vrsta, tip: v.tip, ...(v.vrsta === "veriga" ? { veriga: v.veriga } : v.vrsta === "mozgani" ? { mozgani: v.mozgani } : { opozorilo: v.opozorilo }), stanje: "izbrisana" as const, odkritje: { n: 0, uspehov: 0, nPrimerjava: 0, uspehovPrimerjava: 0 }, ustvarjena: v.ustvarjena, odlocena: Date.now() })),
   }));
   return pregledUcenja(dir);
 }

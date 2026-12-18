@@ -105,7 +105,12 @@ export function UcenjeIzkusenjKartica() {
       ) : (
         <ul className="flex flex-col gap-2">
           {stanje.vescine.map((v) => {
-            const opis = v.vrsta === "veriga" ? vstavi("izVeriga", { tip: v.tip, veriga: (v.veriga ?? []).join(" → ") }) : vstavi("izMozgani", { tip: v.tip, mozgani: v.mozgani ?? "" });
+            const opis =
+              v.vrsta === "veriga"
+                ? vstavi("izVeriga", { tip: v.tip, veriga: (v.veriga ?? []).join(" → ") })
+                : v.vrsta === "opozorilo"
+                  ? vstavi("izSplosno", { opozorilo: opozoriloBesedilo(v.opozorilo) ?? "" })
+                  : vstavi("izMozgani", { tip: v.tip, mozgani: v.mozgani ?? "" });
             return (
             <li key={v.id} className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] p-2.5 text-xs">
               <p className="font-medium">{opis}</p>
