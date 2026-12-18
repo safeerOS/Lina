@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { sporociloStreznika, t } from "@/lib/lina/besedila.ts";
+import { stanjePoZagonu } from "./posodobitev-po-zagonu.ts";
 import { imenikIzbrisiFn, imenikSeznamFn, imenikShraniFn, obvestiloPosodobitveFn, posodobiLinoFn, stanjePosodobitveFn } from "@/lib/lina/functions.ts";
 import { t2 } from "./besedila.ts";
 import { kliciZaPrikaz, normalizirajTelefon, steviloNovih, type StikImenik } from "@/lib/lina/imenik.ts";
@@ -266,7 +267,9 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
   const [zdaj, setZdaj] = useState<Date | null>(null);
   const [ogled, setOgled] = useState<string | null>(null);
   const [lokalnaPosodobitev, setLokalnaPosodobitev] = useState<{ razlicica: string; opombe: string } | null>(null);
-  const [stanjeZagona, setStanjeZagona] = useState<"" | "delam" | "zacela" | "napaka">("");
+  const [stanjeZagona, setStanjeZagona] = useState<"" | "delam" | "zacela" | "napaka" | "namescena">("");
+  const [zacetekZagona, setZacetekZagona] = useState(0);
+  const [ciljZagona, setCiljZagona] = useState<string | null>(null);
 
   useEffect(() => {
     let ziv = true;
@@ -310,7 +313,9 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
   const novaRazlicica = aktivnaPosodobitev?.razlicica ?? null;
 
   const zazeniPosodobitev = () => {
-    if (stanjeZagona === "delam" || stanjeZagona === "zacela") return;
+    if (stanjeZagona === "delam" || stanjeZagona === "zacela" || stanjeZagona === "namescena") return;
+    setZacetekZagona(Date.now());
+    setCiljZagona(novaRazlicica);
     setStanjeZagona("delam");
     posodobiLinoFn()
       .then((izid) => {
@@ -320,6 +325,26 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
         setStanjeZagona("napaka");
       });
   };
+
+  // Po zagonu oblacek ne sme ostati pri »zagnana«: streznik (dpkg-query) pove, ali je nova razlicica ze namescena.
+  useEffect(() => {
+    if (stanjeZagona !== "zacela" || !ciljZagona) return;
+    let ziv = true;
+    const preveri = () => {
+      void stanjePosodobitveFn()
+        .then((s) => {
+          if (!ziv) return;
+          const n = stanjePoZagonu(s, ciljZagona, zacetekZagona);
+          if (n !== "zacela") setStanjeZagona(n);
+        })
+        .catch(() => undefined);
+    };
+    const c = setInterval(preveri, 5_000);
+    return () => {
+      ziv = false;
+      clearInterval(c);
+    };
+  }, [stanjeZagona, ciljZagona, zacetekZagona]);
 
   useEffect(() => {
     setZdaj(new Date());
@@ -348,8 +373,8 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
                   zazeniPosodobitev();
                 }
               }}
-              title={t2("posGovorPoziv")}
-              aria-label={t2("posGovorNaslov").replace("{r}", () => novaRazlicica)}
+              title={stanjeZagona === "" ? t2("posGovorPoziv") : undefined}
+              aria-disabled={stanjeZagona === "delam" || stanjeZagona === "zacela" || stanjeZagona === "namescena" ? true : undefined}
             >
               <div className="flex items-center gap-2 mb-1.5">
                 <span className="flex h-2.5 w-2.5 relative">
@@ -357,14 +382,16 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
                   <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
                 </span>
                 <span className="lina-posodobitev-znacka">
-                  {stanjeZagona === "delam" ? t2("posZnackaDelam") : stanjeZagona === "zacela" ? t2("posZnackaZagnano") : stanjeZagona === "napaka" ? t2("splNapaka") : t2("posZnackaNova")}
+                  {stanjeZagona === "delam" ? t2("posZnackaDelam") : stanjeZagona === "zacela" ? t2("posZnackaZagnano") : stanjeZagona === "namescena" ? t2("posZnackaNamescena") : stanjeZagona === "napaka" ? t2("splNapaka") : t2("posZnackaNova")}
                 </span>
               </div>
-              <h2>
+              <h2 aria-live="polite">
                 {stanjeZagona === "delam"
                   ? t2("posGovorZacenjam")
                   : stanjeZagona === "zacela"
                   ? t2("posGovorZacela")
+                  : stanjeZagona === "namescena"
+                  ? t2("posGovorNamescena").replace("{r}", () => ciljZagona ?? novaRazlicica)
                   : stanjeZagona === "napaka"
                   ? t2("posGovorNapaka")
                   : t2("posGovorNaslov").replace("{r}", () => novaRazlicica)}
