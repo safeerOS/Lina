@@ -21,8 +21,9 @@ export async function kopirajBesedilo(besedilo: string): Promise<boolean> {
 
   // 2. Univerzalni rezervni mehanizem za Electron / DOM
   if (typeof document !== "undefined") {
+    let textarea: HTMLTextAreaElement | null = null;
     try {
-      const textarea = document.createElement("textarea");
+      textarea = document.createElement("textarea");
       textarea.value = besedilo;
       textarea.style.position = "fixed";
       textarea.style.left = "-9999px";
@@ -33,11 +34,14 @@ export async function kopirajBesedilo(besedilo: string): Promise<boolean> {
       textarea.focus();
       textarea.select();
       textarea.setSelectionRange(0, besedilo.length);
-      const uspeh = document.execCommand("copy");
-      document.body.removeChild(textarea);
-      return uspeh;
+      return document.execCommand("copy");
     } catch {
       return false;
+    } finally {
+      // besedilo ne sme ostati v skritem polju, tudi ko execCommand vrze napako
+      if (textarea) {
+        try { document.body.removeChild(textarea); } catch { /* polje ni bilo dodano (appendChild je padel) */ }
+      }
     }
   }
 

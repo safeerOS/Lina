@@ -48,21 +48,24 @@ async function preberiVrsto(root: string): Promise<SporociloAsistenta[]> {
 export async function novPogovor(token: string | null, dir?: string): Promise<{ id: string | null }> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
-  return vVrstiPogovora(root, async () => {
-    const sporocila = await preberiVrsto(root);
-    if (sporocila.length === 0) return { id: null };
-    const id = randomBytes(8).toString("hex");
-    const povzetek = await readJsonFile<NonNullable<ArhivPogovora["povzetek"]>>(root, POVZETEK).catch(() => null);
-    const vnos: ArhivPogovora = {
-      id, naslov: naslovPogovora(sporocila), zacetek: sporocila[0].cas, konec: sporocila.at(-1)!.cas, sporocila,
-      ...(povzetek ? { povzetek } : {}),
-    };
-    await writeJson(root, datoteka(id), vnos);
-    await writeJson(root, MEJA_POGOVORA, { cas: sporocila.reduce((m, x) => (x.cas > m ? x.cas : m), sporocila[0].cas) });
-    await writeJson(root, "asistent.json", []);
-    await rm(path.join(root, POVZETEK), { force: true }); // povzetek je izpeljan iz starega pogovora; kopija je v arhivu
-    return { id };
-  });
+  return vVrstiPogovora(root, () => arhivirajTrenutni(root));
+}
+
+/** Telo »Nov pogovor« brez vrste: klice se samo znotraj vVrstiPogovora (vrsta ni ponovno vstopna). */
+async function arhivirajTrenutni(root: string): Promise<{ id: string | null }> {
+  const sporocila = await preberiVrsto(root);
+  if (sporocila.length === 0) return { id: null };
+  const id = randomBytes(8).toString("hex");
+  const povzetek = await readJsonFile<NonNullable<ArhivPogovora["povzetek"]>>(root, POVZETEK).catch(() => null);
+  const vnos: ArhivPogovora = {
+    id, naslov: naslovPogovora(sporocila), zacetek: sporocila[0].cas, konec: sporocila.at(-1)!.cas, sporocila,
+    ...(povzetek ? { povzetek } : {}),
+  };
+  await writeJson(root, datoteka(id), vnos);
+  await writeJson(root, MEJA_POGOVORA, { cas: sporocila.reduce((m, x) => (x.cas > m ? x.cas : m), sporocila[0].cas) });
+  await writeJson(root, "asistent.json", []);
+  await rm(path.join(root, POVZETEK), { force: true }); // povzetek je izpeljan iz starega pogovora; kopija je v arhivu
+  return { id };
 }
 
 async function vsiArhivi(root: string): Promise<ArhivPogovora[]> {
@@ -129,10 +132,11 @@ export async function nadaljujArhiviranPogovor(token: string | null, id: unknown
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   if (!jeId(id)) return { ok: false, zgodovina: [] };
-  const izbran = await readJsonFile<ArhivPogovora>(root, datoteka(id)).catch(() => null);
-  if (!izbran || !Array.isArray(izbran.sporocila)) return { ok: false, zgodovina: [] };
-  await novPogovor(token, dir); // trenutni gre v arhiv (prazen se ne arhivira)
+  // arhiviranje trenutnega in vrnitev izbranega v ISTI vrsti: vmesno sporocilo se ne prepise
   return vVrstiPogovora(root, async () => {
+    const izbran = await readJsonFile<ArhivPogovora>(root, datoteka(id)).catch(() => null);
+    if (!izbran || !Array.isArray(izbran.sporocila)) return { ok: false, zgodovina: [] };
+    await arhivirajTrenutni(root); // trenutni gre v arhiv (prazen se ne arhivira)
     await writeJson(root, "asistent.json", izbran.sporocila);
     if (izbran.povzetek) await writeJson(root, POVZETEK, izbran.povzetek);
     await rm(path.join(root, datoteka(id)), { force: true });

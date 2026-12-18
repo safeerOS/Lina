@@ -38,6 +38,8 @@ import {
   stanjeLokalnih,
   ustaviLokalne,
   zagotoviLokalne,
+  obnoviPrekinjenoZamenjavo,
+  zamenjajMapo,
   type Odvisnosti,
 } from "./lokalni-mozgani.server.ts";
 import { lastniOdgovor } from "./lastni-streznik.ts";
@@ -373,6 +375,45 @@ describe("pozabi potrjeno napravo", () => {
       assert.equal((await pogovorBrain(dir))?.provider === "custom", false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("Pregled 0250 N4: zamenjava izvajalnika", () => {
+  it("zamenjava pade: prejsnji izvajalnik ostane; uspeh: nov izvajalnik na mestu", async () => {
+    const d = mkdtempSync(path.join(tmpdir(), "lina-n4-"));
+    try {
+      const koncna = path.join(d, "izvajalnik");
+      const nova = path.join(d, "nova");
+      mkdirSync(koncna);
+      writeFileSync(path.join(koncna, "llama-server"), "staro");
+      mkdirSync(nova);
+      writeFileSync(path.join(nova, "llama-server"), "novo");
+      const pade = async () => { throw new Error("zamenjava ni uspela"); };
+      await assert.rejects(zamenjajMapo(nova, koncna, path.join(d, "staro"), { preimenuj: pade }), /ni uspela/);
+      assert.equal(readFileSync(path.join(koncna, "llama-server"), "utf8"), "staro");
+      await zamenjajMapo(nova, koncna, path.join(d, "staro2"));
+      assert.equal(readFileSync(path.join(koncna, "llama-server"), "utf8"), "novo");
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  it("sesutje med zamenjavo: ob naslednjem zagonu se stari izvajalnik vrne iz namestitev-*/staro", async () => {
+    const d = mkdtempSync(path.join(tmpdir(), "lina-n4b-"));
+    try {
+      mkdirSync(path.join(d, "namestitev-abcd", "staro"), { recursive: true });
+      writeFileSync(path.join(d, "namestitev-abcd", "staro", "llama-server"), "staro");
+      await obnoviPrekinjenoZamenjavo(d);
+      assert.equal(readFileSync(path.join(d, "izvajalnik", "llama-server"), "utf8"), "staro");
+      assert.equal(existsSync(path.join(d, "namestitev-abcd")), false);
+      // izvajalnik obstaja: ostanek se samo pobrise, izvajalnik ostane
+      mkdirSync(path.join(d, "namestitev-ef01", "staro"), { recursive: true });
+      await obnoviPrekinjenoZamenjavo(d);
+      assert.equal(readFileSync(path.join(d, "izvajalnik", "llama-server"), "utf8"), "staro");
+      assert.equal(existsSync(path.join(d, "namestitev-ef01")), false);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
     }
   });
 });

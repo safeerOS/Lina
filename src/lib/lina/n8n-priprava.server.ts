@@ -196,16 +196,21 @@ export function pripraviRacunN8n(dir?: string, odv: OdvisnostiPripraveN8n = {}):
     if (potrebujeSetup) {
       const email = shranjen?.email || PRIVZETI_EMAIL;
       const password = mocanoGeslo();
+      // Geslo se shrani PRED ustvarjanjem lastnika v n8n: ce zapis pade, lastnika se ni in geslo ni izgubljeno
+      const prejsnji = shranjen;
+      shranjen = { v: 1, email, geslo: await sifrirajSkrivnost(password, root, AAD_GESLO) };
+      await zapisiRacun(root, shranjen);
       const setup = await httpJson(fetchFn, `${naslov}/rest/owner/setup`, {
         method: "POST",
         headers: { "content-type": "application/json", accept: "application/json" },
         body: JSON.stringify({ email, firstName: "Lina", lastName: "Lastnik", password }),
       });
       if (!setup) return { ok: false, zePripravljen: false, razlog: "ni-povezave" };
-      if (!setup.ok) return { ok: false, zePripravljen: false, razlog: "ni-kljuca" };
-      const sifGeslo = await sifrirajSkrivnost(password, root, AAD_GESLO);
-      shranjen = { v: 1, email, geslo: sifGeslo };
-      await zapisiRacun(root, shranjen);
+      if (!setup.ok) {
+        // n8n gesla ni sprejel: na disku ostane prejsnji zapis (ali samo e-naslov), ne geslo, ki ga n8n ne pozna
+        await zapisiRacun(root, prejsnji ?? { v: 1, email });
+        return { ok: false, zePripravljen: false, razlog: "ni-kljuca" };
+      }
       cookie = izluciPiskotek(setup.res) ?? (await prijavaN8n(fetchFn, naslov, email, password));
     } else {
       const geslo = shranjen?.geslo ? await odsifrirajSkrivnost(shranjen.geslo, root, AAD_GESLO) : null;
