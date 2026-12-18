@@ -355,7 +355,8 @@ describe("SIP-1 integracija na 127.0.0.1", () => {
     expect(zvocni.length).toBeGreaterThanOrEqual(10);
     expect(zvocni.every((p) => p.koristno.length === 160)).toBe(true);
     expect(new Set(rtpPaketi.map((p) => p.ssrc)).size).toBe(1);
-    const vsi = [...rtpPaketi].sort((a, b) => a.zaporedna - b.zaporedna);
+    // zaporedna stevilka se pri 65535 prelije (zacetna je nakljucna): razvrsti po odmiku od prvega paketa, ne po vrednosti
+    const vsi = [...rtpPaketi].sort((a, b) => ((a.zaporedna - rtpPaketi[0]!.zaporedna) & 0xffff) - ((b.zaporedna - rtpPaketi[0]!.zaporedna) & 0xffff));
     for (let i = 1; i < vsi.length; i++) expect(((vsi[i] as RtpPaket).zaporedna - (vsi[i - 1] as RtpPaket).zaporedna) & 0xffff).toBe(1);
     const glasni = zvocni.filter((p) => Math.max(...Array.from(p.koristno, (b) => Math.abs(alawVLinear(b)))) > 4000);
     expect(glasni.length).toBeGreaterThanOrEqual(8);
