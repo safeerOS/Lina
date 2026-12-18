@@ -121,8 +121,17 @@ export function idVescine(vrsta: Vescina["vrsta"], tip: string, kaj: string): st
   return `k-${(h & 0xffffffffffffn).toString(16).padStart(12, "0")}`;
 }
 
-/** Izhodiscne naloge: brez vescine (krak prazno; krak »brez« ima lahko sprejete vescine - slepi pregled 57 #7) in ne okuzene. */
-export const jeIzhodisce = (z: ZapisIzkusnje) => z.okuzeno === 0 && z.krak === "";
+/**
+ * Ustavitve, ki niso posledica vescine ali mozganov: nadgradnja Line, lastnikovo stikalo, dnevna meja porabe (velja za ves dan, zadene
+ * nalogo, ki tece ob tisti uri). Taka naloga nima izida (Harness², google-research/harness2 Apache-2.0, judge.py: »a failure is None,
+ * never a zero«; samo zamisel) in ne steje v A/B, izhodisce ali lokalni model. »varnost« in »rok-pomocnika« stejeta: lahko ju povzroci
+ * izbrana veriga ali mozgani. Kalibracija ima sirsi seznam za uporabe skilov (NI_KRIVDA_VESCINE v kalibracija-skilov.ts).
+ */
+export const ZUNANJE_USTAVITVE: ReadonlySet<string> = new Set(["nadgradnja", "izklopljeno", "dnevna-meja"]);
+/** Zapis steje v merjenje: ni okuzen in ga ni ustavil zunanji razlog. */
+export const stejeVAB = (z: ZapisIzkusnje) => z.okuzeno === 0 && !ZUNANJE_USTAVITVE.has(z.razlog);
+/** Izhodiscne naloge: brez vescine (krak prazno; krak »brez« ima lahko sprejete vescine - slepi pregled 57 #7), stejejo v merjenje. */
+export const jeIzhodisce = (z: ZapisIzkusnje) => stejeVAB(z) && z.krak === "";
 const uspeh = (z: ZapisIzkusnje) => z.izid === "uspeh";
 const zacetek = (v: readonly string[]) => v.slice(0, 3).join(">");
 
@@ -239,9 +248,9 @@ export function odlociAB(zU: number, z: number, bU: number, b: number): Odlocite
   return { odlocitev: delez(zU, z) - delez(bU, b) >= AB_RAZLIKA && zStat >= Z_AB ? "sprejmi" : "zavrzi", ...r };
 }
 
-/** Merilo sprejema (v kodi): na NOVIH nalogah z oznako kandidata; okuzene izpuscene. */
+/** Merilo sprejema (v kodi): na NOVIH nalogah z oznako kandidata; okuzene in zunanje ustavljene izpuscene. */
 export function ocenaAB(zapisi: readonly ZapisIzkusnje[], id: string): OdlocitevAB {
-  const t = zapisi.filter((z) => z.kandidat === id && z.okuzeno === 0);
+  const t = zapisi.filter((z) => z.kandidat === id && stejeVAB(z));
   const zK = t.filter((z) => z.krak === "z"), bK = t.filter((z) => z.krak === "brez");
   return odlociAB(zK.filter(uspeh).length, zK.length, bK.filter(uspeh).length, bK.length);
 }
