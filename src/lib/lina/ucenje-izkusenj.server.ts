@@ -266,19 +266,45 @@ export function nacrtujAnalizo(dir: string | undefined, orodja: OrodjaZaUcenje, 
   casovnik.unref?.();
 }
 
-/** Ena analiza: A/B odlocitve, novi kandidati, lokalni model. Bere najvec 5000 zadnjih zapisov (meja pomnilnika). */
-export async function analiziraj(dir: string | undefined, orodja: OrodjaZaUcenje, zdaj = Date.now()): Promise<Stanje> {
-  if (!(await jeUcenjeIzkusenjVklopljeno(dir))) return preberiStanje(dir);
+/** Vhod analize: zapisi, uporabe in lokalni model (bere najvec 5000 zadnjih zapisov - meja pomnilnika). */
+async function vhodAnalize(dir: string | undefined, zdaj: number) {
   const { zapisi } = await preberiIzkusnje({ dir, najvec: 5000 });
   const { uporabe } = await preberiUporabe({ dir, najvec: 5000, vir: "orkestrator" }).catch(() => ({ uporabe: [] as UporabaSkila[] }));
   // ucenje modela je sinhrono: najvec NAJVEC_ZA_UCENJE zapisov in 100 epoh (~10 M operacij); pred tem en obrat zanke dogodkov
   await new Promise((r) => setImmediate(r));
-  const model = naucIinPrimerjaj(zapisi, zdaj);
-  return spremeni(dir, (s) => {
-    if (!s.vklopljen) return null;
-    const vescine = posodobiVescine(s.vescine, zapisi, { ...orodja, zdaj });
-    return { ...s, vescine: s.kalibracija === false ? vescine : kalibriraj(vescine, uporabe, { ...orodja, zdaj }), model: model ?? s.model };
+  return { zapisi, uporabe, model: naucIinPrimerjaj(zapisi, zdaj) };
+}
+/** En korak analize kot cista funkcija stanja (skupna analiziraj in predogledAnalize); null = ucenje izklopljeno, nic se ne spremeni. */
+function korakAnalize(s: Stanje, v: Awaited<ReturnType<typeof vhodAnalize>>, orodja: OrodjaZaUcenje, zdaj: number): Stanje | null {
+  if (!s.vklopljen) return null;
+  const vescine = posodobiVescine(s.vescine, v.zapisi, { ...orodja, zdaj });
+  return { ...s, vescine: s.kalibracija === false ? vescine : kalibriraj(vescine, v.uporabe, { ...orodja, zdaj }), model: v.model ?? s.model };
+}
+
+/** Ena analiza: A/B odlocitve, novi kandidati, lokalni model. */
+export async function analiziraj(dir: string | undefined, orodja: OrodjaZaUcenje, zdaj = Date.now()): Promise<Stanje> {
+  if (!(await jeUcenjeIzkusenjVklopljeno(dir))) return preberiStanje(dir);
+  const v = await vhodAnalize(dir, zdaj);
+  return spremeni(dir, (s) => korakAnalize(s, v, orodja, zdaj));
+}
+
+/** Kaj bi analiza spremenila pri eni vescini (nova = je se ni bilo). */
+export type SpremembaAnalize = { id: string; tip: string; vrsta: Vescina["vrsta"]; prej: Vescina["stanje"] | null; potem: Vescina["stanje"]; razlicicaPrej: number; razlicicaPotem: number; poskus: boolean };
+/**
+ * Predogled analize (Harness², google-research/harness2 Apache-2.0, --dry-run; samo zamisel): isti korak kot analiziraj, a NIC ne zapise.
+ * Lastnik vidi, kaj bi se Lina naucila (novi kandidati, sprejete, zavrnjene, nove razlicice), preden se zgodi.
+ */
+export async function predogledAnalize(dir: string | undefined, orodja: OrodjaZaUcenje, zdaj = Date.now()): Promise<{ stanje: Stanje; spremembe: SpremembaAnalize[] }> {
+  const s = await preberiStanje(dir);
+  const n = korakAnalize(s, await vhodAnalize(dir, zdaj), orodja, zdaj) ?? s;
+  const prej = new Map(s.vescine.map((v) => [v.id, v]));
+  const spremembe = n.vescine.flatMap((v): SpremembaAnalize[] => {
+    const p = prej.get(v.id);
+    const r = (x: Vescina) => x.razlicica ?? 1;
+    if (p && p.stanje === v.stanje && r(p) === r(v) && !!p.poskus === !!v.poskus && p.poskus?.razlicica === v.poskus?.razlicica) return [];
+    return [{ id: v.id, tip: v.tip, vrsta: v.vrsta, prej: p?.stanje ?? null, potem: v.stanje, razlicicaPrej: p ? r(p) : 0, razlicicaPotem: r(v), poskus: !!v.poskus }];
   });
+  return { stanje: n, spremembe };
 }
 
 export type PodatkiNaloge = { naloga: string; tip: string; cilj: string; stopnja: ZapisIzkusnje["stopnja"]; mozgani: string; veriga: string[]; zetoni: number; cena: number; ms: number; okuzeno: boolean; znanje: boolean; /** NALOGA-65: koliko odlozenih korakov je lastnik zavrnil (popravek) */ zavrnjenih?: number };
