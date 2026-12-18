@@ -86,7 +86,8 @@ zapri_zagnane() {
     a=$(ukaz_procesa "$p")
     case "$a" in *--type=*|*index.mjs*) ;; *) kill -TERM "$p" 2>/dev/null ;; esac
   done
-  for i in $(seq 1 10); do pgrep -u "$(id -u)" -x lina-lupina >/dev/null || break; sleep 1; done
+  for i in $(seq 1 10); do pgrep -u "$(id -u)" -x lina-lupina >/dev/null || return 0; sleep 1; done
+  ! pgrep -u "$(id -u)" -x lina-lupina >/dev/null
 }
 # Cisto zaprtje (od 0.2.7). Ne pkill: ubil bi tudi procese Chromiuma in Lina bi se sesula.
 /opt/Lina/lina-lupina --koncaj >/dev/null 2>&1 < /dev/null 9>&-
@@ -97,7 +98,8 @@ zapri_zagnane
 /usr/bin/pkexec /usr/bin/dpkg -i "$DEB" >> "$DNEVNIK" 2>&1
 KODA=$?
 # Lina, odprta MED namestitvijo (z namizja; 18. 12. 2026), tece iz izbrisane stare datoteke in bi ostala namesto nove.
-zapri_zagnane
+# Ce se po TERM ne zapre, to zapisemo in povemo, da se ne ponovi tiho (seja Line, 18. 12. 2026).
+zapri_zagnane || sporoci "Stara Lina se ni zaprla. Zapri Lino in jo odpri znova."
 # Lina se odpre znova vedno, tudi ob preklicanem geslu.
 # 9>&-: nova Lina ne sme podedovati zaklepa, sicer bi naslednja posodobitev dobila »ze tece«.
 setsid /opt/Lina/lina-lupina >/dev/null 2>&1 < /dev/null 9>&- &

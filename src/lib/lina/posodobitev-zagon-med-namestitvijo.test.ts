@@ -38,6 +38,23 @@ describe("posodobitev: Lina, odprta med namestitvijo", () => {
     assert.deepEqual(r.stdout.trim().split("\n"), ["kill -TERM 11"]);
   });
 
+  it("zapri_zagnane vrne neuspeh, ce Lina po TERM in cakanju se tece", () => {
+    const bash = `
+      set -u
+      pgrep() { echo 11; }
+      kill() { :; }
+      sleep() { :; }
+      ukaz_procesa() { echo "/opt/Lina/lina-lupina "; }
+      ${funkcija("zapri_zagnane")}
+      if zapri_zagnane; then echo zaprta; else echo tece; fi`;
+    const r = spawnSync("bash", ["-c", bash], { env: { PATH: "/usr/bin:/bin" }, encoding: "utf8" });
+    assert.equal(r.stdout.trim(), "tece", r.stderr);
+  });
+
+  it("po dpkg neuspelo zapiranje zapise in sporoci (ne tiho)", () => {
+    assert.match(SKRIPTA, /^zapri_zagnane \|\| sporoci "Stara Lina se ni zaprla\. Zapri Lino in jo odpri znova\."$/m);
+  });
+
   it("po dpkg in pred ponovnim zagonom skripta zapre Lino, ki se je odprla med namestitvijo", () => {
     const dpkg = SKRIPTA.lastIndexOf('/usr/bin/pkexec /usr/bin/dpkg -i "$DEB" >> "$DNEVNIK" 2>&1\n');
     const zagon = SKRIPTA.indexOf("setsid /opt/Lina/lina-lupina");
