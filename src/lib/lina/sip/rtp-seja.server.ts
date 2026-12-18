@@ -270,8 +270,10 @@ export class RtpSeja extends EventEmitter {
   private posljiPaket(tip: number, zig: number, oznaka: boolean, koristno: Uint8Array): void {
     const paket = sestaviRtp({ oznaka, tip, zaporedna: this.zaporedna, casovniZig: zig, ssrc: this.ssrc, koristno });
     this.zaporedna = (this.zaporedna + 1) & 0xffff;
-    this.statistika.poslano++;
-    this.socket.send(paket, this.m.oddaljeno.vrata, this.m.oddaljeno.naslov, () => undefined);
+    // steje samo paket, ki ga je sistem res sprejel v oddajo
+    this.socket.send(paket, this.m.oddaljeno.vrata, this.m.oddaljeno.naslov, (napaka) => {
+      if (!napaka) this.statistika.poslano++;
+    });
   }
 
   /** Vzame točno n vzorcev iz vrste ali nič, če jih ni dovolj. */

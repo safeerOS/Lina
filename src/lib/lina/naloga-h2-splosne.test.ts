@@ -14,7 +14,7 @@ const O = { register: REG, zahtevaPotrditev: new Set<string>(), zdaj: 7 };
 const sprejeta = (tip: string, p: Partial<Vescina> = {}): Vescina => ({
   id: idVescine("veriga", tip, "isci>beri"), vrsta: "veriga", tip, veriga: ["isci", "beri"], stanje: "sprejeta", ustvarjena: 1,
   odkritje: { n: 20, uspehov: 18, nPrimerjava: 20, uspehovPrimerjava: 6 }, razlicica: 2, opozorilo: "koraki",
-  abRazlicice: { stara: 20, staraUspehov: 10, nova: 20, novaUspehov: 17 }, ...p,
+  abRazlicice: { stara: 20, staraUspehov: 10, nova: 20, novaUspehov: 17 }, zakaj: { sprememba: "opozorilo", razlog: "koraki", n: 10, neuspehov: 5 }, ...p,
 });
 const ID_SPLOSNE = idVescine("opozorilo", TIP_SPLOSNO, "koraki");
 
@@ -34,6 +34,8 @@ test("brez kandidata: ena vrsta, izklopljena, v preizkusu, brez A/B razlicice, a
   assert.deepEqual(kandidatiSplosnih([sprejeta("programiranje"), brezAB], [], 7), []);
   assert.deepEqual(kandidatiSplosnih([sprejeta("programiranje"), sprejeta("pisanje")], [{ id: ID_SPLOSNE }], 7), []);
   assert.deepEqual(kandidatiSplosnih([sprejeta("programiranje"), sprejeta("pisanje", { opozorilo: "cas" })], [], 7), []);
+  // D6 (0.2.50): sprejeta razlicica je skrajsanje (A/B meri skrajsanje, ne opozorila) - ne steje
+  assert.deepEqual(kandidatiSplosnih([sprejeta("programiranje"), sprejeta("pisanje", { zakaj: { sprememba: "skrajsaj", razlog: "koraki", n: 10, neuspehov: 5 } })], [], 7), []);
 });
 
 test("posodobiVescine doda splosnega kandidata samo enkrat in samo v preizkusu", () => {

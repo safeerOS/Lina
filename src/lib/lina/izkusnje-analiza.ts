@@ -150,9 +150,9 @@ export type Statistike = {
   znanje: Array<{ tip: string; z: number; zUspehov: number; brez: number; brezUspehov: number }>;
 };
 
-/** Statistike iz izkusenj (okuzene naloge izpuscene). */
+/** Statistike iz izkusenj (okuzene in zunanje ustavljene naloge izpuscene, kot pri merjenju A/B). */
 export function statistike(zapisi: readonly ZapisIzkusnje[]): Statistike {
-  const ciste = zapisi.filter((z) => z.okuzeno === 0);
+  const ciste = zapisi.filter(stejeVAB);
   const kombi = new Map<string, { tip: string; mozgani: string; orodje: string; n: number; uspehov: number }>();
   const ver = new Map<string, { tip: string; veriga: string; n: number; uspehov: number }>();
   const vzroki = new Map<string, number>();
@@ -277,7 +277,8 @@ export function posodobiVescine(
   const aktivnih = nove.filter((v) => v.stanje === "preizkus" || v.stanje === "sprejeta").length;
   // NALOGA-65 (slepi pregled 65 #6): po kalibraciji se vsebina vescine lahko razlikuje od id; znana je tudi trenutna vsebina
   const znane = [...nove, ...nove.filter((v) => v.vrsta === "veriga" && v.veriga?.length).map((v) => ({ id: idVescine("veriga", v.tip, v.veriga!.join(">")) }))];
-  return [...nove, ...[...najdiKandidate(zapisi, znane, o), ...kandidatiSplosnih(nove, znane, o.zdaj)].slice(0, Math.max(0, NAJVEC_VESCIN - aktivnih))];
+  // splosni kandidati pred verigami: sicer bi prosto mesto vedno zasedla nova veriga in splosna lekcija ne bi nastala
+  return [...nove, ...[...kandidatiSplosnih(nove, znane, o.zdaj), ...najdiKandidate(zapisi, znane, o)].slice(0, Math.max(0, NAJVEC_VESCIN - aktivnih))];
 }
 
 /**
@@ -290,7 +291,8 @@ export function kandidatiSplosnih(vescine: readonly Vescina[], obstojece: readon
   const znani = new Set([...obstojece, ...vescine].map((v) => v.id));
   const poKodi = new Map<KodaOpozorila, Vescina[]>();
   for (const v of vescine) {
-    if (v.vrsta !== "veriga" || v.stanje !== "sprejeta" || v.izklop || v.tip === TIP_SPLOSNO || !jeKodaOpozorila(v.opozorilo) || !v.abRazlicice) continue;
+    // samo verige, katerih sprejeta razlicica je opozorilo (A/B skrajsanja ne meri opozorila)
+    if (v.vrsta !== "veriga" || v.stanje !== "sprejeta" || v.izklop || v.tip === TIP_SPLOSNO || !jeKodaOpozorila(v.opozorilo) || !v.abRazlicice || v.zakaj?.sprememba !== "opozorilo") continue;
     poKodi.set(v.opozorilo, [...(poKodi.get(v.opozorilo) ?? []), v]);
   }
   const izhod: Vescina[] = [];

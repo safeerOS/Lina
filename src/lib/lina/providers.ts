@@ -359,6 +359,9 @@ export function razlogVzroka(provider: BrainProvider, vzrok: VzrokNapake): strin
   if (vzrok === "omejitev") return `${ime}: dosežena omejitev zahtevkov, poskusite čez trenutek.`;
   if (vzrok === "prijava") return `${ime}: prijava v Google ni veljavna; v Nastavitvah → Možgani kliknite »Prijava z Google«.`;
   if (vzrok === "vhod") return `${ime}: ponudnik je zavrnil vhod kot prevelik (ERR_INPUT_LIMIT).`;
+  if (vzrok === "meja-porabe") return `${ime}: dosežena je dnevna meja porabe plačljivih modelov.`;
+  if (vzrok === "nepodprto") return `${ime}: izbrani model ne podpira te zahteve (parametra ali orodij); poskusite drug model.`;
+  if (vzrok === "zasebno-vprasaj") return `${ime}: za pošiljanje prebranih podatkov ponudniku v oblaku je potrebna vaša privolitev.`;
   return `${ime}: izbrani model ni na voljo; ob shranjevanju ključa Lina sama izbere delujočega.`;
 }
 
@@ -1706,7 +1709,8 @@ export function razberiOdgovorZOrodji(provider: BrainProvider, surovo: string): 
 
   // OpenAI-zdruzljivi: openai, grok, openrouter, omniroute, custom.
   if (jeJsonObjekt(json.error) && typeof json.error.message === "string" && json.error.message.trim()) {
-    return { ok: false, sporocilo: `Ponudnik: ${json.error.message.trim().slice(0, 200)}` };
+    // besedilo napake ponudnika lahko vsebuje del vhoda ali ime racuna: v odgovor gre stalno besedilo
+    return { ok: false, sporocilo: "Ponudnik je vrnil napako." };
   }
   const choices = Array.isArray(json.choices) ? json.choices : null;
   const izbira = choices && jeJsonObjekt(choices[0]) ? choices[0] : null;

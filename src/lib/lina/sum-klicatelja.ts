@@ -46,9 +46,10 @@ export function pozabiSumKlicev(): void {
   stanja.clear();
 }
 
-function pocisti(zdaj: number): void {
+function pocisti(zdaj: number, kljuc: string): void {
   for (const [k, s] of stanja) if (s.rok <= zdaj) stanja.delete(k);
-  if (stanja.size >= NAJVEC_KLICEV) stanja.clear();
+  // poln: odpade samo najstarejsi kljuc (vrstni red vstavljanja), ne vsi - sicer bi poplava izbrisala stanje sumljivih klicev
+  if (stanja.size >= NAJVEC_KLICEV && !stanja.has(kljuc)) stanja.delete(stanja.keys().next().value!);
 }
 
 /**
@@ -57,7 +58,7 @@ function pocisti(zdaj: number): void {
  */
 export function jeSumljivBot(kljucKlica: string, from: string | undefined | null, izrek: string, zdaj: number = Date.now()): boolean {
   if (!jeBrezStevilke(from)) return false;
-  pocisti(zdaj);
+  pocisti(zdaj, kljucKlica);
   const s = stanja.get(kljucKlica) ?? { tihi: 0, enaki: 0, zadnji: "", rok: zdaj + ROK_MS };
   const besedilo = brezSumnikov(izrek);
   s.tihi = besedilo ? 0 : s.tihi + 1;

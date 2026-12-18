@@ -116,7 +116,7 @@ export function UcenjeIzkusenjKartica() {
               <p className="font-medium">{opis}</p>
               <p className="text-[var(--color-moss)]">
                 {v.izklop ? t2("izIzklopljena") : t2(STANJE[v.stanje] ?? "izPreizkus")} ·{" "}
-                {vstavi("izOdkritje", { a: odst(v.odkritje.uspehov, v.odkritje.n), b: odst(v.odkritje.uspehovPrimerjava, v.odkritje.nPrimerjava) })}
+                {vstavi(v.vrsta === "opozorilo" ? "izSplosnoAB" : "izOdkritje", { a: odst(v.odkritje.uspehov, v.odkritje.n), b: odst(v.odkritje.uspehovPrimerjava, v.odkritje.nPrimerjava) })}
                 {v.ab ? ` · ${vstavi("izAB", { a: odst(v.ab.zUspehov, v.ab.z), b: odst(v.ab.brezUspehov, v.ab.brez) })}` : ""}
               </p>
               {v.vrsta === "veriga" ? (
