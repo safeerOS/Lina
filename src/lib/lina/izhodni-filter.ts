@@ -143,6 +143,17 @@ const KLJUC_PO_BESEDI =
 const GESLO_VZOREC =
   /(?<![A-Za-z0-9_])((?:geslo|password|passwd|pass|pwd)["']?[ \t]*[:=][ \t]*["']?)([^\s]+)/gi;
 
+/**
+ * Gesla v govoru: »geslo je X«, »password is X«. Samo geslo/password/passwd (ne pass/pwd: »this pass is slow«) in samo vrednost, ki je
+ * videti kot geslo (stevka ali znak, ki ni crka, vsaj 4 znaki) - »geslo je napacno« ostane.
+ */
+const GESLO_JE_VZOREC = /(?<![A-Za-z0-9_])((?:geslo|password|passwd)[ \t]+(?:je|is)[ \t]+["']?)([^\s]+)/gi;
+const jeVidetiGeslo = (v: string) => {
+  const j = v.replace(/[!?:]+$/, "");
+  // vezaj sam ne steje (»case-sensitive«), stevka ali drug znak da
+  return j.length >= 4 && (/\d/.test(j) || /[^\p{L}\p{N}_.-]/u.test(j));
+};
+
 const ZAKLJUCNI_ZNAKI_GESLA = /[,;.)}\]"']+$/;
 const ZE_OZNAKA = /^\[[A-Z0-9-]+\]$/;
 
@@ -257,6 +268,13 @@ export function filtrirajIzhod(besedilo: string, moznosti: MoznostiFiltra): Izid
     const zakljucek = surovaVrednost.match(ZAKLJUCNI_ZNAKI_GESLA)?.[0] ?? "";
     const jedro = zakljucek ? surovaVrednost.slice(0, -zakljucek.length) : surovaVrednost;
     if (!jedro || ZE_OZNAKA.test(jedro)) return celota;
+    kategorije.geslo += 1;
+    return `${predpona}[GESLO]${zakljucek}`;
+  });
+  izhod = izhod.replace(GESLO_JE_VZOREC, (celota, predpona: string, surovaVrednost: string) => {
+    const zakljucek = surovaVrednost.match(ZAKLJUCNI_ZNAKI_GESLA)?.[0] ?? "";
+    const jedro = zakljucek ? surovaVrednost.slice(0, -zakljucek.length) : surovaVrednost;
+    if (!jedro || ZE_OZNAKA.test(jedro) || !jeVidetiGeslo(jedro)) return celota;
     kategorije.geslo += 1;
     return `${predpona}[GESLO]${zakljucek}`;
   });

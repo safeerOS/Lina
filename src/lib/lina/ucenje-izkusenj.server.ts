@@ -287,7 +287,8 @@ async function vhodAnalize(dir: string | undefined, zdaj: number) {
 function korakAnalize(s: Stanje, v: Awaited<ReturnType<typeof vhodAnalize>>, orodja: OrodjaZaUcenje, zdaj: number): Stanje | null {
   if (!s.vklopljen) return null;
   const vescine = posodobiVescine(s.vescine, v.zapisi, { ...orodja, zdaj });
-  return { ...s, vescine: s.kalibracija === false ? vescine : kalibriraj(vescine, v.uporabe, { ...orodja, zdaj }), model: v.model ?? s.model };
+  // DI4: null = trenutni zapisi (brez zunanjih ustavitev) ne zadoscajo; star model, naucen na izlocenih, ne ostane
+  return { ...s, vescine: s.kalibracija === false ? vescine : kalibriraj(vescine, v.uporabe, { ...orodja, zdaj }), model: v.model };
 }
 
 /** Ena analiza: A/B odlocitve, novi kandidati, lokalni model. */
@@ -298,7 +299,7 @@ export async function analiziraj(dir: string | undefined, orodja: OrodjaZaUcenje
 }
 
 /** Kaj bi analiza spremenila pri eni vescini (nova = je se ni bilo). */
-export type SpremembaAnalize = { id: string; tip: string; vrsta: Vescina["vrsta"]; prej: Vescina["stanje"] | null; potem: Vescina["stanje"]; razlicicaPrej: number; razlicicaPotem: number; poskus: boolean };
+export type SpremembaAnalize = { id: string; tip: string; vrsta: Vescina["vrsta"]; prej: Vescina["stanje"] | null; potem: Vescina["stanje"]; razlicicaPrej: number; razlicicaPotem: number; poskus: boolean; izklop: boolean };
 /**
  * Predogled analize (Harness², google-research/harness2 Apache-2.0, --dry-run; samo zamisel): isti korak kot analiziraj, a NIC ne zapise.
  * Lastnik vidi, kaj bi se Lina naucila (novi kandidati, sprejete, zavrnjene, nove razlicice), preden se zgodi.
@@ -310,8 +311,8 @@ export async function predogledAnalize(dir: string | undefined, orodja: OrodjaZa
   const spremembe = n.vescine.flatMap((v): SpremembaAnalize[] => {
     const p = prej.get(v.id);
     const r = (x: Vescina) => x.razlicica ?? 1;
-    if (p && p.stanje === v.stanje && r(p) === r(v) && !!p.poskus === !!v.poskus && p.poskus?.razlicica === v.poskus?.razlicica) return [];
-    return [{ id: v.id, tip: v.tip, vrsta: v.vrsta, prej: p?.stanje ?? null, potem: v.stanje, razlicicaPrej: p ? r(p) : 0, razlicicaPotem: r(v), poskus: !!v.poskus }];
+    if (p && p.stanje === v.stanje && !!p.izklop === !!v.izklop && r(p) === r(v) && !!p.poskus === !!v.poskus && p.poskus?.razlicica === v.poskus?.razlicica) return [];
+    return [{ id: v.id, tip: v.tip, vrsta: v.vrsta, prej: p?.stanje ?? null, potem: v.stanje, razlicicaPrej: p ? r(p) : 0, razlicicaPotem: r(v), poskus: !!v.poskus, izklop: !!v.izklop }];
   });
   return { stanje: n, spremembe };
 }

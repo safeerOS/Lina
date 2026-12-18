@@ -75,6 +75,9 @@ export function zakrijSkrivnosti(besedilo: string): string {
     // Pred pravilom ime=vrednost: sicer bi se pri »Authorization: Bearer x« zakrila samo beseda sheme (B2).
     .replace(/\b(Bearer|Basic|Token)(\s+)[A-Za-z0-9._~+/=-]{8,}/gi, "$1$2[zakrito]")
     .replace(/\b([A-Za-z0-9_]*(?:pass(?:word)?|passwd|geslo|token|zeton|secret|skrivnost|api[_-]?key|kljuc|auth)[A-Za-z0-9_]*)(\\?["']?\s*[:=]\s*)("[^"\n]*"|'[^'\n]*'|[^\s,;]+)/gi, "$1$2[zakrito]")
+    // »geslo je X« / »password is X«: samo vrednost, ki je videti kot geslo (stevka ali znak, ki ni crka), sicer bi se zakrilo »geslo je napacno«
+    .replace(/\b(geslo|password|passwd)(\s+(?:je|is)\s+)([^\s,;]+?)([.)}\]"']*)(?=[\s,;]|$)/gi, (m, ime: string, vmes: string, v: string, konec: string) =>
+      ((j) => j.length >= 4 && (/\d/.test(j) || /[^\p{L}\p{N}_.-]/u.test(j)))(v.replace(/[!?:]+$/, "")) ? `${ime}${vmes}[zakrito]${konec}` : m)
     .replace(/(^|[\s(\[{=:,;"'`<])(?:file:\/\/)?(?:[A-Za-z]:[\\/]+|\/|~[\\/])(?:[^\s\\/"'`<>|]+[\\/]+)+/g, "$1…/");
 }
 

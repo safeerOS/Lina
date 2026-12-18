@@ -206,7 +206,11 @@ async function odpri(root: string, ustvari: boolean): Promise<{ db: DatabaseSync
   const { DatabaseSync } = await naloziSqlite();
   if (!s.obstaja) {
     // Datoteka nastane z dovoljenji 0600 se pred SQLite (umask ne sme odpreti branja drugim).
-    const fh = await open(glavna, constants.O_CREAT | constants.O_WRONLY, 0o600);
+    // O_EXCL|O_NOFOLLOW (kot spomin-baza): ustvarjanje je v vVrsti, zato je EEXIST/ELOOP tu podtaknjena datoteka ali povezava
+    const fh = await open(glavna, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0), 0o600).catch((e: NodeJS.ErrnoException) => {
+      if (e.code === "EEXIST" || e.code === "ELOOP") throw new SamoucenjeNeveljavno("Datoteka samoucenja ni obicajna datoteka.");
+      throw e;
+    });
     await fh.close();
   }
   const db = new DatabaseSync(glavna);

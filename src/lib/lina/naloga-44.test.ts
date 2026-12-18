@@ -809,8 +809,10 @@ describe("naloga 44: popravki tretjega slepega pregleda (vsak brez popravka pade
     const { jePreizkusniUkaz } = await import("./razvojni-tok.ts");
     assert.equal(jePreizkusniUkaz("npm run typecheck"), false);
     assert.equal(jePreizkusniUkaz("npm  test"), true);
+    const ukaziSsh: string[] = [];
     const zazeni: import("./razvojni-tok.server.ts").Zazeni = async (p, a, m) => {
       if (p !== "ssh") return rt.privzetoZazeni(p, a, m);
+      ukaziSsh.push(a.at(-1)!);
       if (m.izhodDatoteka) await writeFile(m.izhodDatoteka, "# pass 1\n# fail 0\n");
       return { koda: 0, izpis: a.at(-1)!.includes("IZID") ? "IZID 0 0 0\n" : "", napaka: "" };
     };
@@ -822,6 +824,10 @@ describe("naloga 44: popravki tretjega slepega pregleda (vsak brez popravka pade
     const t1 = await rt.polnPreizkus(e.root, k, { zazeni });
     const t2 = await rt.polnPreizkus(e.root, k, { zazeni });
     assert.notEqual(t1.mapa, t2.mapa);
+    // C13 (0.2.50): oddaljena mapa teka se na koncu pobrise - natanko ta nakljucna pot, zadnji ukaz ssh vsakega teka
+    const brisanja = ukaziSsh.filter((u) => u.startsWith("rm -rf /tmp/lina-preveri-") && !u.includes("&&"));
+    assert.equal(brisanja.length, 2, ukaziSsh.join("\n"));
+    for (const b of brisanja) assert.match(b, /^rm -rf \/tmp\/lina-preveri-[0-9a-f]{12}-[0-9a-f]{8}$/);
     await writeFile(path.join(k, ".gitattributes"), "*.ts ident\n");
     await e.o("zazeni_preizkuse").izvedi({ mapa: k }, kontekst(true));
     await e.o("shrani_commit").izvedi({ mapa: k, sporocilo: "ident" }, kontekst());
