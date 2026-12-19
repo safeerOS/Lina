@@ -35,6 +35,8 @@ test("seznam zmožnosti pokriva izvedbo naloge, Lina-Kernel, naprave v Linku in 
 
 test("navodilo orkestratorja: podcilji, primarni vir, brez ponavljanja obticalega koraka, povzetek in Nerazreseno", () => {
   assert.match(NAVODILO_ORKESTRATORJA, /3 do 5 locenih podciljev/);
+  // lastnik 19. 12. 2026 (»Dovolim«; Skydive: zaslon je pocasen in drag): orodje pred zaslonom
+  assert.match(NAVODILO_ORKESTRATORJA, /Zaslon racunalnika je zadnja moznost[^]*poisci_orodja[^]*dejanje_v_oknu_racunalnika/);
   assert.match(NAVODILO_ORKESTRATORJA, /primarnem viru/);
   assert.match(NAVODILO_ORKESTRATORJA, /ne ponavljaj istega klica: nadaljuj z naslednjim podciljem/);
   assert.match(NAVODILO_ORKESTRATORJA, /povzetek v najvec dveh stavkih, nato dokaz[^]*»Nerazreseno:«/);
