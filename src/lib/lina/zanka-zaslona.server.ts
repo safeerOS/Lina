@@ -297,8 +297,6 @@ export class ZankaZaslona {
     const s = this.nadzor ? AbortSignal.any([signal, this.nadzor.signal]) : signal;
     let napaka: IzidObStrani["napaka"];
     const o = await this.odv.model(NAVODILO_OB_STRANI, `${stanje}\n\nVprasanje lastnika: ${q}`, s).catch((e) => ((napaka = e instanceof RazlogZanke ? "ni_modela" : "napaka"), null));
-    // Ustavi je namerno: ne kazi besedila napake, samo da odgovor ne velja vec
-    if (this.nadzor?.signal.aborted) return { napaka: "zastarelo" };
     if (napaka) return { napaka };
     if (s.aborted) return { napaka: "napaka" };
     // med cakanjem nova smer: odgovor velja za staro stanje
