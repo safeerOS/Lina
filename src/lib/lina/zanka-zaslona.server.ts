@@ -17,6 +17,7 @@ import { createHash } from "node:crypto";
 import { mkdir, realpath as fsRealpath } from "node:fs/promises";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
+import type { OdvBesedila } from "./besedilo-svetovalca.server.ts";
 import { vidniZnaki } from "./claude-naloge.ts";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
 import { obUstavitviZaslona, okoljeLininegaZaslona, ustaviZaslon, zOkoljemLininegaZaslona } from "./navidezni-zaslon.server.ts";
@@ -452,6 +453,8 @@ export type OdvisnostiPraveZanke = OdvisnostiUpravljanja & {
   /** Konec zagnanega programa (preizkus: lazen; nikoli pravi PID). */
   ubij?: (pid: number) => void;
   cakanjeOknaMs?: number;
+  /** Odvisnosti rezerve prek svetovalca (preizkus: lazen vodja). */
+  svetovalec?: OdvBesedila;
 };
 const MAPE_PROGRAMOV = ["/usr/bin", "/usr/local/bin"];
 
@@ -564,7 +567,7 @@ export function odvisnostiZanke(root: string, odv: OdvisnostiPraveZanke = {}): O
         return x && y ? { x: Number(x), y: Number(y) } : null;
       },
     },
-    model: (sistem, besedilo, signal) => klicModela(root, sistem, besedilo, signal),
+    model: (sistem, besedilo, signal) => klicModela(root, sistem, besedilo, signal, odv.svetovalec),
   };
 }
 
@@ -578,16 +581,24 @@ const privzetZagon = (program: string, env: NodeJS.ProcessEnv) =>
     });
   });
 
-/** Model po verigi preklopa asistentke (zaupno: brez brezplacnih modelov; zasebno pravilo velja kot v pogovoru). */
-async function klicModela(root: string, sistem: string, besedilo: string, signal: AbortSignal): Promise<string | null> {
-  const [{ pogovorBrain }, { verigaAsistentke, klicPoVerigiZBesedilom }, { zasebnoBlokiraOblak, NALOGA_POGOVORA }, { callProvider }] = await Promise.all([
+/** Model po verigi preklopa asistentke (zaupno: brez brezplacnih modelov; zasebno pravilo velja kot v pogovoru); brez mozganov rezerva prek svetovalca. */
+async function klicModela(root: string, sistem: string, besedilo: string, signal: AbortSignal, svetovalec?: OdvBesedila): Promise<string | null> {
+  const [{ pogovorBrain }, { verigaAsistentke, klicPoVerigiZBesedilom }, { zasebnoBlokiraOblak, NALOGA_POGOVORA }, { callProvider }, { besediloPrekSvetovalca }] = await Promise.all([
     import("./keys.server.ts"),
     import("./preklop-ponudnikov.server.ts"),
     import("./izbira-mozganov.server.ts"),
     import("./providers.ts"),
+    import("./besedilo-svetovalca.server.ts"),
   ]);
   const brain = await pogovorBrain(root);
-  if (!brain) throw new RazlogZanke("Lina nima možganov za upravljanje (Nastavitve → Možgani).");
+  if (!brain) {
+    // samo ko ni mozganov: drevo okna je podatek tretjih, velja zasebno pravilo za pogovor
+    const r = await besediloPrekSvetovalca(root, sistem, besedilo, { podatkiTretjih: true, naloga: NALOGA_POGOVORA, kaj: "drevesa okna", signal }, svetovalec);
+    if (signal.aborted) return null;
+    if (!r) throw new RazlogZanke("Lina nima možganov za upravljanje (Nastavitve → Možgani).");
+    if (!r.ok) throw new RazlogZanke(r.razlog);
+    return r.besedilo;
+  }
   const veriga: Awaited<ReturnType<typeof verigaAsistentke>> = [];
   for (const m of await verigaAsistentke(root, brain, { zaupno: true })) if (!(await zasebnoBlokiraOblak(root, m.provider, NALOGA_POGOVORA))) veriga.push(m);
   if (!veriga.length) throw new RazlogZanke("Zasebno pravilo je vklopljeno: drevesa okna ne pošiljam v oblak.");

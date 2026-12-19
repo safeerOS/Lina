@@ -4,11 +4,11 @@
  */
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { oceniKorak, razberiKorak, zahtevaModela, ZankaZaslona, type Drevo, type IzvedljivKorak, type OdvisnostiZanke } from "./zanka-zaslona.server.ts";
+import { NAVODILO, oceniKorak, razberiKorak, zahtevaModela, ZankaZaslona, type Drevo, type IzvedljivKorak, type OdvisnostiZanke } from "./zanka-zaslona.server.ts";
 
 const KOREN = mkdtempSync(path.join(tmpdir(), "lina-zanka-"));
 process.on("exit", () => rmSync(KOREN, { recursive: true, force: true }));
@@ -533,5 +533,156 @@ describe("ponovni pregled: vloge s strani in besedilo vnosa", () => {
     assert.match(z.stanje().opis, /»Sestanek v petek«/);
     z.ustavi();
     await z.tek;
+  });
+});
+
+describe("svetovalec kot mozgani zanke (brez API kljuca)", () => {
+  it("brez API kljuca svetovalec vrne korak, gre skozi isto razclembo in vrata, brez slik", async () => {
+    const { odvisnostiZanke } = await import("./zanka-zaslona.server.ts");
+    const root = await mkdtemp(path.join(KOREN, "sv-"));
+    const klici: Array<{ sistem: string; besedilo: string }> = [];
+    const odgovori = ["[[korak: klik 1]]", "[[korak: klik 3]]", "[[korak: konec | Narejeno prek svetovalca.]]"];
+    const odvZ = odvisnostiZanke(root, {
+      svetovalec: {
+        vodja: async () => ({
+          pogovor: async (sistem: string, besedilo: string) => {
+            klici.push({ sistem, besedilo });
+            return { ok: true as const, besedilo: odgovori.shift() ?? "", kdo: "claude" as const };
+          },
+        }),
+      },
+    });
+    const p = ponaredek([], {
+      beriDrevo: async () => ({ ...DREVO, slika: "data:image/png;base64,AAAA" }) as Drevo,
+      model: odvZ.model,
+    });
+    const z = new ZankaZaslona(p.odv);
+    z.ukaz("Klikni drsnik in pošlji", true);
+    await dokler(() => z.stanje().faza === "caka_potrditev");
+    assert.match(z.stanje().opis, /Pošlji/, "nevarno dejanje svetovalca gre skozi ista vrata");
+    assert.equal(p.izvedeno.length, 1);
+    assert.equal(p.izvedeno[0]!.vrsta === "klik" && p.izvedeno[0]!.element.id, "a1");
+    z.odgovor("dovoli", z.stanje().zeton);
+    await z.tek;
+    assert.equal(z.stanje().faza, "koncano");
+    assert.equal(z.stanje().izid, "Narejeno prek svetovalca.");
+    assert.equal(p.izvedeno.length, 2);
+    assert.equal(p.izvedeno[1]!.vrsta === "klik" && p.izvedeno[1]!.element.id, "a3");
+    assert.equal(klici.length, 3);
+    for (const k of klici) {
+      assert.equal(k.sistem, NAVODILO);
+      assert.doesNotMatch(k.besedilo, /data:image|base64/, "svetovalec nikoli ne dobi slike");
+      assert.match(k.besedilo, /\[1\] scroll bar "Drsnik"/);
+    }
+
+    // neveljaven odgovor svetovalca gre skozi isto razberiKorak kot odgovor modela
+    const odvSlab = odvisnostiZanke(root, {
+      svetovalec: {
+        vodja: async () => ({
+          pogovor: async () => ({ ok: true as const, besedilo: "Tukaj ni veljavne vrstice koraka.", kdo: "claude" as const }),
+        }),
+      },
+    });
+    const pSlab = ponaredek([], { model: odvSlab.model });
+    const zSlab = new ZankaZaslona(pSlab.odv);
+    zSlab.ukaz("Naredi nekaj", true);
+    await zSlab.tek;
+    assert.equal(zSlab.stanje().faza, "koncano");
+    assert.equal(zSlab.stanje().izid, "Model ni vrnil veljavnega koraka.");
+    assert.equal(pSlab.izvedeno.length, 0);
+  });
+
+  it("brez API kljuca in brez svetovalca (null) obdrzi dosedanje sporocilo brez mozganov", async () => {
+    const { odvisnostiZanke } = await import("./zanka-zaslona.server.ts");
+    const root = await mkdtemp(path.join(KOREN, "sv-null-"));
+    const odvZ = odvisnostiZanke(root, { svetovalec: { vodja: async () => null } });
+    const p = ponaredek([], { model: odvZ.model });
+    const z = new ZankaZaslona(p.odv);
+    z.ukaz("Klikni", true);
+    await z.tek;
+    assert.equal(z.stanje().faza, "koncano");
+    assert.equal(z.stanje().izid, "Lina nima možganov za upravljanje (Nastavitve → Možgani).");
+  });
+
+  it("zasebno pravilo blokira drevo okna za svetovalca (podatkiTretjih: true, naloga: NALOGA_POGOVORA)", async () => {
+    const { NALOGA_POGOVORA, NASTAVITVE_IZBIRE, zabeleziPrivolitev } = await import("./zasebno-varovala.server.ts");
+    const { odvisnostiZanke } = await import("./zanka-zaslona.server.ts");
+    const root = await mkdtemp(path.join(KOREN, "sv-zas-"));
+    await writeFile(path.join(root, NASTAVITVE_IZBIRE), JSON.stringify({ zasebnoLokalno: true }), "utf8");
+    const klici: string[] = [];
+    const odvZ = odvisnostiZanke(root, {
+      svetovalec: {
+        vodja: async () => ({
+          pogovor: async (_s: string, b: string) => {
+            klici.push(b);
+            return { ok: true as const, besedilo: "[[korak: konec | Dovoljeno.]]", kdo: "claude" as const };
+          },
+        }),
+      },
+    });
+    const z1 = new ZankaZaslona(ponaredek([], { model: odvZ.model }).odv);
+    z1.ukaz("Preberi okno", true);
+    await z1.tek;
+    assert.equal(z1.stanje().faza, "koncano");
+    assert.match(z1.stanje().izid, /Zasebno pravilo.*drevesa okna/i);
+    assert.deepEqual(klici, [], "ob zasebnem pravilu drevo ne gre svetovalcu");
+
+    // nacin vprasaj: brez privolitve blokira, s privolitvijo za NALOGA_POGOVORA dovoli
+    await writeFile(path.join(root, NASTAVITVE_IZBIRE), JSON.stringify({ vprasajZasebno: true }), "utf8");
+    const z2 = new ZankaZaslona(ponaredek([], { model: odvZ.model }).odv);
+    z2.ukaz("Preberi okno", true);
+    await z2.tek;
+    assert.equal(z2.stanje().faza, "koncano");
+    assert.match(z2.stanje().izid, /vprašaj.*drevesa okna/i);
+    assert.deepEqual(klici, [], "brez privolitve za NALOGA_POGOVORA ne gre svetovalcu");
+
+    zabeleziPrivolitev(root, NALOGA_POGOVORA);
+    const z3 = new ZankaZaslona(ponaredek([], { model: odvZ.model }).odv);
+    z3.ukaz("Preberi okno", true);
+    await z3.tek;
+    assert.equal(z3.stanje().faza, "koncano");
+    assert.equal(z3.stanje().izid, "Dovoljeno.");
+    assert.equal(klici.length, 1);
+  });
+
+  it("ce svetovalec ne odgovori (ok: false), zanka pokaze razlog", async () => {
+    const { odvisnostiZanke } = await import("./zanka-zaslona.server.ts");
+    const root = await mkdtemp(path.join(KOREN, "sv-err-"));
+    const odvZ = odvisnostiZanke(root, {
+      svetovalec: {
+        vodja: async () => ({ pogovor: async () => ({ ok: false as const }) }),
+      },
+    });
+    const z = new ZankaZaslona(ponaredek([], { model: odvZ.model }).odv);
+    z.ukaz("Klikni", true);
+    await z.tek;
+    assert.equal(z.stanje().faza, "koncano");
+    assert.match(z.stanje().izid, /Svetovalec ni odgovoril/);
+  });
+
+  it("pot z mozgani (pogovorBrain) ostane prva in svetovalca ne poklice", async () => {
+    const { setupOwner } = await import("./auth.server.ts");
+    const { saveBrain } = await import("./keys.server.ts");
+    const { NASTAVITVE_IZBIRE } = await import("./zasebno-varovala.server.ts");
+    const { odvisnostiZanke } = await import("./zanka-zaslona.server.ts");
+    const root = await mkdtemp(path.join(KOREN, "sv-brain-"));
+    const token = await setupOwner("geslo-test-1234", root);
+    await saveBrain({ provider: "grok", model: "grok-4.5", key: "xai-test-key-1234567890" }, token, root);
+    await writeFile(path.join(root, NASTAVITVE_IZBIRE), JSON.stringify({ zasebnoLokalno: true }), "utf8");
+    let vodjaKlican = 0;
+    const odvZ = odvisnostiZanke(root, {
+      svetovalec: {
+        vodja: async () => {
+          vodjaKlican++;
+          return { pogovor: async () => ({ ok: true as const, besedilo: "[[korak: konec | svetovalec]]", kdo: "claude" as const }) };
+        },
+      },
+    });
+    const z = new ZankaZaslona(ponaredek([], { model: odvZ.model }).odv);
+    z.ukaz("Klikni", true);
+    await z.tek;
+    assert.equal(z.stanje().faza, "koncano");
+    assert.equal(z.stanje().izid, "Zasebno pravilo je vklopljeno: drevesa okna ne pošiljam v oblak.");
+    assert.equal(vodjaKlican, 0, "ko so mozgani nastavljeni, se svetovalec ne poklice");
   });
 });

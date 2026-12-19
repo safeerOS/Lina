@@ -86,6 +86,8 @@ export type NoviceOdv = {
   zdaj?: () => Date;
   /** Rok ene zahteve v ms (privzeto 8 s); samo za preizkus. */
   rokMs?: number;
+  /** Rezerva prek svetovalca, ko ni mozganov (preizkus: lazen vodja). */
+  svetovalec?: import("./besedilo-svetovalca.server.ts").OdvBesedila;
 };
 
 /* ------------------------------------------------------------------ varen prenos */
@@ -563,7 +565,9 @@ export async function noviceOceni(token: string | null, dir?: string, odv?: Part
   const o = odvPrivzeto(odv);
   const zdaj = o.zdaj!();
   const brain = await pogovorBrain(root);
-  if (!brain) return { ok: false, sporocilo: await razlogBrezAsistentke(root) };
+  // lastnik 19. 12. 2026: brez modela oceni vodja svetovalec (naslovi so javni; zanimanja samo ob dovoljenem oblaku, kot S7 spodaj)
+  const { besediloPrekSvetovalca } = await import("./besedilo-svetovalca.server.ts");
+  if (!brain && !(await (odv?.svetovalec?.vodja ?? (await import("./svetovalec-vodja.server.ts")).vodjaSvetovalec)(root).catch(() => null))) return { ok: false, sporocilo: await razlogBrezAsistentke(root) };
   const shranjeno = await preberiShranjeno(root);
   const predpomnilnik = await preberiPredpomnilnik(root);
   const ocene = await preberiOcene(root);
@@ -576,14 +580,19 @@ export async function noviceOceni(token: string | null, dir?: string, odv?: Part
   if (!kandidati.length) return { ok: true, pogled: sestaviPogled(shranjeno, predpomnilnik, ocene, zdaj) };
 
   // S7 (b): ob zasebnem pravilu oblak oceni splosno, po zanimanjih razvrsti koda tu (lasten streznik dobi zanimanja)
-  const zasebno = await (await import("./zasebno-varovala.server.ts")).zasebnoBlokiraOblak(root, brain.provider);
+  const zv = await import("./zasebno-varovala.server.ts");
+  const zasebno = brain ? await zv.zasebnoBlokiraOblak(root, brain.provider) : !(await (odv?.svetovalec?.zasebnoDovoli ?? zv.zasebnoVOblakDovoljeno)(root).catch(() => false));
   const paketi: Postavka[][] = [];
   for (let i = 0; i < kandidati.length; i += PAKET_OCEN) paketi.push(kandidati.slice(i, i + PAKET_OCEN));
   let napaka = "";
   let uspelih = 0;
   const nove = new Map<string, ZapisOcene>();
-  await vSkupinah(paketi, HKRATI_OCEN, async (paket) => {
-    const odgovor = await callProvider({
+  // svetovalec je zunanji program na narocnini: paketi po vrsti (pregled ECC 19. 12., C5)
+  await vSkupinah(paketi, brain ? HKRATI_OCEN : 1, async (paket) => {
+    const odgovor = !brain
+      ? await besediloPrekSvetovalca(root, NAVODILO_OCENE, besediloOcene(zasebno ? "" : shranjeno.zanimanja, paket), { podatkiTretjih: false }, odv?.svetovalec).then((r) =>
+          r?.ok ? { ok: true as const, text: r.besedilo } : { ok: false as const, sporocilo: r?.razlog ?? "Svetovalec ni odgovoril." })
+      : await callProvider({
       ...brain,
       text: besediloOcene(zasebno ? "" : shranjeno.zanimanja, paket),
       system: NAVODILO_OCENE,
@@ -595,7 +604,7 @@ export async function noviceOceni(token: string | null, dir?: string, odv?: Part
       vednoDeny: true,
     });
     if (!odgovor.ok) {
-      napaka = napaka || hideSecret(odgovor.sporocilo, brain.key);
+      napaka = napaka || (brain ? hideSecret(odgovor.sporocilo, brain.key) : odgovor.sporocilo);
       return;
     }
     const razbrane = razberiOceneModela(odgovor.text, paket.length);

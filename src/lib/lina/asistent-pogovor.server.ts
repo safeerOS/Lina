@@ -1417,7 +1417,17 @@ async function asistentPogovorNotranji(
             ? ((prosnjaPoste = (await nacinZasebnega(root)) === "vprasaj"), { ok: false as const, sporocilo: await razlogZasebno(root, "e-pošte") })
             : callProvider({ ...zaupni, text: hideSecret(text, zaupni.key), system, maxTokens: 800, najvecZnakov: 3000, najvecVhoda: 50_000, vsebinaKlica: false }),
         )
-      : null;
+      : vodja
+        // lastnik 19. 12. 2026: brez modela posto povzame vodja svetovalec; posta je podatek tretjih, zato ista vrata zasebnega kot zgoraj
+        ? await obdelajPostoVPogovoru(root, novo, async (system, text) => {
+            if (!(await zasebnoVOblakDovoljeno(root, NALOGA_POGOVORA))) {
+              prosnjaPoste = (await nacinZasebnega(root)) === "vprasaj";
+              return { ok: false as const, sporocilo: await razlogZasebno(root, "e-pošte") };
+            }
+            const r = await vodja.pogovor(system, text, prekinitevALS.getStore()?.signal);
+            return r.ok ? { ok: true as const, text: r.besedilo } : { ok: false as const };
+          })
+        : null;
     if (posta !== null && prosnjaPoste) return brezZasebnegaVOblak(root, "e-pošta, prebrana prek n8n", novo, zgodovina);
     if (posta !== null) {
       const nova = await dodajVPogovor(root, [
@@ -1452,11 +1462,18 @@ async function asistentPogovorNotranji(
   const ucenje = vsiliKandidat === undefined && izbran ? await ucenjeLHSporocilo(root, novo, brain, zdaj, besedilo.trim().length > MEJA_BESEDILA, jeKoledarskaNamera(novo)) : null;
   if (ucenje !== null) return zakljuci(ucenje);
   // brez pravega modela (vodi samo svetovalec) je brain nadomestek brez naslova: ucenje in izluscenje koledarja ga ne smeta klicati (pregled 12. 12., 2.4)
-  if (vsiliKandidat === undefined && izbran && jeKoledarskaNamera(novo)) {
+  // lastnik 19. 12. 2026 (brez lokalnega modela vse zmorejo svetovalci): brez pravega modela cas in naslov razbere vodja svetovalec
+  // (lastnikovo besedilo, ne podatek tretjih); nadomestek brain (brez naslova) se nikoli ne klice
+  if (vsiliKandidat === undefined && (izbran || vodja) && jeKoledarskaNamera(novo)) {
     // Model samo razbere naslov in cas; zapis in potrditev naredi koda, zato Lina ne more trditi, kar ni zapisano.
     // naloga 69 (N54-4): mocan model tudi tu dobi daljsi rok (p90 pro 12,8 s je nad prejsnjimi 12 s)
-    const rokIzl = rokPogovora(brain.provider, brain.model);
-    const izl = await callProvider({ ...brain, text: novo, system: navodiloIzluscenja(zdaj), natancno: true, maxTokens: 200, najvecZnakov: 1000, timeoutMs: rokIzl ?? 12_000, zgornjiRokMs: rokIzl, vsebinaKlica: false });
+    const izl = izbran
+      ? await (async () => {
+          const rokIzl = rokPogovora(izbran.provider, izbran.model);
+          return callProvider({ ...izbran, text: novo, system: navodiloIzluscenja(zdaj), natancno: true, maxTokens: 200, najvecZnakov: 1000, timeoutMs: rokIzl ?? 12_000, zgornjiRokMs: rokIzl, vsebinaKlica: false });
+        })()
+      : await vodja!.pogovor(navodiloIzluscenja(zdaj), novo, prekinitevALS.getStore()?.signal).then((r) =>
+          r.ok ? { ok: true as const, text: r.besedilo } : { ok: false as const, vzrok: "svetovalec" as const, sporocilo: "Svetovalec ni odgovoril: preverite prijavo v programu in omejitev naročnine." });
     const razbrano = izl.ok ? razberiIzluscenje(izl.text, zdaj) : null;
     // naloga 69 (N54-3): potrditev v jeziku vmesnika (EN ukaz je prej dobil slovensko potrditev ali pa je sel modelu)
     const en = (await razresiJezikUporabnika(root)) === "en";

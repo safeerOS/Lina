@@ -487,9 +487,7 @@ export async function povzetekKlicatelja(
   const { pogovorBrain } = await import("./keys.server.ts");
   const { callProvider, hideSecret } = await import("./providers.ts");
   const brain = await pogovorBrain(root);
-  if (!brain) return { ok: false, naslov, besedilo: t("zapiskiPovzetekBrez"), stevilo: vsi.length };
-  // S7: sporocila klicateljev so zasebna vsebina; ob zasebnem pravilu ne gredo oblaku
-  if (await (await import("./zasebno-varovala.server.ts")).zasebnoBlokiraOblak(root, brain.provider)) return { ok: false, naslov, besedilo: await (await import("./zasebno-varovala.server.ts")).razlogZasebno(root, "sporočil klicateljev"), stevilo: vsi.length };
+  if (brain && await (await import("./zasebno-varovala.server.ts")).zasebnoBlokiraOblak(root, brain.provider)) return { ok: false, naslov, besedilo: await (await import("./zasebno-varovala.server.ts")).razlogZasebno(root, "sporočil klicateljev"), stevilo: vsi.length };
   const poziv = [
     `Povzemi vsa sporočila, ki jih je pustil klicatelj ${ime} v ${vsi.length} klicih${vsi.length > izbrani.length ? ` (spodaj najnovejših ${izbrani.length})` : ""}.`,
     "Napiši kratko in slovensko za lastnika: kaj klicatelj želi, kaj je še odprto ali nujno, kaj se je med klici spremenilo in kaj naj lastnik naredi. Ne izmišljaj podatkov, ki jih v zapiskih ni.",
@@ -497,6 +495,13 @@ export async function povzetekKlicatelja(
     "",
     ...vsebine.map((v) => `--- ${v.naslov} ---\n${v.vsebina.replace(/^<!--\s*lina-[a-z]+:.*-->\n?/gm, "").slice(0, NAJVEC_ZNAKOV_ZAPISKA)}`),
   ].join("\n");
+  if (!brain) {
+    // lastnik 19. 12. 2026: brez modela povzame vodja svetovalec; sporocila klicateljev so podatek tretjih (S7 kot zgoraj)
+    const { besediloPrekSvetovalca } = await import("./besedilo-svetovalca.server.ts");
+    const sv = await besediloPrekSvetovalca(root, "Si Lina, asistentka lastnika. Odgovori slovensko.", poziv, { podatkiTretjih: true, kaj: "sporočil klicateljev" });
+    if (!sv) return { ok: false, naslov, besedilo: t("zapiskiPovzetekBrez"), stevilo: vsi.length };
+    return sv.ok ? { ok: true, naslov, besedilo: sv.besedilo.trim(), stevilo: vsi.length } : { ok: false, naslov, besedilo: sv.razlog, stevilo: vsi.length };
+  }
   // B4 (24. 11. 2026): sporocila klicateljev so vsebina klica - brezplacen model (samo asistentka) to pot zavrne v callProvider.
   const izid = await callProvider({ ...brain, text: poziv, najvecVhoda: 100_000, maxTokens: 1200, najvecZnakov: 4000, timeoutMs: 25_000, vsebinaKlica: true });
   if (!izid.ok) return { ok: false, naslov, besedilo: izid.sporocilo, stevilo: vsi.length };

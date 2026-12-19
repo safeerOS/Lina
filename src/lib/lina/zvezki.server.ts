@@ -426,13 +426,24 @@ export async function zadetkiZvezka(odseki: readonly OdsekVira[], vprasanje: str
 export const MEJA_VHODA_LASTNI = 4000;
 export const MEJA_VHODA_ZVEZKA = 40_000;
 
-type Mozgani = NonNullable<Awaited<ReturnType<typeof pogovorBrain>>>;
+type Mozgani = NonNullable<Awaited<ReturnType<typeof pogovorBrain>>> | { provider: "svetovalec" };
 const mejaVhoda = (b: Mozgani) => (b.provider === "custom" ? MEJA_VHODA_LASTNI : MEJA_VHODA_ZVEZKA);
+/** Lastnik 19. 12. 2026: brez modela odgovarja vodja svetovalec (viri so podatek tretjih: S7 v besediloPrekSvetovalca). */
+async function mozganiZvezka(root: string): Promise<Mozgani | null> {
+  const b = await pogovorBrain(root).catch(() => null);
+  if (b) return b;
+  return (await (await import("./svetovalec-vodja.server.ts")).vodjaSvetovalec(root).catch(() => null)) ? { provider: "svetovalec" } : null;
+}
 /** Zahteva se zgradi do 95 % meje: izhodni filter ponudnika lahko besedilo podaljsa pred rezom (slepi pregled 91-3, 4.1). */
 const mejaZgradbe = (b: Mozgani) => Math.floor(mejaVhoda(b) * 0.95);
 
 async function poklici(b: Mozgani, system: string, text: string, vsebinaKlica: boolean, root: string): Promise<{ ok: true; text: string } | NapakaZvezka> {
   // S7: viri zvezka so lastnikovi dokumenti in zapiski klicev; ob zasebnem pravilu ne gredo oblaku
+  if (b.provider === "svetovalec") {
+    const { besediloPrekSvetovalca } = await import("./besedilo-svetovalca.server.ts");
+    const r = await besediloPrekSvetovalca(root, system, text, { podatkiTretjih: true, kaj: "virov zvezka" });
+    return r?.ok ? { ok: true, text: r.besedilo } : { napaka: "model", sporocilo: r?.razlog ?? "Svetovalec ni na voljo." };
+  }
   if (await (await import("./zasebno-varovala.server.ts")).zasebnoBlokiraOblak(root, b.provider)) return { napaka: "model", sporocilo: await (await import("./zasebno-varovala.server.ts")).razlogZasebno(root, "virov zvezka") };
   // polja izrecno (ne razsiritev zapisa mozganov); brezplacni modeli izkljuceni, ker je v oknu podatek tretjih (naloga 81)
   const r = await callProvider({
@@ -479,7 +490,7 @@ export async function vprasajZvezek(token: string | null, zvezekId: unknown, vpr
   const zadetki = strogi.length ? strogi : await zadetkiZvezka(vsi, q, NAJVEC_ODSEKOV_ODGOVORA, false);
   if (!zadetki.length) return { niVVirih: true };
   const klic = viri.some((v) => v.vrsta === "klic" && zadetki.some((o) => o.vir === v.id));
-  const b = await pogovorBrain(root).catch(() => null);
+  const b = await mozganiZvezka(root);
   if (!b) return { napaka: "brezMozganov" };
   // zahteva mora biti v meji vhoda ponudnika (sicer bi bilo vprasanje na koncu odrezano): manj odsekov, nikoli odrezano
   let poslani = zadetki;
@@ -503,7 +514,7 @@ export async function preoblikujVir(token: string | null, zvezekId: unknown, vir
   if (!v.vKontekstu) return { napaka: "izkljucen" };
   const vsi = await odsekiVira(root, v);
   if (!vsi.length) return { napaka: "prazno" };
-  const b = await pogovorBrain(root).catch(() => null);
+  const b = await mozganiZvezka(root);
   if (!b) return { napaka: "brezMozganov" };
   // blok odsekov v meji vhoda ponudnika (24 000 ali manj pri lastnem strezniku), z rezervo za glavo zahteve
   const { odseki, delno } = odsekiZaPreoblikovanje(vsi, Math.min(MEJA_ZNAKOV_PREOBLIKOVANJA, mejaZgradbe(b) - 100));
