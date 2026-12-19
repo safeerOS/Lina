@@ -81,30 +81,90 @@ const jeNacin = (v: unknown): v is NacinUpravljanja => typeof v === "string" && 
  * takojsnjiUkazi (F3): varni ukazi brez modela (pomakni dol, naslednji zavihek ...); ni polja = vklopljeno, samo izrecni false izklopi.
  */
 type Nastavitve = { vklopljen: boolean; nacin: NacinUpravljanja; takojsnjiUkazi: boolean };
-async function preberiNastavitve(root: string): Promise<Nastavitve> {
+/** Surova vsebina datoteke: "ni" = datoteke ni, null = pokvarjeno ali nevarno (zaprto). */
+async function preberiSurovo(root: string): Promise<Record<string, unknown> | "ni" | null> {
   const pot = path.join(root, NASTAVITVE);
   let st;
   try {
     st = await lstat(pot);
   } catch (e) {
-    const ni = (e as NodeJS.ErrnoException).code === "ENOENT";
-    return { vklopljen: ni, nacin: "vodenje", takojsnjiUkazi: ni };
+    return (e as NodeJS.ErrnoException).code === "ENOENT" ? "ni" : null;
   }
-  const izklopljeno = { vklopljen: false, nacin: "vodenje" as const, takojsnjiUkazi: false };
-  if (!st.isFile() || st.size > MEJA_NASTAVITEV_B) return izklopljeno;
+  if (!st.isFile() || st.size > MEJA_NASTAVITEV_B) return null;
   const h = await odpriBrezPovezave(pot, O_VARNO_BRANJE).catch(() => null);
-  if (!h) return izklopljeno;
+  if (!h) return null;
   try {
     const b = Buffer.alloc(MEJA_NASTAVITEV_B);
     const { bytesRead } = await h.read(b, 0, b.length, 0);
-    const j = JSON.parse(b.subarray(0, bytesRead).toString("utf8")) as { vklopljen?: unknown; nacin?: unknown; takojsnjiUkazi?: unknown };
-    return { vklopljen: j.vklopljen === true, nacin: jeNacin(j.nacin) ? j.nacin : "vodenje", takojsnjiUkazi: j.takojsnjiUkazi !== false };
+    const j = JSON.parse(b.subarray(0, bytesRead).toString("utf8")) as unknown;
+    return j && typeof j === "object" && !Array.isArray(j) ? (j as Record<string, unknown>) : null;
   } catch {
-    return izklopljeno;
+    return null;
   } finally {
     await h.close().catch(() => undefined);
   }
 }
+async function preberiNastavitve(root: string): Promise<Nastavitve> {
+  const j = await preberiSurovo(root);
+  if (j === "ni") return { vklopljen: true, nacin: "vodenje", takojsnjiUkazi: true };
+  if (!j) return { vklopljen: false, nacin: "vodenje", takojsnjiUkazi: false };
+  return { vklopljen: j.vklopljen === true, nacin: jeNacin(j.nacin) ? j.nacin : "vodenje", takojsnjiUkazi: j.takojsnjiUkazi !== false };
+}
+
+/* ------------------------------------------------------------------ nastavitve zanke (0.2.51, Skydive predlogi 8 in 9) */
+
+/** Hitrost kazalca na Lininem zaslonu (zakasnitev pred premikom in dejanjem), locena od hitrosti modela. */
+export type HitrostKazalca = "premisljeno" | "uravnotezeno" | "hitro";
+export const HITROSTI_KAZALCA: Readonly<Record<HitrostKazalca, number>> = { premisljeno: 900, uravnotezeno: 350, hitro: 0 };
+const jeHitrost = (v: unknown): v is HitrostKazalca => typeof v === "string" && Object.hasOwn(HITROSTI_KAZALCA, v);
+/** »Za posto uporabi ta program, za koledar tistega«: samo ime z DOVOLJENI_PROGRAMI (brez poti in argumentov). */
+export type ProgramiZanke = { posta?: string; koledar?: string };
+export const NAMENI_PROGRAMOV = ["posta", "koledar"] as const;
+/** Samo znani odjemalci poste in koledarja (nikoli lupine, sudo, pkexec, terminali ali interpreterji). */
+export const DOVOLJENI_PROGRAMI: Readonly<Record<keyof ProgramiZanke, readonly string[]>> = {
+  posta: ["thunderbird", "betterbird", "evolution", "geary", "kmail", "claws-mail", "sylpheed", "mailspring"],
+  koledar: ["gnome-calendar", "korganizer", "merkuro-calendar", "evolution", "thunderbird", "betterbird"],
+};
+const programi = (v: unknown): ProgramiZanke | null => {
+  if (v === undefined) return {};
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const izid: ProgramiZanke = {};
+  for (const [k, p] of Object.entries(v)) {
+    if (!(NAMENI_PROGRAMOV as readonly string[]).includes(k) || typeof p !== "string" || (p !== "" && !DOVOLJENI_PROGRAMI[k as keyof ProgramiZanke].includes(p))) return null;
+    if (p) izid[k as keyof ProgramiZanke] = p;
+  }
+  return izid;
+};
+
+export type NastavitveZanke = { hitrost: HitrostKazalca; programi: ProgramiZanke };
+/** Pokvarjeno ali neznano = privzeto (uravnotezeno, brez programov); to ne odpira nicesar. */
+export async function nastavitveZanke(dir?: string): Promise<NastavitveZanke> {
+  const j = await preberiSurovo(resolveDataDir(dir));
+  const o = j && j !== "ni" ? j : {};
+  return { hitrost: jeHitrost(o.hitrostKazalca) ? o.hitrostKazalca : "uravnotezeno", programi: programi(o.programi) ?? {} };
+}
+
+/** Lastnik nastavi hitrost in/ali programe; kar ni podano, ostane. Prazno ime programa ga odstrani. */
+export async function nastaviZankoLastnik(vhod: { hitrost?: unknown; programi?: unknown }, token: string | null, dir?: string): Promise<NastavitveZanke> {
+  const root = resolveDataDir(dir);
+  await requireOwner(token, root);
+  const delo = zapisNastavitev.then(async () => {
+    const prej = await nastavitveZanke(root);
+    const p = vhod?.programi === undefined ? {} : programi(vhod.programi);
+    const h = vhod?.hitrost === undefined ? prej.hitrost : vhod.hitrost;
+    if (!p || !jeHitrost(h) || (vhod?.hitrost === undefined && vhod?.programi === undefined)) throw new Error("Neveljavna nastavitev.");
+    const novi = { ...prej.programi, ...p };
+    for (const k of NAMENI_PROGRAMOV) if (vhod?.programi && typeof vhod.programi === "object" && (vhod.programi as Record<string, unknown>)[k] === "") delete novi[k];
+    const surovo = await preberiSurovo(root);
+    await writeJson(root, NASTAVITVE, { ...(await preberiNastavitve(root)), ...dodatno(surovo), hitrostKazalca: h, programi: novi });
+    return { hitrost: h, programi: novi };
+  });
+  zapisNastavitev = delo.catch(() => undefined);
+  return delo;
+}
+/** Polja zanke, ki jih zapis stikala ne sme izbrisati. */
+const dodatno = (j: Record<string, unknown> | "ni" | null) =>
+  j && j !== "ni" ? { ...(jeHitrost(j.hitrostKazalca) ? { hitrostKazalca: j.hitrostKazalca } : {}), ...(programi(j.programi) ? { programi: programi(j.programi) } : {}) } : {};
 
 /** Stikalo »Lina sme upravljati racunalnik«: privzeto VKLOPLJENO (ni datoteke); sicer samo izrecni true; pokvarjeno = izklopljeno. */
 export async function jeUpravljanjeVklopljeno(dir?: string): Promise<boolean> {
@@ -121,10 +181,10 @@ export async function takojsnjiUkaziVklopljeni(dir?: string): Promise<boolean> {
 }
 
 /** naVoljo (naloga 83): na Windows upravljanja ni (UI Automation ni izmerjen) - stikalo je privzeto vklopljeno, a ne sme obljubljati dejanj. */
-export async function stanjeUpravljanjaLastnik(token: string | null, dir?: string, platforma?: Platforma): Promise<Nastavitve & { naVoljo: boolean }> {
+export async function stanjeUpravljanjaLastnik(token: string | null, dir?: string, platforma?: Platforma): Promise<Nastavitve & NastavitveZanke & { naVoljo: boolean }> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
-  return { ...(await preberiNastavitve(root)), naVoljo: !jeWindows(platforma) };
+  return { ...(await preberiNastavitve(root)), ...(await nastavitveZanke(root)), naVoljo: !jeWindows(platforma) };
 }
 
 /** vklop, nacin in/ali takojsnji (F3); kar ni podano, ostane. Brez vseh = neveljavna nastavitev. */
@@ -145,7 +205,7 @@ async function zapisiNastavitve(root: string, vklop: unknown, nacin: unknown, ta
   const ali = (v: unknown, p: unknown) => (v === undefined ? p : v);
   const novo = { vklopljen: ali(vklop, prej.vklopljen), nacin: ali(nacin, prej.nacin), takojsnjiUkazi: ali(takojsnji, prej.takojsnjiUkazi) };
   if (typeof novo.vklopljen !== "boolean" || !jeNacin(novo.nacin) || typeof novo.takojsnjiUkazi !== "boolean") throw new Error("Neveljavna nastavitev.");
-  await writeJson(root, NASTAVITVE, novo);
+  await writeJson(root, NASTAVITVE, { ...dodatno(await preberiSurovo(root)), ...novo });
   if (!novo.vklopljen) vezave.clear(); // izklop velja takoj, tudi za ze dovoljena okna
   return novo as Nastavitve;
 }

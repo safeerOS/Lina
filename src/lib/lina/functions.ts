@@ -3063,6 +3063,33 @@ export const linZaslonUkazFn = createServerFn({ method: "POST" })
     return ukazZaslonaLastnik(data?.ukaz, await sessionToken());
   });
 
+// --- 0.2.51 (Skydive 1, 2, 4, 7, 10): zanka korakov na Lininem zaslonu - stanje, cilj (samo koncan stavek), Ustavi in odgovori; samo lastnik.
+export const zankaZaslonaStanjeFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { stanjeZankeLastnik } = await import("./zanka-zaslona.server.ts");
+  return stanjeZankeLastnik(await sessionToken());
+});
+
+export const zankaZaslonaUkazFn = createServerFn({ method: "POST" })
+  .validator((data: { ukaz?: unknown; besedilo?: unknown; koncan?: unknown; zeton?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { ukazZankeLastnik } = await import("./zanka-zaslona.server.ts");
+    return ukazZankeLastnik(data ?? {}, await sessionToken());
+  });
+
+// --- 0.2.51 (Skydive 8, 9): hitrost kazalca in programi za posto in koledar (ob upravljanje-zaslona.json), samo lastnik.
+export const nastaviZankoFn = createServerFn({ method: "POST" })
+  .validator((data: { hitrost?: unknown; programi?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nastaviZankoLastnik } = await import("./upravljanje-zaslona.server.ts");
+    return nastaviZankoLastnik(data ?? {}, await sessionToken());
+  });
+
 // ---- Svetovalec lokalnega modela (claude, agy, grok, chatgpt), samo lastnik --------------------------------------------------------
 
 export const svetovalecFn = createServerFn({ method: "GET" }).handler(async () => {
