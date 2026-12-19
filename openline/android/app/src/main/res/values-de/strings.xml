@@ -1005,6 +1005,9 @@
     <string name="assistant_steer_hint">Korrektur oder zusätzliche Anweisung</string>
     <string name="app_ctrl_open_confirm">Bestätigung öffnen</string>
     <string name="app_ctrl_res_noanswer">Auf die Frage kam keine Antwort, daher habe ich gestoppt.</string>
+    <string name="app_ctrl_res_refused">Lina bedient diesen Bildschirm nicht (Lina selbst, ein Systemfenster oder private Nachrichten), daher wurde nichts getan.</string>
+    <string name="app_ctrl_half_text">Die Hälfte des Limits ist erreicht (%1$d Schritte, %2$d s). Aufgabe fortsetzen?</string>
+    <string name="app_ctrl_redirected">Neue Aufgabe für die laufende App-Steuerung: „%1$s“.</string>
     <string name="app_ctrl_res_locked">Das Telefon war gesperrt, deshalb wurde die Aktion nicht ausgeführt. Entsperre es und versuche es erneut.</string>
     <string name="app_ctrl_why_unpaired">Ich kann den Bildschirm nicht lesen: Die ADB-Shell ist nicht gekoppelt.</string>
     <string name="app_ctrl_why_call">Während eines Anrufs steuere ich keine Apps.</string>

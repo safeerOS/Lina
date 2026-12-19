@@ -2,7 +2,8 @@
 """Naloga 68: upravljanje oken racunalnika prek dostopnosti AT-SPI (POROCILO-64, priporocilo C).
 
 Klice ga samo Lina (src/lib/lina/upravljanje-zaslona.server.ts): en ukaz, en JSON argument, en JSON odgovor na stdout.
-Ukazi: okno (vezava okna v ospredju na AT-SPI), drevo, najdi, na_tocki, dejanje (klik ali vnos besedila).
+Ukazi: okno (vezava okna v ospredju na AT-SPI), drevo, najdi, na_tocki, dejanje (klik ali vnos besedila), varnost (polje gesla
+ali zasebno okno pred sliko za model), oznake (stevilke, oznaka, okvir »pokaži«).
 Pravila:
 - vsak ukaz razen »okno« dela samo v oknu, ki ga je lastnik dovolil: ime vodila aplikacije + PID z vodila + pot objekta okna;
   zastarela ali tuja referenca je zavrnjena (element mora biti potomec dovoljenega okna);
@@ -126,21 +127,31 @@ def ime_vodila(o):
     return getattr(getattr(o, "app", None), "bus_name", None)
 
 
-def otroci(o, bus):
-    """Otroci vozlisca, ki pripadajo dovoljeni aplikaciji (isto ime na vodilu); otrok, ki kaze v drugo aplikacijo, se izpusti."""
+NAJVEC_OTROK = 2000
+
+
+def otroci_s_stanjem(o, bus):
+    """(otroci, prekinjeno): kot otroci(), poleg tega pove, ali branje ni bilo popolno (»napaka«) ali je odrezano (»meja«)."""
     try:
-        n = min(o.get_child_count(), 2000)
+        vseh = o.get_child_count()
     except Exception:  # noqa: BLE001
-        return []
-    izid = []
-    for i in range(n):
+        return [], "napaka"
+    izid, prek = [], "meja" if vseh > NAJVEC_OTROK else None
+    for i in range(min(vseh, NAJVEC_OTROK)):
         try:
             c = o.get_child_at_index(i)
         except Exception:  # noqa: BLE001
             c = None
-        if c is not None and ime_vodila(c) == bus:
+        if c is None:
+            prek = prek or "napaka"
+        elif ime_vodila(c) == bus:
             izid.append(c)
-    return izid
+    return izid, prek
+
+
+def otroci(o, bus):
+    """Otroci vozlisca, ki pripadajo dovoljeni aplikaciji (isto ime na vodilu); otrok, ki kaze v drugo aplikacijo, se izpusti."""
+    return otroci_s_stanjem(o, bus)[0]
 
 
 def vid(o):
@@ -214,11 +225,13 @@ def dovoljeno_okno(Atspi, arg):
     napaka("zastarelo", "dovoljeno okno ne obstaja vec (zaprto ali ponovno odprto)")
 
 
-def obhod(Atspi, koren, rok, najvec):
-    """Obhod v sirino z mejo casa in vozlisc, samo vozlisca aplikacije okna; vrne (vozlisca, prekinjeno)."""
+def obhod(Atspi, koren, rok, najvec, strogo=False):
+    """Obhod v sirino z mejo casa in vozlisc, samo vozlisca aplikacije okna; vrne (vozlisca, prekinjeno).
+    strogo (varnost pred sliko): neuspelo branje otrok ali odrez otrok = prekinjeno (neznano, slike ni)."""
     bus = ime_vodila(koren)
     vrsta = [(koren, 0)]
     izid = []
+    prek = None
     while vrsta:
         if time.monotonic() > rok:
             return izid, "rok"
@@ -226,8 +239,10 @@ def obhod(Atspi, koren, rok, najvec):
             return izid, "meja"
         o, g = vrsta.pop(0)
         izid.append((o, g))
-        vrsta.extend((c, g + 1) for c in otroci(o, bus))
-    return izid, None
+        oo, p = otroci_s_stanjem(o, bus)
+        prek = prek or (p if strogo else None)
+        vrsta.extend((c, g + 1) for c in oo)
+    return izid, prek
 
 
 def opis_vozlisca(Atspi, o, g):
@@ -430,6 +445,130 @@ def ukaz_dejanje(Atspi, arg):
     napaka("argumenti", "vrsta mora biti klik ali vnesi")
 
 
+# shortcut: seznam znanih brskalnikov in Electron aplikacij; nova taka aplikacija brez vozlisca vsebine uide - dodaj jo sem
+BRSKALNIK = re.compile(r"firefox|librewolf|waterfox|chrom|brave|vivaldi|opera|edge|epiphany|midori|falkon|qutebrowser|safeer.?browser|"
+                       r"electron|(?<![a-z])code(?![a-z])|vscodium|cursor|discord|slack|signal|obsidian|teams", re.IGNORECASE)
+VLOGE_VSEBINE = ("document web", "document frame", "document", "html container")
+
+
+def vloga_imena(o):
+    try:
+        return o.get_role_name() or ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+VNOSNE_VLOGE = ("text", "entry", "password text", "spin button", "editbar", "combo box", "terminal")
+
+
+def je_vnosno(Atspi, o):
+    """Polje za vnos (urejljivo ali vloga vnosa); napis, meni ali zavihek z besedo »geslo« ni polje."""
+    try:
+        if o.get_state_set().contains(Atspi.StateType.EDITABLE):
+            return True
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        return (o.get_role_name() or "") in VNOSNE_VLOGE
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def ima_geslo(Atspi, vozlisca, rok=None):
+    """True = polje gesla (vloga, atribut) ali vnosno polje, ki ga ime oznacuje kot geslo/kodo; None = casovna meja (neznano)."""
+    for o in vozlisca:
+        if rok is not None and time.monotonic() > rok:
+            return None
+        # strogo: neberljivi atributi = geslo (slike ni)
+        if je_geslo(Atspi, o, strogo=True) or (je_vnosno(Atspi, o) and ime_gesla(o)):
+            return True
+    return False
+
+
+def ukaz_varnost(Atspi, arg):
+    """Pred sliko za model: okna (pid, naslov) - zasebno ime ali polje gesla kjerkoli v drevesu. Ne bere besedila gesel.
+
+    Okno, ki ga ni v drevesu, je napaka (Lina takrat slike ne poslje). Ob geslu vrne vozlisca (brez besedila gesel) za opis brez slike.
+    """
+    okna, vzorec = arg.get("okna"), arg.get("zasebno")
+    if not isinstance(okna, list) or not 1 <= len(okna) <= 50 or not isinstance(vzorec, str) or not vzorec:
+        napaka("argumenti", "okna: 1-50, zasebno: vzorec")
+    rok = time.monotonic() + min(max(int(arg.get("rokMs", 3000)), 1), 10000) / 1000
+    najvec = min(max(int(arg.get("najvec", NAJVEC_VOZLISC)), 1), NAJVEC_VOZLISC)
+    izid = {"ok": True, "geslo": False, "zasebno": False, "prekinjeno": None, "vozlisca": []}
+    for w in okna:
+        if not isinstance(w, dict) or not isinstance(w.get("pid"), int) or not isinstance(w.get("naslov"), str) \
+                or not isinstance(w.get("razred", ""), str):
+            napaka("argumenti", "okno: pid, naslov in razred (niz)")
+        apps = najdi_aplikacijo(Atspi, w["pid"])
+        # okno z istim naslovom; ce ga ni (naslov X11 in AT-SPI se razlikujeta), vsa okna aplikacije (vec pregleda, ne manj)
+        vsa = [(a, o) for a in apps for o in okna_aplikacije(Atspi, a)]
+        kand = [(a, o) for a, o in vsa if (o.get_name() or "") == w["naslov"]] or vsa
+        if not kand:
+            napaka("brez_drevesa", "okno ni v drevesu dostopnosti")
+        for a, o in kand:
+            if re.search(vzorec, f"{a.get_name() or ''}\t{o.get_name() or ''}", re.IGNORECASE):
+                izid.update(zasebno=True, vozlisca=[])
+                izhod(izid)
+            vozl, prek = obhod(Atspi, o, rok, najvec, strogo=True)
+            g = ima_geslo(Atspi, [v for v, _ in vozl], rok)
+            # brskalnik ali Electron brez vozlisca vsebine strani: drevo spletne vsebine ni dosegljivo (polja gesla ne vidimo)
+            brskalnik = BRSKALNIK.search(f"{a.get_name() or ''}\t{w.get('razred') or ''}")
+            brez_vsebine = brskalnik and not any(vloga_imena(v) in VLOGE_VSEBINE for v, _ in vozl)
+            izid["prekinjeno"] = izid["prekinjeno"] or prek or ("rok" if g is None else None) or ("brez_vsebine" if brez_vsebine else None)
+            if g:
+                izid["geslo"] = True
+                # opis samo ob geslu (Lina ga poslje namesto slike); najvec 120 vozlisc
+                izid["vozlisca"].extend(opis_vozlisca(Atspi, v, gl) for v, gl in vozl[:max(0, 120 - len(izid["vozlisca"]))])
+    izhod(izid)
+
+
+def veljaven_okvir(o):
+    """Okvir kontrolnika (zaslonske tocke): cela stevila, sirina in visina vsaj 1, vse do 30000."""
+    return isinstance(o, dict) and set(o) == {"x", "y", "w", "h"} and all(
+        type(o[k]) is int and 0 <= o[k] <= 30000 for k in o) and o["w"] >= 1 and o["h"] >= 1
+
+
+def trakovi_okvirja(o, d):
+    """Stirje trakovi debeline d TIK ZUNAJ kontrolnika (x, y, w, h): kontrolnik ostane nepokrit, ob robu zaslona brez negativnih tock."""
+    x0, y0 = max(o["x"] - d, 0), max(o["y"] - d, 0)
+    x1, y1 = o["x"] + o["w"] + d, o["y"] + o["h"] + d
+    trakovi = [
+        (x0, y0, x1 - x0, o["y"] - y0),            # zgoraj
+        (x0, o["y"] + o["h"], x1 - x0, d),         # spodaj
+        (x0, o["y"], o["x"] - x0, o["h"]),         # levo
+        (o["x"] + o["w"], o["y"], d, o["h"]),      # desno
+    ]
+    return [t for t in trakovi if t[2] >= 1 and t[3] >= 1]
+
+
+def v_okvirju(x, y, o):
+    return o["x"] <= x < o["x"] + o["w"] and o["y"] <= y < o["y"] + o["h"]
+
+
+def tipka_esc_pritisnjena():
+    """Branje stanja tipkovnice (XQueryKeymap) brez zajema tipkovnice in brez poslusalcev; None = ni mogoce (oznaka izgine po casu)."""
+    try:
+        import ctypes
+        x = ctypes.CDLL("libX11.so.6")
+        x.XOpenDisplay.restype = ctypes.c_void_p
+        x.XOpenDisplay.argtypes = [ctypes.c_char_p]
+        x.XKeysymToKeycode.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+        x.XQueryKeymap.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+        d = x.XOpenDisplay(None)
+        if not d:
+            return None
+        koda = x.XKeysymToKeycode(d, 0xFF1B)
+        buf = ctypes.create_string_buffer(32)
+
+        def pritisnjena():
+            x.XQueryKeymap(d, buf)
+            return bool(buf.raw[koda // 8] & (1 << (koda % 8)))
+        return pritisnjena if koda else None
+    except Exception:  # noqa: BLE001 - brez libX11 velja samo cas
+        return None
+
+
 def ukaz_oznake(arg):
     """Oznake na zaslonu (OpenSky »show numbers«, »label«): majhna okna override-redirect za `sekund` s.
 
@@ -443,6 +582,15 @@ def ukaz_oznake(arg):
         if not isinstance(o, dict) or not all(isinstance(o.get(k), int) and 0 <= o[k] <= 30000 for k in ("x", "y")) \
                 or not isinstance(o.get("besedilo"), str) or not 1 <= len(o["besedilo"]) <= 120:
             napaka("argumenti", "oznaka: x, y in besedilo do 120 znakov")
+    okvir = arg.get("okvir")
+    if okvir is not None and not veljaven_okvir(okvir):
+        napaka("argumenti", "okvir: x, y, w, h (cela stevila, w in h vsaj 1)")
+    if okvir is not None:
+        # brez cairo okna ni mogoce narediti prepustnih za klike: oznaka ob kontrolniku bi prestregla lastnikov klik
+        try:
+            import cairo  # noqa: F401
+        except ImportError:
+            napaka("ni_cairo", "Manjka cairo za Python (okvir bi prestregel klike). Namestite ga sami: sudo apt install python3-gi-cairo (Lina ne namešča paketov).")
     try:
         import gi
         gi.require_version("Gtk", "3.0")
@@ -481,30 +629,64 @@ def ukaz_oznake(arg):
             import cairo
         except ImportError:
             cairo = None
-        for o in oznake:
-            w = Gtk.Window(type=Gtk.WindowType.POPUP)
-            w.set_wmclass("lina-oznake", "Lina")
-            w.set_title("Lina oznake")
-            w.set_accept_focus(False)
-            w.add(Gtk.Label(label=o["besedilo"]))
-            w.move(o["x"], o["y"])
-            w.show_all()
+        # okvir »pokaži«: barve iz src/styles.css (--color-signal #c4272f, --color-sheet #fffaf3, --color-ink #1c1612);
+        # 3 px signal z 2 px kontrastnim robom, brez polnila kontrolnika, brez animacije (zmanjsano gibanje velja vedno)
+        css.load_from_data(b"window{background:#ffd400;border:1px solid #000;} label{color:#000;font:bold 14px sans-serif;padding:0 4px;}"
+                           b"window.okvir{background:#c4272f;border:2px solid #fffaf3;}"
+                           b"window.klikni{background:#1c1612;border:2px solid #c4272f;} window.klikni label{color:#fffaf3;}")
+
+        def okno(x, y, razred, besedilo=None, w=None, h=None):
+            o = Gtk.Window(type=Gtk.WindowType.POPUP)
+            o.set_wmclass("lina-oznake", "Lina")
+            o.set_title("Lina oznake")
+            o.set_accept_focus(False)
+            if razred:
+                o.get_style_context().add_class(razred)
+            if besedilo is not None:
+                o.add(Gtk.Label(label=besedilo))
+            if w is not None:
+                o.set_default_size(w, h)
+                o.set_size_request(w, h)
+            o.move(x, y)
+            o.show_all()
+            # prepustno za klike in brez fokusa: vhod gre skozi v okno pod oznako
             if cairo is not None:
-                w.get_window().input_shape_combine_region(cairo.Region(), 0, 0)
+                o.get_window().input_shape_combine_region(cairo.Region(), 0, 0)
+
+        if okvir is not None:
+            for x, y, w, h in trakovi_okvirja(okvir, 7):
+                okno(x, y, "okvir", w=w, h=h)
+        for o in oznake:
+            okno(o["x"], o["y"], "klikni" if okvir is not None else None, o["besedilo"])
         os.write(pisi, b"1")
         os.close(pisi)
         GLib.timeout_add(sekund * 1000, Gtk.main_quit)
+        # Esc (kjerkoli) ali klik v kontrolnik skrije oznake: samo branje stanja na 50 ms, brez zajema in brez poslusalcev
+        esc = tipka_esc_pritisnjena()
+        kazalec = Gdk.Display.get_default().get_default_seat().get_pointer()
+
+        def preveri():
+            if esc is not None and esc():
+                Gtk.main_quit()
+                return False
+            if okvir is not None:
+                _, x, y, maska = Gdk.get_default_root_window().get_device_position(kazalec)
+                if maska & Gdk.ModifierType.BUTTON1_MASK and v_okvirju(x, y, okvir):
+                    Gtk.main_quit()
+                    return False
+            return True
+        GLib.timeout_add(50, preveri)
         Gtk.main()
     finally:
         os._exit(0)
 
 
-UKAZI = {"okno": ukaz_okno, "drevo": ukaz_drevo, "najdi": ukaz_najdi, "na_tocki": ukaz_na_tocki, "dejanje": ukaz_dejanje}
+UKAZI = {"okno": ukaz_okno, "drevo": ukaz_drevo, "najdi": ukaz_najdi, "na_tocki": ukaz_na_tocki, "dejanje": ukaz_dejanje, "varnost": ukaz_varnost}
 
 
 def main():
     if len(sys.argv) != 3 or (sys.argv[1] not in UKAZI and sys.argv[1] != "oznake"):
-        napaka("argumenti", "uporaba: lina-atspi.py <okno|drevo|najdi|na_tocki|dejanje|oznake> <json>")
+        napaka("argumenti", "uporaba: lina-atspi.py <okno|drevo|najdi|na_tocki|dejanje|varnost|oznake> <json>")
     try:
         arg = json.loads(sys.argv[2])
     except ValueError:

@@ -196,7 +196,7 @@ export function MedijiPanel() {
           </p>
         ) : null}
         {zasedeno && video ? <p className="text-xs text-[var(--color-moss)]">{t2("medVideoCaka")}</p> : null}
-        <button type="submit" disabled={zasedeno || !opis.trim()} className="self-start rounded-full bg-[var(--color-ink)] px-6 py-2.5 text-sm text-[var(--color-on-ink)] disabled:opacity-50">
+        <button type="submit" disabled={zasedeno || !opis.trim()} className="self-start rounded-full bg-[var(--color-ink)] px-6 py-2.5 text-sm text-[var(--color-paper)] disabled:opacity-50">
           {zasedeno ? t2("medUstvarjam") : t2("medUstvari")}
         </button>
       </form>
@@ -279,7 +279,7 @@ export function MotivacijaBesedilo({ rezerva }: { rezerva: string }) {
   return (
     <aside className="lina-karta lina-majhni">
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-        <path d="M12 2l2.9 6.3 6.9.7-5.2 4.6 1.5 6.8L12 17l-6.1 3.4 1.5-6.8L2.2 9l6.9-.7z" fill="#ffc531" />
+        <path d="M12 2l2.9 6.3 6.9.7-5.2 4.6 1.5 6.8L12 17l-6.1 3.4 1.5-6.8L2.2 9l6.9-.7z" fill="var(--color-brass)" />
       </svg>
       {m ? (
         <span className="lina-mot">

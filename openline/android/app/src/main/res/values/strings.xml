@@ -1013,6 +1013,9 @@
     <string name="assistant_steer_hint">Correction or extra instruction</string>
     <string name="app_ctrl_open_confirm">Open confirmation</string>
     <string name="app_ctrl_res_noanswer">There was no answer to the question, so I stopped.</string>
+    <string name="app_ctrl_res_refused">Lina does not operate this screen (Lina itself, a system window or private messages), so nothing was done.</string>
+    <string name="app_ctrl_half_text">Halfway through the limit (%1$d steps, %2$d s). Continue the task?</string>
+    <string name="app_ctrl_redirected">New task for the running app control: “%1$s”.</string>
     <string name="app_ctrl_res_locked">The phone was locked, so the action was not carried out. Unlock it and try again.</string>
     <string name="app_ctrl_why_unpaired">I cannot read the screen: the ADB shell is not paired.</string>
     <string name="app_ctrl_why_call">I do not control apps during a call.</string>

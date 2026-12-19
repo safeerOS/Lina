@@ -44,6 +44,7 @@ test("pretakanje: osnutek je viden tudi v polnem pogovoru, ne samo v kompaktnem 
   const osn = zaKompakt.indexOf('data-osnutek="true"');
   assert.ok(osn > 0, "polni pogled nima osnutka");
   assert.ok(zaKompakt.slice(osn, osn + 600).includes("<MarkdownMini besedilo={osnutek} />"));
-  assert.ok(osn < zaKompakt.indexOf('t("pogovorPremislja")'), "osnutek mora biti pred kazalnikom razmisljanja");
+  // Z6 (posvet zasnove 19. 12. 2026): kazalnik razmisljanja je v eni vrstici stanja nad vnosnim poljem (ZnakStanja), pod pogovorom
+  assert.ok(osn < zaKompakt.indexOf("<ZnakStanja"), "osnutek mora biti pred kazalnikom razmisljanja");
 });
 

@@ -242,6 +242,10 @@ jobs:
       - name: Preizkusi Lina-Kernel (python unittest)
         run: python3 -m unittest -v scripts/test_lina_kernel.py
 
+      # 0.2.51: pomocnik dostopnosti (okvir »pokaži«, varovalo slike) - ciste funkcije, brez AT-SPI in zaslona
+      - name: Preizkusi pomocnika AT-SPI (python unittest)
+        run: python3 -m unittest -v scripts/test_lina_atspi.py
+
       - name: Preizkusi vitest (specifikacije .spec.ts)
         run: |
           set +e

@@ -14,8 +14,8 @@ import { besediloOcene, t2, type Beseda2 } from "./besedila.ts";
  * mirna kartica z navadnimi besedami namesto imen faz.
  */
 
-const POLJE = "rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-1.5 text-sm outline-none focus:border-[var(--aurora-1)]";
-const GLAVNI = "rounded-full bg-[var(--color-signal)] px-4 py-1.5 text-sm text-[var(--color-on-ink)] disabled:opacity-50";
+const POLJE = "rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-1.5 text-sm focus:border-[var(--color-ink)]";
+const GLAVNI = "rounded-full bg-[var(--color-ink-fill)] px-4 py-1.5 text-sm text-[var(--lina2-na-polnilu)] disabled:opacity-50";
 
 type Ukaz = (u: Record<string, unknown>) => Promise<boolean>;
 

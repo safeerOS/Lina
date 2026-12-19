@@ -134,7 +134,8 @@ function opisRazloga(r: RazlogNaloge): string {
   }
 }
 
-const POLJE = "rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none focus:border-[var(--aurora-1)]";
+// Z8: brez outline-none; viden fokus ostane globalni obroc iz styles.css
+const POLJE = "rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm focus:border-[var(--color-ink)]";
 
 export const PREDPONA_AGENTA = "agent:";
 type ZavihekDelavnice = "miza" | "rutine" | "agenti" | "nastavitve";
@@ -324,7 +325,7 @@ export function RacunalnikPanel({ vNalogah = false, zacetni }: { vNalogah?: bool
                   role="tab"
                   aria-selected={aktiven}
                   onClick={() => setZavihek(id)}
-                  className={aktiven ? "rounded-full bg-[var(--color-signal)] px-3.5 py-1.5 text-sm font-medium text-[var(--color-on-ink)]" : "lina-gumb-majhen"}
+                  className={aktiven ? "rounded-full bg-[var(--color-ink-fill)] px-3.5 py-1.5 text-sm font-medium text-[var(--lina2-na-polnilu)]" : "lina-gumb-majhen"}
                 >
                   {napis}{stevilo > 0 ? ` (${stevilo})` : ""}
                 </button>
@@ -335,22 +336,22 @@ export function RacunalnikPanel({ vNalogah = false, zacetni }: { vNalogah?: bool
 
         <div className={`${vNalogah ? "hidden" : "grid"} grid-cols-2 gap-2 text-xs sm:grid-cols-4`}>
           <button type="button" onClick={() => setZavihek(cakajoOrk === 0 && cakajoKl > 0 ? "agenti" : "miza")}
-            className="rounded-lg border border-[var(--color-rule)] px-3 py-2 text-left hover:border-[var(--aurora-1)]">
+            className="rounded-lg border border-[var(--color-rule)] px-3 py-2 text-left hover:border-[var(--color-ink)]">
             <div className="text-[var(--color-moss)]">{t2("delKpiCakaTebe")}</div>
             <div className="text-base font-semibold text-[var(--color-ink)]">{cakajoOrk + cakajoKl}</div>
           </button>
           <button type="button" onClick={() => setZavihek("miza")}
-            className="rounded-lg border border-[var(--color-rule)] px-3 py-2 text-left hover:border-[var(--aurora-1)]">
+            className="rounded-lg border border-[var(--color-rule)] px-3 py-2 text-left hover:border-[var(--color-ink)]">
             <div className="text-[var(--color-moss)]">{t2("delKpiVTeku")}</div>
             <div className="text-base font-semibold text-[var(--color-ink)]">{tecejoOrk + tecejoKl}</div>
           </button>
           <button type="button" onClick={() => setZavihek("rutine")}
-            className="rounded-lg border border-[var(--color-rule)] px-3 py-2 text-left hover:border-[var(--aurora-1)]">
+            className="rounded-lg border border-[var(--color-rule)] px-3 py-2 text-left hover:border-[var(--color-ink)]">
             <div className="text-[var(--color-moss)]">{t2("delKpiRutine")}</div>
             <div className="text-base font-semibold text-[var(--color-ink)]">{aktivneRutine}</div>
           </button>
           <button type="button" onClick={() => setZavihek("agenti")}
-            className="rounded-lg border border-[var(--color-rule)] px-3 py-2 text-left hover:border-[var(--aurora-1)]">
+            className="rounded-lg border border-[var(--color-rule)] px-3 py-2 text-left hover:border-[var(--color-ink)]">
             <div className="text-[var(--color-moss)]">{t2("delKpiAgenti")}</div>
             <div className="text-base font-semibold text-[var(--color-ink)]">{pripravljeni.length} / {stanje?.agenti.length ?? 0}</div>
           </button>
@@ -390,7 +391,7 @@ export function RacunalnikPanel({ vNalogah = false, zacetni }: { vNalogah?: bool
                 </span>
                 {razclenjenUrnik ? (
                   <label className="flex cursor-pointer items-center gap-1.5 text-[var(--color-ink)]">
-                    <input type="checkbox" className="h-3.5 w-3.5" checked={samoPovej} onChange={(e) => setSamoPovej(e.target.checked)} />
+                    <input type="checkbox" checked={samoPovej} onChange={(e) => setSamoPovej(e.target.checked)} />
                     <span>{t2("delSkatlaSamoPovej")}</span>
                   </label>
                 ) : null}
@@ -403,7 +404,7 @@ export function RacunalnikPanel({ vNalogah = false, zacetni }: { vNalogah?: bool
                   </button>
                 ) : null}
                 <button type="submit" disabled={skatlaZaposlena || !skatlaCilj.trim()}
-                  className="rounded-full bg-[var(--color-signal)] px-4 py-1.5 text-sm text-[var(--color-on-ink)] disabled:opacity-50">
+                  className="rounded-full bg-[var(--color-ink-fill)] px-4 py-1.5 text-sm text-[var(--lina2-na-polnilu)] disabled:opacity-50">
                   {skatlaZaposlena ? t2("delSkatlaZaganja") : razclenjenUrnik ? t2("delSkatlaDodajRutino") : t2("delSkatlaZazeni")}
                 </button>
               </div>
@@ -441,6 +442,19 @@ export function RacunalnikPanel({ vNalogah = false, zacetni }: { vNalogah?: bool
 
       {zavihek === "rutine" ? (
         <RutineKartica stanje={rutineStanje} zaposlen={rutZaposlen} napaka={rutNapaka} onUkaz={ukazRutinUi} />
+      ) : null}
+      {/* Z11: v pogledu Naloge je »Zunanja koda« v zavihku Orodja */}
+      {zavihek === "rutine" && vNalogah ? (
+        <>
+          <OrkestratorKartica samoZunanjaKoda zunanjeStanje={orkStanje} onStanje={setOrkStanje} />
+          <HitraAnalizaKodeKartica
+            onZazeni={async (cilj) => {
+              const r = await ukazOrkestratorjaFn({ data: { ukaz: { vrsta: "nova", cilj } } });
+              if (r.ok) setOrkStanje(r.stanje);
+              else throw new Error(r.razlog ?? "napaka");
+            }}
+          />
+        </>
       ) : null}
 
       {zavihek === "agenti" ? (
@@ -482,7 +496,7 @@ export function RacunalnikPanel({ vNalogah = false, zacetni }: { vNalogah?: bool
                   {t("rcNajprejNacrt")}
                 </label>
                 {napaka ? <p role="alert" className="text-sm text-[var(--color-signal)]">{napaka}</p> : null}
-                <button type="submit" disabled={zaposlen || !mapa.trim() || !besedilo.trim()} className="self-start rounded-full bg-[var(--color-signal)] px-5 py-2 text-sm text-[var(--color-on-ink)] disabled:opacity-50">
+                <button type="submit" disabled={zaposlen || !mapa.trim() || !besedilo.trim()} className="self-start rounded-full bg-[var(--color-ink-fill)] px-5 py-2 text-sm text-[var(--lina2-na-polnilu)] disabled:opacity-50">
                   {t("rcPripravi")}
                 </button>
               </form>
@@ -598,7 +612,7 @@ export function VprasanjaAgentaKartica() {
               <div className="mt-2 flex gap-2">
                 {/* na vprašanje se odgovori z besedilom na kartici naloge: »Dovoli« tu nima pomena */}
                 {v.orodje === "vprasaj_lastnika" ? null : v.odrezano ? <p className="text-sm text-[var(--color-signal)]">{t("vaOdrezano")}</p> : (
-                  <button type="button" disabled={zaposlen} onClick={() => void odgovori(v, "dovoli")} className="rounded-full bg-[var(--color-ink)] px-4 py-1.5 text-sm text-[var(--color-on-ink)] disabled:opacity-50">
+                  <button type="button" disabled={zaposlen} onClick={() => void odgovori(v, "dovoli")} className="rounded-full bg-[var(--color-ink)] px-4 py-1.5 text-sm text-[var(--color-paper)] disabled:opacity-50">
                     {t("vaDovoli")}
                   </button>
                 )}
@@ -1181,7 +1195,7 @@ export function AgentiKartica({ stanje, zaposlen, onUkaz }: { stanje: JavnoStanj
           ) : null}
         </fieldset>
         <PodobneIzbira id="podobne-dodeli" izbrano={podobne} onIzbira={setPodobne} onemogoceno={zaposlen} />
-        <button type="submit" disabled={zaposlen || !izbran || !mapa.trim() || !besedilo.trim() || !pogoj || !stanje.geslo} className="self-start rounded-full bg-[var(--color-signal)] px-5 py-2 text-sm text-[var(--color-on-ink)] disabled:opacity-50">
+        <button type="submit" disabled={zaposlen || !izbran || !mapa.trim() || !besedilo.trim() || !pogoj || !stanje.geslo} className="self-start rounded-full bg-[var(--color-ink-fill)] px-5 py-2 text-sm text-[var(--lina2-na-polnilu)] disabled:opacity-50">
           {t("agDodeli")}
         </button>
       </form>
@@ -1418,7 +1432,7 @@ export function GradnjeKartica() {
           </select>
         </label>
         <div className="flex flex-wrap gap-2">
-          <button type="submit" disabled={zaposlen || !veja || !stanje.vklopljeno} className="rounded-full bg-[var(--color-signal)] px-5 py-2 text-sm text-[var(--color-on-ink)] disabled:opacity-50">
+          <button type="submit" disabled={zaposlen || !veja || !stanje.vklopljeno} className="rounded-full bg-[var(--color-ink-fill)] px-5 py-2 text-sm text-[var(--lina2-na-polnilu)] disabled:opacity-50">
             {t("ghPripravi")}
           </button>
           <button type="button" disabled={zaposlen || !stanje.vklopljeno} className="lina-gumb-majhen" onClick={() => void ukaz({ ukaz: "veje" })}>
@@ -1731,7 +1745,7 @@ function N8nKartica() {
               <input value={ime} onChange={(e) => setIme(e.target.value)} maxLength={80} className={POLJE} />
             </label>
             <div className="flex flex-wrap gap-2">
-              <button type="submit" disabled={zaposlen || opis.trim().length < 3} className="rounded-full bg-[var(--color-signal)] px-4 py-1.5 text-sm text-[var(--color-on-ink)] disabled:opacity-50">
+              <button type="submit" disabled={zaposlen || opis.trim().length < 3} className="rounded-full bg-[var(--color-ink-fill)] px-4 py-1.5 text-sm text-[var(--lina2-na-polnilu)] disabled:opacity-50">
                 {t("n8nUstvariPredlog")}
               </button>
               <button type="button" disabled={zaposlen} className="lina-gumb-majhen" onClick={() => void ukaz({ ukaz: "seznam" })}>
@@ -1944,7 +1958,7 @@ export function SlackKartica() {
             {t2("slkNiPovezan")}
             <input id="slack-vnos" type="password" autoComplete="off" spellCheck={false} value={vnos} onChange={(e) => setVnos(e.target.value)} maxLength={300} placeholder={t2("slkNamig")} className={POLJE} disabled={nalagam || zaposlen} />
           </label>
-          <button type="button" disabled={nalagam || zaposlen || !vnos.trim()} className="rounded-full bg-[var(--color-signal)] px-4 py-1.5 text-sm text-[var(--color-on-ink)] self-start disabled:opacity-50" onClick={() => void poveži()}>
+          <button type="button" disabled={nalagam || zaposlen || !vnos.trim()} className="rounded-full bg-[var(--color-ink-fill)] px-4 py-1.5 text-sm text-[var(--lina2-na-polnilu)] self-start disabled:opacity-50" onClick={() => void poveži()}>
             {zaposlen ? t2("slkPovezujem") : t2("slkPoveziGumb")}
           </button>
         </div>
@@ -2017,7 +2031,7 @@ export function HitraAnalizaKodeKartica({ onZazeni }: { onZazeni: (cilj: string)
                 type="button"
                 onClick={() => setAkcija(a.id)}
                 className={akcija === a.id
-                  ? "rounded-full bg-[var(--color-signal)] px-3 py-1 text-xs font-medium text-[var(--color-on-ink)]"
+                  ? "rounded-full bg-[var(--color-ink-fill)] px-3 py-1 text-xs font-medium text-[var(--lina2-na-polnilu)]"
                   : "lina-gumb-majhen text-xs"}
               >
                 {t2(a.oznaka)}
@@ -2042,7 +2056,7 @@ export function HitraAnalizaKodeKartica({ onZazeni }: { onZazeni: (cilj: string)
           <button
             type="submit"
             disabled={zaposlen || (!koda.trim() && !napakaBesedilo.trim())}
-            className="rounded-full bg-[var(--color-signal)] px-4 py-1.5 text-sm font-medium text-[var(--color-on-ink)] disabled:opacity-50"
+            className="rounded-full bg-[var(--color-ink-fill)] px-4 py-1.5 text-sm font-medium text-[var(--lina2-na-polnilu)] disabled:opacity-50"
           >
             {zaposlen ? t2("analizaKodeZaganjam") : t2("analizaKodeGumb")}
           </button>

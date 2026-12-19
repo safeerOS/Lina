@@ -54,7 +54,7 @@ export function VnosGeslaLastnika({ onNastavljeno }: { onNastavljeno?: () => voi
             value={geslo}
             onChange={(e) => setGeslo(e.target.value)}
             placeholder={t2("gesNovoNamig")}
-            className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none focus:border-[var(--aurora-1)]"
+            className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm focus:border-[var(--color-ink)]"
             disabled={zaposlen}
           />
         </label>
@@ -67,7 +67,7 @@ export function VnosGeslaLastnika({ onNastavljeno }: { onNastavljeno?: () => voi
             value={ponovi}
             onChange={(e) => setPonovi(e.target.value)}
             placeholder={t2("gesPonoviNamig")}
-            className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none focus:border-[var(--aurora-1)]"
+            className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm focus:border-[var(--color-ink)]"
             disabled={zaposlen}
           />
         </label>

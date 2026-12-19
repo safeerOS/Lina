@@ -188,13 +188,17 @@ function lazno(o: { okno?: string; oknoPo?: string; opis?: string; obPosnetku?: 
     }
     if (program === "/lazno/xdotool") {
       if (args[0] === "getactivewindow") return out("777\n");
+      if (args[0] === "getwindowpid") return out("4321\n");
       return out(args[0] === "getwindowclassname" ? (posneto && o.oknoPo ? o.oknoPo : (o.okno ?? "Gedit")) : "zapiski.txt");
     }
+    // 0.2.51 varovalo slike: pomocnik AT-SPI (ukaz varnost) vrne cisto drevo - slika sme k modelu
+    if (program === "/lazno/python3") return out(JSON.stringify({ ok: true, geslo: false, zasebno: false, prekinjeno: null, vozlisca: [] }));
     throw new Error(`neznan program ${program}`);
   };
   const odv: OdvisnostiZaslona = {
     izvedi,
-    najdi: (ime) => (ime === "import" ? "/lazno/import" : ime === "xdotool" ? "/lazno/xdotool" : null),
+    najdi: (ime) => (ime === "import" ? "/lazno/import" : ime === "xdotool" ? "/lazno/xdotool" : ime === "python3" ? "/lazno/python3" : null),
+    skriptaAtspi: "/lazno/lina-atspi.py",
     okolje: { DISPLAY: ":0", PATH: "/lazno" },
     windows: false,
     opisi: async (png) => (opisi.push(png), o.opis ?? "Urejevalnik z besedilom."),

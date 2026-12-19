@@ -17,7 +17,8 @@ import { CakaTebe, MapaNaloge, PopravekSeje } from "./seje.tsx";
 import { nadaljevanjeSeje, naslovProjekta, odlocitevSeje, sejaPoId } from "@/lib/lina/seje.ts";
 import type { DejanjeAgenta, SkupinaDejanja } from "@/lib/lina/dnevnik-dejanj.ts";
 
-const POLJE = "rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none focus:border-[var(--aurora-1)]";
+// Z8: brez outline-none; viden fokus ostane globalni obroc iz styles.css
+const POLJE = "rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm focus:border-[var(--color-ink)]";
 const KONCNE = ["koncano", "ustavljeno", "napaka"];
 
 type Naloga = StanjeOrkestratorja["naloge"][number];
@@ -52,7 +53,13 @@ export function OrkestratorKartica({
   onSeja,
   sStikali = false,
   brezSeznama = false,
+  brezZunanjeKode = false,
+  samoZunanjaKoda = false,
 }: {
+  /** Z11: v pogledu Naloge je »Zunanja koda« v zavihku Orodja, ne pod obrazcem. */
+  brezZunanjeKode?: boolean;
+  /** Z11: samo kartica »Zunanja koda« (zavihek Orodja). */
+  samoZunanjaKoda?: boolean;
   filter?: FilterOrkestratorja;
   brezObrazca?: boolean;
   naslov?: string;
@@ -149,40 +156,15 @@ export function OrkestratorKartica({
         {popravek ? <PopravekSeje key={p?.id ?? n?.id} vrsta={popravek} n={n} p={p} zaposlen={zaposlen} onUkaz={ukaz} /> : null}
         {sStikali ? (
           <label className="flex cursor-pointer items-start gap-2 text-sm">
-            <input type="checkbox" className="mt-0.5 h-4 w-4" checked={st.turbo} disabled={zaposlen} onChange={(e) => void ukaz({ vrsta: "turbo", vklop: e.target.checked })} />
+            <input type="checkbox" className="mt-0.5" checked={st.turbo} disabled={zaposlen} onChange={(e) => void ukaz({ vrsta: "turbo", vklop: e.target.checked })} />
             <span><span className="font-medium">{t2("turboNaslov")}</span><span className="block text-xs text-[var(--color-moss)]">{t2("turboOpis")}</span></span>
           </label>
         ) : null}
       </div>
     );
   }
-  return (
-    <div className="lina-kartica min-w-0">
-      <h3><Ikona ime="racunalnik" /> {naslov ?? t("orkNaslov")}</h3>
-      <p className="text-sm text-[var(--color-moss)]">{opis ?? (st.vklopljen ? t("orkNamig") : t("orkIzklopljeno"))}</p>
-      {st.indeksObnovljen ? <p role="note" className="mt-2 text-sm text-[var(--color-signal)]">{t("orkIndeksObnovljen")}</p> : null}
-      <label className="mt-2 flex cursor-pointer items-start gap-2 text-sm">
-        <input type="checkbox" className="mt-0.5 h-4 w-4" checked={st.turbo} disabled={zaposlen} onChange={(e) => void ukaz({ vrsta: "turbo", vklop: e.target.checked })} />
-        <span><strong>{t2("turboNaslov")}</strong> — <span className="text-[var(--color-moss)]">{t2("turboOpis")}</span></span>
-      </label>
-      <LininZaslon />
-      {st.vklopljen && !brezObrazca ? (
-        <>
-          <form
-            className="mt-3 flex flex-col gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (cilj.trim()) void ukaz({ vrsta: "nova", cilj }).then((ok) => ok && setCilj(""));
-            }}
-          >
-            <label className="grid gap-1 text-sm" htmlFor="ork-cilj">
-              {t("orkNovaNamig")}
-              <textarea id="ork-cilj" value={cilj} onChange={(e) => setCilj(e.target.value)} rows={2} maxLength={4000} className={POLJE} />
-            </label>
-            <button type="submit" disabled={zaposlen || !cilj.trim()} className="lina-gumb-majhen self-start">{t("orkZacni")}</button>
-          </form>
-
-          <details className="mt-3 rounded-xl border border-[var(--color-rule)] p-3 text-sm">
+  const zunanjaKoda = (
+          <details open={samoZunanjaKoda || undefined} className="mt-3 rounded-xl border border-[var(--color-rule)] p-3 text-sm">
             <summary className="cursor-pointer font-medium text-[var(--color-ink)]">
               {t("zkNaslov")}
             </summary>
@@ -266,6 +248,42 @@ export function OrkestratorKartica({
               </button>
             </div>
           </details>
+  );
+  if (samoZunanjaKoda) return st.vklopljen ? <div className="lina-kartica min-w-0">{zunanjaKoda}</div> : null;
+  // Z11: Turbo in Linin zaslon v eni vrstici pod obrazcem (en vnosni obrazec je na vrhu)
+  const stikala = (
+    <div className="mt-3 flex flex-wrap items-start gap-x-6 gap-y-2" data-stikala-nalog="">
+      <label className="flex cursor-pointer items-start gap-2 text-sm" title={t2("turboOpis")}>
+        <input type="checkbox" className="mt-0.5" checked={st.turbo} disabled={zaposlen} onChange={(e) => void ukaz({ vrsta: "turbo", vklop: e.target.checked })} />
+        <span><strong>{t2("turboNaslov")}</strong><span className="sr-only"> — {t2("turboOpis")}</span></span>
+      </label>
+      <LininZaslon />
+    </div>
+  );
+  return (
+    <div className="lina-kartica min-w-0">
+      <h3><Ikona ime="racunalnik" /> {naslov ?? t("orkNaslov")}</h3>
+      <p className="text-sm text-[var(--color-moss)]">{opis ?? (st.vklopljen ? t("orkNamig") : t("orkIzklopljeno"))}</p>
+      {st.indeksObnovljen ? <p role="note" className="mt-2 text-sm text-[var(--color-signal)]">{t("orkIndeksObnovljen")}</p> : null}
+      {st.vklopljen && !brezObrazca ? null : stikala}
+      {st.vklopljen && !brezObrazca ? (
+        <>
+          <form
+            className="mt-3 flex flex-col gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (cilj.trim()) void ukaz({ vrsta: "nova", cilj }).then((ok) => ok && setCilj(""));
+            }}
+          >
+            <label className="grid gap-1 text-sm" htmlFor="ork-cilj">
+              {t("orkNovaNamig")}
+              <textarea id="ork-cilj" value={cilj} onChange={(e) => setCilj(e.target.value)} rows={2} maxLength={4000} className={POLJE} />
+            </label>
+            <button type="submit" disabled={zaposlen || !cilj.trim()} className="lina-gumb-majhen self-start">{t("orkZacni")}</button>
+          </form>
+          {stikala}
+
+          {brezZunanjeKode ? null : zunanjaKoda}
         </>
       ) : null}
       {napaka ? <p role="alert" className="mt-2 text-sm text-[var(--color-signal)]">{napaka}</p> : null}
@@ -309,7 +327,7 @@ function NalogaOrk({ n, projekt, zaposlen, onUkaz, brezOdlocitve = false }: { n:
           ) : (
             <span
               aria-hidden
-              className={`inline-block h-2 w-2 rounded-full ${tonFaze(n.faza) === "dela" ? "animate-pulse motion-reduce:animate-none bg-[var(--aurora-2)]" : tonFaze(n.faza) === "caka" ? "bg-amber-400" : tonFaze(n.faza) === "napaka" ? "bg-red-500" : "bg-[var(--color-rule)]"}`}
+              className={`inline-block h-2 w-2 rounded-full ${tonFaze(n.faza) === "dela" ? "animate-pulse motion-reduce:animate-none bg-[var(--color-moss)]" : tonFaze(n.faza) === "caka" ? "bg-[var(--color-brass)]" : tonFaze(n.faza) === "napaka" ? "bg-[var(--color-signal)]" : "bg-[var(--color-rule)]"}`}
             />
           )}
           {n.faza === "caka-lastnika" ? t2("orkCakaLastnika") : t(`orkF${n.faza}` as Beseda)}
@@ -384,7 +402,7 @@ function NalogaOrk({ n, projekt, zaposlen, onUkaz, brezOdlocitve = false }: { n:
           {ukazi ? (
             <div className="mt-2 flex flex-wrap gap-2">
               {d.odrezano ? null : (
-                <button type="button" disabled={zaposlen} className="rounded-full bg-[var(--color-ink)] px-4 py-1.5 text-sm text-[var(--color-on-ink)] disabled:opacity-50"
+                <button type="button" disabled={zaposlen} className="rounded-full bg-[var(--color-ink)] px-4 py-1.5 text-sm text-[var(--color-paper)] disabled:opacity-50"
                   onClick={() => void onUkaz({ vrsta: "potrdi", id: n.id, vprasanjeId: d.vprasanjeId, zgostitev: d.zgostitev })}>
                   {t("orkPotrdi")}
                 </button>
@@ -409,7 +427,7 @@ function NalogaOrk({ n, projekt, zaposlen, onUkaz, brezOdlocitve = false }: { n:
           <>
             {n.potrditev.odrezano ? null : (
               <>
-                <button type="button" disabled={zaposlen} className="rounded-full bg-[var(--color-ink)] px-4 py-1.5 text-sm text-[var(--color-on-ink)] disabled:opacity-50"
+                <button type="button" disabled={zaposlen} className="rounded-full bg-[var(--color-ink)] px-4 py-1.5 text-sm text-[var(--color-paper)] disabled:opacity-50"
                   onClick={() => void onUkaz({ vrsta: "odobri-pravilo", id: n.id, vprasanjeId: n.potrditev!.vprasanjeId, zgostitev: n.potrditev!.zgostitev, nacin: "enkrat" })}>
                   {t2("orkDovoliEnkrat")}
                 </button>
@@ -458,7 +476,7 @@ function NalogaOrk({ n, projekt, zaposlen, onUkaz, brezOdlocitve = false }: { n:
             <input id={`ork-odg-${n.id}`} value={odgovor} onChange={(e) => setOdgovor(e.target.value)} maxLength={2000} placeholder={n.faza === "caka-lastnika" ? t2("orkOpombaPredajeNamig") : t("orkOdgovorNamig")} className={`${POLJE} min-w-0 flex-1`} />
             <button type="submit" disabled={zaposlen || !odgovor.trim()} className="lina-gumb-majhen">{t("orkOdgovori")}</button>
             {n.faza === "caka-lastnika" ? (
-              <button type="button" disabled={zaposlen} className="rounded-full bg-[var(--color-signal)] px-4 py-1.5 text-sm text-[var(--color-on-ink)] disabled:opacity-50"
+              <button type="button" disabled={zaposlen} className="rounded-full bg-[var(--color-ink-fill)] px-4 py-1.5 text-sm text-[var(--lina2-na-polnilu)] disabled:opacity-50"
                 onClick={() => void onUkaz({ vrsta: "predaj-nazaj", id: n.id, opomba: odgovor.trim() || undefined }).then((ok) => ok && setOdgovor(""))}>
                 {t2("orkPredajNazaj")}
               </button>

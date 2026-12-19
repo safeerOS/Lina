@@ -45,6 +45,11 @@ object UpravljanjeAplikacij {
 
     /** Ena zanka za ves proces (ne na pogled: ob ponovni ustvaritvi aktivnosti bi sicer tekli dve; slepi pregled 114a, 6). */
     val tekoca = AtomicReference<ZankaUpravljanja?>(null)
+    /**
+     * Pregled 0251 NIZKO-1 in SREDNJE-1: nov ukaz, ki ga tekoca zanka ne sprejme vec (ustavljena ali se ravno konca), pocaka na konec
+     * te zanke in zacne novo (ustavitev velja do novega ukaza). Hrani se en, zadnji ukaz.
+     */
+    val naslednja = AtomicReference<si.safeer.lina.samostojna.Odgovor.UpravljajAplikacijo?>(null)
     /** Orodje je na voljo asistentki: stikalo vklopljeno IN lupina ADB seznanjena (sicer zaslona ni mogoce brati). */
     fun naVoljo(c: Context): Boolean = vklopljeno(c) && ShellLauncher.isPaired(c)
     /** Znanje velja samo za sistemsko aplikacijo z istim imenom paketa. */
@@ -155,6 +160,12 @@ class ObvestiloUpravljanja(c: Context, private val opis: String, private val obU
         return IzidOdgovora.SPREJET
     }
 
+    /** Zeton vprasanja, ki trenutno caka (null = ni vprasanja). */
+    fun cakajociZeton(): String? = cakajoca.get()?.first
+
+    /** 0.2.51: nov cilj zapre TO vprasanje brez odobritve (zanka ne caka do roka); novejse vprasanje ostane (pregled 0251 NIZKO-2). */
+    fun preklici(zeton: String) { cakajoca.get()?.let { (z, l) -> if (z == zeton) l.countDown() } }
+
     private fun zeton() = ByteArray(16).also { nakljucno.nextBytes(it) }.joinToString("") { "%02x".format(it) }
 
     private val sprejemnik = object : BroadcastReceiver() {
@@ -216,15 +227,21 @@ class ObvestiloUpravljanja(c: Context, private val opis: String, private val obU
     }
 
     /** Blokira nit zanke do odgovora (ali Ustavi ali roka). Na glavni niti ne klicati. */
-    fun potrdi(p: Potrditev): Boolean {
+    fun potrdi(p: Potrditev): Boolean = vprasaj(
+        k.getString(R.string.app_ctrl_confirm_text, k.getString(tveganje(p.tveganje)), p.paket, opisDejanja(p)),
+        // besedilo vnosa (lahko geslo ali koda) samo v oknu Line; obvestilo vidijo poteg in poslusalci obvestil (pregled opomb 0.2.45)
+        k.getString(R.string.app_ctrl_confirm_text, k.getString(tveganje(p.tveganje)), p.paket, opisDejanja(p, skrijVnos = true)),
+    )
+
+    /** 0.2.51 (pregled 0250, 10): na polovici meje isto vprasanje kot potrditev (zeton, zaslon Line); brez odgovora = ne. */
+    fun nadaljuj(koraki: Int, ms: Long): Boolean = k.getString(R.string.app_ctrl_half_text, koraki, (ms / 1000).toInt()).let { vprasaj(it, it) }
+
+    private fun vprasaj(besedilo: String, zaObvestilo: String): Boolean {
         val z = zeton()
         val l = CountDownLatch(1)
         odobreno = null
         potekel = false
         val par = z to l
-        val besedilo = k.getString(R.string.app_ctrl_confirm_text, k.getString(tveganje(p.tveganje)), p.paket, opisDejanja(p))
-        // besedilo vnosa (lahko geslo ali koda) samo v oknu Line; obvestilo vidijo poteg in poslusalci obvestil (pregled opomb 0.2.45)
-        val zaObvestilo = k.getString(R.string.app_ctrl_confirm_text, k.getString(tveganje(p.tveganje)), p.paket, opisDejanja(p, skrijVnos = true))
         // ECC #6: opis pred zetonom, da zaslon potrditve nikoli ne vidi novega zetona brez opisa
         cakajocOpis = besedilo
         cakajoca.set(par)
@@ -307,6 +324,7 @@ class ObvestiloUpravljanja(c: Context, private val opis: String, private val obU
             val izid = c.getString(when (p.izid) {
                 IzidUpravljanja.KONCANO -> R.string.app_ctrl_res_done
                 IzidUpravljanja.USTAVLJENO -> R.string.app_ctrl_res_stopped
+                IzidUpravljanja.ZAVRNJENO -> R.string.app_ctrl_res_refused
                 IzidUpravljanja.IZKLOPLJENO -> R.string.app_ctrl_res_off
                 IzidUpravljanja.MEJA_KORAKOV, IzidUpravljanja.MEJA_CASA -> R.string.app_ctrl_res_limit
                 IzidUpravljanja.ZAVRNIL_LASTNIK -> R.string.app_ctrl_res_denied

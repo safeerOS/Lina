@@ -51,7 +51,7 @@ export type OrodjeMcp = { name: string; description: string; inputSchema: Shema 
 export const ORODJA_MCP: readonly OrodjeMcp[] = [
   {
     name: "posnetek_zaslona",
-    description: `Posnetek Lininega navideznega zaslona (PNG; nikoli lastnikovega). Zavrnjen, ce zaslon ni vklopljen, je opazovanje »Nikoli« ali je na njem zasebno okno. ${NEZAUPANO}`,
+    description: `Posnetek Lininega navideznega zaslona (PNG; nikoli lastnikovega). Zavrnjen, ce zaslon ni vklopljen, je opazovanje »Nikoli« ali je na njem zasebno okno (posta, klepet, banka, gesla, Scit). Ce je v oknu polje za geslo ali drevesa dostopnosti ni, slike ni: vrne samo drevo brez gesel. ${NEZAUPANO}`,
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {

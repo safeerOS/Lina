@@ -1274,9 +1274,35 @@ class LinaPogovorPogled(
         // Nezacet zagon razresi svoj zapis v zgodovini Asistenta (sicer bi ostal »izid sporoci program«; 3. pregled 114a, 2).
         fun nezacet(id: Int): String = a.getString(id).also { m -> runCatching { nit.execute { asist.zapisiUpravljanje(m, o.oznaka) } } }
         if (!UpravljanjeAplikacij.naVoljo(a) || UpravljanjeAplikacij.klicTece(a)) return nezacet(R.string.app_ctrl_unavailable)
-        if (UpravljanjeAplikacij.tekoca.get() != null) return nezacet(R.string.app_ctrl_busy)
+        // Zaprt ukaz (0.2.51, 6) izbere koda iz lastnikovega besedila, ne model: potrditev nezaupane seje zanj ni potrebna.
+        val potrdiZacetek = asist.zadnjiObratPoOrodjih && si.safeer.lina.samostojna.mika.ZaprtiUkazi.razberi(o.vnosLastnika) == null
+        // 0.2.51 (pregled 0250, 2): koncan ukaz med tekom zamenja preostali cilj tekoce zanke (ustavljena zanka ga ne sprejme).
+        fun zamenjaj(): String {
+            // zeton vprasanja PRED zamenjavo: preklice se samo vprasanje stare naloge (pregled 0251 NIZKO-2)
+            val ob = ObvestiloUpravljanja.aktivna.get()
+            val zeton = ob?.cakajociZeton()
+            if (UpravljanjeAplikacij.tekoca.get()?.zamenjajCilj(o.naloga, o.vnosLastnika) != true) {
+                // zanka je ustavljena ali se konca: nov ukaz zacne novo zanko, ko se stara konca (pregled 0251 NIZKO-1, SREDNJE-1)
+                UpravljanjeAplikacij.naslednja.set(o)
+                if (UpravljanjeAplikacij.tekoca.get() == null && UpravljanjeAplikacij.naslednja.compareAndSet(o, null)) zazeniUpravljanje(asist, o)
+                return a.getString(R.string.app_ctrl_started, o.naloga.take(300))
+            }
+            if (zeton != null) ob.preklici(zeton)
+            return a.getString(R.string.app_ctrl_redirected, o.naloga.take(300)).also { m -> runCatching { nit.execute { asist.zapisiUpravljanje(m, o.oznaka) } } }
+        }
+        if (UpravljanjeAplikacij.tekoca.get() != null) {
+            if (!potrdiZacetek) return zamenjaj()
+            android.app.AlertDialog.Builder(a)
+                .setTitle(R.string.app_ctrl_start_title)
+                .setMessage(a.getString(R.string.app_ctrl_start_msg, o.naloga.take(300)))
+                // zanka se je med odlocanjem koncala: nova zanka
+                .setPositiveButton(R.string.app_ctrl_start) { _, _ -> if (UpravljanjeAplikacij.tekoca.get() == null) zazeniUpravljanje(asist, o) else zamenjaj() }
+                .setNegativeButton(R.string.app_ctrl_deny) { _, _ -> nezacet(R.string.app_ctrl_res_denied) }
+                .pokaziVarno()
+            return a.getString(R.string.app_ctrl_start_title)
+        }
         if (!ObvestiloUpravljanja.obvestilaDovoljena(a)) return nezacet(R.string.app_ctrl_no_notifications)
-        if (asist.zadnjiObratPoOrodjih) {
+        if (potrdiZacetek) {
             android.app.AlertDialog.Builder(a)
                 .setTitle(R.string.app_ctrl_start_title)
                 .setMessage(a.getString(R.string.app_ctrl_start_msg, o.naloga.take(300)))
@@ -1311,7 +1337,8 @@ class LinaPogovorPogled(
         zanka = si.safeer.lina.samostojna.mika.ZankaUpravljanja(odjemalec, vir, { obvestilo.potrdi(it) },
             vklopljeno = { UpravljanjeAplikacij.vklopljeno(a) && !UpravljanjeAplikacij.klicTece(a) },
             sistemska = { UpravljanjeAplikacij.sistemska(a, it) },
-            potekloCakanje = { obvestilo.potekloCakanje() })
+            potekloCakanje = { obvestilo.potekloCakanje() },
+            nadaljuj = { k, ms -> obvestilo.nadaljuj(k, ms) })
         if (!UpravljanjeAplikacij.tekoca.compareAndSet(null, zanka)) return
         // Napaka obvestila ne sme pustiti zasedene zanke za ves proces (ponovni pregled 114a, 4).
         if (runCatching { obvestilo.zacni() }.isFailure) {
@@ -1325,6 +1352,8 @@ class LinaPogovorPogled(
             try {
                 try {
                     val p = zanka.zazeni(o.naloga, o.vnosLastnika)
+                    // sprejet, a neprevzet cilj (zanka se je koncala): nova zanka z novim zapisom
+                    p.novaNaloga?.let { (n, v) -> UpravljanjeAplikacij.naslednja.compareAndSet(null, Odgovor.UpravljajAplikacijo(n, v)) }
                     porocilo = ObvestiloUpravljanja.porocilo(a, p)
                     zaObvestilo = ObvestiloUpravljanja.porocilo(a, p, sPovzetkom = false)
                 } catch (e: Exception) {
@@ -1334,6 +1363,8 @@ class LinaPogovorPogled(
                 // najprej obvestilo te zanke, nato sprostitev (nova zanka ne izgubi svojega obvestila; 3. pregled 114a, 5)
                 runCatching { obvestilo.koncaj(zaObvestilo ?: porocilo) }
                 UpravljanjeAplikacij.tekoca.compareAndSet(zanka, null)
+                // ukaz, ki je cakal na konec te zanke (ustavljena ali koncana), zacne novo zanko
+                UpravljanjeAplikacij.naslednja.getAndSet(null)?.let { n -> glavna.post { zazeniUpravljanje(asistent ?: asist, n) } }
             }
             val besedilo = porocilo ?: a.getString(R.string.app_ctrl_res_failed)
             glavna.post {

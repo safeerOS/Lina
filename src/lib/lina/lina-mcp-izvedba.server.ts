@@ -33,7 +33,9 @@ import { jeWindows } from "./platforma.server.ts";
 import { jePonudbaPotrditve } from "./ponudba-potrditve.ts";
 import { ziva } from "./povezava-os.server.ts";
 import { readJsonFile, resolveDataDir } from "./store.server.ts";
-import { kontekstUpravljanja, nacinUpravljanja, prepovedanoOkno, privzetiIzvajalec } from "./upravljanje-zaslona.server.ts";
+import { kontekstUpravljanja, nacinUpravljanja, prepovedanoOkno, privzetiIzvajalec, skriptaAtspi } from "./upravljanje-zaslona.server.ts";
+import { preveriSliko, vrsticaZasebno } from "./varovalo-slike.server.ts";
+import { razresiJezikUporabnika } from "./jezik.server.ts";
 import { ROK_VPRASANJA_MS } from "./vprasanja-agentov.ts";
 import { datotekaPaketa } from "./viri-paketa.server.ts";
 import { opisZadetkov, zakrijZaPosiljanje } from "./varovala-agentov.ts";
@@ -112,6 +114,21 @@ async function oknaZaslona(k: ReturnType<typeof kontekstUpravljanja>, env: NodeJ
 }
 const skrito = (o: Okno) => o.neznano || prepovedanoOkno(o.razred, o.naslov);
 
+/** Vsa okna Lininega zaslona skozi varovalo slike (PID iz xdotool na Lininem zaslonu); null = slika sme, sicer besedilo brez slike. */
+async function varovaloMcp(k: ReturnType<typeof kontekstUpravljanja>, env: NodeJS.ProcessEnv, okna: Okno[], root: string, skripta?: string): Promise<string | null> {
+  // prazen zaslon: na sliki ni nicesar zasebnega
+  if (!okna.length) return null;
+  const xd = k.program("xdotool");
+  const s = await Promise.all(okna.map(async (o) => ({ pid: xd ? Number(await k.izvedi(xd, ["getwindowpid", o.xid], { timeout: 5000, env }).then((r) => k.besedilo(r.stdout).trim()).catch(() => "")) : NaN, naslov: o.naslov, razred: o.razred })));
+  // okno brez PID ni mogoce preveriti: varovalo ga steje kot neznano (pid 0 = slike ni)
+  const p = await preveriSliko({
+    izvedi: k.izvedi, python: k.python(), skripta: skripta ?? skriptaAtspi(), env, jezik: () => razresiJezikUporabnika(root),
+    // ista aplikacija z istim naslovom se pregleda enkrat
+    okna: [...new Map(s.map((w) => [`${w.pid}\t${w.naslov}\t${w.razred}`, { pid: Number.isInteger(w.pid) && w.pid > 0 ? w.pid : 0, naslov: w.naslov, razred: w.razred }])).values()],
+  });
+  return p.slika ? null : p.besedilo;
+}
+
 /** Vrata pred dejanjem (enaka kot v izvediLokalniUkaz): okolje, stikali, dry-run, zaklep. null = naprej. */
 async function predDejanjem(k: ReturnType<typeof kontekstUpravljanja>, ime: string): Promise<IzidMcp | null> {
   const r = k.okoljeRazlog();
@@ -147,12 +164,19 @@ export async function izvediKlicMcp(dir: string | undefined, klic: KlicMcp, odv:
       return { koda: "ok", besedilo: ovij("seznam_oken", vrstice.length ? vrstice.join("\n") : "(na Lininem zaslonu ni oken)"), nezaupano: true };
     }
     // posnetek zajame slikovne pike celega zaslona: zasebno ali neznano okno kjerkoli = brez posnetka
-    if (okna.some(skrito)) return zavrnjeno("Na Lininem zaslonu je zasebno, neznano ali Linino okno: posnetka ni.");
+    if (okna.some(skrito)) return zavrnjeno(`${await vrsticaZasebno(() => razresiJezikUporabnika(root))} (Na Lininem zaslonu je zasebno, neznano ali Linino okno.)`);
     const imp = k.program("import");
     if (!imp) return zavrnjeno("Manjka program import (ImageMagick). Namestite ga sami: sudo apt install imagemagick (Lina ne namešča paketov).");
     const png = await k.izvedi(imp, ["-silent", "-window", "root", "png:-"], { timeout: 20_000, maxBuffer: 4 * NAJVEC_SLIKE_B, env }).then((r) => r.stdout).catch(() => null);
     if (!png || !(png.length > 8 && png[0] === 0x89 && png.subarray(1, 4).toString("ascii") === "PNG")) return { koda: "napaka", besedilo: "Posnetek ni uspel." };
     if (png.length > NAJVEC_SLIKE_B) return { koda: "prevelik", besedilo: `Posnetek ima ${png.length} B (meja ${NAJVEC_SLIKE_B} B).` };
+    // 0.2.51 varovalo slike: polje gesla ali neznano drevo v katerem koli oknu = slike ni, gre drevo brez gesel
+    const v = await varovaloMcp(k, env, okna, root, odv.skripta);
+    if (v) return { koda: "ok", besedilo: ovij("posnetek_zaslona", v), nezaupano: true };
+    // pregled 0.2.51 D: seznam oken po varovalu mora biti enak kot ob posnetku (novo okno ali nov naslov = slika ni preverjena)
+    const po = await oknaZaslona(k, env);
+    const podpis = (s: Okno[]) => s.map((o) => `${o.xid}\t${o.razred}\t${o.naslov}\t${o.neznano}`).join("\n");
+    if (typeof po === "string" || podpis(po) !== podpis(okna)) return zavrnjeno("Okna na Lininem zaslonu so se med posnetkom zamenjala: posnetka ni.");
     return { koda: "ok", besedilo: `Posnetek Lininega zaslona ${z.DISPLAY} (${okna.length} oken).`, slika: png.toString("base64"), nezaupano: true };
   }
 

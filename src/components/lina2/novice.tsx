@@ -204,7 +204,7 @@ export function NovicePanel() {
             {t("novKategorija")}
             <input value={kategorija} maxLength={MEJA_KATEGORIJE} placeholder={t("novKategorijaNamig")} onChange={(e) => setKategorija(e.target.value)} className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2" />
           </label>
-          <button type="submit" disabled={zasedeno || (vrsta !== "hn" && !vnos.trim())} className="self-start rounded-full bg-[var(--color-ink)] px-6 py-2.5 text-sm text-[var(--color-on-ink)] disabled:opacity-50">
+          <button type="submit" disabled={zasedeno || (vrsta !== "hn" && !vnos.trim())} className="self-start rounded-full bg-[var(--color-ink)] px-6 py-2.5 text-sm text-[var(--color-paper)] disabled:opacity-50">
             {t("novDodaj")}
           </button>
         </form>

@@ -26,7 +26,9 @@ test("lina2.css: stil za oblaček posodobitve nad usta Line", () => {
   assert.ok(css.includes(".lina-hero-oblacek-posodobitev"));
   assert.ok(css.includes(".lina-posodobitev-znacka"));
   assert.ok(css.includes(".lina-hero-poziv"));
-  assert.ok(css.includes(":root[data-theme=\"dark\"] .lina-hero-oblacek-posodobitev"));
+  // Z7 (posvet zasnove 19. 12. 2026): brez lastnega temnega selektorja; obe temi iz spremenljivk styles.css
+  assert.ok(!css.includes('data-theme="dark"'));
+  assert.ok(css.includes(".lina-posodobi-gumb"));
 });
 
 test("domov.tsx: oblaček podpira klik za zagon posodobitve", () => {
@@ -34,6 +36,9 @@ test("domov.tsx: oblaček podpira klik za zagon posodobitve", () => {
   assert.ok(tsx.includes("novaRazlicica"));
   assert.ok(tsx.includes("lina-hero-oblacek-posodobitev"));
   assert.ok(tsx.includes("zazeniPosodobitev"));
+  // Z8: posodobitev sprozi pravi gumb; <details> z opombami ni znotraj role="button"
+  assert.match(tsx, /<button type="button" className="lina-posodobi-gumb[^"]*" onClick=\{zazeniPosodobitev\}/);
+  assert.ok(!tsx.includes('role="button"'));
   assert.ok(tsx.includes("posodobiLinoFn"));
   assert.ok(tsx.includes("t2(\"posGovorNaslov\")"));
   assert.ok(tsx.includes("t2(\"posGovorPoziv\")"));

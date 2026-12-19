@@ -1014,6 +1014,9 @@
     <string name="assistant_steer_hint">Popravek ali dodatno navodilo</string>
     <string name="app_ctrl_open_confirm">Odpri potrditev</string>
     <string name="app_ctrl_res_noanswer">Na vprašanje ni bilo odgovora, zato sem ustavila.</string>
+    <string name="app_ctrl_res_refused">Lina tega zaslona ne upravlja (Lina sama, sistemsko okno ali zasebna sporočila), zato ni naredila ničesar.</string>
+    <string name="app_ctrl_half_text">Polovica meje (%1$d korakov, %2$d s). Nadaljujem nalogo?</string>
+    <string name="app_ctrl_redirected">Nova naloga za tekoče upravljanje aplikacije: »%1$s«.</string>
     <string name="app_ctrl_res_locked">Telefon je bil zaklenjen, zato dejanje ni bilo izvedeno. Odkleni ga in poskusi znova.</string>
     <string name="app_ctrl_why_unpaired">Zaslona ne morem brati: lupina ADB ni seznanjena.</string>
     <string name="app_ctrl_why_call">Med klicem ne upravljam aplikacij.</string>

@@ -31,7 +31,7 @@ const NOV_NASLOV: Record<string, Parameters<typeof t>[0]> = {
 const PREDAJA_NALOG_NAREJENA = false;
 const IZMENJAVA_KLJUCEV_NAREJENA = false;
 
-const POLJE = "rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none focus:border-[var(--aurora-1)]";
+const POLJE = "rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm focus:border-[var(--color-ink)]";
 
 /** NALOGA-115: posten razlog (pozarni zid Windows) namesto golega »Ni dosegljiv« na drugi strani; v javnem omrezju brez gumba. */
 export function OpozoriloZidu({ zid, zaposlen, onDovoli }: { zid: StanjeZidu | null; zaposlen: boolean; onDovoli: () => void }) {
@@ -39,8 +39,8 @@ export function OpozoriloZidu({ zid, zaposlen, onDovoli }: { zid: StanjeZidu | n
   // gumb samo, kjer ga skripta res lahko popravi (javno omrezje in blokada za vec profilov: samo besedilo)
   const gumb = zid === "manjka" || zid === "blokirano";
   return (
-    <div role="alert" className="flex flex-col gap-2 rounded-xl border border-rose-500/40 bg-rose-500/5 p-3 text-xs">
-      <p className="text-rose-500">
+    <div role="alert" className="flex flex-col gap-2 rounded-xl border border-[var(--color-signal)]/40 bg-[var(--color-signal)]/5 p-3 text-xs">
+      <p className="text-[var(--color-signal)]">
         {t(zid === "manjka" ? "mrZid_manjka" : zid === "blokirano" ? "mrZid_blokirano" : zid === "blokirano-rocno" ? "mrZid_blokiranoRocnoOpis" : "mrZid_javnoOmrezje")}
       </p>
       {gumb && (
@@ -308,7 +308,7 @@ export function MojiRacunalnikiKartica() {
         <div className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] p-3 text-xs">
           <div className="flex items-center justify-between font-medium">
             <span>{t("mrTaRacunalnik")}: {stanje.lokalni.ime}</span>
-            <span className="text-[var(--aurora-1)] font-semibold">
+            <span className="text-[var(--color-ink)] font-semibold">
               {(stanje.lokalni.obremenitev5 ?? 0).toFixed(2)} ({((stanje.lokalni.obremenitev5 ?? 0) / Math.max(1, stanje.lokalni.jedra ?? 1)).toFixed(2)} {t2("mrNaJedro")})
             </span>
           </div>
@@ -341,7 +341,7 @@ export function MojiRacunalnikiKartica() {
                   <span className="font-medium text-sm">{r.ime}</span>
                   <div className="flex items-center gap-2">
                     {dosegljiv === true && (
-                      <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-emerald-500 font-medium">
+                      <span className="rounded-full bg-[var(--color-moss)]/10 px-2 py-0.5 text-[var(--color-moss)] font-medium">
                         {t("mrDosegljiv")}
                       </span>
                     )}
@@ -356,7 +356,7 @@ export function MojiRacunalnikiKartica() {
                       </>
                     )}
                     {dosegljiv === false && razlog !== "ni-seznanjen" && (
-                      <span className="rounded-full bg-rose-500/10 px-2 py-0.5 text-rose-500 font-medium">
+                      <span className="rounded-full bg-[var(--color-signal)]/10 px-2 py-0.5 text-[var(--color-signal)] font-medium">
                         {t(razlog === "ni-dovoljenja" ? "mrNiNaSeznamu" : razlog === "odtis" ? "mrOdtisNeUjema" : razlog === "rele" ? "mrPrekLinka"
                           : razlog === "odgovor" || razlog === "brez-naslova" ? "mrStanjeNeznano" : "mrNedosegljiv")}
                       </span>
@@ -365,7 +365,7 @@ export function MojiRacunalnikiKartica() {
                       type="button"
                       onClick={() => void odstrani(r.id)}
                       disabled={zaposlen}
-                      className="text-rose-500 hover:underline"
+                      className="text-[var(--color-signal)] hover:underline"
                     >
                       {t("mrOdstraniGumb")}
                     </button>
@@ -405,7 +405,7 @@ export function MojiRacunalnikiKartica() {
                         <button type="submit" disabled={zaposlen || !novNaslovRac.trim()} className="lina-gumb-majhen self-end">
                           {t("mrNovNaslovGumb")}
                         </button>
-                        {napakaNaslova && <p role="alert" className="text-rose-500">{napakaNaslova}</p>}
+                        {napakaNaslova && <p role="alert" className="text-[var(--color-signal)]">{napakaNaslova}</p>}
                       </form>
                     )}
                   </div>
@@ -584,8 +584,8 @@ export function MojiRacunalnikiKartica() {
         </form>
       )}
 
-      {napaka && <p role="alert" className="text-xs text-rose-500">{napaka}</p>}
-      {sporocilo && <p className="text-xs text-emerald-500">{sporocilo}</p>}
+      {napaka && <p role="alert" className="text-xs text-[var(--color-signal)]">{napaka}</p>}
+      {sporocilo && <p className="text-xs text-[var(--color-moss)]">{sporocilo}</p>}
     </div>
   );
 }

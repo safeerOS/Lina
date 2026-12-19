@@ -25,6 +25,8 @@ import { PotNaslova } from "@/components/pot-naslova.tsx";
 import { TwilioRacun } from "@/components/twilio-racun.tsx";
 import { SipNastavitve } from "@/components/sip-nastavitve.tsx";
 import { SlackKartica } from "@/components/lina2/racunalnik.tsx";
+import { DomovIzbiraNastavitve } from "@/components/lina2/domov.tsx";
+import { menijStrani } from "@/components/lina2/okvir-meni.ts";
 import { NujnoOznaka } from "@/components/nujno-oznaka.tsx";
 import { NujniKlici } from "@/components/nujni-klici.tsx";
 import { PrepisKlica, ZnackaTelefon } from "@/components/klic-telefon.tsx";
@@ -383,6 +385,20 @@ export function LinaDesk({
   const Koren = vdelan ? "div" : "main";
   return (
     <Koren className={`mx-auto min-h-screen ${tab === "nastavitve" ? "max-w-[96rem]" : "max-w-6xl"} px-4 pt-5 pb-16 sm:px-6 sm:pt-8`}>
+      {/* Z3 (posvet zasnove 19. 12. 2026): vdelan v Lina2Okvir nima lastne glave (ni dvojnega »Lina«, stanja in odjave; odjava je v
+          levem meniju, stanje v glavi okvirja). Preklop teme in neobvezno geslo ostaneta v Nastavitvah. */}
+      {vdelan ? (
+        tab === "nastavitve" ? (
+          <div className="flex flex-wrap items-center justify-end gap-3" data-nastavitve-orodja="">
+            <TemaPreklop />
+            {brezGesla ? (
+              <button type="button" className={GUMB_OBROBA} aria-expanded={gesloOdprto} onClick={() => setGesloOdprto((v) => !v)}>
+                {t("gesloNeobvezno")}
+              </button>
+            ) : null}
+          </div>
+        ) : null
+      ) : (
       <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
         <div className="min-w-0">
           <p className="text-xs font-medium tracking-wide text-[var(--color-brass)] uppercase">{t("podnaslov")}</p>
@@ -432,6 +448,7 @@ export function LinaDesk({
           )}
         </div>
       </header>
+      )}
       {brezGesla && gesloOdprto ? (
         <form
           className={`${PLOSCA} mt-5 max-w-md p-5`}
@@ -1858,7 +1875,7 @@ export function Knowledge({
               ))}
               <button
                 type="button"
-                className="mt-3 text-sm font-medium text-[var(--aurora-1)] hover:underline"
+                className="mt-3 text-sm font-medium text-[var(--color-ink)] hover:underline"
                 onClick={() =>
                   onChange({
                     ...catalog,
@@ -2204,18 +2221,6 @@ export function NastavitveVsebina({
                   </label>
                 ))}
               </fieldset>
-              <SamodejniZagonStikalo razred={IZBIRA} />
-              <CiscenjeZvokaStikalo razred={IZBIRA} />
-              <GlasNastavitve razred={IZBIRA} />
-              <SpominPogovorovStikalo razred={IZBIRA} />
-              <SamoucenjeStikalo razred={IZBIRA} />
-              <UcenjeLHStikalo razred={IZBIRA} />
-              <MotivacijaStikalo razred={IZBIRA} />
-              <StrokeKartica razred={IZBIRA} />
-              <GradnjeStikalo razred={IZBIRA} />
-              <TestniPcKartica razred={IZBIRA} />
-              <KrajNastavitev />
-              <ObvestilaNastavitve razred={IZBIRA} />
               {pravila.nacinKlica !== "osebna" ? (
                 <label className={`${IZBIRA} mt-2`}>
                   <input
@@ -2361,6 +2366,26 @@ export function NastavitveVsebina({
                   </fieldset>
                 </>
               ) : null}
+            </Podrazdelek>
+            {/* Z12 (posvet zasnove 19. 12. 2026): Nacin klica ima samo nacin, ime lastnika, odsotnost (in pravila klica); samostojna
+                stikala so v skupinah. Vsako stikalo shrani samo sebe, zato selitev ne spremeni shranjevanja. */}
+            <Podrazdelek naslov={t2("nastSkupinaGlas")} id="pr-glas-zvok">
+              <CiscenjeZvokaStikalo razred={IZBIRA} />
+              <GlasNastavitve razred={IZBIRA} />
+              <ObvestilaNastavitve razred={IZBIRA} />
+            </Podrazdelek>
+            <Podrazdelek naslov={t2("nastSkupinaUcenje")} id="pr-ucenje-spomin">
+              <SpominPogovorovStikalo razred={IZBIRA} />
+              <SamoucenjeStikalo razred={IZBIRA} />
+              <UcenjeLHStikalo razred={IZBIRA} />
+              <MotivacijaStikalo razred={IZBIRA} />
+            </Podrazdelek>
+            <Podrazdelek naslov={t2("nastSkupinaNapredno")} id="pr-napredno">
+              <SamodejniZagonStikalo razred={IZBIRA} />
+              <StrokeKartica razred={IZBIRA} />
+              <GradnjeStikalo razred={IZBIRA} />
+              <TestniPcKartica razred={IZBIRA} />
+              <KrajNastavitev />
             </Podrazdelek>
           </div>
         ),
@@ -2766,6 +2791,11 @@ export function NastavitveVsebina({
             onSave={onSave}
             onError={onError}
           />
+        ),
+        "nast-domov": (
+          <Razdelek id="nast-domov" naslov={t("nastPodDomov")}>
+            <DomovIzbiraNastavitve strani={menijStrani(pravila.nacinKlica).map((m) => m.id)} />
+          </Razdelek>
         ),
         "nast-strani": (
           <Razdelek id="nast-strani" naslov={t("straniNaslov")}>
