@@ -109,3 +109,41 @@ export function opombaNepisanjaDatoteke(jezik: string): string {
     ? "(Lina's note: I did NOT write any file to disk or start a background task from this text reply. Specify a workspace under ~/Lina-naloge/ (or open the Computer tab) so I can create it with tools.)"
     : "(Opomba Line: V tem besedilnem odgovoru NISEM zapisala nobene datoteke na disk ali začela samostojnega dela. Navedite mapo pod ~/Lina-naloge/ (npr. »V mapi ~/Lina-naloge/moj-projekt pripravi datoteko …«) ali zaženite nalogo v zavihku Računalnik.)";
 }
+
+// Muse Glimmer (lastnik 19. 12. 2026): pogovor nima spleta, model je napisal »Preverila sem podatke … (vir: dev.meta.ai)«
+// in iz tujih stevilk priporocil zamenjavo modela. Trditev o preverjenih podatkih/virih in »(vir: …)« sta izmisljena.
+// Vedno izmisljeno: preverjanje na spletu ali v virih. »Preverila sem podatke« samo, ce poved navaja vir (»(vir: …)«);
+// »Preverila sem tvoje podatke« brez vira je posteno delo s podatki lastnika (pregled 19. 12. B2).
+const SPLET =
+  /\b(?:preveril|preverila|pregledal|pregledala|nasel|nasla|prebral|prebrala)\s+sem\s+(?:\w+\s+){0,2}(?:vir\w*|splet\w*|benchmark\w*)|\bna\s+spletu\s+sem\b|\b(?:i'?ve|i\s+have)\s+(?:checked|verified|looked\s+up|reviewed)\s+(?:the\s+)?(?:sources?|web|online|benchmarks?)\b/;
+const PODATKI = /\b(?:preveril|preverila|pregledal|pregledala)\s+sem\s+(?:\w+\s+){0,2}(?:podatk\w*|rezultat\w*|meritv\w*)|\b(?:i'?ve|i\s+have)\s+(?:checked|verified)\s+(?:the\s+)?data\b/;
+const NAVEDEN_VIR = /\s*\((?:vir|viri|source|sources)\s*:[^()\n]{1,200}\)/gi;
+
+/** Odstrani trditev o preverjanju na spletu in navedene vire; ce je kaj odstranila, doda opombo. Bloki kode in oznake [[…]] ostanejo. */
+export function brezIzmisljenegaSpleta(besedilo: string, jezik: string): { besedilo: string; spremenjeno: boolean } {
+  let spremenjeno = false;
+  let vKodi = false;
+  let vOznaki = false;
+  const cisto = besedilo
+    .split("\n")
+    .map((v) => {
+      const t = v.trim();
+      if (t.startsWith("```")) { vKodi = !vKodi; return v; }
+      if (vKodi) return v;
+      if (vOznaki || t.startsWith("[[")) { vOznaki = !t.includes("]]"); return v; }
+      return v.split(/(?<=[.!?])\s+/).filter((st) => {
+        const f = fold(st.replace(/’/g, "'"));
+        NAVEDEN_VIR.lastIndex = 0;
+        const trdi = SPLET.test(f) || (PODATKI.test(f) && NAVEDEN_VIR.test(st));
+        if (trdi) spremenjeno = true;
+        return !trdi;
+      }).join(" ").replace(NAVEDEN_VIR, () => { spremenjeno = true; return ""; });
+    })
+    .join("\n")
+    .trim();
+  if (!spremenjeno) return { besedilo, spremenjeno };
+  const opomba = jezik === "en"
+    ? "(Lina's note: I have no web access in this conversation, so I have not checked these figures at the source. They come from your message or image; check them at the source before deciding.)"
+    : "(Opomba Line: V tem pogovoru nimam spleta, zato teh podatkov nisem preverila pri viru. Številke in trditve so iz tvojega sporočila ali slike; preden se odločiš, jih preveri pri viru.)";
+  return { besedilo: `${cisto}\n\n${opomba}`.trim(), spremenjeno };
+}

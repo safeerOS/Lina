@@ -19,7 +19,7 @@ import { idKandidata, oceniModel, rokPogovora } from "./izbira-mozganov.ts";
 import { IME_PONUDNIKA } from "./types.ts";
 import { randomBytes } from "node:crypto";
 import { hideSecret, callProvider, NAJVEC_ZNAKOV_VHODA } from "./providers.ts";
-import { jeVprasanjeONapravi, opombaNeizvedenega, opombaNepisanjaDatoteke, opombaNepopolnega, opombaNepreverjenega, trdiDejanje, trdiPisanjeDatoteke, trdiPreverjanje } from "./trditve-dejanj.ts";
+import { brezIzmisljenegaSpleta, jeVprasanjeONapravi, opombaNeizvedenega, opombaNepisanjaDatoteke, opombaNepopolnega, opombaNepreverjenega, trdiDejanje, trdiPisanjeDatoteke, trdiPreverjanje } from "./trditve-dejanj.ts";
 import { loadPravila } from "./pravila.server.ts";
 import { navodiloSkilov, SKILI_ASISTENTKE, znanjeTeme, type SkilAsistentke } from "./skili-asistentka.ts";
 import { arhivirajIzpadla, prikliciSpomin, stevecIzbrisaSpomina, zapisiIzmenjavo } from "./spomin-pogovor.server.ts";
@@ -136,7 +136,7 @@ export function navodiloJezika(jezik: "sl" | "en"): string {
   if (jezik === "en") {
     return "Speak naturally, not robotic, short and clear (max four sentences). Always respond in English (the user's interface language); message drafts are written in English too - the subject and the whole body, even for a recipient with a Slovene name - unless the recipient's language is explicitly recorded (then use the recipient's language) or the user asks otherwise. Examples in the Slovene rules are for meaning only: write them in English. Price reply to a customer when the user gave you no price: for example \"Thank you for your inquiry. We will prepare the exact price and any discount in a quote; please let us know …\". Keep all technical code, file paths, and tags strictly intact. Never claim to be checking a device or doing anything right now (not \"I'm checking ...\", \"I'll check ... right away\", \"Let me check ...\"): you have no tool for that here; say for example \"I can't see the device status from here; you can check it in …\". ";
   }
-  return "Govori naravno slovensko, ne robotsko, kratko in jasno (največ štiri povedi). VEDNO odgovarjaj izključno v slovenščini, razen osnutka za prejemnika, katerega jezik je izrecno zapisan; tudi če so programska koda, poti ali tehnična dokumentacija v angleščini, je tvoje spremno besedilo vselej v naravni slovenščini. Ne trdi, da napravo zdaj preverjaš (»preverjam«, »takoj preverim«): orodja za to tu nimaš; povej, da stanja od tu ne vidiš, in kako ga lastnik preveri. ";
+  return "Govori naravno slovensko, ne robotsko, kratko in jasno (največ štiri povedi). VEDNO odgovarjaj izključno v slovenščini, razen osnutka za prejemnika, katerega jezik je izrecno zapisan; tudi če so programska koda, poti ali tehnična dokumentacija v angleščini, je tvoje spremno besedilo vselej v naravni slovenščini. Ne trdi, da napravo zdaj preverjaš (»preverjam«, »takoj preverim«): orodja za to tu nimaš; povej, da stanja od tu ne vidiš, in kako ga lastnik preveri. Spleta tu nimaš: ne trdi, da si podatke ali vire preverila, in ne navajaj virov (»vir: …«), ki jih nisi prebrala; številke s slike ali iz sporočila povej kot trditve vira, ki jih nisi preverila, in samo na njihovi podlagi ne svetuj zamenjave modela ali opreme. ";
 }
 
 /** Sestavi vhod za model iz zadnjih sporočil; navodila lastnika veljajo za ton in način dela. */
@@ -1627,6 +1627,8 @@ async function asistentPogovorNotranji(
   const oNapravi = jeVprasanjeONapravi(novo);
   const preverja = oNapravi && dokumenti.length === 0 && !cisto.includes("```") && cisto.split("\n").some((v) => !v.trim().startsWith("[[") && v.split(/(?<=[.!?])\s+/).some(trdiPreverjanje));
   if (preverja) cisto = brezTrditevOPosiljanju(cisto, trdiPreverjanje);
+  // Muse Glimmer (19. 12. 2026): pogovor nima spleta - trditev o preverjenih virih in »(vir: …)« koda odstrani in to pove
+  if (!podatekVOknu) cisto = brezIzmisljenegaSpleta(cisto, jezik).besedilo;
   // Naloga 56: oznake [Dn] -> ime dokumenta in odsek; stevilka brez opore v viru je oznacena (koda preveri, ne model)
   // slepi pregled 56 (6): z dokumenti v oknu odgovor modela ne sme nositi oznake potrditve »(n8n ID: …)« (»da« bi potrdil tuj predlog)
   // krog 2 (2): s podatkom v oknu (tudi iz zgodovine) model ne sme ponoviti oznake potrditve; prave doda koda pozneje
