@@ -347,7 +347,8 @@
     <string name="assistant_computer_title">Računalnik (neobvezno)</string>
     <string name="dial_backspace">Izbriši številko (dolg pritisk izbriše vse)</string>
     <string name="local_google_sign_in">Prijava z Google</string>
-    <string name="local_google_info">Prijavi se enkrat. Aplikacija sama poišče tvoj projekt Google Cloud in vklopi Vertex AI.</string>
+    <string name="local_google_info">Prijavi se enkrat. Aplikacija sama poišče tvoj projekt Google Cloud in vklopi Vertex AI. Žeton prijave velja za tvoj projekt Google Cloud in se lahko uskladi s seznanjenimi napravami.</string>
+    <string name="health_row_fix_action">Odpri popravek</string>
     <string name="local_google_working">Prijava poteka…</string>
     <string name="local_google_pick">Izberi projekt Google Cloud</string>
     <string name="local_google_signed_in_fmt">Prijavljen v Google Cloud, projekt: %1$s</string>

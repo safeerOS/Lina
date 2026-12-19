@@ -385,8 +385,8 @@ class DialerActivity : Activity() {
         setIntent(intent)
         // Vrnitev prijave z Google (shema ID odjemalca): samo to povezavo obdela asistent, drugo gre po starem.
         if (intent.action == Intent.ACTION_VIEW && intent.data?.scheme == si.safeer.lina.samostojna.GoogleOAuth.SHEMA) {
-            odpriNastavitveKljucev()   // prijava Google je v Nastavitvah
-            samostojniPogled.obdelajPovezavo(intent.data.toString())
+            // prijava Google je v Nastavitvah; tuja povezava (napacen state) se prezre (pregled 867517b9, 6)
+            if (samostojniPogled.obdelajPovezavo(intent.data.toString())) odpriNastavitveKljucev()
             return
         }
         if (sprejmiDeljenje(intent)) return
@@ -555,7 +555,19 @@ class DialerActivity : Activity() {
         connectionDot = findViewById(R.id.connectionDot)
         connectionText = findViewById(R.id.connectionText)
         // Naloga 93: rdeca vrstica pravi »Tapnite ...«: dotik odpre resitev prve napake (kot obvestilo).
-        connectionText.setOnClickListener {
+        // Pregled 867517b9, 10: cela vrstica (vsaj 48 dp) je cilj dotika; bralnik zaslona pove dejanje »Odpri popravek«.
+        val vrsticaZdravja = findViewById<View>(R.id.connectionRow)
+        vrsticaZdravja.accessibilityDelegate = object : View.AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                // dejanje samo, ko dotik res kaj odpre (napaka ali nadomestek)
+                val popravek = si.safeer.lina.shell.TajnicaZdravje.skupno(this@DialerActivity) == si.safeer.lina.protocol.ZdravjeTajnice.Stanje.NAPAKA ||
+                    si.safeer.lina.shell.TajnicaZdravje.nadomestek(this@DialerActivity) != null
+                if (popravek) info.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
+                    android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, getString(R.string.health_row_fix_action)))
+            }
+        }
+        vrsticaZdravja.setOnClickListener {
             if (si.safeer.lina.shell.TajnicaZdravje.skupno(this) == si.safeer.lina.protocol.ZdravjeTajnice.Stanje.NAPAKA) {
                 si.safeer.lina.shell.TajnicaZdravje.prvaNapaka(this)?.let { odpriResitevZdravja(it.name) }
             } else if (si.safeer.lina.shell.TajnicaZdravje.nadomestek(this) != null) {
@@ -767,8 +779,7 @@ class DialerActivity : Activity() {
         showTab(Zavihek.DOMOV)
         // Proces je bil med prijavo v brskalniku ubit: vrnitev pride v onCreate namesto onNewIntent.
         if (intent.action == Intent.ACTION_VIEW && intent.data?.scheme == si.safeer.lina.samostojna.GoogleOAuth.SHEMA) {
-            odpriNastavitveKljucev()   // prijava Google je v Nastavitvah
-            samostojniPogled.obdelajPovezavo(intent.data.toString())
+            if (samostojniPogled.obdelajPovezavo(intent.data.toString())) odpriNastavitveKljucev()
         }
         // Naloga 28: posodobitev z GitHuba (stikalo privzeto vklopljeno); obvestilo odpre Nastavitve > Posodobitev.
         si.safeer.lina.asistent.PosodobitevLine.obZagonu(this)

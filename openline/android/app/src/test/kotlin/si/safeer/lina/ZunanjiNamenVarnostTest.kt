@@ -40,7 +40,8 @@ class ZunanjiNamenVarnostTest {
 
     @Test fun zacetekPrijaveGoogleSePozabiSeleKoSeStanjeUjema() {
         val v = vir("kotlin/si/safeer/lina/asistent/NastavitveKljuciPogled.kt")
-        val zavrnitev = v.indexOf("if (zacetek == null || koda == null)")
+        // pregled 867517b9, 6: tuja povezava (napacen state) se prezre, preden se zacetek pozabi
+        val zavrnitev = v.indexOf("if (!GoogleOAuth.jeNasOdgovor(povezava, zacetek.second)) return false")
         val pozaba = v.indexOf("googleShramba.pozabiZacetek()")
         assertTrue(zavrnitev >= 0 && pozaba > zavrnitev)
         val s = vir("kotlin/si/safeer/lina/asistent/SamostojniAndroid.kt")

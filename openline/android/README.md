@@ -1,5 +1,15 @@
 # OpenLine Android app
 
+## Lina na telefonu danes
+
+- **Asistentka:** pogovor z Lino (besedilo in glas) prek izbranega ponudnika (ključ API ali prijava Google Cloud); naloge lahko preda Lini na računalniku.
+- **Klici:** Lina je privzeta aplikacija za telefon in se lahko oglasi kot tajnica; lastnik lahko klic prevzame.
+- **Upravljanje aplikacij:** Lina bere zaslon in tapka, drsi ali vnaša samo skozi vrata dejanj; pošiljanje, klici, plačila, brisanje,
+  nastavitve, prijave in neznane aplikacije potrdi lastnik za vsako dejanje posebej; aplikacije z zasebnimi sporočili samo, če jih naloga imenuje.
+- **Zapiski:** zapiski in povzetki klicev na telefonu, usklajeni s seznanjenimi napravami.
+
+Zvok klicev (zajem in predvajanje v klic) je iz projekta OpenLine, opisan spodaj.
+
 Kotlin app that turns the phone into an OpenLine line. It becomes the default phone app, connects
 to the OpenLine server, carries out call commands, reports call events and phone health, and
 streams call audio.

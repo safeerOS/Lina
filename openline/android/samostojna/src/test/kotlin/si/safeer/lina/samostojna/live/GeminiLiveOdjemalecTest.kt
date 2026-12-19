@@ -300,9 +300,11 @@ class GeminiLiveOdjemalecTest {
     @Test
     fun `pravilna sestava url za api kljuc`() {
         var prejetUrl = ""
+        var prejeteGlave: Map<String, String> = emptyMap()
         val fabrika = object : WsFabrika {
             override fun odpri(url: String, glave: Map<String, String>, poslusalec: WsPoslusalec): WsPovezava {
                 prejetUrl = url
+                prejeteGlave = glave
                 return object : WsPovezava {
                     override fun posiljiBesedilo(besedilo: String) {}
                     override fun zapri(koda: Int, razlog: String) {}
@@ -324,7 +326,9 @@ class GeminiLiveOdjemalecTest {
             wsFabrika = fabrika
         )
         odj.vKlic(ByteArray(0))
-        assertEquals("wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=AIzaMojKljuc000000000000000000000000000", prejetUrl)
+        // pregled 867517b9, 7: kljuc v glavi x-goog-api-key, nikoli v naslovu
+        assertEquals("wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent", prejetUrl)
+        assertEquals("AIzaMojKljuc000000000000000000000000000", prejeteGlave["x-goog-api-key"])
     }
 
     @Test

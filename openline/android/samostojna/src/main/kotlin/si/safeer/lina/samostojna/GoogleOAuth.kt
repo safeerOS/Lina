@@ -46,6 +46,15 @@ object GoogleOAuth {
 
     /** Koda iz vrnjene povezave; null, ce shema/pot/state ne ustrezajo ali je Google vrnil napako. */
     fun kodaIzPovezave(povezava: String, stanje: String): String? {
+        val parametri = parametriNase(povezava, stanje) ?: return null
+        if (parametri["error"] != null) return null
+        return parametri["code"]?.takeIf { it.isNotEmpty() }
+    }
+
+    /** Povezava je odgovor na NASO zahtevo (shema, pot in state se ujemajo), tudi ce Google vrne napako (preklic soglasja). */
+    fun jeNasOdgovor(povezava: String, stanje: String): Boolean = parametriNase(povezava, stanje) != null
+
+    private fun parametriNase(povezava: String, stanje: String): Map<String, String>? {
         if (!povezava.startsWith("$SHEMA:")) return null
         val iz = povezava.indexOf('?')
         if (iz < 0) return null
@@ -58,11 +67,10 @@ object GoogleOAuth {
                 if (i <= 0) null else URLDecoder.decode(it.substring(0, i), "UTF-8") to URLDecoder.decode(it.substring(i + 1), "UTF-8")
             }.toMap()
         } catch (e: IllegalArgumentException) { return null }
-        if (parametri["error"] != null) return null
         val vracano = parametri["state"] ?: return null
         // Stalen cas: state nikoli ni skrivnost kljuca, a je dokaz, da odgovor pripada nasi zahtevi.
         if (!MessageDigest.isEqual(vracano.toByteArray(), stanje.toByteArray())) return null
-        return parametri["code"]?.takeIf { it.isNotEmpty() }
+        return parametri
     }
 
     /** osvezitveniPotecePoS: Google refresh_token_expires_in (casovno omejena prijava, npr. aplikacija v nacinu Testing); null = brez roka. */
@@ -89,14 +97,25 @@ object GoogleOAuth {
         ((try { json.parseToJsonElement(telo) as? JsonObject } catch (e: Exception) { null })?.get("error") as? JsonPrimitive)?.contentOrNull == "invalid_grant"
 
     /**
-     * [shranjeno] je osvezitveni zeton prijave na tem telefonu ali »zeton|client_id|client_secret« (prijava, prejeta z uskladitvijo
-     * z racunalnika: zeton velja samo z odjemalcem, ki ga je izdal). Zeton nima znaka »|« (KljuciMozganov.razberiVertex).
+     * [shranjeno] je osvezitveni zeton prijave na tem telefonu ali »zeton|client_id« (prijava, prejeta z uskladitvijo z racunalnika:
+     * zeton velja samo z odjemalcem, ki ga je izdal). Zeton nima znaka »|« (KljuciMozganov.razberiVertex). Telefon je javni odjemalec:
+     * client_secret racunalnika s telefona nikoli ne gre, tudi iz starega zapisa »zeton|client_id|client_secret« ne (pregled 867517b9, 3).
      */
     internal fun teloOsvezitve(shranjeno: String): String {
         val d = shranjeno.split('|')
-        return if (d.size == 3) "client_id=${enc(d[1])}&client_secret=${enc(d[2])}&refresh_token=${enc(d[0])}&grant_type=refresh_token"
+        return if (d.size >= 2) "client_id=${enc(d[1])}&refresh_token=${enc(d[0])}&grant_type=refresh_token"
         else "client_id=${enc(ID_ODJEMALCA)}&refresh_token=${enc(shranjeno)}&grant_type=refresh_token"
     }
+
+    /** Prijava z racunalnika brez client_secret: telefon hrani samo »zeton|client_id« (pregled 867517b9, 3). */
+    fun brezSkrivnosti(shranjeno: String): String = shranjeno.split('|').take(2).joinToString("|")
+
+    /**
+     * Google je prijavo zavrnil: invalid_grant (potek, preklic) ali, pri prijavi z racunalnika, katera koli zavrnitev odjemalca (brez
+     * client_secret je Google lahko ne sprejme) - pot »prijavi se na telefonu«, ne lazna napaka omrezja.
+     */
+    private fun zavrnjeno(shranjeno: String, o: OdgovorHttp): Boolean =
+        (o.koda == 400 && jeInvalidGrant(o.telo)) || ('|' in shranjeno && (o.koda == 400 || o.koda == 401))
 
     /**
      * Naloga 93: zdravje tajnice brez porabe denarja - samo osvezitev zetona (ne klic modela). 400/401 = Google je prijavo
@@ -107,7 +126,7 @@ object GoogleOAuth {
         when {
             o.koda == 200 -> razberi(o.telo)?.let { IzidPreverbe.VELJA to it } ?: (IzidPreverbe.NEZNANO to null)
             // Samo invalid_grant pomeni potek/preklic prijave (RFC 6749 5.2); invalid_client/invalid_request ni stvar uporabnika.
-            o.koda == 400 && jeInvalidGrant(o.telo) -> IzidPreverbe.ZAVRNJENO to null
+            zavrnjeno(osvezitveni, o) -> IzidPreverbe.ZAVRNJENO to null
             else -> IzidPreverbe.NEZNANO to null
         }
     } catch (e: IOException) { IzidPreverbe.NEZNANO to null }
@@ -128,7 +147,7 @@ object GoogleOAuth {
         // (IOException kot brez povezave), sicer bi preklop in odjava izbrisala osvezitveni zeton zaradi motnje Googlovega streznika.
         return when {
             o.koda == 200 -> razberi(o.telo) ?: throw IOException("streznik zetonov: neberljiv odgovor")
-            o.koda == 400 && jeInvalidGrant(o.telo) -> null
+            zavrnjeno(osvezitveni, o) -> null
             else -> throw IOException("streznik zetonov ${o.koda}")
         }
     }
@@ -145,11 +164,12 @@ class GoogleZetonOsvezevalnik(
     /** Shranjena prijava, iz katere je nastal [dostop]: uskladitev kljucev jo lahko zamenja ali odjavi mimo tega primerka. */
     private var dostopZa: String? = null
 
-    /** [odjemalec] = »client_id|client_secret« prijave z racunalnika: zamenjan osvezitveni zeton ga obdrzi; nova prijava na telefonu ga nima. */
+    /** [odjemalec] = client_id prijave z racunalnika: zamenjan osvezitveni zeton ga obdrzi; nova prijava na telefonu ga nima. */
     /** [za] = shranjena prijava, za katero je bil odgovor pridobljen (osvezitev); brez nje velja, kar je ta hip shranjeno (nova prijava). */
     @Synchronized fun nastavi(z: GoogleOAuth.Zetona, odjemalec: String = "", za: String? = null) {
         dostop = z.dostop; pretece = zdaj() + z.potecePoS * 1000
-        val novo = z.osvezitveni?.let { if (odjemalec.isEmpty()) it else "$it|$odjemalec" }
+        // samo client_id: skrivnost starega zapisa se ob zamenjavi zetona ne prenese (pregled 867517b9, 3)
+        val novo = z.osvezitveni?.let { if (odjemalec.isEmpty()) it else "$it|${odjemalec.substringBefore('|')}" }
         novo?.let { shramba.shrani(KljucGemini(it)) }
         // dostopni zeton velja samo za prijavo, iz katere je nastal - ne za tisto, ki jo je uskladitev vpisala tik zatem
         dostopZa = novo ?: za ?: shramba.preberi()?.izpostavi()

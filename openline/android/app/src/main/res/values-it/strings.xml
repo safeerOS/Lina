@@ -374,7 +374,8 @@
     <string name="assistant_computer_title">Computer (facoltativo)</string>
     <string name="dial_backspace">Cancella cifra (tieni premuto per cancellare tutto)</string>
     <string name="local_google_sign_in">Accedi con Google</string>
-    <string name="local_google_info">Accedi una volta. L\'app trova il tuo progetto Google Cloud e attiva Vertex AI da sola.</string>
+    <string name="local_google_info">Accedi una volta. L\'app trova il tuo progetto Google Cloud e attiva Vertex AI da sola. Il token di accesso è per il tuo progetto Google Cloud e può sincronizzarsi con i dispositivi associati.</string>
+    <string name="health_row_fix_action">Apri correzione</string>
     <string name="local_google_working">Accesso in corso…</string>
     <string name="local_google_pick">Scegli un progetto Google Cloud</string>
     <string name="local_google_signed_in_fmt">Accesso a Google Cloud effettuato, progetto: %1$s</string>

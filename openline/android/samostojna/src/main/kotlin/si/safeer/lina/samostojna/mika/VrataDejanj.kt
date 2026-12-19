@@ -47,7 +47,7 @@ object VrataDejanj {
         "proton.android.pass", "com.lastpass.", "com.dashlane", "com.samsung.android.samsungpass", "com.callpod.android_apps.keeper",
         "keepass2android.", "com.kunzisoft.keepass")
 
-    /** Aplikacije z zasebnimi sporočili: samo, če lastnikova naloga to izrecno zahteva ([zasebnoDovoljeno]). Seznam je enak strežnikovemu ZASEBNI_PAKETI_SPOROCILA (preizkus enakosti v zaslon-naprave.test.ts). */
+    /** Aplikacije z zasebnimi sporočili: samo, če jih lastnikova naloga imenuje ([zasebniDovoljeni]). Seznam je enak strežnikovemu ZASEBNI_PAKETI_SPOROCILA (preizkus enakosti v zaslon-naprave.test.ts). */
     val ZASEBNI_PAKETI = setOf(
         "com.google.android.apps.messaging", "com.android.mms", "com.samsung.android.messaging", "com.google.android.gm",
         "com.microsoft.office.outlook", "com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger", "org.thoughtcrime.securesms",
@@ -66,20 +66,57 @@ object VrataDejanj {
         "com.google.android.contacts", "com.android.contacts", "com.samsung.android.app.contacts",
     )
 
-    /** Ali lastnikovo besedilo naloge izrecno omenja sporočila ali e-pošto (odloči koda iz lastnikovega vnosa, nikoli model). */
-    fun zasebnoDovoljeno(nalogaLastnika: String): Boolean {
-        val t = DrevoZaslona.enaVrstica(nalogaLastnika, 2000).replace('\u2019', '\'').replace('\u02BC', '\'')
-        // Ob dvomu NE: katero koli zanikanje kjer koli v nalogi zapre dovoljenje (razdalja do teme ni meja; CodeRabbit 114a, 7).
-        return ZASEBNO.containsMatchIn(t) && !ZANIKANO.containsMatchIn(t)
+    /**
+     * Zasebne aplikacije, ki jih lastnikova naloga imenuje (odloči koda iz lastnikovega vnosa, nikoli model). Dovoljenje velja za vsak
+     * paket posebej: samo aplikacija, katere ime naloga omenja; splošne besede (sporočilo, message, e-pošta, signal) ne odprejo nobene.
+     * Zanikanje KJER KOLI v nalogi (tudi »ne-odpiraj«) pomeni: nobena zasebna aplikacija se ne dovoli samodejno, odloči lastnik s potrditvijo.
+     * Razčlenjevanje stavkov je v treh krogih pregleda puščalo (»Ne odpiraj (Viber)«, »WhatsApp, tega ne odpiraj«); pregled 867517b9, 1.
+     */
+    fun zasebniDovoljeni(nalogaLastnika: String): Set<String> {
+        // vse oblike apostrofa pred NFKC (U+00B4 bi NFKC razbil v presledek in naglas): »don‘t«, »don´t«, »don`t« so zanikanje
+        val t = DrevoZaslona.enaVrstica(nalogaLastnika.replace(APOSTROFI, "'"), Int.MAX_VALUE)
+        // predolga naloga: brez rezanja (zanikanje za mejo bi se izgubilo) nic samodejno, odloci lastnik
+        if (t.length > NAJVEC_NALOGE || ZANIKANO.containsMatchIn(t)) return emptySet()
+        return IMENA_ZASEBNIH.filter { (ime, _) -> ime.containsMatchIn(t) }.flatMap { it.second }.toSet()
     }
 
-    /** »ne beri sporočil«, »brez e-pošte«: zanikanje ni dovoljenje (slepi pregled 114a, 10). */
+    /** »ne whatsapp«, »brez gmaila«: zanikanje ni dovoljenje (slepi pregled 114a, 10). */
     // Slepi pregled 114b: tudi »avoid«, »instead of«, »shouldn't«, »nikoli«, »nočem«, »prepovedujem« in negacije drugih jezikov vmesnika.
     private const val NE = "(ne|nikar|brez|razen|don'?t|do not|not|never|no|without|ohne|nicht|skip|ignore|izogib\\p{L}*|izogni\\p{L}*|" +
         "avoid\\p{L}*|instead|rather|except|cannot|\\p{L}+n't|(?:ca|wo|is|are|was|were|does|did|has|have|had|should|would|could|must)n'?t|stay out|leave|alone|" +
         "nikoli|no[čc]e\\p{L}*|ni|nobe\\p{L}*|nika\\p{L}*|prepove\\p{L}*|prepoved\\p{L}*|tabu|kein\\p{L}*|nie|nunca|jam[aá]s|sans|pas|senza|non)"
-    private val ZANIKANO = Regex("(?iu)(?<![\\p{L}])$NE(?![\\p{L}])")
-    private val ZASEBNO = Regex("(?iu)sporo[čc]il|\\bsms|e-?po[šs]t|\\be-?mail|\\bgmail|whatsapp|viber|messenger|telegram|\\bsignal\\b|\\bmessages?\\b")
+    // vezaj je meja besede: »ne-odpiraj« je zanikanje (ob dvomu ne; tudi »non-stop« zapre, potrdi lastnik)
+    private val APOSTROFI = Regex("[\u2018\u2019\u02BC\u00B4\u0060\u2032]")
+    private const val NAJVEC_NALOGE = 2000
+    private val ZANIKANO = Regex("(?iu)(?<![\\p{L}\\p{N}])$NE(?![\\p{L}\\p{N}])")
+
+    /** Ime aplikacije s sklonskimi končnicami (WhatsAppu, gmaila, SMS-e; do 3 crke); vsak paket je v [ZASEBNI_PAKETI] (preizkus). */
+    private fun ime(vararg vzorci: String) = Regex("(?iu)(?<![\\p{L}\\p{N}])(?:" + vzorci.joinToString("|") + ")(?:-?\\p{L}{1,3})?(?![\\p{L}\\p{N}])")
+    internal val IMENA_ZASEBNIH: List<Pair<Regex, Set<String>>> = listOf(
+        ime("sms", "google messages", "samsung messages") to setOf("com.google.android.apps.messaging", "com.android.mms",
+            "com.samsung.android.messaging", "com.google.android.apps.messaging.lite", "com.android.messaging", "com.oneplus.mms"),
+        ime("gmail") to setOf("com.google.android.gm"),
+        ime("outlook") to setOf("com.microsoft.office.outlook"),
+        ime("whats ?app") to setOf("com.whatsapp", "com.whatsapp.w4b"),
+        ime("telegram") to setOf("org.telegram.messenger", "org.telegram.plus"),
+        // »signal« sam je splošna beseda (moč signala): samo izrecno ime aplikacije
+        ime("signal messenger", "signal app", "app signal", "aplikacij\\p{L}* signal", "signalu", "signalom") to setOf("org.thoughtcrime.securesms"),
+        ime("viber") to setOf("com.viber.voip"),
+        ime("facebook messenger", "(?<!signal )messenger") to setOf("com.facebook.orca"),
+        ime("instagram") to setOf("com.instagram.android"),
+        ime("discord") to setOf("com.discord"),
+        ime("slack") to setOf("com.Slack"),
+        ime("proton ?mail") to setOf("ch.protonmail.android"),
+        ime("yahoo mail") to setOf("com.yahoo.mobile.client.android.mail"),
+        ime("samsung e-?mail", "samsung e-?po[šs]t") to setOf("com.samsung.android.email.provider", "com.android.email"),
+        ime("google chat") to setOf("com.google.android.apps.dynamite"),
+        ime("threema") to setOf("ch.threema.app"),
+        ime("element messenger", "element app", "app element", "aplikacij\\p{L}* element") to setOf("im.vector.app"),
+        ime("k-?9 mail", "k-?9") to setOf("com.fsck.k9"),
+        ime("google voice") to setOf("com.google.android.apps.googlevoice"),
+        ime("skype", "skyp") to setOf("com.skype.raider"),
+        ime("microsoft teams", "ms teams", "teams app", "aplikacij\\p{L}* teams") to setOf("com.microsoft.teams"),
+    )
 
     private fun besede(seznam: List<String>, cela: Boolean): Regex = Regex(
         "(?iu)(?<![\\p{L}\\p{N}])(?:" + seznam.joinToString("|") { Regex.escape(it) } + ")" + (if (cela) "(?![\\p{L}\\p{N}])" else ""),
@@ -148,15 +185,15 @@ object VrataDejanj {
     }
 
     /**
-     * Ocena enega dejanja na zaslonu [z] (zadnje branje). [zasebno] = lastnikova naloga izrecno dovoli zasebna sporočila.
+     * Ocena enega dejanja na zaslonu [z] (zadnje branje). [zasebno] = zasebne aplikacije, ki jih lastnikova naloga imenuje ([zasebniDovoljeni]).
      * Vrstni red: zavrnitve, nato tveganja; prvo, kar se ujame.
      */
-    fun oceni(d: Dejanje, z: Zaslon, zasebno: Boolean, znani: Set<String> = emptySet()): Odlocitev {
+    fun oceni(d: Dejanje, z: Zaslon, zasebno: Set<String>, znani: Set<String> = emptySet()): Odlocitev {
         when (d) {
             is Dejanje.Konec, Dejanje.Nazaj -> return Odlocitev.Dovoli
             is Dejanje.Odpri -> return when {
                 jeZascitena(d.paket) -> Odlocitev.Zavrni("te aplikacije Lina ne upravlja")
-                d.paket in ZASEBNI_PAKETI && !zasebno -> Odlocitev.Zavrni("aplikacija z zasebnimi sporočili: lastnikova naloga tega ne zahteva")
+                d.paket in ZASEBNI_PAKETI && d.paket !in zasebno -> Odlocitev.Zavrni("aplikacija z zasebnimi sporočili: lastnikova naloga tega ne zahteva")
                 d.paket in KLICNI_PAKETI -> Odlocitev.Potrdi(Tveganje.KLIC, d.paket)
                 // Brez potrditve samo aplikacije z znanjem (Nastavitve, Koledar, Ura); druge odpre lastnik (slepi pregled 114a, 2).
                 d.paket in znani -> Odlocitev.Dovoli
@@ -166,13 +203,16 @@ object VrataDejanj {
         }
         // Tap, vnos, drsenje: zaslon, na katerem se dejanje zgodi
         if (z.paketi.any { jeZascitena(it) }) return Odlocitev.Zavrni("na zaslonu je Lina ali sistemsko okno; uporabi nazaj ali odpri aplikacijo")
-        if (!zasebno && z.paketi.any { it in ZASEBNI_PAKETI }) return Odlocitev.Zavrni("na zaslonu so zasebna sporočila")
+        if (z.paketi.any { it in ZASEBNI_PAKETI && it !in zasebno }) return Odlocitev.Zavrni("na zaslonu so zasebna sporočila")
         val captcha = CAPTCHA.containsMatchIn(z.vseBesedilo)
         when (d) {
             is Dejanje.Drsi -> return when {
                 captcha -> Odlocitev.Potrdi(Tveganje.CAPTCHA, "")
                 // vodoravno drsenje po vrstici seznama je pogosto »izbriši/arhiviraj«
                 d.smer == Smer.LEVO || d.smer == Smer.DESNO -> Odlocitev.Potrdi(Tveganje.BRISANJE, "drsenje ${d.smer.name.lowercase()}")
+                // navpično drsenje brez potrditve samo v aplikacijah z znanjem, kot tap (pregled 867517b9, 4): drugje lahko sproži
+                // osvežitev, nalaganje ali dejanje, ki ga koda ne vidi
+                z.paket !in znani || z.paketi.any { it !in znani } -> Odlocitev.Potrdi(Tveganje.NEZNANO, "drsenje ${d.smer.name.lowercase()}")
                 else -> Odlocitev.Dovoli
             }
             is Dejanje.Tap -> {
@@ -211,4 +251,8 @@ object VrataDejanj {
             else -> return Odlocitev.Dovoli
         }
     }
+
+    /** Samo za starejše preizkuse: false = nobena zasebna aplikacija, true = vse. */
+    internal fun oceni(d: Dejanje, z: Zaslon, zasebno: Boolean, znani: Set<String> = emptySet()): Odlocitev =
+        oceni(d, z, if (zasebno) ZASEBNI_PAKETI else emptySet(), znani)
 }

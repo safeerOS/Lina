@@ -103,7 +103,7 @@ class ZankaUpravljanja(
     fun zazeni(naloga: String, vnosLastnika: String): PorociloUpravljanja {
         val zacetek = zdaj()
         var naloga = naloga
-        var zasebno = VrataDejanj.zasebnoDovoljeno(vnosLastnika)
+        var zasebno = VrataDejanj.zasebniDovoljeni(vnosLastnika)
         var vprasanoNaPolovici = false
         // Pregled 0251 NIZKO-3: cas cakanja na lastnikov odgovor se ne steje v polovico meje casa.
         var cakanjeMs = 0L
@@ -122,13 +122,13 @@ class ZankaUpravljanja(
             )
         }
         /** 0.2.51 (6): zaprt ukaz iz lastnikovega vnosa brez modela; drsenje gre skozi vrata, tipke in nameni sistema ne berejo zaslona. */
-        fun zaprt(u: ZaprtUkaz, zasebno: Boolean): PorociloUpravljanja {
+        fun zaprt(u: ZaprtUkaz, zasebno: Set<String>): PorociloUpravljanja {
             if (ustavljeno.get()) return konec(IzidUpravljanja.USTAVLJENO)
             if (!vklop()) return konec(IzidUpravljanja.IZKLOPLJENO)
             val ukaz = if (u.drsi != null) {
                 val z = vir.preberi() ?: return konec(IzidUpravljanja.NAPAKA_ZASLONA)
                 val d = Dejanje.Drsi(u.drsi)
-                when (val o = VrataDejanj.oceni(d, z, zasebno)) {
+                when (val o = VrataDejanj.oceni(d, z, zasebno, znani)) {
                     is Odlocitev.Zavrni -> { dnevnik += "zaprt ukaz ${u.name.lowercase()} (zavrnjeno)"; return konec(IzidUpravljanja.ZAVRNJENO) }
                     is Odlocitev.Potrdi -> if (!cakaj { runCatching { potrdi(Potrditev(o.tveganje, d, o.cilj, z.paket)) }.getOrDefault(false) }) {
                         return konec(if (ustavljeno.get()) IzidUpravljanja.USTAVLJENO else IzidUpravljanja.ZAVRNIL_LASTNIK)
@@ -154,10 +154,10 @@ class ZankaUpravljanja(
             if (zdaj() - zacetek >= najvecMs) return konec(IzidUpravljanja.MEJA_CASA)
             // Po mejah: cilj, sprejet tik pred mejo, ostane neprevzet in gre v porocilo (nova zanka), ne izgubi se.
             novCilj.getAndSet(null)?.let { (n, v) ->
-                ZaprtiUkazi.razberi(v)?.let { return zaprt(it, VrataDejanj.zasebnoDovoljeno(v)) }
+                ZaprtiUkazi.razberi(v)?.let { return zaprt(it, VrataDejanj.zasebniDovoljeni(v)) }
                 naloga = n
                 // dovoljenje za zasebna sporocila velja samo za nalogo, ki ga je izrecno dala
-                zasebno = VrataDejanj.zasebnoDovoljeno(v)
+                zasebno = VrataDejanj.zasebniDovoljeni(v)
                 zadnjiIzid = "lastnik je zamenjal nalogo; prejsnja ne velja vec"
                 dnevnik += "nova naloga lastnika"
             }
@@ -174,7 +174,7 @@ class ZankaUpravljanja(
             }
             val z = vir.preberi() ?: return konec(IzidUpravljanja.NAPAKA_ZASLONA)
             // Zasebna sporočila: drevo ne gre modelu, če lastnik tega ni izrecno zahteval.
-            if (!zasebno && z.paketi.any { it in VrataDejanj.ZASEBNI_PAKETI }) return konec(IzidUpravljanja.ZASEBNO)
+            if (z.paketi.any { it in VrataDejanj.ZASEBNI_PAKETI && it !in zasebno }) return konec(IzidUpravljanja.ZASEBNO)
             val sporocilo = sporociloModelu(naloga, koraki, z, dnevnik, zadnjiIzid)
             if (ustavljeno.get()) return konec(IzidUpravljanja.USTAVLJENO)
             val r = try { odjemalec.poslji(listOf(Sporocilo("user", sporocilo)), NAVODILO) } catch (e: Exception) { Rezultat.Napaka(null, e.javaClass.simpleName) }
@@ -259,7 +259,7 @@ class ZankaUpravljanja(
      * Vrata + preverba sistema: tap/vnos brez potrditve samo, če sistem potrdi isti paket v ospredju in so vsa okna na zaslonu
      * znana; sicer potrditev (paket v izpisu zaslona napiše aplikacija sama).
      */
-    private fun odloci(d: Dejanje, z: Zaslon, zasebno: Boolean): Odlocitev {
+    private fun odloci(d: Dejanje, z: Zaslon, zasebno: Set<String>): Odlocitev {
         val o = VrataDejanj.oceni(d, z, zasebno, znani)
         if (o != Odlocitev.Dovoli || !rabiSvezeBranje(d)) return o
         val sistem = runCatching { vir.paketVOspredju() }.getOrNull()

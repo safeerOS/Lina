@@ -384,7 +384,10 @@ class GeminiLiveOdjemalec(
                 }
                 // NALOGA-113b (CodeRabbit 5): zdravje zavrne kljuc, ki ga je ta povezava res poslala, ne kasneje vnesenega
                 odtisKljuca = si.safeer.lina.samostojna.UsmerjanjeObrata.odtis(kljuc)
-                url = "${osnovniUrlApi}/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=$kljuc"
+                // kljuc v glavi kot Googlov SDK google-genai (live.py: x-goog-api-key), ne v naslovu: naslov gre v izjeme in dnevnike
+                // (pregled 867517b9, 7)
+                url = "${osnovniUrlApi}/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+                glave["x-goog-api-key"] = kljuc
                 modelPath = "models/$model"
                 jeApiKljuc = true
             }
@@ -404,7 +407,6 @@ class GeminiLiveOdjemalec(
             }
         }
 
-        val cleanUrl = if (jeApiKljuc) "wss://generativelanguage.googleapis.com/...key=SKRITO" else url
         // CAS: med preverbo zgoraj in tu se lahko zacne nov klic; ponovitev starega takrat ne prevzame stevca
         val poskus = synchronized(vhodniMutex) { synchronized(izhodMutex) {
             if (poskusi.compareAndSet(pricakovan, pricakovan + 1)) pricakovan + 1 else null

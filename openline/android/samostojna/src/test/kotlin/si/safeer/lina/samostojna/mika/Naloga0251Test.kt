@@ -48,7 +48,7 @@ class Naloga0251Test {
     fun `6 - zaprt ukaz se izvede brez modela`() {
         val vir = LazenZaslon(nastavitve)
         val m = drsiModel
-        val p = ZankaUpravljanja(m, vir, { false }, premor = {}).zazeni("pojdi domov", "pojdi domov")
+        val p = ZankaUpravljanja(m, vir, { false }, sistemska = { true }, premor = {}).zazeni("pojdi domov", "pojdi domov")
         assertEquals(IzidUpravljanja.KONCANO, p.izid)
         assertEquals(0, p.obratiModela)
         assertEquals(0, m.poslano.size)
@@ -59,7 +59,7 @@ class Naloga0251Test {
     @Test
     fun `6 - odpri kamero je namen sistema, ne paket iz besedila`() {
         val vir = LazenZaslon(nastavitve)
-        ZankaUpravljanja(drsiModel, vir, { false }, premor = {}).zazeni("odpri kamero", "odpri kamero")
+        ZankaUpravljanja(drsiModel, vir, { false }, sistemska = { true }, premor = {}).zazeni("odpri kamero", "odpri kamero")
         assertEquals(1, vir.ukazi.size)
         assertTrue(vir.ukazi[0].startsWith("am start -a android.media.action.STILL_IMAGE_CAMERA"), vir.ukazi[0])
         // pregled 0251 SREDNJE-2: izpis »Error« / »unable to resolve« ni uspeh (brez LINA-OK)
@@ -69,11 +69,11 @@ class Naloga0251Test {
     @Test
     fun `6 - pomakni dol gre skozi vrata - Linin zaslon zavrne`() {
         val vir = LazenZaslon(zaslon("si.safeer.lina"))
-        val p = ZankaUpravljanja(drsiModel, vir, { false }, premor = {}).zazeni("pomakni dol", "pomakni dol")
+        val p = ZankaUpravljanja(drsiModel, vir, { false }, sistemska = { true }, premor = {}).zazeni("pomakni dol", "pomakni dol")
         assertEquals(IzidUpravljanja.ZAVRNJENO, p.izid)
         assertEquals(0, vir.ukazi.size)
         val ok = LazenZaslon(nastavitve)
-        assertEquals(IzidUpravljanja.KONCANO, ZankaUpravljanja(drsiModel, ok, { false }, premor = {}).zazeni("pomakni dol", "pomakni dol").izid)
+        assertEquals(IzidUpravljanja.KONCANO, ZankaUpravljanja(drsiModel, ok, { false }, sistemska = { true }, premor = {}).zazeni("pomakni dol", "pomakni dol").izid)
         assertTrue(ok.ukazi.single().startsWith("input swipe "))
     }
 
@@ -81,7 +81,7 @@ class Naloga0251Test {
     fun `6 - zaprt ukaz samo iz lastnikovega vnosa, ne iz naloge modela`() {
         val vir = LazenZaslon(nastavitve)
         val m = LazenModel { _, _ -> "[[dejanje: konec | ]]" }
-        ZankaUpravljanja(m, vir, { false }, premor = {}).zazeni("pojdi domov", "")
+        ZankaUpravljanja(m, vir, { false }, sistemska = { true }, premor = {}).zazeni("pojdi domov", "")
         assertEquals(1, m.poslano.size, "nezaupan obrat (prazen vnos lastnika) gre modelu")
         assertTrue(vir.ukazi.isEmpty())
     }
@@ -110,7 +110,7 @@ class Naloga0251Test {
                 else -> "[[dejanje: konec | ]]"
             }
         }
-        zanka = ZankaUpravljanja(m, vir, { false }, premor = {})
+        zanka = ZankaUpravljanja(m, vir, { false }, sistemska = { true }, premor = {})
         val p = zanka.zazeni("poisci wifi", "poisci wifi")
         assertEquals(IzidUpravljanja.KONCANO, p.izid)
         assertEquals(1, vir.ukazi.size, "odlocitev za staro nalogo se ne izvede")
@@ -123,20 +123,20 @@ class Naloga0251Test {
         val vir = LazenZaslon(zaslon("com.whatsapp"))
         lateinit var zanka: ZankaUpravljanja
         val m = LazenModel { _, _ -> zanka.zamenjajCilj("poglej nastavitve", "poglej nastavitve"); "[[dejanje: drsi dol]]" }
-        zanka = ZankaUpravljanja(m, vir, { false }, premor = {})
-        val p = zanka.zazeni("preberi sporočila", "preberi sporočila")
+        zanka = ZankaUpravljanja(m, vir, { false }, sistemska = { true }, premor = {})
+        val p = zanka.zazeni("preberi WhatsApp", "preberi WhatsApp")
         assertEquals(IzidUpravljanja.ZASEBNO, p.izid)
         assertEquals(1, m.poslano.size)
     }
 
     @Test
     fun `2 - prazen ali nekoncan cilj se ne sprejme, zaprt ukaz med zanko se izvede brez modela`() {
-        val zanka = ZankaUpravljanja(drsiModel, LazenZaslon(nastavitve), { false }, premor = {})
+        val zanka = ZankaUpravljanja(drsiModel, LazenZaslon(nastavitve), { false }, sistemska = { true }, premor = {})
         assertFalse(zanka.zamenjajCilj("  ", "  "))
         val vir = LazenZaslon(nastavitve)
         lateinit var z2: ZankaUpravljanja
         val m = LazenModel { _, _ -> z2.zamenjajCilj("pojdi domov", "pojdi domov"); "[[dejanje: drsi dol]]" }
-        z2 = ZankaUpravljanja(m, vir, { false }, premor = {})
+        z2 = ZankaUpravljanja(m, vir, { false }, sistemska = { true }, premor = {})
         val p = z2.zazeni("poisci wifi", "poisci wifi")
         assertEquals(IzidUpravljanja.KONCANO, p.izid)
         assertEquals(1, p.obratiModela)
@@ -148,7 +148,7 @@ class Naloga0251Test {
         val vir = LazenZaslon(Zaslon("com.primer.app", listOf(el(1, "Pošlji", "com.primer.app")), 1080, 2400))
         lateinit var zanka: ZankaUpravljanja
         val m = LazenModel { _, n -> if (n == 1) "[[dejanje: tap 1]]" else "[[dejanje: konec | ]]" }
-        zanka = ZankaUpravljanja(m, vir, { zanka.zamenjajCilj("poisci svetlost", "poisci svetlost"); false }, premor = {})
+        zanka = ZankaUpravljanja(m, vir, { zanka.zamenjajCilj("poisci svetlost", "poisci svetlost"); false }, sistemska = { true }, premor = {})
         assertEquals(IzidUpravljanja.KONCANO, zanka.zazeni("poslji", "poslji").izid)
         assertEquals(0, vir.ukazi.size)
         assertTrue(m.poslano[1].contains("poisci svetlost"))
@@ -156,7 +156,7 @@ class Naloga0251Test {
         val v2 = LazenZaslon(nastavitve)
         lateinit var z2: ZankaUpravljanja
         val m2 = LazenModel { _, n -> if (n <= 2) "[[dejanje: drsi dol]]" else "[[dejanje: konec | ]]" }
-        z2 = ZankaUpravljanja(m2, v2, { false }, najvecKorakov = 4, premor = {}, nadaljuj = { _, _ -> z2.zamenjajCilj("poisci svetlost", "poisci svetlost"); false })
+        z2 = ZankaUpravljanja(m2, v2, { false }, najvecKorakov = 4, sistemska = { true }, premor = {}, nadaljuj = { _, _ -> z2.zamenjajCilj("poisci svetlost", "poisci svetlost"); false })
         assertEquals(IzidUpravljanja.KONCANO, z2.zazeni("x", "x").izid)
         assertTrue(m2.poslano[2].contains("poisci svetlost"))
     }
@@ -167,7 +167,7 @@ class Naloga0251Test {
     fun `4 - po ustavitvi ni nadaljevanja - ne nov cilj ne zaprt ukaz`() {
         val vir = LazenZaslon(nastavitve)
         val m = drsiModel
-        val zanka = ZankaUpravljanja(m, vir, { false }, premor = {})
+        val zanka = ZankaUpravljanja(m, vir, { false }, sistemska = { true }, premor = {})
         zanka.ustavi()
         assertFalse(zanka.zamenjajCilj("poisci svetlost", "poisci svetlost"))
         assertEquals(IzidUpravljanja.USTAVLJENO, zanka.zazeni("pojdi domov", "pojdi domov").izid)
@@ -180,7 +180,7 @@ class Naloga0251Test {
     fun `4 - ustavi med vprasanjem na polovici ostane ustavljeno tudi ob da`() {
         val vir = LazenZaslon(nastavitve)
         lateinit var zanka: ZankaUpravljanja
-        zanka = ZankaUpravljanja(drsiModel, vir, { false }, najvecKorakov = 4, premor = {}, nadaljuj = { _, _ -> zanka.ustavi(); true })
+        zanka = ZankaUpravljanja(drsiModel, vir, { false }, najvecKorakov = 4, sistemska = { true }, premor = {}, nadaljuj = { _, _ -> zanka.ustavi(); true })
         assertEquals(IzidUpravljanja.USTAVLJENO, zanka.zazeni("x", "x").izid)
         assertEquals(2, vir.ukazi.size)
     }
@@ -191,13 +191,13 @@ class Naloga0251Test {
     fun `10 - na polovici korakov se zanka ustavi in vprasa, tisina ni da`() {
         val vir = LazenZaslon(nastavitve)
         val vprasano = mutableListOf<Int>()
-        val p = ZankaUpravljanja(drsiModel, vir, { false }, premor = {}, nadaljuj = { k, _ -> vprasano += k; false }).zazeni("x", "x")
+        val p = ZankaUpravljanja(drsiModel, vir, { false }, sistemska = { true }, premor = {}, nadaljuj = { k, _ -> vprasano += k; false }).zazeni("x", "x")
         assertEquals(listOf(12), vprasano)
         assertEquals(12, vir.ukazi.size)
         assertEquals(IzidUpravljanja.ZAVRNIL_LASTNIK, p.izid)
         // privzeto (aplikacija ne vprasa): ustavi se na polovici
         val v2 = LazenZaslon(nastavitve)
-        ZankaUpravljanja(drsiModel, v2, { false }, premor = {}).zazeni("x", "x")
+        ZankaUpravljanja(drsiModel, v2, { false }, sistemska = { true }, premor = {}).zazeni("x", "x")
         assertEquals(12, v2.ukazi.size)
     }
 
@@ -205,7 +205,7 @@ class Naloga0251Test {
     fun `10 - da nadaljuje do meje, vprasa samo enkrat`() {
         val vir = LazenZaslon(nastavitve)
         var vprasanj = 0
-        val p = ZankaUpravljanja(drsiModel, vir, { false }, najvecKorakov = 10, premor = {}, nadaljuj = { _, _ -> vprasanj++; true }).zazeni("x", "x")
+        val p = ZankaUpravljanja(drsiModel, vir, { false }, najvecKorakov = 10, sistemska = { true }, premor = {}, nadaljuj = { _, _ -> vprasanj++; true }).zazeni("x", "x")
         assertEquals(1, vprasanj)
         assertEquals(IzidUpravljanja.MEJA_KORAKOV, p.izid)
         assertEquals(10, vir.ukazi.size)
@@ -216,7 +216,7 @@ class Naloga0251Test {
         var t = 0L
         val vir = LazenZaslon(nastavitve)
         val m = LazenModel { _, _ -> t += 35_000; "[[dejanje: drsi dol]]" }
-        val p = ZankaUpravljanja(m, vir, { false }, najvecMs = 120_000, zdaj = { t }, premor = {}, potekloCakanje = { true }).zazeni("x", "x")
+        val p = ZankaUpravljanja(m, vir, { false }, najvecMs = 120_000, zdaj = { t }, sistemska = { true }, premor = {}, potekloCakanje = { true }).zazeni("x", "x")
         assertEquals(IzidUpravljanja.NI_ODGOVORA, p.izid)
         assertEquals(2, vir.ukazi.size)
     }
@@ -227,7 +227,7 @@ class Naloga0251Test {
     fun `pregled SREDNJE-1 - po koncu zanka ne sprejme cilja, cilj tik pred koncem gre v porocilo`() {
         val vir = LazenZaslon(nastavitve)
         lateinit var zanka: ZankaUpravljanja
-        zanka = ZankaUpravljanja(drsiModel, vir, { false }, najvecKorakov = 1, premor = { zanka.zamenjajCilj("nova", "nova") })
+        zanka = ZankaUpravljanja(drsiModel, vir, { false }, najvecKorakov = 1, sistemska = { true }, premor = { zanka.zamenjajCilj("nova", "nova") })
         val p = zanka.zazeni("x", "x")
         assertEquals(IzidUpravljanja.MEJA_KORAKOV, p.izid)
         assertEquals("nova" to "nova", p.novaNaloga, "sprejet cilj se ne izgubi: klicatelj zacne novo zanko")
@@ -238,7 +238,7 @@ class Naloga0251Test {
     fun `pregled SREDNJE-3 - meja enega koraka ne vprasa pred prvim korakom`() {
         val vir = LazenZaslon(nastavitve)
         var vprasanj = 0
-        val p = ZankaUpravljanja(drsiModel, vir, { false }, najvecKorakov = 1, premor = {}, nadaljuj = { _, _ -> vprasanj++; false }).zazeni("x", "x")
+        val p = ZankaUpravljanja(drsiModel, vir, { false }, najvecKorakov = 1, sistemska = { true }, premor = {}, nadaljuj = { _, _ -> vprasanj++; false }).zazeni("x", "x")
         assertEquals(0, vprasanj)
         assertEquals(1, vir.ukazi.size)
         assertEquals(IzidUpravljanja.MEJA_KORAKOV, p.izid)
@@ -250,7 +250,7 @@ class Naloga0251Test {
         val vir = LazenZaslon(Zaslon("com.primer.app", listOf(el(1, "Pošlji", "com.primer.app")), 1080, 2400))
         val m = LazenModel { _, n -> if (n == 1) "[[dejanje: tap 1]]" else "[[dejanje: konec | ]]" }
         var vprasanj = 0
-        val p = ZankaUpravljanja(m, vir, { t += 70_000; true }, najvecMs = 120_000, zdaj = { t }, premor = {},
+        val p = ZankaUpravljanja(m, vir, { t += 70_000; true }, najvecMs = 120_000, zdaj = { t }, sistemska = { true }, premor = {},
             nadaljuj = { _, _ -> vprasanj++; false }).zazeni("x", "x")
         assertEquals(0, vprasanj)
         assertEquals(IzidUpravljanja.KONCANO, p.izid)

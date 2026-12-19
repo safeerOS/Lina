@@ -374,7 +374,8 @@
     <string name="assistant_computer_title">Ordinateur (facultatif)</string>
     <string name="dial_backspace">Effacer le chiffre (appui long : tout effacer)</string>
     <string name="local_google_sign_in">Se connecter avec Google</string>
-    <string name="local_google_info">Connectez-vous une fois. L\'application trouve votre projet Google Cloud et active Vertex AI elle-même.</string>
+    <string name="local_google_info">Connectez-vous une fois. L\'application trouve votre projet Google Cloud et active Vertex AI elle-même. Le jeton de connexion sert à votre projet Google Cloud et peut se synchroniser avec vos appareils associés.</string>
+    <string name="health_row_fix_action">Ouvrir la correction</string>
     <string name="local_google_working">Connexion en cours…</string>
     <string name="local_google_pick">Choisissez un projet Google Cloud</string>
     <string name="local_google_signed_in_fmt">Connecté à Google Cloud, projet : %1$s</string>

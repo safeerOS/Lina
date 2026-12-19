@@ -18,19 +18,21 @@ class Naloga114bTest {
 
     @Test
     fun `7 - dolgo zanikanje ni dovoljenje za zasebna sporocila`() {
-        assertFalse(VrataDejanj.zasebnoDovoljeno("Do not read any of my personal or work messages; open Calendar instead."))
-        assertFalse(VrataDejanj.zasebnoDovoljeno("Ne beri prosim nobenih mojih osebnih ali službenih sporočil, odpri koledar."))
+        // pregled 867517b9, 1: dovoljenje samo za imenovano aplikacijo; zanikanje ob imenu
+        assertTrue(VrataDejanj.zasebniDovoljeni("Do not read any of my personal or work messages on WhatsApp; open Calendar instead.").isEmpty())
+        assertTrue(VrataDejanj.zasebniDovoljeni("Ne beri prosim nobenih mojih sporočil na WhatsAppu, odpri koledar.").isEmpty())
         // slepi pregled 114b: zanikanja brez besede »not/ne«
-        for (t in listOf("Avoid my messages, open Calendar", "Open Calendar instead of Messages", "Stay out of my SMS", "Leave my emails alone",
-                "You shouldn\u2019t read my messages", "I cannot let you read messages", "Nikoli odpiraj sporočil", "Nočem, da odpiraš sporočila",
-                "Prepovedujem branje sporočil", "Ni dovoljeno brati sporočil", "Lies keine Nachrichten, öffne den Kalender"))
-            assertFalse(VrataDejanj.zasebnoDovoljeno(t), t)
-        assertTrue(VrataDejanj.zasebnoDovoljeno("preberi zadnje sporočilo od Ane"))
-        assertTrue(VrataDejanj.zasebnoDovoljeno("read my latest messages from Ana"))
+        for (t in listOf("Avoid my WhatsApp, open Calendar", "Open Calendar instead of Gmail", "Stay out of my SMS", "Leave my Gmail alone",
+                "You shouldn\u2019t read my WhatsApp", "I cannot let you read WhatsApp", "Nikoli odpiraj WhatsAppa", "Nočem, da odpiraš Viber",
+                "Prepovedujem branje Gmaila", "Ni dovoljeno brati Viberja", "Lies keinen WhatsApp, öffne den Kalender"))
+            assertTrue(VrataDejanj.zasebniDovoljeni(t).isEmpty(), t)
+        // splošne besede ne odprejo ničesar (prej so odprle vse)
+        assertTrue(VrataDejanj.zasebniDovoljeni("preberi zadnje sporočilo od Ane").isEmpty())
+        assertTrue(VrataDejanj.zasebniDovoljeni("read my latest messages from Ana").isEmpty())
         // svetovalec 114b: besede na -nt in slovenski »sin« niso zanikanje
-        assertTrue(VrataDejanj.zasebnoDovoljeno("I want you to read my latest messages"))
-        assertTrue(VrataDejanj.zasebnoDovoljeno("Read the message Ana sent me, it is important"))
-        assertTrue(VrataDejanj.zasebnoDovoljeno("Preberi SMS, ki mi ga je poslal sin"))
+        assertEquals(setOf("com.whatsapp", "com.whatsapp.w4b"), VrataDejanj.zasebniDovoljeni("I want you to read my latest WhatsApp messages"))
+        assertEquals(setOf("com.google.android.gm"), VrataDejanj.zasebniDovoljeni("Read the Gmail Ana sent me, it is important"))
+        assertTrue("com.google.android.apps.messaging" in VrataDejanj.zasebniDovoljeni("Preberi SMS, ki mi ga je poslal sin"))
     }
 
     @Test

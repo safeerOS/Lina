@@ -171,11 +171,11 @@ class GoogleOAuthTest {
         val p = Lazen(listOf(OdgovorHttp(200, """{"access_token":"ya29.a","expires_in":3600}"""), OdgovorHttp(200, """{"access_token":"ya29.b","refresh_token":"1//nov","expires_in":3600}""")))
         val o = GoogleZetonOsvezevalnik(shramba, p) { cas }
         assertEquals("ya29.a", o.zeton())
-        assertEquals("client_id=123-abc.apps.googleusercontent.com&client_secret=skrivnost-x&refresh_token=1%2F%2Fracunalnik&grant_type=refresh_token", p.telesa[0])
+        assertEquals("client_id=123-abc.apps.googleusercontent.com&refresh_token=1%2F%2Fracunalnik&grant_type=refresh_token", p.telesa[0], "pregled 867517b9, 3: brez client_secret")
         assertEquals("1//racunalnik|123-abc.apps.googleusercontent.com|skrivnost-x", shramba.preberi()!!.izpostavi())
         cas += 3_600_000L
         assertEquals("ya29.b", o.zeton())
-        assertEquals("1//nov|123-abc.apps.googleusercontent.com|skrivnost-x", shramba.preberi()!!.izpostavi(), "zamenjan zeton obdrzi odjemalca")
+        assertEquals("1//nov|123-abc.apps.googleusercontent.com", shramba.preberi()!!.izpostavi(), "zamenjan zeton obdrzi odjemalca, ne skrivnosti")
         // nova prijava na telefonu (lastni odjemalec, brez skrivnosti) odjemalca racunalnika ne podeduje
         o.nastavi(GoogleOAuth.Zetona("ya29.c", "1//telefon", 3600))
         assertEquals("1//telefon", shramba.preberi()!!.izpostavi())

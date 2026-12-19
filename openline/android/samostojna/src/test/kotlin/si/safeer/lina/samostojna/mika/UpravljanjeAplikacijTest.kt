@@ -131,7 +131,7 @@ class UpravljanjeAplikacijTest {
     fun `meja korakov ustavi zanko`() {
         val vir = LazenZaslon(zaslon("com.android.settings", el(1, "Zaslon", paket = "com.android.settings")))
         val m = LazenModel { _, _ -> "[[dejanje: drsi dol]]" }
-        val p = ZankaUpravljanja(m, vir, { false }, najvecKorakov = 5, premor = {}, nadaljuj = { _, _ -> true }).zazeni("najdi", "najdi")
+        val p = ZankaUpravljanja(m, vir, { false }, najvecKorakov = 5, sistemska = { true }, premor = {}, nadaljuj = { _, _ -> true }).zazeni("najdi", "najdi")
         assertEquals(IzidUpravljanja.MEJA_KORAKOV, p.izid)
         assertEquals(5, vir.ukazi.size)
         assertEquals(5, p.koraki)
@@ -144,7 +144,7 @@ class UpravljanjeAplikacijTest {
         var t = 0L
         val vir = LazenZaslon(zaslon("com.android.settings", el(1, "Zaslon", paket = "com.android.settings")))
         val m = LazenModel { _, _ -> t += 70_000; "[[dejanje: drsi dol]]" }
-        val p = ZankaUpravljanja(m, vir, { false }, najvecMs = 120_000, zdaj = { t }, premor = {}, nadaljuj = { _, _ -> true }).zazeni("najdi", "najdi")
+        val p = ZankaUpravljanja(m, vir, { false }, najvecMs = 120_000, zdaj = { t }, sistemska = { true }, premor = {}, nadaljuj = { _, _ -> true }).zazeni("najdi", "najdi")
         assertEquals(IzidUpravljanja.MEJA_CASA, p.izid)
         assertEquals(2, vir.ukazi.size)
     }
@@ -154,7 +154,7 @@ class UpravljanjeAplikacijTest {
         val vir = LazenZaslon(zaslon("com.android.settings", el(1, "Zaslon", paket = "com.android.settings")))
         lateinit var zanka: ZankaUpravljanja
         val m = LazenModel { _, n -> if (n == 3) zanka.ustavi(); "[[dejanje: drsi dol]]" }
-        zanka = ZankaUpravljanja(m, vir, { false }, premor = {})
+        zanka = ZankaUpravljanja(m, vir, { false }, sistemska = { true }, premor = {})
         val p = zanka.zazeni("najdi", "najdi")
         assertEquals(IzidUpravljanja.USTAVLJENO, p.izid)
         assertEquals(2, vir.ukazi.size, "po Ustavi se tretje dejanje ne izvede")
@@ -175,7 +175,7 @@ class UpravljanjeAplikacijTest {
         var vklop = true
         val vir = LazenZaslon(zaslon("com.android.settings", el(1, "Zaslon", paket = "com.android.settings")))
         val m = LazenModel { _, _ -> vklop = false; "[[dejanje: drsi dol]]" }
-        val p = ZankaUpravljanja(m, vir, { false }, vklopljeno = { vklop }, premor = {}).zazeni("x", "x")
+        val p = ZankaUpravljanja(m, vir, { false }, vklopljeno = { vklop }, sistemska = { true }, premor = {}).zazeni("x", "x")
         assertEquals(IzidUpravljanja.IZKLOPLJENO, p.izid)
         assertEquals(0, vir.ukazi.size, "dejanje, izbrano pred izklopom, se ne izvede")
     }
@@ -214,8 +214,8 @@ class UpravljanjeAplikacijTest {
         assertEquals(0, m.poslano.size, "drevo zasebnih sporocil ne gre modelu")
         val domov = zaslon("com.android.launcher", el(1, "Domov", paket = "com.android.launcher"))
         assertTrue(VrataDejanj.oceni(Dejanje.Odpri("com.whatsapp"), domov, zasebno = false) is Odlocitev.Zavrni)
-        assertTrue(VrataDejanj.oceni(Dejanje.Odpri("com.whatsapp"), domov, VrataDejanj.zasebnoDovoljeno("preberi zadnje sporočilo na WhatsAppu")) is Odlocitev.Potrdi)
-        assertFalse(VrataDejanj.zasebnoDovoljeno("ne beri sporočil, samo nastavi budilko"))
+        assertTrue(VrataDejanj.oceni(Dejanje.Odpri("com.whatsapp"), domov, VrataDejanj.zasebniDovoljeni("preberi zadnje sporočilo na WhatsAppu")) is Odlocitev.Potrdi)
+        assertTrue(VrataDejanj.zasebniDovoljeni("ne beri sporočil, samo nastavi budilko").isEmpty())
     }
 
     @Test
@@ -392,10 +392,12 @@ class UpravljanjeAplikacijTest {
 
     @Test
     fun `zanikanje v obe smeri in tipografski apostrof`() {
-        assertFalse(VrataDejanj.zasebnoDovoljeno("don\u2019t read my messages"))
-        assertFalse(VrataDejanj.zasebnoDovoljeno("Sporočil ne beri, nastavi budilko"))
-        assertFalse(VrataDejanj.zasebnoDovoljeno("nastavi budilko brez e-pošte"))
-        assertTrue(VrataDejanj.zasebnoDovoljeno("preberi zadnje sporočilo od Ane"))
+        assertTrue(VrataDejanj.zasebniDovoljeni("don\u2019t read my WhatsApp").isEmpty())
+        assertTrue(VrataDejanj.zasebniDovoljeni("Gmaila ne beri, nastavi budilko").isEmpty())
+        assertTrue(VrataDejanj.zasebniDovoljeni("nastavi budilko brez gmaila").isEmpty())
+        // pregled 867517b9, 1: splošna beseda ne odpre nobene aplikacije, ime pa samo svojo
+        assertTrue(VrataDejanj.zasebniDovoljeni("preberi zadnje sporočilo od Ane").isEmpty())
+        assertEquals(setOf("com.google.android.gm"), VrataDejanj.zasebniDovoljeni("preberi zadnje sporočilo od Ane na Gmailu"))
         val domov = zaslon("com.android.launcher", el(1, "Domov", paket = "com.android.launcher"))
         assertEquals(Odlocitev.Dovoli, VrataDejanj.oceni(Dejanje.Odpri("com.whatsapp"), domov, true, setOf("com.whatsapp")))
         assertTrue(VrataDejanj.oceni(Dejanje.Odpri("com.whatsapp"), domov, false, setOf("com.whatsapp")) is Odlocitev.Zavrni)

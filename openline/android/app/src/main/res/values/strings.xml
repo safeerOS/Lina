@@ -345,7 +345,8 @@
     <string name="assistant_computer_title">Computer (optional)</string>
     <string name="dial_backspace">Delete digit (hold to clear)</string>
     <string name="local_google_sign_in">Sign in with Google</string>
-    <string name="local_google_info">Sign in once. The app finds your Google Cloud project and turns on Vertex AI by itself.</string>
+    <string name="local_google_info">Sign in once. The app finds your Google Cloud project and turns on Vertex AI by itself. The sign-in token is for your Google Cloud project and may sync to your paired devices.</string>
+    <string name="health_row_fix_action">Open fix</string>
     <string name="local_google_working">Signing in…</string>
     <string name="local_google_pick">Choose a Google Cloud project</string>
     <string name="local_google_signed_in_fmt">Signed in to Google Cloud, project: %1$s</string>

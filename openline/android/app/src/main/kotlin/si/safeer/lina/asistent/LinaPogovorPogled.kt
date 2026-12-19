@@ -201,9 +201,7 @@ class LinaPogovorPogled(
         if (jeVertex()) google.prijavljen() && googleShramba.projekt() != null else SkupniKljuci.preberiKljucAktivnegaPonudnika(a) != null
     private fun imaKljucAsistentke() = SkupniKljuci.shrambaAsistentke(a).preberi() != null
 
-    fun obdelajPovezavo(povezava: String) {
-        nastavitveKljuci.obdelajPovezavo(povezava)
-    }
+    fun obdelajPovezavo(povezava: String): Boolean = nastavitveKljuci.obdelajPovezavo(povezava)
 
     private fun dp(v: Int) = (v * a.resources.displayMetrics.density).toInt()
 

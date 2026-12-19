@@ -44,7 +44,16 @@ object UskladitevKljucev {
                     // prijava Google: zapis je projekt + shranjena prijava. Brez izbranega projekta (prijava se tece) ali v obliki,
                     // ki je uskladitev ne sprejme, je mesto NEZNANO - nikoli prazno (prazno mesto bi prevzelo prijavo druge naprave).
                     val projekt = GoogleShramba(c).projekt()
-                    val sestavljeno = if (projekt == null) null else KljuciMozganov.sestaviVertex(projekt, surovo)
+                    var sestavljeno = if (projekt == null) null else KljuciMozganov.sestaviVertex(projekt, surovo)
+                    if (sestavljeno == null && projekt != null) {
+                        // pregled 867517b9, 3: prijava z racunalnika je na telefonu brez client_secret; uskladitev vidi zapis, iz katerega je
+                        // nastala, odjava (grob) tega zapisa pa mesto izprazni kot pri polni prijavi
+                        val st = shramba(c).preberi()?.stanje
+                        if (st != null && KljuciMozganov.vertexBrezSkrivnostiOdjavljen(st.zapisi, st.aktivni, surovo)) {
+                            GoogleShramba(c).shraniProjekt(null); s.izbrisi(); continue
+                        }
+                        sestavljeno = st?.let { KljuciMozganov.vertexBrezSkrivnosti(it.zapisi, projekt, surovo) }
+                    }
                     if (sestavljeno == null) { neznani.add(id); continue }
                     sestavljeno
                 } else surovo
@@ -62,7 +71,9 @@ object UskladitevKljucev {
                 val (projekt, shranjeno) = KljuciMozganov.razberiVertex(vrednost) ?: return
                 // najprej projekt izprazni (kot prijava v NastavitveKljuciPogled), nato zeton in projekt: ob padcu procesa vmes je mesto
                 // NEZNANO (brez projekta) in se ne objavi - nikoli nov zeton s starim projektom (razsodba 3)
-                g.shraniProjekt(null); s.shrani(KljucGemini(shranjeno)); g.shraniProjekt(projekt)
+                // telefon je javni odjemalec: client_secret prijave z racunalnika se ne shrani (pregled 867517b9, 3); preberi() mesto
+                // poveze nazaj z zapisom; osvezitev brez skrivnosti, ki je Google ne sprejme, vodi v »prijavi se na telefonu«
+                g.shraniProjekt(null); s.shrani(KljucGemini(si.safeer.lina.samostojna.GoogleOAuth.brezSkrivnosti(shranjeno))); g.shraniProjekt(projekt)
                 return
             }
             if (vrednost == null) s.izbrisi() else s.shrani(KljucGemini(vrednost))

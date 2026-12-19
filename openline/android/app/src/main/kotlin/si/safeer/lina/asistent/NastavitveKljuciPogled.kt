@@ -215,17 +215,30 @@ class NastavitveKljuciPogled(
     private fun zacniPrijavoGoogle() {
         if (caka) return
         val z = GoogleOAuth.zacni()
-        googleShramba.shraniZacetek(z.preverjalnik, z.stanje, System.currentTimeMillis() + 10 * 60_000L)
+        // brez shranjenega zacetka povratka ni mogoce preveriti: brskalnik se ne odpre (pregled 867517b9, 5)
+        if (!runCatching { googleShramba.shraniZacetek(z.preverjalnik, z.stanje, System.currentTimeMillis() + 10 * 60_000L) }.getOrDefault(false)) {
+            googleSporocilo = a.getString(R.string.local_google_err_fmt, "shramba"); osvezi(); return
+        }
         googleSporocilo = a.getString(R.string.local_google_working)
         osvezi()
         try { a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(z.naslov))) }
         catch (e: ActivityNotFoundException) { googleSporocilo = a.getString(R.string.local_google_err_fmt, "brskalnik"); osvezi() }
     }
 
-    fun obdelajPovezavo(povezava: String) {
+    /** false = povezava ne pripada nasi zahtevi (state, shema, pot): prezre se, zaslon kljucev se ne odpre (pregled 867517b9, 6). */
+    fun obdelajPovezavo(povezava: String): Boolean {
         val zacetek = googleShramba.preberiZacetek(System.currentTimeMillis())
-        val koda = zacetek?.let { GoogleOAuth.kodaIzPovezave(povezava, it.second) }
-        if (zacetek == null || koda == null) { googleSporocilo = a.getString(R.string.local_google_err_fmt, "state"); osvezi(); return }
+        if (zacetek == null) {
+            // potekel zacetek: povezave ni mogoce preveriti, a »Prijavljam ...« ne sme ostati
+            if (googleSporocilo == a.getString(R.string.local_google_working)) { googleSporocilo = null; osvezi() }
+            return false
+        }
+        // tuja povezava (napacen state) se prezre; nasa z napako Googla (preklic soglasja) pokaze napako in porabi zacetek
+        if (!GoogleOAuth.jeNasOdgovor(povezava, zacetek.second)) return false
+        val koda = GoogleOAuth.kodaIzPovezave(povezava, zacetek.second)
+        if (koda == null) {
+            googleShramba.pozabiZacetek(); googleSporocilo = a.getString(R.string.local_google_err_fmt, "koda"); osvezi(); return true
+        }
         googleShramba.pozabiZacetek()
         googleSporocilo = a.getString(R.string.local_google_working); osvezi()
         nit.execute {
@@ -242,6 +255,7 @@ class NastavitveKljuciPogled(
             }
             glavna.post { if (!a.isFinishing) obdelajIzid(izid, zetona?.dostop) }
         }
+        return true
     }
 
     private fun obdelajIzid(izid: PrijavaGoogle, zeton: String?) {

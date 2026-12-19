@@ -112,6 +112,21 @@ object KljuciMozganov {
         if (d.size == 5 && (!VERTEX_ODJEMALEC.matches(d[3]) || !VERTEX_SKRIVNOST.matches(d[4]))) return null
         return d[1] to d.drop(2).joinToString("|")
     }
+    /**
+     * Pregled 867517b9, 3: slot telefona hrani prijavo racunalnika brez client_secret (»zeton|client_id«). Uskladitvi jo predstavi kot
+     * zivi zapis, iz katerega je nastala (isti projekt, zeton in odjemalec); null = takega zapisa ni.
+     */
+    fun vertexBrezSkrivnosti(zapisi: List<ZapisKljuca>, projekt: String, slot: String): String? {
+        if (slot.count { it == '|' } != 1) return null
+        return zapisi.firstOrNull { z ->
+            z.ponudnik == "vertex" && !z.izbrisan && razberiVertex(z.vrednost)?.let { (p, s) -> p == projekt && s.split('|').take(2).joinToString("|") == slot } == true
+        }?.vrednost
+    }
+
+    /** Slot brez skrivnosti in zapis v uporabi je odjavljen (grob): uskladitev ga mora izprazniti kot pri polni prijavi. */
+    fun vertexBrezSkrivnostiOdjavljen(zapisi: List<ZapisKljuca>, aktivni: Map<String, String>, slot: String): Boolean =
+        slot.count { it == '|' } == 1 && zapisi.any { it.id == aktivni["vertex"] && it.ponudnik == "vertex" && it.izbrisan }
+
     fun sestaviVertex(projekt: String, shranjeno: String): String? = "$VERTEX_PREDPONA|$projekt|$shranjeno".takeIf { razberiVertex(it) != null }
     /** Vrednost, ki jo sme nositi zapis tega ponudnika. */
     fun veljavnaVrednostZa(p: String, v: String): Boolean = if (p == "vertex") razberiVertex(v) != null else veljavnaVrednost(v) && !v.startsWith("$VERTEX_PREDPONA|")

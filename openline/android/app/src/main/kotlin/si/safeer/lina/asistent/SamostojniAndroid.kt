@@ -95,6 +95,9 @@ class KeystoreShranjevalnik private constructor(
 
         /** Podatkovni kljuc zasebnih zapisov ([ZasebniZapisi]): svoj AES kljuc in zapis. */
         fun zaZasebneZapise(context: Context) = KeystoreShranjevalnik(context, "lina_zasebni_zapisi", "zasebni_zapisi_kljuc")
+
+        /** Zacetek prijave Google (PKCE preverjalnik in state): svoj AES kljuc in zapis (pregled 867517b9, 5). */
+        fun zaZacetekPrijave(context: Context) = KeystoreShranjevalnik(context, "lina_google_zacetek", "google_zacetek")
     }
 
     private fun kljucAes(ustvari: Boolean): SecretKey? {
@@ -145,26 +148,41 @@ class KeystoreShranjevalnik private constructor(
 
 /**
  * Google Cloud: izbran projekt (ni skrivnost) in zacetek prijave (PKCE preverjalnik + state, veljata 10 min, po uporabi se
- * pobriseta). Osvezitveni zeton NI tu, ampak v KeystoreShranjevalnik(Ponudnik.VERTEX).
+ * pobriseta). Osvezitveni zeton NI tu, ampak v KeystoreShranjevalnik(Ponudnik.VERTEX). Zacetek je AES-GCM tajnopis v Keystore
+ * kot osvezitveni zeton (pregled 867517b9, 5), zapisan s commit(); potekel ali porabljen se pobrise.
  */
-class GoogleShramba(private val context: Context) {
+class GoogleShramba(
+    private val context: Context,
+    private val zacetek: ShranjevalnikKljuca = KeystoreShranjevalnik.zaZacetekPrijave(context),
+) {
     private fun prefs() = context.getSharedPreferences(SHRAMBA, Context.MODE_PRIVATE)
     fun projekt(): String? = prefs().getString("google_projekt", null)
     fun shraniProjekt(id: String?) { prefs().edit().apply { if (id == null) remove("google_projekt") else putString("google_projekt", id) }.apply() }
 
-    fun shraniZacetek(preverjalnik: String, stanje: String, doMs: Long) {
-        prefs().edit().putString("google_preverjalnik", preverjalnik).putString("google_stanje", stanje).putLong("google_do", doMs).apply()
+    /** false = zapis ni na disku (brez njega se prijava ne zacne). */
+    fun shraniZacetek(preverjalnik: String, stanje: String, doMs: Long): Boolean {
+        pobrisiStareKljuce()
+        val k = KljucGemini("$doMs|$preverjalnik|$stanje")
+        return (zacetek as? KeystoreShranjevalnik)?.shraniTrajno(k) ?: run { zacetek.shrani(k); true }
     }
 
-    /** Vrne (preverjalnik, stanje), dokler ne potece. Ne pobrise: tuja povratna povezava ne sme podreti prijave. */
+    /** Vrne (preverjalnik, stanje), dokler ne potece; potekel zacetek pobrise. Tuja povratna povezava (napacen state) ga ne pobrise. */
     fun preberiZacetek(zdaj: Long): Pair<String, String>? {
-        val p = prefs()
-        val prev = p.getString("google_preverjalnik", null); val st = p.getString("google_stanje", null)
-        return if (prev != null && st != null && zdaj < p.getLong("google_do", 0)) prev to st else null
+        val d = zacetek.preberi()?.izpostavi()?.split('|') ?: return null
+        val doMs = d.getOrNull(0)?.toLongOrNull()
+        if (d.size != 3 || doMs == null || zdaj >= doMs) { pozabiZacetek(); return null }
+        return d[1] to d[2]
     }
 
     /** Po povratku s pravim stanjem: zacetek velja samo enkrat. */
-    fun pozabiZacetek() { prefs().edit().remove("google_preverjalnik").remove("google_stanje").remove("google_do").apply() }
+    fun pozabiZacetek() { zacetek.izbrisi(); pobrisiStareKljuce() }
+
+    /** Do 0.2.55 sta bila preverjalnik in state v navadnem SharedPreferences: pobrisi ju. */
+    private fun pobrisiStareKljuce() {
+        val p = prefs()
+        if (p.contains("google_preverjalnik") || p.contains("google_stanje") || p.contains("google_do"))
+            p.edit().remove("google_preverjalnik").remove("google_stanje").remove("google_do").commit()
+    }
 }
 
 /** Orodja s kljucem, ki niso ponudniki AI. */
