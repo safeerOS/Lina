@@ -8,7 +8,10 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 @Serializable
-data class ObratSeje(val vloga: String, val besedilo: String, val cas: Long)
+data class ObratSeje(val vloga: String, val besedilo: String, val cas: Long, val seja: Int = 0)
+
+/** Vloga zapisa, ki loci pogovore (F3: »Nov pogovor«); ni obrat, v [ZgodovinaSeje.vsi] in povzetku je ni. */
+private const val MEJA = "meja"
 
 /**
  * Trajna zgodovina pogovora z Lino na telefonu (lastnik 23. 11. 2026: »lina na telefonu je pozabljala najin pogovor«). Prej je bila
@@ -28,18 +31,45 @@ class ZgodovinaSeje(private val shramba: Shramba, private val najvec: Int = NAJV
 
     data class Obnova(val danes: List<Sporocilo>, val povzetek: String)
 
+    /** false = zadnje branje ni uspelo (npr. kljuc ta hip ni na voljo); [dopolni] ga poskusi znova. */
+    private var prebrano = false
     private var obrati: MutableList<ObratSeje> = nalozi()
 
     private fun nalozi(): MutableList<ObratSeje> = try {
+        prebrano = false
         val s = shramba.preberi()
+        prebrano = true
         if (s.isNullOrBlank()) mutableListOf()
-        else json.decodeFromString<List<ObratSeje>>(s).filter { (it.vloga == "user" || it.vloga == "model") && it.besedilo.isNotBlank() }.toMutableList()
+        else json.decodeFromString<List<ObratSeje>>(s).filter { it.vloga == MEJA || ((it.vloga == "user" || it.vloga == "model") && it.besedilo.isNotBlank()) }.toMutableList()
     } catch (_: Exception) {
         mutableListOf()
     }
 
+    private fun dopolni() {
+        if (prebrano) return
+        val vmes = obrati
+        obrati = nalozi()
+        val sj = tekoca()
+        vmes.mapTo(obrati) { it.copy(seja = it.seja + sj) }
+    }
+
+    /** Stevilka tekocega pogovora: najvisja znana (nov pogovor jo poveca, tudi ce se ni obratov). */
+    private fun tekoca(): Int = obrati.maxOfOrNull { it.seja } ?: 0
+
     @Synchronized
-    fun vsi(): List<ObratSeje> = obrati.toList()
+    fun vsi(): List<ObratSeje> { dopolni(); return obrati.filter { it.vloga != MEJA } }
+
+    /**
+     * F3: nov pogovor. Stari obrati OSTANEJO v zgodovini (nic se ne izbrise): ob naslednjem zagonu pridejo kot povzetek
+     * (podatek), tekoci pogovor pa zacne prazen. Meja se shrani takoj, da novi pogovor prezivi ponovni zagon.
+     */
+    @Synchronized
+    fun novaSeja(cas: Long) {
+        dopolni()
+        obrati.add(ObratSeje(MEJA, "", cas, tekoca() + 1))
+        while (obrati.size > najvec) obrati.removeAt(0)
+        try { shramba.shrani(json.encodeToString(obrati.toList())) } catch (_: Exception) { /* ostane v pomnilniku */ }
+    }
 
     /** Zapise izmenjavo; skrivnost ali prazno se ne shrani (vrne false). */
     @Synchronized
@@ -47,17 +77,19 @@ class ZgodovinaSeje(private val shramba: Shramba, private val najvec: Int = NAJV
         val u = uporabnik.trim()
         val l = lina.trim()
         if (u.isEmpty() || l.isEmpty() || SpominPogovorov.jeSkrivnost(u) || SpominPogovorov.jeSkrivnost(l)) return false
-        obrati.add(ObratSeje("user", u.take(NAJVEC_ZNAKOV), cas))
-        obrati.add(ObratSeje("model", l.take(NAJVEC_ZNAKOV), cas))
+        dopolni()
+        val sj = tekoca()
+        obrati.add(ObratSeje("user", u.take(NAJVEC_ZNAKOV), cas, sj))
+        obrati.add(ObratSeje("model", l.take(NAJVEC_ZNAKOV), cas, sj))
         while (obrati.size > najvec) obrati.removeAt(0)
         try { shramba.shrani(json.encodeToString(obrati.toList())) } catch (_: Exception) { /* ostane v pomnilniku */ }
         return true
     }
 
     @Synchronized
-    fun izbrisi() {
+    fun izbrisi(): Boolean {
         obrati.clear()
-        try { shramba.shrani("[]") } catch (_: Exception) { }
+        return runCatching { shramba.shrani("[]") }.isSuccess
     }
 
     /**
@@ -66,9 +98,12 @@ class ZgodovinaSeje(private val shramba: Shramba, private val najvec: Int = NAJV
      */
     @Synchronized
     fun obnovi(danes: LocalDate, cona: ZoneId): Obnova {
+        dopolni()
         val dan = { o: ObratSeje -> Instant.ofEpochMilli(o.cas).atZone(cona).toLocalDate() }
-        val danasnji = obrati.filter { dan(it) == danes }.dropWhile { it.vloga != "user" }.let { s -> if (s.lastOrNull()?.vloga == "user") s.dropLast(1) else s }
-        val starejsi = obrati.filter { dan(it) != danes }
+        val sj = tekoca()
+        val danasnji = obrati.filter { it.vloga != MEJA && dan(it) == danes && it.seja == sj }.dropWhile { it.vloga != "user" }.let { s -> if (s.lastOrNull()?.vloga == "user") s.dropLast(1) else s }
+        // starejsi: drugi dnevi ALI prejsnji pogovori istega dne (F3)
+        val starejsi = obrati.filter { it.vloga != MEJA && !(dan(it) == danes && it.seja == sj) }
         val vrstice = ArrayList<String>()
         var znakov = 0
         for (o in starejsi.asReversed()) {

@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createWriteStream, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -120,8 +120,11 @@ export async function namestiGcloud(
     const { ukaz, args } = ukazRazpakiranja(platform, datoteka, izhod);
     if (!(await razpakiraj(ukaz, args))) return { uspeh: false, sporocilo: "Razpakiranje orodja gcloud ni uspelo." };
     const koncna = join(lastnaMapa, "google-cloud-sdk");
+    const novo = join(izhod, "google-cloud-sdk");
+    // arhiv brez mape google-cloud-sdk ne sme pobrisati delujoce namestitve
+    if (!existsSync(novo)) return { uspeh: false, sporocilo: "Razpakiranje orodja gcloud ni uspelo." };
     rmSync(koncna, { recursive: true, force: true });
-    renameSync(join(izhod, "google-cloud-sdk"), koncna);
+    renameSync(novo, koncna);
     return { uspeh: true };
   } catch {
     return { uspeh: false, sporocilo: "Namestitev orodja gcloud ni uspela." };

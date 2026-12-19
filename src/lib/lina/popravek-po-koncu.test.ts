@@ -1,6 +1,6 @@
 // Po koncu naloge: lastnik v isti seji napiše popravek in delo se nadaljuje; mapa naloge se odpre samo iz podpisanega zapisa projekta.
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -16,8 +16,9 @@ async function zMapama<T>(f: (podatki: string, delo: string) => Promise<T>): Pro
   try {
     return await f(podatki, delo);
   } finally {
-    await rm(podatki, { recursive: true, force: true });
-    await rm(delo, { recursive: true, force: true });
+    // ob koncu (tudi ustavljene) naloge se izkusnja zapise v izkusnje.sqlite (-wal/-shm) brez cakanja: ENOTEMPTY ob prvem poskusu
+    await rm(podatki, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    await rm(delo, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
 }
 
@@ -29,6 +30,30 @@ async function narejen(podatki: string, delo: string) {
   assert.equal((await preberiProjekt(podatki, p.id))?.faza, "narejeno");
   return p.id;
 }
+
+describe("merilo sprememba: groba ura datotecnega sistema", () => {
+  // CI 15. 12. 2026 (bfd52916): mtime je lahko nekaj ms PRED casom »od« (jedro pise mtime z grobo uro); datoteka, napisana takoj
+  // po odprtju projekta, se ni stela kot sprememba in projekt je ostal »izvajam« (nakljucen padec preizkusa »Ustavi vse«)
+  async function zMtime(odmikMs: number) {
+    return zMapama(async (podatki, delo) => {
+      const p = await odpriProjekt(podatki, "Naredi a.txt", { delovnaMapa: delo, potrdiTakoj: true });
+      const od = Date.parse((p.merila.find((m) => m.vrsta === "sprememba")?.preverjanje as { od?: string } | undefined)?.od ?? "");
+      assert.ok(Number.isFinite(od), "projekt nima merila sprememba z »od«");
+      const a = path.join(delo, "a.txt");
+      await writeFile(a, "a", "utf8");
+      const t = new Date(od + odmikMs);
+      await utimes(a, t, t);
+      await obKoncuDelavca(podatki, { id: "o-0000000000000000", projekt: p.id, odgovor: null }, "x");
+      return (await preberiProjekt(podatki, p.id))?.faza;
+    });
+  }
+  it("datoteka z mtime 5 ms pred »od« (groba ura) je sprememba", async () => {
+    assert.equal(await zMtime(-5), "narejeno");
+  });
+  it("datoteka, spremenjena 10 s pred odprtjem projekta, ni sprememba", async () => {
+    assert.notEqual(await zMtime(-10_000), "narejeno");
+  });
+});
 
 const lokalna = { address: "127.0.0.1", host: "127.0.0.1:8446", origin: "http://127.0.0.1:8446", fetchSite: "same-origin" };
 const jeKoda = (koda: string) => (e: unknown) => e instanceof OrkestratorNapaka && e.koda === koda;
@@ -102,6 +127,75 @@ describe("popravek po koncu: projekt", () => {
       const p = (await preberiProjekt(podatki, id))!;
       assert.deepEqual(p.sporocilaLastnika, ["Dodaj naslov."]);
       assert.equal(p.nalogaOrkestratorja, nova[0]!.id);
+    });
+  });
+});
+
+describe("D2: povrnitev neuspelega nadaljevanja", () => {
+  it("povrne fazo, merila in popravek, vmesno lastnikovo sporočilo pa ohrani", async () => {
+    await zMapama(async (podatki, delo) => {
+      const id = await narejen(podatki, delo);
+      const { povrniNadaljevanje, spremeniProjekt } = await import("./projekt.server.ts");
+      const prej = (await preberiProjekt(podatki, id))!;
+      await nadaljujProjekt(podatki, id, [], { popravek: "Dodaj naslov." });
+      // med nadaljevanjem in povrnitvijo lastnik pošlje novo sporočilo (drug zapis v vrsti)
+      await spremeniProjekt(podatki, id, (p) => ({ ...p, sporocilaLastnika: [...p.sporocilaLastnika, "Vmesno sporočilo."] }));
+      await povrniNadaljevanje(podatki, prej, "Dodaj naslov.");
+      const p = (await preberiProjekt(podatki, id))!;
+      assert.equal(p.faza, "narejeno");
+      assert.deepEqual(p.merila, prej.merila);
+      assert.deepEqual(p.sporocilaLastnika, ["Vmesno sporočilo."]);
+    });
+  });
+
+  it("povrnitev najde popravek tudi, ko je shranjen očiščen (presledki, meja 2000 znakov)", async () => {
+    for (const surov of ["Dodaj naslov.   ", "x".repeat(2100)]) {
+      await zMapama(async (podatki, delo) => {
+        const id = await narejen(podatki, delo);
+        const { povrniNadaljevanje } = await import("./projekt.server.ts");
+        const prej = (await preberiProjekt(podatki, id))!;
+        await nadaljujProjekt(podatki, id, [], { popravek: surov });
+        await povrniNadaljevanje(podatki, prej, surov);
+        assert.deepEqual((await preberiProjekt(podatki, id))!.sporocilaLastnika, []);
+      });
+    }
+  });
+
+  it("navaden »Nadaljuj« (brez popravka) ob neuspelem zagonu ne zbriše starejšega lastnikovega sporočila (slepi pregled 14. 12. 2026)", async () => {
+    await zMapama(async (podatki, delo) => {
+      const id = await narejen(podatki, delo);
+      const { povrniNadaljevanje, spremeniProjekt } = await import("./projekt.server.ts");
+      await spremeniProjekt(podatki, id, (p) => ({ ...p, faza: "ni-narejeno", razlog: "ni-dokaza", sporocilaLastnika: ["Starejše sporočilo."] }));
+      const prej = (await preberiProjekt(podatki, id))!;
+      await nadaljujProjekt(podatki, id, []);
+      await povrniNadaljevanje(podatki, prej);
+      assert.deepEqual((await preberiProjekt(podatki, id))!.sporocilaLastnika, ["Starejše sporočilo."]);
+    });
+  });
+});
+
+describe("G4: zivi naloga v isti mapi", () => {
+  it("popravek drugega projekta v isti mapi se ne zazene, projekt se povrne (narejen, brez popravka)", async () => {
+    await zMapama(async (podatki, delo) => {
+      const id = await narejen(podatki, delo);
+      const { pripniNalogo } = await import("./projekt.server.ts");
+      const b = await odpriProjekt(podatki, "Naredi b.txt", { delovnaMapa: delo, potrdiTakoj: true });
+      // B ostane ziva: naloga je pripeta, a ne tece (prej zazeniProjekt + teci v ozadju: B se je v CI koncala pred ukazom, 14. 12. 2026)
+      await pripniNalogo(podatki, b.id, (cilj, pid) => orkestrator(podatki).nova({ cilj, tip: "programiranje", enojnaPotrditev: true, projekt: pid }));
+      const ziva = (await orkestrator(podatki).seznam()).find((n) => n.projekt === b.id);
+      try {
+        assert.ok(ziva && !["koncano", "napaka", "ustavljeno"].includes(ziva.faza), `predpogoj: B tece (${ziva?.faza})`);
+        const token = await odpriLokalnoSejo(lokalna, podatki);
+        const { drugiAktivniVMapi } = await import("./projekt.server.ts");
+        assert.equal((await drugiAktivniVMapi(podatki, id, delo))?.id, b.id, "vzrok: ziva naloga B v isti mapi (privzeta preverba zivosti)");
+        await assert.rejects(ukazOrkestratorja(token, { vrsta: "projekt-popravek", projekt: id, besedilo: "Dodaj naslov." }, podatki, true), jeKoda("faza"));
+        const p = (await preberiProjekt(podatki, id))!;
+        assert.equal(p.faza, "narejeno", "projekt ni povrnjen");
+        assert.deepEqual(p.sporocilaLastnika, []);
+        assert.equal((await orkestrator(podatki).seznam()).filter((n) => n.projekt === id && n.id !== "o-0000000000000000").length, 0, "druga naloga v isti mapi je nastala");
+      } finally {
+        if (ziva) await orkestrator(podatki).ustavi(ziva.id).catch(() => undefined);
+      }
     });
   });
 });
@@ -289,6 +383,117 @@ describe("mapa naloge", () => {
       await assert.rejects(odpri(null, p.id, podatki, klici));
       await assert.rejects(odpri("napacen-zeton", p.id, podatki, klici));
       assert.deepEqual(klici, []);
+    });
+  });
+
+  it("D2: zapis zastarelega stanja projekta ga ne naredi neberljivega (verzija ne pade)", async () => {
+    await zMapama(async (podatki, delo) => {
+      const p = await odpriProjekt(podatki, "Naredi a.txt", { delovnaMapa: delo, potrdiTakoj: true });
+      const staro = (await preberiProjekt(podatki, p.id))!;
+      await zapisiProjekt(podatki, staro);
+      await zapisiProjekt(podatki, staro);
+      const zastarel = await zapisiProjekt(podatki, staro); // isti izhodiscni zapis tretjic
+      assert.ok(zastarel.verzija > staro.verzija + 2, `verzija ${zastarel.verzija}`);
+      assert.ok(await preberiProjekt(podatki, p.id), "projekt je se berljiv");
+    });
+  });
+
+  it("D3: dokazano merilo se ob naslednjem koncu delavca izmeri znova (zlomljeno A ni vec dokazano)", async () => {
+    await zMapama(async (podatki, delo) => {
+      const p = await odpriProjekt(podatki, "Naredi a.txt in b.txt", { delovnaMapa: delo, potrdiTakoj: true });
+      assert.ok(p.merila.length >= 2, `merila: ${p.merila.length}`);
+      await writeFile(path.join(delo, "a.txt"), "a", "utf8");
+      await obKoncuDelavca(podatki, { id: "o-0000000000000000", projekt: p.id, odgovor: null }, "x");
+      assert.notEqual((await preberiProjekt(podatki, p.id))?.faza, "narejeno");
+      await rm(path.join(delo, "a.txt"));
+      await writeFile(path.join(delo, "b.txt"), "b", "utf8");
+      await obKoncuDelavca(podatki, { id: "o-0000000000000000", projekt: p.id, odgovor: null }, "x");
+      assert.notEqual((await preberiProjekt(podatki, p.id))?.faza, "narejeno", "A je zlomljen, projekt ne sme biti narejen");
+    });
+  });
+
+  it("G4: druga naloga v isti delovni mapi se ne zažene, dokler prva teče", async () => {
+    await zMapama(async (podatki, delo) => {
+      const pr = await import("./projekt.server.ts");
+      const a = await odpriProjekt(podatki, "Naredi a.txt", { delovnaMapa: delo, potrdiTakoj: true });
+      await zapisiProjekt(podatki, { ...(await preberiProjekt(podatki, a.id))!, faza: "izvajam", nalogaOrkestratorja: "o-0123456789abcdef" });
+      const b = await odpriProjekt(podatki, "Naredi b.txt", { delovnaMapa: delo, potrdiTakoj: true });
+      assert.equal((await pr.drugiAktivniVMapi(podatki, b.id, delo))?.id, a.id);
+      assert.equal(await pr.drugiAktivniVMapi(podatki, b.id, delo, async () => false), null, "naloga ni zares živa (zastarel zapis)");
+      const oSebi = await pr.drugiAktivniVMapi(podatki, b.id, delo);
+      assert.ok(oSebi);
+      assert.equal(await pr.drugiAktivniVMapi(podatki, a.id, delo), null, "projekt ne blokira sam sebe");
+    });
+  });
+
+  it("G1: cilj z oštevilčenim seznamom da več korakov; sodnik jih zapira enega po enega, merila šele ob zadnjem", async () => {
+    await zMapama(async (podatki, delo) => {
+      const { razclemiCiljNaKorake } = await import("./projekt.ts");
+      assert.equal(razclemiCiljNaKorake("Naredi a.txt"), null);
+      assert.equal(razclemiCiljNaKorake("1. samo ena tocka tukaj"), null);
+      const cilj = "Naredi:\n1. Ustvari datoteko a.txt v mapi\n2. Ustvari datoteko b.txt v mapi\n3. Preveri obe datoteki";
+      assert.equal(razclemiCiljNaKorake(cilj)?.length, 3);
+      const p = await odpriProjekt(podatki, cilj, { delovnaMapa: delo, potrdiTakoj: true });
+      assert.deepEqual(p.koraki.map((k) => k.stanje), ["tece", "cakam", "cakam"]);
+      // G7: vmesna koraka se zapreta sele, ko datoteki, ki ju omenjata, obstajata
+      const fs = await import("node:fs/promises");
+      await fs.writeFile(path.join(delo, "a.txt"), "a");
+      await fs.writeFile(path.join(delo, "b.txt"), "b");
+      const r1 = await obKoncuDelavca(podatki, { id: "o-0000000000000000", projekt: p.id, odgovor: null }, "x");
+      assert.equal(r1.odlocitev, "nadaljuj");
+      assert.match(r1.odlocitev === "nadaljuj" ? r1.sporocilo : "", /k2/);
+      let z = (await preberiProjekt(podatki, p.id))!;
+      assert.deepEqual(z.koraki.map((k) => k.stanje), ["dokazan", "tece", "cakam"]);
+      await obKoncuDelavca(podatki, { id: "o-0000000000000000", projekt: p.id, odgovor: null }, "x");
+      z = (await preberiProjekt(podatki, p.id))!;
+      assert.deepEqual(z.koraki.map((k) => k.stanje), ["dokazan", "dokazan", "tece"]);
+      assert.notEqual(z.faza, "narejeno", "pred zadnjim korakom projekt ni narejen");
+    });
+  });
+
+  it("G1: nadaljevanje znova zazene prvi nedokazan korak (ne k1) in uredjena merila gredo na zadnji korak", async () => {
+    await zMapama(async (podatki, delo) => {
+      const pr = await import("./projekt.server.ts");
+      const cilj = "Naredi:\n1. Ustvari datoteko a.txt v mapi\n2. Ustvari datoteko b.txt v mapi\n3. Preveri obe datoteki";
+      const p = await odpriProjekt(podatki, cilj, { delovnaMapa: delo, potrdiTakoj: true });
+      const z = (await preberiProjekt(podatki, p.id))!;
+      await zapisiProjekt(podatki, { ...z, faza: "izvajam", koraki: z.koraki.map((k, i) => ({ ...k, stanje: i === 0 ? "dokazan" : i === 1 ? "padel" : "cakam" })) as never });
+      await pr.nadaljujProjekt(podatki, p.id, []);
+      const po = (await preberiProjekt(podatki, p.id))!;
+      assert.deepEqual(po.koraki.map((k) => k.stanje), ["dokazan", "tece", "cakam"], "k1 se ne sme znova zagnati");
+      assert.equal(po.koraki.filter((k) => k.stanje === "tece").length, 1);
+    });
+  });
+
+  it("G7: vmesni korak se ne zapre, dokler datoteka, ki jo omenja, ne obstaja; merilo je vezano na ta korak", async () => {
+    await zMapama(async (podatki, delo) => {
+      const cilj = "Naredi:\n1. Ustvari datoteko a.txt v mapi\n2. Ustvari datoteko b.txt v mapi\n3. Preveri obe datoteki";
+      const p = await odpriProjekt(podatki, cilj, { delovnaMapa: delo, potrdiTakoj: true });
+      const mA = p.merila.find((m) => m.preverjanje.vrsta === "datoteka" && m.preverjanje.pot === "a.txt");
+      assert.ok(mA, "merilo za a.txt");
+      assert.ok(p.koraki[0]!.merila.includes(mA.id), "a.txt je merilo koraka k1");
+      assert.ok(!p.koraki[1]!.merila.includes(mA.id), "a.txt ni merilo koraka k2");
+      const st = { id: "o-0000000000000000", projekt: p.id, odgovor: null };
+      const r = await obKoncuDelavca(podatki, st, "x");
+      assert.equal(r.odlocitev, "nadaljuj");
+      assert.match(r.odlocitev === "nadaljuj" ? r.sporocilo : "", /še ni končan/);
+      assert.deepEqual((await preberiProjekt(podatki, p.id))!.koraki.map((k) => k.stanje), ["tece", "cakam", "cakam"], "k1 ostane tekoc");
+      await (await import("node:fs/promises")).writeFile(path.join(delo, "a.txt"), "a");
+      const r2 = await obKoncuDelavca(podatki, st, "x");
+      assert.match(r2.odlocitev === "nadaljuj" ? r2.sporocilo : "", /k2/);
+    });
+  });
+
+  it("G7: korak, zaprt po 3 neuspelih poskusih, ne nosi oznake »dokazan N/N« (0.2.50)", async () => {
+    await zMapama(async (podatki, delo) => {
+      const cilj = "Naredi:\n1. Ustvari datoteko a.txt v mapi\n2. Ustvari datoteko b.txt v mapi\n3. Preveri obe datoteki";
+      const p = await odpriProjekt(podatki, cilj, { delovnaMapa: delo, potrdiTakoj: true });
+      const st = { id: "o-0000000000000000", projekt: p.id, odgovor: null };
+      for (let i = 0; i < 4; i += 1) await obKoncuDelavca(podatki, st, "x");
+      const k1 = (await preberiProjekt(podatki, p.id))!.koraki[0]!;
+      assert.notEqual(k1.stanje, "tece", "po 3 poskusih se korak zapre");
+      assert.doesNotMatch(k1.zadnjiIzid ?? "", /^dokazan/);
+      assert.match(k1.zadnjiIzid ?? "", /0\/1/);
     });
   });
 });

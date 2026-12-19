@@ -164,20 +164,29 @@ export async function glasujPrimerjavo(
   const o = typeof vhod.id === "string" ? odprte.get(vhod.id) : undefined;
   if (!o || Date.now() - o.cas > ROK_MS) throw new Error("Te primerjave ni več (potekla ali že ocenjena). Začnite novo.");
   odprte.delete(vhod.id as string);
+  // branje in zapis tabele v vrsti: socasna glasova ne izgubita drug drugega
+  const zapis = (vrsteGlasov.get(root) ?? Promise.resolve()).then(() => pristejGlas(root, o, vhod.glas as "1" | "2" | "enako"));
+  vrsteGlasov.set(root, zapis.catch(() => undefined));
+  await zapis;
+  return { prvi: o.prvi.oznaka, drugi: o.drugi.oznaka, izidi: (await stanjePrimerjave(token, root)).izidi };
+}
+
+const vrsteGlasov = new Map<string, Promise<unknown>>();
+
+async function pristejGlas(root: string, o: { prvi: Mozgan; drugi: Mozgan }, glas: "1" | "2" | "enako"): Promise<void> {
   const z = await preberi(root);
   const izidi = veljavniIzidi(z);
   const pristej = (m: Mozgan, polje: keyof Izid) => {
     const v = (izidi[m.id] ??= { zmage: 0, porazi: 0, izenaceno: 0 });
     v[polje] += 1;
   };
-  if (vhod.glas === "enako") {
+  if (glas === "enako") {
     pristej(o.prvi, "izenaceno");
     pristej(o.drugi, "izenaceno");
   } else {
-    const [zmag, por] = vhod.glas === "1" ? [o.prvi, o.drugi] : [o.drugi, o.prvi];
+    const [zmag, por] = glas === "1" ? [o.prvi, o.drugi] : [o.drugi, o.prvi];
     pristej(zmag, "zmage");
     pristej(por, "porazi");
   }
   await writeJson(root, DATOTEKA_PRIMERJAVE, { ...z, izidi });
-  return { prvi: o.prvi.oznaka, drugi: o.drugi.oznaka, izidi: (await stanjePrimerjave(token, root)).izidi };
 }

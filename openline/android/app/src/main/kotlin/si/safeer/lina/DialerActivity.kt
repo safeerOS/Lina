@@ -318,6 +318,8 @@ class DialerActivity : Activity() {
         bindViews()
         // T1 (pregled 1915): oznaka besedila iz Deli v osnutku prezivi zasuk in smrt procesa (osnutek EditText obnovi sam).
         if (savedInstanceState?.getBoolean(STANJE_DELJENO) == true) samostojniPogled.deljenoVOsnutku = true
+        // Clen 4: sprememba teme ponovno ustvari okno; izbrani zavihek se obnovi (izmerjeno na testnem telefonu: sicer Domov).
+        si.safeer.lina.samostojna.ObnovaZavihka.izNiza(savedInstanceState?.getString(STANJE_ZAVIHEK))?.let { ime -> runCatching { showTab(Zavihek.valueOf(ime)) } }
         // Deli -> Lina: samo ob prvem zagonu za ta namen (ob vrtenju zaslona bi se priponke dodale znova; iz Nedavnih pride isti
         // namen brez zacasnega dovoljenja za URI, zato ga ne obdelamo).
         val izZgodovine = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
@@ -338,6 +340,7 @@ class DialerActivity : Activity() {
         super.onSaveInstanceState(outState)
         outState.putString(STANJE_OKEN, vrstaOken.vNiz())
         if (::samostojniPogled.isInitialized) outState.putBoolean(STANJE_DELJENO, samostojniPogled.deljenoVOsnutku)
+        outState.putString(STANJE_ZAVIHEK, zavihekZdaj.name)
         cakajociPar?.let { outState.putStringArray(STANJE_PAR, arrayOf(it.serverUrl, it.code, it.certSha256)) }
     }
 
@@ -429,6 +432,7 @@ class DialerActivity : Activity() {
         wifiDialog?.dismiss()
         odkrivanje?.ustavi()
         if (::asistent.isInitialized) asistent.zapri()
+        if (::samostojniPogled.isInitialized) samostojniPogled.zapri()
         bralnikStanja.shutdown()
         super.onDestroy()
     }
@@ -722,6 +726,7 @@ class DialerActivity : Activity() {
             racunalnikPovezan = { ::asistent.isInitialized && asistent.dosegljivZdaj() },
             racunalnikSeznanjen = { AsistentShramba.beri(this) != null },
             posljiRacunalniku = { besedilo, izid -> if (::asistent.isInitialized) asistent.poslji(besedilo, izid) else izid(si.safeer.lina.samostojna.IzidPredaje.NEDOSEGLJIV, null) },
+            posljiZPriponkami = { besedilo, priponke, izid -> if (::asistent.isInitialized) asistent.poslji(besedilo, izid, priponke = priponke) else izid(si.safeer.lina.samostojna.IzidPredaje.NEDOSEGLJIV, null) },
             shraniZaPozneje = { besedilo, obIzidu -> ::asistent.isInitialized && asistent.shraniZaPozneje(besedilo, obIzidu) })
         // Podmeniji nastavitev (lastnik 22. 11. 2026); po LinaPogovorPogled, ker ta v nastavitve vstavi razdelka Ime in Spomin.
         nastavitveMeni = si.safeer.lina.asistent.NastavitveMeni(this, { showTab(Zavihek.TELEFON) }, { showTab(Zavihek.RACUNALNIK) }, { opozorilo.pokazi() })
@@ -1419,7 +1424,7 @@ class DialerActivity : Activity() {
 
     private fun preberiStanjeVrstice() = StanjeVrstice(
         isDefault = getSystemService(android.app.role.RoleManager::class.java).isRoleHeld(android.app.role.RoleManager.ROLE_DIALER),
-        pcConnected = GatewayRuntime.isConnected(),
+        pcConnected = GatewayRuntime.racunalnikPrevzame(), // shortcut: osvezi se ob naslednjem osvezevanju vrstice, ne ob spremembi glasu
         localReady = si.safeer.lina.telecom.SamostojnaPripravljenost.jePripravljena(this),
         skupno = si.safeer.lina.shell.TajnicaZdravje.skupno(this),
         vzroki = si.safeer.lina.shell.TajnicaZdravje.vzroki(this),
@@ -1438,6 +1443,8 @@ class DialerActivity : Activity() {
             s.skupno == si.safeer.lina.protocol.ZdravjeTajnice.Stanje.NAPAKA ->
                 R.color.bad to (s.besediloStanja ?: getString(R.string.zdravje_napaka))
             s.pcConnected -> R.color.live to getString(R.string.lina_answers_pc)
+            // lastnik 16. 12. 2026: Lina ne sprejema (nastavitev v Lini) - klici zvonijo uporabniku
+            GatewayRuntime.sprejemaRacunalnik() == false -> R.color.line to getString(R.string.lina_ne_sprejema)
             !s.isDefault -> R.color.bad to getString(R.string.lina_silent_no_role)
             // NALOGA-105/113: pravilo v ZdravjeTajnice.vrsticaLokalno (preizkus vseh kombinacij prijave Google in kljuca Gemini)
             else -> when (si.safeer.lina.protocol.ZdravjeTajnice.vrsticaLokalno(s.localReady, s.skupno, s.vzroki, s.nadomestekPot)) {
@@ -1504,14 +1511,17 @@ class DialerActivity : Activity() {
 
     private fun renderServerStep(config: GatewayConfig, host: String) {
         val paired = config.deviceToken.isNotBlank()
+        // 0.2.44 S2: zunaj domacega omrezja korak ni napaka (klici prek racunalnika delujejo samo doma, pogovor gre prek Global Linka).
+        val stanje = si.safeer.lina.samostojna.mika.KorakStrezniku.stanje(paired, GatewayRuntime.isConnected(), DeviceHealth.isOnWifi(this))
         stepServer.render(
             // 22. 11. 2026 (lastnik: »Čeprav sem povezan z računalnikom«): brez parjenja s strežnikom OpenLine Lina odgovarja sama v telefonu,
             // zato korak ni zahtevan; povezava z računalnikom (ikona prenosnika) je loceno in se tu ne preverja.
-            done = !paired || GatewayRuntime.isConnected(),
-            statusText = when {
-                !paired -> getString(R.string.server_scan)
-                GatewayRuntime.isConnected() -> host
-                else -> getString(R.string.server_offline, host)
+            done = stanje.opravljen,
+            statusText = when (stanje) {
+                si.safeer.lina.samostojna.mika.KorakStrezniku.NEPARJENO -> getString(R.string.server_scan)
+                si.safeer.lina.samostojna.mika.KorakStrezniku.POVEZAN -> host
+                si.safeer.lina.samostojna.mika.KorakStrezniku.DOMA_SAMO -> getString(R.string.server_away)
+                si.safeer.lina.samostojna.mika.KorakStrezniku.NEDOSEGLJIV -> getString(R.string.server_offline, host)
             },
             actionText = if (paired) getString(R.string.scan_again) else getString(R.string.scan_qr),
         )
@@ -2059,6 +2069,7 @@ class DialerActivity : Activity() {
         const val STANJE_OKEN = "vrsta_oken_zagona"
         const val STANJE_PAR = "cakajoci_par"
         const val STANJE_DELJENO = "deljeno_v_osnutku"
+        const val STANJE_ZAVIHEK = "izbrani_zavihek"
         const val REQUEST_CONTACTS = 1006
         private const val PREFS_UI = "lina_ui"
         private const val KEY_PHONE_DENIED = "phone_permission_denied"

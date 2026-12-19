@@ -599,7 +599,7 @@ describe("Orca kot orodje Line (lazni Orcin CLI, pravi Kernel)", () => {
     assert.equal(t.orca.zaupenIzid, undefined, "naslov in mapo doloca program v terminalu: noben izid orce ni zaupen");
   });
 
-  it("kot v namesceni Lini (enojna potrditev): prvo pisanje v terminal caka in pokaze celo besedilo, tudi ce narocilo omeni Orco; po enem »da« nadaljnje posiljanje in odpiranje teceta brez vprasanja", async () => {
+  it("kot v namesceni Lini (enojna potrditev): prvo pisanje v terminal caka in pokaze celo besedilo; po »da« isto besedilo tece brez vprasanja, drug ukaz (odpri) vpraša znova (slepi pregled 0.2.44)", async () => {
     const t = await zOrco();
     const projekt = path.join(t.baza, "projekt");
     await mkdir(projekt);
@@ -607,7 +607,7 @@ describe("Orca kot orodje Line (lazni Orcin CLI, pravi Kernel)", () => {
     const o = t.nov([
       odg([klic("orca", { dejanje: "seznam" })]),
       odg([klic("orca", { dejanje: "poslji", terminal: T1, besedilo })]),
-      odg([klic("orca", { dejanje: "poslji", terminal: T1, besedilo: "ls" })]),
+      odg([klic("orca", { dejanje: "poslji", terminal: T1, besedilo })]),
       odg([klic("orca", { dejanje: "odpri", mapa: projekt, naslov: "FreeHand (qwen4)", ukaz: "npm test" })]),
       // po lastnikovem »da« za nalogo prepovedano ostane prepovedano (slepi pregled 2 #9a), tudi z imenom programa v narekovajih (#1)
       odg([klic("orca", { dejanje: "poslji", terminal: T1, besedilo: "echo ok; rm -rf ~" })]),
@@ -622,11 +622,20 @@ describe("Orca kot orodje Line (lazni Orcin CLI, pravi Kernel)", () => {
     const prikaz = JSON.stringify(v);
     assert.ok(prikaz.includes("KONEC-BESEDILA") && prikaz.includes(T1), "vprasanje ne pokaze celega besedila in terminala");
     await V.odgovoriNaVprasanje(t.root, v.id, "dovoli", v.zgostitev, "lastnik");
-    await cakaj(async () => (await o.preberi(n.id))?.faza === "koncano");
-    assert.equal(t.caka(n.id), undefined, "po enem »da« je naloga znova vprasala");
+    // isto besedilo se ponovi brez vprasanja; odpiranje z drugim ukazom lastnik se ni videl, zato vpraša znova
+    await cakaj(async () => t.caka(n.id) !== undefined && t.caka(n.id)!.id !== v.id);
+    assert.ok(/npm test/.test(JSON.stringify(t.caka(n.id))), "odpri z novim ukazom ni vprasal");
     assert.deepEqual(t.klici().slice(1), [
       `terminal|send|--terminal|${T1}|--text|${besedilo}|--enter`,
-      `terminal|send|--terminal|${T1}|--text|ls|--enter`,
+      `terminal|send|--terminal|${T1}|--text|${besedilo}|--enter`,
+    ]);
+    const v2 = t.caka(n.id)!;
+    await V.odgovoriNaVprasanje(t.root, v2.id, "dovoli", v2.zgostitev, "lastnik");
+    await cakaj(async () => (await o.preberi(n.id))?.faza === "koncano");
+    assert.equal(t.caka(n.id), undefined, "po drugem »da« je naloga znova vprasala");
+    assert.deepEqual(t.klici().slice(1), [
+      `terminal|send|--terminal|${T1}|--text|${besedilo}|--enter`,
+      `terminal|send|--terminal|${T1}|--text|${besedilo}|--enter`,
       `terminal|create|--worktree|path:${projekt}|--title|FreeHand (qwen4)|--command|npm test`,
     ]);
     const izidi = izidOrodja((await o.preberi(n.id))!, "orca");
@@ -651,6 +660,22 @@ describe("Orca kot orodje Line (lazni Orcin CLI, pravi Kernel)", () => {
     const v2 = t.caka(n.id);
     assert.ok(v2 && JSON.stringify(v2).includes("VIDNO-BESEDILO"), "pisanje po »da« za branje ni vprasalo ali ne pokaze besedila");
     assert.ok(!t.klici().some((x) => x.includes("send")), "besedilo je slo v terminal brez lastnikovega »da« zanj");
+  });
+
+  it("V1 0.2.44: po enem »da« in nezaupanem izidu kernel_ukaz z rm vpraša; datoteka ostane", async () => {
+    const t = await okolje();
+    const tarca = path.join(t.baza, "tarca.txt");
+    await writeFile(tarca, "x");
+    const o = t.nov([
+      odg([klic("kernel_ukaz", { ukaz: ["ls", t.dom] })]),
+      odg([klic("kernel_ukaz", { ukaz: ["rm", "-f", tarca] })]),
+      odg([], "Narejeno."),
+    ]);
+    const n = await o.nova({ cilj: "Poglej mapo in pocisti.", enojnaPotrditev: true });
+    await o.odobriNalogo(n.id);
+    const s = await o.teci(n.id);
+    assert.equal(s.faza, "caka-potrditev", "rm po enojni potrditvi in nezaupanem izidu ni vprasal lastnika");
+    assert.ok(existsSync(tarca), "datoteka je bila izbrisana brez vprasanja");
   });
 
   it("lastnikov »ne«: v terminal ne gre nic; brez enojne potrditve en »da« pomeni en klic", async () => {

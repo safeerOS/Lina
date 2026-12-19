@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Razdelek } from "@/components/ui-lina.tsx";
 import { t } from "@/lib/lina/besedila.ts";
+import { t2 } from "./lina2/besedila.ts";
 import {
   nastaviMozganeProgramiranjaFn,
   nastaviNacrtDiagramFn,
@@ -27,6 +28,8 @@ export function NacrtStikalo({ id }: { id: string }) {
   // naloga 53: pravila programiranja (lastnikova ideja: privzeto vklopljeno)
   const [najprejPreizkus, setNajprejPreizkus] = useState(true);
   const [primer, setPrimer] = useState(true);
+  // F5: preprost korak na zaslonu gre hitremu modelu (privzeto vklopljeno)
+  const [hitriKoraki, setHitriKoraki] = useState(true);
   // naloga 41: najvec sporocil med agenti brez lastnika (privzeto 4; spremeni samo lastnik tukaj)
   const [obrati, setObrati] = useState(4);
   const [nalozeno, setNalozeno] = useState(false);
@@ -42,6 +45,7 @@ export function NacrtStikalo({ id }: { id: string }) {
         setObrati(s.najvecObratov);
         setNajprejPreizkus(s.najprejPreizkus);
         setPrimer(s.primerVhodIzhod);
+        setHitriKoraki(s.hitriKoraki);
         if (s.mozganiProgramiranja) setMozgani(s.mozganiProgramiranja);
         setNalozeno(true);
       })
@@ -112,6 +116,21 @@ export function NacrtStikalo({ id }: { id: string }) {
         />
         <span><strong>{t("orkPrimerNaslov")}.</strong> {t("orkPrimer")}</span>
       </label>
+      <label className="mt-3 flex min-h-11 cursor-pointer items-start gap-2 text-sm" htmlFor="ork-hitri-koraki">
+        <input
+          id="ork-hitri-koraki"
+          type="checkbox"
+          className="mt-1 h-4 w-4"
+          checked={hitriKoraki}
+          disabled={!nalozeno || !ork}
+          onChange={(e) => {
+            const v = e.target.checked;
+            setHitriKoraki(v);
+            void nastaviPraviloProgramiranjaFn({ data: { pravilo: "hitriKoraki", vklop: v } }).then((r) => setHitriKoraki(r.vklopljen)).catch(() => setHitriKoraki(!v));
+          }}
+        />
+        <span><strong>{t2("hkNaslov")}.</strong> {t2("hkOpis")}</span>
+      </label>
       <label className="mt-3 flex cursor-pointer items-start gap-2 text-sm" htmlFor="kernel-vklop">
         <input
           id="kernel-vklop"
@@ -172,6 +191,7 @@ export function NacrtStikalo({ id }: { id: string }) {
           <option value="nvidia">NVIDIA</option>
           <option value="openai">OpenAI</option>
           <option value="grok">Grok (xAI)</option>
+          <option value="custom">{t("orkMozganiLasten")}</option>
         </select>
       </div>
     </Razdelek>

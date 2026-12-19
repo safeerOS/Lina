@@ -78,25 +78,37 @@ if [ "$PAKET" = "safeer-os" ]; then
     sporoci "Namestitev ni uspela (ostaja $ZDAJ2). Podrobnosti: $DNEVNIK"; izid false napaka; exit 1
   fi
 fi
+ukaz_procesa() { tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null; }
+# Lina brez --koncaj (starejsa ali odprta med namestitvijo): SIGTERM samo glavnemu procesu (brez --type in brez streznika).
+zapri_zagnane() {
+  local p a i
+  for p in $(pgrep -u "$(id -u)" -x lina-lupina); do
+    a=$(ukaz_procesa "$p")
+    case "$a" in *--type=*|*index.mjs*) ;; *) kill -TERM "$p" 2>/dev/null ;; esac
+  done
+  for i in $(seq 1 10); do pgrep -u "$(id -u)" -x lina-lupina >/dev/null || return 0; sleep 1; done
+  ! pgrep -u "$(id -u)" -x lina-lupina >/dev/null
+}
 # Cisto zaprtje (od 0.2.7). Ne pkill: ubil bi tudi procese Chromiuma in Lina bi se sesula.
 /opt/Lina/lina-lupina --koncaj >/dev/null 2>&1 < /dev/null 9>&-
 # Zeton za --koncaj velja samo za to Lino; nova (setsid spodaj) ga ne sme podedovati.
 unset LINA_KONCAJ_ZETON
-for i in $(seq 1 15); do pgrep -x lina-lupina >/dev/null || break; sleep 1; done
-# Starejsa Lina brez --koncaj: SIGTERM samo glavnemu procesu (brez --type in brez streznika).
-for p in $(pgrep -x lina-lupina); do
-  a=$(tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null)
-  case "$a" in *--type=*|*index.mjs*) ;; *) kill -TERM "$p" 2>/dev/null ;; esac
-done
-for i in $(seq 1 10); do pgrep -x lina-lupina >/dev/null || break; sleep 1; done
+for i in $(seq 1 15); do pgrep -u "$(id -u)" -x lina-lupina >/dev/null || break; sleep 1; done
+zapri_zagnane
 /usr/bin/pkexec /usr/bin/dpkg -i "$DEB" >> "$DNEVNIK" 2>&1
 KODA=$?
+# Lina, odprta MED namestitvijo (z namizja; 18. 12. 2026), tece iz izbrisane stare datoteke in bi ostala namesto nove.
+# Ce se po TERM ne zapre, to zapisemo in povemo, da se ne ponovi tiho (seja Line, 18. 12. 2026).
+ZAPRTA=1
+zapri_zagnane || { ZAPRTA=0; sporoci "Stara Lina se ni zaprla. Zapri Lino in jo odpri znova."; }
 # Lina se odpre znova vedno, tudi ob preklicanem geslu.
 # 9>&-: nova Lina ne sme podedovati zaklepa, sicer bi naslednja posodobitev dobila »ze tece«.
 setsid /opt/Lina/lina-lupina >/dev/null 2>&1 < /dev/null 9>&- &
 ZDAJ2=$(/usr/bin/dpkg-query -W -f='${Version}' lina-lupina 2>/dev/null)
 if [ $KODA = 0 ] && [ "$ZDAJ2" = "$NOVA" ]; then
-  sporoci "Lina $NOVA je namescena in zagnana."; izid true namesceno
+  # Stara Lina, ki se ni zaprla, drzi zaklep enega primerka: nova se ni zagnala, zato ne recemo »zagnana«.
+  if [ $ZAPRTA = 1 ]; then sporoci "Lina $NOVA je namescena in zagnana."; else sporoci "Lina $NOVA je namescena. Staro Lino zapri in jo odpri znova."; fi
+  izid true namesceno
 elif [ $KODA = 126 ] || [ $KODA = 127 ]; then
   # pkexec: 126 = uporabnik je zavrnil ali zaprl okno za geslo, 127 = ni pooblastila.
   sporoci "Posodobitev je preklicana (geslo ni bilo vpisano)."; izid false preklicano; exit 1

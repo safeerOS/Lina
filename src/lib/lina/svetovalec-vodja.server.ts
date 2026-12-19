@@ -5,20 +5,19 @@
  * Enako kot posvet: samo ob datoteki »svetovalec-narocnina«; telefonski klici te poti nimajo (tajnica ima svojo, brez orodij: tajnica-svetovalec.server.ts).
  */
 import { randomBytes, randomUUID } from "node:crypto";
-import { appendFile } from "node:fs/promises";
-import path from "node:path";
 import { lokalniNamesceni } from "./lokalni-mozgani.server.ts";
 import { samoMojeNaprave } from "./moje-naprave.server.ts";
-import { zakrijZaModel } from "./orkestrator.ts";
+import { IME_ISKANJA_ORODIJ, zakrijZaModel } from "./orkestrator.ts";
+import { razlogZasebno, zasebnoVOblakDovoljeno } from "./zasebno-varovala.server.ts";
 import { zakrijZaPosiljanje } from "./varovala-agentov.ts";
 import type { DefinicijaOrodja, KlicOrodja, MoznostiOrodij, RezultatOrodij, SporociloOrodja } from "./providers.ts";
 import { resolveDataDir } from "./store.server.ts";
-import { IME_ORODJA_SVETOVALCA, klic, NAVODILO_SVETOVALCA, stanjeSvetovalca, type Svetovalec, type Zagon } from "./svetovalec.server.ts";
+import { IME_ORODJA_SVETOVALCA, klic, NAVODILO_SVETOVALCA, stanjeSvetovalca, zapisiVDnevnik, type Svetovalec, type Zagon } from "./svetovalec.server.ts";
 
 const NAJVEC_ODGOVORA = 200_000;
 
 export type Vodja = {
-  pogovor(sistem: string, besedilo: string): Promise<{ ok: true; besedilo: string; kdo: Svetovalec } | { ok: false }>;
+  pogovor(sistem: string, besedilo: string, signal?: AbortSignal): Promise<{ ok: true; besedilo: string; kdo: Svetovalec } | { ok: false }>;
   zOrodji(sporocila: ReadonlyArray<SporociloOrodja>, orodja: ReadonlyArray<DefinicijaOrodja>, moznosti: MoznostiOrodij): Promise<RezultatOrodij>;
 };
 
@@ -38,21 +37,26 @@ export async function vodjaSvetovalec(dir?: string, zagon?: Zagon): Promise<Vodj
     let izid: { odgovor: string; kdo: Svetovalec } | null = null;
     for (const kdo of izbrani) {
       if (signal?.aborted) break;
-      const odgovor = await klic(kdo, poziv, zagon, { signal, najvec: NAJVEC_ODGOVORA }).catch(() => null);
+      const odgovor = await klic(kdo, poziv, zagon, { signal, najvec: NAJVEC_ODGOVORA, surovo: true }).catch(() => null);
       if (odgovor) { izid = { odgovor, kdo }; break; }
     }
-    await appendFile(path.join(root, "svetovanja.jsonl"), `${JSON.stringify({ cas: new Date().toISOString(), kdo: izid?.kdo ?? izbrani.join(","), vodi: true, znakov: poziv.length, ok: !!izid })}\n`, { mode: 0o600 });
+    // isti dnevnik kot posvet, z istim vrtenjem pri 1 MiB (pregled zdruzitve 0.2.50); napaka zapisa ne zavrže odgovora
+    await zapisiVDnevnik(root, { cas: new Date().toISOString(), kdo: izid?.kdo ?? izbrani.join(","), vodi: true, znakov: poziv.length, ok: !!izid }).catch(() => undefined);
     return izid;
   }
 
   return {
-    async pogovor(sistem, besedilo) {
+    async pogovor(sistem, besedilo, signal) {
       const [s, b] = zakrijZaModel([{ vloga: "uporabnik", besedilo: sistem }, { vloga: "uporabnik", besedilo }]) as Array<{ besedilo: string }>;
       const o = `[${randomBytes(8).toString("hex")}]`;
-      const r = await vprasaj(`${o} NAVODILA\n${s!.besedilo}\n\n${o} POGOVOR\n${b!.besedilo}\n\n${o} Odgovori po navodilih. Vrni samo odgovor, brez uvoda o tem, kaj boš naredil.`);
+      const r = await vprasaj(`${o} NAVODILA\n${s!.besedilo}\n\n${o} POGOVOR\n${b!.besedilo}\n\n${o} Odgovori po navodilih. Vrni samo odgovor, brez uvoda o tem, kaj boš naredil.`, signal);
       return r ? { ok: true, besedilo: r.odgovor, kdo: r.kdo } : { ok: false };
     },
     async zOrodji(sporocila, vsaOrodja, moznosti) {
+      // S7 (0.2.50): enaka vrata kot callProviderZOrodji v orkestratorju (vodja v glavni() tece pred njimi): ko je v nalogo vstopil
+      // izid orodja, ob pravilu »zasebno samo lokalno« (ali »vprasaj« brez privolitve) ne gre svetovalcu (oblak)
+      const prebrano = sporocila.some((x) => { const ime = x.vloga === "orodje" && !x.odlozeno && !x.brezPodatkov ? x.ime : x.vloga === "uporabnik" ? x.izid?.ime : undefined; return !!ime && ime !== "porocaj_vmesno" && ime !== "vprasaj_lastnika" && ime !== IME_ISKANJA_ORODIJ; });
+      if (prebrano && !(await zasebnoVOblakDovoljeno(root))) return { ok: false, sporocilo: await razlogZasebno(root, "prebranih podatkov naloge"), brezOmrezja: true };
       // vodja samega sebe ne sprašuje
       const orodja = vsaOrodja.filter((x) => x.ime !== IME_ORODJA_SVETOVALCA);
       // oznaka razdelka je naključna: besedilo tretjih (stran, datoteka) ne more ponarediti navodil ali lastnika

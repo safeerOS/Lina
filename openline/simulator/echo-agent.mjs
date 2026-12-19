@@ -7,8 +7,9 @@
 import { WebSocketServer } from "../server/node_modules/ws/wrapper.mjs";
 
 const port = Number(process.argv[2] ?? 9000);
-const server = new WebSocketServer({ port });
-console.log(`echo agent on ws://localhost:${port}`);
+// Samo loopback: agent ni dosegljiv iz omrezja, dokler ga sam ne izpostavis (tunel).
+const server = new WebSocketServer({ host: "127.0.0.1", port });
+console.log(`echo agent on ws://127.0.0.1:${port}`);
 
 server.on("connection", (ws) => {
   let streamSid;
@@ -19,10 +20,11 @@ server.on("connection", (ws) => {
       return;
     }
     const msg = JSON.parse(data.toString());
-    if (msg.type === "start") console.log("raw stream started", msg);
+    // Brez parametrov klica v dnevniku: vsebujejo stevilko klicatelja.
+    if (msg.type === "start") console.log("raw stream started");
     if (msg.event === "start") {
       streamSid = msg.streamSid;
-      console.log("twilio stream started", msg.start.customParameters);
+      console.log("twilio stream started");
     }
     if (msg.event === "media") {
       // twilio: base64 8 kHz mu-law from the caller; reply in the same shape.

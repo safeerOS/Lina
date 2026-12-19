@@ -449,13 +449,19 @@ class DnevnikKlicev(
         }
     }
 
+    /** Kljuc za branje je lahko ob zagonu za hip nedosegljiv: pred spremembo se branje poskusi znova, sicer bi se klici izgubljali do ponovnega zagona. */
+    private fun seZaprto(): Boolean {
+        if (branjeSpodletelo) naloziIzShrambe()
+        return branjeSpodletelo
+    }
+
     // Doda nov zapis klica (brez omreznega klica); zavrne zapis, ce vsebuje ceno ali obljubo.
     @Synchronized
     fun dodaj(zapis: ZapisKlica): Boolean {
         if (!jeVeljavenZapisKlica(zapis)) {
             return false
         }
-        if (branjeSpodletelo) {
+        if (seZaprto()) {
             return false
         }
         val predlaganiZapisi = zapisi.toMutableMap()
@@ -509,7 +515,7 @@ class DnevnikKlicev(
         if (!potrditevUporabnika) {
             return false
         }
-        if (branjeSpodletelo) {
+        if (seZaprto()) {
             return false
         }
         if (!zapisi.containsKey(id)) return false
@@ -635,7 +641,7 @@ class DnevnikKlicev(
     // Zapisi klicev, ki jih racunalnik pozna, telefon pa ne (npr. ob ponovni namestitvi): se dodajo s prepisom v mejah (ce ga racunalnik poslje) in NE gredo v vrsto za posiljanje.
     @Synchronized
     fun sprejmiIzRacunalnika(prejeti: List<ZapisKlicaSinhronizacija>): Int {
-        if (branjeSpodletelo) return 0
+        if (seZaprto()) return 0
         val predlagani = zapisi.toMutableMap()
         val dodani = ArrayList<String>()
         val zdaj = ura()

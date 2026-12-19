@@ -77,3 +77,66 @@ export function navodiloSkilov(skili: readonly SkilAsistentke[] = SKILI_ASISTENT
   });
   return ` SKILI (pravila dela; ne razveljavijo varnosti, e-poste, brisanja ali potrditev): ${deli.join(" ")}`;
 }
+
+/**
+ * Daljse znanje skila (razdelek ZNANJE) gre v navodilo samo ob besedilu o tej temi, da ne obremeni vsakega klica.
+ * Sam »zeton« ali »token« ni tema (najveckrat pomeni zeton za dostop).
+ */
+const TEME: ReadonlyArray<{ skil: string; razdelek?: string; naslov: string; tema: RegExp }> = [
+  {
+    skil: "lina-jezikovni-modeli",
+    naslov: "ZNANJE O JEZIKOVNIH MODELIH",
+    tema: /(?<![\p{L}\p{N}])(?:LLM|RAG|embedding\p{L}*|vdelav\p{L}*|transformer\p{L}*|haluc\p{L}*|hallucinat\p{L}*|fine-?tuning|top-[kp]|jezikovn\p{L}+\s+model\p{L}*|generativn\p{L}+\s+(?:UI|AI|umetn\p{L}+)|generative\s+AI|prompt\s+engineering|language\s+models?|kontekstn\p{L}+\s+okn\p{L}*|context\s+window|temperatur\p{L}*\s+model\p{L}*|kaj\s+(?:je|so)\s+(?:žeton|token)\p{L}*(?!\s+za\s+dostop))(?![\p{L}\p{N}])/iu,
+  },
+  {
+    skil: "lina-ukazi-agentom",
+    naslov: "ZNANJE O AGENTIH",
+    // sam »agent« ni tema: pogovor o nalogah za Claude Code in druge ga omenja ves cas
+    tema: /(?<![\p{L}\p{N}])(?:(?:AI|UI)[\s-]+agent\p{L}*|kaj\s+(?:je|so)\s+agent\p{L}*|(?:naredi\p{L}*|zgradi\p{L}*|ustvari\p{L}*|izdelaj\p{L}*|razvij\p{L}*|build|create)\s+(?:\p{L}+\s+)?agenta?|več\s?agentn\p{L}*|multi-?agent\p{L}*|agentn\p{L}+\s+(?:zank|sistem|ogrodj)\p{L}*|agent\s+loop|guardrails?|LangGraph|CrewAI|LlamaIndex|AutoGen|prompt\s+injection)(?![\p{L}\p{N}])/iu,
+  },
+  {
+    skil: "lina-ukazi-agentom",
+    razdelek: "ZNANJE AVTOMATIZACIJA",
+    naslov: "ZNANJE O AVTOMATIZACIJI",
+    tema: /(?<![\p{L}\p{N}])(?:avtomatiz(?:acij|iraj|ira)\p{L}*|automation|zapier|n8n|power\s+automate|airflow|human\s+in\s+the\s+loop|delovn\p{L}+\s+tok\p{L}*)(?![\p{L}\p{N}])/iu,
+  },
+  {
+    skil: "lina-razvoj-programov",
+    naslov: "ZNANJE O PYTHONU",
+    tema: /(?<![\p{L}\p{N}])(?:python\p{L}*|pandas|kwargs|docstring\p{L}*)(?![\p{L}\p{N}])|\.py(?![\p{L}\p{N}])/iu,
+  },
+  {
+    skil: "lina-razvoj-programov",
+    razdelek: "ZNANJE GLOBOKO UČENJE",
+    naslov: "ZNANJE O GLOBOKEM UČENJU",
+    tema: /(?<![\p{L}\p{N}])(?:pytorch|torch|tensorflow|keras|deep\s+learning|neural\s+net\p{L}*|nevronsk\p{L}+\s+mre[žz]\p{L}*|globok\p{L}+\s+u[čc]enj\p{L}*|strojn\p{L}+\s+u[čc]enj\p{L}*|machine\s+learning|overfit\p{L}*|LSTM)(?![\p{L}\p{N}])/iu,
+  },
+  {
+    skil: "lina-razvoj-programov",
+    razdelek: "ZNANJE ANALIZA PODATKOV",
+    naslov: "ZNANJE O ANALIZI PODATKOV",
+    tema: /(?<![\p{L}\p{N}])(?:pandas|dataframe\p{L}*|vrtiln\p{L}+\s+tabel\p{L}*|(?:preber|uvoz|analizir|obdela|očist|združ)\p{L}*\s+(?:\p{L}+\s+){0,2}(?:csv|excel\p{L}*)|analiz\p{L}*\s+(?:\p{L}+\s+)?(?:podatk\p{L}*|tabel\p{L}*|prodaj(?:a|e|i|o|ah|ami))|data\s+analysis)(?![\p{L}\p{N}])|\.(?:csv|xlsx)(?![\p{L}\p{N}])/iu,
+  },
+  {
+    skil: "lina-razvoj-programov",
+    razdelek: "ZNANJE SQL",
+    naslov: "ZNANJE O SQL",
+    tema: /(?<![\p{L}\p{N}])(?:(?:my|no)?sql(?:ite)?|postgres\p{L}*|mariadb|podatkovn\p{L}+\s+baz\p{L}*|baz\p{L}*\s+podatkov|group\s+by|(?:left|inner|outer)\s+join)(?![\p{L}\p{N}])/iu,
+  },
+  {
+    skil: "lina-razvoj-programov",
+    razdelek: "ZNANJE POSLOVNA POROČILA",
+    naslov: "ZNANJE O POSLOVNIH POROČILIH",
+    tema: /(?<![\p{L}\p{N}])(?:power\s*bi|business\s+intelligence|poslovn\p{L}+\s+(?:poro[cč]il|analitik|inteligenc)\p{L}*|dax|kpi\p{L}*|tableau|star\s+schema|zvezdast\p{L}+\s+shem\p{L}*|mar[zž](?:a|e|i|o|ah|ami)|dobi[cč](?:ek|k\p{L}*))(?![\p{L}\p{N}])/iu,
+  },
+];
+
+export function znanjeTeme(besedilo: string): string {
+  return TEME.filter((t) => t.tema.test(besedilo))
+    .map((t) => {
+      const md = SKILI_ASISTENTKE_MD.find((s) => s.ime === t.skil)?.md ?? "";
+      const znanje = md.split(`\n## ${t.razdelek ?? "ZNANJE"}\n`)[1]?.split("\n## ")[0]?.replace(/\s+/g, " ").trim();
+      return znanje ? ` ${t.naslov} (uporabi pri delu; razlagaj po svoje in kratko): ${znanje}` : "";
+    })
+    .join("");
+}

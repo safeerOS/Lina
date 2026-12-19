@@ -9,6 +9,7 @@
  * - Nadomestek samo ob prehodni napaki in samo na kljuc iste ali vecje moci; nikoli tiho nizje (raje vprasa).
  * - Nadomestek velja za ta klic: nic se ne shrani (ne zamenja modela, kljuca ali ponudnika za klice).
  */
+import { delezLokalnih } from "./delez-lokalnih.ts";
 import { requireOwner } from "./auth.server.ts";
 import { idKandidata, jePrehodnaNapaka, jeStopnja, oceniModel, opisPrehodne, razvrstiZahtevnost, STOPNJE, vrstniRed, type OpisNaloge, type Stopnja } from "./izbira-mozganov.ts";
 import { kandidatiAsistentke, pogovorBrain } from "./keys.server.ts";
@@ -19,48 +20,25 @@ import { izlocitevVzrok, jeIzlocen, klicPoVerigi, prevelikZa, stanjeNedelujocega
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { IME_PONUDNIKA, jeBrezplacenModel, type BrainProvider } from "./types.ts";
 
-export const NASTAVITVE_IZBIRE = "izbira-mozganov.json";
+export { NASTAVITVE_IZBIRE, NAJVEC_VERIGE, nastavitveIzbire, urejenaVeriga, zasebnoPraviloVklopljeno, zasebnoBlokiraOblak, zasebnoBlokiraKlic, zavrniTwilioObPravilu, nacinZasebnega, zasebnoVOblakDovoljeno, NALOGA_POGOVORA, type NacinZasebnega } from "./zasebno-varovala.server.ts";
+import { NASTAVITVE_IZBIRE, NALOGA_POGOVORA, nastavitveIzbire, prekliciPrivolitve, veljavnaVeriga, zabeleziPrivolitev, zasebnoVOblakDovoljeno, type Nastavitve } from "./zasebno-varovala.server.ts";
 
 export type Mozgani = Awaited<ReturnType<typeof kandidatiAsistentke>>["kandidati"][number] & { oznaka?: string };
-export type NacrtMozganov = { stopnja: Stopnja; razlog: string; red: Mozgani[] };
+export type NacrtMozganov = { stopnja: Stopnja; razlog: string; red: Mozgani[]; /** S7: nacrt je za zasebne podatke (samo lokalni model) */ zasebno?: true };
 export type OznakaMozganov = { ponudnik: BrainProvider; model: string; stopnja: Stopnja; razlog: string; preklop?: true };
-/** veriga = NALOGA-95: lastnikov vrstni red preklopa ob izpadu ponudnika (id kandidatov; filtriran ob vsakem branju). */
-type Nastavitve = { samodejno: boolean; sodelovanje?: boolean; prvi: Partial<Record<Stopnja, string>>; veriga?: string[] };
-export const NAJVEC_VERIGE = 40;
-const veljavnaVeriga = (v: unknown): string[] =>
-  Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string" && x.length <= 120))].slice(0, NAJVEC_VERIGE) : [];
 
-/** Ni datoteke = vklopljeno (lastnikova ideja). Pokvarjena datoteka = izklopljeno (kot pred nalogo 42). */
-export async function nastavitveIzbire(dir?: string): Promise<Nastavitve> {
-  const root = resolveDataDir(dir);
-  let d: unknown;
-  try {
-    d = await readJsonFile<unknown>(root, NASTAVITVE_IZBIRE);
-  } catch {
-    return { samodejno: false, prvi: {} };
-  }
-  if (d === null) return { samodejno: true, prvi: {} };
-  if (typeof d !== "object" || Array.isArray(d)) return { samodejno: false, prvi: {} };
-  const o = d as { samodejno?: unknown; sodelovanje?: unknown; prvi?: unknown };
-  const prvi: Partial<Record<Stopnja, string>> = {};
-  if (o.prvi && typeof o.prvi === "object") {
-    for (const [s, v] of Object.entries(o.prvi as Record<string, unknown>)) if (jeStopnja(s) && typeof v === "string" && v.length <= 120) prvi[s] = v;
-  }
-  const veriga = veljavnaVeriga((o as { veriga?: unknown }).veriga);
-  return { samodejno: o.samodejno !== false, ...(o.sodelovanje === true ? { sodelovanje: true } : {}), prvi, ...(veriga.length ? { veriga } : {}) };
-}
 
-/** NALOGA-95: lastnikov vrstni red verige (pokvarjena datoteka = privzeti red). */
-export async function urejenaVeriga(dir?: string): Promise<string[]> {
-  return (await nastavitveIzbire(dir)).veriga ?? [];
-}
+/** Lokalni model = lasten streznik (ponudnik »custom«: Linin llama.cpp z aliasom lina-lokalni ali lastnikov OpenAI-zdruzljiv streznik; naslov mora biti domace omrezje, naprava potrjena - to preverja zavrnitevZaKlic ob klicu). */
+export const jeLokalniMozgan = (k: { provider: string; model?: string }): boolean => k.provider === "custom";
 
-async function vsiKandidati(root: string, o: { dovoljeni?: ReadonlySet<string>; zaupno?: boolean }): Promise<Mozgani[] | null> {
+async function vsiKandidati(root: string, o: { dovoljeni?: ReadonlySet<string>; zaupno?: boolean; zasebno?: boolean }): Promise<Mozgani[] | null> {
   // NALOGA-77: moc lokalnih mozganov iz meritve tudi po ponovnem zagonu Line (ne sele ob odprtih Nastavitvah)
   await (await import("./lokalni-mozgani.server.ts")).naloziMocLokalnih(root).catch(() => undefined);
   const { rocni, kandidati } = await kandidatiAsistentke(root);
-  if (rocni) return null;
-  const vsi: Mozgani[] = kandidati.filter((k) => (!o.dovoljeni || o.dovoljeni.has(k.provider)) && !(o.zaupno && jeBrezplacenModel(k.model)));
+  // S7 (lastnik 14. 12. 2026, fail-closed): zasebno pravilo ima prednost pred rocno izbiro modela
+  if (rocni && !o.zasebno) return null;
+  // S7 (zasebno -> lokalno): zasebni podatki gredo samo lokalnemu modelu (provider custom + alias lina-lokalni), nikoli v oblak
+  const vsi: Mozgani[] = kandidati.filter((k) => (!o.dovoljeni || o.dovoljeni.has(k.provider)) && !(o.zaupno && jeBrezplacenModel(k.model)) && (!o.zasebno || jeLokalniMozgan(k)));
   // drugi kljuc istega ponudnika (nabor kljucev): isti model kot glavni, za glavnim (vrstniRed je stabilen)
   for (const r of await rezervniKljuci(root).catch(() => [])) {
     const glavni = vsi.find((k) => k.provider === r.ponudnik && !k.oznaka);
@@ -73,17 +51,22 @@ async function vsiKandidati(root: string, o: { dovoljeni?: ReadonlySet<string>; 
  * Nacrt za eno nalogo: stopnja, razlog in vrstni red kandidatov. null = velja dosedanja pot (pogovorBrain): stikalo izklopljeno,
  * lastnik drzi rocno izbiro, ni kandidata ali je en sam ob izbranem modelu za pogovor.
  */
-export async function nacrtMozganov(dir: string | undefined, opis: OpisNaloge, o: { dovoljeni?: ReadonlySet<string>; zaupno?: boolean } = {}): Promise<NacrtMozganov | null> {
+export async function nacrtMozganov(dir: string | undefined, opis: OpisNaloge, o: { dovoljeni?: ReadonlySet<string>; zaupno?: boolean; zasebno?: boolean; naloga?: string } = {}): Promise<NacrtMozganov | null> {
   const root = resolveDataDir(dir);
   const n = await nastavitveIzbire(root);
-  if (!n.samodejno) return null;
-  const vsi = await vsiKandidati(root, o);
+  // S7: pravilo »zasebno -> lokalno« velja samo, ce ga je lastnik vklopil (nastavitev zasebnoLokalno; privzeto izklopljeno); velja TUDI ob izklopljeni samodejni izbiri
+  // »vprasaj« brez privolitve za to nalogo = kot pravilo (samo lokalno); pokvarjene nastavitve = pravilo velja (fail-closed)
+  const zasebno = o.zasebno === true && !(await zasebnoVOblakDovoljeno(root, o.naloga));
+  if (!n.samodejno && !zasebno) return null;
+  const vsi = await vsiKandidati(root, { ...o, zasebno });
+  // zasebno brez lokalnega modela: NI padca na dosedanjo (oblacno) pot; prazen vrstni red = klicatelj mora lastniku pošteno povedati
+  if (zasebno && !vsi?.length) return { ...razvrstiZahtevnost(opis), razlog: "zasebno: ni lokalnega modela", red: [], zasebno: true };
   if (!vsi?.length) return null;
   // A8: en sam kandidat velja samo, ko izbranega modela za pogovor ni (sicer »ni asistentke«); z izbranim ostane dosedanja pot
   // z rezervnimi potmi (veriga, OmniRoute, slovenska rezerva), ki jih nacrt izkljuci
-  if (vsi.length < 2 && (await pogovorBrain(root).catch(() => null))) return null;
+  if (!zasebno && vsi.length < 2 && (await pogovorBrain(root).catch(() => null))) return null;
   const r = razvrstiZahtevnost(opis);
-  return { ...r, red: vrstniRed(r.stopnja, vsi, n.prvi[r.stopnja]) };
+  return { ...r, red: vrstniRed(r.stopnja, vsi, n.prvi[r.stopnja]), ...(zasebno ? { zasebno: true as const } : {}) };
 }
 
 // --- dnevnik porabe po kljucu (brez kljuca; samo ponudnik in oznaka) ------------------------------------------------
@@ -210,6 +193,12 @@ export function opisDostopa(r: { sporocilo?: string; vzrok?: string }): string {
 export type StanjeIzbire = {
   samodejno: boolean;
   sodelovanje: boolean;
+  /** S7: zasebno pravilo, izjema za klic tajnice v oblak, sprejem klicev Twilio ob pravilu (privzeto da) */
+  zasebnoLokalno: boolean;
+  klicTajniceVOblak: boolean;
+  sprejemTwilioObZasebnem: boolean;
+  /** S7: nacin »vprasaj« (velja ob izklopljenem pravilu) */
+  vprasajZasebno: boolean;
   /** lastnik drzi rocno izbiro modela za pogovor (ta ima prednost) */
   rocni: boolean;
   prvi: Partial<Record<Stopnja, string>>;
@@ -220,7 +209,10 @@ export type StanjeIzbire = {
   /** nedelujoc (NALOGA-100a): v pogovoru zaradi zaporednih napak preskocen do izteka okna (od = ISO cas, vzrok sl in en). */
   veriga: Array<{ id: string; ponudnik: BrainProvider; model: string; izlocen: boolean; vzrok?: string; nedelujoc?: { od: string; vzrok: string; vzrokEn: string } }>;
   vrstniRedUrejen: boolean;
+  /** S7: delez odgovorov Line, ki jih je dal lokalni model (null = se ni odgovorov z oznako) */
+  delezLokalnih: { lokalno: number; skupaj: number; delez: number | null };
 } & ReturnType<typeof dnevnikIzbire>;
+
 
 export async function stanjeIzbire(token: string | null, dir?: string): Promise<StanjeIzbire> {
   const root = resolveDataDir(dir);
@@ -233,6 +225,10 @@ export async function stanjeIzbire(token: string | null, dir?: string): Promise<
   return {
     samodejno: n.samodejno,
     sodelovanje: n.sodelovanje === true,
+    zasebnoLokalno: n.zasebnoLokalno === true,
+    klicTajniceVOblak: n.klicTajniceVOblak === true,
+    sprejemTwilioObZasebnem: n.sprejemTwilioObZasebnem !== false,
+    vprasajZasebno: n.vprasajZasebno === true,
     rocni: (await kandidatiAsistentke(root)).rocni,
     prvi: n.prvi,
     kandidati: edini.map((k) => ({ id: idKandidata(k), ponudnik: k.provider, model: k.model, ...oceniModel(k.provider, k.model) })),
@@ -243,16 +239,23 @@ export async function stanjeIzbire(token: string | null, dir?: string): Promise<
       return { id: idKandidata(k), ponudnik: k.provider, model: k.model, izlocen: jeIzlocen(k), ...(vzrok ? { vzrok } : {}), ...(nedelujoc ? { nedelujoc } : {}) };
     }),
     vrstniRedUrejen: Boolean(n.veriga?.length),
+    delezLokalnih: delezLokalnih(await (await import("./asistent-pogovor.server.ts")).preberiZgodovino(root).catch(() => [])),
     ...dnevnikIzbire(),
   };
 }
 
-export async function nastaviIzbiroMozganov(vhod: { samodejno?: unknown; sodelovanje?: unknown; stopnja?: unknown; prvi?: unknown; veriga?: unknown }, token: string | null, dir?: string): Promise<StanjeIzbire> {
+export async function nastaviIzbiroMozganov(vhod: { samodejno?: unknown; sodelovanje?: unknown; zasebnoLokalno?: unknown; klicTajniceVOblak?: unknown; sprejemTwilioObZasebnem?: unknown; vprasajZasebno?: unknown; stopnja?: unknown; prvi?: unknown; veriga?: unknown }, token: string | null, dir?: string): Promise<StanjeIzbire> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   const n = await nastavitveIzbire(root);
   if (typeof vhod.samodejno === "boolean") n.samodejno = vhod.samodejno;
   if (typeof vhod.sodelovanje === "boolean") n.sodelovanje = vhod.sodelovanje;
+  if (typeof vhod.zasebnoLokalno === "boolean") { if (vhod.zasebnoLokalno) n.zasebnoLokalno = true; else delete n.zasebnoLokalno; }
+  if (typeof vhod.klicTajniceVOblak === "boolean") { if (vhod.klicTajniceVOblak) n.klicTajniceVOblak = true; else delete n.klicTajniceVOblak; }
+  if (typeof vhod.sprejemTwilioObZasebnem === "boolean") { if (vhod.sprejemTwilioObZasebnem) delete n.sprejemTwilioObZasebnem; else n.sprejemTwilioObZasebnem = false; }
+  if (typeof vhod.vprasajZasebno === "boolean") { if (vhod.vprasajZasebno) n.vprasajZasebno = true; else delete n.vprasajZasebno; }
+  // nova izbira nacina = prejsnje privolitve ne veljajo vec
+  if (typeof vhod.zasebnoLokalno === "boolean" || typeof vhod.vprasajZasebno === "boolean") prekliciPrivolitve(root);
   if (vhod.veriga !== undefined) {
     // NALOGA-95: samo id shranjenih kandidatov; prazen seznam = privzeti red
     if (!Array.isArray(vhod.veriga)) throw new Error("Vrstni red mora biti seznam.");
@@ -270,4 +273,12 @@ export async function nastaviIzbiroMozganov(vhod: { samodejno?: unknown; sodelov
   }
   await writeJson(root, NASTAVITVE_IZBIRE, n);
   return stanjeIzbire(token, root);
+}
+
+/** S7 »vprasaj«: lastnikov klik »Dovoli za ta pogovor« (samo seja lastnika); velja za pogovor do izteka ali spremembe nacina. */
+export async function dovoliZasebnoZaPogovor(token: string | null, dir?: string): Promise<{ ok: true }> {
+  const root = resolveDataDir(dir);
+  await requireOwner(token, root);
+  zabeleziPrivolitev(root, NALOGA_POGOVORA);
+  return { ok: true };
 }

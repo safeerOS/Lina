@@ -123,7 +123,9 @@ test("lupina: appId za obvestila Windows je enak build.appId; pomocniki so v pak
   assert.match(main, /require\("\.\/pomocniki"\)/);
   assert.match(main, /app\.setAppUserModelId\(APP_ID\)/);
   assert.match(main, /mapaPodatkov\(process\.platform, process\.env, app\.getPath\("userData"\)\)/);
-  assert.match(main, /stdio: \["ignore", "ignore", "ignore", "ipc"\]/);
+  // 0.2.44 Z3: stderr strezniku gre v dnevnik (pipe), ne v nic; kanal ipc ostane
+  assert.match(main, /stdio: \["ignore", "ignore", "pipe", "ipc"\]/);
+  assert.match(main, /dnevnikStreznika\(podatki\)/);
   assert.doesNotMatch(main, /s\.kill\("SIGTERM"\)/, "ustavitev gre prek prosiZaKonec");
   assert.match(beri("../../../server/plugins/lina-izhod.ts"), /prijaviKonecLupine\(\);/);
 });

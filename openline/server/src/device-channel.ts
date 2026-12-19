@@ -1,6 +1,6 @@
 import type { Server as HttpServer, IncomingMessage } from "node:http";
 import { randomUUID } from "node:crypto";
-import { WebSocket, WebSocketServer } from "ws";
+import { WebSocket, WebSocketServer, type RawData } from "ws";
 import { deviceHealthSchema, deviceInboundMessageSchema } from "./schemas.js";
 import type { StateStore } from "./state.js";
 import type { DeviceAction, DeviceCommand, DeviceEvent } from "./types.js";
@@ -34,6 +34,8 @@ const PING_INTERVAL_MS = 20_000;
 export class DeviceWebSocketHub implements DeviceCommandChannel {
   private readonly server = new WebSocketServer({ noServer: true, maxPayload: DEVICE_CHANNEL_MAX_PAYLOAD });
   private readonly sockets = new Map<string, WebSocket>();
+  /** Sporocilo, ki ga dobi vsaka na novo povezana naprava (glas Line); null = nic. */
+  private obPovezavi: (() => unknown) | null = null;
 
   constructor(
     private readonly state: StateStore,
@@ -64,6 +66,8 @@ export class DeviceWebSocketHub implements DeviceCommandChannel {
       if (previous && previous !== socket) previous.close(4000, "replaced by newer connection");
       this.sockets.set(deviceId, socket);
       this.state.setDeviceConnected(deviceId, true);
+      const prvo = this.obPovezavi?.();
+      if (prvo) sendJson(socket, prvo);
 
       // Samo noga in koda. Vsebina sporocila in id naprave ne gresta v dnevnik.
       socket.on("error", (e: Error & { code?: string }) => {
@@ -89,7 +93,14 @@ export class DeviceWebSocketHub implements DeviceCommandChannel {
         this.state.setDeviceLatency(deviceId, Date.now() - pingSentAt);
       });
 
-      socket.on("message", async (raw) => {
+      // Napaka baze (SQLITE_BUSY, poln disk) v async poslusalcu bi bila neujeta zavrnitev in bi koncala proces.
+      socket.on("message", (raw) => {
+        handleMessage(raw).catch((error: unknown) => {
+          // Brez vsebine sporocila in id naprave: samo vrsta napake.
+          console.error("device-channel message failed:", error instanceof Error ? error.message : "unknown");
+        });
+      });
+      const handleMessage = async (raw: RawData): Promise<void> => {
         this.state.touchDevice(deviceId);
         let decoded: unknown;
         try {
@@ -135,19 +146,32 @@ export class DeviceWebSocketHub implements DeviceCommandChannel {
             eventId: parsed.data.eventId,
           });
         }
-      });
+      };
 
       socket.on("close", () => {
         clearInterval(pinger);
         if (this.sockets.get(deviceId) === socket) {
           this.sockets.delete(deviceId);
-          this.state.setDeviceConnected(deviceId, false);
+          try {
+            this.state.setDeviceConnected(deviceId, false);
+          } catch (error) {
+            // Neujeta izjema v poslusalcu "close" bi koncala proces; stanje v pomnilniku je ze posodobljeno.
+            console.error("device-channel close failed:", error instanceof Error ? error.message : "unknown");
+          }
         }
       });
   }
 
   isConnected(deviceId: string): boolean {
     return this.sockets.get(deviceId)?.readyState === WebSocket.OPEN;
+  }
+
+  /** Obvestilo vsem povezanim napravam (ne ukaz: brez callId), in isto vsaki, ki se poveze pozneje. */
+  obvestiVse(sporocilo: () => unknown): void {
+    this.obPovezavi = sporocilo;
+    const v = sporocilo();
+    if (!v) return;
+    for (const socket of this.sockets.values()) sendJson(socket, v);
   }
 
   disconnect(deviceId: string): void {

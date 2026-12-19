@@ -17,7 +17,7 @@ import { setupOwner } from "./auth.server.ts";
 import { potrdiOpozorilo } from "./opozorilo.server.ts";
 import { AGENTI } from "./claude-naloge.ts";
 import { stanjeClaudeNalog, telefonDodeli, telefonPreklici, telefonStanjeNalog, type Odvisnosti } from "./claude-naloge.server.ts";
-import { idIzKljuca, nizDodelitveAgentNaloge, nizPreklicaAgentNaloge, nizStanjaAgentNalog, zgostitevDodelitve, type Dokaz } from "./kanal-claude.ts";
+import { idIzKljuca, nizDodelitveAgentNaloge, nizPreklicaAgentNaloge, nizStanjaAgentNalog, nizUstaviVse, zgostitevDodelitve, type Dokaz } from "./kanal-claude.ts";
 import { pripraviKanal } from "./kanal-claude.server.ts";
 
 type Naprava = { id: string; kljuc: string; zasebni: KeyObject };
@@ -52,12 +52,13 @@ function zahteva(vrata: number, cert: string, odtis: string, metoda: string, pot
 const json = (o: Odgovor) => JSON.parse(o.telo.toString("utf8"));
 const neIzvajalec: Izvajalec = { ime: "lazni", razpolozljiv: async () => true, zacni: async () => {}, odobri: async () => {}, ustavi: async () => {} };
 
-async function streznik(o: { brez?: boolean } = {}) {
+async function streznik(o: { brez?: boolean; napake?: string[] } = {}) {
   const dir = await mkdtemp(path.join(tmpdir(), "lk-agenti-"));
   await pripraviKanal([{ id: ANA.id, kljuc: ANA.kljuc }], dir);
   const klici: string[] = [];
   const s = new AsistentStreznik({
     root: dir, izvajalec: neIzvajalec, dnevnik: () => {},
+    ustaviVse: async (n) => { klici.push(`ustavi-vse ${n}`); return { napake: o.napake ?? [] }; },
     agentiNaloge: o.brez ? undefined : {
       stanje: async () => { klici.push("stanje"); return { naloge: [] }; },
       dodeli: async (agent, mapa, besedilo, pogoj) => {
@@ -85,6 +86,22 @@ test("vektor nizov za Kotlin (dobesedno)", () => {
   assert.equal(nizStanjaAgentNalog("n-0123456789abcdef", 1, "e".repeat(16)), "safeer-lina-agenti-stanje-v1\nn-0123456789abcdef\n1\neeeeeeeeeeeeeeee");
   assert.equal(nizDodelitveAgentNaloge("n-0123456789abcdef", "f".repeat(64), 1, "e".repeat(16)), `safeer-lina-agent-dodeli-v1\nn-0123456789abcdef\n${"f".repeat(64)}\n1\neeeeeeeeeeeeeeee`);
   assert.equal(nizPreklicaAgentNaloge("n-0123456789abcdef", "0123456789abcdef", 1, "e".repeat(16)), "safeer-lina-agent-preklici-v1\nn-0123456789abcdef\n0123456789abcdef\n1\neeeeeeeeeeeeeeee");
+  assert.equal(nizUstaviVse("n-0123456789abcdef", 1, "e".repeat(16)), "safeer-lina-ustavi-vse-v1\nn-0123456789abcdef\n1\neeeeeeeeeeeeeeee");
+});
+
+test("»Ustavi vse« s telefona: samo podpis naprave ozjega kroga; odgovor potrdi ustavitev", async () => {
+  const s = await streznik();
+  try {
+    const p = podpisi(ANA, (c, e) => nizUstaviVse(ANA.id, c, e));
+    const r = await s.z("POST", `${POT}/ustavi-vse`, { posiljatelj: ANA.id, ...p });
+    assert.deepEqual([r.status, json(r)], [202, { ustavljeno: true, napake: [] }]);
+    assert.equal((await s.z("POST", `${POT}/ustavi-vse`, { posiljatelj: ANA.id, ...p })).status, 403, "ponovljen podpis");
+    assert.equal((await s.z("POST", `${POT}/ustavi-vse`, { posiljatelj: TUJA.id, ...podpisi(TUJA, (c, e) => nizUstaviVse(TUJA.id, c, e)) })).status, 403);
+    assert.equal((await s.z("POST", `${POT}/ustavi-vse`, { posiljatelj: ANA.id, ...podpisi(ANA, (c, e) => nizStanjaAgentNalog(ANA.id, c, e)) })).status, 403, "podpis drugega namena");
+    assert.deepEqual(s.klici, [`ustavi-vse ${ANA.id}`]);
+  } finally {
+    await s.ustavi();
+  }
 });
 
 test("dodelitev s telefona: samo podpisana naprava; podpis veze agenta, mapo, besedilo in pogoj; napaka zaledja 409 s kodo", async () => {
@@ -113,6 +130,16 @@ test("dodelitev s telefona: samo podpisana naprava; podpis veze agenta, mapo, be
     assert.equal(json(rk).napaka, "agent-brez-poziva");
     assert.equal((await s.z("POST", `${POT}/agent-naloga/dodeli`, { posiljatelj: ANA.id, ...telo })).status, 400);
     assert.deepEqual(s.klici.filter((k) => k.startsWith("dodeli")).length, 3);
+  } finally {
+    await s.ustavi();
+  }
+});
+
+test("»Ustavi vse« s telefona: del, ki se ni ustavil, ni sporocen kot ustavljen", async () => {
+  const s = await streznik({ napake: ["kernel"] });
+  try {
+    const r = await s.z("POST", `${POT}/ustavi-vse`, { posiljatelj: ANA.id, ...podpisi(ANA, (c, e) => nizUstaviVse(ANA.id, c, e)) });
+    assert.deepEqual([r.status, json(r)], [202, { ustavljeno: false, napake: ["kernel"] }]);
   } finally {
     await s.ustavi();
   }

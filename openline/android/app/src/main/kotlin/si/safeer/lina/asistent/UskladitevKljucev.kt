@@ -90,7 +90,7 @@ object UskladitevKljucev {
         // kot SinhronizacijaZLino: nikoli med klicem (oddaljen izbris ne izprazni slota sredi klica)
         if (runCatching { context.getSystemService(TelecomManager::class.java)?.isInCall == true }.getOrDefault(false)) return false
         val id = runCatching { NapravaKljuc.id() }.getOrNull() ?: return false
-        val pov = PovezavaLine.ustvari(context, PrenosPoPoti()) ?: return false
+        val pov = PovezavaLine.ustvari(context, si.safeer.lina.samostojna.SkupniPrenosi.za(null)) ?: return false
         try {
             return SinhronKljucev.izmenjaj(shramba(context), sloti(context), id, System::currentTimeMillis) { vsebina ->
                 val cas = System.currentTimeMillis()

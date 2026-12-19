@@ -7,6 +7,14 @@ const apiKey = process.env.HTTP_GATEWAY_API_KEY ?? "dev-api-key";
 const deviceId = process.env.HTTP_GATEWAY_DEVICE_ID ?? "sim_android_01";
 const deviceName = process.env.HTTP_GATEWAY_DEVICE_NAME ?? "Mock Android Phone";
 
+// rotateToken zamenja zeton naprave: za pravo napravo (ne privzeti simulator) samo z izrecno potrditvijo (I7).
+if (deviceId !== "sim_android_01" && process.env.HTTP_GATEWAY_ROTATE_CONFIRM !== deviceId) {
+  console.error(
+    `refusing to rotate the token of device "${deviceId}": set HTTP_GATEWAY_ROTATE_CONFIRM=${deviceId} to confirm`,
+  );
+  process.exit(1);
+}
+
 const registration = await request("/v1/devices", {
   method: "POST",
   body: {

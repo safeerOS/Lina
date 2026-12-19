@@ -82,7 +82,11 @@ class NajdbeTelefona1950Test {
         // Naloga 11: posiljanje in »predana« sta v predajNalogo; »predana« samo po potrditvi racunalnika (SPREJETA)
         assertTrue(t.contains("predajNalogo(asist, besedilo)"), t)
         val p = telo(pogovor, "predajNalogo")
-        assertTrue(p.contains("posljiRacunalniku(besedilo)") && p.contains("izidNaloge("), p)
+        // E0f b (a7c7459c): oddaja gre prek posljiZPriponkami (priponke PDF); brez priponk ta poklice posljiRacunalniku
+        assertTrue((p.contains("posljiRacunalniku(besedilo") || p.contains("posljiZPriponkami(besedilo, priponke)")) && p.contains("izidNaloge("), p)
+        assertTrue(Regex("""posljiZPriponkami:[^\n]*= \{ b, _, izid -> posljiRacunalniku\(b, izid\) \}""").containsMatchIn(pogovor), "posljiZPriponkami mora brez priponk poslati racunalniku")
+        // prava vezava v aktivnosti (slepi pregled 14. 12. 2026): oddaja gre Asistentu (racunalniku), ne drugam
+        assertTrue(datoteka("app/src/main/kotlin/si/safeer/lina/DialerActivity.kt").contains("posljiZPriponkami = { besedilo, priponke, izid -> if (::asistent.isInitialized) asistent.poslji(besedilo, izid, priponke = priponke)"), "DialerActivity mora vezati posljiZPriponkami na asistent.poslji")
         val iz = telo(pogovor, "izidNaloge")
         assertTrue(iz.contains("val sprejeta = izid == si.safeer.lina.samostojna.IzidPredaje.SPREJETA") && iz.contains("if (sprejeta) asist.nalogaPredana(besedilo)"), iz)
         // brez »Velja za podobne«: nezaupana naloga nikoli ne postane trajno soglasje

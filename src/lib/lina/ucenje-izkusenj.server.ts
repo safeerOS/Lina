@@ -18,7 +18,7 @@
  */
 import { cpus, loadavg } from "node:os";
 import type { UcenjeVmesnik } from "./orkestrator-ucenje.ts";
-import { besediloVescine, jeKodaOpozorila, krakNaloge, posodobiVescine, statistike, type RazlicicaVescine, type Statistike, type Vescina } from "./izkusnje-analiza.ts";
+import { besediloVescine, jeKodaOpozorila, krakNaloge, posodobiVescine, statistike, TIP_SPLOSNO, type RazlicicaVescine, type Statistike, type Vescina } from "./izkusnje-analiza.ts";
 import { kalibriraj, krakRazlicice, povrniRazlicico, preveriRazlicico, predlogiSkilovLastnika, trenutnaRazlicica, vplivNaUporabnika, type PredlogSkilaLastnika, type VplivNaUporabnika } from "./kalibracija-skilov.ts";
 import { naucIinPrimerjaj, type LokalniModel, DIM } from "./izkusnje-model.ts";
 import { dodajIzkusnjo, dodajUporabe, generacijaIzkusenj, preberiIzkusnje, preberiUporabe, pozabiIzkusnje, type Krak, type UporabaSkila, type ZapisIzkusnje } from "./izkusnje-zapis.server.ts";
@@ -72,7 +72,9 @@ function veljavnaVescina(x: unknown): Vescina | null {
   if (!x || typeof x !== "object") return null;
   const v = x as Record<string, unknown>;
   if (typeof v.id !== "string" || !ID.test(v.id) || typeof v.tip !== "string" || !TIP.test(v.tip)) return null;
-  if (v.vrsta !== "veriga" && v.vrsta !== "mozgani") return null;
+  if (v.vrsta !== "veriga" && v.vrsta !== "mozgani" && v.vrsta !== "opozorilo") return null;
+  // splosna lekcija: samo tip TIP_SPLOSNO in koda iz kataloga, brez verige in mozganov
+  if (v.vrsta === "opozorilo" && (v.tip !== TIP_SPLOSNO || !jeKodaOpozorila(v.opozorilo) || v.veriga !== undefined || v.mozgani !== undefined)) return null;
   if (!["preizkus", "sprejeta", "zavrnjena", "izbrisana"].includes(v.stanje as string)) return null;
   const d = v.odkritje as Record<string, unknown> | undefined;
   // uspehov <= n (podtaknjena datoteka ne sme kazati 5000 % - slepi pregled 57 #3)
@@ -85,7 +87,7 @@ function veljavnaVescina(x: unknown): Vescina | null {
   if (ab !== undefined && !(ab && nn(ab.z) && nn(ab.zUspehov) && nn(ab.brez) && nn(ab.brezUspehov) && (ab.zUspehov as number) <= (ab.z as number) && (ab.brezUspehov as number) <= (ab.brez as number))) return null;
   // NALOGA-65: polja kalibracije (vescina iz naloge 57 jih nima in ostane veljavna); neveljavno polje = cela vescina zavrnjena
   if (v.razlicica !== undefined && (!nn(v.razlicica, 1e6) || (v.razlicica as number) < 1)) return null;
-  if (v.opozorilo !== undefined && (v.vrsta !== "veriga" || !jeKodaOpozorila(v.opozorilo))) return null;
+  if (v.opozorilo !== undefined && (v.vrsta === "mozgani" || !jeKodaOpozorila(v.opozorilo))) return null;
   const zakaj = v.zakaj === undefined ? undefined : veljavenZakaj(v.zakaj);
   if (zakaj === null) return null;
   const poskus = v.poskus === undefined ? undefined : veljavnaRazlicica(v.poskus);
@@ -99,7 +101,7 @@ function veljavnaVescina(x: unknown): Vescina | null {
   return {
     id: v.id, vrsta: v.vrsta, tip: v.tip, stanje: v.stanje as Vescina["stanje"], ustvarjena: v.ustvarjena as number,
     odkritje: { n: d.n as number, uspehov: d.uspehov as number, nPrimerjava: d.nPrimerjava as number, uspehovPrimerjava: d.uspehovPrimerjava as number },
-    ...(v.vrsta === "veriga" ? { veriga: [...(veriga as string[])] } : { mozgani: v.mozgani as string }),
+    ...(v.vrsta === "veriga" ? { veriga: [...(veriga as string[])] } : v.vrsta === "mozgani" ? { mozgani: v.mozgani as string } : {}),
     ...(ab ? { ab: { z: ab.z as number, zUspehov: ab.zUspehov as number, brez: ab.brez as number, brezUspehov: ab.brezUspehov as number } } : {}),
     ...(v.odlocena !== undefined ? { odlocena: v.odlocena as number } : {}),
     ...(v.izklop === true ? { izklop: true as const } : {}),
@@ -195,7 +197,8 @@ export function oznaciUporabo(dir: string | undefined, naloga: string, id: strin
   if (!n) return;
   if (n.uporabljene.some((v) => v.id === id)) n.uporabljeno.add(id);
   if (id === n.kandidat && n.krak === "z") n.uporabljenoAB = true;
-  else if (!n.sprejeta && n.uporabljene.some((v) => v.id === id && v.stanje === "sprejeta")) n.sprejeta = id;
+  // splosna lekcija (vrsta opozorilo) ne naredi kraka »s«: naloga ostane izhodisce, sicer se iskanje novih vescin ustavi za vse vrste
+  else if (!n.sprejeta && n.uporabljene.some((v) => v.id === id && v.stanje === "sprejeta" && v.tip !== TIP_SPLOSNO)) n.sprejeta = id;
 }
 /** Kandidat in krak za zapis: »z« samo, ce je bil kandidat res uporabljen; »s« samo, ce je bila sprejeta vescina res uporabljena. */
 function kandidatZaZapis(n: NacrtNaloge | undefined): { kandidat: string; krak: Krak } {
@@ -212,7 +215,10 @@ function kandidatZaZapis(n: NacrtNaloge | undefined): { kandidat: string; krak: 
 export function nacrtVescin(s: Stanje, naloga: string, tip: string, orodja?: OrodjaZaUcenje): NacrtVescin {
   if (!s.vklopljen) return { uporabljene: [], kandidat: "", krak: "" };
   const t = normirajTip(tip);
-  const zive = s.vescine.filter((v) => v.tip === t && !v.izklop);
+  // splosne lekcije (vrsta opozorilo, TIP_SPLOSNO) veljajo za vse vrste nalog, razen ce sprejeta vescina vrste ze nosi isto kodo
+  const svoje = s.vescine.filter((v) => v.tip === t && !v.izklop);
+  const kodeVrste = new Set(svoje.filter((v) => v.stanje === "sprejeta").map((v) => v.opozorilo));
+  const zive = [...svoje, ...s.vescine.filter((v) => v.vrsta === "opozorilo" && v.tip === TIP_SPLOSNO && !v.izklop && !kodeVrste.has(v.opozorilo))];
   // NALOGA-65: sprejeta vescina s poskusom razlicice dobi krak iz id naloge; v kraku »nova« velja vsebina poskusa
   const kraki: Record<string, "stara" | "nova"> = {};
   const sprejete = zive.filter((v) => v.stanje === "sprejeta").map((v) => {
@@ -223,12 +229,15 @@ export function nacrtVescin(s: Stanje, naloga: string, tip: string, orodja?: Oro
     return { ...brez, veriga: [...v.poskus.veriga], ...(v.poskus.opozorilo ? { opozorilo: v.poskus.opozorilo } : {}), razlicica: v.poskus.razlicica };
   });
   const k = Object.keys(kraki).length ? { kraki } : {};
-  const ab = zive.filter((v) => v.stanje === "preizkus").sort((a, b) => (a.id < b.id ? -1 : 1))[0];
+  // Grok pred 0.2.50: kandidat vrste ima edino A/B mesto pred splosno lekcijo (prej je zmagal manjsi id)
+  const ab = zive.filter((v) => v.stanje === "preizkus").sort((a, b) => Number(a.tip === TIP_SPLOSNO) - Number(b.tip === TIP_SPLOSNO) || (a.id < b.id ? -1 : 1))[0];
   if (ab) {
     const krak = krakNaloge(naloga, ab.id);
     return { uporabljene: krak === "z" ? [...sprejete, ab] : sprejete, kandidat: ab.id, krak, ...k };
   }
-  return sprejete.length ? { uporabljene: sprejete, kandidat: sprejete[0]!.id, krak: "s", ...k } : { uporabljene: [], kandidat: "", krak: "" };
+  // sprejeta splosna lekcija tece, a ne naredi kraka »s« (naloga ostane izhodisce)
+  const vrste = sprejete.filter((v) => v.tip !== TIP_SPLOSNO);
+  return vrste.length ? { uporabljene: sprejete, kandidat: vrste[0]!.id, krak: "s", ...k } : { uporabljene: sprejete, kandidat: "", krak: "", ...k };
 }
 
 /**
@@ -266,19 +275,46 @@ export function nacrtujAnalizo(dir: string | undefined, orodja: OrodjaZaUcenje, 
   casovnik.unref?.();
 }
 
-/** Ena analiza: A/B odlocitve, novi kandidati, lokalni model. Bere najvec 5000 zadnjih zapisov (meja pomnilnika). */
-export async function analiziraj(dir: string | undefined, orodja: OrodjaZaUcenje, zdaj = Date.now()): Promise<Stanje> {
-  if (!(await jeUcenjeIzkusenjVklopljeno(dir))) return preberiStanje(dir);
+/** Vhod analize: zapisi, uporabe in lokalni model (bere najvec 5000 zadnjih zapisov - meja pomnilnika). */
+async function vhodAnalize(dir: string | undefined, zdaj: number) {
   const { zapisi } = await preberiIzkusnje({ dir, najvec: 5000 });
   const { uporabe } = await preberiUporabe({ dir, najvec: 5000, vir: "orkestrator" }).catch(() => ({ uporabe: [] as UporabaSkila[] }));
   // ucenje modela je sinhrono: najvec NAJVEC_ZA_UCENJE zapisov in 100 epoh (~10 M operacij); pred tem en obrat zanke dogodkov
   await new Promise((r) => setImmediate(r));
-  const model = naucIinPrimerjaj(zapisi, zdaj);
-  return spremeni(dir, (s) => {
-    if (!s.vklopljen) return null;
-    const vescine = posodobiVescine(s.vescine, zapisi, { ...orodja, zdaj });
-    return { ...s, vescine: s.kalibracija === false ? vescine : kalibriraj(vescine, uporabe, { ...orodja, zdaj }), model: model ?? s.model };
+  return { zapisi, uporabe, model: naucIinPrimerjaj(zapisi, zdaj) };
+}
+/** En korak analize kot cista funkcija stanja (skupna analiziraj in predogledAnalize); null = ucenje izklopljeno, nic se ne spremeni. */
+function korakAnalize(s: Stanje, v: Awaited<ReturnType<typeof vhodAnalize>>, orodja: OrodjaZaUcenje, zdaj: number): Stanje | null {
+  if (!s.vklopljen) return null;
+  const vescine = posodobiVescine(s.vescine, v.zapisi, { ...orodja, zdaj });
+  // DI4: null = trenutni zapisi (brez zunanjih ustavitev) ne zadoscajo; star model, naucen na izlocenih, ne ostane
+  return { ...s, vescine: s.kalibracija === false ? vescine : kalibriraj(vescine, v.uporabe, { ...orodja, zdaj }), model: v.model };
+}
+
+/** Ena analiza: A/B odlocitve, novi kandidati, lokalni model. */
+export async function analiziraj(dir: string | undefined, orodja: OrodjaZaUcenje, zdaj = Date.now()): Promise<Stanje> {
+  if (!(await jeUcenjeIzkusenjVklopljeno(dir))) return preberiStanje(dir);
+  const v = await vhodAnalize(dir, zdaj);
+  return spremeni(dir, (s) => korakAnalize(s, v, orodja, zdaj));
+}
+
+/** Kaj bi analiza spremenila pri eni vescini (nova = je se ni bilo). */
+export type SpremembaAnalize = { id: string; tip: string; vrsta: Vescina["vrsta"]; prej: Vescina["stanje"] | null; potem: Vescina["stanje"]; razlicicaPrej: number; razlicicaPotem: number; poskus: boolean; izklop: boolean };
+/**
+ * Predogled analize (Harness², google-research/harness2 Apache-2.0, --dry-run; samo zamisel): isti korak kot analiziraj, a NIC ne zapise.
+ * Lastnik vidi, kaj bi se Lina naucila (novi kandidati, sprejete, zavrnjene, nove razlicice), preden se zgodi.
+ */
+export async function predogledAnalize(dir: string | undefined, orodja: OrodjaZaUcenje, zdaj = Date.now()): Promise<{ stanje: Stanje; spremembe: SpremembaAnalize[] }> {
+  const s = await preberiStanje(dir);
+  const n = korakAnalize(s, await vhodAnalize(dir, zdaj), orodja, zdaj) ?? s;
+  const prej = new Map(s.vescine.map((v) => [v.id, v]));
+  const spremembe = n.vescine.flatMap((v): SpremembaAnalize[] => {
+    const p = prej.get(v.id);
+    const r = (x: Vescina) => x.razlicica ?? 1;
+    if (p && p.stanje === v.stanje && !!p.izklop === !!v.izklop && r(p) === r(v) && !!p.poskus === !!v.poskus && p.poskus?.razlicica === v.poskus?.razlicica) return [];
+    return [{ id: v.id, tip: v.tip, vrsta: v.vrsta, prej: p?.stanje ?? null, potem: v.stanje, razlicicaPrej: p ? r(p) : 0, razlicicaPotem: r(v), poskus: !!v.poskus, izklop: !!v.izklop }];
   });
+  return { stanje: n, spremembe };
 }
 
 export type PodatkiNaloge = { naloga: string; tip: string; cilj: string; stopnja: ZapisIzkusnje["stopnja"]; mozgani: string; veriga: string[]; zetoni: number; cena: number; ms: number; okuzeno: boolean; znanje: boolean; /** NALOGA-65: koliko odlozenih korakov je lastnik zavrnil (popravek) */ zavrnjenih?: number };
@@ -399,7 +435,7 @@ export async function izbrisiVescino(id: string, dir?: string): Promise<PregledU
   if (!ID.test(id)) throw new Error("Neznana vescina.");
   await spremeni(dir, (s) => ({
     ...s,
-    vescine: s.vescine.map((v) => (v.id !== id ? v : { id: v.id, vrsta: v.vrsta, tip: v.tip, ...(v.vrsta === "veriga" ? { veriga: v.veriga } : { mozgani: v.mozgani }), stanje: "izbrisana" as const, odkritje: { n: 0, uspehov: 0, nPrimerjava: 0, uspehovPrimerjava: 0 }, ustvarjena: v.ustvarjena, odlocena: Date.now() })),
+    vescine: s.vescine.map((v) => (v.id !== id ? v : { id: v.id, vrsta: v.vrsta, tip: v.tip, ...(v.vrsta === "veriga" ? { veriga: v.veriga } : v.vrsta === "mozgani" ? { mozgani: v.mozgani } : { opozorilo: v.opozorilo }), stanje: "izbrisana" as const, odkritje: { n: 0, uspehov: 0, nPrimerjava: 0, uspehovPrimerjava: 0 }, ustvarjena: v.ustvarjena, odlocena: Date.now() })),
   }));
   return pregledUcenja(dir);
 }

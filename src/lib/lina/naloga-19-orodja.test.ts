@@ -31,6 +31,15 @@ const F2 = [
   "preberi_novice", // naloga 32
   "preberi_github", // naloga 37 / 46
   "dodaj_na_konec", // naloga 92
+  "vklopi_linin_zaslon", "ustavi_linin_zaslon", // F1 (16. 12. 2026): Linin navidezni zaslon
+  "preberi_dokument", // E0i (13. 12. 2026): PDF/DOCX/XLSX iz dovoljene mape ali prejetih datotek
+  "knjige", // knjige (17. 12. 2026): Gutendex, Gutenberg, Open Library
+  "nalozbe", // nalozbe (17. 12. 2026): portfelj, tecaji Yahoo/CoinGecko, brez narocil
+  "kripto_trg", // nalozbe (17. 12. 2026): CoinGecko brez kljuca, samo branje
+  "osebne_finance", // nalozbe (17. 12. 2026): proracun, rezerva, posojilo, dolgovi, cilj (lokalno)
+  "vsakdan", // prosti viri (17. 12. 2026): prosti javni viri brez kljuca, samo branje
+  "n8n", // dodatki (17. 12. 2026): seznam tokov brez potrditve, zagon po lastnikovem »da«
+  "brskaj_splet", // 16. 12. 2026: TinyFish TinyAgent, samo branje (brskaj-splet.test.ts)
 ];
 /** Naloga 38: orodja programiranja (delo Antigravity, lastnik 28. 11. 2026); register je zaklenjen, nova orodja se dodajo tu z varovali. */
 const PROGRAMIRANJE_BRANJE = [

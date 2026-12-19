@@ -41,10 +41,12 @@ export class DeviceEventService {
       throw new Error("call does not belong to authenticated device");
     }
 
-    if (!this.state.recordEvent(deviceId, event)) return; // duplicate
-    this.state.touchDevice(deviceId);
-
-    const call = this.state.applyDeviceEvent(deviceId, event);
+    // Zapis dogodka in stanje klica skupaj: po napaki ponovljen eventId ni vec "podvojen" brez stanja (#5).
+    const call = this.state.transaction(() => {
+      if (!this.state.recordEvent(deviceId, event)) return undefined; // duplicate
+      this.state.touchDevice(deviceId);
+      return this.state.applyDeviceEvent(deviceId, event);
+    });
     if (!call || event.event === "command.ack" || event.event === "command.completed") return;
     try {
       this.onCallEvent?.(call, event.event);

@@ -100,6 +100,8 @@ export function GooglePrijava({ project, onProject, onError, onSamodejniProjekt 
       setS(await ukaz());
     } catch (cause) {
       onError(cause instanceof Error ? cause.message : t("gpNapaka"));
+      // del ukaza je lahko uspel (Zamenjaj: pozabi da, nova prijava ne): kartica ne sme ostati »prijavljen«
+      setS(await stanjeGoogleFn().catch(() => s));
     } finally {
       setZaposlen(false);
     }

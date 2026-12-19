@@ -465,3 +465,22 @@ describe("naloga E2", { concurrency: 1 }, () => {
     assert.equal(jeKlicIzVmesnika({ callSid: "CA1", from: "+38640000000" }), false);
   });
 });
+
+describe("Pregled 0250 N5: dodajVrzel v vrsti vrzeli", () => {
+  it("socasni dodajVrzel in zapomniVrzel ne izgubita zapisa", async () => {
+    const dir = await scratch();
+    const token = await lastnik(dir);
+    await zapomniVrzel("Ali imate parkiranje za goste?", dir);
+    await zapomniVrzel("Ali imate wifi za goste?", dir);
+    const [a, b] = await listVrzeli(token, dir);
+    await Promise.all([
+      dodajVrzel(a.id, "Parkiranje je za hišo.", token, dir),
+      dodajVrzel(b.id, "Wifi je na voljo vsem gostom.", token, dir),
+      zapomniVrzel("Ali imate kotiček za otroke?", dir),
+    ]);
+    const vse = await listVrzeli(token, dir);
+    assert.equal(vse.find((v) => v.id === a.id)?.dodano, true);
+    assert.equal(vse.find((v) => v.id === b.id)?.dodano, true);
+    assert.equal(vse.some((v) => /otroke/.test(v.vprasanje)), true);
+  });
+});

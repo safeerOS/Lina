@@ -21,7 +21,7 @@ import { potiIzArgumentov, presodiSPotmi, ustavljenoVse, vrataDejanja } from "./
 import { besediloPresoje, razdeliArgumente } from "./zaveza.ts";
 import { datotekaPaketa } from "./viri-paketa.server.ts";
 import type { IzidOrodja, KontekstOrodja, OrodjeOrkestratorja } from "./orkestrator.ts";
-import { DEJANJA_ORCE, NAJVEC_BESEDILA_ORCE, argvOrce, kosiUkaza, vrsticeSeznama, type KlicOrce } from "./orca-orodje.ts";
+import { DEJANJA_ORCE, NAJVEC_BESEDILA_ORCE, argvOrce, kljucEnojneOrce, kosiUkaza, vrsticeSeznama, type KlicOrce } from "./orca-orodje.ts";
 
 export const PRIVZETI_HOST = "127.0.0.1";
 export const PRIVZETA_VRATA = 7447;
@@ -809,6 +809,9 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
     {
       razred: "pisanje",
       zavezaVOrodju: true,
+      enojnaPoDa: true,
+      // slepi pregled 0.2.44: enojna potrditev velja samo za besedilo/ukaz, ki ga je lastnik videl in potrdil; podtaknjen ukaz vpraša znova; ključ vsebuje samo polja, ki jih argvOrce res porabi (ECC pregled), v JSON, da ločilo ne trči
+      kljucEnojne: (a) => kljucEnojneOrce(a),
       // branje (seznam, preberi) ne vprasa (po nezaupanem izidu vprasa orkestrator); pisanje v terminal vprasa vedno (enojna potrditev naloge ga po prvem »da« ne ponavlja)
       // pisanje vprasa brez pogoja: tudi ce se mapa med zavrnitevZa in tem klicem spremeni (false bi Turbo bral kot »brez vprasanja«);
       // zaveza »zavrni« zavrne zavrnitevZa pred vprasanjem in vrata v klic() ne glede na potrditev

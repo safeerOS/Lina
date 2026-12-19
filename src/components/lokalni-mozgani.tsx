@@ -1,3 +1,4 @@
+import { intervalVidno } from "@/components/vidno-interval.ts";
 /**
  * NALOGA-77 (lastnik 29. 11. 2026): Nastavitve > Mozgani > »Lokalni možgani«. Ocena racunalnika v navadnem jeziku, ena potrditev
  * (velikost prenosa in prostor napisana vnaprej), napredek na istem mestu, meritev, uporaba za klice, odstranitev, stikalo
@@ -61,8 +62,7 @@ export function LokalniMozgani({
   // Med namestitvijo napredek na istem mestu (vsako sekundo).
   useEffect(() => {
     if (!stanje?.vTeku) return;
-    const t = setInterval(() => void osvezi().catch(() => undefined), 1000);
-    return () => clearInterval(t);
+    return intervalVidno(() => void osvezi().catch(() => undefined), 1000); // skrit zavihek ne poizveduje (Grok D I1)
   }, [stanje?.vTeku]);
 
   const izvedi = async (f: () => Promise<void>) => {

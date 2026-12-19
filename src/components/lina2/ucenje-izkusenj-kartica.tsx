@@ -105,13 +105,18 @@ export function UcenjeIzkusenjKartica() {
       ) : (
         <ul className="flex flex-col gap-2">
           {stanje.vescine.map((v) => {
-            const opis = v.vrsta === "veriga" ? vstavi("izVeriga", { tip: v.tip, veriga: (v.veriga ?? []).join(" → ") }) : vstavi("izMozgani", { tip: v.tip, mozgani: v.mozgani ?? "" });
+            const opis =
+              v.vrsta === "veriga"
+                ? vstavi("izVeriga", { tip: v.tip, veriga: (v.veriga ?? []).join(" → ") })
+                : v.vrsta === "opozorilo"
+                  ? vstavi("izSplosno", { opozorilo: opozoriloBesedilo(v.opozorilo) ?? "" })
+                  : vstavi("izMozgani", { tip: v.tip, mozgani: v.mozgani ?? "" });
             return (
             <li key={v.id} className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] p-2.5 text-xs">
               <p className="font-medium">{opis}</p>
               <p className="text-[var(--color-moss)]">
                 {v.izklop ? t2("izIzklopljena") : t2(STANJE[v.stanje] ?? "izPreizkus")} ·{" "}
-                {vstavi("izOdkritje", { a: odst(v.odkritje.uspehov, v.odkritje.n), b: odst(v.odkritje.uspehovPrimerjava, v.odkritje.nPrimerjava) })}
+                {vstavi(v.vrsta === "opozorilo" ? "izSplosnoAB" : "izOdkritje", { a: odst(v.odkritje.uspehov, v.odkritje.n), b: odst(v.odkritje.uspehovPrimerjava, v.odkritje.nPrimerjava) })}
                 {v.ab ? ` · ${vstavi("izAB", { a: odst(v.ab.zUspehov, v.ab.z), b: odst(v.ab.brezUspehov, v.ab.brez) })}` : ""}
               </p>
               {v.vrsta === "veriga" ? (

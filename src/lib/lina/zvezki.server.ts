@@ -431,7 +431,9 @@ const mejaVhoda = (b: Mozgani) => (b.provider === "custom" ? MEJA_VHODA_LASTNI :
 /** Zahteva se zgradi do 95 % meje: izhodni filter ponudnika lahko besedilo podaljsa pred rezom (slepi pregled 91-3, 4.1). */
 const mejaZgradbe = (b: Mozgani) => Math.floor(mejaVhoda(b) * 0.95);
 
-async function poklici(b: Mozgani, system: string, text: string, vsebinaKlica: boolean): Promise<{ ok: true; text: string } | NapakaZvezka> {
+async function poklici(b: Mozgani, system: string, text: string, vsebinaKlica: boolean, root: string): Promise<{ ok: true; text: string } | NapakaZvezka> {
+  // S7: viri zvezka so lastnikovi dokumenti in zapiski klicev; ob zasebnem pravilu ne gredo oblaku
+  if (await (await import("./zasebno-varovala.server.ts")).zasebnoBlokiraOblak(root, b.provider)) return { napaka: "model", sporocilo: await (await import("./zasebno-varovala.server.ts")).razlogZasebno(root, "virov zvezka") };
   // polja izrecno (ne razsiritev zapisa mozganov); brezplacni modeli izkljuceni, ker je v oknu podatek tretjih (naloga 81)
   const r = await callProvider({
     provider: b.provider,
@@ -442,6 +444,7 @@ async function poklici(b: Mozgani, system: string, text: string, vsebinaKlica: b
     naslov: b.naslov,
     system,
     text,
+    natancno: true,
     maxTokens: 1500,
     najvecZnakov: 6000,
     najvecVhoda: mejaVhoda(b),
@@ -482,7 +485,7 @@ export async function vprasajZvezek(token: string | null, zvezekId: unknown, vpr
   let poslani = zadetki;
   while (poslani.length > 1 && zahtevaVprasanja(poslani, q).length > mejaZgradbe(b)) poslani = poslani.slice(0, -1);
   if (zahtevaVprasanja(poslani, q).length > mejaZgradbe(b)) return { napaka: "dolgo" };
-  const r = await poklici(b, navodiloVprasanja(z.ime), zahtevaVprasanja(poslani, q), klic);
+  const r = await poklici(b, navodiloVprasanja(z.ime), zahtevaVprasanja(poslani, q), klic, root);
   if ("napaka" in r) return r;
   const p = preveriOdgovorZvezka(r.text, poslani);
   return p.niVVirih ? { niVVirih: true } : { niVVirih: false, besedilo: p.besedilo, citati: p.citati };
@@ -505,7 +508,7 @@ export async function preoblikujVir(token: string | null, zvezekId: unknown, vir
   // blok odsekov v meji vhoda ponudnika (24 000 ali manj pri lastnem strezniku), z rezervo za glavo zahteve
   const { odseki, delno } = odsekiZaPreoblikovanje(vsi, Math.min(MEJA_ZNAKOV_PREOBLIKOVANJA, mejaZgradbe(b) - 100));
   if (!odseki.length) return { napaka: "dolgo" };
-  const r = await poklici(b, navodiloPreoblikovanja(vrstaO), zahtevaPreoblikovanja(odseki), v.vrsta === "klic");
+  const r = await poklici(b, navodiloPreoblikovanja(vrstaO), zahtevaPreoblikovanja(odseki), v.vrsta === "klic", root);
   if ("napaka" in r) return r;
   const p = preveriOdgovorZvezka(r.text, odseki, { dovoliVprasanja: vrstaO === "vprasanja" });
   const kdaj = (odv.zdaj?.() ?? new Date()).toISOString();

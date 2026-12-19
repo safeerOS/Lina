@@ -11,6 +11,7 @@
  * izbral »Velja tudi za vse podobne« (namizje, seja lastnika) ali ce naprava naloge kanala nosi podpisano dovoljenje za ta predogled.
  * USTVARJANJE toka se vedno vprasa. Predlog iz oznake modela (izvor »lina«) in s telefona je vedno samo predlog.
  */
+import { napakaPredOddajo } from "./napaka-pred-oddajo.ts";
 import { imaPosixDovoljenja } from "./platforma.server.ts";
 import { randomBytes } from "node:crypto";
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
@@ -639,7 +640,8 @@ export async function potrdiPredlogN8n(
     p.potrjeno = zdaj.toISOString();
     // Zacasno oznaci kot zakljucen/v obdelavi, da ponovna potrditev takoj pade
     p.stanje = "napaka";
-    p.razlog = p.vrsta === "ustvari" ? "ustvari" : "zagon";
+    // posta: sesutje po oddaji pusti »izid ni znan«, ne »ni uspelo« (koncni zapis ga prepise)
+    p.razlog = p.vrsta === "ustvari" ? "ustvari" : p.vhod ? "neznan-izid" : "zagon";
     await zapisiPredloge(root, s);
     return { ...p };
   });
@@ -675,6 +677,8 @@ export async function potrdiPredlogN8n(
       if ((tok.posta === "posiljanje") !== Boolean(prevzet.vhod) || (prevzet.vhod && !jePotPosiljanja(tok.webhookPot))) throw new N8nNapaka("oblika");
       if (prevzet.vhod && (prevzet.opis !== `posiljanje|${tok.posodobljen ?? ""}` || !jeLininTokPosiljanja((rTok.data as { data?: unknown })?.data ?? rTok.data))) throw new N8nNapaka("oblika");
       let ok = false;
+      // Linger (15. 12. 2026): posta je bila oddana, odgovora ni - izid ni znan (ne »ni uspelo«, da lastnik ne poslje znova na slepo).
+      let neznano = false;
       if (tok.webhookPot) {
         try {
           const wh = await o.fetchFn(`${o.naslov}/webhook/${tok.webhookPot}`, {
@@ -686,8 +690,10 @@ export async function potrdiPredlogN8n(
             signal: AbortSignal.timeout(prevzet.vhod ? 60_000 : ROK_API_MS),
           });
           ok = wh.ok;
-        } catch {
+          neznano = Boolean(prevzet.vhod) && wh.status >= 500; // napaka prehoda ali vozlisca po SMTP: posta je morda odsla
+        } catch (e) {
           ok = false;
+          neznano = Boolean(prevzet.vhod) && !napakaPredOddajo(e);
         }
       } else {
         // Uradni ukaz n8n CLI v vsebniku (brez lupine, ID preverjen z veljavenIdTokaN8n)
@@ -704,7 +710,11 @@ export async function potrdiPredlogN8n(
         if (zadnja && (typeof zadnja.id === "string" || typeof zadnja.id === "number")) {
           const cId = ocistiBesediloN8n(String(zadnja.id), 64);
           if (cId) izvedbaId = cId;
-          if (zadnja.status === "error") ok = false;
+          // posta: uspesen webhook in izvedba z napako se ne izkljucujeta (zgodnji odgovor toka ali starejsa izvedba) - izid ni znan
+          if (zadnja.status === "error") {
+            if (prevzet.vhod && ok) neznano = true;
+            ok = false;
+          }
         }
       }
 
@@ -713,8 +723,8 @@ export async function potrdiPredlogN8n(
         stanje: ok ? "koncano" : "napaka",
         tokId: tok.id,
         imeToka: tok.ime,
-        izvedbaId,
-        razlog: ok ? null : "zagon",
+        izvedbaId: neznano ? null : izvedbaId,
+        razlog: ok ? null : neznano ? "neznan-izid" : "zagon",
         zakljuceno: o.zdaj().toISOString(),
       };
       koncni.rezultat = hideSecret(oblikujIzidN8n(koncni, o.jezik), skrivnost);

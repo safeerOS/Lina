@@ -20,6 +20,7 @@ describe("windows-preizkusi: rok in viden izpis", () => {
   it("test.mjs: node --test ima privzeti rok 120 s na preizkus", () => {
     const vir = readFileSync(path.join(KOREN, "scripts", "test.mjs"), "utf8");
     assert.match(vir, /--test-timeout=120000/, "test.mjs nima --test-timeout=120000");
+    assert.match(vir, /versions\.node\.split\("\."\)\[0\]\) >= 24 \? \["--test-timeout=120000"\]/, "rok samo na Node 24+ (Node 22 ga uporabi za celo datoteko)");
   });
 
   it("windows.yml: korak Preizkusi pelje izpis skozi tee in ohrani izhodno kodo", () => {
@@ -29,7 +30,9 @@ describe("windows-preizkusi: rok in viden izpis", () => {
     assert.doesNotMatch(vir, /npm test > preizkusi\.log 2>&1/, "stara preusmeritev brez tee je še vedno tu");
   });
 
-  it("izrecni rok preizkusa ima prednost pred privzetim --test-timeout", () => {
+  // Node 22 uporabi --test-timeout za celo datoteko, zato test.mjs tam roka ne doda (glej zgoraj); vedenje velja od Node 24
+  const NODE24 = Number(process.versions.node.split(".")[0]) >= 24;
+  it("izrecni rok preizkusa ima prednost pred privzetim --test-timeout", { skip: NODE24 ? false : "Node < 24: rok velja za celo datoteko; test.mjs ga tam ne doda" }, () => {
     const mapa = mkdtempSync(path.join(tmpdir(), "lina-rok-"));
     const datoteka = path.join(mapa, "a.test.ts");
     writeFileSync(

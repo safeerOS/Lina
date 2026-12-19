@@ -1,3 +1,4 @@
+import { intervalVidno } from "@/components/vidno-interval.ts";
 import { useCallback, useEffect, useState } from "react";
 import { KorakiSlika } from "@/components/koraki-slika.tsx";
 import { t } from "@/lib/lina/besedila.ts";
@@ -55,7 +56,7 @@ export function PotNaslova({
   // Med zagonom ali ko je vklopljeno, stanje osvezujemo (samodejni preklop poti se zgodi v ozadju).
   useEffect(() => {
     if (!s?.vklopljeno) return;
-    const id = setInterval(
+    return intervalVidno(
       () =>
         void stanjePotiFn()
           .then((x) => {
@@ -65,7 +66,6 @@ export function PotNaslova({
           .catch(() => undefined),
       15e3,
     );
-    return () => clearInterval(id);
   }, [s?.vklopljeno, onNaslov]);
   const izvedi = async (delo: () => Promise<StanjePoti>, poUspehu?: (x: StanjePoti) => void) => {
     setZaposlen(true);

@@ -407,6 +407,7 @@ async function zazeni(root: string, oznaka: Oznaka, odv: Odvisnosti): Promise<vo
   const s = g();
   if (s.otrok && ziv(s.otrok)) return;
   const koren = path.join(root, MAPA);
+  await obnoviPrekinjenoZamenjavo(koren);
   const streznik = await realpath(oznaka.streznik);
   const model = await realpath(oznaka.datotekaModela);
   // Varovalo: zaganjamo samo datoteke znotraj Linine mape (oznako bi lahko kdo spremenil na disku).
@@ -584,6 +585,40 @@ export async function pocakajNamestitevLokalnih(): Promise<void> {
   await g().vTeku;
 }
 
+/**
+ * Nova mapa zamenja koncno. Stara gre najprej na stran (v zacasno mapo namestitve, ki jo finally pobrise); ce zamenjava pade,
+ * se stara vrne, da prejsnji izvajalnik ostane.
+ */
+export async function zamenjajMapo(
+  nova: string, koncna: string, staro: string,
+  o: { preimenuj?: (a: string, b: string) => Promise<void> } = {},
+): Promise<void> {
+  const imaStaro = existsSync(koncna);
+  if (imaStaro) await zamenjajDatoteko(koncna, staro);
+  try {
+    await zamenjajDatoteko(nova, koncna, o);
+  } catch (napaka) {
+    if (imaStaro) await zamenjajDatoteko(staro, koncna).catch(() => undefined);
+    throw napaka;
+  }
+}
+
+/**
+ * Sesutje med zamenjavo (pregled 0250): izvajalnik/ manjka, stari pa lezi v namestitev-XXXX/staro. Vrni ga; ostanke nedokoncanih
+ * namestitev pobrisi sele, ko izvajalnik spet obstaja.
+ */
+export async function obnoviPrekinjenoZamenjavo(koren: string): Promise<void> {
+  const ostanki = (await readdir(koren).catch(() => [] as string[])).filter((i) => /^namestitev-[0-9a-f]+$/.test(i)).sort();
+  if (ostanki.length === 0) return;
+  const koncna = path.join(koren, "izvajalnik");
+  if (!existsSync(koncna)) {
+    const s = ostanki.map((i) => path.join(koren, i, "staro")).find((p) => existsSync(p));
+    if (s) await zamenjajDatoteko(s, koncna);
+  }
+  if (!existsSync(koncna)) return; // ni kaj vrniti: ostanke pustimo, namestitev naredi nov izvajalnik
+  for (const i of ostanki) await rm(path.join(koren, i), { recursive: true, force: true });
+}
+
 async function izvediNamestitev(root: string, token: string | null, izbran: unknown, odv: Odvisnosti): Promise<void> {
   const ocena = oceniRacunalnik(await odv.dejstva(root), odv.izvajalnik(kljucPlatforme(odv.platforma, odv.arh), "cpu") !== null);
   const model: ModelLokalni | undefined =
@@ -611,9 +646,7 @@ async function izvediNamestitev(root: string, token: string | null, izbran: unkn
     const { ukaz, args } = ukazRazpakiranja(odv.platforma, arhiv, izhod);
     if (!(await odv.razpakiraj(ukaz, args))) throw new NapakaNamestitve("Razpakiranje izvajalnika ni uspelo.");
     if (!(await najdiStreznik(izhod, odv.platforma))) throw new NapakaNamestitve("V paketu izvajalnika ni strežnika llama-server.");
-    const koncna = path.join(koren, "izvajalnik");
-    await rm(koncna, { recursive: true, force: true });
-    await zamenjajDatoteko(izhod, koncna);
+    await zamenjajMapo(izhod, path.join(koren, "izvajalnik"), path.join(zacasna, "staro"));
   } finally {
     await rm(zacasna, { recursive: true, force: true });
   }

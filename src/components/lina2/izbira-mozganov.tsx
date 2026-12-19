@@ -2,10 +2,11 @@ import { useEffect, useState } from "react";
 import { izbiraMozganovFn, nastaviIzbiroMozganovFn } from "@/lib/lina/functions.ts";
 import { t2, type Beseda2 } from "./besedila.ts";
 import { jezikVmesnika } from "@/lib/lina/besedila.ts";
+import { vrstaMozganov } from "@/lib/lina/delez-lokalnih.ts";
 
 /** NALOGA-100a: »nedelujoc od HH:MM, vzrok« v ljubljanskem casu in jeziku vmesnika. */
 export function opisNedelujocega(n: { od: string; vzrok: string; vzrokEn: string }, jezik = jezikVmesnika()): string {
-  const ura = new Date(n.od).toLocaleTimeString(jezik === "en" ? "en-GB" : "sl-SI", { timeZone: "Europe/Ljubljana", hour: "2-digit", minute: "2-digit" });
+  const ura = new Date(n.od).toLocaleTimeString(jezik === "en" ? "en-GB" : "sl", { timeZone: "Europe/Ljubljana", hour: "2-digit", minute: "2-digit" });
   return `${t2("mozNedelujoc", jezik)} ${ura}, ${jezik === "en" ? n.vzrokEn : n.vzrok}`;
 }
 
@@ -17,10 +18,10 @@ const IME_STOPNJE: Record<(typeof STOPNJE)[number], Beseda2> = { preprosto: "moz
 /** Oznaka pod odgovorom: kateri model je odgovoril in zakaj (stopnja). Podatek je z diska, zato samo znani vrednosti. */
 export function oznakaMozganov(m: unknown): string | null {
   if (!m || typeof m !== "object") return null;
-  const o = m as { model?: unknown; stopnja?: unknown; preklop?: unknown };
+  const o = m as { model?: unknown; stopnja?: unknown; preklop?: unknown; ponudnik?: unknown };
   if (typeof o.model !== "string" || !STOPNJE.includes(o.stopnja as (typeof STOPNJE)[number])) return null;
   const stopnja = t2(IME_STOPNJE[o.stopnja as (typeof STOPNJE)[number]]);
-  return `${t2("mozOdgovoril")} ${o.model.slice(0, 80)} (${stopnja}${o.preklop === true ? `, ${t2("mozPoPreklopu")}` : ""})`;
+  return `${t2("mozOdgovoril")} ${o.model.slice(0, 80)} (${t2(vrstaMozganov(o.ponudnik) === "lokalno" ? "mozLokalno" : "mozSvetovalec")}, ${stopnja}${o.preklop === true ? `, ${t2("mozPoPreklopu")}` : ""})`;
 }
 
 export function IzbiraMozganovStikalo({ razred }: { razred: string }) {
@@ -40,7 +41,7 @@ export function IzbiraMozganovStikalo({ razred }: { razred: string }) {
       zivo = false;
     };
   }, []);
-  async function shrani(data: { samodejno?: boolean; sodelovanje?: boolean; stopnja?: string; prvi?: string; veriga?: string[] }): Promise<boolean> {
+  async function shrani(data: { samodejno?: boolean; sodelovanje?: boolean; zasebnoLokalno?: boolean; klicTajniceVOblak?: boolean; sprejemTwilioObZasebnem?: boolean; vprasajZasebno?: boolean; stopnja?: string; prvi?: string; veriga?: string[] }): Promise<boolean> {
     setNapaka("");
     try {
       setS(await nastaviIzbiroMozganovFn({ data }));
@@ -52,8 +53,14 @@ export function IzbiraMozganovStikalo({ razred }: { razred: string }) {
   }
   if (s === null) return null;
   const ime = (id: string) => s.kandidati.find((k) => k.id === id)?.model ?? id;
+  const delezOdst = s.delezLokalnih?.delez == null ? null : Math.round(s.delezLokalnih.delez * 100);
   return (
     <div className="mt-4">
+      {delezOdst === null ? null : (
+        <p className="text-xs opacity-80" data-delez-lokalnih>
+          {t2("mozDelez")} {delezOdst} % ({s.delezLokalnih.lokalno}/{s.delezLokalnih.skupaj})
+        </p>
+      )}
       <label className={razred}>
         <input type="checkbox" checked={s.samodejno} onChange={(e) => void shrani({ samodejno: e.target.checked })} />
         {t2("mozNaslov")}
@@ -63,6 +70,39 @@ export function IzbiraMozganovStikalo({ razred }: { razred: string }) {
         <input type="checkbox" checked={Boolean((s as { sodelovanje?: boolean }).sodelovanje)} onChange={(e) => void shrani({ sodelovanje: e.target.checked })} />
         {jezikVmesnika() === "en" ? "Allow multi-model collaboration (local + external APIs)" : "Dovoli sodelovanje modelov (lokalni + zunanji API ponudniki)"}
       </label>
+      {/* S7 (lastnik 14. 12. 2026): pravilo, izjema za klic v oblak z opozorilom, Twilio kot operater (vidno, ne tiho) */}
+      {/* S7 (lastnik 14. 12. 2026): nikoli = pravilo (blokira, ne vprasa); vprasaj = enkrat na nalogo s predogledom; samodejno */}
+      <fieldset role="radiogroup" className="mt-2" aria-describedby="moz-nacin-opis">
+        <legend className="text-sm">{t2("mozNacin")}</legend>
+        <label className={razred}>
+          <input type="radio" name="moz-zasebno-nacin" checked={s.zasebnoLokalno} aria-describedby="moz-zasebno-opis" onChange={() => void shrani({ zasebnoLokalno: true, vprasajZasebno: false })} data-zasebno-lokalno data-zasebno-nikoli />
+          {t2("mozNikoli")}
+        </label>
+        <p id="moz-zasebno-opis" className="mt-1 ml-6 text-xs text-[var(--color-moss)]">{t2("mozZasebnoOpis")}</p>
+        <label className={razred}>
+          <input type="radio" name="moz-zasebno-nacin" checked={!s.zasebnoLokalno && s.vprasajZasebno} onChange={() => void shrani({ zasebnoLokalno: false, vprasajZasebno: true })} data-zasebno-vprasaj />
+          {t2("mozVprasaj")}
+        </label>
+        <label className={razred}>
+          <input type="radio" name="moz-zasebno-nacin" checked={!s.zasebnoLokalno && !s.vprasajZasebno} onChange={() => void shrani({ zasebnoLokalno: false, vprasajZasebno: false })} data-zasebno-samodejno />
+          {t2("mozSamodejno")}
+        </label>
+        <p id="moz-nacin-opis" className="mt-1 text-xs text-[var(--color-moss)]">{t2("mozNacinOpis")}</p>
+      </fieldset>
+      {s.zasebnoLokalno ? (
+        <div className="mt-2 ml-6">
+          <label className={razred}>
+            <input type="checkbox" checked={s.klicTajniceVOblak} aria-describedby="moz-klic-opozorilo" onChange={(e) => void shrani({ klicTajniceVOblak: e.target.checked })} data-klic-v-oblak />
+            {t2("mozKlicVOblak")}
+          </label>
+          <p id="moz-klic-opozorilo" role="note" className="mt-1 text-xs font-semibold">{t2("mozKlicVOblakOpozorilo")}</p>
+          <label className={`${razred} mt-2`}>
+            <input type="checkbox" checked={s.sprejemTwilioObZasebnem} aria-describedby="moz-twilio-opis" onChange={(e) => void shrani({ sprejemTwilioObZasebnem: e.target.checked })} data-sprejem-twilio />
+            {t2("mozTwilio")}
+          </label>
+          <p id="moz-twilio-opis" className="mt-1 text-xs text-[var(--color-moss)]">{t2("mozTwilioOpis")}</p>
+        </div>
+      ) : null}
       {s.rocni ? <p className="mt-1 text-xs text-[var(--color-moss)]">{t2("mozRocni")}</p> : null}
       {s.samodejno && !s.rocni && s.kandidati.length > 1 ? (
         <div className="mt-2 grid gap-2 sm:grid-cols-3">

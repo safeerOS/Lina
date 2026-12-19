@@ -37,6 +37,14 @@ describe("potrditev listine v pogovoru", () => {
     });
   });
 
+  it("brez nastavljenega gesla pove, kaj narediti, ne gole kode »geslo«", async () => {
+    await zMapo(async (root) => {
+      await zapomniListino(root, Z);
+      const r = await obdelajListinoVPogovoru(root, "ne", CAS, async () => { throw new Error("geslo"); }, { zdaj: ZDAJ });
+      assert.match(r ?? "", /geslo lastnika ni nastavljeno \(Nastavitve, razdelek »Nastavitev gesla lastnika«\).*gumb/);
+    });
+  });
+
   it("vmes drugo Linino sporočilo (drug predlog) ali potekel rok: »da« ne potrdi listine", async () => {
     for (const [lina, zdaj] of [["2026-12-09T10:05:00.000Z", ZDAJ], [CAS, Date.parse(CAS) + ROK_LISTINE_V_POGOVORU_MS + 1]] as const) {
       await zMapo(async (root, ukazi) => {
@@ -71,7 +79,7 @@ describe("narejeno = preizkusi s kodo 0 IN sprememba na disku", () => {
 });
 
 describe("pogovor od konca do konca: naloga v obstoječi mapi, »da« v pogovoru", () => {
-  it("Lina ponudi listino z vabilom, »da« začne eno nalogo z odobrenim načrtom; po drugem sporočilu »da« nič ne začne", async () => {
+  it("mapa v lastnikovem ukazu: naloga se začne brez »da« z odobrenim načrtom", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "lina-listina-e2e-"));
     const praviFetch = globalThis.fetch;
     const staroOkolje = process.env.LINA_DATA;
@@ -91,20 +99,53 @@ describe("pogovor od konca do konca: naloga v obstoječi mapi, »da« v pogovoru
         if (u.hostname !== "generativelanguage.googleapis.com") throw new Error(`nepricakovan naslov ${u.hostname}`);
         return Response.json({ candidates: [{ content: { parts: [{ text: "V redu." }] }, finishReason: "STOP" }] });
       }) as typeof fetch;
-      const ponudba = await asistentPogovor("Popravi napako v skripti ~/projekti/orodje/zazeni.py", token, dir);
-      assert.match(ponudba.zgodovina.at(-1)?.besedilo ?? "", /Pripravila sem projekt[\s\S]*odgovorite »da«/);
-      assert.equal(zapisan(dir), true);
-      assert.equal((await orkestrator(dir).seznam()).length, 0, "pred »da« nič ne teče");
-      await asistentPogovor("da", token, dir);
+      // A5: mapa je v lastnikovem ukazu (cela pot) = njegova potrditev: naloga se zacne brez »da«
+      const izid = await asistentPogovor("Popravi napako v skripti ~/projekti/orodje/zazeni.py", token, dir);
+      assert.doesNotMatch(izid.zgodovina.at(-1)?.besedilo ?? "", /odgovorite »da«/);
       const naloge = await orkestrator(dir).seznam();
-      assert.equal(naloge.length, 1);
+      assert.equal(naloge.length, 1, "brez »da«");
       assert.deepEqual([naloge[0]!.odobrenNacrt, naloge[0]!.odobrenaNaloga], [true, true]);
       await orkestrator(dir).ustavi(naloge[0]!.id).catch(() => undefined);
+    } finally {
+      globalThis.fetch = praviFetch;
+      process.env.HOME = staroDom;
+      if (staroOkolje === undefined) delete process.env.LINA_DATA;
+      else process.env.LINA_DATA = staroOkolje;
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    }
+  });
+});
 
-      await asistentPogovor("Popravi napako v skripti ~/projekti/orodje/drugo.py", token, dir);
-      await asistentPogovor("Kako si?", token, dir).catch(() => undefined);
-      await asistentPogovor("da", token, dir).catch(() => undefined);
-      assert.equal((await orkestrator(dir).seznam()).length, 1, "»da« po drugem sporočilu ne potrdi stare listine");
+describe("A5: »da« deluje tudi, ko listino ponudi oznaka modela (ne le neposreden ukaz)", () => {
+  it("model sproži nalogo z oznako v obstoječi mapi: listina čaka, »da« jo potrdi", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "lina-listina-a5-"));
+    const praviFetch = globalThis.fetch;
+    const staroOkolje = process.env.LINA_DATA;
+    const staroDom = process.env.HOME;
+    process.env.HOME = dir;
+    try {
+      const { setupOwner } = await import("./auth.server.ts");
+      const { asistentPogovor } = await import("./asistent-pogovor.server.ts");
+      const { orkestrator } = await import("./orkestrator.server.ts");
+      const token = await setupOwner("geslo-listina-1234", dir);
+      process.env.LINA_DATA = dir;
+      const { saveBrain } = await import("./keys.server.ts");
+      await saveBrain({ provider: "gemini", model: "gemini-3.5-flash-lite", key: "AIzaIzmisljenKljucGemini0001" }, token, dir);
+      let klicev = 0;
+      globalThis.fetch = (async (url: string | URL | Request) => {
+        const u = new URL(String(url instanceof Request ? url.url : url));
+        if (u.hostname !== "generativelanguage.googleapis.com") throw new Error(`nepricakovan naslov ${u.hostname}`);
+        const besedilo = klicev++ === 0 ? "Lotim se tega. [[orkestrator: Popravi napako v skripti ~/projekti/orodje/zazeni.py:\n1. Preberi skripto zazeni.py\n2. Popravi napako v njej in preveri]]" : "V redu.";
+        return Response.json({ candidates: [{ content: { parts: [{ text: besedilo }] }, finishReason: "STOP" }] });
+      }) as typeof fetch;
+      const ponudba = await asistentPogovor("Ali lahko pogledaš, kaj je narobe s skripto zazeni.py v mapi orodje?", token, dir);
+      assert.match(ponudba.zgodovina.at(-1)?.besedilo ?? "", /odgovorite »da«/, "vabilo je tudi na poti z oznako");
+      assert.match(ponudba.zgodovina.at(-1)?.besedilo ?? "", /Načrt:\n1\. Preberi skripto[\s\S]*\n2\. Popravi napako/, "nacrt je viden v pogovoru, ker ga »da« potrdi");
+      assert.equal(zapisan(dir), true, "listina je vezana na Linino sporočilo");
+      assert.equal((await orkestrator(dir).seznam()).length, 0);
+      await asistentPogovor("da", token, dir);
+      assert.equal((await orkestrator(dir).seznam()).length, 1);
+      for (const n of await orkestrator(dir).seznam()) await orkestrator(dir).ustavi(n.id).catch(() => undefined);
     } finally {
       globalThis.fetch = praviFetch;
       process.env.HOME = staroDom;

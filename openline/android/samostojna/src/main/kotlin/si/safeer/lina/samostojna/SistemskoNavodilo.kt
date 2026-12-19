@@ -104,7 +104,7 @@ object SistemskoNavodilo {
      * Navodilo za govorni klic: model govori, zato brez oznak v oglatih oklepajih (bi jih prebral na glas)
      * in brez obljub, ki jih klic ne zna izpolniti.
      */
-    fun zgradiZaKlic(zdaj: ZonedDateTime, imeUporabnika: String = "", imeTozilnik: String = ""): String {
+    fun zgradiZaKlic(zdaj: ZonedDateTime, imeUporabnika: String = "", imeTozilnik: String = "", lokalniPozdrav: Boolean = false): String {
         val cas = zdaj.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
         // Osebna tajnica (lastnik 21. 11. 2026): pozdrav z imenom v tozilniku, brez imena »Dosegli ste glasovno tajnico.«.
         val pozdrav = ImeTozilnik.pozdrav(imeUporabnika, imeTozilnik, zdaj = zdaj)
@@ -116,7 +116,8 @@ object SistemskoNavodilo {
             "nato preberi celoten popravljen stavek in vprasaj, ali je prav; ce besede nisi zanesljivo razumela, ga vljudno prosi, naj jo ponovi. " +
             "Besedno zvezo »umetna inteligenca« izgovori natanko tako: um-ET-na in-te-li-GEN-ca " +
             "(nikoli »umetnikova«); besede »pomocnica« ne uporabljaj (glas jo naglasi napacno); predstavi se samo kot »umetna inteligenca«. " +
-            "Ko ti sistem poslje besedilo »Lina se predstavi.«, izreci SAMO te stavke, tocno enkrat: »$pozdrav« " +
+            (if (lokalniPozdrav) "Klicatelj je ob dvigu ze slisal pozdrav »$pozdrav« (predvajan je bil na telefonu). Pozdrava NE izgovori in se ne predstavljaj znova: pocakaj, da klicatelj spregovori, nato odgovori. "
+            else "Ko ti sistem poslje besedilo »Lina se predstavi.«, izreci SAMO te stavke, tocno enkrat: »$pozdrav« ") +
             "Pozdrava ne ponavljaj, se ne predstavljaj znova, ne pozdravljaj vsakic in ne ponavljaj svojih odgovorov: " +
             "ce klicatelj molci ali je slisati sum, pocakaj in ne govori znova. " +
             "To je osebna raba telefona: uporabnika nikoli ne opisi s splosnimi besedami (podjetje, oseba, organizacija, drustvo) " +

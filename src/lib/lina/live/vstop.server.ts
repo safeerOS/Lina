@@ -87,6 +87,8 @@ export function sonioxZaKoren(
       try {
         const pravila = await loadPravila(root);
         if (pravila.sonioxVklop !== true) return null;
+        // S7 (a): ob zasebnem pravilu govor klicatelja ne gre v Soniox (izjema samo klicTajniceVOblak)
+        if (await (await import("../zasebno-varovala.server.ts")).zasebnoBlokiraKlic(root, "soniox")) return null;
         // NALOGA-77: »Samo moje naprave« - govor klicatelja ne gre v Soniox
         if (await (await import("../moje-naprave.server.ts")).samoMojeNaprave(root)) return null;
         const kljuc = await preberiSonioxKljuc(root);
@@ -127,6 +129,7 @@ export function pravaOdvisnost(root: string, zasedenost: ZasedenostLive, dnevnik
     nalozi: async () => {
       const [line, pravila, brain] = await Promise.all([loadLine(root), loadPravila(root), activeBrain(root)]);
       if (brain?.provider !== "vertex" || !brain.project) throw new Error("Live potrebuje prijavo Google Cloud (Vertex).");
+      if (await (await import("../zasebno-varovala.server.ts")).zasebnoBlokiraKlic(root, "vertex")) throw new Error("Zasebno pravilo je vklopljeno: klica ne pošiljam v Live (oblak).");
       const pozdrav = uvodKlica(pravila, line.catalog.company.name);
       const sistemsko = sistemskoNavodilo({ podjetje: line.catalog.company.name, katalog: line.catalog, pozdrav, stroke: await odsekStrokKlic(root) });
       const ciscenjeZvoka = await ciscenjeKlicevVklopljeno(root);

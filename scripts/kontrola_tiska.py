@@ -444,9 +444,12 @@ def nastavitve_iz_json(besedilo):
     try:
         ppm = float(n["px_na_mm"])
         x0, y0, x1, y1 = (float(v) for v in n["obmocje_mm"])
-        assert 1.0 <= ppm <= 10.0 and x1 > x0 and y1 > y0 and float(n["pricakovano"]["sirina_mm"]) > 0
-        assert n["oznake"] and all(len(v) == 3 and float(v[2]) > 0 for v in n["oznake"].values())
-    except (AssertionError, KeyError, TypeError, ValueError):
+        # brez assert: pod python -O bi meje izginile (Suricode/Bandit B101)
+        if not (1.0 <= ppm <= 10.0 and x1 > x0 and y1 > y0 and float(n["pricakovano"]["sirina_mm"]) > 0):
+            raise ValueError("meje")
+        if not (n["oznake"] and all(len(v) == 3 and float(v[2]) > 0 for v in n["oznake"].values())):
+            raise ValueError("oznake")
+    except (KeyError, TypeError, ValueError, AttributeError):
         raise NapakaVhoda("nastavitve-neveljavne", "nastavitve so zunaj dovoljenih meja")
     return n
 

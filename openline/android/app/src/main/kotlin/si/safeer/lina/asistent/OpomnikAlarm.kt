@@ -13,6 +13,7 @@ import si.safeer.lina.DialerActivity
 import si.safeer.lina.R
 import si.safeer.lina.samostojna.CakajociOpomnik
 import si.safeer.lina.samostojna.OpomnikZapis
+import si.safeer.lina.samostojna.mika.OpomnikPostopek
 
 /**
  * Opomniki ob dolocenem casu (2j, 22. 11. 2026). Alarm sprozi sprejemnik, ki pokaze obvestilo.
@@ -72,11 +73,15 @@ object OpomnikAlarm {
         for (o in vsi) vklopi(context, if (o.casMs < zdaj) o.copy(casMs = zdaj + 5_000L) else o)
     }
 
-    fun pokaziObvestilo(context: Context, id: String, besedilo: String) {
-        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+    /** Vrne true, ce je obvestilo poslano; false, ce so obvestila blokirana (opomnik tedaj ostane, glej OpomnikPostopek). */
+    fun pokaziObvestilo(context: Context, id: String, besedilo: String): Boolean {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return false
+        if (OpomnikPostopek.poSprozitvi(manager.areNotificationsEnabled()) == OpomnikPostopek.Po.POSKUSI_ZNOVA) return false
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL, context.getString(R.string.reminder_channel), NotificationManager.IMPORTANCE_HIGH),
         )
+        // ECC pregled: kanal, ki ga je uporabnik utisal (IMPORTANCE_NONE), obvestila tiho zavrze, ceprav so obvestila vklopljena
+        if (manager.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) return false
         val odpri = PendingIntent.getActivity(
             context, id.hashCode(),
             Intent(context, DialerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -94,6 +99,15 @@ object OpomnikAlarm {
                 .setContentIntent(odpri)
                 .build(),
         )
+        return true
+    }
+
+    /** Obvestila blokirana: opomnik ostane shranjen in se poskusi znova cez 15 minut (po prisilni ustavitvi ga znovaVklopiVse vrne). */
+    fun odlozi(context: Context, id: String) {
+        val o = OpomnikZapis.razclenjeniVsi(prefs(context).getStringSet(KLJUC, emptySet()) ?: emptySet()).firstOrNull { it.id == id } ?: return
+        // ECC pregled: brez meje bi se alarm budil v nedogled; po 24 h od prvotnega casa se opomnik opusti
+        if (System.currentTimeMillis() - o.casMs > 24 * 3_600_000L) { odstrani(context, id); return }
+        vklopi(context, o.copy(casMs = System.currentTimeMillis() + 15 * 60_000L))
     }
 }
 
@@ -104,8 +118,7 @@ class OpomnikPrejemnik : BroadcastReceiver() {
             OpomnikAlarm.ACTION_SPROZI -> {
                 val id = intent.getStringExtra(OpomnikAlarm.EXTRA_ID) ?: return
                 val besedilo = intent.getStringExtra(OpomnikAlarm.EXTRA_BESEDILO) ?: return
-                OpomnikAlarm.pokaziObvestilo(app, id, besedilo)
-                OpomnikAlarm.odstrani(app, id)
+                if (OpomnikAlarm.pokaziObvestilo(app, id, besedilo)) OpomnikAlarm.odstrani(app, id) else OpomnikAlarm.odlozi(app, id)
             }
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> OpomnikAlarm.znovaVklopiVse(app)
         }

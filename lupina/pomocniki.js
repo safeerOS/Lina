@@ -1,5 +1,6 @@
 const fs = require("fs");
 const net = require("net");
+const http = require("http");
 // Pomocniki lupine (Linux in Windows), loceni od Electrona, da jih preizkus pozene z lazno platformo (src/lib/lina/lupina-windows.test.ts).
 // Lupina ne more uvoziti src/lib/lina/platforma.server.ts (TypeScript v svezenju streznika), zato je ta datoteka edina izjema
 // zaklepa platforma-ena.test.ts; vejitve po platformi v lupini so samo tu.
@@ -141,6 +142,118 @@ function prisilniKonec(otrok, platforma, zazeni = execFile, dnevnik = (v) => con
   }
 }
 
+/**
+ * Caka, da streznik na vratih odgovori. ECC 0.2.45 R1: ce otrok medtem umre (ziv() je false), zavrne takoj - sicer je ponovni zagon
+ * 30 s drzal ponovniZagonTece in pogoltnil naslednji poskus (streznik je ostal mrtev brez obvestila).
+ */
+function pocakajStreznik(vrata, rok = 30000, ziv = () => true) {
+  const zacetek = Date.now();
+  return new Promise((resolve, reject) => {
+    const ponovi = () => {
+      if (!ziv()) return reject(new Error("streznik se je koncal med zagonom"));
+      if (Date.now() - zacetek > rok) return reject(new Error("streznik se ni zagnal"));
+      setTimeout(poskus, 150);
+    };
+    const poskus = () => {
+      const z = http.get({ host: "127.0.0.1", port: vrata, path: "/", timeout: 1000 }, (odg) => { odg.resume(); resolve(); });
+      z.on("error", ponovi);
+      z.on("timeout", () => { z.destroy(); });
+    };
+    poskus();
+  });
+}
+
+/**
+ * 0.2.44 Z3: sesutje streznika ne sme zapreti cele Line (telefon, Global Link in SIP so odvisni od lupine). Do NAJVEC sesutij v oknu
+ * deset minut se streznik zazene znova z narascajocim zamikom; potem lastnik dobi obvestilo, lupina ostane v pladnju.
+ */
+function odlocitevPonovnegaZagona(sesutja, zdaj, najvec = 3, okno = 10 * 60_000) {
+  const zadnja = sesutja.filter((t) => zdaj - t <= okno);
+  if (zadnja.length > najvec) return { ponovi: false, zamikMs: 0 };
+  return { ponovi: true, zamikMs: [2000, 5000, 15000][Math.min(zadnja.length, 3) - 1] ?? 15000 };
+}
+
+/** Skrivnosti iz vrstice stderr strezniku: Bearer/Basic zetoni, sk-/ghp_/xox kljuci, dolgi hex nizi in base64 podobni nizi. */
+const NAJDALJSA_VRSTICA = 8192;
+/** Odreze zadnjo nedokoncano besedo (kos kljuca na meji reza); linearno - regex /\S*$/ je na dolgem nizu brez presledkov kvadraten. */
+function brezZadnjeBesede(s) {
+  let i = s.length;
+  while (i > 0 && !/\s/.test(s[i - 1])) i--;
+  return s.slice(0, i);
+}
+const IMENA_SKRIVNOSTI = "password|passwd|geslo|passphrase|pwd|\\bpw|secret|token|zeton|api[_-]?key|apikey|[_-]key|\\bkey|\\bcookie|\\bauthorization|\\bauth|credentials?|sess(?:ion)?[_-]?id|[_-]pass\\b";
+const LOCILO = "([\"']?\\s*(?:[=:]|%3[dD])\\s*)";
+function zakrijVrstico(v) {
+  let s = String(v);
+  // ECC 0.2.45 R2: dolzina omejena (regexi so na izdelani vrstici kvadratni); zadnja nedokoncana beseda pade, da ne ostane kos kljuca
+  if (s.length > NAJDALJSA_VRSTICA) s = `${brezZadnjeBesede(s.slice(0, NAJDALJSA_VRSTICA))} [odrezano ${s.length - NAJDALJSA_VRSTICA} znakov]`;
+  return s
+    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, "$1 [skrito]")
+    .replace(/\b(sk|pk|rk)-[A-Za-z0-9_-]{16,}/g, "[skrito]")
+    .replace(/\b(ghp|gho|ghs|github_pat|xox[abprs])[_-][A-Za-z0-9_-]{16,}/g, "[skrito]")
+    // vse sheme (Negotiate, AWS4 ...) in vsi piskotki: do konca vrstice
+    .replace(/\bAuthorization\s*:.*$/gim, "Authorization: [skrito]")
+    .replace(/\b((?:Set-)?Cookie)\s*:.*$/gim, "$1: [skrito]")
+    .replace(/\bAIza[0-9A-Za-z_-]{35}\b/g, "[skrito]")
+    // geslo v URL do zadnjega @ v delu z gostiteljem (geslo lahko vsebuje @, / ali #), ne cez poizvedbo; brez meje kvantifikatorja (Grok #1), vrstica je ze omejena na NAJDALJSA_VRSTICA (R2)
+    .replace(/:\/\/[^/\s:@]+:[^\s?]*@/g, "://[skrito]@")
+    // R7: vrednost v narekovajih do zakljucnega narekovaja (tudi s presledkom)
+    .replace(new RegExp(`(${IMENA_SKRIVNOSTI})${LOCILO}(["'])[^"'\\n]*\\3`, "gi"), "$1$2$3[skrito]$3")
+    // nezakljucen narekovaj (odrezana vrstica): zakrij do konca vrstice, ne samo prve besede (pregled delte b9acd1d3)
+    .replace(new RegExp(`(${IMENA_SKRIVNOSTI})${LOCILO}(["'])(?!\\[skrito\\])[^"'\\n]*$`, "i"), "$1$2$3[skrito]")
+    // imena s predpono (access_token, DB_PASSWORD, client_secret, accessToken); gola beseda »pass« samo z =
+    // kljucna beseda brez predpone (ime ostane vidno, vrednost ne): predpona v regexu je pri »a-a-a-…« vracala kvadratno
+    .replace(new RegExp(`(${IMENA_SKRIVNOSTI})${LOCILO}(["']?)(?!\\[skrito\\])[^\\s"',;&]+`, "gi"), "$1$2$3[skrito]")
+    .replace(/\b(pass)(\s*=\s*)[^\s"',;&]+/gi, "$1$2[skrito]")
+    .replace(/\b[0-9a-fA-F]{32,}\b/g, "[skrito]")
+    .replace(/\b[A-Za-z0-9+/_-]{40,}={0,2}(?![A-Za-z0-9])/g, "[skrito]");
+}
+
+/** Dnevnik napak strezniku (stderr): <mapa>/streznik-napake.log, 0600, ob prekoracitvi najvecB se preimenuje v .log.1 (ena rezerva). */
+function dnevnikStreznika(mapa, najvecB = 512 * 1024) {
+  const pot = path.join(mapa, "streznik-napake.log");
+  let velikost = 0;
+  try { velikost = fs.statSync(pot).size; } catch { /* ni datoteke */ }
+  // slepi pregled: zakrivanje po vrsticah, ne po kosih; nedokoncana vrstica caka do novega reda (ali izpraznitve / prevelikosti)
+  let ostanek = "";
+  // ECC 0.2.45 R3: po rezu predolge vrstice se njen preostanek do novega reda zavrze (skrivnost na meji ne uide nezakrita)
+  let rezem = false;
+  function zapisi(besedilo) {
+    if (!besedilo) return;
+    try {
+      if (velikost + Buffer.byteLength(besedilo) > najvecB) {
+        fs.renameSync(pot, `${pot}.1`);
+        velikost = 0;
+      }
+    } catch { /* ni kaj vrteti */ }
+    try {
+      fs.appendFileSync(pot, besedilo, { mode: 0o600 });
+      velikost += Buffer.byteLength(besedilo);
+    } catch { /* dnevnik ni pogoj za delovanje */ }
+  }
+  return {
+    pisi(kos) {
+      const vrstice = (ostanek + String(kos)).split("\n");
+      ostanek = vrstice.pop() ?? "";
+      if (rezem) {
+        if (vrstice.length) { vrstice.shift(); rezem = false; } else ostanek = "";
+      }
+      zapisi(vrstice.map((v) => zakrijVrstico(v) + "\n").join(""));
+      if (ostanek.length > 4096) { zapisi(zakrijVrstico(brezZadnjeBesede(ostanek.slice(0, 4096))) + " [vrstica odrezana]\n"); ostanek = ""; rezem = true; }
+    },
+    // ob zaprtju cevi: nedokoncana vrstica se zapise, rep odrezane vrstice (rezem) pa zavrze (Grok #2)
+    izprazni() {
+      if (ostanek && !rezem) zapisi(zakrijVrstico(ostanek) + "\n");
+      ostanek = "";
+      rezem = false;
+    },
+    /** Vrstica lupine (ne otroka): mimo ostanka in reza, da ne pojé repa odrezane vrstice in ne izgine sama (Grok #2). */
+    lupina(besedilo) {
+      zapisi(zakrijVrstico(String(besedilo).replace(/\n$/, "")) + "\n");
+    },
+  };
+}
+
 /** Najkrajsi zeton za --koncaj (lupina ustvari 24 bajtov = 48 znakov hex). */
 const NAJKRAJSI_ZETON_KONCAJ = 32;
 
@@ -260,4 +373,36 @@ async function stalnaVrata(mapa) {
   return vrata;
 }
 
-module.exports = { prostaVrata, stalnaVrata, APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO };
+// 0.2.46 narek v tuje polje: kam in kako prilepiti. Nikoli Enter (nova vrstica postane presledek), nikoli v upravljalnik gesel.
+// Razred okna pozna samo X11 (xdotool); brez razreda (Wayland, napaka) se ne lepi (Grok 3).
+// shortcut: polje gesla v brskalniku ni zaznano (AT-SPI bi ga), dokler lastnik ne odloci.
+const ZAVRNJENA_OKNA = /keepass|bitwarden|1password|seahorse|pinentry|polkit|gnome-keyring|kwallet|lastpass|enpass|proton.?pass/i;
+const TERMINALI = /terminal|konsole|kitty|alacritty|xterm|urxvt|tilix|terminator|wezterm|^foot$|ghostty|yakuake|guake|^kgx$|ptyxis|^org\.gnome\.console$|warp\.warp$|^st(-|$)|terminology|^hyper$|^tabby$|cool-retro-term|rxvt|sakura|tilda|blackbox/i;
+function odlocitevLepljenja({ razredOkna, wayland, besedilo, ohraniVrstice = false }) {
+  const razred = String(razredOkna ?? "");
+  if (!razred) return { zavrni: "Okna ni mogoče preveriti; narek ne prilepi (na Waylandu še ne deluje)." };
+  if (ZAVRNJENA_OKNA.test(razred)) return { zavrni: "Narek ne piše v upravljalnik gesel." };
+  if (TERMINALI.test(razred)) return { zavrni: "Narek ne piše v terminal (Ctrl+V tam ne prilepi, vrstica bi se izvedla)." };
+  // potrjen predlog (alineje) obdrzi vrstice; navaden narek nikoli (terminal bi vrstico izvedel)
+  const b = (ohraniVrstice ? String(besedilo ?? "").replace(/\r\n?/g, "\n") : String(besedilo ?? "").replace(/[\r\n]+/g, " ")).trim();
+  if (!b) return { zavrni: "Nisem slišala govora." };
+  return wayland
+    ? { besedilo: b, ukaz: "wtype", argumenti: ["-M", "ctrl", "v", "-m", "ctrl"] }
+    : { besedilo: b, ukaz: "xdotool", argumenti: ["key", "--clearmodifiers", "ctrl+v"] };
+}
+
+// 0.2.46 ukaz nad oznacenim: samo cel kratek izrek (»krajše«, »Lina, v alineje«), ne beseda sredi nareka
+const UKAZI_OZNACENEGA = [
+  [/^(skrajšaj|krajše)$/, "krajse"],
+  [/^(v alineje|alineje)$/, "alineje"],
+  [/^popravi( slovnico)?$/, "popravi"],
+  [/^(bolj )?vljudno$/, "vljudno"],
+  [/^prevedi v angleščino$/, "anglesko"],
+];
+function prepoznajUkazOznacenega(s) {
+  const c = String(s ?? "").toLocaleLowerCase("sl").replace(/[.!?]+$/u, "").replace(/^lina[,]?\s+/u, "").trim();
+  for (const [vzorec, ukaz] of UKAZI_OZNACENEGA) if (vzorec.test(c)) return ukaz;
+  return null;
+}
+
+module.exports = { prepoznajUkazOznacenega, odlocitevLepljenja, pocakajStreznik, odlocitevPonovnegaZagona, zakrijVrstico, dnevnikStreznika, prostaVrata, stalnaVrata, APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO };

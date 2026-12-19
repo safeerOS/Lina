@@ -545,6 +545,21 @@ describe("orkestrator: pregled svetovalca (nikoli neskoncno, zombi, stikalo, las
     assert.equal(s.faza, "koncano");
   });
 
+  it("B2: Ustavi ustavi takoj, tudi ce orodje signala ne upošteva (ne caka na rok orodja)", async () => {
+    const root = await mapa();
+    const neposlusno = { ...orodje("neposlusno", "branje", () => new Promise<IzidOrodja>((r) => setTimeout(() => r({ ok: true, rezultat: "prepozno" }), 4000))), rokMs: 60_000 };
+    const m = scenarij([odg([klic("neposlusno")]), odg([], "Koncano.")]);
+    const o = ustvariOrkestrator(root, { ...brez, klicModela: m.f, orodja: [neposlusno] });
+    const n = await o.nova({ cilj: "x" });
+    const tece = o.teci(n.id).catch(() => undefined);
+    await new Promise((r) => setTimeout(r, 150));
+    const t0 = Date.now();
+    await o.ustavi(n.id);
+    const trajanje = Date.now() - t0;
+    assert.ok(trajanje < 2000, `ustavitev je trajala ${trajanje} ms`);
+    await tece;
+  });
+
   it("izkusnje orkestratorja ne pridejo v priklic znanja za pogovor", async () => {
     const root = await mapa();
     const u = ucenjeSamoucenje(root);
@@ -555,4 +570,28 @@ describe("orkestrator: pregled svetovalca (nikoli neskoncno, zombi, stikalo, las
   });
 });
 
+describe("Pregled 0250 N20: izkusnje iste teme v vrsti", () => {
+  it("dve socasni nalogi iste teme (dva vmesnika) obdrzita obe izkusnji", async () => {
+    const root = await mapa();
+    const izid = (naloga: string, cas: string) => ({ tip: "kontrola-tiska", izid: "uspeh" as const, delovalo: ["beri"], ni: [], razlog: "dosezeno", koraki: 1, naloga, cas });
+    await Promise.all([
+      ucenjeSamoucenje(root).poNalogi(izid("o-0123456789abcdef", "2026-11-25T14:00:00.000Z")),
+      ucenjeSamoucenje(root).poNalogi(izid("o-fedcba9876543210", "2026-11-25T15:00:00.000Z")),
+    ]);
+    const vidno = JSON.stringify(await ucenjeSamoucenje(root).predKorakom({ tip: "kontrola-tiska", cilj: "", korak: 0 }));
+    assert.match(vidno, /o-0123456789abcdef/);
+    assert.match(vidno, /o-fedcba9876543210/);
+  });
+});
+
 export type { StanjeNaloge };
+
+describe("B11: ustvarjanje nalog je atomarno", () => {
+  it("dve vzporedni nova() za isti projekt: ena uspe, druga dobi »faza«", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-b11-"));
+    const o = ustvariOrkestrator(root, { oceni: null, ucenje: null, imaGeslo: async () => true, sprostiKernel: async () => false, razlogKonca: async () => null, prostoMb: async () => 100_000, orodja: [], klicModela: async () => ({ ok: true as const, besedilo: "x", klici: [], usage: { vhod: 1, izhod: 1, predpomnjeni: 0 }, razlogKonca: "konec" as const }) });
+    const projekt = "p-0123456789abcdef";
+    const r = await Promise.allSettled([o.nova({ cilj: "Prva naloga projekta", projekt }), o.nova({ cilj: "Druga naloga projekta", projekt })]);
+    assert.equal(r.filter((x) => x.status === "fulfilled").length, 1, JSON.stringify(r.map((x) => x.status)));
+  });
+});

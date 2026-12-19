@@ -201,3 +201,17 @@ test("rok hrambe: posnetek po roku izbrisan (zapisek ostane), zapisek podjetja p
   assert.equal(izid.klicev, 1);
   assert.ok(vrstice.every((v) => !/[A-D]/.test(v)), "v dnevniku ni imena ali vsebine");
 });
+
+test("S7 (lastnik 14. 12. 2026): ob zasebnem pravilu Lina pri Twiliu ne snema (Twilio je samo operater); izjema klicTajniceVOblak", async () => {
+  const { writeFile } = await import("node:fs/promises");
+  const dir = await mkdtemp(path.join(tmpdir(), "lina-snem-"));
+  await writeFile(path.join(dir, "izbira-mozganov.json"), JSON.stringify({ samodejno: true, zasebnoLokalno: true, prvi: {} }));
+  const { klici, odv } = lazni();
+  pozabiZaceteSnemanja();
+  assert.equal(await zacniSnemanje(dir, CA, podjetje, odv), null);
+  assert.equal(klici.length, 0, "brez zahteve Twiliu");
+  await writeFile(path.join(dir, "izbira-mozganov.json"), JSON.stringify({ samodejno: true, zasebnoLokalno: true, klicTajniceVOblak: true, prvi: {} }));
+  pozabiZaceteSnemanja();
+  await zacniSnemanje(dir, CA, podjetje, odv);
+  assert.ok(klici.length >= 1, "kontrola: z izrecno izjemo snemanje steče");
+});

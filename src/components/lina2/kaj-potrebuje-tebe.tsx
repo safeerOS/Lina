@@ -1,3 +1,4 @@
+import { intervalVidno } from "@/components/vidno-interval.ts";
 /**
  * NALOGA-90 (zamisel iz FounderOS, MIT; koda napisana na novo): kartica »Kaj potrebuje vas« na Domovu, stikalo zanjo in pregled
  * »Stanje povezav« v Nastavitve → Dodatki. Kartica samo steje in odpre zaslon, kjer lastnik odloci (brez podvojenih gumbov
@@ -7,7 +8,8 @@ import { useEffect, useState } from "react";
 import { NAMIG, Podrazdelek } from "@/components/ui-lina.tsx";
 import { tF, type BesedaF } from "@/lib/lina/besedila-founderos.ts";
 import { IME_PONUDNIKA, type BrainProvider } from "@/lib/lina/types.ts";
-import { kajPotrebujeTebeFn, nastaviKajPotrebujeFn, stanjeKajPotrebujeFn, stanjePovezavFn } from "@/lib/lina/functions.ts";
+import { NAPIS_OKOLJA, t2 } from "./besedila.ts";
+import { googleNeUporabljamFn, kajPotrebujeTebeFn, nastaviGoogleNeUporabljamFn, nastaviKajPotrebujeFn, nastaviOkoljeKajPotrebujeFn, stanjeKajPotrebujeFn, stanjePovezavFn } from "@/lib/lina/functions.ts";
 import {
   SIDRO_VIRA, STRAN_VIRA, jeNapakaVira, jePrijavaObvezna, skupajPotreb, vrsticePotreb, zKlici,
   type IdPovezave, type IzidVira, type KajPotrebujeTebe, type Povezava, type StanjePovezave, type VirPotrebe,
@@ -15,7 +17,7 @@ import {
 
 const OSVEZI_MS = 60_000;
 
-const NAPIS_VIRA: Record<VirPotrebe, BesedaF> = {
+const NAPIS_VIRA: Record<Exclude<VirPotrebe, "okolje">, BesedaF> = {
   tajnica: "tajnica", vprasanja: "vprasanja", avtonomija: "avtonomija", n8n: "n8n", posta: "posta", poraba: "porabaOpozorilo", preklop: "preklop", povezave: "povezave", klici: "klici",
 };
 
@@ -38,6 +40,7 @@ export function napisVrstice(v: IzidVira): string {
   }
   // slepi pregled 105 (2): napaka branja ostane »Ne morem prebrati: Zdravje tajnice«, ne trditev »brez delujoce poti«
   if (v.vir === "tajnica" && !jeNapakaVira(v) && v.pot === "brez") return tF("tajnicaBrez");
+  if (v.vir === "okolje") return t2("okoNaslov");
   return tF(NAPIS_VIRA[v.vir]);
 }
 
@@ -62,10 +65,10 @@ export function KajPotrebujeTebeKartica({ nepregledaniKlici, onOdpri, kdaj, stra
         .catch((e) => (ziv && st === zadnji ? setStanje(jePrijavaObvezna(e) ? null : "napaka") : undefined));
     };
     osvezi();
-    const c = setInterval(osvezi, OSVEZI_MS);
+    const ustavi = intervalVidno(osvezi, OSVEZI_MS); // skrit zavihek ne poizveduje (Grok D I1)
     return () => {
       ziv = false;
-      clearInterval(c);
+      ustavi();
     };
   }, []);
   return <KajPotrebujeTebePogled stanje={stanje} nepregledaniKlici={nepregledaniKlici} onOdpri={onOdpri} kdaj={kdaj} strani={strani} />;
@@ -111,6 +114,11 @@ export function KajPotrebujeTebePogled({ stanje, nepregledaniKlici, onOdpri, kda
                   {!jeNapakaVira(v) && v.vir === "posta" && v.najstarejse && kdaj ? (
                     <span className="block text-xs text-[var(--color-moss)]">{tF("postaStarost").replace("{kdaj}", () => kdaj(v.najstarejse ?? ""))}</span>
                   ) : null}
+                  {!jeNapakaVira(v) && v.vir === "okolje"
+                    ? (v.manjka ?? []).filter((id) => Object.hasOwn(NAPIS_OKOLJA, id)).map((id) => (
+                        <span key={id} className="mt-1 block text-xs text-[var(--color-moss)]" data-okolje={id}>{t2(NAPIS_OKOLJA[id])}</span>
+                      ))
+                    : null}
                 </span>
                 {jeNapakaVira(v) || v.vir === "poraba" || v.vir === "tajnica" ? null : <span className="font-semibold tabular-nums">{v.stevilo}</span>}
               </>
@@ -140,10 +148,14 @@ export function KajPotrebujeTebePogled({ stanje, nepregledaniKlici, onOdpri, kda
 /** Stikalo kartice (privzeto vklopljeno), v Nastavitve → Dodatki. */
 export function KajPotrebujeStikalo({ busy, onError }: { busy: boolean; onError: (message: string) => void }) {
   const [vklop, setVklop] = useState<boolean | null>(null);
+  const [okolje, setOkolje] = useState(true);
   const [poteka, setPoteka] = useState(false);
   useEffect(() => {
     void stanjeKajPotrebujeFn()
-      .then((s) => setVklop(s.vklop))
+      .then((s) => {
+        setVklop(s.vklop);
+        setOkolje(s.okolje);
+      })
       .catch((e) => onError(e instanceof Error ? e.message : String(e)));
   }, []);
   if (vklop === null) return null;
@@ -169,6 +181,26 @@ export function KajPotrebujeStikalo({ busy, onError }: { busy: boolean; onError:
         {tF("stikalo")}
       </label>
       <p className={NAMIG}>{tF("stikaloOpis")}</p>
+      <label className="flex min-h-11 items-center gap-3 text-sm" htmlFor="stikalo-kaj-potrebuje-okolje">
+        <input
+          id="stikalo-kaj-potrebuje-okolje"
+          type="checkbox"
+          role="switch"
+          aria-checked={okolje}
+          disabled={busy || poteka || !vklop}
+          checked={okolje}
+          onChange={(e) => {
+            const v = e.target.checked;
+            setPoteka(true);
+            void nastaviOkoljeKajPotrebujeFn({ data: { okolje: v } })
+              .then((r) => setOkolje(r.okolje))
+              .catch((err) => onError(err instanceof Error ? err.message : String(err)))
+              .finally(() => setPoteka(false));
+          }}
+        />
+        {t2("okoStikalo")}
+      </label>
+      <p className={NAMIG}>{t2("okoStikaloOpis")}</p>
     </div>
   );
 }
@@ -177,7 +209,7 @@ const IME_POVEZAVE: Record<IdPovezave, BesedaF> = {
   google: "google", sip: "sip", twilio: "twilio", n8n: "n8n_ime", brave: "brave", tinyfish: "tinyfish", github: "github", soniox: "soniox",
 };
 const NAPIS_STANJA: Record<StanjePovezave, BesedaF> = {
-  deluje: "deluje", nastavljeno: "nastavljeno", ni_nastavljeno: "ni_nastavljeno", napaka: "napakaPovezave",
+  deluje: "deluje", nastavljeno: "nastavljeno", ni_nastavljeno: "ni_nastavljeno", ni_v_uporabi: "ni_v_uporabi", napaka: "napakaPovezave",
 };
 export function razredPike(s: StanjePovezave): string {
   return s === "deluje" ? "lina2-pika-ok" : s === "napaka" ? "lina2-pika-slaba" : "lina2-pika-neznano";
@@ -192,7 +224,29 @@ export function StanjePovezavPregled() {
       .then((r) => setPovezave(r.povezave))
       .catch(() => setNapaka(true));
   }, []);
-  return <StanjePovezavSeznam povezave={povezave} napaka={napaka} />;
+  const [neGoogle, setNeGoogle] = useState(false);
+  useEffect(() => {
+    void googleNeUporabljamFn().then((r) => setNeGoogle(r.ne)).catch(() => {});
+  }, []);
+  const preklopi = (ne: boolean) => {
+    void nastaviGoogleNeUporabljamFn({ data: { ne } })
+      .then((r) => {
+        setNeGoogle(r.ne);
+        return stanjePovezavFn();
+      })
+      .then((r) => setPovezave(r.povezave))
+      .catch(() => setNapaka(true));
+  };
+  return (
+    <>
+      <StanjePovezavSeznam povezave={povezave} napaka={napaka} />
+      <label className="flex min-h-9 items-center gap-2 text-sm">
+        <input type="checkbox" checked={neGoogle} onChange={(e) => preklopi(e.target.checked)} />
+        {tF("googleNeUporabljam")}
+      </label>
+      <p className={NAMIG}>{tF("googleNeUporabljamOpis")}</p>
+    </>
+  );
 }
 
 export function StanjePovezavSeznam({ povezave, napaka }: { povezave: Povezava[] | null; napaka: boolean }) {

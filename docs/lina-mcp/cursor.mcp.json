@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "lina": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["--experimental-strip-types", "--no-warnings", "<POT_DO_LINE>/scripts/lina-mcp.mts"],
+      "env": { "LINA_DATA": "<MAPA_PODATKOV_LINE>" }
+    }
+  }
+}

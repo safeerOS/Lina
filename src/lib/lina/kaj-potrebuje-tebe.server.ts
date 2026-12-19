@@ -5,7 +5,7 @@ import { mapaPrijave } from "./google-poti.server.ts";
 import { zdravjePrijave } from "./google-prijava-stanje.ts";
 import {
   stanjeGoogla, stanjeN8nBrezOmrezja, stanjeSipa, steviloNapakPovezav, zdravjeTajnice, RED_POVEZAV,
-  type IdPovezave, type IzidVira, type KajPotrebujeTebe, type Povezava, type StanjePovezave, type VirPotrebe,
+  type IdOkolja, type IdPovezave, type IzidVira, type KajPotrebujeTebe, type Povezava, type StanjePovezave, type VirPotrebe,
 } from "./kaj-potrebuje-tebe.ts";
 import { stanjeMejePorabe } from "./meja-porabe.server.ts";
 import { lokalniGlasNaVoljo } from "./glas-lokalni.server.ts";
@@ -19,7 +19,9 @@ import { potAdc } from "./prijava-google.server.ts";
 import { preberiNastavitveSip, stanjeRegistracijeSip } from "./sip/sluzba-sip.server.ts";
 import { steviloIzlocenih, verigaKlica } from "./preklop-ponudnikov.server.ts";
 import { jeIzlocen } from "./preklop-ponudnikov.ts";
+import { preveriOkolje } from "./okolje-racunalnika.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
+import { googleNeUporabljam } from "./google-ne-uporabljam.server.ts";
 import { stanjeVprasanjZaRoot } from "./vprasanja-agentov.server.ts";
 
 /**
@@ -40,11 +42,27 @@ export async function nastaviKajPotrebuje(vklop: unknown, token: string | null, 
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   const v = vklop !== false;
-  await writeJson(root, DATOTEKA_KAJ_POTREBUJE, { vklop: v });
+  const z = await readJsonFile<Record<string, unknown>>(root, DATOTEKA_KAJ_POTREBUJE).catch(() => null);
+  await writeJson(root, DATOTEKA_KAJ_POTREBUJE, { ...z, vklop: v });
   return { vklop: v };
 }
 
-type Stetje = { stevilo: number; najstarejse: string | null; stopnja?: "opozorilo" | "dosezena"; pot?: "nadomestek" | "brez"; prek?: string };
+/** F6 doctor: vrstica »Okolje za upravljanje racunalnika« (privzeto vklopljena; izklop samo z izrecnim false). */
+export async function jeOkoljeVklopljeno(dir?: string): Promise<boolean> {
+  const z = await readJsonFile<{ okolje?: unknown }>(resolveDataDir(dir), DATOTEKA_KAJ_POTREBUJE).catch(() => null);
+  return z?.okolje !== false;
+}
+
+export async function nastaviOkoljeKajPotrebuje(vklop: unknown, token: string | null, dir?: string): Promise<{ okolje: boolean }> {
+  const root = resolveDataDir(dir);
+  await requireOwner(token, root);
+  const v = vklop !== false;
+  const z = await readJsonFile<Record<string, unknown>>(root, DATOTEKA_KAJ_POTREBUJE).catch(() => null);
+  await writeJson(root, DATOTEKA_KAJ_POTREBUJE, { ...z, okolje: v });
+  return { okolje: v };
+}
+
+type Stetje = { stevilo: number; najstarejse: string | null; stopnja?: "opozorilo" | "dosezena"; pot?: "nadomestek" | "brez"; prek?: string; manjka?: IdOkolja[] };
 /** Bralec vira; null = vir ne velja (npr. razvrscanje poste izklopljeno) in se ne pokaze. */
 export type BralecVira = (root: string, token: string | null, zdaj: Date) => Promise<Stetje | null>;
 
@@ -63,7 +81,9 @@ async function preberiObvezno<T>(root: string, ime: string): Promise<T | null> {
 export const PRIVZETI_BRALCI: Record<Exclude<VirPotrebe, "klici" | "avtonomija">, BralecVira> = {
   // NALOGA-105: zdravje tajnice iz iste verige, kot jo uporabi klic (verigaKlica); samo branje izlocitev (jeIzlocen), nobenega klica
   // modela, izlocitve ali zapisa nadomestka. prek = id ponudnika (zaprt nabor), ime prevede kartica.
-  tajnica: async (root) => {
+  tajnica: async (root, token) => {
+    // 0.2.44 S1(a): vrstica samo, ce racunalnik streze klicem (SIP, Twilio ali glas telefona); sicer tajnica na racunalniku nima dela in ni napaka
+    if (!(await racunalnikStrezeKlicem(root, token))) return null;
     // Prijava, ki se ni izmerjena (zagon), ni dokazano neveljavna: brez datoteke Line Vertex uporabi privzeti ADC uporabnika
     // (adc.server.ts izAdc), zato odsotnost datoteke ni dokaz (slepi pregled 105, 1 - zavrnjeno po preverbi). Kot telefon: NEZNANO ni »nadomestek«.
     const z = zdravjeTajnice((await verigaKlica(root)).map((m) => ({ ponudnik: m.provider, izlocen: jeIzlocen(m) })));
@@ -105,7 +125,21 @@ export const PRIVZETI_BRALCI: Record<Exclude<VirPotrebe, "klici" | "avtonomija">
   // NALOGA-95: ponudniki, ki jih je veriga preklopa izlocila (od zagona Line); Lina medtem dela prek drugega vnesenega kljuca
   preklop: async (root) => ({ stevilo: await steviloIzlocenih(root), najstarejse: null }),
   povezave: async (root, token) => ({ stevilo: steviloNapakPovezav(await preberiPovezave(root, token)), najstarejse: null }),
+  // F6 doctor: samo branje (okolje-racunalnika.server.ts), izid velja 60 s; Windows = ni vrstice
+  okolje: async (root) => {
+    if (!(await jeOkoljeVklopljeno(root))) return null;
+    const manjka = await preveriOkolje(root, { samoObvezno: true });
+    return manjka && { stevilo: manjka.length, najstarejse: null, manjka };
+  },
 };
+
+/** SIP nastavljen, Twilio nastavljen ali glas telefona vklopljen: klici gredo prek verige na racunalniku. */
+export async function racunalnikStrezeKlicem(root: string, token: string | null): Promise<boolean> {
+  const glas = await readJsonFile<{ vklop?: unknown }>(root, "glas-telefon.json").catch(() => null);
+  if (glas?.vklop === true) return true;
+  if (await imaSifriranKljuc(root, "twilio.json", (f) => typeof f.sid === "string" && f.sid && typeof f.kljucSid === "string" && f.kljucSid).catch(() => false)) return true;
+  return (await preberiNastavitveSip(token, root).catch(() => null))?.nastavljen === true;
+}
 
 export async function kajPotrebujeTebe(
   token: string | null,
@@ -145,7 +179,7 @@ const kljucNastavljen = (ime: string, polje: (f: Record<string, unknown>) => unk
   (await imaSifriranKljuc(root, ime, polje)) ? "nastavljeno" : "ni_nastavljeno";
 
 export const BRALCI_POVEZAV: Record<IdPovezave, BralecPovezave> = {
-  google: async (root) => stanjeGoogla(zdravjePrijave(), existsSync(potAdc(mapaPrijave(root)))),
+  google: async (root) => stanjeGoogla(zdravjePrijave(), existsSync(potAdc(mapaPrijave(root))), await googleNeUporabljam(root)),
   // sluzba SIP obstaja sele po uskladiSip; brez nje »izklopljen« ne pomeni »ni nastavitev« (slepi pregled 90, 3)
   sip: async (root, token) => {
     const z = stanjeSipa((await stanjeRegistracijeSip(token, root)).stanje);

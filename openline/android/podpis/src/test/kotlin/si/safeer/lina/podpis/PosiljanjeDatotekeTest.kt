@@ -1,0 +1,36 @@
+package si.safeer.lina.podpis
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class PosiljanjeDatotekeTest {
+    private class Lazna(val odg: OdgovorLine) : PovezavaZLino by (java.lang.reflect.Proxy.newProxyInstance(
+        PovezavaZLino::class.java.classLoader, arrayOf(PovezavaZLino::class.java),
+    ) { _, m, _ -> if (m.name == "datoteka") error("ne sme priti sem") else error("ni uporabljeno") } as PovezavaZLino) {
+        var glave: Map<String, String>? = null
+        var bajti: ByteArray? = null
+        override fun datoteka(glave: Map<String, String>, bajti: ByteArray): OdgovorLine { this.glave = glave; this.bajti = bajti; return odg }
+    }
+
+    private val id = "n-5ef0fcb562008e97"
+    private val podpisi = { z: String, ime: String, cas: Long, e: String -> "podpis:" + (NiziLine.nizDatoteke(id, cas, e, z, ime) ?: "null").length }
+
+    @Test fun poslePodpisanoInVrneImeNaRacunalniku() {
+        val p = Lazna(OdgovorLine.Ok("{\"sprejeto\":true,\"ime\":\"abc-123-knjiga.pdf\"}"))
+        val b = "%PDF-1.7 test".toByteArray()
+        val r = PosiljanjeDatoteke.poslji(p, id, "Čšž knjiga.pdf", b, podpisi, zdaj = { 1763120000000L })
+        assertEquals(PosiljanjeDatoteke.Izid.Poslano("abc-123-knjiga.pdf"), r)
+        assertTrue(p.bajti!!.contentEquals(b))
+        assertEquals(id, p.glave!!["x-lina-posiljatelj"])
+        assertEquals("%C4%8C%C5%A1%C5%BE%20knjiga.pdf", p.glave!!["x-lina-ime"])
+        assertEquals(64, p.glave!!["x-lina-zgostitev"]!!.length)
+    }
+
+    @Test fun napakeInNedosegljivost() {
+        assertEquals(PosiljanjeDatoteke.Izid.Zavrnjeno("vsebina"), PosiljanjeDatoteke.poslji(Lazna(OdgovorLine.Napaka(415, "vsebina")), id, "a.pdf", byteArrayOf(1), podpisi))
+        assertEquals(PosiljanjeDatoteke.Izid.Nedosegljiv, PosiljanjeDatoteke.poslji(Lazna(OdgovorLine.Nedosegljiva), id, "a.pdf", byteArrayOf(1), podpisi))
+        assertEquals(PosiljanjeDatoteke.Izid.Zavrnjeno("velikost"), PosiljanjeDatoteke.poslji(Lazna(OdgovorLine.Nedosegljiva), id, "a.pdf", ByteArray(0), podpisi))
+        assertEquals(PosiljanjeDatoteke.Izid.Zavrnjeno("podpis"), PosiljanjeDatoteke.poslji(Lazna(OdgovorLine.Nedosegljiva), id, "a.pdf", byteArrayOf(1), { _, _, _, _ -> null }))
+    }
+}

@@ -91,6 +91,18 @@ class NiziLineTest {
     }
 
     @Test
+    fun `datoteka enako kot TS (nizDatoteke, 12 12 2026)`() {
+        val z = "a".repeat(64)
+        assertEquals(
+            "safeer-lina-datoteka-v1\n$id\n$cas\nenkratni-vektor-0005\n$z\nknjiga.pdf",
+            NiziLine.nizDatoteke(id, cas, "enkratni-vektor-0005", z, "knjiga.pdf"),
+        )
+        assertNull(NiziLine.nizDatoteke(id, cas, "enkratni-vektor-0005", z, ""))
+        assertNull(NiziLine.nizDatoteke(id, cas, "enkratni-vektor-0005", "ni-zgostitev", "a.pdf"))
+        assertNull(NiziLine.nizDatoteke("tuja\nnaprava", cas, "enkratni-vektor-0005", z, "a.pdf"))
+    }
+
+    @Test
     fun `sinhronizacija enako kot TS (vektor 20 11 2026)`() {
         val vsebina = "{\"rev\":0,\"klici\":[]}"
         val z = NiziLine.zgostitevSinhron(vsebina)

@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, test } from "node:test";
 import { setupOwner } from "./auth.server.ts";
+import { saveBrain } from "./keys.server.ts";
 import {
   DATOTEKA_NASTAVITEV,
   izmeriTisk,
@@ -166,6 +167,29 @@ test("opis z modelom: izklopljen privzeto; vklopljen poslje samo oznaceno sliko 
   const o = await opisiNapake(token, r.id, dir);
   assert.ok(o.ok && !/[0-9]/.test(o.besedilo));
   assert.equal(poslano, 1);
+});
+
+test("S7: ob zasebnem pravilu slika tiska ne gre oblaku (privzeti opis, 0 zahtevkov)", async () => {
+  const { dir, token } = await okolje();
+  nastaviOdvisnostiKontrole({ zagon: lazniZagon(IZID_NI_OK), python: () => "/lazni/python" });
+  await saveBrain({ provider: "gemini", model: "gemini-3-pro", key: "AIzaIzmisljenKljucGeminiS7kt" }, token, dir);
+  writeFileSync(path.join(dir, "izbira-mozganov.json"), JSON.stringify({ samodejno: true, zasebnoLokalno: true, prvi: {} }));
+  const r = await izmeriTisk(token, { fotografija: JPG, referenca: PNG, vrstaReference: "motiv" }, dir);
+  assert.ok((await shraniNastavitveKontrole(token, { opisZModelom: true }, dir)).ok);
+  const pravi = globalThis.fetch;
+  let zahtevkov = 0;
+  globalThis.fetch = (async () => {
+    zahtevkov++;
+    return Response.json({ candidates: [{ content: { parts: [{ text: "ok" }] }, finishReason: "STOP" }] });
+  }) as typeof fetch;
+  try {
+    const o = await opisiNapake(token, r.id, dir);
+    assert.equal(o.ok, false);
+    assert.match(o.ok ? "" : o.razlog, /^Zasebno pravilo je vklopljeno/);
+    assert.equal(zahtevkov, 0);
+  } finally {
+    globalThis.fetch = pravi;
+  }
 });
 
 test("prejete s telefona: shrani samo JPEG/PNG, seznam in branje samo po veljavnem imenu, najvec 100", async () => {

@@ -397,5 +397,7 @@ test("R4-4/R4-6/R4-14: lupina - tuj poslusalec, okno sele po zagonu, sesutje str
   const main = readFileSync(path.join(KOREN_REPO, "lupina/main.js"), "utf8");
   assert.match(main, /if \(tujPoslusalec\(vrata\) \|\| !jeZiv\(strez\)\) throw/);
   assert.match(main, /function pokazi\(\) \{\n[^\n]*\n\s*if \(!app\.isReady\(\) \|\| !naslov\) return;/);
-  assert.match(main, /showErrorBox\("Lina", `Strežnik Line se je nepričakovano ustavil/);
+  // 0.2.44 Z3: sesutje ni tiho (obvestilo + dnevnik streznika) in Lina se ne zapre sama (ODLOCITVE 12. 12.: ostane v pladnju)
+  assert.match(main, /obvesti\("Lina", "Strežnik Line se je ustavil; zaganjam ga znova\./);
+  assert.match(main, /obvesti\("Lina", "Strežnik Line se je večkrat ustavil in se ne zažene\./);
 });

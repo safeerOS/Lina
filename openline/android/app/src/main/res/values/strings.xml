@@ -35,6 +35,7 @@
     <string name="stop_message">The audio helper is stopped and the local key is deleted. The key on the phone was not removed. In Settings, Developer options, Wireless debugging, forget the paired device and turn wireless debugging off.</string>
     <string name="open_wireless">Open Wireless debugging</string>
     <string name="close">Close</string>
+    <string name="lina_ne_sprejema">Lina is not taking calls now (set in Lina), calls ring for you</string>
     <string name="lina_answers_pc">Lina answers via computer</string>
     <string name="lina_answers_local">Lina answers on this phone</string>
     <string name="lina_silent_no_key">Lina stays silent: add a key in Settings</string>
@@ -50,6 +51,7 @@
     <string name="battery_manual">Open Settings, then Apps, then Lina, then Battery</string>
     <string name="server_scan">Not needed: Lina answers on her own in the phone. Scan the QR code only to pair with an OpenLine server.</string>
     <string name="server_offline">%1$s, not reachable right now.</string>
+    <string name="server_away">Calls via the computer only work at home. Conversation with Lina goes through Global Link.</string>
     <string name="scan_again">Scan again</string>
     <string name="scan_qr">Scan QR</string>
     <string name="audio_checking">Checking…</string>
@@ -295,6 +297,10 @@
     <string name="local_you">You</string>
     <string name="local_lina">Lina</string>
     <string name="local_note_saved">Note saved: %1$s</string>
+    <string name="local_note_confirm_title">Save the note?</string>
+    <string name="local_note_proposed">Proposed note: %1$s. Confirm it in the dialog; it is not saved until you do.</string>
+    <string name="local_reminder_confirm_title">Set the reminder?</string>
+    <string name="local_reminder_proposed">Proposed reminder: %1$s. Confirm it in the dialog; it is not set until you do.</string>
     <string name="local_task_proposed">Lina proposes a task for your computer: %1$s\nThe conversation contains text from someone else (a caller, a shared app or a document), so the task is sent only when you confirm it.</string>
     <string name="local_task_sprejeta">The computer accepted task no. %2$s: %1$s\nProgress and result are in the Computer tab.</string>
     <string name="local_task_nedosegljiv">I could not send the task because the computer is not reachable (neither on the home network nor via Global Link). I can save it and send it when it is reachable.</string>
@@ -466,6 +472,8 @@
     <string name="tab_chat">Chat</string>
     <string name="chat_mic">Speak</string>
     <string name="notes_empty">No notes yet. Lina writes them when you ask her or when she answers a call.</string>
+    <string name="chat_new_conversation">New conversation</string>
+    <string name="chat_run_task">Run task</string>
     <string name="chat_chip_today">What do I have today?</string>
     <string name="chat_chip_calls">Summarise recent calls</string>
     <string name="chat_chip_remind">Remind me …</string>
@@ -711,6 +719,10 @@
     <string name="agents_cancel">Cancel task</string>
     <string name="agents_cancel_msg">Cancel this task?\n\nAgent: %1$s\nFolder: %2$s\n\n%3$s</string>
     <string name="agents_cancelled">Task cancelled.</string>
+    <string name="agents_stop_all">Stop everything</string>
+    <string name="agents_stop_all_msg">Stop Lina and the agents she runs on the computer? An agent in an open terminal window must be stopped there. You can resume only on the computer.</string>
+    <string name="agents_stopped_all">Lina and her agents are stopped. An agent in an open terminal window may still be working. You can resume only on the computer.</string>
+    <string name="agents_stopped_part">New actions are blocked, but not everything could be stopped. Check on the computer.</string>
     <string name="agents_none_ready">No agent on the computer is ready. In Lina on the computer, turn an agent on and check it again.</string>
     <string name="agents_no_folders">There is no allowed folder yet. Add one in Lina on the computer (Computer tab).</string>
     <string name="agents_pick_agent">Agent</string>
@@ -760,8 +772,23 @@
     <string name="chat_mic_transcribing">Transcribing…</string>
     <string name="chat_mic_no_speech">I did not hear any speech.</string>
     <string name="chat_mic_fail">Transcription failed. Try again or type your message.</string>
+    <!-- Neprekinjeno poslusanje (17. 12. 2026) -->
+    <string name="chat_listen_start">Listen continuously</string>
+    <string name="chat_listen_active">Listening… (say “stop listening” to end)</string>
+    <string name="chat_listen_speaking">Speaking…</string>
+    <string name="chat_listen_waiting">Waiting, then I will keep listening…</string>
+    <string name="chat_listen_stop">Stop listening</string>
+    <string name="chat_listen_started">I am listening. Say what you need; to end, say stop listening.</string>
+    <string name="chat_listen_stopped">I stopped listening.</string>
+    <string name="chat_listen_stopped_silence">I heard no speech three times in a row, so I stopped listening to save battery.</string>
+    <string name="chat_listen_queued">I will send this to the computer as soon as it finishes the current task.</string>
+    <string name="chat_listen_unavailable">Continuous listening needs Gemini or a Google sign-in (Vertex) as the brain and “Noise reduction” turned on.</string>
     <string name="set_noise_reduction">Noise reduction</string>
     <string name="set_noise_reduction_note">For noisy rooms. Calls: Lina filters the caller\'s background noise. Assistant microphone: Lina records with the phone\'s noise reduction, detects the end of speech herself and your Gemini provider transcribes the recording. Off: as before (system speech recognition).</string>
+    <string name="set_prewarm">Faster answer: open the advisor session while ringing</string>
+    <string name="set_prewarm_note">On by default. The session with the cloud advisor opens 1 s before Lina takes the call, so she speaks sooner. Turn off to keep call data at home until Lina really takes the call: while on, data goes to Google even for calls you answer yourself or reject.</string>
+    <string name="set_local_greeting">Local greeting at pickup</string>
+    <string name="set_local_greeting_note">On by default. Lina\'s greeting is generated on the phone while it rings, so the caller hears it at once. Needs an offline Slovenian system voice; without one the cloud advisor greets as before. Nothing is sent out.</string>
     <!-- Prosojna plast predloge (23. 11. 2026) -->
     <string name="overlay_title">Template overlay</string>
     <string name="overlay_back">Back</string>
@@ -947,7 +974,7 @@
     <string name="app_ctrl_risk_captcha">CAPTCHA</string>
     <string name="app_ctrl_risk_unknown">Unclear action</string>
     <string name="app_ctrl_act_tap">Tap “%1$s”</string>
-    <string name="app_ctrl_act_input">Type (%1$d characters) into “%2$s”</string>
+    <string name="app_ctrl_act_input">Type “%1$s” into “%2$s”</string>
     <string name="app_ctrl_act_open">Open %1$s</string>
     <string name="app_ctrl_act_scroll">Scroll %1$s</string>
     <string name="app_ctrl_dir_up">up</string>
@@ -984,4 +1011,11 @@
     <string name="assistant_approval_dialog_note">One confirmation for this task on your computer.</string>
     <string name="assistant_google_signout_confirm">Sign out of Google? You will be signed out on your other paired devices too.</string>
     <string name="assistant_steer_hint">Correction or extra instruction</string>
+    <string name="app_ctrl_open_confirm">Open confirmation</string>
+    <string name="app_ctrl_res_noanswer">There was no answer to the question, so I stopped.</string>
+    <string name="app_ctrl_res_locked">The phone was locked, so the action was not carried out. Unlock it and try again.</string>
+    <string name="app_ctrl_why_unpaired">I cannot read the screen: the ADB shell is not paired.</string>
+    <string name="app_ctrl_why_call">I do not control apps during a call.</string>
+    <string name="app_ctrl_why_nowifi">Controlling apps needs Wi-Fi (not mobile data).</string>
+    <string name="app_ctrl_confirm_screen_title">Confirm the action</string>
 </resources>

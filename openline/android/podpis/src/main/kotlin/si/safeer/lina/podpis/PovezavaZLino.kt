@@ -20,6 +20,8 @@ interface PovezavaZLino {
     fun sinhron(telo: String): OdgovorLine
     /** POST /kljuci (NALOGA-35): kljuci za mozgane v ovojnicah para; starejsa Lina poti nima (404). Tudi prek Global Linka. */
     fun kljuci(telo: String): OdgovorLine = OdgovorLine.Napaka(404, "ni")
+    /** POST /datoteka (E0f b): priponka (PDF/TXT/MD) na racunalnik; podpis v glavah (x-lina-*), telo so surovi bajti. Starejsa Lina poti nima (404). */
+    fun datoteka(glave: Map<String, String>, bajti: ByteArray): OdgovorLine = OdgovorLine.Napaka(404, "ni")
     fun odobritev(telo: String): OdgovorLine
     fun ustavi(telo: String): OdgovorLine
     /** POST /nadaljuj (23. 11. 2026): odgovor v isto nalogo; starejsa Lina poti nima (404). */
@@ -43,6 +45,8 @@ interface PovezavaZLino {
     fun dodeliAgentNalogo(telo: String): OdgovorLine = OdgovorLine.Napaka(404, "ni")
     /** POST /agent-naloga/preklici. */
     fun prekliciAgentNalogo(telo: String): OdgovorLine = OdgovorLine.Napaka(404, "ni")
+    /** POST /ustavi-vse. */
+    fun ustaviVse(telo: String): OdgovorLine = OdgovorLine.Napaka(404, "ni")
 }
 
 /** Kaj uporabnik izve ob napaki (kljuc besedila v aplikaciji). Vse 403 so ista koda (Lina ne pove razloga). */

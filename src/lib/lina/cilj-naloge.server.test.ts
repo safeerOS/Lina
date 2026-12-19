@@ -107,3 +107,29 @@ test("A-14: dogodki ene naloge ostanejo v vrstnem redu: zamaknjen izid ne prehit
   notr.poslji!({ vrsta: "stanje", besedilo: "takoj" });
   assert.deepEqual(dobljeno.at(-1), { vrsta: "stanje", besedilo: "takoj" });
 });
+
+test("S7: ocena izida ob zasebnem pravilu ne dobi oblacnih mozganov (izid agenta je podatek)", async () => {
+  const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const path = await import("node:path");
+  const { setupOwner } = await import("./auth.server.ts");
+  const { saveBrain } = await import("./keys.server.ts");
+  const { mozganiZaOceno } = await import("./cilj-naloge.server.ts");
+  const dir = await mkdtemp(path.join(tmpdir(), "lina-s7-cilj-"));
+  try {
+    const token = await setupOwner("geslo-test-1234", dir);
+    await saveBrain({ provider: "gemini", model: "gemini-3-pro", key: "AIzaIzmisljenKljucGeminiS7cilj" }, token, dir);
+    assert.equal((await mozganiZaOceno(dir))?.provider, "gemini", "brez pravila ocena sme v oblak");
+    await writeFile(path.join(dir, "izbira-mozganov.json"), JSON.stringify({ samodejno: true, zasebnoLokalno: true, prvi: {} }));
+    assert.equal(await mozganiZaOceno(dir), null);
+    // S7 »vprasaj«: ocena nima naloge za privolitev (izid agenta je prebran podatek) - ne gre v oblak; pokvarjena datoteka = blokira
+    await writeFile(path.join(dir, "izbira-mozganov.json"), JSON.stringify({ samodejno: true, vprasajZasebno: true, prvi: {} }));
+    assert.equal(await mozganiZaOceno(dir), null, "»vprasaj« brez privolitve");
+    await writeFile(path.join(dir, "izbira-mozganov.json"), "{pokvarjeno");
+    assert.equal(await mozganiZaOceno(dir), null, "pokvarjena datoteka");
+    await writeFile(path.join(dir, "izbira-mozganov.json"), JSON.stringify({ samodejno: true, prvi: {} }));
+    assert.equal((await mozganiZaOceno(dir))?.provider, "gemini", "samodejno: sme");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

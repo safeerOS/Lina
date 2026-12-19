@@ -67,7 +67,8 @@ export type RazlicicaVescine = {
 export type Dokaz = { n: number; uspehov: number; nPrimerjava: number; uspehovPrimerjava: number };
 export type Vescina = {
   id: string;
-  vrsta: "veriga" | "mozgani";
+  /** opozorilo: splosna lekcija (tip TIP_SPLOSNO) - samo koda iz kataloga OPOZORILA, velja za vse vrste nalog (kandidatiSplosnih) */
+  vrsta: "veriga" | "mozgani" | "opozorilo";
   tip: string;
   /** vrsta veriga: zacetek verige orodij (1-3 imena iz registra) */
   veriga?: string[];
@@ -106,6 +107,11 @@ export type Vescina = {
 
 const delez = (u: number, n: number) => (n > 0 ? u / n : 0);
 
+/** Tip splosnih lekcij (veljajo za vse vrste nalog). */
+export const TIP_SPLOSNO = "splosno";
+/** V koliko razlicnih vrstah nalog mora biti isto opozorilo sprejeto (A/B), preden postane kandidat za vse vrste. */
+export const MIN_TIPOV_SPLOSNE = 2;
+
 /** z dveh delezev (zdruzena varianca); 0, ce varianca 0. */
 export function zDvehDelezev(u1: number, n1: number, u2: number, n2: number): number {
   if (n1 <= 0 || n2 <= 0) return 0;
@@ -121,8 +127,17 @@ export function idVescine(vrsta: Vescina["vrsta"], tip: string, kaj: string): st
   return `k-${(h & 0xffffffffffffn).toString(16).padStart(12, "0")}`;
 }
 
-/** Izhodiscne naloge: brez vescine (krak prazno; krak »brez« ima lahko sprejete vescine - slepi pregled 57 #7) in ne okuzene. */
-export const jeIzhodisce = (z: ZapisIzkusnje) => z.okuzeno === 0 && z.krak === "";
+/**
+ * Ustavitve, ki niso posledica vescine ali mozganov: nadgradnja Line, lastnikovo stikalo, dnevna meja porabe (velja za ves dan, zadene
+ * nalogo, ki tece ob tisti uri). Taka naloga nima izida (Harness², google-research/harness2 Apache-2.0, judge.py: »a failure is None,
+ * never a zero«; samo zamisel) in ne steje v A/B, izhodisce ali lokalni model. »varnost« in »rok-pomocnika« stejeta: lahko ju povzroci
+ * izbrana veriga ali mozgani. Kalibracija ima sirsi seznam za uporabe skilov (NI_KRIVDA_VESCINE v kalibracija-skilov.ts).
+ */
+export const ZUNANJE_USTAVITVE: ReadonlySet<string> = new Set(["nadgradnja", "izklopljeno", "dnevna-meja"]);
+/** Zapis steje v merjenje: ni okuzen in ga ni ustavil zunanji razlog. */
+export const stejeVAB = (z: ZapisIzkusnje) => z.okuzeno === 0 && !ZUNANJE_USTAVITVE.has(z.razlog);
+/** Izhodiscne naloge: brez vescine (krak prazno; krak »brez« ima lahko sprejete vescine - slepi pregled 57 #7), stejejo v merjenje. */
+export const jeIzhodisce = (z: ZapisIzkusnje) => stejeVAB(z) && z.krak === "";
 const uspeh = (z: ZapisIzkusnje) => z.izid === "uspeh";
 const zacetek = (v: readonly string[]) => v.slice(0, 3).join(">");
 
@@ -135,9 +150,9 @@ export type Statistike = {
   znanje: Array<{ tip: string; z: number; zUspehov: number; brez: number; brezUspehov: number }>;
 };
 
-/** Statistike iz izkusenj (okuzene naloge izpuscene). */
+/** Statistike iz izkusenj (okuzene in zunanje ustavljene naloge izpuscene, kot pri merjenju A/B). */
 export function statistike(zapisi: readonly ZapisIzkusnje[]): Statistike {
-  const ciste = zapisi.filter((z) => z.okuzeno === 0);
+  const ciste = zapisi.filter(stejeVAB);
   const kombi = new Map<string, { tip: string; mozgani: string; orodje: string; n: number; uspehov: number }>();
   const ver = new Map<string, { tip: string; veriga: string; n: number; uspehov: number }>();
   const vzroki = new Map<string, number>();
@@ -239,9 +254,9 @@ export function odlociAB(zU: number, z: number, bU: number, b: number): Odlocite
   return { odlocitev: delez(zU, z) - delez(bU, b) >= AB_RAZLIKA && zStat >= Z_AB ? "sprejmi" : "zavrzi", ...r };
 }
 
-/** Merilo sprejema (v kodi): na NOVIH nalogah z oznako kandidata; okuzene izpuscene. */
+/** Merilo sprejema (v kodi): na NOVIH nalogah z oznako kandidata; okuzene in zunanje ustavljene izpuscene. */
 export function ocenaAB(zapisi: readonly ZapisIzkusnje[], id: string): OdlocitevAB {
-  const t = zapisi.filter((z) => z.kandidat === id && z.okuzeno === 0);
+  const t = zapisi.filter((z) => z.kandidat === id && stejeVAB(z));
   const zK = t.filter((z) => z.krak === "z"), bK = t.filter((z) => z.krak === "brez");
   return odlociAB(zK.filter(uspeh).length, zK.length, bK.filter(uspeh).length, bK.length);
 }
@@ -262,7 +277,36 @@ export function posodobiVescine(
   const aktivnih = nove.filter((v) => v.stanje === "preizkus" || v.stanje === "sprejeta").length;
   // NALOGA-65 (slepi pregled 65 #6): po kalibraciji se vsebina vescine lahko razlikuje od id; znana je tudi trenutna vsebina
   const znane = [...nove, ...nove.filter((v) => v.vrsta === "veriga" && v.veriga?.length).map((v) => ({ id: idVescine("veriga", v.tip, v.veriga!.join(">")) }))];
-  return [...nove, ...najdiKandidate(zapisi, znane, o).slice(0, Math.max(0, NAJVEC_VESCIN - aktivnih))];
+  // splosni kandidati pred verigami: sicer bi prosto mesto vedno zasedla nova veriga in splosna lekcija ne bi nastala
+  return [...nove, ...[...kandidatiSplosnih(nove, znane, o.zdaj), ...najdiKandidate(zapisi, znane, o)].slice(0, Math.max(0, NAJVEC_VESCIN - aktivnih))];
+}
+
+/**
+ * Splosne lekcije (Harness², google-research/harness2 Apache-2.0: locene lekcije o nacinu dela za vse naloge od lekcij za eno vrsto;
+ * samo zamisel). Opozorilo iz zaprtega kataloga, ki je v vsaj MIN_TIPOV_SPLOSNE vrstah nalog sprejeto z A/B (abRazlicice) na vklopljeni
+ * vescini, postane kandidat vrste »opozorilo« za tip TIP_SPLOSNO: vedno v stanju preizkus (A/B na novih nalogah vseh vrst), nikoli
+ * neposredno sprejet; brez besedila mimo kataloga; znan id (tudi nagrobnik) ne nastane znova.
+ */
+export function kandidatiSplosnih(vescine: readonly Vescina[], obstojece: readonly Pick<Vescina, "id">[], zdaj: number): Vescina[] {
+  const znani = new Set([...obstojece, ...vescine].map((v) => v.id));
+  const poKodi = new Map<KodaOpozorila, Vescina[]>();
+  for (const v of vescine) {
+    // samo verige, katerih sprejeta razlicica je opozorilo (A/B skrajsanja ne meri opozorila)
+    if (v.vrsta !== "veriga" || v.stanje !== "sprejeta" || v.izklop || v.tip === TIP_SPLOSNO || !jeKodaOpozorila(v.opozorilo) || !v.abRazlicice || v.zakaj?.sprememba !== "opozorilo") continue;
+    poKodi.set(v.opozorilo, [...(poKodi.get(v.opozorilo) ?? []), v]);
+  }
+  const izhod: Vescina[] = [];
+  for (const [koda, vs] of poKodi) {
+    if (new Set(vs.map((v) => v.tip)).size < MIN_TIPOV_SPLOSNE) continue;
+    const id = idVescine("opozorilo", TIP_SPLOSNO, koda);
+    if (znani.has(id)) continue;
+    const vsota = (f: (a: ABRazlicice) => number) => vs.reduce((n, v) => n + f(v.abRazlicice!), 0);
+    izhod.push({
+      id, vrsta: "opozorilo", tip: TIP_SPLOSNO, opozorilo: koda, stanje: "preizkus", ustvarjena: zdaj,
+      odkritje: { n: vsota((a) => a.nova), uspehov: vsota((a) => a.novaUspehov), nPrimerjava: vsota((a) => a.stara), uspehovPrimerjava: vsota((a) => a.staraUspehov) },
+    });
+  }
+  return izhod;
 }
 
 const odstotek = (u: number, n: number) => `${Math.round(delez(u, n) * 100)} %`;
@@ -272,6 +316,8 @@ const odstotek = (u: number, n: number) => `${Math.round(delez(u, n) * 100)} %`;
  * in stevila. Vescina mozganov ne gre v kontekst (vpliva samo na vrstni red mozganov). null = ni kaj povedati.
  */
 export function besediloVescine(v: Vescina, register: ReadonlySet<string>, zahtevaPotrditev: ReadonlySet<string>): string | null {
+  // splosna lekcija: samo stavek iz kataloga (preoblikovan za vse vrste) in varovalo; podtaknjena koda ali drug tip = nic
+  if (v.vrsta === "opozorilo") return v.tip === TIP_SPLOSNO && jeKodaOpozorila(v.opozorilo) ? `${OPOZORILA[v.opozorilo].replace("Pri tej vrsti nalog", "Pri vec vrstah nalog")} ${VAROVALO_BESEDILA}` : null;
   // slepi pregled 57 #3: tudi ob uporabi samo bralna orodja iz registra (podtaknjena »sprejeta« veriga z orodjem s potrditvijo ne gre v kontekst)
   if (v.vrsta !== "veriga" || !v.veriga?.length || !v.veriga.every((x) => /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(x) && register.has(x) && !zahtevaPotrditev.has(x))) return null;
   const [prvo, ...ostala] = v.veriga;

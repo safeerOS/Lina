@@ -403,6 +403,8 @@ async function opisPrivzeto(slika: Buffer, root: string): Promise<{ ok: true; be
   const { callProvider } = await import("./providers.ts");
   const brain = await pogovorBrain(root);
   if (!brain) return { ok: false, sporocilo: "Ponudnik modela ni nastavljen." };
+  // S7: slika lastnikovega tiska je podatek; ob zasebnem pravilu ne gre oblaku
+  if (await (await import("./zasebno-varovala.server.ts")).zasebnoBlokiraOblak(root, brain.provider)) return { ok: false, sporocilo: await (await import("./zasebno-varovala.server.ts")).razlogZasebno(root, "slike tiska") };
   // N5 (B9): brez OmniRoute, brez samodejne zamenjave modela, brez brezplacnih modelov (klicOpisa)
   const klic = klicOpisa(brain, slika);
   if (!klic) return { ok: false, sporocilo: "Opis tiska prek OmniRoute ni dovoljen (slika bi lahko šla neznanemu ponudniku). Izberite ponudnika neposredno." };

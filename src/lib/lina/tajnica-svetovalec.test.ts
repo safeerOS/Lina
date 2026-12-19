@@ -133,3 +133,26 @@ test("počasna odpoved svetovalca ne podvoji tišine s ponudnikom", async () => 
   const pocasen = Object.assign(async () => { await new Promise((r) => setTimeout(r, 3_200)); return null; }, { rokMs: 7_000 });
   assert.equal(await svetovalecAliPonudnik(pocasen, "n", "v", async () => "od ponudnika"), null);
 });
+
+test("S7 (pregled zdruzitve 0.2.50): ob pravilu »zasebno samo lokalno« tajnica besed klicatelja ne pošlje svetovalcu (oblak)", async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "lina-tajnica-s7-"));
+  const bin = await mkdtemp(path.join(tmpdir(), "lina-tajnica-s7-bin-"));
+  const prej = process.env.PATH;
+  process.env.PATH = bin;
+  t.after(async () => {
+    process.env.PATH = prej;
+    await rm(dir, { recursive: true, force: true });
+    await rm(bin, { recursive: true, force: true });
+  });
+  await writeFile(path.join(bin, "claude"), "", { mode: 0o755 });
+  await writeFile(path.join(dir, "svetovalec-narocnina"), "");
+  await izberiSvetovalce(["claude"], dir, true);
+  let klicev = 0;
+  const zagon = (async () => (klicev++, "odgovor")) as never;
+  const { razumevanjeTajnice } = await import("./tajnica-svetovalec.server.ts");
+  assert.ok(await razumevanjeTajnice(dir, zagon), "predpogoj: brez pravila svetovalec tajnice velja");
+  await writeFile(path.join(dir, "izbira-mozganov.json"), JSON.stringify({ samodejno: true, zasebnoLokalno: true, prvi: {} }));
+  assert.equal(await razumevanjeTajnice(dir, zagon), undefined, "osebna tajnica: razumevanje ne gre svetovalcu");
+  assert.equal(await modelTajnice(dir, zagon), undefined, "podjetniška tajnica: osnutek ne gre svetovalcu");
+  assert.equal(klicev, 0);
+});

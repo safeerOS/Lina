@@ -260,8 +260,13 @@ export async function dodajIzraz(
   razlaga: string,
   dir?: string,
   zdaj: Date = new Date(),
+  /** 0.2.46 osebni slovar: kako Lina besedo narobe slisi (z vejicami), najvec 5; narek se popravi v izraz. */
+  slisano = "",
 ): Promise<{ ok: true; stanje: StanjeStrok } | { ok: false; razlog: "prazno" | "zasebno" | "polno" }> {
   const c = ocistiIzraz(izraz, NAJVEC_ZNAKOV_IZRAZA);
+  const surove = String(slisano ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+  const napake = surove.map((x) => ocistiIzraz(x, NAJVEC_ZNAKOV_IZRAZA));
+  if (napake.some((x) => !x)) return { ok: false, razlog: "zasebno" };
   if (!c) return { ok: false, razlog: typeof izraz === "string" && izraz.trim() ? "zasebno" : "prazno" };
   if (typeof razlaga === "string" && razlaga.trim() && !ocistiIzraz(razlaga, NAJVEC_ZNAKOV_RAZLAGE)) return { ok: false, razlog: "zasebno" };
   let polno = false;
@@ -276,7 +281,7 @@ export async function dodajIzraz(
       izraz: c,
       razlaga: ocistiIzraz(razlaga, NAJVEC_ZNAKOV_RAZLAGE),
       sopomenke: [],
-      napake: [],
+      napake: [...new Set(napake.filter((x) => x.toLowerCase() !== kl))].slice(0, 5),
       stroka: aktivneStroke(s)[0] ?? "splosno",
       vir: "rocno",
       stanje: "potrjen",
@@ -330,7 +335,7 @@ export type PogledStrok = {
   vklopljen: boolean;
   predlaganaStroka: string | null;
   stroke: Array<{ kljuc: string; ime: { sl: string; en: string }; izbrana: boolean; predlagana: boolean; izrazov: number }>;
-  izrazi: Array<{ id?: string; izraz: string; razlaga: string; stroka: string; vir: VirIzraza; predlog: boolean; n: number; znano: boolean; izvor?: string }>;
+  izrazi: Array<{ id?: string; izraz: string; razlaga: string; stroka: string; vir: VirIzraza; predlog: boolean; n: number; znano: boolean; izvor?: string; napake?: string[] }>;
   skritih: number;
 };
 
@@ -351,6 +356,7 @@ export async function pogledStrok(dir?: string): Promise<PogledStrok> {
       n: s.uporaba[v.izraz.toLowerCase()]?.n ?? 0,
       znano: izrazJeZnan(s, v.izraz),
       ...(v.izvor ? { izvor: v.izvor } : {}),
+      ...(v.vir === "rocno" && v.napake.length ? { napake: v.napake } : {}),
     })),
     skritih: s.skriti.length,
   };

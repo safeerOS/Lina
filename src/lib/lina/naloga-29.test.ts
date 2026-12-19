@@ -17,6 +17,7 @@ import { callProvider, callProviderZOrodji, NEPRICAKOVAN_ODGOVOR, PRAZEN_ODGOVOR
 import { DEFAULT_BRAIN_MODELS, DNI_PRED_UMIKOM, naslednikUmaknjenegaClaude, PRIPOROCENI_MODELI, UMAKNJENI_MODELI_CLAUDE } from "./types.ts";
 
 const KOREN = mkdtempSync(path.join(tmpdir(), "lina-naloga-29-"));
+process.env.XDG_RUNTIME_DIR = KOREN; // zagon odpre vticnico OS: nikoli v pravi mapi uporabnika
 process.on("exit", () => rmSync(KOREN, { recursive: true, force: true }));
 const praviFetch = globalThis.fetch;
 const KLJUC = "sk-ant-izmisljen-preizkusni-kljuc-0029";

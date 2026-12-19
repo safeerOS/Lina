@@ -5,7 +5,7 @@
  * - Strogo samo za asistentko (nikoli dostopno tajnici).
  */
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { readJsonFile, writeJson } from "./store.server.ts";
@@ -55,6 +55,14 @@ export async function cakajociPredlogIzdaje(root: string, zdajMs = Date.now()): 
   return p;
 }
 
+/** Absolutna pot (/... ali ~/...) iz zahteve lastnika; null = je ni. */
+function mapaIzBesedila(besedilo: string): string | null {
+  const m = besedilo.match(/(?:^|\s)((?:\/|~\/)[^\s"'«»,;]+)/);
+  if (!m) return null;
+  const pot = m[1]!.replace(/[.)]+$/, "");
+  return pot.startsWith("~/") ? (process.env.HOME ? path.join(process.env.HOME, pot.slice(2)) : null) : pot;
+}
+
 export async function pocistiPredlogIzdaje(root: string): Promise<void> {
   await writeJson(root, CEVOVOD_DATOTEKA, null).catch(() => undefined);
 }
@@ -64,20 +72,37 @@ export async function pripraviPredlogIzdaje(
   root: string,
   besedilo: string,
   opcije: { mapa?: string; veja?: string; vrsta?: VrstaCiljaIzdaje; en?: boolean; zdajMs?: number; zazeni?: ZagonUkaza } = {},
-): Promise<{ predlog: PredlogIzdaje; vprasanje: string }> {
+): Promise<{ predlog: PredlogIzdaje | null; vprasanje: string }> {
   const zazeni = opcije.zazeni ?? privzetiZagon;
   const vrsta = opcije.vrsta ?? zaznajVrstoCilja(besedilo);
-  const privzetaMapa =
-    opcije.mapa ??
-    (vrsta === "android"
-      ? path.join(process.env.HOME || "/home/uporabnik", "safeer-delo", "lina-delo", "agy-0216-android")
-      : path.join(process.env.HOME || "/home/uporabnik", "safeer-delo", "lina-delo", "agy-0216-rac"));
+  // A-K3 (0.2.50): brez izrecne mape (opcija ali absolutna pot v zahtevi) ni predloga; stara privzeta mapa bi izdala napacno kopijo
+  const izBesedila = opcije.mapa ?? mapaIzBesedila(besedilo);
+  const privzetaMapa = izBesedila ? path.resolve(izBesedila) : null;
+  if (!privzetaMapa) {
+    await pocistiPredlogIzdaje(root); // star predlog ne sme cakati na »da« za drugo zahtevo
+    return {
+      predlog: null,
+      vprasanje: opcije.en
+        ? "For a release I need the full path of the working copy (e.g. /home/…/lina-delo/<folder>). Send the request again with the path."
+        : "Za izdajo potrebujem celotno pot delovne kopije (npr. /home/…/lina-delo/<mapa>). Zahtevo pošljite znova s potjo.",
+    };
+  }
   let veja = opcije.veja ?? "";
   if (!veja && existsSync(privzetaMapa)) {
-    const g = await zazeni("git", ["rev-parse", "--abbrev-ref", "HEAD"], privzetaMapa, 10_000);
-    if (g.ok && g.stdout.trim()) veja = g.stdout.trim();
+    // samo koren delovne kopije: podmapa tujega repozitorija bi potisnila njegovo vejo
+    const k = await zazeni("git", ["rev-parse", "--show-toplevel"], privzetaMapa, 10_000);
+    if (k.ok && path.resolve(k.stdout.trim()) === realpathSync(privzetaMapa)) { // git vrne pravo pot (brez simbolnih povezav)
+      const g = await zazeni("git", ["rev-parse", "--abbrev-ref", "HEAD"], privzetaMapa, 10_000);
+      if (g.ok && g.stdout.trim()) veja = g.stdout.trim();
+    }
   }
-  if (!veja) veja = vrsta === "android" ? "agy-0216-android" : "agy-0216-rac";
+  if (!veja) {
+    await pocistiPredlogIzdaje(root);
+    return {
+      predlog: null,
+      vprasanje: opcije.en ? `${privzetaMapa} is not a git working copy: no release proposal.` : `${privzetaMapa} ni delovna kopija git: predloga izdaje nisem pripravila.`,
+    };
+  }
 
   const zdajMs = opcije.zdajMs ?? Date.now();
   const predlog: PredlogIzdaje = {
@@ -92,6 +117,22 @@ export async function pripraviPredlogIzdaje(
   return { predlog, vprasanje: vprasanjeZaPotrditevIzdaje(predlog, opcije.en === true) };
 }
 
+/** Korene, kjer se predlog ravno prevzema (sinhrona zapora: dva hkratna »da« ne prebereta istega predloga). */
+const prevzemanje = new Set<string>();
+
+/** Prebere in porabi cakajoci predlog; hkratni drugi klic za isti koren dobi null. */
+async function vzemiPredlogIzdaje(root: string): Promise<PredlogIzdaje | null> {
+  if (prevzemanje.has(root)) return null;
+  prevzemanje.add(root);
+  try {
+    const p = await cakajociPredlogIzdaje(root);
+    if (p) await pocistiPredlogIzdaje(root);
+    return p;
+  } finally {
+    prevzemanje.delete(root);
+  }
+}
+
 /**
  * Izvede potrjeni cevovod izdaje (CodeRabbit -> git push -> GitHub CI -> paket -> namestitev brez brisanja podatkov).
  * Predlog se takoj porabi (enkratna potrditev).
@@ -100,12 +141,11 @@ export async function potrdiInIzvediIzdajo(
   root: string,
   opcije: { en?: boolean; zazeni?: ZagonUkaza; obKoraku?: (sporocilo: string) => void } = {},
 ): Promise<{ ok: boolean; besedilo: string; izid: IzidCevovoda }> {
-  const predlog = await cakajociPredlogIzdaje(root);
+  const predlog = await vzemiPredlogIzdaje(root);
   if (!predlog) {
     const prazno: IzidCevovoda = { ok: false, koraki: [], povzetek: opcije.en ? "No pending release proposal." : "Ni čakajočega predloga izdaje (ali je potekel)." };
     return { ok: false, besedilo: prazno.povzetek, izid: prazno };
   }
-  await pocistiPredlogIzdaje(root);
 
   const zazeni = opcije.zazeni ?? privzetiZagon;
   const koraki: KorakIzida[] = [];
@@ -164,7 +204,6 @@ export async function potrdiInIzvediIzdajo(
       const izid: IzidCevovoda = { ok: false, koraki, povzetek: "" };
       return { ok: false, besedilo: oblikujIzidCevovoda(izid, opcije.en === true), izid };
     }
-    koraki.push({ korak: "Namestitev APK", ok: true, opis: "Podpisan APK (166efb0a...) bo pripravljen v artefaktih zagona za nadgradnjo brez brisanja podatkov." });
   } else {
     javi("3/4: Gradim Linux .deb paket ...");
     const build = await zazeni("npm", ["run", "build"], predlog.mapa, 180_000);
@@ -180,13 +219,12 @@ export async function potrdiInIzvediIzdajo(
       return { ok: false, besedilo: oblikujIzidCevovoda(izid, opcije.en === true), izid };
     }
     koraki.push({ korak: "Paket .deb", ok: true, opis: "Linux .deb paket je uspešno zgrajen v mapi izid/." });
-    koraki.push({ korak: "Namestitev in zagon", ok: true, opis: "Pripravljeno za varno nadgradnjo brez brisanja podatkov (pkexec apt install + zagon)." });
   }
 
   const izid: IzidCevovoda = {
     ok: true,
     koraki,
-    povzetek: opcije.en ? "All pipeline stages finished cleanly." : "Vsi koraki cevovoda izdaje so uspešno zaključeni.",
+    povzetek: opcije.en ? "Review, push and build finished. Install the package yourself; tests and install were not run." : "Pregled, potisk in gradnja so končani. Paket namesti sam; preizkusov in namestitve cevovod ne izvede.",
   };
   return { ok: true, besedilo: oblikujIzidCevovoda(izid, opcije.en === true), izid };
 }

@@ -20,6 +20,7 @@ import {
   NAVODILO_OCENE,
   PRIVZETE_NASTAVITVE,
   besediloOcene,
+  lokalnaOcenaPoZanimanjih,
   idjiHn,
   naslovVira,
   ocistiNastavitve,
@@ -574,6 +575,8 @@ export async function noviceOceni(token: string | null, dir?: string, odv?: Part
     .slice(0, MEJA_OCENJEVANJA);
   if (!kandidati.length) return { ok: true, pogled: sestaviPogled(shranjeno, predpomnilnik, ocene, zdaj) };
 
+  // S7 (b): ob zasebnem pravilu oblak oceni splosno, po zanimanjih razvrsti koda tu (lasten streznik dobi zanimanja)
+  const zasebno = await (await import("./zasebno-varovala.server.ts")).zasebnoBlokiraOblak(root, brain.provider);
   const paketi: Postavka[][] = [];
   for (let i = 0; i < kandidati.length; i += PAKET_OCEN) paketi.push(kandidati.slice(i, i + PAKET_OCEN));
   let napaka = "";
@@ -582,7 +585,7 @@ export async function noviceOceni(token: string | null, dir?: string, odv?: Part
   await vSkupinah(paketi, HKRATI_OCEN, async (paket) => {
     const odgovor = await callProvider({
       ...brain,
-      text: besediloOcene(shranjeno.zanimanja, paket),
+      text: besediloOcene(zasebno ? "" : shranjeno.zanimanja, paket),
       system: NAVODILO_OCENE,
       maxTokens: 1500,
       najvecZnakov: 4000,
@@ -598,7 +601,11 @@ export async function noviceOceni(token: string | null, dir?: string, odv?: Part
     const razbrane = razberiOceneModela(odgovor.text, paket.length);
     if (!razbrane.length) return;
     uspelih += 1;
-    for (const r of razbrane) nove.set(paket[r.i].kljuc, { o: r.ocena, p: r.povzetek, cas: zdaj.toISOString() });
+    for (const r of razbrane) {
+      const p = paket[r.i];
+      const o = zasebno ? lokalnaOcenaPoZanimanjih(shranjeno.zanimanja, `${p.naslov} ${p.odlomek ?? ""}`, r.ocena) : r.ocena;
+      nove.set(p.kljuc, { o, p: r.povzetek, cas: zdaj.toISOString() });
+    }
   });
   if (!uspelih) return { ok: false, sporocilo: napaka || "Model ni vrnil uporabljivih ocen. Poskusite znova." };
 

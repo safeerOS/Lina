@@ -2,7 +2,7 @@
 
 Lina je AI telefonska tajnica (in pozneje osebni asistent) iz druzine Safeer. Odlocitve lastnika (9. 11. 2026):
 - Locena aplikacija (ne del Safeer OS). Tece pri uporabniku na racunalniku z Linuxom ali Windows; streznik samo na 127.0.0.1.
-- Mozgani: kljuc, ki ga vnese uporabnik (Gemini, OpenAI, Claude; Grok kot moznost). Brez lokalnih modelov. Kljuc sifriran
+- Mozgani: kljuc, ki ga vnese uporabnik (Gemini, OpenAI, Claude; Grok kot moznost). Lokalni modeli le kot izrecna izbira uporabnika (»Lasten strežnik«, OpenAI-zdruzljiv, NALOGA-77; klici samo na potrjeni napravi v domacem omrezju), nikoli privzeto. Kljuc sifriran
   na strezniku, nikoli nazaj v brskalnik, nikoli v dnevnik ali datoteko v cistem besedilu.
 - Mapo s podatki uporabnik izbere sam (privzeto Linux ~/.local/share/lina, Windows %LOCALAPPDATA%\Lina); ob menjavi preveri,
   prenesi, staro pusti nedotaknjeno, opozori na mapo v oblaku ali dostopno drugim.
@@ -2148,7 +2148,7 @@ varovala NISO v pozivu, ampak v kodi pred vsakim dejanjem: model predlaga, koda 
   Brez gita (patch) odloca drevo pred in po patch ter po preizkusih; z gitom in pri posodobitvi z izvirnikom commit med preizkusi = spor.
   Odtis SHA-256 v `zaveza-odtis.json` (preizkus `zaveza-odtis.test.ts`); nov odtis (`scripts/zaveza-odtis.mts`) samo po lastnikovem »da«.
   To je zaznava spremembe, ne podpis z lastnikovim kljucem.
-- »Ustavi vse« (Avtonomija, obstojeci gumb; z naprave ozjega kroga podpisan `POST /ustavi-vse`, gumba na telefonu se NI): najprej trajno stanje,
+- »Ustavi vse« (Avtonomija, obstojeci gumb; z naprave ozjega kroga podpisan `POST /ustavi-vse`, gumb v »Agenti in naloge« na telefonu; odgovor `ustavljeno: false` in `napake`, ce se kak del ni ustavil): najprej trajno stanje,
   nato takoj procesi (agenti, ki jih je zagnala Lina, Grok v ozadju, vsi Kerneli), nato z rokom 5 s naloge orkestratorja in naloge agentov
   (dodeljene in cakajoce se PREKLICEJO, ne cakajo na Nadaljuj), nato procesi se enkrat; vrata znova tik pred zagonom agenta in ukazom Kernela; med
   ustavitvijo vrata zavrnejo vsako dejanje, nova naloga orkestratorja in naloga s telefona (423) se ne zacneta. »Nadaljuj« samo lastnik na

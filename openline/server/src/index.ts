@@ -1,4 +1,6 @@
 import { bindHost } from "./lan.js";
+import { createInterface } from "node:readline";
+import { razberiVrsticoGlasu } from "./lina-glas.js";
 import { stripSecretQuery, isAllowedLanUrl } from "./lan-url.js";
 import { linaStreamConfig } from "./lina.js";
 import { createGatewayServer } from "./server.js";
@@ -77,6 +79,14 @@ const gateway = createGatewayServer({
   certFingerprint: tls.fingerprint256,
   trustedProxyHeader,
 });
+
+// Lina (mati) javlja po stdin, ali ima glas za klic s telefona (lina-glas.ts). Samo ko klice posreduje Lini.
+if (lina) {
+  createInterface({ input: process.stdin, crlfDelay: Infinity }).on("line", (vrstica) => {
+    const glas = razberiVrsticoGlasu(vrstica);
+    if (glas !== undefined) gateway.linaGlas.nastavi(glas);
+  });
+}
 
 gateway.listen(port, host).then(() => {
   console.log(`OpenLine slusa na ${publicUrl}`);

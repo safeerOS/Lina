@@ -5,7 +5,8 @@
  * modela (isti za vse ponudnike). Klici tajnice ga ne dobijo (seja »asistent«). Napaka spomina nikoli ne podre pogovora.
  * V dnevnik gredo samo stevila. Komentarji so brez sumnikov.
  */
-import { appendFile, chmod, mkdir, rm } from "node:fs/promises";
+import { constants } from "node:fs";
+import { mkdir, open, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
 import { isci, izbrisiVse, jeSpominBazeVklopljen, nastaviSpominBaze, sledeciObrati, zapisiObrat, type ObratZapis } from "./spomin-baza.server.ts";
@@ -45,8 +46,14 @@ export async function arhivirajIzpadla(root: string, prej: readonly VrsticaPogov
   const mapa = resolveDataDir(root);
   await mkdir(mapa, { recursive: true, mode: 0o700 });
   const pot = path.join(mapa, ARHIV_POGOVORA);
-  await appendFile(pot, izpadla.map((s) => JSON.stringify(s)).join("\n") + "\n", { mode: 0o600 });
-  await chmod(pot, 0o600).catch(() => undefined);
+  // O_NOFOLLOW: podtaknjena simbolna povezava na mestu arhiva ne preusmeri zapisa in chmod v tujo datoteko
+  const fh = await open(pot, constants.O_APPEND | constants.O_CREAT | constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0), 0o600);
+  try {
+    await fh.appendFile(izpadla.map((s) => JSON.stringify(s)).join("\n") + "\n");
+    await fh.chmod(0o600).catch(() => undefined);
+  } finally {
+    await fh.close();
+  }
   return izpadla.length;
 }
 export const NAJVEC_PRIKLICANIH = 6;
@@ -131,5 +138,8 @@ export async function izbrisiSpominPogovorov(token: string | null, dir?: string)
   // povzetek starejsega pogovora (asistent-pogovor.server.ts) je izpeljan iz pogovorov: ob izbrisu spomina gre tudi on
   await rm(path.join(root, "asistent-povzetek.json"), { force: true });
   await rm(path.join(root, ARHIV_POGOVORA), { force: true });
+  await rm(path.join(root, "pogovor-zavrzeno.jsonl"), { force: true });
+  // F3: tudi arhivirani pogovori (pogovori-arhiv.server.ts) so pogovori v spominu
+  for (const ime of await readdir(root).catch(() => [] as string[])) if (/^pogovor-arhiv-[a-f0-9]{16}\.json$/.test(ime)) await rm(path.join(root, ime), { force: true });
   return { izbrisanih };
 }

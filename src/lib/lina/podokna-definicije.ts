@@ -34,6 +34,8 @@ export const NASTAVITVE = {
     { id: "potrditev", oznaka: "nastPodPotrditev", razdelki: ["pr-potrditev"] },
     { id: "mozgani", oznaka: "nastPodMozgani", razdelki: ["nast-mozgani"] },
     { id: "podatki", oznaka: "nastPodPodatki", razdelki: ["nast-shranjevanje", "mapa-zapiskov", "pr-snemanje"] },
+    // »Kaj vem o tebi« (16. 12. 2026): v Nastavitvah, ker je Znanje v osebnem nacinu skrito
+    { id: "kajvem", oznaka: "znPodSpomin", razdelki: ["nast-kaj-vem"] },
     { id: "dodatki", oznaka: "uiDodatkiNaslov", razdelki: ["nast-dodatki"] },
     { id: "strani", oznaka: "nastPodStrani", razdelki: ["nast-strani"] },
     { id: "narocila", oznaka: "nastPodNarocila", razdelki: ["nast-narocila"] },
@@ -55,7 +57,7 @@ export const ZNANJE = {
     { id: "splet", oznaka: "znPodSplet", razdelki: ["splet-naslov"] },
     { id: "vrzeli", oznaka: "znPodVrzeli", razdelki: ["zn-vrzeli"] },
     { id: "kljuci", oznaka: "znPodKljuci", razdelki: ["zn-kljuci"] },
-    { id: "spomin", oznaka: "znPodSpomin", razdelki: ["zn-nujni", "zn-spomin"], sidra: ["nujni"] },
+    { id: "spomin", oznaka: "znPodNujni", razdelki: ["zn-nujni"], sidra: ["nujni"] },
     { id: "avtonomija", oznaka: "samostojnoNaslov", razdelki: ["zn-avtonomija"] },
   ],
 } as const satisfies DefinicijaPodoken;

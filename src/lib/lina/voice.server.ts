@@ -51,7 +51,7 @@ import { aktivniKlici, klicTece } from "./aktivni-klic.ts";
 import { Zbiralnik, trenutniZbiralnik, vZbiralniku } from "./meritve.server.ts";
 import type { ModelRazumevanja } from "./razumevanje.server.ts";
 import { ogrejZaKlic } from "./ogrevanje-klica.server.ts";
-import { obIzrekuKlicatelja, zazeniPospravljanjePosnetkov } from "./snemanje.server.ts";
+import { obIzrekuKlicatelja, pravilaZaKlic, zazeniPospravljanjePosnetkov } from "./snemanje.server.ts";
 import { twimlLive } from "./live/twiml.ts";
 import { izdajZetonLive } from "./live/zeton.ts";
 
@@ -712,6 +712,11 @@ async function obdelajVoiceZahtevo(
   }
 
   async function obdelaj(): Promise<Response> {
+    // S7 (lastnik 14. 12. 2026): kdor ob zasebnem pravilu ne sprejme Twilia kot operaterja, klic zavrne pred vsakim govorom in razpoznavo
+    // (vse poti razen /status, ki samo pospravi klic). Nov klic dobi Reject, klic, ki ze tece (pravilo vklopljeno med klicem), Hangup.
+    if (!url.pathname.endsWith("/status") && (await (await import("./zasebno-varovala.server.ts")).zavrniTwilioObPravilu(root))) {
+      return poslji(url.pathname.endsWith("/incoming") ? "<Reject/>" : "<Hangup/>");
+    }
     // Potrditev nujnega klica na osebnem telefonu (Number url, klicana noga, pred povezavo). Podpis je ze preverjen za vsak naslov.
     // Linin klic je v sid (poizvedba je v podpisanem naslovu). Brez pritiska 1 klicana noga odloži: Dial se konca neuspesno
     // in klicatelj se vrne Lini. Samo oznaka na zapisu klica, brez vsebine in stevilke.
@@ -765,7 +770,7 @@ async function obdelajVoiceZahtevo(
     const zahteva = callSid ? (zahteveKlica.get(kljucZahtev)?.n ?? 0) + 1 : 0;
     if (callSid) zahteveKlica.set(kljucZahtev, { n: zahteva, at: ura() });
     const line = await loadLine(root);
-    const pravila = await loadPravila(root);
+    const pravila = await pravilaZaKlic(root, await loadPravila(root)); // S7: ob pravilu brez snemanja in brez njegove napovedi
     // Izrazi kataloga v obeh nacinih (lastnik 23. 11. 2026: privzeto vse za podjetje in osebno; samo za podjetja je le, kar izrecno
     // narocim). izrazeKatalogaIzklop = meritev brez njih (samo pravila.json).
     // Prilagodljivi kontekst (24. 11. 2026): izrazi stroke za izrazi kataloga (samo branje slovarja; prazno ob izklopu stikala).

@@ -399,10 +399,19 @@ describe("naloga 45: sifriranje in odsifriranje", { concurrency: 1 }, () => {
     assert.equal(existsSync(path.join(e.dom, "Javno")), false, "model ni preusmeril kljucev");
     // nikjer v podatkih Line (tudi zgodovina naloge) ni zasebnega kljuca
     const telo = [...(await teloKljuca(path.join(e.mapaKljucev, IME_ZASEBNEGA_B))), ...(await teloKljuca(path.join(e.mapaKljucev, IME_ZASEBNEGA_A)))];
-    for (const p of await vseDatoteke(e.root)) {
-      const vsebina = await readFile(p, "latin1");
-      assert.doesNotMatch(vsebina, /PRIVATE KEY/, p);
-      for (const t of telo) assert.ok(!vsebina.includes(t), p);
+    // Atomarni zapis v ozadju (.indeks.json.*.tmp -> rename) lahko datoteko odstrani med seznamom in branjem (CI 88270bd6, ENOENT):
+    // izginula se preskoci, nato se cel pregled ponovi, da je preverjena tudi koncna datoteka.
+    for (let krog = 0, izginila = true; izginila && krog < 5; krog++) {
+      izginila = false;
+      for (const p of await vseDatoteke(e.root)) {
+        const vsebina = await readFile(p, "latin1").catch((napaka: NodeJS.ErrnoException) => {
+          if (napaka.code !== "ENOENT") throw napaka;
+          izginila = true;
+          return "";
+        });
+        assert.doesNotMatch(vsebina, /PRIVATE KEY/, p);
+        for (const t of telo) assert.ok(!vsebina.includes(t), p);
+      }
     }
     // sifriraj_mapo skozi orodjaLine: izhod zunaj dovoljenih map zavrnjen (prava dovoljenaPot)
     const r = await orodjaLine(e.root, { zaupno: e.odv }).find((x) => x.definicija.ime === "sifriraj_mapo")!.izvedi({ mapa: repo, izhod: path.join(e.baza, "zunaj.tar.gpg") }, ctx());

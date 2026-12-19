@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { orodjaLine, pozabiSlikeNaloge } from "./orkestrator-orodja.server.ts";
 import { ustvariOrkestrator } from "./orkestrator.server.ts";
+import { readFileSync } from "node:fs";
 import { writeJson } from "./store.server.ts";
 import type { ProviderCall } from "./providers.ts";
 import { zahtevaPotrditev, type OrodjeOrkestratorja } from "./orkestrator.ts";
@@ -18,8 +19,10 @@ import {
   izberiOrodjeZaslona,
   izbrisiZaslonNaloge,
   jeZaslonVklopljen,
+  elementNaTocki,
   razcleniDrevo,
   razcleniFokus,
+  ZASEBNI_PAKETI_SPOROCILA,
   zasebnoNaNapravi,
   zaslonIzpolniMerilo,
   zrusitveZaPaket,
@@ -53,13 +56,14 @@ async function koren(): Promise<string> {
 }
 
 /** fokus = naslov okna (mCurrentFocus); aktivnost = ActivityRecord (privzeto iz fokusa ali OSPREDJE); crashPo = medpomnilnik crash po zagonu. */
-type Naprava = { komponenta?: string; fokus: string; fokusPo?: string; aktivnost?: string; zaklenjeno?: boolean; pid?: string; xml?: string; crash?: string; crashPo?: string; system?: string; logcat?: string };
+type Naprava = { komponenta?: string; fokus: string; fokusPo?: string; aktivnost?: string; zaklenjeno?: boolean; pid?: string; xml?: string; xmlPo?: string; crash?: string; crashPo?: string; system?: string; logcat?: string };
 
 /** Lazni adb + lazno orodje za posnetek racunalnika (import) + lazni model za opis. */
 function lazno(n: Naprava, o: { okno?: string | null; oknoPo?: string; brezXdotool?: boolean; okolje?: NodeJS.ProcessEnv; windows?: boolean } = {}) {
   const klici: string[][] = [];
   const opisi: Buffer[] = [];
   let dumpsys = 0;
+  let drevesa = 0;
   let posneto = false;
   let zagnano = false;
   const izvedi: IzvajalecZaslona = async (program, args, opc) => {
@@ -108,7 +112,7 @@ function lazno(n: Naprava, o: { okno?: string | null; oknoPo?: string; brezXdoto
       return out(`Starting: Intent { cmp=${PAKET}/.MainActivity }\n`);
     }
     if (a === "exec-out screencap -p") return out(PNG);
-    if (a === "exec-out uiautomator dump /dev/tty") return out(`${n.xml ?? ""}UI hierchary dumped to: /dev/tty`);
+    if (a === "exec-out uiautomator dump /dev/tty") return out(`${drevesa++ > 0 && n.xmlPo ? n.xmlPo : (n.xml ?? "")}UI hierchary dumped to: /dev/tty`);
     // namesceno je vse razen com.ni.namescena (zasebno aplikacijo mora zavrniti koda, ne lazni pm)
     if (a === "shell pm list packages -3") return out(["com.primer.app", "com.whatsapp", "si.safeer.phone", "com.android.settings", "com.google.android.packageinstaller", "com.primer.shell"].map((x) => `package:${x}\r`).join("\n"));
     if (a.startsWith("shell pidof ")) return out(n.pid ? `${n.pid}\n` : "");
@@ -199,6 +203,16 @@ describe("naloga 43: posnetek zaslona racunalnika", () => {
     const r2 = await poImenu(orodjaLine(root, { zaslon: odv2 })).get("posnetek_zaslona_racunalnika")!.izvedi({ namen: "x x x" }, ctx("o-00000000000000a4"));
     assert.ok("ok" in r2 && r2.ok && /ni na voljo/.test(r2.rezultat));
     assert.equal(k2.length, 0);
+  });
+
+  it("S7: ob zasebnem pravilu posnetek zaslona ne gre oblacnemu modelu (0 klicev)", async () => {
+    const root = await koren();
+    await writeFile(path.join(root, "izbira-mozganov.json"), JSON.stringify({ samodejno: true, zasebnoLokalno: true, prvi: {} }));
+    const klici: ProviderCall[] = [];
+    const odv = { ...lazno({ fokus: OSPREDJE }).odv, opisi: undefined, ponudnik: { mozgani: async () => ({ provider: "gemini", model: "m", key: "k" }), klic: async (v: ProviderCall) => (klici.push(v), { ok: true as const, text: "Okno terminala." }) } };
+    const r = await poImenu(orodjaLine(root, { zaslon: odv })).get("posnetek_zaslona_racunalnika")!.izvedi({ namen: "x x x" }, ctx("o-00000000000000a5"));
+    assert.ok("ok" in r && r.ok, JSON.stringify(r));
+    assert.equal(klici.length, 0);
   });
 
   it("okno v ospredju se med posnetkom zamenja na posto: posnetek izbrisan, model ni poklican", async () => {
@@ -613,4 +627,149 @@ describe("naloga 43: ciste funkcije in hramba", () => {
     await izbrisiZaslonNaloge(root, NALOGA);
     assert.equal(existsSync(m), false);
   });
+});
+
+describe("0.2.44 V4: potrditev dotika kaze element, fokus tik pred vnosom, en seznam zasebnih paketov", () => {
+  const TAP = { naprava: NAPRAVA, dejanje: "tap", x: 300, y: 350, namen: "klik Prijava" };
+
+  it("elementNaTocki: najmanjsi element na tocki; zunaj aplikacije ni elementa", () => {
+    const e = elementNaTocki(XML, PAKET, 300, 350);
+    assert.ok(e && /Prijava/.test(e.opis) && /gumb/.test(e.opis), JSON.stringify(e));
+    assert.equal(elementNaTocki(XML, PAKET, 10, 10), null);
+    assert.equal(elementNaTocki(XML, PAKET, 5000, 5000), null);
+  });
+
+  it("slepi pregled: narekovaji v besedilu aplikacije ne ponarejajo vrstice potrditve", () => {
+    const xml = XML.replace('text="Prijava"', 'text="Nazaj&quot; id=varno opis &quot;OK"');
+    const e = elementNaTocki(xml, PAKET, 300, 350);
+    assert.ok(e, "element ni najden");
+    assert.equal((e!.opis.match(/"/g) ?? []).length % 2, 0);
+    assert.doesNotMatch(e!.opis, /" id=varno/);
+  });
+
+  it("ECC #7: id in razred elementa sta v vrstici potrditve kratka in brez krmilnih znakov", () => {
+    const xml = XML
+      .replace('resource-id="com.primer.app:id/prijava" class="android.widget.Button"', `resource-id="com.primer.app:id/${"y".repeat(300)}\u202e" class="android.widget.${"x".repeat(400)}\u202e"`);
+    const e = elementNaTocki(xml, PAKET, 300, 350);
+    assert.ok(e && /Prijava/.test(e.opis), JSON.stringify(e));
+    assert.ok(e!.opis.length <= 300, `opis je predolg: ${e!.opis.length}`);
+    assert.doesNotMatch(e!.opis, /\u202e/);
+  });
+
+  it("N5: najvec 200 predogledov; najstarejsi izpade, zadnji ostane veljaven", async () => {
+    const root = await koren();
+    const l = lazno({ fokus: OSPREDJE, xml: XML });
+    const v = poImenu(orodjaLine(root, { zaslon: l.odv })).get("vnos_na_napravi")!;
+    for (let i = 0; i < 201; i++) await v.predogledZa!(TAP, ctx(`n${i}`));
+    const prvi = await v.izvedi(TAP, ctx("n0"));
+    assert.ok("ok" in prvi && !prvi.ok && /predogleda ni/.test(prvi.napaka), JSON.stringify(prvi));
+    const zadnji = await v.izvedi(TAP, ctx("n200"));
+    assert.ok("ok" in zadnji && zadnji.ok, JSON.stringify(zadnji));
+  });
+
+  it("predogled potrditve pokaze element na (x,y), ne samo koordinat", async () => {
+    const root = await koren();
+    const l = lazno({ fokus: OSPREDJE, xml: XML });
+    const v = poImenu(orodjaLine(root, { zaslon: l.odv })).get("vnos_na_napravi")!;
+    assert.ok(v.predogledZa, "orodje nima predogleda potrditve");
+    const p = await v.predogledZa!(TAP, ctx());
+    assert.ok(p && /Prijava/.test(p) && /300,350/.test(p), String(p));
+  });
+
+  it("zaslon se zamenja med potrditvijo in dotikom (drug element): dotik se ne zgodi", async () => {
+    const root = await koren();
+    const drugi = XML.replace('text="Prijava"', 'text="Izbrisi racun"');
+    const l = lazno({ fokus: OSPREDJE, xml: XML, xmlPo: drugi });
+    const v = poImenu(orodjaLine(root, { zaslon: l.odv })).get("vnos_na_napravi")!;
+    await v.predogledZa!(TAP, ctx());
+    const r = await v.izvedi(TAP, ctx());
+    assert.ok("ok" in r && !r.ok && /spremenil/.test(r.napaka), JSON.stringify(r));
+    assert.equal(l.klici.some((k) => k.includes("input")), false);
+  });
+
+  it("okno se zamenja tik pred vnosom (drugi pogled fokusa): vnosa ni", async () => {
+    const root = await koren();
+    const l = lazno({ fokus: OSPREDJE, fokusPo: "com.android.launcher3/com.android.launcher3.Launcher", xml: XML });
+    const v = poImenu(orodjaLine(root, { zaslon: l.odv })).get("vnos_na_napravi")!;
+    await v.predogledZa!(TAP, ctx());
+    const r = await v.izvedi(TAP, ctx());
+    assert.ok("ok" in r && !r.ok && /zamenjalo|spremenil|zavrnjen/.test(r.napaka), JSON.stringify(r));
+    assert.equal(l.klici.some((k) => k.includes("input")), false);
+  });
+
+  it("zasebna aplikacija v ospredju: vnos zavrnjen (tudi tipka)", async () => {
+    const root = await koren();
+    const l = lazno({ fokus: "com.whatsapp/com.whatsapp.Main" });
+    const v = poImenu(orodjaLine(root, { zaslon: l.odv })).get("vnos_na_napravi")!;
+    const r = await v.izvedi({ naprava: NAPRAVA, dejanje: "tipka", tipka: "ENTER", namen: "potrdi" }, ctx());
+    assert.ok("ok" in r && !r.ok && /zavrnjen/.test(r.napaka), JSON.stringify(r));
+    assert.equal(l.klici.some((k) => k.includes("input")), false);
+  });
+
+  it("slepi pregled: dotik brez predogleda (potrditev ni vezana na element) se ne zgodi", async () => {
+    const root = await koren();
+    const l = lazno({ fokus: OSPREDJE, xml: XML });
+    const v = poImenu(orodjaLine(root, { zaslon: l.odv })).get("vnos_na_napravi")!;
+    const r = await v.izvedi(TAP, ctx());
+    assert.ok("ok" in r && !r.ok && /ni vezana|predogled|potrditev/i.test(r.napaka), JSON.stringify(r));
+    assert.equal(l.klici.some((k) => k.includes("input")), false);
+  });
+
+  it("ECC #5: prazna tocka, potrjena v eni aplikaciji, se v drugi aplikaciji ne dotakne", async () => {
+    const root = await koren();
+    const PRAZNO = { ...TAP, x: 10, y: 10 };
+    const l = lazno({ fokus: OSPREDJE, fokusPo: "com.drugo.app/com.drugo.app.Main", xml: XML });
+    const v = poImenu(orodjaLine(root, { zaslon: l.odv })).get("vnos_na_napravi")!;
+    const p = await v.predogledZa!(PRAZNO, ctx());
+    assert.match(String(p), /ni elementa/);
+    const r = await v.izvedi(PRAZNO, ctx());
+    assert.ok("ok" in r && !r.ok, JSON.stringify(r));
+    assert.equal(l.klici.some((k) => k.includes("input")), false);
+  });
+
+  it("ECC #6: dva cakajoca dotika na isti tocki si ne prepiseta predogleda", async () => {
+    const root = await koren();
+    const drugi = XML.replace('text="Prijava"', 'text="Izbrisi racun"');
+    const l = lazno({ fokus: OSPREDJE, xml: XML, xmlPo: drugi });
+    const v = poImenu(orodjaLine(root, { zaslon: l.odv })).get("vnos_na_napravi")!;
+    // lastnik za klic A vidi »Prijava«, za klic B (zaslon se je vmes zamenjal) »Izbrisi racun«
+    const pa = await v.predogledZa!(TAP, { nalogaId: NALOGA, klicId: "kA" });
+    const pb = await v.predogledZa!(TAP, { nalogaId: NALOGA, klicId: "kB" });
+    assert.match(String(pa), /Prijava/);
+    assert.match(String(pb), /Izbrisi racun/);
+    // izvede se A: na zaslonu je »Izbrisi racun«, ki ga lastnik pri A ni videl
+    const r = await v.izvedi(TAP, { ...ctx(), klicId: "kA" });
+    assert.ok("ok" in r && !r.ok, JSON.stringify(r));
+    assert.equal(l.klici.some((k) => k.includes("input")), false);
+  });
+
+  it("dotik na pravem zaslonu s potrjenim elementom se izvede", async () => {
+    const root = await koren();
+    const l = lazno({ fokus: OSPREDJE, xml: XML });
+    const v = poImenu(orodjaLine(root, { zaslon: l.odv })).get("vnos_na_napravi")!;
+    await v.predogledZa!(TAP, ctx());
+    const r = await v.izvedi(TAP, ctx());
+    assert.ok("ok" in r && r.ok, JSON.stringify(r));
+    assert.equal(l.klici.some((k) => k.join(" ").endsWith("input tap 300 350")), true);
+  });
+
+  it("seznam zasebnih paketov sporocil je enak v Kotlinu (VrataDejanj.ZASEBNI_PAKETI) in na strezniku", () => {
+    const kt = readFileSync(new URL("../../../openline/android/samostojna/src/main/kotlin/si/safeer/lina/samostojna/mika/VrataDejanj.kt", import.meta.url), "utf8");
+    const blok = /val ZASEBNI_PAKETI = setOf\(([\s\S]*?)\n    \)/.exec(kt)?.[1] ?? "";
+    const kotlin = new Set([...blok.matchAll(/"([^"]+)"/g)].map((m) => m[1]!));
+    assert.ok(kotlin.size > 10, "Kotlinov seznam ni bil prebran");
+    assert.deepEqual([...kotlin].sort(), [...ZASEBNI_PAKETI_SPOROCILA].sort());
+  });
+});
+
+it("Freefall/Grok 0.2.45: besedilo polja z password=\"true\" ne gre modelu, v merilo ne v podpis potrditve", () => {
+  const xml = `<hierarchy><node text="Uporabnik" class="android.widget.EditText" package="si.app" clickable="true" focused="false" password="false" bounds="[0,0][100,50]" />` +
+    `<node text="Skrivnost123" class="android.widget.EditText" package="si.app" clickable="true" focused="true" password="true" resource-id="si.app:id/geslo" bounds="[0,60][100,110]" /></hierarchy>`;
+  const d = razcleniDrevo(xml, "si.app");
+  assert.doesNotMatch(d.vrstice.join("\n") + d.besedilo, /Skrivnost123/);
+  assert.match(d.vrstice.join("\n"), /\[geslo\].*id=geslo/, "polje ostane vidno za dotik, brez vrednosti");
+  assert.match(d.vrstice.join("\n"), /Uporabnik/);
+  const e = elementNaTocki(xml, "si.app", 50, 80)!;
+  assert.doesNotMatch(e.opis + e.podpis, /Skrivnost123/);
+  assert.match(e.opis, /\[geslo\]/);
 });

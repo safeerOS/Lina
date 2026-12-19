@@ -8,13 +8,19 @@
  * Komentarji so brez sumnikov.
  */
 
-export type VirPotrebe = "tajnica" | "vprasanja" | "avtonomija" | "n8n" | "posta" | "poraba" | "preklop" | "povezave" | "klici";
+export type VirPotrebe = "tajnica" | "vprasanja" | "avtonomija" | "n8n" | "posta" | "poraba" | "preklop" | "povezave" | "okolje" | "klici";
+
+/** F6 doctor: manjkajoci deli za upravljanje racunalnika (okolje-racunalnika.server.ts); streznik vrne samo id-je, besedilo je v vmesniku. */
+export type IdOkolja = "wayland" | "xvfb" | "xephyr" | "upravljalnik" | "xdotool" | "atspi" | "rsdo" | "lokalni" | "safeerctl";
+/** Brez teh upravljanje racunalnika ne dela: samo ti so na Domovu. Ostali so neobvezni in samo v porocilu scripts/lina-doctor.mts. */
+export const OBVEZNO_OKOLJE: ReadonlySet<IdOkolja> = new Set<IdOkolja>(["wayland", "xvfb", "upravljalnik", "xdotool", "atspi"]);
+export const RED_OKOLJA: readonly IdOkolja[] = ["wayland", "xvfb", "xephyr", "upravljalnik", "xdotool", "atspi", "rsdo", "lokalni", "safeerctl"];
 
 /** Vrstni red na kartici: najprej tajnica (klici), nato kar ustavi delo agentov, nato posta, poraba in povezave. */
-export const RED_VIROV: readonly VirPotrebe[] = ["tajnica", "vprasanja", "avtonomija", "n8n", "posta", "poraba", "preklop", "povezave", "klici"];
+export const RED_VIROV: readonly VirPotrebe[] = ["tajnica", "vprasanja", "avtonomija", "n8n", "posta", "poraba", "preklop", "povezave", "okolje", "klici"];
 
 export type IzidVira =
-  | { vir: VirPotrebe; stevilo: number; najstarejse: string | null; stopnja?: "opozorilo" | "dosezena"; pot?: "nadomestek" | "brez"; prek?: string }
+  | { vir: VirPotrebe; stevilo: number; najstarejse: string | null; stopnja?: "opozorilo" | "dosezena"; pot?: "nadomestek" | "brez"; prek?: string; manjka?: IdOkolja[] }
   | { vir: VirPotrebe; napaka: true };
 
 export type KajPotrebujeTebe = { vklop: boolean; viri: IzidVira[] };
@@ -31,6 +37,8 @@ export const STRAN_VIRA: Record<VirPotrebe, string> = {
   // NALOGA-95: izlocen ponudnik (potekla prijava Google, neveljaven kljuc) - Nastavitve → Možgani
   preklop: "nastavitve",
   povezave: "nastavitve",
+  // F6: Linin zaslon in upravljanje oken sta na strani Racunalnik
+  okolje: "racunalnik",
   klici: "klic",
 };
 
@@ -78,15 +86,17 @@ export function zKlici(viri: readonly IzidVira[], nepregledani: number): IzidVir
 
 // ------------------------------------------------------------------ Stanje povezav
 
-export type StanjePovezave = "deluje" | "nastavljeno" | "ni_nastavljeno" | "napaka";
+export type StanjePovezave = "deluje" | "nastavljeno" | "ni_nastavljeno" | "ni_v_uporabi" | "napaka";
 export type IdPovezave = "google" | "sip" | "twilio" | "brave" | "tinyfish" | "github" | "soniox" | "n8n";
 export type Povezava = { id: IdPovezave; stanje: StanjePovezave };
 
 export const RED_POVEZAV: readonly IdPovezave[] = ["google", "sip", "twilio", "n8n", "brave", "tinyfish", "github", "soniox"];
 
 /** Google: zelena samo po zadnjem uspehu prijave; neznano z datoteko prijave = nastavljeno (se ni preverjeno). */
-export function stanjeGoogla(zdravje: "neznano" | "deluje" | "manjka" | "potekla", imaDatoteko: boolean): StanjePovezave {
+export function stanjeGoogla(zdravje: "neznano" | "deluje" | "manjka" | "potekla", imaDatoteko: boolean, neUporablja = false): StanjePovezave {
   if (zdravje === "deluje") return "deluje";
+  // 0.2.44 S1: uporabnik Googla ne uporablja (odlocitev shranjena): brez veljavne prijave to ni napaka
+  if (neUporablja) return "ni_v_uporabi";
   if (zdravje === "potekla") return "napaka";
   if (zdravje === "manjka") return "ni_nastavljeno";
   return imaDatoteko ? "nastavljeno" : "ni_nastavljeno";

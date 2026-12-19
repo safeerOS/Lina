@@ -188,3 +188,15 @@ describe("NALOGA-86 (1): slepa primerjava mozganov", () => {
     assert.deepEqual(zahtevki, []);
   });
 });
+
+describe("Pregled 0250 N22: glasovi v vrsti", () => {
+  it("dva socasna glasova se oba pristejeta", async () => {
+    const { dir, token } = await pripravi();
+    const r1 = await zacniPrimerjavo({ vprasanje: VPRASANJE, a: A, b: B }, token, dir);
+    const r2 = await zacniPrimerjavo({ vprasanje: VPRASANJE, a: A, b: B }, token, dir);
+    await Promise.all([glasujPrimerjavo({ id: r1.id, glas: "enako" }, token, dir), glasujPrimerjavo({ id: r2.id, glas: "enako" }, token, dir)]);
+    const z = JSON.parse(readFileSync(path.join(dir, DATOTEKA_PRIMERJAVE), "utf8")) as { izidi: Record<string, { izenaceno: number }> };
+    assert.equal(z.izidi[A]?.izenaceno, 2);
+    assert.equal(z.izidi[B]?.izenaceno, 2);
+  });
+});

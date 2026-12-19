@@ -10,7 +10,7 @@ import java.util.Base64
  * pdf ali mp4, Lina jo mora znati prebrati in, ce uporabnik zahteva, tudi obdelati«). Isti postopek kot racunalnik (priponke.ts):
  * vrsta po vsebini (magicni bajti), meje velikosti, podpora ponudnika; besedilne datoteke gredo v besedilo, ostale kot vgrajeni podatki.
  */
-enum class VrstaPriponke(val opis: String) { SLIKA("slike"), PDF("PDF"), VIDEO("videa"), ZVOK("zvoka"), BESEDILO("besedila") }
+enum class VrstaPriponke(val opis: String) { SLIKA("slike"), PDF("PDF"), VIDEO("videa"), ZVOK("zvoka"), BESEDILO("besedila"), ARHIV("zip arhiva") }
 
 /** Binarna priponka za ponudnika (base64 brez predpone). */
 data class Priponka(val ime: String, val mime: String, val base64: String, val vrsta: VrstaPriponke)
@@ -23,6 +23,8 @@ sealed class PripravljenaPriponka {
 
 const val NAJVEC_PRIPONK = 5
 const val NAJVEC_BAJTOV_PRIPONK = 15 * 1024 * 1024
+/** Zip projekta gre na racunalnik (streznik sprejme do 50 MiB), ne modelu telefona. */
+const val NAJVEC_BAJTOV_ARHIVA = 50 * 1024 * 1024
 const val NAJVEC_ZNAKOV_DATOTEKE = 60_000
 private const val NAJVEC_ZNAKOV_IMENA = 120
 
@@ -40,6 +42,8 @@ fun zaznajVrstoPriponke(b: ByteArray, ime: String): Pair<VrstaPriponke, String>?
     if (ascii(b, 0, 4) == "RIFF" && ascii(b, 8, 4) == "WEBP") return VrstaPriponke.SLIKA to "image/webp"
     if (ascii(b, 0, 4) == "RIFF" && ascii(b, 8, 4) == "WAVE") return VrstaPriponke.ZVOK to "audio/wav"
     if (ascii(b, 0, 5) == "%PDF-") return VrstaPriponke.PDF to "application/pdf"
+    // zip projekta (lastnik 12. 12. 2026): ne gre modelu telefona, ampak na racunalnik (odpri_zunanjo_kodo)
+    if (u(0) == 0x50 && u(1) == 0x4b && u(2) == 0x03 && u(3) == 0x04) return VrstaPriponke.ARHIV to "application/zip"
     if (ascii(b, 4, 4) == "ftyp") {
         val znamka = ascii(b, 8, 4)
         return when {
@@ -73,7 +77,7 @@ private fun jeBesedilo(b: ByteArray): Boolean {
 
 /** Katere vrste zna prebrati ponudnik; besedilo zna vsak (gre v besedilo). */
 fun podpiraPriponko(p: Ponudnik, vrsta: VrstaPriponke, mime: String): Boolean {
-    if (vrsta == VrstaPriponke.BESEDILO) return true
+    if (vrsta == VrstaPriponke.BESEDILO || vrsta == VrstaPriponke.ARHIV) return true  // ARHIV obdela racunalnik, ne ponudnik
     val navadnaSlika = vrsta == VrstaPriponke.SLIKA && mime != "image/heic"
     return when (p) {
         Ponudnik.GEMINI, Ponudnik.VERTEX -> true
@@ -90,10 +94,11 @@ fun cistoImePriponke(ime: String?): String =
 fun pripraviPriponko(imeVhod: String?, bajti: ByteArray, p: Ponudnik): PripravljenaPriponka {
     val ime = cistoImePriponke(imeVhod)
     if (bajti.isEmpty()) return PripravljenaPriponka.Napaka("Datoteka »$ime« je prazna.")
-    if (bajti.size > NAJVEC_BAJTOV_PRIPONK) return PripravljenaPriponka.Napaka("Datoteka »$ime« je večja od 15 MB.")
+    if (bajti.size > NAJVEC_BAJTOV_ARHIVA) return PripravljenaPriponka.Napaka("Datoteka »$ime« je večja od 50 MB.")
     val (vrsta, mime) = zaznajVrstoPriponke(bajti, ime)
-        ?: return PripravljenaPriponka.Napaka("Vrste datoteke »$ime« Lina še ne zna prebrati. Zna slike, PDF, video, zvok in besedilne datoteke.")
-    if (!podpiraPriponko(p, vrsta, mime)) {
+        ?: return PripravljenaPriponka.Napaka("Vrste datoteke »$ime« Lina še ne zna prebrati. Zna slike, PDF, video, zvok, zip projekta in besedilne datoteke.")
+    if (bajti.size > NAJVEC_BAJTOV_PRIPONK && vrsta != VrstaPriponke.ARHIV) return PripravljenaPriponka.Napaka("Datoteka »$ime« je večja od 15 MB.")
+    if (!podpiraPriponko(p, vrsta, mime) && vrsta != VrstaPriponke.PDF) {
         return PripravljenaPriponka.Napaka("Izbrani model ne zna prebrati ${vrsta.opis} (»$ime«). V Nastavitvah → Možgani izberite Gemini ali Google Cloud, ki znata slike, PDF, video in zvok.")
     }
     if (vrsta == VrstaPriponke.BESEDILO) {

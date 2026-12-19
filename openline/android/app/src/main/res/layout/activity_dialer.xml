@@ -1239,6 +1239,31 @@
     android:paddingBottom="8dp"
     android:visibility="gone">
 
+    <!-- Neprekinjeno poslusanje (lastnik 17. 12. 2026): gumb Poslušaj neprekinjeno / Nehaj poslušati in stanje, ko Lina poslusa. -->
+    <LinearLayout
+        android:id="@+id/assistantListenBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="14dp">
+
+        <TextView
+            android:id="@+id/assistantListenStatus"
+            style="@style/Gw.Muted"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1" />
+
+        <Button
+            android:id="@+id/assistantListenToggle"
+            style="@style/Gw.Button"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="@string/chat_listen_start" />
+    </LinearLayout>
+
     <EditText
         android:id="@+id/assistantChatInput"
         android:layout_width="match_parent"

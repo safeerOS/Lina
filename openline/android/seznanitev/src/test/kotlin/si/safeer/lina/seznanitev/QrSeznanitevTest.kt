@@ -74,4 +74,13 @@ class QrSeznanitevTest {
         assertNull(QrSeznanitev.stariOpenLine("httpgateway://pair?v=1&url=${enc("https://203.0.113.5:8443")}&code=ABCD2345&fp=$fp&do=1"))
         assertNotNull(QrSeznanitev.stariOpenLine("httpgateway://pair?url=${enc("https://10.0.0.2:8443")}&code=ABCD2345&fp=$fp"))
     }
+
+    @Test
+    fun `E-I4 stari QR zahteva odtis SHA-256 (64 hex)`() {
+        val url = enc("https://gw.example.ts.net")
+        assertNull(QrSeznanitev.stariOpenLine("httpgateway://pair?url=$url&code=ABCD2345&fp=abc"))
+        assertNull(QrSeznanitev.stariOpenLine("httpgateway://pair?url=$url&code=ABCD2345&fp=${"z".repeat(64)}"))
+        assertNull(QrSeznanitev.stariOpenLine("httpgateway://pair?url=$url&code=ABCD2345&fp=${"ab".repeat(33)}"))
+        assertNotNull(QrSeznanitev.stariOpenLine("httpgateway://pair?url=$url&code=ABCD2345&fp=$fp"))
+    }
 }

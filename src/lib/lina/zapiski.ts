@@ -211,7 +211,8 @@ export function vsebinaZapiska(call: CallSession): string {
   ].filter(([naziv]) => call.nacin !== "osebna" || [t("zapisekIme"), t("zapisekTelefon"), t("zapisekSporocilo"), t("zapisekIzrek"), t("zapisekOdsotnost"), t("zapisekDobesedno")].includes(naziv)) as Array<[string, string]>;
   const vrstice = [
     `# ${naslovZapiska(call)}`,
-    `<!-- lina-cas: ${new Date(call.startedAt).toISOString()} -->`,
+    // neveljaven cas ne sme podreti zapiska (kot casZaIme)
+    `<!-- lina-cas: ${(Number.isFinite(Date.parse(call.startedAt)) ? new Date(call.startedAt) : new Date(0)).toISOString()} -->`,
     ...(kljucKlicatelja(call) ? [`<!-- lina-klicatelj: ${kljucKlicatelja(call)} -->`] : []),
     ...(o.tajnica?.nujno ? ["<!-- lina-nujno: 1 -->"] : []),
     // Rok hrambe (lastnik 22. 11. 2026): samo zapiski nacina podjetje se po roku izbrisejo sami (snemanje.server.ts pospraviPosnetke).

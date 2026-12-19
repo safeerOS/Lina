@@ -273,10 +273,15 @@ describe("ocena in meje: brez stropa po kliku na listino in pri nalogah brez kli
         const a = await zazeniProjekt(root, sKlikom.id);
         await orkestrator(root).ustavi(a.naloga.id).catch(() => undefined);
         assert.equal(a.naloga.brezStropa, true);
-        const takoj = await odpriProjekt(root, "Naredi b.txt", { delovnaMapa: delo, potrdiTakoj: true });
-        const b = await zazeniProjekt(root, takoj.id);
-        await orkestrator(root).ustavi(b.naloga.id).catch(() => undefined);
-        assert.equal(b.naloga.brezStropa, true);
+        // svoja mapa: naloga a brez modela konca z napako in samodejnoNadaljuj ji lahko pripne novo zivo nalogo v isti mapi
+        // (ena naloga na mapo), kar je pod obremenitvijo zavrnilo b (CI bd779190, 15. 12. 2026)
+        const delo2 = await mkdtemp(path.join(os.tmpdir(), "lina-ocena-delo-"));
+        try {
+          const takoj = await odpriProjekt(root, "Naredi b.txt", { delovnaMapa: delo2, potrdiTakoj: true });
+          const b = await zazeniProjekt(root, takoj.id);
+          await orkestrator(root).ustavi(b.naloga.id).catch(() => undefined);
+          assert.equal(b.naloga.brezStropa, true);
+        } finally { await rm(delo2, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
       } finally { await rm(delo, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
     });
   });

@@ -23,6 +23,8 @@ export interface StreamManagerOptions {
   linaCertSha256?: string;
   mediaCaPem?: string;
   mediaFingerprint?: string;
+  /** Ali ima Lina glas za klic (lina-glas.ts); undefined = ni javila (stara Lina), ravnaj kot doslej. */
+  linaGlas?: () => { glas: boolean; sprejema: boolean } | undefined;
 }
 
 const LIVE_STATES = new Set<CallRecord["state"]>(["queued", "dialing", "ringing", "active", "held"]);
@@ -30,6 +32,8 @@ const LIVE_STATES = new Set<CallRecord["state"]>(["queued", "dialing", "ringing"
 /** Tok dohodnih klicev gre na Lino, a samo ce je stevilka na seznamu. */
 export class StreamManager {
   private readonly bridges = new Map<string, StreamBridge>();
+  /** Casovnik za answer na klic; ob koncu klica se preklice. */
+  private readonly answerTimers = new Map<string, NodeJS.Timeout>();
   private readonly allowlist: readonly string[];
   private readonly allowlistMode: AllowlistMode;
 
@@ -82,17 +86,37 @@ export class StreamManager {
    */
   onCallEvent(call: CallRecord, event: DeviceEventName): boolean {
     let claimed = false;
-    if (event === "call.ringing" && call.direction === "incoming" && !call.stream) {
+    // Pozen call.ringing za ze koncan klic ne sme sproziti prevzema.
+    if (event === "call.ringing" && call.state === "ringing" && call.direction === "incoming" && !call.stream) {
       const target = this.incomingTarget();
       // Brez seznama (ali ce stevilke ni na njem) klic ne prevzamemo.
-      if (target && this.allowed(call.remoteNumber)) {
+      // Lina brez glasu bi klic sprejela samo z opravicilom, Lina, ki ne sprejema, pa bi ga zavrnila (tisina): ne prevzemi,
+      // brez glasu se telefon oglasi sam (ce je pripravljen) ali zvoni uporabniku; ko Lina ne sprejema, zvoni samo uporabniku.
+      const stanje = this.options.linaGlas?.();
+      const brezGlasu = stanje !== undefined && (!stanje.glas || !stanje.sprejema) && this.jeLina(target?.url);
+      if (target && this.allowed(call.remoteNumber) && !brezGlasu) {
         call = this.options.state.setCallStream(call.id, target) ?? call;
-        setTimeout(() => this.command(call, "answer"), 1_000);
+        // shortcut: glas se tu ne bere znova; ce pade v tej 1 s, telefon klic ze caka - preklic bi bil slabsi od opravicila.
+        const callId = call.id;
+        clearTimeout(this.answerTimers.get(callId));
+        this.answerTimers.set(
+          callId,
+          setTimeout(() => {
+            this.answerTimers.delete(callId);
+            // Stanje se prebere znova: answer samo, ce klic se zvoni.
+            const latest = this.options.state.getCall(callId);
+            if (latest?.state === "ringing") this.command(latest, "answer");
+          }, 1_000),
+        );
         claimed = true;
       }
     }
     if (call.stream && call.state === "active") this.startBridge(call);
-    if (!LIVE_STATES.has(call.state)) this.bridges.get(call.id)?.stop();
+    if (!LIVE_STATES.has(call.state)) {
+      clearTimeout(this.answerTimers.get(call.id));
+      this.answerTimers.delete(call.id);
+      this.bridges.get(call.id)?.stop();
+    }
     return claimed || Boolean(call.stream);
   }
 
@@ -136,6 +160,15 @@ export class StreamManager {
       token = undefined;
     }
     return { ...rest, url, ...(token ? { token } : {}) };
+  }
+
+  private jeLina(url: string | undefined): boolean {
+    if (!url) return false;
+    try {
+      return !this.options.linaOrigin || new URL(stripSecretQuery(url)).origin === this.options.linaOrigin;
+    } catch {
+      return false;
+    }
   }
 
   private allowed(number: string | null | undefined): boolean {

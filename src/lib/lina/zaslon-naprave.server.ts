@@ -30,7 +30,8 @@ import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 export type IzvajalecZaslona = (
   program: string,
   args: string[],
-  o?: { timeout?: number; maxBuffer?: number; env?: NodeJS.ProcessEnv },
+  /** vhod: besedilo na standardni vhod (npr. vpisano geslo: ne v argumente, ki jih vidi vsak proces v /proc/<pid>/cmdline). */
+  o?: { timeout?: number; maxBuffer?: number; env?: NodeJS.ProcessEnv; vhod?: string },
 ) => Promise<{ stdout: Buffer; stderr: Buffer }>;
 
 export type OdvisnostiZaslona = {
@@ -69,11 +70,21 @@ export const TIPKE_V_APLIKACIJI = ["BACK", "ENTER", "TAB", "DEL", "ESCAPE", "SPA
 export const TIPKE_S_POTRDITVIJO = [...TIPKE_V_APLIKACIJI, "HOME", "APP_SWITCH", "MENU"] as const;
 
 /** Aplikacije s sporocili, posto, klepetom in gesli: posnetek in drevo se zavrneta (obvestila in zasebna sporocila se ne berejo). */
+export const ZASEBNI_PAKETI_SPOROCILA: ReadonlySet<string> = new Set([
+  "com.google.android.apps.messaging", "com.android.mms", "com.samsung.android.messaging", "com.google.android.gm",
+  "com.microsoft.office.outlook", "com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger", "org.thoughtcrime.securesms",
+  "com.viber.voip", "com.facebook.orca", "com.instagram.android", "com.discord", "com.Slack", "ch.protonmail.android",
+  "com.yahoo.mobile.client.android.mail", "com.android.email", "com.samsung.android.email.provider",
+  "com.google.android.apps.dynamite", "ch.threema.app", "im.vector.app", "com.fsck.k9", "com.google.android.apps.googlevoice",
+  "com.skype.raider", "com.microsoft.teams", "org.telegram.plus", "com.google.android.apps.messaging.lite",
+  "com.android.messaging", "com.oneplus.mms",
+]);
+/**
+ * Zasebni paketi na strezniku: sporocila (ENAK seznam kot VrataDejanj.ZASEBNI_PAKETI v Kotlinu; preizkus enakosti v zaslon-naprave.test.ts)
+ * in paketi, ki jih ima telefon drugje (upravljalniki gesel: ZASCITENE_PREDPONE; systemui prekriva vsak zaslon, zato ga Kotlin ne steje).
+ */
 export const ZASEBNI_PAKETI = new Set([
-  "com.google.android.apps.messaging", "com.android.mms", "com.android.messaging", "com.samsung.android.messaging", "com.oneplus.mms",
-  "org.thoughtcrime.securesms", "org.telegram.messenger", "com.whatsapp", "com.whatsapp.w4b", "com.facebook.orca", "com.viber.voip",
-  "com.discord", "com.Slack", "im.vector.app", "com.google.android.gm", "com.microsoft.office.outlook", "ch.protonmail.android",
-  "com.x8bit.bitwarden", "com.kunzisoft.keepass.free", "com.android.systemui", "com.android.settings.intelligence",
+  ...ZASEBNI_PAKETI_SPOROCILA, "com.x8bit.bitwarden", "com.kunzisoft.keepass.free", "com.android.systemui", "com.android.settings.intelligence",
 ]);
 /** Sistemske aplikacije (nastavitve, namescanje, dovoljenja, lupina, trgovina): nikoli aplikacija v preizkusu. */
 const SISTEMSKI_PAKET = /^(?:android|com\.android\.|com\.google\.android\.|com\.sec\.android\.|com\.samsung\.android\.|com\.oneplus\.|com\.oplus\.|com\.miui\.|com\.xiaomi\.|com\.coloros\.)|\.shell$/;
@@ -291,12 +302,15 @@ export function razcleniDrevo(xml: string, paket: string): { vrstice: string[]; 
     const a: Record<string, string> = {};
     for (const x of m[1]!.matchAll(/([A-Za-z-]+)="([^"]*)"/g)) a[x[1]!] = x[2]!;
     if (a.package !== paket) continue;
+    // polje za geslo: vrednost nikoli modelu ne v merilo (zamisel Freefall privacy.rs, MIT); polje ostane vidno za dotik
+    const geslo = a.password === "true";
+    if (geslo) a.text = "";
     const napis = kratko(a.text ?? "");
     const opis = kratko(a["content-desc"] ?? "");
     const klik = a.clickable === "true";
     const fokus = a.focused === "true";
     if (!napis && !opis && !klik && !fokus) continue;
-    const vrsta = /EditText/.test(a.class ?? "") ? "polje" : klik ? "gumb" : "napis";
+    const vrsta = geslo ? "geslo" : /EditText/.test(a.class ?? "") ? "polje" : klik ? "gumb" : "napis";
     const b = /\[(\d+),(\d+)\]\[(\d+),(\d+)\]/.exec(a.bounds ?? "");
     const sredina = b ? ` (${Math.round((+b[1]! + +b[3]!) / 2)},${Math.round((+b[2]! + +b[4]!) / 2)})` : "";
     const id = (a["resource-id"] ?? "").split("/").pop()?.slice(0, 60) ?? "";
@@ -305,6 +319,41 @@ export function razcleniDrevo(xml: string, paket: string): { vrstice: string[]; 
     vrstice.push(`- [${vrsta}] ${napis ? `"${napis}"` : ""}${opis ? ` opis "${opis}"` : ""}${id ? ` id=${id}` : ""}${sredina}${fokus ? " [fokus]" : ""}`.replace("]  ", "] "));
   }
   return { vrstice, besedilo: besedila.filter(Boolean).join("\n") };
+}
+
+/**
+ * 0.2.44 V4: element aplikacije na tocki (x,y) iz drevesa uiautomator (najmanjsi, ki jo pokriva). podpis = razred|id|besedilo|opis|meje:
+ * dotik se izvede samo, ce je ob izvedbi na tocki isti element kot ob potrditvi.
+ */
+export function elementNaTocki(xml: string, paket: string, x: number, y: number): { opis: string; podpis: string } | null {
+  let najboljsi: { povrsina: number; opis: string; podpis: string } | null = null;
+  for (const m of xml.matchAll(/<node\b([^>]*?)\/?>/g)) {
+    const a: Record<string, string> = {};
+    for (const v of m[1]!.matchAll(/([A-Za-z-]+)="([^"]*)"/g)) a[v[1]!] = v[2]!;
+    if (a.package !== paket) continue;
+    const b = /\[(\d+),(\d+)\]\[(\d+),(\d+)\]/.exec(a.bounds ?? "");
+    if (!b) continue;
+    const [x1, y1, x2, y2] = [+b[1]!, +b[2]!, +b[3]!, +b[4]!];
+    if (x < x1 || x >= x2 || y < y1 || y >= y2) continue;
+    const povrsina = (x2 - x1) * (y2 - y1);
+    if (najboljsi && povrsina >= najboljsi.povrsina) continue;
+    const geslo = a.password === "true";
+    if (geslo) a.text = ""; // vrednost gesla ne v opis ne v podpis potrditve
+    // slepi pregled: narekovaji v besedilu aplikacije ne smejo zapreti navedka ne ponarediti id/opis v vrstici potrditve
+    const napis = kratko(a.text ?? "").replace(/&quot;|"/g, "'");
+    const opis = kratko(a["content-desc"] ?? "").replace(/&quot;|"/g, "'");
+    // ECC #7: id in razred gresta skozi kratko (vidni znaki, meja), kot napis in opis
+    const id = kratko((a["resource-id"] ?? "").split("/").pop() ?? "", 60);
+    const razred = kratko((a.class ?? "").split(".").pop() ?? "", 60);
+    const vrsta = geslo ? "geslo" : /EditText/.test(razred) ? "polje" : a.clickable === "true" ? "gumb" : "napis";
+    najboljsi = {
+      povrsina,
+      opis: `[${vrsta}] ${napis ? `"${napis}"` : ""}${opis ? ` opis "${opis}"` : ""}${id ? ` id=${id}` : ""} ${razred}`.replace(/\s+/g, " ").trim(),
+      // ECC 0.2.45 R13: tudi meje - element, zamenjan ali premaknjen med potrditvijo in dotikom, ni isti
+      podpis: `${a.class ?? ""}|${a["resource-id"] ?? ""}|${a.text ?? ""}|${a["content-desc"] ?? ""}|${a.bounds ?? ""}`,
+    };
+  }
+  return najboljsi ? { opis: najboljsi.opis, podpis: najboljsi.podpis } : null;
 }
 
 const ubezi = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -390,6 +439,8 @@ async function privzetOpis(root: string, png: Buffer, navodilo: string, signal: 
   const klic = odv.klic ?? (async (v: import("./providers.ts").ProviderCall) => (await import("./providers.ts")).callProvider(v));
   const b = await mozgani().catch(() => null);
   if (!b || b.provider === "custom") return null;
+  // S7: posnetek zaslona je podatek; ob zasebnem pravilu ne gre oblaku
+  if (await (await import("./zasebno-varovala.server.ts")).zasebnoBlokiraOblak(root, b.provider)) return null;
   const r = await klic({
     ...(b as unknown as import("./providers.ts").ProviderCall),
     // naloga 9 V11: izid orkestratorja ni pogovor lastnika (deny tudi za :free)
@@ -582,6 +633,14 @@ export function orodjaZaslona(dir?: string, odv: OdvisnostiZaslona = {}): Orodje
     if (zasebnoNaNapravi(po) || po?.okno !== pred!.okno) return { napaka: "Drevo zaslona zavrnjeno: okno se je med branjem zamenjalo." };
     return { f: pred!, ...razcleniDrevo(xml, pred!.paket!) };
   };
+
+  /** Drevo uiautomator (XML) brez zapisa na napravo; null = ni bilo mogoce prebrati. */
+  const drevoXml = async (naprava: string): Promise<string | null> => {
+    const r = await adb(naprava, ["exec-out", "uiautomator", "dump", "/dev/tty"], { timeout: 30_000 }).catch(() => null);
+    return r ? /<\?xml[\s\S]*<\/hierarchy>/.exec(besedilo(r.stdout))?.[0] ?? null : null;
+  };
+  /** Podpisi elementov, ki jih je lastnik videl v potrditvi dotika (naloga|naprava|x|y). */
+  const predogledi = new Map<string, string>();
 
   /** Aplikacija v preizkusu za to nalogo in napravo (doloci jo lastnik). */
   const vPreizkusu = (nalogaId: string, naprava: string, paket: unknown): string | IzidOrodja => {
@@ -847,19 +906,51 @@ export function orodjaZaslona(dir?: string, odv: OdvisnostiZaslona = {}): Orodje
           return { ...p, properties: { ...p.properties, namen: { type: "string", minLength: 3, maxLength: 200 } }, required: [...p.required, "namen"] };
         })(),
       },
-      izvedi: async (a) => {
+      // 0.2.44 V4: lastnik pred »Dovoli enkrat« vidi element na (x,y), ne le koordinat; ob izvedbi mora biti tam isti element
+      predogledZa: async (a, k) => {
+        if (a.dejanje !== "tap" || !Number.isInteger(a.x) || !Number.isInteger(a.y)) return null;
+        const n = await preveriNapravo(a);
+        if (typeof n !== "string") return null;
+        const x = a.x as number, y = a.y as number;
+        const f = await fokus(n).catch(() => null);
+        const zasebno = zasebnoNaNapravi(f);
+        if (zasebno || !f?.paket) return `Dotik (${x},${y}): zaslon ni dovoljen za dotik (${zasebno ?? "neznano okno"}).`;
+        const xml = await drevoXml(n);
+        if (!xml) return `Dotik (${x},${y}) v ${f.paket}: drevesa zaslona ni bilo mogoce prebrati.`;
+        const el = elementNaTocki(xml, f.paket, x, y);
+        // ECC #5 in #6: podpis veze tudi okno (paket in aktivnost), kljuc pa klic modela; prazna tocka v drugi aplikaciji ni ista potrditev
+        predogledi.set(`${k.nalogaId}|${k.klicId ?? ""}|${n}|${x}|${y}`, `${f.okno}\n${el?.podpis ?? ""}`);
+        // zavrnjen ali opuscen klic predogleda ne izbrise: najstarejsi vnosi izpadejo (Map ohrani vrstni red vstavljanja)
+        while (predogledi.size > 200) predogledi.delete(predogledi.keys().next().value!);
+        return `Dotik (${x},${y}) v ${f.paket}: ${el ? el.opis : "na tej tocki ni elementa aplikacije"}`;
+      },
+      izvedi: async (a, k) => {
         const n = await preveriNapravo(a);
         if (typeof n !== "string") return n;
         if (typeof a.namen !== "string" || a.namen.trim().length < 3) return napaka("Navedi namen vnosa (lastnik ga vidi v potrditvi).");
         const args = argsVnosa(a, TIPKE_S_POTRDITVIJO);
         if (typeof args === "string") return napaka(args);
-        // potrditev kaze koordinate, ne zaslona: na nevarnih zaslonih (izklop, ponastavitev, namescanje, dovoljenja) vnosa ni (drugi krog pregleda 43, N2)
+        // potrditev kaze element na tocki, ne zaslona: na nevarnih zaslonih (izklop, ponastavitev, namescanje, dovoljenja) in v zasebnih aplikacijah vnosa ni
+        const nevaren = (f: FokusNaprave | null) => !f || zasebnoNaNapravi(f) !== null || NEVAREN_ZASLON.test(`${f.okno} ${f.paket ?? ""} ${f.aktivnost ?? ""}`);
+        const odklon = (f: FokusNaprave | null) => napaka(`Vnos zavrnjen: na zaslonu ${f?.okno ?? "neznano okno"} Lina ne vnasa (zaklenjen zaslon, izklop, ponastavitev, namescanje, dovoljenja ali zasebna aplikacija).`);
         const f = await fokus(n).catch(() => null);
-        if (!f || f.zaklenjeno || ZASEBNO_OKNO.test(f.okno) || NEVAREN_ZASLON.test(`${f.okno} ${f.paket ?? ""} ${f.aktivnost ?? ""}`)) {
-          return napaka(`Vnos zavrnjen: na zaslonu ${f?.okno ?? "neznano okno"} Lina ne vnasa (zaklenjen zaslon, izklop, ponastavitev, namescanje ali dovoljenja).`);
+        if (nevaren(f)) return odklon(f);
+        if (a.dejanje === "tap") {
+          const kljuc = `${k.nalogaId}|${k.klicId ?? ""}|${n}|${a.x}|${a.y}`;
+          const prikazano = predogledi.get(kljuc);
+          predogledi.delete(kljuc);
+          const xml = await drevoXml(n);
+          if (!xml) return napaka("Vnos zavrnjen: drevesa zaslona ni bilo mogoce prebrati (potrjenega elementa ni mogoce preveriti).");
+          const el = elementNaTocki(xml, f!.paket!, a.x as number, a.y as number);
+          // fail-closed (slepi pregled): brez predogleda (drevo neberljivo, napaka, ponovni zagon streznika) potrditev ni vezana na element
+          if (prikazano === undefined) return napaka("Vnos zavrnjen: potrditev ni vezana na element na zaslonu (predogleda ni); predlagaj dotik znova.");
+          if (prikazano !== `${f!.okno}\n${el?.podpis ?? ""}`) return napaka("Vnos zavrnjen: zaslon se je spremenil od potrditve (na tocki je drug element).");
         }
+        // fokus znova TIK pred vnosom: okno se vmes ne sme zamenjati
+        const f2 = await fokus(n).catch(() => null);
+        if (nevaren(f2) || f2!.okno !== f!.okno) return napaka("Vnos zavrnjen: okno se je zamenjalo tik pred vnosom.");
         await adb(n, ["shell", "input", ...args]);
-        return { ok: true, rezultat: `Vnos ${args.join(" ")} na ${n} v ${f.paket ?? f.okno} (potrdil lastnik).` };
+        return { ok: true, rezultat: `Vnos ${args.join(" ")} na ${n} v ${f!.paket ?? f!.okno} (potrdil lastnik).` };
       },
     },
   ];

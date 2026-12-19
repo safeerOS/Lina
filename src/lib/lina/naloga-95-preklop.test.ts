@@ -147,7 +147,8 @@ describe("veriga preklopa: vrsta napake, vrstni red, izlocitev", () => {
     const sibek = { provider: "gemini" as const, model: "gemini-3.5-flash-lite", key: "s" };
     const klici: string[] = [];
     const r = await klicPoVerigi([mocan, sibek], async (m) => (klici.push(m.key), { ok: false, vzrok: "omejitev" }), { ponovitevMs: 0 });
-    assert.deepEqual(klici, ["m", "m"]);
+    // sibkejsi se ne klice, zato je mocni dejansko zadnji: odlog mu da se drugo ponovitev (3 klici)
+    assert.deepEqual(klici, ["m", "m", "m"]);
     assert.equal(r?.rezultat.ok, false);
     assert.equal(jeIzlocen(mocan), false, "prehodna napaka ne izloci");
   });
@@ -508,7 +509,7 @@ describe("dolg vnos v pogovoru", () => {
 
   it("izbor zgodovine za varnostno odlocitev in vhod modela uporablja isto okno (v asistentPogovor ni vec klica s privzetim oknom)", () => {
     const vir = readFileSync(new URL("./asistent-pogovor.server.ts", import.meta.url), "utf8");
-    const telo = vir.slice(vir.indexOf("export async function asistentPogovor("), vir.indexOf("export async function asistentPogovorSibkejsi("));
+    const telo = vir.slice(vir.indexOf("async function asistentPogovorNotranji("), vir.indexOf("export async function asistentPogovorSibkejsi("));
     assert.ok(telo.includes("zgodovinaVMeji(zgodovina, celo, okno)"));
     assert.equal(/zgodovinaVMeji\(zgodovina, novo/.test(telo), false);
   });

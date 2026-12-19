@@ -136,7 +136,7 @@ object CallAudioBridge {
             val context = appContext ?: return false
             // Samostojna pot (brez racunalnika): zvok gre v lokalni prehod na telefonu, nastavitev prehoda racunalnika ni potrebna
             // (22. 11. 2026: telefon brez racunalnika je klic sprejel, Lina pa ni spregovorila). Lupina mora teci v obeh poteh.
-            val lokalno = si.safeer.lina.telecom.SamostojnaPripravljenost.jePripravljena(context) && !GatewayRuntime.isConnected()
+            val lokalno = GatewayRuntime.potKlica.lokalno(callId) ?: (si.safeer.lina.telecom.SamostojnaPripravljenost.jePripravljena(context) && !GatewayRuntime.racunalnikPrevzame())
             Log.i(TAG, "zvok $callId: priprava, lokalno=$lokalno")
             if (lokalno) {
                 val zagon = ShellLauncher.ensureRunning(context)
@@ -175,7 +175,7 @@ object CallAudioBridge {
 
         override fun start(callId: String): Boolean {
             val context = appContext ?: return false
-            val useLocal = si.safeer.lina.telecom.SamostojnaPripravljenost.jePripravljena(context) && !GatewayRuntime.isConnected()
+            val useLocal = GatewayRuntime.potKlica.lokalno(callId) ?: (si.safeer.lina.telecom.SamostojnaPripravljenost.jePripravljena(context) && !GatewayRuntime.racunalnikPrevzame())
             val reply = ShellClient(context).start(callId, useLocal)
             val ok = reply?.optBoolean("ok") == true
             if (ok) Log.i(TAG, "start $callId -> $reply") else Log.w(TAG, "start $callId failed -> $reply")

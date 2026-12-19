@@ -17,6 +17,10 @@
         <intent>
             <action android:name="android.intent.action.SET_ALARM" />
         </intent>
+        <!-- Lokalni pozdrav (13. 12. 2026): brez te poizvedbe Android 11+ skrije sistemski govorni motor in sinteza ne zazene. -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
         <package android:name="si.safeer.phone" />
         <package android:name="si.safeer.os" />
         <package android:name="si.safeer.tablet" />
@@ -221,6 +225,16 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- 0.2.44 V2: potrditev tveganega dejanja upravljanja aplikacij; ni izvozena in ni vidna na zaklenjenem zaslonu.
+             ECC A1/A5: lastno opravilo (taskAffinity ""), da po odgovoru ostane v ospredju ciljna aplikacija, ne Lina. -->
+        <activity
+            android:name=".asistent.PotrditevDejanjaActivity"
+            android:exported="false"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.HttpGateway.Prosojno" />
 
         <!-- Prosojna plast predloge cez fotografijo majice (23. 11. 2026); odpre se samo iz Nastavitev > Orodja. -->
         <activity

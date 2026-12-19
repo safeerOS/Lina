@@ -35,6 +35,7 @@ object NiziLine {
     const val PREDPONA_DOGODKI = "safeer-lina-dogodki-v1"
     const val PREDPONA_KLICI = "safeer-lina-klici-v1"
     const val PREDPONA_SINHRON = "safeer-lina-sinhron-v1"
+    const val PREDPONA_DATOTEKA = "safeer-lina-datoteka-v1"
     /** NALOGA-35: izmenjava kljucev za mozgane (POST /kljuci); locen namen, da podpis sinhronizacije ne velja zanjo. */
     const val PREDPONA_KLJUCEV = "safeer-lina-kljuci-v1"
     const val PREDPONA_DODATKI_STANJE = "safeer-lina-dodatki-stanje-v1"
@@ -141,6 +142,12 @@ object NiziLine {
         return "$PREDPONA_SINHRON\n$posiljatelj\n$cas\n$enkratni\n$zgostitev"
     }
 
+    /** Priponka na racunalnik (kanal-claude.ts nizDatoteke): podpis pokriva sha256 (hex) bajtov in ime datoteke (zadnje polje). */
+    fun nizDatoteke(posiljatelj: String, cas: Long, enkratni: String, zgostitev: String, ime: String): String? {
+        if (!skupno(posiljatelj, cas, enkratni) || !ZGOSTITEV.matches(zgostitev) || ime.isEmpty() || ime.length > 200 || !praviUnicode(ime)) return null
+        return "$PREDPONA_DATOTEKA\n$posiljatelj\n$cas\n$enkratni\n$zgostitev\n$ime"
+    }
+
     /** NALOGA-35 (kanal-claude.ts nizKljucev): podpis pokriva zgostitev vsebine (javni kljuc para in zapisi v ovojnicah). */
     fun nizKljucev(posiljatelj: String, cas: Long, enkratni: String, zgostitev: String): String? {
         if (!skupno(posiljatelj, cas, enkratni) || !ZGOSTITEV.matches(zgostitev)) return null
@@ -193,6 +200,7 @@ object NiziLine {
     const val PREDPONA_AGENTI_STANJE = "safeer-lina-agenti-stanje-v1"
     const val PREDPONA_AGENT_DODELI = "safeer-lina-agent-dodeli-v1"
     const val PREDPONA_AGENT_PREKLICI = "safeer-lina-agent-preklici-v1"
+    const val PREDPONA_USTAVI_VSE = "safeer-lina-ustavi-vse-v1"
 
     /** Vrsta nalog agentov (kanal-claude.ts nizStanjaAgentNalog, 24. 11. 2026): branje. */
     fun nizStanjaAgentNalog(posiljatelj: String, cas: Long, enkratni: String): String? {
@@ -210,6 +218,12 @@ object NiziLine {
     fun nizPreklicaAgentNaloge(posiljatelj: String, id: String, cas: Long, enkratni: String): String? {
         if (!skupno(posiljatelj, cas, enkratni) || !AgentiLine.ID.matches(id)) return null
         return "$PREDPONA_AGENT_PREKLICI\n$posiljatelj\n$id\n$cas\n$enkratni"
+    }
+
+    /** »Ustavi vse« (kanal-claude.ts nizUstaviVse): ustavi agente, Kernel in naloge na racunalniku; nadaljuje samo lastnik na racunalniku. */
+    fun nizUstaviVse(posiljatelj: String, cas: Long, enkratni: String): String? {
+        if (!skupno(posiljatelj, cas, enkratni)) return null
+        return "$PREDPONA_USTAVI_VSE\n$posiljatelj\n$cas\n$enkratni"
     }
 
     /** Besedilo brez osamljenih nadomestnih znakov; tako besedilo se zavrne, ne popravi (praviUnicode v Lini). */

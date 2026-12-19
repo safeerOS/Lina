@@ -51,4 +51,24 @@ class GatewayProtocolTest {
         assertEquals(GatewayCallState.DISCONNECTED, CallStateMapper.fromAndroidState(7))
         assertEquals(GatewayCallState.UNKNOWN, CallStateMapper.fromAndroidState(999))
     }
+
+    @Test
+    fun linaGlasSporociloInPokvarjenVhod() {
+        // 16. 12. 2026: racunalnik javi, ali ima glas za klice s telefona; vse drugo (tudi ukaz) ni to sporocilo
+        kotlin.test.assertEquals(true, LinaGlasSporocilo.razberi("""{"type":"lina.glas","glas":true}"""))
+        kotlin.test.assertEquals(false, LinaGlasSporocilo.razberi("""{"type":"lina.glas","glas":false}"""))
+        for (s in listOf("{", "", "[]", """{"type":"lina.glas"}""", """{"type":"lina.glas","glas":"true"}""", """{"type":"command","glas":true}""", """{"glas":true}""")) {
+            kotlin.test.assertNull(LinaGlasSporocilo.razberi(s), s)
+        }
+    }
+
+    @Test
+    fun linaGlasSprejema() {
+        // 16. 12. 2026 (lastnik): »Lina ne sprejema« - telefon zvoni uporabniku, tudi samostojna Lina se ne oglasi
+        assertEquals(false, LinaGlasSporocilo.razberiSprejema("""{"type":"lina.glas","glas":true,"sprejema":false}"""))
+        assertEquals(true, LinaGlasSporocilo.razberiSprejema("""{"type":"lina.glas","glas":true,"sprejema":true}"""))
+        for (raw in listOf("""{"type":"lina.glas","glas":true}""", """{"type":"lina.glas","glas":true,"sprejema":"ne"}""", """{"type":"command","sprejema":false}""", "{")) {
+            assertEquals<Boolean?>(null, LinaGlasSporocilo.razberiSprejema(raw), raw)
+        }
+    }
 }

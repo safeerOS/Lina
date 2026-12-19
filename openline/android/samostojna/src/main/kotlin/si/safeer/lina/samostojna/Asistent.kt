@@ -10,11 +10,13 @@ sealed class Odgovor {
      */
     class Besedilo(val besedilo: String, val neizvedeno: Boolean = false, val brezVira: Boolean = false) : Odgovor()
     /** [spremno]: besedilo modela ob vrstici zapiska (brez vrstic dejanj); prazno, ce trdi kako dejanje ali ima stevilko brez vira. */
-    class Zapisek(val besedilo: String, val spremno: String = "") : Odgovor() {
+    /** [potrditev]: obrat ali zgodovina ima nezaupano vsebino (splet, koledar, priponke); aplikacija shrani sele po lastnikovi potrditvi. */
+    class Zapisek(val besedilo: String, val spremno: String = "", val potrditev: Boolean = false) : Odgovor() {
         /** Kar vidi uporabnik: spremno besedilo modela in potrditev aplikacije. */
         fun prikaz(potrditev: String): String = if (spremno.isBlank()) potrditev else spremno.trimEnd() + "\n\n" + potrditev
     }
-    class Opomnik(val besedilo: String, val cas: String) : Odgovor()
+    /** [potrditev]: kot pri Zapisek - po nezaupani vsebini se opomnik nastavi sele po lastnikovi potrditvi. */
+    class Opomnik(val besedilo: String, val cas: String, val potrditev: Boolean = false) : Odgovor()
     /** Nov dogodek v koledarju telefona: zapise ga aplikacija po uporabnikovi potrditvi, ne model. */
     class NoviDogodek(val naslov: String, val zacetekMs: Long, val konecMs: Long) : Odgovor()
     /** Budilka v aplikaciji Ura: nastavi jo aplikacija po uporabnikovi potrditvi. dnevi: ISO 1 = ponedeljek ... 7 = nedelja; prazno = enkratna. */
@@ -74,7 +76,7 @@ class Asistent(
     /** Zadnja naloga, predana racunalniku v tem pogovoru: vprasanje o nalogi jo razlozi in ne poslje nove (lastnik 23. 11. 2026). */
     private var zadnjaNaloga: String? = null
     /** Povzetek pogovora iz prejsnjih dni (iz [seja]); danasnji obrati so ze v [zgodovina]. */
-    private val povzetek: String
+    private var povzetek: String
 
     init {
         val o = runCatching { seja?.obnovi(zdaj().toLocalDate(), zdaj().zone) }.getOrNull()
@@ -86,6 +88,19 @@ class Asistent(
         runCatching { seja?.vsi() }.getOrNull().orEmpty().zipWithNext()
             .lastOrNull { (u, m) -> u.vloga == "user" && u.besedilo == ZAPIS_PROGRAMA && m.vloga == "model" && m.besedilo.startsWith(PredajaNaloge.OZNAKA_SPREJETA) }
             ?.let { zadnjaNaloga = it.second.besedilo.removePrefix(PredajaNaloge.OZNAKA_SPREJETA).removeSuffix("]") }
+    }
+
+    /**
+     * F3: nov pogovor. Pogovor v pomnilniku se zacne znova; prejsnji obrati ostanejo v trajni zgodovini in pridejo v navodilo kot
+     * povzetek (podatek, ne navodilo). Oznaka nezaupane vsebine se NE pocisti (zadnjiObratPoOrodjih ostane): nov pogovor ni
+     * razlog za zaupanje temu, kar je bilo prebrano prej.
+     */
+    fun novPogovor() {
+        zgodovina.clear()
+        zadnjaNaloga = null
+        runCatching { seja?.novaSeja(zdaj().toInstant().toEpochMilli()) }
+        povzetek = runCatching { seja?.obnovi(zdaj().toLocalDate(), zdaj().zone)?.povzetek }.getOrNull() ?: ""
+        if (jeNezaupano(povzetek)) zadnjiObratPoOrodjih = true
     }
 
     /** Zapiski s skrivnostjo (kljuc, geslo) ne gredo ne modelu ne v nalogo za racunalnik. */
@@ -265,7 +280,8 @@ class Asistent(
             obratNezaupan = true
             zgodovina.add(Sporocilo("model", rezultat.besedilo))
             val povratno = povratnoSporociloOrodij(klici, izvajalec.izvedi(klici))
-            zgodovina.add(Sporocilo("user", povratno))
+            // Pregled 0250: oznaka, da jeNezaupano (npr. SodelujociOdjemalec) vidi rezultat orodja kot nezaupan podatek.
+            zgodovina.add(Sporocilo("user", OZNAKA_NEZAUPANO + "\n" + povratno))
             dodano += 2
             obrezi()
             rezultat = posljiZDokoncanjem()
@@ -338,7 +354,7 @@ class Asistent(
                 val besedilo = izModela.ifEmpty { BREZ_ODGOVORA }
                 // Naloga 73: odlocitev PRED zapisom v zgodovino, da model v naslednjem obratu vidi, da dejanja ni bilo. Dejanje je samo
                 // razclenjena vrstica [[...]] (pokvarjena vrstica, npr. neveljaven cas, ni dejanje).
-                val dejanje = if (izModela.isEmpty()) null else dejanjeIzVrstic(izModela, sistemVklopljen)
+                val dejanje = if (izModela.isEmpty()) null else dejanjeIzVrstic(izModela, sistemVklopljen, obratNezaupan || zadnjiObratPoOrodjih)
                 val neizvedeno = dejanje == null && izModela.isNotEmpty() && TrditveDejanj.trdiDejanje(izModela)
                 val brezVira = dejanje == null && izModela.isNotEmpty() && priponke.isEmpty() && stevilkeBrezViraPriponk(izModela, vnos)
                 val zapis = besedilo + (if (neizvedeno) "\n\n" + TrditveDejanj.zapisNeizvedenega(izModela) else "") +
@@ -352,7 +368,7 @@ class Asistent(
                     val spremno = TrditveDejanj.brezVrsticDejanj(izModela)
                     // trdiDejanje preveri prvih 8000 znakov: daljse spremno besedilo se ne pokaze
                     val cisto = spremno.length <= 8000 && !TrditveDejanj.trdiDejanje(spremno) && !(priponke.isEmpty() && stevilkeBrezViraPriponk(spremno, vnos))
-                    return Odgovor.Zapisek(dejanje.besedilo, if (cisto) spremno else "")
+                    return Odgovor.Zapisek(dejanje.besedilo, if (cisto) spremno else "", dejanje.potrditev)
                 }
                 return dejanje ?: Odgovor.Besedilo(besedilo, neizvedeno, brezVira)
             }
@@ -368,14 +384,15 @@ class Asistent(
     }
 
     /** Prva razclenjena vrstica dejanja v odgovoru ali null (brez stranskih ucinkov; dejanje izvede aplikacija). */
-    private fun dejanjeIzVrstic(besedilo: String, sistemVklopljen: Boolean): Odgovor? {
+    // Pregled 0250: [potrditev] = obrat ali zgodovina z nezaupano vsebino; zapisek in opomnik shrani aplikacija sele po potrditvi lastnika.
+    private fun dejanjeIzVrstic(besedilo: String, sistemVklopljen: Boolean, potrditev: Boolean): Odgovor? {
                 val vrstice = besedilo.lines()
                 for (vrstica in vrstice) {
                     val obrezana = vrstica.trim()
                     if (obrezana.startsWith("[[zapisek:") && obrezana.endsWith("]]")) {
                         val vsebina = obrezana.substring(10, obrezana.length - 2).trim()
                         if (vsebina.isNotEmpty()) {
-                            return Odgovor.Zapisek(vsebina)
+                            return Odgovor.Zapisek(vsebina, potrditev = potrditev)
                         }
                     } else if (obrezana.startsWith("[[budilka:") && obrezana.endsWith("]]")) {
                         BudilkaZapis.razclenji(obrezana.substring(10, obrezana.length - 2))?.let { return it }
@@ -394,7 +411,7 @@ class Asistent(
                             if (besediloOpomnika.isNotEmpty()) {
                                 try {
                                     ZonedDateTime.parse(casString)
-                                    return Odgovor.Opomnik(besediloOpomnika, casString)
+                                    return Odgovor.Opomnik(besediloOpomnika, casString, potrditev)
                                 } catch (e: DateTimeParseException) {
                                     // Neveljaven cas - nadaljuje se kot navadno besedilo
                                 }

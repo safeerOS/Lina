@@ -134,7 +134,8 @@ test("posvet: več označenih se posvetuje, lastnik dobi en usklajen odgovor", a
     assert.equal(r.ok, true, r.sporocilo);
     assert.ok(klici.length >= 3, "vsak odgovori, nato skupni odgovor");
     const zadnjiPoziv = klici.at(-1)!.args.join("\n");
-    assert.ok(/odgovor [12]\b/.test(zadnjiPoziv), "skupni krog bere odgovore drugih");
+    // 0.2.50: posvet v treh krogih (1. odgovori, 2. popravki po branju drugih, 3. skupni iz popravljenih)
+    assert.ok(/odgovor [34]\b/.test(zadnjiPoziv), "skupni krog bere popravljene odgovore drugih");
     // en sam odgovor: rezultat zadnjega (usklajevalnega) klica, ne seznam vseh
     assert.equal(r.zgodovina.at(-1)!.besedilo, `odgovor ${klici.length}`);
   } finally {
@@ -171,17 +172,80 @@ test("program izgine: izbira ostane vidna (lastnik preklopi nazaj); dolgo sporo�
     await sv.svetovalecMozganiLastnik(token, { vklop: true }, dir);
     await rm(path.join(bin, "claude"));
     const st = await sv.svetovalecMozganiLastnik(token, undefined, dir);
-    assert.deepEqual([st.vklop, st.naVoljo.length], [true, 0]);
+    // ne dolzina: chatgpt (Codex iz paketa ChatGPT, 0.2.50) je lahko na voljo iz sistemske mape, neodvisno od PATH preizkusa
+    assert.deepEqual([st.vklop, st.naVoljo.includes("claude")], [true, false]);
     assert.equal((await sv.svetovalecMozganiLastnik(token, { vklop: false }, dir)).vklop, false);
     writeFileSync(path.join(bin, "claude"), "", { mode: 0o755 });
     await sv.svetovalecMozganiLastnik(token, { vklop: true }, dir);
     sv.nastaviZagonZaPreizkus(async (ukaz, args, _c, _e, m) => (klici.push({ ukaz, args: [...args, m?.vhod ?? ""] }), "odgovor"));
     await asistentPogovor(`Preberi: ${"z".repeat(2500)}`, token, dir);
     assert.equal(klici.length, 0, "sporočilo nad mejo se ne odreže tiho za svetovalce");
-    // zasebna veja nima »Ustavi« (ustaviPogovor): ta del preizkusa je samo na javni veji
+    // po zdruzitvi z 0.2.50: »Ustavi« takoj konca obrat svetovalcev (ne čaka roka 8 min)
+    const { ustaviPogovor } = await import("./asistent-pogovor.server.ts");
+    // program ne odgovori (posvet signala ne posreduje programu: ta se konca ob svojem roku 3 min)
+    sv.nastaviZagonZaPreizkus(() => new Promise<string>(() => undefined));
+    const tece = asistentPogovor("Kako si danes?", token, dir);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(await ustaviPogovor(token, dir), true);
+    const ust = await Promise.race([tece, new Promise<null>((r) => setTimeout(() => r(null), 5000))]);
+    assert.ok(ust && ust.ok && /ustav|stopp/i.test(ust.zgodovina.at(-1)!.besedilo), JSON.stringify(ust?.zgodovina.at(-1)));
   } finally {
     sv.nastaviZagonZaPreizkus(undefined);
     writeFileSync(path.join(bin, "claude"), "", { mode: 0o755 });
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("lastnikova napaka 19. 12.: Vertex je edini shranjeni ponudnik in prijava je potekla; ob vklopljenem stikalu odgovorijo svetovalci", async () => {
+  const { dir, token, klici } = await pripravi(["claude"]);
+  const { saveBrain } = await import("./keys.server.ts");
+  sv.nastaviZagonZaPreizkus(async (ukaz, args, _c, _e, m) => (klici.push({ ukaz, args: [...args, m?.vhod ?? ""] }), "Pariz."));
+  try {
+    // izmisljen projekt brez prijave Google (ADC): vsak klic Vertexa bi padel zaradi dostopa
+    await saveBrain({ provider: "vertex", model: "gemini-3-flash-preview", project: "izmisljen-projekt" }, token, dir);
+    await sv.svetovalecMozganiLastnik(token, { vklop: true }, dir);
+    const r = await asistentPogovor("Kaj je glavno mesto Francije?", token, dir);
+    assert.equal(r.ok, true, r.sporocilo);
+    assert.equal(klici.length, 1, "pogovor je šel svetovalcu");
+    assert.equal(r.zgodovina.at(-1)!.besedilo, "Pariz.");
+  } finally {
+    sv.nastaviZagonZaPreizkus(undefined);
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("S7 (0.2.50): ob pravilu »zasebno samo lokalno« in zasebnih podatkih v pogovoru svetovalci (oblak) pogovora ne dobijo", async () => {
+  const { dir, token, klici } = await pripravi(["claude"]);
+  const { nastaviIzbiroMozganov } = await import("./izbira-mozganov.server.ts");
+  sv.nastaviZagonZaPreizkus(async (ukaz, args, _c, _e, m) => (klici.push({ ukaz, args: [...args, m?.vhod ?? ""] }), "odgovor svetovalca"));
+  try {
+    await sv.svetovalecMozganiLastnik(token, { vklop: true }, dir);
+    await nastaviIzbiroMozganov({ zasebnoLokalno: true }, token, dir);
+    // brez zasebnih podatkov pravilo svetovalcev ne ustavi
+    const cist = await asistentPogovor("Koliko je dve plus dve?", token, dir);
+    assert.equal(cist.ok, true, cist.sporocilo);
+    assert.equal(klici.length, 1);
+    // podatek tretjih (npr. prebrana pošta) v oknu: brez lokalnega modela pošteno povemo, svetovalcem nič
+    await dodajSporociloLine(dir, "POSTA-ZASEBNO-777", { izVirov: true });
+    const r = await asistentPogovor("Kaj je glavno mesto Francije?", token, dir);
+    assert.equal(klici.length, 1, "ob zasebnih podatkih svetovalci ne dobijo pogovora");
+    assert.notEqual(r.zgodovina.at(-1)?.besedilo, "odgovor svetovalca");
+  } finally {
+    sv.nastaviZagonZaPreizkus(undefined);
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("že prekinjen obrat (Ustavi pred posvetom): nič ne gre svetovalcem", async () => {
+  const { dir } = await pripravi(["claude"]);
+  let klicev = 0;
+  try {
+    const c = new AbortController();
+    c.abort();
+    const iz = await sv.odgovorSvetovalcev(dir, [], "Kako si?", false, { zagon: async () => (klicev++, "x"), signal: c.signal });
+    assert.equal(iz.ok, false);
+    assert.equal(klicev, 0);
+  } finally {
     await rm(dir, { recursive: true, force: true });
   }
 });

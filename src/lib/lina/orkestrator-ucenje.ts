@@ -6,6 +6,7 @@
  * nikoli iz prostega besedila modela ali orodja, da izkusnja ne postane trajni kanal vbrizga v naslednjo nalogo.
  */
 import { isciZnanje, naucilSeJe } from "./samoucenje-baza.server.ts";
+import { resolveDataDir } from "./store.server.ts";
 
 export type UcnaEnota = { naslov: string; besedilo: string; vir: string };
 
@@ -66,8 +67,15 @@ async function preverbaKoraka({ ok, dolzina }: { ok: boolean; dolzina: number })
   return ok && dolzina > 0 ? { razumevanje: "ok", opomba: "izid je" } : { razumevanje: "dvom", opomba: ok ? "prazen izid" : "napaka orodja" };
 }
 
+/** Vrsta na (mapa, tema) za vse vmesnike: dve socasni nalogi iste teme ne izgubita izkusnje. */
+const vrsteTeme = new Map<string, Promise<unknown>>();
+function vVrstiTeme(kljuc: string, delo: () => Promise<void>): Promise<void> {
+  const tek = (vrsteTeme.get(kljuc) ?? Promise.resolve()).then(delo, delo);
+  vrsteTeme.set(kljuc, tek.catch(() => undefined));
+  return tek;
+}
+
 export function ucenjeSamoucenje(dir?: string): UcenjeVmesnik {
-  const zadnje = new Map<string, Array<{ naslov: string; besedilo: string; url: string }>>();
   return {
     async predKorakom({ tip }) {
       const tema = temaIzkusenj(tip);
@@ -78,11 +86,13 @@ export function ucenjeSamoucenje(dir?: string): UcenjeVmesnik {
     poKoraku: preverbaKoraka,
     async poNalogi(i) {
       const tema = temaIzkusenj(i.tip);
-      // naucilSeJe zamenja vse vrstice teme: obdrzimo zadnjih N (iz pomnilnika in baze)
-      const prej = zadnje.get(tema) ?? (await isciZnanje("Izid", { dir, tema, najvec: NAJVEC_IZKUSENJ_NA_TIP }).catch(() => [])).map((p) => ({ naslov: p.naslov, besedilo: p.besedilo, url: "" }));
-      const nova = [{ naslov: `Izkusnja ${i.cas.slice(0, 16)}`, besedilo: besediloIzkusnje(i), url: "" }, ...prej].slice(0, NAJVEC_IZKUSENJ_NA_TIP);
-      const r = await naucilSeJe(tema, nova, { dir }).catch(() => ({ zapisano: false as const }));
-      if (r.zapisano) zadnje.set(tema, nova);
+      // naucilSeJe zamenja vse vrstice teme: obdrzimo zadnjih N iz baze; branje in zapis v vrsti teme (brez predpomnilnika:
+      // ta bi po pozabiTemo pozabljene izkusnje zapisal nazaj)
+      await vVrstiTeme(`${resolveDataDir(dir)}\0${tema}`, async () => {
+        const prej = (await isciZnanje("Izid", { dir, tema, najvec: NAJVEC_IZKUSENJ_NA_TIP }).catch(() => [])).map((p) => ({ naslov: p.naslov, besedilo: p.besedilo, url: "" }));
+        const nova = [{ naslov: `Izkusnja ${i.cas.slice(0, 16)}`, besedilo: besediloIzkusnje(i), url: "" }, ...prej].slice(0, NAJVEC_IZKUSENJ_NA_TIP);
+        await naucilSeJe(tema, nova, { dir }).catch(() => undefined);
+      });
     },
   };
 }

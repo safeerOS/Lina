@@ -14,6 +14,8 @@
  * - brez sudo in brez novih paketov: ce kaj manjka, orodje pove, kaj namestiti.
  * Besedilo iz drevesa je nezaupan podatek (ovije ga orkestrator). Komentarji brez sumnikov.
  */
+import { okoljeLininegaZaslona, ustaviZaslon, vklopiZaslon, zOkoljemLininegaZaslona, type OdvisnostiZaslona } from "./navidezni-zaslon.server.ts";
+import { pocakajPoDejanju, ustaviSkupnegaOpazovalca, type Zajem } from "./spremembe-zaslona.server.ts";
 import { constants, existsSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { lstat, open, readFile } from "node:fs/promises";
@@ -42,6 +44,10 @@ export type OdvisnostiUpravljanja = {
   rokIskanjaMs?: number;
   /** Pot pomocnika lina-atspi.py (preizkus). */
   skripta?: string;
+  /** Odvisnosti Lininega zaslona (preizkus: lazen Xvfb). */
+  zaslon?: OdvisnostiZaslona;
+  /** Zajem slicice Lininega zaslona za cakanje po dejanju (preizkus: lazen). */
+  zajem?: Zajem;
 };
 
 const NASTAVITVE = "upravljanje-zaslona.json";
@@ -61,44 +67,92 @@ export const skriptaAtspi = () => datotekaPaketa("lina-atspi.py", SKRIPTA_RAZVOJ
 
 /* ------------------------------------------------------------------ stikalo */
 
-/** Stikalo »Lina sme upravljati racunalnik«: privzeto VKLOPLJENO (ni datoteke); sicer samo izrecni true; pokvarjeno = izklopljeno. */
-export async function jeUpravljanjeVklopljeno(dir?: string): Promise<boolean> {
-  const pot = path.join(resolveDataDir(dir), NASTAVITVE);
+/**
+ * Nacin upravljanja (F2 16. 12. 2026): »vodenje« (privzeto, kot doslej: vsako dejanje v oknu z »Dovoli enkrat«), »dry-run« (dejanja v oknih
+ * se NIKOLI ne izvedejo, Lina samo opise, kaj bi naredila; brez vprasanj) in »ozadje« (Lina dela samo na svojem zaslonu: brez njega orodja za okna
+ * ne delujejo, uporabnikov zaslon ostane nedotaknjen).
+ */
+export type NacinUpravljanja = "vodenje" | "dry-run" | "ozadje";
+export const NACINI_UPRAVLJANJA: readonly NacinUpravljanja[] = ["vodenje", "dry-run", "ozadje"];
+const jeNacin = (v: unknown): v is NacinUpravljanja => typeof v === "string" && (NACINI_UPRAVLJANJA as readonly string[]).includes(v);
+
+/**
+ * Nastavitve upravljanja: ni datoteke = vklopljeno, vodenje; sicer samo izrecni vklopljen true; pokvarjeno = izklopljeno; neznan nacin = vodenje.
+ * takojsnjiUkazi (F3): varni ukazi brez modela (pomakni dol, naslednji zavihek ...); ni polja = vklopljeno, samo izrecni false izklopi.
+ */
+type Nastavitve = { vklopljen: boolean; nacin: NacinUpravljanja; takojsnjiUkazi: boolean };
+async function preberiNastavitve(root: string): Promise<Nastavitve> {
+  const pot = path.join(root, NASTAVITVE);
   let st;
   try {
     st = await lstat(pot);
   } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "ENOENT";
+    const ni = (e as NodeJS.ErrnoException).code === "ENOENT";
+    return { vklopljen: ni, nacin: "vodenje", takojsnjiUkazi: ni };
   }
-  if (!st.isFile() || st.size > MEJA_NASTAVITEV_B) return false;
+  const izklopljeno = { vklopljen: false, nacin: "vodenje" as const, takojsnjiUkazi: false };
+  if (!st.isFile() || st.size > MEJA_NASTAVITEV_B) return izklopljeno;
   const h = await odpriBrezPovezave(pot, O_VARNO_BRANJE).catch(() => null);
-  if (!h) return false;
+  if (!h) return izklopljeno;
   try {
     const b = Buffer.alloc(MEJA_NASTAVITEV_B);
     const { bytesRead } = await h.read(b, 0, b.length, 0);
-    return (JSON.parse(b.subarray(0, bytesRead).toString("utf8")) as { vklopljen?: unknown }).vklopljen === true;
+    const j = JSON.parse(b.subarray(0, bytesRead).toString("utf8")) as { vklopljen?: unknown; nacin?: unknown; takojsnjiUkazi?: unknown };
+    return { vklopljen: j.vklopljen === true, nacin: jeNacin(j.nacin) ? j.nacin : "vodenje", takojsnjiUkazi: j.takojsnjiUkazi !== false };
   } catch {
-    return false;
+    return izklopljeno;
   } finally {
     await h.close().catch(() => undefined);
   }
 }
 
-/** naVoljo (naloga 83): na Windows upravljanja ni (UI Automation ni izmerjen) - stikalo je privzeto vklopljeno, a ne sme obljubljati dejanj. */
-export async function stanjeUpravljanjaLastnik(token: string | null, dir?: string, platforma?: Platforma): Promise<{ vklopljen: boolean; naVoljo: boolean }> {
-  const root = resolveDataDir(dir);
-  await requireOwner(token, root);
-  return { vklopljen: await jeUpravljanjeVklopljeno(root), naVoljo: !jeWindows(platforma) };
+/** Stikalo »Lina sme upravljati racunalnik«: privzeto VKLOPLJENO (ni datoteke); sicer samo izrecni true; pokvarjeno = izklopljeno. */
+export async function jeUpravljanjeVklopljeno(dir?: string): Promise<boolean> {
+  return (await preberiNastavitve(resolveDataDir(dir))).vklopljen;
 }
 
-export async function nastaviUpravljanjeLastnik(vklop: unknown, token: string | null, dir?: string): Promise<{ vklopljen: boolean }> {
+export async function nacinUpravljanja(dir?: string): Promise<NacinUpravljanja> {
+  return (await preberiNastavitve(resolveDataDir(dir))).nacin;
+}
+
+/** F3: smejo varni ukazi (varenZaGlas) mimo modela? Izklopljeno = besedilo gre modelu (vrata ostanejo ista). */
+export async function takojsnjiUkaziVklopljeni(dir?: string): Promise<boolean> {
+  return (await preberiNastavitve(resolveDataDir(dir))).takojsnjiUkazi;
+}
+
+/** naVoljo (naloga 83): na Windows upravljanja ni (UI Automation ni izmerjen) - stikalo je privzeto vklopljeno, a ne sme obljubljati dejanj. */
+export async function stanjeUpravljanjaLastnik(token: string | null, dir?: string, platforma?: Platforma): Promise<Nastavitve & { naVoljo: boolean }> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
-  if (typeof vklop !== "boolean") throw new Error("Neveljavna nastavitev.");
-  await writeJson(root, NASTAVITVE, { vklopljen: vklop });
-  if (!vklop) vezave.clear(); // izklop velja takoj, tudi za ze dovoljena okna
-  return { vklopljen: vklop };
+  return { ...(await preberiNastavitve(root)), naVoljo: !jeWindows(platforma) };
 }
+
+/** vklop, nacin in/ali takojsnji (F3); kar ni podano, ostane. Brez vseh = neveljavna nastavitev. */
+let zapisNastavitev: Promise<unknown> = Promise.resolve();
+export async function nastaviUpravljanjeLastnik(vklop: unknown, token: string | null, dir?: string, nacin?: unknown, takojsnji?: unknown): Promise<Nastavitve> {
+  const root = resolveDataDir(dir);
+  await requireOwner(token, root);
+  // branje in zapis po vrsti: hkratna sprememba stikala in nacina ne izgubi nobene (read-modify-write)
+  const delo = zapisNastavitev.then(() => zapisiNastavitve(root, vklop, nacin, takojsnji));
+  zapisNastavitev = delo.catch(() => undefined);
+  return delo;
+}
+
+async function zapisiNastavitve(root: string, vklop: unknown, nacin: unknown, takojsnji: unknown): Promise<Nastavitve> {
+  if (vklop === undefined && nacin === undefined && takojsnji === undefined) throw new Error("Neveljavna nastavitev.");
+  const prej = await preberiNastavitve(root);
+  // null ni »ni podano« (neveljavno), zato === undefined in ne ??
+  const ali = (v: unknown, p: unknown) => (v === undefined ? p : v);
+  const novo = { vklopljen: ali(vklop, prej.vklopljen), nacin: ali(nacin, prej.nacin), takojsnjiUkazi: ali(takojsnji, prej.takojsnjiUkazi) };
+  if (typeof novo.vklopljen !== "boolean" || !jeNacin(novo.nacin) || typeof novo.takojsnjiUkazi !== "boolean") throw new Error("Neveljavna nastavitev.");
+  await writeJson(root, NASTAVITVE, novo);
+  if (!novo.vklopljen) vezave.clear(); // izklop velja takoj, tudi za ze dovoljena okna
+  return novo as Nastavitve;
+}
+
+/** F4: stikala za opazovanje Lininega zaslona (upravljanje, »videti«, ne dry-run); bere se pred vsako sliko. */
+export const smeOpazovati = async (dir?: string): Promise<boolean> =>
+  (await nacinUpravljanja(dir)) !== "dry-run" && (await jeUpravljanjeVklopljeno(dir)) && (await jeZaslonVklopljen(dir));
 
 /* ------------------------------------------------------------------ vezava okna na nalogo */
 
@@ -106,13 +160,14 @@ export type VezavaOkna = { xid: string; pid: number; zagon: string; razred: stri
 const vezave = new Map<string, VezavaOkna>();
 export function pozabiOknoNaloge(nalogaId: string): void {
   vezave.delete(nalogaId);
+  if (!vezave.size) ustaviSkupnegaOpazovalca(); // druga naloga z oknom lahko se caka na mir
 }
 /** Za preizkuse. */
 export const vezavaNaloge = (nalogaId: string): VezavaOkna | undefined => vezave.get(nalogaId);
 
 /** Ena miska na racunalniku: vsi kliki z misko (vse naloge) tecejo zaporedno. */
 let vrstaMiske: Promise<unknown> = Promise.resolve();
-function zaporednoMiska<T>(delo: () => Promise<T>): Promise<T> {
+export function zaporednoMiska<T>(delo: () => Promise<T>): Promise<T> {
   const zdaj = vrstaMiske.then(delo, delo);
   vrstaMiske = zdaj.catch(() => undefined);
   return zdaj;
@@ -120,11 +175,13 @@ function zaporednoMiska<T>(delo: () => Promise<T>): Promise<T> {
 
 /* ------------------------------------------------------------------ privzete odvisnosti */
 
-const privzetiIzvajalec: IzvajalecZaslona = (program, args, o) =>
+export const privzetiIzvajalec: IzvajalecZaslona = (program, args, o) =>
   new Promise((res, rej) => {
-    execFile(program, args, { encoding: "buffer", timeout: o?.timeout ?? ROK_POMOCNIKA_MS, maxBuffer: o?.maxBuffer ?? 4_000_000, env: o?.env ?? process.env, windowsHide: true }, (e, stdout, stderr) =>
+    const otrok = execFile(program, args, { encoding: "buffer", timeout: o?.timeout ?? ROK_POMOCNIKA_MS, maxBuffer: o?.maxBuffer ?? 4_000_000, env: o?.env ?? process.env, windowsHide: true }, (e, stdout, stderr) =>
       e ? rej(Object.assign(e, { stdout, stderr })) : res({ stdout: stdout as Buffer, stderr: stderr as Buffer }),
     );
+    otrok.stdin?.on("error", () => undefined); // program se je koncal pred branjem vhoda: napako javi execFile
+    otrok.stdin?.end(o?.vhod ?? "");
   });
 
 async function privzetZagonProcesa(pid: number): Promise<string | null> {
@@ -138,7 +195,7 @@ const napaka = (n: string): IzidOrodja => ({ ok: false, napaka: n });
 /** Okna Line in Safeerja (tudi okno s potrditvijo »Dovoli enkrat«): Lina jih nikoli ne upravlja. */
 const LASTNO_OKNO = /\blina\b|safeer/i;
 /** Zasebno (posta, klepet, gesla - vzorec naloge 43) ali lastno okno Line. */
-const prepovedanoOkno = (razred: string, naslov: string) => zasebnoNaRacunalniku(`${razred}\t${naslov}`) || LASTNO_OKNO.test(`${razred}\t${naslov}`);
+export const prepovedanoOkno = (razred: string, naslov: string) => zasebnoNaRacunalniku(`${razred}\t${naslov}`) || LASTNO_OKNO.test(`${razred}\t${naslov}`);
 const VZOREC_ZA_POMOCNIKA = `(?:${ZASEBNO_OKNO_RACUNALNIKA.source})|${LASTNO_OKNO.source}`;
 const kratko = (s: unknown, n = 120) => zakrijZnaneSkrivnosti(vidniZnaki(String(s ?? ""))).replace(/\s+/g, " ").trim().slice(0, n);
 
@@ -158,7 +215,8 @@ type OdgovorPomocnika = Record<string, unknown> & { ok?: boolean; koda?: string;
 
 /* ------------------------------------------------------------------ orodja */
 
-export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {}): OrodjeOrkestratorja[] {
+/** Skupna vrata in pomocniki upravljanja (orodja modela in lokalni ukazi lastnika uporabljajo iste). */
+export function kontekstUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {}) {
   const root = resolveDataDir(dir);
   const izvedi = odv.izvedi ?? privzetiIzvajalec;
   const okolje = () => odv.okolje ?? process.env;
@@ -172,7 +230,7 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
   const python = () => program("python3");
   /** Otroci dobijo samo spremenljivke za zaslon in vodilo (brez kljucev in zetonov iz okolja Line) in stalen PATH. */
   const ozkoOkolje = (): NodeJS.ProcessEnv => {
-    const e = okolje();
+    const e = zOkoljemLininegaZaslona(okolje()); // F1 16. 12. 2026: ce ima Lina svoj zaslon, dela tam (uporabnikov :0 ostane nedotaknjen)
     const izid: NodeJS.ProcessEnv = { PATH: "/usr/bin:/bin" };
     for (const k of ["DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "AT_SPI_BUS_ADDRESS", "XDG_RUNTIME_DIR", "XDG_SESSION_TYPE", "WAYLAND_DISPLAY", "HOME", "LANG", "LC_ALL"]) if (e[k]) izid[k] = e[k];
     return izid;
@@ -181,23 +239,50 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
   /** Okolje, v katerem upravljanje sploh lahko tece; null = da, sicer razlog z navodilom. */
   const okoljeRazlog = (): string | null => {
     if (windows()) return NAVODILA.windows;
-    const e = okolje();
+    const e = zOkoljemLininegaZaslona(okolje()); // Linin zaslon je X11 tudi na uporabnikovem Waylandu
     if (e.WAYLAND_DISPLAY || e.XDG_SESSION_TYPE === "wayland") return NAVODILA.wayland;
     if (!e.DISPLAY) return NAVODILA.zaslon;
     return null;
   };
 
   /** Stikali: videti (naloga 43/67) za vse, upravljati za vezavo in dejanja. */
-  const stikali = async (dejanje: boolean): Promise<IzidOrodja | null> => {
+  const stikali = async (dejanje: boolean, okno = true): Promise<IzidOrodja | null> => {
     if (!(await jeZaslonVklopljen(root))) return napaka("Lina ne sme videti zaslona: opazovanje računalnika je »Nikoli« (Nastavitve > Podatki > Zasebnost).");
     if (dejanje && !(await jeUpravljanjeVklopljeno(root))) return napaka("Lina ne sme upravljati računalnika: stikalo »Lina sme upravljati računalnik« je izklopljeno (Nastavitve).");
+    if (okno && (await nacinUpravljanja(root)) === "ozadje" && !okoljeLininegaZaslona()) {
+      return napaka("Način upravljanja »Ozadje«: Lina dela samo na svojem zaslonu, ta pa ni vklopljen. Najprej vklopi_linin_zaslon (ali izberi način »Vodenje« v Nastavitvah).");
+    }
     return null;
   };
 
-  const xdotool = async (args: string[]): Promise<string | null> => {
+  /** Dry-run: dejanje v oknu se ne izvede (tudi brez potrditve); Lina dobi opis, kaj bi se zgodilo. null = drug nacin. */
+  const suhoZagon = async (ime: string, a: Record<string, unknown>, uporabnikovZaslon = true, zaklep = false): Promise<IzidOrodja | null> => {
+    if ((await nacinUpravljanja(root)) !== "dry-run") return null;
+    if (windows()) return napaka(NAVODILA.windows); // prava pot zavrne Windows pred vsem drugim (tudi vklopi_linin_zaslon)
+    const off = await stikali(true, false); // izklopljeno upravljanje se v dry-runu ne sme tvarno dozdevati kot »bi uspelo«
+    if (off) return off;
+    // enaka vrata kot pri pravem dejanju: kjer bi okolje ali zaklep dejanje zavrnila, dry-run ne sme reci »bi uspelo«
+    const r = uporabnikovZaslon ? okoljeRazlog() : null;
+    if (r) return napaka(r);
+    if (zaklep && (await zaslonZaklenjen())) return napaka(ZAKLENJEN);
+    return { ok: true, rezultat: `Dry-run (način upravljanja »Dry-run«): dejanje NI izvedeno. Orodje ${ime}, namen: »${kratko(String(a.namen ?? ""), 300)}«. Lastniku opiši, kaj bi naredila; če naj dejanje res izvedeš, naj način spremeni v Nastavitvah.` };
+  };
+  const vprasajRazenVDryRun = async () => (await nacinUpravljanja(root)) !== "dry-run";
+
+  /** 0.2.44 S4: zaklenjen zaslon (logind LockedHint): dejanje v oknu bi zadelo zaklenjen zaslon ali geslo; neberljivo = ni zaklenjen (ne blokira). */
+  const zaslonZaklenjen = async (): Promise<boolean> => {
+    const lc = program("loginctl");
+    if (!lc || windows()) return false;
+    const sej = /^[A-Za-z0-9]{1,16}$/.test(okolje().XDG_SESSION_ID ?? "") ? okolje().XDG_SESSION_ID! : "auto";
+    const izid = await izvedi(lc, ["show-session", sej, "-p", "LockedHint", "--value"], { timeout: 3000, env: ozkoOkolje() }).then((r) => besedilo(r.stdout).trim()).catch(() => "");
+    return izid === "yes";
+  };
+  const ZAKLENJEN = "Zaslon računalnika je zaklenjen (ohranjevalnik ali zaklep): dejanja v oknu ni bilo. Odklenite računalnik in poskusite znova.";
+
+  const xdotool = async (args: string[], vhod?: string): Promise<string | null> => {
     const xd = program("xdotool");
     if (!xd) return null;
-    return izvedi(xd, args, { timeout: 5000, env: ozkoOkolje() }).then((r) => besedilo(r.stdout).trim()).catch(() => null);
+    return izvedi(xd, args, { timeout: 5000, env: ozkoOkolje(), ...(vhod !== undefined ? { vhod } : {}) }).then((r) => besedilo(r.stdout).trim()).catch(() => null);
   };
 
   /** Razred (WM_CLASS prek xprop: xdotool 3.20160805 na Mint 22 ukaza getwindowclassname nima), naslov in PID okna X11. */
@@ -322,6 +407,25 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
   };
 
   const zahtevaPotrjeno = (k: KontekstOrodja): IzidOrodja | null => (k.potrjeno === true ? null : napaka("Dejanje potrebuje lastnikovo potrditev »Dovoli enkrat«."));
+  return { root, izvedi, okolje, windows, najdi, zagonProcesa, rokIskanja, besedilo, program, python, ozkoOkolje, okoljeRazlog, stikali, suhoZagon, vprasajRazenVDryRun, zaslonZaklenjen, ZAKLENJEN, xdotool, podatkiOkna, obsegOkna, oknoVOspredju, pomocnik, razlogPomocnika, vezava, argVezave, vrsticaElementa, tocka, zahtevaPotrjeno };
+}
+
+export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {}): OrodjeOrkestratorja[] {
+  const { root, izvedi, okolje, windows, najdi, zagonProcesa, rokIskanja, besedilo, program, python, ozkoOkolje, okoljeRazlog, stikali, suhoZagon, vprasajRazenVDryRun, zaslonZaklenjen, ZAKLENJEN, xdotool, podatkiOkna, obsegOkna, oknoVOspredju, pomocnik, razlogPomocnika, vezava, argVezave, vrsticaElementa, tocka, zahtevaPotrjeno } = kontekstUpravljanja(dir, odv);
+
+  /**
+   * F4: po uspelem dejanju na LININEM zaslonu pocaka, da se zaslon umiri (najvec 1,5 s, prekinitev naloge velja takoj). Dejanje na
+   * uporabnikovem zaslonu ne caka in se ne zajema; izid dejanja se nikoli ne spremeni.
+   */
+  const zMirom = (dejanje: OrodjeOrkestratorja["izvedi"]): OrodjeOrkestratorja["izvedi"] => async (a, k) => {
+    const prej = okoljeLininegaZaslona()?.DISPLAY; // undefined = uporabnikov zaslon (pocakajPoDejanju ga zavrne)
+    const izid = await dejanje(a, k);
+    if (!("ok" in izid) || !izid.ok || okoljeLininegaZaslona()?.DISPLAY !== prej) return izid;
+    // brez dovoljenega okna (naloga se je med dejanjem koncala) se zajem ne zacne znova
+    const dovoljeno = async () => (await smeOpazovati(root)) && vezave.size > 0;
+    await pocakajPoDejanju(k.signal, { okolje: okolje(), zajem: odv.zajem, dovoljeno });
+    return izid;
+  };
 
   return [
     {
@@ -346,6 +450,7 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
     {
       razred: "pisanje",
       potrditev: true,
+      potrditevZa: vprasajRazenVDryRun,
       zasebniIzid: true,
       definicija: {
         ime: "dovoli_okno_racunalnika",
@@ -362,6 +467,8 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
         },
       },
       izvedi: async (a, k) => {
+        const suho = await suhoZagon("dovoli_okno_racunalnika", a);
+        if (suho) return suho;
         const p = zahtevaPotrjeno(k);
         if (p) return p;
         const off = await stikali(true);
@@ -455,6 +562,7 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
     {
       razred: "pisanje",
       potrditev: true,
+      potrditevZa: vprasajRazenVDryRun,
       definicija: {
         ime: "dejanje_v_oknu_racunalnika",
         opis: "Klik (dejanje dostopnosti, brez miške) ali vnos besedila v element dovoljenega okna; vedno lastnikova potrditev »Dovoli enkrat«. Navedi id, vlogo in ime elementa iz drevesa (lastnik jih vidi) ter namen. Vnos v neprazno polje zamenja vsebino samo z zamenjaj: true. V polja z geslom Lina ne vnaša.",
@@ -472,13 +580,16 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
           required: ["id", "vloga", "ime", "dejanje", "namen"],
         },
       },
-      izvedi: async (a, k) => {
+      izvedi: zMirom(async (a, k) => {
+        const suho = await suhoZagon("dejanje_v_oknu_racunalnika", a, true, true);
+        if (suho) return suho;
         const p = zahtevaPotrjeno(k);
         if (p) return p;
         const off = await stikali(true);
         if (off) return off;
         const r = okoljeRazlog();
         if (r) return napaka(r);
+        if (await zaslonZaklenjen()) return napaka(ZAKLENJEN);
         const v = await vezava(k.nalogaId);
         if (typeof v === "string") return napaka(v);
         if (!v.bus || !v.okno) return napaka("Aplikacija nima drevesa dostopnosti: uporabi klik_v_oknu_racunalnika (z »Dovoli enkrat«).");
@@ -493,7 +604,7 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
         if (h.ok !== true) return napaka(razlogPomocnika(h));
         const opis = `[${kratko(a.vloga, 40)}] »${kratko(a.ime)}«`;
         return { ok: true, rezultat: a.dejanje === "klik" ? `Klik na ${opis} v oknu »${kratko(v.naslov, 200)}« (potrdil lastnik).` : `Vnos v ${opis} v oknu »${kratko(v.naslov, 200)}«${h.enako === true ? "" : " (besedilo v polju se razlikuje od vnesenega)"} (potrdil lastnik).` };
-      },
+      }),
     },
     {
       razred: "branje",
@@ -522,6 +633,7 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
     {
       razred: "pisanje",
       potrditev: true,
+      potrditevZa: vprasajRazenVDryRun,
       zasebniIzid: true,
       definicija: {
         ime: "klik_v_oknu_racunalnika",
@@ -532,13 +644,16 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
           required: ["x", "y", "namen"],
         },
       },
-      izvedi: async (a, k) => {
+      izvedi: zMirom(async (a, k) => {
+        const suho = await suhoZagon("klik_v_oknu_racunalnika", a, true, true);
+        if (suho) return suho;
         const p = zahtevaPotrjeno(k);
         if (p) return p;
         const off = await stikali(true);
         if (off) return off;
         const r = okoljeRazlog();
         if (r) return napaka(r);
+        if (await zaslonZaklenjen()) return napaka(ZAKLENJEN);
         const v0 = await vezava(k.nalogaId);
         if (typeof v0 === "string") return napaka(v0);
         // lastnik potrdi samo tocko: pri oknu z drevesom bi element razresila sele izvedba, zato tam samo element_na_tocki + dejanje
@@ -575,7 +690,44 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
           const spremenjeno = po.pid !== v.pid || po.naslov !== v.naslov ? (prepovedanoOkno(po.razred, po.naslov) || !po.pid ? " Po kliku se je okno spremenilo." : ` Po kliku se je okno spremenilo (»${kratko(po.naslov, 200)}«).`) : "";
           return { ok: true, rezultat: `Klik z miško na (${t.x},${t.y}) v oknu »${kratko(v.naslov, 200)}« (potrdil lastnik). ${OPOZORILO_KLIKA}${spremenjeno}` };
         });
+      }),
+    },
+    {
+      // F1 16. 12. 2026: Linin lastni zaslon (navidezni-zaslon.server.ts); vklop vedno »Dovoli enkrat«, ustavitev brez potrditve
+      razred: "pisanje",
+      potrditev: true,
+      potrditevZa: vprasajRazenVDryRun,
+      definicija: {
+        ime: "vklopi_linin_zaslon",
+        opis: "Vklopi Linin lastni zaslon, na katerem dela Lina, ne da bi motila lastnikov zaslon. vrsta: ozadje (privzeto, brez okna) ali ogled (okno, ki ga lastnik vidi); vedno »Dovoli enkrat«. Zaslon se ustavi z ustavi_linin_zaslon ali ko se Lina konča.",
+        parametri: {
+          type: "object",
+          properties: { vrsta: { type: "string", enum: ["ozadje", "ogled"] }, namen: { type: "string", minLength: 3, maxLength: 300 } },
+          required: ["namen"],
+        },
       },
+      izvedi: async (a, k) => {
+        const suho = await suhoZagon("vklopi_linin_zaslon", a, false);
+        if (suho) return suho;
+        const p = zahtevaPotrjeno(k);
+        if (p) return p;
+        if (windows()) return napaka(NAVODILA.windows);
+        const off = await stikali(true, false);
+        if (off) return off;
+        const vrsta = a.vrsta === "ogled" ? "ogled" : "ozadje";
+        const izid = await vklopiZaslon(dir, vrsta, { okolje: okolje(), ...odv.zaslon });
+        return izid.ok ? { ok: true, rezultat: `Linin zaslon je vklopljen (${izid.vrsta === "ogled" ? "ogled" : "v ozadju"}, :${izid.stevilka}). Okna in zaslon na njem so ločeni od lastnikovega zaslona.` } : napaka(izid.napaka);
+      },
+    },
+    {
+      razred: "pisanje",
+      potrditev: false,
+      definicija: {
+        ime: "ustavi_linin_zaslon",
+        opis: "Ustavi Linin lastni zaslon (programi na njem se zaprejo). Lastnikov zaslon ostane nedotaknjen.",
+        parametri: { type: "object", properties: { namen: { type: "string", minLength: 3, maxLength: 300 } }, required: ["namen"] },
+      },
+      izvedi: async () => (ustaviZaslon(root, odv.zaslon) ? { ok: true, rezultat: "Linin zaslon je ustavljen." } : { ok: true, rezultat: "Linin zaslon ni bil vklopljen." }),
     },
   ];
 }

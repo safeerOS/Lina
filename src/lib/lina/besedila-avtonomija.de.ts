@@ -97,6 +97,7 @@ export const deA: { [K in BesedaA]: string } = {
   "razlog_nadaljuj": "fortsetzen",
   "razlog_ponastavi": "zurücksetzen",
   "razlog_kazalo-ura": "Uhr geändert, Anrufzeiger korrigiert",
+  razlog_zasebno: "durch die Privatregel zurückgehalten: nach Prüfen des Textes manuell senden",
   "napaka_ukaz": "Der Befehl ist ungültig.",
   "napaka_vrsta": "Unbekannte Aufgabe.",
   "napaka_nacin": "Der Modus ist ungültig.",

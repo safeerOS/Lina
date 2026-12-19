@@ -29,6 +29,13 @@ const NAVODILO_OCENE =
   '"cilj-se-ni-dosezen", "manjka-dokaz", "potrebuje-lastnika", "zunanje-cakanje", "napaka-izvedbe". dokaz je kratek dobesedni citat iz izida (največ 200 znakov).';
 
 export type Oceni = (cilj: string, izid: string) => Promise<Ocena | null>;
+
+/** Mozgani za oceno izida: model pogovora; S7: izid agenta je podatek, zato ob zasebnem pravilu brez oblaka (null = brez ocene). */
+export async function mozganiZaOceno(root: string): Promise<Awaited<ReturnType<typeof pogovorBrain>>> {
+  const b = await pogovorBrain(root);
+  if (!b) return null;
+  return (await (await import("./zasebno-varovala.server.ts")).zasebnoBlokiraOblak(root, b.provider)) ? null : b;
+}
 type Mozgani = { provider: string; model: string; key: string } & Record<string, unknown>;
 type Klic = (c: Record<string, unknown> & { text: string }) => Promise<{ ok: boolean; text?: string }>;
 

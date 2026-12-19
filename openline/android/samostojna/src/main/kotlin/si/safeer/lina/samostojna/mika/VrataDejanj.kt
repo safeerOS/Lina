@@ -47,7 +47,7 @@ object VrataDejanj {
         "proton.android.pass", "com.lastpass.", "com.dashlane", "com.samsung.android.samsungpass", "com.callpod.android_apps.keeper",
         "keepass2android.", "com.kunzisoft.keepass")
 
-    /** Aplikacije z zasebnimi sporočili: samo, če lastnikova naloga to izrecno zahteva ([zasebnoDovoljeno]). */
+    /** Aplikacije z zasebnimi sporočili: samo, če lastnikova naloga to izrecno zahteva ([zasebnoDovoljeno]). Seznam je enak strežnikovemu ZASEBNI_PAKETI_SPOROCILA (preizkus enakosti v zaslon-naprave.test.ts). */
     val ZASEBNI_PAKETI = setOf(
         "com.google.android.apps.messaging", "com.android.mms", "com.samsung.android.messaging", "com.google.android.gm",
         "com.microsoft.office.outlook", "com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger", "org.thoughtcrime.securesms",
@@ -55,6 +55,7 @@ object VrataDejanj {
         "com.yahoo.mobile.client.android.mail", "com.android.email", "com.samsung.android.email.provider",
         "com.google.android.apps.dynamite", "ch.threema.app", "im.vector.app", "com.fsck.k9", "com.google.android.apps.googlevoice",
         "com.skype.raider", "com.microsoft.teams", "org.telegram.plus", "com.google.android.apps.messaging.lite",
+        "com.android.messaging", "com.oneplus.mms",
     )
 
     /** Klicalniki: vsak tap v njih lahko sproži klic. */
@@ -114,7 +115,14 @@ object VrataDejanj {
         Tveganje.NASTAVITEV to listOf(
             besede(listOf("vklop", "izklop", "vklopi", "izklopi", "omogoč", "omogoc", "onemogoč", "onemogoc", "enable", "disable", "turn on", "turn off",
                 "dovoli", "allow", "zavrni", "deny", "permission", "dovoljenj", "namesti", "install", "aktiviraj", "activate", "skrbni", "admin",
-                "erlaub", "permit", "autoriz", "consent"), cela = false),
+                "erlaub", "permit", "autoriz", "consent",
+                // 0.2.44 Z8: ustavitev in ponovni zagon aplikacij (tudi Line)
+                "prisilno ustav", "force stop", "force-stop", "znova zaženi", "znova zazeni", "ponovni zagon", "restart", "reboot", "zaustavi", "neu starten", "neustart", "forzar",
+                // ECC 0.2.44 A3: »Beenden erzwingen«, »Forcer l'arrêt«, »Arresto forzato«, »Force quit«, »Detener«
+                "erzwingen", "forcer l", "arresto forzato", "force quit", "detener",
+                // pregled opomb 0.2.45: ponovni zagon v francoscini in italijanscini
+                "redémarr", "redemarr", "riavvi"),
+                cela = false),
         ),
     )
 

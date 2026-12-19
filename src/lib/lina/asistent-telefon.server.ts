@@ -12,8 +12,7 @@
  * Namesto QR lahko lastnik klikne »Povezi s kodo« (koda-seznanitev.ts, SPAKE2 kot v Safeer Linku): izid je isti - prijava
  * caka na »Dodaj«, telefon dobi isti razdelek poti klicev kot iz QR.
  */
-import { oceniZModelom, ovijCilj } from "./cilj-naloge.server.ts";
-import { pogovorBrain } from "./keys.server.ts";
+import { mozganiZaOceno, oceniZModelom, ovijCilj } from "./cilj-naloge.server.ts";
 import { randomBytes } from "node:crypto";
 import { lstat } from "node:fs/promises";
 import path from "node:path";
@@ -529,6 +528,8 @@ export function uskladiAsistenta(dir?: string, o: { zamenjajRezervoVrat?: boolea
         pot: async () => potVticnice(root, process.platform, (await preberiKanal(root)).imeCevi),
         zeton: async () => (await preberiKanal(root)).zeton,
         ozjiKrog: () => krog,
+        // dodatek Programi: imena nameščenih cli-anything-* samo, ko je stikalo vklopljeno (revizija 17. 12.: prej ni bilo povezano)
+        programi: async () => (await import("./programi-dodatek.server.ts")).programiZaModel(async () => (await import("./pravila.server.ts")).loadPravila(root)),
         // orodje dodatki v Claude Code: stanje/n8n_seznam takoj, preklop in n8n ustvarjanje/zagon samo po podpisani odobritvi naprave
         dodatki: {
           stanje: async () => opisStanjaDodatkov(await stanjeDodatkovZaTelefon(root)),
@@ -560,7 +561,7 @@ export function uskladiAsistenta(dir?: string, o: { zamenjajRezervoVrat?: boolea
       koda.obOdprtju = () => { const tt = stanje().tekoci; if (tt && tt.koda === koda && !tt.rezerva) zacniOglas(tt.naslov, tt.vrata); };
       koda.obZaprtju = ustaviOglas;
       // ocena cilja ob izidu agenta: samo predlog na telefon, nadaljevanje podpise naprava (cilj-naloge.server.ts)
-      const sCiljem = ovijCilj(izvajalec, oceniZModelom(() => pogovorBrain(root), undefined, () => dovoliOcenoIzida(root)));
+      const sCiljem = ovijCilj(izvajalec, oceniZModelom(() => mozganiZaOceno(root), undefined, () => dovoliOcenoIzida(root)));
       // Dodatki na racunalniku za napravo ozjega kroga (23. 11. 2026) + n8n tokovi (24. 11. 2026): stanje, preklop in n8n s podpisom naprave
       const dodatki = {
         stanje: () => stanjeDodatkovZaTelefon(root),

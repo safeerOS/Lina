@@ -8,21 +8,9 @@ name: Lina Windows (namestitev NSIS)
 # Akcije so pripete na SHA (komentar = oznaka), po vzorcu drugih Safeer tokov.
 on:
   push:
+    # brez filtra paths: nova veja na ze potisnjenem commitu nima »spremenjenih« datotek in tek se ne ustvari
+    # (17. 12. 2026 enako pri racunalnik.yml); ime veje je ze odlocitev za gradnjo sklopa
     branches: ["lina-windows-*"]
-    paths:
-      - "src/**"
-      - "server/**"
-      - "scripts/**"
-      - "public/**"
-      - "skili/**"
-      - "lupina/**"
-      - "jazz-paket/**"
-      - "openline/server/**"
-      - "package.json"
-      - "package-lock.json"
-      - "tsconfig.json"
-      - "vite.config.ts"
-      - ".github/workflows/windows.yml"
   workflow_dispatch:
 
 permissions:
@@ -133,6 +121,7 @@ jobs:
           test -f "$R/rsdo-streznik.py"
           # naloga 16: datoteke, ki jih koda bere ob paketu (koren iz vstopne datoteke streznika, viri-paketa.server.ts)
           test -f "$R/kontrola_tiska.py"
+          test -f "$R/lina-mcp.mjs"
           test -f "$R/podatki/learn-anything-teme.json"
           test -f "$R/podatki/LEARN-ANYTHING-MIT.txt"
           test -f "$R/vendor/rnnoise-wasm/LICENSE"

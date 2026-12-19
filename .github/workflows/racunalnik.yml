@@ -1,27 +1,16 @@
 name: Lina racunalnik (deb)
 
-# Ena gradnja na sklop sprememb (odlocitev lastnika): gradnja se sprozi s potiskom na vejo lina-racunalnik-* (samo
-# spremembe programa) ali rocno. Potisk na vejo naredi ena oseba ENKRAT na sklop. Zagon samo prek rocnega sprozilca bi
+# Ena gradnja na sklop sprememb (odlocitev lastnika): gradnja se sprozi s potiskom na vejo lina-racunalnik-* (vsak
+# potisk, tudi nova veja na obstojecem commitu) ali rocno. Potisk na vejo naredi ena oseba ENKRAT na sklop. Zagon samo prek rocnega sprozilca bi
 # zahteval, da je delovni tok ze na privzeti veji.
 # Program: vite build (TanStack Start + Nitro) -> lupina Electron -> paket deb za Linux.
 # Preverba tipov ustavi gradnjo ob vsaki napaki; preizkusi tecejo v locenem poslu in so rdeci ob vsakem padcu.
 # Rezultat obeh je v povzetku teka in v artefaktu, da se opozorila ne zgubijo.
 on:
   push:
+    # brez filtra paths: nova veja na ze potisnjenem commitu nima »spremenjenih« datotek in tek se ne ustvari
+    # (17. 12. 2026 lina-racunalnik-zaslon-1612); ime veje je ze odlocitev za gradnjo sklopa
     branches: ["lina-racunalnik-*"]
-    paths:
-      - "src/**"
-      - "server/**"
-      - "scripts/**"
-      - "public/**"
-      - "skili/**"
-      - "lupina/**"
-      - "jazz-paket/**"
-      - "package.json"
-      - "package-lock.json"
-      - "tsconfig.json"
-      - "vite.config.ts"
-      - ".github/workflows/racunalnik.yml"
   workflow_dispatch:
 
 permissions:
@@ -143,6 +132,8 @@ jobs:
           # naloga 40: Lina-Kernel (Lina ga zazene sama, lina-kernel.server.ts skriptaKernela)
           grep -q 'resources/lina/lina-kernel.py$' vsebina-deb.txt
           grep -q 'resources/lina/lina-atspi.py$' vsebina-deb.txt
+          # Lina MCP za Claude Code, Codex in Cursor (lina-mcp-izvedba.server.ts skriptaMcp)
+          grep -q 'resources/lina/lina-mcp.mjs$' vsebina-deb.txt
           grep -q 'resources/lina/podatki/learn-anything-teme.json$' vsebina-deb.txt
           grep -q 'resources/lina/podatki/LEARN-ANYTHING-MIT.txt$' vsebina-deb.txt
           # pregled 0213 C1: licence RNNoise (BSD-3 tocka 2) in ovoja (Apache-2.0 4(a)) morajo biti v paketu
@@ -184,6 +175,9 @@ jobs:
           kill "$KP"; wait "$KP" || true
           # Iz mape brez node_modules: otrok razresuje golo ime iz delovne mape, v $GITHUB_WORKSPACE bi nasel unpdf iz npm ci.
           cd "$X"
+          # Lina MCP iz paketa se razcleni in odgovori z orodji (brez node_modules, brez izvorne kode)
+          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' \
+            | ELECTRON_RUN_AS_NODE=1 LINA_DATA="$RUNNER_TEMP/mcp-podatki" timeout 30 "$L" "$X/opt/Lina/resources/lina/lina-mcp.mjs" | grep -q '"posnetek_zaslona"'
           ELECTRON_RUN_AS_NODE=1 timeout 120 "$L" "$GITHUB_WORKSPACE/scripts/preverba-paketa.mjs" "$X/opt/Lina/resources/lina" "$RUNNER_TEMP/vzorec.pdf" "Pozdrav Lina PDF" 2>&1 | tee "$GITHUB_WORKSPACE/preverba-paketa.log"
           echo "### Preverba paketa z lupino: OK (PDF in moduli po imenu)" >> "$GITHUB_STEP_SUMMARY"
 

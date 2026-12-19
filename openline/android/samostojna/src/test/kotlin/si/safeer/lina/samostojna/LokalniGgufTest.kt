@@ -105,4 +105,22 @@ class LokalniGgufTest {
         assertTrue(rOdrezano.odrezano)
         assertEquals("Prvi del odgovora", rOdrezano.besedilo)
     }
+
+    @Test
+    fun e7KatalogJePripetNaReviziJoInVsoto() {
+        for (m in KatalogGguf.MODELI) {
+            assertFalse(m.prenosUrl.contains("/resolve/main/"), "${m.id}: veja main ni pripeta")
+            assertTrue(Regex("/resolve/[a-f0-9]{40}/").containsMatchIn(m.prenosUrl), "${m.id}: revizija ni 40-mestni commit")
+            assertTrue(Regex("^[a-f0-9]{64}$").matches(m.sha256), "${m.id}: manjka SHA-256")
+        }
+    }
+
+    @Test
+    fun e7VsotaUjemaSamoPriPravilniPripetiVsoti() {
+        val v = "a".repeat(64)
+        assertTrue(KatalogGguf.vsotaUjema(v, v.uppercase()))
+        assertFalse(KatalogGguf.vsotaUjema(v, "b".repeat(64)))
+        assertFalse(KatalogGguf.vsotaUjema(v, ""), "prazna pripeta vsota nikoli ne ujema")
+        assertFalse(KatalogGguf.vsotaUjema("", ""))
+    }
 }

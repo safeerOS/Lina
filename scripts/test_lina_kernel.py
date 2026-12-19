@@ -19,6 +19,8 @@ import urllib.request
 from pathlib import Path
 
 SKRIPTA = Path(__file__).resolve().parent / "lina-kernel.py"
+_STAT = Path(f"/proc/{os.getpid()}/stat").read_text()
+ZAGON_TESTA = _STAT[_STAT.rfind(")") + 2:].split(" ")[19]  # cas zagona tega procesa (polje 22): zapis okolja ga nosi za pid
 
 
 def prosta_vrata() -> int:
@@ -84,6 +86,22 @@ class KernelStreznik(unittest.TestCase):
     def ukaz(self, ukaz: object, **dod: object) -> tuple[int, dict]:
         return self._zahteva("POST", "/api/terminal", {"ukaz": ukaz, "mapa": str(self.baza), **dod})
 
+    def test_grok_d8_drevo_globina_omejena_in_neveljaven_tip(self) -> None:
+        globoka = self.delo
+        for i in range(12):
+            globoka = globoka / f"r{i}"
+        globoka.mkdir(parents=True)
+        koda, odg = self._zahteva("POST", "/api/datoteke/drevo", {"mapa": str(self.delo), "najvec_ravni": 100000})
+        self.assertEqual(koda, 200, odg)
+        globina, vozel = 0, odg["koren"]
+        while vozel["otroci"]:
+            vozel, globina = vozel["otroci"][0], globina + 1
+        self.assertLessEqual(globina, 8)
+        koda, odg = self._zahteva("POST", "/api/datoteke/drevo", {"mapa": str(self.delo), "najvec_ravni": "x"})
+        self.assertEqual(koda, 400, odg)
+        koda, odg = self._zahteva("POST", "/api/datoteke/drevo", {"mapa": str(self.delo), "najvec_ravni": float("inf")})
+        self.assertEqual(koda, 400, odg)
+
     # --- lupina in obid ---------------------------------------------------------------------------------------------
 
     def test_niz_lupine_ni_ukaz(self) -> None:
@@ -135,6 +153,55 @@ class KernelStreznik(unittest.TestCase):
     def test_okolje_iz_zahteve_zavrnjeno(self) -> None:
         status, _ = self.ukaz(["ls"], okolje={"LD_PRELOAD": "/tmp/x.so"})
         self.assertEqual(status, 400)
+
+    # --- F1: okolje Lininega zaslona (povezava zagon streznika -> okolje ukazov) ---------------------------------------
+
+    def test_ukaz_dobi_display_lininega_zaslona(self) -> None:
+        pot = Path("/tmp/.X11-unix/X49")
+        if pot.exists():
+            self.skipTest("X49 je v uporabi")
+        nova_mapa = not pot.parent.exists()
+        if nova_mapa:
+            pot.parent.mkdir()
+            pot.parent.chmod(0o1777)
+        sock = socket.socket(socket.AF_UNIX)
+        sock.bind(str(pot))
+        self.addCleanup(lambda: (sock.close(), pot.unlink(), pot.parent.rmdir() if nova_mapa else None))
+        status0, o0 = self.ukaz(["env"], potrjeno=True)
+        self.assertNotIn("DISPLAY=:49", json.dumps(o0))
+        (self.podatki / "linin-zaslon.auth").write_text("")
+        (self.podatki / "linin-zaslon.okolje").write_text(json.dumps({"DISPLAY": ":49", "pid": os.getpid(), "zagon": ZAGON_TESTA}))
+        status, o = self.ukaz(["env"], potrjeno=True)
+        self.assertEqual((status0, status), (200, 200), (o0, o))
+        self.assertIn("DISPLAY=:49", json.dumps(o))
+        self.assertIn(f"XAUTHORITY={self.podatki}/linin-zaslon.auth", json.dumps(o))
+
+    def test_ukaz_dobi_linino_vodilo_seje(self) -> None:
+        """Zivi kernel s --podatki: ukaz dobi vodilo in XDG_RUNTIME_DIR Lininega zaslona, ne uporabnikovega."""
+        zaslon = Path("/tmp/.X11-unix/X49")
+        if zaslon.exists():
+            self.skipTest("X49 je v uporabi")
+        nova_mapa = not zaslon.parent.exists()
+        if nova_mapa:
+            zaslon.parent.mkdir()
+            zaslon.parent.chmod(0o1777)
+        xs = socket.socket(socket.AF_UNIX)
+        xs.bind(str(zaslon))
+        self.addCleanup(lambda: (xs.close(), zaslon.unlink(), zaslon.parent.rmdir() if nova_mapa else None))
+        run = self.podatki / "linin-zaslon-run"
+        run.mkdir(mode=0o700)
+        dbus = run / "bus"
+        ds = socket.socket(socket.AF_UNIX)
+        ds.bind(str(dbus))
+        self.addCleanup(ds.close)
+        (self.podatki / "linin-zaslon.auth").write_text("")
+        (self.podatki / "linin-zaslon.okolje").write_text(json.dumps({"DISPLAY": ":49", "pid": os.getpid(), "zagon": ZAGON_TESTA, "dbus": f"unix:path={dbus}"}))
+        status, o = self.ukaz(["env"], potrjeno=True)
+        izpis = json.dumps(o)
+        self.assertEqual(status, 200, o)
+        self.assertIn(f"DBUS_SESSION_BUS_ADDRESS=unix:path={dbus}", izpis)
+        self.assertIn(f"XDG_RUNTIME_DIR={run}", izpis)
+        self.assertNotIn("/run/user", izpis)
 
     # --- skrivnosti -------------------------------------------------------------------------------------------------
 
@@ -453,6 +520,17 @@ class KernelStreznik(unittest.TestCase):
         self.assertFalse(self.adb_klici.exists(), "preverba pripravljenosti je poklicala adb")
 
 
+class Samotestiranje(unittest.TestCase):
+    def test_suricode_preveri_deluje_tudi_s_python_O(self) -> None:
+        # assert izgine pod -O; prekratek zeton mora samotest zavrniti tudi takrat
+        with tempfile.TemporaryDirectory() as dom:
+            izid = subprocess.run([sys.executable, "-O", str(SKRIPTA), "--preveri"], capture_output=True, text=True, timeout=20,
+                                  env={"PATH": "/usr/bin:/bin", "HOME": dom, "LINA_KERNEL_TOKEN": "kratek"})
+            self.assertEqual(izid.returncode, 1, izid.stdout + izid.stderr)
+            self.assertNotIn("uspešno", izid.stdout)
+            self.assertIn("prekratek", izid.stderr)
+
+
 class Razvrstitev(unittest.TestCase):
     def test_razvrsti_brez_zagona(self) -> None:
         dom = Path(tempfile.mkdtemp(prefix="lina-n40-razv-")).resolve()
@@ -520,6 +598,400 @@ class Razvrstitev(unittest.TestCase):
             self.assertEqual(r(["gdbus", "call", "--session", "--dest", "org.Cinnamon", "--object-path", "/org/Cinnamon", "--method", "org.Cinnamon.Eval", "1"])[0], "prepovedano")
         finally:
             shutil.rmtree(dom, ignore_errors=True)
+
+
+class ZetonPravice(unittest.TestCase):
+    """Neodvisni pregled 16. 12.: zeton se je zapisal s pravicami po umask in sele nato dobil 0600."""
+
+    def setUp(self) -> None:
+        import importlib.util
+        from unittest import mock
+
+        self.mock = mock
+        self.dom = Path(tempfile.mkdtemp(prefix="lina-zeton-py-")).resolve()
+        self.mapa = self.dom / ".config" / "Lina" / "podatki"
+        self.datoteka = self.mapa / "lina-kernel.zeton"
+        self.stara = os.umask(0o022)
+        spec = importlib.util.spec_from_file_location("lina_kernel_zeton", SKRIPTA)
+        self.modul = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.modul)
+        okolje = {k: v for k, v in os.environ.items() if k != "LINA_KERNEL_TOKEN"}
+        okolje["HOME"] = str(self.dom)
+        self.okolje = mock.patch.dict(os.environ, okolje, clear=True)
+        self.okolje.start()
+
+    def tearDown(self) -> None:
+        self.okolje.stop()
+        os.umask(self.stara)
+        shutil.rmtree(self.dom, ignore_errors=True)
+
+    def test_zeton_nastane_z_0600_tudi_brez_chmod(self) -> None:
+        # chmod po zapisu odpade (prekinitev): datoteka mora biti 0600 ze ob nastanku
+        with self.mock.patch.object(Path, "chmod", lambda *a, **k: None):
+            zeton = self.modul.preberi_ali_ustvari_zeton()
+        self.assertEqual(self.datoteka.read_text("utf-8"), zeton)
+        self.assertEqual(self.datoteka.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.mapa.stat().st_mode & 0o777, 0o700)
+
+    def test_obstojeca_prekratka_0644_postane_0600(self) -> None:
+        self.mapa.mkdir(parents=True)
+        self.datoteka.write_text("x")
+        self.datoteka.chmod(0o644)
+        zeton = self.modul.preberi_ali_ustvari_zeton()
+        self.assertEqual(self.datoteka.read_text("utf-8"), zeton)
+        self.assertEqual(self.datoteka.stat().st_mode & 0o777, 0o600)
+
+    def test_obstojeca_veljavna_0644_postane_0600(self) -> None:
+        # datoteka stare razlicice: zeton ostane, pravice se zozijo
+        self.mapa.mkdir(parents=True)
+        star = "a" * 32
+        self.datoteka.write_text(star)
+        self.datoteka.chmod(0o644)
+        self.assertEqual(self.modul.preberi_ali_ustvari_zeton(), star)
+        self.assertEqual(self.datoteka.stat().st_mode & 0o777, 0o600)
+
+    def test_ne_pise_skozi_simbolno_povezavo(self) -> None:
+        self.mapa.mkdir(parents=True)
+        tuja = self.dom / "tuja"
+        tuja.write_text("tuja vsebina")
+        self.datoteka.symlink_to(tuja)
+        self.modul.preberi_ali_ustvari_zeton()
+        self.assertEqual(tuja.read_text(), "tuja vsebina")
+
+    def test_neuspel_zapis_se_javi(self) -> None:
+        import io
+
+        izhod = io.StringIO()
+        with self.mock.patch.object(self.modul.os, "open", side_effect=PermissionError("x")), self.mock.patch.object(self.modul.sys, "stderr", izhod):
+            zeton = self.modul.preberi_ali_ustvari_zeton()
+        self.assertGreaterEqual(len(zeton), 16)
+        self.assertIn("zetona ni bilo mogoce shraniti", izhod.getvalue())
+
+    def test_hkraten_zagon_vzame_ze_zapisan_zeton(self) -> None:
+        # drug zagon je zeton zapisal med preverbo in zapisom: velja njegov, ne prepise se
+        self.mapa.mkdir(parents=True)
+        drugi = "b" * 64
+        pravi_open = os.open
+
+        def open_z_dirko(pot, zastavice, *a):
+            if not self.datoteka.exists():
+                self.datoteka.write_text(drugi)
+            return pravi_open(pot, zastavice, *a)
+
+        with self.mock.patch.object(self.modul.os, "open", side_effect=open_z_dirko):
+            self.assertEqual(self.modul.preberi_ali_ustvari_zeton(), drugi)
+        self.assertEqual(self.datoteka.read_text(), drugi)
+
+    def test_obstojeca_mapa_0755_postane_0700(self) -> None:
+        self.mapa.mkdir(parents=True)
+        self.mapa.chmod(0o755)
+        self.modul.preberi_ali_ustvari_zeton()
+        self.assertEqual(self.mapa.stat().st_mode & 0o777, 0o700)
+
+    def test_branje_ne_sledi_povezavi_ki_nastane_po_preverbi(self) -> None:
+        # okno med preverbo is_symlink in branjem: branje samo mora zavrniti povezavo
+        self.mapa.mkdir(parents=True)
+        tuja = self.dom / "tuja"
+        tuja.write_text("c" * 40)
+        self.datoteka.symlink_to(tuja)
+        with self.mock.patch.object(Path, "is_symlink", lambda *a, **k: False):
+            self.assertNotEqual(self.modul.preberi_ali_ustvari_zeton(), "c" * 40)
+        self.assertEqual(tuja.read_text(), "c" * 40)
+
+    def test_fifo_na_mestu_zetona_ne_blokira(self) -> None:
+        import threading
+
+        self.mapa.mkdir(parents=True)
+        os.mkfifo(self.datoteka)
+        izid: list[str] = []
+        nit = threading.Thread(target=lambda: izid.append(self.modul.preberi_ali_ustvari_zeton()), daemon=True)
+        nit.start()
+        nit.join(3)
+        self.assertFalse(nit.is_alive(), "branje ali zapis zetona je obvisel na FIFO")
+        self.assertEqual(len(izid), 1)
+
+    def test_mapa_kot_povezava_ne_spremeni_pravic_cilja(self) -> None:
+        cilj = self.dom / "cilj"
+        cilj.mkdir(mode=0o755)
+        cilj.chmod(0o755)
+        self.mapa.parent.mkdir(parents=True)
+        self.mapa.symlink_to(cilj)
+        self.modul.preberi_ali_ustvari_zeton()
+        self.assertEqual(cilj.stat().st_mode & 0o777, 0o755)
+
+    def test_zapis_pocaka_zaklep_in_vzame_zeton_drugega_zagona(self) -> None:
+        # drugi zagon drzi zaklep in sele nato zapise zeton v prej prazno datoteko: ta zagon ga ne sme prepisati
+        import fcntl
+        import threading
+
+        self.mapa.mkdir(parents=True)
+        self.datoteka.write_text("")
+        drugi = "d" * 64
+        izid: list[str] = []
+        with open(self.mapa / "lina-kernel.zeton.zaklep", "a") as zaklep:
+            fcntl.flock(zaklep.fileno(), fcntl.LOCK_EX)
+            nit = threading.Thread(target=lambda: izid.append(self.modul.preberi_ali_ustvari_zeton()))
+            nit.start()
+            time.sleep(0.3)
+            self.datoteka.write_text(drugi)
+            fcntl.flock(zaklep.fileno(), fcntl.LOCK_UN)
+        nit.join(5)
+        self.assertEqual(izid, [drugi])
+        self.assertEqual(self.datoteka.read_text(), drugi)
+
+
+class AdbAbsolutnaPot(unittest.TestCase):
+    """Suricode 16. 12. (main 8aa3c03c): adb se je zagnal po imenu (iskanje po PATH), ne po absolutni poti."""
+
+    def setUp(self) -> None:
+        import importlib.util
+        from unittest import mock
+
+        self.mock = mock
+        spec = importlib.util.spec_from_file_location("lina_kernel_adb", SKRIPTA)
+        self.modul = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.modul)
+        self.baza = Path(tempfile.mkdtemp(prefix="lina-adb-py-")).resolve()
+        self.adb = self.baza / "bin" / "adb"
+        self.adb.parent.mkdir()
+        self.adb.write_text("#!/bin/sh\n")
+        self.adb.chmod(0o755)
+        self.klici: list[list[str]] = []
+
+        def lazni_run(argv, **kw):
+            self.klici.append(list(argv))
+            return subprocess.CompletedProcess(argv, 0, "List of devices attached\n", "")
+
+        self.run = mock.patch.object(self.modul.subprocess, "run", side_effect=lazni_run)
+        self.run.start()
+        self.h = self.modul.KernelHandler.__new__(self.modul.KernelHandler)
+        self.h.adb_pot = str(self.adb)
+        self.h.dovoli_izvajanje = False
+        self.h._poslji_json = lambda *a, **k: None
+        self.h._zavrni = lambda *a, **k: None
+
+    def tearDown(self) -> None:
+        self.run.stop()
+        shutil.rmtree(self.baza, ignore_errors=True)
+
+    def test_najdi_adb_vrne_absolutno_pot(self) -> None:
+        with self.mock.patch.dict(os.environ, {"PATH": str(self.adb.parent)}):
+            self.assertEqual(self.modul.najdi_adb(), str(self.adb))
+        with self.mock.patch.dict(os.environ, {"PATH": str(self.baza / "prazno")}):
+            self.assertEqual(self.modul.najdi_adb(), "")
+        # povezava (SDK: /usr/bin/adb -> platform-tools/adb) ostane povezava: ovojnica se lahko zanasa na ime
+        povezave = self.baza / "povezave"
+        povezave.mkdir()
+        (povezave / "adb").symlink_to(self.adb)
+        with self.mock.patch.dict(os.environ, {"PATH": str(povezave)}):
+            self.assertEqual(self.modul.najdi_adb(), str(povezave / "adb"))
+
+    def test_stanje_zazene_adb_po_absolutni_poti(self) -> None:
+        self.h._obdelaj_stanje(z_adb=True)
+        self.assertEqual([k[0] for k in self.klici], [str(self.adb)])
+
+    def test_ukaz_adb_po_absolutni_poti(self) -> None:
+        self.h._preberi_json_telo = lambda: {"ukaz": ["devices"]}
+        self.h._obdelaj_adb()
+        self.assertEqual([k[0] for k in self.klici], [str(self.adb)])
+
+    def test_brez_adb_ni_klica(self) -> None:
+        self.h.adb_pot = ""
+        self.h._preberi_json_telo = lambda: {"ukaz": ["devices"]}
+        self.h._obdelaj_stanje(z_adb=True)
+        self.h._obdelaj_adb()
+        self.assertEqual(self.klici, [])
+
+
+class OkoljeLininegaZaslona(unittest.TestCase):
+    """F1: okolje_otroka doda DISPLAY/XAUTHORITY Lininega zaslona samo za veljaven zapis v mapi podatkov."""
+
+    def setUp(self) -> None:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("lina_kernel_zaslon", SKRIPTA)
+        self.k = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.k)
+        self.dir = Path(tempfile.mkdtemp(prefix="lina-zaslon-k-"))
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.k.PODATKI_ZASLONA = self.dir
+
+    def _pripravi(self, zapis: object = None, piskotek: bool = True) -> None:
+        zapis = {"DISPLAY": ":47", "pid": os.getpid(), "zagon": ZAGON_TESTA} if zapis is None else zapis
+        (self.dir / "linin-zaslon.okolje").write_text(zapis if isinstance(zapis, str) else json.dumps(zapis))
+        if piskotek:
+            (self.dir / "linin-zaslon.auth").write_text("")
+
+    def _vticnica(self, n: int = 47) -> None:
+        """Pravi unix vticnik kot X streznik (touch bi dal navadno datoteko, ki je kernel ne sme sprejeti)."""
+        pot = Path(f"/tmp/.X11-unix/X{n}")
+        if pot.exists():
+            self.skipTest(f"X{n} je v uporabi")
+        nova_mapa = not pot.parent.exists()
+        if nova_mapa:
+            pot.parent.mkdir()
+            pot.parent.chmod(0o1777)
+        sock = socket.socket(socket.AF_UNIX)
+        sock.bind(str(pot))
+        self.addCleanup(lambda: (sock.close(), pot.unlink(), pot.parent.rmdir() if nova_mapa else None))
+
+    def _brez(self, razlog: str) -> None:
+        self.assertNotIn("DISPLAY", self.k.okolje_otroka(), razlog)
+
+    def test_brez_zapisa_okolje_ostane_staro(self) -> None:
+        self._brez("prazna mapa")
+
+    def test_veljaven_zapis_doda_display_in_piskotek(self) -> None:
+        self._vticnica()
+        self._pripravi()
+        o = self.k.okolje_otroka()
+        self.assertEqual((o["DISPLAY"], o["XAUTHORITY"]), (":47", str(self.dir / "linin-zaslon.auth")))
+
+    def test_neveljavni_zapisi_se_prezrejo(self) -> None:
+        self._vticnica()
+        for zaslon in (":0", ":46", ":100", "tcp/evil:47", ":47\n", ":47.0", 47, None):
+            self._pripravi({"DISPLAY": zaslon, "pid": os.getpid(), "zagon": ZAGON_TESTA})
+            self._brez(repr(zaslon))
+        for zapis in ("[]", "5", "ni json", '{"DISPLAY": ":47"}', json.dumps({"DISPLAY": ":47", "pid": True}), json.dumps({"DISPLAY": ":47", "pid": "1"})):
+            self._pripravi(zapis)
+            self._brez(zapis)
+
+    def test_pid_z_drugim_casom_zagona_ni_preusmeritve(self) -> None:
+        """Po sesutju Line (SIGKILL) se pid ponovno dodeli: zivi pid z drugim casom zagona ni Lina."""
+        self._vticnica()
+        self._pripravi({"DISPLAY": ":47", "pid": os.getpid(), "zagon": str(int(ZAGON_TESTA) + 1)})
+        self._brez("pid je ponovno dodeljen")
+        for zagon in (None, "", int(ZAGON_TESTA)):
+            self._pripravi({"DISPLAY": ":47", "pid": os.getpid(), **({} if zagon is None else {"zagon": zagon})})
+            self._brez(repr(zagon))
+
+    def test_mrtev_pid_line_ni_preusmeritve(self) -> None:
+        self._vticnica()
+        p = subprocess.Popen(["true"])
+        p.wait()
+        self._pripravi({"DISPLAY": ":47", "pid": p.pid})
+        self._brez("ostanek po sesutju Line")
+
+    def test_navadna_datoteka_ni_x_vticnica(self) -> None:
+        pot = Path("/tmp/.X11-unix/X48")
+        if pot.exists():
+            self.skipTest("X48 je v uporabi")
+        nova_mapa = not pot.parent.exists()
+        if nova_mapa:
+            pot.parent.mkdir()
+            pot.parent.chmod(0o1777)
+        pot.touch()
+        self.addCleanup(lambda: (pot.unlink(), pot.parent.rmdir() if nova_mapa else None))
+        self._pripravi({"DISPLAY": ":48", "pid": os.getpid(), "zagon": ZAGON_TESTA})
+        self._brez("navadna datoteka na mestu vticnice")
+
+    def test_piskotek_okolje_povezava_fifo_velikost(self) -> None:
+        self._vticnica()
+        self._pripravi(piskotek=False)
+        self._brez("brez piskotka")
+        (self.dir / "linin-zaslon.auth").symlink_to("/etc/passwd")
+        self._brez("piskotek je povezava")
+        (self.dir / "linin-zaslon.auth").unlink()
+        (self.dir / "linin-zaslon.auth").write_text("")
+        okolje = self.dir / "linin-zaslon.okolje"
+        okolje.unlink()
+        okolje.symlink_to("/etc/passwd")
+        self._brez("okolje je povezava")
+        okolje.unlink()
+        os.mkfifo(okolje)
+        self._brez("okolje je FIFO (ne sme zatakniti)")
+        okolje.unlink()
+        okolje.write_text(json.dumps({"DISPLAY": ":47", "pid": os.getpid(), "zagon": ZAGON_TESTA, "x": "a" * 5000}))
+        self._brez("prevelika datoteka")
+
+    # --- lastno vodilo seje (F1: AT-SPI na Lininem zaslonu) ---
+
+    def _vodilo(self, guid: bool = True) -> str:
+        """Pravi unix vticnik <podatki>/linin-zaslon-run/bus (kot ga naredi dbus-daemon --address) in mapa vodila 0700."""
+        run = self.dir / "linin-zaslon-run"
+        run.mkdir(mode=0o700)
+        os.chmod(run, 0o700)
+        pot = run / "bus"
+        sock = socket.socket(socket.AF_UNIX)
+        sock.bind(str(pot))
+        self.addCleanup(sock.close)
+        return f"unix:path={pot}" + (",guid=" + "a1" * 16 if guid else "")
+
+    def _zapisi(self, dbus: object) -> None:
+        self._pripravi({"DISPLAY": ":47", "pid": os.getpid(), "zagon": ZAGON_TESTA, "dbus": dbus})
+
+    def test_vodilo_veljavno_doda_vodilo_run_in_dostopnost(self) -> None:
+        self._vticnica()
+        naslov = self._vodilo()
+        self._zapisi(naslov)
+        o = self.k.okolje_otroka()
+        self.assertEqual(o["DBUS_SESSION_BUS_ADDRESS"], naslov)
+        self.assertEqual(o["XDG_RUNTIME_DIR"], str(self.dir / "linin-zaslon-run"))
+        self.assertEqual((o["GTK_A11Y"], o["QT_ACCESSIBILITY"], o["XDG_SESSION_TYPE"]), ("atspi", "1", "x11"))
+        self.assertFalse(o["XDG_RUNTIME_DIR"].startswith("/run/user"))
+
+    def test_vodilo_brez_guid_je_veljavno(self) -> None:
+        self._vticnica()
+        self._zapisi(self._vodilo(guid=False))
+        self.assertIn("DBUS_SESSION_BUS_ADDRESS", self.k.okolje_otroka())
+
+    def test_vodilo_neveljavni_naslovi_dajo_samo_zaslon(self) -> None:
+        self._vticnica()
+        pravi = self._vodilo()
+        drugo = Path(tempfile.mktemp(prefix="dbus-", dir="/tmp"))  # vodilo uporabnikove seje iz /tmp (dbus-launch): NE
+        ds = socket.socket(socket.AF_UNIX)
+        ds.bind(str(drugo))
+        self.addCleanup(lambda: (ds.close(), drugo.unlink()))
+        for naslov in ("unix:path=/run/user/1000/bus", f"unix:path={drugo}", "unix:abstract=/tmp/dbus-abcdef", "tcp:host=evil,port=1",
+                       pravi + ";unix:path=/x", pravi.replace("linin-zaslon-run/", "linin-zaslon-run/../linin-zaslon-run/"),
+                       pravi.split(",")[0] + ",guid=short", pravi + ",x=y", pravi + "\n", 5, None, ["x"]):
+            self._zapisi(naslov)
+            o = self.k.okolje_otroka()
+            self.assertEqual(o.get("DISPLAY"), ":47", repr(naslov))
+            self.assertNotIn("DBUS_SESSION_BUS_ADDRESS", o, repr(naslov))
+            self.assertNotIn("XDG_RUNTIME_DIR", o, repr(naslov))
+
+    def test_vodilo_povezava_na_tujo_vticnico(self) -> None:
+        self._vticnica()
+        tuja = Path(tempfile.mktemp(prefix="dbus-", dir="/tmp"))
+        ds = socket.socket(socket.AF_UNIX)
+        ds.bind(str(tuja))
+        self.addCleanup(lambda: (ds.close(), tuja.unlink()))
+        run = self.dir / "linin-zaslon-run"
+        run.mkdir(mode=0o700)
+        (run / "bus").symlink_to(tuja)
+        self._zapisi(f"unix:path={run / 'bus'}")
+        self.assertNotIn("DBUS_SESSION_BUS_ADDRESS", self.k.okolje_otroka(), "povezava na uporabnikovo vodilo")
+
+    def test_vodilo_navadna_datoteka_namesto_vticnice(self) -> None:
+        self._vticnica()
+        run = self.dir / "linin-zaslon-run"
+        run.mkdir(mode=0o700)
+        (run / "bus").touch()
+        self._zapisi(f"unix:path={run / 'bus'}")
+        self.assertNotIn("DBUS_SESSION_BUS_ADDRESS", self.k.okolje_otroka())
+
+    def test_vodilo_mapa_run_napacna(self) -> None:
+        self._vticnica()
+        naslov = self._vodilo()
+        run = self.dir / "linin-zaslon-run"
+        self._zapisi(naslov)
+        for nacin in (0o755, 0o750, 0o770, 0o705):
+            os.chmod(run, nacin)
+            self.assertNotIn("DBUS_SESSION_BUS_ADDRESS", self.k.okolje_otroka(), f"mapa {oct(nacin)}")
+        os.chmod(run, 0o700)
+        self.assertIn("DBUS_SESSION_BUS_ADDRESS", self.k.okolje_otroka())
+        shutil.rmtree(run)
+        run.symlink_to("/etc")
+        self.assertNotIn("DBUS_SESSION_BUS_ADDRESS", self.k.okolje_otroka(), "mapa je povezava")
+        run.unlink()
+        self.assertNotIn("DBUS_SESSION_BUS_ADDRESS", self.k.okolje_otroka(), "mape ni")
+
+    def test_vodilo_run_iz_zapisa_se_ne_uposteva(self) -> None:
+        self._vticnica()
+        naslov = self._vodilo()
+        self._pripravi({"DISPLAY": ":47", "pid": os.getpid(), "zagon": ZAGON_TESTA, "dbus": naslov, "run": "/etc"})
+        self.assertEqual(self.k.okolje_otroka()["XDG_RUNTIME_DIR"], str(self.dir / "linin-zaslon-run"))
 
 
 if __name__ == "__main__":

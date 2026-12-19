@@ -1,4 +1,4 @@
-import { mkdir } from "node:fs/promises";
+import { lstat, mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { pogovorBrain } from "./keys.server.ts";
@@ -25,7 +25,25 @@ const UKAZ_RACUNALNIK_AKCIJA =
   /(?:dokon[cč]aj\s+nalog|nadaljuj\s+nalog|v\s+zavihku\s+ra[cč]unalnik|na\s+ra[cč]unalniku\s+(?:izvedi|naredi|pripravi|odpri|preveri)|Lina-naloge)/iu;
 
 const UKAZ_DELO_V_MAPI_ALI_REPOJU =
-  /(?:^(?:preveri|poglej|za[zž]eni|popravi|ustvari|naredi|preglej|izvedi|posodobi|zgradi|poi[sš][cč]i|o[cč]isti)\b[^?]{0,120}(?:\b(?:git|repo|repozitorij|test\w*|preizkus\w*|gradnj\w*|build|map[aioe]|datotek\w*|kodo|projekt\w*|paket|apk|deb|npm|pnpm|node|script|skript)\b|~\/|\/home\/))/iu;
+  /(?:^(?:preveri|poglej|za[zž]eni|popravi|ustvari|naredi|preglej|izvedi|posodobi|zgradi|poi[sš][cč]i|o[cč]isti)\b[^?]{0,120}(?:\b(?:git|repo|repozitorij|test\w*|preizkus\w*|gradnj\w*|build|map[aioe]|datotek\w*|kodo|projekt\w*|paket|apk|deb|npm|pnpm|node|script|skript|odvisnost\w*|aplikacij\w*|stre[zž]nik\w*|sesuv\w*|knji[zž]nic\w*)\b|~\/|\/home\/))/iu;
+
+// Nalozbe in osebne finance (lastnik 17. 12. 2026): v orkestrator (orodji nalozbe, osebne_finance) gre samo (a) svojilni zaimek lastnika TIK pred
+// financnim samostalnikom (»mojimi naložbami«, »my portfolio«) ali (b) sporocilo, ki se zacne z glagolom izracuna/nasveta. »Sestra mi je
+// posojila«, »Napiši Ani, da sem izračunal kredit« in splosna vprasanja (»kaj so delnice«) ostanejo v pogovoru.
+const SAMOSTALNIK_FINANCE =
+  "(?:nalo[zž]b|portfelj|portfolio|investment|delnic|stock|kript|crypto|bitcoin|prora[cč]un|budget|posojil|kredit|loan|dolg(?:ov\\w*)?\\b|debt|var[cč]evan|savings|rezerv[aoei]?\\b|zlat[ou]\\b|srebr[ou]\\b|kovin|\\bgold\\b|\\bsilver\\b|\\bmetals?\\b)";
+const UKAZ_FINANCE = new RegExp(
+  `(?:\\b(?:moj|svoj)\\p{L}*|\\bmy)\\s+${SAMOSTALNIK_FINANCE}|^(?:(?:lina|prosim)[\\s,!:]+)*(?:analiziraj\\p{L}*|svetuj\\p{L}*|izra[cč]unaj\\p{L}*|koliko|analy[sz]e|calculate)\\b[^\\n]{0,80}?${SAMOSTALNIK_FINANCE}`,
+  "iu",
+);
+
+/** Kratko lastnikovo financno vprasanje v eni vrstici, brez mape ali naslova: branje podatkov, ki ne potrebuje listine projekta. */
+export function jeFinancnoVprasanje(besedilo: string): boolean {
+  const c = besedilo.trim();
+  // glagol zapisa ali posiljanja: to ni vec samo vprasanje, listina ostane
+  const dejanje = /(?<!\p{L})(?:ustvari|naredi|shrani|zapi[sš]i|napi[sš]i|pripravi|zgradi|po[sš]lji|objavi|izbri[sš]i|odstrani|namesti|za[zž]eni|create|make|write|build|save|send|delete|remove|install|run)(?!\p{L})/iu;
+  return c.length <= 300 && !/[\n/~\\]/.test(c) && !dejanje.test(c) && UKAZ_FINANCE.test(c);
+}
 
 const UKAZ_USTVARI_DATOTEKO = /(?:^|[\s,])(?:ustvari|naredi|shrani)\s[^?]{0,100}?(?:datotek|\bmap[aoiue]\b)/iu;
 
@@ -48,6 +66,8 @@ export function jeCistUkaz(besedilo: string): boolean {
 export function jeNeposrednoDeloVOrkestratorju(besedilo: string): boolean {
   const c = besedilo.trim();
   if (!c) return false;
+  // pred informativnim vprasanjem: »kaj je z mojim portfeljem« je vprasanje o lastnikovih podatkih (rabi orodje), »kaj je ETF« ne zadene
+  if (UKAZ_FINANCE.test(c)) return true;
   if (INFORMATIVNO_VPRASANJE.test(c)) return false;
   // Povezave GitHub obravnava namenski bralnik kode GitHub (z vsemi varovali podatkov tretjih)
   if (/https?:\/\/(?:www\.)?github\.com\//i.test(c)) return false;
@@ -67,7 +87,7 @@ export function jeNeposrednoDeloVOrkestratorju(besedilo: string): boolean {
 }
 
 const HALUCINACIJA_IZVEDBE =
-  /(?:(?:zdaj|sedaj|takoj)\s+(?:jo\s+)?(?:spro[zž]am|zaganjam|za[zž]enem)|ko\s+program\s+sporo[cč]i\s+izid|(?:zagnala|spro[zž]ila|za[cč]ela)\s+sem\s+(?:samostojno\s+)?nalog|zapletl\w*[^.]{0,40}protokol|nisem\s+uporab\w*[^.]{0,40}orodj|pravkar\s+(?:zapisujem|preverjam|zaganjam|izvajam|po[sš]iljam|ustvarjam)|sem\s+(?:pravkar\s+)?(?:zagnala|spro[zž]ila|odprla\s+mapo|preverila\s+(?:mapo|repo|datotek|git|slack)|popravila\s+kodo|ustvarila\s+datoteko|poslala\s+v\s+slack)|za[cč]enjam\s+(?:z\s+delom|samostojno\s+nalogo|izvajanje\s+naloge)|naloga\s+je\s+(?:že\s+)?(?:v\s+teku|zagnana|spro[zž]ena))/iu;
+  /(?:(?:zdaj|sedaj|takoj)\s+(?:jo\s+)?(?:spro[zž]am|zaganjam|za[zž]enem)|ko\s+program\s+sporo[cč]i\s+izid|(?:zagnala|spro[zž]ila|za[cč]ela)\s+sem\s+(?:samostojno\s+)?nalog|zapletl\w*[^.]{0,40}protokol|nisem\s+uporab\w*[^.]{0,40}orodj|pravkar\s+(?:zapisujem|preverjam|zaganjam|izvajam|po[sš]iljam|ustvarjam)|sem\s+(?:pravkar\s+)?(?:zagnala|spro[zž]ila|odprla\s+mapo|preverila\s+(?:mapo|repo|datotek|git|slack)|popravila\s+kodo|ustvarila\s+datoteko|poslala\s+v\s+slack)|za[cč]enjam\s+(?:z\s+delom|samostojno\s+nalogo|izvajanje\s+naloge)|naloga\s+je\s+(?:že\s+)?(?:v\s+teku|zagnana|spro[zž]ena)|\bbom\s+\w+[^.]{0,80}\b(?:ti\s+(?:bom\s+)?(?:sporo[cč]|jav)|te\s+(?:bom\s+)?obvest)|\bposkrbela\s+bom\s+za\b|\bI(?:'ll|\s+will)\s+[^.]{0,80}let\s+you\s+know)/iu;
 
 /**
  * Zazna, kadar je klepetalni model (ki nima orodij) v odgovoru trdil, da izvaja ali je že izvedel nalogo,
@@ -122,6 +142,21 @@ export type IzidHitregaZagona = {
  * 2) Če ni nobene dovoljene mape (ali če v cilju ni izrecne absolutne poti), samodejno ustvari
  *    in pooblasti svežo delovno mapo v ~/Lina-naloge/<slug>, da se orkestrator izogne zankam.
  */
+/**
+ * B4 (pregled svetovalca): obstoječa mapa (z datotekami ali simbolna povezava) NI sveža. Sveža je samo mapa, ki jo ustvarimo mi;
+ * povezava se ne uporabi (delo bi šlo drugam), obstoječa navadna mapa se uporabi, a ni »samodejno ustvarjena« (listina se ne preskoči).
+ */
+export async function pripraviMapoProjekta(baza: string, cilj: string): Promise<{ pot: string; sveza: boolean }> {
+  const pot = path.join(baza, slugDelovneMape(cilj));
+  const st = await lstat(pot).catch(() => null);
+  if (st) {
+    if (st.isSymbolicLink() || !st.isDirectory()) return { pot: baza, sveza: false };
+    return { pot, sveza: false };
+  }
+  await mkdir(pot);
+  return { pot, sveza: true };
+}
+
 export async function pripraviHitriZagon(
   root: string,
   cilj: string,
@@ -154,10 +189,9 @@ export async function pripraviHitriZagon(
     }
   } else if (baza && !imaEksplicitnoPot && zeliNovProjekt) {
     try {
-      const pot = path.join(baza, slugDelovneMape(cilj));
-      await mkdir(pot, { recursive: true });
-      delovnaMapa = pot;
-      samodejnoUstvarjena = true;
+      const r = await pripraviMapoProjekta(baza, cilj);
+      delovnaMapa = r.pot;
+      samodejnoUstvarjena = r.sveza;
     } catch {
       delovnaMapa = baza;
     }

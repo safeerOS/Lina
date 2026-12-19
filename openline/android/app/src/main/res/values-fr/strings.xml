@@ -35,6 +35,7 @@
     <string name="stop_message">L’assistant audio est arrêté et la clé locale est supprimée. La clé présente sur le téléphone n’a pas été retirée. Dans Paramètres, Options pour les développeurs, Débogage sans fil, oubliez l’appareil associé et désactivez le débogage sans fil.</string>
     <string name="open_wireless">Ouvrir le débogage sans fil</string>
     <string name="close">Fermer</string>
+    <string name="lina_ne_sprejema">Lina ne prend pas d\'appels pour le moment (réglé dans Lina), les appels sonnent chez vous</string>
     <string name="lina_answers_pc">Lina répond via l\'ordinateur</string>
     <string name="lina_answers_local">Lina répond sur ce téléphone</string>
     <string name="lina_silent_no_key">Lina reste silencieuse : ajoutez une clé dans les Paramètres</string>
@@ -50,6 +51,7 @@
     <string name="battery_manual">Ouvrez Paramètres, puis Applications, Lina, Batterie</string>
     <string name="server_scan">Inutile : Lina répond seule dans le téléphone. Scannez le code QR seulement pour associer un serveur OpenLine.</string>
     <string name="server_offline">%1$s n’est pas joignable pour le moment.</string>
+    <string name="server_away">Les appels via l’ordinateur ne fonctionnent qu’à la maison. La conversation avec Lina passe par Global Link.</string>
     <string name="scan_again">Scanner à nouveau</string>
     <string name="scan_qr">Scanner le QR</string>
     <string name="audio_checking">Vérification…</string>
@@ -296,6 +298,10 @@
     <string name="local_you">Vous</string>
     <string name="local_lina">Lina</string>
     <string name="local_note_saved">Note enregistrée : %1$s</string>
+    <string name="local_note_confirm_title">Enregistrer la note ?</string>
+    <string name="local_note_proposed">Note proposée : %1$s. Confirmez-la dans la fenêtre ; sans confirmation, elle n’est pas enregistrée.</string>
+    <string name="local_reminder_confirm_title">Régler le rappel ?</string>
+    <string name="local_reminder_proposed">Rappel proposé : %1$s. Confirmez-le dans la fenêtre ; sans confirmation, il n’est pas réglé.</string>
     <string name="local_task_proposed">Lina propose une tâche pour l\'ordinateur : %1$s\nLa conversation contient du texte d\'une autre personne (appelant, application partagée ou document) : la tâche n\'est envoyée qu\'après votre confirmation.</string>
     <string name="local_task_sprejeta">L\'ordinateur a accepté la tâche n° %2$s : %1$s\nLe suivi et le résultat sont dans l\'onglet Ordinateur.</string>
     <string name="local_task_nedosegljiv">Je n\'ai pas pu envoyer la tâche car l\'ordinateur n\'est pas joignable (ni sur le réseau domestique ni via Global Link). Je peux l\'enregistrer et l\'envoyer dès qu\'il sera joignable.</string>
@@ -495,6 +501,8 @@
     <string name="tab_chat">Conversation</string>
     <string name="chat_mic">Parler</string>
     <string name="notes_empty">Pas encore de notes. Lina les écrit quand vous le lui demandez ou quand elle prend un appel.</string>
+    <string name="chat_new_conversation">Nouvelle conversation</string>
+    <string name="chat_run_task">Lancer la tâche</string>
     <string name="chat_chip_today">Qu\'ai-je aujourd\'hui ?</string>
     <string name="chat_chip_calls">Résume les derniers appels</string>
     <string name="chat_chip_remind">Rappelle-moi …</string>
@@ -693,8 +701,23 @@
     <string name="chat_mic_transcribing">Transcription…</string>
     <string name="chat_mic_no_speech">Je n\'ai entendu aucune parole.</string>
     <string name="chat_mic_fail">La transcription a échoué. Réessayez ou écrivez le message.</string>
+    <!-- Neprekinjeno poslusanje (17. 12. 2026) -->
+    <string name="chat_listen_start">Écouter en continu</string>
+    <string name="chat_listen_active">J\'écoute… (dites « stop listening » pour arrêter)</string>
+    <string name="chat_listen_speaking">Je parle…</string>
+    <string name="chat_listen_waiting">J\'attends, puis je continue d\'écouter…</string>
+    <string name="chat_listen_stop">Arrêter d\'écouter</string>
+    <string name="chat_listen_started">Je vous écoute. Dites ce dont vous avez besoin ; pour arrêter, dites stop listening ou touchez Arrêter d\'écouter.</string>
+    <string name="chat_listen_stopped">J\'ai arrêté d\'écouter.</string>
+    <string name="chat_listen_stopped_silence">Je n\'ai entendu aucune parole trois fois de suite, j\'ai donc arrêté d\'écouter pour économiser la batterie.</string>
+    <string name="chat_listen_queued">Je l’enverrai à l’ordinateur dès qu’il aura terminé la tâche en cours.</string>
+    <string name="chat_listen_unavailable">L\'écoute continue nécessite Gemini ou une connexion Google (Vertex) comme cerveau et la « Réduction du bruit » activée.</string>
     <string name="set_noise_reduction">Réduction du bruit</string>
     <string name="set_noise_reduction_note">Pour les lieux bruyants. Appels : Lina filtre le bruit de fond de l\'appelant. Micro de l\'assistante : Lina enregistre avec la réduction de bruit du téléphone, détecte elle-même la fin de la parole et votre fournisseur Gemini transcrit l\'enregistrement. Désactivé : comme avant (reconnaissance vocale du système).</string>
+    <string name="set_prewarm">Réponse plus rapide : ouvrir la session du conseiller pendant la sonnerie</string>
+    <string name="set_prewarm_note">Activé par défaut. La session avec le conseiller cloud s\'ouvre 1 s avant la prise d\'appel, pour que Lina parle plus tôt. Désactive pour garder les données chez toi jusqu\'à la prise d\'appel réelle : tant que c\'est activé, les données vont à Google même pour les appels que tu prends toi-même ou refuses.</string>
+    <string name="set_local_greeting">Salutation locale au décroché</string>
+    <string name="set_local_greeting_note">Activé par défaut. La salutation de Lina est générée sur le téléphone pendant la sonnerie, l\'appelant l\'entend aussitôt. Nécessite une voix système slovène hors ligne ; sinon le conseiller cloud salue comme avant. Rien n\'est envoyé.</string>
     <!-- Prosojna plast predloge (23. 11. 2026) -->
     <string name="overlay_title">Calque transparent du modèle</string>
     <string name="overlay_back">Retour</string>
@@ -824,6 +847,10 @@
     <string name="agents_cancel">Annuler la tâche</string>
     <string name="agents_cancel_msg">Annuler cette tâche ?\n\nAgent : %1$s\nDossier : %2$s\n\n%3$s</string>
     <string name="agents_cancelled">Tâche annulée.</string>
+    <string name="agents_stop_all">Tout arrêter</string>
+    <string name="agents_stop_all_msg">Arrêter Lina et les agents qu’elle dirige sur l’ordinateur ? Un agent dans une fenêtre de terminal ouverte doit y être arrêté. La reprise n’est possible que sur l’ordinateur.</string>
+    <string name="agents_stopped_all">Lina et ses agents sont arrêtés. Un agent dans une fenêtre de terminal ouverte peut encore travailler. La reprise n’est possible que sur l’ordinateur.</string>
+    <string name="agents_stopped_part">Les nouvelles actions sont bloquées, mais tout n’a pas pu être arrêté. Vérifiez sur l’ordinateur.</string>
     <string name="agents_none_ready">Aucun agent n’est prêt sur l’ordinateur. Dans Lina sur l’ordinateur, activez un agent et vérifiez-le de nouveau.</string>
     <string name="agents_no_folders">Il n’y a encore aucun dossier autorisé. Ajoutez-en un dans Lina sur l’ordinateur (onglet Ordinateur).</string>
     <string name="agents_pick_agent">Agent</string>
@@ -940,7 +967,7 @@
     <string name="app_ctrl_risk_captcha">CAPTCHA</string>
     <string name="app_ctrl_risk_unknown">Action peu claire</string>
     <string name="app_ctrl_act_tap">Appuyer sur « %1$s »</string>
-    <string name="app_ctrl_act_input">Saisir (%1$d caractères) dans « %2$s »</string>
+    <string name="app_ctrl_act_input">Saisir « %1$s » dans « %2$s »</string>
     <string name="app_ctrl_act_open">Ouvrir %1$s</string>
     <string name="app_ctrl_act_scroll">Faire défiler vers %1$s</string>
     <string name="app_ctrl_dir_up">le haut</string>
@@ -977,4 +1004,11 @@
     <string name="assistant_approval_dialog_note">Une seule confirmation pour toute cette tâche sur l’ordinateur.</string>
     <string name="assistant_google_signout_confirm">Se déconnecter de Google ? Vous serez aussi déconnecté de vos autres appareils appairés.</string>
     <string name="assistant_steer_hint">Correction ou consigne supplémentaire</string>
+    <string name="app_ctrl_open_confirm">Ouvrir la confirmation</string>
+    <string name="app_ctrl_res_noanswer">Il n\'y a pas eu de réponse à la question, j\'ai donc arrêté.</string>
+    <string name="app_ctrl_res_locked">Le téléphone était verrouillé, l’action n’a donc pas été effectuée. Déverrouille-le et réessaie.</string>
+    <string name="app_ctrl_why_unpaired">Je ne peux pas lire l\'écran : le shell ADB n\'est pas appairé.</string>
+    <string name="app_ctrl_why_call">Je ne contrôle pas les applications pendant un appel.</string>
+    <string name="app_ctrl_why_nowifi">Contrôler les applications nécessite le Wi-Fi (pas les données mobiles).</string>
+    <string name="app_ctrl_confirm_screen_title">Confirmer l\'action</string>
 </resources>

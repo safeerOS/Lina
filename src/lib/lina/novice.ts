@@ -470,6 +470,16 @@ export function besediloOcene(zanimanja: string, postavke: Postavka[]): string {
   return `Zanimanja lastnika: ${z || "ni določil (ocenjuj splošno pomembnost in uporabnost)"}\n<<<NOVICE\n${vrstice.join("\n")}\nNOVICE>>>`;
 }
 
+/** S7 (b), lastnik 14. 12. 2026: lokalna prednost po zanimanjih (+2 na ujemajoc izraz, najvec 10); zanimanja ne gredo v oblak. */
+export function lokalnaOcenaPoZanimanjih(zanimanja: string, besedilo: string, ocena: number): number {
+  const pregib = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  const b = pregib(besedilo);
+  const izrazi = [...new Set(pregib(ocistiZanimanja(zanimanja)).split(/[^\p{L}\p{N}]+/u).filter((x) => x.length >= 4))];
+  // shortcut: deblo = izraz brez zadnjih dveh crk (slovenski skloni); ce bo prevec laznih zadetkov, lokalni model ali seznam besed
+  const zadetkov = izrazi.filter((x) => b.includes(x.slice(0, Math.max(4, x.length - 2)))).length;
+  return Math.min(10, ocena + 2 * zadetkov);
+}
+
 export type OcenaModela = { i: number; ocena: number; povzetek: string };
 
 /** Iz odgovora modela vzame samo stevilo in kratek povzetek; vse drugo (tudi ukaze v povzetku) zavrze. */

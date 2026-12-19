@@ -126,6 +126,7 @@ beforeEach(() => {
   odziv = (z) => ok(z.gostitelj);
   globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
     const u = new URL(String(url instanceof Request ? url.url : url));
+    if (u.hostname === "127.0.0.1") return praviFetch(url, init); // S7: lasten (lokalni) streznik v preizkusu je pravi HTTP
     const glave = new Headers(init?.headers);
     const telo = JSON.parse(String(init?.body ?? "{}")) as { model?: string };
     const model = telo.model ?? decodeURIComponent(u.pathname.split("/models/")[1]?.split(":")[0] ?? "");
@@ -157,6 +158,22 @@ async function pripravi(): Promise<{ dir: string; token: string }> {
 }
 
 const zadnja = (z: { zgodovina: Array<{ vloga: string; besedilo: string; mozgani?: unknown }> }) => z.zgodovina[z.zgodovina.length - 1]!;
+
+describe("S7: zasebno gre samo lokalnemu modelu", () => {
+  it("brez lokalnega modela zasebna naloga dobi prazen vrstni red (ne oblacnega); z oblacnimi kandidati brez zasebnosti ostane dosedanje", async () => {
+    const { dir, token } = await pripravi();
+    const navadno = await nacrtMozganov(dir, { besedilo: "Kaj je v racunu?" });
+    assert.ok(navadno && navadno.red.length > 0, "predpogoj: oblacni kandidati obstajajo");
+    const brezNastavitve = await nacrtMozganov(dir, { besedilo: "Kaj je v racunu?" }, { zasebno: true });
+    assert.ok(brezNastavitve && brezNastavitve.red.length > 0 && !brezNastavitve.zasebno, "pravilo je privzeto izklopljeno");
+    const { nastaviIzbiroMozganov } = await import("./izbira-mozganov.server.ts");
+    await nastaviIzbiroMozganov({ zasebnoLokalno: true }, token, dir);
+    const zasebno = await nacrtMozganov(dir, { besedilo: "Kaj je v racunu?" }, { zasebno: true });
+    assert.ok(zasebno, "nacrt obstaja (ne tihi padec na dosedanjo pot)");
+    assert.deepEqual(zasebno!.red, []);
+    assert.match(zasebno!.razlog, /zasebno/);
+  });
+});
 
 describe("ena pot: povezava GitHub in izbira po zahtevnosti (29. 11. 2026)", () => {
   const SHA_GL = "c".repeat(40);
@@ -215,6 +232,96 @@ describe("ena pot: povezava GitHub in izbira po zahtevnosti (29. 11. 2026)", () 
     assert.equal(zahtevki.length >= 1, true, "model je bil klican");
     // priponka je podatek tretjih: nikoli brezplacni model
     assert.equal(zahtevki.some((z) => /:free$/.test(z.model)), false, JSON.stringify(zahtevki));
+  });
+
+  it("S7: z vklopljenim pravilom dokument brez lokalnega modela NE gre v oblak (posten odgovor, 0 klicev)", async () => {
+    const { nastaviIzbiroMozganov } = await import("./izbira-mozganov.server.ts");
+    const { dir, token } = await pripravi();
+    const priponka = { ime: "racun.txt", vrsta: "text/plain", podatki: Buffer.from("Racun 123, znesek 45 EUR.").toString("base64") };
+    zahtevki = [];
+    const brez = await asistentPogovor("Povzemi racun", token, dir, [priponka]);
+    assert.equal(brez.ok, true, "privzeto pravilo izklopljeno: dosedanje vedenje");
+    assert.ok(zahtevki.length >= 1);
+    await nastaviIzbiroMozganov({ zasebnoLokalno: true }, token, dir);
+    zahtevki = [];
+    const z = await asistentPogovor("Povzemi racun se enkrat", token, dir, [priponka]);
+    assert.equal(z.ok, false);
+    assert.match(z.sporocilo, /lokalnega modela/);
+    assert.equal(zahtevki.length, 0, `v oblak je sel klic: ${JSON.stringify(zahtevki)}`);
+  });
+
+  it("S7: lasten streznik (custom + poljuben model) ob samodejni izbiri IZKLOPLJENI in izbranem oblacnem modelu: zasebno gre lokalno, 0 oblacnih klicev", async () => {
+    // @ts-expect-error skripta .mjs brez tipov
+    const { zazeniLazniStreznik } = await import("../../../scripts/lazni-openai-streznik.mjs");
+    const { nastaviIzbiroMozganov } = await import("./izbira-mozganov.server.ts");
+    const { shraniLastniStreznik } = await import("./keys.server.ts");
+    const { potrdiMojoNapravo } = await import("./moje-naprave.server.ts");
+    const { dir, token } = await pripravi();
+    const lokalni = await zazeniLazniStreznik({ scenarij: [{ besedilo: "Lokalni odgovor." }] });
+    try {
+      const naslov = `http://127.0.0.1:${lokalni.vrata}/v1`;
+      await shraniLastniStreznik({ naslov, model: "qwen" }, token, dir);
+      await potrdiMojoNapravo(naslov, token, dir);
+      await nastaviIzbiroMozganov({ samodejno: false, zasebnoLokalno: true }, token, dir);
+      const priponka = { ime: "racun.txt", vrsta: "text/plain", podatki: Buffer.from("Racun 123, znesek 45 EUR.").toString("base64") };
+      zahtevki = [];
+      const r = await asistentPogovor("Povzemi racun", token, dir, [priponka]);
+      assert.equal(r.ok, true, r.sporocilo);
+      assert.equal(zahtevki.length, 0, `oblacni klic: ${JSON.stringify(zahtevki)}`);
+      assert.ok(lokalni.zahtevki.length >= 1, "klic ni dosegel lokalnega streznika");
+      // dokument ze v oknu pogovora (ne sveza priponka): navadno sporocilo je spet zasebno
+      lokalni.zahtevki.length = 0;
+      zahtevki = [];
+      const r2 = await asistentPogovor("Kaj je bil znesek?", token, dir);
+      assert.equal(zahtevki.length, 0, `oblacni klic ob dokumentu v oknu: ${JSON.stringify(zahtevki)}`);
+      assert.ok(r2.ok === false || lokalni.zahtevki.length >= 1, "ne oblak ne lokalni");
+    } finally { await lokalni.ustavi(); }
+  });
+
+  it("F4: ponovljen ID sporocila ne obdela sporocila dvakrat (isti odgovor, en zapis lastnika)", async () => {
+    const { asistentPogovorZId } = await import("./asistent-pogovor.server.ts");
+    const { dir, token } = await pripravi();
+    const a = await asistentPogovorZId("sporocilo-0001", "Zivjo ponovitev", token, dir);
+    const b = await asistentPogovorZId("sporocilo-0001", "Zivjo ponovitev", token, dir);
+    assert.equal(a.ok, true, a.sporocilo);
+    assert.deepEqual(b.zgodovina, a.zgodovina);
+    assert.equal(b.zgodovina.filter((x) => x.vloga === "lastnik" && x.besedilo.includes("ponovitev")).length, 1);
+    const c = await asistentPogovorZId("sporocilo-0002", "Zivjo ponovitev", token, dir);
+    assert.equal(c.zgodovina.filter((x) => x.vloga === "lastnik" && x.besedilo.includes("ponovitev")).length, 2, "nov ID se obdela");
+  });
+
+  it("B6: dve hkratni sporocili istega korena se obdelata zaporedno (brez prepletanja)", async () => {
+    const { dir, token } = await pripravi();
+    const dogodki: string[] = [];
+    const praviFetchB6 = globalThis.fetch;
+    let aktivni = 0, najvec = 0;
+    globalThis.fetch = (async (...a: Parameters<typeof fetch>) => {
+      aktivni++; najvec = Math.max(najvec, aktivni); dogodki.push("zacetek");
+      await new Promise((r) => setTimeout(r, 40));
+      try { return await praviFetchB6(...a); } finally { aktivni--; dogodki.push("konec"); }
+    }) as typeof fetch;
+    try {
+      const [a, b] = await Promise.all([asistentPogovor("Zivjo prvi", token, dir), asistentPogovor("Zivjo drugi", token, dir)]);
+      assert.equal(a.ok, true, a.sporocilo);
+      assert.equal(b.ok, true, b.sporocilo);
+      assert.equal(najvec, 1, `klici modela so se prepletali: ${dogodki.join(",")}`);
+    } finally { globalThis.fetch = praviFetchB6; }
+  });
+
+  it("F6: dolga zahteva ob priponki ni odrezana pri 2000 znakih; nad mejo pove, da je skrajsana", async () => {
+    const { dir, token } = await pripravi();
+    const priponka = { ime: "zapisek.txt", vrsta: "text/plain", podatki: Buffer.from("Dobava je v torek.").toString("base64") };
+    zahtevki = [];
+    const dolga = `${"Navodilo. ".repeat(500)}KONEC-ZAHTEVE`; // ~5000 znakov
+    const r = await asistentPogovor(dolga, token, dir, [priponka]);
+    assert.equal(r.ok, true, r.sporocilo);
+    const lastnikovo = r.zgodovina.filter((x) => x.vloga === "lastnik").at(-1)?.besedilo ?? "";
+    assert.ok(lastnikovo.includes("KONEC-ZAHTEVE"), "konec zahteve je izginil iz zapisa");
+    zahtevki = [];
+    const predolga = `${"Navodilo. ".repeat(2500)}KONEC-ZAHTEVE`; // ~25000 znakov
+    const r2 = await asistentPogovor(predolga, token, dir, [priponka]);
+    assert.equal(r2.ok, true, r2.sporocilo);
+    assert.match(zadnja(r2 as never).besedilo, /skrajšana na 20000/);
   });
 
   it("A8: en sam kandidat in brez izbranega modela za pogovor - uporabi ga (ne »ni asistentke«)", async () => {
@@ -357,8 +464,8 @@ describe("asistentka: samodejna izbira med lastnikovimi kljuci", () => {
     const r = await asistentPogovor("Popravi napako v kodi funkcije za izvoz računov.", token, dir);
     assert.equal(r.ok, false);
     assert.match(r.sporocilo, /nedosegljivi.*Šibkejšega modela nisem uporabila sama/s);
-    // NALOGA-95: prehodna napaka dobi eno kratko ponovitev
-    assert.deepEqual(zahtevki.map((z) => z.gostitelj), ["api.anthropic.com", "api.anthropic.com"]);
+    // NALOGA-95 + odlog: sibkejsega ne sme, zato je anthropic dejansko zadnji in dobi dve ponovitvi
+    assert.deepEqual(zahtevki.map((z) => z.gostitelj), ["api.anthropic.com", "api.anthropic.com", "api.anthropic.com"]);
   });
 
   it("429 / 503 / rok: preklop na drugi kljuc istega ponudnika, zapis brez kljuca", async () => {
@@ -592,5 +699,409 @@ describe("orkestrator s privzetim klicem modela (vhodna tocka ustvariOrkestrator
     const n = await o.nova({ cilj: "Preberi datoteko in povej, kaj vsebuje." });
     await o.teci(n.id);
     assert.ok(!zahtevki.some((z) => z.gostitelj === "openrouter.ai"), JSON.stringify(zahtevki));
+  });
+});
+
+describe("S7 nastavitve (lastnik 14. 12. 2026): pravilo, izjema klica in sprejem Twilio so vidni in shranljivi", () => {
+  it("privzeto: pravilo in izjema izklopljena, Twilio sprejet; vklop in izklop se shranita in pokazeta", async () => {
+    const { dir, token } = await pripravi();
+    const { nastaviIzbiroMozganov, stanjeIzbire, zavrniTwilioObPravilu, zasebnoBlokiraKlic } = await import("./izbira-mozganov.server.ts");
+    const z = await stanjeIzbire(token, dir);
+    assert.deepEqual([z.zasebnoLokalno, z.klicTajniceVOblak, z.sprejemTwilioObZasebnem], [false, false, true]);
+    const v = await nastaviIzbiroMozganov({ zasebnoLokalno: true, klicTajniceVOblak: true, sprejemTwilioObZasebnem: false }, token, dir);
+    assert.deepEqual([v.zasebnoLokalno, v.klicTajniceVOblak, v.sprejemTwilioObZasebnem], [true, true, false]);
+    assert.equal(await zavrniTwilioObPravilu(dir), true);
+    assert.equal(await zasebnoBlokiraKlic(dir, "gemini"), false, "izjema velja");
+    const n = await nastaviIzbiroMozganov({ klicTajniceVOblak: false, sprejemTwilioObZasebnem: true }, token, dir);
+    assert.deepEqual([n.zasebnoLokalno, n.klicTajniceVOblak, n.sprejemTwilioObZasebnem], [true, false, true]);
+    assert.equal(await zavrniTwilioObPravilu(dir), false);
+    assert.equal(await zasebnoBlokiraKlic(dir, "gemini"), true);
+  });
+  it("vmesnik: tri stikala z opisi v obeh jezikih; izjema in Twilio samo ob vklopljenem pravilu", async () => {
+    const { readFileSync } = await import("node:fs");
+    const ui = readFileSync(new URL("../../components/lina2/izbira-mozganov.tsx", import.meta.url), "utf8");
+    for (const a of ["data-zasebno-lokalno", "data-klic-v-oblak", "data-sprejem-twilio", 'aria-describedby="moz-klic-opozorilo"', "{s.zasebnoLokalno ? ("]) assert.ok(ui.includes(a), a);
+    const { t2 } = await import("../../components/lina2/besedila.ts");
+    for (const j of ["sl", "en"] as const) {
+      assert.match(t2("mozTwilioOpis", j), /Twilio/);
+      assert.match(t2("mozTwilioOpis", j), /SIP/);
+      assert.match(t2("mozKlicVOblakOpozorilo", j), j === "sl" ? /oblak/ : /cloud/);
+    }
+  });
+  it("vmesnik »nikoli/vprasaj/samodejno«: tri izbire v skupini z opisom v obeh jezikih; vprasaj pove, da klicev tajnice ne zadeva", async () => {
+    const { readFileSync } = await import("node:fs");
+    const ui = readFileSync(new URL("../../components/lina2/izbira-mozganov.tsx", import.meta.url), "utf8");
+    for (const a of ['role="radiogroup"', 'type="radio"', "data-zasebno-nikoli", "data-zasebno-vprasaj", "data-zasebno-samodejno", "vprasajZasebno: true", 'aria-describedby="moz-nacin-opis"']) assert.ok(ui.includes(a), a);
+    const { t2 } = await import("../../components/lina2/besedila.ts");
+    for (const j of ["sl", "en"] as const) {
+      for (const k of ["mozNacin", "mozNikoli", "mozVprasaj", "mozSamodejno", "mozNacinOpis", "pogDovoliZasebno"] as const) assert.ok(t2(k, j).length > 3, `${k} ${j}`);
+      assert.match(t2("mozNacinOpis", j), j === "sl" ? /klic/i : /call/i);
+    }
+    const pog = readFileSync(new URL("../../components/lina2/pogovor.tsx", import.meta.url), "utf8");
+    for (const a of ["privolitev", "dovoliZasebnoFn", "pogDovoliZasebno"]) assert.ok(pog.includes(a), a);
+  });
+  it("razlog poti brez vprasanja: v nacinu »vprasaj« ne trdi, da je pravilo vklopljeno", async () => {
+    const { razlogZasebno } = await import("./zasebno-varovala.server.ts");
+    const { dir, token } = await pripravi();
+    await nastaviIzbiroMozganov({ vprasajZasebno: true }, token, dir);
+    assert.match(await razlogZasebno(dir, "slike tiska"), /^Način »vprašaj«: slike tiska ne pošiljam/);
+    await nastaviIzbiroMozganov({ zasebnoLokalno: true }, token, dir);
+    assert.match(await razlogZasebno(dir, "slike tiska"), /^Zasebno pravilo je vklopljeno/);
+  });
+});
+
+describe("S7: nacrt mozganov ob pokvarjenih nastavitvah (fail-closed)", () => {
+  it("pokvarjena izbira-mozganov.json: zasebna naloga dobi samo lokalni red, ne oblacnega", async () => {
+    const { dir } = await pripravi();
+    assert.ok((await nacrtMozganov(dir, { besedilo: "Kaj je v racunu?" }, { zasebno: true }))?.red.length, "predpogoj: oblacni kandidati");
+    const { writeFile } = await import("node:fs/promises");
+    for (const vsebina of ["{ne json", "[]"]) {
+      await writeFile(path.join(dir, "izbira-mozganov.json"), vsebina);
+      const r = await nacrtMozganov(dir, { besedilo: "Kaj je v racunu?" }, { zasebno: true });
+      assert.ok(r?.zasebno, vsebina);
+      assert.deepEqual(r!.red.filter((m) => m.provider !== "custom").map((m) => m.provider), [], vsebina);
+    }
+  });
+});
+
+describe("S7 nacin »vprasaj« (lastnik 14. 12. 2026): zasebno vprasa enkrat na nalogo, pravilo blokira, nezasebno ne vprasa", () => {
+  const priponka = { ime: "racun.txt", vrsta: "text/plain", podatki: Buffer.from("Racun 123, znesek 45 EUR.").toString("base64") };
+
+  it("brez privolitve zasebna priponka ne gre nikamor (0 zahtevkov) in Lina vprasa s predogledom; po privolitvi lastnika gre", async () => {
+    const { dovoliZasebnoZaPogovor } = await import("./izbira-mozganov.server.ts");
+    const { dir, token } = await pripravi();
+    const st = await nastaviIzbiroMozganov({ vprasajZasebno: true }, token, dir);
+    assert.equal(st.vprasajZasebno, true);
+    assert.equal(st.zasebnoLokalno, false);
+    zahtevki = [];
+    const r = await asistentPogovor("Povzemi racun", token, dir, [priponka]);
+    assert.equal(r.ok, false);
+    assert.equal(zahtevki.length, 0, `v oblak je sel klic: ${JSON.stringify(zahtevki)}`);
+    const p = (r as { privolitev?: { kaj: string; kam: string } }).privolitev;
+    assert.ok(p, "odgovor nosi prosnjo za privolitev");
+    assert.match(p.kaj, /racun\.txt/, "predogled pove, kaj gre ven");
+    assert.ok(p.kam.length > 0, "predogled pove, kam");
+    await assert.rejects(dovoliZasebnoZaPogovor(null, dir), "privolitev samo s sejo lastnika");
+    await dovoliZasebnoZaPogovor(token, dir);
+    zahtevki = [];
+    const r2 = await asistentPogovor("Povzemi racun", token, dir, [priponka]);
+    assert.equal(r2.ok, true, r2.sporocilo);
+    assert.ok(zahtevki.length >= 1, "po privolitvi gre ponudniku");
+  });
+
+  it("privolitev za pogovor ne velja za drugo nalogo ali za ozadje; sprememba nacina jo izbrise", async () => {
+    const { dovoliZasebnoZaPogovor, zasebnoBlokiraOblak, NALOGA_POGOVORA } = await import("./izbira-mozganov.server.ts");
+    const { dir, token } = await pripravi();
+    await nastaviIzbiroMozganov({ vprasajZasebno: true }, token, dir);
+    await dovoliZasebnoZaPogovor(token, dir);
+    assert.equal(await zasebnoBlokiraOblak(dir, "gemini", NALOGA_POGOVORA), false);
+    assert.equal(await zasebnoBlokiraOblak(dir, "gemini", "orkestrator:druga"), true, "druga naloga");
+    assert.equal(await zasebnoBlokiraOblak(dir, "gemini"), true, "pot v ozadju brez naloge nima koga vprasati");
+    assert.equal(await zasebnoBlokiraOblak(dir, "custom"), false, "lasten streznik ni oblak");
+    await nastaviIzbiroMozganov({ vprasajZasebno: false }, token, dir);
+    await nastaviIzbiroMozganov({ vprasajZasebno: true }, token, dir);
+    assert.equal(await zasebnoBlokiraOblak(dir, "gemini", NALOGA_POGOVORA), true, "nova izbira nacina = nova privolitev");
+  });
+
+  it("privolitev potece (najvec 12 ur) in v nacrtu velja samo za svojo nalogo", async () => {
+    const { zabeleziPrivolitev, zasebnoBlokiraOblak, NALOGA_POGOVORA, TRAJANJE_PRIVOLITVE_MS } = await import("./zasebno-varovala.server.ts");
+    const { dir, token } = await pripravi();
+    await nastaviIzbiroMozganov({ vprasajZasebno: true }, token, dir);
+    zabeleziPrivolitev(dir, NALOGA_POGOVORA, Date.now() - TRAJANJE_PRIVOLITVE_MS - 1000);
+    assert.equal(await zasebnoBlokiraOblak(dir, "gemini", NALOGA_POGOVORA), true, "potekla privolitev ne velja");
+    zabeleziPrivolitev(dir, NALOGA_POGOVORA);
+    const pogovor = await nacrtMozganov(dir, { besedilo: "Kaj je v racunu?" }, { zasebno: true, naloga: NALOGA_POGOVORA });
+    assert.ok(pogovor && pogovor.red.length > 0 && !pogovor.zasebno, "s privolitvijo pogovor sme v oblak");
+    const druga = await nacrtMozganov(dir, { besedilo: "Kaj je v racunu?" }, { zasebno: true, naloga: "orkestrator:druga" });
+    assert.ok(druga?.zasebno && druga.red.length === 0, "druga naloga brez privolitve: samo lokalno");
+  });
+
+  it("pravilo vklopljeno: tudi s privolitvijo zasebno ne gre (0 zahtevkov) in Lina ne vprasa", async () => {
+    const { zabeleziPrivolitev, NALOGA_POGOVORA } = await import("./zasebno-varovala.server.ts");
+    const { dir, token } = await pripravi();
+    await nastaviIzbiroMozganov({ zasebnoLokalno: true, vprasajZasebno: true }, token, dir);
+    zabeleziPrivolitev(dir, NALOGA_POGOVORA);
+    zahtevki = [];
+    const r = await asistentPogovor("Povzemi racun", token, dir, [priponka]);
+    assert.equal(r.ok, false);
+    assert.equal(zahtevki.length, 0, JSON.stringify(zahtevki));
+    assert.equal((r as { privolitev?: unknown }).privolitev, undefined, "pravila se ne da obiti z vprasanjem");
+  });
+
+  it("nezasebno sporocilo v nacinu »vprasaj« gre brez vprasanja", async () => {
+    const { dir, token } = await pripravi();
+    await nastaviIzbiroMozganov({ vprasajZasebno: true }, token, dir);
+    zahtevki = [];
+    const r = await asistentPogovor("Zivjo, kako si?", token, dir);
+    assert.equal(r.ok, true, r.sporocilo);
+    assert.ok(zahtevki.length >= 1);
+    assert.equal((r as { privolitev?: unknown }).privolitev, undefined);
+  });
+
+  for (const [ime, vsebina] of [["pokvarjena datoteka", "{ni json"], ["neznana vrednost nacina", JSON.stringify({ vprasajZasebno: "da" })]] as const) {
+    it(`${ime}: zasebno blokirano brez vprasanja (0 zahtevkov)`, async () => {
+      const { zasebnoBlokiraOblak, NALOGA_POGOVORA, zabeleziPrivolitev } = await import("./zasebno-varovala.server.ts");
+      const { dir, token } = await pripravi();
+      writeFileSync(path.join(dir, "izbira-mozganov.json"), vsebina);
+      zabeleziPrivolitev(dir, NALOGA_POGOVORA);
+      assert.equal(await zasebnoBlokiraOblak(dir, "gemini", NALOGA_POGOVORA), true);
+      zahtevki = [];
+      const r = await asistentPogovor("Povzemi racun", token, dir, [priponka]);
+      assert.equal(r.ok, false);
+      assert.equal(zahtevki.length, 0, JSON.stringify(zahtevki));
+      assert.equal((r as { privolitev?: unknown }).privolitev, undefined);
+    });
+  }
+});
+
+describe("S7 »vprasaj« v orkestratorju (lastnik 14. 12. 2026): naloga pocaka na privolitev lastnika za to nalogo", () => {
+  const KLJUC_OR = "sk-or-izmisljen-kljuc-glavni-01";
+  const brez = { oceni: null, ucenje: null, imaGeslo: async () => true } as const;
+  const beri = { razred: "branje" as const, definicija: { ime: "beri", opis: "beri", parametri: { type: "object" as const, properties: {} } }, izvedi: async () => ({ ok: true as const, rezultat: "zasebna vsebina datoteke" }) };
+  async function pripraviOrk(n: Record<string, unknown>): Promise<{ dir: string; token: string }> {
+    const p = await pripravi();
+    await saveBrain({ provider: "openrouter", model: "anthropic/claude-opus-5-5", key: KLJUC_OR }, p.token, p.dir);
+    await nastaviOrkestrator(true, p.dir);
+    await nastaviIzbiroMozganov(n, p.token, p.dir);
+    odziv = odzivBeri();
+    zahtevki = [];
+    return p;
+  }
+  /** Prvi klic naloge zahteva branje, naslednji konca (svez stevec za vsako nalogo). */
+  function odzivBeri(): (z: Zahtevek) => Response {
+    let klic = 0;
+    return (z) => z.gostitelj !== "openrouter.ai" ? ok(z.gostitelj) : klic++ === 0
+      ? Response.json({ choices: [{ message: { content: "", tool_calls: [{ id: "c1", type: "function", function: { name: "beri", arguments: "{}" } }] }, finish_reason: "tool_calls" }] })
+      : Response.json({ choices: [{ message: { content: "Koncano z dokazom." }, finish_reason: "stop" }] });
+  }
+
+  it("brez privolitve: po branju naloga caka (vprasanje s ponudnikom), podatek ne gre v oblak; privolitev lastnika jo nadaljuje", async () => {
+    const { dir } = await pripraviOrk({ vprasajZasebno: true });
+    const o = ustvariOrkestrator(dir, { ...brez, orodja: [beri] });
+    const n = await o.nova({ cilj: "Preberi datoteko in povej, kaj vsebuje." });
+    const s = await o.teci(n.id);
+    assert.equal(s.faza, "caka-lastnika", s.odgovor ?? "");
+    assert.equal(s.cakanje?.zasebno, true);
+    assert.match(s.cakanje?.vprasanje ?? "", /OpenRouter|openrouter/i);
+    assert.equal(zahtevki.length, 1, "samo prvi klic (pred branjem)");
+    // odgovor z besedilom (tudi »da«, tudi z naprave) ne da privolitve
+    await assert.rejects(o.odgovorLastnika(n.id, "da"));
+    await assert.rejects(o.odgovorLastnika(n.id, "da", true));
+    assert.equal(zahtevki.length, 1);
+    // po ponovnem branju z diska je stanje veljavno (podpis, preverba oblike)
+    const o2 = ustvariOrkestrator(dir, { ...brez, orodja: [beri] });
+    const z = await o2.preberi(n.id);
+    assert.equal(z?.nepreverjeno, undefined);
+    assert.equal(z?.cakanje?.zasebno, true);
+    await o2.nadaljujPoZagonu();
+    assert.equal((await o2.preberi(n.id))?.cakanje?.vprasanjeId, null, "po zagonu prosnja ne gre v skupno vrsto vprasanj");
+    await o2.dovoliZasebno(n.id);
+    const konec = await o2.teci(n.id);
+    assert.equal(konec.faza, "koncano", konec.odgovor ?? "");
+    assert.equal(zahtevki.length, 2, "po privolitvi gre");
+    // predogled »kam« drzi: po privolitvi gre podatek k ponudniku, ki ga je vprasanje imenovalo (tudi po ponovnem zagonu)
+    assert.deepEqual(zahtevki.map((z) => z.gostitelj), ["openrouter.ai", "openrouter.ai"]);
+  });
+
+  it("privolitev ene naloge ne velja za drugo; ukaz brez seje lastnika je zavrnjen", async () => {
+    const { ukazOrkestratorja } = await import("./orkestrator.server.ts");
+    const { dir } = await pripraviOrk({ vprasajZasebno: true });
+    const o = ustvariOrkestrator(dir, { ...brez, orodja: [beri] });
+    const a = await o.nova({ cilj: "Preberi datoteko A." });
+    await o.teci(a.id);
+    await o.dovoliZasebno(a.id);
+    await o.teci(a.id);
+    const b = await o.nova({ cilj: "Preberi datoteko B." });
+    odziv = odzivBeri();
+    zahtevki = [];
+    const sb = await o.teci(b.id);
+    assert.equal(sb.faza, "caka-lastnika", "druga naloga spet vprasa");
+    assert.equal(sb.cakanje?.zasebno, true);
+    await assert.rejects(ukazOrkestratorja(null, { vrsta: "dovoli-zasebno", id: b.id }, dir));
+  });
+
+  it("ukaz dovoli-zasebno iz seje lastnika (prava pot vmesnika) nalogo nadaljuje", async () => {
+    const { ukazOrkestratorja, orkestrator } = await import("./orkestrator.server.ts");
+    const { dir, token } = await pripraviOrk({ vprasajZasebno: true });
+    // privzeti orkestrator nima orodja »beri«: pravo bralno orodje (izid neobstojecega orodja ne vprasa)
+    let klic = 0;
+    odziv = (z) => z.gostitelj !== "openrouter.ai" ? ok(z.gostitelj) : klic++ === 0
+      ? Response.json({ choices: [{ message: { content: "", tool_calls: [{ id: "c1", type: "function", function: { name: "seznam_mape", arguments: JSON.stringify({ pot: "." }) } }] }, finish_reason: "tool_calls" }] })
+      : Response.json({ choices: [{ message: { content: "Koncano z dokazom." }, finish_reason: "stop" }] });
+    const o = orkestrator(dir);
+    const n = await o.nova({ cilj: "Preberi datoteko in povej, kaj vsebuje." });
+    const s = await o.teci(n.id);
+    assert.equal(s.cakanje?.zasebno, true, `${s.faza} ${s.odgovor ?? ""}`);
+    const st = await ukazOrkestratorja(token, { vrsta: "dovoli-zasebno", id: n.id }, dir);
+    assert.ok(st.naloge.some((x) => x.id === n.id && x.cakanje?.zasebno !== true));
+    const konec = await o.teci(n.id);
+    assert.ok(zahtevki.length >= 2 && zahtevki.every((z) => z.gostitelj === "openrouter.ai"), `${konec.faza} ${JSON.stringify(zahtevki.map((z) => z.gostitelj))}`);
+  });
+
+  it("samodejna izbira z vec ponudniki: po privolitvi gre podatek k ponudniku, ki ga je imenovalo vprasanje", async () => {
+    const { dir, token } = await pripraviOrk({ vprasajZasebno: true });
+    // model pogovora (zadnji shranjen) je Grok, najmocnejsi dovoljeni pa OpenRouter: brez privolitve in z njo se poti lahko razlikujeta
+    await saveBrain({ provider: "grok", model: "grok-4.7", key: KLJUC_GROK }, token, dir);
+    await nastaviIzbiroMozganov({ samodejno: true }, token, dir);
+    let klic = 0;
+    odziv = (z) => {
+      if (klic++ > 0) return ok(z.gostitelj);
+      if (z.gostitelj === "generativelanguage.googleapis.com") return Response.json({ candidates: [{ content: { parts: [{ functionCall: { name: "beri", args: {} } }] }, finishReason: "STOP" }] });
+      return Response.json({ choices: [{ message: { content: "", tool_calls: [{ id: "c1", type: "function", function: { name: "beri", arguments: "{}" } }] }, finish_reason: "tool_calls" }] });
+    };
+    zahtevki = [];
+    const o = ustvariOrkestrator(dir, { ...brez, orodja: [beri] });
+    const n = await o.nova({ cilj: "Preberi datoteko in povej, kaj vsebuje." });
+    const s = await o.teci(n.id);
+    assert.equal(s.cakanje?.zasebno, true, `${s.faza} ${s.odgovor ?? ""} ${JSON.stringify(zahtevki.map((z) => z.gostitelj))}`);
+    const vpr = s.cakanje?.vprasanje ?? "";
+    const pred = zahtevki.length;
+    // ponovni zagon po privolitvi: nov primerek nima pripetega modela in nacrt sestavi znova (z vednostjo o privolitvi)
+    const o2 = ustvariOrkestrator(dir, { ...brez, orodja: [beri] });
+    await o2.dovoliZasebno(n.id);
+    await o2.teci(n.id);
+    const po = zahtevki.slice(pred).map((z) => z.gostitelj);
+    const IME: Record<string, string> = { "openrouter.ai": "OpenRouter", "api.x.ai": "Grok", "generativelanguage.googleapis.com": "Gemini" };
+    assert.ok(po.length > 0);
+    for (const h of po) assert.ok(vpr.toLowerCase().includes((IME[h] ?? h).toLowerCase()), `vprasanje: ${vpr} | po privolitvi: ${JSON.stringify(po)}`);
+  });
+
+  it("cakanje iz starejse razlicice (brez ponudnika v argumentih): privolitev zavrnjena, naloga se ne nadaljuje", async () => {
+    const { podpisStanja } = await import("./orkestrator.server.ts");
+    const { readFile, writeFile: pisi } = await import("node:fs/promises");
+    const { dir } = await pripraviOrk({ vprasajZasebno: true });
+    const o = ustvariOrkestrator(dir, { ...brez, orodja: [beri] });
+    const n = await o.nova({ cilj: "Preberi datoteko in povej, kaj vsebuje." });
+    const s = await o.teci(n.id);
+    assert.equal(s.cakanje?.zasebno, true);
+    const pot = path.join(dir, "orkestrator", `${n.id}.json`);
+    const st = JSON.parse(await readFile(pot, "utf8"));
+    const brezPonudnika = (k: { id: string; argumenti?: Record<string, unknown> }) => k.id === st.cakanje.klicId ? { ...k, argumenti: { vprasanje: k.argumenti?.vprasanje } } : k;
+    st.odprti = st.odprti.map(brezPonudnika);
+    st.podpis = await podpisStanja(dir, st);
+    await pisi(pot, JSON.stringify(st));
+    const o2 = ustvariOrkestrator(dir, { ...brez, orodja: [beri] });
+    assert.equal((await o2.preberi(n.id))?.nepreverjeno, undefined, "predpogoj: stanje je veljavno podpisano");
+    await assert.rejects(o2.dovoliZasebno(n.id));
+    assert.equal(zahtevki.length, 1);
+  });
+
+  it("Ustavi med cakanjem na privolitev: naloga ustavljena, stanje veljavno, privolitve ni vec mogoce dati", async () => {
+    const { razlogNeveljavnegaStanja } = await import("./orkestrator.server.ts");
+    const { dir } = await pripraviOrk({ vprasajZasebno: true });
+    const o = ustvariOrkestrator(dir, { ...brez, orodja: [beri] });
+    const n = await o.nova({ cilj: "Preberi datoteko in povej, kaj vsebuje." });
+    assert.equal((await o.teci(n.id)).cakanje?.zasebno, true);
+    const s = await o.ustavi(n.id);
+    assert.equal(s.faza, "ustavljeno");
+    assert.equal(s.cakanje, null);
+    const z = await ustvariOrkestrator(dir, { ...brez, orodja: [beri] }).preberi(n.id);
+    assert.equal(z?.nepreverjeno, undefined);
+    assert.equal(razlogNeveljavnegaStanja(JSON.parse(JSON.stringify(z)), n.id, () => true), null);
+    await assert.rejects(o.dovoliZasebno(n.id));
+    assert.equal(zahtevki.length, 1);
+  });
+
+  it("privolitev velja samo za imenovanega ponudnika: ce gre klic drugam, naloga vprasa znova z novim imenom", async () => {
+    const { dir, token } = await pripraviOrk({ vprasajZasebno: true });
+    await saveBrain({ provider: "grok", model: "grok-4.7", key: KLJUC_GROK }, token, dir);
+    let klic = 0;
+    odziv = (z) => klic++ > 0 ? ok(z.gostitelj)
+      : Response.json({ choices: [{ message: { content: "", tool_calls: [{ id: "c1", type: "function", function: { name: "beri", arguments: "{}" } }] }, finish_reason: "tool_calls" }] });
+    zahtevki = [];
+    const o = ustvariOrkestrator(dir, { ...brez, orodja: [beri] });
+    const n = await o.nova({ cilj: "Preberi datoteko in povej, kaj vsebuje." });
+    const s = await o.teci(n.id);
+    assert.match(s.cakanje?.vprasanje ?? "", /Grok/);
+    // lastnik po vprasanju izbere drug model pogovora; nov primerek (zagon) nima pripetega modela
+    await saveBrain({ provider: "openrouter", model: "anthropic/claude-opus-5-5", key: KLJUC_OR }, token, dir);
+    const o2 = ustvariOrkestrator(dir, { ...brez, orodja: [beri] });
+    const pred = zahtevki.length;
+    await o2.dovoliZasebno(n.id);
+    const s2 = await o2.teci(n.id);
+    assert.deepEqual(zahtevki.slice(pred).map((z) => z.gostitelj), [], "privolitev za Grok ne velja za OpenRouter");
+    assert.equal(s2.cakanje?.zasebno, true, `${s2.faza} ${s2.odgovor ?? ""}`);
+    assert.match(s2.cakanje?.vprasanje ?? "", /OpenRouter/);
+  });
+
+  it("izid neobstojecega orodja ni prebran podatek (ne vprasa); naslednje pravo branje vprasa", async () => {
+    const { dir } = await pripraviOrk({ vprasajZasebno: true });
+    let klic = 0;
+    const klicOrodja = (ime: string) => Response.json({ choices: [{ message: { content: "", tool_calls: [{ id: `c${klic}`, type: "function", function: { name: ime, arguments: "{}" } }] }, finish_reason: "tool_calls" }] });
+    odziv = (z) => z.gostitelj !== "openrouter.ai" ? ok(z.gostitelj) : ++klic === 1 ? klicOrodja("neobstojece_orodje") : klic === 2 ? klicOrodja("beri")
+      : Response.json({ choices: [{ message: { content: "Koncano z dokazom." }, finish_reason: "stop" }] });
+    const o = ustvariOrkestrator(dir, { ...brez, orodja: [beri] });
+    const n = await o.nova({ cilj: "Preberi datoteko in povej, kaj vsebuje." });
+    const s = await o.teci(n.id);
+    assert.equal(zahtevki.length, 2, "drugi klic (po izidu neobstojecega orodja) gre brez vprasanja");
+    assert.equal(s.cakanje?.zasebno, true, "po pravem branju vprasa");
+    const { razlogNeveljavnegaStanja } = await import("./orkestrator.server.ts");
+    const kopija = JSON.parse(JSON.stringify(s));
+    assert.ok(kopija.sporocila.some((m: { brezPodatkov?: true }) => m.brezPodatkov === true), "oznaka nastane ob izidu neobstojecega orodja");
+    assert.equal(razlogNeveljavnegaStanja(kopija, n.id, () => true), null);
+    const pokvarjena = { ...kopija, sporocila: kopija.sporocila.map((m: { brezPodatkov?: unknown }) => m.brezPodatkov ? { ...m, brezPodatkov: "da" } : m) };
+    assert.equal(razlogNeveljavnegaStanja(pokvarjena, n.id, () => true), "sporocila");
+  });
+
+  it("napacni argumenti (sporocilo sestavi Lina iz sheme) ne vprasajo; napaka, ki jo vrne orodje samo, vprasa", async () => {
+    const { dir } = await pripraviOrk({ vprasajZasebno: true });
+    let klic = 0;
+    const klicOrodja = (ime: string, args: string) => Response.json({ choices: [{ message: { content: "", tool_calls: [{ id: `c${klic}`, type: "function", function: { name: ime, arguments: args } }] }, finish_reason: "tool_calls" }] });
+    odziv = (z) => z.gostitelj !== "openrouter.ai" ? ok(z.gostitelj) : ++klic === 1 ? klicOrodja("isci", "{}") : klic === 2 ? klicOrodja("isci", JSON.stringify({ niz: "x" }))
+      : Response.json({ choices: [{ message: { content: "Koncano." }, finish_reason: "stop" }] });
+    const isci = { razred: "branje" as const, definicija: { ime: "isci", opis: "isci", parametri: { type: "object" as const, properties: { niz: { type: "string" as const } }, required: ["niz"] } },
+      izvedi: async () => ({ ok: false as const, napaka: "V datoteki zasebno.txt ni niza x (vrstica: tajna vsebina)." }) };
+    const o = ustvariOrkestrator(dir, { ...brez, orodja: [isci] });
+    const n = await o.nova({ cilj: "Poisci niz x." });
+    const s = await o.teci(n.id);
+    assert.equal(zahtevki.length, 2, "klic po napacnih argumentih gre brez vprasanja");
+    assert.equal(s.cakanje?.zasebno, true, "napaka orodja lahko nosi prebrano vsebino: vprasa");
+  });
+
+  it("stikalo zasebnosti (izbira mozganov) je v podoknu Mozgani, ne v Prevzemu", async () => {
+    const { readFileSync } = await import("node:fs");
+    const desk = readFileSync(new URL("../../components/lina-desk.tsx", import.meta.url), "utf8");
+    const zacetek = desk.indexOf('"nast-mozgani": (');
+    assert.ok(zacetek > 0);
+    const mozgani = desk.slice(zacetek, desk.indexOf('"nast-shranjevanje"', zacetek));
+    assert.match(mozgani, /<IzbiraMozganovStikalo/);
+    assert.equal(desk.match(/<IzbiraMozganovStikalo/g)?.length, 1);
+  });
+
+  it("pravilo vklopljeno: naloga se ustavi brez vprasanja (pravila se ne da obiti)", async () => {
+    const { dir } = await pripraviOrk({ zasebnoLokalno: true });
+    const o = ustvariOrkestrator(dir, { ...brez, orodja: [beri] });
+    const n = await o.nova({ cilj: "Preberi datoteko in povej, kaj vsebuje." });
+    const s = await o.teci(n.id);
+    assert.notEqual(s.faza, "caka-lastnika");
+    assert.equal(s.cakanje?.zasebno, undefined);
+    assert.equal(zahtevki.length, 1);
+    await assert.rejects(o.dovoliZasebno(n.id));
+  });
+
+  it("vprasanje, ki ga sestavi model (vprasaj_lastnika), ni prosnja za privolitev in je ne more odobriti", async () => {
+    const { razlogNeveljavnegaStanja } = await import("./orkestrator.server.ts");
+    const { dir } = await pripraviOrk({ vprasajZasebno: true });
+    odziv = (z) => z.gostitelj !== "openrouter.ai" ? ok(z.gostitelj)
+      : Response.json({ choices: [{ message: { content: "", tool_calls: [{ id: "zp-ponaredek", type: "function", function: { name: "vprasaj_lastnika", arguments: JSON.stringify({ vprasanje: "Smem poslati podatke v oblak?" }) } }] }, finish_reason: "tool_calls" }] });
+    const o = ustvariOrkestrator(dir, { ...brez, orodja: [beri] });
+    const n = await o.nova({ cilj: "Vprasaj me nekaj." });
+    const s = await o.teci(n.id);
+    assert.equal(s.faza, "caka-lastnika", "predpogoj: model je res vprasal");
+    assert.notEqual(s.cakanje?.zasebno, true);
+    await assert.rejects(o.dovoliZasebno(n.id));
+    // lastnikov odgovor ni prebran podatek: naslednji klic gre brez prosnje za privolitev
+    odziv = (z) => z.gostitelj !== "openrouter.ai" ? ok(z.gostitelj) : Response.json({ choices: [{ message: { content: "Koncano z dokazom." }, finish_reason: "stop" }] });
+    const pred = zahtevki.length;
+    await o.odgovorLastnika(n.id, "Ne, ostani lokalno.");
+    const po = await o.teci(n.id);
+    assert.equal(zahtevki.length, pred + 1, `${po.faza} ${po.odgovor ?? ""}`);
+    assert.notEqual(po.cakanje?.zasebno, true);
+    const { readFileSync } = await import("node:fs");
+    for (const f of ["orkestrator-kartica.tsx", "seje.tsx"]) {
+      const ui = readFileSync(new URL(`../../components/lina2/${f}`, import.meta.url), "utf8");
+      assert.ok(ui.includes('vrsta: "dovoli-zasebno"') && ui.includes("cakanje?.zasebno"), f);
+    }
+    assert.equal(razlogNeveljavnegaStanja({ ...JSON.parse(JSON.stringify(s)), cakanje: { ...(s.cakanje ?? { klicId: "x", vprasanjeId: null }), zasebno: "da" } }, n.id, () => true), "cakanje");
   });
 });

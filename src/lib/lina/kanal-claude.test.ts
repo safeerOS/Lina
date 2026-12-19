@@ -1114,7 +1114,7 @@ test("orodje dodatki: stanje prek Line; vklop odpre odobritev na napravi naloge;
     assert.deepEqual(preklopi, [["n8n", true]]);
 
     // konec naloge zapre odprto odobritev: Claude Code dobi resnico, preklopa ni
-    klic(35, { chat_id: chatId, dejanje: "vklopi", dodatek: "affine" });
+    klic(35, { chat_id: chatId, dejanje: "vklopi", dodatek: "paperclip" });
     await caka(() => dogodki.filter((d) => d.vrsta === "odobritev").length === 3);
     k.poslji({ jsonrpc: "2.0", id: 36, method: "tools/call", params: { name: "reply", arguments: { chat_id: chatId, text: "koncano", vrsta: "koncano" } } });
     await caka(() => !!izid(35));

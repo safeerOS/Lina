@@ -48,6 +48,15 @@ export type Odvisnosti = {
 };
 
 /** Ali Lina v tem klicu sme snemati: samo nacin podjetje in vklopljeno stikalo. */
+/**
+ * S7 (lastnik 14. 12. 2026): ob zasebnem pravilu Lina pri Twiliu ne snema, zato klic dobi snemanjeVklop: false - pozdrav snemanja ne napove,
+ * zavrnitev in snemanje se ne sprozita (ena resnica; izjema klicTajniceVOblak). Shranjena nastavitev ostane nespremenjena.
+ */
+export async function pravilaZaKlic<P extends { snemanjeVklop: boolean }>(root: string, pravila: P): Promise<P> {
+  if (!pravila.snemanjeVklop) return pravila;
+  return (await (await import("./zasebno-varovala.server.ts")).zasebnoBlokiraKlic(root, "twilio")) ? { ...pravila, snemanjeVklop: false } : pravila;
+}
+
 export function smeSnemati(pravila: Pick<LinaPravila, "nacinKlica" | "snemanjeVklop">): boolean {
   return pravila.nacinKlica === "podjetje" && pravila.snemanjeVklop === true;
 }
@@ -126,6 +135,8 @@ export function pozabiZaceteSnemanja(): void {
  */
 export async function zacniSnemanje(root: string, callSid: string, pravila: Pick<LinaPravila, "nacinKlica" | "snemanjeVklop">, odv: Odvisnosti = {}): Promise<string | null> {
   if (!smeSnemati(pravila) || !SID_KLICA.test(callSid)) return null;
+  // S7 (lastnik 14. 12. 2026): ob zasebnem pravilu je Twilio samo operater - brez snemanja pri njem (izjema klicTajniceVOblak)
+  if (await (await import("./zasebno-varovala.server.ts")).zasebnoBlokiraKlic(root, "twilio")) return null;
   const k = kljuc(root, callSid);
   if (zaceti.has(k)) return null;
   const zdaj = (odv.zdaj ?? Date.now)();

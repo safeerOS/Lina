@@ -835,6 +835,23 @@ export async function ovojPreizkusa(root: string, o: Odvisnosti, mapa: string): 
   return ovojPeskovnikaZaMapo(root, o, mapa);
 }
 
+/** 0.2.44 S4: zakaj ovojPreizkusa ni dal predpone: peskovnika ni (bwrap) ali mapa ni delovna kopija (preizkusi tecejo samo v njej). */
+export async function razlogBrezOvojaPreizkusa(root: string, o: Odvisnosti, mapa: string): Promise<"ni-peskovnika" | "ni-delovne-kopije" | null> {
+  const bwrap = programPeskovnika(o.najdi ?? ((ime: string) => najdiNaPoti(ime)), o.platforma ?? platformaZdaj());
+  if (!bwrap) return "ni-peskovnika";
+  if (!(vDelu(root, mapa) || (await (await import("./razvojni-tok.server.ts")).kopijaZaPot(root, mapa).catch(() => null)))) return "ni-delovne-kopije";
+  return null;
+}
+
+/** 0.2.44 S4: izid preizkusa po napaki izvajanja: rok (killed/signal) ni »koda 1«, ampak prekinitev po roku. */
+export function izidPoNapakiPreizkusa(nap: { code?: number | string | null; killed?: boolean; signal?: string | null }, rokS: number): { koda: number; prekinjeno: boolean; opis: string } {
+  // presezen izpis (maxBuffer) tudi postavi killed, a to ni rok
+  const prekinjeno = nap.code !== "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" && (nap.killed === true || (typeof nap.signal === "string" && nap.signal.length > 0));
+  if (prekinjeno) return { koda: 124, prekinjeno: true, opis: `Preizkusi so bili prekinjeni po ${rokS} s (rok); izid ni znan, ne trdi niti uspeha niti napake projekta.` };
+  const koda = typeof nap.code === "number" ? nap.code : 1;
+  return { koda, prekinjeno: false, opis: `Preizkusi niso uspeli (koda ${koda})` };
+}
+
 /**
  * NALOGA-100a: isti peskovnik kot ovojPreizkusa (brez omrezja, podatki Line, kljuci doma in prepovedane mape skriti, maske vticnic),
  * zapisljiva samo [mapa]. Klicatelj sam jamci, da je mapa omejena delovna mapa naloge (programerska-naloga.server.ts). Brez bwrap null.

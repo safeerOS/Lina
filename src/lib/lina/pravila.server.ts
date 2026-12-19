@@ -605,6 +605,11 @@ export async function dodajVrzel(
   if (!answer) throw new Error("Odgovor je prazen.");
   const zavrnitev = razlogPolja("odgovor", answer);
   if (zavrnitev) throw new Error(zavrnitev);
+  // ista vrsta kot zapomniVrzel: branje in zapis vrzeli.json se ne prekrivata
+  return vVrstiVrzeli(root, () => dodajVrzelVrstno(id, answer, root));
+}
+
+async function dodajVrzelVrstno(id: string, answer: string, root: string): Promise<{ catalog: Catalog; vrzeli: Vrzel[] }> {
   const line = await readJsonFile<LineState>(root, "line.json");
   if (!line?.catalog?.company) throw new Error("Najprej shranite katalog.");
   const gaps = await loadGaps(root);

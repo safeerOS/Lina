@@ -14,7 +14,7 @@ import { dejanjaNaloge, NAJVEC_DEJANJ } from "./dnevnik-dejanj.ts";
 import { ustvariOrkestrator } from "./orkestrator.server.ts";
 import { korakOpazovanja, pozabiPovzetke, povzetkiOpazovanjaLastnik, RAZMIK, DATOTEKA_POVZETKOV } from "./opazovanje.server.ts";
 import { orodjaLine } from "./orkestrator-orodja.server.ts";
-import { DATOTEKA_PREDLOGOV, izracunajPredlog, prazenProfil, razberiProfil, ustvariVerigoObiskov, zabeleziObisk } from "./predlogi.ts";
+import { danIso, DATOTEKA_PREDLOGOV, izracunajPredlog, prazenProfil, razberiProfil, STEVNE_STRANI, ustvariVerigoObiskov, zabeleziObisk } from "./predlogi.ts";
 import { nastaviPredlogeLastnik, odzivNaPredlogLastnik, stanjePredlogov, zabeleziObiskLastnik } from "./predlogi.server.ts";
 import { pozabiSpominVmesnika, preberiSpominVmesnika, shraniSpominVmesnika } from "./spomin-vmesnika.server.ts";
 import type { SporociloOrodja } from "./providers.ts";
@@ -620,5 +620,24 @@ describe("naloga 67: najdbe slepega pregleda (krog 5, popravki)", () => {
     assert.match(m, /if \(brezZamika\(nov, potrjena\.current\)\) \{/);
     assert.match(m, /await zaslonStikaloFn\(\)/);
     assert.doesNotMatch(m, /cakajoca/);
+  });
+});
+
+describe("Pregled 0250 N23: dan obiska je lokalni datum", () => {
+  it("ob 00:30 po Ljubljani (23:30 UTC) je dan ze naslednji; korak po koledarju ne preskoci dneva ob premiku ure", () => {
+    const staro = process.env.TZ;
+    process.env.TZ = "Europe/Ljubljana";
+    try {
+      assert.equal(danIso(Date.parse("2026-12-18T23:30:00Z")), "2026-12-19");
+      // 30. 3. 2026 00:30 po Ljubljani (prvi dan po premiku ure): obisk 29. 3. ostane v oknu
+      const stran = [...STEVNE_STRANI][0]!;
+      let p = prazenProfil();
+      p = zabeleziObisk(p, stran, Date.parse("2026-03-29T10:00:00Z"));
+      p = zabeleziObisk(p, stran, Date.parse("2026-03-29T22:30:00Z"));
+      assert.deepEqual(Object.keys(p.obiski[stran] ?? {}).sort(), ["2026-03-29", "2026-03-30"]);
+    } finally {
+      if (staro === undefined) delete process.env.TZ;
+      else process.env.TZ = staro;
+    }
   });
 });

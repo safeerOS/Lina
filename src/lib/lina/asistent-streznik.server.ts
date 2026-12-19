@@ -50,6 +50,7 @@ import {
   nizKljucev,
   nizSinhron,
   nizSlikeKontrole,
+  nizDatoteke,
   nizStanja,
   nizStanjaDodatkov,
   nizN8nStanja,
@@ -84,6 +85,7 @@ import {
   nizOdstranitveRacunalnika,
 } from "./kanal-claude.ts";
 import { preberiKanal, preveriKoren } from "./kanal-claude.server.ts";
+import { NAJVEC_BAJTOV_ZIP, shraniPrejetoDatoteko } from "./prejete-datoteke.server.ts";
 import { nizDovoljenjaOdobritve } from "./dovoljenja-podobne.ts";
 import { obsegIzPrikaza, zapisiDovoljenje } from "./dovoljenja-podobne.server.ts";
 import { NapakaKode, PAIR_ID, type SeznanitevSKodo } from "./koda-seznanitev.ts";
@@ -253,6 +255,8 @@ export const NAJVEC_CAKA_LOKALNI_MODEL = 8;
  */
 export const NAJVEC_TELO_SLIKA = 16 * 1024 * 1024;
 export const POT_SLIKA_KONTROLE = "/api/asistent/v1/kontrola-tiska/slika";
+/** E0f(b): priponka s telefona na racunalnik (podpisano, tudi prek Global Linka). */
+export const POT_DATOTEKA = "/api/asistent/v1/datoteka";
 /** Rok sprejema telesa zahteve po glavi (JSON do NAJVEC_TELO_SINHRON); glava ima svoj rok headersTimeout. */
 export const ROK_ZAHTEVE_MS = 10_000;
 /**
@@ -328,6 +332,8 @@ const DATOTEKA_KNJIZNICE = /^[a-z0-9]{12}\.(png|jpg|mp4)$/;
 const MIME_KNJIZNICE = { png: "image/png", jpg: "image/jpeg", mp4: "video/mp4" } as const;
 /** Poti, ki jih sme poklicati OSEBA ZUNAJ DOMA (beli seznam); seznanjanje (/seznani, /koda/*) nikoli. */
 export const POTI_ODDALJENO: ReadonlyMap<string, string> = new Map([
+  // E0d/E0f(b): priponka za nalogo tudi prek Global Linka (podpis naprave ozjega kroga, najvec 20 MiB, en sprejem naenkrat)
+  [POT_DATOTEKA, "POST"],
   [`${POT}/naloga`, "POST"], [`${POT}/odobritev`, "POST"], [`${POT}/ustavi`, "POST"], [`${POT}/nadaljuj`, "POST"], [`${POT}/dogodki`, "GET"], [`${POT}/stanje`, "GET"],
   // Dodatki na racunalniku (23. 11. 2026) in n8n tokovi (24. 11. 2026): ista naprava ozjega kroga s podpisom kot za nalogo.
   [`${POT}/dodatki`, "GET"], [`${POT}/dodatek`, "POST"],
@@ -460,7 +466,7 @@ export type MoznostiStreznika = {
    * /agent-naloge in /agent-naloga/* odgovorijo 404. Napaka z lastnostjo razlog postane 409. Poti so v POTI_ODDALJENO (lastnik 25. 11. 2026: tudi prek Global Linka).
    */
   /** NALOGA-76: »Ustavi vse« z naprave (ustavi-vse.server.ts ustaviVseZNaprave); brez nje /ustavi-vse odgovori 404. */
-  ustaviVse?: (naprava: string) => Promise<unknown>;
+  ustaviVse?: (naprava: string) => Promise<{ napake: string[] }>;
   /**
    * Lokalni model (lasten streznik) za asistentko na telefonu (lokalni-model-telefon.server.ts); brez njega /lokalni-model odgovori 404
    * in /stanje polja lokalniModel nima. `vprasaj` klice SAMO lasten streznik - ob napaki telefon dobi napako, ne drugega ponudnika.
@@ -766,6 +772,7 @@ export class AsistentStreznik {
       if (req.method === "GET" && url.pathname === `${POT}/agent-vprasanja`) return this.poslji(res, 200, await this.stanjeVprasanjAgentov(url));
       if (req.method !== "POST") throw new Napaka(url.pathname.startsWith(POT) ? 405 : 404, "ni", "Ni take poti.");
       if (url.pathname === POT_SLIKA_KONTROLE) return this.poslji(res, 200, await this.slikaKontrole(req));
+      if (url.pathname === POT_DATOTEKA) return this.poslji(res, 200, await this.datotekaTelefona(req));
       const telo = await this.telo(req, url.pathname === `${POT}/sinhron` ? NAJVEC_TELO_SINHRON : url.pathname === `${POT}/kljuci` ? NAJVEC_TELO_KLJUCEV : url.pathname === `${POT}/lokalni-model` ? NAJVEC_TELO_LOKALNI_MODEL : NAJVEC_TELO);
       const izid = url.pathname === `${POT}/naloga` ? await this.naloga(telo)
         : url.pathname === `${POT}/odobritev` ? await this.odobritev(telo)
@@ -1698,6 +1705,46 @@ export class AsistentStreznik {
     }
   }
 
+  private sprejemDatoteke = false;
+  /** Priponka s telefona (PDF/TXT/MD): podpis PRED branjem telesa, nato shranjena v mapo prejetih (prejete-datoteke.server.ts); vrne pot za nalogo. */
+  private async datotekaTelefona(req: IncomingMessage) {
+    const glava = (ime: string) => { const v = req.headers[ime]; return typeof v === "string" ? v : ""; };
+    const dolzina = Number(glava("content-length") || "0");
+    if (!(dolzina > 0)) throw new Napaka(411, "dolzina", "Manjka dolzina telesa.");
+    if (dolzina > NAJVEC_BAJTOV_ZIP) throw new Napaka(413, "prevelik", "Telo je preveliko.");
+    const zgostitev = glava("x-lina-zgostitev");
+    if (!/^[a-f0-9]{64}$/.test(zgostitev)) throw new Napaka(400, "oblika", "Manjka zgostitev datoteke.");
+    let ime = "";
+    try { ime = decodeURIComponent(glava("x-lina-ime")); } catch { throw new Napaka(400, "oblika", "Neveljavno ime."); }
+    if (!ime || ime.length > 200) throw new Napaka(400, "oblika", "Neveljavno ime.");
+    const posiljatelj = glava("x-lina-posiljatelj");
+    const t = { cas: Number(glava("x-lina-cas")), enkratni: glava("x-lina-enkratni"), podpis: glava("x-lina-podpis") };
+    await this.preveri(posiljatelj, t, (c, e) => nizDatoteke(posiljatelj, c, e, zgostitev, ime));
+    if (this.sprejemDatoteke) throw new Napaka(429, "prevec", "Sprejem datoteke ze tece.");
+    this.sprejemDatoteke = true;
+    this.nastaviRokZahteve(req, (this.m.rokZahteve ?? ROK_ZAHTEVE_MS) + Math.ceil(dolzina / (this.m.pretokSlike ?? NAJMANJSI_PRETOK_SLIKE_BS)) * 1000);
+    try {
+      const kosi: Buffer[] = [];
+      const h = createHash("sha256");
+      let n = 0;
+      for await (const k of req) {
+        n += (k as Buffer).length;
+        if (n > NAJVEC_BAJTOV_ZIP) throw new Napaka(413, "prevelik", "Telo je preveliko.");
+        h.update(k as Buffer);
+        kosi.push(k as Buffer);
+      }
+      if (h.digest("hex") !== zgostitev) throw new Napaka(403, "zavrnjeno", "Datoteka se ne ujema s podpisom.");
+      const izid = await shraniPrejetoDatoteko(this.m.root, ime, Buffer.concat(kosi));
+      if (!izid.ok) {
+        const kode = { pripona: 415, vsebina: 415, prazna: 400, prevelika: 413, polno: 507 } as const;
+        throw new Napaka(kode[izid.razlog], izid.razlog, izid.razlog === "polno" ? "Datoteke ni mogoce sprejeti: mapa prejetih datotek na racunalniku je polna in je Lina ne more pocistiti; odstrani stare datoteke v mapi prejete-datoteke." : "Datoteke ni mogoce sprejeti: " + izid.razlog);
+      }
+      return { sprejeto: true, ime: izid.ime, pot: izid.pot };
+    } finally {
+      this.sprejemDatoteke = false;
+    }
+  }
+
   private stanjeSeznanitve(req: IncomingMessage, url: URL) {
     const koda = url.searchParams.get("koda") ?? "";
     const st = KODA_SEZNANITVE.test(koda) ? this.m.seznanitve?.stanje(koda) ?? null : null;
@@ -1852,8 +1899,8 @@ export class AsistentStreznik {
     if (!this.m.ustaviVse) throw new Napaka(404, "ni", "Ni take poti.");
     const { posiljatelj } = t;
     await this.preveri(posiljatelj, t, (c, e) => nizUstaviVse(posiljatelj as string, c, e));
-    await this.m.ustaviVse(posiljatelj as string);
-    return { status: 202, telo: { ustavljeno: true } };
+    const { napake } = await this.m.ustaviVse(posiljatelj as string);
+    return { status: 202, telo: { ustavljeno: napake.length === 0, napake } };
   }
 
   /**

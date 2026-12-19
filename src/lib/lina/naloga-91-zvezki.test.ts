@@ -4,12 +4,12 @@
  */
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
-import { mkdtemp, readdir, readFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { setupOwner } from "./auth.server.ts";
-import { shraniLastniStreznik } from "./keys.server.ts";
+import { saveBrain, shraniLastniStreznik } from "./keys.server.ts";
 import { nastaviSamoMojeNaprave } from "./moje-naprave.server.ts";
 import type { SpletOdgovor } from "./splet.ts";
 import { writeJson } from "./store.server.ts";
@@ -685,5 +685,23 @@ describe("NALOGA-91 slepi pregled 3: streznik", () => {
     assert.ok(surovo.zvezki.some((z) => z.id === "ni-uuid"), "neprepoznan zvezek ostane");
     assert.ok(surovo.zvezki[0]!.viri!.some((v) => v.id === drugi.id && v.vrsta === "neznana-prihodnja"), "neprepoznan vir ostane");
     assert.ok((await readdir(path.join(dir, MAPA_VIROV))).includes(`${drugi.id}.json`));
+  });
+});
+
+describe("S7: zasebno pravilo ne pusti virov zvezka v oblak", () => {
+  it("ob zasebnoLokalno in oblacnem ponudniku vprasanje zvezku ne poslje nicesar", async () => {
+    const dir = await mkdtemp(path.join(KOREN, "s7-"));
+    process.env.LINA_DATA = dir;
+    const token = await setupOwner("geslo-test-1234", dir);
+    await saveBrain({ provider: "grok", key: "xai-izmisljen-kljuc-za-preizkus-1234" }, token, dir);
+    const s = await ustvariZvezek(token, "Servis Primer d.o.o.", dir);
+    jeStanje(s);
+    const zvezek = s.zvezki[0]!.id;
+    jeStanje(await dodajVir(token, zvezek, { vrsta: "besedilo", ime: "Pogoji servisa", besedilo: ZNANJE }, dir));
+    await writeFile(path.join(dir, "izbira-mozganov.json"), JSON.stringify({ samodejno: true, zasebnoLokalno: true, prvi: {} }));
+    const r = await vprasajZvezek(token, zvezek, "Koliko časa velja garancija za popravila?", dir);
+    assert.deepEqual(Object.keys(r), ["napaka", "sporocilo"]);
+    assert.match((r as { sporocilo: string }).sporocilo, /^Zasebno pravilo je vklopljeno/);
+    assert.equal(zahteve.length, 0);
   });
 });

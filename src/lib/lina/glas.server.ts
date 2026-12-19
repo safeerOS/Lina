@@ -253,6 +253,8 @@ export function sintetizirajVertex(
 
 /** Izvajalec ali razlog, zakaj glasu ni. Drugi ponudniki mozganov glasu Gemini v tej izdaji nimajo. */
 async function izvajalec(root: string): Promise<Sinteza | KodaGlasu> {
+  // S7 (a), lastnik 14. 12. 2026: ob zasebnem pravilu ni glasu Vertex in zato ne poti Live (klic gre po poti kode); izjema klicTajniceVOblak
+  if (await (await import("./zasebno-varovala.server.ts")).zasebnoBlokiraKlic(root, "vertex")) return "glasNiVertex";
   if (sintezaPreizkusa) return sintezaPreizkusa;
   if (!llmOn()) return "glasNiVertex";
   try {
@@ -273,7 +275,9 @@ async function izvajalec(root: string): Promise<Sinteza | KodaGlasu> {
 }
 
 /** NALOGA-91: Linin glas za branje zunaj klica (zvocni povzetek zvezka): isti izvajalec kot klic (Vertex ali laznik preizkusa), PCM 24 kHz. */
-export function sintezaZaBranje(root: string): Promise<Sinteza | KodaGlasu> {
+export async function sintezaZaBranje(root: string): Promise<Sinteza | KodaGlasu> {
+  // branje zvezka ni klic: izjema za klice ne velja
+  if (await (await import("./zasebno-varovala.server.ts")).zasebnoBlokiraOblak(root, "vertex")) return "glasNiVertex";
   return izvajalec(root);
 }
 

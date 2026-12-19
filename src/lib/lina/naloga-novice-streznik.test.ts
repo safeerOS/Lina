@@ -835,3 +835,24 @@ describe("novice: ocenjevanje z modelom", () => {
     assert.equal(({} as Record<string, unknown>).o, undefined);
   });
 });
+
+describe("S7 (b), lastnik 14. 12. 2026: zanimanja ob zasebnem pravilu ne gredo v oblak", () => {
+  it("v oblak gre samo splosna ocena; razvrscanje po zanimanjih je lokalno", async () => {
+    const { dir, token, odv } = await pripravi([{ vir: FEED_A, clanki: [...clanki("alfa", 4, "example.com"), { n: "Novo o kolesarjenju po Sloveniji", l: "https://example.com/c/kolo", ms: ZDAJ - 60 * URA }] }]);
+    await noviceShrani({ zanimanja: "kolesarjenje in odprta koda" }, token, dir, odv);
+    await writeFile(path.join(dir, "izbira-mozganov.json"), JSON.stringify({ samodejno: true, zasebnoLokalno: true, prvi: {} }));
+    const vidno: Vidno[] = [];
+    globalThis.fetch = lazniModel(() => ({ vsebina: deset(6) }), vidno);
+    const izid = await noviceOceni(token, dir, odv);
+    assert.ok(izid.ok);
+    if (!izid.ok) return;
+    assert.ok(vidno.length >= 1);
+    for (const v of vidno) {
+      assert.equal(/kolesarj|odprta koda/i.test(v.telo.replace(/Novo o kolesarjenju po Sloveniji/g, "")), false, "seznam zanimanj ne sme v oblak");
+      assert.match(v.telo, /ni dolo/);
+    }
+    const kolo = izid.pogled.postavke.find((p) => p.naslov.includes("kolesarjenju"));
+    assert.ok(kolo && (kolo.ocena ?? 0) > 6, `lokalna prednost po zanimanjih: ${kolo?.ocena}`);
+    assert.ok(izid.pogled.postavke.filter((p) => !p.naslov.includes("kolesarjenju")).every((p) => p.ocena === 6));
+  });
+});

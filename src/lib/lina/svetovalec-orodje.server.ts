@@ -1,6 +1,6 @@
 // Orodje orkestratorja za svetovalca. Loceno od svetovalec.server.ts: tega uvozi tudi pot tajnice (klici), ki ne sme doseci orkestratorja.
 import type { OrodjeOrkestratorja } from "./orkestrator.ts";
-import { IME_ORODJA_SVETOVALCA, NAJVEC_VPRASANJ_NA_NALOGO, vprasajSvetovalca } from "./svetovalec.server.ts";
+import { IME_ORODJA_SVETOVALCA, NAJVEC_VPRASANJ_NA_NALOGO, stejVprasanje, vprasajSvetovalca } from "./svetovalec.server.ts";
 import { zakrijZaPosiljanje } from "./varovala-agentov.ts";
 
 export const orodjeSvetovalca = (root: string): OrodjeOrkestratorja => {
@@ -17,12 +17,10 @@ export const orodjeSvetovalca = (root: string): OrodjeOrkestratorja => {
       parametri: { type: "object", properties: { vprasanje: { type: "string" } }, required: ["vprasanje"] },
     },
     izvedi: async (a, k) => {
-      const n = (stevec.get(k.nalogaId) ?? 0) + 1;
-      if (n > NAJVEC_VPRASANJ_NA_NALOGO) return { ok: false, napaka: `Svetovalec je za to nalogo dobil že ${NAJVEC_VPRASANJ_NA_NALOGO} vprašanj; nadaljuj sam.` };
-      stevec.set(k.nalogaId, n);
+      if (!stejVprasanje(stevec, k.nalogaId)) return { ok: false, napaka: `Svetovalec je za to nalogo dobil že ${NAJVEC_VPRASANJ_NA_NALOGO} vprašanj; nadaljuj sam.` };
       const vprasanje = String(a.vprasanje ?? "");
       k.obvesti?.(`Vprašam svetovalca: ${zakrijZaPosiljanje(vprasanje).besedilo.replace(/\s+/g, " ").slice(0, 400)}`);
-      const r = await vprasajSvetovalca(vprasanje, root);
+      const r = await vprasajSvetovalca(vprasanje, root, undefined, undefined, k.signal);
       return r.ok ? { ok: true, rezultat: `Nasvet (${r.kdo}), preveri ga:\n${r.nasvet}` } : { ok: false, napaka: r.napaka };
     },
   };

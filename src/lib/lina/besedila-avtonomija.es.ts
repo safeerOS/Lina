@@ -97,6 +97,7 @@ export const esA: { [K in BesedaA]: string } = {
   "razlog_nadaljuj": "reanudar",
   "razlog_ponastavi": "restablecer",
   "razlog_kazalo-ura": "el reloj cambió, puntero de llamadas corregido",
+  razlog_zasebno: "retenido por la regla privada: envíelo a mano tras leer el texto",
   "napaka_ukaz": "La orden no es válida.",
   "napaka_vrsta": "Tarea desconocida.",
   "napaka_nacin": "El modo no es válido.",

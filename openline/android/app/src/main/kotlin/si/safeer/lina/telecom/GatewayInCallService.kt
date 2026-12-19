@@ -45,6 +45,8 @@ import org.lsposed.hiddenapibypass.HiddenApiBypass
 class GatewayInCallService : InCallService() {
     private companion object {
         const val TAG = "GatewayInCallService"
+        /** Lastnik 13. 12. 2026: »1 sekundo predenj Lina prevzame klic, da se lahko pripravi«. */
+        const val PREDGRETJE_PRED_PREVZEMOM_MS = 1_000L
     }
 
     private val callbacks = mutableMapOf<Call, Call.Callback>()
@@ -53,6 +55,10 @@ class GatewayInCallService : InCallService() {
     private val ringStartedAt = mutableMapOf<String, Long>()
     private val handler = Handler(Looper.getMainLooper())
     private val timers = mutableMapOf<String, Runnable>()
+    /** Lastnik 13. 12. 2026: seja z modelom se odpre 1 s PRED prevzemom (predgretje); klici s predgreto sejo. */
+    private val predgretja = mutableMapOf<String, Runnable>()
+    private val predgreti = mutableSetOf<String>()
+    private val pozdravPripravljen = mutableSetOf<String>()
 
     /** Klici, zavrnjeni z zasedenim znakom, dokler jih Telecom ne odstrani. Samo glavna nit. */
     private val busyRejected = mutableSetOf<String>()
@@ -192,6 +198,7 @@ class GatewayInCallService : InCallService() {
             busyRejected.remove(callId)
             scamChecked.remove(callId)
             neprevzetiZapisani.remove(callId)
+            pozdravPripravljen.remove(callId)
             IncomingCallNotice.cancel(this, callId)
             cancelTimer(callId)
             ringStartedAt.remove(callId)
@@ -205,6 +212,7 @@ class GatewayInCallService : InCallService() {
                 GatewayRuntime.emitCallRemoved(callId, call)
             }
             // samostojni klic: pocisti prehod in zapisi zapis klica
+            GatewayRuntime.potKlica.pozabi(callId)
             if (lokalniKlici.remove(callId)) LokalniKrmilnik(this).emitCallRemoved(callId, call)
             LinaCallGate.clear(callId)
             UtisanMikrofon.uskladiPoOdstranitvi(this, bilaLina = linaOwned || linaAnnounced)
@@ -329,25 +337,30 @@ class GatewayInCallService : InCallService() {
                 val racunalnik = GatewayRuntime.isConnected()
                 val samostojnaPripravljena = SamostojnaPripravljenost.jePripravljena(this)
                 val potLive = SamostojnaPripravljenost.glasovnaPot(this) != null
-                val pot = SamostojnaPripravljenost.potPrevzema(racunalnik, samostojnaPripravljena, potLive)
+                val glas = GatewayRuntime.glasRacunalnika()
+                val sprejema = GatewayRuntime.sprejemaRacunalnik()
+                val pot = SamostojnaPripravljenost.potPrevzema(racunalnik, samostojnaPripravljena, potLive, glas, sprejema)
 
                 handler.post {
                     val still = CallRegistry.get(callId) ?: return@post
                     val zdaj = evaluate(callId, still)
                     if (!RingTimeoutGate.admit(verdict, fresh, pot, zdaj)) {
+                        preklicPredgretja(callId)
                         SamostojnaPripravljenost.razlogNeprevzema(
                             RingTimeoutGate.razlogNeprevzema(verdict, fresh, pot, zdaj), racunalnik, samostojnaPripravljena, potLive,
-                            getString(si.safeer.lina.R.string.call_not_taken_model_unavailable),
+                            getString(si.safeer.lina.R.string.call_not_taken_model_unavailable), glas, sprejema,
                         )?.let { zapisiNeprevzet(callId, still, it) }
                         return@post
                     }
                     // razsodba 5: glasovna pot enkrat, PRED najavo in utisanjem; lastnik je vmes izbrisal kljuc = neprevzet klic, ne dvig
                     val glasovna = if (pot == si.safeer.lina.protocol.PotPrevzema.SAMOSTOJNO) {
                         SamostojnaPripravljenost.glasovnaPot(this) ?: run {
+                            preklicPredgretja(callId)
                             zapisiNeprevzet(callId, still, getString(si.safeer.lina.R.string.call_not_taken_model_unavailable))
                             return@post
                         }
-                    } else null
+                    } else { preklicPredgretja(callId); null } // pot ni samostojna (racunalnik): predgreta seja ni potrebna
+                    GatewayRuntime.potKlica.zapomni(callId, lokalno = pot == si.safeer.lina.protocol.PotPrevzema.SAMOSTOJNO)
                     LinaCallGate.announce(callId)
                     // Lastnik 22. 11. in 4. 12. 2026: mikrofon telefona je pri Lininem klicu izklopljen v OBEH poteh (samostojno in racunalnik);
                     // vklopljen je le, ko uporabnik klic sprejme ali prevzame sam. Izklop: lina_zvok/utisaj_mikrofon = false.
@@ -393,10 +406,49 @@ class GatewayInCallService : InCallService() {
         val elapsed = SystemClock.elapsedRealtime() - (ringStartedAt[callId] ?: SystemClock.elapsedRealtime())
         val timeoutMs = LinaSettingsStore(this).load().ringTimeoutSec * 1_000L
         val delay = (timeoutMs - elapsed).coerceAtLeast(250L)
-        cancelTimer(callId)
+        cancelTimer(callId, predgretjeTudi = false)
         val runnable = Runnable { onRingTimeout(callId) }
         timers[callId] = runnable
         handler.postDelayed(runnable, delay)
+        armPredgretje(callId, delay)
+        pripraviLokalniPozdrav(callId, call)
+    }
+
+    /** Lokalna priprava med zvonjenjem (13. 12. 2026): pozdrav se sintetizira na telefonu, da ob dvigu zasliši takoj; v oblak ne gre nic. Enkrat na klic. */
+    private fun pripraviLokalniPozdrav(callId: String, call: Call) {
+        if (!pozdravPripravljen.add(callId)) return
+        val gemini = LokalniPrehodUpravljalnik.gemini ?: return
+        val stevilka = numberOf(call)
+        Thread({ runCatching { gemini.pripraviLokalniPozdrav(stevilka) } }, "lina-pozdrav-priprava").start()
+    }
+
+    /** 1 s pred potekom casovnika odpre sejo Gemini, da je Lina ob dvigu ze nared. Brez poti Gemini, z racunalnikom ali ob zavrnitvi ne naredi nicesar. */
+    private fun armPredgretje(callId: String, delay: Long) {
+        predgretja.remove(callId)?.let(handler::removeCallbacks)
+        if (predgreti.contains(callId)) return
+        if (delay < PREDGRETJE_PRED_PREVZEMOM_MS) return // ponovni oklep (WAIT): predgretje bi sprozilo takoj, brez namena
+        val r = Runnable {
+            predgretja.remove(callId)
+            val call = CallRegistry.get(callId) ?: return@Runnable
+            if (LinaCallGate.isAnnounced(callId) || LinaCallGate.isOwned(callId) || LinaCallGate.isManual(callId)) return@Runnable
+            if (evaluate(callId, call) == TakeoverVerdict.REFUSE) return@Runnable
+            if (!si.safeer.lina.asistent.PredgretjeSeje.vklopljeno(this)) return@Runnable // privzeto vklopljeno (lastnik 13. 12. 2026); izklop: podatki ostanejo doma do prevzema
+            if (GatewayRuntime.racunalnikPrevzame()) return@Runnable // racunalnik z glasom ima prednost, sejo odpre on
+            if (GatewayRuntime.sprejemaRacunalnik() == false) return@Runnable // Lina ne sprejema: prevzema ne bo, seje ne odpiraj
+            val gemini = LokalniPrehodUpravljalnik.gemini ?: return@Runnable
+            if (SamostojnaPripravljenost.glasovnaPot(this) != si.safeer.lina.samostojna.live.GlasovnaPot.GEMINI) return@Runnable
+            predgreti.add(callId)
+            Log.i("LinaPozdrav", "${System.currentTimeMillis() % 100000} ms: predgretje seje (1 s pred prevzemom)")
+            runCatching { gemini.predgrej(numberOf(call)) }
+        }
+        predgretja[callId] = r
+        handler.postDelayed(r, (delay - PREDGRETJE_PRED_PREVZEMOM_MS).coerceAtLeast(0L))
+    }
+
+    /** Klic ni bil prevzet: predgreto sejo zapri (po dvigu je preklic brez ucinka). */
+    private fun preklicPredgretja(callId: String) {
+        predgretja.remove(callId)?.let(handler::removeCallbacks)
+        if (predgreti.remove(callId)) runCatching { LokalniPrehodUpravljalnik.gemini?.preklicPredgretja() }
     }
 
     private fun evaluate(callId: String, call: Call): TakeoverVerdict {
@@ -452,6 +504,7 @@ class GatewayInCallService : InCallService() {
         if (!LinaCallGate.isOwned(callId) || LinaCallGate.isManual(callId)) return
         when (CallRegistry.androidState(call)) {
             Call.STATE_ACTIVE -> {
+                Log.i("LinaPozdrav", "${System.currentTimeMillis() % 100000} ms: klic je ACTIVE, zahtevam obdelavo zvoka v ozadju")
                 val routed = runCatching { enterBackgroundAudioProcessing(call) }
                     .onFailure { Log.w(TAG, "background audio processing refused for $callId", it) }
                     .isSuccess
@@ -465,17 +518,22 @@ class GatewayInCallService : InCallService() {
                     val zvokPrefs = getSharedPreferences("lina_zvok", MODE_PRIVATE)
                     if (zvokPrefs.getBoolean("brez_audio_processing", false)) {
                         Log.i(TAG, "zvok $callId: telefon ne da AUDIO_PROCESSING, zvok se zacne takoj v ACTIVE")
+                        Log.i("LinaPozdrav", "${System.currentTimeMillis() % 100000} ms: zvok se zacne takoj v ACTIVE (telefon ne da AUDIO_PROCESSING)")
                         CallAudioBridge.onCallActive(callId)
                     } else handler.postDelayed({
                         if (LinaCallGate.isOwned(callId) && !LinaCallGate.isManual(callId) && CallRegistry.androidState(call) == Call.STATE_ACTIVE) {
                             Log.w(TAG, "zvok $callId: AUDIO_PROCESSING ni prisel v 1500 ms, zvok se zacne v ACTIVE")
+                            Log.w("LinaPozdrav", "${System.currentTimeMillis() % 100000} ms: AUDIO_PROCESSING ni prisel v 1500 ms (1,5 s tisine, samo prvi klic)")
                             zvokPrefs.edit().putBoolean("brez_audio_processing", true).apply()
                             CallAudioBridge.onCallActive(callId)
                         }
                     }, 1500)
                 }
             }
-            Call.STATE_AUDIO_PROCESSING -> CallAudioBridge.onCallActive(callId)
+            Call.STATE_AUDIO_PROCESSING -> {
+                Log.i("LinaPozdrav", "${System.currentTimeMillis() % 100000} ms: AUDIO_PROCESSING, zvok se zacne")
+                CallAudioBridge.onCallActive(callId)
+            }
         }
     }
 
@@ -498,8 +556,9 @@ class GatewayInCallService : InCallService() {
             getSharedPreferences(EmergencyLock.PREFS, MODE_PRIVATE).getLong(EmergencyLock.KEY_EPOCH_MS, 0L),
         )
 
-    private fun cancelTimer(callId: String) {
+    private fun cancelTimer(callId: String, predgretjeTudi: Boolean = true) {
         timers.remove(callId)?.let(handler::removeCallbacks)
+        if (predgretjeTudi) preklicPredgretja(callId)
     }
 
     private fun showInCallUi() {

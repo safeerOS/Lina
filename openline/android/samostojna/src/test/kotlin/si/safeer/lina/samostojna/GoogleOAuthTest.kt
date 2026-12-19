@@ -98,13 +98,45 @@ class GoogleOAuthTest {
     fun `naloga 93 rok osvezitvenega zetona se razbere in osvezevalnik preveri brez odjave`() {
         val z = GoogleOAuth.zamenjajKodo(Lazen(listOf(OdgovorHttp(200, """{"access_token":"a","refresh_token":"r","expires_in":3599,"refresh_token_expires_in":604799}"""))), "c", "p")!!
         assertEquals(604799L, z.osvezitveniPotecePoS)
-        assertNull(GoogleOAuth.zamenjajKodo(Lazen(listOf(OdgovorHttp(200, """{"access_token":"a","expires_in":1}"""))), "c", "p")!!.osvezitveniPotecePoS)
+        assertNull(GoogleOAuth.zamenjajKodo(Lazen(listOf(OdgovorHttp(200, """{"access_token":"a","refresh_token":"r","expires_in":1}"""))), "c", "p")!!.osvezitveniPotecePoS)
         val shramba = PomnilniskiShranjevalnik()
         val o = GoogleZetonOsvezevalnik(shramba, Lazen(listOf(OdgovorHttp(400, """{"error":"invalid_grant"}"""))))
         assertEquals(GoogleOAuth.IzidPreverbe.NEZNANO, o.preveri(), "brez prijave ni kaj preveriti")
         o.nastavi(GoogleOAuth.Zetona("a", "r", 60))
         assertEquals(GoogleOAuth.IzidPreverbe.ZAVRNJENO, o.preveri())
         assertTrue(o.prijavljen(), "preverba ne odjavi: uporabnik vidi napako in se prijavi znova")
+    }
+
+    @Test
+    fun `G3 zamenjava kode brez osvezitvenega zetona je zavrnjena`() {
+        assertNull(GoogleOAuth.zamenjajKodo(Lazen(listOf(OdgovorHttp(200, """{"access_token":"a","expires_in":3599}"""))), "c", "p"))
+        assertNull(GoogleOAuth.zamenjajKodo(Lazen(listOf(OdgovorHttp(200, """{"access_token":"a","refresh_token":"","expires_in":3599}"""))), "c", "p"))
+    }
+
+    @Test
+    fun `G4 prazen refresh_token pri osvezitvi ne prepise veljavnega`() {
+        var cas = 1_000_000L
+        val shramba = PomnilniskiShranjevalnik()
+        val o = GoogleZetonOsvezevalnik(shramba, Lazen(listOf(OdgovorHttp(200, """{"access_token":"ya29.nov","refresh_token":"","expires_in":3600}""")))) { cas }
+        o.nastavi(GoogleOAuth.Zetona("ya29.star", "1//r", 60))
+        cas += 60_000L
+        assertEquals("ya29.nov", o.zeton())
+        assertEquals("1//r", shramba.preberi()!!.izpostavi())
+    }
+
+    @Test
+    fun `G10 odjava caka na zaklep uskladitve kljucev`() {
+        val shramba = PomnilniskiShranjevalnik()
+        val o = GoogleZetonOsvezevalnik(shramba, Lazen(listOf(OdgovorHttp(200, "{}"))))
+        o.nastavi(GoogleOAuth.Zetona("a", "r", 60))
+        val nit: Thread
+        synchronized(SinhronKljucev.zaklep) {
+            nit = Thread { o.odjava() }.also { it.start() }
+            nit.join(300)
+            assertNotNull(shramba.preberi(), "odjava je izbrisala mimo zaklepa uskladitve")
+        }
+        nit.join(5000)
+        assertNull(shramba.preberi())
     }
 
     @Test

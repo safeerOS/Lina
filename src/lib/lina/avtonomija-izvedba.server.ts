@@ -21,6 +21,7 @@ import { signalDenarja } from "./plast.ts";
 import { readJsonFile, zamenjajDatoteko } from "./store.server.ts";
 import { glava, preberi, zahtevaTwilio, type ZahtevaTwilio } from "./twilio-racun.server.ts";
 import { tA } from "./besedila-avtonomija.ts";
+import { zasebnoVOblakDovoljeno } from "./zasebno-varovala.server.ts";
 
 /**
  * Izvajalci avtonomnih opravil (faza 1: sms-predloga, povzetek-dneva), urnik in cakalna vrsta potrditev. Vsako dejanje gre skozi
@@ -217,12 +218,16 @@ export async function sprozi(
   const zdaj = opcije.zdaj ?? new Date();
   // Lastnikove dodatne dovoljene predpone (pravila Line): prejemnik mora ostati v smereh, ki jih sme klicati tudi nujno obvestilo.
   const { dovoljenePredpone } = await preberiNastavitvePravil(root);
+  // S7 (lastnik 14. 12. 2026): samodejni SMS prek Twilia ob zasebnem pravilu ne gre; zadrzi se med cakajoca (lastnik vidi besedilo)
+  // in gre samo ob rocni odobritvi. Izjema klicev (klicTajniceVOblak) zanj ne velja; pokvarjena datoteka = pravilo velja.
+  // Nacin »vprasaj«: urnik nima koga vprasati, zato enako (zadrzi, rocna odobritev).
+  const zadrziZasebno = opravilo === "sms-predloga" && opcije.potrjeno !== true && !(await zasebnoVOblakDovoljeno(root));
   let odl: Odlocitev;
   try {
     odl = await spremeniStanje(root, (s): Odlocitev => {
       const o = smeAvtonomno(opravilo, { izvor, povezavaId, potrjeno: opcije.potrjeno === true }, s, zdaj, dovoljenePredpone);
       if (o.izid === "zavrni") return { akcija: "zavrni", razlog: o.razlog };
-      if (o.izid === "zahtevaj-potrditev") {
+      if (o.izid === "zahtevaj-potrditev" || (o.izid === "dovoli" && zadrziZasebno)) {
         const ze = s.cakajoca.find((c) => c.vrsta === opravilo && c.povezavaId === (povezavaId ?? "") && c.sprozilecId === sprozilecId);
         if (ze) return { akcija: "caka", id: ze.id };
         if (s.cakajoca.length >= NAJVEC_CAKAJOCIH) return { akcija: "zavrni", razlog: "cakalna-vrsta" };
@@ -234,6 +239,7 @@ export async function sprozi(
           sprozilecId: sprozilecId.slice(0, 32),
           ustvarjeno: zdaj.toISOString(),
           poteceDo: new Date(zdaj.getTime() + CAKAJOCE_MS).toISOString(),
+          ...(zadrziZasebno ? { razlog: "zasebno" as const } : {}),
         });
         return { akcija: "caka", id };
       }
@@ -258,13 +264,14 @@ export async function sprozi(
     return { izid: "zavrnjeno", razlog: odl.razlog };
   }
   if (odl.akcija === "caka") {
-    await zapisiDnevnik(root, { opravilo, izid: "caka", razlog: "nacin-potrditev", povezavaId }, zdaj);
+    const razlogCakanja = zadrziZasebno ? "zasebno" : "nacin-potrditev";
+    await zapisiDnevnik(root, { opravilo, izid: "caka", razlog: razlogCakanja, povezavaId }, zdaj);
     // Lastnik je ze dovolil podobna (isto opravilo, ista povezava; Nastavitve > Dovoljenja): ista pot kot njegova odobritev,
     // pravila in meje se ZNOVA preverijo. Sprozilec samo z lastnikovim dovoljenjem v shrambi (nikoli iz vsebine klica ali SMS).
-    if (!opcije.potrjeno && (await najdiDovoljenje(root, "avtonomija", obsegAvtonomije(opravilo, povezavaId ?? ""), {}, zdaj))) {
+    if (!opcije.potrjeno && !zadrziZasebno && (await najdiDovoljenje(root, "avtonomija", obsegAvtonomije(opravilo, povezavaId ?? ""), {}, zdaj))) {
       return odobriCakajoce(root, odl.id, zdaj);
     }
-    return { izid: "caka", razlog: "nacin-potrditev" };
+    return { izid: "caka", razlog: razlogCakanja };
   }
   if (kavljePredUcinkom) await kavljePredUcinkom();
   // Stikalo »ustavi vse« tik pred ucinkom: dejanje, ki ga uporabnik ustavi med rezervacijo in posiljanjem, se ne zgodi.

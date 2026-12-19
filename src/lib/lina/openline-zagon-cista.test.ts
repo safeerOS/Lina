@@ -373,3 +373,32 @@ describe("ZbiralnikIzpisa", () => {
     assert.equal(z.odtis(), ODTIS_DVOPICJA_MALI);
   });
 });
+
+describe("glas Line za OpenLine (16. 12. 2026)", () => {
+  it("vrstica stdin in spremljanje: prvo stanje, samo spremembe, napaka preverbe = brez glasu, ustavitev", async () => {
+    const { vrsticaGlasu, spremljajGlas } = await import("./openline-zagon-cista.ts");
+    const D = { glas: true, sprejema: true }, N = { glas: false, sprejema: true }, Z = { glas: true, sprejema: false };
+    assert.equal(vrsticaGlasu(D), '{"tip":"glas","glas":true,"sprejema":true}\n');
+    const zapisi: string[] = [];
+    // 16. 12. 2026 (lastnik): »Lina ne sprejema« (linija zaprta, opozorilo, ure, nacin) gre poleg glasu
+    const odgovori: Array<typeof D | Error> = [D, D, N, new Error("x"), Z];
+    let i = 0;
+    const ustavi = spremljajGlas({
+      pisi: (v) => void zapisi.push(v),
+      preveri: async () => {
+        const o = odgovori[Math.min(i++, odgovori.length - 1)]!;
+        if (o instanceof Error) throw o;
+        return o;
+      },
+      ms: 5,
+    });
+    await new Promise((r) => setTimeout(r, 80));
+    ustavi();
+    const n = zapisi.length;
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(zapisi.length, n, "po ustavitvi nic vec");
+    // vsak krog znova (izgubljena vrstica ali ponovno zagnan OpenLine se popravi sam; OpenLine javi napravam samo spremembo)
+    // napaka preverbe = brez glasu, sprejem neznan (kot doslej: sprejema)
+    assert.deepEqual(zapisi.slice(0, 5), [vrsticaGlasu(D), vrsticaGlasu(D), vrsticaGlasu(N), vrsticaGlasu(N), vrsticaGlasu(Z)]);
+  });
+});

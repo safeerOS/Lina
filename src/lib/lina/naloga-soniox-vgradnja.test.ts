@@ -677,3 +677,24 @@ describe("(h) zapisek vsebuje vrstico, osebni nacin jo prikaze, brez dobesedno v
     assert.equal(osebniZ.includes(`${t("zapisekPotrjeno")}:`), false);
   });
 });
+
+describe("S7 (a), lastnik 14. 12. 2026: ob zasebnem pravilu govor klicatelja ne gre v Soniox", () => {
+  it("vklop in kljuc, a zasebno pravilo: null, vticnica ni odprta; izrecna izjema klicTajniceVOblak jo odpre", async () => {
+    const { dir, token } = await novaMapa();
+    await shraniSonioxKljuc(SKRIVNI_KLJUC, token, dir);
+    await savePravila({ sonioxVklop: true }, token, dir);
+    let odprtijVticnice = 0;
+    const soniox = sonioxZaKoren(dir, () => undefined, (url, protokoli) => {
+      odprtijVticnice += 1;
+      return new LaznaVticnica(url, protokoli);
+    });
+    await writeFile(path.join(dir, "izbira-mozganov.json"), JSON.stringify({ samodejno: true, zasebnoLokalno: true, prvi: {} }));
+    assert.equal(await soniox.odpri("CA-zasebno", () => undefined), null);
+    assert.equal(odprtijVticnice, 0);
+    await writeFile(path.join(dir, "izbira-mozganov.json"), JSON.stringify({ samodejno: true, zasebnoLokalno: true, klicTajniceVOblak: true, prvi: {} }));
+    const seja = await soniox.odpri("CA-izjema", () => undefined);
+    assert.notEqual(seja, null);
+    assert.equal(odprtijVticnice, 1);
+    await seja?.zakljuci?.();
+  });
+});

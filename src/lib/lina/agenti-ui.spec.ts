@@ -251,3 +251,12 @@ describe("Naloga 60: delovne mape agentov", () => {
     }
   });
 });
+
+describe("Ikona", () => {
+  it("ima lastno velikost, da se brez sloga ne raztegne cez celo kartico", async () => {
+    const { Ikona } = await import("../../components/lina2/domov.tsx");
+    const { createElement } = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    expect(renderToStaticMarkup(createElement(Ikona, { ime: "racunalnik" }))).toMatch(/<svg[^>]* width="1\.25em" height="1\.25em"/);
+  });
+});

@@ -380,11 +380,12 @@ class GeminiLiveOdjemalecTest {
         val poslano = java.util.concurrent.CopyOnWriteArrayList<String>()
         @Volatile var poslusalec: WsPoslusalec? = null
         var odprtij = 0
+        @Volatile var zaprtij = 0
         override fun odpri(url: String, glave: Map<String, String>, poslusalec: WsPoslusalec): WsPovezava {
             odprtij++
             val pov = object : WsPovezava {
                 override fun posiljiBesedilo(besedilo: String) { poslano.add(besedilo) }
-                override fun zapri(koda: Int, razlog: String) {}
+                override fun zapri(koda: Int, razlog: String) { zaprtij++ }
             }
             this.poslusalec = poslusalec
             poslusalec.onOpen(pov)
@@ -392,7 +393,7 @@ class GeminiLiveOdjemalecTest {
         }
     }
 
-    private fun odjemalecZ(fabrika: WsFabrika) = GeminiLiveOdjemalec(
+    private fun odjemalecZ(fabrika: WsFabrika, pozdrav: si.safeer.lina.samostojna.PozdravPredpomnilnik? = null) = GeminiLiveOdjemalec(
         apiKljuc = object : ShranjevalnikKljuca {
             override fun shrani(k: KljucGemini) {}
             override fun preberi() = KljucGemini("AIzaK00000000000000000000000000000000")
@@ -402,7 +403,8 @@ class GeminiLiveOdjemalecTest {
         projekt = { "p" },
         dnevnik = dnevnik,
         izbiraPoti = IzbiraPotiLive(naVoljo = { it == PotLive.VERTEX }),
-        wsFabrika = fabrika
+        wsFabrika = fabrika,
+        lokalniPozdrav = pozdrav,
     )
 
     // Lastnik 22. 11. 2026: »ko se telefon oglasi, se mora Lina takoj oglasiti«.
@@ -427,6 +429,196 @@ class GeminiLiveOdjemalecTest {
         // Ponovni setupComplete ali nov okvir ne sprozi drugega pozdrava.
         f.poslusalec!!.onText("""{"setupComplete":{}}""")
         assertEquals(1, f.poslano.count { it.contains("\"text\":\"Lina se predstavi.\"") })
+        odj.konecKlica()
+    }
+
+    // Lastnik 13. 12. 2026: »1 sekundo predenj Lina prevzame klic, da se lahko pripravi«.
+    @Test
+    fun `predgretje med zvonjenjem - ob dvigu se seja ne odpre znova, uvod gre ob setupComplete`() {
+        val f = LaznaFabrika()
+        val odj = odjemalecZ(f)
+        odj.predgrej("+38640111222")
+        Thread.sleep(300)
+        assertEquals(1, f.odprtij)
+        odj.pripraviKlic() // dvig po predgretju
+        Thread.sleep(150)
+        assertEquals(1, f.odprtij, "dvig ne sme odpreti druge seje")
+        assertEquals(0, f.zaprtij, "predgreta seja se ne sme zapreti")
+        f.poslusalec!!.onText("""{"setupComplete":{}}""")
+        assertEquals(1, f.poslano.count { it.contains("\"text\":\"Lina se predstavi.\"") })
+        odj.konecKlica()
+    }
+
+    @Test
+    fun `predgretje preklicano - seja se zapre, zapisa klica ni, naslednji dvig odpre novo sejo`() {
+        val f = LaznaFabrika()
+        val odj = odjemalecZ(f)
+        val prej = dnevnik.seznam().size
+        odj.predgrej("+38640111222")
+        Thread.sleep(300)
+        assertEquals(1, f.odprtij)
+        odj.preklicPredgretja()
+        assertTrue(f.zaprtij >= 1, "seja ni bila zaprta")
+        assertEquals(prej, dnevnik.seznam().size, "preklicano predgretje ne sme pustiti zapisa klica")
+        odj.preklicPredgretja() // ponovni preklic ne dela nic
+        odj.pripraviKlic()
+        Thread.sleep(300)
+        assertEquals(2, f.odprtij, "brez predgretja dvig odpre novo sejo")
+        odj.konecKlica()
+    }
+
+    @Test
+    fun `preklic po dvigu ne zapre seje (klic je bil prevzet)`() {
+        val f = LaznaFabrika()
+        val odj = odjemalecZ(f)
+        odj.predgrej("+38640111222")
+        Thread.sleep(300)
+        odj.pripraviKlic()
+        odj.preklicPredgretja()
+        assertEquals(0, f.zaprtij, "po dvigu preklic nima ucinka")
+        odj.konecKlica()
+    }
+
+    @Test
+    fun `predgretje, ki je ob dvigu prestaro, se ne uporabi`() {
+        val f = LaznaFabrika()
+        val odj = odjemalecZ(f)
+        odj.predgretjeVeljaMs = 50
+        odj.predgrej("+38640111222")
+        Thread.sleep(400)
+        assertTrue(f.zaprtij >= 1, "nihce ne prevzame: predgreta seja se zapre sama")
+        odj.pripraviKlic()
+        Thread.sleep(300)
+        assertEquals(2, f.odprtij, "zastarela predgreta seja se ne sme uporabiti")
+        odj.konecKlica()
+    }
+
+    private fun sintetizatorZ(b: Int?) = si.safeer.lina.samostojna.PozdravPredpomnilnik(
+        object : si.safeer.lina.samostojna.SintetizatorPozdrava {
+            override fun sintetiziraj(besedilo: String): ByteArray? = b?.let { ByteArray(it) { 1 } }
+        },
+        zazeni = { it.run() },
+    )
+
+    // Lastnik 13. 12. 2026: »lokalni pozdrav in lokalna priprava med zvonjenjem, ZAHTEVAM«.
+    @Test
+    fun `lokalni pozdrav - klicatelj slisi pozdrav takoj, model ne dobi uvoda in je gluh do konca pozdrava`() {
+        val f = LaznaFabrika()
+        val odj = odjemalecZ(f, sintetizatorZ(3200)) // 100 ms = 5 okvirjev
+        odj.pripraviLokalniPozdrav("+38640111222") // med zvonjenjem
+        odj.pripraviKlic()
+        pocakaj { f.poslano.isNotEmpty() }
+        val okvirji = java.util.concurrent.CopyOnWriteArrayList<ByteArray>()
+        odj.nastaviIzhod { okvirji.add(it) }
+        pocakaj { okvirji.size >= 5 }
+        assertEquals(5, okvirji.size)
+        assertTrue(okvirji.all { it.size == 640 })
+        f.poslusalec!!.onText("""{"setupComplete":{}}""")
+        assertEquals(0, f.poslano.count { it.contains("\"text\":\"Lina se predstavi.\"") }, "model ne dobi uvoda")
+        assertTrue(f.poslano.any { it.contains("predvajan je bil na telefonu") }, "navodilo pove, da je pozdrav ze izgovorjen")
+        odj.vKlic(ByteArray(640))
+        assertEquals(0, f.poslano.count { it.contains("audio/pcm") }, "med pozdravom model klicatelja ne slisi")
+        Thread.sleep(700)
+        odj.vKlic(ByteArray(640))
+        assertEquals(1, f.poslano.count { it.contains("audio/pcm") }, "po pozdravu model slisi klicatelja")
+        odj.konecKlica()
+    }
+
+    @Test
+    fun `lokalni pozdrav s predgreto sejo - seja nared PRED dvigom ne poslje uvoda, pozdrav tece ob dvigu`() {
+        val f = LaznaFabrika()
+        val odj = odjemalecZ(f, sintetizatorZ(3200))
+        odj.pripraviLokalniPozdrav("+38640111222")
+        odj.predgrej("+38640111222")
+        pocakaj { f.poslano.isNotEmpty() }
+        f.poslusalec!!.onText("""{"setupComplete":{}}""")
+        assertEquals(0, f.poslano.count { it.contains("\"text\":\"Lina se predstavi.\"") }, "uvod ne gre ob setupComplete pred dvigom")
+        odj.pripraviKlic()
+        val okvirji = java.util.concurrent.CopyOnWriteArrayList<ByteArray>()
+        odj.nastaviIzhod { okvirji.add(it) }
+        pocakaj { okvirji.size >= 5 }
+        assertEquals(5, okvirji.size)
+        assertEquals(1, f.odprtij)
+        odj.konecKlica()
+    }
+
+    @Test
+    fun `zvonjenje drugega klica ne poseze v zivi Linin klic (predgretje, preklic, lokalna priprava)`() {
+        val f = LaznaFabrika()
+        val odj = odjemalecZ(f, sintetizatorZ(3200))
+        odj.pripraviKlic()
+        pocakaj { f.poslano.isNotEmpty() }
+        f.poslusalec!!.onText("""{"setupComplete":{}}""")
+        val okvirji = java.util.concurrent.CopyOnWriteArrayList<ByteArray>()
+        odj.nastaviIzhod { okvirji.add(it) }
+        val prej = dnevnik.seznam().size
+        odj.predgrej("+38641999888")           // B zvoni, A je ziv
+        odj.preklicPredgretja()
+        odj.pripraviLokalniPozdrav("+38641999888")
+        Thread.sleep(200)
+        assertEquals(1, f.odprtij, "B ne odpre ali zapre seje klica A")
+        assertEquals(0, f.zaprtij, "seja klica A ostane odprta")
+        assertEquals(prej, dnevnik.seznam().size, "zapis klica A se ne zapise predcasno")
+        f.poslusalec!!.onText("""{"serverContent":{"turnComplete":true}}""") // pozdrav A je koncan
+        odj.vKlic(ByteArray(640))
+        assertEquals(1, f.poslano.count { it.contains("audio/pcm") }, "zvok klica A se se vedno posilja modelu")
+        odj.konecKlica()
+    }
+
+    @Test
+    fun `lokalni pozdrav tece - zvok modela v tem casu ne gre klicatelju`() {
+        val f = LaznaFabrika()
+        val odj = odjemalecZ(f, sintetizatorZ(32000)) // 1 s = 50 okvirjev
+        odj.pripraviLokalniPozdrav("+38640111222")
+        odj.pripraviKlic()
+        pocakaj { f.poslano.isNotEmpty() }
+        val okvirji = java.util.concurrent.CopyOnWriteArrayList<ByteArray>()
+        odj.nastaviIzhod { okvirji.add(it) }
+        f.poslusalec!!.onText("""{"setupComplete":{}}""")
+        val b64 = java.util.Base64.getEncoder().encodeToString(ByteArray(4800))
+        f.poslusalec!!.onText("""{"serverContent":{"modelTurn":{"parts":[{"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"$b64"}}]}}}""")
+        Thread.sleep(1500)
+        assertEquals(50, okvirji.size, "samo lokalni pozdrav, brez modelovega zvoka vmes")
+        odj.konecKlica()
+    }
+
+    @Test
+    fun `stikalo lokalni pozdrav izklopljeno - pozdravi model`() {
+        val f = LaznaFabrika()
+        val odj = GeminiLiveOdjemalec(
+            apiKljuc = object : ShranjevalnikKljuca {
+                override fun shrani(k: KljucGemini) {}
+                override fun preberi() = KljucGemini("AIzaK00000000000000000000000000000000")
+                override fun izbrisi() {}
+            },
+            googleZeton = GoogleZeton { "z" }, projekt = { "p" }, dnevnik = dnevnik,
+            izbiraPoti = IzbiraPotiLive(naVoljo = { it == PotLive.VERTEX }), wsFabrika = f,
+            lokalniPozdrav = sintetizatorZ(3200), lokalniPozdravVklopljen = { false },
+        )
+        odj.pripraviLokalniPozdrav("+38640111222")
+        odj.pripraviKlic()
+        pocakaj { f.poslano.isNotEmpty() }
+        val okvirji = java.util.concurrent.CopyOnWriteArrayList<ByteArray>()
+        odj.nastaviIzhod { okvirji.add(it) }
+        f.poslusalec!!.onText("""{"setupComplete":{}}""")
+        assertEquals(1, f.poslano.count { it.contains("\"text\":\"Lina se predstavi.\"") })
+        assertEquals(0, okvirji.size)
+        odj.konecKlica()
+    }
+
+    @Test
+    fun `lokalni pozdrav ni na voljo - pozdravi model kot prej`() {
+        val f = LaznaFabrika()
+        val odj = odjemalecZ(f, sintetizatorZ(null))
+        odj.pripraviLokalniPozdrav("+38640111222")
+        odj.pripraviKlic()
+        pocakaj { f.poslano.isNotEmpty() }
+        val okvirji = java.util.concurrent.CopyOnWriteArrayList<ByteArray>()
+        odj.nastaviIzhod { okvirji.add(it) }
+        f.poslusalec!!.onText("""{"setupComplete":{}}""")
+        assertEquals(1, f.poslano.count { it.contains("\"text\":\"Lina se predstavi.\"") })
+        assertEquals(0, f.poslano.count { it.contains("predvajan je bil na telefonu") })
+        assertEquals(0, okvirji.size)
         odj.konecKlica()
     }
 

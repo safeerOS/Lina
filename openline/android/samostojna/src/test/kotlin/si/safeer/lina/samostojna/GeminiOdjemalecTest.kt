@@ -76,6 +76,17 @@ class GeminiOdjemalecTest {
     }
 
     @Test
+    fun `E-7 kljuc ni v sporocilu napake`() {
+        val shramba = PomnilniskiShranjevalnik()
+        shramba.shrani(KljucGemini("AIza-tajno-7"))
+        val prenos = LazenPrenos()
+        prenos.odgovori.add(OdgovorHttp(404, """{"error":{"code":404,"message":"model not found for AIza-tajno-7"}}"""))
+        val rez = GeminiOdjemalec(shramba, prenos = prenos).poslji(emptyList(), "") as Rezultat.Napaka
+        assertFalse(rez.sporocilo.contains("AIza-tajno-7"), rez.sporocilo)
+        assertTrue(rez.sporocilo.contains("••••"))
+    }
+
+    @Test
     fun `401 - brez ponovitve`() {
         val shramba = PomnilniskiShranjevalnik()
         shramba.shrani(KljucGemini("moj-kljuc"))

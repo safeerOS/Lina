@@ -29,5 +29,19 @@ class R6(unittest.TestCase):
         np.testing.assert_array_equal(kt._razred_po_kosih(bgr, LAB_PAL), prej)
 
 
+class MejeNastavitevBrezAssert(unittest.TestCase):
+    """Suricode/Bandit B101: meje nastavitev ne smejo izginiti pod python -O (assert se tam ne izvede)."""
+    def test_meje_veljajo_tudi_pod_O(self):
+        import subprocess
+        koda = ("import kontrola_tiska as kt\n"
+                "for vnos in ('{\"px_na_mm\": 99}', '{\"obmocje_mm\": [5, 5, 1, 1]}', '{\"oznake\": {}}'):\n"
+                "    try:\n        kt.nastavitve_iz_json(vnos); print('SPREJETO', vnos)\n"
+                "    except kt.NapakaVhoda:\n        pass\n")
+        izid = subprocess.run([sys.executable, "-O", "-c", koda], cwd=os.path.dirname(os.path.abspath(__file__)),
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(izid.returncode, 0, izid.stderr)
+        self.assertNotIn("SPREJETO", izid.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

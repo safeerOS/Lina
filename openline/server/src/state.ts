@@ -221,6 +221,19 @@ export class StateStore {
     return (this.db.prepare(sql).all(...params) as unknown as CallRow[]).map(toCall);
   }
 
+  /** Izvede fn v eni transakciji SQLite; ob napaki ROLLBACK. */
+  transaction<T>(fn: () => T): T {
+    this.db.exec("BEGIN");
+    try {
+      const result = fn();
+      this.db.exec("COMMIT");
+      return result;
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
   /** Stores the raw event; false when this device already sent this eventId (duplicate). */
   recordEvent(deviceId: string, event: DeviceEvent): boolean {
     const result = this.db
@@ -272,7 +285,9 @@ export class StateStore {
       event.payload.direction === "incoming" || event.payload.direction === "outgoing"
         ? event.payload.direction
         : undefined;
-    const state = eventToCallState(event.event);
+    const reported = eventToCallState(event.event);
+    // Koncan klic ostane koncan: pozen dogodek (izven vrstnega reda) ga ne vrne v zivo stanje.
+    const state = current && ENDED_STATES.has(current.state) && !ENDED_STATES.has(reported) ? current.state : reported;
     const answeredAt = state === "active" ? now : null;
     const endedAt = ENDED_STATES.has(state) ? now : null;
 

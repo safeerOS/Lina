@@ -16,7 +16,9 @@ import java.time.ZoneOffset
 class SpominPogovorov(
     private val mapa: File,
     private val ura: () -> Long = System::currentTimeMillis,
-    private val mejaB: Long = MEJA_B,
+    mejaB: Long = MEJA_B,
+    /** Zaklene vsako vrstico posebej (datoteka se samo dopisuje); null = navadno besedilo. */
+    private val sifra: SifraZapisov? = null,
 ) {
     data class Obrat(val cas: Long, val vloga: String, val besedilo: String)
 
@@ -82,6 +84,24 @@ class SpominPogovorov(
     private val datoteka get() = File(mapa, DATOTEKA)
     private val nastavitev get() = File(mapa, NASTAVITEV)
     private val zaklep = Any()
+    /** Tajnopis v base64 je daljsi: dvojna meja ohrani priblizno enako dolgo zgodovino. */
+    private val mejaB = if (sifra == null) mejaB else mejaB * 2
+    private var stareZaklenjene = false
+
+    /** Kljuc ta hip ni na voljo: nic se ne bere in nic ne pise, datoteka ostane nedotaknjena. */
+    private fun zaklenjeno() = sifra != null && !sifra.naVoljo()
+
+    private fun zaZapis(vrstica: String) = (sifra?.zakleni(vrstica) ?: vrstica) + "\n"
+
+    /** Enkrat na proces: vrstice iz casa pred sifriranjem se zaklenejo (atomarno; ob napaki ostane stara datoteka). */
+    fun zakleniStare(): Unit = synchronized(zaklep) {
+        if (sifra == null || stareZaklenjene || !datoteka.exists()) return
+        val vrstice = datoteka.readLines()
+        if (vrstice.any { it.isNotBlank() && !SifraZapisov.jeSifrirano(it) }) {
+            DatotecnaShramba(datoteka).shrani(vrstice.filter { it.isNotBlank() }.joinToString("") { if (SifraZapisov.jeSifrirano(it)) it + "\n" else zaZapis(it) })
+        }
+        stareZaklenjene = true
+    }
 
     /** Privzeto vklopljeno; samo vsebina »0« v nastavitvi izklopi. */
     fun vklopljen(): Boolean = synchronized(zaklep) {
@@ -98,14 +118,15 @@ class SpominPogovorov(
 
     /** Zapise izmenjavo (uporabnik, nato Lina). Vrne stevilo zapisanih obratov (0 ob izklopu, praznem ali skrivnosti). */
     fun zapisi(uporabnik: String, lina: String): Int = synchronized(zaklep) {
-        if (!vklopljen()) return 0
+        if (!vklopljen() || zaklenjeno()) return 0
         val cas = ura()
         val vrstice = listOf("uporabnik" to uporabnik, "lina" to lina)
             .map { (v, b) -> v to b.trim().take(NAJVEC_ZNAKOV_BESEDILA) }
             .filter { (_, b) -> b.isNotEmpty() && !jeSkrivnost(b) }
-            .map { (v, b) -> "$cas\t$v\t${ubezi(b)}\n" }
+            .map { (v, b) -> zaZapis("$cas\t$v\t${ubezi(b)}") }
         if (vrstice.isEmpty()) return 0
         mapa.mkdirs()
+        runCatching { zakleniStare() }
         datoteka.appendText(vrstice.joinToString(""))
         skrajsajCeTreba()
         vrstice.size
@@ -116,14 +137,14 @@ class SpominPogovorov(
      * Ze zapisani (cas + vloga + besedilo) in skrivnosti se preskocijo; vloga je »uporabnik« ali »lina«.
      */
     fun zapisiUvozene(obrati: List<Obrat>): Int = synchronized(zaklep) {
-        if (!vklopljen() || obrati.isEmpty()) return 0
+        if (!vklopljen() || zaklenjeno() || obrati.isEmpty()) return 0
         val znani = vsi().map { Triple(it.cas, it.vloga, it.besedilo) }.toHashSet()
         val vrstice = obrati
             .filter { it.vloga == "uporabnik" || it.vloga == "lina" }
             // naloga 32 (slepi pregled V1): odgovor z novicami z racunalnika je podatek tretjih - v spomin gre samo zapis
             .map { it.copy(besedilo = if (it.vloga == "lina" && NoviceTelefon.jeOdgovorNovic(it.besedilo.trim())) NoviceTelefon.ZAPIS_NOVIC else it.besedilo.trim().take(NAJVEC_ZNAKOV_BESEDILA)) }
             .filter { it.besedilo.isNotEmpty() && !jeSkrivnost(it.besedilo) && znani.add(Triple(it.cas, it.vloga, it.besedilo)) }
-            .map { "${it.cas}\t${it.vloga}\t${ubezi(it.besedilo)}\n" }
+            .map { zaZapis("${it.cas}\t${it.vloga}\t${ubezi(it.besedilo)}") }
         if (vrstice.isEmpty()) return 0
         mapa.mkdirs()
         datoteka.appendText(vrstice.joinToString(""))
@@ -134,8 +155,10 @@ class SpominPogovorov(
     /** Vsi obrati (najstarejsi prvi); pokvarjene vrstice se preskocijo. */
     fun vsi(): List<Obrat> = synchronized(zaklep) {
         val f = datoteka
-        if (!f.exists()) return emptyList()
-        f.readLines().mapNotNull { v ->
+        if (!f.exists() || zaklenjeno()) return emptyList()
+        runCatching { zakleniStare() }
+        f.readLines().mapNotNull { surova ->
+            val v = if (SifraZapisov.jeSifrirano(surova)) runCatching { sifra?.odkleni(surova) }.getOrNull().orEmpty() else surova
             val deli = v.split('\t', limit = 3)
             val cas = deli.getOrNull(0)?.toLongOrNull()
             if (deli.size != 3 || cas == null) null else Obrat(cas, deli[1], razbezi(deli[2]))
@@ -171,7 +194,7 @@ class SpominPogovorov(
     }
 
     /** Izbrise vse zapomnjene pogovore; stikalo ostane. */
-    fun izbrisiVse(): Boolean = synchronized(zaklep) { !datoteka.exists() || datoteka.delete() }
+    fun izbrisiVse(): Boolean = synchronized(zaklep) { izbrisiZapis(mapa, DATOTEKA) }
 
     /** Nad mejo velikosti ohrani novejso polovico (atomarno: zacasna datoteka + preimenovanje). */
     private fun skrajsajCeTreba() {
@@ -185,9 +208,8 @@ class SpominPogovorov(
             if (vsota + d > mejaB / 2) break
             ohrani.addFirst(v); vsota += d
         }
-        val zacasna = File(mapa, "$DATOTEKA.novo")
-        zacasna.writeText(ohrani.joinToString("") { "$it\n" })
-        if (!zacasna.renameTo(f)) { f.delete(); zacasna.renameTo(f) }
+        // ob neuspehu ostane cela datoteka
+        runCatching { DatotecnaShramba(f).shrani(ohrani.joinToString("") { "$it\n" }) }
     }
 }
 

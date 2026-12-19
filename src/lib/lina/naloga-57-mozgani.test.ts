@@ -137,3 +137,28 @@ it("id mozganov iz kataloga priporocenih modelov je veljaven za binarni zapis", 
   for (const [ponudnik, seznam] of Object.entries(PRIPOROCENI_MODELI)) for (const m of seznam) assert.equal(jeIdMozganov(`${ponudnik}|${m}`), true, `${ponudnik}|${m}`);
   assert.equal(jeIdMozganov("custom|moj model z presledki"), false);
 });
+
+describe("S7: orkestrator ob zasebnem pravilu ne poslje prebranih podatkov v oblak", () => {
+  it("z izidom orodja v pogovoru: 0 zahtevkov in posten razlog; brez izida (samo cilj) oblak sme", async () => {
+    const { dir } = await pripravi();
+    await writeFile(path.join(dir, NASTAVITVE_IZBIRE), JSON.stringify({ samodejno: true, zasebnoLokalno: true, prvi: {} }));
+    const km = await klicModelaProgramiranja(dir);
+    const sPodatki: SporociloOrodja[] = [
+      { vloga: "uporabnik", besedilo: "Popravi funkcijo." },
+      { vloga: "asistent", besedilo: "", klici: [{ id: "k1", ime: "preberi_datoteko", argumenti: { pot: "a.ts" } }] },
+      { vloga: "orodje", id: "k1", ime: "preberi_datoteko", rezultat: "zasebna vsebina datoteke" },
+    ];
+    const r = await km(sPodatki, [], {});
+    assert.equal(r.ok, false);
+    assert.match(r.ok ? "" : r.sporocilo, /^Zasebno pravilo je vklopljeno/);
+    assert.equal(modeli.length, 0);
+    const km2 = await klicModelaProgramiranja(dir);
+    const sPorocilom: SporociloOrodja[] = [
+      { vloga: "uporabnik", besedilo: "Popravi funkcijo." },
+      { vloga: "asistent", besedilo: "", klici: [{ id: "k2", ime: "porocaj_vmesno", argumenti: { besedilo: "Zacenjam." } }] },
+      { vloga: "orodje", id: "k2", ime: "porocaj_vmesno", rezultat: "ok" },
+    ];
+    assert.equal((await km2(sPorocilom, [], {})).ok, true, "vmesno porocilo ni podatek (kot imaPodatke)");
+    assert.equal((await km2([{ vloga: "uporabnik", besedilo: "Popravi funkcijo." }], [], {})).ok, true);
+  });
+});

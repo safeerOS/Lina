@@ -96,10 +96,16 @@ export async function odgovorSvetovalcev(dir: string | undefined, zgodovina: Rea
   const s = SPOROCILA[en ? "en" : "sl"];
   if (imaSkrivnost(novo)) return { ok: false, sporocilo: s.skrivnost };
   if (!(await stanjeSvetovalca(root)).izbrani.length) return { ok: false, sporocilo: s.niNamescen };
+  // ze prekinjen obrat: nic ne gre ven (klicatelj ob prekinitvi vrže PrekinjenoLastnik)
+  if (o.signal?.aborted) return { ok: false, sporocilo: s.rok };
   let ura: NodeJS.Timeout | undefined;
-  // lastnikov »Ustavi« takoj vrne obrat (program se konča sam ob svojem roku 3 min); klicatelj ob prekinitvi vrže PrekinjenoLastnik
-  const rok = new Promise<null>((ok) => { ura = setTimeout(() => ok(null), o.rokMs ?? ROK_MOZGANOV_MS); o.signal?.addEventListener("abort", () => ok(null), { once: true }); });
-  const r = await Promise.race([vprasajSvetovalca(pozivZaSvetovalce(zgodovina, novo, en), root, o.zagon ?? zagonZaPreizkus), rok]).finally(() => clearTimeout(ura));
+  let obAbort: (() => void) | undefined;
+  // lastnikov »Ustavi« takoj vrne obrat; isti signal program ubije (zagon) in ustavi nadaljnje kroge posveta
+  const rok = new Promise<null>((ok) => { ura = setTimeout(() => ok(null), o.rokMs ?? ROK_MOZGANOV_MS); obAbort = () => ok(null); o.signal?.addEventListener("abort", obAbort, { once: true }); });
+  const r = await Promise.race([vprasajSvetovalca(pozivZaSvetovalce(zgodovina, novo, en), root, o.zagon ?? zagonZaPreizkus, undefined, o.signal), rok]).finally(() => {
+    clearTimeout(ura);
+    if (obAbort) o.signal?.removeEventListener("abort", obAbort);
+  });
   if (r === null) return { ok: false, sporocilo: s.rok };
   if (!r.ok) return { ok: false, sporocilo: /skrivnost/i.test(r.napaka) ? s.skrivnost : /Samo moje naprave/.test(r.napaka) ? r.napaka : s.niOdgovora };
   if (imaSkrivnost(r.nasvet)) return { ok: false, sporocilo: s.zadrzan };

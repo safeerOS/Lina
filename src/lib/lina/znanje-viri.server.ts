@@ -145,7 +145,9 @@ export async function naloziVir(
   await naucIzDokumenta(root, prikaz, znanje.slice(0, 200_000));
 
   // Predlog izdelkov: isti potek kot pri spletni strani; brez kljuca lastnika (ali Vertex/lasten streznik) samo znanje.
-  const kljuc = await kljucLastnika(root);
+  const kljucL = await kljucLastnika(root);
+  // S7: lastnikov dokument ob zasebnem pravilu ne gre oblaku (kljucLastnika nikoli ne vrne lastnega streznika); vir ostane, brez predloga
+  const kljuc = kljucL && !(await (await import("./zasebno-varovala.server.ts")).zasebnoBlokiraOblak(root, kljucL.provider)) ? kljucL : null;
   let predlog: Predlog | null = null;
   // Model dobi najvec 3500 znakov (oznaciPodatke), zato se vbrizg isce in citati preverjajo samo v izseku; nad celim znanjem
   // (do 500 000 znakov) je brezVbrizga drzal glavno nit ~7 s (drugi pregled 0.2.10, dodatno). Brez kljuca se ne racuna.
@@ -153,7 +155,7 @@ export async function naloziVir(
   if (kljuc && varno.besedilo.trim()) {
     const vhod = oznaciPodatke(varno.besedilo);
     // Vir je ze shranjen: napaka modela ali omrezja ne sme zavrniti nalaganja (sicer vir ostane brez obvestila); samo brez predloga.
-    const odgovor = await callProvider({ provider: kljuc.provider, model: kljuc.model, key: kljuc.key, system: vhod.sistem, text: vhod.podatki, maxTokens: 800 }).catch(
+    const odgovor = await callProvider({ provider: kljuc.provider, model: kljuc.model, key: kljuc.key, system: vhod.sistem, text: vhod.podatki, natancno: true, maxTokens: 800 }).catch(
       () => ({ ok: false }) as const,
     );
     if (odgovor.ok) {

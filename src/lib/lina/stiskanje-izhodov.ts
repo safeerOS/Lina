@@ -12,7 +12,7 @@
  */
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, readdir, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, unlink } from "node:fs/promises";
 import path from "node:path";
 import { resolveDataDir, writeJson } from "./store.server.ts";
 import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
@@ -112,7 +112,14 @@ export function lokalnaShramba(dir?: string): ShrambaIzvirnikov {
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== "ENOENT") return false;
       }
-      await writeFile(cilj, izvirnik, { mode: 0o600 });
+      // O_NOFOLLOW: povezava, podtaknjena med lstat in zapisom, ne preusmeri zapisa (ELOOP = ni shranjeno)
+      const fh = await open(cilj, constants.O_CREAT | constants.O_WRONLY | constants.O_TRUNC | (constants.O_NOFOLLOW ?? 0), 0o600).catch(() => null);
+      if (!fh) return false;
+      try {
+        await fh.writeFile(izvirnik);
+      } finally {
+        await fh.close();
+      }
       await obreziLokalnoShrambo(mapa);
       return true;
     },
@@ -184,7 +191,7 @@ export async function jeStiskanjeVklopljeno(dir?: string): Promise<boolean> {
     const j = JSON.parse(buf.subarray(0, bytesRead).toString("utf8")) as { vklopljen?: unknown };
     return j.vklopljen !== false;
   } catch {
-    return true;
+    return false; // pokvarjena datoteka: raje izklop kot tiho preklican lastnikov izklop
   } finally {
     await h.close().catch(() => undefined);
   }

@@ -27,6 +27,8 @@ class AgentiLineTest {
         assertNull(NiziLine.nizDodelitveAgentNaloge(id, "F".repeat(64), 1, e))
         assertNull(NiziLine.nizPreklicaAgentNaloge(id, "../etc/passwd0000", 1, e))
         assertNull(NiziLine.nizStanjaAgentNalog("tuj", 1, e))
+        assertEquals("safeer-lina-ustavi-vse-v1\n$id\n1\n$e", NiziLine.nizUstaviVse(id, 1, e))
+        assertNull(NiziLine.nizUstaviVse("tuj", 1, e))
     }
 
     /** Zgostitve izracunal Node (JSON.stringify v kanal-claude.ts zgostitevDodelitve); prva je doslovni vektor iz agenti-telefon.test.ts. */
@@ -173,6 +175,7 @@ class AgentiLineTest {
         override fun stanjeAgentNalog(posiljatelj: String, cas: Long, enkratni: String, podpis: String): OdgovorLine { stanja.add(listOf(posiljatelj, cas, enkratni, podpis)); return odgovor }
         override fun dodeliAgentNalogo(telo: String): OdgovorLine { dodelitve.add(telo); return odgovor }
         override fun prekliciAgentNalogo(telo: String): OdgovorLine { preklici.add(telo); return odgovor }
+        override fun ustaviVse(telo: String): OdgovorLine { preklici.add(telo); return odgovor }
         override fun naloga(telo: String) = error("ne")
         override fun dogodki(id: String, posiljatelj: String, cas: Long, enkratni: String, podpis: String, od: Long, cakaS: Int) = error("ne")
         override fun klici(telo: String) = error("ne")
@@ -212,6 +215,22 @@ class AgentiLineTest {
         assertEquals(IzidAgentov.Napaka(NapakaGradenj.STARA_LINA), AgentiLine.stanje(stara, id, 1, e) { _, _ -> "P" })
         assertEquals(OdgovorLine.Napaka(404, "ni"), stara.dodeliAgentNalogo("{}"))
         assertEquals(OdgovorLine.Napaka(404, "ni"), stara.prekliciAgentNalogo("{}"))
+    }
+
+    @Test
+    fun `ustavi vse poslje podpisano telo in uspe samo ob potrditvi racunalnika`() {
+        val ok = Lazna(OdgovorLine.Ok("""{"ustavljeno":true}"""))
+        assertEquals(IzidAgentov.Ustavljeno(true), AgentiLine.ustaviVse(ok, id, 9, e) { c, x -> "P$c$x" })
+        val t = Json.parseToJsonElement(ok.preklici.single()).jsonObject
+        assertEquals(mapOf("posiljatelj" to id, "cas" to "9", "enkratni" to e, "podpis" to "P9$e"), t.mapValues { it.value.jsonPrimitive.content })
+        fun u(o: OdgovorLine) = AgentiLine.ustaviVse(Lazna(o), id, 1, e) { _, _ -> "P" }
+        assertEquals(IzidAgentov.Ustavljeno(false), u(OdgovorLine.Ok("""{"ustavljeno":false,"napake":["kernel"]}""")))
+        assertEquals(IzidAgentov.Napaka(NapakaGradenj.NAPAKA), u(OdgovorLine.Ok("{}")))
+        assertEquals(IzidAgentov.Napaka(NapakaGradenj.NEDOSEGLJIV), u(OdgovorLine.Nedosegljiva))
+        assertEquals(IzidAgentov.Napaka(NapakaGradenj.STARA_LINA), u(OdgovorLine.Napaka(404, "ni")))
+        val brez = Lazna(OdgovorLine.Ok("""{"ustavljeno":true}"""))
+        assertEquals(IzidAgentov.Napaka(NapakaGradenj.NAPAKA), AgentiLine.ustaviVse(brez, id, 1, e) { _, _ -> null })
+        assertTrue(brez.preklici.isEmpty())
     }
 
     private val stanje = AgentiLine.razcleni(odgovor(naloga() + "," + naloga(nid = "fedcba9876543210", stanje = "koncano"), ""","mape":["/dom/projekt","/dom/drugo"]"""))!!

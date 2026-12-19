@@ -55,6 +55,8 @@ type Notranje = {
   zadnjiPoskus: number;
   cakajoci: Map<string, (besedilo: string | null) => void>;
   vrsta: Promise<unknown>;
+  /** Zahteve v vrsti in v delu: delni prepis (pretocni glas) gre samo, ko ni nobene. */
+  odprtih: number;
   zaporedna: number;
   izhodPrijavljen: boolean;
   /** Proces, ubit zaradi roka zahteve: njegov konec ni padec (pregled 029, najdba 6). */
@@ -80,6 +82,7 @@ function g(): Notranje {
     zadnjiPoskus: 0,
     cakajoci: new Map(),
     vrsta: Promise.resolve(),
+    odprtih: 0,
     zaporedna: 0,
     izhodPrijavljen: false,
     ubitZaradiRoka: null,
@@ -270,7 +273,7 @@ export function ocistiBesedilo(besedilo: string): string {
   return besedilo.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").slice(0, NAJVEC_BESEDILA);
 }
 
-function posljiEno(s: Notranje, wav: string, rokMs: number): Promise<string | null> {
+function posljiEno(s: Notranje, wav: string, rokMs: number, delni = false): Promise<string | null> {
   const otrok = s.otrok;
   if (s.stanje !== "pripravljen" || !otrok?.stdin || rokMs <= 0) return Promise.resolve(null);
   const id = String(++s.zaporedna);
@@ -278,6 +281,8 @@ function posljiEno(s: Notranje, wav: string, rokMs: number): Promise<string | nu
     const rok = setTimeout(() => {
       if (!s.cakajoci.delete(id)) return;
       resolve(null);
+      // delni prepis nikoli ne ubije procesa in ne steje kot rok: ce proces res visi, to ugotovi naslednja prava zahteva
+      if (delni) return;
       // proces je se zaposlen s to zahtevo in bi zadrzal vse naslednje: ponoven zagon (NE steje kot padec)
       if (s.otrok === otrok) {
         s.ubitZaradiRoka = otrok;
@@ -299,11 +304,30 @@ function posljiEno(s: Notranje, wav: string, rokMs: number): Promise<string | nu
  * Proces pa se ubije sele, ko ENA zahteva preseze cel rok (zahteva, ki je vecino roka cakala v vrsti, ne ubije zdravega modela).
  */
 export function prepisiPrekStreznika(wav: string): Promise<string | null> {
+  return vVrsto(wav, false);
+}
+
+/** Ali RSDO lahko takoj vzame delni prepis (pripravljen, nic v delu in nic v vrsti). */
+export function rsdoProst(): boolean {
   const s = g();
+  return s.stanje === "pripravljen" && s.odprtih === 0;
+}
+
+/**
+ * Delni prepis pretocnega glasu (glas-tok.server.ts): samo, ko je RSDO prost, sicer null brez cakanja v vrsti. Koncni prepis ali narek
+ * zato caka najvec to eno, ze tekoco zahtevo.
+ */
+export function prepisiDelnoPrekStreznika(wav: string): Promise<string | null> {
+  return rsdoProst() ? vVrsto(wav, true) : Promise.resolve(null);
+}
+
+function vVrsto(wav: string, delni: boolean): Promise<string | null> {
+  const s = g();
+  s.odprtih += 1;
   const rokMs = odv.rokZahteveMs ?? ROK_ZAHTEVE_MS;
   let potekel = false;
-  const izid = s.vrsta.then(() => (potekel ? null : posljiEno(s, wav, rokMs)));
-  s.vrsta = izid.catch(() => null);
+  const izid = s.vrsta.then(() => (potekel ? null : posljiEno(s, wav, rokMs, delni)));
+  s.vrsta = izid.catch(() => null).finally(() => { s.odprtih -= 1; });
   return new Promise((resolve) => {
     const rok = setTimeout(() => {
       potekel = true;

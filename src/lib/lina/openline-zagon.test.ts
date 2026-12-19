@@ -239,6 +239,36 @@ describe("openline-zagon.server in openline-start.mjs", () => {
     }
   });
 
+  it("glas za klic (16. 12. 2026): Lina pise otroku po stdin tudi po vrnitvi zagona, vsak krog", async () => {
+    const ok = await narediOkoljePreizkusa();
+    const vrstice: string[] = [];
+    const sled = ovitiZazeni();
+    const zazeni: Odvisnosti["zazeni"] = (ukaz, args, opcije) => {
+      const otrok = sled.zazeni(ukaz, args, opcije);
+      const pisi = otrok.stdin!.write.bind(otrok.stdin!);
+      otrok.stdin!.write = ((kos: unknown, ...ostalo: unknown[]) => {
+        vrstice.push(String(kos));
+        return (pisi as (...a: unknown[]) => boolean)(kos, ...ostalo);
+      }) as NonNullable<typeof otrok.stdin>["write"];
+      return otrok;
+    };
+    try {
+      await zagotoviOpenLine(ok.root, "127.0.0.1", {
+        korenOpenLine: () => ok.koren,
+        pripraviLino: laznaPripravaLine(),
+        zazeni,
+        glasZaKlic: async () => ({ glas: false, sprejema: true }),
+        glasMs: 20,
+      });
+      const obVrnitvi = vrstice.length;
+      await new Promise((r) => setTimeout(r, 150));
+      const po = vrstice.slice(obVrnitvi).filter((v) => v === '{"tip":"glas","glas":false,"sprejema":true}\n');
+      assert.ok(po.length >= 2, `vrstic glasu po vrnitvi zagona: ${po.length}`);
+    } finally {
+      await ok.pocisti();
+    }
+  });
+
   it("idempotentnost: drugi klic in dva hkratna klica za isti naslov zazenejo en sam proces", async () => {
     const ok = await narediOkoljePreizkusa();
     const sled = ovitiZazeni();
@@ -703,15 +733,16 @@ describe("openline-zagon.server in openline-start.mjs", () => {
 
   it("privzeta prostaVrata: preskoci zasedena privzeta vrata in najde naslednja prosta", async () => {
     const zasedi = net.createServer();
+    // vrata lahko ze zaseda tekoca Lina na razvijalcevem racunalniku: tudi tako so zasedena, preizkus velja enako
+    const nase = await new Promise<boolean>((resolve, reject) => {
+      zasedi.once("error", (e: NodeJS.ErrnoException) => (e.code === "EADDRINUSE" ? resolve(false) : reject(e)));
+      zasedi.listen({ host: "127.0.0.1", port: PRIVZETA_VRATA_OPENLINE, exclusive: true }, () => resolve(true));
+    });
     try {
-      await new Promise<void>((resolve, reject) => {
-        zasedi.once("error", reject);
-        zasedi.listen({ host: "127.0.0.1", port: PRIVZETA_VRATA_OPENLINE, exclusive: true }, () => resolve());
-      });
       const vrata = await privzeteOdvisnosti().prostaVrata("127.0.0.1");
       assert.ok(vrata > PRIVZETA_VRATA_OPENLINE && vrata <= PRIVZETA_VRATA_OPENLINE + 7);
     } finally {
-      await new Promise<void>((resolve) => zasedi.close(() => resolve()));
+      if (nase) await new Promise<void>((resolve) => zasedi.close(() => resolve()));
     }
   });
 

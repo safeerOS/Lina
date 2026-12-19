@@ -71,7 +71,7 @@ async function latestActiveCallId() {
   if (!response.ok) throw new Error(`GET /v1/calls failed: ${response.status}`);
   const { calls } = await response.json();
   const live = calls
-    .filter((call) => ["active", "answered", "holding", "dialing", "ringing"].includes(call.state))
+    .filter((call) => ["active", "held", "dialing", "ringing"].includes(call.state))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   if (!live.length) throw new Error("no live call found; pass a callId");
   return live[0].id;

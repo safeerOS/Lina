@@ -76,7 +76,8 @@ object GoogleOAuth {
         val dostop = (o["access_token"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() } ?: return null
         return Zetona(
             dostop,
-            (o["refresh_token"] as? JsonPrimitive)?.contentOrNull,
+            // G4: prazen refresh_token ni zeton - ne sme prepisati veljavnega
+            (o["refresh_token"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() },
             (o["expires_in"] as? JsonPrimitive)?.longOrNull ?: 3600L,
             (o["refresh_token_expires_in"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0 },
         )
@@ -114,6 +115,7 @@ object GoogleOAuth {
     fun zamenjajKodo(prenos: Prenos, koda: String, preverjalnik: String): Zetona? = try {
         val telo = "client_id=${enc(ID_ODJEMALCA)}&code=${enc(koda)}&code_verifier=${enc(preverjalnik)}&grant_type=authorization_code&redirect_uri=${enc(PRESMERITEV)}"
         prenos.post(NASLOV_ZETONA, obrazec, telo, 20000L).takeIf { it.koda == 200 }?.let { razberi(it.telo) }
+            ?.takeIf { it.osvezitveni != null } // G3: prijava brez osvezitvenega zetona bi po uri tiho potekla
     } catch (e: IOException) { null }
 
     /**
@@ -160,7 +162,8 @@ class GoogleZetonOsvezevalnik(
      */
     @Synchronized fun novaPrijava(z: GoogleOAuth.Zetona, predZapisom: () -> Unit) = synchronized(SinhronKljucev.zaklep) { predZapisom(); nastavi(z) }
 
-    @Synchronized fun odjava() { dostop = null; dostopZa = null; pretece = 0; shramba.izbrisi() }
+    /** G10: izbris pod zaklepom uskladitve (kot novaPrijava), da ga uskladitev kljucev ne prepise sredi izmenjave. */
+    @Synchronized fun odjava() { dostop = null; dostopZa = null; pretece = 0; synchronized(SinhronKljucev.zaklep) { shramba.izbrisi() } }
 
     fun prijavljen(): Boolean = shramba.preberi() != null
 

@@ -11,6 +11,7 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
+import { sumljivZapis } from "./sumljiva-vsebina.ts";
 
 /** Ime MCP streznika (ne »lina«: to je kanal Claude Code, IME_KANALA). Samo crke, da ga Claude Code ne preimenuje v imenu orodja. */
 export const IME_STREZNIKA_VPRASANJ = "linavprasanja";
@@ -35,7 +36,7 @@ export const NAJVEC_AGENTOVIH_POTI = 500;
 export const NAJVEC_ZNAKOV_AGENTOVE_POTI = 4096;
 
 export type Odlocitev = "dovoli" | "zavrni";
-export type RazlogNevarnosti = "brisanje" | "git-push" | "sudo" | "omrezje" | "namescanje" | "zunaj-mape" | "nastavitve" | "sestavljen" | "neznano" | "agentova-datoteka";
+export type RazlogNevarnosti = "brisanje" | "git-push" | "sudo" | "omrezje" | "namescanje" | "zunaj-mape" | "nastavitve" | "sestavljen" | "neznano" | "agentova-datoteka" | "sumljiva-vsebina";
 
 export class VprasanjeNapaka extends Error {
   readonly razlog: "ni-vprasanja" | "zgostitev" | "geslo" | "oblika" | "odrezano";
@@ -78,11 +79,12 @@ const SESTAVLJEN = /[|;&`<>]|\$\(|\b(bash|sh|zsh|dash|fish|eval|exec|xargs|tee|e
 const ORODJA_PISANJA = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 const ORODJA_OMREZJA = new Set(["WebFetch", "WebSearch"]);
 const ORODJA_BRANJA = new Set(["Read", "Glob", "Grep", "LS"]);
-const ZNANA_DRUGA = new Set(["TodoWrite", "Task", "ExitPlanMode", "ustvari_opomnik"]);
+// osebne_finance: lokalni izracuni in proracun lastnika (brez omrezja, brez poti)
+const ZNANA_DRUGA = new Set(["TodoWrite", "Task", "ExitPlanMode", "ustvari_opomnik", "osebne_finance"]);
 // naloga 19b N6: orodja orkestratorja F2 (Linin koledar je znan in varen; splet nese podatke ven; zapis je omejen na dovoljene mape lastnika,
 // delovna mapa teka orkestratorja je prazna, zato zunaj-mape tu ne velja - oznaci se zapis nastavitev in izvrsljivih datotek)
 // naloga 30: ustvari_sliko nese opis v lastnikov projekt Google (potrditev po branju zasebnih podatkov) - oznaka omrezje, ne neznano
-const ORKESTRATOR_SPLET = new Set(["isci_splet", "preberi_stran", "ustvari_sliko"]);
+const ORKESTRATOR_SPLET = new Set(["isci_splet", "preberi_stran", "ustvari_sliko", "knjige", "nalozbe", "kripto_trg", "vsakdan", "brskaj_splet"]); // brskaj_splet: 16. 12. 2026
 const IZVRSLJIVO = /\.(?:sh|bash|zsh|fish|ps1|psm1|bat|cmd|exe|com|py|js|mjs|cjs|ts|tsx|jsx|rb|pl|php|jar|desktop|service)$|(?:^|[\\/])(?:Makefile|Dockerfile|Justfile)$/i;
 /** Pisanje sem spremeni, kako se agent ali git obnasata pozneje (kljuke, pravila, MCP), zato je vedno nevarno. */
 // NALOGA-97: locilo »/« ali »\« (path.normalize na Windows da »\«; prej na Windows nobena pot ni bila »nastavitve«), brez razlikovanja
@@ -135,6 +137,7 @@ export function razvrstiDejanje(orodje: string, vnos: Record<string, unknown>, d
   } else if (!ZNANA_DRUGA.has(orodje)) {
     r.add("neznano");
   }
+  if (jeOrodjeZapisa(orodje) && sumljivZapis(vnos, zapisanaPot(orodje, vnos, delovna)).length) r.add("sumljiva-vsebina");
   const razlogi = [...r];
   return { nevarno: razlogi.length > 0, razlogi };
 }

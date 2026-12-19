@@ -71,4 +71,66 @@ describe("Slack", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+  it("prekinitev med posiljanjem: izid ni znan, Lina ne rece »ni uspelo« (Linger: neznan izid se pove, ne ponovi)", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "lina-slack-neznano-"));
+    try {
+      const token = await setupOwner("geslo-slack-1234", dir);
+      const { z } = lazni();
+      await poveziSlack(token, BOT, dir, z);
+      const prekinjeno: ZahtevaSlack = async (url, init) => {
+        if (url.includes("chat.postMessage")) throw new Error("fetch failed");
+        return z(url, init);
+      };
+      const r = await posljiSlack({ besedilo: "Pozdrav", kanal: "#splosno" }, dir, prekinjeno);
+      if (!r.ok) assert.match(r.napaka, /morda že poslano/);
+      else assert.fail("prekinjeno ne sme vrniti ok");
+      // glave prejete, telo okrnjeno (json null) ali prehod 502: izid ni znan
+      for (const odgovor of [{ status: 200, json: null }, { status: 502, json: null }, { status: 502, json: { ok: false, error: "bad_gateway" } }]) {
+        const okrnjeno: ZahtevaSlack = async (url, init) => (url.includes("chat.postMessage") ? odgovor : z(url, init));
+        const ro = await posljiSlack({ besedilo: "Pozdrav", kanal: "#splosno" }, dir, okrnjeno);
+        if (!ro.ok) assert.match(ro.napaka, /morda že poslano/, `odgovor ${odgovor.status}`);
+        else assert.fail("okrnjeno ne sme vrniti ok");
+      }
+      // povezava zavrnjena PRED oddajo (ECONNREFUSED): znano, nic ni odslo
+      const zavrnjenaPovezava: ZahtevaSlack = async (url, init) => {
+        if (url.includes("chat.postMessage")) throw new Error("fetch failed", { cause: { code: "ECONNREFUSED" } });
+        return z(url, init);
+      };
+      const rz = await posljiSlack({ besedilo: "Pozdrav", kanal: "#splosno" }, dir, zavrnjenaPovezava);
+      if (!rz.ok) assert.doesNotMatch(rz.napaka, /morda že poslano/);
+      else assert.fail("zavrnjena povezava ne sme vrniti ok");
+      // omrezje nedosegljivo, koda v AggregateError (Node »happy eyeballs«): znano
+      const nedosegljivo: ZahtevaSlack = async (url, init) => {
+        if (url.includes("chat.postMessage")) throw new Error("fetch failed", { cause: new AggregateError([Object.assign(new Error("x"), { code: "ENETUNREACH" })]) });
+        return z(url, init);
+      };
+      const rn = await posljiSlack({ besedilo: "Pozdrav", kanal: "#splosno" }, dir, nedosegljivo);
+      if (!rn.ok) assert.doesNotMatch(rn.napaka, /morda že poslano/);
+      else assert.fail("nedosegljivo ne sme vrniti ok");
+      // napaka PRED posiljanjem (kanal) je znana: nic ni odslo
+      const pred: ZahtevaSlack = async (url, init) => {
+        if (url.includes("conversations.list")) throw new Error("fetch failed");
+        return z(url, init);
+      };
+      const r2 = await posljiSlack({ besedilo: "Pozdrav", kanal: "#splosno" }, dir, pred);
+      assert.equal(r2.ok, false);
+      if (!r2.ok) assert.doesNotMatch(r2.napaka, /morda že poslano/);
+      // Slack je odgovoril z napako: izid znan, nic ni odslo
+      const zavrnjeno: ZahtevaSlack = async (url, init) =>
+        url.includes("chat.postMessage") ? { status: 200, json: { ok: false, error: "channel_not_found" } } : z(url, init);
+      const r4 = await posljiSlack({ besedilo: "Pozdrav", kanal: "#splosno" }, dir, zavrnjeno);
+      if (!r4.ok) assert.match(r4.napaka, /channel_not_found/);
+      else assert.fail("zavrnjeno ne sme vrniti ok");
+      await poveziSlack(token, HOOK, dir, z);
+      const whPrekinjen: ZahtevaSlack = async (url, init) => {
+        if (url === HOOK && init.method === "POST" && init.body?.includes("Pozdrav")) throw new Error("fetch failed");
+        return z(url, init);
+      };
+      const r3 = await posljiSlack({ besedilo: "Pozdrav" }, dir, whPrekinjen);
+      if (!r3.ok) assert.match(r3.napaka, /morda že poslano/);
+      else assert.fail("webhook prekinjen ne sme vrniti ok");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

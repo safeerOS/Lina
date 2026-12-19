@@ -13,6 +13,7 @@ import os
 # Stars se prebere kot PRVO (pred ostalimi uvozi): Lina, ki umre med zagonom interpreterja, je zaznana (pregled 029b, najdba 5).
 _STARS = os.getppid()
 
+import contextlib  # noqa: E402
 import json  # noqa: E402
 import signal  # noqa: E402
 import sys  # noqa: E402
@@ -20,12 +21,11 @@ import sys  # noqa: E402
 
 def _ob_smrti_starsa(stars: int) -> None:
     # Linux: ce Lina umre (tudi SIGKILL), jedro poslje SIGTERM; drugje ostane zaznava konca vhoda.
-    try:
+    # Brez libc ali prctl (drug sistem) ostane zaznava konca vhoda; drugih napak ne skrivamo.
+    with contextlib.suppress(ImportError, OSError, AttributeError):
         import ctypes
 
         ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG
-    except Exception:
-        pass
     # Stars je umrl pred prctl: primerjava s starsem ob zagonu (pod subreaperjem, npr. systemd --user, getppid() ni 1).
     if os.getppid() != stars:
         sys.exit(0)

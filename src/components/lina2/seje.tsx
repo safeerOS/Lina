@@ -228,7 +228,9 @@ export function CakaTebe({ odlocitev, n, p, zaposlen, onUkaz }: { odlocitev: Odl
           <button type="button" disabled={zaposlen} className={GLAVNI} onClick={() => void onUkaz({ vrsta: "projekt-nadaljuj", projekt: p.id })}>{t2("prNadaljuj")}</button>
         ) : null}
         {odlocitev === "odobritev" && n ? <button type="button" className={GLAVNI} onClick={() => naOdlocitev(`ork-odl-${n.id}`)}>{t2("cakaNaOdlocitev")}</button> : null}
-        {odlocitev === "vprasanje" && n ? <button type="button" className={GLAVNI} onClick={() => naOdlocitev(`ork-odg-${n.id}`)}>{t2("cakaNaOdgovor")}</button> : null}
+        {/* S7 »vprasaj«: prosnja za privolitev nima polja za odgovor - neposredno gumb (ukaz preveri sejo lastnika) */}
+        {odlocitev === "vprasanje" && n?.cakanje?.zasebno ? <button type="button" disabled={zaposlen} className={GLAVNI} data-dovoli-zasebno onClick={() => void onUkaz({ vrsta: "dovoli-zasebno", id: n.id })}>{t2("orkDovoliZasebno")}</button> : null}
+        {odlocitev === "vprasanje" && n && !n.cakanje?.zasebno ? <button type="button" className={GLAVNI} onClick={() => naOdlocitev(`ork-odg-${n.id}`)}>{t2("cakaNaOdgovor")}</button> : null}
       </div>
     </section>
   );

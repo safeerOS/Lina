@@ -839,6 +839,8 @@ export async function polnPreizkus(root: string, mapa: string, odv: OdvisnostiRa
   }
   const zac = await mkdtemp(path.join(os.tmpdir(), "lina-arhiv-"));
   const arhiv = path.join(zac, "izvor.tar");
+  // oddaljena mapa se pobrise na koncu, razen ce kak dnevnik ni prenesen (ostane kot dokaz na testnem PC)
+  let pocistiOddaljeno = true;
   try {
     // naloga 107: core.eol=lf, ker git() poda lastnikov core.eol (z eol=crlf in text=auto bi arhiv dobil CRLF namesto vsebine commita)
     await git(z, k, ["-c", "core.autocrlf=false", "-c", "core.eol=lf", "-c", "core.attributesFile=/dev/null", "archive", "--format=tar", "-o", arhiv, st.head], undefined, 300_000);
@@ -850,7 +852,10 @@ export async function polnPreizkus(root: string, mapa: string, odv: OdvisnostiRa
     let opomba = tek.koda === 124 ? "Rok teka je potekel." : "";
     for (const d of ["typecheck", "test", "build"]) {
       const r = await z("ssh", [...ssh, `cat ${oddaljena}/${d}.log`], { cwd: k.pot, rokMs: 5 * 60_000, izhodDatoteka: path.join(mapaTeka, `${d}.log`) });
-      if (r.koda !== 0) opomba += ` Dnevnik ${d} ni prenesen (ostane na testnem PC v ${oddaljena}).`;
+      if (r.koda !== 0) {
+        pocistiOddaljeno = false;
+        opomba += ` Dnevnik ${d} ni prenesen (ostane na testnem PC v ${oddaljena}).`;
+      }
     }
     // slepi pregled 44 #10: koda 0 brez povzetka preizkusov (# pass N > 0, # fail 0) ni dokaz, da so preizkusi tekli
     if (izid.p === 0 && !dokazPreizkusov(await readFile(path.join(mapaTeka, "test.log"), "utf8").catch(() => ""))) {
@@ -859,6 +864,8 @@ export async function polnPreizkus(root: string, mapa: string, odv: OdvisnostiRa
     }
     return zapisiTek(izid, opomba.trim());
   } finally {
+    // samo ta nakljucna pot (/tmp/lina-preveri-<commit>-<hex>), nic drugega
+    if (pocistiOddaljeno) await z("ssh", [...ssh, `rm -rf ${oddaljena}`], { cwd: k.pot, rokMs: 60_000 }).catch(() => undefined);
     await unlink(arhiv).catch(() => undefined);
     await import("node:fs/promises").then((f) => f.rmdir(zac)).catch(() => undefined);
   }

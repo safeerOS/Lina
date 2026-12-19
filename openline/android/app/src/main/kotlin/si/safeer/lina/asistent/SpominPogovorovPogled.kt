@@ -21,7 +21,7 @@ class SpominPogovorovPogled(private val a: Activity, private val vsebnik: Linear
     companion object {
         @Volatile private var edini: SpominPogovorov? = null
         fun spomin(c: Context): SpominPogovorov =
-            edini ?: synchronized(this) { edini ?: SpominPogovorov(File(c.applicationContext.filesDir, "spomin")).also { edini = it } }
+            edini ?: synchronized(this) { edini ?: SpominPogovorov(File(c.applicationContext.filesDir, "spomin"), sifra = ZasebniZapisi.sifra(c)).also { edini = it } }
 
         @Volatile private var seja: si.safeer.lina.samostojna.ZgodovinaSeje? = null
         /**
@@ -32,13 +32,15 @@ class SpominPogovorovPogled(private val a: Activity, private val vsebnik: Linear
             if (!spomin(c).vklopljen()) return null
             return seja ?: synchronized(this) {
                 seja ?: si.safeer.lina.samostojna.ZgodovinaSeje(
-                    si.safeer.lina.samostojna.DatotecnaShramba(File(c.applicationContext.filesDir, "zgodovina_seje.json")),
+                    ZasebniZapisi.datoteka(c, "zgodovina_seje.json"),
                 ).also { seja = it }
             }
         }
 
-        fun izbrisiSejo(c: Context) {
-            (seja ?: si.safeer.lina.samostojna.ZgodovinaSeje(si.safeer.lina.samostojna.DatotecnaShramba(File(c.applicationContext.filesDir, "zgodovina_seje.json")))).izbrisi()
+        /** Datoteka se izbrise tudi, ko kljuc ni na voljo; false = kaj je ostalo na disku. */
+        fun izbrisiSejo(c: Context): Boolean {
+            seja?.izbrisi()
+            return si.safeer.lina.samostojna.izbrisiZapis(c.applicationContext.filesDir, "zgodovina_seje.json")
         }
     }
 
@@ -62,7 +64,7 @@ class SpominPogovorovPogled(private val a: Activity, private val vsebnik: Linear
         stikalo.setOnCheckedChangeListener { _, vklop -> s.nastavi(vklop) }
         brisi.setOnClickListener {
             AlertDialog.Builder(a).setMessage(R.string.memory_delete_confirm)
-                .setPositiveButton(R.string.memory_delete) { _, _ -> izbrisiSejo(a); stanje.setText(if (s.izbrisiVse()) R.string.memory_deleted else R.string.tool_err_net) }
+                .setPositiveButton(R.string.memory_delete) { _, _ -> val sejaIzbrisana = izbrisiSejo(a); stanje.setText(if (s.izbrisiVse() && sejaIzbrisana) R.string.memory_deleted else R.string.summary_delete_failed) }
                 .setNegativeButton(android.R.string.cancel, null)
                 .pokaziVarno()
         }

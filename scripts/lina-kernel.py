@@ -18,6 +18,7 @@ import re
 import secrets
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -25,6 +26,11 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+
+try:
+    import fcntl  # zaklep zapisa zetona (Kernel tece na Linuxu; drugje brez zaklepa)
+except ImportError:  # pragma: no cover
+    fcntl = None  # type: ignore[assignment]
 
 RAZLICICA = "0.1.0"
 PRIVZETI_HOST = "127.0.0.1"
@@ -342,27 +348,150 @@ def preberi_ali_ustvari_zeton(podana_pot: str | None = None) -> str:
     privzeta_mapa = Path.home() / ".config" / "Lina" / "podatki"
     zeton_datoteka = privzeta_mapa / "lina-kernel.zeton"
 
-    if zeton_datoteka.exists():
-        try:
-            vsebina = zeton_datoteka.read_text("utf-8").strip()
-            if len(vsebina) >= 16:
-                return vsebina
-        except Exception:
-            pass
+    # neodvisni pregled 16. 12.: zeton se bere in pise brez sledenja simbolni povezavi (O_NOFOLLOW na samem odprtju, brez
+    # okna med preverbo in branjem), datoteka je 0600 ze ob nastanku, zapis je pod zaklepom (hkraten zagon ne prepise
+    # ze zapisanega), mapa podatkov je 0700
+    obstojeci = _beri_zeton_brez_povezave(zeton_datoteka)
+    if obstojeci:
+        return obstojeci
 
     nov_zeton = secrets.token_hex(32)
     try:
-        privzeta_mapa.mkdir(parents=True, exist_ok=True)
-        zeton_datoteka.write_text(nov_zeton, encoding="utf-8")
-        zeton_datoteka.chmod(0o600)
-    except Exception:
-        pass
+        privzeta_mapa.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if not os.path.islink(privzeta_mapa):  # chmod bi sledil povezavi na tujo mapo
+            try:
+                os.chmod(privzeta_mapa, 0o700)  # obstojeca mapa ima lahko sirse pravice
+            except OSError:
+                pass
+        zaklep_fd = os.open(privzeta_mapa / "lina-kernel.zeton.zaklep", os.O_RDWR | os.O_CREAT | _BREZ_POVEZAVE, 0o600)
+        with os.fdopen(zaklep_fd, "r+b") as zaklep:
+            if fcntl is not None:
+                fcntl.flock(zaklep.fileno(), fcntl.LOCK_EX)
+            obstojeci = _beri_zeton_brez_povezave(zeton_datoteka)  # drug zagon ga je morda zapisal, medtem ko smo cakali
+            if obstojeci:
+                return obstojeci
+            fd = os.open(zeton_datoteka, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | _BREZ_POVEZAVE, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                os.fchmod(f.fileno(), 0o600)  # tudi obstojeca prekratka datoteka s sirsimi pravicami
+                f.write(nov_zeton)
+    except Exception as e:
+        sys.stderr.write(f"Lina-Kernel: zetona ni bilo mogoce shraniti ({type(e).__name__}); velja samo za ta zagon\n")
     return nov_zeton
 
 
+# brez sledenja povezavi; O_NONBLOCK: podtaknjen FIFO na mestu zetona ne obesi odprtja (za navadno datoteko brez ucinka)
+_BREZ_POVEZAVE = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+
+
+def _beri_zeton_brez_povezave(pot: Path) -> str | None:
+    """Zeton iz navadne datoteke (povezava, mapa ali prekratka vsebina = None); pravice zozi na 0600 (stara razlicica: 0644)."""
+    try:
+        fd = os.open(pot, os.O_RDONLY | _BREZ_POVEZAVE)
+    except OSError:
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        vsebina = os.read(fd, 4096).decode("utf-8", "replace").strip()
+        if len(vsebina) < 16:
+            return None
+        try:
+            os.fchmod(fd, 0o600)
+        except OSError:
+            pass
+        return vsebina
+    finally:
+        os.close(fd)
+
+
+PODATKI_ZASLONA: Path | None = None  # mapa podatkov Line (--podatki): tam Lina zapise okolje svojega zaslona (F1)
+
+
+def _beri_mojo_datoteko(pot: Path) -> str | None:
+    """Navadna datoteka last uporabnika, odprta brez sledenja povezavam (FIFO ne zatakne: O_NONBLOCK); max 4 KB."""
+    try:
+        fd = os.open(pot, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_size >= 4096:
+            return None
+        return os.read(fd, 4096).decode("utf-8", "replace")
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+
+
+def _moja_vticnica(pot: str) -> bool:
+    try:
+        st = os.lstat(pot)  # lstat: povezava na tujo vticnico ni vticnica
+    except OSError:
+        return False
+    return stat.S_ISSOCK(st.st_mode) and st.st_uid == os.getuid()
+
+
+VODILO_GUID = r"(,guid=[0-9a-f]{32})?"  # Linino vodilo: vticnica <podatki>/linin-zaslon-run/bus (dbus-daemon --address), ne /tmp
+A11Y_OKOLJE = {"GTK_A11Y": "atspi", "QT_ACCESSIBILITY": "1", "QT_LINUX_ACCESSIBILITY_ALWAYS_ON": "1", "GNOME_ACCESSIBILITY": "1", "NO_AT_BRIDGE": "0"}
+
+
+def _moja_mapa(pot: Path) -> bool:
+    try:
+        st = pot.lstat()
+    except OSError:
+        return False
+    return stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid() and (st.st_mode & 0o077) == 0
+
+
+def _zagon_procesa(pid: int) -> str | None:
+    """Cas zagona procesa (polje 22 v /proc/<pid>/stat; ime v oklepajih ima lahko presledke)."""
+    try:
+        stat_vrstica = Path(f"/proc/{pid}/stat").read_text()
+    except OSError:
+        return None
+    polja = stat_vrstica[stat_vrstica.rfind(")") + 2:].split(" ")
+    return polja[19] if len(polja) > 19 else None
+
+
+def okolje_zaslona(podatki: Path | None = None) -> dict[str, str]:
+    """F1 (16. 12. 2026): ce Lina vodi svoj zaslon (linin-zaslon.okolje), otroski ukazi dobijo njegov DISPLAY in piskotek, ob
+    veljavnem lastnem vodilu seje se doda se vodilo (DBUS_SESSION_BUS_ADDRESS) in lasten XDG_RUNTIME_DIR (nikoli uporabnikov
+    /run/user) z omogoceno dostopnostjo. Zaupa se samo datotekam v mapi podatkov (navadne, last uporabnika, brez povezav);
+    stevilka mora biti v obmocju Line (:47-:99), X vticnica uporabnikova, pid Line v zapisu mora zivet z istim casom zagona
+    (po sesutju Line se pid lahko ponovno dodeli drugemu procesu). Mapa vodila ni iz zapisa:
+    je vedno <podatki>/linin-zaslon-run; naslov vodila mora biti natanko unix:path=<mapa vodila>/bus z uporabnikovo vticnico (lstat).
+    Ni veljavnega zapisa = uporabnikovo okolje kot prej."""
+    podatki = podatki or PODATKI_ZASLONA
+    if podatki is None:
+        return {}
+    piskotek = podatki / "linin-zaslon.auth"
+    vsebina = _beri_mojo_datoteko(podatki / "linin-zaslon.okolje")
+    if vsebina is None or _beri_mojo_datoteko(piskotek) is None:
+        return {}
+    try:
+        zapis = json.loads(vsebina)
+        zaslon, pid, vodilo, zagon = zapis.get("DISPLAY"), zapis.get("pid"), zapis.get("dbus"), zapis.get("zagon")
+    except (ValueError, AttributeError):
+        return {}
+    m = re.fullmatch(r":(4[7-9]|[5-9][0-9])", zaslon) if isinstance(zaslon, str) else None
+    if not m or not _moja_vticnica(f"/tmp/.X11-unix/X{m.group(1)}"):
+        return {}
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid < 2 or not isinstance(zagon, str) or not zagon or _zagon_procesa(pid) != zagon:
+        return {}
+    okolje = {"DISPLAY": zaslon, "XAUTHORITY": str(piskotek)}
+    run = podatki / "linin-zaslon-run"
+    vticnica = str(run / "bus")
+    v = re.fullmatch("unix:path=" + re.escape(vticnica) + VODILO_GUID, vodilo) if isinstance(vodilo, str) else None
+    if v and _moja_mapa(run) and _moja_vticnica(vticnica):
+        okolje.update(DBUS_SESSION_BUS_ADDRESS=vodilo, XDG_RUNTIME_DIR=str(run), XDG_SESSION_TYPE="x11", **A11Y_OKOLJE)
+    return okolje
+
+
 def okolje_otroka() -> dict[str, str]:
-    """Naloga 40: otroski ukazi dobijo samo PATH, HOME in jezik (ne zetona, ne okolja iz zahteve: LD_PRELOAD, PATH, GIT_*)."""
-    return {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": os.environ.get("HOME", ""), "LANG": "C.UTF-8"}
+    """Naloga 40: otroski ukazi dobijo samo PATH, HOME in jezik (ne zetona, ne okolja iz zahteve: LD_PRELOAD, PATH, GIT_*).
+    F1: ce Lina vodi svoj zaslon, se doda se njegov DISPLAY in XAUTHORITY (okolje_zaslona)."""
+    return {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": os.environ.get("HOME", ""), "LANG": "C.UTF-8", **okolje_zaslona()}
 
 
 NAJVEC_IZHODA = 1_000_000  # bajtov stdout/stderr, ki jih streznik vrne (slepi pregled 40 F15)
@@ -417,7 +546,7 @@ def _ob_ustavitvi(*_: Any) -> None:
 class KernelHandler(BaseHTTPRequestHandler):
     strežnik_žeton: str = ""
     dovoli_izvajanje: bool = False
-    adb_pot: str = "/usr/bin/adb"
+    adb_pot: str = ""  # absolutna pot, najdena enkrat ob zagonu (najdi_adb); prazno = adb ni namescen
     podatki: Path | None = None
     dovoljene_mape: list[Path] = []
 
@@ -508,11 +637,12 @@ class KernelHandler(BaseHTTPRequestHandler):
 
     def _obdelaj_stanje(self, z_adb: bool = False) -> None:
         """Vrne stanje strežnika, sistemske podatke in povezane ADB naprave."""
-        adb_obstaja = shutil.which("adb") is not None
+        adb_obstaja = bool(self.adb_pot)
         naprave: list[dict[str, str]] = []
         if adb_obstaja and z_adb:
             try:
-                res = subprocess.run(["adb", "devices", "-l"], capture_output=True, text=True, timeout=3)
+                res = subprocess.run([self.adb_pot, "devices", "-l"], capture_output=True, text=True, timeout=3,
+                                     env=okolje_otroka(), stdin=subprocess.DEVNULL)
                 if res.returncode == 0:
                     for vrstica in res.stdout.strip().splitlines()[1:]:
                         if vrstica.strip() and not vrstica.startswith("*"):
@@ -609,7 +739,12 @@ class KernelHandler(BaseHTTPRequestHandler):
             self._zavrni("Mapa je prepovedana.")
             return
 
-        najvec_ravni = int(telo.get("najvec_ravni", 3))
+        # Grok D #8: neveljaven tip ni sled izjeme, globina je omejena (1-8), da drevo ne preisce celega diska
+        try:
+            najvec_ravni = min(max(int(telo.get("najvec_ravni", 3)), 1), 8)
+        except (TypeError, ValueError, OverflowError):
+            self._poslji_json(HTTPStatus.BAD_REQUEST, {"uspeh": False, "napaka": "Neveljaven parameter 'najvec_ravni'"})
+            return
         skrij_git = bool(telo.get("skrij_git", True))
 
         def _zgradi_drevo(trenutna: Path, nivo: int) -> dict[str, Any]:
@@ -747,7 +882,10 @@ class KernelHandler(BaseHTTPRequestHandler):
         if naprava is not None and (not isinstance(naprava, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,100}", naprava)):
             self._poslji_json(HTTPStatus.BAD_REQUEST, {"uspeh": False, "napaka": "Neveljavna serijska stevilka naprave."})
             return
-        adb_cmd = ["adb"]
+        if not self.adb_pot:
+            self._poslji_json(HTTPStatus.SERVICE_UNAVAILABLE, {"uspeh": False, "napaka": "ADB ni namescen."})
+            return
+        adb_cmd = [self.adb_pot]
         if naprava:
             adb_cmd.extend(["-s", naprava])
 
@@ -782,6 +920,13 @@ class KernelHandler(BaseHTTPRequestHandler):
             self._poslji_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"uspeh": False, "napaka": f"Napaka pri ADB: {e}"})
 
 
+def najdi_adb() -> str:
+    """Suricode 16. 12.: adb se zazene po absolutni poti, najdeni enkrat ob zagonu (ne po imenu ob vsakem klicu)."""
+    pot = shutil.which("adb")
+    # abspath, ne realpath: povezava ostane (ovojnica SDK se lahko zanasa na ime ali mapo argv[0])
+    return os.path.abspath(pot) if pot and os.path.isabs(pot) else ""
+
+
 def zazeni_streznik(gostitelj: str = PRIVZETI_HOST, vrata: int = PRIVZETA_VRATA, zeton: str | None = None, dovoli_izvajanje: bool = False,
                     podatki: str | None = None, dovoljene_mape: list[str] | None = None) -> None:
     # naloga 40: samo 127.0.0.1 (»localhost« lahko razresi tudi drugam)
@@ -795,7 +940,10 @@ def zazeni_streznik(gostitelj: str = PRIVZETI_HOST, vrata: int = PRIVZETA_VRATA,
     KernelHandler.strežnik_žeton = veljaven_zeton
     KernelHandler.dovoli_izvajanje = dovoli_izvajanje
     KernelHandler.podatki = Path(podatki).resolve() if podatki else None
+    global PODATKI_ZASLONA
+    PODATKI_ZASLONA = KernelHandler.podatki
     KernelHandler.dovoljene_mape = [Path(m).resolve() for m in (dovoljene_mape or []) if os.path.isabs(m)]
+    KernelHandler.adb_pot = najdi_adb()
 
     stars = os.getppid()
     signal.signal(signal.SIGTERM, _ob_ustavitvi)
@@ -819,9 +967,13 @@ def zazeni_streznik(gostitelj: str = PRIVZETI_HOST, vrata: int = PRIVZETA_VRATA,
 def samotestiranje() -> int:
     """Preveri osnovno delovanje funkcij modula lina-kernel."""
     zeton = preberi_ali_ustvari_zeton()
-    assert len(zeton) >= 16, "Žeton je prekratek"
-    assert hmac.compare_digest(zeton, zeton), "HMAC primerjava mora uspeti"
-    assert not hmac.compare_digest(zeton, "napacen"), "HMAC primerjava mora zavrniti napačnega"
+    # brez assert: python -O bi preverbe izpustil (Suricode)
+    for ok, sporocilo in ((len(zeton) >= 16, "Žeton je prekratek"),
+                          (hmac.compare_digest(zeton, zeton), "HMAC primerjava mora uspeti"),
+                          (not hmac.compare_digest(zeton, "napacen"), "HMAC primerjava mora zavrniti napačnega")):
+        if not ok:
+            print(f"Lina-Kernel v{RAZLICICA}: samotestiranje ni uspelo: {sporocilo}", file=sys.stderr)
+            return 1
     print(f"Lina-Kernel v{RAZLICICA}: samotestiranje uspešno.")
     return 0
 

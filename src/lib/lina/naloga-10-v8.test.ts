@@ -30,8 +30,16 @@ describe("V8: racunalnik.yml z zaklenjenimi odvisnostmi", () => {
     assert.match(lupina, /npm ci --no-audit --no-fund/);
   });
 
-  it("sprememba jazz-paket sprozi gradnjo deb", () => {
-    assert.match(tok, /^\s*- "jazz-paket\/\*\*"$/m);
+  it("sprememba jazz-paket (in vsak potisk na lina-racunalnik-*) sprozi gradnjo deb: brez filtra paths", () => {
+    // 17. 12. 2026: nova veja na ze potisnjenem commitu s filtrom paths ni ustvarila teka
+    assert.match(tok, /^\s*branches: \["lina-racunalnik-\*"\]$/m);
+    assert.doesNotMatch(tok.split(/^jobs:/m)[0]!, /^\s*paths:/m);
+  });
+
+  it("enako windows.yml: vsak potisk na lina-windows-* sprozi gradnjo (brez filtra paths)", () => {
+    const win = beri("../../../.github/workflows/windows.yml");
+    assert.match(win, /^\s*branches: \["lina-windows-\*"\]$/m);
+    assert.doesNotMatch(win.split(/^jobs:/m)[0]!, /^\s*paths:/m);
   });
 });
 

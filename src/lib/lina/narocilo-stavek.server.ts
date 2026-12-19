@@ -39,7 +39,8 @@ async function pravModel(sistem: string, besedilo: string, dir?: string): Promis
   if (!llmOn()) return "";
   const brain = await activeBrain(dir);
   if (!brain) return "";
-  const rezultat = await callProvider({ ...brain, text: besedilo, system: sistem, maxTokens: 120, timeoutMs: ROK_STAVKA_MS });
+  if (await (await import("./zasebno-varovala.server.ts")).zasebnoBlokiraKlic(dir, brain.provider)) return "";
+  const rezultat = await callProvider({ ...brain, text: besedilo, system: sistem, natancno: true, maxTokens: 120, timeoutMs: ROK_STAVKA_MS });
   return rezultat.ok ? hideSecret(rezultat.text, brain.key) : "";
 }
 

@@ -333,9 +333,8 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
     }
 
     /** Spomin poti (domace omrezje / rele) je po racunalniku: neuspeh LAN pri enem ne preusmeri drugega na rele (slepi pregled 34 krog 2 N4). */
-    private val prenosi = java.util.concurrent.ConcurrentHashMap<String, si.safeer.lina.samostojna.PrenosPoPoti>()
     private fun prenos(r: si.safeer.lina.samostojna.Racunalnik?): si.safeer.lina.samostojna.PrenosPoPoti =
-        prenosi.computeIfAbsent(r?.odtis ?: "") { si.safeer.lina.samostojna.PrenosPoPoti() }
+        si.safeer.lina.samostojna.SkupniPrenosi.za(r?.odtis)
     private fun ustvari(r: si.safeer.lina.samostojna.Racunalnik?): IzbirnaPovezava? = PovezavaLine.ustvari(context, prenos(r), r)
 
     /** Naloga 34: zadnja izmerjena obremenitev po racunalniku (odtis -> meritev, cas ms) za seznam v zavihku Racunalnik. */
@@ -415,7 +414,7 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
     fun obSpremembiOmrezja() {
         omrezjeRod.incrementAndGet()
         zadnjaDosegljivost = null
-        for (p in prenosi.values) p.spremembaOmrezja()
+        si.safeer.lina.samostojna.SkupniPrenosi.spremembaOmrezja()
     }
 
     /**
@@ -512,7 +511,7 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
      * true, ce je bila naloga sprejeta v obdelavo (ne pomeni, da jo je Lina sprejela). [obIzidu] (glavna nit) dobi dejanski izid:
      * SPREJETA z id-jem sele po odgovoru racunalnika (naloga 11), sicer razlog; ob zavrnitvi takoj ZASEDENO ali NAPAKA.
      */
-    fun poslji(vnos: String, obIzidu: ((IzidPredaje, String?) -> Unit)? = null, naRacunalnik: String? = null): Boolean {
+    fun poslji(vnos: String, obIzidu: ((IzidPredaje, String?) -> Unit)? = null, naRacunalnik: String? = null, priponke: List<si.safeer.lina.samostojna.Priponka> = emptyList()): Boolean {
         // izid vedno asinhrono (glavna nit), da pride za klicateljevim »Preverjam …«
         if (posiljam || nalogaId != null) { obIzidu?.let { glavna.post { it(IzidPredaje.ZASEDENO, null) } }; return false }
         if (NalogaLine.besedilo(vnos) == null) { obIzidu?.let { glavna.post { it(IzidPredaje.NAPAKA, null) } }; return false }
@@ -529,8 +528,18 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
             val odtisOb = cilj?.odtis
             ciljNaloge = odtisOb
             val pov = cilj?.let { ustvari(it) }
+            // E0f(b): priponke gredo na racunalnik po isti podpisani poti; naloga dobi imena datotek tam
+            val naloziene = if (pov == null) emptyList() else priponke.mapNotNull { p ->
+                val bajti = runCatching { android.util.Base64.decode(p.base64, android.util.Base64.DEFAULT) }.getOrNull() ?: return@mapNotNull null
+                val idNaprave = runCatching { NapravaKljuc.id() }.getOrNull() ?: return@mapNotNull null
+                (si.safeer.lina.podpis.PosiljanjeDatoteke.poslji(pov, idNaprave, p.ime, bajti, podpisi = { z, ime, cas, e ->
+                    NapravaKljuc.podpisiDatoteko(z, ime, cas, e)
+                }) as? si.safeer.lina.podpis.PosiljanjeDatoteke.Izid.Poslano)?.imeNaRacunalniku?.let { p.ime to it }
+            }
+            val vnosZDatotekami = if (naloziene.isEmpty()) vnos
+                else vnos + "\n\nPriponke so na racunalniku v mapi prejete-datoteke:\n" + naloziene.joinToString("\n") { "- ${it.second} (${it.first})" }
             val naloga = runCatching {
-                NapravaKljuc.podpisiNalogo(NalogaLine.nakljucno(32), vnos, System.currentTimeMillis(), NalogaLine.nakljucno(32))
+                NapravaKljuc.podpisiNalogo(NalogaLine.nakljucno(32), vnosZDatotekami, System.currentTimeMillis(), NalogaLine.nakljucno(32))
             }.getOrNull()
             val odg = if (pov == null || naloga == null) OdgovorLine.Nedosegljiva else pov.naloga(AsistentProtokol.teloNaloge(naloga))
             pov?.zapri()
@@ -742,7 +751,7 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
                     } else {
                         zaporednih++
                         val s = NapakaLine.sporocilo(odg)
-                        naGlavni { napaka = s }
+                        napakaPoizvedbe(s, zaporednih)?.let { p -> naGlavni { napaka = p } }
                         if (s == SporociloNapake.NI_NALOGE || s == SporociloNapake.ZAVRNJENO) {
                             naGlavni { if (nalogaId == id) { nalogaId = null; odprta = null }; if (spremljana == id) spremljana = null; cakaOdgovor = false }
                             return@Thread
@@ -905,3 +914,8 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
         val klicePozneje = si.safeer.lina.podpis.KliciPozneje()
     }
 }
+
+/** Pregled 0250: napaka poizvedbe dogodkov, ki jo pokaze zavihek; null = prikaza ne spreminjaj. */
+// Neznan izid branja ni »morda izvedeno«: zanka poskusi znova z novim nizom, zato se pokaze sele po treh zaporednih.
+internal fun napakaPoizvedbe(s: SporociloNapake?, zaporednih: Int): SporociloNapake? =
+    if (s == SporociloNapake.NEZNAN_IZID && zaporednih < 3) null else s

@@ -35,6 +35,7 @@
     <string name="stop_message">El ayudante de audio se ha detenido y la clave local se ha borrado. La clave del teléfono no se ha eliminado. En Ajustes, Opciones de desarrollador, Depuración inalámbrica, olvide el dispositivo vinculado y desactive la depuración inalámbrica.</string>
     <string name="open_wireless">Abrir Depuración inalámbrica</string>
     <string name="close">Cerrar</string>
+    <string name="lina_ne_sprejema">Lina no atiende llamadas ahora (ajustado en Lina), las llamadas suenan para usted</string>
     <string name="lina_answers_pc">Lina contesta a través del ordenador</string>
     <string name="lina_answers_local">Lina contesta en este teléfono</string>
     <string name="lina_silent_no_key">Lina se queda en silencio: añada una clave en Ajustes</string>
@@ -50,6 +51,7 @@
     <string name="battery_manual">Abra Ajustes, luego Aplicaciones, Lina, Batería</string>
     <string name="server_scan">No es necesario: Lina responde por sí sola en el teléfono. Escanea el código QR solo para vincular un servidor OpenLine.</string>
     <string name="server_offline">%1$s no está accesible en este momento.</string>
+    <string name="server_away">Las llamadas a través del ordenador solo funcionan en casa. La conversación con Lina va por Global Link.</string>
     <string name="scan_again">Escanear de nuevo</string>
     <string name="scan_qr">Escanear QR</string>
     <string name="audio_checking">Comprobando…</string>
@@ -296,6 +298,10 @@
     <string name="local_you">Usted</string>
     <string name="local_lina">Lina</string>
     <string name="local_note_saved">Nota guardada: %1$s</string>
+    <string name="local_note_confirm_title">¿Guardar la nota?</string>
+    <string name="local_note_proposed">Nota propuesta: %1$s. Confírmela en el cuadro de diálogo; sin confirmación no se guarda.</string>
+    <string name="local_reminder_confirm_title">¿Poner el recordatorio?</string>
+    <string name="local_reminder_proposed">Recordatorio propuesto: %1$s. Confírmelo en el cuadro de diálogo; sin confirmación no se pone.</string>
     <string name="local_task_proposed">Lina propone una tarea para el ordenador: %1$s\nLa conversación contiene texto de otra persona (quien llama, una app compartida o un documento), así que la tarea se envía solo cuando la confirmes.</string>
     <string name="local_task_sprejeta">El ordenador aceptó la tarea n.º %2$s: %1$s\nEl progreso y el resultado están en la pestaña Ordenador.</string>
     <string name="local_task_nedosegljiv">No pude enviar la tarea porque el ordenador no está accesible (ni en la red de casa ni a través de Global Link). Puedo guardarla y enviarla cuando esté accesible.</string>
@@ -495,6 +501,8 @@
     <string name="tab_chat">Conversación</string>
     <string name="chat_mic">Hablar</string>
     <string name="notes_empty">Aún no hay notas. Lina las escribe cuando se lo pide o cuando atiende una llamada.</string>
+    <string name="chat_new_conversation">Nueva conversación</string>
+    <string name="chat_run_task">Iniciar la tarea</string>
     <string name="chat_chip_today">¿Qué tengo hoy?</string>
     <string name="chat_chip_calls">Resume las últimas llamadas</string>
     <string name="chat_chip_remind">Recuérdame …</string>
@@ -693,8 +701,23 @@
     <string name="chat_mic_transcribing">Transcribiendo…</string>
     <string name="chat_mic_no_speech">No he oído ninguna voz.</string>
     <string name="chat_mic_fail">La transcripción falló. Inténtelo de nuevo o escriba el mensaje.</string>
+    <!-- Neprekinjeno poslusanje (17. 12. 2026) -->
+    <string name="chat_listen_start">Escuchar sin parar</string>
+    <string name="chat_listen_active">Escuchando… (diga «stop listening» para terminar)</string>
+    <string name="chat_listen_speaking">Hablando…</string>
+    <string name="chat_listen_waiting">Espero y luego sigo escuchando…</string>
+    <string name="chat_listen_stop">Dejar de escuchar</string>
+    <string name="chat_listen_started">Le escucho. Diga lo que necesita; para terminar, diga stop listening o toque Dejar de escuchar.</string>
+    <string name="chat_listen_stopped">He dejado de escuchar.</string>
+    <string name="chat_listen_stopped_silence">No he oído ninguna voz tres veces seguidas, así que he dejado de escuchar para ahorrar batería.</string>
+    <string name="chat_listen_queued">Lo enviaré al ordenador en cuanto termine la tarea actual.</string>
+    <string name="chat_listen_unavailable">La escucha continua necesita Gemini o un inicio de sesión de Google (Vertex) como cerebro y la «Reducción de ruido» activada.</string>
     <string name="set_noise_reduction">Reducción de ruido</string>
     <string name="set_noise_reduction_note">Para lugares ruidosos. Llamadas: Lina filtra el ruido de fondo de quien llama. Micrófono de la asistente: Lina graba con la reducción de ruido del teléfono, detecta sola el final de la voz y su proveedor Gemini transcribe la grabación. Desactivado: como antes (reconocimiento de voz del sistema).</string>
+    <string name="set_prewarm">Respuesta más rápida: abrir la sesión del asesor mientras suena</string>
+    <string name="set_prewarm_note">Activado por defecto. La sesión con el asesor en la nube se abre 1 s antes de que Lina tome la llamada, para que hable antes. Desactívalo para que los datos queden en casa hasta la toma real: mientras está activo, los datos van a Google incluso en llamadas que contestas tú o rechazas.</string>
+    <string name="set_local_greeting">Saludo local al contestar</string>
+    <string name="set_local_greeting_note">Activado por defecto. El saludo de Lina se genera en el teléfono mientras suena, y quien llama lo oye al instante. Necesita una voz del sistema en esloveno sin conexión; si no, saluda el asesor en la nube como antes. No se envía nada.</string>
     <!-- Prosojna plast predloge (23. 11. 2026) -->
     <string name="overlay_title">Capa transparente de plantilla</string>
     <string name="overlay_back">Atrás</string>
@@ -824,6 +847,10 @@
     <string name="agents_cancel">Cancelar tarea</string>
     <string name="agents_cancel_msg">¿Cancelar esta tarea?\n\nAgente: %1$s\nCarpeta: %2$s\n\n%3$s</string>
     <string name="agents_cancelled">Tarea cancelada.</string>
+    <string name="agents_stop_all">Detener todo</string>
+    <string name="agents_stop_all_msg">¿Detener a Lina y a los agentes que dirige en el ordenador? Un agente en una ventana de terminal abierta debe detenerse allí. Solo se puede reanudar en el ordenador.</string>
+    <string name="agents_stopped_all">Lina y sus agentes están detenidos. Un agente en una ventana de terminal abierta puede seguir trabajando. Solo se puede reanudar en el ordenador.</string>
+    <string name="agents_stopped_part">Las acciones nuevas están bloqueadas, pero no se ha podido detener todo. Compruébalo en el ordenador.</string>
     <string name="agents_none_ready">Ningún agente del ordenador está listo. En Lina en el ordenador, active un agente y vuelva a comprobarlo.</string>
     <string name="agents_no_folders">Todavía no hay ninguna carpeta permitida. Añada una en Lina en el ordenador (pestaña Ordenador).</string>
     <string name="agents_pick_agent">Agente</string>
@@ -940,7 +967,7 @@
     <string name="app_ctrl_risk_captcha">CAPTCHA</string>
     <string name="app_ctrl_risk_unknown">Acción poco clara</string>
     <string name="app_ctrl_act_tap">Tocar «%1$s»</string>
-    <string name="app_ctrl_act_input">Escribir (%1$d caracteres) en «%2$s»</string>
+    <string name="app_ctrl_act_input">Escribir «%1$s» en «%2$s»</string>
     <string name="app_ctrl_act_open">Abrir %1$s</string>
     <string name="app_ctrl_act_scroll">Desplazar hacia %1$s</string>
     <string name="app_ctrl_dir_up">arriba</string>
@@ -977,4 +1004,11 @@
     <string name="assistant_approval_dialog_note">Una sola confirmación para toda esta tarea en el ordenador.</string>
     <string name="assistant_google_signout_confirm">¿Cerrar sesión en Google? También se cerrará en sus otros dispositivos emparejados.</string>
     <string name="assistant_steer_hint">Corrección o instrucción adicional</string>
+    <string name="app_ctrl_open_confirm">Abrir confirmación</string>
+    <string name="app_ctrl_res_noanswer">No hubo respuesta a la pregunta, así que me detuve.</string>
+    <string name="app_ctrl_res_locked">El teléfono estaba bloqueado, así que la acción no se realizó. Desbloquéalo e inténtalo de nuevo.</string>
+    <string name="app_ctrl_why_unpaired">No puedo leer la pantalla: el shell ADB no está emparejado.</string>
+    <string name="app_ctrl_why_call">No controlo aplicaciones durante una llamada.</string>
+    <string name="app_ctrl_why_nowifi">Controlar aplicaciones requiere Wi-Fi (no datos móviles).</string>
+    <string name="app_ctrl_confirm_screen_title">Confirmar la acción</string>
 </resources>

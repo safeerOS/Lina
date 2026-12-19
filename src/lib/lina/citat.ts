@@ -71,8 +71,10 @@ export function telefonJeVViru(vrednost: string, vir: string): boolean {
   if (cifre.length < 6) return false;
   const brez0 = cifre.replace(/^0+/, "");
   const brez386 = cifre.replace(/^386/, "");
-  const nizi = (vir.match(TELEFONSKI_NIZ) ?? []).map((n) => n.replace(/\D/g, ""));
-  return nizi.some((n) => n.includes(cifre) || (brez0.length >= 6 && n.includes(brez0)) || (brez386.length >= 6 && n.includes(brez386)));
+  // cel niz in vsak del ob »/« (»01 234 56 78 / 041 234 567« sta dve stevilki, »01/234-56-78« ena)
+  const nizi = (vir.match(TELEFONSKI_NIZ) ?? []).flatMap((n) => [n, ...n.split("/")]).map((n) => n.replace(/\D/g, ""));
+  // od konca: odpade lahko samo predpona (0, +386), ne konec stevilke (»412345« ni v »041234567«)
+  return nizi.some((n) => n.endsWith(cifre) || (brez0.length >= 6 && n.endsWith(brez0)) || (brez386.length >= 6 && n.endsWith(brez386)));
 }
 
 export function epostaJeVViru(vrednost: string, vir: string): boolean {

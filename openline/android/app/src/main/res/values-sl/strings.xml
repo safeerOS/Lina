@@ -35,6 +35,7 @@
     <string name="stop_message">Lupina je ustavljena in lokalni ključ je izbrisan. Ključa na telefonu nisem odstranil. V Nastavitve, Možnosti za razvijalce, Brezžično odpravljanje napak odstrani seznanjeno napravo in izklopi brezžično odpravljanje napak.</string>
     <string name="open_wireless">Odpri brezžično odpravljanje napak</string>
     <string name="close">Zapri</string>
+    <string name="lina_ne_sprejema">Lina zdaj ne sprejema klicev (nastavitev v Lini), klici zvonijo vam</string>
     <string name="lina_answers_pc">Lina odgovarja prek računalnika</string>
     <string name="lina_answers_local">Lina odgovarja sama v tem telefonu</string>
     <string name="lina_silent_no_key">Lina se ne oglasi: dodajte ključ v Nastavitvah</string>
@@ -50,6 +51,7 @@
     <string name="battery_manual">Odpri Nastavitve, Aplikacije, Lina, Baterija</string>
     <string name="server_scan">Ni potrebno: Lina odgovarja sama v telefonu. Kodo QR skeniraj samo za parjenje s strežnikom OpenLine.</string>
     <string name="server_offline">%1$s trenutno ni dosegljiv.</string>
+    <string name="server_away">Klici prek računalnika delujejo samo doma. Pogovor z Lino gre prek Global Linka.</string>
     <string name="scan_again">Skeniraj znova</string>
     <string name="scan_qr">Skeniraj QR</string>
     <string name="audio_checking">Preverjam…</string>
@@ -297,6 +299,10 @@
     <string name="local_you">Vi</string>
     <string name="local_lina">Lina</string>
     <string name="local_note_saved">Zapisano: %1$s</string>
+    <string name="local_note_confirm_title">Shranim zapisek?</string>
+    <string name="local_note_proposed">Predlagan zapisek: %1$s. Potrdi ga v oknu; brez potrditve se ne shrani.</string>
+    <string name="local_reminder_confirm_title">Nastavim opomnik?</string>
+    <string name="local_reminder_proposed">Predlagan opomnik: %1$s. Potrdi ga v oknu; brez potrditve se ne nastavi.</string>
     <string name="local_task_proposed">Lina predlaga nalogo za računalnik: %1$s\nPogovor vsebuje besedilo nekoga drugega (klicatelj, deljena aplikacija ali dokument), zato gre naloga šele, ko jo potrdiš.</string>
     <string name="local_task_sprejeta">Računalnik je sprejel nalogo št. %2$s: %1$s\nPotek in izid sta v zavihku Računalnik.</string>
     <string name="local_task_nedosegljiv">Naloge nisem mogla poslati, ker računalnik ni dosegljiv (ne v domačem omrežju ne prek Global Linka). Lahko jo shranim in pošljem, ko bo dosegljiv.</string>
@@ -468,6 +474,8 @@
     <string name="tab_chat">Pogovor</string>
     <string name="chat_mic">Govori</string>
     <string name="notes_empty">Še ni zapiskov. Lina jih zapiše, ko ji kaj naročite ali ko prevzame klic.</string>
+    <string name="chat_new_conversation">Nov pogovor</string>
+    <string name="chat_run_task">Zaženi nalogo</string>
     <string name="chat_chip_today">Kaj imam danes?</string>
     <string name="chat_chip_calls">Povzemi zadnje klice</string>
     <string name="chat_chip_remind">Opomni me …</string>
@@ -712,6 +720,10 @@
     <string name="agents_cancel">Prekliči nalogo</string>
     <string name="agents_cancel_msg">Prekličem to nalogo?\n\nAgent: %1$s\nMapa: %2$s\n\n%3$s</string>
     <string name="agents_cancelled">Naloga je preklicana.</string>
+    <string name="agents_stop_all">Ustavi vse</string>
+    <string name="agents_stop_all_msg">Ustavim Lino in agente, ki jih vodi na računalniku? Agenta v odprtem oknu terminala moraš ustaviti tam. Nadaljevanje je mogoče samo na računalniku.</string>
+    <string name="agents_stopped_all">Lina in njeni agenti so ustavljeni. Agent v odprtem oknu terminala lahko še dela. Nadaljuješ lahko samo na računalniku.</string>
+    <string name="agents_stopped_part">Nova dejanja so zaprta, a vsega ni bilo mogoče ustaviti. Preveri na računalniku.</string>
     <string name="agents_none_ready">Noben agent na računalniku ni pripravljen. V Lini na računalniku vklopi agenta in ga preveri znova.</string>
     <string name="agents_no_folders">Dovoljene mape še ni. Dodaj jo v Lini na računalniku (zavihek Računalnik).</string>
     <string name="agents_pick_agent">Agent</string>
@@ -761,8 +773,23 @@
     <string name="chat_mic_transcribing">Prepisujem …</string>
     <string name="chat_mic_no_speech">Govora nisem slišala.</string>
     <string name="chat_mic_fail">Prepis ni uspel. Poskusite znova ali napišite sporočilo.</string>
+    <!-- Neprekinjeno poslusanje (17. 12. 2026) -->
+    <string name="chat_listen_start">Poslušaj neprekinjeno</string>
+    <string name="chat_listen_active">Poslušam … (za konec recite »nehaj poslušati«)</string>
+    <string name="chat_listen_speaking">Govorim …</string>
+    <string name="chat_listen_waiting">Počakam, nato poslušam naprej …</string>
+    <string name="chat_listen_stop">Nehaj poslušati</string>
+    <string name="chat_listen_started">Poslušam. Povejte, kaj potrebujete; za konec recite nehaj poslušati.</string>
+    <string name="chat_listen_stopped">Nehala sem poslušati.</string>
+    <string name="chat_listen_stopped_silence">Trikrat zapored nisem slišala govora, zato sem nehala poslušati (varčujem baterijo).</string>
+    <string name="chat_listen_queued">To pošljem računalniku, takoj ko konča trenutno nalogo.</string>
+    <string name="chat_listen_unavailable">Neprekinjeno poslušanje deluje z možgani Gemini ali prijavo Google (Vertex) in vklopljenim »Zmanjšanje hrupa«.</string>
     <string name="set_noise_reduction">Zmanjšanje hrupa</string>
     <string name="set_noise_reduction_note">Za hrupne prostore. Klici: Lina filtrira hrup v ozadju klicatelja. Mikrofon asistentke: Lina snema z zmanjšanjem hrupa telefona, sama zazna konec govora, posnetek pa prepiše vaš ponudnik Gemini. Izklopljeno: kot prej (sistemska prepoznava govora).</string>
+    <string name="set_prewarm">Hitrejši odziv: seja s svetovalcem ob zvonjenju</string>
+    <string name="set_prewarm_note">Privzeto vklopljeno. Seja z oblačnim svetovalcem se odpre 1 s pred prevzemom, da Lina prej spregovori. Izklopi, če želiš, da podatki ostanejo doma do dejanskega prevzema: ko je vklopljeno, gredo podatki Googlu tudi za klice, ki jih dvigneš sam ali zavrneš.</string>
+    <string name="set_local_greeting">Lokalni pozdrav ob dvigu</string>
+    <string name="set_local_greeting_note">Privzeto vklopljeno. Pozdrav se med zvonjenjem ustvari na telefonu, da ga klicatelj zasliši takoj. Potrebuje sistemski slovenski glas brez omrežja; brez njega pozdravi svetovalec kot prej. Nič ne gre ven.</string>
     <!-- Prosojna plast predloge (23. 11. 2026) -->
     <string name="overlay_title">Prosojna plast predloge</string>
     <string name="overlay_back">Nazaj</string>
@@ -948,7 +975,7 @@
     <string name="app_ctrl_risk_captcha">CAPTCHA</string>
     <string name="app_ctrl_risk_unknown">Nejasno dejanje</string>
     <string name="app_ctrl_act_tap">Tapni »%1$s«</string>
-    <string name="app_ctrl_act_input">Vpiši (%1$d znakov) v »%2$s«</string>
+    <string name="app_ctrl_act_input">Vpiši »%1$s« v »%2$s«</string>
     <string name="app_ctrl_act_open">Odpri %1$s</string>
     <string name="app_ctrl_act_scroll">Podrsaj %1$s</string>
     <string name="app_ctrl_dir_up">gor</string>
@@ -985,4 +1012,11 @@
     <string name="assistant_approval_dialog_note">Ena potrditev za celotno nalogo na računalniku.</string>
     <string name="assistant_google_signout_confirm">Odjavim Google? Odjavljeni boste tudi na drugih seznanjenih napravah.</string>
     <string name="assistant_steer_hint">Popravek ali dodatno navodilo</string>
+    <string name="app_ctrl_open_confirm">Odpri potrditev</string>
+    <string name="app_ctrl_res_noanswer">Na vprašanje ni bilo odgovora, zato sem ustavila.</string>
+    <string name="app_ctrl_res_locked">Telefon je bil zaklenjen, zato dejanje ni bilo izvedeno. Odkleni ga in poskusi znova.</string>
+    <string name="app_ctrl_why_unpaired">Zaslona ne morem brati: lupina ADB ni seznanjena.</string>
+    <string name="app_ctrl_why_call">Med klicem ne upravljam aplikacij.</string>
+    <string name="app_ctrl_why_nowifi">Za upravljanje aplikacij je potreben Wi-Fi (ne mobilni podatki).</string>
+    <string name="app_ctrl_confirm_screen_title">Potrdite dejanje</string>
 </resources>

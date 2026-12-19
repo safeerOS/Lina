@@ -21,5 +21,7 @@ export function jeLinijaZasedena(input: {
   if (!aktivni || !input.sid) return false;
   if (aktivni.sid === input.sid) return false;
   if (input.aktivniZakljucen) return false;
-  return input.now - aktivni.zadnji < (input.iztekMs ?? ZASEDENOST_IZTEK_MS);
+  // ura, premaknjena nazaj (negativna razlika), ne pomeni zasedenosti
+  const d = input.now - aktivni.zadnji;
+  return d >= 0 && d < (input.iztekMs ?? ZASEDENOST_IZTEK_MS);
 }

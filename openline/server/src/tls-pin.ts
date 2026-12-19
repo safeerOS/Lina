@@ -67,6 +67,7 @@ export function pinnedWsOptions(fingerprint: string): {
       const { createConnection: _ignored, ...rest } = options as tls.ConnectionOptions & {
         createConnection?: unknown;
       };
+      // Pripenjanje po odtisu (docs/VARNOSTNE-ODLOCITVE.md, tocka 1).
       const socket = tls.connect({ ...rest, rejectUnauthorized: false });
       socket.prependListener("secureConnect", () => {
         const got = peerFingerprint(socket.getPeerCertificate());

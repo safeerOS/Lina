@@ -1,3 +1,4 @@
+import { intervalVidno } from "@/components/vidno-interval.ts";
 import { TinyFishKljuc } from "@/components/tinyfish-kljuc.tsx";
 import { GithubDostop } from "@/components/github-dostop.tsx";
 import { NacrtStikalo } from "@/components/nacrt-stikalo.tsx";
@@ -16,6 +17,7 @@ import { oznakaLinije, type TelefonLinije } from "@/lib/lina/oznaka-linije.ts";
 import { casKlica, korakiNastavitve, uraGlave, stanjeKlica, vstavi, type RazdelekLine } from "@/lib/lina/ui-videz.ts";
 import { FOKUS, GUMB, GUMB_OBROBA, GUMB_SIGNAL, IZBIRA, NAMIG, OZNAKA_POLJA, PLOSCA, POLJE, Podrazdelek, Razdelek, StanjeNapaka, StanjePrazno, Znacka } from "@/components/ui-lina.tsx";
 import { SpominLastnika } from "@/components/spomin-lastnika.tsx";
+import { GrafZnanjaKartica } from "@/components/graf-znanja-kartica.tsx";
 import { TemaPreklop } from "@/components/tema-preklop.tsx";
 import { JezikPreklop } from "@/components/jezik-preklop.tsx";
 import { GooglePrijava } from "@/components/google-prijava.tsx";
@@ -57,7 +59,7 @@ import { RAZLOGI_KATALOG, razlogOdsotnosti, type NastavitveOdsotnosti } from "@/
 import { obveznoBesedilo, prazenSeznamBesedilo, razdelekViden, vajaNamigBesedilo, veljavenZavihek, zavihki, type ZavihekId } from "@/lib/lina/osebni-nacin.ts";
 import { nizZaVklop, PREVERJENI_OPERATERJI, type Operater, type VrstaPreusmeritve } from "@/lib/lina/iphone.ts";
 import { Podokna } from "@/components/podokna.tsx";
-import { CiscenjeZvokaStikalo, MotivacijaStikalo, SamodejniZagonStikalo, SamoucenjeStikalo, SpominPogovorovStikalo } from "@/components/lina2/mediji.tsx";
+import { CiscenjeZvokaStikalo, GlasNastavitve, MotivacijaStikalo, SamodejniZagonStikalo, SamoucenjeStikalo, SpominPogovorovStikalo } from "@/components/lina2/mediji.tsx";
 import { StrokeKartica } from "@/components/lina2/stroke-kartica.tsx";
 import { UcenjeLHStikalo } from "@/components/lina2/ucenje-lh-kartica.tsx";
 import { IzbiraMozganovStikalo } from "@/components/lina2/izbira-mozganov.tsx";
@@ -65,6 +67,7 @@ import { ZapomniNastavitve } from "@/components/lina2/zapomni-nastavitve.tsx";
 import { TestniPcKartica } from "@/components/lina2/testni-pc.tsx";
 import { GradnjeStikalo } from "@/components/lina2/racunalnik.tsx";
 import { ObvestilaNastavitve } from "@/components/lina2/obvestila-nastavitve.tsx";
+import { KrajNastavitev } from "@/components/lina2/kraj-nastavitev.tsx";
 import {
   NASTAVITVE,
   ZNANJE,
@@ -173,6 +176,7 @@ export function LinaDesk({
   const [izSeznama, setIzSeznama] = useState(false);
   const [gesloOdprto, setGesloOdprto] = useState(false);
   const [novoGeslo, setNovoGeslo] = useState("");
+  const [novoGesloPonovi, setNovoGesloPonovi] = useState("");
   const [gesloNapaka, setGesloNapaka] = useState("");
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -434,9 +438,15 @@ export function LinaDesk({
           onSubmit={async (event) => {
             event.preventDefault();
             setGesloNapaka("");
+            // Grok D #24: ponovitev gesla kot lina-geslo-nastavi.tsx
+            if (novoGeslo !== novoGesloPonovi) {
+              setGesloNapaka(t2("gesNeujemanje"));
+              return;
+            }
             try {
               await setupOwnerFn({ data: { password: novoGeslo } });
               setNovoGeslo("");
+              setNovoGesloPonovi("");
               setGesloOdprto(false);
               await refresh();
             } catch (cause) {
@@ -456,6 +466,19 @@ export function LinaDesk({
             required={true}
             value={novoGeslo}
             onChange={(event) => setNovoGeslo(event.target.value)}
+            className={POLJE}
+          />
+          <label className={`${OZNAKA_POLJA} mt-4`} htmlFor="novo-geslo-ponovi">
+            {t2("gesPonovi")}
+          </label>
+          <input
+            id="novo-geslo-ponovi"
+            type="password"
+            autoComplete="new-password"
+            minLength={8}
+            required={true}
+            value={novoGesloPonovi}
+            onChange={(event) => setNovoGesloPonovi(event.target.value)}
             className={POLJE}
           />
           {gesloNapaka ? (
@@ -802,7 +825,7 @@ export function LinaDesk({
           <p className="mt-4 text-sm text-[var(--color-moss)]">
             Testiranje telefonskega pogovora in SIP linija sta zdaj urejena v{" "}
             <button type="button" className="underline hover:text-[var(--color-ink)]" onClick={() => setTab("nastavitve")}>
-              Nastavitve
+              {t("linNastavitveVez")}
             </button>.
           </p>
         </section>
@@ -1960,12 +1983,6 @@ export function Knowledge({
             <KopijePrepisov onError={onError} />
           </div>
         ),
-        "zn-spomin": (
-          <div id="zn-spomin" className="grid gap-5 rounded-3xl bg-[var(--color-sheet)] p-4">
-            <h2 className="display text-2xl">{t("znPodSpomin")}</h2>
-            <SpominLastnika onError={onError} />
-          </div>
-        ),
       }}
     />
   );
@@ -2189,14 +2206,15 @@ export function NastavitveVsebina({
               </fieldset>
               <SamodejniZagonStikalo razred={IZBIRA} />
               <CiscenjeZvokaStikalo razred={IZBIRA} />
+              <GlasNastavitve razred={IZBIRA} />
               <SpominPogovorovStikalo razred={IZBIRA} />
-              <IzbiraMozganovStikalo razred={IZBIRA} />
               <SamoucenjeStikalo razred={IZBIRA} />
               <UcenjeLHStikalo razred={IZBIRA} />
               <MotivacijaStikalo razred={IZBIRA} />
               <StrokeKartica razred={IZBIRA} />
               <GradnjeStikalo razred={IZBIRA} />
               <TestniPcKartica razred={IZBIRA} />
+              <KrajNastavitev />
               <ObvestilaNastavitve razred={IZBIRA} />
               {pravila.nacinKlica !== "osebna" ? (
                 <label className={`${IZBIRA} mt-2`}>
@@ -2770,11 +2788,22 @@ export function NastavitveVsebina({
         "nast-github": <GithubDostop id="nast-github" onError={onError} />,
         "nast-agenti": <NacrtStikalo id="nast-agenti" />,
         "nast-o-lini": <OLiniPanel id="nast-o-lini" />,
+        "nast-kaj-vem": (
+          <div id="nast-kaj-vem" className="grid gap-5 rounded-3xl bg-[var(--color-sheet)] p-4">
+            <h2 className="display text-2xl">{t("znPodSpomin")}</h2>
+            <p className="text-sm text-[var(--color-moss)]">{t("kajVemRazlaga")}</p>
+            <SpominLastnika onError={onError} />
+            <GrafZnanjaKartica onError={onError} />
+          </div>
+        ),
         "nast-iphone": <IphoneNavodila />,
         "nast-mozgani": (
           <div className="grid gap-6">
             <Settings brain={mind} busy={busy} onBrain={onBrain} onError={onError} onBusy={onBusy} />
             <ModelAsistentke brain={mind} busy={busy} onBrain={onBrain} onError={onError} onBusy={onBusy} />
+            <section className={`${PLOSCA} p-5 sm:p-6`} data-izbira-mozganov-kartica>
+              <IzbiraMozganovStikalo razred={IZBIRA} />
+            </section>
             <KljuciNaprav busy={busy} onBrain={onBrain} onError={onError} onBusy={onBusy} />
             <SvetovalecIzbira />
             <SvetovalecMozgani />
@@ -3293,6 +3322,9 @@ const RAZLOG_SLOVENSKI: Record<string, Beseda> = {
 };
 
 /** Dodatki (Paperclip, n8n, AFFiNE): privzeto izklopljeni; vklop samo dovoli uporabo, zagon vrata telemetrija (glej pravila.dodatki). */
+/** Lokalni vmesnik zagnanega dodatka (dodatki.server.ts: samo 127.0.0.1). */
+const NASLOV_DODATKA: Partial<Record<string, string>> = { paperclip: "http://127.0.0.1:3100", n8n: "http://127.0.0.1:5678" };
+
 function DodatkiPanel({ pravila, busy, onChange, onSave, onError }: { pravila: Pravila; busy: boolean; onChange: (pravila: Pravila) => void; onSave: () => void; onError: (sporocilo: string) => void }) {
   const dodatki = pravila.dodatki ?? {
     paperclip: false,
@@ -3312,8 +3344,8 @@ function DodatkiPanel({ pravila, busy, onChange, onSave, onError }: { pravila: P
       return stanjeDodatkovFn().then((s) => { if (!konec && moja > uporabljena) { uporabljena = moja; setStanja(s); } }).catch(() => {});
     };
     osvezi();
-    const id = setInterval(osvezi, 5000);
-    return () => { konec = true; clearInterval(id); };
+    const ustavi = intervalVidno(osvezi, 5000); // skrit zavihek ne poizveduje (Grok D I1)
+    return () => { konec = true; ustavi(); };
   }, []);
   const napisStanja = (k: string): string => {
     const s = stanja[k];
@@ -3330,7 +3362,6 @@ function DodatkiPanel({ pravila, busy, onChange, onSave, onError }: { pravila: P
   const vrstice: Array<[keyof NonNullable<Pravila["dodatki"]>, string]> = [
     ["paperclip", t("uiDodatkiPaperclip")],
     ["n8n", t("uiDodatkiN8n")],
-    ["affine", t("uiDodatkiAffine")],
     ["programi", t("uiDodatkiProgrami")],
     ["slovenski", t("uiDodatkiSlovenski")],
   ];
@@ -3358,6 +3389,12 @@ function DodatkiPanel({ pravila, busy, onChange, onSave, onError }: { pravila: P
               {oznaka}
               {napisStanja(kljuc) ? <span className="ml-2 text-xs text-[var(--color-moss)]">({napisStanja(kljuc)})</span> : null}
             </label>
+            {/* revizija dodatkov 17. 12.: zagnan dodatek mora biti uporaben, zato povezava na njegov lokalni vmesnik */}
+            {stanja[kljuc] === "deluje" && NASLOV_DODATKA[kljuc] ? (
+              <a className="ml-8 inline-flex min-h-11 items-center text-sm underline" href={NASLOV_DODATKA[kljuc]} target="_blank" rel="noopener noreferrer">
+                {t("uiDodatekOdpri")} {oznaka.split(" (")[0]}
+              </a>
+            ) : null}
           </li>
         ))}
       </ul>

@@ -4,6 +4,7 @@
  * premaga sedanja pravila (jePremagalPravila); sicer velja izbira-mozganov.ts kot doslej.
  */
 import { najmanjsaMoc, oceniModel } from "./izbira-mozganov.ts";
+import { stejeVAB } from "./izkusnje-analiza.ts";
 import type { BrainProvider } from "./types.ts";
 import type { ZapisIzkusnje } from "./izkusnje-zapis.server.ts";
 
@@ -73,10 +74,10 @@ export const napovedPravil = (v: VhodModela): number => (mocMozganov(v.mozgani) 
 
 /**
  * Nauci na starejsih 80 % (po casu), izmeri na novejsih 20 % (zadrzani) in primerja s pravili. sprejet = dovolj podatkov IN
- * natancnost modela >= pravila + PREDNOST. Okuzene in neznani mozgani izpusceni.
+ * natancnost modela >= pravila + PREDNOST. Okuzene, zunanje ustavljene in neznani mozgani izpusceni.
  */
 export function naucIinPrimerjaj(zapisi: readonly ZapisIzkusnje[], zdaj: number): LokalniModel | null {
-  const d = zapisi.filter((z) => z.okuzeno === 0 && z.mozgani !== "neznano").slice().sort((a, b) => a.cas - b.cas).slice(-NAJVEC_ZA_UCENJE);
+  const d = zapisi.filter((z) => stejeVAB(z) && z.mozgani !== "neznano").slice().sort((a, b) => a.cas - b.cas).slice(-NAJVEC_ZA_UCENJE);
   if (d.length < MIN_UCNIH + MIN_ZADRZANIH) return null;
   const meja = Math.floor(d.length * 0.8);
   const ucni = d.slice(0, meja), zadrzani = d.slice(meja);

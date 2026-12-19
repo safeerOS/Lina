@@ -94,3 +94,85 @@ test("vezava: brez enega samega ključa pogovor in naloga gresta k svetovalcu", 
     await rm(bin, { recursive: true, force: true });
   }
 });
+
+/** Lažni claude kot skripta: vsak zagon doda vrstico v oznako (pot vodje uporablja pravi zagon, ne lažnega). */
+async function pripraviSkripto(odgovor: string) {
+  const dir = await mkdtemp(path.join(tmpdir(), "lina-vodja-s7-"));
+  const bin = await mkdtemp(path.join(tmpdir(), "lina-bin-"));
+  const oznaka = path.join(bin, "zagoni.txt");
+  await writeFile(path.join(bin, "claude"), `#!/bin/sh\necho x >> '${oznaka}'\necho '${odgovor}'\n`, { mode: 0o755 });
+  await writeFile(path.join(dir, "svetovalec-narocnina"), "");
+  await izberiSvetovalce(["claude"], dir);
+  const zagonov = async () => (await readFile(oznaka, "utf8").catch(() => "")).split("\n").filter(Boolean).length;
+  return { dir, bin, zagonov };
+}
+
+test("S7 (0.2.50): vodja ne pošlje prebranih podatkov naloge, ko velja »zasebno samo lokalno«; sam cilj sme", { skip: process.platform !== "linux" }, async () => {
+  const { dir, bin } = await pripraviSkripto("x");
+  try {
+    await writeFile(path.join(dir, "izbira-mozganov.json"), JSON.stringify({ samodejno: true, zasebnoLokalno: true, prvi: {} }));
+    let klicev = 0;
+    const zagon: Zagon = async () => (klicev++, "Končano.");
+    const vodja = (await vodjaSvetovalec(dir, zagon))!;
+    const r = await vodja.zOrodji([{ vloga: "uporabnik", besedilo: "uredi" }, { vloga: "orodje", id: "1", ime: "beri", rezultat: "zasebna vsebina datoteke" }], orodja, {});
+    assert.equal(klicev, 0, "izid orodja ni šel svetovalcu (oblak)");
+    assert.ok(!r.ok && /Zasebno pravilo je vklopljeno/.test(r.sporocilo), JSON.stringify(r));
+    // vmesno poročilo ni prebran podatek (kot v orkestratorju); sam cilj gre lahko
+    assert.ok((await vodja.zOrodji([{ vloga: "uporabnik", besedilo: "uredi" }, { vloga: "orodje", id: "2", ime: "porocaj_vmesno", rezultat: "ok" }], orodja, {})).ok);
+    assert.equal(klicev, 1);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+    await rm(bin, { recursive: true, force: true });
+  }
+});
+
+test("lastnikova napaka 19. 12., stikalo izklopljeno: Vertex potekel, brez lokalnega modela odgovori svetovalec (vodja)", { skip: process.platform !== "linux" }, async () => {
+  const { dir, bin, zagonov } = await pripraviSkripto("Pozdrav od svetovalca");
+  const [pot, data] = [process.env.PATH, process.env.LINA_DATA];
+  process.env.PATH = bin;
+  process.env.LINA_DATA = dir;
+  try {
+    const zeton = await setupOwner("geslo-test-1234", dir);
+    const { saveBrain } = await import("./keys.server.ts");
+    await saveBrain({ provider: "vertex", model: "gemini-3-flash-preview", project: "izmisljen-projekt" }, zeton, dir);
+    const { asistentPogovor } = await import("./asistent-pogovor.server.ts");
+    const p = await asistentPogovor("Kaj meniš o dežju?", zeton, dir);
+    assert.ok(p.ok, p.sporocilo);
+    assert.equal(p.zgodovina.at(-1)?.besedilo, "Pozdrav od svetovalca");
+    assert.equal(await zagonov(), 1);
+  } finally {
+    process.env.PATH = pot;
+    if (data === undefined) delete process.env.LINA_DATA;
+    else process.env.LINA_DATA = data;
+    await rm(dir, { recursive: true, force: true });
+    await rm(bin, { recursive: true, force: true });
+  }
+});
+
+test("S7 (0.2.50) v pogovoru: lasten strežnik je shranjen (ne za pogovor), zasebni podatek v oknu -> svetovalci ne dobijo pogovora, ne kot vodja ne kot možgani", { skip: process.platform !== "linux" }, async () => {
+  const { dir, bin, zagonov } = await pripraviSkripto("odgovor svetovalca");
+  const [pot, data] = [process.env.PATH, process.env.LINA_DATA];
+  process.env.PATH = bin;
+  process.env.LINA_DATA = dir;
+  try {
+    const zeton = await setupOwner("geslo-test-1234", dir);
+    const { shraniLastniStreznik } = await import("./keys.server.ts");
+    // vrata 9 (discard): lokalni klic hitro odpove, v oblak ne gre nič
+    await shraniLastniStreznik({ naslov: "http://127.0.0.1:9/v1", model: "qwen3-lokalni", key: "lokalni-izmisljen-kljuc-0001" }, zeton, dir);
+    await writeFile(path.join(dir, "izbira-mozganov.json"), JSON.stringify({ samodejno: true, zasebnoLokalno: true, prvi: {} }));
+    const { asistentPogovor, dodajSporociloLine } = await import("./asistent-pogovor.server.ts");
+    await dodajSporociloLine(dir, "POSTA-ZASEBNO-888", { izVirov: true });
+    const p = await asistentPogovor("Kaj je glavno mesto Francije?", zeton, dir);
+    assert.equal(await zagonov(), 0, `vodja ni dobil zasebnega pogovora (${p.sporocilo})`);
+    const sv = await import("./svetovalec-mozgani.server.ts");
+    await sv.svetovalecMozganiLastnik(zeton, { vklop: true }, dir);
+    const q = await asistentPogovor("Kaj je glavno mesto Italije?", zeton, dir);
+    assert.equal(await zagonov(), 0, `svetovalci-možgani niso dobili zasebnega pogovora (${q.sporocilo})`);
+  } finally {
+    process.env.PATH = pot;
+    if (data === undefined) delete process.env.LINA_DATA;
+    else process.env.LINA_DATA = data;
+    await rm(dir, { recursive: true, force: true });
+    await rm(bin, { recursive: true, force: true });
+  }
+});

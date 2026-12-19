@@ -26,6 +26,8 @@ export type IzidOrodja =
 
 export type KontekstOrodja = {
   nalogaId: string;
+  /** ECC #6: id klica modela, da se predogled potrditve veze na ta klic (ne na sosednji klic z istimi argumenti). */
+  klicId?: string;
   signal: AbortSignal;
   /** Naloga 40: lastnik je potrdil TA klic (en »da« = en klic); orodje to izve samo iz konteksta, nikoli iz argumentov modela. */
   potrjeno?: boolean;
@@ -69,6 +71,19 @@ export type OrodjeOrkestratorja = {
   rokMs?: number;
   /** NALOGA-76: orodje Linino zavezo preveri samo (Kernel z razclenjenim ukazom in svojo razvrstitvijo); orkestrator tu preveri samo »Ustavi vse«. */
   zavezaVOrodju?: boolean;
+  /**
+   * 0.2.44 (V1): enojna potrditev naloge (in Turbo) po privzetku NE preskoci vprasanja po argumentih (potrditevZa === true) in ne vprasanja
+   * po nezaupanem izidu. Samo orodje, ki je to odlocitev sprejelo izrecno (Orca: pisanje v terminal vprasa enkrat na nalogo, nevarno zavrne
+   * zaveza), jo preskoci po lastnikovem prvem »da«.
+   */
+  enojnaPoDa?: boolean;
+  /**
+   * Slepi pregled 0.2.44: za orodje z enojnaPoDa kljuc klica (npr. besedilo, ki gre v terminal). Po lastnikovem »da« za klic s tem kljucem
+   * se isti klic v nalogi ponovi brez vprasanja; klic z drugim kljucem (npr. podtaknjen ukaz) vpraša znova. null = brez omejitve (branje).
+   */
+  kljucEnojne?: (argumenti: Record<string, unknown>) => string | null;
+  /** 0.2.44 (V4): dodatno vrstico za lastnikovo potrditev iz stanja sveta (npr. element na zaslonu pod koordinatama dotika); napaka = brez vrstice. */
+  predogledZa?: (argumenti: Record<string, unknown>, k: { nalogaId: string; klicId?: string }) => Promise<string | null>;
   /** NALOGA-92: klic prepise obstojeco datoteko (cela vsebina ali zamenjava stara -> nova) - gre skozi vrata prepisa (vprasanje ob skrajsanju, zavrnitev iz odrezanega branja). */
   prepisCele?: (argumenti: Record<string, unknown>) => { pot: unknown; vsebina?: unknown; stara?: unknown; nova?: unknown } | null;
   izvedi: (argumenti: Record<string, unknown>, k: KontekstOrodja) => Promise<IzidOrodja>;
@@ -357,7 +372,39 @@ export function skrciZgodovino(sporocila: ReadonlyArray<SporociloOrodja>, meja =
     izhod[i] = { ...s, rezultat: "[star izid izpuscen zaradi dolzine]" };
     skupaj -= pred - dolzina(izhod[i]!);
   }
+  // D5: ce je se predolgo, se krajsajo tudi argumenti starih klicev (npr. 200 kB zapisi_datoteko) in stari odlozeni izidi (vloga uporabnik)
+  // - nikoli prvo sporocilo (cilj) in nikoli zadnjih 6 (tekoci kontekst)
+  const KRAJSE = 400;
+  const skrajsaj = (v: unknown): unknown => (typeof v === "string" && v.length > KRAJSE ? `${v.slice(0, KRAJSE)}[skrajsano zaradi dolzine]` : v);
+  for (let i = 1; i < izhod.length - 6 && skupaj > meja; i++) {
+    const s = izhod[i]!;
+    const pred = dolzina(s);
+    if (s.vloga === "asistent" && s.klici?.length) {
+      izhod[i] = { ...s, klici: s.klici.map((k) => ({ ...k, argumenti: Object.fromEntries(Object.entries(k.argumenti ?? {}).map(([ime, v]) => [ime, skrajsaj(v)])) })) } as SporociloOrodja;
+    } else if (s.vloga === "uporabnik" && s.besedilo.length > KRAJSE) {
+      izhod[i] = { ...s, besedilo: `${s.besedilo.slice(0, KRAJSE)}[skrajsano zaradi dolzine]` };
+    } else continue;
+    skupaj -= pred - dolzina(izhod[i]!);
+  }
   return izhod;
+}
+
+/** D5 stanje: meja velikosti zgodovine na disku (naloga brez stropa lahko tece 10 000 krogov). */
+export const NAJVEC_ZNAKOV_STANJA = 4 * NAJVEC_ZNAKOV_ZGODOVINE;
+export const NAJVEC_IZIDOV_ORODIJ = 1_000;
+/**
+ * D5: stisne stanje pred zapisom. Sporocila se ne brisejo, samo vsebina starih se skrajsa (oznake ime/zaupno/napaka/brezPodatkov ostanejo,
+ * ker varovala zasebnosti in zaupanja berejo celo zgodovino); delovalo/ni sta samo statistika ucenja (zadnjih NAJVEC_IZIDOV_ORODIJ).
+ */
+export function stisniStanjeNaloge(s: { sporocila: SporociloOrodja[]; delovalo: string[]; ni: string[] }): void {
+  const prej = s.sporocila;
+  // odgovor na vprasaj_lastnika se nikoli ne skrajsa: varovalo zaupanja (nezaupanoPoLastniku) bere njegovo predpono
+  // (<<<PODATEK = z naprave, nezaupan; ODGOVOR_LASTNIKA = lastnik) - brez nje bi stisnjen odgovor z naprave postal zaupan
+  const novo = skrciZgodovino(prej, NAJVEC_ZNAKOV_STANJA).map((x, i) => (prej[i]!.vloga === "orodje" && (prej[i] as { ime: string }).ime === "vprasaj_lastnika" ? prej[i]! : x));
+  // na mestu: kdor drzi kazalec na s.sporocila cez zapis, vidi isto polje; pod mejo se nic ne spremeni
+  novo.forEach((x, i) => { if (JSON.stringify(x) !== JSON.stringify(prej[i])) prej[i] = x; });
+  if (s.delovalo.length > NAJVEC_IZIDOV_ORODIJ) s.delovalo = s.delovalo.slice(-NAJVEC_IZIDOV_ORODIJ);
+  if (s.ni.length > NAJVEC_IZIDOV_ORODIJ) s.ni = s.ni.slice(-NAJVEC_IZIDOV_ORODIJ);
 }
 
 /** Lasten id klica: enolicen v nalogi (ponudnikov id se lahko ponovi); isti id gre v klic in v izid. */
@@ -477,6 +524,56 @@ export function oznaciNepreverjeneIzide(odgovor: string, izpisi: readonly string
     // krog 2 S1: glagol brez vrednosti (»vrne:« in vrednost v naslednji vrstici, »vrne []«) ni preverljiv
     return xs.length && xs.every(vIzpisu) ? st : `${st} ${OZNAKA_NEPREVERJENO}`;
   }).join(" ")).join("\n");
+}
+
+// --- vitka orodja (ideja: aartiq/servicenow-mcp »lean mode«, ELv2, samo ideja; koda lastna) ------------------------------------
+
+/** Orodje, s katerim model poisce in nalozi definicije orodij zunaj jedra (vitki nacin). */
+export const IME_ISKANJA_ORODIJ = "poisci_orodja";
+
+/**
+ * Jedro vitkega nacina: definicije, ki gredo modelu ob vsakem klicu (ostala orodja model nalozi s poisci_orodja). Izbira: vgrajeno
+ * porocanje in vprasanje lastniku (orkestrator sam odpira klice vprasaj_lastnika), svetovalec (filter po izbiri lastnika ostane),
+ * iskanje orodij ter najpogostejsa orodja branja, iskanja, urejanja kode in preizkusov iz NAVODILO_ORKESTRATORJA.
+ */
+export const JEDRO_ORODIJ: ReadonlyArray<string> = [
+  "porocaj_vmesno", "vprasaj_lastnika", "vprasaj_svetovalca", IME_ISKANJA_ORODIJ,
+  "seznam_mape", "preberi_datoteko", "preberi_dokument", "poisci_v_znanju", "isci_splet", "preberi_stran",
+  "isci_v_kodi", "zapisi_datoteko", "uredi_kodo", "zazeni_preizkuse", "stanje_razvoja", "kernel_ukaz",
+  // skrajsan izpis orodja napoti na isci_v_izpisu: brez njega v jedru bi vsak tak korak stal en krog vec
+  "isci_v_izpisu",
+];
+
+export const NAVODILO_VITKIH_ORODIJ =
+  " Vitki nacin: ob vsakem koraku vidis samo jedro orodij. Ce orodja za korak ni med danimi (npr. gradnja APK, naprava, okno racunalnika, " +
+  `Slack, commit, potisk), ga najprej poisci z ${IME_ISKANJA_ORODIJ} (kljucne besede); najdena orodja so na voljo od naslednjega koraka.`;
+
+const zlozi = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+const besede = (s: string) => zlozi(s).split(/[^a-z0-9]+/).filter(Boolean);
+
+/**
+ * Vitki nacin: orodja, ki ustrezajo poizvedbi (brez sumnikov in velikih crk). Tocke: celo ime 100, beseda imena 3, beseda opisa 1;
+ * beseda poizvedbe se primerja s korenom (brez zadnjih dveh crk pri daljsih besedah: »datoteke« najde »datoteko«).
+ * shortcut: preprosto ujemanje predpon brez slovarja; ce model pogosto ne najde orodja, dodaj sopomenke v opise orodij.
+ */
+export function poisciOrodja(definicije: ReadonlyArray<DefinicijaOrodja>, poizvedba: string, najvec = 5): DefinicijaOrodja[] {
+  const q = zlozi(poizvedba).trim();
+  const koreni = [...new Set(besede(poizvedba).filter((b) => b.length >= 3).map((b) => (b.length > 4 ? b.slice(0, -2) : b)))];
+  const tocke = definicije.map((d, i) => {
+    const ime = d.ime.toLowerCase();
+    if (ime === q || ime === q.replace(/\s+/g, "_")) return { d, i, t: 100 };
+    const deliImena = ime.split(/[_-]+/);
+    const opis = besede(d.opis);
+    let t = 0;
+    for (const k of koreni) {
+      if (deliImena.some((x) => x.startsWith(k))) t += 3;
+      else if (opis.some((x) => x.startsWith(k))) t += 1;
+    }
+    return { d, i, t };
+  });
+  // celo ime: samo to orodje (brez sosedov)
+  if (tocke.some((x) => x.t === 100)) return tocke.filter((x) => x.t === 100).map((x) => x.d);
+  return tocke.filter((x) => x.t > 0).sort((a, b) => b.t - a.t || a.i - b.i).slice(0, Math.max(1, najvec)).map((x) => x.d);
 }
 
 export const NAVODILO_ORKESTRATORJA =

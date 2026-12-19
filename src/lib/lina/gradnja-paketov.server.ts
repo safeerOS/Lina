@@ -164,6 +164,15 @@ export async function zgradiDebPaket(moznosti: MoznostiDebGradnje): Promise<Izid
       await chmod(atspiDst, 0o644);
     }
 
+    // Lina MCP (scripts/gradi-lina-mcp.mjs ob npm run build); brez svezega svezenja ne sme ostati star iz osnovnega paketa
+    const mcpSrc = path.join(koren, "dist/lina-mcp.mjs");
+    const mcpDst = path.join(tmpRoot, "opt/Lina/resources/lina/lina-mcp.mjs");
+    await rm(mcpDst, { force: true });
+    if ((await stat(mcpSrc).catch(() => null))?.isFile()) {
+      await copyFile(mcpSrc, mcpDst);
+      await chmod(mcpDst, 0o644);
+    }
+
     const controlPot = path.join(tmpRoot, "DEBIAN/control");
     let controlContent = await readFile(controlPot, "utf8");
 

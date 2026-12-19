@@ -38,6 +38,8 @@ async function postavi(o: { stikalo: boolean; glas: boolean; svetovalec: boolean
   const dir = await mkdtemp(path.join(KOREN, "d-"));
   process.env.LINA_DATA = dir;
   const token = await setupOwner("geslo-test-1234", dir);
+  // 0.2.44 S1(a): vrstica tajnice je samo, ce racunalnik streze klicem (tu glas telefona)
+  writeFileSync(path.join(dir, "glas-telefon.json"), JSON.stringify({ vklop: true }));
   await saveBrain({ provider: "gemini", model: "gemini-3.8-flash", key: "AIzaIzmisljenKljucGemini0105xxxxxxxxxx" }, token, dir);
   for (const m of await verigaKlica(dir)) if (!jeIzlocen(m)) izloci(m, "kljuc");
   const glas = path.join(dir, "glas");

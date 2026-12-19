@@ -64,6 +64,7 @@ class GeminiOdjemalec(
         val glave = mapOf("x-goog-api-key" to kljuc.izpostavi())
         val r = posljiZPonovitvami(prenos, url, glave, gradiTelo(zgodovina, sistemsko), spanje, ::razberiOdgovor)
         // naloga 73 (= racunalnik 69): blokiran ali neveljaven kljuc dobi jasno besedilo z enim korakom (aplikacija), ne surovega opisa Googla
-        return if (r is Rezultat.Napaka) napakaKljuca(r.koda, r.sporocilo)?.let { Rezultat.Napaka(r.koda, it) } ?: r else r
+        return if (r is Rezultat.Napaka) napakaKljuca(r.koda, r.sporocilo)?.let { Rezultat.Napaka(r.koda, it) }
+            ?: Rezultat.Napaka(r.koda, r.sporocilo.replace(kljuc.izpostavi(), "••••")) else r // E-#7: kljuc nikoli v sporocilo
     }
 }

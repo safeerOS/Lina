@@ -10,9 +10,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { setupOwner } from "./auth.server.ts";
-import { shraniLastniStreznik } from "./keys.server.ts";
+import { saveBrain, shraniLastniStreznik } from "./keys.server.ts";
 import { VNAPREJ, VNAPREJ_VECER, izberiVnaprej, type Navodilo } from "./motivacija.ts";
-import { DATOTEKA_MOTIVACIJE, dnevnaMotivacija, nastaviMotivacijo, preberiMotivacijo } from "./motivacija.server.ts";
+import { DATOTEKA_MOTIVACIJE, dnevnaMotivacija, nastaviMotivacijo, preberiMotivacijo, privzetiGenerator } from "./motivacija.server.ts";
 
 process.env.LINA_LLM = "0";
 const KOREN = mkdtempSync(path.join(tmpdir(), "lina-motivacija-"));
@@ -455,5 +455,20 @@ describe("dnevna motivacija: privzeti generator (lasten streznik, brez omrezja)"
     const p = await dnevnaMotivacija(token, dir, { zdaj: JUTRO, pas: LJ });
     assert.equal(p.jutro?.vir, "vnaprej");
     assert.ok(klicovFetch <= 1);
+  });
+});
+
+describe("S7: dnevna motivacija ob zasebnem pravilu", () => {
+  it("oblacni model ne dobi navodila (lahko nosi lastnikove zapiske): null, 0 zahtevkov", async () => {
+    const { dir, token } = await nova();
+    await saveBrain({ provider: "gemini", model: "gemini-3-pro", key: "AIzaIzmisljenKljucGeminiS7mot" }, token, dir);
+    writeFileSync(path.join(dir, "izbira-mozganov.json"), JSON.stringify({ samodejno: true, zasebnoLokalno: true, prvi: {} }));
+    let zahtevkov = 0;
+    globalThis.fetch = (async () => {
+      zahtevkov++;
+      return Response.json({ candidates: [{ content: { parts: [{ text: "Misel." }] }, finishReason: "STOP" }] });
+    }) as typeof fetch;
+    assert.equal(await privzetiGenerator({ system: "s", text: "Zapiski: zasebno" }, dir), null);
+    assert.equal(zahtevkov, 0);
   });
 });

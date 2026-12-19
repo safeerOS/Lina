@@ -1,4 +1,5 @@
 import { createServer as createHttpServer, type Server as HttpServer } from "node:http";
+import { LinaGlas, sporociloGlasu } from "./lina-glas.js";
 import { createServer as createHttpsServer } from "node:https";
 import type { AddressInfo } from "node:net";
 import { AgentManager } from "./agent/agent-manager.js";
@@ -62,6 +63,8 @@ export interface GatewayServer {
   media: MediaRelay;
   agents: AgentManager;
   streams: StreamManager;
+  /** Glas Line (lina-glas.ts): nastavi ga index.ts iz stdin. */
+  linaGlas: LinaGlas;
 }
 
 export function createGatewayServer(options: GatewayServerOptions): GatewayServer {
@@ -78,7 +81,7 @@ export function createGatewayServer(options: GatewayServerOptions): GatewayServe
   const auth = new AuthService(db, options.apiKey);
   const state = new StateStore(db);
   const dispatcher =
-    options.webhookDispatcher ?? new HttpWebhookDispatcher(options.webhookSecret ?? options.apiKey);
+    options.webhookDispatcher ?? new HttpWebhookDispatcher(options.webhookSecret || options.apiKey);
   const events = new DeviceEventService(state, dispatcher, () => config.get("webhookUrl"), db);
   const deviceHub = new DeviceWebSocketHub(state, (deviceId, event) => events.ingest(deviceId, event));
   const media = new MediaRelay(state, auth);
@@ -89,6 +92,7 @@ export function createGatewayServer(options: GatewayServerOptions): GatewayServe
     const address = httpServer!.address() as AddressInfo;
     return ownMediaUrl(address.port, callId, Boolean(options.tls));
   };
+  const linaGlas = new LinaGlas((glas) => deviceHub.obvestiVse(() => sporociloGlasu(glas)));
   const streams = new StreamManager({
     state,
     deviceChannel: deviceHub,
@@ -98,6 +102,7 @@ export function createGatewayServer(options: GatewayServerOptions): GatewayServe
     allowlist,
     allowlistMode,
     linaStreamToken: options.linaStreamToken,
+    linaGlas: () => linaGlas.vrednost(),
     linaOrigin: options.linaOrigin,
     linaCertSha256: options.linaCertSha256,
     mediaCaPem: options.tls?.cert,
@@ -179,5 +184,5 @@ export function createGatewayServer(options: GatewayServerOptions): GatewayServe
       });
     });
   }
-  return { httpServer, listen, db, state, config, auth, deviceHub, events, media, agents, streams };
+  return { httpServer, listen, db, state, config, auth, deviceHub, events, media, agents, streams, linaGlas };
 }

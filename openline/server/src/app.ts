@@ -29,6 +29,7 @@ import type { AgentManager } from "./agent/agent-manager.js";
 import type { StreamManager } from "./stream/stream-manager.js";
 import { MEDIA_FORMAT } from "./media-relay.js";
 import { PairingService, pairUri } from "./pairing.js";
+import { isEmergencyNumber } from "./allowlist.js";
 import { clientId, type TrustedProxyHeader } from "./login-throttle.js";
 import type { StateStore } from "./state.js";
 
@@ -133,7 +134,12 @@ export function createApp(deps: AppDependencies) {
   app.post("/v1/auth/setup", (request, response) => {
     const parsed = setupSchema.safeParse(request.body);
     if (!parsed.success) return validationError(response, parsed.error.issues);
-    const result = deps.auth.setup(parsed.data, deps.auth.isLocalRequest(request));
+    const result = deps.auth.setup(
+      parsed.data,
+      deps.auth.isLocalRequest(request),
+      clientId(request, deps.trustedProxyHeader),
+    );
+    if (result === "throttled") return response.status(429).json(errorBody("TOO_MANY_ATTEMPTS", "too many attempts, try again later"));
     if (result === "already_set") return response.status(409).json(errorBody("ALREADY_SET", "an account already exists, sign in"));
     if (result === "invalid_key") {
       return response.status(401).json(errorBody("INVALID_SETUP_KEY", "setup key does not match HTTP_GATEWAY_API_KEY"));
@@ -171,7 +177,15 @@ export function createApp(deps: AppDependencies) {
     const token = deps.auth.sessionToken(request);
     const user = deps.auth.sessionUser(token);
     if (!user) return response.status(403).json(errorBody("SESSION_REQUIRED", "sign in to the console to change a password"));
-    if (!deps.auth.changePassword(user.id, parsed.data.current, parsed.data.password, token)) {
+    const changed = deps.auth.changePassword(
+      user.id,
+      parsed.data.current,
+      parsed.data.password,
+      token,
+      clientId(request, deps.trustedProxyHeader),
+    );
+    if (changed === "throttled") return response.status(429).json(errorBody("TOO_MANY_ATTEMPTS", "too many attempts, try again later"));
+    if (changed !== "ok") {
       return response.status(401).json(errorBody("INVALID_PASSWORD", "current password is wrong"));
     }
     // Stari piskotki znane naprave z geslom ne veljajo vec; ta brskalnik obdrzi izjemo (NALOGA-98d, T8).
@@ -316,6 +330,10 @@ export function createApp(deps: AppDependencies) {
     const parsed = createCallSchema.safeParse(request.body);
     if (!parsed.success) return validationError(response, parsed.error.issues);
 
+    // Klic v sili ne gre skozi prehod: samodejni klic na 112 ni dovoljen (I1).
+    if (isEmergencyNumber(parsed.data.to)) {
+      return response.status(409).json(errorBody("EMERGENCY_NUMBER", "emergency numbers cannot be dialed through the gateway"));
+    }
     const device = deps.state.getDevice(parsed.data.deviceId);
     if (!device) return response.status(404).json(errorBody("NOT_FOUND", "device not found"));
     if (!deps.deviceChannel.isConnected(device.id)) {
@@ -416,7 +434,9 @@ export function createApp(deps: AppDependencies) {
   });
 
   app.get("/v1/agent/messages", (request, response) => {
-    const limit = Number(request.query.limit) || undefined;
+    // SQLite LIMIT -1 pomeni brez meje, zato 1..200 kot pri dostavah webhookov.
+    const asked = Math.trunc(Number(request.query.limit));
+    const limit = asked ? Math.min(Math.max(asked, 1), 200) : undefined;
     response.json({ messages: deps.agents?.listMessages(limit) ?? [] });
   });
 

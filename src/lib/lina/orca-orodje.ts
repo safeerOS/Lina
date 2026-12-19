@@ -3,6 +3,7 @@
  * Tu so samo ciste funkcije (oblika klica, razrez ukaza); izvedba in pravila so v lina-kernel.server.ts (orodje »orca«).
  * Lastnik 8. 12. 2026: »lina naj zna uporabljati tudi orca«. Komentarji brez sumnikov.
  */
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 
 export const DEJANJA_ORCE = ["seznam", "preberi", "poslji", "odpri"] as const;
@@ -167,4 +168,14 @@ export function vrsticeSeznama(stdout: string): string[] | null {
   return (t as Array<Record<string, unknown> | null>)
     .filter((x) => typeof x?.handle === "string" && ROCAJ.test(x.handle))
     .map((x) => [x!.handle as string, cisto(x!.title, 60) || "-", x!.connected === true ? "povezan" : "ni povezan", cisto(x!.agentIdentity, 30) || "-", cisto(x!.worktreePath, 200) || "-"].join("  "));
+}
+
+/** ECC pregled 0.2.44: kljuc enojne potrditve vsebuje samo polja, ki jih argvOrce res porabi (JSON, da locilo ne trci). */
+export function kljucEnojneOrce(a: Record<string, unknown>): string | null {
+  // ECC 0.2.45 R8: kratko besedilo (do 15 znakov: »y«, »ja«, »continue«, »tak«, Enter, tudi kratek ukaz) je lahko odgovor na vprasanje,
+  // ki ga terminal ravno kaze - vsakic ga vidi lastnik. Merilo je dolzina brez presledkov ter nevidnih in krmilnih znakov, ne seznam besed (pregled: bel seznam ne zajame vseh jezikov).
+  if (a.dejanje === "poslji" && [...String(a.besedilo ?? "").replace(/[\s\p{Cc}\p{Cf}]/gu, "")].length <= 15) return JSON.stringify(["poslji-kratko", randomUUID()]);
+  if (a.dejanje === "poslji") return JSON.stringify(["poslji", a.terminal ?? "", a.besedilo ?? ""]);
+  if (a.dejanje === "odpri") return JSON.stringify(["odpri", a.mapa ?? "", a.ukaz ?? ""]);
+  return null;
 }

@@ -91,7 +91,7 @@ describe("orkestrator-orodja: isci_v_kodi, zazeni_preizkuse in mozgani programir
     }
   });
 
-  it("mozgani za programiranje: podprti so tocno Gemini/Vertex, OpenRouter, OmniRoute, NVIDIA, OpenAI in Grok (Claude ne)", async () => {
+  it("mozgani za programiranje: podprti so tocno Gemini/Vertex, OpenRouter, OmniRoute, NVIDIA, OpenAI, Grok in lasten streznik (Claude ne; S7 c, 14. 12. 2026)", async () => {
     assert.ok(DOVOLJENI_MOZGANI_PROGRAMIRANJA.has("gemini"));
     assert.ok(DOVOLJENI_MOZGANI_PROGRAMIRANJA.has("vertex"));
     assert.ok(DOVOLJENI_MOZGANI_PROGRAMIRANJA.has("openrouter"));
@@ -99,7 +99,8 @@ describe("orkestrator-orodja: isci_v_kodi, zazeni_preizkuse in mozgani programir
     assert.ok(DOVOLJENI_MOZGANI_PROGRAMIRANJA.has("nvidia"));
     assert.ok(DOVOLJENI_MOZGANI_PROGRAMIRANJA.has("openai"));
     assert.ok(DOVOLJENI_MOZGANI_PROGRAMIRANJA.has("grok"));
-    assert.equal(DOVOLJENI_MOZGANI_PROGRAMIRANJA.size, 7);
+    assert.ok(DOVOLJENI_MOZGANI_PROGRAMIRANJA.has("custom"));
+    assert.equal(DOVOLJENI_MOZGANI_PROGRAMIRANJA.size, 8);
     assert.equal(DOVOLJENI_MOZGANI_PROGRAMIRANJA.has("claude"), false);
 
     const tmpDir = await mkdtemp(path.join(os.tmpdir(), "lina-brain-test-"));

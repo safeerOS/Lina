@@ -12,33 +12,30 @@ import java.io.File
  * Strogo samo za asistentko (nikoli dostopno tajnici / klicem).
  */
 class UcniGrafShramba(private val c: Context) : UcniGrafVir {
-    private val zaklep = Any()
+    /** Skupen vsem primerkom: vsi pisejo isto datoteko. */
+    private companion object { val zaklep = Any() }
     private val datoteka: File get() = File(c.filesDir, "graf_znanja.json")
 
-    override fun trditve(): List<TrditevZnanja> = synchronized(zaklep) {
-        val f = datoteka
-        if (!f.isFile) return emptyList()
-        runCatching { UcniGraf.izJson(f.readText(Charsets.UTF_8)) }.getOrDefault(emptyList())
+    private val shramba by lazy { ZasebniZapisi.datoteka(c, "graf_znanja.json") }
+
+    override fun trditve(): List<TrditevZnanja> = synchronized(zaklep) { runCatching { preberi() }.getOrDefault(emptyList()) }
+
+    /** Izjema = datoteke ta hip ni mogoce prebrati (ni prazen graf). */
+    private fun preberi(): List<TrditevZnanja> {
+        val json = shramba.preberi() ?: return emptyList()
+        return runCatching { UcniGraf.izJson(json) }.getOrDefault(emptyList())
     }
 
     override fun zapisi(predlogi: List<PredlogZnanja>) {
         if (predlogi.isEmpty()) return
         synchronized(zaklep) {
-            val trenutne = trditve()
-            // pokvarjen ali neberljiv graf: pred prepisom shrani varnostno kopijo
-            if (trenutne.isEmpty() && datoteka.isFile && datoteka.length() > 0L) {
-                if (runCatching { datoteka.copyTo(File(c.filesDir, "graf_znanja.pokvarjen.${System.currentTimeMillis()}.json"), overwrite = true) }.isFailure) return
-            }
-            val nove = UcniGraf.posodobi(trenutne, predlogi, System.currentTimeMillis())
-            val zacasna = File(c.filesDir, "graf_znanja.${System.nanoTime()}.tmp")
             runCatching {
-                zacasna.writeText(UcniGraf.vJson(nove), Charsets.UTF_8)
-                if (!zacasna.renameTo(datoteka)) {
-                    datoteka.writeText(UcniGraf.vJson(nove), Charsets.UTF_8)
-                    zacasna.delete()
+                val trenutne = preberi()
+                // pokvarjen graf: pred prepisom shrani varnostno kopijo
+                if (trenutne.isEmpty() && datoteka.isFile && datoteka.length() > 0L) {
+                    datoteka.copyTo(File(c.filesDir, "graf_znanja.pokvarjen.${System.currentTimeMillis()}.json"), overwrite = true)
                 }
-            }.onFailure {
-                runCatching { zacasna.delete() }
+                shramba.shrani(UcniGraf.vJson(UcniGraf.posodobi(trenutne, predlogi, System.currentTimeMillis())))
             }
         }
     }

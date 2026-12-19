@@ -690,6 +690,19 @@ describe("viri znanja (streznik)", () => {
     assert.deepEqual(await zavrziPredlogDatoteke(token, dir), { ok: true });
   });
 
+  it("S7: ob zasebnem pravilu dokument ne gre oblaku (vir shranjen, brez predloga, 0 zahtevkov)", async () => {
+    const { dir, token } = await pripravi(true);
+    await writeFile(path.join(dir, "izbira-mozganov.json"), JSON.stringify({ samodejno: true, zasebnoLokalno: true, prvi: {} }));
+    let zahtevkov = 0;
+    globalThis.fetch = async () => {
+      zahtevkov++;
+      return new Response("{}", { status: 500 });
+    };
+    const izid = await naloziVir("ponudba.docx", b64(DOKUMENT), token, dir);
+    assert.equal(izid.predlog, null);
+    assert.equal(zahtevkov, 0);
+  });
+
   // --- Pregled 0.2.10 ---
   const modelPredlaga = () => {
     globalThis.fetch = async () => {

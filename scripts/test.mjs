@@ -5,10 +5,17 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const koren = join(dirname(fileURLToPath(import.meta.url)), "..");
-const mapa = join("src", "lib", "lina");
-const datoteke = readdirSync(join(koren, mapa)).filter((ime) => ime.endsWith(".test.ts")).sort().map((ime) => join(mapa, ime));
+// C8 (pregled svetovalca): vsi *.test.ts pod src/ (prej samo src/lib/lina/*.test.ts, 11 datotek se nikoli ni izvedlo)
+function zberi(mapa) {
+  return readdirSync(join(koren, mapa), { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() && e.name !== "node_modules" ? zberi(join(mapa, e.name)) : e.isFile() && e.name.endsWith(".test.ts") ? [join(mapa, e.name)] : [],
+  );
+}
+const datoteke = zberi("src").sort();
 // LINA_PODROBNI_POTEK=1: stari preizkusi poteka zbiranja podatkov (privzeti potek podjetja je kratek zakljucek).
-const izid = spawnSync(process.execPath, ["--experimental-strip-types", "--test", "--test-concurrency=1", "--test-timeout=120000", ...datoteke], {
+// Node 22: --test-timeout velja za celo datoteko (ne za preizkus) in bi ubil vsako datoteko, ki skupaj tece dlje; CI in paket sta na Node 24.
+const rok = Number(process.versions.node.split(".")[0]) >= 24 ? ["--test-timeout=120000"] : [];
+const izid = spawnSync(process.execPath, ["--experimental-strip-types", "--test", "--test-concurrency=1", ...rok, ...datoteke], {
   cwd: koren,
   stdio: "inherit",
   env: { ...process.env, TZ: "Europe/Ljubljana", LINA_PODROBNI_POTEK: "1" },

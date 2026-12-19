@@ -187,11 +187,35 @@ export async function logoutOwner(token: string | null, dir?: string): Promise<v
   pozabiZeton();
 }
 
-/** Veljavna seja je samo hash v datoteki, ki še ni potekel. */
+/** Seje povezave OS (hash -> mapa, rok): samo v pomnilniku, nikoli v sessions.json. */
+const sejeOS = new Map<string, { root: string; do: number }>();
+export const ROK_SEJE_OS_MS = 130_000;
+
+/**
+ * Povezava OS -> Lina (lastnik 17. 12. 2026, ODLOCITVE: moznost A): kratka seja lastnika za ENO zahtevo z vticnice
+ * $XDG_RUNTIME_DIR/lina/ukazi.sock (mapa 0700 istega uid). Zeton je samo v pomnilniku in velja najvec ROK_SEJE_OS_MS;
+ * klicatelj ga v finally preklice. Brez nastavljenega lastnika (gesla) null.
+ * UVOZI JO SAMO povezava-os.server.ts (povezava-os.test.ts preveri uvoze).
+ */
+export async function sejaPovezaveOS(dir: string): Promise<{ zeton: string; preklici: () => void } | null> {
+  const root = resolveDataDir(dir);
+  if (!(await ownerExists(root))) return null;
+  const zeton = randomBytes(32).toString("base64url");
+  const h = sha256(zeton);
+  sejeOS.set(h, { root, do: Date.now() + ROK_SEJE_OS_MS });
+  return { zeton, preklici: () => void sejeOS.delete(h) };
+}
+
+/** Veljavna seja je samo hash v datoteki, ki še ni potekel (ali živa seja povezave OS za isto mapo). */
 export async function sessionIsValid(token: string | null, dir?: string): Promise<boolean> {
   if (!token) return false;
-  const book = await readSessions(resolveDataDir(dir));
   const hash = sha256(token);
+  const os = sejeOS.get(hash);
+  if (os) {
+    if (Date.now() >= os.do) sejeOS.delete(hash);
+    else if (os.root === resolveDataDir(dir)) return true;
+  }
+  const book = await readSessions(resolveDataDir(dir));
   const now = Date.now();
   let ok = false;
   for (const row of book.sessions) {

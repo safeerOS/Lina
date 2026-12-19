@@ -25,6 +25,8 @@ export const PREPOVEDANA_IMENA = ["safeer-kljuci-lokacija"];
 export const PREGLEDANI_SKILI = [
   "demolab-deep-research",
   "demolab-frontend-design",
+  // lastnik 17. 12. 2026 (»da dopolniš Linino znanje«, »ne le da ve, tudi uporabimo«): besedilo je naše
+  "lina-jezikovni-modeli",
   "lina-odobritve-in-meje",
   // lastnik 6. 12. 2026 (»če se delo ustavi, Lina z novim skilom popravi vzrok, če ga lahko, in nadaljuje«): besedilo je naše
   "lina-odprava-zastoja",

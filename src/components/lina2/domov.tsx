@@ -1,5 +1,7 @@
+import { intervalVidno } from "@/components/vidno-interval.ts";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { sporociloStreznika, t } from "@/lib/lina/besedila.ts";
+import { stanjePoZagonu } from "./posodobitev-po-zagonu.ts";
 import { imenikIzbrisiFn, imenikSeznamFn, imenikShraniFn, obvestiloPosodobitveFn, posodobiLinoFn, stanjePosodobitveFn } from "@/lib/lina/functions.ts";
 import { t2 } from "./besedila.ts";
 import { kliciZaPrikaz, normalizirajTelefon, steviloNovih, type StikImenik } from "@/lib/lina/imenik.ts";
@@ -40,14 +42,16 @@ export const IKONE: Record<string, ReactNode> = {
   racunalnik: <path d="M3 5h18v11H3zM8 20h8M12 16v4" />,
   poraba: <path d="M4 17a8 8 0 1 1 16 0M12 17l4-5M4 20h16" />,
   zvezki: <path d="M6 3h11a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6zM9 3v18M12 8h4M12 12h4" />,
+  grafi: <path d="M4 20h16M7 16V9M7 9h0M11 16V5M15 16v-6M19 16V8M6 9h2M10 5h2M14 10h2M18 8h2" />,
   kontrola: <path d="M4 4h11v11H4zM7 8h5M7 11h3M14 14l6 6M3 20h6" />,
   mik: <path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM6 11a6 6 0 0 0 12 0M12 17v4" />,
   vec: <path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth="3" />,
 };
 
 export function Ikona({ ime }: { ime: string }) {
+  // privzeta velikost: kjer je slog ne doloci, bi se ikona raztegnila cez celo kartico (pogled Rutine, 17. 12. 2026); CSS jo povozi
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg viewBox="0 0 24 24" width="1.25em" height="1.25em" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {IKONE[ime] ?? IKONE.domov}
     </svg>
   );
@@ -264,7 +268,9 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
   const [zdaj, setZdaj] = useState<Date | null>(null);
   const [ogled, setOgled] = useState<string | null>(null);
   const [lokalnaPosodobitev, setLokalnaPosodobitev] = useState<{ razlicica: string; opombe: string } | null>(null);
-  const [stanjeZagona, setStanjeZagona] = useState<"" | "delam" | "zacela" | "napaka">("");
+  const [stanjeZagona, setStanjeZagona] = useState<"" | "delam" | "zacela" | "napaka" | "namescena">("");
+  const [zacetekZagona, setZacetekZagona] = useState(0);
+  const [ciljZagona, setCiljZagona] = useState<string | null>(null);
 
   useEffect(() => {
     let ziv = true;
@@ -297,10 +303,10 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
         });
     };
     osveziPosodobitev();
-    const c = setInterval(osveziPosodobitev, 60_000);
+    const ustavi = intervalVidno(osveziPosodobitev, 60_000); // skrit zavihek ne poizveduje (Grok D I1)
     return () => {
       ziv = false;
-      clearInterval(c);
+      ustavi();
     };
   }, []);
 
@@ -308,7 +314,9 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
   const novaRazlicica = aktivnaPosodobitev?.razlicica ?? null;
 
   const zazeniPosodobitev = () => {
-    if (stanjeZagona === "delam" || stanjeZagona === "zacela") return;
+    if (stanjeZagona === "delam" || stanjeZagona === "zacela" || stanjeZagona === "namescena") return;
+    setZacetekZagona(Date.now());
+    setCiljZagona(novaRazlicica);
     setStanjeZagona("delam");
     posodobiLinoFn()
       .then((izid) => {
@@ -319,9 +327,41 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
       });
   };
 
+  // Po zagonu oblacek ne sme ostati pri »zagnana«: streznik (dpkg-query) pove, ali je nova razlicica ze namescena.
+  useEffect(() => {
+    if (stanjeZagona !== "zacela" || !ciljZagona) return;
+    let ziv = true;
+    const preveri = () => {
+      void stanjePosodobitveFn()
+        .then((s) => {
+          if (!ziv) return;
+          const n = stanjePoZagonu(s, ciljZagona, zacetekZagona);
+          if (n !== "zacela") setStanjeZagona(n);
+        })
+        .catch(() => undefined);
+    };
+    const ustavi = intervalVidno(preveri, 5_000);
+    return () => {
+      ziv = false;
+      ustavi();
+    };
+  }, [stanjeZagona, ciljZagona, zacetekZagona]);
+
   useEffect(() => {
     setZdaj(new Date());
   }, []);
+
+  const besediloOblacka = !novaRazlicica
+    ? ""
+    : stanjeZagona === "delam"
+    ? t2("posGovorZacenjam")
+    : stanjeZagona === "zacela"
+    ? t2("posGovorZacela")
+    : stanjeZagona === "namescena"
+    ? t2("posGovorNamescena").replace("{r}", () => ciljZagona ?? novaRazlicica)
+    : stanjeZagona === "napaka"
+    ? t2("posGovorNapaka")
+    : t2("posGovorNaslov").replace("{r}", () => novaRazlicica);
 
   const { nepreverjeniCount: novih } = usePreverjeniKlici(calls);
   const klici = kliciZaPrikaz(calls, imenik, 6);
@@ -334,6 +374,8 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
         <img className="lina-scena-lik" src="/lina/lina-domov.webp" alt="" width={802} height={1100} loading="eager" decoding="async" />
         <div className="lina-scena-sredina">
           <div className="lina-scena-glava">
+          {/* Ziva regija zunaj gumba: otroci role=button so za bralnike zaslona predstavitveni. */}
+          <p className="sr-only" role="status" aria-live="polite">{stanjeZagona ? besediloOblacka : ""}</p>
           {novaRazlicica ? (
             <div
               role="button"
@@ -346,8 +388,8 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
                   zazeniPosodobitev();
                 }
               }}
-              title={t2("posGovorPoziv")}
-              aria-label={t2("posGovorNaslov").replace("{r}", () => novaRazlicica)}
+              title={stanjeZagona === "" ? t2("posGovorPoziv") : undefined}
+              aria-disabled={stanjeZagona === "delam" || stanjeZagona === "zacela" || stanjeZagona === "namescena" ? true : undefined}
             >
               <div className="flex items-center gap-2 mb-1.5">
                 <span className="flex h-2.5 w-2.5 relative">
@@ -355,18 +397,10 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
                   <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
                 </span>
                 <span className="lina-posodobitev-znacka">
-                  {stanjeZagona === "delam" ? t2("posZnackaDelam") : stanjeZagona === "zacela" ? t2("posZnackaZagnano") : stanjeZagona === "napaka" ? t2("splNapaka") : t2("posZnackaNova")}
+                  {stanjeZagona === "delam" ? t2("posZnackaDelam") : stanjeZagona === "zacela" ? t2("posZnackaZagnano") : stanjeZagona === "namescena" ? t2("posZnackaNamescena") : stanjeZagona === "napaka" ? t2("splNapaka") : t2("posZnackaNova")}
                 </span>
               </div>
-              <h2>
-                {stanjeZagona === "delam"
-                  ? t2("posGovorZacenjam")
-                  : stanjeZagona === "zacela"
-                  ? t2("posGovorZacela")
-                  : stanjeZagona === "napaka"
-                  ? t2("posGovorNapaka")
-                  : t2("posGovorNaslov").replace("{r}", () => novaRazlicica)}
-              </h2>
+              <h2>{besediloOblacka}</h2>
               <p className="lina-hero-poziv">
                 {stanjeZagona === "" ? (
                   <>

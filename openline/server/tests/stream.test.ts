@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { afterEach, describe, expect, it } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
 import { createGatewayServer, type GatewayServer } from "../src/server.js";
+import { CLIENT_MEDIA_MAX_PAYLOAD } from "../src/media-relay.js";
 import { linearToMulaw, mulawToLinear, MulawUpsampler, pcm16kToMulaw8k } from "../src/stream/codec.js";
 import type { WebhookDispatcher } from "../src/webhooks.js";
 
@@ -164,71 +165,84 @@ describe("agent streams", () => {
   });
 
   it("po padcu zvoka poslje hangup", async () => {
-    const pems = selfsigned.generate([{ name: "commonName", value: "127.0.0.1" }], {
-      algorithm: "sha256",
-      keySize: 2048,
-      days: 1,
-      extensions: [{ name: "subjectAltName", altNames: [{ type: 7, ip: "127.0.0.1" }] }],
-    });
-    const tlsSha256 = new X509Certificate(pems.cert).fingerprint256.replace(/:/g, "").toLowerCase();
-    const httpsServer = https.createServer({ cert: pems.cert, key: pems.private });
-    const agentServer = new WebSocketServer({ server: httpsServer });
-    cleanup.push(() => {
-      agentServer.close();
-      httpsServer.close();
-    });
-    await new Promise<void>((resolve) => httpsServer.listen(0, "127.0.0.1", () => resolve()));
-    const agentUrl = `wss://127.0.0.1:${(httpsServer.address() as AddressInfo).port}/ws`;
-    agentServer.on("connection", () => undefined);
-
-    const gateway = createGatewayServer({ apiKey: API_KEY, webhookDispatcher: noWebhooks });
-    await listen(gateway);
-    cleanup.push(() => gateway.httpServer.close());
-    const port = (gateway.httpServer.address() as AddressInfo).port;
-    const base = `http://127.0.0.1:${port}`;
-    const registration = await fetch(`${base}/v1/devices`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-api-key": API_KEY },
-      body: JSON.stringify({ deviceId: "phone-1" }),
-    });
-    const { deviceToken } = (await registration.json()) as { deviceToken: string };
-    const channel = new WebSocket(`ws://127.0.0.1:${port}/v1/device-channel`, {
-      headers: { "x-device-id": "phone-1", "x-device-token": deviceToken },
-    });
-    cleanup.push(() => channel.close());
-    await once(channel, "open");
-    const commands: { action?: string }[] = [];
-    channel.on("message", (data) => commands.push(JSON.parse(data.toString()) as { action?: string }));
-
-    const created = await fetch(`${base}/v1/calls`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-api-key": API_KEY },
-      body: JSON.stringify({
-        deviceId: "phone-1",
-        to: "+15555550100",
-        stream: { url: agentUrl, format: "raw", tlsSha256 },
-      }),
-    });
-    expect(created.status).toBe(202);
-    const { call } = (await created.json()) as { call: { id: string } };
-    channel.send(JSON.stringify({
-      type: "event",
-      eventId: "e-live",
-      callId: call.id,
-      event: "call.active",
-      timestamp: new Date().toISOString(),
-      payload: { direction: "outgoing" },
-    }));
-    const device = new WebSocket(`ws://127.0.0.1:${port}/v1/device-media?callId=${call.id}`, {
-      headers: { "x-device-id": "phone-1", "x-device-token": deviceToken },
-    });
-    cleanup.push(() => device.close());
-    await once(device, "open");
-    await until(() => gateway.streams.info(call.id).status === "live", 3000);
+    const { commands, device } = await liveRawStream();
     device.close();
     await until(() => commands.some((command) => command.action === "hangup"), 3000);
   });
+
+  it("#12 preveliko sporocilo agenta zapre tok (maxPayload) in poslje hangup", async () => {
+    const { agentSockets, commands } = await liveRawStream();
+    agentSockets[0]!.send(Buffer.alloc(CLIENT_MEDIA_MAX_PAYLOAD + 1), { binary: true });
+    await until(() => commands.some((command) => command.action === "hangup"), 3000);
+  });
 });
+
+/** Odhodni klic s tokom raw na lasten wss agent; vrne, ko je most ziv. */
+async function liveRawStream() {
+  const pems = selfsigned.generate([{ name: "commonName", value: "127.0.0.1" }], {
+    algorithm: "sha256",
+    keySize: 2048,
+    days: 1,
+    extensions: [{ name: "subjectAltName", altNames: [{ type: 7, ip: "127.0.0.1" }] }],
+  });
+  const tlsSha256 = new X509Certificate(pems.cert).fingerprint256.replace(/:/g, "").toLowerCase();
+  const httpsServer = https.createServer({ cert: pems.cert, key: pems.private });
+  const agentServer = new WebSocketServer({ server: httpsServer });
+  cleanup.push(() => {
+    agentServer.close();
+    httpsServer.close();
+  });
+  await new Promise<void>((resolve) => httpsServer.listen(0, "127.0.0.1", () => resolve()));
+  const agentUrl = `wss://127.0.0.1:${(httpsServer.address() as AddressInfo).port}/ws`;
+  const agentSockets: WebSocket[] = [];
+  agentServer.on("connection", (ws) => agentSockets.push(ws));
+
+  const gateway = createGatewayServer({ apiKey: API_KEY, webhookDispatcher: noWebhooks });
+  await listen(gateway);
+  cleanup.push(() => gateway.httpServer.close());
+  const port = (gateway.httpServer.address() as AddressInfo).port;
+  const base = `http://127.0.0.1:${port}`;
+  const registration = await fetch(`${base}/v1/devices`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-api-key": API_KEY },
+    body: JSON.stringify({ deviceId: "phone-1" }),
+  });
+  const { deviceToken } = (await registration.json()) as { deviceToken: string };
+  const channel = new WebSocket(`ws://127.0.0.1:${port}/v1/device-channel`, {
+    headers: { "x-device-id": "phone-1", "x-device-token": deviceToken },
+  });
+  cleanup.push(() => channel.close());
+  await once(channel, "open");
+  const commands: { action?: string }[] = [];
+  channel.on("message", (data) => commands.push(JSON.parse(data.toString()) as { action?: string }));
+
+  const created = await fetch(`${base}/v1/calls`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-api-key": API_KEY },
+    body: JSON.stringify({
+      deviceId: "phone-1",
+      to: "+15555550100",
+      stream: { url: agentUrl, format: "raw", tlsSha256 },
+    }),
+  });
+  expect(created.status).toBe(202);
+  const { call } = (await created.json()) as { call: { id: string } };
+  channel.send(JSON.stringify({
+    type: "event",
+    eventId: "e-live",
+    callId: call.id,
+    event: "call.active",
+    timestamp: new Date().toISOString(),
+    payload: { direction: "outgoing" },
+  }));
+  const device = new WebSocket(`ws://127.0.0.1:${port}/v1/device-media?callId=${call.id}`, {
+    headers: { "x-device-id": "phone-1", "x-device-token": deviceToken },
+  });
+  cleanup.push(() => device.close());
+  await once(device, "open");
+  await until(() => gateway.streams.info(call.id).status === "live", 3000);
+  return { agentSockets, commands, device };
+}
 
 function listen(gateway: GatewayServer): Promise<void> {
   return new Promise((resolve, reject) => {

@@ -27,6 +27,8 @@ import {
 import { razberiModele, razberiStanjeKljuca } from "./openrouter.server.ts";
 import { callProvider, providerRequest, razlogOpenRouter } from "./providers.ts";
 import { DEFAULT_BRAIN_MODELS, jeBrezplacenModel, jeTocnoBrezplacen, PRIVZETI_BREZPLACNI } from "./types.ts";
+import { prepisiZvok } from "./glas-pogovor.server.ts";
+import { razumiOsebniIzrek } from "./osebna-razumevanje.server.ts";
 import { povzetekKlicatelja, seznamZapiskov, zapisiZapisekKlica } from "./zapiski.server.ts";
 
 process.env.LINA_LLM = "0";
@@ -443,5 +445,55 @@ describe("B4: povzetek klicatelja (vsebina klicev) ne gre k brezplacnemu modelu"
     assert.equal(izid.ok, false);
     assert.equal(izid.besedilo, "Brezplačni modeli so samo za asistentko.");
     assert.equal(vidno.length, 0);
+  });
+});
+
+describe("S7: zasebno pravilo ne pusti sporocil klicateljev v oblak", () => {
+  it("ob zasebnoLokalno povzetek klicatelja ne poslje nicesar (sporocilo o zasebnem pravilu)", async () => {
+    const { dir, token } = await nova();
+    await shraniKljucAsistentke({ key: KLJUC_ASIST, soglasje: true }, token, dir);
+    await writeFile(path.join(dir, "izbira-mozganov.json"), JSON.stringify({ samodejno: true, zasebnoLokalno: true, prvi: {} }));
+    const c = freshCall("s7-1", "+38640000001", new Date(2026, 10, 24, 8, 0).toISOString());
+    c.order.customerName = "Ana Novak";
+    c.status = "zakljucen";
+    c.transcript.push({ role: "stranka", text: "Potrebujem mizo.", at: c.startedAt ?? new Date().toISOString() });
+    await zapisiZapisekKlica(c, dir);
+    const zapiski = await seznamZapiskov(token, dir);
+    const vidno: Vidno[] = [];
+    globalThis.fetch = lazni(() => OK, vidno);
+    const izid = await povzetekKlicatelja(zapiski[0].klicatelj, token, dir);
+    assert.equal(izid.ok, false);
+    assert.match(izid.besedilo, /^Zasebno pravilo je vklopljeno/);
+    assert.equal(vidno.length, 0);
+  });
+  it("ob zasebnoLokalno govor lastnika ne gre oblaku (prepis zavrnjen, 0 zahtevkov)", async () => {
+    const { dir, token } = await nova();
+    await saveBrain({ provider: "grok", key: KLJUC_KLICI }, token, dir);
+    await writeFile(path.join(dir, "izbira-mozganov.json"), JSON.stringify({ samodejno: true, zasebnoLokalno: true, prvi: {} }));
+    const vidno: Vidno[] = [];
+    globalThis.fetch = lazni(() => OK, vidno);
+    const izid = await prepisiZvok("A".repeat(400), "audio/webm", token, dir);
+    assert.equal(izid.ok, false);
+    assert.match((izid as { sporocilo: string }).sporocilo, /^Zasebno pravilo je vklopljeno/);
+    assert.equal(vidno.length, 0);
+  });
+  it("ob zasebnoLokalno besedilo klicatelja ne gre oblaku (razumevanje osebnega izreka: null, 0 zahtevkov)", async () => {
+    const { dir, token } = await nova();
+    await saveBrain({ provider: "grok", key: KLJUC_KLICI }, token, dir);
+    const vidno: Vidno[] = [];
+    globalThis.fetch = lazni(() => OK, vidno);
+    const izrek = "Rad bi se dogovoril za termin pri zobozdravniku Petru v sredo";
+    const staroLlm = process.env.LINA_LLM;
+    process.env.LINA_LLM = "1";
+    try {
+    await razumiOsebniIzrek(izrek, "", { dir });
+    assert.ok(vidno.length > 0, "brez pravila model klic dosezi (kontrola preizkusa)");
+    vidno.length = 0;
+    await writeFile(path.join(dir, "izbira-mozganov.json"), JSON.stringify({ samodejno: true, zasebnoLokalno: true, prvi: {} }));
+    assert.equal(await razumiOsebniIzrek(izrek, "", { dir }), null);
+    assert.equal(vidno.length, 0);
+    } finally {
+      if (staroLlm === undefined) delete process.env.LINA_LLM; else process.env.LINA_LLM = staroLlm;
+    }
   });
 });

@@ -65,6 +65,14 @@ class DrugiPonudnikiTest {
     }
 
     @Test
+    fun `E-7 Claude ne ponovi kljuca v sporocilu napake`() {
+        val p = Lazen(listOf(OdgovorHttp(404, """{"error":{"message":"model not found for key sk-ant-tajno-9"}}""")))
+        val r = ustvariOdjemalca(Ponudnik.CLAUDE, shramba("sk-ant-tajno-9"), p).poslji(emptyList(), "") as Rezultat.Napaka
+        assertFalse(r.sporocilo.contains("sk-ant-tajno-9"), r.sporocilo)
+        assertTrue(r.sporocilo.contains("••••"))
+    }
+
+    @Test
     fun `napaka ponudnika ne vsebuje kljuca in kod 401 ni uspeh`() {
         val p = Lazen(listOf(OdgovorHttp(401, """{"error":{"message":"Incorrect API key"}}""")))
         val r = ustvariOdjemalca(Ponudnik.OPENAI, shramba("sk-tajno-123"), p).poslji(emptyList(), "")

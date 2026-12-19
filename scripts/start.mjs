@@ -3,11 +3,16 @@
 // Lastnik 14. 11. 2026: Lina deluje tudi brez Safeer OS; ce ga ima, tece loceno ob njem in se procesi ne motijo.
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import net from "node:net";
+import http from "node:http";
 import { constants as signali, homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { pripraviZagon } from "./zagon-lina.mjs";
+
+// Grok D #1: NODE_OPTIONS, NODE_TLS_REJECT_UNAUTHORIZED, LD_PRELOAD in LD_AUDIT ne gredo strezniku (kot v lupini/pomocniki.js). Ostalo okolje ostane:
+// samostojni zagon (npm start, systemd) rabi tudi imena zunaj seznama lupine (SSH_AUTH_SOCK, INITIAL_PASSWORD, NVIDIA_API_KEY ...).
+const NEVARNO_OKOLJE = /^(NODE_OPTIONS|NODE_TLS_REJECT_UNAUTHORIZED|LD_PRELOAD|LD_AUDIT)$/i; // LD_LIBRARY_PATH ostane: lokalni model na GPU (CUDA/ROCm) ga lahko rabi
+const okoljeOtroka = Object.fromEntries(Object.entries(process.env).filter(([k]) => !NEVARNO_OKOLJE.test(k)));
 
 const KOREN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 /** Strezniska gradnja (Nitro); LINA_STREZNIK jo zamenja (preizkusi uporabljajo lazni streznik). */
@@ -64,7 +69,7 @@ console.log(zagon.safeerOs ? "Safeer OS: zaznan, Lina tece loceno ob njem." : "S
 
 const otrok = spawn(process.execPath, [STREZNIK], {
   cwd: KOREN,
-  env: { ...process.env, PATH: obogatenPath, PORT: String(zagon.vrata), NITRO_PORT: String(zagon.vrata), HOST: "127.0.0.1", NITRO_HOST: "127.0.0.1", LINA_DATA: zagon.mapa },
+  env: { ...okoljeOtroka, PATH: obogatenPath, PORT: String(zagon.vrata), NITRO_PORT: String(zagon.vrata), HOST: "127.0.0.1", NITRO_HOST: "127.0.0.1", LINA_DATA: zagon.mapa },
   stdio: "inherit",
 });
 // Zaklep zapomni tudi streznik: ob ubitem ovoju (SIGKILL) streznik tece naprej in naslednji zagon ne sme prevzeti zaklepa.
@@ -79,25 +84,26 @@ function konec(koda) {
   process.exit(koda);
 }
 
-/** Sporocilo o pripravljenosti: sele ko streznik res sprejema povezave (do 120 s, nato odnehamo brez napake). */
-function sprejema(vrata) {
+// Sporocilo o pripravljenosti: sele ko streznik odgovori na HTTP (kot lupina; sprejet TCP brez odgovora ni dovolj, Grok D I9).
+// Do 120 s, nato odnehamo brez napake.
+function odgovarja(vrata) {
   return new Promise((resolve) => {
-    const vticnica = net.connect({ host: "127.0.0.1", port: vrata });
-    vticnica.once("connect", () => {
-      vticnica.destroy();
-      resolve(true);
+    const z = http.get({ host: "127.0.0.1", port: vrata, path: "/", timeout: 1000 }, (odg) => {
+      odg.resume();
+      resolve((odg.statusCode ?? 500) < 500); // 5xx = streznik se ni pripravljen
     });
-    vticnica.once("error", () => resolve(false));
+    z.on("error", () => resolve(false));
+    z.on("timeout", () => z.destroy());
   });
 }
 (async () => {
   const rok = Date.now() + 120_000;
   while (!koncano && otrok.exitCode === null && Date.now() < rok) {
-    if (await sprejema(zagon.vrata)) {
+    if (await odgovarja(zagon.vrata)) {
       console.log(`Lina poslusa na http://127.0.0.1:${zagon.vrata}`);
       return;
     }
-    await new Promise((r) => setTimeout(r, 40));
+    await new Promise((r) => setTimeout(r, 150));
   }
 })();
 
