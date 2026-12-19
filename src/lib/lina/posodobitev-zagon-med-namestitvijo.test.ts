@@ -82,3 +82,45 @@ describe("posodobitev: Lina, odprta med namestitvijo", () => {
     for (const k of vsi) assert.match(k, /pgrep -u "\$\(id -u\)" -x lina-lupina/, k);
   });
 });
+
+// Testni PC 19. 12. 2026: Lina je tekla iz seje ssh (17. 12.), pkexec ni nasel okna za geslo (»Error creating textual
+// authentication agent«), oblacek pa je trdil »geslo ni bilo vpisano«. Skripta mora povedati pravi vzrok in kaj narediti.
+describe("posodobitev: okno za geslo se ne odpre", () => {
+  function pozeni(dnevnik: string, staro = ""): string {
+    const bash = `
+      set -u
+      DNEVNIK=$(mktemp); [ -n "$STARO" ] && printf '%s\\n' "$STARO" > "$DNEVNIK"; ZAC=$(wc -l < "$DNEVNIK"); printf '%s\\n' "$VRSTICA" >> "$DNEVNIK"
+      sporoci() { echo "S:$1"; }
+      izid() { echo "I:$1 $2"; }
+      ${funkcija("sporoci_preklic")}
+      sporoci_preklic; rm -f "$DNEVNIK"`;
+    const r = spawnSync("bash", ["-c", bash], { env: { PATH: "/usr/bin:/bin", VRSTICA: dnevnik, STARO: staro }, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout;
+  }
+
+  it("brez okna za geslo pove, naj Lino odpre iz menija, ne da geslo ni bilo vpisano", () => {
+    const izpis = pozeni("Error creating textual authentication agent: Error opening current controlling terminal for the process (`/dev/tty'): No such device or address");
+    assert.match(izpis, /S:Okno za geslo se ni odprlo/);
+    assert.match(izpis, /odpri iz menija/);
+    assert.doesNotMatch(izpis, /geslo ni bilo vpisano/);
+    assert.match(izpis, /I:false napaka/);
+  });
+
+  it("pravi preklic (zaprto okno) ostane »preklicano«", () => {
+    const izpis = pozeni("Error executing command as another user: Request dismissed");
+    assert.match(izpis, /S:Posodobitev je preklicana \(geslo ni bilo vpisano\)\./);
+    assert.match(izpis, /I:false preklicano/);
+  });
+
+  it("stara vrstica prejsnjega poskusa (prek ssh) ne spremeni pravega preklica v napako", () => {
+    const izpis = pozeni("Error executing command as another user: Request dismissed", "Error creating textual authentication agent: x\nOkno za geslo se ni odprlo");
+    assert.match(izpis, /I:false preklicano/);
+  });
+
+  it("obe poti s pkexec (Lina in Safeer OS) uporabita isto funkcijo", () => {
+    assert.equal((SKRIPTA.match(/geslo ni bilo vpisano/g) ?? []).length, 1);
+    assert.equal((SKRIPTA.match(/^\s*sporoci_preklic; exit 1$/gm) ?? []).length, 2);
+    assert.equal((SKRIPTA.match(/ZAC=\$\(wc -l < "\$DNEVNIK" 2>\/dev\/null\)\n\s*\/usr\/bin\/pkexec/g) ?? []).length, 2);
+  });
+});
