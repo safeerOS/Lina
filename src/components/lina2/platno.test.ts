@@ -36,7 +36,8 @@ test("pregled 867517b9 #6: Ctrl/Cmd+D ne deluje ob odprtem pogovornem oknu; ob z
 
 test("okvir: platno ob Pogovoru, zapomni si stanje, Ctrl/Cmd+D, brez podvojene zanke v pogovoru", async () => {
   const o = await beri("okvir.tsx");
-  assert.match(o, /shraniPlatno\(window\.localStorage, odprto\)/);
+  // CodeRabbit 0.2.55: getter localStorage lahko vrže (zasebni nacin, politika) - shranjevanje ne sme sprožiti napake ob preklopu
+  assert.match(o, /try \{ shraniPlatno\(window\.localStorage, odprto\); \} catch \{/);
   assert.match(o, /if \(!jeBliznjicaPlatna\(e, mac\)\) return;/);
   assert.match(o, /onZapri=\{\(\) => setPlatno\(false, "gumb"\)\}/);
   assert.match(o, /useEffect\(\(\) => \{ setFokusPlatna\(null\); \}, \[aktivnaStran\]\);/);

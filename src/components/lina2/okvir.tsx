@@ -90,7 +90,7 @@ export function Lina2Okvir(props: Props) {
   const setPlatno = (odprto: boolean, fokus: "platno" | "gumb" | null = null) => {
     setPlatnoStanje(odprto);
     setFokusPlatna(fokus);
-    shraniPlatno(window.localStorage, odprto);
+    try { shraniPlatno(window.localStorage, odprto); } catch { /* shramba ni na voljo: platno dela, samo brez spomina */ }
   };
   useEffect(() => {
     let shramba: Storage | null = null;

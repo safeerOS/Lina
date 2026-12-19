@@ -104,6 +104,9 @@ export function NadzorZanke({ zVnosom = true, trak = false, onPokazi }: { zVnoso
   // vprasanje ob strani (OpenAgentd /btw): svoj vnos, zanka tece naprej, smer se ne spremeni
   const [vprasanje, setVprasanje] = useState("");
   const [odgovor, setOdgovor] = useState("");
+  // smer ob zacetku vprasanja: odgovor za staro smer se zavrze (CodeRabbit 0.2.55)
+  const ciljRef = useRef(st?.cilj);
+  ciljRef.current = st?.cilj;
   // odgovor velja za delo, ob katerem je bil dan: nov cilj ali konec dela ga pobrise (celoten pregled 0.2.55)
   useEffect(() => setOdgovor(""), [st?.cilj, tece]);
   // locen zaposlen: vprasanje (do 30 s) ne zaklene Dovoli / Zavrni (pregled ecc 19. 12.)
@@ -115,11 +118,12 @@ export function NadzorZanke({ zVnosom = true, trak = false, onPokazi }: { zVnoso
     const b = vprasanje.trim();
     if (!b || sprasujemRef.current) return;
     sprasujemRef.current = true;
+    const zacetniCilj = ciljRef.current;
     setNapaka("");
     setSprasujem(true);
     try {
       const r = await zankaZaslonaUkazFn({ data: { ukaz: "ob_strani", besedilo: b } });
-      if (!zivo.current) return;
+      if (!zivo.current || ciljRef.current !== zacetniCilj) return;
       setOdgovor("");
       // brez odgovora vnos ostane, razlog je v role="alert"
       if (r.napaka) setNapaka(t2(NAPAKA_OB_STRANI[r.napaka]));

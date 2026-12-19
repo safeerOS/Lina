@@ -45,3 +45,9 @@ test("celoten pregled 0.2.55 #2: star odgovor ob strani se pobriše ob novem cil
   const u = await readFile(new URL("./nadzor-zanke.tsx", import.meta.url), "utf8");
   assert.match(u, /useEffect\(\(\) => setOdgovor\(""\), \[st\?\.cilj, tece\]\)/);
 });
+
+test("CodeRabbit 0.2.55: odgovor, ki pride po spremembi smeri, se zavrže tudi v vmesniku", async () => {
+  const u = await readFile(new URL("./nadzor-zanke.tsx", import.meta.url), "utf8");
+  assert.match(u, /const zacetniCilj = ciljRef\.current;/);
+  assert.match(u, /if \(!zivo\.current \|\| ciljRef\.current !== zacetniCilj\) return;/);
+});
