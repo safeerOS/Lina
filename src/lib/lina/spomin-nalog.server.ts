@@ -9,6 +9,7 @@
  * - Skrivnosti se ne zapisejo; v dnevnik gredo samo stevila, nikoli vsebina.
  * - Klici tajnice te datoteke ne uvazajo.
  */
+import { execFile } from "node:child_process";
 import { constants } from "node:fs";
 import { lstat, mkdir, open } from "node:fs/promises";
 import path from "node:path";
@@ -21,6 +22,7 @@ import {
 } from "./spomin-baza.server.ts";
 import {
   MEJA_ZNAKOV_KAZALA,
+  filtrirajSkrivnosti,
   izlusciOpazanje,
   oblikujKazalo,
   type KazaloVrstica,
@@ -168,6 +170,12 @@ function ustvariShemo(db: DatabaseSync): void {
     CREATE TRIGGER IF NOT EXISTS opazanja_ad AFTER DELETE ON opazanja BEGIN
       INSERT INTO opazanja_fts(opazanja_fts, rowid, naslov, kaj_narejeno, odlocitve, datoteke, odprto)
       VALUES ('delete', old.id, old.naslov, old.kaj_narejeno, old.odlocitve, old.datoteke, old.odprto);
+    END;
+    CREATE TRIGGER IF NOT EXISTS opazanja_au AFTER UPDATE ON opazanja BEGIN
+      INSERT INTO opazanja_fts(opazanja_fts, rowid, naslov, kaj_narejeno, odlocitve, datoteke, odprto)
+      VALUES ('delete', old.id, old.naslov, old.kaj_narejeno, old.odlocitve, old.datoteke, old.odprto);
+      INSERT INTO opazanja_fts(rowid, naslov, kaj_narejeno, odlocitve, datoteke, odprto)
+      VALUES (new.id, new.naslov, new.kaj_narejeno, new.odlocitve, new.datoteke, new.odprto);
     END;
   `);
 }
@@ -363,7 +371,72 @@ export async function kazaloZaProjekt(
     cas: z.cas,
     steviloDatotek: z.datoteke.length,
   }));
-  return oblikujKazalo(vrstice, moznosti.mejaZnakov ?? MEJA_ZNAKOV_KAZALA);
+  const kazalo = oblikujKazalo(vrstice, moznosti.mejaZnakov ?? MEJA_ZNAKOV_KAZALA);
+  const veja = vrstice.length > 0 ? await trenutnaVeja(projekt) : null;
+  return veja ? `veja: ${veja}\n${kazalo}` : kazalo;
+}
+
+/** Trenutna veja Git projekta (spec: »Nadaljuj razvoj X« pozna vejo); samo branje, rok 2 s, ob napaki ali brez gita null. */
+function trenutnaVeja(projekt: string): Promise<string | null> {
+  return new Promise((koncaj) => {
+    execFile("git", ["-C", path.resolve(projekt), "symbolic-ref", "--short", "-q", "HEAD"], { timeout: 2000, windowsHide: true }, (napaka, izhod) => {
+      const v = String(izhod ?? "").trim();
+      // ime veje iz gita je nezaupno besedilo v pozivu: samo varni znaki imena veje, sicer nic
+      koncaj(!napaka && /^[A-Za-z0-9._\/-]{1,120}$/.test(v) && v !== "HEAD" ? v : null);
+    });
+  });
+}
+
+type PopravekOpazanja = Partial<Record<"naslov" | "kajNarejeno" | "odlocitve" | "odprto", string>>;
+const STOLPCI_POPRAVKA = { naslov: "naslov", kajNarejeno: "kaj_narejeno", odlocitve: "odlocitve", odprto: "odprto" } as const;
+
+/** Popravek enega zapisa (lastnik iz pregleda spomina); besedilo gre skozi isti filter skrivnosti kot zapis po nalogi. */
+export async function popraviOpazanje(dir: string | undefined, id: number, popravek: PopravekOpazanja, moznosti: { vklopljen?: boolean } = {}): Promise<boolean> {
+  const root = resolveDataDir(dir);
+  if (!Number.isSafeInteger(id) || !(moznosti.vklopljen ?? (await jeSpominNalogVklopljen(root)))) return false;
+  const polja = (Object.keys(STOLPCI_POPRAVKA) as (keyof PopravekOpazanja)[]).filter((k) => typeof popravek[k] === "string");
+  if (polja.length === 0) return false;
+  return vVrsti(root, async () => {
+    const db = await odpri(root, false);
+    if (!db) return false;
+    try {
+      const nastavi = polja.map((k) => `${STOLPCI_POPRAVKA[k]} = ?`).join(", ");
+      const vrednosti = polja.map((k) => filtrirajSkrivnosti(String(popravek[k])).slice(0, 4000));
+      return Number(db.prepare(`UPDATE opazanja SET ${nastavi} WHERE id = ?`).run(...vrednosti, id).changes) > 0;
+    } finally {
+      db.close();
+    }
+  });
+}
+
+/** Izbris enega zapisa (sprozilec opazanja_ad odstrani tudi vnos FTS). */
+export async function izbrisiOpazanje(dir: string | undefined, id: number, moznosti: { vklopljen?: boolean } = {}): Promise<boolean> {
+  const root = resolveDataDir(dir);
+  if (!Number.isSafeInteger(id) || !(moznosti.vklopljen ?? (await jeSpominNalogVklopljen(root)))) return false;
+  return vVrsti(root, async () => {
+    const db = await odpri(root, false);
+    if (!db) return false;
+    try {
+      return Number(db.prepare("DELETE FROM opazanja WHERE id = ?").run(id).changes) > 0;
+    } finally {
+      db.close();
+    }
+  });
+}
+
+/** Izvoz vseh zapisov enega projekta (pregled in prenos spomina, spec razdelek 8). */
+export async function izvoziOpazanja(dir: string | undefined, projekt: string, moznosti: { vklopljen?: boolean } = {}): Promise<OpazanjeZapis[]> {
+  const root = resolveDataDir(dir);
+  if (!(moznosti.vklopljen ?? (await jeSpominNalogVklopljen(root)))) return [];
+  return vVrsti(root, async () => {
+    const db = await odpri(root, false);
+    if (!db) return [];
+    try {
+      return (db.prepare("SELECT * FROM opazanja WHERE projekt = ? ORDER BY cas DESC, id DESC").all(path.resolve(projekt)) as Record<string, unknown>[]).map(vrsticaVOpazanje);
+    } finally {
+      db.close();
+    }
+  });
 }
 
 /**
