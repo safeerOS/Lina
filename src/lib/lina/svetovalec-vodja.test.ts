@@ -201,3 +201,89 @@ test("lastnik 19. 12. 2026: izrecno izbran model za programiranje ima prednost p
     await rm(bin, { recursive: true, force: true });
   }
 });
+
+test("lastnik 19. 12. 2026: več svetovalcev se pred končnim odgovorom posvetuje (pregled osnutka, nato skupni odgovor)", { skip: process.platform !== "linux" }, async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "lina-vodja-posvet-"));
+  const bin = await mkdtemp(path.join(tmpdir(), "lina-bin-"));
+  const [pot, data] = [process.env.PATH, process.env.LINA_DATA];
+  process.env.PATH = bin;
+  process.env.LINA_DATA = dir;
+  try {
+    for (const p of ["claude", "grok", "bwrap"]) await writeFile(path.join(bin, p), "", { mode: 0o755 });
+    await writeFile(path.join(dir, "svetovalec-narocnina"), "");
+    await izberiSvetovalce(["claude", "grok"], dir);
+    const vh = async (args: string[], cwd: string, m?: { vhod?: string }) => m?.vhod ?? (args.includes("--prompt-file") ? await readFile(path.join(cwd, "vprasanje.txt"), "utf8") : args.at(-1)!);
+    const kdoJe = (u: string) => (u.endsWith("bwrap") ? "grok" : path.basename(u));
+    let klici: Array<{ kdo: string; v: string }> = [];
+    let vodja = "Osnutek vodje";
+    let koncni = "Skupni odgovor";
+    let pregledPade = false;
+    const zagon: Zagon = async (u, args, c, _e, m) => {
+      const v = await vh(args, c, m);
+      klici.push({ kdo: kdoJe(u), v });
+      if (/Preglej osnutek končnega odgovora/.test(v)) { if (pregledPade) throw new Error("potekla prijava"); return "Pripomba: manjka korak B."; }
+      if (/Napiši končni odgovor/.test(v)) return koncni;
+      return vodja;
+    };
+    const v = (await vodjaSvetovalec(dir, zagon))!;
+    const naloga = [{ vloga: "uporabnik" as const, besedilo: "Naredi nalogo X" }];
+
+    // naloga: vodja (claude) -> pregled (grok) -> skupni odgovor (claude)
+    const r = await v.zOrodji([{ vloga: "uporabnik" as const, besedilo: "Stara naloga" }, { vloga: "asistent" as const, besedilo: "ok" }, ...naloga], orodja, {});
+    assert.ok(r.ok && r.klici.length === 0 && r.besedilo === "Skupni odgovor", JSON.stringify(r));
+    assert.deepEqual(klici.map((k) => k.kdo), ["claude", "grok", "claude"]);
+    assert.match(klici[1]!.v, /Naredi nalogo X[\s\S]*Osnutek vodje/);
+    assert.doesNotMatch(klici[1]!.v.split("<<<OSNUTEK")[0]!, /<<<NALOGA [0-9a-f]{12}>>>\nStara naloga/);
+    assert.match(klici[2]!.v, /Osnutek vodje[\s\S]*<<<PREGLED grok [0-9a-f]{12}>>>\nPripomba: manjka korak B\./);
+
+    // korak z orodjem ni končni odgovor: brez posveta
+    klici = [];
+    vodja = '{"klici":[{"ime":"beri","argumenti":{}}]}';
+    const k = await v.zOrodji(naloga, orodja, {});
+    assert.ok(k.ok && k.klici.length === 1);
+    assert.equal(klici.length, 1);
+
+    // skupni odgovor je besedilo: JSON v njem (morda iz pregleda drugega) se ne izvede kot klic orodja
+    klici = [];
+    vodja = "Osnutek vodje";
+    koncni = '{"klici":[{"ime":"beri","argumenti":{}}]}';
+    const j = await v.zOrodji(naloga, orodja, {});
+    assert.ok(j.ok && j.klici.length === 0 && j.besedilo === koncni, JSON.stringify(j));
+
+    // pregled ne uspe (potekla prijava drugega): ostane odgovor vodje, naloga ne pade
+    klici = [];
+    koncni = "Skupni odgovor";
+    pregledPade = true;
+    const p = await v.zOrodji(naloga, orodja, {});
+    assert.ok(p.ok && p.besedilo === "Osnutek vodje", JSON.stringify(p));
+    assert.equal(klici.length, 2);
+    pregledPade = false;
+
+    // pogovor: enak posvet
+    klici = [];
+    const g = await v.pogovor("Navodila", "Kaj meniš o dežju?");
+    assert.ok(g.ok && g.besedilo === "Skupni odgovor", JSON.stringify(g));
+    assert.equal(klici.length, 3);
+
+    // Ustavi: po prekinitvi se posvet ne začne (samo vodja)
+    klici = [];
+    const c = new AbortController();
+    const zUstavi: Zagon = async (u, args, cw, e, m) => { const o = await zagon(u, args, cw, e, m); c.abort(); return o; };
+    const v2 = (await vodjaSvetovalec(dir, zUstavi))!;
+    await v2.zOrodji(naloga, orodja, { signal: c.signal });
+    assert.equal(klici.length, 1);
+
+    // en sam svetovalec: brez posveta
+    await izberiSvetovalce(["claude"], dir);
+    klici = [];
+    const e = await (await vodjaSvetovalec(dir, zagon))!.zOrodji(naloga, orodja, {});
+    assert.ok(e.ok && e.besedilo === "Osnutek vodje");
+    assert.equal(klici.length, 1);
+  } finally {
+    process.env.PATH = pot;
+    if (data === undefined) delete process.env.LINA_DATA;
+    else process.env.LINA_DATA = data;
+    await rm(dir, { recursive: true, force: true });
+    await rm(bin, { recursive: true, force: true });
+  }
+});
