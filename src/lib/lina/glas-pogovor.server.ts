@@ -13,6 +13,8 @@ import { namigiPrepoznave, popraviPrepoznavoIzrazov } from "./stroke.ts";
 import { ocistiNarek } from "./ciscenje-nareka.ts";
 import { razberiLokalniUkaz, varenZaGlas } from "./lokalni-ukazi.ts";
 import type { OdvisnostiWhisper } from "./whisper-lokalno.server.ts";
+import { t } from "./besedila.ts";
+import { razresiJezikUporabnika } from "./jezik.server.ts";
 
 /**
  * Glasovni pogovor z Lino (lastnik 17. 11. 2026: »pogovor z mikrofonom ter da odgovarja«).
@@ -90,6 +92,8 @@ export async function prepisiZvok(zvokB64: string, mime: string, token: string |
     if (namig && varenZaGlas(razberiLokalniUkaz(namig)) && (await (await import("./upravljanje-zaslona.server.ts")).takojsnjiUkaziVklopljeni(root))) return { ok: true, besedilo: namig, pot: "rsdo-ukaz" };
     const stroke = await preberiStanjeStrok(root).catch(() => null);
     const izid = await callProvider({ ...brain, text: navodiloZNamigom(navodiloPrepisa(stroke ? namigiPrepoznave(stroke, 40) : []), namig), audio: { mime, data: zvokB64 }, maxTokens: 600, timeoutMs: 20_000 });
+    // lastnik 19. 12. 2026: brez prijave Google mikrofon dela z lokalnim prepisom; napaka prijave ni izid prepisa
+    if (!izid.ok && izid.vzrok === "prijava") return prepisBrezOblaka(zvokB64, mime, root, rsdo, whisper.jezik, namig);
     if (!izid.ok) return { ok: false, sporocilo: izid.sporocilo };
     // Lastnikov narek: znane napake prepoznave stroke se zamenjajo z izrazom (besedilo gre v vnosno polje, lastnik ga vidi pred posiljanjem).
     const surovo = izid.text.replace(/^["»„]|["«“]$/g, "").trim();
@@ -119,7 +123,24 @@ export async function prepisiZvok(zvokB64: string, mime: string, token: string |
       return { ok: false, sporocilo: hideSecret(e instanceof Error ? e.message : "Prepis ni uspel.", brain.key) };
     }
   }
-  return { ok: false, sporocilo: "Glasovni vnos deluje z ključem Google (Gemini ali Vertex) ali OpenAI. Izberite enega v Nastavitve." };
+  const brezOblaka = await prepisBrezOblaka(zvokB64, mime, root, rsdo, whisper.jezik, null);
+  return brezOblaka.ok ? brezOblaka : { ok: false, sporocilo: "Glasovni vnos deluje z ključem Google (Gemini ali Vertex) ali OpenAI. Izberite enega v Nastavitve." };
+}
+
+/**
+ * Prepis brez oblaka, ko ponudnik govora ne more (potekla prijava Google, ponudnik brez zvoka): lokalni RSDO, ce je namescen in je dovolj
+ * RAM (ista vrata kot namig). Velja tudi ob izklopljenem dodatku »slovenski«: zvok ostane na racunalniku. RSDO je samo slovenski, zato
+ * angleski vmesnik dobi samo sporocilo. Brez lokalnega prepisa jasno sporocilo v jeziku vmesnika (sl in en tabela besedil).
+ */
+async function prepisBrezOblaka(zvokB64: string, mime: string, root: string, rsdo: OdvisnostiRsdo, jezik: unknown, namig: string | null): Promise<IzidPrepisa> {
+  const en = jezik === "en" || (jezik !== "sl" && (await razresiJezikUporabnika(root)) === "en");
+  if (!en) {
+    const pot = namig ? null : await potPrepisaZa({ dodatekVklopljen: true }, rsdo);
+    const stroke = namig ? await preberiStanjeStrok(root).catch(() => null) : null;
+    const r = namig ? { ok: true as const, besedilo: ocistiNarek(stroke ? popraviPrepoznavoIzrazov(stroke, namig) : namig).besedilo } : pot?.pot === "gemini-rsdo" ? await (await import("./narek-lokalno.server.ts")).narekIzRsdo(zvokB64, mime, root, rsdo) : null;
+    if (r?.ok) return { ok: true, besedilo: r.besedilo, pot: "rsdo-brez-oblaka" };
+  }
+  return { ok: false, sporocilo: t("mikBrezGoogla", en ? "en" : "sl") };
 }
 
 export type IzidGovora = { ok: true; wavB64: string } | { ok: false; razlog: "brez-glasu" | "napaka" };

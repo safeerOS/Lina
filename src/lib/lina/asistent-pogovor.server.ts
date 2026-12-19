@@ -57,6 +57,7 @@ import { iskanjeDokumentovAktivno, zadetkiDokumentov } from "./dokumenti-podjetj
 import { jeVprasanjeODokumentih, odsekDokumentov, preveriViriOdgovora } from "./dokumenti-viri.ts";
 import { GLAVA_OSNUTKA, GLAVA_POSTE, obdelajPostoVPogovoru, razberiNameroPoste } from "./posta-pogovor.server.ts";
 import { existsSync } from "node:fs";
+import { zdravjePrijave } from "./google-prijava-stanje.ts";
 import path from "node:path";
 
 /** Pogovor lastnika z Lino (prva stran programa). Shranjen samo lokalno v podatkovni mapi uporabnika. */
@@ -1467,13 +1468,16 @@ async function asistentPogovorNotranji(
   if (vsiliKandidat === undefined && (izbran || vodja) && jeKoledarskaNamera(novo)) {
     // Model samo razbere naslov in cas; zapis in potrditev naredi koda, zato Lina ne more trditi, kar ni zapisano.
     // naloga 69 (N54-4): mocan model tudi tu dobi daljsi rok (p90 pro 12,8 s je nad prejsnjimi 12 s)
-    const izl = izbran
+    const izVodje = () => vodja!.pogovor(navodiloIzluscenja(zdaj), novo, prekinitevALS.getStore()?.signal).then((r) =>
+      r.ok ? { ok: true as const, text: r.besedilo } : { ok: false as const, vzrok: "svetovalec" as const, sporocilo: "Svetovalec ni odgovoril: preverite prijavo v programu in omejitev naročnine." });
+    const prvi = izbran
       ? await (async () => {
           const rokIzl = rokPogovora(izbran.provider, izbran.model);
           return callProvider({ ...izbran, text: novo, system: navodiloIzluscenja(zdaj), natancno: true, maxTokens: 200, najvecZnakov: 1000, timeoutMs: rokIzl ?? 12_000, zgornjiRokMs: rokIzl, vsebinaKlica: false });
         })()
-      : await vodja!.pogovor(navodiloIzluscenja(zdaj), novo, prekinitevALS.getStore()?.signal).then((r) =>
-          r.ok ? { ok: true as const, text: r.besedilo } : { ok: false as const, vzrok: "svetovalec" as const, sporocilo: "Svetovalec ni odgovoril: preverite prijavo v programu in omejitev naročnine." });
+      : await izVodje();
+    // lastnik 19. 12. 2026: Vertex brez veljavne prijave - cas in naslov razbere svetovalec (ista vrata kot brez modela), napaka prijave ni odgovor
+    const izl = !prvi.ok && prvi.vzrok === "prijava" && vodja ? await izVodje() : prvi;
     const razbrano = izl.ok ? razberiIzluscenje(izl.text, zdaj) : null;
     // naloga 69 (N54-3): potrditev v jeziku vmesnika (EN ukaz je prej dobil slovensko potrditev ali pa je sel modelu)
     const en = (await razresiJezikUporabnika(root)) === "en";
@@ -1565,7 +1569,11 @@ async function asistentPogovorNotranji(
   // NALOGA-95: brez nacrta (rocna izbira, en kandidat, stikalo izklopljeno) ob napaki DOSTOPA (kljuc, potekla prijava, dobroimetje)
   // naslednji shranjeni kljuc po verigi; prehodne napake ostanejo na spodnjih rezervnih poteh kot doslej. Vsiljen sibkejsi (naloga 49) ne.
   let rezultat: Awaited<ReturnType<typeof klicGlavni>> & { povratek?: string };
-  if (odSvetovalca?.ok) rezultat = { ok: true, text: odSvetovalca.besedilo.slice(0, 12_000) } as typeof rezultat;
+  if (odSvetovalca?.ok) {
+    // lastnik 19. 12. 2026: Vertex brez veljavne prijave - odgovori svetovalec, prijava je samo majhno obvestilo pod odgovorom
+    const obvestilo = brain.provider === "vertex" ? (await import("./svetovalec-vodja.server.ts")).obvestiloSvetovalcaBrezGoogla(odSvetovalca.kdo, zdravjePrijave(), jezik === "en") : null;
+    rezultat = { ok: true, text: odSvetovalca.besedilo.slice(0, 12_000), ...(obvestilo ? { povratek: obvestilo } : {}) } as typeof rezultat;
+  }
   else if (izbira) rezultat = izbira.rezultat;
   else if (vsiliKandidat !== undefined) rezultat = await klicGlavni(brain);
   else {

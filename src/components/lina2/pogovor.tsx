@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { vsebinaKartice } from "./kartica-odgovora.ts";
 import { ARIA_BLIZNJICA_UKAZA, zapriMeni } from "./bliznjica-ukaza.ts";
 import { Ustavljeno, zUstavitvijo } from "../../lib/lina/ustavi-cakanje.ts";
 import { strazaGovora } from "./straza-govora.ts";
@@ -286,6 +287,8 @@ export function AsistentPanel({
   const [straza] = useState(strazaGovora);
   const zapriPrekinjanje = useRef<(() => void) | null>(null);
   const [aktivno, setAktivno] = useState(false);
+  // zacetek zadnjega dejanja kartice (poslji, mikrofon): ob napaki kartica ne pokaze starejse izmenjave kot odgovora
+  const zacetekKartice = useRef("");
   // zaprto kompaktno okno: Lina utihne in mikrofon za prekinjanje se zapre (Grok 15. 12.)
   useEffect(() => {
     if (!kompakt) return;
@@ -588,6 +591,7 @@ export function AsistentPanel({
     const zPriponkami = vsebina === undefined ? priponke : [];
     if ((!novo && zPriponkami.length === 0) || caka) return;
     setAktivno(true);
+    zacetekKartice.current = new Date().toISOString();
     setCaka(true);
     setNapaka("");
     setSibkejsi(null);
@@ -719,6 +723,7 @@ export function AsistentPanel({
 
   async function zacniSnemanje() {
     setAktivno(true);
+    zacetekKartice.current = new Date().toISOString();
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
       setNapaka(t("mikNiPodprt"));
       return;
@@ -937,13 +942,12 @@ export function AsistentPanel({
   const cakajoSeje = seje.filter((s) => s.stanje === "caka").length + cakaVprasanj;
   if (kompakt) {
     if (!aktivno) return null;
-    const zadnje = sporocila[sporocila.length - 1];
-    const vprasanje = [...sporocila].reverse().find((s) => s.vloga === "lastnik");
+    const { vprasanje, odgovor } = vsebinaKartice(sporocila, napaka, zacetekKartice.current);
     return (
       <div ref={oknoOdgovora} className="lina-odgovor" role="region" aria-label={t("pogovorNaslov")} aria-live="polite">
         <div className="lina-odgovor-telo">
-          {vprasanje ? <p className="lina-odgovor-vprasanje">{vprasanje.besedilo}</p> : null}
-          {zadnje?.vloga === "lina" ? <p className="lina-odgovor-besedilo">{zadnje.besedilo}</p> : null}
+          {vprasanje ? <p className="lina-odgovor-vprasanje">{vprasanje}</p> : null}
+          {odgovor ? <p className="lina-odgovor-besedilo">{odgovor}</p> : null}
           {caka && osnutek ? (
             <div className="flex items-start gap-3 w-full opacity-70" aria-live="off" data-osnutek="true">
               <div className="flex-1 min-w-0 text-[var(--color-ink)] text-[16px] leading-[1.65] break-words">

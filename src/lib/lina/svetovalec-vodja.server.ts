@@ -169,3 +169,13 @@ export function obvestiloPrevzema(ime: string, vzrok: string | undefined): strin
       : "Vnesite veljaven ključ v Nastavitve → Možgani.";
   return `${ime}: ${kaj}. Nalogo je prevzel svetovalec, da ne pade. ${kako}`;
 }
+
+/**
+ * Lastnik 19. 12. 2026: ko pogovor namesto Vertexa brez veljavne prijave vodi svetovalec, je napaka prijave samo majhno obvestilo pod
+ * odgovorom (nikoli izid). zdravje iz google-prijava-stanje.ts; null = prijava ni znana kot pokvarjena, obvestila ni.
+ */
+export function obvestiloSvetovalcaBrezGoogla(kdo: string, zdravje: string, en: boolean): string | null {
+  if (zdravje !== "potekla" && zdravje !== "manjka") return null;
+  if (en) return `${zdravje === "potekla" ? "Google sign-in has expired" : "No Google sign-in"} – advisor ${kdo} is answering`;
+  return `${zdravje === "potekla" ? "Google prijava je potekla" : "Ni prijave v Google"} – odgovarja svetovalec ${kdo}`;
+}
