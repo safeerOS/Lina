@@ -2,13 +2,13 @@
  * S7 (lastnik 14. 12. 2026): branje nastavitev izbire in varovala zasebnosti v lahkem modulu, da poti klica (tajnica) ne uvozijo
  * modulov asistentke in GitHuba (preizkusa grafa uvozov). izbira-mozganov.server.ts vse ponovno izvozi.
  */
-import { jeStopnja, type Stopnja } from "./izbira-mozganov.ts";
+import { jePrednastavitev, jeStopnja, type Prednastavitev, type Stopnja } from "./izbira-mozganov.ts";
 import { readJsonFile, resolveDataDir } from "./store.server.ts";
 
 export const NASTAVITVE_IZBIRE = "izbira-mozganov.json";
 
 /** veriga = NALOGA-95: lastnikov vrstni red preklopa ob izpadu ponudnika (id kandidatov; filtriran ob vsakem branju). */
-export type Nastavitve = { samodejno: boolean; sodelovanje?: boolean; zasebnoLokalno?: boolean; klicTajniceVOblak?: boolean; sprejemTwilioObZasebnem?: false; vprasajZasebno?: true; prvi: Partial<Record<Stopnja, string>>; veriga?: string[] };
+export type Nastavitve = { samodejno: boolean; sodelovanje?: boolean; zasebnoLokalno?: boolean; klicTajniceVOblak?: boolean; sprejemTwilioObZasebnem?: false; vprasajZasebno?: true; prvi: Partial<Record<Stopnja, string>>; veriga?: string[]; prednastavitev?: Exclude<Prednastavitev, "uravnotezeno"> };
 export const NAJVEC_VERIGE = 40;
 export const veljavnaVeriga = (v: unknown): string[] =>
   Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string" && x.length <= 120))].slice(0, NAJVEC_VERIGE) : [];
@@ -24,13 +24,13 @@ export async function nastavitveIzbire(dir?: string): Promise<Nastavitve> {
   }
   if (d === null) return { samodejno: true, prvi: {} };
   if (typeof d !== "object" || Array.isArray(d)) return { samodejno: false, prvi: {} };
-  const o = d as { samodejno?: unknown; sodelovanje?: unknown; zasebnoLokalno?: unknown; klicTajniceVOblak?: unknown; sprejemTwilioObZasebnem?: unknown; vprasajZasebno?: unknown; prvi?: unknown };
+  const o = d as { samodejno?: unknown; sodelovanje?: unknown; zasebnoLokalno?: unknown; klicTajniceVOblak?: unknown; sprejemTwilioObZasebnem?: unknown; vprasajZasebno?: unknown; prvi?: unknown; prednastavitev?: unknown };
   const prvi: Partial<Record<Stopnja, string>> = {};
   if (o.prvi && typeof o.prvi === "object") {
     for (const [s, v] of Object.entries(o.prvi as Record<string, unknown>)) if (jeStopnja(s) && typeof v === "string" && v.length <= 120) prvi[s] = v;
   }
   const veriga = veljavnaVeriga((o as { veriga?: unknown }).veriga);
-  return { samodejno: o.samodejno !== false, ...(o.sodelovanje === true ? { sodelovanje: true } : {}), ...(o.zasebnoLokalno === true ? { zasebnoLokalno: true } : {}), ...(o.klicTajniceVOblak === true ? { klicTajniceVOblak: true } : {}), ...(o.sprejemTwilioObZasebnem === false ? { sprejemTwilioObZasebnem: false as const } : {}), ...(o.vprasajZasebno === true ? { vprasajZasebno: true as const } : {}), prvi, ...(veriga.length ? { veriga } : {}) };
+  return { samodejno: o.samodejno !== false, ...(o.sodelovanje === true ? { sodelovanje: true } : {}), ...(o.zasebnoLokalno === true ? { zasebnoLokalno: true } : {}), ...(o.klicTajniceVOblak === true ? { klicTajniceVOblak: true } : {}), ...(o.sprejemTwilioObZasebnem === false ? { sprejemTwilioObZasebnem: false as const } : {}), ...(o.vprasajZasebno === true ? { vprasajZasebno: true as const } : {}), prvi, ...(veriga.length ? { veriga } : {}), ...(jePrednastavitev(o.prednastavitev) && o.prednastavitev !== "uravnotezeno" ? { prednastavitev: o.prednastavitev } : {}) };
 }
 
 /**

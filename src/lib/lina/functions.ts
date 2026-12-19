@@ -3010,7 +3010,7 @@ export const izbiraMozganovFn = createServerFn({ method: "GET" }).handler(async 
 });
 
 export const nastaviIzbiroMozganovFn = createServerFn({ method: "POST" })
-  .validator((data: { samodejno?: unknown; sodelovanje?: unknown; zasebnoLokalno?: unknown; klicTajniceVOblak?: unknown; sprejemTwilioObZasebnem?: unknown; vprasajZasebno?: unknown; stopnja?: unknown; prvi?: unknown; veriga?: unknown }) => data)
+  .validator((data: { samodejno?: unknown; sodelovanje?: unknown; zasebnoLokalno?: unknown; klicTajniceVOblak?: unknown; sprejemTwilioObZasebnem?: unknown; vprasajZasebno?: unknown; stopnja?: unknown; prvi?: unknown; veriga?: unknown; prednastavitev?: unknown }) => data)
   .handler(async ({ data }) => {
     noStore();
     clearLegacyCookie();

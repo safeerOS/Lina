@@ -3,6 +3,7 @@ import { izbiraMozganovFn, nastaviIzbiroMozganovFn } from "@/lib/lina/functions.
 import { t2, type Beseda2 } from "./besedila.ts";
 import { jezikVmesnika } from "@/lib/lina/besedila.ts";
 import { vrstaMozganov } from "@/lib/lina/delez-lokalnih.ts";
+import { PREDNASTAVITVE, type Prednastavitev } from "@/lib/lina/izbira-mozganov.ts";
 
 /** NALOGA-100a: »nedelujoc od HH:MM, vzrok« v ljubljanskem casu in jeziku vmesnika. */
 export function opisNedelujocega(n: { od: string; vzrok: string; vzrokEn: string }, jezik = jezikVmesnika()): string {
@@ -14,6 +15,13 @@ export function opisNedelujocega(n: { od: string; vzrok: string; vzrokEn: string
 type Stanje = Awaited<ReturnType<typeof izbiraMozganovFn>>;
 const STOPNJE = ["preprosto", "srednje", "zahtevno"] as const;
 const IME_STOPNJE: Record<(typeof STOPNJE)[number], Beseda2> = { preprosto: "mozPreprosto", srednje: "mozSrednje", zahtevno: "mozZahtevno" };
+const BESEDE_PREDNASTAVITVE: Record<Prednastavitev, [Beseda2, Beseda2]> = {
+  uravnotezeno: ["mozPredUravnotezeno", "mozPredUravnotezenoOpis"],
+  hitro: ["mozPredHitro", "mozPredHitroOpis"],
+  varcno: ["mozPredVarcno", "mozPredVarcnoOpis"],
+  lokalno: ["mozPredLokalno", "mozPredLokalnoOpis"],
+  najmocnejse: ["mozPredNajmocnejse", "mozPredNajmocnejseOpis"],
+};
 
 /** Oznaka pod odgovorom: kateri model je odgovoril in zakaj (stopnja). Podatek je z diska, zato samo znani vrednosti. */
 export function oznakaMozganov(m: unknown): string | null {
@@ -41,7 +49,7 @@ export function IzbiraMozganovStikalo({ razred }: { razred: string }) {
       zivo = false;
     };
   }, []);
-  async function shrani(data: { samodejno?: boolean; sodelovanje?: boolean; zasebnoLokalno?: boolean; klicTajniceVOblak?: boolean; sprejemTwilioObZasebnem?: boolean; vprasajZasebno?: boolean; stopnja?: string; prvi?: string; veriga?: string[] }): Promise<boolean> {
+  async function shrani(data: { samodejno?: boolean; sodelovanje?: boolean; zasebnoLokalno?: boolean; klicTajniceVOblak?: boolean; sprejemTwilioObZasebnem?: boolean; vprasajZasebno?: boolean; stopnja?: string; prvi?: string; veriga?: string[]; prednastavitev?: Prednastavitev }): Promise<boolean> {
     setNapaka("");
     try {
       setS(await nastaviIzbiroMozganovFn({ data }));
@@ -66,6 +74,25 @@ export function IzbiraMozganovStikalo({ razred }: { razred: string }) {
         {t2("mozNaslov")}
       </label>
       <p id="moz-opis" className="mt-1 text-xs text-[var(--color-moss)]">{t2("mozOpis")}</p>
+      {/* prednastavitve (zamisel Agent Zero): izvorni radijski gumbi = puscice med moznostmi brez dodatne kode */}
+      <fieldset role="radiogroup" className="mt-2" aria-describedby="moz-pred-opis" data-prednastavitve>
+        <legend className="text-sm">{t2("mozPrednastavitev")}</legend>
+        <div className="mt-1 grid gap-1 sm:grid-cols-5">
+          {PREDNASTAVITVE.map((p) => (
+            <label key={p} className="flex min-h-11 cursor-pointer flex-col justify-center rounded-lg border border-[var(--color-rule)] px-2 py-1 text-sm has-[:checked]:border-[var(--color-ink)] has-[:checked]:bg-[var(--color-surface)] has-[:focus-visible]:outline has-[:focus-visible]:outline-2">
+              <span className="flex items-center gap-2">
+                <input type="radio" name="moz-prednastavitev" value={p} checked={s.prednastavitev === p} onChange={() => void shrani({ prednastavitev: p })} />
+                {t2(BESEDE_PREDNASTAVITVE[p][0])}
+              </span>
+              <span className="text-xs text-[var(--color-moss)]">{t2(BESEDE_PREDNASTAVITVE[p][1])}</span>
+            </label>
+          ))}
+        </div>
+        <p id="moz-pred-opis" className="mt-1 text-xs text-[var(--color-moss)]">{t2("mozPrednastavitevOpis")}</p>
+        {s.prednastavitev === "lokalno" && !s.kandidati.some((k) => k.ponudnik === "custom") ? (
+          <p role="status" className="mt-1 text-xs font-semibold">{t2("mozPredLokalnoNi")}</p>
+        ) : null}
+      </fieldset>
       <label className={`${razred} mt-2`}>
         <input type="checkbox" checked={Boolean((s as { sodelovanje?: boolean }).sodelovanje)} onChange={(e) => void shrani({ sodelovanje: e.target.checked })} />
         {jezikVmesnika() === "en" ? "Allow multi-model collaboration (local + external APIs)" : "Dovoli sodelovanje modelov (lokalni + zunanji API ponudniki)"}

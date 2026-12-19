@@ -134,6 +134,39 @@ export function vrstniRed<K extends Kandidat>(stopnja: Stopnja, kandidati: reado
   return red;
 }
 
+/**
+ * Prednastavitve izbire (lastnikova zamisel iz Agent Zero, MIT, samo zamisel): en klik spremeni, kako Lina izbira med kandidati.
+ * uravnotezeno = natanko vrstniRed (privzeto). Zasebnost se ne obide: prednastavitev dobi kandidate SELE po filtru zasebnosti.
+ * [prvi] (lastnikova izbira za stopnjo) ostane prva pri vseh, pri »lokalno« samo, ce je lokalna.
+ */
+export const PREDNASTAVITVE = ["uravnotezeno", "hitro", "varcno", "lokalno", "najmocnejse"] as const;
+export type Prednastavitev = (typeof PREDNASTAVITVE)[number];
+export const jePrednastavitev = (v: unknown): v is Prednastavitev => typeof v === "string" && (PREDNASTAVITVE as readonly string[]).includes(v);
+
+/** Lokalni kandidat = lasten streznik (enako kot jeLokalniMozgan v izbira-mozganov.server.ts). */
+const jeLokalniKandidat = (k: Kandidat) => k.provider === "custom";
+
+/** Vrstni red po prednastavitvi; »lokalno« brez lokalnega kandidata vrne [] (klicatelj pove razlog in izbere nadomestni red). */
+export function vrstniRedPrednastavitve<K extends Kandidat>(p: Prednastavitev, stopnja: Stopnja, kandidati: readonly K[], prvi?: string): K[] {
+  if (p === "najmocnejse") return vrstniRed("zahtevno", kandidati, prvi);
+  if (p === "lokalno") return vrstniRed(stopnja, kandidati.filter(jeLokalniKandidat), prvi);
+  if (p === "uravnotezeno") return vrstniRed(stopnja, kandidati, prvi);
+  const meja = najmanjsaMoc[stopnja];
+  const z = kandidati.map((k, i) => ({ k, i, o: oceniModel(k.provider, k.model), gen: generacijaModela(k.model) }));
+  const red = z
+    .sort((a, b) => {
+      const pod = Number(a.o.moc < meja) - Number(b.o.moc < meja);
+      if (pod) return pod;
+      // hitro: brez dolgega roka pogovora (moc < 3) prej, nato cenejsi in lazji; varcno: cenejsi, nato mocnejsi
+      if (p === "hitro") return Number(a.o.moc >= 3) - Number(b.o.moc >= 3) || a.o.cena - b.o.cena || a.o.moc - b.o.moc || b.gen - a.gen || a.i - b.i;
+      return a.o.cena - b.o.cena || b.o.moc - a.o.moc || b.gen - a.gen || a.i - b.i;
+    })
+    .map((x) => x.k);
+  const j = prvi ? red.findIndex((k) => idKandidata(k) === prvi) : -1;
+  if (j > 0) red.unshift(...red.splice(j, 1));
+  return red;
+}
+
 /** Nadomestki: samo kandidati z vsaj tako mocjo kot prvi (nikoli tiho nizje). */
 export function nadomestki<K extends Kandidat>(red: readonly K[]): K[] {
   if (!red.length) return [];

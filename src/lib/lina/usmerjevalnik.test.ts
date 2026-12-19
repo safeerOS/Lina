@@ -70,7 +70,9 @@ describe("usmerjevalnik: brez omrezja lokalni model prvi", () => {
   it("nacrtMozganov uporabi usmeri (vezava)", async () => {
     const { readFile } = await import("node:fs/promises");
     const s = await readFile(path.resolve("src/lib/lina/izbira-mozganov.server.ts"), "utf8");
-    assert.match(s, /red: usmeri\(vrstniRed\(r\.stopnja, vsi, n\.prvi\[r\.stopnja\]\), jeBrezOmrezja\(\), jeLokalniMozgan\)/);
+    // prednastavitve: vrstni red iz vrstniRedPrednastavitve, usmeri ga se vedno ovije
+    assert.match(s, /const izbrani = vrstniRedPrednastavitve\(n\.prednastavitev \?\? "uravnotezeno", r\.stopnja, vsi, n\.prvi\[r\.stopnja\]\)/);
+    assert.match(s, /red: usmeri\(red, jeBrezOmrezja\(\), jeLokalniMozgan\)/);
     const l = await readFile(path.resolve("src/lib/lina/llm.server.ts"), "utf8");
     assert.match(l, /vKlicu\(\(\) => klicKlica\(/);
   });

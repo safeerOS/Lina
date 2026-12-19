@@ -11,7 +11,7 @@
  */
 import { delezLokalnih } from "./delez-lokalnih.ts";
 import { requireOwner } from "./auth.server.ts";
-import { idKandidata, jePrehodnaNapaka, jeStopnja, oceniModel, opisPrehodne, razvrstiZahtevnost, STOPNJE, vrstniRed, type OpisNaloge, type Stopnja } from "./izbira-mozganov.ts";
+import { idKandidata, jePrednastavitev, jePrehodnaNapaka, jeStopnja, oceniModel, opisPrehodne, razvrstiZahtevnost, STOPNJE, vrstniRedPrednastavitve, type OpisNaloge, type Prednastavitev, type Stopnja } from "./izbira-mozganov.ts";
 import { kandidatiAsistentke, pogovorBrain } from "./keys.server.ts";
 import { rezervniKljuci } from "./kljuci-mozganov.server.ts";
 import { posnetekPorabe } from "./poraba-modelov.ts";
@@ -67,7 +67,11 @@ export async function nacrtMozganov(dir: string | undefined, opis: OpisNaloge, o
   // z rezervnimi potmi (veriga, OmniRoute, slovenska rezerva), ki jih nacrt izkljuci
   if (!zasebno && vsi.length < 2 && (await pogovorBrain(root).catch(() => null))) return null;
   const r = razvrstiZahtevnost(opis);
-  return { ...r, red: usmeri(vrstniRed(r.stopnja, vsi, n.prvi[r.stopnja]), jeBrezOmrezja(), jeLokalniMozgan), ...(zasebno ? { zasebno: true as const } : {}) };
+  // prednastavitev dobi kandidate sele po filtru zasebnosti (zgoraj); »lokalno« brez lokalnega: uravnotezeno z razlogom, nikoli prazen nezasebni nacrt
+  const izbrani = vrstniRedPrednastavitve(n.prednastavitev ?? "uravnotezeno", r.stopnja, vsi, n.prvi[r.stopnja]);
+  const nadomestni = !izbrani.length && n.prednastavitev === "lokalno";
+  const red = nadomestni ? vrstniRedPrednastavitve("uravnotezeno", r.stopnja, vsi, n.prvi[r.stopnja]) : izbrani;
+  return { ...r, ...(nadomestni ? { razlog: `${r.razlog}; prednastavitev lokalno: ni lokalnega modela, velja uravnoteženo` } : {}), red: usmeri(red, jeBrezOmrezja(), jeLokalniMozgan), ...(zasebno ? { zasebno: true as const } : {}) };
 }
 
 // --- dnevnik porabe po kljucu (brez kljuca; samo ponudnik in oznaka) ------------------------------------------------
@@ -210,6 +214,8 @@ export type StanjeIzbire = {
   /** nedelujoc (NALOGA-100a): v pogovoru zaradi zaporednih napak preskocen do izteka okna (od = ISO cas, vzrok sl in en). */
   veriga: Array<{ id: string; ponudnik: BrainProvider; model: string; izlocen: boolean; vzrok?: string; nedelujoc?: { od: string; vzrok: string; vzrokEn: string } }>;
   vrstniRedUrejen: boolean;
+  /** prednastavitev izbire (privzeto uravnotezeno) */
+  prednastavitev: Prednastavitev;
   /** S7: delez odgovorov Line, ki jih je dal lokalni model (null = se ni odgovorov z oznako) */
   delezLokalnih: { lokalno: number; skupaj: number; delez: number | null };
 } & ReturnType<typeof dnevnikIzbire>;
@@ -222,7 +228,11 @@ export async function stanjeIzbire(token: string | null, dir?: string): Promise<
   // NALOGA-95: veriga velja tudi ob rocni izbiri, zato seznam vseh shranjenih (ne samo kandidatov samodejne izbire)
   const vsi = (await vsiKandidati(root, {})) ?? (await kandidatiAsistentke(root)).kandidati;
   const edini = vsi.filter((k, i) => vsi.findIndex((x) => idKandidata(x) === idKandidata(k)) === i);
-  const red = Object.fromEntries(STOPNJE.map((s) => [s, vrstniRed(s, edini, n.prvi[s]).map(idKandidata)])) as Record<Stopnja, string[]>;
+  const p = n.prednastavitev ?? "uravnotezeno";
+  const red = Object.fromEntries(STOPNJE.map((s) => {
+    const r = vrstniRedPrednastavitve(p, s, edini, n.prvi[s]);
+    return [s, (r.length ? r : vrstniRedPrednastavitve("uravnotezeno", s, edini, n.prvi[s])).map(idKandidata)];
+  })) as Record<Stopnja, string[]>;
   return {
     samodejno: n.samodejno,
     sodelovanje: n.sodelovanje === true,
@@ -240,15 +250,20 @@ export async function stanjeIzbire(token: string | null, dir?: string): Promise<
       return { id: idKandidata(k), ponudnik: k.provider, model: k.model, izlocen: jeIzlocen(k), ...(vzrok ? { vzrok } : {}), ...(nedelujoc ? { nedelujoc } : {}) };
     }),
     vrstniRedUrejen: Boolean(n.veriga?.length),
+    prednastavitev: p,
     delezLokalnih: delezLokalnih(await (await import("./asistent-pogovor.server.ts")).preberiZgodovino(root).catch(() => [])),
     ...dnevnikIzbire(),
   };
 }
 
-export async function nastaviIzbiroMozganov(vhod: { samodejno?: unknown; sodelovanje?: unknown; zasebnoLokalno?: unknown; klicTajniceVOblak?: unknown; sprejemTwilioObZasebnem?: unknown; vprasajZasebno?: unknown; stopnja?: unknown; prvi?: unknown; veriga?: unknown }, token: string | null, dir?: string): Promise<StanjeIzbire> {
+export async function nastaviIzbiroMozganov(vhod: { samodejno?: unknown; sodelovanje?: unknown; zasebnoLokalno?: unknown; klicTajniceVOblak?: unknown; sprejemTwilioObZasebnem?: unknown; vprasajZasebno?: unknown; stopnja?: unknown; prvi?: unknown; veriga?: unknown; prednastavitev?: unknown }, token: string | null, dir?: string): Promise<StanjeIzbire> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
+  // dovoljene vrednosti preverjene pred katerokoli spremembo (zavrnitev nic ne zapise)
+  if (vhod.prednastavitev !== undefined && !jePrednastavitev(vhod.prednastavitev)) throw new Error("Neznana prednastavitev.");
   const n = await nastavitveIzbire(root);
+  if (vhod.prednastavitev === "uravnotezeno") delete n.prednastavitev;
+  else if (vhod.prednastavitev !== undefined) n.prednastavitev = vhod.prednastavitev;
   if (typeof vhod.samodejno === "boolean") n.samodejno = vhod.samodejno;
   if (typeof vhod.sodelovanje === "boolean") n.sodelovanje = vhod.sodelovanje;
   if (typeof vhod.zasebnoLokalno === "boolean") { if (vhod.zasebnoLokalno) n.zasebnoLokalno = true; else delete n.zasebnoLokalno; }
