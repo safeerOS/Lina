@@ -176,3 +176,28 @@ test("S7 (0.2.50) v pogovoru: lasten strežnik je shranjen (ne za pogovor), zase
     await rm(bin, { recursive: true, force: true });
   }
 });
+
+test("lastnik 19. 12. 2026: izrecno izbran model za programiranje ima prednost pred svetovalcem (vodja se ne zažene)", { skip: process.platform !== "linux" }, async () => {
+  const { dir, bin, zagonov } = await pripraviSkripto("Svetovalec vodi");
+  const [pot, data] = [process.env.PATH, process.env.LINA_DATA];
+  process.env.PATH = bin;
+  process.env.LINA_DATA = dir;
+  try {
+    const { klicModelaProgramiranja, nastaviMozganeProgramiranja } = await import("./orkestrator.server.ts");
+    // brez izbire: brez lokalnega modela nalogo vodi svetovalec
+    const brez = await (await klicModelaProgramiranja(dir))([{ vloga: "uporabnik", besedilo: "naredi" }], orodja, {});
+    assert.ok(brez.ok && brez.besedilo === "Svetovalec vodi", JSON.stringify(brez));
+    assert.equal(await zagonov(), 1);
+    // z izbiro: svetovalec se ne zažene (izbrani oblak tu nima ključa, zato klic pade, a ne gre svetovalcu)
+    await nastaviMozganeProgramiranja("vertex", dir);
+    const z = await (await klicModelaProgramiranja(dir))([{ vloga: "uporabnik", besedilo: "naredi" }], orodja, {});
+    assert.equal(z.ok, false, JSON.stringify(z));
+    assert.equal(await zagonov(), 1, "svetovalec ne sme biti zagnan, ko je lastnik izbral model za programiranje");
+  } finally {
+    process.env.PATH = pot;
+    if (data === undefined) delete process.env.LINA_DATA;
+    else process.env.LINA_DATA = data;
+    await rm(dir, { recursive: true, force: true });
+    await rm(bin, { recursive: true, force: true });
+  }
+});

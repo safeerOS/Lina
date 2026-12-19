@@ -463,8 +463,10 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica, nalogaId?: stri
   let brezSvetovalca = false;
   const glavni: KlicModela = async (sporocila, orodja, moznosti) => {
     const root = resolveDataDir(dir);
-    // brez lokalnega modela nalogo vodi označeni svetovalec; če ne odgovori že v prvem obratu, velja dosedanja izbira
-    if (!pripet && !brezSvetovalca) {
+    const n = await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null);
+    // brez lokalnega modela nalogo vodi označeni svetovalec; če ne odgovori že v prvem obratu, velja dosedanja izbira.
+    // Lastnik 19. 12. 2026 (»Da«): izrecno izbran model za programiranje ima prednost pred svetovalcem.
+    if (!pripet && !brezSvetovalca && !n?.mozganiProgramiranja) {
       const vodja = await (await import("./svetovalec-vodja.server.ts")).vodjaSvetovalec(dir);
       if (vodja) {
         const r = await vodja.zOrodji(sporocila, orodja, moznosti);
@@ -472,7 +474,6 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica, nalogaId?: stri
       }
       brezSvetovalca = true;
     }
-    const n = await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null);
     // S7 (c): ob zasebnem pravilu in razpolozljivem lokalnem modelu izrecna izbira oblaka ne velja (pravilo ima prednost)
     const izbrani = n?.mozganiProgramiranja && n.mozganiProgramiranja !== "custom" && (await zasebnoBlokiraOblak(dir, n.mozganiProgramiranja, naloga(n.mozganiProgramiranja)))
       && (await nacrtMozganov(dir, { besedilo: "", vrsta: "orodja" }, { dovoljeni: DOVOLJENI_MOZGANI_PROGRAMIRANJA, zaupno: true, zasebno: true }).catch(() => null))?.red.length
