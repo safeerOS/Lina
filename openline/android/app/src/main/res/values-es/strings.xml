@@ -1006,6 +1006,9 @@
     <string name="assistant_steer_hint">Corrección o instrucción adicional</string>
     <string name="app_ctrl_open_confirm">Abrir confirmación</string>
     <string name="app_ctrl_res_noanswer">No hubo respuesta a la pregunta, así que me detuve.</string>
+    <string name="app_ctrl_res_refused">Lina no controla esta pantalla (la propia Lina, una ventana del sistema o mensajes privados), así que no hizo nada.</string>
+    <string name="app_ctrl_half_text">Se ha alcanzado la mitad del límite (%1$d pasos, %2$d s). ¿Continuar la tarea?</string>
+    <string name="app_ctrl_redirected">Nueva tarea para el control de la app en curso: «%1$s».</string>
     <string name="app_ctrl_res_locked">El teléfono estaba bloqueado, así que la acción no se realizó. Desbloquéalo e inténtalo de nuevo.</string>
     <string name="app_ctrl_why_unpaired">No puedo leer la pantalla: el shell ADB no está emparejado.</string>
     <string name="app_ctrl_why_call">No controlo aplicaciones durante una llamada.</string>
