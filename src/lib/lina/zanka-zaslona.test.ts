@@ -54,6 +54,35 @@ function ponaredek(odgovori: string[], o: Partial<OdvisnostiZanke> & { drevo?: (
 }
 
 describe("zanka na Lininem zaslonu", () => {
+  it("nov cilj med delom: »konec« starega cilja ne velja za novi cilj", async () => {
+    let z!: InstanceType<typeof ZankaZaslona>;
+    let i = 0;
+    const p = ponaredek([], {
+      model: async () => {
+        i++;
+        if (i === 2) z.ukaz("Nov cilj", true);
+        return "[[korak: konec | ok]]";
+      },
+    });
+    z = new ZankaZaslona(p.odv);
+    z.ukaz("Star cilj", true);
+    await z.tek;
+    assert.equal(z.stanje().faza, "koncano");
+    assert.equal(i, 4, "konec novega cilja se potrdi posebej");
+  });
+
+  it("prvi »konec« ni dovolj: okno se prebere znova in model mora konec potrditi (Freefall: modeli prezgodaj recejo »koncano«)", async () => {
+    const p = ponaredek(["[[korak: konec | prezgodaj]]", "[[korak: klik 1]]", "[[korak: konec | Res narejeno.]]", "[[korak: konec | Res narejeno.]]"]);
+    const z = new ZankaZaslona(p.odv);
+    z.ukaz("Odpri nov dokument", true);
+    await z.tek;
+    assert.equal(z.stanje().faza, "koncano");
+    assert.deepEqual(p.izvedeno.map((k) => k.vrsta), ["klik"], "po prezgodnjem koncu je zanka nadaljevala");
+    assert.match(p.klici[1]!.besedilo, /res dosežen/, "model dobi vprasanje za potrditev konca");
+    assert.match(z.stanje().izid, /Res narejeno/);
+    assert.equal(p.klici.length, 4, "konec velja sele, ko ga model potrdi na sveze prebranem oknu");
+  });
+
   it("korak do cilja: drevo -> en korak -> izvedba -> znova drevo -> konec", async () => {
     const p = ponaredek(["[[korak: klik 1]]", "[[korak: vnesi 2 | Zapisnik]]", "[[korak: konec | Narejeno.]]"]);
     const z = new ZankaZaslona(p.odv);
@@ -65,7 +94,7 @@ describe("zanka na Lininem zaslonu", () => {
     assert.equal(z.stanje().faza, "koncano");
     assert.deepEqual(p.izvedeno.map((k) => k.vrsta), ["klik", "vnesi"]);
     assert.equal(p.izvedeno[0]!.vrsta === "klik" && p.izvedeno[0]!.element.id, "a1");
-    assert.equal(p.klici.length, 3, "drevo pred vsakim klicem modela");
+    assert.equal(p.klici.length, 4, "drevo pred vsakim klicem modela (zadnji klic potrdi konec)");
     assert.match(z.stanje().izid, /Narejeno/);
   });
 
@@ -541,7 +570,7 @@ describe("svetovalec kot mozgani zanke (brez API kljuca)", () => {
     const { odvisnostiZanke } = await import("./zanka-zaslona.server.ts");
     const root = await mkdtemp(path.join(KOREN, "sv-"));
     const klici: Array<{ sistem: string; besedilo: string }> = [];
-    const odgovori = ["[[korak: klik 1]]", "[[korak: klik 3]]", "[[korak: konec | Narejeno prek svetovalca.]]"];
+    const odgovori = ["[[korak: klik 1]]", "[[korak: klik 3]]", "[[korak: konec | Narejeno prek svetovalca.]]", "[[korak: konec | Narejeno prek svetovalca.]]"];
     const odvZ = odvisnostiZanke(root, {
       svetovalec: {
         vodja: async () => ({
@@ -568,7 +597,7 @@ describe("svetovalec kot mozgani zanke (brez API kljuca)", () => {
     assert.equal(z.stanje().izid, "Narejeno prek svetovalca.");
     assert.equal(p.izvedeno.length, 2);
     assert.equal(p.izvedeno[1]!.vrsta === "klik" && p.izvedeno[1]!.element.id, "a3");
-    assert.equal(klici.length, 3);
+    assert.equal(klici.length, 4, "zadnji klic potrdi konec");
     for (const k of klici) {
       assert.equal(k.sistem, NAVODILO);
       assert.doesNotMatch(k.besedilo, /data:image|base64/, "svetovalec nikoli ne dobi slike");
@@ -642,7 +671,7 @@ describe("svetovalec kot mozgani zanke (brez API kljuca)", () => {
     await z3.tek;
     assert.equal(z3.stanje().faza, "koncano");
     assert.equal(z3.stanje().izid, "Dovoljeno.");
-    assert.equal(klici.length, 1);
+    assert.equal(klici.length, 2, "s privolitvijo drevo gre svetovalcu (drugi klic potrdi konec)");
   });
 
   it("ce svetovalec ne odgovori (ok: false), zanka pokaze razlog", async () => {

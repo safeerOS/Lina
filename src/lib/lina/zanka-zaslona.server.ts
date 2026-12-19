@@ -295,6 +295,8 @@ export class ZankaZaslona {
     let zadnjiIzid = "začetek";
     let napake = 0;
     let vprasano = false;
+    /** Freefall (MIT, preizkus 15. 12. 2026): modeli pogosto recejo »koncano«, ko naloga ni koncana; konec velja sele, ko ga model ponovi na sveze prebranem oknu. */
+    let konecGen = -1; // generacija cilja, za katerega je model ze enkrat rekel konec; nov cilj potrdi posebej
     const prijavaOpravljena = new Set<string>();
     /** Okna, kjer je lastnik opravil prijavo ali CAPTCHA: tam vsak korak s potrditvijo (kot Vodenje). */
     const vodenjeOkna = new Set<string>();
@@ -345,7 +347,13 @@ export class ZankaZaslona {
         continue;
       }
       napake = 0;
-      if (k.vrsta === "konec") return this.koncaj("koncano", kratko(k.povzetek, 300) || "Končano.");
+      if (k.vrsta === "konec") {
+        if (konecGen === gen) return this.koncaj("koncano", kratko(k.povzetek, 300) || "Končano.");
+        konecGen = gen;
+        zadnjiIzid = "rekel si konec; okno je prebrano znova: ali je cilj na zaslonu res dosežen? Če je, ponovi [[korak: konec | ...]], sicer naredi naslednji korak";
+        continue;
+      }
+      konecGen = -1;
       this.korak++;
       const o = oceniKorak(k, d, vodenjeOkna.has(d.kljuc) ? "vodenje" : n.nacin);
       const opis = opisKoraka(k, d);
