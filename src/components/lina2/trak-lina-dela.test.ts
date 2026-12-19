@@ -17,4 +17,5 @@ test("trak Lina dela je takoj pod glavo okvirja (na vseh straneh) in kaze cilj, 
   assert.match(n, /return \(\s*<>\{zivoObmocje\}/);
   assert.match(n, /getElementById\("glavna-vsebina"\)\?\.focus\(\)/, "fokus ne pade na body, ko trak izgine");
   assert.doesNotMatch(n, /%/, "brez odstotkov napredka");
+  assert.match(n, /closest\?\.\('\[role="dialog"\], dialog'\)\) return;/, "Esc v odprtem oknu zapre okno, ne ustavi zanke");
 });

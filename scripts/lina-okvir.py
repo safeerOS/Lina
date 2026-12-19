@@ -9,7 +9,7 @@ import sys
 
 DEBELINA = 3
 BARVA = b"window { background-color: #c4272f; }"
-NAJVEC_MS = 5000
+NAJVEC_MS = 5000  # zanka poda zakasnitev + 400 ms
 
 
 def main(argv: list[str]) -> int:
@@ -40,6 +40,9 @@ def main(argv: list[str]) -> int:
         o.set_default_size(ow, oh)
         o.move(ox, oy)
         o.show_all()
+    while Gtk.events_pending():
+        Gtk.main_iteration()
+    print("ok", flush=True)  # zanka zacne zakasnitev pred klikom sele zdaj
     GLib.timeout_add(ms, Gtk.main_quit)
     Gtk.main()
     return 0

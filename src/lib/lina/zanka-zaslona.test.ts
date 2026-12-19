@@ -57,14 +57,18 @@ describe("zanka na Lininem zaslonu", () => {
   it("pred klikom Lina na svojem zaslonu oznaci cilj (okvir okoli elementa za cas zakasnitve)", async () => {
     const red: string[] = [];
     const p = ponaredek(["[[korak: klik 1]]", "[[korak: konec | ok]]"], {
-      oznaci: (ob, ms) => void red.push(`okvir ${ob.join(",")} ${ms > 0}`),
+      oznaci: async (ob, ms) => {
+        await tik();
+        red.push(`okvir ${ob.join(",")} ${ms > 0}`);
+      },
+      premor: async () => void red.push("premor"),
       izvedi: async () => (red.push("klik"), { ok: true, opis: "ok" }),
       nastavitve: async () => ({ dovoljeno: null, nacin: "ozadje", hitrost: "uravnotezeno", programi: {} }),
     });
     const z = new ZankaZaslona(p.odv);
     z.ukaz("Premakni drsnik", true);
     await z.tek;
-    assert.deepEqual(red, ["okvir 10,10,40,20 true", "klik"]);
+    assert.deepEqual(red, ["okvir 10,10,40,20 true", "premor", "klik"], "zakasnitev pred klikom tece sele, ko je okvir na zaslonu");
   });
 
   it("trak »Lina dela«: stanje pove cilj in zadnje izvedeno dejanje (iz izvajalnika, ne iz besedila modela)", async () => {

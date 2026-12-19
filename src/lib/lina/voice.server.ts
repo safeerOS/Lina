@@ -635,7 +635,8 @@ async function obdelajVoiceZahtevo(
     // obrati te zahteve gredo samo v sejo tega klica (pregled ECC: brez vezave bi besede klicatelja A lahko prisle v sejo klica B)
     vstopiVKlicTajnice(params.CallSid);
     // pregled agy 19. 12.: pomozni krak (Dial, ParentCallSid) ali drug klic ob zasedeni liniji ne sme zamenjati seje klica v teku
-    const linija = aktivniKlici.get(resolveDataDir(dir))?.sid;
+    // neodvisni pregled 19. 12.: zastarel zapis (izgubljen konec klica, ZASEDENOST_IZTEK_MS) linije ne drzi - nov klic dobi toplo sejo
+    const linija = klicTeceZdaj(resolveDataDir(dir)) ? aktivniKlici.get(resolveDataDir(dir))?.sid : undefined;
     if (!params.ParentCallSid && params.CallStatus !== "completed" && (!linija || linija === params.CallSid)) void import("./tajnica-svetovalec.server.ts").then((m) => m.pripraviTajnicoObKlicu(resolveDataDir(dir), params.CallSid!)).catch(() => undefined);
   }
 

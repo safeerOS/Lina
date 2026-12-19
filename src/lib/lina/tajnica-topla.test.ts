@@ -125,7 +125,7 @@ test("konec klica zapre samo sejo tega klica; drug klic ali pomozni krak ne zapr
   const i = s.indexOf("pripraviTajnicoObKlicu(resolveDataDir(dir), params.CallSid!)");
   const pred = s.slice(i - 500, i);
   assert.match(pred, /ParentCallSid/, "pomozni krak (Dial) ne pripravlja seje");
-  assert.match(pred, /aktivniKlici\.get\(/, "drug klic ob zasedeni liniji ne zamenja seje");
+  assert.match(pred, /klicTeceZdaj\(resolveDataDir\(dir\)\) \? aktivniKlici\.get\(/, "drug klic ob zasedeni liniji ne zamenja seje; zastarel zapis (izgubljen konec klica) linije ne drzi");
   const koren = await realpath(await mkdtemp(path.join(tmpdir(), "lina-topla3-")));
   const [dir, bin, dom] = await Promise.all(["d", "b", "h"].map((x) => mkdtemp(path.join(koren, x))));
   const staro = [process.env.PATH, process.env.HOME];

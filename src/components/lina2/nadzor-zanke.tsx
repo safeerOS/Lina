@@ -80,6 +80,8 @@ export function NadzorZanke({ zVnosom = true, trak = false, onPokazi }: { zVnoso
     if (!tece) return;
     const tipka = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
+      // neodvisni pregled 19. 12.: Esc v odprtem pogovornem oknu zapre okno, ne ustavi zanke
+      if ((e.target as Element | null)?.closest?.('[role="dialog"], dialog')) return;
       e.preventDefault(); // trak v glavi in nadzor na strani: ustavi se poslje enkrat
       void poslji({ ukaz: "ustavi" });
     };

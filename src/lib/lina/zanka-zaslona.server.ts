@@ -54,8 +54,8 @@ export type OdvisnostiZanke = {
   izvedi: (k: IzvedljivKorak, signal: AbortSignal) => Promise<{ ok: boolean; opis: string }>;
   /** Kazalec na Lininem zaslonu (xdotool); brez njega samo zakasnitev. */
   kazalec?: { premakni: (x: number, y: number) => Promise<boolean>; polozaj: () => Promise<{ x: number; y: number } | null> };
-  /** Okvir okoli cilja na Lininem zaslonu za ms (scripts/lina-okvir.py); neobvezno, ne caka in ne vrze. */
-  oznaci?: (obseg: [number, number, number, number], ms: number) => void;
+  /** Okvir okoli cilja na Lininem zaslonu za ms (scripts/lina-okvir.py); razresi se, ko je okvir viden (najvec OKVIR_CAKAJ_MS); ne vrze. */
+  oznaci?: (obseg: [number, number, number, number], ms: number) => Promise<void>;
   /** dovoljeno: null = sme, besedilo = razlog za konec (stikalo, »Ustavi vse«, ni Lininega zaslona). */
   nastavitve: () => Promise<{ dovoljeno: string | null; nacin: NacinUpravljanja; hitrost: HitrostKazalca; programi: ProgramiZanke }>;
   premor?: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -414,7 +414,8 @@ export class ZankaZaslona {
       }
       const ms = HITROSTI_KAZALCA[n2.hitrost] ?? HITROSTI_KAZALCA.uravnotezeno;
       // lastnik v ogledu vidi okvir okoli cilja, dokler Lina caka pred klikom
-      if (ob && ms > 0) this.odv.oznaci?.(ob, ms);
+      // zakasnitev tece sele, ko je okvir na zaslonu (neodvisni pregled 19. 12.: zagon Gtk ~120 ms)
+      if (ob && ms > 0) await this.odv.oznaci?.(ob, ms + OKVIR_CAKAJ_MS).catch(() => undefined);
       if (ms > 0) await premor(ms, signal);
       if (ustavljen()) return;
       if (gen !== this.generacija) continue;
@@ -570,16 +571,22 @@ export function odvisnostiZanke(root: string, odv: OdvisnostiPraveZanke = {}): O
       );
       return "ok" in iz && iz.ok ? { ok: true, opis: iz.rezultat } : { ok: false, opis: "ok" in iz && !iz.ok ? iz.napaka : "ni uspelo" };
     },
-    oznaci: (ob, ms) => {
-      if (!okoljeLininegaZaslona()) return; // samo Linin zaslon, nikoli lastnikov
-      try {
-        const p = spawn("python3", ["-I", skriptaOkvirja(), ...ob.map(String), String(ms)], { env: zOkoljemLininegaZaslona(odv.okolje ?? process.env), stdio: "ignore", detached: true });
-        p.once("error", () => undefined);
-        p.unref();
-      } catch {
-        /* okvir je neobvezen */
-      }
-    },
+    oznaci: (ob, ms) =>
+      new Promise<void>((koncano) => {
+        if (!okoljeLininegaZaslona()) return koncano(); // samo Linin zaslon, nikoli lastnikov
+        const t = setTimeout(koncano, OKVIR_CAKAJ_MS);
+        const konec = () => (clearTimeout(t), koncano());
+        try {
+          const p = spawn("python3", ["-I", skriptaOkvirja(), ...ob.map(String), String(ms)], { env: zOkoljemLininegaZaslona(odv.okolje ?? process.env), stdio: ["ignore", "pipe", "ignore"], detached: true });
+          p.once("error", konec);
+          p.once("exit", konec);
+          p.stdout?.once("data", konec); // skripta izpise »ok«, ko so robovi na zaslonu
+          p.unref();
+          (p.stdout as unknown as { unref?: () => void } | null)?.unref?.(); // cev ne drzi procesa Line zivega
+        } catch {
+          konec(); // okvir je neobvezen
+        }
+      }),
     kazalec: {
       premakni: async (x, y) => {
         const c = korak();
@@ -596,6 +603,9 @@ export function odvisnostiZanke(root: string, odv: OdvisnostiPraveZanke = {}): O
     model: (sistem, besedilo, signal) => klicModela(root, sistem, besedilo, signal, odv.svetovalec),
   };
 }
+
+/** Najdlje cakanje, da je okvir na zaslonu, preden tece zakasnitev pred klikom. */
+const OKVIR_CAKAJ_MS = 400;
 
 const privzetZagon = (program: string, env: NodeJS.ProcessEnv) =>
   new Promise<number | null>((res) => {
