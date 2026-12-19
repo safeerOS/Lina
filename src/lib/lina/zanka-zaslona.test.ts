@@ -245,7 +245,7 @@ describe("zanka na Lininem zaslonu", () => {
     z.odgovor("zavrni", z.stanje().zeton);
     await z.tek;
     assert.equal(p.izvedeno.length, 0);
-    assert.equal(z.stanje().faza, "koncano");
+    assert.equal(z.stanje().faza, "ustavljeno");
   });
 
   it("ustavitev ostane: brez novega koncanega ukaza ni nadaljevanja (tudi ne z odgovorom)", async () => {
@@ -278,6 +278,59 @@ describe("zanka na Lininem zaslonu", () => {
     await z.tek;
     assert.equal(z.stanje().faza, "ustavljeno");
     assert.equal(p.izvedeno.length, 1, "drugi klik se ni izvedel");
+  });
+
+  // pregled 20. 12. 2026: kdor bere samo fazo, ne sme videti uspeha ob napaki ali meji; »koncano« = cilj dosezen
+  it("izjema v beriDrevo: faza ni »koncano«, izid pove razlog", async () => {
+    const p = ponaredek(["[[korak: klik 1]]"], { beriDrevo: async () => Promise.reject(new Error("AT-SPI je padel")) });
+    const z = new ZankaZaslona(p.odv);
+    z.ukaz("Klikni Novo", true);
+    await z.tek;
+    assert.equal(z.stanje().faza, "ustavljeno");
+    assert.match(z.stanje().izid, /napake/);
+    assert.equal(p.izvedeno.length, 0);
+  });
+
+  it("meja casa: faza ni »koncano«, izid pove mejo", async () => {
+    let t = 0;
+    const p = ponaredek(["[[korak: klik 1]]"], { zdaj: () => t, najvecMs: 1000 });
+    const z = new ZankaZaslona({ ...p.odv, izvedi: async (k) => ((t += 600), p.izvedeno.push(k), { ok: true, opis: "" }) });
+    z.ukaz("Klikaj", true);
+    await dokler(() => z.stanje().faza === "polovica");
+    z.odgovor("nadaljuj", z.stanje().zeton);
+    await z.tek;
+    assert.equal(z.stanje().faza, "ustavljeno");
+    assert.match(z.stanje().izid, /meja/i);
+  });
+
+  it("ustavi() in sele nato izjema v beriDrevo: ostane ustavljeno z lastnikovim razlogom", async () => {
+    let zavrni: (e: Error) => void = () => {};
+    const p = ponaredek(["[[korak: klik 1]]"], { beriDrevo: () => new Promise<Drevo>((_, r) => (zavrni = r)) });
+    const z = new ZankaZaslona(p.odv);
+    z.ukaz("Klikni Novo", true);
+    await dokler(() => z.stanje().opis === "Berem okno.");
+    z.ustavi();
+    zavrni(new Error("pozna napaka"));
+    await z.tek;
+    assert.equal(z.stanje().faza, "ustavljeno");
+    assert.equal(z.stanje().izid, "Ustavil si Lino.");
+  });
+
+  it("izjema stare zanke ne konca nove (nov koncan ukaz po ustavitvi)", async () => {
+    let zavrni: (e: Error) => void = () => {};
+    let prvic = true;
+    const p = ponaredek(["[[korak: konec | Narejeno.]]"], { beriDrevo: () => (prvic ? ((prvic = false), new Promise<Drevo>((_, r) => (zavrni = r))) : Promise.resolve(DREVO)) });
+    const z = new ZankaZaslona(p.odv);
+    z.ukaz("Star cilj", true);
+    await dokler(() => z.stanje().opis === "Berem okno.");
+    z.ustavi();
+    const stara = z.tek;
+    assert.equal(z.ukaz("Nov cilj", true), "zacela");
+    zavrni(new Error("pozna napaka stare zanke"));
+    await stara;
+    await z.tek;
+    assert.equal(z.stanje().faza, "koncano", "cilj dosezen = edini »koncano«");
+    assert.equal(z.stanje().izid, "Narejeno.");
   });
 
   it("nov koncan ukaz zamenja preostali cilj; delni prepis se ne izvede", async () => {
@@ -317,7 +370,7 @@ describe("zanka na Lininem zaslonu", () => {
     z.odgovor("nadaljuj", z.stanje().zeton);
     await z.tek;
     assert.equal(p.izvedeno.length, 4);
-    assert.equal(z.stanje().faza, "koncano");
+    assert.equal(z.stanje().faza, "ustavljeno");
     assert.match(z.stanje().izid, /meja/i);
   });
 
@@ -401,12 +454,14 @@ describe("zanka na Lininem zaslonu", () => {
     await zd.tek;
     assert.equal(d.izvedeno.length, 0);
     assert.match(zd.stanje().izid, /Drsnik/);
+    assert.equal(zd.stanje().faza, "ustavljeno", "dry-run ni dosezen cilj");
     const x = ponaredek(["[[korak: klik 1]]"], { nastavitve: async () => ({ dovoljeno: "Linin zaslon ni vklopljen.", nacin: "ozadje", hitrost: "hitro", programi: {} }) });
     const zx = new ZankaZaslona(x.odv);
     zx.ukaz("Klikni", true);
     await zx.tek;
     assert.equal(x.klici.length, 0);
     assert.match(zx.stanje().izid, /ni vklopljen/);
+    assert.equal(zx.stanje().faza, "ustavljeno");
   });
 
   it("vrata: geslo, skrivnost, neznan gumb, stikalo, splosna potrditev", () => {
@@ -741,7 +796,7 @@ describe("svetovalec kot mozgani zanke (brez API kljuca)", () => {
     const zSlab = new ZankaZaslona(pSlab.odv);
     zSlab.ukaz("Naredi nekaj", true);
     await zSlab.tek;
-    assert.equal(zSlab.stanje().faza, "koncano");
+    assert.equal(zSlab.stanje().faza, "ustavljeno");
     assert.equal(zSlab.stanje().izid, "Model ni vrnil veljavnega koraka.");
     assert.equal(pSlab.izvedeno.length, 0);
   });
@@ -754,7 +809,7 @@ describe("svetovalec kot mozgani zanke (brez API kljuca)", () => {
     const z = new ZankaZaslona(p.odv);
     z.ukaz("Klikni", true);
     await z.tek;
-    assert.equal(z.stanje().faza, "koncano");
+    assert.equal(z.stanje().faza, "ustavljeno");
     assert.equal(z.stanje().izid, "Lina nima možganov za upravljanje (Nastavitve → Možgani).");
   });
 
@@ -777,7 +832,7 @@ describe("svetovalec kot mozgani zanke (brez API kljuca)", () => {
     const z1 = new ZankaZaslona(ponaredek([], { model: odvZ.model }).odv);
     z1.ukaz("Preberi okno", true);
     await z1.tek;
-    assert.equal(z1.stanje().faza, "koncano");
+    assert.equal(z1.stanje().faza, "ustavljeno");
     assert.match(z1.stanje().izid, /Zasebno pravilo.*drevesa okna/i);
     assert.deepEqual(klici, [], "ob zasebnem pravilu drevo ne gre svetovalcu");
 
@@ -786,7 +841,7 @@ describe("svetovalec kot mozgani zanke (brez API kljuca)", () => {
     const z2 = new ZankaZaslona(ponaredek([], { model: odvZ.model }).odv);
     z2.ukaz("Preberi okno", true);
     await z2.tek;
-    assert.equal(z2.stanje().faza, "koncano");
+    assert.equal(z2.stanje().faza, "ustavljeno");
     assert.match(z2.stanje().izid, /vprašaj.*drevesa okna/i);
     assert.deepEqual(klici, [], "brez privolitve za NALOGA_POGOVORA ne gre svetovalcu");
 
@@ -810,7 +865,7 @@ describe("svetovalec kot mozgani zanke (brez API kljuca)", () => {
     const z = new ZankaZaslona(ponaredek([], { model: odvZ.model }).odv);
     z.ukaz("Klikni", true);
     await z.tek;
-    assert.equal(z.stanje().faza, "koncano");
+    assert.equal(z.stanje().faza, "ustavljeno");
     assert.match(z.stanje().izid, /Svetovalec ni odgovoril/);
   });
 
@@ -835,7 +890,7 @@ describe("svetovalec kot mozgani zanke (brez API kljuca)", () => {
     const z = new ZankaZaslona(ponaredek([], { model: odvZ.model }).odv);
     z.ukaz("Klikni", true);
     await z.tek;
-    assert.equal(z.stanje().faza, "koncano");
+    assert.equal(z.stanje().faza, "ustavljeno");
     assert.equal(z.stanje().izid, "Zasebno pravilo je vklopljeno: drevesa okna ne pošiljam v oblak.");
     assert.equal(vodjaKlican, 0, "ko so mozgani nastavljeni, se svetovalec ne poklice");
   });

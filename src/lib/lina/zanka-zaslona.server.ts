@@ -251,7 +251,7 @@ export class ZankaZaslona {
     const nadzor = (this.nadzor = new AbortController());
     // napaka stare (ustavljene) zanke ne sme koncati nove
     this.tek = this.teci(nadzor.signal).catch(() => {
-      if (this.nadzor === nadzor) this.koncaj("koncano", "Zanka se je ustavila zaradi napake.");
+      if (this.nadzor === nadzor) this.koncaj("ustavljeno", "Zanka se je ustavila zaradi napake.");
     });
     return "zacela";
   }
@@ -332,6 +332,7 @@ export class ZankaZaslona {
     return new Promise((r) => (this.cakanje = { vrste, razresi: r }));
   }
 
+  /** »koncano« samo, ko je cilj dosezen (model potrdi konec); napaka, meja, zavrnitev, dry-run = »ustavljeno« z razlogom v izidu. */
   private koncaj(faza: "koncano" | "ustavljeno", izid: string): void {
     if (!this.tece()) return;
     this.faza = faza;
@@ -372,8 +373,8 @@ export class ZankaZaslona {
       this.faza = "dela";
       const n = await this.odv.nastavitve();
       if (ustavljen()) return;
-      if (n.dovoljeno) return this.koncaj("koncano", n.dovoljeno);
-      if (this.korak >= this.najvec || zdaj() - zacetek >= najvecMs) return this.koncaj("koncano", `Dosežena meja (${this.najvec} korakov ali ${Math.round(najvecMs / 60_000)} min).`);
+      if (n.dovoljeno) return this.koncaj("ustavljeno", n.dovoljeno);
+      if (this.korak >= this.najvec || zdaj() - zacetek >= najvecMs) return this.koncaj("ustavljeno", `Dosežena meja (${this.najvec} korakov ali ${Math.round(najvecMs / 60_000)} min).`);
       if (!vprasano && (this.korak >= Math.ceil(this.najvec / 2) || zdaj() - zacetek >= najvecMs / 2)) {
         vprasano = true;
         // nov koncan ukaz je tudi izrecna odlocitev lastnika (ni tisina)
@@ -384,7 +385,7 @@ export class ZankaZaslona {
       this.opis = "Berem okno.";
       const d = await this.odv.beriDrevo(signal);
       if (ustavljen()) return;
-      if (typeof d === "string") return this.koncaj("koncano", d);
+      if (typeof d === "string") return this.koncaj("ustavljeno", d);
       const naslov = kratko(d.okno, 60);
       if (naslov && !this.odprto.includes(naslov)) this.odprto.push(naslov);
       // CAPTCHA vedno, prijava (polje z geslom) enkrat na okno: tega model ne vidi in ne resuje
@@ -404,11 +405,11 @@ export class ZankaZaslona {
       let razlog = "";
       const odgovor = await this.odv.model(NAVODILO, this.sporocilo(d, n.programi, dnevnik, zadnjiIzid), signal).catch((e) => ((razlog = e instanceof RazlogZanke ? e.message : ""), null));
       if (ustavljen()) return;
-      if (razlog) return this.koncaj("koncano", razlog);
+      if (razlog) return this.koncaj("ustavljeno", razlog);
       if (gen !== this.generacija) continue; // nov cilj: odgovor za stari cilj se zavrze
       const k = odgovor ? razberiKorak(odgovor) : null;
       if (!k) {
-        if (++napake >= NAJVEC_NAPAK_MODELA) return this.koncaj("koncano", "Model ni vrnil veljavnega koraka.");
+        if (++napake >= NAJVEC_NAPAK_MODELA) return this.koncaj("ustavljeno", "Model ni vrnil veljavnega koraka.");
         zadnjiIzid = "odgovor ni imel veljavne vrstice [[korak: ...]]";
         konecGen = -1; // konec velja le, ce sta konca zaporedna (pregled agy 19. 12.)
         continue;
@@ -438,7 +439,7 @@ export class ZankaZaslona {
         }
         continue;
       }
-      if (n.nacin === "dry-run") return this.koncaj("koncano", `Dry-run: naslednji korak bi bil ${opis}. Nič ni izvedeno.`);
+      if (n.nacin === "dry-run") return this.koncaj("ustavljeno", `Dry-run: naslednji korak bi bil ${opis}. Nič ni izvedeno.`);
       let izv = this.izvedljiv(k, d, n.programi);
       if (typeof izv === "string") {
         zadnjiIzid = izv;
@@ -449,20 +450,20 @@ export class ZankaZaslona {
         const p = await this.cakaj("caka_potrditev", `Čaka potrditev: ${opis} (${o.razlog}).`, ["dovoli", "zavrni"]);
         if (p === "ustavljeno") return;
         if (p === "nov_cilj") continue;
-        if (p === "zavrni") return this.koncaj("koncano", `Zavrnil si korak: ${opis}.`);
+        if (p === "zavrni") return this.koncaj("ustavljeno", `Zavrnil si korak: ${opis}.`);
         // potrditev velja samo za ISTI element v istem oknu: okno se je medtem lahko spremenilo
         if (izv.vrsta !== "odpri") {
           const po = await this.odv.beriDrevo(signal);
           if (ustavljen()) return;
           const zdajIzv = typeof po === "string" ? po : this.izvedljiv(k, po, n.programi);
-          if (typeof po === "string" || typeof zdajIzv === "string" || po.kljuc !== d.kljuc || !istiElement(izv, zdajIzv)) return this.koncaj("koncano", "Okno se je po potrditvi spremenilo: korak ni izveden.");
+          if (typeof po === "string" || typeof zdajIzv === "string" || po.kljuc !== d.kljuc || !istiElement(izv, zdajIzv)) return this.koncaj("ustavljeno", "Okno se je po potrditvi spremenilo: korak ni izveden.");
           izv = zdajIzv;
         }
       }
       const n2 = await this.odv.nastavitve();
       if (ustavljen()) return;
       if (gen !== this.generacija) continue;
-      if (n2.dovoljeno) return this.koncaj("koncano", n2.dovoljeno);
+      if (n2.dovoljeno) return this.koncaj("ustavljeno", n2.dovoljeno);
       this.faza = "dela";
       this.opis = `Korak ${this.korak}: ${opis}`;
       // hitrost kazalca: kazalec na element, nato zakasnitev (lastnik v ogledu vidi, kam bo Lina kliknila)
