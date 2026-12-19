@@ -7,3 +7,9 @@ for args in ([], ["1", "2", "3"], ["a", "1", "1", "1", "100"], ["1", "1", "0", "
     r = subprocess.run([sys.executable, "-I", S, *args], capture_output=True, timeout=10, env={})
     assert r.returncode == 2, (args, r.returncode)
 print("ok")
+
+# 19. 12. 2026: paket deb gradi electron-builder po lupina/package.json; brez vnosa bi okvir v nameščeni Lini tiho izostal
+import json
+PKG = json.loads(P.parent.parent.joinpath("lupina", "package.json").read_text())
+assert {"from": "../scripts/lina-okvir.py", "to": "lina/lina-okvir.py"} in PKG["build"]["extraResources"], "lina-okvir.py ni v paketu deb"
+print("ok paket")

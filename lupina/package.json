@@ -69,6 +69,10 @@
         "to": "lina/lina-atspi.py"
       },
       {
+        "from": "../scripts/lina-okvir.py",
+        "to": "lina/lina-okvir.py"
+      },
+      {
         "from": "../dist/lina-mcp.mjs",
         "to": "lina/lina-mcp.mjs"
       },
