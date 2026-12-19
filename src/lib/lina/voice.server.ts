@@ -51,6 +51,7 @@ import { aktivniKlici, klicTece } from "./aktivni-klic.ts";
 import { Zbiralnik, trenutniZbiralnik, vZbiralniku } from "./meritve.server.ts";
 import type { ModelRazumevanja } from "./razumevanje.server.ts";
 import { ogrejZaKlic } from "./ogrevanje-klica.server.ts";
+import { vstopiVKlicTajnice } from "./tajnica-topla.server.ts";
 import { obIzrekuKlicatelja, pravilaZaKlic, zazeniPospravljanjePosnetkov } from "./snemanje.server.ts";
 import { twimlLive } from "./live/twiml.ts";
 import { izdajZetonLive } from "./live/zeton.ts";
@@ -627,6 +628,12 @@ async function obdelajVoiceZahtevo(
   }
   // Preverjena zahteva klica: ogrej povezave do Googla in zeton (samo ob stikalu; brez vsebine klica).
   void ogrejZaKlic(resolveDataDir(dir));
+  // lastnik 19. 12. 2026: svetovalec tajnice se pripravi ze ob prihodu klica (pred prevzemom, med posnetim pozdravom); ista seja ves klic
+  if (params.CallSid) {
+    // obrati te zahteve gredo samo v sejo tega klica (pregled ECC: brez vezave bi besede klicatelja A lahko prisle v sejo klica B)
+    vstopiVKlicTajnice(params.CallSid);
+    void import("./tajnica-svetovalec.server.ts").then((m) => m.pripraviTajnicoObKlicu(resolveDataDir(dir), params.CallSid!)).catch(() => undefined);
+  }
 
   const obr = url.searchParams.get("obr") ?? "0";
   // cak=K: zahteva po vmesnem stavku. Podpis je ze preverjen cez cel naslov s poizvedbo, zato K ni ponarejen;

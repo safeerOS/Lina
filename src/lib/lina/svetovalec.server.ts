@@ -334,10 +334,8 @@ async function zapisiSvetovalce(root: string, nov?: { agenti?: unknown; tajnica?
 }
 
 /** En klic enega agenta v prazni mapi; ključi API iz okolja ne smejo preglasiti prijave programa (in iti v račun po porabi). */
-export async function klic(kdo: Svetovalec, vprasanje0: string, zagon: Zagon = zazeni, m?: { signal?: AbortSignal; najvec?: number; surovo?: boolean }): Promise<string> {
-  // vsak klic (tajnica, vodja, vprasajSvetovalca) zakrije skrivnosti, ne le vprasajSvetovalca (neodvisni pregled 12. 12., 2.3)
-  const vprasanje = zakrijZaPosiljanje(vprasanje0).besedilo;
-  // dovoljeni seznam (kot pri nalogah): zunanji program ne dobi ključev ponudnikov, žetonov Twilio/GitHub ali SSH_AUTH_SOCK
+/** Okolje zunanjega programa: dovoljeni seznam (brez kljucev, zetonov in SSH_AUTH_SOCK), brez zaslona, brez branja datotek iz »@/pot«. */
+export function okoljeSvetovalca(kdo: Svetovalec): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => DOVOLJENO_OKOLJE.test(k)));
   for (const k of ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"]) delete env[k]; // brezglavi nacin zaslona ne potrebuje (tudi claude)
   if (kdo !== "claude") {
@@ -348,6 +346,20 @@ export async function klic(kdo: Svetovalec, vprasanje0: string, zagon: Zagon = z
   // obe stikali: brez njiju claude sam prebere datoteko iz »@/pot« v besedilu, tudi z --tools "" (preverjeno 11. 12. 2026)
   env.CLAUDE_CODE_DISABLE_FILE_MENTIONS = "1";
   env.CLAUDE_CODE_DISABLE_ATTACHMENTS = "1";
+  return env;
+}
+
+/** Claude kot topla seja (lastnik 19. 12. 2026): isti program in iste zastavice kot klic, vprasanja po vrsticah JSON skozi en proces. */
+export async function ukazTopleSeje(cwd: string): Promise<[string, string[]] | null> {
+  const u = await ukazAgenta("claude", "", cwd);
+  return u ? [u[0], [...u[1], "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]] : null;
+}
+
+export async function klic(kdo: Svetovalec, vprasanje0: string, zagon: Zagon = zazeni, m?: { signal?: AbortSignal; najvec?: number; surovo?: boolean }): Promise<string> {
+  // vsak klic (tajnica, vodja, vprasajSvetovalca) zakrije skrivnosti, ne le vprasajSvetovalca (neodvisni pregled 12. 12., 2.3)
+  const vprasanje = zakrijZaPosiljanje(vprasanje0).besedilo;
+  // dovoljeni seznam (kot pri nalogah): zunanji program ne dobi ključev ponudnikov, žetonov Twilio/GitHub ali SSH_AUTH_SOCK
+  const env = okoljeSvetovalca(kdo);
   const cwd = await mkdtemp(path.join(tmpdir(), "lina-svetovalec-"));
   let posrednik: Awaited<ReturnType<typeof dbusPosrednik>> = null;
   try {
