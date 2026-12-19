@@ -20,7 +20,7 @@ import { Ikona } from "./domov.tsx";
  * Zavihek Kontrola tiska (lastnik 24. 11. 2026): fotografija + referenca -> izmerjene stevilke in oznacena slika.
  * Stevilke prikazemo dobesedno iz izida meritve; opis modela (ce je vklopljen) je samo besedilo poleg njih (<p>, nikoli HTML).
  */
-const POLJE = "rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none focus:border-[var(--aurora-1)]";
+const POLJE = "rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm focus:border-[var(--color-ink)]";
 
 type Stanje = Awaited<ReturnType<typeof stanjeKontroleTiskaFn>>;
 
@@ -351,7 +351,7 @@ export function KontrolaTiskaPanel() {
         </label>
         {napaka ? <p role="alert" className="text-sm text-[var(--color-signal)]">{napaka}</p> : null}
         <div className="flex flex-wrap gap-2">
-          <button type="submit" disabled={zaposlen || (!foto && !prejeta) || !ref || !stanje?.knjiznice} className="rounded-full bg-[var(--color-signal)] px-5 py-2 text-sm text-[var(--color-on-ink)] disabled:opacity-50">
+          <button type="submit" disabled={zaposlen || (!foto && !prejeta) || !ref || !stanje?.knjiznice} className="rounded-full bg-[var(--color-ink-fill)] px-5 py-2 text-sm text-[var(--lina2-na-polnilu)] disabled:opacity-50">
             {zaposlen ? t("ktMerim") : t("ktIzmeri")}
           </button>
           <button type="button" className="lina-gumb-majhen" disabled={!stanje?.knjiznice} onClick={() => void pdf()}>

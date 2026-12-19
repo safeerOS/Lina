@@ -34,7 +34,7 @@ const SAMA_NE: Partial<Record<NonNullable<Projekt["samaNe"]>, Beseda2>> = {
   izklopljeno: "cakaNeIzklopljeno",
 };
 
-const GLAVNI = "rounded-full bg-[var(--color-signal)] px-5 py-1.5 text-sm font-medium text-[var(--color-on-ink)] disabled:opacity-50";
+const GLAVNI = "rounded-full bg-[var(--color-ink-fill)] px-5 py-1.5 text-sm font-medium text-[var(--lina2-na-polnilu)] disabled:opacity-50";
 const TIHI = "rounded-full px-4 py-1.5 text-sm text-[var(--color-moss)] hover:text-[var(--color-ink)] disabled:opacity-50";
 
 /** Stanje orkestratorja za seznam sej: hitro osveževanje samo, dokler kaj teče. */
@@ -61,7 +61,7 @@ export function PreklopNacina({ nacin, onNacin, cakajo }: { nacin: "pogovor" | "
       <button type="button" aria-pressed={nacin === "naloge"} className={gumb(nacin === "naloge")} onClick={() => onNacin("naloge")}>
         {t2("sejeNacinNaloge")}
         {cakajo > 0 ? (
-          <span className="min-w-5 rounded-full bg-[var(--color-signal)] px-1.5 text-center text-xs font-medium tabular-nums text-[var(--color-on-ink)]">
+          <span className="min-w-5 rounded-full bg-[var(--color-ink-fill)] px-1.5 text-center text-xs font-medium tabular-nums text-[var(--lina2-na-polnilu)]">
             <span className="sr-only">{t2("sejeSCaka")}: </span>{cakajo}
           </span>
         ) : null}

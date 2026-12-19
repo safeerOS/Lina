@@ -88,7 +88,7 @@ export function UcenjePopravkovKartica({ osveziZnak }: { osveziZnak?: number }) 
       <label className="flex cursor-pointer items-start gap-2 text-xs">
         <input
           type="checkbox"
-          className="mt-0.5 h-4 w-4 accent-[var(--aurora-1)]"
+          className="mt-0.5 h-4 w-4 accent-[var(--color-ink)]"
           checked={stanje.vklopljen}
           disabled={zaposlen}
           onChange={(e) => void preklopi(e.target.checked)}
@@ -121,7 +121,7 @@ export function UcenjePopravkovKartica({ osveziZnak }: { osveziZnak?: number }) 
                 <button
                   type="button"
                   disabled={zaposlen}
-                  className="rounded-full bg-[var(--color-ink)] px-3 py-1 text-xs text-[var(--color-on-ink)] disabled:opacity-50"
+                  className="rounded-full bg-[var(--color-ink)] px-3 py-1 text-xs text-[var(--color-paper)] disabled:opacity-50"
                   onClick={() => void shrani(k.id, k.predlogPravila)}
                 >
                   {t2("popShrani")}

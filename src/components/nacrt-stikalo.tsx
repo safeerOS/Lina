@@ -162,7 +162,7 @@ export function NacrtStikalo({ id }: { id: string }) {
             setObrati(n);
             void nastaviVarovalaAgentovFn({ data: { najvecObratov: n } }).then((r) => setObrati(r.najvecObratov)).catch(() => setObrati(prej));
           }}
-          className="mt-1 max-w-xs rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-1.5 text-sm outline-none focus:border-[var(--aurora-1)]"
+          className="mt-1 max-w-xs rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-1.5 text-sm outline-none focus:border-[var(--color-ink)]"
         >
           {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => <option key={n} value={n}>{n}</option>)}
         </select>
@@ -182,7 +182,7 @@ export function NacrtStikalo({ id }: { id: string }) {
             setMozgani(m);
             void nastaviMozganeProgramiranjaFn({ data: { mozgani: m } }).catch(() => setMozgani(prej));
           }}
-          className="mt-1 max-w-xs rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-1.5 text-sm outline-none focus:border-[var(--aurora-1)]"
+          className="mt-1 max-w-xs rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-1.5 text-sm outline-none focus:border-[var(--color-ink)]"
         >
           <option value="gemini">Gemini (Google)</option>
           <option value="vertex">Vertex AI (Google Cloud)</option>

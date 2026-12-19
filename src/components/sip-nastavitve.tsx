@@ -171,7 +171,7 @@ export function SipNastavitve({ onError }: { onError: (message: string) => void 
               onClick={() => uporabiPredlogo(p)}
               className={`rounded-full border px-3 py-1 text-xs transition-colors ${
                 registrar.trim() === p.registrar
-                  ? "border-[var(--color-signal)] bg-[var(--color-signal)] text-[var(--color-on-ink)]"
+                  ? "border-[var(--color-signal)] bg-[var(--color-signal)] text-[var(--color-paper)]"
                   : "border-[var(--color-rule)] hover:border-[var(--color-ink)]"
               }`}
             >

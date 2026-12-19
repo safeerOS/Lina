@@ -127,6 +127,8 @@ const POLJA_NASTAVITVE: Record<string, string[]> = {
   mozgani: ["Možgani", "Ponudnik", "Preveri ključ"],
   podatki: ['id="snemanje-vklop"', 'id="snemanje-zavrnitev"', 'id="snemanje-hramba"', 'id="mapa"', "Shranjevanje"],
   dodatki: ['id="nast-dodatki"', 'id="om-naslov-polje"', 'id="om-kljuc"'],
+  // Z1 (posvet zasnove 19. 12. 2026): ploscice in okna Domova se urejajo v Nastavitvah
+  domov: ['id="nast-domov"'],
   strani: ['id="nast-strani"'],
   narocila: ['id="nast-narocila"'],
   dovoljenja: ['id="nast-dovoljenja"'],
