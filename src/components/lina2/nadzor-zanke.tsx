@@ -31,6 +31,13 @@ export function NadzorZanke({ zVnosom = true, trak = false, onPokazi }: { zVnoso
   const nId = useId();
   const vnosId = useId();
   const tece = !!st && TECE.has(st.faza);
+  const fokusVTraku = useRef(false);
+  // ko trak izgine s fokusom v sebi (npr. po Ustavi), fokus gre na vsebino strani, ne na body
+  useEffect(() => {
+    if (!trak || tece || !fokusVTraku.current) return;
+    fokusVTraku.current = false;
+    document.getElementById("glavna-vsebina")?.focus();
+  }, [trak, tece]);
 
   const osvezi = useCallback(() => void zankaZaslonaStanjeFn().then((n) => zivo.current && setSt(n)).catch(() => undefined), []);
   useEffect(() => {
@@ -89,17 +96,20 @@ export function NadzorZanke({ zVnosom = true, trak = false, onPokazi }: { zVnoso
   }
 
   if (!st) return null;
-  if (trak && !tece) return null;
   const konec = st.faza === "koncano" || st.faza === "ustavljeno";
   const vrstica = tece
     ? `${t2("zankaDela").replace("{k}", String(st.korak)).replace("{n}", String(st.najvec))}${st.opis ? ` · ${st.opis}` : ""}`
     : st.faza === "ustavljeno"
       ? `${st.izid} ${t2("zankaUstavljena")}`
       : st.izid;
+  // trak: en stalen element zivega obmocja (isti polozaj v drevesu, napove tudi konec); vidni del samo med delom
+  const zivoObmocje = trak ? <p className="sr-only" role="status" aria-live="polite">{tece || konec ? vrstica : ""}</p> : null;
+  if (trak && !tece) return <>{zivoObmocje}{null}</>;
   if (!tece && !konec && !zVnosom) return null;
 
   return (
-    <section className={`${trak ? "lina2-trak-dela " : ""}flex flex-col gap-2 rounded-lg border border-[var(--color-rule)] bg-[var(--color-sheet)] p-2 text-sm`} aria-labelledby={nId}>
+    <>{zivoObmocje}
+    <section onFocus={() => (fokusVTraku.current = true)} onBlur={() => (fokusVTraku.current = false)} className={`${trak ? "lina2-trak-dela " : ""}flex flex-col gap-2 rounded-lg border border-[var(--color-rule)] bg-[var(--color-sheet)] p-2 text-sm`} aria-labelledby={nId}>
       <div className="flex flex-wrap items-center gap-2">
         <strong id={nId}>{t2("zankaNaslov")}</strong>
         <span className="rounded-full border border-[var(--color-rule)] px-2 text-xs text-[var(--color-moss)]">{t2(st.zaslon === "svoj" ? "zankaSvoj" : "zankaTvoj")}</span>
@@ -110,7 +120,7 @@ export function NadzorZanke({ zVnosom = true, trak = false, onPokazi }: { zVnoso
         ) : null}
       </div>
       {trak && st.cilj ? <p className="text-xs font-semibold">{st.cilj}</p> : null}
-      <p role="status" aria-live="polite" className="text-xs">
+      <p role={trak ? undefined : "status"} aria-live={trak ? undefined : "polite"} className="text-xs">
         {vrstica}
       </p>
       {trak && st.zadnje ? <p className="text-xs text-[var(--color-moss)]">{t2("zankaZadnje").replace("{d}", st.zadnje)}</p> : null}
@@ -150,5 +160,6 @@ export function NadzorZanke({ zVnosom = true, trak = false, onPokazi }: { zVnoso
       ) : null}
       {napaka ? <p role="alert" className="text-xs text-[var(--color-signal)]">{napaka}</p> : null}
     </section>
+    </>
   );
 }

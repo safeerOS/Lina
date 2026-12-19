@@ -12,6 +12,9 @@ test("trak Lina dela je takoj pod glavo okvirja (na vseh straneh) in kaze cilj, 
   assert.match(n, /st\.cilj/);
   assert.match(n, /st\.zadnje/);
   assert.match(n, /t2\("zankaPokaziZaslon"\)/);
-  assert.match(n, /if \(trak && !tece\) return null/, "trak samo med delom");
+  assert.match(n, /const zivoObmocje = trak \? <p className="sr-only" role="status"/, "trak: stalno zivo obmocje");
+  assert.match(n, /if \(trak && !tece\) return <>\{zivoObmocje\}\{null\}<\/>;/, "isti polozaj zivega obmocja, vidno samo med delom");
+  assert.match(n, /return \(\s*<>\{zivoObmocje\}/);
+  assert.match(n, /getElementById\("glavna-vsebina"\)\?\.focus\(\)/, "fokus ne pade na body, ko trak izgine");
   assert.doesNotMatch(n, /%/, "brez odstotkov napredka");
 });
