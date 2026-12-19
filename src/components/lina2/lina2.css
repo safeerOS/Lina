@@ -1808,3 +1808,11 @@
 .lina-prednost:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
 .lina-prednost-ime { font-weight: 700; }
 @media (prefers-reduced-motion: reduce) { .lina-prednost { transition: none; } }
+
+/* Trak »Lina dela« v glavi (19. 12. 2026): lepljiv, viden samo med delom */
+.lina2-trak-dela {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  margin: 0 1.25rem;
+}

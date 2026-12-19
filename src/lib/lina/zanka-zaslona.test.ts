@@ -54,6 +54,15 @@ function ponaredek(odgovori: string[], o: Partial<OdvisnostiZanke> & { drevo?: (
 }
 
 describe("zanka na Lininem zaslonu", () => {
+  it("trak »Lina dela«: stanje pove cilj in zadnje izvedeno dejanje (iz izvajalnika, ne iz besedila modela)", async () => {
+    const p = ponaredek(["[[korak: klik 1]]", "[[korak: konec | ok]]"]);
+    const z = new ZankaZaslona(p.odv);
+    z.ukaz("Odpri nov dokument", true);
+    await z.tek;
+    assert.equal(z.stanje().cilj, "Odpri nov dokument");
+    assert.match(z.stanje().zadnje, /klik/i);
+  });
+
   it("nov cilj med delom: »konec« starega cilja ne velja za novi cilj", async () => {
     let z!: InstanceType<typeof ZankaZaslona>;
     let i = 0;

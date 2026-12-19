@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { zankaZaslonaStanjeFn, zankaZaslonaUkazFn } from "@/lib/lina/functions.ts";
+import { intervalVidno } from "../vidno-interval.ts";
 import { t2 } from "./besedila.ts";
 
 type Stanje = Awaited<ReturnType<typeof zankaZaslonaStanjeFn>>;
 type Ukaz = "ustavi" | "dovoli" | "zavrni" | "nadaljuj" | "naredil_sem" | "zapri_zaslon";
 const TECE = new Set(["dela", "caka_potrditev", "caka_tebe", "polovica"]);
 const OSVEZI_MS = 1000;
+/** trak v glavi: ko zanka miruje, redko preveri, ali se je zacela (npr. iz pogovora). */
+const OSVEZI_MIRUJE_MS = 5000;
 /** min 44 px: Ustavi in odgovori so glavni ukrepi, tudi na dotik. */
 const GUMB = "min-h-[44px] min-w-[44px] rounded-full border border-[var(--color-rule)] bg-[var(--color-surface)] px-4 text-sm";
 
@@ -15,7 +18,11 @@ const GUMB = "min-h-[44px] min-w-[44px] rounded-full border border-[var(--color-
  * sem, nadaljuj« pri CAPTCHA ali prijavi; po koncu ena vrstica, kaj je odprla, in »Zapri Linin zaslon«. Vnos nove smeri ostane odklenjen
  * (koncan stavek ob Enter; glas samo ob pritisku mikrofona v pogovoru). Komentarji brez sumnikov.
  */
-export function NadzorZanke({ zVnosom = true }: { zVnosom?: boolean }) {
+/**
+ * trak (posvet ChatGPT, Grok in agy 19. 12. 2026): ista komponenta v glavi okvirja na vseh straneh, vidna samo med delom; pokaze cilj,
+ * kje dela, kaj dela zdaj in zadnje izvedeno dejanje (iz izvajalnika), brez odstotkov; Pokazi Linin zaslon, Ustavi, Dovoli / Zavrni.
+ */
+export function NadzorZanke({ zVnosom = true, trak = false, onPokazi }: { zVnosom?: boolean; trak?: boolean; onPokazi?: () => void }) {
   const [st, setSt] = useState<Stanje | null>(null);
   const [cilj, setCilj] = useState("");
   const [napaka, setNapaka] = useState("");
@@ -41,6 +48,10 @@ export function NadzorZanke({ zVnosom = true }: { zVnosom?: boolean }) {
     const t = window.setInterval(osvezi, OSVEZI_MS);
     return () => window.clearInterval(t);
   }, [tece, osvezi]);
+  useEffect(() => {
+    if (!trak || tece) return;
+    return intervalVidno(osvezi, OSVEZI_MIRUJE_MS);
+  }, [trak, tece, osvezi]);
 
   const poslji = useCallback(async (data: { ukaz: Ukaz | "cilj"; besedilo?: string; koncan?: boolean; zeton?: string }) => {
     setNapaka("");
@@ -61,7 +72,9 @@ export function NadzorZanke({ zVnosom = true }: { zVnosom?: boolean }) {
   useEffect(() => {
     if (!tece) return;
     const tipka = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented) void poslji({ ukaz: "ustavi" });
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault(); // trak v glavi in nadzor na strani: ustavi se poslje enkrat
+      void poslji({ ukaz: "ustavi" });
     };
     window.addEventListener("keydown", tipka);
     return () => window.removeEventListener("keydown", tipka);
@@ -76,6 +89,7 @@ export function NadzorZanke({ zVnosom = true }: { zVnosom?: boolean }) {
   }
 
   if (!st) return null;
+  if (trak && !tece) return null;
   const konec = st.faza === "koncano" || st.faza === "ustavljeno";
   const vrstica = tece
     ? `${t2("zankaDela").replace("{k}", String(st.korak)).replace("{n}", String(st.najvec))}${st.opis ? ` · ${st.opis}` : ""}`
@@ -85,7 +99,7 @@ export function NadzorZanke({ zVnosom = true }: { zVnosom?: boolean }) {
   if (!tece && !konec && !zVnosom) return null;
 
   return (
-    <section className="flex flex-col gap-2 rounded-lg border border-[var(--color-rule)] bg-[var(--color-sheet)] p-2 text-sm" aria-labelledby={nId}>
+    <section className={`${trak ? "lina2-trak-dela " : ""}flex flex-col gap-2 rounded-lg border border-[var(--color-rule)] bg-[var(--color-sheet)] p-2 text-sm`} aria-labelledby={nId}>
       <div className="flex flex-wrap items-center gap-2">
         <strong id={nId}>{t2("zankaNaslov")}</strong>
         <span className="rounded-full border border-[var(--color-rule)] px-2 text-xs text-[var(--color-moss)]">{t2(st.zaslon === "svoj" ? "zankaSvoj" : "zankaTvoj")}</span>
@@ -95,9 +109,14 @@ export function NadzorZanke({ zVnosom = true }: { zVnosom?: boolean }) {
           </button>
         ) : null}
       </div>
+      {trak && st.cilj ? <p className="text-xs font-semibold">{st.cilj}</p> : null}
       <p role="status" aria-live="polite" className="text-xs">
         {vrstica}
       </p>
+      {trak && st.zadnje ? <p className="text-xs text-[var(--color-moss)]">{t2("zankaZadnje").replace("{d}", st.zadnje)}</p> : null}
+      {trak && onPokazi ? (
+        <button type="button" className={`${GUMB} self-start`} onClick={onPokazi}>{t2("zankaPokaziZaslon")}</button>
+      ) : null}
       {st.faza === "caka_potrditev" ? (
         <div className="flex flex-wrap gap-2">
           <button type="button" className={GUMB} disabled={zaposlen} onClick={() => void poslji({ ukaz: "dovoli", zeton: st.zeton })}>{t2("zankaDovoli")}</button>

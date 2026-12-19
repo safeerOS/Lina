@@ -468,6 +468,8 @@ export function Lina2Okvir(props: Props) {
               </p>
             </div>
           </header>
+          {/* trak »Lina dela« na vseh straneh; na Pogovoru in Nalogah je isti nadzor ze v plosci (brez podvojenega Ustavi) */}
+          {aktivnaStran !== "pogovor" && aktivnaStran !== "racunalnik" ? <NadzorZanke trak onPokazi={() => pojdi("racunalnik")} zVnosom={false} /> : null}
 
           <main id="glavna-vsebina" tabIndex={-1} className="lina2-vsebina">
             {aktivnaStran === "domov" && nacin === "osebna" && !(props.pravila.imeLastnika ?? "").trim() ? (
@@ -485,7 +487,6 @@ export function Lina2Okvir(props: Props) {
                 onPrevzeto={prevzeto}
                 strani={meni.map((m) => m.id)}
                 posodobitev={posodobitev}
-                dodatekStanja={<NadzorZanke zVnosom={false} />}
               />
             ) : null}
             {aktivnaStran === "pogovor" || aktivnaStran === "racunalnik" ? (

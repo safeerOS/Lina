@@ -65,7 +65,8 @@ export type OdvisnostiZanke = {
 export type FazaZanke = "miruje" | "dela" | "caka_potrditev" | "caka_tebe" | "polovica" | "ustavljeno" | "koncano";
 /** Stanje za vrstico (lokalno): brez cilja, brez vnesenega besedila (samo stevilo znakov), brez gesel. */
 /** zeton: generacija in stevilka vprasanja; odgovor velja samo za vprasanje s tem zetonom. */
-export type StanjeZanke = { faza: FazaZanke; korak: number; najvec: number; opis: string; izid: string; odprto: string[]; zeton: string };
+/** cilj in zadnje: za trak »Lina dela« (zadnje = zadnji izvedeni korak iz izvajalnika, ne besedilo modela). */
+export type StanjeZanke = { faza: FazaZanke; korak: number; najvec: number; opis: string; izid: string; odprto: string[]; zeton: string; cilj: string; zadnje: string };
 export type OdgovorZanki = "dovoli" | "zavrni" | "nadaljuj" | "naredil_sem";
 type Prebujenje = OdgovorZanki | "ustavljeno" | "nov_cilj";
 
@@ -186,6 +187,7 @@ export class ZankaZaslona {
   private korak = 0;
   private opis = "";
   private izid = "";
+  private zadnje = "";
   private odprto: string[] = [];
   private nadzor: AbortController | null = null;
   private cakanje: { vrste: readonly OdgovorZanki[]; razresi: (p: Prebujenje) => void } | null = null;
@@ -206,7 +208,7 @@ export class ZankaZaslona {
   }
 
   stanje(): StanjeZanke {
-    return { faza: this.faza, korak: this.korak, najvec: this.najvec, opis: this.opis, izid: this.izid, odprto: [...this.odprto], zeton: this.cakanje ? this.zeton : "" };
+    return { faza: this.faza, korak: this.korak, najvec: this.najvec, opis: this.opis, izid: this.izid, odprto: [...this.odprto], zeton: this.cakanje ? this.zeton : "", cilj: kratko(this.cilj, 120), zadnje: this.zadnje };
   }
 
   private tece(): boolean {
@@ -226,6 +228,7 @@ export class ZankaZaslona {
     this.korak = 0;
     this.opis = "";
     this.izid = "";
+    this.zadnje = "";
     this.odprto = [];
     this.kazalecLine = null;
     this.faza = "dela";
@@ -418,6 +421,7 @@ export class ZankaZaslona {
       const r = await this.odv.izvedi(izv, signal).catch(() => ({ ok: false, opis: "napaka" }));
       if (izv.vrsta === "odpri" && r.ok && !this.odprto.includes(izv.program)) this.odprto.push(izv.program);
       dnevnik.push(`${opis}${r.ok ? "" : " (ni uspelo)"}`);
+      this.zadnje = kratko(`${opis}${r.ok ? "" : " (ni uspelo)"}`, 120);
       zadnjiIzid = r.ok ? `izvedeno: ${opis}` : `ni uspelo: ${opis}`;
     }
   }
@@ -632,7 +636,7 @@ const zankaZa = (root: string) => {
 /** zaslon: »svoj« = Lina dela na svojem navideznem zaslonu, »tvoj« = na tvojem samo kaze (zanka tam ne dela). */
 export type StanjeZankeLastnik = StanjeZanke & { zaslon: "svoj" | "tvoj" };
 const zStanjem = (root: string): StanjeZankeLastnik => ({
-  ...(zanke.get(root)?.stanje() ?? { faza: "miruje", korak: 0, najvec: NAJVEC_KORAKOV, opis: "", izid: "", odprto: [], zeton: "" }),
+  ...(zanke.get(root)?.stanje() ?? { faza: "miruje", korak: 0, najvec: NAJVEC_KORAKOV, opis: "", izid: "", odprto: [], zeton: "", cilj: "", zadnje: "" }),
   zaslon: okoljeLininegaZaslona() ? "svoj" : "tvoj",
 });
 
