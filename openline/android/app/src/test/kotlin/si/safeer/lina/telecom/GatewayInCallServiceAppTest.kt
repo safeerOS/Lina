@@ -42,8 +42,8 @@ class GatewayInCallServiceAppTest {
         // 16. 12. 2026: povezan racunalnik brez glasu ni »ni povezave z racunalnikom«
         assertEquals(si.safeer.lina.protocol.RingTimeoutGate.NI_GLASU_RACUNALNIKA, SamostojnaPripravljenost.razlogNeprevzema(ni, racunalnik = true, samostojnaPripravljena = false, potLive = false, modelNedosegljiv = nedosegljiv, glasRacunalnika = false))
         assertEquals(ni, SamostojnaPripravljenost.razlogNeprevzema(ni, racunalnik = false, samostojnaPripravljena = false, potLive = false, modelNedosegljiv = nedosegljiv, glasRacunalnika = null))
-        // 16. 12. 2026 (lastnik): racunalnik javi »Lina ne sprejema« - telefon klica ne preda in Lina na telefonu se ne oglasi
-        assertEquals(si.safeer.lina.protocol.PotPrevzema.NI, SamostojnaPripravljenost.potPrevzema(racunalnik = true, samostojnaPripravljena = true, potLive = true, glasRacunalnika = true, sprejemaRacunalnik = false))
+        // 20. 12. 2026 (lastnik, nadomesti 16. 12.): racunalnik javi »ne sprejema« - klic dobi pripravljena Lina na telefonu
+        assertEquals(si.safeer.lina.protocol.PotPrevzema.SAMOSTOJNO, SamostojnaPripravljenost.potPrevzema(racunalnik = true, samostojnaPripravljena = true, potLive = true, glasRacunalnika = true, sprejemaRacunalnik = false))
         assertEquals(si.safeer.lina.protocol.PotPrevzema.RACUNALNIK, SamostojnaPripravljenost.potPrevzema(racunalnik = true, samostojnaPripravljena = true, potLive = true, glasRacunalnika = true, sprejemaRacunalnik = null))
         assertEquals(si.safeer.lina.protocol.RingTimeoutGate.LINA_NE_SPREJEMA, SamostojnaPripravljenost.razlogNeprevzema(ni, racunalnik = true, samostojnaPripravljena = true, potLive = true, modelNedosegljiv = nedosegljiv, glasRacunalnika = true, sprejemaRacunalnik = false))
         // samostojni nacin pripravljen, model ne tece, racunalnik brez glasu: vzrok je model

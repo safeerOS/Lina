@@ -36,6 +36,7 @@
     <string name="open_wireless">Abrir Depuración inalámbrica</string>
     <string name="close">Cerrar</string>
     <string name="lina_ne_sprejema">Lina no atiende llamadas ahora (ajustado en Lina), las llamadas suenan para usted</string>
+    <string name="lina_ne_sprejema_racunalnik">El ordenador no atiende llamadas: las atiende Lina en el teléfono</string>
     <string name="lina_answers_pc">Lina contesta a través del ordenador</string>
     <string name="lina_answers_local">Lina contesta en este teléfono</string>
     <string name="lina_silent_no_key">Lina se queda en silencio: añada una clave en Ajustes</string>

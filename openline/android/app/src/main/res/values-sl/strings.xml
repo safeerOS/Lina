@@ -36,6 +36,7 @@
     <string name="open_wireless">Odpri brezžično odpravljanje napak</string>
     <string name="close">Zapri</string>
     <string name="lina_ne_sprejema">Lina zdaj ne sprejema klicev (nastavitev v Lini), klici zvonijo vam</string>
+    <string name="lina_ne_sprejema_racunalnik">Računalnik klicev ne sprejema – klice sprejema Lina na telefonu</string>
     <string name="lina_answers_pc">Lina odgovarja prek računalnika</string>
     <string name="lina_answers_local">Lina odgovarja sama v tem telefonu</string>
     <string name="lina_silent_no_key">Lina se ne oglasi: dodajte ključ v Nastavitvah</string>

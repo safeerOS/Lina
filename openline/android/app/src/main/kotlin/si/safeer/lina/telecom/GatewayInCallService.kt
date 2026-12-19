@@ -434,7 +434,7 @@ class GatewayInCallService : InCallService() {
             if (evaluate(callId, call) == TakeoverVerdict.REFUSE) return@Runnable
             if (!si.safeer.lina.asistent.PredgretjeSeje.vklopljeno(this)) return@Runnable // privzeto vklopljeno (lastnik 13. 12. 2026); izklop: podatki ostanejo doma do prevzema
             if (GatewayRuntime.racunalnikPrevzame()) return@Runnable // racunalnik z glasom ima prednost, sejo odpre on
-            if (GatewayRuntime.sprejemaRacunalnik() == false) return@Runnable // Lina ne sprejema: prevzema ne bo, seje ne odpiraj
+            // 20. 12. 2026: racunalnik, ki ne sprejema, ne ustavi Line na telefonu (racunalnikPrevzame() je takrat false)
             val gemini = LokalniPrehodUpravljalnik.gemini ?: return@Runnable
             if (SamostojnaPripravljenost.glasovnaPot(this) != si.safeer.lina.samostojna.live.GlasovnaPot.GEMINI) return@Runnable
             predgreti.add(callId)

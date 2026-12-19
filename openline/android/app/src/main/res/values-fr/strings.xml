@@ -36,6 +36,7 @@
     <string name="open_wireless">Ouvrir le débogage sans fil</string>
     <string name="close">Fermer</string>
     <string name="lina_ne_sprejema">Lina ne prend pas d\'appels pour le moment (réglé dans Lina), les appels sonnent chez vous</string>
+    <string name="lina_ne_sprejema_racunalnik">L\'ordinateur ne prend pas d\'appels : Lina sur le téléphone les prend</string>
     <string name="lina_answers_pc">Lina répond via l\'ordinateur</string>
     <string name="lina_answers_local">Lina répond sur ce téléphone</string>
     <string name="lina_silent_no_key">Lina reste silencieuse : ajoutez une clé dans les Paramètres</string>
