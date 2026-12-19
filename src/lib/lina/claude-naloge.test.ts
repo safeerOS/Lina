@@ -391,6 +391,8 @@ describe("claude-naloge: locitev", () => {
       // 29. 11. 2026 (NALOGA-76): »Ustavi vse« preklice naloge agentov (prekliciVseNaloge, dinamicni uvoz); pot klica ga ne uvaza
       "lib/lina/ustavi-vse.server.ts",
       "lib/lina/zagon.server.ts",
+      // 19. 12. 2026 (0.2.51): zanka zaslona vzame samo vidniZnaki (odstrani nevidne znake iz imen v drevesu); ni na poti klica
+      "lib/lina/zanka-zaslona.server.ts",
       // 29. 11. 2026 (naloga 43): zaslon-naprave uvaza samo vidniZnaki (cistilo nevidnih znakov); orodje asistentke, ni na poti klica
       "lib/lina/zaslon-naprave.server.ts",
       // 29. 11. 2026 (naloga 45): sifriranje preveri lokalno nastavitev gita s seznamom vodje (VARNE_NASTAVITVE); orodje asistentke, pot klica ga ne uvaza

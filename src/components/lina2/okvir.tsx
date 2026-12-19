@@ -19,6 +19,7 @@ import { ZvezkiPanel } from "./zvezki.tsx";
 const GrafiPanel = lazy(() => import("../grafi/grafi.tsx"));
 import { KontrolaTiskaPanel } from "./kontrola-tiska.tsx";
 import { AsistentPanel } from "./pogovor.tsx";
+import { NadzorZanke } from "./nadzor-zanke.tsx";
 import { PrevzetiKliciPanel } from "./prevzeti-klici.tsx";
 import { usePreverjeniKlici } from "@/lib/lina/preverjeni-klici.ts";
 import { t2 } from "./besedila.ts";
@@ -484,11 +485,13 @@ export function Lina2Okvir(props: Props) {
                 onPrevzeto={prevzeto}
                 strani={meni.map((m) => m.id)}
                 posodobitev={posodobitev}
+                dodatekStanja={<NadzorZanke zVnosom={false} />}
               />
             ) : null}
             {aktivnaStran === "pogovor" || aktivnaStran === "racunalnik" ? (
               <AsistentPanel
                 naloge={aktivnaStran === "racunalnik"}
+                dodatekStanja={<NadzorZanke zVnosom={aktivnaStran === "racunalnik"} />}
                 onNaloge={(b) => pojdi(b ? "racunalnik" : "pogovor")}
                 cakaVprasanj={vprasanj}
                 brain={props.brain}
