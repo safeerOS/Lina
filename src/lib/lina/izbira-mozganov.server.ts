@@ -18,6 +18,7 @@ import { posnetekPorabe } from "./poraba-modelov.ts";
 import { hideSecret } from "./providers.ts";
 import { izlocitevVzrok, jeIzlocen, klicPoVerigi, prevelikZa, stanjeNedelujocega, verigaPreklopa, vrstaNapake, zabeleziNadomestek, type NamenKlica } from "./preklop-ponudnikov.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
+import { jeBrezOmrezja, usmeri } from "./usmerjevalnik.ts";
 import { IME_PONUDNIKA, jeBrezplacenModel, type BrainProvider } from "./types.ts";
 
 export { NASTAVITVE_IZBIRE, NAJVEC_VERIGE, nastavitveIzbire, urejenaVeriga, zasebnoPraviloVklopljeno, zasebnoBlokiraOblak, zasebnoBlokiraKlic, zavrniTwilioObPravilu, nacinZasebnega, zasebnoVOblakDovoljeno, NALOGA_POGOVORA, type NacinZasebnega } from "./zasebno-varovala.server.ts";
@@ -66,7 +67,7 @@ export async function nacrtMozganov(dir: string | undefined, opis: OpisNaloge, o
   // z rezervnimi potmi (veriga, OmniRoute, slovenska rezerva), ki jih nacrt izkljuci
   if (!zasebno && vsi.length < 2 && (await pogovorBrain(root).catch(() => null))) return null;
   const r = razvrstiZahtevnost(opis);
-  return { ...r, red: vrstniRed(r.stopnja, vsi, n.prvi[r.stopnja]), ...(zasebno ? { zasebno: true as const } : {}) };
+  return { ...r, red: usmeri(vrstniRed(r.stopnja, vsi, n.prvi[r.stopnja]), jeBrezOmrezja(), jeLokalniMozgan), ...(zasebno ? { zasebno: true as const } : {}) };
 }
 
 // --- dnevnik porabe po kljucu (brez kljuca; samo ponudnik in oznaka) ------------------------------------------------
