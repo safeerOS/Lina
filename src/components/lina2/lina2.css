@@ -1784,3 +1784,27 @@
     min-height: 28rem;
   }
 }
+
+/* Posvet Grok in agy 19. 12. 2026: vrstica treh prednosti na Domovu (ena vrsta stanja, ne kartice) */
+.lina-prednosti {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+.lina-prednost {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  min-height: 2.5rem;
+  padding: .45rem .9rem;
+  border: 1px solid var(--color-rule);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-size: .9rem;
+  transition: background-color .15s ease-out, border-color .15s ease-out;
+}
+.lina-prednost:hover { background: var(--color-sheet); }
+.lina-prednost:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
+.lina-prednost-ime { font-weight: 700; }
+@media (prefers-reduced-motion: reduce) { .lina-prednost { transition: none; } }

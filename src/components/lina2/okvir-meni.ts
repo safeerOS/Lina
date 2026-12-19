@@ -73,15 +73,18 @@ export function menijStrani(
   return izid;
 }
 
-/** Lastnik 9. 12. 2026: na prvi ravni menija samo glavne strani, Nastavitve na dnu, ostalo pod »Več«. */
-const GLAVNE: ReadonlyArray<Stran> = ["domov", "pogovor", "klic", "narocila", "telefon", "znanje"];
+/**
+ * Lastnik 9. 12. 2026: na prvi ravni menija samo glavne strani, Nastavitve na dnu, ostalo pod »Več«.
+ * Lastnik 19. 12. 2026 (posvet Grok in agy): prva raven pet strani v tem vrstnem redu; Narocila, Znanje in Povezi telefon pod »Več«.
+ */
+const GLAVNE: ReadonlyArray<Stran> = ["domov", "pogovor", "klic", "koledar", "imenik"];
 const DNO: ReadonlyArray<Stran> = ["nastavitve"];
 
 export type SkupineMenija = { glavno: VnosMenija[]; vec: VnosMenija[]; dno: VnosMenija[]; vecOdprt: boolean };
 
 /** Razdeli vidne vnose v skupine; »Več« je odprt, kadar je aktivna stran v njem (da je izbira vedno vidna). */
 export function skupineMenija(meni: ReadonlyArray<VnosMenija>, aktivna: string): SkupineMenija {
-  const glavno = meni.filter((v) => GLAVNE.includes(v.id));
+  const glavno = meni.filter((v) => GLAVNE.includes(v.id)).sort((a, b) => GLAVNE.indexOf(a.id) - GLAVNE.indexOf(b.id));
   const dno = meni.filter((v) => DNO.includes(v.id));
   const vec = meni.filter((v) => !GLAVNE.includes(v.id) && !DNO.includes(v.id));
   return { glavno, vec, dno, vecOdprt: vec.some((v) => v.id === aktivna) };

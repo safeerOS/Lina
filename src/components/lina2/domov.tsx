@@ -185,7 +185,30 @@ export function DomovIzbiraNastavitve({ strani }: { strani?: string[] }) {
 }
 
 /** Zacetna stran (Z1): pozdrav v eni vrstici, ukazna vrstica je sidro (okvir.tsx), »Kaj potrebuje tebe« samo, ko kaj caka, zadnji klici. */
-export function DomovPanel({ calls, podjetje, onOdpri, brain, ukaz, glas, onPrevzeto, strani, posodobitev: posodobitevProp, dodatekStanja }: {
+/** Posvet Grok in agy 19. 12. 2026: tri prednosti Line v eni vrstici stanja (tajnica, svetovalci, Linin zaslon); vsaka vodi na svojo stran. */
+function PrednostiDomov({ linija, brain, novih, onOdpri }: { linija: OznakaLinije; brain: BrainPublic; novih: number; onOdpri: Odpri }) {
+  const pika = linija.ton === "ok" ? "lina2-pika-ok" : linija.ton === "zaprta" ? "lina2-pika-slaba" : "lina2-pika-neznano";
+  const vodi = brain.vodi ?? (brain.nastavljen ? brain.provider : null);
+  return (
+    <nav className="lina-prednosti" aria-label={t2("prednostiSkupina")}>
+      <button type="button" className="lina-prednost" onClick={() => onOdpri("klic")}>
+        <span className={`lina2-pika ${pika}`} aria-hidden="true" />
+        <span className="lina-prednost-ime">{t2("prednostTajnica")}</span>
+        <span>{t(linija.kljuc)}{novih > 0 ? ` · ${t2("prednostNovih").replace("{n}", String(novih))}` : ""}</span>
+      </button>
+      <button type="button" className="lina-prednost" onClick={() => onOdpri("nastavitve")}>
+        <span className="lina-prednost-ime">{t2("prednostSvetovalci")}</span>
+        <span>{vodi ?? t2("prednostIzberiSvetovalce")}</span>
+      </button>
+      <button type="button" className="lina-prednost" onClick={() => onOdpri("racunalnik")}>
+        <span className="lina-prednost-ime">{t2("prednostZaslon")}</span>
+        <span>{t2("prednostPokaziZaslon")}</span>
+      </button>
+    </nav>
+  );
+}
+
+export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas, onPrevzeto, strani, posodobitev: posodobitevProp, dodatekStanja }: {
   calls: CallSession[];
   podjetje: string;
   /** Naloga 16: skupna oznaka linije (racunalnik in telefon), oznaka-linije.ts. */
@@ -310,6 +333,9 @@ export function DomovPanel({ calls, podjetje, onOdpri, brain, ukaz, glas, onPrev
   return (
     <section className="mt-5 flex flex-col gap-5">
       <GooglePrijavaObvestilo onNastavitve={() => onOdpri("nastavitve")} />
+      {/* posvet Grok in agy 19. 12. 2026: kar caka lastnika, najprej; Z1: samo, ko kaj caka */}
+      <KajPotrebujeTebeKartica nepregledaniKlici={novih} onOdpri={onOdpri} strani={strani} kdaj={zdaj ? (iso) => kdajBesedilo(iso, zdaj) : undefined} skrijPrazno />
+      <PrednostiDomov linija={linija} brain={brain} novih={novih} onOdpri={onOdpri} />
       <div className="lina-scena">
         <img className="lina-scena-lik" src="/lina/lina-domov.webp" alt="" width={802} height={1100} loading="eager" decoding="async" />
         <div className="lina-scena-sredina">
@@ -395,8 +421,6 @@ export function DomovPanel({ calls, podjetje, onOdpri, brain, ukaz, glas, onPrev
         </div>
       </div>
 
-      {/* NALOGA-90: pod sceno (ne v desnem stolpcu), da ne prekrije obraza in ne potisne Zadnjih klicev pod rob; Z1: samo, ko kaj caka. */}
-      <KajPotrebujeTebeKartica nepregledaniKlici={novih} onOdpri={onOdpri} strani={strani} kdaj={zdaj ? (iso) => kdajBesedilo(iso, zdaj) : undefined} skrijPrazno />
     </section>
   );
 }
