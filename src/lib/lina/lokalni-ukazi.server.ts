@@ -30,6 +30,7 @@ import { brezLocil, jePotrditevMcp, jeVprasanjeMcp, KONEC_MCP } from "./ponudba-
 import { jeZasebniIp } from "./splet.ts";
 import { razresiDns } from "./splet-povezava.server.ts";
 import { jeZaslonVklopljen, zasebnoNaRacunalniku } from "./zaslon-naprave.server.ts";
+import { razresiJezikUporabnika } from "./jezik.server.ts";
 
 export type OdvisnostiLokalnih = OdvisnostiUpravljanja & {
   /** Zagon programa v ozadju (preizkus: lazen); vrne true, ce je proces zagnan. */
@@ -501,7 +502,14 @@ async function vDrevesu(k: Kontekst, u: Extract<UkazStreznika, { vrsta: "stevilk
   // kazalec samo znotraj okna, ki ga je Lina vezala
   if (!g || cx < g.X || cy < g.Y || cx >= g.X + g.WIDTH || cy >= g.Y + g.HEIGHT) return { ok: false, napaka: "Element je zunaj okna (ni viden)." };
   const ok = await zaporednoMiska(() => k.xdotool(["mousemove", String(cx), String(cy)]));
-  return ok === null ? { ok: false, napaka: "Premik kazalca ni uspel." } : { ok: true, izVirov: true, rezultat: `Kazalec je na [${kratko(z.vloga, 30)}] »${kratko(z.ime, 80)}«.` };
+  if (ok === null) return { ok: false, napaka: "Premik kazalca ni uspel." };
+  // 0.2.51 (Skydive 3): okvir okoli kontrolnika (meje AT-SPI, obrezane na vezano okno) in oznaka »Klikni: ime« - Lina NE klikne;
+  // risba je lokalna (okno pomocnika, prepustno za klike, brez fokusa), izgine po 10 s, ob Esc ali kliku v kontrolnik
+  const o = okvirVOknu([x, y, w, h], g);
+  const en = (await razresiJezikUporabnika(k.root).catch(() => "sl")) === "en";
+  const r = await pokaziOznake(k, odv, [{ ...polozajOznake(o, g), besedilo: `${en ? "Click" : "Klikni"}: ${kratko(z.ime, 60) || kratko(z.vloga, 30)}` }], SEKUND_OKVIRJA, o);
+  const opis = `Kazalec je na [${kratko(z.vloga, 30)}] »${kratko(z.ime, 80)}«.`;
+  return { ok: true, izVirov: true, rezultat: r ? `${opis} (Okvirja na zaslonu ni: ${r})` : `${opis} Okvir je na zaslonu ${SEKUND_OKVIRJA} s (Esc ali klik nanj ga skrije); kliknete sami.` };
 }
 
 function elementSt(root: string, st: number): { el: Element; okno: Okno; opis: string } | { napaka: string } {
@@ -523,6 +531,20 @@ function kliknemN(root: string, st: number): IzidLokalnega {
 
 /* ------------------------------------------------------------------ oznake na zaslonu */
 
+type Okvir = { x: number; y: number; w: number; h: number };
+type Geometrija = { X: number; Y: number; WIDTH: number; HEIGHT: number };
+const SEKUND_OKVIRJA = 10;
+/** Meje kontrolnika (x, y, w, h) obrezane na vezano okno: okvir nikoli ne seze cez tuje okno. */
+function okvirVOknu([x, y, w, h]: number[], g: Geometrija): Okvir {
+  const x0 = Math.max(Math.round(x!), g.X), y0 = Math.max(Math.round(y!), g.Y);
+  const x1 = Math.min(Math.round(x! + w!), g.X + g.WIDTH), y1 = Math.min(Math.round(y! + h!), g.Y + g.HEIGHT);
+  return { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) };
+}
+/** Oznaka nad okvirjem (34 tock: okvir 7 + oznaka); ce nad njim v oknu ni prostora, pod njim. */
+function polozajOznake(o: Okvir, g: Geometrija): { x: number; y: number } {
+  return { x: o.x, y: o.y - 34 >= g.Y ? o.y - 34 : o.y + o.h + 10 };
+}
+
 async function skrijOznake(k: Kontekst, odv: OdvisnostiLokalnih): Promise<void> {
   const p = oznakeNaZaslonu.get(k.root);
   oznakeNaZaslonu.delete(k.root);
@@ -534,10 +556,10 @@ async function skrijOznake(k: Kontekst, odv: OdvisnostiLokalnih): Promise<void> 
   }
 }
 
-/** Oznake (x, y v zaslonskih tockah) za `sekund` s; null = prikazane, sicer razlog. */
-async function pokaziOznake(k: Kontekst, odv: OdvisnostiLokalnih, oznake: Array<{ x: number; y: number; besedilo: string }>, sekund: number): Promise<string | null> {
+/** Oznake (x, y v zaslonskih tockah) za `sekund` s, po zelji z okvirjem okoli kontrolnika; null = prikazane, sicer razlog. */
+async function pokaziOznake(k: Kontekst, odv: OdvisnostiLokalnih, oznake: Array<{ x: number; y: number; besedilo: string }>, sekund: number, okvir?: Okvir): Promise<string | null> {
   await skrijOznake(k, odv);
-  const h = await k.pomocnik("oznake", { oznake, sekund });
+  const h = await k.pomocnik("oznake", { oznake, sekund, ...(okvir ? { okvir } : {}) });
   if (h.ok !== true || typeof h.pid !== "number") return k.razlogPomocnika(h);
   const zagon = await k.zagonProcesa(h.pid);
   if (zagon) oznakeNaZaslonu.set(k.root, { pid: h.pid, zagon });

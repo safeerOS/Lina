@@ -101,6 +101,16 @@ describe("razberiLokalniUkaz", () => {
     assert.equal(razberiLokalniUkaz("pokaži na"), null);
   });
 
+  it("0.2.51 »kje je gumb X« / »where is the X button«: pokazi (samo z besedo vloge, sicer je pogovor)", () => {
+    assert.deepEqual(razberiLokalniUkaz("Kje je gumb Shrani?"), { vrsta: "pokazi", ime: "gumb shrani" });
+    assert.deepEqual(razberiLokalniUkaz("kje je polje za iskanje"), { vrsta: "pokazi", ime: "polje za iskanje" });
+    assert.deepEqual(razberiLokalniUkaz("Lina, pokaži kje je zavihek Nastavitve"), { vrsta: "pokazi", ime: "zavihek nastavitve" });
+    assert.deepEqual(razberiLokalniUkaz("where is the Save button?"), { vrsta: "pokazi", ime: "save button" });
+    assert.deepEqual(razberiLokalniUkaz("where is the search field"), { vrsta: "pokazi", ime: "search field" });
+    // brez besede vloge je to vprasanje za model (»kje je Ljubljana«), ne ukaz
+    for (const v of ["kje je Ljubljana", "where is Paris", "kje je moj telefon", "kje je gumb", "where is the button", "Kje je meni najbližja lekarna?"]) assert.equal(razberiLokalniUkaz(v), null, v);
+  });
+
   it("posnetek in snemanje", () => {
     assert.deepEqual(razberiLokalniUkaz("posnetek zaslona"), { vrsta: "posnetek" });
     assert.deepEqual(razberiLokalniUkaz("take a screenshot"), { vrsta: "posnetek" });

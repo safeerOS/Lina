@@ -48,6 +48,8 @@ export type OdvisnostiZaslona = {
   /** Cakanje po zagonu aplikacije (preizkus: brez cakanja). */
   pocakaj?: (ms: number, signal: AbortSignal) => Promise<void>;
   zdaj?: () => number;
+  /** Pot pomocnika lina-atspi.py za varovalo slike (preizkus); privzeto ista kot pri upravljanju oken. */
+  skriptaAtspi?: string;
 };
 
 const NASTAVITVE = "zaslon-nastavitve.json";
@@ -94,9 +96,9 @@ const NEVAREN_ZASLON = /(GlobalActions|ActionsDialog|PowerMenu|Shutdown|Reboot|M
 const ZASEBNA_AKTIVNOST = /(sporocil|klepet|chat|messag|conversation|inbox|sms|mms)/i;
 /** Okno brez aplikacije: zavesa obvestil, vrstica stanja, zaklenjen zaslon. */
 const ZASEBNO_OKNO = /(NotificationShade|StatusBar|Keyguard|Bouncer|LockScreen)/i;
-/** Okna racunalnika s sporocili, posto, klepetom in gesli (razred ali naslov). */
+/** Okna racunalnika s sporocili, posto, klepetom in gesli (razred ali naslov); 0.2.51: tudi Safeer Scit (razred safeer-os.scit, naslov Safeer Ščit/Shield). */
 /** ApplicationFrameHost: aplikacije UWP (Posta, Outlook) na Windows nimajo lastnega imena procesa - zavrnjene vse. */
-export const ZASEBNO_OKNO_RACUNALNIKA = /(signal|telegram|whatsapp|thunderbird|evolution|geary|mailspring|element|discord|slack|messenger|viber|skype|teams|keepass|bitwarden|1password|seahorse|keyring|safeer.?link|sporo[cč]il|klepet|mail|outlook|inbox|prejeto|gmail|proton|po[sš]ta|bank|nlb|paypal|revolut|lastpass|dashlane|authenticator|gesl|password|applicationframehost)/i;
+export const ZASEBNO_OKNO_RACUNALNIKA = /(signal|telegram|whatsapp|thunderbird|evolution|geary|mailspring|element|discord|slack|messenger|viber|skype|teams|keepass|bitwarden|1password|seahorse|keyring|safeer.?link|sporo[cč]il|klepet|mail|outlook|inbox|prejeto|gmail|proton|po[sš]ta|bank|nlb|paypal|revolut|lastpass|dashlane|authenticator|gesl|password|applicationframehost|safeer.?os.?scit|safeer.?(?:shield|schild|escudo|bouclier|scudo)|(?<![a-zčšž])[sš][cč]it(?![a-zčšž]))/i;
 
 /* ------------------------------------------------------------------ stikalo */
 
@@ -512,7 +514,7 @@ function pripraviZaslon(dir: string | undefined, odv: OdvisnostiZaslona) {
     if (!orodje) return { napaka: windows() ? "PowerShell ni na voljo." : "Ni zaslona (DISPLAY/WAYLAND_DISPLAY) ali orodja za posnetek (grim, import, gnome-screenshot, scrot, xwd)." };
     // okno v ospredju: zasebno = zavrnitev
     // X11: id, razred in naslov okna v ospredju; posname se samo to okno (ne obvestila in okna v ozadju)
-    const oknoX11 = async (): Promise<{ id: string; opis: string } | "brez-razreda" | null> => {
+    const oknoX11 = async (): Promise<{ id: string; opis: string; pid?: number; naslov?: string; razred?: string } | "brez-razreda" | null> => {
       const xd = najdi("xdotool");
       if (!xd || !okolje().DISPLAY || okolje().WAYLAND_DISPLAY) return null;
       const id = await izvedi(xd, ["getactivewindow"]).then((r) => besedilo(r.stdout).trim()).catch(() => "");
@@ -524,9 +526,11 @@ function pripraviZaslon(dir: string | undefined, odv: OdvisnostiZaslona) {
       // brez razreda bi zasebno okno prepoznal samo naslov (ki ga doloci aplikacija): ni posnetka
       if (!raz) return "brez-razreda";
       const ime = await izvedi(xd, ["getwindowname", id]).then((r) => besedilo(r.stdout).trim()).catch(() => "");
-      return { id, opis: `${raz}\t${ime}` };
+      // 0.2.51: PID za varovalo slike (drevo dostopnosti); brez njega slika ne gre modelu
+      const pid = Number(await izvedi(xd, ["getwindowpid", id]).then((r) => besedilo(r.stdout).trim()).catch(() => ""));
+      return { id, opis: `${raz}\t${ime}`, naslov: ime, razred: raz, ...(Number.isInteger(pid) && pid > 0 ? { pid } : {}) };
     };
-    const oknoZdaj = async (): Promise<{ id: string | null; opis: string } | "brez-razreda" | null> =>
+    const oknoZdaj = async (): Promise<{ id: string | null; opis: string; pid?: number; naslov?: string; razred?: string } | "brez-razreda" | null> =>
       windows()
         ? izvedi(orodje.program, ["-NoProfile", "-NonInteractive", "-Command", PS_OKNO], { timeout: 20_000 }).then((r) => ({ id: null, opis: besedilo(r.stdout).trim() })).catch(() => null)
         : oknoX11();
@@ -534,7 +538,8 @@ function pripraviZaslon(dir: string | undefined, odv: OdvisnostiZaslona) {
     // brez okna v ospredju (Wayland, brez xdotool) ni posnetka: ves zaslon bi zajel tudi zasebna okna (drugi krog pregleda 43, N7)
     if (!pred) return { napaka: "Okna v ospredju ni mogoce ugotoviti (Wayland ali brez xdotool), zato posnetka ni." };
     if (pred === "brez-razreda") return { napaka: "Razreda okna v ospredju ni mogoce ugotoviti (xprop WM_CLASS; ce xprop ni namescen: paket x11-utils), zato posnetka ni." };
-    if (zasebnoNaRacunalniku(pred.opis)) return { napaka: "Posnetek zavrnjen: v ospredju je okno s sporocili, posto ali gesli." };
+    // 0.2.51: ena vrstica »Tega okna ne gledam: ...« (sl/en), kot ob polju gesla
+    if (zasebnoNaRacunalniku(pred.opis)) return { napaka: await (await import("./varovalo-slike.server.ts")).vrsticaZasebno(async () => (await import("./jezik.server.ts")).razresiJezikUporabnika(root)) };
     // narekovaji iz naslova okna (ki ga doloci tuja aplikacija ali stran) ne smejo zapreti navedka v sporocilu lastniku
     const imeOkna = maskirajOpis(zakrijZnaneSkrivnosti(kratko(pred.opis.replace(/\t/g, " - "), 100))).replace(/[«»"]/g, "'") || "neznano okno";
     if ((await preden?.(imeOkna)) === false) return { napaka: "Pogled preskocen.", preskok: true };
@@ -556,6 +561,23 @@ function pripraviZaslon(dir: string | undefined, odv: OdvisnostiZaslona) {
         return { napaka: "Posnetek zavrnjen: okno v ospredju se je med posnetkom zamenjalo." };
       }
       if (predOpisom && !(await predOpisom())) return { napaka: "Pogled preklican med posnetkom; nic ni poslano.", preskok: true };
+      // 0.2.51 varovalo slike: polje gesla, zasebno okno ali neznano drevo = slika ne gre modelu, samo drevo brez gesel.
+      // Preostalo tveganje (pregled 0.2.51 D): drevo se bere PO posnetku; isto okno (id, razred, naslov) lahko vmes zamenja vsebino
+      // (npr. stran z geslom v istem zavihku brez spremembe naslova) - okno je kratko, popolne zapore ni brez zajema iz drevesa samega.
+      // shortcut: na Windows ni AT-SPI, varovalo tam ne tece (ostane zavrnitev po imenu okna); dodati UI Automation, ce bo treba
+      if (!windows()) {
+        const v = await import("./varovalo-slike.server.ts");
+        const skripta = odv.skriptaAtspi ?? (await import("./upravljanje-zaslona.server.ts")).skriptaAtspi();
+        const p = await v.preveriSliko({
+          izvedi,
+          python: najdi("python3"),
+          skripta,
+          env: v.okoljePomocnika(okolje()),
+          okna: pred.pid ? [{ pid: pred.pid, naslov: pred.naslov ?? "", razred: pred.razred ?? "" }] : [],
+          jezik: async () => (await import("./jezik.server.ts")).razresiJezikUporabnika(root),
+        });
+        if (!p.slika) return { okno: imeOkna, opis: p.besedilo, opisan: false };
+      }
       const o = await opisPosnetkaZ(pot, "racunalnik", signal);
       return { okno: imeOkna, opis: o.besedilo, opisan: o.ok };
     } finally {
@@ -704,7 +726,7 @@ export function orodjaZaslona(dir?: string, odv: OdvisnostiZaslona = {}): Orodje
       rokMs: 120_000,
       definicija: {
         ime: "posnetek_zaslona_racunalnika",
-        opis: "Pogled na okno v ospredju na tem racunalniku: kratek opis z modelom asistentke; posnetek se po opisu izbrise (ni shranjen). Zasebna okna (posta, klepet, gesla) so zavrnjena. namen = zakaj Lina gleda (lastnik ga vidi).",
+        opis: "Pogled na okno v ospredju na tem racunalniku: kratek opis z modelom asistentke; posnetek se po opisu izbrise (ni shranjen). Zasebna okna (posta, klepet, banka, gesla, Scit) so zavrnjena; ob polju za geslo ali brez drevesa dostopnosti slika ne gre modelu, vrne samo drevo okna brez gesel. namen = zakaj Lina gleda (lastnik ga vidi).",
         parametri: { type: "object", properties: { namen: { type: "string", minLength: 3, maxLength: 300 } }, required: ["namen"] },
       },
       izvedi: async (a, k) => {
