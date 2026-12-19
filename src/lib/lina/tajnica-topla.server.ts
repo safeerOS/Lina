@@ -115,9 +115,9 @@ export async function vprasajToplo(dir: string | undefined, poziv: string, signa
   return obrat;
 }
 
-/** Konec klica (ali »Ustavi vse«). */
-export function koncajToploTajnico(dir?: string): void {
+/** Konec klica (samo seja tega klica) ali »Ustavi vse« (brez klica: vsaka seja). */
+export function koncajToploTajnico(dir?: string, klic?: string): void {
   const root = resolveDataDir(dir);
   const s = seje.get(root);
-  if (s) zapri(root, s);
+  if (s && (!klic || s.klic === klic)) zapri(root, s);
 }

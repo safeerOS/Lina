@@ -51,7 +51,7 @@ import { aktivniKlici, klicTece } from "./aktivni-klic.ts";
 import { Zbiralnik, trenutniZbiralnik, vZbiralniku } from "./meritve.server.ts";
 import type { ModelRazumevanja } from "./razumevanje.server.ts";
 import { ogrejZaKlic } from "./ogrevanje-klica.server.ts";
-import { vstopiVKlicTajnice } from "./tajnica-topla.server.ts";
+import { koncajToploTajnico, vstopiVKlicTajnice } from "./tajnica-topla.server.ts";
 import { obIzrekuKlicatelja, pravilaZaKlic, zazeniPospravljanjePosnetkov } from "./snemanje.server.ts";
 import { twimlLive } from "./live/twiml.ts";
 import { izdajZetonLive } from "./live/zeton.ts";
@@ -352,6 +352,8 @@ export function sprostiAktivniKlic(root: string, sid: string): void {
 
 function pocistiKlic(root: string, sid: string): void {
   if (aktivniKlici.get(root)?.sid === sid) aktivniKlici.delete(root);
+  // podatki klicatelja ne zivijo v topli seji po koncu klica (pregled agy 19. 12.)
+  koncajToploTajnico(root, sid);
   const predpona = `${root}\n${sid}\n`;
   for (const kljuc of opravila.keys()) if (kljuc.startsWith(predpona)) opravila.delete(kljuc);
   for (const kljuc of delniIzreki.keys()) if (kljuc.startsWith(predpona)) delniIzreki.delete(kljuc);
@@ -632,7 +634,9 @@ async function obdelajVoiceZahtevo(
   if (params.CallSid) {
     // obrati te zahteve gredo samo v sejo tega klica (pregled ECC: brez vezave bi besede klicatelja A lahko prisle v sejo klica B)
     vstopiVKlicTajnice(params.CallSid);
-    void import("./tajnica-svetovalec.server.ts").then((m) => m.pripraviTajnicoObKlicu(resolveDataDir(dir), params.CallSid!)).catch(() => undefined);
+    // pregled agy 19. 12.: pomozni krak (Dial, ParentCallSid) ali drug klic ob zasedeni liniji ne sme zamenjati seje klica v teku
+    const linija = aktivniKlici.get(resolveDataDir(dir))?.sid;
+    if (!params.ParentCallSid && params.CallStatus !== "completed" && (!linija || linija === params.CallSid)) void import("./tajnica-svetovalec.server.ts").then((m) => m.pripraviTajnicoObKlicu(resolveDataDir(dir), params.CallSid!)).catch(() => undefined);
   }
 
   const obr = url.searchParams.get("obr") ?? "0";

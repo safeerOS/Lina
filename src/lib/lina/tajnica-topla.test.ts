@@ -117,3 +117,29 @@ test("vezava: preverjena zahteva klica pripravi toplo sejo za svoj CallSid", asy
   assert.ok(k > i && k < j, "obrati te zahteve vezani na CallSid");
   assert.ok(i > 0 && j > i, "priprava sele po preverbi podpisa Twilio");
 });
+
+test("konec klica zapre samo sejo tega klica; drug klic ali pomozni krak ne zapre seje klica v teku", async (t) => {
+  const s = await readFile(new URL("./voice.server.ts", import.meta.url), "utf8");
+  const pocisti = s.slice(s.indexOf("function pocistiKlic("), s.indexOf("function pocistiKlic(") + 600);
+  assert.match(pocisti, /koncajToploTajnico\(root, sid\)/, "konec klica zapre toplo sejo");
+  const i = s.indexOf("pripraviTajnicoObKlicu(resolveDataDir(dir), params.CallSid!)");
+  const pred = s.slice(i - 500, i);
+  assert.match(pred, /ParentCallSid/, "pomozni krak (Dial) ne pripravlja seje");
+  assert.match(pred, /aktivniKlici\.get\(/, "drug klic ob zasedeni liniji ne zamenja seje");
+  const koren = await realpath(await mkdtemp(path.join(tmpdir(), "lina-topla3-")));
+  const [dir, bin, dom] = await Promise.all(["d", "b", "h"].map((x) => mkdtemp(path.join(koren, x))));
+  const staro = [process.env.PATH, process.env.HOME];
+  const m = await import("./tajnica-topla.server.ts");
+  t.after(async () => {
+    m.koncajToploTajnico(dir!);
+    [process.env.PATH, process.env.HOME] = staro;
+    await rm(koren, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+  process.env.PATH = bin; process.env.HOME = dom;
+  await writeFile(path.join(bin!, "claude"), LAZNI(path.join(koren, "z.txt")), { mode: 0o755 });
+  await m.zacniToploTajnico(dir!, "CA1");
+  m.koncajToploTajnico(dir!, "CA9");
+  assert.ok(await m.vKlicuTajnice("CA1", () => m.vprasajToplo(dir!, "se tu", AbortSignal.timeout(2000), 900)), "tuj konec ne zapre seje");
+  m.koncajToploTajnico(dir!, "CA1");
+  assert.equal(await m.vKlicuTajnice("CA1", () => m.vprasajToplo(dir!, "po koncu", AbortSignal.timeout(2000), 900)), null);
+});
