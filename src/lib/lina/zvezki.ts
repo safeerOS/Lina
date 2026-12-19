@@ -346,3 +346,16 @@ export function besediloPrepisa(vrstice: ReadonlyArray<{ role?: unknown; text?: 
     .map((v) => `${v.role === "lina" ? "Lina" : "Klicatelj"}: ${String(v.text).trim()}`)
     .join("\n");
 }
+
+/** Stetje med pisanjem zapiska (zamisel Kompad, MIT, github.com/hudy9x/kompad): beseda = zaporedje s crko ali stevko. */
+export function steviloBesed(besedilo: string): { besede: number; znaki: number } {
+  const besede = besedilo.split(/\s+/).filter((b) => /[\p{L}\p{N}]/u.test(b)).length;
+  return { besede, znaki: besedilo.length };
+}
+
+/** Iskanje zvezkov po imenu (zamisel Kompad): brez razlikovanja velikih crk in strešic; prazno iskanje vrne vse. */
+export function filtrirajZvezke<T extends { ime: string }>(zvezki: ReadonlyArray<T>, iskanje: string): T[] {
+  const brez = (x: string) => x.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  const q = brez(iskanje.trim());
+  return q ? zvezki.filter((z) => brez(z.ime).includes(q)) : [...zvezki];
+}

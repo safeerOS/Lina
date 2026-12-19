@@ -5,7 +5,7 @@ import type { CallSession } from "@/lib/lina/types.ts";
 import { tZ, type BesedaZ } from "@/lib/lina/besedila-zvezki.ts";
 import { besedaDatotek, type BesedaDatotek } from "@/lib/lina/znanje-datoteke-besedila.ts";
 import type { NapakaZvezka, OdgovorZvezka, StanjeZvezkov, VirZvezka, Zvezek } from "@/lib/lina/zvezki.server.ts";
-import { VRSTE_PREOBLIKOVANJA, type VrstaPreoblikovanja } from "@/lib/lina/zvezki.ts";
+import { filtrirajZvezke, steviloBesed, VRSTE_PREOBLIKOVANJA, type VrstaPreoblikovanja } from "@/lib/lina/zvezki.ts";
 import { Ikona } from "./domov.tsx";
 
 /**
@@ -126,6 +126,7 @@ function DodajVir({ z, klici, zaposlen, onDejanje, onDatoteka }: { z: Zvezek; kl
   const [naslov, setNaslov] = useState("");
   const [ime, setIme] = useState("");
   const [besedilo, setBesedilo] = useState("");
+  const st = steviloBesed(besedilo);
   const [klic, setKlic] = useState("");
   return (
     <div className="flex flex-col gap-2 text-sm">
@@ -152,8 +153,9 @@ function DodajVir({ z, klici, zaposlen, onDejanje, onDatoteka }: { z: Zvezek; kl
         </label>
         <label className="flex flex-col gap-1">
           {tZ("besediloZapiska")}
-          <textarea className={POLJE} rows={3} value={besedilo} onChange={(e) => setBesedilo(e.target.value)} />
+          <textarea className={POLJE} rows={3} value={besedilo} aria-describedby="zvezek-stevec" onChange={(e) => setBesedilo(e.target.value)} />
         </label>
+        <p id="zvezek-stevec" className="text-xs text-[var(--color-moss)]">{tZ("stevec").replace("{b}", String(st.besede)).replace("{z}", String(st.znaki))}</p>
         <button type="submit" className="lina-gumb-majhen self-start" disabled={zaposlen || !ime.trim() || !besedilo.trim()}>{tZ("dodaj")}</button>
       </form>
       <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => (e.preventDefault(), onDejanje({ dejanje: "dodajVir", zvezek: z.id, vnos: { vrsta: "klic", klic } }))}>
@@ -177,9 +179,12 @@ function DodajVir({ z, klici, zaposlen, onDejanje, onDatoteka }: { z: Zvezek; kl
 
 export function ZvezkiPogled(p: Props) {
   const [ime, setIme] = useState("");
+  const [iskanje, setIskanje] = useState("");
   const [vprasanje, setVprasanje] = useState("");
   const s = p.stanje;
   const z = s?.zvezki.find((x) => x.id === p.izbran) ?? s?.zvezki[0] ?? null;
+  // iskanje velja samo, ko je polje vidno (vec kot 5 zvezkov); sicer bi ostal neviden filter (pregled ecc 19. 12.)
+  const vidni = s ? filtrirajZvezke(s.zvezki, s.zvezki.length > 5 ? iskanje : "") : [];
   return (
     <section className="mt-5 grid items-start gap-5 lg:grid-cols-2" aria-label={tZ("naslov")}>
       <div className="lina-kartica flex flex-col gap-3">
@@ -202,9 +207,16 @@ export function ZvezkiPogled(p: Props) {
               </label>
               <button type="submit" className="lina-gumb-majhen" disabled={p.zaposlen || !ime.trim()}>{tZ("ustvari")}</button>
             </form>
+            {s.zvezki.length > 5 ? (
+              <label className="flex items-center gap-2 text-sm">
+                {tZ("isciZvezke")}
+                <input className={POLJE} type="search" value={iskanje} onChange={(e) => setIskanje(e.target.value)} />
+              </label>
+            ) : null}
+            {s.zvezki.length && !vidni.length ? <p role="status" className="text-sm">{tZ("niZadetkov")}</p> : null}
             {s.zvezki.length ? (
               <ul className="flex flex-wrap gap-2" aria-label={tZ("naslov")}>
-                {s.zvezki.map((x) => (
+                {vidni.map((x) => (
                   <li key={x.id}>
                     <button type="button" className="lina-gumb-majhen" aria-pressed={x.id === z?.id} disabled={p.zaposlen} onClick={() => p.onIzberi(x.id)}>
                       {x.ime} ({x.viri.length})
