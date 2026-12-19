@@ -160,6 +160,12 @@ export function OrkestratorKartica({
             <span><span className="font-medium">{t2("turboNaslov")}</span><span className="block text-xs text-[var(--color-moss)]">{t2("turboOpis")}</span></span>
           </label>
         ) : null}
+        {sStikali ? (
+          <label className="flex cursor-pointer items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-0.5" checked={st.brezOmejitve === true} disabled={zaposlen} onChange={(e) => void ukaz({ vrsta: "brez-omejitve", vklop: e.target.checked })} />
+            <span><span className="font-medium">{t2("brezOmejitveNaslov")}</span><span className="block text-xs text-[var(--color-moss)]">{t2("brezOmejitveOpis")}</span></span>
+          </label>
+        ) : null}
       </div>
     );
   }
@@ -256,6 +262,10 @@ export function OrkestratorKartica({
       <label className="flex cursor-pointer items-start gap-2 text-sm" title={t2("turboOpis")}>
         <input type="checkbox" className="mt-0.5" checked={st.turbo} disabled={zaposlen} onChange={(e) => void ukaz({ vrsta: "turbo", vklop: e.target.checked })} />
         <span><strong>{t2("turboNaslov")}</strong><span className="sr-only"> — {t2("turboOpis")}</span></span>
+      </label>
+      <label className="flex cursor-pointer items-start gap-2 text-sm" title={t2("brezOmejitveOpis")}>
+        <input type="checkbox" className="mt-0.5" checked={st.brezOmejitve === true} disabled={zaposlen} onChange={(e) => void ukaz({ vrsta: "brez-omejitve", vklop: e.target.checked })} />
+        <span><strong>{t2("brezOmejitveNaslov")}</strong>{st.brezOmejitve ? <span className="block text-xs text-[var(--color-moss)]">{t2("brezOmejitveVklopljeno")}</span> : null}<span className="sr-only"> — {t2("brezOmejitveOpis")}</span></span>
       </label>
       <LininZaslon />
     </div>

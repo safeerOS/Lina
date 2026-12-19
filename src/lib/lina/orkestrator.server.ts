@@ -284,6 +284,12 @@ export type NastavitveOrkestratorja = {
   primerVhodIzhod?: boolean;
   /** Antigravity Turbo nacin: nenevarni koraki pisanja/preizkusov/ukazov tecejo samodejno brez vmesnih klikov potrditve. */
   turbo?: boolean;
+  /**
+   * Lastnik 19. 12. 2026: »čas in uporaba naročnine nista omejeni in Lina izvede celotno nalogo sama, ko jo uporabnik potrdi«. Privzeto izklopljeno.
+   * Nova naloga dobi brezStropa (krogi brez meje časa in žetonov, do varovala NAJVEC_KROGOV_BREZ_STROPA); svetovalci brez roka posveta in števca
+   * vprašanj. »Ustavi«, potrditve nevarnih dejanj, zasebno samo lokalno in dnevna meja plačljivih modelov (denar) ostanejo.
+   */
+  brezOmejitve?: boolean;
   /** Tocka 15 (privzeto vklopljeno): vrstica merilca (korak, kontekst, poraba, cas) po vsakem obratu v tem, kar model vidi. */
   merilec?: boolean;
   /** Vitki nacin (privzeto vklopljeno): modelu gre jedro orodij, ostala nalozi s poisci_orodja. Velja za nove naloge. */
@@ -336,6 +342,21 @@ export async function nastaviOrkestrator(vklopljen: boolean, dir?: string): Prom
 export async function jeTurboVklopljen(dir?: string): Promise<boolean> {
   const n = await readJsonFile<NastavitveOrkestratorja>(resolveDataDir(dir), NASTAVITVE_ORKESTRATORJA).catch(() => null);
   return n?.turbo === true;
+}
+
+export async function jeBrezOmejitev(dir?: string): Promise<boolean> {
+  const n = await readJsonFile<NastavitveOrkestratorja>(resolveDataDir(dir), NASTAVITVE_ORKESTRATORJA).catch(() => null);
+  return n?.brezOmejitve === true;
+}
+
+/** Vklop »brez omejitve« vklopi tudi Turbo (nenevarni koraki brez vmesnih potrditev); izklop Turba ne spremeni. */
+export async function nastaviBrezOmejitev(vklop: boolean, dir?: string): Promise<boolean> {
+  const root = resolveDataDir(dir);
+  return serializirajNastavitve(root, async () => {
+    const obstojece = (await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null)) ?? {};
+    await writeJson(root, NASTAVITVE_ORKESTRATORJA, { ...obstojece, brezOmejitve: vklop === true, ...(vklop === true ? { turbo: true } : {}) });
+    return vklop === true;
+  });
 }
 
 export async function nastaviTurbo(vklop: boolean, dir?: string): Promise<boolean> {
@@ -461,7 +482,7 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica, nalogaId?: stri
     return zavrzeno.length ? { ...izid, zavrzeno } : izid;
   };
   let brezSvetovalca = false;
-  const glavni: KlicModela = async (sporocila, orodja, moznosti) => {
+  const glavniModel: KlicModela = async (sporocila, orodja, moznosti) => {
     const root = resolveDataDir(dir);
     const n = await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null);
     // brez lokalnega modela nalogo vodi označeni svetovalec; če ne odgovori že v prvem obratu, velja dosedanja izbira.
@@ -626,12 +647,37 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica, nalogaId?: stri
     // naloga 41: callProviderZOrodji nima izhodnega filtra (callProvider ga ima) - skrivnosti ne gredo v oblak
     return callProviderZOrodji(brain, zakrito, orodja, { ...moznosti, vsebinaKlica: false });
   };
+  // Lastnik 19. 12. 2026 (»Da«): ko izbran model za programiranje nima dostopa (ključ, prijava, dobroimetje), naloga ne pade - prevzame jo
+  // označeni svetovalec in ostane pri njem do konca (ponudnik se sredi naloge ne menja); lastnik enkrat izve, kaj obnoviti. Ne ob »Ustavi«,
+  // ne ob zavrnitvi pred omrežjem (S7, meja porabe) in ne ob drugih napakah. Vrata S7 ima vodja sam (zOrodji).
+  let prevzelSvetovalec = false;
+  const glavni: KlicModela = async (sporocila, orodja, moznosti) => {
+    const { vodjaSvetovalec, obvestiloPrevzema } = await import("./svetovalec-vodja.server.ts");
+    if (prevzelSvetovalec) {
+      const vodja = await vodjaSvetovalec(dir);
+      if (vodja) return vodja.zOrodji(sporocila, orodja, moznosti);
+    }
+    const r = await glavniModel(sporocila, orodja, moznosti);
+    if (r.ok || r.brezOmrezja || brezSvetovalca || moznosti?.signal?.aborted) return r;
+    const { vrstaNapake } = await import("./preklop-ponudnikov.ts");
+    if (vrstaNapake(r) !== "dostop") return r;
+    brezSvetovalca = true;
+    const vodja = await vodjaSvetovalec(dir);
+    const v = vodja ? await vodja.zOrodji(sporocila, orodja, moznosti) : null;
+    if (!v?.ok) return r;
+    prevzelSvetovalec = true;
+    const izbran = (await readJsonFile<NastavitveOrkestratorja>(resolveDataDir(dir), NASTAVITVE_ORKESTRATORJA).catch(() => null))?.mozganiProgramiranja;
+    const { IME_PONUDNIKA } = await import("./types.ts");
+    const ime = (IME_PONUDNIKA as Record<string, string>)[pripet?.provider ?? izbran ?? ""] ?? "Izbrani model";
+    return { ...v, obvestilo: obvestiloPrevzema(ime, r.vzrok) };
+  };
   // F5 hitri model koraka (hitri-korak.ts): preprost korak na zaslonu gre najhitrejsemu modelu iz istega nacrta (dovoljeni, zasebno,
   // z orodji); nacrtovanje in preverjanje ostaneta na pripetem modelu naloge. Izklop: hitriKoraki: false.
   const { hitriModelKoraka, zHitrimKorakom } = await import("./hitri-korak.ts");
   return zHitrimKorakom(glavni, async (sporocila) => {
     const n = await readJsonFile<NastavitveOrkestratorja>(resolveDataDir(dir), NASTAVITVE_ORKESTRATORJA).catch(() => null);
-    if (!pripet || n?.hitriKoraki === false) return null;
+    // po prevzemu svetovalca hitri model istega ponudnika (brez dostopa) ne pride v poštev
+    if (!pripet || prevzelSvetovalec || n?.hitriKoraki === false) return null;
     const nacrt = await nacrtMozganov(dir, { besedilo: "", vrsta: "orodja" }, { dovoljeni: DOVOLJENI_MOZGANI_PROGRAMIRANJA, zaupno: true, zasebno: true }).catch(() => null);
     const red = (nacrt?.red ?? []).filter((m) => !openaiBrezOrodij(m.provider, m.model) && (!n?.mozganiProgramiranja || m.provider === n.mozganiProgramiranja));
     return hitriModelKoraka(sporocila, red, pripet);
@@ -808,7 +854,7 @@ export function razlogNeveljavnegaStanja(x: unknown, id: string, imaOrodje: (ime
   for (const p of ["okuzeno", "ucenje", "gesloObZacetku"]) if (typeof x[p] !== "boolean") return p;
   if (x.nepreverjeno !== undefined && typeof x.nepreverjeno !== "boolean") return "nepreverjeno";
   if (x.krogi !== undefined && !(Number.isSafeInteger(x.krogi) && (x.krogi as number) >= 0 && (x.krogi as number) <= (x.brezStropa === true ? NAJVEC_KROGOV_BREZ_STROPA : NAJVEC_KROGOV))) return "krogi";
-  if (x.brezStropa !== undefined && (typeof x.brezStropa !== "boolean" || (x.brezStropa && x.projekt === undefined))) return "brezStropa";
+  if (x.brezStropa !== undefined && typeof x.brezStropa !== "boolean") return "brezStropa";
   if (x.izvor !== undefined && !veljavenIzvor(x.izvor)) return "izvor";
   if (x.diskVprasanMb !== undefined && !(typeof x.diskVprasanMb === "number" && Number.isFinite(x.diskVprasanMb) && x.diskVprasanMb >= 0)) return "diskVprasanMb";
   if (x.verzija !== undefined && !(Number.isSafeInteger(x.verzija) && (x.verzija as number) >= 0)) return "verzija";
@@ -1811,7 +1857,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
           }
         }
         // lastnik je okvirno oceno potrdil skupaj z listino: krogov ni omejeno število (do varovala pred pokvarjeno porabo)
-        const brezStropa = s.brezStropa === true && !!s.projekt;
+        // ali: lastnik je ob nastanku naloge vklopil »brez omejitve« (shranjeno v nalogi, velja do konca)
+        const brezStropa = s.brezStropa === true;
         const meja = presezenaMeja(proracunKroga(s.proracun, s.krogi ?? 0, brezStropa), s.poraba, s.casMs, s.koraki);
         // naloga 44 (tocka 14): iztek meje kroga ni konec naloge - vmesno porocilo in nadaljevanje brez lastnikovega »nadaljuj«
         if (meja && (s.krogi ?? 0) < (brezStropa ? NAJVEC_KROGOV_BREZ_STROPA : NAJVEC_KROGOV)) {
@@ -1820,7 +1867,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
           while (brezStropa && s.krogi < NAJVEC_KROGOV_BREZ_STROPA && presezenaMeja(proracunKroga(s.proracun, s.krogi, true), s.poraba, s.casMs, s.koraki)) s.krogi += 1;
           const zetoni = s.poraba.vhod + s.poraba.izhod;
           dogodek(s, "vmesno", `Vmesno poročilo: dosežena ${brezStropa ? "okvirna ocena" : "meja kroga"} (${meja}); korakov ${s.koraki}, žetonov ${zetoni}. Nadaljujem sama (krog ${s.krogi + 1}${brezStropa ? "" : ` od ${NAJVEC_KROGOV + 1}`}).`);
-          if (brezStropa) o.obMejiProjekta?.(s.projekt!, { meja, koraki: s.koraki, zetoni, minut: Math.round(s.casMs / 60_000), seMinut: Math.round(s.proracun.rokMs / 60_000), seZetonov: s.proracun.najvecZetonov });
+          if (brezStropa && s.projekt) o.obMejiProjekta?.(s.projekt, { meja, koraki: s.koraki, zetoni, minut: Math.round(s.casMs / 60_000), seMinut: Math.round(s.proracun.rokMs / 60_000), seZetonov: s.proracun.najvecZetonov });
           s.sporocila.push({ vloga: "uporabnik", besedilo: "Dosezena je meja kroga. Na kratko sporoci vmesni izid (porocaj_vmesno): kaj je narejeno in kaj se ostane. Nato nadaljuj do merila konca." });
           await zapisi(s);
           continue;
@@ -1939,6 +1986,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
           return s;
         }
         s.poraba.klici += 1;
+        if (r.obvestilo) dogodek(s, "vmesno", r.obvestilo);
         izprazniSpanje(s);
         pristejPorabo(s, r.usage, r.besedilo.length + JSON.stringify(r.klici).length);
         if (r.razlogKonca === "varnost") {
@@ -2240,8 +2288,9 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         const zeZiva = (await this.seznam()).some((x) => x.projekt === projektId && !KONCNE_FAZE.includes(x.faza) && !x.nepreverjeno);
         if (zeZiva) throw new OrkestratorNapaka("faza");
       }
+      const brezOmejitev = await jeBrezOmejitev(dir);
       const s: StanjeNaloge = {
-        id: `o-${randomBytes(8).toString("hex")}`, ...(projektId ? { projekt: projektId } : {}), ...(projektId && v.brezStropa === true ? { brezStropa: true } : {}), cilj, tip, faza: "tece", razlog: null, odgovor: null, ocena: null,
+        id: `o-${randomBytes(8).toString("hex")}`, ...(projektId ? { projekt: projektId } : {}), ...((projektId && v.brezStropa === true) || brezOmejitev ? { brezStropa: true } : {}), cilj, tip, faza: "tece", razlog: null, odgovor: null, ocena: null,
         sporocila: [{ vloga: "uporabnik", besedilo: `NALOGA LASTNIKA:\n${cilj}${pravila.dodatek}` }], odprti: [], cakanje: null, dogodki: [], stDogodka: 0, koraki: 0,
         poraba: { vhod: 0, izhod: 0, klici: 0, ocenjeno: false }, casMs: 0, proracun, ponovitve: {}, okuzeno: false,
         ...(v.enojnaPotrditev || v.odobrenNacrt ? { enojnaPotrditev: true } : {}),
@@ -2255,6 +2304,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       };
       odpriTekVLini(root, s.id, "", s.gesloObZacetku);
       dogodek(s, "korak-zacet", "Naloga sprejeta.");
+      if (brezOmejitev) dogodek(s, "vmesno", "Brez omejitve: čas in poraba naročnine se pri tej nalogi ne omejujeta. »Ustavi« deluje vedno; nevarna dejanja še vedno čakajo tvojo potrditev.");
       // naloga 53: vprasanje za primer ne ustavi naloge (odgovor pride kadar koli med tekom, odgovorLastnika)
       if (pravila.vprasajPrimer) {
         s.primer = "caka";
@@ -2586,6 +2636,7 @@ type PotrditevVmesnika = { vprasanjeId: string; zgostitev: string; predogled: st
 export type StanjeOrkestratorja = {
   vklopljen: boolean;
   turbo: boolean;
+  brezOmejitve: boolean;
   indeksObnovljen: boolean;
   /** dejanja (NALOGA-67): dnevnik dejanj iz celega stanja naloge (ne samo iz zadnjih dogodkov). */
   naloge: Array<JavnaNalogaOrkestratorja & { potrditev: PotrditevVmesnika | null; odlozene: Array<PotrditevVmesnika & { orodje: string }>; dejanja: import("./dnevnik-dejanj.ts").DejanjeAgenta[] | null; dejanjIzpuscenih: number }>;
@@ -2631,7 +2682,7 @@ export async function stanjeOrkestratorja(token: string | null, dir?: string): P
     const dejanjIzpuscenih = vsa ? vsa.length - dejanja!.length : 0;
     return { ...j, potrditev: v ? { vprasanjeId: v.id, zgostitev: v.zgostitev, predogled: v.predogled, odrezano: v.odrezano } : null, odlozene, dejanja, dejanjIzpuscenih };
   });
-  return { vklopljen: await jeOrkestratorVklopljen(dir), turbo: await jeTurboVklopljen(dir), indeksObnovljen: orkestrator(dir).indeksObnovljen(), naloge, projekti };
+  return { vklopljen: await jeOrkestratorVklopljen(dir), turbo: await jeTurboVklopljen(dir), brezOmejitve: await jeBrezOmejitev(dir), indeksObnovljen: orkestrator(dir).indeksObnovljen(), naloge, projekti };
 }
 
 /**
@@ -2669,6 +2720,12 @@ export async function ukazOrkestratorja(token: string | null, ukaz: unknown, dir
     }
     else throw new Error("Neznan ukaz.");
     return { ...(await stanjeOrkestratorja(token, dir)), ucenjeIzkusenj: pregled };
+  }
+  if (u.vrsta === "brez-omejitve") {
+    if (typeof u.vklop !== "boolean") throw new OrkestratorNapaka("oblika");
+    if (!izLupine && !(await (await import("./auth.server.ts")).ownerExists(root))) throw new OrkestratorNapaka("geslo");
+    await nastaviBrezOmejitev(u.vklop, dir);
+    return stanjeOrkestratorja(token, dir);
   }
   if (u.vrsta === "turbo") {
     if (typeof u.vklop !== "boolean") throw new OrkestratorNapaka("oblika");

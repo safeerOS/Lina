@@ -1291,6 +1291,8 @@ export type RezultatOrodij =
       /** Samo ob razlogu »neveljaven-klic«: ime deklariranega orodja (prazno, ce ga model ni zadel) in stalno besedilo napake (nikoli surovi argumenti). */
       neveljavenKlic?: { ime: string; napaka: string };
       zavrzeno?: ZavrzenaPoraba;
+      /** Obvestilo lastniku ob koraku (npr. svetovalec je prevzel nalogo, ker izbran model nima dostopa); orkestrator ga zapiše kot dogodek. */
+      obvestilo?: string;
     }
   | {
       ok: false;

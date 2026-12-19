@@ -92,6 +92,46 @@ describe("ocena in meje: naloga projekta teče naprej", () => {
   });
 });
 
+describe("lastnik 19. 12. 2026: stikalo »brez omejitve«", () => {
+  it("naloga brez projekta teče čez strop krogov in se konča sama; zapis je veljaven, lastnik vidi, da se poraba ne omejuje; izklop vrne strop", async () => {
+    await zMapo(async (root) => {
+      const { jeTurboVklopljen, nastaviBrezOmejitev } = await import("./orkestrator.server.ts");
+      await nastaviBrezOmejitev(true, root);
+      assert.equal(await jeTurboVklopljen(root), true, "vklop vklopi tudi Turbo (brez vmesnih potrditev)");
+      const o = ustvariOrkestrator(root, { ...brez, orodja: [beri], klicModela: model(11), obMejiProjekta: () => assert.fail("naloga ni projekt") });
+      const n = await o.nova({ cilj: "Dolga naloga.", proracun: { najvecKorakov: 2 } });
+      const s = await o.teci(n.id);
+      assert.deepEqual([s.faza, s.krogi, s.brezStropa], ["koncano", 5, true]);
+      assert.match(s.dogodki.map((d) => d.besedilo).join("\n"), /Brez omejitve: čas in poraba naročnine se pri tej nalogi ne omejujeta/);
+      const prebrano = await o.preberi(n.id);
+      assert.deepEqual([prebrano?.faza, prebrano?.krogi, prebrano?.nepreverjeno], ["koncano", 5, undefined]);
+      // izklop: nova naloga spet s stropom; Turbo ostane, kot ga je lastnik pustil
+      await nastaviBrezOmejitev(false, root);
+      assert.equal(await jeTurboVklopljen(root), true);
+      const o2 = ustvariOrkestrator(root, { ...brez, orodja: [beri], klicModela: model(50) });
+      const s2 = await o2.teci((await o2.nova({ cilj: "Dolga naloga.", proracun: { najvecKorakov: 2 } })).id);
+      assert.deepEqual([s2.faza, s2.razlog, s2.krogi, s2.brezStropa], ["ustavljeno", "koraki", NAJVEC_KROGOV, undefined]);
+    });
+  });
+
+  it("svetovalec: brez omejitve ni števca vprašanj na nalogo", async () => {
+    await zMapo(async (root) => {
+      const { orodjeSvetovalca } = await import("./svetovalec-orodje.server.ts");
+      const { NAJVEC_VPRASANJ_NA_NALOGO } = await import("./svetovalec.server.ts");
+      const { nastaviBrezOmejitev } = await import("./orkestrator.server.ts");
+      const zadnji = async () => {
+        const orodje = orodjeSvetovalca(root);
+        let r: Awaited<ReturnType<typeof orodje.izvedi>> | undefined;
+        for (let i = 0; i <= NAJVEC_VPRASANJ_NA_NALOGO; i++) r = await orodje.izvedi({ vprasanje: "Kako?" }, { nalogaId: "o-1" } as never);
+        return r && "napaka" in r ? String(r.napaka) : "";
+      };
+      assert.match(await zadnji(), /že \d+ vprašanj/);
+      await nastaviBrezOmejitev(true, root);
+      assert.doesNotMatch(await zadnji(), /že \d+ vprašanj/);
+    });
+  });
+});
+
 describe("ocena in meje: vprašanje samo za disk in denar", () => {
   it("premalo prostora: eno vprašanje lastniku, po odgovoru naloga nadaljuje in ne vpraša znova", async () => {
     await zMapo(async (root) => {

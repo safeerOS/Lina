@@ -101,7 +101,9 @@ export async function odgovorSvetovalcev(dir: string | undefined, zgodovina: Rea
   let ura: NodeJS.Timeout | undefined;
   let obAbort: (() => void) | undefined;
   // lastnikov »Ustavi« takoj vrne obrat; isti signal program ubije (zagon) in ustavi nadaljnje kroge posveta
-  const rok = new Promise<null>((ok) => { ura = setTimeout(() => ok(null), o.rokMs ?? ROK_MOZGANOV_MS); obAbort = () => ok(null); o.signal?.addEventListener("abort", obAbort, { once: true }); });
+  const { brezOmejitve } = await import("./svetovalec.server.ts");
+  const rokMs = o.rokMs ?? ((await brezOmejitve(root)) ? null : ROK_MOZGANOV_MS);
+  const rok = new Promise<null>((ok) => { if (rokMs !== null) ura = setTimeout(() => ok(null), rokMs); obAbort = () => ok(null); o.signal?.addEventListener("abort", obAbort, { once: true }); });
   const r = await Promise.race([vprasajSvetovalca(pozivZaSvetovalce(zgodovina, novo, en), root, o.zagon ?? zagonZaPreizkus, undefined, o.signal), rok]).finally(() => {
     clearTimeout(ura);
     if (obAbort) o.signal?.removeEventListener("abort", obAbort);

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { setupOwner } from "./auth.server.ts";
+import { saveBrain } from "./keys.server.ts";
 import { razberiKorak, vodjaSvetovalec } from "./svetovalec-vodja.server.ts";
 import { izberiSvetovalce, type Zagon } from "./svetovalec.server.ts";
 
@@ -194,6 +195,56 @@ test("lastnik 19. 12. 2026: izrecno izbran model za programiranje ima prednost p
     assert.equal(z.ok, false, JSON.stringify(z));
     assert.equal(await zagonov(), 1, "svetovalec ne sme biti zagnan, ko je lastnik izbral model za programiranje");
   } finally {
+    process.env.PATH = pot;
+    if (data === undefined) delete process.env.LINA_DATA;
+    else process.env.LINA_DATA = data;
+    await rm(dir, { recursive: true, force: true });
+    await rm(bin, { recursive: true, force: true });
+  }
+});
+
+test("lastnik 19. 12. 2026: neveljaven ključ ali potekla prijava izbranega modela - nalogo prevzame svetovalec in lastnik izve, kaj obnoviti", { skip: process.platform !== "linux" }, async () => {
+  const { dir, bin, zagonov } = await pripraviSkripto("Svetovalec prevzel");
+  const [pot, data, pravi] = [process.env.PATH, process.env.LINA_DATA, globalThis.fetch];
+  process.env.PATH = bin;
+  process.env.LINA_DATA = dir;
+  let status = 401;
+  let zahtev = 0;
+  globalThis.fetch = (async () => (zahtev++, new Response(JSON.stringify({ error: { code: status, message: "API key not valid", status: "UNAUTHENTICATED" } }), { status }))) as typeof fetch;
+  try {
+    const { pocistiIzlocitve } = await import("./preklop-ponudnikov.ts");
+    const { klicModelaProgramiranja, nastaviMozganeProgramiranja } = await import("./orkestrator.server.ts");
+    pocistiIzlocitve();
+    const token = await setupOwner("geslo-test-1234", dir);
+    await saveBrain({ provider: "gemini", model: "gemini-3-pro", key: "AIzaIzmisljenKljucGemini0057" }, token, dir);
+    await nastaviMozganeProgramiranja("gemini", dir);
+    const km = await klicModelaProgramiranja(dir);
+    const r = await km([{ vloga: "uporabnik", besedilo: "naredi" }], orodja, {});
+    assert.ok(r.ok && r.besedilo === "Svetovalec prevzel", JSON.stringify(r));
+    assert.ok(zahtev > 0, "najprej je bil poklican izbrani model");
+    assert.match(r.ok ? (r.obvestilo ?? "") : "", /Gemini[\s\S]*(ključ|prijav)[\s\S]*Nastavitve/, JSON.stringify(r));
+    assert.equal(await zagonov(), 1);
+    // naslednji koraki ostanejo pri svetovalcu (ponudnik se sredi naloge ne menja), obvestilo samo enkrat
+    zahtev = 0;
+    const r2 = await km([{ vloga: "uporabnik", besedilo: "naredi" }, { vloga: "asistent", besedilo: "korak" }, { vloga: "uporabnik", besedilo: "naprej" }], orodja, {});
+    assert.ok(r2.ok && !r2.obvestilo, JSON.stringify(r2));
+    assert.equal(zahtev, 0);
+    assert.equal(await zagonov(), 2);
+    // druga napaka (ne dostop) svetovalcu ne preda naloge
+    pocistiIzlocitve();
+    status = 404;
+    const r3 = await (await klicModelaProgramiranja(dir))([{ vloga: "uporabnik", besedilo: "naredi" }], orodja, {});
+    assert.equal(r3.ok, false, JSON.stringify(r3));
+    assert.equal(await zagonov(), 2);
+    // Ustavi: po prekinitvi svetovalec ne prevzame
+    pocistiIzlocitve();
+    status = 401;
+    const c = new AbortController();
+    c.abort();
+    await (await klicModelaProgramiranja(dir))([{ vloga: "uporabnik", besedilo: "naredi" }], orodja, { signal: c.signal });
+    assert.equal(await zagonov(), 2);
+  } finally {
+    globalThis.fetch = pravi;
     process.env.PATH = pot;
     if (data === undefined) delete process.env.LINA_DATA;
     else process.env.LINA_DATA = data;

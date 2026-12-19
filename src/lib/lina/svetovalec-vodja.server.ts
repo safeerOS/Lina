@@ -12,7 +12,7 @@ import { razlogZasebno, zasebnoVOblakDovoljeno } from "./zasebno-varovala.server
 import { pregledOdhodnega, zakrijZaPosiljanje } from "./varovala-agentov.ts";
 import type { DefinicijaOrodja, KlicOrodja, MoznostiOrodij, RezultatOrodij, SporociloOrodja } from "./providers.ts";
 import { resolveDataDir } from "./store.server.ts";
-import { IME_ORODJA_SVETOVALCA, klic, NAVODILO_SVETOVALCA, stanjeSvetovalca, zapisiVDnevnik, type Svetovalec, type Zagon } from "./svetovalec.server.ts";
+import { brezOmejitve, IME_ORODJA_SVETOVALCA, klic, NAVODILO_SVETOVALCA, stanjeSvetovalca, zapisiVDnevnik, type Svetovalec, type Zagon } from "./svetovalec.server.ts";
 
 const NAJVEC_ODGOVORA = 200_000;
 /** Posvet pred končnim odgovorom: en pregled + en skupni odgovor; rok zanj velja posebej (en klic do 3 min). */
@@ -31,7 +31,8 @@ async function posvetKoncnega(
   // odgovor s skrivnostjo ne gre drugemu ponudniku (kot pri posvetu v vprasajSvetovalca)
   if (!drugi.length || signal?.aborted || pregledOdhodnega(osnutek).zadetki.length || pregledOdhodnega(cilj).zadetki.length) return osnutek;
   const ura = new AbortController();
-  const casovnik = setTimeout(() => ura.abort(), ROK_POSVETA_VODJE_MS);
+  // stikalo »brez omejitve«: posvet brez skupnega roka (en klic programa ima še vedno svojo mejo proti zataknjenemu programu)
+  const casovnik = (await brezOmejitve(root)) ? undefined : setTimeout(() => ura.abort(), ROK_POSVETA_VODJE_MS);
   const sig = signal ? AbortSignal.any([signal, ura.signal]) : ura.signal;
   let klicev = 0;
   let krogi = 0;
@@ -153,4 +154,18 @@ export function razberiKorak(odgovor: string, orodja: ReadonlyArray<DefinicijaOr
     klici.push({ id: `sv-${randomUUID()}`, ime: orodje.ime, argumenti: a as Record<string, unknown> });
   }
   return klici.length ? { ok: true, besedilo: "", klici, usage: null, razlogKonca: "orodje" } : neveljaven("", "Seznam klicev je prazen.");
+}
+
+/**
+ * Lastnik 19. 12. 2026: »Če njegova prijava poteče, naloga pade in je svetovalec ne prevzame« - obvestilo ob prevzemu: kaj ne dela in kako
+ * to obnovi. Sestavljeno iz vzroka (ne iz sporočila ponudnika, ki lahko nosi telo odgovora); ključ nikoli.
+ */
+export function obvestiloPrevzema(ime: string, vzrok: string | undefined): string {
+  const kaj = vzrok === "prijava" ? "prijava je potekla" : vzrok === "dobroimetje" ? "zmanjkalo je dobroimetja" : "ključ ne deluje";
+  const kako = vzrok === "prijava"
+    ? "Prijavite se znova v Nastavitve → Možgani."
+    : vzrok === "dobroimetje"
+      ? "Napolnite dobroimetje pri ponudniku ali izberite drug model v Nastavitve → Možgani."
+      : "Vnesite veljaven ključ v Nastavitve → Možgani.";
+  return `${ime}: ${kaj}. Nalogo je prevzel svetovalec, da ne pade. ${kako}`;
 }
