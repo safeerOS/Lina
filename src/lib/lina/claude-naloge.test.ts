@@ -364,6 +364,8 @@ describe("claude-naloge: locitev", () => {
     // prepovedan za pot klica)
     assert.deepEqual(uvozniki, [
       "components/lina2/racunalnik.tsx",
+      // 19. 12. 2026: API /api/lina/v1 (samo ta racunalnik in lastnik): predlog naloge in preklic, nikoli potrditev; ni na poti klica
+      "lib/lina/api-v1.server.ts",
       "lib/lina/asistent-pogovor.server.ts",
       "lib/lina/asistent-telefon.server.ts",
       "lib/lina/claude-naloge-vodja.server.ts",

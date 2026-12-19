@@ -14,6 +14,7 @@ import { Route as ApiLupinaRouteImport } from './routes/api/lupina'
 import { Route as ApiNapakeRouteImport } from './routes/api/napake'
 import { Route as ApiZagonRouteImport } from './routes/api/zagon'
 import { Route as ApiVoiceSplatRouteImport } from './routes/api/voice/$'
+import { Route as ApiLinaV1SplatRouteImport } from './routes/api/lina/v1/$'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -40,6 +41,11 @@ const ApiVoiceSplatRoute = ApiVoiceSplatRouteImport.update({
   path: '/api/voice/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiLinaV1SplatRoute = ApiLinaV1SplatRouteImport.update({
+  id: '/api/lina/v1/$',
+  path: '/api/lina/v1/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -47,6 +53,7 @@ export interface FileRoutesByFullPath {
   '/api/napake': typeof ApiNapakeRoute
   '/api/zagon': typeof ApiZagonRoute
   '/api/voice/$': typeof ApiVoiceSplatRoute
+  '/api/lina/v1/$': typeof ApiLinaV1SplatRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -54,6 +61,7 @@ export interface FileRoutesByTo {
   '/api/napake': typeof ApiNapakeRoute
   '/api/zagon': typeof ApiZagonRoute
   '/api/voice/$': typeof ApiVoiceSplatRoute
+  '/api/lina/v1/$': typeof ApiLinaV1SplatRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -62,12 +70,25 @@ export interface FileRoutesById {
   '/api/napake': typeof ApiNapakeRoute
   '/api/zagon': typeof ApiZagonRoute
   '/api/voice/$': typeof ApiVoiceSplatRoute
+  '/api/lina/v1/$': typeof ApiLinaV1SplatRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/api/lupina' | '/api/napake' | '/api/zagon' | '/api/voice/$'
+  fullPaths:
+    | '/'
+    | '/api/lupina'
+    | '/api/napake'
+    | '/api/zagon'
+    | '/api/voice/$'
+    | '/api/lina/v1/$'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/api/lupina' | '/api/napake' | '/api/zagon' | '/api/voice/$'
+  to:
+    | '/'
+    | '/api/lupina'
+    | '/api/napake'
+    | '/api/zagon'
+    | '/api/voice/$'
+    | '/api/lina/v1/$'
   id:
     | '__root__'
     | '/'
@@ -75,6 +96,7 @@ export interface FileRouteTypes {
     | '/api/napake'
     | '/api/zagon'
     | '/api/voice/$'
+    | '/api/lina/v1/$'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -83,6 +105,7 @@ export interface RootRouteChildren {
   ApiNapakeRoute: typeof ApiNapakeRoute
   ApiZagonRoute: typeof ApiZagonRoute
   ApiVoiceSplatRoute: typeof ApiVoiceSplatRoute
+  ApiLinaV1SplatRoute: typeof ApiLinaV1SplatRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -122,6 +145,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiVoiceSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/lina/v1/$': {
+      id: '/api/lina/v1/$'
+      path: '/api/lina/v1/$'
+      fullPath: '/api/lina/v1/$'
+      preLoaderRoute: typeof ApiLinaV1SplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -131,6 +161,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiNapakeRoute: ApiNapakeRoute,
   ApiZagonRoute: ApiZagonRoute,
   ApiVoiceSplatRoute: ApiVoiceSplatRoute,
+  ApiLinaV1SplatRoute: ApiLinaV1SplatRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
