@@ -42,6 +42,17 @@ function najdiZavihek(argv) {
 }
 
 const SAMO_KONCAJ = process.argv.includes("--koncaj");
+// Napacna seja (testni PC, 19. 12. 2026): zunaj namizne seje (ssh, gio launch) pkexec nima okna za geslo. Pomocnik seje
+// (lina-seja.sh, zagon ob prijavi) Lino zazene znova v namizni seji; ce ga ni, Lina tece naprej kot prej.
+if (process.platform === "linux") {
+  const { ukazZaSejo, sejaJeNamizna, opisSeje, posljiPomocnikuSeje } = require("./pomocniki");
+  const ukazSeje = ukazZaSejo(process.argv, process.env, () => {
+    try { return sejaJeNamizna(fs.readFileSync("/proc/self/cgroup", "utf8"), (id) => opisSeje(id)); } catch { return "neznano"; }
+  });
+  const cevSeje = path.join(process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid()}`, "lina", "seja");
+  if (ukazSeje && posljiPomocnikuSeje(cevSeje, ukazSeje)) process.exit(0);
+  delete process.env.LINA_IZ_SEJE;
+}
 if (!app.requestSingleInstanceLock({ koncaj: process.env.LINA_KONCAJ_ZETON || "" })) {
   app.quit();
 } else if (SAMO_KONCAJ) {

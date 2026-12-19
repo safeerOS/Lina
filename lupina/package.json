@@ -49,6 +49,10 @@
         "to": "lina/posodobi.sh"
       },
       {
+        "from": "../scripts/lina-seja.sh",
+        "to": "lina/seja.sh"
+      },
+      {
         "from": "../scripts/rsdo-streznik.py",
         "to": "lina/rsdo-streznik.py"
       },

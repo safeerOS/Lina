@@ -405,4 +405,50 @@ function prepoznajUkazOznacenega(s) {
   return null;
 }
 
-module.exports = { prepoznajUkazOznacenega, odlocitevLepljenja, pocakajStreznik, odlocitevPonovnegaZagona, zakrijVrstico, dnevnikStreznika, prostaVrata, stalnaVrata, APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO };
+// Lina v napacni seji (testni PC, 19. 12. 2026): streznik je tekel v seji ssh ali zunaj seje (gio launch iz Safeer OS), zato
+// pkexec ni nasel okna za geslo. Polkit sejo doloci po cgroup (session-<id>.scope); prava je lokalna x11/wayland.
+function sejaJeNamizna(cgroup, opis) {
+  const m = /\/session-([A-Za-z0-9]+)\.scope$/m.exec(String(cgroup || ""));
+  if (!m) return "napacna"; // zunaj seje (app-*.scope po gio launch, storitev)
+  const o = opis(m[1]);
+  if (!o) return "neznano"; // loginctl ni odgovoril: ne preusmeri
+  return (o.tip === "x11" || o.tip === "wayland") && !o.oddaljena ? "namizna" : "napacna";
+}
+
+/** Opis seje iz logind. Brez --value: loginctl izpise lastnosti v svojem vrstnem redu (Remote pred Type), zato po imenih. */
+function opisSeje(id, zazeni = require("child_process").execFileSync) {
+  try {
+    const izpis = String(zazeni("loginctl", ["show-session", id, "-p", "Type", "-p", "Remote"], { encoding: "utf8", timeout: 1000 }));
+    const tip = /^Type=(.*)$/m.exec(izpis)?.[1]?.trim();
+    const oddaljena = /^Remote=(.*)$/m.exec(izpis)?.[1]?.trim();
+    return tip && oddaljena ? { tip, oddaljena: oddaljena === "yes" } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Ukaz za pomocnika seje ali null. Preusmeri samo zagon brez argumentov ali z --ozadje (--odpri, klic, --koncaj ostanejo tu). */
+function ukazZaSejo(argv, env, seja) {
+  const arg = argv.slice(1).filter((a) => !a.startsWith("--no-sandbox"));
+  if (env.LINA_IZ_SEJE === "1" || arg.some((a) => a !== "--ozadje")) return null;
+  if (seja() !== "napacna") return null;
+  return arg.includes("--ozadje") ? "ozadje" : "zazeni";
+}
+
+/** Zapis v cev pomocnika: samo nasa cev (FIFO, lastnik ta uporabnik), ki jo nekdo bere; sicer false (Lina tece naprej). */
+function posljiPomocnikuSeje(cev, ukaz) {
+  let fd = null;
+  try {
+    const st = fs.lstatSync(cev);
+    if (!st.isFIFO() || (typeof process.getuid === "function" && st.uid !== process.getuid())) return false;
+    fd = fs.openSync(cev, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK | fs.constants.O_NOFOLLOW); // ENXIO: ni bralca (pomocnik ne tece)
+    fs.writeSync(fd, `${ukaz}\n`);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    if (fd !== null) fs.closeSync(fd);
+  }
+}
+
+module.exports = { sejaJeNamizna, opisSeje, ukazZaSejo, posljiPomocnikuSeje, prepoznajUkazOznacenega, odlocitevLepljenja, pocakajStreznik, odlocitevPonovnegaZagona, zakrijVrstico, dnevnikStreznika, prostaVrata, stalnaVrata, APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO };

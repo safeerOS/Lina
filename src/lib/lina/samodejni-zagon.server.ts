@@ -9,6 +9,7 @@
  * - Tuj vnos z istim imenom (brez nase oznake) se nikoli ne prepise in ne izbrise.
  * - Samo Linux (platforma.server.ts); Windows: stikalo pove, da ni na voljo (NEPREVERJENO na pravem Windows).
  */
+import { existsSync } from "node:fs";
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -74,6 +75,30 @@ export function vsebinaVnosa(izvedljiva: string): string {
   ].join("\n");
 }
 
+// Pomocnik seje (19. 12. 2026): tece v namizni seji od prijave in Lino, zagnano zunaj nje (ssh, gio launch), zazene znova v seji,
+// da pkexec najde okno za geslo (lupina/main.js). Isto stikalo kot zagon ob prijavi; samo paket, ki nosi seja.sh.
+export const IME_POMOCNIKA = "lina-seja.desktop";
+function vsebinaPomocnika(izvedljiva: string): string | null {
+  const skripta = path.join(path.dirname(izvedljiva), "resources", "lina", "seja.sh");
+  if (/[\r\n]/.test(skripta) || !existsSync(skripta)) return null;
+  return ["[Desktop Entry]", "Type=Application", "Name=Lina (seja)", "Comment=Lina tece v namizni seji (okno za geslo pri posodobitvi)",
+    `Exec=/bin/bash ${argumentExec(skripta)} ${argumentExec(izvedljiva)}`, "Terminal=false", "NoDisplay=true", "X-GNOME-Autostart-enabled=true", OZNAKA_VNOSA, ""].join("\n");
+}
+
+/** Pomocnika zapise ali odstrani (samo nasega: z oznako); tujega vnosa z istim imenom ne spreminja. */
+async function uskladiPomocnika(mapa: string, izvedljiva: string | null, vklop: boolean): Promise<void> {
+  const pot = path.join(mapa, IME_POMOCNIKA);
+  const obstojec = await beriVnos(pot);
+  if (obstojec !== null && !obstojec.includes(OZNAKA_VNOSA)) return;
+  const vsebina = vklop && izvedljiva ? vsebinaPomocnika(izvedljiva) : null;
+  if (vsebina === null) { if (obstojec !== null) await unlink(pot).catch(() => undefined); return; }
+  if (obstojec === vsebina) return;
+  await mkdir(mapa, { recursive: true, mode: 0o700 });
+  const zacasna = `${pot}.${process.pid}.tmp`;
+  await writeFile(zacasna, vsebina, { encoding: "utf8", mode: 0o644 });
+  await zamenjajDatoteko(zacasna, pot);
+}
+
 async function beriVnos(pot: string): Promise<string | null> {
   try {
     return await readFile(pot, "utf8");
@@ -124,9 +149,11 @@ async function uskladi(vklop: boolean, o: OkoljeZagona, root: string, samodejno:
       await zamenjajDatoteko(zacasna, pot);
     }
     if (!zapisan) await writeJson(root, DATOTEKA_NASTAVITVE, { vklop, zapisan: true });
+    await uskladiPomocnika(path.dirname(pot), izvedljiva, true);
     return { vklop, naVoljo: true, vnos: true, tuj: false };
   }
   if (!vklop && obstojec !== null) await unlink(pot).catch(() => undefined);
+  if (!vklop) await uskladiPomocnika(path.dirname(pot), izvedljiva, false);
   return { vklop, naVoljo: izvedljiva !== null, vnos: vklop && obstojec !== null, tuj: false };
 }
 
