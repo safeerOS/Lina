@@ -33,7 +33,7 @@ export function Platno({ zavihek, onZavihek, onZapri, fokus }: { zavihek: Zavihe
   return (
     <aside className="lina-kartica lina2-platno" aria-label={t2("platnoOznaka")}>
       <div className="flex items-center justify-between gap-2">
-        <div role="tablist" aria-label={t2("platnoOznaka")} onKeyDown={tipka} className="flex gap-1.5">
+        <div role="tablist" aria-orientation="horizontal" aria-label={t2("platnoOznaka")} onKeyDown={tipka} className="flex gap-1.5">
           {ZAVIHKI.map(([id, kljuc], i) => {
             const aktiven = zavihek === id;
             return (
@@ -60,7 +60,7 @@ export function Platno({ zavihek, onZavihek, onZapri, fokus }: { zavihek: Zavihe
           {t2("platnoSkrij")}
         </button>
       </div>
-      <div id="platno-vsebina" role="tabpanel" tabIndex={0} aria-labelledby={`platno-zavihek-${zavihek}`} className="mt-3 min-h-0 overflow-y-auto">
+      <div id="platno-vsebina" role="tabpanel" aria-labelledby={`platno-zavihek-${zavihek}`} className="mt-3 min-h-0 overflow-y-auto">
         {zavihek === "dela" ? <NadzorZanke zVnosom /> : <PorabaPanel />}
       </div>
     </aside>

@@ -16,6 +16,24 @@ test("platno: zavihka Lina dela in Poraba, tablist s puscicami, tabpanel, skrij 
   assert.match(p, /aria-keyshortcuts="Control\+D Meta\+D"/);
 });
 
+test("pregled 867517b9 #7: tabpanel brez tabIndex (ima svoje kontrole), tablist vodoraven", async () => {
+  const p = await beri("platno.tsx");
+  assert.match(p, /role="tabpanel"/);
+  assert.doesNotMatch(p, /role="tabpanel"[^>]*tabIndex/);
+  assert.match(p, /role="tablist"[^>]*aria-orientation="horizontal"/);
+});
+
+test("pregled 867517b9 #6: Ctrl/Cmd+D ne deluje ob odprtem pogovornem oknu; ob zaprtju fokus na Pokazi platno", async () => {
+  const { odprtoPogovornoOkno } = await import("./platno-logika.ts");
+  const dok = (zadetek: unknown) => ({ querySelector: (q: string) => (assert.equal(q, '[role="dialog"], dialog[open]'), zadetek) });
+  assert.equal(odprtoPogovornoOkno(dok(null) as never), false);
+  assert.equal(odprtoPogovornoOkno(dok({}) as never), true);
+  const o = await beri("okvir.tsx");
+  assert.match(o, /if \(!jeBliznjicaPlatna\(e, mac\)\) return;\s*if \(odprtoPogovornoOkno\(document\)\) return;/);
+  assert.match(o, /setPlatno\(!platno, platno \? "gumb" : null\);/);
+  assert.match(o, /\}, \[aktivnaStran, platno\]\);/);
+});
+
 test("okvir: platno ob Pogovoru, zapomni si stanje, Ctrl/Cmd+D, brez podvojene zanke v pogovoru", async () => {
   const o = await beri("okvir.tsx");
   assert.match(o, /shraniPlatno\(window\.localStorage, odprto\)/);

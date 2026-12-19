@@ -21,7 +21,7 @@ import { KontrolaTiskaPanel } from "./kontrola-tiska.tsx";
 import { AsistentPanel } from "./pogovor.tsx";
 import { NadzorZanke } from "./nadzor-zanke.tsx";
 import { Platno, type ZavihekPlatna } from "./platno.tsx";
-import { jeBliznjicaPlatna, shraniPlatno, zacetnoPlatno } from "./platno-logika.ts";
+import { jeBliznjicaPlatna, odprtoPogovornoOkno, shraniPlatno, zacetnoPlatno } from "./platno-logika.ts";
 import { PrevzetiKliciPanel } from "./prevzeti-klici.tsx";
 import { usePreverjeniKlici } from "@/lib/lina/preverjeni-klici.ts";
 import { t2 } from "./besedila.ts";
@@ -82,7 +82,7 @@ export function Lina2Okvir(props: Props) {
   // platno ob Pogovoru (OpenAgentd): privzeto odprto na sirokem zaslonu, potem velja zadnja izbira; Ctrl/Cmd+D ga preklopi
   const [platno, setPlatnoStanje] = useState(false);
   const [zavihekPlatna, setZavihekPlatna] = useState<ZavihekPlatna>("dela");
-  // fokus po preklopu z gumbom: "platno" = izbrani zavihek, "gumb" = Pokazi platno; bliznjica fokusa ne premika
+  // fokus po preklopu: "platno" = izbrani zavihek, "gumb" = Pokazi platno (gumb in bliznjica ob zaprtju); odpiranje z bliznjico fokusa ne premika
   const [fokusPlatna, setFokusPlatna] = useState<"platno" | "gumb" | null>(null);
   const pokaziRef = useRef<HTMLButtonElement>(null);
   // ob menjavi strani platno ob vrnitvi ne krade fokusa (pregled ecc 19. 12.)
@@ -109,16 +109,14 @@ export function Lina2Okvir(props: Props) {
     const mac = /Mac|iPhone|iPad/.test(navigator.platform);
     const ob = (e: KeyboardEvent) => {
       if (!jeBliznjicaPlatna(e, mac)) return;
+      if (odprtoPogovornoOkno(document)) return;
       e.preventDefault();
-      setPlatnoStanje((p) => {
-        shraniPlatno(window.localStorage, !p);
-        return !p;
-      });
-      setFokusPlatna(null);
+      // zaprto platno bi fokus pustilo na body: fokus na Pokazi platno (kot gumb Skrij)
+      setPlatno(!platno, platno ? "gumb" : null);
     };
     window.addEventListener("keydown", ob);
     return () => window.removeEventListener("keydown", ob);
-  }, [aktivnaStran]);
+  }, [aktivnaStran, platno]);
   const platnoZDelom = aktivnaStran === "pogovor" && platno && zavihekPlatna === "dela";
   // 0.2.46 narek v tuje polje: most za lupino (izklopljen, dokler lupina ne nastavi LINA_NAREK=1)
   useEffect(() => namestiMostNareka(), []);

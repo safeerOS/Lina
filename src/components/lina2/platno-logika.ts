@@ -22,6 +22,9 @@ export function shraniPlatno(shramba: Pick<Storage, "setItem"> | null, odprto: b
   }
 }
 
+/** Odprto pogovorno okno: bliznjica platna takrat ne deluje (fokus in Esc pripadata oknu). */
+export const odprtoPogovornoOkno = (d: Pick<Document, "querySelector">): boolean => !!d.querySelector('[role="dialog"], dialog[open]');
+
 /** Bliznjica platna: Cmd+D na Macu (Ctrl+D tam brise znak), drugje Ctrl+D; brez ponavljanja in med sestavljanjem znakov. */
 export function jeBliznjicaPlatna(e: Pick<globalThis.KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey" | "repeat" | "isComposing">, mac: boolean): boolean {
   if (e.repeat || e.isComposing || e.shiftKey || e.altKey || e.key.toLowerCase() !== "d") return false;

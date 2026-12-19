@@ -184,6 +184,11 @@ export function ZvezkiPogled(p: Props) {
   const s = p.stanje;
   const z = s?.zvezki.find((x) => x.id === p.izbran) ?? s?.zvezki[0] ?? null;
   // iskanje velja samo, ko je polje vidno (vec kot 5 zvezkov); sicer bi ostal neviden filter (pregled ecc 19. 12.)
+  const st = s?.zvezki.length ?? 0;
+  // polje izgine pri <= 5 zvezkih: izprazni iskanje, da filter ne ozivi pri sestem
+  useEffect(() => {
+    if (st <= 5) setIskanje("");
+  }, [st]);
   const vidni = s ? filtrirajZvezke(s.zvezki, s.zvezki.length > 5 ? iskanje : "") : [];
   return (
     <section className="mt-5 grid items-start gap-5 lg:grid-cols-2" aria-label={tZ("naslov")}>

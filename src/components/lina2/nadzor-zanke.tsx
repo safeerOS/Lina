@@ -9,6 +9,8 @@ const TECE = new Set(["dela", "caka_potrditev", "caka_tebe", "polovica"]);
 const OSVEZI_MS = 1000;
 /** trak v glavi: ko zanka miruje, redko preveri, ali se je zacela (npr. iz pogovora). */
 const OSVEZI_MIRUJE_MS = 2000;
+/** koda napake vprasanja ob strani (streznik) -> besedilo v jeziku vmesnika */
+const NAPAKA_OB_STRANI = { ni_modela: "zankaObStraniNiModela", napaka: "zankaObStraniNapaka", prazno: "zankaObStraniPrazno", zastarelo: "zankaObStraniZastarelo" } as const;
 /** min 44 px: Ustavi in odgovori so glavni ukrepi, tudi na dotik. */
 const GUMB = "min-h-[44px] min-w-[44px] rounded-full border border-[var(--color-rule)] bg-[var(--color-surface)] px-4 text-sm";
 
@@ -30,7 +32,10 @@ export function NadzorZanke({ zVnosom = true, trak = false, onPokazi }: { zVnoso
   const zivo = useRef(true);
   const nId = useId();
   const vnosId = useId();
+  const obId = useId();
   const tece = !!st && TECE.has(st.faza);
+  // med potrditvijo nova smer ne sme mimo Dovoli / Zavrni (nov cilj bi zbudil cakanje)
+  const caka = st?.faza === "caka_potrditev";
   const fokusVTraku = useRef(false);
   // po koncu dela trak ostane z izidom in Zapri Linin zaslon, dokler ga uporabnik ne skrije (samo za delo, ki ga je videl)
   const [koncanPrikaz, setKoncanPrikaz] = useState(false);
@@ -96,21 +101,31 @@ export function NadzorZanke({ zVnosom = true, trak = false, onPokazi }: { zVnoso
     return () => window.removeEventListener("keydown", tipka);
   }, [tece, poslji]);
 
-  // vprasanje ob strani (OpenAgentd /btw): zanka tece naprej, smer se ne spremeni
+  // vprasanje ob strani (OpenAgentd /btw): svoj vnos, zanka tece naprej, smer se ne spremeni
+  const [vprasanje, setVprasanje] = useState("");
   const [odgovor, setOdgovor] = useState("");
   // locen zaposlen: vprasanje (do 30 s) ne zaklene Dovoli / Zavrni (pregled ecc 19. 12.)
   const [sprasujem, setSprasujem] = useState(false);
-  async function vprasajObStrani() {
-    const b = cilj.trim();
-    if (!b) return;
+  // zaklep pred await: dvojni klik ne poslje dveh vprasanj (stanje se osvezi sele po izrisu)
+  const sprasujemRef = useRef(false);
+  async function vprasajObStrani(e: FormEvent) {
+    e.preventDefault();
+    const b = vprasanje.trim();
+    if (!b || sprasujemRef.current) return;
+    sprasujemRef.current = true;
     setNapaka("");
     setSprasujem(true);
     try {
       const r = await zankaZaslonaUkazFn({ data: { ukaz: "ob_strani", besedilo: b } });
-      if (zivo.current) (setOdgovor(r.odgovor ?? ""), setCilj(""));
+      if (!zivo.current) return;
+      setOdgovor("");
+      // brez odgovora vnos ostane, razlog je v role="alert"
+      if (r.napaka) setNapaka(t2(NAPAKA_OB_STRANI[r.napaka]));
+      else (setOdgovor(r.odgovor ?? ""), setVprasanje(""));
     } catch {
       if (zivo.current) setNapaka(t2("zankaNapaka"));
     } finally {
+      sprasujemRef.current = false;
       if (zivo.current) setSprasujem(false);
     }
   }
@@ -118,7 +133,7 @@ export function NadzorZanke({ zVnosom = true, trak = false, onPokazi }: { zVnoso
   async function oddaj(e: FormEvent) {
     e.preventDefault();
     const b = cilj.trim();
-    if (!b) return;
+    if (!b || caka) return;
     // cel vnos ob Enter je koncan stavek
     if (await poslji({ ukaz: "cilj", besedilo: b, koncan: true })) setCilj("");
   }
@@ -190,10 +205,22 @@ export function NadzorZanke({ zVnosom = true, trak = false, onPokazi }: { zVnoso
             onChange={(e) => setCilj(e.target.value)}
             className="min-h-[44px] min-w-0 flex-1 rounded-full border border-[var(--color-rule)] bg-transparent px-3"
           />
-          <button type="submit" className={GUMB} disabled={zaposlen || !cilj.trim()}>{t2(tece ? "zankaSpremeni" : "zankaZacni")}</button>
-          {tece ? (
-            <button type="button" className={GUMB} disabled={sprasujem || !cilj.trim()} onClick={() => void vprasajObStrani()}>{t2("zankaObStrani")}</button>
-          ) : null}
+          <button type="submit" className={GUMB} disabled={zaposlen || caka || !cilj.trim()}>{t2(tece ? "zankaSpremeni" : "zankaZacni")}</button>
+        </form>
+      ) : null}
+      {zVnosom && tece ? (
+        <form className="flex flex-wrap gap-2" onSubmit={(e) => void vprasajObStrani(e)}>
+          <label htmlFor={obId} className="sr-only">{t2("zankaObStraniVnos")}</label>
+          <input
+            id={obId}
+            value={vprasanje}
+            maxLength={400}
+            autoComplete="off"
+            placeholder={t2("zankaObStraniVnos")}
+            onChange={(e) => setVprasanje(e.target.value)}
+            className="min-h-[44px] min-w-0 flex-1 rounded-full border border-[var(--color-rule)] bg-transparent px-3"
+          />
+          <button type="submit" className={GUMB} disabled={sprasujem || !vprasanje.trim()}>{t2("zankaObStrani")}</button>
         </form>
       ) : null}
       {zVnosom ? <p role="status" aria-live="polite" className="text-xs">{odgovor}</p> : null}

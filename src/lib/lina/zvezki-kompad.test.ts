@@ -31,3 +31,8 @@ test("vmesnik: stevec pod zapiskom (aria-describedby), iskanje od 6 zvezkov, oba
   const b = await readFile(new URL("./besedila-zvezki.ts", import.meta.url), "utf8");
   for (const k of ["stevec", "isciZvezke", "niZadetkov"]) assert.equal(b.match(new RegExp(`\\b${k}: `, "g"))?.length, 2, k);
 });
+
+test("pregled 867517b9 #9: ko polje iskanja izgine (<= 5 zvezkov), se iskanje izprazni", async () => {
+  const u = await readFile(new URL("../../components/lina2/zvezki.tsx", import.meta.url), "utf8");
+  assert.match(u, /useEffect\(\(\) => \{\s*if \(st <= 5\) setIskanje\(""\);\s*\}, \[st\]\);/);
+});
