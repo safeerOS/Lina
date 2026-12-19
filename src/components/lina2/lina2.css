@@ -1792,6 +1792,7 @@
   gap: .5rem;
 }
 .lina-prednost {
+  cursor: pointer;
   display: inline-flex;
   align-items: center;
   gap: .5rem;
@@ -1807,6 +1808,9 @@
 .lina-prednost:hover { background: var(--color-sheet); }
 .lina-prednost:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
 .lina-prednost-ime { font-weight: 700; }
+/* pregled agy 4 (19. 12.): ce je nad prizorom kartica (Caka tebe, Google), prizor je ne prekrije z negativnim robom ali likom */
+.lina-scena:not(:first-child) { margin-top: 0; }
+.lina-scena:not(:first-child) .lina-scena-lik { top: 0; }
 @media (prefers-reduced-motion: reduce) { .lina-prednost { transition: none; } }
 
 /* Trak »Lina dela« v glavi (19. 12. 2026): lepljiv, viden samo med delom */

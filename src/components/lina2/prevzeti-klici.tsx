@@ -1,10 +1,11 @@
 import { useEffect, useState, useMemo } from "react";
 import type { CallSession, StorageView, Pravila } from "@/lib/lina/types.ts";
-import { lokalizacija, t } from "@/lib/lina/besedila.ts";
+import { lokalizacija, sporociloStreznika, t } from "@/lib/lina/besedila.ts";
 import { t2 } from "./besedila.ts";
 import { Ikona } from "./domov.tsx";
 import { PrepisKlica, ZnackaTelefon } from "@/components/klic-telefon.tsx";
-import { imenikShraniFn, odpriMapoPodatkovFn, odpriMapoZapiskovFn } from "@/lib/lina/functions.ts";
+import { imenikSeznamFn, imenikShraniFn, odpriMapoPodatkovFn, odpriMapoZapiskovFn } from "@/lib/lina/functions.ts";
+import { normalizirajTelefon } from "@/lib/lina/imenik.ts";
 import type { TelefonLinije } from "@/lib/lina/oznaka-linije.ts";
 import { LinaDesk } from "@/components/lina-desk.tsx";
 import { usePreverjeniKlici } from "@/lib/lina/preverjeni-klici.ts";
@@ -48,13 +49,28 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
   const [odprtiPrepisi, setOdprtiPrepisi] = useState<Record<string, boolean>>({});
   const [kopirano, setKopirano] = useState(false);
   // Grok in agy 19. 12. 2026: klicatelja z neznano stevilko dodas v imenik neposredno s kartice klica
-  const [vImenik, setVImenik] = useState<Record<string, "teku" | "dodano" | string>>({});
+  const [vImenik, setVImenik] = useState<Record<string, { stanje: "teku" | "dodano" | "napaka"; sporocilo?: string }>>({});
+  // stevilke iz zivega imenika (pregled agy/Grok 19. 12.): drug klic iste stevilke ali stik, dodan v Imeniku, gumba nima
+  const [znaneStevilke, setZnaneStevilke] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    void imenikSeznamFn()
+      .then((sez) => setZnaneStevilke(new Set(sez.map((x) => x.telefon))))
+      .catch(() => undefined);
+  }, []);
+  const znana = (tel: string) => {
+    const n = normalizirajTelefon(tel);
+    return n.replace(/\D/g, "").length < 6 || znaneStevilke.has(n);
+  };
   const dodajVImenik = (sid: string, ime: string, tel: string, kdaj?: string) => {
-    if (vImenik[sid]) return;
-    setVImenik((m) => ({ ...m, [sid]: "teku" }));
-    void imenikShraniFn({ data: { ime: ime || tel, telefon: tel, opomba: `Iz klica ${formatirajDatum(kdaj)}`, samoNov: true } })
-      .then((r) => setVImenik((m) => ({ ...m, [sid]: r.ok ? "dodano" : r.sporocilo })))
-      .catch(() => setVImenik((m) => ({ ...m, [sid]: t2("kliciImenikNapaka") })));
+    const st = vImenik[sid]?.stanje;
+    if (st === "teku" || st === "dodano") return;
+    setVImenik((m) => ({ ...m, [sid]: { stanje: "teku" } }));
+    void imenikShraniFn({ data: { ime: (ime || tel).slice(0, 80), telefon: tel, opomba: t2("kliciImenikOpomba").replace("{d}", formatirajDatum(kdaj)), samoNov: true } })
+      .then((r) => {
+        setVImenik((m) => ({ ...m, [sid]: r.ok ? { stanje: "dodano" } : { stanje: "napaka", sporocilo: r.sporocilo } }));
+        if (r.ok) setZnaneStevilke((z) => new Set([...z, normalizirajTelefon(tel)]));
+      })
+      .catch(() => setVImenik((m) => ({ ...m, [sid]: { stanje: "napaka", sporocilo: t2("kliciImenikNapaka") } })));
   };
   const [odpiram, setOdpiram] = useState(false);
   const [statusMape, setStatusMape] = useState<string | null>(null);
@@ -466,6 +482,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
               call.dobesedno ||
               "";
             const imaPrepis = (call.transcript && call.transcript.length > 0) || call.dobesedno;
+            const v = vImenik[sid];
 
             return (
               <li
@@ -550,19 +567,22 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
                       </svg>
                       <span>{preverjen ? t2("kliciPreverjen") : t2("kliciOznaciPreverjen")}</span>
                     </button>
-                    {tel && !call.stik && (!vImenik[sid] || vImenik[sid] === "teku") ? (
-                      <button
-                        type="button"
-                        disabled={vImenik[sid] === "teku"}
-                        onClick={() => dodajVImenik(sid, ime, tel, call.startedAt)}
-                        className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors bg-[var(--color-sheet)] text-[var(--color-ink)] hover:bg-[var(--color-rule)] disabled:opacity-60"
-                      >
-                        <span>{t2("kliciDodajVImenik")}</span>
-                      </button>
-                    ) : tel && !call.stik && vImenik[sid] ? (
-                      <span role="status" className="text-xs font-medium text-[var(--color-moss)]">
-                        {vImenik[sid] === "dodano" ? t2("kliciDodanoVImenik") : vImenik[sid]}
-                      </span>
+                    {tel && !call.stik && (v?.stanje === "dodano" || !znana(tel)) ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={v?.stanje === "teku"}
+                          aria-disabled={v?.stanje === "dodano"}
+                          onClick={() => dodajVImenik(sid, ime, tel, call.startedAt)}
+                          className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors bg-[var(--color-sheet)] text-[var(--color-ink)] hover:bg-[var(--color-rule)] disabled:opacity-60 aria-disabled:opacity-60"
+                        >
+                          <span>{t2(v?.stanje === "dodano" ? "kliciDodanoVImenik" : "kliciDodajVImenik")}</span>
+                        </button>
+                        <span className="sr-only" role="status">{v?.stanje === "dodano" ? t2("kliciDodanoVImenik") : ""}</span>
+                        {v?.stanje === "napaka" ? (
+                          <span role="alert" className="text-xs font-medium text-[var(--color-signal)]">{sporociloStreznika(v.sporocilo)}</span>
+                        ) : null}
+                      </>
                     ) : null}
                     {imaPrepis ? (
                       <button

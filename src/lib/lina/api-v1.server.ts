@@ -62,6 +62,9 @@ export async function handleApiV1(request: Request, naslov: string | null | unde
   } catch {
     return napaka(401, "ni-lastnik");
   }
+  // neodvisni pregled 19. 12. (agy): brez gesla Line je vsak lokalni proces (in spletna stran z enostavnim POST text/plain)
+  // »lastnik«; zato cel API v1 samo z geslom - Bearer zeton se cez izvor ne poslje brez preflighta
+  if (!(await o.imaGeslo(root))) return napaka(403, "potrebno-geslo-line");
   const url = new URL(request.url);
   const deli = url.pathname.slice(url.pathname.indexOf(POT_API_V1) + POT_API_V1.length).split("/").filter(Boolean);
   const pot = deli.join("/");

@@ -17,7 +17,7 @@ def main(argv: list[str]) -> int:
         x, y, w, h, ms = (int(a) for a in argv[1:6])
     except (ValueError, TypeError):
         return 2
-    if len(argv) != 6 or w <= 0 or h <= 0 or not 0 < ms <= NAJVEC_MS:
+    if len(argv) != 6 or not 0 < w <= 10000 or not 0 < h <= 10000 or not 0 < ms <= NAJVEC_MS:  # X11 BadAlloc nad 32767
         return 2
     try:
         import gi
@@ -33,8 +33,10 @@ def main(argv: list[str]) -> int:
     css.load_from_data(BARVA)
     d = DEBELINA
     robovi = ((x - d, y - d, w + 2 * d, d), (x - d, y + h, w + 2 * d, d), (x - d, y, d, h), (x + w, y, d, h))
+    okna = []  # GTK drzi okna sam; seznam pa izrecno (pregled Grok 19. 12.)
     for ox, oy, ow, oh in robovi:
         o = Gtk.Window(type=Gtk.WindowType.POPUP)
+        okna.append(o)
         o.get_style_context().add_provider(css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         o.set_accept_focus(False)
         o.set_default_size(ow, oh)

@@ -112,7 +112,7 @@ test("tajnica uporabi toplo sejo, ko je pripravljena; brez nje dosedanji hladni 
 test("vezava: preverjena zahteva klica pripravi toplo sejo za svoj CallSid", async () => {
   const s = await readFile(new URL("./voice.server.ts", import.meta.url), "utf8");
   const i = s.indexOf("if (!podpisVeljaven) return forbidden();");
-  const j = s.indexOf("pripraviTajnicoObKlicu(resolveDataDir(dir), params.CallSid!)");
+  const j = s.indexOf("pripraviTajnicoObKlicu(r, params.CallSid!)");
   const k = s.indexOf("vstopiVKlicTajnice(params.CallSid);");
   assert.ok(k > i && k < j, "obrati te zahteve vezani na CallSid");
   assert.ok(i > 0 && j > i, "priprava sele po preverbi podpisa Twilio");
@@ -122,8 +122,8 @@ test("konec klica zapre samo sejo tega klica; drug klic ali pomozni krak ne zapr
   const s = await readFile(new URL("./voice.server.ts", import.meta.url), "utf8");
   const pocisti = s.slice(s.indexOf("function pocistiKlic("), s.indexOf("function pocistiKlic(") + 600);
   assert.match(pocisti, /koncajToploTajnico\(root, sid\)/, "konec klica zapre toplo sejo");
-  const i = s.indexOf("pripraviTajnicoObKlicu(resolveDataDir(dir), params.CallSid!)");
-  const pred = s.slice(i - 500, i);
+  const i = s.indexOf("pripraviTajnicoObKlicu(r, params.CallSid!)");
+  const pred = s.slice(i - 900, i);
   assert.match(pred, /ParentCallSid/, "pomozni krak (Dial) ne pripravlja seje");
   assert.match(pred, /klicTeceZdaj\(resolveDataDir\(dir\)\) \? aktivniKlici\.get\(/, "drug klic ob zasedeni liniji ne zamenja seje; zastarel zapis (izgubljen konec klica) linije ne drzi");
   const koren = await realpath(await mkdtemp(path.join(tmpdir(), "lina-topla3-")));
@@ -142,4 +142,43 @@ test("konec klica zapre samo sejo tega klica; drug klic ali pomozni krak ne zapr
   assert.ok(await m.vKlicuTajnice("CA1", () => m.vprasajToplo(dir!, "se tu", AbortSignal.timeout(2000), 900)), "tuj konec ne zapre seje");
   m.koncajToploTajnico(dir!, "CA1");
   assert.equal(await m.vKlicuTajnice("CA1", () => m.vprasajToplo(dir!, "po koncu", AbortSignal.timeout(2000), 900)), null);
+});
+
+test("topla seja: ne ob zavrnjenem Twiliu, zaprti liniji, poti Live ali koncanem statusu; zapre se ob odlozitvi, prekinitvi in botu (pregled agy 19. 12.)", async () => {
+  const s = await readFile(new URL("./voice.server.ts", import.meta.url), "utf8");
+  const i = s.indexOf("pripraviTajnicoObKlicu(");
+  const pred = s.slice(i - 900, i);
+  assert.match(pred, /\["", "queued", "ringing", "in-progress"\]\.includes\(\(params\.CallStatus \?\? ""\)\.trim\(\)\.toLowerCase\(\)\)/, "samo dejavni statusi");
+  assert.match(pred, /zavrniTwilioObPravilu\(r\)\) return;/);
+  assert.match(pred, /\.open \|\| \(await loadPravila\(r\)\)\.naPot === "live"\) return;/);
+  assert.match(s, /if \(odlocitev === "prekini"\) \{\s*koncajToploTajnico\(root, callSid\);/);
+  assert.match(s, /jeSumljivBot\([^\n]*\n\s*koncajToploTajnico\(root, sid\);/);
+  assert.equal(s.match(/if \(hangup\) koncajToploTajnico\(/g)?.length, 2, "obe poti z odlozitvijo");
+});
+
+test("konec klica ali Ustavi vse MED zagonom: seja se ne objavi, proces se ne zazene (pregled agy 5 / Grok 1, 19. 12.)", { skip: process.platform !== "linux" }, async (t) => {
+  const koren = await realpath(await mkdtemp(path.join(tmpdir(), "lina-topla4-")));
+  const [dir, bin, dom] = await Promise.all(["d", "b", "h"].map((x) => mkdtemp(path.join(koren, x))));
+  const dnevnik = path.join(koren, "zagoni.txt");
+  const staro = [process.env.PATH, process.env.HOME];
+  const { koncajToploTajnico, vprasajToplo, zacniToploTajnico, vKlicuTajnice } = await import("./tajnica-topla.server.ts");
+  t.after(async () => {
+    koncajToploTajnico(dir!);
+    [process.env.PATH, process.env.HOME] = staro;
+    await rm(koren, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+  process.env.PATH = bin; process.env.HOME = dom;
+  await writeFile(path.join(bin!, "claude"), LAZNI(dnevnik), { mode: 0o755 });
+  const z1 = zacniToploTajnico(dir!, "CB1");
+  koncajToploTajnico(dir!, "CB1"); // konec klica, preden je zagon koncal
+  await z1;
+  assert.equal(await vKlicuTajnice("CB1", () => vprasajToplo(dir!, "po koncu", AbortSignal.timeout(1000), 900)), null);
+  await zacniToploTajnico(dir!, "CB1"); // pozen webhook koncanega klica seje ne obudi
+  assert.equal(await vKlicuTajnice("CB1", () => vprasajToplo(dir!, "pozno", AbortSignal.timeout(1000), 900)), null);
+  const z2 = zacniToploTajnico(dir!, "CB2");
+  koncajToploTajnico(dir!); // Ustavi vse
+  await z2;
+  assert.equal(await vKlicuTajnice("CB2", () => vprasajToplo(dir!, "po ustavi", AbortSignal.timeout(1000), 900)), null);
+  await zacniToploTajnico(dir!, "CB3"); // nov klic po Ustavi vse dela normalno
+  assert.match(String(await vKlicuTajnice("CB3", () => vprasajToplo(dir!, "nov", AbortSignal.timeout(2000), 900))), /^odgovor 1 nov/);
 });

@@ -8,7 +8,7 @@ type Ukaz = "ustavi" | "dovoli" | "zavrni" | "nadaljuj" | "naredil_sem" | "zapri
 const TECE = new Set(["dela", "caka_potrditev", "caka_tebe", "polovica"]);
 const OSVEZI_MS = 1000;
 /** trak v glavi: ko zanka miruje, redko preveri, ali se je zacela (npr. iz pogovora). */
-const OSVEZI_MIRUJE_MS = 5000;
+const OSVEZI_MIRUJE_MS = 2000;
 /** min 44 px: Ustavi in odgovori so glavni ukrepi, tudi na dotik. */
 const GUMB = "min-h-[44px] min-w-[44px] rounded-full border border-[var(--color-rule)] bg-[var(--color-surface)] px-4 text-sm";
 
@@ -32,12 +32,18 @@ export function NadzorZanke({ zVnosom = true, trak = false, onPokazi }: { zVnoso
   const vnosId = useId();
   const tece = !!st && TECE.has(st.faza);
   const fokusVTraku = useRef(false);
-  // ko trak izgine s fokusom v sebi (npr. po Ustavi), fokus gre na vsebino strani, ne na body
+  // po koncu dela trak ostane z izidom in Zapri Linin zaslon, dokler ga uporabnik ne skrije (samo za delo, ki ga je videl)
+  const [koncanPrikaz, setKoncanPrikaz] = useState(false);
   useEffect(() => {
-    if (!trak || tece || !fokusVTraku.current) return;
+    if (tece) setKoncanPrikaz(true);
+  }, [tece]);
+  // ko trak izgine s fokusom v sebi (Ustavi, Skrij), fokus gre na vsebino strani, ne na body
+  const videnTrak = trak && (tece || koncanPrikaz);
+  useEffect(() => {
+    if (!trak || videnTrak || !fokusVTraku.current) return;
     fokusVTraku.current = false;
-    document.getElementById("glavna-vsebina")?.focus();
-  }, [trak, tece]);
+    if (!document.activeElement || document.activeElement === document.body) document.getElementById("glavna-vsebina")?.focus();
+  }, [trak, videnTrak]);
 
   const osvezi = useCallback(() => void zankaZaslonaStanjeFn().then((n) => zivo.current && setSt(n)).catch(() => undefined), []);
   useEffect(() => {
@@ -55,10 +61,11 @@ export function NadzorZanke({ zVnosom = true, trak = false, onPokazi }: { zVnoso
     const t = window.setInterval(osvezi, OSVEZI_MS);
     return () => window.clearInterval(t);
   }, [tece, osvezi]);
+  // v mirovanju redko preveri, ali se je delo zacelo (trak in nadzor na Pogovoru)
   useEffect(() => {
-    if (!trak || tece) return;
+    if (tece) return;
     return intervalVidno(osvezi, OSVEZI_MIRUJE_MS);
-  }, [trak, tece, osvezi]);
+  }, [tece, osvezi]);
 
   const poslji = useCallback(async (data: { ukaz: Ukaz | "cilj"; besedilo?: string; koncan?: boolean; zeton?: string }) => {
     setNapaka("");
@@ -106,29 +113,36 @@ export function NadzorZanke({ zVnosom = true, trak = false, onPokazi }: { zVnoso
       : st.izid;
   // trak: en stalen element zivega obmocja (isti polozaj v drevesu, napove tudi konec); vidni del samo med delom
   const zivoObmocje = trak ? <p className="sr-only" role="status" aria-live="polite">{tece || konec ? vrstica : ""}</p> : null;
-  if (trak && !tece) return <>{zivoObmocje}{null}</>;
+  if (trak && !tece && !(konec && koncanPrikaz)) return <>{zivoObmocje}{null}</>;
   if (!tece && !konec && !zVnosom) return null;
 
   return (
     <>{zivoObmocje}
-    <section onFocus={() => (fokusVTraku.current = true)} onBlur={() => (fokusVTraku.current = false)} className={`${trak ? "lina2-trak-dela " : ""}flex flex-col gap-2 rounded-lg border border-[var(--color-rule)] bg-[var(--color-sheet)] p-2 text-sm`} aria-labelledby={nId}>
+    <section
+      onFocus={() => (fokusVTraku.current = true)}
+      onBlur={(e) => {
+        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget as Node)) fokusVTraku.current = false;
+      }}
+      className={`${trak ? "lina2-trak-dela " : ""}flex flex-col gap-2 rounded-lg border border-[var(--color-rule)] bg-[var(--color-sheet)] p-2 text-sm`} aria-labelledby={nId}>
       <div className="flex flex-wrap items-center gap-2">
         <strong id={nId}>{t2("zankaNaslov")}</strong>
         <span className="rounded-full border border-[var(--color-rule)] px-2 text-xs text-[var(--color-moss)]">{t2(st.zaslon === "svoj" ? "zankaSvoj" : "zankaTvoj")}</span>
-        {tece ? (
-          <button type="button" className={`${GUMB} ml-auto border-[var(--color-signal)] font-semibold text-[var(--color-signal)]`} aria-keyshortcuts="Escape" title={t2("zankaUstaviNamig")} onClick={() => void poslji({ ukaz: "ustavi" })}>
-            {t2("zankaUstavi")}
-          </button>
-        ) : null}
+        <div className="ml-auto flex flex-wrap gap-2">
+          {trak && onPokazi ? <button type="button" className={GUMB} onClick={onPokazi}>{t2("zankaPokaziZaslon")}</button> : null}
+          {tece ? (
+            <button type="button" className={`${GUMB} border-[var(--color-signal)] font-semibold text-[var(--color-signal)]`} aria-keyshortcuts="Escape" title={t2("zankaUstaviNamig")} onClick={() => void poslji({ ukaz: "ustavi" })}>
+              {t2("zankaUstavi")}
+            </button>
+          ) : trak ? (
+            <button type="button" className={GUMB} onClick={() => setKoncanPrikaz(false)}>{t2("zankaSkrij")}</button>
+          ) : null}
+        </div>
       </div>
-      {trak && st.cilj ? <p className="text-xs font-semibold">{st.cilj}</p> : null}
+      {st.cilj && (tece || trak) ? <p className="text-xs font-semibold">{st.cilj}</p> : null}
       <p role={trak ? undefined : "status"} aria-live={trak ? undefined : "polite"} className="text-xs">
         {vrstica}
       </p>
-      {trak && st.zadnje ? <p className="text-xs text-[var(--color-moss)]">{t2("zankaZadnje").replace("{d}", st.zadnje)}</p> : null}
-      {trak && onPokazi ? (
-        <button type="button" className={`${GUMB} self-start`} onClick={onPokazi}>{t2("zankaPokaziZaslon")}</button>
-      ) : null}
+      {tece && st.zadnje ? <p className="text-xs text-[var(--color-moss)]">{t2("zankaZadnje").replace("{d}", st.zadnje)}</p> : null}
       {st.faza === "caka_potrditev" ? (
         <div className="flex flex-wrap gap-2">
           <button type="button" className={GUMB} disabled={zaposlen} onClick={() => void poslji({ ukaz: "dovoli", zeton: st.zeton })}>{t2("zankaDovoli")}</button>

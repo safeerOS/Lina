@@ -39,7 +39,7 @@ describe("api v1: dostop", () => {
   });
 
   it("neznana pot 404; chat, calls/transfer in activity posteno 501", async () => {
-    const { odv } = lazno();
+    const { odv } = lazno({ imaGeslo: async () => true });
     assert.equal((await handleApiV1(zahteva("nic"), LOK, undefined, odv)).status, 404);
     assert.equal((await handleApiV1(zahteva("chat", { metoda: "POST", telo: { besedilo: "zivjo" } }), LOK, undefined, odv)).status, 501);
     assert.equal((await handleApiV1(zahteva("calls/transfer", { metoda: "POST", telo: {} }), LOK, undefined, odv)).status, 501);
@@ -48,7 +48,7 @@ describe("api v1: dostop", () => {
 
 describe("api v1: vsebina brez skrivnosti in brez obida potrditve", () => {
   it("models: ponudnik, model, lokalni - kljuca ni v odgovoru", async () => {
-    const r = await handleApiV1(zahteva("models"), LOK, undefined, lazno().odv);
+    const r = await handleApiV1(zahteva("models"), LOK, undefined, lazno({ imaGeslo: async () => true }).odv);
     const besedilo = await r.text();
     assert.equal(r.status, 200);
     assert.doesNotMatch(besedilo, /sk-ant|"key"/);
@@ -88,7 +88,7 @@ describe("api v1: vsebina brez skrivnosti in brez obida potrditve", () => {
 
   it("zaslon, dejanje in seznam nalog brez gesla Line: 403, izvajalec ni klican (pregled Grok 19. 12.)", async () => {
     const { odv, klici } = lazno();
-    for (const [pot, metoda, telo] of [["computer/observe", "POST", {}], ["computer/action", "POST", { vrsta: "typeText", text: "x" }], ["tasks", "GET", undefined], ["tasks/n1", "GET", undefined]] as const) {
+    for (const [pot, metoda, telo] of [["computer/observe", "POST", {}], ["computer/action", "POST", { vrsta: "typeText", text: "x" }], ["tasks", "GET", undefined], ["tasks/n1", "GET", undefined], ["tasks", "POST", { mapa: "/tmp/p", task: "x" }], ["tasks/n1/cancel", "POST", {}], ["models", "GET", undefined]] as const) {
       const r = await handleApiV1(zahteva(pot, { metoda, telo }), LOK, undefined, odv);
       assert.equal(r.status, 403, pot);
     }
@@ -111,7 +111,7 @@ describe("api v1: vsebina brez skrivnosti in brez obida potrditve", () => {
   });
 
   it("predolgo telo = 413", async () => {
-    const r = await handleApiV1(zahteva("tasks", { metoda: "POST", telo: { task: "x".repeat(70_000) } }), LOK, undefined, lazno().odv);
+    const r = await handleApiV1(zahteva("tasks", { metoda: "POST", telo: { task: "x".repeat(70_000) } }), LOK, undefined, lazno({ imaGeslo: async () => true }).odv);
     assert.equal(r.status, 413);
   });
 });

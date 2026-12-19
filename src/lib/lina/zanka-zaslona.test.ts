@@ -109,6 +109,14 @@ describe("zanka na Lininem zaslonu", () => {
     assert.equal(p.klici.length, 4, "konec velja sele, ko ga model potrdi na sveze prebranem oknu");
   });
 
+  it("neveljaven odgovor med konecema potrditev ponastavi: konec velja le, ce sta zaporedna (pregled agy 11, 19. 12.)", async () => {
+    const p = ponaredek(["[[korak: konec | a]]", "nesmisel", "[[korak: konec | b]]", "[[korak: konec | c]]"]);
+    const z = new ZankaZaslona(p.odv);
+    z.ukaz("Odpri nov dokument", true);
+    await z.tek;
+    assert.equal(p.klici.length, 4, "po neveljavnem odgovoru mora model konec potrditi znova");
+  });
+
   it("korak do cilja: drevo -> en korak -> izvedba -> znova drevo -> konec", async () => {
     const p = ponaredek(["[[korak: klik 1]]", "[[korak: vnesi 2 | Zapisnik]]", "[[korak: konec | Narejeno.]]"]);
     const z = new ZankaZaslona(p.odv);
@@ -741,3 +749,15 @@ describe("svetovalec kot mozgani zanke (brez API kljuca)", () => {
     assert.equal(vodjaKlican, 0, "ko so mozgani nastavljeni, se svetovalec ne poklice");
   });
 });
+
+it("okvir: ozko okolje brez kljucev Line, sistemski python, ustavitev ga zapre (neodvisni pregled agy 19. 12.)", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const s = await readFile(new URL("./zanka-zaslona.server.ts", import.meta.url), "utf8");
+  const i = s.indexOf("oznaci: (ob, ms) =>");
+  const blok = s.slice(i, s.indexOf("}),", i));
+  assert.match(blok, /c\?\.k\.python\(\)/, "sistemski python (/usr/bin), ne PATH");
+  assert.match(blok, /env: c\.k\.ozkoOkolje\(\)/, "samo spremenljivke zaslona");
+  assert.doesNotMatch(blok, /process\.env|spawn\("python3"/);
+  assert.match(blok, /zagnani\.add\(pid\), p\.once\("exit", \(\) => zagnani\.delete\(pid\)\)/, "ugasnitev zaslona zapre tudi okvir");
+});
+

@@ -15,7 +15,7 @@ import { resolveDataDir } from "./store.server.ts";
 import { okoljeSvetovalca, ukazTopleSeje } from "./svetovalec.server.ts";
 import { zakrijZaPosiljanje } from "./varovala-agentov.ts";
 
-// shortcut: seja se zapre po 3 min mirovanja in ob roku odgovora, ne ob dogodku konca klica; ko bo konec klica na voljo na vseh poteh (Gather, Live, SIP), klici koncajToploTajnico tam
+// seja se zapre ob koncu klica (voice.server.ts: /status, odlozitev, prekinitev, bot), po 3 min mirovanja in ob roku odgovora
 const MIROVANJE_MS = 3 * 60_000;
 
 /** Klic (CallSid), ki mu pripada tekoca obdelava zahteve: obrat gre samo v sejo istega klica (pregled ECC 19. 12., najdba 1). */
@@ -27,6 +27,9 @@ export const vstopiVKlicTajnice = (klic: string): void => klicTajnice.enterWith(
 type Seja = { klic: string; p: ChildProcess; cwd: string; cakajoci: ((v: string | null) => void) | null; vrsta: Promise<unknown>; mirovanje: NodeJS.Timeout | null };
 const seje = new Map<string, Seja>();
 const zaganjanje = new Map<string, Promise<void>>();
+/** Koncani klici (root\nCallSid) in stevec »Ustavi vse« na root: zagon, ki se konca po koncu klica, seje ne objavi (pregled agy/Grok 19. 12.). */
+const koncaniKlici = new Set<string>();
+const ustavitve = new Map<string, number>();
 
 function zapri(root: string, s: Seja): void {
   if (seje.get(root) === s) seje.delete(root);
@@ -49,16 +52,19 @@ function ponastaviMirovanje(root: string, s: Seja): void {
  */
 export function zacniToploTajnico(dir: string | undefined, klic: string): Promise<void> {
   const root = resolveDataDir(dir);
+  if (koncaniKlici.has(`${root}\n${klic}`)) return Promise.resolve(); // pozen webhook koncanega klica
   const obstojeca = seje.get(root);
   if (obstojeca?.klic === klic) return Promise.resolve();
   if (obstojeca) zapri(root, obstojeca);
   const tece = zaganjanje.get(root);
   // hkraten zagon za drug klic: pocaka prvega in ga nato zamenja (seja vedno pripada klicu, ki jo je zahteval)
   if (tece) return tece.then(() => (seje.get(root)?.klic === klic ? undefined : zacniToploTajnico(root, klic)));
+  const ustavitev = ustavitve.get(root) ?? 0;
+  const preklican = () => koncaniKlici.has(`${root}\n${klic}`) || (ustavitve.get(root) ?? 0) !== ustavitev;
   const zagon = (async () => {
     const cwd = await mkdtemp(path.join(tmpdir(), "lina-tajnica-"));
     const u = await ukazTopleSeje(cwd).catch(() => null);
-    if (!u) return void (await rm(cwd, { recursive: true, force: true }));
+    if (!u || preklican()) return void (await rm(cwd, { recursive: true, force: true }));
     const p = spawn(u[0], u[1], { cwd, env: okoljeSvetovalca("claude"), stdio: ["pipe", "pipe", "ignore"] });
     const s: Seja = { klic, p, cwd, cakajoci: null, vrsta: Promise.resolve(), mirovanje: null };
     p.on("error", () => zapri(root, s));
@@ -118,6 +124,11 @@ export async function vprasajToplo(dir: string | undefined, poziv: string, signa
 /** Konec klica (samo seja tega klica) ali »Ustavi vse« (brez klica: vsaka seja). */
 export function koncajToploTajnico(dir?: string, klic?: string): void {
   const root = resolveDataDir(dir);
+  if (klic) {
+    const kljuc = `${root}\n${klic}`;
+    koncaniKlici.add(kljuc);
+    setTimeout(() => koncaniKlici.delete(kljuc), 2 * MIROVANJE_MS).unref(); // omejen spomin; webhooki klica pridejo v sekundah
+  } else ustavitve.set(root, (ustavitve.get(root) ?? 0) + 1);
   const s = seje.get(root);
   if (s && (!klic || s.klic === klic)) zapri(root, s);
 }

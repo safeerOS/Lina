@@ -637,7 +637,16 @@ async function obdelajVoiceZahtevo(
     // pregled agy 19. 12.: pomozni krak (Dial, ParentCallSid) ali drug klic ob zasedeni liniji ne sme zamenjati seje klica v teku
     // neodvisni pregled 19. 12.: zastarel zapis (izgubljen konec klica, ZASEDENOST_IZTEK_MS) linije ne drzi - nov klic dobi toplo sejo
     const linija = klicTeceZdaj(resolveDataDir(dir)) ? aktivniKlici.get(resolveDataDir(dir))?.sid : undefined;
-    if (!params.ParentCallSid && params.CallStatus !== "completed" && (!linija || linija === params.CallSid)) void import("./tajnica-svetovalec.server.ts").then((m) => m.pripraviTajnicoObKlicu(resolveDataDir(dir), params.CallSid!)).catch(() => undefined);
+    const statusAktiven = ["", "queued", "ringing", "in-progress"].includes((params.CallStatus ?? "").trim().toLowerCase());
+    if (!params.ParentCallSid && statusAktiven && (!linija || linija === params.CallSid)) {
+      void (async () => {
+        const r = resolveDataDir(dir);
+        // pregled agy 19. 12.: ne ob zavrnjenem Twiliu, zaprti liniji ali poti Live (tam seje nihce ne uporabi)
+        if (await (await import("./zasebno-varovala.server.ts")).zavrniTwilioObPravilu(r)) return;
+        if (!(await loadLine(r)).open || (await loadPravila(r)).naPot === "live") return;
+        await (await import("./tajnica-svetovalec.server.ts")).pripraviTajnicoObKlicu(r, params.CallSid!);
+      })().catch(() => undefined);
+    }
   }
 
   const obr = url.searchParams.get("obr") ?? "0";
@@ -916,6 +925,7 @@ async function obdelajVoiceZahtevo(
           }
         }
         const hangup = izid?.call.status === "zakljucen";
+        if (hangup) koncajToploTajnico(root, callSid); // podatki klicatelja ne cakajo na /status (pregled agy 19. 12.)
         const naprej = `${action}?obr=${izid ? (izid.call.obrat ?? 1) : obr}`;
         const twimlPozdrava = zZbiranjem(govor(besedilo, kljuci, origin), hangup ? null : naprej, 20, izid ? tisinaZa(izid.call) : tisinaPoGovoru("ime", pravila));
         // Meritev delnih rezultatov (stikalo merjenjeDelnih, privzeto izklopljeno): samo na Gather pozdrava osebnega nacina.
@@ -976,6 +986,7 @@ async function obdelajVoiceZahtevo(
         return await tihoNadaljuj(opravilo.sid, opravilo.izrek, opravilo.nadSt);
       }
       const hangup = result.call.status === "zakljucen";
+      if (hangup) koncajToploTajnico(root, result.call.callSid);
       const naprej = `${action}?obr=${result.call.obrat ?? 1}`;
       let timeout = rokZbira(result.call.startedAt, now.toISOString(), pravila.najdaljsiPogovorMinut);
       // Osebna tajnica po zapisanem sporocilu: kratko cakanje na odziv (4 s), nato slovo (~11 s tisine je bilo predolgo). Po VSAKEM Lininem
@@ -1131,7 +1142,10 @@ async function obdelajVoiceZahtevo(
         hours: line.catalog.company.hours,
         dialStatus,
       });
-      if (odlocitev === "prekini") return poslji("<Hangup/>");
+      if (odlocitev === "prekini") {
+        koncajToploTajnico(root, callSid);
+        return poslji("<Hangup/>");
+      }
       if (odlocitev === "cakaj") {
         const stevilka = pravila.preusmeritev.trim();
         const klicana = vE164(stevilka) ?? "";
@@ -1183,6 +1197,7 @@ async function obdelajVoiceZahtevo(
     // Klicatelj resnicno brez stevilke in znaki bota (tisina, ponavljanje, fraze robocall): Lina klic zavrne (lastnik 12. 11. 2026).
     // Prikrita stevilka ni brez stevilke. Odlocitev vodi koda, ne model.
     if (isTurn && !dialStatus && jeSumljivBot(`${root}\n${sid}`, from, speech, ura())) {
+      koncajToploTajnico(root, sid);
       await zakljuciKlic(sid, root).catch(() => null);
       return poslji("<Hangup/>");
     }

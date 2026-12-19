@@ -336,6 +336,7 @@ export class ZankaZaslona {
           prijavaOpravljena.add(d.kljuc);
           vodenjeOkna.add(d.kljuc);
         }
+        konecGen = -1; // po prijavi ali CAPTCHA je zaslon drug: konec se potrdi znova
         continue;
       }
       const gen = this.generacija;
@@ -349,6 +350,7 @@ export class ZankaZaslona {
       if (!k) {
         if (++napake >= NAJVEC_NAPAK_MODELA) return this.koncaj("koncano", "Model ni vrnil veljavnega koraka.");
         zadnjiIzid = "odgovor ni imel veljavne vrstice [[korak: ...]]";
+        konecGen = -1; // konec velja le, ce sta konca zaporedna (pregled agy 19. 12.)
         continue;
       }
       napake = 0;
@@ -573,11 +575,16 @@ export function odvisnostiZanke(root: string, odv: OdvisnostiPraveZanke = {}): O
     },
     oznaci: (ob, ms) =>
       new Promise<void>((koncano) => {
-        if (!okoljeLininegaZaslona()) return koncano(); // samo Linin zaslon, nikoli lastnikov
+        // samo Linin zaslon, nikoli lastnikov; sistemski python in ozko okolje kot ostali otroci (brez kljucev Line; pregled agy 19. 12.)
+        const c = korak();
+        const py = c?.k.python();
+        if (!okoljeLininegaZaslona() || !c || !py) return koncano();
         const t = setTimeout(koncano, OKVIR_CAKAJ_MS);
         const konec = () => (clearTimeout(t), koncano());
         try {
-          const p = spawn("python3", ["-I", skriptaOkvirja(), ...ob.map(String), String(ms)], { env: zOkoljemLininegaZaslona(odv.okolje ?? process.env), stdio: ["ignore", "pipe", "ignore"], detached: true });
+          const p = spawn(py, ["-I", skriptaOkvirja(), ...ob.map(String), String(ms)], { env: c.k.ozkoOkolje(), stdio: ["ignore", "pipe", "ignore"], detached: true });
+          const pid = p.pid;
+          if (pid) zagnani.add(pid), p.once("exit", () => zagnani.delete(pid)); // ugasnitev zaslona zapre tudi okvir; koncan pid se ne ubija (ponovna raba pid)
           p.once("error", konec);
           p.once("exit", konec);
           p.stdout?.once("data", konec); // skripta izpise »ok«, ko so robovi na zaslonu

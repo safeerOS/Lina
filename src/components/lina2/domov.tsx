@@ -188,7 +188,7 @@ export function DomovIzbiraNastavitve({ strani }: { strani?: string[] }) {
 /** Posvet Grok in agy 19. 12. 2026: tri prednosti Line v eni vrstici stanja (tajnica, svetovalci, Linin zaslon); vsaka vodi na svojo stran. */
 function PrednostiDomov({ linija, brain, novih, onOdpri }: { linija: OznakaLinije; brain: BrainPublic; novih: number; onOdpri: Odpri }) {
   const pika = linija.ton === "ok" ? "lina2-pika-ok" : linija.ton === "zaprta" ? "lina2-pika-slaba" : "lina2-pika-neznano";
-  const vodi = brain.vodi ?? (brain.nastavljen ? brain.provider : null);
+  const vodi = brain.vodi || (brain.nastavljen ? brain.provider : "");
   return (
     <nav className="lina-prednosti" aria-label={t2("prednostiSkupina")}>
       <button type="button" className="lina-prednost" onClick={() => onOdpri("klic")}>
@@ -198,7 +198,7 @@ function PrednostiDomov({ linija, brain, novih, onOdpri }: { linija: OznakaLinij
       </button>
       <button type="button" className="lina-prednost" onClick={() => onOdpri("nastavitve")}>
         <span className="lina-prednost-ime">{t2("prednostSvetovalci")}</span>
-        <span>{vodi ?? t2("prednostIzberiSvetovalce")}</span>
+        <span>{vodi || t2("prednostIzberiSvetovalce")}</span>
       </button>
       <button type="button" className="lina-prednost" onClick={() => onOdpri("racunalnik")}>
         <span className="lina-prednost-ime">{t2("prednostZaslon")}</span>
@@ -335,7 +335,6 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
       <GooglePrijavaObvestilo onNastavitve={() => onOdpri("nastavitve")} />
       {/* posvet Grok in agy 19. 12. 2026: kar caka lastnika, najprej; Z1: samo, ko kaj caka */}
       <KajPotrebujeTebeKartica nepregledaniKlici={novih} onOdpri={onOdpri} strani={strani} kdaj={zdaj ? (iso) => kdajBesedilo(iso, zdaj) : undefined} skrijPrazno />
-      <PrednostiDomov linija={linija} brain={brain} novih={novih} onOdpri={onOdpri} />
       <div className="lina-scena">
         <img className="lina-scena-lik" src="/lina/lina-domov.webp" alt="" width={802} height={1100} loading="eager" decoding="async" />
         <div className="lina-scena-sredina">
@@ -372,6 +371,8 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
             </div>
           )}
           </div>
+          {/* pregled agy/Grok 19. 12.: v prizoru (stalna visina), da Zadnji klici ostanejo vidni brez drsenja */}
+          <PrednostiDomov linija={linija} brain={brain} novih={novih} onOdpri={onOdpri} />
           {/* Z1: ploscic privzeto ni (meni je edina navigacija); najvec 3, ki jih doda clovek sam v Nastavitvah ali s predlogom */}
           {ploscice.length > 0 ? (
           <ul className="lina-plosce" aria-label={t("d2PlosciceSkupina")}>
