@@ -138,3 +138,23 @@ describe("zagon ob prijavi", () => {
     assert.match(readFileSync(path.join(koren, "src/components/lina-desk.tsx"), "utf8"), /<SamodejniZagonStikalo razred=\{IZBIRA\} \/>/);
   });
 });
+
+describe("zagon ob prijavi: pomocnik seje (19. 12. 2026)", () => {
+  it("z lupino, ki nosi seja.sh, nastane tudi lina-seja.desktop; izklop ga odstrani; brez seja.sh ga ni", async () => {
+    const { dir, dom, o, token } = await nova();
+    const mapaLupine = path.join(dir, "Lina");
+    mkdirSync(path.join(mapaLupine, "resources", "lina"), { recursive: true });
+    writeFileSync(path.join(mapaLupine, "resources", "lina", "seja.sh"), "#!/bin/bash\n");
+    const lupina = path.join(mapaLupine, "lina-lupina");
+    const pomocnik = path.join(dom, ".config", "autostart", "lina-seja.desktop");
+    await uskladiSamodejniZagon(dir, { ...o, izvedljiva: lupina });
+    const b = readFileSync(pomocnik, "utf8");
+    assert.ok(b.includes(`Exec=/bin/bash "${path.join(mapaLupine, "resources", "lina", "seja.sh")}" "${lupina}"`), b);
+    assert.ok(b.includes(OZNAKA_VNOSA));
+    await nastaviSamodejniZagon(false, token, dir, { ...o, izvedljiva: lupina });
+    assert.equal(existsSync(pomocnik), false);
+    const drugi = await nova();
+    await uskladiSamodejniZagon(drugi.dir, drugi.o);
+    assert.equal(existsSync(path.join(drugi.dom, ".config", "autostart", "lina-seja.desktop")), false);
+  });
+});
