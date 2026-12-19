@@ -4,7 +4,7 @@ import { lokalizacija, t } from "@/lib/lina/besedila.ts";
 import { t2 } from "./besedila.ts";
 import { Ikona } from "./domov.tsx";
 import { PrepisKlica, ZnackaTelefon } from "@/components/klic-telefon.tsx";
-import { odpriMapoPodatkovFn, odpriMapoZapiskovFn } from "@/lib/lina/functions.ts";
+import { imenikShraniFn, odpriMapoPodatkovFn, odpriMapoZapiskovFn } from "@/lib/lina/functions.ts";
 import type { TelefonLinije } from "@/lib/lina/oznaka-linije.ts";
 import { LinaDesk } from "@/components/lina-desk.tsx";
 import { usePreverjeniKlici } from "@/lib/lina/preverjeni-klici.ts";
@@ -47,6 +47,15 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
   const [iskanje, setIskanje] = useState("");
   const [odprtiPrepisi, setOdprtiPrepisi] = useState<Record<string, boolean>>({});
   const [kopirano, setKopirano] = useState(false);
+  // Grok in agy 19. 12. 2026: klicatelja z neznano stevilko dodas v imenik neposredno s kartice klica
+  const [vImenik, setVImenik] = useState<Record<string, "teku" | "dodano" | string>>({});
+  const dodajVImenik = (sid: string, ime: string, tel: string, kdaj?: string) => {
+    if (vImenik[sid]) return;
+    setVImenik((m) => ({ ...m, [sid]: "teku" }));
+    void imenikShraniFn({ data: { ime: ime || tel, telefon: tel, opomba: `Iz klica ${formatirajDatum(kdaj)}`, samoNov: true } })
+      .then((r) => setVImenik((m) => ({ ...m, [sid]: r.ok ? "dodano" : r.sporocilo })))
+      .catch(() => setVImenik((m) => ({ ...m, [sid]: t2("kliciImenikNapaka") })));
+  };
   const [odpiram, setOdpiram] = useState(false);
   const [statusMape, setStatusMape] = useState<string | null>(null);
   const [kratkiKlici, setKratkiKlici] = useState(false);
@@ -541,6 +550,20 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
                       </svg>
                       <span>{preverjen ? t2("kliciPreverjen") : t2("kliciOznaciPreverjen")}</span>
                     </button>
+                    {tel && !call.stik && (!vImenik[sid] || vImenik[sid] === "teku") ? (
+                      <button
+                        type="button"
+                        disabled={vImenik[sid] === "teku"}
+                        onClick={() => dodajVImenik(sid, ime, tel, call.startedAt)}
+                        className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors bg-[var(--color-sheet)] text-[var(--color-ink)] hover:bg-[var(--color-rule)] disabled:opacity-60"
+                      >
+                        <span>{t2("kliciDodajVImenik")}</span>
+                      </button>
+                    ) : tel && !call.stik && vImenik[sid] ? (
+                      <span role="status" className="text-xs font-medium text-[var(--color-moss)]">
+                        {vImenik[sid] === "dodano" ? t2("kliciDodanoVImenik") : vImenik[sid]}
+                      </span>
+                    ) : null}
                     {imaPrepis ? (
                       <button
                         type="button"

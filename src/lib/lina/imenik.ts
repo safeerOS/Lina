@@ -14,6 +14,8 @@ export type StikImenik = {
 
 export type VhodStika = {
   ime?: string;
+  /** s kartice klica: obstojece stevilke ne prepise (pregled ecc 19. 12. 2026) */
+  samoNov?: boolean;
   telefon?: string;
   opomba?: string;
 };

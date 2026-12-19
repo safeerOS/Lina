@@ -1409,7 +1409,7 @@ export const imenikSeznamFn = createServerFn({ method: "GET" }).handler(async ()
 });
 
 export const imenikShraniFn = createServerFn({ method: "POST" })
-  .validator((data: { ime?: string; telefon?: string; opomba?: string }) => data ?? {})
+  .validator((data: { ime?: string; telefon?: string; opomba?: string; samoNov?: boolean }) => data ?? {})
   .handler(async ({ data }) => {
     noStore();
     clearLegacyCookie();

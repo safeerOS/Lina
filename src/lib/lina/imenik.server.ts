@@ -47,6 +47,7 @@ export async function imenikShrani(vhod: VhodStika, token: string | null, dir?: 
     if (typeof o === "string") return { ok: false as const, sporocilo: o };
     const stiki = await preberi(root);
     const i = stiki.findIndex((s) => s.telefon === o.telefon);
+    if (i >= 0 && vhod.samoNov) return { ok: false as const, sporocilo: "Stik s to številko je že v imeniku." };
     if (i >= 0) stiki[i] = { ...stiki[i], ...o };
     else if (stiki.length >= MEJA_STIKOV) return { ok: false as const, sporocilo: `V imeniku je največ ${MEJA_STIKOV} stikov.` };
     else stiki.push({ id: randomUUID(), ...o, ustvarjeno: new Date().toISOString() });
