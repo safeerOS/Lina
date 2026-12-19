@@ -143,6 +143,16 @@ function pocisti(auth: string, pidfile?: string) {
 }
 
 /** Ustavi Linin zaslon (ali vklop v teku). true = nekaj je bilo vklopljeno. */
+/** Programi, ki jih je Lina zagnala na svojem zaslonu (zanka): ob ustavitvi zaslona se koncajo. */
+const obUstavitvi = new Set<() => void>();
+export function obUstavitviZaslona(fn: () => void): () => void {
+  obUstavitvi.add(fn);
+  return () => void obUstavitvi.delete(fn);
+}
+const sporociUstavitev = () => {
+  for (const fn of [...obUstavitvi]) try { fn(); } catch { /* ze koncano */ }
+};
+
 export function ustaviZaslon(dir?: string, odv: Pick<OdvisnostiZaslona, "koncajStari"> = {}): boolean {
   if (vTeku) {
     vTeku.preklicano = true;
@@ -154,6 +164,7 @@ export function ustaviZaslon(dir?: string, odv: Pick<OdvisnostiZaslona, "koncajS
   const s = stanje;
   stanje = null;
   poslusaj(false);
+  sporociUstavitev();
   try { s.upravljalnik?.ustavi(); } catch { /* ze koncal */ }
   try { s.vodilo?.ustavi(); } catch { /* ze koncalo */ }
   try { s.proc.ustavi(); } catch { /* proces je ze koncal */ }
@@ -405,7 +416,7 @@ async function vklopi(dir: string | undefined, vrsta: VrstaZaslona, odv: Odvisno
     try { await (odv.zapisiOkolje ? Promise.resolve(odv.zapisiOkolje(path.join(root, OKOLJE), vsebina)) : zapisiAtomsko(path.join(root, OKOLJE), vsebina, () => stanje?.proc === proc)); } catch { /* brez vticnice Kernel vodila ne da */ }
   });
   // zaslon se je koncal sam (uporabnik je zaprl okno Xephyr): stanje in piskotek se pocistita
-  void proc.konec.then(() => { if (stanje?.proc === proc) { try { stanje.upravljalnik?.ustavi(); } catch { /* ze koncal */ } try { stanje.vodilo?.ustavi(); } catch { /* ze koncalo */ } pocisti(auth, pidfile); stanje = null; poslusaj(false); } });
+  void proc.konec.then(() => { if (stanje?.proc === proc) { sporociUstavitev(); try { stanje.upravljalnik?.ustavi(); } catch { /* ze koncal */ } try { stanje.vodilo?.ustavi(); } catch { /* ze koncalo */ } pocisti(auth, pidfile); stanje = null; poslusaj(false); } });
   return { ok: true, stevilka, vrsta };
 }
 
