@@ -7,6 +7,7 @@
  * - Meritve se trajno beležijo (JSONL v podatkovni mapi, 0600) in preživijo ponovni zagon.
  * - Prepustnost: žetoni (usage.completion_tokens) na ms, če jih strežnik javi, sicer znaki/4; primerjajo se razmerja med stopnjami (približek).
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { execFile } from "node:child_process";
 import { appendFile, chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -103,7 +104,7 @@ function zazeniNvidiaSmi(ukaz: string, args: string[]): Promise<string> {
 class Omejevalnik {
   dejavnih = 0;
   meja = 1;
-  readonly vrsta: Array<{ zazeni: () => void; zavrni: (e: unknown) => void }> = [];
+  readonly vrsta: Array<{ zazeni: () => void; zavrni: (e: unknown) => void; klic?: boolean }> = [];
   pumpaj(): void {
     while (this.vrsta.length && this.dejavnih < this.meja) {
       this.dejavnih++;
@@ -298,6 +299,12 @@ export type Sprostitev = {
 };
 export type Mesto = { sprosti: (r: Sprostitev) => void; zacetek: number };
 
+/** Telefonski odziv (spec Hybrid AI: klic ne caka za dolgo nalogo): zahteve lokalnemu modelu znotraj fn gredo v vrsti pred navadne. */
+const prednostKlica = new AsyncLocalStorage<true>();
+export function vKlicu<T>(fn: () => Promise<T>): Promise<T> {
+  return prednostKlica.run(true, fn);
+}
+
 /** Počaka na prosto mesto; vrnjena sprostitev je idempotentna in zabeleži meritev (tudi ob napaki in preklicu). */
 export async function pridobiMesto(naslov: string, o: { signal?: AbortSignal; model?: string | null } = {}): Promise<Mesto> {
   const k = izvor(naslov);
@@ -307,7 +314,9 @@ export async function pridobiMesto(naslov: string, o: { signal?: AbortSignal; mo
   omejevalnik.meja = await trenutnaMeja();
   const signal = o.signal;
   if (signal?.aborted) throw signal.reason ?? new Error("Prekinjeno.");
-  if (omejevalnik.vrsta.length >= NAJVEC_VRSTA) throw new Error("Čakalna vrsta lokalnega modela je polna.");
+  const klic = prednostKlica.getStore() === true;
+  // klic ni zavrnjen zaradi polne vrste dolgih nalog (samo navadne zahteve imajo mejo vrste)
+  if (!klic && omejevalnik.vrsta.length >= NAJVEC_VRSTA) throw new Error("Čakalna vrsta lokalnega modela je polna.");
   await new Promise<void>((zazeni, zavrni) => {
     let konec = false;
     const vrstica = {
@@ -318,6 +327,7 @@ export async function pridobiMesto(naslov: string, o: { signal?: AbortSignal; mo
         zazeni();
       },
       zavrni,
+      klic,
     };
     const odstrani = (e: unknown) => {
       if (konec) return;
@@ -331,7 +341,10 @@ export async function pridobiMesto(naslov: string, o: { signal?: AbortSignal; mo
     const prekini = () => odstrani(signal?.reason ?? new Error("Prekinjeno."));
     const rok = setTimeout(() => odstrani(new Error("Predolgo čakanje na lokalni model.")), NAJVEC_CAKANJE_MS);
     signal?.addEventListener("abort", prekini, { once: true });
-    omejevalnik.vrsta.push(vrstica);
+    // klic za ze cakajocimi klici, pred navadnimi zahtevami; tekoce zahteve se ne prekinejo
+    const mesto = klic ? omejevalnik.vrsta.findIndex((v) => !v.klic) : -1;
+    if (mesto < 0) omejevalnik.vrsta.push(vrstica);
+    else omejevalnik.vrsta.splice(mesto, 0, vrstica);
     omejevalnik.pumpaj();
   });
   const zacetek = Date.now();

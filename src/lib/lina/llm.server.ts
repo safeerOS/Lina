@@ -71,7 +71,9 @@ export async function polishReplyIzid(facts: string, dir?: string, timeoutMs?: n
   const system = navodiloZSlogom(lastnik?.slog, lastnik?.navodila);
   // NALOGA-95: ob napaki dostopa (kljuc, potekla prijava Google, dobroimetje) naslednji shranjeni kljuc (preklop-ponudnikov.server.ts)
   // najvecZnakov 501: callProvider privzeto reze na 500 znakov, zato spodnja preverba dolzine predolgega odgovora sicer ne ujame
-  const result = await klicKlica(dir, { text: facts, system, maxTokens: 180, najvecZnakov: 501, timeoutMs, signal });
+  // spec Hybrid AI: telefonski odziv dobi prednost v vrsti lokalnega modela (ne caka za dolgo nalogo)
+  const { vKlicu } = await import("./omejitev-lokalnih.server.ts");
+  const result = await vKlicu(() => klicKlica(dir, { text: facts, system, maxTokens: 180, najvecZnakov: 501, timeoutMs, signal }));
   // odrezan odgovor (meja zetonov) je stavek brez konca: v govor ne gre, klicatelj pove dejstvo
   if (!result.ok || !result.mozgani || result.odrezano) return null;
   const reply = hideSecret(result.text, result.mozgani.key);
