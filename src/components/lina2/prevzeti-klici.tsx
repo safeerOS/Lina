@@ -175,7 +175,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="display flex items-center gap-2.5 text-2xl font-bold tracking-tight text-[var(--color-ink)] sm:text-3xl">
-            <span className="flex h-9 w-9 items-center text-base justify-center rounded-xl bg-emerald-500/10 text-emerald-600">
+            <span className="flex h-9 w-9 items-center text-base justify-center rounded-xl bg-[var(--color-moss)]/10 text-[var(--color-moss)]">
               <Ikona ime="klic" />
             </span>
             {t2("kliciNaslov")}
@@ -188,24 +188,24 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
         {/* Števci */}
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--color-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--color-ink)] border border-[var(--color-rule)]">
-            <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
+            <span className="h-2 w-2 rounded-full bg-[var(--color-moss)]" aria-hidden="true" />
             {stevilke.skupaj} {t2("d2KlicevSkupaj")}
           </span>
           {nepreverjeniCount > 0 ? (
-            <span className="inline-flex items-center gap-1.5 rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 border border-amber-200">
-              <span aria-hidden="true" className="h-2 w-2 rounded-full bg-amber-500 animate-pulse motion-reduce:animate-none" />
+            <span className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--color-brass)]/10 px-2.5 py-1 text-xs font-semibold text-[var(--color-brass)] border border-[var(--color-brass)]/40">
+              <span aria-hidden="true" className="h-2 w-2 rounded-full bg-[var(--color-brass)] animate-pulse motion-reduce:animate-none" />
               {nepreverjeniCount} {t2("kliciNepreverjeni").toLowerCase()}
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800 border border-emerald-200">
-              <svg className="w-3.5 h-3.5 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <span className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--color-moss)]/10 px-2.5 py-1 text-xs font-medium text-[var(--color-moss)] border border-[var(--color-rule)]">
+              <svg className="w-3.5 h-3.5 text-[var(--color-moss)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                 <polyline points="20 6 9 17 4 12" />
               </svg>
               {t2("kliciVsePreverjeno")}
             </span>
           )}
           {stevilke.telefon > 0 ? (
-            <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800 border border-emerald-200">
+            <span className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--color-moss)]/10 px-2.5 py-1 text-xs font-medium text-[var(--color-moss)] border border-[var(--color-rule)]">
               <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <rect x="5" y="2" width="14" height="20" rx="2" ry="2" />
                 <line x1="12" y1="18" x2="12.01" y2="18" />
@@ -214,7 +214,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
             </span>
           ) : null}
           {stevilke.racunalnik > 0 ? (
-            <span className="inline-flex items-center gap-1.5 rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-800 border border-blue-200">
+            <span className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--color-ink)]/5 px-2.5 py-1 text-xs font-medium text-[var(--color-ink)] border border-[var(--color-rule)]">
               <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <rect x="2" y="3" width="20" height="14" rx="2" ry="2" />
                 <line x1="8" y1="21" x2="16" y2="21" />
@@ -224,8 +224,8 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
             </span>
           ) : null}
           {stevilke.nujni > 0 ? (
-            <span className="inline-flex items-center gap-1.5 rounded-lg bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-800 border border-rose-200">
-              <span aria-hidden="true" className="h-2 w-2 rounded-full bg-rose-600 animate-pulse motion-reduce:animate-none" />
+            <span className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--color-signal)]/10 px-2.5 py-1 text-xs font-semibold text-[var(--color-signal)] border border-[var(--color-signal)]/40">
+              <span aria-hidden="true" className="h-2 w-2 rounded-full bg-[var(--color-signal-fill)] animate-pulse motion-reduce:animate-none" />
               {stevilke.nujni} {t2("kliciNujni")}
             </span>
           ) : null}
@@ -233,11 +233,11 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
       </div>
 
       {/* Kartica mape z izpisi in podatki klicev */}
-      <section className="rounded-2xl border-2 border-emerald-500/20 bg-gradient-to-br from-emerald-500/5 via-[var(--color-surface)] to-[var(--color-sheet)] p-5 shadow-sm">
+      <section className="rounded-2xl border-2 border-[var(--color-rule)] bg-gradient-to-br from-[var(--color-surface)] via-[var(--color-surface)] to-[var(--color-sheet)] p-5 shadow-sm">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="space-y-2">
             <div className="flex items-center gap-2">
-              <svg className="w-5 h-5 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <svg className="w-5 h-5 text-[var(--color-moss)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
               </svg>
               <h2 className="text-base font-bold text-[var(--color-ink)]">
@@ -262,7 +262,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
               type="button"
               disabled={odpiram}
               onClick={() => void odpriMapo("podatki")}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-800 transition-colors disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--color-ink-fill)] px-3.5 py-2 text-xs font-semibold text-[var(--lina2-na-polnilu)] shadow-sm hover:opacity-90 transition-colors disabled:opacity-50"
             >
               <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
@@ -302,7 +302,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
         </div>
 
         {statusMape ? (
-          <div className="mt-3 rounded-lg bg-emerald-500/10 px-3 py-2 text-xs text-[var(--color-ink)] border border-emerald-500/20">
+          <div className="mt-3 rounded-lg bg-[var(--color-moss)]/10 px-3 py-2 text-xs text-[var(--color-ink)] border border-[var(--color-rule)]">
             {statusMape}
           </div>
         ) : null}
@@ -321,7 +321,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
             value={iskanje}
             onChange={(e) => setIskanje(e.target.value)}
             placeholder={t2("kliciIskanje")}
-            className="w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] py-2 pl-9 pr-3 text-sm text-[var(--color-ink)] placeholder:text-[var(--color-moss)] focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+            className="w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] py-2 pl-9 pr-3 text-sm text-[var(--color-ink)] placeholder:text-[var(--color-moss)] focus:border-[var(--color-ink)] focus:ring-1 focus:ring-[var(--color-ink)]"
           />
         </div>
 
@@ -332,7 +332,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
             aria-pressed={filter === "vsi"}
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
               filter === "vsi"
-                ? "bg-[var(--color-ink-fill)] text-white shadow-sm"
+                ? "bg-[var(--color-ink-fill)] text-[var(--lina2-na-polnilu)] shadow-sm"
                 : "bg-[var(--color-surface)] text-[var(--color-ink)] border border-[var(--color-rule)] hover:bg-[var(--color-sheet)]"
             }`}
           >
@@ -344,12 +344,12 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
             aria-pressed={filter === "nepreverjeni"}
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 ${
               filter === "nepreverjeni"
-                ? "bg-amber-700 text-white shadow-sm"
+                ? "bg-[var(--color-ink-fill)] text-[var(--lina2-na-polnilu)] shadow-sm"
                 : "bg-[var(--color-surface)] text-[var(--color-ink)] border border-[var(--color-rule)] hover:bg-[var(--color-sheet)]"
             }`}
           >
             <span>{t2("kliciNepreverjeni")}</span>
-            <span className={`rounded-full px-1.5 py-0.2 text-[13px] font-bold ${filter === "nepreverjeni" ? "bg-white/20 text-white" : "bg-amber-500/20 text-[var(--color-ink)]"}`}>
+            <span className={`rounded-full px-1.5 py-0.2 text-[13px] font-bold ${filter === "nepreverjeni" ? "bg-[var(--lina2-na-polnilu)]/20 text-[var(--lina2-na-polnilu)]" : "bg-[var(--color-brass)]/20 text-[var(--color-ink)]"}`}>
               {nepreverjeniCount}
             </span>
           </button>
@@ -359,7 +359,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
             aria-pressed={filter === "telefon"}
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
               filter === "telefon"
-                ? "bg-[var(--color-ink-fill)] text-white shadow-sm"
+                ? "bg-[var(--color-ink-fill)] text-[var(--lina2-na-polnilu)] shadow-sm"
                 : "bg-[var(--color-surface)] text-[var(--color-ink)] border border-[var(--color-rule)] hover:bg-[var(--color-sheet)]"
             }`}
           >
@@ -371,7 +371,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
             aria-pressed={filter === "racunalnik"}
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
               filter === "racunalnik"
-                ? "bg-[var(--color-ink-fill)] text-white shadow-sm"
+                ? "bg-[var(--color-ink-fill)] text-[var(--lina2-na-polnilu)] shadow-sm"
                 : "bg-[var(--color-surface)] text-[var(--color-ink)] border border-[var(--color-rule)] hover:bg-[var(--color-sheet)]"
             }`}
           >
@@ -384,7 +384,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
               aria-pressed={filter === "nujno"}
               className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                 filter === "nujno"
-                  ? "bg-rose-600 text-white shadow-sm"
+                  ? "bg-[var(--color-signal-fill)] text-[var(--lina2-na-polnilu)] shadow-sm"
                   : "bg-[var(--color-surface)] text-[var(--color-signal)] border border-[var(--color-signal)]/50 hover:bg-[var(--color-sheet)]"
               }`}
             >
@@ -395,10 +395,10 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
           <button
             type="button"
             onClick={oznaciVseKlice}
-            className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-[var(--color-ink)] hover:bg-emerald-500/20 transition-colors"
+            className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-[var(--color-rule)] bg-[var(--color-moss)]/10 px-3 py-1.5 text-xs font-semibold text-[var(--color-ink)] hover:bg-[var(--color-moss)]/20 transition-colors"
             title={t2("kliciOznaciVsePreverjeno")}
           >
-            <svg className="w-3.5 h-3.5 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <svg className="w-3.5 h-3.5 text-[var(--color-moss)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
               <polyline points="20 6 9 17 4 12" />
             </svg>
             <span>{t2("kliciOznaciVsePreverjeno")}</span>
@@ -476,20 +476,20 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
                         </span>
                       ) : null}
                       {preverjen ? (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800 border border-emerald-200">
-                          <svg className="w-3 h-3 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                        <span className="inline-flex items-center gap-1 rounded-md bg-[var(--color-moss)]/10 px-2 py-0.5 text-xs font-medium text-[var(--color-moss)] border border-[var(--color-rule)]">
+                          <svg className="w-3 h-3 text-[var(--color-moss)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                             <polyline points="20 6 9 17 4 12" />
                           </svg>
                           {t2("kliciPreverjen")}
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900 border border-amber-300">
-                          <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-600 animate-pulse motion-reduce:animate-none" />
+                        <span className="inline-flex items-center gap-1 rounded-md bg-[var(--color-brass)]/10 px-2 py-0.5 text-xs font-semibold text-[var(--color-brass)] border border-[var(--color-brass)]/40">
+                          <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--color-brass)] animate-pulse motion-reduce:animate-none" />
                           {t2("kliciNovoOznaka")}
                         </span>
                       )}
                       {jeTelefon ? (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800 border border-emerald-200">
+                        <span className="inline-flex items-center gap-1 rounded-md bg-[var(--color-moss)]/10 px-2 py-0.5 text-xs font-medium text-[var(--color-moss)] border border-[var(--color-rule)]">
                           <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                             <rect x="5" y="2" width="14" height="20" rx="2" ry="2" />
                             <line x1="12" y1="18" x2="12.01" y2="18" />
@@ -497,7 +497,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
                           {t2("kliciTelefon")}
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-800 border border-blue-200">
+                        <span className="inline-flex items-center gap-1 rounded-md bg-[var(--color-ink)]/5 px-2 py-0.5 text-xs font-medium text-[var(--color-ink)] border border-[var(--color-rule)]">
                           <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                             <rect x="2" y="3" width="20" height="14" rx="2" ry="2" />
                             <line x1="8" y1="21" x2="16" y2="21" />
@@ -507,12 +507,12 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
                         </span>
                       )}
                       {jeNujno ? (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-rose-100 px-2 py-0.5 text-xs font-bold text-rose-800">
+                        <span className="inline-flex items-center gap-1 rounded-md bg-[var(--color-signal)]/10 px-2 py-0.5 text-xs font-bold text-[var(--color-signal)]">
                           {t2("kliciNujno")}
                         </span>
                       ) : null}
                       {call.status === "v-teku" ? (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                        <span className="inline-flex items-center gap-1 rounded-md bg-[var(--color-brass)]/10 px-2 py-0.5 text-xs font-medium text-[var(--color-brass)]">
                           {t2("kliciVTeku")}
                         </span>
                       ) : null}
@@ -532,7 +532,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
                       className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
                         preverjen
                           ? "bg-[var(--color-surface)] text-[var(--color-moss)] border border-[var(--color-rule)] hover:bg-[var(--color-sheet)]"
-                          : "bg-emerald-700 text-white shadow-xs hover:bg-emerald-800"
+                          : "bg-[var(--color-ink-fill)] text-[var(--lina2-na-polnilu)] shadow-xs hover:opacity-90"
                       }`}
                       title={preverjen ? t2("kliciOznaciNepreverjen") : t2("kliciOznaciPreverjen")}
                     >
@@ -547,7 +547,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
                         onClick={() => preklopiPrepis(sid)}
                         className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
                           odprt
-                            ? "bg-[var(--color-ink-fill)] text-white"
+                            ? "bg-[var(--color-ink-fill)] text-[var(--lina2-na-polnilu)]"
                             : "bg-[var(--color-sheet)] text-[var(--color-ink)] hover:bg-[var(--color-rule)]"
                         }`}
                       >
@@ -584,7 +584,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
                 {odprt ? (
                   <div className="mt-4 pt-4 border-t border-[var(--color-rule)]">
                     <p className="text-xs font-semibold text-[var(--color-ink)] mb-2 flex items-center gap-1.5">
-                      <svg className="w-4 h-4 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <svg className="w-4 h-4 text-[var(--color-moss)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                         <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
                       </svg>
                       {t2("kliciPrepisNaslov")}

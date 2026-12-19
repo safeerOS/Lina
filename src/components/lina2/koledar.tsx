@@ -129,7 +129,7 @@ export function KoledarPanel() {
           <input type="datetime-local" value={cas} onChange={(e) => setCas(e.target.value)} className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2" />
         </label>
         {napaka ? <p role="alert" className="text-sm text-[var(--color-signal)]">{napaka}</p> : null}
-        <button type="submit" disabled={zasedeno || !naslov.trim()} className="self-start rounded-full bg-[var(--color-ink)] px-6 py-2.5 text-sm text-[var(--color-on-ink)] disabled:opacity-50">
+        <button type="submit" disabled={zasedeno || !naslov.trim()} className="self-start rounded-full bg-[var(--color-ink)] px-6 py-2.5 text-sm text-[var(--color-paper)] disabled:opacity-50">
           {t("koledarDodaj")}
         </button>
       </form>

@@ -112,12 +112,13 @@ describe("naloga 16: Poveži telefon - QR, koda in vnos kode vedno vidni", () =>
   });
 });
 
-describe("naloga 16: oznaka linije na Domovu (zaslon, ne samo koda)", async () => {
-  const { DomovPanel } = await import("../../components/lina2/domov.tsx");
+// Z2 (posvet zasnove 19. 12. 2026): stanje linije je samo v glavi okvirja (kartica Hitre informacije na Domovu je odstranjena),
+// zato se izris preverja na komponenti glave.
+describe("naloga 16: oznaka linije v glavi (zaslon, ne samo koda)", async () => {
+  const { StanjeGlave } = await import("../../components/lina2/okvir.tsx");
   const { oznakaLinije } = await import("./oznaka-linije.ts");
-  const brain = { nastavljen: false, provider: null } as never;
   const domov = (racunalnik: boolean, telefon: "povezan" | "seznanjen" | "ne" | null) =>
-    renderToStaticMarkup(createElement(DomovPanel, { calls: [], podjetje: "Podjetje d.o.o.", linija: oznakaLinije(racunalnik, telefon), onOdpri: nic, brain }));
+    renderToStaticMarkup(createElement(StanjeGlave, { oznaka: oznakaLinije(racunalnik, telefon), mozgani: false, onOdpriLinijo: nic }));
 
   it("telefon povezan, racunalnikova linija zaprta: »Telefon povezan«, ne »zaprta«", () => {
     const html = domov(false, "povezan");

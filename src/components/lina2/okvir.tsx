@@ -5,8 +5,7 @@ import { LinaDesk } from "@/components/lina-desk.tsx";
 import { izberiModelFn, logoutFn, obvestiloPosodobitveFn, stanjeVprasanjAgentovFn, telefonZaLinijoFn } from "@/lib/lina/functions.ts";
 import type { ObvestiloPosodobitve } from "@/lib/lina/posodobitev-samodejno.server.ts";
 import { t } from "@/lib/lina/besedila.ts";
-import { oznakaLinije, type TelefonLinije } from "@/lib/lina/oznaka-linije.ts";
-import { IME_PONUDNIKA } from "@/lib/lina/types.ts";
+import { oznakaLinije, type OznakaLinije, type TelefonLinije } from "@/lib/lina/oznaka-linije.ts";
 import { kliciZaPrikaz, steviloNovih } from "@/lib/lina/imenik.ts";
 import { datumGlave, uraGlave, type RazdelekLine } from "@/lib/lina/ui-videz.ts";
 import { DomovPanel, Ikona, ImenikPanel } from "./domov.tsx";
@@ -27,6 +26,8 @@ import { cakajocaVprasanja, jeStran, menijStrani, najdiStran, skupineMenija, vel
 import { zabeleziObiskZaslona } from "./predlogi-odjemalec.ts";
 import { naloziSpomin, rodSpomina, zapomniSi } from "./spomin.ts";
 import { DOGODEK_POZABI } from "@/lib/lina/spomin-vmesnika.ts";
+import { dejanjeBliznjice, tipkaIzDogodka } from "./bliznjica-ukaza.ts";
+import { UkaznaVrstica } from "./ukazna-vrstica.tsx";
 
 /**
  * Lina 2.0: lupina programa (leva zlozljiva navigacija, zgornja vrstica, vsebina). Zasloni z lastnimi podatki
@@ -39,6 +40,21 @@ const LASTNI: ReadonlyArray<Stran> = ["domov", "pogovor", "koledar", "imenik", "
 const KLJUC_MENIJA = "lina2-menu-zmanjsan";
 const KLJUC_OGLED = "lina-klici-ogled";
 const KLJUC_OBVESTILA_POSODOBITVE = "lina-obvestilo-posodobitve";
+
+/** Z2 (posvet zasnove 19. 12. 2026): edino mesto stanja linije in mozganov (glava okvirja). */
+export function StanjeGlave({ oznaka, mozgani, ponudnik, onOdpriLinijo }: { oznaka: OznakaLinije; mozgani: boolean; ponudnik?: string | null; onOdpriLinijo: () => void }) {
+  const pika = oznaka.ton === "ok" ? "lina2-pika-ok" : oznaka.ton === "zaprta" ? "lina2-pika-slaba" : "lina2-pika-neznano";
+  return (
+    <p className="lina2-stanje" role="status">
+      <span className={`lina2-pika ${pika}`} aria-hidden="true" />
+      {oznaka.odpreLinijo ? (
+        <button type="button" className="lina2-stanje-gumb" aria-label={t("linOznakaOdpri")} onClick={onOdpriLinijo}>{t(oznaka.kljuc)}</button>
+      ) : <span>{t(oznaka.kljuc)}</span>}
+      <span className="lina2-loci" aria-hidden="true">·</span>
+      <span>{mozgani ? `${t2("mozganiDa")}: ${ponudnik ?? "OK"}` : t2("mozganiNe")}</span>
+    </p>
+  );
+}
 
 export function Lina2Okvir(props: Props) {
   const router = useRouter();
@@ -296,6 +312,24 @@ export function Lina2Okvir(props: Props) {
 
   pojdiRef.current = pojdi;
 
+  // Z8: `/` (zunaj vnosa) in Ctrl+K skoceta v ukazno polje zaslona (Domov: ukazna vrstica, Pogovor: polje pogovora); drugje odpre Domov.
+  useEffect(() => {
+    const naTipko = (e: KeyboardEvent) => {
+      const polje = document.querySelector<HTMLElement>("[data-ukazno-polje]");
+      const dejanje = dejanjeBliznjice(tipkaIzDogodka(e), Boolean(polje));
+      if (!dejanje) return;
+      e.preventDefault();
+      if (polje) {
+        polje.focus();
+        return;
+      }
+      pojdiRef.current("domov");
+      window.requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-ukazno-polje]")?.focus());
+    };
+    window.addEventListener("keydown", naTipko);
+    return () => window.removeEventListener("keydown", naTipko);
+  }, []);
+
   /** Zaslon je prevzel ukaz ali glasovno zahtevo: pozabi ju, da se ob vrnitvi na zaslon ne ponovita. */
   function prevzeto() {
     setUkaz(null);
@@ -324,7 +358,7 @@ export function Lina2Okvir(props: Props) {
 
   return (
     <div className="lina2">
-      <a href="#glavna-vsebina" className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:rounded-full focus:bg-[var(--color-signal)] focus:px-4 focus:py-2 focus:text-sm focus:text-[var(--color-on-ink)]">{t2("preskociNaVsebino")}</a>
+      <a href="#glavna-vsebina" className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:rounded-full focus:bg-[var(--color-signal)] focus:px-4 focus:py-2 focus:text-sm focus:text-[var(--color-paper)]">{t2("preskociNaVsebino")}</a>
       <div className="lina2-okvir" data-zmanjsan={zmanjsan ? "1" : "0"}>
         <aside className="lina2-stranska">
           <div className="lina2-logo">
@@ -388,16 +422,26 @@ export function Lina2Okvir(props: Props) {
             </ul>
           </nav>
           <div className="lina2-stranska-dno">
-            <div className="lina2-online" role="status">
-              <span className={`lina2-pika ${pika}`} aria-hidden="true" />
-              <span className="lina2-online-besedilo">
-                {oznaka.odpreLinijo ? (
-                  <button type="button" className="lina2-stanje-gumb" aria-label={t("linOznakaOdpri")} onClick={() => pojdi("linija")}><strong>{t(oznaka.kljuc)}</strong></button>
-                ) : <strong>{t(oznaka.kljuc)}</strong>}
-                {/* »Klice prevzema Lina« samo, ko to res ve (linija racunalnika); o telefonu racunalnik tega ne ve */}
-                <span>{oznaka.ton === "zaprta" ? t2("offlineOpis") : oznaka.kljuc === "linOznaka_odprta" || oznaka.kljuc === "linOznaka_racunalnik" ? t2("onlineOpis") : ""}</span>
-              </span>
-            </div>
+            {zmanjsan ? (
+              <p className="lina2-online-pika" title={t(oznaka.kljuc)}>
+                <span className={`lina2-pika ${pika}`} aria-hidden="true" />
+                <span className="sr-only">{t(oznaka.kljuc)}</span>
+              </p>
+            ) : null}
+            {props.brezGesla ? null : (
+              <button
+                type="button"
+                className="lina2-nav-gumb"
+                title={zmanjsan ? t2("navOdjava") : undefined}
+                onClick={async () => {
+                  await logoutFn();
+                  await router.invalidate();
+                }}
+              >
+                <Ikona ime="odjava" />
+                <span className="lina2-nav-besedilo">{t2("navOdjava")}</span>
+              </button>
+            )}
             <button type="button" className="lina2-nav-gumb" aria-expanded={!zmanjsan} onClick={preklopiMeni}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d={zmanjsan ? "M9 6l6 6-6 6" : "M15 6l-6 6 6 6"} />
@@ -410,20 +454,13 @@ export function Lina2Okvir(props: Props) {
         <div className="lina2-glavni">
           <header className="lina2-vrh" aria-label={t2("vrhAria")}>
             <div className="lina2-vrh-desno">
-              <button type="button" className="lina2-ikona-gumb lina2-zvonec" aria-label={`${t2("obvestilaAria")}: ${novihKlicev > 0 ? `${novihKlicev} ${t2("obvestilaKlici")}` : t2("obvestilaNic")}`} title={novihKlicev > 0 ? `${novihKlicev} ${t2("obvestilaKlici")}` : t2("obvestilaNic")} onClick={() => pojdi("domov")}>
+              <button type="button" className="lina2-ikona-gumb lina2-zvonec" aria-label={`${t2("obvestilaAria")}: ${novihKlicev > 0 ? `${novihKlicev} ${t2("obvestilaKlici")}` : t2("obvestilaNic")}`} title={novihKlicev > 0 ? `${novihKlicev} ${t2("obvestilaKlici")}` : t2("obvestilaNic")} onClick={() => pojdi("klic")}>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0" />
                 </svg>
                 {novihKlicev > 0 ? <span className="lina2-znacka-st">{novihKlicev}</span> : null}
               </button>
-              <p className="lina2-stanje" role="status">
-                <span className={`lina2-pika ${pika}`} aria-hidden="true" />
-                {oznaka.odpreLinijo ? (
-                  <button type="button" className="lina2-stanje-gumb" aria-label={t("linOznakaOdpri")} onClick={() => pojdi("linija")}>{t(oznaka.kljuc)}</button>
-                ) : <span>{t(oznaka.kljuc)}</span>}
-                <span className="lina2-loci" aria-hidden="true">·</span>
-                <span>{mozgani ? `${t2("mozganiDa")}: ${props.brain.provider ?? "OK"}` : t2("mozganiNe")}</span>
-              </p>
+              <StanjeGlave oznaka={oznaka} mozgani={Boolean(mozgani)} ponudnik={props.brain.provider} onOdpriLinijo={() => pojdi("linija")} />
               <p className="lina2-ura" suppressHydrationWarning>
                 <strong>{ura}</strong>
                 <span>{datum}</span>
@@ -488,86 +525,13 @@ export function Lina2Okvir(props: Props) {
           </main>
 
           {aktivnaStran === "domov" ? (
-            <form
-              className="lina2-iskanje lina2-ukazna"
-              role="search"
-              onSubmit={(e) => {
-                e.preventDefault();
-                posljiUkaz();
-              }}
-            >
-              <svg className="lina2-ukazna-lupa" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4" />
-              </svg>
-              <input
-                ref={vnosRef}
-                value={iskanje}
-                onChange={(e) => setIskanje(e.target.value)}
-                placeholder={t2("iskanjeNamig")}
-                aria-label={t2("iskanjeAria")}
-                maxLength={500}
-              />
-              {izbireModelov.length > 1 ? (
-                <select
-                  className="lina2-model"
-                  aria-label={t2("modelAria")}
-                  title={t2("modelAria")}
-                  value={pogovorModel ? `${pogovorModel.provider}|${pogovorModel.model}` : ""}
-                  onChange={(e) => void izberiModel(e.target.value)}
-                >
-                  <option value="">{t2("modelPrivzeto")}</option>
-                  {(props.brain.shranjeni ?? []).map((p) => (
-                    <optgroup key={p.provider} label={IME_PONUDNIKA[p.provider]}>
-                      {p.modeli.map((m) => (
-                        <option key={m} value={`${p.provider}|${m}`}>
-                          {m}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
-              ) : null}
-              {iskanje.trim() ? (
-                <button type="submit" className="lina2-poslji" aria-label={t2("iskanjePosli")} title={t2("iskanjePosli")}>
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M4 12h15M13 6l6 6-6 6" />
-                  </svg>
-                </button>
-              ) : null}
-              <button
-                type="button"
-                className="lina2-ikona-gumb"
-                aria-label={t2("mikAria")}
-                title={t2("mikAria")}
-                onClick={() => {
-                  setGlas(Date.now());
-                  if (aktivnaStran !== "domov") pojdi("pogovor");
-                }}
-              >
-                <Ikona ime="mik" />
-              </button>
-              <button type="button" className="lina2-ikona-gumb" aria-label={t2("tipkanjeAria")} title={t2("tipkanjeAria")} onClick={() => vnosRef.current?.focus()}>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M3 7h18v11H3zM7 11h.01M11 11h.01M15 11h.01M19 11h.01M7 15h10" />
-                </svg>
-              </button>
-              {props.brezGesla ? null : (
-                <button
-                  type="button"
-                  className="lina2-ikona-gumb"
-                  aria-label={t2("navOdjava")}
-                  title={t2("navOdjava")}
-                  onClick={async () => {
-                    await logoutFn();
-                    await router.invalidate();
-                  }}
-                >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M12 3v8M6.3 6.8a8 8 0 1 0 11.4 0" />
-                  </svg>
-                </button>
-              )}
-            </form>
+            <UkaznaVrstica
+              vrednost={iskanje}
+              onVrednost={setIskanje}
+              onPoslji={posljiUkaz}
+              vnosRef={vnosRef}
+              onMikrofon={() => setGlas(Date.now())}
+            />
           ) : null}
         </div>
       </div>

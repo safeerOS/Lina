@@ -37,6 +37,8 @@ export const NASTAVITVE = {
     // »Kaj vem o tebi« (16. 12. 2026): v Nastavitvah, ker je Znanje v osebnem nacinu skrito
     { id: "kajvem", oznaka: "znPodSpomin", razdelki: ["nast-kaj-vem"] },
     { id: "dodatki", oznaka: "uiDodatkiNaslov", razdelki: ["nast-dodatki"] },
+    // Z1 (posvet zasnove 19. 12. 2026): ploscice in okna Domova se urejajo tu, ne na Domovu
+    { id: "domov", oznaka: "nastPodDomov", razdelki: ["nast-domov"] },
     { id: "strani", oznaka: "nastPodStrani", razdelki: ["nast-strani"] },
     { id: "narocila", oznaka: "nastPodNarocila", razdelki: ["nast-narocila"] },
     { id: "dovoljenja", oznaka: "nastPodDovoljenja", razdelki: ["nast-dovoljenja"] },

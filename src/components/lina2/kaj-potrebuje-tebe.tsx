@@ -45,8 +45,9 @@ export function napisVrstice(v: IzidVira): string {
 }
 
 /** Kartica na Domovu; ob izklopljenem stikalu ali neuspelem branju celote je ni (iskreno ali nic). */
-export function KajPotrebujeTebeKartica({ nepregledaniKlici, onOdpri, kdaj, strani }: {
+export function KajPotrebujeTebeKartica({ nepregledaniKlici, onOdpri, kdaj, strani, skrijPrazno }: {
   nepregledaniKlici: number;
+  skrijPrazno?: boolean;
   /** Strani v meniju tega nacina; vrstica, katere strani ni (npr. Znanje v osebnem nacinu), ni gumb. */
   strani?: string[];
   onOdpri: (stran: string) => void;
@@ -71,12 +72,14 @@ export function KajPotrebujeTebeKartica({ nepregledaniKlici, onOdpri, kdaj, stra
       ustavi();
     };
   }, []);
-  return <KajPotrebujeTebePogled stanje={stanje} nepregledaniKlici={nepregledaniKlici} onOdpri={onOdpri} kdaj={kdaj} strani={strani} />;
+  return <KajPotrebujeTebePogled stanje={stanje} nepregledaniKlici={nepregledaniKlici} onOdpri={onOdpri} kdaj={kdaj} strani={strani} skrijPrazno={skrijPrazno} />;
 }
 
 /** Izris brez nalaganja (preizkus: naloga-90-founderos-ui.spec.ts). */
-export function KajPotrebujeTebePogled({ stanje, nepregledaniKlici, onOdpri, kdaj, strani }: {
+export function KajPotrebujeTebePogled({ stanje, nepregledaniKlici, onOdpri, kdaj, strani, skrijPrazno }: {
   strani?: string[];
+  /** Z1 (Domov): kartica se pokaze samo, ko kaj caka */
+  skrijPrazno?: boolean;
   stanje: KajPotrebujeTebe | "napaka" | null;
   nepregledaniKlici: number;
   onOdpri: (stran: string) => void;
@@ -95,6 +98,7 @@ export function KajPotrebujeTebePogled({ stanje, nepregledaniKlici, onOdpri, kda
   const viri = zKlici(stanje.viri, nepregledaniKlici);
   const vrstice = vrsticePotreb(viri);
   const skupaj = skupajPotreb(viri);
+  if (skrijPrazno && vrstice.length === 0) return null;
   return (
     <section className="lina-kartica" aria-labelledby="lina-kaj-potrebuje-naslov" data-kaj-potrebuje="">
       <h3 id="lina-kaj-potrebuje-naslov">

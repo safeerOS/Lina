@@ -22,7 +22,10 @@ test("pogovor.tsx: izgovori po sintezi preveri strazo, Ustavi utisa, Esc ustavi 
   const uts = src.slice(src.indexOf("function utisaj"), src.indexOf("async function izgovori"));
   assert.match(uts, /straza\.prekini\(\)/);
   assert.match(src, /const ustavi = \(\) => \{[^\n]*utisaj\(\)/, "Ustavi utisa tudi govor");
-  assert.match(src, /"Escape"[\s\S]{0,300}defaultPrevented[\s\S]{0,300}utisaj\(\)/, "Esc ustavi govor (ce ga ni obdelal dialog)");
+  // Z8 (posvet zasnove 19. 12. 2026): poslusalec Esc se veze enkrat, dejanje bere ref (ustavi cakanje, sicer utisa govor)
+  assert.match(src, /"Escape"[\s\S]{0,300}defaultPrevented[\s\S]{0,300}naEscRef\.current\(\)/, "Esc ustavi govor (ce ga ni obdelal dialog)");
+  assert.match(src, /naEscRef\.current = \(\) => \{\s*if \(cakaRef\.current\) ustavi\(\);\s*else utisaj\(\);/);
+  assert.match(src, /window\.removeEventListener\("keydown", naEsc\);\s*\}, \[\]\);/, "brez ponovne vezave ob vsakem izrisu");
   // Grok 15. 12.: play() in odmontiranje, zastarel setGovori, IME, dialogi
   assert.match(izg, /await el\.play\(\)[^\n]*\n[^\n]*straza\.velja\(rod\)/, "po play() se preveri, ali je bil vmes utisan");
   assert.match(izg, /el\.onended = \(\) => \{ if \(straza\.velja\(rod\)\)/);

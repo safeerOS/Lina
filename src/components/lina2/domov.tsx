@@ -16,7 +16,7 @@ import { PredlogDomov } from "./predlog-domov.tsx";
 import { menijStrani } from "./okvir-meni.ts";
 import {
   KLJUC_IZBIRE, NAJVEC_PLOSCIC, STRAN_PLOSCICE, izbirnePloscice, jeOknoVidno, preklopiOkno, preklopiPloscico, privzetaIzbira,
-  razberiIzbiro, serializirajIzbiro, vidnePloscice, zadnjiKliciDomov, type IdOkna, type IdPloscice, type IzbiraDomov,
+  NAJVEC_ZADNJIH_KLICEV, razberiIzbiro, serializirajIzbiro, vidnePloscice, zadnjiKliciDomov, type IdOkna, type IdPloscice, type IzbiraDomov,
 } from "./domov-izbira.ts";
 import { usePreverjeniKlici } from "@/lib/lina/preverjeni-klici.ts";
 import { GooglePrijavaObvestilo } from "@/components/google-prijava.tsx";
@@ -46,6 +46,9 @@ export const IKONE: Record<string, ReactNode> = {
   kontrola: <path d="M4 4h11v11H4zM7 8h5M7 11h3M14 14l6 6M3 20h6" />,
   mik: <path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM6 11a6 6 0 0 0 12 0M12 17v4" />,
   vec: <path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth="3" />,
+  opravilo: <path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8 12.5l2.7 2.7L16 9.5" />,
+  sporocila: <path d="M4 6h16v12H4zM4 7l8 6 8-6" />,
+  odjava: <path d="M12 3v8M6.3 6.8a8 8 0 1 0 11.4 0" />,
 };
 
 export function Ikona({ ime }: { ime: string }) {
@@ -53,116 +56,6 @@ export function Ikona({ ime }: { ime: string }) {
   return (
     <svg viewBox="0 0 24 24" width="1.25em" height="1.25em" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {IKONE[ime] ?? IKONE.domov}
-    </svg>
-  );
-}
-
-/** Znak Line (cvet): logotip v levi vrstici. */
-export function Cvet() {
-  return (
-    <svg viewBox="0 0 48 48" aria-hidden="true" focusable="false">
-      <defs>
-        <linearGradient id="lina-cvet" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#ffffff" />
-          <stop offset="1" stopColor="#d9ccff" />
-        </linearGradient>
-      </defs>
-      <g fill="url(#lina-cvet)" stroke="#ffffff" strokeWidth="1.2" transform="translate(24 25)">
-        {[0, 72, 144, 216, 288].map((r) => (
-          <ellipse key={r} cx="0" cy="-11" rx="6.5" ry="11" transform={`rotate(${r})`} />
-        ))}
-      </g>
-      <circle cx="24" cy="25" r="4" fill="#ffd36e" />
-    </svg>
-  );
-}
-
-type BarvnaIme = "pogovor" | "koledar" | "opravilo" | "sporocila" | "klic" | "nastavitve" | "imenik" | "zapiski" | "dnevnik" | "telefon" | "linija" | "znanje";
-/** Ikone z lastno barvno risbo; ostale (imenik, zapiski, ...) so barvni obrisi osnovnih ikon menija. */
-const ZNACILNE: BarvnaIme[] = ["pogovor", "koledar", "opravilo", "sporocila", "klic", "nastavitve"];
-const BARVE_IKON: Record<BarvnaIme, [string, string]> = {
-  pogovor: ["#58b0ff", "#2f62ff"],
-  koledar: ["#ff8fc8", "#c45bd8"],
-  opravilo: ["#4be39a", "#14b86a"],
-  sporocila: ["#5bb6ff", "#3a6bff"],
-  klic: ["#3fe0b0", "#10a58a"],
-  nastavitve: ["#8b9ad6", "#5a67ad"],
-  imenik: ["#ffb347", "#ff7a3d"],
-  zapiski: ["#ffd34d", "#f0a31a"],
-  dnevnik: ["#7fe0ff", "#2aa6d6"],
-  telefon: ["#9a8cff", "#5b4de0"],
-  linija: ["#ff7a9a", "#d6285a"],
-  znanje: ["#7ee08a", "#2f9e5a"],
-};
-
-/** Barvne ikone ploscic (skica lastnika 21. 11. 2026); so okras, pomen nosi besedilo ploscice. */
-function BarvnaIkona({ ime }: { ime: BarvnaIme }) {
-  const g = `lina-bi-${ime}`;
-  const [a, b] = BARVE_IKON[ime];
-  const polnilo = `url(#${g})`;
-  return (
-    <svg viewBox="0 0 48 48" aria-hidden="true" focusable="false">
-      <defs>
-        <linearGradient id={g} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor={a} />
-          <stop offset="1" stopColor={b} />
-        </linearGradient>
-      </defs>
-      {ime === "pogovor" ? (
-        <>
-          <path d="M9 8h30a5 5 0 0 1 5 5v16a5 5 0 0 1-5 5H23l-10 8v-8H9a5 5 0 0 1-5-5V13a5 5 0 0 1 5-5z" fill={polnilo} />
-          <g fill="#ffffff">
-            <circle cx="16" cy="21" r="2.6" />
-            <circle cx="24" cy="21" r="2.6" />
-            <circle cx="32" cy="21" r="2.6" />
-          </g>
-        </>
-      ) : null}
-      {ime === "koledar" ? (
-        <>
-          <rect x="6" y="9" width="36" height="33" rx="7" fill="#ffffff" stroke={a} strokeWidth="2" />
-          <path d="M6 16a7 7 0 0 1 7-7h22a7 7 0 0 1 7 7v3H6z" fill={polnilo} />
-          <path d="M16 5v8M32 5v8" stroke={b} strokeWidth="3" strokeLinecap="round" />
-          <g fill={a}>
-            <rect x="12" y="25" width="6" height="5" rx="1.5" />
-            <rect x="21" y="25" width="6" height="5" rx="1.5" />
-            <rect x="30" y="25" width="6" height="5" rx="1.5" />
-            <rect x="12" y="33" width="6" height="5" rx="1.5" />
-            <rect x="21" y="33" width="6" height="5" rx="1.5" />
-          </g>
-        </>
-      ) : null}
-      {ime === "opravilo" ? (
-        <>
-          <circle cx="24" cy="24" r="19" fill={polnilo} />
-          <path d="M15 25l6 6 12-13" fill="none" stroke="#ffffff" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" />
-        </>
-      ) : null}
-      {ime === "sporocila" ? (
-        <>
-          <rect x="5" y="9" width="38" height="30" rx="6" fill={polnilo} />
-          <path d="M7 14l17 13 17-13" fill="none" stroke="#ffffff" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
-        </>
-      ) : null}
-      {ime === "klic" ? (
-        <g transform="translate(2 2) scale(1.9)">
-          <path d="M5 4l4 1 1 4-2 1.5a11 11 0 0 0 5.5 5.5L15 14l4 1 1 4c-8 3-17-6-15-15z" fill={polnilo} />
-        </g>
-      ) : null}
-      {ime === "nastavitve" ? (
-        <g transform="scale(2)">
-          <path
-            fillRule="evenodd"
-            fill={polnilo}
-            d="M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM4 12l2-.6.6-1.6-1-1.8 1.8-1.8 1.8 1 1.6-.6L12 4l.2 2.6 1.6.6 1.8-1 1.8 1.8-1 1.8.6 1.6L20 12l-2.6.2-.6 1.6 1 1.8-1.8 1.8-1.8-1-1.6.6L12 20l-.2-2.6-1.6-.6-1.8 1-1.8-1.8 1-1.8-.6-1.6z"
-          />
-        </g>
-      ) : null}
-      {!ZNACILNE.includes(ime) ? (
-        <g transform="translate(6 6) scale(1.5)" fill="none" stroke={polnilo} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-          {IKONE[ime]}
-        </g>
-      ) : null}
     </svg>
   );
 }
@@ -210,7 +103,7 @@ type Odpri = (zavihek: string) => void;
 /** Opis ploscic hitrih dejanj (ikona, besedilo); katere se prikazejo, izbere uporabnik (domov-izbira.ts, nacelo priljubljenih). */
 type BesediloPloscice = "d2PlVprasanje" | "d2PlKoledar" | "d2PlOpravilo" | "d2PlSporocila" | "d2PlKlici" | "d2PlNastavitve"
   | "d2PlImenik" | "d2PlZapiski" | "d2PlDnevnik" | "d2PlTelefon" | "d2PlLinija" | "d2PlZnanje";
-const OPIS_PLOSCIC: Record<IdPloscice, { ikona: BarvnaIme; besedilo: BesediloPloscice }> = {
+const OPIS_PLOSCIC: Record<IdPloscice, { ikona: string; besedilo: BesediloPloscice }> = {
   vprasanje: { ikona: "pogovor", besedilo: "d2PlVprasanje" },
   koledar: { ikona: "koledar", besedilo: "d2PlKoledar" },
   opravilo: { ikona: "opravilo", besedilo: "d2PlOpravilo" },
@@ -224,7 +117,7 @@ const OPIS_PLOSCIC: Record<IdPloscice, { ikona: BarvnaIme; besedilo: BesediloPlo
   linija: { ikona: "linija", besedilo: "d2PlLinija" },
   znanje: { ikona: "znanje", besedilo: "d2PlZnanje" },
 };
-const OPIS_OKEN: Record<IdOkna, "d2OknoDanes" | "d2Hitre" | "d2OknoMajhni"> = { danes: "d2OknoDanes", hitre: "d2Hitre", majhni: "d2OknoMajhni" };
+const OPIS_OKEN: Record<IdOkna, "d2OknoDanes" | "d2OknoMajhni"> = { danes: "d2OknoDanes", majhni: "d2OknoMajhni" };
 
 /** Izbira oken na Domovu: privzeto kot po skici, shranjena izbira (lokalna shramba) se prebere po nalozitvi strani. */
 function useIzbiraDomov() {
@@ -247,8 +140,52 @@ function useIzbiraDomov() {
   return [izbira, shrani] as const;
 }
 
-/** Zacetna stran: pozdrav, klici, ki jih je prevzela Lina (s povzetkom), dnevni pregled in imenik. */
-export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas, onPrevzeto, strani, posodobitev: posodobitevProp }: {
+/**
+ * Z1 (posvet zasnove 19. 12. 2026): urejanje ploscic in oken Domova je v Nastavitvah (Domov ima en glavni ukrep). Isti zapis v lokalni
+ * shrambi kot prej; Domov ga prebere ob odprtju.
+ */
+export function DomovIzbiraNastavitve({ strani }: { strani?: string[] }) {
+  const [izbira, shraniIzbiro] = useIzbiraDomov();
+  return (
+    <section className="lina-domov-izbira" aria-labelledby="lina-domov-izbira-naslov">
+      <h3 id="lina-domov-izbira-naslov">{t("d2PrilagodiNaslov")}</h3>
+      <p className="lina-domov-izbira-podnaslov">{t("d2PrilagodiPloscice")}</p>
+      <ul className="lina-cipi">
+        {izbirnePloscice(strani).map((id) => {
+          const vkljucena = izbira.ploscice.includes(id);
+          const poln = !vkljucena && izbira.ploscice.length >= NAJVEC_PLOSCIC;
+          return (
+            <li key={id}>
+              <button type="button" className="lina-cip" aria-pressed={vkljucena} disabled={poln} title={poln ? t("d2PrilagodiMeja") : t(OPIS_PLOSCIC[id].besedilo)}
+                onClick={() => shraniIzbiro(preklopiPloscico(izbira, id))}>
+                <Ikona ime={OPIS_PLOSCIC[id].ikona} />
+                <span>{t(OPIS_PLOSCIC[id].besedilo)}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {izbira.ploscice.length >= NAJVEC_PLOSCIC ? <p className="lina-domov-izbira-opomba">{t("d2PrilagodiMeja")}</p> : null}
+      <p className="lina-domov-izbira-podnaslov">{t("d2PrilagodiOkna")}</p>
+      <ul className="lina-cipi lina-cipi-okna">
+        {(["danes", "majhni"] as IdOkna[]).map((id) => (
+          <li key={id}>
+            <button type="button" className="lina-cip lina-cip-okno" aria-pressed={jeOknoVidno(izbira, id)}
+              onClick={() => shraniIzbiro(preklopiOkno(izbira, id))}>
+              <span>{t(OPIS_OKEN[id])}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className="lina-domov-izbira-gumbi">
+        <button type="button" className="lina-gumb-majhen" onClick={() => shraniIzbiro(privzetaIzbira())}>{t("d2Ponastavi")}</button>
+      </div>
+    </section>
+  );
+}
+
+/** Zacetna stran (Z1): pozdrav v eni vrstici, ukazna vrstica je sidro (okvir.tsx), »Kaj potrebuje tebe« samo, ko kaj caka, zadnji klici. */
+export function DomovPanel({ calls, podjetje, onOdpri, brain, ukaz, glas, onPrevzeto, strani, posodobitev: posodobitevProp, dodatekStanja }: {
   calls: CallSession[];
   podjetje: string;
   /** Naloga 16: skupna oznaka linije (racunalnik in telefon), oznaka-linije.ts. */
@@ -261,10 +198,11 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
   /** Id-ji strani, ki so v meniju tega nacina (npr. brez Znanja v osebnem nacinu); ploscice brez strani se ne ponudijo. */
   strani?: string[];
   posodobitev?: { razlicica: string | null; opombe: string } | null;
+  /** Z6: dodatek vrstice stanja nad vnosnim poljem (npr. nadzor zanke upravljanja racunalnika), ko kaj tece. */
+  dodatekStanja?: ReactNode;
 }) {
-  const { imenik, setImenik } = useImenik();
+  const { imenik } = useImenik();
   const [izbira, shraniIzbiro] = useIzbiraDomov();
-  const [urejanje, setUrejanje] = useState(false);
   const [zdaj, setZdaj] = useState<Date | null>(null);
   const [ogled, setOgled] = useState<string | null>(null);
   const [lokalnaPosodobitev, setLokalnaPosodobitev] = useState<{ razlicica: string; opombe: string } | null>(null);
@@ -364,8 +302,10 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
     : t2("posGovorNaslov").replace("{r}", () => novaRazlicica);
 
   const { nepreverjeniCount: novih } = usePreverjeniKlici(calls);
-  const klici = kliciZaPrikaz(calls, imenik, 6);
+  const klici = kliciZaPrikaz(calls, imenik, NAJVEC_ZADNJIH_KLICEV);
   const zadnji = zadnjiKliciDomov(klici);
+  const ploscice = vidnePloscice(izbira, strani);
+  const posodabljam = stanjeZagona === "delam" || stanjeZagona === "zacela" || stanjeZagona === "namescena";
 
   return (
     <section className="mt-5 flex flex-col gap-5">
@@ -374,115 +314,57 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
         <img className="lina-scena-lik" src="/lina/lina-domov.webp" alt="" width={802} height={1100} loading="eager" decoding="async" />
         <div className="lina-scena-sredina">
           <div className="lina-scena-glava">
-          {/* Ziva regija zunaj gumba: otroci role=button so za bralnike zaslona predstavitveni. */}
           <p className="sr-only" role="status" aria-live="polite">{stanjeZagona ? besediloOblacka : ""}</p>
           {novaRazlicica ? (
-            <div
-              role="button"
-              tabIndex={0}
-              className="lina-hero-oblacek lina-hero-oblacek-posodobitev"
-              onClick={zazeniPosodobitev}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  zazeniPosodobitev();
-                }
-              }}
-              title={stanjeZagona === "" ? t2("posGovorPoziv") : undefined}
-              aria-disabled={stanjeZagona === "delam" || stanjeZagona === "zacela" || stanjeZagona === "namescena" ? true : undefined}
-            >
-              <div className="flex items-center gap-2 mb-1.5">
-                <span className="flex h-2.5 w-2.5 relative">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
-                </span>
+            // Z8: oblacek ni role=button (v njem je <details>); posodobitev sprozi pravi gumb
+            <div className="lina-hero-oblacek lina-hero-oblacek-posodobitev">
+              <p className="flex items-center gap-2">
+                <span className="lina-posodobitev-pika" aria-hidden="true" />
                 <span className="lina-posodobitev-znacka">
                   {stanjeZagona === "delam" ? t2("posZnackaDelam") : stanjeZagona === "zacela" ? t2("posZnackaZagnano") : stanjeZagona === "namescena" ? t2("posZnackaNamescena") : stanjeZagona === "napaka" ? t2("splNapaka") : t2("posZnackaNova")}
                 </span>
-              </div>
-              <h2>{besediloOblacka}</h2>
-              <p className="lina-hero-poziv">
-                {stanjeZagona === "" ? (
-                  <>
-                    <svg className="w-4 h-4 inline-block mr-1.5 text-indigo-500 animate-bounce" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M12 5v14M19 12l-7 7-7-7" /></svg>
-                    <span>{t2("posGovorPoziv")}</span>
-                  </>
-                ) : null}
               </p>
+              <h2>{besediloOblacka}</h2>
+              {stanjeZagona === "" || stanjeZagona === "napaka" ? (
+                <button type="button" className="lina-posodobi-gumb lina-hero-poziv" onClick={zazeniPosodobitev} aria-disabled={posodabljam ? true : undefined}>
+                  {t2("posGovorPoziv")}
+                </button>
+              ) : null}
               {aktivnaPosodobitev?.opombe ? (
-                <details className="mt-2 text-xs text-slate-500 dark:text-slate-400" onClick={(e) => e.stopPropagation()}>
-                  <summary className="cursor-pointer hover:underline">{t2("posPasNovo")}</summary>
-                  <p className="mt-1 whitespace-pre-line text-left max-h-32 overflow-y-auto">{aktivnaPosodobitev.opombe}</p>
+                <details className="lina-posodobitev-opombe">
+                  <summary>{t2("posPasNovo")}</summary>
+                  <p>{aktivnaPosodobitev.opombe}</p>
                 </details>
               ) : null}
             </div>
           ) : (
             <div className="lina-hero-oblacek">
               {podjetje ? <p className="lina-hero-podjetje">{podjetje}</p> : null}
-              <h2>{zdaj ? pozdrav(zdaj) : t("d2Pozdravljeni")}!</h2>
-              <p>{t("d2HeroVprasanje")}</p>
+              <h2>
+                {zdaj ? pozdrav(zdaj) : t("d2Pozdravljeni")}! <span className="lina-hero-vprasanje">{t("d2HeroVprasanje")}</span>
+              </h2>
             </div>
           )}
-          <button type="button" className="lina-priljubljeno" aria-expanded={urejanje} onClick={() => setUrejanje((v) => !v)}>
-            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2l2.9 6.3 6.9.7-5.2 4.6 1.5 6.8L12 17l-6.1 3.4 1.5-6.8L2.2 9l6.9-.7z" fill="#ffc531" /></svg>
-            <span className="lina-priljubljeno-besedilo">{urejanje ? t("d2Koncano") : t("d2Priljubljeno")}</span>
-          </button>
           </div>
-          {urejanje ? (
-            <section className="lina-domov-izbira" aria-label={t("d2PrilagodiNaslov")}>
-              <h3>{t("d2PrilagodiNaslov")}</h3>
-              <p className="lina-domov-izbira-podnaslov">{t("d2PrilagodiPloscice")}</p>
-              <ul className="lina-cipi">
-                {izbirnePloscice(strani).map((id) => {
-                  const vkljucena = izbira.ploscice.includes(id);
-                  const poln = !vkljucena && izbira.ploscice.length >= NAJVEC_PLOSCIC;
-                  return (
-                    <li key={id}>
-                      <button type="button" className="lina-cip" aria-pressed={vkljucena} disabled={poln} title={poln ? t("d2PrilagodiMeja") : t(OPIS_PLOSCIC[id].besedilo)}
-                        onClick={() => shraniIzbiro(preklopiPloscico(izbira, id))}>
-                        <BarvnaIkona ime={OPIS_PLOSCIC[id].ikona} />
-                        <span>{t(OPIS_PLOSCIC[id].besedilo)}</span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-              {izbira.ploscice.length >= NAJVEC_PLOSCIC ? <p className="lina-domov-izbira-opomba">{t("d2PrilagodiMeja")}</p> : null}
-              <p className="lina-domov-izbira-podnaslov">{t("d2PrilagodiOkna")}</p>
-              <ul className="lina-cipi lina-cipi-okna">
-                {(["danes", "hitre", "majhni"] as IdOkna[]).map((id) => (
-                  <li key={id}>
-                    <button type="button" className="lina-cip lina-cip-okno" aria-pressed={jeOknoVidno(izbira, id)}
-                      onClick={() => shraniIzbiro(preklopiOkno(izbira, id))}>
-                      <span>{t(OPIS_OKEN[id])}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              <div className="lina-domov-izbira-gumbi">
-                <button type="button" className="lina-gumb-majhen" onClick={() => shraniIzbiro(privzetaIzbira())}>{t("d2Ponastavi")}</button>
-              </div>
-            </section>
-          ) : (
+          {/* Z1: ploscic privzeto ni (meni je edina navigacija); najvec 3, ki jih doda clovek sam v Nastavitvah ali s predlogom */}
+          {ploscice.length > 0 ? (
           <ul className="lina-plosce" aria-label={t("d2PlosciceSkupina")}>
-            {vidnePloscice(izbira, strani).map((id) => (
+            {ploscice.map((id) => (
               <li key={id}>
                 <button type="button" className="lina-plosca" onClick={() => onOdpri(STRAN_PLOSCICE[id])}>
-                  <BarvnaIkona ime={OPIS_PLOSCIC[id].ikona} />
+                  <Ikona ime={OPIS_PLOSCIC[id].ikona} />
                   <span>{t(OPIS_PLOSCIC[id].besedilo)}</span>
                 </button>
               </li>
             ))}
           </ul>
-          )}
-          {urejanje ? null : (
-            <PredlogDomov pripete={izbira.ploscice} dovoljene={izbirnePloscice(strani)} imePloscice={(id) => t(OPIS_PLOSCIC[id].besedilo)}
-              imeZaslona={(st) => menijStrani(undefined).find((n) => n.id === st)?.oznaka ?? st} onDodaj={(id) => (izbira.ploscice.includes(id) ? undefined : shraniIzbiro(preklopiPloscico(izbira, id)))} />
-          )}
+          ) : null}
+          <PredlogDomov pripete={izbira.ploscice} dovoljene={izbirnePloscice(strani)} imePloscice={(id) => t(OPIS_PLOSCIC[id].besedilo)}
+            imeZaslona={(st) => menijStrani(undefined).find((n) => n.id === st)?.oznaka ?? st} onDodaj={(id) => (izbira.ploscice.includes(id) ? undefined : shraniIzbiro(preklopiPloscico(izbira, id)))} />
         </div>
-        <AsistentPanel kompakt brain={brain} ukaz={ukaz} glas={glas} onPrevzeto={onPrevzeto} onOdpriPogovor={() => onOdpri("pogovor")} />
+        <AsistentPanel kompakt brain={brain} ukaz={ukaz} glas={glas} onPrevzeto={onPrevzeto} onOdpriPogovor={() => onOdpri("pogovor")} dodatekStanja={dodatekStanja} />
         <div className="lina-scena-desno">
-          {/* Vedno prva in vedno vidna (ni v izbiri oken): sprejeti klici brez drsenja pri 1366x768 in 1920x1080. */}
+          {/* Vedno vidna (ni v izbiri oken): sprejeti klici brez drsenja pri 1366x768 in 1920x1080; Z1: najvec 3. */}
           <section className="lina-karta lina-zadnji-klici" aria-labelledby="lina-zadnji-klici-naslov">
             <h3 className="lina-karta-naslov" id="lina-zadnji-klici-naslov">
               <span className="lina-naslov-z-ikono"><Ikona ime="klic" /> {t("d2ZadnjiKlici")}</span>
@@ -508,91 +390,13 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
             )}
           </section>
           {jeOknoVidno(izbira, "danes") ? <DanesKartica onVec={() => onOdpri("koledar")} /> : null}
-          {jeOknoVidno(izbira, "hitre") ? (
-          <section className="lina-karta" aria-label={t("d2Hitre")}>
-            <h3 className="lina-karta-naslov">
-              <span className="lina-naslov-z-ikono">
-                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                  <path d="M12 2a7 7 0 0 0-4 12.7V18h8v-3.3A7 7 0 0 0 12 2z" fill="#ffd34d" />
-                  <path d="M9 21h6" stroke="#c9a227" strokeWidth="2" strokeLinecap="round" />
-                </svg>
-                {t("d2Hitre")}
-              </span>
-            </h3>
-            <div className="lina-hitro">
-              <p className="lina-hitro-stevilo">{novih}</p>
-              <div>
-                <p className="lina-hitro-opis">{t("d2HitreKlici")}</p>
-                <p className="lina-hitro-vrstica">
-                  <span className={`lina2-pika ${linija.ton === "ok" ? "lina2-pika-ok" : linija.ton === "zaprta" ? "lina2-pika-slaba" : "lina2-pika-neznano"}`} aria-hidden="true" />
-                  {linija.odpreLinijo ? (
-                    <button type="button" className="lina2-stanje-gumb" aria-label={t("linOznakaOdpri")} onClick={() => onOdpri("linija")}>{t(linija.kljuc)}</button>
-                  ) : t(linija.kljuc)}
-                </p>
-              </div>
-            </div>
-          </section>
-          ) : null}
           {/* Izklopljena misel dneva: kartice ni (MotivacijaBesedilo vrne null). */}
           {jeOknoVidno(izbira, "majhni") ? <MotivacijaBesedilo rezerva={t("d2MajhniKoraki")} /> : null}
         </div>
       </div>
 
-      {/* NALOGA-90: pod sceno (ne v desnem stolpcu), da ne prekrije obraza in ne potisne Zadnjih klicev pod rob. */}
-      <KajPotrebujeTebeKartica nepregledaniKlici={novih} onOdpri={onOdpri} strani={strani} kdaj={zdaj ? (iso) => kdajBesedilo(iso, zdaj) : undefined} />
-
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <div className="lina-kartica flex flex-col justify-between">
-          <div>
-            <h3>
-              <Ikona ime="klic" /> {t2("d2BliznicaPrevzetiKlici")}
-              {novih > 0 ? <span className="lina-znacka">{novih} {t("d2NovihKlicev")}</span> : null}
-            </h3>
-            <p className="mt-2 text-sm text-[var(--color-moss)]">
-              {t2("d2BliznicaKliciOpis")}
-            </p>
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              <span className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--color-surface)] px-3 py-1.5 text-sm font-medium text-[var(--color-ink)] border border-[var(--color-rule)]">
-                <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
-                {calls.length} {t2("d2KlicevSkupaj")} {novih > 0 ? `(${novih} ${t("d2NovihKlicev")})` : ""}
-              </span>
-            </div>
-          </div>
-          <div className="mt-5">
-            <button
-              type="button"
-              className="inline-flex items-center gap-2 rounded-xl bg-[var(--color-ink-fill)] px-4 py-2 text-sm font-semibold text-white shadow-sm hover:opacity-95 transition-opacity"
-              onClick={() => onOdpri("klic")}
-            >
-              <span>{t2("d2OdpriOddelekKlicev")}</span>
-              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M5 12h14M12 5l7 7-7 7" />
-              </svg>
-            </button>
-          </div>
-        </div>
-
-        <div className="flex min-w-0 flex-col gap-5">
-          <div className="lina-kartica">
-            <h3>
-              <Ikona ime="imenik" /> {t("d2Imenik")}
-              <button type="button" className="lina-gumb-majhen ml-auto" onClick={() => onOdpri("imenik")}>{t("d2Odpri")}</button>
-            </h3>
-            {imenik.length === 0 ? (
-              <p className="mt-3 text-sm text-[var(--color-moss)]">{t("d2ImenikPrazenKlic")}</p>
-            ) : (
-              <ul className="mt-2 divide-y divide-[var(--color-rule)]">
-                {imenik.slice(0, 5).map((s) => (
-                  <li key={s.id} className="flex items-baseline justify-between gap-3 py-2 text-sm">
-                    <span className="min-w-0 truncate">{s.ime}</span>
-                    <span className="shrink-0 text-[0.8125rem] tabular-nums text-[var(--color-moss)]">{oblikujTelefon(s.telefon)}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </div>
-      </div>
+      {/* NALOGA-90: pod sceno (ne v desnem stolpcu), da ne prekrije obraza in ne potisne Zadnjih klicev pod rob; Z1: samo, ko kaj caka. */}
+      <KajPotrebujeTebeKartica nepregledaniKlici={novih} onOdpri={onOdpri} strani={strani} kdaj={zdaj ? (iso) => kdajBesedilo(iso, zdaj) : undefined} skrijPrazno />
     </section>
   );
 }
@@ -622,7 +426,8 @@ export function ImenikPanel({ calls }: { calls: CallSession[] }) {
     } else setNapaka(sporociloStreznika(r.sporocilo));
   }
 
-  const polje = "rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none focus:border-[var(--aurora-1)]";
+  // Z8: brez outline-none; viden fokus ostane globalni obroc iz styles.css
+  const polje = "rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm focus:border-[var(--color-ink)]";
   return (
     <section className="mt-5 grid items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
       <form
@@ -637,7 +442,7 @@ export function ImenikPanel({ calls }: { calls: CallSession[] }) {
         <label className="grid gap-1 text-sm">{t("d2Telefon")}<input value={telefon} onChange={(e) => setTelefon(e.target.value)} inputMode="tel" placeholder="041 123 456" className={polje} /></label>
         <label className="grid gap-1 text-sm">{t("d2Opomba")}<input value={opomba} onChange={(e) => setOpomba(e.target.value)} maxLength={300} className={polje} /></label>
         {napaka ? <p role="alert" className="text-sm text-[var(--color-signal)]">{napaka}</p> : null}
-        <button type="submit" className="self-start rounded-full bg-[var(--color-signal-fill)] px-5 py-2 text-sm text-white">{t("d2ShraniStik")}</button>
+        <button type="submit" className="self-start rounded-full bg-[var(--color-signal-fill)] px-5 py-2 text-sm text-[var(--lina2-na-polnilu)]">{t("d2ShraniStik")}</button>
       </form>
 
       <div className="lina-kartica">

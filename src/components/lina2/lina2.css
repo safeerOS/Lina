@@ -1,22 +1,18 @@
-/* Lina 2.0: videz lupine (privzeto crna temna tema brez vijolicnih odtenkov). */
+/* Lina 2.0: videz lupine. Barve samo iz src/styles.css (Z7, posvet 19. 12. 2026): privzeto temna, svetla ob data-theme="light". */
 .lina2 {
-  color-scheme: dark;
-  --color-ink: #f4f4f7;
-  --color-paper: #000000;
-  --color-sheet: #0c0c0e;
-  --color-surface: #141418;
-  --color-rule: #23232c;
-  --color-brass: #b8b8cc;
-  --color-moss: #9ea2b5;
-  --color-signal: #ff7088;
-  --color-on-ink: #000000;
-  --color-ink-fill: #3b3558;
-  --color-signal-fill: #c43a58;
-  --aurora-1: #7c6dfa;
-  --aurora-2: #38bdf8;
-  background: radial-gradient(900px 480px at 85% -8%, #ffffff08, transparent 60%), radial-gradient(700px 400px at 0% 100%, #38bdf80a, transparent 60%), #000000;
+  /* besedilo na polnilih --color-ink-fill in --color-signal-fill ter barva sence: obstojece spremenljivke, ki se ujemata s temo */
+  --lina2-na-polnilu: var(--color-ink);
+  --lina2-senca: var(--color-paper);
+  --lina2-scena: radial-gradient(60rem 36rem at 78% 6%, color-mix(in srgb, var(--color-sheet) 90%, transparent), transparent 62%), var(--color-paper);
+  background: var(--lina2-scena);
+  background-attachment: fixed;
   color: var(--color-ink);
   min-height: 100vh;
+}
+
+:root[data-theme="light"] .lina2 {
+  --lina2-na-polnilu: var(--color-paper);
+  --lina2-senca: color-mix(in srgb, var(--color-ink) 28%, transparent);
 }
 
 .lina-nav {
@@ -30,7 +26,7 @@
   white-space: nowrap;
   color: var(--color-moss);
   background: 0 0;
-  border: 1px solid #0000;
+  border: 1px solid transparent;
   border-radius: 1rem;
   align-items: center;
   gap: .6rem;
@@ -54,7 +50,7 @@
   color: var(--color-ink);
   background: var(--color-surface);
   border-color: var(--color-rule);
-  box-shadow: inset 3px 0 0 var(--aurora-1);
+  font-weight: 600;
 }
 
 .lina-nav-gumb:focus-visible {
@@ -100,7 +96,7 @@
 }
 
 .lina-znacka {
-  background: color-mix(in srgb, var(--aurora-1) 22%, transparent);
+  background: color-mix(in srgb, var(--color-ink) 10%, transparent);
   color: var(--color-ink);
   border-radius: 999px;
   margin-left: auto;
@@ -118,7 +114,7 @@
 }
 
 .lina-gumb-majhen:hover {
-  border-color: var(--aurora-1);
+  border-color: var(--color-moss);
 }
 
 .lina-gumb-majhen:focus-visible {
@@ -139,11 +135,11 @@
 .zar {
   --glasnost: 1;
   cursor: pointer;
-  color: #fff;
-  background: radial-gradient(circle at 32% 28%, color-mix(in oklab, var(--aurora-1) 55%, white) 0%, var(--aurora-1) 52%, color-mix(in oklab, var(--aurora-1) 55%, black) 100%);
+  color: var(--lina2-na-polnilu);
+  background: var(--color-ink-fill);
   width: 4.5rem;
   height: 4.5rem;
-  box-shadow: 0 10px 26px -10px var(--aurora-1);
+  box-shadow: 0 10px 26px -10px var(--lina2-senca);
   scale: var(--glasnost);
   border: 0;
   border-radius: 50%;
@@ -156,13 +152,13 @@
 .zar:before {
   content: "";
   pointer-events: none;
-  background: conic-gradient(from 0deg, var(--aurora-2), var(--aurora-1), var(--color-brass), var(--aurora-2));
+  background: conic-gradient(from 0deg, var(--color-moss), var(--color-brass), var(--color-moss));
   opacity: .8;
   border-radius: 50%;
   position: absolute;
   inset: -7px;
-  -webkit-mask: radial-gradient(farthest-side,#0000 calc(100% - 3px),#000 calc(100% - 2px));
-  mask: radial-gradient(farthest-side,#0000 calc(100% - 3px),#000 calc(100% - 2px));
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), black calc(100% - 2px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), black calc(100% - 2px));
 }
 
 .zar:focus-visible {
@@ -176,7 +172,7 @@
 }
 
 .zar[data-stanje=poslusam] {
-  box-shadow: 0 0 0 6px color-mix(in oklab, var(--aurora-2) 22%, transparent), 0 10px 34px -6px var(--aurora-2);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--color-moss) 30%, transparent), 0 10px 34px -6px var(--lina2-senca);
 }
 
 @media (prefers-reduced-motion:no-preference) {
@@ -185,17 +181,26 @@
   }
 }
 
+/* Z9: pri zmanjsanem gibanju se gumb mikrofona ne povecuje z glasnostjo */
+@media (prefers-reduced-motion: reduce) {
+  .zar {
+    scale: 1;
+    transition: none;
+  }
+}
+
 .zar.zar-kompakt {
-  width: 2.25rem;
-  height: 2.25rem;
-  min-height: 2.25rem;
-  box-shadow: 0 4px 14px -4px var(--aurora-1);
+  /* Z10: klikovna povrsina 44 px */
+  width: 2.75rem;
+  height: 2.75rem;
+  min-height: 2.75rem;
+  box-shadow: 0 4px 14px -4px var(--lina2-senca);
 }
 
 .zar.zar-kompakt:before {
   inset: -3px;
-  -webkit-mask: radial-gradient(farthest-side, #0000 calc(100% - 2px), #000 calc(100% - 1.5px));
-  mask: radial-gradient(farthest-side, #0000 calc(100% - 2px), #000 calc(100% - 1.5px));
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), black calc(100% - 1.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), black calc(100% - 1.5px));
 }
 
 .zar.zar-kompakt:focus-visible {
@@ -211,11 +216,17 @@
   min-height: 2.5rem;
 }
 
-.lina-pogovor-vrh button,
-.lina-pogovor-vrh select,
 .lina-pogovor-akcije button,
 .lina-pogovor-orodja button {
   min-height: 2rem;
+}
+
+/* Z10: gumbi glave pogovora, Poslji in Ustavi imajo vsaj 40 px (globalno pravilo styles.css: 44 px) */
+.lina-pogovor-vrh button,
+.lina-pogovor-vrh select,
+.lina-poslji-pogovor,
+.lina-stanje-gumb {
+  min-height: 2.5rem;
 }
 
 @keyframes zar-vrtenje {
@@ -225,7 +236,7 @@
 }
 
 .lina-glas {
-  border-left: 2px solid var(--aurora-1);
+  border-left: 1px solid var(--color-rule);
 }
 
 .lina-kljukica {
@@ -280,7 +291,7 @@
 }
 
 .lina-predlog:hover {
-  border-color: var(--aurora-1);
+  border-color: var(--color-moss);
 }
 
 .lina-predlog:focus-visible {
@@ -300,17 +311,17 @@
 
 .lina-izbira input:checked+span {
   background: var(--color-ink);
-  color: var(--color-on-ink);
+  color: var(--color-paper);
   border-color: var(--color-ink);
 }
 
 .lina-izbira input:focus-visible+span {
-  outline: 2px solid var(--aurora-1);
+  outline: 2px solid var(--color-ink);
   outline-offset: 2px;
 }
 
 .lina-opozorilo {
-  border-left: 3px solid var(--aurora-1);
+  border: 1px solid color-mix(in srgb, var(--color-brass) 45%, transparent);
 }
 
 .lina2-okvir {
@@ -347,8 +358,7 @@
 
 .lina2-logo-znak {
   overflow: hidden;
-  background: linear-gradient(135deg, var(--aurora-1), var(--color-ink-fill));
-  color: #fff;
+  background: var(--color-surface);
   border-radius: .8rem;
   flex: none;
   place-items: center;
@@ -391,7 +401,7 @@
   color: var(--color-moss);
   cursor: pointer;
   background: 0 0;
-  border: 1px solid #0000;
+  border: 1px solid transparent;
   border-radius: .9rem;
   align-items: center;
   gap: .75rem;
@@ -415,10 +425,10 @@
   color: var(--color-ink);
   background: var(--color-surface);
   border-color: var(--color-rule);
-  box-shadow: inset 3px 0 0 var(--aurora-1);
+  font-weight: 600;
 }
 
-.lina2-nav-gumb:focus-visible,.lina2-ikona-gumb:focus-visible,.lina2-poslji:focus-visible,.lina2-iskanje input:focus-visible {
+.lina2-nav-gumb:focus-visible,.lina2-ikona-gumb:focus-visible,.lina2-poslji:focus-visible {
   outline: 2px solid var(--color-ink);
   outline-offset: 2px;
 }
@@ -474,7 +484,9 @@
 }
 
 .lina2-iskanje:focus-within {
-  border-color: var(--aurora-1);
+  border-color: var(--color-ink);
+  outline: 2px solid var(--color-ink);
+  outline-offset: 2px;
 }
 
 .lina2-iskanje input {
@@ -487,17 +499,14 @@
   font-size: .92rem;
 }
 
-.lina2-iskanje input:focus,.lina2-iskanje input:focus-visible {
-  outline: none;
-}
-
 .lina2-ikona-gumb,.lina2-poslji {
   cursor: pointer;
-  width: 2.4rem;
-  height: 2.4rem;
+  /* Z10: klikovna povrsina 44 px */
+  width: 2.75rem;
+  height: 2.75rem;
   color: var(--color-moss);
   background: 0 0;
-  border: 1px solid #0000;
+  border: 1px solid transparent;
   border-radius: 999px;
   flex: none;
   place-items: center;
@@ -517,7 +526,7 @@
 
 .lina2-poslji {
   background: var(--color-ink-fill);
-  color: #fff;
+  color: var(--lina2-na-polnilu);
 }
 
 .lina2-poslji:disabled {
@@ -535,7 +544,7 @@
 .lina2-zvonec .lina2-znacka-st {
   text-align: center;
   background: var(--color-signal-fill);
-  color: #fff;
+  color: var(--lina2-na-polnilu);
   border-radius: 999px;
   min-width: 1.1rem;
   height: 1.1rem;
@@ -551,7 +560,7 @@
 .lina2-nav-gumb .lina2-znacka-st {
   text-align: center;
   background: var(--color-signal-fill);
-  color: #fff;
+  color: var(--lina2-na-polnilu);
   border-radius: 999px;
   min-width: 1.1rem;
   height: 1.1rem;
@@ -578,17 +587,18 @@
 }
 
 .lina2-pika-ok {
-  background: var(--aurora-2);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--aurora-2) 25%, transparent);
+  background: var(--color-moss);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-moss) 30%, transparent);
 }
 
 .lina2-pika-slaba {
   background: var(--color-signal);
 }
 
-/* naloga 16: telefon dodan, stanje ni znano (ne »zaprta«) */
+/* naloga 16: telefon dodan, stanje ni znano (ne »zaprta«); votla pika, da se loci od »odprta« tudi v temni temi brez barve */
 .lina2-pika-neznano {
-  background: var(--color-brass);
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--color-brass);
 }
 
 /* naloga 16: »Linija zaprta« je gumb, ki odpre zaslon Linija */
@@ -604,7 +614,7 @@
 }
 
 .lina2-stanje-gumb:focus-visible {
-  outline: 2px solid var(--color-brass);
+  outline: 2px solid var(--color-ink);
   outline-offset: 2px;
   border-radius: 4px;
 }
@@ -744,46 +754,6 @@
   }
 }
 
-/* Svetla tema po skici lastnika (21. 11. 2026, 2. poskus): celotno okno je ena svetla modro-lila scena; vsi zasloni berejo barve iz spremenljivk. */
-.lina2 {
-  color-scheme: light;
-  --color-ink: #1b2160;
-  --color-paper: #e9ebff;
-  --color-sheet: #f5f4ff;
-  --color-surface: #ffffffcc;
-  --color-rule: #cdd0f3;
-  --color-brass: #4452e0;
-  --color-moss: #4a5290;
-  --color-signal: #c2264a;
-  --color-on-ink: #ffffff;
-  --color-ink-fill: #4452e0;
-  --color-signal-fill: #c2264a;
-  --aurora-1: #6a5cff;
-  --aurora-2: #1fae9f;
-  --hero-ink: #1c2260;
-  /* Ozadje scene je pritrjeno na okno (isto za pas pod ukazno vrstico: .lina2-ukazna::after), da pod vrstico ni nikoli vidna vsebina. */
-  --lina2-scena:
-    radial-gradient(60rem 36rem at 78% 6%, #ffffffb0, transparent 62%),
-    radial-gradient(48rem 30rem at 8% 100%, #b9a8ff66, transparent 64%),
-    linear-gradient(135deg, #e3e8ff 0%, #d8d3ff 52%, #cbd6ff 100%);
-  background: var(--lina2-scena);
-  background-attachment: fixed;
-  color: var(--color-ink);
-}
-
-/* Leva vrstica: modri prelivi, bel napis, modra drsna oznaka izbranega razdelka. */
-.lina2-stranska {
-  --color-ink: #ffffff;
-  --color-moss: #e3e7ff;
-  --color-surface: #ffffff22;
-  --color-rule: #ffffff40;
-  --color-sheet: #ffffff18;
-  background: linear-gradient(180deg, #3c55e8 0%, #4a47da 58%, #5b40cc 100%);
-  border-right: 0;
-  color: #ffffff;
-  box-shadow: 8px 0 40px -18px #3a2fb0aa;
-}
-
 .lina2-logo-znak {
   background: none;
   border-radius: 0;
@@ -791,50 +761,10 @@
   height: 2.7rem;
 }
 
-.lina2-logo-znak svg {
-  width: 2.7rem;
-  height: 2.7rem;
-  filter: drop-shadow(0 0 8px #b9a8ffcc);
-}
-
 .lina2-logo-ime {
-  font-size: 1.75rem;
-  font-weight: 700;
-  color: #ffffff;
-}
-
-.lina2-logo-podnaslov {
-  color: #e3e7ff;
-  font-size: .8125rem;
-}
-
-.lina2-nav-gumb {
-  color: #eef0ff;
-  font-size: .95rem;
-  padding: .66rem .85rem;
-}
-
-.lina2-nav-gumb:hover {
-  color: #ffffff;
-  background: #ffffff22;
-}
-
-.lina2-nav-gumb[aria-current=page] {
-  color: #ffffff;
-  font-weight: 600;
-  background: linear-gradient(135deg, #5b86ff, #6f7cff);
-  border-color: #ffffff66;
-  box-shadow: 0 10px 24px -10px #9bb2ffcc, inset 0 0 0 1px #ffffff44;
-}
-
-.lina2-stranska-dno {
-  border-top: 1px solid #ffffff33;
-}
-
-.lina2-online {
-  background: #ffffff1f;
-  border-color: #ffffff59;
-  color: #ffffff;
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  font-weight: 560;
 }
 
 /* Zgornja vrstica: samo stanje na desni (iskanje je spodaj, kot ukazna vrstica). */
@@ -862,12 +792,10 @@
   margin: 0 1.25rem 1rem;
   padding: .45rem .6rem .45rem 1.2rem;
   gap: .5rem;
-  border: 1px solid #ffffff;
+  border: 1px solid var(--color-rule);
   border-radius: 1.7rem;
-  background: #ffffffe8;
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
-  box-shadow: 0 18px 40px -20px #3a2fb0aa;
+  background: var(--color-surface);
+  box-shadow: 0 18px 40px -20px var(--lina2-senca);
 }
 
 .lina2-ukazna-lupa {
@@ -891,7 +819,7 @@
 }
 
 .lina2-ukazna .lina2-ikona-gumb:hover {
-  background: #4452e01a;
+  background: color-mix(in srgb, var(--color-ink) 8%, transparent);
 }
 
 /* Domov: scena z likom, oblackom, ploscicami, glasovno vrstico in desnimi karticami. */
@@ -922,8 +850,8 @@
   object-fit: contain;
   pointer-events: none;
   user-select: none;
-  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 82%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 0, #000 82%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, black 0, black 82%, transparent 100%);
+  mask-image: linear-gradient(to bottom, black 0, black 82%, transparent 100%);
 }
 
 .lina-scena-sredina {
@@ -941,9 +869,10 @@
   align-self: flex-start;
   max-width: 100%;
   padding: 1.1rem 1.7rem 1.2rem;
+  border: 1px solid var(--color-rule);
   border-radius: 1.8rem;
-  background: #ffffffe8;
-  box-shadow: 0 18px 40px -22px #4a3fb0aa;
+  background: var(--color-surface);
+  box-shadow: 0 18px 40px -22px var(--lina2-senca);
 }
 
 .lina-hero-oblacek::before {
@@ -953,21 +882,30 @@
   bottom: 1rem;
   border: .6rem solid transparent;
   border-left: 0;
-  border-right-color: #ffffffe8;
+  border-right-color: var(--color-surface);
 }
 
 .lina-hero-oblacek h2 {
   margin: 0;
-  color: var(--hero-ink);
-  font-size: clamp(1.6rem, 2.6vw, 2.25rem);
-  font-weight: 800;
-  line-height: 1.1;
+  color: var(--color-ink);
+  font-family: var(--font-display);
+  font-size: clamp(1.15rem, 1.6vw, 1.45rem);
+  font-weight: 560;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+.lina-hero-oblacek h2 .lina-hero-vprasanje {
+  color: var(--color-moss);
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  font-weight: 380;
 }
 
 .lina-hero-oblacek p {
   margin: .35rem 0 0;
-  color: #2a3070;
-  font-size: 1.02rem;
+  color: var(--color-moss);
+  font-size: 1rem;
 }
 
 .lina-hero-oblacek .lina-hero-podjetje {
@@ -977,22 +915,57 @@
 }
 
 .lina-hero-oblacek-posodobitev {
-  cursor: pointer;
   border: 2px solid var(--color-brass);
-  background: #fffffffa;
-  box-shadow: 0 0 25px -4px color-mix(in srgb, var(--color-brass) 35%, transparent), 0 18px 40px -22px #4a3fb0aa;
-  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.18s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.18s ease;
-  user-select: none;
+  box-shadow: 0 0 25px -4px color-mix(in srgb, var(--color-brass) 35%, transparent), 0 18px 40px -22px var(--lina2-senca);
+}
+
+/* Z9: premik ob lebdenju samo, ce sistem ne prosi za manj gibanja */
+@media (prefers-reduced-motion: no-preference) {
+  .lina-hero-oblacek-posodobitev {
+    transition: box-shadow 0.18s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.18s ease;
+  }
 }
 
 .lina-hero-oblacek-posodobitev:hover {
-  transform: translateY(-2px) scale(1.008);
-  border-color: var(--color-brass);
-  box-shadow: 0 0 32px -2px color-mix(in srgb, var(--color-brass) 50%, transparent), 0 22px 45px -20px #4a3fb0aa;
+  box-shadow: 0 0 32px -2px color-mix(in srgb, var(--color-brass) 50%, transparent), 0 22px 45px -20px var(--lina2-senca);
 }
 
-.lina-hero-oblacek-posodobitev:active {
-  transform: translateY(0) scale(0.995);
+/* Z8: oblacek ni vec role=button; posodobitev sprozi pravi gumb, opombe so v loceni <details> */
+.lina-posodobi-gumb {
+  margin-top: .5rem;
+  padding: .45rem 1rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--color-ink-fill);
+  color: var(--lina2-na-polnilu);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lina-posodobi-gumb[aria-disabled="true"] {
+  opacity: .6;
+  cursor: progress;
+}
+
+.lina-posodobitev-opombe {
+  margin-top: .5rem;
+  color: var(--color-moss);
+  font-size: .8125rem;
+}
+
+.lina-posodobitev-opombe p {
+  max-height: 8rem;
+  overflow-y: auto;
+  white-space: pre-line;
+}
+
+.lina-posodobitev-pika {
+  display: inline-block;
+  width: .6rem;
+  height: .6rem;
+  border-radius: 50%;
+  background: var(--color-moss);
 }
 
 .lina-hero-oblacek-posodobitev::before {
@@ -1033,18 +1006,18 @@
 
 .lina-plosca {
   width: 100%;
-  min-height: 7.4rem;
+  min-height: 4.5rem;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: .5rem;
   padding: .85rem .5rem;
-  border: 1px solid #ffffffd0;
+  border: 1px solid var(--color-rule);
   border-radius: 1.3rem;
-  background: linear-gradient(180deg, #ffffffe8, #f1f0ffd9);
-  box-shadow: 0 14px 28px -18px #4a3fb0aa;
-  color: var(--hero-ink);
+  background: var(--color-surface);
+  box-shadow: 0 14px 28px -18px var(--lina2-senca);
+  color: var(--color-ink);
   font-size: .95rem;
   font-weight: 700;
   line-height: 1.15;
@@ -1054,18 +1027,18 @@
 
 .lina-plosca svg {
   flex: none;
-  width: 2.7rem;
-  height: 2.7rem;
+  width: 1.6rem;
+  height: 1.6rem;
 }
 
 .lina-plosca:hover {
-  background: #ffffff;
+  border-color: var(--color-moss);
 }
 
 .lina-plosca:focus-visible,
 .lina-odgovor button:focus-visible,
 .lina-karta-vec:focus-visible {
-  outline: 2px solid var(--color-ink-fill);
+  outline: 2px solid var(--color-ink);
   outline-offset: 2px;
 }
 
@@ -1094,13 +1067,11 @@
   flex-direction: column;
   gap: .5rem;
   padding: 1rem 1.2rem .75rem 1.5rem;
-  border: 1px solid #ffffff;
+  border: 1px solid var(--color-rule);
   border-radius: 1.8rem;
-  background: #ffffffe6;
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
-  box-shadow: 0 20px 44px -22px #3a2fb0bb;
-  color: var(--hero-ink);
+  background: var(--color-surface);
+  box-shadow: 0 20px 44px -22px var(--lina2-senca);
+  color: var(--color-ink);
 }
 
 .lina-odgovor-telo {
@@ -1117,7 +1088,7 @@
   margin: 0;
   padding: .35rem .8rem;
   border-radius: 1rem;
-  background: #4452e014;
+  background: color-mix(in srgb, var(--color-ink) 7%, transparent);
   color: var(--color-moss);
   font-size: .9rem;
   white-space: pre-wrap;
@@ -1158,8 +1129,8 @@
 }
 
 .lina-odgovor-gumbi .lina-odgovor-zapri {
-  width: 2rem;
-  height: 2rem;
+  width: 2.75rem;
+  height: 2.75rem;
   border-radius: 50%;
   font-size: 1.4rem;
   line-height: 1;
@@ -1167,7 +1138,7 @@
 }
 
 .lina-odgovor-gumbi .lina-odgovor-zapri:hover {
-  background: #4452e01a;
+  background: color-mix(in srgb, var(--color-ink) 8%, transparent);
 }
 
 /* Desni stolpec: Danes, Hitre informacije, Majhni koraki. */
@@ -1192,12 +1163,10 @@
 
 .lina-karta {
   padding: 1rem 1.15rem;
-  border: 1px solid #ffffffd0;
+  border: 1px solid var(--color-rule);
   border-radius: 1.4rem;
-  background: #ffffffc7;
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
-  box-shadow: 0 16px 34px -22px #3a2fb0aa;
+  background: var(--color-surface);
+  box-shadow: 0 16px 34px -22px var(--lina2-senca);
   color: var(--color-ink);
 }
 
@@ -1258,7 +1227,7 @@
   width: .55rem;
   height: .55rem;
   border-radius: 50%;
-  background: var(--aurora-1);
+  background: var(--color-brass);
 }
 
 .lina-danes-naslov {
@@ -1306,7 +1275,7 @@
 }
 
 .lina-zadnji-klic:focus-visible {
-  outline: 2px solid var(--color-ink-fill);
+  outline: 2px solid var(--color-ink);
   outline-offset: 2px;
   border-radius: .5rem;
 }
@@ -1346,36 +1315,6 @@
   white-space: nowrap;
   color: var(--color-moss);
   font-size: .82rem;
-}
-
-.lina-hitro {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  margin-top: .6rem;
-}
-
-.lina-hitro-stevilo {
-  margin: 0;
-  color: var(--hero-ink);
-  font-size: 2.6rem;
-  font-weight: 800;
-  line-height: 1;
-}
-
-.lina-hitro-opis {
-  margin: 0;
-  font-size: 1.05rem;
-  font-weight: 600;
-}
-
-.lina-hitro-vrstica {
-  display: flex;
-  align-items: center;
-  gap: .45rem;
-  margin: .25rem 0 0;
-  color: var(--color-moss);
-  font-size: .85rem;
 }
 
 .lina-majhni {
@@ -1456,61 +1395,27 @@
   }
 }
 
-/* Izbira oken na Domovu (lastnik 21. 11. 2026): priljubljene ploscice in kartice po izbiri uporabnika. */
-.lina-scena-glava {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.lina-priljubljeno {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: .4rem;
-  padding: .4rem .95rem .4rem .75rem;
-  border: 1px solid #ffffffd0;
-  border-radius: 999px;
-  background: #ffffffc8;
-  box-shadow: 0 10px 22px -16px #4a3fb0aa;
-  color: var(--hero-ink);
-  font-size: .85rem;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.lina-priljubljeno svg {
-  width: 1.05rem;
-  height: 1.05rem;
-}
-
-.lina-priljubljeno:hover,
-.lina-priljubljeno[aria-expanded="true"] {
-  background: #ffffff;
-}
-
+/* Izbira ploscic in oken Domova (lastnik 21. 11. 2026); od Z1 (19. 12. 2026) v Nastavitvah, ne na Domovu. */
 .lina-domov-izbira {
   display: flex;
   flex-direction: column;
   gap: .4rem;
   padding: .8rem 1.1rem;
-  border: 1px solid #ffffffd0;
+  border: 1px solid var(--color-rule);
   border-radius: 1.5rem;
-  background: #ffffffe8;
-  box-shadow: 0 14px 28px -18px #4a3fb0aa;
+  background: var(--color-surface);
 }
 
 .lina-domov-izbira h3 {
   margin: 0;
-  color: var(--hero-ink);
+  color: var(--color-ink);
   font-size: 1.05rem;
   font-weight: 800;
 }
 
 .lina-domov-izbira-podnaslov {
   margin: .2rem 0 0;
-  color: #2a3070;
+  color: var(--color-moss);
   font-size: .82rem;
   font-weight: 700;
 }
@@ -1531,7 +1436,7 @@
 
 .lina-domov-izbira-opomba {
   margin: 0;
-  color: #5a3d00;
+  color: var(--color-brass);
   font-size: .8125rem;
   font-weight: 600;
 }
@@ -1545,8 +1450,8 @@
   padding: .12rem .7rem .12rem .3rem;
   border: 1px solid var(--color-rule);
   border-radius: 999px;
-  background: #ffffffb8;
-  color: var(--hero-ink);
+  background: var(--color-sheet);
+  color: var(--color-ink);
   font-size: .8125rem;
   font-weight: 600;
   cursor: pointer;
@@ -1571,15 +1476,9 @@
 }
 
 .lina-cip[aria-pressed="true"] {
-  border-color: var(--color-ink-fill);
-  background: #eceaff;
-}
-
-.lina-cip[aria-pressed="true"]::after {
-  content: "\2605";
-  margin-left: auto;
-  color: #ffb400;
-  font-size: .85rem;
+  border-color: var(--color-ink);
+  background: color-mix(in srgb, var(--color-ink) 10%, transparent);
+  font-weight: 640;
 }
 
 .lina-cip:disabled {
@@ -1587,9 +1486,8 @@
   cursor: not-allowed;
 }
 
-.lina-cip:focus-visible,
-.lina-priljubljeno:focus-visible {
-  outline: 2px solid var(--color-ink-fill);
+.lina-cip:focus-visible {
+  outline: 2px solid var(--color-ink);
   outline-offset: 2px;
 }
 
@@ -1598,29 +1496,6 @@
   justify-content: flex-end;
   gap: .5rem;
   margin-top: .2rem;
-}
-
-@media (max-width: 1500px) {
-  .lina-priljubljeno:not([aria-expanded="true"]) {
-    padding: .45rem .55rem;
-  }
-
-  .lina-priljubljeno:not([aria-expanded="true"]) .lina-priljubljeno-besedilo {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-  }
-}
-
-@media (min-width: 1321px) and (max-height: 880px) {
-  .lina-domov-izbira {
-    max-height: max(15rem, calc(100vh - 25rem));
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
 }
 
 /* Pas pod ukazno vrstico (lastnik 21. 11. 2026: pod oknom za vprasanja ne sme biti nic vidno): enako ozadje scene prekrije vsebino, ki drsi mimo. */
@@ -1641,7 +1516,7 @@
   flex: none;
   max-width: 11rem;
   padding: .35rem .6rem;
-  border: 1px solid #4452e022;
+  border: 1px solid var(--color-rule);
   border-radius: 999px;
   background: transparent;
   color: var(--color-ink);
@@ -1652,11 +1527,11 @@
 }
 
 .lina2-model:hover {
-  background: #4452e01a;
+  background: color-mix(in srgb, var(--color-ink) 8%, transparent);
 }
 
 .lina2-model:focus-visible {
-  outline: 2px solid var(--color-signal);
+  outline: 2px solid var(--color-ink);
   outline-offset: 2px;
 }
 
@@ -1784,7 +1659,7 @@
   border: 0;
   border-radius: 999px;
   background: var(--color-ink);
-  color: var(--color-on-ink);
+  color: var(--color-paper);
   font-size: .85rem;
   cursor: pointer;
 }
@@ -1798,100 +1673,6 @@
   margin: 0;
   color: var(--color-signal);
   font-size: .8125rem;
-}
-
-/*
- * Temna tema Lina 2.0 (lastnik 22. 11. 2026: »Lina na računalniku naj ima tudi možnost temne teme«).
- * Vklop: Nastavitve -> Videz -> Temna (ali »Kot sistem«, ko je sistem temen). Iste spremenljivke kot svetla tema;
- * kartice, ploscice in mehurcek dobijo temno steklo, lik in razporeditev ostaneta enaka.
- */
-:root[data-theme="dark"] .lina2 {
-  color-scheme: dark;
-  --color-ink: #f4f4f7;
-  --color-paper: #000000;
-  --color-sheet: #0c0c0e;
-  --color-surface: #141418cc;
-  --color-rule: #23232c;
-  --color-brass: #b8b8cc;
-  --color-moss: #9ea2b5;
-  --color-signal: #ff7088;
-  --color-on-ink: #000000;
-  --color-ink-fill: #3b3558;
-  --color-signal-fill: #c43a58;
-  --aurora-1: #7c6dfa;
-  --aurora-2: #38bdf8;
-  --hero-ink: #f4f4f7;
-  --lina2-temno-steklo: #0f0f14f2;
-  --lina2-temen-rob: #ffffff14;
-  --lina2-scena:
-    radial-gradient(60rem 36rem at 78% 6%, #ffffff08, transparent 62%),
-    radial-gradient(48rem 30rem at 8% 100%, #38bdf80a, transparent 64%),
-    linear-gradient(180deg, #060608 0%, #000000 100%);
-}
-
-:root[data-theme="dark"] .lina2-stranska {
-  background: linear-gradient(180deg, #08080b 0%, #030305 100%);
-  border-right: 1px solid #1c1c24;
-}
-
-:root[data-theme="dark"] .lina2-iskanje.lina2-ukazna,
-:root[data-theme="dark"] .lina-hero-oblacek,
-:root[data-theme="dark"] .lina-odgovor,
-:root[data-theme="dark"] .lina-karta,
-:root[data-theme="dark"] .lina-priljubljeno,
-:root[data-theme="dark"] .lina-domov-izbira,
-:root[data-theme="dark"] .lina-cip {
-  background: var(--lina2-temno-steklo);
-  border-color: var(--lina2-temen-rob);
-  color: var(--color-ink);
-}
-
-:root[data-theme="dark"] .lina-hero-oblacek::before {
-  border-right-color: var(--lina2-temno-steklo);
-}
-
-:root[data-theme="dark"] .lina-plosca {
-  background: linear-gradient(180deg, #131318e6, #0c0c10d9);
-  border-color: var(--lina2-temen-rob);
-}
-
-:root[data-theme="dark"] .lina-plosca:hover,
-:root[data-theme="dark"] .lina-priljubljeno[aria-expanded="true"] {
-  background: #191921;
-}
-
-:root[data-theme="dark"] .lina-cip[aria-pressed="true"] {
-  background: #1e1e28;
-}
-
-:root[data-theme="dark"] .lina-hero-oblacek p,
-:root[data-theme="dark"] .lina-domov-izbira-podnaslov {
-  color: var(--color-moss);
-}
-
-:root[data-theme="dark"] .lina-hero-oblacek-posodobitev {
-  background: var(--lina2-temno-steklo);
-  border-color: var(--color-brass);
-  box-shadow: 0 0 28px -4px color-mix(in srgb, var(--color-brass) 45%, transparent), 0 18px 40px -22px #00000088;
-}
-
-:root[data-theme="dark"] .lina-hero-oblacek-posodobitev:hover {
-  border-color: var(--color-brass);
-  box-shadow: 0 0 36px -2px rgba(129, 140, 248, 0.6), 0 22px 45px -20px #000000aa;
-}
-
-:root[data-theme="dark"] .lina-hero-oblacek-posodobitev::before {
-  border-right-color: var(--color-brass);
-}
-
-:root[data-theme="dark"] .lina-posodobitev-znacka {
-  color: var(--color-brass);
-  background: color-mix(in srgb, var(--color-brass) 14%, transparent);
-  border-color: color-mix(in srgb, var(--color-brass) 35%, transparent);
-}
-
-:root[data-theme="dark"] .lina-hero-poziv {
-  color: var(--color-brass) !important;
 }
 
 /* NALOGA-67: osebni predlog na Domovu (pod ploscicami; ne prekrije obraza, kompakten) */
@@ -1918,3 +1699,88 @@
 .opencharts .opencharts-simbol:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
 .opencharts .opencharts-platno { height: 420px; min-height: 240px; }
 @media (max-width: 640px) { .opencharts .opencharts-postavitev { grid-template-columns: 1fr; } }
+
+/* Z6 (posvet zasnove 19. 12. 2026): ena vrstica stanja nad vnosnim poljem; Ustavi/Utisaj vedno desno, na istem mestu. */
+.lina-vrstica-stanja {
+  display: flex;
+  flex-direction: column;
+  gap: .25rem;
+  margin: 0 0 .4rem;
+  padding: 0 .25rem;
+  color: var(--color-moss);
+  font-size: .875rem;
+}
+
+.lina-vrstica-stanja ul {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: .8125rem;
+}
+
+.lina-stanje-gumb {
+  flex: none;
+  min-height: 2.5rem;
+  padding: 0 1rem;
+  border: 1px solid var(--color-rule);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: .875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* signal samo za ustavitev in napako */
+.lina-stanje-gumb.lina-stanje-ustavi {
+  border-color: var(--color-signal);
+  color: var(--color-signal);
+}
+
+/* Z5: meni ⋯ v glavi pogovora (prejsnji pogovori, model, glas, pregled dneva) */
+.lina-pogovor-meni > summary::-webkit-details-marker {
+  display: none;
+}
+
+.lina-pogovor-meni-plosca {
+  position: absolute;
+  right: 0;
+  top: calc(100% + .35rem);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: .75rem;
+  width: min(22rem, 80vw);
+  padding: .9rem 1rem;
+  border: 1px solid var(--color-rule);
+  border-radius: 1rem;
+  background: var(--color-sheet);
+  box-shadow: 0 18px 40px -20px var(--lina2-senca);
+}
+
+.lina-pogovor-meni-plosca > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+
+/* Z2: zozen meni pokaze samo piko stanja linije */
+.lina2-online-pika {
+  display: flex;
+  justify-content: center;
+  margin: .25rem 0 .5rem;
+}
+
+/* Z8: obroc fokusa nosi cela ukazna vrstica (:focus-within), zato ga polje ne podvoji */
+.lina2-iskanje input:focus-visible {
+  outline: none;
+}
+
+/* Z1: nizko okno - lik je manjsi, da ukazna vrstica in zadnji klici ostanejo v vidnem delu */
+@media (max-height: 820px) and (min-width: 1321px) {
+  .lina-scena {
+    --lik-h: min(calc(100vh - 9rem), 40rem, calc((100vw - var(--sirina-menija) - 2.5rem) * .5));
+    height: calc(100vh - 9.5rem);
+    min-height: 28rem;
+  }
+}

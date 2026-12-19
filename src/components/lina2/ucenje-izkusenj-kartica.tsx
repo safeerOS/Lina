@@ -77,7 +77,7 @@ export function UcenjeIzkusenjKartica() {
       <label className="flex cursor-pointer items-start gap-2 text-xs">
         <input
           type="checkbox"
-          className="mt-0.5 h-4 w-4 accent-[var(--aurora-1)]"
+          className="mt-0.5 h-4 w-4 accent-[var(--color-ink)]"
           checked={stanje.vklopljen}
           disabled={zaposlen}
           onChange={(e) => void ukaz({ vrsta: "ucenje-stikalo", vklop: e.target.checked })}
@@ -88,7 +88,7 @@ export function UcenjeIzkusenjKartica() {
       <label className="flex cursor-pointer items-start gap-2 text-xs">
         <input
           type="checkbox"
-          className="mt-0.5 h-4 w-4 accent-[var(--aurora-1)]"
+          className="mt-0.5 h-4 w-4 accent-[var(--color-ink)]"
           checked={stanje.kalibracija}
           disabled={zaposlen || !stanje.vklopljen}
           onChange={(e) => void ukaz({ vrsta: "ucenje-kalibracija", vklop: e.target.checked })}
