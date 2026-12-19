@@ -1571,7 +1571,7 @@ async function asistentPogovorNotranji(
   let rezultat: Awaited<ReturnType<typeof klicGlavni>> & { povratek?: string };
   if (odSvetovalca?.ok) {
     // lastnik 19. 12. 2026: Vertex brez veljavne prijave - odgovori svetovalec, prijava je samo majhno obvestilo pod odgovorom
-    const obvestilo = brain.provider === "vertex" ? (await import("./svetovalec-vodja.server.ts")).obvestiloSvetovalcaBrezGoogla(odSvetovalca.kdo, zdravjePrijave(), jezik === "en") : null;
+    const obvestilo = brain.provider === "vertex" ? (await import("./svetovalec-vodja.server.ts")).obvestiloEnkrat(odSvetovalca.kdo, zdravjePrijave(), jezik === "en", (await import("./google-prijava-stanje.ts")).rodDelujocePrijave()) : null;
     rezultat = { ok: true, text: odSvetovalca.besedilo.slice(0, 12_000), ...(obvestilo ? { povratek: obvestilo } : {}) } as typeof rezultat;
   }
   else if (izbira) rezultat = izbira.rezultat;

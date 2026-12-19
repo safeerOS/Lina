@@ -174,6 +174,15 @@ export function obvestiloPrevzema(ime: string, vzrok: string | undefined): strin
  * Lastnik 19. 12. 2026: ko pogovor namesto Vertexa brez veljavne prijave vodi svetovalec, je napaka prijave samo majhno obvestilo pod
  * odgovorom (nikoli izid). zdravje iz google-prijava-stanje.ts; null = prijava ni znana kot pokvarjena, obvestila ni.
  */
+/** Obdobje potekle prijave (rodDelujocePrijave), v katerem je obvestilo ze bilo pokazano: enkrat na obdobje, da se zgodovina ne polni. */
+let obvescenRod: number | null = null;
+export function obvestiloEnkrat(kdo: string, zdravje: string, en: boolean, rod: number): string | null {
+  const o = obvestiloSvetovalcaBrezGoogla(kdo, zdravje, en);
+  if (!o || obvescenRod === rod) return null;
+  obvescenRod = rod;
+  return o;
+}
+
 export function obvestiloSvetovalcaBrezGoogla(kdo: string, zdravje: string, en: boolean): string | null {
   if (zdravje !== "potekla" && zdravje !== "manjka") return null;
   if (en) return `${zdravje === "potekla" ? "Google sign-in has expired" : "No Google sign-in"} – advisor ${kdo} is answering`;

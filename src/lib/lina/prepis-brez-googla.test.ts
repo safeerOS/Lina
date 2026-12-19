@@ -87,6 +87,23 @@ describe("pogovor: svetovalec odgovori namesto Vertexa brez prijave", () => {
     // vezava: glavni pogovor ga doda, ko je odgovoril svetovalec in so izbrani mozgani Vertex
     const { readFileSync } = await import("node:fs");
     const src = readFileSync(new URL("./asistent-pogovor.server.ts", import.meta.url), "utf8");
-    assert.match(src, /obvestiloSvetovalcaBrezGoogla\(odSvetovalca\.kdo, zdravjePrijave\(\), jezik === "en"\)/);
+    assert.match(src, /obvestiloEnkrat\(odSvetovalca\.kdo, zdravjePrijave\(\), jezik === "en", \(await import\("\.\/google-prijava-stanje\.ts"\)\)\.rodDelujocePrijave\(\)\)/);
+  });
+
+  it("namig samo s polnilom ni prepis; namig z besedilom je ociscen (pregled 0.2.57)", async () => {
+    const { dir } = await lastnikZVertexom();
+    const { prepisBrezOblaka } = await import("./glas-pogovor.server.ts");
+    const prazno = await prepisBrezOblaka(ZVOK, "audio/webm", dir, {}, "sl", "ehm, mmm");
+    assert.equal(prazno.ok, false);
+    const r = await prepisBrezOblaka(ZVOK, "audio/webm", dir, {}, "sl", "ehm odpri pošto");
+    assert.equal(r.ok && r.besedilo, "Odpri pošto");
+  });
+
+  it("obvestilo o potekli prijavi enkrat na obdobje potekle prijave", async () => {
+    const { obvestiloEnkrat } = await import("./svetovalec-vodja.server.ts");
+    assert.match(obvestiloEnkrat("claude", "potekla", false, 7) ?? "", /potekla/);
+    assert.equal(obvestiloEnkrat("claude", "potekla", false, 7), null);
+    assert.match(obvestiloEnkrat("claude", "potekla", false, 8) ?? "", /potekla/);
+    assert.equal(obvestiloEnkrat("claude", "deluje", false, 9), null);
   });
 });

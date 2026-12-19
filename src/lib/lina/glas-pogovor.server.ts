@@ -132,12 +132,17 @@ export async function prepisiZvok(zvokB64: string, mime: string, token: string |
  * RAM (ista vrata kot namig). Velja tudi ob izklopljenem dodatku »slovenski«: zvok ostane na racunalniku. RSDO je samo slovenski, zato
  * angleski vmesnik dobi samo sporocilo. Brez lokalnega prepisa jasno sporocilo v jeziku vmesnika (sl in en tabela besedil).
  */
-async function prepisBrezOblaka(zvokB64: string, mime: string, root: string, rsdo: OdvisnostiRsdo, jezik: unknown, namig: string | null): Promise<IzidPrepisa> {
+export async function prepisBrezOblaka(zvokB64: string, mime: string, root: string, rsdo: OdvisnostiRsdo, jezik: unknown, namig: string | null): Promise<IzidPrepisa> {
   const en = jezik === "en" || (jezik !== "sl" && (await razresiJezikUporabnika(root)) === "en");
   if (!en) {
-    const pot = namig ? null : await potPrepisaZa({ dodatekVklopljen: true }, rsdo);
-    const stroke = namig ? await preberiStanjeStrok(root).catch(() => null) : null;
-    const r = namig ? { ok: true as const, besedilo: ocistiNarek(stroke ? popraviPrepoznavoIzrazov(stroke, namig) : namig).besedilo } : pot?.pot === "gemini-rsdo" ? await (await import("./narek-lokalno.server.ts")).narekIzRsdo(zvokB64, mime, root, rsdo) : null;
+    if (namig) {
+      // namig gre skozi isto ciscenje kot ostale poti; samo polnilo (»ehm«) ni prepis
+      const stroke = await preberiStanjeStrok(root).catch(() => null);
+      const cist = ocistiNarek(stroke ? popraviPrepoznavoIzrazov(stroke, namig) : namig);
+      return cist.besedilo ? { ok: true, besedilo: cist.besedilo, pot: "rsdo-brez-oblaka", ...(cist.surovo ? { surovo: cist.surovo } : {}) } : { ok: false, sporocilo: "Nisem slišala govora. Poskusite znova." };
+    }
+    const pot = await potPrepisaZa({ dodatekVklopljen: true }, rsdo);
+    const r = pot.pot === "gemini-rsdo" ? await (await import("./narek-lokalno.server.ts")).narekIzRsdo(zvokB64, mime, root, rsdo) : null;
     if (r?.ok) return { ok: true, besedilo: r.besedilo, pot: "rsdo-brez-oblaka" };
   }
   return { ok: false, sporocilo: t("mikBrezGoogla", en ? "en" : "sl") };
