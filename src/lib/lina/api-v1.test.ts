@@ -55,18 +55,19 @@ describe("api v1: vsebina brez skrivnosti in brez obida potrditve", () => {
     assert.deepEqual(JSON.parse(besedilo).modeli, [{ ponudnik: "anthropic", model: "claude-x", lokalni: false }, { ponudnik: "custom", model: "lina-lokalni", lokalni: true }]);
   });
 
-  it("computer/action gre skozi vrata pogodbe: vrne caka_potrditev; koordinatni klik se ne izvede", async () => {
-    const { odv, klici } = lazno();
+  it("computer/action gre skozi vrata pogodbe: vrne caka_potrditev; koordinatni klik se ne izvede (422)", async () => {
+    const { odv, klici } = lazno({ imaGeslo: async () => true });
     const r = await handleApiV1(zahteva("computer/action", { metoda: "POST", telo: { vrsta: "typeText", text: "Pozdrav" } }), LOK, undefined, odv);
     assert.equal(r.status, 202);
     assert.equal((await r.json()).koda, "caka_potrditev");
     const z = await handleApiV1(zahteva("computer/action", { metoda: "POST", telo: { vrsta: "click", x: 5, y: 5 } }), LOK, undefined, odv);
+    assert.equal(z.status, 422, "zavrnjeno dejanje ni uspeh");
     assert.equal((await z.json()).koda, "zavrnjeno");
     assert.deepEqual(klici, [["izvajalec", { orodje: "vpisi_besedilo", besedilo: "Pozdrav" }]]);
   });
 
   it("tasks: nova naloga je samo predlog; cancel poslje samo »preklici« (telo ne more podtakniti »potrdi«)", async () => {
-    const { odv, klici } = lazno();
+    const { odv, klici } = lazno({ imaGeslo: async () => true });
     const p = await handleApiV1(zahteva("tasks", { metoda: "POST", telo: { task: "Preglej projekt", mapa: "/tmp/p" } }), LOK, undefined, odv);
     assert.equal(p.status, 202);
     assert.deepEqual(await p.json(), { id: "n3", stanje: "predlog" }, "odgovor pove dejansko stanje zapisa");
@@ -85,8 +86,17 @@ describe("api v1: vsebina brez skrivnosti in brez obida potrditve", () => {
     assert.equal((await handleApiV1(zahteva("memory/1", { metoda: "PATCH", telo: { odlocitve: "x" } }), LOK, undefined, odv)).status, 403);
   });
 
-  it("neveljavno telo dejanja: zavrnjeno, izvajalec ni klican", async () => {
+  it("zaslon, dejanje in seznam nalog brez gesla Line: 403, izvajalec ni klican (pregled Grok 19. 12.)", async () => {
     const { odv, klici } = lazno();
+    for (const [pot, metoda, telo] of [["computer/observe", "POST", {}], ["computer/action", "POST", { vrsta: "typeText", text: "x" }], ["tasks", "GET", undefined], ["tasks/n1", "GET", undefined]] as const) {
+      const r = await handleApiV1(zahteva(pot, { metoda, telo }), LOK, undefined, odv);
+      assert.equal(r.status, 403, pot);
+    }
+    assert.deepEqual(klici, []);
+  });
+
+  it("neveljavno telo dejanja: zavrnjeno, izvajalec ni klican", async () => {
+    const { odv, klici } = lazno({ imaGeslo: async () => true });
     for (const telo of [{ vrsta: "scroll", deltaY: "300" }, { vrsta: "rm" }, { vrsta: "typeText" }]) {
       const r = await handleApiV1(zahteva("computer/action", { metoda: "POST", telo }), LOK, undefined, odv);
       assert.equal((await r.json()).koda, "zavrnjeno", JSON.stringify(telo));

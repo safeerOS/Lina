@@ -89,6 +89,8 @@ export async function handleApiV1(request: Request, naslov: string | null | unde
       return ok ? json(200, { ok: true }) : napaka(404, "ni-najdeno");
     }
     if (metoda === "GET" && deli[0] === "tasks" && deli.length <= 2) {
+      // seznam nalog lahko vsebuje podatke klicateljev in vsebino dela: samo z geslom Line (kot spomin; pregled Grok 19. 12.)
+      if (!(await o.imaGeslo(root))) return napaka(403, "potrebno-geslo-line");
       const { naloge } = await o.stanjeNalog(zeton, root);
       if (deli.length === 1) return json(200, { naloge });
       const n = naloge.find((x) => x.id === deli[1]);
@@ -106,10 +108,12 @@ export async function handleApiV1(request: Request, naslov: string | null | unde
       return json(200, { id: deli[1], stanje: "preklicano" });
     }
     if (metoda === "POST" && (pot === "computer/observe" || pot === "computer/action")) {
+      // zaslon in dejanja samo z geslom Line: brez gesla ima vsak lokalni proces sejo lastnika
+      if (!(await o.imaGeslo(root))) return napaka(403, "potrebno-geslo-line");
       const t = await beriTelo(request);
       const dejanje: DejanjePogodbe = pot === "computer/observe" ? { vrsta: t.nacin === "posnetek" ? "captureScreen" : "inspectScreen" } : (t as unknown as DejanjePogodbe);
       const izid = await izvediPogodbo(root, dejanje, o.izvajalec);
-      return json(izid.koda === "caka_potrditev" ? 202 : 200, izid);
+      return json(izid.koda === "caka_potrditev" ? 202 : izid.koda === "zavrnjeno" ? 422 : 200, izid);
     }
     if (pot === "chat" || pot === "calls/transfer" || pot === "activity" || pot === "agents") {
       return napaka(501, "v-tej-razlicici-ni");
