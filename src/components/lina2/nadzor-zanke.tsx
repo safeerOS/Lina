@@ -96,6 +96,25 @@ export function NadzorZanke({ zVnosom = true, trak = false, onPokazi }: { zVnoso
     return () => window.removeEventListener("keydown", tipka);
   }, [tece, poslji]);
 
+  // vprasanje ob strani (OpenAgentd /btw): zanka tece naprej, smer se ne spremeni
+  const [odgovor, setOdgovor] = useState("");
+  // locen zaposlen: vprasanje (do 30 s) ne zaklene Dovoli / Zavrni (pregled ecc 19. 12.)
+  const [sprasujem, setSprasujem] = useState(false);
+  async function vprasajObStrani() {
+    const b = cilj.trim();
+    if (!b) return;
+    setNapaka("");
+    setSprasujem(true);
+    try {
+      const r = await zankaZaslonaUkazFn({ data: { ukaz: "ob_strani", besedilo: b } });
+      if (zivo.current) (setOdgovor(r.odgovor ?? ""), setCilj(""));
+    } catch {
+      if (zivo.current) setNapaka(t2("zankaNapaka"));
+    } finally {
+      if (zivo.current) setSprasujem(false);
+    }
+  }
+
   async function oddaj(e: FormEvent) {
     e.preventDefault();
     const b = cilj.trim();
@@ -172,8 +191,12 @@ export function NadzorZanke({ zVnosom = true, trak = false, onPokazi }: { zVnoso
             className="min-h-[44px] min-w-0 flex-1 rounded-full border border-[var(--color-rule)] bg-transparent px-3"
           />
           <button type="submit" className={GUMB} disabled={zaposlen || !cilj.trim()}>{t2(tece ? "zankaSpremeni" : "zankaZacni")}</button>
+          {tece ? (
+            <button type="button" className={GUMB} disabled={sprasujem || !cilj.trim()} onClick={() => void vprasajObStrani()}>{t2("zankaObStrani")}</button>
+          ) : null}
         </form>
       ) : null}
+      {zVnosom ? <p role="status" aria-live="polite" className="text-xs">{odgovor}</p> : null}
       {napaka ? <p role="alert" className="text-xs text-[var(--color-signal)]">{napaka}</p> : null}
     </section>
     </>

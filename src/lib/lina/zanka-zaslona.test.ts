@@ -117,6 +117,27 @@ describe("zanka na Lininem zaslonu", () => {
     assert.equal(p.klici.length, 4, "po neveljavnem odgovoru mora model konec potrditi znova");
   });
 
+  it("vprasanje ob strani (OpenAgentd /btw): odgovor iz stanja in poteka; cilj, korak in sporocila zanke ostanejo nespremenjeni", async () => {
+    let z!: ZankaZaslona;
+    let stransko = "";
+    const p = ponaredek([], {
+      model: async (sistem, besedilo) => {
+        if (sistem.includes("ob strani")) return `Odpiram dokument. ${besedilo.includes("(se nic)") ? "" : "potek viden"}`;
+        p.klici.push({ sistem, besedilo, argumentov: 2 });
+        if (p.klici.length === 2) stransko = await z.obStrani("Kaj  delas zdaj?", AbortSignal.timeout(2000));
+        return p.klici.length === 1 ? "[[korak: klik 1]]" : "[[korak: konec | ok]]";
+      },
+    });
+    z = new ZankaZaslona(p.odv);
+    z.ukaz("Odpri nov dokument", true);
+    await z.tek;
+    assert.match(stransko, /^Odpiram dokument\. potek viden$/);
+    assert.equal(z.stanje().cilj, "Odpri nov dokument");
+    assert.ok(p.klici.every((k) => !k.besedilo.includes("Kaj delas")), "vprasanje ne pride v sporocilo za korak");
+    assert.equal(p.klici.length, 3, "zanka je tekla naprej kot brez vprasanja");
+    assert.equal(await z.obStrani("   ", AbortSignal.timeout(500)), "");
+  });
+
   it("korak do cilja: drevo -> en korak -> izvedba -> znova drevo -> konec", async () => {
     const p = ponaredek(["[[korak: klik 1]]", "[[korak: vnesi 2 | Zapisnik]]", "[[korak: konec | Narejeno.]]"]);
     const z = new ZankaZaslona(p.odv);

@@ -158,6 +158,9 @@ const opisKoraka = (k: Korak, d: Drevo): string => {
   return k.vrsta === "cakam" ? `čakam nate: ${kratko(k.razlog, 120)}` : "konec";
 };
 
+/** Vprasanje ob strani: kratek odgovor iz stanja zanke, brez korakov. */
+export const NAVODILO_OB_STRANI = "Lastnik ti med delom na tvojem zaslonu zastavi vprasanje ob strani. Odgovori v najvec treh kratkih stavkih v jeziku vprasanja, samo iz podanega stanja in poteka. Ne predlagaj in ne pisi korakov ([[korak: ...]]). Ce iz stanja ne ves, to povej.";
+
 export const NAVODILO = [
   "Si Lina in upravljaš program na SVOJEM navideznem zaslonu (ne na lastnikovem). V vsakem odgovoru vrni NATANKO ENO vrstico:",
   "[[korak: klik <številka>]] - klikni element s to številko z zadnjega drevesa",
@@ -191,6 +194,8 @@ export class ZankaZaslona {
   private izid = "";
   private zadnje = "";
   private odprto: string[] = [];
+  /** potek tega dela (isti seznam kot v teci); bere ga samo vprasanje ob strani */
+  private potek: readonly string[] = [];
   private nadzor: AbortController | null = null;
   private cakanje: { vrste: readonly OdgovorZanki[]; razresi: (p: Prebujenje) => void } | null = null;
   /** Zadnji polozaj kazalca, ki ga je postavila Lina; drugacen = lastnik je premaknil misko. */
@@ -259,6 +264,18 @@ export class ZankaZaslona {
     return true;
   }
 
+  /**
+   * Vprasanje ob strani (zamisel OpenAgentd /btw, Apache-2.0, lthoangg/openagentd; brez kode): lastnik vprasa med delom, odgovor nastane
+   * iz stanja in poteka, zanka tece naprej; vprasanje ne spremeni cilja, koraka ali sporocila za naslednji korak.
+   */
+  async obStrani(vprasanje: string, signal: AbortSignal): Promise<string> {
+    const q = kratko(vprasanje, 400);
+    if (!q) return "";
+    const stanje = `Cilj: ${kratko(this.cilj, 300) || "(ni)"}\nFaza: ${this.faza}, korak ${this.korak} od ${this.najvec}\nZdaj: ${kratko(this.opis, 200)}\nOdprto: ${this.odprto.join(", ") || "(nic)"}\nPotek:\n${this.potek.slice(-15).join("\n") || "(se nic)"}`;
+    const o = await this.odv.model(NAVODILO_OB_STRANI, `${stanje}\n\nVprasanje lastnika: ${q}`, signal).catch(() => null);
+    return kratko(o ?? "", 600) || "Odgovora ni.";
+  }
+
   private zbudi(p: Prebujenje): void {
     const c = this.cakanje;
     this.cakanje = null;
@@ -297,6 +314,7 @@ export class ZankaZaslona {
     const najvecMs = this.odv.najvecMs ?? NAJVEC_MS;
     const zacetek = zdaj();
     const dnevnik: string[] = [];
+    this.potek = dnevnik;
     let zadnjiIzid = "začetek";
     let napake = 0;
     let vprasano = false;
@@ -681,7 +699,7 @@ export async function stanjeZankeLastnik(token: string | null, dir?: string): Pr
  * Ukaz lastnika: »cilj« (koncan vneseni ali izgovorjeni stavek; delni prepis = koncan false se prezre), »ustavi«, odgovori na vprasanje
  * (»dovoli«, »zavrni«, »nadaljuj«, »naredil_sem«) in »zapri_zaslon« (po koncu: ustavi Linin zaslon).
  */
-export async function ukazZankeLastnik(vhod: { ukaz?: unknown; besedilo?: unknown; koncan?: unknown; zeton?: unknown }, token: string | null, dir?: string): Promise<StanjeZankeLastnik & { odziv?: string }> {
+export async function ukazZankeLastnik(vhod: { ukaz?: unknown; besedilo?: unknown; koncan?: unknown; zeton?: unknown }, token: string | null, dir?: string): Promise<StanjeZankeLastnik & { odziv?: string; odgovor?: string }> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   const u = vhod?.ukaz;
@@ -689,6 +707,12 @@ export async function ukazZankeLastnik(vhod: { ukaz?: unknown; besedilo?: unknow
     if (typeof vhod.besedilo !== "string") throw new Error("Neveljaven ukaz.");
     const odziv = zankaZa(root).ukaz(vhod.besedilo, vhod.koncan === true);
     return { ...zStanjem(root), odziv };
+  }
+  if (u === "ob_strani") {
+    if (typeof vhod.besedilo !== "string") throw new Error("Neveljaven ukaz.");
+    const z = zanke.get(root);
+    const odgovor = z ? await z.obStrani(vhod.besedilo, AbortSignal.timeout(30_000)) : "";
+    return { ...zStanjem(root), odgovor };
   }
   if (u === "ustavi") zanke.get(root)?.ustavi();
   else if (u === "dovoli" || u === "zavrni" || u === "nadaljuj" || u === "naredil_sem") zanke.get(root)?.odgovor(u, typeof vhod.zeton === "string" ? vhod.zeton : "");
