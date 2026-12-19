@@ -46,11 +46,13 @@ const XED = '0x200003 "zapiski.txt": ("xed" "Xed")  600x400+100+100  +100+100';
 const POMOZNO = '0x200001 "Xed": ()  10x10+10+10  +10+10';
 
 /** Lazen zaslon: eno okno pod Lino (xid 200). linin: ali je Linin navidezni zaslon vklopljen. */
-function lazno(o: { linin?: boolean; zaklenjen?: boolean; okno?: { xid: string; razred: string; naslov: string; pid: number }; x?: string; png?: Buffer; element?: string } = {}) {
+function lazno(o: { linin?: boolean; zaklenjen?: boolean; okno?: { xid: string; razred: string; naslov: string; pid: number }; x?: string; png?: Buffer; element?: string; varnost?: unknown; xPo?: string } = {}) {
   const st = { okno: o.okno ?? { xid: "200", razred: "Xed", naslov: "zapiski.txt", pid: 20 }, zaklenjen: o.zaklenjen === true, ip: ["93.184.216.34"] };
   const ucinki: string[] = [];
   const okolja: Array<string | undefined> = [];
   const vprasanja: string[] = [];
+  let drevesa = 0;
+  const varnosti: Array<{ arg: Record<string, unknown>; display: string | undefined }> = [];
   const ok = (s: string | Buffer) => ({ stdout: Buffer.from(s as string), stderr: Buffer.alloc(0) });
   const odv: OdvMcp = {
     izvedi: async (program, args, m) => {
@@ -60,7 +62,8 @@ function lazno(o: { linin?: boolean; zaklenjen?: boolean; okno?: { xid: string; 
       if (ime === "xwininfo") {
         if (args[0] !== "-root") return ok("  Absolute upper-left X:  100\n  Absolute upper-left Y:  100\n  Width: 600\n  Height: 400\n");
         okolja.push(m?.env?.DISPLAY);
-        return ok(o.x ?? drevoX(XED, POMOZNO));
+        // xPo: seznam oken ob vsakem branju po prvem (okno se med posnetkom in varovalom zamenja)
+        return ok(drevesa++ > 0 && o.xPo !== undefined ? o.xPo : (o.x ?? drevoX(XED, POMOZNO)));
       }
       if (ime === "import") { okolja.push(m?.env?.DISPLAY); ucinki.push("posnetek"); return ok(o.png ?? PNG); }
       if (ime === "python3") {
@@ -68,6 +71,8 @@ function lazno(o: { linin?: boolean; zaklenjen?: boolean; okno?: { xid: string; 
         if (ukaz === "okno") return ok(JSON.stringify({ ok: true, bus: ":1.42", okno: "12" }));
         if (ukaz === "drevo") { ucinki.push("drevo"); return ok(JSON.stringify({ ok: true, vozlisca: [{ id: "7", vloga: "push button", ime: o.element ?? "Shrani", obseg: [310, 194, 180, 64], dejanja: ["press"] }] })); }
         if (ukaz === "dejanje") { ucinki.push("dejanje"); return ok(JSON.stringify({ ok: true })); }
+        // 0.2.51 varovalo slike: privzeto cisto drevo (slika sme ven)
+        if (ukaz === "varnost") { varnosti.push({ arg: JSON.parse(args[3]!), display: m?.env?.DISPLAY }); return ok(JSON.stringify(o.varnost ?? { ok: true, geslo: false, zasebno: false, prekinjeno: null, vozlisca: [] })); }
         return ok(JSON.stringify({ ok: true, pid: 777 }));
       }
       const u = args[0]!;
@@ -90,7 +95,7 @@ function lazno(o: { linin?: boolean; zaklenjen?: boolean; okno?: { xid: string; 
     sporociLastniku: async (_r, b) => { vprasanja.push(b); },
     zadnjeLinino: async () => (vprasanja.length ? { besedilo: vprasanja.at(-1)!, cas: new Date().toISOString() } : undefined),
   };
-  return { odv, ucinki, vprasanja, okolja, st };
+  return { odv, ucinki, vprasanja, okolja, st, varnosti };
 }
 
 const klic = (ime: string, a?: unknown): KlicMcp => {
@@ -238,6 +243,33 @@ describe("Lina MCP: branje Lininega zaslona", () => {
     const l = lazno();
     for (const ime of ["posnetek_zaslona", "seznam_oken"]) assert.equal((await poklici(r, l, ime)).koda, "zavrnjeno", ime);
     assert.deepEqual(l.ucinki, []);
+  });
+
+  it("0.2.51: polje gesla v oknu Lininega zaslona: slike ni, gre drevo brez gesla in vrstica »Tega okna ne gledam«", async () => {
+    const r = await koren();
+    const drevo = [{ id: "2", vloga: "push button", globina: 1, ime: "Prijava" }, { id: "3", vloga: "geslo", globina: 1, ime: "Geslo", besedilo: "skrivnost123" }];
+    const l = lazno({ varnost: { ok: true, geslo: true, zasebno: false, prekinjeno: null, vozlisca: drevo } });
+    const p = await poklici(r, l, "posnetek_zaslona");
+    assert.equal(p.slika, undefined, "slika ne sme k odjemalcu");
+    assert.equal(p.koda, "ok", p.besedilo);
+    assert.match(p.besedilo, /Tega okna ne gledam/);
+    assert.match(p.besedilo, /\[push button\] "Prijava"/);
+    assert.doesNotMatch(p.besedilo, /skrivnost123/);
+    assert.deepEqual(l.varnosti.map((v) => [v.arg.okna, v.display]), [[[{ pid: 20, naslov: "zapiski.txt", razred: "Xed" }], ":177"]]);
+    // drevesa ni (aplikacija brez dostopnosti): tudi slike ni
+    const n = await poklici(r, lazno({ varnost: { ok: false, koda: "brez_drevesa" } }), "posnetek_zaslona");
+    assert.equal(n.slika, undefined);
+  });
+
+  it("0.2.51 pregled D: okna se med posnetkom in varovalom zamenjajo (nov naslov ali novo okno) = brez slike", async () => {
+    const r = await koren();
+    for (const xPo of [drevoX('0x200003 "Prijava": ("xed" "Xed")  600x400+100+100  +100+100', POMOZNO), drevoX(XED, '0x300003 "drugo": ("xed" "Xed")  60x40+1+1  +1+1', POMOZNO)]) {
+      const p = await poklici(r, lazno({ xPo }), "posnetek_zaslona");
+      assert.equal(p.slika, undefined, xPo);
+      assert.equal(p.koda, "zavrnjeno");
+    }
+    // kontrola: enak seznam = slika gre
+    assert.ok((await poklici(r, lazno({ xPo: drevoX(XED, POMOZNO) }), "posnetek_zaslona")).slika);
   });
 
   it("prevelik posnetek se ne poslje", async () => {

@@ -205,6 +205,41 @@ describe("stevilke, klikni N, pokazi na (OpenSky)", () => {
     assert.ok(!z.xd().some((a) => a.startsWith("mousemove")));
   });
 
+  it("0.2.51 pokazi na: okvir iz meja AT-SPI kontrolnika in oznaka »Klikni: ime« za 10 s; brez klika in brez dejanja", async () => {
+    const r = await koren();
+    const l = lazno();
+    const p = await izvediLokalniUkaz(r, { vrsta: "pokazi", ime: "gumb shrani" }, l.odv);
+    assert.equal(p.ok, true, JSON.stringify(p));
+    const o = l.pomocnik.find((x) => x.ukaz === "oznake");
+    assert.ok(o, "okvir na zaslonu prek pomocnika oznake");
+    assert.deepEqual(o.arg.okvir, { x: 310, y: 194, w: 180, h: 64 }, "okvir = meje kontrolnika iz drevesa");
+    assert.equal(o.arg.sekund, 10);
+    assert.deepEqual(o.arg.oznake, [{ x: 310, y: 160, besedilo: "Klikni: Shrani" }], "oznaka nad okvirjem");
+    assert.ok(!l.xd().some((a) => /^click\b/.test(a)), l.xd().join(" | "));
+    assert.ok(!l.pomocnik.some((x) => x.ukaz === "dejanje"));
+    assert.match(p.ok ? p.rezultat : "", /Esc/);
+  });
+
+  it("0.2.51 pokazi na: okvir se obreze na vezano okno; oznaka pod okvirjem, ce nad njim ni prostora", async () => {
+    const r = await koren();
+    const l = lazno({ drevo: [{ id: "7", vloga: "push button", globina: 1, ime: "Meni", obseg: [90, 105, 60, 30], dejanja: ["press"] }] });
+    const p = await izvediLokalniUkaz(r, { vrsta: "pokazi", ime: "meni" }, l.odv);
+    assert.equal(p.ok, true, JSON.stringify(p));
+    const o = l.pomocnik.find((x) => x.ukaz === "oznake")!;
+    assert.deepEqual(o.arg.okvir, { x: 100, y: 105, w: 50, h: 30 });
+    assert.deepEqual(o.arg.oznake, [{ x: 100, y: 145, besedilo: "Klikni: Meni" }]);
+  });
+
+  it("0.2.51 pokazi na: brez prikaza okvirja (ni GTK) kazalec vseeno pokaze, odgovor pove zakaj okvirja ni", async () => {
+    const r = await koren();
+    const l = lazno();
+    const izvedi = l.odv.izvedi!;
+    l.odv.izvedi = async (p, a, m) => (a[2] === "oznake" ? { stdout: Buffer.from(JSON.stringify({ ok: false, koda: "ni_gtk", napaka: "GTK" })), stderr: Buffer.alloc(0) } : izvedi(p, a, m));
+    const p = await izvediLokalniUkaz(r, { vrsta: "pokazi", ime: "shrani" }, l.odv);
+    assert.equal(p.ok, true, JSON.stringify(p));
+    assert.match(p.ok ? p.rezultat : "", /Okvirja na zaslonu ni/);
+  });
+
   it("zasebno okno pod Lino: brez drevesa in brez vezave", async () => {
     const r = await koren();
     const l = lazno({ okna: [LINA, POSTA], sklad: ["0x12c", "0x64"] });

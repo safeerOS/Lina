@@ -80,8 +80,11 @@ function lazno(n: Naprava, o: { okno?: string | null; oknoPo?: string; brezXdoto
     if (program === "/lazno/xdotool") {
       if (o.okno === null) throw new Error("ni okna");
       if (args[0] === "getactivewindow") return out("12345\n");
+      if (args[0] === "getwindowpid") return out("4321\n");
       return out(args[0] === "getwindowclassname" ? oknoZdaj() : "okno");
     }
+    // 0.2.51 varovalo slike: pomocnik AT-SPI (ukaz varnost) vrne cisto drevo - slika sme k modelu
+    if (program === "/lazno/python3") return out(JSON.stringify({ ok: true, geslo: false, zasebno: false, prekinjeno: null, vozlisca: [] }));
     if (program === "/lazno/powershell.exe") {
       const ukaz = args[args.length - 1]!;
       if (/CopyFromScreen/.test(ukaz)) {
@@ -124,9 +127,10 @@ function lazno(n: Naprava, o: { okno?: string | null; oknoPo?: string; brezXdoto
   };
   const odv: OdvisnostiZaslona = {
     izvedi,
-    najdi: (ime) => (o.windows ? (ime === "powershell.exe" ? "/lazno/powershell.exe" : null) : ime === "import" || ime === "grim" ? "/lazno/import" : ime === "xdotool" && !o.brezXdotool ? "/lazno/xdotool" : null),
+    najdi: (ime) => (o.windows ? (ime === "powershell.exe" ? "/lazno/powershell.exe" : null) : ime === "import" || ime === "grim" ? "/lazno/import" : ime === "xdotool" && !o.brezXdotool ? "/lazno/xdotool" : ime === "python3" ? "/lazno/python3" : null),
     okolje: o.okolje ?? { DISPLAY: ":0", PATH: "/lazno" },
     windows: o.windows ?? false,
+    skriptaAtspi: "/lazno/lina-atspi.py",
     opisi: async (png) => (opisi.push(png), "Na zaslonu je okno terminala."),
     pocakaj: async () => undefined,
     zdaj: () => 1_700_000_000_000 + klici.length,

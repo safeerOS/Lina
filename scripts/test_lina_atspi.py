@@ -1,0 +1,241 @@
+"""Lina 0.2.51 (Skydive 3 in 5): ciste funkcije pomocnika lina-atspi.py - okvir »pokaži« in pregled gesel pred sliko.
+Brez AT-SPI, brez GTK in brez zaslona (lazna vozlisca). Zagon: python3 -m unittest -v scripts/test_lina_atspi.py
+"""
+from __future__ import annotations
+
+import contextlib
+import importlib.util
+import io
+import json
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+SKRIPTA = Path(__file__).resolve().parent / "lina-atspi.py"
+_spec = importlib.util.spec_from_file_location("lina_atspi", SKRIPTA)
+la = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(la)
+
+
+class _Vloga:
+    PASSWORD_TEXT = 1
+
+
+class _Stanje:
+    EDITABLE = "urejljivo"
+
+
+class _Atspi:
+    Role = _Vloga
+    StateType = _Stanje
+
+
+class _Mnozica:
+    def __init__(self, s):
+        self._s = s
+
+    def contains(self, x):
+        return x in self._s
+
+
+class _Vozl:
+    def __init__(self, vloga=0, ime="", atributi=None, stars=None, vnos=False, vloga_ime="label"):
+        self._v, self._i, self._a, self._s, self._vnos, self._vi = vloga, ime, atributi or {}, stars, vnos, vloga_ime
+
+    def get_role(self):
+        return self._v
+
+    def get_role_name(self):
+        return self._vi
+
+    def get_state_set(self):
+        return _Mnozica({"urejljivo"} if self._vnos else set())
+
+    def get_attributes(self):
+        return self._a
+
+    def get_name(self):
+        return self._i
+
+    def get_description(self):
+        return ""
+
+    def get_parent(self):
+        return self._s
+
+
+def izhod(fn, *a):
+    """JSON, ki ga ukaz pomocnika izpise pred sys.exit."""
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf), contextlib.suppress(SystemExit):
+        fn(*a)
+    return json.loads(buf.getvalue().strip().splitlines()[-1])
+
+
+class Okvir(unittest.TestCase):
+    def test_trakovi_so_zunaj_kontrolnika_in_ga_ne_prekrijejo(self):
+        t = la.trakovi_okvirja({"x": 310, "y": 194, "w": 180, "h": 64}, 7)
+        self.assertEqual(len(t), 4)
+        for x, y, w, h in t:
+            self.assertTrue(x + w <= 310 or x >= 490 or y + h <= 194 or y >= 258, (x, y, w, h))
+        self.assertEqual((min(x for x, *_ in t), min(y for _, y, *_ in t)), (303, 187))
+        self.assertEqual((max(x + w for x, _, w, _ in t), max(y + h for _, y, _, h in t)), (497, 265))
+
+    def test_trakovi_ob_robu_zaslona_ne_gredo_v_negativno(self):
+        for x, y, w, h in la.trakovi_okvirja({"x": 0, "y": 2, "w": 50, "h": 20}, 7):
+            self.assertTrue(x >= 0 and y >= 0 and w >= 1 and h >= 1)
+
+    def test_v_okvirju(self):
+        o = {"x": 10, "y": 10, "w": 20, "h": 20}
+        self.assertTrue(la.v_okvirju(15, 15, o) and la.v_okvirju(10, 29, o))
+        self.assertFalse(la.v_okvirju(30, 15, o) or la.v_okvirju(15, 9, o))
+
+    def test_veljaven_okvir(self):
+        self.assertTrue(la.veljaven_okvir({"x": 1, "y": 2, "w": 3, "h": 4}))
+        for slab in (None, {"x": 1, "y": 2, "w": 0, "h": 4}, {"x": -1, "y": 2, "w": 3, "h": 4}, {"x": 1, "y": 2, "w": 3},
+                     {"x": 1.5, "y": 2, "w": 3, "h": 4}, {"x": True, "y": 2, "w": 3, "h": 4}, {"x": 1, "y": 2, "w": 40000, "h": 4}):
+            self.assertFalse(la.veljaven_okvir(slab), slab)
+
+    def test_oznake_zavrne_neveljaven_okvir(self):
+        arg = {"oznake": [{"x": 1, "y": 1, "besedilo": "a"}], "sekund": 5, "okvir": {"x": 1, "y": 1, "w": 0, "h": 1}}
+        r = subprocess.run([sys.executable, "-I", str(SKRIPTA), "oznake", json.dumps(arg)], capture_output=True, text=True,
+                           env={"PATH": "/usr/bin"}, timeout=30)
+        j = json.loads(r.stdout.strip().splitlines()[-1])
+        self.assertEqual((j["ok"], j["koda"]), (False, "argumenti"))
+
+
+class Geslo(unittest.TestCase):
+    def test_vloga_atribut_ali_vnosno_polje_z_imenom(self):
+        A = _Atspi()
+        self.assertFalse(la.ima_geslo(A, [_Vozl(ime="Shrani"), _Vozl(ime="Ime", vnos=True)]))
+        self.assertTrue(la.ima_geslo(A, [_Vozl(ime="Shrani"), _Vozl(vloga=1)]))
+        self.assertTrue(la.ima_geslo(A, [_Vozl(atributi={"input-type": "password"})]))
+        self.assertTrue(la.ima_geslo(A, [_Vozl(ime="Geslo", vnos=True)]))
+        self.assertTrue(la.ima_geslo(A, [_Vozl(ime="PIN", vloga_ime="entry")]))
+
+    def test_napis_meni_ali_zavihek_z_besedo_geslo_ni_polje(self):
+        A = _Atspi()
+        self.assertFalse(la.ima_geslo(A, [_Vozl(ime="Gesla", vloga_ime="menu item"), _Vozl(ime="tokens.css", vloga_ime="page tab"),
+                                          _Vozl(ime="Pozabljeno geslo?", vloga_ime="link")]))
+
+    def test_casovna_meja_je_neznano(self):
+        self.assertIsNone(la.ima_geslo(_Atspi(), [_Vozl(ime="a")], rok=0))
+
+
+class Varnost(unittest.TestCase):
+    def test_brez_oken_je_napaka_argumentov(self):
+        j = izhod(la.ukaz_varnost, _Atspi(), {"okna": [], "zasebno": "x"})
+        self.assertEqual((j["ok"], j["koda"]), (False, "argumenti"))
+
+    def test_okno_brez_drevesa_je_napaka(self):
+        with mock.patch.object(la, "najdi_aplikacijo", lambda A, pid, bus=None: []):
+            j = izhod(la.ukaz_varnost, _Atspi(), {"okna": [{"pid": 5, "naslov": "x"}], "zasebno": "posta"})
+        self.assertEqual((j["ok"], j["koda"]), (False, "brez_drevesa"))
+
+    def test_zasebno_okno_scita_in_geslo(self):
+        app, okno = _Vozl(ime="safeer-os"), _Vozl(ime="Safeer Ščit")
+        gumb, geslo = _Vozl(ime="Prijava"), _Vozl(vloga=1, ime="")
+        opis = lambda A, o, g: {"ime": o.get_name(), "vloga": "geslo" if o._v == 1 else "x"}  # noqa: E731
+        with mock.patch.object(la, "najdi_aplikacijo", lambda A, pid, bus=None: [app]), \
+                mock.patch.object(la, "okna_aplikacije", lambda A, a: [okno]), \
+                mock.patch.object(la, "obhod", lambda A, o, rok, n, strogo=False: ([(okno, 0), (gumb, 1), (geslo, 1)], None)), \
+                mock.patch.object(la, "opis_vozlisca", opis):
+            j = izhod(la.ukaz_varnost, _Atspi(), {"okna": [{"pid": 5, "naslov": "Safeer Ščit"}], "zasebno": r"posta|safeer.?[sš][cč]it"})
+            self.assertEqual((j["ok"], j["zasebno"], j["vozlisca"]), (True, True, []))
+            j = izhod(la.ukaz_varnost, _Atspi(), {"okna": [{"pid": 5, "naslov": "Safeer Ščit"}], "zasebno": "posta"})
+            self.assertEqual((j["ok"], j["geslo"], j["zasebno"], len(j["vozlisca"])), (True, True, False, 3))
+        # brez gesla: drevo se ne opise (Lina poslje sliko, drevesa ne rabi)
+        with mock.patch.object(la, "najdi_aplikacijo", lambda A, pid, bus=None: [app]), \
+                mock.patch.object(la, "okna_aplikacije", lambda A, a: [okno]), \
+                mock.patch.object(la, "obhod", lambda A, o, rok, n, strogo=False: ([(okno, 0), (gumb, 1)], None)):
+            j = izhod(la.ukaz_varnost, _Atspi(), {"okna": [{"pid": 5, "naslov": "Safeer Ščit"}], "zasebno": "posta"})
+        self.assertEqual((j["ok"], j["geslo"], j["prekinjeno"], j["vozlisca"]), (True, False, None, []))
+
+
+
+class _Drevo:
+    """Vozlisce z otroki na istem vodilu; napaka=True: branje otrok pade."""
+    def __init__(self, otroci=(), napaka=False, n=None, vloga_ime="filler"):
+        self._o, self._n, self._st = list(otroci), napaka, n
+        self._vi = vloga_ime
+        self.app = type("A", (), {"bus_name": ":1.5"})()
+
+    def get_child_count(self):
+        if self._n:
+            raise RuntimeError("dbus")
+        return self._st if self._st is not None else len(self._o)
+
+    def get_child_at_index(self, i):
+        return self._o[i] if i < len(self._o) else _Drevo()
+
+    def get_role_name(self):
+        return self._vi
+
+    def get_role(self):
+        return 0
+
+    def get_attributes(self):
+        return {}
+
+    def get_name(self):
+        return ""
+
+    def get_description(self):
+        return ""
+
+    def get_parent(self):
+        return None
+
+    def get_state_set(self):
+        return _Mnozica(set())
+
+
+class PregledPopravki(unittest.TestCase):
+    def test_A_strog_obhod_napaka_branja_otrok_je_prekinjeno(self):
+        koren = _Drevo([_Drevo(napaka=True)])
+        _, prek = la.obhod(_Atspi(), koren, 1e18, 100, strogo=True)
+        self.assertEqual(prek, "napaka")
+        _, prek = la.obhod(_Atspi(), koren, 1e18, 100)
+        self.assertIsNone(prek, "obicajni obhod (drevo, najdi) ostane kot doslej")
+
+    def test_A_strog_obhod_odrez_otrok_je_meja(self):
+        _, prek = la.obhod(_Atspi(), _Drevo([_Drevo()], n=5000), 1e18, 100000, strogo=True)
+        self.assertEqual(prek, "meja")
+
+    def test_B_brskalnik_brez_vsebine_je_neznano(self):
+        okvir = _Drevo(vloga_ime="frame")
+        app, okno = _Vozl(ime="Firefox"), _Vozl(ime="Prijava")
+        with mock.patch.object(la, "najdi_aplikacijo", lambda A, pid, bus=None: [app]), \
+                mock.patch.object(la, "okna_aplikacije", lambda A, a: [okno]), \
+                mock.patch.object(la, "obhod", lambda A, o, rok, n, strogo=False: ([(okvir, 0)], None)):
+            j = izhod(la.ukaz_varnost, _Atspi(), {"okna": [{"pid": 5, "naslov": "Prijava"}], "zasebno": "posta"})
+            self.assertEqual((j["ok"], j["geslo"], j["prekinjeno"]), (True, False, "brez_vsebine"))
+            # razred okna iz X11 (ime aplikacije v AT-SPI je lahko drugacno)
+            app._i = "x"
+            j = izhod(la.ukaz_varnost, _Atspi(), {"okna": [{"pid": 5, "naslov": "Prijava", "razred": "Google-chrome"}], "zasebno": "posta"})
+            self.assertEqual(j["prekinjeno"], "brez_vsebine")
+            j = izhod(la.ukaz_varnost, _Atspi(), {"okna": [{"pid": 5, "naslov": "Prijava", "razred": "Gedit"}], "zasebno": "posta"})
+            self.assertIsNone(j["prekinjeno"], "kontrola: urejevalnik brez dokumenta je cist")
+        with mock.patch.object(la, "najdi_aplikacijo", lambda A, pid, bus=None: [app]), \
+                mock.patch.object(la, "okna_aplikacije", lambda A, a: [okno]), \
+                mock.patch.object(la, "obhod", lambda A, o, rok, n, strogo=False: ([(okvir, 0), (_Drevo(vloga_ime="document web"), 1)], None)):
+            app._i = "Firefox"
+            j = izhod(la.ukaz_varnost, _Atspi(), {"okna": [{"pid": 5, "naslov": "Prijava"}], "zasebno": "posta"})
+            self.assertIsNone(j["prekinjeno"], "brskalnik z vsebino strani je cist")
+
+    def test_C_neberljivi_atributi_so_geslo(self):
+        class Neberljivo(_Vozl):
+            def get_attributes(self):
+                raise RuntimeError("dbus")
+        self.assertTrue(la.ima_geslo(_Atspi(), [Neberljivo(ime="x")]))
+
+    def test_F_okvir_brez_cairo_je_zavrnjen(self):
+        arg = {"oznake": [{"x": 1, "y": 1, "besedilo": "Klikni: x"}], "sekund": 5, "okvir": {"x": 1, "y": 20, "w": 5, "h": 5}}
+        with mock.patch.dict(sys.modules, {"cairo": None}):
+            j = izhod(la.ukaz_oznake, arg)
+        self.assertEqual((j["ok"], j["koda"]), (False, "ni_cairo"))
+
+if __name__ == "__main__":
+    unittest.main()

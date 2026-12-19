@@ -19,7 +19,7 @@ export type LokalniUkaz =
   | { vrsta: "stevilke" }
   /** »klikni N« po seznamu stevilk: vedno z lastnikovim »da«. */
   | { vrsta: "klikni_st"; st: number }
-  /** OpenSky »point to«: kazalec na element (brez klika). */
+  /** OpenSky »point to« in »kje je gumb X«: kazalec in okvir okoli elementa (brez klika). */
   | { vrsta: "pokazi"; ime: string }
   /** OpenSky »hide numbers«: skrije oznake na zaslonu in porabi seznam. */
   | { vrsta: "skrij_stevilke" }
@@ -201,6 +201,10 @@ export function razberiLokalniUkaz(vnos: string): LokalniUkaz | null {
   }
   const pokazi = /^(?:pokazi na|point to|point at) (?:the )?(.{1,80})$/.exec(t);
   if (pokazi) return { vrsta: "pokazi", ime: pokazi[1]!.trim() };
+  // 0.2.51 »kje je gumb X« / »where is the X button«: samo z besedo vloge (»kje je Ljubljana« je vprasanje za model);
+  // brez »meni«, ker je tudi zaimek (»kje je meni najbližja lekarna«); neuspel lokalni ukaz NE gre modelu (asistent-pogovor)
+  const kje = /^(?:pokazi,? )?(?:kje je|kje so|where is|where's) (?:the )?((?:gumb|povezava|polje|zavihek|button|link|field|menu|tab) .{1,70}|(?!the ).{1,70} (?:gumb|button|link|field|menu|tab))$/.exec(t);
+  if (kje) return { vrsta: "pokazi", ime: kje[1]!.trim() };
   if (/^(?:klikni|klik|click)$/.test(t)) return { vrsta: "klik", gumb: 1, krat: 1 };
   if (/^(?:dvoklik|dvojni klik|dvakrat klikni|double[ -]click)$/.test(t)) return { vrsta: "klik", gumb: 1, krat: 2 };
   if (/^(?:desni klik|klikni desno|right[ -]click)$/.test(t)) return { vrsta: "klik", gumb: 3, krat: 1 };
