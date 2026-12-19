@@ -8,6 +8,7 @@ import { cakaLastnika, stanjeIzFazeOrkestratorja, urediOpravila, type OpraviloNa
 import { deliRutine, odprtiDeli } from "@/lib/lina/openbot/routine-planner.ts";
 import { oblikujPredogledDejanja, ponujaTrajnoDovoljenje } from "@/lib/lina/openbot/standing-rules.ts";
 import { datumInUra } from "@/lib/lina/ui-videz.ts";
+import { stopnjeDovoljenj } from "@/lib/lina/stopnje-dovoljenj.ts";
 import { Ikona } from "./domov.tsx";
 import { LininZaslon } from "./linin-zaslon.tsx";
 import { sl2, t2, type Beseda2 } from "./besedila.ts";
@@ -165,6 +166,19 @@ export function OrkestratorKartica({
             <input type="checkbox" className="mt-0.5" checked={st.brezOmejitve === true} disabled={zaposlen} onChange={(e) => void ukaz({ vrsta: "brez-omejitve", vklop: e.target.checked })} />
             <span><span className="font-medium">{t2("brezOmejitveNaslov")}</span><span className="block text-xs text-[var(--color-moss)]">{t2("brezOmejitveOpis")}</span></span>
           </label>
+        ) : null}
+        {sStikali ? (
+          <section className="text-sm">
+            <h3 className="text-sm font-medium">{t2("dovNaslov")}</h3>
+            <ul className="mt-1 flex flex-col gap-0.5">
+              {stopnjeDovoljenj({ turbo: st.turbo }).map((d) => (
+                <li key={d.kljuc} className="flex justify-between gap-3">
+                  <span>{t2(d.kljuc === "samodejno" ? "dovSamodejno" : d.kljuc === "omejeno" ? "dovOmejeno" : "dovPotrditev")}</span>
+                  <span className={d.stanje === "potrditev" ? "shrink-0 text-right font-medium" : "shrink-0 text-right text-[var(--color-moss)]"}><span className="sr-only">: </span>{t2(d.stanje === "samodejno" ? "dovStanjeSamodejno" : d.stanje === "turbo" ? "dovStanjeTurbo" : "dovStanjePotrditev")}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
         ) : null}
       </div>
     );
