@@ -280,6 +280,19 @@ export class ZankaZaslona {
   async obStrani(vprasanje: string, signal: AbortSignal): Promise<IzidObStrani> {
     const q = kratko(vprasanje, 400);
     if (!q) return {};
+    // hkrati samo eno vprasanje ob strani (vec oken vmesnika ne podvoji klicev modela)
+    if (this.obStraniTece) return { napaka: "napaka" };
+    this.obStraniTece = true;
+    try {
+      return await this.obStraniEnkrat(q, signal);
+    } finally {
+      this.obStraniTece = false;
+    }
+  }
+
+  private obStraniTece = false;
+
+  private async obStraniEnkrat(q: string, signal: AbortSignal): Promise<IzidObStrani> {
     // kratko odstrani <<< >>> in [[ ]]: ime elementa ne more zapreti ovoja (isto kot sporocilo zanke)
     const potek = this.potek.slice(-15).map((v) => kratko(v, 300)).join("\n") || "(se nic)";
     const stanje = [

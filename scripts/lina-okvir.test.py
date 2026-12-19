@@ -22,3 +22,7 @@ V = P.read_text()
 for nujno in ("o.set_focus_on_map(False)", "o.set_keep_above(True)", "input_shape_combine_region(cairo.Region(), 0, 0)"):
     assert nujno in V, nujno
 print("ok fokus")
+
+# celoten pregled 0.2.55, najdba 1: brez python3-gi-cairo prepustnost ne sme pasti z izpisom napake (koda 3, zanka dela naprej)
+assert "try:\n            o.get_window().input_shape_combine_region" in V, "input_shape ni v try"
+print("ok cairo")

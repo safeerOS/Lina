@@ -47,7 +47,10 @@ def main(argv: list[str]) -> int:
         o.set_default_size(ow, oh)
         o.move(ox, oy)
         o.show_all()
-        o.get_window().input_shape_combine_region(cairo.Region(), 0, 0)
+        try:
+            o.get_window().input_shape_combine_region(cairo.Region(), 0, 0)
+        except Exception:  # noqa: BLE001 - brez python3-gi-cairo okno ne bi bilo prepustno za klik: raje brez okvirja
+            return 3
     while Gtk.events_pending():
         Gtk.main_iteration()
     print("ok", flush=True)  # zanka zacne zakasnitev pred klikom sele zdaj

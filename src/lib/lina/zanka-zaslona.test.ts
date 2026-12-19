@@ -860,3 +860,12 @@ it("pregled 0.2.54 #3: med cakanjem na potrditev nova smer ne prekine cakanja (s
   assert.equal(z.ukaz("drug cilj", true), "prezrto");
   assert.equal((z as unknown as { generacija: number }).generacija, gen);
 });
+
+it("celoten pregled 0.2.55 #4: hkrati samo eno vprasanje ob strani (strošek modela)", async () => {
+  let spusti: (v: string) => void = () => {};
+  const z = new ZankaZaslona({ model: () => new Promise<string>((r) => { spusti = r; }) } as never);
+  const prvo = z.obStrani("kaj delaš?", new AbortController().signal);
+  assert.deepEqual(await z.obStrani("in zdaj?", new AbortController().signal), { napaka: "napaka" });
+  spusti("Klikam.");
+  assert.ok((await prvo).odgovor);
+});

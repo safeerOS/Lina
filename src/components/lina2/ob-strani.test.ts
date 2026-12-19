@@ -40,3 +40,8 @@ test("pregled 867517b9 #4, #5: koda napake v jeziku vmesnika (role=alert), vnos 
   assert.match(n, /const sprasujemRef = useRef\(false\);/);
   assert.match(n, /if \(!b \|\| sprasujemRef\.current\) return;\s*sprasujemRef\.current = true;[\s\S]*?await zankaZaslonaUkazFn[\s\S]*?finally \{\s*sprasujemRef\.current = false;/);
 });
+
+test("celoten pregled 0.2.55 #2: star odgovor ob strani se pobriše ob novem cilju ali koncu dela", async () => {
+  const u = await readFile(new URL("./nadzor-zanke.tsx", import.meta.url), "utf8");
+  assert.match(u, /useEffect\(\(\) => setOdgovor\(""\), \[st\?\.cilj, tece\]\)/);
+});

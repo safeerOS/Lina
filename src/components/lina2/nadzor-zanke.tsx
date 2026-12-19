@@ -104,6 +104,8 @@ export function NadzorZanke({ zVnosom = true, trak = false, onPokazi }: { zVnoso
   // vprasanje ob strani (OpenAgentd /btw): svoj vnos, zanka tece naprej, smer se ne spremeni
   const [vprasanje, setVprasanje] = useState("");
   const [odgovor, setOdgovor] = useState("");
+  // odgovor velja za delo, ob katerem je bil dan: nov cilj ali konec dela ga pobrise (celoten pregled 0.2.55)
+  useEffect(() => setOdgovor(""), [st?.cilj, tece]);
   // locen zaposlen: vprasanje (do 30 s) ne zaklene Dovoli / Zavrni (pregled ecc 19. 12.)
   const [sprasujem, setSprasujem] = useState(false);
   // zaklep pred await: dvojni klik ne poslje dveh vprasanj (stanje se osvezi sele po izrisu)
