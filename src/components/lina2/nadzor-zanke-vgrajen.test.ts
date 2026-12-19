@@ -9,5 +9,5 @@ const okvir = readFileSync(new URL("./okvir.tsx", import.meta.url), "utf8");
 test("okvir poda NadzorZanke v trak pod glavo in v dodatekStanja Pogovora", () => {
   assert.match(okvir, /import \{ NadzorZanke \} from "\.\/nadzor-zanke\.tsx"/);
   assert.match(okvir, /aktivnaStran !== "pogovor" && aktivnaStran !== "racunalnik" \? <NadzorZanke trak/);
-  assert.match(okvir, /<AsistentPanel[\s\S]*?dodatekStanja=\{<NadzorZanke zVnosom=\{aktivnaStran === "racunalnik"\} \/>\}/);
+  assert.match(okvir, /<AsistentPanel[\s\S]*?dodatekStanja=\{platnoZDelom \? null : <NadzorZanke zVnosom=\{aktivnaStran === "racunalnik"\} \/>\}/);
 });

@@ -20,6 +20,8 @@ const GrafiPanel = lazy(() => import("../grafi/grafi.tsx"));
 import { KontrolaTiskaPanel } from "./kontrola-tiska.tsx";
 import { AsistentPanel } from "./pogovor.tsx";
 import { NadzorZanke } from "./nadzor-zanke.tsx";
+import { Platno, type ZavihekPlatna } from "./platno.tsx";
+import { jeBliznjicaPlatna, shraniPlatno, zacetnoPlatno } from "./platno-logika.ts";
 import { PrevzetiKliciPanel } from "./prevzeti-klici.tsx";
 import { usePreverjeniKlici } from "@/lib/lina/preverjeni-klici.ts";
 import { t2 } from "./besedila.ts";
@@ -77,6 +79,47 @@ export function Lina2Okvir(props: Props) {
   const [vecRocno, setVecRocno] = useState<boolean | null>(null);
   const vecViden = vecRocno ?? skupine.vecOdprt;
   useEffect(() => { setVecRocno(null); }, [aktivnaStran]);
+  // platno ob Pogovoru (OpenAgentd): privzeto odprto na sirokem zaslonu, potem velja zadnja izbira; Ctrl/Cmd+D ga preklopi
+  const [platno, setPlatnoStanje] = useState(false);
+  const [zavihekPlatna, setZavihekPlatna] = useState<ZavihekPlatna>("dela");
+  // fokus po preklopu z gumbom: "platno" = izbrani zavihek, "gumb" = Pokazi platno; bliznjica fokusa ne premika
+  const [fokusPlatna, setFokusPlatna] = useState<"platno" | "gumb" | null>(null);
+  const pokaziRef = useRef<HTMLButtonElement>(null);
+  // ob menjavi strani platno ob vrnitvi ne krade fokusa (pregled ecc 19. 12.)
+  useEffect(() => { setFokusPlatna(null); }, [aktivnaStran]);
+  const setPlatno = (odprto: boolean, fokus: "platno" | "gumb" | null = null) => {
+    setPlatnoStanje(odprto);
+    setFokusPlatna(fokus);
+    shraniPlatno(window.localStorage, odprto);
+  };
+  useEffect(() => {
+    let shramba: Storage | null = null;
+    try {
+      shramba = window.localStorage;
+    } catch {
+      shramba = null;
+    }
+    setPlatnoStanje(zacetnoPlatno(shramba, window.innerWidth));
+  }, []);
+  useEffect(() => {
+    if (fokusPlatna === "gumb") pokaziRef.current?.focus();
+  }, [fokusPlatna, platno]);
+  useEffect(() => {
+    if (aktivnaStran !== "pogovor") return;
+    const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+    const ob = (e: KeyboardEvent) => {
+      if (!jeBliznjicaPlatna(e, mac)) return;
+      e.preventDefault();
+      setPlatnoStanje((p) => {
+        shraniPlatno(window.localStorage, !p);
+        return !p;
+      });
+      setFokusPlatna(null);
+    };
+    window.addEventListener("keydown", ob);
+    return () => window.removeEventListener("keydown", ob);
+  }, [aktivnaStran]);
+  const platnoZDelom = aktivnaStran === "pogovor" && platno && zavihekPlatna === "dela";
   // 0.2.46 narek v tuje polje: most za lupino (izklopljen, dokler lupina ne nastavi LINA_NAREK=1)
   useEffect(() => namestiMostNareka(), []);
   // NALOGA-58: brez izrecnega cilja (#stran, ?stran=, zavihek lupine) Lina odpre zadnji zaslon in drsnik, kjer je uporabnik ostal.
@@ -490,9 +533,16 @@ export function Lina2Okvir(props: Props) {
               />
             ) : null}
             {aktivnaStran === "pogovor" || aktivnaStran === "racunalnik" ? (
+              <div className="lina2-pogovor-platno" data-platno={aktivnaStran === "pogovor" && platno ? "1" : "0"}>
+              <div className="min-w-0">
+              {aktivnaStran === "pogovor" && !platno ? (
+                <div className="mb-2 flex justify-end">
+                  <button ref={pokaziRef} type="button" className="lina-gumb-majhen" aria-expanded={false} aria-keyshortcuts="Control+D Meta+D" onClick={() => setPlatno(true, "platno")}>{t2("platnoPokazi")}</button>
+                </div>
+              ) : null}
               <AsistentPanel
                 naloge={aktivnaStran === "racunalnik"}
-                dodatekStanja={<NadzorZanke zVnosom={aktivnaStran === "racunalnik"} />}
+                dodatekStanja={platnoZDelom ? null : <NadzorZanke zVnosom={aktivnaStran === "racunalnik"} />}
                 onNaloge={(b) => pojdi(b ? "racunalnik" : "pogovor")}
                 cakaVprasanj={vprasanj}
                 brain={props.brain}
@@ -503,6 +553,9 @@ export function Lina2Okvir(props: Props) {
                 izbireModelov={izbireModelov}
                 onIzberiModel={izberiModel}
               />
+              </div>
+              {aktivnaStran === "pogovor" && platno ? <Platno zavihek={zavihekPlatna} onZavihek={setZavihekPlatna} onZapri={() => setPlatno(false, "gumb")} fokus={fokusPlatna === "platno"} /> : null}
+              </div>
             ) : null}
             {aktivnaStran === "koledar" ? <KoledarPanel /> : null}
             {aktivnaStran === "imenik" ? <ImenikPanel calls={props.calls} /> : null}
