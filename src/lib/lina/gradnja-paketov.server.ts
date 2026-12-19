@@ -163,6 +163,13 @@ export async function zgradiDebPaket(moznosti: MoznostiDebGradnje): Promise<Izid
       await copyFile(atspiSrc, atspiDst);
       await chmod(atspiDst, 0o644);
     }
+    // okvir okoli cilja pred klikom na Lininem zaslonu (19. 12. 2026); brez njega zanka dela naprej brez okvirja
+    const okvirSrc = path.join(koren, "scripts/lina-okvir.py");
+    if ((await stat(okvirSrc).catch(() => null))?.isFile()) {
+      const okvirDst = path.join(tmpRoot, "opt/Lina/resources/lina/lina-okvir.py");
+      await copyFile(okvirSrc, okvirDst);
+      await chmod(okvirDst, 0o644);
+    }
 
     // Lina MCP (scripts/gradi-lina-mcp.mjs ob npm run build); brez svezega svezenja ne sme ostati star iz osnovnega paketa
     const mcpSrc = path.join(koren, "dist/lina-mcp.mjs");

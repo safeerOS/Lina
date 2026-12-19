@@ -64,6 +64,8 @@ export const OPOZORILO_KLIKA = "Klik z miško lahko ob preklopu okna zadene drug
 
 const SKRIPTA_RAZVOJ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "scripts", "lina-atspi.py");
 export const skriptaAtspi = () => datotekaPaketa("lina-atspi.py", SKRIPTA_RAZVOJ);
+/** Okvir okoli cilja pred klikom (scripts/lina-okvir.py, zanka-zaslona.server.ts). */
+export const skriptaOkvirja = () => datotekaPaketa("lina-okvir.py", path.join(path.dirname(SKRIPTA_RAZVOJ), "lina-okvir.py"));
 
 /* ------------------------------------------------------------------ stikalo */
 

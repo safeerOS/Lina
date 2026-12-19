@@ -23,7 +23,7 @@ import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
 import { obUstavitviZaslona, okoljeLininegaZaslona, ustaviZaslon, zOkoljemLininegaZaslona } from "./navidezni-zaslon.server.ts";
 import type { ProviderCall } from "./providers.ts";
 import { resolveDataDir } from "./store.server.ts";
-import { DOVOLJENI_PROGRAMI, HITROSTI_KAZALCA, kontekstUpravljanja, nacinUpravljanja, nastavitveZanke, orodjaUpravljanja, prepovedanoOkno, type HitrostKazalca, type NacinUpravljanja, type OdvisnostiUpravljanja, type ProgramiZanke } from "./upravljanje-zaslona.server.ts";
+import { DOVOLJENI_PROGRAMI, HITROSTI_KAZALCA, kontekstUpravljanja, nacinUpravljanja, nastavitveZanke, orodjaUpravljanja, prepovedanoOkno, skriptaOkvirja, type HitrostKazalca, type NacinUpravljanja, type OdvisnostiUpravljanja, type ProgramiZanke } from "./upravljanje-zaslona.server.ts";
 import { opisZadetkov, zakrijZaPosiljanje } from "./varovala-agentov.ts";
 import { ustavljenoVse } from "./vrata-dejanj.server.ts";
 
@@ -54,6 +54,8 @@ export type OdvisnostiZanke = {
   izvedi: (k: IzvedljivKorak, signal: AbortSignal) => Promise<{ ok: boolean; opis: string }>;
   /** Kazalec na Lininem zaslonu (xdotool); brez njega samo zakasnitev. */
   kazalec?: { premakni: (x: number, y: number) => Promise<boolean>; polozaj: () => Promise<{ x: number; y: number } | null> };
+  /** Okvir okoli cilja na Lininem zaslonu za ms (scripts/lina-okvir.py); neobvezno, ne caka in ne vrze. */
+  oznaci?: (obseg: [number, number, number, number], ms: number) => void;
   /** dovoljeno: null = sme, besedilo = razlog za konec (stikalo, »Ustavi vse«, ni Lininega zaslona). */
   nastavitve: () => Promise<{ dovoljeno: string | null; nacin: NacinUpravljanja; hitrost: HitrostKazalca; programi: ProgramiZanke }>;
   premor?: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -411,6 +413,8 @@ export class ZankaZaslona {
         if (await this.odv.kazalec.premakni(x, y).catch(() => false)) this.kazalecLine = { x, y };
       }
       const ms = HITROSTI_KAZALCA[n2.hitrost] ?? HITROSTI_KAZALCA.uravnotezeno;
+      // lastnik v ogledu vidi okvir okoli cilja, dokler Lina caka pred klikom
+      if (ob && ms > 0) this.odv.oznaci?.(ob, ms);
       if (ms > 0) await premor(ms, signal);
       if (ustavljen()) return;
       if (gen !== this.generacija) continue;
@@ -565,6 +569,16 @@ export function odvisnostiZanke(root: string, odv: OdvisnostiPraveZanke = {}): O
         { nalogaId: naloga, signal, potrjeno: true },
       );
       return "ok" in iz && iz.ok ? { ok: true, opis: iz.rezultat } : { ok: false, opis: "ok" in iz && !iz.ok ? iz.napaka : "ni uspelo" };
+    },
+    oznaci: (ob, ms) => {
+      if (!okoljeLininegaZaslona()) return; // samo Linin zaslon, nikoli lastnikov
+      try {
+        const p = spawn("python3", ["-I", skriptaOkvirja(), ...ob.map(String), String(ms)], { env: zOkoljemLininegaZaslona(odv.okolje ?? process.env), stdio: "ignore", detached: true });
+        p.once("error", () => undefined);
+        p.unref();
+      } catch {
+        /* okvir je neobvezen */
+      }
     },
     kazalec: {
       premakni: async (x, y) => {
