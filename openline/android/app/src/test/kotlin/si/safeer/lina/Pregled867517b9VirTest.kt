@@ -61,9 +61,11 @@ class Pregled867517b9VirTest {
         }
     }
 
-    @Test fun `11 - razlicica 0_2_56 in versionCode nad 252`() {
+    @Test fun `11 - razlicica enaka racunalniski lupini in versionCode iz nje`() {
         val g = File("build.gradle.kts").readText()
-        assertTrue(g.contains("versionName = \"0.2.56\""))
-        assertTrue((Regex("versionCode = (\\d+)").find(g)!!.groupValues[1].toInt()) > 252)
+        val lupina = Regex("\"version\": \"(\\d+\\.\\d+\\.\\d+)\"").find(File("../../../lupina/package.json").readText())!!.groupValues[1]
+        assertTrue(g, g.contains("versionName = \"$lupina\""))
+        val (_, manjsa, popravek) = lupina.split(".").map { it.toInt() }
+        assertTrue((Regex("versionCode = (\\d+)").find(g)!!.groupValues[1].toInt()) == manjsa * 100 + popravek)
     }
 }
