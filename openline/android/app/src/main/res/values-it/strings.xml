@@ -1006,6 +1006,9 @@
     <string name="assistant_steer_hint">Correzione o istruzione aggiuntiva</string>
     <string name="app_ctrl_open_confirm">Apri conferma</string>
     <string name="app_ctrl_res_noanswer">Nessuna risposta alla domanda, quindi mi sono fermata.</string>
+    <string name="app_ctrl_res_refused">Lina non controlla questa schermata (Lina stessa, una finestra di sistema o messaggi privati), quindi non ha fatto nulla.</string>
+    <string name="app_ctrl_half_text">Metà del limite raggiunta (%1$d passi, %2$d s). Continuare l\'attività?</string>
+    <string name="app_ctrl_redirected">Nuova attività per il controllo dell\'app in corso: «%1$s».</string>
     <string name="app_ctrl_res_locked">Il telefono era bloccato, quindi l’azione non è stata eseguita. Sbloccalo e riprova.</string>
     <string name="app_ctrl_why_unpaired">Non riesco a leggere lo schermo: la shell ADB non è associata.</string>
     <string name="app_ctrl_why_call">Non controllo le app durante una chiamata.</string>

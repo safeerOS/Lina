@@ -131,7 +131,7 @@ class UpravljanjeAplikacijTest {
     fun `meja korakov ustavi zanko`() {
         val vir = LazenZaslon(zaslon("com.android.settings", el(1, "Zaslon", paket = "com.android.settings")))
         val m = LazenModel { _, _ -> "[[dejanje: drsi dol]]" }
-        val p = ZankaUpravljanja(m, vir, { false }, najvecKorakov = 5, premor = {}).zazeni("najdi", "najdi")
+        val p = ZankaUpravljanja(m, vir, { false }, najvecKorakov = 5, premor = {}, nadaljuj = { _, _ -> true }).zazeni("najdi", "najdi")
         assertEquals(IzidUpravljanja.MEJA_KORAKOV, p.izid)
         assertEquals(5, vir.ukazi.size)
         assertEquals(5, p.koraki)
@@ -144,7 +144,7 @@ class UpravljanjeAplikacijTest {
         var t = 0L
         val vir = LazenZaslon(zaslon("com.android.settings", el(1, "Zaslon", paket = "com.android.settings")))
         val m = LazenModel { _, _ -> t += 70_000; "[[dejanje: drsi dol]]" }
-        val p = ZankaUpravljanja(m, vir, { false }, najvecMs = 120_000, zdaj = { t }, premor = {}).zazeni("najdi", "najdi")
+        val p = ZankaUpravljanja(m, vir, { false }, najvecMs = 120_000, zdaj = { t }, premor = {}, nadaljuj = { _, _ -> true }).zazeni("najdi", "najdi")
         assertEquals(IzidUpravljanja.MEJA_CASA, p.izid)
         assertEquals(2, vir.ukazi.size)
     }

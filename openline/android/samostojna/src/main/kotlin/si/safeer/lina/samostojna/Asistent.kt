@@ -221,6 +221,15 @@ class Asistent(
                 return Odgovor.Besedilo(o)
             }
         }
+        // 0.2.51 (pregled 0250, 6): zaprt ukaz za telefon (»pojdi domov«, »odpri kamero«) gre programu brez modela; izvede ga zanka sama.
+        if (priponke.isEmpty() && !jeNezaupano(vnos) && si.safeer.lina.samostojna.mika.ZaprtiUkazi.razberi(vnos) != null &&
+            runCatching { upravljanje() }.getOrDefault(false)) {
+            val oznaka = "#" + java.util.UUID.randomUUID().toString().take(8)
+            val zapis = "$ZACETEK_UPRAVLJANJA$oznaka ${nevtraliziraj(vnos.take(300))}; izid sporoči program]"
+            zgodovina.add(Sporocilo("user", vnos)); zgodovina.add(Sporocilo("model", zapis)); obrezi()
+            zapomni(vnos, zapis)
+            return Odgovor.UpravljajAplikacijo(vnos, vnos, oznaka)
+        }
         // T4 (pregled 0213): dosegljivost (omrezna zahteva, do nekaj sekund) se meri samo, ko vprasanje ali odgovor zadeva racunalnik,
         // povezavo ali nalogo; neizmerjen obrat ni nikoli DOSEGLJIV.
         val seznanjen = runCatching { racunalnikSeznanjen() }.getOrDefault(false)

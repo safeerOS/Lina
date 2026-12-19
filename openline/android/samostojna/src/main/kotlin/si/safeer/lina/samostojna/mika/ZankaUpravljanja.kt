@@ -6,6 +6,7 @@
 package si.safeer.lina.samostojna.mika
 
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import si.safeer.lina.samostojna.PonudnikOdjemalec
 import si.safeer.lina.samostojna.Rezultat
 import si.safeer.lina.samostojna.Sporocilo
@@ -26,7 +27,7 @@ interface ZaslonVir {
 /** Vprašanje lastniku za eno dejanje. Besedilo za prikaz sestavi aplikacija iz teh polj (ne model). */
 data class Potrditev(val tveganje: Tveganje, val dejanje: Dejanje, val cilj: String, val paket: String)
 
-enum class IzidUpravljanja { KONCANO, USTAVLJENO, IZKLOPLJENO, MEJA_KORAKOV, MEJA_CASA, ZAVRNIL_LASTNIK, NI_ODGOVORA, ZASEBNO, ZASLON_SE_JE_SPREMENIL, NAPAKA_ZASLONA, NAPAKA_MODELA }
+enum class IzidUpravljanja { KONCANO, USTAVLJENO, ZAVRNJENO, IZKLOPLJENO, MEJA_KORAKOV, MEJA_CASA, ZAVRNIL_LASTNIK, NI_ODGOVORA, ZASEBNO, ZASLON_SE_JE_SPREMENIL, NAPAKA_ZASLONA, NAPAKA_MODELA }
 
 /**
  * Poročilo ob koncu (sestavi ga koda). [povzetek] je od modela, ki je bral zaslon: NEZAUPAN, že nevtraliziran, prikaže se kot
@@ -40,6 +41,11 @@ data class PorociloUpravljanja(
     val zetoniOcena: Int,
     val povzetek: String,
     val dnevnik: List<String>,
+    /**
+     * Pregled 0251 SREDNJE-1: cilj lastnika, ki ga je zanka sprejela ([ZankaUpravljanja.zamenjajCilj] = true), a ga zaradi konca (meja,
+     * zavrnitev) ni prevzela. Klicatelj z njim zacne novo zanko; po ustavitvi je vedno null.
+     */
+    val novaNaloga: Pair<String, String>? = null,
 )
 
 class ZankaUpravljanja(
@@ -58,8 +64,18 @@ class ZankaUpravljanja(
     private val sistemska: (String) -> Boolean = { false },
     /** 0.2.44 Z7: true, ce je zadnje vprasanje lastniku poteklo brez odgovora (ne zavrnitev). */
     private val potekloCakanje: () -> Boolean = { false },
+    /**
+     * 0.2.51 (pregled 0250, 10): blokirajoce vprasanje lastniku na polovici meje (korakov ali casa); true = nov »da«. Privzeto ne: brez
+     * vprasanja se zanka na polovici ustavi (tisina ni nadaljevanje).
+     */
+    private val nadaljuj: (koraki: Int, ms: Long) -> Boolean = { _, _ -> false },
 ) {
     private val ustavljeno = AtomicBoolean(false)
+    /** 0.2.51 (pregled 0250, 2): nov koncan ukaz lastnika med zanko (naloga, vnos lastnika); prevzame se pred naslednjim klicem modela. */
+    private val novCilj = AtomicReference<Pair<String, String>?>(null)
+    /** Pregled 0251 SREDNJE-1: zanka je koncana (zapre jo konec()); zamenjajCilj in konec() sta pod istim zaklepom. */
+    private val zaklep = Any()
+    private var koncana = false
     /** Aplikacije z znanjem: odprejo se brez potrditve (druge potrdi lastnik). */
     private val znani: Set<String> by lazy {
         runCatching { znanje.nalozene.flatMap { it.paketi }.filter { p -> runCatching { sistemska(p) }.getOrDefault(false) }.toSet() }.getOrDefault(emptySet())
@@ -71,27 +87,91 @@ class ZankaUpravljanja(
     val jeUstavljena: Boolean get() = ustavljeno.get()
 
     /**
+     * Nov KONCAN ukaz lastnika zamenja preostali cilj (delnih prepisov aplikacija ne poslje). Po ustavitvi vrne false: ustavljena zanka
+     * se ne nadaljuje, nov ukaz zacne novo zanko. Stevec korakov in cas ostaneta (meja se ne obide z novim ciljem).
+     */
+    fun zamenjajCilj(naloga: String, vnosLastnika: String): Boolean = synchronized(zaklep) {
+        if (naloga.isBlank() || ustavljeno.get() || koncana) return false
+        novCilj.set(naloga to vnosLastnika)
+        true
+    }
+
+    /**
      * [naloga] je besedilo naloge (od asistentke), [vnosLastnika] lastnikovo izvirno sporočilo tega obrata (prazno, če obrat ni bil
      * zaupan): samo iz njega koda odloči, ali so zasebna sporočila dovoljena.
      */
     fun zazeni(naloga: String, vnosLastnika: String): PorociloUpravljanja {
         val zacetek = zdaj()
-        val zasebno = VrataDejanj.zasebnoDovoljeno(vnosLastnika)
+        var naloga = naloga
+        var zasebno = VrataDejanj.zasebnoDovoljeno(vnosLastnika)
+        var vprasanoNaPolovici = false
+        // Pregled 0251 NIZKO-3: cas cakanja na lastnikov odgovor se ne steje v polovico meje casa.
+        var cakanjeMs = 0L
+        fun <T> cakaj(f: () -> T): T { val t0 = zdaj(); try { return f() } finally { cakanjeMs += zdaj() - t0 } }
         val dnevnik = mutableListOf<String>()
         var obrati = 0
         var znaki = 0L
         var napakModela = 0
         var koraki = 0
         var zadnjiIzid = "začetek naloge"
-        fun konec(izid: IzidUpravljanja, povzetek: String = "") = PorociloUpravljanja(
-            izid, koraki, zdaj() - zacetek, obrati, ((znaki + 3) / 4).toInt(),
-            nevtraliziraj(DrevoZaslona.enaVrstica(povzetek.take(600))), dnevnik.toList(),
-        )
+        fun konec(izid: IzidUpravljanja, povzetek: String = ""): PorociloUpravljanja {
+            val neprevzet = synchronized(zaklep) { koncana = true; novCilj.getAndSet(null) }?.takeIf { !ustavljeno.get() }
+            return PorociloUpravljanja(
+                izid, koraki, zdaj() - zacetek, obrati, ((znaki + 3) / 4).toInt(),
+                nevtraliziraj(DrevoZaslona.enaVrstica(povzetek.take(600))), dnevnik.toList(), neprevzet,
+            )
+        }
+        /** 0.2.51 (6): zaprt ukaz iz lastnikovega vnosa brez modela; drsenje gre skozi vrata, tipke in nameni sistema ne berejo zaslona. */
+        fun zaprt(u: ZaprtUkaz, zasebno: Boolean): PorociloUpravljanja {
+            if (ustavljeno.get()) return konec(IzidUpravljanja.USTAVLJENO)
+            if (!vklop()) return konec(IzidUpravljanja.IZKLOPLJENO)
+            val ukaz = if (u.drsi != null) {
+                val z = vir.preberi() ?: return konec(IzidUpravljanja.NAPAKA_ZASLONA)
+                val d = Dejanje.Drsi(u.drsi)
+                when (val o = VrataDejanj.oceni(d, z, zasebno)) {
+                    is Odlocitev.Zavrni -> { dnevnik += "zaprt ukaz ${u.name.lowercase()} (zavrnjeno)"; return konec(IzidUpravljanja.ZAVRNJENO) }
+                    is Odlocitev.Potrdi -> if (!cakaj { runCatching { potrdi(Potrditev(o.tveganje, d, o.cilj, z.paket)) }.getOrDefault(false) }) {
+                        return konec(if (ustavljeno.get()) IzidUpravljanja.USTAVLJENO else IzidUpravljanja.ZAVRNIL_LASTNIK)
+                    }
+                    Odlocitev.Dovoli -> {}
+                }
+                UkaziAdb.za(d, z) ?: return konec(IzidUpravljanja.ZAVRNJENO)
+            // am start vrne 0 tudi ob nerazresenem namenu (pregled 0251 SREDNJE-2): izpis z napako ni uspeh. NEPREVERJENO na napravi.
+            } else if (u.lupina!!.startsWith("am start")) "${u.lupina} 2>&1 | grep -qiE 'error|unable to resolve' || echo LINA-OK"
+            else "${u.lupina} >/dev/null 2>&1 && echo LINA-OK"
+            if (ustavljeno.get()) return konec(IzidUpravljanja.USTAVLJENO)
+            if (!vklop()) return konec(IzidUpravljanja.IZKLOPLJENO)
+            val ok = runCatching { vir.izvedi(ukaz) }.getOrDefault(false)
+            koraki++
+            dnevnik += "zaprt ukaz ${u.name.lowercase()}" + if (ok) "" else " (ni uspelo)"
+            return konec(if (ok) IzidUpravljanja.KONCANO else IzidUpravljanja.NAPAKA_ZASLONA)
+        }
+        ZaprtiUkazi.razberi(vnosLastnika)?.let { return zaprt(it, zasebno) }
         while (true) {
             if (ustavljeno.get()) return konec(IzidUpravljanja.USTAVLJENO)
             if (!vklop()) return konec(IzidUpravljanja.IZKLOPLJENO)
             if (koraki >= najvecKorakov) return konec(IzidUpravljanja.MEJA_KORAKOV)
             if (zdaj() - zacetek >= najvecMs) return konec(IzidUpravljanja.MEJA_CASA)
+            // Po mejah: cilj, sprejet tik pred mejo, ostane neprevzet in gre v porocilo (nova zanka), ne izgubi se.
+            novCilj.getAndSet(null)?.let { (n, v) ->
+                ZaprtiUkazi.razberi(v)?.let { return zaprt(it, VrataDejanj.zasebnoDovoljeno(v)) }
+                naloga = n
+                // dovoljenje za zasebna sporocila velja samo za nalogo, ki ga je izrecno dala
+                zasebno = VrataDejanj.zasebnoDovoljeno(v)
+                zadnjiIzid = "lastnik je zamenjal nalogo; prejsnja ne velja vec"
+                dnevnik += "nova naloga lastnika"
+            }
+            // maxOf: pri meji enega koraka ni vprasanja pred prvim korakom (pregled 0251 SREDNJE-3)
+            if (!vprasanoNaPolovici && (koraki >= maxOf(1, najvecKorakov / 2) || zdaj() - zacetek - cakanjeMs >= najvecMs / 2)) {
+                vprasanoNaPolovici = true
+                val da = cakaj { runCatching { nadaljuj(koraki, zdaj() - zacetek) }.getOrDefault(false) }
+                if (ustavljeno.get()) return konec(IzidUpravljanja.USTAVLJENO)
+                // nov ukaz lastnika med vprasanjem je nov »da« z novim ciljem
+                if (!da && novCilj.get() != null) continue
+                if (!da) return konec(if (runCatching { potekloCakanje() }.getOrDefault(false)) IzidUpravljanja.NI_ODGOVORA else IzidUpravljanja.ZAVRNIL_LASTNIK)
+                if (!vklop()) return konec(IzidUpravljanja.IZKLOPLJENO)
+                continue
+            }
             val z = vir.preberi() ?: return konec(IzidUpravljanja.NAPAKA_ZASLONA)
             // Zasebna sporočila: drevo ne gre modelu, če lastnik tega ni izrecno zahteval.
             if (!zasebno && z.paketi.any { it in VrataDejanj.ZASEBNI_PAKETI }) return konec(IzidUpravljanja.ZASEBNO)
@@ -101,6 +181,8 @@ class ZankaUpravljanja(
             obrati++
             znaki += sporocilo.length + NAVODILO.length
             if (ustavljeno.get()) return konec(IzidUpravljanja.USTAVLJENO)
+            // Odlocitev za staro nalogo se ne izvede: nov cilj se prevzame na vrhu zanke.
+            if (novCilj.get() != null) continue
             val besedilo = (r as? Rezultat.Besedilo)?.besedilo
             if (besedilo == null) {
                 if (++napakModela >= NAJVEC_NAPAK_MODELA) return konec(IzidUpravljanja.NAPAKA_MODELA)
@@ -128,9 +210,11 @@ class ZankaUpravljanja(
                 }
                 is Odlocitev.Potrdi -> {
                     if (ustavljeno.get()) return konec(IzidUpravljanja.USTAVLJENO)
-                    val da = runCatching { potrdi(Potrditev(o.tveganje, d, o.cilj, tren.paket)) }.getOrDefault(false)
+                    val da = cakaj { runCatching { potrdi(Potrditev(o.tveganje, d, o.cilj, tren.paket)) }.getOrDefault(false) }
                     if (!da) {
                         dnevnik += d.zaDnevnik() + " (lastnik ni potrdil)"
+                        // namesto odgovora je lastnik dal nov ukaz: dejanje odpade, zanka nadaljuje z novim ciljem
+                        if (!ustavljeno.get() && novCilj.get() != null) continue
                         return konec(when {
                             ustavljeno.get() -> IzidUpravljanja.USTAVLJENO
                             runCatching { potekloCakanje() }.getOrDefault(false) -> IzidUpravljanja.NI_ODGOVORA
@@ -144,6 +228,7 @@ class ZankaUpravljanja(
                     // ... in ocena na novem zaslonu mora biti ista (npr. se je medtem pojavilo sistemsko okno ali CAPTCHA; slepi pregled 114a, 3).
                     if (!istiCilj(d, tren, po) || odloci(d, po, zasebno) != o) {
                         dnevnik += d.zaDnevnik() + " (zaslon spremenjen po potrditvi)"
+                        if (novCilj.get() != null) continue
                         return konec(IzidUpravljanja.ZASLON_SE_JE_SPREMENIL)
                     }
                     tren = po
@@ -159,6 +244,8 @@ class ZankaUpravljanja(
             if (ustavljeno.get()) return konec(IzidUpravljanja.USTAVLJENO)
             // izklop stikala velja tudi za dejanje, ki ga je model ze izbral (slepi pregled 114a, 4)
             if (!vklop()) return konec(IzidUpravljanja.IZKLOPLJENO)
+            // nov cilj med potrditvijo ali sestavo ukaza: dejanje stare naloge se ne izvede
+            if (novCilj.get() != null) continue
             val ok = runCatching { vir.izvedi(ukaz) }.getOrDefault(false)
             dnevnik += d.zaDnevnik() + if (ok) "" else " (ni uspelo)"
             zadnjiIzid = if (ok) "izvedeno: ${d.zaDnevnik()}" else "ni uspelo: ${d.zaDnevnik()}"
