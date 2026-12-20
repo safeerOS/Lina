@@ -74,11 +74,11 @@ function lazni() {
   return { iz, klici, dogodek: (id: string, d: Dogodek) => poslusalci.get(id)!(d) };
 }
 
-async function streznik(o: { krog: Array<{ id: string; kljuc: string }>; ura?: { t: number }; izvajalec?: Izvajalec; preberi?: typeof preberiKanal; rokRokovanja?: number; zacniProgramersko?: typeof zacniProgramerskoNalogo; izbiraMozganov?: typeof nacrtMozganov }) {
+async function streznik(o: { krog: Array<{ id: string; kljuc: string }>; ura?: { t: number }; izvajalec?: Izvajalec; preberi?: typeof preberiKanal; rokRokovanja?: number; zacniProgramersko?: typeof zacniProgramerskoNalogo; odpriProgram?: import("./asistent-streznik.server.ts").MoznostiStreznika["odpriProgram"]; izbiraMozganov?: typeof nacrtMozganov }) {
   const dir = await mkdtemp(path.join(tmpdir(), "lk-as-"));
   await pripraviKanal(o.krog, dir);
   const l = lazni();
-  const s = new AsistentStreznik({ root: dir, izvajalec: o.izvajalec ?? l.iz, zdaj: o.ura ? () => o.ura!.t : undefined, dnevnik: () => {}, preberiKanal: o.preberi, rokRokovanja: o.rokRokovanja, zacniProgramersko: o.zacniProgramersko, izbiraMozganov: o.izbiraMozganov });
+  const s = new AsistentStreznik({ root: dir, izvajalec: o.izvajalec ?? l.iz, zdaj: o.ura ? () => o.ura!.t : undefined, dnevnik: () => {}, preberiKanal: o.preberi, rokRokovanja: o.rokRokovanja, zacniProgramersko: o.zacniProgramersko, odpriProgram: o.odpriProgram, izbiraMozganov: o.izbiraMozganov });
   const { vrata, odtis } = await s.zazeni();
   const { cert } = await potrdiloAsistenta(dir);
   const z = (metoda: string, pot: string, telo?: unknown, tip?: string) => zahteva(vrata, cert, odtis, metoda, pot, telo, tip);
@@ -529,5 +529,35 @@ test("Samostojna naloga, ko programerska ze tece (npr. po ustavljeni): telefon d
     nastaviProgramerskoNalogoZaPreizkus(null);
     await s.pospravi();
     await rm(dom, { recursive: true, force: true });
+  }
+});
+
+test("odpri program s telefona: kratka pot, en izid, brez programerskega cikla in izvajalca", async () => {
+  const imena: string[] = [];
+  let programerskih = 0;
+  const s = await streznik({ krog: [ANA], odpriProgram: async (ime) => { imena.push(ime); return { ok: true, besedilo: "Odprla sem PhotoCraft." }; }, zacniProgramersko: async () => { programerskih += 1; return "Začenjam."; } });
+  try {
+    const n = telefonNaloga(ANA, idNaloge(), "Odpri program Fotokraft");
+    assert.equal((await s.z("POST", `${POT}/naloga`, n)).status < 300, true);
+    const d = (await s.z("GET", dogodkiUrl(ANA, n.id, "&od=0"))).telo as { dogodki: Array<{ vrsta: string; ok?: boolean; besedilo?: string }>; koncano: boolean };
+    assert.deepEqual(imena, ["Fotokraft"]);
+    assert.deepEqual(d.dogodki.map((x) => [x.vrsta, x.ok, x.besedilo]), [["izid", true, "Odprla sem PhotoCraft."]]);
+    assert.equal(d.koncano, true);
+    assert.equal(programerskih, 0, "ni programerskega cikla");
+    assert.equal(s.l.klici.length, 0, "izvajalec ni klican");
+  } finally {
+    await s.pospravi();
+  }
+});
+
+test("odpri X brez programa ne podobnega: naloga gre po obicajni poti (izvajalec)", async () => {
+  const s = await streznik({ krog: [ANA], odpriProgram: async () => null });
+  try {
+    const n = telefonNaloga(ANA, idNaloge(), "odpri porocilo");
+    await s.z("POST", `${POT}/naloga`, n);
+    await caka(() => s.l.klici.length > 0);
+    assert.ok(s.l.klici.length > 0, "izvajalec dobi nalogo");
+  } finally {
+    await s.pospravi();
   }
 });

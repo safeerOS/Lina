@@ -97,6 +97,7 @@ import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 import { kljucSeznanjenegaRacunalnika, kodaRacunalnikaOdprta, odstraniRacunalnik, porabiKodoRacunalnika, preveriNovNaslovRacunalnika, rokKodeRacunalnika, vrniKodoRacunalnika, zapisiSeznanjenRacunalnik } from "./racunalniki-mreza.server.ts";
 import { kljucReleja } from "./rele-lina.server.ts";
 import { zamenjajDatoteko } from "./store.server.ts";
+import { odpriProgramPoImenu, zaznajOdpiranjePrograma } from "./odpri-program.server.ts";
 
 // ------------------------------------------------------------------ naslov poslusanja (prepis openline/server/src/lan.ts)
 
@@ -407,6 +408,8 @@ export type MoznostiStreznika = {
   odpriSejoClaude?: () => Promise<import("./seja-claude.server.ts").IzidOdpiranjaSeje>;
   /** Samo za preizkuse: zagon samostojne naloge (privzeto zacniProgramerskoNalogo), da preizkus zadrzi zagon (D2). */
   zacniProgramersko?: typeof zacniProgramerskoNalogo;
+  /** preizkusi: »odpri program X« brez pravega iskanja in zagona */
+  odpriProgram?: typeof odpriProgramPoImenu;
   /** Samo za preizkuse: izbira mozganov samostojne naloge (privzeto nacrtMozganov), da preizkus zadrzi ta await (D2). */
   izbiraMozganov?: typeof nacrtMozganov;
   /** 127.0.0.1 (privzeto) ali zasebni naslov domacega omrezja; 0.0.0.0 in javni naslov se zavrneta. */
@@ -976,6 +979,18 @@ export class AsistentStreznik {
       // 2) vse ostale naloge (vkljucno z analizo, branjem/pisanjem datotek v dovoljenih mapah, gradnjo in orodji) gredo naravnost v
       //    this.m.izvajalec (IzvajalecLina -> IzvajalecOrkestrator s pravimi orodji, ali Claude Code ob izrecni omembi "claude").
       const zahtevaClaude = /\bclaude\s*code\b/i.test(besedilo);
+      // lastnik 20. 12. 2026 (»odpri program photocraft« je sel v programerski cikel s tremi vprasanji): kratka pot brez ukazne vrstice
+      const program = !zahtevaClaude ? zaznajOdpiranjePrograma(besedilo) : null;
+      if (program) {
+        const r = await (this.m.odpriProgram ?? odpriProgramPoImenu)(program.ime, { izrecno: program.izrecno, lahko: () => !rez.ustavi }).catch(() => null);
+        if (rez.ustavi) throw obstaja();
+        // null: ni programa ne podobnega - ukaz ni bil za program, naloga gre naprej po obicajni poti
+        if (r) {
+          this.naloge.set(id, { posiljatelj: posiljatelj as string, dogodki: [], koncano: false, cas: this.zdaj(), odprte: new Map(), cakajo: new Set() });
+          this.dogodek(id, { vrsta: "izid", ok: r.ok, besedilo: r.besedilo });
+          return;
+        }
+      }
       const samostojna = !zahtevaClaude ? (zaznajProgramerskoNalogo(besedilo) ?? zaznajDatotecnoNalogo(besedilo)) : null;
       if (samostojna) {
         if (rez.ustavi) throw obstaja();
