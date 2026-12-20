@@ -118,6 +118,7 @@ const IZJEME: Record<string, { n: number; razlog: string }> = {
   "neposredno.server.ts": { n: 2, razlog: "renameSync prenesenega programa Caddy (sinhrona pot; NALOGA-106 odprto)" },
   "tunel.server.ts": { n: 3, razlog: "renameSync programa in zapisa (sinhrona pot; NALOGA-106 odprto)" },
   "zagon-lina.mjs": { n: 2, razlog: "renameSync zaklepa zagona (sinhrona pot, .mjs; NALOGA-106 odprto)" },
+  "stevec-kod.server.ts": { n: 2, razlog: "renameSync stevca kod: sinhrono, O_EXCL, fsync datoteke in mape (zamenjajDatoteko je asinhron in brez fsync)" },
 };
 // beseda, ne klic: ujame tudi uvoz (rename kot vrednost, npr. .then(rename)) in klic cez vec vrstic
 const RENAME = /\brename(?:Sync)?\b/;
