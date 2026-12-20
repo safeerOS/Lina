@@ -1367,10 +1367,13 @@ export class AsistentStreznik {
   private async namestiProgram(nalogaId: string, n: NalogaTelefona, nm: { id: string; ime: string }, dovoli: boolean): Promise<void> {
     if (!dovoli) return this.dogodek(nalogaId, { vrsta: "izid", ok: false, besedilo: `Programa ${nm.ime} nisem namestila.` });
     // /ustavi (koncajUstavljeno) prekine flatpak prek signala; izid po ustavitvi se zavrze
-    n.namestitev = new AbortController();
-    const izid = await (this.m.namestiProgram ?? namestiInOdpri)(nm.id, undefined, () => !n.ustavljena, n.namestitev.signal).catch(() => false as const);
+    const ac = (n.namestitev = new AbortController());
+    // »Ustavi vse« na racunalniku (ustaviVsePoteke) ne pozna tega streznika: zastavica se prebere pred zagonom programa
+    const lahko = async () => !n.ustavljena && !ac.signal.aborted && !(await ustavljenoVse(this.m.root));
+    const izid = await (this.m.namestiProgram ?? namestiInOdpri)(nm.id, undefined, lahko, ac.signal).catch(() => false as const);
     n.namestitev = undefined;
-    const besedilo = izid === true ? `Namestila in odprla sem ${nm.ime}.` : izid === "namesceno" ? `Namestila sem ${nm.ime}, a se ni odprl.` : `Namestitev programa ${nm.ime} ni uspela.`;
+    const vse = !n.ustavljena && (ac.signal.aborted || (await ustavljenoVse(this.m.root)));
+    const besedilo = vse && izid === false ? `Namestitev programa ${nm.ime} je ustavljena (»Ustavi vse«).` : vse && izid === "namesceno" ? `Namestila sem ${nm.ime}, a ga zaradi »Ustavi vse« nisem odprla.` : izid === true ? `Namestila in odprla sem ${nm.ime}.` : izid === "namesceno" ? `Namestila sem ${nm.ime}, a se ni odprl.` : `Namestitev programa ${nm.ime} ni uspela.`;
     this.dogodek(nalogaId, { vrsta: "izid", ok: izid !== false, besedilo });
   }
 
@@ -1386,12 +1389,19 @@ export class AsistentStreznik {
     // ponudba namestitve se prepozna pred cakanjem na podpis: hkratna druga odobritev jo najde porabljeno in je zavrnjena
     const jeNamestitev = this.namestitve.get(zahtevaId)?.nalogaId === nalogaId;
     const dokaz = await this.preveri(posiljatelj, t, (c, e) => nizOdobritve(zahtevaId, dovoli, posiljatelj as string, c, e, nalogaId, zg));
+    // NALOGA-76: med »Ustavi vse« se program ne namesti; zastavica po podpisu (nepodpisan ne izve stanja, zastavica med cakanjem na podpis velja);
+    // od tu do porabe ponudbe ni vec await, zato hkratna druga odobritev ponudbo najde porabljeno
+    const ustavljeno = jeNamestitev && dovoli && (await ustavljenoVse(this.m.root));
     const nm = this.namestitve.get(zahtevaId);
     if (jeNamestitev) {
       if (!nm) throw zavrnjeno();
       this.namestitve.delete(zahtevaId);
       n.odprte.delete(zahtevaId);
       if (n.ustavljena || n.koncano) throw zavrnjeno();
+      if (ustavljeno) {
+        this.dogodek(nalogaId, { vrsta: "izid", ok: false, besedilo: `Programa ${nm.ime} nisem namestila: lastnik je ustavil vse (»Ustavi vse«).` });
+        throw new Napaka(423, "ustavljeno", "Lastnik je ustavil vse (»Ustavi vse«); nadaljuje lahko samo na racunalniku.");
+      }
       void this.namestiProgram(nalogaId, n, nm, dovoli);
       return { status: 202, telo: { zahtevaId } };
     }
@@ -1979,6 +1989,14 @@ export class AsistentStreznik {
     if (!this.m.ustaviVse) throw new Napaka(404, "ni", "Ni take poti.");
     const { posiljatelj } = t;
     await this.preveri(posiljatelj, t, (c, e) => nizUstaviVse(posiljatelj as string, c, e));
+    // namestitev programa ni pod ustaviVsePoteke: odprte ponudbe se zavrzejo, tekoca namestitev se prekine
+    for (const [z, nm] of this.namestitve) {
+      const n = this.naloge.get(nm.nalogaId);
+      if (!n?.odprte.delete(z)) continue;
+      this.dogodek(nm.nalogaId, { vrsta: "izid", ok: false, besedilo: `Programa ${nm.ime} nisem namestila: lastnik je ustavil vse (»Ustavi vse«).` });
+    }
+    this.namestitve.clear();
+    for (const n of this.naloge.values()) n.namestitev?.abort();
     const { napake } = await this.m.ustaviVse(posiljatelj as string);
     return { status: 202, telo: { ustavljeno: napake.length === 0, napake } };
   }

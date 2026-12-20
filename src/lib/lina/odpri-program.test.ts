@@ -198,6 +198,10 @@ describe("namestitev, ce programa ni (lastnik 20. 12.: poisci, vprasaj za potrdi
     assert.equal(await namestiInOdpri("org.kde.krita", async (p) => { if (p.endsWith("flatpak")) throw new Error("omrezje"); }), false);
     assert.equal(await namestiInOdpri("org.kde.krita", async (p) => { if (p.endsWith("gtk-launch")) throw new Error("x"); }), "namesceno");
     assert.equal(await namestiInOdpri("org.kde.krita", async (p) => { if (p.endsWith("gtk-launch")) throw new Error("ne sme"); }, () => false), "namesceno", "ustavljena: ne odpre");
+    // »Ustavi vse« na racunalniku se prebere asinhrono (zastavica na disku): obljuba false ne sme odpreti programa
+    const zagnani: string[] = [];
+    assert.equal(await namestiInOdpri("org.kde.krita", async (p) => { zagnani.push(p); }, async () => false), "namesceno", "asinhron lahko");
+    assert.deepEqual(zagnani, ["/usr/bin/flatpak"], "gtk-launch se ne zazene");
   });
 });
 

@@ -181,7 +181,7 @@ export async function poisciNaFlathubu(izraz: string, ukaz: Ukaz = privzetUkaz):
 export const zagonNamestitve = (signal?: AbortSignal): Zagon => (p, a) =>
   new Promise((res, rej) => execFile(p, a, { timeout: 20 * 60_000, maxBuffer: 16 * 1024 * 1024, signal }, (e) => (e ? rej(e) : res())));
 
-export async function namestiInOdpri(id: string, zagon?: Zagon, lahko: () => boolean = () => true, signal?: AbortSignal): Promise<boolean | "namesceno"> {
+export async function namestiInOdpri(id: string, zagon?: Zagon, lahko: () => boolean | Promise<boolean> = () => true, signal?: AbortSignal): Promise<boolean | "namesceno"> {
   zagon ??= zagonNamestitve(signal);
   if (!ID_FLATPAK.test(id)) return false;
   try {
@@ -189,7 +189,8 @@ export async function namestiInOdpri(id: string, zagon?: Zagon, lahko: () => boo
   } catch {
     return false;
   }
-  return lahko() && !signal?.aborted && (await odpriProgram(id, zagon)) ? true : "namesceno";
+  // lahko je lahko asinhron (»Ustavi vse« na racunalniku je zastavica na disku): prebere se tik pred zagonom programa
+  return (await lahko()) && !signal?.aborted && (await odpriProgram(id, zagon)) ? true : "namesceno";
 }
 const privzetZagon: Zagon = (program, args) =>
   new Promise((res, rej) => execFile(program, args, { timeout: 15_000 }, (e) => (e ? rej(e) : res())));

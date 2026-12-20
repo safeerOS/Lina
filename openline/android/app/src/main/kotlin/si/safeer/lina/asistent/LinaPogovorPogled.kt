@@ -447,7 +447,7 @@ class LinaPogovorPogled(
         klepetVnos.announceForAccessibility(a.getString(R.string.chat_send_sending)) // vrstica odstevanja je ze skrita
         // med tekoco nalogo gre izrek v ISTO nalogo (OpenSky »steer«); ce je racunalnik ne sprejme, v vrsto kot prej
         // tudi naloga, dana drugje (zavihek Racunalnik), ki caka odgovor: izrek gre v nalogo kot podatek ali ostane v polju
-        if ((racunalnikDela || racunalnikCaka()) && nadaljujRacunalnik(b, false, cakanjeObIzreku) { nejasno -> glavna.post { poZavrnitvi(b, nejasno) } }) {
+        if ((racunalnikDela || racunalnikCaka()) && nadaljujRacunalnik(b, false, cakanjeObIzreku) { _ -> glavna.post { poZavrnitvi(b) } }) {
             sporocila += (false to b); prisilnoNaDno = true; osvezi() // lastnikov izrek ostane viden v pogovoru
             return
         }
@@ -457,15 +457,15 @@ class LinaPogovorPogled(
     }
 
     /**
-     * Racunalnik odgovora v nalogo ni sprejel: kot prej v vrsto za naslednjo nalogo, a samo, ce lastnik se poslusa za racunalnik;
-     * nejasen izrek (podatek) nikoli sam kot nova naloga - ostane v polju (pregled 20. 12. 2026).
+     * Racunalnik odgovora v nalogo ni sprejel: besedilo nazaj v polje, nikoli samo kot nova naloga (pregled delte 0.2.61:
+     * izrek, zavrnjen z 409 po »ustavi«, je sicer obtical v vrsti in se poslal po ustavitvi).
      */
-    private fun poZavrnitvi(b: String, nejasno: Boolean) {
+    private fun poZavrnitvi(b: String) {
         if (a.isFinishing) return
         val i = sporocila.lastIndexOf(false to b)
         if (i >= 0) { sporocila.removeAt(i); osvezi() }
-        if (nejasno || !neprekinjeno || !racunalnikDela || !glasRacunalniku()) { vstaviGovor(b); return }
-        posljiBesedilo(b, b, naRacunalnik = true)
+        vstaviGovor(b)
+        opozori(a.getString(R.string.chat_send_cancelled))
     }
 
     private fun prekliciOdlog(obvesti: Boolean) {
@@ -1009,9 +1009,9 @@ class LinaPogovorPogled(
         if (cakalo) vrsticaOdloga.visibility = View.GONE
         if (priponke.isEmpty()) {
             // potrjeno z gumbom med tekoco nalogo (npr. gol »da« iz polja): v ISTO nalogo kot tipkano, sicer kot prej
-            if (cakalo && !nezaupano && glasRacunalniku() && (racunalnikDela || racunalnikCaka()) && nadaljujRacunalnik(vnos, true, posnetekCakanja()) { _ -> glavna.post { poZavrnitvi(vnos, nejasno = true) } }) {
+            if (cakalo && !nezaupano && glasRacunalniku() && (racunalnikDela || racunalnikCaka()) && nadaljujRacunalnik(vnos, true, posnetekCakanja()) { _ -> glavna.post { poZavrnitvi(vnos) } }) {
                 sporocila += (false to vnos); prisilnoNaDno = true; osvezi()
-            } else if (cakalo && !nezaupano && glasRacunalniku() && si.safeer.lina.podpis.CakanjeOdgovora.odgovorBrezNaloge(posnetekCakanja(), racunalnikCaka())) {
+            } else if (cakalo && !nezaupano && glasRacunalniku() && si.safeer.lina.podpis.CakanjeOdgovora.odgovorBrezNaloge(cakanjeObIzreku or posnetekCakanja(), racunalnikCaka())) {
                 vstaviGovor(vnos); opozori(a.getString(R.string.chat_send_cancelled)) // odgovor brez najdene naloge ni nova naloga
             } else if (cakalo && !nezaupano && glasRacunalniku()) posljiBesedilo(vnos, vnos, naRacunalnik = true)
             else posljiBesedilo(vnos, vnos, nezaupano = nezaupano)

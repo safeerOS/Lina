@@ -17,7 +17,9 @@ import { IzvajalecClaudeCode, type Dogodek, type Izvajalec, type Naloga } from "
 import {
   AsistentStreznik, NAJVEC_NEZNANIH_NA_MINUTO, NAJVEC_POVEZAV_NA_NASLOV, NAJVEC_ZAHTEV_NA_MINUTO, NAJVEC_ZAVRNITEV_NA_MINUTO, POT, odtisPotrdila, potrdiloAsistenta, ustvariPotrdilo, zasebenNaslov, zasebenOdjemalec,
 } from "./asistent-streznik.server.ts";
-import { idIzKljuca, nizDogodkov, nizNaloge, nizOdobritve, nizUstavitve, zgostitevPrikaza, type Dokaz } from "./kanal-claude.ts";
+import { idIzKljuca, nizDogodkov, nizNaloge, nizOdobritve, nizUstavitve, nizUstaviVse, zgostitevPrikaza, type Dokaz } from "./kanal-claude.ts";
+import { spremeniStanje } from "./avtonomija-stanje.server.ts";
+import { zaznajOdpiranjePrograma } from "./odpri-program.server.ts";
 import { preberiKanal, pripraviKanal } from "./kanal-claude.server.ts";
 import { setupOwner } from "./auth.server.ts";
 import { saveBrain } from "./keys.server.ts";
@@ -74,11 +76,13 @@ function lazni() {
   return { iz, klici, dogodek: (id: string, d: Dogodek) => poslusalci.get(id)!(d) };
 }
 
-async function streznik(o: { krog: Array<{ id: string; kljuc: string }>; ura?: { t: number }; izvajalec?: Izvajalec; preberi?: typeof preberiKanal; rokRokovanja?: number; zacniProgramersko?: typeof zacniProgramerskoNalogo; odpriProgram?: import("./asistent-streznik.server.ts").MoznostiStreznika["odpriProgram"]; namestiProgram?: import("./asistent-streznik.server.ts").MoznostiStreznika["namestiProgram"]; izbiraMozganov?: typeof nacrtMozganov }) {
+async function streznik(o: { krog: Array<{ id: string; kljuc: string }>; ura?: { t: number }; izvajalec?: Izvajalec; preberi?: typeof preberiKanal; rokRokovanja?: number; zacniProgramersko?: typeof zacniProgramerskoNalogo; odpriProgram?: import("./asistent-streznik.server.ts").MoznostiStreznika["odpriProgram"]; namestiProgram?: import("./asistent-streznik.server.ts").MoznostiStreznika["namestiProgram"]; izbiraMozganov?: typeof nacrtMozganov; ustaviVse?: boolean }) {
   const dir = await mkdtemp(path.join(tmpdir(), "lk-as-"));
   await pripraviKanal(o.krog, dir);
   const l = lazni();
-  const s = new AsistentStreznik({ root: dir, izvajalec: o.izvajalec ?? l.iz, zdaj: o.ura ? () => o.ura!.t : undefined, dnevnik: () => {}, preberiKanal: o.preberi, rokRokovanja: o.rokRokovanja, zacniProgramersko: o.zacniProgramersko, odpriProgram: o.odpriProgram, namestiProgram: o.namestiProgram, izbiraMozganov: o.izbiraMozganov });
+  const s = new AsistentStreznik({ root: dir, izvajalec: o.izvajalec ?? l.iz, zdaj: o.ura ? () => o.ura!.t : undefined, dnevnik: () => {}, preberiKanal: o.preberi, rokRokovanja: o.rokRokovanja, zacniProgramersko: o.zacniProgramersko, odpriProgram: o.odpriProgram, namestiProgram: o.namestiProgram, izbiraMozganov: o.izbiraMozganov,
+    // »Ustavi vse« brez ustaviVsePoteke (ne dotika se pravih procesov): samo zastavica, ki jo bere ustavljenoVse
+    ustaviVse: o.ustaviVse ? async () => { await spremeniStanje(dir, (st) => { st.ustavljeno = true; }); return { napake: [] }; } : undefined });
   const { vrata, odtis } = await s.zazeni();
   const { cert } = await potrdiloAsistenta(dir);
   const z = (metoda: string, pot: string, telo?: unknown, tip?: string) => zahteva(vrata, cert, odtis, metoda, pot, telo, tip);
@@ -532,6 +536,22 @@ test("Samostojna naloga, ko programerska ze tece (npr. po ustavljeni): telefon d
   }
 });
 
+test("odpri program po namenu s telefona: streznik poda namen iz zaznave (pregled delte 0.2.61)", async () => {
+  const klici: Array<{ ime: string; namen?: unknown }> = [];
+  const s = await streznik({ krog: [ANA], odpriProgram: async (ime, o) => { klici.push({ ime, namen: o?.namen }); return { ok: true, besedilo: "Odprla sem Krito." }; } });
+  try {
+    const besedilo = "odpri program za risanje";
+    const pricakovan = zaznajOdpiranjePrograma(besedilo)?.namen;
+    assert.ok(pricakovan, "zaznava prepozna namen");
+    const n = telefonNaloga(ANA, idNaloge(), besedilo);
+    assert.equal((await s.z("POST", `${POT}/naloga`, n)).status < 300, true);
+    assert.equal(klici.length, 1);
+    assert.deepEqual(klici[0].namen, pricakovan);
+  } finally {
+    await s.pospravi();
+  }
+});
+
 test("odpri program s telefona: kratka pot, en izid, brez programerskega cikla in izvajalca", async () => {
   const imena: string[] = [];
   let programerskih = 0;
@@ -642,6 +662,97 @@ test("izid namestitve po odobritvi: namescen a ne odprt, neuspeh in napaka (preg
   }
 });
 
+
+test("»Ustavi vse« prekine tekočo namestitev in zavrže odprto ponudbo; odobritev med »Ustavi vse« ne namesti (pregled delte 0.2.61)", async () => {
+  const namescenih: string[] = [];
+  let signal: AbortSignal | undefined;
+  let zacela!: () => void;
+  const zacetek = new Promise<void>((r) => { zacela = r; });
+  const s = await streznik({
+    krog: [ANA], ustaviVse: true,
+    odpriProgram: async () => ({ ok: false, besedilo: "Programa za risanje na računalniku ni.", namesti: { id: "org.kde.krita", ime: "Krita", opis: "" } }),
+    namestiProgram: (id, _z, _l, sig) => new Promise((res) => {
+      namescenih.push(id); signal = sig; zacela();
+      const u = setTimeout(() => res(true), 3000);
+      sig?.addEventListener("abort", () => { clearTimeout(u); res(false); });
+    }),
+  });
+  const ponudba = async () => {
+    const n = telefonNaloga(ANA, idNaloge(), "odpri program za risanje");
+    await s.z("POST", `${POT}/naloga`, n);
+    const d = (await s.z("GET", dogodkiUrl(ANA, n.id, "&od=0"))).telo as { dogodki: Array<Dogodek & { st: number }> };
+    const o = d.dogodki.find((x) => x.vrsta === "odobritev") as Extract<Dogodek, { vrsta: "odobritev" }>;
+    const zg = zgostitevPrikaza(o.orodje, o.predogled, o.opis);
+    return { n, odob: () => s.z("POST", `${POT}/odobritev`, { nalogaId: n.id, zahtevaId: o.zahtevaId, dovoli: true, posiljatelj: ANA.id, ...podpisi(ANA, (c, e) => nizOdobritve(o.zahtevaId, true, ANA.id, c, e, n.id, zg)) }) };
+  };
+  try {
+    const a = await ponudba();
+    const b = await ponudba(); // druga ponudba ostane odprta
+    assert.equal((await a.odob()).status, 202);
+    await zacetek;
+    assert.equal((await s.z("POST", `${POT}/ustavi-vse`, { posiljatelj: ANA.id, ...podpisi(ANA, (c, e) => nizUstaviVse(ANA.id, c, e)) })).status, 202);
+    assert.equal(signal?.aborted, true, "»Ustavi vse« prekine tekočo namestitev");
+    assert.equal((await b.odob()).status, 403, "odprta ponudba je zavržena");
+    assert.deepEqual(namescenih, ["org.kde.krita"], "druga ponudba se ne namesti");
+    const kb = (await s.z("GET", dogodkiUrl(ANA, b.n.id, "&od=0"))).telo as { dogodki: Array<{ vrsta: string; besedilo?: string }> };
+    assert.match(kb.dogodki.filter((x) => x.vrsta === "izid").map((x) => x.besedilo).join("|"), /nisem namestila: lastnik je ustavil vse/, "zavržena ponudba dobi konec");
+    await new Promise((r) => setTimeout(r, 50));
+    const k = (await s.z("GET", dogodkiUrl(ANA, a.n.id, "&od=0"))).telo as { dogodki: Array<{ vrsta: string; besedilo?: string }> };
+    assert.match(k.dogodki.filter((x) => x.vrsta === "izid").map((x) => x.besedilo).join("|"), /ustavljena \(»Ustavi vse«\)/);
+  } finally {
+    await s.pospravi();
+  }
+});
+
+test("»Ustavi vse« na računalniku med namestitvijo: program se namesti, a ne odpre (pregled popravkov 0.2.62)", async () => {
+  let odprt: boolean | undefined;
+  const s = await streznik({
+    krog: [ANA],
+    odpriProgram: async () => ({ ok: false, besedilo: "Programa za risanje na računalniku ni.", namesti: { id: "org.kde.krita", ime: "Krita", opis: "" } }),
+    namestiProgram: async (_id, _z, lahko) => {
+      await spremeniStanje(s.dir, (st) => { st.ustavljeno = true; }); // med flatpak install: Ustavi vse na racunalniku
+      odprt = lahko ? await lahko() : true;
+      return odprt ? true : "namesceno";
+    },
+  });
+  try {
+    const n = telefonNaloga(ANA, idNaloge(), "odpri program za risanje");
+    await s.z("POST", `${POT}/naloga`, n);
+    const d = (await s.z("GET", dogodkiUrl(ANA, n.id, "&od=0"))).telo as { dogodki: Array<Dogodek & { st: number }> };
+    const o = d.dogodki.find((x) => x.vrsta === "odobritev") as Extract<Dogodek, { vrsta: "odobritev" }>;
+    const zg = zgostitevPrikaza(o.orodje, o.predogled, o.opis);
+    assert.equal((await s.z("POST", `${POT}/odobritev`, { nalogaId: n.id, zahtevaId: o.zahtevaId, dovoli: true, posiljatelj: ANA.id, ...podpisi(ANA, (c, e) => nizOdobritve(o.zahtevaId, true, ANA.id, c, e, n.id, zg)) })).status, 202);
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(odprt, false, "program se po »Ustavi vse« ne odpre");
+    const k = (await s.z("GET", dogodkiUrl(ANA, n.id, "&od=0"))).telo as { dogodki: Array<{ vrsta: string; besedilo?: string }> };
+    assert.match(k.dogodki.filter((x) => x.vrsta === "izid").map((x) => x.besedilo).join("|"), /zaradi »Ustavi vse« nisem odprla/);
+  } finally {
+    await s.pospravi();
+  }
+});
+
+test("odobritev namestitve, ko je zastavica »Ustavi vse« že nastavljena (npr. na računalniku), vrne 423 in ne namesti", async () => {
+  const namescenih: string[] = [];
+  const s = await streznik({
+    krog: [ANA],
+    odpriProgram: async () => ({ ok: false, besedilo: "Programa za risanje na računalniku ni.", namesti: { id: "org.kde.krita", ime: "Krita", opis: "" } }),
+    namestiProgram: async (id) => { namescenih.push(id); return true; },
+  });
+  try {
+    const n = telefonNaloga(ANA, idNaloge(), "odpri program za risanje");
+    await s.z("POST", `${POT}/naloga`, n);
+    const d = (await s.z("GET", dogodkiUrl(ANA, n.id, "&od=0"))).telo as { dogodki: Array<Dogodek & { st: number }> };
+    const o = d.dogodki.find((x) => x.vrsta === "odobritev") as Extract<Dogodek, { vrsta: "odobritev" }>;
+    const zg = zgostitevPrikaza(o.orodje, o.predogled, o.opis);
+    await spremeniStanje(s.dir, (st) => { st.ustavljeno = true; });
+    const r = await s.z("POST", `${POT}/odobritev`, { nalogaId: n.id, zahtevaId: o.zahtevaId, dovoli: true, posiljatelj: ANA.id, ...podpisi(ANA, (c, e) => nizOdobritve(o.zahtevaId, true, ANA.id, c, e, n.id, zg)) });
+    assert.equal(r.status, 423);
+    await new Promise((r2) => setTimeout(r2, 50));
+    assert.deepEqual(namescenih, []);
+  } finally {
+    await s.pospravi();
+  }
+});
 
 test("pozaba naloge po 24 h prekine namestitev, ki se tece (pregled 20. 12. 2026)", async () => {
   let signal: AbortSignal | undefined;
