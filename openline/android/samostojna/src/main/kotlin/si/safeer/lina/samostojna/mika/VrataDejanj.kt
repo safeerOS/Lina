@@ -84,7 +84,99 @@ object VrataDejanj {
     // Slepi pregled 114b: tudi »avoid«, »instead of«, »shouldn't«, »nikoli«, »nočem«, »prepovedujem« in negacije drugih jezikov vmesnika.
     private const val NE = "(ne|nikar|brez|razen|don'?t|do not|not|never|no|without|ohne|nicht|skip|ignore|izogib\\p{L}*|izogni\\p{L}*|" +
         "avoid\\p{L}*|instead|rather|except|cannot|\\p{L}+n't|(?:ca|wo|is|are|was|were|does|did|has|have|had|should|would|could|must)n'?t|stay out|leave|alone|" +
-        "nikoli|no[čc]e\\p{L}*|ni|nobe\\p{L}*|nika\\p{L}*|prepove\\p{L}*|prepoved\\p{L}*|tabu|kein\\p{L}*|nie|nunca|jam[aá]s|sans|pas|senza|non)"
+        "nikoli|no[čc]e\\p{L}*|ni|nobe\\p{L}*|nika\\p{L}*|prepove\\p{L}*|prepoved\\p{L}*|tabu|kein\\p{L}*|nie|nunca|jam[aá]s|sans|pas|senza|non|" +
+        // Vrzel pregleda 9e3008fa (20. 12. 2026), popravek v2.3: »Niemals«, »nemoj«, zlito »neodpiraj« so aplikacijo še dovolili. Samo dodane izbire
+        // (unija): vse HEAD-ove izbire zgoraj ostanejo dobesedno, kar je bilo zaprto, ostane zaprto. Zlito »ne«+glagol samo v velelniku,
+        // nedoločniku in 2. osebi znanih glagolov: »neprebrana«, »neodprta«, »neodgovorjeni«, »nedelja«, »nekaj«, »Nebraska« ostanejo navadne besede.
+        // Pogovorno: »nebom«, »nemrem«, »nea« pred glagolom (Nea je tudi ime), »nč« (»nebo« ostane nebo). Zlito z imenom aplikacije: »neviber«, »noWhatsApp«, »brezgmaila«.
+        "ne(?:odpr|odpir|ber|bri[sš]|preber|po[sš]lj|kli[čc]|pi[sš]|za[žz]en|uporab|vklju[čc]|vklop|spro[žz]|poka[žz]|i[sš][čc]|otvor|[sš]alj|zov|korist|" +
+        "odgovor|ulaz|pokre[ćc]|hod|ka[žz])(?:i|ite|e[sš]|i[sš])|ne(?:odpir|odgovarj|prebir|po[sš]ilj|gled|zaganj|uporablj|dotik|tipk|klik|otvar|[čc]it|dir|" +
+        "ulaz|brsk|pritisk|vstop|objavlj)(?:aj|ajte|at|ati|a[sš]|ej|ejte)|nebrati?|neglej(?:te)?|neza[čc]ni|neklikni|nebo[mš]|nebi|nebomo|nebote|nebodo|" +
+        "nemr\\p{L}*|nea(?= +(?:(?:mi|ga|jo|jih|ti|nam) +)?(?!(?:mi|ga|jo|jih|ti|nam|je|si|bi)(?![\\p{L}]))\\p{L}+(?:aj|ajte|i|ite|im|i[sš]|am|a[sš]|at|" +
+        "ati)(?![\\p{L}]))|nč|(?:ne|brez|bez|no|not|non|sans|sin|senza|ohne|nicht|never|nikoli|nikar|nikad)(?:whats ?app|gmail|sms|telegram|signal|viber|" +
+        "messenger|instagram|discord|slack|outlook|proton|yahoo)\\p{L}*|" +
+        // slovensko: »nič« brez strešice samo pred predlogom (»Nic« je tudi ime); »nej trbej«, »nočm«, »nisen« so narečne oblike;
+        // »niti« samo kot »niti slučajno« (»odgovori v niti« je nit pogovora); »pri miru« in »daj mir« zapreta brez glagola »pusti«; »nehaj/prenehaj/prestani« ostanejo gole kot v1 (vedno prenehanje dejanja);
+        // »raje/lieber/mejor … kot/als/que« je zamenjava (kot HEAD-ov »rather«), golo »raje odpri WhatsApp« ostane dovoljeno.
+        "nikdar|nigdar|ni[čc]esar|nič|nic(?= +(?:na|v|iz|od|prek|preko|po|z|s|ve[čc])(?![\\p{L}]))|nih[čc]e|nis(?:em|i|va|ta|mo|te|o|en|n|am|u)|nije|no[čc](?:m|" +
+        "mo|te|[sš])|nima(?:m|[sš]|mo|te|jo)?|nej +tr\\p{L}*|pri miru|na miru|d[ae]j(?:te)? mir|niti (?:slu[čc]ajno|pod razno|v sanjah)|namesto|" +
+        "(?:pre)?nehaj\\p{L}*|prestan\\p{L}*|(?:roke|prste|ostani|bodi|pro[čc]) stran|dr[žz]i\\p{L}* se stran|(?:raje|rajši|rajš|lieber|radije|plut[oô]t|" +
+        "piuttosto|mejor|meglio)(?= +(?:[\\p{L}'-]+ +){0,3}(?:kot|kakor|nego|als|que|che)(?![\\p{L}]))|" +
+        // »pusti« je zanikanje samo ob »zaprt«, na koncu stavka (»WhatsApp pusti, …«, »pusti ga.«) ali tik ob imenu aplikacije (spodaj);
+        // »pusti sporočilo Tini« in »pusti mi muziku« ostaneta dovoljena. Enako »ostane/ostaje zaprt/zatvoren«.
+        "(?:osta[nj]\\p{L}*|pust\\p{L}*|naj bo\\p{L}*|dr[žz]i\\p{L}*) +(?:[\\p{L}']+ +){0,2}(?:zaprt|zatvoren|ugasnjen|izklopljen)\\p{L}*|pusti(?:te)?(?: +(?:ga|jo|" +
+        "to|jih|ih|raje|rajši|kar))?(?! *[^ ,.!?;:])|" +
+        // hrvaško, bosansko, srbsko (latinica): »nema« samo kot glagol (Nemanja je ime), brez golega »niko« (ime Niko; »niko ne …« zapre »ne«).
+        "nemoj\\p{L}*|ne[ćc](?:u|e|es|eš|emo|ete)|nema(?:m|[sš]|mo|te|ju)?|ni[sš]ta|nitko|nigdje|nigde|nipo[sš]to|bez|osim|zabran\\p{L}*|klon\\p{L}* se|" +
+        "mani(?:te)? se|umjesto|umesto|nijed\\p{L}*|izbj?egav\\p{L}*|izbj?egn\\p{L}*|zaobi\\p{L}*|dalje od|podalje od|" +
+        // cirilica: samo cele besede in znani koreni, ne vsaka beseda na »не…/ни…« (»недељу«, »Нини«, »Николи« ostanejo dovoljene);
+        // [nн][eе] zapre tudi »ne« z eno cirilično črko (obhod z dvojnikom znaka).
+        "[nн][eе]|ни|нити|немој\\p{L}*|нећ\\p{L}*|нис(?:ам|и|мо|те|у)|није|никад\\p{L}*|никако|ништа|нико|нигде|нипошто|нема(?:м|ш|мо|те|ју)?|без|осим|" +
+        "забра[нњ]\\p{L}*|ниједн\\p{L}*|прескочи\\p{L}*|клони\\p{L}* се|мани(?:те)? се|на миру|не(?:отвар|отвор|чит|дир|улаз|шаљ|пиш|зов)(?:ај|ајте|и|ите|ати|аш)|" +
+        // nemško: zlito »nichtöffnen« samo z znanimi glagoli (»Nichte« ostane beseda); »bleibt zu«, »lass … zu/in Ruhe« sta zaprtje, »bleibt zu Hause« ne.
+        "niemals|niemand(?:e[mns])?|nichts|nein|nirgend\\p{L}*|keinesfalls|weder|verbiet\\p{L}*|verbot\\p{L}*|untersag\\p{L}*|verzicht\\p{L}*|unterlass\\p{L}*|" +
+        "vermeid\\p{L}*|meide[nt]?|ignor\\p{L}*|ausgenommen|nich|nix|nö|finger (?:weg|von)|au(?:ß|ss)er|anstatt|anstelle|nicht(?:[öo]e?ffne\\p{L}*|lesen|" +
+        "auf\\p{L}+|anfassen|benutzen|schreiben|senden|schicken|starten)|bleib\\p{L}* +(?:zu(?! +hause)|geschlossen|aus(?! *[^ ,.!?;:])|tabu)|" +
+        "l[aä]ss\\p{L}* +(?:[\\p{L}']+ +){0,3}(?:zu(?! *[^ ,.!?;:])|weg(?! *[^ ,.!?;:])|aus(?! *[^ ,.!?;:])|in ruhe|geschlossen)|" +
+        // angleško: »stop«, »nothing«, »nor« niso tukaj, ampak spodaj samo tik pred imenom aplikacije.
+        "neither|none|nobody|nowhere|nope|aint|n't|forbid\\p{L}*|forbade|prohibit\\p{L}*|refrain\\p{L}*|bann?ed|keep (?:out|off|away|clear)|hands? off|" +
+        "stay (?:off|away|clear)|steer clear|(?:any|every)(?:thing|one|where) but|off[ -]limits|hold off|(?:stays?|remains?|kept) +(?:closed|shut)|" +
+        "keep\\p{L}* +(?:[\\p{L}']+ +){1,3}(?:closed|shut)|apart from|aside from|other than|exclud(?:e|es|ed|ing)|off the table|w/o|(?:dont|donot|never|not|" +
+        "cannot)(?:open|read|use|touch|send|launch|text|check)\\p{L}*|" +
+        // italijansko: zlito »nonaprire« samo z znanimi glagoli (»nonna«, »Nonsolocalcio« ostaneta besedi); »mai« in »evita« spodaj ob aplikaciji.
+        // Po zadržanem delu korpusa (po prvi zamrznitvi): »né … né«, okrajšava »nn«; nemški »niemand« samo v sklonih (»Café Niemandsland« je ime).
+        "né|nn|nessun\\p{L}*|niente|nulla|vieta\\p{L}*|proib\\p{L}*|tranne|eccetto|neanche|nemmeno|neppure|guai|invece|anzich[eé]|fuorch[eé]|esclus[oaie]|" +
+        "alla larga|sta\\p{L}* lontan[oa]|lasci\\p{L}* +(?:[\\p{L}']+ +){0,2}(?:stare|perdere|in pace|chius[oaie])|(?:rest|riman)\\p{L}* +chius[oaie]|" +
+        "non(?:aprir\\p{L}*|apri|toccare|usare|mandare|legger\\p{L}*|scrivere|rispondere|inviare|guardare)|" +
+        // špansko: »nada«, »sin«, »salvo«, »menos« spodaj ob aplikaciji (Nada in Salvo sta imeni, slovenski »sin« je beseda; Naloga114bTest, »poslal sin«).
+        "ning[uú]n\\p{L}*|nadie|tampoco|prohib\\p{L}*|excepto|(?:tod[oa]s?|cualquier\\p{L}*(?: cosa)?) menos|en (?:vez|lugar) de|sin (?:abrir|usar|tocar|leer|" +
+        "entrar|mirar|pasar)|no(?:abr[aáeií]\\p{L}*|us(?:es|ar)|toques|tocar|leas|leer|mandes|mandar|env[ií]es|entres|entrar|mires|mirar)|" +
+        "d[eé]j[ae]\\p{L}* +(?:[\\p{L}']+ +){0,2}(?:tranquil[oa]s?|en paz|quiet[oa]|cerrad[oa])|(?:mant[eé]n\\p{L}*|qued\\p{L}*) +(?:[\\p{L}']+ +){0,2}cerrad[oa]|" +
+        "al[eé]ja\\p{L}* de|" +
+        // francosko: »nul…« samo kot »nulle part/nullement« (»null« je tudi ničla); »n'…« zapre tudi ločeni »do n't«.
+        "jamais|aucun\\p{L}*|rien|sauf|interdi\\p{L}*|nulle part|nullement|n'\\p{L}+|hors de question|au lieu|except[ée]|hormis|d[ée]fense d(?:e|'\\p{L}*)|" +
+        "d[ée]fendu\\p{L}*|(?:laiss|gard)\\p{L}* +(?:[\\p{L}']+ +){0,2}(?:tranquilles?|tomber|ferm[ée]\\p{L}*)|rest\\p{L}* +ferm[ée]\\p{L}*|" +
+        "(?<! a )[ée]vit\\p{L}*(?= +(?:d[ei]|que|el|la|los|las|il|lo|le|les|gli)(?![\\p{L}])| +[dl]')|" +
+        // Besede, ki so zanikanje samo, ko neposredno vodijo ime zasebne aplikacije (največ dve besedi vmes, brez veznika ali novega velelnika):
+        // »ustavi branje Gmaila«, »stop opening Outlook«, »pusti WhatsApp«, »mai aprire Signal«, »nada de Telegram«, »nothing on WhatsApp«,
+        // »nesnemaj za Viber« zaprejo; »ustavi glasbo in odpri Viber«, »Stop the timer, then open Gmail«, »Stop & Shop«, »pesem Nothing Else Matters«,
+        // »Pošlji Nemanji«, »Evita« za predlogom »a« ostanejo dovoljeni.
+        "(?:stop\\p{L}*|(?:za)?ustavi\\p{L}*|(?:pre)?nehaj\\p{L}*|prestan\\p{L}*|prekin\\p{L}*|h[öo]rt? auf(?: mit)?|smett\\p{L}*|arr[êe]t\\p{L}*|dej[ae]\\p{L}* de|" +
+        "pusti(?:te)?(?! +(?:[\\p{L}']+ +)?(?:sporo[čc]il|poruk|glasovn|glasb|muzik|glazb|pes[me]|pjesm|video|radio|odprt|(?:mi|nam|ji|mu|jim|da|" +
+        "naj)(?![\\p{L}])))(?![^,.!?;:]{0,40}(?:odprt|vklju[čc]en|pri[žz]gan|otvoren|upaljen))|pust(?! +(?:[\\p{L}']+ +)?(?:sporo[čc]il|poruk|glasovn|glasb|" +
+        "muzik|glazb|pes[me]|pjesm|video|radio|odprt|(?:mi|nam|ji|mu|jim|da|naj)(?![\\p{L}])))(?![^,.!?;:]{0,40}(?:odprt|vklju[čc]en|pri[žz]gan|otvoren|" +
+        "upaljen))|presko[čc]i\\p{L}*|izpusti\\p{L}*|salta\\p{L}*|saut\\p{L}*|[üu]berspring\\p{L}*|pozabi\\p{L}*|zaboravi\\p{L}*|forget|vergiss\\p{L}*|dimentica\\p{L}*|" +
+        "olv[ií]da\\p{L}*|oublie\\p{L}*|dovolj|enough|genug|basta|nothing|statt|(?<! a )[ée]vit\\p{L}*|(?<!v )niti|ne(?!kdaj)\\p{L}{2,}(?:aj|ajte|ite|uj|ujte|ej|" +
+        "ejte))(?=,? +(?:(?!(?:in|pa|ter|and|then|und|dann|i|e|ed|y|et|puis|nato|potem|zatem|onda|poi|luego|ensuite|a|ali|ampak|but|aber|ma|pero|mais|or|oder|" +
+        "o|ou|odpri|otvori|open|[öo]ffne|apri|abre|ouvre|po[sš]lji|po[sš]alji|send|schick|manda|envoie|env[ií]a|preberi|read|lies|leggi|lee|lis|napi[sš]i|" +
+        "write|schreib|scrivi|escribe|[ée]cris|pokli[čc]i|call|ruf|chiama|llama|appelle|poglej|pogledaj|check|preveri|provjeri|" +
+        "proveri)(?![\\p{L}]))[\\p{L}'-]+ +){0,2}(?:whats ?app|gmail|sms|telegram|signal|viber|vibr[aou]m?(?![\\p{L}])|messenger|insta(?:gram|(?![\\p{L}]))|" +
+        "discord|slack|outlook|proton|yahoo|threema|skyp|teams|k-?9|google (?:chat|voice|messages)|samsung (?:messages|e-?mail|e-?po[sš]t)|wasap|votsap|" +
+        "vajber))|" +
+        // Dvojniki med jeziki (»sin« in »nor« sta slovenski besedi, Nada in Salvo imeni, »Mai« nemški mesec): samo tik pred aplikacijo ali z
+        // vmesno besedo istega jezika (»nada de Telegram«, »mai aprire Signal«, »sin abrir el WhatsApp«, »menos los de WhatsApp«);
+        // »kaj je sin napisal na WhatsApp«, »Nada poslala na Viber«, »Anfang Mai per WhatsApp«, »a Salvo por WhatsApp« ostanejo dovoljeni.
+        "(?:sin|nada|mai|salvo|menos|nor)(?= +(?:(?:el|la|los|las|mi|mis|tu|il|lo|gli|le|de|del|di|the|my|on|in|aprire|usare|toccare|leggere|mandare|abrir|" +
+        "leer|usar|tocar|mirar|open|use) +){0,2}(?:whats ?app|gmail|sms|telegram|signal|viber|vibr[aou]m?(?![\\p{L}])|messenger|insta(?:gram|(?![\\p{L}]))|" +
+        "discord|slack|outlook|proton|yahoo|threema|skyp|teams|k-?9|google (?:chat|voice|messages)|samsung (?:messages|e-?mail|e-?po[sš]t)|wasap|votsap|" +
+        "vajber))|" +
+        // Prenehanje z glagolom odpiranja, branja ali pošiljanja zapre tudi, ko je ime aplikacije dlje v stavku (»Stop reading my messages on
+        // WhatsApp«, »Nehaj brati moja sporočila na Viberju«, »Ustavi branje sporočil na Gmailu«); »ustavi predvajanje«, »stop the timer« ne.
+        "(?:stop\\p{L}*|(?:pre)?nehaj\\p{L}*|(?:za)?ustavi\\p{L}*|prestan\\p{L}*|smett\\p{L}* di|arr[êe]t\\p{L}* d[e']|dej[ae]\\p{L}* de),? *(?:(?:z|s|se|sa|to|me|mi|" +
+        "m') *)?(?:odpira\\p{L}*|bra[nt]\\p{L}*|po[sš]ilja\\p{L}*|pisa\\p{L}*|gleda\\p{L}*|uporablja\\p{L}*|brska\\p{L}*|odgovarja\\p{L}*|otvara\\p{L}*|[čc]ita\\p{L}*|" +
+        "slat\\p{L}*|slanj\\p{L}*|(?:open|read|send|us|check|look|text|messag|writ|reply|answer|post|scroll|brows)ing|aprir\\p{L}*|legger\\p{L}*|mandar\\p{L}*|" +
+        "scriver\\p{L}*|usar\\p{L}*|abrir\\p{L}*|leer\\p{L}*|ouvrir|lire|envoyer|utiliser)|h[öo]rt? +(?:\\p{L}+ +){0,2}auf[^.!?]{0,60} zu (?:lesen|[öo]ffnen|" +
+        "schreiben|senden|schicken)|" +
+        // ime aplikacije spredaj: »Yahoo mail preskoči«, »WhatsApp pusti«, »Viber nesnemaj«, »Gmail lahko počaka«. Pripona imena je neomejena le, če pred imenom ni vezaja; za vezajem največ 64 znakov, sicer »sms-sms-…« raste kvadratno.
+        "(?:(?<!-)(?:whats ?app|gmail|sms|telegram|signal|viber|vibr[aou]m?(?![\\p{L}])|messenger|insta(?:gram|(?![\\p{L}]))|discord|slack|outlook|proton|yahoo|" +
+        "threema|skyp|teams|k-?9|google (?:chat|voice|messages)|samsung (?:messages|e-?mail|e-?po[sš]t)|wasap|votsap|vajber)[\\p{L}-]*|(?<=-)(?:whats ?app|" +
+        "gmail|sms|telegram|signal|viber|vibr[aou]m?(?![\\p{L}])|messenger|insta(?:gram|(?![\\p{L}]))|discord|slack|outlook|proton|yahoo|threema|skyp|teams|k-?9|" +
+        "google (?:chat|voice|messages)|samsung (?:messages|e-?mail|e-?po[sš]t)|wasap|votsap|vajber)[\\p{L}-]{0,64})(?: +(?:mail|po[sš]t)\\p{L}*)?,? +(?:(?:pa|" +
+        "raje|rajši|mi|zdaj|danes|to|ga) +){0,2}(?:pusti(?:te)?(?! +(?:[\\p{L}']+ +)?(?:sporo[čc]il|poruk|glasovn|glasb|muzik|glazb|pes[me]|pjesm|video|radio|" +
+        "odprt|(?:mi|nam|ji|mu|jim|da|naj)(?![\\p{L}])))(?![^,.!?;:]{0,40}(?:odprt|vklju[čc]en|pri[žz]gan|otvoren|upaljen))|" +
+        "pust(?! +(?:[\\p{L}']+ +)?(?:sporo[čc]il|poruk|glasovn|glasb|muzik|glazb|pes[me]|pjesm|video|radio|odprt|(?:mi|nam|ji|mu|jim|da|" +
+        "naj)(?![\\p{L}])))(?![^,.!?;:]{0,40}(?:odprt|vklju[čc]en|pri[žz]gan|otvoren|upaljen))|presko[čc]i\\p{L}*|izpusti\\p{L}*|(?:lahko|can|kann) +(?:po[čc]aka|" +
+        "wait|warten)|ne(?!kdaj)\\p{L}{2,}(?:aj|ajte|ite|uj|ujte|ej|ejte)))"
     // vezaj je meja besede: »ne-odpiraj« je zanikanje (ob dvomu ne; tudi »non-stop« zapre, potrdi lastnik)
     private val APOSTROFI = Regex("[\u2018\u2019\u02BC\u00B4\u0060\u2032]")
     private const val NAJVEC_NALOGE = 2000
