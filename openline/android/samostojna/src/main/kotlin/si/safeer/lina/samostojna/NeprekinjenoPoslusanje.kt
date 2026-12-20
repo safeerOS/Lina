@@ -152,3 +152,36 @@ class OdlogPosiljanja {
 
     companion object { const val SEKUND = 3 }
 }
+
+/** Kaj narediti z izrekom, ko je cilj glasovnih narocil racunalnik (stikalo »Pošlji računalniku«). */
+enum class GlasZaRacunalnik { USTAVI_VSE, V_POLJE, ODLOG }
+
+/**
+ * Pregled 20. 12. 2026 (najdbe 3/8 in 10). Vrstni red: »ustavi« je »Ustavi vse« (takoj, brez odloga, pred koncem poslusanja);
+ * gola potrditev (»da«, »ok«) bi na racunalniku potrdila izdajo, zato nikoli ne gre sama (ostane v polju za gumb Poslji);
+ * vse drugo gre v odlog.
+ */
+fun glasZaRacunalnik(izrek: String): GlasZaRacunalnik = when {
+    jeUkazUstavi(izrek) -> GlasZaRacunalnik.USTAVI_VSE
+    jeGolaPotrditev(izrek) -> GlasZaRacunalnik.V_POLJE
+    else -> GlasZaRacunalnik.ODLOG
+}
+
+// Presledki kot \s v JavaScriptu (tudi nedeljivi); brez (?U), ki ga Android ne pozna.
+private const val PR = "[\\s\\p{Z}\\uFEFF]"
+
+/** Zrcalo POTRDITEV_DA_RE iz src/lib/lina/cevovod-izdaje.ts (jePotrditevIzdaje); ob spremembi tam popravi tudi tu. */
+private val POTRDITEV_DA = Regex("$PR*(?:da|ja|potrjujem|potrdi|dovoli(?:m)?|odobrim|odobri|ok|yes|approve)$PR*[!.]*$PR*", RegexOption.IGNORE_CASE)
+
+/** Zrcalo USTAVI iz src/components/lina2/ukaz-ustavi.ts (jeUkazUstavi); ob spremembi tam popravi tudi tu. */
+private val USTAVI = Regex(
+    "$PR*(?:lina[,!]?$PR+)?(?:ustavi(?:$PR+(?:se|vse))?|stop(?:$PR+(?:everything|all))?)(?:,?$PR+(?:lina|prosim|please))?[.!]*$PR*",
+    RegexOption.IGNORE_CASE,
+)
+
+fun jeGolaPotrditev(besedilo: String): Boolean = POTRDITEV_DA.matches(besedilo)
+
+fun jeUkazUstavi(besedilo: String): Boolean = USTAVI.matches(besedilo)
+
+/** Narocilo iz vrste (ZASEDENO) gre racunalniku samo, dokler Lina se poslusa in je Pogovor na zaslonu; sicer ostane v polju. */
+fun smeIzVrste(neprekinjeno: Boolean, pogovorViden: Boolean): Boolean = neprekinjeno && pogovorViden

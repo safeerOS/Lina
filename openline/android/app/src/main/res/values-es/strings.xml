@@ -719,6 +719,8 @@
     <string name="chat_send_pending">Envío al ordenador en %1$d s…</string>
     <string name="chat_send_cancelled">No enviado. El texto sigue en el campo.</string>
     <string name="chat_send_sending">Enviando al ordenador.</string>
+    <string name="chat_confirm_in_field">He oído una confirmación. No la he enviado por mi cuenta; toca Enviar para enviarla.</string>
+    <string name="chat_stop_failed">No he podido detener el ordenador. Inténtalo de nuevo o usa «Detener todo» en el ordenador.</string>
     <string name="set_noise_reduction">Reducción de ruido</string>
     <string name="set_noise_reduction_note">Para lugares ruidosos. Llamadas: Lina filtra el ruido de fondo de quien llama. Micrófono de la asistente: Lina graba con la reducción de ruido del teléfono, detecta sola el final de la voz y su proveedor Gemini transcribe la grabación. Desactivado: como antes (reconocimiento de voz del sistema).</string>
     <string name="set_prewarm">Respuesta más rápida: abrir la sesión del asesor mientras suena</string>
