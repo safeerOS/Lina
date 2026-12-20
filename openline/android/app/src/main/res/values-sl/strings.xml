@@ -790,6 +790,7 @@
     <string name="chat_listen_active_computer">Poslušam za računalnik … (za konec recite »nehaj poslušati«)</string>
     <string name="chat_send_pending">Pošljem računalniku čez %1$d s …</string>
     <string name="chat_send_cancelled">Ni poslano. Besedilo je ostalo v polju.</string>
+    <string name="chat_send_sending">Pošiljam računalniku.</string>
     <string name="set_noise_reduction">Zmanjšanje hrupa</string>
     <string name="set_noise_reduction_note">Za hrupne prostore. Klici: Lina filtrira hrup v ozadju klicatelja. Mikrofon asistentke: Lina snema z zmanjšanjem hrupa telefona, sama zazna konec govora, posnetek pa prepiše vaš ponudnik Gemini. Izklopljeno: kot prej (sistemska prepoznava govora).</string>
     <string name="set_prewarm">Hitrejši odziv: seja s svetovalcem ob zvonjenju</string>

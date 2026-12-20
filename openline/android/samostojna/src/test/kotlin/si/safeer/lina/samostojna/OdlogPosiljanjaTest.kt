@@ -62,4 +62,32 @@ class OdlogPosiljanjaTest {
         assertFalse(o.preklici())
         assertEquals(StanjeOdloga.NIC, o.stanje)
     }
+
+    /** TalkBack: odstevanje se pove enkrat ob zacetku, ne vsako sekundo (vidna stevilka se spreminja brez napovedi). */
+    @Test fun odstevanjeSeNapoveEnkratNaIzrek() {
+        val o = OdlogPosiljanja()
+        val r = o.nov("Odpri poročilo")
+        assertTrue(o.napovej(r), "prva sekunda: napoved")
+        assertFalse(o.napovej(r), "druga sekunda: brez ponovne napovedi")
+        assertFalse(o.napovej(r), "tretja sekunda: brez ponovne napovedi")
+        val nov = o.nov("drugi izrek")
+        assertFalse(o.napovej(r), "zamenjan izrek se ne napove")
+        assertTrue(o.napovej(nov), "nov izrek se napove enkrat")
+        assertFalse(o.napovej(nov))
+        o.preklici()
+        assertFalse(o.napovej(nov), "po preklicu ni napovedi odstevanja")
+    }
+
+    /** Pogled: vrstica odstevanja ni ziva regija (sicer TalkBack bere vsako sekundo); napoved gre skozi [OdlogPosiljanja.napovej]. */
+    @Test fun pogledOdstevanjaNeNapovedujeVsakeSekunde() {
+        val vir = java.io.File("../app/src/main/kotlin/si/safeer/lina/asistent/LinaPogovorPogled.kt").readText()
+        val polje = vir.substringAfter("private val besediloOdloga").substringBefore("private fun odstraniIzPolja")
+        assertFalse("LIVE_REGION" in polje, "besediloOdloga ne sme biti ziva regija")
+        assertTrue("if (odlog.napovej(r)) besediloOdloga.announceForAccessibility(" in vir)
+        val postavitev = java.io.File("../app/src/main/res/layout/activity_dialer.xml").readText()
+        assertFalse("accessibilityLiveRegion" in postavitev.substringAfter("@+id/assistantSendPending\"").substringBefore("@+id/assistantListenBar"))
+        for (l in listOf("", "-sl", "-de", "-it", "-es", "-fr")) {
+            assertTrue("name=\"chat_send_sending\"" in java.io.File("../app/src/main/res/values$l/strings.xml").readText(), "values$l")
+        }
+    }
 }

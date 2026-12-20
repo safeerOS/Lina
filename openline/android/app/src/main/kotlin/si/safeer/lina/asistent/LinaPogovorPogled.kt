@@ -370,9 +370,8 @@ class LinaPogovorPogled(
     // --- Odlog glasovnega narocila za racunalnik (pregled 20. 12. 2026): 3 s v polju z odstevanjem in gumbom Preklici. ---
     private val odlog = si.safeer.lina.samostojna.OdlogPosiljanja()
     private val vrsticaOdloga: View by lazy { a.findViewById(R.id.assistantSendPending) }
-    private val besediloOdloga: TextView by lazy {
-        a.findViewById<TextView>(R.id.assistantSendPendingText).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
-    }
+    // brez zive regije: stevilka se spreminja vsako sekundo, TalkBack bi jo vsakic prebral; napoved je enkratna (odstevaj)
+    private val besediloOdloga: TextView by lazy { a.findViewById(R.id.assistantSendPendingText) }
 
     /** Odstrani [b] s konca polja (tja ga je dal odlog); osnutek pred njim ostane. */
     private fun odstraniIzPolja(b: String) {
@@ -392,6 +391,7 @@ class LinaPogovorPogled(
         if (se > 0) {
             if (!odlog.tece(r)) return
             besediloOdloga.text = a.getString(R.string.chat_send_pending, se)
+            if (odlog.napovej(r)) besediloOdloga.announceForAccessibility(besediloOdloga.text)
             glavna.postDelayed({ odstevaj(r, se - 1) }, 1000)
             return
         }
@@ -400,6 +400,7 @@ class LinaPogovorPogled(
         // Lina se odgovarja ali poslusanje ni vec za racunalnik: besedilo ostane v polju, lastnik ga poslje sam.
         if (caka || !neprekinjeno || !glasRacunalniku() || a.isFinishing) return
         odstraniIzPolja(b)
+        klepetVnos.announceForAccessibility(a.getString(R.string.chat_send_sending)) // vrstica odstevanja je ze skrita
         posljiBesedilo(b, b, naRacunalnik = true)
     }
 

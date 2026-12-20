@@ -718,6 +718,7 @@
     <string name="chat_listen_active_computer">Ascolto per il computer… (di’ «stop listening» per finire)</string>
     <string name="chat_send_pending">Invio al computer tra %1$d s…</string>
     <string name="chat_send_cancelled">Non inviato. Il testo resta nel campo.</string>
+    <string name="chat_send_sending">Invio al computer.</string>
     <string name="set_noise_reduction">Riduzione del rumore</string>
     <string name="set_noise_reduction_note">Per ambienti rumorosi. Chiamate: Lina filtra il rumore di fondo di chi chiama. Microfono dell\'assistente: Lina registra con la riduzione del rumore del telefono, riconosce da sola la fine del parlato e il tuo fornitore Gemini trascrive la registrazione. Disattivato: come prima (riconoscimento vocale del sistema).</string>
     <string name="set_prewarm">Risposta più rapida: apri la sessione del consulente durante lo squillo</string>

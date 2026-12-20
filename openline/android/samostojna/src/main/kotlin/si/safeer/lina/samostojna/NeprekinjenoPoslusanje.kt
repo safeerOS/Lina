@@ -115,6 +115,18 @@ class OdlogPosiljanja {
     /** Nov izrek: vrne oznako stevca za [potece]. */
     fun nov(besedilo: String): Int { caka = besedilo; stanje = StanjeOdloga.CAKA; return ++rod }
 
+    private var napovedan = 0
+
+    /**
+     * Bralnik zaslona: odstevanje izreka z oznako [r] se napove ENKRAT (ob zacetku); klic ob vsaki sekundi vrne true samo prvic,
+     * vidna stevilka se potem spreminja brez napovedi. Zamenjan ali preklican izrek se ne napove.
+     */
+    fun napovej(r: Int): Boolean {
+        if (!tece(r) || napovedan == r) return false
+        napovedan = r
+        return true
+    }
+
     /** Ali stevec z oznako [r] se velja (odstevanje zamenjanega ali preklicanega izreka se ustavi). */
     fun tece(r: Int): Boolean = stanje == StanjeOdloga.CAKA && r == rod
 
