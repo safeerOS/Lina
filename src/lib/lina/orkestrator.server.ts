@@ -769,7 +769,8 @@ export type Orkestrator = {
   /** Preveri cakajoce pomocnike (samo enega ali vse): koncan, zavrnjen, izginil ali cez rok -> izid v zanko. */
   preveriPomocnike(samo?: string): Promise<void>;
   /** izNaprave (naloga 41): odgovor s telefona (/nadaljuj) je lahko samodejen - gre v nalogo kot nezaupan podatek in varovala ne ponastavi. */
-  odgovorLastnika(id: string, besedilo: unknown, izNaprave?: boolean): Promise<StanjeNaloge>;
+  /** odLastnika (20. 12. 2026): odgovor z naprave s podpisanim virom glas/tipkano - lastnikovo navodilo (ne ovit podatek); ostala varovala izNaprave ostanejo. */
+  odgovorLastnika(id: string, besedilo: unknown, izNaprave?: boolean, odLastnika?: boolean): Promise<StanjeNaloge>;
   /** Izbris koncane naloge (stanje; dnevnik dejanj v arhiv/); nekoncana -> napaka »faza«. */
   izbrisi(id: string): Promise<void>;
   izidPomocnika(nalogaId: string): Promise<void>;
@@ -1032,7 +1033,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
    */
   const primeriLastnika = new Map<string, string>();
   /** Popravki lastnika med tekom (usmerjanje naloge); v pomnilniku, kot primeri. */
-  const popravkiMedDelom = new Map<string, { besedilo: string; izNaprave: boolean }[]>();
+  const popravkiMedDelom = new Map<string, { besedilo: string; izNaprave: boolean; odLastnika?: boolean }[]>();
   /** Krog 2 S4: naloge, ki se prav koncujejo (koncaj caka sprostiKernel pred zapisom) - primer takrat ni sprejet v pomnilnik. */
   const koncujejo = new Set<string>();
 
@@ -1912,7 +1913,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         if (popravki) {
           popravkiMedDelom.delete(id);
           for (const p of popravki) {
-            if (!p.izNaprave) {
+            if (!p.izNaprave || p.odLastnika) {
               s.sporocila.push({ vloga: "uporabnik", besedilo: `${ODGOVOR_LASTNIKA} ${p.besedilo}` });
               continue;
             }
@@ -2331,7 +2332,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         return s;
       });
     },
-    async odgovorLastnika(id, besedilo, izNaprave = false) {
+    async odgovorLastnika(id, besedilo, izNaprave = false, odLastnika = false) {
       // naloga 53: odgovor na vprasanje za primer, medtem ko naloga tece - brez vrste naloge (zanka jo drzi do konca teka), predaja v
       // pomnilniku; naloga, ki se je medtem koncala, odgovor tiho prezre
       // slepi pregled 53 #5: odgovor z naprave (lahko samodejen) ne postane lastnikov primer, ki doloci pricakovani izhod preizkusa
@@ -2353,7 +2354,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         if (!p) throw new OrkestratorNapaka("oblika");
         const prej = popravkiMedDelom.get(id) ?? [];
         if (prej.length >= 5) throw new OrkestratorNapaka("faza");
-        popravkiMedDelom.set(id, [...prej, { besedilo: p, izNaprave: izNaprave === true }]);
+        popravkiMedDelom.set(id, [...prej, { besedilo: p, izNaprave: izNaprave === true, odLastnika: izNaprave === true && odLastnika === true }]);
         return s0;
       }
       const st = await vVrsti(id, async () => {
@@ -2374,9 +2375,10 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         }
         s.cakanje = null;
         s.faza = "tece";
-        // telefon ne loci tipkanega od samodejnega odgovora (podpisan niz nima polja): odgovor z naprave je podatek (ovojnica, zaznava vbrizga)
-        if (k) await dodajIzid(s, k, izNaprave ? { ok: true, besedilo: `Odgovor z naprave (lahko samodejen, ni lastnikovo sporocilo): ${b}` } : { ok: true, besedilo: `${ODGOVOR_LASTNIKA} ${b}`, odLastnika: true });
-        else if (!izNaprave) s.sporocila.push({ vloga: "uporabnik", besedilo: `${ODGOVOR_LASTNIKA} ${b}` });
+        // odgovor z naprave je podatek (ovojnica, zaznava vbrizga), razen ce je podpisan vir v2 glas/tipkano (odLastnika; lastnik 20. 12. 2026)
+        const kotPodatek = izNaprave && !odLastnika;
+        if (k) await dodajIzid(s, k, kotPodatek ? { ok: true, besedilo: `Odgovor z naprave (lahko samodejen, ni lastnikovo sporocilo): ${b}` } : { ok: true, besedilo: `${ODGOVOR_LASTNIKA} ${b}`, odLastnika: true });
+        else if (!kotPodatek) s.sporocila.push({ vloga: "uporabnik", besedilo: `${ODGOVOR_LASTNIKA} ${b}` });
         await zapisi(s);
         if (vprasanje) prekliciVprasanjeVLini(root, vprasanje);
         return s;

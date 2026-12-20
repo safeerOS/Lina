@@ -54,6 +54,8 @@ import {
   enakoKonstantno,
   idPripadaKljucu,
   nizNadaljevanja,
+  jeVirNadaljevanja,
+  jeLastnikovVir,
   nizNaloge,
   nizOdobritve,
   VRSTE_ODGOVORA,
@@ -684,21 +686,23 @@ export class KanalStreznik {
     if (s.vrsta === "nadaljuj") {
       // Nadaljevanje obstojece naloge (odgovor Line/lastnika na vprasanje Claude Code): ista vrata kot naloga, podpis naprave,
       // ki je nalogo dala, in nikoli za ustavljeno nalogo (lastnik 23. 11. 2026 »Lina sama odgovori Claude Code«).
-      const { id, besedilo, posiljatelj } = s;
+      const { id, besedilo, posiljatelj, vir } = s;
       const p = typeof id === "string" ? this.pogovori.get(id) : undefined;
       // zavrnitev nadaljevanja NE konca naloge na strani Line (zavrnjeno brez oznake bi jo)
       const zavrni = (i: unknown, razlog = SPOROCILO_NADALJEVANJE_ZAVRNJENO) =>
         this.poslji(sock, { vrsta: "zavrnjeno", id: typeof i === "string" ? i.slice(0, 64) : "", razlog, nadaljevanje: true });
       if (!p || p.ustavljen || !this.seja || posiljatelj !== p.naprava || typeof besedilo !== "string" || !praviUnicode(besedilo)
         || !dovoljenaNaloga({ id: id as string, besedilo, posiljatelj, izvor: "asistent" }, new Set(dovoljene.keys()))) return zavrni(id);
-      if (!this.preveriDokaz(p.naprava, s.dokaz, (cas, e) => nizNadaljevanja(id as string, p.naprava, besedilo, cas, e), dovoljene)) return zavrni(id);
+      if (vir !== undefined && !jeVirNadaljevanja(vir)) return zavrni(id);
+      if (!this.preveriDokaz(p.naprava, s.dokaz, (cas, e) => nizNadaljevanja(id as string, p.naprava, besedilo, cas, e, vir), dovoljene)) return zavrni(id);
       if (!this.vMeji(this.naloge, NAJVEC_NALOG_NA_MINUTO)) return zavrni(id);
       if (razberiOdobritev(besedilo)) return zavrni(id, SPOROCILO_ODOBRITEV_Z_GUMBOM);
       // naloga, ki jo je Claude Code z reply koncal, je spet v teku (stare odobritve ostanejo zaprte, rok tece znova)
       if (p.koncan) { p.koncan = false; p.zacel = this.zdaj(); }
       this.obvesti("notifications/claude/channel", {
         content: ocistiZaSejo(besedilo),
-        meta: { chat_id: id, naprava: p.naprava, nadaljevanje: "da" },
+        // vir (20. 12. 2026): »glas«/»tipkano« = lastnik; »samodejno«/»nejasno«/brez = podatek, ki ni lastnikovo navodilo
+        meta: { chat_id: id, naprava: p.naprava, nadaljevanje: "da", vir: jeLastnikovVir(vir) ? "lastnik" : "nepreverjeno" },
       });
       return;
     }

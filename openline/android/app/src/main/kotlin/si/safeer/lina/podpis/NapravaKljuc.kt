@@ -89,8 +89,8 @@ object NapravaKljuc {
         podpisnik.podpisiNalogo(id, vnos, cas, enkratni)
 
     /** Odgovor v obstojeco nalogo (POST /nadaljuj, 23. 11. 2026); null, ce vnos ni veljaven. */
-    fun podpisiNadaljevanje(id: String, vnos: String, cas: Long, enkratni: String): PodpisanaNaloga? =
-        podpisnik.podpisiNadaljevanje(id, vnos, cas, enkratni)
+    fun podpisiNadaljevanje(id: String, vnos: String, cas: Long, enkratni: String, vir: String? = null): PodpisanaNaloga? =
+        podpisnik.podpisiNadaljevanje(id, vnos, cas, enkratni, vir)
 
     /** Odobritev ene zahteve; zgostitev iz polj, ki jih je lastnik videl. Vrne podpis ali null. */
     fun podpisiOdobritev(

@@ -107,6 +107,24 @@ describe("naloga 41: varovalo orodij po nezaupanem besedilu", () => {
     assert.match(String(izid.rezultat), /^<<<PODATEK/, "odgovor naprave je ovit kot podatek");
   });
 
+  it("lastnikov glas ali tipkano z naprave (podpisan vir, lastnik 20. 12. 2026) je navodilo; samodejno in nejasno ostaneta podatek", async () => {
+    for (const [odLastnika, pricakovano] of [[true, 1], [false, 0]] as const) {
+      const root = await mapa();
+      let pisano = 0;
+      const beri = orodje("beri", "branje", async () => ({ ok: true, rezultat: "x" }));
+      const pisi = orodje("pisi", "pisanje", async () => (pisano++, { ok: true, rezultat: "ok" }), { potrditevZa: async () => false });
+      const m = scenarij([odg([klic("beri", { q: "a" })]), odg([klic("vprasaj_lastnika", { vprasanje: "Naprej?" })]), odg([klic("pisi", { q: "b" })]), odg([], "Koncano.")]);
+      const o = ustvariOrkestrator(root, { ...brez, klicModela: m, orodja: [beri, pisi] });
+      const n = await o.nova({ cilj: "Uredi." });
+      await o.teci(n.id);
+      await o.odgovorLastnika(n.id, "Da, nadaljuj.", true, odLastnika);
+      await cakaj(async () => ["koncano", "caka-potrditev"].includes((await o.preberi(n.id))?.faza ?? ""));
+      assert.equal(pisano, pricakovano, `odLastnika=${odLastnika}`);
+      const izid = (await o.preberi(n.id))!.sporocila.find((x) => x.vloga === "orodje" && x.ime === "vprasaj_lastnika") as { rezultat: string };
+      assert.equal(/^<<<PODATEK/.test(String(izid.rezultat)), !odLastnika);
+    }
+  });
+
   it("naloga 44 (tocka 11, odlocitev lastnika): lastnikov »da« ponastavi varovalo; samodejen odgovor z naprave sam vklopi varovalo", async () => {
     // (a) beri -> vprasaj_lastnika (»Naj nadaljujem?«) -> lastnik napise samo »da« -> vsako lastnikovo sporocilo ponastavi varovalo
     // (prej slepi pregled 41 R4: kratek odgovor ni ponastavil; lastnik 29. 11.: Lina naj Kernel sama uporablja za njegovo nalogo)

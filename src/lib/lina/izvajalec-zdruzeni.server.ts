@@ -6,7 +6,7 @@
  * Če je Claude Code aktiven in naloga izrecno zahteva Claude Code, jo preda njemu.
  */
 import type { Izvajalec, Naloga, Dogodek } from "./asistent.server.ts";
-import type { Dokaz } from "./kanal-claude.ts";
+import type { Dokaz, VirNadaljevanja } from "./kanal-claude.ts";
 import { IzvajalecOrkestrator } from "./izvajalec-orkestrator.server.ts";
 import { IzvajalecClaudeCode } from "./asistent.server.ts";
 
@@ -89,10 +89,10 @@ export class IzvajalecLina implements Izvajalec {
     }
   }
 
-  async nadaljuj(nalogaId: string, besedilo: string, posiljatelj: string, dokaz?: Dokaz): Promise<void> {
+  async nadaljuj(nalogaId: string, besedilo: string, posiljatelj: string, dokaz?: Dokaz, vir?: VirNadaljevanja): Promise<void> {
     const izbrani = this.aktivni.get(nalogaId) ?? this.orkestrator;
     if (izbrani.nadaljuj) {
-      await izbrani.nadaljuj(nalogaId, besedilo, posiljatelj, dokaz);
+      await izbrani.nadaljuj(nalogaId, besedilo, posiljatelj, dokaz, vir);
     }
   }
 

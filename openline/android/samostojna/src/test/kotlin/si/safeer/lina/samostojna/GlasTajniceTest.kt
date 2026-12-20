@@ -224,9 +224,26 @@ class GlasTajniceTest {
     // --- Lastnik 20. 12. 2026: »lina govori samo če odgovarja ali sprašuje uporabnika«: sprotna obvestila racunalnika ostanejo tiho v klepetu. ---
 
     @Test fun naGlasSamoIzidInVprasanje() {
-        for (b in listOf("✅ Računalnik je končal:\nDatoteka je shranjena.", "⚠️ Računalnik:\nNaloga ni uspela.", "Ali naj pošljem mail Marku?"))
+        for (b in listOf("✅ Računalnik je končal:\nDatoteka je shranjena.", "⚠️ Računalnik:\nNaloga ni uspela.", "Ali naj pošljem mail Marku?", "💻 Ali naj nadaljujem?"))
             assertTrue(naGlasObvestilo(b), b)
-        for (b in listOf("💻 Odpiram datoteko", "💻 Ali naj nadaljujem?", "Računalnik je sprejel nalogo št. 12: odpri photocraft", "Klic modela končan.", ""))
+        for (b in listOf("💻 Odpiram datoteko", "Računalnik je sprejel nalogo št. 12: odpri photocraft", "Klic modela končan.", ""))
             assertFalse(naGlasObvestilo(b), b)
+    }
+
+    @Test fun vprasanjeRacunalnikaCeloAliNaZaslonu() {
+        assertEquals("Narisala sem jelko. Ali naj shranim na namizje?", vprasanjeZaGovor("💻 Narisala sem jelko.\nAli naj shranim na namizje?"))
+        assertEquals("Izberi barvo: rdeča ali modra.", vprasanjeZaGovor("💻 Izberi barvo: rdeča ali modra."), "vprasanje brez »?«")
+        assertNull(vprasanjeZaGovor("💻 Naj izbrišem mapo X? Ali naj shranim na namizje?"), "dve vprasanji ostaneta na zaslonu")
+        assertNull(vprasanjeZaGovor("💻 Ali naj " + "zelo ".repeat(60) + "dolgo nadaljujem?"), "predolgo ostane na zaslonu, ne skrajsano")
+    }
+
+    @Test fun napredekNaGlasNajvecVsakih15s() {
+        val g = GlasNapredka()
+        assertTrue(g.lahko("💻 Odpiram Drawing.", 0, dela = true, poslusa = true))
+        assertFalse(g.lahko("💻 Rišem jelko.", 10_000, dela = true, poslusa = true), "prehitro")
+        assertTrue(g.lahko("💻 Rišem jelko.", 15_000, dela = true, poslusa = true))
+        assertFalse(g.lahko("💻 Shranjujem.", 60_000, dela = false, poslusa = true), "naloga ne tece")
+        assertFalse(g.lahko("💻 Shranjujem.", 60_000, dela = true, poslusa = false), "ne poslusa")
+        assertFalse(g.lahko("Shranjujem.", 60_000, dela = true, poslusa = true), "ni obvestilo racunalnika")
     }
 }

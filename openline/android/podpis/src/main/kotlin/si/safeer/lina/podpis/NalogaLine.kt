@@ -10,6 +10,8 @@ data class PodpisanaNaloga(
     val cas: Long,
     val enkratni: String,
     val podpis: String,
+    /** Vir odgovora v nalogo (samo /nadaljuj v2, [VirOdgovora]); null pri nalogi in pri starem nadaljevanju. */
+    val vir: String? = null,
 )
 
 /**
@@ -45,11 +47,11 @@ object NalogaLine {
 
     /** Podpisan odgovor v obstojeco nalogo [id] (POST /nadaljuj); iste meje besedila kot naloga. */
     fun podpisiNadaljevanje(
-        id: String, posiljatelj: String, vnos: String, cas: Long, enkratni: String, podpisnik: (ByteArray) -> String,
+        id: String, posiljatelj: String, vnos: String, cas: Long, enkratni: String, vir: String? = null, podpisnik: (ByteArray) -> String,
     ): PodpisanaNaloga? {
         val b = besedilo(vnos) ?: return null
         if (id.length < NAJKRAJSI_ID) return null
-        val niz = NiziLine.nizNadaljevanja(id, posiljatelj, b, cas, enkratni) ?: return null
-        return PodpisanaNaloga(id, posiljatelj, b, cas, enkratni, podpisnik(niz.toByteArray(Charsets.UTF_8)))
+        val niz = NiziLine.nizNadaljevanja(id, posiljatelj, b, cas, enkratni, vir) ?: return null
+        return PodpisanaNaloga(id, posiljatelj, b, cas, enkratni, podpisnik(niz.toByteArray(Charsets.UTF_8)), vir)
     }
 }

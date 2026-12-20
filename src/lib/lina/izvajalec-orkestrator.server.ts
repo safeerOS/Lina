@@ -7,10 +7,10 @@
 import { besediloZPrograni } from "./asistent.server.ts";
 import { createHash } from "node:crypto";
 import type { Izvajalec, Naloga, Dogodek } from "./asistent.server.ts";
-import type { Dokaz } from "./kanal-claude.ts";
+import type { Dokaz, VirNadaljevanja } from "./kanal-claude.ts";
 import { orkestrator, jeOrkestratorVklopljen, type StanjeNaloge } from "./orkestrator.server.ts";
 import { resolveDataDir } from "./store.server.ts";
-import { zgostitevPrikaza } from "./kanal-claude.ts";
+import { jeLastnikovVir, zgostitevPrikaza } from "./kanal-claude.ts";
 import { odgovoriNaVprasanje, stanjeVprasanjZaRoot } from "./vprasanja-agentov.server.ts";
 
 export type MoznostiIzvajalcaOrkestrator = {
@@ -326,12 +326,13 @@ export class IzvajalecOrkestrator implements Izvajalec {
     a.naDogodek({ vrsta: "izid", ok: false, besedilo: konec?.odgovor ? `${konec.odgovor}\n\n${sporocilo}` : sporocilo });
   }
 
-  async nadaljuj(nalogaId: string, besedilo: string, posiljatelj: string, _dokaz?: Dokaz): Promise<void> {
+  async nadaljuj(nalogaId: string, besedilo: string, posiljatelj: string, _dokaz?: Dokaz, vir?: VirNadaljevanja): Promise<void> {
     const a = this.aktivne.get(nalogaId);
     if (!a || a.posiljatelj !== posiljatelj) throw new Error("Naloga ni bila najdena.");
     // naloga 41: odgovor s telefona je lahko samodejni odgovor Line (SamodejniOdgovor) - ne velja kot lastnikovo sporocilo;
-    // podpis naprave je ze preveril AsistentStreznik, spletne seje (token) telefon nima
+    // 20. 12. 2026: podpisan vir »glas«/»tipkano« (v2) je lastnikovo navodilo; samodejno, nejasno in stari telefon (v1) ostanejo podatek.
+    // Podpis naprave je ze preveril AsistentStreznik, spletne seje (token) telefon nima.
     const o = orkestrator(this.root);
-    await o.odgovorLastnika(a.orkestratorId, besedilo, true);
+    await o.odgovorLastnika(a.orkestratorId, besedilo, true, jeLastnikovVir(vir));
   }
 }

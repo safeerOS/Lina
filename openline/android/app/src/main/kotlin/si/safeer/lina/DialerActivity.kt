@@ -745,6 +745,14 @@ class DialerActivity : Activity() {
             racunalnikSeznanjen = { AsistentShramba.beri(this) != null },
             posljiRacunalniku = { besedilo, izid -> if (::asistent.isInitialized) asistent.poslji(besedilo, izid) else izid(si.safeer.lina.samostojna.IzidPredaje.NEDOSEGLJIV, null) },
             posljiZPriponkami = { besedilo, priponke, izid -> if (::asistent.isInitialized) asistent.poslji(besedilo, izid, priponke = priponke) else izid(si.safeer.lina.samostojna.IzidPredaje.NEDOSEGLJIV, null) },
+            nadaljujRacunalnik = { besedilo, pritisnjeno, neuspeh ->
+                ::asistent.isInitialized && asistent.nalogaZaOdgovor() != null && run {
+                    val vir = si.safeer.lina.podpis.VirOdgovora.zaOdgovor(pritisnjeno, asistent.cakaOdgovor, besedilo)
+                    val nejasno = vir == si.safeer.lina.podpis.VirOdgovora.NEJASNO
+                    // nejasen izrek ali neznan izid nikoli kot nova naloga (tudi ce ga racunalnik takoj ne more sprejeti): v polje
+                    asistent.nadaljuj(besedilo, vir) { dokoncno -> neuspeh(nejasno || !dokoncno) } || (nejasno && !pritisnjeno).also { if (it) neuspeh(true) }
+                }
+            },
             shraniZaPozneje = { besedilo, obIzidu -> ::asistent.isInitialized && asistent.shraniZaPozneje(besedilo, obIzidu) })
         // Podmeniji nastavitev (lastnik 22. 11. 2026); po LinaPogovorPogled, ker ta v nastavitve vstavi razdelka Ime in Spomin.
         nastavitveMeni = si.safeer.lina.asistent.NastavitveMeni(this, { showTab(Zavihek.TELEFON) }, { showTab(Zavihek.RACUNALNIK) }, { opozorilo.pokazi() })
@@ -759,7 +767,7 @@ class DialerActivity : Activity() {
                 zadnjiOknoOdobritve?.dismiss(); zadnjiOknoOdobritve = null
             }
         }
-        asistent.naSporociloVPogovor = { msg -> samostojniPogled.dodajObvestiloRacunalnika(msg) }
+        asistent.naSporociloVPogovor = { msg, vprasanje -> samostojniPogled.dodajObvestiloRacunalnika(msg, vprasanje = vprasanje) }
         // En gumb »Skeniraj QR« za obe poti (lastnik 14. 11. 2026): isti bralnik kot v koraku 2.
         assistantOpenSetupButton.setOnClickListener { showTab(Zavihek.TELEFON) }
         findViewById<Button>(R.id.setupCodeButton).setOnClickListener { izberiNacinKode() }
@@ -1017,7 +1025,8 @@ class DialerActivity : Activity() {
                 izbire.forEachIndexed { i, besedilo ->
                     vrsta.addView(Button(this, null, 0, if (i == 0) R.style.Gw_Button_Solid else R.style.Gw_Button).apply {
                         text = besedilo
-                        setOnClickListener { asistent.nadaljuj(besedilo) }
+                        // predlog je napisal model: dotik ostane podatek kot pred v2 (pregled 20. 12. 2026), ne lastnikovo navodilo
+                        setOnClickListener { asistent.nadaljuj(besedilo, si.safeer.lina.podpis.VirOdgovora.NEJASNO) }
                     }, android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = (8 * resources.displayMetrics.density).toInt() })
                 }
             }
@@ -1270,7 +1279,7 @@ class DialerActivity : Activity() {
                 .pokaziVarno()
             return
         }
-        val ok = if (odgovor) asistent.nadaljuj(assistantTaskInput.text.toString()) else asistent.poslji(assistantTaskInput.text.toString())
+        val ok = if (odgovor) asistent.nadaljuj(assistantTaskInput.text.toString(), si.safeer.lina.podpis.VirOdgovora.TIPKANO) else asistent.poslji(assistantTaskInput.text.toString())
         if (!ok) return toast(getString(R.string.assistant_bad_text))
         assistantTaskInput.setText("")
     }
@@ -1284,6 +1293,8 @@ class DialerActivity : Activity() {
         // Samostojni orkestrator in programerska naloga Line na racunalniku sama zakljucita in preverita izid (ovijCilj);
         // pregled izida (AGENTS.md tocka (c)) velja samo za zunanjo sejo Claude Code, nikoli za Linina lastna porocila.
         if (!si.safeer.lina.samostojna.SamodejniOdgovor.aliPreglejIzid(naloga, izid)) return
+        // lastnik poslusa z glasom (pogovor med nalogo, 20. 12. 2026): vprasanje slisi sam in odgovori z glasom - Lina ne odgovarja namesto njega
+        if (!izid && ::samostojniPogled.isInitialized && samostojniPogled.glasGreVNalogo()) return
         val s = asistent.samodejni
         val razlogBrez = when {
             s.ustavljen(id) -> getString(R.string.assistant_auto_off)
@@ -1302,7 +1313,7 @@ class DialerActivity : Activity() {
                 is si.safeer.lina.samostojna.SamodejniOdgovor.Odlocitev.Poslji ->
                     // lastnik je medtem morda ze odgovoril, ustavil ali dal novo nalogo: takrat Lina ne poslje nicesar
                     if (asistent.nalogaZaOdgovor() == id && (asistent.cakaOdgovor || izid) && s.porabi(id)) {
-                        if (!asistent.nadaljuj(o.besedilo, samodejno = true)) vprasajLastnika(vprasanje, getString(R.string.assistant_auto_busy))
+                        if (!asistent.nadaljuj(o.besedilo, si.safeer.lina.podpis.VirOdgovora.SAMODEJNO)) vprasajLastnika(vprasanje, getString(R.string.assistant_auto_busy))
                         else asistent.povzetekSamodejnih.odgovorila(o.besedilo)
                     }
                 is si.safeer.lina.samostojna.SamodejniOdgovor.Odlocitev.VprasajLastnika -> if (!izid) {

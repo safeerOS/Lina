@@ -720,6 +720,7 @@
     <string name="chat_send_pending">Envoi à l\'ordinateur dans %1$d s…</string>
     <string name="chat_send_cancelled">Non envoyé. Le texte reste dans le champ.</string>
     <string name="chat_send_sending">Envoi à l\'ordinateur.</string>
+    <string name="chat_computer_question_on_screen">L\'ordinateur pose une question ; elle est à l\'écran.</string>
     <string name="chat_confirm_in_field">J’ai entendu une confirmation. Je ne l’ai pas envoyée moi-même ; touchez Envoyer.</string>
     <string name="chat_stop_failed">Je n’ai pas pu arrêter l’ordinateur. Réessayez ou utilisez « Tout arrêter » sur l’ordinateur.</string>
     <string name="set_noise_reduction">Réduction du bruit</string>

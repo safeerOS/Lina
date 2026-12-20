@@ -43,6 +43,7 @@ import {
   nizDogodkov,
   nizKlici,
   nizNadaljevanja,
+  jeVirNadaljevanja,
   nizNaloge,
   nizLokalnegaModela,
   nizOdobritve,
@@ -1467,18 +1468,20 @@ export class AsistentStreznik {
    * (lastnik 23. 11. 2026 »Lina sama odgovori Claude Code«). Samo naprava, ki je nalogo dala; podpis nizNadaljevanja.
    */
   private async nadaljevanje(t: Record<string, unknown>) {
-    const { id, posiljatelj, besedilo } = t;
+    const { id, posiljatelj, besedilo, vir } = t;
     const n = typeof id === "string" ? this.naloge.get(id) : undefined;
     if (typeof besedilo !== "string" || !besedilo.trim() || besedilo.length > NAJVEC_ZNAKOV || !praviUnicode(besedilo)) {
       throw new Napaka(400, "oblika", "Besedilo je prazno, predolgo ali ni veljaven Unicode.");
     }
+    if (vir !== undefined && !jeVirNadaljevanja(vir)) throw new Napaka(400, "oblika", "Neznan vir odgovora.");
     if (!n || n.posiljatelj !== posiljatelj) throw zavrnjeno();
-    const dokaz = await this.preveri(posiljatelj, t, (c, e) => nizNadaljevanja(id as string, posiljatelj as string, besedilo, c, e));
+    // vir je v podpisu (v2): zamenjan ali dodan vir ne ustreza podpisu
+    const dokaz = await this.preveri(posiljatelj, t, (c, e) => nizNadaljevanja(id as string, posiljatelj as string, besedilo, c, e, vir));
     // CRR4-1: zakasnjena ponovitev ustavitve bi sicer ustavila sprejeto nadaljevanje; kot kanal (p.ustavljen) - ustavljena se ne nadaljuje
     if (n.ustavljena) throw new Napaka(409, "ni-v-teku", "Naloga ni v teku ali nadaljevanje ni dovoljeno.");
     if (!this.m.izvajalec.nadaljuj) throw new Napaka(501, "ni-podprto", "Izvajalec ne podpira odgovora v nalogo.");
     try {
-      await this.m.izvajalec.nadaljuj(id as string, besedilo, posiljatelj as string, dokaz);
+      await this.m.izvajalec.nadaljuj(id as string, besedilo, posiljatelj as string, dokaz, vir);
     } catch (e) {
       // kot zgoraj (A-17): podrobnost samo v dnevnik
       this.dnevnik(`nadaljevanje ni sprejeto: ${(e as Error).message.slice(0, 300)}`);

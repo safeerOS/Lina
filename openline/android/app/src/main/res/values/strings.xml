@@ -791,6 +791,7 @@
     <string name="chat_send_pending">Sending to the computer in %1$d s…</string>
     <string name="chat_send_cancelled">Not sent. The text stays in the field.</string>
     <string name="chat_send_sending">Sending to the computer.</string>
+    <string name="chat_computer_question_on_screen">The computer is asking something; the question is on the screen.</string>
     <string name="chat_confirm_in_field">Heard a confirmation. I did not send it on my own; tap Send to send it.</string>
     <string name="chat_stop_failed">I could not stop the computer. Try again or use “Stop all” on the computer.</string>
     <string name="set_noise_reduction">Noise reduction</string>

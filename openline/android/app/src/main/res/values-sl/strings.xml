@@ -792,6 +792,7 @@
     <string name="chat_send_pending">Pošljem računalniku čez %1$d s …</string>
     <string name="chat_send_cancelled">Ni poslano. Besedilo je ostalo v polju.</string>
     <string name="chat_send_sending">Pošiljam računalniku.</string>
+    <string name="chat_computer_question_on_screen">Računalnik nekaj sprašuje, vprašanje je na zaslonu.</string>
     <string name="chat_confirm_in_field">Slišala sem potrditev. Sama je nisem poslala; pošlji jo z gumbom Pošlji.</string>
     <string name="chat_stop_failed">Računalnika nisem mogla ustaviti. Poskusi znova ali uporabi »Ustavi vse« na računalniku.</string>
     <string name="set_noise_reduction">Zmanjšanje hrupa</string>

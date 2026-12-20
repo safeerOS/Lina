@@ -49,7 +49,11 @@ object AsistentProtokol {
         }.toString()
 
     /** POST /nadaljuj: ista polja kot naloga (podpis nizNadaljevanja). */
-    fun teloNadaljevanja(n: PodpisanaNaloga): String = teloNaloge(n)
+    fun teloNadaljevanja(n: PodpisanaNaloga): String = buildJsonObject {
+        put("id", n.id); put("posiljatelj", n.posiljatelj); put("besedilo", n.besedilo)
+        put("cas", n.cas); put("enkratni", n.enkratni); put("podpis", n.podpis)
+        n.vir?.let { put("vir", it) }
+    }.toString()
 
     fun teloUstavitve(id: String, posiljatelj: String, cas: Long, enkratni: String, podpis: String): String = buildJsonObject {
         put("id", id); put("posiljatelj", posiljatelj); put("cas", cas); put("enkratni", enkratni); put("podpis", podpis)

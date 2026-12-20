@@ -74,8 +74,8 @@ class Podpisnik(
     fun podpisiNalogo(id: String, vnos: String, cas: Long, enkratni: String): PodpisanaNaloga? =
         if (!sme()) null else NalogaLine.podpisi(id, idNaprave(), vnos, cas, enkratni, podpisi)
 
-    fun podpisiNadaljevanje(id: String, vnos: String, cas: Long, enkratni: String): PodpisanaNaloga? =
-        if (!sme()) null else NalogaLine.podpisiNadaljevanje(id, idNaprave(), vnos, cas, enkratni, podpisi)
+    fun podpisiNadaljevanje(id: String, vnos: String, cas: Long, enkratni: String, vir: String? = null): PodpisanaNaloga? =
+        if (!sme()) null else NalogaLine.podpisiNadaljevanje(id, idNaprave(), vnos, cas, enkratni, vir, podpisi)
 
     fun podpisiOdobritev(
         zahtevaId: String, dovoli: Boolean, cas: Long, enkratni: String, chatId: String, orodje: String, predogled: String, opis: String,

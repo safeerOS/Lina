@@ -70,6 +70,15 @@ fun kratkoZaGovor(besedilo: String, najvec: Int = NAJVEC_ZNAKOV_GOVORA): String 
     return if (druga != null && prva.length + 1 + druga.length <= najvec) "$prva $druga" else prva
 }
 
+/**
+ * Vprasanje racunalnika za govor: CELO besedilo (brez oznake 💻) ali null, ce je daljse od [najvec] ali vsebuje vec vprasanj - takrat
+ * ostane na zaslonu. Nikoli ne skrajsuje: lastnik mora slisati vse, preden glasovni odgovor velja kot navodilo (pregled 20. 12. 2026).
+ */
+fun vprasanjeZaGovor(besedilo: String, najvec: Int = NAJVEC_ZNAKOV_GOVORA): String? {
+    val t = besediloBrezMarkdowna(besedilo).trimStart { !it.isLetterOrDigit() }.replace(Regex("\\s+"), " ").trim()
+    return t.takeIf { it.isNotEmpty() && it.length <= najvec && it.count { c -> c == '?' } <= 1 }
+}
+
 class ZahtevaGlasu(val url: String, val glave: Map<String, String>, val telo: String)
 
 /** Telo kot teloGlasu v glas.ts: »{navodilo}: {besedilo}«, samo zvok, seme, sl-SI, glas Kore. */
@@ -195,6 +204,25 @@ class VrstaGovora(
  */
 fun naGlasObvestilo(besedilo: String): Boolean {
     val b = besedilo.trim()
-    if (b.isEmpty() || b.startsWith("💻")) return false
+    if (b.isEmpty()) return false
+    // vprasanje racunalnika je vprasanje lastniku (lastnik 20. 12. 2026 popoldne: pogovor med nalogo) - takoj na glas
+    if (b.startsWith("💻")) return b.contains('?')
     return b.startsWith("✅") || b.startsWith("⚠️") || b.contains('?')
+}
+
+/**
+ * Sprotni napredek racunalnika na glas (po zgledu OpenSky, ki pove vsak korak): samo med tekoco nalogo in neprekinjenim
+ * poslusanjem, najvec enkrat na [razmikMs], da mikrofon (zaprt med govorom) ne zamudi lastnika. Ura je vhod (preizkusi).
+ */
+class GlasNapredka(private val razmikMs: Long = 15_000) {
+    private var zadnji = Long.MIN_VALUE / 2
+
+    fun lahko(besedilo: String, zdajMs: Long, dela: Boolean, poslusa: Boolean): Boolean {
+        val b = besedilo.trim()
+        if (!dela || !poslusa || !b.startsWith("💻") || b.length < 6 || zdajMs - zadnji < razmikMs) return false
+        zadnji = zdajMs
+        return true
+    }
+
+    fun ponastavi() { zadnji = Long.MIN_VALUE / 2 }
 }

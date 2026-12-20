@@ -31,6 +31,7 @@ import {
   zgostitevPrikaza,
   VRSTE_ODGOVORA,
   type Dokaz,
+  type VirNadaljevanja,
   type VrstaOdgovora,
   type ZaKanal,
 } from "./kanal-claude.ts";
@@ -73,7 +74,7 @@ export interface Izvajalec {
    * Odgovor ali nadaljnje navodilo v ISTO nalogo (lastnik 23. 11. 2026). `dokaz` je podpis naprave, ki je nalogo dala
    * (kanal-claude.ts nizNadaljevanja). Izvajalec brez te zmoznosti ga nima (telefon dobi 501).
    */
-  nadaljuj?(nalogaId: string, besedilo: string, posiljatelj: string, dokaz?: Dokaz): Promise<void>;
+  nadaljuj?(nalogaId: string, besedilo: string, posiljatelj: string, dokaz?: Dokaz, vir?: VirNadaljevanja): Promise<void>;
 }
 
 /** Najdaljse navodilo, ki ga sprejmemo (glas ali besedilo); daljse je napaka ali zloraba. */
@@ -697,7 +698,7 @@ export class IzvajalecClaudeCode implements Izvajalec {
    * Odgovor v isto nalogo (vprasanje Claude Code): samo naprava, ki je nalogo dala; koncana z reply se odpre znova. Podpis preveri
    * kanal (nizNadaljevanja) - Lina ga samo posreduje.
    */
-  async nadaljuj(nalogaId: string, besedilo: string, posiljatelj: string, dokaz?: Dokaz): Promise<void> {
+  async nadaljuj(nalogaId: string, besedilo: string, posiljatelj: string, dokaz?: Dokaz, vir?: VirNadaljevanja): Promise<void> {
     const znana = this.aktivne.get(nalogaId) ?? this.koncane.get(nalogaId);
     if (!znana || znana.posiljatelj !== posiljatelj || !dovoljenaNaloga({ id: nalogaId, besedilo, posiljatelj, izvor: "asistent" }, this.m.ozjiKrog())) {
       throw new Error("Nadaljevanje ni dovoljeno.");
@@ -711,7 +712,7 @@ export class IzvajalecClaudeCode implements Izvajalec {
       const n = this.odprteZaNadaljevanje.get(nalogaId);
       if (n !== undefined) this.odprteZaNadaljevanje.set(nalogaId, n + 1);
     }
-    this.poslji(s, { vrsta: "nadaljuj", id: nalogaId, besedilo, posiljatelj, dokaz });
+    this.poslji(s, { vrsta: "nadaljuj", id: nalogaId, besedilo, posiljatelj, dokaz, ...(vir ? { vir } : {}) });
   }
 
   zapri(): void {

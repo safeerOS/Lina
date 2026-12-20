@@ -68,6 +68,11 @@ class LinaPogovorPogled(
     private val posljiRacunalniku: (String, (si.safeer.lina.samostojna.IzidPredaje, String?) -> Unit) -> Unit = { _, izid -> izid(si.safeer.lina.samostojna.IzidPredaje.NEDOSEGLJIV, null) },
     /** E0f(b): izrecni ukaz s priponkami; privzeto brez priponk (stari klicatelji). */
     private val posljiZPriponkami: (String, List<si.safeer.lina.samostojna.Priponka>, (si.safeer.lina.samostojna.IzidPredaje, String?) -> Unit) -> Unit = { b, _, izid -> posljiRacunalniku(b, izid) },
+    /**
+     * Odgovor v TEKOCO nalogo (POST /nadaljuj s podpisanim virom; lastnik 20. 12. 2026): besedilo, pritisnjen gumb Poslji, ob zavrnitvi(v polje).
+     * false = ni naloge - klicatelj ravna kot prej (vrsta).
+     */
+    private val nadaljujRacunalnik: (String, Boolean, (Boolean) -> Unit) -> Boolean = { _, _, _ -> false },
     /** Shrani nalogo, ki jo telefon poslje, ko bo racunalnik dosegljiv (lastnikova potrditev v oknu). */
     private val shraniZaPozneje: (String, (si.safeer.lina.samostojna.IzidPredaje, String?) -> Unit) -> Boolean = { _, _ -> false },
 ) {
@@ -280,6 +285,7 @@ class LinaPogovorPogled(
     private val stikaloRacunalnik: android.widget.Switch by lazy { a.findViewById(R.id.assistantListenToComputer) }
     /** Naloga na racunalniku tece (sprejeta, koncni izid se ni prisel): tisina med cakanjem ne ustavi poslusanja. */
     private var racunalnikDela = false
+    private val glasNapredka = si.safeer.lina.samostojna.GlasNapredka()
     /** Glasovno narocilo, ki je dobilo ZASEDENO: gre racunalniku, ko tekoca naloga konca (eno; novejse ga zamenja). */
     private var cakajocaNaloga: Pair<Asistent, String>? = null
     /** Slisana gola potrditev, ki caka v polju: gumb Poslji jo (nespremenjeno) poslje racunalniku, sama ne gre nikoli. */
@@ -432,6 +438,23 @@ class LinaPogovorPogled(
         if (caka || !neprekinjeno || !glasRacunalniku() || a.isFinishing) return
         odstraniIzPolja(b)
         klepetVnos.announceForAccessibility(a.getString(R.string.chat_send_sending)) // vrstica odstevanja je ze skrita
+        // med tekoco nalogo gre izrek v ISTO nalogo (OpenSky »steer«); ce je racunalnik ne sprejme, v vrsto kot prej
+        if (racunalnikDela && nadaljujRacunalnik(b, false) { nejasno -> glavna.post { poZavrnitvi(b, nejasno) } }) {
+            sporocila += (false to b); prisilnoNaDno = true; osvezi() // lastnikov izrek ostane viden v pogovoru
+            return
+        }
+        posljiBesedilo(b, b, naRacunalnik = true)
+    }
+
+    /**
+     * Racunalnik odgovora v nalogo ni sprejel: kot prej v vrsto za naslednjo nalogo, a samo, ce lastnik se poslusa za racunalnik;
+     * nejasen izrek (podatek) nikoli sam kot nova naloga - ostane v polju (pregled 20. 12. 2026).
+     */
+    private fun poZavrnitvi(b: String, nejasno: Boolean) {
+        if (a.isFinishing) return
+        val i = sporocila.lastIndexOf(false to b)
+        if (i >= 0) { sporocila.removeAt(i); osvezi() }
+        if (nejasno || !neprekinjeno || !racunalnikDela || !glasRacunalniku()) { vstaviGovor(b); return }
         posljiBesedilo(b, b, naRacunalnik = true)
     }
 
@@ -708,16 +731,21 @@ class LinaPogovorPogled(
     }
 
     /** Glavna nit: pregledno sporočilo o poteku ali zaključku naloge na računalniku neposredno v Pogovoru (0.2.26). */
-    fun dodajObvestiloRacunalnika(besedilo: String, naGlas: Boolean = si.safeer.lina.samostojna.naGlasObvestilo(besedilo)) {
+    fun dodajObvestiloRacunalnika(besedilo: String, naGlas: Boolean = si.safeer.lina.samostojna.naGlasObvestilo(besedilo), vprasanje: Boolean = false) {
         if (a.isFinishing || a.isDestroyed) return
         val c = besedilo.trim()
         if (c.isEmpty() || sporocila.lastOrNull()?.second == c) return
         sporocila += true to c
-        // Na glas samo koncni izid, vprasanje lastniku in izid dejanja (naGlasObvestilo, lastnik 20. 12. 2026); sprotna stanja ostanejo tiho v klepetu.
-        if (naGlas) povejNaGlas(c)
+        // Na glas koncni izid in vprasanje lastniku (naGlasObvestilo); sprotni napredek kratko, najvec na 15 s (GlasNapredka, po zgledu OpenSky).
+        if (vprasanje) {
+            // vprasanje racunalnika se pove CELO ali nic (predolgo ali vec vprasanj: na zaslonu), nikoli skrajsano
+            if (neprekinjeno) zaGovor += si.safeer.lina.samostojna.vprasanjeZaGovor(c) ?: a.getString(R.string.chat_computer_question_on_screen)
+        } else if (naGlas) povejNaGlas(c)
+        else if (glasNapredka.lahko(c, android.os.SystemClock.elapsedRealtime(), racunalnikDela, neprekinjeno)) povejNaGlas(c)
         if (c.startsWith("✅") || c.startsWith("⚠️")) {
             racunalnikDela = false
             ukazPoslusanja.ponastavi()
+            glasNapredka.ponastavi()
             // narocilo iz vrste: zdaj je racunalnik prost
             cakajocaNaloga?.let { (asist, t) ->
                 if (si.safeer.lina.samostojna.smeIzVrste(neprekinjeno, klepetBlok.isShown)) { cakajocaNaloga = null; glavna.post { predajNalogo(asist, t) } }
@@ -940,6 +968,9 @@ class LinaPogovorPogled(
         osvezi()
     }
 
+    /** Ali gre lastnikov izrek v tekoco nalogo (takrat Lina ne odgovarja namesto njega; DialerActivity.samodejnoOdgovori). */
+    fun glasGreVNalogo(): Boolean = neprekinjeno && racunalnikDela && glasRacunalniku()
+
     /** Ali ima Lina mozgane (kljuc ali prijava Google s projektom); uporablja povzetek klicatelja v zavihku Klici. */
     fun imaMozgane(): Boolean = imaDostop()
 
@@ -967,7 +998,10 @@ class LinaPogovorPogled(
         potrditevVPolju = null
         if (cakalo) vrsticaOdloga.visibility = View.GONE
         if (priponke.isEmpty()) {
-            if (cakalo && !nezaupano && glasRacunalniku()) posljiBesedilo(vnos, vnos, naRacunalnik = true)
+            // potrjeno z gumbom med tekoco nalogo (npr. gol »da« iz polja): v ISTO nalogo kot tipkano, sicer kot prej
+            if (cakalo && !nezaupano && glasRacunalniku() && racunalnikDela && nadaljujRacunalnik(vnos, true) { _ -> glavna.post { poZavrnitvi(vnos, nejasno = true) } }) {
+                sporocila += (false to vnos); prisilnoNaDno = true; osvezi()
+            } else if (cakalo && !nezaupano && glasRacunalniku()) posljiBesedilo(vnos, vnos, naRacunalnik = true)
             else posljiBesedilo(vnos, vnos, nezaupano = nezaupano)
             return
         }

@@ -19,7 +19,7 @@ import {
   AsistentStreznik, MAPA_DNEVNIKA_NALOG, NAJVEC_NEZNANIH_NA_MINUTO, NAJVEC_POVEZAV_NA_NASLOV, NAJVEC_ZAHTEV_NA_MINUTO, NAJVEC_ZAVRNITEV_NA_MINUTO, POT, odtisPotrdila, potrdiloAsistenta, ustvariPotrdilo, zasebenNaslov, zasebenOdjemalec,
   dogodkiDoMeje, NAJVEC_DOGODKOV, NAJVEC_ODGOVOR_DOGODKOV_B, POTI_ODDALJENO, POT_SLIKA_KONTROLE, POT_DATOTEKA, ponovitevUstavitve,
 } from "./asistent-streznik.server.ts";
-import { OKNO_PODPISA_MS, idIzKljuca, nizDogodkov, nizNadaljevanja, nizKlici, nizNaloge, nizOdobritve, nizKljucev, nizSinhron, nizSlikeKontrole, nizDatoteke, nizUstavitve, zgostitevPrikaza, zgostitevSinhron, type Dokaz } from "./kanal-claude.ts";
+import { type VirNadaljevanja, OKNO_PODPISA_MS, idIzKljuca, nizDogodkov, nizNadaljevanja, nizKlici, nizNaloge, nizOdobritve, nizKljucev, nizSinhron, nizSlikeKontrole, nizDatoteke, nizUstavitve, zgostitevPrikaza, zgostitevSinhron, type Dokaz } from "./kanal-claude.ts";
 import { klicePoznejeZa } from "./asistent-telefon.server.ts";
 import { zapisiOpenLineNotranje } from "./openline-povabilo.server.ts";
 import { writeJson } from "./store.server.ts";
@@ -620,7 +620,7 @@ test("od telefona do Claude Code: vprasanje -> /nadaljuj v isti chat_id -> konca
     assert.deepEqual(d.telo, { dogodki: [{ vrsta: "stanje", besedilo: "Kje je nacrt?", tip: "vprasanje", razred: "vprasanje", st: 1 }], koncano: false });
     assert.equal((await z("POST", `${POT}/nadaljuj`, telefonNadaljuj(ANA, n.id, "Nacrt je v docs/nacrt.md."))).status, 202);
     await caka(() => kanalska().length === 2);
-    assert.deepEqual(kanalska()[1].params, { content: "Nacrt je v docs/nacrt.md.", meta: { chat_id: n.id, naprava: ANA.id, nadaljevanje: "da" } });
+    assert.deepEqual(kanalska()[1].params, { content: "Nacrt je v docs/nacrt.md.", meta: { chat_id: n.id, naprava: ANA.id, nadaljevanje: "da", vir: "nepreverjeno" } });
     poslji({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "reply", arguments: { chat_id: n.id, text: "Koncano.", vrsta: "koncano" } } });
     d = await z("GET", dogodkiUrl(ANA, n.id, "&od=1&caka=10"));
     assert.equal(d.telo.koncano, true);
@@ -1643,6 +1643,28 @@ test("priponka: podpisan PDF s telefona se shrani v prejete-datoteke; nepodpisan
     assert.equal(status(await posljiDatoteko(s, pdf, glaveDatoteke(ANA, pdf, "x.exe"))), 415);
     assert.equal((await s.z("GET", POT_DATOTEKA)).status, 405);
     assert.equal(POTI_ODDALJENO.get(POT_DATOTEKA), "POST", "E0d: priponka gre tudi prek Global Linka");
+  } finally {
+    await s.pospravi();
+  }
+});
+
+test("POST /nadaljuj z virom (v2, lastnik 20. 12. 2026 »glas je navodilo«): vir je podpisan; izvajalec ga dobi; brez vira v1 kot prej", async () => {
+  const s = await streznik({ krog: [ANA] });
+  try {
+    const n = telefonNaloga(ANA, idNaloge(), "uredi nacrt");
+    assert.equal((await s.z("POST", `${POT}/naloga`, n)).status, 202);
+    const prejeto: unknown[][] = [];
+    s.l.iz.nadaljuj = async (...a) => { prejeto.push(a); };
+    const v2 = (vir: string, besedilo = "dodaj se sneg") => ({ id: n.id, posiljatelj: ANA.id, besedilo, vir, ...podpisi(ANA, (c, e) => nizNadaljevanja(n.id, ANA.id, besedilo, c, e, vir as VirNadaljevanja)) });
+    assert.equal((await s.z("POST", `${POT}/nadaljuj`, v2("glas"))).status, 202);
+    assert.equal(prejeto.at(-1)![4], "glas");
+    // vir zamenjan po podpisu (samodejno -> glas): zavrnjeno
+    assert.equal((await s.z("POST", `${POT}/nadaljuj`, { ...v2("samodejno", "x"), vir: "glas" })).status, 403);
+    // v1 podpis z dodanim virom: zavrnjeno (vir ni podpisan)
+    assert.equal((await s.z("POST", `${POT}/nadaljuj`, { ...telefonNadaljuj(ANA, n.id, "y"), vir: "glas" })).status, 403);
+    assert.equal((await s.z("POST", `${POT}/nadaljuj`, v2("lastnik", "z"))).status, 400, "neznan vir");
+    assert.equal((await s.z("POST", `${POT}/nadaljuj`, telefonNadaljuj(ANA, n.id, "staro"))).status, 202);
+    assert.equal(prejeto.at(-1)![4], undefined, "stari telefon: brez vira");
   } finally {
     await s.pospravi();
   }
