@@ -8,7 +8,10 @@ Pravila:
 - vsak ukaz razen »okno« dela samo v oknu, ki ga je lastnik dovolil: ime vodila aplikacije + PID z vodila + pot objekta okna;
   zastarela ali tuja referenca je zavrnjena (element mora biti potomec dovoljenega okna);
 - polja z geslom (vloga PASSWORD_TEXT) se nikoli ne berejo in vanje se nikoli ne pise; poslusalcev dogodkov ni;
-- brez vodila dostopnosti se Atspi ne nalozi (dbind bi proces ustavil s SIGTRAP): najprej preverba vodila, nato AT_SPI_BUS_ADDRESS;
+- brez libatspi: Atspi.get_desktop poklice VSE aplikacije na vodilu (GetApplicationBusAddress, Cache.GetItems) in GTK 4.14 z
+  WebKitom se ob GetItems sesuje (GtkAtSpiSocket brez starsa -> SIGSEGV, Safeer OS 19. in 20. 12. 2026). Zato surovi D-Bus:
+  register in vodilo povesta PID aplikacij, klici gredo samo ciljni aplikaciji (klic() zavrne vsako drugo ime), Cache se ne klice;
+- oken Safeer OS (lupina, Player, njihov WebKit) pomocnik ne odpira (koda nedostopno_varno), dokler GTK/WebKit ni popravljen;
 - iskanje ima casovno mejo (rokMs) in mejo vozlisc; ob preseganju jasna napaka.
 Besedilo iz drevesa je nezaupan podatek (ovije ga orkestrator). Komentarji brez sumnikov.
 """
@@ -18,6 +21,7 @@ import os
 import re
 import sys
 import time
+import types
 import warnings
 
 warnings.filterwarnings("ignore", category=DeprecationWarning)
@@ -64,15 +68,181 @@ def naslov_vodila():
     return naslov
 
 
+# imena vlog kot libatspi 2.52 (atspi_role_get_name): indeks = stevilka vloge iz GetRole
+VLOGE = ("invalid|accelerator label|alert|animation|arrow|calendar|canvas|check box|check menu item|color chooser|column header|"
+         "combo box|date editor|desktop icon|desktop frame|dial|dialog|directory pane|drawing area|file chooser|filler|"
+         "focus traversable|font chooser|frame|glass pane|html container|icon|image|internal frame|label|layered pane|list|list item|"
+         "menu|menu bar|menu item|option pane|page tab|page tab list|panel|password text|popup menu|progress bar|push button|"
+         "radio button|radio menu item|root pane|row header|scroll bar|scroll pane|separator|slider|spin button|split pane|status bar|"
+         "table|table cell|table column header|table row header|tearoff menu item|terminal|text|toggle button|tool bar|tool tip|tree|"
+         "tree table|unknown|viewport|window|extended|header|footer|paragraph|ruler|application|autocomplete|editbar|embedded|entry|"
+         "chart|caption|document frame|heading|page|section|redundant object|form|link|input method window|table row|tree item|"
+         "document spreadsheet|document presentation|document text|document web|document email|comment|list box|grouping|image map|"
+         "notification|info bar|level bar|title bar|block quote|audio|video|definition|article|landmark|log|marquee|math|rating|timer|"
+         "static|math fraction|math root|subscript|superscript|description list|description term|description value|footnote|"
+         "content deletion|content insertion|mark|suggestion|push button menu").split("|")
+VLOGA_RAZSIRJENA = 70
+V_DBUS, V_REGISTER = "org.freedesktop.DBus", "org.a11y.atspi.Registry"
+V_OBJEKT, V_LASTNOSTI = "org.a11y.atspi.Accessible", "org.freedesktop.DBus.Properties"
+V_SESTAVINA, V_DEJANJE, V_BESEDILO, V_UREJANJE = (
+    "org.a11y.atspi.Component", "org.a11y.atspi.Action", "org.a11y.atspi.Text", "org.a11y.atspi.EditableText")
+ROK_KLICA_MS = 1000
+# Safeer OS po ukazni vrstici ali programu: /usr/lib/safeer-os/..., safeer_os.py, /usr/lib/safeer-webkit/...; tudi Safeer Browser (isti GTK4 + WebKitGTK)
+# shortcut: vzorec gleda celo ukazno vrstico, zato zavrne tudi tujo aplikacijo z »safeer-os« v argumentu (npr. pot datoteke);
+# to je zaprta stran (slike ni). Ko GTK/WebKit dobi popravek, odstrani zaporo v celoti.
+SAFEER_OS = re.compile(r"safeer[-_]?(os|browser|brskalnik)|safeer-webkit", re.IGNORECASE)
+SAFEER_OS_NAPAKA = "Oken Safeer OS Lina začasno ne bere (napaka v GTK/WebKit bi ob branju sesula Safeer OS)"
+# imena na vodilu, ki jih sme pomocnik klicati (aplikacije s ciljnim PID); polni jo samo najdi_aplikacijo
+DOVOLJENA = set()
+_POVEZAVA = None
+
+
+def je_safeer_os(pid):
+    """Proces Safeer OS (lupina, Player, njihov WebKit)? Odloci /proc PRED vsakim klicem AT-SPI; neberljiv proces = da (ne odpiramo)."""
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            ukaz = f.read().replace(b"\0", b" ").decode("utf-8", "replace")
+        return bool(SAFEER_OS.search(ukaz + " " + os.readlink(f"/proc/{pid}/exe")))
+    except OSError:
+        return True
+
+
+def poslji(cilj, pot, vmesnik, metoda, podpis, arg):
+    """Edino mesto, ki res poslje sporocilo na vodilo dostopnosti (Gio, brez libatspi)."""
+    global _POVEZAVA
+    import gi
+    gi.require_version("Gio", "2.0")
+    from gi.repository import Gio, GLib
+    if _POVEZAVA is None:
+        _POVEZAVA = Gio.DBusConnection.new_for_address_sync(
+            naslov_vodila(), Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION, None, None)
+    return _POVEZAVA.call_sync(cilj, pot, vmesnik, metoda, GLib.Variant(podpis, arg) if podpis else None, None,
+                               Gio.DBusCallFlags.NO_AUTO_START, ROK_KLICA_MS, None).unpack()
+
+
+def klic(cilj, pot, vmesnik, metoda, podpis=None, *arg):
+    """Klic na vodilu dostopnosti: samo vodilu samemu, registru ali aplikaciji s ciljnim PID; vsako drugo ime je zavrnjeno."""
+    if cilj not in (V_DBUS, V_REGISTER) and cilj not in DOVOLJENA:
+        raise PermissionError(f"klic tuji aplikaciji {cilj} ni dovoljen")
+    return poslji(cilj, pot, vmesnik, metoda, podpis, arg)
+
+
+class Stanja:
+    def __init__(self, biti):
+        self._b = biti
+
+    def contains(self, s):
+        return bool(s // 32 < len(self._b) and self._b[s // 32] >> (s % 32) & 1)
+
+
+class Vozl:
+    """Dostopni objekt (ime vodila, pot) z metodami, ki jih je skripta prej klicala na Atspi.Accessible. Brez predpomnilnika
+    (Cache.GetItems se nikoli ne klice); ustvariti vozlisce ne poslje nicesar, vsak klic gre samo aplikaciji vozlisca."""
+
+    def __init__(self, bus, pot):
+        self.app = types.SimpleNamespace(bus_name=bus)
+        self.path = pot
+        self._ot = None
+        self._vloga = None
+
+    def _k(self, metoda, podpis=None, *arg, vmesnik=V_OBJEKT):
+        return klic(self.app.bus_name, self.path, vmesnik, metoda, podpis, *arg)
+
+    def _lastnost(self, ime, vmesnik=V_OBJEKT):
+        return self._k("Get", "(ss)", vmesnik, ime, vmesnik=V_LASTNOSTI)[0]
+
+    def _ref(self, r, tuje=True):
+        bus, pot = r
+        if not bus or pot == "/org/a11y/atspi/null" or (not tuje and bus != self.app.bus_name):
+            return None
+        return Vozl(bus, pot)
+
+    def get_child_count(self):
+        # shortcut: GetChildren prebere vse otroke v enem sporocilu (tudi nad NAJVEC_OTROK); ob tezavah s seznami z vec 10000
+        # vrsticami preidi na ChildCount + GetChildAtIndex
+        self._ot = self._k("GetChildren")[0]
+        return len(self._ot)
+
+    def get_child_at_index(self, i):
+        if self._ot is None:
+            self.get_child_count()
+        return self._ref(self._ot[i]) if i < len(self._ot) else None
+
+    def get_parent(self):
+        # stars v drugi aplikaciji (register, vticnica) se ne vrne: nanj ne sme iti noben klic
+        return self._ref(self._lastnost("Parent"), tuje=False)
+
+    def get_name(self):
+        return self._lastnost("Name")
+
+    def get_description(self):
+        return self._lastnost("Description")
+
+    def get_role(self):
+        # vloga se v enem zagonu pomocnika prebere enkrat na vozlisce (je_geslo, je_vnosno in opis jo vprasajo veckrat)
+        if self._vloga is None:
+            self._vloga = self._k("GetRole")[0]
+        return self._vloga
+
+    def get_role_name(self):
+        r = self.get_role()
+        return VLOGE[r] if r < len(VLOGE) and r != VLOGA_RAZSIRJENA else self._k("GetRoleName")[0]
+
+    def get_state_set(self):
+        return Stanja(self._k("GetState")[0])
+
+    def get_attributes(self):
+        return self._k("GetAttributes")[0]
+
+    def get_process_id(self):
+        return klic(V_DBUS, "/org/freedesktop/DBus", V_DBUS, "GetConnectionUnixProcessID", "(s)", self.app.bus_name)[0]
+
+    def get_extents(self, koordinate):
+        x, y, w, h = self._k("GetExtents", "(u)", koordinate, vmesnik=V_SESTAVINA)[0]
+        return types.SimpleNamespace(x=x, y=y, width=w, height=h)
+
+    def get_accessible_at_point(self, x, y, koordinate):
+        return self._ref(self._k("GetAccessibleAtPoint", "(iiu)", x, y, koordinate, vmesnik=V_SESTAVINA)[0])
+
+    def _vmesnik(self, ime):
+        return self if ime in self._k("GetInterfaces")[0] else None
+
+    def get_action_iface(self):
+        return self._vmesnik(V_DEJANJE)
+
+    def get_text_iface(self):
+        return self._vmesnik(V_BESEDILO)
+
+    def get_editable_text_iface(self):
+        return self._vmesnik(V_UREJANJE)
+
+
+class Dbus:
+    """Oblika modula Atspi (samo to, kar ukazi rabijo) nad surovim D-Bus; stevilke iz atspi-constants.h (libatspi 2.52)."""
+    Role = types.SimpleNamespace(PASSWORD_TEXT=40)
+    StateType = types.SimpleNamespace(ACTIVE=1, EDITABLE=7, ENABLED=8, FOCUSED=12)
+    CoordType = types.SimpleNamespace(SCREEN=0)
+    Action = types.SimpleNamespace(
+        get_n_actions=lambda o: o._lastnost("NActions", V_DEJANJE),
+        get_action_name=lambda o, i: o._k("GetName", "(i)", i, vmesnik=V_DEJANJE)[0],
+        do_action=lambda o, i: o._k("DoAction", "(i)", i, vmesnik=V_DEJANJE)[0])
+    Text = types.SimpleNamespace(
+        get_character_count=lambda o: o._lastnost("CharacterCount", V_BESEDILO),
+        get_text=lambda o, od, do: o._k("GetText", "(ii)", od, do, vmesnik=V_BESEDILO)[0])
+    EditableText = types.SimpleNamespace(
+        set_text_contents=lambda o, besedilo: o._k("SetTextContents", "(s)", besedilo, vmesnik=V_UREJANJE)[0])
+
+
 def nalozi_atspi():
+    """Preveri vodilo dostopnosti in vrne vmesnik nad surovim D-Bus (libatspi se ne nalozi vec)."""
     os.environ["AT_SPI_BUS_ADDRESS"] = naslov_vodila()
     try:
         import gi
-        gi.require_version("Atspi", "2.0")
-        from gi.repository import Atspi
+        gi.require_version("Gio", "2.0")
+        from gi.repository import Gio, GLib  # noqa: F401
     except Exception:  # noqa: BLE001
-        napaka("ni_knjiznice", "knjiznica AT-SPI (gir1.2-atspi-2.0) ni namescena")
-    return Atspi
+        napaka("ni_knjiznice", "knjiznica python3-gi (Gio) ni namescena")
+    return Dbus
 
 
 def ime_vloge(Atspi, o):
@@ -160,24 +330,23 @@ def vid(o):
 
 
 def najdi_aplikacijo(Atspi, pid, bus=None):
-    """Aplikacija po PID z vodila (get_process_id = GetConnectionUnixProcessID), ne po imenu, ki ga nastavi aplikacija.
+    """Aplikacija po PID z vodila (GetConnectionUnixProcessID), ne po imenu, ki ga nastavi aplikacija.
     Register mora biti prebran v celoti: napaka pri kateri koli aplikaciji je napaka, ne »aplikacije ni« (sicer bi zasedena
-    aplikacija z drevesom postala okno brez drevesa in klik z misko)."""
-    d = Atspi.get_desktop(0)
+    aplikacija z drevesom postala okno brez drevesa in klik z misko).
+    Odkrivanje ne poklice nobene aplikacije: seznam da register, PID da vodilo. Safeer OS je zavrnjen pred vsakim klicem."""
+    if je_safeer_os(pid):
+        napaka("nedostopno_varno", SAFEER_OS_NAPAKA)
+    try:
+        prijavljene = klic(V_REGISTER, POT_PREDPONA + "root", V_OBJEKT, "GetChildren")[0][:500]
+        pidi = [(b, pot, klic(V_DBUS, "/org/freedesktop/DBus", V_DBUS, "GetConnectionUnixProcessID", "(s)", b)[0])
+                for b, pot in prijavljene]
+    except Exception:  # noqa: BLE001
+        napaka("napaka", "registra dostopnosti ni mogoce prebrati v celoti")
     zadetki = []
-    for i in range(min(d.get_child_count(), 500)):
-        try:
-            a = d.get_child_at_index(i)
-            if a is None:
-                continue
-            p = a.get_process_id()
-        except Exception:  # noqa: BLE001
-            napaka("napaka", "registra dostopnosti ni mogoce prebrati v celoti")
-        if p != pid:
-            continue
-        if bus is not None and ime_vodila(a) != bus:
-            continue
-        zadetki.append(a)
+    for b, pot, p in pidi:
+        if p == pid and (bus is None or b == bus):
+            DOVOLJENA.add(b)
+            zadetki.append(Vozl(b, pot))
     return zadetki
 
 
@@ -500,6 +669,10 @@ def ukaz_varnost(Atspi, arg):
         if not isinstance(w, dict) or not isinstance(w.get("pid"), int) or not isinstance(w.get("naslov"), str) \
                 or not isinstance(w.get("razred", ""), str):
             napaka("argumenti", "okno: pid, naslov in razred (niz)")
+    # okno Safeer OS kjerkoli na seznamu: slike ni in nobena aplikacija se ne odpre (odlociSliko: ok ni true = neznano)
+    if any(je_safeer_os(w["pid"]) for w in okna):
+        napaka("nedostopno_varno", SAFEER_OS_NAPAKA)
+    for w in okna:
         apps = najdi_aplikacijo(Atspi, w["pid"])
         # okno z istim naslovom; ce ga ni (naslov X11 in AT-SPI se razlikujeta), vsa okna aplikacije (vec pregleda, ne manj)
         vsa = [(a, o) for a in apps for o in okna_aplikacije(Atspi, a)]

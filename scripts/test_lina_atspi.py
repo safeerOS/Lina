@@ -17,6 +17,9 @@ SKRIPTA = Path(__file__).resolve().parent / "lina-atspi.py"
 _spec = importlib.util.spec_from_file_location("lina_atspi", SKRIPTA)
 la = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(la)
+# stari testi uporabljajo izmisljene PID: pravi /proc ne sme odlocati (razred SafeerOs ga preizkusi posebej)
+_PRAVI_JE_SAFEER_OS = getattr(la, "je_safeer_os", None)
+la.je_safeer_os = lambda pid: False
 
 
 class _Vloga:
@@ -236,6 +239,129 @@ class PregledPopravki(unittest.TestCase):
         with mock.patch.dict(sys.modules, {"cairo": None}):
             j = izhod(la.ukaz_oznake, arg)
         self.assertEqual((j["ok"], j["koda"]), (False, "ni_cairo"))
+
+
+class _Vodilo:
+    """Lazno vodilo dostopnosti: belezi cilj vsakega poslanega sporocila. Aplikacije :1.1 (pid 10), :1.2 (pid 20, cilj) in
+    :1.3 (pid 30, Safeer OS z WebKitom, ki se ob klicu sesuje)."""
+    KOREN = "/org/a11y/atspi/accessible/root"
+    OTROCI = {KOREN: [(":1.2", "/okno")], "/okno": [(":1.2", "/geslo"), (":1.3", "/org/a11y/webkit/accessible/x")]}
+    PIDI = {":1.1": 10, ":1.2": 20, ":1.3": 30}
+
+    def __init__(self, register_pade=False):
+        self.klici, self.register_pade = [], register_pade
+
+    def __call__(self, cilj, pot, vmesnik, metoda, podpis, arg):
+        self.klici.append((cilj, metoda))
+        if cilj == "org.a11y.atspi.Registry" and metoda == "GetChildren":
+            return ([(b, self.KOREN) for b in self.PIDI],)
+        if cilj == "org.freedesktop.DBus":
+            if self.register_pade and arg[0] == ":1.3":
+                raise RuntimeError("NameHasNoOwner")
+            return (self.PIDI[arg[0]],)
+        assert cilj == ":1.2", f"klic tuji aplikaciji {cilj}"
+        if metoda == "GetChildren":
+            return (self.OTROCI.get(pot, []),)
+        if metoda == "Get":
+            return ({"Name": "Okno", "Description": "", "Parent": (":1.3", self.KOREN)}[arg[1]],)
+        if metoda == "GetRole":
+            return (40 if pot == "/geslo" else 39,)
+        if metoda == "GetState":
+            return ([0, 0],)
+        if metoda == "GetAttributes":
+            return ({},)
+        raise RuntimeError(metoda)
+
+    def cilji(self):
+        return {c for c, _ in self.klici}
+
+
+class SurovoVodilo(unittest.TestCase):
+    """Sesutje Safeer OS 19. in 20. 12. 2026: libatspi je ob get_desktop poklical vse aplikacije (Cache.GetItems)."""
+
+    def setUp(self):
+        la.DOVOLJENA.clear()
+
+    def test_a_odkrivanje_ne_poklice_nobene_aplikacije(self):
+        v = _Vodilo()
+        with mock.patch.object(la, "poslji", v):
+            apps = la.najdi_aplikacijo(la.Dbus, 20)
+        self.assertEqual([(a.app.bus_name, a.path) for a in apps], [(":1.2", _Vodilo.KOREN)])
+        self.assertEqual(v.cilji(), {"org.a11y.atspi.Registry", "org.freedesktop.DBus"})
+        self.assertNotIn("GetItems", {m for _, m in v.klici})
+
+    def test_a_pregled_okna_klice_samo_ciljno_aplikacijo(self):
+        v = _Vodilo()
+        with mock.patch.object(la, "poslji", v):
+            j = izhod(la.ukaz_varnost, la.Dbus, {"okna": [{"pid": 20, "naslov": "Okno"}], "zasebno": "posta"})
+        self.assertEqual((j["ok"], j["geslo"]), (True, True))
+        self.assertEqual(v.cilji(), {"org.a11y.atspi.Registry", "org.freedesktop.DBus", ":1.2"})
+        self.assertNotIn("GetItems", {m for _, m in v.klici})
+
+    def test_a_klic_tuji_aplikaciji_je_zavrnjen_pred_posiljanjem(self):
+        v = _Vodilo()
+        with mock.patch.object(la, "poslji", v):
+            la.DOVOLJENA.add(":1.2")
+            with self.assertRaises(PermissionError):
+                la.Vozl(":1.3", "/org/a11y/webkit/accessible/x").get_name()
+            self.assertIsNone(la.Vozl(":1.2", "/okno").get_parent(), "stars v drugi aplikaciji se ne vrne")
+        self.assertEqual(v.cilji(), {":1.2"})
+
+    def test_register_mora_biti_prebran_v_celoti(self):
+        with mock.patch.object(la, "poslji", _Vodilo(register_pade=True)):
+            j = izhod(la.najdi_aplikacijo, la.Dbus, 20)
+        self.assertEqual((j["ok"], j["koda"]), (False, "napaka"))
+
+    def test_stanja_in_imena_vlog(self):
+        self.assertEqual((la.VLOGE[40], la.VLOGE[23], la.VLOGE[95], la.VLOGE[79], len(la.VLOGE)),
+                         ("password text", "frame", "document web", "entry", 130))
+        s = la.Stanja([1 << 7 | 1 << 12, 0])
+        self.assertTrue(s.contains(la.Dbus.StateType.EDITABLE) and s.contains(la.Dbus.StateType.FOCUSED))
+        self.assertFalse(s.contains(la.Dbus.StateType.ENABLED) or s.contains(40) or s.contains(99))
+
+
+class SafeerOs(unittest.TestCase):
+    def proc(self, ukaz, exe="/usr/bin/python3.12"):
+        return mock.patch("builtins.open", mock.mock_open(read_data=ukaz)), mock.patch.object(la.os, "readlink", lambda p: exe)
+
+    def test_prepozna_procese_safeer_os_in_ne_drugih(self):
+        for ukaz, exe, pricakovano in (
+                (b"/usr/bin/python3\0-s\0/usr/lib/safeer-os/safeer_os.py\0--delovna\0", "/usr/bin/python3.12", True),
+                (b"/usr/bin/python3\0-s\0/usr/lib/safeer-os/core/lupina_proces.py\0", "/usr/bin/python3.12", True),
+                (b"/home/x/delo/safeer_os.py\0", "/usr/bin/python3.12", True),
+                (b"WebKitWebProcess\0004\000109\0", "/usr/lib/safeer-webkit/libexec/webkitgtk-6.0/WebKitWebProcess", True),
+                (b"xed\0/tmp/a.txt\0", "/usr/bin/xed", False),
+                # Safeer Browser je isti sklad GTK4 + WebKitGTK 6.0: do popravka GTK/WebKit ga Lina prav tako ne odpira
+                (b"/usr/bin/safeer\0", "/opt/safeer-browser/safeer", True),
+                (b"/usr/bin/python3\0-s\0/usr/lib/safeer-browser/safeer_brskalnik.py\0", "/usr/bin/python3.12", True),
+                (b"firefox\0", "/usr/lib/firefox/firefox", False)):
+            a, b = self.proc(ukaz, exe)
+            with a, b:
+                self.assertIs(_PRAVI_JE_SAFEER_OS(7), pricakovano, ukaz)
+
+    def test_neberljiv_proces_je_zavrnjen(self):
+        with mock.patch("builtins.open", side_effect=PermissionError()):
+            self.assertTrue(_PRAVI_JE_SAFEER_OS(7))
+
+    def test_b_okno_safeer_os_brez_enega_samega_klica(self):
+        """Tudi ce je okno Safeer OS zadnje na seznamu: nobeno sporocilo ne gre na vodilo, izid ni »slika sme naprej«."""
+        la.DOVOLJENA.clear()
+        v = _Vodilo()
+        okna = {"okna": [{"pid": 20, "naslov": "Okno"}, {"pid": 30, "naslov": "Safeer OS namizje"}], "zasebno": "posta"}
+        with mock.patch.object(la, "poslji", v), mock.patch.object(la, "je_safeer_os", lambda pid: pid == 30):
+            j = izhod(la.ukaz_varnost, la.Dbus, okna)
+            self.assertEqual((j["ok"], j["koda"]), (False, "nedostopno_varno"))
+            for ukaz, arg in ((la.ukaz_okno, {"pid": 30, "naslov": "Safeer Player", "obseg": [0, 0, 9, 9]}),
+                              (la.ukaz_drevo, {"pid": 30, "bus": ":1.3", "okno": "x", "zasebno": "posta"})):
+                j = izhod(ukaz, la.Dbus, arg)
+                self.assertEqual((j["ok"], j["koda"]), (False, "nedostopno_varno"), ukaz.__name__)
+        self.assertEqual(v.klici, [])
+
+    def test_skripta_ne_uporablja_libatspi(self):
+        koda = SKRIPTA.read_text(encoding="utf-8")
+        for prepovedano in ('require_version("Atspi"', "get_desktop(", '"GetItems"'):
+            self.assertNotIn(prepovedano, koda)
+
 
 if __name__ == "__main__":
     unittest.main()
