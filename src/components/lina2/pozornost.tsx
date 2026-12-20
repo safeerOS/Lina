@@ -10,6 +10,7 @@ import { napisVrstice, odpriVir } from "./kaj-potrebuje-tebe.tsx";
 import { MarkdownMini } from "./markdown-mini.tsx";
 import { RED_SKUPIN, imaStranVira, jeOdprta, jeZamenjana, poIzginuliPotrditvi, poSkupinah, postavkePozornosti, privzetoOdprta, sporociloPlosce, stevilaPlosce, viriZaPlosco, type OdprtaPodrobnost, type Postavka, type Skupina, type ViriPlosce, type ZankaPozornosti } from "./pozornost.ts";
 import { ZnackaStanja } from "./znacka-stanja.tsx";
+import { pokaziLininZaslon } from "./ogled-zaslona.tsx";
 
 const OSVEZI_MS = 60_000;
 const IME_SKUPINE: Record<Skupina, Beseda2> = { vnos: "pozVnos", tece: "pozTece", koncano: "pozKoncano", neuspesno: "pozNeuspesno" };
@@ -238,7 +239,7 @@ function Vrstica({ p, id, odprto, pregledano, zamenjano, onPreklop, onOdpri, str
     podrobnosti = <p>{p.vrstica}</p>;
   } else if (p.vrsta === "zanka") {
     besedilo = `${t2("zankaNaslov")}${p.zanka.cilj ? `: ${p.zanka.cilj}` : ""}`;
-    dejanje = <button type="button" className={gumb} aria-describedby={opisId} onClick={() => onOdpri("racunalnik")}>{t2("zankaPokaziZaslon")}</button>;
+    dejanje = <button type="button" className={gumb} aria-describedby={opisId} onClick={pokaziLininZaslon}>{t2("zankaPokaziZaslon")}</button>;
     const opis = [p.zanka.cilj, p.zanka.opis, p.zanka.izid].filter(Boolean);
     if (opis.length) podrobnosti = <>{opis.map((o, i) => <p key={i}>{o}</p>)}</>;
   } else {

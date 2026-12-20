@@ -3061,6 +3061,13 @@ export const linZaslonStanjeFn = createServerFn({ method: "GET" }).handler(async
   return stanjeZaslonaLastnik(await sessionToken());
 });
 
+export const linZaslonPosnetekFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { posnetekZaslonaLastnik } = await import("./navidezni-zaslon.server.ts");
+  return posnetekZaslonaLastnik(await sessionToken());
+});
+
 export const linZaslonUkazFn = createServerFn({ method: "POST" })
   .validator((data: { ukaz?: unknown }) => data)
   .handler(async ({ data }) => {

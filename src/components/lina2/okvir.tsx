@@ -36,6 +36,7 @@ import { viriZaPlosco, vnosovZunajDomova, type ZankaPozornosti } from "./pozorno
 import { useViriPozornosti } from "./pozornost.tsx";
 import { dokNaStrani } from "./dok-stanje.ts";
 import { dodajVPolje } from "./zanka-poslusanja.ts";
+import { OgledZaslona, pokaziLininZaslon } from "./ogled-zaslona.tsx";
 
 /**
  * Lina 2.0: lupina programa (leva zlozljiva navigacija, zgornja vrstica, vsebina). Zasloni z lastnimi podatki
@@ -560,7 +561,7 @@ export function Lina2Okvir(props: Props) {
               kartica={aktivnaStran === "domov" ? mestoDela : null}
               napoved={naStrani.napoved}
               onStanje={setZanka}
-              onZaslon={() => pojdi("racunalnik")}
+              onZaslon={pokaziLininZaslon}
               onMikrofon={() => {
                 setGlas(Date.now());
                 // mikrofon snema samo ob vidnem pogovoru: z Nalog in drugih strani klik najprej odpre Pogovor
@@ -585,6 +586,7 @@ export function Lina2Okvir(props: Props) {
               </p>
             </div>
           </header>
+          <OgledZaslona />
 
           <main id="glavna-vsebina" tabIndex={-1} className="lina2-vsebina">
             {aktivnaStran === "domov" && nacin === "osebna" && !(props.pravila.imeLastnika ?? "").trim() ? (

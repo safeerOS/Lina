@@ -448,3 +448,35 @@ export async function ukazZaslonaLastnik(ukaz: unknown, token: string | null, di
   const izid = await vklopiZaslon(root, ukaz, odv);
   return izid.ok ? stanjeZaslona(windows) : { ...stanjeZaslona(windows), koda: izid.koda };
 }
+
+/** ImageMagick import: celo korensko okno Lininega zaslona kot jpeg na stdout. */
+export const ARGUMENTI_ZAJEMA = ["-window", "root", "-quality", "70", "jpeg:-"] as const;
+export type IzidPosnetka = { slika: string | null; koda?: "izklopljen" | "ni-import" | "napaka" };
+type Zajem = (okolje: Record<string, string>) => Promise<Buffer>;
+
+// shortcut: potrebuje /usr/bin/import (ImageMagick, privzeto na Mintu); brez njega ogled pove »ni-import«, takrat zajem prek Gdk
+const privzetZajem: Zajem = (okolje) =>
+  new Promise((resolve, reject) => {
+    execFile("/usr/bin/import", [...ARGUMENTI_ZAJEMA], { env: { ...okolje, PATH: "/usr/bin:/bin" }, encoding: "buffer", timeout: 5000, maxBuffer: 32 * 1024 * 1024 }, (napaka, izhod) =>
+      napaka ? reject(napaka) : resolve(izhod),
+    );
+  });
+
+/**
+ * Lastnik 20. 12. 2026 (gumb »Pokaži Linin zaslon« je odprl Naloge): posnetek Lininega zaslona SAMO lastniku v Lini, brez ustavljanja
+ * zaslona ali naloge (zaslon v ozadju nima okna). Ni orodje modela in ni v MCP: zanka modelu nikoli ne da slike.
+ */
+export async function posnetekZaslonaLastnik(
+  token: string | null,
+  dir?: string,
+  odv: { okolje?: () => { DISPLAY: string; XAUTHORITY: string } | null; zajemi?: Zajem } = {},
+): Promise<IzidPosnetka> {
+  await requireOwner(token, resolveDataDir(dir));
+  const okolje = (odv.okolje ?? okoljeLininegaZaslona)();
+  if (!okolje) return { slika: null, koda: "izklopljen" };
+  try {
+    return { slika: `data:image/jpeg;base64,${(await (odv.zajemi ?? privzetZajem)(okolje)).toString("base64")}` };
+  } catch (e) {
+    return { slika: null, koda: (e as NodeJS.ErrnoException)?.code === "ENOENT" ? "ni-import" : "napaka" };
+  }
+}

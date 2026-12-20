@@ -8,7 +8,8 @@ test("trak Lina dela je takoj pod glavo okvirja (na vseh straneh) in kaze cilj, 
   // Lastnik 20. 12. 2026 (»Naj bo dok zgoraj na sredi«): trak pod glavo je zamenjal Linin dok V glavi; dok ovije isti NadzorZanke
   // (dok.tsx). Izris doka preverja dok-stanje.test.ts.
   const glava = okvir.slice(okvir.indexOf('<header className="lina2-vrh"'), okvir.indexOf('<main id="glavna-vsebina"'));
-  assert.match(glava, /<Dok\s[\s\S]*onZaslon=\{\(\) => pojdi\("racunalnik"\)\}/);
+  // lastnik 20. 12. 2026: »Pokaži Linin zaslon« odpre ogled zaslona, ne strani Naloge (ogled-zaslona-ui.spec.ts)
+  assert.match(glava, /<Dok\s[\s\S]*onZaslon=\{pokaziLininZaslon\}/);
   const dok = await readFile(new URL("./dok.tsx", import.meta.url), "utf8");
   assert.match(dok, /<NadzorZanke napoved=\{l\.napoved\} zVnosom=\{false\}/);
   assert.doesNotMatch(okvir.slice(okvir.indexOf("<DomovPanel"), okvir.indexOf("<AsistentPanel")), /dodatekStanja=\{<NadzorZanke/, "na Domovu ni podvojenega nadzora");
