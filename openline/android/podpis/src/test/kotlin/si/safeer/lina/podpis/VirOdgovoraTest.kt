@@ -31,6 +31,28 @@ class VirOdgovoraTest {
     }
 
     @Test
+    fun `v2 se podpise samo lastnikov vir, ponovitev kot v1 samo po 403 na podpisan v2`() {
+        assertEquals(VirOdgovora.GLAS, VirOdgovora.zaPodpis(VirOdgovora.GLAS))
+        assertEquals(VirOdgovora.TIPKANO, VirOdgovora.zaPodpis(VirOdgovora.TIPKANO))
+        assertNull(VirOdgovora.zaPodpis(VirOdgovora.SAMODEJNO))
+        assertNull(VirOdgovora.zaPodpis(VirOdgovora.NEJASNO))
+        assertTrue(VirOdgovora.ponoviKotV1(VirOdgovora.GLAS, OdgovorLine.Napaka(403, null)))
+        assertFalse(VirOdgovora.ponoviKotV1(null, OdgovorLine.Napaka(403, null)), "v1 se ne ponavlja")
+        assertFalse(VirOdgovora.ponoviKotV1(VirOdgovora.GLAS, OdgovorLine.Napaka(409, null)))
+        assertFalse(VirOdgovora.ponoviKotV1(VirOdgovora.GLAS, IzidOddaje.poNapaki(oddano = true, spreminja = true)), "neznan izid: brez ponovitve")
+    }
+
+    @Test
+    fun `sinhrono zavrnjen odgovor v tekoco nalogo gre v polje, nikoli v vrsto`() {
+        var vPolje: Boolean? = null
+        assertTrue(VirOdgovora.vTekocoNalogo({ false }) { vPolje = it })
+        assertEquals(true, vPolje)
+        vPolje = null
+        assertTrue(VirOdgovora.vTekocoNalogo({ true }) { vPolje = it })
+        assertNull(vPolje, "sprejet: brez neuspeha")
+    }
+
+    @Test
     fun `neznan izid ali nejasen izrek gre v polje, dokoncna zavrnitev glasu sme v vrsto`() {
         val neznan = IzidOddaje.poNapaki(oddano = true, spreminja = true)
         assertTrue(VirOdgovora.vPoljeObNeuspehu(VirOdgovora.GLAS, neznan)) // morda ze dostavljeno: brez druge naloge
@@ -43,10 +65,14 @@ class VirOdgovoraTest {
     /** Pregled 20. 12. 2026: Android (ICU) ne pozna (?U); regex v objektu bi ob prvem klicu sesul aplikacijo. Preizkus JVM tega ne ujame. */
     @Test
     fun `nobena koda za Android ne uporablja vgrajene zastavice U`() {
+        // tudi v kombinaciji ((?iU), (?Ui-m)) in kot UNICODE_CHARACTER_CLASS
+        val prepovedanaZastavica = Regex("""\(\?[a-zA-Z-]*U[a-zA-Z-]*[):]|UNICODE_CHARACTER_CLASS""")
+        for (z in listOf("(?U)", "Regex(\"(?iU)x\")", "(?Ui-m)", "(?i-U)", "(?-U:x)", "Pattern.UNICODE_CHARACTER_CLASS")) assertTrue(prepovedanaZastavica.containsMatchIn(z), z)
+        for (z in listOf("(?i)", "(?<!x)", "(?:Ura)")) assertFalse(prepovedanaZastavica.containsMatchIn(z), z)
         val koren = java.io.File("..")
         val krsitve = listOf("podpis", "samostojna", "app", "protocol", "seznanitev").flatMap { m ->
             java.io.File(koren, "$m/src/main").walkTopDown().filter { it.isFile && it.extension == "kt" }
-                .filter { f -> f.readLines().any { it.contains("(?U)") && !it.trimStart().startsWith("//") } }.map { it.path }.toList()
+                .filter { f -> f.readLines().any { prepovedanaZastavica.containsMatchIn(it) && !it.trimStart().startsWith("//") } }.map { it.path }.toList()
         }
         assertEquals(emptyList(), krsitve)
         assertEquals(true, java.io.File(koren, "app/src/main").isDirectory, "pot do modulov")

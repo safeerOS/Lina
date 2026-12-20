@@ -311,6 +311,22 @@ describe("orkestrator: popravek z naprave in svetovalec", () => {
     assert.deepEqual(z.map((x) => x.vloga), ["orodje"]);
   });
 
+  it("popravek z naprave s podpisanim lastnikovim virom (glas/tipkano) je lastnikovo sporocilo (pregled 20. 12. 2026)", async () => {
+    const dir = await pripravi(false);
+    let o: ReturnType<typeof ustvariOrkestrator>;
+    let id = "";
+    let n = 0;
+    globalThis.fetch = (async () => {
+      if (++n === 1) await o.odgovorLastnika(id, "Raje v mapo Slike.", true, true);
+      return odgovor({ content: `Odgovor ${n}.` });
+    }) as typeof fetch;
+    o = ustvariOrkestrator(dir, { ...brez, orodja: [beriOrodje([])] });
+    id = (await o.nova({ cilj: "Shrani." })).id;
+    const s = await o.teci(id);
+    const z = s.sporocila.filter((x) => JSON.stringify(x).includes("Raje v mapo Slike"));
+    assert.deepEqual(z.map((x) => x.vloga), ["uporabnik"]);
+  });
+
   for (const zasebno of [false, true]) {
     it(zasebno ? "po branju zasebnih podatkov svetovalec caka lastnika" : "v cisti nalogi svetovalec odgovori sam", async () => {
       const dir = await pripravi(false);

@@ -42,6 +42,22 @@ object VirOdgovora {
         else -> zaGlas(besedilo)
     }
 
+    /** Vir, ki se podpise v v2: samo lastnikov (glas, tipkano); samodejno in nejasno gresta kot v1 brez vira (podatek). */
+    fun zaPodpis(vir: String): String? = vir.takeIf(::jeLastnikov)
+
+    /** Starejsa Lina pozna samo v1: ob 403 na podpisan v2 en ponovni poskus kot v1 (varna smer: postane podatek). */
+    fun ponoviKotV1(podpisaniVir: String?, odgovor: OdgovorLine): Boolean =
+        podpisaniVir != null && odgovor is OdgovorLine.Napaka && odgovor.status == 403
+
+    /**
+     * Odgovor v tekoco nalogo, ki obstaja: ce ga [poslji] sinhrono ne sprejme (posiljanje ze tece, neveljavno besedilo), gre izrek
+     * v polje ([neuspeh](true)), nikoli kot nova naloga v vrsto (pregled 20. 12. 2026). Vedno true: klicatelj ne ravna »kot prej«.
+     */
+    fun vTekocoNalogo(poslji: ((Boolean) -> Unit) -> Boolean, neuspeh: (Boolean) -> Unit): Boolean {
+        if (!poslji(neuspeh)) neuspeh(true)
+        return true
+    }
+
     /**
      * Racunalnik odgovora ni sprejel: true = besedilo nazaj v polje (lastnik odloci), false = sme v vrsto kot nova naloga.
      * Nejasen izrek in neznan izid (zahteva oddana, odgovor izgubljen - morda ze dostavljeno) nikoli ne postaneta nova naloga.

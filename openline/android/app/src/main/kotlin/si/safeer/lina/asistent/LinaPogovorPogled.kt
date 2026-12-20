@@ -69,10 +69,13 @@ class LinaPogovorPogled(
     /** E0f(b): izrecni ukaz s priponkami; privzeto brez priponk (stari klicatelji). */
     private val posljiZPriponkami: (String, List<si.safeer.lina.samostojna.Priponka>, (si.safeer.lina.samostojna.IzidPredaje, String?) -> Unit) -> Unit = { b, _, izid -> posljiRacunalniku(b, izid) },
     /**
-     * Odgovor v TEKOCO nalogo (POST /nadaljuj s podpisanim virom; lastnik 20. 12. 2026): besedilo, pritisnjen gumb Poslji, ob zavrnitvi(v polje).
-     * false = ni naloge - klicatelj ravna kot prej (vrsta).
+     * Odgovor v TEKOCO nalogo (POST /nadaljuj s podpisanim virom; lastnik 20. 12. 2026): besedilo, pritisnjen gumb Poslji,
+     * posnetek cakanja ob izreku, ob zavrnitvi(v polje). false = ni naloge - klicatelj ravna kot prej (vrsta).
      */
-    private val nadaljujRacunalnik: (String, Boolean, (Boolean) -> Unit) -> Boolean = { _, _, _ -> false },
+    private val nadaljujRacunalnik: (String, Boolean, Int, (Boolean) -> Unit) -> Boolean = { _, _, _, _ -> false },
+    /** Posnetek, ali racunalnik caka na odgovor (ob izreku); [racunalnikCaka] = caka zdaj (tudi naloga, dana drugje). */
+    private val posnetekCakanja: () -> Int = { 0 },
+    private val racunalnikCaka: () -> Boolean = { false },
     /** Shrani nalogo, ki jo telefon poslje, ko bo racunalnik dosegljiv (lastnikova potrditev v oknu). */
     private val shraniZaPozneje: (String, (si.safeer.lina.samostojna.IzidPredaje, String?) -> Unit) -> Boolean = { _, _ -> false },
 ) {
@@ -416,8 +419,12 @@ class LinaPogovorPogled(
         if (polje.endsWith(b)) { klepetVnos.setText(polje.removeSuffix(b).trimEnd()); klepetVnos.setSelection(klepetVnos.text.length) }
     }
 
+    /** Stanje cakanja racunalnika ob zadnjem izreku (vir se odloci po izreku, ne ob koncu odloga). */
+    private var cakanjeObIzreku = 0
+
     private fun zacniOdlog(vnos: String) {
         odlog.caka?.let { odstraniIzPolja(it) } // nov izrek zamenja cakajocega
+        cakanjeObIzreku = posnetekCakanja()
         vstaviGovor(vnos)
         val r = odlog.nov(vnos)
         vrsticaOdloga.visibility = View.VISIBLE
@@ -439,7 +446,8 @@ class LinaPogovorPogled(
         odstraniIzPolja(b)
         klepetVnos.announceForAccessibility(a.getString(R.string.chat_send_sending)) // vrstica odstevanja je ze skrita
         // med tekoco nalogo gre izrek v ISTO nalogo (OpenSky »steer«); ce je racunalnik ne sprejme, v vrsto kot prej
-        if (racunalnikDela && nadaljujRacunalnik(b, false) { nejasno -> glavna.post { poZavrnitvi(b, nejasno) } }) {
+        // tudi naloga, dana drugje (zavihek Racunalnik), ki caka odgovor: izrek gre v nalogo kot podatek ali ostane v polju
+        if ((racunalnikDela || racunalnikCaka()) && nadaljujRacunalnik(b, false, cakanjeObIzreku) { nejasno -> glavna.post { poZavrnitvi(b, nejasno) } }) {
             sporocila += (false to b); prisilnoNaDno = true; osvezi() // lastnikov izrek ostane viden v pogovoru
             return
         }
@@ -999,7 +1007,7 @@ class LinaPogovorPogled(
         if (cakalo) vrsticaOdloga.visibility = View.GONE
         if (priponke.isEmpty()) {
             // potrjeno z gumbom med tekoco nalogo (npr. gol »da« iz polja): v ISTO nalogo kot tipkano, sicer kot prej
-            if (cakalo && !nezaupano && glasRacunalniku() && racunalnikDela && nadaljujRacunalnik(vnos, true) { _ -> glavna.post { poZavrnitvi(vnos, nejasno = true) } }) {
+            if (cakalo && !nezaupano && glasRacunalniku() && (racunalnikDela || racunalnikCaka()) && nadaljujRacunalnik(vnos, true, posnetekCakanja()) { _ -> glavna.post { poZavrnitvi(vnos, nejasno = true) } }) {
                 sporocila += (false to vnos); prisilnoNaDno = true; osvezi()
             } else if (cakalo && !nezaupano && glasRacunalniku()) posljiBesedilo(vnos, vnos, naRacunalnik = true)
             else posljiBesedilo(vnos, vnos, nezaupano = nezaupano)

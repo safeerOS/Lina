@@ -598,6 +598,10 @@ test("ponudba namestitve po /ustavi ne velja: pozna odobritev je zavrnjena, nic 
     const d = (await s.z("GET", dogodkiUrl(ANA, n.id, "&od=0"))).telo as { dogodki: Array<Dogodek & { st: number }> };
     const o = d.dogodki.find((x) => x.vrsta === "odobritev") as Extract<Dogodek, { vrsta: "odobritev" }>;
     assert.equal((await s.z("POST", `${POT}/ustavi`, { id: n.id, posiljatelj: ANA.id, ...podpisi(ANA, (c, e) => nizUstavitve(n.id, ANA.id, c, e)) })).status, 202);
+    // pred pozno odobritvijo (ta bi ju pobrisala sama): prva zapora sama (ne le kasnejsa n.ustavljena): /ustavi ponudbo in odprto zahtevo pobrise (pregled 20. 12. 2026)
+    const notranje = s.s as unknown as { namestitve: Map<string, unknown>; naloge: Map<string, { odprte: Map<string, unknown> }> };
+    assert.equal(notranje.namestitve.has(o.zahtevaId), false, "ponudba po /ustavi ne obstaja vec");
+    assert.equal(notranje.naloge.get(n.id)?.odprte.has(o.zahtevaId) ?? false, false, "zahteva ni vec odprta");
     const zg = zgostitevPrikaza(o.orodje, o.predogled, o.opis);
     const odob = { nalogaId: n.id, zahtevaId: o.zahtevaId, dovoli: true, posiljatelj: ANA.id, ...podpisi(ANA, (c, e) => nizOdobritve(o.zahtevaId, true, ANA.id, c, e, n.id, zg)) };
     assert.equal((await s.z("POST", `${POT}/odobritev`, odob)).status, 403);
@@ -607,3 +611,34 @@ test("ponudba namestitve po /ustavi ne velja: pozna odobritev je zavrnjena, nic 
     await s.pospravi();
   }
 });
+
+test("izid namestitve po odobritvi: namescen a ne odprt, neuspeh in napaka (pregled 20. 12. 2026)", async () => {
+  const primeri: Array<[string, () => Promise<boolean | "namesceno">, boolean, RegExp]> = [
+    ["namesceno", async () => "namesceno", true, /Namestila sem Krita, a se ni odprl\./],
+    ["false", async () => false, false, /Namestitev programa Krita ni uspela\./],
+    ["napaka", async () => { throw new Error("flatpak"); }, false, /Namestitev programa Krita ni uspela\./],
+  ];
+  for (const [ime, namesti, ok, besedilo] of primeri) {
+    const s = await streznik({ krog: [ANA], odpriProgram: async () => ({ ok: false, besedilo: "Programa za risanje na računalniku ni.", namesti: { id: "org.kde.krita", ime: "Krita", opis: "" } }), namestiProgram: namesti });
+    try {
+      const n = telefonNaloga(ANA, idNaloge(), "odpri program za risanje");
+      await s.z("POST", `${POT}/naloga`, n);
+      const d = (await s.z("GET", dogodkiUrl(ANA, n.id, "&od=0"))).telo as { dogodki: Array<Dogodek & { st: number }> };
+      const o = d.dogodki.find((x) => x.vrsta === "odobritev") as Extract<Dogodek, { vrsta: "odobritev" }>;
+      const zg = zgostitevPrikaza(o.orodje, o.predogled, o.opis);
+      const odob = { nalogaId: n.id, zahtevaId: o.zahtevaId, dovoli: true, posiljatelj: ANA.id, ...podpisi(ANA, (c, e) => nizOdobritve(o.zahtevaId, true, ANA.id, c, e, n.id, zg)) };
+      assert.equal((await s.z("POST", `${POT}/odobritev`, odob)).status, 202, ime);
+      let izid: { vrsta: string; ok?: boolean; besedilo?: string } | undefined;
+      for (let i = 0; i < 50 && !izid; i++) {
+        const k = (await s.z("GET", dogodkiUrl(ANA, n.id, "&od=0"))).telo as { dogodki: Array<{ vrsta: string; ok?: boolean; besedilo?: string }> };
+        izid = k.dogodki.find((x) => x.vrsta === "izid");
+        if (!izid) await new Promise((r) => setTimeout(r, 20));
+      }
+      assert.equal(izid?.ok, ok, ime);
+      assert.match(izid?.besedilo ?? "", besedilo, ime);
+    } finally {
+      await s.pospravi();
+    }
+  }
+});
+

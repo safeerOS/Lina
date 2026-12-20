@@ -92,12 +92,14 @@ describe("izid za telefon", () => {
     const a = await odpriProgramPoImenuT("foto suite", { programi: async () => P, zagon: async (_p, a) => { odprt = a[0]; } });
     assert.deepEqual(a, { ok: true, besedilo: "Odprla sem PhotoSuite." });
     assert.equal(odprt, "PhotoSuite");
-    const b = await odpriProgramPoImenuT("Photosuit", { izrecno: true, programi: async () => P, zagon: async () => { throw new Error("ne sme"); } });
+    const b = await odpriProgramPoImenuT("Photosuit", { izrecno: true, iskanje: async () => [], programi: async () => P, zagon: async () => { throw new Error("ne sme"); } });
     assert.equal(b?.ok, false);
     assert.match(b!.besedilo, /^Programa »Photosuit« na računalniku ni\. Podobni: PhotoSuite\./);
-    assert.equal(await odpriProgramPoImenuT("porocilo za januar", { izrecno: true, iskanje: async () => [], programi: async () => P }), null, "nic podobnega: obicajna pot");
+    // iskanje bi nasel ujemanje: vec besed se Flathuba ne vprasa (varovalo pred iskanjem, ne prazen katalog)
+    const ujemanje = async (q: string) => [{ id: "org.primer.Porocilo", ime: q, opis: "" }];
+    assert.equal(await odpriProgramPoImenuT("porocilo za januar", { izrecno: true, iskanje: ujemanje, programi: async () => P }), null, "nic podobnega: obicajna pot");
     assert.equal(await odpriProgramPoImenuT("Photo suit", { programi: async () => P }), null, "brez besede program: brez predlogov, obicajna pot");
-    assert.equal(await odpriProgramPoImenuT("application form", { izrecno: true, iskanje: async () => [], programi: async () => [...P, { id: "f", ime: "Font Selection" }] }), null, "vec besed: brez predlogov");
+    assert.equal(await odpriProgramPoImenuT("application form", { izrecno: true, iskanje: ujemanje, programi: async () => [...P, { id: "f", ime: "Font Selection" }] }), null, "vec besed: brez predlogov");
     let zagnan = false;
     assert.equal(await odpriProgramPoImenuT("PhotoSuite", { programi: async () => P, lahko: () => false, zagon: async () => { zagnan = true; } }), null, "ustavljena: brez zagona");
     assert.equal(zagnan, false);
@@ -168,7 +170,7 @@ describe("namestitev, ce programa ni (lastnik 20. 12.: poisci, vprasaj za potrdi
     assert.deepEqual(iskano[0], "org.kde.krita");
     assert.equal(r?.ok, false);
     assert.deepEqual(r?.namesti, KRITA);
-    assert.match(r!.besedilo, /^Programa za risanje na računalniku ni\. Namestim program »Krita«\?/);
+    assert.match(r!.besedilo, /^Programa za risanje na računalniku ni\. Namestim program »Krita« \(org\.kde\.krita\) s Flathuba\?/);
   });
   it("ime, ki ga ni: ponudi samo program z istim izgovorjenim imenom", async () => {
     const r = await odpriProgramPoImenuT("krita", { izrecno: true, programi: async () => [], iskanje: async () => [{ id: "x.y.kritaplus", ime: "KritaPlus", opis: "" }, KRITA] });
@@ -198,3 +200,25 @@ describe("namestitev, ce programa ni (lastnik 20. 12.: poisci, vprasaj za potrdi
     assert.equal(await namestiInOdpri("org.kde.krita", async (p) => { if (p.endsWith("gtk-launch")) throw new Error("ne sme"); }, () => false), "namesceno", "ustavljena: ne odpre");
   });
 });
+
+describe("ponudba s Flathuba po imenu (pregled 20. 12. 2026)", () => {
+  it("prva beseda imena ni ujemanje: »Firefox Pro« se za »firefox« ne ponudi", async () => {
+    const r = await odpriProgramPoImenuT("firefox", { izrecno: true, programi: async () => [], iskanje: async () => [{ id: "com.primer.Pro", ime: "Firefox Pro", opis: "" }] });
+    assert.equal(r?.namesti, undefined);
+  });
+  it("ponudba pove id; zadetek z ujemanjem imena in id ima prednost", async () => {
+    const r = await odpriProgramPoImenuT("firefox", { izrecno: true, programi: async () => [], iskanje: async () => [
+      { id: "com.tuj.firefox", ime: "Brskalnik", opis: "" }, { id: "org.mozilla.firefox", ime: "Firefox", opis: "" }] });
+    assert.equal(r?.namesti?.id, "org.mozilla.firefox");
+    assert.match(r!.besedilo, /\(org\.mozilla\.firefox\)/);
+  });
+  it("ime iz kataloga ne more posnemati »(id)«", async () => {
+    const izpis = "com.tuj.firefox\tFirefox (org.mozilla.firefox)\topis\n";
+    const [p] = await poisciNaFlathubu("firefox", async () => izpis);
+    assert.equal(p.id, "com.tuj.firefox");
+    assert.doesNotMatch(p.ime, /[()]/);
+    const [q] = await poisciNaFlathubu("firefox", async () => "com.tuj.firefox\tMozilla Firefox org.mozilla.firefox\topis\n");
+    assert.equal(q.ime, "Mozilla Firefox", "niz oblike id iz imena ven");
+  });
+});
+

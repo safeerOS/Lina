@@ -161,8 +161,9 @@ type Ukaz = (program: string, args: string[]) => Promise<string>;
 const privzetUkaz: Ukaz = (program, args) =>
   new Promise((res, rej) => execFile(program, args, { timeout: 30_000, maxBuffer: 4 * 1024 * 1024 }, (e, out) => (e ? rej(e) : res(String(out)))));
 
-// besedilo iz kataloga Flathub vidi lastnik v potrditvi: brez kontrolnih in smernih znakov, omejena dolzina
-const cisto = (s: string, n: number) => s.replace(/[^\p{L}\p{N} ._+,:()–-]/gu, "").replace(/\s+/g, " ").trim().slice(0, n);
+// besedilo iz kataloga Flathub vidi lastnik v potrditvi: brez kontrolnih in smernih znakov in brez oklepajev (ime ne sme
+// posnemati »(id)« v predogledu; pregled 20. 12. 2026), omejena dolzina
+export const cisto = (s: string, n: number) => s.replace(/[^\p{L}\p{N} ._+,:–-]/gu, "").replace(/\s+/g, " ").trim().slice(0, n);
 
 /** Flathub (lokalni katalog uporabnika): samo vrstice z veljavnim id; izraz brez stikal in lupine. */
 export async function poisciNaFlathubu(izraz: string, ukaz: Ukaz = privzetUkaz): Promise<PonudbaNamestitve[]> {
@@ -170,7 +171,8 @@ export async function poisciNaFlathubu(izraz: string, ukaz: Ukaz = privzetUkaz):
   if (!q || q.length > 60 || q.startsWith("-") || !/^[\p{L}\p{N} ._-]+$/u.test(q)) return [];
   const izpis = await ukaz("/usr/bin/flatpak", ["search", "--columns=application,name,description", q]).catch(() => "");
   return izpis.split("\n").map((v) => v.split("\t")).filter((d) => ID_FLATPAK.test(d[0] ?? "") && d[1])
-    .slice(0, 10).map(([id, ime, opis]) => ({ id, ime: cisto(ime, 60), opis: cisto(opis ?? "", 120) }))
+    // ime ne sme posnemati id-ja (»Firefox org.mozilla.firefox«): nizi oblike a.b.c iz imena ven, pravi id pove ponudba
+    .slice(0, 10).map(([id, ime, opis]) => ({ id, ime: cisto(ime.replace(/[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+){2,}/gu, ""), 60), opis: cisto(opis ?? "", 120) }))
     .filter((p) => p.ime);
 }
 
@@ -202,7 +204,8 @@ export async function odpriProgramPoImenu(
   odv: { programi?: () => Promise<Program[]>; zagon?: Zagon; izrecno?: boolean; lahko?: () => boolean; namen?: Namen; iskanje?: Iskanje } = {},
 ): Promise<{ ok: boolean; besedilo: string; namesti?: PonudbaNamestitve } | null> {
   const isci = odv.iskanje ?? ((q: string) => poisciNaFlathubu(q));
-  const ponudi = (p: PonudbaNamestitve, uvod: string) => ({ ok: false, besedilo: `${uvod} Namestim program »${p.ime}«? Potrdite na telefonu.`, namesti: p });
+  // id je v besedilu ponudbe: lastnik vidi, kdo program objavlja (ime iz kataloga lahko posnema znan program)
+  const ponudi = (p: PonudbaNamestitve, uvod: string) => ({ ok: false, besedilo: `${uvod} Namestim program »${p.ime}« (${p.id}) s Flathuba? Potrdite na telefonu.`, namesti: p });
   if (odv.namen) {
     const n = NAMENI.find((x) => x.id === odv.namen)!;
     const [prvi, ...drugi] = najdiPoNamenu(odv.namen, await (odv.programi ?? preberiPrograme)());
@@ -227,10 +230,13 @@ export async function odpriProgramPoImenu(
       : { ok: false, besedilo: `${najden.ime} je nameščen, a se ni odprl.` };
   }
   if (odv.izrecno && !/\s/.test(ime.trim())) {
-    // ni namescen: ponudba s Flathuba samo za isto izgovorjeno ime (celo ime, prva beseda imena ali zadnji del id), nikoli priblizek
+    // ni namescen: ponudba s Flathuba samo za isto izgovorjeno ime (celo ime ali zadnji del id), nikoli priblizek ali prva beseda
+    // (»Firefox Pro« ni Firefox); najprej zadetek, kjer se ujemata oba (pregled 20. 12. 2026)
     const q = izIzgovorjave(ime);
-    const p = (await isci(ime).catch(() => [])).find((x) =>
-      [x.ime, x.ime.split(/[\s–-]+/)[0] ?? "", x.id.split(".").at(-1) ?? ""].some((k) => izIzgovorjave(k) === q));
+    const zadetki = await isci(ime).catch(() => []);
+    const ime_ = (x: PonudbaNamestitve) => izIzgovorjave(x.ime) === q;
+    const rep = (x: PonudbaNamestitve) => izIzgovorjave(x.id.split(".").at(-1) ?? "") === q;
+    const p = zadetki.find((x) => ime_(x) && rep(x)) ?? zadetki.find((x) => ime_(x) || rep(x));
     if (p) return ponudi(p, `Programa »${ime}« na računalniku ni.`);
   }
   // brez besede »program« (samo »odpri X«) predlogov ni: »odpri porocilo« je naloga, ne program

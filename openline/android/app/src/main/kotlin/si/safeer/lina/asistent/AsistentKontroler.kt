@@ -64,7 +64,11 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
     /** Nacin B: koda, ki jo je lastnik vtipkal v Lini, ni bila prava; Lina je vnos odprla znova. */
     var kodaNiBilaPrava = false; private set
     /** Claude Code je vprasal in caka odgovor (reply vrsta=vprasanje ali »cakam na navodila«; 23. 11. 2026). */
-    var cakaOdgovor = false; private set
+    val cakaOdgovor: Boolean get() = cakanje.caka
+    private val cakanje = si.safeer.lina.podpis.CakanjeOdgovora()
+    /** Stanje cakanja ob izreku (glavna nit); [cakaloOd] ob oddaji pove, ali je bil izrek odgovor na vprasanje. */
+    fun posnetekCakanja(): Int = cakanje.posnetek()
+    fun cakaloOd(posnetek: Int): Boolean = cakanje.cakaloOd(posnetek)
     /** Predlagani odgovori na zadnje vprasanje (gumbi pod poljem). */
     var predlogi: List<String> = emptyList(); private set
     /** Besedilo naloge, ki jo je ta telefon poslal (za samodejni odgovor Line). */
@@ -515,7 +519,7 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
         // izid vedno asinhrono (glavna nit), da pride za klicateljevim »Preverjam …«
         if (posiljam || nalogaId != null) { obIzidu?.let { glavna.post { it(IzidPredaje.ZASEDENO, null) } }; return false }
         if (NalogaLine.besedilo(vnos) == null) { obIzidu?.let { glavna.post { it(IzidPredaje.NAPAKA, null) } }; return false }
-        posiljam = true; napaka = null; izid = null; dnevnik.clear(); cakaOdgovor = false; predlogi = emptyList(); spremljana = null
+        posiljam = true; napaka = null; izid = null; dnevnik.clear(); cakanje.ponastavi(); predlogi = emptyList(); spremljana = null
         // naloga 23t: nova naloga zamenja tisto, ki caka na sejo - stara se ne poslje (slepi 26t N5: PO ciscenju dnevnika, da sporocilo ostane)
         prekliciCakanje()
         // slepi pregled 24 krog 2 N3: isto besedilo kot naloga za ponovitev (npr. iz klepeta) jo porabi - ne ponudi se znova (dvojna izvedba)
@@ -753,7 +757,7 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
                         val s = NapakaLine.sporocilo(odg)
                         napakaPoizvedbe(s, zaporednih)?.let { p -> naGlavni { napaka = p } }
                         if (s == SporociloNapake.NI_NALOGE || s == SporociloNapake.ZAVRNJENO) {
-                            naGlavni { if (nalogaId == id) { nalogaId = null; odprta = null }; if (spremljana == id) spremljana = null; cakaOdgovor = false }
+                            naGlavni { if (nalogaId == id) { nalogaId = null; odprta = null }; if (spremljana == id) spremljana = null; cakanje.ponastavi() }
                             return@Thread
                         }
                     }
@@ -785,8 +789,8 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
                     if (b.contains("Potrditev sprejeta", ignoreCase = true)) odprta = null
                     naSporociloVPogovor?.invoke("💻 $b", si.safeer.lina.samostojna.SamodejniOdgovor.jeVprasanje(d.besedilo, d.vprasanje))
                 }
-                if (si.safeer.lina.samostojna.SamodejniOdgovor.jeVprasanje(d.besedilo, d.vprasanje)) { cakaOdgovor = true; predlogi = d.predlogi }
-                else if (d.odgovor) cakaOdgovor = false
+                if (si.safeer.lina.samostojna.SamodejniOdgovor.jeVprasanje(d.besedilo, d.vprasanje)) { cakanje.vprasanje(); predlogi = d.predlogi }
+                else if (d.odgovor) cakanje.odgovorPrejet() // vmesno porocilo: brez nove spremembe za izrek med odlogom
             }
             is DogodekLine.Odobritev -> {
                 // tocka (b): odobritev ostane gumb lastnika; Lina takoj obvesti (enkrat na zahtevo)
@@ -798,12 +802,12 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
                 odprta = d
             }
             is DogodekLine.Izid -> {
-                izid = d; cakaOdgovor = false; dodaj(d.besedilo); zaPregled = d.takeIf { it.ok }
+                izid = d; cakanje.ponastavi(); dodaj(d.besedilo); zaPregled = d.takeIf { it.ok }
                 val predpona = if (d.ok) "✅ Računalnik je končal:\n" else "⚠️ Računalnik:\n"
                 naSporociloVPogovor?.invoke(predpona + d.besedilo, false)
             }
         }
-        if (koncano) { nalogaId = null; odprta = null; cakaOdgovor = false; spremljana = id }
+        if (koncano) { nalogaId = null; odprta = null; cakanje.ponastavi(); spremljana = id }
         if (zadnje != null && cakaOdgovor) naVprasanje?.invoke(id, nalogaBesedilo.orEmpty(), zadnje.besedilo)
         // Claude Code je javil konec (ok): Lina pregleda izid ob nacrtu in po potrebi da naslednji korak (AGENTS.md tocka (c))
         else if (zaPregled != null && koncano) naIzid?.invoke(id, nalogaBesedilo.orEmpty(), zaPregled!!.besedilo)
@@ -817,17 +821,18 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
     fun nadaljuj(vnos: String, vir: String, obNeuspehu: ((Boolean) -> Unit)? = null): Boolean {
         // vir brez privzete vrednosti (pregled 20. 12. 2026): glas/tipkano = lastnikovo navodilo (podpis v2), samodejno in nejasno = podatek (v1)
         val samodejno = vir == si.safeer.lina.podpis.VirOdgovora.SAMODEJNO
-        val podpisaniVir = vir.takeIf(si.safeer.lina.podpis.VirOdgovora::jeLastnikov)
+        val podpisaniVir = si.safeer.lina.podpis.VirOdgovora.zaPodpis(vir)
         val id = nalogaZaOdgovor() ?: return false
         if (posiljam || NalogaLine.besedilo(vnos) == null) return false
         posiljam = true; napaka = null
+        val obOddaji = cakanje.posnetek()
         obSpremembi()
         Thread {
             val pov = povezava()
             var n = runCatching { NapravaKljuc.podpisiNadaljevanje(id, vnos, System.currentTimeMillis(), NalogaLine.nakljucno(32), podpisaniVir) }.getOrNull()
             var odg = if (pov == null || n == null) OdgovorLine.Nedosegljiva else pov.nadaljuj(AsistentProtokol.teloNadaljevanja(n))
             // starejsa Lina na racunalniku pozna samo v1: en ponovni poskus kot podatek (v1, nov enkratni zeton) - varna smer
-            if (pov != null && podpisaniVir != null && odg is OdgovorLine.Napaka && odg.status == 403) {
+            if (pov != null && si.safeer.lina.podpis.VirOdgovora.ponoviKotV1(podpisaniVir, odg)) {
                 n = runCatching { NapravaKljuc.podpisiNadaljevanje(id, vnos, System.currentTimeMillis(), NalogaLine.nakljucno(32), null) }.getOrNull()
                 if (n != null) odg = pov.nadaljuj(AsistentProtokol.teloNadaljevanja(n))
             }
@@ -835,7 +840,7 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
             naGlavni {
                 posiljam = false
                 if (odg is OdgovorLine.Ok && n != null) {
-                    cakaOdgovor = false
+                    cakanje.odgovorjeno(obOddaji) // star odgovor ne pobrise novejsega vprasanja
                     // naloga 41: lastnikov odgovor je lastnikovo dejanje - meja sporocil med agenti se zacne znova
                     if (!samodejno) samodejni.ponastavi(id)
                     dodaj(context.getString(if (samodejno) si.safeer.lina.R.string.assistant_auto_answered else si.safeer.lina.R.string.assistant_owner_answered,

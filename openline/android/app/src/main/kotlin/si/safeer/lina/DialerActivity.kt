@@ -745,15 +745,16 @@ class DialerActivity : Activity() {
             racunalnikSeznanjen = { AsistentShramba.beri(this) != null },
             posljiRacunalniku = { besedilo, izid -> if (::asistent.isInitialized) asistent.poslji(besedilo, izid) else izid(si.safeer.lina.samostojna.IzidPredaje.NEDOSEGLJIV, null) },
             posljiZPriponkami = { besedilo, priponke, izid -> if (::asistent.isInitialized) asistent.poslji(besedilo, izid, priponke = priponke) else izid(si.safeer.lina.samostojna.IzidPredaje.NEDOSEGLJIV, null) },
-            nadaljujRacunalnik = { besedilo, pritisnjeno, neuspeh ->
+            nadaljujRacunalnik = { besedilo, pritisnjeno, obIzreku, neuspeh ->
                 ::asistent.isInitialized && asistent.nalogaZaOdgovor() != null && run {
-                    val vir = si.safeer.lina.podpis.VirOdgovora.zaOdgovor(pritisnjeno, asistent.cakaOdgovor, besedilo)
-                    val nejasno = vir == si.safeer.lina.podpis.VirOdgovora.NEJASNO
-                    // nejasen izrek ali neznan izid nikoli kot nova naloga (tudi ce ga racunalnik takoj ne more sprejeti): v polje
-                    asistent.nadaljuj(besedilo, vir) { vPolje -> neuspeh(vPolje) } || (nejasno && !pritisnjeno).also { if (it) neuspeh(true) }
+                    val vir = si.safeer.lina.podpis.VirOdgovora.zaOdgovor(pritisnjeno, asistent.cakaloOd(obIzreku), besedilo)
+                    // odgovor v obstojeco nalogo nikoli kot nova naloga v vrsto: sinhrona zavrnitev, nejasen izrek in neznan izid -> polje
+                    si.safeer.lina.podpis.VirOdgovora.vTekocoNalogo({ n -> asistent.nadaljuj(besedilo, vir, n) }, neuspeh)
                 }
             },
-            shraniZaPozneje = { besedilo, obIzidu -> ::asistent.isInitialized && asistent.shraniZaPozneje(besedilo, obIzidu) })
+            shraniZaPozneje = { besedilo, obIzidu -> ::asistent.isInitialized && asistent.shraniZaPozneje(besedilo, obIzidu) },
+            posnetekCakanja = { if (::asistent.isInitialized) asistent.posnetekCakanja() else 0 },
+            racunalnikCaka = { ::asistent.isInitialized && asistent.cakaOdgovor })
         // Podmeniji nastavitev (lastnik 22. 11. 2026); po LinaPogovorPogled, ker ta v nastavitve vstavi razdelka Ime in Spomin.
         nastavitveMeni = si.safeer.lina.asistent.NastavitveMeni(this, { showTab(Zavihek.TELEFON) }, { showTab(Zavihek.RACUNALNIK) }, { opozorilo.pokazi() })
         assistantApproval = findViewById(R.id.assistantApproval)

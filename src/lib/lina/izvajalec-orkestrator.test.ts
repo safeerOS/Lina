@@ -296,3 +296,25 @@ test("naloga s telefona: vklopljeni Programi (CLI-Anything) so v cilju orkestrat
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("vir s telefona do orkestratorja: lastnikovo navodilo samo glas in tipkano, tudi prek IzvajalecLina (pregled 20. 12. 2026)", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "lina-test-vir-"));
+  try {
+    const o = orkestrator(dir);
+    const klici: unknown[][] = [];
+    (o as { odgovorLastnika: (...a: unknown[]) => Promise<unknown> }).odgovorLastnika = async (...a: unknown[]) => { klici.push(a); return null; };
+    const izv = new IzvajalecOrkestrator({ root: dir });
+    const zdruzeni = new IzvajalecLina({ orkestrator: izv, claude: {} as any });
+    const naloga: Naloga = { id: "t-vir", besedilo: "Uredi.", posiljatelj: "n-1", izvor: "asistent" };
+    (izv as any).aktivne.set(naloga.id, { naloga, posiljatelj: naloga.posiljatelj, orkestratorId: "ork-1", naDogodek: () => {} });
+    const viri = ["glas", "tipkano", "samodejno", "nejasno", undefined] as const;
+    for (const pot of [izv, zdruzeni]) {
+      for (const vir of viri) await pot.nadaljuj!(naloga.id, "Da.", naloga.posiljatelj, undefined, vir);
+    }
+    const pricakovano = viri.map((v) => v === "glas" || v === "tipkano");
+    assert.deepEqual(klici.map((k) => k[3]), [...pricakovano, ...pricakovano]);
+    assert.ok(klici.every((k) => k[0] === "ork-1" && k[2] === true), "vedno z naprave");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
