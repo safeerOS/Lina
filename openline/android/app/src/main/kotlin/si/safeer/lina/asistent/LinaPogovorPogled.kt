@@ -231,6 +231,7 @@ class LinaPogovorPogled(
      * Besedilo gre v obeh primerih v polje, da ga uporabnik pregleda pred posiljanjem.
      */
     private fun govori() {
+        if (neprekinjeno && glas?.govori() == true) { prekiniGovor(); return }
         zajem?.let { it.ustavi(); return }
         if (neprekinjeno) return // med neprekinjenim poslusanjem dotik samo konca trenutni izrek
         val ponudnik = if (imaKljucAsistentke()) Ponudnik.OPENROUTER else SkupniKljuci.aktivniPonudnik(a)
@@ -292,7 +293,29 @@ class LinaPogovorPogled(
         a.findViewById<TextView>(R.id.assistantListenStatus).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
     }
 
-    private fun preklopiNeprekinjeno() = if (neprekinjeno) ustaviNeprekinjeno(R.string.chat_listen_stopped) else zacniNeprekinjeno()
+    /** Med govorom gumb (»Utišaj«) Lino samo utisa in takoj poslusa; sicer vklop ali izklop poslusanja. */
+    private fun preklopiNeprekinjeno() = when {
+        neprekinjeno && glas?.govori() == true -> prekiniGovor()
+        neprekinjeno -> ustaviNeprekinjeno(R.string.chat_listen_stopped)
+        else -> zacniNeprekinjeno()
+    }
+
+    /**
+     * Lastnik 20. 12. 2026: »lina dolgo govori ko ze jaz želim dati ukaz«. Dotik gumba, mikrofona ali pogovora med govorom: Lina takoj utihne
+     * in mikrofon takoj poslusa. Mikrofon med govorom ostane zaprt (brez dokazanega odpravljanja odmeva bi Lina slisala sebe).
+     */
+    private fun prekiniGovor() {
+        zaGovor.clear()
+        glas?.utihni()
+        poslusajNaprej()
+    }
+
+    /** DialerActivity.dispatchTouchEvent: dotik v pogovoru (tudi na oblacku) med govorom utisa Lino; dotik se obdela naprej kot prej. */
+    fun dotikPogovora(x: Float, y: Float) {
+        if (!neprekinjeno || glas?.govori() != true || !klepetDrsno.isShown) return
+        val xy = IntArray(2).also { klepetDrsno.getLocationOnScreen(it) } // zaslonske koordinate kot rawX/rawY
+        if (x >= xy[0] && x < xy[0] + klepetDrsno.width && y >= xy[1] && y < xy[1] + klepetDrsno.height) prekiniGovor()
+    }
 
     private fun zacniNeprekinjeno() {
         if (neprekinjeno) return
@@ -317,7 +340,8 @@ class LinaPogovorPogled(
         a.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (glas == null) glas = GlasOdgovorov(a, java.util.Locale.forLanguageTag("sl-SI")) { poslusajNaprej() }
         gumbPoslusanja.setText(R.string.chat_listen_stop)
-        zaGovor += a.getString(R.string.chat_listen_started)
+        // Lastnik 20. 12. 2026: ob vklopu Lina ne govori (nic je ni vprasal); stanje pod gumbom pove, da poslusa, TalkBack prebere napoved.
+        stanjePoslusanja.announceForAccessibility(a.getString(R.string.chat_listen_started))
         poslusajNaprej()
     }
 
@@ -361,6 +385,9 @@ class LinaPogovorPogled(
             else -> R.string.chat_listen_waiting
         })
         if (stanjePoslusanja.text.toString() != stanje) stanjePoslusanja.text = stanje
+        // med govorom gumb utisa (besedilo gumba prebere tudi TalkBack)
+        val gumb = a.getString(if (glas?.govori() == true) R.string.chat_listen_interrupt else R.string.chat_listen_stop)
+        if (gumbPoslusanja.text.toString() != gumb) gumbPoslusanja.text = gumb
     }
 
     /** Izklop stikala »Pošlji računalniku« in preklic cakajocega posiljanja (brez obvestila: konec poslusanja ga da sam). */
@@ -461,7 +488,8 @@ class LinaPogovorPogled(
     /** Med neprekinjenim poslusanjem Lina odgovor pove na glas (brez markdowna in zacetnih znakov, kot je ✅). */
     private fun povejNaGlas(besedilo: String) {
         if (!neprekinjeno) return
-        val b = si.safeer.lina.samostojna.besediloBrezMarkdowna(besedilo).trimStart { !it.isLetterOrDigit() }
+        // Na glas samo prva ena ali dve povedi (lastnik 20. 12. 2026: »lina dolgo govori«); celoten odgovor ostane v klepetu.
+        val b = si.safeer.lina.samostojna.kratkoZaGovor(si.safeer.lina.samostojna.besediloBrezMarkdowna(besedilo).trimStart { !it.isLetterOrDigit() })
         if (b.isNotBlank()) zaGovor += b
     }
 
@@ -680,13 +708,13 @@ class LinaPogovorPogled(
     }
 
     /** Glavna nit: pregledno sporočilo o poteku ali zaključku naloge na računalniku neposredno v Pogovoru (0.2.26). */
-    fun dodajObvestiloRacunalnika(besedilo: String) {
+    fun dodajObvestiloRacunalnika(besedilo: String, naGlas: Boolean = si.safeer.lina.samostojna.naGlasObvestilo(besedilo)) {
         if (a.isFinishing || a.isDestroyed) return
         val c = besedilo.trim()
         if (c.isEmpty() || sporocila.lastOrNull()?.second == c) return
         sporocila += true to c
-        // Na glas samo koncni izid in izid dejanja; sprotni koraki racunalnika (»💻 …«, AsistentKontroler) ne.
-        if (!c.startsWith("💻")) povejNaGlas(c)
+        // Na glas samo koncni izid, vprasanje lastniku in izid dejanja (naGlasObvestilo, lastnik 20. 12. 2026); sprotna stanja ostanejo tiho v klepetu.
+        if (naGlas) povejNaGlas(c)
         if (c.startsWith("✅") || c.startsWith("⚠️")) {
             racunalnikDela = false
             ukazPoslusanja.ponastavi()
@@ -903,12 +931,12 @@ class LinaPogovorPogled(
     }
 
     /** Obvestilo Line v pogovoru (npr. Claude Code sprasuje in Lina ne ve odgovora); ostane v trajnem pogovoru. */
-    fun obvestilo(besedilo: String) {
+    fun obvestilo(besedilo: String, naGlas: Boolean = true) {
         // ponovitev velja le, ce je napaka zadnja; obvestilo jo prekine
         napakaZaPonovitev = null
         sporocila += true to besedilo
         runCatching { PogovorSkupni.dobi(a).dodaj("lina", besedilo) }
-        povejNaGlas(besedilo)
+        if (naGlas) povejNaGlas(besedilo)
         osvezi()
     }
 
@@ -1183,7 +1211,7 @@ class LinaPogovorPogled(
     private fun sporociIzid(vir: Int) {
         val besedilo = a.getString(vir)
         opozori(besedilo)
-        dodajObvestiloRacunalnika(besedilo)
+        dodajObvestiloRacunalnika(besedilo, naGlas = true) // izid lastnikovega ukaza je odgovor
     }
 
     private fun opozori(besedilo: String) {
@@ -1324,7 +1352,7 @@ class LinaPogovorPogled(
         android.app.AlertDialog.Builder(a)
             .setTitle(naslov)
             .setMessage(sporocilo)
-            .setPositiveButton(gumb) { _, _ -> val izid = izvedi(); opozori(izid); dodajObvestiloRacunalnika(izid) }
+            .setPositiveButton(gumb) { _, _ -> val izid = izvedi(); opozori(izid); dodajObvestiloRacunalnika(izid, naGlas = true) }
             .setNegativeButton(R.string.local_event_cancel, null)
             .pokaziVarno()
     }
@@ -1385,7 +1413,7 @@ class LinaPogovorPogled(
             si.safeer.lina.samostojna.IzidPredaje.ZAGON_NI_SPREJELA -> R.string.local_task_zagon_ni_sprejela
         }
         // naloga 23t (slepi pregled N5): vmesni izid samo pokaze; v zgodovino modela gre sele koncni (sicer model misli, da ni predana)
-        if (izid == si.safeer.lina.samostojna.IzidPredaje.ODPIRA) { racunalnikDela = true; obvestilo(a.getString(kljuc)); return }
+        if (izid == si.safeer.lina.samostojna.IzidPredaje.ODPIRA) { racunalnikDela = true; obvestilo(a.getString(kljuc), naGlas = false); return }
         // neprekinjeno poslusanje: drugo narocilo med tekoco nalogo pocaka v vrsti, namesto da se izgubi
         if (izid == si.safeer.lina.samostojna.IzidPredaje.ZASEDENO && neprekinjeno) {
             cakajocaNaloga = asist to besedilo
@@ -1396,7 +1424,8 @@ class LinaPogovorPogled(
         if (sprejeta) racunalnikDela = true
         val sporocilo = if (sprejeta) a.getString(kljuc, besedilo, si.safeer.lina.samostojna.PredajaNaloge.stevilka(id ?: "")) else a.getString(kljuc)
         nit.execute { if (sprejeta) asist.nalogaPredana(besedilo) else asist.nalogaNiPredana(besedilo, sporocilo) }
-        obvestilo(sporocilo)
+        // »Računalnik je sprejel nalogo« je stanje, ne odgovor: v klepetu, ne na glas (lastnik 20. 12. 2026); izid pride kot ✅ / ⚠️
+        obvestilo(sporocilo, naGlas = !sprejeta)
         if (izid == si.safeer.lina.samostojna.IzidPredaje.NEDOSEGLJIV && ponudiShranitev) ponudiShranjevanje(asist, besedilo)
     }
 

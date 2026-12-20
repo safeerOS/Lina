@@ -781,6 +781,7 @@
     <string name="chat_listen_speaking">Govorim …</string>
     <string name="chat_listen_waiting">Počakam, nato poslušam naprej …</string>
     <string name="chat_listen_stop">Nehaj poslušati</string>
+    <string name="chat_listen_interrupt">Utišaj</string>
     <string name="chat_listen_started">Poslušam. Povejte, kaj potrebujete; za konec recite nehaj poslušati.</string>
     <string name="chat_listen_stopped">Nehala sem poslušati.</string>
     <string name="chat_listen_stopped_silence">Trikrat zapored nisem slišala govora, zato sem nehala poslušati (varčujem baterijo).</string>

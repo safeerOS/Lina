@@ -709,6 +709,7 @@
     <string name="chat_listen_speaking">Hablando…</string>
     <string name="chat_listen_waiting">Espero y luego sigo escuchando…</string>
     <string name="chat_listen_stop">Dejar de escuchar</string>
+    <string name="chat_listen_interrupt">Dejar de hablar</string>
     <string name="chat_listen_started">Le escucho. Diga lo que necesita; para terminar, diga stop listening o toque Dejar de escuchar.</string>
     <string name="chat_listen_stopped">He dejado de escuchar.</string>
     <string name="chat_listen_stopped_silence">No he oído ninguna voz tres veces seguidas, así que he dejado de escuchar para ahorrar batería.</string>

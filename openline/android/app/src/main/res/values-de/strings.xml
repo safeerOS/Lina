@@ -708,6 +708,7 @@
     <string name="chat_listen_speaking">Ich spreche …</string>
     <string name="chat_listen_waiting">Ich warte und höre dann weiter zu …</string>
     <string name="chat_listen_stop">Zuhören beenden</string>
+    <string name="chat_listen_interrupt">Sprechen beenden</string>
     <string name="chat_listen_started">Ich höre zu. Sagen Sie, was Sie brauchen; zum Beenden sagen Sie stop listening oder tippen Sie auf Zuhören beenden.</string>
     <string name="chat_listen_stopped">Ich habe aufgehört zuzuhören.</string>
     <string name="chat_listen_stopped_silence">Ich habe dreimal hintereinander keine Sprache gehört und deshalb aufgehört zuzuhören, um den Akku zu schonen.</string>

@@ -397,6 +397,12 @@ class DialerActivity : Activity() {
         applyPairingIntent(intent)
     }
 
+    /** Lastnik 20. 12. 2026: dotik pogovora med Lininim govorom jo utisa (oblacki porabijo dotik, zato tu, pred njimi); dotik gre naprej kot prej. */
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN && ::samostojniPogled.isInitialized) samostojniPogled.dotikPogovora(ev.rawX, ev.rawY)
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun onResume() {
         super.onResume()
         // Ob vsaki vrnitvi v aplikacijo se sme okno Wi-Fi spet pokazati (kot prej), razen ob zasuku zaslona.

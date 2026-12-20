@@ -780,6 +780,7 @@
     <string name="chat_listen_speaking">Speaking…</string>
     <string name="chat_listen_waiting">Waiting, then I will keep listening…</string>
     <string name="chat_listen_stop">Stop listening</string>
+    <string name="chat_listen_interrupt">Stop talking</string>
     <string name="chat_listen_started">I am listening. Say what you need; to end, say stop listening.</string>
     <string name="chat_listen_stopped">I stopped listening.</string>
     <string name="chat_listen_stopped_silence">I heard no speech three times in a row, so I stopped listening to save battery.</string>

@@ -24,8 +24,8 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Prenos za samostojno asistentko: samo https, brez preusmeritev (kljuc je v glavi zahteve), odgovor omejen na 1 MB + 1 bajt. */
-class AndroidPrenos : Prenos {
+/** Prenos za samostojno asistentko: samo https, brez preusmeritev (kljuc je v glavi zahteve), odgovor omejen na [meja] (1 MB) + 1 bajt. */
+class AndroidPrenos(private val meja: Int = MEJA_ODGOVORA) : Prenos {
     override fun get(url: String, glave: Map<String, String>, casMs: Long): OdgovorHttp = zahteva("GET", url, glave, null, casMs)
 
     override fun post(url: String, glave: Map<String, String>, telo: String, casMs: Long): OdgovorHttp = zahteva("POST", url, glave, telo, casMs)
@@ -46,7 +46,7 @@ class AndroidPrenos : Prenos {
             if (telo != null) c.outputStream.use { it.write(telo.toByteArray(Charsets.UTF_8)) }
             val koda = c.responseCode
             val tok = if (koda in 200..299) c.inputStream else c.errorStream
-            val bajti = tok?.use { omejenoBranje(it, MEJA_ODGOVORA + 1) } ?: ByteArray(0)
+            val bajti = tok?.use { omejenoBranje(it, meja + 1) } ?: ByteArray(0)
             return OdgovorHttp(koda, String(bajti, Charsets.UTF_8))
         } finally {
             c.disconnect()
@@ -64,7 +64,7 @@ class AndroidPrenos : Prenos {
         return izhod.toByteArray()
     }
 
-    private companion object { const val MEJA_ODGOVORA = 1024 * 1024 }
+    companion object { const val MEJA_ODGOVORA = 1024 * 1024 }
 }
 
 private const val SHRAMBA = "lina_asistent"
