@@ -42,10 +42,18 @@ test("en vir ure: vecerni pozdrav natanko tedaj, ko je misel vecerna; privzeti p
 
 const beri = (pot: string) => readFileSync(new URL(pot, import.meta.url), "utf8");
 
-test("Domov: pozdrav iz delPozdrava (ne iz ure sistema), besedilo za noc v sl in en", () => {
+// Lastnik 20. 12. 2026: Domov je nadzorna plosca; kartico s pozdravom (»Dober večer«) in lik je odstranil. Zato Domov pozdrava ne
+// izrise vec (prej: POZDRAV[delPozdrava(zdaj)]); delPozdrava ostane vir ure za misel dneva (preizkusa zgoraj), besedila ostanejo v datoteki.
+// Skica lastnika 20. 12. 2026 (pozneje isti dan): kratek pozdrav po delu dneva se vrne kot ENA vrstica nad povzetkom, brez velike
+// kartice in lika. Ura ostane ljubljanska (delPozdravaDomov, enaka meja kot delPozdrava: domov-povzetek.test.ts), nikoli ura sistema.
+test("Domov: kratek pozdrav po ljubljanski uri, brez ure sistema in brez velike kartice; besedilo za noc ostane v sl in en", () => {
   const domov = beri("./domov.tsx");
   assert.doesNotMatch(domov, /getHours\(\)/);
-  assert.match(domov, /POZDRAV\[delPozdrava\(zdaj\)\]/);
+  assert.doesNotMatch(domov, /lina-hero-oblacek|lina-scena-lik/);
+  assert.match(domov, /<h2 suppressHydrationWarning>\{zdaj \? `\$\{t\(POZDRAV\[delPozdravaDomov\(zdaj\)\]\)\}/, "pozdrav iz ljubljanske ure, znane sele v brskalniku");
+  assert.match(domov, /noc: "d2LahkoNoc", jutro: "d2DoberJutro", dan: "d2DoberDan", vecer: "d2DoberVecer"/);
+  // ime samo, ce ga lastnik je vpisal (podjetje); neznanega imena Domov ne izmisli
+  assert.match(domov, /\$\{ime \? `, \$\{ime\}` : ""\}/);
   const besedila = beri("../../lib/lina/besedila.ts");
   assert.equal(besedila.match(/\n {2}d2LahkoNoc: "/g)?.length, 2);
 });
@@ -60,14 +68,25 @@ test("izklopljena misel dneva: kartica vrne null; vklop je v Nastavitvah", () =>
   assert.match(beri("../lina-desk.tsx"), /<MotivacijaStikalo razred=\{IZBIRA\} \/>/);
 });
 
-test("lina2.css: okno odgovora samo cez stolpca 1-2, drobno besedilo Domova >= 13 px", () => {
+// Skica lastnika 20. 12. 2026: klepet je DESNI stolpec polne visine, pregled s karticami levo. Ista zahteva kot prej (okno pogovora
+// ne prekrije kartic klicev in koledarja): mreza ima dva stolpca z minmax(0, ...), okno ne raste cez mrezo (overflow hidden) in pomika
+// se samo njegovo telo (min-height 0).
+test("lina2.css: okno pogovora je svoj stolpec in se pomika samo v telesu, drobno besedilo Domova >= 13 px", () => {
   const css = beri("./lina2.css");
   const pravilo = (sel: string) => {
     const i = css.indexOf(`\n${sel} {`);
     assert.ok(i >= 0, sel);
     return css.slice(i, css.indexOf("}", i));
   };
-  assert.match(pravilo(".lina-odgovor"), /grid-column: 1 \/ 3;/);
+  assert.match(pravilo(".lina-domov-levo"), /grid-template-columns: minmax\(0, 1fr\) clamp\(18rem, 30%, 30rem\);/);
+  assert.match(pravilo(".lina-domov-pregled"), /min-width: 0;[\s\S]*min-height: 0;/);
+  assert.ok(!css.includes("lina-scena-desno"), "starega desnega stolpca ni vec");
+  assert.match(pravilo(".lina-odgovor"), /overflow: hidden;/);
+  assert.match(pravilo(".lina-odgovor-telo"), /min-height: 0;[\s\S]*overflow-y: auto;/);
+  for (const sel of [".lina-znacka-stanja", ".lina-pozornost", ".lina-drobtina", ".lina-pozornost-stevec", ".lina-pozornost-vec", ".lina-domov-pozdrav p", ".lina-domov-cip", ".lina-dela", ".lina2-razlicica", ".lina2-nav-naslov"]) {
+    const px = Number(/font-size: ([\d.]+)rem;/.exec(pravilo(sel))?.[1]) * 16;
+    assert.ok(px >= 13, `${sel}: ${px} px`);
+  }
   for (const sel of [".lina-karta-datum", ".lina-zadnji-cas", ".lina-zadnji-tel", ".lina-mot small", ".lina-mot-gumb"]) {
     const px = Number(/font-size: ([\d.]+)rem;/.exec(pravilo(sel))?.[1]) * 16;
     assert.ok(px >= 13, `${sel}: ${px} px`);

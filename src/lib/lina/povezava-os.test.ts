@@ -353,6 +353,8 @@ describe("povezava OS: asistentPogovor z izPovezaveOS nikoli ne potrdi", () => {
       const { root } = await okolje(false);
       const token = await setupOwner("geslo-test-1234", root);
       fs.writeFileSync(path.join(root, "paket-predlog.json"), JSON.stringify({ mesto: "pred vrata", do: "", cas: Date.now() }));
+      // pregled delte 3 (20. 12. 2026): »da« shrani predlog samo, ce je vprasanje o paketu zadnje Linino sporocilo
+      await A.dodajSporociloLine(root, `Predlagam navodilo za dostavo: pred vrata. ${(await import("./besedila.ts")).sl.paketKlepetVprasanje}`);
       await A.asistentPogovor("da, hvala", token, root, undefined, undefined, undefined, undefined, izOS);
       return (await loadPravila(root)).paketNavodilo ?? "";
     };

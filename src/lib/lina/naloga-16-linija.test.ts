@@ -99,8 +99,12 @@ test("vsa stiri mesta (vrh okvirja, stranski meni, Domov, znacka lina-desk) upor
   assert.match(okvir, /telefonLinije=\{telefon\}/);
   const domov = beri("../../components/lina2/domov.tsx");
   assert.doesNotMatch(domov, /linijaOdprta \? t\("d2HitreOdprta"\)/);
-  // Z1/Z2: kartica Hitre informacije (drugo mesto stanja linije) je z Domova odstranjena
-  assert.doesNotMatch(domov, /onOdpri\("linija"\)/);
+  // Z1/Z2: kartica Hitre informacije (drugo mesto stanja linije) je z Domova odstranjena. Skica lastnika 20. 12. 2026: stanje tajnice je
+  // cip iz ISTE oznake (linija.kljuc), stran Linija pa odpre samo naslednji korak prazne kartice klicev (»Preveri linijo«).
+  assert.doesNotMatch(domov, /d2Hitre/);
+  assert.match(domov, /\{t2\("pozTajnica"\)\}: \{t\(linija\.kljuc\)\}/);
+  assert.equal(domov.split('onOdpri("linija")').length - 1, 1);
+  assert.match(domov, /zadnji\.length === 0[\s\S]{0,700}onOdpri\("linija"\)\}>\{t2\("domPreveriLinijo"\)\}/);
   const desk = beri("../../components/lina-desk.tsx");
   assert.match(desk, /const oznaka = oznakaLinije\(open, telefonLinije\);/);
   assert.doesNotMatch(desk, /\{open \? t\("uiLinijaOdprta"\) : t\("uiLinijaZaprta"\)\}/);

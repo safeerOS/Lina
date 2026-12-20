@@ -104,13 +104,19 @@ describe("NALOGA-90: kartica Kaj potrebuje vas", () => {
     expect(h).not.toContain(slF.vprasanja);
   });
 
-  it("kartica je na Domovu pod sceno, ne v desnem stolpcu, in dobi nepregledane klice", () => {
+  // Lastnik 20. 12. 2026: na Domovu »Kaj potrebuje vas« ni vec velika kartica; isti viri (kajPotrebujeTebeFn, nepregledani klici) so
+  // vrstice plosce »Potrebuje tvojo pozornost« pod oknom pogovora (pozornost.tsx), ne v desnem stolpcu. Stikalo ostane v Nastavitvah.
+  // Skica lastnika 20. 12. 2026: plosca je kartica »Čaka tebe«, prva v mrezi kartic (pred »Zadnjimi klici«).
+  it("viri kartice so na Domovu v kartici »Čaka tebe« (prva v mrezi kartic) in dobijo nepregledane klice", () => {
     const d = readFileSync(new URL("../../components/lina2/domov.tsx", import.meta.url), "utf8");
-    const scena = d.indexOf('<div className="lina-scena-desno">');
-    const kartica = d.indexOf("<KajPotrebujeTebeKartica");
-    expect(kartica).toBeGreaterThan(scena);
-    expect(d.slice(scena, kartica)).toContain("</section>");
-    expect(d).toMatch(/<KajPotrebujeTebeKartica nepregledaniKlici=\{novih\} onOdpri=\{onOdpri\} strani=\{strani\}/);
+    const plosca = d.indexOf("<PozornostPlosca nepregledaniKlici={novih} onOdpri={onOdpri} strani={strani}");
+    expect(plosca).toBeGreaterThan(d.indexOf('<div className="lina-domov-kartice">'));
+    expect(plosca).toBeLessThan(d.indexOf('className="lina-karta lina-zadnji-klici"'));
+    const p = readFileSync(new URL("../../components/lina2/pozornost.tsx", import.meta.url), "utf8");
+    expect(p).toContain("kajPotrebujeTebeFn()");
+    // pregled delte 20. 12. 2026: izracun je v cisti funkciji (pozornost.ts viriZaPlosco, preizkus v pozornost.test.ts)
+    expect(p).toContain("viriZaPlosco(viri, nepregledaniKlici)");
+    expect(readFileSync(new URL("../../components/lina2/pozornost.ts", import.meta.url), "utf8")).toContain("zKlici(viri.viri, nepregledaniKlici)");
     const nast = readFileSync(new URL("../../components/lina-desk.tsx", import.meta.url), "utf8");
     expect(nast).toContain("<KajPotrebujeStikalo busy={busy} onError={onError} />");
     expect(nast).toContain("<StanjePovezavPregled />");

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { vsebinaKartice } from "./kartica-odgovora.ts";
 import { ARIA_BLIZNJICA_UKAZA, zapriMeni } from "./bliznjica-ukaza.ts";
 import { Ustavljeno, zUstavitvijo } from "../../lib/lina/ustavi-cakanje.ts";
@@ -6,10 +6,17 @@ import { strazaGovora } from "./straza-govora.ts";
 import { PrekinitevGovora, StevecNedosegljivosti, jeDelo, stanjeLine, type StanjeLine } from "./stanje-line.ts";
 import { en, jezikVmesnika, sl, sporociloNapake, sporociloStreznika, t } from "@/lib/lina/besedila.ts";
 import { jeUkazUstavi } from "./ukaz-ustavi.ts";
+import { stanjeDela, stanjeVrstice, type StanjeDela } from "./stanje-dela.ts";
+import { stanjeKoledarja } from "./domov-povzetek.ts";
+import { ZnackaStanja } from "./znacka-stanja.tsx";
+import { kamSSporocilom, korakVrste, obnoviVrsto, ponoviIskanjeOsnutka, shraniVrsto, type RazlogZadrzanja, type VVrsti } from "./vrsta-sporocila.ts";
+import { obEscUstavi } from "./esc-ustavi.ts";
+import { kamSPrepisom, klikMikrofonaDoka, izvediEsc, dodajVPolje, poGlasovnemOdgovoru, poPraznemKrogu, poTakojsnjemUkazu, smeNaMirno, smeSnemati, zZaznavoGovora } from "./zanka-poslusanja.ts";
+import { smePotrditi } from "./pozornost.ts";
 import { asistentFn, ukazAvtonomijeFn, napredekNalogFn, osnutekOdgovoraFn, zgodovinaZaOsvezitevFn, ustaviPogovorFn, pripraviPonovitevFn, asistentSibkejsiFn, dovoliZasebnoFn, nadaljujPorabaDanesFn, asistentZgodovinaFn, govorFn, koledarSeznamFn, koledarSpremeniFn, nastavitveObvestilFn, nastavitveZvokaFn, prepisFn, zacniGlasTokFn, kosGlasTokaFn, koncajGlasTokFn } from "@/lib/lina/functions.ts";
 import { ustvariTok } from "./glas-tok-odjemalec.ts";
 import { wav16k } from "@/lib/lina/glas-tok.ts";
-import { PRAG_GOVORA_RMS, ZaznavaGovora, omejitveMikrofona } from "@/lib/lina/zvok-mikrofon.ts";
+import { PRAG_GOVORA_RMS, ZaznavaGovora, omejitveMikrofona, smePoslusatiNaprej, krogZanke } from "@/lib/lina/zvok-mikrofon.ts";
 import { PRIVZETE_NASTAVITVE_OBVESTIL, odlociObvestilo } from "@/lib/lina/obvestila-odlocitev.ts";
 import { pregledDneva, razberiCas, uraBesedilo, type ZapisKoledar } from "@/lib/lina/koledar.ts";
 import type { BrainPublic } from "@/lib/lina/types.ts";
@@ -21,7 +28,7 @@ import { kopirajBesedilo } from "@/lib/lina/odlozisca.ts";
 import { oznakaMozganov } from "./izbira-mozganov.tsx";
 import { naloziSpomin, zapomniSi } from "./spomin.ts";
 import { DOGODEK_POZABI } from "@/lib/lina/spomin-vmesnika.ts";
-import { t2 } from "./besedila.ts";
+import { t2, type Beseda2 } from "./besedila.ts";
 import { sejeIzStanja } from "@/lib/lina/seje.ts";
 import { OrkestratorKartica } from "./orkestrator-kartica.tsx";
 import { PreklopNacina, SejeSeznam, useStanjeSej } from "./seje.tsx";
@@ -79,7 +86,9 @@ type StanjeMika = "mirno" | "poslusam" | "prepisujem";
 const NAJDALJSI_POSNETEK_MS = 60_000;
 const TISINA_PO_GOVORU_MS = 1_600;
 const BREZ_GOVORA_MS = 8_000;
+const KLJUC_NEPREKINJENO = "lina-poslusaj-neprekinjeno";
 const STOLPCEV = 56;
+const RAZLOG_VRSTE: Record<RazlogZadrzanja, Beseda2> = { potrditev: "vrstaZadrzanaPotrditev", neuspelo: "vrstaZadrzanaNeuspelo", prenos: "vrstaZadrzanaPrenos" };
 /** Prekinjanje z govorom: toliko neprekinjenega govora uporabnika, da odmev Line in kratek zvok ne prekineta. */
 const PRAG_PREKINITVE_MS = 350;
 
@@ -93,13 +102,21 @@ const BESEDILO_STANJA = {
   nedosegljiva: "stanjeNedosegljiva",
 } as const satisfies Record<StanjeLine, Parameters<typeof t>[0]>;
 
+/** Dodatek k enotnemu stanju: kaj natanko Lina pocne z glasom ali zakaj je nedosegljiva (ni drugo stanje). */
+function podrobnoStanje(stanje: StanjeLine): string | undefined {
+  return stanje === "poslusam" || stanje === "prepisujem" || stanje === "govorim" || stanje === "nedosegljiva" ? t(BESEDILO_STANJA[stanje]) : undefined;
+}
+
 /**
  * 0.2.46: eno vidno stanje Line; pri delu tudi kaj izvaja, ob koncu dokaz (vrstice napredka streznika).
  * Z6 (posvet zasnove 19. 12. 2026): ena vrstica stanja nad vnosnim poljem; Ustavi ali Utisaj je vedno na istem mestu (desno).
  * `dodatek`: prostor za nadzor zanke upravljanja racunalnika, ko tece (vklopi ga lupina).
  */
-function ZnakStanja({ stanje, vrstice, caka, govori, onUstavi, onUtisaj, dodatek }: {
+function ZnakStanja({ stanje, dela, ustavljeno, vrstice, caka, govori, onUstavi, onUtisaj, dodatek }: {
   stanje: StanjeLine;
+  /** enotno stanje (stanje-dela.ts): ena ikona, beseda in barva */
+  dela: StanjeDela;
+  ustavljeno?: boolean;
   vrstice: string[];
   caka?: boolean;
   govori?: boolean;
@@ -107,13 +124,11 @@ function ZnakStanja({ stanje, vrstice, caka, govori, onUstavi, onUtisaj, dodatek
   onUtisaj?: () => void;
   dodatek?: ReactNode;
 }) {
-  const barva = stanje === "nedosegljiva" ? "text-[var(--color-signal)]" : "text-[var(--color-moss)]";
   return (
     <div className="lina-odgovor-stanje lina-vrstica-stanja" data-stanje-line={stanje}>
       <div className="flex min-h-10 items-center gap-2">
         <p role="status" aria-live="polite" className="flex min-w-0 flex-1 items-center gap-2">
-          <span aria-hidden="true" className={`inline-block h-2 w-2 shrink-0 rounded-full bg-current ${barva}`} />
-          <span className="truncate">{t(BESEDILO_STANJA[stanje])}</span>
+          <ZnackaStanja stanje={dela} podrobno={podrobnoStanje(stanje)} />
         </p>
         {caka && onUstavi ? (
           <button type="button" className="lina-stanje-gumb lina-stanje-ustavi" onClick={onUstavi} aria-keyshortcuts="Escape">{t("pogovorUstavi")}</button>
@@ -121,6 +136,7 @@ function ZnakStanja({ stanje, vrstice, caka, govori, onUstavi, onUtisaj, dodatek
           <button type="button" className="lina-stanje-gumb" onClick={onUtisaj} aria-keyshortcuts="Escape">{t("glasUtisaj")}</button>
         ) : null}
       </div>
+      {ustavljeno ? <p data-ustavljeno="">{t2("sdUstavljenoVrstica")}</p> : null}
       {dodatek ? <div className="lina-vrstica-stanja-dodatek" data-dodatek-stanja="">{dodatek}</div> : null}
       {vrstice.length ? (
         <ul data-napredek-nalog="true">
@@ -185,6 +201,7 @@ export function AsistentPanel({
   ukaz,
   glas,
   onPrevzeto,
+  onGlasStanje,
   kompakt,
   onOdpriPogovor,
   pogovorModel,
@@ -194,7 +211,20 @@ export function AsistentPanel({
   onNaloge,
   cakaVprasanj = 0,
   dodatekStanja,
+  vnos,
+  pozornost,
+  onOdpri,
+  onPrepis,
 }: {
+  /** Domov (kompakt): prepis, ki se ne poslje sam, gre v ukazno vrstico okvirja (tam je vnosno polje) */
+  onPrepis?: (besedilo: string) => void;
+  /** stanje mikrofona za dok v glavi */
+  onGlasStanje?: (s: "mirno" | "poslusam" | "prepisujem") => void;
+  /** Domov (kompakt): vnosna vrstica je del okna pogovora (lastnik 20. 12. 2026) */
+  vnos?: ReactNode;
+  /** Domov (kompakt): plosca pod oknom dobi podatke, ki jih pogovor ze bere (brez druge poizvedbe) */
+  pozornost?: (s: { vrstice: string[]; potrditev: { besedilo: string; samoFraza: boolean } | null; onPotrdi: (da: boolean, prikazano: string) => void }) => ReactNode;
+  onOdpri?: (stran: string) => void;
   /** Z6: dodatek vrstice stanja nad vnosnim poljem (npr. nadzor zanke upravljanja racunalnika), ko kaj tece. */
   dodatekStanja?: ReactNode;
   /** Pogled Naloge namesto pogovora; določa ga naslov strani (#racunalnik), da povezave in obvestila odprejo pravi pogled. */
@@ -219,16 +249,21 @@ export function AsistentPanel({
   const ustavi = () => { utisaj(); void ustaviPogovorFn().catch(() => undefined); ustaviRef.current?.abort(); };
   // Pregledna povrsina kot pogovorno okno: stranski pregled dneva je privzeto zlozen in na voljo z gumbom na vrhu.
   const [prikaziDanes, setPrikaziDanes] = useState(false);
+  const idKlepeta = useId();
   // na isti strani se preklaplja med pogovorom in nalogami (vsaka naloga je seja); osnutek sporočila ob preklopu ostane
   const [stanjeSej, setStanjeSej] = useStanjeSej(!kompakt);
   const [nacinLokalni, setNacinLokalni] = useState<"pogovor" | "naloge">("pogovor");
   const nacin = naloge === undefined ? nacinLokalni : naloge ? "naloge" : "pogovor";
   const setNacin = (n: "pogovor" | "naloge") => (onNaloge ? onNaloge(n === "naloge") : setNacinLokalni(n));
+  // ref: zanka poslusanja tece na zaprtjih starega izrisa (onended, onstop), nacin pa mora biti trenuten
+  const nacinRef = useRef(nacin);
+  nacinRef.current = nacin;
   const [izbranaSeja, setIzbranaSeja] = useState<string | null>(null);
   useEffect(() => {
     if (nacin !== "naloge") return;
     // velja tudi za mikrofon, ki se šele odpira: po zagonu se takoj ustavi in posnetek zavrže
     zavrziPosnetek.current = true;
+    naprejPoOdgovoru.current = false;
     snemanje.current?.ustavi();
     utisaj(); // skrit pogovor: Lina utihne, mikrofon za prekinjanje se zapre
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -241,6 +276,14 @@ export function AsistentPanel({
   const [besedilo, setBesedilo] = useState("");
   const [caka, setCaka] = useState(false);
   cakaRef.current = caka;
+  // pregled 20. 12. 2026: najvec eno sporocilo caka na konec odgovora (novo zamenja prejsnje); vOzadju = po »Ustavi« klic na strezniku se tece
+  // vrsta zivi v skupni shrambi (vrsta-sporocila.ts), da »Odpri pogovor« med odgovorom sporocila ne izgubi; nova plosca jo dobi zadrzano
+  const [vVrsti, setVVrstiStanje] = useState<VVrsti | null>(obnoviVrsto);
+  const nastaviVrsto = (v: VVrsti | null) => { shraniVrsto(v); setVVrstiStanje(v); };
+  /** zadnje posiljanje ni uspelo (zavrnitev ali izjema): vrsta se ne poslje sama, napaka in ponudbe ostanejo */
+  const zadnjeNeuspelo = useRef(false);
+  const [vOzadju, setVOzadju] = useState(false);
+  const vOzadjuRef = useRef(false);
   // A8: napredek tekocih nalog (cilj, merila z dokazom); lahka poizvedba na 4 s samo ko je zavihek viden
   const [napredek, setNapredek] = useState<string[]>([]);
   // 0.2.46 vidno stanje: »nedosegljiva« samo ob omrezni napaki (strežnik Line ne odgovori), ne ob zavrnitvi zahteve
@@ -258,8 +301,19 @@ export function AsistentPanel({
   }, []);
   // F2 pretakanje: med cakanjem kratko povprasevanje po osnutku (strezniku ze filtriran; ni odgovor). Ob koncu, napaki ali prekinitvi izgine.
   const [osnutek, setOsnutek] = useState("");
+  const stevecPosiljanj = useRef(0);
+  // »Nadaljuj v pogovoru« med odgovorom: odgovor tece v klicu prejsnje plosce (Domov). Nova plosca ob odprtju vprasa po osnutku;
+  // ce ga streznik ima, ga kaze naprej, in ko izgine (odgovor koncan), takoj prebere zgodovino (ne caka 4 s).
+  const [tujeDelo, setTujeDelo] = useState(false);
+  const tujeDeloRef = useRef(false);
+  tujeDeloRef.current = tujeDelo;
+  // za ponavljanje iskanja osnutka: ali je zgodovina ze prebrana in cigavo je zadnje sporocilo
+  const zgodovinaNalozena = useRef(false);
+  const zadnjaVloga = useRef<string | undefined>(undefined);
+  zadnjaVloga.current = sporocila[sporocila.length - 1]?.vloga;
   useEffect(() => {
-    if (!caka) { setOsnutek(""); return; }
+    if (!caka) { if (!tujeDelo) setOsnutek(""); return; }
+    setTujeDelo(false);
     let zivo = true;
     // smernice pretakanja: osvezitev na ~100 ms; nova poizvedba sele, ko je prejsnja koncana (pocasna povezava ne nakopici zahtev)
     let vTeku = false;
@@ -269,8 +323,42 @@ export function AsistentPanel({
       void osnutekOdgovoraFn().then((o) => { if (zivo) setOsnutek(o.besedilo); }).catch(() => undefined).finally(() => { vTeku = false; });
     }, 100);
     return () => { zivo = false; clearInterval(casovnik); setOsnutek(""); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- tujeDelo se bere samo ob spremembi cakanja; njegov pretok vodi ucinek spodaj
   }, [caka]);
+  useEffect(() => {
+    let zivo = true;
+    let poskusov = 0;
+    let casovnik: ReturnType<typeof setTimeout> | undefined;
+    // dokler Lina ni izpisala znaka, osnutka ni: en sam poskus je odgovor prejsnje plosce zgresil (pregled delte 20. 12. 2026)
+    const poskusi = () => void osnutekOdgovoraFn().then((o) => {
+      if (!zivo || cakaRef.current) return;
+      if (o.besedilo) { setOsnutek(o.besedilo); setTujeDelo(true); return; }
+      if (ponoviIskanjeOsnutka({ poskusov: ++poskusov, zgodovinaNalozena: zgodovinaNalozena.current, zadnjaVloga: zadnjaVloga.current })) casovnik = setTimeout(poskusi, 300);
+    }).catch(() => undefined);
+    poskusi();
+    return () => { zivo = false; clearTimeout(casovnik); };
+  }, []);
+  useEffect(() => {
+    if (!tujeDelo || caka) return;
+    let zivo = true;
+    let vTeku = false;
+    const casovnik = setInterval(() => {
+      if (vTeku) return;
+      vTeku = true;
+      void osnutekOdgovoraFn().then((o) => {
+        if (!zivo) return;
+        if (o.besedilo) return setOsnutek(o.besedilo);
+        setTujeDelo(false);
+        setOsnutek("");
+        const posiljanj = stevecPosiljanj.current;
+        void asistentZgodovinaFn().then((z) => { if (zivo && posiljanj === stevecPosiljanj.current && !cakaRef.current) setSporocila(z); }).catch(() => undefined);
+      }).catch(() => undefined).finally(() => { vTeku = false; });
+    }, 300);
+    return () => { zivo = false; clearInterval(casovnik); };
+  }, [tujeDelo, caka]);
   const [napaka, setNapaka] = useState("");
+  // lastnik 20. 12. 2026: »Ustavljeno« je stanje (stanje-dela.ts), ne rdeca napaka ob piki »Pripravljena«
+  const [ustavljeno, setUstavljeno] = useState(false);
   // naloga 49: enkratna ponudba sibkejsega modela za zadnje sporocilo (id iz odgovora streznika; nikoli v zgodovini)
   const [sibkejsi, setSibkejsi] = useState<{ id: string; model: string; besedilo: string } | null>(null);
   /** NALOGA-85: dosezena dnevna meja porabe - lastnik odloci z gumbom (nikoli iz besedila pogovora). */
@@ -282,7 +370,52 @@ export function AsistentPanel({
   const [hitraOdprta, setHitraOdprta] = useState(false);
   const [hitraVse, setHitraVse] = useState(false);
   const [stanje, setStanje] = useState<StanjeMika>("mirno");
+  // ref: Esc in skritje okna tecejo v enkrat vezanih poslusalcih
+  const stanjeRef = useRef(stanje);
+  stanjeRef.current = stanje;
+  // dok v glavi kaze stanje mikrofona te plosce; ob zaprtju plosce je spet »mirno«
+  useEffect(() => {
+    onGlasStanje?.(stanje);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- onGlasStanje je setState starsa (stabilen); javlja se samo sprememba stanja
+  }, [stanje]);
+  useEffect(() => () => onGlasStanje?.("mirno"), []); // eslint-disable-line react-hooks/exhaustive-deps -- samo ob zaprtju plosce
   const [glasOn, setGlasOn] = useState(true);
+  // ref: poslji v zanki poslusanja je iz starega izrisa, izklop »Glasni odgovori« mora veljati takoj
+  const glasOnRef = useRef(true);
+  glasOnRef.current = glasOn;
+  const [neprekinjeno, setNeprekinjeno] = useState(false);
+  const neprekinjenoRef = useRef(false);
+  /** zanka poslusanja: ali se je tekoci posnetek zacel brez klika lastnika (zanka ali prekinitev govora z glasom; Esc in skrito okno ga zavrzeta), koliko je bilo zaporednih praznih, in ali po odgovoru brez glasu poslusamo naprej */
+  const samodejniPosnetek = useRef(false);
+  const prazniKrogi = useRef(0);
+  const naprejPoOdgovoru = useRef(false);
+  /** posnetek je ustavil lastnik (dok, gumb): prazen samodejni posnetek potem konca zanko, ne odpre mikrofona znova */
+  const rocnoUstavljeno = useRef(false);
+  /** prepisuje se posnetek brez klika lastnika (zanka, prekinitev z glasom); Esc ali skrito okno ga zavrze: prepis se ne poslje in ne gre v polje */
+  const prepisBrezKlika = useRef(false);
+  const zavrziPrepis = useRef(false);
+  /** caka potrditveno vprasanje (ref: zaprtje rec.onstop ima vrednost starega izrisa) */
+  const cakaNateRef = useRef(false);
+  useEffect(() => {
+    // sele ko cakanje res pade (setCaka(false) tece v finally po odgovoru): prej bi smePoslusatiNaprej videl »zasedeno«
+    if (caka || !naprejPoOdgovoru.current) return;
+    naprejPoOdgovoru.current = false;
+    poslusajNaprej();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- poslusajNaprej bere samo refe; sprozi ga izkljucno padec cakanja
+  }, [caka]);
+  useEffect(() => {
+    // okno se skrije: samodejni posnetek se ustavi in ZAVRZE, zanka se konca (rocno narekovanje ostane, kot doslej)
+    const obSkritju = () => {
+      if (document.visibilityState !== "hidden") return;
+      naprejPoOdgovoru.current = false;
+      if (samodejniPosnetek.current && zaklepMikrofona.current.zaseden) {
+        zavrziPosnetek.current = true;
+        snemanje.current?.ustavi();
+      } else if (stanjeRef.current === "prepisujem" && prepisBrezKlika.current) zavrziPrepis.current = true;
+    };
+    document.addEventListener("visibilitychange", obSkritju);
+    return () => document.removeEventListener("visibilitychange", obSkritju);
+  }, []);
   const [govori, setGovori] = useState(false);
   const [straza] = useState(strazaGovora);
   const zapriPrekinjanje = useRef<(() => void) | null>(null);
@@ -340,19 +473,24 @@ export function AsistentPanel({
 
   useEffect(() => {
     ziv.current = true;
-    void asistentZgodovinaFn().then(setSporocila).catch(() => setSporocila([]));
+    void asistentZgodovinaFn().then(setSporocila).catch(() => setSporocila([])).finally(() => { zgodovinaNalozena.current = true; });
     // Lina piše v pogovor tudi sama (izid naloge, opomnik); sveže ne povozi sporočila, ki se še pošilja
     // F5: strezniku poslje podpis zadnje znane zgodovine; ce se ni spremenila, odgovor ne nosi sporocil (spremembe z drugih naprav, tudi urejanje, pridejo)
     let podpis = "";
     const osvezi = setInterval(() => {
       if (document.visibilityState !== "visible" || cakaRef.current) return;
+      // odgovor branja, ki je zacelo PRED posiljanjem, ne nosi novega sporocila: ce je vmes steklo posiljanje (tudi ze koncano), ga zavrzemo
+      const posiljanj = stevecPosiljanj.current;
       void zgodovinaZaOsvezitevFn({ data: { podpis } }).then((o) => {
+        if (posiljanj !== stevecPosiljanj.current || cakaRef.current) return; // podpis ostane star: naslednje branje prinese sveze stanje
         podpis = o.podpis;
-        if (!o.enako && ziv.current && !cakaRef.current) setSporocila(o.zgodovina);
+        if (!o.enako && ziv.current) setSporocila(o.zgodovina);
       }).catch(() => undefined);
     }, 4_000);
     try {
       setGlasOn(localStorage.getItem("lina-glas-odgovor") !== "0");
+      neprekinjenoRef.current = localStorage.getItem(KLJUC_NEPREKINJENO) === "1";
+      setNeprekinjeno(neprekinjenoRef.current);
     } catch {
       /* Brez shrambe ostane privzeto vklopljeno. */
     }
@@ -405,8 +543,8 @@ export function AsistentPanel({
   useEffect(() => {
     if (ukaz && ukaz.id !== obdelanUkaz.current) {
       obdelanUkaz.current = ukaz.id;
-      void poslji(ukaz.besedilo);
-      onPrevzeto?.();
+      // prevzeto samo, ko je sporocilo res poslano ali v vrsti (sicer ga lupina obdrzi)
+      if (sprejmi(ukaz.besedilo)) onPrevzeto?.();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ukaz?.id]);
@@ -414,29 +552,43 @@ export function AsistentPanel({
   useEffect(() => {
     if (glas && glas !== obdelanGlas.current) {
       obdelanGlas.current = glas;
-      void zacniSnemanje();
+      // dok: klik preklaplja (drugi klik konca poslusanje in poslje)
+      // med prepisovanjem prejsnjega posnetka klik ne zacne novega
+      const klik = klikMikrofonaDoka({ snema: snemanje.current !== null, stanje });
+      if (klik === "ustavi") {
+        rocnoUstavljeno.current = true;
+        snemanje.current?.ustavi();
+      } else if (klik === "zacni") void zacniSnemanje();
       onPrevzeto?.();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [glas]);
 
-  // Esc ustavi cakanje na Lino in njen govor (0.2.46); dialog, ki Esc obdela sam, ima prednost.
-  // Z8: poslusalec se veze enkrat; ustavi/utisaj se bereta iz ref (vedno trenutni izris).
+  // En Esc ustavi vse (pregled delte 3, 20. 12. 2026): poslusalec tipke in vrstni red med deli strani sta v esc-ustavi.ts (dialog, IME
+  // in Esc, ki ga je obdelal kdo drug, tam ne ustavijo nicesar); kaj ustavi ta plosca, doloci korakiEsc (zanka-poslusanja.ts).
+  // Z8: prijava se veze enkrat; dejanje se bere iz ref (vedno trenutni izris).
   const naEscRef = useRef(() => undefined as void);
-  naEscRef.current = () => {
-    if (cakaRef.current) ustavi();
-    else utisaj();
-  };
-  useEffect(() => {
-    const naEsc = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
-      // Esc v dialogu zapre dialog (brskalnik ga zapre sele po poslusalcih, zato defaultPrevented tu ne zadostuje)
-      if ((e.target as Element | null)?.closest?.("dialog, [role='dialog'], [aria-modal='true']")) return;
-      naEscRef.current();
-    };
-    window.addEventListener("keydown", naEsc);
-    return () => window.removeEventListener("keydown", naEsc);
-  }, []);
+  /** Posnetek brez klika lastnika (zanka ali prekinitev govora z glasom), tudi ko se mikrofon sele odpira: Esc ga ZAVRZE (ne poslje) in zanko konca. */
+  function zavrziSamodejniPosnetek(): boolean {
+    if (!samodejniPosnetek.current || !zaklepMikrofona.current.zaseden) return false;
+    zavrziPosnetek.current = true;
+    naprejPoOdgovoru.current = false;
+    snemanje.current?.ustavi();
+    setNamig(t2("mikZankaUstavljena"));
+    return true;
+  }
+  naEscRef.current = () => izvediEsc(
+    { brezKlika: samodejniPosnetek.current, mikrofon: zaklepMikrofona.current.zaseden, prepisujeBrezKlika: stanjeRef.current === "prepisujem" && prepisBrezKlika.current, caka: cakaRef.current, vVrsti: vVrsti !== null },
+    {
+      koncajZanko: () => { naprejPoOdgovoru.current = false; }, // zanka poslusanja se po Esc ne nadaljuje, tudi ko odgovor se pride
+      zavrziPosnetek: zavrziSamodejniPosnetek,
+      zavrziPrepis: () => { zavrziPrepis.current = true; }, // rec.onstop ga po cakanju zavrze in napove
+      zavrziVrsto: () => nastaviVrsto(null), // kot »Ustavi vse«: sporocilo v vrsti se po prekinjenem odgovoru ne poslje samo
+      ustaviOdgovor: ustavi,
+      utisaj,
+    },
+  );
+  useEffect(() => obEscUstavi("pogovor", () => naEscRef.current()), []);
   // meni ⋯ v glavi Pogovora: klik zunaj ga zapre (Escape ga zapre v onKeyDown, preden doseze naEsc)
   const meniRef = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
@@ -473,7 +625,7 @@ export function AsistentPanel({
         const zanka = (zdaj: number) => {
           if (konec) return;
           analiza.getFloatTimeDomainData(vzorec);
-          if (prekinitev.okvir(zaznava.okvir(vzorec, zdaj), zdaj)) { zapri(); utisaj(); void zacniSnemanje(); return; }
+          if (prekinitev.okvir(zaznava.okvir(vzorec, zdaj), zdaj)) { zapri(); utisaj(); void zacniSnemanje("prekinitev"); return; }
           okvir = requestAnimationFrame(zanka);
         };
         okvir = requestAnimationFrame(zanka);
@@ -494,6 +646,11 @@ export function AsistentPanel({
     setGovori(false);
   }
 
+  /** Po odgovoru na glasovno sporocilo: poslusaj naprej (stikalo), nikoli v skritem oknu ali zaprti plosci. */
+  function poslusajNaprej() {
+    if (smePoslusatiNaprej({ neprekinjeno: neprekinjenoRef.current, okno: document.visibilityState, odprto: ziv.current && smeSnemati(nacinRef.current), zasedeno: cakaRef.current })) void zacniSnemanje(true);
+  }
+
   async function izgovori(odgovor: string) {
     utisaj();
     const rod = straza.zacni();
@@ -504,10 +661,11 @@ export function AsistentPanel({
       if (izid.ok) {
         const el = new Audio(`data:audio/wav;base64,${izid.wavB64}`);
         zvok.current = el;
-        el.onended = () => { if (straza.velja(rod)) setGovori(false); };
-        el.onerror = () => { if (straza.velja(rod)) setGovori(false); };
+        el.onended = () => { if (straza.velja(rod)) { setGovori(false); poslusajNaprej(); } };
+        // govor ne uspe: besedilni odgovor je viden, zanka poslusanja tece naprej (drugi klic zavrne zaklep mikrofona)
+        el.onerror = () => { if (straza.velja(rod)) { setGovori(false); poslusajNaprej(); } };
         setGovori(true);
-        await el.play().catch(() => { if (straza.velja(rod)) setGovori(false); });
+        await el.play().catch(() => { if (straza.velja(rod)) { setGovori(false); poslusajNaprej(); } });
         if (!ziv.current || !straza.velja(rod)) el.pause(); // utisano med zagonom predvajanja
         return;
       }
@@ -521,14 +679,15 @@ export function AsistentPanel({
         const u = new SpeechSynthesisUtterance(odgovor);
         u.voice = glas;
         u.lang = glas.lang;
-        u.onend = () => { if (straza.velja(rod)) setGovori(false); };
-        u.onerror = () => { if (straza.velja(rod)) setGovori(false); };
+        u.onend = () => { if (straza.velja(rod)) { setGovori(false); poslusajNaprej(); } };
+        u.onerror = () => { if (straza.velja(rod)) { setGovori(false); poslusajNaprej(); } };
         setGovori(true);
         window.speechSynthesis.speak(u);
         return;
       }
     }
     setNamig(t("glasBrez"));
+    poslusajNaprej();
   }
 
   function dodajPriponke(datoteke: FileList | File[] | null) {
@@ -548,6 +707,24 @@ export function AsistentPanel({
       }
       return vse;
     });
+  }
+
+  /** Vnos na strani Pogovor: med odgovorom gre besedilo v isto vrsto enega sporocila (prej je ostalo v polju); priponke pocakajo v polju. */
+  function oddajVnos() {
+    if ((cakaRef.current || vOzadjuRef.current || tujeDeloRef.current) && priponke.length === 0) {
+      if (sprejmi(besedilo)) setBesedilo("");
+    } else void poslji();
+  }
+
+  /** Sporocilo iz ukazne vrstice ali prepisa govora: poslje takoj ali da v vrsto (med odgovorom). Vrne, ali je prevzeto. */
+  function sprejmi(vsebina: string, glasovno = false): boolean {
+    const kam = kamSSporocilom(vsebina, cakaRef.current || vOzadjuRef.current || tujeDeloRef.current);
+    if (kam === "nic") return false;
+    if (kam === "vrsta") {
+      setAktivno(true);
+      nastaviVrsto({ besedilo: vsebina.trim(), glasovno });
+    } else void poslji(vsebina, glasovno);
+    return true;
   }
 
   /** F4: umakne zadnjo izmenjavo (strezniku shranjena v pogovor-zavrzeno) in jo ali pošlje znova ali da besedilo v polje za urejanje. */
@@ -573,10 +750,12 @@ export function AsistentPanel({
     setNamig("");
     setSibkejsi(null);
     setPrivolitev(null);
+    nastaviVrsto(null); // »ustavi vse« velja tudi za sporocilo, ki je cakalo
     try {
       const stanje = await ukazAvtonomijeFn({ data: { ukaz: { ukaz: "ustavi" } } });
       if (!ziv.current) return;
-      // pocisti tudi »Ustavljeno ...« prekinjenega odgovora: velja samo eno sporocilo
+      // pocisti tudi »Ustavljeno ...« prekinjenega odgovora: velja samo eno sporocilo. Sele tukaj: prekinjeni poslji ga nastavi PO sinhronem delu zgoraj
+      if (stanje.ustavljeno) setUstavljeno(false);
       setNapaka(stanje.ustavljeno ? "" : t2("pogUstaviNiUspelo"));
       setNamig(stanje.ustavljeno ? t2("pogUstaviVse") : "");
     } catch (e) {
@@ -589,11 +768,17 @@ export function AsistentPanel({
     if (jeUkazUstavi(novo)) return ustaviVse(vsebina === undefined);
     // Pri glasovnem ali ukaznem sporocilu (vsebina podana) priponke ostanejo za naslednje vnosno sporocilo.
     const zPriponkami = vsebina === undefined ? priponke : [];
-    if ((!novo && zPriponkami.length === 0) || caka) return;
+    // ref, ne stanje iz zaprtja: poslji iz starega izrisa (prepis govora, zacet med odgovorom) ne sme tiho zavreci sporocila
+    if ((!novo && zPriponkami.length === 0) || cakaRef.current) return;
     setAktivno(true);
     zacetekKartice.current = new Date().toISOString();
+    // zaklep pred prvim awaitom: stanje `caka` se osvezi sele po izrisu, ref takoj (nikoli dva klica modela hkrati)
+    cakaRef.current = true;
+    stevecPosiljanj.current += 1;
     setCaka(true);
+    zadnjeNeuspelo.current = false;
     setNapaka("");
+    setUstavljeno(false);
     setSibkejsi(null);
     setMejaPorabe(false);
     setPrivolitev(null);
@@ -601,7 +786,8 @@ export function AsistentPanel({
     const oznaka = zPriponkami.length ? `📎 ${zPriponkami.map((p) => p.datoteka.name).join(", ")}` : "";
     const casPoslano = new Date().toISOString();
     setSporocila((prej) => [...prej, { vloga: "lastnik", besedilo: [novo, oznaka].filter(Boolean).join("\n"), cas: casPoslano }]);
-    setBesedilo("");
+    // sporocilo iz vrste, glasu ali ukazne vrstice ne brise osnutka, ki ga lastnik medtem tipka
+    if (vsebina === undefined) setBesedilo("");
     if (zPriponkami.length) setPriponke([]);
     try {
       const podatki = zPriponkami.length
@@ -617,8 +803,12 @@ export function AsistentPanel({
       } catch (e) {
         if (e instanceof Ustavljeno) {
           // F2: sporocilo je na strezniku; ko Lina konca, se odgovor zapise v zgodovino, zato ga ob prihodu pokazemo (ce ni vmes novega pošiljanja).
-          setNapaka(t("pogovorUstavljeno"));
-          void delo.then((r) => { if (ziv.current && !cakaRef.current) setSporocila(r.zgodovina); }).catch(() => undefined);
+          setUstavljeno(true);
+          // sporocilo v vrsti pocaka, da prekinjeni klic na strezniku res konca
+          vOzadjuRef.current = true;
+          setVOzadju(true);
+          void delo.then((r) => { if (ziv.current && !cakaRef.current) setSporocila(r.zgodovina); }).catch(() => undefined)
+            .finally(() => { vOzadjuRef.current = false; if (ziv.current) setVOzadju(false); });
           return;
         }
         throw e;
@@ -628,6 +818,7 @@ export function AsistentPanel({
       if (!ziv.current) return;
       setSporocila(izid.zgodovina);
       if (!izid.ok) {
+        zadnjeNeuspelo.current = true;
         // NALOGA-85: vprasanje meje je ze v jeziku uporabnika (streznik), ni »napaka streznika«
         setNapaka("mejaPorabe" in izid && izid.mejaPorabe ? izid.sporocilo : sporociloStreznika(izid.sporocilo));
         if ("sibkejsi" in izid && izid.sibkejsi) setSibkejsi({ ...izid.sibkejsi, besedilo: novo });
@@ -642,10 +833,15 @@ export function AsistentPanel({
         // Pogovor je lahko dodal opomnik ali zapisek: pregled dneva in koledar se osvezita.
         window.dispatchEvent(new Event(DOGODEK_KOLEDAR));
         const odgovor = izid.zgodovina[izid.zgodovina.length - 1];
-        if (glasovno && glasOn && odgovor?.vloga === "lina") void izgovori(odgovor.besedilo);
+        // odgovor po preklopu na Naloge (skrit pogovor) se ne prebere na glas in ne odpre mikrofona
+        const po = poGlasovnemOdgovoru({ glasovno, glasOn: glasOnRef.current, nacin: nacinRef.current, odLine: odgovor?.vloga === "lina" });
+        if (po === "izgovori") void izgovori(odgovor!.besedilo);
+        else if (po === "nic") { /* skrit pogovor ali natipkano sporocilo: brez govora in brez mikrofona */ }
+        else if (glasovno) naprejPoOdgovoru.current = true; // brez glasnega odgovora: naprej, ko cakanje pade (ucinek na `caka`); vrstico pripenja naloga-zvok-hrup.test.ts
       }
     } catch (e) {
       // omrezna ali bralna napaka: neposlano sporocilo ne ostane v pogovoru, besedilo in priponke se vrnejo (kot pri !izid.ok)
+      zadnjeNeuspelo.current = true;
       if (ziv.current) {
         setSporocila((prej) => prej.filter((x) => x.cas !== casPoslano));
         if (vsebina === undefined) setBesedilo((prej) => prej || novo);
@@ -721,7 +917,15 @@ export function AsistentPanel({
     </button>
   ) : null;
 
-  async function zacniSnemanje() {
+  async function zacniSnemanje(samodejno?: unknown) {
+    // zaklep NAJPREJ: samodejni zagon med rocnim posnetkom ne sme ponastaviti »zavrzi«, kartice ali napake tekocega posnetka
+    if (zaklepMikrofona.current.zaseden || !smeSnemati(nacinRef.current)) return;
+    rocnoUstavljeno.current = false;
+    const vZanki = samodejno === true; // klic iz onClick poda dogodek, ne true
+    // posnetek brez klika lastnika (zanka ali prekinitev Lininega govora z glasom): med cakajoco potrditvijo se prepis ne poslje sam
+    const brezKlika = vZanki || samodejno === "prekinitev";
+    samodejniPosnetek.current = brezKlika;
+    if (!vZanki) prazniKrogi.current = 0;
     setAktivno(true);
     zacetekKartice.current = new Date().toISOString();
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
@@ -742,7 +946,7 @@ export function AsistentPanel({
       pripravi: (tok, zmanjsanje) => {
         const ctx = new AudioContext();
         try {
-          const zaznava = zmanjsanje ? new ZaznavaGovora(ctx.sampleRate) : null;
+          const zaznava = zZaznavoGovora(zmanjsanje, vZanki) ? new ZaznavaGovora(ctx.sampleRate) : null;
           const analiza = ctx.createAnalyser();
           analiza.fftSize = 1024;
           ctx.createMediaStreamSource(tok).connect(analiza);
@@ -812,6 +1016,7 @@ export function AsistentPanel({
       for (let i = 0; i < vzorec.length; i++) vsota += vzorec[i] * vzorec[i];
       const raven = Math.sqrt(vsota / vzorec.length);
       if (!mirno) zar.current?.style.setProperty("--glasnost", String(1 + Math.min(raven * 2.4, 0.3)));
+      if (!mirno) document.documentElement.style.setProperty("--lina-dok-glasnost", String(Math.min(raven * 8, 1))); // obroc mikrofona v doku
       if (zdaj - zadnjiVzorec > 45) {
         zadnjiVzorec = zdaj;
         zgodovinaGlasnosti.push(raven);
@@ -862,12 +1067,18 @@ export function AsistentPanel({
       cancelAnimationFrame(okvir);
       if (rec.state !== "inactive") rec.stop();
     }
+    // Domov ima vnosno polje v ukazni vrstici okvirja (onPrepis), Pogovor svoje
+    const vPolje = (b: string) => (onPrepis ? onPrepis(b) : setBesedilo((prej) => dodajVPolje(prej, b)));
+    // po await: stari onstop ne sme povoziti stanja novega posnetka
+    const naMirno = () => { if (smeNaMirno(snemanje.current !== null)) setStanje("mirno"); };
     rec.onstop = async () => {
+      const rocno = rocnoUstavljeno.current;
       const konecToka = pretok.ustavi();
       tok.getTracks().forEach((s) => s.stop());
       zaklepMikrofona.current.zaseden = false;
       void ctx.close();
       zar.current?.style.removeProperty("--glasnost");
+      document.documentElement.style.removeProperty("--lina-dok-glasnost");
       snemanje.current = null;
       if (!ziv.current) return;
       if (zavrziPosnetek.current) {
@@ -876,6 +1087,17 @@ export function AsistentPanel({
         return;
       }
       setStanje("prepisujem");
+      stanjeRef.current = "prepisujem"; // takoj: Esc ali skritje okna pred naslednjim izrisom
+      prepisBrezKlika.current = brezKlika;
+      zavrziPrepis.current = false;
+      // Esc ali skrito okno med cakanjem na pretok ali prepis: posnetek brez klika se ne poslje in ne gre v polje (prej se je poslal po vrnitvi)
+      const prepisZavrzen = () => {
+        if (!zavrziPrepis.current) return false;
+        zavrziPrepis.current = false;
+        naMirno();
+        setNamig(t2("mikZankaUstavljena"));
+        return true;
+      };
       const ukaz = await konecToka;
       if (!ziv.current) return;
       if (ukaz) {
@@ -883,24 +1105,53 @@ export function AsistentPanel({
         // ukaz je zapisan v pogovor kot natipkan: pokazi ga takoj
         void asistentZgodovinaFn().then((z) => { if (ziv.current && !cakaRef.current) setSporocila(z); }).catch(() => undefined);
         if (!ukaz.ostanek) {
-          setStanje("mirno");
+          naMirno();
+          // zanka po ukazu poslusa naprej (prej je tiho ugasnila); rocna ustavitev ali neuspel ukaz jo koncata z obvestilom
+          const po = poTakojsnjemUkazu({ vZanki, rocno, uspeh: ukaz.uspeh });
+          // Esc ali skrito okno med cakanjem na pretok: ukaz je ze izveden, zanka pa se konca z obvestilom
+          const ustavljeno = zavrziPrepis.current;
+          zavrziPrepis.current = false;
+          if (po === "naprej" && !ustavljeno) {
+            prazniKrogi.current = 0;
+            poslusajNaprej();
+          } else if (po === "napovej" || ustavljeno) setNamig(`${ukaz.uspeh ? `${ukaz.sporocilo} ` : ""}${t2("mikZankaUstavljena")}`);
           return;
         }
+      } else if (vZanki && !govoril) {
+        // zanka: samo glasba ali hrup (tudi »slisno«) se ne prepise; konec zanke je tih (obvestilo, ne rdeca napaka)
+        if (prepisZavrzen()) return; // Esc ali skrito okno med cakanjem na pretok: zanka se konca z obvestilom
+        const krog = poPraznemKrogu(rocno, krogZanke(false, prazniKrogi.current));
+        prazniKrogi.current = krog.prazniZapored;
+        naMirno();
+        if (krog.naprej) poslusajNaprej();
+        else if (krog.napovej) setNamig(t2(rocno ? "mikZankaUstavljena" : "mikZankaKonec"));
+        return;
       } else if (!govoril && !slisno) {
-        setStanje("mirno");
+        naMirno();
         setNapaka(t("mikNicGovora"));
         return;
       }
+      if (prepisZavrzen()) return;
+      if (vZanki) prazniKrogi.current = krogZanke(true, prazniKrogi.current).prazniZapored;
       try {
         const blob = ukaz?.ostanek ? new Blob([wav16k(ukaz.ostanek)], { type: "audio/wav" }) : new Blob(kosi, { type: rec.mimeType || "audio/webm" });
         const izid = await prepisFn({ data: { zvok: await kodiraj(blob), mime: blob.type, jezik: jezikVmesnika() } });
         if (!ziv.current) return;
-        setStanje("mirno");
+        if (prepisZavrzen()) return;
+        naMirno();
         if (!izid.ok) setNapaka(sporociloStreznika(izid.sporocilo));
-        else await poslji(izid.besedilo, true);
+        else {
+          // pogovor je medtem skrit (Naloge) ali posnetek brez klika med cakajoco potrditvijo: prepis se NE poslje, pocaka v polju (zanka se s tem konca)
+          const kam = kamSPrepisom(nacinRef.current, { brezKlika, cakaPotrditev: cakaNateRef.current });
+          if (kam === "poslji") sprejmi(izid.besedilo, true);
+          else {
+            vPolje(izid.besedilo);
+            if (kam === "polje_potrditev") setNamig(t2("mikZankaCakaPotrditev"));
+          }
+        }
       } catch (e) {
         if (ziv.current) {
-          setStanje("mirno");
+          naMirno();
           setNapaka(fault(e));
         }
       }
@@ -923,8 +1174,20 @@ export function AsistentPanel({
   }
 
   function preklopiMikrofon() {
-    if (stanje === "poslusam") snemanje.current?.ustavi();
-    else if (stanje === "mirno") void zacniSnemanje();
+    if (stanje === "poslusam") {
+      rocnoUstavljeno.current = true;
+      snemanje.current?.ustavi();
+    } else if (stanje === "mirno") void zacniSnemanje();
+  }
+
+  function nastaviNeprekinjeno(vklop: boolean) {
+    neprekinjenoRef.current = vklop;
+    setNeprekinjeno(vklop);
+    try {
+      localStorage.setItem(KLJUC_NEPREKINJENO, vklop ? "1" : "0");
+    } catch {
+      /* Izbira velja do zaprtja. */
+    }
   }
 
   function nastaviGlas(vklop: boolean) {
@@ -940,40 +1203,105 @@ export function AsistentPanel({
   const poslusam = stanje === "poslusam";
   const stanjeZdaj = stanjeLine({ nedosegljiva, poslusam, prepisujem: stanje === "prepisujem", govori, caka, izvaja: jeDelo(napredek) });
   const cakajoSeje = seje.filter((s) => s.stanje === "caka").length + cakaVprasanj;
+  const zadnjeSporocilo = sporocila[sporocila.length - 1];
+  // obstojeca vrata potrditve: Lina pred dejanjem vprasa in caka »da/ne« (streznik postavi cakaPotrditev)
+  const cakaNate = !caka && zadnjeSporocilo?.vloga === "lina" && (
+    zadnjeSporocilo.cakaPotrditev === true ||
+    zadnjeSporocilo.besedilo.endsWith(sl.paketKlepetVprasanje) ||
+    zadnjeSporocilo.besedilo.endsWith(en.paketKlepetVprasanje) ||
+    jePonudbaPotrditve(zadnjeSporocilo.besedilo)
+  );
+  cakaNateRef.current = Boolean(cakaNate);
+  // vrsta enega sporocila: poslje se samo po uspesnem odgovoru brez vprasanja za potrditev (korakVrste); sicer ostane zadrzana z gumboma
+  useEffect(() => {
+    const korak = korakVrste(vVrsti, { caka, vOzadju, tujeDelo, cakaNate: Boolean(cakaNate), neuspelo: zadnjeNeuspelo.current });
+    if (korak.kaj === "cakaj") return;
+    if (korak.kaj === "zadrzi") return nastaviVrsto({ ...vVrsti!, zadrzano: korak.razlog });
+    nastaviVrsto(null);
+    void poslji(korak.sporocilo.besedilo, korak.sporocilo.glasovno);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `poslji` je nova funkcija ob vsakem izrisu; vrsta se odloca samo ob spremembi cakanja ali vrste (cakaNate je takrat ze svez: zgodovina in konec cakanja prideta v istem izrisu)
+  }, [caka, vOzadju, tujeDelo, vVrsti]);
+  const vrsticaVrste = vVrsti ? (
+    <div className="lina-vrsta" data-v-vrsti="" data-zadrzano={vVrsti.zadrzano}>
+      <span role="status">{vVrsti.zadrzano ? t2(RAZLOG_VRSTE[vVrsti.zadrzano]) : t2("vrstaPoOdgovoru")} »{vVrsti.besedilo}«</span>
+      {vVrsti.zadrzano ? (
+        <button type="button" className="lina-gumb-majhen" disabled={caka || vOzadju || tujeDelo} onClick={() => { const v = vVrsti; nastaviVrsto(null); void poslji(v.besedilo, v.glasovno); }}>{t2("vrstaPosljiZdaj")}</button>
+      ) : null}
+      <button type="button" className="lina-gumb-majhen" onClick={() => nastaviVrsto(null)}>{t2("vrstaZavrzi")}</button>
+    </div>
+  ) : null;
   if (kompakt) {
-    if (!aktivno) return null;
-    const { vprasanje, odgovor } = vsebinaKartice(sporocila, napaka, zacetekKartice.current);
+    const { vprasanje, odgovor } = aktivno ? vsebinaKartice(sporocila, napaka, zacetekKartice.current) : { vprasanje: null, odgovor: null };
+    const dela = stanjeDela({ line: stanjeZdaj, ustavljeno, napaka: Boolean(napaka), cakaNate: aktivno && cakaNate, imaOdgovor: odgovor !== null });
+    const vOzadjuVrstica = napredek.find((v) => stanjeVrstice(v) === "izvaja");
     return (
-      <div ref={oknoOdgovora} className="lina-odgovor" role="region" aria-label={t("pogovorNaslov")} aria-live="polite">
-        <div className="lina-odgovor-telo">
-          {vprasanje ? <p className="lina-odgovor-vprasanje">{vprasanje}</p> : null}
-          {odgovor ? <p className="lina-odgovor-besedilo">{odgovor}</p> : null}
-          {caka && osnutek ? (
-            <div className="flex items-start gap-3 w-full opacity-70" aria-live="off" data-osnutek="true">
-              <div className="flex-1 min-w-0 text-[var(--color-ink)] text-[16px] leading-[1.65] break-words">
+      <div className="lina-domov-levo">
+        {/* skica lastnika 20. 12. 2026: pregled (pozdrav, povzetek, kartice) je levo in v dokumentu PRED klepetom (vrstni red tipke Tab = vrstni red branja) */}
+        {pozornost?.({
+          vrstice: napredek,
+          potrditev: cakaNate ? { besedilo: zadnjeSporocilo!.besedilo, samoFraza: jeVprasanjeMcp(zadnjeSporocilo!.besedilo) } : null,
+          // »da« samo za vprasanje, ki je bilo prikazano ob kliku (osvezitev zgodovine ga lahko zamenja); zavrnitev je vedno varna
+          onPotrdi: (da, prikazano) => {
+            if (!da) return void poslji("ne");
+            if (smePotrditi({ prikazano, nameraVidna: true, samoFraza: jeVprasanjeMcp(prikazano), zadnje: zadnjeSporocilo?.besedilo, cakaNate: Boolean(cakaNate) })) return void poslji("da");
+            setNamig(t2("pozPotrditevSpremenjena"));
+          },
+        })}
+        <div ref={oknoOdgovora} className="lina-odgovor" role="region" aria-labelledby={`${idKlepeta}-n`}>
+          <div className="lina-odgovor-glava" data-stanje-line={stanjeZdaj}>
+            <h3 id={`${idKlepeta}-n`} className="lina-odgovor-naslov">{t2("domKlepet")}</h3>
+            {/* brez role=status: bralnik napove odgovor iz telesa (aria-live), stanje bi se sicer napovedalo dvakrat */}
+            <p><ZnackaStanja stanje={dela} podrobno={podrobnoStanje(stanjeZdaj)} /></p>
+            {vOzadjuVrstica ? (
+              // ziva drobtina: naloga ali agent tece v ozadju; klik odpre Naloge
+              <button type="button" className="lina-drobtina" title={vOzadjuVrstica} onClick={() => onOdpri?.("racunalnik")}>
+                <span className="lina-drobtina-pika" aria-hidden="true" />
+                <span className="lina-drobtina-besedilo">{t2("drobtinaOzadje")} {vOzadjuVrstica}</span>
+              </button>
+            ) : null}
+            {caka ? (
+              <button type="button" className="lina-stanje-gumb lina-stanje-ustavi" onClick={ustavi} aria-keyshortcuts="Escape">{t("pogovorUstavi")}</button>
+            ) : govori ? (
+              <button type="button" className="lina-stanje-gumb" onClick={utisaj} aria-keyshortcuts="Escape">{t("glasUtisaj")}</button>
+            ) : null}
+          </div>
+          <div className="lina-odgovor-telo" aria-live="polite">
+            {!aktivno ? <p className="lina-odgovor-prazno">{t2("domPrazno")}</p> : null}
+            {vprasanje ? <p className="lina-odgovor-vprasanje" title={vprasanje}><span>{vprasanje}</span></p> : null}
+            {/* koncni odgovor skozi isti markdown kot osnutek (prej <p>: po pretakanju so ostale gole zvezdice) */}
+            {odgovor ? <div className="lina-odgovor-besedilo"><MarkdownMini besedilo={odgovor} /></div> : null}
+            {(caka || tujeDelo) && osnutek ? (
+              <div className="lina-odgovor-besedilo lina-odgovor-osnutek" aria-live="off" data-osnutek="true">
                 {/* sprotni markdown: nedokoncane oblike (** brez konca, tabela brez locilne vrstice) ostanejo besedilo */}
                 <MarkdownMini besedilo={osnutek} />
-                <span className="block not-italic text-xs text-[var(--color-moss)] mt-1">{t("pogovorOsnutek")}</span>
+                <span className="lina-odgovor-osnutek-opomba">{t("pogovorOsnutek")}</span>
               </div>
+            ) : null}
+            {/* vrstica samo, dokler prekinjeni klic na strezniku se tece; potem je v pogovoru Linino sporocilo, da odgovor ni dokoncan */}
+            {ustavljeno && vOzadju ? <p className="lina-odgovor-stanje" data-ustavljeno="">{t2("sdUstavljenoVrstica")}</p> : null}
+            {napaka ? <p role="alert" className="lina-odgovor-napaka">{napaka}</p> : null}
+            {gumbSibkejsi}
+            {gumbPrivolitve}
+            {gumbMeje}
+            {namig ? <p className="lina-odgovor-stanje">{namig}</p> : null}
+          </div>
+          {/* zunaj zivega obmocja odgovora: vrstica ima svoj role=status in gumba */}
+          {vrsticaVrste}
+          {dodatekStanja ? <div data-dodatek-stanja="">{dodatekStanja}</div> : null}
+          {aktivno || poslusam ? (
+            <div className="lina-odgovor-gumbi">
+              {poslusam ? (
+                <button type="button" onClick={preklopiMikrofon}>{t("mikKonec")}</button>
+              ) : null}
+              {onOdpriPogovor ? (
+                <button type="button" onClick={onOdpriPogovor}>{t("d2OdpriPogovor")} ›</button>
+              ) : null}
+              <button type="button" className="lina-odgovor-zapri" onClick={() => setAktivno(false)} aria-label={t("d2Zapri")} title={t("d2Zapri")}>
+                ×
+              </button>
             </div>
           ) : null}
-          {napaka ? <p role="alert" className="lina-odgovor-napaka">{napaka}</p> : null}
-          {gumbSibkejsi}
-          {gumbPrivolitve}
-          {gumbMeje}
-          {namig ? <p className="lina-odgovor-stanje">{namig}</p> : null}
-        </div>
-        <ZnakStanja stanje={stanjeZdaj} vrstice={napredek} caka={caka} govori={govori} onUstavi={ustavi} onUtisaj={utisaj} dodatek={dodatekStanja} />
-        <div className="lina-odgovor-gumbi">
-          {poslusam ? (
-            <button type="button" onClick={preklopiMikrofon}>{t("mikKonec")}</button>
-          ) : null}
-          {onOdpriPogovor ? (
-            <button type="button" onClick={onOdpriPogovor}>{t("d2OdpriPogovor")} ›</button>
-          ) : null}
-          <button type="button" className="lina-odgovor-zapri" onClick={() => setAktivno(false)} aria-label={t("d2Zapri")} title={t("d2Zapri")}>
-            ×
-          </button>
+          {vnos}
         </div>
       </div>
     );
@@ -1053,6 +1381,10 @@ export function AsistentPanel({
                 <label className="flex cursor-pointer items-center gap-2 text-sm text-[var(--color-ink)]">
                   <input type="checkbox" checked={glasOn} onChange={(e) => nastaviGlas(e.target.checked)} />
                   <span>{t("glasOdgovor")}</span>
+                </label>
+                <label className="flex cursor-pointer items-center gap-2 text-sm text-[var(--color-ink)]">
+                  <input type="checkbox" checked={neprekinjeno} onChange={(e) => nastaviNeprekinjeno(e.target.checked)} />
+                  <span>{t2("mikNeprekinjeno")}</span>
                 </label>
                 <button
                   type="button"
@@ -1242,7 +1574,7 @@ export function AsistentPanel({
             ),
           )}
 
-          {caka && osnutek ? (
+          {(caka || tujeDelo) && osnutek ? (
             <div className="flex items-start gap-3 w-full opacity-70" aria-live="off" data-osnutek="true">
               <div className="flex-1 min-w-0 text-[var(--color-ink)] text-[16px] leading-[1.65] break-words">
                 <MarkdownMini besedilo={osnutek} />
@@ -1266,18 +1598,19 @@ export function AsistentPanel({
 
         {/* Spodnje kompaktno vnosno okno po zgledu preglednih klepetalnih oken */}
         <div className="mx-auto w-full max-w-[42rem] shrink-0 pt-2">
-          <ZnakStanja stanje={stanjeZdaj} vrstice={napredek} caka={caka} govori={govori} onUstavi={ustavi} onUtisaj={utisaj} dodatek={dodatekStanja} />
+          <ZnakStanja stanje={stanjeZdaj} dela={stanjeDela({ line: stanjeZdaj, ustavljeno, napaka: Boolean(napaka), cakaNate, imaOdgovor: false })} ustavljeno={ustavljeno && vOzadju} vrstice={napredek} caka={caka} govori={govori} onUstavi={ustavi} onUtisaj={utisaj} dodatek={dodatekStanja} />
           {napaka ? <p role="alert" className="mb-1.5 text-xs sm:text-sm text-[var(--color-signal)] px-1">{napaka}</p> : null}
           {gumbSibkejsi ? <div className="mb-1.5 px-1">{gumbSibkejsi}</div> : null}
           {gumbPrivolitve ? <div className="mb-1.5 px-1">{gumbPrivolitve}</div> : null}
           {gumbMeje ? <div className="mb-1.5 px-1">{gumbMeje}</div> : null}
-          {namig ? <p className="mb-1.5 text-xs text-[var(--color-brass)] px-1">{namig}</p> : null}
+          {namig ? <p role="status" className="mb-1.5 text-[0.8125rem] text-[var(--color-brass)] px-1">{namig}</p> : null}
+          {vrsticaVrste}
 
           <form
             className="flex flex-col gap-1.5 rounded-2xl border border-[var(--color-rule)] bg-[var(--color-surface)]/95 backdrop-blur-md px-3.5 py-2.5 shadow-lg focus-within:border-[var(--color-ink)] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--color-ink)]"
             onSubmit={(event) => {
               event.preventDefault();
-              void poslji();
+              oddajVnos();
             }}
           >
             {priponke.length ? (
@@ -1372,7 +1705,7 @@ export function AsistentPanel({
                   // F8: Enter med sestavljanjem znakov (IME: japonscina, kitajscina) potrdi znak, ne poslje sporocila
                   if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                     event.preventDefault();
-                    void poslji();
+                    oddajVnos();
                   }
                 }}
                 className="w-full max-h-[180px] resize-none overflow-y-auto bg-transparent px-1 py-1 text-[14.5px] sm:text-[15px] leading-relaxed text-[var(--color-ink)] placeholder:text-[var(--color-moss)] focus-visible:outline-none"
@@ -1435,7 +1768,7 @@ export function AsistentPanel({
                 </button>
                 <button
                   type="submit"
-                  disabled={caka || (!besedilo.trim() && priponke.length === 0)}
+                  disabled={(caka && priponke.length > 0) || (!besedilo.trim() && priponke.length === 0)}
                   className="lina-poslji-pogovor rounded-full bg-[var(--color-ink-fill)] px-4 py-1.5 text-sm font-medium text-[var(--lina2-na-polnilu)] shadow-sm hover:opacity-95 disabled:opacity-40 flex items-center gap-1.5"
                 >
                   <span>{t("pogovorPosli")}</span>
@@ -1464,13 +1797,15 @@ export function AsistentPanel({
 }
 
 /** Skupni viri za »Danes«: zapisi koledarja, osvezitev na minuto in ob dogodku koledarja; uporabljata ga polni pregled in kartica. */
-function useDanes() {
+export function useDanes() {
   const [napaka, setNapaka] = useState("");
   const [zapisi, setZapisi] = useState<ZapisKoledar[] | null>(null);
+  const [napakaBranja, setNapakaBranja] = useState(false);
   const [zdaj, setZdaj] = useState<Date | null>(null);
   const osvezi = useCallback(() => {
     setZdaj(vLjubljani(new Date()));
-    void koledarSeznamFn().then(setZapisi).catch(() => setZapisi([]));
+    // napaka branja ni »prazen dan«: prej nalozeni zapisi ostanejo; pred prvim uspehom je to »napaka« s ponovitvijo (stanjeKoledarja), ne neskoncni »…«
+    void koledarSeznamFn().then((z) => { setZapisi(z); setNapakaBranja(false); }, () => setNapakaBranja(true));
   }, []);
   useEffect(() => {
     osvezi();
@@ -1494,7 +1829,7 @@ function useDanes() {
       setNapaka(fault(e));
     }
   }
-  return { zdaj, pregled, vrstice, opravljeno, napaka };
+  return { zdaj, pregled, vrstice, opravljeno, napaka, koledar: stanjeKoledarja({ prebrano: zapisi !== null, napaka: napakaBranja }), osvezi };
 }
 
 export function DanesPregled({ onPredlog, osveziPopravke }: { onPredlog: (besedilo: string) => void; osveziPopravke?: number }) {
@@ -1565,22 +1900,27 @@ export function DanesPregled({ onPredlog, osveziPopravke }: { onPredlog: (besedi
   );
 }
 
-/** Kompaktna kartica »Danes« za zacetni zaslon (skica lastnika 21. 11. 2026): prvi dogodki in opomniki dneva iz istih virov kot polni pregled. */
-export function DanesKartica({ onVec }: { onVec: () => void }) {
-  const { zdaj, pregled, vrstice } = useDanes();
-  const prikaz = vrstice.slice(0, 4);
+/** Podatki dneva iz koledarja: bere jih okvir ENKRAT (znacka Koledar v meniju, cip in kartica na Domovu kazejo isto stevilo). */
+export type Danes = Pick<ReturnType<typeof useDanes>, "zdaj" | "pregled" | "vrstice" | "koledar" | "osvezi">;
+
+/**
+ * Kartica »Današnji koledar« na Domovu (skica lastnika 20. 12. 2026; prej »Danes«, 21. 11. 2026): dogodki in opomniki dneva iz istih
+ * virov kot polni pregled. Dolg seznam se pomika v kartici; prazen dan ponudi naslednji korak.
+ */
+export function DanesKartica({ danes, onVec, ikona }: { danes?: Danes | null; onVec: () => void; ikona?: ReactNode }) {
+  const { zdaj, pregled, vrstice } = danes ?? { zdaj: null, pregled: null, vrstice: [] };
   return (
-    <aside className="lina-karta" aria-label={t("danesNaslov")}>
+    <aside className="lina-karta lina-danes-karta" aria-label={t2("domKoledar")}>
       <h3 className="lina-karta-naslov">
-        <span>{t("danesNaslov")}</span>
-        <button type="button" className="lina-karta-vec" onClick={onVec}>
-          {t("d2Vec")} ›
+        <span className="lina-naslov-z-ikono">{ikona} {t2("domKoledar")}</span>
+        <button type="button" className="lina-karta-vec" aria-label={`${t2("domVec")}: ${t2("navKoledar")}`} onClick={onVec}>
+          {t2("domVec")}
         </button>
       </h3>
       <p className="lina-karta-datum">{zdaj ? datumDanes(zdaj) : " "}</p>
-      {prikaz.length > 0 ? (
+      {vrstice.length > 0 ? (
         <ul className="lina-danes-seznam">
-          {prikaz.map((z) => (
+          {vrstice.map((z) => (
             <li key={z.id}>
               <span className="lina-pika-dogodka" aria-hidden="true" />
               <span className="tabular-nums">{uraBesedilo(z.cas)}</span>
@@ -1589,7 +1929,15 @@ export function DanesKartica({ onVec }: { onVec: () => void }) {
           ))}
         </ul>
       ) : pregled ? (
-        <p className="lina-karta-prazno">{t("danesPrazno")}</p>
+        <>
+          <p className="lina-karta-prazno">{t("danesPrazno")}</p>
+          <button type="button" className="lina-gumb-majhen lina-karta-korak" onClick={onVec}>{t2("domKoledarDodaj")}</button>
+        </>
+      ) : danes?.koledar === "napaka" ? (
+        <>
+          <p role="alert" className="lina-karta-prazno">{t2("domKoledarNapaka")}</p>
+          <button type="button" className="lina-gumb-majhen lina-karta-korak" onClick={danes?.osvezi}>{t2("poskusiZnova")}</button>
+        </>
       ) : null}
       {pregled && pregled.zamujeno.length > 0 ? (
         <p className="lina-karta-zamujeno">
@@ -1601,11 +1949,14 @@ export function DanesKartica({ onVec }: { onVec: () => void }) {
 }
 
 /** Opomniki v ozadju: ob casu pokaze sistemsko obvestilo in pasico v oknu; deluje, dokler je program zagnan (tudi v pladnju). */
+const ZAMUJEN_OPOMNIK_MS = 6 * 3600 * 1000;
+
 export function OpomnikiVOzadju() {
   const [opozorila, setOpozorila] = useState<ZapisKoledar[]>([]);
   const [napakaOpozorila, setNapakaOpozorila] = useState("");
   useEffect(() => {
     let ziv = true;
+    const prikazani = new Set<string>();
     try {
       if ("Notification" in window && Notification.permission === "default") void Notification.requestPermission();
     } catch {
@@ -1615,21 +1966,27 @@ export function OpomnikiVOzadju() {
       try {
         const zapisi = await koledarSeznamFn();
         const zdaj = Date.now();
-        const dospeli = zapisi.filter((z) => !z.opravljeno && !z.obvesceno && z.vrsta !== "zapisek" && z.cas && (razberiCas(z.cas)?.getTime() ?? Infinity) <= zdaj);
+        // Opomnik, ki je zamudil vec kot 6 ur (program je bil ugasnjen), se ne razglasi in se NE oznaci kot obvescen: lastnik ga
+        // se ni videl, v pregledu ostane kot zamujen. Ze prikazani (pasica je v stanju) se ne ponovijo, tudi ce zapis »obvesceno« ni uspel.
+        const dospeli = zapisi.filter((z) => {
+          const cas = razberiCas(z.cas ?? "")?.getTime() ?? Infinity;
+          return !z.opravljeno && !z.obvesceno && z.vrsta !== "zapisek" && !!z.cas && cas <= zdaj && zdaj - cas <= ZAMUJEN_OPOMNIK_MS && !prikazani.has(z.id);
+        });
         if (!ziv || dospeli.length === 0) return;
         // Enotna odlocitev obvestil (22. 11. 2026): pasica v oknu ostane vedno, sistemsko obvestilo samo, ce odlocitev rece da
         // (ne moti, ure miru, raven za opomnike). Brez nastavitev veljajo privzete.
         const nastavitve = await nastavitveObvestilFn().catch(() => PRIVZETE_NASTAVITVE_OBVESTIL);
         for (const z of dospeli) {
-          await koledarSpremeniFn({ data: { id: z.id, obvesceno: true } });
-          // Opomnik, ki je zamudil ze vec kot 6 ur (program je bil ugasnjen), se ne razglasi na novo: ostane viden v pregledu kot zamujen.
-          if (zdaj - (razberiCas(z.cas)?.getTime() ?? 0) > 6 * 3600 * 1000) continue;
+          // najprej pasica v stanje, sele nato zapis »obvesceno«: ce zapis pade ali se okno vmes zapre, opomnik ni izgubljen
+          prikazani.add(z.id);
           setOpozorila((prej) => [...prej, z]);
+          await koledarSpremeniFn({ data: { id: z.id, obvesceno: true } }).catch(() => undefined);
           try {
             const odl = odlociObvestilo(
               { vrsta: "opomnik", neposredno: true, casMs: razberiCas(z.cas)?.getTime() ?? zdaj, besedilo: z.naslov },
               nastavitve,
-              { racunalnikAktiven: true, telefonPovezan: false, uraLokalno: new Date().getHours() },
+              // ure miru po ljubljanski uri, isti kot pozdrav in koledar (ne po pasu brskalnika)
+              { racunalnikAktiven: true, telefonPovezan: false, uraLokalno: vLjubljani(new Date()).getHours() },
             );
             if (odl.poslji && "Notification" in window && Notification.permission === "granted") new Notification(t("opozoriloNaslov"), { body: `${uraBesedilo(z.cas)} ${z.naslov}` });
           } catch {

@@ -33,7 +33,7 @@ import { obdelajOznakeZnanja, odsekGrafaZnanja, trenutniRodGrafa } from "./graf-
 import { izvediSodelovanjeModelov, jeZahtevaZaSodelovanje } from "./sodelovanje-modelov.ts";
 import { optimizirajVnos } from "./optimizacija-vnosa.ts";
 import { odsekNaprednihNacinov } from "./napredni-nacini.ts";
-import { jePotrditevIzdaje, jeZahtevaCevovodaIzdaje, jeZavrnitevIzdaje } from "./cevovod-izdaje.ts";
+import { jePotrditevIzdaje, jeZahtevaCevovodaIzdaje, jeZavrnitevIzdaje, vprasanjeZaPotrditevIzdaje } from "./cevovod-izdaje.ts";
 import { cakajociPredlogIzdaje, pocistiPredlogIzdaje, potrdiInIzvediIzdajo, pripraviPredlogIzdaje } from "./cevovod-izdaje.server.ts";
 import { besediloDatotek, oznakaPriponk, pripraviPriponke, type PripravljenoBesedilo } from "./priponke.ts";
 import { najdiPovezaveGithub, vMejiZnakov, type PovezavaGithub } from "./github-koda.ts";
@@ -49,6 +49,9 @@ import { NAVODILO_OZNAKE_GRADNJE } from "./gradnje-github.ts";
 import { obdelajNeposredniN8n, obdelajOznakeN8n } from "./n8n.server.ts";
 import { NAVODILO_OZNAKE_N8N, brezOznakInPotrditve, brezOznakePotrditveN8n, razberiNameroN8n } from "./n8n.ts";
 import { paketKlepet, zavrziPaketPredlog } from "./paket-klepet.server.ts";
+import { en as besedilaEn, sl as besedilaSl } from "./besedila.ts";
+/** vprasanje o paketu v obeh jezikih vmesnika (paket-klepet.server.ts ga zapise na konec predloga) */
+const JEZIKI_PAKETA = [besedilaSl, besedilaEn];
 import { navodiloOSebi, odgovorOPosodobitvah, odgovorORazlicici, odgovorOZmoznostih, razlicicaLine, vprasanjeOPosodobitvah, vprasanjeORazlicici, vprasanjeOZmoznostih } from "./o-sebi.server.ts";
 import { NAVODILO_NOVIC, jeOdgovorNovic, vprasanjeONovicah } from "./novice-pogovor.ts";
 import { noviceZaPogovor, type NovicePogovorOdv } from "./novice.server.ts";
@@ -62,7 +65,7 @@ import path from "node:path";
 
 /** Pogovor lastnika z Lino (prva stran programa). Shranjen samo lokalno v podatkovni mapi uporabnika. */
 /** izPriponke: Linin odgovor na priponko (vsebina datoteke je podatek; drugi pregled 0.2.10, S2). izVirov: novice iz virov (naloga 32), prav tako podatek. */
-import { jePonudbaPotrditve, POTRDI_V_LINI } from "./ponudba-potrditve.ts";
+import { jePonudbaPotrditve, oznaciCakajoce, POTRDI_V_LINI } from "./ponudba-potrditve.ts";
 export { POTRDI_V_LINI };
 export type SporociloAsistenta = { vloga: "lastnik" | "lina"; besedilo: string; cas: string; izPriponke?: true; izVirov?: true; mozgani?: OznakaMozganov; cakaPotrditev?: true; izPovezaveOS?: true };
 
@@ -343,7 +346,10 @@ const ROK_PONUDBE_ZAPISA_MS = 120_000; // ponudba, ki ji ne sledi zapis sporocil
 /** Doda sporocila na konec SVEZE prebrane zgodovine (v vrsti) in vrne novo zgodovino. */
 function dodajVPogovor(root: string, nova: SporociloAsistenta[]): Promise<SporociloAsistenta[]> {
   return vVrstiPogovora(root, async () => {
-    const oznacena = nova.map((x) => (x.vloga === "lina" && jePonudbaPotrditve(x.besedilo) ? { ...x, cakaPotrditev: true as const } : x));
+    // listina se veze po casu zadnjega Lininega sporocila (spodaj): oznako dobi isto sporocilo, ne samo tisto z vabilom v besedilu
+    const ponudba = ponujenaListina.get(root);
+    const vezana = ponudba !== undefined && Date.now() - ponudba.od <= ROK_PONUDBE_ZAPISA_MS;
+    const oznacena = oznaciCakajoce(nova, vezana);
     const vse = [...(await preberiZgodovino(root)), ...oznacena];
     const zgodovina = await rezZArhivom(root, vse);
     try {
@@ -355,11 +361,10 @@ function dodajVPogovor(root: string, nova: SporociloAsistenta[]): Promise<Sporoc
       const zadnja = zgodovina.length - 1;
       return zgodovina.map((x, i) => (i === zadnja && x.vloga === "lina" ? { ...x, besedilo: `${x.besedilo}\n\n${opomba}` } : x));
     }
-    const ponudba = ponujenaListina.get(root);
     const linaCas = [...oznacena].reverse().find((x) => x.vloga === "lina")?.cas;
     if (ponudba && linaCas) {
       ponujenaListina.delete(root);
-      if (Date.now() - ponudba.od <= ROK_PONUDBE_ZAPISA_MS) await (await import("./listina-pogovor.server.ts")).zapomniListino(root, { projekt: ponudba.projekt, zgostitev: ponudba.zgostitev, linaCas }).catch(() => undefined);
+      if (vezana) await (await import("./listina-pogovor.server.ts")).zapomniListino(root, { projekt: ponudba.projekt, zgostitev: ponudba.zgostitev, linaCas }).catch(() => undefined);
     }
     return zgodovina;
   });
@@ -515,7 +520,7 @@ export async function obdelajClaudeCode(root: string, odgovor: string, dovoliPre
     izid = `(Naloge za ${komu} nisem pripravila: ${zakaj}.)`;
   } else {
     const z = izidPodrobno.zapis;
-    izid = z.stanje === "caka" ? `(Predlog naloge za ${komu} v mapi »${p.mapa}« čaka vašo potrditev. Odgovorite z »da« ali kliknite spodnji gumb za zagon.)`
+    izid = z.stanje === "caka" ? `(Predlog naloge za ${komu} v mapi »${z.mapa}« čaka vašo potrditev. Odgovorite z »da« ali kliknite spodnji gumb za zagon.)`
       : `(Naloga za ${komu} v mapi »${p.mapa}« je potrjena po vašem dovoljenju za podobne naloge; preklic v Nastavitvah > Dovoljenja.)`;
   }
   // naloga 41: lastnik pred potrditvijo izve, da bi agentu poslal nekaj, kar je videti kot skrivnost
@@ -663,7 +668,7 @@ export function potrditevVPogovoru(besedilo: string): "da" | "ne" | null {
   return null;
 }
 
-export type NapovedVprasanja = { id: string; zgostitev: string; cas?: number };
+export type NapovedVprasanja = { id: string; zgostitev: string; cas?: number; /** besedilo predogleda, kot je zapisano v pogovor */ vprasanje?: string };
 /** Ponovni slepi pregled 44 #10: napoved velja najvec 5 minut. */
 const ROK_NAPOVEDI_MS = 5 * 60_000;
 /** Ponovni slepi pregled 44 #1: v pogovoru se potrdi samo vnos, ki je v celoti v prikazanem predogledu. */
@@ -722,12 +727,23 @@ export async function obdelajPotrditevOrkestratorja(
  * Neposredna potrditev ali preklic cakajoce naloge lastnika z »da« ali »ne« v pogovoru
  * (lastnik 28. 11. 2026: »da lahko potrditev vsega izvedem kar direktno v pogovoru kot s tabo«).
  */
+/** Vprasanje za predlog naloge (sl / en); `jeVprasanjeNaloge` ga prepozna po mapi, tudi v opombi ob odgovoru modela (»... čaka vašo potrditev.«). */
+function vprasanjeNaloge(n: { agent?: string; mapa: string; besedilo: string }, en: boolean): string {
+  const komu = n.agent ?? "Claude Code";
+  return en
+    ? `The task proposal for ${komu} in folder »${n.mapa}« is awaiting your confirmation:\n»${n.besedilo}«\nReply "yes" to start it or "no" to cancel.`
+    : `Predlog naloge za ${komu} v mapi »${n.mapa}« čaka vašo potrditev:\n»${n.besedilo}«\nOdgovorite »da« za zagon ali »ne« za preklic.`;
+}
+const jeVprasanjeNaloge = (zadnjiLinin: string, mapa: string) => zadnjiLinin.includes(`»${mapa}« čaka vašo potrditev`) || zadnjiLinin.includes(`»${mapa}« is awaiting your confirmation`);
+
 export async function obdelajPotrditevNaloge(
   root: string,
   token: string | null,
   novo: string,
   zdaj = new Date(),
-): Promise<string | null> {
+  /** zadnje Linino sporocilo: »da« velja samo, ce je to vprasanje TE naloge (pregled delte 3, 20. 12. 2026); sicer Lina vprasanje pokaze */
+  vidno?: { zadnjiLinin: string; en: boolean },
+): Promise<string | { vprasanje: string } | null> {
   const odlocitev = potrditevVPogovoru(novo);
   const jeDa = odlocitev === "da";
   const jeNe = odlocitev === "ne";
@@ -743,6 +759,10 @@ export async function obdelajPotrditevNaloge(
     if (vseCakajoce.length > 1) {
       return `Čaka ${vseCakajoce.length} predlogov nalog, zato »${novo.trim()}« ni enoznačen. Potrdite ali prekličite jih posamično v zavihku Računalnik.`;
     }
+
+    // »da« brez vprasanja pred ocmi (vmes je Lina zapisala kaj drugega) ne potrdi: odjemalec takrat ne ve, da kaj caka, in bi »ja« iz
+    // prostorocne zanke ali vrste poslal sam. Lina vprasanje ponovi; »ne« ostane takojsen (varna smer).
+    if (jeDa && vidno && !jeVprasanjeNaloge(vidno.zadnjiLinin, cakajoca.mapa)) return { vprasanje: vprasanjeNaloge(cakajoca, vidno.en) };
 
     if (jeDa) {
       const komu = cakajoca.agent ?? "Claude Code";
@@ -1145,10 +1165,11 @@ async function asistentPogovorNotranji(
   const celo = besedilo.trim().slice(0, MEJA_VNOSA);
   const okno = oknoVnosa(celo.length);
   if (!novo) return { ok: false, sporocilo: "Napišite sporočilo.", zgodovina };
-  async function zakljuci(odgovorKode: string, zapisLastnika = celo) {
+  /** `oznaka.cakaPotrditev`: odgovor je vprasanje, na katero streznik sprejme goli »da« (oznaka pri izvoru, ne ugibanje iz besedila). */
+  async function zakljuci(odgovorKode: string, zapisLastnika = celo, oznaka: { cakaPotrditev?: true; izVirov?: true } = {}) {
     const nova = await dodajVPogovor(root, [
       { ...oznakaOS, vloga: "lastnik" as const, besedilo: zapisLastnika, cas: new Date().toISOString() },
-      { vloga: "lina" as const, besedilo: odgovorKode, cas: new Date().toISOString() },
+      { vloga: "lina" as const, besedilo: odgovorKode, cas: new Date().toISOString(), ...oznaka },
     ]);
     await zapisiIzmenjavo(root, zapisLastnika === celo ? novo : zapisLastnika, odgovorKode);
     return { ok: true as const, sporocilo: "", zgodovina: nova };
@@ -1194,28 +1215,36 @@ async function asistentPogovorNotranji(
     if (pot !== null) return zakljuci(pot);
   }
   // Navodilo za dostavo (paket-klepet.server.ts): samo iz lastnikovega besedila, pred koledarjem in modelom; shrani sele po »da«.
-  const paket = await paketKlepet(root, token, novo, zdaj, potrjuje);
+  // »da« shrani predlog samo, ce je vprasanje o paketu zadnje Linino sporocilo (vmesno Linino sporocilo ga zavrze kot vsak drug izrek)
+  const paket = await paketKlepet(root, token, novo, zdaj, potrjuje && JEZIKI_PAKETA.some((b) => zadnjiLinin.endsWith(b.paketKlepetVprasanje)));
   if (paket !== null) return zakljuci(paket);
   // Naloga 44 (tocka 8): »da«/»ne« na vprasanje orkestratorja; napoved velja samo za sporocilo takoj za njo (vsako drugo jo izbrise)
-  const potrditevOrkestratorja = potrjuje ? await obdelajPotrditevOrkestratorja(root, token, novo, napovedano, zdaj) : null;
+  // napoved velja samo, dokler je predogled zadnje Linino sporocilo (Lina vmes zapise izid druge naloge: »da« predogled pokaze znova)
+  const potrditevOrkestratorja = potrjuje ? await obdelajPotrditevOrkestratorja(root, token, novo, napovedano?.vprasanje === zadnjiLinin ? napovedano : null, zdaj) : null;
   if (potrditevOrkestratorja !== null) {
     if (!potrditevOrkestratorja.napoved) return zakljuci(potrditevOrkestratorja.besedilo);
-    napovediVprasanj.set(root, potrditevOrkestratorja.napoved);
+    napovediVprasanj.set(root, { ...potrditevOrkestratorja.napoved, vprasanje: potrditevOrkestratorja.besedilo });
     // predogled je vnos modela (podatek): v pogovor z oznako izVirov, v spomin samo kratek zapis brez predogleda
     const nova = await dodajVPogovor(root, [
       { ...oznakaOS, vloga: "lastnik" as const, besedilo: celo, cas: new Date().toISOString() },
-      { vloga: "lina" as const, besedilo: potrditevOrkestratorja.besedilo, cas: new Date().toISOString(), izVirov: true as const },
+      { vloga: "lina" as const, besedilo: potrditevOrkestratorja.besedilo, cas: new Date().toISOString(), izVirov: true as const, cakaPotrditev: true as const },
     ]);
     await zapisiIzmenjavo(root, novo, "Pokazala sem dejanje, ki čaka potrditev.");
     return { ok: true, sporocilo: "", zgodovina: nova };
   }
   // Neposredna potrditev ali preklic cakajoce naloge lastnika z »da« ali »ne«
-  const potrditevNaloge = potrjuje ? await obdelajPotrditevNaloge(root, token, novo, zdaj) : null;
-  if (potrditevNaloge !== null) return zakljuci(potrditevNaloge);
+  const potrditevNaloge = potrjuje ? await obdelajPotrditevNaloge(root, token, novo, zdaj, { zadnjiLinin, en: (await razresiJezikUporabnika(root)) === "en" }) : null;
+  // besedilo naloge je lahko napisal model: vprasanje gre v pogovor kot podatek (izVirov), z oznako, da caka lastnika
+  if (potrditevNaloge !== null) return typeof potrditevNaloge === "string" ? zakljuci(potrditevNaloge) : zakljuci(potrditevNaloge.vprasanje, celo, { cakaPotrditev: true, izVirov: true });
   // 1-klik cevovod izdaje (Lina 0.2.23): eno vprasanje -> potrditev z »da« na racunalniku ALI na telefonu
   const predlogIzdaje = potrjuje ? await cakajociPredlogIzdaje(root).catch(() => null) : null;
   if (predlogIzdaje && jePotrditevIzdaje(novo)) {
     const en = (await razresiJezikUporabnika(root)) === "en";
+    // pregled delte 3 (20. 12. 2026): predlog velja 15 minut, »da« pa samo, dokler je vprasanje izdaje zadnje Linino sporocilo; sicer ga
+    // Lina ponovi (odjemalec vmes ne kaze potrditve, zato bi »ja« iz prostorocne zanke ali vrste sprozil pregled, potisk in CI)
+    if (zadnjiLinin !== vprasanjeZaPotrditevIzdaje(predlogIzdaje, false) && zadnjiLinin !== vprasanjeZaPotrditevIzdaje(predlogIzdaje, true)) {
+      return zakljuci(vprasanjeZaPotrditevIzdaje(predlogIzdaje, en), celo, { cakaPotrditev: true });
+    }
     const izidIzdaje = await potrdiInIzvediIzdajo(root, { en });
     return zakljuci(izidIzdaje.besedilo);
   }
@@ -1226,8 +1255,8 @@ async function asistentPogovorNotranji(
   }
   if (jeZahtevaCevovodaIzdaje(novo)) {
     const en = (await razresiJezikUporabnika(root)) === "en";
-    const { vprasanje } = await pripraviPredlogIzdaje(root, novo, { en });
-    return zakljuci(vprasanje);
+    const { predlog, vprasanje } = await pripraviPredlogIzdaje(root, novo, { en });
+    return zakljuci(vprasanje, celo, predlog ? { cakaPotrditev: true } : {});
   }
   // Samostojno ustvarjanje delovne kopije programa/aplikacije na neposredno zahtevo lastnika
   const delovnaKopija = await obdelajNeposrednoDelovnoKopijo(novo, undefined, root);

@@ -1,23 +1,47 @@
-/** Posvet Grok in agy 19. 12. 2026 (lastnik »Da«): Domov najprej pokaze, kaj caka lastnika, in tri prednosti Line. */
+/**
+ * Posvet Grok in agy 19. 12. 2026 je na Domov dal »Kaj caka tebe« nad prizor in vrstico Tajnica / Svetovalci / Linin zaslon.
+ * Lastnik 20. 12. 2026 je to razveljavil: Domov je nadzorna plosca brez lika, pozdrava in teh ploscic; kar caka lastnika, je v plosci
+ * »Potrebuje tvojo pozornost« pod oknom pogovora, stanje tajnice in svetovalca je tam z jasno oznako, Linin zaslon ostane dosegljiv.
+ * Skica lastnika 20. 12. 2026 (pozneje): plosca je kartica »Čaka tebe« v pregledu LEVO od klepeta; stanje tajnice je cip ob pozdravu,
+ * Linin zaslon je gumb v kartici »Lina dela«. Stanje svetovalca ostane v glavi okvirja (»Možgani ...«), na Domovu ga ni vec.
+ */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { jeStran, najdiStran } from "./okvir-meni.ts";
 
-test("Domov: »Kaj caka tebe« pred sceno; vrstica Tajnica, Svetovalci, Linin zaslon vodi na prave strani", async () => {
+test("Domov: brez lika in vrstice prednosti; kartica »Čaka tebe« je prva kartica pregleda, v istem primerku pogovora", async () => {
   const s = await readFile(new URL("./domov.tsx", import.meta.url), "utf8");
   const panel = s.slice(s.indexOf("export function DomovPanel("), s.indexOf("export function ImenikPanel("));
-  assert.ok(panel.indexOf("<KajPotrebujeTebeKartica") < panel.indexOf('className="lina-scena"'), "kaj caka tebe na vrhu");
-  // pregled agy 4 / Grok 10 (19. 12.): prednosti v srednjem stolpcu prizora; prizor ima stalno visino, Zadnji klici ostanejo v meri
-  const sredina = panel.indexOf('className="lina-scena-sredina"');
-  assert.ok(panel.indexOf("<PrednostiDomov") > sredina && panel.indexOf("<PrednostiDomov") < panel.indexOf('className="lina-scena-desno"'));
+  for (const ni of ["lina-scena-lik", "lina-domov.webp", "lina-hero-oblacek", "<PrednostiDomov", "d2HeroVprasanje", "lina-scena-sredina"]) assert.ok(!s.includes(ni), ni);
+  assert.equal(panel.split("<AsistentPanel ").length - 1, 1, "en sam primerek pogovora na Domovu");
+  assert.match(panel, /pozornost=\{\(s\) => \([\s\S]*<PozornostPlosca /, "plosca dobi potrditev iz istega primerka pogovora");
+  const kartice = panel.slice(panel.indexOf('className="lina-domov-kartice"'));
+  const red = ["<PozornostPlosca ", 'className="lina-karta lina-dela-karta"', "<DanesKartica ", 'className="lina-karta lina-zadnji-klici"'].map((x) => kartice.indexOf(x));
+  assert.ok(red.every((i, n) => i >= 0 && (n === 0 || i > red[n - 1]!)), `vrstni red kartic: ${red}`);
+  // pregled je v DOM pred oknom pogovora (vrstni red tipkovnice = vidni vrstni red: levo pregled, desno klepet)
+  const pogovor = await readFile(new URL("./pogovor.tsx", import.meta.url), "utf8");
+  const kompakt = pogovor.slice(pogovor.indexOf('<div className="lina-domov-levo">'));
+  assert.ok(kompakt.indexOf("{pozornost?.(") >= 0 && kompakt.indexOf("{pozornost?.(") < kompakt.indexOf('className="lina-odgovor"'));
+  assert.match(panel, /<PredlogDomov /, "Predlog ostane dosegljiv (v plosci pozornosti)");
   const css = await readFile(new URL("./lina2.css", import.meta.url), "utf8");
-  assert.match(css, /\.lina-scena:not\(:first-child\) \{ margin-top: 0; \}/, "lik ne prekrije kartice nad prizorom");
-  assert.match(css, /\.lina-scena:not\(:first-child\) \.lina-scena-lik \{ top: 0; \}/);
-  assert.match(css, /\.lina-prednost \{[^}]*cursor: pointer;/);
-  assert.match(s, /const vodi = brain\.vodi \|\| \(brain\.nastavljen \? brain\.provider : ""\);/, "prazno ime ni prazen napis");
-  assert.match(s, /\{vodi \|\| t2\("prednostIzberiSvetovalce"\)\}/);
-  const p = s.slice(s.indexOf("function PrednostiDomov("), s.indexOf("export function DomovPanel("));
-  for (const [kljuc, stran] of [["prednostTajnica", "klic"], ["prednostSvetovalci", "nastavitve"], ["prednostZaslon", "racunalnik"]]) {
-    assert.match(p, new RegExp(`onOdpri\\("${stran}"\\)[\\s\\S]{0,400}t2\\("${kljuc}"\\)`), kljuc);
+  assert.ok(!css.includes("lina-scena-lik") && !css.includes("--lik-h"));
+});
+
+test("stanje tajnice ima jasno oznako in vodi na pravo stran; Linin zaslon ostane stalno dosegljiv", async () => {
+  const p = await readFile(new URL("./pozornost.tsx", import.meta.url), "utf8");
+  const d = await readFile(new URL("./domov.tsx", import.meta.url), "utf8");
+  assert.match(d, /data-cip="tajnica" onClick=\{\(\) => onOdpri\("klic"\)\}>[\s\S]{0,160}\{t2\("pozTajnica"\)\}: \{t\(linija\.kljuc\)\}/);
+  // pregled 20. 12. 2026: gumb je STALNO viden (ne samo ob tekoci zanki), ker Linin zaslon nima vnosa v meniju. Zdaj je v kartici »Lina dela«.
+  const dela = await readFile(new URL("./lina-dela.tsx", import.meta.url), "utf8");
+  assert.match(dela, /zaslon: <button type="button" className="lina-dok-gumb" data-linin-zaslon="" onClick=\{onZaslon\}>\{t2\("zankaPokaziZaslon"\)\}<\/button>,/);
+  const { stanjeKartice } = await import("./lina-dela.ts");
+  for (const faza of [null, "prosto", "dela", "caka_potrditev", "caka_na_polovici", "caka_tebe", "koncano"]) {
+    assert.ok(stanjeKartice(faza ? ({ faza, korak: 1, najvec: 30 } as never) : null, true).gumbi.includes("zaslon"), String(faza));
   }
+  // podrobnosti: aria-controls kaze samo na element, ki obstaja (odprto)
+  assert.match(p, /aria-controls=\{odprto \? id : undefined\}/);
+  // Linin zaslon nima svojega vnosa v meniju: je pogled Naloge na strani Pogovor (#racunalnik) in ukaz »odpri računalnik«
+  assert.equal(jeStran("racunalnik", "osebna"), true);
+  assert.equal(najdiStran("odpri računalnik", "osebna", "sl"), "racunalnik");
 });

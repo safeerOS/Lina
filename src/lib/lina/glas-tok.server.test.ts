@@ -344,7 +344,7 @@ test("vezava: pogovor.tsx ob izvedenem ukazu ne klice prepisa, konec tise je ena
   const { TISINA_MS } = await import("./glas-tok.ts");
   const src = readFileSync(new URL("../../components/lina2/pogovor.tsx", import.meta.url), "utf8");
   const stop = src.slice(src.indexOf("rec.onstop = async"));
-  assert.match(stop, /const konecToka = pretok\.ustavi\(\);[\s\S]*?const ukaz = await konecToka;[\s\S]*?if \(ukaz\) \{[\s\S]*?if \(!ukaz\.ostanek\) \{\s*setStanje\("mirno"\);\s*return;\s*\}[\s\S]*?const blob = ukaz\?\.ostanek \? new Blob\(\[wav16k\(ukaz\.ostanek\)\], \{ type: "audio\/wav" \}\) : new Blob\(kosi[\s\S]*?prepisFn\(/);
+  assert.match(stop, /const konecToka = pretok\.ustavi\(\);[\s\S]*?const ukaz = await konecToka;[\s\S]*?if \(ukaz\) \{[\s\S]*?if \(!ukaz\.ostanek\) \{\s*naMirno\(\);[\s\S]*?return;\s*\}[\s\S]*?const blob = ukaz\?\.ostanek \? new Blob\(\[wav16k\(ukaz\.ostanek\)\], \{ type: "audio\/wav" \}\) : new Blob\(kosi[\s\S]*?prepisFn\(/);
   assert.equal(Number(/TISINA_PO_GOVORU_MS = ([\d_]+)/.exec(src)![1]!.replace("_", "")), TISINA_MS);
 });
 

@@ -49,11 +49,23 @@ describe("Domov: en glavni ukrep", () => {
     expect(h).toContain(sl.d2VsiKlici);
   });
 
-  it("privzeto brez ploscic (dvojnikov menija); pozdrav je ena vrstica (h2)", () => {
+  // Skica lastnika 20. 12. 2026: lika in velike kartice pozdrava ni; kratek pozdrav je en h2 (ob izrisu na strezniku se prazen, ker je
+  // ura ljubljanska in znana sele v brskalniku). Pregled (cipi, stiri kartice) je levo, okno pogovora je desni stolpec.
+  it("privzeto brez ploscic (dvojnikov menija) in lika; pregled s stirimi karticami pred oknom pogovora", () => {
     const h = domov();
     expect(h).not.toContain('class="lina-plosca"');
     expect(h).not.toContain("lina-priljubljeno");
+    expect(h).not.toMatch(/lina-scena-lik|lina-domov\.webp|lina-hero/);
     expect(h.match(/<h2/g)?.length).toBe(1);
+    expect(h).toContain('class="lina-odgovor"');
+    expect(h).toContain("data-pozornost");
+    const red = ['class="lina-domov-pozdrav"', 'class="lina-domov-cipi"', "data-pozornost", 'class="lina-karta lina-dela-karta"', 'class="lina-karta lina-zadnji-klici"', 'class="lina-odgovor"'].map((x) => h.indexOf(x));
+    expect(red.every((i, n) => i >= 0 && (n === 0 || i > red[n - 1]!)), String(red)).toBe(true);
+    // stevilo, ki se ni znano (koledar brez podatkov), je »…« z besedilom za bralnik, nikoli izmisljena 0
+    expect(h).toMatch(new RegExp(`data-cip="dogodki"[^>]*>(?:(?!</button>).)*<strong><span aria-hidden="true">…</span><span class="sr-only">${sl2.domCipNeznano}</span></strong>`, "s"));
+    // cip »Čaka nate« brez strani ni gumb, cip tajnice vodi na klice
+    expect(h).toContain('data-cip="tajnica"');
+    expect(h).not.toMatch(/Vse sisteme|100 %|lokalno/i);
   });
 });
 

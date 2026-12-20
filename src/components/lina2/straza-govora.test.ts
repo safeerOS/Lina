@@ -23,15 +23,18 @@ test("pogovor.tsx: izgovori po sintezi preveri strazo, Ustavi utisa, Esc ustavi 
   assert.match(uts, /straza\.prekini\(\)/);
   assert.match(src, /const ustavi = \(\) => \{[^\n]*utisaj\(\)/, "Ustavi utisa tudi govor");
   // Z8 (posvet zasnove 19. 12. 2026): poslusalec Esc se veze enkrat, dejanje bere ref (ustavi cakanje, sicer utisa govor)
-  assert.match(src, /"Escape"[\s\S]{0,300}defaultPrevented[\s\S]{0,300}naEscRef\.current\(\)/, "Esc ustavi govor (ce ga ni obdelal dialog)");
-  assert.match(src, /naEscRef\.current = \(\) => \{\s*if \(cakaRef\.current\) ustavi\(\);\s*else utisaj\(\);/);
-  assert.match(src, /window\.removeEventListener\("keydown", naEsc\);\s*\}, \[\]\);/, "brez ponovne vezave ob vsakem izrisu");
+  // pregled delte 3 (20. 12. 2026): en poslusalec in vrstni red v esc-ustavi.ts; plosca se prijavi enkrat in ustavi odgovor ali govor
+  // krog 5: korake izvede cista funkcija izvediEsc (esc-ustavi.test.ts); plosca poda dejanji »ustavi« (odgovor) in »utisaj« (govor)
+  assert.match(src, /naEscRef\.current = \(\) => izvediEsc\([\s\S]{0,1200}?ustaviOdgovor: ustavi,\s*utisaj,\s*\},\s*\);/, "Esc ustavi cakanje, sicer utisa govor");
+  assert.match(readFileSync(new URL("./zanka-poslusanja.ts", import.meta.url), "utf8"), /odgovor: d\.ustaviOdgovor, govor: d\.utisaj \}/);
+  assert.match(src, /useEffect\(\(\) => obEscUstavi\("pogovor", \(\) => naEscRef\.current\(\)\), \[\]\);/, "brez ponovne vezave ob vsakem izrisu");
   // Grok 15. 12.: play() in odmontiranje, zastarel setGovori, IME, dialogi
   assert.match(izg, /await el\.play\(\)[^\n]*\n[^\n]*straza\.velja\(rod\)/, "po play() se preveri, ali je bil vmes utisan");
   assert.match(izg, /el\.onended = \(\) => \{ if \(straza\.velja\(rod\)\)/);
   assert.match(izg, /u\.onend = \(\) => \{ if \(straza\.velja\(rod\)\)/);
-  assert.match(src, /isComposing \|\| e\.keyCode === 229/, "Esc med sestavljanjem znakov (IME) ne ustavi");
-  assert.match(src, /closest\?\.\("dialog, \[role='dialog'\], \[aria-modal='true'\]"\)/, "Esc v dialogu zapre dialog, ne ustavi Line");
+  const esc = readFileSync(new URL("./esc-ustavi.ts", import.meta.url), "utf8");
+  assert.match(esc, /isComposing \|\| e\.keyCode === 229/, "Esc med sestavljanjem znakov (IME) ne ustavi");
+  assert.match(esc, /closest\?\.\("dialog, \[role='dialog'\], \[aria-modal='true'\]"\)/, "Esc v dialogu zapre dialog, ne ustavi Line");
   const ciscenje = src.slice(src.indexOf("clearInterval(osvezi);"), src.indexOf("clearInterval(osvezi);") + 300);
   assert.match(ciscenje, /straza\.prekini\(\)/, "odmontiranje razveljavi govor v pripravi");
 });

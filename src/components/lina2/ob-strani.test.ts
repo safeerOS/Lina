@@ -6,7 +6,7 @@ import { readFile } from "node:fs/promises";
 test("nadzor zanke: med delom gumb Vprasaj ob strani poslje ukaz ob_strani, odgovor je v zivem obmocju; oba jezika", async () => {
   const n = await readFile(new URL("./nadzor-zanke.tsx", import.meta.url), "utf8");
   assert.match(n, /zankaZaslonaUkazFn\(\{ data: \{ ukaz: "ob_strani", besedilo: b \} \}\)/);
-  assert.match(n, /<p role="status" aria-live="polite" className="text-xs">\{odgovor\}<\/p>/);
+  assert.match(n, /<p role="status" aria-live="polite" className="text-\[0\.8125rem\]">\{odgovor\}<\/p>/);
   const b = await readFile(new URL("./besedila.ts", import.meta.url), "utf8");
   assert.equal(b.match(/zankaObStrani: /g)?.length, 2);
 });

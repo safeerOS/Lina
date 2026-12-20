@@ -1,7 +1,12 @@
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { zankaZaslonaStanjeFn, zankaZaslonaUkazFn } from "@/lib/lina/functions.ts";
 import { intervalVidno } from "../vidno-interval.ts";
 import { t2 } from "./besedila.ts";
+import type { ZankaPozornosti } from "./pozornost.ts";
+import { stanjeZanke } from "./stanje-dela.ts";
+import { nadzorNapove, potekZanke, trajanjeBesedilo, trajanjeKoraka } from "./dok-stanje.ts";
+import { ZnackaStanja } from "./znacka-stanja.tsx";
+import { obEscUstavi } from "./esc-ustavi.ts";
 
 type Stanje = Awaited<ReturnType<typeof zankaZaslonaStanjeFn>>;
 type Ukaz = "ustavi" | "dovoli" | "zavrni" | "nadaljuj" | "naredil_sem" | "zapri_zaslon";
@@ -21,10 +26,31 @@ const GUMB = "min-h-[44px] min-w-[44px] rounded-full border border-[var(--color-
  * (koncan stavek ob Enter; glas samo ob pritisku mikrofona v pogovoru). Komentarji brez sumnikov.
  */
 /**
- * trak (posvet ChatGPT, Grok in agy 19. 12. 2026): ista komponenta v glavi okvirja na vseh straneh, vidna samo med delom; pokaze cilj,
- * kje dela, kaj dela zdaj in zadnje izvedeno dejanje (iz izvajalnika), brez odstotkov; Pokazi Linin zaslon, Ustavi, Dovoli / Zavrni.
+ * Lastnik 20. 12. 2026: trak »Lina dela« pod glavo je zamenjal Linin dok (dok.tsx). Ta komponenta mu da stanje in ZE zgrajene gumbe
+ * (`dok`); sama izrise samo nadzor na strani Pogovor / Naloge. Veja traku je odstranjena (po zamenjavi je bila nedosegljiva).
  */
-export function NadzorZanke({ zVnosom = true, trak = false, onPokazi }: { zVnosom?: boolean; trak?: boolean; onPokazi?: () => void }) {
+/** Kar dok (dok.tsx) dobi od nadzora: stanje in ZE zgrajeni gumbi z zetonom, da se ukazi ne podvajajo. */
+export type DelZanke = {
+  st: Stanje;
+  /** koncano delo, ki ga je lastnik videl in ga se ni skril */
+  koncanViden: boolean;
+  napaka: string;
+  /** zapriZaslon je null, dokler delo ni koncano na Lininem zaslonu */
+  gumbi: { ustavi: ReactNode; dovoli: ReactNode; zavrni: ReactNode; nadaljuj: ReactNode; naredilSem: ReactNode; skrij: ReactNode; zapriZaslon: ReactNode };
+  /** po koncu: »Odprla je: ...« ali prazno */
+  odprla: string;
+  obrazecSmeri: ReactNode;
+};
+
+export function NadzorZanke({ zVnosom = true, napoved = false, onStanje, dok }: {
+  /** Linin dok v glavi: izrise, kar vrne ta funkcija (tudi v mirovanju; null = stanje se ni znano) */
+  dok?: (d: DelZanke | null) => ReactNode;
+  zVnosom?: boolean;
+  /** dok: stalno zivo obmocje za bralnik zaslona (korak, konec); plosca na strani ima svoje */
+  napoved?: boolean;
+  /** Domov (plosca pozornosti) bere isto stanje, brez druge poizvedbe */
+  onStanje?: (z: ZankaPozornosti | null) => void;
+}) {
   const [st, setSt] = useState<Stanje | null>(null);
   const [cilj, setCilj] = useState("");
   const [napaka, setNapaka] = useState("");
@@ -34,21 +60,18 @@ export function NadzorZanke({ zVnosom = true, trak = false, onPokazi }: { zVnoso
   const vnosId = useId();
   const obId = useId();
   const tece = !!st && TECE.has(st.faza);
+  useEffect(() => {
+    onStanje?.(st ? { faza: st.faza, cilj: st.cilj, opis: st.opis, izid: st.izid } : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- samo polja, ki jih plosca kaze: `st` je ob vsakem branju nov objekt, onStanje pa nova funkcija ob vsakem izrisu starsa
+  }, [st?.faza, st?.cilj, st?.opis, st?.izid]);
   // med potrditvijo nova smer ne sme mimo Dovoli / Zavrni (nov cilj bi zbudil cakanje)
   const caka = st?.faza === "caka_potrditev";
-  const fokusVTraku = useRef(false);
-  // po koncu dela trak ostane z izidom in Zapri Linin zaslon, dokler ga uporabnik ne skrije (samo za delo, ki ga je videl)
+  // po koncu dela dok ostane z izidom in Zapri Linin zaslon, dokler ga uporabnik ne skrije (samo za delo, ki ga je videl)
   const [koncanPrikaz, setKoncanPrikaz] = useState(false);
   useEffect(() => {
     if (tece) setKoncanPrikaz(true);
   }, [tece]);
-  // ko trak izgine s fokusom v sebi (Ustavi, Skrij), fokus gre na vsebino strani, ne na body
-  const videnTrak = trak && (tece || koncanPrikaz);
-  useEffect(() => {
-    if (!trak || videnTrak || !fokusVTraku.current) return;
-    fokusVTraku.current = false;
-    if (!document.activeElement || document.activeElement === document.body) document.getElementById("glavna-vsebina")?.focus();
-  }, [trak, videnTrak]);
+  // vracanje fokusa, ko gumb izgine (Ustavi, Skrij, Dovoli): dok.tsx
 
   const osvezi = useCallback(() => void zankaZaslonaStanjeFn().then((n) => zivo.current && setSt(n)).catch(() => undefined), []);
   useEffect(() => {
@@ -87,18 +110,11 @@ export function NadzorZanke({ zVnosom = true, trak = false, onPokazi }: { zVnoso
     }
   }, []);
 
-  // Esc ustavi zanko (ustavitev je vedno varna); samo, ko tece
+  // Esc ustavi zanko (ustavitev je vedno varna); samo, ko tece. Poslusalec tipke in vrstni red sta v esc-ustavi.ts: isti Esc ustavi
+  // tudi pogovor (odgovor, govor, samodejni posnetek), ukaz pa gre strezniku enkrat, tudi ko nadzor kazeta dok in plosca hkrati.
   useEffect(() => {
     if (!tece) return;
-    const tipka = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      // neodvisni pregled 19. 12.: Esc v odprtem pogovornem oknu zapre okno, ne ustavi zanke
-      if ((e.target as Element | null)?.closest?.('[role="dialog"], dialog')) return;
-      e.preventDefault(); // trak v glavi in nadzor na strani: ustavi se poslje enkrat
-      void poslji({ ukaz: "ustavi" });
-    };
-    window.addEventListener("keydown", tipka);
-    return () => window.removeEventListener("keydown", tipka);
+    return obEscUstavi("zanka", () => void poslji({ ukaz: "ustavi" }));
   }, [tece, poslji]);
 
   // vprasanje ob strani (OpenAgentd /btw): svoj vnos, zanka tece naprej, smer se ne spremeni
@@ -144,76 +160,88 @@ export function NadzorZanke({ zVnosom = true, trak = false, onPokazi }: { zVnoso
     if (await poslji({ ukaz: "cilj", besedilo: b, koncan: true })) setCilj("");
   }
 
-  if (!st) return null;
+  if (!st) return dok ? <>{dok(null)}</> : null;
   const konec = st.faza === "koncano" || st.faza === "ustavljeno";
   const vrstica = tece
     ? `${t2("zankaDela").replace("{k}", String(st.korak)).replace("{n}", String(st.najvec))}${st.opis ? ` · ${st.opis}` : ""}`
     : st.faza === "ustavljeno"
       ? `${st.izid} ${t2("zankaUstavljena")}`
       : st.izid;
-  // trak: en stalen element zivega obmocja (isti polozaj v drevesu, napove tudi konec); vidni del samo med delom
-  const zivoObmocje = trak ? <p className="sr-only" role="status" aria-live="polite">{tece || konec ? vrstica : ""}</p> : null;
-  if (trak && !tece && !(konec && koncanPrikaz)) return <>{zivoObmocje}{null}</>;
+  // dok: en stalen element zivega obmocja (isti polozaj v drevesu, napove tudi konec)
+  const zivoObmocje = napoved ? <p className="sr-only" role="status" aria-live="polite">{nadzorNapove(st.faza, tece, konec) ? vrstica : ""}</p> : null;
+  // potek in trajanje zadnjega koraka (nova polja streznika, brana obrambno; isto branje kot dok)
+  const koraki = potekZanke(st.potek);
+  const trajanje = trajanjeKoraka(st.trajanje);
+  // gumbi z zetonom so zgrajeni ENKRAT; uporabita jih trak / plosca spodaj in dok
+  const gUstavi = (
+    <button type="button" className={`${GUMB} border-[var(--color-signal)] font-semibold text-[var(--color-signal)]`} aria-keyshortcuts="Escape" title={t2("zankaUstaviNamig")} onClick={() => void poslji({ ukaz: "ustavi" })}>
+      {t2("zankaUstavi")}
+    </button>
+  );
+  const gSkrij = <button type="button" className={GUMB} onClick={() => setKoncanPrikaz(false)}>{t2("zankaSkrij")}</button>;
+  const gDovoli = <button type="button" className={GUMB} disabled={zaposlen} onClick={() => void poslji({ ukaz: "dovoli", zeton: st.zeton })}>{t2("zankaDovoli")}</button>;
+  const gZavrni = <button type="button" className={GUMB} disabled={zaposlen} onClick={() => void poslji({ ukaz: "zavrni", zeton: st.zeton })}>{t2("zankaZavrni")}</button>;
+  const gNadaljuj = <button type="button" className={`${GUMB} self-start`} disabled={zaposlen} onClick={() => void poslji({ ukaz: "nadaljuj", zeton: st.zeton })}>{t2("zankaNadaljuj")}</button>;
+  const odprla = konec && st.odprto.length ? t2("zankaOdprla").replace("{seznam}", st.odprto.join(", ")) : "";
+  const gZapriZaslon = konec && st.zaslon === "svoj" ? (
+    <button type="button" className={`${GUMB} self-start`} disabled={zaposlen} onClick={() => void poslji({ ukaz: "zapri_zaslon" })}>{t2("zankaZapriZaslon")}</button>
+  ) : null;
+  const gNaredilSem = <button type="button" className={`${GUMB} self-start`} disabled={zaposlen} onClick={() => void poslji({ ukaz: "naredil_sem", zeton: st.zeton })}>{t2("zankaNaredilSem")}</button>;
+  const obrazecSmeri = (
+    <form className="flex flex-wrap gap-2" onSubmit={(e) => void oddaj(e)}>
+      <label htmlFor={vnosId} className="sr-only">{t2(tece ? "zankaNovaSmer" : "zankaCilj")}</label>
+      <input
+        id={vnosId}
+        value={cilj}
+        maxLength={1000}
+        autoComplete="off"
+        placeholder={t2(tece ? "zankaNovaSmer" : "zankaCilj")}
+        onChange={(e) => setCilj(e.target.value)}
+        className="min-h-[44px] min-w-0 flex-1 rounded-full border border-[var(--color-rule)] bg-transparent px-3"
+      />
+      <button type="submit" className={GUMB} disabled={zaposlen || caka || !cilj.trim()}>{t2(tece ? "zankaSpremeni" : "zankaZacni")}</button>
+    </form>
+  );
+  if (dok) {
+    return (
+      <>{zivoObmocje}
+        {dok({ st, koncanViden: konec && koncanPrikaz, napaka, gumbi: { ustavi: gUstavi, dovoli: gDovoli, zavrni: gZavrni, nadaljuj: gNadaljuj, naredilSem: gNaredilSem, skrij: gSkrij, zapriZaslon: gZapriZaslon }, odprla, obrazecSmeri })}
+      </>
+    );
+  }
   if (!tece && !konec && !zVnosom) return null;
 
   return (
-    <>{zivoObmocje}
-    <section
-      onFocus={() => (fokusVTraku.current = true)}
-      onBlur={(e) => {
-        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget as Node)) fokusVTraku.current = false;
-      }}
-      className={`${trak ? "lina2-trak-dela " : ""}flex flex-col gap-2 rounded-lg border border-[var(--color-rule)] bg-[var(--color-sheet)] p-2 text-sm`} aria-labelledby={nId}>
+    <section className="flex flex-col gap-2 rounded-lg border border-[var(--color-rule)] bg-[var(--color-sheet)] p-2 text-sm" aria-labelledby={nId}>
       <div className="flex flex-wrap items-center gap-2">
         <strong id={nId}>{t2("zankaNaslov")}</strong>
-        <span className="rounded-full border border-[var(--color-rule)] px-2 text-xs text-[var(--color-moss)]">{t2(st.zaslon === "svoj" ? "zankaSvoj" : "zankaTvoj")}</span>
-        <div className="ml-auto flex flex-wrap gap-2">
-          {trak && onPokazi ? <button type="button" className={GUMB} onClick={onPokazi}>{t2("zankaPokaziZaslon")}</button> : null}
-          {tece ? (
-            <button type="button" className={`${GUMB} border-[var(--color-signal)] font-semibold text-[var(--color-signal)]`} aria-keyshortcuts="Escape" title={t2("zankaUstaviNamig")} onClick={() => void poslji({ ukaz: "ustavi" })}>
-              {t2("zankaUstavi")}
-            </button>
-          ) : trak ? (
-            <button type="button" className={GUMB} onClick={() => setKoncanPrikaz(false)}>{t2("zankaSkrij")}</button>
-          ) : null}
-        </div>
+        {tece || konec ? <ZnackaStanja stanje={stanjeZanke(st.faza)} /> : null}
+        <span className="rounded-full border border-[var(--color-rule)] px-2 text-[0.8125rem] text-[var(--color-moss)]">{t2(st.zaslon === "svoj" ? "zankaSvoj" : "zankaTvoj")}</span>
+        {tece ? <div className="ml-auto flex flex-wrap gap-2">{gUstavi}</div> : null}
       </div>
-      {st.cilj && (tece || trak) ? <p className="text-xs font-semibold">{st.cilj}</p> : null}
-      <p role={trak ? undefined : "status"} aria-live={trak ? undefined : "polite"} className="text-xs">
+      {st.cilj && tece ? <p className="text-[0.8125rem] font-semibold">{st.cilj}</p> : null}
+      <p role="status" aria-live="polite" className="text-[0.8125rem]">
         {vrstica}
       </p>
-      {tece && st.zadnje ? <p className="text-xs text-[var(--color-moss)]">{t2("zankaZadnje").replace("{d}", st.zadnje)}</p> : null}
+      {tece && st.zadnje ? <p className="text-[0.8125rem] text-[var(--color-moss)]">{t2("zankaZadnje").replace("{d}", st.zadnje)}</p> : null}
+      {(tece || konec) && (koraki.length || trajanje) ? (
+        <details className="text-[0.8125rem]">
+          <summary className="cursor-pointer text-[var(--color-moss)]">{t2("zankaPotek")}</summary>
+          {koraki.length ? <ol className="mt-1 list-decimal pl-5">{koraki.map((k, i) => <li key={i}>{k}</li>)}</ol> : null}
+          {trajanje ? <p className="mt-1 text-[var(--color-moss)]">{trajanjeBesedilo(t2("zankaTrajanje"), trajanje)}</p> : null}
+        </details>
+      ) : null}
       {st.faza === "caka_potrditev" ? (
         <div className="flex flex-wrap gap-2">
-          <button type="button" className={GUMB} disabled={zaposlen} onClick={() => void poslji({ ukaz: "dovoli", zeton: st.zeton })}>{t2("zankaDovoli")}</button>
-          <button type="button" className={GUMB} disabled={zaposlen} onClick={() => void poslji({ ukaz: "zavrni", zeton: st.zeton })}>{t2("zankaZavrni")}</button>
+          {gDovoli}
+          {gZavrni}
         </div>
       ) : null}
-      {st.faza === "polovica" ? (
-        <button type="button" className={`${GUMB} self-start`} disabled={zaposlen} onClick={() => void poslji({ ukaz: "nadaljuj", zeton: st.zeton })}>{t2("zankaNadaljuj")}</button>
-      ) : null}
-      {st.faza === "caka_tebe" ? (
-        <button type="button" className={`${GUMB} self-start`} disabled={zaposlen} onClick={() => void poslji({ ukaz: "naredil_sem", zeton: st.zeton })}>{t2("zankaNaredilSem")}</button>
-      ) : null}
-      {konec && st.odprto.length ? <p className="text-xs text-[var(--color-moss)]">{t2("zankaOdprla").replace("{seznam}", st.odprto.join(", "))}</p> : null}
-      {konec && st.zaslon === "svoj" ? (
-        <button type="button" className={`${GUMB} self-start`} disabled={zaposlen} onClick={() => void poslji({ ukaz: "zapri_zaslon" })}>{t2("zankaZapriZaslon")}</button>
-      ) : null}
-      {zVnosom ? (
-        <form className="flex flex-wrap gap-2" onSubmit={(e) => void oddaj(e)}>
-          <label htmlFor={vnosId} className="sr-only">{t2(tece ? "zankaNovaSmer" : "zankaCilj")}</label>
-          <input
-            id={vnosId}
-            value={cilj}
-            maxLength={1000}
-            autoComplete="off"
-            placeholder={t2(tece ? "zankaNovaSmer" : "zankaCilj")}
-            onChange={(e) => setCilj(e.target.value)}
-            className="min-h-[44px] min-w-0 flex-1 rounded-full border border-[var(--color-rule)] bg-transparent px-3"
-          />
-          <button type="submit" className={GUMB} disabled={zaposlen || caka || !cilj.trim()}>{t2(tece ? "zankaSpremeni" : "zankaZacni")}</button>
-        </form>
-      ) : null}
+      {st.faza === "polovica" ? gNadaljuj : null}
+      {st.faza === "caka_tebe" ? gNaredilSem : null}
+      {odprla ? <p className="text-[0.8125rem] text-[var(--color-moss)]">{odprla}</p> : null}
+      {gZapriZaslon}
+      {zVnosom ? obrazecSmeri : null}
       {zVnosom && tece ? (
         <form className="flex flex-wrap gap-2" onSubmit={(e) => void vprasajObStrani(e)}>
           <label htmlFor={obId} className="sr-only">{t2("zankaObStraniVnos")}</label>
@@ -229,9 +257,8 @@ export function NadzorZanke({ zVnosom = true, trak = false, onPokazi }: { zVnoso
           <button type="submit" className={GUMB} disabled={sprasujem || !vprasanje.trim()}>{t2("zankaObStrani")}</button>
         </form>
       ) : null}
-      {zVnosom ? <p role="status" aria-live="polite" className="text-xs">{odgovor}</p> : null}
-      {napaka ? <p role="alert" className="text-xs text-[var(--color-signal)]">{napaka}</p> : null}
+      {zVnosom ? <p role="status" aria-live="polite" className="text-[0.8125rem]">{odgovor}</p> : null}
+      {napaka ? <p role="alert" className="text-[0.8125rem] text-[var(--color-signal)]">{napaka}</p> : null}
     </section>
-    </>
   );
 }

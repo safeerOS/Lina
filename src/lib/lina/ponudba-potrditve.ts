@@ -19,7 +19,27 @@ export const brezLocil = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, ""
 export const jeVprasanjeMcp = (besedilo: string): boolean => besedilo.endsWith(KONEC_MCP);
 export const jePotrditevMcp = (besedilo: string): boolean => /^(?:lina )?da pomocnik$/.test(brezLocil(besedilo));
 
+/**
+ * Oznaka cakajocega predloga n8n v Lininem sporocilu. EN vir resnice (krog 5, 20. 12. 2026): po njej streznik sprejme goli »da«
+ * (n8n.server.ts, obdelajNeposredniN8n) in po njej sporocilo dobi oznako cakaPotrditev. Tu (ne v n8n.ts), ker to datoteko bere tudi odjemalec.
+ */
+const OZNAKA_N8N = /\(n8n ID: ([a-f0-9]{16})\)/i;
+export function jeSporociloPotrditveN8n(besedilo: string): string | null {
+  return OZNAKA_N8N.exec(besedilo)?.[1]?.toLowerCase() ?? null;
+}
+
 export function jePonudbaPotrditve(besedilo: string): boolean {
+  if (jeSporociloPotrditveN8n(besedilo) !== null) return true;
   const b = besedilo.normalize("NFC");
-  return /(?:čaka|caka)\s+(?:vašo|vaso)\s+potrditev|Odgovorite\s+(?:z\s+)?»da(?:, pomočnik)?«|odgovorite\s+»da«|Shranim\?\s+Odgovorite\s+»da«|reply\s+(?:with\s+)?["»]yes["«]|awaiting\s+your\s+confirmation/i.test(b);
+  // pregled delte 3 (20. 12. 2026): tudi vprasanje cevovoda izdaje (»Odgovori z **»da«**«, »Reply **yes**«); druga mreza, prva je oznaka streznika
+  return /(?:čaka|caka)\s+(?:vašo|vaso)\s+potrditev|odgovori(?:te)?\s+(?:z\s+)?(?:\*\*)?»da(?:, pomočnik)?«|reply\s+(?:with\s+)?(?:\*\*yes\*\*|["»]yes["«])|awaiting\s+your\s+confirmation/i.test(b);
+}
+
+/**
+ * Oznaka cakaPotrditev ob zapisu v pogovor. `vezanaListina`: ta zapis veze ponujeno listino na ZADNJE Linino sporocilo (»da« jo potem
+ * potrdi po casu sporocila, ne po besedilu), zato to sporocilo dobi oznako tudi, ce vabila v besedilu ni (krog 5, 20. 12. 2026).
+ */
+export function oznaciCakajoce<T extends { vloga: string; besedilo: string }>(nova: readonly T[], vezanaListina: boolean): Array<T & { cakaPotrditev?: true }> {
+  const zadnja = vezanaListina ? nova.map((x) => x.vloga).lastIndexOf("lina") : -1;
+  return nova.map((x, i) => (x.vloga === "lina" && (i === zadnja || jePonudbaPotrditve(x.besedilo)) ? { ...x, cakaPotrditev: true as const } : x));
 }

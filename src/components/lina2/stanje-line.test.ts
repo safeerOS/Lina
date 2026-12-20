@@ -52,7 +52,9 @@ test("Grok 15. 12.: nedosegljiva sele po dveh zaporednih omreznih padcih", () =>
 
 test("pogovor.tsx: vidna oznaka stanja, nedosegljiva ob omrezni napaki, prekinjanje samo med glasovnim odgovorom", () => {
   const src = readFileSync(new URL("./pogovor.tsx", import.meta.url), "utf8");
-  assert.equal((src.match(/<ZnakStanja /g) ?? []).length, 2, "oznaka v kompaktnem in polnem pogledu");
+  // lastnik 20. 12. 2026: kompaktni pogled (Domov) ima stanje v glavi okna; oba pogleda rise ista ZnackaStanja (stanje-dela.ts)
+  assert.equal((src.match(/<ZnakStanja /g) ?? []).length, 1, "vrstica stanja v polnem pogledu");
+  assert.equal((src.match(/<ZnackaStanja /g) ?? []).length, 2, "enotna znacka v kompaktnem in polnem pogledu");
   assert.match(src, /setNedosegljiva\(nedosegljivost\.padec\(e instanceof TypeError\)\)/, "nedosegljiva samo ob omreznih napakah, ne ob zavrnitvi");
   assert.match(src, /Array\.isArray\(o\?\.vrstice\)/, "neveljaven odgovor ne podre izrisa");
   const uts = src.slice(src.indexOf("function utisaj"), src.indexOf("async function izgovori"));
@@ -61,7 +63,7 @@ test("pogovor.tsx: vidna oznaka stanja, nedosegljiva ob omrezni napaki, prekinja
   assert.match(src, /if \(!aktivno\) utisaj\(\)/, "zaprto okno utisa Lino in zapre mikrofon");
   assert.doesNotMatch(src, /<ul data-napredek-nalog="true" aria-live/, "eno vljudno obmocje, ne podvojeno");
   assert.match(src, /if \(!govori\) return;[\s\S]{0,700}omejitveMikrofona\(\)/, "mikrofon za prekinjanje samo, ko Lina govori");
-  assert.match(src, /prekinitev\.okvir\([\s\S]{0,200}utisaj\(\);[\s\S]{0,80}zacniSnemanje\(\)/);
+  assert.match(src, /prekinitev\.okvir\([\s\S]{0,200}utisaj\(\);[\s\S]{0,80}zacniSnemanje\("prekinitev"\)/);
   assert.match(src, /getTracks\(\)\.forEach\(\(s\) => s\.stop\(\)\)[\s\S]{0,40}cancelAnimationFrame/, "poslusanje za prekinitev se ob koncu govora zapre");
 });
 

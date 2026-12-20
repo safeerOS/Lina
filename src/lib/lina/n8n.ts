@@ -515,8 +515,6 @@ export type NameraN8n =
   | { vrsta: "potrdi"; id?: string }
   | { vrsta: "odkloni"; id?: string };
 
-const ID_PREDLOGA_RX = /^[a-f0-9]{16}$/i;
-
 export function razberiNameroN8n(besedilo: string): NameraN8n | null {
   const s = besedilo.trim();
   if (!s) return null;
@@ -614,12 +612,8 @@ export const NAVODILO_OZNAKE_N8N =
 
 // ------------------------------------------------------------------ Oblikovanje sporocil (SL/EN)
 
-const OZNAKA_POTRDITVE = /\(n8n ID: ([a-f0-9]{16})\)/i;
-
-export function jeSporociloPotrditveN8n(besedilo: string): string | null {
-  const m = OZNAKA_POTRDITVE.exec(besedilo);
-  return m && ID_PREDLOGA_RX.test(m[1]!) ? m[1]!.toLowerCase() : null;
-}
+// en vir resnice za »(n8n ID: …)«: ista funkcija postavi oznako cakaPotrditev (ponudba-potrditve.ts, bere jo tudi odjemalec)
+export { jeSporociloPotrditveN8n } from "./ponudba-potrditve.ts";
 
 export function oblikujSeznamTokovN8n(tokovi: readonly TokN8n[], jezik: Jezik = "sl"): string {
   if (tokovi.length === 0) {

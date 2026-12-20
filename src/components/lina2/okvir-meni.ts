@@ -105,14 +105,26 @@ export function veljavnaStran(stran: Stran, nacin: NacinKlica | string | undefin
   return SKRITE.includes(stran) || menijStrani(nacin).some((n) => n.id === stran) ? stran : "klic";
 }
 
-/** Poisce stran v vidnem meniju po prijazni oznaki (brez velikih crk in stresic). */
+/** Izrecni ukaz za odpiranje strani; vse drugo, kar ni cela oznaka strani, je sporocilo Lini. */
+const UKAZI_ODPRI = ["odpri ", "pojdi na ", "open ", "go to "] as const;
+
+/**
+ * Poisce stran po CELI oznaki (sl ali en, brez velikih crk in stresic) ali po izrecnem ukazu »odpri / pojdi na / open / go to <stran>«.
+ * Pregled 20. 12. 2026: del oznake (»k«, »a«, »po«) ni vec zadetek, sicer sporocilo Lini odpre stran namesto pogovora.
+ */
 export function najdiStran(
   poizvedba: string,
   nacin: NacinKlica | string | undefined,
   jezik: Jezik = jezikVmesnika(),
 ): Stran | undefined {
-  const f = fold(poizvedba);
+  let f = fold(poizvedba).replace(/\s+/g, " ");
+  const ukaz = UKAZI_ODPRI.find((u) => f.startsWith(u));
+  if (ukaz) f = f.slice(ukaz.length);
   if (!f) return undefined;
-  // skrita stran se še vedno najde po imenu (»odpri računalnik« odpre pogled Naloge)
-  return menijStrani(nacin, jezik).find((n) => fold(n.oznaka).includes(f))?.id ?? OSNOVNI_MENI.find((v) => SKRITE.includes(v.id) && fold(t2(v.oznaka, jezik)).includes(f))?.id;
+  for (const j of new Set<Jezik>([jezik, "sl", "en"])) {
+    // skrita stran se še vedno najde po imenu (»odpri računalnik« odpre pogled Naloge)
+    const id = menijStrani(nacin, j).find((n) => fold(n.oznaka) === f)?.id ?? OSNOVNI_MENI.find((v) => SKRITE.includes(v.id) && fold(t2(v.oznaka, j)) === f)?.id;
+    if (id) return id;
+  }
+  return undefined;
 }
