@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { izIzgovorjave, najdiProgram, odpriProgram, odpriProgramPoImenu as odpriProgramPoImenuT, preberiPrograme, zaznajOdpiranjePrograma } from "./odpri-program.server.ts";
+import { izIzgovorjave, namestiInOdpri, najdiPoNamenu, najdiProgram, poisciNaFlathubu, odpriProgram, odpriProgramPoImenu as odpriProgramPoImenuT, preberiPrograme, zaznajOdpiranjePrograma } from "./odpri-program.server.ts";
 
 const P = [
   { id: "PhotoSuite", ime: "PhotoSuite" },
@@ -95,12 +95,106 @@ describe("izid za telefon", () => {
     const b = await odpriProgramPoImenuT("Photosuit", { izrecno: true, programi: async () => P, zagon: async () => { throw new Error("ne sme"); } });
     assert.equal(b?.ok, false);
     assert.match(b!.besedilo, /^Programa »Photosuit« na računalniku ni\. Podobni: PhotoSuite\./);
-    assert.equal(await odpriProgramPoImenuT("porocilo za januar", { izrecno: true, programi: async () => P }), null, "nic podobnega: obicajna pot");
+    assert.equal(await odpriProgramPoImenuT("porocilo za januar", { izrecno: true, iskanje: async () => [], programi: async () => P }), null, "nic podobnega: obicajna pot");
     assert.equal(await odpriProgramPoImenuT("Photo suit", { programi: async () => P }), null, "brez besede program: brez predlogov, obicajna pot");
-    assert.equal(await odpriProgramPoImenuT("application form", { izrecno: true, programi: async () => [...P, { id: "f", ime: "Font Selection" }] }), null, "vec besed: brez predlogov");
+    assert.equal(await odpriProgramPoImenuT("application form", { izrecno: true, iskanje: async () => [], programi: async () => [...P, { id: "f", ime: "Font Selection" }] }), null, "vec besed: brez predlogov");
     let zagnan = false;
     assert.equal(await odpriProgramPoImenuT("PhotoSuite", { programi: async () => P, lahko: () => false, zagon: async () => { zagnan = true; } }), null, "ustavljena: brez zagona");
     assert.equal(zagnan, false);
     assert.equal(await odpriProgram("-x", async () => {}), false);
+  });
+});
+
+describe("odpiranje po namenu (lastnik 20. 12.: »odpri program, kjer lahko rišem«)", () => {
+  const Z = [
+    { id: "com.github.maoschanz.drawing", ime: "Drawing", opis: "simple drawing utility paint;sketch;pencil;" },
+    { id: "ai.storyteller.vectorcraft", ime: "VectorCraft", opis: "vector graphics editor draw and edit vector illustrations, svg and pdf vector;illustration;svg;pdf;drawing;bezier;" },
+    { id: "emoji", ime: "Emoji Selector", opis: "sonrisa emoji" },
+    { id: "ai.storyteller.photocraft", ime: "PhotoCraft", opis: "image editor edit photos and layered psd documents photo;image;editor;psd;layers;retouch;paint;" },
+    { id: "pix", ime: "Pix", opis: "view and organize your images image;viewer;" },
+    { id: "org.gnome.Calculator", ime: "Calculator", opis: "perform arithmetic, scientific or financial calculations calculation;arithmetic;" },
+  ];
+  it("zazna namen v ukazu z besedo program", () => {
+    assert.equal(zaznajOdpiranjePrograma("Odpri program kjer lahko rišem")?.namen, "risanje");
+    assert.equal(zaznajOdpiranjePrograma("Lina, odpri mi aplikacijo za risanje.")?.namen, "risanje");
+    assert.equal(zaznajOdpiranjePrograma("odpri program, v katerem lahko urejam slike")?.namen, "slike");
+    assert.equal(zaznajOdpiranjePrograma("zaženi program za računanje")?.namen, "racunanje");
+    assert.equal(zaznajOdpiranjePrograma("open an app to draw")?.namen, "risanje");
+    assert.equal(zaznajOdpiranjePrograma("odpri program na računalniku kjer lahko rišem")?.namen, "risanje");
+    assert.equal(zaznajOdpiranjePrograma("odpri mi nek program, kjer bi lahko risal")?.namen, "risanje");
+    assert.equal(zaznajOdpiranjePrograma("odpri program za predvajanje videa")?.namen, "video");
+    assert.equal(zaznajOdpiranjePrograma("odpri program za pisanje kode")?.namen, "urejevalnik");
+    assert.equal(zaznajOdpiranjePrograma("odpri program za slikanje")?.namen, "risanje");
+    assert.equal(zaznajOdpiranjePrograma("odpri aplikacijo, v kateri lahko rišem na računalniku")?.namen, "risanje");
+    assert.equal(zaznajOdpiranjePrograma("odpri aplikacijo s katero lahko poslušam glasbo")?.namen, "glasba");
+    assert.equal(zaznajOdpiranjePrograma("odpri program " + " ".repeat(300) + "x"), null, "predolgo");
+    assert.equal(zaznajOdpiranjePrograma("odpri na računalniku program Photocraft")?.ime, "Photocraft");
+    assert.equal(zaznajOdpiranjePrograma("odpri program za risanje in shrani sliko"), null, "veznik: naloga");
+    assert.equal(zaznajOdpiranjePrograma("odpri program Photocraft")?.namen, undefined);
+  });
+  it("izbere program z najvec zadetki v opisu; drugi so nasteti", async () => {
+    let odprt = "";
+    const r = await odpriProgramPoImenuT("kjer lahko rišem", { namen: "risanje", programi: async () => Z, zagon: async (_p, a) => { odprt = a[0]; } });
+    assert.equal(odprt, "com.github.maoschanz.drawing");
+    assert.deepEqual(r, { ok: true, besedilo: "Odprla sem Drawing." }, "sibki zadetki (ena beseda) niso nasteti");
+    const s = await odpriProgramPoImenuT("za urejanje slik", { namen: "slike", programi: async () => Z, zagon: async (_p, a) => { odprt = a[0]; } });
+    assert.equal(odprt, "ai.storyteller.photocraft");
+    assert.equal(s?.ok, true);
+  });
+  it("za namen ni programa: pove, ne odpre nicesar", async () => {
+    const r = await odpriProgramPoImenuT("za glasbo", { namen: "glasba", iskanje: async () => [], programi: async () => Z, zagon: async () => { throw new Error("ne sme"); } });
+    assert.deepEqual(r, { ok: false, besedilo: "Programa za glasbo na računalniku ni." });
+  });
+  it("preberiPrograme zbere opis iz GenericName, Comment in Keywords", async () => {
+    const m = mkdtempSync(path.join(tmpdir(), "prog-"));
+    writeFileSync(path.join(m, "d.desktop"), "[Desktop Entry]\nName=Drawing\nGenericName=Painter\nComment=Simple drawing utility\nComment[sl]=Preprosto risanje\nKeywords=Paint;Sketch;\nType=Application\n");
+    const [p] = await preberiPrograme([m]);
+    assert.ok(p.opis?.includes("painter") && p.opis.includes("simple drawing utility") && p.opis.includes("sketch"));
+    assert.ok(!p.opis?.includes("preprosto"), "prevodi niso v opisu");
+    writeFileSync(path.join(m, "n.desktop"), "[Desktop Entry]\nName=Settings\nComment=Calculator settings\nCategories=Settings;System;\nType=Application\n");
+    const vsi = await preberiPrograme([m]);
+    assert.deepEqual(najdiPoNamenu("racunanje", vsi), [], "sistemski programi niso nikoli izbrani po namenu");
+  });
+});
+
+describe("namestitev, ce programa ni (lastnik 20. 12.: poisci, vprasaj za potrditev, namesti)", () => {
+  const KRITA = { id: "org.kde.krita", ime: "Krita", opis: "Digitalno slikarstvo" };
+  it("namen brez namescenega programa: ponudi preverjen program s Flathuba, nic ne zazene", async () => {
+    const iskano: string[] = [];
+    const r = await odpriProgramPoImenuT("za risanje", {
+      namen: "risanje", programi: async () => [], zagon: async () => { throw new Error("ne sme"); },
+      iskanje: async (q) => { iskano.push(q); return q === "org.kde.krita" ? [KRITA] : []; },
+    });
+    assert.deepEqual(iskano[0], "org.kde.krita");
+    assert.equal(r?.ok, false);
+    assert.deepEqual(r?.namesti, KRITA);
+    assert.match(r!.besedilo, /^Programa za risanje na računalniku ni\. Namestim program »Krita«\?/);
+  });
+  it("ime, ki ga ni: ponudi samo program z istim izgovorjenim imenom", async () => {
+    const r = await odpriProgramPoImenuT("krita", { izrecno: true, programi: async () => [], iskanje: async () => [{ id: "x.y.kritaplus", ime: "KritaPlus", opis: "" }, KRITA] });
+    assert.deepEqual(r?.namesti, KRITA);
+    const n = await odpriProgramPoImenuT("krita", { izrecno: true, programi: async () => [], iskanje: async () => [{ id: "x.y.kritaplus", ime: "KritaPlus", opis: "" }] });
+    assert.equal(n, null, "brez istega imena: obicajna pot");
+    // pregled 20. 12.: »gimp« = org.gimp.GIMP (zadnji del id), tudi ce so lokalno podobni programi
+    const g = await odpriProgramPoImenuT("gimp", { izrecno: true, programi: async () => [{ id: "vim", ime: "Vim" }], iskanje: async () => [{ id: "org.gimp.GIMP", ime: "GIMP – program GNU", opis: "" }] });
+    assert.equal(g?.namesti?.id, "org.gimp.GIMP");
+  });
+  it("iskanje: samo veljavni id-ji Flatpak, izraz brez stikal", async () => {
+    let args: string[] = [];
+    const v = await poisciNaFlathubu("krita", async (_p, a) => { args = a; return "org.kde.krita\tKrita\tSlikanje\n--evil\tZlo\tx\nneveljaven\tNe\tx\n"; });
+    assert.deepEqual(args, ["search", "--columns=application,name,description", "krita"]);
+    assert.deepEqual(v, [KRITA].map((k) => ({ ...k, opis: "Slikanje" })));
+    assert.deepEqual(await poisciNaFlathubu("-x", async () => { throw new Error("ne sme"); }), []);
+    const [z] = await poisciNaFlathubu("x", async () => "org.a.b\tIme‮\u0007 zlo " + "a".repeat(100) + "\tOpis\n");
+    assert.ok(z.ime.length <= 60 && !/[‮\u0007]/.test(z.ime));
+  });
+  it("namestitev: flatpak --user brez gesla, nato odpre; neveljaven id zavrnjen", async () => {
+    const klici: string[][] = [];
+    assert.equal(await namestiInOdpri("org.kde.krita", async (p, a) => { klici.push([p, ...a]); }), true);
+    assert.deepEqual(klici, [["/usr/bin/flatpak", "install", "--user", "--noninteractive", "-y", "flathub", "org.kde.krita"], ["/usr/bin/gtk-launch", "org.kde.krita"]]);
+    assert.equal(await namestiInOdpri("--x", async () => {}), false);
+    assert.equal(await namestiInOdpri("org.kde.krita", async (p) => { if (p.endsWith("flatpak")) throw new Error("omrezje"); }), false);
+    assert.equal(await namestiInOdpri("org.kde.krita", async (p) => { if (p.endsWith("gtk-launch")) throw new Error("x"); }), "namesceno");
+    assert.equal(await namestiInOdpri("org.kde.krita", async (p) => { if (p.endsWith("gtk-launch")) throw new Error("ne sme"); }, () => false), "namesceno", "ustavljena: ne odpre");
   });
 });

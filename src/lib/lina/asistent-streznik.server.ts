@@ -97,7 +97,7 @@ import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 import { kljucSeznanjenegaRacunalnika, kodaRacunalnikaOdprta, odstraniRacunalnik, porabiKodoRacunalnika, preveriNovNaslovRacunalnika, rokKodeRacunalnika, vrniKodoRacunalnika, zapisiSeznanjenRacunalnik } from "./racunalniki-mreza.server.ts";
 import { kljucReleja } from "./rele-lina.server.ts";
 import { zamenjajDatoteko } from "./store.server.ts";
-import { odpriProgramPoImenu, zaznajOdpiranjePrograma } from "./odpri-program.server.ts";
+import { namestiInOdpri, odpriProgramPoImenu, zaznajOdpiranjePrograma } from "./odpri-program.server.ts";
 
 // ------------------------------------------------------------------ naslov poslusanja (prepis openline/server/src/lan.ts)
 
@@ -410,6 +410,8 @@ export type MoznostiStreznika = {
   zacniProgramersko?: typeof zacniProgramerskoNalogo;
   /** preizkusi: »odpri program X« brez pravega iskanja in zagona */
   odpriProgram?: typeof odpriProgramPoImenu;
+  /** preizkusi: namestitev programa brez pravega flatpaka */
+  namestiProgram?: typeof namestiInOdpri;
   /** Samo za preizkuse: izbira mozganov samostojne naloge (privzeto nacrtMozganov), da preizkus zadrzi ta await (D2). */
   izbiraMozganov?: typeof nacrtMozganov;
   /** 127.0.0.1 (privzeto) ali zasebni naslov domacega omrezja; 0.0.0.0 in javni naslov se zavrneta. */
@@ -544,6 +546,8 @@ export function skrajsajZaTelefon<T extends object>(d: T): T {
 export class AsistentStreznik {
   private streznik: Server | null = null;
   private readonly naloge = new Map<string, NalogaTelefona>();
+  /** odprte ponudbe namestitve programa (zahtevaId -> naloga in program); odobri jih samo podpisana /odobritev naprave, ki je dala nalogo */
+  private readonly namestitve = new Map<string, { nalogaId: string; id: string; ime: string }>();
   /** Lokalni model streze eno zahtevo naenkrat (ena delovna postaja, en model v pomnilniku): vprasanja cakajo v vrsti. */
   private vrstaLokalnega: Promise<void> = Promise.resolve();
   private cakaLokalnih = 0;
@@ -982,11 +986,22 @@ export class AsistentStreznik {
       // lastnik 20. 12. 2026 (»odpri program photocraft« je sel v programerski cikel s tremi vprasanji): kratka pot brez ukazne vrstice
       const program = !zahtevaClaude ? zaznajOdpiranjePrograma(besedilo) : null;
       if (program) {
-        const r = await (this.m.odpriProgram ?? odpriProgramPoImenu)(program.ime, { izrecno: program.izrecno, lahko: () => !rez.ustavi }).catch(() => null);
+        const r = await (this.m.odpriProgram ?? odpriProgramPoImenu)(program.ime, { izrecno: program.izrecno, namen: program.namen, lahko: () => !rez.ustavi }).catch(() => null);
         if (rez.ustavi) throw obstaja();
         // null: ni programa ne podobnega - ukaz ni bil za program, naloga gre naprej po obicajni poti
         if (r) {
-          this.naloge.set(id, { posiljatelj: posiljatelj as string, dogodki: [], koncano: false, cas: this.zdaj(), odprte: new Map(), cakajo: new Set() });
+          // samostojna: /ustavi jo konca takoj (ni v izvajalcu)
+          this.naloge.set(id, { posiljatelj: posiljatelj as string, samostojna: true, dogodki: [], koncano: false, cas: this.zdaj(), odprte: new Map(), cakajo: new Set() });
+          if (r.namesti) {
+            // lastnik 20. 12. 2026: programa ni - ponudba s Flathuba, namesti se sele po podpisani odobritvi s telefona
+            const zahtevaId = Array.from(randomBytes(5), (b) => "abcdefghijkmnopqrstuvwxyz"[b % 25]).join("");
+            const orodje = "namesti_program";
+            const predogled = `${r.namesti.ime} (${r.namesti.id}) s Flathuba, samo za vaš uporabniški račun, brez gesla`;
+            const opis = r.besedilo.replace(/ Potrdite na telefonu\.$/, "");
+            this.namestitve.set(zahtevaId, { nalogaId: id, id: r.namesti.id, ime: r.namesti.ime });
+            this.dogodek(id, { vrsta: "odobritev", zahtevaId, orodje, predogled, opis, zgostitev: zgostitevPrikaza(orodje, predogled, opis) });
+            return;
+          }
           this.dogodek(id, { vrsta: "izid", ok: r.ok, besedilo: r.besedilo });
           return;
         }
@@ -1082,6 +1097,8 @@ export class AsistentStreznik {
 
   /** Telefon dobi natanko en konec ustavljene samostojne naloge; klicatelj nato nastavi `ustavljena` (poznejsi dogodki se zavrzejo). */
   private koncajUstavljeno(id: string, n: NalogaTelefona): void {
+    // ponudba namestitve ustavljene naloge ne velja vec (pregled 20. 12.: pozna odobritev je sicer namestila)
+    for (const [z, nm] of this.namestitve) if (nm.nalogaId === id) { this.namestitve.delete(z); n.odprte.delete(z); }
     if (!n.koncano && !n.ustavljena) this.dogodek(id, { vrsta: "izid", ok: false, besedilo: "Naloga je ustavljena." });
   }
 
@@ -1342,6 +1359,15 @@ export class AsistentStreznik {
     n.cakajo.clear();
   }
 
+  /** Namestitev programa po odobritvi (flatpak --user, brez gesla); telefon dobi izid. */
+  private async namestiProgram(nalogaId: string, n: NalogaTelefona, nm: { id: string; ime: string }, dovoli: boolean): Promise<void> {
+    if (!dovoli) return this.dogodek(nalogaId, { vrsta: "izid", ok: false, besedilo: `Programa ${nm.ime} nisem namestila.` });
+    // shortcut: /ustavi med namestitvijo ne prekine flatpaka, samo prepreci odpiranje; ce bo treba, AbortSignal v execFile
+    const izid = await (this.m.namestiProgram ?? namestiInOdpri)(nm.id, undefined, () => !n.ustavljena).catch(() => false as const);
+    const besedilo = izid === true ? `Namestila in odprla sem ${nm.ime}.` : izid === "namesceno" ? `Namestila sem ${nm.ime}, a se ni odprl.` : `Namestitev programa ${nm.ime} ni uspela.`;
+    this.dogodek(nalogaId, { vrsta: "izid", ok: izid !== false, besedilo });
+  }
+
   private async odobritev(t: Record<string, unknown>) {
     const { nalogaId, zahtevaId, dovoli, posiljatelj } = t;
     if (typeof nalogaId !== "string" || typeof zahtevaId !== "string" || !ID_ODOBRITVE.test(zahtevaId) || typeof dovoli !== "boolean") {
@@ -1352,6 +1378,14 @@ export class AsistentStreznik {
     // odobri samo naprava, ki je dala nalogo, in samo zahtevo, ki je bila tej nalogi poslana; podpis vezan na prikazano
     if (!n || !zg || n.posiljatelj !== posiljatelj) throw zavrnjeno();
     const dokaz = await this.preveri(posiljatelj, t, (c, e) => nizOdobritve(zahtevaId, dovoli, posiljatelj as string, c, e, nalogaId, zg));
+    const nm = this.namestitve.get(zahtevaId);
+    if (nm && nm.nalogaId === nalogaId) {
+      this.namestitve.delete(zahtevaId);
+      n.odprte.delete(zahtevaId);
+      if (n.ustavljena || n.koncano) throw zavrnjeno();
+      void this.namestiProgram(nalogaId, n, nm, dovoli);
+      return { status: 202, telo: { zahtevaId } };
+    }
     if (dovoli && typeof t.podobnePodpis === "string") await this.dovoliPodobne(n, nalogaId, zahtevaId, zg, posiljatelj as string, dokaz, t.podobnePodpis);
     await this.m.izvajalec.odobri(nalogaId, zahtevaId, dovoli, posiljatelj as string, dokaz, zg);
     // odprta ostane, dokler izvajalec ne sprejme; ob napaki (seja Claude Code nedosegljiva) jo naprava lahko odobri znova
@@ -2198,6 +2232,7 @@ export class AsistentStreznik {
   private pocisti(): void {
     const t = this.zdaj();
     for (const [id, n] of this.naloge) if ((n.koncano && t - n.cas > 3600_000) || t - n.cas > 24 * 3600_000) this.naloge.delete(id);
+    for (const [z, nm] of this.namestitve) if (!this.naloge.has(nm.nalogaId)) this.namestitve.delete(z);
     if (t - this.zadnjeCiscenjeDnevnikov > 3600_000) { this.zadnjeCiscenjeDnevnikov = t; void this.pocistiDnevnike(); }
   }
 }
