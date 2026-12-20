@@ -71,3 +71,72 @@ class NeprekinjenoPoslusanje(private val najvecPraznih: Int = NAJVEC_PRAZNIH) {
         }
     }
 }
+
+/** Kam gre glasovno narocilo med neprekinjenim poslusanjem. */
+enum class SmerNarocila { TELEFON, RACUNALNIK }
+
+/**
+ * Stikalo »Pošlji računalniku« (lastnik 20. 12. 2026: »poslušaj na telefonu«, ukaz se prenese na racunalnik). Racunalniku gre po
+ * obstojeci podpisani poti naloge (enaka varovala kot »pošlji nalogo na računalnik«); brez seznanjenega racunalnika ostane na telefonu.
+ */
+fun smerGlasovnegaNarocila(stikalo: Boolean, seznanjen: Boolean): SmerNarocila =
+    if (stikalo && seznanjen) SmerNarocila.RACUNALNIK else SmerNarocila.TELEFON
+
+/** Kaj narediti s prepisom, ko pride iz modela (prepis traja; vmes lahko lastnik poslusanje konca ali zacne znova). */
+enum class KamSPrepisom { ZANKA, POLJE, NAPAKA, ZAVRZI }
+
+/**
+ * [sejaIzreka]: stevec neprekinjenega poslusanja ob koncu zajema; null = narek z dotikom mikrofona (besedilo v polje za pregled).
+ * Konec poslusanja zmaga: izrek ustavljenega ali prejsnjega poslusanja se nikoli ne poslje; besedilo gre v polje (nic se ne
+ * izgubi, lastnik ga poslje sam), prazen prepis se zavrze brez napake.
+ */
+fun kamSPrepisom(sejaIzreka: Int?, sejaZdaj: Int, neprekinjeno: Boolean, prepis: String): KamSPrepisom = when {
+    sejaIzreka != null && neprekinjeno && sejaIzreka == sejaZdaj -> KamSPrepisom.ZANKA
+    prepis.isNotEmpty() -> KamSPrepisom.POLJE
+    sejaIzreka == null -> KamSPrepisom.NAPAKA
+    else -> KamSPrepisom.ZAVRZI
+}
+
+enum class StanjeOdloga { NIC, CAKA, PREKLICANO, POSLANO }
+
+/**
+ * Odlog glasovnega narocila za racunalnik (pregled 20. 12. 2026): prepis najprej caka v polju z vidnim odstevanjem in gumbom
+ * Preklici, da slisan govor (druga oseba, TV) ne postane takoj podpisana naloga. Preklic in konec poslusanja zmagata nad iztekom;
+ * nov izrek zamenja cakajocega (stari stevec ne poslje nicesar).
+ */
+class OdlogPosiljanja {
+    var stanje = StanjeOdloga.NIC
+        private set
+    /** Besedilo, ki caka na iztek (null, ce nic ne caka). */
+    var caka: String? = null
+        private set
+    private var rod = 0
+
+    /** Nov izrek: vrne oznako stevca za [potece]. */
+    fun nov(besedilo: String): Int { caka = besedilo; stanje = StanjeOdloga.CAKA; return ++rod }
+
+    /** Ali stevec z oznako [r] se velja (odstevanje zamenjanega ali preklicanega izreka se ustavi). */
+    fun tece(r: Int): Boolean = stanje == StanjeOdloga.CAKA && r == rod
+
+    /** Preklic (gumb, izklop stikala, konec poslusanja): true, ce je kaj cakalo. */
+    fun preklici(): Boolean {
+        if (stanje != StanjeOdloga.CAKA) return false
+        caka = null; stanje = StanjeOdloga.PREKLICANO; rod++
+        return true
+    }
+
+    /** Iztek stevca z oznako [r]: besedilo za posiljanje ali null (preklicano, zamenjano, ze poslano). */
+    fun potece(r: Int): String? {
+        if (stanje != StanjeOdloga.CAKA || r != rod) return null
+        return caka.also { caka = null; stanje = StanjeOdloga.POSLANO }
+    }
+
+    /** Gumb Poslji pred iztekom: true, ce je narocilo cakalo (gre racunalniku zdaj; stevec ne poslje se enkrat). */
+    fun rocno(): Boolean {
+        if (stanje != StanjeOdloga.CAKA) return false
+        caka = null; stanje = StanjeOdloga.POSLANO; rod++
+        return true
+    }
+
+    companion object { const val SEKUND = 3 }
+}

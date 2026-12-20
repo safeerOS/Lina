@@ -1239,6 +1239,45 @@
     android:paddingBottom="8dp"
     android:visibility="gone">
 
+    <!-- Lastnik 20. 12. 2026: glasovna narocila gredo Lini na racunalniku; vidno samo s seznanjenim racunalnikom. -->
+    <Switch
+        android:id="@+id/assistantListenToComputer"
+        style="@style/Gw.Body"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="48dp"
+        android:paddingStart="14dp"
+        android:saveEnabled="false"
+        android:text="@string/chat_listen_to_computer"
+        android:visibility="gone" />
+
+    <!-- Pregled 20. 12. 2026: glasovno narocilo za racunalnik caka 3 s (odstevanje + Preklici), preden se poslje. -->
+    <LinearLayout
+        android:id="@+id/assistantSendPending"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="14dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/assistantSendPendingText"
+            style="@style/Gw.Body"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1" />
+
+        <Button
+            android:id="@+id/assistantSendPendingCancel"
+            style="@style/Gw.Button"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="48dp"
+            android:minHeight="48dp"
+            android:text="@string/local_event_cancel" />
+    </LinearLayout>
+
     <!-- Neprekinjeno poslusanje (lastnik 17. 12. 2026): gumb Poslušaj neprekinjeno / Nehaj poslušati in stanje, ko Lina poslusa. -->
     <LinearLayout
         android:id="@+id/assistantListenBar"

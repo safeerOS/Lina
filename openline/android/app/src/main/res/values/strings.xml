@@ -785,6 +785,10 @@
     <string name="chat_listen_stopped_silence">I heard no speech three times in a row, so I stopped listening to save battery.</string>
     <string name="chat_listen_queued">I will send this to the computer as soon as it finishes the current task.</string>
     <string name="chat_listen_unavailable">Continuous listening needs Gemini or a Google sign-in (Vertex) as the brain and “Noise reduction” turned on.</string>
+    <string name="chat_listen_to_computer">Send spoken commands to the computer</string>
+    <string name="chat_listen_active_computer">Listening for the computer… (say “stop listening” to end)</string>
+    <string name="chat_send_pending">Sending to the computer in %1$d s…</string>
+    <string name="chat_send_cancelled">Not sent. The text stays in the field.</string>
     <string name="set_noise_reduction">Noise reduction</string>
     <string name="set_noise_reduction_note">For noisy rooms. Calls: Lina filters the caller\'s background noise. Assistant microphone: Lina records with the phone\'s noise reduction, detects the end of speech herself and your Gemini provider transcribes the recording. Off: as before (system speech recognition).</string>
     <string name="set_prewarm">Faster answer: open the advisor session while ringing</string>

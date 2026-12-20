@@ -151,6 +151,8 @@ class LinaPogovorPogled(
             setOnLongClickListener { preklopiNeprekinjeno(); true }
         }
         a.findViewById<View>(R.id.assistantListenToggle).setOnClickListener { preklopiNeprekinjeno() }
+        a.findViewById<View>(R.id.assistantSendPendingCancel).setOnClickListener { prekliciOdlog(obvesti = true) }
+        a.findViewById<android.widget.Switch>(R.id.assistantListenToComputer).setOnCheckedChangeListener { _, vklop -> if (!vklop) prekliciOdlog(obvesti = true) }
         // Potrditveno ali sistemsko okno vzame fokus (onPause se ne zgodi): mikrofon pocaka na odgovor lastnika, nato poslusa naprej.
         klepetVnos.viewTreeObserver.addOnWindowFocusChangeListener { fokus ->
             if (neprekinjeno && !fokus) { zajem?.ustavi(zavrzi = true); zajem = null }
@@ -254,6 +256,8 @@ class LinaPogovorPogled(
     fun ustaviMikrofon() {
         zajem?.ustavi(zavrzi = true); zajem = null
         ustaviNeprekinjeno(R.string.chat_listen_stopped, obdrziDovoljenje = true)
+        // Okno dovoljenja za mikrofon tudi sprozi onPause: takrat izbira ostane, sicer se stikalo ob odhodu izklopi.
+        if (!neprekinjenoPoDovoljenju) izklopiStikaloRacunalnik()
     }
 
     /** Activity se unici: sprosti govorni motor. */
@@ -269,6 +273,10 @@ class LinaPogovorPogled(
     /** Vklop caka na dovoljenje za mikrofon (okno dovoljenja sprozi onPause in s tem ustaviMikrofon). */
     private var neprekinjenoPoDovoljenju = false
     private var prepisujem = false
+    /** Stevec vklopov: prepis izreka prejsnjega ali ustavljenega poslusanja se zavrze (konec zmaga, kamSPrepisom). */
+    private var sejaPoslusanja = 0
+    /** Stikalo »Pošlji računalniku« (lastnik 20. 12. 2026): glasovna narocila gredo racunalniku; ni v nastavitvah (nov zagon aplikacije = izklopljeno). */
+    private val stikaloRacunalnik: android.widget.Switch by lazy { a.findViewById(R.id.assistantListenToComputer) }
     /** Naloga na racunalniku tece (sprejeta, koncni izid se ni prisel): tisina med cakanjem ne ustavi poslusanja. */
     private var racunalnikDela = false
     /** Glasovno narocilo, ki je dobilo ZASEDENO: gre racunalniku, ko tekoca naloga konca (eno; novejse ga zamenja). */
@@ -300,6 +308,7 @@ class LinaPogovorPogled(
         }
         zajem?.ustavi(zavrzi = true); zajem = null
         neprekinjeno = true
+        sejaPoslusanja++
         prepisujem = false
         ukazPoslusanja.ponastavi()
         // Telefon lezi na mizi: brez tega zaslon ugasne, onPause pa poslusanje ustavi.
@@ -316,6 +325,8 @@ class LinaPogovorPogled(
         if (!neprekinjeno) return
         neprekinjeno = false
         zajem?.ustavi(zavrzi = true); zajem = null
+        // Konec poslusanja zmaga: cakajoce narocilo se ne poslje (besedilo ostane v polju), stikalo se izklopi.
+        izklopiStikaloRacunalnik()
         prepisujem = false
         zaGovor.clear()
         glas?.utihni()
@@ -342,13 +353,64 @@ class LinaPogovorPogled(
             zacniZajem()
         }
         val stanje = a.getString(when {
-            zajem != null -> R.string.chat_listen_active
+            zajem != null -> if (glasRacunalniku()) R.string.chat_listen_active_computer else R.string.chat_listen_active
             prepisujem -> R.string.chat_mic_transcribing
             glas?.govori() == true -> R.string.chat_listen_speaking
             else -> R.string.chat_listen_waiting
         })
         if (stanjePoslusanja.text.toString() != stanje) stanjePoslusanja.text = stanje
     }
+
+    /** Izklop stikala »Pošlji računalniku« in preklic cakajocega posiljanja (brez obvestila: konec poslusanja ga da sam). */
+    private fun izklopiStikaloRacunalnik() {
+        prekliciOdlog(obvesti = false)
+        if (stikaloRacunalnik.isChecked) stikaloRacunalnik.isChecked = false
+    }
+
+    // --- Odlog glasovnega narocila za racunalnik (pregled 20. 12. 2026): 3 s v polju z odstevanjem in gumbom Preklici. ---
+    private val odlog = si.safeer.lina.samostojna.OdlogPosiljanja()
+    private val vrsticaOdloga: View by lazy { a.findViewById(R.id.assistantSendPending) }
+    private val besediloOdloga: TextView by lazy {
+        a.findViewById<TextView>(R.id.assistantSendPendingText).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+    }
+
+    /** Odstrani [b] s konca polja (tja ga je dal odlog); osnutek pred njim ostane. */
+    private fun odstraniIzPolja(b: String) {
+        val polje = klepetVnos.text.toString().trimEnd()
+        if (polje.endsWith(b)) { klepetVnos.setText(polje.removeSuffix(b).trimEnd()); klepetVnos.setSelection(klepetVnos.text.length) }
+    }
+
+    private fun zacniOdlog(vnos: String) {
+        odlog.caka?.let { odstraniIzPolja(it) } // nov izrek zamenja cakajocega
+        vstaviGovor(vnos)
+        val r = odlog.nov(vnos)
+        vrsticaOdloga.visibility = View.VISIBLE
+        odstevaj(r, si.safeer.lina.samostojna.OdlogPosiljanja.SEKUND)
+    }
+
+    private fun odstevaj(r: Int, se: Int) {
+        if (se > 0) {
+            if (!odlog.tece(r)) return
+            besediloOdloga.text = a.getString(R.string.chat_send_pending, se)
+            glavna.postDelayed({ odstevaj(r, se - 1) }, 1000)
+            return
+        }
+        val b = odlog.potece(r) ?: return
+        vrsticaOdloga.visibility = View.GONE
+        // Lina se odgovarja ali poslusanje ni vec za racunalnik: besedilo ostane v polju, lastnik ga poslje sam.
+        if (caka || !neprekinjeno || !glasRacunalniku() || a.isFinishing) return
+        odstraniIzPolja(b)
+        posljiBesedilo(b, b, naRacunalnik = true)
+    }
+
+    private fun prekliciOdlog(obvesti: Boolean) {
+        if (!odlog.preklici()) return
+        vrsticaOdloga.visibility = View.GONE
+        if (obvesti) opozori(a.getString(R.string.chat_send_cancelled)) // Toast prebere tudi TalkBack
+    }
+
+    private fun glasRacunalniku() = si.safeer.lina.samostojna.smerGlasovnegaNarocila(stikaloRacunalnik.isChecked, racunalnikSeznanjen()) ==
+        si.safeer.lina.samostojna.SmerNarocila.RACUNALNIK
 
     /** Med neprekinjenim poslusanjem Lina odgovor pove na glas (brez markdowna in zacetnih znakov, kot je ✅). */
     private fun povejNaGlas(besedilo: String) {
@@ -400,6 +462,7 @@ class LinaPogovorPogled(
         val wav = si.safeer.lina.samostojna.wavIzPcm(pcm)
         val posnetek = si.safeer.lina.samostojna.Priponka("govor.wav", "audio/wav", java.util.Base64.getEncoder().encodeToString(wav), si.safeer.lina.samostojna.VrstaPriponke.ZVOK)
         val mojRod = rod
+        val seja = if (neprekinjeno) sejaPoslusanja else null
         nit.execute {
             val prepis = try {
                 si.safeer.lina.samostojna.prepisIzRezultata(odjemalec.poslji(
@@ -407,10 +470,20 @@ class LinaPogovorPogled(
             } catch (e: Exception) { "" }
             glavna.post {
                 if (a.isFinishing) return@post
-                if (mojRod != rod) { prepisujem = false; poslusajNaprej(); return@post }
-                when {
-                    neprekinjeno -> obdelajPrepis(prepis)
-                    prepis.isEmpty() -> opozori(a.getString(R.string.chat_mic_fail))
+                val kam = si.safeer.lina.samostojna.kamSPrepisom(seja, sejaPoslusanja, neprekinjeno, prepis)
+                if (kam == si.safeer.lina.samostojna.KamSPrepisom.ZAVRZI) return@post
+                if (mojRod != rod) {
+                    // Nov pogovor med prepisom: narocilo zanke se ne poslje v drug pogovor; narek za polje se ne izgubi.
+                    when (kam) {
+                        si.safeer.lina.samostojna.KamSPrepisom.ZANKA -> { prepisujem = false; poslusajNaprej() }
+                        si.safeer.lina.samostojna.KamSPrepisom.POLJE -> vstaviGovor(prepis)
+                        else -> {}
+                    }
+                    return@post
+                }
+                when (kam) {
+                    si.safeer.lina.samostojna.KamSPrepisom.ZANKA -> obdelajPrepis(prepis)
+                    si.safeer.lina.samostojna.KamSPrepisom.NAPAKA -> opozori(a.getString(R.string.chat_mic_fail))
                     else -> vstaviGovor(prepis)
                 }
             }
@@ -590,6 +663,8 @@ class LinaPogovorPogled(
         if (namig.visibility != View.GONE) namig.visibility = View.GONE
         narisiSporocila()
         klepetPosli.isEnabled = !caka
+        val stikaloVis = if (racunalnikSeznanjen()) View.VISIBLE else View.GONE
+        if (stikaloRacunalnik.visibility != stikaloVis) stikaloRacunalnik.visibility = stikaloVis
         poslusajNaprej()
         if (!zapiskiPrvicOsvezeni || !klepetBlok.isShown) {
             zapiskiPrvicOsvezeni = true
@@ -806,7 +881,14 @@ class LinaPogovorPogled(
         deljenoVOsnutku = false
         (a.getSystemService(Activity.INPUT_METHOD_SERVICE) as? InputMethodManager)?.hideSoftInputFromWindow(klepetVnos.windowToken, 0)
         if (priponke.isEmpty() && DokumentiLokalno.vklopljeno(a)) zahtevaIskanjaVDokumentih(vnos)?.let { isciVDokumentih(vnos, it); return }
-        if (priponke.isEmpty()) { posljiBesedilo(vnos, vnos, nezaupano = nezaupano); return }
+        // Gumb Poslji med odstevanjem: narocilo gre racunalniku takoj (deljena vsebina v osnutku nikoli).
+        val cakalo = odlog.rocno()
+        if (cakalo) vrsticaOdloga.visibility = View.GONE
+        if (priponke.isEmpty()) {
+            if (cakalo && !nezaupano && glasRacunalniku()) posljiBesedilo(vnos, vnos, naRacunalnik = true)
+            else posljiBesedilo(vnos, vnos, nezaupano = nezaupano)
+            return
+        }
         val izbrane = priponke.toList()
         priponke.clear()
         narisiPriponke()
@@ -820,6 +902,8 @@ class LinaPogovorPogled(
     private fun posljiGlasovno(vnos: String) {
         if (DokumentiLokalno.vklopljeno(a)) zahtevaIskanjaVDokumentih(vnos)?.let { isciVDokumentih(vnos, it); return }
         // Glas lastnika: zaupano; osnutek, priponke in oznaka deljenja v polju ostanejo nedotaknjeni.
+        // Za racunalnik nikoli takoj: 3 s v polju z gumbom Preklici (slisan govor ne sme postati naloga).
+        if (glasRacunalniku()) { zacniOdlog(vnos); poslusajNaprej(); return }
         posljiBesedilo(vnos, vnos)
     }
 
@@ -1041,7 +1125,7 @@ class LinaPogovorPogled(
         android.widget.Toast.makeText(a, besedilo, android.widget.Toast.LENGTH_LONG).show()
     }
 
-    private fun posljiBesedilo(prikaz: String, vnos: String, binarne: List<si.safeer.lina.samostojna.Priponka> = emptyList(), dodatek: String = "", nezaupano: Boolean = false) {
+    private fun posljiBesedilo(prikaz: String, vnos: String, binarne: List<si.safeer.lina.samostojna.Priponka> = emptyList(), dodatek: String = "", nezaupano: Boolean = false, naRacunalnik: Boolean = false) {
         caka = true
         napakaZaPonovitev = null
         prisilnoNaDno = true
@@ -1057,7 +1141,8 @@ class LinaPogovorPogled(
         val smejoNaRacunalnik = binarne.all { it.ime.substringAfterLast('.', "").lowercase() in setOf("pdf", "txt", "md", "zip") }
         // zip projekta (lastnik 12. 12. 2026): vedno na racunalnik, kjer ga Lina odpre (odpri_zunanjo_kodo), prebere kodo in predlaga popravke
         val imaArhiv = binarne.any { it.vrsta == si.safeer.lina.samostojna.VrstaPriponke.ARHIV }
-        val nalogaZaRacunalnik = si.safeer.lina.samostojna.UkazNaRacunalnik.razberi(vnos)
+        // naRacunalnik: stikalo »Pošlji računalniku« med poslusanjem - ista podpisana pot in varovala kot izrecni ukaz
+        val nalogaZaRacunalnik = si.safeer.lina.samostojna.UkazNaRacunalnik.razberi(vnos) ?: (if (naRacunalnik) vnos else null)
             ?: if (imaArhiv) si.safeer.lina.samostojna.nalogaZaZip(vnos) else null
         if (smejoNaRacunalnik && nalogaZaRacunalnik != null) {
             odstrani(nalaganje); caka = false; osvezi(); predajNalogo(asist, nalogaZaRacunalnik, binarne); return
