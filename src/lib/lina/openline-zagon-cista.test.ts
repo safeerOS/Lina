@@ -392,7 +392,8 @@ describe("glas Line za OpenLine (16. 12. 2026)", () => {
       },
       ms: 5,
     });
-    await new Promise((r) => setTimeout(r, 80));
+    // cakanje na pogoj z zgornjo mejo (prej fiksnih 80 ms: pod obremenitvijo pet krogov ni vedno minilo)
+    for (const rok = Date.now() + 5_000; zapisi.length < 5 && Date.now() < rok; ) await new Promise((r) => setTimeout(r, 5));
     ustavi();
     const n = zapisi.length;
     await new Promise((r) => setTimeout(r, 30));

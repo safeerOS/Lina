@@ -49,6 +49,14 @@ export function postavkePozornosti(v: {
   return p;
 }
 
+/**
+ * Zanka za plosco: koncano ali ustavljeno delo, ki ga je lastnik skril (»Skrij«) ali ga v tem oknu ni videl, se ne steje vec. Kartica
+ * »Lina dela« takrat kaze mirovanje; faza na strezniku se po koncu ne vrne v »miruje«, zato je brez tega ostalo »Končano 1«.
+ */
+export function zankaZaPlosco(z: ZankaPozornosti | null, koncanViden: boolean): ZankaPozornosti | null {
+  return z && (z.faza === "koncano" || z.faza === "ustavljeno") && !koncanViden ? null : z;
+}
+
 export function poSkupinah(p: readonly Postavka[]): Record<Skupina, Postavka[]> {
   return { vnos: p.filter((x) => x.skupina === "vnos"), tece: p.filter((x) => x.skupina === "tece"), koncano: p.filter((x) => x.skupina === "koncano"), neuspesno: p.filter((x) => x.skupina === "neuspesno") };
 }
@@ -68,7 +76,7 @@ export function viriZaPlosco(viri: ViriPlosce, nepregledaniKlici: number): IzidV
   return viri && viri !== "napaka" && viri.vklop ? zKlici(viri.viri, nepregledaniKlici) : [];
 }
 
-/** »Nic ne caka nate« sele po uspesnem branju: med nalaganjem in ob zahtevani prijavi plosca tega ne ve (pregled delte 20. 12. 2026). */
+/** »Nic ne caka na vas« sele po uspesnem branju: med nalaganjem in ob zahtevani prijavi plosca tega ne ve (pregled delte 20. 12. 2026). */
 export function sporociloPlosce(viri: ViriPlosce, skupaj: number): "napaka" | "prazno" | null {
   if (viri === "napaka") return "napaka";
   return viri !== null && skupaj === 0 ? "prazno" : null;

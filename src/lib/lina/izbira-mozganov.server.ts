@@ -37,6 +37,15 @@ export function opombaLokalnoBrezModela(nacrt: { lokalnoBrezModela?: true } | nu
 }
 /** Klicatelj jo pokliče šele, ko je opomba res pripeta pod odgovor (odgovor brez opombe je ne porabi). */
 export function opombaLokalnoPovedana(): void { lokalnoPovedano = true; }
+const lokalnoBrez = (p: string | undefined, k: readonly { provider: string }[]): boolean => p === "lokalno" && !k.some(jeLokalniMozgan);
+/**
+ * Isto dejstvo, kot ga kazejo Nastavitve (stanjeIzbire): prednastavitev »lokalno« in med shranjenimi ni lokalnega modela. Velja tudi,
+ * ko nacrta ni (en sam kljuc ob izbranem modelu, rocna izbira, samodejna izbira izklopljena): odgovori oblak, opomba ne sme manjkati.
+ */
+export async function lokalnoBrezModelaZdaj(dir?: string): Promise<{ lokalnoBrezModela: true } | null> {
+  const root = resolveDataDir(dir);
+  return lokalnoBrez((await nastavitveIzbire(root)).prednastavitev, (await kandidatiAsistentke(root)).kandidati) ? { lokalnoBrezModela: true } : null;
+}
 export type OznakaMozganov = { ponudnik: BrainProvider; model: string; stopnja: Stopnja; razlog: string; preklop?: true };
 
 
@@ -264,7 +273,7 @@ export async function stanjeIzbire(token: string | null, dir?: string): Promise<
     }),
     vrstniRedUrejen: Boolean(n.veriga?.length),
     prednastavitev: p,
-    lokalnoBrezModela: p === "lokalno" && !edini.some(jeLokalniMozgan),
+    lokalnoBrezModela: lokalnoBrez(p, edini),
     delezLokalnih: delezLokalnih(await (await import("./asistent-pogovor.server.ts")).preberiZgodovino(root).catch(() => [])),
     ...dnevnikIzbire(),
   };

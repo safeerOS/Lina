@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { jeOdprta, imaStranVira, poSkupinah, postavkePozornosti, privzetoOdprta, smePotrditi, sporociloPlosce, stevilaPlosce, viriZaPlosco, vnosovZunajDomova } from "./pozornost.ts";
+import { jeOdprta, imaStranVira, poSkupinah, postavkePozornosti, privzetoOdprta, smePotrditi, sporociloPlosce, stevilaPlosce, viriZaPlosco, vnosovZunajDomova, zankaZaPlosco } from "./pozornost.ts";
 
 const prazno = { viri: [], vrstice: [], zanka: null, cakaPotrditev: false, googlePotekla: false };
 
@@ -151,4 +151,24 @@ test("pregled delte 2 (slog): predogled namere reze na celih vrsticah, koda v na
   assert.match(css, /\.lina-pozornost-namera :is\(code, pre, button, table\) \{ font-size: inherit; \}/);
   assert.match(css, /\.lina2-ukazna input \{[^}]*text-overflow: ellipsis;/);
   assert.match(css, /\.lina-pozornost:focus-visible \{ outline: 2px solid var\(--color-ink\);/, "kartica s fokusom ima vidno obrobo");
+});
+
+// pregled delte 0259 (najdba 12): po koncu in »Skrij« je plosca se naprej stela »Končano 1«, kartica »Lina dela« ob njej pa mirovanje
+test("koncana ali ustavljena zanka, ki jo je lastnik skril, se v plosci ne steje vec; vidna, tekoca in napaka ostanejo", () => {
+  for (const faza of ["koncano", "ustavljeno"]) {
+    const z = { faza, cilj: "odpri urejevalnik", izid: "Narejeno." };
+    assert.equal(zankaZaPlosco(z, false), null, `${faza}: skrito`);
+    assert.equal(poSkupinah(postavkePozornosti({ ...prazno, zanka: zankaZaPlosco(z, false) })).koncano.length, 0, faza);
+    assert.equal(zankaZaPlosco(z, true), z, `${faza}: vidno ostane`);
+    assert.equal(poSkupinah(postavkePozornosti({ ...prazno, zanka: zankaZaPlosco(z, true) })).koncano.length, 1, faza);
+  }
+  for (const faza of ["dela", "caka_potrditev", "caka_tebe", "polovica", "napaka", "miruje"]) {
+    const z = { faza };
+    assert.equal(zankaZaPlosco(z, false), z, `${faza}: skritje velja samo za konec`);
+  }
+  assert.equal(zankaZaPlosco(null, true), null);
+  const n = readFileSync(new URL("./nadzor-zanke.tsx", import.meta.url), "utf8");
+  assert.match(n, /onStanje\?\.\(zankaZaPlosco\(st \? \{ faza: st\.faza, cilj: st\.cilj, opis: st\.opis, izid: st\.izid \} : null, koncanPrikaz\)\);/);
+  assert.match(n, /\}, \[st\?\.faza, st\?\.cilj, st\?\.opis, st\?\.izid, koncanPrikaz\]\);/, "»Skrij« sprozi novo sporocilo plosci");
+  assert.ok(n.indexOf("const [koncanPrikaz, setKoncanPrikaz]") < n.indexOf("onStanje?.("), "stanje je doloceno pred ucinkom, ki ga bere");
 });

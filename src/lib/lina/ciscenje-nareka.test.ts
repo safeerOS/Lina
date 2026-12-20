@@ -30,7 +30,11 @@ test("surovi prepis ostane za razveljavitev, samo ce se je kaj spremenilo", () =
   assert.deepEqual(ocistiNarek("eee"), { besedilo: "", surovo: "eee" });
 });
 
-test("prepis (Gemini, OpenAI in lokalni Whisper) gre skozi ciscenje in vrne surovo", () => {
+test("prepis (lokalni Whisper, Gemini, OpenAI in namig RSDO brez oblaka) gre skozi ciscenje in vrne surovo", () => {
   const src = readFileSync(new URL("./glas-pogovor.server.ts", import.meta.url), "utf8");
-  assert.equal((src.match(/ocistiNarek\(/g) ?? []).length, 3);
+  // vsako mesto po tem, KAJ cisti (ne samo stevilo): 4. mesto (namig RSDO, ko prijava Google potece) je dodal 4fa2d79c namenoma
+  const mesta = [...src.matchAll(/ocistiNarek\((\w+) \? popraviPrepoznavoIzrazov\(\1, ([\w.]+)\) : \2\)/g)].map((m) => m[2]);
+  assert.deepEqual(mesta, ["lokalno.besedilo", "surovo", "surovo", "namig"]);
+  assert.equal((src.match(/ocistiNarek\(/g) ?? []).length, mesta.length, "ni klica mimo popravka izrazov");
+  assert.match(src, /pot: "rsdo-brez-oblaka", \.\.\.\(cist\.surovo \? \{ surovo: cist\.surovo \} : \{\}\)/);
 });

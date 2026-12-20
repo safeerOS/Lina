@@ -17,7 +17,8 @@ import {
 
 const KOREN = mkdtempSync(path.join(tmpdir(), "lina-samodejni-zagon-"));
 process.on("exit", () => rmSync(KOREN, { recursive: true, force: true }));
-const LUPINA = "/opt/Lina/lina-lupina";
+// pot lupine v zacasni mapi: preizkus ne sme biti odvisen od namescene Line (/opt/Lina/resources/lina/seja.sh)
+const LUPINA = path.join(KOREN, "opt", "Lina", "lina-lupina");
 
 async function nova() {
   const dir = await mkdtemp(path.join(KOREN, "d-"));
@@ -35,7 +36,7 @@ describe("zagon ob prijavi", () => {
     assert.deepEqual(s, { vklop: true, naVoljo: true, vnos: true, tuj: false });
     const b = readFileSync(vnos, "utf8");
     assert.match(b, /^\[Desktop Entry\]\n/);
-    assert.match(b, /\nExec="\/opt\/Lina\/lina-lupina" --ozadje\n/);
+    assert.ok(b.includes(`\nExec="${LUPINA}" --ozadje\n`), b);
     assert.ok(b.includes(OZNAKA_VNOSA));
     assert.match(b, /\nX-GNOME-Autostart-enabled=true\n/);
     assert.deepEqual(JSON.parse(readFileSync(path.join(dir, DATOTEKA_NASTAVITVE), "utf8")), { vklop: true, zapisan: true });

@@ -145,13 +145,13 @@ test("po Dovoli / Zavrni / Skrij se fokus vrne na neskodljiv gumb (»Potek«), s
 });
 
 test("Naloge (»racunalnik«): nadzor zanke je v doku (stolpec pogovora z drugim nadzorom je tam skrit); mikrofon odpre Pogovor", () => {
-  assert.deepEqual(dokNaStrani("racunalnik"), { nadzorDrugje: false, napoved: true, mikNaPogovor: true, vnosDrugje: false });
-  assert.deepEqual(dokNaStrani("pogovor"), { nadzorDrugje: true, napoved: false, mikNaPogovor: false, vnosDrugje: false }, "nadzor na Pogovoru napoveduje sam");
+  assert.deepEqual(dokNaStrani("racunalnik"), { nadzorDrugje: false, napoved: true, mikNaPogovor: true, vnosDrugje: false, skrijDrugje: false });
+  assert.deepEqual(dokNaStrani("pogovor"), { nadzorDrugje: true, napoved: false, mikNaPogovor: false, vnosDrugje: false, skrijDrugje: false }, "nadzor na Pogovoru napoveduje sam");
   // pregled delte 3: odprto platno (zavihek »Lina dela«) odlocitve ne spremeni, ker ima svoj role=status (pregled-delte-3.test.ts)
   // skica lastnika 20. 12. 2026: na Domovu so ukazi v kartici »Lina dela« in stevilo v vrstici povzetka; dok kaze samo stanje in mikrofon,
   // napoveduje pa se naprej on (kartica je izris iste instance nadzora in nima svojega zivega obmocja)
-  assert.deepEqual(dokNaStrani("domov"), { nadzorDrugje: true, napoved: true, mikNaPogovor: false, vnosDrugje: true });
-  assert.deepEqual(dokNaStrani("koledar"), { nadzorDrugje: false, napoved: true, mikNaPogovor: true, vnosDrugje: false });
+  assert.deepEqual(dokNaStrani("domov"), { nadzorDrugje: true, napoved: true, mikNaPogovor: false, vnosDrugje: true, skrijDrugje: true });
+  assert.deepEqual(dokNaStrani("koledar"), { nadzorDrugje: false, napoved: true, mikNaPogovor: true, vnosDrugje: false, skrijDrugje: false });
   const g = stanjeDoka({ ...mir, zanka: { faza: "caka_potrditev" }, nadzorDrugje: dokNaStrani("racunalnik").nadzorDrugje }).gumbi;
   assert.ok(g.includes("dovoli") && g.includes("zavrni") && g.includes("ustavi"));
 });
@@ -185,8 +185,8 @@ test("Domov: dok brez gumbov (samo stanje in mikrofon), tudi ko kaj caka ali Lin
     const s = stanjeDoka({ ...mir, zanka: { faza }, vnosov: 2, nadzorDrugje: d.nadzorDrugje, vnosDrugje: d.vnosDrugje });
     assert.deepEqual(s.gumbi, ["mikrofon"], faza);
   }
-  const konec = stanjeDoka({ ...mir, zanka: { faza: "koncano", izid: "Narejeno." }, koncanViden: true, nadzorDrugje: true, vnosDrugje: true });
-  assert.deepEqual(konec.gumbi, ["mikrofon"]);
+  const konec = stanjeDoka({ ...mir, zanka: { faza: "koncano", izid: "Narejeno." }, koncanViden: true, ...d });
+  assert.deepEqual(konec.gumbi, ["mikrofon"], "»Skrij« je na Domovu v kartici »Lina dela« (ista instanca nadzora)");
   assert.equal(stanjeDoka({ ...mir, vnosov: 2, nadzorDrugje: true, vnosDrugje: true }).stanje, "caka");
   // drugje stevec ostane (vodi na Domov)
   assert.ok(stanjeDoka({ ...mir, vnosov: 2, nadzorDrugje: true }).gumbi.includes("vnos"));
@@ -207,4 +207,19 @@ test("pregled delte 2: potrditev napove SAMO dok (prej sta jo napovedali dve ziv
   const css = readFileSync(new URL("./lina2.css", import.meta.url), "utf8");
   assert.match(css, /\.lina-dok-mik\[data-poslusam\] \{/);
   assert.doesNotMatch(css, /\.lina-dok-mik\[aria-pressed/);
+});
+
+// pregled delte 0259 (najdba 12): plosca na Pogovoru je DRUGA instanca nadzora (njen »Skrij« doka ne skrije), zato je dok v nacinu
+// konec tam ostal z izidom brez gumba, s katerim bi ga lastnik umaknil
+test("Pogovor: dok v nacinu konec dobi »Skrij« (brez podvajanja Ustavi / Dovoli / Zavrni); med delom ostane brez gumbov nadzora", () => {
+  const d = dokNaStrani("pogovor");
+  for (const faza of ["koncano", "ustavljeno"]) {
+    const s = stanjeDoka({ ...mir, zanka: { faza, izid: "Narejeno." }, koncanViden: true, nadzorDrugje: d.nadzorDrugje, vnosDrugje: d.vnosDrugje, skrijDrugje: d.skrijDrugje });
+    assert.equal(s.nacin, "konec");
+    assert.deepEqual(s.gumbi, ["mikrofon", "skrij"], faza);
+  }
+  assert.deepEqual(stanjeDoka({ ...mir, zanka: { faza: "koncano" }, koncanViden: false, ...d }).gumbi, ["mikrofon"], "skrit konec: pika brez gumba");
+  for (const faza of ["dela", "caka_potrditev", "polovica", "caka_tebe"]) assert.deepEqual(stanjeDoka({ ...mir, zanka: { faza }, ...d }).gumbi, ["mikrofon"], faza);
+  assert.match(readFileSync(new URL("./okvir.tsx", import.meta.url), "utf8"), /skrijDrugje=\{naStrani\.skrijDrugje\}/);
+  assert.match(readFileSync(new URL("./dok.tsx", import.meta.url), "utf8"), /stanjeDoka\(\{ zanka: d\?\.st \?\? null, glas, vnosov, koncanViden: d\?\.koncanViden \?\? false, nadzorDrugje, vnosDrugje, skrijDrugje \}\)/);
 });

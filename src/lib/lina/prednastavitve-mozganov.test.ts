@@ -11,7 +11,7 @@ import { after, before, describe, it } from "node:test";
 import { setupOwner } from "./auth.server.ts";
 import { ALIAS_LOKALNIH, jePrednastavitev, PREDNASTAVITVE, STOPNJE, vrstniRed, vrstniRedPrednastavitve, type Kandidat } from "./izbira-mozganov.ts";
 import { nacrtMozganov, nastaviIzbiroMozganov, stanjeIzbire } from "./izbira-mozganov.server.ts";
-import { saveBrain } from "./keys.server.ts";
+import { izberiModelPogovora, saveBrain } from "./keys.server.ts";
 import { besedila } from "./besedila.ts";
 
 const k = (provider: Kandidat["provider"], model: string): Kandidat => ({ provider, model });
@@ -153,8 +153,40 @@ describe("prednastavitve mozganov: streznik", () => {
     assert.match(vir, /if \(opombaLokalno && sPovratkomPriponke\.includes\(opombaLokalno\)\) opombaLokalnoPovedana\(\);/);
     assert.match(besedila.sl.mozLokalnoBrezModela, /lokalnega modela ni/i);
     assert.match(besedila.en.mozLokalnoBrezModela, /no local model/i);
-    // pogovor opombo pripne pod odgovor (povratek), ne samo v nastavitvah
-    assert.match(readFileSync(new URL("./asistent-pogovor.server.ts", import.meta.url), "utf8"), /opombaLokalnoBrezModela\(nacrt, jezik === "en"\)/);
+    // pogovor opombo pripne pod odgovor (povratek), ne samo v nastavitvah; brez zastavice v nacrtu velja dejstvo iz Nastavitev
+    assert.match(vir, /opombaLokalnoBrezModela\(nacrt\?\.lokalnoBrezModela \? nacrt : await lokalnoBrezModelaZdaj\(root\)\.catch\(\(\) => null\), jezik === "en"\)/);
+    assert.match(vir, /opombaLokalnoBrezModela\(plan\?\.lokalnoBrezModela \? plan : await lokalnoBrezModelaZdaj\(root\)\.catch\(\(\) => null\), jezik === "en"\)/);
+  });
+  // pregled delte 0259 (najdba 11): nacrt je null (en sam kljuc ob izbranem modelu, rocna izbira, samodejna izbira izklopljena),
+  // Nastavitve pa kazejo lokalnoBrezModela: opomba je vezana na isto dejstvo, ne na obstoj nacrta
+  it("lokalno brez lokalnega modela ni tiho tudi BREZ nacrta: en sam oblacni kljuc, rocna izbira modela, samodejna izbira izklopljena", async () => {
+    const { lokalnoBrezModelaZdaj, opombaLokalnoBrezModela } = await import("./izbira-mozganov.server.ts");
+    const preveri = async (dir: string, token: string, ime: string) => {
+      assert.equal(await lokalnoBrezModelaZdaj(dir), null, `${ime}: uravnotezeno = brez opombe`);
+      await nastaviIzbiroMozganov({ prednastavitev: "lokalno" }, token, dir);
+      assert.equal(await nacrtMozganov(dir, { besedilo: "Živjo!" }), null, `${ime}: predpogoj - nacrta ni`);
+      assert.equal((await stanjeIzbire(token, dir)).lokalnoBrezModela, true, `${ime}: Nastavitve`);
+      const dejstvo = await lokalnoBrezModelaZdaj(dir);
+      assert.deepEqual(dejstvo, { lokalnoBrezModela: true }, ime);
+      opombaLokalnoBrezModela(null, false); // novo obdobje
+      assert.equal(opombaLokalnoBrezModela(dejstvo, false), besedila.sl.mozLokalnoBrezModela, ime);
+      assert.equal(opombaLokalnoBrezModela(dejstvo, true), besedila.en.mozLokalnoBrezModela, ime);
+    };
+    // en sam oblacni kljuc ob izbranem modelu za pogovor (izbira-mozganov.server.ts, veja A8)
+    const dir = await mkdtemp(path.join(KOREN, "d-"));
+    process.env.LINA_DATA = dir;
+    const token = await setupOwner("geslo-test-1234", dir);
+    await saveBrain({ provider: "gemini", model: "gemini-3.5-flash-lite", key: "AIzaIzmisljenKljucGemini0001" }, token, dir);
+    await preveri(dir, token, "en kljuc");
+    // samodejna izbira izklopljena (vec kljucev)
+    const b = await pripravi();
+    await nastaviIzbiroMozganov({ samodejno: false }, b.token, b.dir);
+    await preveri(b.dir, b.token, "samodejno izklopljeno");
+    // lastnik drzi rocno izbiro modela za pogovor (vec kljucev, samodejna izbira vklopljena)
+    const c = await pripravi();
+    await izberiModelPogovora({ provider: "claude", model: "claude-opus-5-5" }, c.token, c.dir);
+    assert.equal((await stanjeIzbire(c.token, c.dir)).rocni, true, "predpogoj: rocna izbira");
+    await preveri(c.dir, c.token, "rocna izbira");
   });
   it("zasebno pravilo ima prednost: najmocnejse ne odpre poti v oblak (prazen red, zasebno)", async () => {
     const { dir, token } = await pripravi();

@@ -10,7 +10,7 @@ import { opisZadetkov, pregledOdhodnega } from "./varovala-agentov.ts";
 import { casBesedilo, casBesediloEn, jeKoledarskaNamera, navodiloIzluscenja, odgovorDneva, razberiIzluscenje, vprasanjeDneva } from "./koledar.ts";
 import { dodajZapis, koledarBeri } from "./koledar.server.ts";
 import { activeBrain, pogovorBrain, razlogBrezAsistentke } from "./keys.server.ts";
-import { klicZNadomestnim, nacinZasebnega, nacrtMozganov, nastavitveIzbire, NALOGA_POGOVORA, opombaLokalnoBrezModela, opombaLokalnoPovedana, zasebnoBlokiraOblak, zasebnoPraviloVklopljeno, zasebnoVOblakDovoljeno, type NacrtMozganov, type OznakaMozganov } from "./izbira-mozganov.server.ts";
+import { klicZNadomestnim, nacinZasebnega, lokalnoBrezModelaZdaj, nacrtMozganov, nastavitveIzbire, NALOGA_POGOVORA, opombaLokalnoBrezModela, opombaLokalnoPovedana, zasebnoBlokiraOblak, zasebnoPraviloVklopljeno, zasebnoVOblakDovoljeno, type NacrtMozganov, type OznakaMozganov } from "./izbira-mozganov.server.ts";
 import { razlogZasebno } from "./zasebno-varovala.server.ts";
 import { besediloPreklopa, klicPoVerigiZBesedilom, verigaAsistentke } from "./preklop-ponudnikov.server.ts";
 import { izlocitevVzrok, preskociNedelujocega, razlogNapakeModela, stanjeNedelujocega, zabeleziIzidModela } from "./preklop-ponudnikov.ts";
@@ -1818,7 +1818,7 @@ async function asistentPogovorNotranji(
   const sPreverbo = preverja ? `${sNeizvedenim}\n\n${opombaNepreverjenega(jezik)}`.trim() : sNeizvedenim;
   const zOpombo = rezultat.ok && rezultat.odrezano && sPreverbo ? `${sPreverbo}\n\n${opombaNepopolnega(jezik)}` : sPreverbo;
   // prednastavitev »Lokalno« brez lokalnega modela: odgovoril je oblak, lastnik to izve pod odgovorom (ne samo v Nastavitvah)
-  const opombaLokalno = opombaLokalnoBrezModela(nacrt, jezik === "en");
+  const opombaLokalno = opombaLokalnoBrezModela(nacrt?.lokalnoBrezModela ? nacrt : await lokalnoBrezModelaZdaj(root).catch(() => null), jezik === "en");
   if (opombaLokalno) rezultat.povratek = rezultat.povratek ? `${rezultat.povratek}) (${opombaLokalno}` : opombaLokalno;
   const sPovratkom = rezultat.povratek && zOpombo ? `${zOpombo}\n\n(${rezultat.povratek})` : zOpombo;
   if (opombaLokalno && sPovratkom.includes(opombaLokalno)) opombaLokalnoPovedana();
@@ -2077,7 +2077,7 @@ async function pogovorSPriponkami(
   const obdelan = (await obdelajOrkestrator(root, await obdelajOznakeN8n(root, await obdelajGradnjo(root, await obdelajClaudeCode(root, await obdelajUci(root, brezZnanjaPriponke, !prebrano && uc.vklopljeno), false), false), false), false)) || "…";
   const zOpomboPriponke = rezultat.ok && rezultat.odrezano ? `${obdelan}\n\n${opombaNepopolnega(jezik)}` : obdelan;
   // prednastavitev »Lokalno« brez lokalnega modela: tudi priponko je prebral oblak, lastnik to izve (kot na glavni poti)
-  const opombaLokalno = opombaLokalnoBrezModela(plan, jezik === "en");
+  const opombaLokalno = opombaLokalnoBrezModela(plan?.lokalnoBrezModela ? plan : await lokalnoBrezModelaZdaj(root).catch(() => null), jezik === "en");
   if (opombaLokalno) rezultat.povratek = rezultat.povratek ? `${rezultat.povratek}) (${opombaLokalno}` : opombaLokalno;
   const sPovratkomPriponke = rezultat.povratek ? `${zOpomboPriponke}\n\n(${rezultat.povratek})` : zOpomboPriponke;
   if (opombaLokalno && sPovratkomPriponke.includes(opombaLokalno)) opombaLokalnoPovedana();

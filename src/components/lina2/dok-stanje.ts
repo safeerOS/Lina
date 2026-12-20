@@ -16,7 +16,7 @@ export const KORAKOV_V_DOKU = 5;
 const TECE = new Set(["dela", "caka_potrditev", "caka_tebe", "polovica"]);
 const KONEC = new Set(["koncano", "ustavljeno", "napaka"]);
 
-export function stanjeDoka(v: { zanka: ZankaDoka | null; glas: GlasDoka; vnosov: number; koncanViden: boolean; nadzorDrugje?: boolean; vnosDrugje?: boolean }): {
+export function stanjeDoka(v: { zanka: ZankaDoka | null; glas: GlasDoka; vnosov: number; koncanViden: boolean; nadzorDrugje?: boolean; vnosDrugje?: boolean; skrijDrugje?: boolean }): {
   nacin: NacinDoka;
   stanje: StanjeDela;
   vrstica: string;
@@ -48,7 +48,7 @@ export function stanjeDoka(v: { zanka: ZankaDoka | null; glas: GlasDoka; vnosov:
     if (faza === "polovica") gumbi.push("nadaljuj");
     if (faza === "caka_tebe") gumbi.push("naredil_sem");
     gumbi.push(tece ? "ustavi" : "skrij", "vec");
-  }
+  } else if (konec && !v.skrijDrugje) gumbi.push("skrij"); // Pogovor: plosca je druga instanca nadzora, njen »Skrij« doka ne umakne
   const potek = potekZanke(z?.potek);
   return {
     nacin,
@@ -97,10 +97,11 @@ export function fokusPoIzgubi(naVoljo: readonly GumbDoka[]): GumbDoka | null {
  * role=status; pregled delte 3: prej sta ob odprtem platnu napovedovala oba). Kartica na Domovu zivega obmocja nima (izris istega
  * nadzora kot dok). `mikNaPogovor`: mikrofon snema samo ob vidnem pogovoru (Domov, Pogovor), drugje klik najprej odpre Pogovor.
  * `vnosDrugje`: stevilo »Potrebuje vnos« je na Domovu v vrstici povzetka, zato ga dok tam ne kaze kot gumb.
+ * `skrijDrugje`: »Skrij« po koncu je na Domovu v kartici »Lina dela« (ista instanca nadzora); na Pogovoru ga mora imeti dok.
  */
-export function dokNaStrani(stran: string): { nadzorDrugje: boolean; napoved: boolean; mikNaPogovor: boolean; vnosDrugje: boolean } {
+export function dokNaStrani(stran: string): { nadzorDrugje: boolean; napoved: boolean; mikNaPogovor: boolean; vnosDrugje: boolean; skrijDrugje: boolean } {
   const domov = stran === "domov";
-  return { nadzorDrugje: stran === "pogovor" || domov, napoved: stran !== "pogovor", mikNaPogovor: !domov && stran !== "pogovor", vnosDrugje: domov };
+  return { nadzorDrugje: stran === "pogovor" || domov, napoved: stran !== "pogovor", mikNaPogovor: !domov && stran !== "pogovor", vnosDrugje: domov, skrijDrugje: domov };
 }
 
 /**

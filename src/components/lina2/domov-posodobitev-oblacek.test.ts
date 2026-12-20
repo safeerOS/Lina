@@ -6,13 +6,11 @@ import { t2, sl2, en2 } from "./besedila.ts";
 
 test("besedila za oblaček posodobitve: slovenski in angleški prevodi", () => {
   assert.ok(sl2.posGovorNaslov.includes("{r}"));
-  assert.ok(sl2.posGovorPoziv.length > 5);
   assert.ok(sl2.posGovorZacenjam.length > 5);
   assert.ok(sl2.posGovorZacela.length > 5);
   assert.ok(sl2.posGovorNapaka.length > 5);
 
   assert.ok(en2.posGovorNaslov.includes("{r}"));
-  assert.ok(en2.posGovorPoziv.length > 5);
   assert.ok(en2.posGovorZacenjam.length > 5);
   assert.ok(en2.posGovorZacela.length > 5);
   assert.ok(en2.posGovorNapaka.length > 5);

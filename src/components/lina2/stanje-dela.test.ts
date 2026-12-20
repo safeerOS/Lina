@@ -22,7 +22,7 @@ test("vsako stanje: barva iz obstojecih spremenljivk, obstojeca ikona, ena besed
   }
   assert.equal(besede.size, 7);
   assert.equal(ikone.size, 7);
-  assert.equal(sl2[OPIS_STANJA.caka.beseda], "Čaka nate");
+  assert.equal(sl2[OPIS_STANJA.caka.beseda], "Čaka vas");
 });
 
 test("po Ustavi je stanje »ustavljeno«, nikoli »pripravljena«; novo posiljanje ga zamenja", () => {

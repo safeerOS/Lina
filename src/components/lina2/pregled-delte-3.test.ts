@@ -11,6 +11,7 @@ import { en2, sl2 } from "./besedila.ts";
 import { dokNaStrani, mikrofonDoka, napovedDoka } from "./dok-stanje.ts";
 import { cipiDomova, stanjeKoledarja } from "./domov-povzetek.ts";
 import { jeOdprta, jeZamenjana, poIzginuliPotrditvi } from "./pozornost.ts";
+import { besedila } from "../../lib/lina/besedila.ts";
 
 const vir = (ime: string) => readFileSync(new URL(`./${ime}`, import.meta.url), "utf8");
 
@@ -132,7 +133,7 @@ test("odrezana vrstica stanja na Domovu ima celo besedilo v namigu (title)", () 
 });
 
 test("vikanje: novi in spremenjeni kljuci Domova in doka so v isti obliki (prej »vaše dovoljenje« ob »tvojo potrditev«)", () => {
-  const kljuci = ["dokCaka", "domPrazno", "dokPoslusam", "mikZankaKonec", "mikZankaUstavljena", "mikZankaCakaPotrditev", "pozPotrditev", "domStanjeMirno", "vrstaZadrzanaPotrditev", "pozPotrditevSpremenjena", "domDelaPripravljena", "domStanjeCaka"] as const;
+  const kljuci = ["dokCaka", "domPrazno", "dokPoslusam", "mikZankaKonec", "mikZankaUstavljena", "mikZankaCakaPotrditev", "pozPotrditev", "domStanjeMirno", "vrstaZadrzanaPotrditev", "pozPotrditevSpremenjena", "domDelaPripravljena", "domStanjeCaka", "sdCaka", "pozPrazno", "domCipVnos"] as const;
   for (const k of kljuci) {
     // ime kartice »Čaka tebe« (naslov iz skice lastnika) je v narekovajih in ni nagovor
     assert.doesNotMatch(sl2[k].replace(/»[^«]*«/g, ""), /\btvoj|\b[Tt]i\b|\bnate\b|\btebe\b|\bPreberi\b|\bPoglej\b|\bpošlji\b|\bzavrzi\b|naložiš|\bKlikni\b/u, `${k}: ${sl2[k]}`);
@@ -141,6 +142,12 @@ test("vikanje: novi in spremenjeni kljuci Domova in doka so v isti obliki (prej 
   assert.match(sl2.pozPotrditev, /vašo potrditev/);
   assert.match(sl2.domStanjeMirno, /\bvam\b/);
   assert.match(sl2.domStanjeCaka, /^Čaka na vas: \{n\}\. Poglejte kartico »Čaka tebe«\.$/);
+  // pregled delte 0259 (najdba 14): znacka, cip in prazna plosca so bili v tikanju ob vikanju iste strani
+  assert.equal(sl2.sdCaka, "Čaka vas");
+  assert.equal(sl2.domCipVnos, "Čaka vas");
+  assert.equal(sl2.pozPrazno, "Nič ne čaka na vas.");
+  // ime kartice v stavku je natanko naslov kartice (naslov iz skice lastnika ostane)
+  assert.ok(sl2.domStanjeCaka.includes(`»${sl2.domCakaTebe}«`));
 });
 
 test("neuporabljeni novi kljuci so odstranjeni iz obeh jezikov", () => {
@@ -150,4 +157,18 @@ test("neuporabljeni novi kljuci so odstranjeni iz obeh jezikov", () => {
   }
   assert.deepEqual(Object.keys(sl2).filter((k) => !(k in en2)), []);
   assert.deepEqual(Object.keys(en2).filter((k) => !(k in sl2)), []);
+});
+
+// pregled delte 0259 (najdba 13): 12 kljucev je po prenovi Domova ostalo brez rabe (git grep -w po vsem repozitoriju: samo datoteki besedil)
+test("kljuci stare vrstice prednosti, oblacka in pozdrava Domova so odstranjeni iz obeh jezikov (lina2 in skupna besedila)", () => {
+  for (const k of ["prednostiSkupina", "prednostTajnica", "prednostNovih", "prednostSvetovalci", "prednostIzberiSvetovalce", "prednostZaslon", "prednostPokaziZaslon", "posGovorPoziv"]) {
+    assert.equal(k in sl2, false, `sl ${k}`);
+    assert.equal(k in en2, false, `en ${k}`);
+  }
+  for (const k of ["d2HeroVprasanje", "d2Pozdravljeni", "d2Vec", "pogovorUstavljeno"]) {
+    assert.equal(k in besedila.sl, false, `sl ${k}`);
+    assert.equal(k in besedila.en, false, `en ${k}`);
+  }
+  assert.deepEqual(Object.keys(besedila.sl).filter((k) => !(k in besedila.en)), []);
+  assert.deepEqual(Object.keys(besedila.en).filter((k) => !(k in besedila.sl)), []);
 });

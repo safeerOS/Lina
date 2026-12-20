@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type R
 import { zankaZaslonaStanjeFn, zankaZaslonaUkazFn } from "@/lib/lina/functions.ts";
 import { intervalVidno } from "../vidno-interval.ts";
 import { t2 } from "./besedila.ts";
-import type { ZankaPozornosti } from "./pozornost.ts";
+import { zankaZaPlosco, type ZankaPozornosti } from "./pozornost.ts";
 import { stanjeZanke } from "./stanje-dela.ts";
 import { nadzorNapove, potekZanke, trajanjeBesedilo, trajanjeKoraka } from "./dok-stanje.ts";
 import { ZnackaStanja } from "./znacka-stanja.tsx";
@@ -60,10 +60,6 @@ export function NadzorZanke({ zVnosom = true, napoved = false, onStanje, dok }: 
   const vnosId = useId();
   const obId = useId();
   const tece = !!st && TECE.has(st.faza);
-  useEffect(() => {
-    onStanje?.(st ? { faza: st.faza, cilj: st.cilj, opis: st.opis, izid: st.izid } : null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- samo polja, ki jih plosca kaze: `st` je ob vsakem branju nov objekt, onStanje pa nova funkcija ob vsakem izrisu starsa
-  }, [st?.faza, st?.cilj, st?.opis, st?.izid]);
   // med potrditvijo nova smer ne sme mimo Dovoli / Zavrni (nov cilj bi zbudil cakanje)
   const caka = st?.faza === "caka_potrditev";
   // po koncu dela dok ostane z izidom in Zapri Linin zaslon, dokler ga uporabnik ne skrije (samo za delo, ki ga je videl)
@@ -71,6 +67,11 @@ export function NadzorZanke({ zVnosom = true, napoved = false, onStanje, dok }: 
   useEffect(() => {
     if (tece) setKoncanPrikaz(true);
   }, [tece]);
+  // skrit konec se plosci ne poslje vec (sicer »Končano 1« ob kartici, ki kaze mirovanje)
+  useEffect(() => {
+    onStanje?.(zankaZaPlosco(st ? { faza: st.faza, cilj: st.cilj, opis: st.opis, izid: st.izid } : null, koncanPrikaz));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- samo polja, ki jih plosca kaze: `st` je ob vsakem branju nov objekt, onStanje pa nova funkcija ob vsakem izrisu starsa
+  }, [st?.faza, st?.cilj, st?.opis, st?.izid, koncanPrikaz]);
   // vracanje fokusa, ko gumb izgine (Ustavi, Skrij, Dovoli): dok.tsx
 
   const osvezi = useCallback(() => void zankaZaslonaStanjeFn().then((n) => zivo.current && setSt(n)).catch(() => undefined), []);

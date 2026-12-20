@@ -63,7 +63,7 @@ describe("Domov: en glavni ukrep", () => {
     expect(red.every((i, n) => i >= 0 && (n === 0 || i > red[n - 1]!)), String(red)).toBe(true);
     // stevilo, ki se ni znano (koledar brez podatkov), je »…« z besedilom za bralnik, nikoli izmisljena 0
     expect(h).toMatch(new RegExp(`data-cip="dogodki"[^>]*>(?:(?!</button>).)*<strong><span aria-hidden="true">…</span><span class="sr-only">${sl2.domCipNeznano}</span></strong>`, "s"));
-    // cip »Čaka nate« brez strani ni gumb, cip tajnice vodi na klice
+    // cip »Čaka vas« brez strani ni gumb, cip tajnice vodi na klice
     expect(h).toContain('data-cip="tajnica"');
     expect(h).not.toMatch(/Vse sisteme|100 %|lokalno/i);
   });

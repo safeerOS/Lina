@@ -18,6 +18,8 @@ type Lastnosti = {
   napoved: boolean;
   /** Domov: stevilo »Potrebuje vnos« je v vrstici povzetka, dok ga ne kaze kot gumb (dok-stanje.ts dokNaStrani) */
   vnosDrugje?: boolean;
+  /** Domov: »Skrij« po koncu je v kartici »Lina dela«; drugje ga ob nadzoru na strani (Pogovor) kaze dok (dok-stanje.ts dokNaStrani) */
+  skrijDrugje?: boolean;
   /** Domov: mesto v kartici »Lina dela«; dok vanj izrise stanje in SVOJE gumbe (ena instanca nadzora, brez druge poizvedbe) */
   kartica?: HTMLElement | null;
   onMikrofon: () => void;
@@ -34,8 +36,8 @@ export function Dok({ onStanje, ...l }: Lastnosti & { onStanje?: (z: ZankaPozorn
   return <NadzorZanke napoved={l.napoved} zVnosom={false} onStanje={onStanje} dok={(d) => <DokIzris d={d} {...l} />} />;
 }
 
-function DokIzris({ d, glas, vnosov, nadzorDrugje, vnosDrugje, kartica, napoved, onMikrofon, onPozornost, onZaslon }: Lastnosti & { d: DelZanke | null }) {
-  const s = stanjeDoka({ zanka: d?.st ?? null, glas, vnosov, koncanViden: d?.koncanViden ?? false, nadzorDrugje, vnosDrugje });
+function DokIzris({ d, glas, vnosov, nadzorDrugje, vnosDrugje, skrijDrugje, kartica, napoved, onMikrofon, onPozornost, onZaslon }: Lastnosti & { d: DelZanke | null }) {
+  const s = stanjeDoka({ zanka: d?.st ?? null, glas, vnosov, koncanViden: d?.koncanViden ?? false, nadzorDrugje, vnosDrugje, skrijDrugje });
   const id = useId();
   const koren = useRef<HTMLDivElement>(null);
   const orodna = useRef<HTMLDivElement>(null);

@@ -556,6 +556,7 @@ export function Lina2Okvir(props: Props) {
               vnosov={aktivnaStran === "domov" ? vnosov : vnosovZunaj}
               nadzorDrugje={naStrani.nadzorDrugje}
               vnosDrugje={naStrani.vnosDrugje}
+              skrijDrugje={naStrani.skrijDrugje}
               kartica={aktivnaStran === "domov" ? mestoDela : null}
               napoved={naStrani.napoved}
               onStanje={setZanka}
