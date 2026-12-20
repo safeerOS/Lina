@@ -55,4 +55,16 @@ class CakanjeOdgovoraTest {
         assertFalse(c.caka)
         assertTrue(c.cakaloOd(obVprasanju))
     }
+
+    @Test
+    fun `izrek ob cakajocem vprasanju brez najdene naloge je odgovor, ne nova naloga`() {
+        val c = CakanjeOdgovora()
+        assertFalse(CakanjeOdgovora.odgovorBrezNaloge(c.posnetek(), c.caka)) // mirno: sme kot nova naloga
+        c.vprasanje()
+        val obVprasanju = c.posnetek()
+        assertTrue(CakanjeOdgovora.odgovorBrezNaloge(obVprasanju, c.caka))
+        c.ponastavi() // naloga se je vmes koncala: izrek ob vprasanju ostane odgovor
+        assertTrue(CakanjeOdgovora.odgovorBrezNaloge(obVprasanju, c.caka))
+        assertTrue(CakanjeOdgovora.odgovorBrezNaloge(0, true)) // caka zdaj
+    }
 }

@@ -451,6 +451,8 @@ class LinaPogovorPogled(
             sporocila += (false to b); prisilnoNaDno = true; osvezi() // lastnikov izrek ostane viden v pogovoru
             return
         }
+        // racunalnik caka odgovor, telefon pa naloge zanj ne najde: odgovor ni nova naloga, ostane v polju
+        if (si.safeer.lina.podpis.CakanjeOdgovora.odgovorBrezNaloge(cakanjeObIzreku, racunalnikCaka())) { vstaviGovor(b); opozori(a.getString(R.string.chat_send_cancelled)); return }
         posljiBesedilo(b, b, naRacunalnik = true)
     }
 
@@ -1009,6 +1011,8 @@ class LinaPogovorPogled(
             // potrjeno z gumbom med tekoco nalogo (npr. gol »da« iz polja): v ISTO nalogo kot tipkano, sicer kot prej
             if (cakalo && !nezaupano && glasRacunalniku() && (racunalnikDela || racunalnikCaka()) && nadaljujRacunalnik(vnos, true, posnetekCakanja()) { _ -> glavna.post { poZavrnitvi(vnos, nejasno = true) } }) {
                 sporocila += (false to vnos); prisilnoNaDno = true; osvezi()
+            } else if (cakalo && !nezaupano && glasRacunalniku() && si.safeer.lina.podpis.CakanjeOdgovora.odgovorBrezNaloge(posnetekCakanja(), racunalnikCaka())) {
+                vstaviGovor(vnos); opozori(a.getString(R.string.chat_send_cancelled)) // odgovor brez najdene naloge ni nova naloga
             } else if (cakalo && !nezaupano && glasRacunalniku()) posljiBesedilo(vnos, vnos, naRacunalnik = true)
             else posljiBesedilo(vnos, vnos, nezaupano = nezaupano)
             return
