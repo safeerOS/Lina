@@ -7,7 +7,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { lokalniNamesceni } from "./lokalni-mozgani.server.ts";
 import { samoMojeNaprave } from "./moje-naprave.server.ts";
-import { IME_ISKANJA_ORODIJ, zakrijZaModel } from "./orkestrator.ts";
+import { IME_ISKANJA_ORODIJ, zakrijZaModel } from "./zakrij-za-model.ts";
 import { razlogZasebno, zasebnoVOblakDovoljeno } from "./zasebno-varovala.server.ts";
 import { pregledOdhodnega, zakrijZaPosiljanje } from "./varovala-agentov.ts";
 import type { DefinicijaOrodja, KlicOrodja, MoznostiOrodij, RezultatOrodij, SporociloOrodja } from "./providers.ts";

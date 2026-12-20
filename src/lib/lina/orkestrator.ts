@@ -7,8 +7,10 @@ import { createHash } from "node:crypto";
 import { vidniZnaki } from "./claude-naloge.ts";
 import type { DefinicijaOrodja, KlicOrodja, SporociloOrodja } from "./providers.ts";
 import { zaznajVbrizg } from "./vbrizg.ts";
-import { zakrijZaPosiljanje } from "./varovala-agentov.ts";
 import { poskusVplivanja } from "./zaveza.ts";
+// pomozni funkciji sta v svoji datoteki, da ju svetovalec uvaza brez poti do orkestratorja (preizkus »4.4 pot tajnice«)
+import { IME_ISKANJA_ORODIJ, zakrijZaModel } from "./zakrij-za-model.ts";
+export { IME_ISKANJA_ORODIJ, zakrijZaModel };
 
 /** branje = brez spremembe; pisanje = sprememba na racunalniku (datoteka v dovoljeni mapi, koledar); peskovnik = ukaz v bwrap z mejo; zunanje = dejanje ali zahteva zunaj racunalnika (splet) ali drug agent. */
 export const RAZREDI_TVEGANJA = ["branje", "pisanje", "peskovnik", "zunanje"] as const;
@@ -123,18 +125,6 @@ export function zahtevaPotrditev(o: OrodjeOrkestratorja, okuzeno: boolean, imaPo
 }
 
 export const ROK_ORODJA_MS = 10 * 60_000;
-
-/**
- * Naloga 41: vhod modela v oblaku med nalogo (lastnika ni na poti) - skrivnosti v besedilih in izidih se zakrijejo (ne ustavijo).
- * Poti ostanejo (model jih potrebuje za naslednji klic); argumenti klicev so modelov lasten izhod.
- */
-export function zakrijZaModel(sporocila: ReadonlyArray<SporociloOrodja>): SporociloOrodja[] {
-  const z = (b: string) => zakrijZaPosiljanje(b).besedilo;
-  return sporocila.map((x) =>
-    x.vloga === "uporabnik" ? { ...x, besedilo: z(x.besedilo) }
-      : x.vloga === "asistent" ? (x.besedilo === undefined ? x : { ...x, besedilo: z(x.besedilo) })
-        : typeof x.rezultat === "string" ? { ...x, rezultat: z(x.rezultat) } : x);
-}
 
 /** Naloga 19: vnos za potrditev s kratkimi polji najprej (pot, prepisi pred dolgo vsebino), da jih predogled ne odreze. */
 export function vnosZaPotrditev(argumenti: Record<string, unknown>): Record<string, unknown> {
@@ -528,8 +518,6 @@ export function oznaciNepreverjeneIzide(odgovor: string, izpisi: readonly string
 
 // --- vitka orodja (ideja: aartiq/servicenow-mcp »lean mode«, ELv2, samo ideja; koda lastna) ------------------------------------
 
-/** Orodje, s katerim model poisce in nalozi definicije orodij zunaj jedra (vitki nacin). */
-export const IME_ISKANJA_ORODIJ = "poisci_orodja";
 
 /**
  * Jedro vitkega nacina: definicije, ki gredo modelu ob vsakem klicu (ostala orodja model nalozi s poisci_orodja). Izbira: vgrajeno
