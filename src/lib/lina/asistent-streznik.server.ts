@@ -28,7 +28,7 @@ import { pipeline } from "node:stream/promises";
 import { MAPA_SLIK, NAJVEC_BAJTOV_SLIKE, NAJVEC_BAJTOV_VIDEA, preberiKnjiznico } from "./slike-knjiznica.server.ts";
 import { NAJVEC_ZNAKOV, type Dogodek, type Izvajalec, type Naloga } from "./asistent.server.ts";
 import { zacniProgramerskoNalogo, zaznajDatotecnoNalogo, zaznajProgramerskoNalogo } from "./programerska-naloga.server.ts";
-import { jePotrditevIzdaje, jeZahtevaCevovodaIzdaje, jeZavrnitevIzdaje } from "./cevovod-izdaje.ts";
+import { jePotrditevIzdaje, jeZahtevaCevovodaIzdaje, jeZavrnitevIzdaje, vprasanjeZaPotrditevIzdaje } from "./cevovod-izdaje.ts";
 import { cakajociPredlogIzdaje, pocistiPredlogIzdaje, potrdiInIzvediIzdajo, pripraviPredlogIzdaje } from "./cevovod-izdaje.server.ts";
 import { activeBrain, pogovorBrain } from "./keys.server.ts";
 import { nacrtMozganov } from "./izbira-mozganov.server.ts";
@@ -549,6 +549,11 @@ export class AsistentStreznik {
    * izid = obljuba prve oddaje (druga oddaja istega id caka nanjo).
    */
   private readonly zacenja = new Map<string, { posiljatelj: string; ustavi: Dokaz | null; izid: Promise<void> }>();
+  /**
+   * Posiljatelj -> id predloga izdaje, katerega vprasanje je bilo ZADNJI izid, poslan temu posiljatelju. Goli »da« s telefona zazene
+   * cevovod izdaje samo ob ujemanju; vsaka druga naloga posiljatelja vpis pobrise. Kljuc je seznanjena naprava, zato je mapa majhna.
+   */
+  private readonly prikazanoVprasanjeIzdaje = new Map<string, string>();
   /** Naloga 25 N3b: posiljatelj + "\n" + id -> cas zapisa (vrstni red vstavljanja = od najstarejsega). */
   private readonly grob = new Map<string, number>();
   private zapisGroba: Promise<void> = Promise.resolve();
@@ -930,10 +935,19 @@ export class AsistentStreznik {
         const n: NalogaTelefona = { posiljatelj: posiljatelj as string, dogodki: [], koncano: false, cas: this.zdaj(), odprte: new Map(), cakajo: new Set() };
         this.naloge.set(id, n);
         if (jeZavrnitevIzdaje(besedilo)) {
+          this.prikazanoVprasanjeIzdaje.clear(); // predloga ni vec: vpisi vseh posiljateljev so zanj
           await pocistiPredlogIzdaje(this.m.root);
           this.dogodek(id, { vrsta: "izid", ok: true, besedilo: "Cevovod izdaje je preklican." });
           return;
         }
+        // »da« velja samo takoj za vprasanjem izdaje, poslanim TEMU posiljatelju (kot pogovor na racunalniku): sicer je bil
+        // namenjen cemu drugemu - cevovod se ne zazene, posiljatelj dobi vprasanje in ga potrdi z naslednjim »da«
+        if (this.prikazanoVprasanjeIzdaje.get(posiljatelj as string) !== predlogIzdaje.id) {
+          this.prikazanoVprasanjeIzdaje.set(posiljatelj as string, predlogIzdaje.id);
+          this.dogodek(id, { vrsta: "izid", ok: true, besedilo: vprasanjeZaPotrditevIzdaje(predlogIzdaje) });
+          return;
+        }
+        this.prikazanoVprasanjeIzdaje.clear(); // cevovod predlog porabi: vpisi zanj ne veljajo vec
         this.dogodek(id, { vrsta: "stanje", besedilo: "Potrditev s telefona sprejeta — zaganjam cevovod izdaje (CodeRabbit -> git push -> GitHub CI -> paket -> namestitev) ..." });
         void potrdiInIzvediIzdajo(this.m.root, {
           obKoraku: (s) => this.dogodek(id, { vrsta: "stanje", besedilo: s }),
@@ -946,11 +960,14 @@ export class AsistentStreznik {
           });
         return;
       }
+      // vsaka druga naloga tega posiljatelja: vprasanje izdaje ni vec njegov zadnji izid
+      this.prikazanoVprasanjeIzdaje.delete(posiljatelj as string);
       if (jeZahtevaCevovodaIzdaje(besedilo)) {
         if (rez.ustavi) throw obstaja();
         const n: NalogaTelefona = { posiljatelj: posiljatelj as string, dogodki: [], koncano: false, cas: this.zdaj(), odprte: new Map(), cakajo: new Set() };
         this.naloge.set(id, n);
-        const { vprasanje } = await pripraviPredlogIzdaje(this.m.root, besedilo);
+        const { predlog, vprasanje } = await pripraviPredlogIzdaje(this.m.root, besedilo);
+        if (predlog) this.prikazanoVprasanjeIzdaje.set(posiljatelj as string, predlog.id);
         this.dogodek(id, { vrsta: "izid", ok: true, besedilo: vprasanje });
         return;
       }
