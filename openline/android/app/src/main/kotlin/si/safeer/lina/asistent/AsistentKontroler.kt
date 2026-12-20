@@ -9,7 +9,6 @@ import si.safeer.lina.podpis.CakanjeSeje
 import si.safeer.lina.samostojna.IzidPredaje
 import si.safeer.lina.samostojna.PredajaNaloge
 import si.safeer.lina.podpis.DogodekLine
-import si.safeer.lina.podpis.IzidOddaje
 import si.safeer.lina.podpis.NalogaLine
 import si.safeer.lina.podpis.NapakaLine
 import si.safeer.lina.podpis.NapravaKljuc
@@ -814,7 +813,7 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
      * Odgovor v ISTO nalogo (POST /nadaljuj, podpis nizNadaljevanja): lastnik ali Lina sama ([samodejno]). Odobritev s tem ni
      * mogoca (racunalnik besedilno odobritev zavrne; odobritve ostanejo gumb). true, ce je bil odgovor sprejet v obdelavo.
      */
-    /** [obNeuspehu](dokoncno): false = izid ni znan (zahteva oddana, odgovor izgubljen) - klicatelj besedila ne sme poslati znova. */
+    /** [obNeuspehu](vPolje): true = besedilo nazaj v polje, ne v vrsto ([VirOdgovora.vPoljeObNeuspehu]). */
     fun nadaljuj(vnos: String, vir: String, obNeuspehu: ((Boolean) -> Unit)? = null): Boolean {
         // vir brez privzete vrednosti (pregled 20. 12. 2026): glas/tipkano = lastnikovo navodilo (podpis v2), samodejno in nejasno = podatek (v1)
         val samodejno = vir == si.safeer.lina.podpis.VirOdgovora.SAMODEJNO
@@ -843,7 +842,7 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
                         samodejni.porabljenih(id), si.safeer.lina.samostojna.SamodejniOdgovor.NAJVEC_NA_NALOGO, n.besedilo))
                     if (nalogaId == null && spremljana == id) { nalogaId = id; spremljana = null; izid = null }
                 } else if (obNeuspehu != null) {
-                    obNeuspehu(!IzidOddaje.jeNeznan(odg)) // klicatelj: dokoncna zavrnitev -> vrsta, neznan izid -> polje (brez dvojne dostave)
+                    obNeuspehu(si.safeer.lina.podpis.VirOdgovora.vPoljeObNeuspehu(vir, odg)) // neznan izid -> polje (brez dvojne dostave)
                 } else {
                     napaka = NapakaLine.sporocilo(odg) ?: SporociloNapake.NAPAKA
                 }

@@ -42,6 +42,12 @@ object VirOdgovora {
         else -> zaGlas(besedilo)
     }
 
+    /**
+     * Racunalnik odgovora ni sprejel: true = besedilo nazaj v polje (lastnik odloci), false = sme v vrsto kot nova naloga.
+     * Nejasen izrek in neznan izid (zahteva oddana, odgovor izgubljen - morda ze dostavljeno) nikoli ne postaneta nova naloga.
+     */
+    fun vPoljeObNeuspehu(vir: String, odgovor: OdgovorLine): Boolean = vir == NEJASNO || IzidOddaje.jeNeznan(odgovor)
+
     /** Lastnikovo navodilo; samo ta vira se podpiseta z v2 (podatek ostane v1, ki ga razume tudi starejsa Lina na racunalniku). */
     fun jeLastnikov(vir: String): Boolean = vir == GLAS || vir == TIPKANO
 }

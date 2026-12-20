@@ -750,7 +750,7 @@ class DialerActivity : Activity() {
                     val vir = si.safeer.lina.podpis.VirOdgovora.zaOdgovor(pritisnjeno, asistent.cakaOdgovor, besedilo)
                     val nejasno = vir == si.safeer.lina.podpis.VirOdgovora.NEJASNO
                     // nejasen izrek ali neznan izid nikoli kot nova naloga (tudi ce ga racunalnik takoj ne more sprejeti): v polje
-                    asistent.nadaljuj(besedilo, vir) { dokoncno -> neuspeh(nejasno || !dokoncno) } || (nejasno && !pritisnjeno).also { if (it) neuspeh(true) }
+                    asistent.nadaljuj(besedilo, vir) { vPolje -> neuspeh(vPolje) } || (nejasno && !pritisnjeno).also { if (it) neuspeh(true) }
                 }
             },
             shraniZaPozneje = { besedilo, obIzidu -> ::asistent.isInitialized && asistent.shraniZaPozneje(besedilo, obIzidu) })

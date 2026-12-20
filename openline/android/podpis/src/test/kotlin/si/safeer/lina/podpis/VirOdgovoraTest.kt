@@ -2,6 +2,8 @@ package si.safeer.lina.podpis
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.test.assertNull
 
 class VirOdgovoraTest {
@@ -26,6 +28,16 @@ class VirOdgovoraTest {
         assertEquals(VirOdgovora.TIPKANO, VirOdgovora.zaOdgovor(pritisnjeno = true, cakaVprasanje = true, besedilo = "da"))
         assertEquals(VirOdgovora.GLAS, VirOdgovora.zaOdgovor(pritisnjeno = false, cakaVprasanje = false, besedilo = "Dodaj še sneg."))
         assertEquals(VirOdgovora.NEJASNO, VirOdgovora.zaOdgovor(pritisnjeno = false, cakaVprasanje = false, besedilo = "mogoče sneg"))
+    }
+
+    @Test
+    fun `neznan izid ali nejasen izrek gre v polje, dokoncna zavrnitev glasu sme v vrsto`() {
+        val neznan = IzidOddaje.poNapaki(oddano = true, spreminja = true)
+        assertTrue(VirOdgovora.vPoljeObNeuspehu(VirOdgovora.GLAS, neznan)) // morda ze dostavljeno: brez druge naloge
+        assertTrue(VirOdgovora.vPoljeObNeuspehu(VirOdgovora.TIPKANO, neznan))
+        assertTrue(VirOdgovora.vPoljeObNeuspehu(VirOdgovora.NEJASNO, OdgovorLine.Napaka(409, "zaseden")))
+        assertFalse(VirOdgovora.vPoljeObNeuspehu(VirOdgovora.GLAS, OdgovorLine.Napaka(409, "zaseden")))
+        assertFalse(VirOdgovora.vPoljeObNeuspehu(VirOdgovora.GLAS, OdgovorLine.Nedosegljiva))
     }
 
     /** Pregled 20. 12. 2026: Android (ICU) ne pozna (?U); regex v objektu bi ob prvem klicu sesul aplikacijo. Preizkus JVM tega ne ujame. */
