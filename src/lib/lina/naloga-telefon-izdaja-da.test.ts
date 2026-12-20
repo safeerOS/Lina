@@ -40,11 +40,11 @@ function podpisi(d: Naprava, niz: (c: number, e: string) => string) {
 async function okolje() {
   const dir = await mkdtemp(path.join(tmpdir(), "lk-izd-da-"));
   await pripraviKanal([ANA, BOR].map(({ id, kljuc }) => ({ id, kljuc })), dir);
-  const zaceto: Naloga[] = [];
+  const zaceto: Naloga[] = []; const oddaje: Array<(d: Dogodek) => void> = [];
   const izvajalec: Izvajalec = {
     ime: "lazni",
     razpolozljiv: async () => true,
-    zacni: async (n: Naloga) => { zaceto.push(n); },
+    zacni: async (n: Naloga, oddaj: (d: Dogodek) => void) => { zaceto.push(n); oddaje.push(oddaj); },
     odobri: async () => {},
     ustavi: async () => {},
   };
@@ -84,7 +84,7 @@ async function okolje() {
     assert.ok(p);
     return p;
   };
-  return { dir, zaceto, poslji, predlog, pospravi: async () => { await s.ustavi(); await rm(dir, { recursive: true, force: true }); } };
+  return { dir, zaceto, oddaje, poslji, predlog, pospravi: async () => { await s.ustavi(); await rm(dir, { recursive: true, force: true }); } };
 }
 
 const besedila = (d: Dogodek[], vrsta: string) => d.filter((x) => x.vrsta === vrsta).map((x) => (x as { besedilo: string }).besedilo);
@@ -173,5 +173,19 @@ test("vprasanje, prikazano drugemu posiljatelju, tega posiljatelja ne pooblasti"
     await jeVprasanje(o, await o.poslji(BOR, "da"), p, "Bor: prvi da");
     await jeVprasanje(o, await o.poslji(ANA, "da"), p, "Ana: da po Borovem vprasanju");
     await jeCevovod(o, await o.poslji(BOR, "da"), "Bor: da takoj za svojim vprasanjem");
+  } finally { await o.pospravi(); }
+});
+
+test("izid starejse, se tekoce naloge istega posiljatelja razveljavi prikazano vprasanje: »da« za njim dobi vprasanje, ne cevovoda", async () => {
+  const o = await okolje();
+  try {
+    await o.poslji(ANA, "izpisi git status v repozitoriju", false); // T1 tece pri izvajalcu
+    assert.equal(o.zaceto.length, 1);
+    const p = await o.predlog();
+    await jeVprasanje(o, await o.poslji(ANA, "da"), p, "prvi da");
+    // T1 konca: zadnji izid, poslan Ani, je zdaj izid T1, ne vprasanje izdaje
+    o.oddaje[0]!({ vrsta: "izid", ok: true, besedilo: "git status: cisto" });
+    await jeVprasanje(o, await o.poslji(ANA, "da"), p, "da po vmesnem izidu");
+    await jeCevovod(o, await o.poslji(ANA, "da"), "da takoj za ponovljenim vprasanjem");
   } finally { await o.pospravi(); }
 });

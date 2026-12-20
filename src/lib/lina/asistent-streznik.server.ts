@@ -551,7 +551,7 @@ export class AsistentStreznik {
   private readonly zacenja = new Map<string, { posiljatelj: string; ustavi: Dokaz | null; izid: Promise<void> }>();
   /**
    * Posiljatelj -> id predloga izdaje, katerega vprasanje je bilo ZADNJI izid, poslan temu posiljatelju. Goli »da« s telefona zazene
-   * cevovod izdaje samo ob ujemanju; vsaka druga naloga posiljatelja vpis pobrise. Kljuc je seznanjena naprava, zato je mapa majhna.
+   * cevovod izdaje samo ob ujemanju; vsaka druga naloga posiljatelja in vsak izid, poslan posiljatelju, vpis pobrise. Kljuc je seznanjena naprava, zato je mapa majhna.
    */
   private readonly prikazanoVprasanjeIzdaje = new Map<string, string>();
   /** Naloga 25 N3b: posiljatelj + "\n" + id -> cas zapisa (vrstni red vstavljanja = od najstarejsega). */
@@ -943,8 +943,8 @@ export class AsistentStreznik {
         // »da« velja samo takoj za vprasanjem izdaje, poslanim TEMU posiljatelju (kot pogovor na racunalniku): sicer je bil
         // namenjen cemu drugemu - cevovod se ne zazene, posiljatelj dobi vprasanje in ga potrdi z naslednjim »da«
         if (this.prikazanoVprasanjeIzdaje.get(posiljatelj as string) !== predlogIzdaje.id) {
-          this.prikazanoVprasanjeIzdaje.set(posiljatelj as string, predlogIzdaje.id);
           this.dogodek(id, { vrsta: "izid", ok: true, besedilo: vprasanjeZaPotrditevIzdaje(predlogIzdaje) });
+          this.prikazanoVprasanjeIzdaje.set(posiljatelj as string, predlogIzdaje.id); // po izidu: vsak izid vpis pobrise (dodajDogodek)
           return;
         }
         this.prikazanoVprasanjeIzdaje.clear(); // cevovod predlog porabi: vpisi zanj ne veljajo vec
@@ -967,8 +967,8 @@ export class AsistentStreznik {
         const n: NalogaTelefona = { posiljatelj: posiljatelj as string, dogodki: [], koncano: false, cas: this.zdaj(), odprte: new Map(), cakajo: new Set() };
         this.naloge.set(id, n);
         const { predlog, vprasanje } = await pripraviPredlogIzdaje(this.m.root, besedilo);
-        if (predlog) this.prikazanoVprasanjeIzdaje.set(posiljatelj as string, predlog.id);
         this.dogodek(id, { vrsta: "izid", ok: true, besedilo: vprasanje });
+        if (predlog) this.prikazanoVprasanjeIzdaje.set(posiljatelj as string, predlog.id); // po izidu, glej dodajDogodek
         return;
       }
       // Samostojno delovanje Line s telefona:
@@ -1308,6 +1308,9 @@ export class AsistentStreznik {
     if (!n) return;
     // ustavljena samostojna naloga: poznejsi izid ne pride do telefona
     if (n.samostojna && n.ustavljena) return;
+    // izid katerekoli naloge (tudi starejse, se tekoce) je zdaj posiljateljev zadnji izid: prikazano vprasanje izdaje ne velja vec.
+    // Vprasanje izdaje se vpise sele PO svojem izidu, zato ga ta vrstica ne pobrise.
+    if (d.vrsta === "izid") this.prikazanoVprasanjeIzdaje.delete(n.posiljatelj);
     if (d.vrsta === "odobritev" && d.zgostitev) n.odprte.set(d.zahtevaId, d.zgostitev);
     // cas = zadnja dejavnost (prej samo cas nastanka: naloga, daljsa od 1 h, je ob koncu takoj izginila in telefon izida ni dobil)
     n.cas = this.zdaj();
