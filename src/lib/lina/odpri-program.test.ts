@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { izIzgovorjave, namestiInOdpri, najdiPoNamenu, najdiProgram, poisciNaFlathubu, odpriProgram, odpriProgramPoImenu as odpriProgramPoImenuT, preberiPrograme, zaznajOdpiranjePrograma } from "./odpri-program.server.ts";
+import { izIzgovorjave, namestiInOdpri, zagonNamestitve, najdiPoNamenu, najdiProgram, poisciNaFlathubu, odpriProgram, odpriProgramPoImenu as odpriProgramPoImenuT, preberiPrograme, zaznajOdpiranjePrograma } from "./odpri-program.server.ts";
 
 const P = [
   { id: "PhotoSuite", ime: "PhotoSuite" },
@@ -222,3 +222,12 @@ describe("ponudba s Flathuba po imenu (pregled 20. 12. 2026)", () => {
   });
 });
 
+
+it("zagon namestitve s signalom: prekinitev ustavi proces (pregled 20. 12. 2026)", async () => {
+  const ac = new AbortController();
+  const t = Date.now();
+  const p = zagonNamestitve(ac.signal)("/bin/sleep", ["5"]);
+  setTimeout(() => ac.abort(), 50);
+  await assert.rejects(p);
+  assert.ok(Date.now() - t < 2000, "proces je ustavljen, ne pocaka konca");
+});

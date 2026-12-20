@@ -370,6 +370,8 @@ type NalogaTelefona = {
   priklopNapaka?: boolean;
   /** CRR4-1: /ustavi je dobil 202 - naloga je za telefon ustavljena, /nadaljuj se zavrne (tudi ce je odlozena ustavitev opuscena). */
   ustavljena?: true;
+  /** Namestitev programa, ki tece za to nalogo: /ustavi jo prekine. */
+  namestitev?: AbortController;
   /** Stevilo vrstic v dnevniku na disku; undefined = naloga se ni sprejeta (ne zapisuje se). */
   vDnevniku?: number;
   zapis?: Promise<void>;
@@ -1100,6 +1102,7 @@ export class AsistentStreznik {
   private koncajUstavljeno(id: string, n: NalogaTelefona): void {
     // ponudba namestitve ustavljene naloge ne velja vec (pregled 20. 12.: pozna odobritev je sicer namestila)
     for (const [z, nm] of this.namestitve) if (nm.nalogaId === id) { this.namestitve.delete(z); n.odprte.delete(z); }
+    n.namestitev?.abort();
     if (!n.koncano && !n.ustavljena) this.dogodek(id, { vrsta: "izid", ok: false, besedilo: "Naloga je ustavljena." });
   }
 
@@ -1363,8 +1366,10 @@ export class AsistentStreznik {
   /** Namestitev programa po odobritvi (flatpak --user, brez gesla); telefon dobi izid. */
   private async namestiProgram(nalogaId: string, n: NalogaTelefona, nm: { id: string; ime: string }, dovoli: boolean): Promise<void> {
     if (!dovoli) return this.dogodek(nalogaId, { vrsta: "izid", ok: false, besedilo: `Programa ${nm.ime} nisem namestila.` });
-    // shortcut: /ustavi med namestitvijo ne prekine flatpaka, samo prepreci odpiranje; ce bo treba, AbortSignal v execFile
-    const izid = await (this.m.namestiProgram ?? namestiInOdpri)(nm.id, undefined, () => !n.ustavljena).catch(() => false as const);
+    // /ustavi (koncajUstavljeno) prekine flatpak prek signala; izid po ustavitvi se zavrze
+    n.namestitev = new AbortController();
+    const izid = await (this.m.namestiProgram ?? namestiInOdpri)(nm.id, undefined, () => !n.ustavljena, n.namestitev.signal).catch(() => false as const);
+    n.namestitev = undefined;
     const besedilo = izid === true ? `Namestila in odprla sem ${nm.ime}.` : izid === "namesceno" ? `Namestila sem ${nm.ime}, a se ni odprl.` : `Namestitev programa ${nm.ime} ni uspela.`;
     this.dogodek(nalogaId, { vrsta: "izid", ok: izid !== false, besedilo });
   }
@@ -1378,9 +1383,12 @@ export class AsistentStreznik {
     const zg = n?.odprte.get(zahtevaId);
     // odobri samo naprava, ki je dala nalogo, in samo zahtevo, ki je bila tej nalogi poslana; podpis vezan na prikazano
     if (!n || !zg || n.posiljatelj !== posiljatelj) throw zavrnjeno();
+    // ponudba namestitve se prepozna pred cakanjem na podpis: hkratna druga odobritev jo najde porabljeno in je zavrnjena
+    const jeNamestitev = this.namestitve.get(zahtevaId)?.nalogaId === nalogaId;
     const dokaz = await this.preveri(posiljatelj, t, (c, e) => nizOdobritve(zahtevaId, dovoli, posiljatelj as string, c, e, nalogaId, zg));
     const nm = this.namestitve.get(zahtevaId);
-    if (nm && nm.nalogaId === nalogaId) {
+    if (jeNamestitev) {
+      if (!nm) throw zavrnjeno();
       this.namestitve.delete(zahtevaId);
       n.odprte.delete(zahtevaId);
       if (n.ustavljena || n.koncano) throw zavrnjeno();
@@ -2234,7 +2242,7 @@ export class AsistentStreznik {
   /** Koncane naloge se pozabijo po 1 h, vse po 24 h. */
   private pocisti(): void {
     const t = this.zdaj();
-    for (const [id, n] of this.naloge) if ((n.koncano && t - n.cas > 3600_000) || t - n.cas > 24 * 3600_000) this.naloge.delete(id);
+    for (const [id, n] of this.naloge) if ((n.koncano && t - n.cas > 3600_000) || t - n.cas > 24 * 3600_000) { n.namestitev?.abort(); this.naloge.delete(id); }
     for (const [z, nm] of this.namestitve) if (!this.naloge.has(nm.nalogaId)) this.namestitve.delete(z);
     if (t - this.zadnjeCiscenjeDnevnikov > 3600_000) { this.zadnjeCiscenjeDnevnikov = t; void this.pocistiDnevnike(); }
   }

@@ -642,3 +642,40 @@ test("izid namestitve po odobritvi: namescen a ne odprt, neuspeh in napaka (preg
   }
 });
 
+
+test("/ustavi med namestitvijo prekine namestitev (signal), hkratna dvojna odobritev namesti enkrat in drugo zavrne (pregled 20. 12. 2026)", async () => {
+  const namescenih: string[] = [];
+  let signal: AbortSignal | undefined;
+  let zacela!: () => void;
+  const zacetek = new Promise<void>((r) => { zacela = r; });
+  const s = await streznik({
+    krog: [ANA],
+    odpriProgram: async () => ({ ok: false, besedilo: "Programa za risanje na računalniku ni.", namesti: { id: "org.kde.krita", ime: "Krita", opis: "" } }),
+    namestiProgram: (id, _z, _l, sig) => new Promise((res) => {
+      namescenih.push(id); signal = sig; zacela();
+      const ura = setTimeout(() => res(true), 3000);
+      sig?.addEventListener("abort", () => { clearTimeout(ura); res(false); });
+    }),
+  });
+  try {
+    const n = telefonNaloga(ANA, idNaloge(), "odpri program za risanje");
+    await s.z("POST", `${POT}/naloga`, n);
+    const d = (await s.z("GET", dogodkiUrl(ANA, n.id, "&od=0"))).telo as { dogodki: Array<Dogodek & { st: number }> };
+    const o = d.dogodki.find((x) => x.vrsta === "odobritev") as Extract<Dogodek, { vrsta: "odobritev" }>;
+    const zg = zgostitevPrikaza(o.orodje, o.predogled, o.opis);
+    const odob = () => ({ nalogaId: n.id, zahtevaId: o.zahtevaId, dovoli: true, posiljatelj: ANA.id, ...podpisi(ANA, (c, e) => nizOdobritve(o.zahtevaId, true, ANA.id, c, e, n.id, zg)) });
+    const st = (await Promise.all([s.z("POST", `${POT}/odobritev`, odob()), s.z("POST", `${POT}/odobritev`, odob())])).map((r) => r.status).sort();
+    assert.deepEqual(st, [202, 403], "druga hkratna odobritev iste ponudbe je zavrnjena");
+    await zacetek;
+    assert.equal(signal?.aborted, false);
+    assert.equal((await s.z("POST", `${POT}/ustavi`, { id: n.id, posiljatelj: ANA.id, ...podpisi(ANA, (c, e) => nizUstavitve(n.id, ANA.id, c, e)) })).status, 202);
+    assert.equal(signal?.aborted, true, "/ustavi prekine namestitev");
+    assert.deepEqual(namescenih, ["org.kde.krita"], "namesceno enkrat");
+    // pozni izid prekinjene namestitve se zavrze: telefon ima en sam konec, »ustavljena«
+    await new Promise((r) => setTimeout(r, 50));
+    const k = (await s.z("GET", dogodkiUrl(ANA, n.id, "&od=0"))).telo as { dogodki: Array<{ vrsta: string; besedilo?: string }> };
+    assert.deepEqual(k.dogodki.filter((x) => x.vrsta === "izid").map((x) => x.besedilo), ["Naloga je ustavljena."]);
+  } finally {
+    await s.pospravi();
+  }
+});

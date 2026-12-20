@@ -177,16 +177,19 @@ export async function poisciNaFlathubu(izraz: string, ukaz: Ukaz = privzetUkaz):
 }
 
 /** Namesti z Flathuba samo za uporabnika (--user: brez gesla in brez sudo), nato odpre (ce [lahko]). true / "namesceno" (ni odprt) / false. */
-export async function namestiInOdpri(id: string, zagon: Zagon = (p, a) =>
-  new Promise((res, rej) => execFile(p, a, { timeout: 20 * 60_000, maxBuffer: 16 * 1024 * 1024 }, (e) => (e ? rej(e) : res()))),
-  lahko: () => boolean = () => true): Promise<boolean | "namesceno"> {
+/** flatpak install z mejo casa; signal (/ustavi naloge) proces ustavi. */
+export const zagonNamestitve = (signal?: AbortSignal): Zagon => (p, a) =>
+  new Promise((res, rej) => execFile(p, a, { timeout: 20 * 60_000, maxBuffer: 16 * 1024 * 1024, signal }, (e) => (e ? rej(e) : res())));
+
+export async function namestiInOdpri(id: string, zagon?: Zagon, lahko: () => boolean = () => true, signal?: AbortSignal): Promise<boolean | "namesceno"> {
+  zagon ??= zagonNamestitve(signal);
   if (!ID_FLATPAK.test(id)) return false;
   try {
     await zagon("/usr/bin/flatpak", ["install", "--user", "--noninteractive", "-y", "flathub", id]);
   } catch {
     return false;
   }
-  return lahko() && (await odpriProgram(id, zagon)) ? true : "namesceno";
+  return lahko() && !signal?.aborted && (await odpriProgram(id, zagon)) ? true : "namesceno";
 }
 const privzetZagon: Zagon = (program, args) =>
   new Promise((res, rej) => execFile(program, args, { timeout: 15_000 }, (e) => (e ? rej(e) : res())));
