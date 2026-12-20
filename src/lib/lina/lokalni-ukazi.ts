@@ -2,6 +2,7 @@
  * Lokalni ukazi lastnika (brez modela): celoten stavek se ujema z vgrajenim ukazom ali pa ni ukaz (null -> gre modelu).
  * Vir zamisli in angleskih fraz: OpenSky (github.com/saadkamal/opensky, MIT, Copyright (c) 2026 Saad Kamal and Opensky contributors,
  * app/commands.js in app/shortcuts.js @555e0118, prebrano 17. 12. 2026). Slovenske fraze, tipke za xdotool in omejitve so nase.
+ * »Še enkrat« za zadnji ponovljivi ukaz in »klikni <ime>«: zamisli iz OpenSky (github.com/Abhishek764/opensky @aebc0f7d72, MIT); koda je nasa.
  * Vpis (»vpiši ...«) in oznaka sta dobesedna: besedilo za predpono se nikoli ne razbira kot ukaz.
  */
 export type LokalniUkaz =
@@ -19,6 +20,8 @@ export type LokalniUkaz =
   | { vrsta: "stevilke" }
   /** »klikni N« po seznamu stevilk: vedno z lastnikovim »da«. */
   | { vrsta: "klikni_st"; st: number }
+  /** »klikni gumb Shrani«: streznik klikne samo, ce je v oknu natanko en omogocen element s tem imenom, in vedno po lastnikovem »da«. */
+  | { vrsta: "klikni_ime"; ime: string }
   /** OpenSky »point to« in »kje je gumb X«: kazalec in okvir okoli elementa (brez klika). */
   | { vrsta: "pokazi"; ime: string }
   /** OpenSky »hide numbers«: skrije oznake na zaslonu in porabi seznam. */
@@ -199,6 +202,9 @@ export function razberiLokalniUkaz(vnos: string): LokalniUkaz | null {
     const n = /^\d/.test(st[1]!) ? Number(st[1]) : STEVILA[st[1]!]!;
     return n >= 1 && n <= 200 ? { vrsta: "klikni_st", st: n } : null;
   }
+  // samo z besedo vloge (»klikni shrani« ostane modelu, kot »kje je«); stevilo brez vloge je ze obdelano zgoraj
+  const poImenu = /^(?:klikni|click)(?: (?:na|on))? (?:the )?((?:gumb|povezav[ao]|polje|zavihek|button|link|field|menu|tab) .{1,70}|(?!the ).{1,70} (?:gumb|button|link|field))$/.exec(t);
+  if (poImenu) return { vrsta: "klikni_ime", ime: poImenu[1]!.trim() };
   const pokazi = /^(?:pokazi na|point to|point at) (?:the )?(.{1,80})$/.exec(t);
   if (pokazi) return { vrsta: "pokazi", ime: pokazi[1]!.trim() };
   // 0.2.51 »kje je gumb X« / »where is the X button«: samo z besedo vloge (»kje je Ljubljana« je vprasanje za model);
@@ -231,9 +237,16 @@ export function razberiLokalniUkaz(vnos: string): LokalniUkaz | null {
   return null;
 }
 
-/** Stanje za »še malo« (OpenSky »a little more«): samo 15 s po uspesnem lokalnem drsenju; vsak drug vnos ga pozabi. Golo »še« ni ukaz (v klepetu pomeni kaj drugega). */
+/** Ponovljivi ukazi za »še enkrat«: drsenje ter povecava in zavihek naprej/nazaj; nikoli vpis, klik ali tipke, ki kaj zaprejo ali odprejo. */
+const PONOVLJIVE_TIPKE = /^ctrl\+(?:plus|minus|Tab|shift\+Tab)$/;
+type Ponovljiv = Extract<LokalniUkaz, { vrsta: "drsi" | "tipke" }>;
+
+/**
+ * Stanje za »še malo« (OpenSky »a little more«, samo drsenje) in »še enkrat« / »again« (zadnji ponovljivi ukaz): samo 15 s po uspesni
+ * izvedbi; vsak drug vnos ga pozabi. Golo »še« ni ukaz (v klepetu pomeni kaj drugega).
+ */
 export class LokalniUkazi {
-  private prejsnje: { cas: number; smer: number } | null = null;
+  private prejsnje: { cas: number; ukaz: Ponovljiv } | null = null;
   private readonly zdaj: () => number;
   constructor(zdaj: () => number = () => performance.now()) {
     this.zdaj = zdaj;
@@ -241,13 +254,21 @@ export class LokalniUkazi {
   razberi(vnos: string): LokalniUkaz | null {
     const p = this.prejsnje;
     this.prejsnje = null;
-    if (p && this.zdaj() - p.cas < 15_000 && /^(?:se malo|a little more|a bit more|scroll a little more)$/.test(govorjeno(vnos))) {
-      return { vrsta: "drsi", dy: p.smer * 200 };
+    if (p && this.zdaj() - p.cas < 15_000) {
+      const t = govorjeno(vnos);
+      if (p.ukaz.vrsta === "drsi" && /^(?:se malo|a little more|a bit more|scroll a little more)$/.test(t)) return { vrsta: "drsi", dy: Math.sign(p.ukaz.dy) * 200 };
+      if (/^(?:se enkrat|again|once more)$/.test(t)) return { ...p.ukaz };
     }
     return razberiLokalniUkaz(vnos);
   }
+  /** Pred vsako izvedbo: tudi ukaz, ki ni prisel skozi razberi (»da« za klik, postopek, odjemalec MCP), prejsnjega pozabi. */
+  pozabi(): void {
+    this.prejsnje = null;
+  }
+  /** Po uspesni izvedbi; neponovljiv ukaz (vpis, klik, druge tipke) prejsnjega pozabi, tudi ce ni prisel skozi razberi. */
   izvedeno(u: LokalniUkaz): void {
-    if (u.vrsta === "drsi" && u.dy) this.prejsnje = { cas: this.zdaj(), smer: Math.sign(u.dy) };
+    const ponovljiv = (u.vrsta === "drsi" && u.dy !== 0) || (u.vrsta === "tipke" && PONOVLJIVE_TIPKE.test(u.tipke));
+    this.prejsnje = ponovljiv ? { cas: this.zdaj(), ukaz: u as Ponovljiv } : null;
   }
 }
 

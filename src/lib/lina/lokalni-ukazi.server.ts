@@ -7,6 +7,7 @@
  * Klicatelj: asistent-pogovor.server.ts (samo lastnikovo besedilo po requireOwner, brez priponk) in ukazna vrstica (scripts/lina-ukaz.mts).
  * Oznake na zaslonu (stevilke, »oznaka:«): majhna okna override-redirect iz pomocnika lina-atspi.py (ukaz »oznake«, GTK, razred okna
  * »Lina«, vhod gre skozi) - izbira: pogovor slik ne prikazuje, okno X11 pa je brez novega paketa in ga zavrne prepovedanoOkno.
+ * »klikni <ime>« (en sam omogocen element, vedno z »da«): zamisel iz OpenSky (github.com/Abhishek764/opensky @aebc0f7d72, MIT); koda je nasa.
  */
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -122,9 +123,14 @@ function odgovorNaMcp(root: string, besedilo: string, zadnjiLinin: string, c: Ca
  * F3: sme ukaz mimo modela? Takojsnji (varni) ukazi samo, ce stikalo »takojsnjiUkazi« ni izklopljeno; izklopljeno = gre modelu.
  * Ostali lokalni ukazi (vpis, postopek z vrednostjo ...) ostanejo lokalni: njihovo besedilo je lahko geslo in ne sme modelu.
  */
-export async function brezModela(dir: string | undefined, u: UkazStreznika): Promise<boolean> {
+export async function brezModela(dir: string | undefined, u: UkazStreznika, odv: OdvisnostiLokalnih = {}): Promise<boolean> {
   // potrjeno dejanje MCP ostane lokalno, sicer bi lastnikova potrditev ob izklopljenem stikalu sla modelu
   if (opazovani.has(u)) return true;
+  // »klikni <ime>«: lokalno samo ob natanko enem zadetku (nic ali vec = modelu); zaprta vrata pove lokalna pot, okna se prej ne bere
+  if (u.vrsta === "klikni_ime") {
+    const k = kontekstUpravljanja(dir, odv);
+    return !!(await vrata(k, u)) || typeof (await elementZImenom(k, u.ime, odv)) !== "string";
+  }
   // samo navigacija (drsenje, varne tipke); stevilke ostanejo lokalne, sicer bi »pokaži številke« sel modelu, »klikni N« pa ne
   const takojsnji = u.vrsta === "drsi" || u.vrsta === "odpri_url" || (u.vrsta === "tipke" && varenZaGlas(u));
   return !takojsnji || (await takojsnjiUkaziVklopljeni(dir));
@@ -165,7 +171,7 @@ const privzetZagon = (program: string, args: string[], env: NodeJS.ProcessEnv) =
   });
 
 const OPIS: Record<UkazStreznika["vrsta"], string> = {
-  stevilke: "številke elementov", klikni_st: "klik po številki", pokazi: "kazalec na element", potrdi_klik: "potrjen klik",
+  stevilke: "številke elementov", klikni_st: "klik po številki", klikni_ime: "klik po imenu", pokazi: "kazalec na element", potrdi_klik: "potrjen klik",
   drsi: "drsenje", tipke: "tipke", klik: "klik", vpisi: "vpis", oznaka: "oznaka na zaslonu", odpri: "odpiranje", posnetek: "posnetek zaslona v odložišče", snemaj: "snemanje zaslona",
   skrij_stevilke: "skrij številke", postopek: "postopek", potrdi_snemanje: "potrjeno snemanje zaslona", pricakuj: "čakanje na element", odpri_url: "odpiranje strani v brskalniku", sporocilo_mcp: "odgovor zunanjemu pomočniku",
 };
@@ -256,6 +262,7 @@ async function zadrzekMcp(dir: string | undefined, okno: Okno | null, odv: Odvis
 
 async function izvediUkaz(dir: string | undefined, u: UkazStreznika, odv: OdvisnostiLokalnih): Promise<IzidLokalnega> {
   const k = kontekstUpravljanja(dir, odv);
+  stanje(k.root).pozabi(); // »še enkrat« velja samo za ukaz, ki se je izvedel zadnji
   if (u.vrsta === "sporocilo_mcp") return { ok: true, rezultat: u.besedilo, izVirov: true }; // opomnik ponovi besedilo odjemalca
   // urejanje postopkov je datoteka v Linini mapi (ne dejanje na zaslonu); zagon gre skozi vrata pri vsakem koraku
   if (u.vrsta === "postopek") return postopek(dir, u, odv);
@@ -265,19 +272,12 @@ async function izvediUkaz(dir: string | undefined, u: UkazStreznika, odv: Odvisn
     await skrijOznake(k, odv);
     return { ok: true, rezultat: "Številke sem skrila." };
   }
-  const r = k.okoljeRazlog();
-  if (r) return { ok: false, napaka: r };
-  // tudi »odpri«: v nacinu »Ozadje« brez Lininega zaslona bi se program odprl na lastnikovem zaslonu
-  const off = await k.stikali(true);
-  if (off) return izVrat(off);
-  // vpisano besedilo (lahko geslo) ne gre v opis dry-run: ta pride v odgovor, zgodovino in spomin
-  const namen = JSON.stringify(u.vrsta === "vpisi" ? { vrsta: u.vrsta, znakov: u.besedilo.length } : u);
-  const suho = await k.suhoZagon(`lokalni ukaz (${OPIS[u.vrsta]})`, { namen }, true, true);
-  if (suho) return izVrat(suho);
-  if (await k.zaslonZaklenjen()) return { ok: false, napaka: k.ZAKLENJEN };
+  const zaprto = await vrata(k, u);
+  if (zaprto) return zaprto;
   if (u.vrsta === "odpri") return odpri(k, u.kaj, odv);
   if (u.vrsta === "odpri_url") return odpriUrl(k, u.url, odv, opazovani.has(u));
   if (u.vrsta === "klikni_st") return kliknemN(k.root, u.st);
+  if (u.vrsta === "klikni_ime") return kliknemIme(k, u.ime, odv);
   // izpis in napake teh ukazov nosijo besedilo tujega okna (imena, naslov): v zgodovini so podatek
   if (u.vrsta === "stevilke" || u.vrsta === "pokazi" || u.vrsta === "potrdi_klik") return { ...(await vDrevesu(k, u, odv)), izVirov: true };
   if (u.vrsta === "pricakuj") return vDrevesu(k, u, odv);
@@ -289,6 +289,20 @@ async function izvediUkaz(dir: string | undefined, u: UkazStreznika, odv: Odvisn
   const izid = await zaporednoMiska(() => vOknu(k, u));
   if (izid.ok) stanje(k.root).izvedeno(u);
   return izid;
+}
+
+/** Vrata pred vsakim dejanjem na zaslonu (okolje, stikali, dry-run, zaklep); null = naprej. */
+async function vrata(k: Kontekst, u: UkazStreznika): Promise<IzidLokalnega | null> {
+  const r = k.okoljeRazlog();
+  if (r) return { ok: false, napaka: r };
+  // tudi »odpri«: v nacinu »Ozadje« brez Lininega zaslona bi se program odprl na lastnikovem zaslonu
+  const off = await k.stikali(true);
+  if (off) return izVrat(off);
+  // vpisano besedilo (lahko geslo) ne gre v opis dry-run: ta pride v odgovor, zgodovino in spomin
+  const namen = JSON.stringify(u.vrsta === "vpisi" ? { vrsta: u.vrsta, znakov: u.besedilo.length } : u);
+  const suho = await k.suhoZagon(`lokalni ukaz (${OPIS[u.vrsta]})`, { namen }, true, true);
+  if (suho) return izVrat(suho);
+  return (await k.zaslonZaklenjen()) ? { ok: false, napaka: k.ZAKLENJEN } : null;
 }
 
 /** Okno pod kazalcem (xdotool getmouselocation); null = ni ga mogoce ugotoviti. */
@@ -417,7 +431,7 @@ async function vezi(k: Kontekst, odv: OdvisnostiLokalnih): Promise<VezavaOkna | 
   return v;
 }
 
-async function elementiOkna(k: Kontekst, v: VezavaOkna): Promise<Array<Element & { klik: boolean }> | string> {
+async function elementiOkna(k: Kontekst, v: VezavaOkna): Promise<Array<Element & { klik: boolean; omogocen: boolean }> | string> {
   const h = await k.pomocnik("drevo", { ...k.argVezave(v), najvec: 300, rokMs: k.rokIskanja() });
   if (h.ok !== true || !Array.isArray(h.vozlisca)) return k.razlogPomocnika(h);
   return (h.vozlisca as Record<string, unknown>[])
@@ -428,6 +442,7 @@ async function elementiOkna(k: Kontekst, v: VezavaOkna): Promise<Array<Element &
       ime: String(e.ime ?? ""),
       obseg: Array.isArray(e.obseg) && e.obseg.length === 4 ? e.obseg.map(Number) : null,
       klik: Array.isArray(e.dejanja) && e.dejanja.some((d) => KLIK.includes(String(d))),
+      omogocen: !(Array.isArray(e.stanje) && e.stanje.includes("onemogoceno")),
     }));
 }
 
@@ -526,6 +541,31 @@ function kliknemN(root: string, st: number): IzidLokalnega {
   if ("napaka" in e) return napaka(e.napaka);
   const vprasanje = `Kliknem ${st}: ${e.opis}? Odgovorite »da« (velja 1 minuto).`;
   cakajociKlik.set(root, { cas: Date.now(), ukaz: { vrsta: "potrdi_klik", el: e.el, okno: e.okno }, vprasanje });
+  return { ok: true, izVirov: true, rezultat: vprasanje };
+}
+
+/** Edini omogoceni element s klikom, katerega ime je ENAKO iskanemu (brez besed vlog); sicer razlog (nic, vec, okna ni mogoce vezati). */
+async function elementZImenom(k: Kontekst, ime: string, odv: OdvisnostiLokalnih): Promise<{ el: Element; okno: Okno } | string> {
+  const isci = norm(ime).replace(BESEDE_VLOG, "").trim();
+  const v = isci ? await vezi(k, odv) : "Povejte ime elementa.";
+  if (typeof v === "string") return v;
+  const el = await elementiOkna(k, v);
+  if (typeof el === "string") return el;
+  const zadetki = el.filter((e) => e.klik && e.omogocen && norm(e.ime) === isci);
+  if (zadetki.length !== 1) return zadetki.length ? `V oknu pod Lino je več elementov »${kratko(ime, 80)}«: recite »pokaži številke« in »klikni N«.` : `Elementa »${kratko(ime, 80)}«, na katerega bi lahko kliknila, v oknu pod Lino ni.`;
+  const { id, vloga, ime: imeEl, obseg } = zadetki[0]!;
+  return { el: { id, vloga, ime: imeEl, obseg }, okno: { xid: v.xid, pid: v.pid, zagon: v.zagon } };
+}
+
+/** »klikni <ime>«: kot »klikni N« samo vprasanje; klik (ista pot potrdi_klik) sele po lastnikovem »da«, tudi za nedolzna imena. */
+async function kliknemIme(k: Kontekst, ime: string, odv: OdvisnostiLokalnih): Promise<IzidLokalnega> {
+  const e = await elementZImenom(k, ime, odv);
+  // nova vezava razveljavi star seznam stevilk (kot »pokaži na«)
+  stevilke.delete(k.root);
+  await skrijOznake(k, odv);
+  if (typeof e === "string") return { ok: false, napaka: e, izVirov: true };
+  const vprasanje = `Kliknem [${kratko(e.el.vloga, 30)}] »${kratko(e.el.ime, 80)}«? Odgovorite »da« (velja 1 minuto).`;
+  cakajociKlik.set(k.root, { cas: Date.now(), ukaz: { vrsta: "potrdi_klik", el: e.el, okno: e.okno }, vprasanje });
   return { ok: true, izVirov: true, rezultat: vprasanje };
 }
 
@@ -719,7 +759,7 @@ function prevediKorak(s: unknown): Korak | string {
   const u = razberiLokalniUkaz(t);
   if (!u) return "ni lokalni ukaz";
   if (u.vrsta === "vpisi") return "vpis v postopku je samo »vpiši: {{polje}}« (besedilo se ne shrani)";
-  if (u.vrsta === "klikni_st" || u.vrsta === "snemaj") return "ta ukaz potrebuje vaš »da«, zato ga ni v postopku";
+  if (u.vrsta === "klikni_st" || u.vrsta === "klikni_ime" || u.vrsta === "snemaj") return "ta ukaz potrebuje vaš »da«, zato ga ni v postopku";
   if (u.vrsta === "postopek") return "postopek ne more zagnati postopka";
   return u;
 }

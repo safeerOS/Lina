@@ -11,6 +11,7 @@
  * - na polovici meje (korakov ali casa) zanka vprasa; nadaljuje samo izrecni »Nadaljuj«;
  * - CAPTCHA ali prijava: »Cakam nate«, dokler lastnik ne rece »Naredil sem, nadaljuj«.
  * Komentarji brez sumnikov.
+ * Okvir cilja med cakanjem na potrditev, potek zadnjih korakov in cas koraka: zamisli iz OpenSky (github.com/Abhishek764/opensky @aebc0f7d72, MIT); koda je nasa.
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -55,7 +56,8 @@ export type OdvisnostiZanke = {
   /** Kazalec na Lininem zaslonu (xdotool); brez njega samo zakasnitev. */
   kazalec?: { premakni: (x: number, y: number) => Promise<boolean>; polozaj: () => Promise<{ x: number; y: number } | null> };
   /** Okvir okoli cilja na Lininem zaslonu za ms (scripts/lina-okvir.py); razresi se, ko je okvir viden (najvec OKVIR_CAKAJ_MS); ne vrze. */
-  oznaci?: (obseg: [number, number, number, number], ms: number) => Promise<void>;
+  /** signal: prekinitev okvir umakne pred iztekom ms (okvir med cakanjem na potrditev). */
+  oznaci?: (obseg: [number, number, number, number], ms: number, signal?: AbortSignal) => Promise<void>;
   /** dovoljeno: null = sme, besedilo = razlog za konec (stikalo, »Ustavi vse«, ni Lininega zaslona). */
   nastavitve: () => Promise<{ dovoljeno: string | null; nacin: NacinUpravljanja; hitrost: HitrostKazalca; programi: ProgramiZanke }>;
   premor?: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -68,7 +70,13 @@ export type FazaZanke = "miruje" | "dela" | "caka_potrditev" | "caka_tebe" | "po
 /** Stanje za vrstico (lokalno): brez cilja, brez vnesenega besedila (samo stevilo znakov), brez gesel. */
 /** zeton: generacija in stevilka vprasanja; odgovor velja samo za vprasanje s tem zetonom. */
 /** cilj in zadnje: za trak »Lina dela« (zadnje = zadnji izvedeni korak iz izvajalnika, ne besedilo modela). */
-export type StanjeZanke = { faza: FazaZanke; korak: number; najvec: number; opis: string; izid: string; odprto: string[]; zeton: string; cilj: string; zadnje: string };
+/** potek: zadnjih 5 vrstic dnevnika (zaporedne enake enkrat). trajanje: ms zadnjega koraka po uri zanke (model, cakanje lastnika, odv.izvedi). */
+export type TrajanjeKoraka = { korak: number; model: number; lastnik: number; izvedba: number };
+export type StanjeZanke = { faza: FazaZanke; korak: number; najvec: number; opis: string; izid: string; odprto: string[]; zeton: string; cilj: string; zadnje: string; potek: string[]; trajanje: TrajanjeKoraka };
+const BREZ_TRAJANJA: TrajanjeKoraka = { korak: 0, model: 0, lastnik: 0, izvedba: 0 };
+/** Okvir cilja med cakanjem na potrditev: skripta lina-okvir.py sprejme najvec 5000 ms, zato se obnovi; skupaj najvec 20 s, ob odgovoru se umakne prej. */
+const OKVIR_KOS_MS = 5000;
+const OKVIR_KOSOV = 4;
 export type OdgovorZanki = "dovoli" | "zavrni" | "nadaljuj" | "naredil_sem";
 type Prebujenje = OdgovorZanki | "ustavljeno" | "nov_cilj";
 
@@ -203,6 +211,7 @@ export class ZankaZaslona {
   private odprto: string[] = [];
   /** potek tega dela (isti seznam kot v teci); bere ga samo vprasanje ob strani */
   private potek: readonly string[] = [];
+  private trajanje: TrajanjeKoraka = BREZ_TRAJANJA;
   private nadzor: AbortController | null = null;
   private cakanje: { vrste: readonly OdgovorZanki[]; razresi: (p: Prebujenje) => void } | null = null;
   /** Zadnji polozaj kazalca, ki ga je postavila Lina; drugacen = lastnik je premaknil misko. */
@@ -222,7 +231,7 @@ export class ZankaZaslona {
   }
 
   stanje(): StanjeZanke {
-    return { faza: this.faza, korak: this.korak, najvec: this.najvec, opis: this.opis, izid: this.izid, odprto: [...this.odprto], zeton: this.cakanje ? this.zeton : "", cilj: kratko(this.cilj, 120), zadnje: this.zadnje };
+    return { faza: this.faza, korak: this.korak, najvec: this.najvec, opis: this.opis, izid: this.izid, odprto: [...this.odprto], zeton: this.cakanje ? this.zeton : "", cilj: kratko(this.cilj, 120), zadnje: this.zadnje, potek: this.potek.filter((v, i) => v !== this.potek[i - 1]).slice(-5).map((v) => kratko(v, 120)), trajanje: { ...this.trajanje } };
   }
 
   private tece(): boolean {
@@ -245,6 +254,7 @@ export class ZankaZaslona {
     this.opis = "";
     this.izid = "";
     this.zadnje = "";
+    this.trajanje = BREZ_TRAJANJA;
     this.odprto = [];
     this.kazalecLine = null;
     this.faza = "dela";
@@ -403,7 +413,9 @@ export class ZankaZaslona {
       const gen = this.generacija;
       this.opis = "Izbiram naslednji korak.";
       let razlog = "";
+      const zacetekModela = zdaj();
       const odgovor = await this.odv.model(NAVODILO, this.sporocilo(d, n.programi, dnevnik, zadnjiIzid), signal).catch((e) => ((razlog = e instanceof RazlogZanke ? e.message : ""), null));
+      const msModela = zdaj() - zacetekModela;
       if (ustavljen()) return;
       if (razlog) return this.koncaj("ustavljeno", razlog);
       if (gen !== this.generacija) continue; // nov cilj: odgovor za stari cilj se zavrze
@@ -423,6 +435,7 @@ export class ZankaZaslona {
       }
       konecGen = -1;
       this.korak++;
+      this.trajanje = { korak: this.korak, model: msModela, lastnik: 0, izvedba: 0 };
       const o = oceniKorak(k, d, vodenjeOkna.has(d.kljuc) ? "vodenje" : n.nacin);
       const opis = opisKoraka(k, d);
       if (o.vrsta === "zavrni") {
@@ -447,10 +460,27 @@ export class ZankaZaslona {
         continue;
       }
       if (o.vrsta === "potrdi") {
+        // lastnik ze med vprasanjem vidi, kateri element potrjuje; brez await (med odgovorom modela in cakaj ni prekinitve), umaknjen ob odgovoru
+        const okvir = new AbortController();
+        const cilj = izv.vrsta === "odpri" ? null : izv.element.obseg;
+        if (cilj && this.odv.oznaci) {
+          void (async () => {
+            for (let i = 0; i < OKVIR_KOSOV && !okvir.signal.aborted; i++) {
+              await this.odv.oznaci?.(cilj, OKVIR_KOS_MS, okvir.signal);
+              if (i < OKVIR_KOSOV - 1) await premor(OKVIR_KOS_MS - OKVIR_CAKAJ_MS, okvir.signal); // novi okvir pride, preden stari ugasne
+            }
+          })().catch(() => undefined);
+        }
+        const zacetekCakanja = zdaj();
         const p = await this.cakaj("caka_potrditev", `Čaka potrditev: ${opis} (${o.razlog}).`, ["dovoli", "zavrni"]);
+        okvir.abort();
+        this.trajanje = { ...this.trajanje, lastnik: zdaj() - zacetekCakanja };
         if (p === "ustavljeno") return;
         if (p === "nov_cilj") continue;
-        if (p === "zavrni") return this.koncaj("ustavljeno", `Zavrnil si korak: ${opis}.`);
+        if (p === "zavrni") {
+          dnevnik.push(`${opis} (zavrnjeno)`);
+          return this.koncaj("ustavljeno", `Zavrnil si korak: ${opis}.`);
+        }
         // potrditev velja samo za ISTI element v istem oknu: okno se je medtem lahko spremenilo
         if (izv.vrsta !== "odpri") {
           const po = await this.odv.beriDrevo(signal);
@@ -486,7 +516,9 @@ export class ZankaZaslona {
       // tik pred dejanjem: ustavitev ali nov cilj med preverbo kazalca
       if (ustavljen()) return;
       if (gen !== this.generacija) continue;
+      const zacetekIzvedbe = zdaj();
       const r = await this.odv.izvedi(izv, signal).catch(() => ({ ok: false, opis: "napaka" }));
+      this.trajanje = { ...this.trajanje, izvedba: zdaj() - zacetekIzvedbe };
       if (izv.vrsta === "odpri" && r.ok && !this.odprto.includes(izv.program)) this.odprto.push(izv.program);
       dnevnik.push(`${opis}${r.ok ? "" : " (ni uspelo)"}`);
       this.zadnje = kratko(`${opis}${r.ok ? "" : " (ni uspelo)"}`, 120);
@@ -634,18 +666,19 @@ export function odvisnostiZanke(root: string, odv: OdvisnostiPraveZanke = {}): O
       );
       return "ok" in iz && iz.ok ? { ok: true, opis: iz.rezultat } : { ok: false, opis: "ok" in iz && !iz.ok ? iz.napaka : "ni uspelo" };
     },
-    oznaci: (ob, ms) =>
+    oznaci: (ob, ms, signal) =>
       new Promise<void>((koncano) => {
         // samo Linin zaslon, nikoli lastnikov; sistemski python in ozko okolje kot ostali otroci (brez kljucev Line; pregled agy 19. 12.)
         const c = korak();
         const py = c?.k.python();
-        if (!okoljeLininegaZaslona() || !c || !py) return koncano();
+        if (!okoljeLininegaZaslona() || !c || !py || signal?.aborted) return koncano();
         const t = setTimeout(koncano, OKVIR_CAKAJ_MS);
         const konec = () => (clearTimeout(t), koncano());
         try {
           const p = spawn(py, ["-I", skriptaOkvirja(), ...ob.map(String), String(ms)], { env: c.k.ozkoOkolje(), stdio: ["ignore", "pipe", "ignore"], detached: true });
           const pid = p.pid;
           if (pid) zagnani.add(pid), p.once("exit", () => zagnani.delete(pid)); // ugasnitev zaslona zapre tudi okvir; koncan pid se ne ubija (ponovna raba pid)
+          if (pid) signal?.addEventListener("abort", () => void (zagnani.has(pid) && ubij(pid)), { once: true }); // odgovor lastnika umakne okvir cakanja
           p.once("error", konec);
           p.once("exit", konec);
           p.stdout?.once("data", konec); // skripta izpise »ok«, ko so robovi na zaslonu
@@ -728,7 +761,7 @@ const zankaZa = (root: string) => {
 /** zaslon: »svoj« = Lina dela na svojem navideznem zaslonu, »tvoj« = na tvojem samo kaze (zanka tam ne dela). */
 export type StanjeZankeLastnik = StanjeZanke & { zaslon: "svoj" | "tvoj" };
 const zStanjem = (root: string): StanjeZankeLastnik => ({
-  ...(zanke.get(root)?.stanje() ?? { faza: "miruje", korak: 0, najvec: NAJVEC_KORAKOV, opis: "", izid: "", odprto: [], zeton: "", cilj: "", zadnje: "" }),
+  ...(zanke.get(root)?.stanje() ?? { faza: "miruje", korak: 0, najvec: NAJVEC_KORAKOV, opis: "", izid: "", odprto: [], zeton: "", cilj: "", zadnje: "", potek: [], trajanje: BREZ_TRAJANJA }),
   zaslon: okoljeLininegaZaslona() ? "svoj" : "tvoj",
 });
 

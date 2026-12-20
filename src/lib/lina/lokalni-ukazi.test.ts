@@ -3,7 +3,7 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { LokalniUkazi, razberiLokalniUkaz } from "./lokalni-ukazi.ts";
+import { LokalniUkazi, razberiLokalniUkaz, varenZaGlas } from "./lokalni-ukazi.ts";
 
 describe("razberiLokalniUkaz", () => {
   it("drsenje sl in en, s kolicino, malo in vljudnostjo", () => {
@@ -174,5 +174,67 @@ describe("razberiLokalniUkaz: ostale zmoznosti OpenSky", () => {
     assert.deepEqual(razberiLokalniUkaz("shrani postopek ["), { vrsta: "postopek", dejanje: "shrani", ostanek: "[" });
     assert.equal(razberiLokalniUkaz("shrani postopke v datoteko"), null);
     assert.equal(razberiLokalniUkaz("postopki"), null, "samostojna beseda ni ukaz");
+  });
+});
+
+// Zamisli (»again« za zadnji ukaz, klik po imenu): OpenSky, github.com/Abhishek764/opensky @aebc0f7d72, MIT; koda in preizkusi so nasi.
+describe("OpenSky (Abhishek764): »še enkrat« in »klikni <ime>«", () => {
+  it("»še enkrat« 15 s ponovi zadnji ponovljivi ukaz (drsenje, povecava, zavihek naprej/nazaj); »še malo« ostane samo za drsenje", () => {
+    let t = 0;
+    const u = new LokalniUkazi(() => t);
+    assert.equal(u.razberi("še enkrat"), null, "brez prejsnjega ukaza gre modelu");
+    for (const [ukaz, tipke] of [["povečaj stran", "ctrl+plus"], ["zoom out", "ctrl+minus"], ["naslednji zavihek", "ctrl+Tab"], ["previous tab", "ctrl+shift+Tab"]] as const) {
+      const prvi = u.razberi(ukaz)!;
+      assert.deepEqual(prvi, { vrsta: "tipke", tipke });
+      u.izvedeno(prvi);
+      t += 5000;
+      assert.deepEqual(u.razberi("Še enkrat."), prvi, ukaz);
+      u.izvedeno(prvi);
+      t += 14_000;
+      assert.deepEqual(u.razberi("again"), prvi, "veriga ponovitev");
+      u.izvedeno(prvi);
+      assert.equal(u.razberi("še malo"), null, "»še malo« ni za tipke");
+      u.izvedeno(prvi);
+      t += 16_000;
+      assert.equal(u.razberi("še enkrat"), null, "po 15 s ni vec");
+    }
+    const drsi = u.razberi("pomakni dol 400")!;
+    u.izvedeno(drsi);
+    assert.deepEqual(u.razberi("še enkrat"), { vrsta: "drsi", dy: 400 });
+    u.izvedeno(drsi);
+    assert.deepEqual(u.razberi("še malo"), { vrsta: "drsi", dy: 200 }, "manjsi korak v isto smer");
+  });
+
+  it("»še enkrat« nikoli ne ponovi vpisa, klika ali tipk zunaj seznama", () => {
+    const u = new LokalniUkazi(() => 0);
+    const povecaj = { vrsta: "tipke", tipke: "ctrl+plus" } as const;
+    u.izvedeno(povecaj);
+    const vpis = u.razberi("vpiši: abc")!;
+    assert.equal(vpis.vrsta, "vpisi");
+    u.izvedeno(vpis);
+    assert.equal(u.razberi("še enkrat"), null, "po vpisu");
+    // izvedba mimo razberi (npr. odjemalec MCP): neponovljiv ukaz pozabi prejsnjega
+    for (const n of [{ vrsta: "klik", gumb: 1, krat: 1 }, { vrsta: "vpisi", besedilo: "x" }, { vrsta: "tipke", tipke: "ctrl+w" }, { vrsta: "tipke", tipke: "ctrl+t" }, { vrsta: "tipke", tipke: "Return" }] as const) {
+      u.izvedeno(povecaj);
+      u.izvedeno(n);
+      assert.equal(u.razberi("again"), null, JSON.stringify(n));
+    }
+    u.izvedeno(povecaj);
+    assert.equal(u.razberi("kaj je novega"), null);
+    assert.equal(u.razberi("še enkrat"), null, "vmesno sporocilo pozabi");
+  });
+
+  it("»klikni gumb Shrani«: klikni_ime samo z besedo vloge; ni na hitri glasovni poti", () => {
+    assert.deepEqual(razberiLokalniUkaz("klikni gumb Shrani"), { vrsta: "klikni_ime", ime: "gumb shrani" });
+    assert.deepEqual(razberiLokalniUkaz("Lina, klikni na povezavo Več."), { vrsta: "klikni_ime", ime: "povezavo vec" });
+    assert.deepEqual(razberiLokalniUkaz("click the Save button"), { vrsta: "klikni_ime", ime: "save button" });
+    assert.deepEqual(razberiLokalniUkaz("click on the link Next"), { vrsta: "klikni_ime", ime: "link next" });
+    assert.equal(varenZaGlas(razberiLokalniUkaz("klikni gumb Shrani")), false);
+    // brez besede vloge ostane kot prej
+    assert.equal(razberiLokalniUkaz("klikni shrani"), null);
+    assert.equal(razberiLokalniUkaz("klikni gumb"), null);
+    assert.equal(razberiLokalniUkaz("klikni 1000"), null);
+    assert.deepEqual(razberiLokalniUkaz("klikni 3"), { vrsta: "klikni_st", st: 3 });
+    assert.deepEqual(razberiLokalniUkaz("klikni desno"), { vrsta: "klik", gumb: 3, krat: 1 });
   });
 });

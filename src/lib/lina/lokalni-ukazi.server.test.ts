@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { writeJson } from "./store.server.ts";
 import type { IzvajalecZaslona } from "./zaslon-naprave.server.ts";
-import { izvediLokalniUkaz, lokalniUkazIzBesedila, ukaznaVrstica, zapisUkaza, zavrziCakajociKlik, type OdvisnostiLokalnih } from "./lokalni-ukazi.server.ts";
+import { brezModela, izvediLokalniUkaz, lokalniUkazIzBesedila, ukaznaVrstica, zapisUkaza, zavrziCakajociKlik, type OdvisnostiLokalnih } from "./lokalni-ukazi.server.ts";
 import { razberiLokalniUkaz as razberiLokalniUkazIzStreznika } from "./lokalni-ukazi.ts";
 
 const mape: string[] = [];
@@ -1085,5 +1085,117 @@ describe("F4: »čakaj« v postopku čaka miren Linin zaslon (opazovalec spremem
     assert.equal(z.ok, true, JSON.stringify(z));
     assert.equal(s.opcije.length, 0);
     assert.deepEqual(premori, [400]);
+  });
+});
+
+// Zamisli (»again« za zadnji ukaz, klik po imenu): OpenSky, github.com/Abhishek764/opensky @aebc0f7d72, MIT; koda in preizkusi so nasi.
+describe("OpenSky (Abhishek764): »klikni <ime>« in »še enkrat« na strezniku", () => {
+  const dejanj = (l: ReturnType<typeof lazno>) => l.pomocnik.filter((p) => p.ukaz === "dejanje");
+
+  it("natanko en omogocen element s tem imenom: vprasa, klikne sele po »da«", async () => {
+    const r = await koren();
+    const l = lazno();
+    const u = lokalniUkazIzBesedila(r, "klikni gumb Shrani")!;
+    assert.equal(u?.vrsta, "klikni_ime");
+    assert.equal(await brezModela(r, u, l.odv), true, "en zadetek ostane lokalno");
+    const v = await izvediLokalniUkaz(r, u, l.odv);
+    assert.match(v.ok ? v.rezultat : JSON.stringify(v), /^Kliknem \[push button\] »Shrani«\? Odgovorite »da«/);
+    assert.ok(v.ok && v.izVirov === true, "ime elementa je podatek tujega okna");
+    assert.equal(dejanj(l).length, 0, "brez »da« ni klika");
+    const da = lokalniUkazIzBesedila(r, "da", v.ok ? v.rezultat : "")!;
+    assert.equal(da.vrsta, "potrdi_klik");
+    assert.equal((await izvediLokalniUkaz(r, da, l.odv)).ok, true);
+    assert.deepEqual(dejanj(l).map((d) => [d.arg.id, d.arg.vrsta]), [["7", "klik"]]);
+  });
+
+  it("klik brez »da« se ne izvede (drugo sporocilo, »da« brez vprasanja)", async () => {
+    const r = await koren();
+    const l = lazno();
+    const v = await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "klikni gumb Shrani")!, l.odv);
+    const vpr = v.ok ? v.rezultat : "";
+    assert.match(vpr, /Kliknem/);
+    assert.equal(lokalniUkazIzBesedila(r, "kaj je to", vpr), null);
+    assert.equal(lokalniUkazIzBesedila(r, "da", vpr), null, "vmesno sporocilo zavrze cakajoci klik");
+    await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "klikni gumb Shrani")!, l.odv);
+    assert.equal(lokalniUkazIzBesedila(r, "da"), null, "brez zadnjega Lininega sporocila ni potrditve");
+    assert.equal(dejanj(l).length, 0);
+  });
+
+  it("nic ali vec zadetkov gre modelu (brezModela = false) in ne klikne; onemogocen ne steje, napis z istim imenom ne moti", async () => {
+    const r = await koren();
+    const gumb = (id: string, ime: string, dod: Record<string, unknown> = {}) => ({ id, vloga: "push button", globina: 2, ime, obseg: [310, 194, 180, 64], dejanja: ["press"], ...dod });
+    const okno = { id: "1", vloga: "frame", globina: 0, ime: "zapiski.txt", obseg: [100, 100, 600, 400] };
+    const primer = async (drevo: unknown[], ukaz = "klikni gumb Shrani") => {
+      const l = lazno({ drevo });
+      const u = lokalniUkazIzBesedila(r, ukaz)!;
+      const lokalno = await brezModela(r, u, l.odv);
+      const iz = await izvediLokalniUkaz(r, u, l.odv);
+      return { l, lokalno, iz };
+    };
+    const dva = await primer([okno, gumb("7", "Shrani"), gumb("8", "Shrani")]);
+    assert.equal(dva.lokalno, false, "dva gumba »Shrani« -> modelu");
+    assert.equal(dva.iz.ok, false);
+    assert.equal(lokalniUkazIzBesedila(r, "da", dva.iz.ok ? "" : dva.iz.napaka), null, "brez vprasanja ni cakajocega klika");
+    assert.equal(dejanj(dva.l).length, 0);
+    assert.equal((await primer([okno, gumb("7", "Zapri")])).lokalno, false, "nic zadetkov -> modelu");
+    assert.equal((await primer([okno, gumb("7", "Shrani kot")])).lokalno, false, "samo enako ime, ne del imena");
+    assert.equal((await primer([okno, gumb("7", "Shrani", { stanje: ["onemogoceno"] })])).lokalno, false, "onemogocen gumb ne steje");
+    const zNapisom = await primer([okno, gumb("7", "Shrani"), { id: "9", vloga: "label", globina: 3, ime: "Shrani", obseg: [320, 200, 60, 20] }, gumb("8", "Shrani", { stanje: ["onemogoceno"] })]);
+    assert.equal(zNapisom.lokalno, true, "stejejo samo omogoceni elementi s klikom");
+    assert.match(zNapisom.iz.ok ? zNapisom.iz.rezultat : "", /Kliknem/);
+    assert.equal((await primer([okno, gumb("7", "Geslo", { vloga: "geslo" })], "klikni polje Geslo")).lokalno, false, "polje z geslom ni v seznamu");
+  });
+
+  it("tvegano ime (»Pošlji«) ni izjema: enako vprasanje, klik sele po »da«", async () => {
+    const r = await koren();
+    const l = lazno({ drevo: [{ id: "1", vloga: "frame", globina: 0, ime: "Osnutek", obseg: [100, 100, 600, 400] }, { id: "5", vloga: "push button", globina: 2, ime: "Pošlji", obseg: [310, 194, 180, 64], dejanja: ["press"] }] });
+    const u = lokalniUkazIzBesedila(r, "klikni gumb Pošlji")!;
+    assert.equal(await brezModela(r, u, l.odv), true);
+    const v = await izvediLokalniUkaz(r, u, l.odv);
+    assert.match(v.ok ? v.rezultat : "", /Kliknem \[push button\] »Pošlji«\?/);
+    assert.equal(dejanj(l).length, 0);
+  });
+
+  it("vrata pred branjem drevesa: izklopljeno upravljanje ali zasebno okno ne prebere drevesa; v postopku ukaza ni", async () => {
+    const r = await koren();
+    await writeJson(r, "upravljanje-zaslona.json", { vklopljen: false });
+    const l = lazno();
+    const u = lokalniUkazIzBesedila(r, "klikni gumb Shrani")!;
+    assert.equal(await brezModela(r, u, l.odv), true, "razlog pove lokalna pot");
+    assert.equal((await izvediLokalniUkaz(r, u, l.odv)).ok, false);
+    assert.ok(!l.pomocnik.some((p) => p.ukaz === "drevo"), "izklopljeno = brez branja okna");
+    const r2 = await koren();
+    const z = lazno({ okna: [LINA, POSTA], sklad: ["0x12c", "0x64"] });
+    const u2 = lokalniUkazIzBesedila(r2, "klikni gumb Pošlji")!;
+    assert.equal(await brezModela(r2, u2, z.odv), false);
+    assert.equal((await izvediLokalniUkaz(r2, u2, z.odv)).ok, false);
+    assert.ok(!z.pomocnik.some((p) => p.ukaz === "drevo" || p.ukaz === "dejanje"), "zasebno okno se ne bere");
+    const p = await izvediLokalniUkaz(r2, lokalniUkazIzBesedila(r2, "shrani postopek k: klikni gumb Shrani")!, lazno().odv);
+    assert.match(p.ok ? "" : p.napaka, /potrebuje vaš »da«/);
+  });
+
+  it("»še enkrat« po »naslednji zavihek« pritisne iste tipke; po vpisu ne ponovi nicesar", async () => {
+    const r = await koren();
+    const l = lazno();
+    assert.equal((await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "naslednji zavihek")!, l.odv)).ok, true);
+    const se = lokalniUkazIzBesedila(r, "še enkrat");
+    assert.deepEqual(se, { vrsta: "tipke", tipke: "ctrl+Tab" });
+    assert.equal((await izvediLokalniUkaz(r, se!, l.odv)).ok, true);
+    assert.equal(l.xd().filter((x) => x === "key --clearmodifiers ctrl+Tab").length, 2);
+    assert.equal((await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "vpiši: abc")!, l.odv)).ok, true);
+    assert.equal(lokalniUkazIzBesedila(r, "še enkrat"), null);
+  });
+
+  it("»še enkrat« ne ponovi nicesar po kliku, potrjenem z »da« (potrditev ne gre skozi razbiranje)", async () => {
+    const r = await koren();
+    const l = lazno();
+    await izvediLokalniUkaz(r, { vrsta: "stevilke" }, l.odv);
+    const v = await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "klikni 1")!, l.odv);
+    // ukaz mimo pogovora (npr. odjemalec MCP) med cakanjem na »da«
+    assert.equal((await izvediLokalniUkaz(r, { vrsta: "tipke", tipke: "ctrl+Tab" }, l.odv)).ok, true);
+    const da = lokalniUkazIzBesedila(r, "da", v.ok ? v.rezultat : "")!;
+    assert.equal(da?.vrsta, "potrdi_klik");
+    assert.equal((await izvediLokalniUkaz(r, da, l.odv)).ok, true);
+    assert.equal(lokalniUkazIzBesedila(r, "še enkrat"), null, "po kliku ni ponovitve zavihka");
   });
 });

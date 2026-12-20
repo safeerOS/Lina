@@ -899,7 +899,8 @@ describe("svetovalec kot mozgani zanke (brez API kljuca)", () => {
 it("okvir: ozko okolje brez kljucev Line, sistemski python, ustavitev ga zapre (neodvisni pregled agy 19. 12.)", async () => {
   const { readFile } = await import("node:fs/promises");
   const s = await readFile(new URL("./zanka-zaslona.server.ts", import.meta.url), "utf8");
-  const i = s.indexOf("oznaci: (ob, ms) =>");
+  const i = s.indexOf("oznaci: (ob, ms, signal) =>");
+  assert.ok(i > 0);
   const blok = s.slice(i, s.indexOf("}),", i));
   assert.match(blok, /c\?\.k\.python\(\)/, "sistemski python (/usr/bin), ne PATH");
   assert.match(blok, /env: c\.k\.ozkoOkolje\(\)/, "samo spremenljivke zaslona");
@@ -923,4 +924,136 @@ it("celoten pregled 0.2.55 #4: hkrati samo eno vprasanje ob strani (strošek mod
   assert.deepEqual(await z.obStrani("in zdaj?", new AbortController().signal), { napaka: "napaka" });
   spusti("Klikam.");
   assert.ok((await prvo).odgovor);
+});
+
+// Zamisli (okvir cilja med potrditvijo, potek, cas koraka): OpenSky, github.com/Abhishek764/opensky @aebc0f7d72, MIT; koda in preizkusi so nasi.
+describe("OpenSky (Abhishek764): okvir med potrditvijo, potek, trajanje", () => {
+  it("okvir cilja je na zaslonu ze med »Čaka potrditev« (pred »dovoli«), omejen na 20 s, in se umakne ob odgovoru", async () => {
+    const okvirji: Array<{ ob: string; ms: number; faza: string; signal?: AbortSignal }> = [];
+    let z!: InstanceType<typeof ZankaZaslona>;
+    // premor med ponovitvami okvirja drzi preizkus (prava ura: 4,6 s); spusti() = cas je minil
+    let spusti = () => {};
+    const odv = (odgovori: string[], takoj = false) => ponaredek(odgovori, {
+      oznaci: async (ob, ms, signal) => void okvirji.push({ ob: ob.join(","), ms, faza: z.stanje().faza, signal }),
+      premor: (ms, s) => (takoj || ms < 1000 ? Promise.resolve() : new Promise<void>((r) => ((spusti = r), s.addEventListener("abort", () => r(), { once: true })))),
+    }).odv;
+    z = new ZankaZaslona(odv(["[[korak: vnesi 2 | Pozdrav]]", "[[korak: konec | ok]]"]));
+    z.ukaz("Vpiši naslov", true);
+    await dokler(() => z.stanje().faza === "caka_potrditev");
+    assert.equal(okvirji.length, 1, "okvir pred potrditvijo");
+    assert.equal(okvirji[0]!.ob, "10,40,200,20", "obseg elementa koraka");
+    assert.ok(okvirji[0]!.ms > 0 && okvirji[0]!.ms <= 5000, "skripta okvirja sprejme najvec 5000 ms");
+    assert.equal(okvirji[0]!.signal?.aborted, false);
+    spusti();
+    await dokler(() => okvirji.length === 2);
+    assert.equal(okvirji[1]!.ob, "10,40,200,20", "okvir se obnovi, dokler lastnik ne odgovori");
+    z.odgovor("dovoli", z.stanje().zeton);
+    await z.tek;
+    assert.equal(okvirji[0]!.signal?.aborted, true, "po odgovoru se okvir cakanja umakne");
+    for (let i = 0; i < 20; i++) await tik();
+    assert.equal(okvirji.length, 2, "po odgovoru ni novega okvirja (hitrost »hitro« = brez zakasnitve)");
+    // brez odgovora: okvir ne ostane za vedno (skupaj najvec 20 s)
+    okvirji.length = 0;
+    z = new ZankaZaslona(odv(["[[korak: vnesi 2 | Pozdrav]]"], true));
+    z.ukaz("Vpiši naslov", true);
+    await dokler(() => z.stanje().faza === "caka_potrditev");
+    for (let i = 0; i < 50; i++) await tik();
+    assert.ok(okvirji.length >= 1 && okvirji.reduce((v, o) => v + o.ms, 0) <= 20_000, `skupaj najvec 20 s (${okvirji.length} okvirjev)`);
+    assert.equal(z.stanje().faza, "caka_potrditev");
+    z.ustavi();
+    await z.tek;
+    assert.equal(okvirji[0]!.signal?.aborted, true, "Ustavi umakne okvir");
+    okvirji.length = 0;
+    // zavrnitev: okvir se umakne, dejanja ni
+    okvirji.length = 0;
+    z = new ZankaZaslona(odv(["[[korak: klik 3]]"]));
+    z.ukaz("Pošlji", true);
+    await dokler(() => z.stanje().faza === "caka_potrditev");
+    assert.equal(okvirji[0]?.ob, "10,70,40,20");
+    z.odgovor("zavrni", z.stanje().zeton);
+    await z.tek;
+    assert.equal(okvirji[0]!.signal?.aborted, true);
+    // »odpri« nima elementa: brez okvirja
+    okvirji.length = 0;
+    z = new ZankaZaslona({ ...odv(["[[korak: odpri posta]]"]), nastavitve: async () => ({ dovoljeno: null, nacin: "ozadje", hitrost: "hitro", programi: { posta: "thunderbird" } }) });
+    z.ukaz("Odpri pošto", true);
+    await dokler(() => z.stanje().faza === "caka_potrditev");
+    assert.equal(okvirji.length, 0);
+    z.ustavi();
+    await z.tek;
+  });
+
+  it("pripenjalo: okno se po potrditvi zamenja -> ustavljeno brez dejanja, tudi z okvirjem cakanja; okno s poljem za geslo ne dobi okvirja", async () => {
+    let branj = 0;
+    let okvirjev = 0;
+    const p = ponaredek(["[[korak: klik 3]]"], { drevo: () => (++branj > 1 ? { ...DREVO, kljuc: "202" } : DREVO), oznaci: async () => void okvirjev++ });
+    const z = new ZankaZaslona(p.odv);
+    z.ukaz("Pošlji", true);
+    await dokler(() => z.stanje().faza === "caka_potrditev");
+    z.odgovor("dovoli", z.stanje().zeton);
+    await z.tek;
+    assert.equal(z.stanje().faza, "ustavljeno");
+    assert.match(z.stanje().izid, /po potrditvi spremenilo/);
+    assert.equal(p.izvedeno.length, 0);
+    okvirjev = 0;
+    const g = ponaredek(["[[korak: klik 1]]"], { drevo: () => ({ ...DREVO, elementi: [...DREVO.elementi, { id: "g", vloga: "password text", ime: "Geslo", obseg: [1, 1, 5, 5], polje: true }] }), oznaci: async () => void okvirjev++ });
+    const zg = new ZankaZaslona(g.odv);
+    zg.ukaz("Prijavi se", true);
+    await dokler(() => zg.stanje().faza === "caka_tebe");
+    assert.equal(okvirjev, 0);
+    zg.ustavi();
+    await zg.tek;
+  });
+
+  it("potek: zadnjih 5 vrstic dnevnika, zaporedne enake enkrat, zavrnjen korak nosi »(zavrnjeno)«", async () => {
+    const drsniki: Drevo = { okno: "Seznam", kljuc: "7", elementi: [..."ABCDEFG"].map((c, i) => ({ id: `d${i}`, vloga: "scroll bar", ime: `Drsnik ${c}`, obseg: null, polje: false })) };
+    const p = ponaredek(["[[korak: klik 1]]", "[[korak: klik 2]]", "[[korak: klik 3]]", "[[korak: konec | ok]]"], { drevo: () => drsniki });
+    const z = new ZankaZaslona(p.odv);
+    assert.deepEqual(z.stanje().potek, []);
+    z.ukaz("Premikaj", true);
+    await z.tek;
+    assert.equal(z.stanje().potek.length, 3);
+    assert.match(z.stanje().potek[2]!, /Drsnik C/);
+    // 7 korakov, dva zaporedna enaka: ostane zadnjih 5 razlicnih
+    const q = ponaredek([1, 2, 3, 3, 4, 5, 6].map((n) => `[[korak: klik ${n}]]`).concat("[[korak: konec | ok]]"), { drevo: () => drsniki });
+    const z2 = new ZankaZaslona(q.odv);
+    z2.ukaz("Premikaj", true);
+    await z2.tek;
+    assert.deepEqual(z2.stanje().potek.map((v) => /Drsnik (\w)/.exec(v)?.[1]), ["B", "C", "D", "E", "F"]);
+    // zavrnitev lastnika
+    const r = ponaredek(["[[korak: klik 3]]"]);
+    const z3 = new ZankaZaslona(r.odv);
+    z3.ukaz("Pošlji", true);
+    await dokler(() => z3.stanje().faza === "caka_potrditev");
+    z3.odgovor("zavrni", z3.stanje().zeton);
+    await z3.tek;
+    assert.match(z3.stanje().potek.at(-1) ?? "", /Pošlji.*\(zavrnjeno\)$/);
+    // nov ukaz zacne nov potek
+    z3.ukaz("Premakni drsnik", true);
+    assert.deepEqual(z3.stanje().potek, []);
+    z3.ustavi();
+    await z3.tek;
+  });
+
+  it("trajanje koraka z uro zanke: model, cakanje lastnika in izvedba (samo odv.izvedi)", async () => {
+    let t = 1000;
+    let z!: InstanceType<typeof ZankaZaslona>;
+    const p = ponaredek([], {
+      zdaj: () => t,
+      najvecMs: 10 * 60_000,
+      model: async () => ((t += 2100), z.stanje().korak ? "[[korak: konec | ok]]" : "[[korak: klik 3]]"),
+      izvedi: async () => ((t += 400), { ok: true, opis: "ok" }),
+    });
+    z = new ZankaZaslona(p.odv);
+    assert.deepEqual(z.stanje().trajanje, { korak: 0, model: 0, lastnik: 0, izvedba: 0 });
+    z.ukaz("Pošlji", true);
+    await dokler(() => z.stanje().faza === "caka_potrditev");
+    assert.deepEqual(z.stanje().trajanje, { korak: 1, model: 2100, lastnik: 0, izvedba: 0 });
+    t += 5000;
+    z.odgovor("dovoli", z.stanje().zeton);
+    await dokler(() => z.stanje().trajanje.izvedba > 0);
+    assert.deepEqual(z.stanje().trajanje, { korak: 1, model: 2100, lastnik: 5000, izvedba: 400 });
+    await z.tek;
+    assert.deepEqual(z.stanje().trajanje, { korak: 1, model: 2100, lastnik: 5000, izvedba: 400 }, "»konec« ne prepise casa zadnjega izvedenega koraka");
+  });
 });
