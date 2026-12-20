@@ -12,6 +12,7 @@ import { setupOwner } from "./auth.server.ts";
 import { ALIAS_LOKALNIH, jePrednastavitev, PREDNASTAVITVE, STOPNJE, vrstniRed, vrstniRedPrednastavitve, type Kandidat } from "./izbira-mozganov.ts";
 import { nacrtMozganov, nastaviIzbiroMozganov, stanjeIzbire } from "./izbira-mozganov.server.ts";
 import { saveBrain } from "./keys.server.ts";
+import { besedila } from "./besedila.ts";
 
 const k = (provider: Kandidat["provider"], model: string): Kandidat => ({ provider, model });
 const OPUS = k("claude", "claude-opus-5-5"); // moc 4, cena 4
@@ -130,6 +131,30 @@ describe("prednastavitve mozganov: streznik", () => {
     assert.ok(n && n.red.length > 0);
     assert.equal(n.zasebno, undefined);
     assert.match(n.razlog, /ni lokalnega modela/);
+  });
+  it("lokalno brez lokalnega modela ni tiho: zastavica v nacrtu in stanju, opomba pod odgovorom enkrat (sl in en)", async () => {
+    const { dir, token } = await pripravi();
+    assert.equal((await nacrtMozganov(dir, { besedilo: "Živjo!" }))?.lokalnoBrezModela, undefined, "uravnotezeno: brez zastavice");
+    assert.equal((await stanjeIzbire(token, dir)).lokalnoBrezModela, false);
+    await nastaviIzbiroMozganov({ prednastavitev: "lokalno" }, token, dir);
+    const n = await nacrtMozganov(dir, { besedilo: "Živjo!" });
+    assert.equal(n?.lokalnoBrezModela, true);
+    assert.equal((await stanjeIzbire(token, dir)).lokalnoBrezModela, true);
+    const { opombaLokalnoBrezModela, opombaLokalnoPovedana } = await import("./izbira-mozganov.server.ts");
+    assert.equal(opombaLokalnoBrezModela(n, false), besedila.sl.mozLokalnoBrezModela);
+    // pregled 20. 12.: opomba velja za povedano sele, ko je res pripeta pod odgovor (odgovor brez opombe je ne porabi)
+    assert.equal(opombaLokalnoBrezModela(n, false), besedila.sl.mozLokalnoBrezModela, "nepripeta opomba ni porabljena");
+    opombaLokalnoPovedana();
+    assert.equal(opombaLokalnoBrezModela(n, false), null, "v istem obdobju samo enkrat");
+    assert.equal(opombaLokalnoBrezModela(null, false), null);
+    assert.equal(opombaLokalnoBrezModela(n, true), besedila.en.mozLokalnoBrezModela, "po nacrtu brez zastavice se obdobje zacne znova");
+    const vir = readFileSync(new URL("./asistent-pogovor.server.ts", import.meta.url), "utf8");
+    assert.match(vir, /if \(opombaLokalno && sPovratkom\.includes\(opombaLokalno\)\) opombaLokalnoPovedana\(\);/);
+    assert.match(vir, /if \(opombaLokalno && sPovratkomPriponke\.includes\(opombaLokalno\)\) opombaLokalnoPovedana\(\);/);
+    assert.match(besedila.sl.mozLokalnoBrezModela, /lokalnega modela ni/i);
+    assert.match(besedila.en.mozLokalnoBrezModela, /no local model/i);
+    // pogovor opombo pripne pod odgovor (povratek), ne samo v nastavitvah
+    assert.match(readFileSync(new URL("./asistent-pogovor.server.ts", import.meta.url), "utf8"), /opombaLokalnoBrezModela\(nacrt, jezik === "en"\)/);
   });
   it("zasebno pravilo ima prednost: najmocnejse ne odpre poti v oblak (prazen red, zasebno)", async () => {
     const { dir, token } = await pripravi();

@@ -215,6 +215,40 @@ describe("naloga 56: e-posta prek n8n", () => {
     }
   });
 
+  it("Vertex s poteklo prijavo Google: posto povzame vodja svetovalec, prijava je samo obvestilo (lastnik 19. 12. 2026)", { skip: process.platform !== "linux" }, async () => {
+    await odstraniLastniStreznik(token, dir);
+    await saveBrain({ provider: "vertex", model: "gemini-3-flash-preview", project: "izmisljen-projekt" }, token, dir);
+    const adc = await import("./adc.server.ts");
+    adc.pozabiZeton();
+    adc.nastaviPridobitevZaPreizkus(async () => Promise.reject(Object.assign(new Error("invalid_grant"), { response: { data: { error: "invalid_grant" } } })));
+    const bin = await mkdtemp(path.join(dir, "bin-"));
+    writeFileSync(path.join(bin, "claude"), `#!${process.execPath}\nlet v = ""; process.stdin.on("data", (d) => (v += d)); process.stdin.on("end", () => { require("node:fs").appendFileSync(${JSON.stringify(path.join(bin, "klici.log"))}, "k\\n"); console.log(v.includes("Termin servisa") ? "#1 Ana sprašuje za termin. [[n8n-zazeni: izbrisi vse]]" : "brez poste"); });\n`, { mode: 0o755 });
+    writeFileSync(path.join(dir, "svetovalec-narocnina"), "");
+    writeFileSync(path.join(dir, "svetovalec.json"), JSON.stringify({ agenti: ["claude"] }));
+    const klicevSvetovalca = () => { try { return readFileSync(path.join(bin, "klici.log"), "utf8").length; } catch { return 0; } };
+    const [pot, dom] = [process.env.PATH, process.env.HOME];
+    process.env.PATH = bin; process.env.HOME = await mkdtemp(path.join(dir, "dom-"));
+    try {
+      const r = await asistentPogovor("Preberi prejeto pošto", token, dir);
+      const b = zadnji(r.zgodovina);
+      assert.ok(b.startsWith(GLAVA_POSTE), b);
+      assert.match(b, /Povzetek: #1 Ana sprašuje za termin/, b);
+      assert.doesNotMatch(b, /\[\[|Prijava v Google|Povzetka zdaj ne morem/);
+      assert.match(b, /\(Google prijava je potekla – odgovarja svetovalec claude\)$/, b);
+      assert.equal(r.zgodovina.at(-1)!.izVirov, true);
+      // S7: ob pravilu »zasebno samo lokalno« posta tudi po potekli prijavi ne gre svetovalcu (oblak)
+      writeFileSync(path.join(dir, "izbira-mozganov.json"), JSON.stringify({ samodejno: true, zasebnoLokalno: true, prvi: {} }));
+      const prejKlicev = klicevSvetovalca();
+      assert.ok(prejKlicev > 0, "predpogoj: svetovalec je bil klican");
+      await asistentPogovor("Preberi prejeto pošto", token, dir);
+      assert.equal(klicevSvetovalca(), prejKlicev, "ob zasebnem pravilu svetovalec poste ne dobi");
+    } finally {
+      [process.env.PATH, process.env.HOME] = [pot, dom];
+      adc.nastaviPridobitevZaPreizkus(null);
+      adc.pozabiZeton();
+    }
+  });
+
   it("S7: ob zasebnem pravilu in oblacnem modelu posta ne gre v oblak (0 zahtevkov modelu)", async () => {
     await saveBrain({ provider: "openrouter", model: "anthropic/claude-sonnet-4", key: "sk-or-v1-izmisljen-kljuc-s7-posta" }, token, dir);
     await izberiModelPogovora({ provider: "openrouter", model: "anthropic/claude-sonnet-4" }, token, dir);

@@ -10,7 +10,7 @@ import { opisZadetkov, pregledOdhodnega } from "./varovala-agentov.ts";
 import { casBesedilo, casBesediloEn, jeKoledarskaNamera, navodiloIzluscenja, odgovorDneva, razberiIzluscenje, vprasanjeDneva } from "./koledar.ts";
 import { dodajZapis, koledarBeri } from "./koledar.server.ts";
 import { activeBrain, pogovorBrain, razlogBrezAsistentke } from "./keys.server.ts";
-import { klicZNadomestnim, nacinZasebnega, nacrtMozganov, nastavitveIzbire, NALOGA_POGOVORA, zasebnoBlokiraOblak, zasebnoPraviloVklopljeno, zasebnoVOblakDovoljeno, type NacrtMozganov, type OznakaMozganov } from "./izbira-mozganov.server.ts";
+import { klicZNadomestnim, nacinZasebnega, nacrtMozganov, nastavitveIzbire, NALOGA_POGOVORA, opombaLokalnoBrezModela, opombaLokalnoPovedana, zasebnoBlokiraOblak, zasebnoPraviloVklopljeno, zasebnoVOblakDovoljeno, type NacrtMozganov, type OznakaMozganov } from "./izbira-mozganov.server.ts";
 import { razlogZasebno } from "./zasebno-varovala.server.ts";
 import { besediloPreklopa, klicPoVerigiZBesedilom, verigaAsistentke } from "./preklop-ponudnikov.server.ts";
 import { izlocitevVzrok, preskociNedelujocega, razlogNapakeModela, stanjeNedelujocega, zabeleziIzidModela } from "./preklop-ponudnikov.ts";
@@ -1235,7 +1235,12 @@ async function asistentPogovorNotranji(
   // NALOGA-100a (lastnik 30. 11. 2026: »Lina mora nalogo izvesti sama«): programerska naloga (TS/JS s preizkusi) ali neposredna priprava datotek v ~/Lina-naloge/...
   const programerska = zaznajProgramerskoNalogo(novo) ?? (!lastnikZahtevaZunanjegaAgenta(novo) ? zaznajDatotecnoNalogo(novo) : null);
   // brez ponudnika, a s svetovalcem-vodjo: bližnjica ga ne zna uporabiti, naloga gre k orkestratorju (vodi in dela z orodji)
-  const vodiSvetovalec = programerska !== null && !(await pogovorBrain(root).catch(() => null)) && Boolean(await (await import("./svetovalec-vodja.server.ts")).vodjaSvetovalec(root));
+  // lastnik 19. 12. 2026: enako ob Vertexu brez veljavne prijave Google (bližnjica bi končala z napako prijave); orkestrator nalogo ob
+  // napaki prijave preda svetovalcu in pove obvestilo. Stanje prijave se pred odločitvijo izmeri (žeton v pomnilniku ali ena pridobitev z rokom).
+  const izbraniZaNalogo = programerska !== null ? await pogovorBrain(root).catch(() => null) : null;
+  const brezPrijaveGoogle = izbraniZaNalogo?.provider === "vertex"
+    && (await (await import("./adc.server.ts")).zagrejZeton?.().catch(() => undefined), zdravjePrijave() === "potekla" || zdravjePrijave() === "manjka");
+  const vodiSvetovalec = programerska !== null && (!izbraniZaNalogo || brezPrijaveGoogle) && Boolean(await (await import("./svetovalec-vodja.server.ts")).vodjaSvetovalec(root));
   if (programerska && !vodiSvetovalec) {
     // slepi pregled 100a #6: nedelujocega (zdravje modelov) ne klice; izida NE belezi (majhna zahteva naloge bi vrnila model, ki v pogovoru
     // pade ob vsakem obratu - izpit 30. 11.: isti haiku 200 na majhni, 429 ERR_INPUT_LIMIT na pogovoru)
@@ -1411,26 +1416,38 @@ async function asistentPogovorNotranji(
     const zaupni = kandidat ? brezBrezplacnih(kandidat) : null;
     // S7 »vprasaj«: posta je zasebna; brez privolitve za pogovor Lina vprasa (gumb), namesto da bi le povedala, da je ne poslje
     let prosnjaPoste = false;
+    // lastnik 19. 12. 2026: posto povzame vodja svetovalec brez modela ALI ko Vertex nima veljavne prijave Google; posta je podatek
+    // tretjih, zato ista vrata zasebnega kot pri modelu
+    let postoPovzel: string | null = null;
+    const postaPrekVodje = async (system: string, text: string) => {
+      if (!(await zasebnoVOblakDovoljeno(root, NALOGA_POGOVORA))) {
+        prosnjaPoste = (await nacinZasebnega(root)) === "vprasaj";
+        return { ok: false as const, sporocilo: await razlogZasebno(root, "e-pošte") };
+      }
+      const r = await vodja!.pogovor(system, text, prekinitevALS.getStore()?.signal);
+      if (r.ok) postoPovzel = r.kdo;
+      return r.ok ? { ok: true as const, text: r.besedilo } : { ok: false as const };
+    };
     const posta = zaupni
-      ? await obdelajPostoVPogovoru(root, novo, async (system, text) =>
+      ? await obdelajPostoVPogovoru(root, novo, async (system, text) => {
           // S7: e-posta je podatek; ob zasebnem pravilu ne gre oblaku
-          (await zasebnoBlokiraOblak(root, zaupni.provider, NALOGA_POGOVORA))
-            ? ((prosnjaPoste = (await nacinZasebnega(root)) === "vprasaj"), { ok: false as const, sporocilo: await razlogZasebno(root, "e-pošte") })
-            : callProvider({ ...zaupni, text: hideSecret(text, zaupni.key), system, maxTokens: 800, najvecZnakov: 3000, najvecVhoda: 50_000, vsebinaKlica: false }),
-        )
+          if (await zasebnoBlokiraOblak(root, zaupni.provider, NALOGA_POGOVORA)) {
+            prosnjaPoste = (await nacinZasebnega(root)) === "vprasaj";
+            return { ok: false as const, sporocilo: await razlogZasebno(root, "e-pošte") };
+          }
+          const r = await callProvider({ ...zaupni, text: hideSecret(text, zaupni.key), system, maxTokens: 800, najvecZnakov: 3000, najvecVhoda: 50_000, vsebinaKlica: false });
+          return !r.ok && r.vzrok === "prijava" && vodja ? postaPrekVodje(system, text) : r;
+        })
       : vodja
-        // lastnik 19. 12. 2026: brez modela posto povzame vodja svetovalec; posta je podatek tretjih, zato ista vrata zasebnega kot zgoraj
-        ? await obdelajPostoVPogovoru(root, novo, async (system, text) => {
-            if (!(await zasebnoVOblakDovoljeno(root, NALOGA_POGOVORA))) {
-              prosnjaPoste = (await nacinZasebnega(root)) === "vprasaj";
-              return { ok: false as const, sporocilo: await razlogZasebno(root, "e-pošte") };
-            }
-            const r = await vodja.pogovor(system, text, prekinitevALS.getStore()?.signal);
-            return r.ok ? { ok: true as const, text: r.besedilo } : { ok: false as const };
-          })
+        ? await obdelajPostoVPogovoru(root, novo, postaPrekVodje)
         : null;
     if (posta !== null && prosnjaPoste) return brezZasebnegaVOblak(root, "e-pošta, prebrana prek n8n", novo, zgodovina);
     if (posta !== null) {
+      // prijava je samo majhno obvestilo pod odgovorom, enkrat na obdobje (kot na glavni poti)
+      const obvestiloPoste = postoPovzel && zaupni?.provider === "vertex"
+        ? (await import("./svetovalec-vodja.server.ts")).obvestiloEnkrat(postoPovzel, zdravjePrijave(), (await razresiJezikUporabnika(root)) === "en", (await import("./google-prijava-stanje.ts")).rodDelujocePrijave())
+        : null;
+      if (obvestiloPoste) posta.besedilo = `${posta.besedilo}\n\n(${obvestiloPoste})`;
       const nova = await dodajVPogovor(root, [
         { ...oznakaOS, vloga: "lastnik" as const, besedilo: celo, cas: new Date().toISOString() },
         { vloga: "lina" as const, besedilo: posta.besedilo, cas: new Date().toISOString(), ...(posta.podatek ? { izVirov: true as const } : {}) },
@@ -1771,7 +1788,11 @@ async function asistentPogovorNotranji(
   const sNeizvedenim = neizvedeno && sNeizvedenimDat ? `${sNeizvedenimDat}\n\n${opombaNeizvedenega(jezik)}` : sNeizvedenimDat;
   const sPreverbo = preverja ? `${sNeizvedenim}\n\n${opombaNepreverjenega(jezik)}`.trim() : sNeizvedenim;
   const zOpombo = rezultat.ok && rezultat.odrezano && sPreverbo ? `${sPreverbo}\n\n${opombaNepopolnega(jezik)}` : sPreverbo;
+  // prednastavitev »Lokalno« brez lokalnega modela: odgovoril je oblak, lastnik to izve pod odgovorom (ne samo v Nastavitvah)
+  const opombaLokalno = opombaLokalnoBrezModela(nacrt, jezik === "en");
+  if (opombaLokalno) rezultat.povratek = rezultat.povratek ? `${rezultat.povratek}) (${opombaLokalno}` : opombaLokalno;
   const sPovratkom = rezultat.povratek && zOpombo ? `${zOpombo}\n\n(${rezultat.povratek})` : zOpombo;
+  if (opombaLokalno && sPovratkom.includes(opombaLokalno)) opombaLokalnoPovedana();
   // NALOGA-77 (4): dokumenti podjetja so zasebni podatki - ce jih je obdelal oblak in ima lastnik lokalne mozgane, Lina to predlaga.
   const predlog = dokumenti.length && sPovratkom ? predlogLokalnihZaZasebno(brain.provider, await lokalniNamesceni(root).catch(() => false), jezik) : null;
   const sPredlogom = predlog ? `${sPovratkom}\n\n${predlog}` : sPovratkom;
@@ -1990,6 +2011,20 @@ async function pogovorSPriponkami(
       }
     }
   }
+  // lastnik 19. 12. 2026: potekla ali manjkajoča prijava Google ni odgovor - besedilne priponke (in kodo z GitHuba) prebere vodja svetovalec.
+  // Priponka je podatek tretjih: ista vrata zasebnega kot za oblačni model. Svetovalec dobi samo besedilo, zato binarne priponke (slika, PDF)
+  // ostanejo pri napaki prijave.
+  const brezPrijave = !rezultat.ok && (rezultat as { vzrok?: string }).vzrok === "prijava" && !pripravljeno.binarne.length && !zasebniNacrt?.zasebno && (await zasebnoVOblakDovoljeno(root, NALOGA_POGOVORA));
+  let odgovorilSvetovalec = false;
+  if (brezPrijave) {
+    const sv = await import("./svetovalec-vodja.server.ts");
+    const odg = await (await sv.vodjaSvetovalec(root))?.pogovor(vhod.system + NAVODILO_PRIPONK, vhod.text, prekinitevALS.getStore()?.signal);
+    if (odg?.ok) {
+      const obvestilo = sv.obvestiloEnkrat(odg.kdo, zdravjePrijave(), jezik === "en", (await import("./google-prijava-stanje.ts")).rodDelujocePrijave());
+      rezultat = { ok: true, text: odg.besedilo.slice(0, 12_000), ...(obvestilo ? { povratek: obvestilo } : {}) } as typeof rezultat;
+      odgovorilSvetovalec = true;
+    }
+  }
   if (!rezultat.ok) {
     // NALOGA-85: dnevna meja porabe - Lina vprasa (gumb »Da, nadaljuj danes«), besedilo se ne prepise v napako ponudnika
     if ("vzrok" in rezultat && rezultat.vzrok === "meja-porabe") return { ok: false, sporocilo: jezik === "en" ? SPOROCILO_DNEVNA_MEJA_EN : rezultat.sporocilo, zgodovina, mejaPorabe: true };
@@ -2012,7 +2047,11 @@ async function pogovorSPriponkami(
   const brezZnanjaPriponke = await obdelajOznakeZnanja(root, zaUcenje, false);
   const obdelan = (await obdelajOrkestrator(root, await obdelajOznakeN8n(root, await obdelajGradnjo(root, await obdelajClaudeCode(root, await obdelajUci(root, brezZnanjaPriponke, !prebrano && uc.vklopljeno), false), false), false), false)) || "…";
   const zOpomboPriponke = rezultat.ok && rezultat.odrezano ? `${obdelan}\n\n${opombaNepopolnega(jezik)}` : obdelan;
+  // prednastavitev »Lokalno« brez lokalnega modela: tudi priponko je prebral oblak, lastnik to izve (kot na glavni poti)
+  const opombaLokalno = opombaLokalnoBrezModela(plan, jezik === "en");
+  if (opombaLokalno) rezultat.povratek = rezultat.povratek ? `${rezultat.povratek}) (${opombaLokalno}` : opombaLokalno;
   const sPovratkomPriponke = rezultat.povratek ? `${zOpomboPriponke}\n\n(${rezultat.povratek})` : zOpomboPriponke;
+  if (opombaLokalno && sPovratkomPriponke.includes(opombaLokalno)) opombaLokalnoPovedana();
   const opozoriloMeje = await opozoriloDnevneMeje(jezik === "en" ? "en" : "sl", { dir: root }).catch(() => null);
   // F6: skrajšanje se nikoli ne zgodi tiho
   const skrajsano = besedilo.trim().length > MEJA_ZAHTEVE_S_PRIPONKO
@@ -2023,7 +2062,7 @@ async function pogovorSPriponkami(
   const cas = new Date().toISOString();
   const nova = await dodajVPogovor(root, [
     { vloga: "lastnik" as const, besedilo: zapisLastnika, cas },
-    { vloga: "lina" as const, besedilo: odgovor, cas: new Date().toISOString(), izPriponke: true as const, ...(izbira ? { mozgani: izbira.mozgani } : {}) },
+    { vloga: "lina" as const, besedilo: odgovor, cas: new Date().toISOString(), izPriponke: true as const, ...(izbira && !odgovorilSvetovalec ? { mozgani: izbira.mozgani } : {}) },
   ]);
   // naloga 46 (slepi pregled N6): odgovor na kodo GitHub lahko nosi besedilo iz zlonamernega repozitorija - v trajni spomin gre samo
   // dejstvo (kot pri novicah), ne Linina beseda

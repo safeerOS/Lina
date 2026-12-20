@@ -9,6 +9,7 @@
  * - Nadomestek samo ob prehodni napaki in samo na kljuc iste ali vecje moci; nikoli tiho nizje (raje vprasa).
  * - Nadomestek velja za ta klic: nic se ne shrani (ne zamenja modela, kljuca ali ponudnika za klice).
  */
+import { t } from "./besedila.ts";
 import { delezLokalnih } from "./delez-lokalnih.ts";
 import { requireOwner } from "./auth.server.ts";
 import { idKandidata, jePrednastavitev, jePrehodnaNapaka, jeStopnja, oceniModel, opisPrehodne, razvrstiZahtevnost, STOPNJE, vrstniRedPrednastavitve, type OpisNaloge, type Prednastavitev, type Stopnja } from "./izbira-mozganov.ts";
@@ -25,7 +26,17 @@ export { NASTAVITVE_IZBIRE, NAJVEC_VERIGE, nastavitveIzbire, urejenaVeriga, zase
 import { NASTAVITVE_IZBIRE, NALOGA_POGOVORA, nastavitveIzbire, prekliciPrivolitve, veljavnaVeriga, zabeleziPrivolitev, zasebnoVOblakDovoljeno, type Nastavitve } from "./zasebno-varovala.server.ts";
 
 export type Mozgani = Awaited<ReturnType<typeof kandidatiAsistentke>>["kandidati"][number] & { oznaka?: string };
-export type NacrtMozganov = { stopnja: Stopnja; razlog: string; red: Mozgani[]; /** S7: nacrt je za zasebne podatke (samo lokalni model) */ zasebno?: true };
+export type NacrtMozganov = { stopnja: Stopnja; razlog: string; red: Mozgani[]; /** S7: nacrt je za zasebne podatke (samo lokalni model) */ zasebno?: true; /** prednastavitev »lokalno« brez lokalnega modela: red je nadomestni (oblak), lastnik to izve */ lokalnoBrezModela?: true };
+
+/** Opomba pod odgovorom, ko prednastavitev »lokalno« nima lokalnega modela (nikoli tiho v oblak); enkrat na obdobje, da se pogovor ne polni. */
+let lokalnoPovedano = false;
+export function opombaLokalnoBrezModela(nacrt: { lokalnoBrezModela?: true } | null | undefined, en: boolean): string | null {
+  if (!nacrt?.lokalnoBrezModela) { lokalnoPovedano = false; return null; }
+  if (lokalnoPovedano) return null;
+  return t("mozLokalnoBrezModela", en ? "en" : "sl");
+}
+/** Klicatelj jo pokliče šele, ko je opomba res pripeta pod odgovor (odgovor brez opombe je ne porabi). */
+export function opombaLokalnoPovedana(): void { lokalnoPovedano = true; }
 export type OznakaMozganov = { ponudnik: BrainProvider; model: string; stopnja: Stopnja; razlog: string; preklop?: true };
 
 
@@ -71,7 +82,7 @@ export async function nacrtMozganov(dir: string | undefined, opis: OpisNaloge, o
   const izbrani = vrstniRedPrednastavitve(n.prednastavitev ?? "uravnotezeno", r.stopnja, vsi, n.prvi[r.stopnja]);
   const nadomestni = !izbrani.length && n.prednastavitev === "lokalno";
   const red = nadomestni ? vrstniRedPrednastavitve("uravnotezeno", r.stopnja, vsi, n.prvi[r.stopnja]) : izbrani;
-  return { ...r, ...(nadomestni ? { razlog: `${r.razlog}; prednastavitev lokalno: ni lokalnega modela, velja uravnoteženo` } : {}), red: usmeri(red, jeBrezOmrezja(), jeLokalniMozgan), ...(zasebno ? { zasebno: true as const } : {}) };
+  return { ...r, ...(nadomestni ? { razlog: `${r.razlog}; prednastavitev lokalno: ni lokalnega modela, velja uravnoteženo`, lokalnoBrezModela: true as const } : {}), red: usmeri(red, jeBrezOmrezja(), jeLokalniMozgan), ...(zasebno ? { zasebno: true as const } : {}) };
 }
 
 // --- dnevnik porabe po kljucu (brez kljuca; samo ponudnik in oznaka) ------------------------------------------------
@@ -216,6 +227,8 @@ export type StanjeIzbire = {
   vrstniRedUrejen: boolean;
   /** prednastavitev izbire (privzeto uravnotezeno) */
   prednastavitev: Prednastavitev;
+  /** prednastavitev »lokalno«, a lokalnega modela ni: velja nadomestni (oblačni) red - vmesnik to pove */
+  lokalnoBrezModela: boolean;
   /** S7: delez odgovorov Line, ki jih je dal lokalni model (null = se ni odgovorov z oznako) */
   delezLokalnih: { lokalno: number; skupaj: number; delez: number | null };
 } & ReturnType<typeof dnevnikIzbire>;
@@ -251,6 +264,7 @@ export async function stanjeIzbire(token: string | null, dir?: string): Promise<
     }),
     vrstniRedUrejen: Boolean(n.veriga?.length),
     prednastavitev: p,
+    lokalnoBrezModela: p === "lokalno" && !edini.some(jeLokalniMozgan),
     delezLokalnih: delezLokalnih(await (await import("./asistent-pogovor.server.ts")).preberiZgodovino(root).catch(() => [])),
     ...dnevnikIzbire(),
   };

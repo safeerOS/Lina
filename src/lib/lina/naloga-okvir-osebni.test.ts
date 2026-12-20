@@ -131,6 +131,10 @@ test("Računalnik nima vnosa v meniju, naslov strani pa ostane veljaven (obvesti
   }
   assert.equal(jeStran("ni-take-strani", "podjetje"), false);
   const okvir = beri("../../components/lina2/okvir.tsx");
-  assert.match(okvir, /aktivnaStran === "pogovor" \|\| aktivnaStran === "racunalnik" \? \(\s*<AsistentPanel\s+naloge=\{aktivnaStran === "racunalnik"\}/);
+  // namen: veja Pogovor/Računalnik izriše AsistentPanel z naloge=…; ovoj okoli plošče (platno pogovora, gumb) ni del trditve,
+  // med pogojem in ploščo pa ne sme biti veje druge strani
+  const veja = /aktivnaStran === "pogovor" \|\| aktivnaStran === "racunalnik" \? \(([\s\S]*?)<AsistentPanel\s+naloge=\{aktivnaStran === "racunalnik"\}/.exec(okvir);
+  assert.ok(veja, "veja Pogovor/Računalnik izriše AsistentPanel z naloge={aktivnaStran === \"racunalnik\"}");
+  assert.doesNotMatch(veja[1]!, /aktivnaStran === "(?!pogovor"|racunalnik")|\) : null\}\s*\{aktivnaStran/);
   assert.doesNotMatch(okvir, /<RacunalnikPanel/);
 });
