@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { zankaZaslonaStanjeFn, zankaZaslonaUkazFn } from "@/lib/lina/functions.ts";
 import { intervalVidno } from "../vidno-interval.ts";
-import { t2 } from "./besedila.ts";
+import { nalogaZanke, t2 } from "./besedila.ts";
 import { zankaZaPlosco, type ZankaPozornosti } from "./pozornost.ts";
 import { stanjeZanke } from "./stanje-dela.ts";
 import { nadzorNapove, potekZanke, trajanjeBesedilo, trajanjeKoraka } from "./dok-stanje.ts";
@@ -32,6 +32,8 @@ const GUMB = "min-h-[44px] min-w-[44px] rounded-full border border-[var(--color-
 /** Kar dok (dok.tsx) dobi od nadzora: stanje in ZE zgrajeni gumbi z zetonom, da se ukazi ne podvajajo. */
 export type DelZanke = {
   st: Stanje;
+  /** koda naloge, faza in kratek izid v eni vrstici (»N-0012 · Ustavljeno · razlog«); prazno, dokler zanka se ni tekla */
+  naloga: string;
   /** koncano delo, ki ga je lastnik videl in ga se ni skril */
   koncanViden: boolean;
   napaka: string;
@@ -41,6 +43,102 @@ export type DelZanke = {
   odprla: string;
   obrazecSmeri: ReactNode;
 };
+
+/** Koda naloge ob naslovu plosce (zunaj zivega obmocja: anketa je ne napoveduje); brez kode nic. */
+export function KodaNaloge({ koda }: { koda?: string }) {
+  return koda ? <span className="rounded-full border border-[var(--color-rule)] px-2 text-[0.8125rem]">{t2("zankaKoda").replace("{koda}", koda)}</span> : null;
+}
+
+/** Streznik med potrditvijo nov ukaz prezre: lastnik mora videti, zakaj (ni zivo obmocje; vprasanje napove dok). */
+export function NamigPotrditve({ id }: { id: string }) {
+  return <p id={id} className="w-full text-[0.8125rem]">{t2("zankaNajprejPotrdi")}</p>;
+}
+
+/** Vrstica stanja (zivo obmocje plosce in doka): korak in opis, po koncu izid. Kode naloge v njej ni (anketa bi jo brala znova). */
+export function vrsticaNadzora(st: { faza: string; korak: number; najvec: number; opis: string; izid: string }): string {
+  return TECE.has(st.faza)
+    ? `${t2("zankaDela").replace("{k}", String(st.korak)).replace("{n}", String(st.najvec))}${st.opis ? ` · ${st.opis}` : ""}`
+    : st.faza === "ustavljeno"
+      ? `${st.izid} ${t2("zankaUstavljena")}`
+      : st.izid;
+}
+
+/** Vnos cilja ali nove smeri. Med potrditvijo je oddaja onemogocena, vnos pa opisan z namigom, zakaj (dok in kartica ga dobita z obrazcem). */
+export function ObrazecSmeri({ vnosId, namigId, tece, caka, zaposlen, cilj, onCilj, onOddaj }: {
+  vnosId: string; namigId: string; tece: boolean; caka: boolean; zaposlen: boolean; cilj: string; onCilj: (v: string) => void; onOddaj: (e: FormEvent) => void;
+}) {
+  return (
+    <form className="flex flex-wrap gap-2" onSubmit={onOddaj}>
+      <label htmlFor={vnosId} className="sr-only">{t2(tece ? "zankaNovaSmer" : "zankaCilj")}</label>
+      <input
+        id={vnosId}
+        value={cilj}
+        maxLength={1000}
+        autoComplete="off"
+        placeholder={t2(tece ? "zankaNovaSmer" : "zankaCilj")}
+        onChange={(e) => onCilj(e.target.value)}
+        aria-describedby={caka ? namigId : undefined}
+        className="min-h-[44px] min-w-0 flex-1 rounded-full border border-[var(--color-rule)] bg-transparent px-3"
+      />
+      <button type="submit" className={GUMB} disabled={zaposlen || caka || !cilj.trim()}>{t2(tece ? "zankaSpremeni" : "zankaZacni")}</button>
+      {caka ? <NamigPotrditve id={namigId} /> : null}
+    </form>
+  );
+}
+
+/** Plosca nadzora na strani Pogovor / Naloge: izris iz podanega stanja in ZE zgrajenih gumbov (izvozen za preizkus izrisa). */
+export function PloscaNadzora({ st, nId, namigId, zVnosom, gumbi, odprla, obrazecSmeri, obStrani, odgovor, napaka }: {
+  st: Stanje; nId: string; namigId: string; zVnosom: boolean;
+  gumbi: Pick<DelZanke["gumbi"], "ustavi" | "dovoli" | "zavrni" | "nadaljuj" | "naredilSem" | "zapriZaslon">;
+  odprla: string; obrazecSmeri: ReactNode;
+  /** obrazec vprasanja ob strani (samo med delom in z vnosom) */
+  obStrani: ReactNode; odgovor: string; napaka: string;
+}) {
+  const tece = TECE.has(st.faza);
+  const konec = st.faza === "koncano" || st.faza === "ustavljeno";
+  const caka = st.faza === "caka_potrditev";
+  const vrstica = vrsticaNadzora(st);
+  // potek in trajanje zadnjega koraka (nova polja streznika, brana obrambno; isto branje kot dok)
+  const koraki = potekZanke(st.potek);
+  const trajanje = trajanjeKoraka(st.trajanje);
+  return (
+    <section className="flex flex-col gap-2 rounded-lg border border-[var(--color-rule)] bg-[var(--color-sheet)] p-2 text-sm" aria-labelledby={nId}>
+      <div className="flex flex-wrap items-center gap-2">
+        <strong id={nId}>{t2("zankaNaslov")}</strong>
+        <KodaNaloge koda={st.koda} />
+        {tece || konec ? <ZnackaStanja stanje={stanjeZanke(st.faza)} podrobno={caka ? t2("zankaPotrditev") : undefined} /> : null}
+        <span className="rounded-full border border-[var(--color-rule)] px-2 text-[0.8125rem] text-[var(--color-moss)]">{t2(st.zaslon === "svoj" ? "zankaSvoj" : "zankaTvoj")}</span>
+        {tece ? <div className="ml-auto flex flex-wrap gap-2">{gumbi.ustavi}</div> : null}
+      </div>
+      {st.cilj && tece ? <p className="text-[0.8125rem] font-semibold">{st.cilj}</p> : null}
+      <p role="status" aria-live="polite" className="text-[0.8125rem]">
+        {vrstica}
+      </p>
+      {tece && st.zadnje ? <p className="text-[0.8125rem] text-[var(--color-moss)]">{t2("zankaZadnje").replace("{d}", st.zadnje)}</p> : null}
+      {(tece || konec) && (koraki.length || trajanje) ? (
+        <details className="text-[0.8125rem]">
+          <summary className="cursor-pointer text-[var(--color-moss)]">{t2("zankaPotek")}</summary>
+          {koraki.length ? <ol className="mt-1 list-decimal pl-5">{koraki.map((k, i) => <li key={i}>{k}</li>)}</ol> : null}
+          {trajanje ? <p className="mt-1 text-[var(--color-moss)]">{trajanjeBesedilo(t2("zankaTrajanje"), trajanje)}</p> : null}
+        </details>
+      ) : null}
+      {caka ? (
+        <div className="flex flex-wrap gap-2">
+          {gumbi.dovoli}
+          {gumbi.zavrni}
+        </div>
+      ) : null}
+      {st.faza === "polovica" ? gumbi.nadaljuj : null}
+      {st.faza === "caka_tebe" ? gumbi.naredilSem : null}
+      {odprla ? <p className="text-[0.8125rem] text-[var(--color-moss)]">{odprla}</p> : null}
+      {gumbi.zapriZaslon}
+      {zVnosom ? obrazecSmeri : caka ? <NamigPotrditve id={namigId} /> : null}
+      {obStrani}
+      {zVnosom ? <p role="status" aria-live="polite" className="text-[0.8125rem]">{odgovor}</p> : null}
+      {napaka ? <p role="alert" className="text-[0.8125rem] text-[var(--color-signal)]">{napaka}</p> : null}
+    </section>
+  );
+}
 
 export function NadzorZanke({ zVnosom = true, napoved = false, onStanje, dok }: {
   /** Linin dok v glavi: izrise, kar vrne ta funkcija (tudi v mirovanju; null = stanje se ni znano) */
@@ -59,6 +157,7 @@ export function NadzorZanke({ zVnosom = true, napoved = false, onStanje, dok }: 
   const nId = useId();
   const vnosId = useId();
   const obId = useId();
+  const namigId = useId();
   const tece = !!st && TECE.has(st.faza);
   // med potrditvijo nova smer ne sme mimo Dovoli / Zavrni (nov cilj bi zbudil cakanje)
   const caka = st?.faza === "caka_potrditev";
@@ -163,17 +262,10 @@ export function NadzorZanke({ zVnosom = true, napoved = false, onStanje, dok }: 
 
   if (!st) return dok ? <>{dok(null)}</> : null;
   const konec = st.faza === "koncano" || st.faza === "ustavljeno";
-  const vrstica = tece
-    ? `${t2("zankaDela").replace("{k}", String(st.korak)).replace("{n}", String(st.najvec))}${st.opis ? ` · ${st.opis}` : ""}`
-    : st.faza === "ustavljeno"
-      ? `${st.izid} ${t2("zankaUstavljena")}`
-      : st.izid;
+  const vrstica = vrsticaNadzora(st);
   // dok: en stalen element zivega obmocja (isti polozaj v drevesu, napove tudi konec)
   const zivoObmocje = napoved ? <p className="sr-only" role="status" aria-live="polite">{nadzorNapove(st.faza, tece, konec) ? vrstica : ""}</p> : null;
-  // potek in trajanje zadnjega koraka (nova polja streznika, brana obrambno; isto branje kot dok)
-  const koraki = potekZanke(st.potek);
-  const trajanje = trajanjeKoraka(st.trajanje);
-  // gumbi z zetonom so zgrajeni ENKRAT; uporabita jih trak / plosca spodaj in dok
+  // gumbi z zetonom so zgrajeni ENKRAT; uporabita jih plosca spodaj in dok
   const gUstavi = (
     <button type="button" className={`${GUMB} border-[var(--color-signal)] font-semibold text-[var(--color-signal)]`} aria-keyshortcuts="Escape" title={t2("zankaUstaviNamig")} onClick={() => void poslji({ ukaz: "ustavi" })}>
       {t2("zankaUstavi")}
@@ -188,78 +280,31 @@ export function NadzorZanke({ zVnosom = true, napoved = false, onStanje, dok }: 
     <button type="button" className={`${GUMB} self-start`} disabled={zaposlen} onClick={() => void poslji({ ukaz: "zapri_zaslon" })}>{t2("zankaZapriZaslon")}</button>
   ) : null;
   const gNaredilSem = <button type="button" className={`${GUMB} self-start`} disabled={zaposlen} onClick={() => void poslji({ ukaz: "naredil_sem", zeton: st.zeton })}>{t2("zankaNaredilSem")}</button>;
-  const obrazecSmeri = (
-    <form className="flex flex-wrap gap-2" onSubmit={(e) => void oddaj(e)}>
-      <label htmlFor={vnosId} className="sr-only">{t2(tece ? "zankaNovaSmer" : "zankaCilj")}</label>
-      <input
-        id={vnosId}
-        value={cilj}
-        maxLength={1000}
-        autoComplete="off"
-        placeholder={t2(tece ? "zankaNovaSmer" : "zankaCilj")}
-        onChange={(e) => setCilj(e.target.value)}
-        className="min-h-[44px] min-w-0 flex-1 rounded-full border border-[var(--color-rule)] bg-transparent px-3"
-      />
-      <button type="submit" className={GUMB} disabled={zaposlen || caka || !cilj.trim()}>{t2(tece ? "zankaSpremeni" : "zankaZacni")}</button>
-    </form>
-  );
+  const obrazecSmeri = <ObrazecSmeri vnosId={vnosId} namigId={namigId} tece={tece} caka={caka} zaposlen={zaposlen} cilj={cilj} onCilj={setCilj} onOddaj={(e) => void oddaj(e)} />;
+  const gumbi = { ustavi: gUstavi, dovoli: gDovoli, zavrni: gZavrni, nadaljuj: gNadaljuj, naredilSem: gNaredilSem, skrij: gSkrij, zapriZaslon: gZapriZaslon };
   if (dok) {
     return (
       <>{zivoObmocje}
-        {dok({ st, koncanViden: konec && koncanPrikaz, napaka, gumbi: { ustavi: gUstavi, dovoli: gDovoli, zavrni: gZavrni, nadaljuj: gNadaljuj, naredilSem: gNaredilSem, skrij: gSkrij, zapriZaslon: gZapriZaslon }, odprla, obrazecSmeri })}
+        {dok({ st, naloga: nalogaZanke(st), koncanViden: konec && koncanPrikaz, napaka, gumbi, odprla, obrazecSmeri })}
       </>
     );
   }
   if (!tece && !konec && !zVnosom) return null;
 
-  return (
-    <section className="flex flex-col gap-2 rounded-lg border border-[var(--color-rule)] bg-[var(--color-sheet)] p-2 text-sm" aria-labelledby={nId}>
-      <div className="flex flex-wrap items-center gap-2">
-        <strong id={nId}>{t2("zankaNaslov")}</strong>
-        {tece || konec ? <ZnackaStanja stanje={stanjeZanke(st.faza)} /> : null}
-        <span className="rounded-full border border-[var(--color-rule)] px-2 text-[0.8125rem] text-[var(--color-moss)]">{t2(st.zaslon === "svoj" ? "zankaSvoj" : "zankaTvoj")}</span>
-        {tece ? <div className="ml-auto flex flex-wrap gap-2">{gUstavi}</div> : null}
-      </div>
-      {st.cilj && tece ? <p className="text-[0.8125rem] font-semibold">{st.cilj}</p> : null}
-      <p role="status" aria-live="polite" className="text-[0.8125rem]">
-        {vrstica}
-      </p>
-      {tece && st.zadnje ? <p className="text-[0.8125rem] text-[var(--color-moss)]">{t2("zankaZadnje").replace("{d}", st.zadnje)}</p> : null}
-      {(tece || konec) && (koraki.length || trajanje) ? (
-        <details className="text-[0.8125rem]">
-          <summary className="cursor-pointer text-[var(--color-moss)]">{t2("zankaPotek")}</summary>
-          {koraki.length ? <ol className="mt-1 list-decimal pl-5">{koraki.map((k, i) => <li key={i}>{k}</li>)}</ol> : null}
-          {trajanje ? <p className="mt-1 text-[var(--color-moss)]">{trajanjeBesedilo(t2("zankaTrajanje"), trajanje)}</p> : null}
-        </details>
-      ) : null}
-      {st.faza === "caka_potrditev" ? (
-        <div className="flex flex-wrap gap-2">
-          {gDovoli}
-          {gZavrni}
-        </div>
-      ) : null}
-      {st.faza === "polovica" ? gNadaljuj : null}
-      {st.faza === "caka_tebe" ? gNaredilSem : null}
-      {odprla ? <p className="text-[0.8125rem] text-[var(--color-moss)]">{odprla}</p> : null}
-      {gZapriZaslon}
-      {zVnosom ? obrazecSmeri : null}
-      {zVnosom && tece ? (
-        <form className="flex flex-wrap gap-2" onSubmit={(e) => void vprasajObStrani(e)}>
-          <label htmlFor={obId} className="sr-only">{t2("zankaObStraniVnos")}</label>
-          <input
-            id={obId}
-            value={vprasanje}
-            maxLength={400}
-            autoComplete="off"
-            placeholder={t2("zankaObStraniVnos")}
-            onChange={(e) => setVprasanje(e.target.value)}
-            className="min-h-[44px] min-w-0 flex-1 rounded-full border border-[var(--color-rule)] bg-transparent px-3"
-          />
-          <button type="submit" className={GUMB} disabled={sprasujem || !vprasanje.trim()}>{t2("zankaObStrani")}</button>
-        </form>
-      ) : null}
-      {zVnosom ? <p role="status" aria-live="polite" className="text-[0.8125rem]">{odgovor}</p> : null}
-      {napaka ? <p role="alert" className="text-[0.8125rem] text-[var(--color-signal)]">{napaka}</p> : null}
-    </section>
-  );
+  const obStrani = zVnosom && tece ? (
+    <form className="flex flex-wrap gap-2" onSubmit={(e) => void vprasajObStrani(e)}>
+      <label htmlFor={obId} className="sr-only">{t2("zankaObStraniVnos")}</label>
+      <input
+        id={obId}
+        value={vprasanje}
+        maxLength={400}
+        autoComplete="off"
+        placeholder={t2("zankaObStraniVnos")}
+        onChange={(e) => setVprasanje(e.target.value)}
+        className="min-h-[44px] min-w-0 flex-1 rounded-full border border-[var(--color-rule)] bg-transparent px-3"
+      />
+      <button type="submit" className={GUMB} disabled={sprasujem || !vprasanje.trim()}>{t2("zankaObStrani")}</button>
+    </form>
+  ) : null;
+  return <PloscaNadzora st={st} nId={nId} namigId={namigId} zVnosom={zVnosom} gumbi={gumbi} odprla={odprla} obrazecSmeri={obrazecSmeri} obStrani={obStrani} odgovor={odgovor} napaka={napaka} />;
 }

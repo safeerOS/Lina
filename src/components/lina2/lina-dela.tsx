@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { t2 } from "./besedila.ts";
+import { izidNalogeOdrezan, t2 } from "./besedila.ts";
 import { Ikona } from "./domov.tsx";
 import { potekZanke, trajanjeBesedilo, trajanjeKoraka } from "./dok-stanje.ts";
 import { stanjeKartice, type GumbKartice } from "./lina-dela.ts";
@@ -38,6 +38,8 @@ export function LinaDela({ d, onZaslon }: { d: DelZanke | null; onZaslon: () => 
   const tece = s.nacin === "dela" || s.nacin === "potrditev" || s.nacin === "polovica" || s.nacin === "caka_tebe";
   const koraki = potekZanke(st?.potek);
   const trajanje = trajanjeKoraka(st?.trajanje);
+  // koda naloge, faza in kratek izid (lastnik 20. 12. 2026): vidna, dokler kartica kaze delo ali konec; zivega obmocja tu ni
+  const naloga = s.nacin !== "neznano" && s.nacin !== "miruje" ? (d?.naloga ?? "") : "";
   const gumbi: Record<GumbKartice, ReactNode> = {
     zaslon: <button type="button" className="lina-dok-gumb" data-linin-zaslon="" onClick={onZaslon}>{t2("zankaPokaziZaslon")}</button>,
     ustavi: d?.gumbi.ustavi,
@@ -73,10 +75,13 @@ export function LinaDela({ d, onZaslon }: { d: DelZanke | null; onZaslon: () => 
         </p>
       )}
       {s.nacin === "miruje" ? <p className="lina-dela-opomba">{t2("domDelaPripravljena")}</p> : null}
+      {naloga ? <p className="lina-dela-opomba" data-naloga="">{naloga}</p> : null}
       {/* ob potrditvi je v kartici vprasanje (cilj je v Poteku in v doku), da so Dovoli enkrat / Zavrni vidni brez pomika */}
       {tece && s.nacin !== "potrditev" && st?.cilj ? <p className="lina-dela-cilj" title={st.cilj}>{st.cilj}</p> : null}
       {/* vprasanje je izpisano v celoti ob Dovoli enkrat / Zavrni: lastnik mora videti, kaj dovoljuje */}
       {s.nacin === "potrditev" ? <p className="lina-dela-vprasanje">{st?.opis || st?.zadnje || st?.cilj}</p> : null}
+      {/* nov ukaz Lina med potrditvijo prezre: lastnik to vidi brez odpiranja »Poteka« (odprt »Potek« ima isti stavek ob vnosu smeri) */}
+      {s.nacin === "potrditev" && !(potek && imaPotek) ? <p className="lina-dela-opomba">{t2("zankaNajprejPotrdi")}</p> : null}
       {tece && s.nacin !== "potrditev" && st?.opis ? <p className="lina-dela-opomba">{t2("domDelaTrenutno").replace("{o}", () => st.opis)}</p> : null}
       {s.korak ? (
         <p className="lina-dela-korak">
@@ -85,7 +90,8 @@ export function LinaDela({ d, onZaslon }: { d: DelZanke | null; onZaslon: () => 
           <span className="lina-dela-vrstica" aria-hidden="true" style={{ "--lina-dela-korak": s.korak.k, "--lina-dela-najvec": s.korak.n } as CSSProperties}><span /></span>
         </p>
       ) : null}
-      {s.nacin === "konec" && st?.izid ? <p className="lina-dela-cilj">{st.izid}</p> : null}
+      {/* kratek izid je ze v vrstici naloge; cel izid samo, ce vrstice naloge ni ali je izid v njej odrezan */}
+      {s.nacin === "konec" && st?.izid && (!naloga || izidNalogeOdrezan(st.izid)) ? <p className="lina-dela-cilj">{st.izid}</p> : null}
       {s.nacin === "konec" && d?.odprla ? <p className="lina-dela-opomba">{d.odprla}</p> : null}
       {d?.napaka ? <p role="alert" className="lina-dok-napaka"><Ikona ime="odjava" /> {d.napaka}</p> : null}
       <div className="lina-dela-gumbi">

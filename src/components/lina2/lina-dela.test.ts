@@ -5,6 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { podDokom } from "./dok-stanje.ts";
 import { stanjeKartice } from "./lina-dela.ts";
 
 const st = (faza: string, d: Record<string, unknown> = {}) => ({ faza, korak: 3, najvec: 30, opis: "Premikam racune", cilj: "Uredi mapo", izid: "", ...d });
@@ -59,5 +60,7 @@ test("lina-dela.tsx in dok.tsx: kartica je izris ISTE instance nadzora (portal),
   assert.doesNotMatch(k, /%/, "brez odstotkov napredka");
   const dok = readFileSync(new URL("./dok.tsx", import.meta.url), "utf8");
   assert.match(dok, /createPortal\(<LinaDela d=\{d\}/);
-  assert.match(dok, /!kartica && d\?\.napaka/, "napaka ukaza je na Domovu v kartici, ne se enkrat pod dokom");
+  // napaka ukaza je na Domovu v kartici, ne se enkrat pod dokom (odlocitev: dok-stanje.ts podDokom)
+  const zaprt = { razsirjeno: false, napaka: true, nadzorDrugje: true, nacin: "vrstica" } as const;
+  assert.deepEqual([podDokom({ ...zaprt, kartica: true }), podDokom({ ...zaprt, kartica: false })], [null, "napaka"]);
 });

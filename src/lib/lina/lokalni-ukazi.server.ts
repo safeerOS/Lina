@@ -109,7 +109,10 @@ function odgovorNaMcp(root: string, besedilo: string, zadnjiLinin: string, c: Ca
     // mrtvo vprasanje MCP: »da« nanj ne sme k modelu ali h kateri od drugih potrditev
     return fraza || (pritrdilo && jeVprasanjeMcp(zadnjiLinin)) ? { vrsta: "sporocilo_mcp", besedilo: "Dejanje zunanjega pomočnika (MCP) ne čaka več na potrditev; nič ni izvedeno. Če ste odgovorili na drugo vprašanje, odgovorite še enkrat." } : null;
   }
-  if (fraza && Date.now() - c.cas >= PREMISLEK_MCP_MS) return c.ukaz;
+  if (fraza && Date.now() - c.cas >= PREMISLEK_MCP_MS) {
+    potrjeniMcp.set(c.ukaz, Date.now());
+    return c.ukaz;
+  }
   if (fraza || pritrdilo) {
     // opomnik postane zadnje Linino sporocilo, zato ponovi dejanje in vprasanje se veze nanj
     const opomnik = `Ni še izvedeno: samo »da« dejanja zunanjega pomočnika ne potrdi. ${c.izvorno}`;
@@ -186,6 +189,13 @@ const napaka = (n: string): IzidLokalnega => ({ ok: false, napaka: n });
 const opazovani = new WeakMap<object, Okno | null>();
 /** Izid izvedbe po potrditvi za stanje_naloge. */
 const izidiOpazovanih = new WeakMap<object, IzidLokalnega>();
+/** Dejanja MCP, ki jih je lastnik potrdil s frazo, in cas potrditve (vprasanje je ze umaknjeno, izida se ni). */
+const potrjeniMcp = new WeakMap<object, number>();
+/**
+ * Potrjeno dejanje MCP se izvaja: stanjePotrditveMcp ta cas vraca ni_potrjeno, zato cakanje (cakaj_s) pocaka na izid. Samo branje.
+ * Velja najvec ROK_POTRDITVE_MS po potrditvi: izvedba, ki pade brez izida, cakanja ne drzi za vedno.
+ */
+export const seIzvajaMcp = (ukaz: object): boolean => !izidiOpazovanih.has(ukaz) && Date.now() - (potrjeniMcp.get(ukaz) ?? -Infinity) < ROK_POTRDITVE_MS;
 export const PREDPONA_MCP = "Zunanji pomočnik (MCP) prosi: ";
 export const PREMISLEK_MCP_MS = 2000;
 

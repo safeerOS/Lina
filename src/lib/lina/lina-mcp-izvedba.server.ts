@@ -10,20 +10,26 @@
  * Potrditev: varni ukazi (varenZaGlas: drsenje, navigacijske tipke) na Lininem zaslonu tecejo takoj; vse drugo vrne caka_potrditev, vprasanje sestavi
  * koda in ga doda v pogovor Line, izvede pa se samo po lastnikovi frazi »da, pomočnik« v Lini (lokalni-ukazi.server.ts cakajociKlik; goli »da« ne velja). Odjemalec MCP
  * nima poti do potrditve: ne pise v pogovor kot lastnik, ne more poslati potrdi_klik in ne potrjeno: true (pravilo vticnice OS).
+ *
+ * Dva kljuca (lastnik 20. 12. 2026): vloga visi na PRIJAVLJENI povezavi. Odjemalec jo navede v pozdravu, ker Lina dokaze zeton prva in mora
+ * ze takrat vedeti, kateri velja; preveri se samo zeton te vloge (bralni zeton se ne prijavi kot dejanja in obratno). Bralna povezava sme
+ * samo stanje_naloge brez zahteve; vse drugo zavrne izvediKlicMcp v prvi vrstici, pred vsakim ucinkom. Kljuca za urejanje ni: vklop MCP,
+ * nov zeton in stopnja opazovanja so samo v Lini (requireOwner).
  */
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { chmod, lstat, mkdir, unlink } from "node:fs/promises";
 import net from "node:net";
 import path from "node:path";
+import casovniki from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { ownerExists, requireOwner } from "./auth.server.ts";
 import { ROK_PREDLOGA_IZDAJE_MS } from "./cevovod-izdaje.ts";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
 import { enakoKonstantno, MAPA_KANALA, predolgaPot } from "./kanal-claude.ts";
-import { dokazMcp, ID_ZAHTEVE, IZZIV_MCP, NAJVEC_OKEN, NAJVEC_SLIKE_B, NAJVEC_VRSTICA_ZAHTEVE, nastavitveOdjemalcev, razberiKlic, RezalnikVrstic, ROK_PRIJAVE_MS, veljavenIdKlica, vMeji, type IzidMcp, type KlicMcp, type NastavitveMcp } from "./lina-mcp.ts";
-import { potVticniceMcp, preberiZetonMcp, zapisiZetonMcp } from "./lina-mcp.server.ts";
-import { cakajPotrditevMcp, izvediLokalniUkaz, cakaPotrditevLokalnih, jeJavenGostitelj, klikMcp, stanjePotrditveMcp, umakniPotrditevMcp, type IzidLokalnega, type OdvisnostiLokalnih, type UkazMcp } from "./lokalni-ukazi.server.ts";
+import { dokazMcp, ID_ZAHTEVE, IZZIV_MCP, KODA_NALOGE, NAJVEC_OKEN, NAJVEC_SLIKE_B, NAJVEC_V_VRSTI, NAJVEC_VRSTICA_ZAHTEVE, nastavitveOdjemalcev, razberiKlic, REZERVA_VRSTE_MS, RezalnikVrstic, ROK_KLICA_MS, ROK_PRIJAVE_MS, veljavenIdKlica, vMeji, type IzidMcp, type KlicMcp, type NastavitveMcp, type VlogaMcp } from "./lina-mcp.ts";
+import { dopolniBralniZetonMcp, potVticniceMcp, preberiZetonMcp, zapisiZetonMcp } from "./lina-mcp.server.ts";
+import { cakajPotrditevMcp, izvediLokalniUkaz, cakaPotrditevLokalnih, jeJavenGostitelj, klikMcp, seIzvajaMcp, stanjePotrditveMcp, umakniPotrditevMcp, type IzidLokalnega, type OdvisnostiLokalnih, type UkazMcp } from "./lokalni-ukazi.server.ts";
 import { CAKAJOCA_LISTINA, ROK_LISTINE_V_POGOVORU_MS, type CakajocaListina } from "./listina-pogovor.server.ts";
 import { CAKA_N8N_MS } from "./n8n.ts";
 import { okoljeLininegaZaslona } from "./navidezni-zaslon.server.ts";
@@ -40,6 +46,7 @@ import { ROK_VPRASANJA_MS } from "./vprasanja-agentov.ts";
 import { datotekaPaketa } from "./viri-paketa.server.ts";
 import { opisZadetkov, zakrijZaPosiljanje } from "./varovala-agentov.ts";
 import { ustavljenoVse, vrataDejanja } from "./vrata-dejanj.server.ts";
+import { konecZankeZaMcp, stanjeZankeZaMcp, type KonecZanke, type ZankaZaMcp } from "./zanka-zaslona.server.ts";
 
 export type OdvMcp = OdvisnostiLokalnih & {
   /** DISPLAY in XAUTHORITY Lininega zaslona (privzeto okoljeLininegaZaslona); null = ni vklopljen. */
@@ -48,7 +55,18 @@ export type OdvMcp = OdvisnostiLokalnih & {
   sporociLastniku?: (root: string, besedilo: string) => Promise<void>;
   /** Zadnje Linino sporocilo v pogovoru in njegov cas ISO (privzeto preberiZgodovino). */
   zadnjeLinino?: (root: string) => Promise<{ besedilo: string; cas: string } | undefined>;
+  /** Premor med branji stanja pri cakaj_s (privzeto casovnik, ki ne drzi procesa); preizkusi ga zamenjajo. */
+  pocakaj?: (ms: number) => Promise<unknown>;
+  /** Zanka na Lininem zaslonu za mapo (privzeto zanka te mape v procesu Line); preizkusi vbrizgajo svojo. Vedno samo njena ozka dostopa. */
+  zanka?: (root: string) => ZankaZaMcp | undefined;
 };
+
+/** Seja klica: vloga prijavljene povezave, signal zaprte povezave in ali je klic v vrstah cakal predolgo (odjemalec izida ne caka vec). */
+export type SejaMcp = { vloga?: VlogaMcp; signal?: AbortSignal; zastarel?: () => boolean };
+const BRALNI_KLJUC = "Bralni ključ: dovoljeno je samo stanje_naloge brez zahteva (koda in faza naloge na Lininem zaslonu ter čakanje na njen konec). Nič ni izvedeno in lastnik ni vprašan.";
+const ZASTAREL: IzidMcp = { koda: "napaka", besedilo: "Klic je predolgo čakal v vrsti: NI bil izveden in lastnik ni bil vprašan. Lahko ga pošljete znova." };
+/** Premor med branji stanja pri cakanju na zahteva: casovnik, ki procesa ne drzi (ref: false). */
+export const spanjeCakanja = (ms: number): Promise<unknown> => casovniki.setTimeout(ms, undefined, { ref: false });
 
 const zavrnjeno = (besedilo: string, nezaupano = false): IzidMcp => ({ koda: "zavrnjeno", besedilo, ...(nezaupano ? { nezaupano } : {}) });
 const razlog = (i: unknown) => (typeof (i as { napaka?: unknown } | null)?.napaka === "string" ? (i as { napaka: string }).napaka : "Ni dovoljeno.");
@@ -71,6 +89,13 @@ function zapomni(root: string, ukaz: object): string {
  */
 const ponudbe = new Map<string, Array<{ cas: number; kljuc: string; ukaz: object }>>();
 export const PREMOR_PONUDBE_MS = 5 * 60_000;
+/**
+ * Hkratnih cakanj stanje_naloge (cakaj_s) na mapo ZA VSAKO VLOGO posebej; nad tem klic odgovori takoj. Meji sta loceni, da bralni kljuc
+ * (cakanje na kodo) ne zasede mest kljucu za dejanja (cakanje na zahteva in na kodo) in obratno. Njuna vsota ne presega meje cakalcev
+ * zanke (NAJVEC_CAKALCEV v zanka-zaslona.server.ts), zato tudi tam ena vloga ne izrine druge.
+ */
+export const NAJVEC_CAKANJ = 4;
+export const NAJVEC_CAKANJ_BRANJA = 4;
 export const NAJVEC_PONUDB_NA_URO = 20;
 const svezePonudbe = (root: string) => (ponudbe.get(root) ?? []).filter((p) => Date.now() - p.cas < 3_600_000);
 
@@ -145,10 +170,12 @@ const izLokalnega = (ime: string, iz: IzidLokalnega): IzidMcp =>
   iz.ok ? { koda: "ok", besedilo: iz.izVirov ? ovij(ime, iz.rezultat) : iz.rezultat, ...(iz.izVirov ? { nezaupano: true } : {}) } : zavrnjeno(iz.izVirov ? ovij(ime, iz.napaka) : iz.napaka, iz.izVirov === true);
 
 /** Izvede en preverjen klic v procesu Line. */
-export async function izvediKlicMcp(dir: string | undefined, klic: KlicMcp, odv: OdvMcp = {}): Promise<IzidMcp> {
+export async function izvediKlicMcp(dir: string | undefined, klic: KlicMcp, odv: OdvMcp = {}, prekinjeno: () => boolean = () => false, seja: SejaMcp = {}): Promise<IzidMcp> {
+  // bralni kljuc: seznam dovoljenega (ne prepovedanega), pred vsem drugim; zavrnitev ne pusti sledi (brez zahteve, vprasanja, programa, zapisa ponudbe)
+  if (seja.vloga === "branje" && !(klic.orodje === "stanje_naloge" && klic.zahteva === undefined)) return zavrnjeno(BRALNI_KLJUC);
   const root = resolveDataDir(dir);
   const k = kontekstUpravljanja(root, odv);
-  if (klic.orodje === "stanje_naloge") return stanje(root, k, klic.zahteva, odv);
+  if (klic.orodje === "stanje_naloge") return stanje(root, k, klic, odv, prekinjeno, seja.signal, seja.vloga === "branje");
   if (await ustavljenoVse(root)) return zavrnjeno("Lastnik je ustavil vse (»Ustavi vse«): nič ni izvedeno.");
 
   if (klic.orodje === "seznam_oken" || klic.orodje === "posnetek_zaslona") {
@@ -181,7 +208,7 @@ export async function izvediKlicMcp(dir: string | undefined, klic: KlicMcp, odv:
   }
 
   // eno dejanje naenkrat: preverba »lastnik ze odloca« in novo vprasanje se ne smeta prepletati med povezavami
-  const delo = vrstaDejanj.then(() => dejanje(root, k, klic, odv));
+  const delo = vrstaDejanj.then(() => dejanje(root, k, klic, odv, seja.zastarel ?? (() => false)));
   vrstaDejanj = delo.catch(() => undefined);
   return delo;
 }
@@ -208,7 +235,9 @@ async function lastnikOdloca(root: string, odv: OdvMcp): Promise<boolean> {
   return Math.abs(Date.now() - Date.parse(zadnje.cas)) <= rok;
 }
 
-async function dejanje(root: string, k: ReturnType<typeof kontekstUpravljanja>, klic: KlicDejanja, odv: OdvMcp): Promise<IzidMcp> {
+async function dejanje(root: string, k: ReturnType<typeof kontekstUpravljanja>, klic: KlicDejanja, odv: OdvMcp, zastarel: () => boolean): Promise<IzidMcp> {
+  // vrsta dejanj je skupna vsem povezavam: klic, ki je v njej docakal rok odjemalca ali konec svoje povezave (izklop MCP, nov zeton), se ne izvede
+  if (zastarel()) return ZASTAREL;
   const zeOdloca = zavrnjeno("Lastnik v Lini že odloča o drugem vprašanju; poskusi, ko odgovori ali ko vprašanje poteče.");
   // odjemalec ne zamenja vprasanja, na katero lastnik ravno odgovarja, in ne premakne okna pod njim
   if (await lastnikOdloca(root, odv)) return zeOdloca;
@@ -227,6 +256,8 @@ async function dejanje(root: string, k: ReturnType<typeof kontekstUpravljanja>, 
     ...odv,
     izvedi: (p, a, o) => (zaslon && o?.env?.DISPLAY === zaslon.DISPLAY ? (odv.izvedi ?? privzetiIzvajalec)(p, a, o) : Promise.reject(new Error("Linin zaslon ni vec cilj"))),
   };
+  // takojsnje dejanje nima vprasanja: zadnja preverba roka in povezave je tu (pred tem je bilo vec klicev await)
+  if (zastarel()) return ZASTAREL;
   if (klic.orodje === "stevilke_elementov" && naLininem) return izLokalnega(klic.orodje, await izvediLokalniUkaz(root, { vrsta: "stevilke" }, samoLinin));
   if (klic.orodje === "takojsnji_ukaz" && klic.varen && (naLininem || klic.ukaz.vrsta === "skrij_stevilke")) return izLokalnega(klic.orodje, await izvediLokalniUkaz(root, klic.ukaz, klic.ukaz.vrsta === "skrij_stevilke" ? odv : samoLinin));
 
@@ -272,7 +303,10 @@ async function dejanje(root: string, k: ReturnType<typeof kontekstUpravljanja>, 
   // DNS sele po omejitvah: poizvedba za ime, ki ga izbere odjemalec, gre v omrezje pred lastnikovo potrditvijo
   if (u.vrsta === "odpri_url" && !(await jeJavenGostitelj(u.url, odv))) return zavrnjeno("Naslov kaže v zasebno omrežje ali ga ni mogoče razrešiti.");
   // od prve preverbe je minilo vec klicev await: Lina je lahko medtem kaj vprasala (pogovor), lastnik pa dal svoj ukaz (cakajPotrditevMcp)
-  const vprasanje = (await lastnikOdloca(root, odv)) ? null : cakajPotrditevMcp(root, u, opis, okno);
+  if (await lastnikOdloca(root, odv)) return zeOdloca;
+  // zadnja preverba roka in povezave pred vprasanjem: lastnik ne sme dobiti vprasanja za klic, ki ga je odjemalec ze odpisal
+  if (zastarel()) return ZASTAREL;
+  const vprasanje = cakajPotrditevMcp(root, u, opis, okno);
   if (!vprasanje) return zeOdloca;
   // vprasanje (besedilo odjemalca v njem je podatek) gre v pogovor Line; lastnik odgovori s frazo ali karkoli drugega (= ne)
   try {
@@ -288,21 +322,86 @@ async function dejanje(root: string, k: ReturnType<typeof kontekstUpravljanja>, 
   return { koda: "caka_potrditev", zahteva, besedilo: "Dejanje čaka lastnikovo potrditev v Lini (1 minuta). Stanje: stanje_naloge z zahteva.", nezaupano: true };
 }
 
-async function stanje(root: string, k: ReturnType<typeof kontekstUpravljanja>, zahteva: string | undefined, odv: OdvMcp): Promise<IzidMcp> {
+/** Hkratna cakanja na mapo in vlogo (zahteva in koda skupaj) in korak branja stanja zahteve (brez vrtenja v prazno). */
+const cakanja = new Map<string, number>();
+const KORAK_CAKANJA_MS = 300;
+/** Zasede mesto cakanja za mapo in vlogo; null = meja te vloge je dosezena (klic odgovori takoj). Vrne sprostitev. */
+function zasediCakanje(root: string, branje: boolean): (() => void) | null {
+  // locilo NUL: pot mape ga ne more vsebovati
+  const kljuc = `${branje ? "branje" : "dejanja"}\0${root}`;
+  const hkrati = cakanja.get(kljuc) ?? 0;
+  if (hkrati >= (branje ? NAJVEC_CAKANJ_BRANJA : NAJVEC_CAKANJ)) return null;
+  cakanja.set(kljuc, hkrati + 1);
+  return () => {
+    const ostane = (cakanja.get(kljuc) ?? 1) - 1;
+    if (ostane > 0) cakanja.set(kljuc, ostane);
+    else cakanja.delete(kljuc);
+  };
+}
+
+/**
+ * Stanje ene kode naloge na Lininem zaslonu: koda, faza in kratek izid (nic drugega: brez cilja, opisa, poteka, oken in zetona odgovora).
+ * S cakaj_s caka na DOGODEK konca te kode (brez ankete), do roka ali do zaprte povezave (signal). Neznana, pokvarjena ali koda iz
+ * prejsnjega zagona Line: takoj »Neznana koda.« (cakanja ni, cas odgovora ne pove nic). Izid je stalno besedilo zanke (ozka oblika:
+ * zanka-zaslona.server.ts) in tu se enkrat ena vrstica (prelom vrstice bi lahko ponaredil vrstico »faza:«).
+ * »Ustavi vse« tega branja NE zavrne: stanje je samo branje, po »Ustavi vse« pa je prav faza (ustavljeno) tisto, kar agent potrebuje;
+ * cakanje se konca, ko zanka ustavitev zabelezi (dogodek) ali ob roku cakaj_s, vedno z resnicno fazo.
+ */
+async function stanjeKode(root: string, koda: string, cakajS: number | undefined, odv: OdvMcp, signal: AbortSignal | undefined, branje: boolean): Promise<IzidMcp> {
+  const konec = (ms: number, s?: AbortSignal) => konecZankeZaMcp(root, koda, ms, s, odv.zanka?.(root));
+  const oblika = (z: KonecZanke): IzidMcp => (z.znana ? { koda: "ok", besedilo: `koda: ${z.koda}\nfaza: ${z.faza}\nizid: ${z.izid.replace(/\s+/g, " ").trim() || "-"}`, nezaupano: true } : { koda: "neveljavno", besedilo: "Neznana koda." });
+  if (!KODA_NALOGE.test(koda)) return oblika({ koda: "", faza: "miruje", izid: "", znana: false });
+  const sprosti = cakajS ? zasediCakanje(root, branje) : null;
+  // brez cakaj_s ali nad mejo cakanj: trenutno stanje takoj (rok 0)
+  if (!cakajS || !sprosti) return oblika(await konec(0));
+  try {
+    return oblika(await konec(cakajS * 1000, signal));
+  } finally {
+    sprosti();
+  }
+}
+
+async function stanje(root: string, k: ReturnType<typeof kontekstUpravljanja>, { zahteva, koda, cakajS }: Extract<KlicMcp, { orodje: "stanje_naloge" }>, odv: OdvMcp, prekinjeno: () => boolean, signal?: AbortSignal, samoBranje = false): Promise<IzidMcp> {
+  if (koda !== undefined) return stanjeKode(root, koda, cakajS, odv, signal, samoBranje);
   if (zahteva) {
+    const neznana: IzidMcp = { koda: "neveljavno", besedilo: "Neznana zahteva." };
     const z = zahteve.get(zahteva);
-    if (!z || z.root !== root || !ID_ZAHTEVE.test(zahteva)) return { koda: "neveljavno", besedilo: "Neznana zahteva." };
+    // neznana ali tuja zahteva nikoli ne caka (cas odgovora ne pove, ali ID obstaja drugje)
+    if (!z || z.root !== root || !ID_ZAHTEVE.test(zahteva)) return neznana;
+    // cakaj_s (zamisel: task_wait v muse4ai, MIT): samo bere stanje; ne potrdi, ne vprasa znova, ne podaljsa roka in ne bere pogovora
+    const caka = () => zahteve.get(zahteva) === z && (stanjePotrditveMcp(root, z.ukaz).stanje === "caka_potrditev" || seIzvajaMcp(z.ukaz));
+    const sprosti = cakajS && caka() ? zasediCakanje(root, samoBranje) : null;
+    if (cakajS && sprosti) {
+      try {
+        // meja je stevilo korakov, ne ura: premaknjena ura cakanja ne podaljsa
+        for (let i = Math.ceil((cakajS * 1000) / KORAK_CAKANJA_MS); i > 0 && caka() && !prekinjeno(); i--) {
+          await (odv.pocakaj ?? spanjeCakanja)(KORAK_CAKANJA_MS);
+          if (await ustavljenoVse(root)) return zavrnjeno("Lastnik je ustavil vse (»Ustavi vse«).");
+        }
+      } finally {
+        sprosti();
+      }
+      if (zahteve.get(zahteva) !== z) return neznana;
+    }
+    // potrjeno, izida se ni: »ni_potrjeno ... nic ni izvedeno« bi bila laz in povabilo k ponovitvi dejanja
+    if (seIzvajaMcp(z.ukaz)) return { koda: "ok", besedilo: "caka_potrditev: lastnik je potrdil, dejanje se izvaja; klici znova in dejanja ne ponavljaj." };
     const s = stanjePotrditveMcp(root, z.ukaz);
     if (s.stanje !== "izvedeno") return { koda: "ok", besedilo: s.stanje === "caka_potrditev" ? "caka_potrditev: lastnik še ni odgovoril." : "ni_potrjeno: lastnik ni potrdil (drugo sporocilo, rok ali novo dejanje); nic ni izvedeno." };
     if (await ustavljenoVse(root)) return zavrnjeno("Lastnik je ustavil vse (»Ustavi vse«).");
     const iz = izLokalnega("stanje_naloge", s.izid);
     return { ...iz, koda: "ok", besedilo: `${s.izid.ok ? "izvedeno" : "napaka"}: ${iz.besedilo}` };
   }
+  // koda in faza naloge na Lininem zaslonu (samo to: brez cilja, opisa in izida); brez naloge »-«
+  const naloga = stanjeZankeZaMcp(root, odv.zanka?.(root));
+  const kodaInFaza = [`koda: ${naloga.znana ? naloga.koda : "-"}`, `faza: ${naloga.faza}`];
+  // bralni kljuc: samo koda in faza (brez nacina, zaklepa lastnikovega zaslona, Lininega zaslona in »Ustavi vse«) in brez zagona programa
+  if (samoBranje) return { koda: "ok", besedilo: kodaInFaza.join("\n") };
   const deli = [
     `ustavi_vse: ${(await ustavljenoVse(root)) ? "da" : "ne"}`,
     `nacin: ${await nacinUpravljanja(root)}`,
     `linin_zaslon: ${(odv.linZaslon ?? okoljeLininegaZaslona)() ? "vklopljen" : "izklopljen"}`,
     `zaklenjen: ${(await k.zaslonZaklenjen()) ? "da" : "ne"}`,
+    ...kodaInFaza,
   ];
   return { koda: "ok", besedilo: deli.join("\n") };
 }
@@ -312,13 +411,16 @@ async function stanje(root: string, k: ReturnType<typeof kontekstUpravljanja>, z
 let aktivni: { streznik: net.Server; pot: string } | null = null;
 let zaganjanje: Promise<Zagon> | null = null;
 const odprte = new Set<net.Socket>();
+/** Stevilo odprtih povezav odjemalcev (obe vlogi). */
+export const odprtihSejMcp = (): number => odprte.size;
 
 /** Zakaj MCP ne tece; vmesnik pokaze besedilo za kodo. */
 export type RazlogMcp = "windows" | "skripta" | "pot" | "vticnica" | "geslo";
 type Zagon = { pot: string } | { koda: RazlogMcp | "izklopljen" };
 
 /** skripta in windows: samo preizkusi. */
-export type MoznostiStreznikaMcp = { skripta?: string; windows?: boolean; root?: string; odv?: OdvMcp; dnevnik?: (s: string) => void; zdaj?: () => number };
+/** ura: ura za starost klicev v vrsti povezave v ms (privzeto performance.now, ki ne skace); zdaj: ura za mejo klicev na minuto. */
+export type MoznostiStreznikaMcp = { skripta?: string; windows?: boolean; root?: string; odv?: OdvMcp; dnevnik?: (s: string) => void; zdaj?: () => number; ura?: () => number };
 
 /** Zazene vticnico (idempotentno). null = MCP ni vklopljen, ni lastnika, Windows ali mapa ni varna. */
 export function zazeniLinaMcp(m: MoznostiStreznikaMcp = {}): Promise<string | null> {
@@ -335,26 +437,28 @@ const SKRIPTA_RAZVOJ = path.resolve(path.dirname(fileURLToPath(import.meta.url))
 const skriptaMcp = (m: MoznostiStreznikaMcp) => m.skripta ?? datotekaPaketa("lina-mcp.mjs", SKRIPTA_RAZVOJ);
 const ovira = (m: MoznostiStreznikaMcp): RazlogMcp | null => ((m.windows ?? jeWindows()) ? "windows" : existsSync(skriptaMcp(m)) ? null : "skripta");
 
-/** vklopljen = zeton obstaja in vticnica tece (tudi ce skripta manjka: lastnik ga mora moci izklopiti). nastavitve: brez zetona. koda: zakaj ni na voljo ali ni uspelo. */
-export type StanjeLinaMcp = { naVoljo: boolean; vklopljen: boolean; koda: RazlogMcp | null; nastavitve: NastavitveMcp | null };
+/**
+ * vklopljen = zeton obstaja in vticnica tece (tudi ce skripta manjka: lastnik ga mora moci izklopiti). nastavitve: vnosi za kljuc za
+ * dejanja (kot prej), brez zetona. nastavitveBranja: vnosi za bralni kljuc; polja ni, dokler bralni kljuc ni izdan. koda: zakaj ni na
+ * voljo ali ni uspelo.
+ */
+export type StanjeLinaMcp = { naVoljo: boolean; vklopljen: boolean; koda: RazlogMcp | null; nastavitve: NastavitveMcp | null; nastavitveBranja?: NastavitveMcp };
 
 async function stanjeMcp(root: string, m: MoznostiStreznikaMcp, napaka: RazlogMcp | null = null): Promise<StanjeLinaMcp> {
   const o = ovira(m);
   const vklopljen = aktivni?.pot === potVticniceMcp(root) && (await preberiZetonMcp(root)) !== null;
   const skripta = skriptaMcp(m);
-  return {
-    naVoljo: !o,
-    vklopljen,
-    koda: o ?? napaka,
-    nastavitve: vklopljen && !o
-      ? nastavitveOdjemalcev({
-        ukaz: process.execPath,
-        argumenti: [...(skripta.endsWith(".mts") ? ["--experimental-strip-types", "--no-warnings"] : []), skripta],
-        // v namestitvi je process.execPath lupina Electron: brez te spremenljivke bi odjemalec MCP odprl okno Line
-        okolje: { LINA_DATA: root, ...(process.env.ELECTRON_RUN_AS_NODE ? { ELECTRON_RUN_AS_NODE: "1" } : {}) },
-      })
-      : null,
-  };
+  const vnosi = (vloga: VlogaMcp) =>
+    nastavitveOdjemalcev({
+      ukaz: process.execPath,
+      argumenti: [...(skripta.endsWith(".mts") ? ["--experimental-strip-types", "--no-warnings"] : []), skripta],
+      // v namestitvi je process.execPath lupina Electron: brez te spremenljivke bi odjemalec MCP odprl okno Line
+      okolje: { LINA_DATA: root, ...(vloga === "branje" ? { LINA_MCP_KLJUC: "branje" } : {}), ...(process.env.ELECTRON_RUN_AS_NODE ? { ELECTRON_RUN_AS_NODE: "1" } : {}) },
+    });
+  // klice ga samo lastnik (requireOwner): stara datoteka dobi bralni kljuc, ko lastnik odpre nastavitve vklopljenega MCP; izklopljen nikoli
+  if (vklopljen && !o) await dopolniBralniZetonMcp(root).catch(() => false);
+  const bralni = vklopljen && !o && (await preberiZetonMcp(root, "branje")) !== null;
+  return { naVoljo: !o, vklopljen, koda: o ?? napaka, nastavitve: vklopljen && !o ? vnosi("dejanja") : null, ...(bralni ? { nastavitveBranja: vnosi("branje") } : {}) };
 }
 
 export async function stanjeLinaMcpLastnik(token: string | null, dir?: string, m: MoznostiStreznikaMcp = {}): Promise<StanjeLinaMcp> {
@@ -363,15 +467,16 @@ export async function stanjeLinaMcpLastnik(token: string | null, dir?: string, m
   return stanjeMcp(root, m);
 }
 
-/** Prekine odprte seje in zavrze vprasanje MCP, ki caka potrditev (ne lastnikovega klika). */
+/** Prekine odprte seje obeh vlog in zavrze vprasanje MCP, ki caka potrditev (ne lastnikovega klika). */
 function prekiniSeje(root: string): void {
   for (const s of odprte) s.destroy();
   umakniPotrditevMcp(root);
 }
 
 /**
- * Lastnik vklopi ali izklopi MCP (privzeto izklopljeno; klice ga nastavitev v Lini). Ponoven vklop zetona ne zamenja; nov zeton samo z
- * izrecnim novZeton (odprte seje odpadejo). Neuspel vklop zeton odstrani, sicer bi se MCP vklopil ob naslednjem zagonu Line.
+ * Lastnik vklopi ali izklopi MCP (privzeto izklopljeno; klice ga nastavitev v Lini). Vklop izda OBA kljuca (dejanja in branje), izklop
+ * odstrani oba. Ponoven vklop zetonov ne zamenja (stari datoteki samo doda bralnega); nov zeton samo z izrecnim novZeton in zamenja OBA
+ * (odprte seje obeh vlog odpadejo). Neuspel vklop zetona odstrani, sicer bi se MCP vklopil ob naslednjem zagonu Line.
  */
 export async function nastaviLinaMcpLastnik(vklop: unknown, token: string | null, dir?: string, m: MoznostiStreznikaMcp = {}, novZeton: unknown = false): Promise<StanjeLinaMcp> {
   const root = resolveDataDir(dir);
@@ -389,7 +494,7 @@ export async function nastaviLinaMcpLastnik(vklop: unknown, token: string | null
   if (novZeton === true || !(await preberiZetonMcp(root))) {
     await zapisiZetonMcp(root, true);
     prekiniSeje(root);
-  }
+  } else await dopolniBralniZetonMcp(root);
   const z = await zagon({ ...m, root });
   if ("pot" in z) return stanjeMcp(root, m);
   await zapisiZetonMcp(root, false);
@@ -423,7 +528,8 @@ async function zazeni(m: MoznostiStreznikaMcp): Promise<Zagon> {
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") return { koda: "vticnica" };
   }
-  const klici: number[] = []; // meja klicev velja za vse povezave skupaj
+  // meja klicev velja za vse povezave iste vloge skupaj; bralni agent ne porabi meje kljuca za dejanja
+  const klici: Record<VlogaMcp, number[]> = { dejanja: [], branje: [] };
   const streznik = net.createServer((sock) => povezava(sock, root, m, klici));
   streznik.maxConnections = 8;
   const ok = await new Promise<boolean>((res) => {
@@ -438,22 +544,38 @@ async function zazeni(m: MoznostiStreznikaMcp): Promise<Zagon> {
   return { pot };
 }
 
-function povezava(sock: net.Socket, root: string, m: MoznostiStreznikaMcp, klici: number[]): void {
+function povezava(sock: net.Socket, root: string, m: MoznostiStreznikaMcp, klici: Record<VlogaMcp, number[]>): void {
   const vrstice = new RezalnikVrstic(NAJVEC_VRSTICA_ZAHTEVE);
   let faza: "pozdrav" | "prijava" | "prijavljen" = "pozdrav";
   let c = "";
   let s = "";
   let zetonPrijave = "";
+  let vloga: VlogaMcp = "dejanja";
   let veriga: Promise<void> = Promise.resolve();
+  /** vrstice, ki so prisle in se cakajo na svoj korak v verigi */
+  let vVrsti = 0;
+  const ura = m.ura ?? (() => performance.now());
+  const zaprta = new AbortController();
   const casovnik = setTimeout(() => sock.destroy(), ROK_PRIJAVE_MS);
   const poslji = (o: unknown) => { if (!sock.destroyed) sock.write(`${JSON.stringify(o)}\n`); };
   const zavrni = () => { poslji({ vrsta: "napaka", razlog: "zavrnjeno" }); sock.destroy(); };
+  /** Zeton vloge te povezave se prebere ob vsakem koraku: zamenjan ali izbrisan zeton (izklop) velja takoj. null = povezava ne velja vec. */
+  const zetonVloge = async (): Promise<string | null> => {
+    const zeton = await preberiZetonMcp(root, vloga);
+    return zeton && (await ownerExists(root)) ? zeton : null;
+  };
   sock.setEncoding("utf8");
   sock.on("error", () => sock.destroy());
   odprte.add(sock);
-  sock.on("close", () => { clearTimeout(casovnik); odprte.delete(sock); });
+  sock.on("close", () => { clearTimeout(casovnik); odprte.delete(sock); zaprta.abort(); });
   sock.on("data", (kos: string) => vrstice.dodaj(kos, (v) => {
+    if (sock.destroyed) return;
+    // omejena vrsta: odjemalec, ki posilja hitreje, kot Lina dela, ne polni pomnilnika (kot predolga vrstica: zavrnitev in konec)
+    if (vVrsti >= NAJVEC_V_VRSTI) return zavrni();
+    vVrsti++;
+    const prejeto = ura();
     veriga = veriga.then(async () => {
+      vVrsti--;
       if (sock.destroyed) return;
       let sp: Record<string, unknown>;
       try {
@@ -461,12 +583,16 @@ function povezava(sock: net.Socket, root: string, m: MoznostiStreznikaMcp, klici
       } catch {
         return zavrni();
       }
-      // zeton se prebere ob vsakem koraku: zamenjan ali izbrisan zeton (izklop) velja takoj
-      const zeton = await preberiZetonMcp(root);
-      if (!zeton || !(await ownerExists(root))) return zavrni();
       if (faza === "pozdrav") {
         if (sp.vrsta !== "pozdrav" || typeof sp.c !== "string" || !IZZIV_MCP.test(sp.c)) return zavrni();
-        c = sp.c;
+        // vlogo navede odjemalec (brez nje »dejanja«, kot pred bralnim kljucem); preveri se zeton SAMO te vloge, neznana vloga je zavrnjena
+        if (sp.vloga !== undefined && sp.vloga !== "dejanja" && sp.vloga !== "branje") return zavrni();
+        vloga = sp.vloga ?? "dejanja";
+      }
+      const zeton = await zetonVloge();
+      if (!zeton) return zavrni();
+      if (faza === "pozdrav") {
+        c = sp.c as string;
         s = randomBytes(24).toString("base64url");
         faza = "prijava";
         return poslji({ vrsta: "izziv", s, dokaz: dokazMcp(zeton, "streznik", c, s) });
@@ -481,10 +607,29 @@ function povezava(sock: net.Socket, root: string, m: MoznostiStreznikaMcp, klici
       if (!enakoKonstantno(zeton, zetonPrijave)) return zavrni();
       if (sp.vrsta !== "klic" || !veljavenIdKlica(sp.id)) return;
       const id = sp.id;
-      if (!vMeji(klici, (m.zdaj ?? Date.now)())) return poslji({ vrsta: "izid", id, koda: "prevec", besedilo: "Prevec klicev v eni minuti; poskusi pozneje." });
+      // klic je v vrsti docakal rok odjemalca (ta je svojemu programu ze vrnil napako ali jo bo vsak hip) ali pa povezave ni vec (izklop MCP,
+      // nov zeton, odjemalec je odsel): ne izvede se in lastnika ne vprasa
+      const zastarel = () => sock.destroyed || ura() - prejeto > ROK_KLICA_MS - REZERVA_VRSTE_MS;
+      if (zastarel()) return poslji({ vrsta: "izid", id, ...ZASTAREL });
+      if (!vMeji(klici[vloga], (m.zdaj ?? Date.now)())) return poslji({ vrsta: "izid", id, koda: "prevec", besedilo: "Prevec klicev v eni minuti; poskusi pozneje." });
       const k = razberiKlic(sp.ime, sp.argumenti);
-      const iz: IzidMcp = typeof k === "string" ? { koda: "neveljavno", besedilo: k } : await izvediKlicMcp(root, k, m.odv).catch(() => ({ koda: "napaka" as const, besedilo: "Izvedba ni uspela." }));
-      poslji({ vrsta: "izid", id, ...iz });
+      if (typeof k === "string") return poslji({ vrsta: "izid", id, koda: "neveljavno", besedilo: k });
+      const izvedi = (kl: KlicMcp = k) => izvediKlicMcp(root, kl, m.odv, () => sock.destroyed, { vloga, signal: zaprta.signal, zastarel }).catch((): IzidMcp => ({ koda: "napaka", besedilo: "Izvedba ni uspela." }));
+      if (k.orodje === "stanje_naloge" && k.cakajS) {
+        // cas v vrsti se odsteje od cakanja: odgovor pride pred rokom odjemalca; manj kot sekunda = trenutno stanje brez cakanja
+        const cakajS = Math.min(k.cakajS, Math.floor((ROK_KLICA_MS - REZERVA_VRSTE_MS - (ura() - prejeto)) / 1000));
+        const skrajsan: KlicMcp = { ...k, cakajS: cakajS >= 1 ? cakajS : undefined };
+        // cakanje (do NAJVEC_CAKANJA_S) tece ZUNAJ verige: drugi klici povezave ne cakajo nanj; dejanja ostanejo v verigi, eno za drugim.
+        // Pozen odgovor gre ven samo, ce zeton se velja (ista preverba kot pri vsakem koraku verige).
+        void izvedi(skrajsan).then(async (iz) => {
+          if (sock.destroyed) return;
+          const zdajsnji = await zetonVloge();
+          if (!zdajsnji || !enakoKonstantno(zdajsnji, zetonPrijave)) return zavrni();
+          poslji({ vrsta: "izid", id, ...iz });
+        }).catch(() => { sock.destroy(); });
+        return;
+      }
+      poslji({ vrsta: "izid", id, ...(await izvedi()) });
     }).catch(() => { sock.destroy(); });
   }, () => zavrni()));
 }

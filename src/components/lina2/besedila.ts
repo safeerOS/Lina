@@ -318,6 +318,9 @@ export const sl2 = {
   dokCaka: "Lina čaka vaše dovoljenje",
   zankaZapriZaslon: "Zapri Linin zaslon",
   zankaSkrij: "Skrij",
+  zankaKoda: "Naloga {koda}",
+  zankaPotrditev: "potrditev",
+  zankaNajprejPotrdi: "Najprej dovolite ali zavrnite korak, ki čaka. Nov ukaz Lina sprejme šele potem.",
   platnoOznaka: "Platno",
   platnoLinaDela: "Lina dela",
   platnoPoraba: "Poraba",
@@ -347,12 +350,18 @@ export const sl2 = {
   mcpOpis: "Claude Code, Codex in Cursor na tem računalniku smejo videti Linin zaslon ter na njem drseti in pritiskati navigacijske tipke, klik, vpis besedila in vsako dejanje na vašem zaslonu pa se izvedejo samo, ko v Lini odgovorite »da, pomočnik«.",
   mcpNastavitve: "V nastavitve programa kopirajte ta vnos. Žetona v njem ni, program ga prebere sam.",
   mcpKopiraj: "Kopiraj za {program}",
-  mcpKopirano: "Kopirano: vnos za {program}.",
+  mcpKopirano: "Kopirano: vnos za {program} ({kljuc}).",
   mcpKopiranjeNapaka: "Kopiranje ni uspelo. Označite besedilo vnosa in ga kopirajte sami.",
   mcpNovZeton: "Nov žeton",
-  mcpNovZetonOpis: "Prekine vse odprte seje. Programi s tem vnosom se ob naslednjem klicu povežejo znova; dostop jim vzamete z izklopom.",
-  mcpNovZetonVprasanje: "Ustvarim nov žeton? Vse odprte seje zunanjih programov se prekinejo, dejanje, ki čaka vašo potrditev, pa se zavrže.",
-  mcpNovZetonNarejen: "Nov žeton je ustvarjen, odprte seje so prekinjene.",
+  mcpNovZetonOpis: "Zamenja oba ključa in prekine vse odprte seje. Programi s tem vnosom se ob naslednjem klicu povežejo znova; dostop jim vzamete z izklopom.",
+  mcpNovZetonVprasanje: "Zamenjam oba ključa z novima? Vse odprte seje zunanjih programov se prekinejo, dejanje, ki čaka vašo potrditev, pa se zavrže.",
+  mcpNovZetonNarejen: "Ključa sta zamenjana, odprte seje so prekinjene.",
+  mcpKljuci: "Kateri ključ dobi program",
+  mcpKljucBranje: "Bralni ključ",
+  mcpKljucBranjeOpis: "Samo stanje naloge in čakanje na konec naloge; ne vidi zaslona, ne klika, ne piše in ne odpira naslovov.",
+  mcpKljucDejanja: "Ključ za dejanja",
+  mcpKljucDejanjaOpis: "Vidi Linin zaslon ter na njem drsi in pritiska navigacijske tipke; klik, vpis besedila, odpiranje naslovov in vsako dejanje na vašem zaslonu čakajo vašo potrditev v Lini.",
+  mcpKljucMeja: "Program MCP teče pod vašim računom in ključ prebere iz Linine mape, zato bralni ključ omejuje priklopljenega agenta, ne programa, ki teče kot vi.",
   mcpNapaka: "Nastavitve MCP ni bilo mogoče spremeniti. Poskusite znova.",
   mcpNapakaWindows: "Na Windows povezava MCP še ni na voljo.",
   mcpNapakaSkripta: "V tej namestitvi Line manjka program za povezavo MCP (lina-mcp), zato vklop ni mogoč.",
@@ -1313,6 +1322,9 @@ export const en2: { [K in Beseda2]: string } = {
   dokCaka: "Lina is waiting for your permission",
   zankaZapriZaslon: "Close Lina's screen",
   zankaSkrij: "Hide",
+  zankaKoda: "Task {koda}",
+  zankaPotrditev: "approval",
+  zankaNajprejPotrdi: "First allow or deny the waiting step. Lina accepts a new command only after that.",
   platnoOznaka: "Canvas",
   platnoLinaDela: "Lina at work",
   platnoPoraba: "Usage",
@@ -1342,12 +1354,18 @@ export const en2: { [K in Beseda2]: string } = {
   mcpOpis: "Claude Code, Codex and Cursor on this computer may see Lina's screen and scroll and press navigation keys on it, while clicks, typing and every action on your own screen run only after you reply »da, pomočnik« in Lina.",
   mcpNastavitve: "Copy this entry into the program's settings. It contains no token; the program reads it by itself.",
   mcpKopiraj: "Copy for {program}",
-  mcpKopirano: "Copied: entry for {program}.",
+  mcpKopirano: "Copied: entry for {program} ({kljuc}).",
   mcpKopiranjeNapaka: "Copying failed. Select the entry text and copy it yourself.",
   mcpNovZeton: "New token",
-  mcpNovZetonOpis: "Disconnects all open sessions. Programs with this entry reconnect on their next call; to take access away, switch this off.",
-  mcpNovZetonVprasanje: "Create a new token? All open sessions of external programs are disconnected and an action waiting for your confirmation is discarded.",
-  mcpNovZetonNarejen: "A new token was created and open sessions were disconnected.",
+  mcpNovZetonOpis: "Replaces both keys and disconnects all open sessions. Programs with this entry reconnect on their next call; to take access away, switch this off.",
+  mcpNovZetonVprasanje: "Replace both keys with new ones? All open sessions of external programs are disconnected and an action waiting for your confirmation is discarded.",
+  mcpNovZetonNarejen: "Both keys were replaced and open sessions were disconnected.",
+  mcpKljuci: "Which key the program gets",
+  mcpKljucBranje: "Read key",
+  mcpKljucBranjeOpis: "Only task status and waiting for a task to finish; it cannot see the screen, click, type or open addresses.",
+  mcpKljucDejanja: "Action key",
+  mcpKljucDejanjaOpis: "Sees Lina's screen and may scroll and press navigation keys there; clicking, typing text, opening addresses and every action on your screen wait for your confirmation in Lina.",
+  mcpKljucMeja: "The MCP program runs under your account and reads the key from Lina's folder, so the read key limits a connected agent, not a program running as you.",
   mcpNapaka: "The MCP setting could not be changed. Try again.",
   mcpNapakaWindows: "The MCP connection is not available on Windows yet.",
   mcpNapakaSkripta: "This Lina installation is missing the MCP connection program (lina-mcp), so it cannot be switched on.",
@@ -2001,6 +2019,19 @@ export const NAPIS_OKOLJA: Record<IdOkolja, Beseda2> = {
 /** Privzeto jezik vmesnika (glej jezikVmesnika v lib/lina/besedila.ts). */
 export function t2(kljuc: Beseda2, jezik: Jezik = jezikVmesnika()): string {
   return (jezik === "en" ? en2 : sl2)[kljuc];
+}
+
+const BESEDA_FAZE: Record<string, Beseda2> = { dela: "sdIzvaja", caka_potrditev: "sdCaka", caka_tebe: "sdCaka", polovica: "sdCaka", ustavljeno: "sdUstavljeno", koncano: "sdKoncano" };
+/** Najvec znakov izida v vrstici naloge (z »…« vred); daljsi izid je odrezan in ga dok oziroma kartica pokazeta se celega. */
+export const NAJVEC_IZIDA_NALOGE = 120;
+export const izidNalogeOdrezan = (izid?: string): boolean => (izid ?? "").length > NAJVEC_IZIDA_NALOGE;
+/** Vrstica naloge na Lininem zaslonu: koda, faza z isto besedo kot znacka stanja in kratek izid (»N-0012 · Ustavljeno · razlog«); brez kode prazno. */
+export function nalogaZanke(z: { koda?: string; faza: string; izid?: string }, jezik: Jezik = jezikVmesnika()): string {
+  if (!z.koda) return "";
+  const beseda = BESEDA_FAZE[z.faza];
+  const izid = z.izid ?? "";
+  const kratek = izidNalogeOdrezan(izid) ? `${izid.slice(0, NAJVEC_IZIDA_NALOGE - 1).trimEnd()}…` : izid;
+  return [z.koda, beseda && t2(beseda, jezik), z.faza === "caka_potrditev" && t2("zankaPotrditev", jezik), kratek].filter(Boolean).join(" · ");
 }
 
 /** Okvirna ocena v listini (kartica projekta in polje »Čaka tebe«): isto besedilo povsod, kjer lastnik potrdi listino. */

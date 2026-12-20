@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent as TipkaReact } from "react";
 import { createPortal } from "react-dom";
-import { t2 } from "./besedila.ts";
+import { izidNalogeOdrezan, t2 } from "./besedila.ts";
 import { Ikona } from "./domov.tsx";
-import { fokusPoIzgubi, jeBliznjicaDoka, mikrofonDoka, napovedDoka, postanekTab, premikFokusa, stanjeDoka, trajanjeBesedilo, type GlasDoka, type GumbDoka } from "./dok-stanje.ts";
+import { fokusPoIzgubi, jeBliznjicaDoka, mikrofonDoka, napovedDoka, podDokom, postanekTab, premikFokusa, stanjeDoka, trajanjeBesedilo, type GlasDoka, type GumbDoka } from "./dok-stanje.ts";
 import { LinaDela } from "./lina-dela.tsx";
 import { NadzorZanke, type DelZanke } from "./nadzor-zanke.tsx";
 import type { ZankaPozornosti } from "./pozornost.ts";
@@ -36,7 +36,8 @@ export function Dok({ onStanje, ...l }: Lastnosti & { onStanje?: (z: ZankaPozorn
   return <NadzorZanke napoved={l.napoved} zVnosom={false} onStanje={onStanje} dok={(d) => <DokIzris d={d} {...l} />} />;
 }
 
-function DokIzris({ d, glas, vnosov, nadzorDrugje, vnosDrugje, skrijDrugje, kartica, napoved, onMikrofon, onPozornost, onZaslon }: Lastnosti & { d: DelZanke | null }) {
+/** Izris doka iz podanega stanja (izvozen za preizkus izrisa). */
+export function DokIzris({ d, glas, vnosov, nadzorDrugje, vnosDrugje, skrijDrugje, kartica, napoved, onMikrofon, onPozornost, onZaslon }: Lastnosti & { d: DelZanke | null }) {
   const s = stanjeDoka({ zanka: d?.st ?? null, glas, vnosov, koncanViden: d?.koncanViden ?? false, nadzorDrugje, vnosDrugje, skrijDrugje });
   const id = useId();
   const koren = useRef<HTMLDivElement>(null);
@@ -118,6 +119,11 @@ function DokIzris({ d, glas, vnosov, nadzorDrugje, vnosDrugje, skrijDrugje, kart
   const mik = mikrofonDoka(glas);
   const napovedano = napovedDoka({ napoved, nacin: s.nacin, vrstica: s.vrstica, glas });
   const vrstica = s.vrsticaKljuc ? t2(s.vrsticaKljuc) : s.vrstica;
+  // koda naloge, faza in kratek izid (lastnik 20. 12. 2026): vidna v vrstici, dokler dok kaze delo ali konec; zunaj zivega obmocja
+  const naloga = s.nacin !== "pika" && !s.vrsticaKljuc ? (d?.naloga ?? "") : "";
+  // po koncu je vrstica doka izid; ce je v vrstici naloge ze CEL (ni odrezan), ga dok ne izpise drugic
+  const izidVNalogi = s.nacin === "konec" && !!naloga && vrstica === d?.st.izid && !izidNalogeOdrezan(vrstica);
+  const spodaj = podDokom({ razsirjeno, kartica: !!kartica, napaka: !!d?.napaka, nadzorDrugje, nacin: s.nacin });
   const izris: Record<GumbDoka, () => React.ReactNode> = {
     mikrofon: () => (
       <button type="button" className="lina-dok-mik" data-dok-gumb="mikrofon" data-poslusam={poslusam ? "" : undefined} aria-disabled={mik.onemogocen || undefined} aria-label={t2(mik.ime)} title={t2(mik.ime)} onClick={mik.onemogocen ? undefined : onMikrofon}>
@@ -169,12 +175,13 @@ function DokIzris({ d, glas, vnosov, nadzorDrugje, vnosDrugje, skrijDrugje, kart
         <span className="lina-dok-pika"><ZnackaStanja stanje={s.stanje} /></span>
         {izris.mikrofon()}
         {/* ob potrditvi je vprasanje v razsiritvi (v vrstici bi ga gumbi odrezali) */}
-        {s.nacin !== "pika" && !(s.nacin === "potrditev" && razsirjeno) && vrstica ? <span className="lina-dok-besedilo" title={vrstica}>{vrstica}</span> : null}
+        {naloga ? <span className="lina-dok-besedilo" data-naloga="" title={naloga}>{naloga}</span> : null}
+        {s.nacin !== "pika" && !(s.nacin === "potrditev" && razsirjeno) && vrstica && !izidVNalogi ? <span className="lina-dok-besedilo" title={vrstica}>{vrstica}</span> : null}
         {s.gumbi.filter((g) => g !== "mikrofon").map((g) => <span key={g} className="lina-dok-mesto" data-dok-gumb={g}>{izris[g]()}</span>)}
       </div>
       {/* potrditev (in na Domovu poslusanje / prepisovanje) se napove, fokus ostane, kjer je (stanjeDoka.samodejniFokus === false) */}
       <p className="sr-only" role="status" aria-live="polite">{napovedano ? `${t2(napovedano.kljuc)}${napovedano.dodatek ? `: ${napovedano.dodatek}` : ""}` : ""}</p>
-      {razsirjeno ? (
+      {spodaj === "razsiritev" ? (
         <div id={`${id}-vec`} className="lina-dok-vec" role="group" aria-label={t2("dokPotek")}>
           {s.nacin === "potrditev" && s.vrstica ? <p className="lina-dok-vprasanje">{s.vrstica}</p> : null}
           {d?.st.cilj ? <p className="lina-dok-cilj">{d.st.cilj}</p> : null}
@@ -190,9 +197,12 @@ function DokIzris({ d, glas, vnosov, nadzorDrugje, vnosDrugje, skrijDrugje, kart
           {d?.obrazecSmeri}
           {d?.napaka ? <p role="alert" className="lina-dok-napaka"><Ikona ime="odjava" /> {d.napaka}</p> : null}
         </div>
-      ) : !kartica && d?.napaka ? (
+      ) : spodaj === "napaka" && d ? (
         // zaprta razsiritev: napaka ukaza (npr. »Ustavi« ni uspel) je VIDNA pod dokom, ne samo za bralnik zaslona; na Domovu jo kaze kartica
         <p role="alert" className="lina-dok-vec lina-dok-napaka"><Ikona ime="odjava" /> {d.napaka}</p>
+      ) : spodaj === "namig" ? (
+        // zaprta razsiritev med potrditvijo: lastnik brez odpiranja vidi, da mora najprej odgovoriti (Domov: kartica, Pogovor: plosca nadzora)
+        <p className="lina-dok-vec lina-dok-opomba">{t2("zankaNajprejPotrdi")}</p>
       ) : null}
     </div>
     {/* zunaj korena doka: dogodki kartice ne gredo skozi rocice doka (Esc, puscice, fokus) */}

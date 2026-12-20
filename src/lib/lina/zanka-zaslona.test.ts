@@ -3,6 +3,7 @@
  * pravi xdotool, Xvfb in lastnikov zaslon :0 se ne uporabljajo.
  */
 import assert from "node:assert/strict";
+import { getEventListeners } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -1055,5 +1056,520 @@ describe("OpenSky (Abhishek764): okvir med potrditvijo, potek, trajanje", () => 
     assert.deepEqual(z.stanje().trajanje, { korak: 1, model: 2100, lastnik: 5000, izvedba: 400 });
     await z.tek;
     assert.deepEqual(z.stanje().trajanje, { korak: 1, model: 2100, lastnik: 5000, izvedba: 400 }, "»konec« ne prepise casa zadnjega izvedenega koraka");
+  });
+});
+
+// Lastnik 20. 12. 2026 (»kaj vzeti iz muse4ai«, tocka 1; zamisel github.com/andrew-babo/muse4ai, MIT, koda je nasa): vsak zagon ima kodo,
+// konec je »koncano« samo ob dosezenem cilju, zunanji agent na konec kode POCAKA (dogodek), ne sprasuje v zanki.
+describe("koda naloge in cakanje na konec", () => {
+  /** model, ki caka na spust: zanka stoji v »dela«, dokler preizkus ne rece naprej */
+  function zZaporo(odgovor = "[[korak: konec | Narejeno.]]") {
+    let spusti: () => void = () => {};
+    const zapora = new Promise<void>((r) => (spusti = r));
+    // ustavitev (signal) zaporo spusti, kot pri pravem klicu modela
+    const p = ponaredek([], { model: async (_s, _b, signal) => (await Promise.race([zapora, new Promise((r) => signal.addEventListener("abort", r, { once: true }))]), odgovor) });
+    return { z: new ZankaZaslona(p.odv), spusti: () => spusti(), p };
+  }
+  /** unref casovnik cakanja ne drzi procesa: preizkus drzi svojega, da node:test ne preklice cakanja */
+  const zDrzalom = async <T>(p: Promise<T>): Promise<T> => {
+    const t = setTimeout(() => undefined, 5000);
+    try {
+      return await p;
+    } finally {
+      clearTimeout(t);
+    }
+  };
+
+  it("vsak zagon dobi novo kodo N-0001, N-0002 ...; pred prvim zagonom je prazna", async () => {
+    const p = ponaredek(["[[korak: konec | Narejeno.]]"]);
+    const z = new ZankaZaslona(p.odv);
+    assert.equal(z.stanje().koda, "");
+    assert.equal(z.ukaz("delni prepis", false), "prezrto");
+    assert.equal(z.stanje().koda, "", "prezrt ukaz ne porabi kode");
+    assert.equal(z.ukaz("Prvi cilj", true), "zacela");
+    assert.equal(z.stanje().koda, "N-0001");
+    await z.tek;
+    assert.equal(z.stanje().faza, "koncano");
+    assert.equal(z.stanje().koda, "N-0001", "po koncu koda ostane ob izidu");
+    assert.equal(z.ukaz("Drugi cilj", true), "zacela");
+    assert.equal(z.stanje().koda, "N-0002");
+    await z.tek;
+  });
+
+  it("izjema ne da »koncano«", async () => {
+    const p = ponaredek(["[[korak: klik 1]]"], { nastavitve: async () => Promise.reject(new Error("disk")) });
+    const z = new ZankaZaslona(p.odv);
+    z.ukaz("Klikni", true);
+    await z.tek;
+    assert.notEqual(z.stanje().faza, "koncano");
+    assert.equal(z.stanje().faza, "ustavljeno");
+    assert.deepEqual(await z.pocakajKonec("N-0001", 1000), { koda: "N-0001", faza: "ustavljeno", izid: "Zanka se je ustavila zaradi napake.", znana: true });
+  });
+
+  it("meja korakov (najvecKorakov) ne da »koncano«", async () => {
+    const p = ponaredek(["[[korak: klik 1]]"]);
+    const z = new ZankaZaslona({ ...p.odv, najvecKorakov: 2 });
+    z.ukaz("Klikaj", true);
+    await dokler(() => z.stanje().faza === "polovica");
+    z.odgovor("nadaljuj", z.stanje().zeton);
+    await z.tek;
+    assert.equal(p.izvedeno.length, 2);
+    assert.notEqual(z.stanje().faza, "koncano");
+    assert.equal(z.stanje().faza, "ustavljeno");
+    assert.match(z.stanje().izid, /meja \(2 korakov/i);
+  });
+
+  it("pocakajKonec se razresi ob koncu te kode (dogodek, brez ankete)", async () => {
+    const { z, spusti } = zZaporo();
+    z.ukaz("Naredi", true);
+    let izid: unknown = null;
+    const cakam = z.pocakajKonec("N-0001", 60_000).then((r) => (izid = r));
+    for (let i = 0; i < 20; i++) await tik();
+    assert.equal(izid, null, "med delom se ne razresi");
+    spusti();
+    assert.deepEqual(await zDrzalom(cakam), { koda: "N-0001", faza: "koncano", izid: "Narejeno.", znana: true });
+    assert.deepEqual(await z.pocakajKonec("N-0001", 60_000), { koda: "N-0001", faza: "koncano", izid: "Narejeno.", znana: true }, "po koncu takoj");
+  });
+
+  it("ustavi() razresi cakajoce z lastnikovim razlogom; pozna izjema ga ne spremeni", async () => {
+    let zavrni: (e: Error) => void = () => {};
+    const p = ponaredek(["[[korak: klik 1]]"], { beriDrevo: () => new Promise<Drevo>((_, r) => (zavrni = r)) });
+    const z = new ZankaZaslona(p.odv);
+    z.ukaz("Klikni", true);
+    await dokler(() => z.stanje().opis === "Berem okno.");
+    const cakam = z.pocakajKonec("N-0001", 60_000);
+    z.ustavi();
+    zavrni(new Error("pozna napaka"));
+    await z.tek;
+    const pricakovano = { koda: "N-0001", faza: "ustavljeno", izid: "Ustavil si Lino.", znana: true };
+    assert.deepEqual(await zDrzalom(cakam), pricakovano);
+    assert.deepEqual(await z.pocakajKonec("N-0001", 0), pricakovano);
+    assert.equal(z.stanje().izid, "Ustavil si Lino.");
+  });
+
+  it("zamenjan cilj je nova naloga z novo kodo; stara koda konca kot »ustavljeno« in nikoli ne dobi izida nove", async () => {
+    const { z, spusti } = zZaporo();
+    assert.equal(z.ukaz("Stari cilj", true), "zacela");
+    await dokler(() => z.stanje().opis === "Izbiram naslednji korak.");
+    const stara = z.pocakajKonec("N-0001", 60_000);
+    assert.equal(z.ukaz("Novi cilj", true), "zamenjan");
+    assert.equal(z.stanje().koda, "N-0002");
+    const r = await zDrzalom(stara);
+    assert.equal(r.faza, "ustavljeno");
+    assert.match(r.izid, /zamenjan.*N-0002/i);
+    assert.equal(z.stanje().faza, "dela", "delo tece naprej pod novo kodo");
+    const nova = z.pocakajKonec("N-0002", 60_000);
+    spusti();
+    assert.deepEqual(await zDrzalom(nova), { koda: "N-0002", faza: "koncano", izid: "Narejeno.", znana: true });
+    assert.equal((await z.pocakajKonec("N-0001", 0)).faza, "ustavljeno", "stara koda ne postane »koncano«");
+  });
+
+  it("neznana ali pokvarjena koda: takoj, znana false, ista oblika (brez namiga, katera obstaja)", async () => {
+    const { z } = zZaporo();
+    for (const k of ["N-0001", "N-9999", "", "n-0001", "N-1", "N-0001 ", "../N-0001", 12 as unknown as string, null as unknown as string]) {
+      const r = await z.pocakajKonec(k, 60_000);
+      assert.deepEqual({ ...r, koda: "" }, { koda: "", faza: "miruje", izid: "", znana: false }, String(k));
+    }
+    z.ukaz("Naredi", true);
+    assert.deepEqual(await z.pocakajKonec("N-0002", 60_000), { koda: "N-0002", faza: "miruje", izid: "", znana: false }, "prihodnja koda ni znana");
+    z.ustavi();
+    await z.tek;
+  });
+
+  it("casovna meja in prekinitev vrneta trenutno stanje; zanka tece naprej", async () => {
+    const { z } = zZaporo();
+    z.ukaz("Naredi", true);
+    await dokler(() => z.stanje().opis === "Izbiram naslednji korak.");
+    assert.deepEqual(await zDrzalom(z.pocakajKonec("N-0001", 15)), { koda: "N-0001", faza: "dela", izid: "", znana: true });
+    assert.equal((await z.pocakajKonec("N-0001", 0)).faza, "dela", "0 ms = takoj");
+    assert.equal((await z.pocakajKonec("N-0001", Number.NaN)).faza, "dela");
+    assert.equal((await z.pocakajKonec("N-0001", 60_000, AbortSignal.abort())).faza, "dela", "ze prekinjen signal");
+    const n = new AbortController();
+    const cakam = z.pocakajKonec("N-0001", 60_000, n.signal);
+    n.abort();
+    assert.equal((await zDrzalom(cakam)).faza, "dela");
+    assert.equal(z.stanje().faza, "dela");
+    z.ustavi();
+    await z.tek;
+  });
+
+  it("najvec 8 cakajocih hkrati: deveti dobi takoj trenutno stanje; ob koncu se razresi vseh osem", async () => {
+    const { z } = zZaporo();
+    z.ukaz("Naredi", true);
+    const osem = Array.from({ length: 8 }, () => z.pocakajKonec("N-0001", 60_000));
+    assert.deepEqual(await z.pocakajKonec("N-0001", 60_000), { koda: "N-0001", faza: "dela", izid: "", znana: true });
+    z.ustavi();
+    const vsi = await zDrzalom(Promise.all(osem));
+    assert.ok(vsi.every((r) => r.faza === "ustavljeno" && r.izid === "Ustavil si Lino."));
+    await z.tek;
+    // mesta so spet prosta
+    z.ukaz("Se enkrat", true);
+    const c = z.pocakajKonec("N-0002", 60_000);
+    z.ustavi();
+    assert.equal((await zDrzalom(c)).faza, "ustavljeno");
+    await z.tek;
+  });
+
+  it("hrani konec zadnjih 20 kod; starejse so neznane", async () => {
+    const p = ponaredek(["[[korak: konec | ok]]"]);
+    const z = new ZankaZaslona(p.odv);
+    for (let i = 0; i < 22; i++) {
+      z.ukaz(`Cilj ${i}`, true);
+      await z.tek;
+    }
+    assert.equal(z.stanje().koda, "N-0022");
+    assert.equal((await z.pocakajKonec("N-0002", 0)).znana, false);
+    assert.deepEqual(await z.pocakajKonec("N-0003", 0), { koda: "N-0003", faza: "koncano", izid: "ok", znana: true });
+    assert.equal((await z.pocakajKonec("N-0022", 0)).faza, "koncano");
+  });
+
+  it("za MCP: samo koda, faza, izid in znana (brez zetona, cilja, opisa, poteka); zanke ne ustvari", async () => {
+    const { setupOwner } = await import("./auth.server.ts");
+    const { konecZankeZaMcp, stanjeZankeZaMcp, stanjeZankeLastnik, ukazZankeLastnik } = await import("./zanka-zaslona.server.ts");
+    const root = await mkdtemp(path.join(KOREN, "mcp-"));
+    const token = await setupOwner("geslo-test-1234", root);
+    const NEZNANA = { koda: "", faza: "miruje", izid: "", znana: false };
+    assert.deepEqual(stanjeZankeZaMcp(root), NEZNANA);
+    assert.deepEqual(await konecZankeZaMcp(root, "N-0001", 60_000), { ...NEZNANA, koda: "N-0001" });
+    assert.deepEqual(await konecZankeZaMcp(root, "x", 60_000), NEZNANA);
+    assert.equal((await stanjeZankeLastnik(token, root)).koda, "");
+    // brez Lininega zaslona zanka takoj konca kot »ustavljeno« (nic ne gre na lastnikov zaslon)
+    const s = await ukazZankeLastnik({ ukaz: "cilj", besedilo: "Zaupno: cilj lastnika", koncan: true }, token, root);
+    assert.equal(s.koda, "N-0001");
+    const r = await zDrzalom(konecZankeZaMcp(root, "N-0001", 5000));
+    assert.deepEqual(Object.keys(r).sort(), ["faza", "izid", "koda", "znana"]);
+    assert.equal(r.faza, "ustavljeno");
+    // razlog (ugasnjen Linin zaslon ali nacin Dry-run) vidi lastnik; MCP dobi samo stalno besedilo vrste konca
+    assert.match((await stanjeZankeLastnik(token, root)).izid, /Linin zaslon ni vklopljen|Dry-run/);
+    assert.ok(["Ustavljeno.", "Dry-run: nič ni izvedeno."].includes(r.izid), r.izid);
+    assert.deepEqual(stanjeZankeZaMcp(root), r);
+    assert.doesNotMatch(JSON.stringify([r, stanjeZankeZaMcp(root)]), /Zaupno|zeton|cilj|potek/);
+    const vir = await readFile(new URL("./zanka-zaslona.server.ts", import.meta.url), "utf8");
+    for (const ime of ["konecZankeZaMcp", "stanjeZankeZaMcp"]) {
+      const telo = new RegExp(`export (?:async )?function ${ime}\\([\\s\\S]*?\\n\\}\\n`).exec(vir)?.[0] ?? "";
+      assert.match(telo, /zanke\.get\(root\)/, ime);
+      assert.match(telo, /zanka\??\.(stanjeZaMcp|konecZaMcp)\(/, `${ime} vrne ozko obliko`);
+      assert.doesNotMatch(telo, /pocakajKonec|\.stanje\(\)/, `${ime} ne bere surovega izida`);
+      assert.doesNotMatch(telo, /zankaZa\(/, `${ime} ne ustvari zanke`);
+    }
+  });
+});
+
+// Pregled 20. 12. 2026 (tocke 1a-1c): koda se po ponovnem zagonu Line ne ponovi, stari tek ne ustavi nove naloge, rok cakanja je omejen.
+describe("koda naloge: ponovni zagon, stari tek, rok cakanja", () => {
+  const visec = () => {
+    let spusti: () => void = () => {};
+    const zapora = new Promise<void>((r) => (spusti = r));
+    return { zapora, spusti: () => spusti() };
+  };
+  const zDrzalom = async <T>(p: Promise<T>): Promise<T> => {
+    const t = setTimeout(() => undefined, 5000);
+    try {
+      return await p;
+    } finally {
+      clearTimeout(t);
+    }
+  };
+  const NEZNANA = { faza: "miruje", izid: "", znana: false };
+
+  it("1a: drugi zagon Line (nova zanka, isti vir stevca) ne izda kode prvega; kdor caka na staro kodo, dobi znana false takoj", async () => {
+    let n = 0;
+    const naslednjaKoda = () => ++n;
+    const a = new ZankaZaslona({ ...ponaredek(["[[korak: konec | Prvi zagon.]]"]).odv, naslednjaKoda });
+    a.ukaz("Cilj prvega zagona", true);
+    await a.tek;
+    assert.equal(a.stanje().koda, "N-0001");
+    // »ponovni zagon«: nova zanka, pomnilnik prazen
+    const v = visec();
+    const b = new ZankaZaslona({ ...ponaredek([], { model: async (_s, _b, signal) => (await Promise.race([v.zapora, new Promise((r) => signal.addEventListener("abort", r, { once: true }))]), "[[korak: konec | Drugi zagon.]]") }).odv, naslednjaKoda });
+    b.ukaz("Cilj drugega zagona", true);
+    assert.equal(b.stanje().koda, "N-0002", "koda prvega zagona se ne ponovi");
+    assert.deepEqual(await b.pocakajKonec("N-0001", 60_000), { koda: "N-0001", ...NEZNANA }, "stara koda v novem zagonu ni znana in ne caka");
+    v.spusti();
+    await b.tek;
+    assert.deepEqual(await b.pocakajKonec("N-0001", 0), { koda: "N-0001", ...NEZNANA });
+    assert.equal((await b.pocakajKonec("N-0002", 0)).izid, "Drugi zagon.");
+  });
+
+  it("1a: zanki nad isto mapo (stevec na disku) nikoli ne izdata iste kode; koda ima vsaj 4 stevke", async () => {
+    const { stevecKod } = await import("./stevec-kod.server.ts");
+    const root = await mkdtemp(path.join(KOREN, "kode-"));
+    const izdane: string[] = [];
+    for (let zagon = 0; zagon < 3; zagon++) {
+      const z = new ZankaZaslona({ ...ponaredek(["[[korak: konec | ok]]"]).odv, naslednjaKoda: stevecKod(root) });
+      for (let i = 0; i < 2; i++) {
+        z.ukaz(`Cilj ${zagon}.${i}`, true);
+        izdane.push(z.stanje().koda);
+        await z.tek;
+      }
+    }
+    assert.deepEqual(izdane, ["N-0001", "N-0002", "N-0003", "N-0004", "N-0005", "N-0006"]);
+    for (const k of izdane) assert.match(k, /^N-\d{4,10}$/);
+  });
+
+  it("1a: koda se vzame PRED spremembo stanja: vir, ki kode ne more izdati, ukaza ne izvede na pol", () => {
+    const z = new ZankaZaslona({ ...ponaredek(["[[korak: konec | ok]]"]).odv, naslednjaKoda: () => { throw new Error("ni kode"); } });
+    assert.throws(() => z.ukaz("Cilj", true), /ni kode/);
+    assert.deepEqual([z.stanje().faza, z.stanje().koda, z.stanje().cilj], ["miruje", "", ""]);
+  });
+
+  /** Tek 1 naredi en klik (Lina postavi kazalec), nato obvisi na izbranem klicu; lastnik ustavi in takoj zacne novo nalogo. */
+  function stariTek(kje: "polozaj" | "izvedi" | "premakni") {
+    const v = visec();
+    let obesi = false;
+    let visi = false;
+    let klikov = 0;
+    const kazalec = { x: 0, y: 0 };
+    let modelov = 0;
+    const p = ponaredek([], {
+      // prvi tek: klik, klik ...; drugi tek (po ustavitvi) caka v modelu, da ostane v fazi »dela«
+      model: async (_s, _b, signal) => (++modelov <= (kje === "polozaj" ? 1 : 2) ? "[[korak: klik 1]]" : (await new Promise((r) => signal.addEventListener("abort", r, { once: true })), null)),
+      kazalec: {
+        premakni: async (x, y) => {
+          if (kje === "premakni" && obesi) { visi = true; await v.zapora; }
+          kazalec.x = x; kazalec.y = y;
+          return true;
+        },
+        polozaj: async () => {
+          // branje kazalca visi in nato odpove (xdotool brez odgovora): null = »kazalca ni tam, kamor ga je dala Lina«
+          if (kje === "polozaj" && obesi) { visi = true; await v.zapora; return null; }
+          return { ...kazalec };
+        },
+      },
+      izvedi: async () => {
+        if (++klikov === 1) obesi = kje !== "izvedi";
+        else if (kje === "izvedi") { visi = true; await v.zapora; }
+        return { ok: true, opis: "ok" };
+      },
+    });
+    if (kje === "izvedi") obesi = false;
+    return { z: new ZankaZaslona(p.odv), v, visi: () => visi };
+  }
+
+  for (const kje of ["polozaj", "premakni", "izvedi"] as const) {
+    it(`1b: stari tek, ki visi v »${kje}«, po ustavitvi in novem ukazu ne ustavi in ne popaci NOVE naloge`, async () => {
+      const { z, v, visi } = stariTek(kje);
+      z.ukaz("Stara naloga", true);
+      await dokler(() => visi(), 2000);
+      z.ustavi();
+      assert.equal(z.ukaz("Nova naloga", true), "zacela");
+      assert.equal(z.stanje().koda, "N-0002");
+      let konec: unknown = null;
+      const cakam = z.pocakajKonec("N-0002", 60_000).then((r) => (konec = r));
+      const prej = z.stanje();
+      v.spusti(); // stari tek se nadaljuje sele zdaj
+      for (let i = 0; i < 50; i++) await tik();
+      assert.equal(z.stanje().faza, "dela", "nova naloga tece naprej");
+      assert.equal(konec, null, "cakalec na N-0002 ni dobil konca starega teka");
+      assert.deepEqual([z.stanje().zadnje, z.stanje().trajanje, z.stanje().izid], [prej.zadnje, prej.trajanje, ""], "stari tek v novo nalogo ne pise");
+      assert.deepEqual(await z.pocakajKonec("N-0001", 0), { koda: "N-0001", faza: "ustavljeno", izid: "Ustavil si Lino.", znana: true });
+      z.ustavi();
+      assert.equal((await zDrzalom(cakam) as { izid: string }).izid, "Ustavil si Lino.");
+      await z.tek;
+    });
+  }
+
+  it("1c: neskoncen ali prevelik rok se skrajsa na mejo (ne vrne takoj); 0, NaN in negativen = takoj", async (t) => {
+    const { NAJVEC_CAKANJA_MS } = await import("./zanka-zaslona.server.ts");
+    const v = visec();
+    const z = new ZankaZaslona(ponaredek([], { model: async (_s, _b, signal) => (await Promise.race([v.zapora, new Promise((r) => signal.addEventListener("abort", r, { once: true }))]), "[[korak: konec | ok]]") }).odv);
+    z.ukaz("Naredi", true);
+    for (const ms of [0, Number.NaN, -1, -Infinity]) assert.equal((await z.pocakajKonec("N-0001", ms)).faza, "dela", String(ms));
+    const roki: number[] = [];
+    const pravi = globalThis.setTimeout;
+    t.mock.method(globalThis, "setTimeout", ((f: () => void, ms?: number, ...a: unknown[]) => { roki.push(ms ?? 0); return pravi(f, ms, ...a); }) as typeof setTimeout);
+    for (const ms of [Infinity, Number.MAX_VALUE, 2 ** 31, NAJVEC_CAKANJA_MS + 1]) {
+      let izid: unknown = null;
+      const n = new AbortController();
+      const cakam = z.pocakajKonec("N-0001", ms, n.signal).then((r) => (izid = r));
+      await tik();
+      assert.equal(izid, null, `${ms}: caka`);
+      n.abort();
+      await cakam;
+    }
+    assert.deepEqual(roki.filter((r) => r > 1), Array(4).fill(NAJVEC_CAKANJA_MS));
+    t.mock.restoreAll();
+    v.spusti();
+    await z.tek;
+  });
+
+  it("1c: po razresitvi (konec, rok, prekinitev) ne ostane ne casovnik ne poslusalec prekinitve", async (t) => {
+    const odprti = new Set<unknown>();
+    const pravi = globalThis.setTimeout;
+    const pobrisi = globalThis.clearTimeout;
+    t.mock.method(globalThis, "setTimeout", ((f: () => void, ms?: number, ...a: unknown[]) => {
+      if ((ms ?? 0) < 10) return pravi(f, ms, ...a); // tik() preizkusa
+      const c = pravi(() => { odprti.delete(c); f(); }, ms, ...a);
+      odprti.add(c);
+      return c;
+    }) as typeof setTimeout);
+    t.mock.method(globalThis, "clearTimeout", ((c: Parameters<typeof clearTimeout>[0]) => { odprti.delete(c); pobrisi(c); }) as typeof clearTimeout);
+    const v = visec();
+    const z = new ZankaZaslona(ponaredek([], { model: async (_s, _b, signal) => (await Promise.race([v.zapora, new Promise((r) => signal.addEventListener("abort", r, { once: true }))]), "[[korak: konec | ok]]") }).odv);
+    z.ukaz("Naredi", true);
+    // prekinitev
+    const n = new AbortController();
+    const prekinjen = z.pocakajKonec("N-0001", 60_000, n.signal);
+    assert.deepEqual([odprti.size, getEventListeners(n.signal, "abort").length], [1, 1], "med cakanjem: en casovnik, en poslusalec");
+    n.abort();
+    assert.equal((await prekinjen).faza, "dela");
+    assert.deepEqual([odprti.size, getEventListeners(n.signal, "abort").length], [0, 0], "po prekinitvi");
+    // rok
+    const n2 = new AbortController();
+    assert.equal((await zDrzalom(z.pocakajKonec("N-0001", 20, n2.signal))).faza, "dela");
+    assert.deepEqual([odprti.size, getEventListeners(n2.signal, "abort").length], [0, 0], "po roku");
+    // konec naloge
+    const n3 = new AbortController();
+    const doKonca = z.pocakajKonec("N-0001", 60_000, n3.signal);
+    assert.equal(odprti.size, 1);
+    v.spusti();
+    assert.equal((await doKonca).faza, "koncano");
+    assert.deepEqual([odprti.size, getEventListeners(n3.signal, "abort").length], [0, 0], "po koncu naloge");
+    await z.tek;
+  });
+
+  it("2c: cakanje na konec kode ne drzi procesa (otrok se konca sam, ceprav cakanje traja 10 minut)", async () => {
+    const { spawn } = await import("node:child_process");
+    const { fileURLToPath } = await import("node:url");
+    const modul = JSON.stringify(new URL("./zanka-zaslona.server.ts", import.meta.url).href);
+    const koda = `const { ZankaZaslona } = await import(${modul});
+      const z = new ZankaZaslona({ beriDrevo: async () => ({ okno: "", kljuc: "", elementi: [] }), model: () => new Promise(() => {}), izvedi: async () => ({ ok: true, opis: "" }), nastavitve: async () => ({ dovoljeno: null, nacin: "ozadje", hitrost: "hitro", programi: {} }) });
+      z.ukaz("Naredi", true);
+      void z.pocakajKonec(z.stanje().koda, 600000).then(() => console.log("RAZRESENO"));
+      setTimeout(() => console.log("CAKA " + z.stanje().koda + " " + z.stanje().faza), 50);`;
+    const otrok = spawn(process.execPath, ["--experimental-strip-types", "--no-warnings", "--input-type=module", "-e", koda], { cwd: path.dirname(fileURLToPath(import.meta.url)), stdio: ["ignore", "pipe", "pipe"] });
+    let izpis = "";
+    otrok.stdout.setEncoding("utf8").on("data", (k: string) => (izpis += k));
+    otrok.stderr.setEncoding("utf8").on("data", (k: string) => (izpis += k));
+    const ubij = setTimeout(() => otrok.kill("SIGKILL"), 20_000);
+    const izhod = await new Promise<number | null>((ok) => otrok.once("close", (c) => ok(c)));
+    clearTimeout(ubij);
+    assert.deepEqual([izhod, izpis.trim()], [0, "CAKA N-0001 dela"], "proces se konca sam, cakanje ni razreseno");
+  });
+});
+
+// Pregled 20. 12. 2026 (drugi krog): izid za MCP ne nosi besedila z zaslona; prava Lina steje kode na disku.
+describe("koda naloge: izid za MCP in stevec prave Line", () => {
+  it("izid za MCP: brez opisa koraka (ime elementa, vneseno besedilo) in brez modelovega povzetka zaslona", async () => {
+    const drevo = (): Drevo => ({ okno: "Banka - stanje", kljuc: "101", elementi: [
+      { id: "a2", vloga: "text", ime: "Sporocilo za Ano Novak", obseg: [10, 40, 200, 20], polje: true, klik: false },
+      { id: "a3", vloga: "push button", ime: "Poslji 1200 EUR", obseg: [10, 70, 40, 20], polje: false, klik: true } ] });
+    const tek = async (odgovor: string, nacin: "dry-run" | "vodenje" | "ozadje", zavrni = false) => {
+      const z = new ZankaZaslona(ponaredek([odgovor], { drevo, nastavitve: async () => ({ dovoljeno: null, nacin, hitrost: "hitro", programi: {} }) }).odv);
+      z.ukaz("Zasebni cilj lastnika", true);
+      const koda = z.stanje().koda;
+      for (let n = 0; zavrni && n < 500 && z.stanje().faza !== "caka_potrditev"; n++) await new Promise((r) => setTimeout(r, 0));
+      if (zavrni) z.odgovor("zavrni", z.stanje().zeton);
+      await z.tek;
+      return { surov: (await z.pocakajKonec(koda, 0)).izid, mcp: await z.konecZaMcp(koda, 0) };
+    };
+    const suho = await tek("[[korak: vnesi 1 | Draga Ana, stevilka racuna je SI56 0000 1234]]", "dry-run");
+    const zavrnjen = await tek("[[korak: klik 2]]", "vodenje", true);
+    const konec = await tek("[[korak: konec | Na zaslonu je stanje racuna 4.210 EUR.]]", "ozadje");
+    // lastnik v Lini vidi cel izid kot prej
+    assert.match(suho.surov, /^Dry-run: naslednji korak bi bil vnos .*SI56 0000 1234.*Sporocilo za Ano Novak/);
+    assert.match(zavrnjen.surov, /^Zavrnil si korak: klik .*Poslji 1200 EUR/);
+    assert.equal(konec.surov, "Na zaslonu je stanje racuna 4.210 EUR.");
+    assert.deepEqual([suho.mcp, zavrnjen.mcp, konec.mcp], [
+      { koda: "N-0001", faza: "ustavljeno", izid: "Dry-run: nič ni izvedeno.", znana: true },
+      { koda: "N-0001", faza: "ustavljeno", izid: "Lastnik je zavrnil korak.", znana: true },
+      { koda: "N-0001", faza: "koncano", izid: "Končano.", znana: true },
+    ]);
+  });
+
+  // Pregled 20. 12. 2026 (tretji krog, najdba 1): pri »ustavljeno« gre zunanjemu agentu samo STALNO besedilo vrste konca. Prosto besedilo
+  // (napaka pomocnika dostopnosti, razlog ponudnika, besedilo stikala, napaka okna) lahko nosi naslov okna in ostane pri lastniku.
+  it("izid za MCP pri »ustavljeno«: samo stalno besedilo vrste konca; prosto besedilo z naslovom okna ne gre ven", async () => {
+    const { konecZankeZaMcp, stanjeZankeZaMcp } = await import("./zanka-zaslona.server.ts");
+    const SKRIVNO = "Banka NLB - racun SI56 0201 0001 2345 678 - koda Pomlad2026";
+    const ozadje = { dovoljeno: null, nacin: "ozadje", hitrost: "hitro", programi: {} } as const;
+    /** Zanka tece do konca; vrne lastnikov izid in oba pogleda MCP (cakanje na kodo, trenutno stanje) skozi MEJO modula. */
+    const konec = async (odgovori: string[], o: Parameters<typeof ponaredek>[1], med?: (z: ZankaZaslona, p: Ponaredek) => Promise<void> | void) => {
+      const p = ponaredek(odgovori, o);
+      const z = new ZankaZaslona(p.odv);
+      z.ukaz("Zasebni cilj lastnika", true);
+      const koda = z.stanje().koda;
+      await med?.(z, p);
+      await z.tek;
+      const mcp = await konecZankeZaMcp(KOREN, koda, 0, undefined, z);
+      if (z.stanje().koda === koda) assert.deepEqual(stanjeZankeZaMcp(KOREN, z), mcp, "trenutno stanje = konec iste kode");
+      assert.deepEqual(Object.keys(mcp).sort(), ["faza", "izid", "koda", "znana"]);
+      assert.doesNotMatch(JSON.stringify([mcp, stanjeZankeZaMcp(KOREN, z)]), /Banka|SI56|Pomlad|Zasebni|atspi|Ponudnik/);
+      return { lastnik: (await z.pocakajKonec(koda, 0)).izid, faza: mcp.faza, mcp: mcp.izid };
+    };
+    const blok = () => { let spusti = () => undefined as void; const zapora = new Promise<void>((ok) => { spusti = ok; }); return { zapora, spusti: () => spusti() }; };
+
+    // prosto besedilo -> »Ustavljeno.«
+    const pomocnik = await konec([], { drevo: () => `Pomocnik dostopnosti ni prebral okna »${SKRIVNO}«: org.a11y.atspi.Error` });
+    assert.match(pomocnik.lastnik, /Banka NLB.*Pomlad2026/, "lastnik vidi cel razlog");
+    const ponudnik = await konec([], { model: async () => { throw new RazlogZanke(`Ponudnik je zavrnil zahtevo za okno »${SKRIVNO}«.`); } });
+    assert.match(ponudnik.lastnik, /Ponudnik je zavrnil.*Banka NLB/);
+    const stikalo = await konec([], { nastavitve: async () => ({ ...ozadje, dovoljeno: `Stikalo je izklopljeno (${SKRIVNO}).` }) });
+    assert.match(stikalo.lastnik, /Banka NLB/);
+    let branj = 0;
+    const okno = await konec(["[[korak: klik 3]]"], { drevo: () => (branj++ ? `Okno »${SKRIVNO}« je izginilo.` : DREVO) }, async (z) => {
+      await dokler(() => z.stanje().faza === "caka_potrditev");
+      z.odgovor("dovoli", z.stanje().zeton);
+    });
+    assert.equal(okno.lastnik, "Okno se je po potrditvi spremenilo: korak ni izveden.");
+    assert.deepEqual([pomocnik, ponudnik, stikalo, okno].map((x) => [x.faza, x.mcp]), Array(4).fill(["ustavljeno", "Ustavljeno."]));
+
+    // vrste konca -> njihova stalna besedila
+    const meja = await konec([], { najvecKorakov: 0 });
+    const napaka = await konec([], { nastavitve: async () => { throw new Error(`xdotool: ${SKRIVNO}`); } });
+    const b1 = blok();
+    const lastnik = await konec([], { model: async () => (await b1.zapora, null) }, (z) => { z.ustavi(); b1.spusti(); });
+    const b2 = blok();
+    const drugRazlog = await konec([], { model: async () => (await b2.zapora, null) }, (z) => { z.ustavi(`Ustavljeno zaradi okna »${SKRIVNO}«.`); b2.spusti(); });
+    // po prvem koraku lastnik premakne misko: kazalec ni vec tam, kamor ga je dala Lina (30, 20)
+    let izvedeno = false;
+    const kazalec = await konec(["[[korak: klik 1]]"], { izvedi: async () => ((izvedeno = true), { ok: true, opis: "ok" }), kazalec: { premakni: async () => true, polozaj: async () => (izvedeno ? { x: 999, y: 999 } : { x: 30, y: 20 }) } });
+    const model = await konec(["ne vem"], {});
+    const vse = await konec([], { nastavitve: async () => ({ ...ozadje, dovoljeno: "Lastnik je ustavil vse (»Ustavi vse«).", vrsta: "ustavi_vse" }) });
+    const suhNacin = await konec([], { nastavitve: async () => ({ ...ozadje, dovoljeno: "Način upravljanja »Dry-run«: Lina korakov ne izvaja.", vrsta: "dry_run" }) });
+    const b3 = blok();
+    const zamenjan = await konec(["[[korak: konec | ok]]"], { model: async () => (await b3.zapora, "[[korak: konec | ok]]") }, (z) => { assert.equal(z.ukaz(`Nov cilj: ${SKRIVNO}`, true), "zamenjan"); b3.spusti(); });
+    assert.deepEqual([meja, napaka, lastnik, drugRazlog, kazalec, model, vse, suhNacin, zamenjan].map((x) => [x.faza, x.mcp]), [
+      ["ustavljeno", "Dosežena meja korakov ali časa."],
+      ["ustavljeno", "Zanka se je ustavila zaradi napake."],
+      ["ustavljeno", "Lastnik je ustavil Lino."],
+      ["ustavljeno", "Ustavljeno."],
+      ["ustavljeno", "Lastnik je premaknil kazalec: Lina se je ustavila."],
+      ["ustavljeno", "Model ni vrnil veljavnega koraka."],
+      ["ustavljeno", "Lastnik je ustavil vse (»Ustavi vse«)."],
+      ["ustavljeno", "Dry-run: nič ni izvedeno."],
+      ["ustavljeno", "Cilj je bil zamenjan z novim; delo teče naprej kot N-0002."],
+    ]);
+    // lastnikovi izidi ostanejo, kot so bili
+    assert.deepEqual([lastnik.lastnik, kazalec.lastnik, model.lastnik], ["Ustavil si Lino.", "Premaknil si kazalec: Lina se je ustavila.", "Model ni vrnil veljavnega koraka."]);
+    assert.match(meja.lastnik, /^Dosežena meja \(0 korakov ali 5 min\)\.$/);
+    assert.match(drugRazlog.lastnik, /Banka NLB/);
+
+    // med delom izida ni
+    const b4 = blok();
+    const p = ponaredek([], { model: async () => (await b4.zapora, null) });
+    const z = new ZankaZaslona(p.odv);
+    z.ukaz("Zasebni cilj lastnika", true);
+    assert.deepEqual([stanjeZankeZaMcp(KOREN, z), await konecZankeZaMcp(KOREN, "N-0001", 0, undefined, z)], Array(2).fill({ koda: "N-0001", faza: "dela", izid: "", znana: true }));
+    z.ustavi();
+    b4.spusti();
+    await z.tek;
+  });
+
+  it("1a v pravi Lini: odvisnostiZanke steje kode na disku (dva zagona nad isto mapo: N-0001, N-0002)", async () => {
+    const { odvisnostiZanke } = await import("./zanka-zaslona.server.ts");
+    const { DATOTEKA_KOD } = await import("./stevec-kod.server.ts");
+    const root = await mkdtemp(path.join(KOREN, "prava-"));
+    // brez Lininega zaslona zanka konca takoj; noben program ne tece
+    const odv = { windows: false, najdi: () => null, izvedi: (async () => { throw new Error("brez programov"); }) as never };
+    const kode: string[] = [];
+    for (let zagon = 0; zagon < 2; zagon++) {
+      const z = new ZankaZaslona(odvisnostiZanke(root, odv));
+      z.ukaz(`Cilj ${zagon}`, true);
+      kode.push(z.stanje().koda);
+      await z.tek;
+    }
+    assert.deepEqual(kode, ["N-0001", "N-0002"]);
+    assert.deepEqual(JSON.parse(await readFile(path.join(root, DATOTEKA_KOD), "utf8")), { zadnja: 2 });
   });
 });

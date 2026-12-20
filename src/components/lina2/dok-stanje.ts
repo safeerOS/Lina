@@ -13,6 +13,16 @@ export type GlasDoka = "mirno" | "poslusam" | "prepisujem";
 export type ZankaDoka = { faza: string; cilj?: string; opis?: string; izid?: string; zadnje?: string; potek?: unknown; trajanje?: unknown };
 
 export const KORAKOV_V_DOKU = 5;
+
+/**
+ * Kaj je pod vrstico doka: razsiritev, sicer vidna napaka ukaza (na Domovu jo kaze kartica), sicer med potrditvijo stavek, da je treba
+ * najprej dovoliti ali zavrniti (kjer je nadzor na isti strani, ga nosi ta: Domov kartica, Pogovor plosca).
+ */
+export function podDokom(v: { razsirjeno: boolean; kartica: boolean; napaka: boolean; nadzorDrugje: boolean; nacin: NacinDoka }): "razsiritev" | "napaka" | "namig" | null {
+  if (v.razsirjeno) return "razsiritev";
+  if (!v.kartica && v.napaka) return "napaka";
+  return !v.nadzorDrugje && v.nacin === "potrditev" ? "namig" : null;
+}
 const TECE = new Set(["dela", "caka_potrditev", "caka_tebe", "polovica"]);
 const KONEC = new Set(["koncano", "ustavljeno", "napaka"]);
 

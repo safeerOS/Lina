@@ -23,6 +23,7 @@ import { vidniZnaki } from "./claude-naloge.ts";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
 import { obUstavitviZaslona, okoljeLininegaZaslona, ustaviZaslon, zOkoljemLininegaZaslona } from "./navidezni-zaslon.server.ts";
 import type { ProviderCall } from "./providers.ts";
+import { stevecKod } from "./stevec-kod.server.ts";
 import { resolveDataDir } from "./store.server.ts";
 import { DOVOLJENI_PROGRAMI, HITROSTI_KAZALCA, kontekstUpravljanja, nacinUpravljanja, nastavitveZanke, orodjaUpravljanja, prepovedanoOkno, skriptaOkvirja, type HitrostKazalca, type NacinUpravljanja, type OdvisnostiUpravljanja, type ProgramiZanke } from "./upravljanje-zaslona.server.ts";
 import { opisZadetkov, zakrijZaPosiljanje } from "./varovala-agentov.ts";
@@ -58,10 +59,15 @@ export type OdvisnostiZanke = {
   /** Okvir okoli cilja na Lininem zaslonu za ms (scripts/lina-okvir.py); razresi se, ko je okvir viden (najvec OKVIR_CAKAJ_MS); ne vrze. */
   /** signal: prekinitev okvir umakne pred iztekom ms (okvir med cakanjem na potrditev). */
   oznaci?: (obseg: [number, number, number, number], ms: number, signal?: AbortSignal) => Promise<void>;
-  /** dovoljeno: null = sme, besedilo = razlog za konec (stikalo, »Ustavi vse«, ni Lininega zaslona). */
-  nastavitve: () => Promise<{ dovoljeno: string | null; nacin: NacinUpravljanja; hitrost: HitrostKazalca; programi: ProgramiZanke }>;
+  /** dovoljeno: null = sme, besedilo = razlog za konec (stikalo, »Ustavi vse«, ni Lininega zaslona); vrsta = vrsta tega razloga za MCP (brez nje »drugo«). */
+  nastavitve: () => Promise<{ dovoljeno: string | null; vrsta?: RazlogKonca; nacin: NacinUpravljanja; hitrost: HitrostKazalca; programi: ProgramiZanke }>;
   premor?: (ms: number, signal: AbortSignal) => Promise<void>;
   zdaj?: () => number;
+  /**
+   * Stevilka naslednje kode naloge; nikoli ista dvakrat, tudi po ponovnem zagonu Line (prava: stevec-kod.server.ts, datoteka v mapi
+   * podatkov). Brez nje steje zanka sama v pomnilniku (preizkusi). Sme vreci: ukaz se potem ne izvede.
+   */
+  naslednjaKoda?: () => number;
   najvecKorakov?: number;
   najvecMs?: number;
 };
@@ -72,8 +78,42 @@ export type FazaZanke = "miruje" | "dela" | "caka_potrditev" | "caka_tebe" | "po
 /** cilj in zadnje: za trak »Lina dela« (zadnje = zadnji izvedeni korak iz izvajalnika, ne besedilo modela). */
 /** potek: zadnjih 5 vrstic dnevnika (zaporedne enake enkrat). trajanje: ms zadnjega koraka po uri zanke (model, cakanje lastnika, odv.izvedi). */
 export type TrajanjeKoraka = { korak: number; model: number; lastnik: number; izvedba: number };
-export type StanjeZanke = { faza: FazaZanke; korak: number; najvec: number; opis: string; izid: string; odprto: string[]; zeton: string; cilj: string; zadnje: string; potek: string[]; trajanje: TrajanjeKoraka };
+/** koda: kratka koda te naloge (»N-0012«); prazna, dokler zanka se ni tekla. Stevilko da OdvisnostiZanke.naslednjaKoda (po ponovnem zagonu Line se ne ponovi). */
+export type StanjeZanke = { koda: string; faza: FazaZanke; korak: number; najvec: number; opis: string; izid: string; odprto: string[]; zeton: string; cilj: string; zadnje: string; potek: string[]; trajanje: TrajanjeKoraka };
 const BREZ_TRAJANJA: TrajanjeKoraka = { korak: 0, model: 0, lastnik: 0, izvedba: 0 };
+/**
+ * Konec ene kode za zunanjega agenta (lastnik 20. 12. 2026; zamisel kode in cakanja nanjo: github.com/andrew-babo/muse4ai, MIT; koda je nasa).
+ * znana false = te kode ni (pokvarjena, starejsa od zadnjih NAJVEC_KONCEV ali iz prejsnjega zagona Line): vedno ista oblika, brez namiga, katera obstaja.
+ */
+export type KonecZanke = { koda: string; faza: FazaZanke; izid: string; znana: boolean };
+/**
+ * Vrsta konca »ustavljeno«, zapisana TAM, kjer zanka konca (koncaj, ustavi, zamenjava cilja). Zunanji agent (MCP) dobi samo stalno besedilo
+ * te vrste (IZID_ZA_MCP), nikoli besedila izida: v njem so lahko napaka pomocnika dostopnosti, razlog ponudnika ali naslov okna.
+ */
+export type RazlogKonca = "meja" | "napaka" | "lastnik" | "zavrnjen" | "dry_run" | "kazalec" | "zamenjan" | "model" | "ustavi_vse" | "drugo";
+const IZID_ZA_MCP: Record<RazlogKonca, string> = {
+  meja: "Dosežena meja korakov ali časa.",
+  napaka: "Zanka se je ustavila zaradi napake.",
+  lastnik: "Lastnik je ustavil Lino.",
+  zavrnjen: "Lastnik je zavrnil korak.",
+  dry_run: "Dry-run: nič ni izvedeno.",
+  kazalec: "Lastnik je premaknil kazalec: Lina se je ustavila.",
+  zamenjan: "Cilj je bil zamenjan z novim.",
+  model: "Model ni vrnil veljavnega koraka.",
+  ustavi_vse: "Lastnik je ustavil vse (»Ustavi vse«).",
+  drugo: "Ustavljeno.",
+};
+const KODA = /^N-\d{4,}$/;
+const NAJVEC_KONCEV = 20;
+/**
+ * Hkratnih cakalcev na konec kode. Edini klicatelj je MCP, ki sam omeji cakanja na mapo po vlogah (lina-mcp-izvedba.server.ts:
+ * NAJVEC_CAKANJ za kljuc za dejanja + NAJVEC_CAKANJ_BRANJA za bralni kljuc). Meja tu je najmanj njuna vsota (preizkus v lina-mcp.test.ts),
+ * zato je cakanja ene vloge ne morejo zapolniti drugi; tu ostane kot zadnja varovalka pomnilnika.
+ */
+export const NAJVEC_CAKALCEV = 8;
+/** Najdaljse cakanje na konec kode; daljsi rok se skrajsa (setTimeout nad 2^31 ms bi sprozil takoj). */
+export const NAJVEC_CAKANJA_MS = 10 * 60_000;
+const neznana = (koda = ""): KonecZanke => ({ koda, faza: "miruje", izid: "", znana: false });
 /** Okvir cilja med cakanjem na potrditev: skripta lina-okvir.py sprejme najvec 5000 ms, zato se obnovi; skupaj najvec 20 s, ob odgovoru se umakne prej. */
 const OKVIR_KOS_MS = 5000;
 const OKVIR_KOSOV = 4;
@@ -89,6 +129,9 @@ const brezLocil = (s: string) => {
   for (let prej = ""; prej !== t; ) t = (prej = t).replace(/<<<|>>>|\[\[|\]\]/g, "");
   return t;
 };
+/** Zacetka izidov, ki nosita opis koraka (besedilo z zaslona); vidi ju samo lastnik v Lini. */
+const SUHI_KORAK = "Dry-run: naslednji korak bi bil ";
+const ZAVRNJEN_KORAK = "Zavrnil si korak: ";
 const kratko = (s: unknown, n = 80) => brezLocil(zakrijZnaneSkrivnosti(vidniZnaki(String(s ?? "")))).replace(/\s+/g, " ").trim().slice(0, n);
 const JE_GESLO = /^(geslo|password text)$/;
 
@@ -219,6 +262,11 @@ export class ZankaZaslona {
   /** Stevec vprasanj: z generacijo tvori zeton, da star ali tuj odgovor ne potrdi novega vprasanja. */
   private vprasanje = 0;
   private zeton = "";
+  private koda = "";
+  private stevecKod = 0;
+  /** konec zadnjih NAJVEC_KONCEV kod: kdor caka na staro kodo, dobi NJEN konec, nikoli izida novega zagona */
+  private readonly konci = new Map<string, { faza: "koncano" | "ustavljeno"; izid: string; razlog: RazlogKonca; nova?: string }>();
+  private readonly cakalci = new Set<{ koda: string; razresi: (k: KonecZanke) => void }>();
   tek: Promise<void> = Promise.resolve();
   private readonly odv: OdvisnostiZanke;
 
@@ -231,7 +279,7 @@ export class ZankaZaslona {
   }
 
   stanje(): StanjeZanke {
-    return { faza: this.faza, korak: this.korak, najvec: this.najvec, opis: this.opis, izid: this.izid, odprto: [...this.odprto], zeton: this.cakanje ? this.zeton : "", cilj: kratko(this.cilj, 120), zadnje: this.zadnje, potek: this.potek.filter((v, i) => v !== this.potek[i - 1]).slice(-5).map((v) => kratko(v, 120)), trajanje: { ...this.trajanje } };
+    return { koda: this.koda, faza: this.faza, korak: this.korak, najvec: this.najvec, opis: this.opis, izid: this.izid, odprto: [...this.odprto], zeton: this.cakanje ? this.zeton : "", cilj: kratko(this.cilj, 120), zadnje: this.zadnje, potek: this.potek.filter((v, i) => v !== this.potek[i - 1]).slice(-5).map((v) => kratko(v, 120)), trajanje: { ...this.trajanje } };
   }
 
   private tece(): boolean {
@@ -244,9 +292,15 @@ export class ZankaZaslona {
     if (!koncan || !b) return "prezrto";
     // pregled 0.2.54 #3: nova smer ne sme obiti »Dovoli/Zavrni« (zbudi bi koncal cakanje na potrditev brez odgovora)
     if (this.faza === "caka_potrditev") return "prezrto";
+    // koda PRED spremembo stanja: ce je vir ne more izdati (vrze), ukaz ni izveden na pol
+    const nova = `N-${String(this.odv.naslednjaKoda ? this.odv.naslednjaKoda() : ++this.stevecKod).padStart(4, "0")}`;
     this.cilj = b;
     this.generacija++;
+    // zamenjan cilj je NOVA naloga: stara koda konca kot »ustavljeno« (agent, ki caka nanjo, ne dobi izida drugega cilja)
+    const stara = this.koda;
+    this.koda = nova;
     if (this.tece()) {
+      this.zakljuci(stara, "ustavljeno", `Cilj je bil zamenjan z novim; delo teče naprej kot ${this.koda}.`, "zamenjan", this.koda);
       this.zbudi("nov_cilj");
       return "zamenjan";
     }
@@ -261,19 +315,81 @@ export class ZankaZaslona {
     const nadzor = (this.nadzor = new AbortController());
     // napaka stare (ustavljene) zanke ne sme koncati nove
     this.tek = this.teci(nadzor.signal).catch(() => {
-      if (this.nadzor === nadzor) this.koncaj("ustavljeno", "Zanka se je ustavila zaradi napake.");
+      if (this.nadzor === nadzor) this.koncaj("ustavljeno", "Zanka se je ustavila zaradi napake.", "napaka");
     });
     return "zacela";
   }
 
-  /** Lepljiva ustavitev: zanka ostane ustavljena do novega koncanega ukaza. */
-  ustavi(razlog = "Ustavil si Lino."): void {
+  /**
+   * Lepljiva ustavitev: zanka ostane ustavljena do novega koncanega ukaza. Brez razloga = ustavil jo je lastnik; z razlogom mora klicatelj
+   * povedati vrsto (sicer »drugo«: besedilo razloga ne gre zunanjemu agentu).
+   */
+  ustavi(razlog?: string, vrsta: RazlogKonca = razlog === undefined ? "lastnik" : "drugo"): void {
     if (!this.tece()) return;
+    const izid = razlog ?? "Ustavil si Lino.";
     this.faza = "ustavljeno";
-    this.izid = razlog;
+    this.izid = izid;
     this.opis = "";
     this.nadzor?.abort();
     this.zbudi("ustavljeno");
+    this.zakljuci(this.koda, "ustavljeno", izid, vrsta);
+  }
+
+  /** Konec kode: shrani ga (omejeno) in razresi vse, ki cakajo prav nanjo. `nova` = koda, pod katero delo tece naprej (zamenjan cilj). */
+  private zakljuci(koda: string, faza: "koncano" | "ustavljeno", izid: string, razlog: RazlogKonca, nova?: string): void {
+    this.konci.set(koda, { faza, izid, razlog, ...(nova ? { nova } : {}) });
+    const najstarejsa = this.konci.keys().next();
+    if (this.konci.size > NAJVEC_KONCEV && !najstarejsa.done) this.konci.delete(najstarejsa.value);
+    for (const c of [...this.cakalci]) if (c.koda === koda) c.razresi({ koda, faza, izid, znana: true });
+  }
+
+  /** Ozka oblika za MCP: vrsta konca je iz zapisa konca TE kode (brez zapisa ali ob drugi fazi »drugo«). */
+  private ozek(k: KonecZanke): KonecZanke {
+    const z = this.konci.get(k.koda);
+    return ozko(k, z && z.faza === k.faza ? z : undefined);
+  }
+
+  /** Za MCP: trenutni zagon v ozki obliki (koda, faza, stalno besedilo izida); brez zagona znana false. */
+  stanjeZaMcp(): KonecZanke {
+    return this.koda ? this.ozek({ koda: this.koda, faza: this.faza, izid: this.izid, znana: true }) : neznana();
+  }
+
+  /** Za MCP: pocakajKonec v ozki obliki. Edina pot izida do zunanjega agenta gre skozi `ozek`. */
+  async konecZaMcp(koda: string, ms: number, signal?: AbortSignal): Promise<KonecZanke> {
+    return this.ozek(await this.pocakajKonec(koda, ms, signal));
+  }
+
+  /**
+   * Cakanje na konec kode brez ankete: razresi se ob koncu TE kode (koncano / ustavljeno, tudi ob zamenjavi cilja), po roku ali ob
+   * prekinitvi signala pa s trenutnim stanjem. Neznana ali pokvarjena koda = takoj, znana false. Edini casovnik je rok (unref, pobrisan
+   * ob razresitvi). Vec kot NAJVEC_CAKALCEV hkrati: takoj trenutno stanje (klicatelj vprasa pozneje).
+   * Rok: 0, NaN ali negativen = takoj; neskoncen ali nad NAJVEC_CAKANJA_MS = NAJVEC_CAKANJA_MS.
+   */
+  pocakajKonec(koda: string, ms: number, signal?: AbortSignal): Promise<KonecZanke> {
+    const k = typeof koda === "string" && KODA.test(koda) ? koda : "";
+    const konec = this.konci.get(k);
+    if (konec) return Promise.resolve({ koda: k, faza: konec.faza, izid: konec.izid, znana: true });
+    if (!k || k !== this.koda) return Promise.resolve(neznana(k));
+    // koda tece: ob zamenjavi ali koncu cakalca razresi zakljuci, zato je tu `k` se vedno trenutna koda
+    const zdaj = (): KonecZanke => ({ koda: k, faza: this.faza, izid: this.izid, znana: true });
+    const rok = ms > 0 ? Math.min(Math.floor(ms), NAJVEC_CAKANJA_MS) : 0; // NaN > 0 je false; Infinity se skrajsa na mejo
+    if (!rok || signal?.aborted || this.cakalci.size >= NAJVEC_CAKALCEV) return Promise.resolve(zdaj());
+    return new Promise((vrni) => {
+      const prekini = () => c.razresi(zdaj());
+      const t = setTimeout(prekini, rok);
+      t.unref();
+      const c = {
+        koda: k,
+        razresi: (r: KonecZanke) => {
+          clearTimeout(t);
+          signal?.removeEventListener("abort", prekini);
+          this.cakalci.delete(c);
+          vrni(r);
+        },
+      };
+      signal?.addEventListener("abort", prekini, { once: true });
+      this.cakalci.add(c);
+    });
   }
 
   /** Odgovor lastnika na trenutno vprasanje; drug odgovor (ali brez vprasanja) nima ucinka. */
@@ -342,20 +458,25 @@ export class ZankaZaslona {
     return new Promise((r) => (this.cakanje = { vrste, razresi: r }));
   }
 
-  /** »koncano« samo, ko je cilj dosezen (model potrdi konec); napaka, meja, zavrnitev, dry-run = »ustavljeno« z razlogom v izidu. */
-  private koncaj(faza: "koncano" | "ustavljeno", izid: string): void {
+  /**
+   * »koncano« samo, ko je cilj dosezen (model potrdi konec); napaka, meja, zavrnitev, dry-run = »ustavljeno« z razlogom v izidu.
+   * `razlog` je vrsta konca za MCP (izid je prosto besedilo samo za lastnika); pri »koncano« se ne bere.
+   */
+  private koncaj(faza: "koncano" | "ustavljeno", izid: string, razlog: RazlogKonca = "drugo"): void {
     if (!this.tece()) return;
     this.faza = faza;
     this.izid = izid;
     this.opis = "";
     this.cakanje = null;
+    this.zakljuci(this.koda, faza, izid, razlog);
   }
 
   /** Kazalec ni tam, kamor ga je dala Lina: lastnik ga je premaknil. */
   private async premaknjen(): Promise<boolean> {
-    if (!this.kazalecLine || !this.odv.kazalec) return false;
+    const lin = this.kazalecLine;
+    if (!lin || !this.odv.kazalec) return false;
     const p = await this.odv.kazalec.polozaj().catch(() => null);
-    return !p || p.x !== this.kazalecLine.x || p.y !== this.kazalecLine.y;
+    return !p || p.x !== lin.x || p.y !== lin.y;
   }
 
   private async teci(signal: AbortSignal): Promise<void> {
@@ -376,22 +497,34 @@ export class ZankaZaslona {
     const prijavaOpravljena = new Set<string>();
     /** Okna, kjer je lastnik opravil prijavo ali CAPTCHA: tam vsak korak s potrditvijo (kot Vodenje). */
     const vodenjeOkna = new Set<string>();
-    const ustavljen = () => signal.aborted || !this.tece();
+    /**
+     * Tek je vezan na svoj signal (nov cilj med delom ostane isti tek; nov zagon po ustavitvi dobi nov nadzor). Po ustavitvi lahko ze
+     * tece NOVA naloga, zato je vsako nadaljevanje starega teka po `await` brez ucinka: najprej `ustavljen()`, sele nato pisanje v stanje,
+     * `koncaj` ali `ustavi` (pregled 20. 12. 2026: stari tek je po branju kazalca ustavil novo nalogo).
+     */
+    const ustavljen = () => signal.aborted || this.nadzor?.signal !== signal || !this.tece();
     const KAZALEC = "Premaknil si kazalec: Lina se je ustavila.";
+    /** Lastnik je premaknil kazalec: ustavi TA tek (true = tek se konca; tudi, ce je bil medtem ustavljen). */
+    const kazalecPremaknjen = async (): Promise<boolean> => {
+      const premaknjen = await this.premaknjen();
+      if (ustavljen()) return true;
+      if (premaknjen) this.ustavi(KAZALEC, "kazalec");
+      return premaknjen;
+    };
 
     while (!ustavljen()) {
       this.faza = "dela";
       const n = await this.odv.nastavitve();
       if (ustavljen()) return;
-      if (n.dovoljeno) return this.koncaj("ustavljeno", n.dovoljeno);
-      if (this.korak >= this.najvec || zdaj() - zacetek >= najvecMs) return this.koncaj("ustavljeno", `Dosežena meja (${this.najvec} korakov ali ${Math.round(najvecMs / 60_000)} min).`);
+      if (n.dovoljeno) return this.koncaj("ustavljeno", n.dovoljeno, n.vrsta);
+      if (this.korak >= this.najvec || zdaj() - zacetek >= najvecMs) return this.koncaj("ustavljeno", `Dosežena meja (${this.najvec} korakov ali ${Math.round(najvecMs / 60_000)} min).`, "meja");
       if (!vprasano && (this.korak >= Math.ceil(this.najvec / 2) || zdaj() - zacetek >= najvecMs / 2)) {
         vprasano = true;
         // nov koncan ukaz je tudi izrecna odlocitev lastnika (ni tisina)
         if ((await this.cakaj("polovica", `Polovica meje: ${this.korak} od ${this.najvec} korakov. Nadaljujem?`, ["nadaljuj"])) === "ustavljeno") return;
         continue;
       }
-      if (await this.premaknjen()) return this.ustavi(KAZALEC);
+      if (await kazalecPremaknjen()) return;
       this.opis = "Berem okno.";
       const d = await this.odv.beriDrevo(signal);
       if (ustavljen()) return;
@@ -421,7 +554,7 @@ export class ZankaZaslona {
       if (gen !== this.generacija) continue; // nov cilj: odgovor za stari cilj se zavrze
       const k = odgovor ? razberiKorak(odgovor) : null;
       if (!k) {
-        if (++napake >= NAJVEC_NAPAK_MODELA) return this.koncaj("ustavljeno", "Model ni vrnil veljavnega koraka.");
+        if (++napake >= NAJVEC_NAPAK_MODELA) return this.koncaj("ustavljeno", "Model ni vrnil veljavnega koraka.", "model");
         zadnjiIzid = "odgovor ni imel veljavne vrstice [[korak: ...]]";
         konecGen = -1; // konec velja le, ce sta konca zaporedna (pregled agy 19. 12.)
         continue;
@@ -452,7 +585,7 @@ export class ZankaZaslona {
         }
         continue;
       }
-      if (n.nacin === "dry-run") return this.koncaj("ustavljeno", `Dry-run: naslednji korak bi bil ${opis}. Nič ni izvedeno.`);
+      if (n.nacin === "dry-run") return this.koncaj("ustavljeno", `${SUHI_KORAK}${opis}. Nič ni izvedeno.`, "dry_run");
       let izv = this.izvedljiv(k, d, n.programi);
       if (typeof izv === "string") {
         zadnjiIzid = izv;
@@ -474,12 +607,12 @@ export class ZankaZaslona {
         const zacetekCakanja = zdaj();
         const p = await this.cakaj("caka_potrditev", `Čaka potrditev: ${opis} (${o.razlog}).`, ["dovoli", "zavrni"]);
         okvir.abort();
-        this.trajanje = { ...this.trajanje, lastnik: zdaj() - zacetekCakanja };
+        if (this.nadzor?.signal === signal) this.trajanje = { ...this.trajanje, lastnik: zdaj() - zacetekCakanja };
         if (p === "ustavljeno") return;
         if (p === "nov_cilj") continue;
         if (p === "zavrni") {
           dnevnik.push(`${opis} (zavrnjeno)`);
-          return this.koncaj("ustavljeno", `Zavrnil si korak: ${opis}.`);
+          return this.koncaj("ustavljeno", `${ZAVRNJEN_KORAK}${opis}.`, "zavrnjen");
         }
         // potrditev velja samo za ISTI element v istem oknu: okno se je medtem lahko spremenilo
         if (izv.vrsta !== "odpri") {
@@ -493,17 +626,19 @@ export class ZankaZaslona {
       const n2 = await this.odv.nastavitve();
       if (ustavljen()) return;
       if (gen !== this.generacija) continue;
-      if (n2.dovoljeno) return this.koncaj("ustavljeno", n2.dovoljeno);
+      if (n2.dovoljeno) return this.koncaj("ustavljeno", n2.dovoljeno, n2.vrsta);
       this.faza = "dela";
       this.opis = `Korak ${this.korak}: ${opis}`;
       // hitrost kazalca: kazalec na element, nato zakasnitev (lastnik v ogledu vidi, kam bo Lina kliknila)
       // tudi tik pred premikom: lastnik je misko lahko premaknil med branjem ali razmislekom
-      if (await this.premaknjen()) return this.ustavi(KAZALEC);
+      if (await kazalecPremaknjen()) return;
       const ob = izv.vrsta === "odpri" ? null : izv.element.obseg;
       if (ob && this.odv.kazalec) {
         const x = ob[0] + Math.floor(ob[2] / 2);
         const y = ob[1] + Math.floor(ob[3] / 2);
-        if (await this.odv.kazalec.premakni(x, y).catch(() => false)) this.kazalecLine = { x, y };
+        const postavljen = await this.odv.kazalec.premakni(x, y).catch(() => false);
+        if (ustavljen()) return;
+        if (postavljen) this.kazalecLine = { x, y };
       }
       const ms = HITROSTI_KAZALCA[n2.hitrost] ?? HITROSTI_KAZALCA.uravnotezeno;
       // lastnik v ogledu vidi okvir okoli cilja, dokler Lina caka pred klikom
@@ -512,12 +647,14 @@ export class ZankaZaslona {
       if (ms > 0) await premor(ms, signal);
       if (ustavljen()) return;
       if (gen !== this.generacija) continue;
-      if (await this.premaknjen()) return this.ustavi(KAZALEC);
+      if (await kazalecPremaknjen()) return;
       // tik pred dejanjem: ustavitev ali nov cilj med preverbo kazalca
       if (ustavljen()) return;
       if (gen !== this.generacija) continue;
       const zacetekIzvedbe = zdaj();
       const r = await this.odv.izvedi(izv, signal).catch(() => ({ ok: false, opis: "napaka" }));
+      // izvedeno dejanje ustavljenega teka se se zapise (lastnik vidi, kaj je bilo zadnje), razen ce ze tece nov tek
+      if (this.nadzor?.signal !== signal) return;
       this.trajanje = { ...this.trajanje, izvedba: zdaj() - zacetekIzvedbe };
       if (izv.vrsta === "odpri" && r.ok && !this.odprto.includes(izv.program)) this.odprto.push(izv.program);
       dnevnik.push(`${opis}${r.ok ? "" : " (ni uspelo)"}`);
@@ -594,16 +731,17 @@ export function odvisnostiZanke(root: string, odv: OdvisnostiPraveZanke = {}): O
       const c = korak();
       const off = c ? await c.k.stikali(true, false) : null;
       // dry-run ne veze oken (dovoli_okno_racunalnika samo opise): zanka v njem ne zacne
-      const razlog = nacin === "dry-run"
-        ? "Način upravljanja »Dry-run«: Lina korakov ne izvaja. Za zanko izberi »Ozadje« ali »Vodenje« v Nastavitvah."
+      // ob razlogu tudi njegova vrsta za MCP; ugasnjen Linin zaslon in izklopljeno stikalo ostaneta »drugo« (besedilo stikala ni stalno)
+      const [dovoljeno, vrsta]: [string | null, RazlogKonca?] = nacin === "dry-run"
+        ? ["Način upravljanja »Dry-run«: Lina korakov ne izvaja. Za zanko izberi »Ozadje« ali »Vodenje« v Nastavitvah.", "dry_run"]
         : !c
-          ? "Linin zaslon ni vklopljen: zanka dela samo na njem (vklopi ga v kartici »Linin zaslon«)."
+          ? ["Linin zaslon ni vklopljen: zanka dela samo na njem (vklopi ga v kartici »Linin zaslon«)."]
           : (await ustavljenoVse(root))
-            ? "Lastnik je ustavil vse (»Ustavi vse«)."
+            ? ["Lastnik je ustavil vse (»Ustavi vse«).", "ustavi_vse"]
             : off && "ok" in off && !off.ok
-              ? off.napaka
-              : null;
-      return { dovoljeno: razlog, nacin, hitrost: z.hitrost, programi: z.programi };
+              ? [off.napaka]
+              : [null];
+      return { dovoljeno, vrsta, nacin, hitrost: z.hitrost, programi: z.programi };
     },
     beriDrevo: async (signal) => {
       const c = korak();
@@ -702,6 +840,7 @@ export function odvisnostiZanke(root: string, odv: OdvisnostiPraveZanke = {}): O
       },
     },
     model: (sistem, besedilo, signal) => klicModela(root, sistem, besedilo, signal, odv.svetovalec),
+    naslednjaKoda: stevecKod(root),
   };
 }
 
@@ -761,9 +900,41 @@ const zankaZa = (root: string) => {
 /** zaslon: »svoj« = Lina dela na svojem navideznem zaslonu, »tvoj« = na tvojem samo kaze (zanka tam ne dela). */
 export type StanjeZankeLastnik = StanjeZanke & { zaslon: "svoj" | "tvoj" };
 const zStanjem = (root: string): StanjeZankeLastnik => ({
-  ...(zanke.get(root)?.stanje() ?? { faza: "miruje", korak: 0, najvec: NAJVEC_KORAKOV, opis: "", izid: "", odprto: [], zeton: "", cilj: "", zadnje: "", potek: [], trajanje: BREZ_TRAJANJA }),
+  ...(zanke.get(root)?.stanje() ?? { koda: "", faza: "miruje", korak: 0, najvec: NAJVEC_KORAKOV, opis: "", izid: "", odprto: [], zeton: "", cilj: "", zadnje: "", potek: [], trajanje: BREZ_TRAJANJA }),
   zaslon: okoljeLininegaZaslona() ? "svoj" : "tvoj",
 });
+
+/**
+ * Za MCP samo stiri polja: brez zetona odgovora, cilja, opisa, poteka in odprtih oken (lastnikovo besedilo in besedilo z zaslona). Izid je
+ * VEDNO stalno besedilo (bralni kljuc »ne vidi zaslona«): »Končano.« namesto modelovega povzetka, pri »ustavljeno« besedilo vrste konca
+ * (IZID_ZA_MCP; ob zamenjanem cilju z novo kodo), med delom prazno. Izid zanke (napaka pomocnika dostopnosti, razlog ponudnika, naslov
+ * okna, opis koraka) ne gre ven; lastnik ga v Lini vidi celega. Brez vrste konca »Ustavljeno.«.
+ */
+const ozko = (k: KonecZanke, konec?: { razlog: RazlogKonca; nova?: string }): KonecZanke => ({
+  koda: k.koda,
+  faza: k.faza,
+  izid: k.faza === "koncano"
+    ? "Končano."
+    : k.faza !== "ustavljeno"
+      ? ""
+      : konec?.razlog === "zamenjan" && konec.nova && KODA.test(konec.nova)
+        ? `Cilj je bil zamenjan z novim; delo teče naprej kot ${konec.nova}.`
+        : IZID_ZA_MCP[konec?.razlog ?? "drugo"],
+  znana: k.znana,
+});
+
+/** Zanka, kot jo vidi MCP: samo ozka dostopa (lina-mcp-izvedba.server.ts; preizkusi podajo svojo zanko s ponarejenimi odvisnostmi). */
+export type ZankaZaMcp = Pick<ZankaZaslona, "stanjeZaMcp" | "konecZaMcp">;
+
+/** Za MCP (bralni kljuc): trenutni zagon v ozki obliki; brez zagona znana false. `root` je ze razresena mapa podatkov. Zanke ne ustvari. */
+export function stanjeZankeZaMcp(root: string, zanka: ZankaZaMcp | undefined = zanke.get(root)): KonecZanke {
+  return zanka?.stanjeZaMcp() ?? neznana();
+}
+
+/** Za MCP: pocaka na konec kode (ZankaZaslona.konecZaMcp: ozka oblika). Zanke ne ustvari: brez nje je vsaka koda neznana. */
+export async function konecZankeZaMcp(root: string, koda: string, ms: number, signal?: AbortSignal, zanka: ZankaZaMcp | undefined = zanke.get(root)): Promise<KonecZanke> {
+  return zanka ? zanka.konecZaMcp(koda, ms, signal) : neznana(typeof koda === "string" && KODA.test(koda) ? koda : "");
+}
 
 export async function stanjeZankeLastnik(token: string | null, dir?: string): Promise<StanjeZankeLastnik> {
   const root = resolveDataDir(dir);
