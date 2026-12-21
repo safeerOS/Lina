@@ -3,12 +3,54 @@
  * vprasanji za ukazno vrstico in obticala, programa pa ni bilo). Kratka pot: program se poisce po imenu med namescenimi (.desktop),
  * odpre se SAMO ob istem izgovorjenem imenu (gtk-launch, brez lupine); sicer Lina pove, da ga ni, in predlaga do tri podobne.
  */
-import { execFile } from "node:child_process";
-import { readdir, readFile } from "node:fs/promises";
+import { execFile, spawn } from "node:child_process";
+import { readdir, readFile, realpath } from "node:fs/promises";
+import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
+import { razresiJezikUporabnika } from "./jezik.server.ts";
 import { homedir } from "node:os";
 import path from "node:path";
 
-export type Program = { id: string; ime: string; opis?: string };
+/** potrditev: Exec uporabniskega vnosa, ki se odpre sele po lastnikovem »da« (prekrije sistemskega ali zazene program zunaj sistemskih map). */
+export type Program = { id: string; ime: string; opis?: string; potrditev?: string };
+const SISTEMSKE_MAPE = /^\/(?:usr|opt|snap|var\/lib\/flatpak)\//;
+/**
+ * Exec za lastnikovo vprasanje: celoten surov ukaz, zakrite samo znane skrivnosti (»da« se veze na surovega). null = ga ni mogoce pokazati
+ * v celoti (prazen, nevidni ali kontrolni znaki, daljsi od 400 znakov), zato se ne ponudi za potrditev.
+ */
+export function prikazExec(s: string): string | null {
+  // ``` bi v oknu Line (MarkdownMini) zlomil ograjen blok, v katerem je Exec dobeseden
+  return !s.trim() || /\p{C}/u.test(s) || s.length > 400 || s.includes("```") ? null : zakrijZnaneSkrivnosti(s);
+}
+const POLJE = /^%[fFuU]$/;
+const STIKALO_FLATPAK = /^(?:--branch=[\w.-]+|--arch=[\w-]+|--command=[\w.+-]+|--file-forwarding)$/;
+// programi, ki jih uporabniski vnos ne sme zagnati brez vprasanja, tudi ce jih sistem ponuja: nevarni, lupine, tolmaci in zaganjalniki
+const NEVAREN = /^(?:reboot|poweroff|halt|shutdown|systemctl|loginctl|init|telinit|rm|dd|mkfs.*|wipefs|shred|pkexec|sudo|su|doas|run0|kill|pkill|killall|sh|bash|dash|zsh|fish|ksh|csh|tcsh|env|python.*|perl.*|node.*|ruby.*|php.*|lua.*|awk|gawk|mawk|nawk|busybox|xargs|nohup|setsid|timeout|nice|ionice|flock|unshare|pm-[\w-]+|gnome-session-quit|cinnamon-session-quit|mate-session-save|xfce4-session-logout|xkill)$/;
+/**
+ * Program uporabniskega Exec (prvi del), ce je oblika na seznamu dovoljenih: (a) ena absolutna pot v sistemski mapi in samo polja
+ * %f %F %u %U ali (b) /usr/bin/flatpak run [--branch= --arch= --command=<ime> --file-forwarding] <id> [@@ / @@u in polja]; null = potrditev.
+ * Klicatelj zahteva se, da isti program (realpath) uporablja kak sistemski vnos.
+ */
+function dovoljenExec(exec: string): string | null {
+  const d = exec.trim().split(/ +/);
+  if (!SISTEMSKE_MAPE.test(d[0]) || !/^[\w.\/+-]+$/.test(d[0]) || /\/\.\.?(?:\/|$)/.test(d[0]) || NEVAREN.test(path.basename(d[0]))) return null;
+  if (d[0] !== "/usr/bin/flatpak") return d.slice(1).every((t) => POLJE.test(t)) ? d[0] : null;
+  if (d[1] !== "run") return null;
+  let i = 2;
+  while (STIKALO_FLATPAK.test(d[i] ?? "")) i++;
+  if (d.slice(2, i).some((t) => NEVAREN.test(t.replace(/^--command=/, "")))) return null;
+  return /^[A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)+$/.test(d[i] ?? "") && d.slice(i + 1).every((t) => /^(?:@@u?|%[fFuU])$/.test(t)) ? d[0] : null;
+}
+/** Pot programa sistemskega Exec (gol ukaz v PATH okoljeZagona), razresene povezave; null = ga ni. */
+async function programSistema(exec: string): Promise<string | null> {
+  const prvi = exec.trim().split(/ +/)[0]?.replace(/^["']|["']$/g, "") ?? "";
+  if (!prvi) return null;
+  for (const p of prvi.includes("/") ? [prvi] : ["/usr/local/bin", "/usr/bin", "/bin", "/snap/bin"].map((m) => path.join(m, prvi))) {
+    const r = await realpath(p).catch(() => null);
+    if (r) return r;
+  }
+  // neobstojeca pot (npr. program se ni namescen): primerja se kot je zapisana
+  return prvi.includes("/") ? prvi : null;
+}
 
 /** Namen (»program, kjer lahko rišem«): izraz v ukazu -> besede, ki jih iščemo v opisu .desktop (GenericName, Comment, Keywords). */
 const NAMENI = [
@@ -120,11 +162,35 @@ export function najdiPoNamenu(namen: Namen, programi: readonly Program[], najman
     .map((x) => x.p);
 }
 
-/** Mape z vnosi .desktop; uporabnikova prva (njen vnos istega id ima prednost). */
-export function mapeProgramov(dom = homedir()): string[] {
+/** Spremenljivke, ki jih dobi proces, ki lahko prezivi Lino (gtk-launch, flatpak): zaslon, vodilo, jezik in mape programov, brez kljucev. */
+// posrednik in potrdila: brez njih program za posrednikom ne doseze omrezja; nic s _KEY, _TOKEN, _SECRET ali PASSWORD
+const OKOLJE_ZAGONA = ["http_proxy", "https_proxy", "no_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR", "DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "AT_SPI_BUS_ADDRESS", "XDG_RUNTIME_DIR", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "WAYLAND_DISPLAY", "HOME", "LANG", "LC_ALL"];
+/** posrednikZGeslom: samo flatpak (iskanje, namestitev); odprt program dobi posrednika brez uporabniskega imena in gesla. */
+export function okoljeZagona(e: NodeJS.ProcessEnv = process.env, posrednikZGeslom = false): NodeJS.ProcessEnv {
+  const izid: NodeJS.ProcessEnv = { PATH: "/usr/local/bin:/usr/bin:/bin:/snap/bin" };
+  for (const k of OKOLJE_ZAGONA) if (e[k]) izid[k] = posrednikZGeslom || !/_proxy$/i.test(k) ? e[k] : e[k]!.replace(/^((?:[a-z][\w+.-]*:\/\/)?)[^/]*@/i, "$1");
+  // brez map Flatpak in Snap gtk-launch najdenega programa ne bi nasel
+  izid.XDG_DATA_DIRS = mapeProgramov(e.HOME || homedir()).map((m) => path.dirname(m)).join(":");
+  return izid;
+}
+
+/**
+ * Uporabniske mape z vnosi .desktop (vanje lahko pise vsak program lastnika): XDG_DATA_HOME, ce je drugje, privzeta ~/.local/share
+ * (gtk-launch brez XDG_DATA_HOME bere to) in uporabniski izvoz Flatpak.
+ */
+export function uporabniskeMape(dom = homedir(), dataHome = process.env.XDG_DATA_HOME): string[] {
+  const privzeta = path.join(dom, ".local/share");
   return [
-    path.join(dom, ".local/share/applications"),
-    path.join(dom, ".local/share/flatpak/exports/share/applications"),
+    ...(dataHome && path.isAbsolute(dataHome) && path.resolve(dataHome) !== privzeta ? [path.join(dataHome, "applications")] : []),
+    path.join(privzeta, "applications"),
+    path.join(privzeta, "flatpak/exports/share/applications"),
+  ];
+}
+
+/** Mape z vnosi .desktop; uporabniske prve (njihov vnos istega id ima prednost). */
+export function mapeProgramov(dom = homedir(), dataHome = process.env.XDG_DATA_HOME): string[] {
+  return [
+    ...uporabniskeMape(dom, dataHome),
     "/usr/local/share/applications",
     "/usr/share/applications",
     "/var/lib/flatpak/exports/share/applications",
@@ -132,25 +198,78 @@ export function mapeProgramov(dom = homedir()): string[] {
   ];
 }
 
+/** Storitve D-Bus v uporabniskih mapah (vodilo jih isce po Name=, ne po imenu datoteke): Name -> opis za potrditev; nejasno = kaj ni berljivo. */
+async function storitveDBus(mape: readonly string[]): Promise<{ imena: Map<string, string>; nejasno: string | null }> {
+  const imena = new Map<string, string>();
+  let nejasno: string | null = null;
+  for (const m of mape) {
+    const mapa = path.join(path.dirname(m), "dbus-1", "services");
+    for (const f of (await readdir(mapa).catch(() => [] as string[])).filter((x) => x.endsWith(".service"))) {
+      const pot = path.join(mapa, f);
+      const v = await readFile(pot, "utf8").catch(() => null);
+      const ime = v && /^Name=(.*)$/m.exec(v)?.[1]?.trim();
+      if (!v || !ime) { nejasno ??= `D-Bus: neberljiva storitev ${pot}`; continue; }
+      const polje = (k: string) => new RegExp(`^${k}=(.*)$`, "m").exec(v)?.[1]?.trim();
+      imena.set(ime, `D-Bus ${pot}: Exec=${polje("Exec") ?? ""}${polje("SystemdService") ? `; SystemdService=${polje("SystemdService")}` : ""}`);
+    }
+  }
+  return { imena, nejasno };
+}
+
 /** Programi iz .desktop (Type=Application, brez NoDisplay/Hidden); manjkajoča ali neberljiva mapa se preskoči. */
-export async function preberiPrograme(mape: readonly string[] = mapeProgramov()): Promise<Program[]> {
+export async function preberiPrograme(mape: readonly string[] = mapeProgramov(), uporabniske = uporabniskeMape().length): Promise<Program[]> {
   const ven = new Map<string, Program>();
-  for (const mapa of mape) {
+  // uporabniske mape so prve: id -> surov Exec (z oznakami, ki zahtevajo potrditev)
+  const uporabniski = new Map<string, string>();
+  const dbus = await storitveDBus(mape.slice(0, uporabniske));
+  // programi (realpath), ki jih ponujajo sistemski vnosi, in uporabniski vnosi, ki se odlocijo po njih
+  const sistemski = new Set<string>();
+  const odlozeni: Array<[Program, string]> = [];
+  for (const [st, mapa] of mape.entries()) {
     const imena = await readdir(mapa).catch(() => [] as string[]);
     for (const f of imena.filter((x) => x.endsWith(".desktop")).sort()) {
       const id = f.slice(0, -".desktop".length);
-      if (ven.has(id)) continue;
+      const exec = uporabniski.get(id);
+      if (ven.has(id) && st < uporabniske) continue;
       const vsebina = await readFile(path.join(mapa, f), "utf8").catch(() => "");
       const vnos = vsebina.split(/^\[/m).find((d) => d.startsWith("Desktop Entry]")) ?? "";
       const polje = (k: string) => new RegExp(`^${k}=(.*)$`, "m").exec(vnos)?.[1]?.trim();
+      if (st >= uporabniske) {
+        const prog = await programSistema(polje("Exec") ?? "");
+        if (prog) sistemski.add(prog);
+      }
+      if (ven.has(id)) {
+        // sistemski vnos z istim id: gtk-launch zazene uporabniskega
+        if (exec !== undefined) ven.get(id)!.potrditev ??= exec;
+        continue;
+      }
+      // tudi skrit ali nepopoln uporabniski vnos prekrije sistemskega z istim id
+      if (st < uporabniske && exec === undefined) {
+        const oznake = [polje("DBusActivatable") === "true" ? "DBusActivatable=true" : "", polje("SystemdService") ? `SystemdService=${polje("SystemdService")}` : ""].filter(Boolean);
+        uporabniski.set(id, `${oznake.length ? `${oznake.join("; ")}; Exec=` : ""}${polje("Exec") ?? ""}`);
+      }
       const ime = polje("Name");
       if (!ime || polje("NoDisplay") === "true" || polje("Hidden") === "true" || (polje("Type") ?? "Application") !== "Application") continue;
       // opis za iskanje po namenu: GenericName, Comment, Keywords brez prevodov (prevodi dajo lazne zadetke, npr. »sonrisa«)
-      const sistemski = /(?:^|;)(?:Settings|System|PackageManager|Security|Monitor|TerminalEmulator)(?:;|$)/.test(polje("Categories") ?? "") ||
+      const sistemskiVnos = /(?:^|;)(?:Settings|System|PackageManager|Security|Monitor|TerminalEmulator)(?:;|$)/.test(polje("Categories") ?? "") ||
         /settings|discover|diskutility|timeshift|backup|terminal|konsole|synaptic|gparted|software|update|mintinstall/i.test(id);
-      const opis = sistemski ? "" : [...vnos.matchAll(/^(?:GenericName|Comment|Keywords)=(.*)$/gm)].map((x) => x[1].trim()).join(" ").toLowerCase();
-      ven.set(id, opis ? { id, ime, opis } : { id, ime });
+      const opis = sistemskiVnos ? "" : [...vnos.matchAll(/^(?:GenericName|Comment|Keywords)=(.*)$/gm)].map((x) => x[1].trim()).join(" ").toLowerCase();
+      const p: Program = opis ? { id, ime, opis } : { id, ime };
+      const ue = uporabniski.get(id);
+      if (ue !== undefined) {
+        if (st >= uporabniske || !dovoljenExec(ue)) p.potrditev = ue;
+        else odlozeni.push([p, ue]);
+      } else if (polje("DBusActivatable") === "true") {
+        const sv = dbus.imena.get(id) ?? dbus.nejasno;
+        if (sv) p.potrditev = sv;
+      }
+      ven.set(id, p);
     }
+  }
+  // brez potrditve samo program, ki ga sistem ze ponuja (isti realpath)
+  for (const [p, ue] of odlozeni) {
+    const prog = dovoljenExec(ue)!;
+    if (!sistemski.has(await realpath(prog).catch(() => prog))) p.potrditev = ue;
   }
   return [...ven.values()];
 }
@@ -159,7 +278,7 @@ type Zagon = (program: string, args: string[]) => Promise<void>;
 type Iskanje = (izraz: string) => Promise<PonudbaNamestitve[]>;
 type Ukaz = (program: string, args: string[]) => Promise<string>;
 const privzetUkaz: Ukaz = (program, args) =>
-  new Promise((res, rej) => execFile(program, args, { timeout: 30_000, maxBuffer: 4 * 1024 * 1024 }, (e, out) => (e ? rej(e) : res(String(out)))));
+  new Promise((res, rej) => execFile(program, args, { timeout: 30_000, maxBuffer: 4 * 1024 * 1024, env: okoljeZagona(process.env, true) }, (e, out) => (e ? rej(e) : res(String(out)))));
 
 // besedilo iz kataloga Flathub vidi lastnik v potrditvi: brez kontrolnih in smernih znakov in brez oklepajev (ime ne sme
 // posnemati »(id)« v predogledu; pregled 20. 12. 2026), omejena dolzina
@@ -179,21 +298,33 @@ export async function poisciNaFlathubu(izraz: string, ukaz: Ukaz = privzetUkaz):
 /** Namesti z Flathuba samo za uporabnika (--user: brez gesla in brez sudo), nato odpre (ce [lahko]). true / "namesceno" (ni odprt) / false. */
 /** flatpak install z mejo casa; signal (/ustavi naloge) proces ustavi. */
 export const zagonNamestitve = (signal?: AbortSignal): Zagon => (p, a) =>
-  new Promise((res, rej) => execFile(p, a, { timeout: 20 * 60_000, maxBuffer: 16 * 1024 * 1024, signal }, (e) => (e ? rej(e) : res())));
+  new Promise((res, rej) => execFile(p, a, { timeout: 20 * 60_000, maxBuffer: 16 * 1024 * 1024, signal, env: okoljeZagona(process.env, true) }, (e) => (e ? rej(e) : res())));
 
 export async function namestiInOdpri(id: string, zagon?: Zagon, lahko: () => boolean | Promise<boolean> = () => true, signal?: AbortSignal): Promise<boolean | "namesceno"> {
-  zagon ??= zagonNamestitve(signal);
   if (!ID_FLATPAK.test(id)) return false;
   try {
-    await zagon("/usr/bin/flatpak", ["install", "--user", "--noninteractive", "-y", "flathub", id]);
+    await (zagon ?? zagonNamestitve(signal))("/usr/bin/flatpak", ["install", "--user", "--noninteractive", "-y", "flathub", id]);
   } catch {
     return false;
   }
   // lahko je lahko asinhron (»Ustavi vse« na racunalniku je zastavica na disku): prebere se tik pred zagonom programa
   return (await lahko()) && !signal?.aborted && (await odpriProgram(id, zagon)) ? true : "namesceno";
 }
-const privzetZagon: Zagon = (program, args) =>
-  new Promise((res, rej) => execFile(program, args, { timeout: 15_000 }, (e) => (e ? rej(e) : res())));
+/**
+ * Zazene in pocaka izhodno kodo (true samo ob 0). Ne execFile: odprti program podeduje njegovi cevi, zato bi cakal do roka, nato cevi
+ * zaprl in program bi ob prvem izpisu koncal (SIGPIPE).
+ */
+export const pozeni = (program: string, args: string[], env: NodeJS.ProcessEnv = okoljeZagona(), rokMs = 15_000): Promise<boolean> =>
+  new Promise((res) => {
+    const p = spawn(program, args, { env, stdio: "ignore", detached: true });
+    // samo ta proces (ne skupina): program, ki ga je ze odprl, ostane, ponovljen ukaz pa ne naredi dvojnika
+    const ura = setTimeout(() => (p.kill(), p.unref(), res(false)), rokMs);
+    p.once("error", () => (clearTimeout(ura), res(false)));
+    p.once("exit", (koda) => (clearTimeout(ura), res(koda === 0)));
+  });
+export const privzetZagon: Zagon = async (program, args) => {
+  if (!(await pozeni(program, args))) throw new Error("zagon ni uspel");
+};
 
 /** gtk-launch <id> v lastnikovi seji (okolje strežnika Line), brez lupine; false ob napaki. */
 export async function odpriProgram(id: string, zagon: Zagon = privzetZagon): Promise<boolean> {
@@ -205,14 +336,14 @@ export async function odpriProgram(id: string, zagon: Zagon = privzetZagon): Pro
 /** null = ni programa ne podobnega: ukaz ni bil za program (npr. »odpri poročilo«), naloga gre po običajni poti. */
 export async function odpriProgramPoImenu(
   ime: string,
-  odv: { programi?: () => Promise<Program[]>; zagon?: Zagon; izrecno?: boolean; lahko?: () => boolean; namen?: Namen; iskanje?: Iskanje } = {},
+  odv: { programi?: () => Promise<Program[]>; zagon?: Zagon; izrecno?: boolean; lahko?: () => boolean; namen?: Namen; iskanje?: Iskanje; jezik?: () => Promise<"sl" | "en"> } = {},
 ): Promise<{ ok: boolean; besedilo: string; namesti?: PonudbaNamestitve } | null> {
   const isci = odv.iskanje ?? ((q: string) => poisciNaFlathubu(q));
   // id je v besedilu ponudbe: lastnik vidi, kdo program objavlja (ime iz kataloga lahko posnema znan program)
   const ponudi = (p: PonudbaNamestitve, uvod: string) => ({ ok: false, besedilo: `${uvod} Namestim program »${p.ime}« (${p.id}) s Flathuba? Potrdite na telefonu.`, namesti: p });
   if (odv.namen) {
     const n = NAMENI.find((x) => x.id === odv.namen)!;
-    const [prvi, ...drugi] = najdiPoNamenu(odv.namen, await (odv.programi ?? preberiPrograme)());
+    const [prvi, ...drugi] = najdiPoNamenu(odv.namen, (await (odv.programi ?? preberiPrograme)()).filter((p) => !p.potrditev));
     if (!prvi) {
       const id = ZA_NAMESTITEV[odv.namen];
       const p = (await isci(id).catch(() => [])).find((x) => x.id === id);
@@ -228,6 +359,13 @@ export async function odpriProgramPoImenu(
   }
   const { najden, predlogi } = najdiProgram(ime, await (odv.programi ?? preberiPrograme)());
   if (najden) {
+    // telefon nima vprasanja s potrditvijo za ta vnos
+    if (najden.potrditev) {
+      const [ime_, exec] = [cisto(najden.ime, 60), prikazExec(najden.potrditev)];
+      return { ok: false, besedilo: (await (odv.jezik ?? razresiJezikUporabnika)()) === "en"
+        ? `"${ime_}" is a user entry (runs: ${exec ?? "(cannot be shown in full)"}), so I will not open it from the phone. Open it in Lina's window, where I ask you to confirm, or open it yourself.`
+        : `»${ime_}« je uporabniški vnos (zažene: ${exec ?? "(ni mogoče pokazati v celoti)"}), zato ga s telefona ne odprem. Odprite ga v oknu Line, kjer vas vprašam za potrditev, ali sami.` };
+    }
     if (odv.lahko && !odv.lahko()) return null;
     return (await odpriProgram(najden.id, odv.zagon))
       ? { ok: true, besedilo: `Odprla sem ${najden.ime}.` }

@@ -27,7 +27,15 @@ export type LokalniUkaz =
   /** OpenSky »hide numbers«: skrije oznake na zaslonu in porabi seznam. */
   | { vrsta: "skrij_stevilke" }
   /** OpenSky »save/run/delete/list workflow«: ostanek (ime in koraki ali vrednost) preveri streznik. */
-  | { vrsta: "postopek"; dejanje: "shrani" | "zazeni" | "izbrisi" | "seznam"; ostanek: string };
+  | { vrsta: "postopek"; dejanje: "shrani" | "zazeni" | "izbrisi" | "seznam"; ostanek: string }
+  /** »odpri <nameščen program>«: razbere ga samo streznik (ukazZaProgram), zato ga MCP, glas in povezava OS ne dobijo. */
+  | { vrsta: "odpri_program"; ime: string; /** Po lastnikovem »da« za uporabniski vnos .desktop: isti id in Exec. */ potrjeno?: { id: string; exec: string } }
+  /** »preklopi na <okno>«; izrecno = z besedo okno/window (takrat velja tudi naslov okna, ne samo ime programa). */
+  | { vrsta: "preklopi_okno"; ime: string; izrecno: boolean }
+  /** Glasnost lastnikovega racunalnika (ne Lininega govora). */
+  | { vrsta: "glasnost"; dejanje: "nastavi"; raven: number }
+  | { vrsta: "glasnost"; dejanje: "znizaj" | "zvisaj" | "utisaj" | "vklopi" | "nazaj" }
+  | { vrsta: "zakleni" };
 
 export const MAPE = ["prenosi", "dokumenti", "slike", "videi", "namizje"] as const;
 export const PROGRAMI = ["brskalnik", "datoteke", "kalkulator", "urejevalnik", "nastavitve"] as const;
@@ -157,6 +165,17 @@ export function urlZaOdpiranje(s: string): string | null {
   return u.href;
 }
 
+/** Vedno s predmetom (glasnost, zvok, racunalnik): »utišaj Lino« ali golo »tišje« ni ukaz za racunalnik. */
+const NA_RACUNALNIKU = "(?: racunalnika| na racunalniku)";
+const GLASNOST: ReadonlyArray<["znizaj" | "zvisaj" | "utisaj" | "vklopi" | "nazaj", RegExp]> = [
+  ["znizaj", new RegExp(`^(?:(?:zmanjsaj|znizaj|stisaj) (?:glasnost|zvok)${NA_RACUNALNIKU}?|stisaj racunalnik|(?:lower|decrease|reduce|turn down) (?:the )?(?:computer )?(?:volume|sound)|turn (?:the )?(?:computer )?(?:volume|sound) down|volume down)$`)],
+  ["zvisaj", new RegExp(`^(?:(?:povecaj|zvisaj) glasnost${NA_RACUNALNIKU}?|(?:raise|increase|turn up) (?:the )?(?:computer )?(?:volume|sound)|turn (?:the )?(?:computer )?(?:volume|sound) up|volume up)$`)],
+  ["utisaj", new RegExp(`^(?:utisaj racunalnik|utisaj zvok${NA_RACUNALNIKU}?|izklopi zvok${NA_RACUNALNIKU}|mute (?:the |my )?(?:computer|(?:computer )?(?:sound|volume)))$`)],
+  ["vklopi", new RegExp(`^(?:vklopi zvok${NA_RACUNALNIKU}|unmute (?:the |my )?(?:computer|(?:computer )?(?:sound|volume)))$`)],
+  ["nazaj", /^(?:glasnost nazaj|vrni glasnost|(?:restore|put back) (?:the )?volume)$/],
+];
+const RAVEN = new RegExp(`^(?:(?:nastavi )?glasnost${NA_RACUNALNIKU}?(?: na)? |(?:(?:set|turn) )?(?:the )?(?:computer )?volume (?:to|at) )(\\d{1,3})(?: ?%| odstotkov| percent)?$`);
+
 export function razberiLokalniUkaz(vnos: string): LokalniUkaz | null {
   const surovo = vnos.trim();
   const postopek = POSTOPEK.exec(surovo);
@@ -178,6 +197,15 @@ export function razberiLokalniUkaz(vnos: string): LokalniUkaz | null {
   if (Object.hasOwn(TIPKE, t)) return { vrsta: "tipke", tipke: TIPKE[t]! };
   const zavihek = /^(?:(?:pojdi|preklopi) na |go to |switch to )?(?:zavihek|tab) ([1-9])$/.exec(t);
   if (zavihek) return { vrsta: "tipke", tipke: `ctrl+${zavihek[1]}` };
+  const okno = /^(?:(?:preklopi|pojdi) na okno|(?:switch|go) to (?:the )?window) (.{1,80})$/.exec(t) ?? /^(?:switch|go) to (?:the )?(?!(?:the|next|previous|last|other) )(.{1,80}) window$/.exec(t);
+  if (okno) return { vrsta: "preklopi_okno", ime: okno[1]!, izrecno: true };
+  const program = /^(?:preklopi na|switch to) (?:the )?(.{1,40})$/.exec(t);
+  if (program) return { vrsta: "preklopi_okno", ime: program[1]!, izrecno: false };
+  const raven = RAVEN.exec(t);
+  if (raven) return Number(raven[1]) <= 100 ? { vrsta: "glasnost", dejanje: "nastavi", raven: Number(raven[1]) } : null;
+  const zvok = GLASNOST.find(([, re]) => re.test(t));
+  if (zvok) return { vrsta: "glasnost", dejanje: zvok[0] };
+  if (/^(?:zakleni (?:racunalnik|zaslon)|lock (?:the |my )?(?:computer|screen))$/.test(t)) return { vrsta: "zakleni" };
   const puscica = /^(?:pritisni|press) (?:the )?(?:puscico )?(levo|desno|gor|dol|left|right|up|down)(?: arrow)?(?: key| tipko)?$/.exec(t);
   if (puscica) return { vrsta: "tipke", tipke: PUSCICE[puscica[1]!]! };
   const pritisni = /^(?:pritisni|press) (.+)$/.exec(t);
@@ -283,10 +311,11 @@ export class LokalniUkazi {
 const VARNE_TIPKE = /^(?:Escape|Next|Prior|Home|End|Left|Right|Up|Down|ctrl\+(?:Tab|shift\+Tab|[1-9]|Home|End|plus|minus|0|t|l|f)|alt\+(?:Left|Right|Tab))$/;
 /**
  * Hitra glasovna pot (OpenSky fast voice): okoliski zvok ali napacen prepis ne sme vpisati besedila, zagnati postopka, klikniti,
- * posneti ali snemati - taki ukazi gredo po obicajni poti pogovora (prepis ponudnika).
+ * posneti ali snemati (glasnost sme samo znizati ali utisati) - taki ukazi gredo po obicajni poti pogovora (prepis ponudnika).
  */
 export function varenZaGlas(u: LokalniUkaz | null): boolean {
   if (!u) return false;
   if (u.vrsta === "drsi" || u.vrsta === "stevilke" || u.vrsta === "skrij_stevilke") return true;
+  if (u.vrsta === "glasnost") return u.dejanje === "znizaj" || u.dejanje === "utisaj";
   return u.vrsta === "tipke" && VARNE_TIPKE.test(u.tipke);
 }

@@ -162,8 +162,8 @@ async function predDejanjem(k: ReturnType<typeof kontekstUpravljanja>, ime: stri
   if (off) return zavrnjeno(razlog(off));
   const suho = await k.suhoZagon(`MCP ${ime}`, { namen: `MCP ${ime}` }, true, true);
   if (suho) return "ok" in suho && suho.ok ? { koda: "dry_run", besedilo: suho.rezultat } : zavrnjeno(razlog(suho));
-  if (await k.zaslonZaklenjen()) return zavrnjeno(k.ZAKLENJEN);
-  return null;
+  const zaklep = await k.zaklep();
+  return zaklep ? zavrnjeno(zaklep) : null;
 }
 
 const izLokalnega = (ime: string, iz: IzidLokalnega): IzidMcp =>
@@ -400,7 +400,7 @@ async function stanje(root: string, k: ReturnType<typeof kontekstUpravljanja>, {
     `ustavi_vse: ${(await ustavljenoVse(root)) ? "da" : "ne"}`,
     `nacin: ${await nacinUpravljanja(root)}`,
     `linin_zaslon: ${(odv.linZaslon ?? okoljeLininegaZaslona)() ? "vklopljen" : "izklopljen"}`,
-    `zaklenjen: ${(await k.zaslonZaklenjen()) ? "da" : "ne"}`,
+    `zaklenjen: ${({ zaklenjen: "da", zakrit: "zakrit", odklenjen: "ne", neznano: "neznano (dejanja zavrnjena)" } as const)[await k.stanjeZaklepa(!okoljeLininegaZaslona())]}`,
     ...kodaInFaza,
   ];
   return { koda: "ok", besedilo: deli.join("\n") };
