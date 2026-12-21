@@ -23,6 +23,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { IzidOrodja, KontekstOrodja, OrodjeOrkestratorja } from "./orkestrator.ts";
 import { requireOwner } from "./auth.server.ts";
+import { razresiJezikUporabnika } from "./jezik.server.ts";
 import { jeWindows, type Platforma } from "./platforma.server.ts";
 import { resolveDataDir, writeJson } from "./store.server.ts";
 import { vidniZnaki } from "./claude-naloge.ts";
@@ -262,7 +263,21 @@ const LASTNO_OKNO = /\blina\b|safeer/i;
 /** Zasebno (posta, klepet, gesla - vzorec naloge 43) ali lastno okno Line. */
 export const prepovedanoOkno = (razred: string, naslov: string) => zasebnoNaRacunalniku(`${razred}\t${naslov}`) || LASTNO_OKNO.test(`${razred}\t${naslov}`);
 const VZOREC_ZA_POMOCNIKA = `(?:${ZASEBNO_OKNO_RACUNALNIKA.source})|${LASTNO_OKNO.source}`;
-const kratko = (s: unknown, n = 120) => zakrijZnaneSkrivnosti(vidniZnaki(String(s ?? ""))).replace(/\s+/g, " ").trim().slice(0, n);
+export const kratko = (s: unknown, n = 120) => zakrijZnaneSkrivnosti(vidniZnaki(String(s ?? ""))).replace(/\s+/g, " ").trim().slice(0, n);
+
+/**
+ * Ohranjevalniki zaslona na vodilu seje (metoda GetActive). Molk ali napaka zapre dejanja samo pri Cinnamonu (vmesnik je prebran, LockedHint
+ * ne nastavi). Pri drugih steje samo »true«: org.freedesktop.ScreenSaver je pogosto posrednik brez GetActive, MATE in GNOME nista preverjena.
+ */
+const CINNAMON = "org.cinnamon.ScreenSaver";
+const OHRANJEVALNIKI = [CINNAMON, "org.mate.ScreenSaver", "org.gnome.ScreenSaver", "org.xfce.ScreenSaver", "org.freedesktop.ScreenSaver"];
+/*
+ * Ne vidi: zaklepalnikov brez vmesnika za branje stanja (i3lock, slock, xsecurelock, swaylock, light-locker ...), razen ce nastavijo
+ * LockedHint, in xscreensaverja v drugi seji X. Takrat velja samo LockedHint. Xscreensaver, ki ne odgovori, velja za odklenjenega
+ * (Cinnamon v istem primeru za »neznano«).
+ */
+/** zakrit: ohranjevalnik je aktiven; ali odklep zahteva geslo, GetActive ne pove. */
+export type StanjeZaklepa = "odklenjen" | "zaklenjen" | "zakrit" | "neznano";
 
 /** Navodila za manjkajoce dele (Lina ne namesca sama in ne uporablja sudo). */
 export const NAVODILA = {
@@ -322,7 +337,7 @@ export function kontekstUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {
   };
 
   /** Dry-run: dejanje v oknu se ne izvede (tudi brez potrditve); Lina dobi opis, kaj bi se zgodilo. null = drug nacin. */
-  const suhoZagon = async (ime: string, a: Record<string, unknown>, uporabnikovZaslon = true, zaklep = false): Promise<IzidOrodja | null> => {
+  const suhoZagon = async (ime: string, a: Record<string, unknown>, uporabnikovZaslon = true, preveriZaklep = false): Promise<IzidOrodja | null> => {
     if ((await nacinUpravljanja(root)) !== "dry-run") return null;
     if (windows()) return napaka(NAVODILA.windows); // prava pot zavrne Windows pred vsem drugim (tudi vklopi_linin_zaslon)
     const off = await stikali(true, false); // izklopljeno upravljanje se v dry-runu ne sme tvarno dozdevati kot »bi uspelo«
@@ -330,20 +345,58 @@ export function kontekstUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {
     // enaka vrata kot pri pravem dejanju: kjer bi okolje ali zaklep dejanje zavrnila, dry-run ne sme reci »bi uspelo«
     const r = uporabnikovZaslon ? okoljeRazlog() : null;
     if (r) return napaka(r);
-    if (zaklep && (await zaslonZaklenjen())) return napaka(ZAKLENJEN);
+    const zakl = preveriZaklep ? await zaklep() : null;
+    if (zakl) return napaka(zakl);
     return { ok: true, rezultat: `Dry-run (način upravljanja »Dry-run«): dejanje NI izvedeno. Orodje ${ime}, namen: »${kratko(String(a.namen ?? ""), 300)}«. Lastniku opiši, kaj bi naredila; če naj dejanje res izvedeš, naj način spremeni v Nastavitvah.` };
   };
   const vprasajRazenVDryRun = async () => (await nacinUpravljanja(root)) !== "dry-run";
 
-  /** 0.2.44 S4: zaklenjen zaslon (logind LockedHint): dejanje v oknu bi zadelo zaklenjen zaslon ali geslo; neberljivo = ni zaklenjen (ne blokira). */
-  const zaslonZaklenjen = async (): Promise<boolean> => {
+  /**
+   * Zaklep lastnikovega zaslona: logind LockedHint in (vodilo) ohranjevalniki na vodilu seje; cinnamon-screensaver LockedHint nikoli ne
+   * nastavi. Steje samo ohranjevalnik, ki ze tece (ListNames, brez samodejnega zagona): brez procesa zaslon ni zaklenjen. Ce tece, a ne
+   * odgovori, je stanje neznano.
+   */
+  const stanjeZaklepa = async (vodilo = true): Promise<StanjeZaklepa> => {
+    if (windows()) return "odklenjen";
+    const e = okolje();
     const lc = program("loginctl");
-    if (!lc || windows()) return false;
-    const sej = /^[A-Za-z0-9]{1,16}$/.test(okolje().XDG_SESSION_ID ?? "") ? okolje().XDG_SESSION_ID! : "auto";
-    const izid = await izvedi(lc, ["show-session", sej, "-p", "LockedHint", "--value"], { timeout: 3000, env: ozkoOkolje() }).then((r) => besedilo(r.stdout).trim()).catch(() => "");
-    return izid === "yes";
+    const sej = /^[A-Za-z0-9]{1,16}$/.test(e.XDG_SESSION_ID ?? "") ? e.XDG_SESSION_ID! : "auto";
+    const hint = lc ? izvedi(lc, ["show-session", sej, "-p", "LockedHint", "--value"], { timeout: 3000, env: ozkoOkolje() }).then((r) => besedilo(r.stdout).trim() === "yes").catch(() => false) : Promise.resolve(false);
+    // vedno lastnikovo vodilo (ozkoOkolje ob Lininem zaslonu kaze na Linino)
+    // shortcut: brez busctl (paket systemd, kot loginctl) velja samo LockedHint; ce se pojavi sistem brez njega, dodaj gdbus
+    const bc = vodilo && (e.DBUS_SESSION_BUS_ADDRESS || e.XDG_RUNTIME_DIR) ? program("busctl") : null;
+    const env: NodeJS.ProcessEnv = { PATH: "/usr/bin:/bin", LC_ALL: "C" };
+    for (const i of ["DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"]) if (e[i]) env[i] = e[i];
+    const klic = (ime: string, metoda: string) => izvedi(bc!, ["--user", "--auto-start=no", "--timeout=2", "call", ime, `/${ime.replaceAll(".", "/")}`, ime, metoda], { timeout: 3000, env }).then((r) => besedilo(r.stdout).trim()).catch(() => null);
+    const ohranjevalnik = async (): Promise<StanjeZaklepa> => {
+      if (!bc) return "odklenjen";
+      const imena = await klic("org.freedesktop.DBus", "ListNames");
+      if (!imena) return "neznano";
+      const tece = OHRANJEVALNIKI.filter((i) => imena.includes(`"${i}"`));
+      const odg = await Promise.all(tece.map((i) => klic(i, "GetActive")));
+      if (odg.includes("b true")) return "zakrit";
+      return tece.some((i, n) => i === CINNAMON && odg[n] !== "b false") ? "neznano" : "odklenjen";
+    };
+    // xscreensaver nima vodila: stanje prebere xscreensaver-command -time (samo branje; ce ne tece, odgovori z napako)
+    const xs = vodilo && e.DISPLAY ? program("xscreensaver-command") : null;
+    const xenv: NodeJS.ProcessEnv = { PATH: "/usr/bin:/bin", LC_ALL: "C" };
+    for (const i of ["DISPLAY", "XAUTHORITY", "HOME"]) if (e[i]) xenv[i] = e[i];
+    const xss = xs ? izvedi(xs, ["-time"], { timeout: 3000, env: xenv }).then((r) => besedilo(r.stdout)).catch(() => "") : Promise.resolve("");
+    const [zaklenjen, zaslon, x] = await Promise.all([hint, ohranjevalnik(), xss]);
+    if (zaklenjen || /\bscreen locked\b/.test(x)) return "zaklenjen";
+    return /\bscreen blanked\b/.test(x) && zaslon === "odklenjen" ? "zakrit" : zaslon;
   };
-  const ZAKLENJEN = "Zaslon računalnika je zaklenjen (ohranjevalnik ali zaklep): dejanja v oknu ni bilo. Odklenite računalnik in poskusite znova.";
+  /**
+   * Razlog, da zaradi zaklepa dejanja ni; null = naprej. Na Lininem zaslonu lastnikov ohranjevalnik ne moti (velja samo LockedHint, kot
+   * doslej); lastnikova = dejanje je kljub Lininemu zaslonu v lastnikovi seji (glasnost, zaklep).
+   */
+  const zaklep = async (lastnikova = false): Promise<string | null> => {
+    const s = await stanjeZaklepa(lastnikova || !okoljeLininegaZaslona());
+    if (s === "odklenjen") return null;
+    const en = (await razresiJezikUporabnika(root).catch(() => "sl")) === "en";
+    if (s === "neznano") return en ? "I cannot check whether the screen is locked (the screen saver or the session bus does not answer), so nothing was done. Check the screen and try again." : "Ne morem preveriti, ali je zaslon zaklenjen (ohranjevalnik zaslona ali vodilo seje ne odgovori), zato dejanja ni bilo. Preverite zaslon in poskusite znova.";
+    return en ? "The computer's screen is locked (screen saver or lock): nothing was done. Unlock the computer and try again." : "Zaslon računalnika je zaklenjen (ohranjevalnik ali zaklep): dejanja ni bilo. Odklenite računalnik in poskusite znova.";
+  };
 
   const xdotool = async (args: string[], vhod?: string): Promise<string | null> => {
     const xd = program("xdotool");
@@ -476,11 +529,11 @@ export function kontekstUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {
   };
 
   const zahtevaPotrjeno = (k: KontekstOrodja): IzidOrodja | null => (k.potrjeno === true ? null : napaka("Dejanje potrebuje lastnikovo potrditev »Dovoli enkrat«."));
-  return { root, izvedi, okolje, windows, najdi, zagonProcesa, rokIskanja, besedilo, program, python, ozkoOkolje, okoljeRazlog, stikali, suhoZagon, vprasajRazenVDryRun, zaslonZaklenjen, ZAKLENJEN, xdotool, podatkiOkna, obsegOkna, oknoVOspredju, pomocnik, razlogPomocnika, vezava, argVezave, vrsticaElementa, tocka, zahtevaPotrjeno };
+  return { root, izvedi, okolje, windows, najdi, zagonProcesa, rokIskanja, besedilo, program, python, ozkoOkolje, okoljeRazlog, stikali, suhoZagon, vprasajRazenVDryRun, stanjeZaklepa, zaklep, xdotool, podatkiOkna, obsegOkna, oknoVOspredju, pomocnik, razlogPomocnika, vezava, argVezave, vrsticaElementa, tocka, zahtevaPotrjeno };
 }
 
 export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {}): OrodjeOrkestratorja[] {
-  const { root, izvedi, okolje, windows, najdi, zagonProcesa, rokIskanja, besedilo, program, python, ozkoOkolje, okoljeRazlog, stikali, suhoZagon, vprasajRazenVDryRun, zaslonZaklenjen, ZAKLENJEN, xdotool, podatkiOkna, obsegOkna, oknoVOspredju, pomocnik, razlogPomocnika, vezava, argVezave, vrsticaElementa, tocka, zahtevaPotrjeno } = kontekstUpravljanja(dir, odv);
+  const { root, izvedi, okolje, windows, najdi, zagonProcesa, rokIskanja, besedilo, program, python, ozkoOkolje, okoljeRazlog, stikali, suhoZagon, vprasajRazenVDryRun, zaklep, xdotool, podatkiOkna, obsegOkna, oknoVOspredju, pomocnik, razlogPomocnika, vezava, argVezave, vrsticaElementa, tocka, zahtevaPotrjeno } = kontekstUpravljanja(dir, odv);
 
   /**
    * F4: po uspelem dejanju na LININEM zaslonu pocaka, da se zaslon umiri (najvec 1,5 s, prekinitev naloge velja takoj). Dejanje na
@@ -658,9 +711,11 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
         if (off) return off;
         const r = okoljeRazlog();
         if (r) return napaka(r);
-        if (await zaslonZaklenjen()) return napaka(ZAKLENJEN);
         const v = await vezava(k.nalogaId);
         if (typeof v === "string") return napaka(v);
+        // za vezavo: zadnji klic pred dejanjem (zaklep med potrditvijo in dejanjem)
+        const zakl = await zaklep();
+        if (zakl) return napaka(zakl);
         if (!v.bus || !v.okno) return napaka("Aplikacija nima drevesa dostopnosti: uporabi klik_v_oknu_racunalnika (z »Dovoli enkrat«).");
         if (a.vloga === "geslo") return napaka("V polja z geslom Lina ne vnaša in jih ne bere.");
         if (a.dejanje === "vnesi") {
@@ -722,7 +777,8 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
         if (off) return off;
         const r = okoljeRazlog();
         if (r) return napaka(r);
-        if (await zaslonZaklenjen()) return napaka(ZAKLENJEN);
+        const zakl = await zaklep();
+        if (zakl) return napaka(zakl);
         const v0 = await vezava(k.nalogaId);
         if (typeof v0 === "string") return napaka(v0);
         // lastnik potrdi samo tocko: pri oknu z drevesom bi element razresila sele izvedba, zato tam samo element_na_tocki + dejanje
@@ -746,7 +802,12 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
           const zeTam = m.X === String(t.ax) && m.Y === String(t.ay);
           const nazaj = async () => void (zeTam || (await xdotool(["mousemove", "--sync", m.X!, m.Y!])));
           if (!zeTam && (await xdotool(["mousemove", "--sync", String(t.ax), String(t.ay)])) === null) return napaka("Kazalca ni bilo mogoče premakniti (xdotool).");
-          const pod = await lokacija();
+          // hkrati (brez dodatnega casa): zaslon se je lahko zaklenil med potrditvijo ali cakanjem v vrsti
+          const [pod, zdajZaklep] = await Promise.all([lokacija(), zaklep()]);
+          if (zdajZaklep) {
+            await nazaj();
+            return napaka(zdajZaklep);
+          }
           // okno pod tocko mora biti dovoljeno okno (prekrivanje, obvestilo), ospredje nespremenjeno, kazalec pa tam, kamor ga je dala
           // Lina (drugace ga premika uporabnik)
           if (pod.WINDOW !== v.xid || pod.X !== String(t.ax) || pod.Y !== String(t.ay) || (await aktivno()) !== prej) {

@@ -32,8 +32,12 @@ import { jeZasebniIp } from "./splet.ts";
 import { razresiDns } from "./splet-povezava.server.ts";
 import { jeZaslonVklopljen, zasebnoNaRacunalniku } from "./zaslon-naprave.server.ts";
 import { razresiJezikUporabnika } from "./jezik.server.ts";
+import type { Program } from "./odpri-program.server.ts";
+import { edenProgram, glasnostZavrnjena, izvediUkazNamizja, jeUkazNamizja, namesceniProgrami, oknaZaPreklop, ukazZaProgram } from "./lokalni-namizje.server.ts";
 
 export type OdvisnostiLokalnih = OdvisnostiUpravljanja & {
+  /** Ukaz z vticnice OS (lahko telefon ali glas): uporabniskega vnosa .desktop ne ponudi za potrditev (lokalni-namizje.server.ts). */
+  izPovezaveOS?: true;
   /** Zagon programa v ozadju (preizkus: lazen); vrne true, ce je proces zagnan. */
   zazeni?: (program: string, args: string[], env: NodeJS.ProcessEnv) => Promise<boolean>;
   /** Slika v odlozisce (xclip ostane lastnik odlozisca v ozadju); preizkus: lazno. */
@@ -46,6 +50,10 @@ export type OdvisnostiLokalnih = OdvisnostiUpravljanja & {
   razresi?: (gostitelj: string) => Promise<string[]>;
   /** F4: opazovalec sprememb Lininega zaslona (preizkus: lazen zajem). */
   opazuj?: (o: OpcijeOpazovanja) => ZacetekOpazovanja;
+  /** Namesceni programi za »odpri <program>« (privzeto .desktop; preizkus: lazno). */
+  programi?: () => Promise<Program[]>;
+  /** Kot zazeni, a pocaka izhodno kodo: true samo ob 0 (gtk-launch). */
+  pozeni?: (program: string, args: string[], env: NodeJS.ProcessEnv) => Promise<boolean>;
 };
 
 /** F4: po »počakaj« zaslon miren toliko casa (z rokom); brez opazovalca stari fiksni premor. */
@@ -69,6 +77,8 @@ const stevilke = new Map<string, { cas: number; elementi: Element[]; okno: Okno 
 /** vprasanje: besedilo »Kliknem N?« ali »Posnamem N s?«; »da« potrdi samo, ce je to zadnje Linino sporocilo v pogovoru. */
 type Cakajoci = { cas: number; ukaz: UkazStreznika; vprasanje: string; /** Besedilo vprasanja MCP brez opomnika. */ izvorno?: string };
 const cakajociKlik = new Map<string, Cakajoci>();
+/** Vprasanje »… Odgovorite »da«« za ukaz, ki ga lastnik potrdi v naslednjem sporocilu (lokalni-namizje.server.ts: uporabniski .desktop). */
+export const cakajNaDa = (dir: string | undefined, ukaz: UkazStreznika, vprasanje: string) => void cakajociKlik.set(resolveDataDir(dir), { cas: Date.now(), ukaz, vprasanje });
 /** Sporocilo, ki ne gre skozi lokalne ukaze (priponka, ponovitev s sibkejsim), zavrze cakajoci klik ali snemanje. */
 export function zavrziCakajociKlik(dir: string | undefined): void {
   cakajociKlik.delete(resolveDataDir(dir));
@@ -94,7 +104,8 @@ export function lokalniUkazIzBesedila(dir: string | undefined, besedilo: string,
   }
   if (c && !opazovani.has(c.ukaz) && Date.now() - c.cas < ROK_POTRDITVE_MS && zadnjiLinin === c.vprasanje && /^(?:da|ja|yes)[.!]?$/i.test(besedilo.trim())) return c.ukaz;
   const u = stanje(root).razberi(besedilo);
-  return u?.vrsta === "postopek" && !jeUkazPostopka(root, u) ? null : u;
+  if (u) return u.vrsta === "postopek" && !jeUkazPostopka(root, u) ? null : u;
+  return ukazZaProgram(besedilo);
 }
 
 /**
@@ -134,8 +145,14 @@ export async function brezModela(dir: string | undefined, u: UkazStreznika, odv:
     const k = kontekstUpravljanja(dir, odv);
     return !!(await vrata(k, u)) || typeof (await elementZImenom(k, u.ime, odv)) !== "string";
   }
-  // samo navigacija (drsenje, varne tipke); stevilke ostanejo lokalne, sicer bi »pokaži številke« sel modelu, »klikni N« pa ne
-  const takojsnji = u.vrsta === "drsi" || u.vrsta === "odpri_url" || (u.vrsta === "tipke" && varenZaGlas(u));
+  // »odpri poročilo« ali »preklopi na angleščino«: brez zadetka (ali ob zaprtih vratih za okna) stavek ni bil ta ukaz in gre modelu
+  if (u.vrsta === "odpri_program") return !!edenProgram(u.ime, await namesceniProgrami(odv));
+  if (u.vrsta === "preklopi_okno" && !u.izrecno) {
+    const k = kontekstUpravljanja(dir, odv);
+    return !(await vrata(k, u)) && (await oknaZaPreklop(k, u)).length > 0;
+  }
+  // navigacija (drsenje, varne tipke), glasnost in zaklep; stevilke ostanejo lokalne, sicer bi »pokaži številke« sel modelu, »klikni N« pa ne
+  const takojsnji = ["drsi", "odpri_url", "glasnost", "zakleni"].includes(u.vrsta) || (u.vrsta === "tipke" && varenZaGlas(u));
   return !takojsnji || (await takojsnjiUkaziVklopljeni(dir));
 }
 
@@ -177,6 +194,7 @@ const OPIS: Record<UkazStreznika["vrsta"], string> = {
   stevilke: "številke elementov", klikni_st: "klik po številki", klikni_ime: "klik po imenu", pokazi: "kazalec na element", potrdi_klik: "potrjen klik",
   drsi: "drsenje", tipke: "tipke", klik: "klik", vpisi: "vpis", oznaka: "oznaka na zaslonu", odpri: "odpiranje", posnetek: "posnetek zaslona v odložišče", snemaj: "snemanje zaslona",
   skrij_stevilke: "skrij številke", postopek: "postopek", potrdi_snemanje: "potrjeno snemanje zaslona", pricakuj: "čakanje na element", odpri_url: "odpiranje strani v brskalniku", sporocilo_mcp: "odgovor zunanjemu pomočniku",
+  odpri_program: "odpiranje programa", preklopi_okno: "preklop na okno", glasnost: "glasnost računalnika", zakleni: "zaklep računalnika",
 };
 
 type Kontekst = ReturnType<typeof kontekstUpravljanja>;
@@ -283,7 +301,8 @@ async function izvediUkaz(dir: string | undefined, u: UkazStreznika, odv: Odvisn
     return { ok: true, rezultat: "Številke sem skrila." };
   }
   const zaprto = await vrata(k, u);
-  if (zaprto) return zaprto;
+  if (zaprto) return u.vrsta === "glasnost" && !zaprto.ok ? glasnostZavrnjena(k, zaprto.napaka) : zaprto;
+  if (jeUkazNamizja(u)) return izvediUkazNamizja(k, u, odv);
   if (u.vrsta === "odpri") return odpri(k, u.kaj, odv);
   if (u.vrsta === "odpri_url") return odpriUrl(k, u.url, odv, opazovani.has(u));
   if (u.vrsta === "klikni_st") return kliknemN(k.root, u.st);
@@ -296,7 +315,11 @@ async function izvediUkaz(dir: string | undefined, u: UkazStreznika, odv: Odvisn
   if (u.vrsta === "posnetek") return posnetekVOdlozisce(k, odv);
   if (u.vrsta === "snemaj") return vprasajSnemanje(k, u.sekund);
   if (u.vrsta === "potrdi_snemanje") return snemaj(k, u);
-  const izid = await zaporednoMiska(() => vOknu(k, u));
+  const izid = await zaporednoMiska(async () => {
+    // znova: med cakanjem v vrsti se je zaslon lahko zaklenil
+    const zaklep = await k.zaklep();
+    return zaklep ? napaka(zaklep) : vOknu(k, u);
+  });
   if (izid.ok) stanje(k.root).izvedeno(u);
   return izid;
 }
@@ -310,9 +333,11 @@ async function vrata(k: Kontekst, u: UkazStreznika): Promise<IzidLokalnega | nul
   if (off) return izVrat(off);
   // vpisano besedilo (lahko geslo) ne gre v opis dry-run: ta pride v odgovor, zgodovino in spomin
   const namen = JSON.stringify(u.vrsta === "vpisi" ? { vrsta: u.vrsta, znakov: u.besedilo.length } : u);
-  const suho = await k.suhoZagon(`lokalni ukaz (${OPIS[u.vrsta]})`, { namen }, true, true);
+  const suho = await k.suhoZagon(`lokalni ukaz (${OPIS[u.vrsta]})`, { namen }, true, u.vrsta !== "zakleni");
   if (suho) return izVrat(suho);
-  return (await k.zaslonZaklenjen()) ? { ok: false, napaka: k.ZAKLENJEN } : null;
+  // »zakleni« gre tudi ob zaklenjenem ali neznanem stanju (varna smer)
+  const zaklep = u.vrsta === "zakleni" ? null : await k.zaklep();
+  return zaklep ? napaka(zaklep) : null;
 }
 
 /** Okno pod kazalcem (xdotool getmouselocation); null = ni ga mogoce ugotoviti. */
@@ -754,11 +779,11 @@ const NAJVEC_POSTOPKOV = 50;
 type Korak = UkazStreznika | { vrsta: "cakaj" } | { vrsta: "vpisi_polje"; polje: string };
 
 /**
- * Korak postopka: lokalni ukaz ali »čakaj« / »počakaj na X« / »pričakuj X«. Vpis samo kot »vpiši: {{polje}}« (besedilo se ne shrani,
+ * Korak postopka: lokalni ukaz, »odpri <nameščen program>« ali »čakaj« / »počakaj na X« / »pričakuj X«. Vpis samo kot »vpiši: {{polje}}« (besedilo se ne shrani,
  * vrednost da lastnik ob zagonu); ukazi, ki potrebujejo »da« (klikni N, snemaj), in gnezdeni postopki niso dovoljeni.
  * Napake ne ponovijo besedila koraka (lahko bi bilo geslo).
  */
-function prevediKorak(s: unknown): Korak | string {
+function prevediKorak(s: unknown, programi: readonly Program[]): Korak | string {
   if (typeof s !== "string" || !s.trim() || s.length > 400) return "korak mora biti kratek lokalni ukaz";
   const t = s.trim();
   if (/^(?:čakaj|cakaj|počakaj|pocakaj|wait)$/i.test(t)) return { vrsta: "cakaj" };
@@ -766,19 +791,23 @@ function prevediKorak(s: unknown): Korak | string {
   if (na) return { vrsta: "pricakuj", ime: na[2]!.trim(), ms: na[1] ? 4000 : 0 };
   const polje = /^(?:vpiši|vpisi|natipkaj|type)\s*:\s*\{\{([a-z][a-z0-9_]{0,31})\}\}$/i.exec(t);
   if (polje) return { vrsta: "vpisi_polje", polje: polje[1]!.toLowerCase() };
-  const u = razberiLokalniUkaz(t);
+  const p = ukazZaProgram(t);
+  // uporabniski vnos .desktop potrebuje lastnikov »da«, zato ga v postopku ni
+  const ep = p && edenProgram(p.ime, programi);
+  const u = razberiLokalniUkaz(t) ?? (ep && !ep.potrditev ? p : null);
   if (!u) return "ni lokalni ukaz";
+  if (jeUkazNamizja(u) && u.vrsta !== "odpri_program") return "preklop na okno, glasnost in zaklep niso korak postopka";
   if (u.vrsta === "vpisi") return "vpis v postopku je samo »vpiši: {{polje}}« (besedilo se ne shrani)";
   if (u.vrsta === "klikni_st" || u.vrsta === "klikni_ime" || u.vrsta === "snemaj") return "ta ukaz potrebuje vaš »da«, zato ga ni v postopku";
   if (u.vrsta === "postopek") return "postopek ne more zagnati postopka";
   return u;
 }
 
-function prevediPostopek(koraki: unknown): { koraki: Korak[]; polja: string[] } | string {
+function prevediPostopek(koraki: unknown, programi: readonly Program[]): { koraki: Korak[]; polja: string[] } | string {
   if (!Array.isArray(koraki) || !koraki.length || koraki.length > NAJVEC_KORAKOV) return `Postopek ima 1 do ${NAJVEC_KORAKOV} korakov.`;
   const izid: Korak[] = [];
   for (const [i, s] of koraki.entries()) {
-    const k = prevediKorak(s);
+    const k = prevediKorak(s, programi);
     if (typeof k === "string") return `Korak ${i + 1}: ${k}.`;
     izid.push(k);
   }
@@ -837,7 +866,7 @@ async function postopek(dir: string | undefined, u: Extract<LokalniUkaz, { vrsta
     } catch {
       return napaka("Preverite zapis korakov (JSON seznam ali koraki, ločeni s podpičjem).");
     }
-    const p = prevediPostopek(vrstice);
+    const p = prevediPostopek(vrstice, await namesceniProgrami(odv));
     if (typeof p === "string") return napaka(p);
     await writeJson(root, DATOTEKA_POSTOPKOV, { ...vsi, [ime]: (vrstice as string[]).map((s) => s.trim()) });
     return { ok: true, rezultat: `Shranila sem postopek »${ime}« (${p.koraki.length} korakov${p.polja.length ? `, vpis: ${p.polja[0]}` : ""}).` };
@@ -848,7 +877,7 @@ async function postopek(dir: string | undefined, u: Extract<LokalniUkaz, { vrsta
     await writeJson(root, DATOTEKA_POSTOPKOV, ostali);
     return { ok: true, rezultat: `Izbrisala sem postopek »${ime}«.` };
   }
-  const p = prevediPostopek(vsi[ime]);
+  const p = prevediPostopek(vsi[ime], await namesceniProgrami(odv));
   if (typeof p === "string") return napaka(`Shranjeni postopek »${ime}« ni veljaven: ${p}`);
   // vrednost samo za vpis, enaka pravila kot »vpiši:« (ena vrstica, brez krmilnih znakov)
   let vpis: string | null = null;

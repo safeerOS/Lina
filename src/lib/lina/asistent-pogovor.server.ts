@@ -1219,7 +1219,7 @@ async function asistentPogovorNotranji(
     // brez zadnjega Lininega sporocila »da« nikoli ne potrdi cakajocega klika ali snemanja
     const lokalni = lokalniUkazIzBesedila(root, novo, potrjuje ? zadnjiLinin : undefined);
     if (lokalni && (await brezModela(root, lokalni))) {
-      const iz = await izvediLokalniUkaz(root, lokalni);
+      const iz = await izvediLokalniUkaz(root, lokalni, izPovezaveOS ? { izPovezaveOS: true } : undefined);
       return { ok: true as const, sporocilo: "", zgodovina: await zapisiLokalniUkaz(root, lokalni, besedilo, iz, oznakaOS) };
     }
   }
