@@ -28,7 +28,9 @@ describe("A2: zavrzena naloga pusti sled (nikoli tiho)", () => {
   it("A6: ob vec markerjih se izrecno navede, kar ni zagnano", async () => {
     const { obdelajOrkestrator } = await import("./asistent-pogovor.server.ts");
     const r = await obdelajOrkestrator("/tmp/nic", "Ok. [[orkestrator: naredi a v mapi x]] [[orkestrator: naredi b v mapi y]] [[orkestrator: naredi c]]", false, { lastnik: "naredi vse", jezik: "sl" });
-    assert.match(r, /Zagnala sem samo prvo nalogo/);
+    // 0.2.64 (C3-b): zagon je zavrnjen, zato tudi prva naloga ni zagnana
+    assert.doesNotMatch(r, /Zagnala sem/);
+    assert.match(r, /Nezagnano:\n- naredi a v mapi x/);
     assert.match(r, /naredi b v mapi y/);
     assert.match(r, /naredi c/);
   });

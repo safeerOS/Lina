@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { setupOwner } from "./auth.server.ts";
+import { orkestrator } from "./orkestrator.server.ts";
 import { izidNaloge, preberiRutine, preveriInPozeniRutine, RutinaNapaka, ukazRutin, type IzvediRutinoFn, type NalogaTeka } from "./rutine.server.ts";
 
 const ZDAJ = Date.UTC(2026, 11, 7, 12, 0, 0);
@@ -352,5 +353,23 @@ describe("rutine: izid iz stanja naloge in varnost zapisa", () => {
     assert.deepEqual(await preveriInPozeniRutine(dir, ZDAJ, o.izvedi, o.odv), []);
     assert.deepEqual({ izid: (await zadnji(dir))?.izid, povzetek: (await zadnji(dir))?.povzetek }, { izid: "napaka", povzetek: "prekinjeno ob ponovnem zagonu" });
     assert.equal(o.sporocila.length, 0);
+  });
+});
+
+describe("rutine: tip naloge (0.2.64, C7)", () => {
+  it("pregled diska ni programiranje, popravek kode je", async () => {
+    const tip = async (navodilo: string) => {
+      const dir = await mkdtemp(path.join(tmpdir(), "lina-rutine-tip-"));
+      const token = await setupOwner("geslo-test-1234", dir);
+      const o = orkestrator(dir) as unknown as { nova: (v: { tip?: unknown }) => Promise<never> };
+      const tipi: unknown[] = [];
+      o.nova = async (v) => { tipi.push(v.tip); throw new Error("ustavljeno v preizkusu"); };
+      const { rutine } = await ukazRutin(token, { vrsta: "nova", navodilo }, dir, true, { zdajMs: ZDAJ });
+      await ukazRutin(token, { vrsta: "zazeni", id: rutine[0]!.id }, dir, true, { zdajMs: ZDAJ });
+      await dokler(async () => (await zadnji(dir))?.izid === "napaka");
+      return tipi;
+    };
+    assert.deepEqual(await tip("Preveri, kaj zaseda prostor na disku, in povej največje mape."), ["splosno"]);
+    assert.deepEqual(await tip("Popravi funkcijo sestej v skripti, ki vrača napačen rezultat."), ["programiranje"]);
   });
 });

@@ -7,6 +7,7 @@ import type { StanjeOrkestratorja } from "@/lib/lina/orkestrator.server.ts";
 import { cakaLastnika, stanjeIzFazeOrkestratorja, urediOpravila, type OpraviloNaMizi } from "@/lib/lina/openbot/task-groups.ts";
 import { deliRutine, odprtiDeli } from "@/lib/lina/openbot/routine-planner.ts";
 import { oblikujPredogledDejanja, ponujaTrajnoDovoljenje } from "@/lib/lina/openbot/standing-rules.ts";
+import { stavekDejanja } from "@/lib/lina/stavek-dejanja.ts";
 import { datumInUra } from "@/lib/lina/ui-videz.ts";
 import { stopnjeDovoljenj } from "@/lib/lina/stopnje-dovoljenj.ts";
 import { Ikona } from "./domov.tsx";
@@ -350,7 +351,16 @@ export function OrkestratorKartica({
   );
 }
 
-function NalogaOrk({ n, projekt, zaposlen, onUkaz, brezOdlocitve = false }: { n: Naloga; projekt: StanjeOrkestratorja["projekti"][number] | null; zaposlen: boolean; onUkaz: (u: Record<string, unknown>) => Promise<boolean>; brezOdlocitve?: boolean }) {
+/** C2: en izrecen »Dovoli branje za to nalogo«; namig pove obseg (tudi bralniku zaslona). */
+function GumbBranja({ zaposlen, naKlik }: { zaposlen: boolean; naKlik: () => void }) {
+  return (
+    <button type="button" disabled={zaposlen} className="lina-gumb-majhen" title={t2("orkDovoliBranjeNamig")} aria-description={t2("orkDovoliBranjeNamig")} onClick={naKlik}>
+      {t2("orkDovoliBranje")}
+    </button>
+  );
+}
+
+export function NalogaOrk({ n, projekt, zaposlen, onUkaz, brezOdlocitve = false }: { n: Naloga; projekt: StanjeOrkestratorja["projekti"][number] | null; zaposlen: boolean; onUkaz: (u: Record<string, unknown>) => Promise<boolean>; brezOdlocitve?: boolean }) {
   const [odgovor, setOdgovor] = useState("");
   const jezik = jezikVmesnika() === "en" ? "en" : "sl";
   // naloga 14 N3: nepreverjena naloga je samo za branje (brez ustavi/odgovor/potrdi), izbris mozen
@@ -361,6 +371,7 @@ function NalogaOrk({ n, projekt, zaposlen, onUkaz, brezOdlocitve = false }: { n:
   const odprti = deli.length >= 2 ? odprtiDeli(deli, n.odgovor ?? "") : [];
   const opravljenih = deli.length - odprti.length;
   const predogled = n.potrditev ? oblikujPredogledDejanja(n.cakanje?.orodje ?? "", n.potrditev.predogled, jezik) : null;
+  const stavek = n.potrditev ? stavekDejanja(n.cakanje?.orodje ?? "", n.potrditev.predogled, jezik) : null;
   const dovoliTrajno = n.potrditev
     ? ponujaTrajnoDovoljenje({
         orodje: n.cakanje?.orodje,
@@ -437,6 +448,7 @@ function NalogaOrk({ n, projekt, zaposlen, onUkaz, brezOdlocitve = false }: { n:
       {n.potrditev ? (
         <div id={`ork-odl-${n.id}`} tabIndex={-1} className="mt-2 rounded-lg border border-[var(--color-rule)] p-2">
           <p className="text-sm">{n.faza === "caka-lastnika" ? t("orkCakaLastnika") : t("orkCakaPotrditev")}: {n.cakanje ? <>{oznakaOrodja(n.cakanje.orodje)} <ImeOrodja ime={n.cakanje.orodje} /></> : null}</p>
+          {stavek ? <p className="mt-1 break-words text-sm font-medium">{stavek}</p> : null}
           {predogled && predogled.podrobnosti !== n.potrditev.predogled.trim() ? (
             <>
               <p className="mt-1 whitespace-pre-wrap break-words text-xs text-[var(--color-ink)]">{predogled.podrobnosti}</p>
@@ -451,6 +463,7 @@ function NalogaOrk({ n, projekt, zaposlen, onUkaz, brezOdlocitve = false }: { n:
         // brez tekoče potrditve gumb »Čaka tebe« pripelje na prvi odloženi korak
         <div key={d.vprasanjeId} id={!n.potrditev && i === 0 ? `ork-odl-${n.id}` : undefined} tabIndex={-1} className="mt-2 rounded-lg border border-[var(--color-rule)] p-2">
           <p className="text-sm">{t("orkOdlozeno")}: {oznakaOrodja(d.orodje)} <ImeOrodja ime={d.orodje} /></p>
+          {(() => { const st = stavekDejanja(d.orodje, d.predogled, jezik); return st ? <p className="mt-1 break-words text-sm font-medium">{st}</p> : null; })()}
           <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all text-xs">{d.predogled}</pre>
           {ukazi ? (
             <div className="mt-2 flex flex-wrap gap-2">
@@ -460,6 +473,7 @@ function NalogaOrk({ n, projekt, zaposlen, onUkaz, brezOdlocitve = false }: { n:
                   {t("orkPotrdi")}
                 </button>
               )}
+              {d.branje && !d.odrezano ? <GumbBranja zaposlen={zaposlen} naKlik={() => void onUkaz({ vrsta: "dovoli-branje", id: n.id, vprasanjeId: d.vprasanjeId, zgostitev: d.zgostitev })} /> : null}
               <button type="button" disabled={zaposlen} className="lina-gumb-majhen"
                 onClick={() => void onUkaz({ vrsta: "zavrni", id: n.id, vprasanjeId: d.vprasanjeId, zgostitev: d.zgostitev })}>
                 {t("orkZavrni")}
@@ -484,6 +498,7 @@ function NalogaOrk({ n, projekt, zaposlen, onUkaz, brezOdlocitve = false }: { n:
                   onClick={() => void onUkaz({ vrsta: "odobri-pravilo", id: n.id, vprasanjeId: n.potrditev!.vprasanjeId, zgostitev: n.potrditev!.zgostitev, nacin: "enkrat" })}>
                   {t2("orkDovoliEnkrat")}
                 </button>
+                {n.potrditev.branje ? <GumbBranja zaposlen={zaposlen} naKlik={() => void onUkaz({ vrsta: "dovoli-branje", id: n.id, vprasanjeId: n.potrditev!.vprasanjeId, zgostitev: n.potrditev!.zgostitev })} /> : null}
                 {dovoliTrajno ? (
                   <button type="button" disabled={zaposlen} className="lina-gumb-majhen"
                     onClick={() => void onUkaz({ vrsta: "odobri-pravilo", id: n.id, vprasanjeId: n.potrditev!.vprasanjeId, zgostitev: n.potrditev!.zgostitev, nacin: "naloga" })}>

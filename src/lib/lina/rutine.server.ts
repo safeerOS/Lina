@@ -15,6 +15,7 @@ import {
   razcleniUrnikRutine,
   type UrnikRutine,
 } from "./openbot/routine-planner.ts";
+import { jeProgramerskaNaloga } from "./orkestrator.ts";
 import type { StanjeNaloge } from "./orkestrator.server.ts";
 
 const DATOTEKA = "rutine.json";
@@ -202,7 +203,7 @@ async function privzetoIzvediRutino(
     jezik,
   );
   const o = orkestrator(root);
-  const s = await o.nova({ cilj, tip: "programiranje", enojnaPotrditev: !r.samoPovej });
+  const s = await o.nova({ cilj, tip: jeProgramerskaNaloga(r.navodilo, "") ? "programiranje" : "splosno", enojnaPotrditev: !r.samoPovej });
   // shortcut: sesutje med nova() in zapisom povezave pusti nalogo brez rutine (po zagonu se nadaljuje, rutina pa je »prekinjeno«);
   // zapre se, ko nova() sprejme vnaprej dolocen id naloge
   try {

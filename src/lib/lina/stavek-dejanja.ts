@@ -1,0 +1,78 @@
+/** Bralni ukazi Lina-Kernel in vprašanje lastniku v človeškem jeziku. Brez uvozov: bere ga tudi vmesnik. */
+
+/** Samo podatki o datotekah, mapah in diskih (nikoli vsebina datotek). */
+const MERILNI = new Set(["ls", "du", "df", "stat", "find", "lsblk", "findmnt", "pwd", "whoami", "id", "uname", "realpath", "readlink"]);
+/** Enako kot BRALNI_PROGRAMI v scripts/lina-kernel.py, brez git (zažene lahko programe iz nastavitev repozitorija). */
+const BRALNI = new Set([...MERILNI, "cat", "head", "tail", "wc", "sha256sum"]);
+/** find: izvedba, brisanje ali zapis (enako kot FIND_NEBRALNE v scripts/lina-kernel.py). */
+const FIND_NEBRALNE = new Set(["-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls"]);
+/** Enako kot ZASTAVICE_DISKOV v scripts/lina-kernel.py: kratke, kratke z vrednostjo, dolge točno po imenu (skupni primeri v naloge-0264-branje.test.ts). */
+const ZASTAVICE_DISKOV: Record<string, readonly [string, string, ReadonlySet<string>]> = {
+  lsblk: ["AabDdfiJlMmNnOPprSstvz", "eEIoTwx",
+    new Set(["--noempty", "--all", "--bytes", "--discard", "--nodeps", "--fs", "--ascii", "--json", "--list", "--merge", "--perms", "--nvme",
+      "--noheadings", "--output-all", "--pairs", "--paths", "--raw", "--scsi", "--inverse", "--topology", "--virtio", "--zoned",
+      "--exclude", "--dedup", "--include", "--output", "--tree", "--width", "--sort", "--help", "--version"])],
+  findmnt: ["AabCcDefiJklmnPRrUuv", "dOoSTMt",
+    new Set(["--all", "--ascii", "--bytes", "--nocanonicalize", "--canonicalize", "--df", "--evaluate", "--first-only", "--invert", "--json",
+      "--kernel", "--list", "--mtab", "--noheadings", "--output-all", "--pairs", "--pseudo", "--shadowed", "--submounts", "--raw",
+      "--real", "--tree", "--uniq", "--notruncate", "--nofsroot", "--vfs-all", "--direction", "--options", "--output", "--source",
+      "--target", "--mountpoint", "--types", "--help", "--version"])],
+};
+const jeDiskovni = (program: string) => Object.hasOwn(ZASTAVICE_DISKOV, program);
+
+/** Enako kot varne_zastavice_diskov v scripts/lina-kernel.py. */
+function varneZastaviceDiskov(program: string, argumenti: readonly string[]): boolean {
+  const [kratke, zVrednostjo, dolge] = ZASTAVICE_DISKOV[program]!;
+  return argumenti.every((a) => {
+    if (!a.startsWith("-")) return true;
+    if (a.startsWith("--")) return dolge.has(a.split("=", 1)[0]!);
+    for (const znak of a.slice(1)) {
+      if (zVrednostjo.includes(znak)) return true; // preostanek je vrednost
+      if (!kratke.includes(znak)) return false;
+    }
+    return a !== "-";
+  });
+}
+
+const jeSeznam = (u: unknown): u is string[] => Array.isArray(u) && u.length > 0 && u.every((x) => typeof x === "string");
+
+/** Ukaz samo bere: golo ime programa s seznama in brez zastavic, ki izvedejo, brišejo ali pišejo. */
+export const jeBralniUkaz = (ukaz: unknown): ukaz is string[] =>
+  jeSeznam(ukaz) && BRALNI.has(ukaz[0]!) && !(ukaz[0] === "find" && ukaz.some((a) => FIND_NEBRALNE.has(a))) &&
+  (!jeDiskovni(ukaz[0]!) || varneZastaviceDiskov(ukaz[0]!, ukaz.slice(1)));
+
+/** Ožji nabor za »Dovoli branje za to nalogo«; seznam poti iz datoteke (--files0-from, tudi okrajšan) bi izpisal njeno vsebino. */
+export const jeMerilniUkaz = (ukaz: unknown): ukaz is string[] =>
+  jeBralniUkaz(ukaz) && MERILNI.has(ukaz[0]!) && !((ukaz[0] === "du" || ukaz[0] === "find") && ukaz.some((a) => /^(?:--f|-files0)/.test(a)));
+
+const kratko = (x: string) => { const c = x.replace(/\s+/g, " ").trim(); return c.length > 200 ? `${c.slice(0, 200)}…` : c; };
+
+/** Kaj Lina želi, v enem stavku; `null` = drugo orodje ali neberljiv predogled (kartica pokaže obstoječi predogled). */
+export function stavekDejanja(orodje: string, predogled: string, jezik: "sl" | "en"): string | null {
+  let v: Record<string, unknown>;
+  try {
+    v = JSON.parse(predogled) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  if (!v || typeof v !== "object") return null;
+  const en = jezik === "en";
+  const bere = (sl: string, eng: string) => (en ? `Lina only wants to read ${eng}.` : `Lina želi samo prebrati ${sl}.`);
+  if (orodje === "kernel_preberi" && typeof v.pot === "string") return en ? `Lina wants to read the contents of the file ${kratko(v.pot)}.` : `Lina želi prebrati vsebino datoteke ${kratko(v.pot)}.`;
+  if (orodje === "kernel_zapisi" && typeof v.pot === "string") return en ? `Lina wants to write the file ${kratko(v.pot)}.` : `Lina želi zapisati datoteko ${kratko(v.pot)}.`;
+  if (orodje !== "kernel_ukaz" || !jeSeznam(v.ukaz)) return null;
+  const ukaz = v.ukaz;
+  const [bralni, merilni]: boolean[] = [jeBralniUkaz(ukaz), jeMerilniUkaz(ukaz)];
+  if (!bralni && jeDiskovni(ukaz[0]!)) return null; // zastavica ni na seznamu bralnih: kartica pokaže predogled
+  if (!bralni) return `${en ? "Lina wants to run" : "Lina želi zagnati"}: ${kratko(ukaz.join(" "))}`;
+  const poti = kratko(ukaz.slice(1).filter((a) => !a.startsWith("-") && /[/~]/.test(a)).join(", "));
+  const kje = poti ? ` ${en ? "in" : "v"} ${poti}` : "";
+  if (!merilni) return en ? `Lina wants to read file contents${kje}.` : `Lina želi prebrati vsebino datotek${kje}.`;
+  switch (ukaz[0]) {
+    case "du": return bere(`velikost map${kje}`, `the folder sizes${kje}`);
+    case "ls": case "find": return bere(`seznam datotek${kje}`, `the list of files${kje}`);
+    case "df": case "lsblk": case "findmnt": return bere("podatke o diskih", "disk information");
+    case "stat": case "realpath": case "readlink": return bere(`podatke o datotekah${kje}`, `file details${kje}`);
+    default: return bere("podatke o računalniku", "computer information");
+  }
+}

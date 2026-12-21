@@ -608,8 +608,9 @@ async function zazeniOrkestratorIzPogovora(
 }
 
 /** A6: nikoli tiho: kar ni bilo zagnano (druga in nadaljnje naloge iz istega odgovora), se izrecno navede z ukazom za zagon. */
-function opombaOStalihNalogah(cilji: readonly string[], en: boolean): string {
+function opombaOStalihNalogah(cilji: readonly string[], en: boolean, zagnana = true): string {
   if (cilji.length < 2) return "";
+  if (!zagnana) return `\n\n(${en ? "Not started" : "Nezagnano"}:\n${cilji.slice(0, 4).map((c) => `- ${c.replace(/\s+/g, " ").slice(0, 120)}`).join("\n")})`;
   const seznam = cilji.slice(1, 4).map((c) => `- ${c.replace(/\s+/g, " ").slice(0, 120)}`).join("\n");
   return en
     ? `\n\n(I started only the first task. Not started:\n${seznam}\nFor each, send: "new task: ...")`
@@ -633,20 +634,33 @@ export async function obdelajOrkestrator(
     return "";
   });
   if (ocisceno === odgovor) return odgovor;
-  const cisto = ocisceno.replace(/\n{3,}/g, "\n\n").trim();
+  const { jeHalucinacijaIzvedbe } = await import("./hiter-zagon-orkestratorja.server.ts");
+  // o zagonu poroča samo koda: trditev modela odpade, tudi ko naloga ne steče
+  const cisto = brezTrditevOPosiljanju(ocisceno.replace(/\n{3,}/g, "\n\n").trim(), (st) => trdiPrvaOseba(st) || ZACENJAM.test(st) || jeHalucinacijaIzvedbe(st, o.lastnik ?? "") || /pravkar\s+zapisujem|zapisala\s+sem\s+datoteko/i.test(st));
   if (cilji.length && !sme && !lastnikZahtevaZunanjegaAgenta(o.lastnik)) {
     // A2 (pregled svetovalca): naloga se zaradi nezaupanega podatka ali dokumenta v oknu ne zazene sama, a nikoli TIHO - sled s ciljem
     const sled = o.jezik === "en"
       ? `(Task not started: the conversation contains an untrusted document or data. To run it anyway, send: "run task: ${cilji[0]}")`
       : `(Naloge nisem zagnala: v pogovoru je nezaupan dokument ali podatek. Ce jo zelis, napisi: »zazeni nalogo: ${cilji[0]}«)`;
-    return `${cisto}\n\n${sled}${opombaOStalihNalogah(cilji, o.jezik === "en")}`.trim();
+    return `${cisto}\n\n${sled}${opombaOStalihNalogah(cilji, o.jezik === "en", false)}`.trim();
   }
   if (!sme || !cilji.length || lastnikZahtevaZunanjegaAgenta(o.lastnik)) return cisto;
   const cilj = cilji[0]!;
-  const brezPraznihObljub = brezTrditevOPosiljanju(cisto, (st) => trdiPrvaOseba(st) || /pravkar\s+zapisujem|zapisala\s+sem\s+datoteko/i.test(st));
   const izid = await zazeniOrkestratorIzPogovora(root, cilj, o.jezik === "en");
-  const opomba = izid.ok ? `(${izid.sporocilo})` : `(${izid.sporocilo})`;
-  return `${brezPraznihObljub}\n\n${opomba}${opombaOStalihNalogah(cilji, o.jezik === "en")}`.trim();
+  return `${cisto}\n\n(${izid.sporocilo})${opombaOStalihNalogah(cilji, o.jezik === "en", izid.ok && izid.id !== null)}`.trim();
+}
+
+/** Stavek, ki se začne z »(Zdaj) začenjam/zaganjam ...«. */
+const ZACENJAM = /^[^\p{L}]*(?:(?:zdaj|sedaj|takoj|pravkar|dobro|velja|ok|v redu)[\s,.]+)*(?:za[cč]enjam|zaganjam|(?:I(?:'|’)?m|I am)\s+(?:now\s+)?starting)\b/iu;
+/** Pisanje, prevod ali povzetek: besedilo odgovora je izdelek, ne trditev o Lini. */
+const PISE_BESEDILO = /\b(?:napi[sš]i|osnut\w*|povzem\w*|prevedi|odgovori|prepi[sš]i|draft|write|summari[sz]e|translate|reply|rewrite)\b/iu;
+
+/** C3-b: v oknu z nezaupanim podatkom se naloga ne zažene, zato trditev o zagonu odpade; `null` = trditve ni. */
+function brezTrditveOZagonu(odgovor: string, lastnik: string, jeHalucinacija: (st: string, lastnik: string) => boolean): string | null {
+  if (PISE_BESEDILO.test(lastnik) || odgovor.includes("```")) return null;
+  const trdi = (st: string) => trdiPrvaOseba(st) || (ZACENJAM.test(st) && O_NALOGI.test(st)) || jeHalucinacija(st, lastnik);
+  if (!odgovor.split("\n").some((v) => !v.trim().startsWith("[[") && v.split(/(?<=[.!?])\s+/).some(trdi))) return null;
+  return brezTrditevOPosiljanju(odgovor, trdi);
 }
 
 /** Oznaka claude-code/agent-naloga v kateri koli obliki; VELJAVNA_OZNAKA je oblika, ki jo prebere izluciPredloge (claude-naloge.ts). */
@@ -1317,16 +1331,22 @@ async function asistentPogovorNotranji(
     }
   }
   // Neposreden zagon Lininega avtonomnega orkestratorja prek plasti Projekt (ena vrata: razvrstiNamero + deterministična pot)
-  const [{ jeCistUkaz, jeNeposrednoDeloVOrkestratorju }, { razvrstiNamereZRazlogom }] = await Promise.all([
+  const [{ jeCistUkaz, jeNeposrednoDeloVOrkestratorju }, { ciljIzUkazaZagona, NAJVEC_CILJ_PROJEKTA, razvrstiNamereZRazlogom, UKAZ_ZAGON_NALOGE_RE }] = await Promise.all([
     import("./hiter-zagon-orkestratorja.server.ts"),
     import("./projekt.ts"),
   ]);
   const razvrstitev = razvrstiNamereZRazlogom(polnoBesedilo, { cakaPotrditev: false });
   const jeDeloNamera = jeNeposrednoDeloVOrkestratorju(polnoBesedilo) || razvrstitev.namera === "delo";
   void zapisiOdlocitevNamere(root, { namera: jeDeloNamera ? "delo" : razvrstitev.namera, pravilo: razvrstitev.namera === "delo" ? razvrstitev.pravilo : jeDeloNamera ? "neposredno-delo" : razvrstitev.pravilo, dolzina: polnoBesedilo.length });
+  const ciljLastnika = ciljIzUkazaZagona(besedilo);
+  if (jeDeloNamera && ciljLastnika.length > NAJVEC_CILJ_PROJEKTA && !lastnikZahtevaZunanjegaAgenta(polnoBesedilo) && !jeKoledarskaNamera(polnoBesedilo)) {
+    return zakljuci((await razresiJezikUporabnika(root)) === "en"
+      ? "The request is longer than 4000 characters; attach it as a file or shorten it."
+      : "Naročilo je daljše od 4000 znakov; pripni ga kot datoteko ali skrajšaj.");
+  }
   // A7: med tekom projekta nadaljnje sporočilo (popravek, dopolnilo) gre v TEKOČI projekt, ne v drugo nalogo v isti mapi;
   // izrecno novo nalogo lastnik poda z »nova naloga: ...« (ali »zazeni nalogo: ...«)
-  if (!lastnikZahtevaZunanjegaAgenta(polnoBesedilo) && !jeKoledarskaNamera(polnoBesedilo) && jeDeloNamera && !/^\s*(?:nov[ao]\s+nalog\w*|za[zž]eni\s+nalog\w*|new\s+task|run\s+task)\s*:/iu.test(polnoBesedilo)) {
+  if (!lastnikZahtevaZunanjegaAgenta(polnoBesedilo) && !jeKoledarskaNamera(polnoBesedilo) && jeDeloNamera && !UKAZ_ZAGON_NALOGE_RE.test(polnoBesedilo)) {
     const pr = await import("./projekt.server.ts");
     const tek = await pr.preberiAktivniProjekt(root).catch(() => null);
     if (tek && tek.nalogaOrkestratorja && (tek.faza === "izvajam" || tek.faza === "preverjam")) {
@@ -1339,8 +1359,7 @@ async function asistentPogovorNotranji(
   }
   if (!lastnikZahtevaZunanjegaAgenta(polnoBesedilo) && !jeKoledarskaNamera(polnoBesedilo) && jeDeloNamera) {
     const en = (await razresiJezikUporabnika(root)) === "en";
-    const { ciljIzUkazaZagona } = await import("./projekt.ts");
-    const izid = await zazeniOrkestratorIzPogovora(root, ciljIzUkazaZagona(polnoBesedilo), en, jeCistUkaz(polnoBesedilo), true);
+    const izid = await zazeniOrkestratorIzPogovora(root, ciljLastnika, en, jeCistUkaz(polnoBesedilo), true);
     return zakljuci(izid.sporocilo);
   }
   // Samodejna prepoznava in odgovor o poti do izvorne kode programov Line ali drugih programov lastnika (lastnik 28. 11. 2026)
@@ -1761,10 +1780,14 @@ async function asistentPogovorNotranji(
       ? `${ociscenoBrezHalucinacije}\n\n(${izidVarovalke.sporocilo})`.trim()
       : izidVarovalke.sporocilo;
   }
+  const nezaupanoOkno = !brezDok || podatekVOknu;
+  const brezTrditve = nezaupanoOkno && poN8n === obdelanSurovo && !lastnikZahtevaZunanjegaAgenta(novo) ? brezTrditveOZagonu(obdelanSurovo, novo, jeHalucinacijaIzvedbe) : null;
+  const brezZagona = poN8n === obdelanSurovo;
+  if (brezTrditve !== null) obdelanSurovo = brezTrditve;
   // A1: sporočilo je bilo obravnavano kot pogovor, a kaže na delo: ponudba (nikoli samodejen zagon)
-  if (brezDok && !podatekVOknu && poN8n === obdelanSurovo && !/zazeni nalogo:/i.test(obdelanSurovo)) {
+  if (brezZagona && !/zazeni nalogo:/i.test(obdelanSurovo)) {
     const { nejasnoDelo } = await import("./projekt.ts");
-    if (nejasnoDelo(novo)) {
+    if (brezTrditve !== null || nejasnoDelo(novo)) {
       const cilj = novo.replace(/\s+/g, " ").trim().slice(0, 300);
       obdelanSurovo += jezik === "en"
         ? `\n\n(If you want me to do this as a task on the computer, send: "run task: ${cilj}")`

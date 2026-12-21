@@ -1040,6 +1040,10 @@ export const sl2 = {
   navIskanje: "Iskanje",
   navDanes: "danes v koledarju",
   navRazlicica: "Lina {r}",
+  // 0.2.64 (C2, C4): branje za nalogo in vprasanje v cloveskem jeziku
+  orkDovoliBranje: "Dovoli branje za to nalogo",
+  orkDovoliBranjeNamig: "Do konca te naloge brez vprašanja samo seznami in velikosti datotek, map in diskov. Vsebino datotek, brisanje, pisanje, omrežje in sudo Lina še vedno vpraša.",
+  vaNeznanUkaz: "ukaz, ki ni samo branje",
 } as const;
 
 export type Beseda2 = keyof typeof sl2;
@@ -2073,6 +2077,9 @@ export const en2: { [K in Beseda2]: string } = {
   navIskanje: "Search",
   navDanes: "in the calendar today",
   navRazlicica: "Lina {r}",
+  orkDovoliBranje: "Allow reading for this task",
+  orkDovoliBranjeNamig: "Until this task ends, only lists and sizes of files, folders and disks run without asking. Lina still asks before file contents, deleting, writing, network and sudo.",
+  vaNeznanUkaz: "a command that does more than read",
 };
 
 /** F6 doctor: vrstica za vsak manjkajoci del (kaj omogoca in kako ga namestite sami); kartica na Domovu in scripts/lina-doctor.mts. */

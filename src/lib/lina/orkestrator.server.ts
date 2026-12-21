@@ -83,6 +83,7 @@ import { potiIzArgumentov, ustavljenoVse, vrataDejanja } from "./vrata-dejanj.se
 import { razdeliArgumente } from "./zaveza.ts";
 import { ustvariSled } from "./sled-dejanj.server.ts";
 import { SPOROCILO_UGASNILA, orodjaKernela, sprostiKernelNaloge } from "./lina-kernel.server.ts";
+import { jeBralniUkaz, jeMerilniUkaz } from "./stavek-dejanja.ts";
 import { jeOrodjeZapisa } from "./vprasanja-agentov.ts";
 import { sumljivZapis } from "./sumljiva-vsebina.ts";
 import { koncajTekVLini, odpriTekVLini, prekliciVprasanjeVLini, vrsticaTekaVLini, zastaviVprasanjeVLini, type OdgovorVLini } from "./vprasanja-agentov.server.ts";
@@ -91,6 +92,8 @@ export const MAPA_ORKESTRATORJA = "orkestrator";
 export const NASTAVITVE_ORKESTRATORJA = "orkestrator-nastavitve.json";
 const NAJVEC_DOGODKOV = 200;
 const NAJVEC_ZNAKOV_CILJA = 4000;
+/** Cilj naloge projekta ima pred celim lastnikovim ciljem se predpono »PROJEKT p-<16>: « (pripniNalogo). */
+const mejaCilja = (projekt: unknown) => NAJVEC_ZNAKOV_CILJA + (typeof projekt === "string" && /^p-[a-f0-9]{16}$/.test(projekt) ? "PROJEKT p-0123456789abcdef: ".length : 0);
 /** Najvec NEKONCANIH nalog hkrati (koncane ne stejejo, sicer bi po 50 nalogah orkestrator za vedno zavracal nove). */
 const NAJVEC_NALOG = 50;
 /** Naloga 9 V5: koncane naloge se hranijo najvec 30 dni in najvec 50 (starejse se samodejno pocistijo ob novi nalogi in zagonu). */
@@ -812,6 +815,10 @@ export type Orkestrator = {
   dovoliZasebno(id: string): Promise<StanjeNaloge>;
   /** OpenBot Standing Rule: za to nalogo odklene nadaljnje nenevarne korake brez ponovnega sprasevanja. */
   odobriNalogo(id: string): Promise<StanjeNaloge>;
+  /** C2: vprasanje je bralni ukaz ozjega nabora, za katerega lastnik lahko izrecno dovoli branje za celo nalogo. */
+  ponujaBranje(vprasanjeId: string): boolean;
+  /** C2: lastnikov »Dovoli branje za to nalogo«; `odgovori` odgovori na TO vprasanje (geslo, zgostitev), sele nato dovoljenje velja. */
+  dovoliBranje(id: string, vprasanjeId: string, odgovori: () => Promise<unknown>): Promise<void>;
   /** Preveri cakajoce pomocnike (samo enega ali vse): koncan, zavrnjen, izginil ali cez rok -> izid v zanko. */
   preveriPomocnike(samo?: string): Promise<void>;
   /** izNaprave (naloga 41): odgovor s telefona (/nadaljuj) je lahko samodejen - gre v nalogo kot nezaupan podatek in varovala ne ponastavi. */
@@ -853,7 +860,7 @@ export function razlogNeveljavnegaStanja(x: unknown, id: string, imaOrodje: (ime
   const nizi = (v: unknown) => Array.isArray(v) && v.every(niz);
   if (!obj(x)) return "ni objekt";
   if (x.id !== id) return "id";
-  if (!niz(x.cilj) || !(x.cilj as string).trim() || (x.cilj as string).length > NAJVEC_ZNAKOV_CILJA) return "cilj";
+  if (!niz(x.cilj) || !(x.cilj as string).trim() || (x.cilj as string).length > mejaCilja(x.projekt)) return "cilj";
   if (!niz(x.tip)) return "tip";
   if (!FAZE.includes(x.faza as Faza)) return "faza";
   if (x.razlog !== null && !niz(x.razlog)) return "razlog";
@@ -1083,6 +1090,17 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
   const primeriLastnika = new Map<string, string>();
   /** Popravki lastnika med tekom (usmerjanje naloge); v pomnilniku, kot primeri. */
   const popravkiMedDelom = new Map<string, { besedilo: string; izNaprave: boolean; odLastnika?: boolean }[]>();
+  /**
+   * C2: izrecno dovoljenje za branje, vezano na nalogo. Samo v pomnilniku: konec, ustavitev in ponovni zagon ga izbrisejo; navaden
+   * »Dovoli« (tudi s telefona ali »da« v pogovoru) ostane en klic. ponujenoBranje: vprasanje -> naloga; izbranoBranje: lastnik je izbral branje.
+   */
+  const branjeOdobreno = new Set<string>();
+  const ponujenoBranje = new Map<string, string>();
+  const izbranoBranje = new Set<string>();
+  /** Ukaz sam je branje ozjega nabora (Kernel razred »branje«, zato imaPodatke false): kartica ponudi dovoljenje. Preskok vprasanja presodi branjeZadosca. */
+  const jeBranjeNaloge = async (s: StanjeNaloge, k: KlicOrodja, orodje: OrodjeOrkestratorja, drugRazlog: boolean) =>
+    !drugRazlog && !s.okuzeno && k.ime === "kernel_ukaz" && jeMerilniUkaz(k.argumenti.ukaz) && !!orodje.potrditevZa &&
+    (await orodje.potrditevZa(k.argumenti, { nalogaId: s.id, imaPodatke: false }).catch(() => true)) === false;
   /** Krog 2 S4: naloge, ki se prav koncujejo (koncaj caka sprostiKernel pred zapisom) - primer takrat ni sprejet v pomnilnik. */
   const koncujejo = new Set<string>();
 
@@ -1264,13 +1282,36 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     }
     return false;
   };
+  /** C9: stdout uspelih meritev te naloge (jeMerilniUkaz); klic in izid se paroma ujemata po id, tudi pri odlozenem koraku. */
+  const meritveNaloge = (s: StanjeNaloge): string[] => {
+    const ukazi = new Map<string, unknown>();
+    // po ukazu, ki ni branje (npr. touch »vrne 42«), izpis ni vec neodvisen od modela: poznejse meritve ne stejejo
+    let posegel = false;
+    return s.sporocila.flatMap((x) => {
+      if (x.vloga === "asistent") for (const k of x.klici ?? []) {
+        if (k.ime === "kernel_ukaz" && !jeBralniUkaz(k.argumenti.ukaz)) posegel = true;
+        ukazi.set(k.id, k.ime === "kernel_ukaz" && !posegel ? k.argumenti.ukaz : null);
+      }
+      const i = kotIzid(x);
+      const u = ukazi.get(x.vloga === "orodje" ? x.id : x.vloga === "uporabnik" ? x.izid?.id ?? "" : "");
+      if (!i || i.ime !== "kernel_ukaz" || i.napaka || typeof i.rezultat !== "string" || !jeMerilniUkaz(u)) return [];
+      // pot ali oblika izpisa, ki jo je podal model, bi »dokazala« njegovo vrednost
+      // (stat ves: GNU sprejme okrajsave in sestavljene zastavice oblike, npr. --pri=, --for=, -tc)
+      if (/^(?:realpath|readlink|stat)$/.test(u[0]!) || u.some((a) => /^(?:-printf|--printf|--format|--time|-c)/.test(a))) return [];
+      const m = /(?:^|\n)Izhodna koda: [^\n]*\nstdout:\n([\s\S]*?)\nstderr:\n/.exec(i.rezultat);
+      return m ? [m[1]!.replace(/^Delen uspeh \(koda \d+\):[^\n]*\n/, "")] : [];
+    });
+  };
   /**
    * Naloga 53 (tocka 4): koncno porocilo naloge, ki je delala s kodo, preveri trditve o izidu kode proti izpisom izvajanja TE naloge
-   * (zazeni_preizkuse; tudi izveden odlozeni klic). Drugi izidi (datoteke, splet, kernel_ukaz, sporocila) niso dokaz.
+   * (zazeni_preizkuse; tudi izveden odlozeni klic). Drugi izidi (datoteke, splet, kernel_ukaz, sporocila) niso dokaz
+   * (izjema C9 spodaj: meritve naloge, ki ni programiranje).
    */
   const porociloZDokazom = (s: StanjeNaloge, besedilo: string): string => {
     const klicalaKodo = s.sporocila.some((x) => x.vloga === "asistent" && (x.klici ?? []).some((k) => ORODJA_KODE.has(k.ime)));
-    if (!klicalaKodo && !jeProgramerskaNaloga(s.cilj, s.tip)) return besedilo;
+    // naloga projekta brez ENEGA klica orodja: »testi uspesni« ni dokazano (s klici ostane pravilo za kodo: povzetek prebrane datoteke ni trditev o teku)
+    const brezOrodij = !!s.projekt && !s.sporocila.some((x) => x.vloga === "asistent" && x.klici?.length);
+    if (!klicalaKodo && !brezOrodij && !jeProgramerskaNaloga(s.cilj, s.tip)) return besedilo;
     const izpisi = s.sporocila.flatMap((x) => {
       const i = kotIzid(x);
       // slepi pregled 53 #2: napaka orodja ali zavrnjen odlozeni korak (besedilo lastnika ali modela) ni izpis teka
@@ -1278,6 +1319,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       // krog 2 S2: samo uspel tek (padel tek izpise pricakovano vrednost iz preizkusa, ki ga je napisal model)
       return r && jeUspelTek(r) ? [r] : [];
     });
+    // C9: naloga, ki ni programiranje in ni nicesar pisala, meri z ukazi samimi; njihov stdout je dokaz (koda, stderr in izpis po meri modela ne)
+    if (!jeProgramerskaNaloga(s.cilj, s.tip) && !s.sporocila.some((x) => x.vloga === "asistent" && (x.klici ?? []).some((k) => k.ime !== "kernel_ukaz" && (ORODJA_KODE.has(k.ime) || jeOrodjeZapisa(k.ime))))) izpisi.push(...meritveNaloge(s));
     // T-14: naloga, ki kode ni ne spreminjala ne poganjala, sme opisati predlog brez oznake ob vsaki vrstici
     return oznaciNepreverjeneIzide(besedilo, izpisi, !s.sporocila.some((x) => x.vloga === "asistent" && (x.klici ?? []).some((k) => ORODJA_KODE.has(k.ime) || /^(?:zgradi_|poln_preizkus$|dodaj_na_konec$)/.test(k.ime))));
   };
@@ -1311,6 +1354,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       delete s.deliOdgovora;
     }
     for (const k of odlocitveOdlozenih.keys()) if (k.startsWith(`${s.id}/`)) odlocitveOdlozenih.delete(k);
+    branjeOdobreno.delete(s.id);
+    for (const [v, id] of ponujenoBranje) if (id === s.id) { ponujenoBranje.delete(v); izbranoBranje.delete(v); }
     // naloga 12 #12: potrditev v pomnilniku ne prezivi konca naloge (vrnjeno stanje z istim klicem bi jo porabilo)
     for (const mn of [potrjeniVProcesu, odprtiVProcesu]) for (const k of mn) if (k.startsWith(`${s.id}/`)) mn.delete(k);
     pozabiSlikeNaloge(s.id); // naloga 21 (N6)
@@ -1434,6 +1479,11 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     return id;
   };
 
+  const odobriBranje = (s: StanjeNaloge, k: KlicOrodja) => {
+    branjeOdobreno.add(s.id);
+    dogodek(s, "korak-zacet", "Lastnik je dovolil branje za to nalogo (seznami in velikosti datotek, map in diskov); vse drugo vprašam posebej.", { orodje: k.ime, klicId: k.id });
+  };
+
   const poOdgovoru = async (nalogaId: string, vprasanjeId: string, odg: OdgovorVLini): Promise<StanjeNaloge | null> => {
     const s = await beriZaPisanje(nalogaId);
     if (!s || !s.cakanje || s.cakanje.vprasanjeId !== vprasanjeId) return null;
@@ -1447,7 +1497,9 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         const branjeOrce = k.ime === "orca" && (k.argumenti.dejanje === "seznam" || k.argumenti.dejanje === "preberi");
         const kljucKlica = register.get(k.ime)?.kljucEnojne?.(k.argumenti) ?? null;
         if (kljucKlica && !kljucKlica.startsWith('["poslji-kratko"')) s.potrjeniKljuci = [...new Set([...(s.potrjeniKljuci ?? []), kljucKlica])].slice(-50);
-        if (s.enojnaPotrditev && !s.okuzeno && !branjeOrce) {
+        if (izbranoBranje.delete(vprasanjeId)) {
+          odobriBranje(s, k);
+        } else if (s.enojnaPotrditev && !s.okuzeno && !branjeOrce) {
           s.odobrenaNaloga = true;
           dogodek(s, "korak-zacet", `Lastnik je potrdil ${k.ime} (velja za varne korake te naloge; po branju datotek ali spleta in pred tveganimi koraki vprašam znova).`, { orodje: k.ime, klicId: k.id });
         } else {
@@ -1630,7 +1682,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       }
       // pisi naprej: po ponovnem zagonu je izid odlozenega klica neznan (ne ponovi ga)
       e.zacet = true;
-      dogodek(s, "korak-zacet", `Lastnik je potrdil odlozeni korak ${k.ime}.`, { orodje: k.ime, klicId: k.id });
+      if (e.vprasanjeId && izbranoBranje.delete(e.vprasanjeId)) odobriBranje(s, k);
+      else dogodek(s, "korak-zacet", `Lastnik je potrdil odlozeni korak ${k.ime}.`, { orodje: k.ime, klicId: k.id });
       await zapisi(s);
       const izid = await izvediOrodje(s, k, orodje, true, signal);
       s.odlozeni = (s.odlozeni ?? []).filter((x) => x !== e);
@@ -1790,7 +1843,11 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       ) {
         potrjeno = true;
       }
-      if (!potrjeno && (zDiska || zavezaVprasa || zahtevaPotrditev(orodje, s.okuzeno, imaPodatke(s), imaZasebne(s), poArgumentih, nezaupano))) {
+      const bralni = !potrjeno && await jeBranjeNaloge(s, k, orodje, zDiska || zavezaVprasa);
+      // dovoljenje za branje odpravi samo vprasanje zaradi nezaupanega izida (zato zadnji argument false); vsak drug razlog, tudi po
+      // argumentih z dejanskimi podatki naloge, vprasa. Brez vprasanja tece s potrjeno = false, zato Kernel razred se enkrat preveri sam
+      const branjeZadosca = bralni && branjeOdobreno.has(s.id) && !zahtevaPotrditev(orodje, s.okuzeno, imaPodatke(s), imaZasebne(s), poArgumentih, false);
+      if (!potrjeno && !branjeZadosca && (zDiska || zavezaVprasa || zahtevaPotrditev(orodje, s.okuzeno, imaPodatke(s), imaZasebne(s), poArgumentih, nezaupano))) {
         // naloga 49 (tocka 1): korak, odprt v tem procesu, se odlozi - vprasanje gre lastniku, naloga nadaljuje z drugimi koraki.
         // Klic z diska (zDiska), orodja, ki sama cakajo, in nad mejo odlozenih: naloga caka kot prej.
         const odlozeni = s.odlozeni ?? [];
@@ -1802,7 +1859,9 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
               const predogled = orodje.predogledZa ? await medPrekinitvijo(orodje.predogledZa(k.argumenti, { nalogaId: s.id, klicId: k.id }).catch(() => PREDOGLED_NI), signal) : null;
               // Grok (stanje po Ustavi): po prekinitvi ni vprasanja brez predogleda ne zapisa odlozenega koraka
               if (signal.aborted) return false;
-              s.odlozeni = [...odlozeni, { klic: { id: k.id, ime: k.ime, argumenti: k.argumenti }, vprasanjeId: zastaviOdlozen(s, k, predogled) }];
+              const vprasanjeId = zastaviOdlozen(s, k, predogled);
+              if (bralni) ponujenoBranje.set(vprasanjeId, s.id);
+              s.odlozeni = [...odlozeni, { klic: { id: k.id, ime: k.ime, argumenti: k.argumenti }, vprasanjeId }];
             }
             s.sporocila.push({
               vloga: "orodje", id: k.id, ime: k.ime, odlozeno: true,
@@ -1832,6 +1891,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         if (signal.aborted) return false;
         opozorilaVprasanj.set(kljucPotrditve(s, k), zavezaVprasa ? vrata!.besedilo : ""); // sele po preverbi prekinitve (ne ostane v pomnilniku)
         s.cakanje.vprasanjeId = zastavi(s, k.ime, vnosVprasanja(k.argumenti, s.cakanje.opozorilo, predogled));
+        if (bralni) ponujenoBranje.set(s.cakanje.vprasanjeId, s.id);
         dogodek(s, "caka-potrditev", `Caka potrditev: ${k.ime}`, { orodje: k.ime, klicId: k.id });
         await zapisi(s);
         return false;
@@ -2363,12 +2423,23 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
   if (!o.zaporaSpanja) nastaviObSpanju((minut) => { for (const id of tecejo.keys()) spanjeNaloge.set(id, Math.max(minut, spanjeNaloge.get(id) ?? 0)); });
 
   return {
+    ponujaBranje: (vprasanjeId) => ponujenoBranje.has(vprasanjeId),
+    async dovoliBranje(id, vprasanjeId, odgovori) {
+      if (ponujenoBranje.get(vprasanjeId) !== id) throw new OrkestratorNapaka("faza");
+      izbranoBranje.add(vprasanjeId);
+      try {
+        await odgovori();
+      } catch (e) {
+        izbranoBranje.delete(vprasanjeId);
+        throw e;
+      }
+    },
     async nova(v) {
       const sprostiUstvarjanje = await zakleniUstvarjanje();
       try {
       if (!(await jeOrkestratorVklopljen(dir))) throw new OrkestratorNapaka("izklopljeno");
       const cilj = typeof v.cilj === "string" ? v.cilj.normalize("NFC").trim() : "";
-      if (!cilj || cilj.length > NAJVEC_ZNAKOV_CILJA || !(cilj as string & { isWellFormed(): boolean }).isWellFormed()) throw new OrkestratorNapaka("oblika");
+      if (!cilj || cilj.length > mejaCilja(v.projekt) || !(cilj as string & { isWellFormed(): boolean }).isWellFormed()) throw new OrkestratorNapaka("oblika");
       await mkdir(mapa, { recursive: true, mode: 0o700 });
       await pocisti().catch(() => undefined);
       // naloga 14 N3: nepreverjene (samo branje) ne stejejo - nikoli ne tecejo
@@ -2674,6 +2745,8 @@ export function orkestrator(dir?: string): Orkestrator {
     p = ustvariOrkestrator(dir, {
       orodja: [...orodjaLine(dir), ...orodjaKernela(dir)],
       jedroOrodij: JEDRO_ORODIJ,
+      // naloga čaka lastnika cel dan (opomnik po 15 min); po 10 min bi se korak izgubil. ROK_VPRASANJA_MS ostane: delita ga Claude Code in MCP
+      rokVprasanjaMs: 24 * 60 * 60_000,
       obKoncuProjekta: (pid) => void import("./projekt.server.ts").then((m) => m.samodejnoNadaljuj(root, pid)).catch(() => undefined),
       obMejiProjekta: (pid, d) => void import("./projekt.server.ts").then((m) => m.obvestiOMeji(root, pid, d)).catch(() => undefined),
     });
@@ -2728,7 +2801,8 @@ export async function zazeniOrkestrator(dir?: string): Promise<void> {
 
 // --- seja lastnika (vmesnik) ----------------------------------------------------------------------------------------
 
-type PotrditevVmesnika = { vprasanjeId: string; zgostitev: string; predogled: string; odrezano: boolean };
+/** branje (C2): kartica ob »Dovoli enkrat« ponudi se »Dovoli branje za to nalogo« (ukaz »dovoli-branje«). */
+type PotrditevVmesnika = { vprasanjeId: string; zgostitev: string; predogled: string; odrezano: boolean; branje: boolean };
 /** odlozene (naloga 49): potrditve odlozenih korakov (lastnik vsakega potrdi ali zavrne posebej; naloga medtem tece). */
 export type StanjeOrkestratorja = {
   vklopljen: boolean;
@@ -2769,7 +2843,7 @@ export async function stanjeOrkestratorja(token: string | null, dir?: string): P
     const v = j.cakanje?.vprasanjeId && !j.nepreverjeno ? vprasanja.find((x) => x.id === j.cakanje!.vprasanjeId && x.stanje === "caka") : undefined;
     const odlozene = j.nepreverjeno ? [] : j.odlozeni.flatMap((e) => {
       const w = e.vprasanjeId ? vprasanja.find((x) => x.id === e.vprasanjeId && x.stanje === "caka") : undefined;
-      return w ? [{ orodje: e.orodje, vprasanjeId: w.id, zgostitev: w.zgostitev, predogled: w.predogled, odrezano: w.odrezano }] : [];
+      return w ? [{ orodje: e.orodje, vprasanjeId: w.id, zgostitev: w.zgostitev, predogled: w.predogled, odrezano: w.odrezano, branje: ork.ponujaBranje(w.id) }] : [];
     });
     // potrditev veze zgostitev prikazanega vnosa (ista kot pri vprasanjih agentov): lastnik potrdi natanko to, kar vidi
     // nepreverjena naloga (podtaknjena datoteka) nima dnevnika dejanj: njeni klici niso nujno izvedeni
@@ -2777,7 +2851,7 @@ export async function stanjeOrkestratorja(token: string | null, dir?: string): P
     // najvec NAJVEC_DEJANJ najnovejsih; koliko starejsih ni prikazanih, vmesnik pove (ne tiho)
     const dejanja = vsa ? vsa.slice(-NAJVEC_DEJANJ) : null;
     const dejanjIzpuscenih = vsa ? vsa.length - dejanja!.length : 0;
-    return { ...j, potrditev: v ? { vprasanjeId: v.id, zgostitev: v.zgostitev, predogled: v.predogled, odrezano: v.odrezano } : null, odlozene, dejanja, dejanjIzpuscenih };
+    return { ...j, potrditev: v ? { vprasanjeId: v.id, zgostitev: v.zgostitev, predogled: v.predogled, odrezano: v.odrezano, branje: ork.ponujaBranje(v.id) } : null, odlozene, dejanja, dejanjIzpuscenih };
   });
   return { vklopljen: await jeOrkestratorVklopljen(dir), turbo: await jeTurboVklopljen(dir), brezOmejitve: await jeBrezOmejitev(dir), indeksObnovljen: orkestrator(dir).indeksObnovljen(), naloge, projekti };
 }
@@ -2935,6 +3009,9 @@ export async function ukazOrkestratorja(token: string | null, ukaz: unknown, dir
     }
     const { odgovorVprasanja } = await import("./vprasanja-agentov.server.ts");
     await odgovorVprasanja(token, { id: u.vprasanjeId, odlocitev: "dovoli", zgostitev: u.zgostitev }, dir);
+  } else if (u.vrsta === "dovoli-branje") {
+    const { odgovorVprasanja } = await import("./vprasanja-agentov.server.ts");
+    await o.dovoliBranje(id, typeof u.vprasanjeId === "string" ? u.vprasanjeId : "", () => odgovorVprasanja(token, { id: u.vprasanjeId, odlocitev: "dovoli", zgostitev: u.zgostitev }, dir));
   } else if (u.vrsta === "potrdi" || u.vrsta === "zavrni") {
     const { odgovorVprasanja } = await import("./vprasanja-agentov.server.ts");
     await odgovorVprasanja(token, { id: u.vprasanjeId, odlocitev: u.vrsta === "potrdi" ? "dovoli" : "zavrni", zgostitev: u.zgostitev }, dir);

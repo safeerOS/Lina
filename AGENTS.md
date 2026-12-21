@@ -1977,9 +1977,13 @@ Lastnik: »pa imejmo mi tudi za ta del kode licenco AGPL«. Lina se iz lastnikov
     (splet, datoteka, e-posta - nezaznan vbrizg) in Kernel za to nalogo se ne tece, tudi ZAGON caka lastnikov »da«.
     NALOGA 41 (spremeni pogodbo naloge 40): po izidu orodja vsak `kernel_ukaz`, `kernel_zapisi` in `kernel_adb` (tudi `ls`) caka
     lastnika, dokler lastnik sam ne napise sporocila (razdelek »Varovala iz Slopstream«); `kernel_preberi` je samo branje (`samoBere`).
+    0.2.64 (C2): lastnik lahko na kartici naloge izrecno izbere »Dovoli branje za to nalogo« (ukaz `dovoli-branje`). Velja samo za ozji nabor
+    `jeMerilniUkaz` (stavek-dejanja.ts: seznami in velikosti, ne vsebina), samo v pomnilniku in do konca naloge; okuzena naloga, klic z
+    diska in zaveza vprasajo se naprej. Navaden »Dovoli« (kartica, telefon, »da« v pogovoru) ostane en klic.
   - Pravilo (`razvrsti_ukaz`/`razvrsti_branje`/`razvrsti_zapis`/`razvrsti_adb` v lina-kernel.py; Lina ga klice pred zagonom z
     `--razvrsti`, streznik ga uveljavi znova): ukaz je vedno seznam argumentov (`shell=False`). Brez vprasanja samo bralni programi po
-    imenu in brez poti (ls, cat, head, tail, wc, stat, pwd, du, df, find brez -exec/-delete/-fprint, realpath, sha256sum; grep NI bralni -
+    imenu in brez poti (ls, cat, head, tail, wc, stat, pwd, du, df, find brez -exec/-delete/-fprint, realpath, sha256sum, lsblk in findmnt samo z zastavicami
+    s seznama `ZASTAVICE_DISKOV`; grep NI bralni -
     GNU okrajsave --recur), git status/log/diff/show/ls-files/rev-parse samo v repozitoriju (delovna mapa in vse poti v istem; zunaj git
     sam vklopi --no-index) in samo z dolgimi zastavicami s seznama `GIT_DOLGE_BRALNE`. Vse ostalo (brisanje, premik, namestitev, sudo,
     git push, systemctl, adb install/reboot ...) samo z lastnikovim »da« za TA klic (vprasanje orkestratorja; na telefonu »Ga izvedem?«;

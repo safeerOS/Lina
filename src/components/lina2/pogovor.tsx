@@ -35,7 +35,7 @@ import { PreklopNacina, SejeSeznam, useStanjeSej } from "./seje.tsx";
 import { PrejsnjiPogovori } from "./prejsnji-pogovori.tsx";
 import { MarkdownMini } from "./markdown-mini.tsx";
 import { jePonudbaPotrditve, jeVprasanjeMcp } from "@/lib/lina/ponudba-potrditve.ts";
-import { ukazIzPonudbeNaloge } from "@/lib/lina/ponudba-naloge.ts";
+import { kratekCiljGumba, ukazIzPonudbeNaloge, zadnjeLastnikovo } from "@/lib/lina/ponudba-naloge.ts";
 import { PREDPONA_AGENTA, RacunalnikPanel, VprasanjaAgentaKartica, useSejeAgentov } from "./racunalnik.tsx";
 
 /** Izbira v stolpcu sej, ki ni seja: rutine, agenti in nastavitve. */
@@ -1534,8 +1534,8 @@ export function AsistentPanel({
                     {i === sporocila.length - 1 && !caka && s.cakaPotrditev !== true ? (
                       <button type="button" className="rounded-md px-1.5 py-0.5 text-[var(--color-moss)] hover:text-[var(--color-ink)]" onClick={() => void ponovi(false)}>{t("pogovorPonovi")}</button>
                     ) : null}
-                    {i === sporocila.length - 1 && !caka && s.vloga === "lina" && ukazIzPonudbeNaloge(s.besedilo) ? (
-                      <button type="button" className="rounded-lg border border-[var(--color-rule)] bg-[var(--color-surface)] hover:bg-[var(--color-sheet)] text-[var(--color-ink)] px-2.5 py-1 text-xs" data-zazeni-nalogo="true" onClick={() => void poslji(ukazIzPonudbeNaloge(s.besedilo)!)}>{t("pogovorZazeniNalogo")}</button>
+                    {i === sporocila.length - 1 && !caka && s.vloga === "lina" && ukazIzPonudbeNaloge(s.besedilo, zadnjeLastnikovo(sporocila, i)) ? (
+                      <button type="button" className="rounded-lg border border-[var(--color-rule)] bg-[var(--color-surface)] hover:bg-[var(--color-sheet)] text-[var(--color-ink)] px-2.5 py-1 text-xs" data-zazeni-nalogo="true" title={ukazIzPonudbeNaloge(s.besedilo, zadnjeLastnikovo(sporocila, i))!} onClick={() => void poslji(ukazIzPonudbeNaloge(s.besedilo, zadnjeLastnikovo(sporocila, i))!)}>{t("pogovorZazeniNalogo")}{": "}<span className="break-words">{kratekCiljGumba(ukazIzPonudbeNaloge(s.besedilo, zadnjeLastnikovo(sporocila, i))!)}</span></button>
                     ) : null}
                     {i === sporocila.length - 1 && !caka && (
                       s.cakaPotrditev === true ||
