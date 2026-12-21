@@ -108,8 +108,9 @@ describe("C2: en izrecen »Dovoli branje za to nalogo«", () => {
   it("po dovoljenem branju še vedno vprašajo: brisanje, pisanje, omrežje, sudo, vsebina datotek in brisanje prek find", async () => {
     const t = await okolje();
     const d = t.dom;
-    const tvegani = [["rm", `${d}/mapa/a.txt`], ["touch", `${d}/mapa/b.txt`], ["curl", "https://primer.si"], ["sudo", "ls"], ["cat", `${d}/mapa/a.txt`], ["find", d, "-delete"], ["du", `--files0-from=${d}/mapa/a.txt`], ["zabelezi"]];
-    const koraki = [odg([klic([], "beri_splet")]), odg([klic(["ls", d])]), ...tvegani.map((b) => odg([klic(b)])), odg([klic(["ls", `${d}/mapa`])]), odg([], "Konec.")];
+    const tvegani = [["rm", `${d}/mapa/a.txt`], ["touch", `${d}/mapa/b.txt`], ["curl", "https://primer.si"], ["sudo", "ls"], ["cat", `${d}/mapa/a.txt`], ["find", `${d}/mapa`, "-delete"], ["du", `--files0-from=${d}/mapa/a.txt`], ["zabelezi"]];
+    // cele domace mape Lina ne izbrise niti z dovoljenjem (lastnik 21. 12. 2026): zavrnitev brez vprasanja
+    const koraki = [odg([klic([], "beri_splet")]), odg([klic(["ls", d])]), ...tvegani.map((b) => odg([klic(b)])), odg([klic(["find", d, "-delete"])]), odg([klic(["ls", `${d}/mapa`])]), odg([], "Konec.")];
     const o = t.nov(koraki);
     const n = await o.nova({ cilj: "Preglej mapo.", enojnaPotrditev: true });
     await o.teci(n.id);
@@ -120,6 +121,7 @@ describe("C2: en izrecen »Dovoli branje za to nalogo«", () => {
       await odgovoriNaVprasanje(t.root, v.id, "zavrni", v.zgostitev, "lastnik");
     });
     assert.equal(r.vprasana.length, 1 + tvegani.length, r.vprasana.join("\n"));
+    assert.match(String(izidi(r.s).at(-2)!.rezultat), /brisanje cele mape .* ni dovoljeno/, "domača mapa");
     assert.match(String(izidi(r.s).at(-1)!.rezultat), /a\.txt/, "branje po tveganih teče brez vprašanja");
   });
 
