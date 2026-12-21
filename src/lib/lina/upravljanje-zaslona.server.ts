@@ -270,6 +270,7 @@ export const NAVODILA = {
   python: "Manjka python3 z dostopnostjo. Namestite sami: sudo apt install python3-gi gir1.2-atspi-2.0 (Lina ne namešča paketov).",
   ni_knjiznice: "Manjka knjižnica dostopnosti. Namestite sami: sudo apt install gir1.2-atspi-2.0 python3-gi (Lina ne namešča paketov).",
   ni_vodila: "Vodilo dostopnosti (AT-SPI) ni na voljo. Vklopite dostopnost (Nastavitve sistema > Dostopnost) ali se odjavite in znova prijavite.",
+  pot_predolga: "Pot do mape z Lininimi podatki je predolga, zato na Lininem zaslonu ni dostopnosti. V Nastavitvah prestavite podatke v mapo s krajšo potjo.",
   wayland: "Na Waylandu Lina oken na vašem zaslonu ne upravlja. Lahko pa dela na svojem zaslonu, v ozadju: vklopi_linin_zaslon.",
   windows: "Na Windows Lina oken še ne upravlja (UI Automation še ni izmerjen). Dejanje naredite sami.",
   zaslon: "Ni zaslona (DISPLAY): Lina ne teče v grafični seji.",

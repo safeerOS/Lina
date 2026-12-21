@@ -59,6 +59,8 @@ for (const [signal, izhodnaKoda] of [["SIGINT", 130], ["SIGTERM", 143]] as const
 try {
   const mapa = await mkdtemp(path.join(process.env.HOME!, "klop-"));
   const root = path.join(mapa, "lina");
+  // vticnik vodila Lininega zaslona sme imeti 107 znakov (sun_path); v globokem drevesu zanka sicer pade z 0/10 brez pravega vzroka
+  if (Buffer.byteLength(path.join(root, "linin-zaslon-run", "at-spi", "bus_99")) > 107) throw new Error("pot je predolga za vticnik vodila; nastavi LINA_ZASLON_TMP na krajso mapo");
   await mkdir(root, { recursive: true });
   zazeni("metacity", ["--replace"]);
   await pocakaj(1500);

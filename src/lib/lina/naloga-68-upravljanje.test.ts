@@ -3,6 +3,7 @@
  * pomocnik AT-SPI sta funkciji, ki belezita vsak klic (privzeti izvajalec se tu nikoli ne poklice). Zivi preizkusi na Xvfb so v
  * naloga-68-zivo.test.ts (samo prek scripts/preizkus/zaslon-xvfb.sh). Stevilke tock so iz POROCILA-64, razdelek 6.
  */
+import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { after, describe, it } from "node:test";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
@@ -488,6 +489,12 @@ describe("naloga 68: upravljanje dovoljenega okna", () => {
     // pomocnik ob manjkajocem vodilu vrne kodo (brez signala): enako navodilo
     const nv = lazno({ pomocnik: () => ({ ok: false, koda: "ni_vodila", napaka: "x" }) });
     assert.match(tekst(await orodjaUpravljanja(root, nv.odv).find((x) => x.definicija.ime === "dovoli_okno_racunalnika")!.izvedi({ okno: PRIVZETO_OKNO.xid, aplikacija: PRIVZETO_OKNO.razred, naslov: PRIVZETO_OKNO.naslov, namen: "x x x" }, k(true))), /odjavite in znova prijavite/);
+    // 0.2.64: pregloboka mapa podatkov ni izklopljena dostopnost
+    const dolga = lazno({ pomocnik: () => ({ ok: false, koda: "pot_predolga", napaka: "x" }) });
+    assert.match(tekst(await orodjaUpravljanja(root, dolga.odv).find((x) => x.definicija.ime === "dovoli_okno_racunalnika")!.izvedi({ okno: PRIVZETO_OKNO.xid, aplikacija: PRIVZETO_OKNO.razred, naslov: PRIVZETO_OKNO.naslov, namen: "x x x" }, k(true))), /mapo s krajšo potjo/);
+    const pomocnik = (run: string) => spawnSync("/usr/bin/python3", ["-I", "-c", "import runpy,sys; m=runpy.run_path(sys.argv[1]); m['naslov_vodila']()", path.resolve(import.meta.dirname, "../../../scripts/lina-atspi.py")], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", XDG_RUNTIME_DIR: run, DBUS_SESSION_BUS_ADDRESS: "disabled:" } }).stdout;
+    assert.match(pomocnik(`/tmp/${"a".repeat(120)}`), /"pot_predolga"/);
+    assert.match(pomocnik("/tmp/kratka"), /"ni_vodila"/);
   });
 
   it("tocka 14: stikalo »Lina sme videti zaslon« izklopljeno - ni drevesa, posnetka ali dejanja; »upravljati« izklopljeno - ni dejanj", async () => {

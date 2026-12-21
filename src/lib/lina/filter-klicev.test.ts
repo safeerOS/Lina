@@ -216,6 +216,7 @@ it("izbira drzave po imenu: dovoljena drzava klice, ostala tujina je zavrnjena; 
   const sl = drzaveZaIzbiro("sl");
   assert.ok(sl.some((d) => d.koda === "+43" && d.ime === "Avstrija (+43)"), JSON.stringify(sl.slice(0, 3)));
   assert.ok(sl.every((d) => /^\+[1-9]\d{0,2}$/.test(d.koda) && d.koda !== "+386"));
+  assert.match(sl.find((d) => d.koda === "+1")!.ime, /, … \(\+1\)$/, "skupna koda ne obljublja samo dveh drzav");
   assert.equal(dodajIzjemo("", "+43"), "+43");
   assert.equal(dodajIzjemo("+385, ", "+43"), "+385, +43");
   assert.equal(dodajIzjemo("+385, +43", "+43"), "+385, +43");

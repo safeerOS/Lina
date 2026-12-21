@@ -34,7 +34,7 @@ export function ocistiBlokirane(v: unknown): string[] {
   return [...new Set(vse)].slice(-NAJVEC_BLOKIRANIH);
 }
 
-/** Klicna koda -> drzave (ISO 3166) za izbiro po imenu; drugo kodo uporabnik se vedno vpise. +1 in +7 si deli vec drzav. */
+/** Klicna koda -> drzave (ISO 3166) za izbiro po imenu; drugo kodo uporabnik se vedno vpise. +1 in +7 si deli vec drzav (+1 tudi Karibi), zato napis konca »…«. */
 export const KLICNE_KODE: Readonly<Record<string, readonly string[]>> = {
   "+1": ["US", "CA"], "+7": ["RU", "KZ"], "+20": ["EG"], "+27": ["ZA"], "+30": ["GR"], "+31": ["NL"], "+32": ["BE"], "+33": ["FR"], "+34": ["ES"],
   "+36": ["HU"], "+39": ["IT"], "+40": ["RO"], "+41": ["CH"], "+43": ["AT"], "+44": ["GB"], "+45": ["DK"], "+46": ["SE"], "+47": ["NO"], "+48": ["PL"],
@@ -48,7 +48,7 @@ export const KLICNE_KODE: Readonly<Record<string, readonly string[]>> = {
 /** Izbira drzave: »Avstrija (+43)«, urejeno po imenu v jeziku vmesnika. */
 export function drzaveZaIzbiro(jezik: string): Array<{ koda: string; ime: string }> {
   const imena = new Intl.DisplayNames([jezik], { type: "region" });
-  return Object.entries(KLICNE_KODE).map(([koda, d]) => ({ koda, ime: `${d.map((x) => imena.of(x) ?? x).join(", ")} (${koda})` })).sort((a, b) => a.ime.localeCompare(b.ime, jezik));
+  return Object.entries(KLICNE_KODE).map(([koda, d]) => ({ koda, ime: `${d.map((x) => imena.of(x) ?? x).join(", ")}${d.length > 1 ? ", …" : ""} (${koda})` })).sort((a, b) => a.ime.localeCompare(b.ime, jezik));
 }
 
 /** Doda drzavo med izjeme; vpisano besedilo ostane, ze dodana se ne podvoji. */

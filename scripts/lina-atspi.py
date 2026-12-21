@@ -59,6 +59,9 @@ def naslov_vodila():
                               GLib.VariantType.new("(s)"), Gio.DBusCallFlags.NO_AUTO_START, 3000, None)
             naslov = r.unpack()[0]
         except Exception:  # noqa: BLE001 - vsak neuspeh = vodila ni
+            # vticnik <XDG_RUNTIME_DIR>/at-spi/bus_<zaslon> sme imeti najvec 107 bajtov (sun_path): v globoki mapi podatkov vodilo Lininega zaslona ne nastane
+            if len(os.fsencode(os.path.join(os.environ.get("XDG_RUNTIME_DIR", ""), "at-spi", "bus_99"))) > 107:
+                napaka("pot_predolga", "pot do vticnika vodila dostopnosti je predolga")
             napaka("ni_vodila", "vodilo dostopnosti (org.a11y.Bus) ni na voljo")
     # unix:path=... mora obstajati (izbrisan vticnik = dbind abort); abstraktni naslovi se ne preverjajo
     for del_ in naslov.split(";")[0].split(","):
