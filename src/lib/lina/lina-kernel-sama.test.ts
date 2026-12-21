@@ -547,7 +547,7 @@ describe("NALOGA-92: kernel_zapisi skozi pravi Kernel", () => {
     await V.odgovoriNaVprasanje(t.root, v.id, "dovoli", v.zgostitev, "lastnik");
     await cakaj(async () => (await o.preberi(n.id))?.faza === "koncano", 20_000);
     const s = (await o.preberi(n.id))!;
-    const izidi = s.sporocila.flatMap((x) => (x.vloga === "uporabnik" && x.izid?.ime === "kernel_zapisi" ? [x.besedilo] : x.vloga === "orodje" && x.ime === "kernel_zapisi" && !x.odlozeno ? [String(x.rezultat)] : []));
+    const izidi = (s.sporocila as SporociloOrodja[]).flatMap((x) => (x.vloga === "uporabnik" && x.izid?.ime === "kernel_zapisi" ? [x.besedilo] : x.vloga === "orodje" && x.ime === "kernel_zapisi" && !x.odlozeno ? [String(x.rezultat)] : []));
     const [prvi, drugi] = izidi;
     assert.ok(prvi?.includes(`Zapisano: ${cilj} (3 B, nova datoteka).`), prvi);
     assert.ok(drugi?.includes(`Zapisano: ${cilj} (8 B).`), drugi);

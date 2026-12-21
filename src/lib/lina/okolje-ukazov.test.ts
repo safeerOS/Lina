@@ -1,9 +1,13 @@
-import { it } from "node:test";
+import { after, it } from "node:test";
 import assert from "node:assert/strict";
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { okoljeUkazov } from "./okolje-ukazov.server.ts";
+
+// zagon z unref (upravitelj datotek) zanke dogodkov ne drzi odprte; v Lini jo streznik, tu casovnik (sicer node preizkuse prekine)
+const drzi = setInterval(() => undefined, 1000);
+after(() => clearInterval(drzi));
 
 const KLJUCI = ["OPENAI_API_KEY", "GEMINI_API_KEY", "TWILIO_AUTH_TOKEN", "GH_TOKEN", "LINA_ZETON"];
 

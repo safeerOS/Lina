@@ -65,7 +65,7 @@ import { kljucObsega, nizDovoljenja } from "./dovoljenja-podobne.ts";
 import { najdiDovoljenje, zapisiDovoljenje } from "./dovoljenja-podobne.server.ts";
 import { preveriPodpisNaprave } from "./kanal-claude.ts";
 import { okoljeZaGh } from "./okolje-ukazov.server.ts";
-import { koncnicaIzvedljive } from "./platforma.server.ts";
+import { koncnicaIzvedljive, type Platforma } from "./platforma.server.ts";
 export { okoljeZaGh };
 import { resolveDataDir, zamenjajDatoteko, zasedenoIme } from "./store.server.ts";
 import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
