@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { lstat, readFile } from "node:fs/promises";
 import path from "node:path";
-import { MEJA_SPOROCIL, vVrstiPogovora, type SporociloAsistenta } from "./asistent-pogovor.server.ts";
+import { jePodatek, MEJA_SPOROCIL, vVrstiPogovora, type SporociloAsistenta } from "./asistent-pogovor.server.ts";
 import { nastaviNavodilaIzTelefona, vVrstiPravil } from "./pravila.server.ts";
 import { NAJVEC_ZAVRNJENIH } from "./filter-klicev.server.ts";
 import { ocistiBlokirane } from "./filter-klicev.ts";
@@ -20,6 +20,7 @@ import type { CallSession, Pravila } from "./types.ts";
 import { vsebinaZapiska } from "./zapiski.ts";
 import { ZAPISEK_V_MAPI, izbrisiMapoKlica, mapaKlicaZaPosnetek, mapaZaPisanje, zapisiZapisekKlica } from "./zapiski.server.ts";
 import { jeOdgovorNovic } from "./novice-pogovor.ts";
+import { nacinZasebnega } from "./zasebno-varovala.server.ts";
 
 /**
  * Sinhronizacija telefona z racunalnikom (lastnik 20. 11. 2026): zapisi klicev (ime, stevilka, podjetje, sporocilo; od 0.2.14 tudi
@@ -64,11 +65,18 @@ const NAJVEC_MAP_NA_KROG = 10;
  */
 export const ZMOZNOST_PREPIS = "prepis-v1";
 export const ZMOZNOST_IZBRIS = "izbris-v1";
+/** Telefon (zahteva) pozna oznako podatek: brez nje ob pravilu »zasebno samo lokalno« dobi namesto podatka NADOMESTEK_PODATKA. */
+export const ZMOZNOST_PODATEK = "podatek-v1";
+/** Enako besedilo je v SinhronLine.kt (telefon ga ob pravem zapisu zamenja); racunalnik ga s telefona ne sprejme. */
+/** Enkrat na pogovor, ko star telefon poslje Linino sporocilo, ki ga racunalnik zato steje za zasebno. */
+export const POJASNILO_STAREGA_TELEFONA = "Linina sporočila s starejšega telefona štejem za zasebna in jih ne pošiljam v oblak. Posodobite Lino na telefonu. / Lina's messages from an older phone are treated as private and not sent to the cloud. Update Lina on the phone.";
+export const NADOMESTEK_PODATKA = "Zasebna vsebina ostane na računalniku. Za prikaz posodobite Lino na telefonu. / Private content stays on the computer. Update Lina on the phone to see it.";
 /** Izbrisani klici (kot telefon MEJA_IZBRISANIH): zapis z id s tega seznama se ne sprejme vec. */
 export const MEJA_IZBRISANIH = 1000;
 
 export type { IzmenjavaSinhron, KlicSinhron };
-export type PogovorSinhron = { vloga: "lastnik" | "lina"; besedilo: string; cas: string };
+/** podatek: zasebna vsebina (priponka, vir, ucna ura); telefon jo ohrani in je ne da v spomin. Starejsi telefon polja ne pozna. */
+export type PogovorSinhron = { vloga: "lastnik" | "lina"; besedilo: string; cas: string; podatek?: true };
 export type NavodilaSinhron = { besedilo: string; cas: number };
 /** Skupna crna lista in stikalo tujine (0.2.64): telefon poslje svoje stanje, racunalnik vrne samo, kar je pri njem novejse. */
 export type NezeleniTelefona = { stevilke: VnosNezelenih[]; tujina: TujinaNezelenih | null };
@@ -91,7 +99,9 @@ type Stanje = {
   epoha: string;
   rev: number;
   klici: Array<{ rev: number; k: KlicSinhron }>;
-  pogovor: Array<{ rev: number; id: string; p: PogovorSinhron }>;
+  /** nadomestek: telefon brez ZMOZNOST_PODATEK je dobil NADOMESTEK_PODATKA; posodobljen telefon dobi pravi zapis enkrat. */
+  /** izTelefona: oznako podatek je dal racunalnik sporocilu starega telefona (telefon ga ima; nadomestka zanj ne dobi). */
+  pogovor: Array<{ rev: number; id: string; p: PogovorSinhron; nadomestek?: true; izTelefona?: true }>;
   navodila: { rev: number; n: NavodilaSinhron } | null;
   /** Id klicev, izbrisanih na telefonu ali po roku hrambe (naloga 17r2): ne sprejmejo se vec, mapa klica se izbrise. */
   izbrisani: string[];
@@ -109,6 +119,8 @@ export type ZahtevaSinhron = {
   preskoceniPrihodnost?: number;
   /** Brez polja = starejsi telefon. */
   nezeleni?: NezeleniTelefona;
+  /** Zmoznosti telefona (ZMOZNOST_PODATEK); starejsi telefon polja nima. */
+  zmoznosti?: string[];
 };
 export type OdgovorSinhron = {
   epoha: string;
@@ -223,7 +235,7 @@ export function preveriPogovor(v: unknown): PogovorSinhron {
   const b = besedilo(o.besedilo, MEJA_BESEDILA, "besedilo");
   const cas = besedilo(o.cas, 40, "cas");
   if (!b.trim() || Number.isNaN(Date.parse(cas))) throw new NapakaSinhron("Sporocilo pogovora je prazno ali brez veljavnega casa.");
-  return { vloga: o.vloga, besedilo: b, cas };
+  return { vloga: o.vloga, besedilo: b, cas, ...(o.podatek === true ? { podatek: true as const } : {}) };
 }
 
 export function preveriZahtevo(v: unknown, zdaj: number = Date.now()): ZahtevaSinhron {
@@ -275,6 +287,8 @@ export function preveriZahtevo(v: unknown, zdaj: number = Date.now()): ZahtevaSi
         tujina: tujina && vCasu(tujina.cas) ? tujina : null,
       },
     } : {}),
+    // neveljavno polje = brez zmoznosti (telefon dobi nadomestek), zahteva ne pade
+    zmoznosti: Array.isArray(o.zmoznosti) ? o.zmoznosti.slice(0, 20).filter((x): x is string => typeof x === "string") : [],
   };
 }
 
@@ -499,6 +513,9 @@ export function izmenjajSinhron(zahteva: ZahtevaSinhron, dir?: string, odv: { zd
     let sprememba = false;
     // Telefon pozna drugo epoho (stanje na racunalniku je bilo ponastavljeno): vse novejse od 0, telefon si zapomni novo epoho.
     const revTelefona = zahteva.epoha !== undefined && zahteva.epoha !== st.epoha ? 0 : zahteva.rev;
+    // nacin »nikoli« ali »vprasaj« (napaka branja = »nikoli«): poznejsi priklic ne vprasa znova; »samodejno« = vedenje brez oznake podatek
+    const pravilo = (await nacinZasebnega(root).catch(() => "nikoli" as const)) !== "samodejno";
+    const zmozen = zahteva.zmoznosti?.includes(ZMOZNOST_PODATEK) === true;
     // Izbris na telefonu (17r2, N3): id gre na seznam izbrisanih (zadnji na konec), zapis s prepisom iz stanja, mapa klica spodaj.
     const izbrisani = new Set(st.izbrisani);
     const dodajIzbrisan = (id: string) => {
@@ -576,7 +593,10 @@ export function izmenjajSinhron(zahteva: ZahtevaSinhron, dir?: string, odv: { zd
       const lokalni = await readJsonFile<SporociloAsistenta[]>(root, "asistent.json");
       for (const s of Array.isArray(lokalni) ? lokalni : []) {
         try {
-          dodajPogovor(preveriPogovor({ vloga: s.vloga, besedilo: zaTelefon(s.besedilo), cas: s.cas }));
+          const podatek = Boolean(s.izVirov || s.izPriponke || jePodatek(s));
+          const p = preveriPogovor({ vloga: s.vloga, besedilo: zaTelefon(s.besedilo), cas: s.cas, podatek });
+          // oznaka velja tudi za sporocilo, ki je ze v stanju (zapisano pred oznako)
+          if (!dodajPogovor(p) && podatek) for (const x of st.pogovor) if (x.id === idPogovora(p)) x.p.podatek = true;
         } catch {
           // pokvarjen vnos na racunalniku se preskoci, sinhronizacija ne odpove
         }
@@ -584,7 +604,21 @@ export function izmenjajSinhron(zahteva: ZahtevaSinhron, dir?: string, odv: { zd
       const najstarejsi = st.pogovor.length >= MEJA_SPOROCIL ? Math.min(...st.pogovor.map((x) => Date.parse(x.p.cas))) : -Infinity;
       // Spomin pogovorov (22. 11. 2026: Lina dela tudi brez racunalnika): sporocila, ki so s telefona prisla NA NOVO, gredo tudi v spomin
       // racunalnika (spomin.sqlite); racunalniska sporocila je zapisal ze asistentPogovor, zato jih tu ne podvajamo.
-      for (const p of zahteva.pogovor) if (Date.parse(p.cas) >= najstarejsi && dodajPogovor(p)) noviIzTelefona.push(p);
+      // nadomestek, ki ga star telefon vrne, ni novo sporocilo, ce je izvirnik (podatek z istim vloga+cas) ze v stanju
+      const jeOdmev = (p: PogovorSinhron) => p.besedilo === NADOMESTEK_PODATKA && st.pogovor.some((x) => x.p.podatek && x.p.vloga === p.vloga && x.p.cas === p.cas);
+      let oznacenih = 0;
+      for (const p0 of zahteva.pogovor) {
+        if (jeOdmev(p0) || Date.parse(p0.cas) < najstarejsi) continue;
+        // star telefon Lininega odgovora na priponko ne oznaci: ob nacinu »nikoli«/»vprasaj« je vsako njegovo Linino sporocilo podatek
+        const p = pravilo && !zmozen && p0.vloga === "lina" && !p0.podatek ? { ...p0, podatek: true as const } : p0;
+        if (!dodajPogovor(p)) continue;
+        noviIzTelefona.push(p);
+        if (p !== p0) {
+          oznacenih += 1;
+          st.pogovor[st.pogovor.length - 1]!.izTelefona = true;
+        }
+      }
+      if (oznacenih && !st.pogovor.some((x) => x.p.besedilo === POJASNILO_STAREGA_TELEFONA)) dodajPogovor({ vloga: "lina", besedilo: POJASNILO_STAREGA_TELEFONA, cas: new Date(zdaj).toISOString() });
       st.pogovor.sort((a, b) => Date.parse(a.p.cas) - Date.parse(b.p.cas) || a.rev - b.rev);
       // Neobrezena zdruzena zgodovina za primer, da arhiv ne uspe (N9): rez brez arhiva bi trajno izbrisal sporocila.
       const predRezom = st.pogovor;
@@ -599,6 +633,18 @@ export function izmenjajSinhron(zahteva: ZahtevaSinhron, dir?: string, odv: { zd
         }
       }
 
+      // pred zapisom stanja: star telefon dobi nadomestek (oznaka ostane za poznejsi pravi zapis), posodobljen telefon pravi zapis enkrat
+      for (const x of st.pogovor) {
+        if (zmozen && x.nadomestek) {
+          st.rev += 1;
+          x.rev = st.rev;
+          delete x.nadomestek;
+          sprememba = true;
+        } else if (!zmozen && pravilo && x.p.podatek && !x.nadomestek && !x.izTelefona && x.rev > revTelefona) {
+          x.nadomestek = true;
+          sprememba = true;
+        }
+      }
       if (sprememba) await writeJson(root, DATOTEKA_SINHRON, st);
       // Racunalniski pogovor dobi sporocila s telefona (zadnjih MEJA_SPOROCIL, po casu). Preverimo tudi brez spremembe,
       // da neuspel prejsnji zapis asistent.json ob ponovnem poskusu popravimo (brez nove revizije).
@@ -615,7 +661,8 @@ export function izmenjajSinhron(zahteva: ZahtevaSinhron, dir?: string, odv: { zd
       }
       const vZeljen = (seznam: typeof st.pogovor): SporociloAsistenta[] => seznam.map((x) => {
         const k = `${x.p.vloga}\n${x.p.cas}\n${x.p.besedilo}`;
-        return { ...x.p, ...(cela.has(k) ? { besedilo: cela.get(k)! } : {}), ...zastavice.get(k) };
+        const { podatek, ...p } = x.p;
+        return { ...p, ...(cela.has(k) ? { besedilo: cela.get(k)! } : {}), ...(podatek ? { izVirov: true as const } : {}), ...zastavice.get(k) };
       });
       const zeljen = vZeljen(st.pogovor);
       if (sprememba || JSON.stringify(Array.isArray(lokalni) ? lokalni : []) !== JSON.stringify(zeljen)) {
@@ -640,7 +687,10 @@ export function izmenjajSinhron(zahteva: ZahtevaSinhron, dir?: string, odv: { zd
     for (const p of noviIzTelefona) {
       try {
         // naloga 32 (slepi pregled V1): naslovi novic so podatek tretjih - v spomin (priklic kot Linina beseda) gre samo zapis
-        const besedilo = p.vloga === "lina" && jeOdgovorNovic(p.besedilo) ? "Prebrala sem novice (naslovi so bili prikazani lastniku)." : p.besedilo;
+        // podatek (priponka, posta, vir) s telefona: v spomin samo zapis, vsebina ne (priklic bi jo prinesel v oblacni poziv)
+        // ob pravilu: oznaka podatek ali star telefon (oznake ne poslje) = brez vsebine; brez pravila kot prej
+        const besedilo = pravilo && (p.podatek || (!zmozen && p.vloga !== "lina")) ? "Zasebna vsebina (ni v spominu)." : p.vloga !== "lina" ? p.besedilo
+          : jeOdgovorNovic(p.besedilo) ? "Prebrala sem novice (naslovi so bili prikazani lastniku)." : jePodatek(p) || pravilo ? "Odgovor iz podatkov (vsebina ni v spominu)." : p.besedilo;
         await zapisiObrat({ seja: SEJA_ASISTENTA, vloga: p.vloga === "lina" ? "lina" : "uporabnik", besedilo, cas: p.cas }, { dir: root });
       } catch {
         // napaka spomina ne podre sinhronizacije
@@ -648,9 +698,12 @@ export function izmenjajSinhron(zahteva: ZahtevaSinhron, dir?: string, odv: { zd
     }
 
     type Vnos = { rev: number; k?: KlicSinhron; p?: PogovorSinhron; n?: NavodilaSinhron };
+    // oznaka podatek gre k telefonu samo ob pravilu; star telefon (brez zmoznosti) namesto vsebine dobi nadomestek
+    const zaTelefonPodatek = ({ podatek, ...p }: PogovorSinhron, izTelefona?: true): PogovorSinhron =>
+      !pravilo || !podatek ? p : zmozen ? { ...p, podatek } : izTelefona ? p : { ...p, besedilo: NADOMESTEK_PODATKA };
     const vnosi: Vnos[] = [
       ...st.klici.filter((x) => x.rev > revTelefona).map((x) => ({ rev: x.rev, k: x.k })),
-      ...st.pogovor.filter((x) => x.rev > revTelefona).map((x) => ({ rev: x.rev, p: x.p })),
+      ...st.pogovor.filter((x) => x.rev > revTelefona).map((x) => ({ rev: x.rev, p: zaTelefonPodatek(x.p, x.izTelefona) })),
       ...(st.navodila && st.navodila.rev > revTelefona ? [{ rev: st.navodila.rev, n: st.navodila.n }] : []),
     ].sort((a, b) => a.rev - b.rev);
     const vzeti: Vnos[] = [];

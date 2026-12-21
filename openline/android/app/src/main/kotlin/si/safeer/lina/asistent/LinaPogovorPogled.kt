@@ -1409,7 +1409,8 @@ class LinaPogovorPogled(
                 if (odgovor !is Odgovor.Napaka) runCatching {
                     val trajen = PogovorSkupni.dobi(a)
                     trajen.dodaj("lastnik", prikaz)
-                    trajen.dodaj("lina", besedilo)
+                    // odgovor na priponko ali nezaupano vsebino je podatek: na racunalniku in v spominu brez vsebine
+                    trajen.dodaj("lina", besedilo, podatek = binarne.isNotEmpty() || nezaupano)
                     SinhronizacijaZLino.zazeni(a, takoj = true)
                 }
                 caka = false

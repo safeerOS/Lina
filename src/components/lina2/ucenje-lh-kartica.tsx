@@ -4,11 +4,12 @@ import type { StanjeUcenjaLH } from "@/lib/lina/ucenje-lh-vrata.server.ts";
 import { t2 } from "./besedila.ts";
 
 /**
- * Stikalo v Nastavitvah: ucenje postopkov (modul ucenje-lh, AGPL; lastnik 25. 11. 2026: privzeto vklopljeno). Seznam ucnih enot
- * s koraki (vidno), izbris posamezne ali vseh. Brez modula v gradnji se kartica ne prikaze. Lastna koda Safeer.
+ * Stikalo v Nastavitvah: ucenje postopkov (samostojen dodatek lina-ucenje-lh; lastnik 25. 11. 2026: privzeto vklopljeno). Seznam ucnih enot
+ * s koraki (vidno), izbris posamezne ali vseh. Brez dodatka, ob okvari ali nevarni mapi kartica pove vzrok. Lastna koda Safeer.
  */
 export function UcenjeLHStikalo({ razred }: { razred: string }) {
   const [s, setS] = useState<StanjeUcenjaLH | null>(null);
+  const [okvara, setOkvara] = useState(false);
   const [potrdi, setPotrdi] = useState(false);
   const [sporocilo, setSporocilo] = useState("");
   useEffect(() => {
@@ -17,22 +18,28 @@ export function UcenjeLHStikalo({ razred }: { razred: string }) {
       .then((n) => {
         if (zivo) setS(n);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (zivo) setOkvara(true);
+      });
     return () => {
       zivo = false;
     };
   }, []);
-  async function izvedi(delo: () => Promise<StanjeUcenjaLH>, ok = "") {
+  async function izvedi(delo: () => Promise<StanjeUcenjaLH>, ok = "", izbrisVsega = false) {
     setSporocilo("");
     setPotrdi(false);
     try {
-      setS(await delo());
-      setSporocilo(ok);
+      const n = await delo();
+      setS(n);
+      setSporocilo(izbrisVsega && n.ostankov !== 0 ? t2("lhIzbrisNepopoln") : ok);
     } catch {
-      setSporocilo(t2("lhNapaka"));
+      setSporocilo(t2(izbrisVsega ? "lhIzbrisNepopoln" : "lhNapaka"));
     }
   }
-  if (s === null || !s.naVoljo) return null;
+  if (s === null) return okvara ? <p className="mt-4 text-xs text-[var(--color-moss)]" role="status">{t2("lhOkvara")}</p> : null;
+  if (s.vzrok === "nevarna-mapa") return <p className="mt-4 text-xs text-[var(--color-moss)]">{t2("lhNevarno")}</p>;
+  if (s.vzrok === "ni-podprto") return <p className="mt-4 text-xs text-[var(--color-moss)]">{t2("lhNiPodprto")}</p>;
+  if (!s.naVoljo) return <p className="mt-4 text-xs text-[var(--color-moss)]">{t2("lhNiDodatka")}</p>;
   return (
     <div className="mt-4">
       <label className={razred}>
@@ -40,8 +47,10 @@ export function UcenjeLHStikalo({ razred }: { razred: string }) {
         {t2("lhNaslov")}
       </label>
       <p className="mt-1 text-xs text-[var(--color-moss)]">{t2("lhOpis")}</p>
+      {s.neberljivo ? <p className="mt-1 text-xs">{t2("lhNeberljivo")}</p> : null}
       {s.enote.length === 0 ? <p className="mt-1 text-xs">{t2("lhPrazno")}</p> : null}
       {s.izkusenj > 0 ? <p className="mt-1 text-xs">{t2("lhIzkusenj")}: {s.izkusenj}</p> : null}
+      {s.ostankov ? <p className="mt-1 text-xs">{t2("lhOstankov")}: {s.ostankov}</p> : null}
       <ul className="mt-1 grid gap-1 text-xs">
         {s.enote.map((e) => (
           <li key={e.id} className="flex items-start gap-2">
@@ -66,11 +75,11 @@ export function UcenjeLHStikalo({ razred }: { razred: string }) {
           </li>
         ))}
       </ul>
-      {s.enote.length > 0 || s.izkusenj > 0 ? (
+      {s.enote.length > 0 || s.izkusenj > 0 || s.ostankov ? (
         potrdi ? (
           <p className="mt-2 flex flex-wrap items-center gap-2 text-xs">
             {t2("lhPotrdi")}
-            <button type="button" className="rounded-full px-3 py-1 text-[var(--color-signal)] hover:bg-[var(--color-surface)]" onClick={() => void izvedi(() => izbrisiVseLHFn(), t2("lhIzbrisano"))}>
+            <button type="button" className="rounded-full px-3 py-1 text-[var(--color-signal)] hover:bg-[var(--color-surface)]" onClick={() => void izvedi(() => izbrisiVseLHFn(), t2("lhIzbrisano"), true)}>
               {t2("spominDa")}
             </button>
             <button type="button" className="rounded-full px-3 py-1 hover:bg-[var(--color-surface)]" onClick={() => setPotrdi(false)}>

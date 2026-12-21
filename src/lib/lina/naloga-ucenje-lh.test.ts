@@ -1,8 +1,8 @@
 /**
- * Merilo naloge 16 (lastnik 25. 11. 2026): iz lastnikovega navodila Lina sestavi ucno enoto (modul ucenje-lh, AGPL, prirejeno po
- * LearnHarness), jo shrani (vidno, izbrisljivo, 0600), uporabi v naslednjem pogovoru, izmeri mejo znanja in preveri razumevanje po
- * koraku. Nadomestni model: lasten streznik 127.0.0.1 in zamenjan fetch (brez pravega omrezja). Primer je izmisljen.
- * Lina brez modula (zastavica gradnje) deluje: isti pogovor z nadomestkom ucenje-lh-prazno.server.ts.
+ * Merilo naloge 16 (lastnik 25. 11. 2026): iz lastnikovega navodila Lina sestavi ucno enoto (pravi dodatek lina-ucenje-lh, AGPL,
+ * prirejeno po LearnHarness, kot locen proces), jo shrani (vidno, izbrisljivo, 0600), uporabi v naslednjem pogovoru, izmeri mejo
+ * znanja in preveri razumevanje po koraku. Nadomestni model: lasten streznik 127.0.0.1 in zamenjan fetch (brez pravega omrezja). Primer je izmisljen.
+ * Lina brez dodatka deluje: isti pogovor brez ucenja.
  */
 import assert from "node:assert/strict";
 import { assertNacin } from "./preizkus-nacin.ts";
@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import { asistentPogovor } from "./asistent-pogovor.server.ts";
 import { setupOwner } from "./auth.server.ts";
 import { shraniLastniStreznik } from "./keys.server.ts";
+import { BREZ_DODATKA_LH, uporabiPraviDodatekLH } from "./preizkus-dodatek-lh.ts";
 import {
   UCENJE_LH_DATOTEKA,
   izbrisiEnotoLH,
@@ -110,7 +111,11 @@ async function recem(besedilo: string, token: string, dir: string): Promise<stri
 }
 
 describe("ucenje-lh: merilo (kontrola tiska na majice, 5 korakov)", () => {
-  it("sestavi, shrani (0600, vidno), uporabi v naslednjem pogovoru, izmeri mejo, preveri po koraku in izbrise", async () => {
+  beforeEach(() => {
+    if (!BREZ_DODATKA_LH) uporabiPraviDodatekLH();
+  });
+
+  it("sestavi, shrani (0600, vidno), uporabi v naslednjem pogovoru, izmeri mejo, preveri po koraku in izbrise", { skip: BREZ_DODATKA_LH }, async () => {
     const { dir, token } = await pripravi();
 
     // 1. sestava in shranitev
@@ -178,7 +183,7 @@ describe("ucenje-lh: merilo (kontrola tiska na majice, 5 korakov)", () => {
     assert.ok(klici.every((k) => !k.system.includes("Postopek ima te korake")));
   });
 
-  it("izklop v Nastavitvah: navodilo ne ustvari enote; izbris vseh; samo lastnik", async () => {
+  it("izklop v Nastavitvah: navodilo ne ustvari enote; izbris vseh; samo lastnik", { skip: BREZ_DODATKA_LH }, async () => {
     const { dir, token } = await pripravi();
     await assert.rejects(() => nastaviUcenjeLH(false, null, dir));
     assert.equal((await nastaviUcenjeLH(false, token, dir)).vklopljen, false);
@@ -190,7 +195,7 @@ describe("ucenje-lh: merilo (kontrola tiska na majice, 5 korakov)", () => {
     assert.equal((await izbrisiVseLH(token, dir)).enote.length, 0);
   });
 
-  it("aktivna ura se konca z »konec«: naslednje sporocilo gre spet v obicajen pogovor", async () => {
+  it("aktivna ura se konca z »konec«: naslednje sporocilo gre spet v obicajen pogovor", { skip: BREZ_DODATKA_LH }, async () => {
     const { dir, token } = await pripravi();
     await recem(NAVODILO, token, dir);
     await recem("Preveri me iz kontrole tiska na majice.", token, dir);
@@ -201,7 +206,7 @@ describe("ucenje-lh: merilo (kontrola tiska na majice, 5 korakov)", () => {
     assert.ok(klici.every((k) => !k.system.includes("OCENA ODGOVORA")));
   });
 
-  it("ura ne pogoltne opomnika (koledar), nove ure ali nove enote; ostane na istem koraku", async () => {
+  it("ura ne pogoltne opomnika (koledar), nove ure ali nove enote; ostane na istem koraku", { skip: BREZ_DODATKA_LH }, async () => {
     const { dir, token } = await pripravi();
     await recem(NAVODILO, token, dir);
     const z = await recem("Preveri me iz kontrole tiska na majice.", token, dir);
@@ -225,22 +230,24 @@ describe("ucenje-lh: merilo (kontrola tiska na majice, 5 korakov)", () => {
     assert.match(tretja, /korak 2\/3/, tretja);
   });
 
-  it("predolgo navodilo: Lina opozori, da je sporocilo odrezano (koraki se ne izgubijo tiho)", async () => {
+  it("predolgo navodilo: Lina opozori, da je sporocilo odrezano (koraki se ne izgubijo tiho)", { skip: BREZ_DODATKA_LH }, async () => {
     const { dir, token } = await pripravi();
     const dolgo = `${NAVODILO}\n${Array.from({ length: 40 }, (_, i) => `${i + 6}. Dodaten korak kontrole stevilka ${i + 6} z dolgim opisom ${"x".repeat(40)}.`).join("\n")}`;
     assert.ok(dolgo.length > 2000);
     const o = await recem(dolgo, token, dir);
     assert.match(o, /odrezano/);
   });
+});
 
-  it("Lina brez modula (zastavica gradnje -> nadomestek) deluje; nastavitve povedo, da modula ni", async () => {
-    for (const nalagalnik of [() => import("./ucenje-lh-prazno.server.ts"), () => Promise.reject(new Error("ERR_MODULE_NOT_FOUND"))]) {
+describe("ucenje-lh: brez dodatka", () => {
+  it("Lina brez dodatka deluje; nastavitve povedo, da ga ni", async () => {
+    for (const nalagalnik of [async () => ({ ucenjeLH: null }), () => Promise.reject(new Error("ERR_MODULE_NOT_FOUND"))]) {
       const { dir, token } = await pripravi();
       nastaviNalagalnikZaPreizkus(nalagalnik);
       const o = await recem(NAVODILO, token, dir);
       assert.equal(o, "V redu.", "obicajen odgovor modela");
       const s = await stanjeUcenjaLH(token, dir);
-      // naloga 8: stanje steje tudi izkusnje orkestratorja (vidne in izbrisljive v Nastavitvah); brez modula 0
+      // naloga 8: stanje steje tudi izkusnje orkestratorja (vidne in izbrisljive v Nastavitvah); brez dodatka 0
       assert.deepEqual(s, { naVoljo: false, vklopljen: false, enote: [], izkusenj: 0 });
     }
   });

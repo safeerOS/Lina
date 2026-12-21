@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, realpath, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, it } from "node:test";
+import { afterEach, beforeEach, describe, it } from "node:test";
 import { podpisSeznama } from "./claude-naloge.server.ts";
 import { koledarBeri } from "./koledar.server.ts";
 import { zahtevaPotrditev, type OrodjeOrkestratorja } from "./orkestrator.ts";
@@ -21,6 +21,7 @@ import type { SpletOdv, SpletZahteva } from "./splet.ts";
 import { zaznajVbrizg } from "./vbrizg.ts";
 import { odgovoriNaVprasanje, stanjeVprasanjZaRoot, telefonVprasanja } from "./vprasanja-agentov.server.ts";
 import * as vrataLH from "./ucenje-lh-vrata.server.ts";
+import { BREZ_DODATKA_LH, uporabiPraviDodatekLH } from "./preizkus-dodatek-lh.ts";
 
 // naloga 20: ustvari_sliko (generator slik, brez potrditve, meja na nalogo) - preizkusi v naloga-20-slike.test.ts
 // Pravilo za vse sezname spodaj: vsaka naloga ima SVOJO vrstico z vejico na koncu; nova naloga doda novo vrstico na koncu skupine.
@@ -508,7 +509,12 @@ describe("naloga 19: OpenRouter vedno deny (B9) za klice z izidi orodij", () => 
 });
 
 describe("naloga 19: LearnHarness - izkusnja vsakega orodja", () => {
-  it("izkusnja ima za vsako orodje uspehe, napake in cas; zapis gre v ucenje-lh in se izbrise z obstojecim izbrisom", async () => {
+  beforeEach(() => {
+    if (!BREZ_DODATKA_LH) uporabiPraviDodatekLH();
+  });
+  afterEach(() => vrataLH.nastaviNalagalnikZaPreizkus(null));
+
+  it("izkusnja ima za vsako orodje uspehe, napake in cas; zapis gre v ucenje-lh in se izbrise z obstojecim izbrisom", { skip: BREZ_DODATKA_LH }, async () => {
     const { root, proj } = await okolje();
     let t = 0;
     const zdaj = () => (t += 100);
@@ -540,7 +546,7 @@ describe("naloga 19: LearnHarness - izkusnja vsakega orodja", () => {
     assert.equal((await vrataLH.ucenjeLHZaNalogo(root, "raziskava", "x"))?.length ?? 0, 0);
   });
 
-  it("izbira orodja uposteva pretekle izide: naslednja naloga istega tipa dobi izkusnjo orodij in model izbere drugo orodje", async () => {
+  it("izbira orodja uposteva pretekle izide: naslednja naloga istega tipa dobi izkusnjo orodij in model izbere drugo orodje", { skip: BREZ_DODATKA_LH }, async () => {
     const { root } = await okolje();
     const splet = lazniSplet(() => "<p>Napoved: soncno.</p>");
     const lh = ucenjeLHOrkestratorja(vrataLH, root);
