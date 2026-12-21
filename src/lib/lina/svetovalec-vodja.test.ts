@@ -110,6 +110,9 @@ async function pripraviSkripto(odgovor: string) {
 
 test("S7 (0.2.50): vodja ne pošlje prebranih podatkov naloge, ko velja »zasebno samo lokalno«; sam cilj sme", { skip: process.platform !== "linux" }, async () => {
   const { dir, bin } = await pripraviSkripto("x");
+  // svetovalec je samo lažni claude iz bin (v CI ni nobenega nameščenega)
+  const pot = process.env.PATH;
+  process.env.PATH = bin;
   try {
     await writeFile(path.join(dir, "izbira-mozganov.json"), JSON.stringify({ samodejno: true, zasebnoLokalno: true, prvi: {} }));
     let klicev = 0;
@@ -122,6 +125,7 @@ test("S7 (0.2.50): vodja ne pošlje prebranih podatkov naloge, ko velja »zasebn
     assert.ok((await vodja.zOrodji([{ vloga: "uporabnik", besedilo: "uredi" }, { vloga: "orodje", id: "2", ime: "porocaj_vmesno", rezultat: "ok" }], orodja, {})).ok);
     assert.equal(klicev, 1);
   } finally {
+    process.env.PATH = pot;
     await rm(dir, { recursive: true, force: true });
     await rm(bin, { recursive: true, force: true });
   }
