@@ -26,6 +26,7 @@ import { TwilioRacun } from "@/components/twilio-racun.tsx";
 import { SipNastavitve } from "@/components/sip-nastavitve.tsx";
 import { SlackKartica } from "@/components/lina2/racunalnik.tsx";
 import { DomovIzbiraNastavitve } from "@/components/lina2/domov.tsx";
+import { BESEDA_CAKANJA } from "@/components/lina2/posodobitev-po-zagonu.ts";
 import { menijStrani } from "@/components/lina2/okvir-meni.ts";
 import { NujnoOznaka } from "@/components/nujno-oznaka.tsx";
 import { NujniKlici } from "@/components/nujni-klici.tsx";
@@ -36,7 +37,7 @@ import { ModelAsistentke } from "@/components/model-asistentke.tsx";
 import { KljuciNaprav } from "@/components/kljuci-naprav.tsx";
 import { tM } from "@/lib/lina/besedila-mozgani.ts";
 import { SonioxNastavitve } from "@/components/soniox-nastavitve.tsx";
-import { nastaviSamodejnoPosodobitevFn, obvestiloPosodobitveFn, posodobiLinoFn, posodobiPaketFn, stanjeDodatkovFn, stanjeDrugihPaketovFn, stanjePosodobitveFn } from "@/lib/lina/functions.ts";
+import { nastaviSamodejnoPosodobitevFn, obvestiloPosodobitveFn, posodobiKljubCakanjuFn, posodobiLinoFn, posodobiPaketFn, stanjeDodatkovFn, stanjeDrugihPaketovFn, stanjePosodobitveFn } from "@/lib/lina/functions.ts";
 import { StraniNastavitve } from "@/components/strani-nastavitve.tsx";
 import { DovoljenjaNastavitve } from "@/components/dovoljenja-nastavitve.tsx";
 import { NarocilaNastavitve } from "@/components/narocila-nastavitve.tsx";
@@ -3185,13 +3186,16 @@ function PosodobitevPanel({ onError }: { onError: (sporocilo: string) => void })
   const [stanje, setStanje] = useState<StanjePosodobitve | null>(null);
   const [delam, setDelam] = useState(false);
   const [sporocilo, setSporocilo] = useState("");
+  const tecePosodobitev = stanje?.naVoljo === true && stanje.tece;
+  // U1: med posodobitvijo se razlog cakanja osvezuje sam
+  useEffect(() => (tecePosodobitev ? intervalVidno(() => void osvezi(), 5000) : undefined), [tecePosodobitev]);
   const osvezi = () => stanjePosodobitveFn().then(setStanje).catch(() => {});
   useEffect(() => {
     void osvezi();
   }, []);
   const napisIzida = (i: IzidPosodobitve): string => {
     const opis =
-      i.koda === "namesceno" ? t("posIzidNamesceno") : i.koda === "preklicano" ? t("posIzidPreklicano") : i.koda === "napaka" ? t("posIzidNapaka") : t("posIzidZavrnjeno");
+      i.koda === "namesceno" ? t("posIzidNamesceno") : i.koda === "preklicano" ? t("posIzidPreklicano") : i.koda === "napaka" ? t("posIzidNapaka") : i.koda === "odlozeno" ? t("posIzidOdlozeno") : t("posIzidZavrnjeno");
     const cas = new Date(i.cas);
     return `${t("posZadnjiIzid")}: ${i.razlicica}, ${opis}${Number.isNaN(cas.getTime()) ? "" : ` (${casKlica(i.cas)})`}`;
   };
@@ -3255,7 +3259,12 @@ function PosodobitevPanel({ onError }: { onError: (sporocilo: string) => void })
       <button type="button" className="lina-gumb-majhen mt-3" disabled={delam || !naVoljo?.novejsa || naVoljo.tece} onClick={posodobi}>
         {t("posGumb")}
       </button>
-      <p className="mt-2 text-sm" role="status" aria-live="polite">{sporocilo}</p>
+      <p className="mt-2 max-w-prose text-sm" role="status" aria-live="polite">{naVoljo?.caka ? t(BESEDA_CAKANJA[naVoljo.caka]) : sporocilo}</p>
+      {naVoljo?.caka ? (
+        <button type="button" className="lina-gumb-majhen mt-2" onClick={() => void posodobiKljubCakanjuFn().then(osvezi).catch(() => onError(t("posNapaka")))}>
+          {t("posKljubCakanju")}
+        </button>
+      ) : null}
       {stanje?.zadnjiIzid ? <p className="mt-1 text-xs text-[var(--color-moss)]">{napisIzida(stanje.zadnjiIzid)}</p> : null}
       <DrugiPaketi onError={onError} napisNapake={napisNapake} napisIzida={napisIzida} />
     </Razdelek>

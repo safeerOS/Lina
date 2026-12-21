@@ -21,6 +21,7 @@ import { constants, accessSync, readdirSync } from "node:fs";
 import { chmod, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { prenosiGradenj } from "./aktivni-klic.ts";
 import { ownerExists, requireOwner } from "./auth.server.ts";
 import {
   AKTIVNA,
@@ -919,7 +920,7 @@ function novaObvestila(s: Stanje): string[] {
 }
 
 /** Prenosi, ki tecejo v tem procesu (koren + id): drug krog (casovnik, gumb Osvezi) istega prenosa ne zacne znova. */
-const prenosi = new Set<string>();
+const prenosi = prenosiGradenj; // U1: bere ga tudi posodobitev, ki tega modula ne sme uvoziti
 
 /** En krog spremljanja vseh aktivnih tekov; Lina pove izid vsakega koncanega enkrat. Vrne stevilo se aktivnih. */
 export async function spremljajGradnje(dir: string | undefined, odvisnosti: Odvisnosti = {}): Promise<number> {

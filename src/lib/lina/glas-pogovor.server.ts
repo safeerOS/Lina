@@ -1,3 +1,4 @@
+import { oznaciGlasovniPogovor } from "./aktivni-klic.ts";
 import { requireOwner } from "./auth.server.ts";
 import { cistoBesedilo, MEJA_SINTEZE } from "./glas.ts";
 import { sintetizirajVertex } from "./glas.server.ts";
@@ -63,6 +64,7 @@ export type IzidPrepisa = { ok: true; besedilo: string; pot?: string; razlog?: s
 export async function prepisiZvok(zvokB64: string, mime: string, token: string | null, dir?: string, rsdo: OdvisnostiRsdo = {}, whisper: OdvisnostiWhisper = {}): Promise<IzidPrepisa> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
+  oznaciGlasovniPogovor(root); // tudi narek brez okna pogovora: posodobitev ga ne prekine
   if (!DOVOLJEN_ZVOK.test(mime)) return { ok: false, sporocilo: "Oblika zvoka ni podprta." };
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(zvokB64) || zvokB64.length < 200) return { ok: false, sporocilo: "Posnetek je prekratek. Poskusite znova." };
   if (zvokB64.length > NAJVEC_ZVOKA_B64) return { ok: false, sporocilo: "Posnetek je predolg. Govorite do eno minuto." };

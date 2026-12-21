@@ -26,6 +26,8 @@ export type SpominVmesnika = {
   drsniki: Record<string, number>;
   /** Zadnji filter ali iskanje po kljucu (npr. »klici.filter«). */
   filtri: Record<string, string>;
+  /** U1: samo v prvem branju po posodobitvi Line (nikoli na disku): odpri pogovor, ki ga je posodobitev zaprla. */
+  poPosodobitvi?: true;
 };
 
 export function prazenSpomin(zapomni = true): SpominVmesnika {
@@ -79,8 +81,10 @@ export function razberiSpomin(zapis: unknown): SpominVmesnika {
   const z = zapis as Record<string, unknown>;
   // Vklopljeno samo, ce polja ni ali je true; vsaka druga vrednost (»false«, 0, null) je izklop (pregled 2, N5).
   const zapomni = z.zapomni === undefined || z.zapomni === true;
-  if (z.v !== RAZLICICA_SPOMINA || !zapomni) return prazenSpomin(zapomni);
+  const po = z.poPosodobitvi === true ? ({ poPosodobitvi: true } as const) : {};
+  if (z.v !== RAZLICICA_SPOMINA || !zapomni) return { ...prazenSpomin(zapomni), ...(z.poPosodobitvi === true ? { stran: ime(z.stran), ...po } : {}) };
   return {
+    ...po,
     v: RAZLICICA_SPOMINA,
     zapomni,
     stran: ime(z.stran),

@@ -380,6 +380,8 @@ describe("claude-naloge: locitev", () => {
       "lib/lina/orkestrator-orodja.server.ts",
       "lib/lina/orkestrator.server.ts",
       "lib/lina/orkestrator.ts",
+      // 21. 12. 2026 (U1): posodobitev samo bere, ali agent ali vodja dela (ime datoteke stanja, koncne faze); pot klica je ne uvaza
+      "lib/lina/posodobitev.server.ts",
       // 30. 11. 2026 (NALOGA-100a): samostojna programerska naloga - isti peskovnik kot preizkusi (ovojPeskovnikaZaMapo), meje map
       // lastnika; uvaza ga samo pogovor asistentke, pot klica ne
       "lib/lina/programerska-naloga.server.ts",

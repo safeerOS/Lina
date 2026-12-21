@@ -15,6 +15,14 @@ export function jeProsnjaZaKonec(sporocilo: unknown): boolean {
   return typeof sporocilo === "object" && sporocilo !== null && (sporocilo as { lina?: unknown }).lina === "koncaj";
 }
 
+/**
+ * U1: streznik se konca sam (posodobitev, v istem koraku kot zadnja preverba, da nic ne tece). Ista pot kot prosnja lupine; cist izhod
+ * streznika zapre tudi lupino. Brez lupine (razvojni zagon) ne naredi nicesar in vrne false.
+ */
+export function koncajStreznik(p: Pick<ProcesZIpc, "emit" | "channel"> = process as unknown as ProcesZIpc): boolean {
+  return p.channel ? p.emit("SIGTERM", "SIGTERM") : false;
+}
+
 /** Prijavi konec na prosnjo lupine. Brez kanala IPC (razvojni zagon, CI) ne naredi nicesar in vrne false. */
 export function prijaviKonecLupine(p: ProcesZIpc = process as unknown as ProcesZIpc): boolean {
   if (!p.channel) return false;

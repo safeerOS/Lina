@@ -1004,7 +1004,10 @@ async function brezZasebnegaVOblak(root: string, kaj: string, besedilo: string, 
 const SPOROCILO_ZASEBNO_BREZ_LOKALNEGA = "V pogovoru so zasebni podatki, lokalnega modela pa ni. Podatkov ne pošiljam v oblak. Dodaj »Lasten strežnik« ali izklopi pravilo »zasebno samo lokalno« v Nastavitvah.";
 
 /** B6: sporočila istega korena se obdelajo po vrsti (telefon + računalnik hkrati ne zaženeta dveh nalog in ne potrdita istega predloga dvakrat). */
-const vrstaPogovora = new Map<string, Promise<unknown>>();
+// globalThis: enota stanja tudi, ce bi se modul nalozil dvakrat (kot aktivni-klic.ts, N-7)
+const vrstaPogovora: Map<string, Promise<unknown>> = ((globalThis as { [k: symbol]: Map<string, Promise<unknown>> | undefined })[Symbol.for("lina.pogovor.vrsta")] ??= new Map());
+/** U1: ali Lina zdaj pripravlja odgovor (posodobitev ga ne prekine). */
+export const odgovorVTeku = (root: string): boolean => vrstaPogovora.has(root);
 /**
  * F2: lastnik ustavi odgovor. Klic modela dobi signal in se PREKINE (ne le cakanje v brskalniku): placan klic ne tece naprej, ne
  * sprozi nadomestnih modelov, v pogovor pride kratko obvestilo (delnega besedila ni: klic modela ni pretocen).

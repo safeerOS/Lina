@@ -62,17 +62,18 @@ describe("posodobitev: Lina, odprta med namestitvijo", () => {
   });
 
   it("po dpkg in pred ponovnim zagonom skripta zapre Lino, ki se je odprla med namestitvijo", () => {
-    const dpkg = SKRIPTA.lastIndexOf('/usr/bin/pkexec /usr/bin/dpkg -i "$DEB" >> "$DNEVNIK" 2>&1\n');
+    const dpkg = SKRIPTA.lastIndexOf('\nwait "$PID_ROOT"\n'); // konec namestitve: korenski del (dpkg) je koncal
     const zagon = SKRIPTA.indexOf("setsid /opt/Lina/lina-lupina");
     const zapri = SKRIPTA.indexOf("zapri_zagnane", dpkg);
     assert.ok(dpkg > 0 && zapri > dpkg && zapri < zagon, `${dpkg} ${zapri} ${zagon}`);
   });
 
   it("tudi pred dpkg zapre Lino po isti poti (ena koda, ne dve kopiji)", () => {
-    const dpkg = SKRIPTA.lastIndexOf('/usr/bin/pkexec /usr/bin/dpkg -i "$DEB" >> "$DNEVNIK" 2>&1\n');
+    const dpkg = SKRIPTA.lastIndexOf('\nwait "$PID_ROOT"\n'); // konec namestitve: korenski del (dpkg) je koncal
     const koncaj = SKRIPTA.indexOf("/opt/Lina/lina-lupina --koncaj");
     const pred = SKRIPTA.indexOf("zapri_zagnane", koncaj);
     assert.ok(koncaj > 0 && pred > koncaj && pred < dpkg, `${koncaj} ${pred} ${dpkg}`);
+    assert.ok(pred < SKRIPTA.indexOf("echo namesti 2>/dev/null >&8\n"), "zaprta, preden root dobi dovoljenje za dpkg");
     assert.equal((SKRIPTA.match(/kill -TERM/g) ?? []).length, 1);
   });
 
@@ -121,6 +122,7 @@ describe("posodobitev: okno za geslo se ne odpre", () => {
   it("obe poti s pkexec (Lina in Safeer OS) uporabita isto funkcijo", () => {
     assert.equal((SKRIPTA.match(/geslo ni bilo vpisano/g) ?? []).length, 1);
     assert.equal((SKRIPTA.match(/^\s*sporoci_preklic; exit 1$/gm) ?? []).length, 2);
-    assert.equal((SKRIPTA.match(/ZAC=\$\(wc -l < "\$DNEVNIK" 2>\/dev\/null\)\n\s*\/usr\/bin\/pkexec/g) ?? []).length, 2);
+    // U1: pri Lini je med ZAC in pkexec samo zagon korenskega dela (coproc)
+    assert.equal((SKRIPTA.match(/ZAC=\$\(wc -l < "\$DNEVNIK" 2>\/dev\/null\)\n(\s*#.*\n)?\s*(coproc KORENSKI \{ read -r _; exec )?\/usr\/bin\/pkexec/g) ?? []).length, 2);
   });
 });

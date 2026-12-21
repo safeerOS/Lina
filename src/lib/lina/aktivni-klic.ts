@@ -13,3 +13,15 @@ export const aktivniKlici: Map<string, NonNullable<AktivniKlic>> = ((globalThis 
 export function klicTece(root: string): boolean {
   return aktivniKlici.has(root);
 }
+
+/** U1: glasovni pogovor v oknu Line (zunaj linije klicev). Vmesnik utripa, dokler mikrofon ali govor dela; brez utripa po tem casu ne steje. */
+const IZTEK_GLASU_MS = 45_000;
+const glasovni: Map<string, number> = ((globalThis as { [k: symbol]: Map<string, number> | undefined })[Symbol.for("lina.glasovniPogovori")] ??= new Map());
+export function oznaciGlasovniPogovor(root: string): void {
+  glasovni.set(root, Date.now());
+}
+export const glasovniPogovorTece = (root: string): boolean => Date.now() - (glasovni.get(root) ?? 0) < IZTEK_GLASU_MS;
+
+/** U1: prenosi gradenj z GitHuba, ki tecejo (kljuc »koren NUL id«; pise gradnje-github.server.ts, bere posodobitev). */
+export const prenosiGradenj: Set<string> = ((globalThis as { [k: symbol]: Set<string> | undefined })[Symbol.for("lina.gradnje.prenosi")] ??= new Set());
+export const prenosGradnjeTece = (root: string): boolean => [...prenosiGradenj].some((k) => k.startsWith(`${root}\u0000`));
