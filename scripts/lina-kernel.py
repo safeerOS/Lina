@@ -16,6 +16,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import signal
 import stat
@@ -100,7 +101,34 @@ GIT_DOLGE_BRALNE = {"--oneline", "--stat", "--shortstat", "--numstat", "--name-o
 GIT_DOLGE_BRALNE_PREDPONE = ("--max-count=", "--format=", "--pretty=", "--since=", "--until=", "--author=", "--grep=", "--date=", "--untracked-files=",
                              "--short=", "--porcelain=", "--unified=", "--diff-filter=", "--abbrev=")
 # nikoli, tudi s potrditvijo (unicenje diska)
-PREPOVEDANI_PROGRAMI = {"mkfs", "shred", "wipefs", "dd", "fdisk", "sfdisk", "parted"}
+PREPOVEDANI_PROGRAMI = {"mkfs", "shred", "wipefs", "dd", "fdisk", "sfdisk", "parted", "mke2fs", "mkswap", "mkdosfs", "mkntfs", "cfdisk", "gdisk", "sgdisk", "cgdisk",
+                        "blkdiscard", "dcfldd", "dc3dd", "ddrescue", "nwipe", "scrub", "sg_format", "lvremove", "lvreduce", "vgremove", "pvremove", "pvcreate"}
+# programi, ki disk unicijo samo z dolocenim podukazom ali zastavico (predpona)
+UNICENJE_S_PODUKAZOM = {"nvme": ("format", "sanitize", "write-zeroes", "dsm"), "cryptsetup": ("luksFormat", "erase", "luksErase", "luksKillSlot"),
+                        "hdparm": ("--security-erase", "--trim-sector", "--write-sector"), "lvm": ("lvremove", "lvreduce", "vgremove", "pvremove", "pvcreate"),
+                        "mdadm": ("--zero-superblock", "--create", "-C"), "zpool": ("destroy", "create", "labelclear"), "zfs": ("destroy",)}
+NAPRAVA_DISK = re.compile(r"/dev/(?:sd|hd|vd|xvd|nvme|mmcblk|md\d|dm-|mapper/|disk/|mtd|nbd|zd)")
+OVOJI = {"sudo", "doas", "pkexec", "env", "nohup", "time", "exec", "command", "builtin", "nice", "ionice", "chrt", "taskset", "setsid", "timeout", "stdbuf", "busybox",
+         "toybox", "xargs", "watch", "systemd-run", "systemd-inhibit", "unshare", "dbus-run-session", "xvfb-run", "coproc", "chroot", "flock", "nsenter", "parallel",
+         "runuser", "setpriv", "fakeroot", "strace", "ltrace", "unbuffer", "eatmydata", "firejail"}
+OVOJI_S_CILJEM = {"chroot", "flock", "ssh"}  # prvi argument ni program (mapa, zaklep, racunalnik)
+LUPINE = {"sh", "bash", "dash", "zsh", "ksh", "ash", "fish", "rbash", "csh", "tcsh"}
+BESEDE_LUPINE = {"{", "}", "!", "if", "then", "elif", "else", "while", "until", "do", "done", "fi"}
+TOLMACI = re.compile(r"(?:python|perl|ruby|node|php|lua)[\d.]*$")
+BRISANJE_V_KODI = re.compile(r"rmtree|rm_rf|rm_r\b|remove_tree|rmSync|rmdirSync|fs\.rm\b|\brm\s+-\w*[rR]|[\"']rm[\"']\s*,\s*[\"']-\w*[rR]")
+UNICENJE_V_KODI = re.compile(r"\b(?:mkfs|wipefs|blkdiscard|sgdisk|shred)\b|\bdd\s+\S*(?:if|of)=")
+SISTEMSKE_NADMAPE = {Path("/"), Path("/usr"), Path("/var")}
+# cela drevesa, ki jih upravlja sistem (razen /usr/local)
+SISTEMSKA_DREVESA = tuple(Path(p) for p in ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/boot", "/proc", "/sys", "/dev", "/etc", "/snap", "/var/lib/dpkg", "/var/lib/apt"))
+# vlozeno besedilo (heredoc) je podatek samo v teh oblikah vrstice (cat, tee, sporocilo git commit in gh); vse drugo se presodi kot ukaz
+_PREPROSTO = r"""(?:[^'"`#$;|&()<\\{}\n]|"[^"`$\\\n]*"|'[^'\n]*')*"""
+_STAVKI = rf"(?:{_PREPROSTO}(?:&&|;))*"
+_GIT_GH = r"(?:git(?: -C [\w./-]+)? commit|gh (?:pr|issue|release))"
+_KONEC = r"""<<(?P<crta>-?)[ \t]*(?P<nav>['"]?)(?P<ime>[A-Za-z_]\w*)(?P=nav)"""
+PREPROSTA_VRSTICA = re.compile(_STAVKI + _PREPROSTO)
+HEREDOC_VRSTICA = re.compile(rf"(?P<prej>{_STAVKI}[ \t]*(?:cat|tee|{_GIT_GH})(?![\w./-]){_PREPROSTO}){_KONEC}(?P<potem>(?:[ \t]{_PREPROSTO})?)")
+HEREDOC_SPOROCILO = re.compile(rf"""(?P<prej>{_STAVKI}[ \t]*{_GIT_GH}[ \t]{_PREPROSTO}(?:-m|-b|-n|--message|--body|--notes|--title)[ =])"\$\([ \t]*cat[ \t]*{_KONEC}[ \t]*""")
+KONEC_SPOROCILA = re.compile(rf"""[ \t]*\)"(?P<potem>{_STAVKI}{_PREPROSTO})""")
 # naloga 68 (POROCILO-64, tocka 5): vbrizg vnosa in dejanja dostopnosti samo prek orodij za upravljanje zaslona (dovoljeno okno,
 # »Dovoli enkrat«), nikoli prek Kernela - tudi kot argument ovoja (env, sh -c, python3 -c). Hevristika po besedilu argumentov:
 # vsak argument se normalizira (brez \, narekovajev in $IFS) in razreze na besede; ime, sestavljeno sele med izvajanjem
@@ -263,6 +291,264 @@ def varne_zastavice_diskov(program: str, argumenti: list[str]) -> bool:
     return True
 
 
+def _brez_vlozenega_besedila(besedilo: str) -> str:
+    """Izpusti telo heredoca, ki je zanesljivo samo podatek (sporocilo commita, vsebina datoteke). Ob vsakem dvomu ostane vse."""
+    if "<<" not in besedilo:
+        return besedilo
+    vrstice, ven, i = besedilo.split("\n"), [], 0
+    while i < len(vrstice):
+        v = vrstice[i]
+        sporocilo = HEREDOC_SPOROCILO.fullmatch(v)
+        m = sporocilo or HEREDOC_VRSTICA.fullmatch(v)
+        if not m:
+            if not PREPROSTA_VRSTICA.fullmatch(v):  # narekovaj ali opomba lahko sega v naslednje vrstice
+                ven += vrstice[i:]
+                break
+            ven.append(v)
+            i += 1
+            continue
+        k = i + 1
+        while k < len(vrstice) and not (vrstice[k].lstrip("\t") if m["crta"] else vrstice[k]).startswith(m["ime"]):
+            k += 1
+        konec = k < len(vrstice) and (vrstice[k].lstrip("\t") if m["crta"] else vrstice[k]) == m["ime"]
+        zapre = KONEC_SPOROCILA.fullmatch(vrstice[k + 1]) if sporocilo and konec and k + 1 < len(vrstice) else None
+        if not konec or (sporocilo and not zapre) or (not m["nav"] and re.search(r"[$`\\]", "".join(vrstice[i + 1:k]))):
+            ven += vrstice[i:]
+            break
+        ven.append(m["prej"] + (zapre["potem"] if zapre else m["potem"]))
+        i = k + (2 if sporocilo else 1)
+    zunaj = "\n".join(ven)
+    izvede = LUPINE | {"ssh", "su", "eval", "source", ".", "alias", "xargs"}
+    return besedilo if any(os.path.basename(x) in izvede for x in re.findall(r"[\w./-]+", zunaj)) else zunaj
+
+
+def _ukazi_lupine(besedilo: str) -> list[tuple[list[str], list[str], list[str]]]:
+    """Besedilo za lupino kot ukazi: (argumenti, cilji preusmeritve >, vhodi <<<). Ni popoln razclenjevalnik; cesar ne razbere, presoja zavrne."""
+    besedilo = _brez_vlozenega_besedila(besedilo)
+    b = besedilo.replace("\\\n", "").replace("\n", " ; ")
+    b = re.sub(r"\$'((?:\\.|[^'\\])*)'", lambda m: shlex.quote(re.sub(r"\\x([0-9a-fA-F]{1,2})|\\([0-7]{1,3})", lambda n: chr(int(n[1], 16) if n[1] else int(n[2], 8) & 255), m[1])), b)
+    b = re.sub(r"\$\{IFS\}|\$IFS\b", " ", b)
+    razlicice = [b]
+    if "$(" in b or "`" in b:  # zamenjava ukaza se izvede tudi v dvojnih narekovajih
+        razlicice.append(b.replace("$(", " ; ").replace("`", " ; ").replace('"', ""))
+    ven = []
+    for r in razlicice:
+        def besede(t: str) -> list[str]:
+            lx = shlex.shlex(t, posix=True, punctuation_chars=";&|()<>")
+            lx.commenters, lx.whitespace_split = "", True
+            return list(lx)
+        try:
+            w = besede(r)
+        except ValueError:  # nezaprt narekovaj (npr. v opombi): brez pomena narekovajev
+            w = besede(re.sub(r"['\"\\]", "", r))
+        kos: list[str] = []
+        cilji: list[str] = []
+        vhodi: list[str] = []
+        i = 0
+        while i <= len(w):
+            t = w[i] if i < len(w) else ";"
+            if t and not t.strip(";&|()<>"):
+                if set(t) & set("<>") and (t.endswith(">|") or not set(t) & set(";|()")):
+                    if kos and kos[-1].isdigit():
+                        kos.pop()  # 2>/dev/null
+                    if i + 1 < len(w):
+                        (vhodi if t == "<<<" else cilji if ">" in t else []).append(w[i + 1])
+                    i += 2
+                    continue
+                if kos or cilji or vhodi:
+                    ven.append((kos, cilji, vhodi))
+                kos, cilji, vhodi = [], [], []
+            else:
+                kos.append(t)
+            i += 1
+    return ven
+
+
+def _je_disk(pot: str) -> bool:
+    try:
+        return bool(NAPRAVA_DISK.match(os.path.normpath(pot)) or NAPRAVA_DISK.match(os.path.realpath(pot)) or stat.S_ISBLK(os.stat(pot).st_mode))
+    except (OSError, ValueError):
+        return False
+
+
+def _varovana_mapa(p: Path, dom: Path) -> bool:
+    """Mapa, ki se ne izbrise niti s potrditvijo: domaca in njene nadrejene, koren, sistemske mape, koren priklopljenega diska."""
+    if any(_znotraj(d, p) for d in SISTEMSKA_DREVESA) and not any(_znotraj(d, p) and p != d for d in (Path("/usr/local"), Path("/dev/shm"))):
+        try:
+            return p.is_dir()  # ena datoteka ni mapa: o njej odloci lastnik
+        except OSError:
+            return True
+    return p == dom or p in dom.parents or p == Path("/") or (p.parent in SISTEMSKE_NADMAPE and p.is_dir()) or os.path.ismount(p)
+
+
+def razlog_unicenja(argv: list[str], mape: list[Path], dom: Path, lupina: bool = False, globina: int = 0) -> str | None:
+    """Lastnik 21. 12. 2026: »Diska se ne sme izbrisati. Mapo pa samo to ki jo dovoli uporabnik.« Razlog za zavrnitev tudi za ovojem
+    (sudo, env), v sh -c, find -exec in xargs; None = pravilo tu nima pripombe. Rekurzivno brisanje mora imenovati mapo s celo potjo, da lastnik
+    v vprasanju vidi tocno to mapo. shortcut: vsebine skript in kode, sestavljene med izvajanjem, ne vidi; tak ukaz ostane pri potrditvi."""
+    if globina > 8:
+        return "ukaz je pregloboko gnezden za presojo"
+    if lupina and argv[:1] == ["function"]:
+        argv = argv[2:]
+    while argv and lupina and (argv[0] in BESEDE_LUPINE or re.match(r"[A-Za-z_]\w*=", argv[0])):
+        argv = argv[1:]
+    if not argv:
+        return None
+
+    def naprej(a: list[str], l: bool = lupina) -> str | None:
+        return razlog_unicenja(a, mape, dom, l, globina + 1)
+
+    def besedilo(b: str) -> str | None:
+        if len(b) > 20_000:
+            return "ukaz je predolg za presojo"
+        kosi = _ukazi_lupine(b)
+        tu = list(mape)
+        # tolmac brez datoteke bere kodo s standardnega vhoda (heredoc, <<<, cev): preveri celotno besedilo
+        if any(TOLMACI.match(os.path.basename(x)) and all(y.startswith("-") or y in ("/dev/stdin", "/dev/fd/0", "/proc/self/fd/0") for y in k[i + 1:]) for k, _, _ in kosi for i, x in enumerate(k)):
+            r = razlog_kode(b)
+            if r:
+                return r
+        # awk in expect lahko program bereta iz vlozenega besedila
+        if "<<" in b and any(re.search(r"(?:awk|expect)$", x) for k, _, _ in kosi for x in k):
+            r = razlog_kode(b)
+            if r:
+                return r
+        for kos, cilji, vhodi in kosi:
+            if any(_je_disk(os.path.join(m, c)) for c in cilji for m in tu):
+                return "pisanje naravnost na disk"
+            r = razlog_unicenja(kos, tu, dom, True, globina + 1)
+            for v in vhodi if not r else []:
+                r = r or naprej(["sh", "-c", v])
+            # echo '...' | sh
+            if not r and kos and kos[0] in ("echo", "printf") and any(os.path.basename(x) in LUPINE for k, _, _ in kosi if k is not kos for x in k):
+                r = naprej(["sh", "-c", " ".join(kos[1:])])
+            if r:
+                return r
+            if kos and kos[0] in ("cd", "pushd") and len(tu) < 8:
+                cilj = razresi(kos[1]) if len(kos) > 1 else dom
+                tu += [(m / cilj).resolve() for m in tu[-1:]]
+        return None
+
+    def razlog_kode(koda: str) -> str | None:
+        if NAPRAVA_DISK.search(koda) or UNICENJE_V_KODI.search(koda):
+            return "koda omenja disk ali program, ki ga unici"
+        if BRISANJE_V_KODI.search(koda):
+            return "mape se ne brise v kodi; uporabi rm s celo potjo mape, da jo lastnik vidi"
+        return None
+
+    def razresi(a: str) -> str:
+        return re.sub(r"^(?:~|\$HOME\b|\$\{HOME\})(?=/|$)", lambda _: str(dom), a)
+
+    ime = argv[0]
+    if lupina and (re.search(r"[$`]", razresi(ime)) or (len(ime) > 2 and re.search(r"[*?\[]", ime))):
+        return "ime programa je sestavljeno sele med izvajanjem; napisi ga neposredno"
+    program = os.path.basename(ime)
+    ostalo = argv[1:]
+    if program in PREPOVEDANI_PROGRAMI or program.startswith("mkfs."):
+        return f"program {program} je prepovedan (unici disk)"
+    if any(a.startswith(p) for p in UNICENJE_S_PODUKAZOM.get(program, ()) for a in ostalo) or (program == "badblocks" and any(re.match(r"-[a-z]*w", a) for a in ostalo)):
+        return f"{program} s tem ukazom unici disk"
+    poti = [a for a in ostalo if not a.startswith("-")]
+    na_disk = [any(_je_disk(os.path.join(m, a)) for m in mape) for a in poti]
+    if (program == "ntfsclone" or program.startswith("partclone.")) and any(_je_disk(b.split("=", 1)[-1]) for a, b in zip([""] + ostalo, ostalo) if re.match(r"-[oO]$|--overwrite|--output", a) or "=" in b):
+        return "pisanje naravnost na disk"
+    if program == "rsync" and any(a.startswith("--del") for a in ostalo) and poti and any(_varovana_mapa((m / razresi(poti[-1])).resolve(), dom) for m in mape):
+        return "rsync --delete bi izpraznil disk, domaco ali sistemsko mapo"
+    if program in ("cp", "mv", "install", "rsync", "qemu-img", "bmaptool") and na_disk and na_disk[-1] or program in ("tee", "truncate", "sponge", "rm") and any(na_disk):
+        return "pisanje naravnost na disk"
+    if program in LUPINE or program in ("su", "sg", "script", "runuser"):
+        for i, a in enumerate(ostalo):
+            if re.match(r"-[A-Za-z]*c|--command", a):
+                koda = [a.split("=", 1)[1]] if a.startswith("--") and "=" in a else [x for x in ostalo[i + 1:] if not x.startswith("-")][:1]
+                r = besedilo(koda[0]) if koda else None
+                if r or program not in OVOJI:
+                    return r
+        if program not in OVOJI:
+            return None
+    if program == "command" and ostalo[:1] in (["-v"], ["-V"]):
+        return None
+    if program.endswith("awk") and "system" in " ".join(ostalo):
+        return razlog_kode(" ".join(ostalo))
+    if program in OVOJI or program == "ssh":
+        # po moznosti je naslednja beseda lahko njena vrednost ali ze program: presodi se oboje
+        if len(argv) > 200:
+            return "ukaz je predolg za presojo"
+        po_moznosti, cilj = False, program in OVOJI_S_CILJEM
+        for i, a in enumerate(ostalo):
+            if a.startswith("-"):
+                for v in (a[2:], ostalo[i + 1] if i + 1 < len(ostalo) else "", a.split("=", 1)[-1]) if program == "env" and re.match(r"-S|--split", a) else ():
+                    r = naprej(["sh", "-c", v])
+                    if r:
+                        return r
+                po_moznosti = a != "--" and "=" not in a
+                continue
+            if re.match(r"[A-Za-z_]\w*=", a) or (program in ("timeout", "taskset", "chrt") and re.fullmatch(r"[\da-fx.,-]+[smhd]?", a)):
+                continue
+            if cilj and not po_moznosti:
+                cilj = False
+                continue
+            r = naprej(["sh", "-c", " ".join(ostalo[i:])]) if program in ("ssh", "watch", "flock", "parallel") else naprej(ostalo[i:])
+            if r:
+                return r
+            if not po_moznosti:
+                break
+            po_moznosti = False
+        return None
+    if program in ("eval", "trap"):
+        return besedilo(" ".join(ostalo if program == "eval" else ostalo[:1]))
+    if TOLMACI.match(program) and any(re.match(r"-\w*[ceErp]|--eval|--print", a) for a in ostalo):
+        return razlog_kode(" ".join(ostalo))
+
+    def razlog_mape(a: str, rekurzivno: bool, imenovano: bool = False) -> str | None:
+        a = razresi(a)
+        if rekurzivno and re.search(r"[${`]", a):
+            return "mapa za brisanje ni imenovana; napisi njeno celo pot"
+        glob = re.search(r"[*?\[]", a)
+        osnova = a[: a.rfind("/", 0, glob.start()) + 1] if glob else a
+        vse = bool(glob) and not re.sub(r"[*?.\[\]!^/]", "", a[len(osnova):])
+        for m in mape:
+            p = (m / osnova).resolve()
+            if _varovana_mapa(p, dom) and (not glob or rekurzivno or vse):
+                return f"brisanje cele mape {p} ni dovoljeno (disk, domaca ali sistemska mapa)"
+        if rekurzivno and not imenovano and not a.startswith("/"):
+            return "za brisanje mape napisi njeno celo pot, da lastnik vidi, katero dovoli"
+        return None
+
+    if program == "find":
+        i = next((j for j, a in enumerate(ostalo) if a.startswith("-") and a not in ("-H", "-L", "-P") or a in ("(", "!")), len(ostalo))
+        zacetki = [a for a in ostalo[:i] if a not in ("-H", "-L", "-P")] or ["."]
+        brise = "-delete" in ostalo
+        for j, a in enumerate(ostalo):
+            if a in ("-exec", "-execdir", "-ok", "-okdir"):
+                notranji = ostalo[j + 1:]
+                notranji = notranji[: next((n for n, x in enumerate(notranji) if x in (";", "+")), len(notranji))]
+                brise = brise or any(os.path.basename(x) in ("rm", "rmdir", "unlink") for x in notranji)
+                r = naprej([x.replace("{}", "/x/najdeno") for x in notranji])
+                if r:
+                    return r
+        # find build -name '*.o' -delete: ime pove, kaj se brise; varovane mape ostanejo prepovedane
+        ime_pove = any(x in ("-name", "-iname", "-path") and re.search(r"\w", y) for x, y in zip(ostalo, ostalo[1:])) and not {"!", "-not", "-o", "-or", ","} & set(ostalo)
+        for a in zacetki if brise else []:
+            r = razlog_mape(a, True, ime_pove)
+            if r:
+                return r
+        return None
+    if program == "gio" and ostalo[:1] in (["trash"], ["remove"]) or program in ("trash", "trash-put", "rm", "rmdir"):
+        zast = [a for a in (ostalo[: ostalo.index("--")] if "--" in ostalo else ostalo) if a.startswith("-")]
+        if "--no-preserve-root" in zast:
+            return "rm --no-preserve-root ni dovoljen"
+        rek = program == "rm" and any(re.match(r"-[A-Za-z]*[rR]|--r", a) for a in zast)
+        cilji_b = [a for a in ostalo if a not in zast and a != "--"][1 if program == "gio" else 0:]
+        if rek and not cilji_b:
+            return "mapa za brisanje ni imenovana; napisi njeno celo pot"
+        for a in cilji_b:
+            r = razlog_mape(a, rek)
+            if r:
+                return r
+    if program in ("chmod", "chown", "chgrp", "mv") and any((m / razresi(a)).resolve() in (Path("/"), dom) for a in poti for m in mape):
+        return f"{program} nad korenom diska ali domaco mapo"
+    return None
+
+
 def razvrsti_ukaz(argv: list[str], mapa: Path, dom: Path, podatki: Path | None, dovoljene: list[Path] | None = None) -> tuple[str, str]:
     """('branje'|'potrditev'|'prepovedano', razlog) za ukaz kot seznam argumentov."""
     if not argv or not all(isinstance(a, str) for a in argv) or any("\x00" in a for a in argv):
@@ -270,8 +556,9 @@ def razvrsti_ukaz(argv: list[str], mapa: Path, dom: Path, podatki: Path | None, 
     program = os.path.basename(argv[0])
     if je_vnos_zaslona(argv):
         return "prepovedano", RAZLOG_VNOSA
-    if program in PREPOVEDANI_PROGRAMI or program.startswith("mkfs."):
-        return "prepovedano", f"program {program} je prepovedan"
+    unicenje = razlog_unicenja(argv, [mapa.resolve()], dom)
+    if unicenje:
+        return "prepovedano", unicenje
     if razlog_prepovedane_poti(mapa, dom, podatki):
         return "prepovedano", "delovna mapa je prepovedana"
     if any(NIZI_PREPOVEDANI.search(a) for a in argv):
@@ -287,8 +574,11 @@ def razvrsti_ukaz(argv: list[str], mapa: Path, dom: Path, podatki: Path | None, 
         for k in _kandidati_poti(a):
             p = Path(k).expanduser()
             p = (p if p.is_absolute() else mapa / p).resolve()
-            if p.exists():
-                obstojece.append(p)
+            try:
+                if p.exists():
+                    obstojece.append(p)
+            except OSError:  # predolgo ime ni pot
+                pass
             r = razlog_prepovedane_poti(p, dom, podatki)
             if r:
                 return "prepovedano", f"argument je {r}"
