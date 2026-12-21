@@ -112,7 +112,7 @@ export function kliciZaPrikaz(
   moznosti?: MoznostiTelefona,
 ): PrikazKlica[] {
   return klici
-    .filter((c) => !c.vaja)
+    .filter((c) => !c.vaja && !c.zavrnjen)
     .slice()
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .slice(0, najvec)

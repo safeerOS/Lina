@@ -392,6 +392,9 @@ export const sl = {
     prevezavaUrnikNamig: "Oblika kot »pon-pet 07.00-15.00« ali »pon-čet 8.00-16.00, pet 8.00-13.00«; prazno = pon-pet 07.00-15.00 (ura v Ljubljani). Ob slovenskih dela prostih dnevih (tudi velikonočni ponedeljek) in ob vaših prostih dneh Lina klica ne preveže: pove, da je zunaj delovnega časa, in zapiše sporočilo. Nujnost ostane označena.",
     prevezavaProstiNaslov: "Prosti dnevi (datumi LLLL-MM-DD, ločeni z vejico)",
     prevezavaUrnikNeveljaven: "Delovni čas za prevezavo ni razumljiv. Primer: pon-pet 07.00-15.00.",
+    blokadaVSili: "Številke v sili ni mogoče blokirati.",
+    blokadaNiStevilke: "Te številke ni mogoče blokirati (skrita ali nepopolna).",
+    tujinaIzjemeNeveljavne: "Izjeme so klicne kode ali številke s plusom, npr. +385, +43. Ni razumljivo: {vnos}",
     prevezavaProstiNeveljavni: "Prosti dnevi morajo biti datumi v obliki LLLL-MM-DD, npr. 2026-12-24.",
     prevezavaProstiPrevec: "Vpišete lahko največ 60 prostih dni. Izbrišite pretekle ali odvečne datume.",
     nujniPrevezaOpozorilo:
@@ -2278,6 +2281,9 @@ export const en: { [K in Beseda]: string } = {
   prevezavaUrnikNamig: "Format like »pon-pet 07.00-15.00« (Mon-Fri) or »pon-čet 8.00-16.00, pet 8.00-13.00«; empty = Mon-Fri 07.00-15.00 (Ljubljana time). On Slovenian public holidays (including Easter Monday) and on your days off Lina does not transfer the call: she says it is outside working hours and takes a message. Urgency stays marked.",
   prevezavaProstiNaslov: "Days off (dates YYYY-MM-DD, separated by commas)",
   prevezavaUrnikNeveljaven: "The working hours for transfers are not understood. Example: pon-pet 07.00-15.00.",
+  blokadaVSili: "Emergency numbers cannot be blocked.",
+  blokadaNiStevilke: "This number cannot be blocked (hidden or incomplete).",
+  tujinaIzjemeNeveljavne: "Exceptions are dialling codes or numbers with a plus, e.g. +385, +43. Not understood: {vnos}",
   prevezavaProstiNeveljavni: "Days off must be dates in the form YYYY-MM-DD, e.g. 2026-12-24.",
   prevezavaProstiPrevec: "You can enter at most 60 days off. Delete past or extra dates.",
   nujniPrevezaOpozorilo:

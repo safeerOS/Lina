@@ -1,4 +1,5 @@
 import { uskladiDodatke } from "./dodatki.server.ts";
+import { ocistiBlokirane, razberiIzjemeTujine } from "./filter-klicev.ts";
 import { pripraviN8nVOzadju } from "./n8n-priprava.server.ts";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -107,6 +108,9 @@ export function defaultPravila(): Pravila {
     mapaZapiskov: "",
     naPot: "gather",
     sonioxVklop: false,
+    blokirane: [],
+    zavrniTujino: false,
+    tujinaIzjeme: "",
   };
 }
 
@@ -282,6 +286,9 @@ export function normalizePravila(raw: Partial<Pravila> | null): Pravila {
     odsotnostDo,
     odsotnostCasovniPas,
     sonioxVklop: raw.sonioxVklop === true,
+    blokirane: ocistiBlokirane(raw.blokirane),
+    zavrniTujino: raw.zavrniTujino === true,
+    tujinaIzjeme: razberiIzjemeTujine(raw.tujinaIzjeme).izjeme.join(", ").slice(0, 1000),
   };
 }
 
@@ -434,10 +441,15 @@ async function shraniPravila(input: Partial<Pravila>, root: string): Promise<Shr
   preveriTip("urnikObvestilo", input.urnikObvestilo, "boolean");
   preveriTip("paketNavodilo", input.paketNavodilo, "string");
   preveriTip("paketDo", input.paketDo, "string");
+  preveriTip("zavrniTujino", input.zavrniTujino, "boolean");
+  preveriTip("tujinaIzjeme", input.tujinaIzjeme, "string");
+  const napacneIzjeme = razberiIzjemeTujine(input.tujinaIzjeme).napacne;
+  if (napacneIzjeme.length) throw new Error(t("tujinaIzjemeNeveljavne").replace("{vnos}", () => napacneIzjeme.join(", ").slice(0, 80)));
   const naDisku = await preberiSurovaPravila(root);
   if (naDisku.obstaja && !jeObjekt(naDisku.vrednost)) throw new Error(t("pravilaDatotekaPoskodovana"));
   const prej = normalizePravila(naDisku.vrednost as Partial<Pravila> | null);
-  const merged = { ...prej, ...input };
+  // crno listo pise samo blokirajStevilko: star posnetek nastavitev je ne povozi
+  const merged = { ...prej, ...input, blokirane: prej.blokirane };
   // Dodatki po kljucih (pregled 0225 B3): namizje poslje samo spremenjene, preklop s telefona na disku ostane.
   if (jeObjekt(input.dodatki)) merged.dodatki = { ...prej.dodatki, ...input.dodatki };
   let odsotnostPretekla = false;

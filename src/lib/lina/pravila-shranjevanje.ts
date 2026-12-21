@@ -11,6 +11,10 @@ const POLJA_DRUGIH_PISCEV = ["navodila", "javniNaslov", "mapaZapiskov"] as const
 export function zaShranjevanje<T extends Partial<Pravila>>(osnova: T, next: T): Partial<T> {
   const izhod: Partial<T> = { ...next };
   for (const k of POLJA_DRUGIH_PISCEV) if (next[k] === osnova[k]) delete izhod[k];
+  // klicni filter pise samo zaslon Klici (blokirajStevilko, stikalo tujine); zastarel posnetek nastavitev ga ne sme povoziti
+  delete izhod.blokirane;
+  delete izhod.zavrniTujino;
+  delete izhod.tujinaIzjeme;
   const dodatki: Record<string, boolean> = {};
   const prej = (osnova.dodatki ?? {}) as Record<string, boolean | undefined>;
   for (const [k, v] of Object.entries(next.dodatki ?? {})) if (prej[k] !== v) dodatki[k] = v;

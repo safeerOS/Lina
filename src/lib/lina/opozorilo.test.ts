@@ -64,7 +64,7 @@ it("telefon: odprta linija v delovnem casu - brez potrditve »zaprto«, po potrd
   await potrdiOpozorilo(d);
   assert.equal(await sprejemTelefonaZOpozorilom(d, "tel-2", torek10), null);
   sprostiAktivniKlic(d, "tel-2");
-  assert.match(izvor("./live/telefon-zagon.server.ts"), /sprejem:\s*\(sid\)\s*=>\s*sprejemTelefonaZOpozorilom\(root, sid\)/);
+  assert.match(izvor("./live/telefon-zagon.server.ts"), /sprejem:\s*\(sid, od\)\s*=>\s*sprejemTelefonaZOpozorilom\(root, sid, undefined, od\)/);
 });
 
 it("Twilio/Live (/api/voice/$): POST in GET zavrneta brez potrditve opozorila", () => {

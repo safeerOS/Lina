@@ -15,9 +15,9 @@ export function delPozdravaDomov(zdaj: Date): "noc" | "jutro" | "dan" | "vecer" 
 }
 
 /** Klici z danasnjim ljubljanskim datumom, brez vaj (isti vir kot kartica Zadnji klici). */
-export function klicevDanes(klici: readonly { updatedAt: string; vaja?: boolean }[], zdaj: Date): number {
+export function klicevDanes(klici: readonly { updatedAt: string; vaja?: boolean; zavrnjen?: string }[], zdaj: Date): number {
   const dan = vLjubljani(zdaj).toDateString();
-  return klici.filter((k) => !k.vaja && !Number.isNaN(Date.parse(k.updatedAt)) && vLjubljani(new Date(k.updatedAt)).toDateString() === dan).length;
+  return klici.filter((k) => !k.vaja && !k.zavrnjen && !Number.isNaN(Date.parse(k.updatedAt)) && vLjubljani(new Date(k.updatedAt)).toDateString() === dan).length;
 }
 
 export type Cip = { id: "klici" | "dogodki" | "naloge" | "vnos"; oznaka: Beseda2; stevilo: number | null; stran: string | null; /** stevila ni mogoce prebrati (ni »se berem«) */ napaka?: true };

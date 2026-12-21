@@ -23,7 +23,7 @@ const DVIG_V_GLASNEM = 0.003;
 export type StanjeVad = { govor: boolean; konec: boolean; govorMs: number; tihoMs: number; skupajMs: number };
 
 export class Koncevalnik {
-  private sum = -1;
+  private sum: number;
   private ostanek: Int16Array = new Int16Array(0);
   private glasnihZapored = 0;
   private tihihZapored = 0;
@@ -31,6 +31,17 @@ export class Koncevalnik {
   private konec = false;
   private govorMs = 0;
   private skupajMs = 0;
+
+  /** zacetniSum: -1 = prvi okvir je sum (mikrofon); 0 = linija je na zacetku tiha (klic: govor lahko pride takoj). */
+  constructor(zacetniSum = -1) {
+    this.sum = zacetniSum;
+  }
+
+  /** Nov izrek na isti liniji: ocena suma in nedokoncan okvir ostaneta. */
+  novIzrek(): void {
+    this.govor = this.konec = false;
+    this.glasnihZapored = this.tihihZapored = this.govorMs = this.skupajMs = 0;
+  }
 
   /** Doda vzorce (Int16 LE) in vrne stanje; po koncu izreka se ne spreminja vec. */
   dodaj(vzorci: Int16Array): StanjeVad {

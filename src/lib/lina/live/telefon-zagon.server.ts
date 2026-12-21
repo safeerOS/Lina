@@ -7,6 +7,7 @@
  */
 import { nastaviPrikljucekTelefona } from "../glas-telefon.server.ts";
 import { opozoriloPotrjeno } from "../opozorilo.server.ts";
+import { preveriKlicatelja, zapisiZavrnjenKlic } from "../filter-klicev.server.ts";
 import { loadPravila } from "../pravila.server.ts";
 import { govoriLokalno, lokalniGlasNaVoljo, prepisiLokalno } from "../glas-lokalni.server.ts";
 import { uvodKlica } from "../povzetek.ts";
@@ -18,16 +19,24 @@ import { odlocitevLinije } from "../ure.ts";
 import { osveziAktivniKlic, prevzemiLinijo, sprostiAktivniKlic } from "../voice.server.ts";
 import { prikljucekZaMost } from "./telefon-prikljucek.ts";
 import { posnetekPcm16 } from "./posnetek.server.ts";
-import { pravaOdvisnost } from "./vstop.server.ts";
+import { MESANICA_RNNOISE_16K, pravaOdvisnost } from "./vstop.server.ts";
+import { ciscenjeKlicevVklopljeno } from "../zvok-ciscenje.server.ts";
+import { nalozRnnoise, ocistiPosnetekRnnoiseAsinhrono, type RnnoiseModul } from "../zvok-rnnoise.server.ts";
 
-export type IzidSprejema = "zaprto" | "prevzem" | "zasedeno";
+export type IzidSprejema = "zaprto" | "prevzem" | "zasedeno" | "zavrnjen";
 
 /**
  * Ali Lina klic telefona sprejme: null = da (linija je zasedena za ta sid), sicer razlog. Enaki pogoji kot pri Twiliu:
  * line.open; odlocitevLinije (nacin prevzema in ura; telefon je klic ze preusmeril, zato je cakanje zvonjenja izpolnjeno);
  * zasedenost (en klic naenkrat, skupaj s potjo Twilio). Nastavitev naPot tu NE velja: stikalo glasu telefona je locena odlocitev lastnika.
  */
-export async function sprejemKlicaTelefona(root: string, sid: string, zdaj: () => Date = () => new Date()): Promise<IzidSprejema | null> {
+export async function sprejemKlicaTelefona(root: string, sid: string, zdaj: () => Date = () => new Date(), od = ""): Promise<IzidSprejema | null> {
+  // Telefon je klic tu ze dvignil (prevzem po izteku zvonjenja), zavrnitev ga odlozi. Zato samo rocna blokada: tujine tu ne zavrnemo, ker
+  // stikov telefona racunalnik ne pozna, in VIP ne vrne »prevzem« (klicatelja bi prekinil); oboje odloci telefon pred dvigom.
+  if ((await preveriKlicatelja(od, root)) === "blokirana") {
+    await zapisiZavrnjenKlic({ callSid: sid, from: od, razlog: "blokirana" }, root);
+    return "zavrnjen";
+  }
   return (await nesprejemLinije(root, zdaj)) ?? ((await prevzemiLinijo(root, sid)) ? null : "zasedeno");
 }
 
@@ -61,8 +70,21 @@ export async function glasZaKlicTelefona(root: string, tece?: () => boolean): Pr
 }
 
 /** Opozorilo ob prvem zagonu (lastnik 24. 11. 2026): brez potrditve »Razumem« Lina klica telefona ne sprejme. */
-export async function sprejemTelefonaZOpozorilom(root: string, sid: string, zdaj: () => Date = () => new Date()): Promise<IzidSprejema | null> {
-  return (await opozoriloPotrjeno(root)) ? sprejemKlicaTelefona(root, sid, zdaj) : "zaprto";
+export async function sprejemTelefonaZOpozorilom(root: string, sid: string, zdaj: () => Date = () => new Date(), od = ""): Promise<IzidSprejema | null> {
+  return (await opozoriloPotrjeno(root)) ? sprejemKlicaTelefona(root, sid, zdaj, od) : "zaprto";
+}
+
+/** Posnetek izreka pred lokalnim prepisom: isto stikalo in cistilnik kot pot Live (RNNoise 16 kHz); napaka = surov zvok. */
+export async function ocistiZaPrepis(root: string, pcm: Buffer, modul?: RnnoiseModul): Promise<Buffer> {
+  try {
+    const m = (await ciscenjeKlicevVklopljeno(root)) ? (modul ?? (await nalozRnnoise())) : null;
+    if (!m) return pcm;
+    const vzorci = new Int16Array(pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + (pcm.length & ~1)));
+    const y = await ocistiPosnetekRnnoiseAsinhrono(m, vzorci, 16000, MESANICA_RNNOISE_16K);
+    return Buffer.from(y.buffer, y.byteOffset, y.byteLength);
+  } catch {
+    return pcm;
+  }
 }
 
 export function registrirajPrikljucekTelefona(dir?: string): void {
@@ -72,11 +94,11 @@ export function registrirajPrikljucekTelefona(dir?: string): void {
     odvisnosti: () => pravaOdvisnost(root, { osvezi: (sid) => osveziAktivniKlic(root, sid), sprosti: (sid) => sprostiAktivniKlic(root, sid) }, dnevnik),
     posnetekPcm16: posnetekPcm16(root),
     dnevnik,
-    sprejem: (sid) => sprejemTelefonaZOpozorilom(root, sid),
+    sprejem: (sid, od) => sprejemTelefonaZOpozorilom(root, sid, undefined, od),
     sprosti: (sid) => sprostiAktivniKlic(root, sid),
   });
   const lokalni = prikljucekLokalni({
-    prepisi: prepisiLokalno,
+    prepisi: async (pcm) => prepisiLokalno(await ocistiZaPrepis(root, pcm)),
     govori: govoriLokalno,
     // ta pot zvoka ne shrani, zato pozdrav ne sme obljubljati posnetka
     pozdrav: async () => uvodKlica({ ...(await loadPravila(root)), snemanjeVklop: false }, (await loadLine(root)).catalog.company.name),
@@ -86,7 +108,7 @@ export function registrirajPrikljucekTelefona(dir?: string): void {
       return { odgovor: r.reply, koncano: r.call.status === "zakljucen" };
     },
     konec: (sid) => zakljuciKlic(sid, root),
-    sprejem: (sid) => sprejemTelefonaZOpozorilom(root, sid),
+    sprejem: (sid, od) => sprejemTelefonaZOpozorilom(root, sid, undefined, od),
     sprosti: (sid) => sprostiAktivniKlic(root, sid),
     dnevnik,
   });

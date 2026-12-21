@@ -398,6 +398,24 @@ async function preklopiNarek() {
   }
 }
 
+// G7: Ctrl+Alt+P iz katerega koli okna preklopi mikrofon pogovora; okno se pokaze, da je snemanje vidno
+const { pritisnjenoNaNovo } = require("./pomocniki");
+let zadnjaTipkaMikrofona = Number.NEGATIVE_INFINITY;
+function preklopiMikrofonPogovora() {
+  const zdaj = performance.now();
+  const nova = pritisnjenoNaNovo(zdaj, zadnjaTipkaMikrofona);
+  zadnjaTipkaMikrofona = zdaj;
+  if (!nova) return;
+  pokazi();
+  if (!okno || okno.isDestroyed()) return;
+  okno.webContents.executeJavaScript("window.__linaMikrofon ? (window.__linaMikrofon(), true) : false").catch(() => false)
+    .then((ok) => { if (!ok) dnevnikNapak?.lupina("lupina: mikrofon pogovora na tej strani ni na voljo\n"); });
+}
+app.whenReady().then(() => {
+  if (SAMO_KONCAJ) return;
+  if (!globalShortcut.register("Control+Alt+P", preklopiMikrofonPogovora)) dnevnikNapak?.lupina("lupina: bliznjica mikrofona Ctrl+Alt+P ni na voljo\n");
+});
+
 app.on("will-quit", () => globalShortcut.unregisterAll());
 
 app.whenReady().then(async () => {

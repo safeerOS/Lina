@@ -11,7 +11,7 @@ const NAJVEC = HITROST * 4; // 4 s
 
 type IzidZacetka = { ok: true; id: string } | { ok: false };
 export type IzidUkaza = { uspeh: boolean; sporocilo: string; od: number };
-type IzidKosa = { ok: true; stanje: "poslusam" | "konec" } | ({ ok: true; stanje: "izvedeno" } & IzidUkaza) | { ok: false };
+type IzidKosa = { ok: true; stanje: "poslusam"; delni?: string } | { ok: true; stanje: "konec" } | ({ ok: true; stanje: "izvedeno" } & IzidUkaza) | { ok: false };
 
 export type Vrata = {
   zacni: () => Promise<IzidZacetka>;
@@ -19,6 +19,8 @@ export type Vrata = {
   koncaj: (id: string) => Promise<{ izveden: IzidUkaza | null }>;
   /** Takojsnji ukaz je izveden (za sprotni prikaz); snemanje se nadaljuje. */
   obIzvedenem: (izid: IzidUkaza) => void;
+  /** Delni prepis med govorom, samo za prikaz (ne poslje se in ne gre v zapis). */
+  obDelnem?: (besedilo: string) => void;
   /** Streznik je zaznal konec govora. */
   obKoncu: () => void;
   base64?: (b: Uint8Array) => string;
@@ -66,6 +68,7 @@ export function ustvariTok(v: Vrata): { dodaj: (f: Float32Array, hitrost: number
           izveden = { uspeh: r.uspeh, sporocilo: r.sporocilo, od: r.od };
           v.obIzvedenem(izveden);
         }
+        if (r.stanje === "poslusam" && r.delni) v.obDelnem?.(r.delni);
         poslji();
       }, () => { vLetu = false; aktiven = false; });
   }
@@ -84,7 +87,8 @@ export function ustvariTok(v: Vrata): { dodaj: (f: Float32Array, hitrost: number
       aktiven = zbiraj = false;
       id = null;
       const k = seja ? await v.koncaj(seja).catch(() => null) : null;
-      const izid = izveden ?? k?.izveden ?? null;
+      // vec ukazov v posnetku: velja zadnji (najvecji od), sicer bi govor drugega ukaza sel se enkrat po obicajni poti
+      const izid = k?.izveden && k.izveden.od >= (izveden?.od ?? 0) ? k.izveden : izveden;
       if (!izid) return null;
       const za = vse.slice(izid.od, dolzina);
       return { ...izid, ostanek: new Koncevalnik().dodaj(za).govor ? za : null };

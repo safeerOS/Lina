@@ -1479,9 +1479,10 @@ uporabnik vklopil ter zapisoval pogovor, izklopil se bo samo ko ga bo uporabnik 
   zavrne PRED sprejemom (Twilio <Reject>, SIP 603/486, Android CallScreeningService), brez pogovora in brez stroska modela; v dnevniku
   klicev ostane zapis »zavrnjen: tujina« (stevilka, cas). Izjeme: seznam dovoljenih drzav (npr. +385, +43, +39) in posameznih stevilk;
   stevilke iz imenika/zaupani klicatelji niso blokirani. Skrite/neznane stevilke: locena izbira (ne meša z tujino).
-  Privzeto: VKLOPLJENO (pravilo lastnika: njegove ideje privzeto vklopljene), z jasnim stikalom in seznamom izjem; v carovniku
+  Privzeto: v 0.2.64 IZKLOPLJENO, dokler lastnik ne odloci drugace (prej je bilo tu VKLOPLJENO; nov uporabnik bi brez vednosti
+  zavracal stranke iz tujine). Ob uporabi jasno stikalo in seznam izjem; v carovniku
   podjetja vprasanje »Ali imate stranke v tujini?« -> ce da, predlaga izjeme. Opozorilo v namigu: prevaranti pogosto ponaredijo
-  slovensko stevilko, zato blokada tujine ne ustavi vseh prevar. SE NI V KODI (namizje, streznik, Android).
+  slovensko stevilko, zato blokada tujine ne ustavi vseh prevar. V KODI od 0.2.64: Twilio in SIP na racunalniku; Android pred dvigom SE NE.
   Primer iz prakse (lastnik 23. 11. 2026): avstrijska mobilna stevilka je klicala, 10 s molcala (prepis prazen), lastnik: »Ta stevilka
   je bila danes prevarant«. -> tudi gumb »Blokiraj to stevilko« (in »Oznaci kot prevaro«) neposredno v podrobnostih klica na telefonu
   in racunalniku, seznam blokiranih skupen prek povezave telefon-racunalnik; blokirane stevilke Lina zavrne pred sprejemom. Konkretnih

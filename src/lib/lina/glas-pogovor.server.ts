@@ -76,7 +76,11 @@ export async function prepisiZvok(zvokB64: string, mime: string, token: string |
     return !cistW.besedilo ? { ok: false, sporocilo: "Nisem slišala govora. Poskusite znova." } : { ok: true, besedilo: cistW.besedilo, pot: "whisper-lokalno", ...(cistW.surovo ? { surovo: cistW.surovo } : {}) };
   }
   const brain = await activeBrain(root);
-  if (!brain) return { ok: false, sporocilo: "Lina še nima možganov. Izberite ponudnika v Nastavitve → Možgani." };
+  if (!brain) {
+    // samo svetovalci (brez ponudnika): mikrofon dela z lokalnim prepisom, zvok ostane na racunalniku
+    const lokalni = await prepisBrezOblaka(zvokB64, mime, root, rsdo, whisper.jezik, null);
+    return lokalni.ok ? lokalni : { ok: false, sporocilo: "Lina še nima možganov. Izberite ponudnika v Nastavitve → Možgani." };
+  }
   // S7: glas lastnika je zasebna vsebina; ob zasebnem pravilu ne gre oblaku
   if (await (await import("./zasebno-varovala.server.ts")).zasebnoBlokiraOblak(root, brain.provider)) return { ok: false, sporocilo: await (await import("./zasebno-varovala.server.ts")).razlogZasebno(root, "govora") };
 

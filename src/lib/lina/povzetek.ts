@@ -172,9 +172,9 @@ export function jeKlicIzVmesnika(call: { callSid?: string; from?: string }): boo
 }
 
 export function delezKratkih(
-  calls: Array<{ callSid?: string; from?: string; startedAt: string; updatedAt: string; status: string; kratek?: boolean }>,
+  calls: Array<{ callSid?: string; from?: string; startedAt: string; updatedAt: string; status: string; kratek?: boolean; zavrnjen?: string }>,
 ): { kratki: number; koncani: number; delez: number; odstotki: number } {
-  const done = calls.filter((call) => call.status === "zakljucen" && !jeKlicIzVmesnika(call));
+  const done = calls.filter((call) => call.status === "zakljucen" && !call.zavrnjen && !jeKlicIzVmesnika(call));
   const kratki = done.filter((call) =>
     typeof call.kratek === "boolean" ? call.kratek : jeKratekKlic(call.startedAt, call.updatedAt),
   ).length;

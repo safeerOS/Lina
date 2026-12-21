@@ -74,6 +74,19 @@ describe("prepis govora brez prijave Google", () => {
     // en: besedilo je v angleski tabeli, zato ga vmesnik pokaze brez uvoda »napaka streznika«
     assert.equal(en.ok ? "" : en.sporocilo, besedila.en.mikBrezGoogla);
   });
+
+  it("brez izbranih mozganov (samo svetovalci): prepis naredi lokalni RSDO; brez njega ostane sporocilo o mozganih (G3)", async () => {
+    const dir = await mkdtemp(path.join(KOREN, "d-"));
+    process.env.LINA_DATA = dir;
+    const token = await setupOwner("geslo-test-1234", dir);
+    const rsdo = { izvajalec: ffmpegOk, streznik: { pripravljen: () => true, prepisi: async () => "odpri pošto" } };
+    const r = await prepisiZvok(ZVOK, "audio/webm", token, dir, rsdo, { jezik: "sl" });
+    assert.equal(r.ok, true, r.ok ? "" : r.sporocilo);
+    assert.equal(r.ok && r.pot, "rsdo-brez-oblaka");
+    const brez = await prepisiZvok(ZVOK, "audio/webm", token, dir, { izvajalec: async () => ({ koda: 1, izhod: "" }), streznik: { pripravljen: () => false, prepisi: async () => null }, prostiRamMB: () => 64 }, { jezik: "sl" });
+    assert.match(brez.ok ? "" : brez.sporocilo, /še nima možganov/);
+    assert.equal(klicevOmrezja, 0);
+  });
 });
 
 describe("pogovor: svetovalec odgovori namesto Vertexa brez prijave", () => {

@@ -7,8 +7,10 @@
  *   znova prepise rastoci posnetek; CLI bi vsakic nalozil model (11 s, 1,65 GB), zato ga tu ni;
  * - prepis samo ob premoru PREMOR_MS (merjen v zvoku, ne po prihodu kosov): »pomakni dol in odpri posto« brez premora se zato ne
  *   izvede na pol. Ce je VES dosedanji govor varen glasovni ukaz (razberiLokalniUkaz + varenZaGlas, kot povezava-os.server.ts), se
- *   izvede skozi ista vrata (zavrziCakajociKlik, izvediLokalniUkaz), enkrat na posnetek, in zapise v pogovor kot natipkan ukaz;
+ *   izvede skozi ista vrata (zavrziCakajociKlik, izvediLokalniUkaz) in zapise v pogovor kot natipkan ukaz; po uspehu velja isto za
+ *   naslednji ukaz (samo govor za prejsnjim), neuspeh hitro pot posnetka konca;
  *   snemanje tece naprej: govor za ukazom (od vzorca `od`) odjemalec poslje po obicajni poti. Vse drugo pocaka konec izreka.
+ * - delni prepis, ki ni ukaz, gre lastniku v odgovoru kosa SAMO za prikaz (polje delni).
  * Delni prepis se NIKOLI ne zapise v dnevnik (samo dolzine in kode). Posnetek je v pomnilniku seje (najvec 60 s);
  * za RSDO gre v zacasno datoteko 0600, ki se takoj po delnem prepisu izbrise.
  * Stikalo: glas-tok.json, privzeto vklopljeno, izklop vedno na voljo. Komentarji so brez sumnikov.
@@ -31,8 +33,11 @@ const NAJVEC_SKUPAJ = (HITROST * 2 * NAJDALJE_MS) / 1000;
 export const PREMOR_MS = 200;
 /** Rez za ukazom je malo pred koncem premora, da se zacetek naslednje besede ne odreze. */
 const PREDTEK_VZORCEV = (HITROST * 100) / 1000;
-/** Takojsnji ukazi so kratki: po toliko govora delnih prepisov ni vec (vsak prepise ves posnetek znova). */
+/** Takojsnji ukazi so kratki: po toliko govora se ukaz ne izvede vec. */
 const NAJVEC_GOVORA_UKAZA_MS = 4_000;
+/** Do te dolzine govora se delni prepis se pokaze; nad mejo ukaza sele po PRIKAZ_NA_MS novega govora (vsak prepise ves posnetek znova). */
+const NAJVEC_GOVORA_PRIKAZA_MS = 15_000;
+const PRIKAZ_NA_MS = 1_500;
 const MIROVANJE_MS = 15_000;
 
 export type OdvisnostiToka = {
@@ -52,12 +57,17 @@ export type IzidUkaza = { uspeh: boolean; sporocilo: string; od: number };
 
 type Seja = {
   id: string;
+  /** Zvok od vzorca zacetekKosov naprej (za zadnjim izvedenim ukazom). */
   kosi: Buffer[];
+  zacetekKosov: number;
   bajtov: number;
   vad: Koncevalnik;
   zaporedje: number;
-  /** Izvedba takojsnjega ukaza (najvec ena na sejo); nastavljena pred prvim await, zato poznejsi delni prepis ne izvede znova. */
+  /** Izvedba takojsnjega ukaza v teku ali neuspela (najvec ena naenkrat); nastavljena pred prvim await, zato poznejsi delni prepis ne izvede znova. */
   izvedba: Promise<IzidUkaza> | null;
+  /** Zadnji uspesno izveden ukaz in govor (ms), ki je z njim ze obdelan. */
+  zadnji: IzidUkaza | null;
+  obdelanGovorMs: number;
   delniVTeku: boolean;
   zadnjiDelniGovorMs: number;
   mirovanje: ReturnType<typeof setTimeout>;
@@ -103,7 +113,7 @@ export async function zacniTok(token: string | null, dir?: string): Promise<Izid
   await requireOwner(token, root);
   if (!(await tokVklopljen(root))) return { ok: false, razlog: "izklopljeno" };
   koncaj(root);
-  const s = { id: randomBytes(16).toString("hex"), kosi: [], bajtov: 0, vad: new Koncevalnik(), zaporedje: 0, izvedba: null, delniVTeku: false, zadnjiDelniGovorMs: 0 } as unknown as Seja;
+  const s = { id: randomBytes(16).toString("hex"), kosi: [], zacetekKosov: 0, bajtov: 0, vad: new Koncevalnik(), zaporedje: 0, izvedba: null, zadnji: null, obdelanGovorMs: 0, delniVTeku: false, zadnjiDelniGovorMs: 0 } as unknown as Seja;
   s.mirovanje = setTimeout(() => koncaj(root, s), MIROVANJE_MS);
   s.mirovanje.unref?.();
   seje.set(root, s);
@@ -111,7 +121,9 @@ export async function zacniTok(token: string | null, dir?: string): Promise<Izid
 }
 
 export type IzidKosa =
-  | { ok: true; stanje: "poslusam" | "konec" }
+  /** delni: dosedanji prepis govora, samo za prikaz lastniku. */
+  | { ok: true; stanje: "poslusam"; delni?: string }
+  | { ok: true; stanje: "konec" }
   | ({ ok: true; stanje: "izvedeno" } & IzidUkaza)
   | { ok: false; razlog: "ni-seje" | "neveljavno" };
 
@@ -160,8 +172,7 @@ export async function kosToka(id: string, zaporedje: number, pcmB64: string, tok
   }
   s.zaporedje += 1;
   podaljsaj(root, s);
-  // po izvedenem ukazu streznik samo se caka konec izreka; zvok za ukazom ima odjemalec
-  if (!s.izvedba) s.kosi.push(pcm);
+  s.kosi.push(pcm);
   s.bajtov += pcm.length;
   // kopija: Int16Array zahteva sodo poravnavo, Buffer iz zaloge je ne zagotavlja
   const vad = s.vad.dodaj(new Int16Array(pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.length)));
@@ -171,7 +182,9 @@ export async function kosToka(id: string, zaporedje: number, pcmB64: string, tok
     return { ok: true, stanje: "konec" };
   }
   // en delni prepis na premor in naenkrat (drugi se izpusti, ne caka v vrsti)
-  if (s.izvedba || !vad.govor || vad.tihoMs < PREMOR_MS || vad.govorMs === s.zadnjiDelniGovorMs || vad.govorMs > NAJVEC_GOVORA_UKAZA_MS || s.delniVTeku) return { ok: true, stanje: "poslusam" };
+  const govorMs = vad.govorMs - s.obdelanGovorMs; // govor za zadnjim izvedenim ukazom
+  if (s.izvedba || s.delniVTeku || govorMs <= 0 || vad.tihoMs < PREMOR_MS || vad.govorMs === s.zadnjiDelniGovorMs) return { ok: true, stanje: "poslusam" };
+  if (govorMs > NAJVEC_GOVORA_PRIKAZA_MS || (govorMs > NAJVEC_GOVORA_UKAZA_MS && vad.govorMs - s.zadnjiDelniGovorMs < PRIKAZ_NA_MS)) return { ok: true, stanje: "poslusam" };
   s.delniVTeku = true;
   let delni: string | null;
   try {
@@ -182,14 +195,23 @@ export async function kosToka(id: string, zaporedje: number, pcmB64: string, tok
     s.delniVTeku = false;
   }
   const u = delni ? razberiLokalniUkaz(delni) : null;
-  const varen = varenZaGlas(u);
+  const varen = varenZaGlas(u) && govorMs <= NAJVEC_GOVORA_UKAZA_MS;
   dnevnik(`glas-tok: delni znakov=${delni?.length ?? 0} ukaz=${varen ? u!.vrsta : "ne"}`);
   // seja je medtem koncana ali zamenjana, ali se je govor nadaljeval (prepis ne pokriva vsega): izid se zavrze
-  if (!varen || s.izvedba || seje.get(root) !== s || s.vad.stanje().govorMs !== vad.govorMs) return { ok: true, stanje: "poslusam" };
+  if (s.izvedba || seje.get(root) !== s || s.vad.stanje().govorMs !== vad.govorMs) return { ok: true, stanje: "poslusam" };
+  if (!varen) return { ok: true, stanje: "poslusam", ...(delni ? { delni } : {}) };
   s.izvedba = izvediEnkrat(root, u!, delni!, Math.max(0, s.bajtov / 2 - PREDTEK_VZORCEV), odv, dnevnik);
   // seja pocaka na izid ne glede na mirovanje: brez nje koncajTok ne bi vedel za ukaz in posnetek bi ga ponovil
   clearTimeout(s.mirovanje);
   const izid = await s.izvedba;
+  if (izid.uspeh) {
+    // naslednji ukaz: samo govor za tem (tudi ce je prisel med izvajanjem); konec izreka meri ista zaznava naprej
+    s.kosi = [Buffer.concat(s.kosi).subarray((izid.od - s.zacetekKosov) * 2)];
+    s.zacetekKosov = izid.od;
+    s.obdelanGovorMs = vad.govorMs;
+    s.zadnji = izid;
+    s.izvedba = null;
+  }
   if (seje.get(root) === s) podaljsaj(root, s);
   dnevnik(`glas-tok: izveden ${u!.vrsta} ok=${izid.uspeh}`);
   return { ok: true, stanje: "izvedeno", ...izid };
@@ -215,7 +237,7 @@ async function izvediEnkrat(root: string, u: LokalniUkaz, besedilo: string, od: 
 
 /**
  * Odjemalec je koncal snemanje (svoj konec, preklic): seja se zavrze, delni prepis v teku ne izvede nicesar vec. Ce je bil ukaz ze
- * sprozen (tudi ce odgovor kosa se ni prisel), vrne izid: odjemalec takrat v prepis poslje samo govor za ukazom (sicer dvojna izvedba).
+ * sprozen (tudi ce odgovor kosa se ni prisel), vrne zadnji izid: odjemalec takrat v prepis poslje samo govor za ukazom (sicer dvojna izvedba).
  */
 export async function koncajTok(id: string, token: string | null, dir?: string): Promise<{ izveden: IzidUkaza | null }> {
   const root = resolveDataDir(dir);
@@ -223,5 +245,5 @@ export async function koncajTok(id: string, token: string | null, dir?: string):
   const s = seje.get(root);
   if (!s || s.id !== id) return { izveden: null };
   koncaj(root, s);
-  return { izveden: s.izvedba ? await s.izvedba : null };
+  return { izveden: s.izvedba ? await s.izvedba : s.zadnji };
 }

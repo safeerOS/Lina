@@ -78,6 +78,7 @@ import { llmConfigured } from "./llm.server.ts";
 import { asistentPogovorSibkejsi, asistentPogovorZId, asistentZgodovina } from "./asistent-pogovor.server.ts";
 import { govorZaBesedilo, prepisiZvok } from "./glas-pogovor.server.ts";
 import { koledarDodaj, koledarIzbrisi, koledarSeznam, koledarSpremeni } from "./koledar.server.ts";
+import { blokirajStevilko } from "./filter-klicev.server.ts";
 import { imenikSeznam, imenikShrani, imenikIzbrisi } from "./imenik.server.ts";
 import { noviceBeri, noviceDodajVir, noviceOceni, noviceOdstraniVir, noviceOsvezi, noviceShrani } from "./novice.server.ts";
 import { dodajVrzel, listVrzeli, loadPravila, preizkusniOdgovor, savePravila, uskladiRsdoObPoizvedbi } from "./pravila.server.ts";
@@ -1414,6 +1415,15 @@ export const imenikShraniFn = createServerFn({ method: "POST" })
     noStore();
     clearLegacyCookie();
     return imenikShrani(data, await sessionToken());
+  });
+
+/** Gumb »Blokiraj to stevilko« na kartici klica in razveljavitev (T2). */
+export const blokirajStevilkoFn = createServerFn({ method: "POST" })
+  .validator((data: { stevilka?: string; blokiraj?: boolean }) => data ?? {})
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    return blokirajStevilko(data?.stevilka, data?.blokiraj, await sessionToken());
   });
 
 export const imenikIzbrisiFn = createServerFn({ method: "POST" })

@@ -70,6 +70,24 @@ test("izvedeno: snemanje in posiljanje teceta naprej, ustavi vrne izid in govor 
   assert.equal(await t2.ustavi(), null);
 });
 
+test("G1 in G2: vec ukazov - ostanek od zadnjega (tudi ce je zadnji znan sele ob koncu); delni prepis gre v obDelnem", async () => {
+  const govor = (n: number) => new Float32Array(n).map((_, i) => 0.3 * Math.sin(i / 8));
+  const prvi = { ok: true as const, stanje: "izvedeno" as const, uspeh: true, sporocilo: "prvi", od: 4_000 };
+  const l = lazno([{ ok: true, stanje: "poslusam", delni: "pomakni" }, prvi], undefined, { uspeh: true, sporocilo: "drugi", od: 8_000 });
+  const delni: string[] = [];
+  l.v.obDelnem = (b) => void delni.push(b);
+  const t = ustvariTok(l.v);
+  await pocakaj();
+  t.dodaj(govor(4_800), 16_000);
+  await l.odgovori1();
+  t.dodaj(new Float32Array(4_800), 16_000);
+  await l.odgovori1();
+  assert.deepEqual(delni, ["pomakni"]);
+  t.dodaj(govor(4_800), 16_000);
+  const izid = await t.ustavi();
+  assert.deepEqual([izid?.sporocilo, izid?.ostanek?.length], ["drugi", 14_400 - 8_000]);
+});
+
 test("tok izklopljen ali ustavljen med cakanjem: nic se ne poslje in ni dogodka", async () => {
   const l = lazno([{ ok: true, stanje: "poslusam" }], { ok: false });
   const t = ustvariTok(l.v);
