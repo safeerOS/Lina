@@ -938,10 +938,10 @@ class OkoljeLininegaZaslona(unittest.TestCase):
     def test_vodilo_neveljavni_naslovi_dajo_samo_zaslon(self) -> None:
         self._vticnica()
         pravi = self._vodilo()
-        drugo = Path(tempfile.mktemp(prefix="dbus-", dir="/tmp"))  # vodilo uporabnikove seje iz /tmp (dbus-launch): NE
+        drugo = Path(tempfile.mkdtemp(prefix="dbus-", dir="/tmp")) / "bus"  # vodilo uporabnikove seje iz /tmp (dbus-launch): NE
         ds = socket.socket(socket.AF_UNIX)
         ds.bind(str(drugo))
-        self.addCleanup(lambda: (ds.close(), drugo.unlink()))
+        self.addCleanup(lambda: (ds.close(), drugo.unlink(), drugo.parent.rmdir()))
         for naslov in ("unix:path=/run/user/1000/bus", f"unix:path={drugo}", "unix:abstract=/tmp/dbus-abcdef", "tcp:host=evil,port=1",
                        pravi + ";unix:path=/x", pravi.replace("linin-zaslon-run/", "linin-zaslon-run/../linin-zaslon-run/"),
                        pravi.split(",")[0] + ",guid=short", pravi + ",x=y", pravi + "\n", 5, None, ["x"]):
@@ -953,10 +953,10 @@ class OkoljeLininegaZaslona(unittest.TestCase):
 
     def test_vodilo_povezava_na_tujo_vticnico(self) -> None:
         self._vticnica()
-        tuja = Path(tempfile.mktemp(prefix="dbus-", dir="/tmp"))
+        tuja = Path(tempfile.mkdtemp(prefix="dbus-", dir="/tmp")) / "bus"
         ds = socket.socket(socket.AF_UNIX)
         ds.bind(str(tuja))
-        self.addCleanup(lambda: (ds.close(), tuja.unlink()))
+        self.addCleanup(lambda: (ds.close(), tuja.unlink(), tuja.parent.rmdir()))
         run = self.dir / "linin-zaslon-run"
         run.mkdir(mode=0o700)
         (run / "bus").symlink_to(tuja)
