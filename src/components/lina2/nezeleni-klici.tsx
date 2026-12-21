@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import type { Pravila } from "@/lib/lina/types.ts";
-import { sporociloStreznika } from "@/lib/lina/besedila.ts";
+import { dodajIzjemo, drzaveZaIzbiro } from "@/lib/lina/filter-klicev.ts";
+import { jezikVmesnika, sporociloStreznika } from "@/lib/lina/besedila.ts";
 import { savePravilaFn } from "@/lib/lina/functions.ts";
 import { t2 } from "./besedila.ts";
 
@@ -11,6 +12,8 @@ export function NezeleniKlici({ pravila, blokirane, zaseden, onOdblokiraj }: { p
   const idIzjem = useId();
   const [tujina, setTujina] = useState(pravila.zavrniTujino === true);
   const [izjeme, setIzjeme] = useState(pravila.tujinaIzjeme ?? "");
+  const idDrzave = useId();
+  const [drzava, setDrzava] = useState("");
   const [shranjujem, setShranjujem] = useState(false);
   const [izid, setIzid] = useState<{ ok: boolean; besedilo: string } | null>(null);
 
@@ -47,6 +50,14 @@ export function NezeleniKlici({ pravila, blokirane, zaseden, onOdblokiraj }: { p
           <input id={idIzjem} type="text" value={izjeme} maxLength={1000} placeholder="+385, +43, +39" onChange={(e) => setIzjeme(e.target.value)} className="min-w-0 flex-1 rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-1.5 text-sm text-[var(--color-ink)]" />
           <button type="submit" disabled={shranjujem} className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-sheet)] px-3 py-1.5 text-xs font-semibold text-[var(--color-ink)] hover:bg-[var(--color-rule)] disabled:opacity-60">{t2("nezeleniShrani")}</button>
         </form>
+        <div className="flex flex-wrap items-end gap-2">
+          <label htmlFor={idDrzave} className="text-xs font-medium">{t2("nezeleniDrzava")}</label>
+          <select id={idDrzave} value={drzava} onChange={(e) => setDrzava(e.target.value)} className="min-w-0 flex-1 rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-1.5 text-sm text-[var(--color-ink)]">
+            <option value="">{t2("nezeleniIzberi")}</option>
+            {drzaveZaIzbiro(jezikVmesnika()).map((d) => <option key={d.koda} value={d.koda}>{d.ime}</option>)}
+          </select>
+          <button type="button" disabled={shranjujem || !drzava} onClick={() => { const nove = dodajIzjemo(izjeme, drzava); setIzjeme(nove); setDrzava(""); void shrani({ tujinaIzjeme: nove }); }} className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-sheet)] px-3 py-1.5 text-xs font-semibold text-[var(--color-ink)] hover:bg-[var(--color-rule)] disabled:opacity-60">{t2("nezeleniDodaj")}</button>
+        </div>
         <span role="status" className="text-xs text-[var(--color-moss)]">{izid?.ok ? izid.besedilo : ""}</span>
         {izid && !izid.ok ? <p role="alert" className="text-xs font-medium text-[var(--color-signal)]">{izid.besedilo}</p> : null}
         {blokirane.length ? (

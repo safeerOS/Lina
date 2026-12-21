@@ -7,7 +7,7 @@ import path from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { setupOwner } from "./auth.server.ts";
 import { formaCatalog } from "./catalog.ts";
-import { jeKlicVSili, odlocitevFiltra, ocistiBlokirane, razberiIzjemeTujine } from "./filter-klicev.ts";
+import { dodajIzjemo, drzaveZaIzbiro, jeKlicVSili, odlocitevFiltra, ocistiBlokirane, razberiIzjemeTujine } from "./filter-klicev.ts";
 import { blokirajStevilko, preveriKlicatelja, zavrnjeniKlici, NAJVEC_ZAVRNJENIH, zapisiZavrnjenKlic } from "./filter-klicev.server.ts";
 import { imenikShrani } from "./imenik.server.ts";
 import { seznamKlicev } from "./klici-seznam.server.ts";
@@ -210,4 +210,18 @@ describe("filter klicev: SIP in telefon", () => {
     assert.match(await b("./live/telefon-lokalni.ts"), /o\.sprejem\(k\.sid, k\.od\)/);
     assert.match(await b("./voice.server.ts"), /if \(await preveriKlicatelja\(params\.From \?\? "", r\)\) return;/);
   });
+});
+
+it("izbira drzave po imenu: dovoljena drzava klice, ostala tujina je zavrnjena; vpisano ostane, brez podvojenih", () => {
+  const sl = drzaveZaIzbiro("sl");
+  assert.ok(sl.some((d) => d.koda === "+43" && d.ime === "Avstrija (+43)"), JSON.stringify(sl.slice(0, 3)));
+  assert.ok(sl.every((d) => /^\+[1-9]\d{0,2}$/.test(d.koda) && d.koda !== "+386"));
+  assert.equal(dodajIzjemo("", "+43"), "+43");
+  assert.equal(dodajIzjemo("+385, ", "+43"), "+385, +43");
+  assert.equal(dodajIzjemo("+385, +43", "+43"), "+385, +43");
+  const p = { zavrniTujino: true, tujinaIzjeme: dodajIzjemo("+385", "+43") };
+  assert.equal(odlocitevFiltra("+431234567", p, []), null);
+  assert.equal(odlocitevFiltra("+3851234567", p, []), null);
+  assert.equal(odlocitevFiltra("+491234567", p, []), "tujina");
+  assert.equal(odlocitevFiltra("+38640000000", p, []), null);
 });
