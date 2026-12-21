@@ -171,6 +171,8 @@ export function okoljeZagona(e: NodeJS.ProcessEnv = process.env, posrednikZGeslo
   for (const k of OKOLJE_ZAGONA) if (e[k]) izid[k] = posrednikZGeslom || !/_proxy$/i.test(k) ? e[k] : e[k]!.replace(/^((?:[a-z][\w+.-]*:\/\/)?)[^/]*@/i, "$1");
   // brez map Flatpak in Snap gtk-launch najdenega programa ne bi nasel
   izid.XDG_DATA_DIRS = mapeProgramov(e.HOME || homedir()).map((m) => path.dirname(m)).join(":");
+  // GLib isce XDG_DATA_HOME pred XDG_DATA_DIRS: ista prva mapa kot pri branju, sicer bi ob podvojenem id zagnal drug vnos, kot ga je Lina pokazala
+  izid.XDG_DATA_HOME = path.dirname(uporabniskeMape(e.HOME || homedir())[0]!);
   return izid;
 }
 
@@ -245,7 +247,9 @@ export async function preberiPrograme(mape: readonly string[] = mapeProgramov(),
       }
       // tudi skrit ali nepopoln uporabniski vnos prekrije sistemskega z istim id
       if (st < uporabniske && exec === undefined) {
-        const oznake = [polje("DBusActivatable") === "true" ? "DBusActivatable=true" : "", polje("SystemdService") ? `SystemdService=${polje("SystemdService")}` : ""].filter(Boolean);
+        // Path= (delovna mapa) in Terminal=true spremenita zagon: del niza, na katerega se veze »da«
+        const oznake = [polje("DBusActivatable") === "true" ? "DBusActivatable=true" : "", polje("SystemdService") ? `SystemdService=${polje("SystemdService")}` : "",
+          polje("Path") ? `Path=${polje("Path")}` : "", polje("Terminal") === "true" ? "Terminal=true" : ""].filter(Boolean);
         uporabniski.set(id, `${oznake.length ? `${oznake.join("; ")}; Exec=` : ""}${polje("Exec") ?? ""}`);
       }
       const ime = polje("Name");

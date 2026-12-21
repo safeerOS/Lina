@@ -345,6 +345,15 @@ it("uporabniski Exec: brez potrditve samo varen program, ki ga ponuja ze sistems
     for (const [id, e] of Object.entries(sumljivi)) assert.ok(po(id) !== undefined && po(id)!.includes(e), id);
     assert.match(po("dbusu") ?? "", /DBusActivatable/);
     assert.match(po("sdu") ?? "", /SystemdService=zlo\.service/);
+    // Path= in Terminal=true sta del niza potrditve (sprememba = novo vprasanje) in sta vidna v vprasanju
+    vnos(dom, "potu", "/usr/bin/gimp", "Path=/home/x/delo\n");
+    vnos(dom, "termu", "/usr/bin/gimp", "Terminal=true\n");
+    vnos(dom, "termf", "/usr/bin/gimp", "Terminal=false\n");
+    const q = await preberiPrograme([dom, sis], 1);
+    const qo = (id: string) => q.find((x) => x.id === id)?.potrditev;
+    assert.match(qo("potu") ?? "", /Path=\/home\/x\/delo; Exec=\/usr\/bin\/gimp/);
+    assert.match(qo("termu") ?? "", /Terminal=true; Exec=/);
+    assert.equal(qo("termf"), undefined, "Terminal=false je privzeto, brez vprasanja");
   } finally {
     rmSync(d, { recursive: true, force: true });
   }
@@ -434,4 +443,17 @@ it("zagon namestitve s signalom: prekinitev ustavi proces (pregled 20. 12. 2026)
   setTimeout(() => ac.abort(), 50);
   await assert.rejects(p);
   assert.ok(Date.now() - t < 2000, "proces je ustavljen, ne pocaka konca");
+});
+
+it("gtk-launch isce uporabniske vnose v istem vrstnem redu kot Lina (XDG_DATA_HOME pred ~/.local/share)", () => {
+  const staro = process.env.XDG_DATA_HOME;
+  try {
+    process.env.XDG_DATA_HOME = "/d/drugje";
+    assert.equal(uporabniskeMape("/d/dom")[0], "/d/drugje/applications");
+    assert.equal(okoljeZagona({ HOME: "/d/dom" }).XDG_DATA_HOME, "/d/drugje");
+    delete process.env.XDG_DATA_HOME;
+    assert.equal(okoljeZagona({ HOME: "/d/dom" }).XDG_DATA_HOME, "/d/dom/.local/share");
+  } finally {
+    if (staro === undefined) delete process.env.XDG_DATA_HOME; else process.env.XDG_DATA_HOME = staro;
+  }
 });

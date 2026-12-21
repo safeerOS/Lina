@@ -1155,6 +1155,10 @@ async function asistentPogovorNotranji(
   izPovezaveOS = false,
   /** Zahteva iz okna lupine (veljaven zeton); brez gesla pogoj za »razveljavi zadnje«. */
   izLupine = false,
+  /** Okno Line pove, da je sporocilo natipkano (ne prepis govora): samo tak »da« si Lina zapomni za zaganjalnik. Manjka = ne. */
+  tipkano = false,
+  /** Lazne odvisnosti lokalnih ukazov samo za preizkuse (kot odvNovic); produkcijski vhodi jih ne podajo. */
+  odvLokalnih?: import("./lokalni-ukazi.server.ts").OdvisnostiLokalnih,
 ): Promise<{ ok: boolean; sporocilo: string; zgodovina: SporociloAsistenta[]; sibkejsi?: PonudbaSibkejsega; mejaPorabe?: true; privolitev?: ProsnjaPrivolitve }> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
@@ -1218,8 +1222,8 @@ async function asistentPogovorNotranji(
     const { lokalniUkazIzBesedila, izvediLokalniUkaz, brezModela } = await import("./lokalni-ukazi.server.ts");
     // brez zadnjega Lininega sporocila »da« nikoli ne potrdi cakajocega klika ali snemanja
     const lokalni = lokalniUkazIzBesedila(root, novo, potrjuje ? zadnjiLinin : undefined);
-    if (lokalni && (await brezModela(root, lokalni))) {
-      const iz = await izvediLokalniUkaz(root, lokalni, izPovezaveOS ? { izPovezaveOS: true } : undefined);
+    if (lokalni && (await brezModela(root, lokalni, odvLokalnih))) {
+      const iz = await izvediLokalniUkaz(root, lokalni, { ...odvLokalnih, ...(izPovezaveOS ? { izPovezaveOS: true } : tipkano ? { izOknaLine: true } : {}) });
       return { ok: true as const, sporocilo: "", zgodovina: await zapisiLokalniUkaz(root, lokalni, besedilo, iz, oznakaOS) };
     }
   }

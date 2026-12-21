@@ -31,6 +31,9 @@ export const slD = {
   gesloNastavljeno: "Geslo lastnika je nastavljeno in varuje delo agentov na računalniku.",
   gesloAktivno: "Aktivno",
   naslovDejanja: "Dovoljenja za dejanja",
+  programiNaslov: "Programi brez vprašanja",
+  programiRazlaga: "Uporabniški zaganjalniki, ki ste jih v oknu Line potrdili z »da«. Lina jih odpre brez vprašanja, dokler se ukaz ne spremeni; vsaka sprememba pomeni novo vprašanje. V oknu Line lahko rečete tudi »pokaži dovoljene programe« ali »pozabi dovoljenje za <program>«.",
+  programiPrazno: "Noben program se ne odpre brez vprašanja.",
 };
 
 export const enD: Record<keyof typeof slD, string> = {
@@ -59,6 +62,9 @@ export const enD: Record<keyof typeof slD, string> = {
   gesloNastavljeno: "The owner password is set and protects the agents' work on the computer.",
   gesloAktivno: "Active",
   naslovDejanja: "Permissions for actions",
+  programiNaslov: "Programs without a question",
+  programiRazlaga: "User launchers you confirmed with »yes« in Lina's window. Lina opens them without asking until the command changes; any change means a new question. In Lina's window you can also say »show allowed programs« or »forget permission for <program>«.",
+  programiPrazno: "No program opens without a question.",
 };
 
 export function tD(kljuc: keyof typeof slD): string {

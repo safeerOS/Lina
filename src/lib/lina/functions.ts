@@ -72,6 +72,7 @@ import { nastaviNaslovKlicev, pozabiTwilio, povezi as poveziTwilio, stanjeTwilio
 import { pozabiSonioxKljuc, shraniSonioxKljuc, stanjeSoniox } from "./soniox-kljuc.server.ts";
 import { dovoliStran, preklicStran, seznamStrani } from "./strani-dovoljenja.server.ts";
 import { prekliciDovoljenje, seznamDovoljenj } from "./dovoljenja-podobne.server.ts";
+import { pozabiDovoljenProgram, seznamDovoljenihProgramov } from "./dovoljeni-programi.server.ts";
 import { pozabiNastavitveSip, preberiNastavitveSip, shraniNastavitveSip, stanjeRegistracijeSip } from "./sip/sluzba-sip.server.ts";
 import { nastaviPot, pot } from "./pot.server.ts";
 import { llmConfigured } from "./llm.server.ts";
@@ -1214,12 +1215,12 @@ async function zahtevaIzLupine(): Promise<boolean> {
 }
 
 export const asistentFn = createServerFn({ method: "POST" })
-  .validator((data: { besedilo?: string; idSporocila?: string; priponke?: Array<{ ime: string; mime: string; podatki: string }> }) => data ?? {})
+  .validator((data: { besedilo?: string; idSporocila?: string; priponke?: Array<{ ime: string; mime: string; podatki: string }>; tipkano?: boolean }) => data ?? {})
   .handler(async ({ data }) => {
     noStore();
     clearLegacyCookie();
     // Priponke preveri pripraviPriponke (vrsta po vsebini, velikost, ponudnik); tu gre naprej samo seznam.
-    return asistentPogovorZId(data?.idSporocila, String(data?.besedilo ?? ""), await sessionToken(), undefined, Array.isArray(data?.priponke) ? data.priponke : undefined, undefined, undefined, undefined, undefined, await zahtevaIzLupine());
+    return asistentPogovorZId(data?.idSporocila, String(data?.besedilo ?? ""), await sessionToken(), undefined, Array.isArray(data?.priponke) ? data.priponke : undefined, undefined, undefined, undefined, undefined, await zahtevaIzLupine(), data?.tipkano === true);
   });
 
 /** F4: umakne zadnjo izmenjavo (nic se ne izbrise), odjemalec nato sporocilo (ali popravljeno besedilo) poslje znova. */
@@ -1845,6 +1846,20 @@ export const prekliciDovoljenjeFn = createServerFn({ method: "POST" })
     noStore();
     clearLegacyCookie();
     return prekliciDovoljenje(await sessionToken(), data?.id);
+  });
+
+export const seznamDovoljenihProgramovFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  return seznamDovoljenihProgramov(await sessionToken());
+});
+
+export const pozabiDovoljenProgramFn = createServerFn({ method: "POST" })
+  .validator((data: { id?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    return pozabiDovoljenProgram(await sessionToken(), data?.id);
   });
 
 export const preklicStranFn = createServerFn({ method: "POST" })

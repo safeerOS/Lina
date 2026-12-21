@@ -4,6 +4,7 @@
  * preveri tu. Vir zamisli je primerjava z drugim pomocnikom (samo vedenje); koda je nasa.
  */
 import { najdiStran } from "../../components/lina2/okvir-meni.ts";
+import { jeDovoljen, nikoliZapomni, pozabiDovoljen, preberiDovoljene, ujemaIme, zapomniDovoljen } from "./dovoljeni-programi.server.ts";
 import { razresiJezikUporabnika } from "./jezik.server.ts";
 import type { LokalniUkaz } from "./lokalni-ukazi.ts";
 import type { IzidLokalnega, OdvisnostiLokalnih } from "./lokalni-ukazi.server.ts";
@@ -70,13 +71,17 @@ async function odpriNamescen(k: Kontekst, u: Extract<UkazNamizja, { vrsta: "odpr
   const p = edenProgram(ime, await namesceniProgrami(odv));
   if (!p) return napaka(b(`Med nameščenimi programi ni natanko enega z imenom »${kratko(ime, 40)}«, zato nisem odprla ničesar.`, `There is not exactly one installed program named "${kratko(ime, 40)}", so I opened nothing.`));
   // uporabniski vnos (prekrije sistemskega ali zazene program zunaj sistemskih map): lastnik vidi ime in Exec in odgovori »da»; »da« velja za ta Exec
-  if (p.potrditev && (u.potrjeno?.id !== p.id || u.potrjeno.exec !== p.potrditev)) {
+  const potrjeno = !!p.potrditev && u.potrjeno?.id === p.id && u.potrjeno.exec === p.potrditev;
+  const zapomni = !!p.potrditev && !nikoliZapomni(p.potrditev);
+  // zapomnjena potrditev (isti id in natanko isti niz) velja samo v oknu Line; jeDovoljen zavrze dovoljenje za spremenjen niz
+  const dovoljen = !!p.potrditev && !potrjeno && (await jeDovoljen(k.root, p.id, p.potrditev)) && zapomni && !!odv.izOknaLine && !odv.izPovezaveOS;
+  if (p.potrditev && !potrjeno && !dovoljen) {
     const prikaz = prikazExec(p.potrditev);
     // vticnica OS (lahko telefon ali glas): vprasanja s potrditvijo tam ni; odpre se samo iz okna Line
     if (odv.izPovezaveOS) return napaka(b(`»${cisto(p.ime, 60)}« je uporabniški vnos, ki ga odprem samo po potrditvi v oknu Line na računalniku.`, `"${cisto(p.ime, 60)}" is a user entry that I open only after confirmation in Lina's window on the computer.`));
     if (!prikaz) return napaka(b(`»${cisto(p.ime, 60)}« je uporabniški vnos, katerega ukaza ne morem pokazati v celoti (prazen, predolg ali z nevidnimi znaki), zato ga ne odprem. Odprite ga sami, če ga poznate.`, `"${cisto(p.ime, 60)}" is a user entry whose command I cannot show in full (empty, too long or with invisible characters), so I will not open it. Open it yourself if you know it.`));
     // celoten surov Exec v ograjenem bloku (MarkdownMini ga izrise dobesedno v <pre>): »da« se veze natanko nanj
-    const vprasanje = b(`Odprem »${cisto(p.ime, 60)}«? To je uporabniški vnos, ki zažene:\n\`\`\`\n${prikaz}\n\`\`\`\nOdgovorite »da« (velja 1 minuto).`, `Shall I open "${cisto(p.ime, 60)}"? It is a user entry that runs:\n\`\`\`\n${prikaz}\n\`\`\`\nAnswer "yes" (valid for 1 minute).`);
+    const vprasanje = b(`Odprem »${cisto(p.ime, 60)}«? To je uporabniški vnos, ki zažene:\n\`\`\`\n${prikaz}\n\`\`\`\nOdgovorite »da« (velja 1 minuto). ${zapomni ? `Lina si bo potrditev zapomnila, dokler se ukaz ne spremeni; prekličete jo z »pozabi dovoljenje za ${cisto(p.ime, 60)}«.` : "Tega ukaza si ne zapomnim; vprašam vsakič."}`, `Shall I open "${cisto(p.ime, 60)}"? It is a user entry that runs:\n\`\`\`\n${prikaz}\n\`\`\`\nAnswer "yes" (valid for 1 minute). ${zapomni ? `Lina will remember this until the command changes; revoke it with "forget permission for ${cisto(p.ime, 60)}".` : "I will not remember this command; I ask every time."}`);
     (await import("./lokalni-ukazi.server.ts")).cakajNaDa(k.root, { vrsta: "odpri_program", ime, potrjeno: { id: p.id, exec: p.potrditev } }, vprasanje);
     // ok: false - nic ni izvedeno; postopek se tu ustavi
     return napaka(vprasanje);
@@ -90,7 +95,29 @@ async function odpriNamescen(k: Kontekst, u: Extract<UkazNamizja, { vrsta: "odpr
   });
   const prikaz = cisto(p.ime, 60);
   if (!odprto) return napaka(b(`${prikaz} je nameščen, a se ni odprl.`, `${prikaz} is installed but did not open.`));
+  // samo »da« iz okna Line (asistent-pogovor); vticnica OS, telefon, MCP in postopek tega niso
+  if (potrjeno && zapomni && odv.izOknaLine && !odv.izPovezaveOS) await zapomniDovoljen(k.root, { id: p.id, ime: p.ime, potrditev: p.potrditev! });
   return uspeh(okoljeLininegaZaslona() ? b(`Odprla sem ${prikaz} na Lininem zaslonu.`, `I opened ${prikaz} on Lina's screen.`) : b(`Odprla sem ${prikaz}.`, `I opened ${prikaz}.`));
+}
+
+/** »pokaži dovoljene programe« in »pozabi dovoljenje za <program>« (sl/en). */
+/** »pozabi dovoljenje za X« je lokalen samo, ce je X zapomnjen; sicer stavek gre modelu (kot »odpri« brez zadetka). */
+export const jeZapomnjen = async (root: string, ime: string): Promise<boolean> => (await preberiDovoljene(root)).some((x) => ujemaIme(x, ime));
+
+export async function dovoljeniProgrami(k: Kontekst, u: Extract<LokalniUkaz, { vrsta: "dovoljeni_programi" }>): Promise<IzidLokalnega> {
+  const en = (await razresiJezikUporabnika(k.root).catch(() => "sl")) === "en";
+  const b: Besedilo = (sl, ang) => (en ? ang : sl);
+  if (u.pozabi !== undefined) {
+    const ven = await pozabiDovoljen(k.root, u.pozabi);
+    const imena = ven.map((x) => cisto(x.ime, 60)).join(", ");
+    return ven.length
+      ? uspeh(b(`Dovoljenje za ${imena} sem pozabila; naslednjič vas spet vprašam.`, `I forgot the permission for ${imena}; next time I will ask again.`))
+      : napaka(b(`Za »${kratko(u.pozabi, 40)}« nimam zapomnjenega dovoljenja.`, `I have no remembered permission for "${kratko(u.pozabi, 40)}".`));
+  }
+  const vsi = await preberiDovoljene(k.root);
+  if (!vsi.length) return uspeh(b("Nobenega programa ne odprem brez vprašanja.", "I open no program without asking."));
+  return uspeh(b(`Brez vprašanja odprem (dokler se ukaz ne spremeni): ${vsi.map((x) => cisto(x.ime, 60)).join(", ")}. Prekličete z »pozabi dovoljenje za <program>«.`,
+    `I open these without asking (until the command changes): ${vsi.map((x) => cisto(x.ime, 60)).join(", ")}. Revoke with "forget permission for <program>".`));
 }
 
 /* ------------------------------------------------------------------ »preklopi na <okno>« */

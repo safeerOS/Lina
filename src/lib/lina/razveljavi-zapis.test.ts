@@ -673,7 +673,7 @@ describe("razveljavi zadnje: ukaz samo lastnika", () => {
   it("oba vhoda v functions.ts podata zeton lupine na pravo mesto (izLupine, ne izPovezaveOS)", () => {
     const fn = readFileSync(new URL("./functions.ts", import.meta.url), "utf8");
     assert.match(fn, /razveljaviKotLastnik\(await sessionToken\(\), await zahtevaIzLupine\(\), data\.id\)/);
-    assert.match(fn, /asistentPogovorZId\(.*data\.priponke : undefined, undefined, undefined, undefined, undefined, await zahtevaIzLupine\(\)\);/);
+    assert.match(fn, /asistentPogovorZId\(.*data\.priponke : undefined, undefined, undefined, undefined, undefined, await zahtevaIzLupine\(\), data\?\.tipkano === true\);/);
     assert.match(fn, /function zahtevaIzLupine\(\)[\s\S]{0,200}return veljavenZetonLupine\(getRequest\(\)\.headers\.get\(GLAVA_LUPINE\), zetonLupine\(\)\);/);
   });
 

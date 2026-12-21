@@ -823,7 +823,8 @@ export function AsistentPanel({
       const idSporocila = crypto.randomUUID().replace(/-/g, "");
       const ctrl = new AbortController();
       ustaviRef.current = ctrl;
-      const delo = asistentFn({ data: podatki ? { besedilo: novo, idSporocila, priponke: podatki } : { besedilo: novo, idSporocila } });
+      // tipkano: samo tak »da« si Lina zapomni za zaganjalnik; prepis govora (mikrofon) nikoli
+      const delo = asistentFn({ data: podatki ? { besedilo: novo, idSporocila, priponke: podatki, tipkano: !glasovno } : { besedilo: novo, idSporocila, tipkano: !glasovno } });
       let izid: Awaited<typeof delo>;
       try {
         izid = await zUstavitvijo(delo, ctrl.signal);

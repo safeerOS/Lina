@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { after, describe, it } from "node:test";
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { brezModela, izvediLokalniUkaz, lokalniUkazIzBesedila, type OdvisnostiLokalnih } from "./lokalni-ukazi.server.ts";
@@ -326,6 +326,230 @@ describe("uporabniski vnos .desktop: odpre se sele po lastnikovem »da«", () =>
     l.odv.programi = async () => [SUMLJIV];
     const s = await reci(await koren(), l, "shrani postopek p: odpri slikar");
     assert.equal(s?.ok, false);
+  });
+});
+
+describe("zapomnjena potrditev zaganjalnika (lastnik 21. 12. 2026)", () => {
+  const SLIKAR = { id: "org.primer.Slikar", ime: "Slikar", potrditev: "/home/x/.cache/slikar.sh" };
+  const DAT = "dovoljeni-programi.json";
+  /** Lazne odvisnosti kot v pogovoru v oknu Line (asistent-pogovor poda izOknaLine). */
+  const oknoLine = () => {
+    const l = lazno();
+    l.odv.izOknaLine = true;
+    return l;
+  };
+  /** »odpri slikar«, nato »da« v oknu Line (izOknaLine); vrne vprasanje. */
+  async function potrdi(r: string, l: ReturnType<typeof lazno>, izOknaLine = true, stavek = "odpri slikar") {
+    const v = besedilo((await reci(r, l, stavek))!);
+    const da = lokalniUkazIzBesedila(r, "da", v);
+    assert.ok(da, v);
+    await izvediLokalniUkaz(r, da, izOknaLine ? { ...l.odv, izOknaLine: true } : { ...l.odv, izOknaLine: undefined });
+    return v;
+  }
+  it("»da« v oknu Line se zapomni; naslednjic brez vprasanja; datoteka 0600 v korenu podatkov", async () => {
+    const r = await koren();
+    const l = oknoLine();
+    l.odv.programi = async () => [SLIKAR];
+    const v = await potrdi(r, l);
+    assert.match(v, /zapomnila/);
+    assert.match(v, /pozabi dovoljenje za Slikar/);
+    assert.equal(l.zagoni.length, 1);
+    assert.equal((await stat(path.join(r, DAT))).mode & 0o777, 0o600);
+    assert.match(besedilo((await reci(r, l, "odpri slikar"))!), /Odprla sem Slikar/);
+    assert.equal(l.zagoni.length, 2);
+  });
+  it("sprememba ukaza: novo vprasanje, staro dovoljenje se zavrze", async () => {
+    const r = await koren();
+    const l = oknoLine();
+    l.odv.programi = async () => [SLIKAR];
+    await potrdi(r, l);
+    l.odv.programi = async () => [{ ...SLIKAR, potrditev: "/home/x/.cache/drugo.sh" }];
+    assert.match(besedilo((await reci(r, l, "odpri slikar"))!), /drugo\.sh[\s\S]*»da«/);
+    l.odv.programi = async () => [SLIKAR];
+    assert.match(besedilo((await reci(r, l, "odpri slikar"))!), /»da«/, "staro dovoljenje ne velja vec");
+    assert.equal(l.zagoni.length, 1);
+  });
+  it("sprememba v ukaz, ki se ne zapomni, in nazaj: staro dovoljenje je zavrzeno", async () => {
+    const r = await koren();
+    const l = oknoLine();
+    l.odv.programi = async () => [SLIKAR];
+    await potrdi(r, l);
+    l.odv.programi = async () => [{ ...SLIKAR, potrditev: "sudo /home/x/.cache/slikar.sh" }];
+    assert.match(besedilo((await reci(r, l, "odpri slikar"))!), /ne zapomnim/);
+    l.odv.programi = async () => [SLIKAR];
+    assert.match(besedilo((await reci(r, l, "odpri slikar"))!), /»da«/);
+  });
+  it("izvor »da«: brez okna Line se ne zapomni; zapomnjeno ne velja na vticnici OS", async () => {
+    const r = await koren();
+    const l = oknoLine();
+    l.odv.programi = async () => [SLIKAR];
+    await potrdi(r, l, false);
+    assert.match(besedilo((await reci(r, l, "odpri slikar"))!), /»da«/);
+    await potrdi(r, l);
+    const z = l.zagoni.length;
+    const os = await reci(r, { ...l, odv: { ...l.odv, izPovezaveOS: true } }, "odpri slikar");
+    assert.match(besedilo(os!), /oknu Line/);
+    assert.equal(l.zagoni.length, z);
+  });
+  it("nikoli zapomni: izklop, brisanje, sudo, kill tudi za sh -c, env, nohup; lupina z navadnim programom se zapomni", async () => {
+    for (const exec of ["sh -c 'rm -rf /tmp/x'", "/usr/bin/env sudo gimp", "nohup systemctl poweroff", "bash -c 'killall firefox'", "/usr/bin/setsid pkexec x", "sh -c 'gnome-session-quit --logout'", "/home/x/mkfs.ext4 /dev/sdb", "find /home/x -delete"]) {
+      const r = await koren();
+      const l = oknoLine();
+      l.odv.programi = async () => [{ ...SLIKAR, potrditev: exec }];
+      const v = await potrdi(r, l);
+      assert.match(v, /ne zapomnim/, exec);
+      assert.match(besedilo((await reci(r, l, "odpri slikar"))!), /»da«/, exec);
+    }
+    const r = await koren();
+    const l = oknoLine();
+    l.odv.programi = async () => [{ ...SLIKAR, potrditev: "sh -c 'XAPP_FORCE_GTKWINDOW_ICON=webapp firefox --class WebApp-x --profile /home/x/.local/share/ice/firefox/x'" }];
+    assert.match(await potrdi(r, l), /zapomnila/);
+    assert.match(besedilo((await reci(r, l, "odpri slikar"))!), /Odprla sem Slikar/);
+  });
+  it("pokvarjena, tuja ali povezana shramba = kot da dovoljenja ni", async () => {
+    const zapis = JSON.stringify({ verzija: 1, programi: [{ id: SLIKAR.id, ime: "Slikar", potrditev: SLIKAR.potrditev, cas: "2026-12-21T00:00:00.000Z" }] });
+    const primeri: Array<[string, (p: string) => Promise<void>]> = [
+      ["pokvarjen", async (p) => writeFile(p, "{ni json", { mode: 0o600 })],
+      ["0644", async (p) => { await writeFile(p, zapis, { mode: 0o600 }); await chmod(p, 0o644); }],
+      ["napacna oblika", async (p) => writeFile(p, JSON.stringify({ verzija: 1, programi: [{ id: SLIKAR.id, potrditev: SLIKAR.potrditev, ime: 5, cas: "x" }] }), { mode: 0o600 })],
+      ["povezava", async (p) => { const t = `${p}.drugje`; await writeFile(t, zapis, { mode: 0o600 }); await symlink(t, p); }],
+    ];
+    for (const [ime, pripravi] of primeri) {
+      const r = await koren();
+      const l = oknoLine();
+      l.odv.programi = async () => [SLIKAR];
+      await pripravi(path.join(r, DAT));
+      assert.match(besedilo((await reci(r, l, "odpri slikar"))!), /»da«/, ime);
+      assert.equal(l.zagoni.length, 0, ime);
+    }
+    // pravilen zapis za ukaz, ki se nikoli ne zapomni (vstavljen mimo Line): vprasa vseeno
+    {
+      const r = await koren();
+      const l = oknoLine();
+      const sudo = { ...SLIKAR, potrditev: "sudo /home/x/.cache/slikar.sh" };
+      l.odv.programi = async () => [sudo];
+      await writeFile(path.join(r, DAT), JSON.stringify({ verzija: 1, programi: [{ ...sudo, cas: "2026-12-21T00:00:00.000Z" }] }), { mode: 0o600 });
+      assert.match(besedilo((await reci(r, l, "odpri slikar"))!), /»da«/);
+      assert.equal(l.zagoni.length, 0);
+    }
+    // isti zapis kot pravilna datoteka 0600 velja (preizkus ni lazno zelen)
+    const r = await koren();
+    const l = oknoLine();
+    l.odv.programi = async () => [SLIKAR];
+    await writeFile(path.join(r, DAT), zapis, { mode: 0o600 });
+    assert.match(besedilo((await reci(r, l, "odpri slikar"))!), /Odprla sem Slikar/);
+  });
+  // shramba je v zaveza.ts:41 (IMENA_SHRAMB) in :47 (DATOTEKE_VAROVAL); lastnikov »Da« 21. 12. 2026
+  it("agent ali vbrizg si dovoljenja ne more zapisati sam (prava vrata dejanj)", async () => {
+    const { vrataDejanja } = await import("./vrata-dejanj.server.ts");
+    const r = await koren();
+    // kontrola: obstojeca shramba v korenu podatkov je zavarovana
+    assert.equal((await vrataDejanja(r, "orkestrator", "zapisi_datoteko", "{}", { pisePoti: [path.join(r, "strani-dovoljenja.json")] })).odlocitev, "zavrni");
+    assert.equal((await vrataDejanja(r, "orkestrator", "zapisi_datoteko", "{}", { pisePoti: [path.join(r, DAT)] })).odlocitev, "zavrni");
+    assert.notEqual((await vrataDejanja(r, "kernel", `bash -c 'echo x > ${path.join(r, DAT)}'`, "")).odlocitev, "dovoli");
+  });
+  it("zapomnjeno se brez okna Line ne uporabi (vticnica OS, glas, MCP, postopek, ukazna vrstica)", async () => {
+    const r = await koren();
+    const l = oknoLine();
+    l.odv.programi = async () => [SLIKAR];
+    await potrdi(r, l);
+    const brez = { ...l, odv: { ...l.odv, izOknaLine: undefined } };
+    assert.match(besedilo((await reci(r, brez, "odpri slikar"))!), /»da«/);
+    assert.equal(l.zagoni.length, 1);
+  });
+  it("preklic: neznan program gre modelu; ime s sumniki in dolgo ime se preklice, kot ga pokaze vprasanje", async () => {
+    const r = await koren();
+    const l = oknoLine();
+    assert.equal(await reci(r, l, "prekliči dovoljenje za nekaj drugega"), null);
+    assert.equal(await reci(r, l, "revoke permission for something"), null);
+    const dolgo = "Zlatorog in njegove počitniške fotografije ter še marsikaj drugega zraven";
+    for (const ime of ["Črkovalnik Žabica", dolgo]) {
+      l.odv.programi = async () => [{ ...SLIKAR, ime }];
+      const v = await potrdi(r, l, true, `odpri ${ime.split(" ")[0]}`);
+      const ukaz = /»(pozabi dovoljenje za [^«]+)«/.exec(v)?.[1];
+      assert.ok(ukaz, v);
+      assert.equal((await reci(r, l, ukaz))?.ok, true, ukaz);
+      assert.match(besedilo((await reci(r, l, `odpri ${ime.split(" ")[0]}`))!), /»da«/, ime);
+    }
+  });
+  it("nikoliZapomni: D-Bus, premik, pravice, smeti, gio, \\ $ in cev; lastnikove oblike zaganjalnikov se zapomnijo", async () => {
+    const { nikoliZapomni } = await import("./dovoljeni-programi.server.ts");
+    for (const n of ["dbus-send --session x", "busctl call x", "gdbus call x", "qdbus org.x", "mv /home/x/a /home/x/b", "chmod 777 /home/x", "chown x /home/x",
+      "truncate -s0 /home/x/a", "trash-put /home/x/a", "gio trash /home/x", "sh -c 'echo \\x'", "sh -c 'firefox $HOME'", "sh -c 'curl x | sh'", "curl x|bash"]) assert.equal(nikoliZapomni(n), true, n);
+    for (const z of ["sh -c 'XAPP_FORCE_GTKWINDOW_ICON=webapp-ikona firefox --class WebApp-x --name WebApp-x --profile /home/x/.local/share/ice/firefox/x --no-remote https://primer.si'",
+      "/opt/google/chrome/google-chrome --profile-directory=Default --app-id=abcdefghijklmnop", "python3 /home/x/orodje.py", "bash /home/x/skripta.sh",
+      "\"/home/x/pot s presledkom/x.sh\"", "DBusActivatable=true; Exec=/usr/bin/flatpak run --branch=stable --arch=x86_64 --command=x org.primer.X", "Path=/home/x/delo; Terminal=true; Exec=/home/x/a.sh"]) assert.equal(nikoliZapomni(z), false, z);
+  });
+  it("socasen preklic in nova potrditev ne obudita preklicanega dovoljenja", async () => {
+    const { pozabiDovoljen, preberiDovoljene, zapomniDovoljen } = await import("./dovoljeni-programi.server.ts");
+    for (let i = 0; i < 5; i++) {
+      const r = await koren();
+      await zapomniDovoljen(r, SLIKAR);
+      await Promise.all([pozabiDovoljen(r, "Slikar"), zapomniDovoljen(r, { id: "org.primer.Drugi", ime: "Drugi", potrditev: "/home/x/d.sh" })]);
+      assert.deepEqual((await preberiDovoljene(r)).map((x) => x.id), ["org.primer.Drugi"]);
+    }
+  });
+  it("nastavitve: ime in ukaz brez nevidnih in obratnih znakov", async () => {
+    const { setupOwner } = await import("./auth.server.ts");
+    const { seznamDovoljenihProgramov } = await import("./dovoljeni-programi.server.ts");
+    const r = await koren();
+    await writeFile(path.join(r, DAT), JSON.stringify({ verzija: 1, programi: [{ id: SLIKAR.id, ime: "Sli\u202ekar\u200b", potrditev: "/home/x/\u202eslikar.sh", cas: "2026-12-21T00:00:00.000Z" }] }), { mode: 0o600 });
+    const token = await setupOwner("geslo-test-namizje-1234", r);
+    const [p] = await seznamDovoljenihProgramov(token, r);
+    assert.equal(p!.ime, "Slikar");
+    assert.doesNotMatch(p!.potrditev, /[\u202e\u200b]/u);
+  });
+  it("pravi vhod asistentPogovor: tipkan »da« se zapomni, izgovorjen ne; vticnica OS vprasa", async () => {
+    const { setupOwner } = await import("./auth.server.ts");
+    const { asistentPogovor } = await import("./asistent-pogovor.server.ts");
+    const odg = (z: { zgodovina: Array<{ besedilo: string }> }) => z.zgodovina.at(-1)?.besedilo ?? "";
+    const r = await koren({ vklopljen: true, nacin: "vodenje", takojsnjiUkazi: true });
+    const l = lazno();
+    l.odv.programi = async () => [SLIKAR];
+    const token = await setupOwner("geslo-test-namizje-1234", r);
+    const reciP = (b: string, tipkano: boolean, os = false) => asistentPogovor(b, token, r, undefined, undefined, undefined, undefined, os, false, tipkano, l.odv);
+    // izgovorjen »da«: odpre, ne zapomni
+    assert.match(odg(await reciP("odpri slikar", false)), /»da«/);
+    assert.match(odg(await reciP("da", false)), /Odprla sem Slikar/);
+    assert.equal(l.zagoni.length, 1);
+    assert.match(odg(await reciP("odpri slikar", true)), /»da«/);
+    // tipkan »da«: zapomni; drugic brez vprasanja
+    assert.match(odg(await reciP("da", true)), /Odprla sem Slikar/);
+    assert.match(odg(await reciP("odpri slikar", true)), /Odprla sem Slikar/);
+    assert.equal(l.zagoni.length, 3);
+    // izgovorjeno ali z vticnice OS: zapomnjeno se ne uporabi
+    assert.match(odg(await reciP("odpri slikar", false)), /»da«/);
+    assert.match(odg(await reciP("odpri slikar", true, true)), /oknu Line/);
+    assert.equal(l.zagoni.length, 3);
+  });
+  it("nastavitve: seznam in preklic samo za lastnika", async () => {
+    const { setupOwner } = await import("./auth.server.ts");
+    const { pozabiDovoljenProgram, seznamDovoljenihProgramov } = await import("./dovoljeni-programi.server.ts");
+    const r = await koren();
+    const l = oknoLine();
+    l.odv.programi = async () => [SLIKAR];
+    await potrdi(r, l);
+    await assert.rejects(seznamDovoljenihProgramov(null, r));
+    await assert.rejects(pozabiDovoljenProgram(null, SLIKAR.id, r));
+    const token = await setupOwner("geslo-test-namizje-1234", r);
+    assert.deepEqual((await seznamDovoljenihProgramov(token, r)).map((x) => [x.id, x.ime, x.potrditev]), [[SLIKAR.id, "Slikar", SLIKAR.potrditev]]);
+    assert.equal(await pozabiDovoljenProgram(token, SLIKAR.id, r), true);
+    assert.deepEqual(await seznamDovoljenihProgramov(token, r), []);
+    assert.equal(await pozabiDovoljenProgram(token, SLIKAR.id, r), false);
+  });
+  it("preklic in seznam (sl in en); ukaz ni korak postopka", async () => {
+    const r = await koren();
+    const l = oknoLine();
+    l.odv.programi = async () => [SLIKAR];
+    await potrdi(r, l);
+    assert.match(besedilo((await reci(r, l, "pokaži dovoljene programe"))!), /Slikar/);
+    assert.match(besedilo((await reci(r, l, "pozabi dovoljenje za slikar"))!), /pozabila/);
+    assert.doesNotMatch(besedilo((await reci(r, l, "pokaži dovoljene programe"))!), /Slikar/);
+    assert.match(besedilo((await reci(r, l, "odpri slikar"))!), /»da«/);
+    await potrdi(r, l);
+    assert.equal((await reci(r, l, "forget permission for Slikar"))?.ok, true);
+    assert.match(besedilo((await reci(r, l, "show allowed programs"))!), /^(?![\s\S]*Slikar)/);
+    assert.equal((await reci(r, l, "shrani postopek p: pozabi dovoljenje za slikar"))?.ok, false);
   });
 });
 
