@@ -202,8 +202,8 @@ describe("Merila datotek: vhod in cela pot", () => {
       const vrste = async (cilj: string) => (await odpriProjekt(dir, cilj, { delovnaMapa: delo })).merila.map((m) => m.vrsta);
       assert.deepEqual(await vrste("Preglej mapo in zapiši povzetek, kaj je notri"), []);
       assert.deepEqual(await vrste("Preberi NALOGA.md in zapiši mi, kaj predlagaš"), []);
-      for (const c of ["Zapiši povzetek v NALOGA.md", "Shrani rezultat v NALOGA.md.", "Zapiši vse kar veš v NALOGA.md", "Shrani seznam ali povzetek v NALOGA.md", "Preglej mapo, nato zapiši NALOGA.md", "Save the summary to NALOGA.md"]) assert.deepEqual(await vrste(c), ["sprememba"], c);
-      for (const c of ["Zapiši mi, kaj piše v NALOGA.md", "Zapiši mi kaj piše v NALOGA.md", "Zapiši mi ali je rok v NALOGA.md", "Zapiši mi kateri koraki so v NALOGA.md", "Save me what is in NALOGA.md"]) assert.deepEqual(await vrste(c), [], c);
+      for (const c of ["Zapiši povzetek v NALOGA.md", "Shrani rezultat v NALOGA.md.", "Zapiši vse kar veš v NALOGA.md", "Shrani seznam ali povzetek v NALOGA.md", "Zapiši v NALOGA.md kaj manjka", "Shrani v datoteko NALOGA.md", "Shrani to v NALOGA.md", "Zapiši to v datoteko NALOGA.md", "Save it to the file NALOGA.md", "Zapiši povzetek na kratko v datoteko NALOGA.md", "Preglej mapo, nato zapiši NALOGA.md", "Save the summary to NALOGA.md"]) assert.deepEqual(await vrste(c), ["sprememba"], c);
+      for (const c of ["Zapiši mi, kaj piše v NALOGA.md", "Zapiši mi kaj piše v NALOGA.md", "Zapiši mi ali je rok v NALOGA.md", "Zapiši mi na kratko kaj piše v NALOGA.md", "Zapiši mi prosim kaj piše v NALOGA.md", "Zapiši na zaslon kaj piše v NALOGA.md", "Save me a note on what is in NALOGA.md", "Zapiši mi kateri koraki so v NALOGA.md", "Save me what is in NALOGA.md"]) assert.deepEqual(await vrste(c), [], c);
       assert.deepEqual(await vrste("Zapiši povzetek. Podatki so v NALOGA.md"), []);
       assert.deepEqual(await vrste("Preglej NALOGA.md"), []);
       assert.deepEqual(await vrste("Uredi NALOGA.md"), ["sprememba"]);

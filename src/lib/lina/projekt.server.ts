@@ -224,13 +224,17 @@ async function imaNodePreizkuse(mapa: string): Promise<boolean> {
 const SPREMINJA_RE = /(?:^|[\s,.;:(])(?:naredi|ustvari|zgradi|napi[sš]i|popravi|implementiraj|refaktoriraj|posodobi|dodaj|spremeni|odpravi|create|build|make|write|fix|implement|refactor|update|add|change)(?=$|[\s,.;:)])/iu;
 /** T-2: ti glagoli pomenijo spremembo samo ob datoteki (»zapiši mi, kaj predlagaš« in »uredi seznam po abecedi« sta odgovor). */
 const ZAPISE_DATOTEKO_RE = /(?:^|[\s,.;:(])(?:zapi[sš]i|shrani|save)(?=$|[\s,.;:)])/iu;
-const VPRASALNICA_RE = /^\s*(?:(?:mi|nam|me|us)\s+)?(?:kaj|kar|ali|kako|kdo|kje|kdaj|zakaj|koliko|kater\p{L}*|what|which|how|who|where|when|why|whether)(?=\s)/iu;
+/** Vprasanje o datoteki: vprasalnica kjerkoli pred njo; »kar« in »ali« samo takoj za glagolom (»shrani seznam ali povzetek« je zapis).
+ *  V dvomu brez merila: lazno merilo bi opravljeno branje koncalo kot nenarejeno. */
+const VPRASALNICA_RE = /^\s*(?:(?:mi|nam)\s+)?(?:kar|ali)(?=\s)|(?:^|\s)(?:kaj|kako|kdo|kje|kdaj|zakaj|koliko|kater\p{L}*|what|which|how|who|where|when|why|whether)(?=\s|$)/iu;
 /** Isti stavek pove, kam (»zapiši povzetek v notes.txt«, »shrani notes.txt«): sprememba je merilo tudi, ko datoteka že obstaja. */
 function zapisujeVDatoteko(cilj: string, delovnaMapa?: string): boolean {
   return cilj.split(/[,;!?\n]|\.(?=\s|$)/).some((del) => {
     const g = ZAPISE_DATOTEKO_RE.exec(del);
-    // »zapiši mi kaj piše v notes.txt« je vprasanje o datoteki, ne zapis vanjo
-    return !!g && !VPRASALNICA_RE.test(del.slice(g.index + g[0].length)) && [...del.slice(g.index + g[0].length).matchAll(/(?:^\s*|\s(?:v|to|into|in|datoteko|file)\s+)(\S+)/giu)].some((m) => datotekeIzCilja(m[1]!, delovnaMapa).length > 0);
+    if (!g) return false;
+    const rep = del.slice(g.index + g[0].length);
+    return [...rep.matchAll(/(?:\s(?:v|to|into|in|datoteko|file)|^)(?=\s+(\S+))/giu)]
+      .some((m) => datotekeIzCilja(m[1]!, delovnaMapa).length > 0 && !VPRASALNICA_RE.test(rep.slice(0, m.index)));
   });
 }
 const UREJA_DATOTEKO_RE = /(?:^|[\s,.;:(])(?:uredi|dopolni|izbolj[sš]aj|edit|improve)(?=$|[\s,.;:)])/iu;
