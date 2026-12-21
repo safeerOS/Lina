@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { imeVrste, tD } from "@/lib/lina/besedila-dovoljenja.ts";
 import { lokalizacija } from "@/lib/lina/besedila.ts";
 import { opisObsega } from "@/lib/lina/dovoljenja-podobne.ts";
-import { prekliciDovoljenjeFn, seznamDovoljenjFn, stanjeClaudeNalogFn } from "@/lib/lina/functions.ts";
+import { pozabiDovoljenProgramFn, prekliciDovoljenjeFn, seznamDovoljenihProgramovFn, seznamDovoljenjFn, stanjeClaudeNalogFn } from "@/lib/lina/functions.ts";
+import type { DovoljenProgram } from "@/lib/lina/dovoljeni-programi.server.ts";
 import type { JavnoDovoljenje } from "@/lib/lina/dovoljenja-podobne.server.ts";
 import type { UporabaDovoljenja } from "@/lib/lina/dovoljenja-podobne.ts";
 import { VnosGeslaLastnika } from "@/components/lina-geslo-nastavi.tsx";
@@ -14,6 +15,7 @@ export function DovoljenjaNastavitve({ onError }: { onError: (sporocilo: string)
   const [zastarela, setZastarela] = useState(0);
   const [zaposlen, setZaposlen] = useState(false);
   const [imaGeslo, setImaGeslo] = useState<boolean | null>(null);
+  const [programi, setProgrami] = useState<DovoljenProgram[]>([]);
 
   async function preveriGeslo() {
     try {
@@ -31,6 +33,7 @@ export function DovoljenjaNastavitve({ onError }: { onError: (sporocilo: string)
       setSeznam(s.dovoljenja);
       setDnevnik(s.dnevnik);
       setZastarela(s.zastarela);
+      setProgrami(await seznamDovoljenihProgramovFn());
     } catch (e) {
       setSeznam([]);
       onError(e instanceof Error ? e.message : String(e));
@@ -41,11 +44,11 @@ export function DovoljenjaNastavitve({ onError }: { onError: (sporocilo: string)
     void nalozi();
   }, []);
 
-  async function preklici(id: string) {
+  async function preklici(id: string, program = false) {
     setZaposlen(true);
     onError("");
     try {
-      await prekliciDovoljenjeFn({ data: { id } });
+      await (program ? pozabiDovoljenProgramFn : prekliciDovoljenjeFn)({ data: { id } });
       await nalozi();
     } catch (e) {
       onError(e instanceof Error ? e.message : String(e));
@@ -113,6 +116,11 @@ export function DovoljenjaNastavitve({ onError }: { onError: (sporocilo: string)
           ))}
         </ul>
       )}
+      <div className="pt-1">
+        <p className="mb-1 text-sm font-semibold text-[var(--color-ink)]">{tD("programiNaslov")}</p>
+        <p className="text-[var(--color-moss)]">{tD("programiRazlaga")}</p>
+      </div>
+      <ProgramiBrezVprasanja programi={programi} zaposlen={zaposlen} cas={cas} onPreklici={(id) => void preklici(id, true)} />
       {dnevnik.length > 0 ? (
         <details className="border-t border-[var(--color-rule)] pt-3">
           <summary className="min-h-11 cursor-pointer">{tD("dnevnik")}</summary>
@@ -124,5 +132,32 @@ export function DovoljenjaNastavitve({ onError }: { onError: (sporocilo: string)
         </details>
       ) : null}
     </div>
+  );
+}
+
+/** »Programi brez vprašanja«: zapomnjene potrditve zaganjalnikov (ime in ukaz pride s streznika ze ociscen). */
+export function ProgramiBrezVprasanja({ programi, zaposlen, cas, onPreklici }: { programi: DovoljenProgram[]; zaposlen: boolean; cas: (iso: string) => string; onPreklici: (id: string) => void }) {
+  if (programi.length === 0) return <p>{tD("programiPrazno")}</p>;
+  return (
+    <ul className="space-y-2" aria-live="polite">
+      {programi.map((p) => (
+        <li key={p.id} className="flex min-h-11 items-center justify-between gap-4 rounded-xl border border-[var(--color-rule)] p-3 focus-within:ring-2 focus-within:ring-[var(--color-moss)]">
+          <div className="min-w-0">
+            <p className="font-semibold">{p.ime}</p>
+            <p className="break-words"><code>{p.potrditev}</code></p>
+            <p className="mt-1 text-xs text-[var(--color-moss)]">{cas(p.cas)}</p>
+          </div>
+          <button
+            type="button"
+            disabled={zaposlen}
+            onClick={() => onPreklici(p.id)}
+            aria-label={`${tD("preklici")}: ${p.ime}`}
+            className="min-h-11 shrink-0 rounded-xl border border-[var(--color-rule)] px-4 py-2 disabled:opacity-50"
+          >
+            {tD("preklici")}
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }

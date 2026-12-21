@@ -33,11 +33,13 @@ import { razresiDns } from "./splet-povezava.server.ts";
 import { jeZaslonVklopljen, zasebnoNaRacunalniku } from "./zaslon-naprave.server.ts";
 import { razresiJezikUporabnika } from "./jezik.server.ts";
 import type { Program } from "./odpri-program.server.ts";
-import { edenProgram, glasnostZavrnjena, izvediUkazNamizja, jeUkazNamizja, namesceniProgrami, oknaZaPreklop, ukazZaProgram } from "./lokalni-namizje.server.ts";
+import { edenProgram, glasnostZavrnjena, dovoljeniProgrami, izvediUkazNamizja, jeZapomnjen, jeUkazNamizja, namesceniProgrami, oknaZaPreklop, ukazZaProgram } from "./lokalni-namizje.server.ts";
 
 export type OdvisnostiLokalnih = OdvisnostiUpravljanja & {
   /** Ukaz z vticnice OS (lahko telefon ali glas): uporabniskega vnosa .desktop ne ponudi za potrditev (lokalni-namizje.server.ts). */
   izPovezaveOS?: true;
+  /** »da« je prisel iz okna Line na racunalniku (asistent-pogovor): samo takrat si Lina zapomni potrditev zaganjalnika. */
+  izOknaLine?: true;
   /** Zagon programa v ozadju (preizkus: lazen); vrne true, ce je proces zagnan. */
   zazeni?: (program: string, args: string[], env: NodeJS.ProcessEnv) => Promise<boolean>;
   /** Slika v odlozisce (xclip ostane lastnik odlozisca v ozadju); preizkus: lazno. */
@@ -147,6 +149,7 @@ export async function brezModela(dir: string | undefined, u: UkazStreznika, odv:
   }
   // »odpri poročilo« ali »preklopi na angleščino«: brez zadetka (ali ob zaprtih vratih za okna) stavek ni bil ta ukaz in gre modelu
   if (u.vrsta === "odpri_program") return !!edenProgram(u.ime, await namesceniProgrami(odv));
+  if (u.vrsta === "dovoljeni_programi" && u.pozabi !== undefined) return jeZapomnjen(resolveDataDir(dir), u.pozabi);
   if (u.vrsta === "preklopi_okno" && !u.izrecno) {
     const k = kontekstUpravljanja(dir, odv);
     return !(await vrata(k, u)) && (await oknaZaPreklop(k, u)).length > 0;
@@ -195,6 +198,7 @@ const OPIS: Record<UkazStreznika["vrsta"], string> = {
   drsi: "drsenje", tipke: "tipke", klik: "klik", vpisi: "vpis", oznaka: "oznaka na zaslonu", odpri: "odpiranje", posnetek: "posnetek zaslona v odložišče", snemaj: "snemanje zaslona",
   skrij_stevilke: "skrij številke", postopek: "postopek", potrdi_snemanje: "potrjeno snemanje zaslona", pricakuj: "čakanje na element", odpri_url: "odpiranje strani v brskalniku", sporocilo_mcp: "odgovor zunanjemu pomočniku",
   odpri_program: "odpiranje programa", preklopi_okno: "preklop na okno", glasnost: "glasnost računalnika", zakleni: "zaklep računalnika",
+  dovoljeni_programi: "zapomnjene potrditve programov",
 };
 
 type Kontekst = ReturnType<typeof kontekstUpravljanja>;
@@ -294,6 +298,8 @@ async function izvediUkaz(dir: string | undefined, u: UkazStreznika, odv: Odvisn
   if (u.vrsta === "sporocilo_mcp") return { ok: true, rezultat: u.besedilo, izVirov: true }; // opomnik ponovi besedilo odjemalca
   // urejanje postopkov je datoteka v Linini mapi (ne dejanje na zaslonu); zagon gre skozi vrata pri vsakem koraku
   if (u.vrsta === "postopek") return postopek(dir, u, odv);
+  // seznam in preklic zapomnjenih potrditev: datoteka v Linini mapi, ne dejanje na zaslonu (preklic deluje tudi ob zaprtih vratih)
+  if (u.vrsta === "dovoljeni_programi") return dovoljeniProgrami(k, u);
   // skrivanje lastnih oznak ni dejanje v oknu
   if (u.vrsta === "skrij_stevilke") {
     stevilke.delete(k.root);
@@ -819,6 +825,7 @@ function prevediKorak(s: unknown, programi: readonly Program[]): Korak | string 
   if (u.vrsta === "vpisi") return "vpis v postopku je samo »vpiši: {{polje}}« (besedilo se ne shrani)";
   if (u.vrsta === "klikni_st" || u.vrsta === "klikni_ime" || u.vrsta === "snemaj") return "ta ukaz potrebuje vaš »da«, zato ga ni v postopku";
   if (u.vrsta === "postopek") return "postopek ne more zagnati postopka";
+  if (u.vrsta === "dovoljeni_programi") return "dovoljenja programov niso korak postopka";
   return u;
 }
 

@@ -35,7 +35,9 @@ export type LokalniUkaz =
   /** Glasnost lastnikovega racunalnika (ne Lininega govora). */
   | { vrsta: "glasnost"; dejanje: "nastavi"; raven: number }
   | { vrsta: "glasnost"; dejanje: "znizaj" | "zvisaj" | "utisaj" | "vklopi" | "nazaj" }
-  | { vrsta: "zakleni" };
+  | { vrsta: "zakleni" }
+  /** Zapomnjene potrditve zaganjalnikov: seznam ali preklic (pozabi = ime programa). */
+  | { vrsta: "dovoljeni_programi"; pozabi?: string };
 
 export const MAPE = ["prenosi", "dokumenti", "slike", "videi", "namizje"] as const;
 export const PROGRAMI = ["brskalnik", "datoteke", "kalkulator", "urejevalnik", "nastavitve"] as const;
@@ -194,6 +196,9 @@ export function razberiLokalniUkaz(vnos: string): LokalniUkaz | null {
   if (!t) return null;
 
   if (/^(?:seznam postopkov|pokazi postopke|list workflows)$/.test(t)) return { vrsta: "postopek", dejanje: "seznam", ostanek: "" };
+  if (/^(?:(?:pokazi|prikazi) dovoljene programe|(?:show|list) (?:the )?allowed programs)$/.test(t)) return { vrsta: "dovoljeni_programi" };
+  const pozabi = /^(?:(?:pozabi|preklici) dovoljenje za|(?:forget|revoke) (?:the )?permission for) (.{1,60})$/.exec(t);
+  if (pozabi) return { vrsta: "dovoljeni_programi", pozabi: pozabi[1]! };
   if (Object.hasOwn(TIPKE, t)) return { vrsta: "tipke", tipke: TIPKE[t]! };
   const zavihek = /^(?:(?:pojdi|preklopi) na |go to |switch to )?(?:zavihek|tab) ([1-9])$/.exec(t);
   if (zavihek) return { vrsta: "tipke", tipke: `ctrl+${zavihek[1]}` };
