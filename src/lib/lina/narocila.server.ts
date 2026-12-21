@@ -14,7 +14,7 @@ import { lstat, readFile, readdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
 import { najdiDovoljenje, zapisiDovoljenje } from "./dovoljenja-podobne.server.ts";
-import { MEJE_DOKUMENTA, NapakaDokumenta, surovIzvlecek, vrstaDokumenta } from "./dokument-izvlecek.server.ts";
+import { MEJE_DOKUMENTA, MEJE_LASTNIKA, NapakaDokumenta, surovIzvlecek, vrstaDokumenta } from "./dokument-izvlecek.server.ts";
 import type { Slika } from "./kakovost.ts";
 import { kljucNaloga, kljucTocen, narocilaIzTabele, narocilaZaStevilko, narociloIzBesedila, odtisMotiva, poveziSliko, type Narocilo, type Povezava } from "./narocila.ts";
 import { jeSistemskaMapa } from "./zapiski-mapa.server.ts";
@@ -137,7 +137,7 @@ export async function uvoziNarocila(mapa: string, dir?: string): Promise<IzidUvo
         continue;
       }
       if (!vrstaDokumenta(v.name, bajti)) throw new NapakaDokumenta("vrsta");
-      const r = await surovIzvlecek(v.name, bajti);
+      const r = await surovIzvlecek(v.name, bajti, MEJE_LASTNIKA);
       if (r.vrstice) {
         const t = narocilaIzTabele(r.vrstice, v.name);
         if (!t.glava) izid.neprepoznaneGlave.push({ datoteka: v.name, stolpci: t.neprepoznano });

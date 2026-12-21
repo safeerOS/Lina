@@ -26,6 +26,7 @@ export type Meje = {
   znakov: number; // najvec izvlecenih znakov (sproti; vec ne gre v znanje)
   pomnilnikMb?: number; // kopica V8 otroka (privzeto 512)
   zunanjiMb?: number; // dovoljen RSS otroka nad kopico (ArrayBuffer, tokovi PDF), privzeto 512
+  stevilke?: boolean; // tabele ohranijo zneske, kolicine in datume (samo lastnikovi dokumenti; znanje za klice ne)
 };
 
 export const MEJE_DOKUMENTA: Meje = {
@@ -38,6 +39,9 @@ export const MEJE_DOKUMENTA: Meje = {
   znakov: MEJA_ZNANJA,
   pomnilnikMb: 512,
 };
+
+/** Lastnikovi dokumenti (preberi_dokument, zvezki): isto varno branje, a brez filtra cen. Lastnik 21. 12. 2026: stevilke ne smejo tiho izginiti. */
+export const MEJE_LASTNIKA: Meje = { ...MEJE_DOKUMENTA, stevilke: true };
 
 /** Meje tabel (odlocitev vodje 0.2.10): daljsa celica ali vec celic v vrstici = »bomba«. Enaki vrednosti sta v jedru (samostojno). */
 export const CELICA_NAJVEC = 10_000;
@@ -91,7 +95,7 @@ function jedroRazclembe(napihni: Napihni, naloziPdf: NaloziPdf) {
   }
 
   type Vnos = { ime: string; metoda: number; zastavice: number; stisnjeno: number; odmik: number };
-  type M = { razpakirano: number; razmerje: number; vnosov: number; listov: number; casMs: number; znakov: number };
+  type M = { razpakirano: number; razmerje: number; vnosov: number; listov: number; casMs: number; znakov: number; stevilke?: boolean };
 
   /** Osrednji imenik ZIP (brez ZIP64, brez sifriranja). Velikosti iz glave so samo namig: meja velja pri napihovanju. */
   function imenikZip(b: Uint8Array, meje: M): Map<string, Vnos> {
@@ -287,8 +291,9 @@ function jedroRazclembe(napihni: Napihni, naloziPdf: NaloziPdf) {
    * DOCX: samo besedilo v w:t (seznam dovoljenega). Kode polj (w:instrText), izbrisano (w:delText) in odmiki slik niso besedilo.
    * Skrito besedilo (pregled 0.2.10, najdba 5): tek z w:vanish, w:webHidden ali w:specVanish ali z belo pisavo (w:color FFFFFF) ni besedilo.
    */
-  function besediloDocx(xml: string, rok = Infinity, znakov = Infinity): string {
+  function besediloDocx(xml: string, rok = Infinity, znakov = Infinity, tabele = false): string {
     const ven = zbiralnik(znakov);
+    let celic = 0;
     let vT = false;
     let vR = false;
     let skrito = false;
@@ -307,8 +312,14 @@ function jedroRazclembe(napihni: Napihni, naloziPdf: NaloziPdf) {
           } else if (vR && !o.zapira && o.ime === "w:color") {
             if (/^(ffffff|white)$/i.test(atribut(o.notr, "w:val") ?? "")) skrito = true;
           } else if (o.zapira) {
-            if (o.ime === "w:p") ven.dodaj("\n");
-          } else if (o.ime === "w:tab") ven.dodaj(" ");
+            // tabele (lastnikov dokument): vrstica tabele = ena vrstica s celicami, sicer se zneski ob praznih celicah premaknejo med stolpci
+            if (o.ime === "w:p") ven.dodaj(celic ? " " : "\n");
+            else if (tabele && o.ime === "w:tc") {
+              celic = Math.max(0, celic - 1);
+              ven.dodaj(" | ");
+            } else if (tabele && o.ime === "w:tr") ven.dodaj(celic ? " " : "\n");
+          } else if (tabele && o.ime === "w:tc" && !o.prazna) celic++;
+          else if (o.ime === "w:tab") ven.dodaj(" ");
           else if (o.ime === "w:br" || o.ime === "w:cr") ven.dodaj("\n");
         },
         (s) => {
@@ -434,7 +445,71 @@ function jedroRazclembe(napihni: Napihni, naloziPdf: NaloziPdf) {
     return nizi;
   }
 
-  function vrsticeXlsx(deljeni: string, listi: string[], rok = Infinity, znakov = Infinity): { vrstice: string[][]; skrajsano: boolean } {
+  type SlogStevilke = "" | "datum" | "trajanje" | "odstotek";
+  /** Slogi celic XLSX (indeks = atribut s): brez njih je datum v Excelu samo zaporedna stevilka dneva. */
+  function slogiXlsx(xml: string, rok: number): SlogStevilke[] {
+    const slogi: SlogStevilke[] = [];
+    const lastni = new Map<number, string>();
+    const znani = new Map<number, SlogStevilke>(); // ista oblika se razcleni enkrat (dolga oblika x tisoc slogov = potekel rok)
+    let vCellXfs = false;
+    prehodiXml(
+      xml,
+      rok,
+      (o) => {
+        if (o.ime === "numFmt" && !o.zapira) lastni.set(Number(atribut(o.notr, "numFmtId")), odkodirajXml(atribut(o.notr, "formatCode") ?? ""));
+        else if (o.ime === "cellXfs") vCellXfs = !o.zapira && !o.prazna;
+        else if (o.ime === "xf" && vCellXfs && !o.zapira) {
+          const id = Number(atribut(o.notr, "numFmtId") ?? 0);
+          if (znani.has(id)) return void slogi.push(znani.get(id)!);
+          const oblika = (lastni.get(id) ?? "").replace(/"[^"]*"|\\.|[_*]./g, "");
+          const vgrajenDatum = !lastni.has(id) && ((id >= 14 && id <= 22) || (id >= 27 && id <= 36) || id === 45 || id === 47 || (id >= 50 && id <= 58));
+          const slog: SlogStevilke =
+            /\[[hms]+\]/i.test(oblika) || (id === 46 && !lastni.has(id))
+              ? "trajanje"
+              : vgrajenDatum || /[dmyhs]/i.test(oblika.replace(/\[[^\]]*\]/g, "").replace(/general/gi, ""))
+                ? "datum"
+                : id === 9 || id === 10 || oblika.includes("%")
+                  ? "odstotek"
+                  : "";
+          znani.set(id, slog);
+          slogi.push(slog);
+        }
+      },
+      () => undefined,
+    );
+    return slogi;
+  }
+
+  /** Stevilka celice kot jo lastnik vidi v Excelu: 15 mest (brez napake dvojiskega zapisa), datum ISO, trajanje v urah. */
+  function stevilkaXlsx(surova: string, slog: SlogStevilke, od1904: boolean): string {
+    const n = Number(surova);
+    if (!surova.trim() || !Number.isFinite(n)) return surova;
+    const dve = (x: number) => String(x).padStart(2, "0");
+    if (slog === "odstotek") return `${Number((n * 100).toPrecision(15))}%`;
+    if (slog === "trajanje" && n >= 0) {
+      const sek = Math.round(n * 86400);
+      return `${Math.floor(sek / 3600)}:${dve(Math.floor(sek / 60) % 60)}${sek % 60 ? `:${dve(sek % 60)}` : ""}`;
+    }
+    if (slog === "datum" && n >= 0 && n < 2_958_466) {
+      // koledar 1900 v Excelu steje neobstojeci 29. 2. 1900 (dan 60)
+      const dan = od1904 ? n + 1462 : n < 60 ? n + 1 : n;
+      const iso = new Date(Math.round((dan - 25569) * 86400) * 1000).toISOString();
+      const ura = iso.slice(11, iso.slice(17, 19) === "00" ? 16 : 19);
+      if (n < 1) return ura;
+      return ura === "00:00" ? iso.slice(0, 10) : `${iso.slice(0, 10)} ${ura}`;
+    }
+    return String(Number(n.toPrecision(15)));
+  }
+
+  /** stevilke: ohrani stevilke, datume in mesto celic (lastnikov dokument); brez njih ostane samo besedilo (znanje za klice). */
+  function vrsticeXlsx(
+    deljeni: string,
+    listi: string[],
+    rok = Infinity,
+    znakov = Infinity,
+    stevilke?: { slogi: string; od1904: boolean },
+  ): { vrstice: string[][]; skrajsano: boolean } {
+    const slogi = stevilke?.slogi ? slogiXlsx(stevilke.slogi, rok) : [];
     const nizi = niziXlsx(deljeni, rok);
     const t = tabela(znakov, rok);
     return t.zakljuci(() => {
@@ -445,17 +520,31 @@ function jedroRazclembe(napihni: Napihni, naloziPdf: NaloziPdf) {
         let vC = false;
         let vV = false;
         let vT = false;
+        let slog = 0;
+        let stolpec = 0;
+        let formula = false;
+        let zapisanih = 0;
+        const dodaj = (c: string) => {
+          // prazne celice drzijo mesto stolpca; oddaljen naslov (npr. XFD) vrstice ne napihne
+          if (stevilke && stolpec <= CELIC) for (; zapisanih < stolpec - 1; zapisanih++) t.celica("");
+          t.celica(c);
+          zapisanih++;
+        };
         prehodiXml(
           list,
           rok,
           (o) => {
             if (o.ime === "row") {
               if (o.zapira || o.prazna) t.vrstica();
+              zapisanih = 0;
             } else if (o.ime === "c") {
               if (!o.zapira) {
                 tip = atribut(o.notr, "t") ?? "";
                 v = "";
                 s = "";
+                formula = false;
+                slog = Number(atribut(o.notr, "s") ?? 0);
+                stolpec = [...(/^[A-Z]{1,3}/.exec(atribut(o.notr, "r") ?? "")?.[0] ?? "")].reduce((a, z) => a * 26 + z.charCodeAt(0) - 64, 0);
                 vC = !o.prazna;
                 return;
               }
@@ -463,10 +552,17 @@ function jedroRazclembe(napihni: Napihni, naloziPdf: NaloziPdf) {
               if (tip === "s") {
                 const niz = /^\d+$/.test(v.trim()) ? nizi[Number(v.trim())] : "";
                 if (niz === null) throw new Napaka("bomba");
-                t.celica(niz ?? "");
-              } else if (tip === "inlineStr") t.celica(s);
-              else if (tip === "str") t.celica(v);
-              // Stevilke in datumi (brez t ali t="n") ostanejo zunaj: cene in kolicine niso znanje.
+                dodaj(niz ?? "");
+              } else if (tip === "inlineStr") dodaj(s);
+              else if (tip === "str" && (v || !stevilke || !formula)) dodaj(odkodirajXml(v));
+              // Znanje za klice: stevilke in datumi (brez t ali t="n") ostanejo zunaj, cene in kolicine niso znanje.
+              else if (!stevilke) return;
+              else if (!v) formula && dodaj("[formula brez izracunane vrednosti]");
+              else if (tip === "b") dodaj(v.trim() === "1" ? "DA" : "NE");
+              else if (tip === "e" || tip === "d") dodaj(odkodirajXml(v));
+              else dodaj(stevilkaXlsx(v, slogi[slog] ?? "", stevilke.od1904));
+            } else if (vC && o.ime === "f") {
+              formula = true;
             } else if (vC && !o.prazna) {
               if (o.ime === "v") vV = !o.zapira;
               else if (o.ime === "t") vT = !o.zapira;
@@ -551,7 +647,18 @@ function jedroRazclembe(napihni: Napihni, naloziPdf: NaloziPdf) {
     const st: Branje = { b: bajti, meje, porabljeno: 0, rok: Date.now() + meje.casMs };
     const vnos = (ime: string) => vnosi.get(ime);
     const docx = vnos("word/document.xml");
-    if (docx) return { vrsta: "docx", besedilo: besediloDocx(preberiVnos(st, docx), st.rok, meje.znakov), tabela: false, skrajsano: false };
+    if (docx) {
+      let besedilo = besediloDocx(preberiVnos(st, docx), st.rok, meje.znakov, meje.stevilke);
+      // lastnikov dokument: tudi glava, noga in opombe (stevilka racuna je pogosto v glavi)
+      if (meje.stevilke) {
+        for (const ime of [...vnosi.keys()].filter((k) => /^word\/(?:header\d*|footer\d*|footnotes|endnotes)\.xml$/.test(k)).sort()) {
+          if (besedilo.length > meje.znakov) break;
+          const dodatek = besediloDocx(preberiVnos(st, vnos(ime)!), st.rok, meje.znakov - besedilo.length, true).trim();
+          if (dodatek) besedilo += `\n[${ime.includes("header") ? "glava" : ime.includes("footer") ? "noga" : "opombe"}]\n${dodatek}`;
+        }
+      }
+      return { vrsta: "docx", besedilo, tabela: false, skrajsano: false };
+    }
     const odt = vnos("content.xml");
     const mime = vnos("mimetype");
     if (odt && mime && preberiVnos(st, mime).trim() === "application/vnd.oasis.opendocument.text") {
@@ -566,7 +673,11 @@ function jedroRazclembe(napihni: Napihni, naloziPdf: NaloziPdf) {
       const nizi = deljeni ? preberiVnos(st, deljeni) : "";
       const xml: string[] = [];
       for (const l of listi) xml.push(preberiVnos(st, vnos(l)!));
-      return { vrsta: "xlsx", tabela: true, ...vrsticeXlsx(nizi, xml, st.rok, meje.znakov) };
+      const besediloVnosa = (ime: string) => (vnos(ime) ? preberiVnos(st, vnos(ime)!) : "");
+      const stevilke = meje.stevilke
+        ? { slogi: besediloVnosa("xl/styles.xml"), od1904: /<(?:\w+:)?workbookPr\b[^>]*\bdate1904="(?:1|true)"/.test(besediloVnosa("xl/workbook.xml")) }
+        : undefined;
+      return { vrsta: "xlsx", tabela: true, ...vrsticeXlsx(nizi, xml, st.rok, meje.znakov, stevilke) };
     }
     throw new Napaka("vrsta");
   }
@@ -685,14 +796,19 @@ function vrsticaTabele(celice: string[]): string {
     .join(" | ");
 }
 
+/** Lastnikova tabela: vse celice, tudi stevilke in prazna polja (mesto stolpca); samo povsem prazna vrstica odpade. */
+function vrsticaLastnika(celice: string[]): string {
+  return celice.some((c) => c.trim()) ? celice.map((c) => c.replace(/\s+/g, " ").trim()).join(" | ") : "";
+}
+
 const tabelaVBesedilo = (vrstice: string[][]) => vrstice.map(vrsticaTabele).filter(Boolean).join("\n");
 
 /** Isto po odsekih: vsakih ~15 ms se zanka dogodkov sprosti (sprejeta tabela do meje znakov ima lahko 100 000 celic; izmerjeno 513 ms naenkrat). */
-async function tabelaVBesediloPoKoscih(vrstice: string[][]): Promise<string> {
+async function tabelaVBesediloPoKoscih(vrstice: string[][], vrstica = vrsticaTabele): Promise<string> {
   const ven: string[] = [];
   let zacetek = Date.now();
   for (const v of vrstice) {
-    const r = vrsticaTabele(v);
+    const r = vrstica(v);
     if (r) ven.push(r);
     if (Date.now() - zacetek > 15) {
       await new Promise((resolve) => setImmediate(resolve));
@@ -844,7 +960,7 @@ export async function izvleciBesedilo(ime: string, bajti: Uint8Array, meje: Meje
   if (bajti.byteLength > meje.bajtov) throw new NapakaDokumenta("velik");
   if (!vrstaDokumenta(ime, bajti)) throw new NapakaDokumenta("vrsta");
   const izid = await vDelavcu(ime, bajti, meje);
-  const besedilo = izid.vrstice ? await tabelaVBesediloPoKoscih(izid.vrstice) : (izid.besedilo ?? "");
+  const besedilo = izid.vrstice ? await tabelaVBesediloPoKoscih(izid.vrstice, meje.stevilke ? vrsticaLastnika : vrsticaTabele) : (izid.besedilo ?? "");
   const vrsta = izid.vrsta;
   // Vec od meje znanja ne gre v znanje; prerez je oznacen, da ga vmesnik pove.
   if (besedilo.length <= meje.znakov && !izid.skrajsano) return { vrsta, besedilo, tabela: izid.tabela, skrajsano: false };

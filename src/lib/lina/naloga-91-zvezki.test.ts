@@ -99,6 +99,14 @@ const O: OdsekVira[] = [
 ];
 
 describe("NALOGA-91: citat je obvezen (preveriOdgovorZvezka)", () => {
+  it("tabela v zvezku ohrani zneske (lastnik 21. 12. 2026)", async () => {
+    const { dir, token, zvezek } = await pripravi();
+    const s = await dodajVir(token, zvezek, { vrsta: "datoteka", ime: "racuni.csv", podatki: Buffer.from("Dobavitelj;Znesek\nElektro;99,90\n").toString("base64") }, dir);
+    jeStanje(s);
+    const id = s.zvezki[0]!.viri.find((v) => v.ime === "racuni.csv")!.id;
+    assert.match(await readFile(path.join(dir, "zvezki-viri", `${id}.json`), "utf8"), /99,90/);
+  });
+
   it("poved brez citata se izbrise, citirana ostane s stevilko in izsekom vira", () => {
     const r = preveriOdgovorZvezka("Garancija velja šest mesecev [V1]. Lina vam lahko pomaga tudi pri drugem.", O);
     assert.equal(r.niVVirih, false);

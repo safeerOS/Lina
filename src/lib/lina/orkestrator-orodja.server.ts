@@ -309,9 +309,10 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         if (!st.isFile()) return napaka("Pot ni navadna datoteka.");
         if (st.size > 25 * 1024 * 1024) return napaka("Dokument je prevelik (najvec 25 MB).");
         try {
-          const { izvleciBesedilo } = await import("./dokument-izvlecek.server.ts");
-          const iz = await izvleciBesedilo(path.basename(p.pot), await readFile(p.pot));
-          return { ok: true, rezultat: `Dokument ${path.basename(p.pot)} (${iz.vrsta}${iz.skrajsano ? ", skrajsano" : ""}):\n${iz.besedilo}` };
+          const { izvleciBesedilo, MEJE_LASTNIKA } = await import("./dokument-izvlecek.server.ts");
+          const iz = await izvleciBesedilo(path.basename(p.pot), await readFile(p.pot), MEJE_LASTNIKA);
+          const prerez = iz.skrajsano ? "\nPOZOR: prebran je samo zacetek dokumenta; to povej lastniku in ne racunaj skupnih vsot." : "";
+          return { ok: true, rezultat: `Dokument ${path.basename(p.pot)} (${iz.vrsta}):${prerez}\n${iz.besedilo}` };
         } catch (e) {
           const r = (e as { razlog?: string }).razlog;
           return napaka(r === "pdfSken" ? "PDF je skeniran (brez besedila); potrebno je OCR." : `Dokumenta ni mogoce prebrati${r ? ` (${r})` : ""}.`);
