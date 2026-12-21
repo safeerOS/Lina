@@ -334,7 +334,7 @@ describe("claude-naloge: streznik", { concurrency: 1 }, () => {
     // Klicni mesti: besedilni pogovor sme predlagati, pogovor s priponkami ne (vsebina datoteke je podatek).
     const vir = readFileSync(path.join(SRC, "lib/lina/asistent-pogovor.server.ts"), "utf8");
     const priponke = vir.slice(vir.indexOf("async function pogovorSPriponkami("));
-    assert.match(priponke, /obdelajClaudeCode\(root, await obdelajUci\([^;]*uc\.vklopljeno\), false\)/);
+    assert.match(priponke, /obdelajClaudeCode\(root, await \(zasebniNacrt\?\.zasebno \? [^;]* : obdelajUci\([^;]*uc\.vklopljeno\)\), false\)/);
     assert.doesNotMatch(priponke, /obdelajClaudeCode\([^;]*, true\)/);
   });
 });

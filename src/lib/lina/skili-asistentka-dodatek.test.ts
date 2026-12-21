@@ -91,6 +91,8 @@ describe("skili za asistentko: dopolnilni preizkusi", () => {
       const lina = path.join(mapa, "src/lib/lina");
       mkdirSync(path.join(mapa, "src/lib"), { recursive: true });
       cpSync(path.join(KOREN, "src/lib/lina"), lina, { recursive: true });
+      // posodobitev.server.ts (veriga uvozov pogovora) uvozi to datoteko zunaj src/lib/lina
+      copyFileSync(path.join(KOREN, "src/lib/izhod-lupine.ts"), path.join(mapa, "src/lib/izhod-lupine.ts"));
       symlinkSync(path.join(KOREN, "node_modules"), path.join(mapa, "node_modules"));
       copyFileSync(path.join(KOREN, "package.json"), path.join(mapa, "package.json"));
       writeFileSync(path.join(lina, "skili-asistentka.generated.ts"), g.modulSkilovAsistentke([dober]));
