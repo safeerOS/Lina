@@ -114,7 +114,7 @@ export function PloscaNadzora({ st, nId, namigId, zVnosom, gumbi, odprla, obraze
   const koraki = potekZanke(st.potek);
   const trajanje = trajanjeKoraka(st.trajanje);
   return (
-    <section className="flex flex-col gap-2 rounded-lg border border-[var(--color-rule)] bg-[var(--color-sheet)] p-2 text-sm" aria-labelledby={nId}>
+    <section className="flex flex-col gap-2 rounded-lg border border-[var(--color-rule)] bg-[var(--color-sheet)] p-2 text-sm [overflow-wrap:anywhere]" aria-labelledby={nId}>
       <div className="flex flex-wrap items-center gap-2">
         <strong id={nId}>{t2("zankaNaslov")}</strong>
         <KodaNaloge koda={st.koda} />

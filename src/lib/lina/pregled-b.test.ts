@@ -88,6 +88,17 @@ describe("B2: zakrijSkrivnosti zakrije JSON, glave Authorization, file://, ~/ in
     ["Bearer brez glave", "zeton je Bearer abcDEF123456789", "abcDEF123456789"],
     ["~/ pot", "Shranil sem v ~/stranke/novak/pogodba.docx", "novak"],
     ["C:\\Users v JSON (podvojene poševnice)", '{"pot": "C:\\\\Users\\\\ana\\\\Documents\\\\a.docx"}', "ana"],
+    ["0.2.64 (11): Azure SAS, sig prvi", "https://r.blob.core.windows.net/k/a.pdf?sig=Zm9vYmFyYmF6cXV4MTIz%3D&se=2027", "Zm9vYmFy"],
+    ["0.2.64 (11): Azure SAS, sig za drugimi", "https://r.blob.core.windows.net/k/a.pdf?sv=2024&se=2027&sig=Zm9vYmFyYmF6cXV4MTIz%3D", "Zm9vYmFy"],
+    ["0.2.64 (11): S3", "https://v.s3.amazonaws.com/a.pdf?X-Amz-Expires=900&X-Amz-Signature=0123456789abcdef0123456789abcdef", "0123456789abcdef"],
+    ["0.2.64 (11): Google Cloud v HTML", "https://storage.googleapis.com/v/a?X-Goog-Expires=9&amp;X-Goog-Signature=0123456789abcdef0123", "0123456789abcdef"],
+    ["0.2.64 (11): CloudFront", "https://d1.cloudfront.net/a?Signature=0123456789abcdef0123~_", "0123456789abcdef"],
+    ["0.2.64 (11): niz Azure Storage", "DefaultEndpointsProtocol=https;AccountName=r;AccountKey=Zm9vYmFyYmF6cXV4MTIz==;EndpointSuffix=x", "Zm9vYmFy"],
+    ["0.2.64 (11): Service Bus", "Endpoint=sb://x/;SharedAccessKey=Zm9vYmFyYmF6cXV4MTIz=", "Zm9vYmFy"],
+    ["0.2.64 (11): geslo v naslovu baze", "postgres://ana:hunter22@db.example.com:5432/x", "hunter22"],
+    ["0.2.64: geslo z @ v naslovu baze", "postgres://ana:hun@ter22@db.example.com/x", "ter22"],
+    ["0.2.64: e-naslov kot uporabnik v naslovu", "smtp://ana@example.com:hunter22@mail.example.com", "hunter22"],
+    ["0.2.64: podpis v surovem JSON (\\u0026)", '{"url":"https://r.blob.core.windows.net/a?se=1\\u0026sig=Zm9vYmFyYmF6cXV4MTIz"}', "Zm9vYmFy"],
   ] as const) {
     it(ime, () => {
       const izhod = zakrijSkrivnosti(vhod);
@@ -95,11 +106,20 @@ describe("B2: zakrijSkrivnosti zakrije JSON, glave Authorization, file://, ~/ in
     });
   }
 
+  it("dolg niz brez presledkov zakrivanja ne ustavi (linearno, ne kvadratno)", () => {
+    // najkrajsi od treh tekov: posamezen premor racunalnika preizkusa ne podre; kvadratna oblika je potrebovala vec sekund
+    const cas = (n: number) => Math.min(...[1, 2, 3].map(() => { const t = performance.now(); zakrijSkrivnosti("a.".repeat(n)); return performance.now() - t; }));
+    assert.ok(cas(40_000) < 1000);
+  });
+
   it("kontrola: spletni naslovi in imena datotek ostanejo (dokaz za oceno)", () => {
     assert.equal(zakrijSkrivnosti("glej https://example.com/docs/a.html"), "glej https://example.com/docs/a.html");
     assert.equal(zakrijSkrivnosti("klic na http://127.0.0.1:3192/v1/chat"), "klic na http://127.0.0.1:3192/v1/chat");
     assert.equal(zakrijSkrivnosti("Uredil sem ~/projekt/src/a.ts"), "Uredil sem …/a.ts");
     assert.equal(zakrijSkrivnosti("Token je potekel."), "Token je potekel.");
+    // 0.2.64 (11): povezava ostane dokaz, zakrije se samo podpis; navadni parametri ostanejo
+    for (const u of ["https://example.com/a?design=modra-in-zelena-barva&stran=2", "https://example.com/a?sig=kratko", "https://example.com:8443/profil/ana@example.com", "https://example.com/a?resignature=0123456789abcdef0123"]) assert.equal(zakrijSkrivnosti(u), u);
+    assert.equal(zakrijSkrivnosti("https://r.blob.core.windows.net/k/a.pdf?sig=Zm9vYmFyYmF6cXV4MTIz&se=2027"), "https://r.blob.core.windows.net/k/a.pdf?sig=[zakrito]&se=2027");
   });
 });
 

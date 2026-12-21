@@ -58,7 +58,7 @@ const JE_NALOGA = /^o-[a-f0-9]{16}$/;
 export const ROK_ISKANJA_MS = 2000;
 const NAJVEC_VOZLISC_DREVESA = 300;
 const NAJVEC_VRSTIC = 150;
-const NAJVEC_BESEDILA = 2000;
+export const NAJVEC_BESEDILA = 2000;
 const ROK_POMOCNIKA_MS = 20_000;
 /** Programi za vbrizg vnosa: Lina jih nikoli ne zazene za tipkanje (preizkus 7 iz POROCILA-64). */
 export const OPOZORILO_KLIKA = "Klik z miško lahko ob preklopu okna zadene drugo okno; Lina je okno pod točko preverila tik pred klikom, naslov okna pa po njem.";
@@ -257,6 +257,14 @@ async function privzetZagonProcesa(pid: number): Promise<string | null> {
 }
 
 const napaka = (n: string): IzidOrodja => ({ ok: false, napaka: n });
+/** Dejanje je bilo oddano, izida ni: ne »zavrnjeno« in ne »ni uspelo« (drugi klik »Pošlji« bi poslal dvakrat). */
+const IZID_NEZNAN = "Izid ni znan: program se ni odzval, dejanje se je morda že izvedlo. Pred ponovitvijo preveri okno (drevo_okna_racunalnika ali posnetek).";
+const negotovIzid = (): IzidOrodja => {
+  const i: IzidOrodja & { negotov: true } = { ok: false, napaka: IZID_NEZNAN, negotov: true };
+  return i;
+};
+/** Izid orodja, za katerega ni znano, ali se je dejanje zgodilo (zanka-zaslona.server.ts). */
+export const jeNegotov = (i: IzidOrodja): boolean => (i as { negotov?: unknown }).negotov === true;
 /** Okna Line in Safeerja (tudi okno s potrditvijo »Dovoli enkrat«): Lina jih nikoli ne upravlja. */
 const LASTNO_OKNO = /\blina\b|safeer/i;
 /** Zasebno (posta, klepet, gesla - vzorec naloge 43) ali lastno okno Line. */
@@ -415,11 +423,12 @@ export function kontekstUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {
       if (!j || typeof j !== "object") throw new Error("izhod");
       return j as OdgovorPomocnika;
     } catch (e) {
+      // dejanje: pomocnik je tekel (ni napaka zagona, npr. ENOENT), a izida ni povedal - ni znano, ali je dejanje ze oddal programu
+      if (ukaz === "dejanje" && !/^E[A-Z0-9]+$/.test(String((e as { code?: unknown }).code))) return { ok: false, koda: "negotov" };
       const sig = (e as { signal?: string }).signal;
       // dbind ob manjkajocem vodilu proces ustavi (SIGTRAP/SIGABRT): to ni sesutje Line, ampak vodilo
       if (sig && sig !== "SIGTERM") return { ok: false, koda: "ni_vodila", napaka: NAVODILA.ni_vodila };
-      // dejanje se je morda ze izvedlo (modalno okno, zasedena aplikacija): ne ponovi brez pogleda v drevo
-      if ((e as { killed?: boolean }).killed) return { ok: false, koda: "rok", napaka: "Pomočnik dostopnosti se ni odzval pravočasno; dejanje se je morda že izvedlo - pred ponovitvijo preveri drevo_okna_racunalnika." };
+      if ((e as { killed?: boolean }).killed) return { ok: false, koda: "rok", napaka: "Pomočnik dostopnosti se ni odzval pravočasno" };
       return { ok: false, koda: "napaka", napaka: "Pomočnik dostopnosti ni vrnil veljavnega odgovora." };
     }
   };
@@ -427,6 +436,7 @@ export function kontekstUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {
   const razlogPomocnika = (o: OdgovorPomocnika): string => {
     const k = String(o.koda ?? "");
     if (k in NAVODILA) return NAVODILA[k as keyof typeof NAVODILA];
+    if (k === "negotov") return IZID_NEZNAN;
     if (k === "zasebno") return "Zavrnjeno: okno je zdaj zasebno (pošta, klepet ali gesla).";
     if (k === "zastarelo") return `Zavrnjeno: ${kratko(o.napaka, 200)}. Okno znova dovoli z dovoli_okno_racunalnika.`;
     return `Zavrnjeno: ${kratko(o.napaka, 200) || "neznana napaka"}.`;
@@ -670,7 +680,7 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
           if (z.length) return napaka(`Besedilo vsebuje skrivnost (${opisZadetkov(z)}): Lina ga ne vnese v tuje okno.`);
         }
         const h = await pomocnik("dejanje", { ...argVezave(v), id: a.id, vloga: a.vloga, ime: a.ime, vrsta: a.dejanje, ...(a.dejanje === "vnesi" ? { besedilo: a.besedilo, zamenjaj: a.zamenjaj === true } : {}), rokMs: rokIskanja() });
-        if (h.ok !== true) return napaka(razlogPomocnika(h));
+        if (h.ok !== true) return h.koda === "negotov" ? negotovIzid() : napaka(razlogPomocnika(h));
         const opis = `[${kratko(a.vloga, 40)}] »${kratko(a.ime)}«`;
         return { ok: true, rezultat: a.dejanje === "klik" ? `Klik na ${opis} v oknu »${kratko(v.naslov, 200)}« (potrdil lastnik).` : `Vnos v ${opis} v oknu »${kratko(v.naslov, 200)}«${h.enako === true ? "" : " (besedilo v polju se razlikuje od vnesenega)"} (potrdil lastnik).` };
       }),
@@ -755,7 +765,7 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
           }
           const klik = await xdotool(["click", "1"]);
           await nazaj();
-          if (klik === null) return napaka("Klik ni uspel (xdotool).");
+          if (klik === null) return negotovIzid(); // xdotool je bil pognan; rok ali napaka ne pove, ali je gumb ze pritisnil
           const po = await podatkiOkna(v.xid);
           // naslov po kliku samo, ce okno ni postalo zasebno (zavihek v posto) ali okno Line
           const spremenjeno = po.pid !== v.pid || po.naslov !== v.naslov ? (prepovedanoOkno(po.razred, po.naslov) || !po.pid ? " Po kliku se je okno spremenilo." : ` Po kliku se je okno spremenilo (»${kratko(po.naslov, 200)}«).`) : "";
