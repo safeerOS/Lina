@@ -18,7 +18,7 @@ import { ZvezkiPanel } from "./zvezki.tsx";
 // grafi: knjiznica grafov samo v brskalniku in sele ob odprtju strani
 const GrafiPanel = lazy(() => import("../grafi/grafi.tsx"));
 import { KontrolaTiskaPanel } from "./kontrola-tiska.tsx";
-import { AsistentPanel, useDanes } from "./pogovor.tsx";
+import { AsistentPanel, OpomnikiVOzadju, useDanes } from "./pogovor.tsx";
 import { NadzorZanke } from "./nadzor-zanke.tsx";
 import { Dok } from "./dok.tsx";
 import { Platno, type ZavihekPlatna } from "./platno.tsx";
@@ -673,6 +673,8 @@ export function Lina2Okvir(props: Props) {
 
         </div>
       </div>
+      {/* enkrat za vse strani: opomnik se prozi, dokler Lina tece (prej ni bil nikjer izrisan) */}
+      <OpomnikiVOzadju />
     </div>
   );
 }

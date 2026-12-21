@@ -93,6 +93,16 @@ test("opomniki: pasica pride v stanje pred zapisom »obvesceno«; zamujeni (> 6 
   assert.doesNotMatch(del, /uraLokalno: new Date\(\)\.getHours\(\)/);
 });
 
+test("opomniki: okvir jih izrise natanko enkrat, zunaj posamezne strani (sicer se na racunalniku ne prozijo)", () => {
+  const okvir = readFileSync(new URL("./okvir.tsx", import.meta.url), "utf8");
+  assert.equal(okvir.split("<OpomnikiVOzadju />").length - 1, 1);
+  assert.ok(okvir.indexOf("<OpomnikiVOzadju />") > okvir.lastIndexOf("</main>"), "zunaj vsebine strani");
+  const vir = readFileSync(new URL("./pogovor.tsx", import.meta.url), "utf8");
+  const del = vir.slice(vir.indexOf("export function OpomnikiVOzadju()"));
+  assert.match(del, /navigator\.locks\.request\("lina-opomniki", \{ ifAvailable: true \}, \(z\) => \(z \? preveri\(\) : undefined\)\)/, "vec oken: en opomnik enkrat");
+  assert.doesNotMatch(del, /opozorila\.length === 0\) return null/, "obmocje za bralnik zaslona je stalno");
+});
+
 test("stran Pogovor: med odgovorom gre natipkano sporocilo v isto vrsto (prej je ostalo v polju); priponke pocakajo", () => {
   const vir = readFileSync(new URL("./pogovor.tsx", import.meta.url), "utf8");
   assert.match(vir, /function oddajVnos\(\) \{\s*\n\s*if \(\(cakaRef\.current \|\| vOzadjuRef\.current \|\| tujeDeloRef\.current\) && priponke\.length === 0\) \{\s*\n\s*if \(sprejmi\(besedilo\)\) setBesedilo\(""\);/);

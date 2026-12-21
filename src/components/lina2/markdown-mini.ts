@@ -14,7 +14,7 @@ const VARNA_POVEZAVA = /^https?:\/\/[^\s<>"']+$/i;
 
 export function razclemiVrstico(s: string): Vrstica[] {
   const izhod: Vrstica[] = [];
-  const re = /(\*\*([^*\n]+)\*\*|`([^`\n]+)`|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(?<![*\w])\*([^*\n]+)\*(?![*\w]))/g;
+  const re = /(\*\*([^*\n]+)\*\*|`([^`\n]+)`|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(?<![*\w])\*([^*\n]+)\*(?![*\w])|(?<![\w/@.])(https:\/\/[^\s<>"'`*|\u200B-\u200F\u202A-\u202E\u2060-\u2069]+))/g;
   let zadnji = 0;
   let m: RegExpExecArray | null;
   while ((m = re.exec(s)) !== null) {
@@ -25,6 +25,25 @@ export function razclemiVrstico(s: string): Vrstica[] {
       if (VARNA_POVEZAVA.test(m[5])) izhod.push({ t: "a", v: m[4], href: m[5] });
       else izhod.push({ t: "x", v: m[0] });
     } else if (m[6] !== undefined) izhod.push({ t: "i", v: m[6] });
+    else if (m[7] !== undefined) {
+      // goli naslov: locilo na koncu in zaklepaj brez para sta del stavka, ne naslova
+      const stevilo = (z: string) => m![7]!.split(z).length;
+      // presezek zaklepajev je prestet enkrat (stetje ob vsakem odrezu je pri dolgem nizu zaklepajev zamrznilo izris)
+      const presezek: Record<string, number> = { ")": stevilo(")") - stevilo("("), "]": stevilo("]") - stevilo("[") };
+      let konec = m[7].length;
+      for (; konec > 0; konec--) {
+        const k = m[7][konec - 1]!;
+        if (/[.,;:!?»“”…]/.test(k)) continue;
+        if (!(presezek[k]! > 0)) break;
+        presezek[k]!--;
+      }
+      const u = m[7].slice(0, konec);
+      const dober = u.length > "https://".length && VARNA_POVEZAVA.test(u);
+      izhod.push(dober ? { t: "a", v: u, href: u } : { t: "x", v: m[7] });
+      if (dober) re.lastIndex = m.index + u.length;
+      zadnji = dober ? re.lastIndex : m.index + m[0].length;
+      continue;
+    }
     zadnji = m.index + m[0].length;
   }
   if (zadnji < s.length) izhod.push({ t: "x", v: s.slice(zadnji) });

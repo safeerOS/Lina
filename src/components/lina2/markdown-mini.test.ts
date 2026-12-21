@@ -48,3 +48,19 @@ test("pretakanje: osnutek je viden tudi v polnem pogovoru, ne samo v kompaktnem 
   assert.ok(osn < zaKompakt.indexOf("<ZnakStanja"), "osnutek mora biti pred kazalnikom razmisljanja");
 });
 
+test("goli naslov https je povezava, locilo in zaklepaj stavka nista del naslova; koda, javascript in http ostanejo besedilo", () => {
+  const p = (s: string) => razclemiVrstico(s).filter((x) => x.t === "a").map((x) => x.href);
+  assert.deepEqual(razclemiVrstico("glej https://example.com/a. Potem"), [{ t: "x", v: "glej " }, { t: "a", v: "https://example.com/a", href: "https://example.com/a" }, { t: "x", v: ". Potem" }]);
+  assert.deepEqual(p("(vir: https://example.com/a_(b)) in https://example.com/x?y=1&z=2, konec"), ["https://example.com/a_(b)", "https://example.com/x?y=1&z=2"]);
+  assert.deepEqual(p("`https://example.com` javascript:alert(1) http://example.com https:// ftp://x.si"), []);
+  assert.deepEqual(p("[obrazec](https://example.com/o) in **https://example.com/k**"), ["https://example.com/o"], "povezava se ne podvoji");
+  assert.equal(razclemiVrstico("a https://example.com/a). b https://x.si!").map((x) => x.v).join(""), "a https://example.com/a). b https://x.si!", "nic besedila ne izgine");
+});
+
+test("goli naslov: dolg niz zaklepajev ne zamrzne izrisa, nevidni in obracalni znaki niso del naslova", () => {
+  const zac = performance.now();
+  const r = razclemiVrstico(`https://a.si/${")".repeat(80_000)}`);
+  assert.ok(performance.now() - zac < 1000, `${performance.now() - zac} ms`);
+  assert.equal(r[0]!.href, "https://a.si/");
+  assert.equal(razclemiVrstico("https://a.si/x\u202Egpj.exe")[0]!.href, "https://a.si/x");
+});

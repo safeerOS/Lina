@@ -10,6 +10,7 @@ export const NAVODILA_UKAZOV: Record<string, string> = {
   popravi: "Popravi slovnico, pravopis in ločila; drugega ne spreminjaj.",
   vljudno: "Preoblikuj besedilo, da bo bolj vljudno; ohrani pomen in jezik.",
   anglesko: "Prevedi besedilo v angleščino.",
+  slovensko: "Prevedi besedilo v slovenščino.",
 };
 const NAJVEC_OZNACENEGA = 4000;
 

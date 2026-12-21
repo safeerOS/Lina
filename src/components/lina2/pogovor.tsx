@@ -2004,17 +2004,19 @@ export function OpomnikiVOzadju() {
         /* Brez prijave ali strežnika ni opomnikov. */
       }
     }
-    void preveri();
-    const casovnik = setInterval(() => void preveri(), 20_000);
+    // vec oken Line: branje in zapis »obvesceno« po vrsti, sicer opomnik zazvoni v vsakem oknu
+    const poVrsti = () => void (navigator.locks ? navigator.locks.request("lina-opomniki", { ifAvailable: true }, (z) => (z ? preveri() : undefined)) : preveri());
+    poVrsti();
+    const casovnik = setInterval(poVrsti, 20_000);
     return () => {
       ziv = false;
       clearInterval(casovnik);
     };
   }, []);
 
-  if (opozorila.length === 0) return null;
+  // prazno obmocje ostane v dokumentu (bralnik zaslona prebere ze prvo pasico); zgoraj, da ne prekrije gumba Poslji in potrditev
   return (
-    <div className="fixed bottom-5 right-5 z-50 flex w-[min(24rem,calc(100vw-2.5rem))] flex-col gap-3" role="status" aria-live="polite">
+    <div className="fixed right-5 top-20 z-50 flex max-h-[50vh] w-[min(24rem,calc(100vw-2.5rem))] flex-col gap-3 overflow-y-auto" role="status" aria-live="polite">
       {napakaOpozorila ? <p role="alert" className="rounded-2xl bg-[var(--color-sheet)] p-3 text-sm text-[var(--color-signal)] shadow-lg">{napakaOpozorila}</p> : null}
       {opozorila.map((z) => (
         <div key={z.id} className="lina-opozorilo rounded-2xl bg-[var(--color-sheet)] p-4 shadow-lg">

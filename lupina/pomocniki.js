@@ -398,6 +398,7 @@ const UKAZI_OZNACENEGA = [
   [/^popravi( slovnico)?$/, "popravi"],
   [/^(bolj )?vljudno$/, "vljudno"],
   [/^prevedi v angleščino$/, "anglesko"],
+  [/^prevedi v slovenščino$/, "slovensko"],
 ];
 function prepoznajUkazOznacenega(s) {
   const c = String(s ?? "").toLocaleLowerCase("sl").replace(/[.!?]+$/u, "").replace(/^lina[,]?\s+/u, "").trim();
