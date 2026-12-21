@@ -13,7 +13,7 @@ import { preveriPython, zapisanaKoda } from "./preverba-python.server.ts";
 import { preveriSql } from "./preverba-sql.server.ts";
 import { znanjeTeme } from "./skili-asistentka.ts";
 import { nastaviObSpanju, zaporaProcesa, type ZaporaSpanja } from "./zapora-spanja.server.ts";
-import { access, appendFile, chmod, lstat, mkdir, readdir, statfs, unlink } from "node:fs/promises";
+import { access, appendFile, chmod, lstat, mkdir, readdir, readFile, realpath, statfs, unlink } from "node:fs/promises";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import path from "node:path";
 import { odlociNadaljevanje, zacetnoStanje, zakrijSkrivnosti, zakrijZnaneSkrivnosti, type Ocena, type StanjeCilja } from "./cilj-naloge.ts";
@@ -193,6 +193,8 @@ export type StanjeNaloge = {
   odobrenNacrt?: boolean;
   /** Slepi pregled 0.2.44: kljuci klicev (orodja z kljucEnojne), ki jih je lastnik videl in potrdil v tej nalogi (najvec 50). */
   potrjeniKljuci?: string[];
+  /** Seje zunanje kode iz ZIP-a, ki jih je odprla TA naloga (izid odpri_zunanjo_kodo; najvec 20): samo njihova kopija se popravlja brez vprasanja. */
+  sejeZipa?: string[];
   okuzeno: boolean;
   /**
    * Vitki nacin (ideja NowAIKit »lean mode»): orodja zunaj jedra, ki jih je model v tej nalogi nalozil (vrstni red nalaganja; podpisano s
@@ -225,6 +227,27 @@ export type StanjeNaloge = {
   zacetek: string;
   posodobljeno: string;
 };
+
+/**
+ * Zapis v delovno kopijo ZIP-a, ki ga je lastnik pripel TEJ nalogi: cilj naloge (podpisana zahteva, model ga ne spremeni) imenuje
+ * prejeto datoteko, kopijo je odprla ta naloga (s.sejeZipa), zapis seje (info.json, zunaj dosega orodij) pa potrdi, da je seja iz nje. Povezave (symlink) ne stejejo.
+ */
+async function vKopijiPriponke(root: string, s: StanjeNaloge, k: KlicOrodja): Promise<boolean> {
+  const pot = k.argumenti.pot;
+  if (!["uredi_kodo", "zapisi_datoteko", "dodaj_na_konec"].includes(k.ime) || typeof pot !== "string" || path.resolve(pot) !== pot) return false;
+  const { MAPA_ZUNANJE_KODE } = await import("./zunanja-koda.server.ts");
+  const { MAPA_PREJETIH_DATOTEK } = await import("./prejete-datoteke.server.ts");
+  const koren = await realpath(root);
+  const deli = path.relative(path.join(koren, MAPA_ZUNANJE_KODE), pot).split(path.sep);
+  if (deli.length < 3 || !s.sejeZipa?.includes(deli[0]!) || deli[1] !== "delo") return false;
+  const seja = path.join(koren, MAPA_ZUNANJE_KODE, deli[0]!);
+  let obstoji = pot;
+  while (!(await lstat(obstoji).catch(() => null))) obstoji = path.dirname(obstoji);
+  if ((await realpath(obstoji)) !== obstoji || !(obstoji + path.sep).startsWith(path.join(seja, "delo") + path.sep)) return false;
+  const info = JSON.parse(await readFile(path.join(seja, "info.json"), "utf8")) as { vir?: unknown; izvirnaPot?: unknown };
+  if (info.vir !== "zip" || typeof info.izvirnaPot !== "string") return false;
+  return path.dirname(info.izvirnaPot) === path.join(koren, MAPA_PREJETIH_DATOTEK) && s.cilj.includes(path.basename(info.izvirnaPot));
+}
 
 /** Predpona klica, s katerim Lina sama vpraša lastnika zaradi premalo prostora na disku. */
 const PREDPONA_VPRASANJA_DISKA = "d-";
@@ -1373,6 +1396,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
   /** Izid klica gre v zgodovino kot podatek; vbrizg okuzi nalogo. */
   const dodajIzid = async (s: StanjeNaloge, k: KlicOrodja, izid: { ok: boolean; besedilo: string; odLastnika?: boolean; zaupno?: boolean; brezPodatkov?: true; nenalozeno?: true }, pozno = false) => {
     if (k.ime !== IME_ZAKLJUCKA || !izid.ok) razveljaviIzjavo(s);
+    const sejaZipa = k.ime === "odpri_zunanjo_kodo" && izid.ok ? /^Zunanja koda iz ZIP arhiva uspesno odprta v sejo (zk-[0-9a-f]{16})\./.exec(izid.besedilo)?.[1] : undefined;
+    if (sejaZipa) s.sejeZipa = [...(s.sejeZipa ?? []), sejaZipa].slice(-20);
     if (k.ime !== IME_ZAKLJUCKA && s.ponovitve[KLJUC_PROSNJE_IZJAVE]) s.ponovitve[KLJUC_PROSNJE_IZJAVE] = 2;
     // besedilo lastnika (odgovor na vprasanje) ni nezaupan podatek: brez ovojnice in brez zaznave (lastnik ne okuzi svoje naloge)
     // dolg izid ostane cel lokalno (izpisi-orodij, zamisel context-mode): model dobi zacetek, konec in oznako za isci_v_izpisu
@@ -1736,6 +1761,11 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       // T-12: Kernel v Lininih kopijah pise brez vprasanja; obstojeca koda zunaj kopije TE naloge vprasa enako kot pri uredi_kodo
       const kernelKoda = k.ime === "kernel_zapisi" && !potrjeno && !zDiska && (await potrdiSprememboKode(root)(k.argumenti, { nalogaId: s.id }).catch(() => true)) === true;
       const poArgumentih = sumljivo || kernelKoda ? true : !potrjeno && !zDiska && orodje.potrditevZa ? await orodje.potrditevZa(k.argumenti, { nalogaId: s.id, imaPodatke: imaPodatke(s) }).catch(() => true) : undefined;
+      // lastnik 21. 12. 2026: za ZIP, ki ga je sam pripel nalogi, ne klika pri vsakem popravku v delovni kopiji; izvoz, ukazi in druge poti vprasajo
+      if (!potrjeno && !zDiska && !s.okuzeno && !zavezaVprasa && !sumljivo && (await vKopijiPriponke(root, s, k).catch(() => false))) {
+        potrjeno = true;
+        dogodek(s, "vmesno", "Samodejno dovoljeno: zapis v delovno kopijo priloženega ZIP-a.", { orodje: k.ime, klicId: k.id });
+      }
       // lastnik 9. 12. 2026: potrjen načrt ne preskoči tveganih ukazov po argumentih (rm, namestitev) in zunanjih orodij s potrditvijo
       const nacrtVprasa = s.odobrenNacrt === true && (orodje.razred === "zunanje" || poArgumentih === true);
       // zunanji pregled 12. 12. 2026 (B1/D1): enojna potrditev ne obide »potrditve po zasebnih podatkih«; 0.2.44 (V1): tudi ne »potrditve po

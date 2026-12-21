@@ -63,3 +63,16 @@ it("git, ki ga zazene delovna kopija, kljuca iz okolja Line ne dobi", { skip: pr
     await rm(t, { recursive: true, force: true });
   }
 });
+
+it("program za upravljanje zaslona brez podanega okolja kljuca ne dobi", { skip: process.platform === "win32" && "env je lupinski ukaz" }, async () => {
+  const prej = process.env.GEMINI_API_KEY;
+  try {
+    process.env.GEMINI_API_KEY = "skrivnost-lina";
+    const { privzetiIzvajalec } = await import("./upravljanje-zaslona.server.ts");
+    const o = String((await privzetiIzvajalec("env", [])).stdout);
+    assert.match(o, /PATH=/);
+    assert.equal(o.includes("skrivnost-lina"), false);
+  } finally {
+    if (prej === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = prej;
+  }
+});

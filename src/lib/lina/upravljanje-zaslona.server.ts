@@ -26,6 +26,7 @@ import { requireOwner } from "./auth.server.ts";
 import { jeWindows, type Platforma } from "./platforma.server.ts";
 import { resolveDataDir, writeJson } from "./store.server.ts";
 import { vidniZnaki } from "./claude-naloge.ts";
+import { okoljeUkazov } from "./okolje-ukazov.server.ts";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
 import { datotekaPaketa } from "./viri-paketa.server.ts";
 import { opisZadetkov, zakrijZaPosiljanje } from "./varovala-agentov.ts";
@@ -237,14 +238,16 @@ export function zaporednoMiska<T>(delo: () => Promise<T>): Promise<T> {
 
 /* ------------------------------------------------------------------ privzete odvisnosti */
 
-export const privzetiIzvajalec: IzvajalecZaslona = (program, args, o) =>
-  new Promise((res, rej) => {
-    const otrok = execFile(program, args, { encoding: "buffer", timeout: o?.timeout ?? ROK_POMOCNIKA_MS, maxBuffer: o?.maxBuffer ?? 4_000_000, env: o?.env ?? process.env, windowsHide: true }, (e, stdout, stderr) =>
+export const privzetiIzvajalec: IzvajalecZaslona = async (program, args, o) => {
+  const env = o?.env ?? (await okoljeUkazov()); // brez podanega okolja nikoli kljucev Line
+  return new Promise((res, rej) => {
+    const otrok = execFile(program, args, { encoding: "buffer", timeout: o?.timeout ?? ROK_POMOCNIKA_MS, maxBuffer: o?.maxBuffer ?? 4_000_000, env, windowsHide: true }, (e, stdout, stderr) =>
       e ? rej(Object.assign(e, { stdout, stderr })) : res({ stdout: stdout as Buffer, stderr: stderr as Buffer }),
     );
     otrok.stdin?.on("error", () => undefined); // program se je koncal pred branjem vhoda: napako javi execFile
     otrok.stdin?.end(o?.vhod ?? "");
   });
+};
 
 async function privzetZagonProcesa(pid: number): Promise<string | null> {
   const s = await readFile(`/proc/${pid}/stat`, "utf8").catch(() => null);

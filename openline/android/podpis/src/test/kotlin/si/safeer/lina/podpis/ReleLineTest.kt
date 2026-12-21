@@ -177,6 +177,9 @@ class ReleLineTest {
         val ss = ServerSocket(0, 8, InetAddress.getLoopbackAddress())
         val kanali = AtomicInteger()
         val podpisi = mutableListOf<Boolean>()
+        /** Vse, kar je prislo na drugo stran kanala (brez predpon odmeva). */
+        val prejetih = java.util.concurrent.atomic.AtomicLong()
+        val odtisPrejetega: MessageDigest = MessageDigest.getInstance("SHA-256")
         init {
             thread(isDaemon = true) {
                 while (!ss.isClosed) {
@@ -225,7 +228,7 @@ class ReleLineTest {
                 val n = try { i.read(buf) } catch (_: Exception) { -1 }
                 if (n < 0) break
                 val sporocila = try { r.dodaj(buf.copyOf(n)) } catch (_: Exception) { break }
-                for (m in sporocila) if (m.op == 2) { o.write(ReleProtokol.okvir(2, "L:".toByteArray() + m.podatki, null)); o.flush() }
+                for (m in sporocila) if (m.op == 2) { odtisPrejetega.update(m.podatki); prejetih.addAndGet(m.podatki.size.toLong()); o.write(ReleProtokol.okvir(2, "L:".toByteArray() + m.podatki, null)); o.flush() }
                 if (sporocila.any { it.op == 8 }) break
             }
             s.close()
@@ -304,6 +307,23 @@ class ReleLineTest {
                 s.close()
                 assertEquals(apk.size, prejeto.size)
                 assertTrue(MessageDigest.isEqual(MessageDigest.getInstance("SHA-256").digest(apk), MessageDigest.getInstance("SHA-256").digest(prejeto)))
+            }
+        }
+    }
+
+    @Test
+    fun `posiljanje zipa prek releja - 21 MiB pride na drugo stran nespremenjenih (lastnik 21 12 2026, zip do 20 MB)`() {
+        val zip = ByteArray(21 * 1024 * 1024).also { java.util.Random(9).nextBytes(it) }
+        LazenRele().use { rele ->
+            ReleVrata("n-0123456789abcdef", rele.kanal()).use { v ->
+                val s = v.tovarna().createSocket(InetAddress.getLoopbackAddress(), v.vrata)
+                s.soTimeout = 30_000
+                val pisec = thread(isDaemon = true) { s.getOutputStream().write(zip); s.getOutputStream().flush() }
+                val vhod = s.getInputStream(); val buf = ByteArray(64 * 1024) // odmev je treba brati, sicer kanal zastane
+                while (rele.prejetih.get() < zip.size && vhod.read(buf) >= 0) { /* samo praznjenje */ }
+                pisec.join(10_000); s.close()
+                assertEquals(zip.size.toLong(), rele.prejetih.get())
+                assertTrue(MessageDigest.isEqual(MessageDigest.getInstance("SHA-256").digest(zip), rele.odtisPrejetega.digest()))
             }
         }
     }
