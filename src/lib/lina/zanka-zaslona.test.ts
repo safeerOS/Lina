@@ -246,7 +246,7 @@ describe("zanka na Lininem zaslonu", () => {
         const p = ponaredek([`[[korak: klik ${st}]]`, ...KONEC]);
         const b = await sporocila(p);
         assert.equal(p.izvedeno.length, 1);
-        assert.match(b[1]!, /Izid zadnjega koraka: izvedeno: klik/, "izid klika ostane");
+        assert.match(b[1]!, /Izid zadnjega koraka: izvedeno[\s\S]*<<<[\s\S]*Zadnji korak: klik/, "izid klika ostane");
         assert.match(b[1]!, BREZ_SPREMEMBE);
         assert.doesNotMatch(b[2]!, BREZ_SPREMEMBE);
       });
@@ -1072,14 +1072,16 @@ describe("OpenSky (Abhishek764): okvir med potrditvijo, potek, trajanje", () => 
     await z.tek;
   });
 
-  it("pripenjalo: okno se po potrditvi zamenja -> ustavljeno brez dejanja, tudi z okvirjem cakanja; okno s poljem za geslo ne dobi okvirja", async () => {
+  it("pripenjalo: okno se po potrditvi trikrat zamenja -> ustavljeno brez dejanja, tudi z okvirjem cakanja; okno s poljem za geslo ne dobi okvirja", async () => {
     let branj = 0;
     let okvirjev = 0;
-    const p = ponaredek(["[[korak: klik 3]]"], { drevo: () => (++branj > 1 ? { ...DREVO, kljuc: "202" } : DREVO), oznaci: async () => void okvirjev++ });
+    const p = ponaredek(["[[korak: klik 3]]"], { drevo: () => ({ ...DREVO, kljuc: String(++branj) }), oznaci: async () => void okvirjev++ });
     const z = new ZankaZaslona(p.odv);
     z.ukaz("Pošlji", true);
-    await dokler(() => z.stanje().faza === "caka_potrditev");
-    z.odgovor("dovoli", z.stanje().zeton);
+    for (let i = 0; i < 3; i++) {
+      let sprejet = false;
+      await dokler(() => (sprejet ||= z.stanje().faza === "caka_potrditev" && z.odgovor("dovoli", z.stanje().zeton)));
+    }
     await z.tek;
     assert.equal(z.stanje().faza, "ustavljeno");
     assert.match(z.stanje().izid, /po potrditvi spremenilo/);

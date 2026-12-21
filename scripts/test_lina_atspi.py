@@ -363,5 +363,99 @@ class SafeerOs(unittest.TestCase):
             self.assertNotIn(prepovedano, koda)
 
 
+class _Element:
+    """Element dovoljenega okna z dejanji; `obDejanju` se poklice namesto prave aplikacije."""
+    path = "/org/a11y/atspi/accessible/7"
+
+    def __init__(self, dejanja=(), stanja=(8,), polje=False):
+        self.app = type("A", (), {"bus_name": ":1.2"})()
+        self.dejanja, self.stanja, self.polje, self.sprozeno = dejanja, set(stanja) | ({7} if polje else set()), polje, []
+
+    def get_role(self):
+        return 43
+
+    def get_role_name(self):
+        return "push button"
+
+    def get_name(self):
+        return "V redu"
+
+    def get_description(self):
+        return ""
+
+    def get_parent(self):
+        return None
+
+    def get_attributes(self):
+        return {}
+
+    def get_state_set(self):
+        return _Mnozica(self.stanja)
+
+    def get_extents(self, _):
+        raise RuntimeError("ni")
+
+    def get_action_iface(self):
+        return self if self.dejanja else None
+
+    def get_editable_text_iface(self):
+        return self if self.polje else None
+
+    def get_text_iface(self):
+        return self if self.polje else None
+
+
+class Dejanje(unittest.TestCase):
+    """Ukaz »dejanje« na laznem elementu; pravo vodilo je zaprto."""
+
+    def sprozi(self, e, ob=lambda e, x: True, **arg):
+        A = la.Dbus
+        lazni = type("Atspi", (), {"Role": A.Role, "StateType": A.StateType, "CoordType": A.CoordType,
+            "Action": type("D", (), {"get_n_actions": staticmethod(lambda o: len(o.dejanja)), "get_action_name": staticmethod(lambda o, i: o.dejanja[i]),
+                                      "do_action": staticmethod(lambda o, i: (o.sprozeno.append(i), ob(o, i))[1])}),
+            "Text": type("T", (), {"get_character_count": staticmethod(lambda o: 0), "get_text": staticmethod(lambda o, a, b: "")}),
+            "EditableText": type("U", (), {"set_text_contents": staticmethod(lambda o, b: (o.sprozeno.append(b), ob(o, b))[1])})})
+        with mock.patch.object(la, "poslji", side_effect=AssertionError("pravo vodilo")), \
+                mock.patch.object(la, "dovoljeno_okno", lambda A, a: (None, None)), mock.patch.object(la, "najdi_po_id", lambda *a: e):
+            return izhod(la.ukaz_dejanje, lazni, {"id": "7", "vloga": "push button", "ime": "V redu", "vrsta": "klik", **arg})
+
+    def test_1_napaka_po_oddanem_dejanju_je_negotova(self):
+        def pade(*_):
+            raise RuntimeError("Timeout was reached")
+        for arg, e in (({}, _Element(["press"])), ({"vrsta": "vnesi", "besedilo": "a"}, _Element(polje=True))):
+            j = self.sprozi(e, pade, **arg)
+            self.assertEqual((j["ok"], j["koda"], len(e.sprozeno)), (False, "negotov", 1), arg)
+
+    def test_1_zavrnitev_pred_dejanjem_ni_negotova(self):
+        e = _Element(["delete"])
+        self.assertEqual((self.sprozi(e)["koda"], e.sprozeno), ("brez_dejanja", []))
+
+    def test_8_onemogocen_element_se_ne_sprozi_en_sam_znak_omogocenosti_zadosca(self):
+        for polje, arg in ((False, {}), (True, {"vrsta": "vnesi", "besedilo": "a"})):
+            e = _Element(["press"], stanja=(), polje=polje)
+            self.assertEqual((self.sprozi(e, **arg)["koda"], e.sprozeno), ("onemogocen", []), arg)
+            for s in (8, 24):  # ENABLED ali SENSITIVE
+                e = _Element(["press"], stanja=(s,), polje=polje)
+                self.assertTrue(self.sprozi(e, **arg)["ok"], (s, arg))
+                self.assertEqual(len(e.sprozeno), 1)
+
+    def test_4_velike_crke_in_prednost_dejanj(self):
+        for dejanja, idx in ((["SetFocus", "Press"], 1), (["ShowMenu", "Jump", "Click"], 2), (["press"], 0)):
+            e = _Element(dejanja)
+            self.assertTrue(self.sprozi(e)["ok"], dejanja)
+            self.assertEqual(e.sprozeno, [idx], dejanja)
+        for dejanja in (["Delete"], ["Open", "ShowMenu"], ["Close"]):
+            e = _Element(dejanja)
+            self.assertEqual((self.sprozi(e)["koda"], e.sprozeno), ("brez_dejanja", []), dejanja)
+
+    def test_4_drevo_pokaze_ime_dejanja_z_malimi_crkami(self):
+        A = type("A", (la.Dbus,), {"Action": type("D", (), {"get_n_actions": staticmethod(lambda o: len(o.dejanja)), "get_action_name": staticmethod(lambda o, i: o.dejanja[i])})})
+        self.assertEqual(la.opis_vozlisca(A, _Element(["SetFocus", "Press"]), 0)["dejanja"], ["setfocus", "press"])
+
+    def test_8_opis_vozlisca(self):
+        opis = lambda *s: "onemogoceno" in la.opis_vozlisca(la.Dbus, _Element(stanja=s), 0)["stanje"]  # noqa: E731
+        self.assertEqual((opis(), opis(8), opis(24), opis(8, 24)), (True, False, False, False))
+
+
 if __name__ == "__main__":
     unittest.main()

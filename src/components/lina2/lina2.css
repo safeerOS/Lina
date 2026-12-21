@@ -1677,6 +1677,10 @@
   box-shadow: 0 12px 30px color-mix(in srgb, var(--color-ink) 18%, transparent);
   font-size: .8125rem;
 }
+/* 0.2.64: vprasanje nosi celo besedilo vnosa (do 2000 znakov). Razsiritev je ob potrditvi visja in se pomika; ob zaprtem »Potek« vprasanje v vrstici
+   ni odrezano s tremi pikami, ker je »Dovoli enkrat« zraven */
+.lina-dok[data-nacin="potrditev"] .lina-dok-vec { max-height: min(70vh, 32rem); }
+.lina-dok[data-nacin="potrditev"] .lina-dok-besedilo:not([data-naloga]) { flex-basis: 100%; max-height: 40vh; overflow-y: auto; white-space: normal; overflow-wrap: anywhere; }
 .lina-dok-vprasanje { margin: 0; font-size: .9375rem; font-weight: 600; overflow-wrap: anywhere; }
 .lina-dok-cilj { margin: 0; font-weight: 600; }
 .lina-dok-potek { margin: 0; padding-left: 1.2rem; list-style: decimal; display: grid; gap: .15rem; }

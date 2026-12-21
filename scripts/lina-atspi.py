@@ -223,7 +223,7 @@ class Vozl:
 class Dbus:
     """Oblika modula Atspi (samo to, kar ukazi rabijo) nad surovim D-Bus; stevilke iz atspi-constants.h (libatspi 2.52)."""
     Role = types.SimpleNamespace(PASSWORD_TEXT=40)
-    StateType = types.SimpleNamespace(ACTIVE=1, EDITABLE=7, ENABLED=8, FOCUSED=12)
+    StateType = types.SimpleNamespace(ACTIVE=1, EDITABLE=7, ENABLED=8, FOCUSED=12, SENSITIVE=24)
     CoordType = types.SimpleNamespace(SCREEN=0)
     Action = types.SimpleNamespace(
         get_n_actions=lambda o: o._lastnost("NActions", V_DEJANJE),
@@ -417,6 +417,16 @@ def obhod(Atspi, koren, rok, najvec, strogo=False):
     return izid, prek
 
 
+def ime_dejanja(ime):
+    """Programi isto dejanje imenujejo razlicno (Qt »Press«, GTK »click«): primerjamo male crke."""
+    return str(ime or "").strip().lower()
+
+
+def omogocen(Atspi, st):
+    """Omogocen = ENABLED ali SENSITIVE (nekateri programi javijo samo eno od obeh stanj)."""
+    return st.contains(Atspi.StateType.ENABLED) or st.contains(Atspi.StateType.SENSITIVE)
+
+
 def opis_vozlisca(Atspi, o, g):
     v = {"id": vid(o), "vloga": ime_vloge(Atspi, o), "globina": g}
     try:
@@ -426,7 +436,7 @@ def opis_vozlisca(Atspi, o, g):
     try:
         st = o.get_state_set()
         v["stanje"] = [ime for ime, s in (("fokus", Atspi.StateType.FOCUSED), ("urejljivo", Atspi.StateType.EDITABLE)) if st.contains(s)]
-        if not st.contains(Atspi.StateType.ENABLED):
+        if not omogocen(Atspi, st):
             v["stanje"].append("onemogoceno")
     except Exception:  # noqa: BLE001
         v["stanje"] = []
@@ -435,7 +445,7 @@ def opis_vozlisca(Atspi, o, g):
         v["obseg"] = [e.x, e.y, e.width, e.height]
     with contextlib.suppress(Exception):  # noqa: BLE001 - element lahko medtem izgine; polje je neobvezno
         if o.get_action_iface() is not None:
-            v["dejanja"] = [Atspi.Action.get_action_name(o, i) for i in range(min(Atspi.Action.get_n_actions(o), 8))]
+            v["dejanja"] = [ime_dejanja(Atspi.Action.get_action_name(o, i)) for i in range(min(Atspi.Action.get_n_actions(o), 8))]
     # besedilo polj samo, ce ni geslo (vloga, atribut, ime polja) - pri geslu se get_text nikoli ne poklice
     if not je_geslo(Atspi, o, strogo=True) and not ime_gesla(o):
         with contextlib.suppress(Exception):  # noqa: BLE001 - element lahko medtem izgine; polje je neobvezno
@@ -572,6 +582,14 @@ def ukaz_na_tocki(Atspi, arg):
     izhod({"ok": True, "element": opis_vozlisca(Atspi, o, -1)})
 
 
+def oddaj(klic_programu):
+    """Klic, ki v programu nekaj spremeni: ko je oddan, napaka ali rok ne pomeni, da se dejanje ni zgodilo (koda negotov)."""
+    try:
+        return klic_programu()
+    except Exception as e:  # noqa: BLE001
+        napaka("negotov", f"program po oddanem dejanju ni odgovoril ({type(e).__name__})")
+
+
 def ukaz_dejanje(Atspi, arg):
     _, okno = dovoljeno_okno(Atspi, arg)
     eid, vloga, ime, vrsta = arg.get("id"), arg.get("vloga"), arg.get("ime"), arg.get("vrsta")
@@ -586,15 +604,23 @@ def ukaz_dejanje(Atspi, arg):
         napaka("drug_element", "element ni vec tisti, ki ga je lastnik potrdil (vloga ali ime se razlikuje)")
     if je_geslo(Atspi, o, strogo=(vrsta == "vnesi")):
         napaka("geslo", "polje z geslom: Lina gesel ne vnasa in ne bere")
+    try:
+        siv = not omogocen(Atspi, o.get_state_set())
+    except Exception:  # noqa: BLE001
+        siv = False  # neberljivo stanje ni onemogocen element (enako kot v opis_vozlisca)
+    if siv:
+        napaka("onemogocen", "element je onemogocen (siv), dejanja ni bilo")
     if vrsta == "klik":
         if o.get_action_iface() is None or Atspi.Action.get_n_actions(o) < 1:
             napaka("brez_dejanja", "element nima dejanja (klik)")
         imena = [Atspi.Action.get_action_name(o, i) for i in range(Atspi.Action.get_n_actions(o))]
-        idx = next((i for i, n in enumerate(imena) if n in KLIK_DEJANJA), None)
+        # po prednosti KLIK_DEJANJA, ne po vrstnem redu programa
+        mala = [ime_dejanja(n) for n in imena]
+        idx = next((mala.index(d) for d in KLIK_DEJANJA if d in mala), None)
         # brez znanega dejanja klika se ne izvede dejanje 0 (lahko je »delete« ali »close«)
         if idx is None:
             napaka("brez_dejanja", "element nima dejanja klika (ima: " + ", ".join(imena[:5])[:120] + ")")
-        ok = Atspi.Action.do_action(o, idx)
+        ok = oddaj(lambda: Atspi.Action.do_action(o, idx))
         izhod({"ok": bool(ok), "dejanje": imena[idx], "element": opis_vozlisca(Atspi, o, -1)})
     if vrsta == "vnesi":
         besedilo = arg.get("besedilo")
@@ -611,9 +637,9 @@ def ukaz_dejanje(Atspi, arg):
             prej = 1
         if prej > 0 and arg.get("zamenjaj") is not True:
             napaka("ni_prazno", f"polje ni prazno ({prej} znakov); zamenjava vsebine potrebuje zamenjaj: true")
-        ok = Atspi.EditableText.set_text_contents(o, besedilo)
-        zdaj = Atspi.Text.get_text(o, 0, Atspi.Text.get_character_count(o)) if o.get_text_iface() is not None else None
-        izhod({"ok": bool(ok), "enako": zdaj == besedilo, "element": {"id": vid(o), "vloga": ime_vloge(Atspi, o), "ime": o.get_name() or ""}})
+        ok = oddaj(lambda: Atspi.EditableText.set_text_contents(o, besedilo))
+        zdaj = oddaj(lambda: Atspi.Text.get_text(o, 0, Atspi.Text.get_character_count(o)) if o.get_text_iface() is not None else None)
+        izhod({"ok": bool(ok), "enako": zdaj == besedilo, "element": {"id": vid(o), "vloga": ime_vloge(Atspi, o), "ime": pravo}})
     napaka("argumenti", "vrsta mora biti klik ali vnesi")
 
 

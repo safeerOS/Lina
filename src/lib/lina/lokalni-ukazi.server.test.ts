@@ -30,7 +30,7 @@ const POSTA: Okno = { xid: "300", razred: "Thunderbird", naslov: "Prejeto - Thun
 
 // podKazalcem: okno pod kazalcem (zaporedje = vsako branje naslednje, zadnje ostane); poPremiku: okno pod kazalcem po mousemove;
 // fokusObNaslovu: okno, ki prevzame fokus, ko Lina bere naslov (getwindowname)
-function lazno(o: { okna?: Okno[]; aktivno?: string; poAktivaciji?: string; podKazalcem?: string | string[]; poPremiku?: string; fokusObNaslovu?: string; sklad?: string[]; zaklenjen?: boolean; brezXdotool?: boolean; okolje?: NodeJS.ProcessEnv; poAktivacijiNaslov?: string; xdgPot?: string; drevo?: unknown[]; naslovi?: Record<string, string[]>; brez?: string[]; obZagonu?: Record<string, (okna: Okno[]) => void>; zagon?: string; geometrija?: Record<string, number[]>; poTipkahKazalec?: { x: number; y: number }; skrita?: string[]; brezKazalca?: boolean } = {}) {
+function lazno(o: { okna?: Okno[]; aktivno?: string; poAktivaciji?: string; podKazalcem?: string | string[]; poPremiku?: string; fokusObNaslovu?: string; sklad?: string[]; zaklenjen?: boolean; brezXdotool?: boolean; okolje?: NodeJS.ProcessEnv; poAktivacijiNaslov?: string; xdgPot?: string; drevo?: unknown[]; naslovi?: Record<string, string[]>; brez?: string[]; obZagonu?: Record<string, (okna: Okno[]) => void>; zagon?: string; geometrija?: Record<string, number[]>; poTipkahKazalec?: { x: number; y: number }; skrita?: string[]; brezKazalca?: boolean; obVpisu?: (n: number) => string | void | Promise<string | void> } = {}) {
   const okna = (o.okna ?? [LINA, UREJ]).map((w) => ({ ...w }));
   const klici: string[][] = [];
   const zagoni: string[][] = [];
@@ -67,6 +67,8 @@ function lazno(o: { okna?: Okno[]; aktivno?: string; poAktivaciji?: string; podK
       }
       // poTipkahKazalec: lastnik premakne misko takoj po tipkah (prevzem nadzora med koraki postopka)
       if (u === "key" && o.poTipkahKazalec) kazalec = o.poTipkahKazalec;
+      // obVpisu: po n-tem kosu besedila; vrnjeno okno prevzame fokus
+      if (u === "type" && o.obVpisu) aktivno = (await o.obVpisu(vhodi.length)) ?? aktivno;
       if (["click", "key", "type"].includes(u!)) return ok("");
       throw new Error(`neznan xdotool ${args.join(" ")}`);
     }
@@ -147,6 +149,14 @@ describe("stevilke, klikni N, pokazi na (OpenSky)", () => {
     assert.equal(d.length, 1);
     assert.equal(d[0]!.arg.id, "8");
     assert.equal(d[0]!.arg.vrsta, "klik");
+  });
+
+  it("0.2.64 (8): »pokaži številke« izpusti onemogocene elemente", async () => {
+    const r = await koren();
+    const l = lazno({ drevo: DREVO.map((e) => (e.ime === "Shrani" ? { ...e, stanje: ["onemogoceno"] } : e)) });
+    const s = await izvediLokalniUkaz(r, { vrsta: "stevilke" }, l.odv);
+    assert.match(s.ok ? s.rezultat : "", /1\. \[push button\] Zapri okno/);
+    assert.doesNotMatch(s.ok ? s.rezultat : "", /Shrani/);
   });
 
   it("»da« po drugem sporocilu ali brez vprasanja ni potrditev", async () => {
@@ -307,6 +317,36 @@ describe("izvediLokalniUkaz", () => {
     assert.ok(!l.klici.some((k) => k.join(" ").includes("SkrivnoGeslo123")), JSON.stringify(l.klici));
     assert.ok(l.xd().includes("type --clearmodifiers --delay 12 --file -"), l.xd().join(" | "));
     assert.deepEqual(l.vhodi, ["SkrivnoGeslo123"]);
+  });
+
+  const DOLGO = `Skrivno besedilo ${"č👩‍💻x".repeat(20)} konec`;
+  it("0.2.64 (10): dolg vpis gre po kosih, pred vsakim je zadnji klic preverba ospredja; grafemov ne razreze", async () => {
+    const l = lazno();
+    const izid = await izvediLokalniUkaz(await koren(), { vrsta: "vpisi", besedilo: DOLGO }, l.odv);
+    assert.deepEqual(izid, { ok: true, rezultat: `Vpisala sem ${DOLGO.length} znakov v okno pod Lino.` });
+    assert.ok(l.vhodi.length > 2);
+    assert.equal(l.vhodi.join(""), DOLGO);
+    for (const kos of l.vhodi) assert.ok([...new Intl.Segmenter("sl").segment(kos)].length <= 20 && !/^[\u200d\udc00-\udfff]/.test(kos), JSON.stringify(kos));
+    const xd = l.xd();
+    xd.forEach((u, i) => { if (u.startsWith("type ")) assert.equal(xd[i - 1], "getactivewindow"); });
+  });
+
+  it("0.2.64 (10): okno sredi vpisa izgubi fokus ali lastnik ustavi vse: ostalo se ne vpise, izid pove N od M brez besedila", async () => {
+    for (const [razlog, obVpisu] of [
+      [/ni bilo več v ospredju/, () => async (n: number) => (n === 1 ? POSTA.xid : undefined)],
+      [/ustavil vse/, (r: string) => async (n: number) => { if (n === 1) await writeFile(path.join(r, "avtonomija.json"), "{pokvarjeno = ustavljeno"); }],
+      [/ni uspelo \(xdotool\)/, () => async (n: number) => { if (n === 2) throw new Error("rok"); }],
+    ] as const) {
+      const r = await koren();
+      const l = lazno({ okna: [LINA, UREJ, POSTA], obVpisu: obVpisu(r) });
+      const izid = await izvediLokalniUkaz(r, { vrsta: "vpisi", besedilo: DOLGO }, l.odv);
+      assert.equal(izid.ok, false);
+      const n = izid.ok ? "" : izid.napaka;
+      assert.match(n, razlog);
+      assert.match(n, new RegExp(`Vpisala sem ${l.vhodi[0]!.length} od ${DOLGO.length} znakov`));
+      assert.doesNotMatch(n, /Skrivno/);
+      assert.equal(l.vhodi.length, /xdotool/.test(n) ? 2 : 1, n);
+    }
   });
 
   it("tipke: fokus prevzame drugo okno med branjem naslova = nic se ne vpise", async () => {

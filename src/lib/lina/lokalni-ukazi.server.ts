@@ -340,6 +340,13 @@ async function dovoljeno(k: Kontekst, xid: string): Promise<{ razred: string; na
   return d;
 }
 
+/** Vpis po kosih: toliko znakov (grafemov) najvec se lahko vpise, potem ko okno izgubi fokus ali lastnik ustavi vse. */
+const KOS_VPISA = 20;
+const kosiVpisa = (b: string): string[] => {
+  const g = [...new Intl.Segmenter("sl", { granularity: "grapheme" }).segment(b)].map((s) => s.segment);
+  return Array.from({ length: Math.ceil(g.length / KOS_VPISA) }, (_, i) => g.slice(i * KOS_VPISA, (i + 1) * KOS_VPISA).join(""));
+};
+
 async function vOknu(k: Kontekst, u: VOknu): Promise<IzidLokalnega> {
   if (u.vrsta === "klik" || u.vrsta === "drsi") {
     const p = await podKazalcem(k);
@@ -379,12 +386,24 @@ async function vOknu(k: Kontekst, u: VOknu): Promise<IzidLokalnega> {
   if (!zdaj.razred || prepovedanoOkno(zdaj.razred, zdaj.naslov)) return { ok: false, napaka: "Okno je medtem postalo zasebno ali neznano: Lina ni pritisnila ničesar." };
   // fokus zadnji (med branjem naslova ga lahko prevzame drugo okno, npr. okno za geslo); vmes ni nobenega klica vec
   if ((await k.xdotool(["getactivewindow"])) !== o.xid) return { ok: false, napaka: "Okno se ni postavilo v ospredje, zato Lina ni pritisnila ničesar (tipke bi šle v drugo okno)." };
-  const ok = u.vrsta === "tipke"
-    ? await k.xdotool(["key", "--clearmodifiers", u.tipke])
+  if (u.vrsta === "tipke") {
+    if ((await k.xdotool(["key", "--clearmodifiers", u.tipke])) === null) return { ok: false, napaka: "Pošiljanje tipk ni uspelo (xdotool)." };
+    return { ok: true, rezultat: `Pritisnila sem ${u.tipke} v oknu pod Lino.` };
+  }
+  let vpisanih = 0;
+  // razlog brez besedila: lahko je geslo
+  const prekinjeno = (razlog: string): IzidLokalnega => ({ ok: false, napaka: `${razlog} Vpisala sem ${vpisanih} od ${u.besedilo.length} znakov; preostalih ne bom vpisala sama. Preverite, kaj je v polju.` });
+  for (const kos of kosiVpisa(u.besedilo)) {
+    if (vpisanih) {
+      if (await ustavljenoVse(k.root)) return prekinjeno("Lastnik je ustavil vse (»Ustavi vse«).");
+      // spet zadnji klic pred tipkami
+      if ((await k.xdotool(["getactivewindow"])) !== o.xid) return prekinjeno("Okno med vpisom ni bilo več v ospredju.");
+    }
     // besedilo (lahko geslo) po standardnem vhodu, ne v argumentih: /proc/<pid>/cmdline vidi vsak proces uporabnika
-    : await k.xdotool(["type", "--clearmodifiers", "--delay", "12", "--file", "-"], u.besedilo);
-  if (ok === null) return { ok: false, napaka: "Pošiljanje tipk ni uspelo (xdotool)." };
-  return { ok: true, rezultat: u.vrsta === "tipke" ? `Pritisnila sem ${u.tipke} v oknu pod Lino.` : `Vpisala sem ${u.besedilo.length} znakov v okno pod Lino.` };
+    if ((await k.xdotool(["type", "--clearmodifiers", "--delay", "12", "--file", "-"], kos)) === null) return prekinjeno(`Pošiljanje tipk ni uspelo (xdotool); zadnji del (do ${kos.length} znakov) je morda vpisan delno.`);
+    vpisanih += kos.length;
+  }
+  return { ok: true, rezultat: `Vpisala sem ${vpisanih} znakov v okno pod Lino.` };
 }
 
 /** Ob delu v ozadju lastnik okna ne vidi: povej, kje je. */
@@ -497,7 +516,7 @@ async function vDrevesu(k: Kontekst, u: Extract<UkazStreznika, { vrsta: "stevilk
   const el = await elementiOkna(k, v);
   if (typeof el === "string") return { ok: false, napaka: el };
   if (u.vrsta === "stevilke") {
-    const klik = el.filter((e) => e.klik).slice(0, 60).map(({ id, vloga, ime, obseg }) => ({ id, vloga, ime, obseg }));
+    const klik = el.filter((e) => e.klik && e.omogocen).slice(0, 60).map(({ id, vloga, ime, obseg }) => ({ id, vloga, ime, obseg }));
     if (!klik.length) return { ok: false, napaka: "V oknu pod Lino ni elementov, na katere bi lahko kliknila." };
     stevilke.set(k.root, { cas: Date.now(), elementi: klik, okno: { xid: v.xid, pid: v.pid, zagon: v.zagon, naslov: v.naslov } });
     const vrstice = klik.map((e, i) => `${i + 1}. [${kratko(e.vloga, 30)}] ${kratko(e.ime, 80) || "(brez imena)"}`);

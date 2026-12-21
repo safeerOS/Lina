@@ -72,6 +72,11 @@ export function odlociNadaljevanje(stanje: StanjeCilja, ocena: Ocena, izid: stri
  */
 export function zakrijSkrivnosti(besedilo: string): string {
   return zakrijZnaneSkrivnosti(besedilo)
+    // 0.2.64: podpis v povezavi (Azure sig, S3, Google Cloud) da dostop vsakomur, ki ima povezavo; gostitelj in pot ostaneta kot dokaz
+    .replace(/((?:[?&;]|\\u0026)(?:sig|signature|x-(?:amz|goog)-(?:signature|credential))=)[^&\s"'<>#;]{16,}/gi, "$1[zakrito]")
+    .replace(/\b((?:Account|SharedAccess)Key\s*=\s*)[A-Za-z0-9+/=]{16,}/gi, "$1[zakrito]")
+    // shema://uporabnik:geslo@gostitelj (geslo sme vsebovati @); meja dolzine sheme drzi cas linearen
+    .replace(/(\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s:/?#"'<>]*:)[^\s/"'<>]+(?=@)/gi, "$1[zakrito]")
     // Pred pravilom ime=vrednost: sicer bi se pri »Authorization: Bearer x« zakrila samo beseda sheme (B2).
     .replace(/\b(Bearer|Basic|Token)(\s+)[A-Za-z0-9._~+/=-]{8,}/gi, "$1$2[zakrito]")
     .replace(/\b([A-Za-z0-9_]*(?:pass(?:word)?|passwd|geslo|token|zeton|secret|skrivnost|api[_-]?key|kljuc|auth)[A-Za-z0-9_]*)(\\?["']?\s*[:=]\s*)("[^"\n]*"|'[^'\n]*'|[^\s,;]+)/gi, "$1$2[zakrito]")
