@@ -84,6 +84,8 @@ object VprasanjaRacunalnika {
         odprta.values.filter { VprasanjaLine.oznakaOdobritve(it.vprasanje.id) == zahtevaId }.forEach { umakni(context, it.kljuc) }
     }
 
+    private fun prikazana(app: Context) = upravljalec(app)?.activeNotifications.orEmpty().filter { it.id == OBVESTILO }.mapNotNull { it.tag }
+
     private fun upravljalec(context: Context) = context.getSystemService(NotificationManager::class.java)
 
     /** Vsi seznanjeni racunalniki (naloga lahko tece na vsakem). Vrne razmik do naslednje poizvedbe. */
@@ -93,6 +95,8 @@ object VprasanjaRacunalnika {
         synchronized(this) {
             // pozabljen racunalnik ali davno potekel rok (racunalnik ne odgovarja): sicer bi se poizvedovalo pogosto brez konca
             val zdaj = java.time.Instant.now()
+            // po ponovnem zagonu procesa pomnilnik ne pozna obvestil: tudi obvestilo medtem odstranjenega racunalnika se umakne
+            obvescena += prikazana(app)
             val stara = obvescena.filter { it.substringBefore('|') !in seznanjeni } + odprta.filterValues { VprasanjaLine.jePoteklo(it.vprasanje, zdaj) }.keys
             stara.forEach { umakni(app, it) }
         }
@@ -115,10 +119,10 @@ object VprasanjaRacunalnika {
 
     @Synchronized
     private fun uporabi(app: Context, r: Racunalnik, caka: List<VprasanjeAgenta>) {
-        // oznaka obvestila nosi racunalnik, da se po ponovnem zagonu procesa umaknejo tudi obvestila, ki jih pomnilnik ne pozna vec
-        val prikazana = upravljalec(app)?.activeNotifications.orEmpty().mapNotNull { it.tag?.takeIf { t -> t.startsWith(kljuc(r.odtis, "")) } }
-        obvescena += prikazana
-        val izbira = VprasanjaLine.izberi(caka, obvescena.filter { it.startsWith(kljuc(r.odtis, "")) }.map { it.substringAfter('|') }.toSet(), svoje)
+        // ura racunalnika lahko zaostaja: vprasanja, ki ga ta telefon ze steje za poteklo, ne javlja znova ob vsaki poizvedbi
+        val zdaj = java.time.Instant.now()
+        val ziva = caka.filterNot { VprasanjaLine.jePoteklo(it, zdaj) }
+        val izbira = VprasanjaLine.izberi(ziva, obvescena.filter { it.startsWith(kljuc(r.odtis, "")) }.map { it.substringAfter('|') }.toSet(), svoje)
         for (id in izbira.zaprta) umakni(app, kljuc(r.odtis, id))
         for (v in izbira.vidna) Odprto(r, v).let { odprta[it.kljuc] = it }
         for (v in izbira.nova) { obvescena += kljuc(r.odtis, v.id); obvesti(app, kljuc(r.odtis, v.id), v) }
