@@ -208,11 +208,28 @@ export async function seznamKopij(root: string): Promise<JavnaKopija[]> {
   return (await beri(root)).map(({ sha256, nacin: _n, ...x }) => ({ ...x, odtis: sha256.slice(0, 12) }));
 }
 
+/** Zgostitev navadne datoteke, brana prek rocaja brez sledenja povezavi; ni je ali ni berljiva = null. */
+async function zgostitevDatoteke(pot: string): Promise<string | null> {
+  try {
+    const { constants } = await import("node:fs");
+    const r = await odpriBrezPovezave(pot, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+    try {
+      const st = await r.stat();
+      return st.isFile() && st.size <= NAJVEC_DATOTEKE ? sha(await r.readFile()) : null;
+    } finally {
+      await r.close();
+    }
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Povrni prejsnjo razlicico: kopija z veljavno zgostitvijo gre na izvirno pot (zacasna datoteka + preimenovanje). Pred tem se shrani
  * trenutna razlicica (povrnitev je povratna). Datoteka varoval, povezava ali mapa na poti, manjkajoca nadmapa = zavrnitev.
+ * `pricakovana` (SHA-256 sedanje vsebine, neobvezno): datoteka, ki je tik pred zamenjavo drugacna, ostane (`spremenjena`).
  */
-export function povrniKopijo(root: string, id: unknown): Promise<{ ok: true; pot: string } | { ok: false; napaka: string }> {
+export function povrniKopijo(root: string, id: unknown, pricakovana?: string): Promise<{ ok: true; pot: string } | { ok: false; napaka: string; spremenjena?: true }> {
   if (typeof id !== "string" || !ID.test(id)) return Promise.resolve({ ok: false, napaka: "Neveljaven id kopije." });
   return zaporedno(async () => {
     const e = (await beri(root).catch(() => [])).find((x) => x.id === id);
@@ -234,6 +251,16 @@ export function povrniKopijo(root: string, id: unknown): Promise<{ ok: true; pot
       const k = await kopiraj(root, cilj, "pred-povrnitvijo", Date.now());
       if (!k.ok) return k;
     }
+    let spremenjena = false;
+    // pred VSAKIM poskusom preimenovanja (Windows ga ob zasedeni datoteki ponavlja do 2 s). Med branjem in preimenovanjem ostane le se
+    // trenutek: pogojne zamenjave datotecni sistem nima
+    const preimenuj = async (a: string, b: string) => {
+      if (pricakovana !== undefined && (await zgostitevDatoteke(b)) !== pricakovana) {
+        spremenjena = true;
+        throw new Error("datoteka se je medtem spremenila");
+      }
+      await zamenjajDatoteko(a, b, { rokMs: 0 }); // en poskus; ponavlja zunanji klic
+    };
     const zac = path.join(mapa, `.lina-povrni.${randomBytes(6).toString("hex")}`);
     try {
       const f = await open(zac, "wx", e.nacin & 0o777);
@@ -242,10 +269,10 @@ export function povrniKopijo(root: string, id: unknown): Promise<{ ok: true; pot
       } finally {
         await f.close();
       }
-      await zamenjajDatoteko(zac, cilj);
+      await zamenjajDatoteko(zac, cilj, { preimenuj });
     } catch (x) {
       await unlink(zac).catch(() => undefined);
-      return { ok: false as const, napaka: `Povrnitev ni uspela (${x instanceof Error ? x.message.slice(0, 120) : "napaka"}).` };
+      return { ok: false as const, napaka: `Povrnitev ni uspela (${x instanceof Error ? x.message.slice(0, 120) : "napaka"}).`, ...(spremenjena ? { spremenjena: true as const } : {}) };
     }
     return { ok: true as const, pot: cilj };
   });

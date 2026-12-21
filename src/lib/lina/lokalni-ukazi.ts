@@ -237,6 +237,13 @@ export function razberiLokalniUkaz(vnos: string): LokalniUkaz | null {
   return null;
 }
 
+/**
+ * »Razveljavi zadnje« (razveljavi-zapis.server.ts): namenoma NI LokalniUkaz - tega razbirajo tudi MCP, povezava OS, postopki in ukazna
+ * vrstica, datoteke pa sme obnoviti samo lastnik v pogovoru. »Razveljavi vnos« ostane Ctrl+Z.
+ */
+export const jeRazveljaviZadnje = (vnos: string): boolean =>
+  /^(?:razveljavi zadnj(?:e|i zapis|o spremembo|o datoteko)|undo (?:the )?last(?: (?:write|change|file))?)$/.test(govorjeno(vnos));
+
 /** Ponovljivi ukazi za »še enkrat«: drsenje ter povecava in zavihek naprej/nazaj; nikoli vpis, klik ali tipke, ki kaj zaprejo ali odprejo. */
 const PONOVLJIVE_TIPKE = /^ctrl\+(?:plus|minus|Tab|shift\+Tab)$/;
 type Ponovljiv = Extract<LokalniUkaz, { vrsta: "drsi" | "tipke" }>;

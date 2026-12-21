@@ -386,6 +386,8 @@ describe("claude-naloge: locitev", () => {
       // 11. 12. 2026: preverba meril teče v peskovniku (prepovedano za pot klica varuje preizkus 4.4)
       "lib/lina/projekt.server.ts",
       "lib/lina/projekt.ts",
+      // 21. 12. 2026: »razveljavi zadnje« bere meje map lastnika (mejeOrodijOrkestratorja); uvazata ga samo functions.ts in pogovor asistentke
+      "lib/lina/razveljavi-zapis.server.ts",
       // 26. 11. 2026 (naloga 18): Lina sama odpre sejo Claude Code (terminal, okolje agenta); uvaza ga samo asistent-telefon, pot klica ne
       "lib/lina/seja-claude.server.ts",
       // naloga 68: orodje orkestratorja za okna racunalnika (vidniZnaki za besedilo iz drevesa, kot zaslon-naprave)

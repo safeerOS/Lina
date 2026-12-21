@@ -537,6 +537,22 @@ describe("NALOGA-92: kernel_zapisi skozi pravi Kernel", () => {
     assert.ok((await seznamKopij(t.root)).some((e) => e.pot === cilj), "kopija pred prepisom");
   });
 
+  it("izid pove »nova datoteka« samo, ce datoteke pred zapisom ni bilo", async () => {
+    const t = await okolje();
+    const cilj = path.join(t.root, "delo", "nova.txt");
+    const o = t.nov([odg([klic("kernel_zapisi", { pot: cilj, vsebina: "č\n" })]), odg([klic("kernel_zapisi", { pot: cilj, vsebina: "ena\ndva\n" })]), odg([], "Konec.")]);
+    const n = await o.nova({ cilj: "Zapisi datoteko." });
+    assert.equal((await o.teci(n.id)).faza, "caka-potrditev"); // prepis obstojece datoteke potrdi lastnik
+    const v = V.stanjeVprasanjZaRoot(t.root).vprasanja.find((x) => x.naloga === n.id && x.stanje === "caka")!;
+    await V.odgovoriNaVprasanje(t.root, v.id, "dovoli", v.zgostitev, "lastnik");
+    await cakaj(async () => (await o.preberi(n.id))?.faza === "koncano", 20_000);
+    const s = (await o.preberi(n.id))!;
+    const izidi = s.sporocila.flatMap((x) => (x.vloga === "uporabnik" && x.izid?.ime === "kernel_zapisi" ? [x.besedilo] : x.vloga === "orodje" && x.ime === "kernel_zapisi" && !x.odlozeno ? [String(x.rezultat)] : []));
+    const [prvi, drugi] = izidi;
+    assert.ok(prvi?.includes(`Zapisano: ${cilj} (3 B, nova datoteka).`), prvi);
+    assert.ok(drugi?.includes(`Zapisano: ${cilj} (8 B).`), drugi);
+  });
+
   it("kernel_preberi nad 6000 znakov, nato kernel_zapisi cele datoteke: zavrnjeno brez vprasanja, datoteka cela", async () => {
     const t = await okolje();
     const cilj = path.join(t.root, "delo", "DNEVNIK.md");

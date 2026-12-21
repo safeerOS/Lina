@@ -10,13 +10,18 @@ import type { KlicOrodja, SporociloOrodja } from "./providers.ts";
 
 export type SkupinaDejanja = "dostop" | "sprememba" | "zunanje" | "peskovnik";
 export type StanjeDejanja = "izvedeno" | "ni-uspelo" | "caka" | "neznano";
-export type DejanjeAgenta = { orodje: string; skupina: SkupinaDejanja; stanje: StanjeDejanja; cilj: string | null };
+/** razveljavljivo: zadnji zapis naloge, ki ga zna razveljaviti razveljavi-zapis.server.ts (gumb na kartici). */
+export type DejanjeAgenta = { orodje: string; skupina: SkupinaDejanja; stanje: StanjeDejanja; cilj: string | null; razveljavljivo?: true };
 
 /** Polja argumentov, ki povedo, na kaj se dejanje nanasa (po vrsti prednosti); drugo (vsebina, besedilo) ne gre na zaslon. */
 const POLJA_CILJA = ["githubUrl", "naslov", "apkPot", "ciljnaPot", "izhodnaMapa", "pot", "mapa", "naprava", "paket", "poizvedba", "tema", "opis", "namen"] as const;
 /** Orodja za pogovor z lastnikom (niso dejanje nad podatki). */
 const POGOVOR = new Set(["porocaj_vmesno", "vprasaj_lastnika"]);
 export const NAJVEC_DEJANJ = 200;
+/** Zapisi, ki jih lastnik lahko razveljavi (razveljavi-zapis.server.ts): pred prepisom naredijo kopijo. */
+export const ORODJA_RAZVELJAVITVE: ReadonlySet<string> = new Set(["zapisi_datoteko", "uredi_kodo", "kernel_zapisi"]);
+/** Orodji, ki datoteko spremenita brez kopije: ce je zadnji zapis njihov, se starejsi namesto njega NE razveljavi. */
+const ZAPIS_BREZ_KOPIJE: ReadonlySet<string> = new Set(["dodaj_na_konec", "shrani_nov_zip"]);
 const NAJDALJSI_CILJ = 160;
 
 export const SKUPINA_RAZREDA: Readonly<Record<RazredTveganja, SkupinaDejanja>> = {
@@ -27,6 +32,18 @@ export const SKUPINA_RAZREDA: Readonly<Record<RazredTveganja, SkupinaDejanja>> =
 };
 
 type Stanje = { sporocila: ReadonlyArray<SporociloOrodja>; odprti: ReadonlyArray<{ id: string }>; odlozeni?: ReadonlyArray<{ klic: { id: string } }> };
+
+/** Zadnji USPELI zapis datoteke v nalogi (izid po id klica, tudi pozni izid odlozenega koraka); ista logika za gumb in razveljavitev. */
+export function zadnjiZapis(s: Pick<Stanje, "sporocila">): KlicOrodja | null {
+  const klici = new Map(s.sporocila.flatMap((x) => (x.vloga === "asistent" ? (x.klici ?? []) : [])).map((k) => [k.id, k]));
+  let zadnji: KlicOrodja | null = null;
+  for (const x of s.sporocila) {
+    const id = x.vloga === "orodje" ? (x.napaka || x.odlozeno ? null : x.id) : x.vloga === "uporabnik" && x.izid && !x.izid.napaka ? x.izid.id : null;
+    const k = id ? klici.get(id) : undefined;
+    if (k && (ORODJA_RAZVELJAVITVE.has(k.ime) || ZAPIS_BREZ_KOPIJE.has(k.ime))) zadnji = k;
+  }
+  return zadnji;
+}
 
 const cisto = (v: string, zakrij: (s: string) => string) => {
   // nevidni in krmilni znaki ven (napis ne sme zamenjati smeri ali skriti dela poti)
@@ -56,6 +73,7 @@ export function dejanjaNaloge(s: Stanje, razred: (ime: string) => RazredTveganja
     else if (x.vloga === "uporabnik" && x.izid?.id) odlozeniIzidi.set(x.izid.id, { napaka: x.izid.napaka === true });
   }
   const cakajo = new Set([...s.odprti.map((k) => k.id), ...(s.odlozeni ?? []).map((e) => e.klic.id)]);
+  const zapis = zadnjiZapis(s);
   const izid: DejanjeAgenta[] = [];
   const videni = new Set<string>();
   for (const x of s.sporocila) {
@@ -73,7 +91,7 @@ export function dejanjaNaloge(s: Stanje, razred: (ime: string) => RazredTveganja
         const o = odlozeniIzidi.get(k.id);
         stanje = o ? (o.napaka ? "ni-uspelo" : "izvedeno") : "neznano";
       } else stanje = "neznano";
-      izid.push({ orodje: k.ime, skupina: SKUPINA_RAZREDA[r], stanje, cilj: cilj(k.argumenti, zakrij) });
+      izid.push({ orodje: k.ime, skupina: SKUPINA_RAZREDA[r], stanje, cilj: cilj(k.argumenti, zakrij), ...(k.id === zapis?.id && ORODJA_RAZVELJAVITVE.has(k.ime) ? { razveljavljivo: true as const } : {}) });
     }
   }
   return izid;

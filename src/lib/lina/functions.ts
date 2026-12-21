@@ -1207,13 +1207,19 @@ export const zgodovinaZaOsvezitevFn = createServerFn({ method: "GET" })
     return zgodovinaZaOsvezitev(await sessionToken(), undefined, typeof data?.podpis === "string" ? data.podpis : undefined);
   });
 
+/** Zahteva nosi veljaven žeton lupine (okno Line). */
+async function zahtevaIzLupine(): Promise<boolean> {
+  const { GLAVA_LUPINE, veljavenZetonLupine, zetonLupine } = await import("./lupina.server.ts");
+  return veljavenZetonLupine(getRequest().headers.get(GLAVA_LUPINE), zetonLupine());
+}
+
 export const asistentFn = createServerFn({ method: "POST" })
   .validator((data: { besedilo?: string; idSporocila?: string; priponke?: Array<{ ime: string; mime: string; podatki: string }> }) => data ?? {})
   .handler(async ({ data }) => {
     noStore();
     clearLegacyCookie();
     // Priponke preveri pripraviPriponke (vrsta po vsebini, velikost, ponudnik); tu gre naprej samo seznam.
-    return asistentPogovorZId(data?.idSporocila, String(data?.besedilo ?? ""), await sessionToken(), undefined, Array.isArray(data?.priponke) ? data.priponke : undefined);
+    return asistentPogovorZId(data?.idSporocila, String(data?.besedilo ?? ""), await sessionToken(), undefined, Array.isArray(data?.priponke) ? data.priponke : undefined, undefined, undefined, undefined, undefined, await zahtevaIzLupine());
   });
 
 /** F4: umakne zadnjo izmenjavo (nic se ne izbrise), odjemalec nato sporocilo (ali popravljeno besedilo) poslje znova. */
@@ -1702,6 +1708,17 @@ export const povrniKopijoPrepisaFn = createServerFn({ method: "POST" })
     await requireOwner(await sessionToken(), root);
     const { povrniKopijo } = await import("./kopije-prepisov.server.ts");
     return povrniKopijo(root, data?.id);
+  });
+
+/** Gumb »Razveljavi zadnji zapis« na končani nalogi: samo lastnik; odjemalec pošlje samo id naloge, pot in vsebina sta iz podpisanega stanja. */
+export const razveljaviZapisFn = createServerFn({ method: "POST" })
+  .validator((data: { id?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    if (typeof data?.id !== "string") throw new Error("Neveljavna naloga.");
+    const { razveljaviKotLastnik } = await import("./razveljavi-zapis.server.ts");
+    return razveljaviKotLastnik(await sessionToken(), await zahtevaIzLupine(), data.id);
   });
 
 /** Naloga 40: stikalo »Lina-Kernel (Lina sama zažene orodja računalnika)«; izklop takoj ugasne tekoci Kernel. */

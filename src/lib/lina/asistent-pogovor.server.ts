@@ -1136,6 +1136,8 @@ async function asistentPogovorNotranji(
   vsiliKandidat?: string,
   /** Povezava OS (povezava-os.server.ts): sporocilo z vticnice nikoli ni lastnikova potrditev ali zavrnitev cakajocega dejanja. */
   izPovezaveOS = false,
+  /** Zahteva iz okna lupine (veljaven zeton); brez gesla pogoj za »razveljavi zadnje«. */
+  izLupine = false,
 ): Promise<{ ok: boolean; sporocilo: string; zgodovina: SporociloAsistenta[]; sibkejsi?: PonudbaSibkejsega; mejaPorabe?: true; privolitev?: ProsnjaPrivolitve }> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
@@ -1203,6 +1205,11 @@ async function asistentPogovorNotranji(
       const iz = await izvediLokalniUkaz(root, lokalni);
       return { ok: true as const, sporocilo: "", zgodovina: await zapisiLokalniUkaz(root, lokalni, besedilo, iz, oznakaOS) };
     }
+  }
+  // »razveljavi zadnje«: datoteko zadnje naloge obnovi koda brez modela; samo lastnik v pogovoru, nikoli sporocilo z vticnice OS
+  if ((await import("./lokalni-ukazi.ts")).jeRazveljaviZadnje(polnoBesedilo)) {
+    if (potrjuje) return zakljuci((await (await import("./razveljavi-zapis.server.ts")).razveljaviKotLastnik(token, izLupine, undefined, root)).sporocilo);
+    return zakljuci((await razresiJezikUporabnika(root)) === "en" ? "I only undo a file write from the chat in Lina's window; nothing was changed." : "Zapis datoteke razveljavim samo v pogovoru v oknu Line; nič ni spremenjeno.");
   }
   // »dodaj AAPL 10 v moje naložbe«: lastnikov stavek, lokalni zapis brez modela; sporocilo z vticnice OS ne spreminja nalozb
   if (potrjuje) {
