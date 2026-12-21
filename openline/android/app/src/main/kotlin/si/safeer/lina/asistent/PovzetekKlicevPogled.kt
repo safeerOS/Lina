@@ -11,10 +11,13 @@ import si.safeer.lina.R
 import si.safeer.lina.samostojna.ZapisKlica
 import si.safeer.lina.samostojna.besediloDatotekeKlica
 import si.safeer.lina.samostojna.jeKlicZapis
+import si.safeer.lina.samostojna.jeNavadenKlic
 import si.safeer.lina.samostojna.zaKlicNazaj
 import si.safeer.lina.samostojna.pozivPovzetkaVsehKlicev
 import si.safeer.lina.samostojna.povzetekVsehBrezModela
 import si.safeer.lina.samostojna.skupineKlicateljev
+import si.safeer.lina.protocol.FilterKlicev
+import si.safeer.lina.telecom.NezeleniTelefon
 
 /**
  * Sprejeti klici (lastnik 22. 11. 2026: »tako so zapiski, bi lahko bil tudi sprejeti klici«, »ko gor kliknem se mi prikaze dobesedni
@@ -39,7 +42,7 @@ class PovzetekKlicevPogled(
         naslov.text = a.getString(R.string.summary_title) + if (klici.isEmpty()) "" else " (" + klici.size + ")"
         prazno.setText(if (napakaBranja) R.string.summary_read_error else R.string.summary_empty)
         prazno.visibility = if (klici.isEmpty()) View.VISIBLE else View.GONE
-        gumb.visibility = if (klici.isEmpty()) View.GONE else View.VISIBLE
+        gumb.visibility = if (klici.none(::jeNavadenKlic)) View.GONE else View.VISIBLE
         gumb.setOnClickListener {
             val skupine = skupineKlicateljev(klici)
             if (!povzemi(a.getString(R.string.summary_all_prompt), pozivPovzetkaVsehKlicev(skupine), zaKlicNazaj(skupine))) {
@@ -125,7 +128,8 @@ class PovzetekKlicevPogled(
             vsebina.addView(glavaVrstica)
 
             vsebina.addView(TextView(a).apply {
-                text = z.sporocilo.ifBlank {
+                // razlog zavrnitve v jeziku telefona, tudi ce je zapis prisel z racunalnika
+                text = if (z.zavrnjen.isNotEmpty()) NezeleniTelefon.besediloRazloga(a, z.zavrnjen) else z.sporocilo.ifBlank {
                     val osnova = z.povzetek.ifBlank { z.brezSporocilaRazlog }
                     val dobesedno = z.sporociloDobesedno.replace(Regex("\\s+"), " ").trim()
                     if (z.brezSporocilaRazlog.isNotBlank() && dobesedno.isNotBlank()) osnova + "\n»" + dobesedno + "«" else osnova
@@ -145,7 +149,7 @@ class PovzetekKlicevPogled(
                     obSpremembi?.invoke()
                 }
             }
-            vrstica.addView(gumbPreveri)
+            if (z.zavrnjen.isEmpty()) vrstica.addView(gumbPreveri)
 
             vrstica.addView(Button(a, null, 0, R.style.Gw_Button).apply {
                 text = a.getString(R.string.local_note_delete)
@@ -158,11 +162,19 @@ class PovzetekKlicevPogled(
 
     /** Dobesedni zapis klica (kar je povedal klicatelj, cas, trajanje); besedilo je izbirno za kopiranje. */
     private fun pokaziDobesedno(z: ZapisKlica, kdo: String) {
-        val d = AlertDialog.Builder(a)
+        val okno = AlertDialog.Builder(a)
             .setTitle(kdo)
             .setMessage(besediloDatotekeKlica(z))
             .setNegativeButton(R.string.close, null)
-            .show()
+        if (FilterKlicev.jeBlokirljiva(z.stevilka)) {
+            val blokirana = NezeleniTelefon.dobi(a).jeBlokirana(z.stevilka)
+            okno.setNeutralButton(if (blokirana) R.string.unwanted_unblock else R.string.unwanted_block) { _, _ ->
+                val uspelo = NezeleniTelefon.spremeni(a) { it.blokiraj(z.stevilka, !blokirana, System.currentTimeMillis()) }
+                val besedilo = when { !uspelo -> R.string.didnt_work; blokirana -> R.string.unwanted_unblocked; else -> R.string.unwanted_blocked }
+                android.widget.Toast.makeText(a, besedilo, android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+        val d = okno.pokaziVarno()
         d.findViewById<TextView>(android.R.id.message)?.setTextIsSelectable(true)
     }
 

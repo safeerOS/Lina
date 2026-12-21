@@ -4,7 +4,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.longOrNull
 
@@ -27,6 +29,8 @@ data class ZahtevaSinhron(
     val epoha: String? = null,
     /** Id klicev, ki jih je uporabnik izbrisal na telefonu (N3): racunalnik jih izbrise s prepisom vred in jih ne vrne vec. */
     val izbrisani: List<String> = emptyList(),
+    /** Seznam blokiranih in stikalo tujine (NezeleniKlici v modulu protocol); starejsi racunalnik polje prezre. */
+    val nezeleni: JsonElement? = null,
 )
 
 @Serializable
@@ -47,6 +51,8 @@ data class OdgovorSinhron(
      * Bere se strpno (slepi pregled 21t, #7): necelo stevilo, niz ali objekt ne zavrne celega odgovora, samo rok se ne uposteva.
      */
     val rokHrambeDni: JsonElement? = null,
+    /** Novejse spremembe seznama blokiranih; [se] v njem = poslji stanje znova. Bere se strpno, preveri ga NezeleniKlici.sprejmi. */
+    val nezeleni: JsonElement? = null,
 )
 
 const val ZMOZNOST_PREPIS = "prepis-v1"
@@ -95,16 +101,20 @@ object SinhronLine {
         poslji: (String) -> String?,
         prejetoNavodilo: (NavodilaSinhron) -> Unit = {},
         prejetPogovor: (List<PogovorSinhron>) -> Unit = {},
+        /** Stanje seznama blokiranih kot JSON (bere se ob vsakem posiljanju) in sprejem racunalnikovih sprememb. */
+        nezeleni: () -> String? = { null },
+        prejetiNezeleni: (String) -> Unit = {},
     ): Boolean {
         // Shramba hrani »revizija:epoha«; ce se stanje na racunalniku ponastavi, se epoha spremeni in telefon zacne znova pri 0.
         val shranjeno = try { reviziji.preberi()?.trim().orEmpty() } catch (_: Exception) { return false }
         var rev = shranjeno.substringBefore(':').toLongOrNull()?.takeIf { it >= 0 } ?: 0L
         var epoha = shranjeno.substringAfter(':', "")
         var prvi = true
+        var posljiNezelene = true
         repeat(NAJVEC_KROGOV) {
             val cakajoci = omejiPoBajtih(dnevnik.cakajociZaSinhronizacijo().take(NAJVEC_VNOSOV))
             val izbrisi = if (prvi) dnevnik.izbrisiZaRacunalnik().take(NAJVEC_VNOSOV) else emptyList()
-            val telo = zahteva(ZahtevaSinhron(rev, cakajoci, if (prvi) pogovor.takeLast(NAJVEC_VNOSOV) else emptyList(), if (prvi) navodila else null, epoha.ifEmpty { null }, izbrisi))
+            val telo = zahteva(ZahtevaSinhron(rev, cakajoci, if (prvi) pogovor.takeLast(NAJVEC_VNOSOV) else emptyList(), if (prvi) navodila else null, epoha.ifEmpty { null }, izbrisi, if (posljiNezelene) nezeleni()?.let(json::parseToJsonElement) else null))
             val odg = odgovor(poslji(telo) ?: return false) ?: return false
             val prepisSprejet = ZMOZNOST_PREPIS in odg.zmoznosti
             // Rok pred sprejemom klicev: podjetniski klic po roku racunalnika se ne sprejme.
@@ -117,6 +127,9 @@ object SinhronLine {
             try { dnevnik.sprejmiIzRacunalnika(odg.klici) } catch (_: Exception) { return false }
             if (odg.pogovor.isNotEmpty()) prejetPogovor(odg.pogovor)
             odg.navodila?.let(prejetoNavodilo)
+            val seznam = odg.nezeleni as? JsonObject
+            if (seznam != null) prejetiNezeleni(seznam.toString())
+            posljiNezelene = (seznam?.get("se") as? JsonPrimitive)?.booleanOrNull == true
             // Revizija se nikoli ne vrne nazaj, razen ob NOVI epohi (stanje na racunalniku ponastavljeno: odgovor vsebuje vse).
             val novaEpoha = odg.epoha.isNotEmpty() && odg.epoha != epoha
             if (novaEpoha || odg.rev > rev) {
@@ -126,7 +139,7 @@ object SinhronLine {
             }
             prvi = false
             // Konec, ko racunalnik nima vec vnosov in je vrsta telefona prazna (vrsta je lahko presegla mejo ene zahteve).
-            if (!odg.ostane && dnevnik.cakajociZaSinhronizacijo().isEmpty()) return true
+            if (!odg.ostane && !posljiNezelene && dnevnik.cakajociZaSinhronizacijo().isEmpty()) return true
         }
         return true
     }

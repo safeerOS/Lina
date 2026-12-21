@@ -90,7 +90,9 @@ data class ZapisKlica(
     /** true = prepis je bil zaradi meje skrajsan (konec pogovora manjka). */
     val prepisOkrnjen: Boolean = false,
     /** Samo lokalno: zapis je prisel z racunalnika (drug telefon, ponovna namestitev); cez mejo zapisov gre pred lastnimi (slepi pregled 0214 A8). */
-    val prejetZRacunalnika: Boolean = false
+    val prejetZRacunalnika: Boolean = false,
+    /** Telefon je klic zavrnil pred dvigom: »blokirana« ali »tujina« (FilterKlicev); prazno = navaden klic. */
+    val zavrnjen: String = ""
 ) {
     constructor(
         id: String,
@@ -150,7 +152,8 @@ data class ZapisKlica(
         sporociloDobesedno = skrajsajZaSinhronizacijo(sporociloDobesedno, 6000),
         brezSporocilaRazlog = skrajsajZaSinhronizacijo(brezSporocilaRazlog, 2000),
         prepisPogovora = prepis,
-        prepisOkrnjen = okrnjen
+        prepisOkrnjen = okrnjen,
+        zavrnjen = zavrnjen
     )
 }
 
@@ -194,6 +197,10 @@ const val MEJA_IZBRISANIH = 1000
 
 /** Najvec zapisov klicev na telefonu (N4): kot racunalnik (MEJA_KLICEV v sinhron-telefon.server.ts). */
 const val MEJA_ZAPISOV_TELEFON = 1000
+
+/** Zavrnjeni klici imajo svojo mejo (kot NAJVEC_ZAVRNJENIH na racunalniku): vztrajen blokiran klicatelj ne izrine pravih klicev. */
+const val NAJVEC_ZAVRNJENIH = 200
+private val RAZLOGI_ZAVRNITVE = setOf("blokirana", "tujina")
 
 /** Rok hrambe podjetniskega klica (lastnik 22. 11. 2026: podjetniski zapis 90 dni, osebni do izbrisa); meje roka z racunalnika
  *  (zapiskiHrambaDni, pravila.server.ts: privzeto 90, najvec 3650 dni). */
@@ -242,7 +249,9 @@ data class ZapisKlicaSinhronizacija(
     val sporociloDobesedno: String = "",
     val brezSporocilaRazlog: String = "",
     val prepisPogovora: List<IzmenjavaKlica> = emptyList(),
-    val prepisOkrnjen: Boolean = false
+    val prepisOkrnjen: Boolean = false,
+    /** Od 0.2.64; starejsi racunalnik polja ne pozna in klic pokaze z razlogom v brezSporocilaRazlog. */
+    val zavrnjen: String = ""
 )
 
 @Serializable
@@ -656,6 +665,7 @@ class DnevnikKlicev(
                 povzetek = p.povzetek, nacin = p.nacin, klicatelj = p.klicatelj, podjetje = p.podjetje, sporocilo = p.sporocilo,
                 sporociloDobesedno = p.sporociloDobesedno, brezSporocilaRazlog = p.brezSporocilaRazlog,
                 prepisPogovora = prepis, prepisOkrnjen = p.prepisOkrnjen || skrajsan, prejetZRacunalnika = true,
+                zavrnjen = p.zavrnjen.takeIf { it in RAZLOGI_ZAVRNITVE }.orEmpty(),
             )
             if (!jeVeljavenZapisKlica(zapis)) continue
             predlagani[zapis.id] = zapis
@@ -695,6 +705,11 @@ class DnevnikKlicev(
             if (potekel(z.nacin, z.casZacetka, zdaj, rokDni)) {
                 predlagani.remove(z.id); cakajoci.remove(z.id); zadrzani.remove(z.id); sprememba = true
             }
+        }
+        val zavrnjeni = predlagani.values.filter { it.zavrnjen.isNotEmpty() }
+        if (zavrnjeni.size > NAJVEC_ZAVRNJENIH) {
+            zavrnjeni.sortedBy { it.casZacetka }.take(zavrnjeni.size - NAJVEC_ZAVRNJENIH).forEach { predlagani.remove(it.id); cakajoci.remove(it.id); zadrzani.remove(it.id) }
+            sprememba = true
         }
         val presezek = predlagani.size - MEJA_ZAPISOV_TELEFON
         if (presezek > 0) {

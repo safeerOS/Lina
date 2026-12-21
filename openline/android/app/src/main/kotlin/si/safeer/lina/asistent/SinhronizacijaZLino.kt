@@ -11,6 +11,7 @@ import si.safeer.lina.samostojna.Shramba
 import si.safeer.lina.samostojna.SinhronLine
 import si.safeer.lina.samostojna.SpominPogovorov
 import si.safeer.lina.samostojna.smemSinhroniziratiDnevnik
+import si.safeer.lina.telecom.NezeleniTelefon
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -119,6 +120,8 @@ object SinhronizacijaZLino {
                         })
                     }
                 },
+                nezeleni = { NezeleniTelefon.dobi(context).izmenjava() },
+                prejetiNezeleni = { NezeleniTelefon.sprejmi(context, it) },
                 poslji = { vsebina ->
                     val cas = System.currentTimeMillis()
                     val enkratni = NalogaLine.nakljucno(32)

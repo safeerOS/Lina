@@ -71,6 +71,7 @@ class GatewayInCallService : InCallService() {
      * ostanejo samo na telefonu (SharedPreferences), nikoli v dnevniku ali repozitoriju.
      */
     private val scamChecked = mutableSetOf<String>()
+    private val nezeleniPreverjeni = mutableSetOf<String>()
     private val scamPolicy by lazy {
         val prefs = getSharedPreferences("lina_scam", MODE_PRIVATE)
         ScamBurstPolicy(initialBlocked = prefs.getString("blocked", "").orEmpty().split('\n').filter { it.isNotBlank() })
@@ -88,6 +89,26 @@ class GatewayInCallService : InCallService() {
         if (scamPolicy.onUnansweredShortRing(number, SystemClock.elapsedRealtime() - started, exempt)) {
             getSharedPreferences("lina_scam", MODE_PRIVATE).edit().putString("blocked", scamPolicy.blockedNumbers().joinToString("\n")).apply()
         }
+    }
+
+    /** Druga plast za FilterKlicevStoritev: blokirana ali tuja stevilka, ki je vseeno zazvonila, se zavrne (nikoli dvigne). Preverjeno enkrat na klic. */
+    private fun rejectIfNezelen(callId: String, call: Call): Boolean {
+        if (callId in busyRejected) return true
+        if (directionOf(call) != TakeoverDirection.INCOMING || phaseOf(call) != TakeoverPhase.RINGING) return false
+        val number = numberOf(call)
+        // brez stevilke klic se ni preverjen; ponovi se ob onDetailsChanged
+        if (number.isBlank() || !nezeleniPreverjeni.add(callId)) return false
+        val razlog = NezeleniTelefon.odlocitev(this, number, emergencyCallback(call) || carrierEmergency(number)) ?: return false
+        LinaCallGate.markManual(callId)
+        if (runCatching { call.reject(false, null) }.isFailure) {
+            Log.w(TAG, "zavrnitev nezelenega klica $callId ni uspela; klic zvoni kot obicajno")
+            return false
+        }
+        busyRejected += callId
+        CallRegistry.markBusyRejected(callId)
+        cancelTimer(callId)
+        NezeleniTelefon.zapisi(this, number, razlog)
+        return true
     }
 
     private fun rejectIfScam(callId: String, call: Call): Boolean {
@@ -177,6 +198,8 @@ class GatewayInCallService : InCallService() {
             }
 
             override fun onDetailsChanged(call: Call, details: Call.Details) {
+                // stevilka lahko pride sele zdaj
+                if (entry.callId !in busyRejected && rejectIfNezelen(entry.callId, call)) refreshIncomingNotice(entry.callId, call)
                 if (CallLifecycle.publishWhileAnnounced(LinaCallGate.isAnnounced(entry.callId))) {
                     GatewayRuntime.emitCallState(entry.callId, call)
                 }
@@ -197,6 +220,7 @@ class GatewayInCallService : InCallService() {
             learnWangiri(callId, call)
             busyRejected.remove(callId)
             scamChecked.remove(callId)
+            nezeleniPreverjeni.remove(callId)
             neprevzetiZapisani.remove(callId)
             pozdravPripravljen.remove(callId)
             IncomingCallNotice.cancel(this, callId)
@@ -280,7 +304,7 @@ class GatewayInCallService : InCallService() {
     }
 
     private fun onCallUpdated(callId: String, call: Call) {
-        if (rejectIfScam(callId, call) || rejectIfLinaBusy(callId, call)) {
+        if (rejectIfNezelen(callId, call) || rejectIfScam(callId, call) || rejectIfLinaBusy(callId, call)) {
             refreshIncomingNotice(callId, call)
             CallRegistry.notifyChanged()
             return
@@ -601,10 +625,7 @@ class GatewayInCallService : InCallService() {
 
     private fun numberOf(call: Call): String = call.details.handle?.schemeSpecificPart.orEmpty()
 
-    private fun emergencyCallback(call: Call): Boolean = runCatching {
-        val field = Call.Details::class.java.getField("PROPERTY_EMERGENCY_CALLBACK_MODE")
-        call.details.hasProperty(field.getInt(null))
-    }.getOrDefault(false)
+    private fun emergencyCallback(call: Call): Boolean = NezeleniTelefon.povratniVSili(call.details)
 
     private fun phaseOf(call: Call): TakeoverPhase = TelecomPhase.phase(CallRegistry.androidState(call))
 

@@ -563,7 +563,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
                       )}
                       {call.zavrnjen ? (
                         <span className="inline-flex items-center gap-1 rounded-md bg-[var(--color-signal)]/10 px-2 py-0.5 text-xs font-medium text-[var(--color-signal)]">
-                          {t2(call.zavrnjen === "tujina" ? "kliciZavrnjenTujina" : "kliciZavrnjenBlokirana")}
+                          {t2(call.prekinjen ? "kliciZavrnjenPrekinjen" : call.zavrnjen === "tujina" ? "kliciZavrnjenTujina" : "kliciZavrnjenBlokirana")}
                         </span>
                       ) : null}
                       {jeNujno ? (

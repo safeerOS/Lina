@@ -111,6 +111,13 @@ class InCallActivity : Activity(), CallRegistry.Listener {
 
         findViewById<Button>(R.id.answerButton).setOnClickListener { execute(CommandAction.ANSWER) }
         findViewById<Button>(R.id.declineButton).setOnClickListener { execute(CommandAction.REJECT) }
+        findViewById<Button>(R.id.blockButton).setOnClickListener {
+            // zavrni ta klic in blokiraj naslednje; odblokira se v Nastavitve > Klici ali v seznamu klicev
+            val broj = currentCall()?.details?.handle?.schemeSpecificPart.orEmpty()
+            val uspelo = si.safeer.lina.telecom.NezeleniTelefon.spremeni(this) { it.blokiraj(broj, true, System.currentTimeMillis()) }
+            execute(CommandAction.REJECT)
+            Toast.makeText(this, if (uspelo) R.string.unwanted_blocked else R.string.didnt_work, Toast.LENGTH_LONG).show()
+        }
         endButton.setOnClickListener { execute(CommandAction.HANGUP) }
         callPicker.setOnClickListener {
             val ids = CallRegistry.snapshot().map { it.callId }
@@ -224,6 +231,8 @@ class InCallActivity : Activity(), CallRegistry.Listener {
         val connected = state == Call.STATE_ACTIVE || state == Call.STATE_AUDIO_PROCESSING || state == Call.STATE_HOLDING
         routedText.visibility = if (state == Call.STATE_AUDIO_PROCESSING) View.VISIBLE else View.GONE
         ringingRow.visibility = if (state == Call.STATE_RINGING) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.blockButton).visibility =
+            if (state == Call.STATE_RINGING && si.safeer.lina.protocol.FilterKlicev.jeBlokirljiva(broj.orEmpty())) View.VISIBLE else View.GONE
         // Lastnik 19. 11. 2026: med zvonjenjem sta bila hkrati Zavrni in Koncaj klic; Koncaj je samo, ko klic ne zvoni.
         endButton.visibility = if (state == Call.STATE_RINGING) View.GONE else View.VISIBLE
         activeRow.visibility = if (connected) View.VISIBLE else View.GONE

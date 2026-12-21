@@ -42,6 +42,8 @@ object VprasanjaLine {
     const val RAZMIK_DELA_MS = 60_000L
     /** Rok vprasanja je 10 minut, zato tudi v mirovanju najmanj dve poizvedbi na rok. */
     const val RAZMIK_MIROVANJA_MS = 5 * 60_000L
+    /** Rok vprasanja je 10 minut; Android v globokem spanju budilko aplikacije zadrzi na priblizno 9 minut. */
+    const val RAZMIK_BUDILKE_MS = 5 * 60_000L
     private val ZGOSTITEV = Regex("^[0-9a-f]{64}$")
     private val STANJA = setOf("caka", "dovoljeno", "zavrnjeno")
     private val STANJA_TEKA = setOf("tece", "koncano", "napaka")
@@ -50,6 +52,12 @@ object VprasanjaLine {
     internal fun odlocitev(dovoli: Boolean): String = if (dovoli) "dovoli" else "zavrni"
 
     fun razmikMs(tece: Boolean, caka: Boolean): Long = if (tece || caka) RAZMIK_DELA_MS else RAZMIK_MIROVANJA_MS
+
+    /**
+     * Budilka, ki dela tudi v globokem spanju (Doze): samo, dokler na katerem racunalniku kaj tece ali caka ([aktivno] = zadnje znano stanje).
+     * null = brez budilke. Po treh zaporednih neuspehih (ugasnjen racunalnik) telefona ne budi vec; navaden casovnik ostane.
+     */
+    fun budilkaMs(aktivno: Boolean, neuspehov: Int): Long? = if (aktivno && neuspehov < 3) RAZMIK_BUDILKE_MS else null
 
     /** Rok po uri racunalnika z rezervo za razliko ur; do takrat odloca racunalnik. */
     fun jePoteklo(v: VprasanjeAgenta, zdaj: Instant): Boolean = zdaj.isAfter(v.rok.plusSeconds(120))

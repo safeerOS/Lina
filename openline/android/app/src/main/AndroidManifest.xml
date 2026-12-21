@@ -169,6 +169,15 @@
                 android:name="android.telecom.IN_CALL_SERVICE_UI"
                 android:value="true" />
         </service>
+        <!-- Zavrnitev blokiranih in tujih stevilk pred zvonjenjem; Android jo klice, ker je Lina privzeta telefonska aplikacija. -->
+        <service
+            android:name=".telecom.FilterKlicevStoritev"
+            android:exported="true"
+            android:permission="android.permission.BIND_SCREENING_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.CallScreeningService" />
+            </intent-filter>
+        </service>
         <service
             android:name=".telecom.TipkaSlusalkStoritev"
             android:exported="true"
@@ -223,6 +232,11 @@
             </intent-filter>
         </receiver>
 
+        <!-- Budilka za vprasanja nalog z racunalnika v globokem spanju. -->
+        <receiver
+            android:name=".asistent.VprasanjaPrejemnik"
+            android:exported="false" />
+
         <receiver
             android:name=".shell.BootReceiver"
             android:exported="false">
@@ -242,7 +256,7 @@
             android:launchMode="singleTop"
             android:theme="@style/Theme.HttpGateway.Prosojno" />
 
-        <!-- Vprasanje naloge z racunalnika: odpre ga samo Linino obvestilo; ni izvozena in ni vidna na zaklenjenem zaslonu. -->
+        <!-- Vprasanje naloge z racunalnika: odpre ga samo Lina (obvestilo ali zavihek Racunalnik); ni izvozena in ni vidna na zaklenjenem zaslonu. -->
         <activity
             android:name=".asistent.VprasanjeRacunalnikaActivity"
             android:exported="false"

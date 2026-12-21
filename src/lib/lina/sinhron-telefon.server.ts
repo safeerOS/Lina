@@ -2,7 +2,12 @@ import { createHash, randomBytes } from "node:crypto";
 import { lstat, readFile } from "node:fs/promises";
 import path from "node:path";
 import { MEJA_SPOROCIL, vVrstiPogovora, type SporociloAsistenta } from "./asistent-pogovor.server.ts";
-import { nastaviNavodilaIzTelefona } from "./pravila.server.ts";
+import { nastaviNavodilaIzTelefona, vVrstiPravil } from "./pravila.server.ts";
+import { NAJVEC_ZAVRNJENIH } from "./filter-klicev.server.ts";
+import { ocistiBlokirane } from "./filter-klicev.ts";
+import { DATOTEKA_CASOV, omejiNezelene, tujinaNezelenih, uskladiCaseNezelenih, vnosNezelenih, type TujinaNezelenih, type VnosNezelenih } from "./nezeleni-cas.server.ts";
+import { obvestilaBeri } from "./obvestila.server.ts";
+import { vE164 } from "./plast.ts";
 import { praviUnicode } from "./kanal-claude.ts";
 import { MEJA_DOBESEDNO } from "./dobesedno-meja.ts";
 import { SEJA_ASISTENTA } from "./spomin-pogovor.server.ts";
@@ -65,6 +70,21 @@ export const MEJA_IZBRISANIH = 1000;
 export type { IzmenjavaSinhron, KlicSinhron };
 export type PogovorSinhron = { vloga: "lastnik" | "lina"; besedilo: string; cas: string };
 export type NavodilaSinhron = { besedilo: string; cas: number };
+/** Skupna crna lista in stikalo tujine (0.2.64): telefon poslje svoje stanje, racunalnik vrne samo, kar je pri njem novejse. */
+export type NezeleniTelefona = { stevilke: VnosNezelenih[]; tujina: TujinaNezelenih | null };
+export type NezeleniOdgovor = {
+  stevilke: VnosNezelenih[];
+  tujina?: TujinaNezelenih;
+  /** Tuje stevilke iz imenika Line in VIP: smejo klicati iz tujine (samo ob vklopljenem stikalu). */
+  znane?: string[];
+  /** Je se sprememb, ki niso sle v ta odgovor: telefon naj poslje stanje znova. */
+  se?: true;
+};
+/** Najvec sprememb seznama v enem odgovoru (~50 B na vnos) in najvec znanih stevilk (telefon NAJVEC_ZNANIH). */
+const NEZELENIH_NA_ODGOVOR = 150;
+const NAJVEC_ZNANIH = 300;
+/** Telefon hrani 500 blokiranih in 500 izbrisov; daljsi seznam se odreze, zahteva ne pade. */
+const NEZELENIH_V_ZAHTEVI = 1000;
 
 type Stanje = {
   /** Nakljucni id stanja: ce se stanje na racunalniku ponastavi, telefon opazi novo epoho in zacne pri reviziji 0. */
@@ -87,6 +107,8 @@ export type ZahtevaSinhron = {
   izbrisani?: string[];
   /** Stevilo zapisov klicev, preskocenih zaradi casZacetka v prihodnosti (21r A8; za dnevnik, brez vsebine). */
   preskoceniPrihodnost?: number;
+  /** Brez polja = starejsi telefon. */
+  nezeleni?: NezeleniTelefona;
 };
 export type OdgovorSinhron = {
   epoha: string;
@@ -99,6 +121,8 @@ export type OdgovorSinhron = {
   zmoznosti: string[];
   /** Rok hrambe podjetniskih zapisov v dneh (pravila, celo stevilo 1..3650): telefon ga uporabi za svoj dnevnik (21t A7). Brez polja = pravila neberljiva. */
   rokHrambeDni?: number;
+  /** Samo telefonu, ki je svoje stanje poslal; brez polja tudi, ce pravila niso berljiva. */
+  nezeleni?: NezeleniOdgovor;
 };
 
 /** Zapis klica z zacetkom vec kot dan za uro racunalnika se ne sprejme (21t A8, kot telefon DnevnikKlicev DAN_MS). */
@@ -188,6 +212,7 @@ function preveriObliko(v: unknown): KlicSinhron {
     sporocilo: besedilo(o.sporocilo, MEJA_BESEDILA, "sporocilo"),
     sporociloDobesedno: besedilo(o.sporociloDobesedno, MEJA_DOBESEDNO, "sporociloDobesedno"),
     brezSporocilaRazlog: besedilo(o.brezSporocilaRazlog, MEJA_BESEDILA, "brezSporocilaRazlog"),
+    ...(o.zavrnjen === "blokirana" || o.zavrnjen === "tujina" ? { zavrnjen: o.zavrnjen } : {}),
   }, o);
 }
 
@@ -232,6 +257,9 @@ export function preveriZahtevo(v: unknown, zdaj: number = Date.now()): ZahtevaSi
     if (!p) preskoceniPrihodnost += 1;
     return p ? [p] : [];
   });
+  const n = o.nezeleni && typeof o.nezeleni === "object" && !Array.isArray(o.nezeleni) ? (o.nezeleni as Record<string, unknown>) : null;
+  const vCasu = (cas: number) => cas <= zdaj + PRIHODNOST_KLICA_MS;
+  const tujina = tujinaNezelenih(n?.tujina);
   return {
     rev: rev as number,
     epoha: typeof o.epoha === "string" && /^[0-9a-f]{16}$/.test(o.epoha) ? o.epoha : undefined,
@@ -241,6 +269,12 @@ export function preveriZahtevo(v: unknown, zdaj: number = Date.now()): ZahtevaSi
     pogovor: sez(o.pogovor, "pogovor").flatMap((p) => { try { const v = preveriPogovor(p); return Date.parse(v.cas) > zdaj + PRIHODNOST_KLICA_MS ? [] : [v]; } catch { return []; } }),
     navodila,
     izbrisani: sez(o.izbrisani, "izbrisani").filter((x): x is string => typeof x === "string" && ID_KLICA.test(x)),
+    ...(n ? {
+      nezeleni: {
+        stevilke: (Array.isArray(n.stevilke) ? n.stevilke.slice(0, NEZELENIH_V_ZAHTEVI) : []).flatMap((x) => { const v = vnosNezelenih(x); return v && vCasu(v.cas) ? [v] : []; }),
+        tujina: tujina && vCasu(tujina.cas) ? tujina : null,
+      },
+    } : {}),
   };
 }
 
@@ -323,7 +357,7 @@ async function zapisiMapeKlicev(root: string, st: Stanje): Promise<void> {
   for (const x of brez) {
     const c = klicIzTelefona(x.k, imeVImeniku(stiki, x.k.stevilka));
     try {
-      mape[x.k.id] = c ? await zapisiZapisekKlica(c, root) : "";
+      mape[x.k.id] = c && !c.zavrnjen ? await zapisiZapisekKlica(c, root) : "";
     } catch {
       continue; // napaka enega zapisa ne ustavi ostalih; zapis ostane brez oznake in se poskusi znova
     }
@@ -379,6 +413,62 @@ async function dopolniMape(root: string, klici: Array<{ prej: KlicSinhron; k: Kl
       // zapisek ostane brez prepisa (prepis je v stanju in na zaslonu Klici); ponovnega poskusa ni
     }
   }
+}
+
+/**
+ * Zdruzi crno listo in stikalo tujine s telefonom: za vsako stevilko in za stikalo velja zadnja sprememba, ob istem casu racunalnik.
+ * null = pravil ni mogoce prebrati (nic se ne spremeni in telefon ohrani svoje).
+ */
+async function zdruziNezelene(root: string, tel: NezeleniTelefona, zdaj: number): Promise<{ stevilke: VnosNezelenih[]; tujina: TujinaNezelenih } | null> {
+  return vVrstiPravil(root, async () => {
+    const surova = await readJsonFile<Partial<Pravila>>(root, "pravila.json");
+    if (surova !== null && (typeof surova !== "object" || Array.isArray(surova))) return null;
+    // brez pravil (nova ali izbrisana datoteka) stari casi ne smejo pomeniti, da je uporabnik vse odblokiral
+    if (surova === null) await writeJson(root, DATOTEKA_CASOV, {});
+    const casi = await uskladiCaseNezelenih(root, normalizePravila(surova), zdaj);
+    const m = new Map(casi.stevilke.map((v) => [v.s, v]));
+    for (const v of tel.stevilke) if (v.cas > (m.get(v.s)?.cas ?? 0)) m.set(v.s, v);
+    const stevilke = omejiNezelene(m.values());
+    const t = tel.tujina && tel.tujina.cas > casi.tujina.cas ? tel.tujina : casi.tujina;
+    const pravila = normalizePravila({
+      ...(surova ?? normalizePravila(null)),
+      blokirane: ocistiBlokirane(stevilke.filter((v) => v.b).map((v) => v.s).reverse()),
+      zavrniTujino: t.vklop,
+      tujinaIzjeme: t.izjeme,
+    });
+    const tujina = { vklop: t.vklop, izjeme: pravila.tujinaIzjeme ?? "", cas: t.cas };
+    if (JSON.stringify([stevilke, tujina]) !== JSON.stringify([casi.stevilke, casi.tujina])) {
+      // samo tri polja: ostala pravila (tudi neznana novejsi Lini) ostanejo, kot so na disku
+      await writeJson(root, "pravila.json", { ...(surova ?? pravila), blokirane: pravila.blokirane, zavrniTujino: tujina.vklop, tujinaIzjeme: tujina.izjeme });
+      await writeJson(root, DATOTEKA_CASOV, { stevilke, tujina });
+    }
+    return { stevilke, tujina };
+  });
+}
+
+/** Odgovor v mejah [prostor] bajtov: samo, cesar telefon nima ali ima starejse. */
+async function odgovorNezelenih(root: string, tel: NezeleniTelefona, zdaj: number, prostor: number): Promise<NezeleniOdgovor | null> {
+  const stanje = await zdruziNezelene(root, tel, zdaj);
+  if (!stanje) return null;
+  const naTelefonu = new Map(tel.stevilke.map((v) => [v.s, v]));
+  const novi = stanje.stevilke.filter((v) => { const n = naTelefonu.get(v.s); return !n || n.cas !== v.cas || n.b !== v.b; });
+  const t = tel.tujina;
+  const s = stanje.tujina;
+  const znane = new Set<string>();
+  if (s.vklop) {
+    const [stiki, obvestila] = await Promise.all([preberiImenik(root).catch(() => []), obvestilaBeri(root).catch(() => ({ vip: [] as string[] }))]);
+    for (const x of [...obvestila.vip, ...stiki.map((k) => k.telefon)]) {
+      const cela = vE164(x);
+      if (cela && !cela.startsWith("+386") && znane.size < NAJVEC_ZNANIH) znane.add(cela);
+    }
+  }
+  const izid: NezeleniOdgovor = {
+    stevilke: novi.slice(0, NEZELENIH_NA_ODGOVOR),
+    ...(s.cas > 0 && (!t || t.cas !== s.cas || t.vklop !== s.vklop || t.izjeme !== s.izjeme) ? { tujina: s } : {}),
+    znane: [...znane],
+    ...(novi.length > NEZELENIH_NA_ODGOVOR ? { se: true as const } : {}),
+  };
+  return bajtov(izid) + 20 <= prostor ? izid : { stevilke: [], se: true };
 }
 
 /** Klici s telefona za zaslon Klici (samo branje). Pokvarjen ali neberljiv zapis se preskoci; seznam klicev racunalnika ostane. */
@@ -445,6 +535,12 @@ export function izmenjajSinhron(zahteva: ZahtevaSinhron, dir?: string, odv: { zd
       st.klici.push(vnos);
       znaniKlici.set(k.id, vnos);
       sprememba = true;
+    }
+    // Zavrnjeni klici imajo svojo mejo (kot zavrnjeni-klici.json): vztrajen klicatelj s crne liste ne izrine pravih klicev.
+    const zavrnjenih = st.klici.filter((x) => x.k.zavrnjen).length;
+    if (zavrnjenih > NAJVEC_ZAVRNJENIH) {
+      let odvec = zavrnjenih - NAJVEC_ZAVRNJENIH;
+      st.klici = st.klici.filter((x) => !x.k.zavrnjen || odvec-- <= 0);
     }
     if (st.klici.length > MEJA_KLICEV) st.klici = st.klici.slice(-MEJA_KLICEV);
     // Rok hrambe podjetniskih zapisov (lastnik 22. 11. 2026, privzeto 90 dni): zapis s prepisom gre iz sinhronizacije, mapa klica z njim (N4).
@@ -574,6 +670,7 @@ export function izmenjajSinhron(zahteva: ZahtevaSinhron, dir?: string, odv: { zd
       bajti += velikost;
     }
     const ostane = vnosi.length > vzeti.length;
+    const nezeleni = zahteva.nezeleni ? await odgovorNezelenih(root, zahteva.nezeleni, zdaj, MEJA_ODGOVORA_B - bajti).catch(() => null) : null;
     return {
       epoha: st.epoha,
       rev: ostane ? vzeti[vzeti.length - 1].rev : st.rev,
@@ -583,6 +680,7 @@ export function izmenjajSinhron(zahteva: ZahtevaSinhron, dir?: string, odv: { zd
       ostane,
       zmoznosti: izbrisOpravljen ? [ZMOZNOST_PREPIS, ZMOZNOST_IZBRIS] : [ZMOZNOST_PREPIS],
       ...(rokPravil === null ? {} : { rokHrambeDni: rokPravil }),
+      ...(nezeleni ? { nezeleni } : {}),
     };
   });
 }

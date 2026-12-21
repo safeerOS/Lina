@@ -1,11 +1,16 @@
 package si.safeer.lina.asistent
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import si.safeer.lina.AppLocale
 import si.safeer.lina.R
 import si.safeer.lina.podpis.IzidOdgovoraVprasanja
@@ -18,11 +23,14 @@ import si.safeer.lina.samostojna.Racunalnik
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Vprasanja nalog, zacetih na racunalniku: poizvedovanje iz stalne storitve (GatewayConnectionService), obvestilo brez vsebine in odgovor.
  * Pravila (kaj se sme dovoliti, kaj je novo, kaj zaprto, razmik) so v VprasanjaLine; tu so samo niti, omrezje in obvestila.
- * shortcut: casovnik v globokem spanju (Doze) stoji in vprasanje lahko potece neopazeno; resitev bi bilo potisno sporocilo racunalnika.
+ * Dokler na racunalniku kaj tece ali caka, telefon v globokem spanju (Doze) zbudi budilka (VprasanjaPrejemnik), brez dovoljenja za tocne alarme.
+ * shortcut: Android tako budilko v globokem spanju spusti priblizno na 9 minut, rok vprasanja je 10; naloga, zaceta, ko je telefon ze spal in na
+ * racunalniku ni teklo nic, se vidi sele ob naslednjem bujenju sistema. Ce to ne zadosca, je resitev potisno sporocilo racunalnika.
  */
 object VprasanjaRacunalnika {
     const val EXTRA_ID = "vprasanje"
@@ -43,6 +51,10 @@ object VprasanjaRacunalnika {
     private val prenosi = HashMap<String, PrenosPoPoti>()
     private var naslednja: ScheduledFuture<*>? = null
     private var tece = false
+    /** Storitev je ustavljena: budilka se ne nastavi vec. Po smrti procesa je false in budilka sme nadaljevati. */
+    private var ustavljeno = false
+    /** Racunalniki, na katerih po zadnjem znanem stanju kaj tece ali caka -> zaporedni neuspehi od takrat. Samo nit [delavec]. */
+    private val dejavni = HashMap<String, Int>()
     /** Poizvedba, ki tece ob ustavitvi, po novem zagonu ne nadaljuje svoje verige (sicer bi tekli dve). */
     private var veriga = 0
 
@@ -51,12 +63,15 @@ object VprasanjaRacunalnika {
     fun zazeni(context: Context) {
         if (tece) return
         tece = true
+        ustavljeno = false
         razporedi(context.applicationContext, 0L, ++veriga)
     }
 
     @Synchronized
-    fun ustavi() {
+    fun ustavi(context: Context) {
         tece = false
+        ustavljeno = true
+        budilka(context, null)
         naslednja?.cancel(false)
         naslednja = null
     }
@@ -64,16 +79,44 @@ object VprasanjaRacunalnika {
     @Synchronized
     private fun razporedi(app: Context, cez: Long, v: Int) {
         if (!tece || v != veriga) return
-        naslednja = delavec.schedule({ razporedi(app, runCatching { poizvedi(app) }.getOrDefault(VprasanjaLine.RAZMIK_MIROVANJA_MS), v) }, cez, TimeUnit.MILLISECONDS)
+        naslednja = delavec.schedule({ razporedi(app, krog(app), v) }, cez, TimeUnit.MILLISECONDS)
+    }
+
+    /** Poizvedba in nova budilka: dokler telefon bedi, jo vsaka poizvedba premakne naprej in se ne sprozi. */
+    private fun krog(app: Context): Long {
+        val cez = runCatching { poizvedi(app) }.getOrDefault(VprasanjaLine.RAZMIK_MIROVANJA_MS)
+        synchronized(this) { if (!ustavljeno) budilka(app, VprasanjaLine.budilkaMs(dejavni.isNotEmpty(), dejavni.values.minOrNull() ?: 0)) }
+        return cez
+    }
+
+    /** null = preklici. Nenatancna budilka, ki dela v Doze; posebno dovoljenje ni potrebno. */
+    private fun budilka(context: Context, cez: Long?) {
+        val app = context.applicationContext
+        val am = app.getSystemService(AlarmManager::class.java) ?: return
+        val pi = PendingIntent.getBroadcast(app, OBVESTILO, Intent(app, VprasanjaPrejemnik::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        if (cez == null) am.cancel(pi)
+        else am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + cez, pi)
+    }
+
+    internal fun obBudilki(context: Context, potem: () -> Unit) {
+        val app = context.applicationContext
+        delavec.execute { krog(app); potem() }
+    }
+
+    /** Odprta vprasanja za prikaz v aplikaciji, najblizji rok najprej. */
+    @Synchronized
+    fun vsaOdprta(): List<Odprto> {
+        val zdaj = java.time.Instant.now()
+        return odprta.values.filterNot { VprasanjaLine.jePoteklo(it.vprasanje, zdaj) }.sortedBy { it.vprasanje.rok }
     }
 
     @Synchronized
     fun odprto(kljuc: String): Odprto? = odprta[kljuc]
 
-    /** Okno po ponovnem zagonu procesa: vprasanj se ni v pomnilniku, zato ena poizvedba takoj. */
+    /** Aplikacija je odprta (ali okno po ponovnem zagonu procesa): ena poizvedba takoj, tudi brez dovoljenja za obvestila. */
     fun osvezi(context: Context, potem: () -> Unit) {
         val app = context.applicationContext
-        delavec.execute { runCatching { poizvedi(app) }; potem() }
+        delavec.execute { runCatching { poizvedi(app, vAplikaciji = true) }; potem() }
     }
 
     /** Telefon isto vprasanje ze kaze kot odobritev svoje naloge: obvestilo racunalnika ga ne podvoji. */
@@ -89,9 +132,10 @@ object VprasanjaRacunalnika {
     private fun upravljalec(context: Context) = context.getSystemService(NotificationManager::class.java)
 
     /** Vsi seznanjeni racunalniki (naloga lahko tece na vsakem). Vrne razmik do naslednje poizvedbe. */
-    private fun poizvedi(app: Context): Long {
+    private fun poizvedi(app: Context, vAplikaciji: Boolean = false): Long {
         val racunalniki = AsistentShramba.seznam(app).racunalniki
         val seznanjeni = racunalniki.map { it.odtis }.toSet()
+        dejavni.keys.retainAll(seznanjeni)
         synchronized(this) {
             // pozabljen racunalnik ali davno potekel rok (racunalnik ne odgovarja): sicer bi se poizvedovalo pogosto brez konca
             val zdaj = java.time.Instant.now()
@@ -100,8 +144,11 @@ object VprasanjaRacunalnika {
             val stara = obvescena.filter { it.substringBefore('|') !in seznanjeni } + odprta.filterValues { VprasanjaLine.jePoteklo(it.vprasanje, zdaj) }.keys
             stara.forEach { umakni(app, it) }
         }
-        // brez seznanitve ali dovoljenja za obvestila ni komu povedati: brez omrezja in brez kljuca naprave
-        if (racunalniki.isEmpty() || upravljalec(app)?.areNotificationsEnabled() != true) return VprasanjaLine.RAZMIK_MIROVANJA_MS
+        // brez seznanitve ali dovoljenja za obvestila ni komu povedati (razen v odprti aplikaciji): brez omrezja in brez kljuca naprave
+        if (racunalniki.isEmpty() || (!vAplikaciji && upravljalec(app)?.areNotificationsEnabled() != true)) {
+            dejavni.clear()
+            return VprasanjaLine.RAZMIK_MIROVANJA_MS
+        }
         val id = NapravaKljuc.id()
         var dela = false
         for (r in racunalniki) {
@@ -110,7 +157,12 @@ object VprasanjaRacunalnika {
                 VprasanjaLine.stanje(pov, id, System.currentTimeMillis(), NalogaLine.nakljucno(32)) { c, e -> NapravaKljuc.podpisiStanjeVprasanj(c, e) }
             } finally {
                 pov.zapri()
-            } ?: continue
+            }
+            if (s == null) {
+                dejavni.computeIfPresent(r.odtis) { _, n -> n + 1 }
+                continue
+            }
+            if (s.tece || s.caka.isNotEmpty()) dejavni[r.odtis] = 0 else dejavni.remove(r.odtis)
             dela = dela || s.tece
             uporabi(app, r, s.caka)
         }
@@ -174,5 +226,16 @@ object VprasanjaRacunalnika {
             if (izid == IzidOdgovoraVprasanja.SPREJETO || izid == IzidOdgovoraVprasanja.ZAPRTO) umakni(app, o.kljuc)
             poIzidu(izid)
         }, "lina-odgovor").start()
+    }
+}
+
+/** Budilka med delom na racunalniku. Android jo drzi budno, dokler poizvedba ne konca; meja je pod casom, ko sistem sprejemnik steje za obstalega. */
+class VprasanjaPrejemnik : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val oddaja = goAsync()
+        val konec = AtomicBoolean(false)
+        val zakljuci = { if (konec.compareAndSet(false, true)) oddaja.finish() }
+        Handler(Looper.getMainLooper()).postDelayed({ zakljuci() }, 25_000L)
+        VprasanjaRacunalnika.obBudilki(context) { zakljuci() }
     }
 }

@@ -53,12 +53,15 @@ class ContactSearch(private val context: Context) {
     }
 
     /** Ali je stevilka v imeniku (brez dovoljenja za imenik vedno false). Lahko z glavne niti: ena hitra poizvedba. */
-    fun isKnown(number: String): Boolean {
+    fun isKnown(number: String): Boolean = jeStik(number) == true
+
+    /** Kot [isKnown], a null = ni znano (brez dovoljenja za imenik ali napaka branja). */
+    fun jeStik(number: String): Boolean? {
         if (number.isBlank()) return false
-        if (context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return false
+        if (context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return null
         val uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))
         return runCatching {
-            context.contentResolver.query(uri, arrayOf(ContactsContract.PhoneLookup._ID), null, null, null)?.use { it.count > 0 } ?: false
-        }.getOrDefault(false)
+            context.contentResolver.query(uri, arrayOf(ContactsContract.PhoneLookup._ID), null, null, null)?.use { it.count > 0 }
+        }.getOrNull()
     }
 }

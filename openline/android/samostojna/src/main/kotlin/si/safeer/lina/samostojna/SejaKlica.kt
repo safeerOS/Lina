@@ -240,7 +240,7 @@ fun besediloDatotekeKlica(zapis: ZapisKlica, zona: ZoneId = ZoneId.systemDefault
     val sek = zapis.trajanjeS % 60
     val trajanje = if (min > 0) "$min min $sek s" else "$sek s"
     return buildString {
-        appendLine("Klic, ki ga je sprejela Lina")
+        appendLine(if (zapis.zavrnjen.isEmpty()) "Klic, ki ga je sprejela Lina" else "Klic, zavrnjen pred dvigom")
         appendLine()
         appendLine("Klicatelj: ${imeZaPrikaz(zapis).ifBlank { "ni povedal imena" }}")
         appendLine("Številka: ${zapis.stevilka}")

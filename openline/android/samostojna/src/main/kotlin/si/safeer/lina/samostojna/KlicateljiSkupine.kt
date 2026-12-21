@@ -48,10 +48,10 @@ private fun kljucZapisa(z: ZapisKlica): String {
 }
 
 
-/** Skupine klicateljev, najprej tisti z najnovejsim klicem. Sistemski zapisi (napake) niso klici. */
+/** Skupine klicateljev, najprej tisti z najnovejsim klicem. Sistemski zapisi (napake) in pred dvigom zavrnjeni klici niso zraven. */
 fun skupineKlicateljev(zapisi: List<ZapisKlica>): List<SkupinaKlicatelja> =
     zapisi
-        .filter(::jeKlicZapis)
+        .filter(::jeNavadenKlic)
         .groupBy(::kljucZapisa)
         .map { (kljuc, klici) ->
             val urejeni = klici.sortedByDescending { it.casZacetka }

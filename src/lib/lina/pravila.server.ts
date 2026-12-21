@@ -20,6 +20,7 @@ import { absorbUtterance, draftFromOrder, emptyDraft, slipFromGuard } from "./br
 import { defaultLine } from "./catalog.ts";
 import { t } from "./besedila.ts";
 import { zazeniNamestitevSlovenskega } from "./slovenski-modul.server.ts";
+import { uskladiCaseNezelenih } from "./nezeleni-cas.server.ts";
 import { uskladiRsdo } from "./rsdo-streznik.server.ts";
 import { applyGuards, fold, istaStevilka, vprasaPoCeni } from "./guards.ts";
 import { jePrepovedanaStevilka, razlogPolja, razlogTeme, vE164 } from "./plast.ts";
@@ -547,7 +548,11 @@ async function shraniPravila(input: Partial<Pravila>, root: string): Promise<Shr
     !next.tisinaNastavil && next.nacinKlica === "osebna" && (next.tisinaPoGovoruSek === TISINA_OSEBNA_PRIVZETO_SEK || next.tisinaPoGovoruSek === 3)
       ? { ...next, tisinaPoGovoruSek: TISINA_PRIVZETO_SEK }
       : next;
+  // cas spremembe stikala tujine za izmenjavo s telefonom; neuspel zapis casa popravi naslednja uskladitev
+  const tujina = next.zavrniTujino !== prej.zavrniTujino || next.tujinaIzjeme !== prej.tujinaIzjeme;
+  if (tujina) await uskladiCaseNezelenih(root, prej).catch(() => undefined);
   await writeJson(root, "pravila.json", zaDisk);
+  if (tujina) await uskladiCaseNezelenih(root, next).catch(() => undefined);
   poSpremembiDodatkov(prej, next, root);
   // Pozdrav je del stalnih stavkov: po spremembi jih glas pripravi znova, v ozadju in brez vpliva na shranjevanje.
   const veljavna = line?.catalog?.company ? line : defaultLine();

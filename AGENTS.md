@@ -1482,7 +1482,9 @@ uporabnik vklopil ter zapisoval pogovor, izklopil se bo samo ko ga bo uporabnik 
   Doloci VSAK UPORABNIK SAM (lastnik 21. 12. 2026), tudi drzave, iz katerih klice sprejema; ostale tuje se zavrnejo. Dokler ne izbere,
   se nic ne zavraca. Jasno stikalo, izbira drzave po imenu in seznam izjem; v carovniku
   podjetja vprasanje »Ali imate stranke v tujini?« -> ce da, predlaga izjeme. Opozorilo v namigu: prevaranti pogosto ponaredijo
-  slovensko stevilko, zato blokada tujine ne ustavi vseh prevar. V KODI od 0.2.64: Twilio in SIP na racunalniku; Android pred dvigom SE NE.
+  slovensko stevilko, zato blokada tujine ne ustavi vseh prevar. V KODI od 0.2.64: Twilio in SIP na racunalniku; Android pred
+  zvonjenjem (`FilterKlicevStoritev`, druga plast `GatewayInCallService.rejectIfNezelen`, pravila `protocol/FilterKlicev.kt` = `filter-klicev.ts`).
+  Seznam in stikalo sta skupna prek /sinhron (`nezeleni`, zadnja sprememba zmaga, casi v `nezeleni-cas.json`).
   Primer iz prakse (lastnik 23. 11. 2026): avstrijska mobilna stevilka je klicala, 10 s molcala (prepis prazen), lastnik: »Ta stevilka
   je bila danes prevarant«. -> tudi gumb »Blokiraj to stevilko« (in »Oznaci kot prevaro«) neposredno v podrobnostih klica na telefonu
   in racunalniku, seznam blokiranih skupen prek povezave telefon-racunalnik; blokirane stevilke Lina zavrne pred sprejemom. Konkretnih

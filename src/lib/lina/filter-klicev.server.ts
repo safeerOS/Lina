@@ -8,6 +8,7 @@ import { freshCall } from "./brain.ts";
 import { jeBlokirljiva, jeKlicVSili, ocistiBlokirane, odlocitevFiltra, type RazlogZavrnitve } from "./filter-klicev.ts";
 import { preberi as preberiImenik } from "./imenik.server.ts";
 import { obvestilaBeri } from "./obvestila.server.ts";
+import { uskladiCaseNezelenih } from "./nezeleni-cas.server.ts";
 import { enakaStevilka, vE164 } from "./plast.ts";
 import { loadPravila, normalizePravila, vVrstiPravil } from "./pravila.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
@@ -30,7 +31,8 @@ export async function preveriKlicatelja(od: string, dir?: string): Promise<Razlo
   }
 }
 
-type Zapis = { callSid: string; from: string; cas: string; razlog: RazlogZavrnitve };
+/** prekinjen: telefon je klic ze dvignil, preden ga je racunalnik zavrnil (rezervna pot). */
+type Zapis = { callSid: string; from: string; cas: string; razlog: RazlogZavrnitve; prekinjen?: boolean };
 
 async function beriZapise(root: string): Promise<Zapis[]> {
   const v = await readJsonFile<unknown>(root, DATOTEKA).catch(() => null);
@@ -41,12 +43,12 @@ async function beriZapise(root: string): Promise<Zapis[]> {
 let veriga: Promise<unknown> = Promise.resolve();
 
 /** Zapis zavrnjenega klica (stevilka, cas, razlog); napaka zapisa ne sme spremeniti zavrnitve. */
-export function zapisiZavrnjenKlic(vnos: { callSid: string; from: string; razlog: RazlogZavrnitve }, dir?: string): Promise<void> {
+export function zapisiZavrnjenKlic(vnos: { callSid: string; from: string; razlog: RazlogZavrnitve; prekinjen?: true }, dir?: string): Promise<void> {
   const root = resolveDataDir(dir);
   const delo = async () => {
     const zapisi = await beriZapise(root);
     if (zapisi.some((z) => z.callSid === vnos.callSid)) return;
-    const nov: Zapis = { callSid: vnos.callSid.slice(0, 80), from: vnos.from.slice(0, 40), cas: new Date().toISOString(), razlog: vnos.razlog };
+    const nov: Zapis = { callSid: vnos.callSid.slice(0, 80), from: vnos.from.slice(0, 40), cas: new Date().toISOString(), razlog: vnos.razlog, ...(vnos.prekinjen ? { prekinjen: true } : {}) };
     await writeJson(root, DATOTEKA, [...zapisi, nov].slice(-NAJVEC_ZAVRNJENIH));
   };
   const tek = veriga.then(delo, delo).catch(() => undefined);
@@ -56,7 +58,7 @@ export function zapisiZavrnjenKlic(vnos: { callSid: string; from: string; razlog
 
 /** Zavrnjeni klici v obliki klica za zaslon Klici. */
 export async function zavrnjeniKlici(dir?: string): Promise<CallSession[]> {
-  return (await beriZapise(resolveDataDir(dir))).map((z) => ({ ...freshCall(z.callSid, z.from, z.cas), status: "zakljucen", zavrnjen: z.razlog }));
+  return (await beriZapise(resolveDataDir(dir))).map((z) => ({ ...freshCall(z.callSid, z.from, z.cas), status: "zakljucen", zavrnjen: z.razlog, ...(z.prekinjen === true ? { prekinjen: true as const } : {}) }));
 }
 
 /** Gumb »Blokiraj to stevilko« in razveljavitev: branje in zapis v isti vrsti kot vsi pisci pravila.json. */
@@ -72,7 +74,11 @@ export async function blokirajStevilko(stevilka: unknown, blokiraj: unknown, tok
     const prej = surova ?? normalizePravila(null);
     const brez = ocistiBlokirane(prej.blokirane).filter((b) => !enakaStevilka(b, cela));
     const blokirane = ocistiBlokirane(blokiraj ? [...brez, cela] : brez);
-    await writeJson(root, "pravila.json", { ...prej, blokirane });
+    // casa pred zapisom in po njem: sprememba dobi zdajsnji cas tudi ob prvi uskladitvi (izmenjava s telefonom)
+    await uskladiCaseNezelenih(root, normalizePravila(prej)).catch(() => undefined);
+    const next = { ...prej, blokirane };
+    await writeJson(root, "pravila.json", next);
+    await uskladiCaseNezelenih(root, normalizePravila(next)).catch(() => undefined);
     return { ok: true as const, blokirane };
   });
 }

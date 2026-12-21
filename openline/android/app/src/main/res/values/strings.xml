@@ -1052,4 +1052,24 @@
     <string name="set_night_note">Off by default. Between the chosen hours, for example at night or outside working hours, the phone rings for only 5 seconds before Lina answers. No call is rejected, and Lina never takes emergency calls. It only applies to calls Lina is allowed to take.</string>
     <string name="set_night_from">From %1$s</string>
     <string name="set_night_to">To %1$s</string>
+    <string name="unwanted_title">Unwanted calls</string>
+    <string name="unwanted_foreign">Reject calls from abroad</string>
+    <string name="unwanted_foreign_note">Off by default. The phone rejects such a call before it rings. Your contacts, important numbers and the countries you allow can still call you. Hidden numbers and emergency calls are never rejected.</string>
+    <string name="unwanted_contacts">Allow access to contacts. Without it, calls from abroad are not rejected.</string>
+    <string name="unwanted_countries_fmt">Allowed countries: %1$s</string>
+    <string name="unwanted_countries_none">none</string>
+    <string name="unwanted_countries_title">Accept calls from</string>
+    <string name="unwanted_blocked_fmt">Blocked numbers: %1$d</string>
+    <string name="unwanted_tap_unblock">Tap a number to unblock it</string>
+    <string name="unwanted_add">Block a number</string>
+    <string name="unwanted_add_hint">Phone number</string>
+    <string name="unwanted_bad">This number cannot be blocked. Check it, or it may be an emergency number.</string>
+    <string name="unwanted_block">Block</string>
+    <string name="unwanted_unblock">Unblock</string>
+    <string name="unwanted_blocked">Number blocked</string>
+    <string name="unwanted_unblocked">Number unblocked</string>
+    <string name="unwanted_reject_block">Decline and block</string>
+    <string name="call_rejected_blocked">Rejected before pickup: blocked number</string>
+    <string name="call_rejected_foreign">Rejected before pickup: call from abroad</string>
+    <string name="pcq_open_fmt">Open questions from the computer: %1$d</string>
 </resources>

@@ -1045,4 +1045,24 @@
     <string name="set_night_note">Disattivata per impostazione predefinita. Tra le ore scelte, per esempio di notte o fuori dall\'orario di lavoro, il telefono squilla solo per 5 secondi, poi risponde Lina. Nessuna chiamata viene rifiutata e Lina non prende mai quelle di emergenza. Vale solo per le chiamate che Lina può prendere.</string>
     <string name="set_night_from">Dalle %1$s</string>
     <string name="set_night_to">Alle %1$s</string>
+    <string name="unwanted_title">Chiamate indesiderate</string>
+    <string name="unwanted_foreign">Rifiuta le chiamate dall\'estero</string>
+    <string name="unwanted_foreign_note">Disattivato per impostazione predefinita. Il telefono rifiuta la chiamata prima che squilli. I tuoi contatti, i numeri importanti e i Paesi che consenti possono ancora chiamarti. I numeri nascosti e le chiamate di emergenza non vengono mai rifiutati.</string>
+    <string name="unwanted_contacts">Consenti l\'accesso ai contatti. Senza, le chiamate dall\'estero non vengono rifiutate.</string>
+    <string name="unwanted_countries_fmt">Paesi consentiti: %1$s</string>
+    <string name="unwanted_countries_none">nessuno</string>
+    <string name="unwanted_countries_title">Accetta chiamate da</string>
+    <string name="unwanted_blocked_fmt">Numeri bloccati: %1$d</string>
+    <string name="unwanted_tap_unblock">Tocca un numero per sbloccarlo</string>
+    <string name="unwanted_add">Blocca un numero</string>
+    <string name="unwanted_add_hint">Numero di telefono</string>
+    <string name="unwanted_bad">Questo numero non può essere bloccato. Controllalo; potrebbe essere un numero di emergenza.</string>
+    <string name="unwanted_block">Blocca</string>
+    <string name="unwanted_unblock">Sblocca</string>
+    <string name="unwanted_blocked">Numero bloccato</string>
+    <string name="unwanted_unblocked">Numero sbloccato</string>
+    <string name="unwanted_reject_block">Rifiuta e blocca</string>
+    <string name="call_rejected_blocked">Rifiutata prima della risposta: numero bloccato</string>
+    <string name="call_rejected_foreign">Rifiutata prima della risposta: chiamata dall\'estero</string>
+    <string name="pcq_open_fmt">Domande aperte dal computer: %1$d</string>
 </resources>

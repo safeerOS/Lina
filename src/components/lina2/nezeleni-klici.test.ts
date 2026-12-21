@@ -14,6 +14,7 @@ test("kartica klica: Blokiraj/Odblokiraj po stevilki klica (from), ne po povedan
   assert.match(s, /<NezeleniKlici /);
   assert.match(s, /void readPravilaFn\(\)/, "stanje z diska ob odprtju, ne iz zastarelega nalaganja strani");
   assert.match(s, /call\.zavrnjen \? \(/, "znacka zavrnjenega klica");
+  assert.match(s, /call\.prekinjen \? "kliciZavrnjenPrekinjen"/, "klic, ki ga je telefon ze dvignil, ni »zavrnjen«");
 });
 
 test("stikalo tujine: shrani samo svoji polji, napaka je vidna, oznake in besedila v obeh jezikih", async () => {

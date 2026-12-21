@@ -44,7 +44,7 @@ class GatewayConnectionService : Service() {
     }
 
     override fun onDestroy() {
-        si.safeer.lina.asistent.VprasanjaRacunalnika.ustavi()
+        si.safeer.lina.asistent.VprasanjaRacunalnika.ustavi(applicationContext)
         GatewayRuntime.setConnectionChangedListener(null)
         super.onDestroy()
     }

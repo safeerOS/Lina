@@ -15,6 +15,7 @@ object PreverjeniKliciTelefon {
     private const val KLJUC_ODZNACENI = "odznaceni_idji"
 
     fun jePreverjen(c: Context, z: ZapisKlica): Boolean {
+        if (z.zavrnjen.isNotEmpty()) return true // zavrnjen pred dvigom: lastnik nima cesa pregledati
         val sp = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val sidi = sp.getStringSet(KLJUC_SIDI, emptySet()) ?: emptySet()
         if ((sp.getStringSet(KLJUC_ODZNACENI, emptySet()) ?: emptySet()).contains(z.id)) return false // odznacen rocno
