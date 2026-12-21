@@ -244,7 +244,7 @@ jobs:
 
       # naloga 40: utrditev Lina-Kernel (argv brez lupine, potrditev, prepovedane mape, zeton) - pravi streznik, locen HOME, lazni adb
       - name: Preizkusi Lina-Kernel (python unittest)
-        run: python3 -m unittest -v scripts/test_lina_kernel.py
+        run: python3 -m unittest -v scripts/test_lina_kernel.py scripts/test_lina_kernel_brisanje.py
 
       # 0.2.51: pomocnik dostopnosti (okvir »pokaži«, varovalo slike) - ciste funkcije, brez AT-SPI in zaslona
       - name: Preizkusi pomocnika AT-SPI (python unittest)

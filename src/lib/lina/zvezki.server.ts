@@ -16,7 +16,7 @@ import { mkdir, readdir, unlink } from "node:fs/promises";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { requireOwner } from "./auth.server.ts";
-import { izvleciBesedilo, NapakaDokumenta, type RazlogDokumenta } from "./dokument-izvlecek.server.ts";
+import { izvleciBesedilo, MEJE_LASTNIKA, NapakaDokumenta, type RazlogDokumenta } from "./dokument-izvlecek.server.ts";
 import { izraziVprasanja } from "./dokumenti-podjetja.server.ts";
 import { cistoIme } from "./dokumenti-viri.ts";
 import { razdeliZaGlas } from "./glas.ts";
@@ -269,7 +269,7 @@ async function besediloVnosa(root: string, vnos: VnosVira, odv: OdvZvezkov): Pro
       // base64 do 15 MB datoteke (izvleciBesedilo ima svoje meje vrste, velikosti in bomb)
       if (vnos.podatki.length > Math.ceil((15 * 1024 * 1024 * 4) / 3) + 4) return { napaka: "dokument", razlog: "velik" };
       try {
-        const iz = await izvleciBesedilo(ime, new Uint8Array(Buffer.from(vnos.podatki, "base64")));
+        const iz = await izvleciBesedilo(ime, new Uint8Array(Buffer.from(vnos.podatki, "base64")), MEJE_LASTNIKA);
         return { ime, besedilo: iz.besedilo, skrajsano: iz.skrajsano };
       } catch (e) {
         return { napaka: "dokument", razlog: e instanceof NapakaDokumenta ? e.razlog : "poskodovan" };
