@@ -151,6 +151,12 @@ export type Pravila = Omit<NastavitveOdsotnosti, "nacinKlica" | "imeLastnika"> &
   mapaZapiskov: string;
   /** Izbirni dodatek Soniox za dobesedni zapis govora klicatelja. Privzeto izklopljeno; ucinkovito samo z lastnim kljucem. */
   sonioxVklop?: boolean;
+  /** Crna lista: cele stevilke E.164, zavrnjene pred sprejemom (filter-klicev.ts). Pise jih blokirajStevilko, ne shranjevanje nastavitev. */
+  blokirane?: string[];
+  /** Zavrni klice iz tujine (ni +386, ni v imeniku ali VIP). Privzeto izklopljeno. */
+  zavrniTujino?: boolean;
+  /** Izjeme: klicne kode drzav ali stevilke (»+385, +43«). */
+  tujinaIzjeme?: string;
 };
 
 /** Vprasanje, na katero katalog ni imel odgovora. */
@@ -378,6 +384,8 @@ export type CallSession = {
   odsotnostPovedana?: string[];
   /** Vaja klica iz programa: ne gre med prave klice in narocila. */
   vaja?: boolean;
+  /** Klic je bil zavrnjen pred sprejemom (crna lista ali tujina): ni pogovora, samo stevilka in cas (filter-klicev.server.ts). */
+  zavrnjen?: "blokirana" | "tujina";
   /** Klic je sprejela Lina na telefonu (sinhron-telefon.json, naloga 17); na racunalniku je samo za branje. */
   izvor?: "telefon";
   /** Telefon je konec prepisa odrezal zaradi meje velikosti. */

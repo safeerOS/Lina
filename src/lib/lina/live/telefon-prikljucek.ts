@@ -40,7 +40,7 @@ export type OdvisnostiPrikljucka = {
    * Prevzem linije (L-04): isti pogoji kot pot Twilio (linija odprta, nacin prevzema in ura, »en klic naenkrat« z zapisom v aktivniKlici).
    * Vrne null = sprejet (linija je zasedena za ta sid), sicer razlog zavrnitve. Brez te odvisnosti se klic sprejme takoj (preizkusi).
    */
-  sprejem?(sid: string): Promise<string | null>;
+  sprejem?(sid: string, od?: string): Promise<string | null>;
   /** Sprosti linijo, ce se je klic koncal, ko je prevzem se tekel. */
   sprosti?(sid: string): void;
 };
@@ -180,7 +180,7 @@ export function prikljucekZaMost(o: OdvisnostiPrikljucka): PrikljucekTelefona {
         }
       };
       if (!o.sprejem) return zagon();
-      void o.sprejem(sid).then(
+      void o.sprejem(sid, klic.remoteNumber).then(
         (razlog) => {
           if (k.konec) {
             if (razlog === null) o.sprosti?.(sid);

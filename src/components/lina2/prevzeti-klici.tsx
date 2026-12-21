@@ -4,11 +4,14 @@ import { lokalizacija, sporociloStreznika, t } from "@/lib/lina/besedila.ts";
 import { t2 } from "./besedila.ts";
 import { Ikona } from "./domov.tsx";
 import { PrepisKlica, ZnackaTelefon } from "@/components/klic-telefon.tsx";
-import { imenikSeznamFn, imenikShraniFn, odpriMapoPodatkovFn, odpriMapoZapiskovFn } from "@/lib/lina/functions.ts";
+import { blokirajStevilkoFn, imenikSeznamFn, imenikShraniFn, odpriMapoPodatkovFn, odpriMapoZapiskovFn, readPravilaFn } from "@/lib/lina/functions.ts";
 import { normalizirajTelefon } from "@/lib/lina/imenik.ts";
+import { jeBlokirljiva } from "@/lib/lina/filter-klicev.ts";
+import { vE164 } from "@/lib/lina/plast.ts";
 import type { TelefonLinije } from "@/lib/lina/oznaka-linije.ts";
 import { LinaDesk } from "@/components/lina-desk.tsx";
 import { usePreverjeniKlici } from "@/lib/lina/preverjeni-klici.ts";
+import { NezeleniKlici } from "./nezeleni-klici.tsx";
 import { naloziSpomin, zapomniSi } from "./spomin.ts";
 
 type Props = {
@@ -71,6 +74,27 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
         if (r.ok) setZnaneStevilke((z) => new Set([...z, normalizirajTelefon(tel)]));
       })
       .catch(() => setVImenik((m) => ({ ...m, [sid]: { stanje: "napaka", sporocilo: t2("kliciImenikNapaka") } })));
+  };
+  const [blokirane, setBlokirane] = useState<readonly string[]>(pravila?.blokirane ?? []);
+  const [filterKlicev, setFilterKlicev] = useState<Pravila | null>(null);
+  useEffect(() => {
+    void readPravilaFn()
+      .then((p) => {
+        setFilterKlicev(p);
+        setBlokirane(p.blokirane ?? []);
+      })
+      .catch(() => undefined);
+  }, []);
+  const [blokadaTece, setBlokadaTece] = useState(false);
+  const [napakaBlokade, setNapakaBlokade] = useState<{ stevilka: string; sporocilo: string } | null>(null);
+  const preklopiBlokado = (stevilka: string, blokiraj: boolean) => {
+    if (blokadaTece) return;
+    setBlokadaTece(true);
+    setNapakaBlokade(null);
+    void blokirajStevilkoFn({ data: { stevilka, blokiraj } })
+      .then((r) => (r.ok ? setBlokirane(r.blokirane) : setNapakaBlokade({ stevilka, sporocilo: r.sporocilo })))
+      .catch(() => setNapakaBlokade({ stevilka, sporocilo: t2("kliciBlokadaNapaka") }))
+      .finally(() => setBlokadaTece(false));
   };
   const [odpiram, setOdpiram] = useState(false);
   const [statusMape, setStatusMape] = useState<string | null>(null);
@@ -333,6 +357,8 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
         ) : null}
       </section>
 
+      {filterKlicev ? <NezeleniKlici pravila={filterKlicev} blokirane={blokirane} zaseden={blokadaTece} onOdblokiraj={(s) => preklopiBlokado(s, false)} /> : null}
+
       {/* Iskanje in filtri */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="relative flex-1 max-w-md">
@@ -483,6 +509,9 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
               "";
             const imaPrepis = (call.transcript && call.transcript.length > 0) || call.dobesedno;
             const v = vImenik[sid];
+            // samo stevilka klica: povedana stevilka (order.phone) je lahko od koga drugega
+            const zaBlokado = jeBlokirljiva(call.from ?? "");
+            const blokiran = zaBlokado && blokirane.includes(vE164(call.from) ?? "");
 
             return (
               <li
@@ -532,6 +561,11 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
                           {t2("kliciRacunalnik")}
                         </span>
                       )}
+                      {call.zavrnjen ? (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-[var(--color-signal)]/10 px-2 py-0.5 text-xs font-medium text-[var(--color-signal)]">
+                          {t2(call.zavrnjen === "tujina" ? "kliciZavrnjenTujina" : "kliciZavrnjenBlokirana")}
+                        </span>
+                      ) : null}
                       {jeNujno ? (
                         <span className="inline-flex items-center gap-1 rounded-md bg-[var(--color-signal)]/10 px-2 py-0.5 text-xs font-bold text-[var(--color-signal)]">
                           {t2("kliciNujno")}
@@ -581,6 +615,21 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
                         <span className="sr-only" role="status">{v?.stanje === "dodano" ? t2("kliciDodanoVImenik") : ""}</span>
                         {v?.stanje === "napaka" ? (
                           <span role="alert" className="text-xs font-medium text-[var(--color-signal)]">{sporociloStreznika(v.sporocilo)}</span>
+                        ) : null}
+                      </>
+                    ) : null}
+                    {zaBlokado ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={blokadaTece}
+                          onClick={() => preklopiBlokado(call.from, !blokiran)}
+                          className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors bg-[var(--color-sheet)] text-[var(--color-ink)] hover:bg-[var(--color-rule)] disabled:opacity-60"
+                        >
+                          <span>{t2(blokiran ? "kliciOdblokiraj" : "kliciBlokiraj")}</span>
+                        </button>
+                        {napakaBlokade?.stevilka === call.from ? (
+                          <span role="alert" className="text-xs font-medium text-[var(--color-signal)]">{sporociloStreznika(napakaBlokade.sporocilo)}</span>
                         ) : null}
                       </>
                     ) : null}

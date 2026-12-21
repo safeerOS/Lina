@@ -451,4 +451,9 @@ function posljiPomocnikuSeje(cev, ukaz) {
   }
 }
 
-module.exports = { sejaJeNamizna, opisSeje, ukazZaSejo, posljiPomocnikuSeje, prepoznajUkazOznacenega, odlocitevLepljenja, pocakajStreznik, odlocitevPonovnegaZagona, zakrijVrstico, dnevnikStreznika, prostaVrata, stalnaVrata, APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO };
+/** Drzana globalna bliznjica se ponavlja (prvic po do ~660 ms): preklop samo ob novem pritisku. Casa v ms; zadnji = zadnji dogodek tipke, tudi prezrt. */
+function pritisnjenoNaNovo(zdaj, zadnji) {
+  return zdaj - zadnji > 800;
+}
+
+module.exports = { pritisnjenoNaNovo, sejaJeNamizna, opisSeje, ukazZaSejo, posljiPomocnikuSeje, prepoznajUkazOznacenega, odlocitevLepljenja, pocakajStreznik, odlocitevPonovnegaZagona, zakrijVrstico, dnevnikStreznika, prostaVrata, stalnaVrata, APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO };

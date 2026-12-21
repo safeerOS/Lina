@@ -62,10 +62,77 @@ test("cel varen ukaz in premor: izvede se pred koncem poslusanja, samo enkrat, i
   assert.deepEqual(l.zapisano, ["pomakni dol -> Pomaknila sem dol."]);
   assert.deepEqual(l.izvedbe, [{ vrsta: "drsi", dy: 600 }]);
   assert.deepEqual(l.zavrzeno, [d]);
-  // poznejsi kosi z istim delnim prepisom ne izvedejo znova in ne prepisujejo
-  for (let i = 2; i < 6; i++) assert.equal((await kosToka(id, i, izrek(500), z, d, l.odv)).ok, true);
+  // tisina za ukazom istega ukaza ne izvede znova in ne prepisuje; konec izreka po TISINA_MS pride tudi za ukazom
+  for (let i = 2; i < 5; i++) assert.deepEqual(await kosToka(id, i, kos(400, false), z, d, l.odv), { ok: true, stanje: "poslusam" });
+  assert.deepEqual(await kosToka(id, 5, kos(400, false), z, d, l.odv), { ok: true, stanje: "konec" });
   assert.equal(l.izvedbe.length, 1);
   assert.equal(l.prepisov(), 1);
+});
+
+test("G1: vec varnih ukazov v enem posnetku - vsak enkrat, prepis dobi samo govor za prejsnjim, koncajTok vrne zadnjega", async () => {
+  const { d, z } = await lastnik();
+  const l = lazno(["pomakni dol", "pomakni gor", "kaj je novega"]);
+  const dolzine: number[] = [];
+  const prepisi = l.odv.prepisi!;
+  l.odv.prepisi = (pcm) => (dolzine.push(pcm.length / 2), prepisi(pcm));
+  const s = await zacniTok(z, d);
+  const id = s.ok ? s.id : "";
+  await kosToka(id, 0, kos(250, false), z, d, l.odv);
+  const a = await kosToka(id, 1, izrek(500), z, d, l.odv);
+  const b = await kosToka(id, 2, izrek(500), z, d, l.odv);
+  assert.ok(a.ok && a.stanje === "izvedeno" && a.od === 14_400);
+  assert.ok(b.ok && b.stanje === "izvedeno" && b.od === 26_400, JSON.stringify(b));
+  assert.deepEqual(l.izvedbe, [{ vrsta: "drsi", dy: 600 }, { vrsta: "drsi", dy: -600 }]);
+  assert.deepEqual(dolzine, [16_000, 13_600], "drugi prepis se zacne 100 ms pred koncem prvega premora");
+  // govor, ki ni ukaz, ostane za obicajno pot; zadnji izid pove, od kod
+  assert.equal((await kosToka(id, 3, izrek(500), z, d, l.odv)).ok, true);
+  assert.equal(l.izvedbe.length, 2);
+  const k = await koncajTok(id, z, d);
+  assert.equal(k.izveden?.od, 26_400);
+});
+
+test("G1: neuspel ukaz ustavi hitro pot - naslednji v istem posnetku ne stece sam", async () => {
+  const { d, z } = await lastnik();
+  const l = lazno(["pomakni dol"]);
+  let klicev = 0;
+  l.odv.izvedi = async () => (klicev++, { ok: false, napaka: "Zaslon je zaklenjen." });
+  const s = await zacniTok(z, d);
+  const id = s.ok ? s.id : "";
+  await kosToka(id, 0, kos(250, false), z, d, l.odv);
+  for (let i = 1; i < 4; i++) await kosToka(id, i, izrek(500), z, d, l.odv);
+  assert.equal(klicev, 1);
+  assert.equal((await koncajTok(id, z, d)).izveden?.uspeh, false);
+});
+
+test("G1: govor, ki pride med izvajanjem prvega ukaza, se ne izgubi", async () => {
+  const { d, z } = await lastnik();
+  const l = lazno(["pomakni dol", "pomakni gor"]);
+  const v = zapora<void>();
+  const vstop = zapora<void>();
+  const izvedi = l.odv.izvedi!;
+  l.odv.izvedi = async (r, u) => { vstop.sprosti(); await v.p; return izvedi(r, u); };
+  const s = await zacniTok(z, d);
+  const id = s.ok ? s.id : "";
+  await kosToka(id, 0, kos(250, false), z, d, l.odv);
+  const prvi = kosToka(id, 1, izrek(500), z, d, l.odv);
+  await vstop.p;
+  await kosToka(id, 2, kos(500, true), z, d, l.odv);
+  v.sprosti();
+  await prvi;
+  const r = await kosToka(id, 3, kos(250, false), z, d, l.odv);
+  assert.ok(r.ok && r.stanje === "izvedeno", JSON.stringify(r));
+  assert.equal(l.izvedbe.length, 2);
+});
+
+test("G2: delni prepis pride v odgovor samo za prikaz (ne-ukaz), nikoli v dnevnik in v zapis pogovora", async () => {
+  const { d, z } = await lastnik();
+  const l = lazno(["kaj je novega v"]);
+  const s = await zacniTok(z, d);
+  const id = s.ok ? s.id : "";
+  await kosToka(id, 0, kos(250, false), z, d, l.odv);
+  assert.deepEqual(await kosToka(id, 1, izrek(500), z, d, l.odv), { ok: true, stanje: "poslusam", delni: "kaj je novega v" });
+  assert.equal(l.zapisano.length, 0);
+  for (const v of l.dnevnik) assert.doesNotMatch(v, /novega/);
 });
 
 test("ne-ukaz caka konec govora (stanje konec), nic se ne izvede; delni prepis nikoli v dnevniku", async () => {
@@ -348,7 +415,28 @@ test("vezava: pogovor.tsx ob izvedenem ukazu ne klice prepisa, konec tise je ena
   assert.equal(Number(/TISINA_PO_GOVORU_MS = ([\d_]+)/.exec(src)![1]!.replace("_", "")), TISINA_MS);
 });
 
-test("meje: po 4 s govora ni vec delnih prepisov; prevelik kos in vec kot 60 s koncata sejo", async () => {
+test("G2: po 4 s govora se ukaz ne izvede vec, prikaz pa tece do 15 s in ob vsakem premoru ne prepisuje znova", async () => {
+  const { d, z } = await lastnik();
+  const l = lazno(["pomakni dol"]);
+  l.odv.prepisi = async () => (stevec++, stevec === 1 ? "beseda" : "pomakni dol");
+  let stevec = 0;
+  const s = await zacniTok(z, d);
+  const id = s.ok ? s.id : "";
+  await kosToka(id, 0, kos(250, false), z, d, l.odv);
+  await kosToka(id, 1, izrek(3_500), z, d, l.odv);
+  const r = await kosToka(id, 2, izrek(1_500), z, d, l.odv);
+  assert.deepEqual(r, { ok: true, stanje: "poslusam", delni: "pomakni dol" });
+  assert.equal(l.izvedbe.length, 0);
+  // kratek dodatek (500 ms) po 4 s se ne prepise znova
+  assert.deepEqual(await kosToka(id, 3, izrek(500), z, d, l.odv), { ok: true, stanje: "poslusam" });
+  for (let i = 4; i < 10; i++) await kosToka(id, i, izrek(1_600), z, d, l.odv);
+  assert.equal(l.izvedbe.length, 0);
+  const poMeji = stevec;
+  for (let i = 10; i < 13; i++) await kosToka(id, i, izrek(1_600), z, d, l.odv);
+  assert.equal(stevec, poMeji, "po 15 s govora ni vec prepisov");
+});
+
+test("meje: delni prepisi so omejeni; prevelik kos in vec kot 60 s koncata sejo", async () => {
   const { d, z } = await lastnik();
   const l = lazno(["kaj je novega"]);
   const s = await zacniTok(z, d);
@@ -358,8 +446,6 @@ test("meje: po 4 s govora ni vec delnih prepisov; prevelik kos in vec kot 60 s k
   for (let i = 1; i < 25; i++) await kosToka(id, i, kos(250, i % 4 !== 0), z, d, l.odv);
   const prej = l.prepisov();
   assert.ok(prej > 2 && prej < 12, String(prej));
-  for (let i = 25; i < 33; i++) await kosToka(id, i, kos(250, i % 4 !== 0), z, d, l.odv);
-  assert.equal(l.prepisov(), prej);
   const s2 = await zacniTok(z, d);
   assert.deepEqual(await kosToka(s2.ok ? s2.id : "", 0, kos(4_250, false), z, d, l.odv), { ok: false, razlog: "neveljavno" });
   const s3 = await zacniTok(z, d);

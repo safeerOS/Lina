@@ -8,7 +8,8 @@ import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 
 export const DATOTEKA_OBVESTIL = "obvestila.json";
 
-async function beri(root: string): Promise<NastavitveObvestil> {
+/** Branje brez prijave samo za streznik (klici: VIP). */
+export async function obvestilaBeri(root: string): Promise<NastavitveObvestil> {
   try {
     return nastavitveIzShrambe(await readJsonFile<unknown>(root, DATOTEKA_OBVESTIL));
   } catch {
@@ -19,7 +20,7 @@ async function beri(root: string): Promise<NastavitveObvestil> {
 export async function preberiNastavitveObvestil(token: string | null, dir?: string): Promise<NastavitveObvestil> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
-  return beri(root);
+  return obvestilaBeri(root);
 }
 
 /**
@@ -42,7 +43,7 @@ export async function shraniNastavitveObvestil(popravek: unknown, token: string 
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   return vVrsti(root, async () => {
-    const nove = zdruziNastavitveObvestil(await beri(root), popravek);
+    const nove = zdruziNastavitveObvestil(await obvestilaBeri(root), popravek);
     if (!nove) throw new Error("Neveljavna nastavitev obvestil.");
     await writeJson(root, DATOTEKA_OBVESTIL, nove);
     return nove;

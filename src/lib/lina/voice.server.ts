@@ -37,6 +37,9 @@ import { jeSumljivBot } from "./sum-klicatelja.ts";
 import type { ZahtevaTwilio } from "./twilio-racun.server.ts";
 import { t } from "./besedila.ts";
 import { istaStevilka } from "./guards.ts";
+import { preveriKlicatelja, zapisiZavrnjenKlic } from "./filter-klicev.server.ts";
+import { jeVip } from "./obvestila-odlocitev.ts";
+import { obvestilaBeri } from "./obvestila.server.ts";
 import { vE164 } from "./plast.ts";
 import { jeNedovoljenaPreusmeritev } from "./preusmeritev.ts";
 import { atributiGovora, izraziKataloga } from "./govor-model.ts";
@@ -643,6 +646,7 @@ async function obdelajVoiceZahtevo(
         const r = resolveDataDir(dir);
         // pregled agy 19. 12.: ne ob zavrnjenem Twiliu, zaprti liniji ali poti Live (tam seje nihce ne uporabi)
         if (await (await import("./zasebno-varovala.server.ts")).zavrniTwilioObPravilu(r)) return;
+        if (await preveriKlicatelja(params.From ?? "", r)) return;
         if (!(await loadLine(r)).open || (await loadPravila(r)).naPot === "live") return;
         await (await import("./tajnica-svetovalec.server.ts")).pripraviTajnicoObKlicu(r, params.CallSid!);
       })().catch(() => undefined);
@@ -737,6 +741,14 @@ async function obdelajVoiceZahtevo(
     // (vse poti razen /status, ki samo pospravi klic). Nov klic dobi Reject, klic, ki ze tece (pravilo vklopljeno med klicem), Hangup.
     if (!url.pathname.endsWith("/status") && (await (await import("./zasebno-varovala.server.ts")).zavrniTwilioObPravilu(root))) {
       return poslji(url.pathname.endsWith("/incoming") ? "<Reject/>" : "<Hangup/>");
+    }
+    // T2/T3: crna lista in tujina, samo ob prihodu klica in pred vsakim govorom (Reject = klic ni sprejet in ni zaracunan)
+    if (url.pathname.endsWith("/incoming") && !params.ParentCallSid && !params.DialCallStatus && (params.CallStatus ?? "").trim().toLowerCase() !== "completed") {
+      const razlog = await preveriKlicatelja(params.From ?? "", root);
+      if (razlog) {
+        if (callSid) await zapisiZavrnjenKlic({ callSid, from: params.From ?? "", razlog }, root);
+        return poslji("<Reject/>");
+      }
     }
     // Potrditev nujnega klica na osebnem telefonu (Number url, klicana noga, pred povezavo). Podpis je ze preverjen za vsak naslov.
     // Linin klic je v sid (poizvedba je v podpisanem naslovu). Brez pritiska 1 klicana noga odloži: Dial se konca neuspesno
@@ -1134,7 +1146,7 @@ async function obdelajVoiceZahtevo(
     // /turn z neznanim CallSid ne klice lastnika. Odlocitev je samo na vhodu ali po Dial.
     const odlocaj = naVhodu || Boolean(dialStatus);
     if (odlocaj) {
-      const odlocitev = odlocitevLinije({
+      let odlocitev = odlocitevLinije({
         nacin: pravila.prevzem,
         cakanjeSekund: pravila.cakanjeSekund,
         zvonjenjeSekund: dialStatus ? pravila.cakanjeSekund : 0,
@@ -1142,6 +1154,8 @@ async function obdelajVoiceZahtevo(
         hours: line.catalog.company.hours,
         dialStatus,
       });
+      // T1: klic s seznama VIP najprej zvoni uporabniku; ce se ne oglasi, se vrne z DialCallStatus in prevzame Lina
+      if (naVhodu && !dialStatus && odlocitev === "lina" && jeVip(params.From, (await obvestilaBeri(root)).vip)) odlocitev = "cakaj";
       if (odlocitev === "prekini") {
         koncajToploTajnico(root, callSid);
         return poslji("<Hangup/>");

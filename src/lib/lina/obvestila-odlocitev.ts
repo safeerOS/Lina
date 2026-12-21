@@ -68,11 +68,15 @@ function vUrahMiru(ure: NastavitveObvestil["ureMiru"], ura: number): boolean {
   return ure.od < ure.do ? ura >= ure.od && ura < ure.do : ura >= ure.od || ura < ure.do;
 }
 
+/** Posiljatelj ali klicatelj je na seznamu VIP: stevilka v razlicnih oblikah (+386 41 ..., 041 ...) je ista, ime brez velikih crk. */
+export function jeVip(od: string | undefined, vip: readonly string[]): boolean {
+  return !!od && vip.some((v) => v.trim() && (brezPresledkov(v) === brezPresledkov(od) || istaStevilka(v, od)));
+}
+
 /** Zakaj je dogodek pomemben (ali null). */
 function pomembnost(d: Dogodek, n: NastavitveObvestil): "nujno" | "vip" | "kljucnaBeseda" | "neposredno" | null {
   if (d.nujno || d.vrsta === "nujno") return "nujno";
-  // Stevilka v razlicnih oblikah (+386 41 ..., 041 ...) je ista (istaStevilka iz guards.ts, kot pri nujnih klicih); ime brez velikih crk.
-  if (d.od && n.vip.some((v) => v.trim() && (brezPresledkov(v) === brezPresledkov(d.od ?? "") || istaStevilka(v, d.od ?? "")))) return "vip";
+  if (jeVip(d.od, n.vip)) return "vip";
   const b = zlozi(d.besedilo ?? "");
   if (b && n.kljucneBesede.some((k) => zlozi(k).length >= 3 && b.includes(zlozi(k)))) return "kljucnaBeseda";
   if (d.neposredno) return "neposredno";

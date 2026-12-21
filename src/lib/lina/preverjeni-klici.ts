@@ -44,6 +44,7 @@ export function preberiPreverjeneKlice(): StanjePreverjenihKlicev {
  */
 export function jeKlicPreverjen(call: CallSession, stanje: StanjePreverjenihKlicev): boolean {
   if (!call || !call.callSid) return false;
+  if (call.zavrnjen) return true; // zavrnjen klic ne prizge zvonca
   if (stanje.sidi.has(call.callSid)) return true;
   if (stanje.zadnjiOgled) {
     const cas = call.startedAt || call.updatedAt || "";
