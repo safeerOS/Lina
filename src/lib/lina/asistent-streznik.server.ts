@@ -1989,7 +1989,13 @@ export class AsistentStreznik {
     if (!this.m.ustaviVse) throw new Napaka(404, "ni", "Ni take poti.");
     const { posiljatelj } = t;
     await this.preveri(posiljatelj, t, (c, e) => nizUstaviVse(posiljatelj as string, c, e));
-    // namestitev programa ni pod ustaviVsePoteke: odprte ponudbe se zavrzejo, tekoca namestitev se prekine
+    this.ustaviNamestitve();
+    const { napake } = await this.m.ustaviVse(posiljatelj as string);
+    return { status: 202, telo: { ustavljeno: napake.length === 0, napake } };
+  }
+
+  /** Namestitev programa ni pod ustaviVsePoteke: odprte ponudbe se zavrzejo (z izidom), tekoca namestitev se prekine. */
+  private ustaviNamestitve(): void {
     for (const [z, nm] of this.namestitve) {
       const n = this.naloge.get(nm.nalogaId);
       if (!n?.odprte.delete(z)) continue;
@@ -1997,8 +2003,6 @@ export class AsistentStreznik {
     }
     this.namestitve.clear();
     for (const n of this.naloge.values()) n.namestitev?.abort();
-    const { napake } = await this.m.ustaviVse(posiljatelj as string);
-    return { status: 202, telo: { ustavljeno: napake.length === 0, napake } };
   }
 
   /**
