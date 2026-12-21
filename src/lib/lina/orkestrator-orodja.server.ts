@@ -1452,7 +1452,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         const vrstic = celotnaNova.split("\n").length;
         return {
           ok: true,
-          rezultat: `Koda uspesno posodobljena: ${p.pot} (${vrsta === "zamenjaj" ? "zamenjan odsek" : "zapisano"}, ${celotnaNova.length} znakov, ${vrstic} vrstic).`,
+          rezultat: `Koda uspesno posodobljena: ${p.pot} (${vrsta === "zamenjaj" ? "zamenjan odsek" : "zapisano"}, ${celotnaNova.length} znakov, ${vrstic} vrstic${kop.id === null ? ", nova datoteka" : ""}).`,
         };
       },
     },

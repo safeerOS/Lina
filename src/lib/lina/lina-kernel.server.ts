@@ -799,10 +799,10 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
           // sled urejanja (vrata »narejeno«) samo za zapis, ki je prestal vsa vrata klic(); pred zapisom, da neuspel zapis sledi ne izgubi
           await zabeleziUrejanje(resolveDataDir(dir), String(a.pot), k.nalogaId);
           // NALOGA-92: kopija obstojece datoteke pred prepisom (Povrni prejsnjo razlicico); brez kopije ni zapisa
-          const kop = path.isAbsolute(String(a.pot)) ? await (await import("./kopije-prepisov.server.ts")).kopijaPredPrepisom(resolveDataDir(dir), String(a.pot), "kernel_zapisi") : { ok: true as const };
+          const kop = path.isAbsolute(String(a.pot)) ? await (await import("./kopije-prepisov.server.ts")).kopijaPredPrepisom(resolveDataDir(dir), String(a.pot), "kernel_zapisi") : { ok: true as const, id: undefined };
           if (!kop.ok) return { ok: false, besedilo: kop.napaka };
           const i = await kernelZapisiDatoteko(String(a.pot), String(a.vsebina), true, u().vrata, dir, { potrjeno, dovoljeneMape: await dovoljene() });
-          return { ok: i.uspeh, besedilo: i.uspeh ? `Zapisano: ${i.pot} (${i.velikost} B).` : `Zapis ni uspel: ${i.napaka ?? "napaka"}` };
+          return { ok: i.uspeh, besedilo: i.uspeh ? `Zapisano: ${i.pot} (${i.velikost} B${kop.id === null ? ", nova datoteka" : ""}).` : `Zapis ni uspel: ${i.napaka ?? "napaka"}` };
         }, String(a.vsebina));
       },
     },

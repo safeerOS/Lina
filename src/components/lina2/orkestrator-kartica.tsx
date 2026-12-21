@@ -2,7 +2,7 @@ import { intervalVidno } from "@/components/vidno-interval.ts";
 import { tonFaze } from "./faza-znacka.ts";
 import { useCallback, useEffect, useState } from "react";
 import { jezikVmesnika, t, type Beseda } from "@/lib/lina/besedila.ts";
-import { stanjeClaudeNalogFn, stanjeOrkestratorjaFn, ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
+import { razveljaviZapisFn, stanjeClaudeNalogFn, stanjeOrkestratorjaFn, ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
 import type { StanjeOrkestratorja } from "@/lib/lina/orkestrator.server.ts";
 import { cakaLastnika, stanjeIzFazeOrkestratorja, urediOpravila, type OpraviloNaMizi } from "@/lib/lina/openbot/task-groups.ts";
 import { deliRutine, odprtiDeli } from "@/lib/lina/openbot/routine-planner.ts";
@@ -563,6 +563,7 @@ export function NalogaOrk({ n, projekt, zaposlen, onUkaz, brezOdlocitve = false 
             {ukazi && (n.faza === "napaka" || n.faza === "ustavljeno") ? (
               <button type="button" disabled={zaposlen} className="lina-gumb-majhen" onClick={() => void onUkaz({ vrsta: "ponovi", id: n.id })}>{t2("orkPoskusiZnova")}</button>
             ) : null}
+            {ukazi && n.dejanja?.some((d) => d.razveljavljivo) ? <RazveljaviZapis id={n.id} zaposlen={zaposlen} /> : null}
             {projekt && !n.nepreverjeno
               ? <GumbIzbrisiSejo projekt={projekt.id} zaposlen={zaposlen} onUkaz={onUkaz} />
               : <button type="button" disabled={zaposlen} className="lina-gumb-majhen" onClick={() => void onUkaz({ vrsta: "izbrisi", id: n.id })}>{t("orkIzbrisi")}</button>}
@@ -570,6 +571,24 @@ export function NalogaOrk({ n, projekt, zaposlen, onUkaz, brezOdlocitve = false 
         )}
       </div>
     </li>
+  );
+}
+
+/** Zadnja datoteka, ki jo je naloga zapisala, nazaj v prejšnje stanje; ali je to varno, odloči strežnik (razveljavi-zapis.server.ts). */
+function RazveljaviZapis({ id, zaposlen }: { id: string; zaposlen: boolean }) {
+  const [tece, setTece] = useState(false);
+  const [izid, setIzid] = useState<{ ok: boolean; sporocilo: string } | null>(null);
+  async function razveljavi() {
+    setIzid(null);
+    setTece(true);
+    setIzid(await razveljaviZapisFn({ data: { id } }).catch(() => ({ ok: false, sporocilo: t("orkNapaka") })));
+    setTece(false);
+  }
+  return (
+    <>
+      <button type="button" disabled={zaposlen || tece} className="lina-gumb-majhen" onClick={() => void razveljavi()}>{t2("orkRazveljavi")}</button>
+      {izid ? <p role={izid.ok ? "status" : "alert"} className={`order-last w-full break-words text-sm ${izid.ok ? "" : "text-[var(--color-signal)]"}`}>{izid.sporocilo}</p> : null}
+    </>
   );
 }
 
