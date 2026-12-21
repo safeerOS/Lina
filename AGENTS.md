@@ -878,7 +878,7 @@ Merilo za vsako novo besedilo in vsak popravek glasu; kar je ze izpolnjeno, je o
 - Neodvisni pregled 12. 11. 2026 (brez gesla, sprejem klica): (1) nastavitev gesla zahteva lokalno zahtevo tudi po Host, Origin in Sec-Fetch-Site (DNS rebinding); (2) seja brez gesla velja samo za zahteve z istega racunalnika, a TCP predor na isti napravi (ssh -R, socat, tailscale serve) vticnici ne razlikuje od lokalne - kdor tak predor odpre, naj geslo nastavi (znana meja, ni obrambe v kodi); (3) nepodpisan sprejem klica na preizkusnem racunu ima proracun 30 preverb/min: napadalec z nakljucnimi CallSid ga lahko porabi in Lina na preizkusnem racunu takrat ne sprejme klica (znana meja; nadgrajen racun s podpisom je nima).
 
 ## Licenca in placilo (lastnik, 13. 11. 2026)
-- Licenca (lastnik 22. 11. in 26. 11. 2026): koda Line je AGPL-3.0 (LICENSE, uradno besedilo); locena komercialna licenca samo za Safeer Link in streznisko Lino s samo tajnico in samo naso kodo (COMMERCIAL-LICENSE.md); koda tretjih (ucenje-lh, rnnoise-wasm, openline) ohrani svojo licenco.
+- Licenca (lastnik 22. 11. in 26. 11. 2026): koda Line je AGPL-3.0 (LICENSE, uradno besedilo); locena komercialna licenca samo za Safeer Link in streznisko Lino s samo tajnico in samo naso kodo (COMMERCIAL-LICENSE.md); koda tretjih (rnnoise-wasm, openline) ohrani svojo licenco; dodatek lina-ucenje-lh je od 21. 12. 2026 locen program (AGPL-3.0), ni del Line.
 - LASTNIK 21. 12. 2026: »Lina ni komercialna«, »Lina ni placljiva«. To velja pred spodnjimi zapisi o placljivosti (13. 11. 2026), ki ostanejo kot zgodovina.
   Licenca kode je se vedno AGPL-3.0: tuja koda s prepovedjo komercialne rabe (CC BY-NC, PolyForm Noncommercial) zato NE gre v Lino.
 - (zgodovina, 13. 11. 2026) Lina bo PLACLJIVA storitev: uporabnik program kupi pri nas. Pred vsako objavo (tudi zasebnega prenosa) je treba premisliti licenco: vrsta licence kode, kako se preveri nakup (licencni kljuc/racun, brez nadzora klicev in vsebin), delovanje brez povezave, vracilo, kaj je v prenosu in kaj za placilnim zidom, skladnost z odprtokodnimi odvisnostmi in z licenco repozitorija. Odlocitev prinese lastnik; do takrat nic ne objavljamo (tudi ne zaradi preizkusa v zivo, dokler ni stestirano).
@@ -1606,8 +1606,8 @@ Izmerjeno (pomocnik, pravi model prek procesa): nalaganje 6,3 s, kratek posnetek
 - Ocena cilja naloge agenta (cilj-naloge.ts, cilj-naloge.server.ts; zamisel DeerFlow MIT in LearnHarness AGPL, koda NI prevzeta):
   ob uspelem izidu Claude Code model za pogovor oceni izid; na telefon gre stalno besedilo ocene pred izidom (rok 8 s, ob napaki izid
   brez ocene). Nadaljevanje Lina NE sprozi: nova naloga potrebuje podpis naprave. Izid agenta gre k ponudniku modela za pogovor.
-- LearnHarness (github.com/amosblomqvist/learnharness) je AGPL-3.0. Odlocitev lastnika 25. 11. 2026: jedro metode je vgrajeno kot LOCEN AGPL modul
-  src/lib/lina/ucenje-lh/ (glej razdelek »Ucenje postopkov (ucenje-lh)«); drugje kode LearnHarness ne kopiramo in ga ne dodamo kot odvisnost.
+- LearnHarness (github.com/amosblomqvist/learnharness) je AGPL-3.0. Odlocitev lastnika 21. 12. 2026: prirejeno jedro metode je SAMOSTOJEN program
+  lina-ucenje-lh, ki ga Lina poklice (glej razdelek »Ucenje postopkov (ucenje-lh)«); v Lino kode LearnHarness ne kopiramo in je ne dodamo kot odvisnost.
 
 ## Lina gradi APK in deb na GitHubu (lastnik 24. 11. 2026)
 Lastnik: »Naj lina zna tudi graditi apk na githube«. Privzeto VKLOPLJENO (njegova ideja), s stikalom za izklop v Nastavitvah.
@@ -1894,7 +1894,7 @@ ideje: privzeto VKLOPLJENE s stikalom. Vsaka tocka ostane tu, dokler ni v izdaji
   (lokalni OCR/QR), vpetje v kontrolo tiska (02e) in vmesnik.
 - Zvok: prepoznava glasu v hrupnem okolju tiskarne za asistentko IN tajnico (locevanje glasu od strojev, ucenje lastnikovega glasu in izrazov). -> v delu (zvok-hrup-1510).
 - Prilagodljivi kontekst: hitro ucenje in prepoznava terminologije razlicnih strok glede na uporabnika. -> v delu (testni racunalnik, safeer-pomoc/prilagodljivi-kontekst).
-- LearnHarness (AGPL-3.0): NAREJENO 25. 11. 2026 kot locen AGPL modul ucenje-lh (ucenje postopkov iz lastnikovih navodil, meja znanja, preverba po koraku, ponavljanje). Graf znanja ni prevzet.
+- LearnHarness (AGPL-3.0): NAREJENO 25. 11. 2026, od 21. 12. 2026 samostojen program lina-ucenje-lh (ucenje postopkov iz lastnikovih navodil, meja znanja, preverba po koraku, ponavljanje). Graf znanja ni prevzet.
 - Lina kot vodja agentov: NAREJENO v 0.2.10/0.2.11 (naloge agentom, ocena konca, opomnik, pregled in zdruzitev kopij).
 - Sinhronizacija casa: cas v kontekstu (23. 11.) in vmesnik Europe/Ljubljana (popravki-1435-vmesnik). -> preveri ob 0.2.11.
 - Lokalni nacrt (Lina 23. 11., lastnik izpustil imenik): sistemski nadzor telefona (alarmi, svetlost, ne moti, baterija), indeksiranje dokumentov na telefonu (lokalno), lokalni vid (OCR na telefonu). -> ODPRTO.
@@ -1910,7 +1910,7 @@ ki ga je dala. Vsa nova koda z potrditvami uporablja skupni modul dovoljenj. -> 
 Lastnik: »Funkcija Prilagodljivi kontekst: sposobnost hitrega ucenja in prepoznavanja terminologije iz razlicnih strokovnih podrocij glede
 na potrebe uporabnika«; »Integracija LearnHarness ... za personalizirano ucenje in adaptivno sirjenje znanja v razlicne poklice«.
 Privzeto VKLOPLJENO (ideja lastnika), stikalo v Nastavitvah. Velja za oba nacina (podjetje, osebno) in asistentko.
-- LearnHarness je AGPL-3.0: v slovar strok koda NI prevzeta (prevzeta je samo v locenem modulu ucenje-lh). Vzete samo zamisli: najprej izmeri, kaj uporabnik ze zna, in razlagaj samo
+- LearnHarness je AGPL-3.0: v slovar strok koda NI prevzeta (prevzeta je samo v locenem programu lina-ucenje-lh). Vzete samo zamisli: najprej izmeri, kaj uporabnik ze zna, in razlagaj samo
   novo; znanje iz virov ostane povezano z virom in se izbrise z njim.
 - Koda: src/lib/lina/stroke.ts (cisto: vgrajeni slovarji tisk, racunovodstvo, avtoservis, gradbenistvo - izraz, razlaga, sopomenke,
   napake prepoznave; predlog stroke; raba; predlogi iz dokumentov/pogovora; odseki z mejo 700/450 znakov; namigi), stroke.server.ts
@@ -1926,20 +1926,51 @@ Privzeto VKLOPLJENO (ideja lastnika), stikalo v Nastavitvah. Velja za oba nacina
 - Preizkusi: stroke.test.ts, stroke.server.test.ts. NEPREVERJENO: ucinek namigov na pravo prepoznavo sl-SI (Twilio, Gemini, Live) in
   kakovost predlogov iz pravih dokumentov; meji 700/450 znakov sta ocena (izmeri porabo zetonov pred spremembo).
 
-## Ucenje postopkov (ucenje-lh) - locen AGPL modul (lastnik 25. 11. 2026)
-Lastnik: »pa imejmo mi tudi za ta del kode licenco AGPL«. Lina se iz lastnikovih navodil hitreje uci postopkov (npr. kontrola tiska na majice).
-- Koda: src/lib/lina/ucenje-lh/ (LICENSE AGPL-3.0, README z izvorom: LearnHarness 069a6a1, Amos Blomqvist; »spremenil Safeer« v vsaki datoteki),
-  NOTICE v korenu. Prevzeta so samo besedila metode (pozivi.ts); enota.ts, shramba.server.ts, vstop.server.ts so nova koda okoli njih.
-- EDINI vhod: src/lib/lina/ucenje-lh-vrata.server.ts (lastna koda, ni AGPL). Gradnja z LINA_BREZ_UCENJA_LH=1 preslika vhod v
-  ucenje-lh-prazno.server.ts (scripts/ucenje-lh-zastavica.mjs, vite.config.ts); Lina brez modula deluje. Nova koda NE uvaza ucenje-lh/ drugje.
-- Potek (odloca koda iz lastnikovega besedila, nikoli oznaka modela; samo pogovor z asistentko, ne priponke, ne klici):
+## Ucenje postopkov (ucenje-lh) - samostojen dodatek lina-ucenje-lh (lastnik 25. 11. in 21. 12. 2026)
+Lastnik 25. 11.: »pa imejmo mi tudi za ta del kode licenco AGPL«; 21. 12.: »LearnHarness je lahko samostojni programski dodatek ki tece v
+ozadju kadar ga lina poklice«. Lina se iz lastnikovih navodil hitreje uci postopkov (npr. kontrola tiska na majice).
+- Koda dodatka NI v Lini: lasten repozitorij in paket lina-ucenje-lh (AGPL-3.0, izvor LearnHarness 069a6a1, Amos Blomqvist; protokol v
+  README dodatka). V Lino se ne vrne in ne uvozi (preizkus ucenje-lh.test.ts).
+- EDINI vhod: src/lib/lina/ucenje-lh-vrata.server.ts; proces pozene ucenje-lh-dodatek.server.ts (lastna koda): en klic = en proces z
+  Lininim izvajalnikom (Electron kot Node), brez lupine in okolja, vrstice JSON prek stdin/stdout, meje casa, izhoda in klicev modela,
+  preverjena oblika. Pozene se SAMO iz /usr/lib/lina-ucenje-lh (vsa pot root, brez pisanja drugih, brez povezav); druga mapa je samo vbrizg
+  v preizkusih. Dodatka ni ali se zlomi: Lina deluje (naVoljo: false, orkestrator uporabi samoucenje), kartica pove vzrok (ni namescen,
+  nevarna mapa, Windows ni podprt, se ne odzove).
+- Navadno sporocilo dodatka NE pozene, ce je ucenje izklopljeno ali ni kaj storiti: Lina iz ucenje-lh.json prebere samo `vklopljen`, ali
+  so enote, in cas odprte ure (`seja.zadnjic`), nikoli vsebine enot (zapomnjeno po casu, velikosti in inode; oblika v README dodatka). Brez enot gre dodatku samo seznam (2 vrstici, ki se ne
+  zacneta s crko). Najvec en zagon na sporocilo (`pogovor`); po okvari ali roku 3 min premora za pogovor in orkestrator, Nastavitve ne.
+  Brez pravega modela za dodatek odgovarja vodja svetovalec (rok 40 s, nato preverbe brez modela). »Izbrisi vse« izbrise tudi rezervne
+  kopije ucenje-lh.json; `ostankov` nad 0 = izbris ni popoln in kartica tega ne pokaze kot uspeh
+  (enako, ce starejsi dodatek polja nima). Izbris ne spremeni stikala; `neberljivo` = stikala ni bilo mogoce prebrati, zato izklopljeno.
+- »Ustavi« (signal do poklici) ustavi samo proces tega klica in pocisti njegovo zacasno datoteko; ni okvara, zato ni premora. Ce je bil zapis
+  ze opravljen, Lina to pove. Velja za obe poti pogovora; orkestrator dodatka z modelom ne klice in signala ne poda.
+- Odprta ura med premorom: lastnik izve enkrat na premor (ucenjeLHUraStoji). Enote brez dodatka: enkrat na pogovor opomba pod odgovorom ob
+  vprasanju »kako« ali o postopku (ucenjeLHEnoteBrezDodatka). »Zasebno samo lokalno« (brez privolitve): ucna snov je najstrozja zasebna vsebina - ucna pot dobi samo lokalni model (sicer
+  preverbe brez modela, enkrat povedano), odgovor ucne poti je podatek (izVirov), odsek enot gre samo lokalno omejenemu modelu, orkestrator
+  enot ne dobi (ucenjeLHZaNalogo vrne []); ura tece naprej tudi tam, kjer bi Lina zasebno sporocilo sicer zavrnila.
+  Trajni spomin (zapisiIzmenjavo) v tem nacinu dobi samo nevtralen zapis: ucna ura (tudi lastnikovi koraki), odgovor iz podatkov (izVirov),
+  odgovor lokalnega modela iz zasebnih podatkov, zasebna priponka; izrazi in [[uci:]] iz zasebne priponke se ne ucijo (oznaka se odstrani).
+  Tudi lastnikov del zasebnega obrata gre v spomin nevtralno, stroke se iz njega ne ucijo (predlogi izrazov gredo v odsek strok oblacnih
+  pozivov), graf znanja ga ne zapise. Enako velja za nacin »vprasaj«, tudi s privolitvijo (poznejsi priklic ne vprasa znova); samo
+  »samodejno« ohrani prejsnje vedenje (odgovor z izVirov gre v spomin cel). Napaka branja nastavitev = »nikoli« (nacinZasebnega).
+- Sinhronizacija s telefonom: polje `podatek` (PogovorSinhron, obe strani; star telefon/racunalnik ga ne pozna, privzeto false) nese
+  izVirov/izPriponke/lastnikov zapis zasebne ure k telefonu in nazaj; telefon ga hrani (PogovorShramba) in v spomin da `zaSpomin()`, odgovor
+  telefona na priponko ali nezaupano vsebino oznaci sam. Racunalnik: s telefona s `podatek` -> izVirov. Samo ob nacinu »nikoli« ali »vprasaj«:
+  oznaka gre k telefonu, s telefona v spomin brez vsebine sporocila z oznako in vsa Linina sporocila (star telefon brez zmoznosti
+  `podatek-v1` v zahtevi: tudi lastnikova; njegova Linina sporocila racunalnik sprejme z oznako podatek, ki je telefon nazaj ne dobi kot
+  nadomestek, in enkrat na pogovor doda POJASNILO_STAREGA_TELEFONA). Nadomestek s telefona se preskoci samo ob podatkovnem zapisu z istim
+  vloga+cas. Oznaka `nadomestek` je skupna vsem telefonom (izmenjava nima stalnega id naprave). Oznaka izVirov na racunalniku ostane tudi brez pravila (podatek tretjih, kot priponka). Star telefon ob pravilu namesto podatka dobi NADOMESTEK_PODATKA (enako besedilo v SinhronLine.kt); izvirnik ostane, nadomestek s
+  telefona se ne sprejme, posodobljen telefon dobi pravi zapis enkrat (oznaka `nadomestek` v stanju) in z njim nadomestek zamenja.
+  Vzorcev namere iz dodatka ne prepisuj v Lino. Ko enot ni na voljo, model dobi stavek, naj tega ne taji (ucenjeLHOpozorilo).
+- Potek (odloca koda dodatka iz lastnikovega besedila, nikoli oznaka modela; samo pogovor z asistentko, ne priponke, ne klici):
   »Nauci se postopka ...« + vsaj 2 koraka -> ucna enota (koraki so lastnikove besede; model doda razlago, preverbo, bistvo) v ucenje-lh.json (0600);
   relevantne enote gredo v naslednje pogovore kot podatek; »preveri me iz ...« -> merjenje meje (dvojisko) -> pouk od meje, en korak ena
   preverba, zgresek = isti korak znova; ponavljanje po skatlah 1/3/7/14/30 dni (najsibkejsi najprej); »konec« prekine; ura po 2 h potece.
-- Modul nima omrezja: model klice samo vrata prek callProvider z Lininim ponudnikom (vsebinaKlica: false). Brez spletnega iskanja,
-  narekovanja, posodobitev LearnHarness (B9). Stikalo v Nastavitvah (UcenjeLHStikalo), privzeto vklopljeno, seznam enot s koraki, izbris.
-- Preizkusi: ucenje-lh.test.ts (logika, licenca, brez omrezja, edini vhod, zastavica), naloga-ucenje-lh.test.ts (merilo z nadomestnim modelom).
-  NEPREVERJENO: prava gradnja vite/nitro z LINA_BREZ_UCENJA_LH=1 (paket ni bil zgrajen), kakovost preverb s pravim modelom.
+- Dodatek nima omrezja in kljuca: model klice samo Lina prek callProvider z Lininim ponudnikom (vsebinaKlica: false). Stikalo v Nastavitvah
+  (UcenjeLHStikalo), privzeto vklopljeno, seznam enot s koraki, izbris. Obstojeci ucenje-lh.json ostane in po namestitvi dodatka spet deluje.
+- Preizkusi: ucenje-lh.test.ts (meja kode), ucenje-lh-dodatek.test.ts (proces z laznim dodatkom), naloga-ucenje-lh, naloga-8, naloga-19
+  (s pravim dodatkom iz sosednje mape ../lina-ucenje-lh ali LINA_PREIZKUS_DODATEK_LH; brez njega se preskocijo).
+  NEPREVERJENO: namescen paket v zivi Lini, kakovost preverb s pravim modelom. Windows: dodatek ni podprt (naVoljo: false).
 
 ## Novice v pogovoru (lastnik 26. 11. 2026, naloga 32: »Zakaj ne zna novice dneva«)
 - Lina NIKOLI ne odgovori »nimam dostopa do novic«: »novice dneva«, »kaj je novega«, »novice o X« prebere KODA (novice-pogovor.ts,

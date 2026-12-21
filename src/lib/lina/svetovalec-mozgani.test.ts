@@ -69,6 +69,10 @@ test("ura učenja med svetovalci-možgani: sporočilo obdela modul učenja, ne s
     const r2 = await asistentPogovor("Koliko je dve plus dve?", token, dir);
     assert.equal(klici.length, 1);
     assert.ok(!r2.zgodovina.at(-1)!.besedilo.includes("n8n ID"), r2.zgodovina.at(-1)!.besedilo);
+    // brez dodatka svetovalec ne sme trditi, da je shranil enoto ali da preverja znanje iz nje
+    nastaviNalagalnikZaPreizkus(async () => ({ ucenjeLH: null }));
+    await asistentPogovor("Preveri me iz kontrole tiska.", token, dir);
+    assert.match(klici.at(-1)!.args.join("\n"), /Učne enote postopkov zdaj niso na voljo/);
   } finally {
     nastaviNalagalnikZaPreizkus(null);
     sv.nastaviZagonZaPreizkus(undefined);

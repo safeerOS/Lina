@@ -31,4 +31,5 @@ rezultat preverbe tipov in preizkusov zapiše v povzetek teka (`racunalnik.yml`)
 ## Licenca
 
 GNU AGPL-3.0 (datoteka `LICENSE`). Ločena komercialna licenca velja samo za Safeer Link in strežniško Lino s samo
-tajnico (`COMMERCIAL-LICENSE.md`); koda tretjih ohrani svojo licenco (`NOTICE`).
+tajnico (`COMMERCIAL-LICENSE.md`); koda tretjih ohrani svojo licenco (`NOTICE`). Učenje postopkov je ločen program
+`lina-ucenje-lh` (AGPL-3.0, prirejeno po LearnHarness), ki ga ta repozitorij ne vsebuje; Lina deluje tudi brez njega.

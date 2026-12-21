@@ -2434,7 +2434,7 @@ export const izbrisiPraviloPopravkaFn = createServerFn({ method: "POST" })
     return izbrisiPraviloPopravka(data.id, root);
   });
 
-// --- 25. 11. 2026: ucenje postopkov (modul ucenje-lh, AGPL, prek vrat; brez modula v gradnji naVoljo: false).
+// --- 25. 11. 2026: ucenje postopkov (samostojen dodatek lina-ucenje-lh, prek vrat; brez dodatka naVoljo: false).
 export const stanjeUcenjaLHFn = createServerFn({ method: "GET" }).handler(async () => {
   noStore();
   clearLegacyCookie();

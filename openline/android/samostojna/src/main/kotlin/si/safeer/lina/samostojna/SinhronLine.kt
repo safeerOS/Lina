@@ -12,8 +12,12 @@ import kotlinx.serialization.json.longOrNull
  * Sinhronizacija telefona z racunalnikom (lastnik 20. 11. 2026): zapisi klicev, pogovor in navodila lastnika. Racunalnik steje
  * REVIZIJE; telefon si zapomni zadnjo in ob naslednji izmenjavi prosi samo za novejse. Oblika vsebine = sinhron-telefon.server.ts.
  */
+/** podatek: zasebna vsebina (priponka, vir, ucna ura): ostane oznacena v obe smeri, v spomin gre brez vsebine. Star racunalnik polja ne pozna. */
 @Serializable
-data class PogovorSinhron(val vloga: String, val besedilo: String, val cas: String)
+data class PogovorSinhron(val vloga: String, val besedilo: String, val cas: String, val podatek: Boolean = false) {
+    /** Besedilo za spomin pogovorov. */
+    fun zaSpomin(): String = if (podatek) "Zasebna vsebina (ni v spominu)." else besedilo
+}
 
 @Serializable
 data class NavodilaSinhron(val besedilo: String, val cas: Long)
@@ -27,6 +31,8 @@ data class ZahtevaSinhron(
     val epoha: String? = null,
     /** Id klicev, ki jih je uporabnik izbrisal na telefonu (N3): racunalnik jih izbrise s prepisom vred in jih ne vrne vec. */
     val izbrisani: List<String> = emptyList(),
+    /** Zmoznosti telefona: ZMOZNOST_PODATEK = racunalnik sme poslati oznako podatek namesto nadomestka (starejsi racunalnik polje prezre). */
+    val zmoznosti: List<String> = listOf(ZMOZNOST_PODATEK),
 )
 
 @Serializable
@@ -52,6 +58,10 @@ data class OdgovorSinhron(
 const val ZMOZNOST_PREPIS = "prepis-v1"
 /** Racunalnik zna izbrisati klic po seznamu izbrisani (N3); brez tega izbris ostane v vrsti telefona. */
 const val ZMOZNOST_IZBRIS = "izbris-v1"
+/** Telefon pozna oznako podatek (zahteva); brez nje racunalnik ob pravilu »zasebno samo lokalno« poslje NADOMESTEK_PODATKA. */
+const val ZMOZNOST_PODATEK = "podatek-v1"
+/** Enako besedilo je v sinhron-telefon.server.ts; pravi zapis z oznako podatek ga v PogovorShramba zamenja. */
+const val NADOMESTEK_PODATKA = "Zasebna vsebina ostane na računalniku. Za prikaz posodobite Lino na telefonu. / Private content stays on the computer. Update Lina on the phone to see it."
 
 object SinhronLine {
     const val NAJVEC_VNOSOV = 300

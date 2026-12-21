@@ -1,7 +1,7 @@
 /**
  * Adaptivno ucenje orkestratorja (zamisel LearnHarness: »kaj ze znas«, »preveri po koraku«; koda NI prevzeta - LearnHarness je AGPL).
  * Vmesnik UcenjeVmesnik je pogodba, skozi katero se priklopi modul ucenje-lh (naloga 16, AGPL, locen) PREK ucenje-lh-vrata.server.ts
- * (naloga 8): izkusnje in ucne enote lastnika so v ucenje-lh.json. Brez modula (zastavica LINA_BREZ_UCENJA_LH) je izvedba Linino samoucenje (samoucenje-baza.server.ts): izkusnje so vrstice teme »izkusnje-<tip>«, vidne in izbrisljive
+ * (naloga 8): izkusnje in ucne enote lastnika so v ucenje-lh.json. Brez dodatka lina-ucenje-lh je izvedba Linino samoucenje (samoucenje-baza.server.ts): izkusnje so vrstice teme »izkusnje-<tip>«, vidne in izbrisljive
  * kot vsa naucena znanja, in veljajo samo ob vklopljenem samoucenju. Zapis gradi KODA iz strukturiranih polj (orodja, izid, dokaz),
  * nikoli iz prostega besedila modela ali orodja, da izkusnja ne postane trajni kanal vbrizga v naslednjo nalogo.
  */

@@ -28,7 +28,7 @@ import { izluciUci, naucSeVOzadju, odsekSamoucenja, prikliciZnanje } from "./sam
 import { odsekPravilIzPopravkov, zabeleziPopravek } from "./ucenje-popravkov.server.ts";
 import { jePopravekLastnika } from "./ucenje-popravkov.ts";
 import { naucIzDokumenta, odsekStrokPogovor, zabeleziPogovorLastnika } from "./stroke.server.ts";
-import { ucenjeLHOdsek, ucenjeLHSporocilo } from "./ucenje-lh-vrata.server.ts";
+import { ucenjeLHEnoteBrezDodatka, ucenjeLHOdsek, ucenjeLHOpozorilo, ucenjeLHPogovor, ucenjeLHUraStoji } from "./ucenje-lh-vrata.server.ts";
 import { obdelajOznakeZnanja, odsekGrafaZnanja, trenutniRodGrafa } from "./graf-znanja.server.ts";
 import { izvediSodelovanjeModelov, jeZahtevaZaSodelovanje } from "./sodelovanje-modelov.ts";
 import { optimizirajVnos } from "./optimizacija-vnosa.ts";
@@ -245,7 +245,9 @@ export async function posodobiPovzetek(root: string, zgodovina: SporociloAsisten
     // Okno pri NAJDALJSEM novem sporocilu (N10): obrati, ki ob dolgem sporocilu izpadejo, morajo biti ze v povzetku.
     const vKontekstu = zgodovinaVMeji(zgodovina, "x".repeat(MEJA_BESEDILA), MEJA_VHODA, MEJA_POVZETKA + 80).length;
     // Odgovori na priponke (vsebina datoteke) ne gredo v trajni povzetek (S2).
-    const vsiIzpadli = zgodovina.slice(0, zgodovina.length - vKontekstu).filter((s) => !jePodatek(s));
+    // »vprasaj« (privolitev velja za pogovor, povzetek pa trajno): tudi lastnikovo sporocilo zasebnega obrata (odgovor nanj je podatek) ne gre v oblak
+    const zasebniObrati = brain.provider !== "custom" && (await nacinZasebnega(root)) !== "samodejno";
+    const vsiIzpadli = zgodovina.slice(0, zgodovina.length - vKontekstu).filter((s, i) => !jePodatek(s) && !(zasebniObrati && s.vloga === "lastnik" && (/(?:^|\n)📎 /.test(s.besedilo) || (zgodovina[i + 1]?.vloga === "lina" && jePodatek(zgodovina[i + 1]!)))));
     if (!vsiIzpadli.length) return;
     const star = await readJsonFile<Povzetek>(root, DATOTEKA_POVZETKA).catch(() => null);
     // Sidro je (cas, stevilo sporocil s tem casom): novo sporocilo z istim casom kot star.do sicer preskoci povzemanje (N7).
@@ -1015,6 +1017,10 @@ async function brezZasebnegaVOblak(root: string, kaj: string, besedilo: string, 
   };
 }
 
+const UCENJE_ZASEBNO = {
+  sl: "Zaradi pravila »zasebno samo lokalno« učne snovi ne pošiljam v oblak; lokalnega modela ni, zato učna ura preverja brez modela.",
+  en: "Because of the “private only local” rule I do not send learning material to the cloud; there is no local model, so the lesson checks answers without a model.",
+};
 const SPOROCILO_ZASEBNO_BREZ_LOKALNEGA = "V pogovoru so zasebni podatki, lokalnega modela pa ni. Podatkov ne pošiljam v oblak. Dodaj »Lasten strežnik« ali izklopi pravilo »zasebno samo lokalno« v Nastavitvah.";
 
 /** B6: sporočila istega korena se obdelajo po vrsti (telefon + računalnik hkrati ne zaženeta dveh nalog in ne potrdita istega predloga dvakrat). */
@@ -1023,7 +1029,14 @@ const vrstaPogovora = new Map<string, Promise<unknown>>();
  * F2: lastnik ustavi odgovor. Klic modela dobi signal in se PREKINE (ne le cakanje v brskalniku): placan klic ne tece naprej, ne
  * sprozi nadomestnih modelov, v pogovor pride kratko obvestilo (delnega besedila ni: klic modela ni pretocen).
  */
-class PrekinjenoLastnik extends Error {}
+class PrekinjenoLastnik extends Error {
+  /** Pred »Ustavi« so bili ucni podatki tega sporocila ze zapisani: lastnik mora izvedeti resnico. */
+  zapisano: boolean;
+  constructor(zapisano = false) {
+    super();
+    this.zapisano = zapisano;
+  }
+}
 export const DATOTEKA_MERITEV_PRETOKA = "pretok-meritve.jsonl";
 export const DATOTEKA_ODLOCITEV = "odlocitve-namere.jsonl";
 /** Clen 2: dnevnik odlocitev razvrstitve (brez vsebine sporocila: samo namera, pravilo, dolzina). */
@@ -1087,7 +1100,8 @@ async function zPrekinitvijo(args: Parameters<typeof asistentPogovorNotranji>): 
     if (!(e instanceof PrekinjenoLastnik)) throw e;
     delnoBesedilo = osnutki.get(root) ?? ""; // ze filtriran osnutek (brez skrivnosti in oznak, brez zadrzanega repa)
     const en = (await razresiJezikUporabnika(root).catch(() => "sl")) === "en";
-    const opomba = en ? BESEDILO_USTAVLJENO.en : BESEDILO_USTAVLJENO.sl;
+    const ustavljeno = en ? BESEDILO_USTAVLJENO.en : BESEDILO_USTAVLJENO.sl;
+    const opomba = !e.zapisano ? ustavljeno : `${ustavljeno} ${en ? "Learning data from this message had already been saved; check it in Settings." : "Učni podatki tega sporočila so bili takrat že shranjeni; preverite jih v Nastavitvah."}`;
     // kar je prislo, ostane (varno filtrirano), z opombo, da odgovor ni dokoncan; »Ponovno generiraj« je pod njim
     const sporocilo = delnoBesedilo ? `${delnoBesedilo} …\n\n${opomba}` : opomba;
     const zgodovina = await dodajVPogovor(root, [{ vloga: "lina", besedilo: sporocilo, cas: new Date().toISOString() }]);
@@ -1180,12 +1194,17 @@ async function asistentPogovorNotranji(
   const okno = oknoVnosa(celo.length);
   if (!novo) return { ok: false, sporocilo: "Napišite sporočilo.", zgodovina };
   /** `oznaka.cakaPotrditev`: odgovor je vprasanje, na katero streznik sprejme goli »da« (oznaka pri izvoru, ne ugibanje iz besedila). */
-  async function zakljuci(odgovorKode: string, zapisLastnika = celo, oznaka: { cakaPotrditev?: true; izVirov?: true } = {}) {
+  /** zasebnaUra: izmenjava ucne ure v zasebnem nacinu - v trajni spomin gre samo nevtralen zapis (tudi lastnikovi koraki so ucna snov). */
+  async function zakljuci(odgovorKode: string, zapisLastnika = celo, oznaka: { cakaPotrditev?: true; izVirov?: true } = {}, zasebnaUra = false) {
     const nova = await dodajVPogovor(root, [
-      { ...oznakaOS, vloga: "lastnik" as const, besedilo: zapisLastnika, cas: new Date().toISOString() },
+      // lastnikovi koraki v zasebni uri so ucna snov: oznaka gre s sinhronizacijo na telefon (tam ne v spomin)
+      { ...oznakaOS, vloga: "lastnik" as const, besedilo: zapisLastnika, cas: new Date().toISOString(), ...(zasebnaUra ? { izVirov: true as const } : {}) },
       { vloga: "lina" as const, besedilo: odgovorKode, cas: new Date().toISOString(), ...oznaka },
     ]);
-    await zapisiIzmenjavo(root, zapisLastnika === celo ? novo : zapisLastnika, odgovorKode);
+    // podatek (izVirov) ob nacinu »nikoli« ali »vprasaj« ne gre v spomin kot Linina beseda: priklic bi ga kasneje brez vprasanja prinesel
+    // v oblacni poziv; »samodejno« kot prej. Napaka branja nastavitev = »nikoli« (nacinZasebnega).
+    const izVirovZasebno = oznaka.izVirov === true && (await nacinZasebnega(root)) !== "samodejno";
+    await zapisiIzmenjavo(root, zasebnaUra ? "Sporočilo v učni uri (zasebno)." : zapisLastnika === celo ? novo : zapisLastnika, zasebnaUra ? "Učna ura (zasebno, vsebina ni v spominu)." : izVirovZasebno ? "Odgovor iz podatkov (vsebina ni v spominu)." : odgovorKode);
     return { ok: true as const, sporocilo: "", zgodovina: nova };
   }
   const zdaj = new Date();
@@ -1423,9 +1442,29 @@ async function asistentPogovorNotranji(
   }
   // stranski klici (ucenje-lh, koledar, povzetek, omniroute in slovenska rezerva) ostanejo na stari poti; usmerjen je samo glavni odgovor
   // S7: ob vklopljeni nastavitvi zasebni podatki gredo samo lokalnemu modelu; brez njega posteno povemo (nikoli tiho v oblak)
+  // »zasebno samo lokalno«: ucna snov (postopki, odgovori v vaji) velja kot najstrozja zasebna vsebina - samo lokalni model, sicer brez modela
+  const ucenjeVOblak = await zasebnoVOblakDovoljeno(root, NALOGA_POGOVORA);
+  const obdelajUcenje = async (b: Parameters<typeof ucenjeLHPogovor>[2], odrezano: boolean, koledar: boolean, zOdsekom: boolean) => {
+    const signal = prekinitevALS.getStore()?.signal;
+    let brezModela = false;
+    const lokalni = ucenjeVOblak ? null : (await nacrtMozganov(root, { besedilo: novo }, { zasebno: true, naloga: NALOGA_POGOVORA }).catch(() => null))?.red[0];
+    const mozgani = ucenjeVOblak ? b : lokalni ?? (async () => ((brezModela = true), null));
+    const r = await ucenjeLHPogovor(root, novo, mozgani, zdaj, odrezano, koledar, zOdsekom, signal);
+    if (r.odgovor !== null) {
+      const en = (await razresiJezikUporabnika(root)) === "en";
+      const opomba = brezModela && !zgodovina.some((z) => z.besedilo.includes(UCENJE_ZASEBNO[en ? "en" : "sl"])) ? `\n\n(${UCENJE_ZASEBNO[en ? "en" : "sl"]})` : "";
+      return { ...r, odgovor: r.odgovor + opomba };
+    }
+    if (signal?.aborted) throw new PrekinjenoLastnik(r.zapisano);
+    return koledar ? r : { ...r, odgovor: await ucenjeLHUraStoji(root, (await razresiJezikUporabnika(root)) === "en") };
+  };
   if (nacrt?.zasebno && nacrt.red.length === 0) {
+    // ucna ura (njeni odgovori so v zasebnem nacinu podatek) tece naprej brez modela, namesto da bi jo zavrnitev ustavila
+    const u = vsiliKandidat === undefined ? await obdelajUcenje(async () => null, besedilo.trim().length > MEJA_BESEDILA, jeKoledarskaNamera(novo), true) : null;
+    if (u?.odgovor) return zakljuci(u.odgovor, celo, { izVirov: true }, true);
     return brezZasebnegaVOblak(root, dokumenti.length > 0 ? `dokumenti podjetja, ${dokumenti.length} odsekov` : "podatki v pogovoru: priponke, e-pošta ali koda", novo, zgodovina);
   }
+  // dodatek ucenje-lh za obe poti (svetovalci kot možgani in obicajni model): »Ustavi« ga ustavi pred zapisom in konca obrat
   // Svetovalci kot možgani pogovora (lastnik 17. 12. 2026), samo besedilo: dejanja (koledar, pošta, GitHub) ostanejo pri običajnih
   // možganih. Podatki tretjih (priponke, novice, pošta) svetovalcem ne gredo; odgovor ne sproži oznak [[...]] (brezOznak, brez obdelave).
   // Daljše sporočilo (nad MEJA_BESEDILA) in zadetki dokumentov podjetja ostanejo pri običajnih možganih (svetovalcem ne gredo, poziv ima mejo).
@@ -1437,17 +1476,20 @@ async function asistentPogovorNotranji(
     if (await sv.soSvetovalciMozgani(root)) {
       // ura učenja (pregled 17. 12.): stanje vodi koda modula, ne svetovalci; brez običajnih možganov modul dobi klic, ki vrne null
       const navaden = (await pogovorBrain(root).catch(() => null)) ?? { provider: "brez", model: "", key: "" };
-      const ucenjeSv = await ucenjeLHSporocilo(root, novo, navaden as Parameters<typeof ucenjeLHSporocilo>[2], zdaj, false, false);
-      if (ucenjeSv !== null) return zakljuci(ucenjeSv);
+      const ucenjeSv = (await obdelajUcenje(navaden as Parameters<typeof ucenjeLHPogovor>[2], false, false, false)).odgovor;
+      if (ucenjeSv !== null) return zakljuci(ucenjeSv, celo, ucenjeVOblak ? {} : { izVirov: true }, !ucenjeVOblak);
       // lastnikov »Ustavi« (prekinitevALS) takoj konca obrat; sicer velja skupni rok odgovora svetovalcev
       const signal = prekinitevALS.getStore()?.signal;
-      const iz = await sv.odgovorSvetovalcev(root, zgodovina.filter((s) => !jePodatek(s)), novo, (await razresiJezikUporabnika(root)) === "en", signal ? { signal } : {});
+      const iz = await sv.odgovorSvetovalcev(root, zgodovina.filter((s) => !jePodatek(s)), novo, (await razresiJezikUporabnika(root)) === "en", { ...(signal ? { signal } : {}), opomba: await ucenjeLHOpozorilo(root, novo) });
       if (signal?.aborted) throw new PrekinjenoLastnik();
       // »(n8n ID: …)« v odgovoru bi lastnikov naslednji »da« vezal na star predlog (obdelajNeposredniN8n bere zadnje Linino sporočilo)
-      return iz.ok ? zakljuci(brezOznak(iz.besedilo).replace(/\(n8n ID:[^)]*\)/gi, "")) : { ok: false, sporocilo: iz.sporocilo, zgodovina };
+      const brezEnot = await ucenjeLHEnoteBrezDodatka(root, novo, zgodovina, (await razresiJezikUporabnika(root)) === "en");
+      return iz.ok ? zakljuci(brezOznak(iz.besedilo).replace(/\(n8n ID:[^)]*\)/gi, "") + (brezEnot ? `\n\n(${brezEnot})` : "")) : { ok: false, sporocilo: iz.sporocilo, zgodovina };
     }
   }
   const zasebnoLokalno = nacrt?.zasebno === true && nacrt.red.length > 0;
+  // trajni zapisi (spomin, stroke) zasebnega obrata: tudi pri »vprasaj« s privolitvijo, ker poznejsi priklic ne vprasa znova
+  const zasebnoTrajno = zasebnoLokalno || (zasebniPodatek && (await nacinZasebnega(root)) !== "samodejno");
   const izbranZaPogovor = (zasebnoLokalno ? nacrt?.red[0] : await pogovorBrain(root)) ?? nacrt?.red[0] ?? null;
   // slepi pregled 56 (3): z dokumenti v oknu tudi rezervni brezplacni model OpenRouter odpade (podatek gre samo placljivemu modelu)
   // krog 2 (2): velja za vsak podatek tretjih v oknu (dokumenti ali podatek v zgodovini), ne samo za zadetke tega sporocila
@@ -1521,13 +1563,22 @@ async function asistentPogovorNotranji(
       return zakljuci(`${glave.join("\n")}\nKodo sem prebrala, odgovora pa nisem mogla pripraviti. Poskusite znova čez trenutek.`);
     }
   }
-  // Ucenje postopkov (modul ucenje-lh, AGPL, 25. 11. 2026): odloca koda iz lastnikovega besedila (sestava enote, ura, odgovor v uri);
-  // po paketu in n8n (njihov »da« ima prednost), samo v tem pogovoru (ne priponke, ne klici). Brez modula vrne null.
+  // Ucenje postopkov (samostojen dodatek lina-ucenje-lh, 25. 11. 2026): odloca koda iz lastnikovega besedila (sestava enote, ura, odgovor v uri);
+  // po paketu in n8n (njihov »da« ima prednost), samo v tem pogovoru (ne priponke, ne klici). Brez dodatka vrne null.
   // Izrecen koledarski ukaz med uro gre koledarju (ura ostane na istem koraku); navodilo s korakom »opomnik« se vseeno shrani kot enota.
   // krog 2 #2: ponovitev s sibkejsim je samo odgovor modela - ura ucenja in koledar se ob njej ne izvedeta znova
-  const ucenje = vsiliKandidat === undefined && izbran ? await ucenjeLHSporocilo(root, novo, brain, zdaj, besedilo.trim().length > MEJA_BESEDILA, jeKoledarskaNamera(novo)) : null;
-  if (ucenje !== null) return zakljuci(ucenje);
-  // brez pravega modela (vodi samo svetovalec) je brain nadomestek brez naslova: ucenje in izluscenje koledarja ga ne smeta klicati (pregled 12. 12., 2.4)
+  // brez pravega modela za dodatek odgovarja vodja svetovalec; rok je pod rokom dodatka za en klic (45 s), brez odgovora dodatek nadaljuje brez modela
+  // v zasebnem nacinu vodje ne klice obdelajUcenje (»Samo moje naprave«: vodje sploh ni)
+  const klicVodje = async (z: { system: string; text: string; najvecZnakov: number }) => {
+    const signal = prekinitevALS.getStore()?.signal;
+    const rok = AbortSignal.timeout(40_000);
+    const r = await vodja!.pogovor(z.system, z.text, signal ? AbortSignal.any([signal, rok]) : rok);
+    return r.ok ? r.besedilo.slice(0, z.najvecZnakov) : null;
+  };
+  const ucenje = vsiliKandidat === undefined && (izbran || vodja) ? await obdelajUcenje(izbran ? brain : klicVodje, besedilo.trim().length > MEJA_BESEDILA, jeKoledarskaNamera(novo), true) : null;
+  // v zasebnem nacinu je odgovor ucne poti podatek (izVirov): naslednji obrat ga ne poslje v oblak
+  if (ucenje && ucenje.odgovor !== null) return zakljuci(ucenje.odgovor, celo, ucenjeVOblak ? {} : { izVirov: true }, !ucenjeVOblak);
+  // brez pravega modela (vodi samo svetovalec) je brain nadomestek brez naslova: izluscenje koledarja ga ne sme klicati (pregled 12. 12., 2.4)
   // lastnik 19. 12. 2026 (brez lokalnega modela vse zmorejo svetovalci): brez pravega modela cas in naslov razbere vodja svetovalec
   // (lastnikovo besedilo, ne podatek tretjih); nadomestek brain (brez naslova) se nikoli ne klice
   if (vsiliKandidat === undefined && (izbran || vodja) && jeKoledarskaNamera(novo)) {
@@ -1572,10 +1623,13 @@ async function asistentPogovorNotranji(
   const uc = await samoucenjeOdsek(root, novo);
   const popravkiPravila = await odsekPravilIzPopravkov(root);
   // Prilagodljivi kontekst (24. 11. 2026): uci se samo iz lastnikovega sporocila (raba izrazov, stroka), nato kratek odsek relevantnih izrazov.
-  await zabeleziPogovorLastnika(root, novo, zdaj);
+  // zasebni obrat: predlogi izrazov iz lastnikovega besedila (»X pomeni Y«) bi v odseku strok sli v poznejse oblacne pozive
+  if (!zasebnoTrajno) await zabeleziPogovorLastnika(root, novo, zdaj);
   const stroke = await odsekStrokPogovor(root, novo);
   // naucene ucne enote (podatek), ki se nanasajo na sporocilo; oznake [[ ]] so ze nevtralizirane v modulu
-  const enote = brezOznak(await ucenjeLHOdsek(root, novo));
+  // odsek je ze iz zgornjega klica dodatka (najvec en zagon na sporocilo); brez dodatka stavek, da enot ni
+  // zasebni nacin: vsebina enot gre samo modelu, ki je omejen na lokalne (zasebnoLokalno)
+  const enote = (ucenjeVOblak || zasebnoLokalno ? brezOznak(ucenje?.odsek ?? (await ucenjeLHOdsek(root, novo))) : "") + (await ucenjeLHOpozorilo(root, novo));
   const odsekDok = odsekDokumentov(dokumenti, dokumenti.length === 0 && jeVprasanjeODokumentih(novo) && (await iskanjeDokumentovAktivno(root)));
   // slepi pregled S1: z nezaupano vsebino v oknu modela predlog naloge vedno caka lastnika (brez dovoljenja za podobne); dokumenti so tudi nezaupani
   const podatekVOknu = dokumenti.length > 0 || zgodovinaVMeji(zgodovina, celo, okno).some(jePodatek);
@@ -1760,8 +1814,8 @@ async function asistentPogovorNotranji(
   // (slepi pregled 56 (5)); neposredni ukazi lastnika gredo mimo modela
   const brezDok = dokumenti.length === 0;
   const lastnikoveBesede = [...zgodovina.slice(-MEJA_ZA_MODEL).filter((s) => s.vloga === "lastnik").map((s) => s.besedilo.slice(0, MEJA_BESEDILA)), novo].join("\n");
-  const obdelanZnanje = await obdelajOznakeZnanja(root, cisto, brezDok && !podatekVOknu, new Date(), rodGrafa);
-  const poN8n = await obdelajOznakeN8n(root, await obdelajGradnjo(root, await obdelajClaudeCode(root, await obdelajUci(root, obdelanZnanje, uc.vklopljeno && brezDok), brezDok, {}, podatekVOknu, { lastnik: lastnikoveBesede, jezik, oNapravi }), brezDok, {}, podatekVOknu), brezDok);
+  const obdelanZnanje = await obdelajOznakeZnanja(root, cisto, brezDok && !podatekVOknu && !zasebnoLokalno, new Date(), rodGrafa);
+  const poN8n = await obdelajOznakeN8n(root, await obdelajGradnjo(root, await obdelajClaudeCode(root, await (zasebnoLokalno ? Promise.resolve(izluciUci(obdelanZnanje).besedilo || obdelanZnanje) : obdelajUci(root, obdelanZnanje, uc.vklopljeno && brezDok)), brezDok, {}, podatekVOknu, { lastnik: lastnikoveBesede, jezik, oNapravi }), brezDok, {}, podatekVOknu), brezDok);
   let obdelanSurovo = await obdelajOrkestrator(root, poN8n, brezDok && !podatekVOknu, { lastnik: novo, jezik });
   // Samodejna varovalka proti haluciniranju izvedbe (kadar klepetalni model o nalogi le govori namesto da bi jo sprožil)
   const { jeHalucinacijaIzvedbe, ciljNalogeIzPogovora } = await import("./hiter-zagon-orkestratorja.server.ts");
@@ -1843,6 +1897,8 @@ async function asistentPogovorNotranji(
   // prednastavitev »Lokalno« brez lokalnega modela: odgovoril je oblak, lastnik to izve pod odgovorom (ne samo v Nastavitvah)
   const opombaLokalno = opombaLokalnoBrezModela(nacrt?.lokalnoBrezModela ? nacrt : await lokalnoBrezModelaZdaj(root).catch(() => null), jezik === "en");
   if (opombaLokalno) rezultat.povratek = rezultat.povratek ? `${rezultat.povratek}) (${opombaLokalno}` : opombaLokalno;
+  const brezEnot = await ucenjeLHEnoteBrezDodatka(root, novo, zgodovina, jezik === "en");
+  if (brezEnot) rezultat.povratek = rezultat.povratek ? `${rezultat.povratek}) (${brezEnot}` : brezEnot;
   const sPovratkom = rezultat.povratek && zOpombo ? `${zOpombo}\n\n(${rezultat.povratek})` : zOpombo;
   if (opombaLokalno && sPovratkom.includes(opombaLokalno)) opombaLokalnoPovedana();
   // NALOGA-77 (4): dokumenti podjetja so zasebni podatki - ce jih je obdelal oblak in ima lastnik lokalne mozgane, Lina to predlaga.
@@ -1857,7 +1913,8 @@ async function asistentPogovorNotranji(
     { vloga: "lina" as const, besedilo: odgovor || "…", cas: new Date().toISOString(), ...(izbira ? { mozgani: izbira.mozgani } : {}), ...(brezDok ? {} : { izVirov: true as const }) },
   ]);
   // v spomin pogovorov ob dokumentih samo kratek zapis z imeni virov (vsebina dokumenta ne postane trajni spomin)
-  await zapisiIzmenjavo(root, novo, brezDok ? odgovor || "…" : `Odgovorila sem iz dokumentov podjetja (${dokumenti.length} odsekov).`);
+  // zasebni podatki (lokalni model po pravilu »zasebno samo lokalno«): v spomin samo zapis, ne odgovor iz njih
+  await zapisiIzmenjavo(root, zasebnoTrajno ? "Sporočilo o zasebnih podatkih (vsebina ni v spominu)." : novo, !brezDok ? `Odgovorila sem iz dokumentov podjetja (${dokumenti.length} odsekov).` : zasebnoTrajno ? "Odgovorila sem iz zasebnih podatkov (vsebina ni v spominu)." : odgovor || "…");
   // povzetek celotne zgodovine gre po stari poti (brain), ne k samodejno izbranemu
   void posodobiPovzetek(root, nova, brain);
   kalibracija?.zapomniOdgovorSSkili(root, SKILI_ASISTENTKE);
@@ -1948,6 +2005,8 @@ async function pogovorSPriponkami(
     return brezZasebnegaVOblak(root, imena.length ? `priponke: ${imena.join(", ")}` : `${prebrano?.oznaka ?? "prebrane datoteke"}`, besedilo, zgodovina);
   }
   const shranjen = zasebniNacrt?.zasebno ? null : await pogovorBrain(root);
+  // priponka je vedno zasebna vsebina: pri »vprasaj« (tudi s privolitvijo) ne gre v trajne zapise, ker poznejsi priklic ne vprasa znova
+  const priponkaTrajno = zasebniNacrt?.zasebno === true || (await nacinZasebnega(root)) !== "samodejno";
   const plan = zasebniNacrt?.zasebno ? zasebniNacrt : nacrt !== undefined || shranjen ? nacrt : await nacrtMozganov(root, { besedilo }, { zaupno: true }).catch(() => null);
   const izbrani = shranjen ?? plan?.red[0] ?? null;
   if (!izbrani) return { ok: false, sporocilo: await razlogBrezAsistentke(root), zgodovina };
@@ -1962,8 +2021,9 @@ async function pogovorSPriponkami(
   const spomin = await prikliciSpomin(root, zahteva, zgodovinaVMeji(zgodovina, zaModel, 100_000).map((s) => s.besedilo));
   const uc = await samoucenjeOdsek(root, zahteva);
   // Prilagodljivi kontekst: besedilne priponke so lastnikovi dokumenti (predlogi izrazov z imenom vira; vsebina se ne shrani).
-  if (besedilo.trim()) await zabeleziPogovorLastnika(root, besedilo.trim().slice(0, MEJA_BESEDILA));
-  if (!prebrano) for (const b of pripravljeno.besedila) await naucIzDokumenta(root, b.ime, b.besedilo);
+  if (besedilo.trim() && !priponkaTrajno) await zabeleziPogovorLastnika(root, besedilo.trim().slice(0, MEJA_BESEDILA));
+  // izrazi iz zasebne priponke ne gredo v stroke (odsek strok gre v poznejse oblacne pozive)
+  if (!prebrano && !priponkaTrajno) for (const b of pripravljeno.besedila) await naucIzDokumenta(root, b.ime, b.besedilo);
   const stroke = await odsekStrokPogovor(root, `${zahteva}\n${pripravljeno.besedila.map((b) => b.besedilo).join("\n")}`.slice(0, 50_000));
   const jezik = await razresiJezikUporabnika(root);
   const vhod = sestaviAsistenta(zgodovina, zaModel, pravila.slog, pravila.navodila, SKILI_ASISTENTKE, spomin, `${uc.odsek}${stroke}`, { najvecZnakov: 100_000, razlicica: await razlicicaLine(), jezik });
@@ -2097,7 +2157,7 @@ async function pogovorSPriponkami(
   cistoPriponke = brezNotranjihPodatkov(cistoPriponke, zahteva, await razlicicaLine());
   const zaUcenje = prebrano ? izluciUci(cistoPriponke).besedilo : cistoPriponke;
   const brezZnanjaPriponke = await obdelajOznakeZnanja(root, zaUcenje, false);
-  const obdelan = (await obdelajOrkestrator(root, await obdelajOznakeN8n(root, await obdelajGradnjo(root, await obdelajClaudeCode(root, await obdelajUci(root, brezZnanjaPriponke, !prebrano && uc.vklopljeno), false), false), false), false)) || "…";
+  const obdelan = (await obdelajOrkestrator(root, await obdelajOznakeN8n(root, await obdelajGradnjo(root, await obdelajClaudeCode(root, await (zasebniNacrt?.zasebno ? Promise.resolve(izluciUci(brezZnanjaPriponke).besedilo || brezZnanjaPriponke) : obdelajUci(root, brezZnanjaPriponke, !prebrano && uc.vklopljeno)), false), false), false), false)) || "…";
   const zOpomboPriponke = rezultat.ok && rezultat.odrezano ? `${obdelan}\n\n${opombaNepopolnega(jezik)}` : obdelan;
   // prednastavitev »Lokalno« brez lokalnega modela: tudi priponko je prebral oblak, lastnik to izve (kot na glavni poti)
   const opombaLokalno = opombaLokalnoBrezModela(plan?.lokalnoBrezModela ? plan : await lokalnoBrezModelaZdaj(root).catch(() => null), jezik === "en");
@@ -2118,7 +2178,7 @@ async function pogovorSPriponkami(
   ]);
   // naloga 46 (slepi pregled N6): odgovor na kodo GitHub lahko nosi besedilo iz zlonamernega repozitorija - v trajni spomin gre samo
   // dejstvo (kot pri novicah), ne Linina beseda
-  await zapisiIzmenjavo(root, zapisLastnika, prebrano ? "Prebrala sem kodo z GitHuba." : odgovor);
+  await zapisiIzmenjavo(root, priponkaTrajno ? "Sporočilo z zasebno priponko (vsebina ni v spominu)." : zapisLastnika, prebrano ? "Prebrala sem kodo z GitHuba." : priponkaTrajno ? "Prebrala sem zasebno priponko (vsebina ni v spominu)." : odgovor);
   return { ok: true, sporocilo: "", zgodovina: nova };
 }
 

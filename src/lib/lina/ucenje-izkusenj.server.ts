@@ -27,7 +27,7 @@ import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 export const NASTAVITVE_UCENJA_IZKUSENJ = "ucenje-izkusenj.json";
 
 /** Enako kot normirajTip v orkestrator-ucenje.ts (preizkus enakosti v naloga-57-brez-omrezja.test.ts); kopija, da graf uvozov
- * ucenja ostane majhen (orkestrator-ucenje dinamicno nalaga modul ucenje-lh). */
+ * ucenja ostane majhen (orkestrator-ucenje poklice dodatek ucenje-lh prek vrat). */
 export function normirajTip(tip: unknown): string {
   const t = typeof tip === "string" ? tip.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) : "";
   return t || "splosno";

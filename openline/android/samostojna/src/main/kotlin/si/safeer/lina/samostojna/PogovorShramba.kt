@@ -67,8 +67,8 @@ class PogovorShramba(private val shramba: Shramba) {
 
     /** Doda sporocilo (besedilo se skrajsa na mejo); vrne false, ce je prazno ali ze obstaja. */
     @Synchronized
-    fun dodaj(vloga: String, besedilo: String, cas: java.time.Instant = java.time.Instant.now()): Boolean =
-        zlij(listOf(PogovorSinhron(vloga, OptimizacijaVnosa.rez(besedilo.trim(), NAJVEC_ZNAKOV), cas.toString()))) > 0
+    fun dodaj(vloga: String, besedilo: String, cas: java.time.Instant = java.time.Instant.now(), podatek: Boolean = false): Boolean =
+        zlij(listOf(PogovorSinhron(vloga, OptimizacijaVnosa.rez(besedilo.trim(), NAJVEC_ZNAKOV), cas.toString(), podatek))) > 0
 
     /** Sporocila z racunalnika: dodajo se manjkajoca, vrstni red po casu; vrne stevilo dodanih. */
     @Synchronized
@@ -78,6 +78,9 @@ class PogovorShramba(private val shramba: Shramba) {
     @Synchronized
     fun zlijInVrni(prejeta: List<PogovorSinhron>): List<PogovorSinhron> {
         dopolni()
+        // pravi zapis z oznako podatek zamenja nadomestek, ki ga je telefon dobil pred posodobitvijo (isti vloga in cas)
+        val zamenjani = prejeta.filter { it.podatek && veljavno(it) }.map { it.vloga to it.cas }.toSet()
+        val odstranjeno = zamenjani.isNotEmpty() && sporocila.removeAll { it.besedilo == NADOMESTEK_PODATKA && (it.vloga to it.cas) in zamenjani }
         val znana = sporocila.map { Triple(it.vloga, it.cas, it.besedilo) }.toHashSet()
         val meja = mejaCas()
         val dodana = mutableListOf<PogovorSinhron>()
@@ -85,7 +88,7 @@ class PogovorShramba(private val shramba: Shramba) {
             if (!veljavno(p) || jeMeja(p) || (meja != null && !java.time.Instant.parse(p.cas).isAfter(meja)) || !znana.add(Triple(p.vloga, p.cas, p.besedilo))) continue
             sporocila.add(p); dodana += p
         }
-        if (dodana.isEmpty()) return dodana
+        if (dodana.isEmpty() && !odstranjeno) return dodana
         sporocila = sporocila.sortedBy { java.time.Instant.parse(it.cas) }.takeLast(NAJVEC).toMutableList()
         try { shramba.shrani(json.encodeToString(sporocila)) } catch (_: Exception) { /* ostane v pomnilniku, naslednji zapis poskusi znova */ }
         return dodana

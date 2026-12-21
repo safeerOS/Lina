@@ -115,7 +115,7 @@ object SinhronizacijaZLino {
                     runCatching {
                         SpominPogovorovPogled.spomin(context).zapisiUvozene(nova.mapNotNull { p ->
                             val cas = runCatching { java.time.Instant.parse(p.cas).toEpochMilli() }.getOrNull() ?: return@mapNotNull null
-                            SpominPogovorov.Obrat(cas, if (p.vloga == "lina") "lina" else "uporabnik", p.besedilo)
+                            SpominPogovorov.Obrat(cas, if (p.vloga == "lina") "lina" else "uporabnik", p.zaSpomin())
                         })
                     }
                 },

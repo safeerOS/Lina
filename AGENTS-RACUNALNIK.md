@@ -833,7 +833,7 @@ Merilo za vsako novo besedilo in vsak popravek glasu; kar je ze izpolnjeno, je o
 - Neodvisni pregled 12. 11. 2026 (brez gesla, sprejem klica): (1) nastavitev gesla zahteva lokalno zahtevo tudi po Host, Origin in Sec-Fetch-Site (DNS rebinding); (2) seja brez gesla velja samo za zahteve z istega racunalnika, a TCP predor na isti napravi (ssh -R, socat, tailscale serve) vticnici ne razlikuje od lokalne - kdor tak predor odpre, naj geslo nastavi (znana meja, ni obrambe v kodi); (3) nepodpisan sprejem klica na preizkusnem racunu ima proracun 30 preverb/min: napadalec z nakljucnimi CallSid ga lahko porabi in Lina na preizkusnem racunu takrat ne sprejme klica (znana meja; nadgrajen racun s podpisom je nima).
 
 ## Licenca in placilo (lastnik, 13. 11. 2026)
-- Licenca (lastnik 22. 11. in 26. 11. 2026): koda Line je AGPL-3.0 (LICENSE, uradno besedilo); locena komercialna licenca samo za Safeer Link in streznisko Lino s samo tajnico in samo naso kodo (COMMERCIAL-LICENSE.md); koda tretjih (ucenje-lh, rnnoise-wasm, openline) ohrani svojo licenco.
+- Licenca (lastnik 22. 11. in 26. 11. 2026): koda Line je AGPL-3.0 (LICENSE, uradno besedilo); locena komercialna licenca samo za Safeer Link in streznisko Lino s samo tajnico in samo naso kodo (COMMERCIAL-LICENSE.md); koda tretjih (rnnoise-wasm, openline) ohrani svojo licenco; dodatek lina-ucenje-lh je od 21. 12. 2026 locen program (AGPL-3.0), ni del Line.
 - Lina bo PLACLJIVA storitev: uporabnik program kupi pri nas. Pred vsako objavo (tudi zasebnega prenosa) je treba premisliti licenco: vrsta licence kode, kako se preveri nakup (licencni kljuc/racun, brez nadzora klicev in vsebin), delovanje brez povezave, vracilo, kaj je v prenosu in kaj za placilnim zidom, skladnost z odprtokodnimi odvisnostmi in z licenco repozitorija. Odlocitev prinese lastnik; do takrat nic ne objavljamo (tudi ne zaradi preizkusa v zivo, dokler ni stestirano).
 - Racun uporabnika ostane njegov (svoj kljuc ali Google Cloud): placilo je za program, ne za nas kljuc API.
 - Lina je SAMOSTOJNA placljiva aplikacija (lastnik, 13. 11. 2026): NI del Safeer OS in ne gre v skupni paket z njim. Svoj namestitveni paket za Linux (.deb ali AppImage) in Windows (namestitveni program), svoja ikona, zagon in posodobitev; brez ukazne vrstice. Uporabnik jo kupi pri nas. Skupna koda s Safeerjem samo, kjer je to ze skupni modul (core/), ne paket.
@@ -1495,8 +1495,8 @@ Izmerjeno (pomocnik, pravi model prek procesa): nalaganje 6,3 s, kratek posnetek
 - Ocena cilja naloge agenta (cilj-naloge.ts, cilj-naloge.server.ts; zamisel DeerFlow MIT in LearnHarness AGPL, koda NI prevzeta):
   ob uspelem izidu Claude Code model za pogovor oceni izid; na telefon gre stalno besedilo ocene pred izidom (rok 8 s, ob napaki izid
   brez ocene). Nadaljevanje Lina NE sprozi: nova naloga potrebuje podpis naprave. Izid agenta gre k ponudniku modela za pogovor.
-- LearnHarness (github.com/amosblomqvist/learnharness) je AGPL-3.0. Odlocitev lastnika 25. 11. 2026: jedro metode je vgrajeno kot LOCEN AGPL modul
-  src/lib/lina/ucenje-lh/ (glej AGENTS.md, razdelek »Ucenje postopkov (ucenje-lh)«); drugje kode LearnHarness ne kopiramo in ga ne dodamo kot odvisnost.
+- LearnHarness (github.com/amosblomqvist/learnharness) je AGPL-3.0. Odlocitev lastnika 21. 12. 2026: prirejeno jedro metode je SAMOSTOJEN program
+  lina-ucenje-lh, ki ga Lina poklice (glej AGENTS.md, razdelek »Ucenje postopkov (ucenje-lh)«); v Lino kode LearnHarness ne kopiramo in je ne dodamo kot odvisnost.
 
 ## Lina gradi APK in deb na GitHubu (lastnik 24. 11. 2026)
 Lastnik: »Naj lina zna tudi graditi apk na githube«. Privzeto VKLOPLJENO (njegova ideja), s stikalom za izklop v Nastavitvah.
