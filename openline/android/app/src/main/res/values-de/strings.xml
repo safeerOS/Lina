@@ -1044,4 +1044,24 @@
     <string name="set_night_note">Standardmäßig aus. Zwischen den gewählten Uhrzeiten, zum Beispiel nachts oder außerhalb der Arbeitszeit, klingelt das Telefon nur 5 Sekunden, dann meldet sich Lina. Kein Anruf wird abgelehnt, Notrufe übernimmt Lina nie. Gilt nur für Anrufe, die Lina übernehmen darf.</string>
     <string name="set_night_from">Von %1$s</string>
     <string name="set_night_to">Bis %1$s</string>
+    <string name="unwanted_title">Unerwünschte Anrufe</string>
+    <string name="unwanted_foreign">Anrufe aus dem Ausland ablehnen</string>
+    <string name="unwanted_foreign_note">Standardmäßig aus. Das Telefon lehnt einen solchen Anruf ab, bevor es klingelt. Ihre Kontakte, wichtige Nummern und erlaubte Länder können Sie weiterhin anrufen. Unterdrückte Nummern und Notrufe werden nie abgelehnt.</string>
+    <string name="unwanted_contacts">Zugriff auf Kontakte erlauben. Ohne ihn werden Auslandsanrufe nicht abgelehnt.</string>
+    <string name="unwanted_countries_fmt">Erlaubte Länder: %1$s</string>
+    <string name="unwanted_countries_none">keine</string>
+    <string name="unwanted_countries_title">Anrufe annehmen aus</string>
+    <string name="unwanted_blocked_fmt">Blockierte Nummern: %1$d</string>
+    <string name="unwanted_tap_unblock">Zum Entsperren auf eine Nummer tippen</string>
+    <string name="unwanted_add">Nummer blockieren</string>
+    <string name="unwanted_add_hint">Telefonnummer</string>
+    <string name="unwanted_bad">Diese Nummer kann nicht blockiert werden. Prüfen Sie sie; vielleicht ist es eine Notrufnummer.</string>
+    <string name="unwanted_block">Blockieren</string>
+    <string name="unwanted_unblock">Entsperren</string>
+    <string name="unwanted_blocked">Nummer blockiert</string>
+    <string name="unwanted_unblocked">Nummer entsperrt</string>
+    <string name="unwanted_reject_block">Ablehnen und blockieren</string>
+    <string name="call_rejected_blocked">Vor dem Annehmen abgelehnt: blockierte Nummer</string>
+    <string name="call_rejected_foreign">Vor dem Annehmen abgelehnt: Anruf aus dem Ausland</string>
+    <string name="pcq_open_fmt">Offene Fragen vom Computer: %1$d</string>
 </resources>

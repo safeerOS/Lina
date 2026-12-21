@@ -24,6 +24,8 @@ export type KlicSinhron = {
   /** Celoten prepis pogovora (telefon 0.2.14); starejsi zapisi ga nimajo (polja ni). */
   prepisPogovora?: IzmenjavaSinhron[];
   prepisOkrnjen?: boolean;
+  /** Klic je telefon zavrnil pred dvigom (0.2.64); starejsi telefon polja ne poslje. */
+  zavrnjen?: "blokirana" | "tujina";
 };
 
 /** Id klica s telefona na racunalniku; klici racunalnika (Twilio CA..., pisarna-...) te predpone nimajo. */
@@ -77,6 +79,7 @@ export function klicIzTelefona(k: KlicSinhron, imeImenik: string, zapisek?: stri
       ...(k.trajanjeS < 10 ? { kratek: true } : {}),
       ...(k.nacin === "podjetje" ? {} : { nacin: "osebna" as const }),
       izvor: "telefon",
+      ...(k.zavrnjen === "blokirana" || k.zavrnjen === "tujina" ? { zavrnjen: k.zavrnjen } : {}),
       ...(k.prepisOkrnjen ? { prepisOkrnjen: true } : {}),
       ...(zapisek ? { zapisek } : {}),
       povzetek: { kdo: ime || k.stevilka, zelel: k.povzetek ?? "", obljubila: "", narediti: "", nujno: k.nujno === true, sporocilo: k.sporocilo ?? "", cas: zacetek },

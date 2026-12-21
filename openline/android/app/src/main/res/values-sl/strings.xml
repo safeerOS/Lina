@@ -1053,4 +1053,24 @@
     <string name="set_night_note">Privzeto izklopljeno. Med izbranima urama, na primer ponoči ali zunaj delovnega časa, telefon zvoni samo 5 sekund, nato se oglasi Lina. Noben klic ni zavrnjen, klicev v sili Lina nikoli ne prevzame. Velja samo za klice, ki jih Lina sme prevzeti.</string>
     <string name="set_night_from">Od %1$s</string>
     <string name="set_night_to">Do %1$s</string>
+    <string name="unwanted_title">Neželeni klici</string>
+    <string name="unwanted_foreign">Zavračaj klice iz tujine</string>
+    <string name="unwanted_foreign_note">Privzeto izklopljeno. Telefon tak klic zavrne, še preden zazvoni. Vaši stiki, pomembne številke in države, ki jih dovolite, vas lahko še vedno pokličejo. Skrite številke in klici v sili niso nikoli zavrnjeni.</string>
+    <string name="unwanted_contacts">Dovoli dostop do imenika. Brez njega klici iz tujine niso zavrnjeni.</string>
+    <string name="unwanted_countries_fmt">Dovoljene države: %1$s</string>
+    <string name="unwanted_countries_none">nobena</string>
+    <string name="unwanted_countries_title">Sprejemaj klice iz držav</string>
+    <string name="unwanted_blocked_fmt">Blokirane številke: %1$d</string>
+    <string name="unwanted_tap_unblock">Tapnite številko za odblokiranje</string>
+    <string name="unwanted_add">Blokiraj številko</string>
+    <string name="unwanted_add_hint">Telefonska številka</string>
+    <string name="unwanted_bad">Te številke ni mogoče blokirati. Preverite jo; morda je številka za klic v sili.</string>
+    <string name="unwanted_block">Blokiraj</string>
+    <string name="unwanted_unblock">Odblokiraj</string>
+    <string name="unwanted_blocked">Številka je blokirana</string>
+    <string name="unwanted_unblocked">Številka je odblokirana</string>
+    <string name="unwanted_reject_block">Zavrni in blokiraj</string>
+    <string name="call_rejected_blocked">Zavrnjen pred dvigom: blokirana številka</string>
+    <string name="call_rejected_foreign">Zavrnjen pred dvigom: klic iz tujine</string>
+    <string name="pcq_open_fmt">Odprta vprašanja z računalnika: %1$d</string>
 </resources>

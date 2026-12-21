@@ -386,6 +386,8 @@ export type CallSession = {
   vaja?: boolean;
   /** Klic je bil zavrnjen pred sprejemom (crna lista ali tujina): ni pogovora, samo stevilka in cas (filter-klicev.server.ts). */
   zavrnjen?: "blokirana" | "tujina";
+  /** Zavrnjen klic je telefon pred tem ze dvignil (rezervna pot racunalnika): v seznamu pise »prekinjen«. */
+  prekinjen?: true;
   /** Klic je sprejela Lina na telefonu (sinhron-telefon.json, naloga 17); na racunalniku je samo za branje. */
   izvor?: "telefon";
   /** Telefon je konec prepisa odrezal zaradi meje velikosti. */

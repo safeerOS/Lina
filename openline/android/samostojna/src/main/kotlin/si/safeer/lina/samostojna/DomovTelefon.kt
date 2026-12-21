@@ -22,6 +22,9 @@ fun delDneva(ura: Int): DelDneva = when (ura) {
 /** Sistemski zapisi (napake, »Sistem«) niso klici: 22. 11. 2026 je Domov stel 21 »danes«, od tega 8 sistemskih zapisov. */
 fun jeKlicZapis(z: ZapisKlica) = !z.id.startsWith("sys-") && z.stevilka != "Sistem"
 
+/** Klic, ki ni bil zavrnjen pred dvigom; zavrnjeni so samo v seznamu klicev, ne v stevcih, povzetkih in na Domov. */
+fun jeNavadenKlic(z: ZapisKlica) = jeKlicZapis(z) && z.zavrnjen.isEmpty()
+
 /** Ena vrstica kartice »Danasnja obvestila«: ura klica, kdo in kratko sporocilo. */
 data class VrsticaObvestila(val id: String, val ura: String, val kdo: String, val sporocilo: String, val nujno: Boolean)
 
@@ -33,7 +36,7 @@ fun obvestilaDanes(
 ): List<VrsticaObvestila> {
     val danes = Instant.ofEpochMilli(zdaj).atZone(cona).toLocalDate()
     return zapisi
-        .filter { jeKlicZapis(it) && Instant.ofEpochMilli(it.casZacetka).atZone(cona).toLocalDate() == danes }
+        .filter { jeNavadenKlic(it) && Instant.ofEpochMilli(it.casZacetka).atZone(cona).toLocalDate() == danes }
         .sortedWith(compareByDescending<ZapisKlica> { it.nujno }.thenByDescending { it.casZacetka })
         .take(najvec)
         .map { z ->
@@ -60,7 +63,7 @@ private val DATUM_URA = DateTimeFormatter.ofPattern("d. M. HH:mm")
  * najnovejsi prvi. Vrne izvirne zapise, da jim aplikacija pred prikazom doda ime iz imenika samo za te vrstice.
  */
 fun zadnjiKlici(zapisi: List<ZapisKlica>, najvec: Int): List<ZapisKlica> =
-    zapisi.filter(::jeKlicZapis).sortedByDescending { it.casZacetka }.take(najvec)
+    zapisi.filter(::jeNavadenKlic).sortedByDescending { it.casZacetka }.take(najvec)
 
 /** Vrstica kartice zadnjih klicev: danes samo ura, sicer datum in ura; ime iz imenika (imeZaPrikaz), sicer stevilka; prazno = skrita. */
 fun vrsticaZadnjegaKlica(z: ZapisKlica, zdaj: Long, cona: ZoneId, najvecZnakov: Int = 60): VrsticaObvestila {
@@ -86,5 +89,5 @@ fun vrsticZadnjihKlicev(visinaDp: Int, pisava: Float = 1f): Int =
 /** Stevilo danasnjih klicev (znacka na ploscici Klici); 0 = brez znacke. */
 fun steviloDanes(zapisi: List<ZapisKlica>, zdaj: Long, cona: ZoneId): Int {
     val danes = Instant.ofEpochMilli(zdaj).atZone(cona).toLocalDate()
-    return zapisi.count { jeKlicZapis(it) && Instant.ofEpochMilli(it.casZacetka).atZone(cona).toLocalDate() == danes }
+    return zapisi.count { jeNavadenKlic(it) && Instant.ofEpochMilli(it.casZacetka).atZone(cona).toLocalDate() == danes }
 }

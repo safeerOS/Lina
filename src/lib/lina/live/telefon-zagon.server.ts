@@ -34,7 +34,7 @@ export async function sprejemKlicaTelefona(root: string, sid: string, zdaj: () =
   // Telefon je klic tu ze dvignil (prevzem po izteku zvonjenja), zavrnitev ga odlozi. Zato samo rocna blokada: tujine tu ne zavrnemo, ker
   // stikov telefona racunalnik ne pozna, in VIP ne vrne »prevzem« (klicatelja bi prekinil); oboje odloci telefon pred dvigom.
   if ((await preveriKlicatelja(od, root)) === "blokirana") {
-    await zapisiZavrnjenKlic({ callSid: sid, from: od, razlog: "blokirana" }, root);
+    await zapisiZavrnjenKlic({ callSid: sid, from: od, razlog: "blokirana", prekinjen: true }, root);
     return "zavrnjen";
   }
   return (await nesprejemLinije(root, zdaj)) ?? ((await prevzemiLinijo(root, sid)) ? null : "zasedeno");

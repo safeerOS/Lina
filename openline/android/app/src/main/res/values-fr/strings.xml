@@ -1045,4 +1045,24 @@
     <string name="set_night_note">Désactivé par défaut. Entre les heures choisies, par exemple la nuit ou en dehors des heures de travail, le téléphone ne sonne que 5 secondes, puis Lina répond. Aucun appel n\'est rejeté et Lina ne prend jamais les appels d\'urgence. S\'applique uniquement aux appels que Lina peut prendre.</string>
     <string name="set_night_from">De %1$s</string>
     <string name="set_night_to">À %1$s</string>
+    <string name="unwanted_title">Appels indésirables</string>
+    <string name="unwanted_foreign">Rejeter les appels de l\'étranger</string>
+    <string name="unwanted_foreign_note">Désactivé par défaut. Le téléphone rejette l\'appel avant qu\'il ne sonne. Vos contacts, les numéros importants et les pays autorisés peuvent toujours vous appeler. Les numéros masqués et les appels d\'urgence ne sont jamais rejetés.</string>
+    <string name="unwanted_contacts">Autoriser l\'accès aux contacts. Sans lui, les appels de l\'étranger ne sont pas rejetés.</string>
+    <string name="unwanted_countries_fmt">Pays autorisés : %1$s</string>
+    <string name="unwanted_countries_none">aucun</string>
+    <string name="unwanted_countries_title">Accepter les appels de</string>
+    <string name="unwanted_blocked_fmt">Numéros bloqués : %1$d</string>
+    <string name="unwanted_tap_unblock">Touchez un numéro pour le débloquer</string>
+    <string name="unwanted_add">Bloquer un numéro</string>
+    <string name="unwanted_add_hint">Numéro de téléphone</string>
+    <string name="unwanted_bad">Ce numéro ne peut pas être bloqué. Vérifiez-le ; c\'est peut-être un numéro d\'urgence.</string>
+    <string name="unwanted_block">Bloquer</string>
+    <string name="unwanted_unblock">Débloquer</string>
+    <string name="unwanted_blocked">Numéro bloqué</string>
+    <string name="unwanted_unblocked">Numéro débloqué</string>
+    <string name="unwanted_reject_block">Refuser et bloquer</string>
+    <string name="call_rejected_blocked">Rejeté avant réponse : numéro bloqué</string>
+    <string name="call_rejected_foreign">Rejeté avant réponse : appel de l\'étranger</string>
+    <string name="pcq_open_fmt">Questions ouvertes de l\'ordinateur : %1$d</string>
 </resources>

@@ -33,6 +33,9 @@ class NastavitveMeni(
     /** Nastavitve > Posodobitev (naloga 28): posodobitev Line z GitHuba brez racunalnika. */
     lateinit var posodobitev: PosodobitevPogled; private set
 
+    /** Nastavitve > Klici > Nezeleni klici. */
+    lateinit var nezeleni: NezeleniKliciPogled; private set
+
     private fun dp(v: Int) = (v * a.resources.displayMetrics.density).toInt()
 
     init {
@@ -62,7 +65,7 @@ class NastavitveMeni(
         for ((p, v) in listOf(Podmeni.KLICI to klici, Podmeni.ZAPISKI to zapiski)) {
             koren.removeView(v)
             val plosca = novaPlosca(p, okvir = false)
-            if (p == Podmeni.KLICI) { dodajStikaloSprejema(plosca); dodajNocniNacin(plosca) }
+            if (p == Podmeni.KLICI) { dodajStikaloSprejema(plosca); dodajNocniNacin(plosca); nezeleni = NezeleniKliciPogled(a, plosca) }
             plosca.addView(v)
             if (p == Podmeni.KLICI) dodajStikaloHrupa(plosca)
         }
@@ -279,6 +282,7 @@ class NastavitveMeni(
         if (p == Podmeni.DOVOLJENJA) dovoljenja.osvezi()
         meni.visibility = View.GONE
         for ((k, v) in plosce) v.visibility = if (k == p) View.VISIBLE else View.GONE
+        if (p == Podmeni.KLICI) nezeleni.osvezi() // seznam se lahko spremeni z racunalnika
         if (p == Podmeni.DOKUMENTI) dokumenti.osvezi()
         if (p == Podmeni.POSODOBITEV) posodobitev.osvezi()
         koren.rootView.findViewById<View>(R.id.root)?.scrollTo(0, 0)

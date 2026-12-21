@@ -30,7 +30,7 @@ afterEach(async () => {
   for (const m of mape.splice(0)) await rm(m, { recursive: true, force: true });
 });
 
-const NEMEC = "+4930555010";
+const NEMEC = "+4900000555";
 const DOMACA = "+38640000181";
 const PREUSMERITEV = "+38640000199";
 
@@ -68,13 +68,13 @@ describe("filter klicev: cista pravila", () => {
   });
   it("tujina: samo E.164 brez +386; izjeme po drzavi, stevilki in znanih; skrita ali nejasna stevilka ni tujina", () => {
     assert.equal(odlocitevFiltra(NEMEC, p(), []), "tujina");
-    assert.equal(odlocitevFiltra("004930555010", p(), []), "tujina");
+    assert.equal(odlocitevFiltra("004900000555", p(), []), "tujina");
     assert.equal(odlocitevFiltra(NEMEC, p({ zavrniTujino: false }), []), null);
     assert.equal(odlocitevFiltra(NEMEC, p({ tujinaIzjeme: "+385, +49" }), []), null);
     assert.equal(odlocitevFiltra(NEMEC, p({ tujinaIzjeme: NEMEC }), []), null);
     assert.equal(odlocitevFiltra(NEMEC, p(), ["0049 30 555010"]), null);
     // »41...« brez + je lahko slovenska 041 brez nicle: ne ugibamo
-    for (const s of [DOMACA, "040000181", "41000181", "4930555010", "", "anonymous", "+anonymous"]) assert.equal(odlocitevFiltra(s, p(), []), null, s);
+    for (const s of [DOMACA, "040000181", "41000181", "4900000555", "", "anonymous", "+anonymous"]) assert.equal(odlocitevFiltra(s, p(), []), null, s);
   });
   it("skrita stevilka v obliki, kot jo poslje Twilio, ni tujina in je ni mogoce blokirati", async () => {
     for (const s of ["+266696687", "+7378742833", "+2562533", "+8566696", "+86282452253"]) assert.equal(odlocitevFiltra(s, p(), []), null, s);

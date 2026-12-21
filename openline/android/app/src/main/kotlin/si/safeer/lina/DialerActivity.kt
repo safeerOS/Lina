@@ -152,6 +152,7 @@ class DialerActivity : Activity() {
     private lateinit var tabComputer: View
     private lateinit var dodatkiRacunalnika: si.safeer.lina.asistent.DodatkiRacunalnikaPogled
     private lateinit var gradnje: si.safeer.lina.asistent.GradnjePogled
+    private lateinit var odprtaVprasanja: si.safeer.lina.asistent.OdprtaVprasanjaPogled
     private lateinit var agentiNaloge: si.safeer.lina.asistent.AgentiNalogePogled
     /** Opozorilo ob prvem zagonu in Nastavitve > O Lini (24. 11. 2026). */
     private val opozorilo by lazy { si.safeer.lina.asistent.OpozoriloPogled(this) }
@@ -410,6 +411,7 @@ class DialerActivity : Activity() {
         // Opozorilo prvo v vrsti; enkrat na odprtje (»Pozneje« se ob vracanju iz nastavitev ali zasuku ne ponovi).
         if (opozorilo.trebaObOdprtju()) vrstaOken = vrstaOken.dodaj(si.safeer.lina.samostojna.OknoZagona.OPOZORILO)
         si.safeer.lina.asistent.SinhronizacijaZLino.zazeni(this)
+        if (::odprtaVprasanja.isInitialized) odprtaVprasanja.osvezi()
         // naloga 41 (tocka 6): kar je Lina medtem sama odgovorila ali pustila lastniku - en povzetek ob odprtju
         if (::asistent.isInitialized) asistent.povzetekSamodejnih.prevzemi()?.let { asistent.dodaj(it); renderAssistant() }
         notifyMissedWithoutPermission()
@@ -710,6 +712,7 @@ class DialerActivity : Activity() {
         (tabComputer as android.widget.LinearLayout).let { t ->
             val poOdobritvi = t.indexOfChild(findViewById(R.id.assistantApproval)).let { if (it >= 0) it + 1 else t.childCount }
             agentiNaloge = si.safeer.lina.asistent.AgentiNalogePogled(this, t, poOdobritvi) { opozorilo.pokazi() }
+            odprtaVprasanja = si.safeer.lina.asistent.OdprtaVprasanjaPogled(this, t)
         }
         tabHome = findViewById(R.id.tabHome)
         tabNotes = findViewById(R.id.tabNotes)
@@ -939,7 +942,7 @@ class DialerActivity : Activity() {
         if (z == Zavihek.LINA && ::samostojniPogled.isInitialized) samostojniPogled.naDno()
         if (z == Zavihek.LINA || z == Zavihek.RACUNALNIK) asistent.preveriSejo()
         if (z == Zavihek.RACUNALNIK) asistent.osveziObremenitve()
-        if (z == Zavihek.RACUNALNIK) { dodatkiRacunalnika.osvezi(); gradnje.osvezi(); agentiNaloge.osvezi() }
+        if (z == Zavihek.RACUNALNIK) { dodatkiRacunalnika.osvezi(); gradnje.osvezi(); agentiNaloge.osvezi(); odprtaVprasanja.osvezi() }
         osveziNavRacunalnik()
     }
 
@@ -1745,6 +1748,7 @@ class DialerActivity : Activity() {
             }
         }
         if (requestCode == REQUEST_CONTACTS) refreshContactSearch()
+        if (requestCode == si.safeer.lina.asistent.NezeleniKliciPogled.KODA_IMENIK && ::nastavitveMeni.isInitialized) nastavitveMeni.nezeleni.osvezi()
         if (requestCode == si.safeer.lina.asistent.LinaPogovorPogled.KODA_MIKROFON && ::samostojniPogled.isInitialized) samostojniPogled.poDovoljenjuMikrofona(granted)
         if (requestCode == REQUEST_NOTIFICATIONS && granted) startAudioSetup()
         if (requestCode == REQUEST_NOTIFICATIONS_MISSED) zaprtoOkno(si.safeer.lina.samostojna.OknoZagona.OBVESTILA)
