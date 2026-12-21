@@ -108,7 +108,8 @@ class NastavitveMeni(
             minimumHeight = dp(48)
             isChecked = nastavitve.load().sprejemKlicev
             setOnCheckedChangeListener { _, vklop ->
-                nastavitve.saveSprejemKlicev(vklop)
+                // neshranjeno stikalo bi se po ponovnem zagonu tiho vrnilo: lastnik mora to izvedeti
+                if (!nastavitve.saveSprejemKlicev(vklop)) android.widget.Toast.makeText(a, R.string.didnt_work, android.widget.Toast.LENGTH_LONG).show()
                 si.safeer.lina.transport.GatewayConnectionService.start(a) // stalno obvestilo pove novo stanje
             }
         }, lp(12))

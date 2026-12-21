@@ -115,6 +115,7 @@ class LinaSettingsLogicTest {
         val kv = MemKv()
         val s = LinaSettingsLogic(kv)
         assertTrue(s.load().sprejemKlicev, "manjkajoc kljuc = vklopljeno")
+        assertEquals("call_pickup_off", FailureMessages.resourceName("calls_disabled"), "zavrnjen dvig pove pravi razlog")
         s.saveSelectedLine("linija-a")
         s.save(40, "+99955501001", allowlistEnabled = true)
         assertTrue(s.saveSprejemKlicev(false))

@@ -33,8 +33,8 @@ export type FazaProjekta =
   | "narejeno"
   | "ni-narejeno";
 
-/** brez-meril: končano brez strojnega dokaza (kartica tega ne pokaže kot dokazano). */
-export type RazlogProjekta = "listina" | "meja" | "ustavil" | "ni-dokaza" | "napaka" | "brez-meril" | null;
+/** brez-meril: končano brez strojnega dokaza (kartica tega ne pokaže kot dokazano). delno: delavec sam izjavlja, da ni narejeno vse (T-11). */
+export type RazlogProjekta = "listina" | "meja" | "ustavil" | "ni-dokaza" | "napaka" | "brez-meril" | "delno" | null;
 
 export type VrstaMerila = "datoteka" | "preizkus" | "drevo" | "gradnja" | "besedilo" | "rocno" | "sprememba";
 

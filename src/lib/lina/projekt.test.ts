@@ -4,7 +4,10 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { generacijaModela, oceniModel, vrstniRed, type Kandidat } from "./izbira-mozganov.ts";
-import { ustvariOrkestrator } from "./orkestrator.server.ts";
+import { IzvajalecOrkestrator } from "./izvajalec-orkestrator.server.ts";
+import { ustvariOrkestrator, type KlicModela, type OdvisnostiOrkestratorja } from "./orkestrator.server.ts";
+import type { OrodjeOrkestratorja } from "./orkestrator.ts";
+import { sejeIzStanja } from "./seje.ts";
 import {
   razcleniDokazPreizkusa,
   razvrstiNamero,
@@ -22,6 +25,9 @@ import {
   potrdiListino,
   preberiProjekt,
   pripniNalogo,
+  samodejnoNadaljuj,
+  seznamProjektov,
+  sporociloIzida,
   zapisiProjekt,
 } from "./projekt.server.ts";
 
@@ -196,6 +202,9 @@ describe("Merila datotek: vhod in cela pot", () => {
       const vrste = async (cilj: string) => (await odpriProjekt(dir, cilj, { delovnaMapa: delo })).merila.map((m) => m.vrsta);
       assert.deepEqual(await vrste("Preglej mapo in zapiši povzetek, kaj je notri"), []);
       assert.deepEqual(await vrste("Preberi NALOGA.md in zapiši mi, kaj predlagaš"), []);
+      for (const c of ["Zapiši povzetek v NALOGA.md", "Shrani rezultat v NALOGA.md.", "Zapiši vse kar veš v NALOGA.md", "Shrani seznam ali povzetek v NALOGA.md", "Preglej mapo, nato zapiši NALOGA.md", "Save the summary to NALOGA.md"]) assert.deepEqual(await vrste(c), ["sprememba"], c);
+      for (const c of ["Zapiši mi, kaj piše v NALOGA.md", "Zapiši mi kaj piše v NALOGA.md", "Zapiši mi ali je rok v NALOGA.md", "Zapiši mi kateri koraki so v NALOGA.md", "Save me what is in NALOGA.md"]) assert.deepEqual(await vrste(c), [], c);
+      assert.deepEqual(await vrste("Zapiši povzetek. Podatki so v NALOGA.md"), []);
       assert.deepEqual(await vrste("Preglej NALOGA.md"), []);
       assert.deepEqual(await vrste("Uredi NALOGA.md"), ["sprememba"]);
       assert.deepEqual(await vrste("Uredi seznam po abecedi in mi ga povej"), []);
@@ -234,5 +243,161 @@ describe("D2: sočasni zapisi istega projekta", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("T-11: izjava delavca ob koncu naloge (zakljuci_nalogo)", () => {
+  type Korak = string | [string, Record<string, unknown>];
+  const izjavi = (izid: string, ostalo?: string[]): Korak => ["zakljuci_nalogo", { izid, ...(ostalo ? { ostalo } : {}) }];
+  const beri: OrodjeOrkestratorja = { razred: "branje", definicija: { ime: "beri_x", opis: "beri_x", parametri: { type: "object", properties: {} } }, izvedi: async () => ({ ok: true, rezultat: "vsebina" }) };
+
+  /** Naloga projekta s scenarijem modela (niz = končni odgovor, par = klic orodja; po koncu scenarija ponavlja zadnji odgovor). */
+  async function potek(scenarij: Korak[], m: { cilj?: string; brezProjekta?: boolean; pred?: (delo: string) => Promise<void>; dod?: OdvisnostiOrkestratorja; odobrenNacrt?: boolean } = {}) {
+    const dir = await mkdtemp(path.join(tmpdir(), "lina-izjava-"));
+    const delo = await mkdtemp(path.join(tmpdir(), "lina-izjava-delo-"));
+    try {
+      await m.pred?.(delo);
+      const vhodi: string[] = [];
+      const orodja: string[][] = [];
+      const ucenje: string[] = [];
+      let i = 0;
+      const klicModela: KlicModela = async (sporocila, defs) => {
+        vhodi.push(sporocila.map((x) => (x.vloga === "uporabnik" ? x.besedilo : "")).join("\n"));
+        orodja.push(defs.map((d) => d.ime));
+        const k = scenarij[Math.min(i++, scenarij.length - 1)]!;
+        return typeof k === "string"
+          ? { ok: true, besedilo: k, klici: [], usage: null, razlogKonca: "konec" }
+          : { ok: true, besedilo: "", klici: [{ id: "x", ime: k[0], argumenti: k[1] }], usage: null, razlogKonca: "orodje" };
+      };
+      const o = ustvariOrkestrator(dir, {
+        oceni: null, imaGeslo: async () => true, sprostiKernel: async () => false, razlogKonca: async () => null, prostoMb: async () => 100_000, orodja: [beri], klicModela,
+        ucenje: { predKorakom: async () => [], poKoraku: async () => ({ razumevanje: "ok", opomba: "" }), poNalogi: async (x: { izid: string }) => void ucenje.push(x.izid) } as unknown as NonNullable<OdvisnostiOrkestratorja["ucenje"]>,
+        ...m.dod,
+      });
+      const izvor = { naprava: "tel-1", zahteva: "z".repeat(24) };
+      const p = m.brezProjekta ? null : await odpriProjekt(dir, m.cilj ?? "Preglej mapo in povej, kaj je v njej", { delovnaMapa: delo, potrdiTakoj: true });
+      const n = p
+        ? (await pripniNalogo(dir, p.id, (cilj, projekt) => o.nova({ cilj, projekt, izvor, enojnaPotrditev: true, ...(m.odobrenNacrt ? { odobrenNacrt: true } : {}) }))).naloga
+        : await o.nova({ cilj: "Kaj je v mapi?" });
+      const s = await o.teci(n.id);
+      const projekt = p ? await preberiProjekt(dir, p.id) : null;
+      // izvajalec telefona bere z rednim registrom: stanje z orodjem tega preizkusa (beri_x, pisi_x) bi upraviceno zavrnil
+      const samoIzjave = scenarij.every((k) => typeof k === "string" || k[0] === "zakljuci_nalogo");
+      const telefon = p && s.faza === "koncano" && samoIzjave ? await new Promise<{ ok?: boolean; besedilo?: string }>((r, napaka) => {
+        const drzi = setTimeout(() => napaka(new Error("telefon ni dobil izida")), 10_000); // drzi tudi proces, dokler izid ne pride
+        void new IzvajalecOrkestrator({ root: dir, odmikPoizvedovanjaMs: 5 }).obnovi(izvor.zahteva, izvor.naprava, (d) => {
+          if (d.vrsta !== "izid") return;
+          clearTimeout(drzi);
+          r(d as { ok?: boolean; besedilo?: string });
+        });
+      }) : null;
+      const seja = p ? sejeIzStanja({ naloge: [{ ...s, projekt: p.id, nepreverjeno: false, potrditev: null, odlozene: [], primerCaka: false }], projekti: await seznamProjektov(dir, [s]) } as unknown as Parameters<typeof sejeIzStanja>[0])[0] : null;
+      let zagnano = 0;
+      const samo = p ? await samodejnoNadaljuj(dir, p.id, { naloge: async () => [s], dovoljeno: async () => true, zazeni: async () => void zagnano++, povej: async () => undefined }) : null;
+      return { s, projekt, telefon, seja, ucenje, vhodi, orodja, samo, zagnano };
+    } finally {
+      for (const x of [dir, delo]) await rm(x, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    }
+  }
+
+  it("brez meril, »delno« dvakrat: eno nadaljevanje, nato ni narejeno (projekt, telefon, seja, učenje, obvestilo)", async () => {
+    const r = await potek([izjavi("delno", ["preizkus ni pognan"]), "Večina je narejena.", izjavi("delno", ["preizkus ni pognan"]), "Preizkusa ne morem pognati."]);
+    assert.equal(r.s.koraki, 4);
+    assert.match(r.vhodi[2]!, /ni v celoti opravljena/);
+    assert.deepEqual([r.s.faza, r.s.razlog], ["koncano", "neuspeh"]);
+    assert.deepEqual([r.projekt?.faza, r.projekt?.razlog], ["ni-narejeno", "delno"]);
+    assert.equal(r.telefon?.ok, false);
+    assert.match(r.telefon?.besedilo ?? "", /preizkus ni pognan/);
+    assert.deepEqual([r.seja?.stanje, r.seja?.odlocitev], ["caka", "nadaljuj"]);
+    assert.deepEqual(r.ucenje, ["nepopolno"]);
+    assert.match(sporociloIzida(r.s, false), /^NI V CELOTI NAREJENO/);
+    assert.deepEqual([r.samo?.nadaljuj, r.zagnano], [false, 0], "po enem nadaljevanju odloči lastnik, brez samodejnih novih nalog");
+  });
+
+  it("»opravljeno« brez meril: narejeno brez strojnega dokaza, brez dodatnega kroga", async () => {
+    const r = await potek([izjavi("opravljeno"), "V mapi je ena datoteka."]);
+    assert.equal(r.s.koraki, 2);
+    assert.deepEqual([r.s.razlog, r.projekt?.faza, r.projekt?.razlog, r.telefon?.ok, r.seja?.stanje], ["dosezeno", "narejeno", "brez-meril", true, "narejeno"]);
+    assert.deepEqual(r.ucenje, ["uspeh"]);
+    assert.equal(r.s.odgovor, "V mapi je ena datoteka.");
+  });
+
+  it("brez izjave: natanko ena prošnja, nato konec brez uspeha v učenju; poročilo se ne izgubi in ne podvoji", async () => {
+    for (const drugi of ["[KONEC]", "Poročilo."]) {
+      const r = await potek(["Poročilo.", drugi]);
+      assert.equal(r.s.koraki, 2);
+      assert.match(r.vhodi[1]!, /zakljuci_nalogo/);
+      assert.deepEqual([r.s.faza, r.s.razlog, r.projekt?.faza, r.projekt?.razlog], ["koncano", null, "narejeno", "brez-meril"]);
+      assert.equal(r.s.odgovor, "Poročilo.");
+      assert.deepEqual(r.ucenje, ["nepopolno"]);
+      assert.deepEqual([r.telefon?.ok, r.seja?.stanje], [true, "narejeno"], "kot doslej: končano brez strojnega dokaza");
+    }
+    const r = await potek(["Poročilo.", izjavi("opravljeno"), "[KONEC]"]);
+    assert.deepEqual([r.s.koraki, r.s.razlog, r.s.odgovor], [3, "dosezeno", "Poročilo."]);
+  });
+
+  it("krajši popravek poročila po prošnji za izjavo se ne izgubi", async () => {
+    const r = await potek(["Vse tri datoteke so pregledane.", "Popravek: ena ni."]);
+    assert.equal(r.s.odgovor, "Vse tri datoteke so pregledane.\n\nPopravek: ena ni.");
+  });
+
+  it("»delno«, po nadaljevanju brez nove izjave: ena prošnja, nato ostane »delno«", async () => {
+    const r = await potek([izjavi("ni_opravljeno"), "Ne gre."]);
+    assert.equal(r.s.koraki, 4, "izjava, odgovor + nadaljevanje, odgovor + prošnja, odgovor");
+    assert.deepEqual([r.projekt?.faza, r.projekt?.razlog, r.telefon?.ok], ["ni-narejeno", "delno", false]);
+  });
+
+  it("poročilo ob dokončni meji porabe: brez prošnje, naloga se ne konča kot ustavljena", async () => {
+    let ura = Date.now();
+    const r = await potek(["Poročilo."], { dod: { zdaj: () => (ura += 1e11) } });
+    assert.deepEqual([r.s.koraki, r.s.faza, r.s.razlog, r.projekt?.faza, r.s.odgovor], [1, "koncano", null, "narejeno", "Poročilo."]);
+  });
+
+  it("»[KONEC]« po dodatnem delu ne uveljavi starega poročila brez opozorila", async () => {
+    const r = await potek(["Vse uspešno.", ["beri_x", {}], "[KONEC]"]);
+    assert.match(r.s.odgovor ?? "", /^Vse uspešno\.\n\nOpozorilo: /);
+  });
+
+  it("neuspela izjava razveljavi prejšnjo »opravljeno«", async () => {
+    const r = await potek([izjavi("opravljeno"), ["zakljuci_nalogo", { izid: "vse" }], "Poročilo.", "[KONEC]"]);
+    assert.deepEqual([r.s.koraki, r.s.razlog, r.projekt?.razlog], [4, null, "brez-meril"]);
+  });
+
+  it("ponavljanje izjave brez dela se ustavi; izjava v novem krogu ni ponovitev (tudi s praznim »ostalo«)", async () => {
+    const zanka = await potek([izjavi("opravljeno")]);
+    assert.deepEqual([zanka.s.faza, zanka.s.razlog], ["ustavljeno", "ponovitev"]);
+    // padlo merilo: vsak od treh poskusov znova izjavi isto; naloga se konca po merilih, ne kot ponovitev
+    const i = izjavi("opravljeno", []);
+    const r = await potek([i, i, "A.", i, i, "B.", i, i, "C."], { cilj: "Ustvari manjka.txt" });
+    assert.deepEqual([r.s.faza, r.s.razlog, r.projekt?.razlog], ["koncano", "neuspeh", "ni-dokaza"]);
+  });
+
+  it("klic drugega orodja izjavo razveljavi", async () => {
+    const r = await potek([izjavi("opravljeno"), ["beri_x", {}], "Poročilo."]);
+    assert.deepEqual([r.s.koraki, r.s.razlog], [4, null]);
+  });
+
+  it("z merili: »opravljeno« ne nadomesti padlega merila; »delno« prevlada nad izpolnjenimi", async () => {
+    const padlo = await potek([izjavi("opravljeno"), "Datoteka je zapisana."], { cilj: "Ustvari manjka.txt" });
+    assert.deepEqual([padlo.s.razlog, padlo.projekt?.faza, padlo.projekt?.razlog], ["neuspeh", "ni-narejeno", "ni-dokaza"]);
+    const delno = await potek([izjavi("delno", ["vsebina"]), "Prazna je.", izjavi("delno", ["vsebina"]), "Prazna je."], { cilj: "Ustvari je.txt", pred: (d) => writeFile(path.join(d, "je.txt"), "x").then(() => undefined) });
+    assert.deepEqual([delno.s.razlog, delno.projekt?.faza, delno.projekt?.razlog], ["neuspeh", "ni-narejeno", "delno"]);
+  });
+
+  it("izjava ni nezaupan podatek: varen korak po njej z odobrenim načrtom teče brez vprašanja", async () => {
+    let zapisov = 0;
+    const pisi: OrodjeOrkestratorja = { razred: "pisanje", potrditev: true, definicija: { ime: "pisi_x", opis: "pisi_x", parametri: { type: "object", properties: {} } }, izvedi: async () => { zapisov++; return { ok: true, rezultat: "ok" }; } };
+    const r = await potek([izjavi("delno"), "Manjka zapis.", ["pisi_x", {}], izjavi("opravljeno"), "Zapisano."], { odobrenNacrt: true, dod: { orodja: [pisi] } });
+    assert.equal(zapisov, 1);
+    assert.deepEqual([r.s.faza, r.s.razlog], ["koncano", "dosezeno"]);
+  });
+
+  it("vprašanje brez projekta: orodja ne vidi in ne dobi dodatnega kroga; v vitkem načinu ga projekt ima", async () => {
+    const r = await potek(["Ena datoteka."], { brezProjekta: true });
+    assert.equal(r.s.koraki, 1);
+    assert.ok(!r.orodja[0]!.includes("zakljuci_nalogo"));
+    const v = await potek([izjavi("opravljeno"), "Ena datoteka."], { dod: { jedroOrodij: [] } });
+    assert.ok(v.orodja[0]!.includes("zakljuci_nalogo"));
+    assert.deepEqual([v.s.koraki, v.s.razlog], [2, "dosezeno"]);
   });
 });

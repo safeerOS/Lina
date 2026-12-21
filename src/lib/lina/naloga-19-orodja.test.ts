@@ -232,6 +232,26 @@ describe("naloga 19: branje datotek samo v dovoljenih mapah", () => {
     }
   });
 
+  it("T-5: ~/ pri branju je domaca mapa; vse preverbe ostanejo, pri pisanju je ~/ zavrnjen z napotkom", async (t) => {
+    const { root, proj } = await okolje();
+    const o = poImenu(orodjaLine(root));
+    const beri = (pot: string) => o.get("preberi_datoteko")!.izvedi({ pot }, ctx());
+    const prejDom = process.env.HOME;
+    process.env.HOME = path.dirname(proj);
+    t.after(() => { process.env.HOME = prejDom; });
+    await mkdir(path.join(path.dirname(proj), ".ssh"));
+    await writeFile(path.join(path.dirname(proj), ".ssh", "id_rsa"), "ZASEBNO");
+    const ok = await beri("~/projekt/beri.txt");
+    assert.ok("ok" in ok && ok.ok && ok.rezultat.includes("druga vrstica"), JSON.stringify(ok));
+    for (const p of ["~/.ssh/id_rsa", "~/projekt/../zunaj/tuje.txt", "~/../x", "~/projekt/.env", "~/projekt/skrivno/a.txt", "~/zunaj/tuje.txt", "~/podatki/kljuci.json", "~", "~root/x", "projekt/~/beri.txt"]) {
+      const r = await beri(p);
+      assert.ok("ok" in r && !r.ok, `${p}: ${JSON.stringify(r)}`);
+    }
+    const z = await o.get("zapisi_datoteko")!.izvedi({ pot: "~/projekt/novo.txt", vsebina: "x" }, ctx());
+    assert.ok("ok" in z && !z.ok && /celo pot/.test(z.napaka), JSON.stringify(z));
+    await assert.rejects(stat(path.join(proj, "novo.txt")));
+  });
+
   it("brez dovoljenih map nic ne bere (ne domace mape)", async () => {
     const { root, proj } = await okolje();
     await writeFile(path.join(root, "claude-naloge.json"), JSON.stringify({ v: 1, mape: [], naloge: [] }));

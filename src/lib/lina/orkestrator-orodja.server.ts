@@ -8,6 +8,7 @@
  * - pisanje (vedno enkratna potrditev lastnika): zapisi_datoteko (nikoli prepis brez izrecnega prepisi, brez brisanja), ustvari_opomnik.
  * - ustvari_sliko (zunanje, brez potrditve): opis gre v lastnikov projekt Google; caka lastnika samo, ko je naloga okuzena ali je ze
  *   prebrala zasebne podatke (potrditevPoZasebnih, lastnik 26. 11. 2026).
+ * - obstojeca koda (T-12, 21. 12. 2026): zapisi_datoteko, dodaj_na_konec in uredi_kodo vprasajo za vsak klic (potrdiSprememboKode).
  * Naloga 38: zazeni_preizkuse samo v peskovniku (bwrap, sicer zavrnitev); zgradi_* izvedeta gradnjo projekta (potrditev, nikoli zunanja koda),
  * namesti_apk_na_telefon samo na izrecno napravo; odstrani_delovno_kopijo samo kopije Line (delovna-kopija.server.ts).
  * Izid je nezaupan podatek: ovije in preveri ga orkestrator.
@@ -16,6 +17,7 @@
 import { constants } from "node:fs";
 import { chmod, lstat, mkdir, open, readdir, readFile, realpath, stat, unlink, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
+import { homedir } from "node:os";
 import path from "node:path";
 import type { OrodjeOrkestratorja } from "./orkestrator.ts";
 import type { SpletOdv } from "./splet.ts";
@@ -130,6 +132,12 @@ async function dovoljenaPot(
   nacin: "beri" | "pisi",
   moznosti: { ustvariMape?: boolean } = {},
 ): Promise<{ pot: string; prepovedane: string[] } | { napaka: string }> {
+  if (typeof surova === "string" && surova.startsWith("~/")) {
+    // T-5: samo branje. Pri pisanju vrata dejanj, kopija pred prepisom in vprasanje lastniku berejo surovi argument in ~ ne razsirijo.
+    if (nacin === "pisi") return { napaka: `Pri pisanju ~/ ni dovoljen: uporabi celo pot (${path.join(homedir(), "…")}).` };
+    // zlepljeno, ne path.join: ta bi »..« pospravil pred preverbo spodaj
+    surova = `${await realpath(homedir()).catch(() => homedir())}${surova.slice(1)}`;
+  }
   if (typeof surova !== "string" || !path.isAbsolute(surova) || /[\u0000-\u001f\u007f]/.test(surova) || surova.split(/[\\/]+/).includes("..")) {
     return { napaka: "Pot mora biti absolutna, brez .. in brez kontrolnih znakov." };
   }
@@ -199,6 +207,45 @@ async function dovoljenaPot(
   if (poRealpath) return { napaka: poRealpath };
   return { pot: prava, prepovedane: m.prepovedane };
 }
+
+/**
+ * T-12: obstojeca datoteka je koda, razen ce je ocitno dokument ali dnevnik (neznana koncnica, brez koncnice in nastavitve - package.json,
+ * Makefile - so koda: raje vprasanje vec kot tiha sprememba). Dokument, ki se zacne s #!, je skripta; navodila agentom (AGENTS.md ...)
+ * dolocajo, kaj agent izvede.
+ */
+const DOKUMENT = /\.(?:txt|text|md|markdown|rst|adoc|org|csv|tsv|log|jsonl|ndjson|ics|srt|vtt)$/i;
+const KODA_TXT = /^(?:CMakeLists|(?:.*[-_.])?requirements(?:[-_.].*)?|constraints)\.txt$|^(?:AGENTS|CLAUDE|GEMINI|QWEN|GROK|SKILL|copilot-instructions)(?:\.local)?\.md$/i;
+async function jeKoda(p: string): Promise<boolean> {
+  if (!DOKUMENT.test(p) || KODA_TXT.test(path.basename(p))) return true;
+  const f = await odpriBrezPovezave(p, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+  try {
+    const { buffer, bytesRead } = await f.read(Buffer.alloc(2), 0, 2, 0);
+    return bytesRead === 2 && buffer.toString("latin1") === "#!";
+  } finally {
+    await f.close();
+  }
+}
+
+/**
+ * T-12 (lastnik 21. 12. 2026: »kode ne sme spremeniti brez potrditve«): sprememba OBSTOJECE kode zunaj delovne kopije te naloge in zunaj
+ * ~/Lina-naloge caka potrditev tega klica - true ustavi tudi odobren nacrt, enojno potrditev in Turbo. Odloca razresena pot; napaka
+ * preverbe = vprasanje (orkestrator). Vse drugo ostane po starem (undefined): false bi pomenil »brez vprasanja« in bi zrahljal potrditev: true.
+ */
+export const potrdiSprememboKode = (root: string) => async (a: Record<string, unknown>, k: { nalogaId: string }): Promise<boolean> => {
+  // shortcut: vrsta potrditevZa v orkestrator.ts pozna samo boolean, orkestrator pa undefined ze uposteva; ko se vrsta razsiri, pretvorba odpade
+  const poStarem = undefined as unknown as boolean;
+  const p = await dovoljenaPot(root, a.pot, "pisi", { ustvariMape: true });
+  if ("napaka" in p) return poStarem; // izvedi klic zavrne z istim razlogom
+  const st = await lstat(p.pot).catch((e: NodeJS.ErrnoException) => {
+    if (e.code === "ENOENT") return null;
+    throw e;
+  });
+  if (!st?.isFile()) return poStarem; // nova datoteka; mapo in povezavo izvedi zavrne
+  if (await (await razvoj()).jeKopijaNaloge(root, p.pot, k.nalogaId)) return poStarem;
+  const dom = await realpath(homedir()).catch(() => null);
+  if (dom && znotraj(path.join(dom, "Lina-naloge"), p.pot)) return poStarem;
+  return (await jeKoda(p.pot)) || poStarem;
+};
 
 /**
  * Naloga 19b N5: razlog, zakaj izid preberi_datoteko NI dobesedna vsebina datoteke (null = je): daljsa od enega kosa, neveljaven UTF-8,
@@ -755,6 +802,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
     {
       razred: "pisanje",
       potrditev: true,
+      potrditevZa: potrdiSprememboKode(root),
       prepisCele: (a) => ({ pot: a.pot, vsebina: a.vsebina }),
       definicija: {
         ime: "zapisi_datoteko",
@@ -816,6 +864,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
       // NALOGA-92: dnevniki, zapisniki, seznami - samo dodajanje (O_APPEND), brez branja obstojece vsebine in brez nove datoteke
       razred: "pisanje",
       potrditev: true,
+      potrditevZa: potrdiSprememboKode(root),
       definicija: {
         ime: "dodaj_na_konec",
         opis: "Doda besedilo na KONEC obstojece besedilne datoteke v dovoljeni mapi lastnika (lastnik potrdi). Obstojece vsebine ne bere in ne spremeni, zato je varno tudi za velike datoteke. Za dnevnike, zapisnike, sezname in porocila VEDNO to orodje, nikoli zapis cele datoteke. Nove datoteke ne ustvari (za to zapisi_datoteko).",
@@ -1320,6 +1369,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
     {
       razred: "pisanje",
       potrditev: true,
+      potrditevZa: potrdiSprememboKode(root),
       // NALOGA-92: zapisi = cela datoteka; zamenjaj = vrata izracunajo rezultat iz datoteke na disku (skrajsanje vprasa tudi tu)
       prepisCele: (a) => (a.vrsta === "zapisi" ? { pot: a.pot, vsebina: a.novaVsebina } : { pot: a.pot, stara: a.staraVsebina, nova: a.novaVsebina }),
       definicija: {

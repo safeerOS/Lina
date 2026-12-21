@@ -60,4 +60,32 @@ describe("naloga 53 (tocka 4): izid kode samo iz izvajanja", () => {
     assert.equal(f("Preizkusi so uspeli.", []), "Preizkusi so uspeli.", "brez trditve izida ni oznake");
     assert.equal(f(`X vrne 5. ${OZNAKA}`, []), `X vrne 5. ${OZNAKA}`, "ze oznaceno se ne podvoji");
   });
+
+  it("T-14: predlog v samo bralni nalogi ostane brez oznake; po klicu orodja kode jo ista vrstica dobi", async () => {
+    const porocilo = "- **Preizkus:**\n  - `f(1)` vrne 2.\n- **Zdaj:** `f(1)` vrne 1.";
+    const beri = { ime: "preberi_datoteko", argumenti: { pot: "a.ts" } };
+    const orodja = [orodje("preberi_datoteko", "koda"), orodje("uredi_kodo", "zapisano")];
+    assert.equal((await potek("Napiši predlog za funkcijo f.", [beri], orodja, porocilo)).odgovor, porocilo);
+    const s = await potek("Napiši predlog za funkcijo f.", [beri, { ime: "uredi_kodo", argumenti: { pot: "a.ts" } }], orodja, porocilo);
+    assert.equal(s.odgovor, `- **Preizkus:**\n  - \`f(1)\` vrne 2. ${OZNAKA}\n- **Zdaj:** \`f(1)\` vrne 1. ${OZNAKA}`);
+    const z = await potek("Napiši predlog za funkcijo f.", [beri, { ime: "poln_preizkus", argumenti: {} }], [...orodja, orodje("poln_preizkus", "zagnano")], porocilo);
+    assert.equal(z.odgovor, s.odgovor, "tudi gradnja in polni preizkus nista samo branje");
+  });
+
+  it("T-14: pod oznako predloga se trditev o izvedbi ne skrije; brez dvopičja ali zunaj zamika oznaka ostane", async () => {
+    const { oznaciNepreverjeneIzide: f } = await import("./orkestrator.ts");
+    for (const x of ["Predlog: f vrne 7.", "## Test: f returns 7.", "1. **Načrt**: f vrne 7.", "Pričakovano: f vrne 7.", "Primer:\n\n  - f vrne 7.\n    - g vrne 8."]) {
+      assert.equal(f(x, [], true), x);
+      assert.notEqual(f(x, []), x, "privzeto (naloga z orodji kode) velja staro pravilo");
+    }
+    for (const x of [
+      "Funkcija vrne 7.", "Preizkus vrne 7.", "Zdaj funkcija vrne 7.",
+      "Preizkus: pognala sem ga in vrne 7.", "Preizkus: pognala sem ga. Vrne 7.", "Preizkus: f je vrnila 7.", "Test: it passed and returns 7.",
+      "- Preizkus: zagnala sem ga\n  - vrne 7.", "- Preizkus:\n  - uspel je\n  - vrne 7.",
+      "Preizkus: vsi testi pass, f vrne 7.", "Test: all green, returns 7.", "Preizkus: f vrne 7 (vsi testi zeleni).",
+      "- Preizkus: npm test vrne 0.", "- Preizkus: `npm test` izpiše 25 passing.", "- Preizkus: ukaz konča z exit 0 in izpiše \"25 tests\".",
+      "- Preizkus: s popravkom izpiše 25 passing.", "Preizkus: izpiše 0 failures.",
+      "- Preizkus:\n  - f(1)\n- Funkcija vrne 7.", "Preizkus:\nFunkcija vrne 7.", "Preizkus:\n  Funkcija vrne 7.",
+    ]) assert.equal(f(x, [], true), `${x} ${OZNAKA}`, x);
+  });
 });

@@ -493,7 +493,14 @@ export function jeUspelTek(rezultat: string): boolean {
 // konec stavka tudi za oznako (stavek za oznako, ki jo je napisal model, se preveri posebej)
 const KONEC_STAVKA = new RegExp(`(?<=[.!?]|${OZNAKA_NEPREVERJENO.replace(/[[\]]/g, "\\$&")})\\s+`);
 
-export function oznaciNepreverjeneIzide(odgovor: string, izpisi: readonly string[]): string {
+/** T-14: vrstica predloga (»- **Preizkus:** ...«); dvopicje za oznako je obvezno (»Preizkus vrne 7.« je trditev). */
+const VRSTICA_PREDLOGA = /^\s*(?:(?:[-*+•]|\d+[.)]|#{1,6})\s+)?(?:\*\*|__)?(?:predlog|preizkus|na[cč]rt|primer|pri[cč]akovano|zdaj|proposal|test|plan|example|expected|now)(?:\*\*|__)?\s*:/iu;
+const ALINEJA = /^\s*(?:[-*+•]|\d+[.)])\s/u;
+/** Trditev, da se je nekaj ZE izvedlo (tudi pretekli cas »je vrnila«), ali izid teka preizkusov (»npm test vrne 0«, »25 passing«): v predlogu ni dovoljena brez dokaza. */
+const TRDITEV_IZVEDBE = /(?<!\p{L})(?:(?:zagnal|pognal|izvedl|uspel|prestal|preveril|preizkusil|testiral|vrnil|izpisal)[aoi]?|izvedel|zagnan\p{L}*|pognan\p{L}*|uspe[sš]n\p{L}*|ran|passed|executed|verified|tested|succeeded|returned|printed|pass(?:es|ing)?|zelen\p{L}*|green|exit|failures?|npm|npx|pnpm|yarn|pytest|vitest|gradlew?|(?:\d+\s+)(?:tests?|test(?:ov|i|a)|preizkus(?:ov|i|a)))(?!\p{L})/iu;
+
+/** nacrti (T-14): naloga ni poklicala orodij kode - vrstica predloga in njene globlje alineje niso trditev o izidu, dokler ne trdijo izvedbe. */
+export function oznaciNepreverjeneIzide(odgovor: string, izpisi: readonly string[], nacrti = false): string {
   const ciste = izpisi.map(izpisIzvajanja);
   const dokazi = ciste.map(normiraj);
   const surovi = ciste.map((t) => t.toLowerCase());
@@ -505,7 +512,16 @@ export function oznaciNepreverjeneIzide(odgovor: string, izpisi: readonly string
       ? surovi.some((d) => new RegExp(`(?<![\\p{L}\\p{N}_.])${ubezi(x)}(?![\\p{L}\\p{N}_])`, "u").test(d))
       : dokazi.some((d) => d.includes(x));
   // krog 2 V1, N2: vsaka vrstica (tudi v bloku ```) in vsak stavek posebej; preskoci se samo stavek, ki ze ima oznako
-  return odgovor.split("\n").map((vrstica) => vrstica.split(KONEC_STAVKA).map((st, i, vsi) => {
+  let zamikPredloga: number | null = null;
+  const vPredlogu = (vrstica: string): boolean => {
+    if (!nacrti || !vrstica.trim()) return false;
+    const zamik = vrstica.search(/\S/);
+    if (zamikPredloga === null || zamik <= zamikPredloga || !ALINEJA.test(vrstica)) zamikPredloga = VRSTICA_PREDLOGA.test(vrstica) ? zamik : null;
+    // trditev izvedbe konca predlog tudi za alineje za njo
+    if (TRDITEV_IZVEDBE.test(vrstica)) zamikPredloga = null;
+    return zamikPredloga !== null;
+  };
+  return odgovor.split("\n").map((vrstica) => vPredlogu(vrstica) ? vrstica : vrstica.split(KONEC_STAVKA).map((st, i, vsi) => {
     // stavek ze ima oznako (v sebi ali takoj za njim)
     if (st.includes(OZNAKA_NEPREVERJENO) || vsi[i + 1]?.startsWith(OZNAKA_NEPREVERJENO)) return st;
     const m = TRDITEV_IZIDA.exec(st);
@@ -532,6 +548,13 @@ export const JEDRO_ORODIJ: ReadonlyArray<string> = [
   "isci_v_izpisu",
 ];
 
+/** T-11 (lastnik 21. 12. 2026): izjava delavca o izidu naloge projekta; nikoli se ne ugiba iz besedila odgovora. */
+export const IME_ZAKLJUCKA = "zakljuci_nalogo";
+export type IzjavaDelavca = { izid: "opravljeno" | "delno" | "ni_opravljeno"; ostalo?: string[] };
+/** Samo naloga projekta (navadno vprasanje orodja ne vidi in dodatnega klica ne potrebuje). */
+export const NAVODILO_ZAKLJUCKA =
+  ` Ko je delo te naloge koncano (pri vec korakih ob zadnjem koraku), tik pred koncnim odgovorom poklici ${IME_ZAKLJUCKA}: izid opravljeno samo, ce je narejeno vse narocilo lastnika, ` +
+  "sicer delno ali ni_opravljeno s seznamom ostalo. Klic drugega orodja po izjavi jo razveljavi.";
 export const NAVODILO_VITKIH_ORODIJ =
   " Vitki nacin: ob vsakem koraku vidis samo jedro orodij. Ce orodja za korak ni med danimi (npr. gradnja APK, naprava, okno racunalnika, " +
   `Slack, commit, potisk), ga najprej poisci z ${IME_ISKANJA_ORODIJ} (kljucne besede); najdena orodja so na voljo od naslednjega koraka.`;
@@ -567,6 +590,8 @@ export function poisciOrodja(definicije: ReadonlyArray<DefinicijaOrodja>, poizve
 export const NAVODILO_ORKESTRATORJA =
   "Si Lina, asistentka, ki samostojno izvede nalogo lastnika z orodji. Delaj po korakih: najprej kratek nacrt (orodje porocaj_vmesno), " +
   "nato orodja; po vsakem pomembnem koraku porocaj_vmesno z izidom. " +
+  // T-12 (lastnik 21. 12. 2026)
+  "V nacrtu loci »pripravim predlog sprememb (staro -> novo)« od »spremenim po potrditvi«; obstojece kode ne spreminjaj brez lastnikove potrditve. " +
   "Za programiranje in razvoj vzpostavis avtonomni cikel (Autonomous Loop): " +
   "1. Orientacija: najprej lociraj projekt z poisci_projektne_poti ali preglej_projekt, preglej konfiguracijo gradnje (build.gradle.kts/build.gradle, package.json). " +
   "2. Raziskovanje kode: uporabi isci_v_kodi in preberi_datoteko za razumevanje arhitekture pred spreminjanjem. " +

@@ -25,9 +25,7 @@ class LinaSettingsStore(context: Context) {
         logic.saveSelectedLine(lineId)
     }
 
-    fun saveSprejemKlicev(vklop: Boolean) {
-        logic.saveSprejemKlicev(vklop)
-    }
+    fun saveSprejemKlicev(vklop: Boolean): Boolean = logic.saveSprejemKlicev(vklop)
 
     fun lineIdKey(): ByteArray? = logic.lineIdKey()
 

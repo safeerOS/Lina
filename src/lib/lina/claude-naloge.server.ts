@@ -123,7 +123,7 @@ import {
 import { jeWindows, koncnicaIzvedljive, platformaZdaj, programPeskovnika, ukazTerminala, type Platforma } from "./platforma.server.ts";
 import { jeNovProjekt, sestaviPregledProjekta } from "./pregled-projekta.server.ts";
 import { kazaloZaProjekt, zapisiOpazanjeNaloge } from "./spomin-nalog.server.ts";
-import { resolveDataDir, writeJson, zamenjajDatoteko, zasedenoIme } from "./store.server.ts";
+import { readJsonFile, resolveDataDir, writeJson, zamenjajDatoteko, zasedenoIme } from "./store.server.ts";
 import { jeSistemskaMapa } from "./zapiski-mapa.server.ts";
 import { casZagonaProcesa } from "./tunel.server.ts";
 
@@ -504,7 +504,8 @@ function vVrsti<T>(root: string, delo: () => Promise<T>): Promise<T> {
 
 async function preberi(root: string): Promise<Stanje> {
   try {
-    const s = JSON.parse(await readFile(path.join(root, DATOTEKA_STANJA), "utf8")) as Partial<Stanje>;
+    // P-5.2: pokvarjena datoteka gre v .pokvarjen, sicer bi jo naslednji zapis prepisal s praznim stanjem
+    const s = (await readJsonFile<Partial<Stanje>>(root, DATOTEKA_STANJA, { premakniPokvarjen: true })) ?? {};
     const agenti: Partial<Record<AgentId, boolean>> = {};
     if (s.agenti && typeof s.agenti === "object") for (const a of AGENTI) if (typeof s.agenti[a] === "boolean") agenti[a] = s.agenti[a];
     return {

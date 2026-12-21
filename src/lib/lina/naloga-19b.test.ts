@@ -200,6 +200,18 @@ describe("naloga 19b N2: dovoljene in prepovedane mape samo s podpisom ukaza las
     assert.match(napakaIz(await orodje(root, "preberi_datoteko").izvedi({ pot: path.join(proj, "beri.txt") }, ctx())), /Ni dovoljenih map/);
   });
 
+  it("P-5.2: pokvarjeno stanje nalog pred naslednjim zapisom ostane v .pokvarjen (vrsta, mape in podpisi se ne izgubijo)", async () => {
+    const { baza, root } = await okolje();
+    const token = await setupOwner("geslo-test-1234", root);
+    await potrdiOpozorilo(root);
+    const o = { dom: path.join(baza, "dom") };
+    await mkdir(o.dom, { recursive: true });
+    await writeFile(path.join(root, "claude-naloge.json"), "{ne json");
+    await ukazClaudeNalog(token, { ukaz: "pregledovalec", agent: "claude" }, root, o);
+    assert.equal(await readFile(path.join(root, "claude-naloge.json.pokvarjen"), "utf8"), "{ne json");
+    assert.equal(JSON.parse(await readFile(path.join(root, "claude-naloge.json"), "utf8")).pregledovalec, "claude");
+  });
+
   it("krog zapis-branje: ukaz lastnika mape in prepovedane podpise, drug zapis stanja podpis ohrani, orodje bere", async () => {
     const { baza, root, proj } = await okolje(false);
     const token = await setupOwner("geslo-test-1234", root);

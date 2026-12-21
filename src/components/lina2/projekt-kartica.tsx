@@ -36,6 +36,7 @@ const RAZLOG: Record<NonNullable<JavniProjekt["razlog"]>, Beseda2> = {
   "ni-dokaza": "prRNiDokaza",
   napaka: "prRNapaka",
   "brez-meril": "prFBrezMeril",
+  delno: "prRDelno",
 };
 
 type StanjeMerila = JavniProjekt["merila"][number]["stanje"];

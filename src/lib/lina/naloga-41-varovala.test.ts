@@ -87,7 +87,7 @@ describe("naloga 41: varovalo orodij po nezaupanem besedilu", () => {
     await cakaj(async () => ["caka-potrditev", "koncano"].includes((await o3.preberi(n3.id))?.faza ?? ""));
     await cakaj(async () => (await o3.preberi(n3.id))?.faza === "koncano");
     assert.equal(spleta3, 0);
-    assert.ok((await o3.preberi(n3.id))!.sporocila.some((x) => x.vloga === "uporabnik" && x.izid?.ime === "splet" && /ni dovolil/.test(x.besedilo)), "splet je bil odlozen in ob roku zavrnjen");
+    assert.ok((await o3.preberi(n3.id))!.sporocila.some((x) => x.vloga === "uporabnik" && x.izid?.ime === "splet" && /ni odgovoril; korak NI izveden/.test(x.besedilo)), "splet je bil odlozen in ob roku ni izveden (T-8: rok ni zavrnitev)");
   });
 
   it("odgovor z naprave (/nadaljuj, lahko samodejen) ni lastnikovo sporocilo: varovala ne ponastavi in gre v nalogo kot podatek", async () => {

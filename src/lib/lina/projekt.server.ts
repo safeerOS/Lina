@@ -7,7 +7,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
-import { PRIVZETI_PRORACUN, type Proracun } from "./orkestrator.ts";
+import { IME_ZAKLJUCKA, PRIVZETI_PRORACUN, type IzjavaDelavca, type Proracun } from "./orkestrator.ts";
 import { podpisStanja, type StanjeNaloge } from "./orkestrator.server.ts";
 import {
   ID_PROJEKTA_RE,
@@ -224,6 +224,15 @@ async function imaNodePreizkuse(mapa: string): Promise<boolean> {
 const SPREMINJA_RE = /(?:^|[\s,.;:(])(?:naredi|ustvari|zgradi|napi[sš]i|popravi|implementiraj|refaktoriraj|posodobi|dodaj|spremeni|odpravi|create|build|make|write|fix|implement|refactor|update|add|change)(?=$|[\s,.;:)])/iu;
 /** T-2: ti glagoli pomenijo spremembo samo ob datoteki (»zapiši mi, kaj predlagaš« in »uredi seznam po abecedi« sta odgovor). */
 const ZAPISE_DATOTEKO_RE = /(?:^|[\s,.;:(])(?:zapi[sš]i|shrani|save)(?=$|[\s,.;:)])/iu;
+const VPRASALNICA_RE = /^\s*(?:(?:mi|nam|me|us)\s+)?(?:kaj|kar|ali|kako|kdo|kje|kdaj|zakaj|koliko|kater\p{L}*|what|which|how|who|where|when|why|whether)(?=\s)/iu;
+/** Isti stavek pove, kam (»zapiši povzetek v notes.txt«, »shrani notes.txt«): sprememba je merilo tudi, ko datoteka že obstaja. */
+function zapisujeVDatoteko(cilj: string, delovnaMapa?: string): boolean {
+  return cilj.split(/[,;!?\n]|\.(?=\s|$)/).some((del) => {
+    const g = ZAPISE_DATOTEKO_RE.exec(del);
+    // »zapiši mi kaj piše v notes.txt« je vprasanje o datoteki, ne zapis vanjo
+    return !!g && !VPRASALNICA_RE.test(del.slice(g.index + g[0].length)) && [...del.slice(g.index + g[0].length).matchAll(/(?:^\s*|\s(?:v|to|into|in|datoteko|file)\s+)(\S+)/giu)].some((m) => datotekeIzCilja(m[1]!, delovnaMapa).length > 0);
+  });
+}
 const UREJA_DATOTEKO_RE = /(?:^|[\s,.;:(])(?:uredi|dopolni|izbolj[sš]aj|edit|improve)(?=$|[\s,.;:)])/iu;
 
 function besediloMerila(p: Preverjanje): string {
@@ -260,7 +269,7 @@ export function izpeljiZacetnaMerila(cilj: string, mapa?: { imaPreizkuse: boolea
   const merila = izpeljiIzCilja(cilj, mapa);
   // privzeta merila samo za nalogo, ki nekaj ustvari ali spremeni; pregled ali vprašanje (»preveri mapo«) ne sme pasti, ker ni nič zapisal
   const spreminja = SPREMINJA_RE.test(cilj)
-    || (ZAPISE_DATOTEKO_RE.test(cilj) && merila.some((m) => m.vrsta === "datoteka"))
+    || (ZAPISE_DATOTEKO_RE.test(cilj) && (merila.some((m) => m.vrsta === "datoteka") || zapisujeVDatoteko(cilj, mapa.pot)))
     || (UREJA_DATOTEKO_RE.test(cilj) && datotekeIzCilja(cilj, mapa.pot).length > 0);
   if (spreminja) {
     if (mapa.imaPreizkuse && !merila.some((m) => m.vrsta === "preizkus")) merila.push(novoMerilo(merila.length + 1, { vrsta: "preizkus", ukaz: ["node", "--test"], parser: "tap" }));
@@ -721,7 +730,8 @@ function odlocitevZa(p: Projekt, naloga: NalogaZaProjekt | undefined, zastal: bo
     razlogProjekta: p.razlog,
     listinaPotrjena: !!p.listina?.potrjeno,
     samodejno: p.samodejno ?? 0,
-    razlogKonca: naloga ? (naloga.razlog ?? "neznano") : null,
+    // T-11: po izjavi »delno« je naloga že enkrat nadaljevala; o novi nalogi odloči lastnik
+    razlogKonca: p.razlog === "delno" ? "neznano" : naloga ? (naloga.razlog ?? "neznano") : null,
     // izpis preverjanja pride iz delovne mape (nezaupano) in gre v navodilo nove naloge: vbrizg v njem šteje kot nezaupana vsebina
     // v navodilo gre tudi izpis zadnjega dokaza (uspelega ali padlega)
     okuzeno: !!naloga?.okuzeno || [zadnjiPadec, p.dokazi.at(-1)?.izpis].some((i) => !!i && zaznajVbrizg(i).nezaupano),
@@ -1204,19 +1214,25 @@ export async function preveriMerilo(
 }
 
 export type IzidKoncaDelavca =
-  | { odlocitev: "nadaljuj"; sporocilo: string }
-  | { odlocitev: "koncaj"; razlog: "dosezeno" | "neuspeh"; porocilo: string };
+  | { odlocitev: "nadaljuj"; sporocilo: string; /** T-11: enkratna prošnja, ki jo orkestrator šteje */ prosnja?: "delno" | "izjava" }
+  // null: končano brez meril in brez izjave delavca (konec, a ne uspeh v učenju)
+  | { odlocitev: "koncaj"; razlog: "dosezeno" | "neuspeh" | null; porocilo: string };
+
+/** T-11: izjava delavca o izidu naloge in katera enkratna prošnja je še dovoljena. */
+export type ZakljucekDelavca = { izjava?: IzjavaDelavca; smeNadaljevati?: boolean; smeVprasati?: boolean };
 
 /**
  * 3/4: Sodnik ob koncu delavca orkestratorja.
  * - Če ima projekt preverljiva merila, jih požene s kodo; brez dokaza nikoli ne postavi `narejeno`.
  * - Če katero merilo pade in so še poskusi (< 3), vrne zanko v `tece` z izpisom padlega dokaza.
  * - Če projekt nima nobenih strojnih meril (čista raziskovalna/izvedbena naloga), zaključi z odgovorom delavca.
+ * - T-11: izjava »delno« ali »ni_opravljeno« prevlada nad izpolnjenimi merili; »opravljeno« padlega merila nikoli ne nadomesti.
  */
 export async function obKoncuDelavca(
   root: string,
   stanje: Pick<StanjeNaloge, "id" | "projekt" | "odgovor">,
   odgovorModela: string,
+  zakljucek: ZakljucekDelavca = {},
 ): Promise<IzidKoncaDelavca> {
   if (!stanje.projekt) {
     return { odlocitev: "koncaj", razlog: "dosezeno", porocilo: odgovorModela };
@@ -1258,8 +1274,36 @@ export async function obKoncuDelavca(
     };
   }
 
+  const { izjava } = zakljucek;
+  const en = p.jezik === "en";
+  const koncajDelno = async (meritve: Partial<Projekt> = {}): Promise<IzidKoncaDelavca> => {
+    const ostalo = izjava?.ostalo?.length ? izjava.ostalo.join("; ") : "";
+    if (zakljucek.smeNadaljevati) {
+      return {
+        odlocitev: "nadaljuj",
+        prosnja: "delno",
+        sporocilo: en
+          ? `By your own statement the task is not fully done${ostalo ? `: ${ostalo}` : ""}. Finish what you can without the owner, declare the outcome again with ${IME_ZAKLJUCKA}, then give the complete final report.`
+          : `Naloga po tvoji izjavi še ni v celoti opravljena${ostalo ? `: ${ostalo}` : ""}. Dokončaj, kar lahko brez lastnika, nato izid znova izjavi z ${IME_ZAKLJUCKA} in podaj celotno končno poročilo.`,
+      };
+    }
+    await spremeniProjekt(root, p!.id, (sv) => ({ ...sv, ...meritve, faza: "ni-narejeno", razlog: "delno", koraki: sv.koraki.map((k) => (k.id === korakId ? { ...k, stanje: "padel" as const } : k)) }));
+    const naslov = izjava?.izid === "ni_opravljeno" ? (en ? "NOT DONE." : "NI NAREJENO.") : en ? "NOT FULLY DONE." : "NI V CELOTI NAREJENO.";
+    return { odlocitev: "koncaj", razlog: "neuspeh", porocilo: `${naslov}${ostalo ? ` ${en ? "Remaining" : "Manjka"}: ${ostalo}` : ""}\n\n${odgovorModela}` };
+  };
+  const prosiIzjavo: IzidKoncaDelavca = {
+    odlocitev: "nadaljuj",
+    prosnja: "izjava",
+    sporocilo: en
+      ? `Before the end, declare the outcome of the task with ${IME_ZAKLJUCKA} (opravljeno = done, delno = partly, ni_opravljeno = not done). Your report is saved; do not repeat it, then answer only [KONEC].`
+      : `Pred koncem izjavi izid naloge z ${IME_ZAKLJUCKA} (opravljeno, delno ali ni_opravljeno). Poročilo je shranjeno; ne ponavljaj ga, nato odgovori samo [KONEC].`,
+  };
+  const niVsega = izjava !== undefined && izjava.izid !== "opravljeno";
+
   // Če ni nobenih formalnih meril (npr. splošno preverjanje), zaključimo čisto
   if (p.merila.length === 0) {
+    if (zakljucek.smeVprasati) return prosiIzjavo;
+    if (niVsega) return koncajDelno();
     await spremeniProjekt(root, p!.id, (sv) => ({
       ...sv,
       faza: "narejeno",
@@ -1267,7 +1311,7 @@ export async function obKoncuDelavca(
       razlog: "brez-meril",
       koraki: sv.koraki.map((k) => (k.id === korakId ? { ...k, stanje: "dokazan" } : k)),
     }));
-    return { odlocitev: "koncaj", razlog: "dosezeno", porocilo: odgovorModela };
+    return { odlocitev: "koncaj", razlog: izjava ? "dosezeno" : null, porocilo: odgovorModela };
   }
 
   const noviDokazi: Dokaz[] = [...p.dokazi];
@@ -1290,6 +1334,9 @@ export async function obKoncuDelavca(
   }
 
   if (padla.length === 0) {
+    // merila so izpolnjena, po »delno« pa ni nove izjave: enkrat vprašaj, ne ugibaj
+    if (niVsega && zakljucek.smeVprasati) return prosiIzjavo;
+    if (niVsega) return koncajDelno({ merila: novaMerila, dokazi: noviDokazi });
     await spremeniProjekt(root, p!.id, (sv) => ({
       ...sv,
       faza: "narejeno",

@@ -78,7 +78,11 @@ object FailureMessages {
         "audio_not_returned",
     )
 
-    fun resourceName(code: String?): String = if (code != null && code in known) code else "didnt_work"
+    fun resourceName(code: String?): String = when (code) {
+        "calls_disabled" -> "call_pickup_off" // isto besedilo kot v vrstici stanja
+        in known -> code!!
+        else -> "didnt_work"
+    }
 }
 
 /**

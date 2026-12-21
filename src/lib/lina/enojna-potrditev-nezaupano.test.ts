@@ -145,6 +145,22 @@ describe("enojna potrditev / Turbo: nezaupano in argumenti", () => {
     });
   });
 
+  it("T-9: dogodek po »da« ne obljubi naloge brez vprašanj (po branju in pred tveganim korakom Lina vpraša znova)", async () => {
+    await zMapo(async (root) => {
+      const z: OrodjeOrkestratorja = { ...ukaz("ukaz_x"), potrditev: true, potrditevZa: undefined };
+      const o = ustvariOrkestrator(root, { ...brez, orodja: [z], klicModela: model([["ukaz_x", "ls"]]) });
+      const n = await o.nova({ cilj: "Poglej.", tip: "programiranje", enojnaPotrditev: true });
+      await o.teci(n.id);
+      const v = stanjeVprasanjZaRoot(root).vprasanja.find((x) => x.naloga === n.id && x.stanje === "caka")!;
+      await odgovoriNaVprasanje(root, v.id, "dovoli", v.zgostitev, "lastnik");
+      await cakajNa(() => izvedeno.length > 0);
+      const d = (await o.preberi(n.id))!.dogodki.find((x) => x.besedilo.includes("potrdil"));
+      assert.ok(d, "beseda »potrdil« ostane (telefon po njej izbira dogodke)");
+      assert.doesNotMatch(d.besedilo, /brez dodatnih vprašanj/);
+      assert.match(d.besedilo, /vprašam znova/);
+    });
+  });
+
   it("ECC: kljuc Orce ne trci in ne vsebuje polj, ki jih izvedba ignorira", () => {
     // poslji: mapa se ne porabi; locilo v besedilu ne sme ponarediti drugega kljuca
     assert.notEqual(kljucEnojneOrce({ dejanje: "poslji", terminal: "T", mapa: "c|d", besedilo: "ls" }), kljucEnojneOrce({ dejanje: "poslji", terminal: "T", mapa: "c", besedilo: "d|ls" }));
