@@ -156,9 +156,9 @@ describe("opazujSpremembe: tok, zamik, mir (lazni casovniki)", () => {
     let izid: string | null = null;
     let kdaj = -1;
     void o.pocakajMir(300, 5000).then((i) => { izid = i; kdaj = Date.now(); });
-    await tok(1900);
+    await tok(1750); // H2: med cakanjem so slike na 150 ms, zato je mir potrjen takoj po 300 ms (prej sele ob naslednji sliki)
     assert.equal(izid, null, "zaslon se se spreminja");
-    await tok(300);
+    await tok(450);
     assert.equal(izid, "mir");
     assert.ok(kdaj >= 1800 && kdaj <= 2100, String(kdaj));
     o.ustavi();
@@ -174,6 +174,30 @@ describe("opazujSpremembe: tok, zamik, mir (lazni casovniki)", () => {
     await tok(500);
     assert.equal(izid, "mir");
     o.ustavi();
+  });
+
+  it("H2 (0.2.64): dokler kdo caka, so slike na 150 ms; mir je potrjen kmalu po 300 ms, brez cakajocih ostane 500 ms", async () => {
+    const { o, zajem } = postavi(() => ravna());
+    await tok(550); // slike pri 0 in 500; naslednja bi bila sele pri 1000
+    let kdaj = -1;
+    void o.pocakajMir(300, 5000).then(() => { kdaj = Date.now(); });
+    await tok(500);
+    assert.ok(kdaj >= 850 && kdaj <= 900, `mir ob ${kdaj} ms (cakanje od 550)`);
+    const pred = zajem.mock.callCount();
+    await tok(2000);
+    assert.ok(zajem.mock.callCount() - pred <= 4, "brez cakajocih spet najvec 2 sliki na sekundo");
+    o.ustavi();
+  });
+
+  it("H2 (0.2.64): pocasen zajem razredci slike tudi med cakanjem", async () => {
+    const zajem = mock.fn(() => new Promise<Slicica>((r) => setTimeout(() => r(ravna()), 400)));
+    const z = opazujSpremembe({ zajem, zaslon: () => LINA, okolje: {} });
+    assert.ok(z.ok);
+    if (!z.ok) return;
+    void z.opazovalec.pocakajMir(60_000, 60_000);
+    await tok(4000);
+    assert.equal(zajem.mock.callCount(), 4, "zajem 400 ms + premor 800 ms");
+    z.opazovalec.ustavi();
   });
 
   it("pocakajMir: slika, katere zajem se je zacel pred cakanjem, ne steje", async () => {
@@ -301,7 +325,7 @@ describe("pocakajPoDejanju: en opazovalec za vsa dejanja (lazni casovniki)", () 
     void pocakajPoDejanju(undefined, o);
     const pred = zajem.mock.callCount();
     await tok(5000);
-    assert.ok(zajem.mock.callCount() - pred <= 11, "drugo dejanje ne zacne drugega toka");
+    assert.ok(zajem.mock.callCount() - pred <= 13, "drugo dejanje ne zacne drugega toka");
     await tok(10_000);
     const prej = zajem.mock.callCount();
     await tok(5000);

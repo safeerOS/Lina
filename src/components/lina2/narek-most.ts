@@ -1,11 +1,14 @@
 /** 0.2.46 narek v tuje polje: lupina (main.js) klice te funkcije z executeJavaScript; besedilo prilepi lupina sama. */
-import { narekFn, urediOznacenoFn } from "@/lib/lina/functions.ts";
+import { narekFn, ukazAvtonomijeFn, urediOznacenoFn, zankaZaslonaUkazFn } from "@/lib/lina/functions.ts";
 import { kodiraj, odpriMikrofon } from "./pogovor.tsx";
+import { ustaviOboje } from "./ustavi-vse.ts";
 
-type Okno = Window & { __linaUrediOznaceno?: (ukaz: string, oznaceno: string) => Promise<unknown>; __linaNarekZacni?: () => Promise<boolean>; __linaNarekKoncaj?: () => Promise<unknown>; __linaNarekZavrzi?: () => void };
+type Okno = Window & { __linaUstaviVse?: () => Promise<{ zanka: boolean; vse: boolean }>; __linaUrediOznaceno?: (ukaz: string, oznaceno: string) => Promise<unknown>; __linaNarekZacni?: () => Promise<boolean>; __linaNarekKoncaj?: () => Promise<unknown>; __linaNarekZavrzi?: () => void };
 
 export function namestiMostNareka(): () => void {
   const w = window as Okno;
+  // L2a (0.2.64): »Ustavi vse« iz lupine (Ctrl+Alt+S, pladenj)
+  w.__linaUstaviVse = () => ustaviOboje(() => zankaZaslonaUkazFn({ data: { ukaz: "ustavi" } }), () => ukazAvtonomijeFn({ data: { ukaz: { ukaz: "ustavi" } } }));
   let snemalnik: MediaRecorder | null = null;
   let kosi: Blob[] = [];
   const zapri = () => {
@@ -75,6 +78,7 @@ export function namestiMostNareka(): () => void {
   };
   return () => {
     w.__linaNarekZavrzi?.();
+    delete w.__linaUstaviVse;
     delete w.__linaNarekZacni;
     delete w.__linaNarekKoncaj;
     delete w.__linaNarekZavrzi;

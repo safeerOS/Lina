@@ -141,19 +141,19 @@ export function jeBliznjicaDoka(e: { key: string; ctrlKey: boolean; metaKey: boo
   return e.key === "." && (e.ctrlKey || e.metaKey) && !e.altKey;
 }
 
-/** Trajanje zadnjega koraka s streznika: { korak, model, lastnik, izvedba } (ms). Odsotno, pokvarjeno ali se brez koraka = null. */
-export type TrajanjeDoka = { korak: number; model: number; izvedba: number };
+/** Trajanje zadnjega koraka s streznika: { korak, branje, model, lastnik, priprava, izvedba } (ms). Odsotno, pokvarjeno ali se brez koraka = null; manjkajoca faza = 0. */
+export type TrajanjeDoka = { korak: number; branje: number; model: number; priprava: number; izvedba: number };
 export function trajanjeKoraka(t: unknown): TrajanjeDoka | null {
   if (!t || typeof t !== "object") return null;
-  const { korak, model, izvedba } = t as Record<string, unknown>;
+  const { korak, branje, model, priprava, izvedba } = t as Record<string, unknown>;
   const st = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
-  return st(korak) && korak > 0 && st(model) && st(izvedba) ? { korak, model, izvedba } : null;
+  return st(korak) && korak > 0 && st(model) && st(izvedba) ? { korak, branje: st(branje) ? branje : 0, model, priprava: st(priprava) ? priprava : 0, izvedba } : null;
 }
 
-/** »korak {k} · model {m} s · dejanje {d} s« (predloga iz besedil), sekunde na eno decimalko. */
+/** »korak {k} · branje {b} s · model {m} s · priprava {p} s · dejanje {d} s« (predloga iz besedil), sekunde na eno decimalko. */
 export function trajanjeBesedilo(predloga: string, t: TrajanjeDoka): string {
   const s = (ms: number) => (ms / 1000).toFixed(1);
-  return predloga.replace("{k}", String(t.korak)).replace("{m}", s(t.model)).replace("{d}", s(t.izvedba));
+  return predloga.replace("{k}", String(t.korak)).replace("{b}", s(t.branje)).replace("{m}", s(t.model)).replace("{p}", s(t.priprava)).replace("{d}", s(t.izvedba));
 }
 
 /** Zadnjih KORAKOV_V_DOKU vrstic poteka; polje s streznika je lahko odsotno ali pokvarjeno. */

@@ -6,6 +6,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { IzidOrodja } from "./orkestrator.ts";
+import type { OdvisnostiZanke, ZankaZaslona } from "./zanka-zaslona.server.ts";
 
 export type DejstvaZaslona = {
   env: Readonly<Record<string, string | undefined>>;
@@ -182,5 +183,99 @@ export async function zazeniKlop(naloge: readonly NalogaKlopi[], izvedi: IzvediD
     cas: new Date(zdaj()).toISOString(),
     naloge: izid,
     povzetek: { nalog: izid.length, uspesnih: izid.filter((n) => n.uspeh).length, dejanj: vsa.length, uspesnihDejanj: vsa.filter((x) => x.ok).length, p50Ms: percentil(ms, 50), p95Ms: percentil(ms, 95), poOrodju },
+  };
+}
+
+/* ------------------------------------------------------------------ naloga »zanka« (0.2.64): cel korak zanke na Lininem zaslonu */
+
+/** En korak = od odgovora modela do naslednjega klica modela (potrditev, ponovno branje, priprava, dejanje, novo branje); brez casa modela. */
+export type KorakZankeKlopi = { ms: number; procesov: number; faze: Record<string, { n: number; ms: number }> };
+export type PorociloZanke = {
+  korakov: number;
+  izvedenih: number;
+  faza: string;
+  koraki: KorakZankeKlopi[];
+  povzetek: { p50Ms: number; p95Ms: number; procesovNaKorak: number; faze: Record<string, { klicevNaKorak: number; p50MsNaKorak: number }> };
+};
+
+/**
+ * Ista zanka, kot tece pri lastniku, s stalnim laznim modelom (klik na Gumb 1..9, nato dvakrat konec) in lastnikom, ki vsako vprasanje
+ * takoj potrdi. Faze se merijo OKOLI odvisnosti, zato je isti preizkus primerljiv pred spremembo zanke in po njej. `procesi` = stevec
+ * zagnanih programov (stevilo je ponovljivo tudi na zasedenem racunalniku, milisekunde niso).
+ */
+export async function zazeniKlopZanke(v: { odv: OdvisnostiZanke; ustvari: (o: OdvisnostiZanke) => ZankaZaslona; korakov?: number; procesi?: () => number; ura?: () => number }): Promise<PorociloZanke> {
+  const korakov = v.korakov ?? 10;
+  const ura = v.ura ?? (() => performance.now());
+  const procesi = v.procesi ?? (() => 0);
+  const koraki: KorakZankeKlopi[] = [];
+  let zdajsnji: { od: number; procesov: number; faze: KorakZankeKlopi["faze"] } | null = null;
+  let izvedenih = 0;
+  const zaokrozi = (ms: number) => Math.max(0, Math.round(ms * 10) / 10);
+  const meri = async <T>(ime: string, delo: () => Promise<T>): Promise<T> => {
+    const korak = zdajsnji;
+    const od = ura();
+    try {
+      return await delo();
+    } finally {
+      if (korak) {
+        const f = (korak.faze[ime] ??= { n: 0, ms: 0 });
+        f.n++;
+        f.ms = zaokrozi(f.ms + ura() - od);
+      }
+    }
+  };
+  let n = 0;
+  const odv: OdvisnostiZanke = {
+    ...v.odv,
+    najvecKorakov: korakov * 3, // brez vprasanja na polovici
+    nastavitve: () => meri("nastavitve", () => v.odv.nastavitve()),
+    beriDrevo: (s) => meri("branje", () => v.odv.beriDrevo(s)),
+    izvedi: async (k, s) => {
+      const r = await meri("izvedba", () => v.odv.izvedi(k, s));
+      if (r.ok) izvedenih++;
+      return r;
+    },
+    ...(v.odv.oznaci ? { oznaci: (...a: Parameters<NonNullable<OdvisnostiZanke["oznaci"]>>) => meri("okvir", () => v.odv.oznaci!(...a)) } : {}),
+    ...(v.odv.kazalec
+      ? { kazalec: { premakni: (x: number, y: number) => meri("kazalec", () => v.odv.kazalec!.premakni(x, y)), polozaj: () => meri("kazalec", () => v.odv.kazalec!.polozaj()) } }
+      : {}),
+    premor: (ms, s) => meri("premor", () => (v.odv.premor ? v.odv.premor(ms, s) : new Promise<void>((r) => {
+      if (s.aborted) return r(); // okvir cakanja, ki ga je lastnik ze umaknil
+      const t = setTimeout(r, ms);
+      s.addEventListener("abort", () => (clearTimeout(t), r()), { once: true });
+    }))),
+    model: async (_sistem, besedilo) => {
+      if (zdajsnji) koraki.push({ ms: zaokrozi(ura() - zdajsnji.od), procesov: procesi() - zdajsnji.procesov, faze: zdajsnji.faze });
+      zdajsnji = null;
+      if (n >= korakov) return "[[korak: konec | klop]]";
+      const st = new RegExp(`^\\[(\\d+)\\] push button "Gumb ${(n % 9) + 1}"`, "m").exec(besedilo)?.[1];
+      n++;
+      zdajsnji = { od: ura(), procesov: procesi(), faze: {} };
+      return st ? `[[korak: klik ${st}]]` : null;
+    },
+  };
+  const z = v.ustvari(odv);
+  z.ukaz("Klop: klikni gumbe po vrsti", true);
+  const ODGOVORI = { caka_potrditev: "dovoli", caka_tebe: "naredil_sem", polovica: "nadaljuj" } as const;
+  const lastnik = setInterval(() => {
+    const s = z.stanje();
+    if (s.faza in ODGOVORI) z.odgovor(ODGOVORI[s.faza as keyof typeof ODGOVORI], s.zeton);
+  }, 5);
+  try {
+    await z.tek;
+  } finally {
+    clearInterval(lastnik);
+  }
+  const ms = koraki.map((k) => k.ms);
+  const faze: PorociloZanke["povzetek"]["faze"] = {};
+  for (const ime of new Set(koraki.flatMap((k) => Object.keys(k.faze)))) {
+    faze[ime] = {
+      klicevNaKorak: zaokrozi(koraki.reduce((s, k) => s + (k.faze[ime]?.n ?? 0), 0) / koraki.length),
+      p50MsNaKorak: percentil(koraki.map((k) => k.faze[ime]?.ms ?? 0), 50),
+    };
+  }
+  return {
+    korakov, izvedenih, faza: z.stanje().faza, koraki,
+    povzetek: { p50Ms: percentil(ms, 50), p95Ms: percentil(ms, 95), procesovNaKorak: percentil(koraki.map((k) => k.procesov), 50), faze },
   };
 }

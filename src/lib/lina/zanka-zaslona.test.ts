@@ -352,7 +352,7 @@ describe("zanka na Lininem zaslonu", () => {
     assert.equal(z.ukaz("Klikni Novo", true), "zacela");
   });
 
-  it("premik kazalca med koraki ustavi zanko in ta ostane ustavljena", async () => {
+  it("premik kazalca med koraki: koraka ni, zanka caka lastnika (0.2.64: premor namesto konca)", async () => {
     let p: Ponaredek;
     let n = 0;
     p = ponaredek(["[[korak: klik 1]]"], {
@@ -363,9 +363,10 @@ describe("zanka na Lininem zaslonu", () => {
     });
     const z = new ZankaZaslona(p.odv);
     z.ukaz("Klikaj Novo", true);
-    await z.tek;
-    assert.equal(z.stanje().faza, "ustavljeno");
+    await dokler(() => z.stanje().faza === "caka_tebe");
     assert.equal(p.izvedeno.length, 1, "drugi klik se ni izvedel");
+    z.ustavi();
+    await z.tek;
   });
 
   // pregled 20. 12. 2026: kdor bere samo fazo, ne sme videti uspeha ob napaki ali meji; »koncano« = cilj dosezen
@@ -987,7 +988,7 @@ describe("svetovalec kot mozgani zanke (brez API kljuca)", () => {
 it("okvir: ozko okolje brez kljucev Line, sistemski python, ustavitev ga zapre (neodvisni pregled agy 19. 12.)", async () => {
   const { readFile } = await import("node:fs/promises");
   const s = await readFile(new URL("./zanka-zaslona.server.ts", import.meta.url), "utf8");
-  const i = s.indexOf("oznaci: (ob, ms, signal) =>");
+  const i = s.indexOf("oznaci: (ob, ms, signal, napis) =>");
   assert.ok(i > 0);
   const blok = s.slice(i, s.indexOf("}),", i));
   assert.match(blok, /c\?\.k\.python\(\)/, "sistemski python (/usr/bin), ne PATH");
@@ -1133,16 +1134,16 @@ describe("OpenSky (Abhishek764): okvir med potrditvijo, potek, trajanje", () => 
       izvedi: async () => ((t += 400), { ok: true, opis: "ok" }),
     });
     z = new ZankaZaslona(p.odv);
-    assert.deepEqual(z.stanje().trajanje, { korak: 0, model: 0, lastnik: 0, izvedba: 0 });
+    assert.deepEqual(z.stanje().trajanje, { korak: 0, branje: 0, model: 0, lastnik: 0, priprava: 0, izvedba: 0 });
     z.ukaz("Pošlji", true);
     await dokler(() => z.stanje().faza === "caka_potrditev");
-    assert.deepEqual(z.stanje().trajanje, { korak: 1, model: 2100, lastnik: 0, izvedba: 0 });
+    assert.deepEqual(z.stanje().trajanje, { korak: 1, branje: 0, model: 2100, lastnik: 0, priprava: 0, izvedba: 0 });
     t += 5000;
     z.odgovor("dovoli", z.stanje().zeton);
     await dokler(() => z.stanje().trajanje.izvedba > 0);
-    assert.deepEqual(z.stanje().trajanje, { korak: 1, model: 2100, lastnik: 5000, izvedba: 400 });
+    assert.deepEqual(z.stanje().trajanje, { korak: 1, branje: 0, model: 2100, lastnik: 5000, priprava: 0, izvedba: 400 });
     await z.tek;
-    assert.deepEqual(z.stanje().trajanje, { korak: 1, model: 2100, lastnik: 5000, izvedba: 400 }, "»konec« ne prepise casa zadnjega izvedenega koraka");
+    assert.deepEqual(z.stanje().trajanje, { korak: 1, branje: 0, model: 2100, lastnik: 5000, priprava: 0, izvedba: 400 }, "»konec« ne prepise casa zadnjega izvedenega koraka");
   });
 });
 
@@ -1608,27 +1609,23 @@ describe("koda naloge: izid za MCP in stevec prave Line", () => {
     const lastnik = await konec([], { model: async () => (await b1.zapora, null) }, (z) => { z.ustavi(); b1.spusti(); });
     const b2 = blok();
     const drugRazlog = await konec([], { model: async () => (await b2.zapora, null) }, (z) => { z.ustavi(`Ustavljeno zaradi okna »${SKRIVNO}«.`); b2.spusti(); });
-    // po prvem koraku lastnik premakne misko: kazalec ni vec tam, kamor ga je dala Lina (30, 20)
-    let izvedeno = false;
-    const kazalec = await konec(["[[korak: klik 1]]"], { izvedi: async () => ((izvedeno = true), { ok: true, opis: "ok" }), kazalec: { premakni: async () => true, polozaj: async () => (izvedeno ? { x: 999, y: 999 } : { x: 30, y: 20 }) } });
     const model = await konec(["ne vem"], {});
     const vse = await konec([], { nastavitve: async () => ({ ...ozadje, dovoljeno: "Lastnik je ustavil vse (»Ustavi vse«).", vrsta: "ustavi_vse" }) });
     const suhNacin = await konec([], { nastavitve: async () => ({ ...ozadje, dovoljeno: "Način upravljanja »Dry-run«: Lina korakov ne izvaja.", vrsta: "dry_run" }) });
     const b3 = blok();
     const zamenjan = await konec(["[[korak: konec | ok]]"], { model: async () => (await b3.zapora, "[[korak: konec | ok]]") }, (z) => { assert.equal(z.ukaz(`Nov cilj: ${SKRIVNO}`, true), "zamenjan"); b3.spusti(); });
-    assert.deepEqual([meja, napaka, lastnik, drugRazlog, kazalec, model, vse, suhNacin, zamenjan].map((x) => [x.faza, x.mcp]), [
+    assert.deepEqual([meja, napaka, lastnik, drugRazlog, model, vse, suhNacin, zamenjan].map((x) => [x.faza, x.mcp]), [
       ["ustavljeno", "Dosežena meja korakov ali časa."],
       ["ustavljeno", "Zanka se je ustavila zaradi napake."],
       ["ustavljeno", "Lastnik je ustavil Lino."],
       ["ustavljeno", "Ustavljeno."],
-      ["ustavljeno", "Lastnik je premaknil kazalec: Lina se je ustavila."],
       ["ustavljeno", "Model ni vrnil veljavnega koraka."],
       ["ustavljeno", "Lastnik je ustavil vse (»Ustavi vse«)."],
       ["ustavljeno", "Dry-run: nič ni izvedeno."],
       ["ustavljeno", "Cilj je bil zamenjan z novim; delo teče naprej kot N-0002."],
     ]);
     // lastnikovi izidi ostanejo, kot so bili
-    assert.deepEqual([lastnik.lastnik, kazalec.lastnik, model.lastnik], ["Ustavil si Lino.", "Premaknil si kazalec: Lina se je ustavila.", "Model ni vrnil veljavnega koraka."]);
+    assert.deepEqual([lastnik.lastnik, model.lastnik], ["Ustavil si Lino.", "Model ni vrnil veljavnega koraka."]);
     assert.match(meja.lastnik, /^Dosežena meja \(0 korakov ali 5 min\)\.$/);
     assert.match(drugRazlog.lastnik, /Banka NLB/);
 

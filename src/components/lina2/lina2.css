@@ -2031,3 +2031,27 @@ button.lina-domov-cip:hover { border-color: var(--color-moss); }
 .lina-ogled-zaslona::backdrop {
   background: color-mix(in srgb, var(--color-ink) 55%, transparent);
 }
+/* L1: izbira mesta klika na sliki Lininega zaslona */
+.lina-ogled-tocka {
+  position: relative;
+  display: block;
+  width: 100%;
+  margin-inline: auto;
+  padding: 0;
+  border: 0;
+  cursor: crosshair;
+}
+.lina-ogled-tocka:focus-visible {
+  outline: 3px solid var(--color-signal);
+  outline-offset: 2px;
+}
+.lina-ogled-kriz {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border: 3px solid var(--color-signal);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--color-paper);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}

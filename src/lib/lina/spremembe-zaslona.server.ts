@@ -23,6 +23,8 @@ export const BLOK = 10;
 /** Povprecna absolutna razlika v bloku 10x10 (0-255): utripajoc kazalec besedila (~1 piksel pri 160x90) ostane pod pragom. */
 export const PRAG_BLOKA = 6;
 export const RAZMIK_MS = 500; // najvec ~2 sliki na sekundo
+/** H2 (0.2.64): takt, dokler dejanje caka na mir (najmanj 2x trajanje zajema); sicer RAZMIK_MS. */
+const RAZMIK_CAKANJA_MS = 150;
 export const ZAMIK_MS = 250;
 export const ROK_ZAJEMA_MS = 2000;
 const NAJVEC_OKVIRJEV = 16;
@@ -199,12 +201,21 @@ export function opazujSpremembe(o: OpcijeOpazovanja = {}): ZacetekOpazovanja {
       }
     }
     // zaseden racunalnik (pocasen zajem): naslednja slika kasneje, ne kopicenje
-    const trajanje = Date.now() - zacetek;
-    tZanka = setTimeout(() => void tik().catch(ustavi), Math.max(razmik, 2 * trajanje));
+    const konec = Date.now();
+    najprej = konec + Math.max(Math.min(razmik, RAZMIK_CAKANJA_MS), 2 * (konec - zacetek));
+    nacrtuj(cakalci.size ? najprej - konec : Math.max(razmik, 2 * (konec - zacetek)));
+  };
+  /** Najzgodnejsi cas naslednje slike, ce kdo caka na mir; 0 = zajem je v teku (naslednjo sliko nacrtuje sam). */
+  let najprej = 0;
+  const nacrtuj = (ms: number) => {
+    clearTimeout(tZanka);
+    tZanka = setTimeout(() => {
+      najprej = 0;
+      void tik().catch(ustavi);
+    }, ms);
     tZanka.unref?.();
   };
-  tZanka = setTimeout(() => void tik().catch(ustavi), 0);
-  tZanka.unref?.();
+  nacrtuj(0);
 
   const pocakajMir = (mirMs: number, rokMs: number, signal?: AbortSignal) =>
     new Promise<IzidMiru>((ok) => {
@@ -220,6 +231,8 @@ export function opazujSpremembe(o: OpcijeOpazovanja = {}): ZacetekOpazovanja {
       signal?.addEventListener("abort", obPrekinitvi, { once: true });
       t = setTimeout(() => c.konec("rok"), rokMs);
       cakalci.add(c);
+      // H2: naslednja slika je ze nacrtovana na pocasni takt - za cakajocega prej
+      if (najprej) nacrtuj(Math.max(0, najprej - Date.now()));
     });
 
   return { ok: true, opazovalec: { pocakajMir, ustavi, get ustavljen() { return ustavljen; } } };
