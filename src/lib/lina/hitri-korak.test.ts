@@ -148,11 +148,13 @@ describe("F5: vezava v pravi klic modela orkestratorja (nadomestni fetch, izmisl
     nastaviPonovitevZaPreizkus(0);
     const modeli: string[] = [];
     let telesa = "";
+    let motnje = 0;
     globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
       const u = new URL(String(url instanceof Request ? url.url : url));
       assert.ok(["openrouter.ai", "api.openai.com"].includes(u.hostname), u.hostname);
       telesa += String(init?.body);
       modeli.push(u.hostname);
+      if (motnje > 0 && motnje--) return Response.json({ error: { message: "zaseden" } }, { status: 503 });
       return Response.json({ choices: [{ message: { content: "ok" }, finish_reason: "stop" }], usage: { prompt_tokens: 800, completion_tokens: 10 } });
     }) as typeof fetch;
     try {
@@ -181,6 +183,14 @@ describe("F5: vezava v pravi klic modela orkestratorja (nadomestni fetch, izmisl
       await km(z, [], {});
       assert.deepEqual(modeli, ["api.openai.com"]);
       assert.equal(telesa.includes(skrivnost), false);
+      // kratka motnja: hitri model pade, model naloge dobi kratko ponovitev (ista zahteva); brez dovoljenja ponovitve je ni
+      for (const [dovoli, pricakovano] of [[true, ["api.openai.com", "openrouter.ai", "openrouter.ai"]], [false, ["api.openai.com", "openrouter.ai"]]] as const) {
+        motnje = 2;
+        modeli.length = 0;
+        const poskusi: number[] = [];
+        const r = await km(branje(), [], { predPonovitvijo: async (_n, p) => (poskusi.push(p), dovoli) });
+        assert.deepEqual([modeli, poskusi, r.ok], [pricakovano, [0], dovoli]);
+      }
     } finally {
       globalThis.fetch = pravi;
       nastaviOgrevanjeZaPreizkus(null);

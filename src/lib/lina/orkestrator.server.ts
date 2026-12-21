@@ -11,6 +11,8 @@
  */
 import { preveriPython, zapisanaKoda } from "./preverba-python.server.ts";
 import { preveriSql } from "./preverba-sql.server.ts";
+import { besediloKvote, besediloMejeMotnje, pocakajPremor, premorPonovitve, sporociloPonovitve } from "./ponovitev-koraka.ts";
+import { jeKratkaMotnja } from "./preklop-ponudnikov.ts";
 import { znanjeTeme } from "./skili-asistentka.ts";
 import { nastaviObSpanju, zaporaProcesa, type ZaporaSpanja } from "./zapora-spanja.server.ts";
 import { access, appendFile, chmod, lstat, mkdir, readdir, readFile, realpath, statfs, unlink } from "node:fs/promises";
@@ -293,6 +295,8 @@ export type OdvisnostiOrkestratorja = {
   /** Ali je bilo geslo lastnika ob nastanku naloge (privzeto ownerExists). */
   imaGeslo?: () => Promise<boolean>;
   rokVprasanjaMs?: number;
+  /** Premor pred ponovitvijo koraka (preizkusi podajo svojega, da ne cakajo pravih sekund). */
+  premor?: (ms: number, signal: AbortSignal) => Promise<void>;
   zdaj?: () => number;
   /** Naloga 40: konec naloge sprosti Lina-Kernel (privzeto sprostiKernelNaloge); true = Kernel je bil zdaj ugasnjen. */
   sprostiKernel?: (nalogaId: string) => Promise<boolean>;
@@ -695,7 +699,10 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica, nalogaId?: stri
       const vodja = await vodjaSvetovalec(dir);
       if (vodja) return vodja.zOrodji(sporocila, orodja, moznosti);
     }
-    const r = await glavniModel(sporocila, orodja, moznosti);
+    let r = await glavniModel(sporocila, orodja, moznosti);
+    // kratka motnja sredi naloge: isti (pripet) model in ista zahteva; prvi krog ima verigo ponudnikov. glavniModel vsakic znova preveri
+    // zasebno, »Samo moje naprave« in dnevno mejo
+    for (let p = 0; !r.ok && pripet && sporocila.some((s) => s.vloga === "asistent") && (await moznosti?.predPonovitvijo?.(r, p)); p++) r = await glavniModel(sporocila, orodja, moznosti);
     if (r.ok || r.brezOmrezja || brezSvetovalca || moznosti?.signal?.aborted) return r;
     const { vrstaNapake } = await import("./preklop-ponudnikov.ts");
     if (vrstaNapake(r) !== "dostop") return r;
@@ -1930,6 +1937,27 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     return true;
   };
 
+  /** Dokoncna meja naloge (zadnji dovoljeni krog); null = se v meji. */
+  const dokoncnaMeja = (s: StanjeNaloge, casMs: number, koraki: number) => presezenaMeja(proracunKroga(s.proracun, NAJVEC_KROGOV_BREZ_STROPA, s.brezStropa === true), s.poraba, casMs, koraki);
+  /** Kratka ponovitev koraka: meja naloge pred premorom in po njem, dogodek za lastnika, premor. true = ponovi, false = ne, sicer razlog konca naloge. */
+  const predPonovitvijo = async (s: StanjeNaloge, t0: number, signal: AbortSignal, napaka: Parameters<typeof premorPonovitve>[0], poskus: number): Promise<boolean | NonNullable<StanjeNaloge["razlog"]>> => {
+    const premor = premorPonovitve(napaka, poskus);
+    if (premor === null || signal.aborted) return false;
+    // isti korak (ze stet); cas tece od zacetka klica. Tudi premor, ki ne gre vec v cas naloge, je »cas«: »napaka« bi projekt samodejno
+    // nadaljevala s svezim casom (samopopravilo.ts)
+    const meja = (seMs: number) => dokoncnaMeja(s, s.casMs + zdaj() - t0 + seMs, s.koraki - 1);
+    const prej = meja(premor);
+    if (prej) return prej;
+    dogodek(s, "vmesno", sporociloPonovitve(premor, poskus, (await (await import("./jezik.server.ts")).razresiJezikUporabnika(root)) === "en"));
+    await zapisi(s);
+    if (!(await pocakajPremor(premor, signal, o.premor))) return false;
+    if (!(await jeOrkestratorVklopljen(dir).catch(() => false))) return "izklopljeno";
+    const potem = meja(0);
+    if (potem || signal.aborted) return potem ?? false;
+    s.poraba.klici += 1; // neuspeli poskus; zadnjega steje zanka
+    return true;
+  };
+
   const zanka = async (id: string): Promise<StanjeNaloge> => {
     let s = await preberi(id);
     if (!s) throw new OrkestratorNapaka("ni-naloge");
@@ -2073,7 +2101,12 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         const svetovalec = (await stanjeSvetovalca(root)).izbrani.length > 0;
         const zaModel = (svetovalec ? definicijeZa(s) : definicijeZa(s).filter((d) => d.ime !== IME_ORODJA_SVETOVALCA)).filter((d) => s!.projekt || d.ime !== IME_ZAKLJUCKA);
         const sistem = NAVODILO_ORKESTRATORJA + (svetovalec ? NAVODILO_SVETOVALCA : "") + (s.nalozenaOrodja ? NAVODILO_VITKIH_ORODIJ : "") + (s.projekt ? NAVODILO_ZAKLJUCKA : "") + znanjeTeme(s.cilj);
-        const r = await km(vhodZaModel, zaModel, { system: sistem, signal: ac.signal, predpomniPredpono: true });
+        const ponovitev: { konec: StanjeNaloge["razlog"] } = { konec: null };
+        const r = await km(vhodZaModel, zaModel, { system: sistem, signal: ac.signal, predpomniPredpono: true, predPonovitvijo: async (n, p) => {
+          const x = await predPonovitvijo(s!, t0, ac.signal, n, p);
+          if (typeof x === "string") ponovitev.konec = x;
+          return x === true;
+        } });
         s.casMs += Math.max(0, zdaj() - t0);
         if (ac.signal.aborted) return (await preberi(id)) ?? s;
         // poraba samo kot koncna nenegativna stevila (NaN bi obsel mejo zetonov in pokvaril stanje na disku - pregled naloge 9)
@@ -2115,6 +2148,19 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
             s.cakanje = { klicId, vprasanjeId: null, vprasanje: argumenti.vprasanje, zasebno: true };
             dogodek(s, "vprasanje", "Čaka na privolitev za pošiljanje prebranih podatkov v oblak.");
             await zapisi(s);
+            return s;
+          }
+          // po kratki motnji ob dosezeni meji ali izklopu: isti konec kot na zacetku zanke, da samopopravilo projekta meje ne obide
+          const konec = ponovitev.konec ?? (r.brezOmrezja || !jeKratkaMotnja(r) ? null : !(await jeOrkestratorVklopljen(dir).catch(() => false)) ? "izklopljeno" : dokoncnaMeja(s, s.casMs, s.koraki));
+          const en = konec || r.pocakajMs ? (await (await import("./jezik.server.ts")).razresiJezikUporabnika(root)) === "en" : false;
+          if (konec) {
+            await koncaj(s, "ustavljeno", konec, konec === "izklopljeno" ? "Ustavljeno: izvajanje nalog je izklopljeno v Nastavitvah." : besediloMejeMotnje(r, konec, ponovitev.konec !== null, en));
+            return s;
+          }
+          // kvota ponudnika: nov zagon ob isti kvoti bi bil zapravljen, zato razlog, ki ga samopopravilo ne nadaljuje samo
+          const kvota = besediloKvote(r, en);
+          if (kvota) {
+            await koncaj(s, "ustavljeno", "dnevna-meja", kvota);
             return s;
           }
           await koncaj(s, "napaka", "napaka", `Klic modela ni uspel: ${r.sporocilo.slice(0, 200)}`);
