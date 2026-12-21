@@ -73,7 +73,22 @@ def adb_dovoljen(argumenti: list[str]) -> bool:
 # »prepovedano« = nikoli. Isto pravilo uporabi Lina pred zagonom (--razvrsti), zato vprasanje lastnika ne potrebuje zagnanega Kernela.
 # slepi pregled 40 F4: grep ni bralni (GNU sprejme okrajsave --recur, --directories=recurse -> rekurzivni izpis doma)
 BRALNI_PROGRAMI = {"ls", "cat", "head", "tail", "wc", "stat", "pwd", "whoami", "id", "uname", "df", "du", "find", "git",
-                   "realpath", "readlink", "sha256sum"}
+                   "realpath", "readlink", "sha256sum", "lsblk", "findmnt"}
+# lsblk in findmnt: samo nastete zastavice (kratke, kratke z vrednostjo, dolge tocno po imenu - brez okrajsav). Izpuscene berejo druge
+# datoteke ali imenski prostor (--sysroot, -F, -s, -N, --verify) ali cakajo v nedogled (--poll).
+ZASTAVICE_DISKOV = {
+    "lsblk": ("AabDdfiJlMmNnOPprSstvz", "eEIoTwx",
+              {"--noempty", "--all", "--bytes", "--discard", "--nodeps", "--fs", "--ascii", "--json", "--list", "--merge", "--perms", "--nvme",
+               "--noheadings", "--output-all", "--pairs", "--paths", "--raw", "--scsi", "--inverse", "--topology", "--virtio", "--zoned",
+               "--exclude", "--dedup", "--include", "--output", "--tree", "--width", "--sort", "--help", "--version"}),
+    "findmnt": ("AabCcDefiJklmnPRrUuv", "dOoSTMt",
+                {"--all", "--ascii", "--bytes", "--nocanonicalize", "--canonicalize", "--df", "--evaluate", "--first-only", "--invert", "--json",
+                 "--kernel", "--list", "--mtab", "--noheadings", "--output-all", "--pairs", "--pseudo", "--shadowed", "--submounts", "--raw",
+                 "--real", "--tree", "--uniq", "--notruncate", "--nofsroot", "--vfs-all", "--direction", "--options", "--output", "--source",
+                 "--target", "--mountpoint", "--types", "--help", "--version"}),
+}
+# koda 1 ali 2 z izpisom: del map ni bil dostopen, preostalo je uporabno (samo ti programi; sha256sum -c s kodo 1 je res neuspeh)
+DELEN_USPEH = {"du", "find", "ls", "df", "stat"}
 # find: zastavice, ki izvedejo ukaz, brisejo ali pisejo
 FIND_NEBRALNE = {"-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls"}
 GIT_BRALNI = {"status", "log", "diff", "show", "ls-files", "rev-parse"}
@@ -229,6 +244,25 @@ def _kandidati_poti(argument: str) -> list[str]:
     return [k for k in kand if k]
 
 
+def varne_zastavice_diskov(program: str, argumenti: list[str]) -> bool:
+    kratke, z_vrednostjo, dolge = ZASTAVICE_DISKOV[program]
+    for a in argumenti:
+        if not a.startswith("-"):
+            continue
+        if a.startswith("--"):
+            if a.split("=", 1)[0] not in dolge:
+                return False
+            continue
+        for znak in a[1:]:
+            if znak in z_vrednostjo:
+                break  # preostanek je vrednost
+            if znak not in kratke:
+                return False
+        if a == "-":
+            return False
+    return True
+
+
 def razvrsti_ukaz(argv: list[str], mapa: Path, dom: Path, podatki: Path | None, dovoljene: list[Path] | None = None) -> tuple[str, str]:
     """('branje'|'potrditev'|'prepovedano', razlog) za ukaz kot seznam argumentov."""
     if not argv or not all(isinstance(a, str) for a in argv) or any("\x00" in a for a in argv):
@@ -268,6 +302,11 @@ def razvrsti_ukaz(argv: list[str], mapa: Path, dom: Path, podatki: Path | None, 
         return "potrditev", "ukaz lahko spremeni racunalnik"
     if program == "find" and any(a in FIND_NEBRALNE for a in argv[1:]):
         return "potrditev", "find z izvedbo ali brisanjem"
+    # seznam poti iz datoteke obide preverjanje poti zgoraj; vsebino datoteke poleg tega izpise v napakah (tudi okrajsano --f)
+    if (program in ("du", "wc") and any(a.startswith("--f") for a in argv[1:])) or (program == "find" and any(a.startswith("-files0") for a in argv[1:])):
+        return "potrditev", f"{program} s seznamom poti iz datoteke"
+    if program in ZASTAVICE_DISKOV and not varne_zastavice_diskov(program, argv[1:]):
+        return "potrditev", f"{program} z zastavico, ki ni na seznamu bralnih"
     if program == "git":
         if len(argv) < 2 or argv[1] not in GIT_BRALNI:
             return "potrditev", "git ukaz, ki ni samo branje"
@@ -705,10 +744,13 @@ class KernelHandler(BaseHTTPRequestHandler):
         zacetek = time.time()
         try:
             koda, stdout, stderr, potekel = izvedi_v_skupini(argv, str(delovni_imenik), rok_s)
+            delno = razred == "branje" and argv[0] in DELEN_USPEH and koda in (1, 2) and not potekel and stdout.strip() != ""
+            if delno:
+                stdout = f"Delen uspeh (koda {koda}): izpis je uporaben, nekaj ni bilo dostopno; to navedi.\n{stdout}"
             self._poslji_json(
                 HTTPStatus.OK,
                 {
-                    "uspeh": koda == 0 and not potekel,
+                    "uspeh": (koda == 0 or delno) and not potekel,
                     "koda": -1 if potekel else koda,
                     "stdout": stdout,
                     "stderr": f"Ukaz je presegel časovno mejo {rok_s} s." if potekel else stderr,

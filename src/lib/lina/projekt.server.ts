@@ -7,7 +7,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
-import { IME_ZAKLJUCKA, PRIVZETI_PRORACUN, type IzjavaDelavca, type Proracun } from "./orkestrator.ts";
+import { IME_ZAKLJUCKA, jeProgramerskaNaloga, PRIVZETI_PRORACUN, type IzjavaDelavca, type Proracun } from "./orkestrator.ts";
 import { podpisStanja, type StanjeNaloge } from "./orkestrator.server.ts";
 import {
   ID_PROJEKTA_RE,
@@ -504,7 +504,8 @@ export async function pripniNalogo(
   // delavec ne dobi naloge, dokler lastnik (ali izrecni potrdiTakoj) listine ni podpisal
   if (!p.listina?.potrjeno) throw new Error("Listina projekta še ni potrjena.");
   if (p.faza === "narejeno" || p.faza === "ni-narejeno") throw new Error("Projekt je že končan.");
-  const ciljZaNalogo = `PROJEKT ${p.id}: ${p.ciljLastnika.slice(0, 240)}`;
+  // cel lastnikov cilj (mejo s predpono pozna orkestrator); rez sredi para znakov (npr. emoji) ob odprtju projekta bi bil neveljaven niz
+  const ciljZaNalogo = `PROJEKT ${p.id}: ${p.ciljLastnika}`.replace(/[\uD800-\uDBFF]$/, "");
   const naloga = await ustvariNalogo(ciljZaNalogo, p.id);
   // D2: ustvariNalogo je lahko trajala; zapis se naredi na SVEZEM stanju (sporocila lastnika, ki so prisla vmes, se ne povozijo)
   const posodobljen = (await spremeniProjekt(root, p.id, (sv) => ({ ...sv, faza: "izvajam", nalogaOrkestratorja: naloga.id }))) ?? p;
@@ -635,6 +636,10 @@ export function sporociloIzida(st: { faza: string; odgovor?: string | null; dogo
   return st.odgovor || zadnjaNapaka || (en ? `Autonomous task (${st.faza}).` : `Avtonomna naloga zaključena (${st.faza}).`);
 }
 
+/** Programiranje je samo naloga, ki kaj spremeni ali preizkusi ali jo lastnik opiše s kodo; pregled ne sprašuje za primer vhod/izhod. */
+export const tipNalogeProjekta = (p: Pick<Projekt, "merila" | "ciljLastnika">): "programiranje" | "splosno" =>
+  p.merila.some((m) => m.vrsta === "sprememba" || m.vrsta === "preizkus") || jeProgramerskaNaloga(p.ciljLastnika, "") ? "programiranje" : "splosno";
+
 /**
  * En sam zagon potrjenega projekta (pogovor, gumb na kartici, telefon): pripne nalogo orkestratorja in jo požene v ozadju.
  * `vPogovor`: izid se po koncu zapiše v pogovor asistentke.
@@ -651,7 +656,8 @@ export async function zazeniProjekt(root: string, projektId: string, o: { vPogov
   if (drug) throw new Error(`V isti mapi že teče druga naloga (»${drug.ciljLastnika.slice(0, 60)}«). Počakaj, da se konča, ali jo ustavi.`);
   // okvirno oceno je lastnik potrdil samo, če je listino potrdil s klikom
   const brezStropa = (await preberiProjekt(root, projektId))?.ocenaPotrjena === true;
-  const izid = await pripniNalogo(root, projektId, (cilj, pid) => ork.nova({ cilj, tip: "programiranje", enojnaPotrditev: true, projekt: pid, brezStropa, ...(o.odobrenNacrt ? { odobrenNacrt: true } : {}) }));
+  const tip = trenutni ? tipNalogeProjekta(trenutni) : "splosno";
+  const izid = await pripniNalogo(root, projektId, (cilj, pid) => ork.nova({ cilj, tip, enojnaPotrditev: true, projekt: pid, brezStropa, ...(o.odobrenNacrt ? { odobrenNacrt: true } : {}) }));
   const en = izid.projekt.jezik === "en";
   // A8: zapis na disku (preživi ugasnitev Line); dostava ob koncu ali ob naslednjem branju pogovora
   const iz = await import("./izidi-cakajoci.server.ts");

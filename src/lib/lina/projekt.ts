@@ -9,8 +9,9 @@ import type { AgentId } from "./claude-naloge.ts";
  */
 
 import { NAJVEC_SAMODEJNIH_NADALJEVANJ, navodiloSamopopravila } from "./samopopravilo.ts";
+import { NAJVEC_CILJ_PROJEKTA, POTRDITEV_RE, UKAZ_ZAGON_NALOGE_RE } from "./ukaz-zagona.ts";
 
-export const NAJVEC_CILJ_PROJEKTA = 4000;
+export { ciljIzUkazaZagona, NAJVEC_CILJ_PROJEKTA, UKAZ_ZAGON_NALOGE_RE } from "./ukaz-zagona.ts";
 export const NAJVEC_MERIL = 12;
 export const NAJVEC_KORAKOV_PROJEKTA = 40;
 export const NAJVEC_DOKAZOV = 60;
@@ -381,9 +382,6 @@ export function jedroPadca(izpis: string): string {
 
 export type NameraSporocila = "potrditev" | "pogovor" | "delo";
 
-const POTRDITEV_RE =
-  /^(?:da|ja|potrdi|potrjujem|izvedi|za[cč]ni|nadaljuj|v redu|ok|okej|yes|lahko|kar daj|ne|nikar|prekli[cč]i|odpovej|preklicujem|no)[\s.!]*$/iu;
-
 const INFORMATIVNO_RE =
   /^(?:kaj\s+(?:je|so|pomeni|pomenijo|bi)|kako\s+(?:deluje|delujejo|bi|nastavim|lahko)|zakaj\b|ali\s+(?:zna[sš]|lahko|obstaja|podpira)|razlo[zž]i\b|kaj\s+je\s+razlika|what\s+(?:is|are|does|do)\b|how\s+(?:does|do|to)\b|why\b|explain\b|can\s+you\s+explain\b)/iu;
 
@@ -391,7 +389,7 @@ const DELO_GLAGOL_RE =
   /^(?:naredi|ustvari|zgradi|popravi|implementiraj|refaktoriraj|za[zž]eni|preveri|preglej|posodobi|o[cč]isti|build|create|fix|implement|refactor|run|test)\b/iu;
 
 const DELO_PREDMET_RE =
-  /\b(?:projekt\w*|program\w*|aplikacij\w*|spletn\w+\s+stran|repo\w*|git\b|datotek\w*|map[aioe]\b|skript\w*|test\w*|preizkus\w*|gradnj\w*|build\b|apk\b|deb\b|gradle|pytest|slack\w*|orkestrator\w*|ra[cč]unalnik\w*|python\w*|rust\w*|kotlin\w*|java\b|typescript\w*|javascript\w*|golang)\b|~\/|\/home\/|\b[\w.-]+\.(?:py|rs|kt|kts|java|ts|tsx|js|mjs|go|c|cpp|h|sh|rb|php|cs|swift|json|ya?ml|toml|md)\b/iu;
+  /\b(?:projekt\w*|program\w*|aplikacij\w*|spletn\w+\s+stran|repo\w*|git\b|datotek\w*|map[aioe]\b|skript\w*|test\w*|preizkus\w*|gradnj\w*|build\b|apk\b|deb\b|gradle|pytest|slack\w*|orkestrator\w*|ra[cč]unalnik\w*|disk(?:a|u|om|i|e|ov)?\b|ssd\b|python\w*|rust\w*|kotlin\w*|java\b|typescript\w*|javascript\w*|golang)\b|~\/|\/home\/|\b[\w.-]+\.(?:py|rs|kt|kts|java|ts|tsx|js|mjs|go|c|cpp|h|sh|rb|php|cs|swift|json|ya?ml|toml|md)\b/iu;
 
 /** »Napiši/dodaj/spremeni/uredi« so tudi narocila tajnici (mail, sestanek): delo samo s programerskim predmetom ali datoteko. */
 const DELO_PISANJE_RE =
@@ -413,13 +411,7 @@ const DELO_2OS_RE =
  * - "delo": konkretna izvedbena naloga (program, popravki, gradnja, testi, datoteke, Slack akcija),
  * - "pogovor": informativna vprašanja, klepet, koledar, novice, GitHub branje povezave.
  */
-const UKAZ_ZAGON_NALOGE_RE = /^(?:(?:za[zž]eni|run)\s+nalog\w*|nov[ao]\s+nalog\w*|new\s+task)\s*:\s*\S/iu;
 const PROSNJA_DELA_RE = /\b(?:popravi|naredi|ustvari|zgradi|preveri|za[zž]eni|dodaj|spremeni|uredi|napi[sš]i|posodobi|implementiraj|fix|run|build|create)\b/iu;
-
-/** Cilj iz ukaza »zazeni nalogo: cilj« (sicer besedilo kot je). */
-export function ciljIzUkazaZagona(besedilo: string): string {
-  return besedilo.trim().replace(/^(?:(?:za[zž]eni|run)\s+nalog\w*|nov[ao]\s+nalog\w*|new\s+task)\s*:\s*/iu, "");
-}
 
 /**
  * A1: sporočilo, ki je razvrščeno kot pogovor, a ima znake naloge (prošnja za delo + programerski predmet). Lina odgovori, a doda

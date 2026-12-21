@@ -2,6 +2,7 @@ import { lstat, mkdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { ZANIKANJE } from "./hiter-zagon-orkestratorja.server.ts";
+import { NAJVEC_CILJ_PROJEKTA } from "./projekt.ts";
 
 /**
  * Lastnik 11. 12. 2026: »ji uporabnik s tem, da pove katere mape in kaj mora narediti, da ustrezna dovoljenja«.
@@ -25,8 +26,9 @@ export async function mapaIzUkaza(root: string, nalogaId: string | undefined, za
   if (rel.split(path.sep).some((d) => d.startsWith("."))) return null;
   if (!(await stat(izvor).catch(() => null))?.isDirectory()) return null;
   const ubezi = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  // za imenom sme biti samo presledek, konec ali ločilo; cilj naloge je odrezan na 240 znakov, zato konec odrezanega ne šteje
-  const odrezan = ukaz.replace(/^PROJEKT p-[a-f0-9]+: /, "").length >= 240;
+  // za imenom sme biti samo presledek, konec ali ločilo; konec odrezanega cilja ne šteje (meja 4000; do 0.2.63 natanko 240)
+  const dolzina = s.cilj.replace(/^PROJEKT p-[a-f0-9]+: /, "").length;
+  const odrezan = dolzina >= NAJVEC_CILJ_PROJEKTA - 1 || dolzina === 240;
   const meja = odrezan ? "(?=\\s|[.,;!)](?:\\s|$))" : "(?=$|\\s|[.,;!)](?:\\s|$))";
   // cela pot: nadmapa ali začetek imena ne šteje
   const potjo = [izvor, `~/${rel}`].some((p) => new RegExp(`(?<![\\p{L}\\p{N}_~/.-])${ubezi(p)}/?${meja}`, "u").test(ukaz));

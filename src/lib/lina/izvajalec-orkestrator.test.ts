@@ -297,6 +297,27 @@ test("naloga s telefona: vklopljeni Programi (CLI-Anything) so v cilju orkestrat
   }
 });
 
+test("tip naloge s telefona: pregled diska ni programiranje, popravek kode je (0.2.64, C7)", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "lina-test-tip-"));
+  const o = orkestrator(dir) as any;
+  const nova = o.nova;
+  const tipi: unknown[] = [];
+  o.nova = async (v: { tip: unknown }) => { tipi.push(v.tip); throw new Error("ustavljeno v preizkusu"); };
+  const home = process.env.HOME;
+  process.env.HOME = dir;
+  try {
+    const izv = new IzvajalecOrkestrator({ root: dir, programi: async () => [] });
+    for (const [i, besedilo] of ["Preveri, kaj zaseda prostor na disku, in povej največje mape.", "Popravi funkcijo sestej v skripti, ki vrača napačen rezultat."].entries()) {
+      await assert.rejects(izv.zacni({ id: `t${i}`, besedilo, posiljatelj: "n-1", izvor: "asistent" }, () => undefined), /ustavljeno v preizkusu/);
+    }
+    assert.deepEqual(tipi, ["splosno", "programiranje"]);
+  } finally {
+    if (home === undefined) delete process.env.HOME; else process.env.HOME = home;
+    o.nova = nova;
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("vir s telefona do orkestratorja: lastnikovo navodilo samo glas in tipkano, tudi prek IzvajalecLina (pregled 20. 12. 2026)", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "lina-test-vir-"));
   try {

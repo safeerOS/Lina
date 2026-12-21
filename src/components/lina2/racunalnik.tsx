@@ -32,6 +32,7 @@ import { razcleniUrnikRutine } from "@/lib/lina/openbot/routine-planner.ts";
 import { cakaLastnika, stanjeIzFazeOrkestratorja } from "@/lib/lina/openbot/task-groups.ts";
 import type { PovzetekTock, RazlogTocke } from "@/lib/lina/tocke-naloge.ts";
 import type { JavnoVprasanje, StanjeVprasanj } from "@/lib/lina/vprasanja-agentov.server.ts";
+import { stavekDejanja } from "@/lib/lina/stavek-dejanja.ts";
 import type { RazlogNevarnosti } from "@/lib/lina/vprasanja-agentov.ts";
 import type { FazaVodje, OpisNapake, RazlogVodje, VlogaNaloge, VodjaNaloge } from "@/lib/lina/claude-naloge-vodja.ts";
 import type { JavnaGradnja, JavnoStanjeGradenj } from "@/lib/lina/gradnje-github.server.ts";
@@ -603,8 +604,8 @@ export function VprasanjaAgentaKartica() {
           {odprta.map((v) => (
             <li key={v.id} className="rounded-xl border border-[var(--color-rule)] p-3">
               <p className="text-sm font-medium">
-                {v.orodje === "vprasaj_lastnika" ? t("orkCakaLastnika") : v.orodje}
-                {v.nevarno ? <span className="ml-2 text-[var(--color-signal)]">{t("vaNevarno")}: {v.razlogi.map((r) => t(RAZLOG_NEVARNOSTI[r])).join(", ")}</span> : null}
+                {v.orodje === "vprasaj_lastnika" ? t("orkCakaLastnika") : stavekDejanja(v.orodje, v.predogled, jezikVmesnika() === "en" ? "en" : "sl") ?? v.orodje}
+                {v.nevarno ? <span className="ml-2 text-[var(--color-signal)]">{t("vaNevarno")}: {v.razlogi.map((r) => (r === "neznano" && v.orodje === "kernel_ukaz" ? t2("vaNeznanUkaz") : t(RAZLOG_NEVARNOSTI[r]))).join(", ")}</span> : null}
               </p>
               {v.agentovaPredKoraki !== undefined ? <p className="mt-1 text-sm text-[var(--color-signal)]">{vstavi(t("vaAgentova"), { n: v.agentovaPredKoraki })}</p> : null}
               <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs">{v.predogled}</pre>

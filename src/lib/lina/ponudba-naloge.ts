@@ -1,11 +1,33 @@
+import { ciljIzUkazaZagona, NAJVEC_CILJ_PROJEKTA, POTRDITEV_RE } from "./ukaz-zagona.ts";
+
 /**
  * A1 (pregled svetovalca, člen 1: nobena naloga tiho zavržena): ko Lina sporočilo obravnava kot pogovor, a kaže na delo, doda ponudbo
  * »zazeni nalogo: cilj« (nikoli samodejen zagon). Ista funkcija razbere ukaz za gumb v spletnem pogovoru in je zgled za telefon.
  */
-export function ukazIzPonudbeNaloge(besedilo: string): string | null {
+export function ukazIzPonudbeNaloge(besedilo: string, zadnjeLastnikovo?: string): string | null {
   const b = besedilo.normalize("NFC");
+  const ustavljena = /Naloge nisem zagnala|Task not started/.test(b);
+  if (zadnjeLastnikovo !== undefined) {
+    // cilj v ponudbi je lahko napisal model iz nezaupanega dokumenta, strežnik pa ukaz gumba bere kot lastnikov: gumb nosi samo lastnikove besede
+    if (!ustavljena && !/(?:»zazeni nalogo:|"run task:)\s*\S/i.test(b)) return null;
+    const cilj = ciljIzUkazaZagona(zadnjeLastnikovo);
+    if (cilj.length < 3 || cilj.length > NAJVEC_CILJ_PROJEKTA || POTRDITEV_RE.test(cilj)) return null;
+    return `${/"run task:/i.test(b) ? "run task" : "zazeni nalogo"}: ${cilj}`;
+  }
+  if (ustavljena) return null;
   const m = /[»"]\s*(zazeni nalogo:\s*[^«"\n]{3,400}?)\s*[«"]\s*\)?\s*$/i.exec(b) ?? /[»"]\s*(run task:\s*[^«"\n]{3,400}?)\s*[«"]\s*\)?\s*$/i.exec(b);
   return m ? m[1]!.trim() : null;
+}
+
+/** Zadnje lastnikovo sporocilo pred odgovorom `i`; brez njega prazno (gumba ni), nikoli modelovo besedilo. Vrstica s prilogo ni del cilja. */
+export function zadnjeLastnikovo(sporocila: ReadonlyArray<{ vloga: string; besedilo: string }>, i: number): string {
+  return sporocila.slice(0, i).filter((s) => s.vloga !== "lina").at(-1)?.besedilo.replace(/(?:^|\n)📎[^\n]*$/u, "") ?? "";
+}
+
+/** Napis na gumbu: kaj bo zagnano; daljse z dolzino, da skrit rep (npr. prilepljeno tuje besedilo) ni neviden. */
+export function kratekCiljGumba(ukaz: string): string {
+  const c = ukaz.replace(/^[^:]*:\s*/, "").replace(/\s+/g, " ");
+  return c.length <= 120 ? c : `${c.slice(0, 80)} … ${c.slice(-30)} (${c.length})`;
 }
 
 type ProjektZaNapredek = { cilj: string; faza: string; merila: ReadonlyArray<{ stanje: string; besedilo?: string }>; posodobljeno?: string };

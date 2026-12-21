@@ -92,7 +92,7 @@ export class IzvajalecOrkestrator implements Izvajalec {
     const zagon = await import("./hiter-zagon-orkestratorja.server.ts").then((m) => m.pripraviHitriZagon(this.root, naloga.besedilo)).catch(() => null);
     // delavec mora vedeti, katero mapo sodnik meri (enako kot pri zagonu iz pogovora)
     const cilj = zagon?.delovnaMapa ? `${naloga.besedilo}\n\n[Pripravljena delovna mapa: ${zagon.delovnaMapa}]` : naloga.besedilo;
-    // dodatek Programi: pripis gre nalogi (cilj projekta je omejen na 240 znakov); program zažene orodje kernel_ukaz, dejanje potrdi lastnik
+    // dodatek Programi: pripis gre nalogi (ne v cilj projekta); program zažene orodje kernel_ukaz, dejanje potrdi lastnik
     const programi = await this.programi().catch(() => [] as string[]);
     const zProgrami = (c: string) => {
       const z = programi.length ? `${besediloZPrograni(c, programi)}\n[Program zaženi z orodjem kernel_ukaz, npr. ["cli-anything-${programi[0]}", "--json", ...].]` : c;
@@ -100,7 +100,7 @@ export class IzvajalecOrkestrator implements Izvajalec {
     };
     const projekt = await pr.odpriProjekt(this.root, cilj, { delovnaMapa: zagon?.delovnaMapa ?? null, potrdiTakoj: true });
     const { naloga: s } = await pr.pripniNalogo(this.root, projekt.id, (ciljNaloge, projektId) =>
-      o.nova({ cilj: zProgrami(ciljNaloge), tip: "programiranje", enojnaPotrditev: true, projekt: projektId, brezStropa: true, izvor: { naprava: naloga.posiljatelj, zahteva: naloga.id } }),
+      o.nova({ cilj: zProgrami(ciljNaloge), tip: pr.tipNalogeProjekta(projekt), enojnaPotrditev: true, projekt: projektId, brezStropa: true, izvor: { naprava: naloga.posiljatelj, zahteva: naloga.id } }),
     ).catch(async (e) => {
       // naloga se ni ustvarila (npr. polna vrsta): projekt ne sme ostati odprt brez delavca
       await pr.oznacNiNarejeno(this.root, projekt.id, "napaka").catch(() => undefined);

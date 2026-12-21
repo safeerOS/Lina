@@ -11,6 +11,7 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
+import { jeBralniUkaz, jeMerilniUkaz } from "./stavek-dejanja.ts";
 import { sumljivZapis } from "./sumljiva-vsebina.ts";
 
 /** Ime MCP streznika (ne »lina«: to je kanal Claude Code, IME_KANALA). Samo crke, da ga Claude Code ne preimenuje v imenu orodja. */
@@ -78,7 +79,7 @@ const NAMESCANJE = /\b(npm|pnpm|yarn|bun)\s+(i|install|add|ci)\b|\bnpx\b|\b(pip3
 const SESTAVLJEN = /[|;&`<>]|\$\(|\b(bash|sh|zsh|dash|fish|eval|exec|xargs|tee|env|python\d*|node|perl|ruby|php|deno|lua)\b|\b(awk|gawk|sed\s+-i|find\b.*-exec)\b|(^|\s)(-c|-e)\s/;
 const ORODJA_PISANJA = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 const ORODJA_OMREZJA = new Set(["WebFetch", "WebSearch"]);
-const ORODJA_BRANJA = new Set(["Read", "Glob", "Grep", "LS"]);
+const ORODJA_BRANJA = new Set(["Read", "Glob", "Grep", "LS", "kernel_preberi"]);
 // osebne_finance: lokalni izracuni in proracun lastnika (brez omrezja, brez poti)
 const ZNANA_DRUGA = new Set(["TodoWrite", "Task", "ExitPlanMode", "ustvari_opomnik", "osebne_finance"]);
 // naloga 19b N6: orodja orkestratorja F2 (Linin koledar je znan in varen; splet nese podatke ven; zapis je omejen na dovoljene mape lastnika,
@@ -110,15 +111,28 @@ function vMapi(p: string, delovna: string): boolean {
  */
 export function razvrstiDejanje(orodje: string, vnos: Record<string, unknown>, delovna: string): { nevarno: boolean; razlogi: RazlogNevarnosti[] } {
   const r = new Set<RazlogNevarnosti>();
-  if (orodje === "Bash") {
-    const c = typeof vnos.command === "string" ? vnos.command.normalize("NFKC") : "";
+  const jeKernel = orodje === "kernel_ukaz";
+  if (jeKernel || orodje === "Bash") {
+    const argv = Array.isArray(vnos.ukaz) && vnos.ukaz.every((x) => typeof x === "string") ? (vnos.ukaz as string[]) : [];
+    const [bralni, merilni]: boolean[] = [jeBralniUkaz(argv), jeMerilniUkaz(argv)];
+    const c = (jeKernel ? argv.join(" ") : typeof vnos.command === "string" ? vnos.command : "").normalize("NFKC");
     if (!c) r.add("neznano");
     if (BRISANJE.test(c)) r.add("brisanje");
     if (PUSH.test(c)) r.add("git-push");
     if (SUDO.test(c)) r.add("sudo");
     if (OMREZJE.test(c)) r.add("omrezje");
     if (NAMESCANJE.test(c)) r.add("namescanje");
-    if (SESTAVLJEN.test(c)) r.add("sestavljen");
+    // Kernel nima lupine: znaki |, ; in > v argumentu niso veriga; ukaz zunaj bralnega seznama brez drugega razloga ostane označen
+    if (jeKernel ? !bralni && SESTAVLJEN.test(c) : SESTAVLJEN.test(c)) r.add("sestavljen");
+    if (jeKernel && c && !r.size && !bralni) r.add("neznano");
+    // vsebina datotek kot pri Read: vsaka pot (tudi po »=« in relativna v podani mapi) mora biti v delovni mapi; brez znane mape je zunaj
+    if (jeKernel && bralni && !merilni) {
+      const mapa = absolutna(typeof vnos.mapa === "string" ? vnos.mapa : delovna, delovna);
+      const poti = argv.slice(1).map((a) => (a.startsWith("-") ? a.split("=").slice(1).join("=") : a));
+      // orkestrator nima delovne mape: takrat oznaci domaco kratico, skrite in sistemske poti, ne vsake datoteke
+      const obcutljiva = (p: string) => /(?:^|\/)\.[^/]/.test(p) || /^\/(?:proc|sys|dev|etc|root|run)(?:\/|$)/.test(path.normalize(p));
+      if ((delovna ? [mapa, ...poti] : poti).some((p) => p.startsWith("~") || (delovna ? !vMapi(absolutna(p, mapa), delovna) : obcutljiva(p) || obcutljiva(absolutna(p, mapa))))) r.add("zunaj-mape");
+    }
   } else if (ORODJA_PISANJA.has(orodje)) {
     const p = typeof vnos.file_path === "string" ? vnos.file_path : typeof vnos.notebook_path === "string" ? vnos.notebook_path : "";
     // shortcut: primerjava po zapisu (normalize), ne po realpath; povezava v mapi, ki kaze ven, ni zaznana - oznaka je samo prikaz, odloca lastnik
@@ -126,9 +140,9 @@ export function razvrstiDejanje(orodje: string, vnos: Record<string, unknown>, d
     if (jeNastavitvena(path.normalize(p))) r.add("nastavitve");
   } else if (ORODJA_BRANJA.has(orodje)) {
     // branje zunaj mape (~/.ssh, mapa podatkov Line ...) lastnik vidi oznaceno; brez poti = delovna mapa
-    const p = typeof vnos.file_path === "string" ? vnos.file_path : typeof vnos.path === "string" ? vnos.path : delovna;
+    const p = typeof vnos.file_path === "string" ? vnos.file_path : typeof vnos.path === "string" ? vnos.path : typeof vnos.pot === "string" ? vnos.pot : delovna;
     if (!vMapi(p, delovna)) r.add("zunaj-mape");
-  } else if (orodje === "zapisi_datoteko") {
+  } else if (orodje === "zapisi_datoteko" || orodje === "kernel_zapisi") {
     const p = typeof vnos.pot === "string" ? vnos.pot : "";
     if (!p) r.add("neznano");
     if (jeNastavitvena(path.normalize(p)) || IZVRSLJIVO.test(p)) r.add("nastavitve");
