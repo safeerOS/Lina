@@ -1030,4 +1030,19 @@
     <string name="app_ctrl_why_call">Je ne contrôle pas les applications pendant un appel.</string>
     <string name="app_ctrl_why_nowifi">Contrôler les applications nécessite le Wi-Fi (pas les données mobiles).</string>
     <string name="app_ctrl_confirm_screen_title">Confirmer l\'action</string>
+    <string name="pcq_channel">Questions de l\'ordinateur</string>
+    <string name="pcq_title">Question de l\'ordinateur</string>
+    <string name="pcq_text">Une tâche sur l\'ordinateur attend votre décision. Touchez pour l\'ouvrir dans Lina.</string>
+    <string name="pcq_computer">Ordinateur : %1$s</string>
+    <string name="pcq_risky">Lina a signalé cette action comme risquée.</string>
+    <string name="pcq_cut">Tout n\'est pas visible ici : sur le téléphone, vous pouvez seulement la refuser. Pour l\'autoriser, ouvrez Lina sur l\'ordinateur.</string>
+    <string name="pcq_answer_there">Répondez à cette question dans Lina sur l\'ordinateur.</string>
+    <string name="pcq_allowed">Autorisé. La tâche continue.</string>
+    <string name="pcq_denied">Refusé.</string>
+    <string name="pcq_closed">Cette question n\'est plus ouverte.</string>
+    <string name="pcq_unreachable">La réponse n\'est peut-être pas arrivée à l\'ordinateur. Vérifiez la connexion et réessayez depuis la notification.</string>
+    <string name="set_night">Mode nuit</string>
+    <string name="set_night_note">Désactivé par défaut. Entre les heures choisies, par exemple la nuit ou en dehors des heures de travail, le téléphone ne sonne que 5 secondes, puis Lina répond. Aucun appel n\'est rejeté et Lina ne prend jamais les appels d\'urgence. S\'applique uniquement aux appels que Lina peut prendre.</string>
+    <string name="set_night_from">De %1$s</string>
+    <string name="set_night_to">À %1$s</string>
 </resources>

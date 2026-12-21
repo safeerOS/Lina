@@ -27,6 +27,8 @@ class LinaSettingsStore(context: Context) {
 
     fun saveSprejemKlicev(vklop: Boolean): Boolean = logic.saveSprejemKlicev(vklop)
 
+    fun saveNoc(noc: Pair<Int, Int>?): Boolean = logic.saveNoc(noc)
+
     fun lineIdKey(): ByteArray? = logic.lineIdKey()
 
     private class PrefsKv(private val prefs: SharedPreferences) : SettingsKv {

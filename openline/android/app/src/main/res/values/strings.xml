@@ -1037,4 +1037,19 @@
     <string name="app_ctrl_why_call">I do not control apps during a call.</string>
     <string name="app_ctrl_why_nowifi">Controlling apps needs Wi-Fi (not mobile data).</string>
     <string name="app_ctrl_confirm_screen_title">Confirm the action</string>
+    <string name="pcq_channel">Questions from the computer</string>
+    <string name="pcq_title">Question from the computer</string>
+    <string name="pcq_text">A task on the computer is waiting for your decision. Tap to open it in Lina.</string>
+    <string name="pcq_computer">Computer: %1$s</string>
+    <string name="pcq_risky">Lina marked this action as risky.</string>
+    <string name="pcq_cut">Not everything is visible here, so you can only deny it on the phone. To allow it, open Lina on the computer.</string>
+    <string name="pcq_answer_there">Answer this question in Lina on the computer.</string>
+    <string name="pcq_allowed">Allowed. The task continues.</string>
+    <string name="pcq_denied">Denied.</string>
+    <string name="pcq_closed">This question is no longer open.</string>
+    <string name="pcq_unreachable">The answer may not have reached the computer. Check the connection and try again from the notification.</string>
+    <string name="set_night">Night mode</string>
+    <string name="set_night_note">Off by default. Between the chosen hours, for example at night or outside working hours, the phone rings for only 5 seconds before Lina answers. No call is rejected, and Lina never takes emergency calls. It only applies to calls Lina is allowed to take.</string>
+    <string name="set_night_from">From %1$s</string>
+    <string name="set_night_to">To %1$s</string>
 </resources>

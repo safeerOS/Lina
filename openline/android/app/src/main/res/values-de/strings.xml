@@ -1029,4 +1029,19 @@
     <string name="app_ctrl_why_call">Während eines Anrufs steuere ich keine Apps.</string>
     <string name="app_ctrl_why_nowifi">Zum Steuern von Apps ist WLAN nötig (nicht mobile Daten).</string>
     <string name="app_ctrl_confirm_screen_title">Aktion bestätigen</string>
+    <string name="pcq_channel">Fragen vom Computer</string>
+    <string name="pcq_title">Frage vom Computer</string>
+    <string name="pcq_text">Eine Aufgabe auf dem Computer wartet auf Ihre Entscheidung. Tippen Sie, um sie in Lina zu öffnen.</string>
+    <string name="pcq_computer">Computer: %1$s</string>
+    <string name="pcq_risky">Lina hat diese Aktion als riskant markiert.</string>
+    <string name="pcq_cut">Hier ist nicht alles sichtbar, daher können Sie die Aktion auf dem Telefon nur ablehnen. Erlauben können Sie sie in Lina auf dem Computer.</string>
+    <string name="pcq_answer_there">Beantworten Sie diese Frage in Lina auf dem Computer.</string>
+    <string name="pcq_allowed">Erlaubt. Die Aufgabe läuft weiter.</string>
+    <string name="pcq_denied">Abgelehnt.</string>
+    <string name="pcq_closed">Diese Frage ist nicht mehr offen.</string>
+    <string name="pcq_unreachable">Die Antwort ist möglicherweise nicht beim Computer angekommen. Prüfen Sie die Verbindung und versuchen Sie es über die Benachrichtigung erneut.</string>
+    <string name="set_night">Nachtmodus</string>
+    <string name="set_night_note">Standardmäßig aus. Zwischen den gewählten Uhrzeiten, zum Beispiel nachts oder außerhalb der Arbeitszeit, klingelt das Telefon nur 5 Sekunden, dann meldet sich Lina. Kein Anruf wird abgelehnt, Notrufe übernimmt Lina nie. Gilt nur für Anrufe, die Lina übernehmen darf.</string>
+    <string name="set_night_from">Von %1$s</string>
+    <string name="set_night_to">Bis %1$s</string>
 </resources>

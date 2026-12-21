@@ -29,4 +29,15 @@ class SinhronizacijaPonoviTest {
         Thread.sleep(200)
         assertEquals(2, zagonov.get())
     }
+
+    @Test
+    fun `omrezje se vrne med premorom - izmenjava pocaka in se ne izgubi`() {
+        val zadnji = 1_000_000L
+        for (poMs in listOf(0L, 10_000L, 29_999L)) {
+            val zacetek = zadnji + poMs + SinhronizacijaZLino.zamikPoOmrezju(zadnji + poMs, zadnji)
+            assertTrue(zacetek - zadnji >= 30_000L, "zagon po $poMs ms bi padel v premor")
+        }
+        assertEquals(1_000L, SinhronizacijaZLino.zamikPoOmrezju(zadnji + 60_000L, zadnji))
+        assertEquals(31_000L, SinhronizacijaZLino.zamikPoOmrezju(zadnji - 500_000L, zadnji), "ura nazaj: najvec en premor")
+    }
 }

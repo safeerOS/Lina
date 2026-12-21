@@ -1,0 +1,134 @@
+package si.safeer.lina.podpis
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import java.security.MessageDigest
+import java.time.Instant
+
+/** Odprto vprasanje naloge na racunalniku (vprasanja-agentov.server.ts JavnoVprasanje). Orodje in predogled sta NEZAUPANA (samo prikaz). */
+data class VprasanjeAgenta(
+    val id: String, val orodje: String, val predogled: String, val odrezano: Boolean, val nevarno: Boolean, val rok: Instant, val zgostitev: String,
+) {
+    /** Lina pricakuje besedilo (tudi vprasanje o polnem disku, kjer bi odgovor z naprave nalogo ustavil): odgovori se na racunalniku. */
+    val zaRacunalnik: Boolean get() = orodje == "vprasaj_lastnika"
+    /** Lastnik odobri samo tisto, kar je v celoti videl. */
+    val smeDovoliti: Boolean get() = !odrezano && !zaRacunalnik
+    val smeZavrniti: Boolean get() = !zaRacunalnik
+}
+
+/** [tece] = na racunalniku tece vsaj ena naloga; [caka] = samo se neodgovorjena vprasanja. */
+data class StanjeVprasanj(val tece: Boolean, val caka: List<VprasanjeAgenta>)
+
+/** [vidna] = odprta vprasanja za ta telefon; [nova] = obvesti; [zaprta] = id-ji, ki jim se umakneta obvestilo in okno. */
+data class IzbiraVprasanj(val vidna: List<VprasanjeAgenta>, val nova: List<VprasanjeAgenta>, val zaprta: Set<String>)
+
+enum class IzidOdgovoraVprasanja { SPREJETO, ZAPRTO, NEDOSEGLJIV, NI_POTRDITVE, NAPAKA }
+
+/**
+ * Vprasanja nalog, zacetih na racunalniku: podpisano GET /agent-vprasanja in POST /agent-vprasanje/odgovor. Zgostitev veze tudi vnos, ki ga
+ * telefon ne dobi, zato jo podpise tako, kot je prisla s prikazanim vprasanjem. Odgovor je nezaupljiv: neznana oblika = zavrzen ves.
+ */
+object VprasanjaLine {
+    const val NAJVEC_ODGOVORA = 2 * 1024 * 1024
+    /** Meja racunalnika (NAJVEC_PREDOGLED_TELEFON). */
+    const val NAJVEC_PREDOGLED = 4000
+    const val RAZMIK_DELA_MS = 60_000L
+    /** Rok vprasanja je 10 minut, zato tudi v mirovanju najmanj dve poizvedbi na rok. */
+    const val RAZMIK_MIROVANJA_MS = 5 * 60_000L
+    private val ZGOSTITEV = Regex("^[0-9a-f]{64}$")
+    private val STANJA = setOf("caka", "dovoljeno", "zavrnjeno")
+    private val STANJA_TEKA = setOf("tece", "koncano", "napaka")
+    private val json = Json { ignoreUnknownKeys = true }
+
+    internal fun odlocitev(dovoli: Boolean): String = if (dovoli) "dovoli" else "zavrni"
+
+    fun razmikMs(tece: Boolean, caka: Boolean): Long = if (tece || caka) RAZMIK_DELA_MS else RAZMIK_MIROVANJA_MS
+
+    /** Rok po uri racunalnika z rezervo za razliko ur; do takrat odloca racunalnik. */
+    fun jePoteklo(v: VprasanjeAgenta, zdaj: Instant): Boolean = zdaj.isAfter(v.rok.plusSeconds(120))
+
+    /** Oznaka, s katero pride isto vprasanje telefonu kot odobritev lastne naloge (izvajalec-orkestrator.server.ts oznakaOdobritve). */
+    fun oznakaOdobritve(vprasanjeId: String): String =
+        MessageDigest.getInstance("SHA-256").digest(vprasanjeId.toByteArray(Charsets.UTF_8)).take(5)
+            .joinToString("") { "abcdefghijkmnopqrstuvwxyz"[(it.toInt() and 0xff) % 25].toString() }
+
+    private class Slabo : RuntimeException()
+    private fun slabo(): Nothing = throw Slabo()
+    private fun JsonObject.niz(k: String): String = (this[k] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: slabo()
+    private fun JsonObject.bool(k: String): Boolean = (this[k] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull ?: slabo()
+    private fun JsonObject.seznam(k: String): List<JsonElement> = (this[k] as? JsonArray) ?: slabo()
+    private fun String.ujema(r: Regex): String = also { if (!r.matches(it)) slabo() }
+    private fun String.vNaboru(s: Set<String>): String = also { if (it !in s) slabo() }
+
+    /** Nadzorni in oblikovni znaki (smer pisave, nicelna sirina) lahko skrijejo del dejanja. */
+    private fun skritiZnaki(s: String): Boolean = s.codePoints().anyMatch {
+        it != 0x09 && it != 0x0A && (Character.isISOControl(it) || Character.getType(it) == Character.FORMAT.toInt())
+    }
+
+    private fun vprasanje(o: JsonObject): VprasanjeAgenta {
+        val predogled = o.niz("predogled")
+        val orodje = o.niz("orodje")
+        return VprasanjeAgenta(
+            id = o.niz("id").ujema(AgentiLine.ID),
+            orodje = GradnjeLine.cisto(orodje, 100).ifEmpty { slabo() },
+            predogled = predogled.take(NAJVEC_PREDOGLED),
+            odrezano = o.bool("odrezano") || predogled.length > NAJVEC_PREDOGLED || skritiZnaki(predogled) || skritiZnaki(orodje),
+            nevarno = o.bool("nevarno"),
+            rok = Instant.parse(o.niz("rok")),
+            zgostitev = o.niz("zgostitev").ujema(ZGOSTITEV),
+        )
+    }
+
+    /** Odgovor GET /agent-vprasanja (vsebuje tudi ze zaprta vprasanja); null = neveljaven. */
+    fun razcleni(telo: String): StanjeVprasanj? {
+        if (telo.length > NAJVEC_ODGOVORA) return null
+        return try {
+            val o = json.parseToJsonElement(telo).jsonObject
+            val caka = o.seznam("vprasanja").map { it as? JsonObject ?: slabo() }
+                .filter { it.niz("stanje").vNaboru(STANJA) == "caka" }.map(::vprasanje)
+            if (caka.map { it.id }.toSet().size != caka.size) return null
+            StanjeVprasanj(o.seznam("teki").map { (it as? JsonObject ?: slabo()).niz("stanje").vNaboru(STANJA_TEKA) }.any { it == "tece" }, caka)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** null = racunalnik ni dosegljiv, ne pozna poti ali je odgovor neveljaven: o vprasanjih ne vemo nic, zato se nic ne zapre. */
+    fun stanje(pov: PovezavaZLino, posiljatelj: String, cas: Long, enkratni: String, podpisi: (Long, String) -> String?): StanjeVprasanj? {
+        val podpis = podpisi(cas, enkratni) ?: return null
+        return (pov.stanjeVprasanj(posiljatelj, cas, enkratni, podpis) as? OdgovorLine.Ok)?.let { razcleni(it.telo) }
+    }
+
+    /** [obvescena] = id-ji, za katere je telefon ze obvestil; [svoje] = oznake odobritev, ki jih telefon ze kaze za svojo nalogo. */
+    fun izberi(caka: List<VprasanjeAgenta>, obvescena: Set<String>, svoje: Set<String>): IzbiraVprasanj {
+        val vidna = caka.filter { oznakaOdobritve(it.id) !in svoje }
+        return IzbiraVprasanj(vidna, vidna.filter { it.id !in obvescena }, obvescena - vidna.map { it.id }.toSet())
+    }
+
+    /** Odgovor na TOCNO prikazano vprasanje; [podpisi] = Podpisnik.podpisiOdgovorVprasanja (»dovoli« je null brez »Razumem«). */
+    fun odgovori(
+        pov: PovezavaZLino, posiljatelj: String, v: VprasanjeAgenta, dovoli: Boolean, cas: Long, enkratni: String,
+        podpisi: (String, Boolean, String, Long, String) -> String?,
+    ): IzidOdgovoraVprasanja {
+        if (if (dovoli) !v.smeDovoliti else !v.smeZavrniti) return IzidOdgovoraVprasanja.NAPAKA
+        val podpis = podpisi(v.id, dovoli, v.zgostitev, cas, enkratni)
+            ?: return if (dovoli) IzidOdgovoraVprasanja.NI_POTRDITVE else IzidOdgovoraVprasanja.NAPAKA
+        val o = pov.odgovorVprasanja(buildJsonObject {
+            put("posiljatelj", posiljatelj); put("id", v.id); put("odlocitev", odlocitev(dovoli)); put("zgostitev", v.zgostitev)
+            put("cas", cas); put("enkratni", enkratni); put("podpis", podpis)
+        }.toString())
+        return when {
+            o is OdgovorLine.Ok -> IzidOdgovoraVprasanja.SPREJETO
+            o is OdgovorLine.Nedosegljiva || IzidOddaje.jeNeznan(o) -> IzidOdgovoraVprasanja.NEDOSEGLJIV
+            o is OdgovorLine.Napaka && o.koda == "ni-vprasanja" -> IzidOdgovoraVprasanja.ZAPRTO
+            else -> IzidOdgovoraVprasanja.NAPAKA
+        }
+    }
+}

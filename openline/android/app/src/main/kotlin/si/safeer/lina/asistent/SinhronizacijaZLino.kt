@@ -51,6 +51,23 @@ object SinhronizacijaZLino {
         zazeniDelo { runCatching { izvedi(app) }; runCatching { UskladitevKljucev.izvedi(app) } }
     }
 
+    private val glavna by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+    private var obOmrezju: Runnable? = null
+
+    /**
+     * Omrezje je spet na voljo: zapisi klicev, ki po klicu niso mogli oditi, gredo zdaj. Premor med zagoni zahtevo odlozi, ne zavrze
+     * (konec klica brez omrezja porabi zagon); vec dogodkov zapored je ena izmenjava.
+     */
+    @Synchronized
+    fun poVrnitviOmrezja(context: Context) {
+        val app = context.applicationContext
+        obOmrezju?.let(glavna::removeCallbacks)
+        obOmrezju = Runnable { zazeni(app) }.also { glavna.postDelayed(it, zamikPoOmrezju(System.currentTimeMillis(), zadnjiZagon)) }
+    }
+
+    /** Sekunda, da se omrezje vzpostavi, in preostanek premora od zadnjega zagona. */
+    internal fun zamikPoOmrezju(zdaj: Long, zadnji: Long): Long = 1_000L + (NAJMANJ_MED_ZAGONI_MS - (zdaj - zadnji)).coerceIn(0L, NAJMANJ_MED_ZAGONI_MS)
+
     /**
      * Pregled 0250 (E-I2): zahteva med tekocim zagonom se ne zavrze, ampak tekoci zagon steci se enkrat (npr. konec klica med izmenjavo).
      * ponovi se nastavi PRED poskusom zaklepa: tekoci zagon jo vidi, tudi ce zaklep sprosti tik po neuspelem poskusu.

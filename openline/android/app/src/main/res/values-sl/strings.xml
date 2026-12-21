@@ -1038,4 +1038,19 @@
     <string name="app_ctrl_why_call">Med klicem ne upravljam aplikacij.</string>
     <string name="app_ctrl_why_nowifi">Za upravljanje aplikacij je potreben Wi-Fi (ne mobilni podatki).</string>
     <string name="app_ctrl_confirm_screen_title">Potrdite dejanje</string>
+    <string name="pcq_channel">Vprašanja z računalnika</string>
+    <string name="pcq_title">Vprašanje z računalnika</string>
+    <string name="pcq_text">Naloga na računalniku čaka na vašo odločitev. Tapnite, da jo odprete v Lini.</string>
+    <string name="pcq_computer">Računalnik: %1$s</string>
+    <string name="pcq_risky">Lina je to dejanje označila kot tvegano.</string>
+    <string name="pcq_cut">Tukaj ni vidno vse, zato lahko na telefonu dejanje samo zavrnete. Dovolite ga lahko v Lini na računalniku.</string>
+    <string name="pcq_answer_there">Na to vprašanje odgovorite v Lini na računalniku.</string>
+    <string name="pcq_allowed">Dovoljeno. Naloga se nadaljuje.</string>
+    <string name="pcq_denied">Zavrnjeno.</string>
+    <string name="pcq_closed">To vprašanje ni več odprto.</string>
+    <string name="pcq_unreachable">Odgovor morda ni prišel do računalnika. Preverite povezavo in poskusite znova iz obvestila.</string>
+    <string name="set_night">Nočni način</string>
+    <string name="set_night_note">Privzeto izklopljeno. Med izbranima urama, na primer ponoči ali zunaj delovnega časa, telefon zvoni samo 5 sekund, nato se oglasi Lina. Noben klic ni zavrnjen, klicev v sili Lina nikoli ne prevzame. Velja samo za klice, ki jih Lina sme prevzeti.</string>
+    <string name="set_night_from">Od %1$s</string>
+    <string name="set_night_to">Do %1$s</string>
 </resources>
