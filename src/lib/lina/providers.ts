@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { casCakanja } from "./ponovitev-koraka.ts";
 import { JE_PREVELIK_VHOD } from "./preklop-ponudnikov.ts";
 import { ADC_MANJKA, pozabiZeton, vertexAccessToken } from "./adc.server.ts";
 import { jeNapakaPrijave } from "./google-prijava-stanje.ts";
@@ -1270,6 +1271,8 @@ export type MoznostiOrodij = {
   timeoutMs?: number;
   /** Prekinitev od zunaj. */
   signal?: AbortSignal;
+  /** Orkestrator: pred ponovitvijo koraka (poskus od 0) preveri meje, obvesti lastnika in pocaka; false = brez ponovitve. Ponudnik je ne dobi. */
+  predPonovitvijo?: (napaka: Extract<RezultatOrodij, { ok: false }>, poskus: number) => Promise<boolean>;
   /** Ali zahteva nosi vsebino telefonskega klica (privzeto false). */
   vsebinaKlica?: boolean;
   /** Pri Claude doda cache_control na system in zadnje orodje (predpomnjenje stalne predpone). */
@@ -1301,6 +1304,8 @@ export type RezultatOrodij =
       zavrzeno?: ZavrzenaPoraba;
       /** N8: zahteva ni sla ponudniku (zavrnjena prej) - ni klic modela. */
       brezOmrezja?: true;
+      /** Koliko ms naj po navedbi ponudnika klicatelj pocaka pred ponovitvijo (Infinity = dnevna kvota). */
+      pocakajMs?: number;
       /** S7 »vprasaj«: ponudnik, ki ga vprasanje za privolitev imenuje (privolitev velja samo zanj). */
       ponudnik?: string;
     };
@@ -1794,9 +1799,10 @@ export async function callProviderZOrodji(
   moznosti: MoznostiOrodij = {},
 ): Promise<RezultatOrodij> {
   // N8: zavrnitev, preden je zahteva sla ponudniku (meja, model brez orodij, kljuc), ni klic modela
-  const stanje = { poslano: false };
+  const stanje: { poslano: boolean; pocakajMs?: number } = { poslano: false };
   const r = await klicZOrodji(ponudnik, sporocila, orodja, moznosti, stanje);
-  return !r.ok && !stanje.poslano ? { ...r, brezOmrezja: true } : r;
+  if (r.ok) return r;
+  return { ...r, ...(stanje.poslano ? {} : { brezOmrezja: true as const }), ...(stanje.pocakajMs === undefined ? {} : { pocakajMs: stanje.pocakajMs }) };
 }
 
 async function klicZOrodji(
@@ -1804,7 +1810,7 @@ async function klicZOrodji(
   sporocila: ReadonlyArray<SporociloOrodja>,
   orodja: ReadonlyArray<DefinicijaOrodja>,
   moznosti: MoznostiOrodij,
-  stanje: { poslano: boolean },
+  stanje: { poslano: boolean; pocakajMs?: number },
 ): Promise<RezultatOrodij> {
   if (!sporocila.length) {
     return { ok: false, sporocilo: "Manjkajo sporočila za klic modela." };
@@ -1863,6 +1869,7 @@ async function klicZOrodji(
     }
     const raw = await besediloZMejo(response, NAJVEC_BAJTOV_ODGOVORA);
     if (!response.ok) {
+      stanje.pocakajMs = casCakanja(response.headers, raw);
       const vzrok = vzrokNapake(response.status, raw) ?? (nepodprtoZaModel(response.status, raw) ? "nepodprto" : null);
       if (zNaslovom.provider === "openrouter") {
         const sporocilo =

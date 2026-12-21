@@ -30,6 +30,10 @@ export function vrstaNapake(r: IzidKlica): VrstaNapake | null {
   return jePrehodnaNapaka(r) ? "prehodna" : "drugo";
 }
 
+/** Ponovitev istega modela ima smisel samo ob 429 in 5xx (ne ob roku, prevelikem vhodu ali napacnem modelu, ki so tudi »prehodna«). */
+export const jeKratkaMotnja = (r: IzidKlica): boolean =>
+  vrstaNapake(r) === "prehodna" && (r.vzrok === "omejitev" || /\(5\d\d\)/.test(r.sporocilo ?? ""));
+
 type KandidatKljuca = Kandidat & { key?: string; project?: string; naslov?: string; oznaka?: string };
 
 /** Ista prijava/kljuc = isti zapis izlocitve (vsi modeli Vertex istega projekta delijo prijavo). Kljuc nikoli v besedilu, samo odtis. */
@@ -214,15 +218,14 @@ export async function klicPoVerigi<K extends KandidatKljuca, T extends IzidKlica
     poskuseni.push(m);
     let r = await klic(m);
     let vrsta = vrstaNapake(r);
-    if (namen && (o.samoDostop || !(vrsta === "prehodna" && (r.vzrok === "omejitev" || /\(5\d\d\)/.test(r.sporocilo ?? ""))))) zabeleziIzidModela(namen, m, r, o.znakov);
+    if (namen && (o.samoDostop || !jeKratkaMotnja(r))) zabeleziIzidModela(namen, m, r, o.znakov);
     // samoDostop: prehodna ali druga napaka gre klicatelju takoj (njegove dosedanje rezervne poti, rok klica)
     if (o.samoDostop && vrsta !== "dostop") return { rezultat: r, izbran: m, indeks: i, preklop: poskuseni.length > 1 || i > 0, poskuseni, novaIzlocitev, preskoceni };
     // ponovitev samo ob 429 in 5xx; rok se ne ponovi (podvojil bi najdaljsi cas obrata), gre takoj na naslednjega.
     // Odlog: zadnji kandidat (ni na koga preklopiti) dobi se drugo ponovitev s 3x daljsim presledkom; klic tajnice ne (cas obrata).
-    const ponovitev = (x: T) => vrstaNapake(x) === "prehodna" && (x.vzrok === "omejitev" || /\(5\d\d\)/.test(x.sporocilo ?? ""));
     const ponovitev2 = i === veriga.length - 1 && namen !== "klic" ? 2 : 1;
     let ponovljeno = false;
-    for (let p = 0; p < ponovitev2 && ponovitev(r); p++) {
+    for (let p = 0; p < ponovitev2 && jeKratkaMotnja(r); p++) {
       await new Promise((res) => setTimeout(res, (o.ponovitevMs ?? 300) * 3 ** p));
       r = await klic(m);
       vrsta = vrstaNapake(r);
@@ -241,7 +244,7 @@ export async function klicPoVerigi<K extends KandidatKljuca, T extends IzidKlica
     o.dnevnik?.(`preklop ${m.provider} ${m.model}: ${vrsta}${r.vzrok ? ` (${r.vzrok})` : ""}`);
   }
   // odlog: zadnji po indeksu je bil preskocen (pravilo moci, zdravje, izlocitev) - drugo ponovitev dobi zadnji DEJANSKO klicani
-  if (zadnji && zadnji.i !== veriga.length - 1 && namen !== "klic" && vrstaNapake(zadnji.r) === "prehodna" && (zadnji.r.vzrok === "omejitev" || /\(5\d\d\)/.test(zadnji.r.sporocilo ?? ""))) {
+  if (zadnji && zadnji.i !== veriga.length - 1 && namen !== "klic" && jeKratkaMotnja(zadnji.r)) {
     await new Promise((res) => setTimeout(res, (o.ponovitevMs ?? 300) * 3));
     const r = await klic(zadnji.m);
     const v = vrstaNapake(r);
