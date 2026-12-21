@@ -5,6 +5,7 @@ import { Ustavljeno, zUstavitvijo } from "../../lib/lina/ustavi-cakanje.ts";
 import { strazaGovora } from "./straza-govora.ts";
 import { PrekinitevGovora, StevecNedosegljivosti, jeDelo, stanjeLine, type StanjeLine } from "./stanje-line.ts";
 import { en, jezikVmesnika, sl, sporociloNapake, sporociloStreznika, t } from "@/lib/lina/besedila.ts";
+import { SPREJME_PRIPONKE, sprejmePriponko } from "./sprejem-priponk.ts";
 import { jeUkazUstavi } from "./ukaz-ustavi.ts";
 import { stanjeDela, stanjeVrstice, type StanjeDela } from "./stanje-dela.ts";
 import { stanjeKoledarja } from "./domov-povzetek.ts";
@@ -53,7 +54,6 @@ type IzbranaPriponka = { id: number; datoteka: File };
 /** Iste meje kot pripraviPriponke na strezniku (priponke.ts); tu samo, da uporabnik napako vidi takoj. */
 const NAJVEC_PRIPONK = 5;
 const NAJVEC_BAJTOV_PRIPONK = 15 * 1024 * 1024;
-const SPREJME_PRIPONKE = "image/*,application/pdf,video/*,audio/*,text/*,.md,.csv,.tsv,.json,.xml,.yaml,.yml,.log,.srt,.vtt,.py,.ts,.js,.kt,.java,.sh";
 
 function IkonaSponka() {
   return (
@@ -1703,9 +1703,9 @@ export function AsistentPanel({
                 placeholder={t2("pogPoljeNamig")}
                 onChange={(event) => setBesedilo(event.target.value)}
                 onPaste={(event) => {
-                  // F8: slika iz odlozisca (Ctrl+V) postane priponka; navadno besedilo se prilepi kot doslej
-                  const slike = Array.from(event.clipboardData.files).filter((f) => f.type.startsWith("image/"));
-                  if (slike.length) { event.preventDefault(); dodajPriponke(slike); }
+                  // F8: datoteka iz odlozisca (Ctrl+V) postane priponka, ce bi jo sprejela tudi izbira datoteke; navadno besedilo se prilepi kot doslej
+                  const datoteke = Array.from(event.clipboardData.files).filter(sprejmePriponko);
+                  if (datoteke.length) { event.preventDefault(); dodajPriponke(datoteke); }
                 }}
                 onKeyDown={(event) => {
                   // F8: Enter med sestavljanjem znakov (IME: japonscina, kitajscina) potrdi znak, ne poslje sporocila

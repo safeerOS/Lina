@@ -35,7 +35,8 @@ import { optimizirajVnos } from "./optimizacija-vnosa.ts";
 import { odsekNaprednihNacinov } from "./napredni-nacini.ts";
 import { jePotrditevIzdaje, jeZahtevaCevovodaIzdaje, jeZavrnitevIzdaje, vprasanjeZaPotrditevIzdaje } from "./cevovod-izdaje.ts";
 import { cakajociPredlogIzdaje, pocistiPredlogIzdaje, potrdiInIzvediIzdajo, pripraviPredlogIzdaje } from "./cevovod-izdaje.server.ts";
-import { besediloDatotek, oznakaPriponk, pripraviPriponke, type PripravljenoBesedilo } from "./priponke.ts";
+import { besedaDatotek } from "./znanje-datoteke-besedila.ts";
+import { besediloDatotek, cistoIme, NAJVEC_BAJTOV_SKUPAJ, NAJVEC_PRIPONK, NAJVEC_ZNAKOV_DATOTEKE, oznakaPriponk, pripraviPriponke, SPOROCILO_PREVELIKE, type Priponka, type PripravljenoBesedilo } from "./priponke.ts";
 import { najdiPovezaveGithub, vMejiZnakov, type PovezavaGithub } from "./github-koda.ts";
 import { besedilaKode, GithubKodaNapaka, povzetekBranja, preberiKodoGithub, type OdvGithubKoda } from "./github-koda.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
@@ -1927,6 +1928,40 @@ async function kodaIzPovezavGithub(
   return { besedila, glave };
 }
 
+/**
+ * DOCX in ODT postaneta besedilna priponka z istim imenom (razclemba v locenem procesu); ostalo gre nespremenjeno naprej v
+ * pripraviPriponke, ki pove tudi razlog za napacen seznam in navaden ZIP. Klicati sele po preverbi zasebnega nacina.
+ */
+async function dokumentiVBesedilo(priponke: unknown): Promise<{ priponke: unknown } | { napaka: string }> {
+  if (!Array.isArray(priponke) || priponke.length > NAJVEC_PRIPONK) return { priponke };
+  const jeZip = (p: Partial<Priponka> | null) => typeof p?.podatki === "string" && p.podatki.startsWith("UEsDB"); // "PK\x03\x04"
+  if (!priponke.some(jeZip)) return { priponke };
+  // meja velja za izvirne datoteke, ne za kratko izvleceno besedilo
+  const skupaj = priponke.reduce((v: number, p) => v + (typeof p?.podatki === "string" ? Buffer.byteLength(p.podatki, "base64") : 0), 0);
+  if (skupaj > NAJVEC_BAJTOV_SKUPAJ) return { napaka: SPOROCILO_PREVELIKE };
+  const { izvleciBesedilo, MEJE_DOKUMENTA, NapakaDokumenta } = await import("./dokument-izvlecek.server.ts");
+  const nove: unknown[] = [];
+  for (const p of priponke as Priponka[]) {
+    if (!jeZip(p)) { nove.push(p); continue; }
+    const ime = cistoIme(p.ime);
+    try {
+      // znak vec od meje: pripraviPriponke besedilo skrajsa in to pove
+      const iz = await izvleciBesedilo(ime, new Uint8Array(Buffer.from(p.podatki, "base64")), { ...MEJE_DOKUMENTA, znakov: NAJVEC_ZNAKOV_DATOTEKE + 1 });
+      // izvlecek XLSX namenoma izpusti stevilke: cenik bi do modela prisel brez cen
+      if (iz.vrsta === "xlsx") return { napaka: `Preglednice XLSX (»${ime}«) v pogovoru ne preberem, ker bi pri branju izpadle številke. Shranite jo kot CSV ali PDF in jo priložite znova.` };
+      // NUL v besedilu bi pripraviPriponke stela za binarno datoteko
+      const besedilo = iz.besedilo.replaceAll("\0", "");
+      if (!besedilo.trim()) return { napaka: `V dokumentu »${ime}« ni besedila, ki bi ga lahko prebrala.` };
+      nove.push({ ...p, podatki: Buffer.from(besedilo, "utf8").toString("base64") });
+    } catch (e) {
+      if (!(e instanceof NapakaDokumenta)) throw e;
+      if (e.razlog === "vrsta") { nove.push(p); continue; }
+      return { napaka: `»${ime}«: ${besedaDatotek(e.razlog, "sl")}` };
+    }
+  }
+  return { priponke: nove };
+}
+
 // NALOGA-100c CR2: zdravje modelov na tej poti je namen »priponke« (velik vhod ne zapre modela za navadni pogovor)
 async function pogovorSPriponkami(
   root: string,
@@ -1952,7 +1987,9 @@ async function pogovorSPriponkami(
   const izbrani = shranjen ?? plan?.red[0] ?? null;
   if (!izbrani) return { ok: false, sporocilo: await razlogBrezAsistentke(root), zgodovina };
   const brain = brezBrezplacnih(izbrani);
-  const iz = pripraviPriponke(priponke, brain.provider);
+  const dokumenti = await dokumentiVBesedilo(priponke);
+  if ("napaka" in dokumenti) return { ok: false, sporocilo: dokumenti.napaka, zgodovina };
+  const iz = pripraviPriponke(dokumenti.priponke, brain.provider);
   if (!iz.ok) return { ok: false, sporocilo: iz.sporocilo, zgodovina };
   const pripravljeno = prebrano ? { ...iz, besedila: [...iz.besedila, ...prebrano.besedila] } : iz;
   const zahteva = besedilo.trim().slice(0, MEJA_ZAHTEVE_S_PRIPONKO) || PRIVZETA_ZAHTEVA_PRIPONKE;
@@ -2040,7 +2077,7 @@ async function pogovorSPriponkami(
     // priponka je podatek tretjih: nikoli brezplacni model
     const slovenski = aktivni ? brezBrezplacnih(aktivni) : aktivni;
     // priponke so preverjene za glavnega ponudnika: rezerva drugega ponudnika samo, ce zna iste vrste (sicer bi binarne tiho izpadle)
-    const zaSlovenskega = slovenski ? pripraviPriponke(priponke, slovenski.provider) : null;
+    const zaSlovenskega = slovenski ? pripraviPriponke(dokumenti.priponke, slovenski.provider) : null;
     if (slovenski && zaSlovenskega && !zaSlovenskega.ok) opombaRezerve = ` Rezervnega modela ${slovenski.model} nisem uporabila, ker te vrste priponke ne zna prebrati.`;
     if (slovenski && zaSlovenskega?.ok && (slovenski.provider !== brain.provider || slovenski.model !== brain.model) && !preskociNedelujocega("priponke", slovenski, znakovVhoda)) {
       const poskusSlovenski = await callProvider({

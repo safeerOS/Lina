@@ -16,6 +16,7 @@ export type IzidPriponk =
 export const NAJVEC_PRIPONK = 5;
 /** Vgrajeni podatki: Gemini sprejme do 20 MB na zahtevo; s kodiranjem base64 in besedilom ostane rezerva. */
 export const NAJVEC_BAJTOV_SKUPAJ = 15 * 1024 * 1024;
+export const SPOROCILO_PREVELIKE = `Priponke so skupaj večje od ${NAJVEC_BAJTOV_SKUPAJ / 1024 / 1024} MB. Pošljite manjšo ali krajšo datoteko.`;
 export const NAJVEC_ZNAKOV_DATOTEKE = 60_000;
 export const NAJVEC_ZNAKOV_IMENA = 120;
 
@@ -100,10 +101,10 @@ export function pripraviPriponke(vhod: unknown, ponudnik: Ponudnik): IzidPriponk
     if (bajti.length === 0) return { ok: false, sporocilo: `Datoteka »${ime}« je prazna.` };
     skupaj += bajti.length;
     if (skupaj > NAJVEC_BAJTOV_SKUPAJ) {
-      return { ok: false, sporocilo: `Priponke so skupaj večje od ${NAJVEC_BAJTOV_SKUPAJ / 1024 / 1024} MB. Pošljite manjšo ali krajšo datoteko.` };
+      return { ok: false, sporocilo: SPOROCILO_PREVELIKE };
     }
     const zaznano = zaznajVrsto(bajti, ime);
-    if (!zaznano) return { ok: false, sporocilo: `Vrste datoteke »${ime}« Lina še ne zna prebrati. Zna slike, PDF, video, zvok in besedilne datoteke.` };
+    if (!zaznano) return { ok: false, sporocilo: `Vrste datoteke »${ime}« Lina še ne zna prebrati. Zna slike, PDF, DOCX, ODT, video, zvok in besedilne datoteke.` };
     if (!podpira(ponudnik, zaznano.vrsta, zaznano.mime)) {
       return {
         ok: false,

@@ -1405,6 +1405,17 @@ function sporocilaZaOpenAI(sporocila: ReadonlyArray<SporociloOrodja>, system?: s
   return messages;
 }
 
+/** Sablone lokalnih modelov (npr. Gemma) zavrnejo dve zaporedni sporocili uporabnika; besedili ostaneta celi, z oznakami <<< >>>. */
+function zdruziUporabnika(sporocila: Array<Record<string, unknown>>): Array<Record<string, unknown>> {
+  const izhod: Array<Record<string, unknown>> = [];
+  for (const m of sporocila) {
+    const prej = izhod.at(-1);
+    if (m.role === "user" && prej?.role === "user") izhod[izhod.length - 1] = { ...prej, content: `${prej.content}\n\n${m.content}` };
+    else izhod.push(m);
+  }
+  return izhod;
+}
+
 function sporocilaZaClaude(sporocila: ReadonlyArray<SporociloOrodja>): Array<Record<string, unknown>> {
   const messages: Array<Record<string, unknown>> = [];
   let i = 0;
@@ -1538,7 +1549,7 @@ export function providerRequestZOrodji(
       model,
       ...mejaInTemperatura(ponudnik.provider, maxTokens, temperatura),
       ...(orodjaOpenAI && /^gpt-6(\.\d+)?-luna(-|$)/i.test(model) ? { reasoning_effort: "none" } : {}),
-      messages: sporocilaZaOpenAI(sporocila, moznosti.system),
+      messages: ponudnik.provider === "custom" ? zdruziUporabnika(sporocilaZaOpenAI(sporocila, moznosti.system)) : sporocilaZaOpenAI(sporocila, moznosti.system),
       ...(orodja.length > 0
         ? {
             tools: orodja.map((o) => ({
