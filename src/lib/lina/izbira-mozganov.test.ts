@@ -721,6 +721,9 @@ describe("S7 nastavitve (lastnik 14. 12. 2026): pravilo, izjema klica in sprejem
     const { readFileSync } = await import("node:fs");
     const ui = readFileSync(new URL("../../components/lina2/izbira-mozganov.tsx", import.meta.url), "utf8");
     for (const a of ["data-zasebno-lokalno", "data-klic-v-oblak", "data-sprejem-twilio", 'aria-describedby="moz-klic-opozorilo"', "{s.zasebnoLokalno ? ("]) assert.ok(ui.includes(a), a);
+    // P-4.3: gumba za vrstni red sta dovolj velika za prst (44 px kot vsi gumbi v styles.css)
+    assert.doesNotMatch(ui, /min-[hw]-8\b/);
+    assert.equal(ui.split("min-h-11 min-w-11").length - 1, 2);
     const { t2 } = await import("../../components/lina2/besedila.ts");
     for (const j of ["sl", "en"] as const) {
       assert.match(t2("mozTwilioOpis", j), /Twilio/);

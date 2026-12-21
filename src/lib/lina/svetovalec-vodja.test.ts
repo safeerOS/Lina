@@ -291,6 +291,29 @@ test("lastnik 19. 12. 2026: več svetovalcev se pred končnim odgovorom posvetuj
     assert.doesNotMatch(klici[1]!.v.split("<<<OSNUTEK")[0]!, /<<<NALOGA [0-9a-f]{12}>>>\nStara naloga/);
     assert.match(klici[2]!.v, /Osnutek vodje[\s\S]*<<<PREGLED grok [0-9a-f]{12}>>>\nPripomba: manjka korak B\./);
 
+    // T-13: pregledovalec in vodja vidita imena uporabljenih orodij (samo uspeli izidi)
+    klici = [];
+    await v.zOrodji([
+      ...naloga,
+      { vloga: "orodje" as const, id: "1", ime: "porocaj_vmesno", rezultat: "Poročilo poslano" },
+      { vloga: "orodje" as const, id: "2", ime: "vprasaj_lastnika", rezultat: "napaka", napaka: true },
+    ], orodja, {});
+    for (const x of [klici[1]!.v, klici[2]!.v]) {
+      assert.match(x, /Orodja, ki so v tej nalogi vrnila izid: porocaj_vmesno\.\n/);
+      assert.match(x, /O razpoložljivosti orodij in poteku dela ne dodajaj trditev, ki jih v osnutku ni\./);
+    }
+
+    // orodja iz prejsnjega vprasanja niso orodja te naloge
+    klici = [];
+    await v.zOrodji([...naloga, { vloga: "orodje" as const, id: "1", ime: "porocaj_vmesno", rezultat: "ok" }, { vloga: "model" as const, besedilo: "Opravljeno." }, { vloga: "uporabnik" as const, besedilo: "Kaj pa zdaj?" }] as typeof naloga, orodja, {});
+    assert.doesNotMatch(klici[2]!.v, /porocaj_vmesno/);
+
+    // noben klic ni uspel: poziv ne trdi, da je osnutek nastal z orodji
+    klici = [];
+    await v.zOrodji([...naloga, { vloga: "orodje" as const, id: "1", ime: "vprasaj_lastnika", rezultat: "napaka", napaka: true }], orodja, {});
+    assert.doesNotMatch(klici[2]!.v, /Osnutek je nastal z orodji|vrnila izid/);
+    assert.match(klici[2]!.v, /O razpoložljivosti orodij in poteku dela ne dodajaj trditev/);
+
     // korak z orodjem ni končni odgovor: brez posveta
     klici = [];
     vodja = '{"klici":[{"ime":"beri","argumenti":{}}]}';
@@ -319,6 +342,7 @@ test("lastnik 19. 12. 2026: več svetovalcev se pred končnim odgovorom posvetuj
     const g = await v.pogovor("Navodila", "Kaj meniš o dežju?");
     assert.ok(g.ok && g.besedilo === "Skupni odgovor", JSON.stringify(g));
     assert.equal(klici.length, 3);
+    assert.doesNotMatch(klici[2]!.v, /Osnutek je nastal z orodji/);
 
     // Ustavi: po prekinitvi se posvet ne začne (samo vodja)
     klici = [];

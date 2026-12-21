@@ -222,6 +222,9 @@ async function imaNodePreizkuse(mapa: string): Promise<boolean> {
 }
 
 const SPREMINJA_RE = /(?:^|[\s,.;:(])(?:naredi|ustvari|zgradi|napi[sš]i|popravi|implementiraj|refaktoriraj|posodobi|dodaj|spremeni|odpravi|create|build|make|write|fix|implement|refactor|update|add|change)(?=$|[\s,.;:)])/iu;
+/** T-2: ti glagoli pomenijo spremembo samo ob datoteki (»zapiši mi, kaj predlagaš« in »uredi seznam po abecedi« sta odgovor). */
+const ZAPISE_DATOTEKO_RE = /(?:^|[\s,.;:(])(?:zapi[sš]i|shrani|save)(?=$|[\s,.;:)])/iu;
+const UREJA_DATOTEKO_RE = /(?:^|[\s,.;:(])(?:uredi|dopolni|izbolj[sš]aj|edit|improve)(?=$|[\s,.;:)])/iu;
 
 function besediloMerila(p: Preverjanje): string {
   switch (p.vrsta) {
@@ -251,12 +254,15 @@ function zadnjiPadecDokazov(dokazi: Dokaz[], meril: number): string | null {
   return (krog.find((d) => d.vrsta !== "sprememba") ?? padli[0])?.izpis ?? null;
 }
 
-export function izpeljiZacetnaMerila(cilj: string, mapa?: { imaPreizkuse: boolean; od: string } | null): Merilo[] {
+export function izpeljiZacetnaMerila(cilj: string, mapa?: { imaPreizkuse: boolean; od: string; pot?: string; obstojece?: ReadonlyArray<string> } | null): Merilo[] {
   // brez delovne mape meril ni mogoče izmeriti (vsako bi padlo z »nima delovne mape«): projekt se konča kot brez-meril
   if (!mapa) return [];
-  const merila = izpeljiIzCilja(cilj);
+  const merila = izpeljiIzCilja(cilj, mapa);
   // privzeta merila samo za nalogo, ki nekaj ustvari ali spremeni; pregled ali vprašanje (»preveri mapo«) ne sme pasti, ker ni nič zapisal
-  if (SPREMINJA_RE.test(cilj)) {
+  const spreminja = SPREMINJA_RE.test(cilj)
+    || (ZAPISE_DATOTEKO_RE.test(cilj) && merila.some((m) => m.vrsta === "datoteka"))
+    || (UREJA_DATOTEKO_RE.test(cilj) && datotekeIzCilja(cilj, mapa.pot).length > 0);
+  if (spreminja) {
     if (mapa.imaPreizkuse && !merila.some((m) => m.vrsta === "preizkus")) merila.push(novoMerilo(merila.length + 1, { vrsta: "preizkus", ukaz: ["node", "--test"], parser: "tap" }));
     // lastnik 9. 12. 2026: »končana šele s preizkusi s kodo 0 in diffom na disku« - sprememba je merilo tudi ob preizkusih
     if (!merila.some((m) => m.vrsta === "sprememba")) merila.push(novoMerilo(merila.length + 1, { vrsta: "sprememba", od: mapa.od }));
@@ -264,7 +270,27 @@ export function izpeljiZacetnaMerila(cilj: string, mapa?: { imaPreizkuse: boolea
   return merila;
 }
 
-export function izpeljiIzCilja(cilj: string): Merilo[] {
+/**
+ * T-3: poti datotek, ki jih cilj omenja, s podmapo vred in relativno na delovno mapo (preveriMerilo jih razreši proti njej).
+ * Pot zunaj delovne mape in naslov URL nista merili. shortcut: pot s presledki ni podprta; dodaj narekovaje, ko bo potrebno.
+ */
+function datotekeIzCilja(cilj: string, delovnaMapa?: string): string[] {
+  const poti = [...cilj.replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, " ").matchAll(/(?<![\p{L}\p{N}_.\\/-])(?:~[\\/]|[A-Za-z]:[\\/])?[\p{L}\p{N}_.\\/-]+\.(?:html|css|js|mjs|ts|tsx|py|kt|json|md|txt)(?![\p{L}\p{N}_\\/-])/gu)].map(([m]) => {
+    const pot = /^~[\\/]/.test(m) ? path.join(homedir(), m.slice(2)) : m;
+    if (!path.isAbsolute(pot)) return path.posix.normalize(pot);
+    return delovnaMapa ? path.relative(delovnaMapa, pot).split(path.sep).join("/") : pot;
+  });
+  return [...new Set(poti)].filter(jeVarnaRelativnaPot);
+}
+
+/** T-2: tiste omenjene datoteke, ki že obstajajo in niso prazne; »obstaja in ni prazna« zanje ne bi dokazalo ničesar. */
+async function obstojeceDatoteke(cilj: string, delovnaMapa: string): Promise<string[]> {
+  const poti = datotekeIzCilja(cilj, delovnaMapa);
+  const st = await Promise.all(poti.map((pot) => stat(path.resolve(delovnaMapa, pot)).catch(() => null)));
+  return poti.filter((_, i) => st[i]?.isFile() && st[i]!.size > 0);
+}
+
+export function izpeljiIzCilja(cilj: string, mapa?: { pot?: string; obstojece?: ReadonlyArray<string> }): Merilo[] {
   // poti ne štejejo kot omemba preizkusov (»~/Lina-naloge/test« ni zahteva po testih)
   // brez poti, imen datotek in map: »preizkus.txt« ali »mapo preizkus« ni zahteva po preizkusih
   const c = cilj.toLowerCase().replace(/\S*\/\S*/g, " ").replace(/(?<![\p{L}])map[aoi]\s+(?:test|preizkus)[\p{L}]*/gu, " ").replace(/[\p{L}\p{N}_.-]+\.(?:html|css|js|mjs|ts|tsx|py|kt|json|md|txt)(?![\p{L}\p{N}])/gu, " ");
@@ -272,10 +298,7 @@ export function izpeljiIzCilja(cilj: string): Merilo[] {
   let idx = 1;
 
   // Če lastnik omenja konkretno datoteko (npr. index.html, app.ts, main.py, notes.txt)
-  const datoteke = [...cilj.matchAll(/\b([a-zA-Z0-9_.-]+\.(?:html|css|js|mjs|ts|tsx|py|kt|json|md|txt))\b/g)]
-    .map((m) => m[1]!)
-    .filter((pot, i, arr) => arr.indexOf(pot) === i && jeVarnaRelativnaPot(pot))
-    .slice(0, 3);
+  const datoteke = datotekeIzCilja(cilj, mapa?.pot).filter((pot) => !mapa?.obstojece?.includes(pot)).slice(0, 3);
   for (const pot of datoteke) {
     merila.push({
       id: `m${idx++}`,
@@ -352,7 +375,7 @@ export async function odpriProjekt(
   const zdaj = new Date().toISOString();
   const merila = moznosti.merila ?? izpeljiZacetnaMerila(
     cistCilj,
-    moznosti.delovnaMapa ? { imaPreizkuse: await imaNodePreizkuse(moznosti.delovnaMapa), od: zdaj } : null,
+    moznosti.delovnaMapa ? { imaPreizkuse: await imaNodePreizkuse(moznosti.delovnaMapa), od: zdaj, pot: moznosti.delovnaMapa, obstojece: await obstojeceDatoteke(cistCilj, moznosti.delovnaMapa) } : null,
   );
   const neBom = moznosti.neBom ?? ["git push brez potrditve", "brisanje zunaj delovne mape"];
   const vprasalBomZa = ["git push", "brisanje zunaj kopije", "zunanje pošiljanje"];

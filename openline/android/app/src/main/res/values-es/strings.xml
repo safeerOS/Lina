@@ -37,6 +37,7 @@
     <string name="close">Cerrar</string>
     <string name="lina_ne_sprejema">Lina no atiende llamadas ahora (ajustado en Lina), las llamadas suenan para usted</string>
     <string name="lina_ne_sprejema_racunalnik">El ordenador no atiende llamadas: las atiende Lina en el teléfono</string>
+    <string name="call_pickup_off">La atención de llamadas está desactivada, las llamadas suenan para usted</string>
     <string name="lina_answers_pc">Lina contesta a través del ordenador</string>
     <string name="lina_answers_local">Lina contesta en este teléfono</string>
     <string name="lina_silent_no_key">Lina se queda en silencio: añada una clave en Ajustes</string>
@@ -723,6 +724,8 @@
     <string name="chat_computer_question_on_screen">El ordenador tiene una pregunta; está en la pantalla.</string>
     <string name="chat_confirm_in_field">He oído una confirmación. No la he enviado por mi cuenta; toca Enviar para enviarla.</string>
     <string name="chat_stop_failed">No he podido detener el ordenador. Inténtalo de nuevo o usa «Detener todo» en el ordenador.</string>
+    <string name="set_call_pickup">Lina contesta las llamadas</string>
+    <string name="set_call_pickup_note">Activado por defecto. Se aplica a todas las llamadas de este teléfono, también cuando Lina contesta a través del ordenador. Desactivado: Lina no contesta y las llamadas suenan para usted. Una llamada que Lina ya atiende continúa. Las llamadas a un número de Twilio o SIP no se ven afectadas.</string>
     <string name="set_noise_reduction">Reducción de ruido</string>
     <string name="set_noise_reduction_note">Para lugares ruidosos. Llamadas: Lina filtra el ruido de fondo de quien llama. Micrófono de la asistente: Lina graba con la reducción de ruido del teléfono, detecta sola el final de la voz y su proveedor Gemini transcribe la grabación. Desactivado: como antes (reconocimiento de voz del sistema).</string>
     <string name="set_prewarm">Respuesta más rápida: abrir la sesión del asesor mientras suena</string>

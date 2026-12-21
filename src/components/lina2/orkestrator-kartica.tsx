@@ -2,7 +2,7 @@ import { intervalVidno } from "@/components/vidno-interval.ts";
 import { tonFaze } from "./faza-znacka.ts";
 import { useCallback, useEffect, useState } from "react";
 import { jezikVmesnika, t, type Beseda } from "@/lib/lina/besedila.ts";
-import { stanjeOrkestratorjaFn, ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
+import { stanjeClaudeNalogFn, stanjeOrkestratorjaFn, ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
 import type { StanjeOrkestratorja } from "@/lib/lina/orkestrator.server.ts";
 import { cakaLastnika, stanjeIzFazeOrkestratorja, urediOpravila, type OpraviloNaMizi } from "@/lib/lina/openbot/task-groups.ts";
 import { deliRutine, odprtiDeli } from "@/lib/lina/openbot/routine-planner.ts";
@@ -23,6 +23,21 @@ const POLJE = "rounded-xl border border-[var(--color-rule)] bg-[var(--color-surf
 const KONCNE = ["koncano", "ustavljeno", "napaka"];
 
 type Naloga = StanjeOrkestratorja["naloge"][number];
+/** Strežniška meja dolžine cilja (orkestrator.server.ts). */
+const NAJVEC_ZNAKOV_CILJA = 4000;
+
+/** NOVA-1: cilj z izbrano mapo; mapa je v svoji zadnji vrstici, da lastnikov ukaz ostane na začetku. Dovoljenja preverijo orodja. */
+export function sestaviCilj(cilj: string, mapa: string, pripis = t2("orkMapaPripis")): string {
+  // pot s presledkom v narekovajih, sicer jo izluciPoti odreze pri presledku
+  return mapa ? `${cilj.trim()}\n\n${pripis} ${/\s/.test(mapa) ? `"${mapa}"` : mapa}` : cilj;
+}
+
+/** Seja, ki jo je odprl ukaz (nova naloga ali popravek naloge brez projekta); drugi ukazi seje ne zamenjajo. */
+export function novaSejaPoUkazu(vrsta: unknown, prej: ReadonlyArray<Pick<Naloga, "id">>, potem: ReadonlyArray<Pick<Naloga, "id" | "zacetek">>): string | null {
+  if (vrsta !== "nova" && vrsta !== "popravek") return null;
+  return potem.filter((x) => !prej.some((y) => y.id === x.id)).sort((x, y) => y.zacetek.localeCompare(x.zacetek))[0]?.id ?? null;
+}
+
 export type FilterOrkestratorja = "vse" | "cakajoce" | "aktivnost";
 
 function urediNalogePoPrioriteti(naloge: readonly Naloga[]): Naloga[] {
@@ -70,7 +85,7 @@ export function OrkestratorKartica({
   onStanje?: (st: StanjeOrkestratorja) => void;
   /** Pogled ene seje: samo ta naloga ali projekt, brez glave in obrazca, z okvirjem »Čaka tebe« na vrhu. */
   samo?: string;
-  /** Popravek naloge brez projekta začne novo nalogo: pogled sej naj izbere njeno sejo. */
+  /** Nova naloga in popravek naloge brez projekta začneta novo nalogo: pogled sej naj izbere njeno sejo. */
   onSeja?: (id: string) => void;
   /** V pogledu seje pokaže še stikalo Turbo. */
   sStikali?: boolean;
@@ -80,6 +95,8 @@ export function OrkestratorKartica({
   const [notranje, setNotranje] = useState<StanjeOrkestratorja | null>(null);
   const st = zunanjeStanje !== undefined ? zunanjeStanje : notranje;
   const [cilj, setCilj] = useState("");
+  const [mapa, setMapa] = useState("");
+  const [mape, setMape] = useState<string[]>([]);
   const [zkVir, setZkVir] = useState<"zip" | "github">("zip");
   const [zkPot, setZkPot] = useState("");
   const [zkUrl, setZkUrl] = useState("");
@@ -101,6 +118,12 @@ export function OrkestratorKartica({
     return intervalVidno(osvezi, dejavno ? 2000 : 30_000);
   }, [dejavno, osvezi, zunanjeStanje]);
 
+  // seznam dovoljenih map samo za obrazec in samo enkrat (stanje agentov je drago branje); brez njega Lina mapo izbere sama
+  const obrazec = !!st?.vklopljen && !brezObrazca && !samo && !samoZunanjaKoda;
+  useEffect(() => {
+    if (obrazec) void stanjeClaudeNalogFn().then((s) => { setMape(s.mape); setMapa((m) => (s.mape.includes(m) ? m : "")); }).catch(() => undefined);
+  }, [obrazec]);
+
   async function ukaz(u: Record<string, unknown>): Promise<boolean> {
     setNapaka("");
     setZaposlen(true);
@@ -109,10 +132,8 @@ export function OrkestratorKartica({
       if (r.ok) {
         setNotranje(r.stanje);
         onStanje?.(r.stanje);
-        if (u.vrsta === "popravek") {
-          const nova = r.stanje.naloge.filter((x) => !st?.naloge.some((y) => y.id === x.id)).sort((x, y) => y.zacetek.localeCompare(x.zacetek))[0];
-          if (nova) onSeja?.(nova.id);
-        }
+        const nova = novaSejaPoUkazu(u.vrsta, st?.naloge ?? [], r.stanje.naloge);
+        if (nova) onSeja?.(nova);
         return true;
       }
       setNapaka(r.razlog === "izklopljeno" ? t("orkIzklopljeno") : r.razlog === "geslo" ? t("vaGeslo") : t("orkNapaka"));
@@ -296,13 +317,21 @@ export function OrkestratorKartica({
             className="mt-3 flex flex-col gap-2"
             onSubmit={(e) => {
               e.preventDefault();
-              if (cilj.trim()) void ukaz({ vrsta: "nova", cilj }).then((ok) => ok && setCilj(""));
+              if (cilj.trim()) void ukaz({ vrsta: "nova", cilj: sestaviCilj(cilj, mapa) }).then((ok) => ok && setCilj(""));
             }}
           >
             <label className="grid gap-1 text-sm" htmlFor="ork-cilj">
               {t("orkNovaNamig")}
-              <textarea id="ork-cilj" value={cilj} onChange={(e) => setCilj(e.target.value)} rows={2} maxLength={4000} className={POLJE} />
+              <textarea id="ork-cilj" value={cilj} onChange={(e) => setCilj(e.target.value)} rows={2} maxLength={NAJVEC_ZNAKOV_CILJA - Math.max(0, ...mape.map((m) => sestaviCilj("", m).length))} className={POLJE} />
             </label>
+            <label className="grid gap-1 text-sm" htmlFor="ork-mapa">
+              {t2("orkMapa")}
+              <select id="ork-mapa" value={mapa} onChange={(e) => setMapa(e.target.value)} aria-describedby="ork-mapa-namig" className={`${POLJE} w-full min-w-0`}>
+                <option value="">{t2("orkMapaSama")}</option>
+                {mape.map((m) => <option key={m} value={m}>{m}</option>)}
+              </select>
+            </label>
+            <p id="ork-mapa-namig" className="text-xs text-[var(--color-moss)]">{t2("orkMapaNamig")}</p>
             <button type="submit" disabled={zaposlen || !cilj.trim()} className="lina-gumb-majhen self-start">{t("orkZacni")}</button>
           </form>
           {stikala}

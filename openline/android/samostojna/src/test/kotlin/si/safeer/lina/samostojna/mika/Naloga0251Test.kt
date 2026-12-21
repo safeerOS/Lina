@@ -267,4 +267,52 @@ class Naloga0251Test {
         }
         assertEquals(2, m.poslano.size, "nezaupano besedilo gre modelu, ne v zaprt ukaz")
     }
+
+    // --- P-2.4 (0.2.63): tap brez vidne spremembe zaslona ---
+
+    /** Zaslon, ki se zamenja sele po izvedenem ukazu ([po] = zaslon po dejanju); vsako potrditev lastnik dovoli. Vrne sporocila modelu. */
+    private fun poTapu(pred: Zaslon, po: Zaslon, dejanje: String = "tap 1", uspe: Boolean = true): List<String> {
+        var izvedeno = 0
+        val vir = object : ZaslonVir {
+            override fun preberi() = if (izvedeno > 0) po else pred
+            override fun izvedi(ukaz: String): Boolean { izvedeno++; return uspe }
+        }
+        val m = LazenModel { _, n -> if (n == 1) "[[dejanje: $dejanje]]" else if (n == 2) "nesmisel" else "[[dejanje: konec | ]]" }
+        assertEquals(IzidUpravljanja.KONCANO, ZankaUpravljanja(m, vir, { true }, premor = {}).zazeni("x", "x").izid)
+        assertEquals(1, izvedeno)
+        assertEquals(3, m.poslano.size)
+        return m.poslano
+    }
+
+    private val brezSpremembe = "ni vidne spremembe"
+    private val primer = zaslon("com.primer.app")
+
+    @Test
+    fun `P-2_4 - enak zaslon po tapu model izve enkrat`() {
+        val s = poTapu(primer, primer.copy())
+        assertTrue(s[1].contains("Izid zadnjega dejanja: izvedeno: tap"), s[1])
+        assertTrue(s[1].contains(brezSpremembe), s[1])
+        assertFalse(s[2].contains(brezSpremembe), s[2])
+    }
+
+    @Test
+    fun `P-2_4 - spremenjen zaslon, stikalo, drsenje in neuspel tap so brez opozorila`() {
+        val stikalo = Zaslon("com.primer.app", listOf(el(1, "Samodejno", "com.primer.app").copy(preklopljiv = true)), 1080, 2400)
+        for (s in listOf(
+            poTapu(primer, Zaslon("com.primer.app", listOf(el(1, "Zapri", "com.primer.app")), 1080, 2400)),
+            poTapu(stikalo, stikalo),
+            poTapu(primer, primer, dejanje = "drsi dol"),
+            poTapu(primer, primer, uspe = false),
+        )) assertFalse(s[1].contains(brezSpremembe), s[1])
+    }
+
+    @Test
+    fun `P-2_4 - nov cilj po tapu nima izida stare naloge`() {
+        lateinit var zanka: ZankaUpravljanja
+        val m = LazenModel { _, n -> if (n == 1) "[[dejanje: tap 1]]" else "[[dejanje: konec | ]]" }
+        zanka = ZankaUpravljanja(m, LazenZaslon(primer), { true }, premor = { zanka.zamenjajCilj("poisci svetlost", "poisci svetlost") })
+        assertEquals(IzidUpravljanja.KONCANO, zanka.zazeni("x", "x").izid)
+        assertTrue(m.poslano[1].contains("poisci svetlost"))
+        assertFalse(m.poslano[1].contains(brezSpremembe), m.poslano[1])
+    }
 }

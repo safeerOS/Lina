@@ -64,7 +64,10 @@ class GatewayConnectionService : Service() {
         // Lastnik 22. 11. 2026: »zakaj pise ni povezave« - Lina je klice sprejemala sama v telefonu, obvestilo pa je javljalo samo
         // povezavo z racunalnikom. Brez racunalnika in s pripravljeno samostojno potjo obvestilo pove, da Lina odgovarja v telefonu.
         val lokalno = !connected && runCatching { si.safeer.lina.telecom.SamostojnaPripravljenost.jePripravljena(this) }.getOrDefault(false)
+        val sprejem = si.safeer.lina.config.LinaSettingsStore(this).load().sprejemKlicev
         val text = when {
+            // stikalo »Sprejem klicev« je izklopljeno: Lina se ne oglasi, niti prek racunalnika
+            !sprejem -> getString(R.string.call_pickup_off)
             lokalno -> getString(R.string.lina_answers_local)
             ConnectionNotice.resourceName(connected) == "connection_connected" -> getString(R.string.connection_connected)
             else -> getString(R.string.connection_offline)

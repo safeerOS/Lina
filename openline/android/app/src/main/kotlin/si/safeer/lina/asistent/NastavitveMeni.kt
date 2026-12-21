@@ -62,6 +62,7 @@ class NastavitveMeni(
         for ((p, v) in listOf(Podmeni.KLICI to klici, Podmeni.ZAPISKI to zapiski)) {
             koren.removeView(v)
             val plosca = novaPlosca(p, okvir = false)
+            if (p == Podmeni.KLICI) dodajStikaloSprejema(plosca)
             plosca.addView(v)
             if (p == Podmeni.KLICI) dodajStikaloHrupa(plosca)
         }
@@ -95,6 +96,23 @@ class NastavitveMeni(
         // Plosca je v zunanji, da je vrstica nazaj nad okvirjem; v korenu je zunanja.
         plosce[p] = zunanja.also { it.addView(plosca) }
         return plosca
+    }
+
+    /** Stikalo »Sprejem klicev« (privzeto vklopljeno): vsi samodejni dvigi tega telefona, tudi prek racunalnika; shrani se takoj. */
+    private fun dodajStikaloSprejema(plosca: LinearLayout) {
+        val lp = { zgoraj: Int -> LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(zgoraj) } }
+        val nastavitve = si.safeer.lina.config.LinaSettingsStore(a)
+        plosca.addView(android.widget.CheckBox(a).apply {
+            setText(R.string.set_call_pickup)
+            setTextAppearance(R.style.Gw_Body)
+            minimumHeight = dp(48)
+            isChecked = nastavitve.load().sprejemKlicev
+            setOnCheckedChangeListener { _, vklop ->
+                nastavitve.saveSprejemKlicev(vklop)
+                si.safeer.lina.transport.GatewayConnectionService.start(a) // stalno obvestilo pove novo stanje
+            }
+        }, lp(12))
+        plosca.addView(TextView(a).apply { setTextAppearance(R.style.Gw_Muted); setText(R.string.set_call_pickup_note) }, lp(4))
     }
 
     /** Stikalo »Zmanjsanje hrupa« (lastnik 24. 11. 2026: privzeto vklopljeno): klic in mikrofon asistentke; shrani se takoj. */

@@ -200,6 +200,7 @@ export function Lina2Okvir(props: Props) {
   const [iskanje, setIskanje] = useState("");
   const [ukaz, setUkaz] = useState<{ id: number; besedilo: string } | null>(null);
   const [glas, setGlas] = useState(0);
+  const [novaNaloga, setNovaNaloga] = useState(0);
   // stanje zanke iz traku v glavi; Domov (plosca pozornosti) ga dobi brez druge poizvedbe
   const [zanka, setZanka] = useState<ZankaPozornosti | null>(null);
   // Linin dok v glavi: stanje mikrofona aktivne plosce pogovora, stevilo postavk »Potrebuje vnos« in zahteva za odprtje plosce pozornosti
@@ -466,7 +467,7 @@ export function Lina2Okvir(props: Props) {
                   <>
                     <li className="lina2-nav-naslov" role="presentation"><span className="lina2-nav-besedilo">{t2("navHitriDostop")}</span></li>
                     <li>
-                      <button type="button" className="lina2-nav-gumb" data-hitri="naloga" title={zmanjsan ? t2("domNovaNaloga") : undefined} onClick={() => pojdi("racunalnik")}>
+                      <button type="button" className="lina2-nav-gumb" data-hitri="naloga" title={zmanjsan ? t2("domNovaNaloga") : undefined} onClick={() => { setNovaNaloga(Date.now()); pojdi("racunalnik"); }}>
                         <Ikona ime="opravilo" />
                         <span className="lina2-nav-besedilo">{t2("domNovaNaloga")}</span>
                       </button>
@@ -635,6 +636,7 @@ export function Lina2Okvir(props: Props) {
                 brain={props.brain}
                 ukaz={ukaz}
                 glas={glas}
+                novaNaloga={novaNaloga}
                 onPrevzeto={prevzeto}
                 onGlasStanje={setGlasStanje}
                 pogovorModel={pogovorModel}

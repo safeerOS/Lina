@@ -15,7 +15,7 @@ import type { SporociloOrodja } from "./providers.ts";
 const beri: OrodjeOrkestratorja = { razred: "branje", definicija: { ime: "beri", opis: "beri", parametri: { type: "object", properties: { q: { type: "string" } } } }, izvedi: async () => ({ ok: true, rezultat: "vsebina a.ts" }) };
 const brez = { oceni: null, ucenje: null, imaGeslo: async () => true } as const;
 
-async function tek(vklop?: boolean, krogov = 2): Promise<{ vhodi: SporociloOrodja[][]; sporocila: SporociloOrodja[] }> {
+async function tek(vklop?: boolean, krogov = 2, nova: { projekt?: string; brezStropa?: boolean } = {}): Promise<{ vhodi: SporociloOrodja[][]; sporocila: SporociloOrodja[] }> {
   const root = await mkdtemp(path.join(tmpdir(), "lina-merilec-"));
   if (vklop !== undefined) await nastaviMerilec(vklop, root);
   const vhodi: SporociloOrodja[][] = [];
@@ -27,7 +27,7 @@ async function tek(vklop?: boolean, krogov = 2): Promise<{ vhodi: SporociloOrodj
       : { ok: true, besedilo: "Koncano z dokazom.", klici: [], usage: null, razlogKonca: "konec" };
   };
   const o = ustvariOrkestrator(root, { ...brez, orodja: [beri], klicModela: f });
-  const s = await o.teci((await o.nova({ cilj: "Preberi a.ts." })).id);
+  const s = await o.teci((await o.nova({ cilj: "Preberi a.ts.", ...nova })).id);
   assert.equal(s.faza, "koncano");
   return { vhodi, sporocila: s.sporocila };
 }
@@ -53,6 +53,13 @@ describe("točka 15: merilec v zanki orkestratorja", () => {
     assert.match(besedilo(vhodi[4]!.at(-1)), /\[merilec\] korak 5 .*\n\[zacetni cilj naloge;[^\]]*\] Preberi a\.ts\.$/);
     assert.equal(JSON.stringify(vhodi[5]).match(/zacetni cilj naloge/g)?.length, 1);
     assert.doesNotMatch(JSON.stringify(sporocila), /zacetni cilj naloge/);
+  });
+
+  it("T-10: naloga projekta brez stropa modelu ne kaze meje porabe in casa", async () => {
+    const { vhodi } = await tek(undefined, 2, { projekt: "p-0123456789abcdef", brezStropa: true });
+    const v = besedilo(vhodi[1]!.at(-1));
+    assert.match(v, /\[merilec\] korak 2 · .* · brez meje: ne končaj zaradi porabe$/);
+    assert.doesNotMatch(v, /\/400K|\/45 min/);
   });
 
   it("stikalo izklopljeno: model vrstice ne vidi", async () => {

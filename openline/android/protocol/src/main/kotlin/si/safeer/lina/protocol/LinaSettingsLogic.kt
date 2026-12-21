@@ -17,6 +17,8 @@ data class LinaSettings(
     val allowlist: List<String>,
     val allowlistEnabled: Boolean = true,
     val selectedLineId: String? = null,
+    /** Stikalo za vse samodejne dvige tega telefona (samostojno in prek racunalnika). */
+    val sprejemKlicev: Boolean = true,
 )
 
 /**
@@ -31,7 +33,8 @@ class LinaSettingsLogic(
         val seconds = (kv.getInt(KEY_RING) ?: DEFAULT_RING_SEC).coerceIn(MIN_RING_SEC, MAX_RING_SEC)
         val list = kv.getString(KEY_LIST).orEmpty().split('\n').map { it.trim() }.filter { it.isNotEmpty() }
         val enabled = kv.getBoolean(KEY_ENABLED) ?: true
-        return LinaSettings(seconds, list, enabled, kv.getString(KEY_SELECTED_LINE_ID))
+        // Manjkajoc kljuc (obstojece namestitve) = vklopljeno.
+        return LinaSettings(seconds, list, enabled, kv.getString(KEY_SELECTED_LINE_ID), kv.getBoolean(KEY_SPREJEM) ?: true)
     }
 
     // Pregled 15 (N2): izbrane linije save() ne spreminja - prej jo je vsak shranjen cas zvonjenja tiho izbrisal.
@@ -45,6 +48,9 @@ class LinaSettingsLogic(
 
     /** Izbira linije za Lino (null = izbira izbrisana). */
     fun saveSelectedLine(lineId: String?): Boolean = kv.commit(mapOf(KEY_SELECTED_LINE_ID to lineId))
+
+    /** Stikalo »Sprejem klicev«; loceno od save(), da ga shranjen cas zvonjenja ne spremeni. */
+    fun saveSprejemKlicev(vklop: Boolean): Boolean = kv.commit(mapOf(KEY_SPREJEM to vklop))
 
     /**
      * Nakljucen kljuc te namestitve za id linije (HMAC); ustvari se ob prvi rabi, ostane samo v zasebnih nastavitvah.
@@ -70,6 +76,7 @@ class LinaSettingsLogic(
         const val KEY_RING = "ring_timeout_sec"
         const val KEY_LIST = "allowlist"
         const val KEY_ENABLED = "allowlist_enabled"
+        const val KEY_SPREJEM = "sprejem_klicev"
         const val KEY_SELECTED_LINE_ID = "selected_line_id"
         const val KEY_LINE_ID_KEY = "line_id_key"
     }

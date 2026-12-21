@@ -114,6 +114,8 @@ class ZankaUpravljanja(
         var napakModela = 0
         var koraki = 0
         var zadnjiIzid = "začetek naloge"
+        // P-2.4: zaslon tik pred zadnjim uspelim tapom; velja samo za naslednje branje in isto nalogo.
+        var predTapom: Zaslon? = null
         fun konec(izid: IzidUpravljanja, povzetek: String = ""): PorociloUpravljanja {
             val neprevzet = synchronized(zaklep) { koncana = true; novCilj.getAndSet(null) }?.takeIf { !ustavljeno.get() }
             return PorociloUpravljanja(
@@ -159,6 +161,7 @@ class ZankaUpravljanja(
                 // dovoljenje za zasebna sporocila velja samo za nalogo, ki ga je izrecno dala
                 zasebno = VrataDejanj.zasebniDovoljeni(v)
                 zadnjiIzid = "lastnik je zamenjal nalogo; prejsnja ne velja vec"
+                predTapom = null
                 dnevnik += "nova naloga lastnika"
             }
             // maxOf: pri meji enega koraka ni vprasanja pred prvim korakom (pregled 0251 SREDNJE-3)
@@ -175,6 +178,8 @@ class ZankaUpravljanja(
             val z = vir.preberi() ?: return konec(IzidUpravljanja.NAPAKA_ZASLONA)
             // Zasebna sporočila: drevo ne gre modelu, če lastnik tega ni izrecno zahteval.
             if (z.paketi.any { it in VrataDejanj.ZASEBNI_PAKETI && it !in zasebno }) return konec(IzidUpravljanja.ZASEBNO)
+            if (z == predTapom) zadnjiIzid += BREZ_SPREMEMBE
+            predTapom = null
             val sporocilo = sporociloModelu(naloga, koraki, z, dnevnik, zadnjiIzid)
             if (ustavljeno.get()) return konec(IzidUpravljanja.USTAVLJENO)
             val r = try { odjemalec.poslji(listOf(Sporocilo("user", sporocilo)), NAVODILO) } catch (e: Exception) { Rezultat.Napaka(null, e.javaClass.simpleName) }
@@ -249,6 +254,7 @@ class ZankaUpravljanja(
             val ok = runCatching { vir.izvedi(ukaz) }.getOrDefault(false)
             dnevnik += d.zaDnevnik() + if (ok) "" else " (ni uspelo)"
             zadnjiIzid = if (ok) "izvedeno: ${d.zaDnevnik()}" else "ni uspelo: ${d.zaDnevnik()}"
+            if (ok && d is Dejanje.Tap && tren.element(d.ref)?.preklopljiv == false) predTapom = tren
             runCatching { premor(PREMOR_PO_DEJANJU_MS) }
         }
     }
@@ -325,6 +331,8 @@ class ZankaUpravljanja(
         const val PREMOR_PO_DEJANJU_MS = 800L
         const val CAKANJE_SISTEMSKEGA_OKNA = 5
         const val PREMOR_SISTEMSKO_MS = 400L
+        /** P-2.4: nevtralno, ker enak zaslon ne pomeni neuspelega tapa (platno, izbira, počasna stran); samo za model, zanka se ne ustavi. */
+        private const val BREZ_SPREMEMBE = "; na zaslonu po tapu ni vidne spremembe (lahko se še nalaga). Istega tapa ne ponavljaj na slepo"
 
         /** Vrstica elementa za model: številka, vrsta, napis v narekovajih (nevtraliziran, ena vrstica), lastnosti. Geslo se ne prikaže. */
         internal fun vrsticaElementa(e: ElementZaslona): String {

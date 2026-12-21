@@ -6,10 +6,13 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { OrkestratorKartica } from "../../components/lina2/orkestrator-kartica.tsx";
+import { novaSejaPoUkazu, OrkestratorKartica, sestaviCilj } from "../../components/lina2/orkestrator-kartica.tsx";
 import { ProjektBlok, ProjektKartica, seLahkoNadaljuje } from "../../components/lina2/projekt-kartica.tsx";
 import { en2, sl2 } from "../../components/lina2/besedila.ts";
+import { deliRutine } from "./openbot/routine-planner.ts";
+import { imaPrimerVhodIzhod, jeProgramerskaNaloga } from "./orkestrator.ts";
 import type { JavniProjekt } from "./projekt.server.ts";
+import { lastnikZahtevaZunanjegaAgenta } from "./zunanji-agenti.ts";
 
 const osnova: JavniProjekt = {
   id: "p-0123456789abcdef",
@@ -167,5 +170,52 @@ describe("kartica projekta", () => {
       expect(en2[k], k).toBeTruthy();
       expect(en2[k], k).not.toBe(sl2[k]);
     }
+  });
+});
+
+describe("obrazec »Nova naloga« (NOVA-1)", () => {
+  const stanje = { vklopljen: true, turbo: false, indeksObnovljen: false, naloge: [], projekti: [] };
+  const izris = (d: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(OrkestratorKartica as never, { brezSeznama: true, brezZunanjeKode: true, zunanjeStanje: stanje, ...d } as never));
+
+  it("mapa ima vidno oznako, privzeto »Lina izbere sama« in namig; stikala ostanejo", () => {
+    const h = izris();
+    expect(h).toMatch(new RegExp(`<label[^>]*for="ork-mapa"[^>]*>${sl2.orkMapa}<select[^>]*id="ork-mapa"[^>]*aria-describedby="ork-mapa-namig"`));
+    expect(h).toContain(`<option value="" selected="">${sl2.orkMapaSama}</option>`);
+    expect(h).toMatch(new RegExp(`<p id="ork-mapa-namig"[^>]*>${sl2.orkMapaNamig}</p>`));
+    for (const x of [sl2.turboNaslov, sl2.brezOmejitveNaslov]) expect(h).toContain(x);
+    // namig vodi na prava imena vnosa in zavihka
+    for (const b of [sl2, en2]) for (const ime of [b.sejeOrodja, b.delZavihekAgenti]) expect(b.orkMapaNamig).toContain(ime);
+    expect(izris({ brezObrazca: true })).not.toContain("ork-mapa");
+  });
+
+  it("sestavljen cilj: brez mape nespremenjen, z mapo v svoji zadnji vrstici", () => {
+    expect(sestaviCilj("Popravi izvoz.", "")).toBe("Popravi izvoz.");
+    expect(sestaviCilj("Popravi izvoz.\n", "/srv/delo/izvoz")).toBe(`Popravi izvoz.\n\n${sl2.orkMapaPripis} /srv/delo/izvoz`);
+    expect(sestaviCilj("Popravi izvoz.", "/srv/moji projekti/izvoz")).toBe(`Popravi izvoz.\n\n${sl2.orkMapaPripis} "/srv/moji projekti/izvoz"`);
+  });
+
+  it("mapa ne spremeni razvrščanja cilja (programiranje, primer, zunanji agent, koraki) v nobenem jeziku", () => {
+    for (const cilj of ["Pospravi prenose.", "Popravi kodo v aplikaciji", "Uporabi codex in popravi izvoz", "Naredi funkcijo, npr. 2 -> 4", "1. Preberi račune\n2. Zapiši vsoto", "Najprej 1. preberi, nato 2. zapiši", "Naredi analizo podatkov v python"]) {
+      for (const pripis of [sl2.orkMapaPripis, en2.orkMapaPripis]) {
+        const z = sestaviCilj(cilj, "/srv/delo/izvoz", pripis);
+        for (const f of [(c: string) => jeProgramerskaNaloga(c, "splosno"), imaPrimerVhodIzhod, lastnikZahtevaZunanjegaAgenta, (c: string) => deliRutine(c).length]) expect(f(z), `${cilj} | ${pripis}`).toEqual(f(cilj));
+      }
+    }
+  });
+
+  it("najdaljši vnos z najdaljšo mapo ne preseže strežniške meje 4000 znakov", () => {
+    const mapa = `/${"m".repeat(511)}`;
+    const najvec = 4000 - sestaviCilj("", mapa).length;
+    expect(sestaviCilj("a".repeat(najvec), mapa).length).toBe(4000);
+    expect(izris()).toMatch(/<textarea[^>]*id="ork-cilj"[^>]*maxLength="4000"/i);
+  });
+
+  it("po začetku se odpre seja nove naloge, ob drugih ukazih ne", () => {
+    const n = (id: string, zacetek: string) => ({ id, zacetek }) as never;
+    const prej = [n("o-1", "2026-12-01")];
+    const potem = [n("o-1", "2026-12-01"), n("o-3", "2026-12-03"), n("o-2", "2026-12-02")];
+    for (const v of ["nova", "popravek"]) expect(novaSejaPoUkazu(v, prej, potem)).toBe("o-3");
+    expect(novaSejaPoUkazu("turbo", prej, potem)).toBeNull();
+    expect(novaSejaPoUkazu("nova", prej, prej)).toBeNull();
   });
 });

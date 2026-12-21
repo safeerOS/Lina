@@ -1933,7 +1933,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         // tocka 15 (ideja microsoft/FreeHand, MIT): od drugega obrata naprej model vidi stanje naloge (korak, kontekst, poraba, cas)
         const merilec = s.koraki > 1 && (await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null))?.merilec !== false;
         const vhodZaModel = merilec
-          ? zMerilcem(osnovaVhoda, vrsticaMerilca({ korak: s.koraki, znakovKonteksta: JSON.stringify(osnovaVhoda).length, vhod: s.poraba.vhod, izhod: s.poraba.izhod, casMs: s.casMs }, proracunKroga(s.proracun, s.krogi ?? 0, brezStropa)) + opomnikCilja(s.koraki, zakrijZnaneSkrivnosti(s.cilj)))
+          ? zMerilcem(osnovaVhoda, vrsticaMerilca({ korak: s.koraki, znakovKonteksta: JSON.stringify(osnovaVhoda).length, vhod: s.poraba.vhod, izhod: s.poraba.izhod, casMs: s.casMs }, brezStropa ? { najvecKorakov: 0, najvecZetonov: 0, rokMs: 0 } : proracunKroga(s.proracun, s.krogi ?? 0)) + opomnikCilja(s.koraki, zakrijZnaneSkrivnosti(s.cilj)))
           : osnovaVhoda;
         // svetovalca ponudimo modelu samo, kadar ga je lastnik izbral
         const svetovalec = (await stanjeSvetovalca(root)).izbrani.length > 0;

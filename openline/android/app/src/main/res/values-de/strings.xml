@@ -37,6 +37,7 @@
     <string name="close">Schließen</string>
     <string name="lina_ne_sprejema">Lina nimmt gerade keine Anrufe an (in Lina eingestellt), Anrufe klingeln bei Ihnen</string>
     <string name="lina_ne_sprejema_racunalnik">Der Computer nimmt keine Anrufe an – Lina auf dem Telefon nimmt sie an</string>
+    <string name="call_pickup_off">Anrufannahme ist aus, Anrufe klingeln bei Ihnen</string>
     <string name="lina_answers_pc">Lina antwortet über den Computer</string>
     <string name="lina_answers_local">Lina antwortet auf diesem Telefon</string>
     <string name="lina_silent_no_key">Lina bleibt stumm: Fügen Sie einen Schlüssel in den Einstellungen hinzu</string>
@@ -722,6 +723,8 @@
     <string name="chat_computer_question_on_screen">Der Computer hat eine Frage; sie steht auf dem Bildschirm.</string>
     <string name="chat_confirm_in_field">Ich habe eine Bestätigung gehört. Ich habe sie nicht selbst gesendet; tippe auf Senden.</string>
     <string name="chat_stop_failed">Ich konnte den Computer nicht stoppen. Versuche es erneut oder nutze „Alles stoppen“ am Computer.</string>
+    <string name="set_call_pickup">Lina nimmt Anrufe an</string>
+    <string name="set_call_pickup_note">Standardmäßig an. Gilt für alle Anrufe auf diesem Telefon, auch wenn Lina über den Computer antwortet. Aus: Lina nimmt nicht ab, Anrufe klingeln bei Ihnen. Ein Anruf, den Lina bereits führt, läuft weiter. Anrufe an eine Twilio- oder SIP-Nummer sind nicht betroffen.</string>
     <string name="set_noise_reduction">Rauschunterdrückung</string>
     <string name="set_noise_reduction_note">Für laute Räume. Anrufe: Lina filtert Hintergrundgeräusche des Anrufers. Mikrofon der Assistentin: Lina nimmt mit der Rauschunterdrückung des Telefons auf, erkennt das Sprechende selbst und Ihr Gemini-Anbieter transkribiert die Aufnahme. Aus: wie bisher (Spracherkennung des Systems).</string>
     <string name="set_prewarm">Schnellere Antwort: Berater-Sitzung beim Klingeln öffnen</string>

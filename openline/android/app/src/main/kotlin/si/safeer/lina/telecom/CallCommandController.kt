@@ -95,6 +95,8 @@ class CallCommandController(context: Context) {
         if (!answer.allowed) return Result(false, answer.reason)
         // Opozorilo ob prvem zagonu (24. 11. 2026): isto varovalo kot prevzem po casu zvonjenja.
         if (!si.safeer.lina.config.OpozoriloShramba(appContext).smeSprejematiKlice()) return Result(false, "first_run_warning")
+        // Stikalo »Sprejem klicev«, izklopljeno med najavo klica in ukazom za dvig (racunalnik ga poslje po 1 s).
+        if (!si.safeer.lina.config.LinaSettingsStore(appContext).load().sprejemKlicev) return Result(false, "calls_disabled")
         if (!LinaCallGate.beginAnswer(command.callId)) return Result(false, "call_controlled_locally")
 
         val result = try {

@@ -627,6 +627,33 @@ describe("pravi peskovnik (bwrap) brez omrezja", { skip: !existsSync("/usr/bin/b
     assert.match(izid.besedilo, /Ustavljeno: peskovnik \(bubblewrap\) se ne zazene/);
   });
 
+  it("T-1: naloga »preberi X in zapisi Y« ni nova prazna mapa (gre v orkestrator)", () => {
+    for (const b of [
+      "Preberi ~/Lina-naloge/x/NALOGA in predloge zapiši v ~/Lina-naloge/x/PREDLOGI.md",
+      "Opravi nalogo v ~/Lina-naloge/x/NALOGA in zapiši izid.",
+      "Read ~/Lina-naloge/x/TASK and write the results to ~/Lina-naloge/x/OUT.md",
+    ]) assert.equal(zaznajDatotecnoNalogo(b), null, b);
+    for (const b of ["Zapiši predloge v ~/Lina-naloge/x/PREDLOGI.md, prej preberi ~/Lina-naloge/x/NALOGA", "Write ~/Lina-naloge/x/OUT.md after you read ~/Lina-naloge/x/TASK"])
+      assert.equal(zaznajDatotecnoNalogo(b), null, b);
+    for (const b of [
+      "Naredi programersko nalogo po ~/Lina-naloge/x/NALOGA.md", "Naredi to po navodilih v ~/Lina-naloge/x/NALOGA",
+      "Write a report, but follow the instructions in ~/Lina-naloge/x/TASK", "Preglej vse v mapi ~/Lina-naloge/x in zapiši PREDLOGI.md",
+    ]) assert.equal(zaznajDatotecnoNalogo(b), null, b);
+    // glagol branja ali izvedbe, ki se nanasa na lastni izid ali ciljno mapo, naloge za nove datoteke ne vzame
+    for (const b of [
+      "Pripravi build.yml, nato ga preglej v mapi ~/Lina-naloge/a", "Pripravi build.yml in preglej vse v mapi ~/Lina-naloge/a",
+      "Opravi naslednje: ustvari build.yml v ~/Lina-naloge/a", "Izvedi: ustvari README.md v ~/Lina-naloge/a",
+      "Nadaljuj z delom in ustvari notes.md v ~/Lina-naloge/a", "Follow these steps: create build.yml in ~/Lina-naloge/a",
+      "Create build.yml and follow the style of ~/Lina-naloge/a",
+    ]) assert.deepEqual(zaznajDatotecnoNalogo(b), { mapa: "~/Lina-naloge/a", brezTestov: true }, b);
+    // pregled lastnega izida ni branje obstojecega
+    for (const b of ["Zapiši seznam v ~/Lina-naloge/x in preglej, da je pravilen", "Pripravi build.yml v mapi ~/Lina-naloge/x in nadaljuj do konca."])
+      assert.deepEqual(zaznajDatotecnoNalogo(b), { mapa: "~/Lina-naloge/x", brezTestov: true }, b);
+    // beseda v poti, imenu datoteke ali znotraj druge besede ni narocilo za branje
+    for (const b of ["Pripravi README.md v mapi ~/Lina-naloge/review", "Ustvari review.md v mapi ~/Lina-naloge/review"])
+      assert.deepEqual(zaznajDatotecnoNalogo(b), { mapa: "~/Lina-naloge/review", brezTestov: true }, b);
+  });
+
   it("zazna in dejansko zapise datotecno/YAML nalogo v ~/Lina-naloge brez laznih trditev", async () => {
     const zaznava = zaznajDatotecnoNalogo("Pripravi build.yml v mapi ~/Lina-naloge/20261205-build z uv in mold.");
     assert.deepEqual(zaznava, { mapa: "~/Lina-naloge/20261205-build", brezTestov: true });

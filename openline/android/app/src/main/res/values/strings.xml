@@ -37,6 +37,7 @@
     <string name="close">Close</string>
     <string name="lina_ne_sprejema">Lina is not taking calls now (set in Lina), calls ring for you</string>
     <string name="lina_ne_sprejema_racunalnik">The computer is not taking calls, Lina on the phone takes them</string>
+    <string name="call_pickup_off">Call answering is off, calls ring for you</string>
     <string name="lina_answers_pc">Lina answers via computer</string>
     <string name="lina_answers_local">Lina answers on this phone</string>
     <string name="lina_silent_no_key">Lina stays silent: add a key in Settings</string>
@@ -794,6 +795,8 @@
     <string name="chat_computer_question_on_screen">The computer is asking something; the question is on the screen.</string>
     <string name="chat_confirm_in_field">Heard a confirmation. I did not send it on my own; tap Send to send it.</string>
     <string name="chat_stop_failed">I could not stop the computer. Try again or use “Stop all” on the computer.</string>
+    <string name="set_call_pickup">Lina answers calls</string>
+    <string name="set_call_pickup_note">On by default. Applies to every call on this phone, also when Lina answers via the computer. Off: Lina does not pick up, calls ring for you. A call Lina is already handling continues. Calls to a Twilio or SIP number are not affected.</string>
     <string name="set_noise_reduction">Noise reduction</string>
     <string name="set_noise_reduction_note">For noisy rooms. Calls: Lina filters the caller\'s background noise. Assistant microphone: Lina records with the phone\'s noise reduction, detects the end of speech herself and your Gemini provider transcribes the recording. Off: as before (system speech recognition).</string>
     <string name="set_prewarm">Faster answer: open the advisor session while ringing</string>

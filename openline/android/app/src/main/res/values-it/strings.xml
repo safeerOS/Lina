@@ -37,6 +37,7 @@
     <string name="close">Chiudi</string>
     <string name="lina_ne_sprejema">Lina ora non risponde alle chiamate (impostato in Lina), le chiamate squillano per te</string>
     <string name="lina_ne_sprejema_racunalnik">Il computer non risponde alle chiamate: risponde Lina sul telefono</string>
+    <string name="call_pickup_off">La risposta alle chiamate è disattivata, le chiamate squillano per te</string>
     <string name="lina_answers_pc">Lina risponde tramite il computer</string>
     <string name="lina_answers_local">Lina risponde su questo telefono</string>
     <string name="lina_silent_no_key">Lina resta in silenzio: aggiungi una chiave in Impostazioni</string>
@@ -723,6 +724,8 @@
     <string name="chat_computer_question_on_screen">Il computer ha una domanda; è sullo schermo.</string>
     <string name="chat_confirm_in_field">Ho sentito una conferma. Non l’ho inviata da sola; tocca Invia per inviarla.</string>
     <string name="chat_stop_failed">Non sono riuscita a fermare il computer. Riprova o usa «Ferma tutto» sul computer.</string>
+    <string name="set_call_pickup">Lina risponde alle chiamate</string>
+    <string name="set_call_pickup_note">Attivo di default. Vale per tutte le chiamate di questo telefono, anche quando Lina risponde tramite il computer. Disattivato: Lina non risponde e le chiamate squillano per te. Una chiamata già gestita da Lina continua. Le chiamate a un numero Twilio o SIP non sono interessate.</string>
     <string name="set_noise_reduction">Riduzione del rumore</string>
     <string name="set_noise_reduction_note">Per ambienti rumorosi. Chiamate: Lina filtra il rumore di fondo di chi chiama. Microfono dell\'assistente: Lina registra con la riduzione del rumore del telefono, riconosce da sola la fine del parlato e il tuo fornitore Gemini trascrive la registrazione. Disattivato: come prima (riconoscimento vocale del sistema).</string>
     <string name="set_prewarm">Risposta più rapida: apri la sessione del consulente durante lo squillo</string>

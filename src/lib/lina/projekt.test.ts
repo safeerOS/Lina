@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { generacijaModela, oceniModel, vrstniRed, type Kandidat } from "./izbira-mozganov.ts";
@@ -166,6 +166,55 @@ describe("Plast Projekt: podpis, listina, merila, dokazi in vez z orkestratorjem
     assert.equal(nejasnoDelo("Mislim, da bi bilo dobro, da popravi napako v aplikaciji za klice"), true);
     assert.equal(nejasnoDelo("Kaj je razlika med projektom in aplikacijo"), false);
     assert.equal(nejasnoDelo("Popravi napako v programu"), false); // to je ze jasna naloga (delo), ne nejasno
+  });
+});
+
+describe("Merila datotek: vhod in cela pot", () => {
+  const poti = (merila: ReturnType<typeof izpeljiIzCilja>) => merila.flatMap((m) => (m.preverjanje.vrsta === "datoteka" ? [m.preverjanje.pot] : []));
+
+  it("T-2: neprazna obstojeca datoteka je vhod in ni merilo; izhod in sprememba sta", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "lina-proj-t2-"));
+    const delo = await mkdtemp(path.join(tmpdir(), "lina-proj-t2-delo-"));
+    try {
+      await mkdir(path.join(delo, "vhod"));
+      await writeFile(path.join(delo, "vhod", "NALOGA.md"), "naredi x");
+      await writeFile(path.join(delo, "PRAZNA.md"), "");
+      const p = await odpriProjekt(dir, "Preberi vhod/NALOGA.md in zapiši PREDLOGI.md ter PRAZNA.md", { delovnaMapa: delo });
+      assert.deepEqual(poti(p.merila), ["PREDLOGI.md", "PRAZNA.md"]);
+      assert.ok(p.merila.some((m) => m.vrsta === "sprememba"));
+      assert.equal(new Set(p.merila.map((m) => m.id)).size, p.merila.length, "id meril so enolicni");
+    } finally {
+      for (const m of [dir, delo]) await rm(m, { recursive: true, force: true });
+    }
+  });
+
+  it("T-2: »zapiši« brez izhodne datoteke je odgovor, ne sprememba; »uredi« obstojeco datoteko je sprememba", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "lina-proj-t2b-"));
+    const delo = await mkdtemp(path.join(tmpdir(), "lina-proj-t2b-delo-"));
+    try {
+      await writeFile(path.join(delo, "NALOGA.md"), "naredi x");
+      const vrste = async (cilj: string) => (await odpriProjekt(dir, cilj, { delovnaMapa: delo })).merila.map((m) => m.vrsta);
+      assert.deepEqual(await vrste("Preglej mapo in zapiši povzetek, kaj je notri"), []);
+      assert.deepEqual(await vrste("Preberi NALOGA.md in zapiši mi, kaj predlagaš"), []);
+      assert.deepEqual(await vrste("Preglej NALOGA.md"), []);
+      assert.deepEqual(await vrste("Uredi NALOGA.md"), ["sprememba"]);
+      assert.deepEqual(await vrste("Uredi seznam po abecedi in mi ga povej"), []);
+    } finally {
+      for (const m of [dir, delo]) await rm(m, { recursive: true, force: true });
+    }
+  });
+
+  it("T-3: podmapa ostane v poti, pot v domu je relativna na delovno mapo, pot zunaj nje in URL nista merili", () => {
+    const pot = path.join(homedir(), "Lina-naloge");
+    const v = (cilj: string) => poti(izpeljiIzCilja(cilj, { pot }));
+    assert.deepEqual(v("Zapiši ~/Lina-naloge/lina-izboljsave/PREDLOGI.md"), ["lina-izboljsave/PREDLOGI.md"]);
+    assert.deepEqual(v(`Zapiši ${pot}/izboljšave/poročilo.md.`), ["izboljšave/poročilo.md"]);
+    assert.deepEqual(v("Popravi src/app.ts, ./src/app.ts in (index.html)"), ["src/app.ts", "index.html"]);
+    const zacetek = performance.now();
+    assert.deepEqual(v("š".repeat(4000)), []);
+    assert.ok(performance.now() - zacetek < 1500, "dolga beseda brez datoteke ne sme zadrzati streznika");
+    assert.deepEqual(v("Zapiši /etc/x.txt, ~/drugje/y.md in ../z.md"), []);
+    assert.deepEqual(v("Preglej https://example.com/docs/README.md in zapiši izid.md"), ["izid.md"]);
   });
 });
 

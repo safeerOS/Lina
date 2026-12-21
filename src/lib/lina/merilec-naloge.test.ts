@@ -23,4 +23,11 @@ describe("merilec naloge", () => {
     const v = vrsticaMerilca({ korak: Number.NaN, znakovKonteksta: -5, vhod: Number.POSITIVE_INFINITY, izhod: Number.NaN, casMs: -1 }, P);
     assert.equal(v, "[merilec] korak 0/40 · kontekst ≈0 žetonov · poraba 0/400K žetonov · čas 0 min/45 min");
   });
+
+  it("T-10: naloga brez meje (0) ne pokaze stropa zetonov in casa, model ne konca zaradi porabe", () => {
+    assert.equal(
+      vrsticaMerilca({ korak: 7, znakovKonteksta: 400, vhod: 373_000, izhod: 500, casMs: 180_000 }, { najvecKorakov: 0, najvecZetonov: 0, rokMs: 0 }),
+      "[merilec] korak 7 · kontekst ≈100 žetonov · poraba 373,5K žetonov · čas 3 min · brez meje: ne končaj zaradi porabe",
+    );
+  });
 });

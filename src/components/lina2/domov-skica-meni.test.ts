@@ -13,7 +13,13 @@ const okvir = readFileSync(new URL("./okvir.tsx", import.meta.url), "utf8");
 
 test("Hitri dostop: vsak vnos ima pravi cilj (Naloge, ukazno polje); brez izmisljenih strani", () => {
   for (const nacin of ["osebna", "podjetje", undefined]) assert.equal(jeStran("racunalnik", nacin), true, String(nacin));
-  assert.match(okvir, /data-hitri="naloga"[^>]*onClick=\{\(\) => pojdi\("racunalnik"\)\}/);
+  // NOVA-1: klik v Nalogah z odprto sejo mora odpreti prazen obrazec, zato lupina ponastavi izbrano sejo
+  assert.match(okvir, /data-hitri="naloga"[^>]*onClick=\{\(\) => \{ setNovaNaloga\(Date\.now\(\)\); pojdi\("racunalnik"\); \}\}/);
+  assert.match(okvir, /<AsistentPanel[\s\S]{0,900}novaNaloga=\{novaNaloga\}/);
+  const pogovor = readFileSync(new URL("./pogovor.tsx", import.meta.url), "utf8");
+  assert.match(pogovor, /if \(novaNaloga\) setIzbranaSeja\(null\);\s*\}, \[novaNaloga\]\)/);
+  // po »Začni« se odpre seja nove naloge
+  assert.match(pogovor, /<OrkestratorKartica brezSeznama brezZunanjeKode onSeja=\{setIzbranaSeja\}/);
   assert.match(okvir, /data-hitri="iskanje"[^>]*onClick=\{vUkaznoPolje\}/);
   // »Iskanje« in bliznjici `/`, Ctrl+K gredo skozi ISTO funkcijo (fokus v ukazno polje; kjer ga ni, najprej Domov)
   assert.match(okvir, /function vUkaznoPolje\(\) \{[\s\S]{0,400}\[data-ukazno-polje\][\s\S]{0,300}pojdiRef\.current\("domov"\)/);

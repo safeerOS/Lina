@@ -109,4 +109,21 @@ class LinaSettingsLogicTest {
         kv.odpove = false
         assertEquals(LineIdCodec.KEY_BYTES, s.lineIdKey()!!.size)
     }
+
+    @Test
+    fun `sprejem klicev je privzeto vklopljen in ga save ne spremeni`() {
+        val kv = MemKv()
+        val s = LinaSettingsLogic(kv)
+        assertTrue(s.load().sprejemKlicev, "manjkajoc kljuc = vklopljeno")
+        s.saveSelectedLine("linija-a")
+        s.save(40, "+99955501001", allowlistEnabled = true)
+        assertTrue(s.saveSprejemKlicev(false))
+        val izklopljen = s.load()
+        assertFalse(izklopljen.sprejemKlicev)
+        assertEquals(LinaSettings(40, listOf("+99955501001"), true, "linija-a", sprejemKlicev = false), izklopljen)
+        s.save(30, "+99955501002")
+        assertFalse(s.load().sprejemKlicev, "shranjen cas zvonjenja stikala ne vklopi")
+        assertTrue(s.saveSprejemKlicev(true))
+        assertTrue(s.load().sprejemKlicev)
+    }
 }

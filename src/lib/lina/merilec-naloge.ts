@@ -11,11 +11,15 @@ const st = (n: number) => (Number.isFinite(n) && n > 0 ? n : 0);
 const kratko = (n: number) => (n < 1000 ? String(Math.round(n)) : `${(Math.round(n / 100) / 10).toString().replace(".", ",")}K`);
 const min = (ms: number) => Math.floor(st(ms) / 60_000);
 
+/** Meja 0 = brez meje: se ne izpise (T-10: model je nalogo brez stropa koncal zaradi izpisane meje, ki ne velja). */
 export function vrsticaMerilca(s: StanjeMerilca, meje: MejeMerilca): string {
   const korak = `${Math.floor(st(s.korak))}${meje.najvecKorakov > 0 ? `/${meje.najvecKorakov}` : ""}`;
   // 4 znaki = 1 žeton, kot ocenaZetonov v orkestrator.ts
   const kontekst = kratko(Math.ceil(st(s.znakovKonteksta) / 4));
-  return `[merilec] korak ${korak} · kontekst ≈${kontekst} žetonov · poraba ${kratko(st(s.vhod) + st(s.izhod))}/${kratko(st(meje.najvecZetonov))} žetonov · čas ${min(s.casMs)} min/${min(meje.rokMs)} min`;
+  const poraba = `${kratko(st(s.vhod) + st(s.izhod))}${meje.najvecZetonov > 0 ? `/${kratko(meje.najvecZetonov)}` : ""}`;
+  const cas = `${min(s.casMs)} min${meje.rokMs > 0 ? `/${min(meje.rokMs)} min` : ""}`;
+  const brezMeje = meje.najvecZetonov > 0 || meje.rokMs > 0 ? "" : " · brez meje: ne končaj zaradi porabe";
+  return `[merilec] korak ${korak} · kontekst ≈${kontekst} žetonov · poraba ${poraba} žetonov · čas ${cas}${brezMeje}`;
 }
 
 /** Od tega koraka naprej model ob merilcu znova vidi cilj (ucno gradivo »AI Agents Complete Notes«, prebrano 17. 12. 2026: izgubljen cilj). */

@@ -68,6 +68,15 @@ class GatewayInCallServiceTest {
     }
 
     @Test
+    fun `izklopljen sprejem klicev zavrne prevzem ze med zvonjenjem`() {
+        assertEquals(TakeoverVerdict.TAKE, TakeoverPolicy.evaluate(ready()))
+        assertEquals(TakeoverVerdict.REFUSE, TakeoverPolicy.evaluate(ready(sprejemKlicev = false)))
+        assertEquals(TakeoverVerdict.REFUSE, TakeoverPolicy.evaluate(ready(sprejemKlicev = false, allowlistEnabled = false)))
+        // REFUSE, ne WAIT: casovnik, predgretje in lokalni pozdrav se ne zazenejo.
+        assertEquals(TakeoverVerdict.REFUSE, TakeoverPolicy.evaluate(ready(sprejemKlicev = false).copy(ringingForMs = 0)))
+    }
+
+    @Test
     fun `ukaz velja za prikazani klic ne za prvega`() {
         val ids = listOf("prvi", "drugi")
         assertEquals("drugi", CallScreen.displayedId(ids, "drugi"))
@@ -89,6 +98,7 @@ class GatewayInCallServiceTest {
         manuallyAnswered: Boolean = false,
         direction: TakeoverDirection = TakeoverDirection.INCOMING,
         phase: TakeoverPhase = TakeoverPhase.RINGING,
+        sprejemKlicev: Boolean = true,
     ) = TakeoverFacts(
         direction = direction,
         phase = phase,
@@ -103,5 +113,6 @@ class GatewayInCallServiceTest {
         emergencyCooldown = emergencyCooldown,
         externalPickup = externalPickup,
         lineAllowed = true,
+        sprejemKlicev = sprejemKlicev,
     )
 }

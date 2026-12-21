@@ -475,6 +475,7 @@ class GatewayInCallService : InCallService() {
                 emergencyCooldown = TakeoverPolicy.inEmergencyCooldown(emergencyAt(), System.currentTimeMillis()),
                 externalPickup = RouteGuard.externalPickup,
                 lineAllowed = LinaLine.allowed(this, call),
+                sprejemKlicev = settings.sprejemKlicev,
             ),
         )
     }

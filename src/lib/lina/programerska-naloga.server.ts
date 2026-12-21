@@ -49,6 +49,17 @@ const JEZIK_TS_JS = /typescript|javascript|\.(?:ts|mts|js|mjs)(?![\p{L}\d])/iu;
 const KONFIG_DATOTEKA = /(?:^|[\s"'`(«„])(?:[A-Za-z0-9][A-Za-z0-9_-]*\.(?:yml|yaml|toml|json|md|sh|txt|html|css|sql)|github\s+actions|ci\s+build|workflow)(?![\p{L}\d])/iu;
 const NI_DATOTECNA_NALOGA = /(?<![\p{L}])(?:opomnik\w*|koledar\w*|sestan\w*|e-?po[sš]t\w*|mail\w*|sms|sporo[cč]il\w*\s+strank\w*)(?![\p{L}])/iu;
 
+/**
+ * T-1: naloga »preberi X in zapisi Y« ali »naredi po X« bere obstojece, zato ni nova prazna mapa. Steje: glagol branja pred glagolom
+ * ustvarjanja, ali branje/izvedba, katere predmet je pot. »…, nato ga preglej v mapi ~/x« in »opravi naslednje: ustvari …« ne steje.
+ */
+const BESEDA_PRED = "(?<![\\p{L}\\p{N}_/.-])";
+const POT_ALI_DATOTEKA = "[\"'«»“„(]?[^\\s/.]*(?:/|\\.\\p{L})";
+const BERE = `${BESEDA_PRED}(?:(?:preberi|preglej|preu[cč]i)(?:te)?|read|review)(?![\\p{L}\\p{N}_/-]|\\.\\p{L})`;
+const BERE_PREJ = new RegExp(BERE, "iu");
+const PREDMET = "(?:(?:datotek[oe]|navodil[ao]|navodilih|nalog[oi]|mapo|kodo|projekt|the|file|folder|task|instructions)\\s+){0,2}(?:(?:v|iz|po|in|from)\\s+)?";
+const BERE_POT = new RegExp(`(?:${BERE}|${BESEDA_PRED}(?:(?:opravi|izvedi)(?:te)?\\s+nalogo|follow|po))\\s+${PREDMET}${POT_ALI_DATOTEKA}`, "iu");
+
 /** nejasnaPot (NALOGA-100c CR18): pot z nezakljucenim narekovajem - priprava mape vprasa lastnika, nic ne ustvari. */
 export type ZaznanaNaloga = { mapa: string | null; nejasnaPot?: true; brezTestov?: true };
 
@@ -88,7 +99,9 @@ export function zaznajProgramerskoNalogo(besedilo: string): ZaznanaNaloga | null
  */
 export function zaznajDatotecnoNalogo(besedilo: string): ZaznanaNaloga | null {
   const b = besedilo.trim();
-  if (!GLAGOL.test(b) || NI_DATOTECNA_NALOGA.test(b)) return null;
+  const glagol = GLAGOL.exec(b);
+  if (!glagol || NI_DATOTECNA_NALOGA.test(b)) return null;
+  if (BERE_PREJ.test(b.slice(0, glagol.index)) || BERE_POT.test(b)) return null;
   const { poti, nejasna } = izluciPoti(b);
   const imaLinaNaloge = poti.some((p) => /(?:^~\/|\/)Lina-naloge(?:\/|$)/i.test(p));
   const imaKonfigInMapo = poti.length > 0 && KONFIG_DATOTEKA.test(b);

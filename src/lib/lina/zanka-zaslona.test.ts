@@ -224,6 +224,93 @@ describe("zanka na Lininem zaslonu", () => {
     assert.match(z.stanje().izid, /Narejeno/);
   });
 
+  // P-2.4: uspeh klika pove le, da je program klic sprejel; ce drevo ostane enako, model to izve (enkrat, brez ustavitve)
+  describe("klik brez vidne spremembe (P-2.4)", () => {
+    const BREZ_SPREMEMBE = /ni vidne spremembe/;
+    const KONEC = ["[[korak: konec | ok]]", "[[korak: konec | ok]]"];
+    /** Zanka z ze danim »Dovoli« za vsako potrditev; vrne sporocila modelu. */
+    async function sporocila(p: Ponaredek): Promise<string[]> {
+      const z = new ZankaZaslona(p.odv);
+      z.ukaz("Odpri nov dokument", true);
+      for (let i = 0; i < 200 && z.stanje().faza !== "koncano" && z.stanje().faza !== "ustavljeno"; i++) {
+        if (z.stanje().faza === "caka_potrditev") z.odgovor("dovoli", z.stanje().zeton);
+        if (z.stanje().faza === "caka_tebe") z.odgovor("naredil_sem", z.stanje().zeton);
+        await tik();
+      }
+      assert.equal(z.stanje().faza, "koncano");
+      return p.klici.map((k) => k.besedilo);
+    }
+
+    for (const [ime, st] of [["brez potrditve", 1], ["po potrditvi", 3]] as const) {
+      it(`enako drevo po kliku ${ime}: model to izve v naslednjem sporocilu, in samo enkrat`, async () => {
+        const p = ponaredek([`[[korak: klik ${st}]]`, ...KONEC]);
+        const b = await sporocila(p);
+        assert.equal(p.izvedeno.length, 1);
+        assert.match(b[1]!, /Izid zadnjega koraka: izvedeno: klik/, "izid klika ostane");
+        assert.match(b[1]!, BREZ_SPREMEMBE);
+        assert.doesNotMatch(b[2]!, BREZ_SPREMEMBE);
+      });
+    }
+
+    it("drevo se po kliku spremeni: opozorila ni", async () => {
+      const p = ponaredek(["[[korak: klik 1]]", ...KONEC], {
+        drevo: () => (p.izvedeno.length ? { ...DREVO, elementi: DREVO.elementi.map((e) => (e.id === "a3" ? { ...e, ime: "Zapri" } : e)) } : DREVO),
+      });
+      assert.ok((await sporocila(p)).every((b) => !BREZ_SPREMEMBE.test(b)));
+    });
+
+    it("primerja se drevo tik pred klikom (po potrditvi), ne drevo, ki ga je videl model", async () => {
+      let n = 0;
+      const drugo: Drevo = { ...DREVO, elementi: [...DREVO.elementi, { id: "a4", vloga: "label", ime: "Shranjeno", obseg: null, polje: false }] };
+      const p = ponaredek(["[[korak: klik 3]]", ...KONEC], { drevo: () => (++n === 1 ? DREVO : drugo) });
+      assert.match((await sporocila(p))[1]!, BREZ_SPREMEMBE);
+    });
+
+    it("kljukica (stanja drevo ne kaze), vnos in neuspel klik: opozorila ni", async () => {
+      const kljukica: Drevo = { ...DREVO, elementi: [{ id: "k1", vloga: "check box", ime: "Samodejno", obseg: null, polje: false }] };
+      const primeri = [
+        ponaredek(["[[korak: klik 1]]", ...KONEC], { drevo: () => kljukica }),
+        ponaredek(["[[korak: vnesi 2 | Zapisnik]]", ...KONEC]),
+        ponaredek(["[[korak: klik 1]]", ...KONEC], { izvedi: async () => ({ ok: false, opis: "napaka" }) }),
+      ];
+      for (const p of primeri) {
+        const b = await sporocila(p);
+        assert.equal(b.length, 3);
+        assert.ok(b.every((x) => !BREZ_SPREMEMBE.test(x)), b[1]);
+      }
+    });
+
+    it("CAPTCHA po kliku ali nov cilj med klikom: stara primerjava odpade", async () => {
+      let n = 0;
+      const captcha: Drevo = { ...DREVO, elementi: [{ id: "c", vloga: "label", ime: "Nisem robot", obseg: null, polje: false }] };
+      const p = ponaredek(["[[korak: klik 1]]", ...KONEC], { drevo: () => (++n === 2 ? captcha : DREVO) });
+      assert.ok((await sporocila(p)).every((b) => !BREZ_SPREMEMBE.test(b)));
+
+      const q = ponaredek(["[[korak: klik 1]]", ...KONEC]);
+      const z: ZankaZaslona = new ZankaZaslona({ ...q.odv, izvedi: async () => (z.ukaz("Drug cilj", true), { ok: true, opis: "ok" }) });
+      z.ukaz("Prvi cilj", true);
+      await z.tek;
+      assert.match(q.klici[1]!.besedilo, /Drug cilj/);
+      assert.ok(q.klici.every((k) => !BREZ_SPREMEMBE.test(k.besedilo)));
+    });
+
+    it("nov cilj med odgovorom modela: opozorilo starega cilja ne gre v prvo sporocilo za novega", async () => {
+      const besedila: string[] = [];
+      const p = ponaredek([], {
+        model: async (_, besedilo) => {
+          if (besedila.push(besedilo) === 2) z.ukaz("Drug cilj", true);
+          return besedila.length === 1 ? "[[korak: klik 1]]" : "[[korak: konec | ok]]";
+        },
+      });
+      const z: ZankaZaslona = new ZankaZaslona(p.odv);
+      z.ukaz("Prvi cilj", true);
+      await z.tek;
+      assert.match(besedila[1]!, BREZ_SPREMEMBE);
+      assert.match(besedila[2]!, /Drug cilj/);
+      assert.doesNotMatch(besedila[2]!, BREZ_SPREMEMBE);
+    });
+  });
+
   it("nevarno dejanje caka »Dovoli enkrat«; tisina ga ne izvede", async () => {
     const p = ponaredek(["[[korak: klik 3]]", "[[korak: konec | ok]]"]);
     const z = new ZankaZaslona(p.odv);

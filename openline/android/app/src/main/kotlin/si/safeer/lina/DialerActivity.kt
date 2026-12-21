@@ -1442,6 +1442,7 @@ class DialerActivity : Activity() {
     /** Vse, kar vrstica stanja prebere iz shramb in sistema; brez pogledov, zato se sme brati izven glavne niti (NALOGA-98c). */
     private data class StanjeVrstice(
         val isDefault: Boolean,
+        val sprejemKlicev: Boolean,
         val pcConnected: Boolean,
         val localReady: Boolean,
         val skupno: si.safeer.lina.protocol.ZdravjeTajnice.Stanje,
@@ -1453,6 +1454,7 @@ class DialerActivity : Activity() {
 
     private fun preberiStanjeVrstice() = StanjeVrstice(
         isDefault = getSystemService(android.app.role.RoleManager::class.java).isRoleHeld(android.app.role.RoleManager.ROLE_DIALER),
+        sprejemKlicev = linaSettings.load().sprejemKlicev,
         pcConnected = GatewayRuntime.racunalnikPrevzame(), // shortcut: osvezi se ob naslednjem osvezevanju vrstice, ne ob spremembi glasu
         localReady = si.safeer.lina.telecom.SamostojnaPripravljenost.jePripravljena(this),
         skupno = si.safeer.lina.shell.TajnicaZdravje.skupno(this),
@@ -1471,6 +1473,8 @@ class DialerActivity : Activity() {
             // Naloga 93: napaka zdravja je rdeca tudi, ce je kljuc "nastavljen" (prej zeleno ob potekli prijavi Google).
             s.skupno == si.safeer.lina.protocol.ZdravjeTajnice.Stanje.NAPAKA ->
                 R.color.bad to (s.besediloStanja ?: getString(R.string.zdravje_napaka))
+            // Stikalo »Sprejem klicev« v Nastavitvah velja za obe poti, zato pred racunalnikom.
+            !s.sprejemKlicev -> R.color.line to getString(R.string.call_pickup_off)
             s.pcConnected -> R.color.live to getString(R.string.lina_answers_pc)
             // racunalnik ne sprejema (nastavitev v Lini): klice sprejema Lina na telefonu, ce je pripravljena (lastnik 20. 12. 2026),
             // sicer zvonijo uporabniku

@@ -200,6 +200,7 @@ export function AsistentPanel({
   brain,
   ukaz,
   glas,
+  novaNaloga,
   onPrevzeto,
   onGlasStanje,
   kompakt,
@@ -235,6 +236,8 @@ export function AsistentPanel({
   brain: BrainPublic;
   ukaz?: { id: number; besedilo: string } | null;
   glas?: number;
+  /** Id klika »Nova naloga« v meniju: odprta seja se zapre, da je viden prazen obrazec. */
+  novaNaloga?: number;
   onPrevzeto?: () => void;
   kompakt?: boolean;
   onOdpriPogovor?: () => void;
@@ -259,6 +262,9 @@ export function AsistentPanel({
   const nacinRef = useRef(nacin);
   nacinRef.current = nacin;
   const [izbranaSeja, setIzbranaSeja] = useState<string | null>(null);
+  useEffect(() => {
+    if (novaNaloga) setIzbranaSeja(null);
+  }, [novaNaloga]);
   useEffect(() => {
     if (nacin !== "naloge") return;
     // velja tudi za mikrofon, ki se šele odpira: po zagonu se takoj ustavi in posnetek zavrže
@@ -1328,7 +1334,7 @@ export function AsistentPanel({
             <OrkestratorKartica samo={seja} onSeja={setIzbranaSeja} sStikali zunanjeStanje={stanjeSej} onStanje={setStanjeSej} />
           ) : (
             <div className="flex flex-col gap-5">
-              <OrkestratorKartica brezSeznama brezZunanjeKode zunanjeStanje={stanjeSej} onStanje={setStanjeSej} />
+              <OrkestratorKartica brezSeznama brezZunanjeKode onSeja={setIzbranaSeja} zunanjeStanje={stanjeSej} onStanje={setStanjeSej} />
               {/* Z11: en vnosni obrazec na vrhu; Hitra analiza kode in Zunanja koda sta v zavihku Orodja */}
               <VprasanjaAgentaKartica />
             </div>

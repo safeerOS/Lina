@@ -42,6 +42,8 @@ data class TakeoverFacts(
      * vsak klicatelj mora odlociti, sicer bi Lina prevzemala klice na drugi SIM/eSIM.
      */
     val lineAllowed: Boolean,
+    /** Uporabnikovo stikalo »Sprejem klicev«; izklopljeno = Lina ne dvigne nobenega klica, telefon zvoni uporabniku. */
+    val sprejemKlicev: Boolean = true,
 )
 
 object TakeoverPolicy {
@@ -62,6 +64,8 @@ object TakeoverPolicy {
         }
         if (facts.phase != TakeoverPhase.RINGING) return TakeoverVerdict.REFUSE
         if (facts.externalPickup) return TakeoverVerdict.REFUSE
+        // Pred WAIT: ob izklopu se ne zazenejo niti casovnik, predgretje in lokalni pozdrav.
+        if (!facts.sprejemKlicev) return TakeoverVerdict.REFUSE
         // Klic na drugi liniji (SIM/eSIM, ki je uporabnik ni izbral) ostane samo na telefonu.
         if (!facts.lineAllowed) return TakeoverVerdict.REFUSE
         // Stikalo je za preizkus. Pred njim ostanejo sila, smer, rocni dvig in drug klic.

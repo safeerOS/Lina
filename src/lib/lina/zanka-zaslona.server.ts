@@ -209,6 +209,12 @@ const opisKoraka = (k: Korak, d: Drevo): string => {
   return k.vrsta === "cakam" ? `čakam nate: ${kratko(k.razlog, 120)}` : "konec";
 };
 
+/**
+ * P-2.4: po uspelem kliku je drevo okna enako. Nevtralno, ker enako drevo ne pomeni neuspelega klika (kljukica, izbira, platno, pocasna stran);
+ * samo za model, zanka se zaradi tega ne ustavi.
+ */
+const BREZ_SPREMEMBE = "; v drevesu okna po kliku ni vidne spremembe (stanja kljukic, izbire in vsebine polj drevo ne kaže). Istega klika ne ponavljaj na slepo";
+
 /** Vprasanje ob strani: kratek odgovor iz stanja zanke, brez korakov. */
 export const NAVODILO_OB_STRANI = [
   "Lastnik ti med delom na tvojem zaslonu zastavi vprasanje ob strani. Odgovori v najvec treh kratkih stavkih v jeziku vprasanja, samo iz podanega stanja in poteka. Ne predlagaj in ne pisi korakov ([[korak: ...]]). Ce iz stanja ne ves, to povej.",
@@ -490,6 +496,9 @@ export class ZankaZaslona {
     const dnevnik: string[] = [];
     this.potek = dnevnik;
     let zadnjiIzid = "začetek";
+    /** P-2.4: odtis drevesa tik pred zadnjim uspelim klikom; velja samo za naslednje branje in isti cilj. */
+    let predKlikom = "";
+    const odtis = (gen: number, d: Drevo) => JSON.stringify([gen, d]);
     let napake = 0;
     let vprasano = false;
     /** Freefall (MIT, preizkus 15. 12. 2026): modeli pogosto recejo »koncano«, ko naloga ni koncana; konec velja sele, ko ga model ponovi na sveze prebranem oknu. */
@@ -529,6 +538,8 @@ export class ZankaZaslona {
       const d = await this.odv.beriDrevo(signal);
       if (ustavljen()) return;
       if (typeof d === "string") return this.koncaj("ustavljeno", d);
+      const enako = predKlikom === odtis(this.generacija, d);
+      predKlikom = "";
       const naslov = kratko(d.okno, 60);
       if (naslov && !this.odprto.includes(naslov)) this.odprto.push(naslov);
       // CAPTCHA vedno, prijava (polje z geslom) enkrat na okno: tega model ne vidi in ne resuje
@@ -547,7 +558,7 @@ export class ZankaZaslona {
       this.opis = "Izbiram naslednji korak.";
       let razlog = "";
       const zacetekModela = zdaj();
-      const odgovor = await this.odv.model(NAVODILO, this.sporocilo(d, n.programi, dnevnik, zadnjiIzid), signal).catch((e) => ((razlog = e instanceof RazlogZanke ? e.message : ""), null));
+      const odgovor = await this.odv.model(NAVODILO, this.sporocilo(d, n.programi, dnevnik, enako ? zadnjiIzid + BREZ_SPREMEMBE : zadnjiIzid), signal).catch((e) => ((razlog = e instanceof RazlogZanke ? e.message : ""), null));
       const msModela = zdaj() - zacetekModela;
       if (ustavljen()) return;
       if (razlog) return this.koncaj("ustavljeno", razlog);
@@ -587,6 +598,7 @@ export class ZankaZaslona {
       }
       if (n.nacin === "dry-run") return this.koncaj("ustavljeno", `${SUHI_KORAK}${opis}. Nič ni izvedeno.`, "dry_run");
       let izv = this.izvedljiv(k, d, n.programi);
+      let zadnjeDrevo = d;
       if (typeof izv === "string") {
         zadnjiIzid = izv;
         dnevnik.push(`${opis} (ni mogoče)`);
@@ -621,6 +633,7 @@ export class ZankaZaslona {
           const zdajIzv = typeof po === "string" ? po : this.izvedljiv(k, po, n.programi);
           if (typeof po === "string" || typeof zdajIzv === "string" || po.kljuc !== d.kljuc || !istiElement(izv, zdajIzv)) return this.koncaj("ustavljeno", "Okno se je po potrditvi spremenilo: korak ni izveden.");
           izv = zdajIzv;
+          zadnjeDrevo = po;
         }
       }
       const n2 = await this.odv.nastavitve();
@@ -660,6 +673,7 @@ export class ZankaZaslona {
       dnevnik.push(`${opis}${r.ok ? "" : " (ni uspelo)"}`);
       this.zadnje = kratko(`${opis}${r.ok ? "" : " (ni uspelo)"}`, 120);
       zadnjiIzid = r.ok ? `izvedeno: ${opis}` : `ni uspelo: ${opis}`;
+      if (r.ok && izv.vrsta === "klik" && !NASTAVITVENE_VLOGE.test(izv.element.vloga)) predKlikom = odtis(gen, zadnjeDrevo);
     }
   }
 
