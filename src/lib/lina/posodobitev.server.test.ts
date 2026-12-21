@@ -10,7 +10,7 @@ import { assertNacin } from "./preizkus-nacin.ts";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, createPublicKey, generateKeyPairSync, sign } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setupOwner } from "./auth.server.ts";
@@ -139,6 +139,64 @@ test("vir B: novejsi paket iz mape -> zagon locenega procesa z absolutnimi potmi
   assert.deepEqual(await zacniPosodobitev(token, dir, odv), { ok: false, razlog: "ze_tece" });
   zagoni[0]!.otrok.emit("exit", 0);
   assert.equal(posodobitevTece(), false);
+});
+
+/** Vir »mapa« s paketom 0.2.10 in podatkovna mapa; vrne zagon posodobitve iz 0.2.9. */
+async function pripraviCiscenje() {
+  const { dir, token } = await novaMapa();
+  const mapa = mkdtempSync(path.join(KOREN, "izhod-"));
+  writeFileSync(path.join(mapa, "lina-lupina_0.2.10_amd64.deb"), "nov");
+  writeFileSync(path.join(dir, "posodobitev.json"), JSON.stringify({ mapa }));
+  const prenos = path.join(dir, "posodobitev");
+  const { odv, zagoni } = lazno({ namescena: "0.2.9", paketi: { [path.join(prenos, "lina-lupina_0.2.10_amd64.deb")]: { paket: "lina-lupina", razlicica: "0.2.10" } } });
+  const zazeni = async () => {
+    const izid = await zacniPosodobitev(token, dir, odv);
+    zagoni[0]?.otrok.emit("exit", 0);
+    return izid;
+  };
+  return { prenos, zazeni, odv };
+}
+
+test("ciscenje: od starejsih paketov Line ostane samo najnovejsi; novejsi, povezave, mape in tuja imena ostanejo", { skip: samoLinux("posodobitev je samo za Linux amd64; simbolne povezave") }, async () => {
+  const { prenos, zazeni } = await pripraviCiscenje();
+  mkdirSync(prenos);
+  const tarca = path.join(KOREN, "tarca.deb");
+  writeFileSync(tarca, "tarca");
+  for (const v of ["0.2.7", "0.2.8", "0.2.9", "0.2.11"]) writeFileSync(path.join(prenos, `lina-lupina_${v}_amd64.deb`), v);
+  symlinkSync(tarca, path.join(prenos, "lina-lupina_0.2.6_amd64.deb"));
+  mkdirSync(path.join(prenos, "lina-lupina_0.2.5_amd64.deb"));
+  const tuja = ["safeer-os_1.0.0_amd64.deb", "lina-lupina_0.2.4_arm64.deb", "lina-lupina_0.2.4_amd64.deb.txt", "moj-lina-lupina_0.2.4_amd64.deb", ".prenos-1.deb"];
+  for (const ime of tuja) writeFileSync(path.join(prenos, ime), "tuje");
+  assert.deepEqual(await zazeni(), { ok: true, razlicica: "0.2.10" });
+  const lina = ["0.2.11", "0.2.10", "0.2.9", "0.2.6", "0.2.5"].map((v) => `lina-lupina_${v}_amd64.deb`);
+  assert.deepEqual(readdirSync(prenos).sort(), [...lina, ...tuja].sort());
+  assert.equal(readFileSync(tarca, "utf8"), "tarca");
+});
+
+test("ciscenje: mapa »posodobitev« je simbolna povezava -> nic ni izbrisano, posodobitev tece", { skip: samoLinux("posodobitev je samo za Linux amd64; simbolne povezave") }, async () => {
+  const { prenos, zazeni } = await pripraviCiscenje();
+  const drugje = mkdtempSync(path.join(KOREN, "drugje-"));
+  symlinkSync(drugje, prenos);
+  for (const v of ["0.2.7", "0.2.8"]) writeFileSync(path.join(drugje, `lina-lupina_${v}_amd64.deb`), v);
+  assert.deepEqual(await zazeni(), { ok: true, razlicica: "0.2.10" });
+  assert.equal(readdirSync(drugje).length, 3);
+});
+
+test("ciscenje: neuspelo branje mape ali brisanje ne ustavi posodobitve", { skip: samoLinux("posodobitev je samo za Linux amd64; dovoljenja POSIX") || (process.getuid?.() === 0 ? "root obide dovoljenja" : false) }, async () => {
+  for (const nacin of [0o300, 0o500]) {
+    const { prenos, zazeni, odv } = await pripraviCiscenje();
+    mkdirSync(prenos);
+    for (const v of ["0.2.7", "0.2.8"]) writeFileSync(path.join(prenos, `lina-lupina_${v}_amd64.deb`), v);
+    const izvedi = odv.izvedi!;
+    // dpkg-deb tece tik pred ciscenjem
+    odv.izvedi = async (program, argumenti) => {
+      if (program === "/usr/bin/dpkg-deb") chmodSync(prenos, nacin);
+      return izvedi(program, argumenti);
+    };
+    assert.deepEqual(await zazeni(), { ok: true, razlicica: "0.2.10" });
+    chmodSync(prenos, 0o700);
+    assert.equal(readdirSync(prenos).length, 3, "kontrola: brisanje res ni uspelo");
+  }
 });
 
 test("zavrnitev enake ali starejse razlicice (nikoli 0.2.5 cez 0.2.8)", async () => {

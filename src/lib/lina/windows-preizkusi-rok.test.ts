@@ -8,7 +8,7 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -28,6 +28,48 @@ describe("windows-preizkusi: rok in viden izpis", () => {
     assert.match(vir, /npm test 2>&1 \| tee preizkusi\.log/, "korak ne uporablja tee preizkusi.log");
     assert.match(vir, /KODA=\$\{PIPESTATUS\[0\]\}/, "izhodna koda ni iz PIPESTATUS[0]");
     assert.doesNotMatch(vir, /npm test > preizkusi\.log 2>&1/, "stara preusmeritev brez tee je še vedno tu");
+  });
+
+  /** Pravi scripts/test.mjs nad laznim src; vrne kodo izhoda, zacasno mapo, ki jo je videl preizkus, in ostanke za tekom. */
+  function tek(telo: string) {
+    const koren = mkdtempSync(path.join(tmpdir(), "tm-"));
+    const zac = path.join(koren, "z");
+    for (const m of ["scripts", "src", "z"]) mkdirSync(path.join(koren, m));
+    copyFileSync(path.join(KOREN, "scripts", "test.mjs"), path.join(koren, "scripts", "test.mjs"));
+    writeFileSync(
+      path.join(koren, "src", "a.test.ts"),
+      `import test from "node:test";\nimport fs from "node:fs";\nimport os from "node:os";\nimport path from "node:path";\n` +
+        `test("a", () => {\n  const m = fs.mkdtempSync(path.join(os.tmpdir(), "ostanek-"));\n  fs.writeFileSync(path.join(m, "x"), "x");\n` +
+        `  fs.writeFileSync(${JSON.stringify(path.join(koren, "videna"))}, os.tmpdir());\n${telo}\n});\n`,
+    );
+    const r = spawnSync(process.execPath, [path.join(koren, "scripts", "test.mjs")], { encoding: "utf8", env: { ...process.env, NODE_TEST_CONTEXT: undefined, TMPDIR: zac, TMP: zac, TEMP: zac } });
+    return { koren, zac, koda: r.status, izpis: r.stdout + r.stderr, videna: readFileSync(path.join(koren, "videna"), "utf8"), ostanki: readdirSync(zac) };
+  }
+
+  it("test.mjs: preizkusi dobijo eno zacasno mapo s kratkim imenom, ki je po teku izbrisana; koda izhoda ostane", () => {
+    for (const [telo, koda] of [["", 0], ['  throw new Error("padec");', 1]] as const) {
+      const t = tek(telo);
+      try {
+        assert.equal(t.koda, koda, t.izpis);
+        assert.equal(path.dirname(t.videna), t.zac);
+        assert.match(path.basename(t.videna), /^lt-.{6}$/);
+        assert.deepEqual(t.ostanki, []);
+      } finally {
+        rmSync(t.koren, { recursive: true, force: true });
+      }
+    }
+  });
+
+  const brezPravic = process.platform === "win32" || process.getuid?.() === 0;
+  it("test.mjs: neuspelo brisanje zacasne mape ne spremeni kode izhoda", { skip: brezPravic ? "dovoljenja POSIX (ne Windows, ne root)" : false }, () => {
+    const t = tek("  fs.chmodSync(m, 0o500);");
+    try {
+      assert.equal(t.koda, 0, t.izpis);
+      assert.match(t.izpis, /zacasna mapa ni izbrisana/);
+    } finally {
+      for (const o of readdirSync(t.videna)) chmodSync(path.join(t.videna, o), 0o700);
+      rmSync(t.koren, { recursive: true, force: true });
+    }
   });
 
   // Node 22 uporabi --test-timeout za celo datoteko, zato test.mjs tam roka ne doda (glej zgoraj); vedenje velja od Node 24

@@ -13,7 +13,7 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
 import { constants, createReadStream, existsSync } from "node:fs";
-import { chmod, mkdir, open, readFile, readdir, rm, stat } from "node:fs/promises";
+import { chmod, lstat, mkdir, open, readFile, readdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
 import { jeLinuxAmd64 } from "./platforma.server.ts";
@@ -567,6 +567,25 @@ async function kopirajGradnjo(root: string, deb: string): Promise<string | null>
   }
 }
 
+/**
+ * V mapi »posodobitev« od paketov Line, starejsih od namescanega, ostane samo najnovejsi; novejsih se ne dotakne. Brise samo navadne datoteke z imenom paketa
+ * Line; ce je mapa simbolna povezava, ne brise nicesar. Napaka nikoli ne ustavi posodobitve.
+ */
+async function pocistiStarePakete(root: string, deb: string): Promise<void> {
+  const mapa = path.join(root, MAPA_PRENOSA);
+  try {
+    if (!(await lstat(mapa)).isDirectory()) return;
+    const trenutni = path.basename(deb);
+    const razlicica = imeDeb(IME_PAKETA).exec(trenutni)![1]!;
+    const starejsi = (await readdir(mapa, { withFileTypes: true })).filter((e) => e.isFile()).map((e) => e.name)
+      .filter((ime) => primerjajRazlicici(imeDeb(IME_PAKETA).exec(ime)?.[1] ?? razlicica, razlicica) < 0);
+    const prejsnji = najnovejsiPaket(starejsi)?.ime;
+    for (const ime of starejsi) if (ime !== prejsnji) await rm(path.join(mapa, ime), { force: true }).catch(() => undefined);
+  } catch {
+    // ciscenje je samo prihranek prostora
+  }
+}
+
 /** Zagon posodobitve: kandidata izracuna streznik znova (brskalnik ne da nicesar); skripta tece locena od streznika. */
 export async function zacniPosodobitev(token: string | null, dir?: string, odvisnosti: Odvisnosti = {}, paket: string = IME_PAKETA): Promise<IzidZagona> {
   return zacni(token, dir, odvisnosti, null, paket);
@@ -624,6 +643,7 @@ async function zacni(token: string | null, dir: string | undefined, odvisnosti: 
     const podatki = await podatkiPaketa(o, deb);
     if (!podatki || podatki.paket !== paket || podatki.razlicica !== k.razlicica) return { ok: false, razlog: "napacen_paket" };
     if (primerjajRazlicici(podatki.razlicica, p.namescena) <= 0) return { ok: false, razlog: "ni_novejsa" };
+    if (paket === IME_PAKETA) await pocistiStarePakete(root, deb);
     // 4. argument samo za druge pakete: skripta brez njega pomeni lina-lupina (enak klic kot pred 25. 11.)
     const argumenti = [o.skripta, deb, root, vsota, ...(paket === IME_PAKETA ? [] : [paket])];
     const otrok = o.zazeni("/bin/bash", argumenti, okoljeSkripte(o.env, zetonKoncaja()));
