@@ -456,4 +456,13 @@ function pritisnjenoNaNovo(zdaj, zadnji) {
   return zdaj - zadnji > 800;
 }
 
-module.exports = { pritisnjenoNaNovo, sejaJeNamizna, opisSeje, ukazZaSejo, posljiPomocnikuSeje, prepoznajUkazOznacenega, odlocitevLepljenja, pocakajStreznik, odlocitevPonovnegaZagona, zakrijVrstico, dnevnikStreznika, prostaVrata, stalnaVrata, APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO };
+/** L2a: obvestilo po »Ustavi vse« iz lupine; ustavitve ne trdi brez potrditve strani (stran ni nalozena, lastnik ni prijavljen, napaka). */
+function sporociloUstavitve(izid) {
+  const zanka = izid?.zanka === true, vse = izid?.vse === true;
+  if (zanka && vse) return "Vse je ustavljeno: delo na Lininem zaslonu, samostojna opravila in agenti. Nadaljuj v Nastavitve > Avtonomija.";
+  if (zanka) return "Delo na Lininem zaslonu je ustavljeno; ustavitev samostojnih opravil in agentov ni potrjena. Odpri Lino in pritisni »Ustavi vse«.";
+  if (vse) return "Samostojna opravila in agenti so ustavljeni; ustavitev dela na Lininem zaslonu ni potrjena. Odpri Lino in pritisni »Ustavi«.";
+  return "Ustavitev ni potrjena. Odpri Lino in pritisni »Ustavi vse« (Nastavitve > Avtonomija).";
+}
+
+module.exports = { pritisnjenoNaNovo, sporociloUstavitve, sejaJeNamizna, opisSeje, ukazZaSejo, posljiPomocnikuSeje, prepoznajUkazOznacenega, odlocitevLepljenja, pocakajStreznik, odlocitevPonovnegaZagona, zakrijVrstico, dnevnikStreznika, prostaVrata, stalnaVrata, APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO };

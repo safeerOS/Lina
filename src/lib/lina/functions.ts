@@ -3096,7 +3096,7 @@ export const zankaZaslonaStanjeFn = createServerFn({ method: "GET" }).handler(as
 });
 
 export const zankaZaslonaUkazFn = createServerFn({ method: "POST" })
-  .validator((data: { ukaz?: unknown; besedilo?: unknown; koncan?: unknown; zeton?: unknown }) => data)
+  .validator((data: { ukaz?: unknown; besedilo?: unknown; koncan?: unknown; zeton?: unknown; x?: unknown; y?: unknown }) => data)
   .handler(async ({ data }) => {
     noStore();
     clearLegacyCookie();

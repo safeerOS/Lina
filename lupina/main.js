@@ -6,7 +6,7 @@ const crypto = require("crypto");
 const net = require("net");
 const path = require("path");
 const fs = require("fs");
-const { pocakajStreznik, odlocitevPonovnegaZagona, dnevnikStreznika, stalnaVrata, APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO, odlocitevLepljenja, prepoznajUkazOznacenega } = require("./pomocniki");
+const { sporociloUstavitve, pocakajStreznik, odlocitevPonovnegaZagona, dnevnikStreznika, stalnaVrata, APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO, odlocitevLepljenja, prepoznajUkazOznacenega } = require("./pomocniki");
 
 const NAMESTITEV = app.isPackaged ? path.join(process.resourcesPath, "lina") : path.join(__dirname, "..");
 const IKONA = path.join(__dirname, "ikona.png");
@@ -276,11 +276,13 @@ function ustvariOkno() {
   okno.on("closed", () => { okno = null; });
 }
 
+let bliznjicaUstavi = true;
 function ustvariPladenj() {
   pladenj = new Tray(nativeImage.createFromPath(IKONA).resize({ width: 22, height: 22 }));
   pladenj.setToolTip("Lina");
   pladenj.setContextMenu(Menu.buildFromTemplate([
     { label: "Odpri Lino", click: pokazi },
+    { label: bliznjicaUstavi ? "Ustavi vse (Ctrl+Alt+S)" : "Ustavi vse", click: () => { void ustaviVseIzLupine(); } },
     { label: "Znova zaženi strežnik", click: () => { casiSesutij.length = 0; if (jeZiv(strez)) obvesti("Lina", "Strežnik Line že teče."); else ponovnoZazeniStreznik(); } },
     { label: "Končaj (Lina ne bo več sprejemala klicev)", click: () => app.quit() },
   ]));
@@ -416,11 +418,19 @@ app.whenReady().then(() => {
   if (!globalShortcut.register("Control+Alt+P", preklopiMikrofonPogovora)) dnevnikNapak?.lupina("lupina: bliznjica mikrofona Ctrl+Alt+P ni na voljo\n");
 });
 
+// L2a (0.2.64): »Ustavi vse« od koder koli; akord ni narekov (Ctrl+Alt+D). Ustavi stran Line (seja lastnika); brez nje obvestilo ustavitve ne trdi.
+// shortcut: na Waylandu brez portala bliznjic akord dobi samo okno Line; ostane postavka v pladnju
+async function ustaviVseIzLupine() {
+  const izid = okno ? await zRokom(okno.webContents.executeJavaScript("window.__linaUstaviVse ? window.__linaUstaviVse() : null").catch(() => null), 15_000, null) : null;
+  obvesti("Lina", sporociloUstavitve(izid));
+}
+
 app.on("will-quit", () => globalShortcut.unregisterAll());
 
 app.whenReady().then(async () => {
   if (SAMO_KONCAJ) return;
   if (NAREK && !globalShortcut.register("Control+Alt+D", () => { void preklopiNarek(); })) dnevnikNapak?.lupina("lupina: bliznjica nareka Ctrl+Alt+D ni na voljo\n");
+  if (!globalShortcut.register("Control+Alt+S", () => { void ustaviVseIzLupine(); })) { bliznjicaUstavi = false; dnevnikNapak?.lupina("lupina: bliznjica Ustavi vse Ctrl+Alt+S ni na voljo (ostane v pladnju)\n"); obvesti("Lina", "Bližnjica Ctrl+Alt+S ni na voljo (verjetno jo uporablja drug program). »Ustavi vse« je v meniju Line v pladnju in v Nastavitve > Avtonomija."); }
   try {
     await zazeniStreznik();
   } catch (e) {

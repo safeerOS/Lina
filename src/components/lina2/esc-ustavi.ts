@@ -18,7 +18,9 @@ export function jeEscUstavi(e: TipkaEsc): boolean {
   if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return false;
   // Esc v dialogu zapre dialog (brskalnik ga zapre sele po poslusalcih, zato defaultPrevented tu ne zadostuje)
   const cilj = e.target as { closest?: (izbirnik: string) => unknown } | null | undefined;
-  return !cilj?.closest?.("dialog, [role='dialog'], [aria-modal='true']");
+  if (cilj?.closest?.("dialog, [role='dialog'], [aria-modal='true']")) return false;
+  // gumb v dialogu je po kliku izginil: fokus je na body, Esc pa se vedno zapre dialog
+  return !(typeof document !== "undefined" && document.querySelector("dialog:modal"));
 }
 
 /** Ustavi vse prijavljeno po RED_ESC; vrne, kaj je ustavil. Napaka enega ustavljalca ne zadrzi drugih. */

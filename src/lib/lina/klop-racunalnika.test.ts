@@ -9,8 +9,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
 import type { IzidOrodja } from "./orkestrator.ts";
-import { NALOGE_KLOPI, NASLOV_OKNA_KLOPI, dejstvaIzProc, percentil, ppidIzStat, razlogZavrnitveKlopi, zazeniKlop, type DejstvaZaslona } from "./klop-racunalnika.server.ts";
+import { NALOGE_KLOPI, NASLOV_OKNA_KLOPI, dejstvaIzProc, percentil, ppidIzStat, razlogZavrnitveKlopi, zazeniKlop, zazeniKlopZanke, type DejstvaZaslona } from "./klop-racunalnika.server.ts";
 import { prepovedanoOkno } from "./upravljanje-zaslona.server.ts";
+import { ZankaZaslona, type OdvisnostiZanke } from "./zanka-zaslona.server.ts";
 
 const TU = path.dirname(fileURLToPath(import.meta.url));
 const dobra = (o: Partial<DejstvaZaslona> & { env?: Record<string, string | undefined> } = {}): DejstvaZaslona => ({
@@ -134,5 +135,33 @@ describe("klop: tek in porocilo", () => {
     assert.equal(percentil([5, 1, 3], 50), 3);
     assert.equal(percentil([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 95), 10);
     assert.equal(percentil([1, 2, 3, 4], 50), 2);
+  });
+});
+
+describe("klop: naloga »zanka« (0.2.64)", () => {
+  it("prava zanka z laznim modelom: vsak korak ima cas, faze in stevilo programov; lastnik potrdi sam; konec sele po vseh korakih", async () => {
+    let t = 0;
+    let programov = 0;
+    const kliki: string[] = [];
+    const odv: OdvisnostiZanke = {
+      beriDrevo: async () => ((t += 100), (programov += 5), { okno: "K", kljuc: "1", elementi: Array.from({ length: 9 }, (_, i) => ({ id: `g${i}`, vloga: "push button", ime: `Gumb ${i + 1}`, obseg: [i, 0, 5, 5] as [number, number, number, number], polje: false })) }),
+      model: async () => null,
+      izvedi: async (k) => ((t += 40), programov++, kliki.push(k.vrsta === "klik" ? k.element.ime : k.vrsta), { ok: true, opis: "" }),
+      nastavitve: async () => ({ dovoljeno: null, nacin: "ozadje", hitrost: "hitro", programi: {} }),
+    };
+    const p = await zazeniKlopZanke({ odv, ustvari: (o) => new ZankaZaslona(o), korakov: 3, procesi: () => programov, ura: () => t });
+    assert.deepEqual(kliki, ["Gumb 1", "Gumb 2", "Gumb 3"]);
+    assert.deepEqual([p.faza, p.izvedenih, p.koraki.length], ["koncano", 3, 3]);
+    // korak = ponovno branje po potrditvi + dejanje + branje za naslednji korak
+    assert.deepEqual(p.koraki[0], { ms: 240, procesov: 11, faze: { ...p.koraki[0]!.faze, branje: { n: 2, ms: 200 }, izvedba: { n: 1, ms: 40 } } });
+    assert.deepEqual([p.povzetek.p50Ms, p.povzetek.procesovNaKorak, p.povzetek.faze.branje], [240, 11, { klicevNaKorak: 2, p50MsNaKorak: 200 }]);
+  });
+  it("neuspelo dejanje se ne steje kot izvedeno", async () => {
+    const odv: OdvisnostiZanke = {
+      beriDrevo: async () => ({ okno: "K", kljuc: "1", elementi: [{ id: "a", vloga: "push button", ime: "Gumb 1", obseg: null, polje: false }] }),
+      model: async () => null, izvedi: async () => ({ ok: false, opis: "x" }),
+      nastavitve: async () => ({ dovoljeno: null, nacin: "ozadje", hitrost: "hitro", programi: {} }),
+    };
+    assert.equal((await zazeniKlopZanke({ odv, ustvari: (o) => new ZankaZaslona(o), korakov: 1 })).izvedenih, 0);
   });
 });

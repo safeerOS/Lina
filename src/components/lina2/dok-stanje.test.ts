@@ -75,12 +75,12 @@ test("potek: zadnjih 5 korakov, polje s streznika je lahko odsotno ali pokvarjen
   assert.deepEqual(stanjeDoka({ ...mir, zanka: { faza: "dela", potek: "ni seznam" as never } }).potek, []);
   assert.deepEqual(stanjeDoka({ ...mir, zanka: { faza: "dela", potek: ["a", 3 as never, ""] } }).potek, ["a"]);
   // streznik: trajanje = { korak, model, lastnik, izvedba } v ms (zanka-zaslona.server.ts)
-  assert.deepEqual(stanjeDoka({ ...mir, zanka: { faza: "dela", trajanje: { korak: 3, model: 4200, lastnik: 0, izvedba: 850 } } }).trajanje, { korak: 3, model: 4200, izvedba: 850 });
+  assert.deepEqual(stanjeDoka({ ...mir, zanka: { faza: "dela", trajanje: { korak: 3, model: 4200, lastnik: 0, izvedba: 850 } } }).trajanje, { korak: 3, branje: 0, model: 4200, priprava: 0, izvedba: 850 });
   for (const slabo of [undefined, null, 4200, [1, 2], "x", { korak: 0, model: 0, lastnik: 0, izvedba: 0 }, { korak: 2, model: "1", izvedba: 3 }, { korak: 2, model: -1, izvedba: 3 }]) {
     assert.equal(trajanjeKoraka(slabo), null, JSON.stringify(slabo));
   }
-  assert.equal(trajanjeBesedilo(sl2.zankaTrajanje, { korak: 3, model: 4200, izvedba: 900 }), "korak 3 · model 4.2 s · dejanje 0.9 s");
-  assert.equal(trajanjeBesedilo(en2.zankaTrajanje, { korak: 3, model: 4200, izvedba: 900 }), "step 3 · model 4.2 s · action 0.9 s");
+  assert.equal(trajanjeBesedilo(sl2.zankaTrajanje, { korak: 3, branje: 300, model: 4200, priprava: 0, izvedba: 900 }), "korak 3 · branje 0.3 s · model 4.2 s · priprava 0.0 s · dejanje 0.9 s");
+  assert.equal(trajanjeBesedilo(en2.zankaTrajanje, { korak: 3, branje: 300, model: 4200, priprava: 0, izvedba: 900 }), "step 3 · reading 0.3 s · model 4.2 s · preparation 0.0 s · action 0.9 s");
 });
 
 test("tipkovnica: puscici krozita med gumbi, Home / End, drugo ne premakne; bliznjica Ctrl+. (ne v kombinaciji z Alt)", () => {

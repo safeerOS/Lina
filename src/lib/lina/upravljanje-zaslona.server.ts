@@ -270,7 +270,7 @@ export const NAVODILA = {
   python: "Manjka python3 z dostopnostjo. Namestite sami: sudo apt install python3-gi gir1.2-atspi-2.0 (Lina ne namešča paketov).",
   ni_knjiznice: "Manjka knjižnica dostopnosti. Namestite sami: sudo apt install gir1.2-atspi-2.0 python3-gi (Lina ne namešča paketov).",
   ni_vodila: "Vodilo dostopnosti (AT-SPI) ni na voljo. Vklopite dostopnost (Nastavitve sistema > Dostopnost) ali se odjavite in znova prijavite.",
-  wayland: "Na Waylandu Lina oken še ne upravlja (ni izmerjeno). Uporabite sejo X11 (Cinnamon) ali naredite dejanje sami.",
+  wayland: "Na Waylandu Lina oken na vašem zaslonu ne upravlja. Lahko pa dela na svojem zaslonu, v ozadju: vklopi_linin_zaslon.",
   windows: "Na Windows Lina oken še ne upravlja (UI Automation še ni izmerjen). Dejanje naredite sami.",
   zaslon: "Ni zaslona (DISPLAY): Lina ne teče v grafični seji.",
   xwininfo: "Manjka program xwininfo. Namestite ga sami: sudo apt install x11-utils (Lina ne namešča paketov).",
@@ -353,10 +353,13 @@ export function kontekstUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {
   /** Razred (WM_CLASS prek xprop: xdotool 3.20160805 na Mint 22 ukaza getwindowclassname nima), naslov in PID okna X11. */
   const podatkiOkna = async (xid: string): Promise<{ razred: string; naslov: string; pid: number }> => {
     const xp = program("xprop");
-    const wm = xp ? await izvedi(xp, ["-id", xid, "WM_CLASS"], { timeout: 5000, env: ozkoOkolje() }).then((r) => besedilo(r.stdout)).catch(() => "") : "";
+    // H1: trije neodvisni bralni klici hkrati
+    const [wm, naslov, pidS] = await Promise.all([
+      xp ? izvedi(xp, ["-id", xid, "WM_CLASS"], { timeout: 5000, env: ozkoOkolje() }).then((r) => besedilo(r.stdout)).catch(() => "") : "",
+      xdotool(["getwindowname", xid]).then((v) => v ?? ""),
+      xdotool(["getwindowpid", xid]).then((v) => v ?? ""),
+    ]);
     const razred = /"([^"]*)"\s*$/.exec(wm.trim())?.[1] ?? "";
-    const naslov = (await xdotool(["getwindowname", xid])) ?? "";
-    const pidS = (await xdotool(["getwindowpid", xid])) ?? "";
     return { razred, naslov, pid: /^\d{1,9}$/.test(pidS) ? Number(pidS) : 0 };
   };
 
@@ -738,8 +741,10 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
           // okno v ospredju je lahko okno Line (potrditev); pomembno je, da se med pripravo ne zamenja
           const prej = await aktivno();
           if (!prej) return napaka("Okna v ospredju ni mogoče ugotoviti; klika ni bilo.");
-          const nazaj = async () => void (await xdotool(["mousemove", "--sync", m.X!, m.Y!]));
-          if ((await xdotool(["mousemove", "--sync", String(t.ax), String(t.ay)])) === null) return napaka("Kazalca ni bilo mogoče premakniti (xdotool).");
+          // »mousemove --sync« na mesto, kjer kazalec ze je, caka premik in visi do roka (izmerjeno 21. 12. 2026, xdotool 3.20160805)
+          const zeTam = m.X === String(t.ax) && m.Y === String(t.ay);
+          const nazaj = async () => void (zeTam || (await xdotool(["mousemove", "--sync", m.X!, m.Y!])));
+          if (!zeTam && (await xdotool(["mousemove", "--sync", String(t.ax), String(t.ay)])) === null) return napaka("Kazalca ni bilo mogoče premakniti (xdotool).");
           const pod = await lokacija();
           // okno pod tocko mora biti dovoljeno okno (prekrivanje, obvestilo), ospredje nespremenjeno, kazalec pa tam, kamor ga je dala
           // Lina (drugace ga premika uporabnik)

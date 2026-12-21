@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { zankaZaslonaStanjeFn, zankaZaslonaUkazFn } from "@/lib/lina/functions.ts";
 import { intervalVidno } from "../vidno-interval.ts";
 import { nalogaZanke, t2 } from "./besedila.ts";
@@ -61,6 +61,18 @@ export function vrsticaNadzora(st: { faza: string; korak: number; najvec: number
     : st.faza === "ustavljeno"
       ? `${st.izid} ${t2("zankaUstavljena")}`
       : st.izid;
+}
+
+/** Toliko casa po prikazu novega vprasanja »Dovoli« ne sprejme klika ali tipke. */
+const ZAMIK_DOVOLI_MS = 500;
+
+/** »Dovoli enkrat«: drugi klik dvojnega klika (npr. na sliko ogleda) in klik tik po prikazu vprasanja nista odgovor nanj. Tipkovnica ima detail 0. */
+export function GumbDovoli({ zaposlen, prikazan, onDovoli }: { zaposlen: boolean; prikazan: { readonly current: number }; onDovoli: () => void }) {
+  return (
+    <button type="button" className={GUMB} disabled={zaposlen} onClick={(e) => { if (e.detail <= 1 && performance.now() - prikazan.current >= ZAMIK_DOVOLI_MS) onDovoli(); }}>
+      {t2("zankaDovoli")}
+    </button>
+  );
 }
 
 /** Vnos cilja ali nove smeri. Med potrditvijo je oddaja onemogocena, vnos pa opisan z namigom, zakaj (dok in kartica ga dobita z obrazcem). */
@@ -140,9 +152,11 @@ export function PloscaNadzora({ st, nId, namigId, zVnosom, gumbi, odprla, obraze
   );
 }
 
-export function NadzorZanke({ zVnosom = true, napoved = false, onStanje, dok }: {
+export function NadzorZanke({ zVnosom = true, napoved = false, onStanje, onTocka, dok }: {
   /** Linin dok v glavi: izrise, kar vrne ta funkcija (tudi v mirovanju; null = stanje se ni znano) */
   dok?: (d: DelZanke | null) => ReactNode;
+  /** ogled: ko zanka caka tocko v oknu brez drevesa, dobi ukaz zanjo (z zetonom tega vprasanja), sicer null */
+  onTocka?: (izberi: ((x: number, y: number) => void) | null) => void;
   zVnosom?: boolean;
   /** dok: stalno zivo obmocje za bralnik zaslona (korak, konec); plosca na strani ima svoje */
   napoved?: boolean;
@@ -161,6 +175,11 @@ export function NadzorZanke({ zVnosom = true, napoved = false, onStanje, dok }: 
   const tece = !!st && TECE.has(st.faza);
   // med potrditvijo nova smer ne sme mimo Dovoli / Zavrni (nov cilj bi zbudil cakanje)
   const caka = st?.faza === "caka_potrditev";
+  // cas prikaza vprasanja za GumbDovoli; layout: zapisan pred izrisom, da prehiter klik ne vidi casa prejsnjega vprasanja
+  const prikazan = useRef(0);
+  useLayoutEffect(() => {
+    prikazan.current = performance.now();
+  }, [caka, st?.zeton]);
   // po koncu dela dok ostane z izidom in Zapri Linin zaslon, dokler ga uporabnik ne skrije (samo za delo, ki ga je videl)
   const [koncanPrikaz, setKoncanPrikaz] = useState(false);
   useEffect(() => {
@@ -195,7 +214,7 @@ export function NadzorZanke({ zVnosom = true, napoved = false, onStanje, dok }: 
     return intervalVidno(osvezi, OSVEZI_MIRUJE_MS);
   }, [tece, osvezi]);
 
-  const poslji = useCallback(async (data: { ukaz: Ukaz | "cilj"; besedilo?: string; koncan?: boolean; zeton?: string }) => {
+  const poslji = useCallback(async (data: { ukaz: Ukaz | "cilj" | "tocka"; besedilo?: string; koncan?: boolean; zeton?: string; x?: number; y?: number }) => {
     setNapaka("");
     setZaposlen(true);
     try {
@@ -209,6 +228,12 @@ export function NadzorZanke({ zVnosom = true, napoved = false, onStanje, dok }: 
       if (zivo.current) setZaposlen(false);
     }
   }, []);
+
+  const zetonTocke = st?.tocka ? st.zeton : "";
+  useEffect(() => {
+    onTocka?.(zetonTocke ? (x, y) => void poslji({ ukaz: "tocka", x, y, zeton: zetonTocke }) : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- samo ob drugem vprasanju; onTocka je nova funkcija ob vsakem izrisu starsa
+  }, [zetonTocke, poslji]);
 
   // Esc ustavi zanko (ustavitev je vedno varna); samo, ko tece. Poslusalec tipke in vrstni red sta v esc-ustavi.ts: isti Esc ustavi
   // tudi pogovor (odgovor, govor, samodejni posnetek), ukaz pa gre strezniku enkrat, tudi ko nadzor kazeta dok in plosca hkrati.
@@ -272,7 +297,7 @@ export function NadzorZanke({ zVnosom = true, napoved = false, onStanje, dok }: 
     </button>
   );
   const gSkrij = <button type="button" className={GUMB} onClick={() => setKoncanPrikaz(false)}>{t2("zankaSkrij")}</button>;
-  const gDovoli = <button type="button" className={GUMB} disabled={zaposlen} onClick={() => void poslji({ ukaz: "dovoli", zeton: st.zeton })}>{t2("zankaDovoli")}</button>;
+  const gDovoli = <GumbDovoli zaposlen={zaposlen} prikazan={prikazan} onDovoli={() => void poslji({ ukaz: "dovoli", zeton: st.zeton })} />;
   const gZavrni = <button type="button" className={GUMB} disabled={zaposlen} onClick={() => void poslji({ ukaz: "zavrni", zeton: st.zeton })}>{t2("zankaZavrni")}</button>;
   const gNadaljuj = <button type="button" className={`${GUMB} self-start`} disabled={zaposlen} onClick={() => void poslji({ ukaz: "nadaljuj", zeton: st.zeton })}>{t2("zankaNadaljuj")}</button>;
   const odprla = konec && st.odprto.length ? t2("zankaOdprla").replace("{seznam}", st.odprto.join(", ")) : "";
