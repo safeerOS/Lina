@@ -812,7 +812,7 @@ const orodjeIskanja: OrodjeOrkestratorja = {
 // --- orkestrator ----------------------------------------------------------------------------------------------------
 
 export type Orkestrator = {
-  nova(v: { cilj: unknown; tip?: unknown; proracun?: unknown; enojnaPotrditev?: boolean; odobrenNacrt?: boolean; projekt?: string; brezStropa?: boolean; izvor?: { naprava: string; zahteva: string } }): Promise<StanjeNaloge>;
+  nova(v: { cilj: unknown; tip?: unknown; proracun?: unknown; enojnaPotrditev?: boolean; odobrenNacrt?: boolean; projekt?: string; brezStropa?: boolean; izvor?: { naprava: string; zahteva: string }; prejsnjiIzid?: { besedilo: string; zasebno: boolean } }): Promise<StanjeNaloge>;
   /** Pozene zanko naloge do konca ali do cakanja; vrne stanje. */
   teci(id: string): Promise<StanjeNaloge>;
   ustavi(id: string, razlog?: "preklic" | "izklopljeno"): Promise<StanjeNaloge>;
@@ -2502,10 +2502,14 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         if (zeZiva) throw new OrkestratorNapaka("faza");
       }
       const brezOmejitev = await jeBrezOmejitev(dir);
+      // prejsnji izid rutine je v zgodovini izid orodja (polje izid), ne lastnikove besede. Zaseben nosi ime bralnega orodja z zasebniIzid, da
+      // ga obstojeca varovala stejejo kot zasebnega; brez takega orodja v registru ga naloga ne dobi.
+      const imePrejsnjega = v.prejsnjiIzid?.zasebno === false ? "prejsnji_izid_rutine" : [...register.values()].find((x) => x.razred === "branje" && x.zasebniIzid === true)?.definicija.ime;
+      const prejsnji = v.prejsnjiIzid && imePrejsnjega ? ovijPodatek("prejsnji_izid_rutine", v.prejsnjiIzid.besedilo, zakrijZnaneSkrivnosti) : null;
       const s: StanjeNaloge = {
         id: `o-${randomBytes(8).toString("hex")}`, ...(projektId ? { projekt: projektId } : {}), ...((projektId && v.brezStropa === true) || brezOmejitev ? { brezStropa: true } : {}), cilj, tip, faza: "tece", razlog: null, odgovor: null, ocena: null,
-        sporocila: [{ vloga: "uporabnik", besedilo: `NALOGA LASTNIKA:\n${cilj}${pravila.dodatek}` }], odprti: [], cakanje: null, dogodki: [], stDogodka: 0, koraki: 0,
-        poraba: { vhod: 0, izhod: 0, klici: 0, ocenjeno: false }, casMs: 0, proracun, ponovitve: {}, okuzeno: false,
+        sporocila: [{ vloga: "uporabnik", besedilo: `NALOGA LASTNIKA:\n${cilj}${pravila.dodatek}` }, ...(prejsnji && imePrejsnjega ? [{ vloga: "uporabnik" as const, besedilo: prejsnji.besedilo, izid: { ime: imePrejsnjega, id: "prejsnji" } }] : [])], odprti: [], cakanje: null, dogodki: [], stDogodka: 0, koraki: 0,
+        poraba: { vhod: 0, izhod: 0, klici: 0, ocenjeno: false }, casMs: 0, proracun, ponovitve: {}, okuzeno: !!prejsnji?.vbrizg.length,
         ...(v.enojnaPotrditev || v.odobrenNacrt ? { enojnaPotrditev: true } : {}),
         // potrjen načrt je že lastnikova potrditev: varni koraki tečejo brez ponovnega vprašanja (zavora in omrežje ostaneta)
         ...(v.odobrenNacrt ? { odobrenaNaloga: true, odobrenNacrt: true } : {}),
@@ -2517,6 +2521,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       };
       odpriTekVLini(root, s.id, "", s.gesloObZacetku);
       dogodek(s, "korak-zacet", "Naloga sprejeta.");
+      if (prejsnji?.vbrizg.length) dogodek(s, "napaka", `V prejsnjem izidu rutine je zaznano vrinjeno navodilo (${prejsnji.vbrizg.join(", ")}); vsa tvegana orodja cakajo potrditev.`);
       if (brezOmejitev) dogodek(s, "vmesno", "Brez omejitve: čas in poraba naročnine se pri tej nalogi ne omejujeta. »Ustavi« deluje vedno; nevarna dejanja še vedno čakajo tvojo potrditev.");
       // naloga 53: vprasanje za primer ne ustavi naloge (odgovor pride kadar koli med tekom, odgovorLastnika)
       if (pravila.vprasajPrimer) {
