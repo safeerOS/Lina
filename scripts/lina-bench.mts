@@ -40,6 +40,15 @@ const zazeni = (ukaz: string, argumenti: string[], env: NodeJS.ProcessEnv = proc
   p.on("error", (e) => process.stderr.write(`${ukaz}: ${e.message}\n`)); // manjkajoc program: brez tega bi node padel mimo finally
   otroci.push(p);
 };
+/** Pocasen upravljalnik oken aktiviranje brez napake prezre: ponavljaj, dokler okno res ni v ospredju (sicer merilo pade brez krivde Line). */
+const aktiviraj = async (id: string, env: NodeJS.ProcessEnv = process.env) => {
+  for (let i = 0; i < 40; i++) {
+    spawnSync("xdotool", ["windowactivate", id], { env, timeout: 5000 });
+    await pocakaj(500);
+    if (spawnSync("xdotool", ["getactivewindow"], { env, encoding: "utf8", timeout: 5000 }).stdout?.trim() === id) return pocakaj(800);
+  }
+  throw new Error("okno klopi ni v ospredju (upravljalnik oken)");
+};
 // prekinitev preskoci finally: otroke ustavi tudi tu
 for (const [signal, izhodnaKoda] of [["SIGINT", 130], ["SIGTERM", 143]] as const)
   process.once(signal, () => {
@@ -56,8 +65,7 @@ try {
   zazeni("/usr/bin/python3", [path.join(KOREN, "scripts", "preizkus", "okno-atspi.py"), "--dnevnik", path.join(mapa, "okno.jsonl"), "--trajanje", "600", "--naslov", NASLOV_OKNA_KLOPI]);
   const id = spawnSync("xdotool", ["search", "--sync", "--name", `^${NASLOV_OKNA_KLOPI}$`], { encoding: "utf8", timeout: 30_000 }).stdout.trim().split("\n")[0] ?? "";
   if (!/^\d+$/.test(id)) throw new Error("okno klopi se ni odprlo");
-  spawnSync("xdotool", ["windowactivate", "--sync", id], { timeout: 10_000 });
-  await pocakaj(800);
+  await aktiviraj(id);
   const orodja = new Map(orodjaUpravljanja(root).map((o) => [o.definicija.ime, o]));
   const porocilo = await zazeniKlop(NALOGE_KLOPI, async (ime, argumenti, potrjeno) => {
     const o = orodja.get(ime);
@@ -76,8 +84,7 @@ try {
   const xz = { env: { ...process.env, ...okoljeLininegaZaslona() }, encoding: "utf8", timeout: 30_000 } as const;
   const idz = spawnSync("xdotool", ["search", "--sync", "--name", `^${NASLOV_OKNA_KLOPI}$`], xz).stdout.trim().split("\n")[0] ?? "";
   if (!/^\d+$/.test(idz)) throw new Error("okno klopi se na Lininem zaslonu ni odprlo");
-  spawnSync("xdotool", ["windowactivate", "--sync", idz], xz);
-  await pocakaj(800);
+  await aktiviraj(idz, xz.env);
   let procesov = 0;
   const odvZ = odvisnostiZanke(root, { izvedi: (...a) => (procesov++, privzetiIzvajalec(...a)) });
   let zadnja: InstanceType<typeof ZankaZaslona> | undefined;
