@@ -130,6 +130,18 @@ class Podpisnik(
         return podpisi(niz.toByteArray(Charsets.UTF_8))
     }
 
+    fun podpisiStanjeVprasanj(cas: Long, enkratni: String): String? {
+        val niz = NiziLine.nizStanjaVprasanj(idNaprave(), cas, enkratni) ?: return null
+        return podpisi(niz.toByteArray(Charsets.UTF_8))
+    }
+
+    /** Vprasanje naloge na racunalniku: »dovoli« nekaj izvede, zato samo po »Razumem«; zavrnitev vedno. */
+    fun podpisiOdgovorVprasanja(id: String, dovoli: Boolean, zgostitev: String, cas: Long, enkratni: String): String? {
+        if (dovoli && !sme()) return null
+        val niz = NiziLine.nizOdgovoraVprasanja(idNaprave(), id, dovoli, zgostitev, cas, enkratni) ?: return null
+        return podpisi(niz.toByteArray(Charsets.UTF_8))
+    }
+
     fun podpisiApkGradnje(cas: Long, enkratni: String): String? {
         if (!sme()) return null
         val niz = NiziLine.nizApkGradnje(idNaprave(), cas, enkratni) ?: return null

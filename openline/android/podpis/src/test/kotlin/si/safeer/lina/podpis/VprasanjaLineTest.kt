@@ -1,0 +1,158 @@
+package si.safeer.lina.podpis
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import java.time.Instant
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** Vprasanja nalog z racunalnika: nizi (vektorja vprasanja-agentov.test.ts), stroga razclemba, kaj se sme dovoliti, zaprta in svoja vprasanja. */
+class VprasanjaLineTest {
+    private val naprava = "n-0123456789abcdef"
+    private val e = "e".repeat(16)
+    private val a = "0123456789abcdef"
+    private val b = "aaaaaaaaaaaaaaaa"
+    private val zg = "b".repeat(64)
+
+    private fun vpr(
+        id: String = a, orodje: String = "Bash", predogled: String = "{\"command\":\"ls\"}", odrezano: String = "false", stanje: String = "caka", zgostitev: String = zg,
+    ) = """{"id":"$id","naloga":"x","orodje":"$orodje","predogled":${kotlinx.serialization.json.JsonPrimitive(predogled)},"odrezano":$odrezano,""" +
+        """"razlogi":["omrezje"],"nevarno":true,"cas":"2026-12-21T10:00:00.000Z","rok":"2026-12-21T10:10:00.000Z","zgostitev":"$zgostitev","stanje":"$stanje","kdo":null}"""
+    private fun telo(vararg v: String, tek: String = "tece") = """{"teki":[{"naloga":"x","stanje":"$tek","vrstice":[]}],"vprasanja":[${v.joinToString(",")}]}"""
+    private fun eno(json: String) = VprasanjaLine.razcleni(telo(json))!!.caka.single()
+
+    private class Pov(val odgovor: OdgovorLine = OdgovorLine.Ok("{}")) : PovezavaZLino {
+        val poslano = mutableListOf<String>()
+        private fun ne(): Nothing = error("ni za ta preizkus")
+        override fun naloga(telo: String) = ne()
+        override fun dogodki(id: String, posiljatelj: String, cas: Long, enkratni: String, podpis: String, od: Long, cakaS: Int) = ne()
+        override fun klici(telo: String) = ne()
+        override fun sinhron(telo: String) = ne()
+        override fun odobritev(telo: String) = ne()
+        override fun ustavi(telo: String) = ne()
+        override fun seznani(telo: String) = ne()
+        override fun stanjeSeznanitve(koda: String) = ne()
+        override fun stanjeSeje(posiljatelj: String, cas: Long, enkratni: String, podpis: String) = ne()
+        override fun stanjeVprasanj(posiljatelj: String, cas: Long, enkratni: String, podpis: String) = odgovor
+        override fun odgovorVprasanja(telo: String): OdgovorLine { poslano += telo; return odgovor }
+    }
+    private fun odgovori(p: Pov, v: VprasanjeAgenta, dovoli: Boolean, podpis: String? = "podpis") =
+        VprasanjaLine.odgovori(p, naprava, v, dovoli, 1, e) { _, _, _, _, _ -> podpis }
+
+    @Test
+    fun `niza sta ista kot v kanal-claude ts`() {
+        assertEquals("safeer-lina-agent-vprasanja-stanje-v1\n$naprava\n1\n$e", NiziLine.nizStanjaVprasanj(naprava, 1, e))
+        assertEquals("safeer-lina-agent-vprasanje-v1\n$naprava\n$a\ndovoli\n$zg\n1\n$e", NiziLine.nizOdgovoraVprasanja(naprava, a, true, zg, 1, e))
+        assertEquals("safeer-lina-agent-vprasanje-v1\n$naprava\n$a\nzavrni\n$zg\n1\n$e", NiziLine.nizOdgovoraVprasanja(naprava, a, false, zg, 1, e))
+        assertNull(NiziLine.nizStanjaVprasanj("tuj", 1, e))
+        assertNull(NiziLine.nizOdgovoraVprasanja(naprava, "$a\nx", true, zg, 1, e))
+        assertNull(NiziLine.nizOdgovoraVprasanja(naprava, a, true, "B".repeat(64), 1, e))
+    }
+
+    @Test
+    fun `dovoli se podpise samo po Razumem, zavrni in branje vedno`() {
+        for (sme in listOf<() -> Boolean>({ false }, { error("ni") })) {
+            val p = Podpisnik({ "podpis" }, { naprava }, smeDelati = sme)
+            assertNull(p.podpisiOdgovorVprasanja(a, true, zg, 1, e))
+            assertNotNull(p.podpisiOdgovorVprasanja(a, false, zg, 1, e))
+            assertNotNull(p.podpisiStanjeVprasanj(1, e))
+        }
+        assertNotNull(Podpisnik({ "podpis" }, { naprava }) { true }.podpisiOdgovorVprasanja(a, true, zg, 1, e))
+    }
+
+    @Test
+    fun `razclemba vrne samo odprta vprasanja in zavrne pokvarjen zapis`() {
+        val s = VprasanjaLine.razcleni(telo(vpr(), vpr(id = b, stanje = "dovoljeno")))!!
+        assertTrue(s.tece)
+        assertEquals(listOf(a), s.caka.map { it.id })
+        assertTrue(s.caka[0].nevarno)
+        assertEquals("{\"command\":\"ls\"}", s.caka[0].predogled)
+        assertEquals(Instant.parse("2026-12-21T10:10:00Z"), s.caka[0].rok)
+        assertFalse(VprasanjaLine.razcleni(telo(tek = "koncano"))!!.tece)
+        for (slabo in listOf(
+            "ni json", "{}", telo(vpr(id = "../x")), telo(vpr(stanje = "novo")), telo(vpr(odrezano = "\"false\"")), telo(vpr(odrezano = "null")),
+            telo(vpr(zgostitev = "x")), telo(vpr(orodje = "")), telo(vpr(), vpr()), telo(vpr(), tek = "neznano"),
+        )) assertNull(VprasanjaLine.razcleni(slabo), slabo)
+    }
+
+    @Test
+    fun `odrezan ali skrit predogled ne ponudi Dovoli in ga ne poslje`() {
+        val cel = eno(vpr())
+        assertTrue(cel.smeDovoliti && cel.smeZavrniti)
+        for (v in listOf(eno(vpr(odrezano = "true")), eno(vpr(predogled = "x".repeat(4001))), eno(vpr(predogled = "ls \u202e gnp")), eno(vpr(orodje = "Ba\u200bsh")))) {
+            assertFalse(v.smeDovoliti)
+            assertTrue(v.smeZavrniti)
+            val p = Pov()
+            assertEquals(IzidOdgovoraVprasanja.NAPAKA, odgovori(p, v, true))
+            assertTrue(p.poslano.isEmpty())
+            assertEquals(IzidOdgovoraVprasanja.SPREJETO, odgovori(p, v, false))
+        }
+    }
+
+    @Test
+    fun `vprasaj_lastnika pricakuje besedilo - na telefonu ni ne Dovoli ne Zavrni`() {
+        val v = eno(vpr(orodje = "vprasaj_lastnika", predogled = "Na disku je prostih samo še 10 MB."))
+        assertTrue(v.zaRacunalnik)
+        assertFalse(v.smeDovoliti || v.smeZavrniti)
+        val p = Pov()
+        odgovori(p, v, true); odgovori(p, v, false)
+        assertTrue(p.poslano.isEmpty())
+    }
+
+    @Test
+    fun `odgovor veze prikazano vprasanje in razlozi izid`() {
+        val v = eno(vpr())
+        val p = Pov()
+        assertEquals(IzidOdgovoraVprasanja.SPREJETO, odgovori(p, v, true))
+        val o = Json.parseToJsonElement(p.poslano.single()).jsonObject.mapValues { it.value.jsonPrimitive.content }
+        assertEquals(mapOf("posiljatelj" to naprava, "id" to a, "odlocitev" to "dovoli", "zgostitev" to zg, "cas" to "1", "enkratni" to e, "podpis" to "podpis"), o)
+        assertEquals(IzidOdgovoraVprasanja.ZAPRTO, odgovori(Pov(OdgovorLine.Napaka(409, "ni-vprasanja")), v, true))
+        assertEquals(IzidOdgovoraVprasanja.NAPAKA, odgovori(Pov(OdgovorLine.Napaka(409, "zgostitev")), v, true))
+        assertEquals(IzidOdgovoraVprasanja.NEDOSEGLJIV, odgovori(Pov(OdgovorLine.Nedosegljiva), v, true))
+        assertEquals(IzidOdgovoraVprasanja.NEDOSEGLJIV, odgovori(Pov(OdgovorLine.Napaka(0, IzidOddaje.NEZNAN)), v, true))
+        val brez = Pov()
+        assertEquals(IzidOdgovoraVprasanja.NI_POTRDITVE, odgovori(brez, v, true, podpis = null))
+        assertTrue(brez.poslano.isEmpty())
+    }
+
+    @Test
+    fun `odgovorjeno drugje zapre vprasanje, nedosegljiv racunalnik ne zapre nicesar`() {
+        val prvo = VprasanjaLine.izberi(VprasanjaLine.razcleni(telo(vpr(), vpr(id = b)))!!.caka, emptySet(), emptySet())
+        assertEquals(listOf(a, b), prvo.nova.map { it.id })
+        assertTrue(prvo.zaprta.isEmpty())
+        // a je medtem odobren na racunalniku: obvestilo in okno se umakneta, b ne obvesti znova
+        val potem = VprasanjaLine.izberi(VprasanjaLine.razcleni(telo(vpr(stanje = "dovoljeno"), vpr(id = b)))!!.caka, setOf(a, b), emptySet())
+        assertEquals(setOf(a), potem.zaprta)
+        assertTrue(potem.nova.isEmpty())
+        assertEquals(listOf(b), potem.vidna.map { it.id })
+        for (o in listOf(OdgovorLine.Nedosegljiva, OdgovorLine.Napaka(404, "ni"), OdgovorLine.Ok("{}")))
+            assertNull(VprasanjaLine.stanje(Pov(o), naprava, 1, e) { _, _ -> "podpis" })
+        assertEquals(1, VprasanjaLine.stanje(Pov(OdgovorLine.Ok(telo(vpr()))), naprava, 1, e) { _, _ -> "podpis" }!!.caka.size)
+    }
+
+    /** Oznaki izracunani s hashlib po izvajalec-orkestrator.server.ts oznakaOdobritve. */
+    @Test
+    fun `svoja odobritev telefona ni prikazana se enkrat`() {
+        assertEquals("jjgsx", VprasanjaLine.oznakaOdobritve(a))
+        assertEquals("nmjgy", VprasanjaLine.oznakaOdobritve(b))
+        val caka = VprasanjaLine.razcleni(telo(vpr(), vpr(id = b)))!!.caka
+        assertEquals(listOf(b), VprasanjaLine.izberi(caka, emptySet(), setOf("jjgsx")).nova.map { it.id })
+        // obvestilo je prehitelo dogodek odobritve: umakne se
+        assertEquals(setOf(a), VprasanjaLine.izberi(caka, setOf(a, b), setOf("jjgsx")).zaprta)
+    }
+
+    @Test
+    fun `razmik je v mirovanju redkejsi, a pod rokom vprasanja`() {
+        assertEquals(60_000L, VprasanjaLine.razmikMs(tece = true, caka = false))
+        assertEquals(60_000L, VprasanjaLine.razmikMs(tece = false, caka = true))
+        assertEquals(300_000L, VprasanjaLine.razmikMs(tece = false, caka = false))
+        val v = eno(vpr())
+        assertFalse(VprasanjaLine.jePoteklo(v, v.rok.plusSeconds(60)), "ura racunalnika je lahko drugacna")
+        assertTrue(VprasanjaLine.jePoteklo(v, v.rok.plusSeconds(121)))
+    }
+}

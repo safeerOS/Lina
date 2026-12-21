@@ -15,6 +15,7 @@ import si.safeer.lina.podpis.NamestitevApk
 import si.safeer.lina.podpis.ZavrnitevApk
 import si.safeer.lina.podpis.OdgovorLine
 import si.safeer.lina.podpis.PovezavaZLino
+import si.safeer.lina.podpis.VprasanjaLine
 import si.safeer.lina.protocol.PinnedHttp
 import java.util.concurrent.TimeUnit
 
@@ -124,6 +125,9 @@ class HttpPovezavaZLino(
         get("agent-naloge", AgentiLine.NAJVEC_ODGOVORA, podpisanaPoizvedba(posiljatelj, cas, enkratni, podpis))
     override fun dodeliAgentNalogo(telo: String) = post("agent-naloga/dodeli", telo, spreminja = true)
     override fun prekliciAgentNalogo(telo: String) = post("agent-naloga/preklici", telo, spreminja = true)
+    override fun stanjeVprasanj(posiljatelj: String, cas: Long, enkratni: String, podpis: String) =
+        get("agent-vprasanja", VprasanjaLine.NAJVEC_ODGOVORA, podpisanaPoizvedba(posiljatelj, cas, enkratni, podpis))
+    override fun odgovorVprasanja(telo: String) = post("agent-vprasanje/odgovor", telo, spreminja = true)
     override fun ustaviVse(telo: String) = post("ustavi-vse", telo, spreminja = true)
 
     /**

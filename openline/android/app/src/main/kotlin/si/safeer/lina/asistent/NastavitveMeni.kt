@@ -62,7 +62,7 @@ class NastavitveMeni(
         for ((p, v) in listOf(Podmeni.KLICI to klici, Podmeni.ZAPISKI to zapiski)) {
             koren.removeView(v)
             val plosca = novaPlosca(p, okvir = false)
-            if (p == Podmeni.KLICI) dodajStikaloSprejema(plosca)
+            if (p == Podmeni.KLICI) { dodajStikaloSprejema(plosca); dodajNocniNacin(plosca) }
             plosca.addView(v)
             if (p == Podmeni.KLICI) dodajStikaloHrupa(plosca)
         }
@@ -114,6 +114,44 @@ class NastavitveMeni(
             }
         }, lp(12))
         plosca.addView(TextView(a).apply { setTextAppearance(R.style.Gw_Muted); setText(R.string.set_call_pickup_note) }, lp(4))
+    }
+
+    /** Nocni nacin (privzeto izklopljen): med izbranima urama telefon zvoni najkrajsi cas, nato se oglasi Lina; shrani se takoj. */
+    private fun dodajNocniNacin(plosca: LinearLayout) {
+        val lp = { zgoraj: Int -> LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(zgoraj) } }
+        val nastavitve = si.safeer.lina.config.LinaSettingsStore(a)
+        val ure = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        fun shrani(noc: Pair<Int, Int>?) {
+            if (!nastavitve.saveNoc(noc)) android.widget.Toast.makeText(a, R.string.didnt_work, android.widget.Toast.LENGTH_LONG).show()
+        }
+        fun pokaziUre() {
+            ure.removeAllViews()
+            val s = nastavitve.load()
+            val od = s.nocOd ?: return
+            val konec = s.nocDo ?: return
+            fun gumb(besedilo: Int, minuta: Int, nova: (Int) -> Pair<Int, Int>) = android.widget.Button(a, null, 0, R.style.Gw_Button).apply {
+                text = a.getString(besedilo, "%02d:%02d".format(minuta / 60, minuta % 60))
+                minimumHeight = dp(48)
+                setOnClickListener {
+                    android.app.TimePickerDialog(a, { _, h, m -> shrani(nova(h * 60 + m)); pokaziUre() }, minuta / 60, minuta % 60, true).show()
+                }
+            }
+            ure.addView(gumb(R.string.set_night_from, od) { it to konec }, lp(4))
+            ure.addView(gumb(R.string.set_night_to, konec) { od to it }, lp(8))
+        }
+        plosca.addView(android.widget.CheckBox(a).apply {
+            setText(R.string.set_night)
+            setTextAppearance(R.style.Gw_Body)
+            minimumHeight = dp(48)
+            isChecked = nastavitve.load().nocOd != null
+            setOnCheckedChangeListener { _, vklop ->
+                shrani(if (vklop) si.safeer.lina.protocol.LinaSettingsLogic.DEFAULT_NOC_OD to si.safeer.lina.protocol.LinaSettingsLogic.DEFAULT_NOC_DO else null)
+                pokaziUre()
+            }
+        }, lp(12))
+        plosca.addView(TextView(a).apply { setTextAppearance(R.style.Gw_Muted); setText(R.string.set_night_note) }, lp(4))
+        plosca.addView(ure, lp(0))
+        pokaziUre()
     }
 
     /** Stikalo »Zmanjsanje hrupa« (lastnik 24. 11. 2026: privzeto vklopljeno): klic in mikrofon asistentke; shrani se takoj. */

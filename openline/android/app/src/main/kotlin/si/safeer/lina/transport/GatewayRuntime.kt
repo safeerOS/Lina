@@ -104,6 +104,7 @@ object GatewayRuntime : si.safeer.lina.telecom.CallEventSink {
                         }
                         reconnectHandler.post { reconnectNow(force = switched) }
                         reportHealthSoon()
+                        si.safeer.lina.asistent.SinhronizacijaZLino.poVrnitviOmrezja(context)
                     }
 
                     override fun onLost(network: Network) {

@@ -45,6 +45,10 @@ interface PovezavaZLino {
     fun dodeliAgentNalogo(telo: String): OdgovorLine = OdgovorLine.Napaka(404, "ni")
     /** POST /agent-naloga/preklici. */
     fun prekliciAgentNalogo(telo: String): OdgovorLine = OdgovorLine.Napaka(404, "ni")
+    /** GET /agent-vprasanja: vprasanja nalog, ki tecejo na racunalniku. Privzeto 404 kot stara Lina. */
+    fun stanjeVprasanj(posiljatelj: String, cas: Long, enkratni: String, podpis: String): OdgovorLine = OdgovorLine.Napaka(404, "ni")
+    /** POST /agent-vprasanje/odgovor: dovoli ali zavrni, velja enkrat. */
+    fun odgovorVprasanja(telo: String): OdgovorLine = OdgovorLine.Napaka(404, "ni")
     /** POST /ustavi-vse. */
     fun ustaviVse(telo: String): OdgovorLine = OdgovorLine.Napaka(404, "ni")
 }

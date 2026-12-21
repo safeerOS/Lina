@@ -236,6 +236,15 @@
             android:launchMode="singleTop"
             android:theme="@style/Theme.HttpGateway.Prosojno" />
 
+        <!-- Vprasanje naloge z racunalnika: odpre ga samo Linino obvestilo; ni izvozena in ni vidna na zaklenjenem zaslonu. -->
+        <activity
+            android:name=".asistent.VprasanjeRacunalnikaActivity"
+            android:exported="false"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.HttpGateway.Prosojno" />
+
         <!-- Prosojna plast predloge cez fotografijo majice (23. 11. 2026); odpre se samo iz Nastavitev > Orodja. -->
         <activity
             android:name=".asistent.ProsojnaPlastActivity"

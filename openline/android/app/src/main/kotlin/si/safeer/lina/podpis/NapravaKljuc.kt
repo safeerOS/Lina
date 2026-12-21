@@ -114,5 +114,9 @@ object NapravaKljuc {
     fun podpisiStanjeAgentNalog(cas: Long, enkratni: String): String? = podpisnik.podpisiStanjeAgentNalog(cas, enkratni)
     fun podpisiDodelitevAgentNaloge(zgostitev: String, cas: Long, enkratni: String): String? = podpisnik.podpisiDodelitevAgentNaloge(zgostitev, cas, enkratni)
     fun podpisiPreklicAgentNaloge(id: String, cas: Long, enkratni: String): String? = podpisnik.podpisiPreklicAgentNaloge(id, cas, enkratni)
+    /** Vprasanja nalog na racunalniku; »dovoli« samo po »Razumem« (Podpisnik). */
+    fun podpisiStanjeVprasanj(cas: Long, enkratni: String): String? = podpisnik.podpisiStanjeVprasanj(cas, enkratni)
+    fun podpisiOdgovorVprasanja(id: String, dovoli: Boolean, zgostitev: String, cas: Long, enkratni: String): String? =
+        podpisnik.podpisiOdgovorVprasanja(id, dovoli, zgostitev, cas, enkratni)
     fun podpisiUstaviVse(cas: Long, enkratni: String): String? = podpisnik.podpisiUstaviVse(cas, enkratni)
 }

@@ -793,6 +793,7 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
                 else if (d.odgovor) cakanje.odgovorPrejet() // vmesno porocilo: brez nove spremembe za izrek med odlogom
             }
             is DogodekLine.Odobritev -> {
+                VprasanjaRacunalnika.svojaOdobritev(context, d.zahtevaId) // isto vprasanje ne pride se enkrat kot vprasanje racunalnika
                 // tocka (b): odobritev ostane gumb lastnika; Lina takoj obvesti (enkrat na zahtevo)
                 if (odprta?.zahtevaId != d.zahtevaId) runCatching {
                     OpomnikAlarm.pokaziObvestilo(context, "odobritev-${d.zahtevaId}",

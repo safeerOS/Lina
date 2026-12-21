@@ -1028,4 +1028,19 @@
     <string name="app_ctrl_why_call">Non controllo le app durante una chiamata.</string>
     <string name="app_ctrl_why_nowifi">Controllare le app richiede il Wi-Fi (non i dati mobili).</string>
     <string name="app_ctrl_confirm_screen_title">Conferma l\'azione</string>
+    <string name="pcq_channel">Domande dal computer</string>
+    <string name="pcq_title">Domanda dal computer</string>
+    <string name="pcq_text">Un\'attività sul computer attende la tua decisione. Tocca per aprirla in Lina.</string>
+    <string name="pcq_computer">Computer: %1$s</string>
+    <string name="pcq_risky">Lina ha segnalato questa azione come rischiosa.</string>
+    <string name="pcq_cut">Qui non si vede tutto, quindi sul telefono puoi solo rifiutarla. Per consentirla, apri Lina sul computer.</string>
+    <string name="pcq_answer_there">Rispondi a questa domanda in Lina sul computer.</string>
+    <string name="pcq_allowed">Consentito. L\'attività continua.</string>
+    <string name="pcq_denied">Rifiutato.</string>
+    <string name="pcq_closed">Questa domanda non è più aperta.</string>
+    <string name="pcq_unreachable">La risposta potrebbe non essere arrivata al computer. Controlla la connessione e riprova dalla notifica.</string>
+    <string name="set_night">Modalità notturna</string>
+    <string name="set_night_note">Disattivata per impostazione predefinita. Tra le ore scelte, per esempio di notte o fuori dall\'orario di lavoro, il telefono squilla solo per 5 secondi, poi risponde Lina. Nessuna chiamata viene rifiutata e Lina non prende mai quelle di emergenza. Vale solo per le chiamate che Lina può prendere.</string>
+    <string name="set_night_from">Dalle %1$s</string>
+    <string name="set_night_to">Alle %1$s</string>
 </resources>

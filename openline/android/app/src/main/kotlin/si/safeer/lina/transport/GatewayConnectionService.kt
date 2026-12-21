@@ -39,10 +39,12 @@ class GatewayConnectionService : Service() {
             getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(connected))
         }
         GatewayRuntime.initialize(applicationContext)
+        si.safeer.lina.asistent.VprasanjaRacunalnika.zazeni(applicationContext)
         return START_STICKY
     }
 
     override fun onDestroy() {
+        si.safeer.lina.asistent.VprasanjaRacunalnika.ustavi()
         GatewayRuntime.setConnectionChangedListener(null)
         super.onDestroy()
     }

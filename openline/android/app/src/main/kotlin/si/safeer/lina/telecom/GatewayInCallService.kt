@@ -404,7 +404,7 @@ class GatewayInCallService : InCallService() {
         if (evaluate(callId, call) == TakeoverVerdict.REFUSE) return
         ringStartedAt.putIfAbsent(callId, SystemClock.elapsedRealtime())
         val elapsed = SystemClock.elapsedRealtime() - (ringStartedAt[callId] ?: SystemClock.elapsedRealtime())
-        val timeoutMs = LinaSettingsStore(this).load().ringTimeoutSec * 1_000L
+        val timeoutMs = LinaSettingsStore(this).load().casZvonjenjaMs(minutaDneva())
         val delay = (timeoutMs - elapsed).coerceAtLeast(250L)
         cancelTimer(callId, predgretjeTudi = false)
         val runnable = Runnable { onRingTimeout(callId) }
@@ -451,6 +451,8 @@ class GatewayInCallService : InCallService() {
         if (predgreti.remove(callId)) runCatching { LokalniPrehodUpravljalnik.gemini?.preklicPredgretja() }
     }
 
+    private fun minutaDneva(): Int = java.time.LocalTime.now().let { it.hour * 60 + it.minute }
+
     private fun evaluate(callId: String, call: Call): TakeoverVerdict {
         // Opozorilo ob prvem zagonu (24. 11. 2026): nova namestitev brez »Razumem« klica ne prevzame (zvoni kot obicajno);
         // ze namescena Lina sprejema kot prej, dokler ga ne potrdi (OpozoriloLine.smeSprejematiKlice).
@@ -465,7 +467,7 @@ class GatewayInCallService : InCallService() {
                 phase = phaseOf(call),
                 manuallyAnswered = LinaCallGate.isManual(callId),
                 ringingForMs = elapsed,
-                ringTimeoutMs = settings.ringTimeoutSec * 1_000L,
+                ringTimeoutMs = settings.casZvonjenjaMs(minutaDneva()),
                 number = number,
                 allowlist = settings.allowlist,
                 allowlistEnabled = settings.allowlistEnabled,

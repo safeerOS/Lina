@@ -19,7 +19,19 @@ data class LinaSettings(
     val selectedLineId: String? = null,
     /** Stikalo za vse samodejne dvige tega telefona (samostojno in prek racunalnika). */
     val sprejemKlicev: Boolean = true,
-)
+    /** Nocni nacin: minuti dneva (0-1439) zacetka in konca, lahko cez polnoc; null = izklopljen (privzeto). */
+    val nocOd: Int? = null,
+    val nocDo: Int? = null,
+) {
+    fun jeNoc(minutaDneva: Int): Boolean {
+        val od = nocOd ?: return false
+        val konec = nocDo ?: return false
+        return if (od <= konec) minutaDneva in od until konec else minutaDneva >= od || minutaDneva < konec
+    }
+
+    /** Edini vir casa zvonjenja (casovnik in odlocitev): ponoci najkrajsi, da telefon ne zvoni; klica nikoli ne zavrne. */
+    fun casZvonjenjaMs(minutaDneva: Int): Long = (if (jeNoc(minutaDneva)) LinaSettingsLogic.MIN_RING_SEC else ringTimeoutSec) * 1_000L
+}
 
 /**
  * Cas zvonjenja in seznam dovoljenih stevilk. allowlistEnabled je stikalo za preizkus, privzeto vklopljeno:
@@ -34,7 +46,8 @@ class LinaSettingsLogic(
         val list = kv.getString(KEY_LIST).orEmpty().split('\n').map { it.trim() }.filter { it.isNotEmpty() }
         val enabled = kv.getBoolean(KEY_ENABLED) ?: true
         // Manjkajoc kljuc (obstojece namestitve) = vklopljeno.
-        return LinaSettings(seconds, list, enabled, kv.getString(KEY_SELECTED_LINE_ID), kv.getBoolean(KEY_SPREJEM) ?: true)
+        val noc = listOf(KEY_NOC_OD, KEY_NOC_DO).mapNotNull { k -> kv.getInt(k)?.takeIf { it in 0 until MINUT_DNEVA } }.takeIf { it.size == 2 }
+        return LinaSettings(seconds, list, enabled, kv.getString(KEY_SELECTED_LINE_ID), kv.getBoolean(KEY_SPREJEM) ?: true, noc?.get(0), noc?.get(1))
     }
 
     // Pregled 15 (N2): izbrane linije save() ne spreminja - prej jo je vsak shranjen cas zvonjenja tiho izbrisal.
@@ -51,6 +64,9 @@ class LinaSettingsLogic(
 
     /** Stikalo »Sprejem klicev«; loceno od save(), da ga shranjen cas zvonjenja ne spremeni. */
     fun saveSprejemKlicev(vklop: Boolean): Boolean = kv.commit(mapOf(KEY_SPREJEM to vklop))
+
+    /** Nocni nacin (minuti dneva) ali null = izklop; loceno od save(), da ga shranjen cas zvonjenja ne spremeni. */
+    fun saveNoc(noc: Pair<Int, Int>?): Boolean = kv.commit(mapOf(KEY_NOC_OD to noc?.first, KEY_NOC_DO to noc?.second))
 
     /**
      * Nakljucen kljuc te namestitve za id linije (HMAC); ustvari se ob prvi rabi, ostane samo v zasebnih nastavitvah.
@@ -77,6 +93,11 @@ class LinaSettingsLogic(
         const val KEY_LIST = "allowlist"
         const val KEY_ENABLED = "allowlist_enabled"
         const val KEY_SPREJEM = "sprejem_klicev"
+        const val KEY_NOC_OD = "noc_od"
+        const val KEY_NOC_DO = "noc_do"
+        const val MINUT_DNEVA = 24 * 60
+        const val DEFAULT_NOC_OD = 22 * 60
+        const val DEFAULT_NOC_DO = 6 * 60
         const val KEY_SELECTED_LINE_ID = "selected_line_id"
         const val KEY_LINE_ID_KEY = "line_id_key"
     }

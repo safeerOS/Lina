@@ -127,4 +127,53 @@ class LinaSettingsLogicTest {
         assertTrue(s.saveSprejemKlicev(true))
         assertTrue(s.load().sprejemKlicev)
     }
+
+    private fun ura(h: Int, m: Int = 0) = h * 60 + m
+
+    @Test
+    fun `nocni nacin brez nastavitve - klici potekajo kot doslej ob vsaki uri`() {
+        val s = LinaSettingsLogic(MemKv())
+        s.save(40, "")
+        val n = s.load()
+        assertNull(n.nocOd); assertNull(n.nocDo)
+        for (m in 0 until 24 * 60) assertEquals(40_000L, n.casZvonjenjaMs(m), "minuta $m")
+        // nepopoln ali pokvarjen zapis = izklopljeno
+        for ((od, konec) in listOf(ura(22) to null, null to ura(6), -1 to ura(6), ura(22) to 1440)) {
+            val kv = MemKv()
+            od?.let { kv.map[LinaSettingsLogic.KEY_NOC_OD] = it }
+            konec?.let { kv.map[LinaSettingsLogic.KEY_NOC_DO] = it }
+            assertEquals(25_000L, LinaSettingsLogic(kv).load().casZvonjenjaMs(ura(23)), "$od-$konec")
+        }
+    }
+
+    @Test
+    fun `nocni nacin cez polnoc in cez dan skrajsa samo cas zvonjenja`() {
+        val s = LinaSettingsLogic(MemKv())
+        s.save(30, "+99955501001")
+        assertTrue(s.saveNoc(ura(22) to ura(6)))
+        val n = s.load()
+        for (m in listOf(ura(22), ura(23, 30), 0, ura(5, 59))) assertEquals(5_000L, n.casZvonjenjaMs(m), "minuta $m")
+        for (m in listOf(ura(6), ura(12), ura(21, 59))) assertEquals(30_000L, n.casZvonjenjaMs(m), "minuta $m")
+        s.save(35, "+99955501001")
+        assertEquals(ura(22), s.load().nocOd, "shranjen cas zvonjenja nocnega nacina ne izklopi")
+        s.saveNoc(ura(13) to ura(15))
+        assertEquals(5_000L, s.load().casZvonjenjaMs(ura(14)))
+        assertEquals(35_000L, s.load().casZvonjenjaMs(ura(15)))
+        s.saveNoc(ura(8) to ura(8))
+        assertEquals(35_000L, s.load().casZvonjenjaMs(ura(8)), "enaki uri = brez noci")
+        s.saveNoc(null)
+        assertNull(s.load().nocOd)
+    }
+
+    @Test
+    fun `nocni nacin klica v sili ne prevzame, dovoljene stevilke ne zavrne`() {
+        val s = LinaSettingsLogic(MemKv()).apply { save(30, "+99955501001"); saveNoc(ura(22) to ura(6)) }.load()
+        fun razsodba(stevilka: String, zvoniMs: Long, minuta: Int) = TakeoverPolicy.evaluate(
+            TakeoverFacts(TakeoverDirection.INCOMING, TakeoverPhase.RINGING, false, zvoniMs, s.casZvonjenjaMs(minuta), stevilka, s.allowlist, lineAllowed = true),
+        )
+        for (sila in listOf("112", "113", "+386112")) for (m in listOf(ura(23), ura(12))) assertEquals(TakeoverVerdict.REFUSE, razsodba(sila, 60_000, m), "Lina klica v sili nikoli ne prevzame")
+        assertEquals(TakeoverVerdict.WAIT, razsodba("+99955501001", 4_999, ura(23)))
+        assertEquals(TakeoverVerdict.TAKE, razsodba("+99955501001", 5_000, ura(23)))
+        assertEquals(TakeoverVerdict.WAIT, razsodba("+99955501001", 5_000, ura(12)))
+    }
 }
