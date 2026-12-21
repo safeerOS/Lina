@@ -1,13 +1,14 @@
 import { intervalVidno } from "@/components/vidno-interval.ts";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { sporociloStreznika, t } from "@/lib/lina/besedila.ts";
-import { stanjePoZagonu } from "./posodobitev-po-zagonu.ts";
-import { imenikIzbrisiFn, imenikSeznamFn, imenikShraniFn, obvestiloPosodobitveFn, posodobiLinoFn, stanjePosodobitveFn } from "@/lib/lina/functions.ts";
+import { BESEDA_CAKANJA, stanjePoZagonu } from "./posodobitev-po-zagonu.ts";
+import { imenikIzbrisiFn, imenikSeznamFn, imenikShraniFn, obvestiloPosodobitveFn, posodobiKljubCakanjuFn, posodobiLinoFn, stanjePosodobitveFn } from "@/lib/lina/functions.ts";
 import { t2 } from "./besedila.ts";
 import { kliciZaPrikaz, normalizirajTelefon, steviloNovih, type StikImenik } from "@/lib/lina/imenik.ts";
 import { lokalniCas, uraBesedilo } from "@/lib/lina/koledar.ts";
 import { datumDanes, vLjubljani } from "@/lib/lina/ui-videz.ts";
 import type { BrainPublic, CallSession } from "@/lib/lina/types.ts";
+import type { RazlogCakanja } from "@/lib/lina/posodobitev.server.ts";
 import type { OznakaLinije } from "@/lib/lina/oznaka-linije.ts";
 import { AsistentPanel, DanesKartica, type Danes } from "@/components/lina2/pogovor.tsx";
 import { MotivacijaBesedilo } from "./mediji.tsx";
@@ -227,6 +228,23 @@ export function DomovPanel({ calls, linija, onOdpri, brain, ukaz, glas, onPrevze
   const [stanjeZagona, setStanjeZagona] = useState<"" | "delam" | "zacela" | "napaka" | "namescena">("");
   const [zacetekZagona, setZacetekZagona] = useState(0);
   const [ciljZagona, setCiljZagona] = useState<string | null>(null);
+  // U1: posodobitev je pripravljena in caka konec naloge ali klica; ob vrnitvi na Domov se cakanje pokaze znova
+  const [cakaZagon, setCakaZagon] = useState<RazlogCakanja | null>(null);
+  useEffect(() => {
+    let ziv = true;
+    void stanjePosodobitveFn()
+      .then((s) => {
+        if (!ziv || !s.naVoljo || !s.caka) return;
+        setCakaZagon(s.caka);
+        setZacetekZagona(Date.now());
+        setCiljZagona(s.razpolozljiva);
+        setStanjeZagona("zacela");
+      })
+      .catch(() => undefined);
+    return () => {
+      ziv = false;
+    };
+  }, []);
 
   useEffect(() => {
     let ziv = true;
@@ -291,6 +309,7 @@ export function DomovPanel({ calls, linija, onOdpri, brain, ukaz, glas, onPrevze
       void stanjePosodobitveFn()
         .then((s) => {
           if (!ziv) return;
+          setCakaZagon(s.naVoljo ? (s.caka ?? null) : null);
           const n = stanjePoZagonu(s, ciljZagona, zacetekZagona);
           if (n !== "zacela") setStanjeZagona(n);
         })
@@ -314,7 +333,7 @@ export function DomovPanel({ calls, linija, onOdpri, brain, ukaz, glas, onPrevze
     : stanjeZagona === "delam"
     ? t2("posGovorZacenjam")
     : stanjeZagona === "zacela"
-    ? t2("posGovorZacela")
+    ? cakaZagon ? t(BESEDA_CAKANJA[cakaZagon]) : t2("posGovorZacela")
     : stanjeZagona === "namescena"
     ? t2("posGovorNamescena").replace("{r}", () => ciljZagona ?? novaRazlicica)
     : stanjeZagona === "napaka"
@@ -401,6 +420,11 @@ export function DomovPanel({ calls, linija, onOdpri, brain, ukaz, glas, onPrevze
                   {stanjeZagona === "" || stanjeZagona === "napaka" ? (
                     <button type="button" className="lina-posodobi-gumb" onClick={zazeniPosodobitev} aria-disabled={posodabljam ? true : undefined}>
                       {t2("posPasGumb")}
+                    </button>
+                  ) : null}
+                  {stanjeZagona === "zacela" && cakaZagon ? (
+                    <button type="button" className="lina-posodobi-gumb" onClick={() => void posodobiKljubCakanjuFn().then(() => setCakaZagon(null)).catch(() => undefined)}>
+                      {t("posKljubCakanju")}
                     </button>
                   ) : null}
                   {aktivnaPosodobitev?.opombe ? (

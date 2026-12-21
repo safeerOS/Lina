@@ -8,6 +8,9 @@ import { requireOwner } from "./auth.server.ts";
 import { resolveDataDir, writeJson } from "./store.server.ts";
 import { DATOTEKA_OKNA, DATOTEKA_SPOMINA, prazenSpomin, razberiSpomin, uporabiPopravek, type SpominVmesnika } from "./spomin-vmesnika.ts";
 
+/** U1: znak »po posodobitvi odpri pogovor«. */
+const DATOTEKA_ODPRI = "posodobitev-odpri.json";
+
 const vrste = new Map<string, Promise<unknown>>();
 function zaporedno<T>(root: string, delo: () => Promise<T>): Promise<T> {
   const prej = vrste.get(root) ?? Promise.resolve();
@@ -53,7 +56,16 @@ export async function preberiSpominVmesnika(token: string | null, dir?: string):
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   // Neberljiv zapis javi napako: odjemalec ga ne predpomni kot izklop in poskusi znova (pregled 4).
-  return beriZaZapis(root);
+  const spomin = await beriZaZapis(root);
+  // U1: znak posodobitve se porabi sele tu, po preverbi lastnika - ce je prijava potekla, pocaka na branje po prijavi
+  const znak = await unlink(path.join(root, DATOTEKA_ODPRI)).then(() => true, () => false);
+  return znak ? { ...spomin, stran: spomin.stran === "racunalnik" ? spomin.stran : "pogovor", poPosodobitvi: true } : spomin;
+}
+
+/** U1: naslednja Lina enkrat odpre pogovor (posodobitev tik pred zaprtjem Line); false znak umakne. Brez vsebine, zato brez prijave. */
+export async function odpriPogovorPoZagonu(root: string, da: boolean): Promise<void> {
+  if (da) await writeJson(root, DATOTEKA_ODPRI, { cas: new Date().toISOString() });
+  else await unlink(path.join(root, DATOTEKA_ODPRI)).catch(() => undefined);
 }
 
 export async function shraniSpominVmesnika(popravek: unknown, token: string | null, dir?: string): Promise<SpominVmesnika> {

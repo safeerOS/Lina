@@ -24,9 +24,8 @@ Gradnje tečejo v GitHub Actions, ne na računalniku razvijalca:
 ## Stanje obnove (21. 11. 2026)
 
 Izvorna koda računalniške Line je bila 20. 11. 2026 po pomoti izbrisana z diska; obnovljena je iz nameščenega programa,
-iz neobjavljenih kopij in z neposrednim branjem diska. Del datotek je rekonstrukcija iz prevedene kode (v glavi imajo
-oznako `// @ts-nocheck`), del preizkusov pa preverja starejše specifikacije in zato ne uspe. Ob vsaki gradnji se
-rezultat preverbe tipov in preizkusov zapiše v povzetek teka (`racunalnik.yml`).
+iz neobjavljenih kopij in z neposrednim branjem diska. Koda se preverja s `tsc` (0 napak), preizkusi (`npm test`,
+`vitest`, `python`) pa ustavijo gradnjo ob vsakem padcu; izid je v povzetku teka `racunalnik.yml`.
 
 ## Licenca
 

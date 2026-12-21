@@ -533,13 +533,17 @@ async function preveriPrivzetZagon(root: string | undefined, mapa: string, dom?:
 
 // ------------------------------------------------------------------ vstop iz pogovora (asistent-pogovor.server.ts)
 
-const tekoce = new Map<string, { mapa: string; izvedba: Promise<string> }>();
+type Tekoca = { mapa: string; izvedba: Promise<string> };
+// globalThis: enota stanja tudi, ce bi se modul nalozil dvakrat (kot aktivni-klic.ts, N-7)
+const tekoce: Map<string, Tekoca> = ((globalThis as { [k: symbol]: Map<string, Tekoca> | undefined })[Symbol.for("lina.programerska.tekoce")] ??= new Map());
 const zadnje = new Map<string, Promise<string>>();
 let odvisnostiZaPreizkus: Partial<OdvisnostiNaloge> | null = null;
 /** Samo za preizkuse: lazni zagon, dom, meje (model ostane iz pogovora, razen ce je podan). */
 export function nastaviProgramerskoNalogoZaPreizkus(o: Partial<OdvisnostiNaloge> | null): void {
   odvisnostiZaPreizkus = o;
 }
+/** U1: ali pri tej podatkovni mapi zdaj tece programerska naloga iz pogovora (posodobitev je ne prekine). */
+export const programerskaNalogaTece = (root: string): boolean => tekoce.has(root);
 /** Samo za preizkuse: pocaka konec izvedbe v ozadju. */
 export async function pocakajProgramerskoNalogo(root: string): Promise<string | null> {
   return (await zadnje.get(root)?.catch(() => null)) ?? null;

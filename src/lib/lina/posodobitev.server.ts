@@ -2,25 +2,34 @@
  * Vgrajena posodobitev Line na racunalniku (lastnik 23. 11. 2026: »Ne prenosnika to more biti del programa«). Samo Linux amd64,
  * paket .deb lina-lupina. Namestitev tece v LOCENEM procesu (skripta posodobi.sh, setsid), ker zapre Lino in s tem ta streznik.
  * Varovala: ime paketa, samo NOVEJSA razlicica (23. 11. 2026 je bil pomotoma namescen 0.2.5 cez 0.2.8), SHA-256 iz SHA256SUMS
- * (vir GitHub), vsoto preverjene datoteke preveri se skripta tik pred pkexec, ena posodobitev naenkrat.
+ * (vir GitHub), vsoto preveri se root na svoji kopiji tik pred namestitvijo, ena posodobitev naenkrat.
  * Brskalnik ne da nobenega podatka: pot, razlicico in vir izracuna streznik sam.
  * 25. 11. 2026 (lastnik: »z programom lina kar klikneš posodobi«): enako za druge Safeer programe s SEZNAMA DOVOLJENIH (PAKETI),
  * samo ce so namesceni - Lina deluje tudi brez njih (pravilo lastnika 25. 11. 06:45). Safeer OS Lina po namestitvi ne poslje
  * nobenega signala: zamenjavo procesa naredi Safeer OS sam (nova_razlicica, koda 75); Lina jo samo opazuje (ps, samo branje).
  * Pregled 0213 A7 (25. 11. 2026): vsota iz iste izdaje ne scit pred ponarejeno izdajo, zato mora biti SHA256SUMS podpisan s
  * kljucem Safeer (JAVNI_KLJUC_IZDAJ); podpis se preveri PRED prenosom paketa in pred uporabo katerekoli vsote.
+ * U1 (lastnik 21. 12. 2026): Lina se zapre sele v varnem trenutku in nikoli ne caka zaprta na geslo. Skripta vprasa ta streznik dvakrat:
+ * pred oknom za geslo in po njem; »da« dobi, ko ne tece ne klic ne naloga (kajTece), po drugem se streznik takoj konca. Skripto in streznik zazene ZE NAMESCENA razlicica: velja sele od naslednje posodobitve.
  */
 import { execFile, spawn } from "node:child_process";
 import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
 import { constants, createReadStream, existsSync } from "node:fs";
-import { chmod, mkdir, open, readFile, readdir, rm, stat } from "node:fs/promises";
+import { chmod, lstat, mkdir, open, readFile, readdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
+import { createInterface } from "node:readline";
+import type { Readable, Writable } from "node:stream";
+import { koncajStreznik } from "../izhod-lupine.ts";
+import { aktivniKlici, glasovniPogovorTece, prenosGradnjeTece } from "./aktivni-klic.ts";
 import { requireOwner } from "./auth.server.ts";
+import { jeKoncnaFaza, type VodjaNaloge } from "./claude-naloge-vodja.ts";
 import { jeLinuxAmd64 } from "./platforma.server.ts";
 import { readJsonFile, resolveDataDir, zamenjajDatoteko } from "./store.server.ts";
-import { prenesiPreverjeno, vsotaEnaka } from "./tunel.server.ts";
+import { odpriPogovorPoZagonu } from "./spomin-vmesnika.server.ts";
+import { casZagonaProcesa, prenesiPreverjeno, vsotaEnaka } from "./tunel.server.ts";
 import { zetonKoncaja } from "./zetoni-lupine.server.ts";
 import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
+import { ZASEDENOST_IZTEK_MS } from "./zasedenost.ts";
 
 export const IME_PAKETA = "lina-lupina";
 /** Seznam dovoljenih paketov in vir izdaj (javni repozitorij, sredstvo <paket>_<razlicica>_amd64.deb + SHA256SUMS). */
@@ -63,7 +72,9 @@ export type Vir = "github" | "mapa";
 /** urlPodpisa samo, ce izdaja ima SHA256SUMS.sig (brez njega zagon vrne razlog »podpis«). */
 /** urlOpomb: sredstvo OPOMBE.txt; prikaze se samo, ce ga nasteje podpisan SHA256SUMS (telo izdaje ni podpisano - slepi pregled 28, krog 2). */
 export type Kandidat = { razlicica: string; vir: Vir; ime: string; url?: string; urlVsot?: string; urlPodpisa?: string; pot?: string; urlOpomb?: string };
-export type KodaIzida = "namesceno" | "preklicano" | "napaka" | "ni_novejsa" | "napacen_paket" | "vsota";
+export type KodaIzida = "namesceno" | "preklicano" | "napaka" | "ni_novejsa" | "napacen_paket" | "vsota" | "odlozeno";
+/** U1: zakaj posodobitev caka; »neznano« = stanja ni mogoce prebrati (sama se ne izvede, lastnik jo lahko sprozi). */
+export type RazlogCakanja = "klic" | "naloga" | "pogovor" | "neznano";
 export type IzidPosodobitve = { cas: string; razlicica: string; ok: boolean; koda: KodaIzida };
 export type RazlogNiNaVoljo = "platforma" | "ni_skripte" | "ni_namescena";
 export type StanjePosodobitve =
@@ -77,12 +88,14 @@ export type StanjePosodobitve =
       tece: boolean;
       napakaVira: boolean;
       zadnjiIzid: IzidPosodobitve | null;
+      /** Samo, dokler pripravljena posodobitev caka varen trenutek. */
+      caka?: RazlogCakanja;
     };
 export type RazlogZavrnitve = "neznan_paket" | "platforma" | "ni_skripte" | "ni_namescena" | "ze_tece" | "ni_vira" | "ni_novejsa" | "napacen_paket" | "vsota" | "podpis" | "prenos" | "pot";
 export type IzidZagona = { ok: true; razlicica: string } | { ok: false; razlog: RazlogZavrnitve };
 
 /** Zagnan otrok: samo kar potrebujemo (dogodka konca, odveza). */
-export type Otrok = { on(dogodek: "exit" | "error", fn: () => void): unknown; unref(): void };
+export type Otrok = { on(dogodek: "exit" | "error", fn: () => void): unknown; unref(): void; stdin?: Writable | null; stdout?: Readable | null; exitCode?: number | null; signalCode?: string | null };
 
 export type Odvisnosti = {
   platforma?: NodeJS.Platform;
@@ -101,6 +114,11 @@ export type Odvisnosti = {
   zdaj?: () => number;
   /** Samo za preizkuse (preizkusni kljuc); privzeto JAVNI_KLJUC_IZDAJ. */
   javniKljuc?: string;
+  /** U1: kaj tece (privzeto kajTece) in razmik med preverbami. */
+  kajTece?: (root: string) => Promise<RazlogCakanja | null>;
+  korakMs?: number;
+  /** U1: konec streznika in z njim Line (privzeto koncajStreznik). */
+  zapri?: () => void;
 };
 
 // --- Primerjava razlicic kot dpkg (lib/dpkg/version.c: verrevcmp), da odlocitev v TS in v skripti ne more biti razlicna.
@@ -231,7 +249,8 @@ export function okoljeSkripte(env: NodeJS.ProcessEnv, koncaj?: string): Record<s
 
 function privzetoZazeni(program: string, argumenti: string[], env: Record<string, string>): Otrok {
   // detached = setsid: skripta prezivi zaprtje Line (in tega streznika).
-  return spawn(program, argumenti, { detached: true, stdio: "ignore", env });
+  // stdin in stdout: vprasanje skripte pred zapiranjem Line (obVprasanjuSkripte)
+  return spawn(program, argumenti, { detached: true, stdio: ["pipe", "pipe", "ignore"], env });
 }
 
 export function odv(o: Odvisnosti) {
@@ -251,6 +270,9 @@ export function odv(o: Odvisnosti) {
     env: o.env ?? process.env,
     zdaj: o.zdaj ?? Date.now,
     javniKljuc: o.javniKljuc ?? JAVNI_KLJUC_IZDAJ,
+    kajTece: o.kajTece ?? kajTece,
+    korakMs: o.korakMs ?? 3000,
+    zapri: o.zapri ?? (() => void koncajStreznik()),
   };
 }
 export type Odv = ReturnType<typeof odv>;
@@ -399,7 +421,7 @@ export async function kandidat(o: Odv, root: string, sveze: boolean, paket: ImeP
 
 export async function zadnjiIzid(root: string, paket: ImePaketa = IME_PAKETA): Promise<IzidPosodobitve | null> {
   const i = await readJsonFile<Partial<IzidPosodobitve>>(root, datotekaIzida(paket)).catch(() => null);
-  const kode: KodaIzida[] = ["namesceno", "preklicano", "napaka", "ni_novejsa", "napacen_paket", "vsota"];
+  const kode: KodaIzida[] = ["namesceno", "preklicano", "napaka", "ni_novejsa", "napacen_paket", "vsota", "odlozeno"];
   if (!i || typeof i.cas !== "string" || !veljavnaRazlicica(i.razlicica) || typeof i.ok !== "boolean" || !kode.includes(i.koda as KodaIzida)) return null;
   return { cas: i.cas.slice(0, 40), razlicica: i.razlicica, ok: i.ok, koda: i.koda as KodaIzida };
 }
@@ -408,6 +430,162 @@ let tece = false;
 /** Samo za preizkuse: zaklep je v pomnilniku procesa. */
 export function posodobitevTece(): boolean {
   return tece;
+}
+
+/**
+ * U1: kaj bi zaprtje Line zdaj prekinilo; null = varen trenutek. Napaka branja je »neznano«, nikoli prosto. Naloga orkestratorja, ki caka
+ * lastnika, ne steje (stanje je na disku, po zagonu se nadaljuje). Agent v svojem terminalu bi zaprtje prezivel, a steje, dokler ima
+ * terminal odprt: lastnik vidi razlog in lahko posodobi takoj.
+ */
+export async function kajTece(root: string): Promise<RazlogCakanja | null> {
+  try {
+    const { jeZankaNalogeVTeku, MAPA_ORKESTRATORJA } = await import("./orkestrator.server.ts");
+    const { stanjeVprasanjZaRoot } = await import("./vprasanja-agentov.server.ts");
+    const { programerskaNalogaTece } = await import("./programerska-naloga.server.ts");
+    const { odgovorVTeku } = await import("./asistent-pogovor.server.ts");
+    const { DATOTEKA_STANJA } = await import("./claude-naloge.server.ts");
+    // branje brez karantene: stanjeClaudeNalog bi pokvarjeno datoteko premaknil in vrnil prazen seznam (= prosto)
+    const zapis = await readJsonFile<{ naloge?: unknown; zdruzitve?: unknown }>(root, DATOTEKA_STANJA);
+    const naDisku = await tekoceNaDisku(path.join(root, MAPA_ORKESTRATORJA));
+    // od tu naprej brez await: vsa stanja so iz istega trenutka
+    // kot klicTeceZdaj v voice.server.ts, ki ga pot telefona ne sme uvoziti (kanal-claude.test.ts 4.4 T1-S2)
+    const klic = aktivniKlici.get(root);
+    if (klic && Date.now() - klic.zadnji < ZASEDENOST_IZTEK_MS) return "klic";
+    if (programerskaNalogaTece(root) || prenosGradnjeTece(root)) return "naloga";
+    if (stanjeVprasanjZaRoot(root).teki.some((t) => t.stanje === "tece" && (!/^o-[a-f0-9]{16}$/.test(t.naloga) || jeZankaNalogeVTeku(t.naloga)))) return "naloga";
+    const naloge = zapis?.naloge ?? [];
+    if (!Array.isArray(naloge)) return "neznano";
+    if (naloge.some(terminalDela) || vodjaDela(naloge as ZapisVodje[], zapis?.zdruzitve)) return "naloga";
+    if (odgovorVTeku(root) || glasovniPogovorTece(root)) return "pogovor";
+    // disk pravi »tece«, ta kopija modula orkestratorja zanke nima: dvom
+    return naDisku.some((id) => !jeZankaNalogeVTeku(id)) ? "neznano" : null;
+  } catch {
+    return "neznano";
+  }
+}
+
+/**
+ * Naloge orkestratorja, ki so na disku »tece« in pred kratkim zapisane (id). Preverba, neodvisna od stanja v pomnilniku.
+ * shortcut: starejsi zapis ne steje (podtaknjena ali nepodpisana naloga bi posodobitev zadrzala za vedno); orkestrator zapise vsak korak.
+ */
+async function tekoceNaDisku(mapa: string): Promise<string[]> {
+  const imena = await readdir(mapa).catch((e: NodeJS.ErrnoException) => {
+    if (e.code === "ENOENT") return [];
+    throw e;
+  });
+  const tecejo: string[] = [];
+  for (const ime of imena.filter((x) => /^o-[a-f0-9]{16}\.json$/.test(x))) {
+    if (Date.now() - (await stat(path.join(mapa, ime))).mtimeMs > 15 * 60_000) continue;
+    if ((JSON.parse(await readFile(path.join(mapa, ime), "utf8")) as { faza?: unknown }).faza === "tece") tecejo.push(ime.slice(0, -5));
+  }
+  return tecejo;
+}
+
+type ZapisVodje = { id?: string; stanje?: string; kopija?: string; vodja?: Partial<VodjaNaloge> } | null;
+/**
+ * Vodja nalog (pregled, zdruzitev, preizkusi do 20 min) dela ali bo takoj zacel. Zastavica v claude-naloge.server.ts ni izvozena, zato po
+ * zapisu na disku in istih pravilih kot izberiDeloVodje; koraki, ki cakajo agenta ali lastnika, ne stejejo.
+ */
+function vodjaDela(naloge: ZapisVodje[], zdruzitve: unknown): boolean {
+  const po = (id: string | undefined) => naloge.find((n) => n?.id === id);
+  return Object.values((zdruzitve ?? {}) as Record<string, { osvezi?: boolean } | null>).some((z) => z?.osvezi === true) || naloge.some((n) => {
+    const v = n?.vodja;
+    if (!v?.faza || jeKoncnaFaza(v.faza) || n?.kopija === undefined) return false;
+    if (v.faza === "dela") return n.stanje === "koncano" || n.stanje === "nepopolno";
+    if (v.faza !== "zdruzi") return po(v.korak)?.stanje === "koncano";
+    const osnova = v.odcep ? po(v.odcep)?.vodja?.faza : "zdruzeno";
+    return !osnova || jeKoncnaFaza(osnova);
+  });
+}
+
+/** Isti proces, kot ga je zagnala Lina (PID in cas zagona iz zapisa naloge), se tece. */
+function terminalDela(z: { stanje?: unknown; pid?: unknown; pidZagon?: unknown } | null): boolean {
+  if (!z || (z.stanje !== "tece" && z.stanje !== "zaganja") || !Number.isInteger(z.pid)) return false;
+  const zagon = casZagonaProcesa(z.pid as number);
+  return zagon !== null && (!z.pidZagon || z.pidZagon === zagon);
+}
+
+const OBVESTILO_CAKANJA: Record<RazlogCakanja, string> = {
+  klic: "Posodobitev caka: klic tece. Namestim jo, ko se konca.",
+  naloga: "Posodobitev caka: naloga tece. Namestim jo, ko se konca.",
+  pogovor: "Posodobitev caka: Lina pripravlja odgovor.",
+  neznano: "Posodobitev je odlozena: ni mogoce preveriti, ali naloga ali klic tece. V Lini jo lahko sprozis sam.",
+};
+
+/** U1: posodobitev, ki caka varen trenutek (ena naenkrat, kot `tece`). */
+let cakanje: { razlog: RazlogCakanja; razlicica: string; dovoli: () => Promise<void> } | null = null;
+
+/**
+ * Skripta vprasa dvakrat: »pripravljen« (sme odpreti okno za geslo) in »overjeno« (sme zapreti Lino). »Da« dobi v varnem trenutku ali ko jo
+ * sprozi lastnik; njegova odlocitev velja po geslu samo za razlog, ki ga je videl (klic, ki se zacne pozneje, zaprtje zadrzi).
+ * Po drugem »da« se streznik konca takoj, ko cev »da« sprejme in skripta se tece; sicer (EPIPE) bi Lina ostala zaprta brez namestitve.
+ */
+function obVprasanjuSkripte(otrok: Otrok, o: Odv, root: string, razlicica: string): void {
+  const { stdin, stdout } = otrok;
+  if (!stdin || !stdout) return;
+  stdin.on("error", () => undefined); // skripta se je koncala pred odgovorom
+  let kljub: RazlogCakanja | null = null;
+  const vprasaj = (zapiranje: boolean): void => {
+    let javljeno: RazlogCakanja | null = null;
+    let znak = false;
+    const dovoli = (): void => {
+      cakanje = null;
+      if (!zapiranje) return void stdin.write("da\n");
+      stdin.write("da\n", (e) => {
+        if (!e && (otrok.exitCode ?? null) === null && (otrok.signalCode ?? null) === null) o.zapri();
+        else void odpriPogovorPoZagonu(root, false);
+      });
+    };
+    /** Znak za novo Lino; false = med cakanjem je bila namescena enaka ali novejsa (ali je ni mogoce prebrati): Lina se ne zapre. */
+    const pripraviZaprtje = async (): Promise<boolean> => {
+      const namescena = await namescenaRazlicica(o);
+      if (cakanje !== moje) return false;
+      if (!namescena || primerjajRazlicici(razlicica, namescena) <= 0) {
+        cakanje = null;
+        stdin.end(); // razlog in izid zapise skripta
+        return false;
+      }
+      await odpriPogovorPoZagonu(root, true).catch(() => undefined);
+      return cakanje === moje;
+    };
+    const moje: NonNullable<typeof cakanje> = {
+      razlog: "neznano",
+      razlicica,
+      dovoli: async () => {
+        kljub = moje.razlog;
+        if (!zapiranje || (await pripraviZaprtje())) dovoli();
+      },
+    };
+    cakanje = moje;
+    const preveri = async (): Promise<void> => {
+      const razlog = await o.kajTece(root).catch(() => "neznano" as const);
+      if (cakanje !== moje) return; // vmes jo je sprozil lastnik ali se je skripta koncala
+      if (razlog === null || razlog === kljub) {
+        if (!zapiranje || znak) return dovoli();
+        // znak pred »da« (potem se streznik konca), nato se enkrat preverba: med zapisom se je lahko zacel klic
+        znak = true;
+        return (await pripraviZaprtje()) ? preveri() : undefined;
+      }
+      if (znak) await odpriPogovorPoZagonu(root, false);
+      znak = false;
+      moje.razlog = razlog;
+      if (razlog !== javljeno) stdin.write(`${OBVESTILO_CAKANJA[(javljeno = razlog)]}\n`);
+      setTimeout(() => void preveri(), o.korakMs).unref();
+    };
+    void preveri();
+  };
+  createInterface({ input: stdout }).on("line", (v) => {
+    if (v === "pripravljen" || v === "overjeno") vprasaj(v === "overjeno");
+  });
+}
+
+/** Lastnik posodobitev, ki caka, sprozi takoj (tekoce delo se prekine); false = nobena ne caka. */
+export async function posodobiKljubCakanju(token: string | null, dir?: string): Promise<boolean> {
+  await requireOwner(token, resolveDataDir(dir));
+  const c = cakanje;
+  if (!c) return false;
+  await c.dovoli();
+  return true;
 }
 
 export async function predpogoj(o: Odv, paket: ImePaketa = IME_PAKETA): Promise<RazlogNiNaVoljo | { namescena: string }> {
@@ -440,6 +618,7 @@ export async function stanjePosodobitve(token: string | null, dir?: string, odvi
     tece,
     napakaVira,
     zadnjiIzid: izid,
+    ...(cakanje ? { caka: cakanje.razlog } : {}),
   };
 }
 
@@ -567,6 +746,25 @@ async function kopirajGradnjo(root: string, deb: string): Promise<string | null>
   }
 }
 
+/**
+ * V mapi »posodobitev« od paketov Line, starejsih od namescanega, ostane samo najnovejsi; novejsih se ne dotakne. Brise samo navadne datoteke z imenom paketa
+ * Line; ce je mapa simbolna povezava, ne brise nicesar. Napaka nikoli ne ustavi posodobitve.
+ */
+async function pocistiStarePakete(root: string, deb: string): Promise<void> {
+  const mapa = path.join(root, MAPA_PRENOSA);
+  try {
+    if (!(await lstat(mapa)).isDirectory()) return;
+    const trenutni = path.basename(deb);
+    const razlicica = imeDeb(IME_PAKETA).exec(trenutni)![1]!;
+    const starejsi = (await readdir(mapa, { withFileTypes: true })).filter((e) => e.isFile()).map((e) => e.name)
+      .filter((ime) => primerjajRazlicici(imeDeb(IME_PAKETA).exec(ime)?.[1] ?? razlicica, razlicica) < 0);
+    const prejsnji = najnovejsiPaket(starejsi)?.ime;
+    for (const ime of starejsi) if (ime !== prejsnji) await rm(path.join(mapa, ime), { force: true }).catch(() => undefined);
+  } catch {
+    // ciscenje je samo prihranek prostora
+  }
+}
+
 /** Zagon posodobitve: kandidata izracuna streznik znova (brskalnik ne da nicesar); skripta tece locena od streznika. */
 export async function zacniPosodobitev(token: string | null, dir?: string, odvisnosti: Odvisnosti = {}, paket: string = IME_PAKETA): Promise<IzidZagona> {
   return zacni(token, dir, odvisnosti, null, paket);
@@ -587,6 +785,8 @@ async function zacni(token: string | null, dir: string | undefined, odvisnosti: 
   if (!jeDovoljenPaket(paket) || (gradnja !== null && paket !== IME_PAKETA)) return { ok: false, razlog: "neznan_paket" };
   if (gradnja !== null && (!varnaPot(gradnja.pot) || !/^[0-9a-f]{64}$/.test(gradnja.sha256))) return { ok: false, razlog: "pot" };
   // Zaklep sinhrono, pred prvim await po preverbi lastnika: dva hkratna klika ne zazeneta dveh namestitev.
+  // U1: ponoven klik, medtem ko ista posodobitev caka varen trenutek, ni napaka (vmesnik spet pokaze razlog in rocni zagon)
+  if (cakanje && gradnja === null && paket === IME_PAKETA) return { ok: true, razlicica: cakanje.razlicica };
   if (tece) return { ok: false, razlog: "ze_tece" };
   tece = true;
   let predano = false;
@@ -624,12 +824,17 @@ async function zacni(token: string | null, dir: string | undefined, odvisnosti: 
     const podatki = await podatkiPaketa(o, deb);
     if (!podatki || podatki.paket !== paket || podatki.razlicica !== k.razlicica) return { ok: false, razlog: "napacen_paket" };
     if (primerjajRazlicici(podatki.razlicica, p.namescena) <= 0) return { ok: false, razlog: "ni_novejsa" };
+    if (paket === IME_PAKETA) await pocistiStarePakete(root, deb);
     // 4. argument samo za druge pakete: skripta brez njega pomeni lina-lupina (enak klic kot pred 25. 11.)
     const argumenti = [o.skripta, deb, root, vsota, ...(paket === IME_PAKETA ? [] : [paket])];
     const otrok = o.zazeni("/bin/bash", argumenti, okoljeSkripte(o.env, zetonKoncaja()));
     predano = true;
+    if (paket === IME_PAKETA) obVprasanjuSkripte(otrok, o, root, k.razlicica);
     const sprosti = () => {
       tece = false;
+      cakanje = null;
+      // skripta se je koncala, Lina pa tece (odlozeno, preklicano): naslednji navadni zagon ne odpre pogovora
+      if (paket === IME_PAKETA) void odpriPogovorPoZagonu(root, false);
     };
     otrok.on("exit", sprosti);
     otrok.on("error", sprosti);

@@ -1,6 +1,6 @@
 // NALOGA-96: prave, a v nalogi 87 nepopravljene najdbe (POROCILO-87.md). Vsak preizkus pade brez popravka (rdeci tek v porocilu).
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, realpath, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
@@ -31,13 +31,16 @@ afterEach(() => {
 });
 
 describe("R4-13: razlicica openline/android", () => {
-  it("versionName se ujema z razlicico lupine, versionCode je celo stevilo (>= 218)", () => {
+  it("versionName se ujema z razlicico lupine, versionCode je izracunan iz nje, package-lock ima isto", () => {
     const gradle = readFileSync(path.join(KOREN, "openline/android/app/build.gradle.kts"), "utf8");
     const lupina = JSON.parse(readFileSync(path.join(KOREN, "lupina/package.json"), "utf8")) as { version: string };
     assert.equal(gradle.match(/versionName = "([^"]+)"/)?.[1], lupina.version);
     assert.match(lupina.version, /^\d+\.\d+\.\d+$/);
     const vc = Number(gradle.match(/versionCode = (\d+)/)?.[1]);
-    assert.ok(Number.isInteger(vc) && vc >= 218, `versionCode=${vc}`);
+    const [major, minor, patch] = lupina.version.split(".").map(Number);
+    assert.equal(vc, major! * 10000 + minor! * 100 + patch!, "pozabljen dvig versionCode: Android namestitve ne loci kot novejse");
+    const zaklep = JSON.parse(readFileSync(path.join(KOREN, "lupina/package-lock.json"), "utf8")) as { version: string; packages: Record<string, { version?: string }> };
+    assert.deepEqual([zaklep.version, zaklep.packages[""]?.version], [lupina.version, lupina.version]);
   });
 });
 
@@ -46,6 +49,14 @@ describe("R3-16a: omniroute.ts se preverja s tsc", () => {
     const izvor = readFileSync(path.join(KOREN, "src/lib/lina/omniroute.ts"), "utf8");
     assert.doesNotMatch(izvor, /@ts-nocheck/);
     assert.doesNotMatch(izvor, /\bany\b/);
+  });
+
+  it("nobena datoteka v src nima vklopljenega @ts-nocheck (izjema: ustvarjeni routeTree.gen.ts)", () => {
+    // sidro na zacetek vrstice: preizkusi oznako omenjajo tudi v besedilu
+    const krsitve = readdirSync(path.join(KOREN, "src"), { recursive: true, encoding: "utf8" })
+      .filter((p) => /\.[cm]?tsx?$/.test(p) && p !== "routeTree.gen.ts")
+      .filter((p) => /^\s*\/\/\/?\s*@ts-nocheck/m.test(readFileSync(path.join(KOREN, "src", p), "utf8")));
+    assert.deepEqual(krsitve, []);
   });
 });
 

@@ -187,9 +187,13 @@ jobs:
           echo "KODA=${KODA}"; tail -n 3 preizkusi.log
           {
             echo "### Preizkusi na Windows (koda ${KODA})"
-            grep -E '^# (tests|pass|fail|cancelled|skipped)' preizkusi.log || true
+            grep -E '^(#|ℹ) (tests|pass|fail|cancelled|skipped)' preizkusi.log || true
             echo '```'
-            grep -E '^ *not ok' preizkusi.log | head -60 || true
+            grep -E '^ *(not ok|✖)' preizkusi.log | head -60 || true
+            echo '```'
+            echo "Preskoceni preizkusi po razlogu:"
+            echo '```'
+            grep -E '^ *﹣ ' preizkusi.log | sed -E 's/^.*ms\) # //' | sort | uniq -c | sort -rn || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           exit $KODA

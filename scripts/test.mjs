@@ -1,6 +1,7 @@
 // Prenosen zagon preizkusov (Linux, Windows): spremenljivka okolja gre podprocesu z env=, brez lupine in brez glob razsiritve lupine.
 import { spawnSync } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -15,6 +16,9 @@ const datoteke = zberi("src").sort();
 // LINA_PODROBNI_POTEK=1: stari preizkusi poteka zbiranja podatkov (privzeti potek podjetja je kratek zakljucek).
 // Node 22: --test-timeout velja za celo datoteko (ne za preizkus) in bi ubil vsako datoteko, ki skupaj tece dlje; CI in paket sta na Node 24.
 const rok = Number(process.versions.node.split(".")[0]) >= 24 ? ["--test-timeout=120000"] : [];
+// Ena zacasna mapa za cel tek. Kratko ime: pot vticnice sme imeti najvec 107 bajtov. Windows bere TEMP/TMP, ne TMPDIR.
+const zacasna = mkdtempSync(join(tmpdir(), "lt-"));
+Object.assign(process.env, { TMPDIR: zacasna, TMP: zacasna, TEMP: zacasna });
 const izid = spawnSync(process.execPath, ["--experimental-strip-types", "--test", "--test-concurrency=1", ...rok, ...datoteke], {
   cwd: koren,
   stdio: "inherit",
@@ -22,4 +26,10 @@ const izid = spawnSync(process.execPath, ["--experimental-strip-types", "--test"
 });
 // Izhod v dnevnik (CI 24. 11. 2026: koda 1 ob »fail 0« - vzrok mora biti viden): status, signal, napaka zagona.
 console.error(`[test.mjs] status=${izid.status} signal=${izid.signal} napaka=${izid.error?.message ?? "-"}`);
+try {
+  rmSync(zacasna, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+} catch (e) {
+  // npr. EBUSY na Windows: samo opozorilo, koda izhoda ostane od preizkusov
+  console.error(`[test.mjs] zacasna mapa ni izbrisana: ${e.message}`);
+}
 process.exit(izid.status ?? 1);

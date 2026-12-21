@@ -13,7 +13,7 @@ import { kamSSporocilom, korakVrste, obnoviVrsto, ponoviIskanjeOsnutka, shraniVr
 import { obEscUstavi } from "./esc-ustavi.ts";
 import { kamSPrepisom, klikMikrofonaDoka, izvediEsc, dodajVPolje, poGlasovnemOdgovoru, poPraznemKrogu, poTakojsnjemUkazu, smeNaMirno, smeSnemati, zZaznavoGovora } from "./zanka-poslusanja.ts";
 import { smePotrditi } from "./pozornost.ts";
-import { asistentFn, ukazAvtonomijeFn, napredekNalogFn, osnutekOdgovoraFn, zgodovinaZaOsvezitevFn, ustaviPogovorFn, pripraviPonovitevFn, asistentSibkejsiFn, dovoliZasebnoFn, nadaljujPorabaDanesFn, asistentZgodovinaFn, govorFn, koledarSeznamFn, koledarSpremeniFn, nastavitveObvestilFn, nastavitveZvokaFn, prepisFn, zacniGlasTokFn, kosGlasTokaFn, koncajGlasTokFn } from "@/lib/lina/functions.ts";
+import { asistentFn, glasovniPogovorFn, ukazAvtonomijeFn, napredekNalogFn, osnutekOdgovoraFn, zgodovinaZaOsvezitevFn, ustaviPogovorFn, pripraviPonovitevFn, asistentSibkejsiFn, dovoliZasebnoFn, nadaljujPorabaDanesFn, asistentZgodovinaFn, govorFn, koledarSeznamFn, koledarSpremeniFn, nastavitveObvestilFn, nastavitveZvokaFn, prepisFn, zacniGlasTokFn, kosGlasTokaFn, koncajGlasTokFn } from "@/lib/lina/functions.ts";
 import { ustvariTok } from "./glas-tok-odjemalec.ts";
 import { wav16k } from "@/lib/lina/glas-tok.ts";
 import { PRAG_GOVORA_RMS, ZaznavaGovora, omejitveMikrofona, smePoslusatiNaprej, krogZanke } from "@/lib/lina/zvok-mikrofon.ts";
@@ -38,6 +38,9 @@ import { jePonudbaPotrditve, jeVprasanjeMcp } from "@/lib/lina/ponudba-potrditve
 import { kratekCiljGumba, ukazIzPonudbeNaloge, zadnjeLastnikovo } from "@/lib/lina/ponudba-naloge.ts";
 import { PREDPONA_AGENTA, RacunalnikPanel, VprasanjaAgentaKartica, useSejeAgentov } from "./racunalnik.tsx";
 
+/** U1: odprta seja nalog v spominu vmesnika (filtri), da jo Lina po posodobitvi znova odpre. */
+const SPOMIN_SEJE = "pogovor.seja";
+let sejaObnovljena = false;
 /** Izbira v stolpcu sej, ki ni seja: rutine, agenti in nastavitve. */
 const ORODJA = "orodja";
 
@@ -263,6 +266,10 @@ export function AsistentPanel({
   nacinRef.current = nacin;
   const [izbranaSeja, setIzbranaSeja] = useState<string | null>(null);
   useEffect(() => {
+    if (!kompakt && osnutekNalozen.current) zapomniSi({ filtri: { [SPOMIN_SEJE]: izbranaSeja ?? "" } });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [izbranaSeja]);
+  useEffect(() => {
     if (novaNaloga) setIzbranaSeja(null);
   }, [novaNaloga]);
   useEffect(() => {
@@ -423,6 +430,15 @@ export function AsistentPanel({
     return () => document.removeEventListener("visibilitychange", obSkritju);
   }, []);
   const [govori, setGovori] = useState(false);
+  // U1: dokler mikrofon ali govor dela, streznik ve, da glasovni pogovor tece (posodobitev ga ne prekine)
+  const glasDela = stanje !== "mirno" || govori;
+  useEffect(() => {
+    if (!glasDela) return;
+    const javi = () => void glasovniPogovorFn().catch(() => undefined);
+    javi();
+    const utrip = setInterval(javi, 15_000);
+    return () => clearInterval(utrip);
+  }, [glasDela]);
   const [straza] = useState(strazaGovora);
   const zapriPrekinjanje = useRef<(() => void) | null>(null);
   const [aktivno, setAktivno] = useState(false);
@@ -458,6 +474,11 @@ export function AsistentPanel({
       if (!zivo) return;
       if (sp.osnutek) setBesedilo((prej) => prej || sp.osnutek);
       osnutekNalozen.current = true;
+      // U1: samo po posodobitvi Line se enkrat odpre ista seja nalog; »Nova naloga« ima prednost
+      if (!kompakt && !sejaObnovljena) {
+        sejaObnovljena = true;
+        if (!novaNaloga && sp.poPosodobitvi) setIzbranaSeja((prej) => prej ?? (sp.filtri[SPOMIN_SEJE] || null));
+      }
     });
     return () => {
       zivo = false;

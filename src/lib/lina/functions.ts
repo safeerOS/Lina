@@ -2257,6 +2257,24 @@ export const posodobiLinoFn = createServerFn({ method: "POST" }).handler(async (
   return zacniPosodobitev(await sessionToken());
 });
 
+/** U1: lastnik posodobitev, ki caka konec naloge ali klica, sprozi takoj. */
+export const posodobiKljubCakanjuFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { posodobiKljubCakanju } = await import("./posodobitev.server.ts");
+  return posodobiKljubCakanju(await sessionToken());
+});
+
+/** U1: utrip glasovnega pogovora v oknu Line (posodobitev ga ne prekine). */
+export const glasovniPogovorFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  const { requireOwner } = await import("./auth.server.ts");
+  const { resolveDataDir } = await import("./store.server.ts");
+  const root = resolveDataDir();
+  await requireOwner(await sessionToken(), root);
+  (await import("./aktivni-klic.ts")).oznaciGlasovniPogovor(root);
+});
+
 // --- Naloga 28 (26. 11. 2026): samodejna preverba posodobitev. Branje vrne samo stanje v pomnilniku (brez zahteve na GitHub).
 export const obvestiloPosodobitveFn = createServerFn({ method: "GET" }).handler(async () => {
   noStore();
