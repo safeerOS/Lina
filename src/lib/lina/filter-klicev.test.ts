@@ -72,7 +72,7 @@ describe("filter klicev: cista pravila", () => {
     assert.equal(odlocitevFiltra(NEMEC, p({ zavrniTujino: false }), []), null);
     assert.equal(odlocitevFiltra(NEMEC, p({ tujinaIzjeme: "+385, +49" }), []), null);
     assert.equal(odlocitevFiltra(NEMEC, p({ tujinaIzjeme: NEMEC }), []), null);
-    assert.equal(odlocitevFiltra(NEMEC, p(), ["0049 30 555010"]), null);
+    assert.equal(odlocitevFiltra(NEMEC, p(), ["0049 00 000555"]), null);
     // »41...« brez + je lahko slovenska 041 brez nicle: ne ugibamo
     for (const s of [DOMACA, "040000181", "41000181", "4900000555", "", "anonymous", "+anonymous"]) assert.equal(odlocitevFiltra(s, p(), []), null, s);
   });
