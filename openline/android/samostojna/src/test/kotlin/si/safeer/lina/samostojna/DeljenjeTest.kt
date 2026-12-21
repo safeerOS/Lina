@@ -65,6 +65,17 @@ class DeljenjeTest {
         assertEquals(OdlocitevDeljenja.Zavrni(ZavrnitevDeljenja.NEPODPRTA_VRSTA), odloci(mime = null))
     }
 
+    /** Lastnik 21. 12. 2026: ZIP je bil v izbirniku siv. Filter v manifestu, izbirnik in odlocitev morajo sprejeti iste vrste. */
+    @Test fun zipVManifestuIzbirnikuInDeljenju() {
+        val manifest = java.io.File("../app/src/main/AndroidManifest.xml").readText()
+        for (m in VRSTE_ZIP) {
+            assertTrue(sprejemljivaVrstaDeljenja(m), m)
+            assertEquals(2, Regex("mimeType=\"${Regex.escape(m)}\"").findAll(manifest).count(), "$m: SEND in SEND_MULTIPLE")
+        }
+        val pogovor = java.io.File("../app/src/main/kotlin/si/safeer/lina/asistent/LinaPogovorPogled.kt").readText()
+        assertTrue(Regex("""EXTRA_MIME_TYPES,[^\n]*VRSTE_ZIP""").containsMatchIn(pogovor), "izbirnik priponk mora ponuditi ZIP")
+    }
+
     @Test fun mejaPriponk() {
         val sedem = List(7) { galerija }
         assertEquals(OdlocitevDeljenja.Sprejmi((0 until NAJVEC_PRIPONK).toList(), 7 - NAJVEC_PRIPONK, 0, null), odloci(AKCIJA_DELI_VEC, naslovi = sedem))

@@ -352,6 +352,7 @@
     <string name="local_task_zasedeno">Je n\'ai pas transmis la tâche car une autre tâche est déjà en cours sur l\'ordinateur. Attendez qu\'elle se termine.</string>
     <string name="local_task_napaka">Je n\'ai pas pu transmettre la tâche à cause d\'une erreur (texte de la tâche, signature du téléphone ou réponse de l\'ordinateur). Réessayez ; détails dans l\'onglet Ordinateur.</string>
     <string name="local_task_neznan">Je ne sais pas si l\'ordinateur a reçu la tâche : la demande est partie, mais aucune réponse n\'est arrivée. Vérifiez l\'onglet Ordinateur avant de la renvoyer.</string>
+    <string name="local_task_datoteka_ni">Je n\'ai pas pu transférer le fichier vers l\'ordinateur, je n\'ai donc pas transmis la tâche. Le fichier est toujours joint ; réessayez. Un ZIP peut faire 50 Mo au maximum.</string>
     <string name="local_task_preverjam">Je vérifie si l\'ordinateur accepte la tâche …</string>
     <string name="local_task_shrani_naslov">Enregistrer la tâche pour plus tard ?</string>
     <string name="local_task_shrani">Enregistrer et envoyer plus tard</string>
@@ -552,7 +553,8 @@
     <string name="chat_attach">Joindre un fichier</string>
     <string name="chat_attach_no_picker">Aucune app pour choisir des fichiers.</string>
     <string name="chat_attach_too_many">Vous pouvez joindre au plus %1$d fichiers à la fois.</string>
-    <string name="chat_attach_too_big">Le fichier %1$s dépasse 15 Mo.</string>
+    <string name="chat_attach_too_big">Le fichier %1$s est trop volumineux (15 Mo au maximum, ZIP jusqu\'à 50 Mo, tous les fichiers ensemble jusqu\'à 50 Mo).</string>
+    <string name="chat_attach_zip_mix">Un ZIP va à l’ordinateur seul ou avec des fichiers PDF, TXT et MD. Retirez les autres pièces jointes.</string>
     <string name="chat_attach_read_fail">Impossible de lire le fichier %1$s.</string>
     <string name="chat_attach_remove">Retirer la pièce jointe %1$s</string>
     <string name="chat_photo">Prendre une photo</string>
@@ -560,7 +562,7 @@
     <string name="share_switch">Accepter les images d\'autres apps</string>
     <string name="share_switch_note">Galerie ou appareil photo → Partager → Lina. Lina joint seulement le fichier ; il est envoyé quand vous touchez Envoyer.</string>
     <string name="share_off">L\'acceptation des images d\'autres apps est désactivée. Activez-la dans Paramètres → Outils web.</string>
-    <string name="share_unsupported">Lina n\'accepte que des images, des PDF et du texte d\'autres apps.</string>
+    <string name="share_unsupported">Lina n\'accepte que des images, des PDF, des ZIP et du texte d\'autres apps.</string>
     <string name="share_empty">Rien n\'a été partagé.</string>
     <string name="share_not_allowed">%1$d éléments partagés n\'ont pas été acceptés (seulement des fichiers d\'autres apps).</string>
     <string name="share_ready">Joint. Écrivez votre question et touchez Envoyer.</string>

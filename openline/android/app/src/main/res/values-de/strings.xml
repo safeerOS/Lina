@@ -351,6 +351,7 @@
     <string name="local_task_zasedeno">Ich habe die Aufgabe nicht übergeben, weil auf dem Computer bereits eine Aufgabe läuft. Warte, bis sie fertig ist.</string>
     <string name="local_task_napaka">Ich konnte die Aufgabe wegen eines Fehlers nicht übergeben (Aufgabentext, Signatur des Telefons oder Antwort des Computers). Versuche es erneut; Details im Tab Computer.</string>
     <string name="local_task_neznan">Ich weiß nicht, ob der Computer die Aufgabe erhalten hat: Die Anfrage wurde gesendet, aber es kam keine Antwort. Prüfen Sie den Tab Computer, bevor Sie sie erneut senden.</string>
+    <string name="local_task_datoteka_ni">Ich konnte die Datei nicht auf den Computer übertragen und habe die Aufgabe deshalb nicht übergeben. Die Datei ist noch angehängt; versuche es erneut. Ein ZIP darf höchstens 50 MB groß sein.</string>
     <string name="local_task_preverjam">Ich prüfe, ob der Computer die Aufgabe annimmt …</string>
     <string name="local_task_shrani_naslov">Aufgabe für später speichern?</string>
     <string name="local_task_shrani">Speichern und später senden</string>
@@ -551,7 +552,8 @@
     <string name="chat_attach">Datei anhängen</string>
     <string name="chat_attach_no_picker">Keine App zur Dateiauswahl gefunden.</string>
     <string name="chat_attach_too_many">Sie können höchstens %1$d Dateien auf einmal anhängen.</string>
-    <string name="chat_attach_too_big">Die Datei %1$s ist größer als 15 MB.</string>
+    <string name="chat_attach_too_big">Die Datei %1$s ist zu groß (höchstens 15 MB, ZIP bis 50 MB, alle Dateien zusammen bis 50 MB).</string>
+    <string name="chat_attach_zip_mix">Eine ZIP-Datei geht nur allein oder zusammen mit PDF-, TXT- und MD-Dateien an den Computer. Entferne die anderen Anhänge.</string>
     <string name="chat_attach_read_fail">Die Datei %1$s konnte nicht gelesen werden.</string>
     <string name="chat_attach_remove">Anhang %1$s entfernen</string>
     <string name="chat_photo">Foto aufnehmen</string>
@@ -559,7 +561,7 @@
     <string name="share_switch">Bilder aus anderen Apps annehmen</string>
     <string name="share_switch_note">Galerie oder Kamera → Teilen → Lina. Lina hängt die Datei nur an; gesendet wird sie, wenn Sie auf Senden tippen.</string>
     <string name="share_off">Das Annehmen von Bildern aus anderen Apps ist ausgeschaltet. Schalten Sie es unter Einstellungen → Web-Werkzeuge ein.</string>
-    <string name="share_unsupported">Lina nimmt aus anderen Apps nur Bilder, PDF und Text an.</string>
+    <string name="share_unsupported">Lina nimmt aus anderen Apps nur Bilder, PDF, ZIP und Text an.</string>
     <string name="share_empty">Es wurde nichts geteilt.</string>
     <string name="share_not_allowed">%1$d geteilte Elemente wurden nicht angenommen (nur Dateien aus anderen Apps).</string>
     <string name="share_ready">Angehängt. Schreiben Sie Ihre Frage und tippen Sie auf Senden.</string>

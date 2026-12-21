@@ -323,6 +323,7 @@
     <string name="local_task_zasedeno">I did not hand over the task because another task is already running on the computer. Wait for it to finish.</string>
     <string name="local_task_napaka">I could not hand over the task because of an error (task text, phone signature or the computer\'s reply). Try again; details are in the Computer tab.</string>
     <string name="local_task_neznan">I do not know whether the computer received the task: the request was sent but no reply came. Check the Computer tab before sending it again.</string>
+    <string name="local_task_datoteka_ni">I could not transfer the file to the computer, so I did not hand over the task. The file is still attached; try again. A ZIP can be up to 50 MB.</string>
     <string name="local_task_preverjam">Checking whether the computer accepts the task …</string>
     <string name="local_task_shrani_naslov">Save the task for later?</string>
     <string name="local_task_shrani">Save and send later</string>
@@ -524,7 +525,8 @@
     <string name="chat_attach">Attach file</string>
     <string name="chat_attach_no_picker">No app for choosing files was found.</string>
     <string name="chat_attach_too_many">You can attach at most %1$d files at once.</string>
-    <string name="chat_attach_too_big">The file %1$s is larger than 15 MB.</string>
+    <string name="chat_attach_too_big">The file %1$s is too large (15 MB at most, ZIP up to 50 MB, all files together up to 50 MB).</string>
+    <string name="chat_attach_zip_mix">A ZIP goes to the computer only on its own or with PDF, TXT and MD files. Remove the other attachments.</string>
     <string name="chat_attach_read_fail">The file %1$s could not be read.</string>
     <string name="chat_attach_remove">Remove attachment %1$s</string>
     <string name="chat_photo">Take photo</string>
@@ -532,7 +534,7 @@
     <string name="share_switch">Accept images from other apps</string>
     <string name="share_switch_note">Gallery or camera → Share → Lina. Lina only attaches the file; it is sent when you tap Send.</string>
     <string name="share_off">Accepting images from other apps is turned off. Turn it on in Settings → Web tools.</string>
-    <string name="share_unsupported">Lina accepts only images, PDF and text from other apps.</string>
+    <string name="share_unsupported">Lina accepts only images, PDF, ZIP and text from other apps.</string>
     <string name="share_empty">Nothing was shared.</string>
     <string name="share_not_allowed">%1$d shared items were not accepted (only files from other apps).</string>
     <string name="share_ready">Attached. Type your question and tap Send.</string>

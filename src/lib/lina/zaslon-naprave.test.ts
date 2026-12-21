@@ -219,6 +219,16 @@ describe("naloga 43: posnetek zaslona racunalnika", () => {
     assert.equal(klici.length, 0);
   });
 
+  it("program za posnetek ne dobi Lininih kljucev, dobi pa zaslon", async () => {
+    const root = await koren();
+    const l = lazno({ fokus: OSPREDJE }, { okolje: { DISPLAY: ":0", PATH: "/lazno", GEMINI_API_KEY: "preizkus" } });
+    let env: NodeJS.ProcessEnv | undefined;
+    const izvedi: IzvajalecZaslona = (p, a, o) => ((p === "/lazno/import" ? (env = o?.env) : 0), l.odv.izvedi!(p, a, o));
+    await poImenu(orodjaLine(root, { zaslon: { ...l.odv, izvedi } })).get("posnetek_zaslona_racunalnika")!.izvedi({ namen: "x x x" }, ctx());
+    assert.equal(env?.DISPLAY, ":0");
+    assert.equal(env?.GEMINI_API_KEY, undefined);
+  });
+
   it("okno v ospredju se med posnetkom zamenja na posto: posnetek izbrisan, model ni poklican", async () => {
     const root = await koren();
     const l = lazno({ fokus: OSPREDJE }, { oknoPo: "Mail.thunderbird" });

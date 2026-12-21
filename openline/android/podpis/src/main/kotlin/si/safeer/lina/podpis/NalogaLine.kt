@@ -20,6 +20,8 @@ data class PodpisanaNaloga(
  */
 object NalogaLine {
     const val NAJVEC_ZNAKOV = 4000
+    /** Prostor za vrstico ene priponke v besedilu naloge (pot na racunalniku do ~200, ime do 120 znakov). */
+    const val REZERVA_PRIPONKE = 500
     const val NAJKRAJSI_ID = 22
     private const val ABECEDA = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
 

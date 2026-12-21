@@ -23,10 +23,13 @@ sealed class OdlocitevDeljenja {
     data class Zavrni(val razlog: ZavrnitevDeljenja) : OdlocitevDeljenja()
 }
 
+/** ZIP pod imeni, ki jih uporabljajo ponudniki datotek; isti seznam ima izbirnik priponk (lastnik 21. 12. 2026: ZIP je bil v izbirniku siv). */
+val VRSTE_ZIP = listOf("application/zip", "application/x-zip-compressed", "application/x-zip")
+
 /** Vrste, ki jih Lina sprejme iz drugih aplikacij (enako kot filter v AndroidManifest.xml). */
 fun sprejemljivaVrstaDeljenja(mime: String?): Boolean {
     val m = mime?.lowercase()?.substringBefore(';')?.trim() ?: return false
-    return (m.startsWith("image/") && m.length > "image/".length) || m == "application/pdf" || m == "text/plain"
+    return (m.startsWith("image/") && m.length > "image/".length) || m == "application/pdf" || m == "text/plain" || m in VRSTE_ZIP
 }
 
 /**

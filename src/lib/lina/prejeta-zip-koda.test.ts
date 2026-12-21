@@ -30,6 +30,11 @@ describe("zip projekta s telefona: Lina ga odpre in prebere kodo", () => {
     const b = (await beri.izvedi({ pot: path.join(root, "zunanja-koda", id, "delo", "src", "a.ts") }, { root } as any)) as any;
     assert.ok(b.ok, JSON.stringify(b));
     assert.match(String(b.rezultat), /export const a = 1/);
+    // navodilo telefona (nalogaZaZip): po odpiranju seznam_mape nad delovno mapo, tudi v podmapah
+    const seznam = orodjaLine(root).find((x) => x.definicija.ime === "seznam_mape")!;
+    const s = (await seznam.izvedi({ pot: path.join(root, "zunanja-koda", id, "delo") }, { root } as any)) as any;
+    assert.ok(s.ok, JSON.stringify(s));
+    assert.match(String(s.rezultat), /src/);
   });
 
   it("druga datoteka v podatkih Line ostane zaprta", async () => {

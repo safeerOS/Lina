@@ -19,6 +19,7 @@ import {
   type PredlogIzdaje,
   type VrstaCiljaIzdaje,
 } from "./cevovod-izdaje.ts";
+import { okoljeUkazov } from "./okolje-ukazov.server.ts";
 
 const execFileAsync = promisify(execFile);
 export const CEVOVOD_DATOTEKA = "cevovod-izdaje.json";
@@ -32,7 +33,7 @@ export type ZagonUkaza = (
 
 async function privzetiZagon(ukaz: string, arg: string[], cwd: string, timeoutMs = 180_000): Promise<{ ok: boolean; stdout: string; stderr: string; koda: number }> {
   try {
-    const r = await execFileAsync(ukaz, arg, { cwd, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 });
+    const r = await execFileAsync(ukaz, arg, { cwd, env: await okoljeUkazov(process.env, ukaz === "gh" || ukaz === "git"), timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 });
     return { ok: true, stdout: String(r.stdout ?? ""), stderr: String(r.stderr ?? ""), koda: 0 };
   } catch (e: unknown) {
     const err = e as { stdout?: string; stderr?: string; code?: number; message?: string };

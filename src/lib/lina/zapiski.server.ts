@@ -15,6 +15,7 @@ import { loadPravila, normalizePravila, vVrstiPravil } from "./pravila.server.ts
 import { resolveDataDir, writeJson, zamenjajDatoteko, zasedenoIme } from "./store.server.ts";
 import type { CallSession } from "./types.ts";
 import { KONCNICA, NAJVEC_VELIKOST, NAJVEC_ZDRUZENIH, casIzVsebine, jeNujenZapisek, imeDatoteke, jeZdruzen, naslovZapiska, vsebinaZapiska, zdruziVsebine, type Zapisek, type ZapisekVsebina, klicateljIzVsebine, klicateljIzNaslova } from "./zapiski.ts";
+import { okoljeUkazov } from "./okolje-ukazov.server.ts";
 import { preveriMapoZapiskov, type MapaZapiskov } from "./zapiski-mapa.server.ts";
 
 const NAJVEC_NA_SEZNAMU = 1000;
@@ -398,15 +399,16 @@ export async function izberiMapoZapiskov(vnos: unknown, token: string | null, di
 export type ZagonOdpiranja = (ukaz: string, args: string[]) => Promise<boolean>;
 
 /** Odpre mapo v upravitelju datotek: izvrsi program brez lupine; napaka ob zagonu ali izhod z napako pomeni, da ne gre. */
-export const privzetiZagon: ZagonOdpiranja = (ukaz, args) =>
-  new Promise((resolve) => {
+export const privzetiZagon: ZagonOdpiranja = async (ukaz, args) => {
+  const env = await okoljeUkazov();
+  return new Promise((resolve) => {
     let konec = false;
     const koncaj = (uspelo: boolean) => {
       if (konec) return;
       konec = true;
       resolve(uspelo);
     };
-    const otrok = execFile(ukaz, args, { windowsHide: true }, (napaka) => {
+    const otrok = execFile(ukaz, args, { env, windowsHide: true }, (napaka) => {
       // explorer.exe vedno vrne 1, tudi ko mapo odpre; xdg-open vrne neniclo, ce odpiralnika ni.
       if (!napaka) return koncaj(true);
       const koda = (napaka as NodeJS.ErrnoException).code;
@@ -417,6 +419,7 @@ export const privzetiZagon: ZagonOdpiranja = (ukaz, args) =>
     otrok.once("spawn", () => setTimeout(() => koncaj(true), 400).unref());
     otrok.unref();
   });
+};
 
 export type IzidOdpiranja = { ok: boolean; mapa: string; razlog: string };
 

@@ -33,4 +33,19 @@ class PosiljanjeDatotekeTest {
         assertEquals(PosiljanjeDatoteke.Izid.Zavrnjeno("velikost"), PosiljanjeDatoteke.poslji(Lazna(OdgovorLine.Nedosegljiva), id, "a.pdf", ByteArray(0), podpisi))
         assertEquals(PosiljanjeDatoteke.Izid.Zavrnjeno("podpis"), PosiljanjeDatoteke.poslji(Lazna(OdgovorLine.Nedosegljiva), id, "a.pdf", byteArrayOf(1), { _, _, _, _ -> null }))
     }
+
+    @Test fun zipDo50MbInCelaPot() {
+        val ok = OdgovorLine.Ok("{\"sprejeto\":true,\"ime\":\"a-1-p.zip\",\"pot\":\"/srv/lina/prejete-datoteke/a-1-p.zip\"}")
+        val b = ByteArray(PosiljanjeDatoteke.NAJVEC_BAJTOV + 1)
+        assertEquals(PosiljanjeDatoteke.Izid.Poslano("a-1-p.zip", "/srv/lina/prejete-datoteke/a-1-p.zip"), PosiljanjeDatoteke.poslji(Lazna(ok), id, "p.ZIP", b, podpisi))
+        assertEquals(PosiljanjeDatoteke.Izid.Zavrnjeno("velikost"), PosiljanjeDatoteke.poslji(Lazna(ok), id, "p.pdf", b, podpisi))
+        assertEquals(PosiljanjeDatoteke.Izid.Zavrnjeno("velikost"), PosiljanjeDatoteke.poslji(Lazna(ok), id, "p.zip", ByteArray(PosiljanjeDatoteke.NAJVEC_BAJTOV_ZIP + 1), podpisi))
+    }
+
+    @Test fun enNeuspehUstaviNalogo() {
+        val p = PosiljanjeDatoteke.Izid.Poslano("a"); val z = PosiljanjeDatoteke.Izid.Zavrnjeno("vsebina")
+        assertEquals(null, PosiljanjeDatoteke.prviNeuspeh(emptyList()))
+        assertEquals(null, PosiljanjeDatoteke.prviNeuspeh(listOf(p, p)))
+        assertEquals(z, PosiljanjeDatoteke.prviNeuspeh(listOf(p, z, PosiljanjeDatoteke.Izid.Nedosegljiv)))
+    }
 }

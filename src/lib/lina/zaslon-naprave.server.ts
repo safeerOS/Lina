@@ -26,6 +26,7 @@ import { resolveDataDir, writeJson } from "./store.server.ts";
 import { vidniZnaki } from "./claude-naloge.ts";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
 import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
+import { okoljeUkazov } from "./okolje-ukazov.server.ts";
 
 export type IzvajalecZaslona = (
   program: string,
@@ -419,12 +420,14 @@ export function pozabiAplikacijoNaloge(nalogaId: string): void {
 
 /* ------------------------------------------------------------------ privzete odvisnosti */
 
-const privzetiIzvajalec: IzvajalecZaslona = (program, args, o) =>
-  new Promise((res, rej) => {
-    execFile(program, args, { encoding: "buffer", timeout: o?.timeout ?? ROK_ADB_MS, maxBuffer: o?.maxBuffer ?? 8_000_000, env: o?.env ?? process.env, windowsHide: true }, (e, stdout, stderr) =>
+const privzetiIzvajalec: IzvajalecZaslona = async (program, args, o) => {
+  const env = o?.env ?? (await okoljeUkazov());
+  return new Promise((res, rej) => {
+    execFile(program, args, { encoding: "buffer", timeout: o?.timeout ?? ROK_ADB_MS, maxBuffer: o?.maxBuffer ?? 8_000_000, env, windowsHide: true }, (e, stdout, stderr) =>
       e ? rej(e) : res({ stdout: stdout as Buffer, stderr: stderr as Buffer }),
     );
   });
+};
 
 export function privzetoNajdi(okolje: NodeJS.ProcessEnv, windows: boolean): (ime: string) => string | null {
   return (ime) => {
@@ -549,7 +552,7 @@ function pripraviZaslon(dir: string | undefined, odv: OdvisnostiZaslona) {
     const pot = path.join(mapa, `racunalnik-${zdaj()}-${randomBytes(3).toString("hex")}.png`);
     const surova = orodje.pretvori ? `${pot}.xwd` : pot;
     try {
-      const env = windows() ? { ...okolje(), LINA_ZASLON_CILJ: pot } : okolje();
+      const env: NodeJS.ProcessEnv = { ...(await okoljeUkazov(okolje())), ...(windows() ? { LINA_ZASLON_CILJ: pot } : {}) };
       const ok = await izvedi(orodje.program, orodje.args(surova, pred.id), { timeout: 60_000, env }).then(() => true).catch(() => false);
       if (ok && orodje.pretvori) await izvedi(najdi("convert")!, [`xwd:${surova}`, `png:${pot}`], { timeout: 30_000 }).catch(() => undefined);
       const st = await stat(pot).catch(() => null);

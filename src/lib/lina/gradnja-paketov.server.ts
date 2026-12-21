@@ -15,6 +15,7 @@ import { promisify } from "node:util";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import os from "node:os";
+import { okoljeUkazov } from "./okolje-ukazov.server.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -27,7 +28,7 @@ export type IzvajalecUkazov = (
 const privzetiIzvajalec: IzvajalecUkazov = async (program, args, options) => {
   const r = await execFileAsync(program, args, {
     cwd: options?.cwd,
-    env: options?.env ?? process.env,
+    env: options?.env ?? (await okoljeUkazov()),
     timeout: options?.timeout ?? 300_000,
     maxBuffer: options?.maxBuffer ?? 10_000_000,
   });

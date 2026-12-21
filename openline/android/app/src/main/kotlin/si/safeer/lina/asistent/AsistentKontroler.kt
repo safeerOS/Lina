@@ -518,7 +518,8 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
     fun poslji(vnos: String, obIzidu: ((IzidPredaje, String?) -> Unit)? = null, naRacunalnik: String? = null, priponke: List<si.safeer.lina.samostojna.Priponka> = emptyList()): Boolean {
         // izid vedno asinhrono (glavna nit), da pride za klicateljevim »Preverjam …«
         if (posiljam || nalogaId != null) { obIzidu?.let { glavna.post { it(IzidPredaje.ZASEDENO, null) } }; return false }
-        if (NalogaLine.besedilo(vnos) == null) { obIzidu?.let { glavna.post { it(IzidPredaje.NAPAKA, null) } }; return false }
+        // seznam priponk (cela pot, ime) se doda po prenosu: meja 4000 znakov se preveri vnaprej, sicer bi se datoteke prenesle zaman
+        if (NalogaLine.besedilo(vnos + "x".repeat(priponke.size * NalogaLine.REZERVA_PRIPONKE)) == null) { obIzidu?.let { glavna.post { it(IzidPredaje.NAPAKA, null) } }; return false }
         posiljam = true; napaka = null; izid = null; dnevnik.clear(); cakanje.ponastavi(); predlogi = emptyList(); spremljana = null
         // naloga 23t: nova naloga zamenja tisto, ki caka na sejo - stara se ne poslje (slepi 26t N5: PO ciscenju dnevnika, da sporocilo ostane)
         prekliciCakanje()
@@ -533,15 +534,32 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
             ciljNaloge = odtisOb
             val pov = cilj?.let { ustvari(it) }
             // E0f(b): priponke gredo na racunalnik po isti podpisani poti; naloga dobi imena datotek tam
-            val naloziene = if (pov == null) emptyList() else priponke.mapNotNull { p ->
-                val bajti = runCatching { android.util.Base64.decode(p.base64, android.util.Base64.DEFAULT) }.getOrNull() ?: return@mapNotNull null
-                val idNaprave = runCatching { NapravaKljuc.id() }.getOrNull() ?: return@mapNotNull null
-                (si.safeer.lina.podpis.PosiljanjeDatoteke.poslji(pov, idNaprave, p.ime, bajti, podpisi = { z, ime, cas, e ->
-                    NapravaKljuc.podpisiDatoteko(z, ime, cas, e)
-                }) as? si.safeer.lina.podpis.PosiljanjeDatoteke.Izid.Poslano)?.imeNaRacunalniku?.let { p.ime to it }
+            // vse ali nic (0.2.64): priponka, ki ni prispela, se je prej tiho izpustila in naloga je tekla brez datoteke
+            val prenosi = mutableListOf<Pair<String, si.safeer.lina.podpis.PosiljanjeDatoteke.Izid>>()
+            if (pov != null) for (p in priponke) {
+                val izidPrenosa = runCatching {
+                    si.safeer.lina.podpis.PosiljanjeDatoteke.poslji(pov, NapravaKljuc.id(), p.ime, p.bajti(),
+                        podpisi = { z, ime, cas, e -> NapravaKljuc.podpisiDatoteko(z, ime, cas, e) })
+                }.getOrElse { si.safeer.lina.podpis.PosiljanjeDatoteke.Izid.Zavrnjeno("branje") }
+                prenosi += p.ime to izidPrenosa
+                if (izidPrenosa !is si.safeer.lina.podpis.PosiljanjeDatoteke.Izid.Poslano) break
             }
-            val vnosZDatotekami = if (naloziene.isEmpty()) vnos
-                else vnos + "\n\nPriponke so na racunalniku v mapi prejete-datoteke:\n" + naloziene.joinToString("\n") { "- ${it.second} (${it.first})" }
+            si.safeer.lina.podpis.PosiljanjeDatoteke.prviNeuspeh(prenosi.map { it.second })?.let { neuspeh ->
+                pov?.zapri()
+                val nedosegljiv = neuspeh is si.safeer.lina.podpis.PosiljanjeDatoteke.Izid.Nedosegljiv
+                zadnjaDosegljivost = !nedosegljiv to System.currentTimeMillis()
+                naGlavni {
+                    posiljam = false
+                    val izidPredaje = if (nedosegljiv) IzidPredaje.NEDOSEGLJIV else IzidPredaje.DATOTEKA_NI
+                    dodaj(context.getString(if (nedosegljiv) si.safeer.lina.R.string.local_task_nedosegljiv else si.safeer.lina.R.string.local_task_datoteka_ni))
+                    obIzidu?.invoke(izidPredaje, null)
+                    obSpremembi()
+                }
+                return@Thread
+            }
+            val poslane = prenosi.mapNotNull { it.second as? si.safeer.lina.podpis.PosiljanjeDatoteke.Izid.Poslano } // brez izvirnega imena: tuje besedilo ne sodi v nalogo
+            val vnosZDatotekami = if (poslane.isEmpty()) vnos
+                else vnos + "\n\nPriponke so na racunalniku v mapi prejete-datoteke:\n" + poslane.joinToString("\n") { "- ${it.pot ?: it.imeNaRacunalniku}" }
             val naloga = runCatching {
                 NapravaKljuc.podpisiNalogo(NalogaLine.nakljucno(32), vnosZDatotekami, System.currentTimeMillis(), NalogaLine.nakljucno(32))
             }.getOrNull()

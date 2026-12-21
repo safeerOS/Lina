@@ -325,6 +325,7 @@
     <string name="local_task_zasedeno">Naloge nisem oddala, ker na računalniku že teče druga naloga. Počakaj, da se konča.</string>
     <string name="local_task_napaka">Naloge nisem mogla oddati zaradi napake (besedilo naloge, podpis telefona ali odgovor računalnika). Poskusi znova; podrobnosti so v zavihku Računalnik.</string>
     <string name="local_task_neznan">Ne vem, ali je računalnik nalogo prejel: zahteva je odšla, odgovora pa ni bilo. Preden jo pošlješ znova, preveri zavihek Računalnik.</string>
+    <string name="local_task_datoteka_ni">Datoteke nisem mogla prenesti na računalnik, zato naloge nisem oddala. Datoteka je še pripeta; poskusi znova. ZIP sme imeti največ 50 MB.</string>
     <string name="local_task_preverjam">Preverjam, ali računalnik nalogo sprejme …</string>
     <string name="local_task_shrani_naslov">Shranim nalogo za pozneje?</string>
     <string name="local_task_shrani">Shrani in pošlji pozneje</string>
@@ -525,7 +526,8 @@
     <string name="chat_attach">Priloži datoteko</string>
     <string name="chat_attach_no_picker">Ni aplikacije za izbiro datotek.</string>
     <string name="chat_attach_too_many">Priložite lahko največ %1$d datotek naenkrat.</string>
-    <string name="chat_attach_too_big">Datoteka %1$s je večja od 15 MB.</string>
+    <string name="chat_attach_too_big">Datoteka %1$s je prevelika (največ 15 MB, ZIP do 50 MB, vse datoteke skupaj do 50 MB).</string>
+    <string name="chat_attach_zip_mix">ZIP gre na računalnik samo sam ali skupaj z datotekami PDF, TXT in MD. Odstrani druge priponke.</string>
     <string name="chat_attach_read_fail">Datoteke %1$s ni bilo mogoče prebrati.</string>
     <string name="chat_attach_remove">Odstrani priponko %1$s</string>
     <string name="chat_photo">Fotografiraj</string>
@@ -533,7 +535,7 @@
     <string name="share_switch">Sprejemaj slike iz drugih aplikacij</string>
     <string name="share_switch_note">Galerija ali fotoaparat → Deli → Lina. Lina datoteko samo priloži; pošlje se, ko tapnete Pošlji.</string>
     <string name="share_off">Sprejemanje slik iz drugih aplikacij je izklopljeno. Vklopite ga v Nastavitvah → Spletna orodja.</string>
-    <string name="share_unsupported">Lina iz drugih aplikacij sprejme samo slike, PDF in besedilo.</string>
+    <string name="share_unsupported">Lina iz drugih aplikacij sprejme samo slike, PDF, ZIP in besedilo.</string>
     <string name="share_empty">Deljeno ni bilo nič.</string>
     <string name="share_not_allowed">Deljenih elementov, ki niso bili sprejeti (samo datoteke iz drugih aplikacij): %1$d.</string>
     <string name="share_ready">Priloženo. Napišite vprašanje in tapnite Pošlji.</string>

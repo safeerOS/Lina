@@ -80,7 +80,7 @@ class NajdbeTelefona1950Test {
         val t = telo(pogovor, "potrdiNalogoRacunalniku")
         assertTrue(t.contains("setPositiveButton") && t.contains(".pokaziVarno()"), t)
         // Naloga 11: posiljanje in »predana« sta v predajNalogo; »predana« samo po potrditvi racunalnika (SPREJETA)
-        assertTrue(t.contains("predajNalogo(asist, besedilo)"), t)
+        assertTrue(t.contains("predajNalogo(asist, besedilo, priponke, vrni)"), t)
         val p = telo(pogovor, "predajNalogo")
         // E0f b (a7c7459c): oddaja gre prek posljiZPriponkami (priponke PDF); brez priponk ta poklice posljiRacunalniku
         assertTrue((p.contains("posljiRacunalniku(besedilo") || p.contains("posljiZPriponkami(besedilo, priponke)")) && p.contains("izidNaloge("), p)

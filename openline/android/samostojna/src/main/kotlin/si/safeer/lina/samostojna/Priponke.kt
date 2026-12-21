@@ -12,8 +12,14 @@ import java.util.Base64
  */
 enum class VrstaPriponke(val opis: String) { SLIKA("slike"), PDF("PDF"), VIDEO("videa"), ZVOK("zvoka"), BESEDILO("besedila"), ARHIV("zip arhiva") }
 
-/** Binarna priponka za ponudnika (base64 brez predpone). */
-data class Priponka(val ime: String, val mime: String, val base64: String, val vrsta: VrstaPriponke)
+/**
+ * Binarna priponka za ponudnika (base64 brez predpone). Arhiv gre samo racunalniku, zato ostane v izvirnih bajtih ([surovo], base64 prazen):
+ * pretvorba 47 MB v base64 je na telefonu z mejo 192 MB zmanjkala pomnilnika (emulator 21. 12. 2026).
+ */
+class Priponka(val ime: String, val mime: String, val base64: String, val vrsta: VrstaPriponke, private val surovo: ByteArray? = null) {
+    fun bajti(): ByteArray = surovo ?: Base64.getDecoder().decode(base64)
+    val velikost: Long get() = surovo?.size?.toLong() ?: (base64.length / 4L * 3)
+}
 
 sealed class PripravljenaPriponka {
     data class Binarna(val priponka: Priponka) : PripravljenaPriponka()
@@ -25,6 +31,11 @@ const val NAJVEC_PRIPONK = 5
 const val NAJVEC_BAJTOV_PRIPONK = 15 * 1024 * 1024
 /** Zip projekta gre na racunalnik (streznik sprejme do 50 MiB), ne modelu telefona. */
 const val NAJVEC_BAJTOV_ARHIVA = 50 * 1024 * 1024
+/** Meja ene datoteke po prvih bajtih, da se prevelik video ne prebere cel v pomnilnik. */
+fun mejaPriponke(zacetek: ByteArray, n: Int): Int = if (n >= 4 && jeZip(zacetek)) NAJVEC_BAJTOV_ARHIVA else NAJVEC_BAJTOV_PRIPONK
+
+private fun jeZip(b: ByteArray) = b.size >= 4 && b[0] == 0x50.toByte() && b[1] == 0x4b.toByte() && b[2] == 0x03.toByte() && b[3] == 0x04.toByte()
+
 const val NAJVEC_ZNAKOV_DATOTEKE = 60_000
 private const val NAJVEC_ZNAKOV_IMENA = 120
 
@@ -43,7 +54,7 @@ fun zaznajVrstoPriponke(b: ByteArray, ime: String): Pair<VrstaPriponke, String>?
     if (ascii(b, 0, 4) == "RIFF" && ascii(b, 8, 4) == "WAVE") return VrstaPriponke.ZVOK to "audio/wav"
     if (ascii(b, 0, 5) == "%PDF-") return VrstaPriponke.PDF to "application/pdf"
     // zip projekta (lastnik 12. 12. 2026): ne gre modelu telefona, ampak na racunalnik (odpri_zunanjo_kodo)
-    if (u(0) == 0x50 && u(1) == 0x4b && u(2) == 0x03 && u(3) == 0x04) return VrstaPriponke.ARHIV to "application/zip"
+    if (jeZip(b)) return VrstaPriponke.ARHIV to "application/zip"
     if (ascii(b, 4, 4) == "ftyp") {
         val znamka = ascii(b, 8, 4)
         return when {
@@ -108,7 +119,10 @@ fun pripraviPriponko(imeVhod: String?, bajti: ByteArray, p: Ponudnik): Pripravlj
         val obrezano = if (besedilo.length > NAJVEC_ZNAKOV_DATOTEKE) besedilo.take(NAJVEC_ZNAKOV_DATOTEKE) + "\n[… datoteka je daljša, Lina je prebrala prvih $NAJVEC_ZNAKOV_DATOTEKE znakov]" else besedilo
         return PripravljenaPriponka.Besedilna(ime, obrezano)
     }
-    return PripravljenaPriponka.Binarna(Priponka(ime, mime, Base64.getEncoder().encodeToString(bajti), vrsta))
+    // ponudnik lahko ne pove imena: brez pripone bi racunalnik zip zavrnil (vrsta se tam preveri tudi po imenu)
+    val zImenom = if (vrsta == VrstaPriponke.ARHIV && !ime.endsWith(".zip", ignoreCase = true)) "$ime.zip" else ime
+    if (vrsta == VrstaPriponke.ARHIV) return PripravljenaPriponka.Binarna(Priponka(zImenom, mime, "", vrsta, bajti))
+    return PripravljenaPriponka.Binarna(Priponka(zImenom, mime, Base64.getEncoder().encodeToString(bajti), vrsta))
 }
 
 /** Besedilo za model: zahteva, oznake binarnih priponk in vsebina besedilnih (oznacena kot podatek, ne navodilo). */

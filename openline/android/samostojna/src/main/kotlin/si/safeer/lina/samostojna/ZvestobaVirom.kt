@@ -60,7 +60,16 @@ enum class IzidPredaje {
     ZAGON_NI_TERMINALA, ZAGON_NI_CLAUDE, ZAGON_IZKLOPLJENO, ZAGON_OPOZORILO, ZAGON_OMEJITEV, ZAGON_NAPAKA, ZAGON_ROK,
     /** Seja je odprta, ponovne oddaje pa ni sprejela (503 brez razloga zagona). */
     ZAGON_NI_SPREJELA,
+    /** Priponka ni prispela na racunalnik: naloga brez nje ni bila oddana. */
+    DATOTEKA_NI,
 }
+
+/**
+ * Vnos in datoteke se vrnejo v polje ob vsakem neuspehu; ne ob sprejemu, cakanju na sejo ali ko je racunalnik nalogo morda prejel.
+ * ZAGON_*: naloga s potjo ze prenesene datoteke je shranjena za rocno ponovitev, vrnjena bi bila na dveh mestih.
+ */
+fun vrniPriponke(izid: IzidPredaje): Boolean =
+    izid != IzidPredaje.SPREJETA && izid != IzidPredaje.ODPIRA && izid != IzidPredaje.NEZNAN && !izid.name.startsWith("ZAGON_")
 
 object PredajaNaloge {
     /** Enako kot NapakaLine.sporocilo (podpis): 503 claude-code-ni, 403 zavrnjeno, 429 prevec; drugo je napaka, ne »ni dosegljiv«. */
