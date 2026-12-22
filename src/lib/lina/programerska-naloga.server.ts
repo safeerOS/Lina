@@ -542,8 +542,8 @@ let odvisnostiZaPreizkus: Partial<OdvisnostiNaloge> | null = null;
 export function nastaviProgramerskoNalogoZaPreizkus(o: Partial<OdvisnostiNaloge> | null): void {
   odvisnostiZaPreizkus = o;
 }
-/** U1: ali pri tej podatkovni mapi zdaj tece programerska naloga iz pogovora (posodobitev je ne prekine). */
-export const programerskaNalogaTece = (root: string): boolean => tekoce.has(root);
+/** U1: programerska naloga iz pogovora, ki zdaj tece (posodobitev je ne prekine); vsaka izvedba je svoj objekt. */
+export const tekocaProgramerskaNaloga = (root: string): object | undefined => tekoce.get(root);
 /** Samo za preizkuse: pocaka konec izvedbe v ozadju. */
 export async function pocakajProgramerskoNalogo(root: string): Promise<string | null> {
   return (await zadnje.get(root)?.catch(() => null)) ?? null;
@@ -610,7 +610,8 @@ export async function zacniProgramerskoNalogo(
       return b;
     })
     .finally(() => tekoce.delete(root));
-  tekoce.set(root, { mapa, izvedba });
+  // isti objekt od priprave do konca: posodobitev po njem prepozna isto nalogo (tekocaProgramerskaNaloga)
+  Object.assign(zasedeno, { mapa, izvedba });
   zadnje.set(root, izvedba);
   return o.en
     ? (brezTestov

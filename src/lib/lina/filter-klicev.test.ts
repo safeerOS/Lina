@@ -19,6 +19,7 @@ import { klicevDanes } from "../../components/lina2/domov-povzetek.ts";
 import { kliciZaPrikaz } from "./imenik.ts";
 import { delezKratkih } from "./povzetek.ts";
 import { listCalls, publishLine } from "./service.server.ts";
+import { izmenjajSinhron, preveriZahtevo } from "./sinhron-telefon.server.ts";
 import { sprejemKlicaTelefona } from "./live/telefon-zagon.server.ts";
 import { pravaOdvisnostSluzbe, SipSluzba } from "./sip/sluzba-sip.server.ts";
 import { sprostiAktivniKlic, handleVoiceRequest } from "./voice.server.ts";
@@ -139,6 +140,52 @@ describe("filter klicev: Twilio", { concurrency: 1 }, () => {
     assert.deepEqual(kliciZaPrikaz(samo, []), []);
     assert.equal(delezKratkih(samo).koncani, 0);
   });
+  it("klic iz tujine, ki ga preusmeri telefon z Lino, gre naprej (telefon pozna stike); vse drugo iz tujine je zavrnjeno", async () => {
+    const { dir, token } = await linija();
+    await savePravila({ zavrniTujino: true }, token, dir);
+    let n = 0;
+    const klic = (preusmeril?: string) => voice(dir, { CallSid: `CA-P${++n}`, From: NEMEC, To: "+38615550123", ...(preusmeril ? { ForwardedFrom: preusmeril } : {}) });
+    const konec = () => voice(dir, { CallSid: `CA-P${n}`, From: NEMEC, To: "+38615550123", CallStatus: "completed" }, "/api/voice/status");
+    assert.match(await klic(PREUSMERITEV), /<Reject/, "telefona z Lininim filtrom ni: stikalo velja tudi za preusmerjene");
+    await izmenjajSinhron(preveriZahtevo({ rev: 0, klici: [], nezeleni: { stevilke: [], dejaven: false } }), dir);
+    assert.match(await klic(PREUSMERITEV), /<Reject/, "telefon se usklajuje, a klicev ne presoja (Lina ni privzeta aplikacija za klice)");
+    await izmenjajSinhron(preveriZahtevo({ rev: 0, klici: [], nezeleni: { stevilke: [], dejaven: true } }), dir);
+    assert.doesNotMatch(await klic(PREUSMERITEV), /<Reject/);
+    await konec();
+    await izmenjajSinhron(preveriZahtevo({ rev: 0, klici: [], nezeleni: { stevilke: [], dejaven: false } }), dir);
+    assert.doesNotMatch(await klic(PREUSMERITEV), /<Reject/, "druga naprava brez filtra (tablica) znaka telefona ne ugasne");
+    await konec();
+    assert.match(await klic(), /<Reject/, "klic naravnost na Linino stevilko");
+    assert.match(await klic("+38615550123"), /<Reject/, "ForwardedFrom je Linina stevilka: ni preusmerjen");
+    assert.match(await klic("+38615550199"), /<Reject/, "preusmerila je druga stevilka, ne lastnikov telefon");
+    await savePravila({ preusmeritev: "" }, token, dir);
+    assert.match(await klic(PREUSMERITEV), /<Reject/, "brez vpisane stevilke lastnikovega telefona ne vemo, kdo je preusmeril");
+    await blokirajStevilko(NEMEC, true, token, dir);
+    assert.match(await klic(PREUSMERITEV), /<Reject/, "rocna blokada velja vedno");
+  });
+  it("telefon, ki se teden dni ni oglasil, ne presoja vec", async () => {
+    const { dir, token } = await linija();
+    await savePravila({ zavrniTujino: true }, token, dir);
+    const zdaj = Date.now();
+    await izmenjajSinhron(preveriZahtevo({ rev: 0, klici: [], nezeleni: { stevilke: [], dejaven: true } }), dir);
+    assert.equal(await preveriKlicatelja(NEMEC, dir, PREUSMERITEV, zdaj + 6 * 86_400_000), null);
+    assert.equal(await preveriKlicatelja(NEMEC, dir, PREUSMERITEV, zdaj + 8 * 86_400_000), "tujina");
+    // sprememba na racunalniku znaka telefona ne izgubi
+    await savePravila({ tujinaIzjeme: "+43" }, token, dir);
+    assert.equal(await preveriKlicatelja(NEMEC, dir, PREUSMERITEV, zdaj), null);
+  });
+  it("SIP: glava Diversion pove, da je klic preusmeril telefon", async () => {
+    const { dir, token } = await linija();
+    await savePravila({ zavrniTujino: true }, token, dir);
+    await izmenjajSinhron(preveriZahtevo({ rev: 0, klici: [], nezeleni: { stevilke: [], dejaven: true } }), dir);
+    await potrdiOpozorilo(dir);
+    const { sprejem } = pravaOdvisnostSluzbe(dir);
+    assert.equal((await sprejem("SIP1", NEMEC, PREUSMERITEV)).ok, false);
+    const razlogi = (await zavrnjeniKlici(dir)).map((k) => k.callSid);
+    assert.deepEqual(razlogi, [], "ni zavrnjen kot tujina (ustavi ga sele kasnejsi pogoj)");
+    await sprejem("SIP2", NEMEC, "");
+    assert.deepEqual((await zavrnjeniKlici(dir)).map((k) => k.callSid), ["SIP2"]);
+  });
   it("stik iz imenika in VIP iz tujine nista zavrnjena; blokiran stik je", async () => {
     const { dir, token } = await linija();
     await savePravila({ zavrniTujino: true }, token, dir);
@@ -208,7 +255,7 @@ describe("filter klicev: SIP in telefon", () => {
     assert.equal((await b("./live/telefon-zagon.server.ts")).match(/sprejem: \(sid, od\) => sprejemTelefonaZOpozorilom\(root, sid, undefined, od\)/g)?.length, 2);
     assert.match(await b("./live/telefon-prikljucek.ts"), /o\.sprejem\(sid, klic\.remoteNumber\)/);
     assert.match(await b("./live/telefon-lokalni.ts"), /o\.sprejem\(k\.sid, k\.od\)/);
-    assert.match(await b("./voice.server.ts"), /if \(await preveriKlicatelja\(params\.From \?\? "", r\)\) return;/);
+    assert.match(await b("./voice.server.ts"), /if \(await preveriKlicatelja\(params\.From \?\? "", r, preusmeril\(params\)\)\) return;/);
   });
 });
 

@@ -50,7 +50,7 @@ import { rokZbira } from "./trajanje.ts";
 import { REZERVA_PO_POZDRAVU_MS, stevilkaBesedno } from "./osebna-polnila.ts";
 import { odlocitevLinije } from "./ure.ts";
 import { jeLinijaZasedena, ZASEDENOST_IZTEK_MS, type AktivniKlic } from "./zasedenost.ts";
-import { aktivniKlici, klicTece } from "./aktivni-klic.ts";
+import { aktivniKlici, klicTece, koncajZvonjenje, oznaciZvonjenje } from "./aktivni-klic.ts";
 import { Zbiralnik, trenutniZbiralnik, vZbiralniku } from "./meritve.server.ts";
 import type { ModelRazumevanja } from "./razumevanje.server.ts";
 import { ogrejZaKlic } from "./ogrevanje-klica.server.ts";
@@ -355,6 +355,7 @@ export function sprostiAktivniKlic(root: string, sid: string): void {
 
 function pocistiKlic(root: string, sid: string): void {
   if (aktivniKlici.get(root)?.sid === sid) aktivniKlici.delete(root);
+  koncajZvonjenje(root, sid);
   // podatki klicatelja ne zivijo v topli seji po koncu klica (pregled agy 19. 12.)
   koncajToploTajnico(root, sid);
   const predpona = `${root}\n${sid}\n`;
@@ -524,6 +525,9 @@ const NUJNI_POTRDI_REZERVA_EN = "Urgent call. Press 1 to accept.";
 /** Zgornja meja prevezanega nujnega klica (s): Dial brez timeLimit bi lahko tekel brez konca na racun lastnika. */
 const NAJDALJSA_PREVEZAVA_SEK = 1800;
 
+/** Stevilka, ki je klic preusmerila na Lino; nekateri operaterji v ForwardedFrom zapisejo kar klicano stevilko. */
+const preusmeril = (p: Record<string, string>): string => (istaStevilka(p.ForwardedFrom ?? "", p.To ?? "") ? "" : (p.ForwardedFrom ?? ""));
+
 function dial(stevilka: string, timeout: number, action: string, status: string, timeLimitSek?: number, potrdiUrl?: string): string {
   // answerOnBridge: klicatelj slisi zvonjenje, dokler se osebni telefon ne oglasi (ne tiho povezavo z odzivnikom).
   const omejitev = timeLimitSek ? ` timeLimit="${Math.max(60, Math.min(NAJDALJSA_PREVEZAVA_SEK, Math.round(timeLimitSek)))}" answerOnBridge="true"` : "";
@@ -646,7 +650,7 @@ async function obdelajVoiceZahtevo(
         const r = resolveDataDir(dir);
         // pregled agy 19. 12.: ne ob zavrnjenem Twiliu, zaprti liniji ali poti Live (tam seje nihce ne uporabi)
         if (await (await import("./zasebno-varovala.server.ts")).zavrniTwilioObPravilu(r)) return;
-        if (await preveriKlicatelja(params.From ?? "", r)) return;
+        if (await preveriKlicatelja(params.From ?? "", r, preusmeril(params))) return;
         if (!(await loadLine(r)).open || (await loadPravila(r)).naPot === "live") return;
         await (await import("./tajnica-svetovalec.server.ts")).pripraviTajnicoObKlicu(r, params.CallSid!);
       })().catch(() => undefined);
@@ -699,6 +703,9 @@ async function obdelajVoiceZahtevo(
   };
 
   const root = resolveDataDir(dir);
+  // U1: konec zveze z lastnikovim telefonom, pred vsako drugo odlocitvijo. Statusni klic klicanega kraka pride tik pred action.
+  if (params.DialCallStatus) koncajZvonjenje(root, params.CallSid ?? "");
+  else if (params.ParentCallSid && url.pathname.endsWith("/status")) koncajZvonjenje(root, params.ParentCallSid, 30_000);
   const ura = moznosti.ura ?? (() => Date.now());
   zazeniCiscenjeOpravil();
   zazeniCiscenjeZvoka(root);
@@ -744,7 +751,7 @@ async function obdelajVoiceZahtevo(
     }
     // T2/T3: crna lista in tujina, samo ob prihodu klica in pred vsakim govorom (Reject = klic ni sprejet in ni zaracunan)
     if (url.pathname.endsWith("/incoming") && !params.ParentCallSid && !params.DialCallStatus && (params.CallStatus ?? "").trim().toLowerCase() !== "completed") {
-      const razlog = await preveriKlicatelja(params.From ?? "", root);
+      const razlog = await preveriKlicatelja(params.From ?? "", root, preusmeril(params));
       if (razlog) {
         if (callSid) await zapisiZavrnjenKlic({ callSid, from: params.From ?? "", razlog }, root);
         return poslji("<Reject/>");
@@ -1033,6 +1040,7 @@ async function obdelajVoiceZahtevo(
           // (posnetek klica, pobrise se s klicem), da Lina po vrnitvi klica ne govori v glasu posrednika.
           for (const stavek of [t("nujniNeOglasi"), t("osebnaSporocilo")]) void predpripraviOdgovor(stavek, root, result.call.callSid);
           const poDialu = `${action}?nujni=1&obr=${result.call.obrat ?? 1}`;
+          oznaciZvonjenje(root, result.call.callSid);
           return poslji(`${spoken}${dial(prevezava.stevilka, prevezava.cakanjeSek, poDialu, statusUrl, (pravila.najdaljsiPogovorMinut || 30) * 60, `${origin}/api/voice/potrdi?sid=${encodeURIComponent(result.call.callSid)}`)}`);
         }
         return poslji(zZbiranjem(spoken, hangup ? null : naprej, timeout, tisinaZa(result.call)));
@@ -1167,6 +1175,7 @@ async function obdelajVoiceZahtevo(
           Boolean(klicana) &&
           (istaStevilka(klicana, params.To ?? "") || istaStevilka(klicana, params.ForwardedFrom ?? ""));
         if (klicana && !zanka && !jeNedovoljenaPreusmeritev(klicana, pravila.dovoljenePredpone ?? "")) {
+          if (callSid) oznaciZvonjenje(root, callSid);
           return poslji(dial(klicana, pravila.cakanjeSekund, action, statusUrl));
         }
         // Brez stevilke, zanka, ForwardedFrom ali premijska: javne stevilke ne klicemo.

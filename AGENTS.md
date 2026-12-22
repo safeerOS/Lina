@@ -1482,7 +1482,9 @@ uporabnik vklopil ter zapisoval pogovor, izklopil se bo samo ko ga bo uporabnik 
   klicev ostane zapis »zavrnjen: tujina« (stevilka, cas). Izjeme: seznam dovoljenih drzav (npr. +385, +43, +39) in posameznih stevilk;
   stevilke iz imenika/zaupani klicatelji niso blokirani. Skrite/neznane stevilke: locena izbira (ne meša z tujino).
   Doloci VSAK UPORABNIK SAM (lastnik 21. 12. 2026), tudi drzave, iz katerih klice sprejema; ostale tuje se zavrnejo. Dokler ne izbere,
-  se nic ne zavraca. Jasno stikalo, izbira drzave po imenu in seznam izjem; v carovniku
+  se nic ne zavraca. Klica iz tujine, ki ga na Lino preusmeri uporabnikov telefon (ForwardedFrom ali SIP Diversion = vpisana stevilka za
+  preusmeritev) z dejavnim Lininim filtrom (telefon ga potrdi ob uskladitvi, velja 7 dni), racunalnik ne zavrne, ker stike pozna samo
+  telefon; to velja tudi, ko je telefon izklopljen. Rocna blokada velja vedno, brez oznake preusmeritve pa samo Linin imenik (0.2.64). Jasno stikalo, izbira drzave po imenu in seznam izjem; v carovniku
   podjetja vprasanje »Ali imate stranke v tujini?« -> ce da, predlaga izjeme. Opozorilo v namigu: prevaranti pogosto ponaredijo
   slovensko stevilko, zato blokada tujine ne ustavi vseh prevar. V KODI od 0.2.64: Twilio in SIP na racunalniku; Android pred
   zvonjenjem (`FilterKlicevStoritev`, druga plast `GatewayInCallService.rejectIfNezelen`, pravila `protocol/FilterKlicev.kt` = `filter-klicev.ts`).

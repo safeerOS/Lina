@@ -20,7 +20,7 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import { koncajStreznik } from "../izhod-lupine.ts";
-import { aktivniKlici, glasovniPogovorTece, prenosGradnjeTece } from "./aktivni-klic.ts";
+import { aktivniKlici, glasovniPogovorTece, prenosiGradenj, zvoneciKlici } from "./aktivni-klic.ts";
 import { requireOwner } from "./auth.server.ts";
 import { jeKoncnaFaza, type VodjaNaloge } from "./claude-naloge-vodja.ts";
 import { jeLinuxAmd64 } from "./platforma.server.ts";
@@ -114,8 +114,8 @@ export type Odvisnosti = {
   zdaj?: () => number;
   /** Samo za preizkuse (preizkusni kljuc); privzeto JAVNI_KLJUC_IZDAJ. */
   javniKljuc?: string;
-  /** U1: kaj tece (privzeto kajTece) in razmik med preverbami. */
-  kajTece?: (root: string) => Promise<RazlogCakanja | null>;
+  /** U1: kaj tece (privzeto tekoceDelo) in razmik med preverbami. */
+  tekoceDelo?: (root: string) => Promise<TekoceDelo>;
   korakMs?: number;
   /** U1: konec streznika in z njim Line (privzeto koncajStreznik). */
   zapri?: () => void;
@@ -270,7 +270,7 @@ export function odv(o: Odvisnosti) {
     env: o.env ?? process.env,
     zdaj: o.zdaj ?? Date.now,
     javniKljuc: o.javniKljuc ?? JAVNI_KLJUC_IZDAJ,
-    kajTece: o.kajTece ?? kajTece,
+    tekoceDelo: o.tekoceDelo ?? tekoceDelo,
     korakMs: o.korakMs ?? 3000,
     zapri: o.zapri ?? (() => void koncajStreznik()),
   };
@@ -432,37 +432,53 @@ export function posodobitevTece(): boolean {
   return tece;
 }
 
+/** U1: delo, ki ga zaprtje Line prekine: kljuc dela (id ali objekt izvedbe) -> razlog cakanja. */
+export type TekoceDelo = Map<unknown, RazlogCakanja>;
 /**
- * U1: kaj bi zaprtje Line zdaj prekinilo; null = varen trenutek. Napaka branja je »neznano«, nikoli prosto. Naloga orkestratorja, ki caka
- * lastnika, ne steje (stanje je na disku, po zagonu se nadaljuje). Agent v svojem terminalu bi zaprtje prezivel, a steje, dokler ima
- * terminal odprt: lastnik vidi razlog in lahko posodobi takoj.
+ * U1: kaj bi zaprtje Line zdaj prekinilo; prazno = varen trenutek. Napaka branja je »neznano«, nikoli prosto. Kljuc loci posamezno delo (ne
+ * vrste): lastnikov »posodobi zdaj« velja samo za delo, ki ga je takrat videl. Naloga orkestratorja, ki caka lastnika, ne steje (stanje je na
+ * disku, po zagonu se nadaljuje). Agent v svojem terminalu bi zaprtje prezivel, a steje, dokler ima terminal odprt: lastnik vidi razlog in
+ * lahko posodobi takoj.
  */
-export async function kajTece(root: string): Promise<RazlogCakanja | null> {
+export async function tekoceDelo(root: string): Promise<TekoceDelo> {
+  const delo: TekoceDelo = new Map();
   try {
     const { jeZankaNalogeVTeku, MAPA_ORKESTRATORJA } = await import("./orkestrator.server.ts");
     const { stanjeVprasanjZaRoot } = await import("./vprasanja-agentov.server.ts");
-    const { programerskaNalogaTece } = await import("./programerska-naloga.server.ts");
+    const { tekocaProgramerskaNaloga } = await import("./programerska-naloga.server.ts");
     const { odgovorVTeku } = await import("./asistent-pogovor.server.ts");
     const { DATOTEKA_STANJA } = await import("./claude-naloge.server.ts");
+    const { kodaTekoceZanke } = await import("./zanka-zaslona.server.ts");
     // branje brez karantene: stanjeClaudeNalog bi pokvarjeno datoteko premaknil in vrnil prazen seznam (= prosto)
     const zapis = await readJsonFile<{ naloge?: unknown; zdruzitve?: unknown }>(root, DATOTEKA_STANJA);
     const naDisku = await tekoceNaDisku(path.join(root, MAPA_ORKESTRATORJA));
     // od tu naprej brez await: vsa stanja so iz istega trenutka
     // kot klicTeceZdaj v voice.server.ts, ki ga pot telefona ne sme uvoziti (kanal-claude.test.ts 4.4 T1-S2)
     const klic = aktivniKlici.get(root);
-    if (klic && Date.now() - klic.zadnji < ZASEDENOST_IZTEK_MS) return "klic";
-    if (programerskaNalogaTece(root) || prenosGradnjeTece(root)) return "naloga";
-    if (stanjeVprasanjZaRoot(root).teki.some((t) => t.stanje === "tece" && (!/^o-[a-f0-9]{16}$/.test(t.naloga) || jeZankaNalogeVTeku(t.naloga)))) return "naloga";
+    if (klic && Date.now() - klic.zadnji < ZASEDENOST_IZTEK_MS) delo.set(`klic ${klic.sid}`, "klic");
+    for (const sid of zvoneciKlici(root)) delo.set(`klic ${sid}`, "klic");
+    const programerska = tekocaProgramerskaNaloga(root);
+    if (programerska) delo.set(programerska, "naloga");
+    for (const prenos of prenosiGradenj) if (prenos.startsWith(`${root}\u0000`)) delo.set(prenos, "naloga");
+    const zaslon = kodaTekoceZanke(root);
+    if (zaslon !== null) delo.set(`zaslon ${zaslon}`, "naloga");
+    for (const t of stanjeVprasanjZaRoot(root).teki) if (t.stanje === "tece" && (!/^o-[a-f0-9]{16}$/.test(t.naloga) || jeZankaNalogeVTeku(t.naloga))) delo.set(t.naloga, "naloga");
     const naloge = zapis?.naloge ?? [];
-    if (!Array.isArray(naloge)) return "neznano";
-    if (naloge.some(terminalDela) || vodjaDela(naloge as ZapisVodje[], zapis?.zdruzitve)) return "naloga";
-    if (odgovorVTeku(root) || glasovniPogovorTece(root)) return "pogovor";
+    if (!Array.isArray(naloge)) return delo.set("neznano", "neznano");
+    for (const n of naloge) if (terminalDela(n)) delo.set(`terminal ${n.pid}`, "naloga");
+    for (const id of vodjaDela(naloge as ZapisVodje[], zapis?.zdruzitve)) delo.set(`vodja ${id}`, "naloga");
+    const odgovor = odgovorVTeku(root);
+    if (odgovor) delo.set(odgovor, "pogovor");
+    if (glasovniPogovorTece(root)) delo.set("glas", "pogovor");
     // disk pravi »tece«, ta kopija modula orkestratorja zanke nima: dvom
-    return naDisku.some((id) => !jeZankaNalogeVTeku(id)) ? "neznano" : null;
+    for (const id of naDisku) if (!jeZankaNalogeVTeku(id)) delo.set(`disk ${id}`, "neznano");
+    return delo;
   } catch {
-    return "neznano";
+    return new Map([["neznano", "neznano"]]);
   }
 }
+/** Prvi razlog, zakaj bi zaprtje Line zdaj kaj prekinilo; null = varen trenutek. */
+export const kajTece = async (root: string): Promise<RazlogCakanja | null> => [...(await tekoceDelo(root)).values()][0] ?? null;
 
 /**
  * Naloge orkestratorja, ki so na disku »tece« in pred kratkim zapisane (id). Preverba, neodvisna od stanja v pomnilniku.
@@ -484,18 +500,19 @@ async function tekoceNaDisku(mapa: string): Promise<string[]> {
 type ZapisVodje = { id?: string; stanje?: string; kopija?: string; vodja?: Partial<VodjaNaloge> } | null;
 /**
  * Vodja nalog (pregled, zdruzitev, preizkusi do 20 min) dela ali bo takoj zacel. Zastavica v claude-naloge.server.ts ni izvozena, zato po
- * zapisu na disku in istih pravilih kot izberiDeloVodje; koraki, ki cakajo agenta ali lastnika, ne stejejo.
+ * zapisu na disku in istih pravilih kot izberiDeloVodje; koraki, ki cakajo agenta ali lastnika, ne stejejo. Vrne id nalog in zdruzitev.
  */
-function vodjaDela(naloge: ZapisVodje[], zdruzitve: unknown): boolean {
+function vodjaDela(naloge: ZapisVodje[], zdruzitve: unknown): string[] {
   const po = (id: string | undefined) => naloge.find((n) => n?.id === id);
-  return Object.values((zdruzitve ?? {}) as Record<string, { osvezi?: boolean } | null>).some((z) => z?.osvezi === true) || naloge.some((n) => {
+  const osvezitve = Object.entries((zdruzitve ?? {}) as Record<string, { osvezi?: boolean } | null>).filter(([, z]) => z?.osvezi === true).map(([id]) => id);
+  return [...osvezitve, ...naloge.filter((n) => {
     const v = n?.vodja;
     if (!v?.faza || jeKoncnaFaza(v.faza) || n?.kopija === undefined) return false;
     if (v.faza === "dela") return n.stanje === "koncano" || n.stanje === "nepopolno";
     if (v.faza !== "zdruzi") return po(v.korak)?.stanje === "koncano";
     const osnova = v.odcep ? po(v.odcep)?.vodja?.faza : "zdruzeno";
     return !osnova || jeKoncnaFaza(osnova);
-  });
+  }).map((n) => n?.id ?? "")];
 }
 
 /** Isti proces, kot ga je zagnala Lina (PID in cas zagona iz zapisa naloge), se tece. */
@@ -513,21 +530,23 @@ const OBVESTILO_CAKANJA: Record<RazlogCakanja, string> = {
 };
 
 /** U1: posodobitev, ki caka varen trenutek (ena naenkrat, kot `tece`). */
-let cakanje: { razlog: RazlogCakanja; razlicica: string; dovoli: () => Promise<void> } | null = null;
+let cakanje: { razlog: RazlogCakanja; delo: TekoceDelo; razlicica: string; dovoli: () => Promise<void> } | null = null;
 
 /**
  * Skripta vprasa dvakrat: »pripravljen« (sme odpreti okno za geslo) in »overjeno« (sme zapreti Lino). »Da« dobi v varnem trenutku ali ko jo
- * sprozi lastnik; njegova odlocitev velja po geslu samo za razlog, ki ga je videl (klic, ki se zacne pozneje, zaprtje zadrzi).
+ * sprozi lastnik; njegova odlocitev velja samo za delo, ki mu je bilo pokazano (drugo tekoce in poznejse delo zaprtje zadrzi in dobi svoj napis).
  * Po drugem »da« se streznik konca takoj, ko cev »da« sprejme in skripta se tece; sicer (EPIPE) bi Lina ostala zaprta brez namestitve.
  */
 function obVprasanjuSkripte(otrok: Otrok, o: Odv, root: string, razlicica: string): void {
   const { stdin, stdout } = otrok;
   if (!stdin || !stdout) return;
   stdin.on("error", () => undefined); // skripta se je koncala pred odgovorom
-  let kljub: RazlogCakanja | null = null;
+  const kljub = new Set<unknown>();
   const vprasaj = (zapiranje: boolean): void => {
     let javljeno: RazlogCakanja | null = null;
     let znak = false;
+    let casovnik: ReturnType<typeof setTimeout> | undefined;
+    let krog = 0;
     const dovoli = (): void => {
       cakanje = null;
       if (!zapiranje) return void stdin.write("da\n");
@@ -550,27 +569,34 @@ function obVprasanjuSkripte(otrok: Otrok, o: Odv, root: string, razlicica: strin
     };
     const moje: NonNullable<typeof cakanje> = {
       razlog: "neznano",
+      delo: new Map(),
       razlicica,
-      dovoli: async () => {
-        kljub = moje.razlog;
-        if (!zapiranje || (await pripraviZaprtje())) dovoli();
+      dovoli: () => {
+        for (const [kljuc, razlog] of moje.delo) if (razlog === moje.razlog) kljub.add(kljuc);
+        return preveri();
       },
     };
     cakanje = moje;
     const preveri = async (): Promise<void> => {
-      const razlog = await o.kajTece(root).catch(() => "neznano" as const);
-      if (cakanje !== moje) return; // vmes jo je sprozil lastnik ali se je skripta koncala
-      if (razlog === null || razlog === kljub) {
+      clearTimeout(casovnik);
+      const mojKrog = ++krog;
+      const delo = await o.tekoceDelo(root).catch((): TekoceDelo => new Map([["neznano", "neznano"]]));
+      if (cakanje !== moje || mojKrog !== krog) return; // vmes jo je sprozil lastnik ali se je skripta koncala
+      const zadrzi: TekoceDelo = new Map([...delo].filter(([kljuc]) => !kljub.has(kljuc)));
+      const razlog = [...zadrzi.values()][0];
+      if (!razlog) {
         if (!zapiranje || znak) return dovoli();
         // znak pred »da« (potem se streznik konca), nato se enkrat preverba: med zapisom se je lahko zacel klic
-        znak = true;
-        return (await pripraviZaprtje()) ? preveri() : undefined;
+        znak = await pripraviZaprtje();
+        return znak ? preveri() : undefined;
       }
       if (znak) await odpriPogovorPoZagonu(root, false);
       znak = false;
       moje.razlog = razlog;
+      moje.delo = zadrzi;
       if (razlog !== javljeno) stdin.write(`${OBVESTILO_CAKANJA[(javljeno = razlog)]}\n`);
-      setTimeout(() => void preveri(), o.korakMs).unref();
+      casovnik = setTimeout(() => void preveri(), o.korakMs);
+      casovnik.unref();
     };
     void preveri();
   };

@@ -336,6 +336,25 @@ describe("NALOGA-100c CR16: izid ostane, ce dostava v pogovor ne uspe", () => {
   });
 });
 
+describe("U1: posodobitev isto nalogo prepozna od priprave mape do konca", () => {
+  it("objekt naloge je med pripravo in izvedbo isti, po koncu ga ni", async () => {
+    const dir = await mkdtemp(path.join(KOREN, "u1-d-"));
+    const dom = await mkdtemp(path.join(KOREN, "u1-dom-"));
+    const { tekocaProgramerskaNaloga } = await import("./programerska-naloga.server.ts");
+    let medPripravo: object | undefined;
+    nastaviProgramerskoNalogoZaPreizkus({ dom, meje: async () => ((medPripravo = tekocaProgramerskaNaloga(dir)), { prepovedane: [], podatki: dir }), zazeni: nodeTest, zamikiDostave: [0] });
+    try {
+      await zacniProgramerskoNalogo(dir, KRATKA, { mapa: null }, { model: async () => ({ ok: true, text: bloki(false) }) }, async () => undefined);
+      assert.ok(medPripravo);
+      assert.equal(tekocaProgramerskaNaloga(dir), medPripravo);
+      await pocakajProgramerskoNalogo(dir);
+      assert.equal(tekocaProgramerskaNaloga(dir), undefined);
+    } finally {
+      nastaviProgramerskoNalogoZaPreizkus(null);
+    }
+  });
+});
+
 describe("Telefon vedno dobi izid: izidObZavrnitvi tudi zavrnitev (zasedeno, neuspela mapa) poslje v dodaj", () => {
   it("druga naloga med tekoco in naloga z neveljavno mapo -> dodaj dobi natanko vrnjeno besedilo", async () => {
     const dir = await mkdtemp(path.join(KOREN, "izid-d-"));

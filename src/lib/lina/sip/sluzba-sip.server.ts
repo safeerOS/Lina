@@ -42,7 +42,7 @@ export type OdvisnostiSluzbe = {
   /** Ustvari odjemalca (preizkusi dodajo 127.0.0.1 in kratke casovnike). */
   odjemalec?(k: SipKonfiguracija): SipOdjemalec;
   /** Ali Lina klic sprejme (zasede linijo); sicer status SIP. */
-  sprejem(callSid: string, klicatelj?: string): Promise<Sprejem>;
+  sprejem(callSid: string, klicatelj?: string, preusmeril?: string): Promise<Sprejem>;
   odvisnostiMosta(): OdvisnostiMostaSip;
   /** Sprosti linijo po koncu klica (idempotentno). */
   sprosti(callSid: string): void;
@@ -214,7 +214,7 @@ export class SipSluzba {
     const callSid = novSidSip();
     let sprejem: Sprejem;
     try {
-      sprejem = await this.odv.sprejem(callSid, klic.klicatelj);
+      sprejem = await this.odv.sprejem(callSid, klic.klicatelj, klic.preusmeril);
     } catch {
       sprejem = { ok: false, status: 500, razlog: "Server Internal Error" };
     }
@@ -288,9 +288,9 @@ export function pravaOdvisnostSluzbe(root: string): OdvisnostiSluzbe {
   return {
     konfiguracija: () => sipKonfiguracija(root),
     // Opozorilo ob prvem zagonu (lastnik 24. 11. 2026): brez potrditve »Razumem« Lina klica ne sprejme.
-    sprejem: async (sid, klicatelj = "") => {
+    sprejem: async (sid, klicatelj = "", preusmeril = "") => {
       if (!(await opozoriloPotrjeno(root))) return BREZ_OPOZORILA;
-      const razlog = await preveriKlicatelja(klicatelj, root);
+      const razlog = await preveriKlicatelja(klicatelj, root, preusmeril);
       if (!razlog) return sprejemKlicaSip(root, sid);
       await zapisiZavrnjenKlic({ callSid: sid, from: klicatelj, razlog }, root);
       return { ok: false, status: 603, razlog: "Decline" };
