@@ -323,13 +323,13 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         try {
           const { izvleciBesedilo, MEJE_LASTNIKA } = await import("./dokument-izvlecek.server.ts");
           const iz = await izvleciBesedilo(path.basename(p.pot), await readFile(p.pot), MEJE_LASTNIKA);
-          const prerez = iz.skrajsano ? "\nPOZOR: prebran je samo zacetek dokumenta; to povej lastniku in ne racunaj skupnih vsot." : "";
+          const prerez = iz.skrajsano ? "\nPOZOR: prebran je samo zacetek dokumenta, do konca zadnje cele vrstice; zneskov in vsot v neprebranem delu ne poznas. To povej lastniku in ne racunaj skupnih vsot." : "";
           // lastnikov da 21. 12.: kaj je izpusceno (samo vrsta, nikoli skrita vsebina), da Lina to pove lastniku
-          const vrste = { skrito: "skrito besedilo ali skrite vrstice, stolpci, celice", skritiListi: "skriti listi", nevidniZnaki: "nevidni znaki", neprebrano: "znaki ali stevilke seznamov, ki jih bralnik ne zna prebrati" } as const;
-          const izpuscene = (iz.izpusceno ?? []).filter((x) => x !== "pregled") as Array<keyof typeof vrste>;
-          const izpust = izpuscene.length
-            ? `\nPOZOR: del dokumenta ni prebran (${izpuscene.map((x) => vrste[x]).join(", ")}): Word ali Excel ga ne pokazeta ali ga bralnik ne zna prebrati, zato ga ni v besedilu spodaj; povej lastniku.`
-            : "";
+          const vrste = { skrito: "skrito besedilo ali skrite vrstice, stolpci, celice", skritiListi: "skriti listi", nevidniZnaki: "nevidni znaki" } as const;
+          const izpuscene = (iz.izpusceno ?? []).filter((x) => x !== "pregled" && x !== "neprebrano") as Array<keyof typeof vrste>;
+          const izpust =
+            (izpuscene.length ? `\nPOZOR: del dokumenta ni prebran (${izpuscene.map((x) => vrste[x]).join(", ")}): Word ali Excel ga ne pokazeta, zato ga ni v besedilu spodaj; povej lastniku.` : "") +
+            (iz.izpusceno?.includes("neprebrano") ? "\nPOZOR: del vidne vsebine ni prebran (npr. komentar, sledena sprememba, grafikon, besedilno polje, vdelan predmet, enacba, znak posebne pisave ali stevilka seznama): v besedilu spodaj manjka ali je nepopoln; povej lastniku." : "");
           const pregled = iz.izpusceno?.includes("pregled") ? "\nPOZOR: vidnosti dela besedila ni bilo mogoce preveriti (besedilo je spodaj, a morda ga lastnik v dokumentu ne vidi); ce je pomembno, povej lastniku." : "";
           return { ok: true, rezultat: `Dokument ${path.basename(p.pot)} (${iz.vrsta}):${prerez}${izpust}${pregled}\n${iz.besedilo}` };
         } catch (e) {
