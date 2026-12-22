@@ -176,6 +176,10 @@ export function razvrstiDejanje(orodje: string, vnos: Record<string, unknown>, d
     const p = typeof vnos.pot === "string" ? vnos.pot : "";
     if (!p) r.add("neznano");
     if (jeNastavitvena(path.normalize(p)) || IZVRSLJIVO.test(p)) r.add("nastavitve");
+  } else if (orodje === "premakni_datoteke") {
+    const poti = Array.isArray(vnos.premiki) ? vnos.premiki.flatMap((x: { iz?: unknown; v?: unknown } | null) => [x?.iz, x?.v]) : [];
+    if (!poti.length || poti.some((p) => typeof p !== "string")) r.add("neznano");
+    else if (poti.some((p) => jeNastavitvena(path.normalize(p as string)) || IZVRSLJIVO.test(p as string))) r.add("nastavitve");
   } else if (ORODJA_OMREZJA.has(orodje) || ORKESTRATOR_SPLET.has(orodje)) {
     r.add("omrezje");
   } else if (!ZNANA_DRUGA.has(orodje)) {

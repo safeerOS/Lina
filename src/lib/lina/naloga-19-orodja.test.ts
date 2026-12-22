@@ -41,6 +41,8 @@ const F2 = [
   "vsakdan", // prosti viri (17. 12. 2026): prosti javni viri brez kljuca, samo branje
   "n8n", // dodatki (17. 12. 2026): seznam tokov brez potrditve, zagon po lastnikovem »da«
   "brskaj_splet", // 16. 12. 2026: TinyFish TinyAgent, samo branje (brskaj-splet.test.ts)
+  "premakni_datoteke", // 21. 12. 2026: premik in preimenovanje vec datotek z eno potrditvijo (premiki.test.ts)
+  "izracunaj_tabelo", // 21. 12. 2026: tocen izracun iz CSV/XLSX (tabela-racun.test.ts)
 ];
 /** Naloga 38: orodja programiranja (delo Antigravity, lastnik 28. 11. 2026); register je zaklenjen, nova orodja se dodajo tu z varovali. */
 const PROGRAMIRANJE_BRANJE = [

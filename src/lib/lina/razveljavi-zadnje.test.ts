@@ -606,16 +606,16 @@ describe("zaporedna klika: gumb kaze dejanje, ki je res na vrsti", () => {
     assert.match(sl, /0 od 1[\s\S]*c\.txt: na prejšnjem mestu je zdaj mapa$/);
   });
 
-  it("izvirnik pod skritim imenom: Lina pove, kje je, ne da se je spremenil", async () => {
+  it("izvirnik pod skritim imenom: Lina ga vrne na prejšnje mesto in lastnikove datoteke pod novim imenom ne prepiše", async () => {
     const n = await naloga([await premik("b.txt", "c.txt")]);
     const { sklopi } = JSON.parse(await beri(path.join(root, DATOTEKA_PREMIKOV))) as { sklopi: Array<{ pari: Array<{ umik: string }> }> };
     const skrito = p(sklopi.at(-1)!.pari[0]!.umik);
     await rename(p("c.txt"), skrito);
     await writeFile(p("c.txt"), "lastnikova");
     const [sl, en] = await vObehJezikih(n);
-    assert.ok(sl.endsWith(`- ${p("c.txt")}: izvirnik je pod skritim imenom ${skrito}`), sl);
-    assert.ok(en.endsWith(`- ${p("c.txt")}: the original is under the hidden name ${skrito}`), en);
-    assert.deepEqual([await beri(skrito), await beri(p("c.txt"))], ["b.txt", "lastnikova"]);
+    assert.ok(sl.includes(`- ${p("c.txt")}: izvirnik je že na prejšnjem mestu`) && sl.includes(p("b.txt")), sl);
+    assert.ok(en.includes(`- ${p("c.txt")}: the original is already in its previous place`) && en.includes(p("b.txt")), en);
+    assert.deepEqual([existsSync(skrito), await beri(p("b.txt")), await beri(p("c.txt"))], [false, "b.txt", "lastnikova"]);
     // datoteka, ki jo je lastnik po premiku res spremenil, ostane »spremenjena«
     await writeFile(p("d.txt"), "d.txt");
     const druga = await naloga([await premik("d.txt", "e.txt")]);

@@ -109,3 +109,60 @@ test("e-posta: stevilka naloga iz zadeve (tudi kodirane =?UTF-8?Q?), ce je v tel
   assert.deepEqual(n.map((x: { stevilka: string; stranka: string }) => `${x.stevilka}|${x.stranka}`).sort(), ["2026/44|Pekarna", "DN-0170|Klub Lev"]);
   assert.equal(r.preskoceno.find((p) => p.datoteka === "c.eml")?.razlog, "brez-narocila");
 });
+
+test("pregled bralnika: nalogi s skritega lista Excel se ne uvozijo, preskoceni povedo zakaj", async () => {
+  const koren = await mkdtemp(path.join(tmpdir(), "lina-nar-skrit-"));
+  const vir = path.join(koren, "vir");
+  await mkdir(vir);
+  const { ustvariZip } = await import("./zunanja-koda.ts");
+  const P = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  const pov = (p: string[][]) => `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${p.map(([id, t, c]) => `<Relationship Id="${id}" Type="${P}/${t}" Target="${c}"/>`).join("")}</Relationships>`;
+  const c = (r: number, s: string, t: string) => `<c r="${s}${r}" t="inlineStr"><is><t>${t}</t></is></c>`;
+  const list = (nalog: string, stranka: string) =>
+    `<worksheet><sheetData><row r="1">${c(1, "A", "Nalog")}${c(1, "B", "Stranka")}</row><row r="2">${c(2, "A", nalog)}${c(2, "B", stranka)}</row></sheetData></worksheet>`;
+  await writeFile(
+    path.join(vir, "nalogi.xlsx"),
+    ustvariZip([
+      { pot: "_rels/.rels", vsebina: pov([["r1", "officeDocument", "xl/workbook.xml"]]) },
+      { pot: "xl/workbook.xml", vsebina: `<workbook xmlns:r="${P}"><sheets><sheet name="A" sheetId="1" r:id="a"/><sheet name="B" sheetId="2" r:id="b" state="hidden"/></sheets></workbook>` },
+      { pot: "xl/_rels/workbook.xml.rels", vsebina: pov([["a", "worksheet", "worksheets/sheet1.xml"], ["b", "worksheet", "worksheets/sheet2.xml"]]) },
+      { pot: "xl/worksheets/sheet1.xml", vsebina: list("V-1", "Vidna") },
+      { pot: "xl/worksheets/sheet2.xml", vsebina: list("S-1", "Skrita") },
+    ]),
+  );
+  const r = await uvoziNarocila(vir, path.join(koren, "podatki"));
+  const shranjeno = JSON.parse(await readFile(path.join(koren, "podatki", DATOTEKA_NAROCIL), "utf8"));
+  assert.deepEqual(shranjeno.narocila.map((n: { stevilka: string }) => n.stevilka), ["V-1"]);
+  assert.deepEqual(r.preskoceno, [{ datoteka: "nalogi.xlsx", razlog: "skritiListi" }]);
+});
+
+test("pregled bralnika: skrito besedilo DOCX in skrajsano branje (preko meje znakov) sta med preskocenimi z razlogom", async () => {
+  const koren = await mkdtemp(path.join(tmpdir(), "lina-nar-razlog-"));
+  const vir = path.join(koren, "vir");
+  await mkdir(vir);
+  const { ustvariZip } = await import("./zunanja-koda.ts");
+  const P = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+  const pov = (p: string[][]) => `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${p.map(([id, t, c]) => `<Relationship Id="${id}" Type="${P}/${t}" Target="${c}"/>`).join("")}</Relationships>`;
+  await writeFile(
+    path.join(vir, "nalog.docx"),
+    ustvariZip([
+      { pot: "_rels/.rels", vsebina: pov([["r1", "officeDocument", "word/document.xml"]]) },
+      { pot: "word/document.xml", vsebina: `<w:document xmlns:w="${W}"><w:body><w:p><w:r><w:t>Nalog: D-1</w:t></w:r></w:p><w:p><w:r><w:rPr><w:vanish/></w:rPr><w:t>Nalog: D-2</w:t></w:r></w:p></w:body></w:document>` },
+    ]),
+  );
+  // dokument nad mejo znakov (500.000) se prebere samo do meje
+  const dolg = Array.from({ length: 30_000 }, (_, i) => `<w:p><w:r><w:t>vrstica stevilka ${i} ima nekaj besedila</w:t></w:r></w:p>`).join("");
+  await writeFile(
+    path.join(vir, "veliko.docx"),
+    ustvariZip([
+      { pot: "_rels/.rels", vsebina: pov([["r1", "officeDocument", "word/document.xml"]]) },
+      { pot: "word/document.xml", vsebina: `<w:document xmlns:w="${W}"><w:body><w:p><w:r><w:t>Nalog: V-1</w:t></w:r></w:p>${dolg}</w:body></w:document>` },
+    ]),
+  );
+  const r = await uvoziNarocila(vir, path.join(koren, "podatki"));
+  const shranjeno = JSON.parse(await readFile(path.join(koren, "podatki", DATOTEKA_NAROCIL), "utf8"));
+  assert.ok(!shranjeno.narocila.some((n: { stevilka: string }) => n.stevilka === "D-2"));
+  assert.ok(r.preskoceno.some((p: { datoteka: string; razlog: string }) => p.datoteka === "nalog.docx" && p.razlog === "skrito"), JSON.stringify(r.preskoceno));
+  assert.ok(r.preskoceno.some((p: { datoteka: string; razlog: string }) => p.datoteka === "veliko.docx" && p.razlog === "skrajsano"), JSON.stringify(r.preskoceno));
+});

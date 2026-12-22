@@ -20,9 +20,19 @@ const SLOGI =
   '<styleSheet><numFmts><numFmt numFmtId="164" formatCode="d\\.\\ m\\.\\ yyyy\\ hh:mm"/><numFmt numFmtId="165" formatCode="#,##0.00\\ [$EUR-424]&quot; dni&quot;"/>' +
   '<numFmt numFmtId="166" formatCode="[h]:mm"/></numFmts><cellStyleXfs><xf numFmtId="14"/></cellStyleXfs>' +
   '<cellXfs><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="164"/><xf numFmtId="165"/><xf numFmtId="9"/><xf numFmtId="166"/><xf numFmtId="20"/></cellXfs></styleSheet>';
+const P = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const povezave = (p: Array<[string, string, string]>) =>
+  `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${p.map(([id, tip, cilj]) => `<Relationship Id="${id}" Type="${P}/${tip}" Target="${cilj}"/>`).join("")}</Relationships>`;
+/** Povezave paketa, kot jih zapise Excel: glavni del, en list, deljeni nizi in slogi. */
+const POVEZAVE_XLSX = [
+  { pot: "_rels/.rels", vsebina: povezave([["rId1", "officeDocument", "xl/workbook.xml"]]) },
+  { pot: "xl/_rels/workbook.xml.rels", vsebina: povezave([["rId1", "worksheet", "worksheets/sheet1.xml"], ["rId2", "styles", "styles.xml"], ["rId3", "sharedStrings", "sharedStrings.xml"]]) },
+];
+const zListom = (zvezek: string) => zvezek.replace(/<workbook\s*\/>|<\/workbook>/, (z) => `${z === "</workbook>" ? "" : "<workbook>"}<sheets><sheet name="List1" sheetId="1" r:id="rId1" xmlns:r="${P}"/></sheets></workbook>`);
 const xlsx = (vrstice: string, zvezek = "<workbook/>", slogi = SLOGI) =>
   ustvariZip([
-    { pot: "xl/workbook.xml", vsebina: zvezek },
+    ...POVEZAVE_XLSX,
+    { pot: "xl/workbook.xml", vsebina: zListom(zvezek) },
     { pot: "xl/styles.xml", vsebina: slogi },
     { pot: "xl/sharedStrings.xml", vsebina: "<sst><si><t>Dobavitelj</t></si><si><t>Papirnica</t></si></sst>" },
     { pot: "xl/worksheets/sheet1.xml", vsebina: `<worksheet><sheetData>${vrstice}</sheetData></worksheet>` },
@@ -49,7 +59,12 @@ describe("lastnikove tabele ohranijo stevilke", () => {
   });
 
   it("XLSX brez slogov in brez naslovov celic: stevilke vseeno ostanejo", async () => {
-    const b = ustvariZip([{ pot: "xl/worksheets/sheet1.xml", vsebina: "<worksheet><sheetData><row><c><v>120</v></c><c><v>1E-3</v></c></row></sheetData></worksheet>" }]);
+    const b = ustvariZip([
+      { pot: "_rels/.rels", vsebina: povezave([["rId1", "officeDocument", "xl/workbook.xml"]]) },
+      { pot: "xl/_rels/workbook.xml.rels", vsebina: povezave([["rId1", "worksheet", "worksheets/sheet1.xml"]]) },
+      { pot: "xl/workbook.xml", vsebina: zListom("<workbook/>") },
+      { pot: "xl/worksheets/sheet1.xml", vsebina: "<worksheet><sheetData><row><c><v>120</v></c><c><v>1E-3</v></c></row></sheetData></worksheet>" },
+    ]);
     assert.equal(await beri(b), "120 | 0.001");
   });
 
@@ -77,7 +92,9 @@ describe("lastnikove tabele ohranijo stevilke", () => {
   it("DOCX: vrstica tabele ostane skupaj tudi ob prazni celici, glava dokumenta se prebere", async () => {
     const c = (t: string) => `<w:tc><w:p><w:r><w:t>${t}</w:t></w:r></w:p></w:tc>`;
     const b = ustvariZip([
-      { pot: "word/document.xml", vsebina: `<w:document><w:body><w:tbl><w:tr>${c("Papir")}${c("")}${c("12,50")}</w:tr><w:tr>${c("Toner")}${c("2")}${c("99,90")}</w:tr></w:tbl></w:body></w:document>` },
+      { pot: "_rels/.rels", vsebina: povezave([["rId1", "officeDocument", "word/document.xml"]]) },
+      { pot: "word/_rels/document.xml.rels", vsebina: povezave([["rId7", "header", "header1.xml"]]) },
+      { pot: "word/document.xml", vsebina: `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body><w:tbl><w:tr>${c("Papir")}${c("")}${c("12,50")}</w:tr><w:tr>${c("Toner")}${c("2")}${c("99,90")}</w:tr></w:tbl><w:sectPr><w:headerReference w:type="default" r:id="rId7"/></w:sectPr></w:body></w:document>` },
       { pot: "word/header1.xml", vsebina: "<w:hdr><w:p><w:r><w:t>Racun 2026-117</w:t></w:r></w:p></w:hdr>" },
     ]);
     const vrstice = (await beri(b, "racun.docx")).split("\n").map((v) => v.replace(/\s+/g, " ").trim());

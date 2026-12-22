@@ -26,6 +26,9 @@ export const slN = {
   razlog_pdfSken: "skeniran PDF brez besedila (potreben OCR)",
   razlog_velik: "prevelika datoteka",
   razlog_vrsta: "vrsta datoteke ni podprta",
+  razlog_skritiListi: "skriti listi niso uvoženi (Excel jih ne pokaže)",
+  razlog_skrito: "skrite vrstice, stolpci ali nevidne celice niso uvoženi (Excel jih ne pokaže)",
+  razlog_skrajsano: "datoteka je prevelika, uvožen je samo njen začetek",
   razlog_drugo: "ni prebrano",
   niUvoza: "Naročila še niso uvožena.",
 };
@@ -52,6 +55,9 @@ export const enN: Record<keyof typeof slN, string> = {
   razlog_pdfSken: "scanned PDF without text (OCR needed)",
   razlog_velik: "file too large",
   razlog_vrsta: "file type not supported",
+  razlog_skritiListi: "hidden sheets were not imported (Excel does not show them)",
+  razlog_skrito: "hidden rows, columns or invisible cells were not imported (Excel does not show them)",
+  razlog_skrajsano: "the file is too large, only its beginning was imported",
   razlog_drugo: "not read",
   niUvoza: "No orders imported yet.",
 };

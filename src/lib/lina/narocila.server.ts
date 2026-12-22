@@ -14,7 +14,7 @@ import { lstat, readFile, readdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
 import { najdiDovoljenje, zapisiDovoljenje } from "./dovoljenja-podobne.server.ts";
-import { MEJE_DOKUMENTA, MEJE_LASTNIKA, NapakaDokumenta, surovIzvlecek, vrstaDokumenta } from "./dokument-izvlecek.server.ts";
+import { MEJE_DOKUMENTA, MEJE_LASTNIKA, NapakaDokumenta, surovIzvlecek, vidneVrstice, vrstaDokumenta } from "./dokument-izvlecek.server.ts";
 import type { Slika } from "./kakovost.ts";
 import { kljucNaloga, kljucTocen, narocilaIzTabele, narocilaZaStevilko, narociloIzBesedila, odtisMotiva, poveziSliko, type Narocilo, type Povezava } from "./narocila.ts";
 import { jeSistemskaMapa } from "./zapiski-mapa.server.ts";
@@ -137,9 +137,14 @@ export async function uvoziNarocila(mapa: string, dir?: string): Promise<IzidUvo
         continue;
       }
       if (!vrstaDokumenta(v.name, bajti)) throw new NapakaDokumenta("vrsta");
-      const r = await surovIzvlecek(v.name, bajti, MEJE_LASTNIKA);
-      if (r.vrstice) {
-        const t = narocilaIzTabele(r.vrstice, v.name);
+      // skritih listov, vrstic in celic Excel ne pokaze: delavec jih ne uvozi (skrit list ne porabi meje), lastnik pa to vidi med preskocenimi
+      const r = await surovIzvlecek(v.name, bajti, { ...MEJE_LASTNIKA, brezSkritih: true });
+      const vidne = vidneVrstice(r);
+      for (const razlog of r.izpusceno ?? []) if (razlog === "skrito" || razlog === "skritiListi") izid.preskoceno.push({ datoteka: v.name, razlog });
+      // jedro besedilo nad mejo vrne daljse od meje (= skrajsano), zastavico postavi samo za tabele
+      if (r.skrajsano || (r.besedilo?.length ?? 0) > MEJE_LASTNIKA.znakov) izid.preskoceno.push({ datoteka: v.name, razlog: "skrajsano" });
+      if (vidne) {
+        const t = narocilaIzTabele(vidne, v.name);
         if (!t.glava) izid.neprepoznaneGlave.push({ datoteka: v.name, stolpci: t.neprepoznano });
         for (const n of t.narocila) dodaj(n, v.name);
         continue;

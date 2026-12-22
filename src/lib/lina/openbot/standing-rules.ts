@@ -15,6 +15,8 @@ const VEDNO_PO_KORAKIH = new Set([
   "izbrisi_datoteko",
   "git_potisni",
   "objavi",
+  // »da« velja za en seznam premikov (orodje vprasa za vsak klic)
+  "premakni_datoteke",
   // terminal v Orci: »da« za branje ali eno pisanje ne sme odobriti celotne naloge (neodvisni pregled izdaje 0.2.36, N6)
   "orca",
 ]);
@@ -57,6 +59,13 @@ export function oblikujPredogledDejanja(
   try {
     const obj = JSON.parse(trimmed) as Record<string, unknown>;
     if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+      if (orodje === "premakni_datoteke" && Array.isArray(obj.premiki)) {
+        const pari = obj.premiki as Array<{ iz?: unknown; v?: unknown } | null>;
+        // vsi pari, brez krajsanja: lastnik potrdi natanko ta seznam
+        const vrstice = pari.map((x, i) => `${i + 1}. ${String(x?.iz)}\n   → ${String(x?.v)}`);
+        if (obj.ustvariMape === true) vrstice.unshift(jezik === "en" ? "Missing folders will be created." : "Manjkajoče mape bodo ustvarjene.");
+        return { povzetek: `${pocloveciImeOrodja(orodje)} (${pari.length})`, podrobnosti: vrstice.join("\n") };
+      }
       const pot = typeof obj.pot === "string" ? obj.pot : typeof obj.mapa === "string" ? obj.mapa : undefined;
       const ukaz = Array.isArray(obj.ukaz) ? obj.ukaz.join(" ") : typeof obj.ukaz === "string" ? obj.ukaz : undefined;
       const naslov = typeof obj.naslov === "string" ? obj.naslov : typeof obj.cilj === "string" ? obj.cilj : undefined;

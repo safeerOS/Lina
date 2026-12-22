@@ -54,7 +54,9 @@ function zaporedno<T>(root: string, delo: () => Promise<T>): Promise<T> {
   });
   return zdaj;
 }
-export type IzidNalaganja = { vir: VirJavno; blok: string; predlog: Predlog | null; brezModela: boolean; skrajsano: boolean };
+/** izpusceno: dokument je imel skrito vsebino (skrito besedilo, skrite liste, nevidne znake), ki ni sla v znanje; vmesnik to pove. */
+/** pregled: del besedila ni preverjen (vidnost, pravilo 4) ali ga bralnik ne zna prebrati (znaki pisav simbolov, stevilke seznamov, pravilo 8). */
+export type IzidNalaganja = { vir: VirJavno; blok: string; predlog: Predlog | null; brezModela: boolean; skrajsano: boolean; izpusceno: boolean; pregled: boolean };
 
 /** Rod nalaganja na koren (CodeRabbit): predlog zapise ali pocisti samo zadnje zaceto nalaganje, starejse ga ne povozi. */
 const rodovi = new Map<string, number>();
@@ -186,7 +188,7 @@ export async function naloziVir(
     opis: "Dokument podjetja je nalozen (v znanje gre po potrditvi lastnika).",
     podatki: { vrsta: vir.vrsta, znakov: vir.znakov, predlaganih: predlog?.vrstice.length ?? 0 },
   });
-  return { vir: javno(vir), blok: vir.blok, predlog, brezModela: !kljuc, skrajsano: izvlecek.skrajsano };
+  return { vir: javno(vir), blok: vir.blok, predlog, brezModela: !kljuc, skrajsano: izvlecek.skrajsano, izpusceno: !!izvlecek.izpusceno?.some((x) => x !== "pregled" && x !== "neprebrano"), pregled: !!izvlecek.izpusceno?.some((x) => x === "pregled" || x === "neprebrano") };
 }
 
 export async function seznamVirov(token: string | null, dir?: string): Promise<{ viri: VirJavno[]; predlog: Predlog | null }> {

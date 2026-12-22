@@ -68,6 +68,10 @@ export type VirZvezka = {
   znakov: number;
   odsekov: number;
   delno: boolean;
+  /** Vir je prebran do konca, skrita vsebina (skrito besedilo, skriti listi, nevidni znaki) pa ni shranjena (pregled 2 bralnika [9]). */
+  izpusceno?: true;
+  /** Del vira ni preverjen (vidnost besedila) ali ga bralnik ne zna prebrati (znaki pisav simbolov, stevilke seznamov). */
+  nepreverjeno?: true;
   vKontekstu: boolean;
   preoblikovanja: Partial<Record<VrstaPreoblikovanja, IzidPreoblikovanja>>;
 };
@@ -117,6 +121,8 @@ function normirajVir(v: unknown): VirZvezka | null {
     znakov: Number.isFinite(x.znakov) ? Number(x.znakov) : 0,
     odsekov: Number.isFinite(x.odsekov) ? Number(x.odsekov) : 0,
     delno: x.delno === true,
+    ...(x.izpusceno === true ? { izpusceno: true as const } : {}),
+    ...(x.nepreverjeno === true ? { nepreverjeno: true as const } : {}),
     vKontekstu: x.vKontekstu !== false,
     preoblikovanja: pre,
   };
@@ -261,7 +267,7 @@ export type VnosVira =
   | { vrsta: "besedilo"; ime?: unknown; besedilo?: unknown }
   | { vrsta: "klic"; klic?: unknown };
 
-async function besediloVnosa(root: string, vnos: VnosVira, odv: OdvZvezkov): Promise<{ ime: string; besedilo: string; skrajsano?: boolean } | NapakaZvezka> {
+async function besediloVnosa(root: string, vnos: VnosVira, odv: OdvZvezkov): Promise<{ ime: string; besedilo: string; skrajsano?: boolean; izpusceno?: boolean; nepreverjeno?: boolean } | NapakaZvezka> {
   switch (vnos?.vrsta) {
     case "datoteka": {
       const ime = niz(vnos.ime, 160);
@@ -270,7 +276,8 @@ async function besediloVnosa(root: string, vnos: VnosVira, odv: OdvZvezkov): Pro
       if (vnos.podatki.length > Math.ceil((15 * 1024 * 1024 * 4) / 3) + 4) return { napaka: "dokument", razlog: "velik" };
       try {
         const iz = await izvleciBesedilo(ime, new Uint8Array(Buffer.from(vnos.podatki, "base64")), MEJE_LASTNIKA);
-        return { ime, besedilo: iz.besedilo, skrajsano: iz.skrajsano };
+        const izp = iz.izpusceno ?? [];
+        return { ime, besedilo: iz.besedilo, skrajsano: iz.skrajsano, izpusceno: izp.some((x) => x !== "pregled" && x !== "neprebrano"), nepreverjeno: izp.some((x) => x === "pregled" || x === "neprebrano") };
       } catch (e) {
         return { napaka: "dokument", razlog: e instanceof NapakaDokumenta ? e.razlog : "poskodovan" };
       }
@@ -325,7 +332,10 @@ export async function dodajVir(token: string | null, zvezekId: unknown, vnos: Vn
   // branje (datoteka, splet) je zunaj vrste, da pocasna stran ne zadrzi drugih sprememb
   const iz = await besediloVnosa(root, vnos, odv);
   if ("napaka" in iz) return iz;
+  // delno = shranjen samo zacetek; izpusceno = vir je cel, skrita vsebina pa ni shranjena (loceni oznaki za lastnika)
   const delno = iz.besedilo.length > MEJA_ZNAKOV_VIRA || iz.skrajsano === true;
+  const izpusceno = "izpusceno" in iz && iz.izpusceno === true;
+  const nepreverjeno = "nepreverjeno" in iz && iz.nepreverjeno === true;
   const odseki = razdeliNaOdseke(iz.besedilo.slice(0, MEJA_ZNAKOV_VIRA));
   if (!odseki.length) return { napaka: "prazno" };
   return spremeni(root, zvezekId, async (s, z) => {
@@ -341,6 +351,8 @@ export async function dodajVir(token: string | null, zvezekId: unknown, vnos: Vn
       znakov: Math.min(iz.besedilo.length, MEJA_ZNAKOV_VIRA),
       odsekov: odseki.length,
       delno,
+      ...(izpusceno ? { izpusceno: true as const } : {}),
+      ...(nepreverjeno ? { nepreverjeno: true as const } : {}),
       vKontekstu: true,
       preoblikovanja: {},
     });
