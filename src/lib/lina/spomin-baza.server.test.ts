@@ -3,8 +3,12 @@
  * Vsi podatki v preizkusih so SINTETICNI.
  */
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { createInterface } from "node:readline";
+import { pathToFileURL } from "node:url";
 import { assertNacin } from "./preizkus-nacin.ts";
-import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, unlink, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -304,6 +308,13 @@ describe("spomin-baza: pravice 0600, simbolne povezave in pokvarjena datoteka", 
     assertNacin((await lstat(glavna)).mode, 0o600);
     assertNacin((await lstat(wal)).mode, 0o600);
     assertNacin((await lstat(shm)).mode, 0o600);
+
+    // vsaka zase, tudi pri branju: odprte baze Lina ne odpira znova, spremenjeno pravico pa mora vseeno opaziti
+    for (const pot of [glavna, wal, shm]) {
+      await chmod(pot, 0o644);
+      assert.equal((await isci("pravic", 5, { dir })).length, 2);
+      assertNacin((await lstat(pot)).mode, 0o600);
+    }
   });
 
   it("simbolna povezava na spomin.sqlite, -wal ali -shm ni sledena in tarca ostane nedotaknjena", async (t) => {
@@ -351,6 +362,21 @@ describe("spomin-baza: pravice 0600, simbolne povezave in pokvarjena datoteka", 
       assertNacin((await lstat(tarca)).mode, 0o644);
       await unlink(pot);
     }
+  });
+
+  it("zamenjana datoteka (obnova iz kopije): Lina bere novo, ne stare, ki jo ima se odprto", async (t) => {
+    if (process.platform === "win32") {
+      t.skip("odprte datoteke na Windows ni mogoce zamenjati");
+      return;
+    }
+    const [dir, kopija] = [await novaMapa(), await novaMapa()];
+    await zapisiObrat({ seja: "s", vloga: "uporabnik", besedilo: "Stara baza." }, { dir });
+    await zapisiObrat({ seja: "s", vloga: "uporabnik", besedilo: "Obnovljena baza." }, { dir: kopija });
+    zapriSpominBazo(kopija);
+    const glavna = path.join(dir, SPOMIN_BAZA_DATOTEKA);
+    for (const pripona of ["-wal", "-shm"]) await rm(`${glavna}${pripona}`, { force: true });
+    await rename(path.join(kopija, SPOMIN_BAZA_DATOTEKA), glavna);
+    assert.deepEqual((await isci("baza", 5, { dir })).map((z) => z.besedilo), ["Obnovljena baza."]);
   });
 
   it("mapa na mestu spomin.sqlite se zavrne", async () => {
@@ -607,5 +633,50 @@ describe("spomin-baza: privzeto vklopljeno (lastnik 22. 11. 2026), izrecni izklo
     );
     assert.equal(nov.zapisano, true);
     assert.equal((await isci("sveza", 5, { dir })).length, 1);
+  });
+});
+
+describe("spomin-baza: drug proces in nasilna prekinitev", () => {
+  /** Lina v podprocesu: vsako vrstico z vhoda zapise kot obrat in odgovori, koliko jih je zapisala. */
+  const LINA = `
+    import { createInterface } from "node:readline";
+    import { isci, zapisiObrat } from ${JSON.stringify(pathToFileURL(path.join(import.meta.dirname, "spomin-baza.server.ts")).href)};
+    console.info = () => {};
+    const m = { dir: process.env.MAPA, vklopljen: true };
+    let n = 0;
+    for await (const besedilo of createInterface({ input: process.stdin })) {
+      const r = await zapisiObrat({ seja: "s", vloga: "uporabnik", besedilo }, m);
+      await isci("obrat", 5, m);
+      process.stdout.write((r.zapisano ? ++n : "ni zapisano") + "\\n");
+    }`;
+
+  it("bralec, ki bazo vmes odpre in zapre, in nato SIGKILL ne izgubita nobenega obrata", async () => {
+    const dir = await novaMapa();
+    const steviloObratov = () => {
+      const db = new DatabaseSync(path.join(dir, SPOMIN_BAZA_DATOTEKA));
+      try {
+        return Number(db.prepare("SELECT count(*) AS n FROM obrati").get()?.n);
+      } finally {
+        db.close();
+      }
+    };
+    const lina = spawn(process.execPath, ["--input-type=module", "-e", LINA], { env: { ...process.env, MAPA: dir }, stdio: ["pipe", "pipe", "inherit"] });
+    const konec = once(lina, "exit");
+    const odgovori = createInterface({ input: lina.stdout })[Symbol.asyncIterator]();
+    const zapisi = async (besedilo: string): Promise<unknown> => {
+      lina.stdin.write(`${besedilo}\n`);
+      return (await odgovori.next()).value;
+    };
+    try {
+      assert.equal(await zapisi("Prvi obrat."), "1");
+      assert.equal(steviloObratov(), 1);
+      assert.equal(await zapisi("Drugi obrat."), "2");
+      assert.equal(await zapisi("Tretji obrat."), "3");
+      assert.equal(await zapisi("Cetrti obrat."), "4");
+    } finally {
+      lina.kill("SIGKILL");
+      await konec;
+    }
+    assert.equal(steviloObratov(), 4);
   });
 });

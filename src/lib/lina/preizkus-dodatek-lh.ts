@@ -6,6 +6,7 @@
 import { chmodSync, copyFileSync, existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { jeLinux } from "./platforma.server.ts";
 import { dodatekLH } from "./ucenje-lh-dodatek.server.ts";
 import { nastaviNalagalnikZaPreizkus } from "./ucenje-lh-vrata.server.ts";
 
@@ -13,7 +14,7 @@ const TU = import.meta.dirname;
 const IZVOR = process.env.LINA_PREIZKUS_DODATEK_LH ?? path.resolve(TU, "../../../../lina-ucenje-lh/program");
 
 /** Vrednost za `skip`: razlog, ce pravega dodatka ni. */
-export const BREZ_DODATKA_LH: string | false = process.platform === "linux" && existsSync(path.join(IZVOR, "dodatek.mjs")) ? false : "pravega dodatka lina-ucenje-lh ni ob Lini";
+export const BREZ_DODATKA_LH: string | false = jeLinux() && existsSync(path.join(IZVOR, "dodatek.mjs")) ? false : "pravega dodatka lina-ucenje-lh ni ob Lini";
 
 let kopija: string | null = null;
 

@@ -9,6 +9,7 @@ import { opozoriloDnevneMeje, SPOROCILO_DNEVNA_MEJA_EN } from "./meja-porabe.ser
 import { opisZadetkov, pregledOdhodnega } from "./varovala-agentov.ts";
 import { casBesedilo, casBesediloEn, jeKoledarskaNamera, navodiloIzluscenja, odgovorDneva, razberiIzluscenje, vprasanjeDneva } from "./koledar.ts";
 import { dodajZapis, koledarBeri } from "./koledar.server.ts";
+import { odgovorOKlicih } from "./klici-odgovor.server.ts";
 import { activeBrain, pogovorBrain, razlogBrezAsistentke } from "./keys.server.ts";
 import { klicZNadomestnim, nacinZasebnega, lokalnoBrezModelaZdaj, nacrtMozganov, nastavitveIzbire, NALOGA_POGOVORA, opombaLokalnoBrezModela, opombaLokalnoPovedana, zasebnoBlokiraOblak, zasebnoPraviloVklopljeno, zasebnoVOblakDovoljeno, type NacrtMozganov, type OznakaMozganov } from "./izbira-mozganov.server.ts";
 import { razlogZasebno } from "./zasebno-varovala.server.ts";
@@ -1574,6 +1575,9 @@ async function asistentPogovorNotranji(
   if (vprasanjeOZmoznostih(novo)) return zakljuci(odgovorOZmoznostih(await razlicicaLine()));
   const dan = vprasanjeDneva(novo);
   if (dan !== null) return zakljuci(odgovorDneva(await koledarBeri(root), zdaj, dan), celo, { zasebno: true });
+  // »Kdo me je danes klical in kaj je hotel«: odgovor sestavi koda iz seznama klicev (kot zaslon Klici); besede klicateljev so podatek in zasebne.
+  const oKlicih = await odgovorOKlicih(root, novo, zdaj, (await razresiJezikUporabnika(root)) === "en");
+  if (oKlicih !== null) return zakljuci(oKlicih, celo, { izVirov: true, zasebno: true });
   // Naloga 32: novice prebere koda (zaslon Novice ali javni viri), brez modela in brez nastavljanja; naslovi so podatek (izVirov).
   const novice = jeKoledarskaNamera(novo) ? null : vprasanjeONovicah(novo);
   if (novice !== null) {

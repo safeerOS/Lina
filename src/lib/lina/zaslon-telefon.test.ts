@@ -707,11 +707,16 @@ test("slika okna: omejena velikost in pogostost; cesar telefon ne pokaze celega,
   // prevelika slika ne gre na telefon in od njega ne nastane »dovoli«, ceprav jo je zanka ze oddala
   z.vprasaj("potrditev", SLIKA, { predogled: true });
   v = odprta()[0]!;
-  z.slika = "A".repeat(8 * 1024 * 1024 + 4);
-  for (let i = 0; i < 7; i++) assert.deepEqual(vzemiSliko(root, v.id, ANA), { napaka: "prevelika" });
-  await assert.rejects(dovoliSliko(root, v), /ne more dovoliti/);
+  assert.deepEqual(vzemiSliko(root, v.id, ANA), { napaka: "prevec" }, "meja velja za napravo, ne za vprasanje: novo vprasanje je ne ponastavi");
+  for (const predolga of [8 * 1024 * 1024 + 4, 64 * 1024 * 1024]) {
+    z.slika = "A".repeat(predolga);
+    for (let i = 0; i < 7; i++) assert.deepEqual(vzemiSliko(root, v.id, TABLICA), { napaka: "prevelika" });
+  }
+  const kanalTablice = `${KANAL}-t`;
+  priklopiKanal(root, kanalTablice, TABLICA, () => undefined);
+  await assert.rejects(dovoliSliko(root, v, TABLICA, kanalTablice), /ne more dovoliti/);
   z.slika = "iVBORw0KGgo=";
-  assert.deepEqual(vzemiSliko(root, v.id, ANA), { png: z.slika }, "steje samo poslana slika, ne neuspeli poskusi");
+  assert.deepEqual(vzemiSliko(root, v.id, TABLICA), { png: z.slika }, "steje samo poslana slika, ne neuspeli poskusi");
   // zakrita skrivnost, skriti znaki ali predolgo besedilo: slika telefonu ne pomaga, lastnik odgovori na racunalniku
   for (const besedilo of [`${SLIKA} ghp_${"a1B2".repeat(9)}`, `${SLIKA} \u202egpj`, `${SLIKA} ${"x".repeat(4000)}`]) {
     z.vprasaj("potrditev", besedilo, { predogled: true });
@@ -794,7 +799,7 @@ test("dovoljenje, ki ga zanka ne sprejme, v dnevniku odlocitev ne ostane samo »
     const [prej, zdaj] = zapisi(root).filter((x) => x.odlocitev === "dovoli" || x.kdo === "zanka").slice(-2);
     return [prej!.odlocitev, prej!.kdo, zdaj!.odlocitev, zdaj!.kdo, zdaj!.razlog, prej!.id === zdaj!.id];
   };
-  const PRICAKOVANO = ["dovoli", `naprava:${ANA}`, "zavrni", "zanka", "ze_odgovorjeno", true];
+  const PRICAKOVANO = ["dovoli", `naprava:${ANA}`, "zavrni", "zanka", "vprašanje je bilo že zaprto (odgovor v oknu, ustavitev ali nov cilj)", true];
   // slika: okno je bilo prvo
   z.odgovorjeni.add(z.vprasaj("potrditev", SLIKA, { predogled: true }));
   const v = odprta()[0]!;
