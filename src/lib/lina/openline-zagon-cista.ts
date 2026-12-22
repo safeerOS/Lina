@@ -120,6 +120,8 @@ export function sestaviOkoljeOpenLine(v: VhodOkolja): Record<string, string> {
   const okolje: Record<string, string> = {
     ELECTRON_RUN_AS_NODE: "1",
     HTTP_GATEWAY_API_KEY: v.kljucApi,
+    // prvi racun konzole rabi kljuc tudi z 127.0.0.1: sicer bi si ga ustvaril program iz peskovnika Lininega zaslona
+    SETUP_KEY_ALWAYS: "1",
     HOST: v.naslov,
     PORT: String(v.vrata),
     DATA_DIR: v.dataDir,

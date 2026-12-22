@@ -219,6 +219,7 @@ export function DokIzris({ d, glas, vnosov, nadzorDrugje, vnosDrugje, skrijDrugj
           ) : (
             <p className="lina-dok-opomba">{d?.st.zadnje || t2("dokBrezPoteka")}</p>
           )}
+          {d?.mejnik ? <p className="lina-dok-opomba">{d.mejnik}</p> : null}
           {s.trajanje ? <p className="lina-dok-opomba">{trajanjeBesedilo(t2("zankaTrajanje"), s.trajanje)}</p> : null}
           {/* po koncu: kaj je Lina odprla in »Zapri Linin zaslon« (prej v traku) */}
           {s.nacin === "konec" && d?.odprla ? <p className="lina-dok-opomba">{d.odprla}</p> : null}
@@ -226,7 +227,7 @@ export function DokIzris({ d, glas, vnosov, nadzorDrugje, vnosDrugje, skrijDrugj
           </div>
           {caka ? (
             <ObmocjePotrditve p={potrditev} caka className="lina-dok-obmocje">
-              <div className="lina-dok-vprasanje" data-vprasanje=""><BesediloVprasanja besedilo={besediloKoraka(d?.st)} onBranje={potrditev.onBranje} /></div>
+              <div className="lina-dok-vprasanje" data-vprasanje=""><BesediloVprasanja besedilo={besediloKoraka(d?.st)} onBranje={potrditev.onBranje} pred={d?.predogled} /></div>
             </ObmocjePotrditve>
           ) : null}
           {caka ? <VrsticaPotrditve p={potrditev} /> : null}

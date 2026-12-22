@@ -64,6 +64,18 @@ export function odlociNadaljevanje(stanje: StanjeCilja, ocena: Ocena, izid: stri
 }
 
 /**
+ * N4 (0.2.64): »dosezeno« pri nalogi, ki je nekaj IZVEDLA, potrebuje opazovanje iz tega teka, ne le modelove trditve: dokaz ocene je v
+ * uspesnem izidu orodja ali pa porocilo dobesedno navaja del takega izida (vrstica ali pot, stevilka, oznaka z vsaj 8 znaki).
+ */
+export function dokazIzOrodij(dokaz: string, porocilo: string, izidi: readonly string[]): boolean {
+  return izidi.some((i) => {
+    if (dokaz.trim().length >= 8 && (i.includes(dokaz) || zakrijSkrivnosti(i).includes(dokaz))) return true;
+    const deli = i.split("\n").map((v) => v.trim()).concat(i.match(/[^\s"'»«,;()]{8,}/g)?.map((x) => x.replace(/[.:]+$/, "")).filter((x) => x.length >= 8 && /[\d/]/.test(x)) ?? []);
+    return deli.some((v) => v.length >= 8 && porocilo.includes(v));
+  });
+}
+
+/**
  * Zakrije skrivnosti in domaco pot v besedilu, preden gre k ponudniku modela (drugi pregled 0.2.10, S1). Splosni vzorci: zasebni kljuci PEM,
  * zetoni znanih ponudnikov (sk-, ghp_/github_pat_, AKIA, xox?-, JWT), poverilnice za shemo Bearer/Basic/Token, vrednosti za imeni kot
  * password/token/secret/api_key (tudi v JSON z narekovaji in ubeznimi narekovaji); pri vsaki ABSOLUTNI poti (/..., file://..., ~/...,

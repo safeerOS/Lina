@@ -224,3 +224,10 @@ test("prava zanka: ustavi s telefona med razmislekom modela", { skip }, () => {
     assert.equal(o.odprta().length, 0);
   });
 });
+
+test("zagon.server.ts priklopi most natanko enkrat in pred telefonom; napaka zagona ne ustavi", async () => {
+  const vir = await readFile(new URL("./zagon.server.ts", import.meta.url), "utf8");
+  assert.equal(vir.split("poveziZaslonSTelefonom(").length - 1, 1);
+  assert.ok(vir.indexOf("poveziZaslonSTelefonom(") < vir.indexOf("await uskladiAsistenta(dir)"));
+  assert.match(vir, /poveziZaslonSTelefonom\(resolveDataDir\(dir\), z\)\)\n\s*\.catch\(/);
+});

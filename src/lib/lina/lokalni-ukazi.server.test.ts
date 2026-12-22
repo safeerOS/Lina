@@ -12,6 +12,7 @@ import type { IzvajalecZaslona } from "./zaslon-naprave.server.ts";
 import { brezModela, izvediLokalniUkaz, lokalniUkazIzBesedila, ukaznaVrstica, zapisUkaza, zavrziCakajociKlik, type OdvisnostiLokalnih } from "./lokalni-ukazi.server.ts";
 import { razberiLokalniUkaz as razberiLokalniUkazIzStreznika } from "./lokalni-ukazi.ts";
 
+process.env.PORT = "8080"; // kot v Lininem strezniku: brez znanih vrat se program na Lininem zaslonu ne zazene
 const mape: string[] = [];
 after(async () => { for (const m of mape) await rm(m, { recursive: true, force: true }); });
 
@@ -47,6 +48,7 @@ function lazno(o: { okna?: Okno[]; aktivno?: string; poAktivaciji?: string; podK
     const okno = (id?: string) => okna.find((w) => w.xid === id);
     o.obZagonu?.[ime]?.(okna);
     if (ime === "loginctl") return ok(o.zaklenjen ? "yes\n" : "no\n");
+    if (ime === "bwrap" && !o.brez?.includes("bwrap")) return ok("");
     if (ime === "xdg-user-dir") return ok(`${o.xdgPot ?? `${(o.okolje ?? {}).HOME ?? "/home/x"}/Prenosi`}\n`);
     if (ime === "xdotool") {
       const [u] = args;
@@ -81,6 +83,7 @@ function lazno(o: { okna?: Okno[]; aktivno?: string; poAktivaciji?: string; podK
     if (ime === "python3") {
       const ukaz = args[2]!;
       const arg = JSON.parse(args[3]!) as Record<string, unknown>;
+      if (ukaz === "pidi") return ok(JSON.stringify({ ok: true, pidi: (arg.okna as number[]).map((x) => okno(String(x))?.pid ?? 0) })); // Linin zaslon
       pomocnik.push({ ukaz, arg });
       if (ukaz === "okno") return ok(JSON.stringify({ ok: true, bus: ":1.42", okno: "12", pid: arg.pid }));
       if (ukaz === "drevo") return ok(JSON.stringify({ ok: true, vozlisca: o.drevo ?? DREVO, prekinjeno: null }));
@@ -149,6 +152,8 @@ describe("stevilke, klikni N, pokazi na (OpenSky)", () => {
     assert.equal(d.length, 1);
     assert.equal(d[0]!.arg.id, "8");
     assert.equal(d[0]!.arg.vrsta, "klik");
+    // vsako branje drevesa nosi vezavo dovoljenega okna (pomocnik brez nje ne odgovori)
+    for (const p of l.pomocnik.filter((x) => x.ukaz === "drevo")) assert.deepEqual([typeof p.arg.pid, p.arg.bus, p.arg.okno], ["number", ":1.42", "12"]);
   });
 
   it("0.2.64 (8): »pokaži številke« izpusti onemogocene elemente", async () => {
@@ -1051,8 +1056,17 @@ describe("F4: »čakaj« v postopku čaka miren Linin zaslon (opazovalec spremem
     assert.equal(brez.ok && brez.rezultat, "Odprla sem example.com v brskalniku.");
     await vklopiLazno(r);
     try {
-      const na = await izvediLokalniUkaz(r, url, lazno().odv);
+      const l = lazno();
+      const na = await izvediLokalniUkaz(r, url, l.odv);
       assert.equal(na.ok && na.rezultat, "Odprla sem example.com v brskalniku na Lininem zaslonu.");
+      // N7: na Lininem zaslonu vedno v peskovniku; brez njega nic, z jasnim razlogom
+      assert.match(l.zagoni[0]!.join(" "), /bwrap .*--unshare-pid .*--tmpfs .* -- \/usr\/bin\/python3 -I -c [^]*xdg-open https:\/\/example\.com\/$/);
+      const b = lazno({ brez: ["bwrap"] });
+      const brezP = await izvediLokalniUkaz(await koren(), url, b.odv);
+      assert.match(!brezP.ok ? brezP.napaka : "", /bwrap/);
+      const mapa = await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "odpri prenose")!, b.odv);
+      assert.match(!mapa.ok ? mapa.napaka : "", /map ne vidijo/);
+      assert.equal(b.zagoni.length, 0);
     } finally { await ustaviLazno(); }
   });
 

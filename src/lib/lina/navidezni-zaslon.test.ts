@@ -62,6 +62,12 @@ describe("argumentiZaslona", () => {
     assert.ok(args.includes("1920x1080x24"));
     assert.ok(!args.includes("-listen"));
   });
+  it("0.2.64: brez MIT-SHM (program v peskovniku ima svoj IPC; z razsiritvijo so bila okna GTK4 in OpenGL crna)", () => {
+    for (const vrsta of ["ozadje", "ogled"] as const) {
+      const { args } = argumentiZaslona(vrsta, 47, "/a");
+      assert.equal(args[args.indexOf("-extension") + 1], "MIT-SHM", vrsta);
+    }
+  });
   it("Xephyr (ogled): okno z naslovom, samo lokalno, s piskotkom, brez zajema tipkovnice gostitelja", () => {
     const { program, args } = argumentiZaslona("ogled", 48, "/p/zaslon.auth");
     assert.equal(program, "Xephyr");

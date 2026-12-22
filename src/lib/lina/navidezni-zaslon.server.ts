@@ -55,7 +55,9 @@ const OKOLJE = "linin-zaslon.okolje"; // za Kernel (scripts/lina-kernel.py okolj
 // zapis nosi pid in cas zagona Line (zagon, polje 22); Kernel preusmeri samo, ce zivi proces s tem pidom ima isti cas zagona (po sesutju in ponovni uporabi pida ne).
 
 export function argumentiZaslona(vrsta: VrstaZaslona, stevilka: number, auth: string): { program: string; args: string[] } {
-  const skupno = [`:${stevilka}`, "-nolisten", "tcp", "-auth", auth];
+  // brez MIT-SHM: program v peskovniku (N7) ima svoj IPC in se na deljeni pomnilnik streznika X ne more priklopiti; Mesa takrat narise crno okno
+  // brez abstraktne vticnice (»local«): programu v peskovniku jo Landlock zapre, libxcb pa bi najprej poskusil njo in obupal; ostane datotecna
+  const skupno = [`:${stevilka}`, "-nolisten", "tcp", "-nolisten", "local", "-extension", "MIT-SHM", "-auth", auth];
   if (vrsta === "ozadje") return { program: "Xvfb", args: [...skupno, "-screen", "0", `${SIRINA}x${VISINA}x24`] };
   return { program: "Xephyr", args: [...skupno, "-screen", `${SIRINA}x${VISINA}`, "-resizeable", "-no-host-grab", "-title", "Linin zaslon"] };
 }
@@ -87,6 +89,24 @@ const poslusaj = (da: boolean) => { for (const [sig, f] of poslusalci) (da ? pro
 /** DISPLAY in XAUTHORITY Lininega zaslona ali null, ce ni vklopljen. */
 export function okoljeLininegaZaslona(): { DISPLAY: string; XAUTHORITY: string } | null {
   return stanje ? { DISPLAY: `:${stanje.stevilka}`, XAUTHORITY: stanje.auth } : null;
+}
+
+/** Lastnik zaslona :n po lock datoteki streznika X (njegov pid); null = ni ga. */
+const lastnikZaslona = (n: number): number | null => {
+  try {
+    return Number(readFileSync(`/tmp/.X${n}-lock`, "utf8").trim()) || null;
+  } catch {
+    return null;
+  }
+};
+/**
+ * D: ali okolje res kaze na Linin ZIVI zaslon - stevilka 47-99, ki ji streze nas proces, njen piskotek in njeno vodilo. Tipke in kolesce gredo
+ * samo tja: preverba velja za okolje, s katerim se program pozene, zato napacna nastavitev (npr. lastnikov :0) pomeni, da se ne zgodi nic.
+ */
+export function jeLininZaslon(env: NodeJS.ProcessEnv, lastnik: (n: number) => number | null = lastnikZaslona): boolean {
+  const s = stanje;
+  if (!s || s.stevilka < PRVA || s.stevilka > ZADNJA || env.DISPLAY !== `:${s.stevilka}` || env.XAUTHORITY !== s.auth || env.WAYLAND_DISPLAY) return false;
+  return !!s.vodilo && env.DBUS_SESSION_BUS_ADDRESS === s.vodilo.naslov && lastnik(s.stevilka) === s.proc.pid;
 }
 
 /** Lastno vodilo seje in omogocena dostopnost za programe na Lininem zaslonu ({} brez vodila). */

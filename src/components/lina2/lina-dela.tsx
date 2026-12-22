@@ -119,7 +119,7 @@ export function LinaDela({ d, onZaslon, dopolnilo, naloge = null, napakaNaloge =
       {s.nacin === "konec" && st?.izid && (!naloga || izidNalogeOdrezan(st.izid)) ? <p className="lina-dela-cilj">{st.izid}</p> : null}
       {s.nacin === "konec" && d?.odprla ? <p className="lina-dela-opomba">{d.odprla}</p> : null}
       {/* vprasanje je izpisano v celoti in zadnje, tik nad gumbi (cilj je v Poteku in v doku): konec obmocja je konec vprasanja */}
-      {caka ? <div className="lina-dela-vprasanje" data-vprasanje=""><BesediloVprasanja besedilo={besediloKoraka(st)} onBranje={potrditev.onBranje} /></div> : null}
+      {caka ? <div className="lina-dela-vprasanje" data-vprasanje=""><BesediloVprasanja besedilo={besediloKoraka(st)} onBranje={potrditev.onBranje} pred={d?.predogled} /></div> : null}
       </ObmocjePotrditve>
       {d?.napaka ? <p role="alert" className="lina-dok-napaka"><Ikona ime="odjava" /> {d.napaka}</p> : null}
       {/* nov ukaz Lina med potrditvijo prezre: lastnik to vidi brez odpiranja »Poteka« (odprt »Potek« ima isti stavek ob vnosu smeri) */}

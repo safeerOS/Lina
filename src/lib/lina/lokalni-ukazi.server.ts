@@ -23,17 +23,18 @@ export type IzidLokalnega = { ok: true; rezultat: string; izVirov?: true; samoPr
 /** Vrata vracajo samo ok/napaka; drugo (cakanje) pri lokalnem ukazu ne obstaja. */
 const izVrat = (i: IzidOrodja): IzidLokalnega => ("ok" in i ? (i.ok ? { ok: true, rezultat: i.rezultat } : i) : { ok: false, napaka: "Lokalni ukaz ni mogoč." });
 import { LokalniUkazi, MAPE, razberiLokalniUkaz, urlZaOdpiranje, varenZaGlas, type CiljOdpiranja, type LokalniUkaz } from "./lokalni-ukazi.ts";
-import { kontekstUpravljanja, nacinUpravljanja, orodjaUpravljanja, prepovedanoOkno, smeOpazovati, takojsnjiUkaziVklopljeni, vezavaNaloge, zaporednoMiska, type OdvisnostiUpravljanja, type VezavaOkna } from "./upravljanje-zaslona.server.ts";
+import { KLIK_DEJANJA, kontekstUpravljanja, kratko, nacinUpravljanja, orodjaUpravljanja, prepovedanoOkno, smeOpazovati, takojsnjiUkaziVklopljeni, ukazNaZaslonu, vezavaNaloge, zaporednoMiska, type OdvisnostiUpravljanja, type VezavaOkna } from "./upravljanje-zaslona.server.ts";
 import { opazujSpremembe, type OpcijeOpazovanja, type ZacetekOpazovanja } from "./spremembe-zaslona.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { okoljeLininegaZaslona } from "./navidezni-zaslon.server.ts";
+import { BESEDILA_PESKOVNIKA, razlogBrezZagona, zazeniVPeskovniku } from "./peskovnik-zaslona.server.ts";
 import { ustavljenoVse } from "./vrata-dejanj.server.ts";
 import { brezLocil, jeLokalnoVprasanje, jePotrditevMcp, jeVprasanjeMcp, KONEC_MCP } from "./ponudba-potrditve.ts";
 import { jeZasebniIp } from "./splet.ts";
 import { razresiDns } from "./splet-povezava.server.ts";
 import { jeZaslonVklopljen, zasebnoNaRacunalniku } from "./zaslon-naprave.server.ts";
 import { razresiJezikUporabnika } from "./jezik.server.ts";
-import type { Program } from "./odpri-program.server.ts";
+import { pozeni, type Program } from "./odpri-program.server.ts";
 import { edenProgram, glasnostZavrnjena, dovoljeniProgrami, izvediUkazNamizja, jeZapomnjen, jeUkazNamizja, namesceniProgrami, oknaZaPreklop, ukazZaProgram } from "./lokalni-namizje.server.ts";
 
 export type OdvisnostiLokalnih = OdvisnostiUpravljanja & {
@@ -57,6 +58,8 @@ export type OdvisnostiLokalnih = OdvisnostiUpravljanja & {
   programi?: () => Promise<Program[]>;
   /** Kot zazeni, a pocaka izhodno kodo: true samo ob 0 (gtk-launch). */
   pozeni?: (program: string, args: string[], env: NodeJS.ProcessEnv) => Promise<boolean>;
+  /** Koliko casa caka na okno programa na Lininem zaslonu (preizkus: krajse). */
+  rokOkna?: number;
 };
 
 /** F4: po »počakaj« zaslon miren toliko casa (z rokom); brez opazovalca stari fiksni premor. */
@@ -73,7 +76,6 @@ export type UkazStreznika = LokalniUkaz | Potrditev | { vrsta: "pricakuj"; ime: 
 const nalogaLokalnih = (root: string) => `o-${createHash("sha256").update(`lokalni:${root}`).digest("hex").slice(0, 16)}`;
 /** Okno, iz katerega je seznam: klik po »da« samo, ce je vezano isto okno (isti id, PID in cas zagona procesa). */
 type Okno = { xid: string; pid: number; zagon: string; /** Samo MCP: naslov okna, ki ga je lastnik videl v vprasanju. */ naslov?: string };
-const KLIK = ["click", "press", "activate", "toggle", "jump"];
 const ROK_STEVILK_MS = 5 * 60_000;
 const ROK_POTRDITVE_MS = 60_000;
 /** Vprasanje, v katerem mora lastnik najprej prebrati ukaz (odpri program); besedilo pove »velja 3 minute«. */
@@ -412,6 +414,31 @@ const kosiVpisa = (b: string): string[] => {
   return Array.from({ length: Math.ceil(g.length / KOS_VPISA) }, (_, i) => g.slice(i * KOS_VPISA, (i + 1) * KOS_VPISA).join(""));
 };
 
+/**
+ * Okno v ospredje pred tipkami ali vpisom. `tik` je dodatna preverba klicatelja (zanka: fokus); ZADNJI klic je vedno getactivewindow (med
+ * branjem naslova fokus lahko prevzame drugo okno, npr. okno za geslo). Vrne razlog ali null.
+ */
+async function vOspredje(k: Kontekst, xid: string, tik?: () => Promise<string | null>): Promise<string | null> {
+  await k.xdotool(["windowactivate", "--sync", xid]);
+  // zavihek ali naslov se je lahko med aktivacijo spremenil v zasebnega
+  const zdaj = await k.podatkiOkna(xid);
+  if (!zdaj.razred || prepovedanoOkno(zdaj.razred, zdaj.naslov)) return "Okno je medtem postalo zasebno ali neznano: Lina ni pritisnila ničesar.";
+  const razlog = await tik?.();
+  if (razlog) return razlog;
+  return (await k.xdotool(["getactivewindow"])) === xid ? null : "Okno se ni postavilo v ospredje, zato Lina ni pritisnila ničesar (tipke bi šle v drugo okno).";
+}
+/** Ena tipka ali bliznjica v okno `xid` (lokalni ukaz in zanka). null = oddana; negotov = xdotool je bil pognan, izida ni povedal. */
+export async function pritisniTipke(k: Kontekst, xid: string, tipke: string, tik?: () => Promise<string | null>): Promise<{ napaka: string; negotov?: true } | null> {
+  const razlog = await vOspredje(k, xid, tik);
+  if (razlog) return { napaka: razlog };
+  return (await k.xdotool(["key", "--clearmodifiers", tipke])) === null ? { napaka: "Pošiljanje tipk ni uspelo (xdotool).", negotov: true } : null;
+}
+/** Kolesce miske, kjer kazalec ze je, samo ce je na tej tocki res okno `xid` (lokalni ukaz in zanka). Vrne razlog ali null. */
+export async function zavrtiKolesce(k: Kontekst, c: { x: number; y: number; xid: string }, gumb: string, krat: number): Promise<string | null> {
+  if (!(await seVedno(k, c.x, c.y, c.xid))) return DRUGO_OKNO;
+  return (await k.xdotool(["click", "--repeat", String(krat), "--delay", "15", gumb])) === null ? "Drsenje ni uspelo (xdotool)." : null;
+}
+
 async function vOknu(k: Kontekst, u: VOknu): Promise<IzidLokalnega> {
   if (u.vrsta === "klik" || u.vrsta === "drsi") {
     const p = await podKazalcem(k);
@@ -435,26 +462,20 @@ async function vOknu(k: Kontekst, u: VOknu): Promise<IzidLokalnega> {
       cilj = { x: g.X + Math.floor(g.WIDTH / 2), y: g.Y + Math.floor(g.HEIGHT / 2), xid: o.xid };
       if ((await k.xdotool(["mousemove", "--sync", String(cilj.x), String(cilj.y)])) === null) return { ok: false, napaka: "Premik kazalca ni uspel." };
     }
-    // sredina okna pod Lino je lahko pokrita (okno Line, zasebno okno): kolesce samo, ce je na tocki res to okno
-    if (!(await seVedno(k, cilj.x, cilj.y, cilj.xid))) return { ok: false, napaka: DRUGO_OKNO };
-    const koraki = Math.max(1, Math.round(Math.abs(u.dy) / 100));
-    const ok = await k.xdotool(["click", "--repeat", String(koraki), "--delay", "15", u.dy < 0 ? "4" : "5"]);
-    return ok === null ? { ok: false, napaka: "Drsenje ni uspelo (xdotool)." } : { ok: true, rezultat: `Pomaknila sem ${u.dy < 0 ? "gor" : "dol"} (lokalno, brez modela).` };
+    // sredina okna pod Lino je lahko pokrita (okno Line, zasebno okno): zavrtiKolesce preveri, da je na tocki res to okno
+    const ni = await zavrtiKolesce(k, cilj, u.dy < 0 ? "4" : "5", Math.max(1, Math.round(Math.abs(u.dy) / 100)));
+    return ni ? { ok: false, napaka: ni } : { ok: true, rezultat: `Pomaknila sem ${u.dy < 0 ? "gor" : "dol"} (lokalno, brez modela).` };
   }
   // tipke in vpis: okno pod Lino aktiviraj, preveri naslov in kot ZADNJI klic pred tipkami preveri, da je res v ospredju
   const o = await k.oknoVOspredju();
   if (typeof o === "string") return { ok: false, napaka: o };
   if (prepovedanoOkno(o.razred, o.naslov)) return { ok: false, napaka: "Okno pod Lino je zasebno (pošta, klepet, gesla, banka): Lina vanj ne tipka. Naredite to sami." };
-  await k.xdotool(["windowactivate", "--sync", o.xid]);
-  // zavihek ali naslov se je lahko med aktivacijo spremenil v zasebnega
-  const zdaj = await k.podatkiOkna(o.xid);
-  if (!zdaj.razred || prepovedanoOkno(zdaj.razred, zdaj.naslov)) return { ok: false, napaka: "Okno je medtem postalo zasebno ali neznano: Lina ni pritisnila ničesar." };
-  // fokus zadnji (med branjem naslova ga lahko prevzame drugo okno, npr. okno za geslo); vmes ni nobenega klica vec
-  if ((await k.xdotool(["getactivewindow"])) !== o.xid) return { ok: false, napaka: "Okno se ni postavilo v ospredje, zato Lina ni pritisnila ničesar (tipke bi šle v drugo okno)." };
   if (u.vrsta === "tipke") {
-    if ((await k.xdotool(["key", "--clearmodifiers", u.tipke])) === null) return { ok: false, napaka: "Pošiljanje tipk ni uspelo (xdotool)." };
-    return { ok: true, rezultat: `Pritisnila sem ${u.tipke} v oknu pod Lino.` };
+    const ni = await pritisniTipke(k, o.xid, u.tipke);
+    return ni ? { ok: false, napaka: ni.napaka } : { ok: true, rezultat: `Pritisnila sem ${u.tipke} v oknu pod Lino.` };
   }
+  const ni = await vOspredje(k, o.xid);
+  if (ni) return { ok: false, napaka: ni };
   let vpisanih = 0;
   // razlog brez besedila: lahko je geslo
   const prekinjeno = (razlog: string): IzidLokalnega => ({ ok: false, napaka: `${razlog} Vpisala sem ${vpisanih} od ${u.besedilo.length} znakov; preostalih ne bom vpisala sama. Preverite, kaj je v polju.` });
@@ -474,11 +495,32 @@ async function vOknu(k: Kontekst, u: VOknu): Promise<IzidLokalnega> {
 /** Ob delu v ozadju lastnik okna ne vidi: povej, kje je. */
 const kjeOdprto = () => (okoljeLininegaZaslona() ? " na Lininem zaslonu" : "");
 
+/**
+ * N7: na Lininem zaslonu samo v peskovniku. `razlog` = zakaj programa ni zagnala; `brezOkna` = tece, a okna (se) ni. `caka`: zaganjalnik, ki se
+ * konca (gtk-launch), mora vrniti kodo 0.
+ */
+export async function zazeniNaZaslonu(k: Kontekst, odv: OdvisnostiLokalnih, caka: boolean, program: string, args: string[], env: NodeJS.ProcessEnv): Promise<{ ok: boolean; razlog?: string; brezOkna?: true }> {
+  const v = await ukazNaZaslonu(k, program, args, env);
+  if (!v) return { ok: false, razlog: BESEDILA_PESKOVNIKA[await razresiJezikUporabnika(k.root).catch(() => "sl" as const)][razlogBrezZagona()] };
+  const lazni = caka ? odv.pozeni : odv.zazeni;
+  if (lazni || !okoljeLininegaZaslona()) return { ok: await (lazni ?? (caka ? pozeni : privzetZagon))(v.program, v.args, v.env) };
+  const okno = async () => {
+    const id = await k.xdotool(["getactivewindow"]);
+    return id ? `${id} ${await k.xdotool(["getwindowname", id])}` : "";
+  };
+  const prej = await okno();
+  const izid = await zazeniVPeskovniku(k.root, v, caka, async () => !["", prej].includes(await okno()), odv.rokOkna);
+  return { ok: izid !== "ni", ...(izid === "tece" ? { brezOkna: true as const } : {}) };
+}
+
 async function odpri(k: Kontekst, kaj: CiljOdpiranja, odv: OdvisnostiLokalnih): Promise<IzidLokalnega> {
   const zazeni = odv.zazeni ?? privzetZagon;
   const env = k.ozkoOkolje();
   const dom = env.HOME || homedir();
   if ((MAPE as readonly string[]).includes(kaj)) {
+    if (okoljeLininegaZaslona()) {
+      return napaka((await razresiJezikUporabnika(k.root).catch(() => "sl")) === "en" ? "Programs on Lina's screen do not see your folders, so I did not open it there. Give me a task that needs a file and I will ask you for exactly that one." : "Programi na Lininem zaslonu vaših map ne vidijo, zato je tam nisem odprla. Dajte mi nalogo, ki potrebuje datoteko, in vprašala vas bom natanko zanjo.");
+    }
     const xdg = k.program("xdg-user-dir");
     const pot = xdg ? await k.izvedi(xdg, [XDG_MAPA[kaj as (typeof MAPE)[number]]], { timeout: 3000, env }).then((r) => k.besedilo(r.stdout).trim()).catch(() => "") : "";
     // samo absolutna pot v domaci mapi (xdg-user-dir lahko vrne karkoli iz user-dirs.dirs); razresene povezave na obeh straneh (~/Prenosi -> /etc)
@@ -492,7 +534,9 @@ async function odpri(k: Kontekst, kaj: CiljOdpiranja, odv: OdvisnostiLokalnih): 
   for (const [ime, ...args] of PROGRAMI[kaj as keyof typeof PROGRAMI]) {
     const prog = k.program(ime!);
     if (!prog) continue;
-    if (await zazeni(prog, args.map((x) => (x === "~" ? dom : x)), env)) return { ok: true, rezultat: `Odprla sem ${kaj}${kjeOdprto()}.` };
+    const zagnan = await zazeniNaZaslonu(k, odv, false, prog, args.map((x) => (x === "~" ? (okoljeLininegaZaslona() ? "." : dom) : x)), env);
+    if (zagnan.razlog) return napaka(zagnan.razlog);
+    if (zagnan.ok) return { ok: true, rezultat: zagnan.brezOkna ? `Zagnala sem ${kaj}${kjeOdprto()}, okna pa še ni.` : `Odprla sem ${kaj}${kjeOdprto()}.` };
   }
   return { ok: false, napaka: `Za »${kaj}« na tem računalniku ni nameščenega programa.` };
 }
@@ -506,8 +550,9 @@ async function odpriUrl(k: Kontekst, url: string, odv: OdvisnostiLokalnih, izMcp
   // naslov je izbral zunanji pomocnik: tudi DNS mora kazati v javno omrezje
   if (izMcp && !(href.startsWith("https:") && (await jeJavenGostitelj(href, odv)))) return napaka("Naslov kaže v zasebno omrežje ali ga ni mogoče razrešiti: Lina ga ni odprla.");
   const xo = k.program("xdg-open");
-  if (!xo || !(await (odv.zazeni ?? privzetZagon)(xo, [href], k.ozkoOkolje()))) return napaka("Odpiranje strani ni uspelo (xdg-open).");
-  return { ok: true, rezultat: `Odprla sem ${new URL(href).hostname} v brskalniku${kjeOdprto()}.` };
+  const zagnan = xo ? await zazeniNaZaslonu(k, odv, false, xo, [href], k.ozkoOkolje()) : { ok: false };
+  if (!zagnan.ok) return napaka(zagnan.razlog ?? "Odpiranje strani ni uspelo (xdg-open).");
+  return { ok: true, rezultat: zagnan.brezOkna ? `Odpiram ${new URL(href).hostname} v brskalniku${kjeOdprto()}, okna pa še ni.` : `Odprla sem ${new URL(href).hostname} v brskalniku${kjeOdprto()}.` };
 }
 
 /** Okno pod Lino veze na nalogo lokalnih ukazov prek orodja dovoli_okno (iste preverbe: zasebno, PID, cas zagona, drevo). */
@@ -526,7 +571,7 @@ async function vezi(k: Kontekst, odv: OdvisnostiLokalnih): Promise<VezavaOkna | 
 }
 
 async function elementiOkna(k: Kontekst, v: VezavaOkna): Promise<Array<Element & { klik: boolean; omogocen: boolean }> | string> {
-  const h = await k.pomocnik("drevo", { ...k.argVezave(v), najvec: 300, rokMs: k.rokIskanja() });
+  const h = await k.pomocnik("drevo", { ...(await k.argVezave(v)), najvec: 300, rokMs: k.rokIskanja() });
   if (h.ok !== true || !Array.isArray(h.vozlisca)) return k.razlogPomocnika(h);
   return (h.vozlisca as Record<string, unknown>[])
     .filter((e) => e.vloga !== "geslo" && typeof e.id === "string")
@@ -535,12 +580,11 @@ async function elementiOkna(k: Kontekst, v: VezavaOkna): Promise<Array<Element &
       vloga: String(e.vloga ?? ""),
       ime: String(e.ime ?? ""),
       obseg: Array.isArray(e.obseg) && e.obseg.length === 4 ? e.obseg.map(Number) : null,
-      klik: Array.isArray(e.dejanja) && e.dejanja.some((d) => KLIK.includes(String(d))),
+      klik: Array.isArray(e.dejanja) && e.dejanja.some((d) => KLIK_DEJANJA.includes(String(d))),
       omogocen: !(Array.isArray(e.stanje) && e.stanje.includes("onemogoceno")),
     }));
 }
 
-const kratko = (s: string, n: number) => s.replace(/\s+/g, " ").trim().slice(0, n);
 // naglasi stran kot v govorjeno() (lokalni-ukazi.ts): »pokaži na Café« mora najti element »Café«
 const norm = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").normalize("NFC").toLowerCase().replace(/[čć]/g, "c").replace(/š/g, "s").replace(/ž/g, "z").replace(/\s+/g, " ").trim();
 const BESEDE_VLOG = /^(?:gumb|gumbu|povezav[ao]|polje|meni|zavihek|button|link|field|menu|tab) | (?:gumb|povezava|polje|button|link|field)$/g;
@@ -570,7 +614,7 @@ async function vDrevesu(k: Kontekst, u: Extract<UkazStreznika, { vrsta: "stevilk
     if (!zdaj || zdaj.xid !== u.okno.xid || zdaj.pid !== u.okno.pid || zdaj.zagon !== u.okno.zagon) return { ok: false, napaka: "Okno se je od seznama številk zamenjalo: Lina ni kliknila. Recite znova »pokaži številke«." };
     // dejanje dostopnosti (brez miske) prek orodja: znova preveri vezavo, vlogo in ime elementa
     const dej = orodjaUpravljanja(k.root, odv).find((x) => x.definicija.ime === "dejanje_v_oknu_racunalnika")!;
-    const iz = await dej.izvedi({ id: u.el.id, vloga: u.el.vloga, ime: u.el.ime, dejanje: "klik", namen: "klikni N (lastnik potrdil z »da«)" }, { nalogaId: nalogaLokalnih(k.root), signal: AbortSignal.timeout(20_000), potrjeno: true });
+    const iz = await dej.izvedi({ id: u.el.id, vloga: u.el.vloga, ime: u.el.ime, ...(u.el.obseg ? { obseg: u.el.obseg } : {}), dejanje: "klik", namen: "klikni N (lastnik potrdil z »da«)" }, { nalogaId: nalogaLokalnih(k.root), signal: AbortSignal.timeout(20_000), potrjeno: true });
     return "ok" in iz ? (iz.ok ? { ok: true, rezultat: iz.rezultat, izVirov: true } : iz) : { ok: false, napaka: "Klik ni uspel." };
   }
   const v = await vezi(k, odv);

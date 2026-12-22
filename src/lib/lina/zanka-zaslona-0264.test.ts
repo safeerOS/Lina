@@ -23,7 +23,10 @@ const DREVO: Drevo = {
   ],
 };
 const BREZ: Drevo = { okno: "Platno", kljuc: "202", elementi: [], brezDrevesa: true, okvir: [100, 50, 400, 300] };
-const KONEC = "[[korak: konec | ok]]";
+/** Po vsakem izvedenem dejanju je v oknu nov napis »Stanje n«: dokaz konca. KONEC navede njegovo stevilko (brez dejanja prvi element). */
+const KONEC = "[[korak: konec STANJE | ok]]";
+const sStanjem = (d: Drevo | string, n: number): Drevo | string => (typeof d === "string" || !n || d.brezDrevesa ? d : { ...d, elementi: [...d.elementi, { id: "stanje", vloga: "label", ime: `Stanje ${n}`, obseg: null, polje: false }] });
+const zDokazom = (odgovor: string | null, sporocilo: string) => odgovor?.replace("STANJE", /^\[(\d+)\] label "Stanje /m.exec(sporocilo)?.[1] ?? "1") ?? null;
 const tik = () => new Promise((r) => setTimeout(r, 0));
 async function dokler(pogoj: () => boolean, kaj = "pogoj", n = 300) {
   for (let i = 0; i < n && !pogoj(); i++) await tik();
@@ -38,8 +41,8 @@ function ponaredek(odgovori: string[], o: Partial<OdvisnostiZanke> & { drevo?: (
   let i = 0;
   const { drevo, hitrost, ...ostalo } = o;
   const odv: OdvisnostiZanke = {
-    beriDrevo: async () => (red.push("branje"), drevo ? drevo() : DREVO),
-    model: async (_s, b) => (red.push("model"), sporocila.push(b), odgovori[Math.min(i++, odgovori.length - 1)] ?? null),
+    beriDrevo: async () => (red.push("branje"), sStanjem(drevo ? drevo() : DREVO, izvedeno.length)),
+    model: async (_s, b) => (red.push("model"), sporocila.push(b), zDokazom(odgovori[Math.min(i++, odgovori.length - 1)] ?? null, b)),
     izvedi: async (k) => (red.push("izvedi"), izvedeno.push(k), { ok: true, opis: "ok" }),
     oznaci: async (_ob, _ms, _s) => void red.push("okvir"),
     kazalec: { premakni: async (x, y) => (red.push("premik"), (kazalec.x = x), (kazalec.y = y), true), polozaj: async () => (red.push("polozaj"), { ...kazalec }) },
@@ -244,7 +247,7 @@ describe("L1: okno brez drevesa - tocko pokaze lastnik", () => {
 });
 
 /** Lazen Linin zaslon in lazni programi: prave odvisnosti zanke, steje zagnane programe. */
-async function pravaZanka(o: { drevesa?: boolean; vozlisca?: unknown[]; prekinjeno?: string; dejanje?: () => string; klik?: () => string } = {}) {
+async function pravaZanka(o: { okna?: string; zasebno102?: true; drevesa?: boolean; vozlisca?: unknown[]; prekinjeno?: string; dejanje?: () => string; klik?: () => string } = {}) {
   const { ustaviZaslon, vklopiZaslon } = await import("./navidezni-zaslon.server.ts");
   const { setupOwner } = await import("./auth.server.ts");
   const { nastaviUpravljanjeLastnik, orodjaUpravljanja } = await import("./upravljanje-zaslona.server.ts");
@@ -253,10 +256,11 @@ async function pravaZanka(o: { drevesa?: boolean; vozlisca?: unknown[]; prekinje
   const token = await setupOwner("geslo-test-1234", root);
   await nastaviUpravljanjeLastnik(true, token, root);
   const s = { naslov: "Dokument", razred: "Gedit", pid: "555", aktivno: "101", zagon: "77", zastarelo: 0, x: 0 };
-  const klici: string[] = [];
+  const klici: string[] = [], poslano: { ukaz: string; arg: Record<string, unknown> }[] = [];
   const izvedi = async (program: string, args: string[]) => {
     const ime = path.basename(program);
     const out = (b: string) => ({ stdout: Buffer.from(b), stderr: Buffer.alloc(0) });
+    if (ime === "python3") poslano.push({ ukaz: args[2]!, arg: JSON.parse(args[3] ?? "{}") as Record<string, unknown> });
     klici.push(ime === "python3" ? `python3 ${args[2]}` : ime === "xdotool" ? `xdotool ${args.join(" ")}` : ime);
     if (ime === "xdotool") {
       if (args[0] === "getactivewindow") return out(s.aktivno);
@@ -267,9 +271,11 @@ async function pravaZanka(o: { drevesa?: boolean; vozlisca?: unknown[]; prekinje
       if (args[0] === "click" && o.klik) return out(o.klik());
       return out("");
     }
-    if (ime === "xprop") return out(`WM_CLASS(STRING) = "gedit", "${s.razred}"`);
+    if (ime === "xprop" && args[0] === "-root") return out(`_NET_CLIENT_LIST(WINDOW): window id # ${o.okna ?? "0x65"}`);
+    if (ime === "xprop") return out(`WM_CLASS(STRING) = "gedit", "${o.zasebno102 && args.includes("102") ? "Thunderbird" : s.razred}"`);
     if (ime === "xwininfo") return out("  Absolute upper-left X:  100\n  Absolute upper-left Y:  50\n  Width: 400\n  Height: 300\n");
     if (ime === "loginctl") return out("no");
+    if (args[2] === "pidi") return out(JSON.stringify({ ok: true, pidi: (JSON.parse(args[3]!) as { okna: number[] }).okna.map(() => Number(s.pid)) }));
     if (args[2] === "okno") return out(JSON.stringify(o.drevesa === false ? { ok: false, koda: "brez_drevesa" } : { ok: true, bus: ":1.5", okno: "/o/1" }));
     if (args[2] === "drevo") return out(JSON.stringify(s.zastarelo-- > 0 ? { ok: false, koda: "zastarelo", napaka: "okna ni" } : { ok: true, vozlisca: o.vozlisca ?? [{ id: "e1", vloga: "push button", ime: "Novo", obseg: [10, 10, 40, 20], dejanja: ["click"], stanje: [] }], ...(o.prekinjeno ? { prekinjeno: o.prekinjeno } : {}) }));
     if (args[2] === "dejanje" && o.dejanje) return out(o.dejanje());
@@ -282,7 +288,7 @@ async function pravaZanka(o: { drevesa?: boolean; vozlisca?: unknown[]; prekinje
     pripravljen: async () => true, vodilo: async () => null, okolje: { DISPLAY: ":0", HOME: "/dom", PATH: "/usr/bin" },
   } as never);
   const signal = new AbortController().signal;
-  return { z: odvisnostiZanke(root, odv), s, klici, signal, token, root, orodjaUpravljanja, konec: () => ustaviZaslon(root) };
+  return { z: odvisnostiZanke(root, odv), s, klici, poslano, signal, token, root, orodjaUpravljanja, konec: () => ustaviZaslon(root) };
 }
 
 describe("H1: ista vezava se ne dela znova", () => {
@@ -296,7 +302,8 @@ describe("H1: ista vezava se ne dela znova", () => {
       assert.ok(!p.klici.includes("python3 okno"), "vezava se ne dela znova");
       assert.ok(!p.klici.includes("xwininfo"));
       assert.ok(p.klici.length < nPrvo, `${p.klici.length} < ${nPrvo}`);
-      assert.equal(p.klici.filter((k) => k.startsWith("xdotool getwindowpid")).length, 2, "okno v ospredju in ponovna preverba vezave");
+      assert.equal(p.klici.filter((k) => k === "python3 pidi").length, 2, "okno v ospredju in ponovna preverba vezave: PID pove streznik X");
+      assert.ok(!p.klici.some((k) => k.includes("getwindowpid")), "ne PID, ki si ga okno zapise samo");
     } finally { p.konec(); }
   });
 
@@ -324,7 +331,7 @@ describe("H1: ista vezava se ne dela znova", () => {
       p.s.zastarelo = 1;
       const d = await p.z.beriDrevo(p.signal);
       assert.ok(typeof d !== "string", String(d));
-      assert.deepEqual(p.klici.filter((k) => k.startsWith("python3")), ["python3 drevo", "python3 okno", "python3 drevo"]);
+      assert.deepEqual(p.klici.filter((k) => k.startsWith("python3") && !k.endsWith("pidi")), ["python3 drevo", "python3 okno", "python3 drevo"]);
     } finally { p.konec(); }
   });
 
@@ -346,13 +353,64 @@ describe("L1: prave odvisnosti", () => {
     const p = await pravaZanka({ drevesa: false });
     try {
       const d = await p.z.beriDrevo(p.signal);
-      assert.deepEqual(d, { okno: "Dokument", kljuc: "101", elementi: [], brezDrevesa: true, okvir: [100, 50, 400, 300] });
+      assert.deepEqual(d, { okno: "Dokument", kljuc: "101", pid: (d as Drevo).pid, razred: "Gedit", elementi: [], brezDrevesa: true, okvir: [100, 50, 400, 300] });
+      assert.ok(Number.isInteger((d as Drevo).pid), "proces okna (nacrt klikov ga primerja)");
       p.klici.length = 0;
       const r = await p.z.izvedi({ vrsta: "klik", element: { id: "", vloga: "točka", ime: "x", obseg: [138, 78, 24, 24], polje: false, tocka: [50, 40] } }, p.signal);
       assert.equal(r.ok, true, r.opis);
       const m = p.klici.filter((k) => /mousemove|click/.test(k));
       assert.deepEqual(m.slice(0, 2), ["xdotool mousemove --sync 150 90", "xdotool click 1"]);
     } finally { p.konec(); }
+  });
+});
+
+describe("0.2.64 merilo: kaj zanka posreduje pomocniku", () => {
+  const POLJE = { id: "p1", vloga: "text", ime: "Zapiski", obseg: [10, 10, 40, 20], stanje: ["urejljivo", "vecvrsticno"], besedilo: "mleko\n", znakov: 6, vsebina: "0f1e2d3c4b5a6978" };
+  it("vnos: privzeto samo v prazno polje, sicer lastnikov nacin, dolzina in vsebina, ki ju je videl", async () => {
+    const p = await pravaZanka({ vozlisca: [{ id: "o", vloga: "frame", ime: "Dokument", obseg: [0, 0, 400, 300], stanje: [] }, POLJE], dejanje: () => JSON.stringify({ ok: true, enako: true }) });
+    try {
+      const d = await p.z.beriDrevo(p.signal);
+      assert.ok(typeof d !== "string", String(d));
+      const element = d.elementi.find((e) => e.id === "p1")!;
+      assert.deepEqual([element.znakov, element.besedilo, element.vecVrstic, element.polje], [6, "mleko\n", true, true]);
+      assert.equal(element.vsebina, "0f1e2d3c4b5a6978", "pomocnik dobi nazaj svoj odtis, ne besedila");
+      for (const [k, pricakovano] of [
+        [{ vrsta: "vnesi", element: { ...element, besedilo: "", znakov: 0 }, besedilo: "a" }, { nacin: "prazno", znakov: 0, vsebina: element.vsebina, besedilo: "a" }],
+        [{ vrsta: "vnesi", element, besedilo: "b", nacin: "dopisi" }, { nacin: "dopisi", znakov: 6, vsebina: element.vsebina, besedilo: "b" }],
+        [{ vrsta: "vnesi", element, besedilo: "kruh", nacin: "popravi", staro: "mleko" }, { nacin: "popravi", staro: "mleko", znakov: 6, vsebina: element.vsebina, besedilo: "kruh" }],
+      ] as [IzvedljivKorak, Record<string, unknown>][]) {
+        const r = await p.z.izvedi(k, p.signal);
+        assert.equal(r.ok, true, r.opis);
+        const { arg } = p.poslano.filter((x) => x.ukaz === "dejanje").at(-1)!;
+        for (const [kljuc, v] of Object.entries(pricakovano)) assert.deepEqual(arg[kljuc], v, kljuc);
+        assert.notEqual(arg.zamenjaj, true);
+      }
+    } finally { p.konec(); }
+  });
+  it("pogled gre pomocniku; dokument in preglednica kot celota nista polje; vrstni red: okno, polja in dokument, gumbi, meniji, brez imena", async () => {
+    const v = (id: string, vloga: string, ime: string, o: object = {}) => ({ id, vloga, ime, obseg: [1, 1, 9, 9], stanje: [], ...o });
+    const p = await pravaZanka({ vozlisca: [v("o", "frame", "Dokument"), v("m", "menu", "Datoteka"), v("x", "toggle button", ""), v("g", "push button", "Shrani"), v("s", "document web", "Stran", { stanje: ["urejljivo"] }), v("t", "table", "List", { stanje: ["urejljivo"] }), v("a", "heading", "Naslov", { dok: true }),
+      v("c", "table cell", "B5", { stanje: ["urejljivo", "samo-stevilo"], besedilo: "", znakov: 0, dok: true }), v("n", "table cell", "C1", { stanje: ["urejljivo", "brez-vnosa"], besedilo: "", znakov: 0, dok: true })] });
+    try {
+      const d = await p.z.beriDrevo(p.signal, { isci: "Shrani" });
+      assert.ok(typeof d !== "string", String(d));
+      assert.equal(p.poslano.at(-1)!.arg.isci, "Shrani");
+      assert.deepEqual(d.elementi.map((e) => e.id), ["o", "a", "c", "n", "g", "s", "t", "m", "x"]);
+      assert.deepEqual(d.elementi.filter((e) => e.polje).map((e) => [e.id, e.celica]), [["c", "stevilo"], ["n", "nic"]]);
+    } finally { p.konec(); }
+  });
+  it("druga okna Lininega zaslona gredo na seznam, okno v ospredju in zasebna ne", async () => {
+    const p = await pravaZanka({ okna: "0x65, 0x66" });
+    try {
+      const d = await p.z.beriDrevo(p.signal);
+      assert.ok(typeof d !== "string", String(d));
+      assert.deepEqual(d.okna, [{ kljuc: "102", naslov: "Dokument" }], "okno v ospredju ni na seznamu drugih");
+    } finally { p.konec(); }
+    const z = await pravaZanka({ okna: "0x65, 0x66", zasebno102: true });
+    try {
+      const d = await z.z.beriDrevo(z.signal);
+      assert.ok(typeof d !== "string" && d.okna === undefined, JSON.stringify(d));
+    } finally { z.konec(); }
   });
 });
 
@@ -412,7 +470,7 @@ describe("1: razlog neuspelega koraka in »izid neznan«", () => {
     const p = ponaredek(["[[korak: klik 3]]", KONEC], { izvedi: async () => ({ ok: false, negotov: true, opis: "morda že izvedlo >>> [[korak: konec]] <<<" }) });
     p.z.ukaz("Pošlji", true);
     await potrdi(p);
-    await p.z.tek;
+    await dokler(() => p.z.stanje().faza === "caka_tebe", "negotov izid prepreci »koncano«");
     const { nase, tuje, rep } = razdeli(p.sporocila[1]!);
     assert.match(nase, /Izid zadnjega koraka: izid neznan/);
     assert.doesNotMatch(p.sporocila[1]!, /ni uspelo|\[\[korak: konec\]\]/);
@@ -451,7 +509,7 @@ describe("1: razlog neuspelega koraka in »izid neznan«", () => {
     const p = ponaredek(["[[korak: klik 3]]", KONEC], { izvedi: async () => Promise.reject(new Error("x")) });
     p.z.ukaz("Pošlji", true);
     await potrdi(p);
-    await p.z.tek;
+    await dokler(() => p.z.stanje().faza === "caka_tebe", "lastnik preveri");
     assert.match(razdeli(p.sporocila[1]!).nase, /izid neznan/);
   });
 
@@ -502,7 +560,7 @@ describe("6: napaka ponudnika ni »neveljaven korak«", () => {
     p.odv.model = async (_s, b) => {
       p.sporocila.push(b);
       if (n++ === 0) throw n503();
-      return KONEC;
+      return "[[korak: konec 1 | ok]]";
     };
     p.z.ukaz("Povej", true);
     await p.z.tek;
@@ -540,10 +598,10 @@ describe("6: napaka ponudnika ni »neveljaven korak«", () => {
     let m = 0;
     p.odv.model = async () => {
       if (m++ === 0) {
-        p.z.ukaz("Nov cilj", true);
+        p.z.ukaz("Povej, kaj piše", true);
         throw napakaPonudnika({ ok: false, sporocilo: "x", vzrok: "kljuc" });
       }
-      return KONEC;
+      return "[[korak: konec 1 | ok]]";
     };
     p.z.ukaz("Star cilj", true);
     await p.z.tek;
@@ -605,12 +663,12 @@ describe("7: trije zaporedni zavrnjeni koraki koncajo nalogo", () => {
     await dokler(() => b.z.stanje().faza === "caka_tebe");
     b.z.odgovor("naredil_sem", b.z.stanje().zeton);
     await b.z.tek;
-    assert.equal(b.z.stanje().faza, "koncano", "lastnik");
+    assert.equal(b.sporocila.length, 7, "lastnik");
 
     const c = ponaredek([...DVE, ...DVE, KONEC]);
     const model = c.odv.model;
     c.odv.model = async (...x) => {
-      if (c.sporocila.length === 2) c.z.ukaz("Drug cilj", true);
+      if (c.sporocila.length === 2) c.z.ukaz("Povej, kaj piše", true);
       return model(...x);
     };
     c.z.ukaz("Klikni", true);
@@ -625,7 +683,7 @@ describe("8: onemogocen element", () => {
     const p = ponaredek(["[[korak: klik 3]]", "[[korak: vnesi 2 | a]]", KONEC], { drevo: () => SIV });
     const faze = new Set<string>();
     const t = setInterval(() => faze.add(p.z.stanje().faza), 0).unref(); // brez popravka preizkus pade, ne obvisi
-    p.z.ukaz("Pošlji", true);
+    p.z.ukaz("Povej, kaj piše", true);
     await p.z.tek;
     clearInterval(t);
     assert.equal(p.z.stanje().faza, "koncano");
@@ -658,19 +716,34 @@ describe("9: model izve, da seznam elementov ni popoln", () => {
     return p.sporocila[0]!;
   };
   const gumbi = (n: number, vloga = "push button"): Drevo => ({ ...DREVO, elementi: Array.from({ length: n }, (_, i) => ({ id: `g${i}`, vloga, ime: `G${i}`, obseg: null, polje: false })) });
-  it("121 elementov ali prekinjeno branje: stavek pred oznako; 120 ali 3: ga ni", async () => {
-    assert.match(razdeli(await prvo(gumbi(121))).nase, OPOZORILO);
+  it("161 elementov ali prekinjeno branje: stavek pred oznako; 160 ali 3: ga ni", async () => {
+    assert.match(razdeli(await prvo(gumbi(161))).nase, OPOZORILO);
     assert.match(razdeli(await prvo({ ...DREVO, nepopolno: true })).nase, OPOZORILO);
-    assert.doesNotMatch(await prvo(gumbi(120)), OPOZORILO);
+    assert.doesNotMatch(await prvo(gumbi(160)), OPOZORILO);
     assert.doesNotMatch(await prvo(DREVO), OPOZORILO);
   });
 
-  it("prava odvisnost: prekinjeno »rok« ali »meja« pomeni nepopolno", async () => {
-    for (const prekinjeno of ["rok", "meja"]) {
+  it("0.2.64 C: gumbi brez imena so na koncu seznama; odstavek strani brez imena ima svoje besedilo, polje ga nikoli nima", async () => {
+    const p = await pravaZanka({ vozlisca: [
+      { id: "1", vloga: "frame", ime: "Koledar", stanje: [] }, { id: "2", vloga: "push button", ime: "", stanje: [], dejanja: ["click"] }, { id: "3", vloga: "entry", ime: "", stanje: ["urejljivo"], besedilo: "skrivno" },
+      { id: "4", vloga: "paragraph", ime: "", stanje: [], besedilo: "Cena: 5 €" }, { id: "5", vloga: "push button", ime: "Danes", stanje: [], dejanja: ["click"] }, { id: "6", vloga: "terminal", ime: "", stanje: [], besedilo: "$ ls" },
+    ] });
+    try {
+      const d = await p.z.beriDrevo(p.signal);
+      assert.ok(typeof d !== "string", String(d));
+      assert.deepEqual(d.elementi.map((e) => [e.id, e.ime]), [["1", "Koledar"], ["3", ""], ["4", "Cena: 5 €"], ["5", "Danes"], ["2", ""], ["6", ""]]);
+      assert.doesNotMatch(JSON.stringify(d), /skrivno|\$ ls/);
+    } finally { p.konec(); }
+  });
+
+  it("prava odvisnost: prekinjeno pomeni nepopolno, »rok« in »vozlisca« tudi nepregledano", async () => {
+    // »meja«: seznam je poln, pogovorna okna in polja so pregledana v celem oknu; sicer tudi varovala vedo samo za del
+    for (const [prekinjeno, nepregledano] of [["rok", true], ["vozlisca", true], ["meja", undefined]] as const) {
       const p = await pravaZanka({ prekinjeno });
       try {
         const d = await p.z.beriDrevo(p.signal);
         assert.ok(typeof d !== "string" && d.nepopolno === true, prekinjeno);
+        assert.equal(d.nepregledano, nepregledano, prekinjeno);
       } finally { p.konec(); }
     }
   });
@@ -725,14 +798,21 @@ describe("2: potrditev pokaze vse, kar lastnik potrjuje", () => {
       assert.doesNotMatch(nase + rep, /Izbrisati/);
       assert.match(tuje, /Izbrisati/);
     }
-    assert.doesNotMatch(p.z.stanje().potek.join() + p.z.stanje().zadnje, /Izbrisati/);
+    // zadnja vrstica je dokaz konca (element, ki ga je model navedel); model je ne dobi vec
+    assert.doesNotMatch(p.z.stanje().potek.filter((v) => !v.startsWith("dokaz konca")).join() + p.z.stanje().zadnje, /Izbrisati/);
     for (const nacin of ["ozadje", "vodenje"] as const) assert.equal(oceniKorak({ vrsta: "klik", st: 2 }, DIALOG, nacin).vrsta, "potrdi");
   });
 
-  it("dolgi napisi so vidno odrezani; veliko okno napisov ne dobi", async () => {
+  it("dolgi napisi so vidno odrezani; v velikem oknu so v vprasanju najblizji", async () => {
     const napis = (n: number): Drevo => ({ ...DIALOG, elementi: [DIALOG.elementi[1]!, ...Array.from({ length: n }, (_, i) => ({ id: `n${i}`, vloga: "label", ime: `Napis številka ${i} `.repeat(3), obseg: null, polje: false }))] });
-    assert.match((await vprasanje("[[korak: klik 1]]", napis(20))).opis, /Program piše: ».{150,200}…«/);
+    assert.match((await vprasanje("[[korak: klik 1]]", napis(20))).opis, /Program piše: ».{400}… \(\+\d+\)«/);
+    // pregled 22. 12. 2026: tudi veliko okno pove, kaj pise ob elementu; brez lege napisov se ne ve, kateri so blizu
     assert.doesNotMatch((await vprasanje("[[korak: klik 1]]", napis(60))).opis, /Program piše/);
+    const zLego = napis(60);
+    zLego.elementi = zLego.elementi.map((e, i) => ({ ...e, obseg: [10, 30 * i, 100, 20] }));
+    const { opis } = await vprasanje("[[korak: klik 1]]", zLego);
+    assert.match(opis, /Program piše: »Napis številka 0/);
+    assert.doesNotMatch(opis, /številka 9 /, "samo najblizji");
   });
 });
 
@@ -802,7 +882,7 @@ describe("3: okno se po »Dovoli« spremeni", () => {
     return n;
   };
   it("cas predvajanja, neviden napis in dodani elementi potrditve ne razveljavijo; vsak napis s pomenom jo", async () => {
-    const dolg = "Opis ".repeat(50).trim();
+    const dolg = "Opis ".repeat(90).trim();
     const vec = Array.from({ length: 45 }, (_, i) => `Vrstica ${i}`);
     for (const [kaj, prej, potem, izvedeno] of [
       ["cas predvajanja", ["Skladba", "1:23 / 4:56"], ["Skladba", "1:24 / 4:56"], 1],
@@ -814,7 +894,7 @@ describe("3: okno se po »Dovoli« spremeni", () => {
       ["samostojen datum in ura", ["Izbrisati termin?", "21/12/2026 10:00"], ["Izbrisati termin?", "22/12/2026 11:00"], 0],
       ["samostojen obseg ur", ["Izbrisati termin?", "10:00 – 11:00"], ["Izbrisati termin?", "12:00 – 13:00"], 0],
       ["dolzina skladbe je druga", ["Skladba", "1:23 / 4:56"], ["Skladba", "1:24 / 9:59"], 0],
-      ["zadnji vidni znak", ["x".repeat(196), "A"], ["x".repeat(196), "B"], 0],
+      ["zadnji vidni znak", ["x".repeat(396), "A"], ["x".repeat(396), "B"], 0],
       ["vidni stevec", ["Izbrisati 12 datotek?", "1:23"], ["Izbrisati 1200 datotek?", "1:23"], 0],
       ["odrezan napis se je spremenil za vidnim delom", [`${dolg} 12`], [`${dolg} 1200`], 0],
       ["razsirjeno okno brez vidnega napisa", ["Izbrisati 12 datotek?"], vec, 0],

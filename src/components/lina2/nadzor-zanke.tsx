@@ -7,6 +7,7 @@ import { stanjeZanke } from "./stanje-dela.ts";
 import { nadzorNapove, potekZanke, trajanjeBesedilo, trajanjeKoraka } from "./dok-stanje.ts";
 import { ZnackaStanja } from "./znacka-stanja.tsx";
 import { obEscUstavi } from "./esc-ustavi.ts";
+import { besediloKoraka, BesediloVprasanja, useCelaPotrditev, VrataDovoli, VrsticaPotrditve } from "./potrditev.tsx";
 
 type Stanje = Awaited<ReturnType<typeof zankaZaslonaStanjeFn>>;
 type Ukaz = "ustavi" | "dovoli" | "samo_prvi" | "zavrni" | "nadaljuj" | "naredil_sem" | "zapri_zaslon";
@@ -16,6 +17,9 @@ const OSVEZI_MS = 1000;
 const OSVEZI_MIRUJE_MS = 2000;
 /** koda napake vprasanja ob strani (streznik) -> besedilo v jeziku vmesnika */
 const NAPAKA_OB_STRANI = { ni_modela: "zankaObStraniNiModela", napaka: "zankaObStraniNapaka", prazno: "zankaObStraniPrazno", zastarelo: "zankaObStraniZastarelo" } as const;
+/** N5: mejnik zadnjega dejanja (zanka-zaslona.server.ts) -> besedilo; prazno ali neznano = nic. */
+const MEJNIKI: Record<string, Beseda2> = { poslano: "zankaMejnikPoslano", izvedeno: "zankaMejnikIzvedeno", potrjeno: "zankaMejnikPotrjeno", negotovo: "zankaMejnikNegotovo", ni_uspelo: "zankaMejnikNiUspelo" };
+export const mejnikBesedilo = (m: string | undefined): string => (m && Object.hasOwn(MEJNIKI, m) ? t2("zankaMejnik").replace("{m}", t2(MEJNIKI[m]!)) : "");
 /** min 44 px: Ustavi in odgovori so glavni ukrepi, tudi na dotik. */
 const GUMB = "min-h-[44px] min-w-[44px] rounded-full border border-[var(--color-rule)] bg-[var(--color-surface)] px-4 text-sm";
 
@@ -62,6 +66,10 @@ export type DelZanke = {
   naloga: string;
   /** koncano delo, ki ga je lastnik videl in ga se ni skril */
   koncanViden: boolean;
+  /** N5: »Zadnje dejanje: izvedeno, ...« ali prazno */
+  mejnik?: string;
+  /** L1b: slika okna, o kateri je vprasanje (sicer null) */
+  predogled?: ReactNode;
   napaka: string;
   /** zapriZaslon je null, dokler delo ni koncano na Lininem zaslonu */
   gumbi: { ustavi: ReactNode; dovoli: ReactNode; zavrni: ReactNode; nadaljuj: ReactNode; naredilSem: ReactNode; skrij: ReactNode; zapriZaslon: ReactNode };
@@ -132,17 +140,18 @@ export function ObrazecSmeri({ vnosId, namigId, tece, caka, zaposlen, cilj, onCi
 }
 
 /** Plosca nadzora na strani Pogovor / Naloge: izris iz podanega stanja in ZE zgrajenih gumbov (izvozen za preizkus izrisa). */
-export function PloscaNadzora({ st, nId, namigId, zVnosom, gumbi, odprla, obrazecSmeri, obStrani, odgovor, napaka }: {
+export function PloscaNadzora({ st, nId, namigId, zVnosom, gumbi, predogled, odprla, obrazecSmeri, obStrani, odgovor, napaka }: {
   st: Stanje; nId: string; namigId: string; zVnosom: boolean;
   gumbi: Pick<DelZanke["gumbi"], "ustavi" | "dovoli" | "zavrni" | "nadaljuj" | "naredilSem" | "zapriZaslon">;
-  odprla: string; obrazecSmeri: ReactNode;
+  predogled?: ReactNode; odprla: string; obrazecSmeri: ReactNode;
   /** obrazec vprasanja ob strani (samo med delom in z vnosom) */
   obStrani: ReactNode; odgovor: string; napaka: string;
 }) {
   const tece = TECE.has(st.faza);
   const konec = st.faza === "koncano" || st.faza === "ustavljeno";
   const caka = st.faza === "caka_potrditev";
-  const vrstica = vrsticaNadzora(st);
+  const potrditev = useCelaPotrditev(st, caka);
+  const vrstica = caka ? <>{vrsticaNadzora({ ...st, opis: "" })} · <BesediloVprasanja besedilo={besediloKoraka(st)} onBranje={potrditev.onBranje} pred={predogled} /></> : vrsticaNadzora(st);
   // potek in trajanje zadnjega koraka (nova polja streznika, brana obrambno; isto branje kot dok)
   const koraki = potekZanke(st.potek);
   const trajanje = trajanjeKoraka(st.trajanje);
@@ -161,6 +170,7 @@ export function PloscaNadzora({ st, nId, namigId, zVnosom, gumbi, odprla, obraze
         {vrstica}
       </p>
       {tece && st.zadnje ? <p className="text-[0.8125rem] text-[var(--color-moss)]">{t2("zankaZadnje").replace("{d}", st.zadnje)}</p> : null}
+      {(tece || konec) && mejnikBesedilo(st.mejnik) ? <p className="text-[0.8125rem] text-[var(--color-moss)]">{mejnikBesedilo(st.mejnik)}</p> : null}
       {(tece || konec) && (koraki.length || trajanje) ? (
         <details className="text-[0.8125rem]">
           <summary className="cursor-pointer text-[var(--color-moss)]">{t2("zankaPotek")}</summary>
@@ -168,9 +178,10 @@ export function PloscaNadzora({ st, nId, namigId, zVnosom, gumbi, odprla, obraze
           {trajanje ? <p className="mt-1 text-[var(--color-moss)]">{trajanjeBesedilo(t2("zankaTrajanje"), trajanje)}</p> : null}
         </details>
       ) : null}
+      {caka ? <VrsticaPotrditve p={potrditev} /> : null}
       {caka ? (
         <div className="flex flex-wrap gap-2">
-          {gumbi.dovoli}
+          <VrataDovoli celo={potrditev.celo}>{gumbi.dovoli}</VrataDovoli>
           {gumbi.zavrni}
         </div>
       ) : null}
@@ -268,6 +279,25 @@ export function NadzorZanke({ zVnosom = true, napoved = false, onStanje, onTocka
     }
   }, []);
 
+  // L1b: predogled slike okna; »Dovoli« je mogoc sele, ko lastnik sliko vidi. Slika ostane samo v tem oknu, dokler vprasanje caka
+  const [slika, setSlika] = useState({ zeton: "", url: "" });
+  const zetonSlike = st?.predogled ? st.zeton : "";
+  useEffect(() => {
+    setSlika({ zeton: "", url: "" });
+    if (!zetonSlike) return;
+    let velja = true;
+    void zankaZaslonaUkazFn({ data: { ukaz: "predogled", zeton: zetonSlike } })
+      .then((n) => velja && setSlika({ zeton: zetonSlike, url: n.slikaOkna ?? "" }))
+      .catch(() => velja && setNapaka(t2("zankaNapaka")));
+    return () => {
+      velja = false;
+    };
+  }, [zetonSlike]);
+  const slikaVidna = !!zetonSlike && slika.zeton === zetonSlike && slika.url !== "";
+
+  // cela potrditev je na mestu, kjer je besedilo izrisano (potrditev.tsx: VrataDovoli); tu samo slika, ki mora biti nalozena
+  const zaprto = zaposlen || (!!zetonSlike && !slikaVidna);
+
   const zetonTocke = st?.tocka ? st.zeton : "";
   useEffect(() => {
     onTocka?.(zetonTocke ? (x, y) => void poslji({ ukaz: "tocka", x, y, zeton: zetonTocke }) : null);
@@ -337,7 +367,7 @@ export function NadzorZanke({ zVnosom = true, napoved = false, onStanje, onTocka
     </button>
   );
   const gSkrij = <button type="button" className={GUMB} onClick={() => setKoncanPrikaz(false)}>{t2("zankaSkrij")}</button>;
-  const gDovoli = <GumbDovoli zaposlen={zaposlen} prikazan={prikazan} onDovoli={() => void poslji({ ukaz: "dovoli", zeton: st.zeton })} />;
+  const gDovoli = <GumbDovoli zaposlen={zaprto} prikazan={prikazan} napis={st.vprasanje?.vrsta === "nacrt" ? "zankaDovoliNacrt" : "zankaDovoli"} onDovoli={() => void poslji({ ukaz: "dovoli", zeton: st.zeton })} />;
   const gZavrni = <button type="button" className={GUMB} disabled={zaposlen} onClick={() => void poslji({ ukaz: "zavrni", zeton: st.zeton })}>{t2("zankaZavrni")}</button>;
   const gNadaljuj = <button type="button" className={`${GUMB} self-start`} disabled={zaposlen} onClick={() => void poslji({ ukaz: "nadaljuj", zeton: st.zeton })}>{t2("zankaNadaljuj")}</button>;
   const odprla = konec && st.odprto.length ? t2("zankaOdprla").replace("{seznam}", st.odprto.join(", ")) : "";
@@ -347,12 +377,17 @@ export function NadzorZanke({ zVnosom = true, napoved = false, onStanje, onTocka
   const gNaredilSem = <button type="button" className={`${GUMB} self-start`} disabled={zaposlen} onClick={() => void poslji({ ukaz: "naredil_sem", zeton: st.zeton })}>{t2("zankaNaredilSem")}</button>;
   const obrazecSmeri = <ObrazecSmeri vnosId={vnosId} namigId={namigId} tece={tece} caka={caka} zaposlen={zaposlen} cilj={cilj} onCilj={setCilj} onOddaj={(e) => void oddaj(e)} />;
   const gumbi = { ustavi: gUstavi, dovoli: gDovoli, zavrni: gZavrni, nadaljuj: gNadaljuj, naredilSem: gNaredilSem, skrij: gSkrij, zapriZaslon: gZapriZaslon };
-  // nacrt: samo, ko ga zanka prav zdaj sprejme; ZA »Zavrni«, da bliznjica doka (prvi gumb po imenu) ne pristane na dovoljenju
-  if (vprasanjeOkna(surovo)?.moznosti.includes("samo_prvi")) gumbi.zavrni = <>{gumbi.zavrni}<GumbDovoli napis="zankaSamoPrvi" zaposlen={zaposlen} prikazan={prikazan} onDovoli={() => void poslji({ ukaz: "samo_prvi", zeton: st.zeton })} /></>;
+  // nacrt: samo, ko ga zanka prav zdaj sprejme; ob »Dovoli«, ker je tudi to dovoljenje (za istimi vrati)
+  if (vprasanjeOkna(surovo)?.moznosti.includes("samo_prvi")) gumbi.dovoli = <>{gDovoli}<GumbDovoli napis="zankaSamoPrvi" zaposlen={zaprto} prikazan={prikazan} onDovoli={() => void poslji({ ukaz: "samo_prvi", zeton: st.zeton })} /></>;
+  const predogled = !zetonSlike ? null : slikaVidna ? (
+    <img src={slika.url} alt={t2("zankaPredogled")} className="max-h-[50vh] max-w-full self-start rounded border border-[var(--color-rule)] object-contain" />
+  ) : (
+    <span className="text-[0.8125rem]">{t2("zankaPredogledNalagam")}</span>
+  );
   if (dok) {
     return (
       <>{zivoObmocje}
-        {dok({ st, naloga: nalogaZanke(st), koncanViden: konec && koncanPrikaz, napaka, gumbi, odprla, obrazecSmeri })}
+        {dok({ st, naloga: nalogaZanke(st), koncanViden: konec && koncanPrikaz, mejnik: mejnikBesedilo(st.mejnik), predogled, napaka, gumbi, odprla, obrazecSmeri })}
       </>
     );
   }
@@ -373,5 +408,5 @@ export function NadzorZanke({ zVnosom = true, napoved = false, onStanje, onTocka
       <button type="submit" className={GUMB} disabled={sprasujem || !vprasanje.trim()}>{t2("zankaObStrani")}</button>
     </form>
   ) : null;
-  return <PloscaNadzora st={st} nId={nId} namigId={namigId} zVnosom={zVnosom} gumbi={gumbi} odprla={odprla} obrazecSmeri={obrazecSmeri} obStrani={obStrani} odgovor={odgovor} napaka={napaka} />;
+  return <PloscaNadzora st={st} nId={nId} namigId={namigId} zVnosom={zVnosom} gumbi={gumbi} predogled={predogled} odprla={odprla} obrazecSmeri={obrazecSmeri} obStrani={obStrani} odgovor={odgovor} napaka={napaka} />;
 }

@@ -5,7 +5,7 @@
  * napaka) = slike ni; gre samo drevo brez gesel (zasebno okno: niti drevo) in ena vrstica, zakaj Lina okna ne gleda.
  * Komentarji brez sumnikov.
  */
-import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
+import { zakrijVozlisca, zaIzpis } from "./zakrivanje-zaslona.server.ts";
 import { maskirajOpis, ZASEBNO_OKNO_RACUNALNIKA, type IzvajalecZaslona } from "./zaslon-naprave.server.ts";
 
 /** razred: razred okna X11 (brskalnik/Electron brez vozlisca vsebine = neznano, tudi ce se aplikacija v AT-SPI imenuje drugace). */
@@ -42,7 +42,7 @@ export async function vrsticaZasebno(jezik: () => Promise<"sl" | "en">): Promise
 /** Sme slika naprej? Samo izrecno cist odgovor (ok, geslo false, zasebno false, pregled ni prekinjen); vse drugo = ne. */
 export function odlociSliko(h: unknown): OdlocitevSlike {
   const o = (h && typeof h === "object" ? h : {}) as Vozlisce;
-  const vozlisca = Array.isArray(o.vozlisca) ? (o.vozlisca.filter((v) => v && typeof v === "object") as Vozlisce[]) : [];
+  const vozlisca = Array.isArray(o.vozlisca) ? zakrijVozlisca(o.vozlisca.filter((v) => v && typeof v === "object") as Vozlisce[]) : [];
   if (o.ok !== true) return { slika: false, razlog: "neznano", vozlisca: [] };
   if (o.zasebno !== false) return { slika: false, razlog: "zasebno", vozlisca: [] };
   if (o.geslo !== false) return { slika: false, razlog: "geslo", vozlisca };
@@ -52,7 +52,7 @@ export function odlociSliko(h: unknown): OdlocitevSlike {
 
 // krmilni in nevidni znaki (smer besedila, nicelna sirina) stran: ime iz tuje aplikacije ne sme skriti ali obrniti vrstice
 const vidno = (s: string) => s.replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g, " ");
-const kratko = (s: unknown, n: number) => maskirajOpis(zakrijZnaneSkrivnosti(vidno(String(s ?? "")))).replace(/\s+/g, " ").trim().slice(0, n);
+const kratko = (s: unknown, n: number) => zaIzpis(maskirajOpis(zaIzpis(vidno(String(s ?? "")), Infinity)), n);
 
 /** Drevo za model: vloga in ime (maskirano); besedilo polja samo, ce ni geslo; gesla nikoli. */
 export function vrsticeDrevesa(vozlisca: Vozlisce[]): string[] {

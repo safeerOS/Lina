@@ -26,6 +26,7 @@ p.add_argument("--naslov", default="TEST-68")
 p.add_argument("--polozaj", default="100,100")
 p.add_argument("--vozlisc", type=int, default=0)
 p.add_argument("--drugo-okno", action="store_true", help="isti proces odpre se okno <naslov>-2 z enakimi gumbi")
+p.add_argument("--stevec", action="store_true", help="napis »Klikov: n«, ki se po vsakem kliku spremeni (dokaz konca zanke)")
 p.add_argument("--pin", action="store_true", help="dodatno vidno polje z imenom »PIN koda« (vloga text, ne geslo)")
 a = p.parse_args()
 izhod = open(a.dnevnik, "a", buffering=1)
@@ -50,9 +51,10 @@ def ustvari():
     g = Gtk.Grid(row_spacing=10, column_spacing=10, margin=20)
     g.set_row_homogeneous(True)
     g.set_column_homogeneous(True)
+    stevec, klikov = Gtk.Label(label="Klikov: 0"), []
     for i in range(9):
         b = Gtk.Button(label=f"Gumb {i + 1}")
-        b.connect("clicked", lambda _b, i=i: zapisi(dogodek="klik", gumb=i + 1, rod=rod))
+        b.connect("clicked", lambda _b, i=i: (klikov.append(i), stevec.set_text(f"Klikov: {len(klikov)}"), zapisi(dogodek="klik", gumb=i + 1, rod=rod)))
         b.connect("button-press-event", lambda _b, e, i=i: (zapisi(dogodek="pritisk", gumb=i + 1, rod=rod), False)[1])
         g.attach(b, i % 3, i // 3, 1, 1)
     polje = Gtk.Entry()
@@ -64,6 +66,8 @@ def ustvari():
     geslo.set_text("izmisljeno-geslo-68")
     geslo.connect("changed", lambda e: zapisi(dogodek="geslo-spremenjeno", rod=rod))
     g.attach(geslo, 0, 4, 3, 1)
+    if a.stevec:
+        g.attach(stevec, 0, 6, 3, 1)
     if a.pin:
         pin = Gtk.Entry()
         pin.get_accessible().set_name("PIN koda")

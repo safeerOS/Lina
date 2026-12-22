@@ -11,7 +11,7 @@ import { en2, nalogaZanke, sl2 } from "../../components/lina2/besedila.ts";
 import { DokIzris } from "../../components/lina2/dok.tsx";
 import { dokNaStrani, podDokom } from "../../components/lina2/dok-stanje.ts";
 import { LinaDela } from "../../components/lina2/lina-dela.tsx";
-import { KodaNaloge, NamigPotrditve, ObrazecSmeri, PloscaNadzora, ukazSmeri, ukazSTelefona, vrsticaNadzora, zVprasanjem, type DelZanke } from "../../components/lina2/nadzor-zanke.tsx";
+import { GumbDovoli, KodaNaloge, NamigPotrditve, ObrazecSmeri, PloscaNadzora, ukazSmeri, ukazSTelefona, vrsticaNadzora, zVprasanjem, type DelZanke } from "../../components/lina2/nadzor-zanke.tsx";
 
 const gumb = (ime: string) => createElement("button", { type: "button" }, ime);
 function del(st: Partial<DelZanke["st"]>, x: Partial<DelZanke> = {}): DelZanke {
@@ -220,12 +220,25 @@ describe("plosca nadzora (Pogovor, Naloge): koda, stavek ob potrditvi, obrazec s
     const st = del({ faza: "caka_potrditev", opis: "Čaka potrditev: klik na [push button] »Pošlji« (...)." }).st;
     expect(zVprasanjem(null)).toBe(null);
     expect(zVprasanjem(st)).toBe(st);
-    const v = { ...st, vprasanje: { zeton: "1.1", vrsta: "nacrt", besedilo: "Dva klika v oknu »Pošta«?", moznosti: ["dovoli", "zavrni"], koraki: ["Kliknem »Nova«", "Kliknem »Pošlji«"] } };
+    const v = { ...st, vprasanje: { zeton: "1.1", vrsta: "nacrt", besedilo: "Dva klika v oknu »Pošta«?", moznosti: ["dovoli", "zavrni"], koraki: ["Kliknem »Nova«", "Kliknem »Pošlji«"] } } as DelZanke["st"] & { vprasanje: NonNullable<DelZanke["st"]["vprasanje"]> };
     const h = plosca(zVprasanjem(v)!, false);
     for (const x of ["Dva klika v oknu »Pošta«?", "1. Kliknem »Nova«", "2. Kliknem »Pošlji«"]) expect(h).toContain(x);
     expect(h).not.toContain("push button");
     const cel = { ...v, vprasanje: { ...v.vprasanje, besedilo: "Kliknem »Nova«\nKliknem »Pošlji«" } };
     expect(zVprasanjem(cel)!.opis).toBe("Kliknem »Nova«\nKliknem »Pošlji«");
+  });
+});
+
+// 0.2.64 A: nacrt klikov z eno potrditvijo
+describe("nacrt klikov: cel seznam", () => {
+  const besedilo = "Kliknem po vrsti v oknu »Koledar«?\n1. gumb »Naslednji«\n2. zavihek »Teden«";
+  it("dok, kartica in plosca pokazejo cel seznam (z gumbi pod njim)", () => {
+    const d = del({ faza: "caka_potrditev", opis: besedilo });
+    const plosca = renderToStaticMarkup(createElement(PloscaNadzora, { st: d.st, nId: "n", namigId: "namig", zVnosom: false, gumbi: d.gumbi, odprla: "", obrazecSmeri: null, obStrani: null, odgovor: "", napaka: "" }));
+    for (const [kje, h] of [["kartica", kartica(d)], ["dok", dok(d)], ["plosca", plosca]] as const) {
+      expect(h, kje).toContain(`<span>${besedilo}</span>`);
+    }
+    expect(plosca.indexOf("Dovoli enkrat")).toBeGreaterThan(plosca.indexOf(besedilo));
   });
 });
 

@@ -44,6 +44,23 @@ test("besedila v obeh jezikih, vikanje", () => {
 
 // Izris plosce, znacke kode, namiga in obrazca smeri preizkusa src/lib/lina/naloga-koda-ui.spec.ts (pravi React); tu ostane samo, cesar
 // izris ne pokaze: ucinek, ki plosci Domova poslje stanje, ne sme biti odvisen od kode (sicer bi se plosca osvezila ob vsaki novi nalogi).
+test("0.2.64: mejnik, predogled slike in nacrt imajo besedilo v obeh jezikih; »Dovoli« caka, da je slika oziroma cel seznam viden", () => {
+  for (const k of ["zankaMejnik", "zankaMejnikPoslano", "zankaMejnikIzvedeno", "zankaMejnikPotrjeno", "zankaMejnikNegotovo", "zankaMejnikNiUspelo", "zankaPredogled", "zankaPredogledNalagam", "zankaDovoliNacrt"] as const) {
+    assert.ok(sl2[k] && en2[k], k);
+    assert.notEqual(sl2[k], en2[k], k);
+  }
+  // slika mora biti nalozena, celo vprasanje pa prebrano tam, kjer je izrisano (potrditev.tsx; pravilo preizkusa cela-potrditev-ui.spec.ts)
+  assert.match(n, /const zaprto = zaposlen \|\| \(!!zetonSlike && !slikaVidna\);/);
+  assert.equal(n.match(/<GumbDovoli [^>]*zaposlen=\{zaprto\}/g)?.length, 2);
+  // oba gumba »Dovoli« sta v istih vratih, slika je del besedila, ki ga je treba prebrati
+  assert.match(n, /gumbi\.dovoli = <>\{gDovoli\}<GumbDovoli napis="zankaSamoPrvi"/);
+  for (const d of ["dok.tsx", "lina-dela.tsx", "nadzor-zanke.tsx"]) {
+    const vir = readFileSync(new URL(`./${d}`, import.meta.url), "utf8");
+    assert.match(vir, /<BesediloVprasanja [^>]*pred=\{(d\?\.)?predogled\}/, d);
+    assert.match(vir, /<VrataDovoli celo=\{potrditev\.celo\}>/, d);
+  }
+});
+
 test("plosca Domova se zaradi kode naloge ne osvezuje", () => {
   assert.doesNotMatch(/onStanje\?\.\([\s\S]*?\]\);/.exec(n)?.[0] ?? "x koda", /koda/);
 });

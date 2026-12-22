@@ -2389,3 +2389,121 @@ varovala NISO v pozivu, ampak v kodi pred vsakim dejanjem: model predlaga, koda 
 - Dnevna meja porabe placljivih modelov (NALOGA-85, `src/lib/lina/meja-porabe.ts`; lastnik 7. 12. 2026): NI samodejno nastavljena in je PRIVZETO IZKLOPLJENA
   (`PRIVZETA_MEJA_PORABE.vklop = false`, vrednost 1 000 000 zetonov na dan ostane kot predlog); vklopi jo lastnik sam v Poraba / Nastavitve > Mozgani.
   Izklopljena samo steje porabo: ne opozori pri 80 % in ne ustavi pri 100 %. Preizkusi mejo v pripravi izrecno vklopijo (`shraniMejoPorabe({ vklop: true, ... })`).
+
+## Linin zaslon v 0.2.64: peskovnik, videno stanje, negotov izid, slika okna (lastnik 21. 12. 2026; NACRT-LINA-0264-gradnja.md L1b in N)
+
+- **N7 peskovnik** (`peskovnik-zaslona.server.ts`): vsak program, ki ga Lina odpre na SVOJEM zaslonu (zanka, »odpri <program>«, »odpri
+  <stran>«), tece v bwrap: sistem samo za branje, domovi, diski, podatki Line in kljuci skriti, vezana sta vticnik X in vodilo Lininega
+  zaslona, zapisljiv je samo zacasni dom (`<podatki>/linin-zaslon-naloga/dom`). Zagon gre VEDNO skozi `ukazNaZaslonu` in `zazeniNaZaslonu`; brez
+  delujocega bwrap jasno sporocilo in nic zagona. »Odprla sem« samo, ko se okno res pokaze. Map lastnika na Lininem zaslonu ne odpira.
+- **V mapo, v katero pise peskovnik, Lina nikoli ne gre po poti** (neodvisni pregled 22. 12. 2026): program lahko mapo vmes zamenja s povezavo. Branje,
+  pisanje, premik in izbris samo po deskriptorjih (`mapa-po-rocaju.server.ts`, openat z O_NOFOLLOW); nikoli `rm`, `cp`, `readFile` ali
+  `rename` z zdruzeno potjo. Linini zapisi za zagon (.desktop) so v svoji mapi `vnosi`, ki jo program samo bere.
+- Dovoljena datoteka ali mapa se KOPIRA v ze vezano mapo `/tmp/Dovoljeno` (tekoci program jo vidi, isti pid). Vprasanje pove celo pot in obseg;
+  brez vprasanja samo priponka te naloge ali pot, ki jo je lastnik sam zapisal v cilj, in samo za branje. Predlog velja, dokler se
+  datoteka ne spremeni. Skrite poti, kljuci, podatki Line, profili brskalnikov in prepovedane mape nikoli, tudi prek povezav.
+- **Dokument z ENIM vprasanjem** (vodja 22. 12. 2026; prej 5 potrditev samo za odpiranje): `[[korak: odpri branje|spreminjanje | <cela pot>]]`. Vprasanje
+  pove celo pot, obseg in ime programa; po »Dovoli« ista koda kot pri koraku `datoteka`, nato zagon privzetega programa s potjo v peskovniku in cakanje
+  na okno (90 s). Program (`privzeti-program.server.ts`) doloci mimeapps.list, sicer mimeinfo.cache, in samo sistemski vnos. Zaprt seznam koncnic dokumentov;
+  skripta ali program (tudi po vsebini), .desktop, mapa, terminal, zaseben program in vrsta brez programa = zavrnitev z razlogom, nikoli drug
+  program. Datoteka ali program, ki se po vprasanju spremeni: ne odpre in pove. Brez okna datoteka ostane na voljo kot pri `datoteka`; ta korak je samo se
+  za program, ki ze tece (priloga). Odprtje ni dokaz konca (vsebina je novo izhodisce), razen ce je cilj samo »odpri <pot>« (`samoOdpiranje`).
+- Spremembe zapise v izvirnik samo Lina: ob dokazanem koncu, ce je izvirnik enak kot ob dovoljenju (spor odloci lastnik), prejsnja razlicica
+  gre v kopije prepisov. Kar ni slo v izvirnik (ustavljena naloga, spor, datoteka nad 10 MB, prenos v zacasnem domu), ostane v
+  `<podatki>/linin-zaslon-neshranjeno/<cas>` in lastnik pot VEDNO izve v izidu zanke ali porocilu naloge (`koncajSPotjo`, `neshranjenoPoNalogi`).
+- **Prenos v lastnikovo mapo** (vodja 22. 12. 2026): datoteka, ki jo program prenese, je v zacasnem domu (`prenosi`). Kadar je lastnik prenos narocil, je po
+  Lininem dejanju dokaz konca; zanka z ENIM vprasanjem ponudi `mapaPrenosov` (nastavljena v namizju, sicer Prejeto/Prenosi/Prejemi/Downloads), orkestrator z
+  orodjem `shrani_prenose_z_zaslona`. Nikoli cez obstojeco (»racun (1).pdf«), samo natanko to, kar je lastnik videl v vprasanju. »Ustavi« kopiranje prekine.
+  Zacasno datoteko v lastnikovi mapi Lina zapise v `zacasne-poti`, preden nastane; po nasilnem koncu naslednji zagon pobrise samo te.
+- Dovoljenja ugasnejo z nalogo. Zacasni dom se izbrise, ko ga ne uporablja vec noben program: okno, ki po nalogi ostane odprto (npr. osnutek
+  za lastnika), ga ohrani do zaprtja okna in konca naslednje naloge ali do ustavitve zaslona. Stare mape `linin-zaslon-dom` Lina ne brise.
+- Procesi: PID in IPC sta locena (PID okna pove streznik X, ukaz `pidi` pomocnika), signalov in abstraktnih vticnic zunaj peskovnika Landlock ne
+  pusti, program na koncu naloge ugasne z vsemi potomci. Lina ustavi samo svoj neposredni otrok, ki je res bwrap.
+- Meje: isto jedro in isto omrezje (127.0.0.1 razen vrat Lininega streznika in adb); na jedru brez Landlock ABI 6 (pred 6.12) je abstraktni vticnik X
+  lastnikovega zaslona dosegljiv, ce ta dovoli dostop po uporabniku (`xhost +si:localuser`); programi na Lininem zaslonu med sabo niso loceni; velikosti
+  zacasnega doma Lina ne omeji. Potrjeni ukazi Kernela (`kernel_ukaz`) na Lininem zaslonu niso v tem peskovniku.
+- **N1/N3**: orodja za okna vrnejo oznako posnetka; dejanje jo mora navesti, velja enkrat in samo, dokler so naslov, lega, polja in mali
+  napisi okna enaki. Zanka po »Dovoli« primerja element, naslov, napise in odtis vsebine polj.
+- **N2**: zanka korak zapise na disk pred izvedbo (`linin-zaslon-korak.json`, brez vnesenega besedila). Rok, prekinitev ali sesutje = izid
+  »ni znan«: nikoli »ni uspelo«, nikoli samodejna ponovitev. V orkestratorju (`negotovi`, `negotov-korak.ts`) ga razresi samo branje o ISTEM
+  dejanju (ista pot ali njena mapa, isti prejemnik, isto okno), zahtevano v poznejsem krogu, ali pravi lastnikov odgovor; vmesno porocilo,
+  svetovalec, iskanje orodij in potek roka ne. Ponovitev vedno potrdi lastnik.
+- **N4/N5**: »koncano« v zanki samo z elementom sveze prebranega okna (`[[korak: konec <st> | ...]]`), ki ga pred Lininimi dejanji ni bilo ali se je
+  spremenil, po vsaj enem izvedenem dejanju in brez nerazresenega izida. Izjema: naloga branja (`jeBranje`) brez dejanja; izid takrat pove, da
+  ni bilo nic spremenjeno (»odpri« ne steje za dejanje, ko je Lina dokument odprla). V orkestratorju mora porocilo naloge, ki je kaj izvedla, navesti izid orodja. `mejnik`: poslano, izvedeno, potrjeno (okno se je
+  spremenilo; NE pomeni, da je cilj dosezen), negotovo, ni_uspelo.
+- **L1b** (`slika-okna.server.ts`): samo okno, za katero pomocnik rece natanko »brez_drevesa«. Vprasanje z imenom, ponudnikom in
+  predogledom; po »Dovoli« gre natanko ta slika, enkrat, samo temu ponudniku; klik je nova potrditev in velja samo, ce je okno se enako sliki.
+  Nikoli: geslo ali prijava, posta, sporocila, banka, Scit, brskalnik, okno pod drugim oknom, »zasebno samo lokalno«. Slike Lina ne shrani.
+- Zivi preizkus: `bash scripts/preizkus/zaslon-xvfb.sh node --experimental-strip-types --test src/lib/lina/peskovnik-zaslona-zivo.test.ts`.
+- **Program z lastnim profilom AppArmor (LibreOffice, Transmission)**: vticnice zaslona in vodila iz drugega prostora priklopov mu profil ne da
+  (»disconnected path«). Profila NE obidemo (ne z drugo potjo, ne z drugim imenom programa): ovojnica v peskovniku (`OVOJNICA`) na obicajnih poteh odpre svoje
+  vticnice in posreduje bajte ter rocaje do izvirnih. Posrednika dobi samo program s seznama `PROFILI`, ce je profil v sistemu; PID okna in aplikacije je
+  takrat PID ovojnice. LibreOffice ima ob vsakem zagonu svoj profil (`-env:UserInstallation`), zato dva zagona nimata skupnega zaklepa.
+  Meja: LibreOffice, ki ga odpre drug program v svojem peskovniku (priponka v posti), posrednika nima in se ne odpre.
+- **Lininega streznika in adb program ne doseze**: Landlock (ABI 4+) zapre povezavo TCP na `PORT` in `NITRO_PORT` streznika ter na 5037 (streznik adb
+  izvede ukaz na povezani napravi brez gesla), na 127.0.0.1 in ::1, seccomp pa poti
+  mimo pravila (MPTCP, SMC po druzini in po protokolu, TCP Fast Open, TCP_ULP, io_uring, 32-bitni klici). Brez tega bi bil program ob nenastavljenem
+  geslu lastnikova seja. Ce streznik svojih vrat ne pozna, programa na Lininem zaslonu NE zazene in pove, zakaj (`razlogBrezZagona`); oba zaganjalnika jih
+  vedno nastavita, `npm run dev` ne: tam dodaj `PORT=8080`. Nova pot do TCP v jedru = nova vrstica v `zapri` in v preizkusu.
+- Drugi lokalni strezniki ostanejo dosegljivi, zato mora vsak tudi od 127.0.0.1 zahtevati zeton, kljuc ali podpis. OpenLine, ki ga zazene Lina, dobi
+  `SETUP_KEY_ALWAYS=1`: prvi racun konzole rabi kljuc tudi s tega racunalnika. Lina racuna ne rabi in ga ne ustvarja (seznanitev gre s kljucem, ki je ob
+  vsakem zagonu nov in ga lastniku ne pokaze). Samostojni streznik OpenLine ostane, kot je. Preizkus: `openline/server/tests/lina-zagon.test.ts`.
+
+## Linin zaslon v 0.2.64: kaj zanka vidi in naredi (lastnik 22. 12. 2026; merilo 20 nalog)
+
+- **Vidno okno** (`vidno_drevo` v `lina-atspi.py`): skritega (zaprt meni, skrita vrstica, neaktiven zavihek) ni. Vrstni red: okno, element s
+  fokusom, polja in vsebina dokumenta v bralnem vrstnem redu, drugo vidno, meniji, brez imena. Model vidi najvec 160 elementov in 15 000 znakov;
+  kadar seznam ni popoln, to pise in lahko pogleda naprej: `[[korak: isci <napis>]]` (tudi v zaprtih menijih), `[[korak: poglej <st>]]`
+  (del okna ali vec besedila), `[[korak: poglej vse]]`. Pogled velja do naslednjega dejanja. `[[korak: okno <st>]]` preklopi med nezasebnimi
+  okni na Lininem zaslonu (brez vprasanja; »Vodenje« vprasa).
+- **Skrivnosti zakrije eno mesto** (`zakrivanje-zaslona.server.ts`): vsak odgovor pomocnika gre skozenj, preden ga vidi karkoli drugega (zanka, vprasanje,
+  potek, telefon, dnevnik, orodja orkestratorja), v vseh vlogah in tudi, ko je oznaka v sosednjem elementu ali ime polja. Vsebina polja z geslom se ne prebere.
+  Beseda, ki je samo videti latinska (»Geslo« s cirilicnim »e«), se primerja v latinici (`poenoti`).
+  Pomocnika nikoli ne klici mimo `kontekstUpravljanja.pomocnik`. Dejanje na element z zakritim imenom velja po odtisu surovega imena.
+- **»Zasebno samo lokalno« velja za okna, polja in dokumente**: korak zanke, vprasanje ob strani in slika okna v oblak takrat ne gredo.
+- **Besedilo je celo ali oznaceno** (»… (še N znakov)«): bere se naprej s `[[korak: poglej <st> | <od>]]`, v orkestratorju z `element` in `od`.
+  Element, v katerega model pogleda, in zadetki iskanja se za prikaz ne rezejo (meja je samo v pomocniku, 4000 znakov naenkrat). Mesta reza v
+  zakritem besedilu ni mogoce izracunati (oznaka ni dolga kot skrivnost), zato se tak del bere znova od zacetka.
+  Iskanje gre po celem besedilu. Besedilo strani je v Firefoxu in Chromu pogosto samo v vmesniku Text ovoja (`lastno_besedilo`).
+- **Varovala vedno gledajo celo okno** (`Drevo.elementi`), model pa `Drevo.seznam`, ko isce ali gleda del. Pogovorna okna in polja se preberejo tudi nad
+  mejo seznama; kadar pomocnik okna ni pregledal v celoti (`nepregledano`), velja strozja pot.
+- **Vnos nikoli tiho ne prepise besedila**: `vnesi` samo v prazno polje; `dopisi`, `popravi <st> | <staro> => <novo>` in `zamenjaj` vprasanje
+  izrecno pove (»ZAMENJAM vso vsebino. Izgubi se to besedilo …«, vedno v celoti). Cesar model ni videl celega, ne more zamenjati. Pomocnik pred vnosom se
+  enkrat primerja dolzino in vsebino. Neprazno polje doloca vsebina, celico njen naslov, vse drugo lega (LibreOffice lege pozneje popravi).
+- **Preglednica**: celice prek vmesnika Table (podatki v vidnem delu, rob in kazalec); otrok preglednice se NIKOLI ne nasteva (`NASTEVNIH`), ker
+  LibreOffice ob 2^31-1 otrocih obstane. V celico gre prek dostopnosti samo stevilo; besedilo in formule vpise lastnik. Id celice je tabela in naslov
+  (`<tabela>!B2`): Calc predmete celic po nekaj sekundah zavrze in naredi nove, vsaka potrditev bi zato odpadla kot »okno se je spremenilo«.
+- **Pisarna na Lininem zaslonu** (preizkuseno z LibreOffice 24.2): lastnikov .odt, .docx in .xlsx se po dovoljenju odpre, spremeni, shrani (Ctrl+S, »Obdrzi
+  obliko« je pogovorno okno) in po dokazanem koncu zapise v izvirnik. Sporocilno okno GTK 3 je v AT-SPI »Question« ali »Warning«, ne naslov okna
+  (`ukaz_okno`). Okno in drevo se med odpiranjem za hip razideta: zanka bere do stirikrat (1 s narazen), sele nato konca z razlogom.
+- **Nacrt klikov**: `[[korak: kliki 3, 5, 7]]` = ena potrditev za 2 do 5 klikov v enem oknu. Seznam DOVOLJENIH (`zaNacrt`), ne tveganih: zavihki in meniji
+  programa, drsnik, stevke in gumbi, ki premaknejo pogled (ob poljih za vnos, tudi praznih, ne: »Naprej« lahko odda obrazec). »V redu«, »Shrani« in vse
+  neznano je posebno vprasanje; ob odprtem pogovornem oknu nacrta ni. Velja enkrat, 2 minuti in ugasne ob drugem oknu, pogovornem oknu ali drugacnem gumbu;
+  izid naloge pove, koliko potrjenih korakov ni bilo izvedenih.
+- **Obrazec** (lastnik 22. 12. 2026 05:51): `[[korak: obrazec <st> | <besedilo> || <st> | <besedilo>]]` = ena potrditev za 2 do 10 polj istega obrazca.
+  Vprasanje pove vsa polja in celo besedilo, neprazno polje »ZAMENJAM«. Geslo, kode in placilni podatki nikoli; vsako polje se pred vpisom
+  preveri znova, ob spremembi se ustavi in vprasa; oddaja je vedno posebno vprasanje.
+- **Vsako vprasanje pove besedilo okna**, ki ga potrjuje: pogovorno okno vedno celo, sicer napisi okna ali (veliko okno) najblizji gumbu. »Dovoli« v
+  oknu Line sele, ko je lastnik videl zacetek in konec vprasanja.
+- **Pomik in tipke** (`tipke-zanke.ts`, zaprt seznam): samo na Lininem zaslonu, okolje se preveri tik pred vsakim programom (`jeLininZaslon`).
+  Brez vprasanja pomik, Tab, puscice, stran gor in dol, Escape zunaj dialoga; Enter in bliznjice s potrditvijo (izjema: Ctrl+S po narocilu, spodaj). Zavrnjeno pri fokusu na
+  geslu, v terminalu in ob neznanem fokusu. Besedila s tipkami Lina ne vpisuje. Nove tipke samo na ta seznam.
+- **Ukazi z okna in naprav**: ena pot `ukazZanke(dir, { vrsta: cilj | dopolni | ustavi | odgovor, zeton, kdo })`, stanje in vprasanja
+  `naZanko(dir, ob)`, slika vprasanja `predogledZanke`. Lastnika NE preverjajo: klicatelj mora biti overjen in na seznamu v
+  `zanka-ukazi-0264.test.ts`. Zeton vprasanja velja enkrat (prvi odgovor zmaga). Zanke so na `globalThis`: ena tudi ob dvakrat nalozenem modulu.
+- **Cakanje na lastnika ni Linino delo**: v mejo 5 minut ne steje; po 30 minutah brez odgovora se naloga ustavi (`brez_odgovora`).
+- **Prazen Linin zaslon** na zacetku: pocaka 3 s na okno, ki se odpira, nato izbere model: sama odpre
+  dokument s potjo iz cilja ali program za posto; sicer pove, kaj lahko naredi lastnik.
+- **Dovoljenje iz narocila** (lastnik 22. 12. 2026 16:34): kar lastnikove besede (cilj in dopolnila, `this.narocilo`) same pricakujejo, je brez
+  vprasanja in v dogodkih kot »Dovoljeno z narocilom: …«. Zaprt seznam v `dovoliKorak`; vse drugo vprasa: `odpri branje` datoteke, ki je v narocilu
+  (cela pot ali edino tako ime, `enolicnoIme`); `odpri spreminjanje` in Ctrl+S samo, ce `odv.dovoljenje(...).zapis(pot)`; vnos, ki v narocilu stoji
+  dobesedno (`narocilo-zanke.ts`: cela beseda ali stevilo, brez nikalnice v stavku); klik na gumb ali meni s tem imenom, ena omemba = en klik.
+  Nikoli: `TVEGANJE`, `TVEGAN_GUMB`, polje za geslo, kodo, prijavo ali placilo, drugo okno, pogovorno okno, »Vodenje«, neznan izid, zaznan vbrizg.
+  Brez odvisnosti `dovoljenje` ali z `omejeno` velja vse kot prej. Besedilo z zaslona, iz dokumenta ali modela dovoljenja nikoli ne da.
+- **Drug dokument ni dokaz**: ce Lina odpre datoteko, ki je narocilo ne imenuje (`drugDokument`), niti odprtje niti prebrano v njej naloge ne konca.
+- **Koledarja na Lininem zaslonu ni** (bil bi prazen): `odpri koledar` in odprto okno koledarja koncata nalogo z navodilom, naj lastnik pove v
+  pogovoru; Lina ureja svoj koledar. Lastnikovih storitev za to ne zaganjaj.
+- **Izmerjeno** (peskovnik, Xvfb): GTK 3, GTK 4 (lega iz X11 in `_GTK_FRAME_EXTENTS`; zato je na Lininem strezniku X izklopljen MIT-SHM) in
+  Firefox v celoti. Chrome dobi `--force-renderer-accessibility`, stanja ACTIVE ne javi (okno potrdi XRes z resnicnim PID), bere in klika, vnosa
+  besedila pa ne podpira: zanka predlaga Firefox.

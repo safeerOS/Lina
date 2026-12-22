@@ -4,6 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
   jeVeljavenKljucApi,
@@ -71,6 +72,7 @@ describe("sestaviOkoljeOpenLine", () => {
   const OSNOVNI_KLJUCI = [
     "ELECTRON_RUN_AS_NODE",
     "HTTP_GATEWAY_API_KEY",
+    "SETUP_KEY_ALWAYS",
     "HOST",
     "PORT",
     "DATA_DIR",
@@ -89,6 +91,7 @@ describe("sestaviOkoljeOpenLine", () => {
     assert.deepEqual(Object.keys(okolje), OSNOVNI_KLJUCI);
     assert.equal(okolje.ELECTRON_RUN_AS_NODE, "1");
     assert.equal(okolje.HTTP_GATEWAY_API_KEY, vhod.kljucApi);
+    assert.equal(okolje.SETUP_KEY_ALWAYS, "1", "prvi racun konzole rabi kljuc tudi z 127.0.0.1");
     assert.equal(okolje.HOST, "192.168.1.5");
     assert.equal(okolje.PORT, "8787");
     assert.equal(okolje.DATA_DIR, "/srv/primer/openline-podatki");
@@ -98,6 +101,13 @@ describe("sestaviOkoljeOpenLine", () => {
     assert.equal(okolje.LINA_CERT_SHA256, ODTIS_MALI);
     assert.equal(okolje.LINA_ALLOWLIST_MODE, "off");
     assert.equal("LINA_ALLOWLIST" in okolje, false);
+  });
+
+  it("streznik OpenLine vsako podano spremenljivko res bere (isto ime na obeh straneh)", () => {
+    const vir = ["index.ts", "lina.ts"].map((f) => readFileSync(new URL(`../../../openline/server/src/${f}`, import.meta.url), "utf8")).join("\n");
+    const okolje = sestaviOkoljeOpenLine(veljavenVhod({ dovoljeni: { nacin: "seznam", stevilke: ["+38641000111"] } }));
+    // ELECTRON_RUN_AS_NODE je za izvrsljivo datoteko, ne za streznik
+    for (const k of Object.keys(okolje).slice(1)) assert.match(vir, new RegExp(`\\benv\\.${k}\\b`), k);
   });
 
   it("vrne tocno dogovorjene kljuce za nacin seznam, odstrani podvojene po trim in ohrani vrstni red", () => {

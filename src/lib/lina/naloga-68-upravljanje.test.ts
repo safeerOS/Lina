@@ -14,7 +14,7 @@ import { ovijPodatek, zahtevaPotrditev, type IzidOrodja, type OrodjeOrkestratorj
 import { orodjaLine } from "./orkestrator-orodja.server.ts";
 import type { IzvajalecZaslona } from "./zaslon-naprave.server.ts";
 import { ustaviZaslon, vklopiZaslon } from "./navidezni-zaslon.server.ts";
-import { NAVODILA, jeUpravljanjeVklopljeno, orodjaUpravljanja, pozabiOknoNaloge, vezavaNaloge, type OdvisnostiUpravljanja } from "./upravljanje-zaslona.server.ts";
+import { KLIK_DEJANJA, NAVODILA, jeUpravljanjeVklopljeno, orodjaUpravljanja, pozabiOknoNaloge, vezavaNaloge, type OdvisnostiUpravljanja } from "./upravljanje-zaslona.server.ts";
 
 const NALOGA = "o-00000000000000b1";
 const mape: string[] = [];
@@ -45,6 +45,8 @@ type Lazno = {
   oknoPo?: (n: number) => string;
   podTocko?: string;
   geometrija?: string;
+  /** xprop _GTK_FRAME_EXTENTS (rob s senco okna z lastno glavo) */
+  rob?: string;
   pomocnik?: (ukaz: string, arg: Record<string, unknown>) => unknown;
   signal?: string;
   brezPythona?: boolean;
@@ -96,6 +98,7 @@ function lazno(l: Partial<Lazno> = {}) {
     if (ime === "xwininfo") return ok(o.geometrija ?? PRIVZETA_GEO);
     if (ime === "xprop") {
       if (args[0] === "-root") return ok(`_NET_CLIENT_LIST_STACKING(WINDOW): window id # ${(o.sklad ?? []).join(", ")}\n`);
+      if (args[2] === "_GTK_FRAME_EXTENTS") return ok(o.rob ?? "_GTK_FRAME_EXTENTS:  not found.\n");
       if (args[2] === "_NET_WM_STATE") return ok(`_NET_WM_STATE(ATOM) = ${(o.skrita ?? []).includes(args[1]!) ? "_NET_WM_STATE_HIDDEN" : ""}\n`);
       const w = okno(args[1]);
       return w ? ok(`WM_CLASS(STRING) = "${w.razred.toLowerCase()}", "${w.razred}"\n`) : Promise.reject(new Error("BadWindow"));
@@ -104,6 +107,7 @@ function lazno(l: Partial<Lazno> = {}) {
       if (o.signal) throw Object.assign(new Error("signal"), { signal: o.signal });
       const ukaz = args[2]!;
       const arg = JSON.parse(args[3]!) as Record<string, unknown>;
+      if (ukaz === "pidi") return ok(JSON.stringify({ ok: true, pidi: (arg.okna as number[]).map((x) => okno(String(x))?.pid ?? 0) })); // Linin zaslon
       pomocnikKlici.push({ ukaz, arg });
       const r = o.pomocnik ? o.pomocnik(ukaz, arg) : privzetPomocnik(ukaz, arg);
       return ok(JSON.stringify(r));
@@ -156,7 +160,7 @@ async function dovoljeno(l: ReturnType<typeof lazno>, root: string) {
   return t;
 }
 
-const DEJANJA = ["dovoli_okno_racunalnika", "dejanje_v_oknu_racunalnika", "klik_v_oknu_racunalnika", "vklopi_linin_zaslon"];
+const DEJANJA = ["dovoli_okno_racunalnika", "dejanje_v_oknu_racunalnika", "klik_v_oknu_racunalnika", "vklopi_linin_zaslon", "dovoli_datoteko_na_zaslonu", "shrani_prenose_z_zaslona"];
 // ustavitev Lininega zaslona deluje vedno (tudi ko sta stikali izklopljeni): ustavi samo njen lastni proces
 const USTAVI = "ustavi_linin_zaslon";
 const BRANJE = ["okno_v_ospredju_racunalnika", "drevo_okna_racunalnika", "najdi_v_oknu_racunalnika", "element_na_tocki_okna"];
@@ -167,7 +171,8 @@ describe("naloga 68: upravljanje dovoljenega okna", () => {
     const imena = orodjaLine(await koren()).map((o) => o.definicija.ime);
     for (const i of [...BRANJE, ...DEJANJA]) assert.ok(imena.includes(i), i);
     const t = orodjaUpravljanja(await koren(), lazno().odv);
-    assert.equal(t.length, BRANJE.length + DEJANJA.length + 1);
+    assert.equal(t.length, BRANJE.length + DEJANJA.length + 2);
+    assert.equal(orodje(t, "shrani_datoteke_z_zaslona").razred, "pisanje");
     assert.equal(orodje(t, USTAVI).potrditev, false);
     for (const i of DEJANJA) assert.equal(orodje(t, i).razred, "pisanje", i);
     for (const i of BRANJE) assert.equal(orodje(t, i).razred, "branje", i);
@@ -198,6 +203,38 @@ describe("naloga 68: upravljanje dovoljenega okna", () => {
     assert.match(tekst(await dej.izvedi(arg, k(false))), /Dovoli enkrat/);
     assert.match(tekst(await orodje(t, "dovoli_okno_racunalnika").izvedi({ okno: PRIVZETO_OKNO.xid, aplikacija: "Gedit", naslov: PRIVZETO_OKNO.naslov, namen: "x x x" }, k(false))), /Dovoli enkrat/);
     assert.match(tekst(await orodje(t, "klik_v_oknu_racunalnika").izvedi({ x: 10, y: 10, namen: "klik" }, k(false))), /Dovoli enkrat/);
+  });
+
+  it("0.2.64 C2: program brez lege na zaslonu (GTK 4) dobi ob vsakem klicu zdajsnje izhodisce okna iz X11; drugim se ne doda nic", async () => {
+    const VSI = ["drevo_okna_racunalnika", "najdi_v_oknu_racunalnika", "element_na_tocki_okna", "dejanje_v_oknu_racunalnika"] as const;
+    const arg = { namen: "test", ime: "Shrani", x: 5, y: 5, id: "7", vloga: "push button", dejanje: "klik" };
+    for (const brezLege of [true, false]) {
+      const x: Partial<Lazno> = { rob: "_GTK_FRAME_EXTENTS(CARDINAL) = 14, 15, 12, 17\n", pomocnik: (u, a) => (u === "okno" ? { ok: true, bus: ":1.42", okno: "12", pid: a.pid, ...(brezLege ? { brezLege } : {}) } : privzetPomocnik(u, a)) };
+      const root = await koren();
+      const l = lazno(x);
+      const t = await dovoljeno(l, root);
+      assert.deepEqual(l.pomocnikKlici[0]!.arg.rob, [14, 15, 12, 17]);
+      for (const ime of VSI) await orodje(t, ime).izvedi(arg, k(true));
+      const klici = l.pomocnikKlici.slice(1);
+      assert.deepEqual([...new Set(klici.map((c) => c.ukaz))], ["drevo", "najdi", "na_tocki", "dejanje"]);
+      for (const c of klici) {
+        assert.deepEqual([c.arg.pid, c.arg.bus, c.arg.okno], [4242, ":1.42", "12"], c.ukaz);
+        assert.deepEqual("izhodisce" in c.arg ? c.arg.izhodisce : "ni", brezLege ? [114, 112] : "ni", c.ukaz);
+      }
+    }
+    // okna ni mogoce izmeriti: pomocnik dobi null in zavrne (nikoli stara lega)
+    const x: Partial<Lazno> = { pomocnik: (u, a) => (u === "okno" ? { ok: true, bus: ":1.42", okno: "12", pid: a.pid, brezLege: true } : privzetPomocnik(u, a)) };
+    const l = lazno(x);
+    const root = await koren();
+    await dovoljeno(l, root);
+    const brezMer: OdvisnostiUpravljanja = { ...l.odv, izvedi: async (p, a, o) => (path.basename(p) === "xwininfo" ? { stdout: Buffer.from(""), stderr: Buffer.alloc(0) } : l.odv.izvedi!(p, a, o)) };
+    await orodje(orodjaUpravljanja(root, brezMer), "drevo_okna_racunalnika").izvedi({ namen: "test" }, k());
+    assert.equal(l.pomocnikKlici.at(-1)!.arg.izhodisce, null);
+  });
+
+  it("0.2.64 C3: seznam dejanj klika je v pomocniku in v kodi Line isti", async () => {
+    const vir = await readFile(new URL("../../../scripts/lina-atspi.py", import.meta.url), "utf8");
+    assert.deepEqual([.../^KLIK_DEJANJA = \((.*)\)$/m.exec(vir)![1]!.matchAll(/"([a-z]+)"/g)].map((m) => m[1]), KLIK_DEJANJA);
   });
 
   it("tocka 10: okuzena naloga - vsako dejanje caka potrditev", () => {

@@ -66,7 +66,7 @@ export function kodaIzida(izid: IzidOrodja): KodaIzida {
   if ("vmesno" in izid) return "vmesno";
   if ("caka" in izid) return "caka";
   if (izid.ok) return "ok";
-  if (izid.napaka === "Orodje ni koncalo v roku.") return "rok";
+  if (izid.napaka.startsWith("Orodje ni koncalo v roku.")) return "rok";
   if (izid.napaka.startsWith("Orodje je bilo prekinjeno")) return "prekinjeno";
   return "napaka";
 }

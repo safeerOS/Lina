@@ -60,6 +60,7 @@ const PROGRAMIRANJE_PISANJE = [
 const ZASLON = [
   "posnetek_zaslona_racunalnika", "posnetek_zaslona_naprave", "drevo_zaslona_naprave", "izberi_aplikacijo_za_preizkus", "preveri_aplikacijo_na_napravi", "dnevnik_aplikacije", "vnos_v_aplikaciji", "vnos_na_napravi", // naloga 43
   "okno_v_ospredju_racunalnika", "dovoli_okno_racunalnika", "drevo_okna_racunalnika", "najdi_v_oknu_racunalnika", "element_na_tocki_okna", "dejanje_v_oknu_racunalnika", "klik_v_oknu_racunalnika", // naloga 68
+  "dovoli_datoteko_na_zaslonu", "shrani_datoteke_z_zaslona", "shrani_prenose_z_zaslona", // N7 (0.2.64): lastnikova datoteka za program v peskovniku, prenos v njegovo mapo
 ];
 /** Naloga 50: povezane naprave prek Safeer Linka (naprave-link.test.ts preveri potrditve in varovala po orodju). */
 const NAPRAVE = [

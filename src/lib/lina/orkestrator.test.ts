@@ -107,14 +107,15 @@ describe("orkestrator: ponovni zagon", () => {
     const prviZagon = { beri: true };
     const beri = orodje("beri", "branje", async () => (brano++, prviZagon.beri ? visi : { ok: true, rezultat: "prebrano" }));
     const pisi = orodje("pisi", "pisanje", async () => (pisano++, visi));
-    const m1 = scenarij([odg([klic("pisi", { pot: "x" }), klic("beri", { pot: "y" })])]);
+    const m1 = scenarij([odg([klic("pisi", { pot: "/dom/x" }), klic("beri", { pot: "/dom/y" })])]);
     const o1 = ustvariOrkestrator(root, { ...brez, klicModela: m1.f, orodja: [beri, pisi] });
     const n = await o1.nova({ cilj: "Zapisi x in preberi y." });
     void o1.teci(n.id);
     await cakaj(() => pisano === 1);
     // »ponovni zagon«: nov primerek, isti disk; prvi visi za vedno
     prviZagon.beri = false;
-    const m2 = scenarij([odg([klic("beri", { pot: "z" })]), odg([], "Koncano z dokazom: y in z prebrana.")]);
+    // 0.2.64: neznan izid zapisa razresi samo branje iste poti (negotov-korak.ts), drugo branje ne
+    const m2 = scenarij([odg([klic("beri", { pot: "/dom/x" })]), odg([], "Koncano z dokazom: y in x prebrana.")]);
     const o2 = ustvariOrkestrator(root, { ...brez, klicModela: m2.f, orodja: [beri, orodje("pisi", "pisanje", async () => (pisano++, { ok: true, rezultat: "ne bi smelo" }))] });
     const nadaljevane = await o2.nadaljujPoZagonu();
     assert.deepEqual(nadaljevane, [n.id]);
@@ -124,7 +125,7 @@ describe("orkestrator: ponovni zagon", () => {
     const izidPisi = s.sporocila.find((x) => x.vloga === "orodje" && x.ime === "pisi");
     assert.match(String(izidPisi && "rezultat" in izidPisi ? izidPisi.rezultat : ""), /ponovno zagnala/);
     assert.ok(brano >= 1);
-    assert.equal(s.odgovor, "Koncano z dokazom: y in z prebrana.");
+    assert.equal(s.odgovor, "Koncano z dokazom: y in x prebrana.");
     assert.equal(m2.vhodi[0]![0]!.vloga, "uporabnik", "zgodovina iz prvega zagona je ohranjena");
   });
 });

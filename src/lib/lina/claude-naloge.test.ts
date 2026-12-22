@@ -382,6 +382,8 @@ describe("claude-naloge: locitev", () => {
       "lib/lina/orkestrator-orodja.server.ts",
       "lib/lina/orkestrator.server.ts",
       "lib/lina/orkestrator.ts",
+      // 21. 12. 2026 (N7): programi na Lininem zaslonu v istem peskovniku (ovojPeskovnikaZaMapo) in meje map lastnika; pot klica ga ne uvaza
+      "lib/lina/peskovnik-zaslona.server.ts",
       // 21. 12. 2026 (U1): posodobitev samo bere, ali agent ali vodja dela (ime datoteke stanja, koncne faze); pot klica je ne uvaza
       "lib/lina/posodobitev.server.ts",
       // 30. 11. 2026 (NALOGA-100a): samostojna programerska naloga - isti peskovnik kot preizkusi (ovojPeskovnikaZaMapo), meje map
@@ -394,11 +396,11 @@ describe("claude-naloge: locitev", () => {
       "lib/lina/razveljavi-zapis.server.ts",
       // 26. 11. 2026 (naloga 18): Lina sama odpre sejo Claude Code (terminal, okolje agenta); uvaza ga samo asistent-telefon, pot klica ne
       "lib/lina/seja-claude.server.ts",
-      // naloga 68: orodje orkestratorja za okna racunalnika (vidniZnaki za besedilo iz drevesa, kot zaslon-naprave)
-      "lib/lina/upravljanje-zaslona.server.ts",
       // 29. 11. 2026 (NALOGA-76): »Ustavi vse« preklice naloge agentov (prekliciVseNaloge, dinamicni uvoz); pot klica ga ne uvaza
       "lib/lina/ustavi-vse.server.ts",
       "lib/lina/zagon.server.ts",
+      // 0.2.64: edino mesto za zakrivanje besedila z zaslona (vidniZnaki); uvazajo ga orodja za okna, ne pot klica
+      "lib/lina/zakrivanje-zaslona.server.ts",
       // 19. 12. 2026 (0.2.51): zanka zaslona vzame samo vidniZnaki (odstrani nevidne znake iz imen v drevesu); ni na poti klica
       "lib/lina/zanka-zaslona.server.ts",
       // 29. 11. 2026 (naloga 43): zaslon-naprave uvaza samo vidniZnaki (cistilo nevidnih znakov); orodje asistentke, ni na poti klica

@@ -189,6 +189,8 @@ export type Projekt = {
   ucinki?: { zunanji: boolean; lokalni: boolean };
   /** Toliko zadnjih dodatnih sporocil je nov krog po opravljenem delu (popravek in kar je sledilo); manjka = velja celo narocilo. */
   vKrogu?: number;
+  /** N2 (0.2.64): orodja, katerih izid ob koncu zadnje naloge projekta ni bil znan; nadaljevanje jih najprej preveri. */
+  negotovi?: string[];
   /** Lastnik je listino potrdil s klikom in s tem videl okvirno oceno (takojšnja potrditev brez klika je nima). */
   ocenaPotrjena?: boolean;
   poraba: { korakiModela: number; zetoni: number; casMs: number };
@@ -623,6 +625,7 @@ export function sestaviKontekstProjekta(p: Projekt): string {
     zadnjiDokaz ? `ZADNJI DOKAZ: ${zadnjiDokaz.id} za ${zadnjiDokaz.meriloId} -> ${zadnjiDokaz.uspeh ? "USPEH" : "PADEC"} (${zadnjiDokaz.izpis.replace(/\s+/g, " ").slice(0, 240)})` : "",
     p.sporocilaLastnika.length ? `DODATNA SPOROČILA LASTNIKA:\n${p.sporocilaLastnika.map((s) => `  - ${s}`).join("\n")}` : "",
     p.listina?.neBom.length ? `NE DELAJ: ${p.listina.neBom.join(", ")}` : "",
+    p.negotovi?.length ? `NEZNAN IZID prejšnje naloge: ${p.negotovi.join(", ")} - morda se je že izvedlo. Najprej preveri z branjem ali vprašaj lastnika, ne ponavljaj na slepo.` : "",
     navodiloSamopopravila(p.samodejno ?? 0),
     "PRAVILO: Naloga je končana šele, ko vsa merila prestanejo preverjanje s kodo. Ne zaključuj brez preverljivega dokaza.",
   ].filter(Boolean);

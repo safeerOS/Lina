@@ -99,6 +99,10 @@ async function izvediZagon(dir: string | undefined, glave: Record<string, string
   if (!orkestratorTece) console.error("lina: orkestrator se ob zagonu ni nadaljeval; naloge ostanejo, kot so bile (zagon Line ponovite)");
   // NALOGA-67: opazovanje racunalnika v ozadju samo pri stopnji »Obcasni povzetki« ali »Sproti« (privzeto »Samo ko dam nalogo«)
   await import("./opazovanje.server.ts").then((m) => m.zazeniOpazovanje(dir)).catch(() => undefined);
+  // delo na Lininem zaslonu na telefonu (stanje, vprasanja, slika okna): pred telefonom, da ta ob zagonu ze vidi, kaj caka
+  await Promise.all([import("./zaslon-telefon.server.ts"), import("./zanka-zaslona.server.ts")])
+    .then(([m, z]) => m.poveziZaslonSTelefonom(resolveDataDir(dir), z))
+    .catch((e) => console.error(`lina: most Lininega zaslona do telefona ni priklopljen: ${e instanceof Error ? e.message : String(e)}`));
   // telefon za asistentko: zazene se samo, ce ga je lastnik vklopil (privzeto izklopljeno); napaka ne podre zagona glasu
   await uskladiAsistenta(dir).catch(() => undefined);
   // naloga 15: ob menjavi omrezja (Wi-Fi -> kabel) Lina sama preide na nov naslov in vrne Global Link (vsakih 30 s)

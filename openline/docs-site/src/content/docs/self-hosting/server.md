@@ -28,6 +28,7 @@ Funnel.
 | Variable | Needed | What it does |
 |---|---|---|
 | `HTTP_GATEWAY_API_KEY` | yes | Root API key. Also the setup key when the first console account is created through a public address. |
+| `SETUP_KEY_ALWAYS` | no | `1` asks for the setup key on the server's own machine too. Lina sets it when she starts the server. |
 | `PORT`, `HOST` | no | Listen address. Default `8787` on `0.0.0.0`. |
 | `DATA_DIR` | no | Folder for `gateway.db`. Default `data`. |
 | `PUBLIC_URL` | no | Public `https://` address. Settings → Server. |

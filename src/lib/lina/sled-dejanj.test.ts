@@ -68,6 +68,7 @@ describe("sled dejanj: vrstica", () => {
   it("koda izida je zaprt nabor (besedilo napake ne gre v sled)", () => {
     assert.equal(kodaIzida({ ok: true, rezultat: "a" }), "ok");
     assert.equal(kodaIzida({ ok: false, napaka: "Orodje ni koncalo v roku." }), "rok");
+    assert.equal(kodaIzida({ ok: false, napaka: "Orodje ni koncalo v roku. Ali se je dejanje izvedlo, NI ZNANO: najprej preveri." }), "rok", "orkestrator pri dejanjih doda pojasnilo");
     assert.equal(kodaIzida({ ok: false, napaka: "Orodje je bilo prekinjeno (izid neznan)." }), "prekinjeno");
     assert.equal(kodaIzida({ ok: false, napaka: SKRIVNO }), "napaka");
     assert.equal(kodaIzida({ vmesno: "a" }), "vmesno");
