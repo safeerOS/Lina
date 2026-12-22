@@ -314,7 +314,7 @@ export function isciZnanje(poizvedba: string, moznosti: { dir?: string; vkloplje
     try {
       const najvec = Math.min(Math.max(1, moznosti.najvec ?? 5), NAJVEC_ZADETKOV);
       const sql =
-        "SELECT p.id, p.tema, p.naslov, p.besedilo, p.url, p.cas FROM poglavja_fts f JOIN poglavja p ON p.id = f.rowid WHERE poglavja_fts MATCH ?" +
+        "SELECT p.id, p.tema, p.naslov, p.besedilo, p.url, p.cas FROM poglavja_fts f CROSS JOIN poglavja p ON p.id = f.rowid WHERE poglavja_fts MATCH ?" +
         (moznosti.tema ? " AND p.tema = ?" : "") +
         " ORDER BY bm25(poglavja_fts) LIMIT ?";
       const args: Array<string | number> = moznosti.tema ? [q, moznosti.tema, najvec] : [q, najvec];

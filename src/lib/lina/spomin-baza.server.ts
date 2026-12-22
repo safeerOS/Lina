@@ -790,12 +790,13 @@ export async function isci(
 
     let vrstice: Record<string, unknown>[];
     try {
+      // CROSS JOIN: najprej FTS. Z navadnim JOIN SQLite zacne pri indeksu seje in iskanje pozene za vsak obrat (1000 obratov: 1171 ms proti 4 ms).
       vrstice = (
         seja
           ? db
               .prepare(
                 "SELECT o.id, o.seja, o.vloga, o.besedilo, o.cas " +
-                  "FROM obrati_fts JOIN obrati o ON o.id = obrati_fts.rowid " +
+                  "FROM obrati_fts CROSS JOIN obrati o ON o.id = obrati_fts.rowid " +
                   "WHERE obrati_fts MATCH ? AND o.seja = ? " +
                   "ORDER BY bm25(obrati_fts) ASC, o.cas DESC, o.id DESC LIMIT ?",
               )
@@ -803,7 +804,7 @@ export async function isci(
           : db
               .prepare(
                 "SELECT o.id, o.seja, o.vloga, o.besedilo, o.cas " +
-                  "FROM obrati_fts JOIN obrati o ON o.id = obrati_fts.rowid " +
+                  "FROM obrati_fts CROSS JOIN obrati o ON o.id = obrati_fts.rowid " +
                   "WHERE obrati_fts MATCH ? " +
                   "ORDER BY bm25(obrati_fts) ASC, o.cas DESC, o.id DESC LIMIT ?",
               )

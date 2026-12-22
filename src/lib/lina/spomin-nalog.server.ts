@@ -332,7 +332,7 @@ export async function isciOpazanja(
         const rows = db
           .prepare(
             "SELECT o.id, o.naloga_id, o.projekt, o.naslov, o.kaj_narejeno, o.odlocitve, o.datoteke, o.odprto, o.cas " +
-              "FROM opazanja_fts f JOIN opazanja o ON o.id = f.rowid " +
+              "FROM opazanja_fts f CROSS JOIN opazanja o ON o.id = f.rowid " +
               "WHERE opazanja_fts MATCH ? AND o.projekt = ? " +
               "ORDER BY bm25(opazanja_fts) ASC, o.cas DESC LIMIT ?",
           )
