@@ -63,12 +63,15 @@ function emso(c: string): boolean {
 
 /** Beseda (tudi VrataDejanj, prihodki2026, RACUN), stevilo ali datum, stevilo z enoto. */
 const BESEDA_IMENA = /^(?:[A-Z]?[a-z]{1,20}(?:[A-Z][a-z]{2,20})*\d{0,4}|[A-Z]{1,12}\d{0,4}|\d{1,8}|\d{1,4}[a-z]{1,12})$/;
+/** Ime mape Linine naloge se konca s casom (~/Lina-naloge/<ime>-n0gwhnue); desetina takih oznak je po crkah videti nakljucna. */
+const OZNAKA_MAPE_NALOGE = /(Lina-naloge\/[a-z0-9-]{1,40}-)[a-z0-9]{8}(?=\/|$)/;
 /**
  * Pot, naslov ali ime datoteke iz besed ni kljuc: niz ima »/« ali mu sledi pripona, vsak del med locili pa je beseda ali stevilo; ena
  * kratka oznaka (»mxyjk4iy« v imenu Linine mape) je dovoljena. Brez »/« in pripone je lahko tudi niz iz besed geslo
  * (»orange-marble-velvet-79«), zato ostane skrivnost.
  */
-function jePotIzBesed(niz: string, zaNjim: string): boolean {
+function jePotIzBesed(celNiz: string, zaNjim: string): boolean {
+  const niz = celNiz.replace(OZNAKA_MAPE_NALOGE, "$1");
   if (!niz.includes("/") && !/^\.[A-Za-z][A-Za-z0-9]{0,4}(?![\w-])/.test(zaNjim)) return false;
   const besede = niz.match(/[A-Z][a-z]{4,}|[a-z]{5,}|[A-Z]{6,}/g) ?? [];
   // vsaj cetrtina znakov v daljsih besedah: ne UUID, serijska stevilka ali obnovitvena koda v skupinah po 4 ali 5 znakov

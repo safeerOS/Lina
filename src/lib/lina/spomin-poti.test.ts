@@ -52,6 +52,13 @@ describe("filter skrivnosti: poti, imena datotek in naslovi niso kljuci", () => 
     for (const p of POTI) for (const s of [p, `Datoteko sem shranila v ${p}.`]) assert.equal(jeSkrivnost(s), false, s);
   });
 
+  it("mapa Linine naloge se zapomni ob vsakem casu (oznaka na koncu imena je cas, npr. n0gwhnue); kljuc v njej ostane skrivnost", () => {
+    const mapa = () => `~/Lina-naloge/naredi-programcek-gorivo-js-ki-izrac-${(1_798_000_000_000 + med(0, 2_000_000_000) * 100).toString(36)}`;
+    const zavrnjene = Array.from({ length: 2000 }, mapa).filter((m) => jeSkrivnost(`Program je v ${m}/gorivo.js.`) || jeSkrivnost(`Odprla sem ${m}`));
+    assert.deepEqual(zavrnjene, [], `${zavrnjene.length} od 2000`);
+    for (const k of [KLJUCI.hex!(), KLJUCI.base64url!(), "qwrtzxcv1"]) for (const m of [`${mapa()}/${k}`, `${mapa()}${k}`]) assert.equal(jeSkrivnost(m), true, m);
+  });
+
   it("nakljucen kljuc ostane skrivnost, tudi v poti ali naslovu", () => {
     for (const [vrsta, nov] of Object.entries(KLJUCI)) {
       const usli = Array.from({ length: 2000 }, nov).filter((k) => /\d/.test(k) && (k.match(/\d/g)?.length ?? 0) >= 4 && !jeSkrivnost(`Zapomni si ${k} za jutri.`));

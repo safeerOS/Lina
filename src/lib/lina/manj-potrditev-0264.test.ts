@@ -66,6 +66,8 @@ describe("nov program dobi svežo mapo pod ~/Lina-naloge", () => {
     "naredi program poti za izlet v Bled",
     "pripravi program vadbe za 4 tedne",
     "popravi mi program za ure",
+    "pripravi program sestanka za ponedeljek",
+    "naredi programček v ~/Koda",
   ])
     it(`ostane po starem: ${cilj}`, () => vMapi(async ({ dir, dom, naloge }) => {
       const z = await pripraviHitriZagon(dir, cilj, dom);
@@ -83,6 +85,14 @@ describe("nov program dobi svežo mapo pod ~/Lina-naloge", () => {
         assert.equal((await readdir(dom)).includes("Lina-naloge"), kako !== "prepovedana, je še ni", kako);
       });
   });
+
+  it("lastnikova mapa, imenovana brez besede mapa in v drugem sklonu, ostane kraj dela", () => vMapi(async ({ dir, dom, naloge }) => {
+    for (const cilj of ["naredi skripto za Račune", "ustvari aplikacijo v Racunih"]) {
+      const z = await pripraviHitriZagon(dir, cilj, dom);
+      assert.ok(z.delovnaMapa?.startsWith(path.join(dom, "Racuni")), `${cilj}: ${z.delovnaMapa}`);
+      assert.equal(existsSync(naloge), false, cilj);
+    }
+  }, ["Racuni"]));
 
   it("izrecna pot ostane lastnikova", () => vMapi(async ({ dir, dom, naloge }) => {
     const z = await pripraviHitriZagon(dir, `naredi programček v ${path.join(dom, "Dokumenti")}`, dom);
