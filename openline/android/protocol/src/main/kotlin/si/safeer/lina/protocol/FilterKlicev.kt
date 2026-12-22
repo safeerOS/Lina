@@ -21,17 +21,22 @@ import kotlinx.serialization.json.put
  */
 enum class RazlogZavrnitve(val oznaka: String) { BLOKIRANA("blokirana"), TUJINA("tujina") }
 
-/** Sprememba ene stevilke; blokirana = false je odblokada, ki ostane zapisana, da se izbris z druge naprave ne vrne. */
-data class VnosSeznama(val stevilka: String, val blokirana: Boolean, val cas: Long)
+/**
+ * Sprememba ene stevilke; blokirana = false je odblokada, ki ostane zapisana, da se izbris z druge naprave ne vrne. samodejno = stevilko je
+ * prepoznala Lina (ScamBurstPolicy), ne uporabnik: ostane na telefonu, ne velja za dovoljene klicatelje in jo vsaka odlocitev uporabnika zamenja.
+ */
+data class VnosSeznama(val stevilka: String, val blokirana: Boolean, val cas: Long, val samodejno: Boolean = false)
 
 /** Stikalo tujine z izjemami (»+43, +385«); cas 0 = uporabnik ga na tej napravi se ni nastavil. */
 data class Tujina(val vklop: Boolean = false, val izjeme: String = "", val cas: Long = 0)
 
 object FilterKlicev {
     const val NAJVEC_BLOKIRANIH = 500
+    const val NAJVEC_SAMODEJNIH = 300
     const val NAJVEC_ZNANIH = 300
     const val NAJVEC_IZJEM_ZNAKOV = 1000
     internal const val DAN_MS = 86_400_000L
+    private const val NAJVEC_STEVK = 30
 
     /** Skrita stevilka pri Twiliu (ANONYMOUS, RESTRICTED ...): ni tujina in ni ena oseba. */
     private val SKRITE = setOf("+266696687", "+7378742833", "+2562533", "+8566696", "+86282452253")
@@ -60,6 +65,17 @@ object FilterKlicev {
         if (s.startsWith("0")) s = "+386" + s.drop(1)
         if (s.isNotEmpty() && s.all { it in '0'..'9' }) s = "+$s"
         return s.takeIf { E164.matches(it) }
+    }
+
+    /**
+     * Pod cim je stevilka v seznamu: cela, kratka ali nepravilna (ponarejena) pa s svojimi stevkami brez plusa (tako je bila v seznamu do 0.2.63),
+     * da jo uporabnik vidi in lahko odblokira. null = brez stevk, skrita ali v sili.
+     */
+    fun kljuc(stevilka: String): String? {
+        if (CRKA.containsMatchIn(stevilka) || TakeoverPolicy.isEmergency(stevilka)) return null
+        val stevke = TakeoverPolicy.digits(stevilka)
+        if (stevke.isEmpty() || stevke.length > NAJVEC_STEVK) return null
+        return (cela(stevilka) ?: cela(stevke) ?: stevke).takeIf { it !in SKRITE }
     }
 
     /** Cela, vidna stevilka, ki ni v sili. */
@@ -93,17 +109,35 @@ object FilterKlicev {
         return d.split(' ').joinToString(", ") { Locale("", it).getDisplayCountry(jezik) } + " ($koda)"
     }
 
-    /** null = klic gre naprej. [znane]: zaupane stevilke telefona; stike telefona preveri klicatelj (imenik se bere samo za »tujina«). */
+    /** null = klic gre naprej. [znane]: zaupane stevilke telefona; stike telefona preveri klicatelj (imenik se bere samo, ko je razlog). */
     fun odlocitev(od: String, s: NezeleniKlici, znane: Collection<String>): RazlogZavrnitve? {
         if (od.isEmpty() || TakeoverPolicy.isEmergency(od)) return null
+        val v = s.vnos(od)
+        if (v?.blokirana == true && !(v.samodejno && dovoljena(od, s, znane))) return RazlogZavrnitve.BLOKIRANA
         val c = cela(od)
-        if (c != null && s.vnosi.any { it.blokirana && it.stevilka == c }) return RazlogZavrnitve.BLOKIRANA
         // brez + ali 00 drzava ni znana: ne ugibamo
         val zacetek = od.trimStart()
         if (!s.tujina.vklop || !(zacetek.startsWith("+") || zacetek.startsWith("00"))) return null
         if (c == null || c.startsWith("+386") || c in SKRITE) return null
-        if (razberiIzjeme(s.tujina.izjeme).first.any { c.startsWith(it) }) return null
-        return if (c in s.znane || znane.any { cela(it) == c }) null else RazlogZavrnitve.TUJINA
+        return if (dovoljena(od, s, znane)) null else RazlogZavrnitve.TUJINA
+    }
+
+    /** Zaupana stevilka telefona, znana z racunalnika ali iz drzave, ki jo je uporabnik dovolil. */
+    private fun dovoljena(od: String, s: NezeleniKlici, znane: Collection<String>): Boolean {
+        val c = cela(od) ?: return false
+        return c in s.znane || znane.any { cela(it) == c } || razberiIzjeme(s.tujina.izjeme).first.any { c.startsWith(it) }
+    }
+
+    /** Lina je sama ne sme blokirati: dovoljena stevilka ali stevilka, o kateri je uporabnik ze odlocil (tudi odblokirana). */
+    fun izvzeta(od: String, s: NezeleniKlici, znane: Collection<String>): Boolean = s.vnos(od)?.samodejno == false || dovoljena(od, s, znane)
+
+    /**
+     * Ali je stevilka (tudi kratka) lahko iz drzave, v kateri je telefon; [drzave] = ISO 3166 iz omrezja. Doma (SI) se nic ne spremeni. Drzave,
+     * ki je ni v tabeli, po stevilki ne prepoznamo: takrat velja za vsako tujo.
+     */
+    fun izKraja(od: String, drzave: Collection<String>): Boolean {
+        val s = razberiIzjeme(od).first.singleOrNull()?.takeIf { !it.startsWith("+386") } ?: return false
+        return drzave.map { it.uppercase() }.any { d -> d != "SI" && KLICNE_KODE.entries.find { d in it.value.split(' ') }?.let { s.startsWith(it.key) } ?: true }
     }
 
     internal fun ocistiIzjeme(v: String): String {
@@ -125,14 +159,22 @@ data class NezeleniKlici(
     /** Najnovejsa blokada na vrhu. */
     val blokirane: List<String> get() = vnosi.filter { it.blokirana }.sortedByDescending { it.cas }.map { it.stevilka }
 
-    fun jeBlokirana(stevilka: String): Boolean = FilterKlicev.cela(stevilka)?.let { c -> vnosi.any { it.blokirana && it.stevilka == c } } == true
+    fun vnos(stevilka: String): VnosSeznama? = FilterKlicev.kljuc(stevilka)?.let { k -> vnosi.find { it.stevilka == k } }
+
+    fun jeBlokirana(stevilka: String): Boolean = vnos(stevilka)?.blokirana == true
 
     /** Sprememba uporabnika; cas je vedno novejsi od znanega, tudi ce ura telefona zaostaja. */
     fun blokiraj(stevilka: String, blokirana: Boolean, zdaj: Long): NezeleniKlici {
-        val c = FilterKlicev.cela(stevilka)?.takeIf { FilterKlicev.jeBlokirljiva(stevilka) } ?: return this
-        val prej = vnosi.find { it.stevilka == c }
-        if ((prej?.blokirana ?: false) == blokirana) return this
-        return copy(vnosi = omeji(vnosi.filter { it.stevilka != c } + VnosSeznama(c, blokirana, maxOf(zdaj, (prej?.cas ?: 0) + 1))))
+        val k = FilterKlicev.kljuc(stevilka)?.takeIf { !blokirana || FilterKlicev.jeBlokirljiva(stevilka) } ?: return this
+        val prej = vnosi.find { it.stevilka == k }
+        if ((prej?.blokirana ?: false) == blokirana && prej?.samodejno != true) return this
+        return copy(vnosi = omeji(vnosi.filter { it.stevilka != k } + VnosSeznama(k, blokirana, maxOf(zdaj, (prej?.cas ?: 0) + 1))))
+    }
+
+    /** Stevilke, ki jih je prepoznala Lina. O kateri je v seznamu ze kaj (tudi odblokada), ostane, kot je. */
+    fun blokirajSamodejno(stevilke: Collection<String>, cas: Long): NezeleniKlici {
+        val nove = stevilke.mapNotNull(FilterKlicev::kljuc).distinct().filter { k -> vnosi.none { it.stevilka == k } }
+        return if (nove.isEmpty()) this else copy(vnosi = omeji(vnosi + nove.map { VnosSeznama(it, true, cas, samodejno = true) }))
     }
 
     fun nastaviTujino(vklop: Boolean, izjeme: String, zdaj: Long): NezeleniKlici =
@@ -141,47 +183,59 @@ data class NezeleniKlici(
     /** Odgovor racunalnika je nezaupan: neveljaven vnos se preskoci, seznam je omejen. */
     fun sprejmi(odgovor: String, zdaj: Long): NezeleniKlici = runCatching { sprejmi(Json.parseToJsonElement(odgovor), zdaj) }.getOrDefault(this)
 
-    internal fun sprejmi(odgovor: JsonElement, zdaj: Long): NezeleniKlici {
+    /** [lokalno]: lasten zapis telefona (samodejno prepoznane in nepravilne stevilke); racunalnik pozna samo cele. */
+    internal fun sprejmi(odgovor: JsonElement, zdaj: Long, lokalno: Boolean = false): NezeleniKlici {
         val o = odgovor as? JsonObject ?: return this
         val najvecCas = zdaj + FilterKlicev.DAN_MS
         val m = vnosi.associateByTo(LinkedHashMap()) { it.stevilka }
         for (x in (o["stevilke"] as? JsonArray).orEmpty()) {
-            val v = vnos(x) ?: continue
-            if (v.cas <= najvecCas && v.cas >= (m[v.stevilka]?.cas ?: 0)) m[v.stevilka] = v
+            val v = razberiVnos(x, lokalno) ?: continue
+            val prej = m[v.stevilka]
+            // samodejna prepoznava ni odlocitev uporabnika: njegova blokada ali odblokada jo zamenja ne glede na cas
+            if (v.cas <= najvecCas && (prej == null || prej.samodejno || v.cas >= prej.cas)) m[v.stevilka] = v
         }
         val t = tujina(o["tujina"])?.takeIf { it.cas <= najvecCas && it.cas >= tujina.cas } ?: tujina
         val z = (o["znane"] as? JsonArray)?.let(::znaneIz) ?: znane
         return copy(vnosi = omeji(m.values), tujina = t, znane = z)
     }
 
-    /** Vsebina za racunalnik; nikoli nastavljeno stikalo se ne poslje, da ne prepise racunalnikovega. */
-    fun izmenjava(): String = zaIzmenjavo().toString()
+    /** Vsebina za racunalnik. [dejaven]: telefon klice res presoja pred zvonjenjem; samo takrat racunalnik tujega klica, ki ga ta telefon preusmeri, ne zavrne. */
+    fun izmenjava(dejaven: Boolean): String = JsonObject(zaIzmenjavo() + ("dejaven" to JsonPrimitive(dejaven))).toString()
 
-    internal fun zaIzmenjavo(): JsonObject = buildJsonObject {
-        put("stevilke", buildJsonArray { for (v in vnosi) add(buildJsonObject { put("s", v.stevilka); put("b", v.blokirana); put("cas", v.cas) }) })
+    /** Samo odlocitve uporabnika o celih stevilkah: samodejno prepoznane ostanejo na telefonu. */
+    internal fun zaIzmenjavo(): JsonObject = polja(vnosi.filter { !it.samodejno && FilterKlicev.cela(it.stevilka) == it.stevilka })
+
+    /** Nikoli nastavljeno stikalo se ne zapise, da ne prepise racunalnikovega. */
+    private fun polja(vnosi: List<VnosSeznama>): JsonObject = buildJsonObject {
+        put("stevilke", buildJsonArray {
+            for (v in vnosi) add(buildJsonObject { put("s", v.stevilka); put("b", v.blokirana); put("cas", v.cas); if (v.samodejno) put("samodejno", true) })
+        })
         if (tujina.cas > 0) put("tujina", buildJsonObject { put("vklop", tujina.vklop); put("izjeme", tujina.izjeme); put("cas", tujina.cas) })
     }
 
-    fun zapis(): String = JsonObject(zaIzmenjavo() + ("znane" to JsonArray(znane.map(::JsonPrimitive)))).toString()
+    fun zapis(): String = JsonObject(polja(vnosi) + ("znane" to JsonArray(znane.map(::JsonPrimitive)))).toString()
 
     companion object {
         /** Zapis telefona gre skozi isto preverbo kot podatek iz omrezja; pokvarjen zapis je prazen seznam (klic zvoni). */
-        fun preberi(zapis: String?): NezeleniKlici =
-            NezeleniKlici().sprejmi(zapis.orEmpty(), Long.MAX_VALUE - FilterKlicev.DAN_MS)
+        fun preberi(zapis: String?): NezeleniKlici = NezeleniKlici().let { prazen ->
+            runCatching { prazen.sprejmi(Json.parseToJsonElement(zapis.orEmpty()), Long.MAX_VALUE - FilterKlicev.DAN_MS, lokalno = true) }.getOrDefault(prazen)
+        }
 
+        /** Samodejno prepoznane imajo svoj prostor (enak kot stari seznam): ne izrinejo uporabnikovih in se zaradi njih ne izgubijo. */
         private fun omeji(v: Collection<VnosSeznama>): List<VnosSeznama> {
-            val (da, ne) = v.sortedWith(compareByDescending<VnosSeznama> { it.cas }.thenBy { it.stevilka }).partition { it.blokirana }
-            return da.take(FilterKlicev.NAJVEC_BLOKIRANIH) + ne.take(FilterKlicev.NAJVEC_BLOKIRANIH)
+            val (samodejne, uporabnikove) = v.sortedWith(compareByDescending<VnosSeznama> { it.cas }.thenBy { it.stevilka }).partition { it.samodejno }
+            val (da, ne) = uporabnikove.partition { it.blokirana }
+            return da.take(FilterKlicev.NAJVEC_BLOKIRANIH) + samodejne.take(FilterKlicev.NAJVEC_SAMODEJNIH) + ne.take(FilterKlicev.NAJVEC_BLOKIRANIH)
         }
 
         private fun cas(x: JsonElement?): Long? = (x as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull?.takeIf { it > 0 }
         private fun daNe(x: JsonElement?): Boolean? = (x as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
         private fun niz(x: JsonElement?): String? = (x as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
 
-        private fun vnos(x: JsonElement): VnosSeznama? {
+        private fun razberiVnos(x: JsonElement, lokalno: Boolean): VnosSeznama? {
             val o = x as? JsonObject ?: return null
-            val s = niz(o["s"])?.takeIf { it.length <= 16 && FilterKlicev.cela(it) == it && FilterKlicev.jeBlokirljiva(it) } ?: return null
-            return VnosSeznama(s, daNe(o["b"]) ?: return null, cas(o["cas"]) ?: return null)
+            val s = niz(o["s"])?.takeIf { if (lokalno) FilterKlicev.kljuc(it) == it else it.length <= 16 && FilterKlicev.cela(it) == it && FilterKlicev.jeBlokirljiva(it) } ?: return null
+            return VnosSeznama(s, daNe(o["b"]) ?: return null, cas(o["cas"]) ?: return null, samodejno = lokalno && daNe(o["samodejno"]) == true)
         }
 
         private fun tujina(x: JsonElement?): Tujina? {

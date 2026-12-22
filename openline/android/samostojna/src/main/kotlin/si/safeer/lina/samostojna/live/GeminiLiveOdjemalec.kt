@@ -119,6 +119,7 @@ class GeminiLiveOdjemalec(
     /** Pod vhodniMutex: nov klic dobi svojo prekinitev in stanje »se ni prekinjen«. */
     private fun zacniKlic() {
         stKlica++
+        zadrzanOd = 0L
         prekiniTaKlic = naKonecPogovora
         prekinjenBrezModela = false
     }
@@ -165,6 +166,8 @@ class GeminiLiveOdjemalec(
     /** Enolicen id sistemskega zapisa (dva zapisa v isti milisekundi se sicer prepiseta). */
     private fun sistemskiId() = "sys-${System.currentTimeMillis()}-${stevecSistemskih.incrementAndGet()}"
     private var startTimeMs = 0L
+    /** Klic tece brez zvocne poti (zvoni drug klic) od tega casa; 0 = ne caka. Pod vhodniMutex. */
+    private var zadrzanOd = 0L
 
     private var stanje = StanjePovezave.ZAPRT
     private val vhodniMutex = Any()
@@ -547,6 +550,8 @@ class GeminiLiveOdjemalec(
                 if (!koncana.compareAndSet(false, true)) return
                 val ponovi = synchronized(vhodniMutex) {
                     if (poskus != poskusi.get()) return // slepi pregled 7a: preverba in stanje pod isto kljucavnico
+                    // zadrzan klic: klicatelj caka, zato ne kazen poti ne nova povezava ne prekinitev; pogovor se ob nadaljevanju zacne znova
+                    if (zadrzanOd > 0L) { zadrzanOd = 0L; ws = null; stanje = StanjePovezave.ZAPRT; return }
                     val p = !isClosed.get()
                     stanje = if (p) StanjePovezave.POVEZUJE else StanjePovezave.ZAPRT
                     // slepi pregled 4: nadzornik 5 s v vKlic steje od zacetka ponovitve, ne od prve seje klica
@@ -867,6 +872,25 @@ class GeminiLiveOdjemalec(
         ws?.posiljiBesedilo(json)
     }
 
+    /** Seja z modelom, zapis in stanje pozdrava ostanejo; kar Lina rece vmes, pocaka v predpomnilniku. */
+    override fun zadrzi() {
+        synchronized(vhodniMutex) {
+            if (seja == null) return // klic se ni zacel (nastaviIzhod) ali je ze koncan
+            zadrzanOd = System.currentTimeMillis()
+            synchronized(izhodMutex) { izhodniCallback = null }
+        }
+    }
+
+    override fun nadaljuj(posljiOkvir: (ByteArray) -> Unit): Boolean {
+        synchronized(vhodniMutex) {
+            if (zadrzanOd == 0L || isClosed.get()) return false
+            if (startTimeMs > 0L) startTimeMs += System.currentTimeMillis() - zadrzanOd // cakanje ne steje v rok klica
+            zadrzanOd = 0L
+        }
+        predajIzhod(posljiOkvir)
+        return true
+    }
+
     override fun nastaviIzhod(posljiOkvir: (ByteArray) -> Unit) {
         // Prehod to pokliče ob vsaki novi medijski povezavi = začetek novega klica:
         // odjemalec se zato vrne v izhodiščno stanje in ga je mogoče uporabiti znova.
@@ -901,14 +925,16 @@ class GeminiLiveOdjemalec(
         // T2c: prekinjen klic brez modela nima seje (konecKlica je ze bil); sicer bi visela do naslednjega klica
         seja = if (zePrekinjen) null else SejaKlica(System.currentTimeMillis(), stevilkaNaslednjegaKlica)
         filterKlicatelja = FiltrKlicatelja()
-        synchronized(izhodMutex) {
-            if (!ohrani) predpomnjenIzhod.clear()
-            izhodniCallback = posljiOkvir
-            if (predpomnjenIzhod.isNotEmpty()) casovniZapis("zvok Line predan zvocni poti (predpomnjenih okvirjev: ${predpomnjenIzhod.size})")
-            while (predpomnjenIzhod.isNotEmpty()) posljiOkvir(predpomnjenIzhod.removeFirst())
-        }
+        if (!ohrani) synchronized(izhodMutex) { predpomnjenIzhod.clear() }
+        predajIzhod(posljiOkvir)
         zacniLokalniPozdrav()
         if (ohrani) posljiUvodCeNared()
+    }
+
+    private fun predajIzhod(posljiOkvir: (ByteArray) -> Unit) = synchronized(izhodMutex) {
+        izhodniCallback = posljiOkvir
+        if (predpomnjenIzhod.isNotEmpty()) casovniZapis("zvok Line predan zvocni poti (predpomnjenih okvirjev: ${predpomnjenIzhod.size})")
+        while (predpomnjenIzhod.isNotEmpty()) posljiOkvir(predpomnjenIzhod.removeFirst())
     }
 
     /** Predvaja lokalni pozdrav v realnem casu (20 ms/okvir) takoj, ko je zvocna pot odprta; model je do konca predvajanja (+0,4 s) gluh za klicatelja. */

@@ -60,7 +60,7 @@ class CallCommandController(context: Context) {
 
     /**
      * Oddaljeni ukaz. DIAL je izklopljen. Ostali ukazi veljajo samo za klic, ki ga je prevzela Lina.
-     * Rocni klic in klic, ki bi zadrzal uporabnikovega, se zavrneta.
+     * Rocni klic in klic, ki bi zadrzal uporabnikovega ali drugega Lininega, se zavrneta.
      * ANSWER samo, ce klic se zvoni in ni rocno sprejet. Owned sele po uspesnem answer.
      */
     private fun execute(command: GatewayCommand): Result {
@@ -77,7 +77,7 @@ class CallCommandController(context: Context) {
                 phase = if (call == null) TakeoverPhase.OTHER else phaseOf(call),
                 announced = LinaCallGate.isAnnounced(command.callId),
             ),
-            userOwnsOtherActiveCall = userOwnsOtherActive(command.callId),
+            userOwnsOtherActiveCall = CallLine.hasOtherLiveCall(command.callId) || CallLine.klicDrugeAplikacije(appContext),
         )
         if (!displacement.allowed) return Result(false, displacement.reason)
 
@@ -166,6 +166,7 @@ class CallCommandController(context: Context) {
             return Result(false, "call_phone_permission_missing")
         }
         CallRegistry.reserveOutgoing(callId, number)
+        KlicVSili.obKlicanju(appContext, number)
         return try {
             telecomManager.placeCall(Uri.fromParts("tel", number, null), Bundle())
             Result(true)
@@ -179,13 +180,6 @@ class CallCommandController(context: Context) {
         val call = CallRegistry.get(callId) ?: return Result(false, "call_not_found")
         return action(call)
     }
-
-    /** Drugi klic, ki ga Lina nima in je aktiven: odgovor bi ga dal na cakanje. */
-    private fun userOwnsOtherActive(exceptCallId: String): Boolean =
-        CallRegistry.snapshot().any { entry ->
-            entry.callId != exceptCallId &&
-                CallCommandPolicy.countsAsOtherUserCall(LinaCallGate.isOwned(entry.callId), phaseOf(entry.call))
-        }
 
     private fun phaseOf(call: Call): TakeoverPhase = TelecomPhase.phase(CallRegistry.androidState(call))
 

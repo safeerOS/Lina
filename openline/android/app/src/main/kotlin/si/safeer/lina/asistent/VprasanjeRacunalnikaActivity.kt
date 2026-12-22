@@ -92,7 +92,7 @@ class VprasanjeRacunalnikaActivity : Activity() {
         private const val ZAHTEVA_NAREK = 1
 
         /** Vprasanje [id] ni vec odprto: okno z njim se zapre, okno drugega vprasanja ostane. */
-        fun zapri(id: String) { odprta?.let { a -> a.runOnUiThread { if (a.prikazanId == id && !a.isFinishing) { a.sporoci(R.string.zas_answered); a.finish() } } } }
+        fun zapri(id: String) { odprta?.let { a -> a.runOnUiThread { if (a.prikazanId == id && !a.isFinishing) { a.sporoci(R.string.zas_question_closed); a.finish() } } } }
     }
 
     private fun odklenjena(): Boolean = !(getSystemService(KeyguardManager::class.java)?.isKeyguardLocked ?: true)

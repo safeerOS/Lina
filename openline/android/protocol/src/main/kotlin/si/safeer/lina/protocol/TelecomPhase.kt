@@ -64,5 +64,13 @@ object CallScreen {
         return ids[(at + 1) % ids.size]
     }
 
+    /**
+     * Klic, ki zazvoni med drugim klicem, se pokaze sam (sicer uporabnik gumbov Sprejmi in Zavrni zanj ne vidi), a samo enkrat, da rocnega
+     * preklopa ne prepise. Ce prikazani klic sam zvoni, ostane: gumb se pod prstom ne sme zamenjati, drugi pride na vrsto za njim.
+     * [ringing] so klici, ki zvonijo uporabniku, [shown] tisti, ki so ze bili na zaslonu.
+     */
+    fun selectRinging(displayed: String?, ringing: List<String>, shown: Set<String>): String? =
+        if (displayed in ringing) displayed else ringing.firstOrNull { it !in shown } ?: displayed
+
     fun showTakeBack(ownedByLina: Boolean): Boolean = ownedByLina
 }

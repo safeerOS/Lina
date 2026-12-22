@@ -5,6 +5,7 @@ package si.safeer.lina.protocol
  * Lastnik 22. 11. in 4. 12. 2026: ko klic prevzame Lina, mora biti mikrofon izklopljen
  * (tudi ce sistem ob call.answer() mikrofon odklopi in v obeh poteh: samostojno in racunalnik);
  * vklopi se sele, ko uporabnik klikne Sprejmi ali Prevzemi klic oziroma po koncu Lininega klica.
+ * Izjema (22. 12. 2026): dokler uporabnik sam govori v drugem klicu, mora biti slisan, tudi ce Linin klic caka na liniji.
  */
 object MicMutePolicy {
     data class CallState(
@@ -14,6 +15,8 @@ object MicMutePolicy {
         val answeringByLina: Boolean = false,
         val manual: Boolean,
         val phase: TakeoverPhase,
+        /** Klic je na cakanju; faza je tudi takrat ACTIVE. */
+        val held: Boolean = false,
     )
 
     fun callNeedsMute(call: CallState): Boolean =
@@ -21,8 +24,12 @@ object MicMutePolicy {
             call.phase != TakeoverPhase.ENDED &&
             (call.ownedByLina || call.announcedByLina || call.answeringByLina)
 
+    /** Uporabnik govori v svojem klicu: dvignil je drugega (npr. povratni klic centra za klic v sili) ali ga je poklical sam. */
+    fun userTalks(calls: Collection<CallState>): Boolean =
+        calls.any { it.phase == TakeoverPhase.ACTIVE && !it.held && !callNeedsMute(it) }
+
     fun shouldMute(calls: Collection<CallState>, mutePrefEnabled: Boolean = true): Boolean =
-        mutePrefEnabled && calls.any(::callNeedsMute)
+        mutePrefEnabled && !userTalks(calls) && calls.any(::callNeedsMute)
 
     /**
      * Ob sistemskem dogodku onCallAudioStateChanged: ce Linin klic rabi utisanje in je sistem mikrofon

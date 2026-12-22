@@ -135,7 +135,7 @@ object LokalniPrehodUpravljalnik {
         val preklopni = si.safeer.lina.samostojna.live.PreklopniMost(zvocniMost)
         most = preklopni
 
-        val novPrehod = LokalniPrehod(sslContext, zeton, preklopni)
+        val novPrehod = LokalniPrehod(sslContext, zeton, preklopni, klicTece = CallLine::linaVodi)
         novPrehod.start()
         prehod = novPrehod
     }

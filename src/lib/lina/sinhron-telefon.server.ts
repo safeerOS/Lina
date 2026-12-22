@@ -15,7 +15,7 @@ import { zapisiObrat } from "./spomin-baza.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { preberi as preberiImenik } from "./imenik.server.ts";
 import { imeVImeniku, klicIzTelefona, potekelKlicTelefona, type IzmenjavaSinhron, type KlicSinhron } from "./klici-telefon.ts";
-import { normalizePravila } from "./pravila.server.ts";
+import { normalizePravila, surovaPravila } from "./pravila.server.ts";
 import type { CallSession, Pravila } from "./types.ts";
 import { vsebinaZapiska } from "./zapiski.ts";
 import { ZAPISEK_V_MAPI, izbrisiMapoKlica, mapaKlicaZaPosnetek, mapaZaPisanje, zapisiZapisekKlica } from "./zapiski.server.ts";
@@ -440,7 +440,7 @@ async function dopolniMape(root: string, klici: Array<{ prej: KlicSinhron; k: Kl
  */
 async function zdruziNezelene(root: string, tel: NezeleniTelefona, zdaj: number): Promise<{ stevilke: VnosNezelenih[]; tujina: TujinaNezelenih } | null> {
   return vVrstiPravil(root, async () => {
-    const surova = await readJsonFile<Partial<Pravila>>(root, "pravila.json");
+    const surova = await surovaPravila(root);
     if (surova !== null && (typeof surova !== "object" || Array.isArray(surova))) return null;
     // brez pravil (nova ali izbrisana datoteka) stari casi ne smejo pomeniti, da je uporabnik vse odblokiral
     if (surova === null) await writeJson(root, DATOTEKA_CASOV, {});

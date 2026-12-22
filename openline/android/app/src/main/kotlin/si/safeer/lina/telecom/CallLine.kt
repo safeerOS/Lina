@@ -1,9 +1,13 @@
 package si.safeer.lina.telecom
 
+import android.content.Context
+import android.media.AudioManager
 import android.telecom.Call
 import si.safeer.lina.protocol.AudioCallState
 import si.safeer.lina.protocol.CallLineFacts
 import si.safeer.lina.protocol.LineCall
+import si.safeer.lina.protocol.TakeoverPhase
+import si.safeer.lina.protocol.TelecomPhase
 
 /**
  * Dejstva o liniji iz Telecoma. En vir za storitev klicev in za zajem: start preveri
@@ -22,11 +26,22 @@ object CallLine {
 
     fun audioState(call: Call): AudioCallState = CallLineFacts.audioState(CallRegistry.androidState(call))
 
-    fun userHasOtherLiveCall(exceptCallId: String): Boolean =
-        CallLineFacts.otherLiveNotLina(snapshot(), exceptCallId)
+    fun hasOtherLiveCall(exceptCallId: String): Boolean = CallLineFacts.otherLive(snapshot(), exceptCallId)
+
+    /**
+     * Uporabnik govori v drugi aplikaciji (WhatsApp, Teams ...). Tega klica InCallService ne dobi, pove ga samo nacin zvoka. Na napravi se ni
+     * izmerjeno (22. 12. 2026): med zvonjenjem lahko nacin zvoka doloca Telecom in klica aplikacije, ki je z njim ne povezuje, ne vidimo.
+     * TelecomManager.isInCall ni primeren: steje tudi klic, ki samo zvoni, zato Lina ne bi dvignila nobenega.
+     */
+    fun klicDrugeAplikacije(context: Context): Boolean =
+        context.getSystemService(AudioManager::class.java)?.mode == AudioManager.MODE_IN_COMMUNICATION
 
     /** Klic, ki Lininemu klicu zasede linijo. Dohodni klic, ki samo zvoni, je ne zasede. */
     fun blocksCapture(exceptCallId: String): Boolean = CallLineFacts.blocksCapture(snapshot(), exceptCallId)
 
     fun permitsCapture(callId: String): Boolean = CallLineFacts.permitsCapture(snapshot(), callId)
+
+    /** Klic vodi Lina in tece (tudi na cakanju ali med zvonjenjem drugega): zaprta zvocna pot takrat ni konec pogovora z modelom. */
+    fun linaVodi(callId: String): Boolean =
+        LinaCallGate.isOwned(callId) && CallRegistry.get(callId)?.let { TelecomPhase.phase(CallRegistry.androidState(it)) } == TakeoverPhase.ACTIVE
 }

@@ -39,6 +39,7 @@
     <string name="zas_done">Hecho, continuar</string>
     <string name="zas_continue">Continuar</string>
     <string name="zas_answered">Esta respuesta no se ha aceptado: la pregunta ya se ha respondido, ha cambiado o ya no está abierta. Si sigue pendiente, vuelva a abrirla.</string>
+    <string name="zas_question_closed">La pregunta está cerrada: se ha respondido en otro lugar o ya no está pendiente.</string>
     <string name="zas_picture">Imagen de la ventana que se envía al modelo si lo permite</string>
     <string name="zas_picture_loading">Cargando la imagen de la ventana…</string>
     <string name="zas_picture_progress">Cargando la imagen de la ventana: %1$d %%. Podrá permitirla cuando haya llegado completa.</string>

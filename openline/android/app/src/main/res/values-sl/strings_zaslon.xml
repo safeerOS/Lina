@@ -39,6 +39,7 @@
     <string name="zas_done">Naredil sem, nadaljuj</string>
     <string name="zas_continue">Nadaljuj</string>
     <string name="zas_answered">Ta odgovor ne velja: na vprašanje je že odgovorjeno, se je spremenilo ali ni več odprto. Če še čaka, ga odprite znova.</string>
+    <string name="zas_question_closed">Vprašanje je zaprto: odgovorjeno je drugje ali ne čaka več.</string>
     <string name="zas_picture">Slika okna, ki gre modelu, če dovolite</string>
     <string name="zas_picture_loading">Nalagam sliko okna …</string>
     <string name="zas_picture_progress">Nalagam sliko okna: %1$d %%. Dovolite jo lahko, ko bo prenesena cela.</string>

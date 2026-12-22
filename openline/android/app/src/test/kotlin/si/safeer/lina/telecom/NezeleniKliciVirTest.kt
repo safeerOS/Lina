@@ -34,11 +34,30 @@ class NezeleniKliciVirTest {
         assertTrue("zapis samo po uspeli zavrnitvi", r.indexOf("isFailure") in 0 until r.indexOf("NezeleniTelefon.zapisi("))
     }
 
-    @Test fun `klic v sili, neznan imenik in napaka nikoli ne zavrnejo klica`() {
-        val o = koda("telecom/NezeleniTelefon.kt").substringAfter("fun odlocitev(").substringBefore("fun zapisi(")
-        for (x in listOf("povratniVSili", "isEmergencyNumber(", "inEmergencyCooldown(")) assertTrue(x, o.contains(x))
-        assertTrue("brez dovoljenja za imenik tujina ni zavrnjena", o.contains(".jeStik(stevilka) != false"))
-        assertTrue(o.contains("getOrNull()"))
+    /** Odlocitev sama je v NezeleniTelefonTest; tu, da mimo nje ne zavrne nobena pot. */
+    @Test fun `vsaka zavrnitev in samodejna blokada najprej preveri klic v sili`() {
+        val k = koda("telecom/GatewayInCallService.kt")
+        for ((od, do_) in listOf("private fun learnWangiri(" to "private fun rejectIfNezelen(", "private fun rejectIfScam(" to "private val lineRecheck", "private fun rejectIfLinaBusy(" to "private fun rejectRingingOthers("))
+            assertTrue(od, k.substringAfter(od).substringBefore(do_).contains("KlicVSili.morda("))
+        assertEquals("zavrnitvi sta samo dve: neželen klic in zaseden znak", 2, Regex("\\.reject\\(").findAll(k).count())
+        assertTrue("oznacen klic odpre okno, tudi ce klica v sili Lina ni vodila", k.substringAfter("EmergencyNote.record(").substringBefore("KlicVSili.zapisi(").contains("|| KlicVSili.jeOznacen("))
+        val p = koda("telecom/CallCommandController.kt").substringAfter("private fun place(")
+        assertTrue("zapis pred klicem", p.indexOf("KlicVSili.obKlicanju(") in 0 until p.indexOf("placeCall("))
+        assertTrue(koda("DialerActivity.kt").substringAfter("private fun odpriSistemskiKlicalnik(").substringBefore("startActivity(").contains("KlicVSili.obKlicanju("))
+    }
+
+    @Test fun `prevare gredo v skupni seznam, svojega skritega ni vec`() {
+        val k = koda("telecom/GatewayInCallService.kt")
+        assertFalse(k.contains("getSharedPreferences(\"lina_scam\"") || k.contains("blockedNumbers"))
+        val w = k.substringAfter("private fun learnWangiri(").substringBefore("private fun rejectIfNezelen(")
+        assertTrue("rocna zavrnitev ni kratko zvonjenje", w.contains("LinaCallGate.isManual(callId)") && w.contains("DisconnectCause.REJECTED"))
+        assertTrue(w.contains("NezeleniTelefon.izvzeta(") && w.contains("NezeleniTelefon.zapomni("))
+        val s = k.substringAfter("private fun rejectIfScam(").substringBefore("private val lineRecheck")
+        assertTrue(s.contains("NezeleniTelefon.izvzeta(") && s.contains("NezeleniTelefon.zapomni(this, prevare)") && s.contains("zavrniNezelen("))
+        assertTrue("nadgradnja ob zagonu", koda("GatewayApplication.kt").contains("NezeleniTelefon.prenesiStare(this)"))
+        assertTrue("zadnje znano omrezje tudi brez klicev in brez racunalnika", koda("transport/GatewayRuntime.kt").substringAfter("fun initialize(").substringBefore("fun checkLokalniPrehod(").contains("KrajTelefona.drzave(context)"))
+        assertTrue("oznaka v seznamu", koda("asistent/NezeleniKliciPogled.kt").contains("R.string.unwanted_auto"))
+        assertTrue("odblokada iz seznama klicev tudi za nepravilno stevilko", koda("asistent/PovzetekKlicevPogled.kt").contains("if (blokirana || FilterKlicev.jeBlokirljiva(z.stevilka))"))
     }
 
     @Test fun `zavrnjen klic se zapise z razlogom, ne prizge znacke in je viden v seznamu`() {
@@ -51,7 +70,7 @@ class NezeleniKliciVirTest {
 
     @Test fun `seznam gre skozi obstojeco izmenjavo`() {
         val s = koda("asistent/SinhronizacijaZLino.kt")
-        assertTrue(s.contains("nezeleni = { NezeleniTelefon.dobi(context).izmenjava() }") && s.contains("prejetiNezeleni = { NezeleniTelefon.sprejmi(context, it) }"))
+        assertTrue(s.contains("nezeleni = { NezeleniTelefon.izmenjava(context) }") && s.contains("prejetiNezeleni = { NezeleniTelefon.sprejmi(context, it) }"))
     }
 
     @Test fun `stikalo tujine je privzeto izklopljeno in v nastavitvah klicev`() {
@@ -77,13 +96,15 @@ class NezeleniKliciVirTest {
         assertTrue(v.contains("fun vsaOdprta()"))
         assertTrue(v.substringAfter("fun osvezi(").substringBefore("fun svojaOdobritev(").contains("poizvedi(app, vAplikaciji = true)"))
         val d = koda("DialerActivity.kt")
-        assertTrue(d.contains("OdprtaVprasanjaPogled(") && d.contains("odprtaVprasanja.osvezi()"))
+        assertTrue("na vrhu okna, v vsakem zavihku", d.contains("OdprtaVprasanjaPogled(this, findViewById(R.id.okno), {") && d.contains("odprtaVprasanja.osvezi()"))
+        assertTrue("tudi odobritev lastne naloge", d.contains("::asistent.isInitialized && asistent.odprta != null }"))
+        assertTrue("sproti", d.substringAfter("private val ticker").substringBefore("override fun onCreate(").contains("odprtaVprasanja.pokazi()"))
         assertTrue(koda("asistent/OdprtaVprasanjaPogled.kt").contains("VprasanjeRacunalnikaActivity::class.java"))
     }
 
     @Test fun `besedila so enkrat v vseh jezikih`() {
-        val kljuci = Regex("name=\"((?:unwanted|call_rejected)_\\w+|pcq_open_fmt)\"").findAll(vir("res/values/strings.xml")).map { it.groupValues[1] }.toList()
-        assertTrue(kljuci.size >= 14)
+        val kljuci = Regex("name=\"((?:unwanted|call_rejected)_\\w+|pcq_open_fmt|pcq_not_recorded|pcq_sent_unknown|local_task_predolga|call_not_taken_other_app|call_not_taken_emergency|chat_attach_not_text)\"").findAll(vir("res/values/strings.xml")).map { it.groupValues[1] }.toList()
+        assertTrue(kljuci.size >= 19 && kljuci.containsAll(listOf("unwanted_auto", "pcq_not_recorded", "pcq_sent_unknown", "local_task_predolga", "call_not_taken_other_app", "call_not_taken_emergency", "chat_attach_not_text")))
         for (j in listOf("", "-sl", "-de", "-es", "-fr", "-it")) {
             val x = vir("res/values$j/strings.xml")
             for (k in kljuci) assertEquals("values$j $k", 1, x.split("name=\"$k\"").size - 1)

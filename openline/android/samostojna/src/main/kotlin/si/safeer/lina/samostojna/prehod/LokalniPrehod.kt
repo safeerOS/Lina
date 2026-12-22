@@ -33,6 +33,10 @@ interface ZvocniMost {
     fun nastaviIzhod(posljiOkvir: (ByteArray) -> Unit)
     fun pocisti()
     fun konecKlica()
+    /** Zvocna pot se je zaprla, klic pa tece (zvoni drug klic): pogovor z modelom in zapis klica pocakata. */
+    fun zadrzi() = konecKlica()
+    /** Zadrzani klic ima spet zvocno pot. false: pogovora ni vec, klic zacne znova ([nastaviIzhod]). */
+    fun nadaljuj(posljiOkvir: (ByteArray) -> Unit): Boolean = false
 }
 
 @Serializable
@@ -77,7 +81,9 @@ class LokalniPrehod(
     private val sslContext: SSLContext,
     private val zetonNaprave: String,
     private val zvocniMost: ZvocniMost,
-    private val kanalPoslusalec: KanalPoslusalec? = null
+    private val kanalPoslusalec: KanalPoslusalec? = null,
+    /** Klic s tem callId se vodi Lina: zaprta zvocna pot takrat ni konec pogovora. */
+    private val klicTece: (String) -> Boolean = { false },
 ) {
     private val running = AtomicBoolean(false)
     private var serverSocket: ServerSocket? = null
@@ -87,6 +93,8 @@ class LokalniPrehod(
     private val mediaConnection = AtomicReference<Socket>(null)
     private val allSockets = Collections.newSetFromMap(ConcurrentHashMap<Socket, Boolean>())
     private var activeCallId: String? = null
+    /** Klic, ki tece brez zvocne poti: pogovor z modelom ga caka ([ZvocniMost.zadrzi]). */
+    @Volatile private var zadrzan: String? = null
     private val unauthenticatedCount = AtomicInteger(0)
 
     private val cleanups = ConcurrentHashMap<Socket, () -> Unit>()
@@ -135,6 +143,7 @@ class LokalniPrehod(
                 cleanup()
             }
             cleanups.clear()
+            if (zadrzan != null) { zadrzan = null; zvocniMost.konecKlica() }
 
             val copy = allSockets.toTypedArray()
             for (socket in copy) {
@@ -236,8 +245,9 @@ class LokalniPrehod(
             val cleanup = {
                 if (cleanedUp.compareAndSet(false, true)) {
                     if (isMedia) {
+                        zadrzan = activeCallId?.takeIf { running.get() && klicTece(it) }
                         activeCallId = null
-                        zvocniMost.konecKlica()
+                        if (zadrzan != null) zvocniMost.zadrzi() else zvocniMost.konecKlica()
                         mediaConnection.compareAndSet(client, null)
                     } else {
                         channelConnection.compareAndSet(client, null)
@@ -257,14 +267,20 @@ class LokalniPrehod(
                         return
                     }
                     activeCallId = callId
-                    zvocniMost.nastaviIzhod { bytes ->
+                }
+
+                // rokovanje pred zvokom: okvir, ki ze caka (pozdrav, stavek med zadrzanjem), bi ga sicer prehitel in lupina bi povezavo zavrgla
+                sendWsHandshake(output, wsKey)
+                if (isMedia) {
+                    val izhod = { bytes: ByteArray ->
                         try {
                             sendFrame(output, 0x02, bytes)
                         } catch (e: Exception) {}
                     }
+                    val nadaljuje = zadrzan == activeCallId && zvocniMost.nadaljuj(izhod)
+                    zadrzan = null
+                    if (!nadaljuje) zvocniMost.nastaviIzhod(izhod)
                 }
-
-                sendWsHandshake(output, wsKey)
                 readFrames(client, input, output, isChannel)
             } finally {
                 cleanup()

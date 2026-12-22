@@ -174,6 +174,7 @@ class ZvestobaVirom11Test {
         for (izid in IzidPredaje.values()) {
             for (m in mape) assertTrue(File(m, "strings.xml").readText().contains("name=\"${PredajaNaloge.kljuc(izid)}\""), "${m.name} ${izid}")
             val besedilo = Regex("name=\"${PredajaNaloge.kljuc(izid)}\">([^<]*)<").find(sl)!!.groupValues[1]
+            if (izid == IzidPredaje.PREDOLGA) assertTrue(besedilo.contains("%1\$s"), besedilo)
             if (izid == IzidPredaje.SPREJETA) assertTrue(besedilo.contains("%1\$s") && besedilo.contains("%2\$s"), besedilo)
             else assertFalse(trdiPosiljanje.containsMatchIn(besedilo), "$izid: $besedilo")
         }

@@ -38,6 +38,19 @@ export function omejiNezelene(v: Iterable<VnosNezelenih>): VnosNezelenih[] {
   return [...vsi.filter((x) => x.b).slice(0, NAJVEC_BLOKIRANIH), ...vsi.filter((x) => !x.b).slice(0, NAJVEC_BLOKIRANIH)];
 }
 
+/**
+ * Lina 0.2.63 polj crne liste in tujine ne pozna in jih ob shranjevanju izpusti iz pravila.json. Manjkajoc kljuc zato ni izbris: vrednost se
+ * vrne iz casov, da je naslednji zapis ali izmenjava ne razume kot odblokado. Izrecno prazen seznam ostane prazen.
+ */
+export async function dopolniNezelene<T extends Filter | null>(root: string, surova: T): Promise<T> {
+  if (!surova || typeof surova !== "object" || Array.isArray(surova) || ("blokirane" in surova && "zavrniTujino" in surova && "tujinaIzjeme" in surova)) return surova;
+  const casi = await readJsonFile<Partial<CasiNezelenih>>(root, DATOTEKA_CASOV).catch(() => null);
+  if (!casi || !Array.isArray(casi.stevilke)) return surova;
+  const blokirane = omejiNezelene(casi.stevilke.flatMap((x) => vnosNezelenih(x) ?? [])).filter((v) => v.b).map((v) => v.s).reverse();
+  const tujina = tujinaNezelenih(casi.tujina);
+  return { blokirane, ...(tujina ? { zavrniTujino: tujina.vklop, tujinaIzjeme: tujina.izjeme } : {}), ...surova };
+}
+
 /** Case uskladi s tem, kar je v pravilih. Stanje izpred prve uskladitve dobi cas 1: vsaka izrecna sprememba je novejsa. */
 export async function uskladiCaseNezelenih(root: string, p: Filter, zdaj = Date.now()): Promise<CasiNezelenih> {
   const surovo = (await readJsonFile<Partial<CasiNezelenih>>(root, DATOTEKA_CASOV).catch(() => null)) ?? null;

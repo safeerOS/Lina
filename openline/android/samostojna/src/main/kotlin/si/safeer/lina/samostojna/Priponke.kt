@@ -23,9 +23,13 @@ class Priponka(val ime: String, val mime: String, val base64: String, val vrsta:
 
 sealed class PripravljenaPriponka {
     data class Binarna(val priponka: Priponka) : PripravljenaPriponka()
-    data class Besedilna(val ime: String, val besedilo: String) : PripravljenaPriponka()
-    data class Napaka(val sporocilo: String) : PripravljenaPriponka()
+    /** [izvirnik]: cela datoteka v UTF-8 za racunalnik ([priponkeZaOddajo]); [besedilo] za model telefona je lahko skrajsano. */
+    data class Besedilna(val ime: String, val besedilo: String, val izvirnik: ByteArray? = null) : PripravljenaPriponka()
+    /** [razlog]: aplikacija pokaze besedilo iz virov (vJezikuVmesnika); brez njega velja [sporocilo]. */
+    data class Napaka(val sporocilo: String = "", val razlog: RazlogPriponke? = null) : PripravljenaPriponka()
 }
+
+enum class RazlogPriponke { NEBERLJIVO_BESEDILO }
 
 const val NAJVEC_PRIPONK = 5
 const val NAJVEC_BAJTOV_PRIPONK = 15 * 1024 * 1024
@@ -113,11 +117,9 @@ fun pripraviPriponko(imeVhod: String?, bajti: ByteArray, p: Ponudnik): Pripravlj
         return PripravljenaPriponka.Napaka("Izbrani model ne zna prebrati ${vrsta.opis} (»$ime«). V Nastavitvah → Možgani izberite Gemini ali Google Cloud, ki znata slike, PDF, video in zvok.")
     }
     if (vrsta == VrstaPriponke.BESEDILO) {
-        // UTF-16 z BOM beremo kot UTF-16
-        val utf16 = bajti.size >= 2 && ((bajti[0] == 0xff.toByte() && bajti[1] == 0xfe.toByte()) || (bajti[0] == 0xfe.toByte() && bajti[1] == 0xff.toByte()))
-        val besedilo = String(bajti, if (utf16) Charsets.UTF_16 else Charsets.UTF_8)
+        val besedilo = besediloIzBajtov(bajti) ?: return PripravljenaPriponka.Napaka(razlog = RazlogPriponke.NEBERLJIVO_BESEDILO)
         val obrezano = if (besedilo.length > NAJVEC_ZNAKOV_DATOTEKE) besedilo.take(NAJVEC_ZNAKOV_DATOTEKE) + "\n[… datoteka je daljša, Lina je prebrala prvih $NAJVEC_ZNAKOV_DATOTEKE znakov]" else besedilo
-        return PripravljenaPriponka.Besedilna(ime, obrezano)
+        return PripravljenaPriponka.Besedilna(ime, obrezano, izvirnik = if (jeBesedilo(bajti)) bajti else besedilo.toByteArray())
     }
     // ponudnik lahko ne pove imena: brez pripone bi racunalnik zip zavrnil (vrsta se tam preveri tudi po imenu)
     val zImenom = if (vrsta == VrstaPriponke.ARHIV && !ime.endsWith(".zip", ignoreCase = true)) "$ime.zip" else ime

@@ -39,6 +39,7 @@
     <string name="zas_done">Done, continue</string>
     <string name="zas_continue">Continue</string>
     <string name="zas_answered">This answer was not accepted: the question has already been answered, has changed or is no longer open. If it is still waiting, open it again.</string>
+    <string name="zas_question_closed">The question is closed: it was answered elsewhere or is no longer waiting.</string>
     <string name="zas_picture">Picture of the window that goes to the model if you allow it</string>
     <string name="zas_picture_loading">Loading the picture of the window…</string>
     <string name="zas_picture_progress">Loading the picture of the window: %1$d%%. You can allow it once all of it has arrived.</string>

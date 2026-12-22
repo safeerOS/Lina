@@ -178,6 +178,8 @@
     <string name="telecom_permission_denied">The phone blocked that.</string>
     <string name="call_phone_permission_missing">Allow phone calls for Lina.</string>
     <string name="call_not_taken_model_unavailable">Lina did not take the call: the voice model is currently unreachable, so calls ring on your phone.</string>
+    <string name="call_not_taken_other_app">Lina did not take the call: a conversation in another app was in progress, so the call rang on your phone.</string>
+    <string name="call_not_taken_emergency">Lina did not take the call: for 24 hours after an emergency call she does not take unknown numbers, and in the first 5 minutes she takes no calls.</string>
     <string name="call_controlled_locally">This call is on the handset.</string>
     <string name="call_not_found">That call is already gone.</string>
     <string name="call_not_taken_over">Lina doesn\'t have this call.</string>
@@ -322,6 +324,7 @@
     <string name="local_task_prevec">The computer rejected the task because of too many requests in a short time. Try again in a few minutes.</string>
     <string name="local_task_zasedeno">I did not hand over the task because another task is already running on the computer. Wait for it to finish.</string>
     <string name="local_task_napaka">I could not hand over the task because of an error (task text, phone signature or the computer\'s reply). Try again; details are in the Computer tab.</string>
+    <string name="local_task_predolga">I did not hand over the task: the text is %1$s characters too long (the computer accepts 4000, and attachments use part of that). Shorten it, or save it as a TXT file and attach it.</string>
     <string name="local_task_neznan">I do not know whether the computer received the task: the request was sent but no reply came. Check the Computer tab before sending it again.</string>
     <string name="local_task_datoteka_ni">I could not transfer the file to the computer, so I did not hand over the task. The file is still attached; try again. A ZIP can be up to 50 MB.</string>
     <string name="local_task_preverjam">Checking whether the computer accepts the task …</string>
@@ -528,6 +531,7 @@
     <string name="chat_attach_too_big">The file %1$s is too large (15 MB at most, ZIP up to 50 MB, all files together up to 50 MB).</string>
     <string name="chat_attach_zip_mix">A ZIP goes to the computer only on its own or with PDF, TXT and MD files. Remove the other attachments.</string>
     <string name="chat_attach_read_fail">The file %1$s could not be read.</string>
+    <string name="chat_attach_not_text">The file %1$s is not readable text (unknown encoding). Save it as UTF-8 and attach it again.</string>
     <string name="chat_attach_remove">Remove attachment %1$s</string>
     <string name="chat_photo">Take photo</string>
     <string name="chat_photo_no_app">No camera app was found.</string>
@@ -1056,8 +1060,8 @@
     <string name="set_night_to">To %1$s</string>
     <string name="unwanted_title">Unwanted calls</string>
     <string name="unwanted_foreign">Reject calls from abroad</string>
-    <string name="unwanted_foreign_note">Off by default. The phone rejects such a call before it rings. Your contacts, important numbers and the countries you allow can still call you. Hidden numbers and emergency calls are never rejected.</string>
-    <string name="unwanted_contacts">Allow access to contacts. Without it, calls from abroad are not rejected.</string>
+    <string name="unwanted_foreign_note">Off by default. The phone rejects such a call before it rings. Your contacts, important numbers and the countries you allow can still call you. Hidden numbers and emergency calls are never rejected. For 24 hours after you make an emergency call from Lina, the phone rejects only the numbers you blocked yourself. When you are abroad, numbers from that country can also call you.</string>
+    <string name="unwanted_contacts">Allow access to contacts. Without it, calls from abroad and numbers blocked by Lina are not rejected.</string>
     <string name="unwanted_countries_fmt">Allowed countries: %1$s</string>
     <string name="unwanted_countries_none">none</string>
     <string name="unwanted_countries_title">Accept calls from</string>
@@ -1070,6 +1074,7 @@
     <string name="unwanted_unblock">Unblock</string>
     <string name="unwanted_blocked">Number blocked</string>
     <string name="unwanted_unblocked">Number unblocked</string>
+    <string name="unwanted_auto">blocked by Lina</string>
     <string name="unwanted_reject_block">Decline and block</string>
     <string name="call_rejected_blocked">Rejected before pickup: blocked number</string>
     <string name="call_rejected_foreign">Rejected before pickup: call from abroad</string>

@@ -166,8 +166,8 @@ class PovzetekKlicevPogled(
             .setTitle(kdo)
             .setMessage(besediloDatotekeKlica(z))
             .setNegativeButton(R.string.close, null)
-        if (FilterKlicev.jeBlokirljiva(z.stevilka)) {
-            val blokirana = NezeleniTelefon.dobi(a).jeBlokirana(z.stevilka)
+        val blokirana = NezeleniTelefon.dobi(a).jeBlokirana(z.stevilka)
+        if (blokirana || FilterKlicev.jeBlokirljiva(z.stevilka)) {
             okno.setNeutralButton(if (blokirana) R.string.unwanted_unblock else R.string.unwanted_block) { _, _ ->
                 val uspelo = NezeleniTelefon.spremeni(a) { it.blokiraj(z.stevilka, !blokirana, System.currentTimeMillis()) }
                 val besedilo = when { !uspelo -> R.string.didnt_work; blokirana -> R.string.unwanted_unblocked; else -> R.string.unwanted_blocked }

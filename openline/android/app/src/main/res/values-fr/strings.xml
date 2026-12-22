@@ -179,6 +179,8 @@
     <string name="telecom_permission_denied">Le téléphone a bloqué cette action.</string>
     <string name="call_phone_permission_missing">Autorisez Lina à passer des appels téléphoniques.</string>
     <string name="call_not_taken_model_unavailable">Lina n’a pas pris l’appel : le modèle vocal est momentanément injoignable, les appels sonnent chez vous.</string>
+    <string name="call_not_taken_other_app">Lina n’a pas pris l’appel : une conversation était en cours dans une autre application, l’appel a donc sonné chez vous.</string>
+    <string name="call_not_taken_emergency">Lina n’a pas pris l’appel : pendant les 24 heures qui suivent un appel d’urgence, elle ne prend pas les numéros inconnus et, pendant les 5 premières minutes, aucun.</string>
     <string name="call_controlled_locally">Cet appel est sur le combiné.</string>
     <string name="call_not_found">Cet appel n’existe plus.</string>
     <string name="call_not_taken_over">Lina n’a pas cet appel.</string>
@@ -351,6 +353,7 @@
     <string name="local_task_prevec">L\'ordinateur a refusé la tâche : trop de requêtes en peu de temps. Réessayez dans quelques minutes.</string>
     <string name="local_task_zasedeno">Je n\'ai pas transmis la tâche car une autre tâche est déjà en cours sur l\'ordinateur. Attendez qu\'elle se termine.</string>
     <string name="local_task_napaka">Je n\'ai pas pu transmettre la tâche à cause d\'une erreur (texte de la tâche, signature du téléphone ou réponse de l\'ordinateur). Réessayez ; détails dans l\'onglet Ordinateur.</string>
+    <string name="local_task_predolga">Je n\'ai pas transmis la tâche : le texte a %1$s caractères de trop (l\'ordinateur en accepte 4000, dont une partie sert aux pièces jointes). Raccourcissez-le ou enregistrez-le dans un fichier TXT et joignez-le.</string>
     <string name="local_task_neznan">Je ne sais pas si l\'ordinateur a reçu la tâche : la demande est partie, mais aucune réponse n\'est arrivée. Vérifiez l\'onglet Ordinateur avant de la renvoyer.</string>
     <string name="local_task_datoteka_ni">Je n\'ai pas pu transférer le fichier vers l\'ordinateur, je n\'ai donc pas transmis la tâche. Le fichier est toujours joint ; réessayez. Un ZIP peut faire 50 Mo au maximum.</string>
     <string name="local_task_preverjam">Je vérifie si l\'ordinateur accepte la tâche …</string>
@@ -556,6 +559,7 @@
     <string name="chat_attach_too_big">Le fichier %1$s est trop volumineux (15 Mo au maximum, ZIP jusqu\'à 50 Mo, tous les fichiers ensemble jusqu\'à 50 Mo).</string>
     <string name="chat_attach_zip_mix">Un ZIP va à l’ordinateur seul ou avec des fichiers PDF, TXT et MD. Retirez les autres pièces jointes.</string>
     <string name="chat_attach_read_fail">Impossible de lire le fichier %1$s.</string>
+    <string name="chat_attach_not_text">Le fichier %1$s n’est pas un texte lisible (encodage inconnu). Enregistrez-le en UTF-8 et joignez-le à nouveau.</string>
     <string name="chat_attach_remove">Retirer la pièce jointe %1$s</string>
     <string name="chat_photo">Prendre une photo</string>
     <string name="chat_photo_no_app">Aucune app d\'appareil photo trouvée.</string>
@@ -1049,8 +1053,8 @@
     <string name="set_night_to">À %1$s</string>
     <string name="unwanted_title">Appels indésirables</string>
     <string name="unwanted_foreign">Rejeter les appels de l\'étranger</string>
-    <string name="unwanted_foreign_note">Désactivé par défaut. Le téléphone rejette l\'appel avant qu\'il ne sonne. Vos contacts, les numéros importants et les pays autorisés peuvent toujours vous appeler. Les numéros masqués et les appels d\'urgence ne sont jamais rejetés.</string>
-    <string name="unwanted_contacts">Autoriser l\'accès aux contacts. Sans lui, les appels de l\'étranger ne sont pas rejetés.</string>
+    <string name="unwanted_foreign_note">Désactivé par défaut. Le téléphone rejette l\'appel avant qu\'il ne sonne. Vos contacts, les numéros importants et les pays autorisés peuvent toujours vous appeler. Les numéros masqués et les appels d\'urgence ne sont jamais rejetés. Après un appel d\'urgence passé depuis Lina, le téléphone ne rejette pendant 24 heures que les numéros que vous avez bloqués vous-même. Quand vous êtes à l\'étranger, les numéros de ce pays peuvent aussi vous appeler.</string>
+    <string name="unwanted_contacts">Autoriser l\'accès aux contacts. Sans lui, les appels de l\'étranger et les numéros bloqués par Lina ne sont pas rejetés.</string>
     <string name="unwanted_countries_fmt">Pays autorisés : %1$s</string>
     <string name="unwanted_countries_none">aucun</string>
     <string name="unwanted_countries_title">Accepter les appels de</string>
@@ -1063,6 +1067,7 @@
     <string name="unwanted_unblock">Débloquer</string>
     <string name="unwanted_blocked">Numéro bloqué</string>
     <string name="unwanted_unblocked">Numéro débloqué</string>
+    <string name="unwanted_auto">bloqué par Lina</string>
     <string name="unwanted_reject_block">Refuser et bloquer</string>
     <string name="call_rejected_blocked">Rejeté avant réponse : numéro bloqué</string>
     <string name="call_rejected_foreign">Rejeté avant réponse : appel de l\'étranger</string>

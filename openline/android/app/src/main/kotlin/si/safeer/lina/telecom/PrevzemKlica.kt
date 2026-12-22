@@ -11,6 +11,15 @@ object PrevzemKlica {
     /** Oznaka, mikrofon vklopljen, seja z modelom zaprta (v niti: vticnice in datoteka), zajem ustavljen, racunalnik obvescen. */
     fun ustavi(callId: String) {
         LinaCallGate.markManual(callId)
+        zapriPogovor(callId)
+        // Mikrofon odutisamo le, ce ni drugega Lininega klica (MicMutePolicy + UtisanMikrofon).
+        UtisanMikrofon.odutisajObPrevzemu(UtisanMikrofon.sluzba, callId)
+        CallAudioBridge.onCallEnded(callId)
+        GatewayRuntime.notifyCallEnded(callId)
+    }
+
+    /** Klic [callId] ima uporabnik: pogovor z modelom se konca, tudi ce je bil zadrzan. */
+    fun zapriPogovor(callId: String) {
         // Seja z modelom in prehod sta skupna za proces: ce Lina streze se drugemu klicu, ju ne zapiramo (CodeRabbit 22. 11. 2026),
         // in sklice vzamemo TAKOJ, da poznejsa zamenjava (nov klic) ne zadene napacnega.
         fun drugiLininKlic() = CallRegistry.snapshot().any { it.callId != callId && LinaCallGate.isOwned(it.callId) && !LinaCallGate.isManual(it.callId) }
@@ -26,9 +35,5 @@ object PrevzemKlica {
                 }
             }.start()
         }
-        // Mikrofon odutisamo le, ce ni drugega Lininega klica (MicMutePolicy + UtisanMikrofon).
-        UtisanMikrofon.odutisajObPrevzemu(UtisanMikrofon.sluzba, callId)
-        CallAudioBridge.onCallEnded(callId)
-        GatewayRuntime.notifyCallEnded(callId)
     }
 }

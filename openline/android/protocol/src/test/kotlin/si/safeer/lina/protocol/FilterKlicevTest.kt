@@ -77,6 +77,91 @@ class FilterKlicevTest {
         assertEquals(RazlogZavrnitve.TUJINA, odloci("+491234567", s))
     }
 
+    // --- stevilke, ki jih je blokirala Lina: isti seznam, a samo ugibanje ---
+
+    @Test fun `prepoznana stevilka je v istem seznamu, zavrnjena in se da odblokirati za vedno`() {
+        val s = NezeleniKlici().blokiraj(domaca, true, 5).blokirajSamodejno(listOf(nemec, "0049 00000010", "040 000 181", "112", "", "+266696687"), 1)
+        assertEquals(listOf(domaca, nemec), s.blokirane, "brez dvojnikov, sile in skritih")
+        assertEquals(false, s.vnos(domaca)!!.samodejno, "uporabnikova blokada ostane njegova")
+        assertEquals(RazlogZavrnitve.BLOKIRANA, odloci(nemec, s))
+        val odblokirana = s.blokiraj(nemec, false, 10)
+        assertNull(odloci(nemec, odblokirana))
+        assertEquals(odblokirana, odblokirana.blokirajSamodejno(listOf(nemec), 99), "odblokirane Lina ne blokira znova")
+        assertTrue(FilterKlicev.izvzeta(nemec, odblokirana, emptyList()))
+    }
+
+    @Test fun `prepoznava ne velja za dovoljeno drzavo, zaupano ali znano stevilko, uporabnikova blokada velja`() {
+        val s = NezeleniKlici().blokirajSamodejno(listOf(nemec), 1)
+        assertFalse(FilterKlicev.izvzeta(nemec, s, emptyList()))
+        for (x in listOf(s.nastaviTujino(false, "+49", 5) to emptyList(), s.copy(znane = listOf(nemec)) to emptyList(), s to listOf("0049 00000010"))) {
+            assertNull(odloci(nemec, x.first, x.second), "$x")
+            assertTrue(FilterKlicev.izvzeta(nemec, x.first, x.second), "$x")
+            val sam = x.first.blokiraj(nemec, true, 7)
+            assertEquals(RazlogZavrnitve.BLOKIRANA, odloci(nemec, sam, x.second), "uporabnik je blokado potrdil")
+            assertEquals(listOf(nemec), sam.blokirane)
+        }
+    }
+
+    @Test fun `odlocitev uporabnika z racunalnika zamenja prepoznavo ne glede na cas`() {
+        val s = NezeleniKlici().blokirajSamodejno(listOf(nemec), 500)
+        fun racunalnik(b: Boolean) = Json.parseToJsonElement("""{"stevilke":[{"s":"$nemec","b":$b,"cas":9,"samodejno":true}]}""")
+        assertEquals(listOf(VnosSeznama(nemec, false, 9)), s.sprejmi(racunalnik(false), zdaj).vnosi)
+        assertEquals(listOf(VnosSeznama(nemec, true, 9)), s.sprejmi(racunalnik(true), zdaj).vnosi, "polje samodejno iz omrezja ne velja")
+    }
+
+    @Test fun `prepoznane ostanejo na telefonu, odblokada gre na racunalnik in se od tam ne vrne`() {
+        val s = NezeleniKlici().blokirajSamodejno(listOf(nemec, domaca), 1)
+        assertEquals(0, s.zaIzmenjavo()["stevilke"]!!.jsonArray.size)
+        val o = s.blokiraj(nemec, false, 10)
+        assertEquals("""[{"s":"$nemec","b":false,"cas":10}]""", o.zaIzmenjavo()["stevilke"].toString())
+        assertEquals(o, o.sprejmi(o.zaIzmenjavo(), zdaj))
+        assertEquals(o, NezeleniKlici.preberi(o.zapis()), "oznaka prezivi zapis")
+        assertEquals(listOf(domaca), o.blokirane)
+    }
+
+    @Test fun `kratka ali nepravilna stevilka je vidna in se da odblokirati, racunalnik je ne dobi`() {
+        for (st in listOf("+3860701599", "+1234567", "0001234567", "1919", "+12345678901234567")) {
+            val s = NezeleniKlici.preberi(NezeleniKlici().blokirajSamodejno(listOf(st), 1).zapis())
+            assertEquals(1, s.blokirane.size, st)
+            assertEquals(s.blokirane.single(), FilterKlicev.kljuc(s.blokirane.single()), st)
+            assertTrue(s.jeBlokirana(st), st)
+            assertEquals(RazlogZavrnitve.BLOKIRANA, odloci(st, s), st)
+            val o = NezeleniKlici.preberi(s.blokiraj(s.blokirane.single(), false, 5).zapis())
+            assertNull(odloci(st, o), st)
+            assertTrue(FilterKlicev.izvzeta(st, o, emptyList()), st)
+        }
+        val o = NezeleniKlici().blokirajSamodejno(listOf("1919"), 1).blokiraj("1919", false, 5)
+        assertEquals(0, o.zaIzmenjavo()["stevilke"]!!.jsonArray.size)
+        for (s in listOf("anonymous", "+anonymous", "", "sip:100@x")) assertNull(FilterKlicev.kljuc(s), s)
+    }
+
+    @Test fun `prepoznane imajo svoj prostor - ne izrinejo uporabnikovih in se zaradi njih ne izgubijo`() {
+        fun st(i: Int) = "+4930${1_000_000 + i}"
+        val moje = (0 until FilterKlicev.NAJVEC_BLOKIRANIH).fold(NezeleniKlici()) { s, i -> s.blokiraj(st(i), true, i + 1L) }
+        for (cas in listOf(1L, zdaj)) {
+            val s = moje.blokirajSamodejno((1000 until 1400).map(::st), cas)
+            assertTrue((0 until FilterKlicev.NAJVEC_BLOKIRANIH).all { s.jeBlokirana(st(it)) })
+            assertEquals(FilterKlicev.NAJVEC_BLOKIRANIH + FilterKlicev.NAJVEC_SAMODEJNIH, s.blokirane.size)
+        }
+    }
+
+    @Test fun `vsebina za racunalnik pove, ali telefon klice res presoja`() {
+        val s = NezeleniKlici().nastaviTujino(true, "+43", 5)
+        for (d in listOf(true, false)) assertEquals("""{"stevilke":[],"tujina":{"vklop":true,"izjeme":"+43","cas":5},"dejaven":$d}""", s.izmenjava(d))
+        assertEquals("""{"stevilke":[],"dejaven":false}""", NezeleniKlici().izmenjava(false))
+    }
+
+    @Test fun `stevilka iz drzave, v kateri je telefon - doma nobena, tudi kratka, drzava brez vnosa vsaka tuja`() {
+        fun iz(vararg drzave: String) = listOf(nemec, "+4300000010", "0043 000 000 10", "+43140", "+12025550100", domaca, "040 000 181", "140", "", "anonymous")
+            .filter { FilterKlicev.izKraja(it, drzave.toList()) }
+        val avstrijske = listOf("+4300000010", "0043 000 000 10", "+43140")
+        for (doma in listOf(iz(), iz("si"), iz("SI", "si"))) assertEquals(emptyList(), doma)
+        for (tam in listOf(iz("at"), iz("AT"), iz("si", "at"), iz("at", "si"))) assertEquals(avstrijske, tam)
+        assertEquals(listOf("+12025550100"), iz("ca"), "skupna koda +1")
+        assertEquals(avstrijske + nemec, iz("at", "de").sortedBy { it == nemec })
+        for (neznana in listOf(iz("th"), iz("si", "th"))) assertEquals(listOf(nemec) + avstrijske + "+12025550100", neznana)
+    }
+
     // --- skupen seznam z racunalnikom ---
 
     @Test fun `zadnja sprememba zmaga, izbris se ne vrne`() {

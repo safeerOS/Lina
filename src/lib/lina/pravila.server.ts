@@ -20,7 +20,7 @@ import { absorbUtterance, draftFromOrder, emptyDraft, slipFromGuard } from "./br
 import { defaultLine } from "./catalog.ts";
 import { t } from "./besedila.ts";
 import { zazeniNamestitevSlovenskega } from "./slovenski-modul.server.ts";
-import { uskladiCaseNezelenih } from "./nezeleni-cas.server.ts";
+import { dopolniNezelene, uskladiCaseNezelenih } from "./nezeleni-cas.server.ts";
 import { uskladiRsdo } from "./rsdo-streznik.server.ts";
 import { applyGuards, fold, istaStevilka, vprasaPoCeni } from "./guards.ts";
 import { jePrepovedanaStevilka, razlogPolja, razlogTeme, vE164 } from "./plast.ts";
@@ -168,7 +168,12 @@ async function preberiSurovaPravila(dir: string): Promise<{ obstaja: boolean; vr
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return { obstaja: false, vrednost: null };
     throw error;
   }
-  return { obstaja: true, vrednost: JSON.parse(raw) };
+  return { obstaja: true, vrednost: await dopolniNezelene(dir, JSON.parse(raw)) };
+}
+
+/** pravila.json za pisce, ki ohranijo neznana polja (null = ni datoteke). */
+export async function surovaPravila(root: string): Promise<Partial<Pravila> | null> {
+  return dopolniNezelene(root, await readJsonFile<Partial<Pravila>>(root, "pravila.json"));
 }
 
 export function normalizePravila(raw: Partial<Pravila> | null): Pravila {
@@ -311,13 +316,13 @@ export async function loadPravila(dir?: string): Promise<Pravila> {
     saved = await readJsonFile<Partial<Pravila>>(root, "pravila.json", { premakniPokvarjen: true });
     if (!saved) {
       // Snemanje je privzeto vklopljeno: po izgubi pravil ostane izklopljeno, dokler ga lastnik ne vklopi sam.
-      const varna = { ...normalizePravila(null), snemanjeVklop: false };
+      const varna = { ...normalizePravila(null), ...(await dopolniNezelene(root, {})), snemanjeVklop: false };
       await writeJson(root, "pravila.json", varna);
       console.warn("lina pravila: pravila.json je bil pokvarjen (shranjen kot .pokvarjen); snemanje je izklopljeno");
       return varna;
     }
   }
-  return normalizePravila(saved);
+  return normalizePravila(await dopolniNezelene(root, saved));
 }
 
 /**

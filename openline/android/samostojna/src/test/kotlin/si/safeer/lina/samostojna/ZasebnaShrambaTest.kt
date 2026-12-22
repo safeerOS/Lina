@@ -145,6 +145,76 @@ class ZasebnaShrambaTest {
         assertEquals(listOf(0, 0, 1, 1, 1, 1, 1, 1), po.map { it.seja })
     }
 
+    @Test fun `zgodovina seje, ki se ne da cela prebrati, gre pred prepisom v kopijo`() {
+        val brezKopije = listOf("{ni json", """{"obrati":[]}""", """[{"vloga":"user","besedilo":"a","cas":1},5]""").filterNot { slabo ->
+            kopije.clear()
+            shramba(sifra()).shrani(slabo)
+            val surovo = datoteka.readText()
+            ZgodovinaSeje(shramba(sifra())).dodaj("b", "c", 2)
+            kopije == listOf(surovo) && ZgodovinaSeje(shramba(sifra())).vsi().map { it.besedilo }.takeLast(2) == listOf("b", "c")
+        }
+        assertEquals(emptyList(), brezKopije)
+        kopije.clear()
+        ZgodovinaSeje(shramba(sifra())).dodaj("d", "e", 3)
+        shramba(sifra()).shrani("""[{"vloga":"user","besedilo":" ","cas":1}]""")
+        assertTrue(ZgodovinaSeje(shramba(sifra())).vsi().isEmpty())
+        assertTrue(kopije.isEmpty(), "berljiva zgodovina kopije ne potrebuje, tudi ob praznem zapisu ne")
+    }
+
+    @Test fun `pogovor, ki se ne da cel prebrati, gre pred prepisom v kopijo`() {
+        fun p(vloga: String, besedilo: String, cas: String = "2026-11-20T10:00:00Z") = """[{"vloga":"$vloga","besedilo":"$besedilo","cas":"$cas"}]"""
+        /** Nazadnje shranjeno [vsebina], nov zagon in novo sporocilo: kaj je na disku in ali je kopija natanko prejsnja datoteka. */
+        fun kopija(vsebina: String): Boolean {
+            kopije.clear()
+            shramba(sifra()).shrani(vsebina)
+            val surovo = datoteka.readText()
+            PogovorShramba(shramba(sifra())).dodaj("lastnik", "b")
+            assertEquals(listOf("b"), PogovorShramba(shramba(sifra())).vsa().map { it.besedilo }, vsebina.take(60))
+            return kopije == listOf(surovo)
+        }
+        assertEquals(emptyList(), listOf("{ni json", """{"sporocila":[]}""", "[5]", p("tuja", "a"), p("lina", "a", "včeraj")).filterNot(::kopija))
+        // prazno in predolgo sporocilo je berljivo, samo neveljavno
+        for (b in listOf("", "a".repeat(PogovorShramba.NAJVEC_ZNAKOV + 1))) {
+            assertFalse(kopija(p("lina", b)))
+            assertTrue(kopije.isEmpty(), "${b.length} znakov")
+        }
+    }
+
+    /** Neberljiv zapis ostane v datoteki, dokler kdo ne pise, in vsak zagon ga prebere znova. */
+    @Test fun `vec zagonov brez pisanja naredi eno samo kopijo`() {
+        for ((ime, zagon) in listOf<Pair<String, (Shramba) -> Unit>>("zgodovina.json" to { ZgodovinaSeje(it) }, "pogovor.json" to { PogovorShramba(it) })) {
+            val f = File(mapa, ime).apply { writeText("[5]") }
+            repeat(3) { zagon(SifriranaShramba(DatotecnaShramba(f), sifra()) { kopirajNeberljivo(f) }) }
+            val kopija = mapa.listFiles { k -> k.name.startsWith("$ime.") }!!.map { it.readText() }
+            assertEquals(listOf(f.readText()), kopija, ime)
+            assertTrue(SifraZapisov.jeSifrirano(kopija[0]), ime)
+        }
+    }
+
+    @Test fun `dokler kopija neberljive zgodovine ne uspe, je pisanje zaprto`() {
+        shramba(sifra()).shrani("{ni json")
+        val prej = datoteka.readText()
+        val z = ZgodovinaSeje(SifriranaShramba(DatotecnaShramba(datoteka), sifra()) { if (dela) kopije += it else throw IOException("poln disk") })
+        z.dodaj("a", "b", 1)
+        assertEquals(prej, datoteka.readText())
+        dela = true
+        z.dodaj("c", "d", 2)
+        assertEquals(listOf(prej), kopije)
+        assertEquals("abcd", ZgodovinaSeje(shramba(sifra())).vsi().joinToString("") { it.besedilo })
+    }
+
+    @Test fun `dokler kopija neberljivega pogovora ne uspe, je pisanje zaprto`() {
+        shramba(sifra()).shrani("{ni json")
+        val prej = datoteka.readText()
+        val p = PogovorShramba(SifriranaShramba(DatotecnaShramba(datoteka), sifra()) { if (dela) kopije += it else throw IOException("poln disk") })
+        p.dodaj("lastnik", "a", java.time.Instant.ofEpochSecond(1))
+        assertEquals(prej, datoteka.readText())
+        dela = true
+        p.dodaj("lina", "b", java.time.Instant.ofEpochSecond(2))
+        assertEquals(listOf(prej), kopije)
+        assertEquals(listOf("a", "b"), PogovorShramba(shramba(sifra())).vsa().map { it.besedilo })
+    }
+
     @Test fun `izbris brez kljuca res izbrise ali pove, da ni`() {
         ZgodovinaSeje(shramba(sifra())).dodaj("a", "b", 1)
         val z = ZgodovinaSeje(zamudnik())

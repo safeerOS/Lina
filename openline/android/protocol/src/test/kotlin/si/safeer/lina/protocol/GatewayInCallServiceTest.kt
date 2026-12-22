@@ -87,6 +87,17 @@ class GatewayInCallServiceTest {
         assertFalse(CallScreen.showTakeBack(ownedByLina = false))
     }
 
+    /** Pregled 22. 12. 2026: ob zvonjenju drugega klica je zaslon kazal prvega z »1/2«, brez gumba Sprejmi. */
+    @Test
+    fun `klic, ki zazvoni med drugim, se pokaze sam, a samo enkrat`() {
+        assertEquals("B", CallScreen.selectRinging("A", ringing = listOf("B"), shown = setOf("A")))
+        assertEquals("A", CallScreen.selectRinging("A", ringing = listOf("B"), shown = setOf("A", "B")), "uporabnik je preklopil nazaj")
+        assertEquals("A", CallScreen.selectRinging("A", ringing = listOf("A", "B"), shown = setOf("A")), "gumb Sprejmi se pod prstom ne zamenja")
+        assertEquals("C", CallScreen.selectRinging("A", ringing = listOf("B", "C"), shown = setOf("A", "B")))
+        assertEquals("A", CallScreen.selectRinging("A", ringing = emptyList(), shown = setOf("A")))
+        assertEquals(null, CallScreen.selectRinging(null, ringing = emptyList(), shown = emptySet()))
+    }
+
     private fun ready(
         number: String = "+99955501999",
         allowlistEnabled: Boolean = true,

@@ -424,6 +424,7 @@ setInterval(() => {}, 1000);
     await zazeniVLini(e.root, ID, lazniClaude(), "Naloga.", e.delovna, { PATH: process.env.PATH });
     const v = await pocakaj(() => stanjeVprasanjZaRoot(e.root).vprasanja.find((x) => x.stanje === "caka"));
     await odgovoriNaVprasanje(e.root, v.id, "dovoli", v.zgostitev, "lastnik");
+    assert.equal(telefonVprasanja(e.root).vprasanja.find((x) => x.id === v.id)?.stanje, "zavrnjeno", "telefon po 202 pove, da ni izvedeno");
     const t = await pocakaj(() => stanjeVprasanjZaRoot(e.root).teki.find((x) => x.stanje !== "tece"));
     assert.ok(t.vrstice.some((x) => /odlocitev=deny.*Dnevnik/.test(x)), t.vrstice.join("\n"));
   });
@@ -523,6 +524,9 @@ describe("vprasanja agenta s telefona", () => {
       assert.equal((await z("POST", `${POT}/agent-vprasanje/odgovor`, telo(ANA, "dovoli", "zavrni"))).status, 403);
       assert.equal(stanjeVprasanjZaRoot(e.root).vprasanja.find((x) => x.id === v.id)!.stanje, "caka");
       assert.equal((await z("POST", `${POT}/agent-vprasanje/odgovor`, telo(ANA, "dovoli"))).status, 202);
+      // telefon »Dovoljeno« pokaze sele iz tega branja (VprasanjaLine.potrdiDovoljenje): zaprto vprasanje mora ostati v stanju
+      const po = JSON.parse((await z("GET", q(ANA, podpisi(ANA, (c, n) => nizStanjaVprasanj(ANA.id, c, n))))).telo) as typeof st;
+      assert.equal(po.vprasanja.find((x) => x.id === v.id)?.stanje, "dovoljeno");
       // drugi odgovor (nov podpis) na zaprto vprasanje: 409
       const r2 = await z("POST", `${POT}/agent-vprasanje/odgovor`, telo(ANA, "zavrni"));
       assert.equal(r2.status, 409);

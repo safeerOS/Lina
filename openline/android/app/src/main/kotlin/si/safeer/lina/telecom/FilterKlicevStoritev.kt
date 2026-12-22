@@ -10,8 +10,7 @@ import android.telecom.CallScreeningService
 class FilterKlicevStoritev : CallScreeningService() {
     override fun onScreenCall(d: Call.Details) {
         val stevilka = d.handle?.schemeSpecificPart.orEmpty()
-        val razlog = if (d.callDirection != Call.Details.DIRECTION_INCOMING) null
-        else NezeleniTelefon.odlocitev(this, stevilka, NezeleniTelefon.povratniVSili(d))
+        val razlog = if (d.callDirection != Call.Details.DIRECTION_INCOMING) null else NezeleniTelefon.odlocitev(this, stevilka, d)
         if (razlog == null) {
             respondToCall(d, CallResponse.Builder().build())
             return

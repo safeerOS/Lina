@@ -9,16 +9,17 @@ import android.os.Looper
 import android.os.SystemClock
 import android.telecom.Call
 import android.telecom.CallAudioState
+import android.telecom.DisconnectCause
 import android.telecom.InCallService
-import android.telephony.TelephonyManager
 import android.util.Log
 import si.safeer.lina.InCallActivity
 import si.safeer.lina.audio.CallAudioBridge
 import si.safeer.lina.config.LinaSettingsStore
+import si.safeer.lina.protocol.FilterKlicev
+import si.safeer.lina.protocol.RazlogZavrnitve
 import si.safeer.lina.protocol.ScamBurstPolicy
 import si.safeer.lina.transport.GatewayRuntime
 import si.safeer.lina.shell.ShellClient
-import si.safeer.lina.protocol.EmergencyLock
 import si.safeer.lina.protocol.IncomingCallAlert
 import si.safeer.lina.protocol.EmergencyNote
 import si.safeer.lina.protocol.LineCall
@@ -52,9 +53,14 @@ class GatewayInCallService : InCallService() {
     private val callbacks = mutableMapOf<Call, Call.Callback>()
     private var zadnjaPot = -1
     @Volatile private var linaPrevzelaOb = 0L
+    /** Od kdaj klic zvoni in ga Lina sme prevzeti: med drugim klicem ali s slusalkami cas zvonjenja se ne tece. */
     private val ringStartedAt = mutableMapOf<String, Long>()
+    /** Prvo zvonjenje klica, ne glede na to, ali ga Lina sme prevzeti (learnWangiri). */
+    private val zazvonilOb = mutableMapOf<String, Long>()
     private val handler = Handler(Looper.getMainLooper())
     private val timers = mutableMapOf<String, Runnable>()
+    /** Prevzem ze tece (preverba pomocnika v svoji niti): nov dogodek klica ga ne sme zaceti drugic. Samo glavna nit. */
+    private val vPrevzemu = mutableSetOf<String>()
     /** Lastnik 13. 12. 2026: seja z modelom se odpre 1 s PRED prevzemom (predgretje); klici s predgreto sejo. */
     private val predgretja = mutableMapOf<String, Runnable>()
     private val predgreti = mutableSetOf<String>()
@@ -67,28 +73,24 @@ class GatewayInCallService : InCallService() {
     private val lokalniKlici = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     /**
-     * Lastnik 18. 11. 2026: val prevar (3 razlicne neznane stevilke v 15 s) se tiho zavrne in zapomni; stevilke
-     * ostanejo samo na telefonu (SharedPreferences), nikoli v dnevniku ali repozitoriju.
+     * Lastnik 18. 11. 2026: val prevar (3 razlicne neznane stevilke v 15 s) se zavrne in zapomni. Stevilke gredo v skupni seznam blokiranih
+     * (NezeleniTelefon), kjer jih uporabnik vidi in odblokira; ostanejo na telefonu, nikoli v dnevniku ali repozitoriju.
      */
     private val scamChecked = mutableSetOf<String>()
     private val nezeleniPreverjeni = mutableSetOf<String>()
-    private val scamPolicy by lazy {
-        val prefs = getSharedPreferences("lina_scam", MODE_PRIVATE)
-        ScamBurstPolicy(initialBlocked = prefs.getString("blocked", "").orEmpty().split('\n').filter { it.isNotBlank() })
-    }
-    private val contactLookup by lazy { si.safeer.lina.ContactSearch(this) }
+    private val scamPolicy = ScamBurstPolicy()
 
-    /** Wangiri: neodgovorjen klic iz tuje neznane stevilke, ki je zvonil < 5 s, se zapomni (naslednjic tiho zavrnjen). */
+    /** Wangiri: neodgovorjen klic iz tuje neznane stevilke, ki je zvonil < 5 s, se zapomni (naslednjic zavrnjen). */
     private fun learnWangiri(callId: String, call: Call) {
-        val started = ringStartedAt[callId] ?: return
+        val started = zazvonilOb.remove(callId) ?: return
         if (callId in busyRejected || directionOf(call) != TakeoverDirection.INCOMING) return
         if (call.details.connectTimeMillis != 0L) return
         val number = numberOf(call)
-        val settings = LinaSettingsStore(this).load()
-        val exempt = TakeoverPolicy.onAllowlist(number, settings.allowlist) || contactLookup.isKnown(number)
-        if (scamPolicy.onUnansweredShortRing(number, SystemClock.elapsedRealtime() - started, exempt)) {
-            getSharedPreferences("lina_scam", MODE_PRIVATE).edit().putString("blocked", scamPolicy.blockedNumbers().joinToString("\n")).apply()
-        }
+        // gumb v Lini ali zavrnitev s slusalk, ure ali avta
+        val declined = LinaCallGate.isManual(callId) || call.details.disconnectCause?.code == DisconnectCause.REJECTED
+        // brez dovoljenja za imenik ne vemo, ali klice stik: tuja stevilka se takrat ne zapomni
+        val exempt = KlicVSili.morda(this, number, call.details) || NezeleniTelefon.izvzeta(this, number) || si.safeer.lina.ContactSearch(this).jeStik(number) == null
+        if (ScamBurstPolicy.isWangiri(number, SystemClock.elapsedRealtime() - started, exempt, declined)) NezeleniTelefon.zapomni(this, listOf(number))
     }
 
     /** Druga plast za FilterKlicevStoritev: blokirana ali tuja stevilka, ki je vseeno zazvonila, se zavrne (nikoli dvigne). Preverjeno enkrat na klic. */
@@ -98,7 +100,11 @@ class GatewayInCallService : InCallService() {
         val number = numberOf(call)
         // brez stevilke klic se ni preverjen; ponovi se ob onDetailsChanged
         if (number.isBlank() || !nezeleniPreverjeni.add(callId)) return false
-        val razlog = NezeleniTelefon.odlocitev(this, number, emergencyCallback(call) || carrierEmergency(number)) ?: return false
+        return zavrniNezelen(callId, call, NezeleniTelefon.odlocitev(this, number, call.details) ?: return false)
+    }
+
+    /** Zavrnitev z zapisom v seznam klicev: uporabnik vidi vsak klic, ki ga je Lina zavrnila, in razlog. */
+    private fun zavrniNezelen(callId: String, call: Call, razlog: RazlogZavrnitve): Boolean {
         LinaCallGate.markManual(callId)
         if (runCatching { call.reject(false, null) }.isFailure) {
             Log.w(TAG, "zavrnitev nezelenega klica $callId ni uspela; klic zvoni kot obicajno")
@@ -107,7 +113,7 @@ class GatewayInCallService : InCallService() {
         busyRejected += callId
         CallRegistry.markBusyRejected(callId)
         cancelTimer(callId)
-        NezeleniTelefon.zapisi(this, number, razlog)
+        NezeleniTelefon.zapisi(this, numberOf(call), razlog)
         return true
     }
 
@@ -117,34 +123,18 @@ class GatewayInCallService : InCallService() {
         if (directionOf(call) != TakeoverDirection.INCOMING || phaseOf(call) != TakeoverPhase.RINGING) return false
         scamChecked += callId
         val number = numberOf(call)
-        val settings = LinaSettingsStore(this).load()
-        val emergency = emergencyCallback(call) || carrierEmergency(number) || TakeoverPolicy.isEmergency(number) ||
-            TakeoverPolicy.inEmergencyCooldown(emergencyAt(), System.currentTimeMillis())
-        val exempt = emergency || TakeoverPolicy.onAllowlist(number, settings.allowlist) || contactLookup.isKnown(number)
-        val malformed = scamPolicy.onMalformed(number, exempt) == ScamBurstPolicy.Verdict.BLOCK
-        if (!malformed && scamPolicy.onIncoming(number, System.currentTimeMillis(), exempt) != ScamBurstPolicy.Verdict.BLOCK) return false
-        run {
-            getSharedPreferences("lina_scam", MODE_PRIVATE).edit().putString("blocked", scamPolicy.blockedNumbers().joinToString("\n")).apply()
-        }
-        LinaCallGate.markManual(callId)
-        if (runCatching { call.reject(false, null) }.isFailure) {
-            Log.w(TAG, "zavrnitev prevare za $callId ni uspela")
-            return false
-        }
-        busyRejected += callId
-        CallRegistry.markBusyRejected(callId)
-        // Prejsnji klici istega vala, ki se zvonijo, gredo za njim (stevilke so ze zapomnjene).
+        val exempt = KlicVSili.morda(this, number, call.details) || NezeleniTelefon.izvzeta(this, number)
+        val prevare = scamPolicy.onIncoming(number, System.currentTimeMillis(), exempt)
+        if (prevare.isEmpty()) return false
+        NezeleniTelefon.zapomni(this, prevare)
+        if (!zavrniNezelen(callId, call, RazlogZavrnitve.BLOKIRANA)) return false
+        // Prejsnji klici istega vala, ki se zvonijo, gredo za njim.
+        val kljuci = prevare.mapNotNull(FilterKlicev::kljuc)
         for (entry in CallRegistry.snapshot()) {
-            if (entry.callId == callId || entry.callId in busyRejected) continue
+            if (entry.callId in busyRejected) continue
             if (phaseOf(entry.call) == TakeoverPhase.RINGING && directionOf(entry.call) == TakeoverDirection.INCOMING &&
-                scamPolicy.isBlocked(numberOf(entry.call)) && !TakeoverPolicy.isEmergency(numberOf(entry.call))
-            ) {
-                LinaCallGate.markManual(entry.callId)
-                if (runCatching { entry.call.reject(false, null) }.isSuccess) {
-                    busyRejected += entry.callId
-                    CallRegistry.markBusyRejected(entry.callId)
-                }
-            }
+                FilterKlicev.kljuc(numberOf(entry.call)) in kljuci && !KlicVSili.morda(this, numberOf(entry.call), entry.call.details)
+            ) zavrniNezelen(entry.callId, entry.call, RazlogZavrnitve.BLOKIRANA)
         }
         return true
     }
@@ -177,8 +167,7 @@ class GatewayInCallService : InCallService() {
 
     override fun onCreate() {
         super.onCreate()
-        UtisanMikrofon.sluzba = this
-        UtisanMikrofon.sistemskoUtisan = null
+        UtisanMikrofon.novaStoritev(this)
     }
 
     override fun onDestroy() {
@@ -186,6 +175,9 @@ class GatewayInCallService : InCallService() {
         UtisanMikrofon.sistemskoUtisan = null
         CallAudioBridge.clearLineRecheck(lineRecheck)
         LinaCallGate.setOwnedListener(null)
+        // sistem je storitev odklopil (klic v sili): onCallRemoved ne pride. Klic, ki se traja, pride ob ponovni vezavi kot nov Call, stari vnos pa
+        // bi Lini do konca procesa zasedal linijo, zadrzan pogovor in klic na racunalniku bi ostala odprta.
+        for (call in callbacks.keys) CallRegistry.callIdFor(call)?.let { pozabi(it, call) }
         super.onDestroy()
     }
 
@@ -200,6 +192,7 @@ class GatewayInCallService : InCallService() {
             override fun onDetailsChanged(call: Call, details: Call.Details) {
                 // stevilka lahko pride sele zdaj
                 if (entry.callId !in busyRejected && rejectIfNezelen(entry.callId, call)) refreshIncomingNotice(entry.callId, call)
+                presodiZvonece()
                 if (CallLifecycle.publishWhileAnnounced(LinaCallGate.isAnnounced(entry.callId))) {
                     GatewayRuntime.emitCallState(entry.callId, call)
                 }
@@ -223,37 +216,48 @@ class GatewayInCallService : InCallService() {
             nezeleniPreverjeni.remove(callId)
             neprevzetiZapisani.remove(callId)
             pozdravPripravljen.remove(callId)
-            IncomingCallNotice.cancel(this, callId)
-            cancelTimer(callId)
             ringStartedAt.remove(callId)
-            // Vedno, tudi ce je markManual owned ze pobrisal.
-            if (CallLifecycle.stopCaptureOnRemoved(LinaCallGate.isOwned(callId), LinaCallGate.isManual(callId))) {
-                CallAudioBridge.onCallEnded(callId)
-            }
-            val linaOwned = LinaCallGate.isOwned(callId)
-            val linaAnnounced = LinaCallGate.isAnnounced(callId)
-            if (CallLifecycle.emitRemoval(linaOwned, linaAnnounced)) {
-                GatewayRuntime.emitCallRemoved(callId, call)
-            }
-            // samostojni klic: pocisti prehod in zapisi zapis klica
-            GatewayRuntime.potKlica.pozabi(callId)
-            if (lokalniKlici.remove(callId)) LokalniKrmilnik(this).emitCallRemoved(callId, call)
-            LinaCallGate.clear(callId)
-            UtisanMikrofon.uskladiPoOdstranitvi(this, bilaLina = linaOwned || linaAnnounced)
+            UtisanMikrofon.uskladi(this, bilaLina = pozabi(callId, call))
+            presodiZvonece()
         }
-        CallRegistry.remove(call)
         super.onCallRemoved(call)
+    }
+
+    /** Klica ni vec ali ga storitev ne vodi vec: zapre vse, kar je zanj odprtega na telefonu in racunalniku. Vrne, ali je bil Linin. */
+    private fun pozabi(callId: String, call: Call): Boolean {
+        IncomingCallNotice.cancel(this, callId)
+        cancelTimer(callId)
+        // Vedno, tudi ce je markManual owned ze pobrisal.
+        if (CallLifecycle.stopCaptureOnRemoved(LinaCallGate.isOwned(callId), LinaCallGate.isManual(callId))) {
+            CallAudioBridge.onCallEnded(callId)
+        }
+        val bilaLina = CallLifecycle.emitRemoval(LinaCallGate.isOwned(callId), LinaCallGate.isAnnounced(callId))
+        if (bilaLina) GatewayRuntime.emitCallRemoved(callId, call)
+        // samostojni klic: pocisti prehod in zapisi zapis klica
+        GatewayRuntime.potKlica.pozabi(callId)
+        if (lokalniKlici.remove(callId)) LokalniKrmilnik(this).emitCallRemoved(callId, call)
+        LinaCallGate.clear(callId)
+        CallRegistry.remove(call)
+        return bilaLina
+    }
+
+    /**
+     * Klic, ki ga Lina ob zvonjenju ni smela prevzeti (drug klic na liniji, stevilke se ni bilo, slusalke), presodi znova, ko se to spremeni:
+     * sicer bi zvonil v prazno. armRingTimer izpusti klice, ki casovnik ze imajo, in tiste, ki so Linini ali uporabnikovi.
+     */
+    private fun presodiZvonece() {
+        for (entry in CallRegistry.snapshot()) if (phaseOf(entry.call) == TakeoverPhase.RINGING) armRingTimer(entry.callId, entry.call)
     }
 
     /**
      * Odlocitev lastnika (10. 11. 2026): telefon zmore en klic naenkrat. Dokler Lina govori, drug dohodni
-     * klic dobi zaseden znak in ne zvoni. Uporabnik ga vidi v obvestilu kot zgresen klic.
+     * klic dobi zaseden znak in ne zvoni. Uporabnik ga vidi v obvestilu kot zgresen klic. Klic, ki je morda v sili, in 24 ur po klicu v sili
+     * vsak klic, ki ga ni blokiral uporabnik, zvoni njemu; Lina ga ne dvigne (CallLine.hasOtherLiveCall).
      */
     private fun rejectIfLinaBusy(callId: String, call: Call): Boolean {
         if (callId in busyRejected) return true
         val number = numberOf(call)
-        val emergency = emergencyCallback(call) || carrierEmergency(number) || TakeoverPolicy.isEmergency(number) ||
-            TakeoverPolicy.inEmergencyCooldown(emergencyAt(), System.currentTimeMillis())
+        val emergency = KlicVSili.morda(this, number, call.details)
         val candidate = LineCall(callId, LinaCallGate.isOwned(callId), CallRegistry.androidState(call))
         val incoming = directionOf(call) == TakeoverDirection.INCOMING
         if (!SecondCallPolicy.rejectAsBusy(candidate, incoming, emergency, CallLine.snapshot())) return false
@@ -310,15 +314,16 @@ class GatewayInCallService : InCallService() {
             return
         }
         val phase = phaseOf(call)
+        if (phase == TakeoverPhase.RINGING) zazvonilOb.putIfAbsent(callId, SystemClock.elapsedRealtime())
         // N13-2: Linin klic je aktiven, drugi klici pa ze zvonijo: oceni jih (ob napaki ostanejo na liniji).
         if (LinaCallGate.isOwned(callId) && phase == TakeoverPhase.ACTIVE) rejectRingingOthers(callId)
         if (EmergencyNote.record(
                 outgoing = directionOf(call) == TakeoverDirection.OUTGOING,
                 listedEmergency = TakeoverPolicy.isEmergency(numberOf(call)),
-                carrierEmergency = carrierEmergency(numberOf(call)),
-            )
+                carrierEmergency = KlicVSili.jeOperaterjeva(this, numberOf(call)) == true,
+            ) || KlicVSili.jeOznacen(call.details) // oznacen klic v obe smeri pove, da je bil klic v sili, tudi ce ga je vodila tovarniska aplikacija
         ) {
-            noteEmergency(System.currentTimeMillis())
+            KlicVSili.zapisi(this)
         }
         if (phase == TakeoverPhase.ACTIVE && !LinaCallGate.isOwned(callId)) {
             if (!LinaCallGate.confirmOwnedOnActive(callId)) {
@@ -328,6 +333,8 @@ class GatewayInCallService : InCallService() {
                             CallAudioBridge.onCallEnded(callId)
                             GatewayRuntime.notifyCallEnded(callId)
                         }
+                        // klic, ki ga je Lina ze najavila (mikrofon utisan), je uporabnik dvignil na slusalkah ali uri
+                        UtisanMikrofon.uskladi(this)
                     }
                 }
             }
@@ -340,9 +347,7 @@ class GatewayInCallService : InCallService() {
         if (CallLifecycle.publishWhileAnnounced(LinaCallGate.isAnnounced(callId))) {
             GatewayRuntime.emitCallState(callId, call)
         }
-        if (phase == TakeoverPhase.ACTIVE) {
-            UtisanMikrofon.uskladi(this)
-        }
+        UtisanMikrofon.uskladi(this)
         syncCallAudio(callId, call)
         // N13-2: tuj klic, ki zvoni in ni zavrnjen, zasede linijo Lininemu klicu (politika ga zanj ne vidi).
         if (phase == TakeoverPhase.RINGING && !LinaCallGate.isOwned(callId)) resyncOwnedCalls()
@@ -366,6 +371,7 @@ class GatewayInCallService : InCallService() {
                 val pot = SamostojnaPripravljenost.potPrevzema(racunalnik, samostojnaPripravljena, potLive, glas, sprejema)
 
                 handler.post {
+                    vPrevzemu.remove(callId)
                     val still = CallRegistry.get(callId) ?: return@post
                     val zdaj = evaluate(callId, still)
                     if (!RingTimeoutGate.admit(verdict, fresh, pot, zdaj)) {
@@ -397,9 +403,14 @@ class GatewayInCallService : InCallService() {
                         GatewayRuntime.emitCallAdded(callId, still)
                     }
                 }
-            }.start()
+            }.also { vPrevzemu += callId }.start()
             TakeoverVerdict.WAIT -> armRingTimer(callId, call, reschedule = true)
-            TakeoverVerdict.REFUSE -> Unit
+            // ustavil jo je samo pogovor v drugi aplikaciji ali nedaven klic v sili: uporabnik naj v seznamu klicev vidi, zakaj Lina ni dvignila
+            TakeoverVerdict.REFUSE -> if (evaluate(callId, call, drugaAplikacija = false) == TakeoverVerdict.TAKE) {
+                zapisiNeprevzet(callId, call, getString(si.safeer.lina.R.string.call_not_taken_other_app))
+            } else if (evaluate(callId, call, drugaAplikacija = false, poKlicuVSili = false) == TakeoverVerdict.TAKE) {
+                zapisiNeprevzet(callId, call, getString(si.safeer.lina.R.string.call_not_taken_emergency))
+            }
         }
     }
 
@@ -423,9 +434,10 @@ class GatewayInCallService : InCallService() {
     }
 
     private fun armRingTimer(callId: String, call: Call, reschedule: Boolean = false) {
-        if (LinaCallGate.isAnnounced(callId) || LinaCallGate.isOwned(callId) || LinaCallGate.isManual(callId)) return
+        if (LinaCallGate.isAnnounced(callId) || LinaCallGate.isOwned(callId) || LinaCallGate.isManual(callId) || callId in vPrevzemu) return
         if (!reschedule && timers.containsKey(callId)) return
-        if (evaluate(callId, call) == TakeoverVerdict.REFUSE) return
+        // pogovor v drugi aplikaciji ali prvih 5 minut po klicu v sili se lahko konca pred iztekom: odloca sele presoja ob izteku, ki zapise tudi razlog
+        if (evaluate(callId, call, drugaAplikacija = false, poKlicuVSili = false) == TakeoverVerdict.REFUSE) return
         ringStartedAt.putIfAbsent(callId, SystemClock.elapsedRealtime())
         val elapsed = SystemClock.elapsedRealtime() - (ringStartedAt[callId] ?: SystemClock.elapsedRealtime())
         val timeoutMs = LinaSettingsStore(this).load().casZvonjenjaMs(minutaDneva())
@@ -477,7 +489,10 @@ class GatewayInCallService : InCallService() {
 
     private fun minutaDneva(): Int = java.time.LocalTime.now().let { it.hour * 60 + it.minute }
 
-    private fun evaluate(callId: String, call: Call): TakeoverVerdict {
+    /** [poKlicuVSili] = false: presoja, kot da klica v sili ni bilo (samo za razlog neprevzema). */
+    private fun evaluate(
+        callId: String, call: Call, drugaAplikacija: Boolean = CallLine.klicDrugeAplikacije(this), poKlicuVSili: Boolean = true,
+    ): TakeoverVerdict {
         // Opozorilo ob prvem zagonu (24. 11. 2026): nova namestitev brez »Razumem« klica ne prevzame (zvoni kot obicajno);
         // ze namescena Lina sprejema kot prej, dokler ga ne potrdi (OpozoriloLine.smeSprejematiKlice).
         if (!si.safeer.lina.config.OpozoriloShramba(this).smeSprejematiKlice()) return TakeoverVerdict.REFUSE
@@ -495,10 +510,12 @@ class GatewayInCallService : InCallService() {
                 number = number,
                 allowlist = settings.allowlist,
                 allowlistEnabled = settings.allowlistEnabled,
-                carrierEmergency = carrierEmergency(number),
-                userCallActive = CallLine.userHasOtherLiveCall(callId),
-                emergencyCallback = emergencyCallback(call),
-                emergencyCooldown = TakeoverPolicy.inEmergencyCooldown(emergencyAt(), System.currentTimeMillis()),
+                carrierEmergency = KlicVSili.jeOperaterjeva(this, number) == true,
+                userCallActive = CallLine.hasOtherLiveCall(callId) || drugaAplikacija,
+                emergencyCallback = poKlicuVSili && KlicVSili.jeOznacen(call.details),
+                emergencyCooldown = poKlicuVSili && TakeoverPolicy.inEmergencyCooldown(KlicVSili.zadnji(this), System.currentTimeMillis()) {
+                    TakeoverPolicy.onAllowlist(number, settings.allowlist) || si.safeer.lina.ContactSearch(this).isKnown(number)
+                },
                 externalPickup = RouteGuard.externalPickup,
                 lineAllowed = LinaLine.allowed(this, call),
                 sprejemKlicev = settings.sprejemKlicev,
@@ -570,19 +587,6 @@ class GatewayInCallService : InCallService() {
         Call::class.java.getMethod("enterBackgroundAudioProcessing").invoke(call)
     }
 
-    private fun noteEmergency(nowEpochMs: Long) {
-        getSharedPreferences(EmergencyLock.PREFS, MODE_PRIVATE)
-            .edit()
-            .putLong(EmergencyLock.KEY_EPOCH_MS, nowEpochMs)
-            .apply()
-    }
-
-    /** Preberi shranjeno epohu. Polje storitve se ob ponovnem zagonu izgubi. */
-    private fun emergencyAt(): Long? =
-        EmergencyLock.read(
-            getSharedPreferences(EmergencyLock.PREFS, MODE_PRIVATE).getLong(EmergencyLock.KEY_EPOCH_MS, 0L),
-        )
-
     private fun cancelTimer(callId: String, predgretjeTudi: Boolean = true) {
         timers.remove(callId)?.let(handler::removeCallbacks)
         if (predgretjeTudi) preklicPredgretja(callId)
@@ -603,6 +607,7 @@ class GatewayInCallService : InCallService() {
         val wiredOrBt = (mask and (CallAudioState.ROUTE_BLUETOOTH or CallAudioState.ROUTE_WIRED_HEADSET)) != 0
         val car = (resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_CAR
         RouteGuard.externalPickup = wiredOrBt || car
+        if (!RouteGuard.externalPickup) presodiZvonece() // slusalke odklopljene med zvonjenjem
         // Lastnik 22. 11. 2026: prevzem prek slušalk. Če uporabnik med Linino tajnico preklopi zvok na slušalke ali Bluetooth,
         // je to prevzem klica (Lina utihne, mikrofon se vklopi). Prvi dogodek in dogodki prvih 3 s po prevzemu klica Line se ne štejejo.
         val pot = audioState.route
@@ -625,20 +630,12 @@ class GatewayInCallService : InCallService() {
 
     private fun numberOf(call: Call): String = call.details.handle?.schemeSpecificPart.orEmpty()
 
-    private fun emergencyCallback(call: Call): Boolean = NezeleniTelefon.povratniVSili(call.details)
-
     private fun phaseOf(call: Call): TakeoverPhase = TelecomPhase.phase(CallRegistry.androidState(call))
 
     private fun directionOf(call: Call): TakeoverDirection = when (call.details.callDirection) {
         Call.Details.DIRECTION_INCOMING -> TakeoverDirection.INCOMING
         Call.Details.DIRECTION_OUTGOING -> TakeoverDirection.OUTGOING
         else -> TakeoverDirection.UNKNOWN
-    }
-
-    private fun carrierEmergency(number: String): Boolean {
-        if (number.isBlank()) return false
-        val telephony = getSystemService(TelephonyManager::class.java) ?: return false
-        return runCatching { telephony.isEmergencyNumber(number) }.getOrDefault(false)
     }
 }
 
@@ -649,10 +646,33 @@ object UtisanMikrofon {
     @Volatile var sluzba: InCallService? = null
     @Volatile var utisano = false
     @Volatile var sistemskoUtisan: Boolean? = null
+    /** Kdaj je uporabnik poklical stevilko v sili (elapsedRealtime); nova storitev pomeni, da je klica konec. */
+    @Volatile private var vSiliOb: Long? = null
+    /** Preklicanega klica in samo odprtega sistemskega klicalnika Lina ne vidi, storitev pa ostane ista: po tem casu velja, da klica ni. */
+    private const val V_SILI_NAJVEC_MS = 10 * 60_000L
 
-    fun dovoljiUtisanje(context: Context): Boolean =
-        context.applicationContext.getSharedPreferences("lina_zvok", Context.MODE_PRIVATE)
-            .getBoolean("utisaj_mikrofon", true)
+    fun novaStoritev(nova: InCallService) {
+        sluzba = nova
+        sistemskoUtisan = null
+        vSiliOb = null
+    }
+
+    /**
+     * Pred oddajo klica v sili: klic prevzame tovarniska aplikacija, Linina storitev je odvezana in mikrofona ne more vec vklopiti, zato mora
+     * biti zadnje stanje, ki ga Telecom dobi od Line, vklopljen mikrofon.
+     */
+    fun klicVSili() {
+        vSiliOb = SystemClock.elapsedRealtime()
+        odutisaj(sila = true)
+        Handler(Looper.getMainLooper()).postDelayed({ sluzba?.let { uskladi(it) } }, V_SILI_NAJVEC_MS) // Linin klic, ki se takrat se tece
+    }
+
+    /** Prvo pravilo: dokler klic v sili tece ali bi lahko tekel, se mikrofon ne utisa. */
+    fun dovoljiUtisanje(context: Context): Boolean {
+        val poklical = vSiliOb
+        if ((poklical != null && SystemClock.elapsedRealtime() - poklical < V_SILI_NAJVEC_MS) || KlicVSili.tece(context)) return false
+        return context.applicationContext.getSharedPreferences("lina_zvok", Context.MODE_PRIVATE).getBoolean("utisaj_mikrofon", true)
+    }
 
     fun posnetekKlicev(): List<MicMutePolicy.CallState> =
         CallRegistry.snapshot().map { entry ->
@@ -663,6 +683,7 @@ object UtisanMikrofon {
                 answeringByLina = LinaCallGate.isAnswering(entry.callId),
                 manual = LinaCallGate.isManual(entry.callId),
                 phase = TelecomPhase.phase(CallRegistry.androidState(entry.call)),
+                held = CallRegistry.androidState(entry.call) == Call.STATE_HOLDING,
             )
         }
 
@@ -682,9 +703,14 @@ object UtisanMikrofon {
         }
     }
 
-    fun uskladi(context: Context) {
-        if (MicMutePolicy.shouldMute(posnetekKlicev(), dovoljiUtisanje(context))) {
+    /** Po vsaki spremembi klicev; [bilaLina]: odstranjen je bil Linin klic, mikrofon se vklopi tudi brez zastavice. */
+    fun uskladi(context: Context, bilaLina: Boolean = false) {
+        val klici = posnetekKlicev()
+        if (MicMutePolicy.shouldMute(klici, dovoljiUtisanje(context))) {
             if (sistemskoUtisan != true || !utisano) utisaj(context)
+        } else {
+            // med uporabnikovim pogovorom samo, kar je utisala Lina: njegovega lastnega utisanja ne odklopi
+            odutisaj(sila = bilaLina && !MicMutePolicy.userTalks(klici))
         }
     }
 
@@ -692,12 +718,6 @@ object UtisanMikrofon {
         val dovolji = context?.let(::dovoljiUtisanje) ?: true
         if (MicMutePolicy.shouldUnmuteOnManualControl(posnetekKlicev(), callId, dovolji)) {
             odutisaj(sila = true)
-        }
-    }
-
-    fun uskladiPoOdstranitvi(context: Context, bilaLina: Boolean) {
-        if (!MicMutePolicy.shouldMute(posnetekKlicev(), dovoljiUtisanje(context))) {
-            odutisaj(sila = bilaLina)
         }
     }
 

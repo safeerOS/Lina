@@ -10,9 +10,9 @@ import { preberi as preberiImenik } from "./imenik.server.ts";
 import { obvestilaBeri } from "./obvestila.server.ts";
 import { telefonFiltrira, uskladiCaseNezelenih } from "./nezeleni-cas.server.ts";
 import { enakaStevilka, vE164 } from "./plast.ts";
-import { loadPravila, normalizePravila, vVrstiPravil } from "./pravila.server.ts";
+import { loadPravila, normalizePravila, surovaPravila, vVrstiPravil } from "./pravila.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
-import type { CallSession, Pravila } from "./types.ts";
+import type { CallSession } from "./types.ts";
 
 const DATOTEKA = "zavrnjeni-klici.json";
 export const NAJVEC_ZAVRNJENIH = 200;
@@ -74,7 +74,7 @@ export async function blokirajStevilko(stevilka: unknown, blokiraj: unknown, tok
   if (typeof stevilka !== "string" || jeKlicVSili(stevilka)) return { ok: false, sporocilo: t("blokadaVSili") };
   if (!cela || !jeBlokirljiva(stevilka) || typeof blokiraj !== "boolean") return { ok: false, sporocilo: t("blokadaNiStevilke") };
   return vVrstiPravil(root, async () => {
-    const surova = await readJsonFile<Partial<Pravila>>(root, "pravila.json");
+    const surova = await surovaPravila(root);
     // brez datoteke zapisemo cela pravila: sama »blokirane« bi veljala za staro namestitev (obvestilo o urniku)
     const prej = surova ?? normalizePravila(null);
     const brez = ocistiBlokirane(prej.blokirane).filter((b) => !enakaStevilka(b, cela));

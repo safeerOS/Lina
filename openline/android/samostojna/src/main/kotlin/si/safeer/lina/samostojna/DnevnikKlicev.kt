@@ -302,6 +302,8 @@ interface Shramba {
     /** null = shrambe (se) ni; izjema = branje je spodletelo (ni prazen dnevnik, pisanje se blokira). */
     fun preberi(): String?
     fun shrani(vsebina: String)
+    /** Bralec prebrane vsebine ne razume: shramba, ki zna, jo pred naslednjim [shrani] ohrani v kopiji. */
+    fun odlozi() {}
 }
 
 // Pomnilniska implementacija vmesnika Shramba za hitre in izolirane preizkuse.

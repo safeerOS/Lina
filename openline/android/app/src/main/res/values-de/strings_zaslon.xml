@@ -39,6 +39,7 @@
     <string name="zas_done">Erledigt, weiter</string>
     <string name="zas_continue">Weitermachen</string>
     <string name="zas_answered">Diese Antwort wurde nicht angenommen: Die Frage wurde bereits beantwortet, hat sich geändert oder ist nicht mehr offen. Wartet sie noch, öffnen Sie sie erneut.</string>
+    <string name="zas_question_closed">Die Frage ist geschlossen: Sie wurde anderswo beantwortet oder wartet nicht mehr.</string>
     <string name="zas_picture">Bild des Fensters, das an das Modell geht, wenn Sie zustimmen</string>
     <string name="zas_picture_loading">Bild des Fensters wird geladen…</string>
     <string name="zas_picture_progress">Bild des Fensters wird geladen: %1$d %%. Erlauben können Sie es, sobald es vollständig übertragen ist.</string>

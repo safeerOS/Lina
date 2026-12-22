@@ -25,6 +25,7 @@ class GatewayApplication : Application() {
         Thread({ runCatching { si.safeer.lina.samostojna.izbrisiStarePosnetkeZvoka(files) } }, "lina-pocisti-zvok").start()
         // prva priprava kljuca v Keystore je lahko pocasna: ne na glavni niti
         Thread({ si.safeer.lina.asistent.ZasebniZapisi.zakleniStare(this) }, "lina-kljuc-zapisov").start()
+        Thread({ runCatching { si.safeer.lina.telecom.NezeleniTelefon.prenesiStare(this) } }, "lina-stari-seznam").start()
         LinaCallGate.setManualListener { GatewayRuntime.forgetCall(it) }
         // Najprej GatewayRuntime (zazene LokalniPrehod na stalnih vratih te seje), nato CallAudioBridge (lupina vidi localPort).
         GatewayRuntime.initialize(this)

@@ -179,6 +179,8 @@
     <string name="telecom_permission_denied">Il telefono ha bloccato l’operazione.</string>
     <string name="call_phone_permission_missing">Consenti a Lina di effettuare telefonate.</string>
     <string name="call_not_taken_model_unavailable">Lina non ha risposto alla chiamata: il modello vocale al momento non è raggiungibile, le chiamate squillano sul tuo telefono.</string>
+    <string name="call_not_taken_other_app">Lina non ha risposto alla chiamata: era in corso una conversazione in un’altra app, quindi la chiamata ha squillato sul tuo telefono.</string>
+    <string name="call_not_taken_emergency">Lina non ha risposto alla chiamata: nelle 24 ore dopo una chiamata di emergenza non risponde ai numeri sconosciuti e nei primi 5 minuti a nessuno.</string>
     <string name="call_controlled_locally">Questa chiamata è sul ricevitore.</string>
     <string name="call_not_found">Quella chiamata non esiste più.</string>
     <string name="call_not_taken_over">Lina non ha questa chiamata.</string>
@@ -351,6 +353,7 @@
     <string name="local_task_prevec">Il computer ha rifiutato l\'attività per troppe richieste in poco tempo. Riprova tra qualche minuto.</string>
     <string name="local_task_zasedeno">Non ho consegnato l\'attività perché sul computer ne è già in corso un\'altra. Attendi che finisca.</string>
     <string name="local_task_napaka">Non ho potuto consegnare l\'attività a causa di un errore (testo dell\'attività, firma del telefono o risposta del computer). Riprova; dettagli nella scheda Computer.</string>
+    <string name="local_task_predolga">Non ho consegnato l\'attività: il testo ha %1$s caratteri di troppo (il computer ne accetta 4000 e una parte serve agli allegati). Accorcialo o salvalo come file TXT e allegalo.</string>
     <string name="local_task_neznan">Non so se il computer ha ricevuto l\'attività: la richiesta è partita, ma non è arrivata risposta. Controlla la scheda Computer prima di inviarla di nuovo.</string>
     <string name="local_task_datoteka_ni">Non ho potuto trasferire il file sul computer, quindi non ho consegnato l\'attività. Il file è ancora allegato; riprova. Uno ZIP può avere al massimo 50 MB.</string>
     <string name="local_task_preverjam">Verifico se il computer accetta l\'attività …</string>
@@ -556,6 +559,7 @@
     <string name="chat_attach_too_big">Il file %1$s è troppo grande (massimo 15 MB, ZIP fino a 50 MB, tutti i file insieme fino a 50 MB).</string>
     <string name="chat_attach_zip_mix">Uno ZIP va al computer da solo o insieme a file PDF, TXT e MD. Rimuovi gli altri allegati.</string>
     <string name="chat_attach_read_fail">Impossibile leggere il file %1$s.</string>
+    <string name="chat_attach_not_text">Il file %1$s non è un testo leggibile (codifica sconosciuta). Salvalo come UTF-8 e allegalo di nuovo.</string>
     <string name="chat_attach_remove">Rimuovi allegato %1$s</string>
     <string name="chat_photo">Scatta foto</string>
     <string name="chat_photo_no_app">Nessuna app fotocamera trovata.</string>
@@ -1049,8 +1053,8 @@
     <string name="set_night_to">Alle %1$s</string>
     <string name="unwanted_title">Chiamate indesiderate</string>
     <string name="unwanted_foreign">Rifiuta le chiamate dall\'estero</string>
-    <string name="unwanted_foreign_note">Disattivato per impostazione predefinita. Il telefono rifiuta la chiamata prima che squilli. I tuoi contatti, i numeri importanti e i Paesi che consenti possono ancora chiamarti. I numeri nascosti e le chiamate di emergenza non vengono mai rifiutati.</string>
-    <string name="unwanted_contacts">Consenti l\'accesso ai contatti. Senza, le chiamate dall\'estero non vengono rifiutate.</string>
+    <string name="unwanted_foreign_note">Disattivato per impostazione predefinita. Il telefono rifiuta la chiamata prima che squilli. I tuoi contatti, i numeri importanti e i Paesi che consenti possono ancora chiamarti. I numeri nascosti e le chiamate di emergenza non vengono mai rifiutati. Dopo una chiamata di emergenza dall\'app Lina, per 24 ore il telefono rifiuta solo i numeri che hai bloccato tu. Quando sei all\'estero, possono chiamarti anche i numeri di quel Paese.</string>
+    <string name="unwanted_contacts">Consenti l\'accesso ai contatti. Senza, le chiamate dall\'estero e i numeri bloccati da Lina non vengono rifiutati.</string>
     <string name="unwanted_countries_fmt">Paesi consentiti: %1$s</string>
     <string name="unwanted_countries_none">nessuno</string>
     <string name="unwanted_countries_title">Accetta chiamate da</string>
@@ -1063,6 +1067,7 @@
     <string name="unwanted_unblock">Sblocca</string>
     <string name="unwanted_blocked">Numero bloccato</string>
     <string name="unwanted_unblocked">Numero sbloccato</string>
+    <string name="unwanted_auto">bloccato da Lina</string>
     <string name="unwanted_reject_block">Rifiuta e blocca</string>
     <string name="call_rejected_blocked">Rifiutata prima della risposta: numero bloccato</string>
     <string name="call_rejected_foreign">Rifiutata prima della risposta: chiamata dall\'estero</string>

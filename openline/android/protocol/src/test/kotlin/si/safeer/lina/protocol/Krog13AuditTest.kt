@@ -25,19 +25,19 @@ class Krog13AuditTest {
     }
 
     @Test
-    fun `drug ziv klic ki ni Linin`() {
-        assertFalse(CallLineFacts.otherLiveNotLina(listOf(lina(TelecomPhase.STATE_ACTIVE)), x))
+    fun `drug ziv klic, uporabnikov ali Linin`() {
+        assertFalse(CallLineFacts.otherLive(listOf(lina(TelecomPhase.STATE_ACTIVE)), x))
         for (state in listOf(
             TelecomPhase.STATE_ACTIVE, TelecomPhase.STATE_DIALING, TelecomPhase.STATE_CONNECTING,
             TelecomPhase.STATE_HOLDING, TelecomPhase.STATE_RINGING,
         )) {
-            assertTrue(CallLineFacts.otherLiveNotLina(listOf(lina(TelecomPhase.STATE_ACTIVE), user(state)), x), "$state")
+            assertTrue(CallLineFacts.otherLive(listOf(lina(TelecomPhase.STATE_ACTIVE), user(state)), x), "$state")
         }
-        // Koncan klic in drug Linin klic ne stejeta.
-        assertFalse(CallLineFacts.otherLiveNotLina(listOf(lina(4), user(TelecomPhase.STATE_DISCONNECTED)), x))
-        assertFalse(CallLineFacts.otherLiveNotLina(listOf(lina(4), LineCall(w, true, TelecomPhase.STATE_ACTIVE)), x))
+        // Koncan klic ne steje, drug Linin klic steje (pregled 22. 12. 2026: 24 ur po klicu v sili ga zaseden znak ne varuje).
+        assertFalse(CallLineFacts.otherLive(listOf(lina(4), user(TelecomPhase.STATE_DISCONNECTED)), x))
+        assertTrue(CallLineFacts.otherLive(listOf(lina(4), LineCall(w, true, TelecomPhase.STATE_ACTIVE)), x))
         // Klic sam sebi ni drug klic, tudi ce ni vec Linin.
-        assertFalse(CallLineFacts.otherLiveNotLina(listOf(LineCall(x, false, TelecomPhase.STATE_ACTIVE)), x))
+        assertFalse(CallLineFacts.otherLive(listOf(LineCall(x, false, TelecomPhase.STATE_ACTIVE)), x))
     }
 
     @Test
@@ -71,7 +71,7 @@ class Krog13AuditTest {
             ),
         )
         // Za odlocitev o PREVZEMU se zvoneci klic se vedno steje (TakeoverPolicy, nespremenjeno).
-        assertTrue(CallLineFacts.otherLiveNotLina(listOf(lina(12), ringing), x))
+        assertTrue(CallLineFacts.otherLive(listOf(lina(12), ringing), x))
         // Vse drugo linijo zasede kot prej: uporabnik ima prednost, tudi ko sele klice (odhodni klic).
         for (state in listOf(TelecomPhase.STATE_ACTIVE, TelecomPhase.STATE_DIALING, TelecomPhase.STATE_CONNECTING, TelecomPhase.STATE_HOLDING)) {
             assertTrue(CallLineFacts.blocksCapture(listOf(lina(12), user(state)), x), "$state")

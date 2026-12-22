@@ -56,12 +56,12 @@ object CallLineFacts {
         else -> AudioCallState.OTHER
     }
 
-    /** Drug klic, ki ni Linin in ni koncan, tudi ce se se klica ali zvoni. */
-    fun otherLiveNotLina(calls: List<LineCall>, exceptCallId: String): Boolean =
-        calls.any {
-            it.callId != exceptCallId &&
-                CallCommandPolicy.countsAsOtherUserCall(it.ownedByLina, TelecomPhase.phase(it.androidState))
-        }
+    /**
+     * Drug klic, ki ni koncan (tudi ce se se klica ali zvoni), uporabnikov ali Linin: telefon zmore en klic naenkrat, zato Lina novega ne dvigne.
+     * Na zaseden znak se tu ne zanasamo: 24 ur po klicu v sili ga ni (pregled 22. 12. 2026).
+     */
+    fun otherLive(calls: List<LineCall>, exceptCallId: String): Boolean =
+        calls.any { it.callId != exceptCallId && TelecomPhase.phase(it.androidState) != TakeoverPhase.ENDED }
 
     /**
      * Klic, ki Lininemu klicu zasede linijo. Dohodni klic, ki ga je storitev ze zavrnila (zaseden znak),
