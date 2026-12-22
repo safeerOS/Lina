@@ -94,8 +94,6 @@ export const MAPA_ORKESTRATORJA = "orkestrator";
 export const NASTAVITVE_ORKESTRATORJA = "orkestrator-nastavitve.json";
 const NAJVEC_DOGODKOV = 200;
 const NAJVEC_ZNAKOV_CILJA = 4000;
-/** Cilj naloge projekta ima pred celim lastnikovim ciljem se predpono »PROJEKT p-<16>: « (pripniNalogo). */
-const mejaCilja = (projekt: unknown) => NAJVEC_ZNAKOV_CILJA + (typeof projekt === "string" && /^p-[a-f0-9]{16}$/.test(projekt) ? "PROJEKT p-0123456789abcdef: ".length : 0);
 /** Najvec NEKONCANIH nalog hkrati (koncane ne stejejo, sicer bi po 50 nalogah orkestrator za vedno zavracal nove). */
 const NAJVEC_NALOG = 50;
 /** Naloga 9 V5: koncane naloge se hranijo najvec 30 dni in najvec 50 (starejse se samodejno pocistijo ob novi nalogi in zagonu). */
@@ -867,7 +865,7 @@ export function razlogNeveljavnegaStanja(x: unknown, id: string, imaOrodje: (ime
   const nizi = (v: unknown) => Array.isArray(v) && v.every(niz);
   if (!obj(x)) return "ni objekt";
   if (x.id !== id) return "id";
-  if (!niz(x.cilj) || !(x.cilj as string).trim() || (x.cilj as string).length > mejaCilja(x.projekt)) return "cilj";
+  if (!niz(x.cilj) || !(x.cilj as string).trim() || (x.cilj as string).length > NAJVEC_ZNAKOV_CILJA) return "cilj";
   if (!niz(x.tip)) return "tip";
   if (!FAZE.includes(x.faza as Faza)) return "faza";
   if (x.razlog !== null && !niz(x.razlog)) return "razlog";
@@ -2485,7 +2483,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       try {
       if (!(await jeOrkestratorVklopljen(dir))) throw new OrkestratorNapaka("izklopljeno");
       const cilj = typeof v.cilj === "string" ? v.cilj.normalize("NFC").trim() : "";
-      if (!cilj || cilj.length > mejaCilja(v.projekt) || !(cilj as string & { isWellFormed(): boolean }).isWellFormed()) throw new OrkestratorNapaka("oblika");
+      if (!cilj || cilj.length > NAJVEC_ZNAKOV_CILJA || !(cilj as string & { isWellFormed(): boolean }).isWellFormed()) throw new OrkestratorNapaka("oblika");
       await mkdir(mapa, { recursive: true, mode: 0o700 });
       await pocisti().catch(() => undefined);
       // naloga 14 N3: nepreverjene (samo branje) ne stejejo - nikoli ne tecejo
@@ -2889,7 +2887,10 @@ export async function stanjeOrkestratorja(token: string | null, dir?: string): P
   const projekti = await import("./projekt.server.ts")
     .then((m) => m.seznamProjektov(root, vseNaloge.filter((x) => !x.nepreverjeno)))
     .catch(() => []);
-  const naloge = izberiZaPrikaz(vseNaloge.sort((a, b) => Number(!!a.nepreverjeno) - Number(!!b.nepreverjeno))).map((s) => {
+  const prikaz = izberiZaPrikaz(vseNaloge.sort((a, b) => Number(!!a.nepreverjeno) - Number(!!b.nepreverjeno)));
+  // gumb »Razveljavi« kaze dejanje, ki je po ze vrnjenih premikih in razveljavljenih zapisih res na vrsti
+  const vrnitve = await (await import("./razveljavi-zapis.server.ts")).vrnitveNalog(root, prikaz);
+  const naloge = prikaz.map((s) => {
     const j = javnaNaloga(s);
     const v = j.cakanje?.vprasanjeId && !j.nepreverjeno ? vprasanja.find((x) => x.id === j.cakanje!.vprasanjeId && x.stanje === "caka") : undefined;
     const odlozene = j.nepreverjeno ? [] : j.odlozeni.flatMap((e) => {
@@ -2898,7 +2899,7 @@ export async function stanjeOrkestratorja(token: string | null, dir?: string): P
     });
     // potrditev veze zgostitev prikazanega vnosa (ista kot pri vprasanjih agentov): lastnik potrdi natanko to, kar vidi
     // nepreverjena naloga (podtaknjena datoteka) nima dnevnika dejanj: njeni klici niso nujno izvedeni
-    const vsa = j.nepreverjeno ? null : dejanjaNaloge(s, (ime) => ork.razredOrodja(ime), zakrijSkrivnosti);
+    const vsa = j.nepreverjeno ? null : dejanjaNaloge(s, (ime) => ork.razredOrodja(ime), zakrijSkrivnosti, vrnitve.get(s.id));
     // najvec NAJVEC_DEJANJ najnovejsih; koliko starejsih ni prikazanih, vmesnik pove (ne tiho)
     const dejanja = vsa ? vsa.slice(-NAJVEC_DEJANJ) : null;
     const dejanjIzpuscenih = vsa ? vsa.length - dejanja!.length : 0;

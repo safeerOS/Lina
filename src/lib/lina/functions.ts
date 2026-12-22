@@ -1708,18 +1708,22 @@ export const povrniKopijoPrepisaFn = createServerFn({ method: "POST" })
     const root = resolveDataDir();
     await requireOwner(await sessionToken(), root);
     const { povrniKopijo } = await import("./kopije-prepisov.server.ts");
-    return povrniKopijo(root, data?.id);
+    const izid = await povrniKopijo(root, data?.id);
+    if (izid.ok) await (await import("./razveljavi-zapis.server.ts")).pozabiRazveljavljeno(root, izid.pot);
+    return izid;
   });
 
 /** Gumb »Razveljavi zadnji zapis« na končani nalogi: samo lastnik; odjemalec pošlje samo id naloge, pot in vsebina sta iz podpisanega stanja. */
 export const razveljaviZapisFn = createServerFn({ method: "POST" })
-  .validator((data: { id?: unknown }) => data)
+  .validator((data: { id?: unknown; klic?: unknown }) => data)
   .handler(async ({ data }) => {
     noStore();
     clearLegacyCookie();
     if (typeof data?.id !== "string") throw new Error("Neveljavna naloga.");
+    // klic: dejanje, ki ga gumb kaze; strezik zavrne, ce ni vec zadnje (gumb ne ve, da je premik ze vrnjen)
+    if (data.klic !== undefined && (typeof data.klic !== "string" || data.klic.length > 200)) throw new Error("Neveljaven klic.");
     const { razveljaviKotLastnik } = await import("./razveljavi-zapis.server.ts");
-    return razveljaviKotLastnik(await sessionToken(), await zahtevaIzLupine(), data.id);
+    return razveljaviKotLastnik(await sessionToken(), await zahtevaIzLupine(), data.id, undefined, undefined, data.klic);
   });
 
 /** Naloga 40: stikalo »Lina-Kernel (Lina sama zažene orodja računalnika)«; izklop takoj ugasne tekoci Kernel. */

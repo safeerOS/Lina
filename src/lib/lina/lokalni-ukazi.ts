@@ -275,7 +275,12 @@ export function razberiLokalniUkaz(vnos: string): LokalniUkaz | null {
  * vrstica, datoteke pa sme obnoviti samo lastnik v pogovoru. »Razveljavi vnos« ostane Ctrl+Z.
  */
 export const jeRazveljaviZadnje = (vnos: string): boolean =>
-  /^(?:razveljavi zadnj(?:e|i zapis|o spremembo|o datoteko)|undo (?:the )?last(?: (?:write|change|file))?)$/.test(govorjeno(vnos));
+  /^(?:razveljavi zadnj(?:e|i (?:zapis|premik)(?: datoteke?)?|o spremembo|o datoteko)|undo (?:the )?last(?: (?:change|file|(?:file )?(?:write|move)))?)$/.test(govorjeno(vnos));
+/** Vrsta dejanja, ki jo stavek za razveljavitev imenuje (besedi z gumbov na kartici naloge); druge vrste Lina ne razveljavi brez vprasanja. */
+export const imenovanaVrsta = (vnos: string): "premik" | "zapis" | undefined => {
+  const beseda = /\b(?:(premik|move)|zapis|write)\b/.exec(govorjeno(vnos));
+  return beseda ? (beseda[1] ? "premik" : "zapis") : undefined;
+};
 
 /** Ponovljivi ukazi za »še enkrat«: drsenje ter povecava in zavihek naprej/nazaj; nikoli vpis, klik ali tipke, ki kaj zaprejo ali odprejo. */
 const PONOVLJIVE_TIPKE = /^ctrl\+(?:plus|minus|Tab|shift\+Tab)$/;

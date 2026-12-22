@@ -2021,11 +2021,49 @@ ozadju kadar ga lina poklice«. Lina se iz lastnikovih navodil hitreje uci posto
     sam vklopi --no-index) in samo z dolgimi zastavicami s seznama `GIT_DOLGE_BRALNE`. Vse ostalo (brisanje, premik, namestitev, sudo,
     git push, systemctl, adb install/reboot ...) samo z lastnikovim »da« za TA klic (vprasanje orkestratorja; na telefonu »Ga izvedem?«;
     `potrjeno: true` v zahtevi). Skrite poti v domu (.config, .local ...) samo s potrditvijo; delovne mape naloge (<podatki>/delo,
-    Linine delovne kopije) se merijo od svojega korena. Prepovedano tudi s potrditvijo: ~/.ssh, ~/.gnupg, .config/gh, .npmrc, zgodovine
+    Linine delovne kopije) se merijo od svojega korena. Enako skrit del poti KJER KOLI (kopija doma na drugem disku; izjeme so obicajne datoteke
+    projekta, `NAVADNO_SKRITO`), podatki programov v snapu in ime, ki pove, da je v datoteki skrivnost (`ZGOVORNO_IME`: token, geslo, client_secret,
+    *.ovpn, wg*.conf), tudi v orodju kernel_preberi. Prepovedano tudi s potrditvijo: ~/.ssh, ~/.gnupg, .config/gh, .npmrc, zgodovine
     lupin in druge mape s kljuci, datoteke s skrivnostmi (.env, *.pem, *.key, .kljuc, zeton), mapa podatkov Line (razen delo/), nizi s
     kljuci in /proc/*/environ (hevristika), mkfs/dd/shred, rm/chmod/mv nad / ali domom. Pisanje brez vprasanja samo v delovni mapi
     naloge in ne v skrite poti (.git, .gitattributes, hooki). ADB, ki spremeni napravo, samo z imenovano napravo in potrditvijo;
     /api/stanje ne klice adb.
+  - Disk in cele mape (lastnik 21. 12. 2026: »Diska se ne sme izbrisati. Mapo pa samo to ki jo dovoli uporabnik«; pregled 22. 12. 2026):
+    `razlog_unicenja` je OBRNJEN, zato novih imen programov za pisanje ne dodajaj.
+    (1) Disk (/dev/sd*, nvme, mmcblk, dm-, loop, /dev/block, tudi prek povezave, `--x=/dev/sda`, `$D`, `$(readlink ...)`, D-Bus UDisks2) dobi samo
+    program s seznama `BRALCI`, v obliki `BRALNO_NAD_DISKOM` (fsck samo z -n, parted print, sgdisk -p, sfdisk -d, wipefs brez moznosti, lvresize
+    samo s +) ali cp/rsync/qemu-img, ki ga imajo kot VIR; vse drugo je prepovedano. Disk je tudi pot iz IZPISA (lsblk, findmnt, blkid, df,
+    /proc/mounts ...: `stolpci_diska` pove, v katerem stolpcu je) v $(...), read, for, xargs, funkciji, datoteki ali kodi tolmaca, /dev kot
+    ciljna mapa (`cp sda /dev/`) in spremenljivka, ki je bila KADAR KOLI v besedilu disk. Pot s spremenljivko, ki ima vec vrednosti, se presodi z
+    vsako (`moznosti`: `for D in x sda; do cat x > /dev/$D`), besedilo v narekovajih z zunanjimi in brez njih (`D=x; echo 'D=~; ...$D' | sh`).
+    Vrednost, ki jo read, mapfile ali $(...) dobi iz vidnega besedila (<<<, <<E, echo, cat, < <(echo ...)), velja kot D=vrednost (`vidno`,
+    `prebrano`: vsako ime svojo besedo); cesar ni videti, ostane neznano. Neznan cilj sam ni prepovedan (`T=$(mktemp); cat x > $T`).
+    (2) Cela domaca, sistemska ali priklopljena mapa ni nikoli cilj brisanja: beseda ali zastavica, ki brise (`BRISE`), in taka mapa v istem ukazu =
+    prepovedano. `find -exec`, `xargs` in zanka nad vsemi datotekami take mape smejo zagnati samo bralca; drug program samo z `-name`, brisanje
+    ali prepis nikoli. Posamezna podmapa ali datoteka ostane pri potrditvi, prav tako domaca mapa kot CILJ premika (`mv a.zip ~/`, `mv -t ~ a.zip`).
+    (3) Ukaz za programom, ki ga pravilo ne pozna (bwrap, tmux, prlimit, distrobox, npx -c, git alias, make), in vsako besedilo v argumentu ali v cevi
+    (`echo ... | at`) se presodi z ISTIM pravilom kot sh -c. Oslabljenega pravila za neznane ovoje ni in ga ne uvajaj; izvzeti so samo programi, ki
+    argumentov ne zazenejo (`NE_POZENE`, `SAMO_OMENI`), in besedilo (`je_besedilo`: sporocilo git/gh -m, iskalni vzorec, podatki curl -d, skripta sed
+    in awk, SQL brez drugih datotek): omemba diska v njem ni pot. Moznost, ki v svojo vrednost pise (curl -o, git --output), sem ne sodi. `$1` in
+    `"$@"` dobita prave argumente. Enako velja za vrednost v okolju (`PAGER='...' man`), za datoteko, ki jo ukaz napise in da programu, ki ni
+    podatkoven (`PODATKOVNI`), in za povezavo ali priklop iz istega besedila (`ln -s ~ /x; find /x/ -delete`). Cev v lupino ali tolmac sme brati samo
+    vidno besedilo ali celo datoteko (`VIDEN_IZVOR`). awk s system, getline ali cevjo v lupino in sed z ukazom e besedilo v cevi zazeneta. Vlozeno
+    besedilo (<<E) za cat in tee je podatek, v njem se presodi samo $(...); za lupino, tolmac ali datoteko, ki jo isto besedilo zazene, je ukaz. Pri
+    drugih programih (jq, perl, crontab, `ssh x 'tee y'`) se vrstice se vedno presodijo, prva beseda ([Service], **krepko**, $(date), $x = 1) pa je
+    ime programa samo za lupino (`podatek`). Navodila v Dockerfile (`DOCKERFILE`: RUN ... rm -rf /var/lib/apt/lists/*) tecejo v zabojniku; ko datoteko
+    imenuje kateri drug program, veljajo kot prej.
+    (4) Poti iz ukaza razresi samo `_razresi`, nikoli Path.resolve(): /proc/self/cwd je mapa UKAZA, ne Kernela (sicer je bil izid odvisen od tega,
+    kje Lina tece, in `cat /proc/self/cwd/.npmrc` je sel brez vprasanja). Mapa, koren ali odprta datoteka drugega procesa = zavrnjeno.
+    (5) Naprava, zaprti svet: del za `adb shell` (tudi za `--`, `-e`, `su 0`) po istem pravilu; izbris samo znotraj skupnega pomnilnika, kartice in
+    /data/local/tmp (`IZBRISLJIVO_NA_NAPRAVI`), izbris naprave nikoli. `fastboot` mora biti bralen v celi verigi (`FASTBOOT_BERE`) ali ponovni zagon.
+    (6) Meje: vsebine skript, kode v tolmacu, ki mape ne imenuje, prepisa datotek v kodi (write_text) in seznama iz neznanega vira (`git ls-files
+    | xargs rm`) ne vidi; posamezna sistemska datoteka, chmod nad sistemsko mapo in `fastboot reboot` niso izbris; tam ostane potrditev. Enako
+    program za brisanje pod drugim imenom (`cp /bin/rm x; ./x -rf ~`), besedilo, ki ga ukaz samo zapise (`echo ... >> ~/.bashrc`), in besedilo, ki
+    ga koda sestavi med tekom (chr(...)), mapa iz obdelanega izpisa (`D=$(dirname /etc/x)`, `$(realpath ~)`, `$(cd /etc && pwd)`) in ukaz iz vec
+    izpisov (`{ echo D=/dev/sda; echo 'cat x > $D'; } | sh`): vse to vprasa, brez vprasanja ne tece. Prezapleten ukaz (`NAJVEC_PORABE`, gnezdenje
+    nad 8, besedilo nad 20 000 znakov) je zavrnjen. Vrstnega reda vrednosti pravilo ne uposteva: `D=/dev/sda; lsblk $D; D=~/x; mkdir $D` zavrne.
+    Preizkus: scripts/test_lina_kernel_brisanje.py (samo razvrstitev, nikoli izvedba): `UNICENJE` x vsi ovoji, `NAPAD` in izdelek `VIRI_DISKA` x
+    `PISALCI` x `OBLIKE_DISKA` morajo biti zavrnjeni, `OBICAJN*` ostanejo; nov lazen zadetek dodaj tja.
   - Zeton: svez nakljucen ob vsakem zagonu, samo v okolju Kernela in pomnilniku Line (ne v argv, stdout, dnevniku, ne trajni iz datoteke);
     Lina ga poslje sele po oznaki `LINA-KERNEL-PRIPRAVLJEN <vrata>` na stdout LASTNEGA procesa. Otroski ukazi dobijo samo PATH, HOME,
     LANG (okolje iz zahteve zavrnjeno). Ukaz tece v lastni skupini procesov: rok, konec ukaza, preklic naloge in ustavitev Kernela
@@ -2155,7 +2193,32 @@ Preizkus: `naloga-67.test.ts`.
   lastnika: dovoljeni seznam aplikacij za `obcasno`/`sproti`.
 - Dnevnik dejanj (dnevnik-dejanj.ts): iz CELEGA stanja naloge (ne iz zadnjih dogodkov), razred iz registra (`razredOrodja`), cilj samo z
   belega seznama polj (odrezan pove »[+N znakov]«), najvec 200 najnovejsih (vmesnik pove izpuscene), nepreverjena naloga = »ni mogoce
-  preveriti«. Besedilo »kako preklicati« trdi samo, kar koda res omogoca.
+  preveriti«. Besedilo »kako preklicati« trdi samo, kar koda res omogoca. `ucinkiNaloge(s, razred)` iz istih seznamov pove, ali je naloga USPESNO kaj
+  spremenila zunaj racunalnika (»zunanje«) ali na njem (»pisanje«, »peskovnik«); neuspel in cakajoc klic ne stejeta. Kar lahko kaj poslje, odda ali
+  spremeni tudi drugje, steje za oboje (`ZUNAJ_IN_TU`: ukaz, adb, Orca, n8n, pomocnik, slika, okno racunalnika, druge naprave, APK na telefon, gradnji
+  na GitHubu); `nalozbe` (dodaj, odstrani) samo na racunalniku. Novo orodje, ki ni »branje«, dobi vrstico s pricakovanim ucinkom v naloga-67.test.ts,
+  sicer preizkus pade.
+- »Razveljavi zadnje« (razveljavi-zapis.server.ts, premiki.server.ts; 0.2.64): kaj je na vrsti, doloci ENA funkcija, `izberiRazveljavitev` v
+  dnevnik-dejanj.ts, za gumb (napis in cilj prek `vrnitveNalog`) in za streznik. Zadnje dejanje je tudi ukaz ali orodje brez kopije: uspel, prekinjen
+  ali z napako koncan `kernel_ukaz` in vsako orodje, ki ni »branje« in ga `BREZ_UCINKA` ali `SAMO_BERE` (ls, grep, git status, seznam v Orci, adb po
+  istem pravilu kot `adb_dovoljen` v Kernelu) ne izvzame; novo orodje torej privzeto steje. Takega dejanja Lina ne zna vrniti: to pove, gumba ni,
+  starejsi zapis pa ponudi s celo potjo in vprasanjem; razveljavi ga sele »da«. Izid »ni znano« po ponovnem zagonu Line steje kot dejanje. »Da« velja
+  samo, ce je vprasanje zadnje Linino sporocilo, in samo za dejanje, ki ga to vprasanje imenuje s potjo in casom (brez shranjenega stanja); »nadaljuj«,
+  »ok« in »v redu« niso odgovor nanj (`jasenOdgovor`). Stavek v pogovoru velja za lastnikovo zadnjo nalogo: teki rutin (`jeOvitekRutine`) ne stejejo; ce
+  se naloga se tece, Lina pove njen cilj in ponudi zadnjo koncano. Ce je lastnik po zadnjem dejanju napisal se kaj (npr. zapis nalozb) ali zacel nov
+  pogovor (cas iz `pogovor-meja.json`; steje tudi Linino zadnje sporocilo, zato kdaj vprasa odvec), Lina tudi zadnji zapis samo ponudi s potjo. MEJA:
+  dejanj mimo pogovora (koledar in drugi zavihki) in izmenjave, ki jo je lastnik umaknil z »Uredi«, Lina tu ne vidi in zapis razveljavi brez vprasanja;
+  odgovor vedno imenuje pot, vsebina ostane med prejsnjimi razlicicami. Stavek, ki imenuje premik ali zapis (besedi z gumbov, `imenovanaVrsta`),
+  zadnjega dejanja druge vrste ne razveljavi brez vprasanja; ponudi zadnje imenovane vrste, ce je kaksno. »Ponovno generiraj« in »Uredi« pod
+  razveljavitvijo streznik zavrne (`pripraviPonovitev`, razlog `razveljavitev`): ponovljen stavek bi razveljavil se eno dejanje. Gumb poslje id klica
+  (`klic`), zato zastarel gumb ne razveljavi nicesar drugega. Razveljavljen zapis (`razveljavljeno.json`: id naloge, klica in pot) in v celoti vrnjen
+  premik se preskocita; povrnitev v Nastavitvah zapis spet uvrsti (`pozabiRazveljavljeno`). Premik, v katerem ni nicesar vec mogoce vrniti (spremenjena
+  ali odnesena datoteka, zasedeno mesto), in zapis, katerega datoteke ni vec, se preskocita sele, ko lastnik
+  izve razlog; dobi naslednje dejanje na izbiro. Preskok velja, dokler se mesta na disku ne spremenijo (`mesta`, pri zapisu velikost zapisane datoteke; `spetVrnljiv`): ko druga naloga
+  datoteko vrne, je premik spet na vrsti. Zacasna ovira (mapa, pravice) ne preskoci.
+- Cilj naloge ima eno mejo, 4000 znakov (`NAJVEC_ZNAKOV_CILJA`), za vse naloge. Naloga projekta ima v `cilj` cel lastnikov cilj brez predpone; projekt je
+  v polju `projekt`, model ga dobi v kontekstu projekta. Daljsega cilja Lina 0.2.63 ne prebere, zato bi naloga po vrnitvi nanjo izginila, »Poskusi
+  znova« pa bi padel. Zapisi 0.2.63 s predpono »PROJEKT p-...: « se se berejo.
 
 ## Linina zaveza: Lina vedno na strani cloveka (NALOGA-76, lastnik 29. 11. 2026)
 Lastnik: »Zelim, da je Lina AI, ki se postavi na stran cloveka, tudi v morebitni vojni AI proti cloveku.« Nacelo: model je zamenljiv, zato

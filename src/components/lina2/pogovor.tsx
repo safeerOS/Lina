@@ -761,7 +761,7 @@ export function AsistentPanel({
     const r = await pripraviPonovitevFn({ data: {} }).catch(() => null);
     if (!r) return;
     if (!r.ok) {
-      setNapaka(t(r.razlog === "naloga-nastala" ? "pogovorPonoviNaloga" : r.razlog === "priponke" ? "pogovorPonoviPriponke" : "pogovorPonoviOstalo"));
+      setNapaka(t(r.razlog === "naloga-nastala" ? "pogovorPonoviNaloga" : r.razlog === "priponke" ? "pogovorPonoviPriponke" : r.razlog === "razveljavitev" ? "pogovorPonoviRazveljavitev" : "pogovorPonoviOstalo"));
       return;
     }
     setSporocila(r.zgodovina);

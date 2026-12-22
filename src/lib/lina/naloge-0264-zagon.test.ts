@@ -9,7 +9,7 @@ import { setupOwner } from "./auth.server.ts";
 import { shraniIzbiroJezika } from "./jezik.server.ts";
 import { shraniLastniStreznik } from "./keys.server.ts";
 import { mapaIzUkaza } from "./mapa-iz-ukaza.server.ts";
-import { orkestrator, stanjeOrkestratorja, ukazOrkestratorja } from "./orkestrator.server.ts";
+import { orkestrator, razlogNeveljavnegaStanja, stanjeOrkestratorja, ukazOrkestratorja } from "./orkestrator.server.ts";
 import { kratekCiljGumba, ukazIzPonudbeNaloge, zadnjeLastnikovo } from "./ponudba-naloge.ts";
 import { ciljIzUkazaZagona, nejasnoDelo, razvrstiNamero } from "./projekt.ts";
 import { odpriProjekt, pripniNalogo, seznamProjektov, zazeniProjekt } from "./projekt.server.ts";
@@ -95,7 +95,7 @@ describe("C3-c: lastnikov ukaz se prepozna", () => {
 });
 
 describe("C10-a: cel cilj", () => {
-  it("naloga projekta dobi cel lastnikov cilj (do 4000 znakov), predpona projekta ga ne odreže", async () => vMapi(async (dir) => {
+  it("naloga projekta dobi cel lastnikov cilj (do 4000 znakov) brez predpone; meja je za vse naloge ista", async () => vMapi(async (dir) => {
     const cilji: string[] = [];
     const ustvari = async (cilj: string) => { cilji.push(cilj); return { id: "o-0123456789abcdef" } as never; };
     const dolg = `Preglej mapo. ${"Opis zahteve. ".repeat(40)}Na koncu zapiši povzetek po mapah.`;
@@ -104,14 +104,39 @@ describe("C10-a: cel cilj", () => {
     const rob = "a".repeat(3970) + "😀".repeat(15);
     const p = await odpriProjekt(dir, rob, { potrdiTakoj: true });
     await pripniNalogo(dir, p.id, ustvari);
-    assert.equal(cilji[1], `PROJEKT ${p.id}: ${rob}`);
-    // pravi orkestrator tak cilj sprejme; lastnikov cilj nad 4000 znakov v projektu ostane zavrnjen
+    assert.equal(cilji[1], rob);
+    // pravi orkestrator tak cilj sprejme; projekt je v svojem polju, zato zapis prebere tudi Lina 0.2.63 (meja 4000 znakov)
     const { naloga } = await pripniNalogo(dir, p.id, (cilj, projekt) => orkestrator(dir).nova({ cilj, projekt }));
-    assert.ok(naloga.cilj.endsWith(rob));
-    assert.equal((await orkestrator(dir).preberi(naloga.id))?.cilj, naloga.cilj, "shranjeno stanje je veljavno");
+    assert.deepEqual([naloga.cilj, naloga.projekt], [rob, p.id]);
+    const zapis = JSON.parse(await readFile(path.join(dir, "orkestrator", `${naloga.id}.json`), "utf8")) as { cilj: string };
+    assert.ok(zapis.cilj.length <= 4000, `cilj na disku ima ${zapis.cilj.length} znakov`);
+    const veljavnost = (cilj: string) => razlogNeveljavnegaStanja({ ...zapis, cilj }, naloga.id, () => true);
+    assert.deepEqual([veljavnost(rob), veljavnost(`${rob}a`)], [null, "cilj"], "branje ima isto mejo kot nova naloga");
+    assert.equal((await orkestrator(dir).preberi(naloga.id))?.cilj, rob, "shranjeno stanje je veljavno");
     await orkestrator(dir).ustavi(naloga.id);
     await assert.rejects(orkestrator(dir).nova({ cilj: "a".repeat(4001) }), "naloga brez projekta ima mejo 4000");
-    await assert.rejects(orkestrator(dir).nova({ cilj: "a".repeat(4001), projekt: "x" }), "neveljaven projekt meje ne dvigne");
+    await assert.rejects(orkestrator(dir).nova({ cilj: "a".repeat(4001), projekt: p.id }), "projekt meje ne dvigne");
+  }));
+
+  it("»Poskusi znova« po padli nalogi projekta deluje pri vsaki dovoljeni dolžini naročila", async () => vMapi(async (dir) => {
+    const praviFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response(JSON.stringify({ choices: [{ message: { content: "Konec." }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1 } }), { status: 200 })) as typeof fetch;
+    try {
+      const token = await setupOwner("geslo-test-1234", dir);
+      await shraniLastniStreznik({ naslov: "http://127.0.0.1:3192/v1", key: "izmisljen-kljuc-preizkusa-1234", model: "auto", uporabiZaPogovor: true }, token, dir);
+      for (const dolzina of [40, 3972, 3973, 4000]) {
+        const narocilo = `Preglej mapo. ${"x".repeat(dolzina - 14)}`;
+        const { naloga } = await pripniNalogo(dir, (await odpriProjekt(dir, narocilo, { potrdiTakoj: true })).id, (cilj, projekt) => orkestrator(dir).nova({ cilj, projekt }));
+        await orkestrator(dir).ustavi(naloga.id);
+        const prej = new Set((await orkestrator(dir).seznam()).map((n) => n.id));
+        await ukazOrkestratorja(token, { vrsta: "ponovi", id: naloga.id }, dir).catch((e) => assert.fail(`${dolzina} znakov: ${e}`));
+        const nove = (await orkestrator(dir).seznam()).filter((n) => !prej.has(n.id));
+        assert.deepEqual(nove.map((n) => n.cilj), [narocilo]);
+        await orkestrator(dir).teci(nove[0]!.id);
+      }
+    } finally {
+      globalThis.fetch = praviFetch;
+    }
   }));
 
   it("naročilo nad 4000 znakov se ne zažene tiho odrezano", async () => {
@@ -131,9 +156,10 @@ describe("C10-a: cel cilj", () => {
     assert.ok(await mapaIzUkaza(dir, cel, "foto"));
     assert.equal(await mapaIzUkaza(dir, cel, "fo"), null);
     await orkestrator(dir).ustavi(cel);
-    for (const dolzina of [240, 4000]) {
+    // zapis Line 0.2.63 (predpona in 240 znakov) in sedanji cilj na meji 4000 znakov
+    for (const [predpona, dolzina] of [["PROJEKT p-0123456789abcdef: ", 240], ["", 4000]] as const) {
       const rep = " Preberi mapo fo";
-      const id = await nova(`PROJEKT p-0123456789abcdef: ${"a".repeat(dolzina - rep.length)}${rep}`);
+      const id = await nova(`${predpona}${"a".repeat(dolzina - rep.length)}${rep}`);
       assert.equal(await mapaIzUkaza(dir, id, "fo"), null, String(dolzina));
       await orkestrator(dir).ustavi(id);
     }

@@ -10,7 +10,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
 import { setupOwner } from "./auth.server.ts";
-import { dejanjaNaloge, NAJVEC_DEJANJ } from "./dnevnik-dejanj.ts";
+import { dejanjaNaloge, NAJVEC_DEJANJ, ucinkiNaloge } from "./dnevnik-dejanj.ts";
+import { orodjaKernela } from "./lina-kernel.server.ts";
 import { ustvariOrkestrator } from "./orkestrator.server.ts";
 import { korakOpazovanja, pozabiPovzetke, povzetkiOpazovanjaLastnik, RAZMIK, DATOTEKA_POVZETKOV } from "./opazovanje.server.ts";
 import { orodjaLine } from "./orkestrator-orodja.server.ts";
@@ -356,6 +357,61 @@ describe("naloga 67 (4): dnevnik dejanj agenta", () => {
     assert.deepEqual(d.map((x) => x.stanje), ["izvedeno", "neznano"]);
   });
 
+  it("ucinkiNaloge: samo uspelo dejanje s trajnim ucinkom, loceno na racunalniku in zunaj njega", () => {
+    const razredi: Record<string, "branje" | "pisanje" | "zunanje" | "peskovnik"> = { preberi_datoteko: "branje", zapisi_datoteko: "pisanje", poslji_slack: "zunanje", preberi_stran: "zunanje", kernel_ukaz: "pisanje", kernel_adb: "pisanje", zazeni_preizkuse: "pisanje", pozeni_kodo: "peskovnik", nalozbe: "zunanje", ustvari_sliko: "zunanje", dodeli_pomocniku: "zunanje" };
+    type Izid = Partial<{ napaka: true; odlozeno: true }>;
+    const u = (...koraki: Array<[ime: string, argumenti?: Record<string, unknown>, izid?: Izid | null]>) => ucinkiNaloge({
+      sporocila: koraki.flatMap(([ime, argumenti = {}, izid = {}], i): SporociloOrodja[] => [{ vloga: "asistent", klici: [klic(`k${i}`, ime, argumenti)] }, ...(izid ? [{ vloga: "orodje" as const, id: `k${i}`, ime, rezultat: "x", ...izid }] : [])]),
+    }, (ime) => razredi[ime]);
+    const [nic, lokalni, zunanji, oboje] = [{ zunanji: false, lokalni: false }, { zunanji: false, lokalni: true }, { zunanji: true, lokalni: false }, { zunanji: true, lokalni: true }];
+    assert.deepEqual(u(), nic);
+    assert.deepEqual(u(["preberi_datoteko"], ["preberi_stran"], ["zazeni_preizkuse"], ["kernel_ukaz", { ukaz: ["ls", "-la"] }], ["kernel_ukaz", { ukaz: ["git", "status"] }], ["nalozbe", { dejanje: "analiza" }], ["kernel_adb", { ukaz: ["devices"] }], ["neznano_orodje"]), nic, "branje");
+    assert.deepEqual(u(["zapisi_datoteko", { pot: "/p" }]), lokalni);
+    assert.deepEqual(u(["pozeni_kodo"]), lokalni);
+    assert.deepEqual(u(["poslji_slack"]), zunanji);
+    // razred »zunanje« je zaradi cen s spleta; pozicija se zapise samo na racunalnik
+    for (const dejanje of ["dodaj", "odstrani"]) assert.deepEqual(u(["nalozbe", { dejanje }]), lokalni, dejanje);
+    for (const ime of ["ustvari_sliko", "dodeli_pomocniku"]) assert.deepEqual(u([ime]), oboje, `${ime}: storitev zunaj in sled na racunalniku`);
+    assert.deepEqual(u(["kernel_adb", { ukaz: ["install", "a.apk"] }]), oboje, "namestitev je na napravi");
+    assert.deepEqual(u(["kernel_ukaz", { ukaz: ["git", "push"] }]), oboje, "ukaz lahko stori oboje");
+    assert.deepEqual(u(["preberi_datoteko"], ["zapisi_datoteko"], ["poslji_slack"]), oboje);
+    for (const izid of [{ napaka: true }, { odlozeno: true }, null] as const) assert.deepEqual(u(["zapisi_datoteko", {}, izid], ["poslji_slack", {}, izid], ["kernel_ukaz", { ukaz: ["rm", "x"] }, izid]), nic, `neuspel ali cakajoc klic: ${JSON.stringify(izid)}`);
+    // odlozen klic steje, ko je po lastnikovi potrditvi uspel
+    const odlozen = (napaka?: true): SporociloOrodja[] => [{ vloga: "asistent", klici: [klic("o", "poslji_slack", {})] }, { vloga: "orodje", id: "o", ime: "poslji_slack", rezultat: "caka", odlozeno: true }, { vloga: "uporabnik", besedilo: "izid", izid: { ime: "poslji_slack", id: "o", ...(napaka ? { napaka } : {}) } }];
+    assert.deepEqual([ucinkiNaloge({ sporocila: odlozen() }, () => "zunanje"), ucinkiNaloge({ sporocila: odlozen(true) }, () => "zunanje")], [zunanji, nic]);
+  });
+
+  it("ucinek je izrecno dolocen za VSAKO orodje registra, ki ni razreda »branje«: novo orodje brez vrstice podre preizkus", () => {
+    const dir = path.join(tmpdir(), "lina-n67-ni");
+    const o = ustvariOrkestrator(dir, { orodja: [...orodjaLine(dir), ...orodjaKernela(dir)] });
+    // seznam ali branje istega orodja nima ucinka
+    const PISE: Record<string, [pise: Record<string, unknown>, ...bere: Array<Record<string, unknown>>]> = {
+      kernel_ukaz: [{ ukaz: ["git", "push"] }, { ukaz: ["ls", "-la"] }], kernel_adb: [{ ukaz: ["install", "a.apk"] }, { ukaz: ["devices"] }, { ukaz: ["shell", "getprop"] }],
+      orca: [{ dejanje: "poslji" }, { dejanje: "seznam" }, { dejanje: "preberi" }], n8n: [{ dejanje: "zazeni" }, { dejanje: "seznam" }],
+      nalozbe: [{ dejanje: "dodaj" }, { dejanje: "analiza" }], osebne_finance: [{ dejanje: "shrani_proracun" }, { dejanje: "proracun" }],
+    };
+    const UCINKI: Record<"nic" | "tu" | "zunaj" | "oboje", string> = {
+      nic: "kernel_preberi isci_splet preberi_stran preberi_novice preberi_github preberi_slack brskaj_splet knjige kripto_trg vsakdan vprasaj_svetovalca odpri_zunanjo_kodo preglej_kodo oznaci_najdbo zazeni_preizkuse"
+        + " poln_preizkus vklopi_linin_zaslon ustavi_linin_zaslon dovoli_okno_racunalnika dovoli_datoteko_na_zaslonu izberi_aplikacijo_za_preizkus preveri_aplikacijo_na_napravi",
+      tu: "zapisi_datoteko uredi_kodo dodaj_na_konec shrani_nov_zip shrani_commit shrani_datoteke_z_zaslona shrani_prenose_z_zaslona premakni_datoteke kernel_zapisi ustvari_opomnik nalozbe osebne_finance"
+        + " ustvari_delovno_kopijo odstrani_delovno_kopijo sifriraj_mapo pripravi_zaupno_gradnjo preberi_zaupni_izid",
+      zunaj: "poslji_slack potisni_vejo",
+      // lahko kaj poslje ali odda zunaj racunalnika, sled pa pusti tudi na njem
+      oboje: "kernel_ukaz kernel_adb orca n8n dodeli_pomocniku ustvari_sliko dejanje_v_oknu_racunalnika klik_v_oknu_racunalnika vnos_v_aplikaciji vnos_na_napravi naprava_poslji_besedilo naprava_poslji_datoteko"
+        + " naprava_zazeni_aplikacijo namesti_apk_na_telefon zgradi_apk zgradi_deb_paket",
+    };
+    const vrstice = new Map(Object.entries(UCINKI).flatMap(([u, imena]) => imena.split(" ").map((ime) => [ime, u] as const)));
+    const ima = (ime: string, argumenti: Record<string, unknown>) => {
+      const u = ucinkiNaloge({ sporocila: [{ vloga: "asistent", klici: [klic("k", ime, argumenti)] }, { vloga: "orodje", id: "k", ime, rezultat: "x" }] }, (i) => o.razredOrodja(i) ?? "pisanje"); // orodje iz druge veje
+      return u.zunanji ? (u.lokalni ? "oboje" : "zunaj") : u.lokalni ? "tu" : "nic";
+    };
+    const zUcinkom = o.imenaOrodij().filter((ime) => o.razredOrodja(ime) !== "branje");
+    assert.ok(zUcinkom.length > 45, String(zUcinkom.length));
+    assert.deepEqual(zUcinkom.filter((ime) => !vrstice.has(ime)), [], "orodje brez vrstice: doloci ucinek tu in po potrebi v UCINEK ali BREZ_UCINKA (dnevnik-dejanj.ts)");
+    assert.deepEqual([...vrstice].map(([ime]) => `${ime}: ${ima(ime, PISE[ime]?.[0] ?? {})}`), [...vrstice].map(([ime, u]) => `${ime}: ${u}`));
+    for (const [ime, [, ...bere]] of Object.entries(PISE)) for (const a of bere) assert.equal(ima(ime, a), "nic", `${ime} ${JSON.stringify(a)} samo bere`);
+  });
+
   it("vse iz celega stanja (ne samo zadnjih 60 dogodkov); nevidni znaki in dolzina cilja omejeni", () => {
     const sporocila: SporociloOrodja[] = [];
     for (let i = 0; i < 100; i++) {
@@ -375,7 +431,7 @@ describe("naloga 67 (4): dnevnik dejanj agenta", () => {
     const o = ustvariOrkestrator(path.join(tmpdir(), "lina-n67-ni"), { orodja: [] });
     assert.equal(o.razredOrodja("vprasaj_lastnika"), "branje");
     assert.equal(o.razredOrodja("izmisljeno"), undefined);
-    assert.match(readFileSync(path.join(TU, "orkestrator.server.ts"), "utf8"), /dejanjaNaloge\(s, \(ime\) => ork\.razredOrodja\(ime\), zakrijSkrivnosti\)/);
+    assert.match(readFileSync(path.join(TU, "orkestrator.server.ts"), "utf8"), /dejanjaNaloge\(s, \(ime\) => ork\.razredOrodja\(ime\), zakrijSkrivnosti, vrnitve\.get\(s\.id\)\)/);
     const k = readFileSync(path.join(SRC, "components/lina2/orkestrator-kartica.tsx"), "utf8");
     assert.match(k, /<DnevnikDejanj dejanja=\{n\.dejanja\} izpuscenih=\{n\.dejanjIzpuscenih\} \/>/);
     assert.match(k, /ddPreklic\$\{sk\}/);
@@ -493,7 +549,7 @@ describe("naloga 67: najdbe slepega pregleda (krog 2)", () => {
   });
 
   it("R6 nepreverjena naloga: dnevnik ni »brez dejanj«, ampak »ni mogoce preveriti«", () => {
-    assert.match(readFileSync(path.join(TU, "orkestrator.server.ts"), "utf8"), /const vsa = j\.nepreverjeno \? null : dejanjaNaloge\(s, \(ime\) => ork\.razredOrodja\(ime\), zakrijSkrivnosti\)/);
+    assert.match(readFileSync(path.join(TU, "orkestrator.server.ts"), "utf8"), /const vsa = j\.nepreverjeno \? null : dejanjaNaloge\(s, \(ime\) => ork\.razredOrodja\(ime\), zakrijSkrivnosti, vrnitve\.get\(s\.id\)\)/);
     assert.match(readFileSync(path.join(SRC, "components/lina2/orkestrator-kartica.tsx"), "utf8"), /if \(dejanja === null\) return <p[^>]*>\{t2\("ddNepreverjeno"\)\}/);
   });
 

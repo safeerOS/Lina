@@ -8,6 +8,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { en2, sl2 } from "../../components/lina2/besedila.ts";
 import { odpriLokalnoSejo, setupOwner } from "./auth.server.ts";
 import { asistentPogovor } from "./asistent-pogovor.server.ts";
 import { podpisSeznama } from "./claude-naloge.server.ts";
@@ -609,11 +610,13 @@ describe("razveljavi zadnje: ukaz samo lastnika", () => {
   it("fraze; »razveljavi vnos« ostane Ctrl+Z, golo »razveljavi« in stavek z vec besedami nista ukaz; ni lokalni ukaz za MCP, postopek in vticnico", () => {
     const je = (ukazi as { jeRazveljaviZadnje?: (s: string) => boolean }).jeRazveljaviZadnje;
     assert.ok(je, "jeRazveljaviZadnje obstaja");
-    for (const s of ["razveljavi zadnje", "Razveljavi zadnji zapis.", "Lina, prosim razveljavi zadnjo spremembo", "undo last", "Undo the last change"]) {
+    for (const s of ["razveljavi zadnje", "Razveljavi zadnji zapis.", "Lina, prosim razveljavi zadnjo spremembo", "undo last", "Undo the last change",
+      // besede z gumbov na kartici naloge
+      sl2.orkRazveljavi, sl2.orkRazveljaviPremik, en2.orkRazveljavi, en2.orkRazveljaviPremik, "razveljavi zadnji premik", "Razveljavi zadnji premik datoteke.", "undo the last move", "undo the last file write"]) {
       assert.equal(je(s), true, s);
       assert.equal(ukazi.razberiLokalniUkaz(s), null, `${s}: ne gre skozi pot, ki jo ima tudi MCP`);
     }
-    for (const s of ["razveljavi", "razveljavi vnos", "undo typing", "undo", "ne razveljavi zadnje", "razveljavi zadnje naročilo", "v dokumentu pise razveljavi zadnje"]) assert.equal(je(s), false, s);
+    for (const s of ["razveljavi", "razveljavi vnos", "undo typing", "undo", "ne razveljavi zadnje", "razveljavi zadnje naročilo", "razveljavi zadnji premik sestanka", "undo last file move to trash", "undo last file change", "v dokumentu pise razveljavi zadnje"]) assert.equal(je(s), false, s);
     assert.deepEqual(ukazi.razberiLokalniUkaz("razveljavi vnos"), { vrsta: "tipke", tipke: "ctrl+z" });
   });
 
@@ -672,7 +675,7 @@ describe("razveljavi zadnje: ukaz samo lastnika", () => {
 
   it("oba vhoda v functions.ts podata zeton lupine na pravo mesto (izLupine, ne izPovezaveOS)", () => {
     const fn = readFileSync(new URL("./functions.ts", import.meta.url), "utf8");
-    assert.match(fn, /razveljaviKotLastnik\(await sessionToken\(\), await zahtevaIzLupine\(\), data\.id\)/);
+    assert.match(fn, /razveljaviKotLastnik\(await sessionToken\(\), await zahtevaIzLupine\(\), data\.id, undefined, undefined, data\.klic\)/);
     assert.match(fn, /asistentPogovorZId\(.*data\.priponke : undefined, undefined, undefined, undefined, undefined, await zahtevaIzLupine\(\), data\?\.tipkano === true\);/);
     assert.match(fn, /function zahtevaIzLupine\(\)[\s\S]{0,200}return veljavenZetonLupine\(getRequest\(\)\.headers\.get\(GLAVA_LUPINE\), zetonLupine\(\)\);/);
   });
