@@ -370,6 +370,8 @@ describe("claude-naloge: locitev", () => {
       "lib/lina/asistent-telefon.server.ts",
       "lib/lina/claude-naloge-vodja.server.ts",
       "lib/lina/claude-naloge-vodja.ts",
+      // 22. 12. 2026 (0.2.64): lastnikove vpisane mape bere iz datoteke stanja (samo njeno ime); uvazajo jo zagon naloge, programerska pot in projekt, pot klica ne
+      "lib/lina/delovna-mapa.server.ts",
       "lib/lina/functions.ts",
       "lib/lina/hiter-zagon-orkestratorja.server.ts",
       // 6. 12. 2026: gumb z mapo v seji naloge preveri razrešeno pot proti mejam orodij (mapa podatkov, prepovedane mape); uvaža

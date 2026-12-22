@@ -7,6 +7,7 @@ import { execFile, spawn } from "node:child_process";
 import { readdir, readFile, realpath } from "node:fs/promises";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
 import { razresiJezikUporabnika } from "./jezik.server.ts";
+import { prosiZaPonavljanje } from "./ponavljanje.ts";
 import { homedir } from "node:os";
 import path from "node:path";
 
@@ -84,7 +85,7 @@ const NI_PROGRAM = /^(?:datoteko|datoteka|stran|spletno|mapo|mapa|povezavo|naslo
 /** Ime programa iz ukaza ali null (datoteka, stran, stavek z »in«/»and«); izrecno = ukaz ima besedo program/aplikacijo/app. */
 export function zaznajOdpiranjePrograma(besedilo: string): { ime: string; izrecno: boolean; namen?: Namen } | null {
   // »na računalniku« / »on the computer« je samo kraj, ne del imena ali namena
-  if (besedilo.length > 200) return null; // kratek ukaz; dolgo besedilo je naloga (in meja za regex)
+  if (besedilo.length > 200 || prosiZaPonavljanje(besedilo)) return null; // kratek ukaz; dolgo besedilo je naloga (in meja za regex), »vsak dan ob 7h odpri ...« rutina
   const brezKraja = besedilo.trim().replace(/(?<=^(?:lina[,\s]+)?\S+\s+(?:mi\s+)?)(?:nek|neko|nekak|kak|kakšen|kaksen|any|some)\s+/iu, "").replace(/,?\s+(?:na|v)\s+ra[cč]unalnik\w*|,?\s+on\s+(?:the|my)\s+(?:computer|pc)\b/giu, "");
   const m = GLAGOL.exec(brezKraja.replace(/^((?:lina[,\s]+)?(?:open|launch|start))\s+(?:an?|the)\s+/iu, "$1 "));
   const ostanek = m?.[3]?.trim().replace(/^,\s*/, "");

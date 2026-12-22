@@ -9,6 +9,7 @@ import type { Izvajalec, Naloga, Dogodek } from "./asistent.server.ts";
 import type { Dokaz, VirNadaljevanja } from "./kanal-claude.ts";
 import { IzvajalecOrkestrator } from "./izvajalec-orkestrator.server.ts";
 import { IzvajalecClaudeCode } from "./asistent.server.ts";
+import { prosiZaPonavljanje } from "./ponavljanje.ts";
 
 export type MoznostiIzvajalcaLina = {
   orkestrator: IzvajalecOrkestrator;
@@ -42,7 +43,8 @@ export class IzvajalecLina implements Izvajalec {
 
     // Ce naloga izrecno zahteva Claude Code in je ta na voljo, uporabi Claude Code
     const izrecnoClaude = /\bclaude\b/i.test(naloga.besedilo);
-    const izbrani: Izvajalec = (izrecnoClaude && claudeAktiven) || !orkAktiven
+    // rutino shrani (ali zanjo vprasa) izvajalec orkestratorja; seja Claude Code bi stavek izvedla enkrat
+    const izbrani: Izvajalec = ((izrecnoClaude && claudeAktiven) || !orkAktiven) && !prosiZaPonavljanje(naloga.besedilo)
       ? this.claude
       : this.orkestrator;
 

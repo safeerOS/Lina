@@ -5,6 +5,8 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 import type { Jezik } from "./besedila.ts";
+import { opisDni } from "./openbot/routine-planner.ts";
+import { razumiPonavljanje } from "./ponavljanje.ts";
 
 export const N8N_PRIVZETI_NASLOV = "http://127.0.0.1:5678";
 export const N8N_IME_VSEBNIKA = "lina-dodatek-n8n";
@@ -166,93 +168,38 @@ export type UrnikN8n = {
   minuta?: number;
   /** 0 = nedelja .. 6 = sobota (n8n scheduleTrigger triggerAtDay). */
   dan?: number;
+  /** Vec dni v tednu (delovniki). */
+  dnevi?: number[];
   interval: number;
   opisSl: string;
   opisEn: string;
 };
 
-const DNEVI_SL: Array<[RegExp, number, string, string]> = [
-  [/\b(?:nedelj[oaei]|ned)\b/i, 0, "vsako nedeljo", "every Sunday"],
-  [/\b(?:ponedelj(?:ek|ka|kom|ku)|pon)\b/i, 1, "vsak ponedeljek", "every Monday"],
-  [/\b(?:tor(?:ek|ka|kom|ku)|tor)\b/i, 2, "vsak torek", "every Tuesday"],
-  [/\b(?:sred[oaei]|sre)\b/i, 3, "vsako sredo", "every Wednesday"],
-  [/\b(?:[cč]etrt(?:ek|ka|kom|ku)|[cč]et)\b/i, 4, "vsak četrtek", "every Thursday"],
-  [/\b(?:pet(?:ek|ka|kom|ku)|pet)\b/i, 5, "vsak petek", "every Friday"],
-  [/\b(?:sobot[oaei]|sob)\b/i, 6, "vsako soboto", "every Saturday"],
-];
-
-const DNEVI_EN: Array<[RegExp, number, string, string]> = [
-  [/\bsundays?\b/i, 0, "vsako nedeljo", "every Sunday"],
-  [/\bmondays?\b/i, 1, "vsak ponedeljek", "every Monday"],
-  [/\btuesdays?\b/i, 2, "vsak torek", "every Tuesday"],
-  [/\bwednesdays?\b/i, 3, "vsako sredo", "every Wednesday"],
-  [/\bthursdays?\b/i, 4, "vsak četrtek", "every Thursday"],
-  [/\bfridays?\b/i, 5, "vsak petek", "every Friday"],
-  [/\bsaturdays?\b/i, 6, "vsako soboto", "every Saturday"],
-];
-
-const dve = (n: number) => String(n).padStart(2, "0");
-
-function razberiUro(s: string): { ura: number; minuta: number } | null {
-  // ob 7:00, ob 07.30, ob 7h, ob 7, at 7:00, at 7:30 pm, at 8 am
-  const m = /\b(?:ob|at)\s+(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|h|uri|urah)?\b/i.exec(s);
-  if (!m) return null;
-  let ura = Number(m[1]);
-  const minuta = m[2] ? Number(m[2]) : 0;
-  const ozn = (m[3] ?? "").toLowerCase();
-  if (ozn === "pm" && ura >= 1 && ura <= 11) ura += 12;
-  if (ozn === "am" && ura === 12) ura = 0;
-  if (!Number.isInteger(ura) || ura < 0 || ura > 23 || !Number.isInteger(minuta) || minuta < 0 || minuta > 59) return null;
-  return { ura, minuta };
+/**
+ * Urnik toka iz opisa: isto branje kot pri rutinah (ponavljanje.ts). "nejasen" = opis hoce ponavljanje, ki ga ne razumem zanesljivo ali ga
+ * sprozilec n8n v enem pravilu ne zmore (»ob 7 in 19«, »vsakih 90 minut«); null = ponavljanja v opisu ni (ura v vsebini ni urnik).
+ */
+function urnikOpisa(opis: string): UrnikN8n | "nejasen" | null {
+  const r = razumiPonavljanje(ocistiBesediloN8n(opis, 500), { narocilo: true });
+  if (r.izid !== "urnik") return r.izid === "vprasanje" ? "nejasen" : null;
+  const u = r.urnik;
+  if (u.vrsta === "interval") {
+    const { minut } = u;
+    if (minut >= 1 && minut < 60) return { vrsta: "minutno", interval: minut, opisSl: `vsakih ${minut} min`, opisEn: `every ${minut} min` };
+    const n = minut / 60;
+    if (!Number.isInteger(n) || n < 1 || n > 24) return "nejasen";
+    return { vrsta: "urno", interval: n, opisSl: n === 1 ? "vsako uro" : `vsakih ${n} ur`, opisEn: n === 1 ? "every hour" : `every ${n} hours` };
+  }
+  const cas = `${String(u.ura).padStart(2, "0")}:${String(u.minuta).padStart(2, "0")}`;
+  const dni = opisDni(u);
+  const osnova = { ura: u.ura, minuta: u.minuta, interval: 1, opisSl: `${dni.sl} ob ${cas}`, opisEn: `${dni.en} at ${cas}` };
+  if (u.samoDelovniki) return { ...osnova, vrsta: "tedensko", dan: 1, dnevi: [1, 2, 3, 4, 5] };
+  return u.danVTednu === undefined ? { ...osnova, vrsta: "dnevno" } : { ...osnova, vrsta: "tedensko", dan: u.danVTednu };
 }
 
 export function razberiUrnikIzOpisa(opis: string): UrnikN8n | null {
-  const s = ocistiBesediloN8n(opis, 500);
-  if (!s) return null;
-
-  const minM = /\b(?:vsakih|na|every)\s+(\d{1,2})\s*(?:minut\w*|mins?|minutes?)\b/i.exec(s);
-  if (minM) {
-    const n = Math.max(1, Math.min(59, Number(minM[1])));
-    return { vrsta: "minutno", interval: n, opisSl: `vsakih ${n} min`, opisEn: `every ${n} min` };
-  }
-
-  const uraM = /\b(?:vsako\s+uro|every\s+hour|hourly|(?:vsak(?:e|ih)|na|every)\s+(\d{1,2})\s*(?:ur\w*|hours?|hrs?))\b/i.exec(s);
-  if (uraM) {
-    const n = uraM[1] ? Math.max(1, Math.min(24, Number(uraM[1]))) : 1;
-    return {
-      vrsta: "urno",
-      interval: n,
-      opisSl: n === 1 ? "vsako uro" : `vsakih ${n} ur`,
-      opisEn: n === 1 ? "every hour" : `every ${n} hours`,
-    };
-  }
-
-  const cas = razberiUro(s);
-
-  for (const [rx, dan, slDan, enDan] of [...DNEVI_SL, ...DNEVI_EN]) {
-    if (rx.test(s)) {
-      const ura = cas?.ura ?? 8;
-      const minuta = cas?.minuta ?? 0;
-      const uStr = `${dve(ura)}:${dve(minuta)}`;
-      return { vrsta: "tedensko", dan, ura, minuta, interval: 1, opisSl: `${slDan} ob ${uStr}`, opisEn: `${enDan} at ${uStr}` };
-    }
-  }
-
-  if (/\b(?:tedensko|vsak\s+teden|weekly|every\s+week)\b/i.test(s)) {
-    const ura = cas?.ura ?? 8;
-    const minuta = cas?.minuta ?? 0;
-    const uStr = `${dve(ura)}:${dve(minuta)}`;
-    return { vrsta: "tedensko", dan: 1, ura, minuta, interval: 1, opisSl: `tedensko ob ${uStr}`, opisEn: `weekly at ${uStr}` };
-  }
-
-  if (/\b(?:vsak\s+dan|vsako\s+jutro|dnevno|every\s+day|every\s+morning|daily)\b/i.test(s) || cas !== null) {
-    const ura = cas?.ura ?? 8;
-    const minuta = cas?.minuta ?? 0;
-    const uStr = `${dve(ura)}:${dve(minuta)}`;
-    return { vrsta: "dnevno", ura, minuta, interval: 1, opisSl: `vsak dan ob ${uStr}`, opisEn: `every day at ${uStr}` };
-  }
-
-  return null;
+  const u = urnikOpisa(opis);
+  return u === "nejasen" ? null : u;
 }
 
 /** Dovoli samo javni https:// URL za varno branje (brez localhost, zasebnih IP, poverilnic). */
@@ -385,7 +332,8 @@ export function sestaviTokIzOpisa(
 ): { definicija: DefinicijaTokaN8n; povzetek: string; urnikOpis: string | null } {
   const cistOpis = ocistiBesediloN8n(opis, 400);
   const imeToka = imeIzOpisa(cistOpis, ime);
-  const urnik = razberiUrnikIzOpisa(cistOpis);
+  const razbran = urnikOpisa(cistOpis);
+  const urnik = razbran === "nejasen" ? null : razbran;
   const url = varenJavniHttpsUrl(cistOpis);
   const kategorija = kategorijaIzOpisa(cistOpis);
 
@@ -411,7 +359,7 @@ export function sestaviTokIzOpisa(
         : urnik.vrsta === "urno"
           ? { field: "hours", hoursInterval: urnik.interval }
           : urnik.vrsta === "tedensko"
-            ? { field: "weeks", weeksInterval: 1, triggerAtDay: [urnik.dan ?? 1], triggerAtHour: urnik.ura ?? 8, triggerAtMinute: urnik.minuta ?? 0 }
+            ? { field: "weeks", weeksInterval: 1, triggerAtDay: urnik.dnevi ?? [urnik.dan ?? 1], triggerAtHour: urnik.ura ?? 8, triggerAtMinute: urnik.minuta ?? 0 }
             : { field: "days", daysInterval: 1, triggerAtHour: urnik.ura ?? 8, triggerAtMinute: urnik.minuta ?? 0 };
     nodes.push({
       id: "lina-trigger-1",
@@ -498,10 +446,14 @@ export function sestaviTokIzOpisa(
   };
 
   const koraki = nodes.map((n) => n.name).join(" → ");
+  // opis hoce ponavljanje, tok pa ga nima: lastnik mora to izvedeti pred potrditvijo
+  const rocni = razbran === "nejasen"
+    ? (jezik === "en" ? "manual trigger, because I am not sure about the schedule in the description - set it in n8n or describe it as “every day at 7:30”" : "ročni zagon, ker urnika v opisu ne razumem zanesljivo - nastavi ga v n8n ali ga opiši kot »vsak dan ob 7.30«")
+    : (jezik === "en" ? "manual trigger" : "ročni zagon");
   const povzetek =
     jezik === "en"
-      ? `Workflow "${imeToka}" (${urnikOpis ?? "manual trigger"}; steps: ${koraki}; created inactive).`
-      : `Tok »${imeToka}« (${urnikOpis ?? "ročni zagon"}; koraki: ${koraki}; ustvarjen neaktiven).`;
+      ? `Workflow "${imeToka}" (${urnikOpis ?? rocni}; steps: ${koraki}; created inactive).`
+      : `Tok »${imeToka}« (${urnikOpis ?? rocni}; koraki: ${koraki}; ustvarjen neaktiven).`;
 
   return { definicija, povzetek, urnikOpis };
 }

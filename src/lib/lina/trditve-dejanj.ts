@@ -7,6 +7,7 @@
  * in dejanja bi bil potreben klasifikator.
  */
 import { fold } from "./guards.ts";
+import { casovniCleni } from "./ponavljanje-cas.ts";
 
 /** Glagol opravljenega dejanja (prva oseba, SL zenski spol; EN have + deleznik). */
 const GLAGOL = /\b(?:(?:sem\s+(?:ze\s+)?(?:ga|jo|ju|jih|to|vam|ti)?\s*)?(?:zapisala|dodala|nastavila|poslala|shranila|zabelezila|vpisala|razporedila)(?:\s+sem)?|zabelezeno|zapisano|dodano|poslano|noted|i(?:'ve|\s+have)\s+(?:\w+\s+)?(?:noted|added|set|scheduled|sent|saved|booked|put))\b/g;
@@ -34,6 +35,53 @@ export function trdiDejanje(besedilo: string): boolean {
     if (PREDMET.test(okno) || CAS.test(okno)) return true;
   }
   return false;
+}
+
+/** Konec povedi; pika vrstilnega stevnika in okrajsave (»ob 7. uri bom ...«, "7:00 a.m. and ...") ni konec. */
+export const KONEC_POVEDI = /(?<=[.!?])(?<!(?:(?<![\d.])\d{1,2}|\b[ap]\.m|\b(?:npr|oz|št))\.(?=\s+\p{Ll}))\s+/u;
+
+const O_RUTINI = /\b(?:rutin|routine|(?:ponavljajoc|samodejn|recurring|scheduled|automated)\w* (?:se )?(?:nalog|opravil|opomnik|task|job|check|reminder))/;
+/** Stvar, ki je ob izrazu ponavljanja rutina z drugim imenom (»naloga je načrtovana za vsak dan«). */
+const KOT_RUTINA = /\b(?:nalog|opravil|urnik|alarm|budilk|opomnik|preverjanj|task|job|schedule|check|reminder)/;
+const IZID_RUTINE = /\b(?:porocil|povzet|pregled|obvestil|sporocil|kopij|vreme|report|summary|update|backup|weather)/;
+/** Dejanje nad rutino (»ustvarila«, »created«), stanje po njem (»nastavljena«, »is active«) in njen konec (»ustavljena«, »is paused«). */
+const RUTINA_DEJANJE = /\b(?:(?:ustvaril|shranil|nastavil|dodal|pripravil|vklopil|aktiviral|uredil|spremenil|izbrisal|ustavil|posodobil|zapisal|vzpostavil|izklopil|odstranil|prestavil|premaknil|razporedil|prekinil|preklical|onemogocil|omogocil|ukinil|nacrtoval|zagnal|pognal|sprozil)[aoi]?|(?:prestavljen|premaknjen|spremenjen|posodobljen)[aoi]?|(?:is|has been|was) (?:now )?(?:moved|changed|updated|rescheduled)|(?:created?|saved?|set|added|add|scheduled?|updated?|deleted?|enabled?|stopped|changed?|paused?|disabled?|removed?|moved?|cancell?ed|cancel|started|activated?|resumed?|rescheduled?|turned (?:on|off))(?= (?:up )?(?:a|an|the|your|this|that|it)\b))\b/;
+const RUTINA_STANJE = /\b(?:je|so|bo|bodo|is|are|has been|have been|was)\s+(?:\w+\s+){0,3}(?:nastavljen|ustvarjen|shranjen|aktivn|vklopljen|pripravljen|dodan|urejen|vzpostavljen|razporejen|nacrtovan|samodejn|v teku|set|created|saved|active|enabled|ready|scheduled|added|running)\w*|\b(?:nastavljen|ustvarjen|shranjen|vklopljen|dodan|razporejen|nacrtovan)[aoi]?(?: je)?\b|\b(?:deluje|tece|se izvaja|bo tekla|bo izvedla|bo izvajala|will run|runs)\b|\broutine (?:created|saved|added|set|scheduled|enabled)\b/;
+const RUTINA_KONEC = /\b(?:izbrisan|ustavljen|zaustavljen|izklopljen|odstranjen|ukinjen|preklican|onemogocen|prekinjen|neaktivn)[aoi]?\b|\b(?:deleted|paused|disabled|removed|stopped|cancell?ed|inactive|turned off)\b/;
+/** Naslov brez glagola: »Nastavljeno: vsak dan ob 7.00 ...«, »Dodano v rutine.« */
+const RUTINA_NASLOV = /^\W*(?:nastavljeno|shranjeno|dodano|razporejeno|nacrtovano|vklopljeno|scheduled|saved|added|activated|enabled)\b/;
+/** »Naloga je zdaj samodejna« pove ponavljanje brez urnika. */
+const NALOGA_SAMODEJNA = /\b(?:nalog|opravil|preverjanj|task|job|check)\w*\b.{0,40}\b(?:je|is)\b.{0,20}\b(?:samodejn|avtomatizir|avtomatsk|ponavljajoc|automatic|automated|recurring)/;
+const BO_PRISLO = /\b(?:bo|bodo)\b.{0,40}\b(?:pris(?:el|l)|prihaj|poslan|pripravljen|naredil|narejen)|\bwill (?:be (?:sent|ready)|arrive|come)\b/;
+/** Obljuba ponavljanja (»vsak dan ob 7 ti bom poslala«, »vsako jutro dobiš«). */
+const OBLJUBA_PONAVLJANJA = /\b(?:bos (?:dobi|preje)\w+|dobis|prejmes|preverim|preverjam|posljem|posiljam|povem|javim|sporocim|you'?ll (?:get|receive)|you will (?:get|receive))\b/;
+
+/**
+ * Ali poved modela trdi, da je rutino ustvarila ali spremenila (»dejanje«), da ponavljanje ze velja (»stanje«) ali da ne velja vec
+ * (»ustavljeno«); null = ne. osnutek: besedilo pise za lastnika (»vsak dan te bom poklical«), zato steje samo poved o rutini.
+ */
+export function trdiRutino(poved: string, osnutek = false): "dejanje" | "stanje" | "ustavljeno" | null {
+  const f = fold(poved.slice(0, 2000).replace(/\u2019/g, "'").replace(/\s+/g, " ")).replace(/\bvsakic,? ko\b/g, "vsakic"); // »ko« je tu del ponavljanja, ne pogoj
+  // vprasanje, ponudba ali razlaga (»..., če želiš«, »..., ko jo vklopiš«) ni trditev
+  if (/\?\s*\S{0,2}$/.test(f) || /\b(?:ce|ko|if|when|once)\b(?: \S+){0,4}? (?:\w{2,}[aei]s|you)\b/.test(f)) return null;
+  const zadetek = (re: RegExp): boolean => {
+    const m = re.exec(f);
+    // zanikanje, pogoj in navodilo lastniku pred trditvijo (»rutina ni ustvarjena«, »ko napišeš uro, bo rutina shranjena«) niso trditev
+    return !!m && !/\b(?:nisem|ni|niso|ne|not|never|no|didn't|haven't|can't|cannot|ce|ko|dokler|if|once|when|until|lahko|can)\b[^.!?]{0,60}$/.test(f.slice(0, m.index)) && !/\b(?:ni|ne|not|never)\b/.test(m[0]);
+  };
+  const oRutini = O_RUTINI.test(f);
+  const cleni = casovniCleni(poved).cl.filter((c) => c.v === "P");
+  const ponavljanje = cleni.some((c) => !c.leUkaz); // »ob zagonu« je v odgovoru modela opis, »obvestila te bom o vsaki spremembi« pa obljuba
+  if (oRutini || (!osnutek && ponavljanje && KOT_RUTINA.test(f))) {
+    if (zadetek(RUTINA_DEJANJE)) return /\b(?:sem|bom|i|i've|i'll)\b|jen[aoi]?\b|\b(?:is|been|was)\b/.test(f) ? "dejanje" : "stanje";
+    if (zadetek(RUTINA_KONEC)) return "ustavljeno";
+    if (zadetek(RUTINA_STANJE)) return "stanje";
+  }
+  if (osnutek) return null;
+  if (RUTINA_NASLOV.test(f) && (ponavljanje || oRutini)) return "stanje";
+  if (zadetek(NALOGA_SAMODEJNA)) return "stanje";
+  if (cleni.length && zadetek(/\b(?:bom|i'?ll|i will)\b/)) return "stanje";
+  return ponavljanje && (zadetek(OBLJUBA_PONAVLJANJA) || (IZID_RUTINE.test(f) && zadetek(BO_PRISLO))) ? "stanje" : null;
 }
 
 /** Oznaka, ki jo koda doda odgovoru s trditvijo neizvedenega dejanja (velja za TA odgovor). */

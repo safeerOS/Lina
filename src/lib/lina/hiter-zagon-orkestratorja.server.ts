@@ -1,8 +1,10 @@
-import { lstat, mkdir } from "node:fs/promises";
+import { lstat, mkdir, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { pogovorBrain } from "./keys.server.ts";
 import { mejeOrodijOrkestratorja } from "./claude-naloge.server.ts";
+import { brezOpisaPrograma, izberiDelovnoMapo, povedaneMape, skupnaMapa, vpisaneMape, vprasanjeMape, zapisanePoti } from "./delovna-mapa.server.ts";
+import { ciljIzUkazaZagona } from "./ukaz-zagona.ts";
 
 /**
  * Hitri zagon orkestratorja, vzporedna priprava delovnega okolja in zascita pred halucinacijami v pogovoru.
@@ -106,7 +108,7 @@ export function jeHalucinacijaIzvedbe(odgovorModela: string, besediloLastnika: s
 export function ciljNalogeIzPogovora(prejsnjaLastnikova: readonly string[], novo: string): string {
   const jeNaloga = (b: string) =>
     b.trim().length >= 25 && !INFORMATIVNO_VPRASANJE.test(b.trim()) && !(b.trim().length < 60 && /\bzakaj\b|ni\s+pri[sš]lo|ni\s+nastal|se\s+ni\b/iu.test(b)) && !/^[•\-\s]*\S+:\s*\/\S+\s*$/u.test(b.trim());
-  const poti = (b: string) => b.match(/\/(?:home|tmp|mnt|media)\/[^\s"'`)]+/g) ?? [];
+  const poti = (b: string) => zapisanePoti(b, homedir()).map((p) => (/\s/.test(p) ? `"${p}"` : p));
   if (jeNaloga(novo)) return novo;
   const vsa = [...prejsnjaLastnikova.slice(-8), novo];
   for (let i = vsa.length - 2; i >= 0; i--) {
@@ -134,6 +136,8 @@ export type IzidHitregaZagona = {
   modelOpis: string | null;
   delovnaMapa: string | null;
   samodejnoUstvarjena: boolean;
+  /** Mapa novega projekta ni jasna: nic ni ustvarjeno, klicatelj vrne vprasanje lastniku. */
+  vprasanje?: { sl: string; en: string };
 };
 
 /**
@@ -157,37 +161,100 @@ export async function pripraviMapoProjekta(baza: string, cilj: string): Promise<
   return { pot, sveza: true };
 }
 
+const NOV_GLAGOL = "ustvari|naredi|zgradi|pripravi|napi[sš]i|sprogramiraj|izdelaj|razvij|create|make|build|write|develop|code";
+const NOV_DOLOCILO = "mi|nam|en|eno|nov\\p{L}*|majhe?n\\p{L}*|manj[sš]\\p{L}*|preprost\\p{L}*|enostave?n\\p{L}*|krate?k\\p{L}*|spletn\\p{L}*|testn\\p{L}*|namizn\\p{L}*|mobiln\\p{L}*|mal\\p{L}*|hit(?:er|r\\p{L}+)|uporab\\p{L}*|me|us|an?|the|new|small|simple|tiny|little|quick|useful|desktop|web|python|node|bash|javascript|js|php|html";
+// samostalnik v sklonu predmeta: »projektno poročilo«, »programski načrt« in »tools list« niso nov projekt
+const NOV_PREDMET = "program(?:[cč]e?k\\p{L}*)?|aplikacij(?:[eo]|ic\\p{L}+)|projekt|stran(?:i|jo)?(?!\\s+v\\s+(?:excel|word|preglednic|dokument))|spleti[sš][cč]e|orodje|skript(?:[eo]|ico)?|kalkulator(?:[cč]ek)?|igr(?:o|ico)|bota?|apps?|scripts?|(?:web ?)?(?:site|page)|websites?|tool|program|project|game|calculator";
+/** Lastnik naroca nov program ali stran (»naredi mi programček«, »napiši skripto«), ne dela na obstojecem. */
+export const zeliNovProjekt = (cilj: string): boolean => NOV_PROJEKT.test(cilj);
+const NOV_PROJEKT = new RegExp(`(?<!\\p{L})(?:${NOV_GLAGOL})\\s+(?:(?:${NOV_DOLOCILO})\\s+){0,4}(?:${NOV_PREDMET})(?!\\p{L})`, "iu");
+/** Glavni stavek narocila programa: v njem je mapa programa, opis (»ki bere ~/a.csv«) je ne pove. */
+const glavniStavek = (cilj: string): string => {
+  const m = NOV_PROJEKT.exec(cilj) ?? new RegExp(`(?<!\\p{L})(?:${NOV_GLAGOL})(?!\\p{L})`, "iu").exec(cilj);
+  return brezOpisaPrograma(cilj, m ? m.index + m[0].length : 0);
+};
+
+/**
+ * Mapa programerske poti (nova ali prazna). Zaznava pot odreze pri presledku in imena mape ne pozna: zapisana pot velja cela, v mapi po imenu
+ * nastane nova podmapa, nejasna je vprasanje. mapa: kot jo vidi zaznava; datoteke: pot do datoteke da njeno mapo.
+ */
+export async function mapaProgramerske(root: string, cilj: string, mapa: string | null, datoteke: boolean, dom: string): Promise<{ mapa: string | null } | { vprasanje: { sl: string; en: string } }> {
+  const [{ dovoljene }, vpisane] = await Promise.all([mejeOrodijOrkestratorja(root, { dom }), vpisaneMape(root)]);
+  const glavni = glavniStavek(cilj);
+  const povedane = povedaneMape(glavni, dovoljene, dom, vpisane).filter((p) => !p.izvzeta);
+  const vprasanje = { vprasanje: vprasanjeMape(povedane, dovoljene, dom, true) };
+  if (povedane.some((p) => p.vprasaj && p.vprasaj !== "neznana")) return vprasanje;
+  const poti = zapisanePoti(glavni, dom, vpisane);
+  if (poti.length && !mapa?.split("/").includes("..")) {
+    const skupna = skupnaMapa(poti);
+    return skupna === undefined ? vprasanje : { mapa: poti.length > 1 ? skupna : datoteke ? mapaMedPotmi(poti) : poti[0]! };
+  }
+  if (!poti.length && zapisanePoti(cilj, dom, vpisane).length) mapa = null; // zaznava je videla pot iz opisa programa
+  if (mapa !== null || !povedane.length) return { mapa };
+  const pot = povedane.length === 1 ? povedane[0]!.pot : undefined;
+  if (!pot) return dovoljene.length || vpisane.length ? vprasanje : { mapa };
+  return { mapa: path.join(pot, `${slugDelovneMape(ciljIzUkazaZagona(cilj))}-${Date.now().toString(36)}`) };
+}
+/** Prva pot, ki ni datoteka, sicer mapa prve datoteke. */
+export const mapaMedPotmi = (poti: readonly string[]): string | null => poti.find((p) => !/\.[A-Za-z0-9]{1,8}$/i.test(p)) ?? poti[0]?.replace(/\/[^/]+\.[A-Za-z0-9]{1,8}$/i, "") ?? null;
+
 export async function pripraviHitriZagon(
   root: string,
   cilj: string,
   dom: string = homedir(),
 ): Promise<IzidHitregaZagona> {
   const zacetek = Date.now();
-  const [brain, meje] = await Promise.all([
+  const [brain, meje, vpisane] = await Promise.all([
     pogovorBrain(root).catch(() => null),
-    mejeOrodijOrkestratorja(root, { dom }).catch(() => ({ dovoljene: [] as string[], podatki: root, prepovedane: [] as string[] })),
+    mejeOrodijOrkestratorja(root, { dom }).catch(() => ({ dovoljene: [] as string[], podatki: root, prepovedane: [] as string[], razlog: undefined })),
+    vpisaneMape(root),
   ]);
 
   const korenNaloge = path.join(dom, "Lina-naloge");
-  const baza = meje.dovoljene.find((m) => m === korenNaloge || m.startsWith(korenNaloge + path.sep)) ?? meje.dovoljene[0] ?? null;
+  const narocaProgram = zeliNovProjekt(cilj);
+  const kraji = narocaProgram ? glavniStavek(cilj) : cilj;
+  const povedane = povedaneMape(kraji, meje.dovoljene, dom, vpisane);
+  const baza = izberiDelovnoMapo(kraji, meje.dovoljene, dom, vpisane);
   let delovnaMapa: string | null = baza;
   let samodejnoUstvarjena = false;
+  const izid = (v: { vprasanje?: { sl: string; en: string } }): IzidHitregaZagona => ({
+    casMs: Date.now() - zacetek,
+    imaModel: Boolean(brain),
+    modelOpis: brain ? `${brain.provider}/${brain.model}` : null,
+    delovnaMapa: v.vprasanje ? null : delovnaMapa,
+    samodejnoUstvarjena,
+    ...v,
+  });
 
-  const imaEksplicitnoPot = /(?:^|\s)(?:~\/|\/(?:home|mnt|tmp|var|opt)\/)/i.test(cilj);
-  const zeliNovProjekt = /\b(?:ustvari|naredi|zgradi|pripravi)\s+(?:nov\w*\s+)?(?:program|aplikacij|projekt|stran|orodje|skript)\b/iu.test(cilj);
+  const vprasaj = () => izid({ vprasanje: vprasanjeMape(povedane, meje.dovoljene, dom) });
+  // mapa je povedana, a ni med dovoljenimi ali ni ena sama: vprasanje, nikoli tiho druga mapa; nepotrjen seznam (razlog) pojasnijo orodja.
+  // Dokler lastnik nima seznama map, ga mapa, ki je na disku ni, ne ustavi: ukaz se izvede (lastnik 12. 12. 2026)
+  const seznam = meje.dovoljene.length > 0 || vpisane.length > 0;
+  if (!meje.razlog && povedane.some((p) => p.vprasaj && (seznam || p.pot || p.vprasaj !== "neznana"))) return vprasaj();
+  const mestaPrograma = zapisanePoti(kraji, dom, vpisane);
+  const imaEksplicitnoPot = mestaPrograma.length > 0;
+  // »naredi program v ~/a ali ~/b«: ena od poti ni nikoli izbrana na tiho
+  if (narocaProgram && imaEksplicitnoPot && skupnaMapa(mestaPrograma) === undefined) return vprasaj();
+  const nov = !imaEksplicitnoPot && narocaProgram;
+  // nov projekt brez jasne mape dela v svezi mapi pod ~/Lina-naloge, nikoli v prvi dovoljeni; ob dveh omenjenih mapah Lina vprasa
+  const novBrezMape = nov && !baza && meje.dovoljene.length > 0;
+  if (novBrezMape && povedane.length > 1) return vprasaj();
   // brez lastnikove mape (ali če izrecno pravi Lina-naloge) dela Lina sama v sveži mapi pod svojo ~/Lina-naloge
-  const svoja = !imaEksplicitnoPot && (/\bLina-naloge\b/i.test(cilj) || (meje.dovoljene.every((m) => m === korenNaloge) && /\b(?:ustvari|naredi|napi[sš]i|zapi[sš]i|pripravi|zgradi|shrani|create|write|build|save)\b/iu.test(cilj)));
+  const svoja = !imaEksplicitnoPot && (novBrezMape || /\bLina-naloge\b/i.test(cilj) || (meje.dovoljene.every((m) => m === korenNaloge) && /\b(?:ustvari|naredi|napi[sš]i|zapi[sš]i|pripravi|zgradi|shrani|create|write|build|save)\b/iu.test(cilj)));
   if (svoja) {
     try {
       await mkdir(korenNaloge, { recursive: true, mode: 0o700 });
+      // prepovedana mapa ali povezava: orodja vanjo ne smejo, zato vprasanje namesto naloge, ki bi obstala
+      if (novBrezMape && !(await mejeOrodijOrkestratorja(root, { dom })).dovoljene.includes(await realpath(korenNaloge))) return vprasaj();
       const pot = path.join(korenNaloge, `${slugDelovneMape(cilj)}-${Date.now().toString(36)}`);
       await mkdir(pot, { mode: 0o700 });
       delovnaMapa = pot;
       samodejnoUstvarjena = true;
     } catch {
+      if (novBrezMape) return vprasaj();
       delovnaMapa = baza;
     }
-  } else if (baza && !imaEksplicitnoPot && zeliNovProjekt) {
+  } else if (baza && nov) {
     try {
       const r = await pripraviMapoProjekta(baza, cilj);
       delovnaMapa = r.pot;
@@ -197,11 +264,5 @@ export async function pripraviHitriZagon(
     }
   }
 
-  return {
-    casMs: Date.now() - zacetek,
-    imaModel: Boolean(brain),
-    modelOpis: brain ? `${brain.provider}/${brain.model}` : null,
-    delovnaMapa,
-    samodejnoUstvarjena,
-  };
+  return izid({});
 }

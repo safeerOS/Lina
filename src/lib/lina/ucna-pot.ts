@@ -4,6 +4,8 @@
  * Trajanje, obseg in povezave so iz nacrta; kjer ta pise splosno (»basic coding«, »core programming«), je vezava nasa.
  * Tecaji so zunanji (MIT, Stanford ...) in imajo svoje pogoje. Cist modul, komentarji brez sumnikov.
  */
+import { prosiZaPonavljanje } from "./ponavljanje.ts";
+
 type Tecaj = { ime: string; tednov: number; ur: readonly [number, number]; prej: readonly string[]; url: string; tema: RegExp };
 const O = "https://github.com/ossu/computer-science/blob/master/coursepages/";
 const MIT = "https://openlearninglibrary.mit.edu/courses/course-v1:";
@@ -54,7 +56,7 @@ const NA_TEDEN = /[\s,(]*(?:po\s+|at\s+|pri\s+)?(\d{1,2})\s*(?:ur\p{L}*|h|hours?
 /** »Učna pot za algoritme, 10 ur na teden«, »Kaj moram znati pred operacijskimi sistemi?«; null = ni taka prosnja ali teme ni v nacrtu. */
 export function ucnaPotIzBesedila(besedilo: string, en = false): string | null {
   const c = besedilo.trim();
-  if (c.length > 200 || c.includes("\n")) return null;
+  if (c.length > 200 || c.includes("\n") || prosiZaPonavljanje(c.replace(NA_TEDEN, ""))) return null; // »10 ur tedensko« je obseg, »vsak dan ob 7h« rutina
   const tedensko = Math.min(60, Number(NA_TEDEN.exec(c)?.[1] ?? 0));
   const g = PROSNJA.exec(c.replace(NA_TEDEN, "").replace(/[\s.?!,]+$/, ""))?.groups;
   const iskano = (g?.a ?? g?.b ?? g?.c)?.trim();

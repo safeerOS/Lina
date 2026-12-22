@@ -1287,6 +1287,24 @@ Velja za VSE naprave (TV, telefon, tablica, racunalnik, test PC, usmerjevalnik) 
 - Preizkusi se poganjajo z LINA_PODROBNI_POTEK=1 (kot scripts/test.mjs) in izhod gre v NOVO mapo (orodje lina-vsi-testi-3.sh zavrne obstoječo); primerjava z osnovo je po datotekah in podtestih.
 - providers.ts: odgovor modela je brez najvecZnakov tiho odrezan na 500 znakov (PRIVZETA_MEJA_ZNAKOV); vsaka nova raba callProvider z daljšim odgovorom nastavi najvecZnakov (do 6000).
 
+## Rutine: ponavljanje v stavku in delovna mapa (0.2.64, 22. 12. 2026)
+- `ponavljanje.ts` (cas: `ponavljanje-cas.ts`, zaprti svet: `ponavljanje-sled.ts`, besede: `ponavljanje-besede.ts`) je EDINI bralnik ponavljanja za
+  pogovor, okno Racunalnik, nalogo s telefona, izhod modela ([[orkestrator: ...]] po IZVIRNEM stavku), ukaz »nova« in n8n. Izidi: urnik, vprasanje, ni.
+  Beseda ponavljanja, ki ni prebrana kot urnik, je vprasanje; »ni« je samo zaprt seznam nedolznih rab v `ponavljanje-sled.ts`. Prosnja za
+  ponavljanje se nikoli ne izvede enkrat, 9.00 velja samo brez vsake sledi casa in Lina to pove. Izhod za lastnika je »zaženi enkrat: ...«.
+- Tipkarska napaka v besedi ponavljanja (`zatipkano`; ena, pri 8 ali vec crkah dve) je vprasanje, nikoli urnik ali enkratna naloga. Resnicna beseda,
+  ki je tako blizu, gre v `PRAVA_BESEDA` in v preizkus »čisti pari«; sestavljalec stavkov meri oboje.
+- Nova bliznjica pred modelom (odpri program, izdaja, programerska naloga ...) mora stavek, za katerega velja `prosiZaPonavljanje`, pustiti pri miru.
+- Mreza pod bralnikom: kjer je v stavku kakrsna koli sled ponavljanja ali cakanja (`omenjaPonavljanje`), ura ali »N minut« (`omenjaUro`), zagon enkratne
+  naloge to pove (`opombaEnkrat`: »Nalogo izvedem enkrat ...«; listina, neposreden zagon, telefon, programerska naloga). Nova pot, ki zazene enkratno nalogo iz lastnikovega stavka, jo doda.
+- Zgresen stavek gre najprej v `rutina-stavki-0264.json` (izid na roko), nov glagol, okvir ali izraz v `rutina-zgradbe-0264.json` (vsak okvir z vsakim
+  izrazom), nato popravek VZROKA, ne izjema. Dolg tek: `LINA_STAVKOV=250000 LINA_SEME=7 node --test src/lib/lina/rutina-stavki-0264.test.ts`.
+- Delovna mapa (`delovna-mapa.server.ts`): povedana mapa je ena od dovoljenih, sicer Lina vprasa; krajsa, istoimenska ali Linina mapa je nikoli
+  tiho ne nadomesti. Nov projekt brez mape gre v ~/Lina-naloge; njegovo mapo pove samo glavni stavek (`brezOpisaPrograma`: poti za »ki«, »da«, »that«,
+  »to« opisujejo program), dve mapi sta vprasanje. Dokler lastnik nima seznama map, mapa, ki je na disku ni, ukaza ne ustavi.
+- Ena ziva naloga na mapo: vsak nov zacetek naloge gre skozi `vProstoMapo` ali `pripniVProstoMapo` (projekt.server.ts), nikoli naravnost v
+  `pripniNalogo`; `MapaZasedena` je besedilo za lastnika (telefon jo dobi kot izid, ker besedila izjem ne vidi).
+
 ## Samoucenje (lastnik 21. 11. 2026) - v kodi se NI
 - Besede lastnika: »Mi in lina znamo uporabljati če ne, se naučimo«; »želim da lina odgovori na vprašanja ki ji uporabik in naredi nalogo ko jo uporabik zada če ne zna pogleda to stran in se nauči« (stran: learn-anything.xyz); »Lina je naj ima moznost samučenja«; »Znanje si zapisuje v binarno datoteko«.
 - Stikalo »Samoučenje« v Nastavitvah (privzeto vklopljeno: odločitev v korist uporabnika, ČAKA POTRDITEV lastnika).
