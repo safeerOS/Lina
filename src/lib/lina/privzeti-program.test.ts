@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, describe, it } from "node:test";
-import { privzetiProgram } from "./privzeti-program.server.ts";
+import { jeImeDokumenta, privzetiProgram } from "./privzeti-program.server.ts";
 
 const KOREN = mkdtempSync(path.join(tmpdir(), "s64-privzeti-"));
 after(() => rmSync(KOREN, { recursive: true, force: true }));
@@ -28,6 +28,11 @@ function okolje(o: { vnosi?: Record<string, string>; seznami?: Record<string, st
 const ODT = "application/vnd.oasis.opendocument.text";
 const CACHE = (v: string, vrsta = ODT) => ({ "mimeinfo.cache": `[MIME Cache]\n${vrsta}=${v};\n` });
 const PRIVZETO = (v: string, vrsta = ODT) => `[Default Applications]\n${vrsta}=${v}\n`;
+
+it("ime dokumenta v narocilu: koncnica vrste, ki jo Lina odpira, v katerikoli velikosti; beseda, stevilka ali naslov ni ime", () => {
+  assert.deepEqual(["dopis.odt", "CENIK.XLSX", "zapiski.txt", "slika.Jpeg"].filter((x) => !jeImeDokumenta(x)), []);
+  assert.deepEqual(["dopis", "odt", ".odt", "12.5", "itd.", "safeer.si", "skripta.sh", ""].filter(jeImeDokumenta), []);
+});
 
 describe("privzeti program: vrstni red kot v namizju", () => {
   it("lastnikova izbira, nato sistemska, nato dodani programi in na koncu predpomnilnik; nenamescenega preskoci", async () => {

@@ -26,7 +26,7 @@ import { KLIK_DEJANJA, kontekstUpravljanja, kratko, nacinUpravljanja, orodjaUpra
 import { opazujSpremembe, type OpcijeOpazovanja, type ZacetekOpazovanja } from "./spremembe-zaslona.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { okoljeLininegaZaslona } from "./navidezni-zaslon.server.ts";
-import { BESEDILA_PESKOVNIKA, zazeniVPeskovniku } from "./peskovnik-zaslona.server.ts";
+import { BESEDILA_PESKOVNIKA, razlogBrezZagona, zazeniVPeskovniku } from "./peskovnik-zaslona.server.ts";
 import { ustavljenoVse } from "./vrata-dejanj.server.ts";
 import { brezLocil, jePotrditevMcp, jeVprasanjeMcp, KONEC_MCP } from "./ponudba-potrditve.ts";
 import { jeZasebniIp } from "./splet.ts";
@@ -467,7 +467,7 @@ const kjeOdprto = () => (okoljeLininegaZaslona() ? " na Lininem zaslonu" : "");
  */
 export async function zazeniNaZaslonu(k: Kontekst, odv: OdvisnostiLokalnih, caka: boolean, program: string, args: string[], env: NodeJS.ProcessEnv): Promise<{ ok: boolean; razlog?: string; brezOkna?: true }> {
   const v = await ukazNaZaslonu(k, program, args, env);
-  if (!v) return { ok: false, razlog: BESEDILA_PESKOVNIKA[await razresiJezikUporabnika(k.root).catch(() => "sl" as const)]["ni-peskovnika"] };
+  if (!v) return { ok: false, razlog: BESEDILA_PESKOVNIKA[await razresiJezikUporabnika(k.root).catch(() => "sl" as const)][razlogBrezZagona()] };
   const lazni = caka ? odv.pozeni : odv.zazeni;
   if (lazni || !okoljeLininegaZaslona()) return { ok: await (lazni ?? (caka ? pozeni : privzetZagon))(v.program, v.args, v.env) };
   const okno = async () => {

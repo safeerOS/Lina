@@ -616,7 +616,7 @@ export function kontekstUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {
 }
 
 /**
- * N7: program na LININEM zaslonu gre v peskovnik (peskovnik-zaslona.server.ts); null = peskovnika ni, programa ne zaganjaj. Brez Lininega
+ * N7: program na LININEM zaslonu gre v peskovnik (peskovnik-zaslona.server.ts); null = programa ne zaganjaj (razlogBrezZagona). Brez Lininega
  * zaslona (program na lastnikovem zaslonu po njegovem ukazu) ostane ukaz nespremenjen.
  */
 export async function ukazNaZaslonu(k: ReturnType<typeof kontekstUpravljanja>, program: string, args: string[], env: NodeJS.ProcessEnv): Promise<{ program: string; args: string[]; env: NodeJS.ProcessEnv } | null> {

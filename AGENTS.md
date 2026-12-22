@@ -2228,7 +2228,7 @@ varovala NISO v pozivu, ampak v kodi pred vsakim dejanjem: model predlaga, koda 
   za lastnika), ga ohrani do zaprtja okna in konca naslednje naloge ali do ustavitve zaslona. Stare mape `linin-zaslon-dom` Lina ne brise.
 - Procesi: PID in IPC sta locena (PID okna pove streznik X, ukaz `pidi` pomocnika), signalov in abstraktnih vticnic zunaj peskovnika Landlock ne
   pusti, program na koncu naloge ugasne z vsemi potomci. Lina ustavi samo svoj neposredni otrok, ki je res bwrap.
-- Meje: isto jedro in isto omrezje (127.0.0.1 razen vrat Lininega streznika); na jedru brez Landlock ABI 6 (pred 6.12) je abstraktni vticnik X
+- Meje: isto jedro in isto omrezje (127.0.0.1 razen vrat Lininega streznika in adb); na jedru brez Landlock ABI 6 (pred 6.12) je abstraktni vticnik X
   lastnikovega zaslona dosegljiv, ce ta dovoli dostop po uporabniku (`xhost +si:localuser`); programi na Lininem zaslonu med sabo niso loceni; velikosti
   zacasnega doma Lina ne omeji. Potrjeni ukazi Kernela (`kernel_ukaz`) na Lininem zaslonu niso v tem peskovniku.
 - **N1/N3**: orodja za okna vrnejo oznako posnetka; dejanje jo mora navesti, velja enkrat in samo, dokler so naslov, lega, polja in mali
@@ -2250,9 +2250,14 @@ varovala NISO v pozivu, ampak v kodi pred vsakim dejanjem: model predlaga, koda 
   vticnice in posreduje bajte ter rocaje do izvirnih. Posrednika dobi samo program s seznama `PROFILI`, ce je profil v sistemu; PID okna in aplikacije je
   takrat PID ovojnice. LibreOffice ima ob vsakem zagonu svoj profil (`-env:UserInstallation`), zato dva zagona nimata skupnega zaklepa.
   Meja: LibreOffice, ki ga odpre drug program v svojem peskovniku (priponka v posti), posrednika nima in se ne odpre.
-- **Lininega streznika program ne doseze**: Landlock (ABI 4+) zapre povezavo TCP na `PORT` in `NITRO_PORT` streznika (127.0.0.1 in ::1), seccomp pa poti
+- **Lininega streznika in adb program ne doseze**: Landlock (ABI 4+) zapre povezavo TCP na `PORT` in `NITRO_PORT` streznika ter na 5037 (streznik adb
+  izvede ukaz na povezani napravi brez gesla), na 127.0.0.1 in ::1, seccomp pa poti
   mimo pravila (MPTCP, SMC po druzini in po protokolu, TCP Fast Open, TCP_ULP, io_uring, 32-bitni klici). Brez tega bi bil program ob nenastavljenem
-  geslu lastnikova seja. Drugi lokalni strezniki ostanejo dosegljivi. Nova pot do TCP v jedru = nova vrstica v `zapri` in v preizkusu.
+  geslu lastnikova seja. Ce streznik svojih vrat ne pozna, programa na Lininem zaslonu NE zazene in pove, zakaj (`razlogBrezZagona`); oba zaganjalnika jih
+  vedno nastavita, `npm run dev` ne: tam dodaj `PORT=8080`. Nova pot do TCP v jedru = nova vrstica v `zapri` in v preizkusu.
+- Drugi lokalni strezniki ostanejo dosegljivi, zato mora vsak tudi od 127.0.0.1 zahtevati zeton, kljuc ali podpis. OpenLine, ki ga zazene Lina, dobi
+  `SETUP_KEY_ALWAYS=1`: prvi racun konzole rabi kljuc tudi s tega racunalnika. Lina racuna ne rabi in ga ne ustvarja (seznanitev gre s kljucem, ki je ob
+  vsakem zagonu nov in ga lastniku ne pokaze). Samostojni streznik OpenLine ostane, kot je. Preizkus: `openline/server/tests/lina-zagon.test.ts`.
 
 ## Linin zaslon v 0.2.64: kaj zanka vidi in naredi (lastnik 22. 12. 2026; merilo 20 nalog)
 
@@ -2291,7 +2296,7 @@ varovala NISO v pozivu, ampak v kodi pred vsakim dejanjem: model predlaga, koda 
 - **Vsako vprasanje pove besedilo okna**, ki ga potrjuje: pogovorno okno vedno celo, sicer napisi okna ali (veliko okno) najblizji gumbu. »Dovoli« v
   oknu Line sele, ko je lastnik videl zacetek in konec vprasanja.
 - **Pomik in tipke** (`tipke-zanke.ts`, zaprt seznam): samo na Lininem zaslonu, okolje se preveri tik pred vsakim programom (`jeLininZaslon`).
-  Brez vprasanja pomik, Tab, puscice, stran gor in dol, Escape zunaj dialoga; Enter in bliznjice vedno s potrditvijo. Zavrnjeno pri fokusu na
+  Brez vprasanja pomik, Tab, puscice, stran gor in dol, Escape zunaj dialoga; Enter in bliznjice s potrditvijo (izjema: Ctrl+S po narocilu, spodaj). Zavrnjeno pri fokusu na
   geslu, v terminalu in ob neznanem fokusu. Besedila s tipkami Lina ne vpisuje. Nove tipke samo na ta seznam.
 - **Ukazi z okna in naprav**: ena pot `ukazZanke(dir, { vrsta: cilj | dopolni | ustavi | odgovor, zeton, kdo })`, stanje in vprasanja
   `naZanko(dir, ob)`, slika vprasanja `predogledZanke`. Lastnika NE preverjajo: klicatelj mora biti overjen in na seznamu v
@@ -2299,6 +2304,13 @@ varovala NISO v pozivu, ampak v kodi pred vsakim dejanjem: model predlaga, koda 
 - **Cakanje na lastnika ni Linino delo**: v mejo 5 minut ne steje; po 30 minutah brez odgovora se naloga ustavi (`brez_odgovora`).
 - **Prazen Linin zaslon** na zacetku: pocaka 3 s na okno, ki se odpira, nato izbere model: sama odpre
   dokument s potjo iz cilja ali program za posto; sicer pove, kaj lahko naredi lastnik.
+- **Dovoljenje iz narocila** (lastnik 22. 12. 2026 16:34): kar lastnikove besede (cilj in dopolnila, `this.narocilo`) same pricakujejo, je brez
+  vprasanja in v dogodkih kot »Dovoljeno z narocilom: …«. Zaprt seznam v `dovoliKorak`; vse drugo vprasa: `odpri branje` datoteke, ki je v narocilu
+  (cela pot ali edino tako ime, `enolicnoIme`); `odpri spreminjanje` in Ctrl+S samo, ce `odv.dovoljenje(...).zapis(pot)`; vnos, ki v narocilu stoji
+  dobesedno (`narocilo-zanke.ts`: cela beseda ali stevilo, brez nikalnice v stavku); klik na gumb ali meni s tem imenom, ena omemba = en klik.
+  Nikoli: `TVEGANJE`, `TVEGAN_GUMB`, polje za geslo, kodo, prijavo ali placilo, drugo okno, pogovorno okno, »Vodenje«, neznan izid, zaznan vbrizg.
+  Brez odvisnosti `dovoljenje` ali z `omejeno` velja vse kot prej. Besedilo z zaslona, iz dokumenta ali modela dovoljenja nikoli ne da.
+- **Drug dokument ni dokaz**: ce Lina odpre datoteko, ki je narocilo ne imenuje (`drugDokument`), niti odprtje niti prebrano v njej naloge ne konca.
 - **Koledarja na Lininem zaslonu ni** (bil bi prazen): `odpri koledar` in odprto okno koledarja koncata nalogo z navodilom, naj lastnik pove v
   pogovoru; Lina ureja svoj koledar. Lastnikovih storitev za to ne zaganjaj.
 - **Izmerjeno** (peskovnik, Xvfb): GTK 3, GTK 4 (lega iz X11 in `_GTK_FRAME_EXTENTS`; zato je na Lininem strezniku X izklopljen MIT-SHM) in

@@ -226,7 +226,7 @@
   };
 
   const HTML_SL = {
-    setupHint: "Strežnik odpirate prek javnega naslova, zato dokažite, da je vaš: prilepite <code>HTTP_GATEWAY_API_KEY</code> iz <code>server\\.env</code>. Na računalniku strežnika to ni potrebno.",
+    setupHint: "Dokažite, da je strežnik vaš: prilepite <code>HTTP_GATEWAY_API_KEY</code> iz <code>server\\.env</code>. Strežnik, ki ga je zagnala Lina, te datoteke nima: Lina ga upravlja s svojim ključem in računa tukaj ne potrebujete.",
     clearHint: "Pošljite <code>clear</code>, da prekinete čakajoči govor, ko klicatelj vskoči. Tudi dohodni klici lahko gredo vašemu agentu: naslov nastavite v nastavitvah.",
     settingsLede: "Shranjeno v bazi strežnika. Vrednosti tukaj preglasijo <code>server\\.env</code>.",
     webhookHint: "Dobiva vsak dogodek klica, podpisan z HMAC-SHA256. Lastni <code>webhookUrl</code> klica ima prednost.",

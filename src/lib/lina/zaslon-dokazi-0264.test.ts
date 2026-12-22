@@ -400,6 +400,45 @@ describe("dokument z ENIM vprasanjem: korak »odpri branje|spreminjanje | pot«"
     assert.equal((await doKonca(q)).faza, "ustavljeno", q.z.stanje().izid);
     assert.equal(q.s.odprto.length, 1);
   });
+  it("drug dokument, kot ga narocilo imenuje, ni dokaz, tudi ce ga lastnik potrdi (sl in en)", async () => {
+    const DRUG = "/dom/ana/drugo.odt";
+    for (const [cilj, pot, faza] of [
+      [`Odpri ${POT}`, DRUG, "ustavljeno"],
+      [`Odpri ${POT}`, POT, "koncano"],
+      [`Povej, kdaj pride Novak: ${POT}`, DRUG, "ustavljeno"],
+      [`Povej, kdaj pride Novak: ${POT}`, POT, "koncano"],
+      [`Odpri ${POT} in povej, kdaj pride Novak`, DRUG, "ustavljeno"],
+      ["Odpri dopis.odt", POT, "koncano"],
+      ["Odpri dopis", POT, "koncano"],
+      ["Odpri dopis.odt", DRUG, "ustavljeno"],
+      ["Odpri dopis", DRUG, "ustavljeno"],
+      ["Povej, kdaj pride Novak v dopis.odt", DRUG, "ustavljeno"],
+      [`Odpri /dom/bor/dopis.odt`, POT, "ustavljeno"],
+      [`Odpri ${POT}.bak`, POT, "ustavljeno"],
+      ["Odpri ~/dopis.odt", "~/dopis.odt", "koncano"],
+      ["Odpri ~/dopis.odt", "~/drugo.odt", "ustavljeno"],
+      // mapa v narocilu imenuje vse, kar je v njej
+      ["Povej, kdaj pride Novak, dopis je v mapi /dom/ana", POT, "koncano"],
+      ["Povej, kdaj pride Novak, dopis je v ~/Dokumenti/.", "~/Dokumenti/drugo.odt", "koncano"],
+      ["Povej, kdaj pride Novak, spis je v mapi /dom/bor", POT, "ustavljeno"],
+      ["Povej, kdaj pride Novak, spis je v mapi /dom/an", POT, "ustavljeno"],
+      // narocilo ne imenuje nobene datoteke: lastnik jo je dolocil z odgovorom na vprasanje s celo potjo
+      ["Povej, kdaj pride Novak", DRUG, "koncano"],
+    ] as const) for (const jezik of ["sl", "en"] as const) {
+      const p = pisarna([korak("branje", pot), KONEC1], { cilj, jezik, predlog: { pot: pot.replace("~", "/dom/ana") } });
+      const x = await doKonca(p);
+      assert.deepEqual([x.faza, p.s.odprto.length, p.s.vprasanja.length], [faza, 1, 1], `${cilj} -> ${pot}: ${x.izid}`);
+      if (faza === "ustavljeno") assert.match(x.izid, jezik === "sl" ? /^Odprla sem ».+\.odt(?:\.bak)?«, v naročilu pa te datoteke ni/ : /^I opened ".+\.odt(?:\.bak)?", but your request does not name this file/);
+    }
+    // pot modela je povezava na naroceno datoteko
+    const b = pisarna([korak("branje", "/dom/ana/bliznjica.odt"), KONEC1], { cilj: `Povej, kdaj pride Novak: ${POT}`, predlog: { pot: POT } });
+    assert.equal((await doKonca(b)).faza, "koncano", b.z.stanje().izid);
+    // dopolnilo z drugo potjo: velja tudi ta
+    const p = pisarna(["[[korak: cakam | Kateri dopis?]]", korak("branje", DRUG), KONEC1], { cilj: `Odpri ${POT}` });
+    await p.vprasanje("caka_tebe");
+    p.z.dopolni(`Odpri ${DRUG}`);
+    assert.equal((await doKonca(p)).faza, "koncano", p.z.stanje().izid);
+  });
   it("nov cilj ne deduje odprtega dokumenta", async () => {
     const p = pisarna([korak(), "[[korak: cakam | x]]", KONEC1]);
     await p.odgovori("dovoli");

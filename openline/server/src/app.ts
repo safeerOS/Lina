@@ -124,8 +124,8 @@ export function createApp(deps: AppDependencies) {
     const user = deps.auth.sessionUser(deps.auth.sessionToken(request));
     response.json({
       setupRequired,
-      // Creating the first account through a tunnel also needs the setup key from server/.env.
-      setupKeyRequired: setupRequired && !deps.auth.isLocalRequest(request),
+      // Creating the first account through a tunnel (or on a server started by Lina) also needs the setup key.
+      setupKeyRequired: setupRequired && deps.auth.needsSetupKey(deps.auth.isLocalRequest(request)),
       authenticated: Boolean(user) || deps.auth.isAuthorized(request),
       user: user ?? null,
     });

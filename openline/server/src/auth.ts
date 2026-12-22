@@ -66,6 +66,8 @@ export class AuthService {
     private readonly db: Database,
     private readonly rootApiKey: string,
     private readonly loginThrottle = new AttemptThrottle(LOGIN_LIMITS),
+    /** Streznik je zagnala Lina (SETUP_KEY_ALWAYS): program na tem racunalniku ni nujno lastnik, npr. v peskovniku Lininega zaslona. */
+    private readonly setupKeyAlways = false,
   ) {
     this.knownDeviceKey = createHmac("sha256", rootApiKey).update("openline-known-device").digest();
   }
@@ -126,6 +128,7 @@ export class AuthService {
   /**
    * Creates the first account. On this PC (localhost) email and password are enough; through a
    * tunnel the setup key from server/.env is also required, so a stranger can't claim the console.
+   * A server started by Lina asks for it on this PC too (needsSetupKey).
    */
   setup(
     input: { email: string; password: string; setupKey?: string },
@@ -133,7 +136,7 @@ export class AuthService {
     client: ClientId = { key: null, local: false },
   ): "ok" | "invalid_key" | "already_set" | "throttled" {
     if (!this.setupRequired) return "already_set";
-    if (!local) {
+    if (this.needsSetupKey(local)) {
       // Ugibanje kljuca za prvo nastavitev omeji ista meja kot prijavo (I6).
       if (!this.loginThrottle.allowed(client)) return "throttled";
       if (!isApiKeyValid(input.setupKey, this.rootApiKey)) {
@@ -143,6 +146,10 @@ export class AuthService {
     }
     this.addUser(input.email, input.password);
     return "ok";
+  }
+
+  needsSetupKey(local: boolean): boolean {
+    return this.setupKeyAlways || !local;
   }
 
   addUser(email: string, password: string): UserInfo | "exists" {

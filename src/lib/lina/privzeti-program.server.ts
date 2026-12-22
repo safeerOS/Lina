@@ -50,6 +50,9 @@ const VRSTE = new Map(Object.entries({
   png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", bmp: "image/bmp", tif: "image/tiff", tiff: "image/tiff",
 }));
 
+/** Ime datoteke vrste, ki jo Lina odpira (»dopis.odt«). */
+export const jeImeDokumenta = (ime: string): boolean => VRSTE.has(path.extname(ime).slice(1).toLowerCase());
+
 /** Po vsebini; bit x ne pove nicesar (disk FAT ali NTFS ga da vsem datotekam). */
 async function jeIzvrsljiva(pot: string): Promise<boolean> {
   const h = await odpriBrezPovezave(pot, constants.O_RDONLY | constants.O_NONBLOCK);

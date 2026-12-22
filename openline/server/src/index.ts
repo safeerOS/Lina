@@ -61,6 +61,7 @@ if (webhook && !isAllowedLanUrl(webhook, ["https:"])) {
 
 const gateway = createGatewayServer({
   apiKey,
+  setupKeyAlways: process.env.SETUP_KEY_ALWAYS === "1",
   webhookSecret: process.env.WEBHOOK_SECRET,
   defaultWebhookUrl: webhook,
   geminiApiKey: process.env.GEMINI_API_KEY,

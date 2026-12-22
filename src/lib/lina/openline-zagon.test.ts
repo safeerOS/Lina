@@ -65,6 +65,7 @@ const PRICAKOVANI_KLJUCI_OKOLJA = [
   "LINA_STREAM_URL",
   "PORT",
   "PUBLIC_URL",
+  "SETUP_KEY_ALWAYS",
 ];
 
 function aliProcesZivi(pid: number): boolean {
@@ -214,7 +215,7 @@ describe("openline-zagon.server in openline-start.mjs", () => {
       const suroveNastavitve = readFileSync(path.join(ok.root, "openline-povabilo.json"), "utf8");
       assert.equal(suroveNastavitve.includes(shranjeno.kljuc), false, "kljuc API mora biti sifriran na disku");
 
-      // Okolje otroka ima tocno 10 pricakovanih imen, brez GEMINI_API_KEY in NODE_TLS_REJECT_UNAUTHORIZED.
+      // Okolje otroka ima tocno pricakovana imena, brez GEMINI_API_KEY in NODE_TLS_REJECT_UNAUTHORIZED.
       const potOkolja = path.join(ok.root, "openline", "okolje.json");
       const surovoOkolje = readFileSync(potOkolja, "utf8");
       const kljuciOkolja = JSON.parse(surovoOkolje) as string[];

@@ -7,8 +7,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, describe, it } from "node:test";
 import { seznamKopij } from "./kopije-prepisov.server.ts";
-import { dovoliDatoteko, koncajNalogo, mapaPrenosov, MAPA_NESHRANJENO, opisNeshranjenega, predlogDatoteke, prenosi, pripraviZagon, shraniPrenose, shraniSpremembe, zabeleziZagon, zazeniVPeskovniku, type Obseg, type PredlogDatoteke } from "./peskovnik-zaslona.server.ts";
+import { BESEDILA_PESKOVNIKA, dovoliDatoteko, enolicnoIme, koncajNalogo, mapaPrenosov, MAPA_NESHRANJENO, opisNeshranjenega, predlogDatoteke, prenosi, pripraviZagon, shraniPrenose, shraniSpremembe, zabeleziZagon, zazeniVPeskovniku, type Obseg, type PredlogDatoteke } from "./peskovnik-zaslona.server.ts";
 
+process.env.PORT = "8080"; // kot v Lininem strezniku: brez znanih vrat se program ne zazene
+delete process.env.NITRO_PORT;
 const KOREN = mkdtempSync(path.join(tmpdir(), "s64-pesk-"));
 const otroci: ChildProcess[] = [];
 after(() => {
@@ -272,6 +274,38 @@ async function recepti(delo: (mapa: string, o: O) => void | Promise<void>) {
   return { o, izv, mapa };
 }
 const vse = (p: string): string[] => (existsSync(p) ? (readdirSync(p, { recursive: true }) as string[]) : []);
+
+describe("ime datoteke brez poti: dovoljenje iz narocila samo, ce je datoteka s tem imenom ena (lastnik 22. 12. 2026 16:34)", () => {
+  const drevo = () => {
+    const m = mkdtempSync(path.join(KOREN, "i-")), dom = path.join(m, "dom"), disk = path.join(m, "disk");
+    for (const p of [path.join(dom, "Dokumenti"), path.join(dom, ".skrito"), path.join(disk, "a", "b")]) mkdirSync(p, { recursive: true });
+    const pot = path.join(dom, "Dokumenti", "Žiga dopis.odt");
+    writeFileSync(pot, "x");
+    writeFileSync(path.join(disk, "a", "drugo.odt"), "x");
+    return { pot, dom, disk, koreni: [dom, disk, path.join(m, "te-mape-ni"), path.join(dom, "Dokumenti")] };
+  };
+  it("ena sama: da; skrite mape niso med tistimi, ki jih Lina odpira; manjkajoc koren in mapa, nasteta dvakrat, ne motita", async () => {
+    const o = drevo();
+    writeFileSync(path.join(o.dom, ".skrito", "Žiga dopis.odt"), "x");
+    assert.equal(await enolicnoIme(o.pot, undefined, o), true);
+  });
+  it("se ena kjerkoli (druga velikost crk, razstavljena crka, povezava) ali je ni med koreni: ne", async () => {
+    for (const druga of ["Žiga dopis.odt", "žiga DOPIS.odt", "Žiga dopis.odt".normalize("NFD")]) {
+      const o = drevo();
+      writeFileSync(path.join(o.disk, "a", "b", druga), "x");
+      assert.equal(await enolicnoIme(o.pot, undefined, o), false, druga);
+    }
+    const o = drevo();
+    symlinkSync(o.pot, path.join(o.disk, "Žiga dopis.odt"));
+    assert.equal(await enolicnoIme(o.pot, undefined, o), false, "povezava");
+    assert.equal(await enolicnoIme(o.pot, undefined, { koreni: [path.join(o.disk, "a")] }), false, "naslov ni pregledan");
+  });
+  it("nedokoncan pregled ni dokaz: rok ali ustavljena naloga = ne", async () => {
+    const o = drevo();
+    assert.equal(await enolicnoIme(o.pot, undefined, { ...o, rokMs: -1 }), false);
+    assert.equal(await enolicnoIme(o.pot, AbortSignal.abort(), o), false);
+  });
+});
 
 describe("N7: nobena sprememba ne izgine tiho (pregled 22. 12. 2026)", { skip: process.platform !== "linux" && "bwrap je samo na Linuxu" }, () => {
   const nova = (m: string) => writeFileSync(path.join(m, "juha.txt"), "NOVA, pomembno delo\n");
@@ -578,7 +612,14 @@ while True:
       const zagnano: string[][] = [];
       assert.deepEqual(await zazeniNaZaslonu(k, { pozeni: async (_p, a) => (zagnano.push(a), true) }, true, "/usr/bin/gtk-launch", ["libreoffice-writer"], o.env), { ok: true }, "LibreOffice gre v peskovnik kot vsak drug program");
       assert.deepEqual(zagnano.map((a) => a.slice(-2)), [["/usr/bin/gtk-launch", "libreoffice-writer"]]);
+      delete process.env.PORT;
+      assert.deepEqual(await zazeniNaZaslonu(k, { pozeni: async (_p, a) => (zagnano.push(a), true) }, true, "/usr/bin/gtk-launch", ["libreoffice-writer"], o.env), { ok: false, razlog: BESEDILA_PESKOVNIKA.sl["neznana-vrata"] });
+      assert.equal(zagnano.length, 1, "brez znanih vrat nicesar ne zazene");
+      process.env.PORT = "8080";
+      const brezBwrap = kontekstUpravljanja(o.root, { najdi: (i) => (i === "bwrap" ? null : najdi(i)), izvedi: izvedi as never, okolje: o.env, windows: false });
+      assert.deepEqual(await zazeniNaZaslonu(brezBwrap, {}, true, "/usr/bin/gtk-launch", ["x"], o.env), { ok: false, razlog: BESEDILA_PESKOVNIKA.sl["ni-peskovnika"] });
     } finally {
+      process.env.PORT = "8080";
       ustaviZaslon(o.root);
       await (await import("./peskovnik-zaslona.server.ts")).pocakajPeskovnik();
     }
@@ -589,7 +630,8 @@ while True:
     const { odvisnostiZanke } = await import("./zanka-zaslona.server.ts");
     const zagnano: { program: string; args: string[]; env: NodeJS.ProcessEnv }[] = [];
     let zaganjalnik = true;
-    const d = odvisnostiZanke(o.root, { najdi: (i) => (i === "gtk-launch" && !zaganjalnik ? null : najdi(i)), okolje: { ...o.env, ANTHROPIC_API_KEY: "skrivno" }, windows: false, zazeni: async (program, args, env) => (zagnano.push({ program, args, env }), 7) }).datoteke!;
+    const z = odvisnostiZanke(o.root, { najdi: (i) => (i === "gtk-launch" && !zaganjalnik ? null : i === "thunderbird" ? "/usr/bin/thunderbird" : najdi(i)), realpath: async (p) => p, okolje: { ...o.env, ANTHROPIC_API_KEY: "skrivno" }, windows: false, zazeni: async (program, args, env) => (zagnano.push({ program, args, env }), 7) });
+    const d = z.datoteke!;
     const odpri = (s = AbortSignal.timeout(20_000)) => d.odpri!("libreoffice-writer", "/tmp/Dovoljeno/samo-branje/1/dopis s presledkom.odt", s);
     assert.deepEqual(await odpri(), { ok: false, razlog: "Linin zaslon ni vklopljen." });
     let konec!: () => void;
@@ -605,7 +647,12 @@ while True:
       assert.equal(path.basename(zagnano[0]!.program), "bwrap");
       assert.deepEqual(zagnano[0]!.args.slice(-3), ["/usr/bin/gtk-launch", "libreoffice-writer", "/tmp/Dovoljeno/samo-branje/1/dopis s presledkom.odt"]);
       assert.doesNotMatch(JSON.stringify([zagnano[0]!.args, zagnano[0]!.env]), /skrivno/);
+      delete process.env.PORT;
+      assert.deepEqual(await odpri(), { ok: false, razlog: BESEDILA_PESKOVNIKA.sl["neznana-vrata"] });
+      assert.deepEqual(await z.izvedi({ vrsta: "odpri", kaj: "posta", program: "thunderbird" }, AbortSignal.timeout(20_000)), { ok: false, opis: BESEDILA_PESKOVNIKA.sl["neznana-vrata"] });
+      assert.equal(zagnano.length, 1, "brez znanih vrat nicesar ne zazene");
     } finally {
+      process.env.PORT = "8080";
       ustaviZaslon(o.root);
       await (await import("./peskovnik-zaslona.server.ts")).pocakajPeskovnik();
     }
@@ -812,8 +859,8 @@ os._exit(7)
     for (const p of [s, d]) p.kill("SIGKILL");
     await koncajNalogo(o.root, "n1");
   });
-  it("Lininega streznika program ne doseze (127.0.0.1, ::1 in poti mimo Landlock); drug lokalni streznik deluje; neznana vrata = brez pravila", async () => {
-    const o = sProfili(), prej = { PORT: process.env.PORT, NITRO_PORT: process.env.NITRO_PORT };
+  it("Lininega streznika in streznika adb (5037) program ne doseze (127.0.0.1, ::1 in poti mimo Landlock); drug lokalni streznik deluje", async () => {
+    const o = sProfili();
     const streznik = async (dom: string) => { const s = createServer((c) => c.end("DOSEGLJIVO")).listen(0, dom); await new Promise((r) => s.once("listening", r)); return s; };
     const vrata = (s: Awaited<ReturnType<typeof streznik>>) => (s.address() as AddressInfo).port;
     const [linin, nitro, drug] = [await streznik("::"), await streznik("127.0.0.1"), await streznik("127.0.0.1")];
@@ -831,6 +878,8 @@ print(abi)
 # jedro brez pravila: nobenega vticnika SMC, ker bi jedro zanj nalozilo modul
 if abi < 4: raise SystemExit
 for p in ((2, "127.0.0.1", ${vrata(linin)}), (10, "::1", ${vrata(linin)}), (2, "127.0.0.1", ${vrata(nitro)}), (2, "127.0.0.1", ${vrata(drug)})): print(izid(lambda: klic(*p)))
+for d, n in ((2, "127.0.0.1"), (10, "::1")): # adb: samo povezava, brez bajtov; poslusalec za pravilo ni potreben
+    with socket.socket(d) as s: s.settimeout(5); print("adb", errno.errorcode.get(s.connect_ex((n, 5037)), "POVEZAN"))
 if os.uname().machine not in ("x86_64", "aarch64"): raise SystemExit
 def hitro(ime, *a): # TCP Fast Open: povezava brez connect()
     with socket.socket() as s: return getattr(s, ime)(*a, 1 << 29, ("127.0.0.1", ${vrata(linin)}))
@@ -846,23 +895,34 @@ if os.uname().machine == "x86_64": # klic 32-bitnega vmesnika (getpid)
       for (const program of ["/usr/bin/transmission-gtk", "/usr/bin/xed"]) {
         const [abi, ...izid] = (await vPosredniku(o, KODA, program)).izpis.split("\n");
         if (Number(abi) < 4) return; // jedro brez pravila za TCP: meja v glavi datoteke
-        assert.deepEqual(izid.slice(0, 4), ["EACCES", "EACCES", "EACCES", "DOSEGLJIVO"], program);
-        if (["x64", "arm64"].includes(process.arch)) assert.deepEqual(izid.slice(4), ["mimo EPROTONOSUPPORT EPROTONOSUPPORT EPROTONOSUPPORT ENOTSUP ENOTSUP ENOPROTOOPT", "ENOTSUP", "ENOSYS", ...(process.arch === "x64" ? ["-38"] : [])], "poti mimo pravila Landlock");
+        assert.deepEqual(izid.slice(0, 6), ["EACCES", "EACCES", "EACCES", "DOSEGLJIVO", "adb EACCES", "adb EACCES"], program);
+        if (["x64", "arm64"].includes(process.arch)) assert.deepEqual(izid.slice(6), ["mimo EPROTONOSUPPORT EPROTONOSUPPORT EPROTONOSUPPORT ENOTSUP ENOTSUP ENOPROTOOPT", "ENOTSUP", "ENOSYS", ...(process.arch === "x64" ? ["-38"] : [])], "poti mimo pravila Landlock");
       }
-      for (const v of [undefined, "0", "x", "70000"]) {
-        delete process.env.NITRO_PORT;
-        if (v === undefined) delete process.env.PORT; else process.env.PORT = v;
-        assert.equal(razberi(await zagon(o, "/usr/bin/xed")).vrata, "", String(v));
-      }
-      process.env.PORT = process.env.NITRO_PORT = String(vrata(linin));
-      assert.equal(razberi(await zagon(o, "/usr/bin/xed")).vrata, String(vrata(linin)));
-      delete process.env.PORT;
-      delete process.env.NITRO_PORT;
+      process.env.PORT = process.env.NITRO_PORT = String(vrata(drug));
       const KONTROLA = `${KODA.split("c = ctypes")[0]}print(izid(lambda: klic(2, "127.0.0.1", ${vrata(linin)})))`;
-      assert.equal((await vPosredniku(o, KONTROLA)).izpis, "DOSEGLJIVO", "kontrola: brez znanih vrat je streznik dosegljiv");
+      assert.equal((await vPosredniku(o, KONTROLA)).izpis, "DOSEGLJIVO", "kontrola: brez pravila za ta vrata je streznik dosegljiv");
     } finally {
-      for (const [k, v] of Object.entries(prej)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+      process.env.PORT = "8080";
+      delete process.env.NITRO_PORT;
       for (const s of [linin, nitro, drug]) s.close();
+      await koncajNalogo(o.root, "n1");
+    }
+  });
+  it("neznana vrata Lininega streznika (PORT, NITRO_PORT): programa ne zazene in ne pripravi nicesar; z znanimi dela", async () => {
+    const o = sProfili();
+    const nastavi = (PORT?: string, NITRO_PORT?: string) => { for (const [k, v] of Object.entries({ PORT, NITRO_PORT })) if (v === undefined) delete process.env[k]; else process.env[k] = v; };
+    try {
+      for (const v of [undefined, "", "0", "x", "-1", "80.5", "70000"]) {
+        nastavi(v);
+        assert.equal(await pripravi(o, "/usr/bin/xed"), null, String(v));
+      }
+      assert.equal(existsSync(path.join(o.root, "linin-zaslon-naloga")), false);
+      for (const [p, n, vrata] of [["18080", undefined, "18080,5037"], [undefined, "18081", "18081,5037"], ["18080", "18081", "18080,18081,5037"], ["x", "18081", "18081,5037"]] as const) {
+        nastavi(p, n);
+        assert.equal(razberi(await zagon(o, "/usr/bin/xed")).vrata, vrata);
+      }
+    } finally {
+      nastavi("8080");
       await koncajNalogo(o.root, "n1");
     }
   });

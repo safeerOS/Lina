@@ -96,7 +96,7 @@ test("okolje: vhod z dodatnimi polji (npr. GEMINI_API_KEY) jih NE prenese v okol
   const v = { ...vhod(), GEMINI_API_KEY: "izmisljena-skrivnost", NODE_TLS_REJECT_UNAUTHORIZED: "0", PATH: "/usr/bin" } as VhodOkolja;
   const o = sestaviOkoljeOpenLine(v);
   assert.deepEqual(Object.keys(o).sort(), [
-    "DATA_DIR", "ELECTRON_RUN_AS_NODE", "HOST", "HTTP_GATEWAY_API_KEY", "LINA_ALLOWLIST_MODE", "LINA_CERT_SHA256", "LINA_STREAM_TOKEN", "LINA_STREAM_URL", "PORT", "PUBLIC_URL",
+    "DATA_DIR", "ELECTRON_RUN_AS_NODE", "HOST", "HTTP_GATEWAY_API_KEY", "LINA_ALLOWLIST_MODE", "LINA_CERT_SHA256", "LINA_STREAM_TOKEN", "LINA_STREAM_URL", "PORT", "PUBLIC_URL", "SETUP_KEY_ALWAYS",
   ]);
   assert.equal(o.PUBLIC_URL, "https://192.168.1.5:8787");
   assert.equal(o.LINA_STREAM_URL, "wss://127.0.0.1:8447/api/voice/telefon");

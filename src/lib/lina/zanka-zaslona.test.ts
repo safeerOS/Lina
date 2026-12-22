@@ -12,6 +12,7 @@ import { describe, it } from "node:test";
 import { NAVODILO, NAVODILO_OB_STRANI, RazlogZanke, oceniKorak, razberiKorak, zahtevaModela, ZankaZaslona, type Drevo, type IzvedljivKorak, type OdvisnostiZanke } from "./zanka-zaslona.server.ts";
 
 const KOREN = mkdtempSync(path.join(tmpdir(), "lina-zanka-"));
+process.env.PORT = "8080"; // kot v Lininem strezniku: brez znanih vrat se program na Lininem zaslonu ne zazene
 process.on("exit", () => rmSync(KOREN, { recursive: true, force: true }));
 
 const DREVO: Drevo = {

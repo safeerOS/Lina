@@ -11,12 +11,13 @@
  *   ob koncu naloge v MAPA_NESHRANJENO, lastnik pa dobi pot; prenos, ki ga je narocil, gre po njegovem »Dovoli« v njegovo mapo za prenose;
  * - program ima svoj prostor PID (lastnikovih procesov ne vidi in jim ne poslje signala; s koncem peskovnika so gotovo vsi mrtvi) in Landlock
  *   (jedro 6.12+): abstraktnih vticnic zunaj peskovnika, tudi lastnikovega zaslona X, ne doseze;
- * - Lininega streznika program ne doseze (OVOJNICA): zahteva z 127.0.0.1 je brez lastnikovega gesla lastnikova seja;
+ * - Lininega streznika program ne doseze (OVOJNICA): zahteva z 127.0.0.1 je brez lastnikovega gesla lastnikova seja. Tudi streznika adb (5037) ne:
+ *   ta ukaze na povezanih napravah izvede brez gesla;
  * - program z lastnim profilom AppArmor (LibreOffice, Transmission) ostane pod njim; do zaslona in vodila pride cez posrednika v ovojnici;
- * - brez delujocega bwrap se program NE zazene.
- * Meje: isto jedro in isto omrezje (posta in koledar ga rabita): drugi strezniki na 127.0.0.1 so dosegljivi. Vrata Line so zaprta, samo ce jih
- * okolje streznika pove (PORT, NITRO_PORT) in jedro pozna Landlock ABI 4 (6.7+); pravilo velja za stevilko vrat na vseh naslovih. Poti mimo njega
- * (filter v OVOJNICA) so zaprte na x86_64 in aarch64; 32-bitni program tam ob znanih vratih ne tece. Na jedru brez obsegov Landlock je lastnikov
+ * - brez delujocega bwrap in brez znanih vrat Lininega streznika (PORT, NITRO_PORT) se program NE zazene.
+ * Meje: isto jedro in isto omrezje (posta in koledar ga rabita): drugi strezniki na 127.0.0.1 so dosegljivi. Vrata so zaprta, samo ce jedro
+ * pozna Landlock ABI 4 (6.7+); pravilo velja za stevilko vrat na vseh naslovih. Poti mimo njega
+ * (filter v OVOJNICA) so zaprte na x86_64 in aarch64; 32-bitni program tam ne tece. Na jedru brez obsegov Landlock je lastnikov
  * zaslon dosegljiv, ce dovoli dostop po uporabniku (xhost +si:localuser, na Mintu privzeto); programi na Lininem zaslonu niso loceni med sabo.
  * Program s profilom, ki ga odpre drug program v svojem peskovniku, posrednika nima.
  * Komentarji brez sumnikov.
@@ -60,6 +61,7 @@ export type KodaDatoteke = "pot" | "ni" | "prepovedana" | "zunaj" | "vrsta" | "p
 export const BESEDILA_PESKOVNIKA = {
   sl: {
     "ni-peskovnika": "Zaščita bwrap (paket bubblewrap) ni nameščena ali ne deluje, zato programa na Lininem zaslonu nisem zagnala.",
+    "neznana-vrata": "Vrat svojega strežnika ne poznam (PORT ni nastavljen), zato jih programu ne morem zapreti in ga na Lininem zaslonu nisem zagnala. Zaprite Lino in jo znova odprite iz menija programov.",
     pot: "pot mora biti absolutna ali se začeti z ~/, brez .. in brez kontrolnih znakov",
     ni: "datoteke ali mape ni",
     prepovedana: "te poti Lina programom nikoli ne da (ključi, skrite mape, Linini podatki, profili brskalnikov ali prepovedana mapa)",
@@ -74,6 +76,7 @@ export const BESEDILA_PESKOVNIKA = {
   },
   en: {
     "ni-peskovnika": "The bwrap protection (package bubblewrap) is missing or does not work, so I did not start the program on Lina's screen.",
+    "neznana-vrata": "I do not know the port of my own server (PORT is not set), so I cannot close it to the program and did not start it on Lina's screen. Close Lina and open it again from the application menu.",
     pot: "the path must be absolute or start with ~/, without .. and without control characters",
     ni: "there is no such file or folder",
     prepovedana: "Lina never gives programs this path (keys, hidden folders, Lina's data, browser profiles or a forbidden folder)",
@@ -226,7 +229,7 @@ export type OkoljeZaslona = { env: NodeJS.ProcessEnv; /** Preverba ukaza: true s
  * - Landlock (jedro 6.12+, ABI 6): abstraktna vticnica in signal zunaj peskovnika nista dosegljiva. Jedro brez teh obsegov: meja iz glave datoteke;
  * - zivi, dokler zivi kateri od potomcev: gtk-launch se konca, program ostane, z njegovim koncem pa bi bwrap ugasnil ves prostor PID;
  * - na rocaj 3 (ce je vticnica Line) napise izhodno kodo zacetnega programa; sama konca z njo ali s kodo zadnjega potomca, ki ni uspel;
- * - vrata Lininega streznika (1. argument, z vejicami) so programu zaprta: Landlock (ABI 4) dovoli povezavo TCP na vsa druga. Poti mimo pravila zapre
+ * - vrata Lininega streznika in adb (1. argument, z vejicami) so programu zaprta: Landlock (ABI 4) dovoli povezavo TCP na vsa druga. Poti mimo pravila zapre
  *   filter seccomp: MPTCP in SMC (izmerjeno, jedro 7.0), TCP Fast Open brez connect() in TCP_ULP »smc« (starejsa jedra); io_uring in klici tuje
  *   arhitekture bi obsli filter. Program dobi napako »ni podprto« in uporabi navaden TCP;
  * - posrednik (pari pot, izvirnik do »--«): na obicajni poti odpre svoj vticnik in posreduje bajte ter rocaje. Rabi ga program z lastnim profilom
@@ -322,8 +325,12 @@ while True:
 os._exit(prva or zadnja)
 `;
 
-/** Vrata Lininega streznika, kot jih doloci zagon (scripts/start.mjs, lupina); prazno = neznana, brez pravila. */
+/** Vrata Lininega streznika, kot jih doloci zagon (scripts/start.mjs, lupina); prazno = neznana, programa ne zazeni. */
 const vrataStreznika = (e: NodeJS.ProcessEnv = process.env): number[] => [...new Set([e.PORT, e.NITRO_PORT].map(Number))].filter((n) => Number.isInteger(n) && n > 0 && n < 65536);
+/** Zakaj pripraviZagon programa ni pripravil (kljuc BESEDILA_PESKOVNIKA). */
+export const razlogBrezZagona = () => (vrataStreznika().length ? "ni-peskovnika" : "neznana-vrata");
+/** Streznik adb na tem racunalniku. */
+const VRATA_ADB = 5037;
 /** Izvirni vticniki zaslona in vodila v peskovniku s posrednikom. */
 const IZVIRNIKI = "/tmp/.izvirniki";
 /**
@@ -350,7 +357,7 @@ async function ovoj(root: string, env: NodeJS.ProcessEnv, odv: OdvisnostiPeskovn
     "--ro-bind", m.vnosi, VNOSI, "--ro-bind", m.branje, vPeskovniku("branje"), "--bind", m.spreminjanje, vPeskovniku("spreminjanje"),
     "--perms", "0700", "--dir", "/tmp/run",
     ...Object.entries(nastavi).flatMap(([k, v]) => (v ? ["--setenv", k, v] : [])),
-    "--chdir", m.dom, "--", "/usr/bin/python3", "-I", "-c", OVOJNICA, vrataStreznika().join(","), ...mostovi, "--",
+    "--chdir", m.dom, "--", "/usr/bin/python3", "-I", "-c", OVOJNICA, [...vrataStreznika(), VRATA_ADB].join(","), ...mostovi, "--",
   ];
 }
 
@@ -401,10 +408,11 @@ const sProfilom = (program: string, args: readonly string[], profili: string): b
 
 export type ZagonPeskovnika = { program: string; args: string[]; env: NodeJS.ProcessEnv };
 /**
- * Ukaz za zagon programa na Lininem zaslonu v peskovniku; null = peskovnika ni ali ne deluje (program se NE zazene). `okolje.env` je ozko
+ * Ukaz za zagon programa na Lininem zaslonu v peskovniku; null = program se NE zazene (razlogBrezZagona). `okolje.env` je ozko
  * okolje Lininega zaslona (upravljanje-zaslona.server.ts ozkoOkolje), nikoli process.env.
  */
 export function pripraviZagon(root0: string, program: string, args: string[], okolje: OkoljeZaslona, odv: OdvisnostiPeskovnika = {}): Promise<ZagonPeskovnika | null> {
+  if (!vrataStreznika().length) return Promise.resolve(null);
   return zaporedno(async () => {
     const root = await kanon(root0);
     const s = await odpriSejo(root);
@@ -545,6 +553,32 @@ export async function predlogDatoteke(root0: string, surova: string, obseg: Obse
   const bajtov = p.vnosi.reduce((v, x) => v + x.velikost, 0);
   if (!(await jeProstor(root, bajtov, odv))) return { napaka: "prostor" };
   return { pot: prava, obseg, mapa: p.mapa, datotek: p.vnosi.filter((v) => !v.mapa).length, bajtov, izpuscenih: p.izpuscenih, prevelikih: obseg === "spreminjanje" ? p.vnosi.filter((v) => v.velikost > NAJVEC_DATOTEKE).length : 0, odtis: odtisVnosov(p.vnosi) };
+}
+
+/**
+ * Edina datoteka s tem imenom (velikost crk ni pomembna) tam, od koder jih Lina sme odpreti: lastnik je zapisal samo ime. Skritih map in povezav na mape
+ * ne gleda, mape brez pravice za branje tudi ne (od tam nicesar ne odpre). Pregled, ki v roku ni koncan, ni dokaz: ne.
+ */
+export async function enolicnoIme(prava: string, signal?: AbortSignal, odv: { koreni?: readonly string[]; rokMs?: number } = {}): Promise<boolean> {
+  const ime = (x: string) => x.normalize("NFC").toLowerCase(), iskano = ime(path.basename(prava)), rok = performance.now() + (odv.rokMs ?? 2000);
+  const cakajo = [...new Set(odv.koreni ?? [await kanon(homedir()), ...KORENI])], obiskane = new Set<string>();
+  let nasla = false;
+  while (cakajo.length) {
+    if (signal?.aborted || performance.now() > rok) return false;
+    const mapa = cakajo.pop()!;
+    if (obiskane.has(mapa)) continue;
+    obiskane.add(mapa);
+    const vnosi = await readdir(mapa, { withFileTypes: true }).catch((e: NodeJS.ErrnoException) => (["ENOENT", "EACCES", "ENOTDIR"].includes(e.code ?? "") ? [] : null));
+    if (!vnosi) return false;
+    for (const v of vnosi) {
+      const pot = path.join(mapa, v.name);
+      if (v.name.startsWith(".")) continue;
+      if (v.isDirectory()) cakajo.push(pot);
+      else if (pot === prava) nasla = true;
+      else if (ime(v.name) === iskano) return false;
+    }
+  }
+  return nasla;
 }
 
 /** Navadna datoteka na natanko tej kanonicni poti (povezava kjerkoli na poti = zavrnitev: prava pot odprtega rocaja je druga). */

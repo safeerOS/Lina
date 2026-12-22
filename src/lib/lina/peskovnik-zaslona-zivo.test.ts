@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { createServer, type AddressInfo } from "node:net";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { izvleciBesedilo, MEJE_LASTNIKA } from "./dokument-izvlecek.server.ts";
 import { zazeniNaZaslonu } from "./lokalni-ukazi.server.ts";
 import { ustaviZaslon, vklopiZaslon } from "./navidezni-zaslon.server.ts";
-import { dovoliDatoteko, pocakajPeskovnik, predlogDatoteke, zabeleziZagon } from "./peskovnik-zaslona.server.ts";
+import { BESEDILA_PESKOVNIKA, dovoliDatoteko, pocakajPeskovnik, predlogDatoteke, zabeleziZagon } from "./peskovnik-zaslona.server.ts";
 import { kontekstUpravljanja, ukazNaZaslonu } from "./upravljanje-zaslona.server.ts";
 import { odvisnostiZanke, ZankaZaslona, type Drevo, type IzvedljivKorak } from "./zanka-zaslona.server.ts";
 import { ustvariZip } from "./zunanja-koda.ts";
@@ -121,6 +122,29 @@ describe("N7 zivo: program v peskovniku na Lininem zaslonu", { skip: ZIVO ? fals
     assert.ok(existsSync(path.join(root, "linin-zaslon-naloga", "dom")));
   });
 
+  it("vrata Lininega streznika in adb (5037) so programu zaprta, drug lokalni streznik ne; brez znanih vrat ga Lina ne zazene in pove, zakaj", async () => {
+    const drug = createServer((c) => c.end());
+    await new Promise<void>((r) => drug.listen(0, "127.0.0.1", r));
+    // samo povezava, brez bajtov: na tem racunalniku lahko tece pravi streznik adb; poslusalec za pravilo ni potreben
+    const cilji = [[2, "127.0.0.1", Number(process.env.PORT)], [10, "::1", Number(process.env.PORT)], [2, "127.0.0.1", 5037], [10, "::1", 5037], [2, "127.0.0.1", (drug.address() as AddressInfo).port]];
+    const p = await zazeni(`import errno, os, socket
+def povezi(d, *n):
+    with socket.socket(d) as s: s.settimeout(5); return errno.errorcode.get(s.connect_ex(n), "POVEZAN")
+open(os.path.expanduser("~/vrata.txt"), "w").write(" ".join(povezi(*c) for c in ${JSON.stringify(cilji)}))`);
+    if (p.exitCode === null) await new Promise((r) => p.once("exit", r));
+    drug.close();
+    assert.equal(await readFile(path.join(root, "linin-zaslon-naloga", "dom", "vrata.txt"), "utf8"), "EACCES EACCES EACCES EACCES POVEZAN");
+    const vrata = process.env.PORT, k = kontekstUpravljanja(root), spi = () => zazeniNaZaslonu(k, { rokOkna: 500 }, false, "/usr/bin/sleep", ["5"], k.ozkoOkolje());
+    delete process.env.PORT;
+    try {
+      const r = await spi();
+      assert.ok(!r.ok && Object.values(BESEDILA_PESKOVNIKA).some((b) => b["neznana-vrata"] === r.razlog), JSON.stringify(r));
+    } finally {
+      process.env.PORT = vrata;
+    }
+    assert.deepEqual(await spi(), { ok: true, brezOkna: true });
+  });
+
   it("L1b: okno brez drevesa da predogled samo sebe; ista slika se ob nespremenjenem oknu ponovi", async () => {
     ustaviZaslon(root);
     await pocakajPeskovnik();
@@ -177,10 +201,10 @@ describe("N7 zivo: program v peskovniku na Lininem zaslonu", { skip: ZIVO ? fals
   });
 
   /** Prava zanka brez modela: korak = vrsta, vrstica elementa v sporocilu (vzorec) in ostanek. Lastnik vsako vprasanje potrdi. */
-  const vodi = async (cilj: string, koraki: readonly (readonly [string, string?, string?])[], premislek = 0) => {
-    const vprasanja: string[] = [];
+  const vodi = async (cilj: string, koraki: readonly (readonly [string, string?, string?])[], premislek = 0, zNarocilom = false) => {
+    const vprasanja: string[] = [], dogodki = new Set<string>();
     let i = 0, oddan = false, zeton = "", zadnje = "";
-    const z: ZankaZaslona = new ZankaZaslona({ ...odvisnostiZanke(root), najvecKorakov: 40, najvecMs: 900_000, model: async (_navodilo, sporocilo) => {
+    const z: ZankaZaslona = new ZankaZaslona({ ...odvisnostiZanke(root), najvecKorakov: 40, najvecMs: 900_000, ...(zNarocilom ? { dovoljenje: (n: string) => ({ omejeno: false, zapis: (pot: string) => /popravi|zamenjaj/.test(n) && n.includes(path.basename(pot)) }) } : {}), model: async (_navodilo, sporocilo) => {
       zadnje = sporocilo;
       // zavrnjen korak (okno se je med potrditvijo se sestavljalo) se ponovi
       if (oddan && /^Izid zadnjega koraka: (?:izvedeno|datoteka je (?:na voljo|odprta)|rekel si konec;)/m.test(sporocilo)) i++;
@@ -189,6 +213,7 @@ describe("N7 zivo: program v peskovniku na Lininem zaslonu", { skip: ZIVO ? fals
       oddan = !element || !!st;
       return oddan ? `[[korak: ${[vrsta, st].filter(Boolean).join(" ")}${ostalo}]]` : "[[korak: poglej vse]]";
     } }, (s) => {
+      s.potek.forEach((x) => dogodki.add(x));
       if (!s.zeton || s.zeton === zeton) return;
       zeton = s.zeton;
       vprasanja.push(s.vprasanje!.besedilo);
@@ -198,7 +223,7 @@ describe("N7 zivo: program v peskovniku na Lininem zaslonu", { skip: ZIVO ? fals
     await z.tek;
     const s = z.stanje();
     assert.equal(s.faza, "koncano", `${s.izid} | korak ${i} | ${vprasanja.at(-1)} | ${zadnje.slice(0, 1500)}`);
-    return { izid: s.izid, vprasanja };
+    return { izid: s.izid, vprasanja, dovoljeno: [...dogodki].filter((x) => x.startsWith("Dovoljeno z naročilom: ")) };
   };
   const zapisiDokument = async (ime: keyof typeof DOKUMENTI) => {
     const pot = path.join(dom, "Dokumenti", ime);
@@ -210,26 +235,26 @@ describe("N7 zivo: program v peskovniku na Lininem zaslonu", { skip: ZIVO ? fals
   /** Prek okna za odpiranje v programu, ki ze tece: 5 potrditev. */
   const prekOkna = (ime: string) => [["datoteka spreminjanje", "", `| ~/Dokumenti/${ime}`], ["klik", 'push button "Open"'], ["klik", 'table cell "Dovoljeno"'], ["klik", 'table cell "spreminjanje"'], ["klik", 'table cell "[0-9a-f]{8}"'], ["klik", `table cell "${ime}"`]] as const;
   const DOPIS = [["popravi", 'paragraph "".*15\\. januarja', " | 15. januarja => 31. januarja"], ["tipka Ctrl+S"], ...Array(2).fill(["konec", 'paragraph "".*31\\. januarja', " | Ponudba velja do 31. januarja."])];
-  // lastnik: najvec 2 potrditvi na nalogo, Ctrl+S ostane s svojo: od praznega zaslona do izvirnika odpri, vnos in Ctrl+S (.xlsx se vprasa za obliko)
-  for (const [ime, program, potrditev, premislek, koraki, povzetek, besedilo] of [
-    ["dopis.odt", "LibreOffice Writer", 3, 0, DOPIS, "Ponudba velja do 31. januarja.", /ponudba velja do 31\. januarja\./],
+  // brez odvisnosti `dovoljenje` odpiranje, vnos in Ctrl+S s svojo potrditvijo; z njo (lastnik 22. 12. 2026 16:34) samo, cesar v narocilu ni (oblika .xlsx)
+  for (const [ime, program, potrditev, zNarocilom, cilj, premislek, koraki, povzetek, besedilo] of [
+    ["dopis.odt", "LibreOffice Writer", 3, 0, "popravi 15. januarja v 31. januarja in shrani", 0, DOPIS, "Ponudba velja do 31. januarja.", /ponudba velja do 31\. januarja\./],
     // lastnik o celici premisli dlje, kot vmesnik dostopnosti hrani njen predmet (30 s)
-    ["cenik.xlsx", "LibreOffice Calc", 4, 35_000, [["zamenjaj", 'table cell "B2"', " | 450"], ["tipka Ctrl+S"], ["klik", 'push button "Use Excel'], ...Array(2).fill(["konec", 'table cell "B2"', " | Omara stane 450."])], "Omara stane 450.", /Omara\D+450\b/],
-    ["zapiski.txt", "", 3, 0, [["popravi", 'text "".*Novak', " | Novak => Kovač"], ["tipka Ctrl+S"], ...Array(2).fill(["konec", 'text "".*Kovač', " | Kovač pride v torek."])], "Kovač pride v torek.", /^Prva vrstica\nKovač pride v torek\.\n$/],
-  ] as const) it(`cela pot z enim vprasanjem za odpiranje: ${ime} od praznega zaslona do izvirnika`, async () => {
+    ["cenik.xlsx", "LibreOffice Calc", 4, 1, "zamenjaj ceno 420 s 450 in shrani", 35_000, [["zamenjaj", 'table cell "B2"', " | 450"], ["tipka Ctrl+S"], ["klik", 'push button "Use Excel'], ...Array(2).fill(["konec", 'table cell "B2"', " | Omara stane 450."])], "Omara stane 450.", /Omara\D+450\b/],
+    ["zapiski.txt", "", 3, 0, "popravi Novak v Kovač in shrani", 0, [["popravi", 'text "".*Novak', " | Novak => Kovač"], ["tipka Ctrl+S"], ...Array(2).fill(["konec", 'text "".*Kovač', " | Kovač pride v torek."])], "Kovač pride v torek.", /^Prva vrstica\nKovač pride v torek\.\n$/],
+  ] as const) for (const dovoljeno of [false, true]) it(`cela pot od praznega zaslona do izvirnika: ${ime}, potrditev ${dovoljeno ? `${zNarocilom} (dovoljenje iz narocila)` : potrditev}`, async () => {
     const pot = await zapisiDokument(ime);
     await znova();
-    const r = await vodi(`V dokumentu ~/Dokumenti/${ime} popravi podatek in shrani`, [["odpri spreminjanje", "", `| ~/Dokumenti/${ime}`], ...koraki], premislek);
+    const r = await vodi(`V dokumentu ~/Dokumenti/${ime} ${cilj}`, [["odpri spreminjanje", "", `| ~/Dokumenti/${ime}`], ...koraki], premislek, dovoljeno);
     assert.ok(r.izid.startsWith(povzetek) && r.izid.includes(`Shranjeno: ${ime}; prejšnja različica je v kopijah.`), r.izid);
-    assert.equal(r.vprasanja.length, potrditev, r.vprasanja.join("\n"));
-    assert.match(r.vprasanja[0]!, new RegExp(`^Odprem datoteko »${pot}« \\(\\d+ K?B\\) v programu »${program}.*« na svojem zaslonu\\? Obseg: tudi spreminjanje`));
+    assert.deepEqual([r.vprasanja.length, r.dovoljeno.length], dovoljeno ? [zNarocilom, 4] : [potrditev, 0], [...r.vprasanja, ...r.dovoljeno].join("\n"));
+    if (!dovoljeno) assert.match(r.vprasanja[0]!, new RegExp(`^Odprem datoteko »${pot}« \\(\\d+ K?B\\) v programu »${program}.*« na svojem zaslonu\\? Obseg: tudi spreminjanje`));
     assert.match(await beriDokument(pot), besedilo);
   });
-  it("dokument samo za branje: eno vprasanje, brez vmesnih oken; odgovor je na zaslonu, izvirnik je nespremenjen", async () => {
+  for (const dovoljeno of [false, true]) it(`dokument samo za branje: potrditev ${dovoljeno ? "0 (dovoljenje iz narocila)" : 1}, brez vmesnih oken; odgovor je na zaslonu, izvirnik je nespremenjen`, async () => {
     const pot = await zapisiDokument("dopis.odt"), prej = await readFile(pot);
     await znova();
-    const r = await vodi("Odpri ~/Dokumenti/dopis.odt in povej, do kdaj velja ponudba", [["odpri branje", "", "| ~/Dokumenti/dopis.odt"], ...Array(2).fill(["konec", 'paragraph "ponudba velja do 15\\. januarja', " | Do 15. januarja."])]);
-    assert.equal(r.vprasanja.length, 1, r.vprasanja.join("\n"));
+    const r = await vodi("Odpri ~/Dokumenti/dopis.odt in povej, do kdaj velja ponudba", [["odpri branje", "", "| ~/Dokumenti/dopis.odt"], ...Array(2).fill(["konec", 'paragraph "ponudba velja do 15\\. januarja', " | Do 15. januarja."])], 0, dovoljeno);
+    assert.deepEqual([r.vprasanja.length, r.dovoljeno.length], dovoljeno ? [0, 1] : [1, 0], r.vprasanja.join("\n"));
     assert.match(r.izid, /^Do 15\. januarja\. .*Ničesar nisem spremenila\.$/);
     assert.deepEqual(await readFile(pot), prej);
   });

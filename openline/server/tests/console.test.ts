@@ -56,6 +56,22 @@ describe("console accounts", () => {
     const me = (await agent.get("/v1/auth/status")).body.user;
     expect((await agent.delete(`/v1/users/${me.id}`)).status).toBe(409);
   });
+
+  it("streznik, ki ga zazene Lina (setupKeyAlways): prvi racun rabi kljuc tudi s tega racunalnika", async () => {
+    const { httpServer, auth } = createGatewayServer({ apiKey: API_KEY, setupKeyAlways: true });
+    const agent = request.agent(httpServer);
+    const owner = { email: "owner@example.com", password: "long-password" };
+    expect((await agent.get("/v1/auth/status")).body).toMatchObject({ setupRequired: true, setupKeyRequired: true });
+    for (const setupKey of [undefined, "", "wrong-key"]) {
+      const denied = await agent.post("/v1/auth/setup").send({ ...owner, setupKey });
+      expect([denied.status, denied.body.error?.code], String(setupKey)).toEqual([401, "INVALID_SETUP_KEY"]);
+    }
+    expect(auth.setupRequired).toBe(true);
+    expect((await agent.get("/v1/calls")).status).toBe(401);
+    expect((await agent.post("/v1/auth/setup").send({ ...owner, setupKey: API_KEY })).status).toBe(200);
+    expect((await agent.get("/v1/calls")).status).toBe(200);
+    expect((await agent.get("/v1/auth/status")).body).toMatchObject({ setupRequired: false, setupKeyRequired: false });
+  });
 });
 
 describe("API keys and settings", () => {

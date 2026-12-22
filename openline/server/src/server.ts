@@ -21,6 +21,8 @@ import { HttpWebhookDispatcher, type WebhookDispatcher } from "./webhooks.js";
 export interface GatewayServerOptions {
   /** Root API key from server/.env; also the one-time setup key for the console password. */
   apiKey: string;
+  /** SETUP_KEY_ALWAYS: prvi racun konzole rabi kljuc tudi s tega racunalnika. */
+  setupKeyAlways?: boolean;
   webhookSecret?: string;
   webhookDispatcher?: WebhookDispatcher;
   /** Defaults from server/.env; the console's Settings page overrides them. */
@@ -78,7 +80,7 @@ export function createGatewayServer(options: GatewayServerOptions): GatewayServe
     docsUrl: options.docsUrl,
     incomingStreamUrl: options.incomingStreamUrl,
   });
-  const auth = new AuthService(db, options.apiKey);
+  const auth = new AuthService(db, options.apiKey, undefined, options.setupKeyAlways);
   const state = new StateStore(db);
   const dispatcher =
     options.webhookDispatcher ?? new HttpWebhookDispatcher(options.webhookSecret || options.apiKey);

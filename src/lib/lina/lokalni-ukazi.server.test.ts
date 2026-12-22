@@ -12,6 +12,7 @@ import type { IzvajalecZaslona } from "./zaslon-naprave.server.ts";
 import { brezModela, izvediLokalniUkaz, lokalniUkazIzBesedila, ukaznaVrstica, zapisUkaza, zavrziCakajociKlik, type OdvisnostiLokalnih } from "./lokalni-ukazi.server.ts";
 import { razberiLokalniUkaz as razberiLokalniUkazIzStreznika } from "./lokalni-ukazi.ts";
 
+process.env.PORT = "8080"; // kot v Lininem strezniku: brez znanih vrat se program na Lininem zaslonu ne zazene
 const mape: string[] = [];
 after(async () => { for (const m of mape) await rm(m, { recursive: true, force: true }); });
 

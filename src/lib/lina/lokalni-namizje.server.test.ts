@@ -27,6 +27,7 @@ async function koren(nastavitve?: object): Promise<string> {
 }
 
 type Okno = { xid: string; razred: string; naslov: string; pid: number };
+process.env.PORT = "8080"; // kot v Lininem strezniku: brez znanih vrat se program na Lininem zaslonu ne zazene
 const LINA: Okno = { xid: "100", razred: "Lina", naslov: "Lina", pid: 10 };
 const UREJ: Okno = { xid: "200", razred: "Xed", naslov: "zapiski.txt", pid: 20 };
 const BRSK: Okno = { xid: "201", razred: "Google-chrome", naslov: "Vreme - Google Chrome", pid: 21 };
