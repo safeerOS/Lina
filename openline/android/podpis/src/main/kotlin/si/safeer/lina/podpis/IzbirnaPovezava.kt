@@ -79,6 +79,8 @@ class IzbirnaPovezava(
     override fun prekliciAgentNalogo(telo: String) = po { it.prekliciAgentNalogo(telo) }
     override fun stanjeVprasanj(posiljatelj: String, cas: Long, enkratni: String, podpis: String) =
         po { it.stanjeVprasanj(posiljatelj, cas, enkratni, podpis) }
+    override fun slikaVprasanja(id: String, posiljatelj: String, cas: Long, enkratni: String, podpis: String, napredek: (Long, Long) -> Boolean) =
+        po { it.slikaVprasanja(id, posiljatelj, cas, enkratni, podpis, napredek) }
     override fun odgovorVprasanja(telo: String) = po { it.odgovorVprasanja(telo) }
     override fun ustaviVse(telo: String) = po { it.ustaviVse(telo) }
 

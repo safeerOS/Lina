@@ -47,6 +47,11 @@ interface PovezavaZLino {
     fun prekliciAgentNalogo(telo: String): OdgovorLine = OdgovorLine.Napaka(404, "ni")
     /** GET /agent-vprasanja: vprasanja nalog, ki tecejo na racunalniku. Privzeto 404 kot stara Lina. */
     fun stanjeVprasanj(posiljatelj: String, cas: Long, enkratni: String, podpis: String): OdgovorLine = OdgovorLine.Napaka(404, "ni")
+    /**
+     * GET /agent-vprasanje/slika (L1b): slika okna, o kateri je odprto vprasanje [id]; [OdgovorLine.Ok.telo] so bajti PNG kot ISO-8859-1. [napredek]
+     * dobi prejete in vse bajte (vse je -1, ce ni znano); false prekine prenos. Privzeto 404 kot stara Lina.
+     */
+    fun slikaVprasanja(id: String, posiljatelj: String, cas: Long, enkratni: String, podpis: String, napredek: (Long, Long) -> Boolean): OdgovorLine = OdgovorLine.Napaka(404, "ni")
     /** POST /agent-vprasanje/odgovor: dovoli ali zavrni, velja enkrat. */
     fun odgovorVprasanja(telo: String): OdgovorLine = OdgovorLine.Napaka(404, "ni")
     /** POST /ustavi-vse. */

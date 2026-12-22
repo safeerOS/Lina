@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Linin zaslon s telefona (lastnik 22. 12. 2026): potrdi, ustavi, dopolni in spremeni. Isti kljuci v vseh sestih jezikih. -->
+<resources>
+    <string name="zas_channel">Travail sur l\'écran de Lina</string>
+    <string name="zas_title">Lina travaille sur son propre écran</string>
+    <string name="zas_step">Étape %1$d sur %2$d</string>
+    <string name="zas_waiting">Attend votre réponse</string>
+    <string name="zas_task">Tâche : %1$s</string>
+    <string name="zas_stop">Arrêter</string>
+    <string name="zas_add">Compléter</string>
+    <string name="zas_change">Modifier</string>
+    <string name="zas_add_title">Compléter la tâche</string>
+    <string name="zas_change_title">Modifier la tâche</string>
+    <string name="zas_add_hint">De quoi Lina doit-elle encore tenir compte ?</string>
+    <string name="zas_change_hint">Que doit faire Lina à la place ?</string>
+    <string name="zas_pending_note">Cela n\'autorise pas l\'étape en attente.</string>
+    <string name="zas_count">%1$d caractères sur %2$d</string>
+    <string name="zas_too_long">Trop long : %1$d caractères au maximum.</string>
+    <string name="zas_stopping">Arrêt de Lina…</string>
+    <string name="zas_stopped">Lina est arrêtée.</string>
+    <string name="zas_stop_failed">L\'arrêt n\'a pas pu être confirmé. Lina travaille peut-être encore. Réessayez.</string>
+    <string name="zas_other">Cette tâche est terminée. Lina travaille maintenant sur une autre. Pour l\'arrêter, appuyez sur « Arrêter ».</string>
+    <string name="zas_sent_add">Envoyé. Lina en tient compte dès la prochaine étape.</string>
+    <string name="zas_sent_change">Envoyé. Lina fait maintenant la nouvelle tâche.</string>
+    <string name="zas_gone">Lina ne l\'a pas accepté : la tâche est terminée ou a changé entre-temps, ou elle a déjà 10 compléments. Le texte est toujours ici.</string>
+    <string name="zas_over">Lina ne travaille plus sur cette tâche.</string>
+    <string name="zas_unreachable">L\'ordinateur est injoignable. Rien n\'a été envoyé, le texte est toujours ici.</string>
+    <string name="zas_unknown">C\'est peut-être déjà arrivé à l\'ordinateur. Vérifiez la tâche avant de renvoyer.</string>
+    <string name="zas_q_confirm">Lina demande une autorisation</string>
+    <string name="zas_q_plan">Lina demande une autorisation pour un plan</string>
+    <string name="zas_q_wait">Lina vous attend</string>
+    <string name="zas_q_half">Lina doit-elle continuer ?</string>
+    <string name="zas_allow_once">Autoriser une fois</string>
+    <string name="zas_allow_all">Autoriser ces étapes</string>
+    <string name="zas_allow_first">Seulement la première étape</string>
+    <string name="zas_first_allowed">Autorisé : seulement la première étape.</string>
+    <string name="zas_read_all">Faites d\'abord défiler jusqu\'à la fin ; ensuite seulement vous pourrez autoriser.</string>
+    <string name="zas_end">Fin du texte.</string>
+    <string name="zas_done">C\'est fait, continuer</string>
+    <string name="zas_continue">Continuer</string>
+    <string name="zas_answered">Cette question a déjà reçu une réponse ou n\'est plus ouverte.</string>
+    <string name="zas_picture">Image de la fenêtre envoyée au modèle si vous l\'autorisez</string>
+    <string name="zas_picture_loading">Chargement de l\'image de la fenêtre…</string>
+    <string name="zas_picture_progress">Chargement de l\'image de la fenêtre : %1$d %%. Vous pourrez l\'autoriser une fois entièrement reçue.</string>
+    <string name="zas_picture_zoom">Touchez l\'image pour l\'agrandir.</string>
+    <string name="zas_picture_failed">L\'image de la fenêtre n\'a pas pu être chargée ; ici, vous pouvez seulement la refuser. Vous pouvez l\'autoriser dans Lina sur l\'ordinateur.</string>
+    <string name="zas_picture_allowed">Autorisé : l\'image est envoyée une fois au modèle.</string>
+</resources>

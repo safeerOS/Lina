@@ -88,11 +88,14 @@ export function ovijCilj(notr: Izvajalec, oceni: Oceni, rokMs = ROK_OCENE_MS): I
     naDogodek(d);
   };
   const nadaljuj = notr.nadaljuj?.bind(notr);
+  const obnovi = notr.obnovi?.bind(notr);
   return {
     ime: notr.ime,
     razpolozljiv: () => notr.razpolozljiv(),
     odobri: (...a) => notr.odobri(...a),
     ustavi: (...a) => notr.ustavi(...a),
+    // brez tega streznik telefona naloge po ponovnem zagonu Line (in Lininega zaslona) ne more priklopiti: 404
+    ...(obnovi ? { obnovi } : {}),
     ...(nadaljuj ? { nadaljuj: async (...a: Parameters<typeof nadaljuj>) => { await vrste.get(a[0]); return nadaljuj(...a); } } : {}),
     zacni: (naloga: Naloga, naDogodek: (d: Dogodek) => void, preklicana?: () => boolean) =>
       notr.zacni(naloga, (d) => {

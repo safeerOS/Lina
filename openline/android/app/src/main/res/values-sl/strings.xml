@@ -1046,6 +1046,8 @@
     <string name="pcq_cut">Tukaj ni vidno vse, zato lahko na telefonu dejanje samo zavrnete. Dovolite ga lahko v Lini na računalniku.</string>
     <string name="pcq_answer_there">Na to vprašanje odgovorite v Lini na računalniku.</string>
     <string name="pcq_allowed">Dovoljeno. Naloga se nadaljuje.</string>
+    <string name="pcq_not_recorded">Računalnik vašega dovoljenja ni mogel zapisati, zato dejanja ni izvedel. Preverite prostor na njegovem disku.</string>
+    <string name="pcq_sent_unknown">Odgovor je poslan, izida še ni mogoče prebrati.</string>
     <string name="pcq_denied">Zavrnjeno.</string>
     <string name="pcq_closed">To vprašanje ni več odprto.</string>
     <string name="pcq_unreachable">Odgovor morda ni prišel do računalnika. Preverite povezavo in poskusite znova iz obvestila.</string>

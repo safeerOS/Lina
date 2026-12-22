@@ -16,6 +16,7 @@ import si.safeer.lina.podpis.ZavrnitevApk
 import si.safeer.lina.podpis.OdgovorLine
 import si.safeer.lina.podpis.PovezavaZLino
 import si.safeer.lina.podpis.VprasanjaLine
+import si.safeer.lina.podpis.ZaslonLine
 import si.safeer.lina.protocol.PinnedHttp
 import java.util.concurrent.TimeUnit
 
@@ -49,17 +50,22 @@ class HttpPovezavaZLino(
             override fun requestHeadersStart(call: okhttp3.Call) { oddano.set(true) }
         }).build()
 
-    private fun izvedi(r: Request, najvec: Int = AsistentProtokol.NAJVEC_ODGOVORA, spreminja: Boolean = false): OdgovorLine {
+    /** [napredek] (samo slika): telo so surovi bajti (ISO-8859-1), prejeti po kosih; brez skupnega roka, ker po pocasni povezavi tecejo tudi minuto. */
+    private fun izvedi(r: Request, najvec: Int = AsistentProtokol.NAJVEC_ODGOVORA, spreminja: Boolean = false, napredek: ((Long, Long) -> Boolean)? = null): OdgovorLine {
         val oddano = java.util.concurrent.atomic.AtomicBoolean(false)
         val odg = try {
             klientZa(spreminja, oddano).newCall(r).execute().use { o ->
                 val src = o.body?.source()
-                src?.request(najvec.toLong() + 1)
+                val surovo = napredek != null && o.isSuccessful
+                if (!surovo) src?.request(najvec.toLong() + 1)
+                else while (src != null && src.buffer.size <= najvec && src.request(src.buffer.size + KOS_SLIKE)) {
+                    if (!napredek!!(src.buffer.size, o.body?.contentLength() ?: -1L)) return@use OdgovorLine.Nedosegljiva
+                }
                 when {
                     src != null && src.buffer.size > najvec -> OdgovorLine.Nedosegljiva
                     o.isRedirect -> OdgovorLine.Nedosegljiva
                     else -> {
-                        val telo = src?.buffer?.readUtf8().orEmpty()
+                        val telo = src?.buffer?.readString(if (surovo) Charsets.ISO_8859_1 else Charsets.UTF_8).orEmpty()
                         // naloga 23t: razlog zagona seje iz 503 (ista pot za LAN in Global Link, rele uporablja ta razred)
                         if (o.isSuccessful) OdgovorLine.Ok(telo) else OdgovorLine.Napaka(o.code, kodaNapake(telo), AsistentProtokol.razberiZagon(telo))
                     }
@@ -105,9 +111,9 @@ class HttpPovezavaZLino(
     private fun url(pot: String, vec: okhttp3.HttpUrl.Builder.() -> Unit) = okhttp3.HttpUrl.Builder().scheme("https").host(naslov.naslov)
         .port(naslov.vrata).addPathSegments("api/asistent/v1/$pot").apply(vec).build()
 
-    private fun get(pot: String, najvec: Int = AsistentProtokol.NAJVEC_ODGOVORA, vec: okhttp3.HttpUrl.Builder.() -> Unit): OdgovorLine =
+    private fun get(pot: String, najvec: Int = AsistentProtokol.NAJVEC_ODGOVORA, napredek: ((Long, Long) -> Boolean)? = null, vec: okhttp3.HttpUrl.Builder.() -> Unit): OdgovorLine =
         // enkratni niz je oddan tudi pri branju: rele oddane zahteve ne ponovi (Lina bi niz zavrnila s 403)
-        izvedi(Request.Builder().url(url(pot, vec)).get().build(), najvec, spreminja = true)
+        izvedi(Request.Builder().url(url(pot, vec)).get().build(), najvec, spreminja = true, napredek)
 
     private fun podpisanaPoizvedba(posiljatelj: String, cas: Long, enkratni: String, podpis: String): okhttp3.HttpUrl.Builder.() -> Unit = {
         addQueryParameter("posiljatelj", posiljatelj); addQueryParameter("cas", cas.toString())
@@ -116,17 +122,19 @@ class HttpPovezavaZLino(
 
     // Gradnje na GitHubu (24. 11. 2026): doma ali prek Global Linka (POTI_ODDALJENO, lastnik 25. 11. 2026).
     override fun stanjeGradenj(posiljatelj: String, cas: Long, enkratni: String, podpis: String) =
-        get("gradnje", GradnjeLine.NAJVEC_ODGOVORA, podpisanaPoizvedba(posiljatelj, cas, enkratni, podpis))
+        get("gradnje", GradnjeLine.NAJVEC_ODGOVORA, vec = podpisanaPoizvedba(posiljatelj, cas, enkratni, podpis))
     override fun predlogGradnje(telo: String) = post("gradnja/predlog", telo, spreminja = true)
     override fun potrditevGradnje(telo: String) = post("gradnja/potrdi", telo, spreminja = true)
 
     // Agenti in naloge (24. 11. 2026): doma ali prek Global Linka (POTI_ODDALJENO, 25. 11. 2026); vrsta do 30 nalog po 8000 znakov.
     override fun stanjeAgentNalog(posiljatelj: String, cas: Long, enkratni: String, podpis: String) =
-        get("agent-naloge", AgentiLine.NAJVEC_ODGOVORA, podpisanaPoizvedba(posiljatelj, cas, enkratni, podpis))
+        get("agent-naloge", AgentiLine.NAJVEC_ODGOVORA, vec = podpisanaPoizvedba(posiljatelj, cas, enkratni, podpis))
     override fun dodeliAgentNalogo(telo: String) = post("agent-naloga/dodeli", telo, spreminja = true)
     override fun prekliciAgentNalogo(telo: String) = post("agent-naloga/preklici", telo, spreminja = true)
     override fun stanjeVprasanj(posiljatelj: String, cas: Long, enkratni: String, podpis: String) =
-        get("agent-vprasanja", VprasanjaLine.NAJVEC_ODGOVORA, podpisanaPoizvedba(posiljatelj, cas, enkratni, podpis))
+        get("agent-vprasanja", VprasanjaLine.NAJVEC_ODGOVORA, vec = podpisanaPoizvedba(posiljatelj, cas, enkratni, podpis))
+    override fun slikaVprasanja(id: String, posiljatelj: String, cas: Long, enkratni: String, podpis: String, napredek: (Long, Long) -> Boolean) =
+        get("agent-vprasanje/slika", ZaslonLine.NAJVEC_SLIKE_B, napredek) { addQueryParameter("id", id); podpisanaPoizvedba(posiljatelj, cas, enkratni, podpis)() }
     override fun odgovorVprasanja(telo: String) = post("agent-vprasanje/odgovor", telo, spreminja = true)
     override fun ustaviVse(telo: String) = post("ustavi-vse", telo, spreminja = true)
 
@@ -184,4 +192,7 @@ class HttpPovezavaZLino(
     }
 
     override fun close() = zapri()
+
+    /** Kos, po katerem [izvedi] javi napredek slike in preveri, ali jo lastnik se caka. */
+    private companion object { const val KOS_SLIKE = 16 * 1024L }
 }

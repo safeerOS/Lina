@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Linin zaslon s telefona (lastnik 22. 12. 2026): potrdi, ustavi, dopolni in spremeni. Isti kljuci v vseh sestih jezikih. -->
+<resources>
+    <string name="zas_channel">Trabajo en la pantalla de Lina</string>
+    <string name="zas_title">Lina trabaja en su propia pantalla</string>
+    <string name="zas_step">Paso %1$d de %2$d</string>
+    <string name="zas_waiting">Espera su respuesta</string>
+    <string name="zas_task">Tarea: %1$s</string>
+    <string name="zas_stop">Detener</string>
+    <string name="zas_add">Añadir</string>
+    <string name="zas_change">Cambiar</string>
+    <string name="zas_add_title">Añadir a la tarea</string>
+    <string name="zas_change_title">Cambiar la tarea</string>
+    <string name="zas_add_hint">¿Qué más debe tener en cuenta Lina?</string>
+    <string name="zas_change_hint">¿Qué debe hacer Lina en su lugar?</string>
+    <string name="zas_pending_note">Con esto no se permite el paso que está en espera.</string>
+    <string name="zas_count">%1$d de %2$d caracteres</string>
+    <string name="zas_too_long">Demasiado largo: como máximo %1$d caracteres.</string>
+    <string name="zas_stopping">Deteniendo a Lina…</string>
+    <string name="zas_stopped">Lina se ha detenido.</string>
+    <string name="zas_stop_failed">No se ha podido confirmar la detención. Puede que Lina siga trabajando. Inténtelo de nuevo.</string>
+    <string name="zas_other">Esa tarea ha terminado. Lina está ahora con otra. Para detenerla, pulse «Detener».</string>
+    <string name="zas_sent_add">Enviado. Lina lo tendrá en cuenta desde el siguiente paso.</string>
+    <string name="zas_sent_change">Enviado. Lina ya hace la nueva tarea.</string>
+    <string name="zas_gone">Lina no lo ha aceptado: la tarea ha terminado o ha cambiado, o ya tiene 10 añadidos. El texto sigue aquí.</string>
+    <string name="zas_over">Lina ya no trabaja en esta tarea.</string>
+    <string name="zas_unreachable">No se puede acceder al ordenador. No se ha enviado nada; el texto sigue aquí.</string>
+    <string name="zas_unknown">Puede que ya haya llegado al ordenador. Compruebe la tarea antes de volver a enviar.</string>
+    <string name="zas_q_confirm">Lina pide permiso</string>
+    <string name="zas_q_plan">Lina pide permiso para un plan</string>
+    <string name="zas_q_wait">Lina le espera</string>
+    <string name="zas_q_half">¿Debe continuar Lina?</string>
+    <string name="zas_allow_once">Permitir una vez</string>
+    <string name="zas_allow_all">Permitir estos pasos</string>
+    <string name="zas_allow_first">Solo el primer paso</string>
+    <string name="zas_first_allowed">Permitido: solo el primer paso.</string>
+    <string name="zas_read_all">Primero desplácese hasta el final; solo entonces podrá permitirlo.</string>
+    <string name="zas_end">Fin del texto.</string>
+    <string name="zas_done">Hecho, continuar</string>
+    <string name="zas_continue">Continuar</string>
+    <string name="zas_answered">Esta pregunta ya se ha respondido o ya no está abierta.</string>
+    <string name="zas_picture">Imagen de la ventana que se envía al modelo si lo permite</string>
+    <string name="zas_picture_loading">Cargando la imagen de la ventana…</string>
+    <string name="zas_picture_progress">Cargando la imagen de la ventana: %1$d %%. Podrá permitirla cuando haya llegado completa.</string>
+    <string name="zas_picture_zoom">Toque la imagen para ampliarla.</string>
+    <string name="zas_picture_failed">No se pudo cargar la imagen de la ventana, por lo que aquí solo puede denegarla. Puede permitirla en Lina en el ordenador.</string>
+    <string name="zas_picture_allowed">Permitido: la imagen se envía al modelo una vez.</string>
+</resources>

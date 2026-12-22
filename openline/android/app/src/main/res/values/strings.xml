@@ -1045,6 +1045,8 @@
     <string name="pcq_cut">Not everything is visible here, so you can only deny it on the phone. To allow it, open Lina on the computer.</string>
     <string name="pcq_answer_there">Answer this question in Lina on the computer.</string>
     <string name="pcq_allowed">Allowed. The task continues.</string>
+    <string name="pcq_not_recorded">The computer could not record your permission, so it did not carry out the action. Check the free space on its disk.</string>
+    <string name="pcq_sent_unknown">Your answer was sent, but the result cannot be read yet.</string>
     <string name="pcq_denied">Denied.</string>
     <string name="pcq_closed">This question is no longer open.</string>
     <string name="pcq_unreachable">The answer may not have reached the computer. Check the connection and try again from the notification.</string>

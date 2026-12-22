@@ -1037,6 +1037,8 @@
     <string name="pcq_cut">Hier ist nicht alles sichtbar, daher können Sie die Aktion auf dem Telefon nur ablehnen. Erlauben können Sie sie in Lina auf dem Computer.</string>
     <string name="pcq_answer_there">Beantworten Sie diese Frage in Lina auf dem Computer.</string>
     <string name="pcq_allowed">Erlaubt. Die Aufgabe läuft weiter.</string>
+    <string name="pcq_not_recorded">Der Computer konnte Ihre Erlaubnis nicht speichern und hat die Aktion deshalb nicht ausgeführt. Prüfen Sie den freien Platz auf seiner Festplatte.</string>
+    <string name="pcq_sent_unknown">Ihre Antwort wurde gesendet, das Ergebnis kann noch nicht gelesen werden.</string>
     <string name="pcq_denied">Abgelehnt.</string>
     <string name="pcq_closed">Diese Frage ist nicht mehr offen.</string>
     <string name="pcq_unreachable">Die Antwort ist möglicherweise nicht beim Computer angekommen. Prüfen Sie die Verbindung und versuchen Sie es über die Benachrichtigung erneut.</string>

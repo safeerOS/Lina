@@ -36,6 +36,34 @@ export const NAJVEC_AGENTOVIH_POTI = 500;
 /** Daljsa pot se v sled ne zapise (500 poti ne sme zasesti pomnilnika); lazno negativno. */
 export const NAJVEC_ZNAKOV_AGENTOVE_POTI = 4096;
 
+/** Tek zanke na Lininem zaslonu: »zaslon-<koda naloge>«; ime tekov agentov in nalog je drugacno, zato ga telefon prepozna po njem. */
+export const tekZaslona = (koda: string): string => `zaslon-${koda}`;
+export const jeTekZaslona = (naloga: string): boolean => /^zaslon-N-\d{4,}$/.test(naloga);
+/** Okno: vprasanja in delo zanke kaze nadzor zanke (nadzor-zanke.tsx), zato jih seznam vprasanj agentov ne ponovi. */
+export const brezZaslona = <T extends { teki: ReadonlyArray<{ naloga: string }>; vprasanja: ReadonlyArray<{ naloga: string }> }>(st: T): T => ({
+  ...st, teki: st.teki.filter((t) => !jeTekZaslona(t.naloga)), vprasanja: st.vprasanja.filter((v) => !jeTekZaslona(v.naloga)),
+});
+
+/**
+ * Vprasanje zanke z Lininega zaslona: predogled je ze besedilo za lastnika, ne JSON. Razred in ne polje v vnosu: vnos agenta pride iz
+ * JSON.parse, zato si ga agent ne more pripisati in za prijaznim stavkom skriti pravega ukaza.
+ */
+export class VnosZaslona {
+  [k: string]: unknown;
+  readonly besedilo: string;
+  readonly zeton: string;
+  /** Vprasanje samo opozarja (posiljanje, brisanje, placilo ...); odloci lastnik. */
+  readonly tvegano: boolean;
+  /** Na telefonu ni vidno vse (slika okna): lastnik ga tam lahko samo zavrne. */
+  readonly samoZavrni: boolean;
+  constructor(o: { besedilo: string; zeton: string; tvegano: boolean; samoZavrni: boolean }) {
+    this.besedilo = o.besedilo;
+    this.zeton = o.zeton;
+    this.tvegano = o.tvegano;
+    this.samoZavrni = o.samoZavrni;
+  }
+}
+
 export type Odlocitev = "dovoli" | "zavrni";
 export type RazlogNevarnosti = "brisanje" | "git-push" | "sudo" | "omrezje" | "namescanje" | "zunaj-mape" | "nastavitve" | "sestavljen" | "neznano" | "agentova-datoteka" | "sumljiva-vsebina";
 
@@ -110,6 +138,8 @@ function vMapi(p: string, delovna: string): boolean {
  * preusmeritve ...), ker zavrnitveni seznam obide ze najmanjsa ovojnica. Pisanje: samo absolutna pot v delovni mapi je varna.
  */
 export function razvrstiDejanje(orodje: string, vnos: Record<string, unknown>, delovna: string): { nevarno: boolean; razlogi: RazlogNevarnosti[] } {
+  // zanka je korak ze ocenila sama (oceniKorak) in razlog je v besedilu vprasanja; ni »neznano orodje«
+  if (vnos instanceof VnosZaslona) return { nevarno: vnos.tvegano, razlogi: [] };
   const r = new Set<RazlogNevarnosti>();
   const jeKernel = orodje === "kernel_ukaz";
   if (jeKernel || orodje === "Bash") {
@@ -240,6 +270,10 @@ export function vrsticaDnevnika(v: string): string | null {
  * odobriti, ker bi lastnik odobril tudi tisto, cesar ni videl (pregled 25. 11., V2).
  */
 export function predogledVnosa(vnos: unknown): { predogled: string; odrezano: boolean } {
+  if (vnos instanceof VnosZaslona) {
+    const besedilo = cisto(vnos.besedilo, NAJVEC_PREDOGLED);
+    return { predogled: besedilo, odrezano: vnos.samoZavrni || besedilo !== vnos.besedilo };
+  }
   let s: string;
   try {
     s = JSON.stringify(vnos) ?? "";

@@ -232,6 +232,7 @@ object NiziLine {
 
     const val PREDPONA_VPRASANJA_STANJE = "safeer-lina-agent-vprasanja-stanje-v1"
     const val PREDPONA_VPRASANJE = "safeer-lina-agent-vprasanje-v1"
+    const val PREDPONA_SLIKE_VPRASANJA = "safeer-lina-agent-vprasanje-slika-v1"
 
     /** Vprasanja nalog na racunalniku (kanal-claude.ts nizStanjaVprasanj): branje. */
     fun nizStanjaVprasanj(posiljatelj: String, cas: Long, enkratni: String): String? {
@@ -243,6 +244,12 @@ object NiziLine {
     fun nizOdgovoraVprasanja(posiljatelj: String, id: String, dovoli: Boolean, zgostitev: String, cas: Long, enkratni: String): String? {
         if (!skupno(posiljatelj, cas, enkratni) || !AgentiLine.ID.matches(id) || !ZGOSTITEV.matches(zgostitev)) return null
         return "$PREDPONA_VPRASANJE\n$posiljatelj\n$id\n${VprasanjaLine.odlocitev(dovoli)}\n$zgostitev\n$cas\n$enkratni"
+    }
+
+    /** L1b: slika okna, o kateri Lina vprasa (kanal-claude.ts nizSlikeVprasanja): branje, podpis veze id vprasanja. */
+    fun nizSlikeVprasanja(posiljatelj: String, id: String, cas: Long, enkratni: String): String? {
+        if (!skupno(posiljatelj, cas, enkratni) || !AgentiLine.ID.matches(id)) return null
+        return "$PREDPONA_SLIKE_VPRASANJA\n$posiljatelj\n$id\n$cas\n$enkratni"
     }
 
     /** Besedilo brez osamljenih nadomestnih znakov; tako besedilo se zavrne, ne popravi (praviUnicode v Lini). */

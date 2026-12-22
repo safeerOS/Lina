@@ -591,6 +591,8 @@ export function uskladiAsistenta(dir?: string, o: { zamenjajRezervoVrat?: boolea
       const vprasanjaAgentov = {
         stanje: async () => telefonVprasanja(root),
         odgovori: (id: string, odlocitev: string, zgostitev: string, naprava: string) => telefonOdgovor(root, id, odlocitev, zgostitev, naprava),
+        // L1b (lastnik 22. 12. 2026): predogled slike za odprto vprasanje v imenu te naprave; zeton zanke pozna samo most
+        slika: async (id: string, naprava: string) => (await import("./zaslon-telefon.server.ts")).slikaVprasanja(root, id, naprava),
       };
       const omrezje = odtisOmrezja(v, p, n.naslov);
       const novStreznik = (naslov: string, vrata: number) => new AsistentStreznik({ root, naslov, vrata, izvajalec: sCiljem, seznanitve: { ...seznanitve, klicePozneje: (id: string) => klicePoznejeZa(root, naslov, id) }, koda, dodatki, gradnje,

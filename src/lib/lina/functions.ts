@@ -60,7 +60,7 @@ import { dnevnikAvtonomije, stanjeAvtonomije, ukazAvtonomije } from "./avtonomij
 import { jeNacrtVklopljen, nacrtClaudeNaloge, nastaviNacrt, stanjeClaudeNalog, ukazClaudeNalog } from "./claude-naloge.server.ts";
 import { ClaudeNalogaNapaka } from "./claude-naloge.ts";
 import { odgovorVprasanja, stanjeVprasanj } from "./vprasanja-agentov.server.ts";
-import { VprasanjeNapaka } from "./vprasanja-agentov.ts";
+import { brezZaslona, VprasanjeNapaka } from "./vprasanja-agentov.ts";
 import { stanjeGradenj, ukazGradenj } from "./gradnje-github.server.ts";
 import { GradnjaNapaka } from "./gradnje-github.ts";
 import { pravilaZaVmesnik, preberiNujne, shraniNujne } from "./nujni.server.ts";
@@ -1533,7 +1533,7 @@ export const ukazClaudeNalogFn = createServerFn({ method: "POST" })
 export const stanjeVprasanjAgentovFn = createServerFn({ method: "GET" }).handler(async () => {
   noStore();
   clearLegacyCookie();
-  return stanjeVprasanj(await sessionToken());
+  return brezZaslona(await stanjeVprasanj(await sessionToken()));
 });
 
 export const odgovorVprasanjaAgentaFn = createServerFn({ method: "POST" })
@@ -1542,7 +1542,7 @@ export const odgovorVprasanjaAgentaFn = createServerFn({ method: "POST" })
     noStore();
     clearLegacyCookie();
     try {
-      return { ok: true as const, stanje: await odgovorVprasanja(await sessionToken(), data ?? {}) };
+      return { ok: true as const, stanje: brezZaslona(await odgovorVprasanja(await sessionToken(), data ?? {})) };
     } catch (e) {
       if (e instanceof VprasanjeNapaka) return { ok: false as const, razlog: e.razlog };
       throw e;

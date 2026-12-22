@@ -645,7 +645,7 @@ povprasevanju manjka rok, telefon, e-posta ali cas povratnega klica v zapisniku;
   zaganjalnik, uvoz, vrata zasedena, dovoljenje, manjka modul, ustavljen, izhod, zapis, disk poln, priprava, zamenjava; stderr se samo
   pregleda za vzorec, nikoli shrani) in svoje besedilo v openline-veza.server.ts SPOROCILA. Preizkusi: naloga-33.test.ts, naloga-33-ui.spec.ts.
   Naloge agentov in gradnje so od 25. 11. 2026 (lastnik »da«) tudi v POTI_ODDALJENO, od pregleda 0213 (A10) tudi vprasanja agentov
-  (GET /agent-vprasanja, POST /agent-vprasanje/odgovor - sicer naloga, dodeljena od zunaj, caka do roka); seznanjanje, /koda/*,
+  (GET /agent-vprasanja, GET /agent-vprasanje/slika, POST /agent-vprasanje/odgovor - sicer naloga, dodeljena od zunaj, caka do roka); seznanjanje, /koda/*,
   sinhronizacija in klici ostanejo samo doma.
 - `vir` mora biti identiteta, ki jo je transport OVERIL (naprava s seznama dovoljenih na relu), nikoli naslov odjemalca na relu in nikoli
   id iz telesa zahteve (napadalec bi izpraznil kvoto zrtve). Omejitve zahtev, zavrnitev in povezav (8 na vir, 32 skupaj, rok rokovanja)
@@ -1049,6 +1049,47 @@ Merilo za vsako novo besedilo in vsak popravek glasu; kar je ze izpolnjeno, je o
   se od pregleda 0213 (A3, --restricted) ne uporabijo. Stanje zagonov je v pomnilniku
   procesa Line. Pogodba orodja za dovoljenja (vnos tool_name/input, odgovor behavior allow+updatedInput / deny+message) in MCP_TOOL_TIMEOUT
   nista preverjena s pravim Claude Code (preizkusi z laznim Claude: vprasanja-agentov.test.ts). Telefonski zaslon je locena naloga.
+
+## Linin zaslon z obeh naprav (0.2.64; lastnik 22. 12. 2026; zaslon-telefon.server.ts, ZaslonLine.kt, VprasanjeRacunalnikaActivity.kt)
+- Lastnik: »Kadar lina dela na svojem ločenem zaslonu če potrebuje mojo potrditev velja potrditev ali na telefonu ki jo pokaze ali na mojem
+  zaslonu. Z telefona ali mojega zaslona lahko kadarkoli dopolnim nalogo ali jo ustavim ali spremenim nalogo.«
+- Nova pot na omrezju je ena: slika okna (spodaj). Vprasanje zanke gre v shrambo vprasanj agentov (tek `zaslon-N-0012`, orodje
+  `zaslon_potrditev | zaslon_nacrt | zaslon_nacrt_prvi | zaslon_cakam | zaslon_polovica | zaslon_slika`, predogled je besedilo za lastnika in ne
+  JSON: razred `VnosZaslona`, ki ga agent iz JSON ne more ustvariti). Vrstici teka `Naloga: ...` in `Korak 3 od 25: ...` sta dogovor s telefonom. Star telefon vidi vprasanje in Dovoli / Zavrni.
+- Dopolni, Spremeni in Ustavi gredo po podpisani poti naloge (GET /dogodki = priklop, POST /nadaljuj, POST /ustavi) z id-jem
+  `zaslon-<koda>-<kanal naprave>`; IzvajalecOrkestrator jih poda mostu. Besedilo /nadaljuj se zacne z oznako gumba `[zaslon:dopolni]`,
+  `[zaslon:spremeni]` ali `[zaslon:samo_prvi]` (id in zgostitev vprasanja); velja samo podpisan vir glas ali tipkano in samo za kodo, ki tece.
+- Prvi odgovor velja, drugi dobi »ni vec odprto«. Rok, konec, nov cilj, dopolnilo, ponovni zagon in izguba povezave = ni dovoljeno. »Ne« na
+  »naj nadaljujem?« ustavi. Cesar telefon ne pokaze v celoti (zakrita skrivnost, nad 4000 znakov), lahko samo zavrne.
+- Streznik na odgovor s telefona odgovori 202 ze ob zapisu v dnevnik odlocitev; ali ga je sprejela zanka, pove vrstica teka `Odgovor <id>:
+  velja | ne velja`. Telefon »Dovoljeno« ali »Zavrnjeno« pokaze sele po njej. `ustavi` velja samo za kodo iz id-ja: ce tece druga naloga, je
+  odgovor napaka (nikoli 202), telefon to pove in ponudi ustavitev te.
+- Slika okna (L1b; lastnik 22. 12. 2026 05:51 in 07:52 »tudi zunaj doma«, ODLOCITVE.md): GET /agent-vprasanje/slika?id= s podpisom
+  nizSlikeVprasanja (veze id vprasanja; ista preverba naprave, casa in enkratnega niza kot druge poti) vrne image/png (surovi bajti) SAMO za
+  odprto vprasanje `zaslon_slika`, najvec 6 MiB; po odgovoru, roku ali novem vprasanju 404. Na napravo najvec 5 poslanih slik v 10 s in ena
+  hkrati, vse naprave skupaj dve (429), dokler odgovor ni prevzet ali prekinjen. Slike ne pomanjsamo: lastnik mora videti natanko to, kar gre
+  modelu; pocasen prenos (6 MiB ob 1 Mbit/s okoli 50 s) nima skupnega roka, telefon kaze odstotke in »Dovoli« ostane zaprt do cele slike.
+- »Dovoli« za sliko gre po kanalu z oznako `[zaslon:dovoli_sliko]` (id, zgostitev vprasanja, SHA-256 prejetih bajtov) in velja samo od naprave,
+  ki je to sliko dobila celo. Po poti /odgovor je tako vprasanje vedno »odrezano« (starejsi telefon slike ne pokaze), zato ga most umakne
+  (dnevnik: preklic), isto vprasanje zastavi kot dovoljivo in nanj v istem koraku odgovori: zapis »dovoli« z napravo v dnevnik odlocitev je PRED
+  zanko, brez zapisa slika ne gre modelu. Telefon jo ima samo v pomnilniku (FLAG_SECURE, brez obvestila in diska), z besedilom, kam gre; brez
+  nje je mogoce samo zavrniti.
+- Dovoljenje s telefona, ki ga zanka ne sprejme (okno je bilo prvo), dobi v dnevniku odlocitev se vrstico `"kdo":"zanka"` z istim id-jem.
+- Telefon: Ustavi dela tudi na zaklenjenem telefonu (gumb na obvestilu, do 3 poskusi, »ustavljena« sele po potrditvi racunalnika); Dovoli,
+  Dopolni in Spremeni sele po odklepu v Lininem oknu. V obvestilu je samo stevilka koraka, naloge in besedila z zaslona nikoli. »Dovoli« (pri
+  nacrtu »Dovoli te korake« in »Samo prvi korak«) dela sele, ko je lastnik videl konec besedila, z bralnikom zaslona pa, ko je njegov fokus na
+  oznaki konca; mejo dopolnila (300) in nove naloge (1000 znakov) pokaze telefon sam.
+- Besedilo vprasanja nastane na racunalniku (zanka in most) v slovenscini ali anglescini po jeziku vmesnika; naslovi in gumbi na telefonu so v
+  jeziku telefona.
+- Okno na racunalniku kaze isto v nadzoru zanke (nadzor-zanke.tsx); seznam vprasanj agentov in »Kaj potrebuje tebe« jih zato izpustita.
+- `ukazZanke` in `predogledZanke` lastnika ne preverjata: `kdo` pride v most samo po `AsistentStreznik.preveri` (podpis s kljucem iz trenutnega
+  seznama naprav, okno casa, enkratni niz, ob vsaki zahtevi), zato je zaslon-telefon.server.ts na seznamu OVERJENI (zanka-ukazi-0264.test.ts).
+- Priklop v zagon.server.ts (izvediZagon) pred `uskladiAsistenta`; napaka mostu zagona ne sme ustaviti, a mora biti vidna v dnevniku. Ponoven
+  priklop iste zanke ne naredi nicesar (telefon med delom ne dobi laznega konca):
+  `await Promise.all([import("./zaslon-telefon.server.ts"), import("./zanka-zaslona.server.ts")]).then(([m, z]) =>`
+  `m.poveziZaslonSTelefonom(resolveDataDir(dir), z)).catch((e) => console.error(...))`
+- Preizkusi: zaslon-telefon.test.ts (lazna zanka, podpisana pot od konca do konca), zaslon-telefon-zanka.test.ts (prava zanka),
+  ZaslonLineTest.kt, VprasanjaRacunalnikaVirTest.kt.
 
 ## Koncna tocka asistentke za telefon (14. 11. 2026; asistent-streznik.server.ts) - POGODBA za Lino na telefonu
 - Pot: kot telefon <-> OpenLine (openline/server lan.ts, tls.ts, tls-pin.ts; telefon PinnedHttp/TlsPin): HTTPS s samopodpisanim
