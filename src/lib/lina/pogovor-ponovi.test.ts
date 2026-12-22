@@ -44,6 +44,25 @@ describe("F4: ponovitev zadnje izmenjave", () => {
     } finally { await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
   });
 
+  it("zavrne razveljavitev (stavek in odgovor na Linino ponudbo): ponovitev bi lahko razveljavila se eno dejanje; drugo sporocilo za ponudbo se ponovi", async () => {
+    const { dir, token } = await zacetek();
+    try {
+      const [sl, en] = ["Pred tem sem zapisala: /p/a.txt (1. 1.). Ali naj to razveljavim? Odgovorite »da«.", "Before that I wrote: /p/a.txt (Jan 1). Shall I undo this? Reply \"yes\"."];
+      for (const [vprasanje, zadnje, razlog] of [
+        ["", "Razveljavi zadnje.", "razveljavitev"], ["", "undo last file move", "razveljavitev"], [sl, "Da.", "razveljavitev"], [sl, "ne", "razveljavitev"], [en, "yes", "razveljavitev"],
+        [sl, "dodaj AAPL 10 v moje naložbe", ""], [sl, "nadaljuj", ""], ["Ali naj odprem stran?", "da", ""],
+      ] as const) {
+        const zg = [s("lastnik", "prej", "2026-12-13T09:00:00.000Z"), s("lina", vprasanje || "V redu.", "2026-12-13T09:00:05.000Z"),
+          s("lastnik", zadnje, "2026-12-13T09:01:00.000Z"), s("lina", "Razveljavljeno.", "2026-12-13T09:01:05.000Z"), s("lina", "Naloga je končana.", "2026-12-13T09:02:00.000Z")];
+        await writeJson(dir, "asistent.json", zg);
+        const r = await pripraviPonovitev(token, dir);
+        assert.deepEqual([r.ok ? "" : r.razlog, r.zgodovina.length], [razlog, razlog ? zg.length : 2], `${vprasanje} ${zadnje}`);
+      }
+      // vmesnik pove pravi razlog
+      assert.match(await readFile(path.join(import.meta.dirname, "../../components/lina2/pogovor.tsx"), "utf8"), /r\.razlog === "razveljavitev" \? "pogovorPonoviRazveljavitev"/);
+    } finally { await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
+  });
+
   it("zavrne, ce je od sporocila nastala naloga orkestratorja (ponovitev bi jo podvojila)", async () => {
     const { dir, token } = await zacetek();
     const staroDom = process.env.HOME; process.env.HOME = dir;

@@ -743,6 +743,16 @@ export function potrditevVPogovoru(besedilo: string): "da" | "ne" | null {
   return null;
 }
 
+/**
+ * Lastnikov odgovor na Linino vprasanje: zadnje Linino sporocilo pred njim je tako vprasanje in odgovor je jasen »da« ali »ne«. »nadaljuj«, »ok« in
+ * »v redu« so lahko namenjeni nalogi, ki se tece, zato niso odgovor.
+ */
+export function jasenOdgovor(prej: ReadonlyArray<SporociloAsistenta>, besedilo: string, jeVprasanje: (b: string) => boolean): "da" | "ne" | null {
+  if (!jeVprasanje([...prej].reverse().find((s) => s.vloga === "lina")?.besedilo ?? "")) return null;
+  const odgovor = potrditevVPogovoru(besedilo);
+  return odgovor === "da" && !/^(?:da|ja|yes|potrdi|potrjujem)[\s.!]*$/i.test(besedilo.trim()) ? null : odgovor;
+}
+
 export type NapovedVprasanja = { id: string; zgostitev: string; cas?: number; /** besedilo predogleda, kot je zapisano v pogovor */ vprasanje?: string };
 /** Ponovni slepi pregled 44 #10: napoved velja najvec 5 minut. */
 const ROK_NAPOVEDI_MS = 5 * 60_000;
@@ -1405,9 +1415,21 @@ async function asistentPogovorNotranji(
     }
   }
   // »razveljavi zadnje«: datoteko zadnje naloge obnovi koda brez modela; samo lastnik v pogovoru, nikoli sporocilo z vticnice OS
-  if ((await import("./lokalni-ukazi.ts")).jeRazveljaviZadnje(polnoBesedilo)) {
-    if (potrjuje) return zakljuci((await (await import("./razveljavi-zapis.server.ts")).razveljaviKotLastnik(token, izLupine, undefined, root)).sporocilo);
-    return zakljuci((await razresiJezikUporabnika(root)) === "en" ? "I only undo a file write from the chat in Lina's window; nothing was changed." : "Zapis datoteke razveljavim samo v pogovoru v oknu Line; nič ni spremenjeno.");
+  {
+    const razveljavi = await import("./razveljavi-zapis.server.ts");
+    const { imenovanaVrsta, jeRazveljaviZadnje } = await import("./lokalni-ukazi.ts");
+    // »da« velja samo takoj za Lininim vprasanjem, ki je imenovalo pot (streznik ga sestavi znova in primerja)
+    const odgovor = jasenOdgovor(zgodovina, novo, razveljavi.jePonudbaRazveljavitve);
+    if (odgovor === "ne") return zakljuci((await razresiJezikUporabnika(root)) === "en" ? "All right, I did not change anything." : "Prav, ničesar nisem spremenila.");
+    if (odgovor === "da" || jeRazveljaviZadnje(polnoBesedilo)) {
+      // lastnikovo zadnje drugo sporocilo ali konec prejsnjega pogovora (»Nov pogovor«): »zadnje« je lahko dejanje iz pogovora (npr. zapis nalozb), ne
+      // datoteka iz naloge
+      const drugo = zgodovina.filter((s, i) => s.vloga === "lastnik" && !jeRazveljaviZadnje(s.besedilo) && !jasenOdgovor(zgodovina.slice(0, i), s.besedilo, razveljavi.jePonudbaRazveljavitve)).at(-1)?.cas ?? "";
+      const meja = await (await import("./pogovori-arhiv.server.ts")).mejaPogovora(root);
+      const vmes = meja > (Date.parse(drugo) || 0) ? new Date(meja).toISOString() : drugo;
+      if (potrjuje) return zakljuci((await razveljavi.razveljaviKotLastnik(token, izLupine, undefined, root, undefined, undefined, odgovor ? zadnjiLinin : undefined, vmes, imenovanaVrsta(polnoBesedilo))).sporocilo);
+      return zakljuci((await razresiJezikUporabnika(root)) === "en" ? "I only undo a file write from the chat in Lina's window; nothing was changed." : "Zapis datoteke razveljavim samo v pogovoru v oknu Line; nič ni spremenjeno.");
+    }
   }
   // »dodaj AAPL 10 v moje naložbe«: lastnikov stavek, lokalni zapis brez modela; sporocilo z vticnice OS ne spreminja nalozb
   if (potrjuje) {

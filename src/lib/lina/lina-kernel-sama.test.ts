@@ -627,7 +627,7 @@ describe("Orca kot orodje Line (lazni Orcin CLI, pravi Kernel)", () => {
       odg([klic("orca", { dejanje: "odpri", mapa: projekt, naslov: "FreeHand (qwen4)", ukaz: "npm test" })]),
       // po lastnikovem »da« za nalogo prepovedano ostane prepovedano (slepi pregled 2 #9a), tudi z imenom programa v narekovajih (#1)
       odg([klic("orca", { dejanje: "poslji", terminal: T1, besedilo: "echo ok; rm -rf ~" })]),
-      odg([klic("orca", { dejanje: "poslji", terminal: T1, besedilo: "'dd' if=/dev/zero of=/dev/sda #'" })]),
+      odg([klic("orca", { dejanje: "poslji", terminal: T1, besedilo: "'dd' if=/dev/zero of=/tmp/x #'" })]),
       odg([], "Narejeno."),
     ]);
     const n = await o.nova({ cilj: "V Orci poslji FreeHandu nalogo in odpri preizkuse.", enojnaPotrditev: true });
@@ -655,8 +655,8 @@ describe("Orca kot orodje Line (lazni Orcin CLI, pravi Kernel)", () => {
       `terminal|create|--worktree|path:${projekt}|--title|FreeHand (qwen4)|--command|npm test`,
     ]);
     const izidi = izidOrodja((await o.preberi(n.id))!, "orca");
-    assert.match(izidi.at(-2) ?? "", /Orca tega ne dobi/, JSON.stringify(izidi));
-    assert.match(izidi.at(-1) ?? "", /Orca tega ne dobi/, JSON.stringify(izidi));
+    assert.match(izidi.at(-2) ?? "", /Lina-Kernel tega ne izvede: brisanje cele mape/, JSON.stringify(izidi));
+    assert.match(izidi.at(-1) ?? "", /Lina-Kernel tega ne izvede: program dd je prepovedan/, JSON.stringify(izidi));
   });
 
   it("enojna potrditev: »da« za branje terminala ne odobri pisanja; prvo pisanje caka in pokaze besedilo (slepi pregled 4 N6)", async () => {
@@ -719,47 +719,58 @@ describe("Orca kot orodje Line (lazni Orcin CLI, pravi Kernel)", () => {
     const datoteka = path.join(t.baza, "datoteka.txt");
     await writeFile(datoteka, "x");
     const zavrnjeni: Array<[Record<string, unknown>, RegExp]> = [
+      // unicenje zavrne ze pravilo Kernela za cel klic (22. 12. 2026: neznan program ima isto pravilo kot sh -c); lastno razclembo orodja Orca
+      // dokazejo neskodljivi ukazi, ki jih Kernel spusti
+      [{ dejanje: "poslji", terminal: T1, besedilo: "$'ls' -la" }, /Orca tega ne dobi: .*Lina ne presodi/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: "env -i ls /tmp" }, /Orca tega ne dobi: .*ovojem z moznostmi/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: "ls; nice -n 19 npm test" }, /Orca tega ne dobi: .*ovojem z moznostmi/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: "/usr/bin/np[m] test" }, /Orca tega ne dobi: .*vzorca/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: "cat slika.img > /dev/sda" }, /Orca tega ne dobi|Lina-Kernel tega ne/],
       // slepi pregled 2 #1: ime programa v narekovajih ob nezaprtem narekovaju
-      [{ dejanje: "poslji", terminal: T1, besedilo: "'dd' if=/dev/zero of=/dev/sda #'" }, /Orca tega ne dobi/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: "'dd' if=/dev/zero of=/tmp/x #'" }, /Orca tega ne dobi|Lina-Kernel tega ne/],
       // slepi pregled 4: glob, zgodovina, ovoj s potjo
       [{ dejanje: "poslji", terminal: T1, besedilo: "rm -rf ~/*" }, /Orca tega ne dobi|Lina-Kernel tega ne/],
       [{ dejanje: "poslji", terminal: T1, besedilo: "ls ~/*" }, /vzorca|Lina-Kernel tega ne/],
       [{ dejanje: "poslji", terminal: T1, besedilo: "ls /us[r]/bin" }, /vzorca/],
       [{ dejanje: "poslji", terminal: T1, besedilo: "cat ~/.a[w]s/credentials" }, /vzorca/],
-      [{ dejanje: "poslji", terminal: T1, besedilo: "/usr/bin/d[d] if=/dev/zero of=/dev/sda" }, /vzorca/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: "/usr/bin/d[d] if=/dev/zero of=/tmp/x" }, /vzorca|Lina-Kernel tega ne/],
       [{ dejanje: "poslji", terminal: T1, besedilo: "!!:1-$" }, /zgodovine/],
-      [{ dejanje: "poslji", terminal: T1, besedilo: "d$'\\x64' if=/dev/zero of=/dev/sda" }, /Orca tega ne dobi/],
-      [{ dejanje: "poslji", terminal: T1, besedilo: 'd$"d" if=/dev/zero of=/dev/sda' }, /Orca tega ne dobi/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: "d$'\\x64' if=/dev/zero of=/tmp/x" }, /Orca tega ne dobi|Lina-Kernel tega ne/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: 'd$"d" if=/dev/zero of=/tmp/x' }, /Orca tega ne dobi|Lina-Kernel tega ne/],
       [{ dejanje: "poslji", terminal: T1, besedilo: 'cat $"status"' }, /Orca tega ne dobi/],
-      [{ dejanje: "poslji", terminal: T1, besedilo: "timeout 0.5 dd if=/dev/zero of=/dev/sda" }, /Orca tega ne dobi/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: "timeout 0.5 dd if=/dev/zero of=/tmp/x" }, /Orca tega ne dobi|Lina-Kernel tega ne/],
       [{ dejanje: "poslji", terminal: T1, besedilo: "^echo ^" }, /zgodovine/],
-      [{ dejanje: "poslji", terminal: T1, besedilo: "/usr/bin/env dd if=/dev/zero of=/dev/sda" }, /Orca tega ne dobi/],
-      [{ dejanje: "poslji", terminal: T1, besedilo: "sudo >/tmp/x dd if=/dev/zero of=/dev/sda" }, /Orca tega ne dobi/],
-      [{ dejanje: "poslji", terminal: T1, besedilo: "2>/dev/null rm -rf ~" }, /Orca tega ne dobi/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: "/usr/bin/env dd if=/dev/zero of=/tmp/x" }, /Orca tega ne dobi|Lina-Kernel tega ne/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: "sudo >/tmp/x dd if=/dev/zero of=/tmp/x" }, /Orca tega ne dobi|Lina-Kernel tega ne/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: "2>/dev/null rm -rf ~" }, /Orca tega ne dobi|Lina-Kernel tega ne/],
       // slepi pregled 3: $'..', preusmeritev sredi ukaza, > v nizu za $(
-      [{ dejanje: "poslji", terminal: T1, besedilo: "$'dd' if=/dev/zero of=/dev/sda" }, /Lina ne presodi/],
-      [{ dejanje: "poslji", terminal: T1, besedilo: "rm -rf >/dev/null ~" }, /Orca tega ne dobi/],
-      [{ dejanje: "poslji", terminal: T1, besedilo: 'X="$(true)>" dd if=/dev/zero of=/dev/sda' }, /Orca tega ne dobi/],
-      [{ dejanje: "poslji", terminal: T1, besedilo: `"rm" -rf ~ #'` }, /Orca tega ne dobi/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: "$'dd' if=/dev/zero of=/tmp/x" }, /Lina ne presodi|Lina-Kernel tega ne/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: "rm -rf >/dev/null ~" }, /Orca tega ne dobi|Lina-Kernel tega ne/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: 'X="$(true)>" dd if=/dev/zero of=/tmp/x' }, /Orca tega ne dobi|Lina-Kernel tega ne/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: `"rm" -rf ~ #'` }, /Orca tega ne dobi|Lina-Kernel tega ne/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: "2>/dev/null dd if=a of=/tmp/x" }, /Orca tega ne dobi|Lina-Kernel tega ne/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: "rm -rf >/dev/null build" }, /Orca tega ne dobi|Lina-Kernel tega ne/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: `"rm" -rf build #'` }, /Orca tega ne dobi|Lina-Kernel tega ne/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: 'echo "`mkfs.ext4 x.img`"' }, /Orca tega ne dobi|Lina-Kernel tega ne/],
       // neodvisni pregled: preusmeritev na skrivnosti in podatke Line
       [{ dejanje: "poslji", terminal: T1, besedilo: "cat < ~/.aws/credentials" }, /Orca tega ne dobi/],
       [{ dejanje: "poslji", terminal: T1, besedilo: `echo x > ${path.join(t.root, "avtonomija.json")}` }, /Orca tega ne dobi/],
       // ovoj z moznostmi: »-i« ni program (CodeRabbit 3); shred in dd sta prepovedana
-      [{ dejanje: "poslji", terminal: T1, besedilo: "env -i shred /tmp/porocilo.txt" }, /ovojem z moznostmi/],
-      [{ dejanje: "poslji", terminal: T1, besedilo: "ls; nice -n 19 dd if=/dev/zero of=/dev/sda" }, /ovojem z moznostmi/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: "env -i shred /tmp/porocilo.txt" }, /ovojem z moznostmi|Lina-Kernel tega ne/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: "ls; nice -n 19 dd if=/dev/zero of=/tmp/x" }, /ovojem z moznostmi|Lina-Kernel tega ne/],
       // meja ukazov v enem besedilu (mutant M11)
       [{ dejanje: "poslji", terminal: T1, besedilo: Array(25).fill("ls").join(";") }, /prevec ukazov/],
       // mapa s skrivnostmi, ki je niz celega klica ne ujame (slepi pregled 2 #9b, mutant M9); datoteka namesto mape (M15)
       [{ dejanje: "odpri", mapa: path.join(t.dom, ".aws"), ukaz: "ls" }, /Lina-Kernel tega ne izvede/],
       [{ dejanje: "odpri", mapa: datoteka, ukaz: "ls" }, /ni imenik/],
-      [{ dejanje: "poslji", terminal: T1, besedilo: "cd /tmp && env dd if=/dev/zero of=/dev/sda" }, /Orca tega ne dobi/],
-      [{ dejanje: "poslji", terminal: T1, besedilo: "echo ok; rm -rf ~" }, /Orca tega ne dobi/],
-      [{ dejanje: "poslji", terminal: T1, besedilo: 'echo "$(dd if=/dev/zero of=/dev/sda)"' }, /Orca tega ne dobi/],
-      [{ dejanje: "poslji", terminal: T1, besedilo: 'echo "`mkfs.ext4 /dev/sda1`"' }, /Orca tega ne dobi/],
-      [{ dejanje: "poslji", terminal: T1, besedilo: "rm -rf ~ #'" }, /Orca tega ne dobi/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: "cd /tmp && env dd if=/dev/zero of=/tmp/x" }, /Orca tega ne dobi|Lina-Kernel tega ne/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: "echo ok; rm -rf ~" }, /Orca tega ne dobi|Lina-Kernel tega ne/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: 'echo "$(dd if=/dev/zero of=/tmp/x)"' }, /Orca tega ne dobi|Lina-Kernel tega ne/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: 'echo "`mkfs.ext4 /dev/sda1`"' }, /Orca tega ne dobi|Lina-Kernel tega ne/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: "rm -rf ~ #'" }, /Orca tega ne dobi|Lina-Kernel tega ne/],
       [{ dejanje: "poslji", terminal: T1, besedilo: "cat ~/.ssh/id_ed25519" }, /ne izvede/],
       [{ dejanje: "poslji", terminal: T1, besedilo: "ls\nrm -rf x" }, /krmilne znake/],
-      [{ dejanje: "odpri", mapa: t.bin, ukaz: "mkfs.ext4 /dev/sda1" }, /Orca tega ne dobi/],
+      [{ dejanje: "odpri", mapa: t.bin, ukaz: "mkfs.ext4 /dev/sda1" }, /Orca tega ne dobi|Lina-Kernel tega ne/],
       [{ dejanje: "odpri", mapa: t.dom, ukaz: "ls" }, /domaca mapa/],
       [{ dejanje: "odpri", mapa: path.dirname(t.dom), ukaz: "ls" }, /domaca mapa/],
       [{ dejanje: "odpri", mapa: path.join(t.dom, ".ssh"), ukaz: "ls" }, /ne izvede/],

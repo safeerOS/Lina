@@ -514,8 +514,9 @@ export async function pripniNalogo(
   // delavec ne dobi naloge, dokler lastnik (ali izrecni potrdiTakoj) listine ni podpisal
   if (!p.listina?.potrjeno) throw new Error("Listina projekta še ni potrjena.");
   if (p.faza === "narejeno" || p.faza === "ni-narejeno") throw new Error("Projekt je že končan.");
-  // cel lastnikov cilj (mejo s predpono pozna orkestrator); rez sredi para znakov (npr. emoji) ob odprtju projekta bi bil neveljaven niz
-  const ciljZaNalogo = `PROJEKT ${p.id}: ${p.ciljLastnika}`.replace(/[\uD800-\uDBFF]$/, "");
+  // Cel lastnikov cilj brez predpone: projekt ima naloga v svojem polju, model pa v kontekstu projekta. Tako velja ena meja (4000 znakov) za novo
+  // nalogo, »Poskusi znova« in vrnitev na 0.2.63. Rez sredi para znakov (npr. emoji) ob odprtju projekta bi bil neveljaven niz.
+  const ciljZaNalogo = p.ciljLastnika.replace(/[\uD800-\uDBFF]$/, "");
   const naloga = await ustvariNalogo(ciljZaNalogo, p.id);
   // D2: ustvariNalogo je lahko trajala; zapis se naredi na SVEZEM stanju (sporocila lastnika, ki so prisla vmes, se ne povozijo)
   const posodobljen = (await spremeniProjekt(root, p.id, (sv) => ({ ...sv, faza: "izvajam", nalogaOrkestratorja: naloga.id }))) ?? p;
