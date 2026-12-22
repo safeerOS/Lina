@@ -172,6 +172,7 @@ describe("U1 stanje: kaj tece", { skip: samoLinux("stanje procesa bere /proc") }
 });
 
 /** Zagon posodobitve z laznim otrokom: vrne, kar je streznik napisal skripti. */
+const delo = (razlog: P.RazlogCakanja | null): P.TekoceDelo => new Map(razlog ? [[razlog, razlog]] : []);
 async function zacni(stanje: { kaj: P.RazlogCakanja | null }, dodatno: P.Odvisnosti = {}) {
   const dir = mapa();
   const token = await setupOwner("geslo-test-1234", dir);
@@ -187,7 +188,7 @@ async function zacni(stanje: { kaj: P.RazlogCakanja | null }, dodatno: P.Odvisno
     izvedi: async (program) => (program.endsWith("dpkg-query") ? "0.2.0" : "Package: lina-lupina\nVersion: 0.3.0\n"),
     fetchFn: async () => { throw new Error("omrezje v preizkusu ni dovoljeno"); },
     zazeni: () => otrok,
-    kajTece: async () => stanje.kaj,
+    tekoceDelo: async () => delo(stanje.kaj),
     korakMs: 10,
     zapri: () => void zaprta++,
     ...dodatno,
@@ -244,7 +245,7 @@ describe("U1 streznik: »da« dobi skripta sele v varnem trenutku", { skip: samo
   ] as const) {
     it(`drugi »da« ne pride do skripte: ${ime} - Lina ostane odprta, znak za pogovor se umakne`, async () => {
       let klicev = 0;
-      const z = await zacni({ kaj: null }, { kajTece: async () => (klicev++, null) });
+      const z = await zacni({ kaj: null }, { tekoceDelo: async () => (klicev++, delo(null)) });
       z.otrok.stdout.write("pripravljen\n");
       await pocakaj(() => z.dovoljenj() === 1, "prvi da");
       pokvari(z.otrok);
@@ -309,7 +310,7 @@ describe("U1 streznik: »da« dobi skripta sele v varnem trenutku", { skip: samo
 
   it("delo, ki se zacne med zapisom pred zaprtjem, zaprtje odlozi in znak za odpiranje pogovora se umakne", async () => {
     let klicev = 0;
-    const z = await zacni({ kaj: null }, { kajTece: async () => (++klicev === 3 ? "naloga" : null), korakMs: 60 });
+    const z = await zacni({ kaj: null }, { tekoceDelo: async () => delo(++klicev === 3 ? "naloga" : null), korakMs: 60 });
     const znak = path.join(z.dir, "posodobitev-odpri.json");
     z.otrok.stdout.write("pripravljen\n");
     await pocakaj(() => z.dovoljenj() === 1, "prvi da");

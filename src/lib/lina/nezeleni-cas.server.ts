@@ -12,9 +12,11 @@ export const DATOTEKA_CASOV = "nezeleni-cas.json";
 /** s = stevilka E.164, b = blokirana (false je zapisan izbris), cas = ura spremembe v ms. */
 export type VnosNezelenih = { s: string; b: boolean; cas: number };
 export type TujinaNezelenih = { vklop: boolean; izjeme: string; cas: number };
-export type CasiNezelenih = { stevilke: VnosNezelenih[]; tujina: TujinaNezelenih };
+/** telefon: ura zadnje izmenjave s telefonom, na katerem Linin filter klicev res deluje (na dan natancno). */
+export type CasiNezelenih = { stevilke: VnosNezelenih[]; tujina: TujinaNezelenih; telefon?: number };
 type Filter = Pick<Pravila, "blokirane" | "zavrniTujino" | "tujinaIzjeme">;
 
+export const DAN_MS = 86_400_000;
 const jeCas = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
 
 /** Nezaupan vnos (telefon ali datoteka); null = neveljaven. */
@@ -50,7 +52,13 @@ export async function uskladiCaseNezelenih(root: string, p: Filter, zdaj = Date.
   const vklop = p.zavrniTujino === true;
   const izjeme = p.tujinaIzjeme ?? "";
   if (tujina.vklop !== vklop || tujina.izjeme !== izjeme) tujina = { vklop, izjeme, cas: novCas(tujina.cas) };
-  const casi = { stevilke: omejiNezelene(m.values()), tujina };
+  const casi: CasiNezelenih = { stevilke: omejiNezelene(m.values()), tujina, ...(jeCas(surovo?.telefon) ? { telefon: surovo.telefon } : {}) };
   if (JSON.stringify(casi) !== JSON.stringify(surovo)) await writeJson(root, DATOTEKA_CASOV, casi);
   return casi;
+}
+
+/** Ali klice, preden jih operater preusmeri na Lino, presoja telefon z Lininim filtrom (potrdil ga je v zadnjih 7 dneh). */
+export async function telefonFiltrira(root: string, zdaj = Date.now()): Promise<boolean> {
+  const t = (await readJsonFile<Partial<CasiNezelenih>>(root, DATOTEKA_CASOV))?.telefon;
+  return jeCas(t) && zdaj - t < 7 * DAN_MS;
 }

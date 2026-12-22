@@ -8,7 +8,7 @@ import { freshCall } from "./brain.ts";
 import { jeBlokirljiva, jeKlicVSili, ocistiBlokirane, odlocitevFiltra, type RazlogZavrnitve } from "./filter-klicev.ts";
 import { preberi as preberiImenik } from "./imenik.server.ts";
 import { obvestilaBeri } from "./obvestila.server.ts";
-import { uskladiCaseNezelenih } from "./nezeleni-cas.server.ts";
+import { telefonFiltrira, uskladiCaseNezelenih } from "./nezeleni-cas.server.ts";
 import { enakaStevilka, vE164 } from "./plast.ts";
 import { loadPravila, normalizePravila, vVrstiPravil } from "./pravila.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
@@ -17,13 +17,18 @@ import type { CallSession, Pravila } from "./types.ts";
 const DATOTEKA = "zavrnjeni-klici.json";
 export const NAJVEC_ZAVRNJENIH = 200;
 
-/** Ali klic zavrnemo pred sprejemom; null = klic gre naprej kot doslej. */
-export async function preveriKlicatelja(od: string, dir?: string): Promise<RazlogZavrnitve | null> {
+/**
+ * Ali klic zavrnemo pred sprejemom; null = klic gre naprej kot doslej. preusmeril: stevilka, ki je klic preusmerila na Lino. Klica iz tujine,
+ * ki pride prek lastnikovega telefona (vpisana stevilka za preusmeritev) z dejavnim Lininim filtrom, ne zavrnemo: stike pozna telefon. Ko je
+ * telefon izklopljen, klica ni presodil nihce; tudi takrat gre naprej, ker je izgubljen klic stika slabsi od nezelenega.
+ */
+export async function preveriKlicatelja(od: string, dir?: string, preusmeril = "", zdaj = Date.now()): Promise<RazlogZavrnitve | null> {
   const root = resolveDataDir(dir);
   try {
     const p = await loadPravila(root);
     // brez diska za imenik in VIP, dokler ju pravilo ne potrebuje
     if (odlocitevFiltra(od, p, []) !== "tujina") return odlocitevFiltra(od, p, []);
+    if (enakaStevilka(preusmeril, p.preusmeritev) && (await telefonFiltrira(root, zdaj))) return null;
     const [stiki, obvestila] = await Promise.all([preberiImenik(root), obvestilaBeri(root)]);
     return odlocitevFiltra(od, p, [...stiki.map((s) => s.telefon), ...obvestila.vip]);
   } catch {

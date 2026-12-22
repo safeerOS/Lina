@@ -113,6 +113,8 @@ export class DohodniKlic extends EventEmitter<DohodniKlicDogodki> {
   readonly callId: string;
   /** Uporabniski del From (stevilka klicatelja, kot jo poda ponudnik); ni preverjen. */
   readonly klicatelj: string;
+  /** Stevilka iz glave Diversion (kdo je klic preusmeril na Lino); prazno = ni znano. Ni preverjena. */
+  readonly preusmeril: string;
   dogovor: SdpDogovor;
   stanje: "zvoni" | "sprejet" | "potrjen" | "koncan" = "zvoni";
   /** @internal */ rtp: RtpSeja | null = null;
@@ -132,12 +134,14 @@ export class DohodniKlic extends EventEmitter<DohodniKlicDogodki> {
     this.callId = prvaGlava(invite, "call-id") ?? "";
     this.lokalniTag = nakljucno(6);
     this.oddaljeniTag = parametri(prvaGlava(invite, "from") ?? "").get("tag") ?? "";
-    const uri = uriIzNaslova(prvaGlava(invite, "from") ?? "");
-    this.klicatelj = (/^sips?:([^@;]+)@/i.exec(uri)?.[1] ?? "")
-      .replace(/[^\x20-\x7E\u0100-\u017F]/g, "")
-      .trim()
-      .slice(0, 64)
-      .trim();
+    const uporabnik = (glava: string): string =>
+      (/^(?:sips?:([^@;]+)@|tel:([^;]+))/i.exec(uriIzNaslova(prvaGlava(invite, glava) ?? ""))?.slice(1).find(Boolean) ?? "")
+        .replace(/[^\x20-\x7E\u0100-\u017F]/g, "")
+        .trim()
+        .slice(0, 64)
+        .trim();
+    this.klicatelj = uporabnik("from");
+    this.preusmeril = uporabnik("diversion");
   }
 
   /** @internal */

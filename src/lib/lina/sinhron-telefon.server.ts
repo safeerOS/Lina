@@ -5,7 +5,7 @@ import { jePodatek, MEJA_SPOROCIL, vVrstiPogovora, type SporociloAsistenta } fro
 import { nastaviNavodilaIzTelefona, vVrstiPravil } from "./pravila.server.ts";
 import { NAJVEC_ZAVRNJENIH } from "./filter-klicev.server.ts";
 import { ocistiBlokirane } from "./filter-klicev.ts";
-import { DATOTEKA_CASOV, omejiNezelene, tujinaNezelenih, uskladiCaseNezelenih, vnosNezelenih, type TujinaNezelenih, type VnosNezelenih } from "./nezeleni-cas.server.ts";
+import { DAN_MS, DATOTEKA_CASOV, omejiNezelene, tujinaNezelenih, uskladiCaseNezelenih, vnosNezelenih, type TujinaNezelenih, type VnosNezelenih } from "./nezeleni-cas.server.ts";
 import { obvestilaBeri } from "./obvestila.server.ts";
 import { vE164 } from "./plast.ts";
 import { praviUnicode } from "./kanal-claude.ts";
@@ -79,7 +79,8 @@ export type { IzmenjavaSinhron, KlicSinhron };
 export type PogovorSinhron = { vloga: "lastnik" | "lina"; besedilo: string; cas: string; podatek?: true };
 export type NavodilaSinhron = { besedilo: string; cas: number };
 /** Skupna crna lista in stikalo tujine (0.2.64): telefon poslje svoje stanje, racunalnik vrne samo, kar je pri njem novejse. */
-export type NezeleniTelefona = { stevilke: VnosNezelenih[]; tujina: TujinaNezelenih | null };
+/** dejaven: Lina na telefonu klice res presoja pred zvonjenjem (privzeta aplikacija ali vloga presejanja klicev). */
+export type NezeleniTelefona = { stevilke: VnosNezelenih[]; tujina: TujinaNezelenih | null; dejaven: boolean };
 export type NezeleniOdgovor = {
   stevilke: VnosNezelenih[];
   tujina?: TujinaNezelenih;
@@ -285,6 +286,7 @@ export function preveriZahtevo(v: unknown, zdaj: number = Date.now()): ZahtevaSi
       nezeleni: {
         stevilke: (Array.isArray(n.stevilke) ? n.stevilke.slice(0, NEZELENIH_V_ZAHTEVI) : []).flatMap((x) => { const v = vnosNezelenih(x); return v && vCasu(v.cas) ? [v] : []; }),
         tujina: tujina && vCasu(tujina.cas) ? tujina : null,
+        dejaven: n.dejaven === true,
       },
     } : {}),
     // neveljavno polje = brez zmoznosti (telefon dobi nadomestek), zahteva ne pade
@@ -451,11 +453,15 @@ async function zdruziNezelene(root: string, tel: NezeleniTelefona, zdaj: number)
       tujinaIzjeme: t.izjeme,
     });
     const tujina = { vklop: t.vklop, izjeme: pravila.tujinaIzjeme ?? "", cas: t.cas };
-    if (JSON.stringify([stevilke, tujina]) !== JSON.stringify([casi.stevilke, casi.tujina])) {
+    const sprememba = JSON.stringify([stevilke, tujina]) !== JSON.stringify([casi.stevilke, casi.tujina]);
+    if (sprememba) {
       // samo tri polja: ostala pravila (tudi neznana novejsi Lini) ostanejo, kot so na disku
       await writeJson(root, "pravila.json", { ...(surova ?? pravila), blokirane: pravila.blokirane, zavrniTujino: tujina.vklop, tujinaIzjeme: tujina.izjeme });
-      await writeJson(root, DATOTEKA_CASOV, { stevilke, tujina });
     }
+    // znak dejavnega filtra na dan natancno, da se datoteka ne pise ob vsaki uskladitvi. Nedejaven ga ne ugasne (morda je druga naprava, npr.
+    // tablica); potece sam v 7 dneh.
+    const telefon = tel.dejaven && zdaj - (casi.telefon ?? 0) >= DAN_MS ? zdaj : casi.telefon;
+    if (sprememba || telefon !== casi.telefon) await writeJson(root, DATOTEKA_CASOV, { stevilke, tujina, ...(telefon ? { telefon } : {}) });
     return { stevilke, tujina };
   });
 }

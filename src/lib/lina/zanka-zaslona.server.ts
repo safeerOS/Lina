@@ -1173,7 +1173,13 @@ async function klicModela(root: string, sistem: string, besedilo: string, signal
 
 /* ------------------------------------------------------------------ lastnik (vmesnik) */
 
-const zanke = new Map<string, ZankaZaslona>();
+// globalThis: enota stanja tudi, ce bi se modul nalozil dvakrat (kot aktivni-klic.ts, N-7)
+const zanke: Map<string, ZankaZaslona> = ((globalThis as { [k: symbol]: Map<string, ZankaZaslona> | undefined })[Symbol.for("lina.zaslon.zanke")] ??= new Map());
+/** U1: koda dela na Lininem zaslonu, ki tece ali caka lastnika (stanje je samo v pomnilniku, zato posodobitev pocaka); null = ni ga. */
+export function kodaTekoceZanke(root: string): string | null {
+  const s = zanke.get(root)?.stanje();
+  return s && s.faza !== "miruje" && s.faza !== "koncano" && s.faza !== "ustavljeno" ? s.koda : null;
+}
 const zankaZa = (root: string) => {
   let z = zanke.get(root);
   if (!z) zanke.set(root, (z = new ZankaZaslona(odvisnostiZanke(root))));

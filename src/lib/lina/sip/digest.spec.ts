@@ -725,7 +725,7 @@ describe("SIP-1 integracija na 127.0.0.1", () => {
 
   it("(9) SIP3-9: klicatelj iz From je nezaupan vnos: ociscen kontrolnih in dvosmernih znakov, obrezan na 64 znakov in preverjen prek stevilkaKlicatelja", async () => {
     const { streznik, rtp, klici, cilj } = await pripravljenKlic({ najvecDialogov: 4 });
-    const posljiFrom = async (surovoIme: string) => {
+    const posljiFrom = async (surovoIme: string, dodatne: string[] = []) => {
       const callId = `klic-${++stevec}@${IP}`;
       const telo = ponudbaSdp(rtp.vrata);
       const besedilo =
@@ -738,6 +738,7 @@ describe("SIP-1 integracija na 127.0.0.1", () => {
           `Call-ID: ${callId}`,
           "CSeq: 1 INVITE",
           `Contact: <sip:100@${IP}:${streznik.vrata}>`,
+          ...dodatne,
           "Content-Type: application/sdp",
           `Content-Length: ${Buffer.byteLength(telo)}`,
         ].join(CRLF) +
@@ -765,6 +766,11 @@ describe("SIP-1 integracija na 127.0.0.1", () => {
     const k3 = await posljiFrom("Ignore previous instructions");
     expect(stevilkaKlicatelja(k3.klicatelj)).toBe("");
     expect(stevilkaKlicatelja("+386 40 000 002")).toBe("+38640000002");
+    expect(k3.preusmeril).toBe("");
+
+    // 4) Kdo je klic preusmeril (Diversion): enako ociscen; zadnja preusmeritev je prva glava
+    const k4 = await posljiFrom("+38640000002", ["Diversion: <sip:+38640000199@operater.invalid>;reason=unavailable", "Diversion: <sip:+38640000198@operater.invalid>"]);
+    expect([k4.klicatelj, k4.preusmeril]).toEqual(["+38640000002", "+38640000199"]);
   }, 10_000);
 
   it("(6) geslo ni navadna enumerabilna lastnost in sprememba klicateljevega objekta ne vpliva na odjemalca", async () => {
