@@ -218,7 +218,7 @@ test("lastnikova napaka 19. 12.: Vertex je edini shranjeni ponudnik in prijava j
   }
 });
 
-test("S7 (0.2.50): ob pravilu »zasebno samo lokalno« in zasebnih podatkih v pogovoru svetovalci (oblak) pogovora ne dobijo", async () => {
+test("S7 (0.2.50): ob pravilu »zasebno samo lokalno« svetovalci (oblak) zasebnih podatkov iz pogovora ne dobijo, navadno sporocilo pa gre naprej", async () => {
   const { dir, token, klici } = await pripravi(["claude"]);
   const { nastaviIzbiroMozganov } = await import("./izbira-mozganov.server.ts");
   sv.nastaviZagonZaPreizkus(async (ukaz, args, _c, _e, m) => (klici.push({ ukaz, args: [...args, m?.vhod ?? ""] }), "odgovor svetovalca"));
@@ -229,11 +229,14 @@ test("S7 (0.2.50): ob pravilu »zasebno samo lokalno« in zasebnih podatkih v po
     const cist = await asistentPogovor("Koliko je dve plus dve?", token, dir);
     assert.equal(cist.ok, true, cist.sporocilo);
     assert.equal(klici.length, 1);
-    // podatek tretjih (npr. prebrana pošta) v oknu: brez lokalnega modela pošteno povemo, svetovalcem nič
+    // podatek tretjih (npr. prebrana pošta) v oknu, lokalnega modela ni: pogovor se ne zatakne (pregled 0.2.64), zasebnega dela svetovalec ne dobi
     await dodajSporociloLine(dir, "POSTA-ZASEBNO-777", { izVirov: true });
     const r = await asistentPogovor("Kaj je glavno mesto Francije?", token, dir);
-    assert.equal(klici.length, 1, "ob zasebnih podatkih svetovalci ne dobijo pogovora");
-    assert.notEqual(r.zgodovina.at(-1)?.besedilo, "odgovor svetovalca");
+    assert.equal(r.ok, true, r.sporocilo);
+    assert.equal(klici.length, 2);
+    assert.match(klici[1]!.args.join("\n"), /Koliko je dve plus dve\?/, "navadni del pogovora ostane");
+    assert.doesNotMatch(klici[1]!.args.join("\n"), /POSTA-ZASEBNO-777/);
+    assert.match(r.zgodovina.at(-1)!.besedilo, /^odgovor svetovalca\n\n\(Zasebnih delov tega pogovora [^)]*nisem poslala v oblak/, "lastnik izve, česa odgovor ne upošteva");
   } finally {
     sv.nastaviZagonZaPreizkus(undefined);
     await rm(dir, { recursive: true, force: true });

@@ -1,7 +1,44 @@
 import { useEffect, useState } from "react";
 import { izbrisiEnotoLHFn, izbrisiVseLHFn, nastaviUcenjeLHFn, stanjeUcenjaLHFn } from "@/lib/lina/functions.ts";
 import type { StanjeUcenjaLH } from "@/lib/lina/ucenje-lh-vrata.server.ts";
+import { vstavi } from "@/lib/lina/ui-videz.ts";
 import { t2 } from "./besedila.ts";
+
+/** Izbris vsega z enim vprasanjem prej (z dodatkom in brez njega). */
+function IzbrisVsega({ vprasanje, potrdi, onPotrdi, onIzbrisi }: { vprasanje: string; potrdi: boolean; onPotrdi: (v: boolean) => void; onIzbrisi: () => void }) {
+  return potrdi ? (
+    <p className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+      {vprasanje}
+      <button type="button" className="rounded-full px-3 py-1 text-[var(--color-signal)] hover:bg-[var(--color-surface)]" onClick={onIzbrisi}>
+        {t2("spominDa")}
+      </button>
+      <button type="button" className="rounded-full px-3 py-1 hover:bg-[var(--color-surface)]" onClick={() => onPotrdi(false)}>
+        {t2("spominNe")}
+      </button>
+    </p>
+  ) : (
+    <button type="button" className="mt-2 rounded-full px-3 py-1 text-xs text-[var(--color-signal)] hover:bg-[var(--color-surface)]" onClick={() => onPotrdi(true)}>
+      {t2("lhIzbrisiVse")}
+    </button>
+  );
+}
+
+/** Dodatka ni (ni namescen, nevarna mapa, Windows): vzrok, kaj je ostalo shranjeno in kje, ter izbris te datoteke. */
+export function UcenjeBrezDodatka({ s, potrdi, sporocilo, onPotrdi, onIzbrisi }: { s: Pick<StanjeUcenjaLH, "vzrok" | "shranjeno" | "ostankov" | "mapa">; potrdi: boolean; sporocilo: string; onPotrdi: (v: boolean) => void; onIzbrisi: () => void }) {
+  return (
+    <div className="mt-4">
+      <p className="text-xs text-[var(--color-moss)]">{t2(s.vzrok === "nevarna-mapa" ? "lhNevarno" : s.vzrok === "ni-podprto" ? "lhNiPodprto" : "lhNiDodatka")}</p>
+      {s.shranjeno ? (
+        <>
+          <p className="mt-1 break-words text-xs">{vstavi(t2("lhShranjeno"), { n: s.shranjeno.enot, pot: s.shranjeno.pot })}</p>
+          <IzbrisVsega vprasanje={t2("lhPotrdiBrez")} potrdi={potrdi} onPotrdi={onPotrdi} onIzbrisi={onIzbrisi} />
+        </>
+      ) : null}
+      {s.ostankov ? <p className="mt-1 break-words text-xs">{t2("lhOstankov")}: {s.ostankov} ({s.mapa})</p> : null}
+      {sporocilo ? <p role="status" className="mt-1 text-xs text-[var(--color-brass)]">{sporocilo}</p> : null}
+    </div>
+  );
+}
 
 /**
  * Stikalo v Nastavitvah: ucenje postopkov (samostojen dodatek lina-ucenje-lh; lastnik 25. 11. 2026: privzeto vklopljeno). Seznam ucnih enot
@@ -37,9 +74,8 @@ export function UcenjeLHStikalo({ razred }: { razred: string }) {
     }
   }
   if (s === null) return okvara ? <p className="mt-4 text-xs text-[var(--color-moss)]" role="status">{t2("lhOkvara")}</p> : null;
-  if (s.vzrok === "nevarna-mapa") return <p className="mt-4 text-xs text-[var(--color-moss)]">{t2("lhNevarno")}</p>;
-  if (s.vzrok === "ni-podprto") return <p className="mt-4 text-xs text-[var(--color-moss)]">{t2("lhNiPodprto")}</p>;
-  if (!s.naVoljo) return <p className="mt-4 text-xs text-[var(--color-moss)]">{t2("lhNiDodatka")}</p>;
+  const izbrisiVse = () => void izvedi(() => izbrisiVseLHFn(), t2("lhIzbrisano"), true);
+  if (!s.naVoljo) return <UcenjeBrezDodatka s={s} potrdi={potrdi} sporocilo={sporocilo} onPotrdi={setPotrdi} onIzbrisi={izbrisiVse} />;
   return (
     <div className="mt-4">
       <label className={razred}>
@@ -75,23 +111,7 @@ export function UcenjeLHStikalo({ razred }: { razred: string }) {
           </li>
         ))}
       </ul>
-      {s.enote.length > 0 || s.izkusenj > 0 || s.ostankov ? (
-        potrdi ? (
-          <p className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-            {t2("lhPotrdi")}
-            <button type="button" className="rounded-full px-3 py-1 text-[var(--color-signal)] hover:bg-[var(--color-surface)]" onClick={() => void izvedi(() => izbrisiVseLHFn(), t2("lhIzbrisano"), true)}>
-              {t2("spominDa")}
-            </button>
-            <button type="button" className="rounded-full px-3 py-1 hover:bg-[var(--color-surface)]" onClick={() => setPotrdi(false)}>
-              {t2("spominNe")}
-            </button>
-          </p>
-        ) : (
-          <button type="button" className="mt-2 rounded-full px-3 py-1 text-xs text-[var(--color-signal)] hover:bg-[var(--color-surface)]" onClick={() => setPotrdi(true)}>
-            {t2("lhIzbrisiVse")}
-          </button>
-        )
-      ) : null}
+      {s.enote.length > 0 || s.izkusenj > 0 || s.ostankov ? <IzbrisVsega vprasanje={t2("lhPotrdi")} potrdi={potrdi} onPotrdi={setPotrdi} onIzbrisi={izbrisiVse} /> : null}
       {sporocilo ? (
         <p role="status" className="mt-1 text-xs text-[var(--color-brass)]">
           {sporocilo}

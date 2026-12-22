@@ -69,8 +69,9 @@ const kljucPrivolitve = (dir: string | undefined, naloga: string) => `${resolveD
 export function zabeleziPrivolitev(dir: string | undefined, naloga: string, zdaj = Date.now()): void {
   privolitve.set(kljucPrivolitve(dir, naloga), zdaj + TRAJANJE_PRIVOLITVE_MS);
 }
-/** Izbrise vse privolitve te podatkovne mape (ob spremembi nacina). */
-export function prekliciPrivolitve(dir: string | undefined): void {
+/** Izbrise vse privolitve te podatkovne mape (ob spremembi nacina) ali samo privolitev ene naloge (»Nov pogovor«: NALOGA_POGOVORA). */
+export function prekliciPrivolitve(dir: string | undefined, naloga?: string): void {
+  if (naloga !== undefined) return void privolitve.delete(kljucPrivolitve(dir, naloga));
   const predpona = `${resolveDataDir(dir)}\n`;
   for (const k of [...privolitve.keys()]) if (k.startsWith(predpona)) privolitve.delete(k);
 }

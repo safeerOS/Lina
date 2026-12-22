@@ -167,7 +167,7 @@ describe("stevilke, klikni N, pokazi na (OpenSky)", () => {
     const v = await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "klikni 1")!, l.odv);
     const vpr = v.ok ? v.rezultat : "";
     assert.equal(lokalniUkazIzBesedila(r, "kaj je to", vpr), null);
-    assert.equal(lokalniUkazIzBesedila(r, "da", vpr), null, "vmesno sporocilo zavrze cakajoci klik");
+    assert.equal(lokalniUkazIzBesedila(r, "da", vpr)?.vrsta, "sporocilo", "vmesno sporocilo zavrze cakajoci klik: Lina pove, da vprasanje ne caka vec");
     assert.ok(!l.pomocnik.some((p) => p.ukaz === "dejanje"));
   });
 
@@ -274,19 +274,26 @@ describe("stevilke, klikni N, pokazi na (OpenSky)", () => {
     assert.ok(!b.pomocnik.some((p) => p.ukaz === "dejanje") && !a.pomocnik.some((p) => p.ukaz === "dejanje"));
   });
 
-  it("»da« po 60 s ali po sporocilu s priponko ni potrditev", async () => {
+  it("»da« po 60 s ali po sporocilu s priponko ni potrditev: Lina pove, da ni nic narejeno, po poteku vprasa znova", async () => {
     const r = await koren();
     const l = lazno();
     await izvediLokalniUkaz(r, { vrsta: "stevilke" }, l.odv);
     const v = await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "klikni 1")!, l.odv);
     const vpr = v.ok ? v.rezultat : "";
     zavrziCakajociKlik(r);
-    assert.equal(lokalniUkazIzBesedila(r, "da", vpr), null);
+    const zavrzen = lokalniUkazIzBesedila(r, "da", vpr);
+    assert.equal(zavrzen?.vrsta, "sporocilo");
+    assert.match(zavrzen!.vrsta === "sporocilo" ? zavrzen!.besedilo : "", /ne čaka več; nič ni izvedeno/);
     await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "klikni 1")!, l.odv);
     const prej = Date.now;
     Date.now = () => prej() + 61_000;
     try {
-      assert.equal(lokalniUkazIzBesedila(r, "da", vpr), null);
+      const potekel = lokalniUkazIzBesedila(r, "da", vpr);
+      assert.equal(potekel?.vrsta, "sporocilo");
+      const znova = potekel!.vrsta === "sporocilo" ? potekel!.besedilo : "";
+      assert.ok(znova.startsWith("Vprašanje je poteklo") && znova.endsWith(vpr), znova);
+      assert.equal(lokalniUkazIzBesedila(r, "da", znova)?.vrsta, "potrdi_klik", "ponovljeno vprasanje velja");
+      assert.ok(!l.pomocnik.some((p) => p.ukaz === "dejanje"));
     } finally {
       Date.now = prej;
     }
@@ -557,7 +564,7 @@ describe("pogovor: lokalni ukaz gre mimo modela", () => {
     const v = await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "klikni 1")!, l.odv);
     assert.equal(v.ok, true);
     const cas = new Date().toISOString();
-    await dodajVPogovorZaPreizkus(r, [{ vloga: "lastnik", besedilo: "klikni 1", cas }, { vloga: "lina", besedilo: v.ok ? v.rezultat : "", cas, izVirov: true }]);
+    await dodajVPogovorZaPreizkus(r, [{ vloga: "lastnik", besedilo: "klikni 1", cas }, { vloga: "lina", besedilo: v.ok ? v.rezultat : "", cas, izVirov: true }], true, null);
     const zadnjiLinin = [...(await asistentZgodovina(token, r))].reverse().find((s) => s.vloga === "lina")?.besedilo;
     assert.equal(lokalniUkazIzBesedila(r, "da", zadnjiLinin)?.vrsta, "potrdi_klik");
   });
@@ -1155,7 +1162,7 @@ describe("OpenSky (Abhishek764): »klikni <ime>« in »še enkrat« na strezniku
     const vpr = v.ok ? v.rezultat : "";
     assert.match(vpr, /Kliknem/);
     assert.equal(lokalniUkazIzBesedila(r, "kaj je to", vpr), null);
-    assert.equal(lokalniUkazIzBesedila(r, "da", vpr), null, "vmesno sporocilo zavrze cakajoci klik");
+    assert.equal(lokalniUkazIzBesedila(r, "da", vpr)?.vrsta, "sporocilo", "vmesno sporocilo zavrze cakajoci klik: Lina pove, da vprasanje ne caka vec");
     await izvediLokalniUkaz(r, lokalniUkazIzBesedila(r, "klikni gumb Shrani")!, l.odv);
     assert.equal(lokalniUkazIzBesedila(r, "da"), null, "brez zadnjega Lininega sporocila ni potrditve");
     assert.equal(dejanj(l).length, 0);

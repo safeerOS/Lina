@@ -16,6 +16,51 @@ export const NAJVEC_MERIL = 12;
 export const NAJVEC_KORAKOV_PROJEKTA = 40;
 export const NAJVEC_DOKAZOV = 60;
 export const NAJVEC_SPOROCIL_LASTNIKA = 20;
+/** Znakov enega dodatnega sporocila lastnika; daljse se razdeli (razdeliBesedilo), nic se ne odreze tiho. */
+const NAJVEC_ZNAKOV_SPOROCILA = 2000;
+/** Najvec znakov enega narocila: cilj in nadaljevanje v dodatnih sporocilih (do 12 od 20, ostala so za dopolnila med delom). */
+export const NAJVEC_NAROCILA = 24_000;
+
+/** Kosi do `meja` znakov; rez na koncu vrstice ali besede v zadnji desetini kosa, sicer trdo (nikoli sredi para nadomestkov). */
+export function razdeliBesedilo(besedilo: string, meja = NAJVEC_ZNAKOV_SPOROCILA): string[] {
+  const kosi: string[] = [];
+  let b = besedilo;
+  while (b.length > meja) {
+    const kos = b.slice(0, meja + 1);
+    const rez = [kos.lastIndexOf("\n"), kos.lastIndexOf(" ")].find((i) => i >= meja * 0.9);
+    const konec = rez ?? (/[\uD800-\uDBFF]/.test(b[meja - 1]!) ? meja - 1 : meja);
+    kosi.push(b.slice(0, konec));
+    b = b.slice(rez === undefined ? konec : rez + 1);
+  }
+  return [...kosi, b].filter((k) => k.trim());
+}
+
+/** Cilj projekta (do NAJVEC_CILJ_PROJEKTA) in nadaljevanje daljsega narocila, ki ga delavec dobi kot dodatna sporocila lastnika. */
+export function razdeliNarocilo(narocilo: string, en = false): { cilj: string; nadaljevanje: string[] } {
+  if (narocilo.length <= NAJVEC_CILJ_PROJEKTA) return { cilj: narocilo, nadaljevanje: [] };
+  const opomba = en
+    ? "\n\n[The rest of the request is in the owner's additional messages; the task is finished only with the whole request.]"
+    : "\n\n[Nadaljevanje naročila je v dodatnih sporočilih lastnika; naloga je končana šele s celim naročilom.]";
+  const prvi = razdeliBesedilo(narocilo, NAJVEC_CILJ_PROJEKTA - opomba.length)[0]!;
+  return { cilj: prvi + opomba, nadaljevanje: razdeliBesedilo(narocilo.slice(prvi.length).trimStart()) };
+}
+
+/**
+ * Dodatna sporocila lastnika z novim dopolnilom. Nadaljevanje narocila (prvih `nadaljevanj`) nikoli ne odpade, od dopolnil najstarejsa kot doslej.
+ * Dopolnilo, ki samo ne gre vanje, se ne zapise: napaka pove, koliko gre, da delavec nikoli ne dela po odrezanem navodilu.
+ */
+export function dodajDopolnilo(p: Pick<Projekt, "sporocilaLastnika" | "nadaljevanj" | "jezik">, dopolnilo: string): string[] {
+  const stalnih = p.nadaljevanj ?? 0;
+  const prostora = NAJVEC_SPOROCIL_LASTNIKA - stalnih;
+  const kosi = razdeliBesedilo(dopolnilo);
+  if (kosi.length > prostora) {
+    const znakov = prostora * 1800; // rez na koncu besede: kos ima vsaj 90 % meje
+    throw new Error(p.jezik === "en"
+      ? `The addition is too long: this task can take about ${znakov} characters in one message. Nothing was added; shorten it or start a new task: "new task: …".`
+      : `Dopolnilo je predolgo: v to nalogo gre naenkrat približno ${znakov} znakov. Ničesar nisem dodala; skrajšajte ga ali začnite novo nalogo: »nova naloga: …«.`);
+  }
+  return [...p.sporocilaLastnika.slice(0, stalnih), ...[...p.sporocilaLastnika.slice(stalnih), ...kosi].slice(-prostora)];
+}
 export const NAJVEC_IZPISA_DOKAZA = 4000;
 export const NAJVEC_POSKUSOV_KORAKA = 3;
 
@@ -130,6 +175,8 @@ export type Projekt = {
   nalogaOrkestratorja: string | null;
   agenti: string[];
   sporocilaLastnika: string[];
+  /** Prvih toliko dodatnih sporocil je nadaljevanje dolgega narocila (razdeliNarocilo); manjka = 0. */
+  nadaljevanj?: number;
   /** Zaporedna samodejna nadaljevanja po ustavitvi (samopopravilo.ts); lastnikov »Nadaljuj« števec ponastavi. Starejši zapisi polja nimajo. */
   samodejno?: number;
   /** Lastnik je listino potrdil s klikom in s tem videl okvirno oceno (takojšnja potrditev brez klika je nima). */
@@ -493,6 +540,7 @@ export function razlogNeveljavnegaProjekta(x: unknown, id: string): string | nul
   if (!Array.isArray(p.koraki) || p.koraki.length > NAJVEC_KORAKOV_PROJEKTA) return "koraki";
   if (!Array.isArray(p.dokazi) || p.dokazi.length > NAJVEC_DOKAZOV) return "dokazi";
   if (!Array.isArray(p.sporocilaLastnika) || p.sporocilaLastnika.length > NAJVEC_SPOROCIL_LASTNIKA) return "sporocilaLastnika";
+  if (p.nadaljevanj !== undefined && (!Number.isInteger(p.nadaljevanj) || (p.nadaljevanj as number) < 0 || (p.nadaljevanj as number) >= NAJVEC_SPOROCIL_LASTNIKA)) return "nadaljevanj";
   if (p.samodejno !== undefined && (!Number.isInteger(p.samodejno) || (p.samodejno as number) < 0 || (p.samodejno as number) > NAJVEC_SAMODEJNIH_NADALJEVANJ)) return "samodejno";
   if (p.ocenaPotrjena !== undefined && typeof p.ocenaPotrjena !== "boolean") return "ocenaPotrjena";
   if (p.listina !== null) {

@@ -59,10 +59,14 @@ function pogled(graf: GrafZnanja): GrafZnanjaPogled {
   return { vklopljen: graf.izklopljeno !== true, trditve, najvec: NAJVEC_TRDITEV };
 }
 
-/** Zgradi odsek grafa znanja in 4-faznega učnega navodila za pogovor asistentke. Izklopljen graf ne gre v pogovor. */
-export async function odsekGrafaZnanja(root: string, vprasanje: string, jezik: "sl" | "en" = "sl"): Promise<string> {
+/**
+ * Zgradi odsek grafa znanja in 4-faznega učnega navodila za pogovor asistentke. Izklopljen graf ne gre v pogovor.
+ * samoNavadno: za oblak, kadar zasebno tja ne sme - brez trditev, ki niso dokazano iz navadnega obrata.
+ */
+export async function odsekGrafaZnanja(root: string, vprasanje: string, jezik: "sl" | "en" = "sl", samoNavadno = false): Promise<string> {
   try {
-    const graf = await naloziGrafZnanja(root);
+    const cel = await naloziGrafZnanja(root);
+    const graf = samoNavadno ? { ...cel, trditve: cel.trditve.filter((t) => t.navadna === true) } : cel;
     return zgradiOdsekGrafaZnanja(graf.izklopljeno ? PRAZEN_GRAF_ZNANJA : graf, vprasanje, jezik);
   } catch {
     return "";
@@ -74,11 +78,11 @@ export async function odsekGrafaZnanja(root: string, vprasanje: string, jezik: "
  * Če je dovoliZapis === true (brez nezaupanih priponk/dokumentov v oknu), trditve atomsko shrani v graf-znanja.json;
  * rod (iz trenutniRodGrafa ob zacetku odgovora) prepreci zapis, ce je uporabnik medtem graf spremenil.
  */
-export async function obdelajOznakeZnanja(root: string, odgovor: string, dovoliZapis: boolean, zdaj: Date = new Date(), rod?: number): Promise<string> {
+export async function obdelajOznakeZnanja(root: string, odgovor: string, dovoliZapis: boolean, zdaj: Date = new Date(), rod?: number, navadno = false): Promise<string> {
   const { cisto, predlogi } = izluciOznakeZnanja(odgovor);
   if (dovoliZapis && predlogi.length > 0) {
     try {
-      await zapisiPredlogeZnanja(root, predlogi, zdaj.toISOString(), rod);
+      await zapisiPredlogeZnanja(root, predlogi, zdaj.toISOString(), rod, navadno);
     } catch {
       /* napaka shranjevanja grafa ne sme blokirati odgovora */
     }
@@ -86,11 +90,11 @@ export async function obdelajOznakeZnanja(root: string, odgovor: string, dovoliZ
   return cisto;
 }
 
-export function zapisiPredlogeZnanja(root: string, predlogi: PredlogZnanja[], zdajIso: string, rod?: number): Promise<GrafZnanja> {
+export function zapisiPredlogeZnanja(root: string, predlogi: PredlogZnanja[], zdajIso: string, rod?: number, navadno = false): Promise<GrafZnanja> {
   return zaporedno(async () => {
     let graf = await naloziGrafZnanja(root);
     if (graf.izklopljeno || (rod !== undefined && rod !== rodGrafa)) return graf;
-    for (const p of predlogi) graf = posodobiGraf(graf, p, zdajIso);
+    for (const p of predlogi) graf = posodobiGraf(graf, p, zdajIso, navadno);
     await shraniGrafZnanja(root, graf);
     return graf;
   });

@@ -68,18 +68,18 @@ export function vzrokBrezDodatkaLH(o: MoznostiDodatka = PRIVZETO): VzrokBrezDoda
   return varnaMapa(o) === false ? "nevarna-mapa" : undefined;
 }
 
-type KratkoStanje = { vklopljen: boolean; enote: boolean; /** Do kdaj traja odprta ura (ms), 0 = je ni. */ uraDo: number };
+type KratkoStanje = { vklopljen: boolean; /** Stevilo ucnih enot (vsebine Lina ne bere). */ enote: number; /** Do kdaj traja odprta ura (ms), 0 = je ni. */ uraDo: number };
 /** Ura brez odziva 2 h se v dodatku konca sama (README dodatka). */
 const ROK_URE_MS = 2 * 60 * 60_000;
 const stanja = new Map<string, { kljuc: string; stanje: KratkoStanje }>();
 
 /**
- * Ali je ucenje vklopljeno, ima kaksno enoto in odprto uro: samo tri polja iz ucenje-lh.json, nikoli vsebina enot (oblika: README
+ * Ali je ucenje vklopljeno, koliko enot ima in odprto uro: samo tri polja iz ucenje-lh.json, nikoli vsebina enot (oblika: README
  * dodatka), brez zagona dodatka. Zapomnjeno, dokler je datoteka ista (cas, velikost, inode); ni datoteke = vklopljeno in prazno;
  * nepricakovana datoteka = izklopljeno, enako kot v dodatku.
  */
 export async function kratkoStanje(root: string): Promise<KratkoStanje> {
-  const zaprto = { vklopljen: false, enote: false, uraDo: 0 };
+  const zaprto = { vklopljen: false, enote: 0, uraDo: 0 };
   const pot = path.join(root, UCENJE_LH_DATOTEKA);
   try {
     const st = await lstat(pot);
@@ -94,7 +94,7 @@ export async function kratkoStanje(root: string): Promise<KratkoStanje> {
       const buf = Buffer.alloc(st2.isFile() ? Math.min(st2.size, NAJVEC_DATOTEKE_B) : 0);
       const { bytesRead } = await h.read(buf, 0, buf.length, 0);
       const s = JSON.parse(buf.toString("utf8", 0, bytesRead)) as { vklopljen?: unknown; enote?: unknown; seja?: { zadnjic?: unknown } | null } | null;
-      if (s && typeof s === "object" && !Array.isArray(s)) stanje = { vklopljen: s.vklopljen !== false, enote: Array.isArray(s.enote) && s.enote.length > 0, uraDo: s.vklopljen === false ? 0 : (Date.parse(String(s.seja?.zadnjic)) || -ROK_URE_MS) + ROK_URE_MS };
+      if (s && typeof s === "object" && !Array.isArray(s)) stanje = { vklopljen: s.vklopljen !== false, enote: Array.isArray(s.enote) ? s.enote.length : 0, uraDo: s.vklopljen === false ? 0 : (Date.parse(String(s.seja?.zadnjic)) || -ROK_URE_MS) + ROK_URE_MS };
     } catch {
       /* pokvarjena: zaprto */
     } finally {
@@ -103,14 +103,14 @@ export async function kratkoStanje(root: string): Promise<KratkoStanje> {
     stanja.set(root, { kljuc, stanje });
     return stanje;
   } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "ENOENT" ? { vklopljen: true, enote: false, uraDo: 0 } : zaprto;
+    return (e as NodeJS.ErrnoException).code === "ENOENT" ? { vklopljen: true, enote: 0, uraDo: 0 } : zaprto;
   }
 }
 
 /** Navadno sporocilo pozene dodatek samo, kadar ima ta kaj storiti: obstaja enota ali pa ima sporocilo vsaj dve vrstici, ki se ne zacneta s crko (seznam). */
 async function imaKajStoriti(root: string, besedilo: string): Promise<boolean> {
   const s = await kratkoStanje(root);
-  return s.vklopljen && (s.enote || (besedilo.match(/^\s*[^\p{L}\s]/gmu)?.length ?? 0) >= 2);
+  return s.vklopljen && (s.enote > 0 || (besedilo.match(/^\s*[^\p{L}\s]/gmu)?.length ?? 0) >= 2);
 }
 
 class NapakaDodatka extends Error {

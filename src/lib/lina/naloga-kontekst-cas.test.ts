@@ -75,13 +75,13 @@ test("posodobiPovzetek: povzame izpadla sporocila v ozadju, enkrat; napaka pusti
   const vOknu = zgodovinaVMeji(zgodovina, "x".repeat(MEJA_BESEDILA), 4000, MEJA_POVZETKA + 80).length;
   assert.ok(vOknu < zgodovinaVMeji(zgodovina, "", 4000, MEJA_POVZETKA + 80).length);
   assert.match(vhod, new RegExp(`s${zgodovina.length - vOknu - 1} `));
-  assert.match(await preberiPovzetek(root), /^Lastnik je zahteval X\./);
-  assert.ok(!(await preberiPovzetek(root)).includes("SKRIV"));
+  assert.match(await preberiPovzetek(root, true), /^Lastnik je zahteval X\./);
+  assert.ok(!(await preberiPovzetek(root, true)).includes("SKRIV"));
   await posodobiPovzetek(root, zgodovina, { provider: "gemini", model: "m", key: "SKRIV" }, klic);
   assert.equal(klicev, 1, "brez novih izpadlih sporocil ni novega klica");
-  const prej = await preberiPovzetek(root);
+  const prej = await preberiPovzetek(root, true);
   await posodobiPovzetek(root, [...zgodovina, dolga(20), dolga(21)], { provider: "gemini", model: "m", key: "k" }, async () => { throw new Error("x"); });
-  assert.equal(await preberiPovzetek(root), prej);
+  assert.equal(await preberiPovzetek(root, true), prej);
   const kratka = await mkdtemp(join(tmpdir(), "lina-povzetek-"));
   await posodobiPovzetek(kratka, [{ vloga: "lastnik", besedilo: "zdravo", cas: "x" }], { provider: "gemini", model: "m", key: "k" }, klic);
   assert.equal(klicev, 1, "kratek pogovor se ne povzema");
@@ -115,11 +115,14 @@ test("S7: ob zasebnem pravilu se povzetek ne pošlje oblaku (lokalni model ga sm
   const { join } = await import("node:path");
   const root = await mkdtemp(join(tmpdir(), "lina-povzetek-zas-"));
   await writeFile(join(root, "izbira-mozganov.json"), JSON.stringify({ samodejno: true, zasebnoLokalno: true, prvi: {} }));
-  const zgodovina = Array.from({ length: 20 }, (_, i) => ({ ...dolga(i), cas: `2026-11-23T10:${String(i).padStart(2, "0")}:00Z` }));
+  const zgodovina = Array.from({ length: 20 }, (_, i) => ({ ...dolga(i), cas: `2026-11-23T10:${String(i).padStart(2, "0")}:00Z`, zasebno: false }));
   let klicev = 0;
   const klic = async () => { klicev++; return { ok: true, text: "povzetek" }; };
   await posodobiPovzetek(root, zgodovina, { provider: "gemini", model: "m", key: "k" }, klic);
   assert.equal(klicev, 0, "oblak ne dobi pogovora ob zasebnem pravilu");
+  // pregled 0.2.64: povzetek nosi poznejsi oblacni poziv, zato zapisov brez odlocitve (0.2.63) ne povzame niti lokalni model
+  await posodobiPovzetek(root, zgodovina.map(({ zasebno: _z, ...x }) => x), { provider: "custom", model: "m", key: "k" }, klic);
+  assert.equal(klicev, 0);
   await posodobiPovzetek(root, zgodovina, { provider: "custom", model: "m", key: "k" }, klic);
   assert.equal(klicev, 1, "lokalni model povzame");
 });

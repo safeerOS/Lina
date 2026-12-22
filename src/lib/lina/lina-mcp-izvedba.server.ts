@@ -36,7 +36,7 @@ import { okoljeLininegaZaslona } from "./navidezni-zaslon.server.ts";
 import { ovijPodatek } from "./orkestrator.ts";
 import { PAKET_PREDLOG_MS } from "./paket-klepet.server.ts";
 import { jeWindows } from "./platforma.server.ts";
-import { jePonudbaPotrditve } from "./ponudba-potrditve.ts";
+import { jeLokalnoVprasanje, jePonudbaPotrditve } from "./ponudba-potrditve.ts";
 import { ziva } from "./povezava-os.server.ts";
 import { readJsonFile, resolveDataDir } from "./store.server.ts";
 import { kontekstUpravljanja, nacinUpravljanja, prepovedanoOkno, privzetiIzvajalec, skriptaAtspi } from "./upravljanje-zaslona.server.ts";
@@ -221,14 +221,13 @@ type KlicDejanja = Exclude<KlicMcp, { orodje: "stanje_naloge" | "seznam_oken" | 
  * zapis. claude-naloge in gradnje-github smejo uvoziti samo dolocene datoteke (njuna preizkusa), zato njun rok primerja lina-mcp.test.ts.
  */
 export const ROK_PONUDBE_MS = Math.max(CAKA_N8N_MS, ROK_PREDLOGA_IZDAJE_MS, PAKET_PREDLOG_MS, ROK_VPRASANJA_MS);
-/** Lokalno vprasanje (klik, snemanje, MCP): njegov rok steje cakaPotrditevLokalnih, po njem besedilo ne velja vec. */
-const LOKALNO_VPRASANJE = /Odgovorite »da(?:, pomočnik)?« \(velja 1 minuto\)\.$/;
 
 /** Ali lastnik ze odloca: cakajoci klik ali zadnje Linino sporocilo, ki ga je se mogoce potrditi. Potekla ponudba MCP ne zapira. */
 async function lastnikOdloca(root: string, odv: OdvMcp): Promise<boolean> {
   if (cakaPotrditevLokalnih(root)) return true;
   const zadnje = await (odv.zadnjeLinino ?? privzetoZadnje)(root);
-  if (!zadnje || LOKALNO_VPRASANJE.test(zadnje.besedilo) || !jePonudbaPotrditve(zadnje.besedilo)) return false;
+  // rok lokalnega vprasanja (klik, snemanje, program, MCP) steje cakaPotrditevLokalnih, po njem besedilo ne velja vec
+  if (!zadnje || jeLokalnoVprasanje(zadnje.besedilo) || !jePonudbaPotrditve(zadnje.besedilo)) return false;
   const listina = await readJsonFile<CakajocaListina>(root, CAKAJOCA_LISTINA).catch(() => null);
   const rok = listina?.linaCas === zadnje.cas ? ROK_LISTINE_V_POGOVORU_MS : ROK_PONUDBE_MS;
   // neberljiv cas ali cas dlje v prihodnosti (premaknjena ura) ne zapre poti za vedno

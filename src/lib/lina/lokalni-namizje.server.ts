@@ -81,10 +81,14 @@ async function odpriNamescen(k: Kontekst, u: Extract<UkazNamizja, { vrsta: "odpr
     if (odv.izPovezaveOS) return napaka(b(`»${cisto(p.ime, 60)}« je uporabniški vnos, ki ga odprem samo po potrditvi v oknu Line na računalniku.`, `"${cisto(p.ime, 60)}" is a user entry that I open only after confirmation in Lina's window on the computer.`));
     if (!prikaz) return napaka(b(`»${cisto(p.ime, 60)}« je uporabniški vnos, katerega ukaza ne morem pokazati v celoti (prazen, predolg ali z nevidnimi znaki), zato ga ne odprem. Odprite ga sami, če ga poznate.`, `"${cisto(p.ime, 60)}" is a user entry whose command I cannot show in full (empty, too long or with invisible characters), so I will not open it. Open it yourself if you know it.`));
     // celoten surov Exec v ograjenem bloku (MarkdownMini ga izrise dobesedno v <pre>): »da« se veze natanko nanj
-    const vprasanje = b(`Odprem »${cisto(p.ime, 60)}«? To je uporabniški vnos, ki zažene:\n\`\`\`\n${prikaz}\n\`\`\`\nOdgovorite »da« (velja 1 minuto). ${zapomni ? `Lina si bo potrditev zapomnila, dokler se ukaz ne spremeni; prekličete jo z »pozabi dovoljenje za ${cisto(p.ime, 60)}«.` : "Tega ukaza si ne zapomnim; vprašam vsakič."}`, `Shall I open "${cisto(p.ime, 60)}"? It is a user entry that runs:\n\`\`\`\n${prikaz}\n\`\`\`\nAnswer "yes" (valid for 1 minute). ${zapomni ? `Lina will remember this until the command changes; revoke it with "forget permission for ${cisto(p.ime, 60)}".` : "I will not remember this command; I ask every time."}`);
+    // obljuba velja samo za natipkano ali kliknjeno potrditev natipkanega ukaza; govorjen ukaz (brez izOknaLine) vprasa vsakic
+    const spomin = !zapomni ? b("Tega ukaza si ne zapomnim; vprašam vsakič.", "I will not remember this command; I ask every time.")
+      : odv.izOknaLine ? b(`Natipkano ali kliknjeno potrditev si bo Lina zapomnila, dokler se ukaz ne spremeni; prekličete jo z »pozabi dovoljenje za ${cisto(p.ime, 60)}«.`, `Lina will remember a confirmation you type or click until the command changes; revoke it with "forget permission for ${cisto(p.ime, 60)}".`)
+      : b("Zapomnim si samo potrditev, ki jo v oknu Line natipkate ali kliknete; velja za natipkan ukaz, ob govorjenem vprašam vsakič.", "I remember only a confirmation you type or click in Lina's window; it applies to a typed command, with a spoken one I ask every time.");
+    const vprasanje = b(`Odprem »${cisto(p.ime, 60)}«? To je uporabniški vnos, ki zažene:\n\`\`\`\n${prikaz}\n\`\`\`\nOdgovorite »da« (velja 3 minute). ${spomin}`, `Shall I open "${cisto(p.ime, 60)}"? It is a user entry that runs:\n\`\`\`\n${prikaz}\n\`\`\`\nAnswer "yes" (valid for 3 minutes). ${spomin}`);
     (await import("./lokalni-ukazi.server.ts")).cakajNaDa(k.root, { vrsta: "odpri_program", ime, potrjeno: { id: p.id, exec: p.potrditev } }, vprasanje);
-    // ok: false - nic ni izvedeno; postopek se tu ustavi
-    return napaka(vprasanje);
+    // ok: false - nic ni izvedeno; postopek se tu ustavi. Ime in ukaz sta besedilo tujega vnosa: lastnik ga vidi, modelu ne gre.
+    return { ok: false, napaka: vprasanje, izVirov: true, samoPrikaz: true };
   }
   const gl = k.program("gtk-launch");
   if (!gl) return napaka(b("Manjka program gtk-launch. Namestite ga sami: sudo apt install libgtk-3-bin (Lina ne namešča paketov).", "The program gtk-launch is missing. Install it yourself: sudo apt install libgtk-3-bin (Lina does not install packages)."));

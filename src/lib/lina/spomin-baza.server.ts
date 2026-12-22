@@ -76,6 +76,8 @@ export type ObratVnos = {
   besedilo: string;
   /** Cas zapisa (ms od epohe, Date ali ISO niz; privzeto Date.now()). */
   cas?: number | Date | string;
+  /** true = obrat brez zasebne vsebine; samo tak gre v oblak, kadar zasebno tja ne sme. Manjka = ne vemo (kot vrstice Line 0.2.63). */
+  navadno?: boolean;
 };
 
 export type ObratZapis = {
@@ -102,6 +104,8 @@ export type IskanjeMoznosti = {
   seja?: string;
   /** Priklic za pogovor: zadetek ima KATEROKOLI besedo poizvedbe (OR, besede z vsaj 3 znaki), razvrscen po BM25. Privzeto vse besede (AND). */
   katerakoli?: boolean;
+  /** Samo vrstice z oznako navadno (za oblak v nacinih »nikoli« in »vprasaj«). Vrstice brez oznake ostanejo in jih vidi lokalni model. */
+  samoNavadno?: boolean;
 };
 
 export type ZapisRezultat =
@@ -382,6 +386,9 @@ function pretvoriCas(cas: ObratVnos["cas"]): number | null {
   return null;
 }
 
+/** Stolpec navadno je od 0.2.64: 1 = navaden obrat, 0 = zaseben, NULL = zapis starejse Line. Stare vrstice ostanejo nespremenjene, 0.2.63 stolpec prezre. */
+const imaNavadno = (db: DatabaseSync): boolean => db.prepare("SELECT 1 AS ima FROM pragma_table_info('obrati') WHERE name = 'navadno'").get() !== undefined;
+
 function ustvariShemo(db: DatabaseSync): void {
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -407,6 +414,7 @@ function ustvariShemo(db: DatabaseSync): void {
         tokenize='unicode61 remove_diacritics 2'
       );
     `);
+    if (!imaNavadno(db)) db.exec("ALTER TABLE obrati ADD COLUMN navadno INTEGER");
     db.exec("COMMIT");
   } catch (error) {
     try {
@@ -693,8 +701,8 @@ export async function zapisiObrat(
     db.exec("BEGIN IMMEDIATE");
     try {
       const res = db
-        .prepare("INSERT INTO obrati (seja, vloga, besedilo, cas) VALUES (?, ?, ?, ?)")
-        .run(seja, vloga, besedilo, cas);
+        .prepare("INSERT INTO obrati (seja, vloga, besedilo, cas, navadno) VALUES (?, ?, ?, ?, ?)")
+        .run(seja, vloga, besedilo, cas, typeof vnos.navadno === "boolean" ? Number(vnos.navadno) : null);
       id = Number(res.lastInsertRowid);
       db.prepare("INSERT INTO obrati_fts (rowid, besedilo) VALUES (?, ?)").run(id, besedilo);
       db.prepare(
@@ -734,13 +742,14 @@ export async function zapisiObrat(
  * NALOGA-100 (meritev 74, v28): obrati, ki v isti seji sledijo zadetku (id > zadetek, najvec `naprej`, najvec `oknoMs` po njem).
  * Popravek (»skupaj nas bo 32«) pogosto nima nobene besede vprasanja, zato ga FTS ne najde; brez njega model vzame staro vrednost.
  */
-export async function sledeciObrati(zadetki: readonly ObratZapis[], naprej: number, oknoMs: number, moznosti?: { dir?: string }): Promise<ObratZapis[]> {
+export async function sledeciObrati(zadetki: readonly ObratZapis[], naprej: number, oknoMs: number, moznosti?: { dir?: string; samoNavadno?: boolean }): Promise<ObratZapis[]> {
   const root = resolveDataDir(moznosti?.dir);
   if (!zadetki.length || naprej <= 0 || !(await aliJeVklopljeno(root))) return [];
   return vVrsti(async () => {
     const db = await odpriBazo(root, false);
     if (!db) return [];
-    const izbor = db.prepare("SELECT id, seja, vloga, besedilo, cas FROM obrati WHERE seja = ? AND id > ? AND cas <= ? ORDER BY id ASC LIMIT ?");
+    if (moznosti?.samoNavadno && !imaNavadno(db)) return [];
+    const izbor = db.prepare(`SELECT id, seja, vloga, besedilo, cas FROM obrati WHERE seja = ? AND id > ? AND cas <= ?${moznosti?.samoNavadno ? " AND navadno = 1" : ""} ORDER BY id ASC LIMIT ?`);
     const vsi = new Map<number, ObratZapis>();
     for (const z of zadetki) {
       for (const r of izbor.all(z.seja, z.id, z.cas + oknoMs, Math.floor(naprej)) as Record<string, unknown>[]) {
@@ -788,6 +797,9 @@ export async function isci(
     const db = await odpriBazo(root, false);
     if (!db) return [];
 
+    // baza, ki je nova Lina se ni pisala, oznak nima: nobena vrstica ni dokazano navadna
+    if (moznosti?.samoNavadno && !imaNavadno(db)) return [];
+    const samoNavadno = moznosti?.samoNavadno ? "AND o.navadno = 1 " : "";
     let vrstice: Record<string, unknown>[];
     try {
       // CROSS JOIN: najprej FTS. Z navadnim JOIN SQLite zacne pri indeksu seje in iskanje pozene za vsak obrat (1000 obratov: 1171 ms proti 4 ms).
@@ -797,7 +809,7 @@ export async function isci(
               .prepare(
                 "SELECT o.id, o.seja, o.vloga, o.besedilo, o.cas " +
                   "FROM obrati_fts CROSS JOIN obrati o ON o.id = obrati_fts.rowid " +
-                  "WHERE obrati_fts MATCH ? AND o.seja = ? " +
+                  "WHERE obrati_fts MATCH ? AND o.seja = ? " + samoNavadno +
                   "ORDER BY bm25(obrati_fts) ASC, o.cas DESC, o.id DESC LIMIT ?",
               )
               .all(q, seja, meja * BAZEN)
@@ -805,7 +817,7 @@ export async function isci(
               .prepare(
                 "SELECT o.id, o.seja, o.vloga, o.besedilo, o.cas " +
                   "FROM obrati_fts CROSS JOIN obrati o ON o.id = obrati_fts.rowid " +
-                  "WHERE obrati_fts MATCH ? " +
+                  "WHERE obrati_fts MATCH ? " + samoNavadno +
                   "ORDER BY bm25(obrati_fts) ASC, o.cas DESC, o.id DESC LIMIT ?",
               )
               .all(q, meja * BAZEN)

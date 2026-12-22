@@ -50,7 +50,7 @@ describe("sinhron telefona v spomin racunalnika", () => {
     const dir = await mkdtemp(path.join(KOREN, "d-"));
     const ura = { vloga: "lastnik", besedilo: "Nauči se postopka: 1. TAJNI-KORAK.", cas: "2026-12-21T09:00:00.000Z", izVirov: true };
     const pod = { vloga: "lina", besedilo: "V datoteki je TAJNA-VSEBINA.", cas: "2026-12-21T09:00:01.000Z", izPriponke: true };
-    const nav = { vloga: "lina", besedilo: "Živjo.", cas: "2026-12-21T09:00:02.000Z" };
+    const nav = { vloga: "lina", besedilo: "Živjo.", cas: "2026-12-21T09:00:02.000Z", zasebno: false }; // navadno po odlocitvi te razlicice
     writeFileSync(path.join(dir, "asistent.json"), JSON.stringify([ura, pod, nav]));
     const spomin = async (beseda: string, oznaka: string) => (await isci(beseda, 20, { dir, seja: SEJA_ASISTENTA, katerakoli: true })).filter((o) => o.besedilo.includes(oznaka)).length;
     const k = (o: { pogovor: unknown[] }, c: string) => (o.pogovor as Array<{ cas: string; podatek?: boolean }>).find((x) => x.cas === c);
@@ -82,11 +82,17 @@ describe("sinhron telefona v spomin racunalnika", () => {
     const d2 = await mkdtemp(path.join(KOREN, "d-"));
     writeFileSync(path.join(d2, "izbira-mozganov.json"), JSON.stringify({ samodejno: true, zasebnoLokalno: true, prvi: {} }));
     const staro = { vloga: "lina", besedilo: "Iz vira: STARO.", cas: "2026-12-21T08:00:00.000Z" };
-    writeFileSync(path.join(d2, "asistent.json"), JSON.stringify([staro]));
+    writeFileSync(path.join(d2, "asistent.json"), JSON.stringify([{ ...staro, zasebno: false }]));
     await izmenjajSinhron({ rev: 0, klici: [], pogovor: [], navodila: null, zmoznosti: [ZMOZNOST_PODATEK] }, d2);
     writeFileSync(path.join(d2, "asistent.json"), JSON.stringify([{ ...staro, izVirov: true }]));
     const b = await izmenjajSinhron({ rev: 0, klici: [], pogovor: [], navodila: null, zmoznosti: [ZMOZNOST_PODATEK] }, d2);
     assert.equal(k(b, staro.cas)?.podatek, true);
+    // zapis brez odlocitve (0.2.63): ob dvomu zasebno, na racunalniku pa ostane, kot je
+    const d3 = await mkdtemp(path.join(KOREN, "d-"));
+    writeFileSync(path.join(d3, "izbira-mozganov.json"), JSON.stringify({ samodejno: true, zasebnoLokalno: true, prvi: {} }));
+    writeFileSync(path.join(d3, "asistent.json"), JSON.stringify([staro]));
+    assert.equal(k(await izmenjajSinhron({ rev: 0, klici: [], pogovor: [], navodila: null, zmoznosti: [ZMOZNOST_PODATEK] }, d3), staro.cas)?.podatek, true);
+    assert.deepEqual(JSON.parse(readFileSync(path.join(d3, "asistent.json"), "utf8")), [staro]);
   });
 
   it("star telefon ob pravilu: namesto podatka nadomestno besedilo; izvirnik ostane, odmev se ne podvoji; po posodobitvi pravi zapis", async () => {
@@ -94,7 +100,7 @@ describe("sinhron telefona v spomin racunalnika", () => {
     assert.deepEqual(preveriZahtevo({ rev: 0, klici: [], zmoznosti: "podatek-v1" }).zmoznosti ?? [], [], "neveljavno polje = brez zmoznosti, zahteva ne pade");
     assert.deepEqual(preveriZahtevo({ rev: 0, klici: [], zmoznosti: [ZMOZNOST_PODATEK, 5] }).zmoznosti, [ZMOZNOST_PODATEK]);
     const pod = { vloga: "lina", besedilo: "V datoteki je TAJNA-VSEBINA.", cas: "2026-12-21T09:00:01.000Z", izPriponke: true };
-    const nav = { vloga: "lina", besedilo: "Živjo.", cas: "2026-12-21T09:00:02.000Z" };
+    const nav = { vloga: "lina", besedilo: "Živjo.", cas: "2026-12-21T09:00:02.000Z", zasebno: false }; // navadno po odlocitvi te razlicice
     // brez pravila stari telefon dobi pravo besedilo (kot prej)
     const d0 = await mkdtemp(path.join(KOREN, "d-"));
     writeFileSync(path.join(d0, "asistent.json"), JSON.stringify([pod, nav]));

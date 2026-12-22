@@ -75,6 +75,7 @@ function veljavenIzraz(x: unknown): UporabnikovIzraz | null {
     vir,
     stanje: o.stanje === "potrjen" ? "potrjen" : "predlog",
     ...(typeof o.izvor === "string" && o.izvor ? { izvor: ocistiIzraz(o.izvor, 80) } : {}),
+    ...(o.navaden === true ? { navaden: true as const } : {}),
     cas: typeof o.cas === "string" ? o.cas.slice(0, 40) : "",
   };
 }
@@ -167,13 +168,13 @@ function dodajPredloge(s: StanjeStrok, novi: UporabnikovIzraz[]): StanjeStrok {
   return { ...s, izrazi: [...s.izrazi, ...novi].slice(-NAJVEC_IZRAZOV) };
 }
 
-/** Lastnikov pogovor: raba izrazov, tocke strok in predlogi »X pomeni Y«. Samo za lastnika, nikoli za klic. */
-export async function zabeleziPogovorLastnika(dir: string | undefined, besedilo: string, zdaj: Date = new Date()): Promise<void> {
+/** Lastnikov pogovor: raba izrazov, tocke strok in predlogi »X pomeni Y«. Samo za lastnika, nikoli za klic. navaden: obrat brez zasebne vsebine. */
+export async function zabeleziPogovorLastnika(dir: string | undefined, besedilo: string, zdaj: Date = new Date(), navaden = false): Promise<void> {
   try {
     await spremeni(resolveDataDir(dir), (s) => {
       if (!s.vklopljen) return null;
       const z = zabeleziUporabo(s, besedilo, zdaj);
-      const novi = predlogiIzBesedila(besedilo, z, { vir: "pogovor" }, zdaj);
+      const novi = predlogiIzBesedila(besedilo, z, { vir: "pogovor", navaden }, zdaj);
       if (z === s && !novi.length) return null;
       return dodajPredloge(z, novi);
     });
@@ -307,9 +308,11 @@ export async function pozabiVseStroke(dir?: string): Promise<void> {
   });
 }
 
-export async function odsekStrokPogovor(dir: string | undefined, besedilo: string): Promise<string> {
+/** samoNavadno: za oblak, kadar zasebno tja ne sme - vgrajeni, rocno vpisani in izrazi iz navadnih obratov (UporabnikovIzraz.navaden). */
+export async function odsekStrokPogovor(dir: string | undefined, besedilo: string, samoNavadno = false): Promise<string> {
   try {
-    return odsekZaPogovor(await preberiStanjeStrok(dir), besedilo);
+    const s = await preberiStanjeStrok(dir);
+    return odsekZaPogovor(samoNavadno ? { ...s, izrazi: s.izrazi.filter((i) => i.vir === "rocno" || i.navaden) } : s, besedilo);
   } catch {
     return "";
   }

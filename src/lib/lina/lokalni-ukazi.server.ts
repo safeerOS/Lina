@@ -18,7 +18,8 @@ import path from "node:path";
 import type { IzidOrodja } from "./orkestrator.ts";
 
 /** izVirov: rezultat nosi besedilo tujega okna (imena elementov, naslov) - v zgodovini je podatek, ne Linina izjava. okno: vezano okno po »počakaj na« (postopek). */
-export type IzidLokalnega = { ok: true; rezultat: string; izVirov?: true; okno?: string } | { ok: false; napaka: string; izVirov?: true };
+/** samoPrikaz: vprasanje z besedilom tujega vnosa, ki ga vidi samo lastnik (modelu ne gre). */
+export type IzidLokalnega = { ok: true; rezultat: string; izVirov?: true; samoPrikaz?: true; okno?: string } | { ok: false; napaka: string; izVirov?: true; samoPrikaz?: true };
 /** Vrata vracajo samo ok/napaka; drugo (cakanje) pri lokalnem ukazu ne obstaja. */
 const izVrat = (i: IzidOrodja): IzidLokalnega => ("ok" in i ? (i.ok ? { ok: true, rezultat: i.rezultat } : i) : { ok: false, napaka: "Lokalni ukaz ni mogoč." });
 import { LokalniUkazi, MAPE, razberiLokalniUkaz, urlZaOdpiranje, varenZaGlas, type CiljOdpiranja, type LokalniUkaz } from "./lokalni-ukazi.ts";
@@ -27,7 +28,7 @@ import { opazujSpremembe, type OpcijeOpazovanja, type ZacetekOpazovanja } from "
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { okoljeLininegaZaslona } from "./navidezni-zaslon.server.ts";
 import { ustavljenoVse } from "./vrata-dejanj.server.ts";
-import { brezLocil, jePotrditevMcp, jeVprasanjeMcp, KONEC_MCP } from "./ponudba-potrditve.ts";
+import { brezLocil, jeLokalnoVprasanje, jePotrditevMcp, jeVprasanjeMcp, KONEC_MCP } from "./ponudba-potrditve.ts";
 import { jeZasebniIp } from "./splet.ts";
 import { razresiDns } from "./splet-povezava.server.ts";
 import { jeZaslonVklopljen, zasebnoNaRacunalniku } from "./zaslon-naprave.server.ts";
@@ -66,8 +67,8 @@ export const ROK_MIRU_MS = 3000;
 type Element = { id: string; vloga: string; ime: string; obseg: number[] | null };
 type Potrditev = { vrsta: "potrdi_klik"; el: Element; okno: Okno } | { vrsta: "potrdi_snemanje"; sekund: number; okno: Okno };
 /** pricakuj: korak postopka »počakaj na X« / »pričakuj X« (en element s tem imenom v oknu pod Lino). */
-/** sporocilo_mcp: odgovor kode na »da« ali »ne« ob vprasanju MCP (brez dejanja). */
-export type UkazStreznika = LokalniUkaz | Potrditev | { vrsta: "pricakuj"; ime: string; ms: number } | { vrsta: "sporocilo_mcp"; besedilo: string };
+/** sporocilo_mcp, sporocilo: odgovor kode na »da« ali »ne« ob vprasanju MCP oziroma lastnem vprasanju (brez dejanja). */
+export type UkazStreznika = LokalniUkaz | Potrditev | { vrsta: "pricakuj"; ime: string; ms: number } | { vrsta: "sporocilo_mcp"; besedilo: string } | { vrsta: "sporocilo"; besedilo: string; samoPrikaz?: true };
 /** Lokalni ukazi imajo svojo »nalogo« za vezavo okna, eno na mapo podatkov (vezava se ob vsakem ukazu naredi znova za okno pod Lino). */
 const nalogaLokalnih = (root: string) => `o-${createHash("sha256").update(`lokalni:${root}`).digest("hex").slice(0, 16)}`;
 /** Okno, iz katerega je seznam: klik po »da« samo, ce je vezano isto okno (isti id, PID in cas zagona procesa). */
@@ -75,12 +76,15 @@ type Okno = { xid: string; pid: number; zagon: string; /** Samo MCP: naslov okna
 const KLIK = ["click", "press", "activate", "toggle", "jump"];
 const ROK_STEVILK_MS = 5 * 60_000;
 const ROK_POTRDITVE_MS = 60_000;
+/** Vprasanje, v katerem mora lastnik najprej prebrati ukaz (odpri program); besedilo pove »velja 3 minute«. */
+const ROK_BRANJA_MS = 3 * 60_000;
 const stevilke = new Map<string, { cas: number; elementi: Element[]; okno: Okno }>();
 /** vprasanje: besedilo »Kliknem N?« ali »Posnamem N s?«; »da« potrdi samo, ce je to zadnje Linino sporocilo v pogovoru. */
-type Cakajoci = { cas: number; ukaz: UkazStreznika; vprasanje: string; /** Besedilo vprasanja MCP brez opomnika. */ izvorno?: string };
+type Cakajoci = { cas: number; ukaz: UkazStreznika; vprasanje: string; /** Besedilo vprasanja MCP brez opomnika. */ izvorno?: string; /** Privzeto ROK_POTRDITVE_MS. */ rok?: number };
 const cakajociKlik = new Map<string, Cakajoci>();
-/** Vprasanje »… Odgovorite »da«« za ukaz, ki ga lastnik potrdi v naslednjem sporocilu (lokalni-namizje.server.ts: uporabniski .desktop). */
-export const cakajNaDa = (dir: string | undefined, ukaz: UkazStreznika, vprasanje: string) => void cakajociKlik.set(resolveDataDir(dir), { cas: Date.now(), ukaz, vprasanje });
+const seCaka = (c: Cakajoci) => Date.now() - c.cas < (c.rok ?? ROK_POTRDITVE_MS);
+/** Vprasanje »… Odgovorite »da« (velja 3 minute)« za ukaz, ki ga lastnik potrdi v naslednjem sporocilu (lokalni-namizje.server.ts: uporabniski .desktop). */
+export const cakajNaDa = (dir: string | undefined, ukaz: UkazStreznika, vprasanje: string) => void cakajociKlik.set(resolveDataDir(dir), { cas: Date.now(), ukaz, vprasanje, rok: ROK_BRANJA_MS });
 /** Sporocilo, ki ne gre skozi lokalne ukaze (priponka, ponovitev s sibkejsim), zavrze cakajoci klik ali snemanje. */
 export function zavrziCakajociKlik(dir: string | undefined): void {
   cakajociKlik.delete(resolveDataDir(dir));
@@ -94,20 +98,49 @@ const stanje = (root: string) => {
   if (!s) stanja.set(root, (s = new LokalniUkazi()));
   return s;
 };
-/** Razbere ukaz s stanjem »še malo« za to mapo podatkov (null = ni lokalni ukaz, gre modelu). zadnjiLinin: zadnje Linino sporocilo v pogovoru. */
-export function lokalniUkazIzBesedila(dir: string | undefined, besedilo: string, zadnjiLinin?: string): UkazStreznika | null {
+/**
+ * Razbere ukaz s stanjem »še malo« za to mapo podatkov (null = ni lokalni ukaz, gre modelu). zadnjiLinin: zadnje Linino sporocilo v pogovoru;
+ * vidnoVprasanje: zadnje vidno vprasanje, kadar je Lina za njim zapisala se kaj (izid naloge).
+ */
+export function lokalniUkazIzBesedila(dir: string | undefined, besedilo: string, zadnjiLinin?: string, vidnoVprasanje = zadnjiLinin): UkazStreznika | null {
   const root = resolveDataDir(dir);
-  // »da« velja samo za sporocilo takoj za vprasanjem »Kliknem N?« (zadnje Linino sporocilo, ne izid naloge vmes) in eno minuto; vsako drugo sporocilo ga zavrze
+  // »da« izvede samo sporocilo takoj za vprasanjem »Kliknem N?« (zadnje Linino sporocilo, ne izid naloge vmes) in v roku; vsako drugo sporocilo ga zavrze
   const c = cakajociKlik.get(root);
   cakajociKlik.delete(root);
   if (zadnjiLinin !== undefined) {
-    const mcp = odgovorNaMcp(root, besedilo, zadnjiLinin, c);
-    if (mcp) return mcp;
+    const odgovor = odgovorNaMcp(root, besedilo, zadnjiLinin, c) ?? odgovorNaVprasanje(root, besedilo, zadnjiLinin, vidnoVprasanje ?? zadnjiLinin, c);
+    if (odgovor) return odgovor;
   }
-  if (c && !opazovani.has(c.ukaz) && Date.now() - c.cas < ROK_POTRDITVE_MS && zadnjiLinin === c.vprasanje && /^(?:da|ja|yes)[.!]?$/i.test(besedilo.trim())) return c.ukaz;
   const u = stanje(root).razberi(besedilo);
   if (u) return u.vrsta === "postopek" && !jeUkazPostopka(root, u) ? null : u;
   return ukazZaProgram(besedilo);
+}
+
+/** Celo sporocilo (brezLocil), ki je odgovor na vprasanje. */
+const PRITRDILO = /^(?:da|ja|yes|yep|ok|okej|okay|potrdi|potrjujem|dovoli|dovolim|odobri|odobrim|confirm|seveda|izvedi|zacni|nadaljuj|v redu|lahko|kar daj)$/;
+const ZAVRNITEV = /^(?:ne|no|nikar|preklici|preklicujem|odpovej)$/;
+const POTEKLO = {
+  sl: "Vprašanje je poteklo ali pa je vmes prišlo drugo sporočilo, zato nisem naredila ničesar. Vprašam znova.\n\n",
+  en: "The question expired or another message came in between, so I did nothing. I am asking again.\n\n",
+};
+
+/**
+ * Odgovor na lastno vprasanje (klik, snemanje, program; pregled 0.2.64, pogovor 3 in 4): »ne« zavrne SAMO njega, pravocasen »da« ga izvede, potekel
+ * »da« pove, da se ni nic zgodilo, in vprasa znova. Nobeden ne gre modelu ali drugi potrditvi. null = sporocilo ni odgovor nanj.
+ */
+function odgovorNaVprasanje(root: string, besedilo: string, zadnjiLinin: string, vprasanje: string, c: Cakajoci | undefined): UkazStreznika | null {
+  const nase = c && !c.izvorno && c.vprasanje === vprasanje ? c : null;
+  if (!nase && !jeLokalnoVprasanje(vprasanje)) return null;
+  const b = brezLocil(besedilo);
+  const j = vprasanje.includes("(valid for ") ? "en" : "sl";
+  if (ZAVRNITEV.test(b)) return { vrsta: "sporocilo", besedilo: j === "en" ? "All right, I will not do that." : "Prav, tega ne naredim." };
+  if (!PRITRDILO.test(b)) return null;
+  // ponovni zagon ali neuspelo sporocilo vmes: ukaza ni vec
+  if (!nase) return { vrsta: "sporocilo", besedilo: j === "en" ? "That question is no longer waiting; nothing was done. Repeat the command if you still want it." : "To vprašanje ne čaka več; nič ni izvedeno. Če ukaz še želite, ga ponovite." };
+  if (zadnjiLinin === vprasanje && seCaka(nase)) return nase.ukaz;
+  const znova = POTEKLO[j] + vprasanje.replace(POTEKLO[j], "");
+  cakajociKlik.set(root, { ...nase, cas: Date.now(), vprasanje: znova });
+  return { vrsta: "sporocilo", besedilo: znova, samoPrikaz: true };
 }
 
 /**
@@ -117,8 +150,8 @@ export function lokalniUkazIzBesedila(dir: string | undefined, besedilo: string,
 function odgovorNaMcp(root: string, besedilo: string, zadnjiLinin: string, c: Cakajoci | undefined): UkazStreznika | null {
   const fraza = jePotrditevMcp(besedilo);
   const b = brezLocil(besedilo);
-  const pritrdilo = /^(?:da|ja|yes|yep|ok|okej|okay|potrdi|potrjujem|dovoli|dovolim|odobri|odobrim|confirm|seveda|izvedi|zacni|nadaljuj|v redu|lahko|kar daj)$/.test(b);
-  if (!c?.izvorno || zadnjiLinin !== c.vprasanje || Date.now() - c.cas >= ROK_POTRDITVE_MS) {
+  const pritrdilo = PRITRDILO.test(b);
+  if (!c?.izvorno || zadnjiLinin !== c.vprasanje || !seCaka(c)) {
     // mrtvo vprasanje MCP: »da« nanj ne sme k modelu ali h kateri od drugih potrditev
     return fraza || (pritrdilo && jeVprasanjeMcp(zadnjiLinin)) ? { vrsta: "sporocilo_mcp", besedilo: "Dejanje zunanjega pomočnika (MCP) ne čaka več na potrditev; nič ni izvedeno. Če ste odgovorili na drugo vprašanje, odgovorite še enkrat." } : null;
   }
@@ -132,7 +165,7 @@ function odgovorNaMcp(root: string, besedilo: string, zadnjiLinin: string, c: Ca
     cakajociKlik.set(root, { ...c, vprasanje: opomnik });
     return { vrsta: "sporocilo_mcp", besedilo: opomnik };
   }
-  return /^(?:ne|no|nikar|preklici|odpovej)$/.test(b) ? { vrsta: "sporocilo_mcp", besedilo: "Dejanje zunanjega pomočnika (MCP) je zavrnjeno; nič ni izvedeno." } : null;
+  return ZAVRNITEV.test(b) ? { vrsta: "sporocilo_mcp", besedilo: "Dejanje zunanjega pomočnika (MCP) je zavrnjeno; nič ni izvedeno." } : null;
 }
 
 /**
@@ -196,7 +229,7 @@ const privzetZagon = (program: string, args: string[], env: NodeJS.ProcessEnv) =
 const OPIS: Record<UkazStreznika["vrsta"], string> = {
   stevilke: "številke elementov", klikni_st: "klik po številki", klikni_ime: "klik po imenu", pokazi: "kazalec na element", potrdi_klik: "potrjen klik",
   drsi: "drsenje", tipke: "tipke", klik: "klik", vpisi: "vpis", oznaka: "oznaka na zaslonu", odpri: "odpiranje", posnetek: "posnetek zaslona v odložišče", snemaj: "snemanje zaslona",
-  skrij_stevilke: "skrij številke", postopek: "postopek", potrdi_snemanje: "potrjeno snemanje zaslona", pricakuj: "čakanje na element", odpri_url: "odpiranje strani v brskalniku", sporocilo_mcp: "odgovor zunanjemu pomočniku",
+  skrij_stevilke: "skrij številke", postopek: "postopek", potrdi_snemanje: "potrjeno snemanje zaslona", pricakuj: "čakanje na element", odpri_url: "odpiranje strani v brskalniku", sporocilo_mcp: "odgovor zunanjemu pomočniku", sporocilo: "odgovor na vprašanje",
   odpri_program: "odpiranje programa", preklopi_okno: "preklop na okno", glasnost: "glasnost računalnika", zakleni: "zaklep računalnika",
   dovoljeni_programi: "zapomnjene potrditve programov",
 };
@@ -224,7 +257,7 @@ export const PREMISLEK_MCP_MS = 2000;
 /** Ali lastnik ze odloca o kliku, snemanju ali dejanju MCP (odjemalec MCP vprasanja nikoli ne zamenja). */
 export function cakaPotrditevLokalnih(dir: string | undefined): boolean {
   const c = cakajociKlik.get(resolveDataDir(dir));
-  return !!c && Date.now() - c.cas < ROK_POTRDITVE_MS;
+  return !!c && seCaka(c);
 }
 
 export type UkazMcp = Extract<UkazStreznika, { vrsta: "drsi" | "tipke" | "vpisi" | "odpri" | "odpri_url" | "stevilke" | "potrdi_klik" }>;
@@ -271,7 +304,7 @@ export function stanjePotrditveMcp(dir: string | undefined, ukaz: object): { sta
   const izid = izidiOpazovanih.get(ukaz);
   if (izid) return { stanje: "izvedeno", izid };
   const c = cakajociKlik.get(resolveDataDir(dir));
-  return c?.ukaz === ukaz && Date.now() - c.cas < ROK_POTRDITVE_MS ? { stanje: "caka_potrditev" } : { stanje: "ni_potrjeno" };
+  return c?.ukaz === ukaz && seCaka(c) ? { stanje: "caka_potrditev" } : { stanje: "ni_potrjeno" };
 }
 
 /** Izvede lokalni ukaz; odgovor je kratek opis za pogovor (uspeh ali razlog z navodilom). */
@@ -296,6 +329,7 @@ async function izvediUkaz(dir: string | undefined, u: UkazStreznika, odv: Odvisn
   const k = kontekstUpravljanja(dir, odv);
   stanje(k.root).pozabi(); // »še enkrat« velja samo za ukaz, ki se je izvedel zadnji
   if (u.vrsta === "sporocilo_mcp") return { ok: true, rezultat: u.besedilo, izVirov: true }; // opomnik ponovi besedilo odjemalca
+  if (u.vrsta === "sporocilo") return { ok: true, rezultat: u.besedilo, ...(u.samoPrikaz ? { izVirov: true, samoPrikaz: true } : {}) };
   // urejanje postopkov je datoteka v Linini mapi (ne dejanje na zaslonu); zagon gre skozi vrata pri vsakem koraku
   if (u.vrsta === "postopek") return postopek(dir, u, odv);
   // seznam in preklic zapomnjenih potrditev: datoteka v Linini mapi, ne dejanje na zaslonu (preklic deluje tudi ob zaprtih vratih)

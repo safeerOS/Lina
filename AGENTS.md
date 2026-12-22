@@ -1603,7 +1603,8 @@ Izmerjeno (pomocnik, pravi model prek procesa): nalaganje 6,3 s, kratek posnetek
   Preizkus: naloga-govor-prepoznava.test.ts, naloga-izrazi-prepoznava.test.ts.
 - Pogovor z Lino (asistent-pogovor.server.ts): vsak obrat dobi ljubljanski cas iz sistema (spremenljivi del, ne system); zgodovina
   se polni od najnovejsega v mejo 4000 znakov (prej je pri dolgi zgodovini izpadlo novo sporocilo); izpadla sporocila v ozadju po
-  odgovoru povzame model (asistent-povzetek.json, najvec 800 znakov, podatek; izbris spomina pogovorov izbrise tudi povzetek).
+  odgovoru povzame model (asistent-povzetek.json, najvec 800 znakov, podatek; izbris spomina pogovorov izbrise tudi povzetek); kaj sme v povzetek
+  in v oblak, doloca razdelek »Zasebno v pogovoru«.
   Preizkus: naloga-kontekst-cas.test.ts. Cena in kakovost povzetka NISTA izmerjeni.
 - Ocena cilja naloge agenta (cilj-naloge.ts, cilj-naloge.server.ts; zamisel DeerFlow MIT in LearnHarness AGPL, koda NI prevzeta):
   ob uspelem izidu Claude Code model za pogovor oceni izid; na telefon gre stalno besedilo ocene pred izidom (rok 8 s, ob napaki izid
@@ -1937,9 +1938,16 @@ ozadju kadar ga lina poklice«. Lina se iz lastnikovih navodil hitreje uci posto
   Lininim izvajalnikom (Electron kot Node), brez lupine in okolja, vrstice JSON prek stdin/stdout, meje casa, izhoda in klicev modela,
   preverjena oblika. Pozene se SAMO iz /usr/lib/lina-ucenje-lh (vsa pot root, brez pisanja drugih, brez povezav); druga mapa je samo vbrizg
   v preizkusih. Dodatka ni ali se zlomi: Lina deluje (naVoljo: false, orkestrator uporabi samoucenje), kartica pove vzrok (ni namescen,
-  nevarna mapa, Windows ni podprt, se ne odzove).
-- Navadno sporocilo dodatka NE pozene, ce je ucenje izklopljeno ali ni kaj storiti: Lina iz ucenje-lh.json prebere samo `vklopljen`, ali
-  so enote, in cas odprte ure (`seja.zadnjic`), nikoli vsebine enot (zapomnjeno po casu, velikosti in inode; oblika v README dodatka). Brez enot gre dodatku samo seznam (2 vrstici, ki se ne
+  nevarna mapa, Windows ni podprt, se ne odzove). Brez dodatka kartica pokaze tudi, koliko enot je ostalo shranjenih in v kateri datoteki
+  (`shranjeno`), ter po potrditvi izbrise SAMO ucenje-lh.json (UcenjeBrezDodatka, izbrisiBrezModula); rezervnih kopij se ne dotakne, ampak jih
+  presteje (`ostankov`, `mapa`; kartica jih kaze, dokler so). Izbris ene enote brez dodatka je napaka, ne prazno stanje. Besedilo pravi, da je paket pri izdajah Line: ob objavi preveri.
+- Odprta ura ima prednost (pregled 0.2.64): lastnikovo sporocilo je najprej odgovor v uri, sele nato lokalni ukaz, rutina ali naloga
+  (ucenjeLHUraOdprta; tudi hitra glasovna pot takrat ukaza ne izvede). Uro koncata »konec« in »končaj uro« (jeKonecUre, na strezniku tudi »ustavi«; v oknu
+  Line »ustavi« prestreze vmesnik kot »Ustavi vse« in ure ne konca). Ob sporocilu, ki je sicer ukaz, program, rutina ali »zaženi nalogo:«, Lina pod odgovorom
+  pove, da ga ni izvedla in da ga sprosti »konec«. Izjemi sta »da« ali »ne« na vidno vprasanje, ki caka potrditev, in sporocilo z vticnice OS. Dodatek tece
+  najvec enkrat na sporocilo.
+- Navadno sporocilo dodatka NE pozene, ce je ucenje izklopljeno ali ni kaj storiti: Lina iz ucenje-lh.json prebere samo `vklopljen`, stevilo
+  enot in cas odprte ure (`seja.zadnjic`), nikoli vsebine enot (zapomnjeno po casu, velikosti in inode; oblika v README dodatka). Brez enot gre dodatku samo seznam (2 vrstici, ki se ne
   zacneta s crko). Najvec en zagon na sporocilo (`pogovor`); po okvari ali roku 3 min premora za pogovor in orkestrator, Nastavitve ne.
   Brez pravega modela za dodatek odgovarja vodja svetovalec (rok 40 s, nato preverbe brez modela). »Izbrisi vse« izbrise tudi rezervne
   kopije ucenje-lh.json; `ostankov` nad 0 = izbris ni popoln in kartica tega ne pokaze kot uspeh
@@ -1949,7 +1957,7 @@ ozadju kadar ga lina poklice«. Lina se iz lastnikovih navodil hitreje uci posto
 - Odprta ura med premorom: lastnik izve enkrat na premor (ucenjeLHUraStoji). Enote brez dodatka: enkrat na pogovor opomba pod odgovorom ob
   vprasanju »kako« ali o postopku (ucenjeLHEnoteBrezDodatka). »Zasebno samo lokalno« (brez privolitve): ucna snov je najstrozja zasebna vsebina - ucna pot dobi samo lokalni model (sicer
   preverbe brez modela, enkrat povedano), odgovor ucne poti je podatek (izVirov), odsek enot gre samo lokalno omejenemu modelu, orkestrator
-  enot ne dobi (ucenjeLHZaNalogo vrne []); ura tece naprej tudi tam, kjer bi Lina zasebno sporocilo sicer zavrnila.
+  enot ne dobi (ucenjeLHZaNalogo vrne []). Oznaka ure in nevtralen zapis v spominu veljata tudi pri »vprasaj« s privolitvijo (prezivita jo).
   Trajni spomin (zapisiIzmenjavo) v tem nacinu dobi samo nevtralen zapis: ucna ura (tudi lastnikovi koraki), odgovor iz podatkov (izVirov),
   odgovor lokalnega modela iz zasebnih podatkov, zasebna priponka; izrazi in [[uci:]] iz zasebne priponke se ne ucijo (oznaka se odstrani).
   Tudi lastnikov del zasebnega obrata gre v spomin nevtralno, stroke se iz njega ne ucijo (predlogi izrazov gredo v odsek strok oblacnih
@@ -1957,7 +1965,10 @@ ozadju kadar ga lina poklice«. Lina se iz lastnikovih navodil hitreje uci posto
   »samodejno« ohrani prejsnje vedenje (odgovor z izVirov gre v spomin cel). Napaka branja nastavitev = »nikoli« (nacinZasebnega).
 - Sinhronizacija s telefonom: polje `podatek` (PogovorSinhron, obe strani; star telefon/racunalnik ga ne pozna, privzeto false) nese
   izVirov/izPriponke/lastnikov zapis zasebne ure k telefonu in nazaj; telefon ga hrani (PogovorShramba) in v spomin da `zaSpomin()`, odgovor
-  telefona na priponko ali nezaupano vsebino oznaci sam. Racunalnik: s telefona s `podatek` -> izVirov. Samo ob nacinu »nikoli« ali »vprasaj«:
+  telefona na priponko ali nezaupano vsebino oznaci sam. Racunalnik: s telefona s `podatek` -> izVirov, tudi za sporocilo, ki ga je ze imel brez
+  oznake (0.2.63); zapis, ki ga racunalnik ze ima, sinhronizacija pusti natanko tak, kot je (zasebno gre k telefonu kot `podatek`). Odgovor telefona brez
+  oznake je navaden samo, ce pred njim v pogovoru ni izrecno zasebnega (telefon odgovora, izpeljanega iz njega, ne oznaci) in ce je nastal po prvi izmenjavi
+  s telefonom, ki oznako pozna (`zmozenOd`; zapisi telefona 0.2.63 je nimajo). Samo ob nacinu »nikoli« ali »vprasaj«:
   oznaka gre k telefonu, s telefona v spomin brez vsebine sporocila z oznako in vsa Linina sporocila (star telefon brez zmoznosti
   `podatek-v1` v zahtevi: tudi lastnikova; njegova Linina sporocila racunalnik sprejme z oznako podatek, ki je telefon nazaj ne dobi kot
   nadomestek, in enkrat na pogovor doda POJASNILO_STAREGA_TELEFONA). Nadomestek s telefona se preskoci samo ob podatkovnem zapisu z istim
@@ -1973,6 +1984,34 @@ ozadju kadar ga lina poklice«. Lina se iz lastnikovih navodil hitreje uci posto
 - Preizkusi: ucenje-lh.test.ts (meja kode), ucenje-lh-dodatek.test.ts (proces z laznim dodatkom), naloga-ucenje-lh, naloga-8, naloga-19
   (s pravim dodatkom iz sosednje mape ../lina-ucenje-lh ali LINA_PREIZKUS_DODATEK_LH; brez njega se preskocijo).
   NEPREVERJENO: namescen paket v zivi Lini, kakovost preverb s pravim modelom. Windows: dodatek ni podprt (naVoljo: false).
+
+## Zasebno v pogovoru: ena odlocitev, ena pot v oblak; »da« in »ne« (pregled 0.2.64, 22. 12. 2026)
+- Zaprti svet, »ob dvomu zasebno«: sporocilo je navadno SAMO, kadar ga je Lina ob zapisu sama odlocila kot navadno (`zasebno: false`). `true` = model je v
+  obratu zasebno videl; manjka = ne vemo (0.2.63, njena sinhronizacija po vrnitvi, stari arhiv, telefon) in velja kot zasebno. Podatek (jePodatek:
+  priponka, vir, posta, ura, oznaka s telefona) je vedno zaseben. Odloca SAMO `zasebnaSporocila` (asistent-pogovor.server.ts), v vsakem nacinu enako.
+- Odlocitev dobi sporocilo na ENEM mestu: `zapisiNova` (prek `dodajVPogovor`, kjer je odlocitev obvezna in velja hkrati za trajni spomin, ali prek
+  `dodajSporociloLine`). Obrat jo zapise pred klicem modela (`odlociObrat`), zato jo ima tudi odgovor, ki ga lastnik ustavi. Obrat je zaseben tudi, ce
+  model zasebno dobi iz trajnih shramb ali ucnih enot, sicer bi nov odgovor star zapis opral. Nov kraj zapisa mora odlocitev povedati: pogovor-zasebno-0264.test.ts
+  presteje vse klice v izvorni kodi.
+- V oblak gre pogovor SAMO skozi `zgodovinaZaOblak` (glavni model, svetovalci, povzetek, cilj naloge iz prejsnjih sporocil, priponke). Nov klic oblaka s
+  pogovorom gre skozi isto funkcijo, nikoli z lastnim filtrom. »samodejno« ali privolitev = ista zgodovina kot prej.
+- Trajne shrambe (`samoNavadno`): pri »nikoli« in »vprasaj« (tudi s privolitvijo, ker ta velja za ta pogovor) gre v oblak samo, kar nosi oznako navadnega
+  obrata: spomin.sqlite `obrati.navadno = 1`, stroke.json `navaden` (in vgrajeni ter rocni izrazi), graf-znanja.json `navadna`, povzetek `brezZasebnega`.
+  Zapisi brez oznake (tudi vsi iz 0.2.63) se ne brisejo; vidi jih lokalni model in »samodejno«. Stolpec doda ALTER TABLE, 0.2.63 ga prezre.
+- Zasebni vir med zadnjimi 20 sporocili ali dokument podjetja: odgovori lokalni model z vsem pogovorom. Brez njega se pogovor NE zatakne: navadno sporocilo
+  gre naprej brez zasebnih in neoznacenih delov z opombo enkrat na pogovor; »vprasaj« za isto zasebno vsebino enkrat vprasa. Dokument in priponka dobita
+  posten odgovor. Lokalni model, ki ne dela: v oblak nic, sporocilo ponudi nov pogovor.
+- Privolitev »Dovoli za ta pogovor« ugasne z »Nov pogovor« in z nadaljevanjem starega pogovora.
+- Brezplacni model podatka tretjih ne dobi: navadno sporocilo zato ni vec zavrnjeno, ampak dobi odgovor brez tega dela z opombo enkrat na pogovor (razen kadar
+  kot prej odgovori placljivi model). Vprasanje z ukazom tujega vnosa (»Odprem X?«) ima `samoPrikaz`: lastnik ga vidi, modelu ne gre nikoli.
+- »da« in »ne« veljata za zadnje VIDNO vprasanje (jeVprasanje v ponudba-potrditve.ts; Linina sporocila po zadnjem lastnikovem). Vprasanje lokalnega
+  ukaza (klik, snemanje, program): »ne« zavrne samo njega, potekel »da« pove, da se ni nic zgodilo, in vprasa znova; model ga ne dobi. Rok 1 minuta,
+  za odpiranje programa 3 minute (lastnik bere ukaz). Brez vidnega vprasanja »ne« zavrne edino cakajoce dejanje (varna smer). Ob govorjenem ukazu Lina
+  pomnjenja potrditve ne obljubi.
+- Narocilo naloge nad 4000 znakov (do 24.000): projekt dobi zacetek kot cilj, preostanek kot dodatna sporocila lastnika (razdeliNarocilo, `nadaljevanj` v
+  projekt.ts); merila in koraki so iz celega narocila. Nadaljevanje narocila zaradi dopolnil nikoli ne odpade; dopolnilo, ki v nalogo ne gre celo, se ne
+  zapise in Lina pove, koliko gre (dodajDopolnilo).
+- Preizkusa: pogovor-zasebno-0264.test.ts (telesa oblacnih klicev za vse vire, nacine, stare zapise in shrambe), pogovor-potrditve-0264.test.ts.
 
 ## Novice v pogovoru (lastnik 26. 11. 2026, naloga 32: »Zakaj ne zna novice dneva«)
 - Lina NIKOLI ne odgovori »nimam dostopa do novic«: »novice dneva«, »kaj je novega«, »novice o X« prebere KODA (novice-pogovor.ts,
@@ -2111,7 +2150,7 @@ celovitosti; neveljaven podpis = noben korak ni opravljen), orodja v `orkestrato
 - Zaupen izid (varovalo naloge 41): samo bralna orodja nad kopijo TE naloge (realpath; argumenti kernel_ukaz vsi v kopiji, brez moznosti
   s potjo); izpis preizkusov, pregled kode, testni PC, splet, znanje, pomocnik so nezaupani.
 - »da« v namiznem pogovoru na vprasanje orkestratorja: prvi »da« pokaze predogled; potrdi sele »da« takoj za njim (5 min, isto vprasanje
-  in zgostitev, en klic, geslo lastnika); »ne« zavrne takoj; vec cakajocih = ni enoznacno; predogled nad 800 znakov samo v zavihku.
+  in zgostitev, en klic, geslo lastnika); »ne« zavrne takoj, razen ce je zadnje vidno vprasanje drugo (razdelek »Zasebno v pogovoru«); vec cakajocih = ni enoznacno; predogled nad 800 znakov samo v zavihku.
 - Naloga po izteku meje kroga sama nadaljuje (vmesno porocilo), najvec 3 krogi. Odlog koraka, ki caka potrditev: naloga 49. Obvestilo
   »Orodja računalnika sem ugasnila.« tudi ob mirovanju in izklopu stikala.
 - Ne zaprto: `kernel_ukaz` (npr. `sed -i`, `git commit`) in `dodeli_pomocniku` lahko z lastnikovo potrditvijo se vedno spremenita glavno

@@ -24,6 +24,7 @@ import { HITROST, Koncevalnik, NAJDALJE_MS } from "./glas-tok.ts";
 import { razberiLokalniUkaz, varenZaGlas, type LokalniUkaz } from "./lokalni-ukazi.ts";
 import type { IzidLokalnega } from "./lokalni-ukazi.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
+import { ucenjeLHUraOdprta } from "./ucenje-lh-vrata.server.ts";
 
 export const DATOTEKA_TOKA = "glas-tok.json";
 /** En kos najvec 4 s (odjemalec med cakanjem na odgovor zdruzi kose). */
@@ -195,7 +196,8 @@ export async function kosToka(id: string, zaporedje: number, pcmB64: string, tok
     s.delniVTeku = false;
   }
   const u = delni ? razberiLokalniUkaz(delni) : null;
-  const varen = varenZaGlas(u) && govorMs <= NAJVEC_GOVORA_UKAZA_MS;
+  // odprta ucna ura: izrek je odgovor v uri in gre po obicajni poti (asistentPogovor), ne kot takojsnji ukaz
+  const varen = varenZaGlas(u) && govorMs <= NAJVEC_GOVORA_UKAZA_MS && !(await ucenjeLHUraOdprta(root));
   dnevnik(`glas-tok: delni znakov=${delni?.length ?? 0} ukaz=${varen ? u!.vrsta : "ne"}`);
   // seja je medtem koncana ali zamenjana, ali se je govor nadaljeval (prepis ne pokriva vsega): izid se zavrze
   if (s.izvedba || seje.get(root) !== s || s.vad.stanje().govorMs !== vad.govorMs) return { ok: true, stanje: "poslusam" };

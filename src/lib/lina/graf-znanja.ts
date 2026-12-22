@@ -14,6 +14,8 @@ export type TrditevZnanja = {
   predpostavke: string[];
   status: StatusZnanja;
   posodobljeno: string;
+  /** Iz navadnega obrata (0.2.64). Brez oznake (zaseben obrat, zapis starejse Line) trditev v zasebnem nacinu ne gre v oblak. */
+  navadna?: true;
 };
 
 export type GrafZnanja = {
@@ -161,7 +163,7 @@ export function izluciOznakeZnanja(besedilo: string): { cisto: string; predlogi:
 }
 
 /** Vstavi ali posodobi trditev v grafu (deduplicira po tema + normalizirana trditev, spoštuje NAJVEC_TRDITEV). */
-export function posodobiGraf(graf: GrafZnanja, predlog: PredlogZnanja, zdajIso: string): GrafZnanja {
+export function posodobiGraf(graf: GrafZnanja, predlog: PredlogZnanja, zdajIso: string, navadna = false): GrafZnanja {
   const kljuc = `${predlog.tema.toLowerCase()}::${predlog.trditev.toLowerCase()}`;
   const obstojeci = graf.trditve.findIndex((t) => `${t.tema.toLowerCase()}::${t.trditev.toLowerCase()}` === kljuc);
   const novZapis: TrditevZnanja = {
@@ -171,6 +173,7 @@ export function posodobiGraf(graf: GrafZnanja, predlog: PredlogZnanja, zdajIso: 
     predpostavke: predlog.predpostavke.map((p) => ocistiPolje(p, 120)).filter(Boolean).slice(0, 6),
     status: predlog.status,
     posodobljeno: zdajIso,
+    ...(navadna ? { navadna: true as const } : {}),
   };
   const naslednje = [...graf.trditve];
   if (obstojeci >= 0) naslednje[obstojeci] = novZapis;

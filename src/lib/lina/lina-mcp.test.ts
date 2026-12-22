@@ -664,6 +664,7 @@ describe("Lina MCP: potrdi samo lastnik", () => {
       ["listina je druga ponudba", PAKET, cas(ROK_PONUDBE_MS + 1), cas(ROK_PONUDBE_MS + 2), "caka_potrditev"],
       ["vprasanje MCP po minuti", "Zunanji pomočnik (MCP) prosi: vpis. Odgovorite »da, pomočnik« (velja 1 minuto).", cas(60_001), null, "caka_potrditev"],
       ["lokalni klik po minuti", "Kliknem 3: [gumb] »Shrani«? Odgovorite »da« (velja 1 minuto).", cas(60_001), null, "caka_potrditev"],
+      ["odpiranje programa po treh minutah", "Odprem »Cursor«? To je uporabniški vnos.\nOdgovorite »da« (velja 3 minute). Tega ukaza si ne zapomnim; vprašam vsakič.", cas(180_001), null, "caka_potrditev"],
     ] as const) {
       const r = await koren();
       if (listina) await writeJson(r, CAKAJOCA_LISTINA, { projekt: "p-0123456789abcdef", zgostitev: "z", linaCas: listina });

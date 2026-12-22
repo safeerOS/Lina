@@ -61,12 +61,12 @@ export const NAJVEC_PRIKLICANIH = 6;
 const NAJVEC_SLEDECIH = 4;
 const NAJVEC_ZNAKOV_OBRATA = 300;
 
-/** Zapise izmenjavo (najprej lastnik, nato Lina). Vrne stevilo zapisanih obratov; napaka = 0. */
-export async function zapisiIzmenjavo(root: string, lastnik: string, lina: string, cas: Date = new Date()): Promise<number> {
+/** Zapise izmenjavo (najprej lastnik, nato Lina). navadno: glej ObratVnos. Vrne stevilo zapisanih obratov; napaka = 0. */
+export async function zapisiIzmenjavo(root: string, lastnik: string, lina: string, cas: Date = new Date(), navadno?: boolean): Promise<number> {
   let zapisanih = 0;
   try {
     for (const [vloga, besedilo] of [["uporabnik", lastnik], ["lina", lina]] as const) {
-      const r = await zapisiObrat({ seja: SEJA_ASISTENTA, vloga, besedilo, cas }, { dir: root });
+      const r = await zapisiObrat({ seja: SEJA_ASISTENTA, vloga, besedilo, cas, ...(navadno === undefined ? {} : { navadno }) }, { dir: root });
       if (r.zapisano) zapisanih += 1;
     }
   } catch {
@@ -86,16 +86,17 @@ export function vrsticaSpomina(o: ObratZapis): string {
 /**
  * Priklic: sorodni obrati iz preteklih pogovorov, ki NISO ze v zadnjih sporocilih (te model dobi tako ali tako).
  * Prazen niz, ce ni zadetkov ali je spomin izklopljen ali je prislo do napake.
+ * samoNavadno: priklic za oblak, kadar zasebno tja ne sme - brez zasebnih obratov in brez zapisov, za katere tega ne vemo (Lina 0.2.63).
  */
-export async function prikliciSpomin(root: string, vprasanje: string, zeVKontekstu: Iterable<string> = []): Promise<string> {
+export async function prikliciSpomin(root: string, vprasanje: string, zeVKontekstu: Iterable<string> = [], samoNavadno = false): Promise<string> {
   try {
     const ze = new Set([...zeVKontekstu].map((s) => s.replace(/\s+/g, " ").trim()));
-    const zadetki = await isci(vprasanje, NAJVEC_PRIKLICANIH * 3, { dir: root, seja: SEJA_ASISTENTA, katerakoli: true });
+    const zadetki = await isci(vprasanje, NAJVEC_PRIKLICANIH * 3, { dir: root, seja: SEJA_ASISTENTA, katerakoli: true, samoNavadno });
     const izbrani = zadetki.filter((o) => !ze.has(o.besedilo.replace(/\s+/g, " ").trim())).slice(0, NAJVEC_PRIKLICANIH);
     if (izbrani.length === 0) return "";
     // NALOGA-100: naslednja izmenjava (do 2 obrata, v 30 min) za zadetkom - tam je pogosto popravek istega dejstva
     const ids = new Set(izbrani.map((o) => o.id));
-    const sledeci = (await sledeciObrati(izbrani, 2, 30 * 60_000, { dir: root }).catch(() => []))
+    const sledeci = (await sledeciObrati(izbrani, 2, 30 * 60_000, { dir: root, samoNavadno }).catch(() => []))
       .filter((o) => !ids.has(o.id) && !ze.has(o.besedilo.replace(/\s+/g, " ").trim()))
       .sort((a, b) => b.cas - a.cas || b.id - a.id) // slepi pregled 100 #8: obdrzi najnovejse (popravek), ne prvih po bm25
       .slice(0, NAJVEC_SLEDECIH);
