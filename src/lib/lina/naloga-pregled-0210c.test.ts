@@ -229,6 +229,6 @@ describe("N10: povzetek pogovora", () => {
       await izbrisiSpominPogovorov(token, dir);
       return { ok: true, text: "povzetek po izbrisu" };
     });
-    assert.equal(await preberiPovzetek(dir), "");
+    assert.equal(await preberiPovzetek(dir, true), "");
   });
 });

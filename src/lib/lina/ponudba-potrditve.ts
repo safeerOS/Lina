@@ -19,6 +19,9 @@ export const brezLocil = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, ""
 export const jeVprasanjeMcp = (besedilo: string): boolean => besedilo.endsWith(KONEC_MCP);
 export const jePotrditevMcp = (besedilo: string): boolean => /^(?:lina )?da pomocnik$/.test(brezLocil(besedilo));
 
+/** Vprasanje lokalnega ukaza (klik, snemanje, program, MCP): rok steje lokalni-ukazi.server.ts, po njem besedilo ne velja vec. */
+export const jeLokalnoVprasanje = (besedilo: string): boolean => /Odgovorite »da(?:, pomočnik)?« \(velja \d minut[eo]\)\.|Answer "yes" \(valid for \d minutes?\)\./.test(besedilo);
+
 /**
  * Oznaka cakajocega predloga n8n v Lininem sporocilu. EN vir resnice (krog 5, 20. 12. 2026): po njej streznik sprejme goli »da«
  * (n8n.server.ts, obdelajNeposredniN8n) in po njej sporocilo dobi oznako cakaPotrditev. Tu (ne v n8n.ts), ker to datoteko bere tudi odjemalec.
@@ -33,6 +36,30 @@ export function jePonudbaPotrditve(besedilo: string): boolean {
   const b = besedilo.normalize("NFC");
   // pregled delte 3 (20. 12. 2026): tudi vprasanje cevovoda izdaje (»Odgovori z **»da«**«, »Reply **yes**«); druga mreza, prva je oznaka streznika
   return /(?:čaka|caka)\s+(?:vašo|vaso)\s+potrditev|odgovori(?:te)?\s+(?:z\s+)?(?:\*\*)?»da(?:, pomočnik)?«|reply\s+(?:with\s+)?(?:\*\*yes\*\*|["»]yes["«])|awaiting\s+your\s+confirmation/i.test(b);
+}
+
+/** Besedilo brez Lininih opomb v oklepaju na koncu (opomba ima lahko oklepaj tudi v sebi). */
+function brezOpomb(besedilo: string): string {
+  let b = besedilo.trimEnd();
+  while (b.endsWith(")")) {
+    let i = b.length - 1;
+    for (let odprtih = 0; i >= 0; i--) {
+      if (b[i] === ")") odprtih += 1;
+      else if (b[i] === "(" && --odprtih === 0) break;
+    }
+    if (i < 0) break;
+    b = b.slice(0, i).trimEnd();
+  }
+  return b;
+}
+/** Vprasanje, na katero »da« ali »ne« ni odgovor (»Kako vam lahko še pomagam?«): dejanja, ki caka lastnika, ne skrije. */
+const ODPRTO_VPRASANJE = /(?:^|[.!?:;\n]\s*)(?:(?:in|pa|and|so)\s+)?(?:kako|kaj|kdaj|kje|kam|kdo|komu|koga|kater\p{L}*|koliko|zakaj|how|what|when|where|who|which|why)(?!\p{L})[^.!?:;\n]*\?["»«”*_]*$/iu;
+
+/** Linino sporocilo, na katero lastnikov »da« ali »ne« odgovarja: caka potrditev ali se konca z vprasanjem, na katero se tako odgovori. */
+export function jeVprasanje(s: { besedilo: string; cakaPotrditev?: true }): boolean {
+  if (s.cakaPotrditev === true || jePonudbaPotrditve(s.besedilo)) return true;
+  const konec = brezOpomb(s.besedilo).slice(-400);
+  return /\?["»«”*_]*$/.test(konec) && !ODPRTO_VPRASANJE.test(konec);
 }
 
 /**

@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { lstat, readFile } from "node:fs/promises";
 import path from "node:path";
-import { jePodatek, MEJA_SPOROCIL, vVrstiPogovora, type SporociloAsistenta } from "./asistent-pogovor.server.ts";
+import { jePodatek, MEJA_SPOROCIL, vVrstiPogovora, zasebnaSporocila, type SporociloAsistenta } from "./asistent-pogovor.server.ts";
 import { nastaviNavodilaIzTelefona, vVrstiPravil } from "./pravila.server.ts";
 import { NAJVEC_ZAVRNJENIH } from "./filter-klicev.server.ts";
 import { ocistiBlokirane } from "./filter-klicev.ts";
@@ -101,11 +101,14 @@ type Stanje = {
   rev: number;
   klici: Array<{ rev: number; k: KlicSinhron }>;
   /** nadomestek: telefon brez ZMOZNOST_PODATEK je dobil NADOMESTEK_PODATKA; posodobljen telefon dobi pravi zapis enkrat. */
-  /** izTelefona: oznako podatek je dal racunalnik sporocilu starega telefona (telefon ga ima; nadomestka zanj ne dobi). */
-  pogovor: Array<{ rev: number; id: string; p: PogovorSinhron; nadomestek?: true; izTelefona?: true }>;
+  /** izTelefona: sporocilo je s starega telefona (telefon ga ima; nadomestka zanj ne dobi, tudi ce ga racunalnik oznaci kot podatek). */
+  /** oznacilTelefon: telefon je oznako podatek poslal za sporocilo, ki ga je racunalnik ze imel brez nje (0.2.63). */
+  pogovor: Array<{ rev: number; id: string; p: PogovorSinhron; nadomestek?: true; izTelefona?: true; oznacilTelefon?: true }>;
   navodila: { rev: number; n: NavodilaSinhron } | null;
   /** Id klicev, izbrisanih na telefonu ali po roku hrambe (naloga 17r2): ne sprejmejo se vec, mapa klica se izbrise. */
   izbrisani: string[];
+  /** Prva izmenjava s telefonom, ki pozna oznako podatek (ISO). Zapise od prej je naredil telefon 0.2.63 brez nje: brez oznake niso dokazano navadni. */
+  zmozenOd?: string;
 };
 
 export type ZahtevaSinhron = {
@@ -321,7 +324,7 @@ async function preberiStanje(root: string): Promise<Stanje> {
   const klici = s.klici.filter((x) => vnos(x, "k") && typeof x.k.id === "string");
   const pogovor = s.pogovor.filter((x) => vnos(x, "p") && typeof x.id === "string" && typeof x.p.cas === "string");
   const izbrisani = Array.isArray(s.izbrisani) ? s.izbrisani.filter((x): x is string => typeof x === "string" && ID_KLICA.test(x)).slice(-MEJA_IZBRISANIH) : [];
-  return { epoha: typeof s.epoha === "string" && /^[0-9a-f]{16}$/.test(s.epoha) ? s.epoha : randomBytes(8).toString("hex"), rev: s.rev, klici, pogovor, navodila: s.navodila ?? null, izbrisani };
+  return { epoha: typeof s.epoha === "string" && /^[0-9a-f]{16}$/.test(s.epoha) ? s.epoha : randomBytes(8).toString("hex"), rev: s.rev, klici, pogovor, navodila: s.navodila ?? null, izbrisani, ...(Number.isFinite(Date.parse(String(s.zmozenOd))) ? { zmozenOd: s.zmozenOd } : {}) };
 }
 
 /** null = pravil ni mogoce prebrati (pokvarjen pravila.json): zasilnih 90 dni ne posljemo telefonu, da po njih ne brise (slepi pregled 21r #1). */
@@ -591,16 +594,31 @@ export function izmenjajSinhron(zahteva: ZahtevaSinhron, dir?: string, odv: { zd
     // Pogovor na racunalniku (asistent.json) gre k telefonu, pogovor s telefona na racunalnik: skupen pogovor.
     // Branje in zapis asistent.json v skupni vrsti pogovora (pregled 0225 B5): vmesni zapis pogovora ali sporocila o gradnji se ne izgubi.
     const noviIzTelefona: PogovorSinhron[] = [];
+    const zmozenOd = zmozen && st.zmozenOd ? Date.parse(st.zmozenOd) : Infinity; // prva izmenjava prinese stare zapise
+    if (zmozen !== Boolean(st.zmozenOd)) {
+      if (zmozen) st.zmozenOd = new Date(zdaj).toISOString();
+      else delete st.zmozenOd;
+      sprememba = true;
+    }
+    /** Id sporocil, ki jih racunalnik steje za zasebna (zasebnaSporocila): tudi lastnikovo vprasanje, na katero je telefon odgovoril s podatkom. */
+    let zasebni = new Set<string>();
+    /** Kot zasebni, a brez neodlocenih: samo izrecno zasebno gre v spomin brez vsebine, neodloceno v celoti z oznako, da v oblak ne sme. */
+    let izrecnoZasebni = new Set<string>();
     await vVrstiPogovora(root, async () => {
       meja = await (await import("./pogovori-arhiv.server.ts")).mejaPogovora(root);
       const predMejo = st.pogovor.length;
       st.pogovor = st.pogovor.filter((x) => Date.parse(x.p.cas) > meja);
       if (st.pogovor.length !== predMejo) sprememba = true;
       const lokalni = await readJsonFile<SporociloAsistenta[]>(root, "asistent.json");
-      for (const s of Array.isArray(lokalni) ? lokalni : []) {
+      const zapisi = (Array.isArray(lokalni) ? lokalni : []).filter((s) => s && typeof s.besedilo === "string");
+      const zasebniZapisi = zasebnaSporocila(zapisi);
+      const znaniZapisi = new Map<string, SporociloAsistenta>();
+      const jeIzrecnoZasebno = (s: SporociloAsistenta) => s.zasebno === true || s.izVirov === true || jePodatek(s);
+      for (const s of zapisi) {
         try {
-          const podatek = Boolean(s.izVirov || s.izPriponke || jePodatek(s));
+          const podatek = zasebniZapisi.has(s);
           const p = preveriPogovor({ vloga: s.vloga, besedilo: zaTelefon(s.besedilo), cas: s.cas, podatek });
+          znaniZapisi.set(idPogovora(p), s);
           // oznaka velja tudi za sporocilo, ki je ze v stanju (zapisano pred oznako)
           if (!dodajPogovor(p) && podatek) for (const x of st.pogovor) if (x.id === idPogovora(p)) x.p.podatek = true;
         } catch {
@@ -617,12 +635,17 @@ export function izmenjajSinhron(zahteva: ZahtevaSinhron, dir?: string, odv: { zd
         if (jeOdmev(p0) || Date.parse(p0.cas) < najstarejsi) continue;
         // star telefon Lininega odgovora na priponko ne oznaci: ob nacinu »nikoli«/»vprasaj« je vsako njegovo Linino sporocilo podatek
         const p = pravilo && !zmozen && p0.vloga === "lina" && !p0.podatek ? { ...p0, podatek: true as const } : p0;
-        if (!dodajPogovor(p)) continue;
-        noviIzTelefona.push(p);
-        if (p !== p0) {
-          oznacenih += 1;
-          st.pogovor[st.pogovor.length - 1]!.izTelefona = true;
+        if (!dodajPogovor(p)) {
+          // telefon oznako poslje ob vsaki izmenjavi: velja tudi za sporocilo, ki ga je racunalnik 0.2.63 shranil brez nje (samo izrecna oznaka
+          // telefona, ne domneva o starem telefonu: njegov odmev bi racunalnikova navadna sporocila naredil zasebna)
+          const znano = p0.podatek ? st.pogovor.find((x) => x.id === idPogovora(p0)) : undefined;
+          const zapis = znano && znaniZapisi.get(znano.id);
+          if (znano && !znano.oznacilTelefon && !(zapis && jeIzrecnoZasebno(zapis))) znano.p.podatek = znano.oznacilTelefon = sprememba = true;
+          continue;
         }
+        noviIzTelefona.push(p);
+        if (!zmozen) st.pogovor[st.pogovor.length - 1]!.izTelefona = true;
+        if (p !== p0) oznacenih += 1;
       }
       if (oznacenih && !st.pogovor.some((x) => x.p.besedilo === POJASNILO_STAREGA_TELEFONA)) dodajPogovor({ vloga: "lina", besedilo: POJASNILO_STAREGA_TELEFONA, cas: new Date(zdaj).toISOString() });
       st.pogovor.sort((a, b) => Date.parse(a.p.cas) - Date.parse(b.p.cas) || a.rev - b.rev);
@@ -654,23 +677,24 @@ export function izmenjajSinhron(zahteva: ZahtevaSinhron, dir?: string, odv: { zd
       if (sprememba) await writeJson(root, DATOTEKA_SINHRON, st);
       // Racunalniski pogovor dobi sporocila s telefona (zadnjih MEJA_SPOROCIL, po casu). Preverimo tudi brez spremembe,
       // da neuspel prejsnji zapis asistent.json ob ponovnem poskusu popravimo (brez nove revizije).
-      // naloga 32 (slepi pregled K2-2): zastavici podatka (priponka, novice) PogovorSinhron ne nese - ohrani ju iz lokalnega zapisa
-      // naloga 42: oznaka modela ob odgovoru (mozgani) ostane na racunalniku, k telefonu ne gre
-      const zastavice = new Map<string, Pick<SporociloAsistenta, "izPriponke" | "izVirov" | "mozgani">>();
-      for (const s of Array.isArray(lokalni) ? lokalni : []) {
-        if (s && (s.izPriponke || s.izVirov || s.mozgani)) zastavice.set(`${s.vloga}\n${s.cas}\n${zaTelefon(s.besedilo)}`, { ...(s.izPriponke ? { izPriponke: true as const } : {}), ...(s.izVirov ? { izVirov: true as const } : {}), ...(s.mozgani ? { mozgani: s.mozgani } : {}) });
-      }
-      // k telefonu gre največ MEJA_BESEDILA znakov; daljše besedilo (dolg vnos lastnika, dolg odgovor) na računalniku ostane celo
-      const cela = new Map<string, string>();
-      for (const s of Array.isArray(lokalni) ? lokalni : []) {
-        if (s && typeof s.besedilo === "string" && s.besedilo.length > MEJA_BESEDILA) cela.set(`${s.vloga}\n${s.cas}\n${zaTelefon(s.besedilo)}`, s.besedilo);
-      }
-      const vZeljen = (seznam: typeof st.pogovor): SporociloAsistenta[] => seznam.map((x) => {
-        const k = `${x.p.vloga}\n${x.p.cas}\n${x.p.besedilo}`;
+      // Kar racunalnik ze ima, ostane natanko, kot je (oznake podatka in zasebnega, model odgovora, dolgo besedilo): PogovorSinhron tega ne nese.
+      // Odgovor posodobljenega telefona brez oznake podatek je navaden samo, ce pred njim v pogovoru ni izrecno zasebnega: odgovora, izpeljanega iz njega,
+      // telefon ne oznaci. Sicer (star telefon, njegovi zapisi pred posodobitvijo) ostane brez odlocitve, torej zaseben (zasebnaSporocila).
+      const noviOdgovori = new Set(noviIzTelefona.filter((p) => p.vloga === "lina" && !p.podatek && Date.parse(p.cas) > zmozenOd).map(idPogovora));
+      let prejZasebno = false;
+      const neobrezen: SporociloAsistenta[] = predRezom.map((x) => {
         const { podatek, ...p } = x.p;
-        return { ...p, ...(cela.has(k) ? { besedilo: cela.get(k)! } : {}), ...(podatek ? { izVirov: true as const } : {}), ...zastavice.get(k) };
+        const z = znaniZapisi.get(x.id);
+        const s: SporociloAsistenta = z ? { ...z, ...(x.oznacilTelefon ? { izVirov: true as const } : {}) }
+          : { ...p, ...(podatek ? { izVirov: true as const } : p.besedilo === POJASNILO_STAREGA_TELEFONA || (!prejZasebno && noviOdgovori.has(x.id)) ? { zasebno: false } : {}) };
+        prejZasebno ||= jeIzrecnoZasebno(s);
+        return s;
       });
-      const zeljen = vZeljen(st.pogovor);
+      const zeljen = neobrezen.slice(neobrezen.length - st.pogovor.length);
+      // tudi sporocila, ki jih meja takoj odreze: v spomin gredo vseeno
+      const idZasebnih = (samoIzrecno: boolean) => ((zasebna) => new Set(predRezom.filter((_, i) => zasebna.has(neobrezen[i]!)).map((x) => x.id)))(zasebnaSporocila(neobrezen, samoIzrecno));
+      zasebni = idZasebnih(false);
+      izrecnoZasebni = idZasebnih(true);
       if (sprememba || JSON.stringify(Array.isArray(lokalni) ? lokalni : []) !== JSON.stringify(zeljen)) {
         // faza 3: sporocila, ki jih sinhronizacija odreze (meja ali telefon), gredo pred zapisom v trajni arhiv; ce arhiv ne uspe,
         // se zapise neobrezena zdruzena zgodovina (kot rezZArhivom v asistent-pogovor.server.ts), sinhronizacija pa uspe
@@ -679,7 +703,7 @@ export function izmenjajSinhron(zahteva: ZahtevaSinhron, dir?: string, odv: { zd
           await (await import("./spomin-pogovor.server.ts")).arhivirajIzpadla(root, Array.isArray(lokalni) ? lokalni : [], zeljen);
         } catch {
           console.warn("lina sinhron: arhiv ni uspel, pogovor ostane neobrezen");
-          zaZapis = vZeljen(predRezom);
+          zaZapis = neobrezen;
         }
         await writeJson(root, "asistent.json", zaZapis);
       }
@@ -695,9 +719,9 @@ export function izmenjajSinhron(zahteva: ZahtevaSinhron, dir?: string, odv: { zd
         // naloga 32 (slepi pregled V1): naslovi novic so podatek tretjih - v spomin (priklic kot Linina beseda) gre samo zapis
         // podatek (priponka, posta, vir) s telefona: v spomin samo zapis, vsebina ne (priklic bi jo prinesel v oblacni poziv)
         // ob pravilu: oznaka podatek ali star telefon (oznake ne poslje) = brez vsebine; brez pravila kot prej
-        const besedilo = pravilo && (p.podatek || (!zmozen && p.vloga !== "lina")) ? "Zasebna vsebina (ni v spominu)." : p.vloga !== "lina" ? p.besedilo
+        const besedilo = pravilo && (izrecnoZasebni.has(idPogovora(p)) || (!zmozen && p.vloga !== "lina")) ? "Zasebna vsebina (ni v spominu)." : p.vloga !== "lina" ? p.besedilo
           : jeOdgovorNovic(p.besedilo) ? "Prebrala sem novice (naslovi so bili prikazani lastniku)." : jePodatek(p) || pravilo ? "Odgovor iz podatkov (vsebina ni v spominu)." : p.besedilo;
-        await zapisiObrat({ seja: SEJA_ASISTENTA, vloga: p.vloga === "lina" ? "lina" : "uporabnik", besedilo, cas: p.cas }, { dir: root });
+        await zapisiObrat({ seja: SEJA_ASISTENTA, vloga: p.vloga === "lina" ? "lina" : "uporabnik", besedilo, cas: p.cas, navadno: !zasebni.has(idPogovora(p)) }, { dir: root });
       } catch {
         // napaka spomina ne podre sinhronizacije
       }

@@ -7,6 +7,8 @@
  * - Model za dodatek klice Lina prek callProvider s svojim ponudnikom (vsebinaKlica: false); dodatek kljuca in omrezja nima.
  * - Nastavitve samo lastnik (requireOwner). Odgovor dodatka gre skozi hideSecret.
  */
+import { lstat, readdir, unlink } from "node:fs/promises";
+import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
 import { callProvider, hideSecret, type ProviderCall } from "./providers.ts";
 import { resolveDataDir } from "./store.server.ts";
@@ -21,7 +23,8 @@ type PregledEnote = { id: string; naslov: string; korakov: number; znanih: numbe
 export type Pregled = { vklopljen: boolean; enote: PregledEnote[]; izkusenj: number; ostankov?: number; neberljivo?: boolean };
 /** Zakaj dodatka ni, kadar vzrok ni »ni namescen«: nevarna mapa ali sistem, ki ga dodatek se ne podpira. */
 export type VzrokBrezDodatka = "nevarna-mapa" | "ni-podprto";
-export type StanjeUcenjaLH = Pregled & { naVoljo: boolean; vzrok?: VzrokBrezDodatka };
+/** Dodatka ni, ucni podatki pa so na disku: shranjeno = stevilo enot in datoteka (vsebine Lina ne bere), mapa = kje so rezervne kopije (ostankov). */
+export type StanjeUcenjaLH = Pregled & { naVoljo: boolean; vzrok?: VzrokBrezDodatka; shranjeno?: { enot: number; pot: string }; mapa?: string };
 export type KlicModela = (z: { system: string; text: string; maxTokens: number; najvecZnakov: number }) => Promise<string | null>;
 type IzidPogovora = { odgovor: string | null; odsek: string };
 /** odsek null = ni znan; zapisano = obdelava je ustavljena, a so bili podatki ze zapisani. */
@@ -116,6 +119,16 @@ export async function ucenjeLHOpozorilo(root: string, besedilo: string): Promise
   return "\n\nUčne enote postopkov zdaj niso na voljo (dodatek ni nameščen ali podprt, ne deluje ali je izklopljen). Če lastnik želi, da se postopek shrani kot učna enota ali da ga iz njega preveriš, to na kratko povej; ne trdi, da si učno enoto shranila ali da preverjaš znanje iz nje.";
 }
 
+/** Odprta ura, ki jo dodatek zdaj vodi (vklopljen, ne v premoru po okvari): lastnikovo sporocilo je najprej odgovor v uri, ne ukaz. */
+export async function ucenjeLHUraOdprta(root: string): Promise<boolean> {
+  if ((await kratkoStanje(root)).uraDo <= Date.now()) return false;
+  const m = await modul();
+  return !!m && (!m.naVoljo || (await m.naVoljo(root)));
+}
+/** Celo sporocilo, s katerim lastnik uro izrecno konca; dodatek sam pozna »konec«, zato ga dobi v tej obliki. */
+export const jeKonecUre = (besedilo: string): boolean =>
+  /^\s*(?:lina[,:]?\s+)?(?:ustavi|(?:kon[cč]aj|prekini|ustavi|zaklju[cč]i)\s+(?:to\s+|u[cč]no\s+)?uro|(?:end|stop|finish)\s+(?:the\s+|this\s+)?lesson)\s*[.!]?\s*$/iu.test(besedilo);
+
 /** Odprta ura med premorom po okvari: »ja« je odgovor na vajo, zato lastnik (enkrat na premor) izve, da dodatek ne sliši. null = ni kaj povedati. */
 export async function ucenjeLHUraStoji(root: string, en: boolean): Promise<string | null> {
   const m = await modul();
@@ -166,16 +179,34 @@ export async function ucenjeLHZaOrkestrator(): Promise<boolean> {
   return m.pripravljen ? m.pripravljen().catch(() => false) : true;
 }
 
-async function brezModula(): Promise<StanjeUcenjaLH> {
+const jeDatoteka = (pot: string) => lstat(pot).then((st) => st.isFile(), () => false);
+/** Rezervne kopije in zacasne datoteke dodatka (imena: README dodatka) imajo isto ucno snov kot ucenje-lh.json. */
+const OSTANEK = /^(?:ucenje-lh\.json\.kopija-|\.ucenje-lh\.json\.)/;
+const prestejOstanke = async (root: string) => (await readdir(root).catch(() => [])).filter((ime) => OSTANEK.test(ime)).length;
+
+async function brezModula(root: string): Promise<StanjeUcenjaLH> {
   const vzrok = await nalagalnik().then((n) => n.vzrok, () => undefined);
-  return { naVoljo: false, vklopljen: false, enote: [], izkusenj: 0, ...(vzrok ? { vzrok } : {}) };
+  const pot = path.join(root, UCENJE_LH_DATOTEKA);
+  const shranjeno = (await jeDatoteka(pot)) ? { shranjeno: { enot: (await kratkoStanje(root)).enote, pot } } : {};
+  const ostankov = await prestejOstanke(root);
+  return { naVoljo: false, vklopljen: false, enote: [], izkusenj: 0, ...(vzrok ? { vzrok } : {}), ...shranjeno, ...(ostankov ? { ostankov, mapa: root } : {}) };
+}
+
+/**
+ * Izbris brez dodatka (tudi v sistemu Windows, kjer ga ni): lastnik izbrise SAMO datoteko ucenje-lh.json. Kopij se Lina ne dotakne, ampak jih
+ * presteje (ostankov), da kartica izbrisa ne pokaze kot popolnega.
+ */
+async function izbrisiBrezModula(root: string): Promise<StanjeUcenjaLH> {
+  const pot = path.join(root, UCENJE_LH_DATOTEKA);
+  if (await jeDatoteka(pot)) await unlink(pot);
+  return { ostankov: 0, ...(await brezModula(root)) };
 }
 
 export async function stanjeUcenjaLH(token: string | null, dir?: string): Promise<StanjeUcenjaLH> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   const m = await modul();
-  return m ? { naVoljo: true, ...(await m.stanje(root)) } : brezModula();
+  return m ? { naVoljo: true, ...(await m.stanje(root)) } : brezModula(root);
 }
 
 export async function nastaviUcenjeLH(vklop: unknown, token: string | null, dir?: string): Promise<StanjeUcenjaLH> {
@@ -183,7 +214,7 @@ export async function nastaviUcenjeLH(vklop: unknown, token: string | null, dir?
   await requireOwner(token, root);
   if (typeof vklop !== "boolean") throw new Error("Neveljavna nastavitev.");
   const m = await modul();
-  return m ? { naVoljo: true, ...(await m.nastavi(root, vklop)) } : brezModula();
+  return m ? { naVoljo: true, ...(await m.nastavi(root, vklop)) } : brezModula(root);
 }
 
 export async function izbrisiEnotoLH(id: unknown, token: string | null, dir?: string): Promise<StanjeUcenjaLH> {
@@ -191,12 +222,13 @@ export async function izbrisiEnotoLH(id: unknown, token: string | null, dir?: st
   await requireOwner(token, root);
   if (typeof id !== "string" || !/^[a-z0-9-]{1,40}$/.test(id)) throw new Error("Neveljavna enota.");
   const m = await modul();
-  return m ? { naVoljo: true, ...(await m.izbrisi(root, id)) } : brezModula();
+  if (!m) throw new Error("Dodatek za učenje ni na voljo, zato posamezne enote ni mogoče izbrisati.");
+  return { naVoljo: true, ...(await m.izbrisi(root, id)) };
 }
 
 export async function izbrisiVseLH(token: string | null, dir?: string): Promise<StanjeUcenjaLH> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   const m = await modul();
-  return m ? { naVoljo: true, ...(await m.izbrisiVse(root)) } : brezModula();
+  return m ? { naVoljo: true, ...(await m.izbrisiVse(root)) } : izbrisiBrezModula(root);
 }

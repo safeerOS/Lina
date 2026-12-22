@@ -63,11 +63,11 @@ describe("ucenje-lh: koda AGPL iz LearnHarness ni v Lini", () => {
   });
 
   it("kartica v nastavitvah brez dodatka pove, da je locen in ni namescen (v obeh jezikih)", async () => {
-    assert.match(beri("src/components/lina2/ucenje-lh-kartica.tsx"), /if \(!s\.naVoljo\) return <p [^>]*>\{t2\("lhNiDodatka"\)\}<\/p>;/);
+    assert.match(beri("src/components/lina2/ucenje-lh-kartica.tsx"), /if \(!s\.naVoljo\) return <UcenjeBrezDodatka s=\{s\}/); // izris: ucenje-lh-kartica-ui.spec.ts
     // pokvarjen dodatek in nevarna mapa: kartica ne izgine in pove pravi vzrok
     assert.match(beri("src/components/lina2/ucenje-lh-kartica.tsx"), /\.catch\(\(\) => \{\s*if \(zivo\) setOkvara\(true\);/);
     assert.match(beri("src/components/lina2/ucenje-lh-kartica.tsx"), /if \(s === null\) return okvara \? <p [^>]*role="status"[^>]*>\{t2\("lhOkvara"\)\}<\/p> : null;/);
-    assert.match(beri("src/components/lina2/ucenje-lh-kartica.tsx"), /s\.vzrok === "nevarna-mapa"\) return <p [^>]*>\{t2\("lhNevarno"\)\}<\/p>;/);
+    assert.match(beri("src/components/lina2/ucenje-lh-kartica.tsx"), /s\.vzrok === "nevarna-mapa" \? "lhNevarno" : s\.vzrok === "ni-podprto" \? "lhNiPodprto" : "lhNiDodatka"/);
     // izbris vsega: delni izbris ni uspeh, gumb je tudi ob samih ostankih, potrditev pove za kopije in nepovratnost
     const kartica = beri("src/components/lina2/ucenje-lh-kartica.tsx");
     assert.match(kartica, /izbrisVsega && n\.ostankov !== 0 \? t2\("lhIzbrisNepopoln"\) : ok/);
@@ -80,7 +80,6 @@ describe("ucenje-lh: koda AGPL iz LearnHarness ni v Lini", () => {
     assert.match(t2("lhIzbrisNepopoln" as never, "sl"), /ni popoln ali ga ni mogoče potrditi.*\.ucenje-lh\.json\.….*skrit/);
     assert.match(t2("lhIzbrisNepopoln" as never, "en"), /incomplete or could not be confirmed.*\.ucenje-lh\.json\.….*hidden/);
     // Windows in neberljiva datoteka
-    assert.match(kartica, /s\.vzrok === "ni-podprto"\) return <p [^>]*>\{t2\("lhNiPodprto"\)\}<\/p>;/);
     assert.match(kartica, /s\.neberljivo \? <p [^>]*>\{t2\("lhNeberljivo"\)\}<\/p> : null/);
     assert.match(t2("lhNiPodprto" as never, "sl"), /Windows še ni podprt/);
     assert.match(t2("lhNiPodprto" as never, "en"), /not supported on Windows yet/);
@@ -92,5 +91,11 @@ describe("ucenje-lh: koda AGPL iz LearnHarness ni v Lini", () => {
     assert.match(t2("lhNevarno" as never, "en"), /installed.*modified/);
     assert.match(t2("lhNiDodatka" as never, "sl"), /ločen dodatek.*ni nameščen/);
     assert.match(t2("lhNiDodatka" as never, "en"), /separate add-on.*not installed/);
+    // pregled 0.2.64 (nadgradnja 2): ime paketa, kaj je shranjeno in kje, ter izbris te datoteke brez dodatka
+    for (const j of ["sl", "en"] as const) {
+      assert.match(t2("lhNiDodatka" as never, j), /lina-ucenje-lh.*Linux/, j);
+      assert.match(t2("lhShranjeno" as never, j), /\{n\}.*\{pot\}/, j);
+      assert.match(t2("lhPotrdiBrez" as never, j), /ucenje-lh\.json.*(ni mogoče razveljaviti|cannot be undone)/, j);
+    }
   });
 });

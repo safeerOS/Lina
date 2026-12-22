@@ -13,6 +13,8 @@ import { shraniLastniStreznik } from "./keys.server.ts";
 import { izberiSvetovalce } from "./svetovalec.server.ts";
 import { dodatekLH, vzrokBrezDodatkaLH, type MoznostiDodatka } from "./ucenje-lh-dodatek.server.ts";
 import {
+  izbrisiEnotoLH,
+  izbrisiVseLH,
   nastaviNalagalnikZaPreizkus,
   nastaviUcenjeLH,
   stanjeUcenjaLH,
@@ -87,7 +89,8 @@ const zivi = (pid: number) => {
   }
 };
 const pocakaj = async (pogoj: () => boolean) => {
-  for (let i = 0; i < 100 && !pogoj(); i++) await new Promise((r) => setTimeout(r, 50));
+  // do 20 s: prvi obrat v procesu nalozi module orkestratorja, na obremenjenem racunalniku izmerjeno 6 do 9 s
+  for (let i = 0; i < 400 && !pogoj(); i++) await new Promise((r) => setTimeout(r, 50));
   return pogoj();
 };
 const NI_LINUX = process.platform !== "linux" ? "dodatek je samo za Linux" : false;
@@ -242,6 +245,40 @@ describe("dodatek ucenje-lh: samo zaupana mapa", { skip: NI_LINUX }, () => {
     assert.equal(await ucenjeLHSporocilo(root, "x", BRAIN), null);
     assert.equal(await ucenjeLHZaNalogo(root, "t", "c"), null);
     assert.equal(await ucenjeLHZaOrkestrator(), false);
+  });
+
+  it("dodatka ni, ucni podatki pa so (nadgradnja 0.2.63): stanje pove stevilo in datoteko; lastnik izbrise samo to datoteko, tudi v Windows", async () => {
+    for (const platforma of ["linux", "win32"] as const) {
+      uporabi(path.join(KOREN, "ni-ga"), { platforma });
+      const root = mapa();
+      const token = await setupOwner("geslo-test-1234", root);
+      const pot = path.join(root, "ucenje-lh.json");
+      writeFileSync(pot, STANJE({ enote: [{ naslov: "SKRITA-VSEBINA" }, {}], izkusnje: [{}] }));
+      writeFileSync(`${pot}.kopija-1-a`, "{");
+      writeFileSync(path.join(root, "pravila.json"), "{}");
+      const s = await stanjeUcenjaLH(token, root);
+      assert.deepEqual([s.naVoljo, s.enote, s.shranjeno], [false, [], { enot: 2, pot }]);
+      assert.doesNotMatch(JSON.stringify(s), /SKRITA-VSEBINA/);
+      await assert.rejects(izbrisiVseLH(null, root));
+      await assert.rejects(izbrisiEnotoLH("e", token, root), /ni na voljo/, "posamezna enota: napaka, ne prazno stanje");
+      assert.equal(existsSync(pot), true, "brez lastnika in brez dodatka se nic ne izbrise");
+      const po = await izbrisiVseLH(token, root);
+      assert.deepEqual([po.shranjeno, po.ostankov], [undefined, 1], "kopija ostane in je presteta: kartica ne pokaze popolnega izbrisa");
+      assert.deepEqual([existsSync(pot), existsSync(`${pot}.kopija-1-a`), existsSync(path.join(root, "pravila.json"))], [false, true, true]);
+      const osvezeno = await stanjeUcenjaLH(token, root);
+      assert.deepEqual([osvezeno.shranjeno, osvezeno.ostankov, osvezeno.mapa], [undefined, 1, root], "kopija je vidna tudi po osvezitvi, brez glavne datoteke");
+      rmSync(`${pot}.kopija-1-a`);
+      assert.equal((await izbrisiVseLH(token, root)).ostankov, 0);
+    }
+    // povezava ni ucna datoteka: ne steje in se ne izbrise (niti njen cilj)
+    const root = mapa();
+    const token = await setupOwner("geslo-test-1234", root);
+    const cilj = path.join(mapa(), "drugje.json");
+    writeFileSync(cilj, STANJE());
+    symlinkSync(cilj, path.join(root, "ucenje-lh.json"));
+    assert.equal((await stanjeUcenjaLH(token, root)).shranjeno, undefined);
+    await izbrisiVseLH(token, root);
+    assert.deepEqual([existsSync(cilj), existsSync(path.join(root, "ucenje-lh.json"))], [true, true]);
   });
 
   it("tuj lastnik, pisanje skupine ali drugih, simbolna povezava, podmapa: se ne pozene", async () => {
@@ -886,8 +923,10 @@ describe("dodatek ucenje-lh: Ustavi, ura med premorom, enote brez dodatka", { sk
     const zgodovina = [
       { vloga: "lastnik" as const, besedilo: "Kaj piše o zlaganju? LASTNIK-PRIPONKA", cas: cas(0) },
       { vloga: "lina" as const, besedilo: "V datoteki je seznam.", cas: cas(1), izPriponke: true as const },
-      { vloga: "lastnik" as const, besedilo: "Navadno vprasanje NAVADNO-STARO.", cas: cas(2) },
-      { vloga: "lina" as const, besedilo: "V redu.", cas: cas(3) },
+      { vloga: "lastnik" as const, besedilo: "Navadno vprasanje NAVADNO-STARO.", cas: cas(2), zasebno: false },
+      { vloga: "lina" as const, besedilo: "V redu.", cas: cas(3), zasebno: false },
+      { vloga: "lastnik" as const, besedilo: "Vprasanje BREZ-ODLOCITVE (0.2.63).", cas: cas(3) },
+      { vloga: "lina" as const, besedilo: "Odgovor BREZ-ODLOCITVE.", cas: cas(3) },
       // sinhronizacija s telefonom vrine sporocilo med lastnikovo priponko in odgovor nanjo
       { vloga: "lastnik" as const, besedilo: "Povzemi. LASTNIK-VRINJENO\n📎 racun.pdf", cas: cas(4) },
       { vloga: "lastnik" as const, besedilo: "S telefona.", cas: cas(5) },
@@ -905,9 +944,10 @@ describe("dodatek ucenje-lh: Ustavi, ura med premorom, enote brez dodatka", { sk
     assert.match(s, /NAVADNO-STARO/, "obrat je izpadel iz okna (preizkus meri pravo pot)");
     assert.match(s, /LASTNIK-PRIPONKA/, "samodejno kot prej");
     assert.match(s, /LASTNIK-VRINJENO/, "samodejno kot prej");
+    assert.match(s, /Odgovor BREZ-ODLOCITVE/, "samodejno kot prej");
     const v = await povzetek("vprasaj");
     assert.match(v, /NAVADNO-STARO/, "vprasaj: navadni obrati ostanejo");
-    assert.doesNotMatch(v, /LASTNIK-PRIPONKA|LASTNIK-VRINJENO/);
+    assert.doesNotMatch(v, /LASTNIK-PRIPONKA|LASTNIK-VRINJENO|BREZ-ODLOCITVE/);
     assert.equal(await povzetek("nikoli"), "", "nikoli: oblacnega povzetka ni");
   });
 });

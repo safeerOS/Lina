@@ -31,6 +31,8 @@ export type UporabnikovIzraz = {
   stanje: "predlog" | "potrjen";
   /** Ime dokumenta, iz katerega je izraz (samo ime, nikoli vsebina). */
   izvor?: string;
+  /** Iz lastnikovega navadnega obrata (0.2.64). Brez oznake (dokument, zaseben obrat, zapis starejse Line) izraz v zasebnem nacinu ne gre v oblak. */
+  navaden?: true;
   cas: string;
 };
 
@@ -312,7 +314,7 @@ const SPLOSNE_OZNAKE = new Set(
 export function predlogiIzBesedila(
   besedilo: string,
   s: StanjeStrok,
-  moznosti: { vir: "dokument" | "pogovor"; izvor?: string; stroka?: string },
+  moznosti: { vir: "dokument" | "pogovor"; izvor?: string; stroka?: string; navaden?: boolean },
   zdaj: Date = new Date(),
 ): UporabnikovIzraz[] {
   const ze = new Set<string>([
@@ -342,6 +344,7 @@ export function predlogiIzBesedila(
       vir: moznosti.vir,
       stanje: "predlog",
       ...(izvor ? { izvor } : {}),
+      ...(moznosti.navaden ? { navaden: true as const } : {}),
       cas: zdaj.toISOString(),
     });
   };

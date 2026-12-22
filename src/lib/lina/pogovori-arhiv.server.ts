@@ -10,6 +10,7 @@ import { listDataFiles, readJsonFile, resolveDataDir, writeJson } from "./store.
 import { requireOwner } from "./auth.server.ts";
 import { ARHIV_POGOVORA } from "./spomin-pogovor.server.ts";
 import { vVrstiPogovora, type SporociloAsistenta } from "./asistent-pogovor.server.ts";
+import { NALOGA_POGOVORA, prekliciPrivolitve } from "./zasebno-varovala.server.ts";
 
 const PREDPONA = "pogovor-arhiv-";
 const POVZETEK = "asistent-povzetek.json";
@@ -48,7 +49,10 @@ async function preberiVrsto(root: string): Promise<SporociloAsistenta[]> {
 export async function novPogovor(token: string | null, dir?: string): Promise<{ id: string | null }> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
-  return vVrstiPogovora(root, () => arhivirajTrenutni(root));
+  return vVrstiPogovora(root, () => {
+    prekliciPrivolitve(root, NALOGA_POGOVORA); // »Dovoli za ta pogovor« velja samo za prejsnjega (tudi, ce je bil prazen)
+    return arhivirajTrenutni(root);
+  });
 }
 
 /** Telo »Nov pogovor« brez vrste: klice se samo znotraj vVrstiPogovora (vrsta ni ponovno vstopna). */
@@ -136,6 +140,7 @@ export async function nadaljujArhiviranPogovor(token: string | null, id: unknown
   return vVrstiPogovora(root, async () => {
     const izbran = await readJsonFile<ArhivPogovora>(root, datoteka(id)).catch(() => null);
     if (!izbran || !Array.isArray(izbran.sporocila)) return { ok: false, zgodovina: [] };
+    prekliciPrivolitve(root, NALOGA_POGOVORA);
     await arhivirajTrenutni(root); // trenutni gre v arhiv (prazen se ne arhivira)
     await writeJson(root, "asistent.json", izbran.sporocila);
     if (izbran.povzetek) await writeJson(root, POVZETEK, izbran.povzetek);

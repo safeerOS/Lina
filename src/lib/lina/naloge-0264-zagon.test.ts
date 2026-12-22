@@ -114,12 +114,15 @@ describe("C10-a: cel cilj", () => {
     await assert.rejects(orkestrator(dir).nova({ cilj: "a".repeat(4001), projekt: "x" }), "neveljaven projekt meje ne dvigne");
   }));
 
-  it("naročilo nad 4000 znakov se ne zažene tiho odrezano", async () => {
+  it("naročilo nad 4000 znakov gre v nalogo v celoti (pogovor-potrditve-0264), nad mejo naloge pove mejo in kaj deluje", async () => {
     const r = await pogovor(`zazeni nalogo: preglej mapo ${"x ".repeat(2100)}`, "V redu.", false);
-    assert.match(r.odgovor, /daljše od 4000 znakov; pripni ga kot datoteko ali skrajšaj/);
-    assert.equal(r.projektov, 0);
-    const e = await pogovor(`run task: check the folder ${"x ".repeat(2100)}`, "Fine.", false, "en");
-    assert.match(e.odgovor, /longer than 4000 characters/);
+    assert.match(r.odgovor, /Pripravila sem projekt/);
+    assert.equal(r.projektov, 1);
+    const p = await pogovor(`zazeni nalogo: preglej mapo ${"x ".repeat(12_000)}`, "V redu.", false);
+    assert.match(p.odgovor, /24\.000 znakov[\s\S]*»zaženi nalogo: …«/);
+    assert.equal(p.projektov, 0);
+    const e = await pogovor(`run task: check the folder ${"x ".repeat(12_000)}`, "Fine.", false, "en");
+    assert.match(e.odgovor, /24,000 characters[\s\S]*"run task: …"/);
     assert.equal(e.projektov, 0);
   });
 

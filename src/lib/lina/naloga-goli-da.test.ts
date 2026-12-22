@@ -170,7 +170,8 @@ describe("goli »da«: vprasanje je zadnje Linino sporocilo in nosi cakaPotrdite
     const vprasanja = [...ukazi.matchAll(/const vprasanje = `([^`]+)`;/g)].map((m) => m[1]!).filter((b) => !b.includes("PREDPONA_MCP")); // MCP potrdi samo fraza, ne goli »da«
     assert.equal(vprasanja.length, 3, "klikni N, klikni ime, snemaj");
     for (const b of vprasanja) assert.equal(jePonudbaPotrditve(b), true, b);
-    assert.match(ukazi, /zadnjiLinin === c\.vprasanje && \/\^\(\?:da\|ja\|yes\)/, "klik: »da« samo na zadnje Linino sporocilo");
+    // vedenje (potek, vmesno sporocilo, »ne«) meri pogovor-potrditve-0264.test.ts
+    assert.match(ukazi, /if \(zadnjiLinin === vprasanje && seCaka\(nase\)\) return nase\.ukaz;/, "klik: »da« samo na zadnje Linino sporocilo");
     const n8n = { id: "n8n-1", vrsta: "zazeni" as const, imeToka: "Tok", povzetek: "Zagon toka." };
     assert.equal(jePonudbaPotrditve(oblikujPredlogPotrditveN8n(n8n, "sl")), true, "n8n sl");
     assert.equal(jePonudbaPotrditve(oblikujPredlogPotrditveN8n(n8n, "en")), true, "n8n en");

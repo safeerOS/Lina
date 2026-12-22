@@ -11,7 +11,7 @@ import { IME_ZAKLJUCKA, jeProgramerskaNaloga, PRIVZETI_PRORACUN, type IzjavaDela
 import { podpisStanja, type StanjeNaloge } from "./orkestrator.server.ts";
 import {
   ID_PROJEKTA_RE,
-  NAJVEC_CILJ_PROJEKTA,
+  NAJVEC_NAROCILA,
   NAJVEC_DOKAZOV,
   NAJVEC_IZPISA_DOKAZA,
   jedroPadca,
@@ -40,6 +40,8 @@ import {
   type VrstaMerila,
   type RazlogProjekta,
   razclemiCiljNaKorake,
+  dodajDopolnilo,
+  razdeliNarocilo,
   izidZaprtegaKoraka,
   predajaKoraka,
 } from "./projekt.ts";
@@ -381,14 +383,18 @@ export async function odpriProjekt(
   } = {},
 ): Promise<Projekt> {
   const dir = resolveDataDir(root);
-  const cistCilj = ciljLastnika.normalize("NFC").trim().slice(0, NAJVEC_CILJ_PROJEKTA);
-  if (!cistCilj) throw new Error("Cilj projekta je prazen.");
+  const narocilo = ciljLastnika.normalize("NFC").trim();
+  if (!narocilo) throw new Error("Cilj projekta je prazen.");
+  // 500 znakov rezerve za pripis delovne mape (asistent-pogovor.server.ts)
+  if (narocilo.length > NAJVEC_NAROCILA + 500) throw new Error(`Naročilo je daljše od ${NAJVEC_NAROCILA} znakov.`);
+  // merila in koraki iz celega narocila, da nacrt nikoli nima samo dela tock
+  const { cilj: cistCilj, nadaljevanje } = razdeliNarocilo(narocilo, moznosti.jezik === "en");
 
   const id = novIdProjekta();
   const zdaj = new Date().toISOString();
   const merila = moznosti.merila ?? izpeljiZacetnaMerila(
-    cistCilj,
-    moznosti.delovnaMapa ? { imaPreizkuse: await imaNodePreizkuse(moznosti.delovnaMapa), od: zdaj, pot: moznosti.delovnaMapa, obstojece: await obstojeceDatoteke(cistCilj, moznosti.delovnaMapa) } : null,
+    narocilo,
+    moznosti.delovnaMapa ? { imaPreizkuse: await imaNodePreizkuse(moznosti.delovnaMapa), od: zdaj, pot: moznosti.delovnaMapa, obstojece: await obstojeceDatoteke(narocilo, moznosti.delovnaMapa) } : null,
   );
   const neBom = moznosti.neBom ?? ["git push brez potrditve", "brisanje zunaj delovne mape"];
   const vprasalBomZa = ["git push", "brisanje zunaj kopije", "zunanje pošiljanje"];
@@ -404,7 +410,7 @@ export async function odpriProjekt(
     potrjeno: moznosti.potrdiTakoj ? zdaj : null,
   };
 
-  const tockeCilja = razclemiCiljNaKorake(cistCilj);
+  const tockeCilja = razclemiCiljNaKorake(narocilo);
   const koraki: Korak[] = tockeCilja
     ? tockeCilja.map((t, i) => ({
         id: `k${i + 1}`,
@@ -461,7 +467,8 @@ export async function odpriProjekt(
     izvornaMapa: moznosti.izvornaMapa ?? null,
     nalogaOrkestratorja: null,
     agenti: [],
-    sporocilaLastnika: [],
+    sporocilaLastnika: nadaljevanje,
+    ...(nadaljevanje.length ? { nadaljevanj: nadaljevanje.length } : {}),
     poraba: { korakiModela: 0, zetoni: 0, casMs: 0 },
     proracun: { ...PRIVZETI_PRORACUN, ...moznosti.proracun },
     zacetek: zdaj,
@@ -692,7 +699,7 @@ async function nadaljujProjektNotranje(root: string, projektId: string, naloge: 
     ...p,
     faza: "izvajam",
     razlog: null,
-    sporocilaLastnika: popravek ? [...p.sporocilaLastnika, popravek].slice(-NAJVEC_SPOROCIL_LASTNIKA) : p.sporocilaLastnika,
+    sporocilaLastnika: popravek ? dodajDopolnilo(p, popravek) : p.sporocilaLastnika,
     // lastnikov »Nadaljuj« je nova odločitev (števec od začetka); samodejno nadaljevanje šteje do meje
     samodejno: o.samodejno ? (p.samodejno ?? 0) + 1 : 0,
     // tudi že dokazana merila se izmerijo znova: nadaljevanje lahko podre, kar je prej delovalo
@@ -1424,12 +1431,11 @@ export function oznacNiNarejeno(root: string, projektId: string, razlog: RazlogP
 async function odgovorVProjektNotranje(root: string, projektId: string, besedilo: string): Promise<Projekt | null> {
   const p = await preberiProjekt(root, projektId);
   if (!p || p.faza === "narejeno" || p.faza === "ni-narejeno") return null;
-  const cist = besedilo.normalize("NFC").trim().slice(0, 2000);
+  const cist = besedilo.normalize("NFC").trim();
   if (!cist) return p;
-  const sporocila = [...p.sporocilaLastnika, cist].slice(-NAJVEC_SPOROCIL_LASTNIKA);
   return zapisiProjektNotranje(root, {
     ...p,
-    sporocilaLastnika: sporocila,
+    sporocilaLastnika: dodajDopolnilo(p, cist),
   });
 }
 
