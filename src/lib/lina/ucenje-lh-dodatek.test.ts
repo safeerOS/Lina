@@ -89,8 +89,8 @@ const zivi = (pid: number) => {
   }
 };
 const pocakaj = async (pogoj: () => boolean) => {
-  // do 20 s: prvi obrat v procesu nalozi module orkestratorja, na obremenjenem racunalniku izmerjeno 6 do 9 s
-  for (let i = 0; i < 400 && !pogoj(); i++) await new Promise((r) => setTimeout(r, 50));
+  // do 90 s: prvi obrat v procesu nalozi module orkestratorja, na zelo obremenjenem racunalniku izmerjeno do 27 s (22. 12. 2026)
+  for (const rok = Date.now() + 90_000; !pogoj() && Date.now() < rok; ) await new Promise((r) => setTimeout(r, 50));
   return pogoj();
 };
 const NI_LINUX = process.platform !== "linux" ? "dodatek je samo za Linux" : false;
@@ -438,7 +438,7 @@ describe("dodatek ucenje-lh: pogovor ga pozene samo, kadar ima kaj storiti (M1)"
 
   it("po okvari ali roku pogovor in orkestrator dodatka nekaj casa ne kliceta; Nastavitve ga smejo, uspeh premor konca", async () => {
     console.warn = () => undefined;
-    for (const [telo, rokMs] of [[`process.exit(1);`, 10_000], [`setInterval(() => {}, 1000); await new Promise(() => {});`, 700]] as const) {
+    for (const [telo, rokMs] of [[`process.exit(1);`, 10_000], [`setInterval(() => {}, 1000); await new Promise(() => {});`, 3000]] as const) {
       const d = program(`${BELEZI} if (z.dejanje !== "stanje") { ${telo} } poslji({ vrsta: "odgovor", izid: { vklopljen: true, enote: [], izkusenj: 0, ostankov: 0 } });`);
       uporabi(d, { rokMs });
       const { root, token, reci } = await lastnik(STANJE());

@@ -8,7 +8,7 @@
 export type Priponka = { ime: string; mime: string; podatki: string };
 export type VrstaPriponke = "slika" | "pdf" | "video" | "zvok" | "besedilo";
 export type PripravljenaPriponka = { ime: string; mime: string; podatki: string; vrsta: Exclude<VrstaPriponke, "besedilo"> };
-export type PripravljenoBesedilo = { ime: string; besedilo: string };
+export type PripravljenoBesedilo = { ime: string; besedilo: string; skrajsano?: true };
 export type IzidPriponk =
   | { ok: true; binarne: PripravljenaPriponka[]; besedila: PripravljenoBesedilo[] }
   | { ok: false; sporocilo: string };
@@ -45,6 +45,8 @@ export function zaznajVrsto(bajti: Uint8Array, ime: string): { vrsta: VrstaPripo
   if (b(0) === 0x1a && b(1) === 0x45 && b(2) === 0xdf && b(3) === 0xa3) return { vrsta: "video", mime: "video/webm" };
   if (ascii(0, 4) === "OggS") return { vrsta: "zvok", mime: "audio/ogg" };
   if (ascii(0, 4) === "fLaC") return { vrsta: "zvok", mime: "audio/flac" };
+  // BOM UTF-16 (besedilo iz Belezke ali Excela) je podoben glavi MP3 »Layer I«, ki je v rabi ni
+  if ((b(0) === 0xff && b(1) === 0xfe) || (b(0) === 0xfe && b(1) === 0xff)) return { vrsta: "besedilo", mime: "text/plain" };
   if (ascii(0, 3) === "ID3" || (b(0) === 0xff && (b(1) & 0xe0) === 0xe0)) return { vrsta: "zvok", mime: "audio/mpeg" };
   if (BESEDILO_KONCNICA.test(ime) || jeBesedilo(bajti)) return { vrsta: "besedilo", mime: "text/plain" };
   return null;
@@ -59,6 +61,16 @@ function jeBesedilo(bajti: Uint8Array): boolean {
   } catch {
     return false;
   }
+}
+
+/** Besedilo datoteke iz Windows, Excela ali starega programa: UTF-16 z BOM, UTF-8, sicer windows-1250 (nekaj pokvarjenih znakov UTF-8 ne spremeni drugih). */
+export function besediloIzBajtov(bajti: Uint8Array): string | null {
+  const utf16 = bajti[0] === 0xff && bajti[1] === 0xfe ? "utf-16le" : bajti[0] === 0xfe && bajti[1] === 0xff ? "utf-16be" : null;
+  if (utf16) return new TextDecoder(utf16).decode(bajti);
+  if (bajti.includes(0)) return null;
+  const utf8 = new TextDecoder("utf-8").decode(bajti);
+  const slabih = utf8.split("\uFFFD").length - 1;
+  return slabih > (utf8.match(/[^\x00-\x7f\uFFFD]/g)?.length ?? 0) ? new TextDecoder("windows-1250").decode(bajti) : utf8;
 }
 
 /** Katere vrste zna prebrati ponudnik (dokumentacija ponudnikov, 22. 11. 2026). Besedilo zna vsak, ker gre v besedilo. */
@@ -104,7 +116,7 @@ export function pripraviPriponke(vhod: unknown, ponudnik: Ponudnik): IzidPriponk
       return { ok: false, sporocilo: SPOROCILO_PREVELIKE };
     }
     const zaznano = zaznajVrsto(bajti, ime);
-    if (!zaznano) return { ok: false, sporocilo: `Vrste datoteke »${ime}« Lina še ne zna prebrati. Zna slike, PDF, DOCX, ODT, video, zvok in besedilne datoteke.` };
+    if (!zaznano) return { ok: false, sporocilo: `Vrste datoteke »${ime}« Lina še ne zna prebrati. Zna slike, PDF, DOCX, ODT, XLSX, video, zvok in besedilne datoteke.` };
     if (!podpira(ponudnik, zaznano.vrsta, zaznano.mime)) {
       return {
         ok: false,
@@ -112,9 +124,10 @@ export function pripraviPriponke(vhod: unknown, ponudnik: Ponudnik): IzidPriponk
       };
     }
     if (zaznano.vrsta === "besedilo") {
-      const besedilo = new TextDecoder("utf-8").decode(bajti);
+      const besedilo = besediloIzBajtov(bajti);
+      if (besedilo === null) return { ok: false, sporocilo: `Datoteka »${ime}« ni berljivo besedilo (neznano kodiranje). Shranite jo kot UTF-8 in jo priložite znova.` };
       const obrezano = besedilo.length > NAJVEC_ZNAKOV_DATOTEKE;
-      besedila.push({ ime, besedilo: obrezano ? `${besedilo.slice(0, NAJVEC_ZNAKOV_DATOTEKE)}\n[… datoteka je daljša, Lina je prebrala prvih ${NAJVEC_ZNAKOV_DATOTEKE} znakov]` : besedilo });
+      besedila.push({ ime, besedilo: obrezano ? `${besedilo.slice(0, NAJVEC_ZNAKOV_DATOTEKE)}\n[… datoteka je daljša, Lina je prebrala prvih ${NAJVEC_ZNAKOV_DATOTEKE} znakov]` : besedilo, ...(obrezano ? { skrajsano: true } : {}) });
     } else {
       binarne.push({ ime, mime: zaznano.mime, podatki: p.podatki as string, vrsta: zaznano.vrsta });
     }
@@ -147,6 +160,20 @@ export function besediloDatotek(besedila: readonly PripravljenoBesedilo[], binar
   }
   return deli.join("\n");
 }
+
+const IZPUSCENO = {
+  skrajsano: ["prebran je samo začetek", "only the beginning was read"],
+  skrito: ["skrito besedilo ali skrite vrstice, stolpci in celice so izpuščeni", "hidden text or hidden rows, columns and cells were left out"],
+  skritiListi: ["skriti listi so izpuščeni", "hidden sheets were left out"],
+  nevidniZnaki: ["nevidni znaki so izpuščeni", "invisible characters were left out"],
+  znaki: ["nekaj znakov ni bilo mogoče pravilno prebrati (poškodovana datoteka ali neznano kodiranje)", "some characters could not be read correctly (damaged file or unknown encoding)"],
+  pregled: ["vidnosti dela besedila nisem mogla preveriti", "I could not check whether part of the text is visible"],
+  neprebrano: ["del vidne vsebine (npr. komentar, grafikon ali enačba) ni prebran", "part of the visible content (e.g. a comment, chart or equation) was not read"],
+} as const;
+export type IzpustPriponke = { ime: string; izpusceno: ReadonlyArray<keyof typeof IZPUSCENO> };
+/** Kaj v prilozenih datotekah ni prebrano: odgovoru doda koda, da izpust ni odvisen od modela. */
+export const opombaIzpuscenega = (d: readonly IzpustPriponke[], en: boolean): string =>
+  d.filter((x) => x.izpusceno.length).map((x) => `»${x.ime}«: ${x.izpusceno.map((v) => IZPUSCENO[v][en ? 1 : 0]).join("; ")}.`).join(" ");
 
 /** Kratek zapis za zgodovino pogovora (vsebina datotek se ne shrani). */
 export function oznakaPriponk(binarne: readonly PripravljenaPriponka[], besedila: readonly PripravljenoBesedilo[]): string {

@@ -38,7 +38,7 @@ import { odsekNaprednihNacinov } from "./napredni-nacini.ts";
 import { jePotrditevIzdaje, jeZahtevaCevovodaIzdaje, jeZavrnitevIzdaje, vprasanjeZaPotrditevIzdaje } from "./cevovod-izdaje.ts";
 import { cakajociPredlogIzdaje, pocistiPredlogIzdaje, potrdiInIzvediIzdajo, pripraviPredlogIzdaje } from "./cevovod-izdaje.server.ts";
 import { besedaDatotek } from "./znanje-datoteke-besedila.ts";
-import { besediloDatotek, cistoIme, NAJVEC_BAJTOV_SKUPAJ, NAJVEC_PRIPONK, NAJVEC_ZNAKOV_DATOTEKE, oznakaPriponk, pripraviPriponke, SPOROCILO_PREVELIKE, type Priponka, type PripravljenoBesedilo } from "./priponke.ts";
+import { besediloDatotek, besediloIzBajtov, cistoIme, NAJVEC_BAJTOV_SKUPAJ, NAJVEC_PRIPONK, NAJVEC_ZNAKOV_DATOTEKE, opombaIzpuscenega, oznakaPriponk, pripraviPriponke, SPOROCILO_PREVELIKE, type IzpustPriponke, type Priponka, type PripravljenoBesedilo } from "./priponke.ts";
 import { najdiPovezaveGithub, vMejiZnakov, type PovezavaGithub } from "./github-koda.ts";
 import { besedilaKode, GithubKodaNapaka, povzetekBranja, preberiKodoGithub, type OdvGithubKoda } from "./github-koda.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
@@ -2217,37 +2217,45 @@ async function kodaIzPovezavGithub(
 }
 
 /**
- * DOCX in ODT postaneta besedilna priponka z istim imenom (razclemba v locenem procesu); ostalo gre nespremenjeno naprej v
+ * DOCX, ODT in XLSX postanejo besedilna priponka z istim imenom (razclemba v locenem procesu); ostalo gre nespremenjeno naprej v
  * pripraviPriponke, ki pove tudi razlog za napacen seznam in navaden ZIP. Klicati sele po preverbi zasebnega nacina.
  */
-async function dokumentiVBesedilo(priponke: unknown): Promise<{ priponke: unknown } | { napaka: string }> {
-  if (!Array.isArray(priponke) || priponke.length > NAJVEC_PRIPONK) return { priponke };
+async function dokumentiVBesedilo(priponke: unknown): Promise<{ priponke: unknown; izpusti: IzpustPriponke[]; tabele: Array<{ ime: string; bajti: Uint8Array }> } | { napaka: string }> {
+  const izpusti: IzpustPriponke[] = [];
+  const tabele: Array<{ ime: string; bajti: Uint8Array }> = [];
+  if (!Array.isArray(priponke) || priponke.length > NAJVEC_PRIPONK) return { priponke, izpusti, tabele };
   const jeZip = (p: Partial<Priponka> | null) => typeof p?.podatki === "string" && p.podatki.startsWith("UEsDB"); // "PK\x03\x04"
-  if (!priponke.some(jeZip)) return { priponke };
+  const jeCsv = (p: Partial<Priponka> | null) => typeof p?.podatki === "string" && /\.csv$/i.test(cistoIme(p.ime));
+  if (!priponke.some((p) => jeZip(p) || jeCsv(p))) return { priponke, izpusti, tabele };
   // meja velja za izvirne datoteke, ne za kratko izvleceno besedilo
   const skupaj = priponke.reduce((v: number, p) => v + (typeof p?.podatki === "string" ? Buffer.byteLength(p.podatki, "base64") : 0), 0);
   if (skupaj > NAJVEC_BAJTOV_SKUPAJ) return { napaka: SPOROCILO_PREVELIKE };
-  const { izvleciBesedilo, MEJE_DOKUMENTA, NapakaDokumenta } = await import("./dokument-izvlecek.server.ts");
+  const { izvleciBesedilo, MEJE_LASTNIKA, NapakaDokumenta } = await import("./dokument-izvlecek.server.ts");
   const nove: unknown[] = [];
   for (const p of priponke as Priponka[]) {
+    const ime = cistoIme(p?.ime);
+    // vsote beremo iz istega besedila, kot ga dobi model (kodiranje določi ena funkcija)
+    const csv = jeCsv(p) ? besediloIzBajtov(new Uint8Array(Buffer.from(p.podatki, "base64"))) : null;
+    if (csv !== null) tabele.push({ ime, bajti: new TextEncoder().encode(csv) });
     if (!jeZip(p)) { nove.push(p); continue; }
-    const ime = cistoIme(p.ime);
     try {
-      // znak vec od meje: pripraviPriponke besedilo skrajsa in to pove
-      const iz = await izvleciBesedilo(ime, new Uint8Array(Buffer.from(p.podatki, "base64")), { ...MEJE_DOKUMENTA, znakov: NAJVEC_ZNAKOV_DATOTEKE + 1 });
-      // izvlecek XLSX namenoma izpusti stevilke: cenik bi do modela prisel brez cen
-      if (iz.vrsta === "xlsx") return { napaka: `Preglednice XLSX (»${ime}«) v pogovoru ne preberem, ker bi pri branju izpadle številke. Shranite jo kot CSV ali PDF in jo priložite znova.` };
+      const bajti = new Uint8Array(Buffer.from(p.podatki, "base64"));
+      // MEJE_LASTNIKA: s stevilkami (cenik brez cen bi bil napacen); opomba o prerezu mora z besedilom vred ostati pod mejo pripraviPriponke
+      const iz = await izvleciBesedilo(ime, bajti, { ...MEJE_LASTNIKA, znakov: NAJVEC_ZNAKOV_DATOTEKE - 200 });
+      if (iz.vrsta === "xlsx") tabele.push({ ime, bajti });
+      izpusti.push({ ime, izpusceno: [...(iz.skrajsano ? (["skrajsano"] as const) : []), ...(iz.izpusceno ?? [])] });
       // NUL v besedilu bi pripraviPriponke stela za binarno datoteko
       const besedilo = iz.besedilo.replaceAll("\0", "");
       if (!besedilo.trim()) return { napaka: `V dokumentu »${ime}« ni besedila, ki bi ga lahko prebrala.` };
-      nove.push({ ...p, podatki: Buffer.from(besedilo, "utf8").toString("base64") });
+      const prerez = iz.skrajsano ? "\n[… datoteka je daljša, Lina je prebrala samo začetek]" : "";
+      nove.push({ ...p, podatki: Buffer.from(besedilo + prerez, "utf8").toString("base64") });
     } catch (e) {
       if (!(e instanceof NapakaDokumenta)) throw e;
       if (e.razlog === "vrsta") { nove.push(p); continue; }
       return { napaka: `»${ime}«: ${besedaDatotek(e.razlog, "sl")}` };
     }
   }
-  return { priponke: nove };
+  return { priponke: nove, izpusti, tabele };
 }
 
 // NALOGA-100c CR2: zdravje modelov na tej poti je namen »priponke« (velik vhod ne zapre modela za navadni pogovor)
@@ -2284,7 +2292,9 @@ async function pogovorSPriponkami(
   const pripravljeno = prebrano ? { ...iz, besedila: [...iz.besedila, ...prebrano.besedila] } : iz;
   const zahteva = besedilo.trim().slice(0, MEJA_ZAHTEVE_S_PRIPONKO) || PRIVZETA_ZAHTEVA_PRIPONKE;
   const oznaka = prebrano ? prebrano.oznaka : oznakaPriponk(pripravljeno.binarne, pripravljeno.besedila);
-  const zaModel = `${zahteva}\n${besediloDatotek(pripravljeno.besedila, pripravljeno.binarne)}`;
+  const { IME_VSOT, NAVODILO_VSOT, vsotePriponk } = await import("./vsote-priponk.server.ts");
+  const vsote = await vsotePriponk(dokumenti.tabele);
+  const zaModel = `${zahteva}\n${besediloDatotek(vsote ? [...pripravljeno.besedila, { ime: IME_VSOT, besedilo: vsote }] : pripravljeno.besedila, pripravljeno.binarne)}${vsote ? `\n${NAVODILO_VSOT}` : ""}`;
   const pravila = await loadPravila(root);
   odlociObrat(true); // priponka in prebrana koda sta podatek: tudi odgovor, ki ga lastnik ustavi
   const samoLokalno = zasebniNacrt?.zasebno === true;
@@ -2443,7 +2453,8 @@ async function pogovorSPriponkami(
   const skrajsano = besedilo.trim().length > MEJA_ZAHTEVE_S_PRIPONKO
     ? `\n\n(${jezik === "en" ? `Your request was shortened to ${MEJA_ZAHTEVE_S_PRIPONKO} characters.` : `Tvoja zahteva je bila skrajšana na ${MEJA_ZAHTEVE_S_PRIPONKO} znakov.`})`
     : "";
-  const odgovor = (opozoriloMeje ? `${sPovratkomPriponke}\n\n${opozoriloMeje}` : sPovratkomPriponke) + skrajsano;
+  const izpust = opombaIzpuscenega([...dokumenti.izpusti, ...iz.besedila.map((b): IzpustPriponke => ({ ime: b.ime, izpusceno: [...(b.skrajsano ? (["skrajsano"] as const) : []), ...(b.besedilo.includes("\uFFFD") ? (["znaki"] as const) : [])] }))], jezik === "en");
+  const odgovor = (opozoriloMeje ? `${sPovratkomPriponke}\n\n${opozoriloMeje}` : sPovratkomPriponke) + skrajsano + (izpust ? `\n\n(${izpust})` : "");
   const zapisLastnika = `${besedilo.trim().slice(0, MEJA_ZAHTEVE_S_PRIPONKO)}${besedilo.trim() ? "\n" : ""}${oznaka}`;
   const cas = new Date().toISOString();
   const nova = await dodajVPogovor(root, [
