@@ -11,7 +11,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { constants, lstatSync, readdirSync, unlinkSync } from "node:fs";
 import { lstat, open } from "node:fs/promises";
 import path from "node:path";
-import { platformaZdaj, type Platforma } from "./platforma.server.ts";
+import { jeLinux, type Platforma } from "./platforma.server.ts";
 import { UCENJE_LH_DATOTEKA, type KlicModela, type ModulLH, type Pregled, type VzrokBrezDodatka } from "./ucenje-lh-vrata.server.ts";
 
 const MAPA_DODATKA = "/usr/lib/lina-ucenje-lh";
@@ -64,7 +64,7 @@ function varnaMapa({ mapa, lastnik, odMape }: MoznostiDodatka): boolean | null {
 
 /** Vzrok za kartico: sistem ni podprt ali pa je dodatek namescen, a mapa ali datoteke niso samo v lasti sistema. */
 export function vzrokBrezDodatkaLH(o: MoznostiDodatka = PRIVZETO): VzrokBrezDodatka | undefined {
-  if ((o.platforma ?? platformaZdaj()) !== "linux") return "ni-podprto";
+  if (!jeLinux(o.platforma)) return "ni-podprto";
   return varnaMapa(o) === false ? "nevarna-mapa" : undefined;
 }
 
@@ -330,7 +330,7 @@ const povedaniPremori = new Map<string, number>();
 /** Dodatek kot modul za vrata, ali null, kadar ni namescen (ali mapa ni varna, ali je Windows). Preveri se ob vsakem klicu vrat. */
 export function dodatekLH(o: MoznostiDodatka = PRIVZETO): ModulLH | null {
   // Windows: paketa in preverbe lastnistva (ACL) se ni, zato dodatek tam ni na voljo
-  if ((o.platforma ?? platformaZdaj()) !== "linux") return null;
+  if (!jeLinux(o.platforma)) return null;
   const varna = varnaMapa(o);
   if (varna === false && !opozorjeno) {
     opozorjeno = true;

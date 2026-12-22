@@ -7,7 +7,7 @@
  *   izklop v spomin-baza.json (vklopljen: false) ustavi zapis. Prej (do 22. 11.) privzeto izklopljeno.
  * - En obrat pogovora gre v ENI transakciji (obrati + obrati_fts + seje).
  * - Iskanje FTS5 (unicode61 remove_diacritics 2, predpona); poizvedba je vedno ubezena.
- * - Pravice 0600 prek deskriptorja brez sledenja simbolni povezavi (tudi -wal in -shm).
+ * - Pravice 0600 prek deskriptorja brez sledenja simbolni povezavi (tudi -wal in -shm); odprte baze ne odpiramo se sami (preveriInZavarujDatoteko).
  * - Neobicajna ali pokvarjena datoteka se zavrne in se nikoli ne prepise tiho.
  * - Meja velikosti (privzeto 50 MB): nad mejo se najstarejsi obrati brisejo.
  * - Brez skrivnosti (obstojece jeSkrivnost iz spomin.ts).
@@ -139,6 +139,8 @@ type OdprtaBaza = {
   db: DatabaseSync;
   dev: number;
   ino: number;
+  /** Pravice ob odprtju; -wal in -shm jih SQLite prevzame od glavne datoteke. */
+  nacin: number;
   pripravljenoZaPisanje: boolean;
 };
 
@@ -147,6 +149,7 @@ type StanjeDatoteke = {
   velikost: number;
   dev: number;
   ino: number;
+  nacin: number;
 };
 
 type StanjeVsehDatotek = {
@@ -221,31 +224,36 @@ export function ubeziPoizvedboFts(poizvedba: string, katerakoli = false): string
   return edinstveni.join(" ");
 }
 
-/**
- * Preveri, da je pot obicajna datoteka (ne simbolna povezava, mapa ali cev) in nastavi pravice 0600 prek deskriptorja (fchmod).
- * Ce datoteka ne obstaja, vrne obstaja=false brez ustvarjanja.
- */
-async function preveriInZavarujDatoteko(pot: string): Promise<StanjeDatoteke> {
+const NI_DATOTEKE: StanjeDatoteke = { obstaja: false, velikost: 0, dev: 0, ino: 0, nacin: 0 };
+
+/** Obicajna datoteka (ne simbolna povezava, mapa ali cev), brez odpiranja. Ce ne obstaja, vrne obstaja=false. */
+async function poglejDatoteko(pot: string): Promise<StanjeDatoteke> {
   let st;
   try {
     st = await lstat(pot);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      return { obstaja: false, velikost: 0, dev: 0, ino: 0 };
-    }
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return NI_DATOTEKE;
     throw error;
   }
   if (!st.isFile()) {
     throw new SpominBazaNeveljavna();
   }
+  return { obstaja: true, velikost: st.size, dev: st.dev, ino: st.ino, nacin: st.mode };
+}
+
+/**
+ * Kot poglejDatoteko, poleg tega nastavi pravice 0600 prek deskriptorja (fchmod). SAMO, dokler baze v tem procesu nima odprte SQLite:
+ * zaprtje deskriptorja sprosti vse njene zaklepe (POSIX), drug proces, ki bazo potem prebere in zapre, pa izbrise dnevnik WAL, v katerega
+ * Lina se pise; po nasilni prekinitvi obratov iz njega ni vec.
+ */
+async function preveriInZavarujDatoteko(pot: string): Promise<StanjeDatoteke> {
+  if (!(await poglejDatoteko(pot)).obstaja) return NI_DATOTEKE;
   let h;
   try {
     h = await odpriBrezPovezave(pot, O_VARNO_BRANJE);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ENOENT") {
-      return { obstaja: false, velikost: 0, dev: 0, ino: 0 };
-    }
+    if (code === "ENOENT") return NI_DATOTEKE;
     if (code === "ELOOP" || code === "EISDIR" || code === "ENXIO") {
       throw new SpominBazaNeveljavna();
     }
@@ -261,18 +269,20 @@ async function preveriInZavarujDatoteko(pot: string): Promise<StanjeDatoteke> {
     } catch {
       // Na sistemih brez POSIX pravic (Windows) chmod ne prekine delovanja.
     }
-    return { obstaja: true, velikost: st2.size, dev: st2.dev, ino: st2.ino };
+    return { obstaja: true, velikost: st2.size, dev: st2.dev, ino: st2.ino, nacin: (await h.stat()).mode };
   } finally {
     await h.close().catch(() => undefined);
   }
 }
 
-async function preveriInZavarujVseDatoteke(root: string): Promise<StanjeVsehDatotek> {
+async function stanjeDatotek(root: string, preveri: (pot: string) => Promise<StanjeDatoteke>): Promise<StanjeVsehDatotek> {
   const poti = potiBaze(root);
-  const glavna = await preveriInZavarujDatoteko(poti.glavna);
-  const wal = await preveriInZavarujDatoteko(poti.wal);
-  const shm = await preveriInZavarujDatoteko(poti.shm);
-  return { glavna, wal, shm };
+  try {
+    return { glavna: await preveri(poti.glavna), wal: await preveri(poti.wal), shm: await preveri(poti.shm) };
+  } catch (error) {
+    if (error instanceof SpominBazaNeveljavna) console.warn("lina spomin-baza: datoteka ni obicajna");
+    throw error;
+  }
 }
 
 /**
@@ -431,34 +441,32 @@ function velikostIzStanja(stanje: StanjeVsehDatotek): number {
 }
 
 async function odpriBazo(root: string, ustvari: boolean): Promise<DatabaseSync | null> {
-  let stanje: StanjeVsehDatotek;
-  try {
-    stanje = await preveriInZavarujVseDatoteke(root);
-  } catch (error) {
-    zapriIzPredpomnilnika(root);
-    if (error instanceof SpominBazaNeveljavna) {
-      console.warn("lina spomin-baza: datoteka ni obicajna");
-    }
-    throw error;
-  }
-
   const obstojeca = odprte.get(root);
   if (obstojeca) {
+    let zdaj: StanjeVsehDatotek;
+    try {
+      zdaj = await stanjeDatotek(root, poglejDatoteko);
+    } catch (error) {
+      zapriIzPredpomnilnika(root);
+      throw error;
+    }
     if (
-      stanje.glavna.obstaja &&
-      stanje.glavna.dev === obstojeca.dev &&
-      stanje.glavna.ino === obstojeca.ino
+      zdaj.glavna.obstaja &&
+      zdaj.glavna.dev === obstojeca.dev &&
+      zdaj.glavna.ino === obstojeca.ino &&
+      Object.values(zdaj).every((d) => !d.obstaja || d.nacin === obstojeca.nacin)
     ) {
       if (ustvari && !obstojeca.pripravljenoZaPisanje) {
         obstojeca.db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
         ustvariShemo(obstojeca.db);
-        await preveriInZavarujVseDatoteke(root);
         obstojeca.pripravljenoZaPisanje = true;
       }
       return obstojeca.db;
     }
+    // zamenjana datoteka ali spremenjene pravice: najprej zapri, nato preveri in zavaruj od zacetka
     zapriIzPredpomnilnika(root);
   }
+  const stanje = await stanjeDatotek(root, preveriInZavarujDatoteko);
 
   if (!stanje.glavna.obstaja && !ustvari) return null;
 
@@ -542,11 +550,12 @@ async function odpriBazo(root: string, ustvari: boolean): Promise<DatabaseSync |
       }
     }
 
-    const novStanje = await preveriInZavarujVseDatoteke(root);
+    const novStanje = await stanjeDatotek(root, poglejDatoteko);
     odprte.set(root, {
       db,
       dev: novStanje.glavna.dev,
       ino: novStanje.glavna.ino,
+      nacin: novStanje.glavna.nacin,
       pripravljenoZaPisanje: ustvari,
     });
     return db;
@@ -581,7 +590,7 @@ async function omejiVelikost(
 
   // Najprej poskusimo skrajsati WAL brez brisanja zapisov.
   db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
-  stanje = await preveriInZavarujVseDatoteke(root);
+  stanje = await stanjeDatotek(root, poglejDatoteko);
   velikostB = velikostIzStanja(stanje);
   if (velikostB <= meja) return { izbrisanih: 0, stanje };
 
@@ -629,13 +638,13 @@ async function omejiVelikost(
 
     db.exec("PRAGMA incremental_vacuum");
     db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
-    stanje = await preveriInZavarujVseDatoteke(root);
+    stanje = await stanjeDatotek(root, poglejDatoteko);
     velikostB = velikostIzStanja(stanje);
 
     if (velikostB > meja) {
       db.exec("VACUUM");
       db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
-      stanje = await preveriInZavarujVseDatoteke(root);
+      stanje = await stanjeDatotek(root, poglejDatoteko);
       velikostB = velikostIzStanja(stanje);
     }
   }
@@ -724,7 +733,7 @@ export async function zapisiObrat(
       throw error;
     }
 
-    let stanje = await preveriInZavarujVseDatoteke(root);
+    let stanje = await stanjeDatotek(root, poglejDatoteko);
     let izbrisanihStarih = 0;
     if (velikostIzStanja(stanje) > meja) {
       const omejeno = await omejiVelikost(db, root, meja, stanje);

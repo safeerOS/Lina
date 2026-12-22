@@ -50,9 +50,9 @@ type IzidUkaza = Awaited<ReturnType<VmesnikZanke["ukazZanke"]>>["izid"];
 
 /**
  * samoPrvi: vprasanje ponuja tudi »samo prvi korak« nacrta; izbran = naprava ga je izbrala namesto vsega. izid: kaj je na odgovor rekla zanka.
- * slika (L1b): kdaj je sla kateri napravi in SHA-256 njenih bajtov; undefined = telefon tega vprasanja ne more dovoliti.
+ * slika (L1b): katere naprave so jo dobile in SHA-256 njenih bajtov; undefined = telefon tega vprasanja ne more dovoliti.
  */
-type Zastavljeno = { zeton: string; id: string; naloga: string; samoPrvi: boolean; izbran?: "samo_prvi"; izid?: Promise<IzidUkaza>; slika?: { poslane: Map<string, number[]>; odtis: string } };
+type Zastavljeno = { zeton: string; id: string; naloga: string; samoPrvi: boolean; izbran?: "samo_prvi"; izid?: Promise<IzidUkaza>; slika?: { poslane: Set<string>; odtis: string } };
 type Zveza = {
   root: string; z: VmesnikZanke; jezik: "sl" | "en"; stanje: StanjeZaslona;
   /** odprti tek v shrambi vprasanj (prazno = zanka ne tece) */
@@ -76,10 +76,17 @@ const NAJVEC_SLIKE_B = 6 * 1024 * 1024;
 const NAJVEC_SLIK_V_OKNU = 5;
 const OKNO_SLIK_MS = 10_000;
 const NAJVEC_SLIK_HKRATI = 2;
+/** Koren in naprava -> casi poslanih slik (meja velja za napravo, tudi ko se vprasanje zamenja). */
+const poslaneSlike = new Map<string, number[]>();
 /** Naprava -> njen prevzem slike, ki prav zdaj tece. */
 const prevzemi = new Map<string, symbol>();
 /** »Ustavi vse« zanke med cakanjem na odgovor ne doseze (vrata bere pred korakom), zato ga med delom preverja most. */
 const RAZMIK_USTAVI_VSE_MS = 1000;
+
+/** Za bralca dnevnika odlocitev: zakaj »dovoli« s telefona ni obveljal. */
+const RAZLOG_ZAVRNITVE: Readonly<Record<string, string>> = {
+  ze_odgovorjeno: "vprašanje je bilo že zaprto (odgovor v oknu, ustavitev ali nov cilj)", ne_tece: "naloga ne teče več", neveljavno: "zanka odgovora ni sprejela",
+};
 
 const zakrito = (b: string) => zakrijZaPosiljanje(b).besedilo;
 
@@ -167,7 +174,7 @@ function zastavi(zv: Zveza, s: StanjeZaslona, v: Vprasanje, odobritev = ""): voi
   const zSliko = slika && !brezDela && besedilo.length <= NAJVEC_PREDOGLED_TELEFON - 200 + odobritev.length && !predogledVnosa(new VnosZaslona({ ...vnos, samoZavrni: false })).odrezano;
   const rok = Date.parse(v.rok ?? "") - Date.now();
   const { id, odgovor } = zastaviVprasanjeVLini(zv.root, zv.naloga, zSliko ? ORODJE_SLIKA : samoPrvi ? ORODJE_SAMO_PRVI : ORODJA_ZASLONA[v.vrsta], vnos, Number.isFinite(rok) ? Math.min(Math.max(rok, 1), NAJVEC_ROK_MS) : ROK_VPRASANJA_MS);
-  const moje: Zastavljeno = (zv.vprasanje = { zeton: v.zeton, id, naloga: zv.naloga, samoPrvi, ...(zSliko ? { slika: { poslane: new Map(), odtis: "" } } : {}) });
+  const moje: Zastavljeno = (zv.vprasanje = { zeton: v.zeton, id, naloga: zv.naloga, samoPrvi, ...(zSliko ? { slika: { poslane: new Set<string>(), odtis: "" } } : {}) });
   moje.izid = odgovor.then(async (o) => {
     const izid = await predajOdgovor(zv, moje, v, o).catch(() => "neveljavno" as const);
     // telefon dobi 202 ze ob zapisu odgovora; ali je odgovor res veljal, pove ta vrstica (dogovor z ZaslonLine.kt), tudi v koncanem teku
@@ -178,7 +185,7 @@ function zastavi(zv: Zveza, s: StanjeZaslona, v: Vprasanje, odobritev = ""): voi
     }
     // shramba je »dovoli« ze zapisala; ce ga zanka ni sprejela, mora to povedati isti dnevnik
     if (o.dovoli && izid !== "sprejeto") {
-      const zapis = { cas: new Date().toISOString(), naloga: moje.naloga, id, odlocitev: "zavrni", kdo: "zanka", razlog: izid };
+      const zapis = { cas: new Date().toISOString(), naloga: moje.naloga, id, odlocitev: "zavrni", kdo: "zanka", razlog: RAZLOG_ZAVRNITVE[izid] ?? izid };
       await appendFile(path.join(zv.root, DNEVNIK_ODLOCITEV), JSON.stringify(zapis) + "\n", { mode: 0o600 })
         .catch((e) => console.error(`lina: zavrnitev zanke ni zapisana v dnevnik odlocitev (${id}): ${e instanceof Error ? e.message : String(e)}`));
     }
@@ -289,12 +296,16 @@ export function slikaVprasanja(dir: string, id: string, naprava: string): { png:
   const slika = v?.slika;
   if (!zv || !slika || v.id !== id) return { napaka: "ni" };
   const zdaj = Date.now();
-  const poslane = (slika.poslane.get(naprava) ?? []).filter((t) => zdaj - t < OKNO_SLIK_MS);
+  const kljuc = `${zv.root}\n${naprava}`;
+  const poslane = (poslaneSlike.get(kljuc) ?? []).filter((t) => zdaj - t < OKNO_SLIK_MS);
   if (prevzemi.has(naprava) || prevzemi.size >= NAJVEC_SLIK_HKRATI || poslane.length >= NAJVEC_SLIK_V_OKNU) return { napaka: "prevec" };
-  const png = Buffer.from(/^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(zv.z.predogledZanke(zv.root, v.zeton, `naprava:${naprava}`) ?? "")?.[1] ?? "", "base64");
+  const b64 = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(zv.z.predogledZanke(zv.root, v.zeton, `naprava:${naprava}`) ?? "")?.[1] ?? "";
+  if (b64.length * 0.75 > NAJVEC_SLIKE_B + 3) return { napaka: "prevelika" }; // pred dekodiranjem
+  const png = Buffer.from(b64, "base64");
   if (!png.length) return { napaka: "ni" };
   if (png.length > NAJVEC_SLIKE_B) return { napaka: "prevelika" };
-  slika.poslane.set(naprava, [...poslane, zdaj]);
+  poslaneSlike.set(kljuc, [...poslane, zdaj]);
+  slika.poslane.add(naprava);
   slika.odtis = createHash("sha256").update(png).digest("hex");
   const prevzem = Symbol(naprava);
   prevzemi.set(naprava, prevzem);

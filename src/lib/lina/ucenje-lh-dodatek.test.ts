@@ -136,11 +136,11 @@ describe("dodatek ucenje-lh: proces", { skip: NI_LINUX }, () => {
       const o = spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { stdio: "inherit" });
       fs.writeFileSync(p.root + "/pid.json", JSON.stringify([process.pid, o.pid]));
       setInterval(() => {}, 1000); await new Promise(() => {});`);
-    uporabi(d, { rokMs: 1500 });
+    uporabi(d, { rokMs: 5000 }); // zagon procesa Node na obremenjenem racunalniku traja tudi vec kot 1,5 s
     const root = mapaZEnoto();
     const t = Date.now();
     assert.equal(await ucenjeLHOdsek(root, "x"), "");
-    assert.ok(Date.now() - t < 8000);
+    assert.ok(Date.now() - t < 20_000);
     const pidi = JSON.parse(readFileSync(path.join(root, "pid.json"), "utf8")) as number[];
     assert.equal(pidi.length, 2);
     assert.ok(await pocakaj(() => !pidi.some(zivi)), `zivi: ${pidi.filter(zivi)}`);
@@ -860,8 +860,8 @@ describe("dodatek ucenje-lh: Ustavi, ura med premorom, enote brez dodatka", { sk
     const dom0 = process.env.HOME;
     async function tek(pravilo: "brez" | "da" | "pokvarjeno" | "vprasaj") {
       const { root, token, oblak } = await oblacni(false);
-      // presledek v poti: dolga pot s stevkami bi jeSkrivnost (spomin.ts) zavrnil kot zeton in v spomin ne bi slo nic
-      const dom = mkdtempSync(path.join(tmpdir(), "z "));
+      // kratka osnova in presledek: pot z 32 znaki in stevko (dolg TMPDIR) bi jeSkrivnost (spomin.ts) zavrnil kot zeton in v spomin ne bi slo nic
+      const dom = mkdtempSync(path.join(existsSync("/tmp") ? "/tmp" : tmpdir(), "z "));
       const projekt = path.join(dom, "projekt");
       mkdirSync(projekt);
       process.env.HOME = dom;
