@@ -61,6 +61,24 @@ function emso(c: string): boolean {
   return k !== 10 && k === d[12];
 }
 
+/** Beseda (tudi VrataDejanj, prihodki2026, RACUN), stevilo ali datum, stevilo z enoto. */
+const BESEDA_IMENA = /^(?:[A-Z]?[a-z]{1,20}(?:[A-Z][a-z]{2,20})*\d{0,4}|[A-Z]{1,12}\d{0,4}|\d{1,8}|\d{1,4}[a-z]{1,12})$/;
+/**
+ * Pot, naslov ali ime datoteke iz besed ni kljuc: niz ima »/« ali mu sledi pripona, vsak del med locili pa je beseda ali stevilo; ena
+ * kratka oznaka (»mxyjk4iy« v imenu Linine mape) je dovoljena. Brez »/« in pripone je lahko tudi niz iz besed geslo
+ * (»orange-marble-velvet-79«), zato ostane skrivnost.
+ */
+function jePotIzBesed(niz: string, zaNjim: string): boolean {
+  if (!niz.includes("/") && !/^\.[A-Za-z][A-Za-z0-9]{0,4}(?![\w-])/.test(zaNjim)) return false;
+  const besede = niz.match(/[A-Z][a-z]{4,}|[a-z]{5,}|[A-Z]{6,}/g) ?? [];
+  // vsaj cetrtina znakov v daljsih besedah: ne UUID, serijska stevilka ali obnovitvena koda v skupinah po 4 ali 5 znakov
+  if (besede.join("").length * 4 < niz.length) return false;
+  // stirje soglasniki zapored (r je lahko zlogotvoren) so v besedi redki, v nakljucnih crkah pa pogosti
+  if (besede.some((b) => /[b-df-hj-npqstv-xz]{4}/i.test(b))) return false;
+  let oznak = 0;
+  return niz.split(/[/_=+-]+/).every((d) => d === "" || BESEDA_IMENA.test(d) || (/^[a-z0-9]{1,8}$/.test(d) && ++oznak === 1));
+}
+
 /** Vzorci kljucev in gesel (isti nabor kot tests/preverba skrivnosti v Safeer repozitorijih) in kartice/IBAN. */
 export function jeSkrivnost(besedilo: string): boolean {
   const s = besedilo;
@@ -70,10 +88,13 @@ export function jeSkrivnost(besedilo: string): boolean {
   if (/\bsk-[A-Za-z0-9_-]{16,}/.test(s) || /\bxox[abprs]-[A-Za-z0-9-]{8,}/.test(s)) return true;
   if (/\bBearer\s+[A-Za-z0-9._~+/-]{16,}/i.test(s) || /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\./.test(s)) return true;
   if (/\b(?:geslo|gesla|password|passwd|pin|pincode|api[ _-]?key|apikey|token|secret|skrivnost|kljuc|ključ)\b\s*(?:je|is|:|=)\s*\S{3,}/i.test(s)) return true;
-  // Dolg nizek brez presledkov iz crk in stevk je skoraj zagotovo kljuc ali zeton.
-  for (const m of s.matchAll(/[A-Za-z0-9+/_=-]{32,}/g)) if (/\d/.test(m[0]) && /[A-Za-z]/.test(m[0])) return true;
-  // M2 popravki F10: kraji zetoni (24-31 znakov) z vec stevkami in crkami, brez locil, ki so v naslovih in imenih (/ - .).
-  for (const m of s.matchAll(/[A-Za-z0-9_=]{24,}/g)) if ((m[0].match(/\d/g)?.length ?? 0) >= 4 && (m[0].match(/[A-Za-z]/g)?.length ?? 0) >= 6) return true;
+  for (const { 0: niz, index } of s.matchAll(/[A-Za-z0-9+/_=-]{24,}/g)) {
+    if (jePotIzBesed(niz, s.slice(index + niz.length, index + niz.length + 7))) continue;
+    // Dolg nizek brez presledkov iz crk in stevk je skoraj zagotovo kljuc ali zeton.
+    if (niz.length >= 32 && /\d/.test(niz) && /[A-Za-z]/.test(niz)) return true;
+    // M2 popravki F10: kraji zetoni (24-31 znakov) z vec stevkami in crkami, brez locil, ki so v naslovih in imenih (/ - .).
+    for (const [del] of niz.matchAll(/[A-Za-z0-9_=]{24,}/g)) if ((del.match(/\d/g)?.length ?? 0) >= 4 && (del.match(/[A-Za-z]/g)?.length ?? 0) >= 6) return true;
+  }
   // M2 N1: oznaka + polnila + vrednost (»geslo za wifi je mojamacka123«), PIN/koda samo s stevilko (»PIN koda 1234«, »koda za alarm 5521«);
   // nz je besedilo brez nevidnih znakov, z zdruzenimi razmaknjenimi crkami (»G e s l o«) in leet (»gesl0«).
   // M2 popravki F10: razmaknjene stevke (»4 8 2 1«) in »p1n« (leet samo ob vsaj treh crkah) sta pred iskanjem zdruzeni.
