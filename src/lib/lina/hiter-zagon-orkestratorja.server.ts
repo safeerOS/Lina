@@ -128,6 +128,30 @@ export function slugDelovneMape(cilj: string): string {
   return ocisceno || `naloga-${Date.now().toString(36)}`;
 }
 
+const OPIS_PROGRAMA =
+  "(?:(?:mi|nam|si|en[oa]?|nov\\p{L}*|majhe?n\\p{L}*|mal\\p{L}*|preprost\\p{L}*|enostav\\p{L}*|kratek|kratk\\p{L}*|hiter|hitr\\p{L}*|uporab\\p{L}*|spletn\\p{L}*|namizn\\p{L}*|me|us|an?|new|small|little|tiny|simple|quick|useful|web|desktop|python|node|bash|javascript|js|php|html)\\s+){0,5}";
+/** »program dela«, »program sestanka«, »program poti« je dnevni red, ne program. */
+const PROGRAM = "(?:program(?:[cč]ek)?(?!\\s+(?:dela|sestank|sre[cč]anj|prireditv|proslav|dogodk|praznovanj|izlet|poti(?!\\p{L})|potovanj|obisk|vadb|trening|tekmovanj|po[cč]itnic))|aplikacij(?:ic)?o|skript(?:ic)?o?|igrico|app|application|script)";
+/**
+ * 0.2.64: naročilo NOVEGA programa. Zaprt seznam besed; neznano ostane po starem (lastnikova mapa in listina).
+ * »napiši« samo s programom: »napiši eno stran o zgodovini« je besedilo.
+ */
+const NOV_PROGRAM = new RegExp(
+  `(?<!\\p{L})(?:(?:naredi(?:[sš]|te)?|ustvari|zgradi|pripravi|izdelaj|sestavi|make|create|build|develop)\\s+${OPIS_PROGRAMA}(?:${PROGRAM}|orodje|igro|kalkulator|(?<=(?:spletno|html)\\s+)stran|tool|game|calculator|website|(?<=web\\s+)(?:page|site))|(?:napi[sš]i|sprogramiraj|write|code)\\s+${OPIS_PROGRAMA}${PROGRAM})(?!\\p{L})`,
+  "iu",
+);
+/** Lastnik je povedal kraj (»v mapi Dokumenti«, »na namizje«, »v repozitoriju«): sveža mapa bi bila napačna. */
+const IMENOVAN_KRAJ =
+  /(?<!\p{L})(?:map(?:a|e|i|o|ico|ici)|imenik\p{L}*|folder|directory)(?!\p{L})|(?<!\p{L})(?:v|na|iz|in|into|on|to|from)\s+(?:(?:moj|svoj|the|my)\p{L}*\s+)?(?:namizj|desktop|dokument|document|prenos|download|projekt|project|repo)/iu;
+
+function jeNovProgram(cilj: string, lastnikoveMape: readonly string[]): boolean {
+  if (!NOV_PROGRAM.test(cilj) || IMENOVAN_KRAJ.test(cilj)) return false;
+  // mapa je lahko imenovana brez besede mapa in v drugem sklonu (Dokumenti -> »v Dokumente«)
+  const besede = (x: string) => ` ${x.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim()}`;
+  const c = besede(cilj);
+  return !lastnikoveMape.some((m) => { const ime = besede(path.basename(m)); return ime.length > 1 && c.includes(ime.length > 5 ? ime.slice(0, -1) : ime); });
+}
+
 export type IzidHitregaZagona = {
   casMs: number;
   imaModel: boolean;
@@ -177,7 +201,11 @@ export async function pripraviHitriZagon(
   const zeliNovProjekt = /\b(?:ustvari|naredi|zgradi|pripravi)\s+(?:nov\w*\s+)?(?:program|aplikacij|projekt|stran|orodje|skript)\b/iu.test(cilj);
   // brez lastnikove mape (ali če izrecno pravi Lina-naloge) dela Lina sama v sveži mapi pod svojo ~/Lina-naloge
   const svoja = !imaEksplicitnoPot && (/\bLina-naloge\b/i.test(cilj) || (meje.dovoljene.every((m) => m === korenNaloge) && /\b(?:ustvari|naredi|napi[sš]i|zapi[sš]i|pripravi|zgradi|shrani|create|write|build|save)\b/iu.test(cilj)));
-  if (svoja) {
+  // nov program tudi ob lastnikovih mapah: sveža mapa (brez listine), razen če je Lina-naloge prepovedana ali povezava
+  const novProgram = !svoja && !imaEksplicitnoPot && jeNovProgram(cilj, meje.dovoljene.filter((m) => m !== korenNaloge)) &&
+    !meje.prepovedane.some((m) => (korenNaloge + path.sep).startsWith(m + path.sep)) &&
+    (await mkdir(korenNaloge, { recursive: true, mode: 0o700 }).then(() => mejeOrodijOrkestratorja(root, { dom })).then((m) => m.dovoljene.includes(korenNaloge)).catch(() => false));
+  if (svoja || novProgram) {
     try {
       await mkdir(korenNaloge, { recursive: true, mode: 0o700 });
       const pot = path.join(korenNaloge, `${slugDelovneMape(cilj)}-${Date.now().toString(36)}`);
