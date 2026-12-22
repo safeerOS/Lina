@@ -11,7 +11,7 @@ test("nadzor zanke: med delom gumb Vprasaj ob strani poslje ukaz ob_strani, odgo
   assert.equal(b.match(/zankaObStrani: /g)?.length, 2);
 });
 
-test("pregled 867517b9 #3: vprasanje ob strani ima svoj vnos (svoje stanje, oznaka, Enter = ob_strani); med potrditvijo nove smeri ni", async () => {
+test("pregled 867517b9 #3: vprasanje ob strani ima svoj vnos (svoje stanje, oznaka, Enter = ob_strani)", async () => {
   const n = await readFile(new URL("./nadzor-zanke.tsx", import.meta.url), "utf8");
   assert.match(n, /const \[vprasanje, setVprasanje\] = useState\(""\)/);
   assert.match(n, /const b = vprasanje\.trim\(\);/, "vprasanje ne bere vnosa smeri");
@@ -19,10 +19,8 @@ test("pregled 867517b9 #3: vprasanje ob strani ima svoj vnos (svoje stanje, ozna
   assert.match(n, /<form[^>]*onSubmit=\{\(e\) => void vprasajObStrani\(e\)\}>\s*<label htmlFor=\{obId\}[^>]*>\{t2\("zankaObStraniVnos"\)\}<\/label>\s*<input\s+id=\{obId\}\s+value=\{vprasanje\}/);
   assert.match(n, /<button type="submit" className=\{GUMB\} disabled=\{sprasujem \|\| !vprasanje\.trim\(\)\}>\{t2\("zankaObStrani"\)\}<\/button>/);
   assert.doesNotMatch(n, /onClick=\{\(\) => void vprasajObStrani\(\)\}/);
-  // caka_potrditev: nova smer zaklenjena (gumb in Enter)
-  assert.match(n, /const caka = st\?\.faza === "caka_potrditev";/);
-  assert.match(n, /if \(!b \|\| caka\) return;/);
-  assert.match(n, /<button type="submit" className=\{GUMB\} disabled=\{zaposlen \|\| caka \|\| !cilj\.trim\(\)\}>/);
+  // lastnik 22. 12. 2026: dopolni in spremeni kadarkoli, tudi med potrditvijo (naloga-koda-ui.spec.ts); prej je bila smer takrat zaklenjena
+  assert.doesNotMatch(n, /\|\| caka\)|\|\| caka \|\|/);
   const b = await readFile(new URL("./besedila.ts", import.meta.url), "utf8");
   assert.equal(b.match(/zankaObStraniVnos: /g)?.length, 2);
 });

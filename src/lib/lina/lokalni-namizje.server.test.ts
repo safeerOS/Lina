@@ -76,6 +76,7 @@ function lazno(o: { okna?: Okno[]; brezAktivacije?: boolean; naslovi?: Record<st
         return ok("");
       }
     }
+    if (ime === "bwrap") return ok("");
     throw new Error(`nepricakovan klic ${ime} ${args.join(" ")}`);
   };
   const odv: OdvisnostiLokalnih = {
@@ -163,7 +164,12 @@ describe("5: »odpri <nameščen program>« v pogovoru", () => {
       assert.match(besedilo(i!), /na Lininem zaslonu/);
       const { env } = l.zagoni[0]!;
       assert.notEqual(env.DISPLAY, SEJA.DISPLAY);
-      assert.equal(env.XDG_RUNTIME_DIR, "/linino/run");
+      // N7: v peskovniku; zacasni dom namesto lastnikovega, vodilo Lininega zaslona po naslovu
+      const args = l.zagoni[0]!.args;
+      assert.equal(args[0], "bwrap");
+      assert.deepEqual(args.slice(-2).map((x) => path.basename(x)), ["gtk-launch", "org.primer.Slikar"]);
+      assert.notEqual(env.HOME, SEJA.HOME);
+      assert.equal(env.DBUS_SESSION_BUS_ADDRESS, "unix:path=/linino/bus");
       for (const m of ["/usr/share", "/var/lib/flatpak/exports/share", "/var/lib/snapd/desktop", "/home/x/.local/share/flatpak/exports/share"]) assert.ok(env.XDG_DATA_DIRS!.split(":").includes(m), m);
     });
   });

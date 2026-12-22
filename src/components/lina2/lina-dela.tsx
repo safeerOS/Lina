@@ -79,8 +79,9 @@ export function LinaDela({ d, onZaslon }: { d: DelZanke | null; onZaslon: () => 
       {/* ob potrditvi je v kartici vprasanje (cilj je v Poteku in v doku), da so Dovoli enkrat / Zavrni vidni brez pomika */}
       {tece && s.nacin !== "potrditev" && st?.cilj ? <p className="lina-dela-cilj" title={st.cilj}>{st.cilj}</p> : null}
       {/* vprasanje je izpisano v celoti ob Dovoli enkrat / Zavrni: lastnik mora videti, kaj dovoljuje */}
-      {s.nacin === "potrditev" ? <p className="lina-dela-vprasanje">{st?.opis || st?.zadnje || st?.cilj}</p> : null}
-      {/* nov ukaz Lina med potrditvijo prezre: lastnik to vidi brez odpiranja »Poteka« (odprt »Potek« ima isti stavek ob vnosu smeri) */}
+      {s.nacin === "potrditev" ? <p className="lina-dela-vprasanje">{d?.vprasanje ?? (st?.opis || st?.zadnje || st?.cilj)}</p> : null}
+      {s.nacin === "potrditev" ? d?.predogled : null}
+      {/* dopolnilo ali nova smer namesto odgovora: korak odpade; lastnik to vidi brez odpiranja »Poteka« (odprt »Potek« ima isti stavek ob vnosu) */}
       {s.nacin === "potrditev" && !(potek && imaPotek) ? <p className="lina-dela-opomba">{t2("zankaNajprejPotrdi")}</p> : null}
       {tece && s.nacin !== "potrditev" && st?.opis ? <p className="lina-dela-opomba">{t2("domDelaTrenutno").replace("{o}", () => st.opis)}</p> : null}
       {s.korak ? (

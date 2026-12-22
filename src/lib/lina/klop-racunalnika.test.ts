@@ -144,7 +144,7 @@ describe("klop: naloga »zanka« (0.2.64)", () => {
     let programov = 0;
     const kliki: string[] = [];
     const odv: OdvisnostiZanke = {
-      beriDrevo: async () => ((t += 100), (programov += 5), { okno: "K", kljuc: "1", elementi: Array.from({ length: 9 }, (_, i) => ({ id: `g${i}`, vloga: "push button", ime: `Gumb ${i + 1}`, obseg: [i, 0, 5, 5] as [number, number, number, number], polje: false })) }),
+      beriDrevo: async () => ((t += 100), (programov += 5), { okno: "K", kljuc: "1", elementi: [...Array.from({ length: 9 }, (_, i) => ({ id: `g${i}`, vloga: "push button", ime: `Gumb ${i + 1}`, obseg: [i, 0, 5, 5] as [number, number, number, number], polje: false })), { id: "s", vloga: "label", ime: `Klikov: ${kliki.length}`, obseg: null, polje: false }] }),
       model: async () => null,
       izvedi: async (k) => ((t += 40), programov++, kliki.push(k.vrsta === "klik" ? k.element.ime : k.vrsta), { ok: true, opis: "" }),
       nastavitve: async () => ({ dovoljeno: null, nacin: "ozadje", hitrost: "hitro", programi: {} }),

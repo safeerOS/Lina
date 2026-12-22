@@ -39,7 +39,7 @@ import { jeWindows } from "./platforma.server.ts";
 import { jePonudbaPotrditve } from "./ponudba-potrditve.ts";
 import { ziva } from "./povezava-os.server.ts";
 import { readJsonFile, resolveDataDir } from "./store.server.ts";
-import { kontekstUpravljanja, nacinUpravljanja, prepovedanoOkno, privzetiIzvajalec, skriptaAtspi } from "./upravljanje-zaslona.server.ts";
+import { kontekstUpravljanja, kratko, nacinUpravljanja, prepovedanoOkno, privzetiIzvajalec, skriptaAtspi } from "./upravljanje-zaslona.server.ts";
 import { preveriSliko, vrsticaZasebno } from "./varovalo-slike.server.ts";
 import { razresiJezikUporabnika } from "./jezik.server.ts";
 import { ROK_VPRASANJA_MS } from "./vprasanja-agentov.ts";
@@ -71,7 +71,6 @@ export const spanjeCakanja = (ms: number): Promise<unknown> => casovniki.setTime
 const zavrnjeno = (besedilo: string, nezaupano = false): IzidMcp => ({ koda: "zavrnjeno", besedilo, ...(nezaupano ? { nezaupano } : {}) });
 const razlog = (i: unknown) => (typeof (i as { napaka?: unknown } | null)?.napaka === "string" ? (i as { napaka: string }).napaka : "Ni dovoljeno.");
 const ovij = (ime: string, s: string) => ovijPodatek(`lina-mcp ${ime}`, s, zakrijZnaneSkrivnosti).besedilo;
-const kratko = (s: string, n: number) => s.replace(/\s+/g, " ").trim().slice(0, n);
 
 /** Dejanja MCP, ki cakajo potrditev (ID -> ukaz); stanje_naloge jih bere. */
 const zahteve = new Map<string, { root: string; ukaz: object; cas: number }>();
@@ -139,12 +138,12 @@ async function oknaZaslona(k: ReturnType<typeof kontekstUpravljanja>, env: NodeJ
 }
 const skrito = (o: Okno) => o.neznano || prepovedanoOkno(o.razred, o.naslov);
 
-/** Vsa okna Lininega zaslona skozi varovalo slike (PID iz xdotool na Lininem zaslonu); null = slika sme, sicer besedilo brez slike. */
+/** Vsa okna Lininega zaslona skozi varovalo slike (PID pove streznik X); null = slika sme, sicer besedilo brez slike. */
 async function varovaloMcp(k: ReturnType<typeof kontekstUpravljanja>, env: NodeJS.ProcessEnv, okna: Okno[], root: string, skripta?: string): Promise<string | null> {
   // prazen zaslon: na sliki ni nicesar zasebnega
   if (!okna.length) return null;
-  const xd = k.program("xdotool");
-  const s = await Promise.all(okna.map(async (o) => ({ pid: xd ? Number(await k.izvedi(xd, ["getwindowpid", o.xid], { timeout: 5000, env }).then((r) => k.besedilo(r.stdout).trim()).catch(() => "")) : NaN, naslov: o.naslov, razred: o.razred })));
+  const pidi = await k.pidiOken(okna.map((o) => o.xid));
+  const s = okna.map((o, i) => ({ pid: pidi[i]!, naslov: o.naslov, razred: o.razred }));
   // okno brez PID ni mogoce preveriti: varovalo ga steje kot neznano (pid 0 = slike ni)
   const p = await preveriSliko({
     izvedi: k.izvedi, python: k.python(), skripta: skripta ?? skriptaAtspi(), env, jezik: () => razresiJezikUporabnika(root),

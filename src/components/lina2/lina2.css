@@ -1681,7 +1681,7 @@
    ni odrezano s tremi pikami, ker je »Dovoli enkrat« zraven */
 .lina-dok[data-nacin="potrditev"] .lina-dok-vec { max-height: min(70vh, 32rem); }
 .lina-dok[data-nacin="potrditev"] .lina-dok-besedilo:not([data-naloga]) { flex-basis: 100%; max-height: 40vh; overflow-y: auto; white-space: normal; overflow-wrap: anywhere; }
-.lina-dok-vprasanje { margin: 0; font-size: .9375rem; font-weight: 600; overflow-wrap: anywhere; }
+.lina-dok-vprasanje { margin: 0; font-size: .9375rem; font-weight: 600; overflow-wrap: anywhere; white-space: pre-line; }
 .lina-dok-cilj { margin: 0; font-weight: 600; }
 .lina-dok-potek { margin: 0; padding-left: 1.2rem; list-style: decimal; display: grid; gap: .15rem; }
 .lina-dok-opomba { margin: 0; color: var(--color-moss); }
@@ -1978,7 +1978,7 @@ button.lina-domov-cip:hover { border-color: var(--color-moss); }
 .lina-dela-stanje { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; }
 .lina-dela-zaslon { padding: 0 .5rem; border: 1px solid var(--color-rule); border-radius: 999px; color: var(--color-moss); font-size: .8125rem; }
 .lina-dela-cilj { font-weight: 650; overflow-wrap: anywhere; }
-.lina-dela-vprasanje { font-size: .9375rem; font-weight: 650; overflow-wrap: anywhere; }
+.lina-dela-vprasanje { font-size: .9375rem; font-weight: 650; overflow-wrap: anywhere; white-space: pre-line; }
 .lina-dela-opomba { color: var(--color-moss); font-size: .8125rem; overflow-wrap: anywhere; }
 .lina-dela-korak { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; font-size: .8125rem; font-variant-numeric: tabular-nums; }
 .lina-dela-vrstica { flex: 1 1 6rem; min-width: 0; height: .4rem; overflow: hidden; border-radius: 999px; background: color-mix(in srgb, var(--color-ink) 12%, transparent); }

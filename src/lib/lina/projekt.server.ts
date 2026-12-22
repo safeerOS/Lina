@@ -1229,7 +1229,9 @@ export type IzidKoncaDelavca =
   | { odlocitev: "koncaj"; razlog: "dosezeno" | "neuspeh" | null; porocilo: string };
 
 /** T-11: izjava delavca o izidu naloge in katera enkratna prošnja je še dovoljena. */
-export type ZakljucekDelavca = { izjava?: IzjavaDelavca; smeNadaljevati?: boolean; smeVprasati?: boolean };
+export type ZakljucekDelavca = { izjava?: IzjavaDelavca; smeNadaljevati?: boolean; smeVprasati?: boolean;
+  /** N4: naloga je kaj izvedla, porocilo pa ne navaja izida nobenega orodja (cilj-naloge.ts dokazIzOrodij). */
+  brezIzidaOrodij?: boolean };
 
 /**
  * 3/4: Sodnik ob koncu delavca orkestratorja.
@@ -1321,7 +1323,8 @@ export async function obKoncuDelavca(
       razlog: "brez-meril",
       koraki: sv.koraki.map((k) => (k.id === korakId ? { ...k, stanje: "dokazan" } : k)),
     }));
-    return { odlocitev: "koncaj", razlog: izjava ? "dosezeno" : null, porocilo: odgovorModela };
+    // N4 (0.2.64): naloga, ki je kaj izvedla in v porocilu ne navaja izida nobenega orodja, samo z izjavo ni »dosezeno«
+    return { odlocitev: "koncaj", razlog: izjava && !zakljucek.brezIzidaOrodij ? "dosezeno" : null, porocilo: odgovorModela };
   }
 
   const noviDokazi: Dokaz[] = [...p.dokazi];

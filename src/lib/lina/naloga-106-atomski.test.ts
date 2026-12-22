@@ -115,6 +115,7 @@ const IZJEME: Record<string, { n: number; razlog: string }> = {
   "fs-stevec.ts": { n: 2, razlog: "pomocnik preizkusov: steje klice rename (ni zapis)" },
   "gcloud-namestitev.server.ts": { n: 2, razlog: "renameSync mape SDK ob namestitvi (sinhrona pot; NALOGA-106 odprto)" },
   "kazalec-zaslona.server.ts": { n: 2, razlog: "renameSync kazalca Linin zaslon v $XDG_RUNTIME_DIR (sinhrona pot ob zagonu zaslona, samo Linux; prehodne napake Windows ne obstajajo)" },
+  "mapa-po-rocaju.server.ts": { n: 2, razlog: "0.2.64: renameSync med odprtima mapama (deskriptorja, openat) peskovnika Lininega zaslona; po poti ne sme, ker program mapo lahko zamenja s povezavo (samo Linux)" },
   "neposredno.server.ts": { n: 2, razlog: "renameSync prenesenega programa Caddy (sinhrona pot; NALOGA-106 odprto)" },
   "tunel.server.ts": { n: 3, razlog: "renameSync programa in zapisa (sinhrona pot; NALOGA-106 odprto)" },
   "zagon-lina.mjs": { n: 2, razlog: "renameSync zaklepa zagona (sinhrona pot, .mjs; NALOGA-106 odprto)" },

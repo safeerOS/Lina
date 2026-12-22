@@ -247,7 +247,8 @@ export async function zazeniKlopZanke(v: { odv: OdvisnostiZanke; ustvari: (o: Od
     model: async (_sistem, besedilo) => {
       if (zdajsnji) koraki.push({ ms: zaokrozi(ura() - zdajsnji.od), procesov: procesi() - zdajsnji.procesov, faze: zdajsnji.faze });
       zdajsnji = null;
-      if (n >= korakov) return "[[korak: konec | klop]]";
+      // dokaz konca je napis, ki se po kliku spremeni (okno-atspi.py --stevec)
+      if (n >= korakov) return `[[korak: konec ${/^\[(\d+)\] label "Klikov: /m.exec(besedilo)?.[1] ?? 1} | klop]]`;
       const st = new RegExp(`^\\[(\\d+)\\] push button "Gumb ${(n % 9) + 1}"`, "m").exec(besedilo)?.[1];
       n++;
       zdajsnji = { od: ura(), procesov: procesi(), faze: {} };

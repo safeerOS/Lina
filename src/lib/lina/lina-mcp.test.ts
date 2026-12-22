@@ -1298,13 +1298,13 @@ describe("Lina MCP: primeri nastavitev", () => {
 /* ------------------------------------------------------------------ koda naloge, vrsta povezave, bralni kljuc (lastnik 20. 12. 2026) */
 
 const NEZNANA_KODA = { koda: "neveljavno", besedilo: "Neznana koda." };
-/** Prava zanka z laznim modelom, ki caka na spust; vbrizgana v orodje (odv.zanka), da naloga ostane v fazi »dela«. */
-function zZanko(l: ReturnType<typeof lazno>, cilj = "Zaupno: cilj lastnika", odv: Partial<OdvisnostiZanke> = {}) {
+/** Prava zanka z laznim modelom, ki caka na spust; vbrizgana v orodje (odv.zanka), da naloga ostane v fazi »dela«. Cilj samo sprasuje: konec brez dejanja velja. */
+function zZanko(l: ReturnType<typeof lazno>, cilj = "Zaupno: povej, kaj piše v oknu", odv: Partial<OdvisnostiZanke> = {}) {
   let spusti: () => void = () => undefined;
   const zapora = new Promise<void>((ok) => { spusti = ok; });
   const z = new ZankaZaslona({
-    beriDrevo: async () => ({ okno: "Zaupno okno", kljuc: "1", elementi: [] }),
-    model: async (_s, _b, signal) => (await Promise.race([zapora, new Promise((ok) => signal.addEventListener("abort", ok, { once: true }))]), "[[korak: konec | Narejeno.]]"),
+    beriDrevo: async () => ({ okno: "Zaupno okno", kljuc: "1", elementi: [{ id: "1", vloga: "label", ime: "Zaupen napis", obseg: null, polje: false }] }),
+    model: async (_s, _b, signal) => (await Promise.race([zapora, new Promise((ok) => signal.addEventListener("abort", ok, { once: true }))]), "[[korak: konec 1 | Narejeno.]]"),
     izvedi: async () => ({ ok: true, opis: "" }),
     nastavitve: async () => ({ dovoljeno: null, nacin: "ozadje", hitrost: "hitro", programi: {} }),
     ...odv,

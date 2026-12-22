@@ -82,7 +82,7 @@ try {
   if (!zaslon.ok) throw new Error(`Linin zaslon: ${zaslon.koda}`);
   await pocakaj(1500); // upravljalnik oken
   const dnevnikZanke = path.join(mapa, "okno-zanka.jsonl");
-  zazeni("/usr/bin/python3", [path.join(KOREN, "scripts", "preizkus", "okno-atspi.py"), "--dnevnik", dnevnikZanke, "--trajanje", "600", "--naslov", NASLOV_OKNA_KLOPI], zOkoljemLininegaZaslona(process.env));
+  zazeni("/usr/bin/python3", [path.join(KOREN, "scripts", "preizkus", "okno-atspi.py"), "--dnevnik", dnevnikZanke, "--trajanje", "600", "--stevec", "--naslov", NASLOV_OKNA_KLOPI], zOkoljemLininegaZaslona(process.env));
   const xz = { env: { ...process.env, ...okoljeLininegaZaslona() }, encoding: "utf8", timeout: 30_000 } as const;
   const idz = spawnSync("xdotool", ["search", "--sync", "--name", `^${NASLOV_OKNA_KLOPI}$`], xz).stdout.trim().split("\n")[0] ?? "";
   if (!/^\d+$/.test(idz)) throw new Error("okno klopi se na Lininem zaslonu ni odprlo");

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { en2, nalogaZanke, sl2 } from "./besedila.ts";
 
 // Lastnik 20. 12. 2026 (»kaj vzeti iz muse4ai«, tocka 1): nadzor vedno pokaze kodo naloge, fazo in kratek izid; med cakanjem na
-// potrditev pove, da je treba najprej dovoliti ali zavrniti (nov ukaz streznik takrat prezre).
+// potrditev pove, kaj naredi z njo (22. 12. 2026: dopolnitev ali sprememba naloge koraka ne dovoli).
 const n = readFileSync(new URL("./nadzor-zanke.tsx", import.meta.url), "utf8");
 
 test("nalogaZanke: koda, faza z besedo in kratek izid; brez kode nic", () => {
@@ -26,7 +26,9 @@ test("nalogaZanke: koda, faza z besedo in kratek izid; brez kode nic", () => {
 });
 
 test("besedila v obeh jezikih, vikanje", () => {
-  for (const k of ["zankaKoda", "zankaPotrditev", "zankaNajprejPotrdi"] as const) {
+  const novi = ["zankaDopolni", "zankaDopolniNamig", "zankaSpremeni", "zankaSpremeniNamig", "zankaSamoPrvi", "zankaZeOdgovorjeno", "zankaNeTeceVec", "zankaNeveljavno", "zankaTelDovoljeno",
+    "zankaTelZavrnjeno", "zankaTelNadaljuj", "zankaTelUstavljeno", "zankaTelDopolnjeno", "zankaTelSpremenjeno"] as const;
+  for (const k of ["zankaKoda", "zankaPotrditev", "zankaNajprejPotrdi", ...novi] as const) {
     assert.ok(sl2[k] && en2[k], k);
     assert.notEqual(sl2[k], en2[k], k);
   }
@@ -35,10 +37,27 @@ test("besedila v obeh jezikih, vikanje", () => {
   assert.match(sl2.zankaNajprejPotrdi, /dovolite ali zavrnite/i);
   assert.doesNotMatch(sl2.zankaNajprejPotrdi, /\b(dovoli|zavrni|tvoj\p{L}*|tebe)\b/iu, "vikanje");
   assert.match(en2.zankaNajprejPotrdi, /allow or deny/i);
+  // lastnik 22. 12. 2026: dopolnitev in sprememba nikoli ne pomenita »Dovoli«
+  assert.match(sl2.zankaNajprejPotrdi, /dopolnite ali spremenite, ta korak ni dovoljen/);
+  assert.match(en2.zankaNajprejPotrdi, /this step is not allowed/);
 });
 
 // Izris plosce, znacke kode, namiga in obrazca smeri preizkusa src/lib/lina/naloga-koda-ui.spec.ts (pravi React); tu ostane samo, cesar
 // izris ne pokaze: ucinek, ki plosci Domova poslje stanje, ne sme biti odvisen od kode (sicer bi se plosca osvezila ob vsaki novi nalogi).
+test("0.2.64: mejnik, predogled slike in nacrt imajo besedilo v obeh jezikih; »Dovoli« caka, da je slika oziroma cel seznam viden", () => {
+  for (const k of ["zankaMejnik", "zankaMejnikPoslano", "zankaMejnikIzvedeno", "zankaMejnikPotrjeno", "zankaMejnikNegotovo", "zankaMejnikNiUspelo", "zankaPredogled", "zankaPredogledNalagam", "zankaDovoliNacrt", "zankaNacrtPreberi"] as const) {
+    assert.ok(sl2[k] && en2[k], k);
+    assert.notEqual(sl2[k], en2[k], k);
+  }
+  // vsako vprasanje, ne le nacrt; velja samo za to vprasanje (zeton), oba gumba »Dovoli« gresta skozi ista vrata
+  assert.match(n, /const zetonVprasanja = st\?\.vprasanje\?\.zeton \?\? "";\s*const onCelo = useCallback\(\(\) => setCelZeton\(zetonVprasanja\), \[zetonVprasanja\]\);\s*const celoVideno = !zetonVprasanja \|\| celZeton === zetonVprasanja;/);
+  assert.match(n, /const zaprto = zaposlen \|\| \(!!zetonSlike && !slikaVidna\) \|\| !celoVideno;/);
+  assert.equal(n.match(/<GumbDovoli [^>]*zaposlen=\{zaprto\}/g)?.length, 2);
+  assert.match(n, /<BesediloVprasanja besedilo=\{st\.opis\} onCelo=\{onCelo\} \/>/);
+  // vsako mesto z gumbom »Dovoli« pokaze tudi predogled in celo vprasanje
+  for (const d of ["dok.tsx", "lina-dela.tsx"]) assert.match(readFileSync(new URL(`./${d}`, import.meta.url), "utf8"), /d\?\.vprasanje[\s\S]*d\?\.predogled/, d);
+});
+
 test("plosca Domova se zaradi kode naloge ne osvezuje", () => {
   assert.doesNotMatch(/onStanje\?\.\([\s\S]*?\]\);/.exec(n)?.[0] ?? "x koda", /koda/);
 });
