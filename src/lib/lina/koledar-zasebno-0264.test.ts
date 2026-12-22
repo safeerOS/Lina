@@ -10,6 +10,7 @@ import { after, describe, it } from "node:test";
 import { asistentPogovor } from "./asistent-pogovor.server.ts";
 import { setupOwner } from "./auth.server.ts";
 import { dodajZapis } from "./koledar.server.ts";
+import { shraniIzbiroJezika } from "./jezik.server.ts";
 import { izberiModelPogovora, shraniKljucAsistentke, shraniLastniStreznik } from "./keys.server.ts";
 import { novPogovor } from "./pogovori-arhiv.server.ts";
 import { zapriVseSpominBaze } from "./spomin-baza.server.ts";
@@ -41,10 +42,16 @@ describe("koledar in nalozbe so zasebni", { concurrency: 1 }, () => {
       if (nacin === "samodejno") assert.match(oblak.slice(0, 2).join("\n") + oblak.at(-1)!.replace(/Mlinar\?/, ""), M); else assert.doesNotMatch(oblak.map((x) => x.replace("Kdaj je onkologija in kdo je Mlinar?", "")).join("\n"), M);
     });
   }
-  for (const [vir, polje, kaj] of [["Povzetek izvida.", { izPriponke: true }, "priponka"], ["Izid naloge: urejeno.", { izVirov: true }, "novice, izid naloge ali podatek s telefona"]] as const) {
+  for (const [vir, polje, jezik, kaj] of [
+    ["Povzetek izvida.", { izPriponke: true }, "sl", "Ta pogovor vsebuje zasebno vsebino (priponka). Brez vaše privolitve"],
+    ["Izid naloge: urejeno.", { izVirov: true }, "sl", "Ta pogovor vsebuje zasebno vsebino (novice, izid naloge ali podatek s telefona). Brez vaše privolitve"],
+    ["Povzetek izvida.", { izPriponke: true }, "en", "This conversation contains private content (attachment). Without your consent"],
+    ["Izid naloge: urejeno.", { izVirov: true }, "en", "This conversation contains private content (news, a task result or data from the phone). Without your consent"],
+  ] as const) {
     it(`vprašaj: prošnja ob navadnem sporočilu pove, da je zaseben pogovor in zakaj (${kaj})`, async () => {
       const root = mkdtempSync(path.join(KOREN, "d-")); process.env.LINA_DATA = root;
       const token = await setupOwner("geslo-test-1234", root);
+      await shraniIzbiroJezika(jezik, token, root);
       await shraniKljucAsistentke({ key: "sk-or-v1-izmisljen-test-kljuc-0004", model: "anthropic/claude-sonnet-4.5", provider: "openrouter", soglasje: true }, token, root);
       await izberiModelPogovora({ provider: "openrouter", model: "anthropic/claude-sonnet-4.5" }, token, root);
       writeFileSync(path.join(root, "izbira-mozganov.json"), JSON.stringify({ samodejno: true, prvi: {}, vprasajZasebno: true }));
@@ -53,7 +60,24 @@ describe("koledar in nalozbe so zasebni", { concurrency: 1 }, () => {
       globalThis.fetch = (async () => { klicev++; return new Response("{}", { status: 500 }); }) as typeof fetch;
       const r = await asistentPogovor("Koliko je ura na Japonskem?", token, root);
       assert.equal(r.ok, false);
-      assert.ok(r.sporocilo.startsWith(`Ta pogovor vsebuje zasebno vsebino (${kaj}).`), r.sporocilo);
+      assert.ok(r.sporocilo.startsWith(kaj), r.sporocilo);
+      assert.ok(kaj.includes(`(${r.privolitev?.kaj})`), JSON.stringify(r.privolitev)); // isti razlog na gumbu za privolitev
+      if (jezik === "en") assert.doesNotMatch(r.sporocilo + JSON.stringify(r.privolitev), /[čšž]|privolit|ponudnik/i);
+      assert.equal(klicev, 0);
+    });
+  }
+  for (const [jezik, vzorec] of [["sl", /^V pogovoru so zasebni podatki, lokalnega modela pa ni\..*Dodajte .* ali izklopite/s], ["en", /^This conversation contains private data, but there is no local model\./]] as const) {
+    it(`»nikoli« s priponko brez lokalnega modela: razlog v jeziku vmesnika (${jezik})`, async () => {
+      const root = mkdtempSync(path.join(KOREN, "d-")); process.env.LINA_DATA = root;
+      const token = await setupOwner("geslo-test-1234", root);
+      await shraniIzbiroJezika(jezik, token, root);
+      await shraniKljucAsistentke({ key: "sk-or-v1-izmisljen-test-kljuc-0005", model: "anthropic/claude-sonnet-4.5", provider: "openrouter", soglasje: true }, token, root);
+      writeFileSync(path.join(root, "izbira-mozganov.json"), JSON.stringify({ samodejno: true, prvi: {}, zasebnoLokalno: true }));
+      let klicev = 0;
+      globalThis.fetch = (async () => { klicev++; return new Response("{}", { status: 500 }); }) as typeof fetch;
+      const r = await asistentPogovor("Povzemi.", token, root, [{ ime: "izvid.txt", mime: "text/plain", podatki: Buffer.from("Izvid: brez posebnosti.").toString("base64") }]);
+      assert.equal(r.ok, false);
+      assert.match(r.sporocilo, vzorec);
       assert.equal(klicev, 0);
     });
   }

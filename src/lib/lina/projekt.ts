@@ -61,6 +61,12 @@ export function dodajDopolnilo(p: Pick<Projekt, "sporocilaLastnika" | "nadaljeva
   }
   return [...p.sporocilaLastnika.slice(0, stalnih), ...[...p.sporocilaLastnika.slice(stalnih), ...kosi].slice(-prostora)];
 }
+/** Lastnikova narocila, po katerih se presodi konec: celo narocilo z dopolnili ali samo nov krog (popravek po opravljenem delu). */
+export function narocilaKroga(p: Pick<Projekt, "ciljLastnika" | "sporocilaLastnika" | "nadaljevanj" | "vKrogu">): string[] {
+  if (p.vKrogu) return p.sporocilaLastnika.slice(-p.vKrogu);
+  const n = p.nadaljevanj ?? 0;
+  return [[p.ciljLastnika, ...p.sporocilaLastnika.slice(0, n)].join(" "), ...p.sporocilaLastnika.slice(n)];
+}
 export const NAJVEC_IZPISA_DOKAZA = 4000;
 export const NAJVEC_POSKUSOV_KORAKA = 3;
 
@@ -179,6 +185,10 @@ export type Projekt = {
   nadaljevanj?: number;
   /** Zaporedna samodejna nadaljevanja po ustavitvi (samopopravilo.ts); lastnikov »Nadaljuj« števec ponastavi. Starejši zapisi polja nimajo. */
   samodejno?: number;
+  /** 0.2.64: kaj so ze pustile za seboj koncane naloge tega kroga; nadaljevanje ne sme znova zahtevati, kar je ze poslano. */
+  ucinki?: { zunanji: boolean; lokalni: boolean };
+  /** Toliko zadnjih dodatnih sporocil je nov krog po opravljenem delu (popravek in kar je sledilo); manjka = velja celo narocilo. */
+  vKrogu?: number;
   /** Lastnik je listino potrdil s klikom in s tem videl okvirno oceno (takojšnja potrditev brez klika je nima). */
   ocenaPotrjena?: boolean;
   poraba: { korakiModela: number; zetoni: number; casMs: number };
@@ -543,6 +553,9 @@ export function razlogNeveljavnegaProjekta(x: unknown, id: string): string | nul
   if (p.nadaljevanj !== undefined && (!Number.isInteger(p.nadaljevanj) || (p.nadaljevanj as number) < 0 || (p.nadaljevanj as number) >= NAJVEC_SPOROCIL_LASTNIKA)) return "nadaljevanj";
   if (p.samodejno !== undefined && (!Number.isInteger(p.samodejno) || (p.samodejno as number) < 0 || (p.samodejno as number) > NAJVEC_SAMODEJNIH_NADALJEVANJ)) return "samodejno";
   if (p.ocenaPotrjena !== undefined && typeof p.ocenaPotrjena !== "boolean") return "ocenaPotrjena";
+  const u = p.ucinki as Projekt["ucinki"] | null;
+  if (u !== undefined && (!u || typeof u.zunanji !== "boolean" || typeof u.lokalni !== "boolean")) return "ucinki";
+  if (p.vKrogu !== undefined && (!Number.isInteger(p.vKrogu) || (p.vKrogu as number) < 1)) return "vKrogu";
   if (p.listina !== null) {
     if (typeof p.listina !== "object" || Array.isArray(p.listina)) return "listina";
     const l = p.listina as Listina;

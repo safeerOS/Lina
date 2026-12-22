@@ -69,3 +69,54 @@ jobs:
             openline/android/**/build/reports/tests/
             openline/android/**/build/test-results/
           retention-days: 14
+
+  # Isti podpisani APK na emulatorju: posodobitev cez zadnjo izdajo, sest jezikov, priponke, deljenje, blokiran klic.
+  emulator:
+    needs: teste-in-apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Preizkusi skripte brez naprave
+        run: python3 -m unittest discover -s emulator
+      - name: Novi in zadnji izdani APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n lina-apk-debug -D "$RUNNER_TEMP/nova"
+          gh release download -R "$GITHUB_REPOSITORY" -p 'lina-[0-9]*.apk' -D "$RUNNER_TEMP/stara"
+          for m in nova stara; do
+            mapfile -t APK < <(find "$RUNNER_TEMP/$m" -name '*.apk')
+            [ "${#APK[@]}" -eq 1 ] || { echo "::error::$m: pricakovan je en APK, najdenih ${#APK[@]}: ${APK[*]}"; exit 1; }
+            mv "${APK[0]}" "$RUNNER_TEMP/$m.apk"
+          done
+      - name: Zagon emulatorja (KVM)
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          [ -e /dev/kvm ] || { echo "::error::ta tekac nima KVM"; exit 1; }
+          ORODJA="$ANDROID_HOME/cmdline-tools/latest/bin"; SLIKA="system-images;android-35;google_apis;x86_64"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          (set +o pipefail; yes | "$ORODJA/sdkmanager" --install platform-tools emulator "$SLIKA" > /dev/null) # yes konca s SIGPIPE
+          echo no | "$ORODJA/avdmanager" create avd -n lina -k "$SLIKA" -d pixel_6
+          nohup "$ANDROID_HOME/emulator/emulator" -avd lina -port 5584 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          timeout 420 "$ANDROID_HOME/platform-tools/adb" -s emulator-5584 wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
+      - name: Preizkus na emulatorju
+        run: |
+          set -euo pipefail
+          RAZLICICA="$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)"
+          python3 emulator/preveri.py --serijska emulator-5584 --razlicica "$RAZLICICA" --stara "$RUNNER_TEMP/stara.apk" --nova "$RUNNER_TEMP/nova.apk" --slike ../../izid/emulator
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: lina-emulator-slike
+          path: izid/emulator/
+          retention-days: 14

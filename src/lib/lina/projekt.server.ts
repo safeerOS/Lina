@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
+import { nedokazano, opombaBrezUcinka, type UcinkiNaloge } from "./namen-cilja.ts";
 import { IME_ZAKLJUCKA, jeProgramerskaNaloga, PRIVZETI_PRORACUN, type IzjavaDelavca, type Proracun } from "./orkestrator.ts";
 import { podpisStanja, type StanjeNaloge } from "./orkestrator.server.ts";
 import {
@@ -41,6 +42,8 @@ import {
   type RazlogProjekta,
   razclemiCiljNaKorake,
   dodajDopolnilo,
+  narocilaKroga,
+  razdeliBesedilo,
   razdeliNarocilo,
   izidZaprtegaKoraka,
   predajaKoraka,
@@ -695,8 +698,13 @@ async function nadaljujProjektNotranje(root: string, projektId: string, naloge: 
   if (!sme) throw new Error("Projekta ni mogoče nadaljevati.");
   // zapis 0.2.35 (zgostitev listine brez preverjanj) velja samo za končan projekt: znova odprt bi postal neberljiv
   if (p.listina.zgostitev !== zgostitevListine(p.id, p.listina, p.merila, p.koraki)) throw new Error("Listina starejše različice: začni novo nalogo.");
+  // zapis starejse razlicice nima podatka o ucinkih: raje nicesar ne zahtevamo znova, kot da bi Lina dvakrat poslala
+  const ucinki = p.ucinki ?? { zunanji: true, lokalni: true };
+  // popravek po opravljenem delu je nov krog z novim dokazom; dokler prvotno narocilo ni opravljeno, velja celo
+  const novKrog = popravek !== null && !nedokazano(narocilaKroga(p), ucinki);
   return zapisiProjektNotranje(root, {
     ...p,
+    ...(novKrog ? { ucinki: { zunanji: false, lokalni: false }, vKrogu: razdeliBesedilo(popravek!).length } : { ucinki, ...(popravek && p.vKrogu ? { vKrogu: p.vKrogu + razdeliBesedilo(popravek).length } : {}) }),
     faza: "izvajam",
     razlog: null,
     sporocilaLastnika: popravek ? dodajDopolnilo(p, popravek) : p.sporocilaLastnika,
@@ -728,7 +736,7 @@ export function povrniNadaljevanje(root: string, prej: Projekt, popravek?: strin
     // shortcut: ob polni meji NAJVEC_SPOROCIL_LASTNIKA odrezano najstarejse sporocilo ni povrnjeno; nadgradi, ce meja postane majhna
     const i = popravek ? sporocila.lastIndexOf(ocistiPopravek(popravek)) : -1;
     if (i >= 0) sporocila.splice(i, 1);
-    return { ...sveze, faza: prej.faza, razlog: prej.razlog, samodejno: prej.samodejno, merila: prej.merila, koraki: prej.koraki, sporocilaLastnika: sporocila };
+    return { ...sveze, faza: prej.faza, razlog: prej.razlog, samodejno: prej.samodejno, ucinki: prej.ucinki, vKrogu: prej.vKrogu, merila: prej.merila, koraki: prej.koraki, sporocilaLastnika: sporocila };
   });
 }
 
@@ -1231,12 +1239,14 @@ export async function preveriMerilo(
 }
 
 export type IzidKoncaDelavca =
-  | { odlocitev: "nadaljuj"; sporocilo: string; /** T-11: enkratna prošnja, ki jo orkestrator šteje */ prosnja?: "delno" | "izjava" }
+  | { odlocitev: "nadaljuj"; sporocilo: string; /** T-11: enkratna prošnja, ki jo orkestrator šteje */ prosnja?: "delno" | "izjava" | "dejanje" }
   // null: končano brez meril in brez izjave delavca (konec, a ne uspeh v učenju)
   | { odlocitev: "koncaj"; razlog: "dosezeno" | "neuspeh" | null; porocilo: string };
 
 /** T-11: izjava delavca o izidu naloge in katera enkratna prošnja je še dovoljena. */
-export type ZakljucekDelavca = { izjava?: IzjavaDelavca; smeNadaljevati?: boolean; smeVprasati?: boolean };
+export type ZakljucekDelavca = { izjava?: IzjavaDelavca; smeNadaljevati?: boolean; smeVprasati?: boolean;
+  /** 0.2.64: kaj so uspela orodja naloge pustila za seboj (dnevnik-dejanj.ts ucinkiNaloge); brez tega podatka se dejanje ne presoja. */
+  ucinki?: UcinkiNaloge; /** delavec sme dobiti še en krog, da naročeno dejanje izvede */ smeIzvesti?: boolean };
 
 /**
  * 3/4: Sodnik ob koncu delavca orkestratorja.
@@ -1244,6 +1254,7 @@ export type ZakljucekDelavca = { izjava?: IzjavaDelavca; smeNadaljevati?: boolea
  * - Če katero merilo pade in so še poskusi (< 3), vrne zanko v `tece` z izpisom padlega dokaza.
  * - Če projekt nima nobenih strojnih meril (čista raziskovalna/izvedbena naloga), zaključi z odgovorom delavca.
  * - T-11: izjava »delno« ali »ni_opravljeno« prevlada nad izpolnjenimi merili; »opravljeno« padlega merila nikoli ne nadomesti.
+ * - 0.2.64: naročilo, ki hoče dejanje (»pošlji Ani«), brez uspelega orodja s takim učinkom ni opravljeno, tudi če delavec to trdi.
  */
 export async function obKoncuDelavca(
   root: string,
@@ -1316,11 +1327,34 @@ export async function obKoncuDelavca(
       : `Pred koncem izjavi izid naloge z ${IME_ZAKLJUCKA} (opravljeno, delno ali ni_opravljeno). Poročilo je shranjeno; ne ponavljaj ga, nato odgovori samo [KONEC].`,
   };
   const niVsega = izjava !== undefined && izjava.izid !== "opravljeno";
+  /** null = naročenega dejanja ne manjka. Izpolnjena merila dokažejo učinek na računalniku, pošiljanja in objave ne. */
+  const narocila = narocilaKroga(p);
+  const u = zakljucek.ucinki && { zunanji: zakljucek.ucinki.zunanji || !!p.ucinki?.zunanji, lokalni: zakljucek.ucinki.lokalni || !!p.ucinki?.lokalni };
+  const brezDejanja = async (meritve?: Partial<Projekt>): Promise<IzidKoncaDelavca | null> => {
+    if (!u || !nedokazano(narocila, meritve ? { ...u, lokalni: true } : u)) return null;
+    if (zakljucek.smeIzvesti) {
+      return {
+        odlocitev: "nadaljuj",
+        prosnja: "dejanje",
+        sporocilo: en
+          ? `The owner asked for an action, but no tool that performs it has succeeded in this task. Perform it with a tool; do not repeat what is already done. If that is not possible, declare ni_opravljeno with ${IME_ZAKLJUCKA} and tell the owner what is missing. Do not claim it is done.`
+          : `Lastnik je naročil dejanje, v tej nalogi pa ni uspelo nobeno orodje, ki ga izvede. Izvedi ga z orodjem; že opravljenega ne ponavljaj. Če to ni mogoče, z ${IME_ZAKLJUCKA} izjavi ni_opravljeno in lastniku povej, kaj manjka. Ne trdi, da je opravljeno.`,
+      };
+    }
+    // razlog »delno«: o novem poskusu odloči lastnik (samodejno nadaljevanje bi dejanje lahko ponovilo)
+    await spremeniProjekt(root, p!.id, (sv) => ({ ...sv, ...meritve, faza: "ni-narejeno", razlog: "delno", koraki: sv.koraki.map((k) => (k.id === korakId ? { ...k, stanje: "padel" as const } : k)) }));
+    const naslov = en
+      ? "NOT CONFIRMED: no tool in this task performed the action you asked for. Below is only the answer."
+      : "NI POTRJENO: v tej nalogi ni uspelo nobeno orodje, ki bi izvedlo naročeno. Spodaj je samo odgovor.";
+    return { odlocitev: "koncaj", razlog: "neuspeh", porocilo: `${naslov}\n\n${odgovorModela}` };
+  };
 
   // Če ni nobenih formalnih meril (npr. splošno preverjanje), zaključimo čisto
   if (p.merila.length === 0) {
     if (zakljucek.smeVprasati) return prosiIzjavo;
     if (niVsega) return koncajDelno();
+    const manjka = await brezDejanja();
+    if (manjka) return manjka;
     await spremeniProjekt(root, p!.id, (sv) => ({
       ...sv,
       faza: "narejeno",
@@ -1328,7 +1362,8 @@ export async function obKoncuDelavca(
       razlog: "brez-meril",
       koraki: sv.koraki.map((k) => (k.id === korakId ? { ...k, stanje: "dokazan" } : k)),
     }));
-    return { odlocitev: "koncaj", razlog: izjava ? "dosezeno" : null, porocilo: odgovorModela };
+    const opomba = u ? opombaBrezUcinka(narocila, u, en) : "";
+    return { odlocitev: "koncaj", razlog: izjava ? "dosezeno" : null, porocilo: opomba ? `${odgovorModela}\n\n${opomba}` : odgovorModela };
   }
 
   const noviDokazi: Dokaz[] = [...p.dokazi];
@@ -1354,6 +1389,8 @@ export async function obKoncuDelavca(
     // merila so izpolnjena, po »delno« pa ni nove izjave: enkrat vprašaj, ne ugibaj
     if (niVsega && zakljucek.smeVprasati) return prosiIzjavo;
     if (niVsega) return koncajDelno({ merila: novaMerila, dokazi: noviDokazi });
+    const manjka = await brezDejanja({ merila: novaMerila, dokazi: noviDokazi });
+    if (manjka) return manjka;
     await spremeniProjekt(root, p!.id, (sv) => ({
       ...sv,
       faza: "narejeno",
@@ -1436,6 +1473,7 @@ async function odgovorVProjektNotranje(root: string, projektId: string, besedilo
   return zapisiProjektNotranje(root, {
     ...p,
     sporocilaLastnika: dodajDopolnilo(p, cist),
+    ...(p.vKrogu ? { vKrogu: p.vKrogu + razdeliBesedilo(cist).length } : {}),
   });
 }
 

@@ -1105,23 +1105,26 @@ const KAKO_Z_ZASEBNIM = {
 };
 
 /** Odgovor brez klica v oblak: v nacinu »vprasaj« prosnja za privolitev s predogledom, sicer posteno sporocilo pravila. naprej: brez privolitve gre isto sporocilo brez zasebnih delov. */
-async function brezZasebnegaVOblak(root: string, kaj: string, besedilo: string, zgodovina: SporociloAsistenta[], naprej = false): Promise<{ ok: false; sporocilo: string; zgodovina: SporociloAsistenta[]; privolitev?: ProsnjaPrivolitve }> {
-  if ((await nacinZasebnega(root)) !== "vprasaj") return { ok: false, sporocilo: SPOROCILO_ZASEBNO_BREZ_LOKALNEGA, zgodovina };
+async function brezZasebnegaVOblak(root: string, kaj: Dvojezicno, besedilo: string, zgodovina: SporociloAsistenta[], naprej = false): Promise<{ ok: false; sporocilo: string; zgodovina: SporociloAsistenta[]; privolitev?: ProsnjaPrivolitve }> {
+  const jezik = await razresiJezikUporabnika(root).catch(() => "sl" as const);
+  if ((await nacinZasebnega(root)) !== "vprasaj") return { ok: false, sporocilo: ZASEBNO_BREZ_LOKALNEGA[jezik], zgodovina };
   const k = (await pogovorBrain(root)) ?? (await nacrtMozganov(root, { besedilo }, { zaupno: true }).catch(() => null))?.red[0] ?? null;
-  const kam = k ? `${IME_PONUDNIKA[k.provider] ?? k.provider} ${k.model}` : "ponudnik v oblaku";
-  return {
-    ok: false,
-    sporocilo: `${naprej ? "Ta pogovor" : "To sporočilo"} vsebuje zasebno vsebino (${kaj}). Brez vaše privolitve je ne pošljem v oblak. Ko kliknete »Dovoli za ta pogovor«, gre ponudniku ${kam} (ob njegovem izpadu nadomestnemu iz vaše verige); privolitev velja za ves ta pogovor in vso zasebno vsebino v njem (največ 12 ur), ne za vedno.${naprej ? " Brez privolitve pošljite sporočilo še enkrat: odgovorim brez zasebnih delov pogovora." : ""}`,
-    zgodovina,
-    privolitev: { kaj, kam },
-  };
+  const kam = k ? `${IME_PONUDNIKA[k.provider] ?? k.provider} ${k.model}` : jezik === "en" ? "a cloud provider" : "ponudnik v oblaku";
+  const sporocilo = jezik === "en"
+    ? `${naprej ? "This conversation" : "This message"} contains private content (${kaj.en}). Without your consent I do not send it to the cloud. When you click “Allow for this conversation”, it goes to ${kam} (or, if that is down, to the fallback from your chain); the consent covers this whole conversation and all private content in it (12 hours at most), not forever.${naprej ? " Without consent, send the message once more: I will answer without the private parts of the conversation." : ""}`
+    : `${naprej ? "Ta pogovor" : "To sporočilo"} vsebuje zasebno vsebino (${kaj.sl}). Brez vaše privolitve je ne pošljem v oblak. Ko kliknete »Dovoli za ta pogovor«, gre ponudniku ${kam} (ob njegovem izpadu nadomestnemu iz vaše verige); privolitev velja za ves ta pogovor in vso zasebno vsebino v njem (največ 12 ur), ne za vedno.${naprej ? " Brez privolitve pošljite sporočilo še enkrat: odgovorim brez zasebnih delov pogovora." : ""}`;
+  return { ok: false, sporocilo, zgodovina, privolitev: { kaj: kaj[jezik], kam } };
 }
 
 const UCENJE_ZASEBNO = {
   sl: "Zaradi pravila »zasebno samo lokalno« učne snovi ne pošiljam v oblak; lokalnega modela ni, zato učna ura preverja brez modela.",
   en: "Because of the “private only local” rule I do not send learning material to the cloud; there is no local model, so the lesson checks answers without a model.",
 };
-const SPOROCILO_ZASEBNO_BREZ_LOKALNEGA = "V pogovoru so zasebni podatki, lokalnega modela pa ni. Podatkov ne pošiljam v oblak. Dodaj »Lasten strežnik« ali izklopi pravilo »zasebno samo lokalno« v Nastavitvah.";
+type Dvojezicno = { sl: string; en: string };
+const ZASEBNO_BREZ_LOKALNEGA: Dvojezicno = {
+  sl: "V pogovoru so zasebni podatki, lokalnega modela pa ni. Podatkov ne pošiljam v oblak. Dodajte »Lasten strežnik« ali izklopite pravilo »zasebno samo lokalno« v Nastavitvah.",
+  en: "This conversation contains private data, but there is no local model. I do not send the data to the cloud. Add “Own server” or turn off the “private only local” rule in Settings.",
+};
 
 /** B6: sporočila istega korena se obdelajo po vrsti (telefon + računalnik hkrati ne zaženeta dveh nalog in ne potrdita istega predloga dvakrat). */
 // globalThis: enota stanja tudi, ce bi se modul nalozil dvakrat (kot aktivni-klic.ts, N-7)
@@ -1618,13 +1621,13 @@ async function asistentPogovorNotranji(
     // ucna ura (njeni odgovori so v zasebnem nacinu podatek) tece naprej brez modela
     if (vsiliKandidat === undefined) uraZe ??= await obdelajUcenje(async () => null, predolgoZaUro, jeKoledarskaNamera(novo), true);
     if (uraZe?.odgovor) return zakljuci(uraZe.odgovor, celo, { izVirov: true }, true);
-    if (dokumenti.length > 0) return brezZasebnegaVOblak(root, `dokumenti podjetja, ${dokumenti.length} odsekov`, novo, zgodovina);
+    if (dokumenti.length > 0) return brezZasebnegaVOblak(root, { sl: `dokumenti podjetja, ${dokumenti.length} odsekov`, en: `company documents, ${dokumenti.length} sections` }, novo, zgodovina);
     const zadnjiVir = zasebniViri.at(-1)!;
     const vir = zadnjiVir.cas;
     if (nacinPogovora === "vprasaj" && vprasanoZasebno.get(root) !== vir) {
       vprasanoZasebno.set(root, vir);
       const posta = zadnjiVir.besedilo.startsWith(GLAVA_POSTE) || zadnjiVir.besedilo.startsWith(GLAVA_OSNUTKA);
-      return brezZasebnegaVOblak(root, zadnjiVir.izPriponke ? "priponka" : posta ? "e-pošta" : "novice, izid naloge ali podatek s telefona", novo, zgodovina, true);
+      return brezZasebnegaVOblak(root, zadnjiVir.izPriponke ? { sl: "priponka", en: "attachment" } : posta ? { sl: "e-pošta", en: "e-mail" } : { sl: "novice, izid naloge ali podatek s telefona", en: "news, a task result or data from the phone" }, novo, zgodovina, true);
     }
     nacrt = await nacrtZa(false);
   }
@@ -1721,7 +1724,7 @@ async function asistentPogovorNotranji(
       : vodja
         ? await obdelajPostoVPogovoru(root, novo, postaPrekVodje)
         : null;
-    if (posta !== null && prosnjaPoste) return brezZasebnegaVOblak(root, "e-pošta, prebrana prek n8n", novo, zgodovina);
+    if (posta !== null && prosnjaPoste) return brezZasebnegaVOblak(root, { sl: "e-pošta, prebrana prek n8n", en: "e-mail read through n8n" }, novo, zgodovina);
     if (posta !== null) {
       // prijava je samo majhno obvestilo pod odgovorom, enkrat na obdobje (kot na glavni poti)
       const obvestiloPoste = postoPovzel && zaupni?.provider === "vertex"
@@ -2233,7 +2236,7 @@ async function pogovorSPriponkami(
     !(await zasebnoVOblakDovoljeno(root, NALOGA_POGOVORA)) ? ({ zasebno: true, red: [] } as unknown as NacrtMozganov) : null);
   if (zasebniNacrt?.zasebno && zasebniNacrt.red.length === 0) {
     const imena = Array.isArray(priponke) ? priponke.map((x) => (x && typeof (x as { ime?: unknown }).ime === "string" ? String((x as { ime: string }).ime).slice(0, 80) : "")).filter(Boolean) : [];
-    return brezZasebnegaVOblak(root, imena.length ? `priponke: ${imena.join(", ")}` : `${prebrano?.oznaka ?? "prebrane datoteke"}`, besedilo, zgodovina);
+    return brezZasebnegaVOblak(root, imena.length ? { sl: `priponke: ${imena.join(", ")}`, en: `attachments: ${imena.join(", ")}` } : { sl: prebrano?.oznaka ?? "prebrane datoteke", en: prebrano?.oznaka ?? "files that were read" }, besedilo, zgodovina);
   }
   const shranjen = zasebniNacrt?.zasebno ? null : await pogovorBrain(root);
   // priponka je vedno zasebna vsebina: pri »vprasaj« (tudi s privolitvijo) ne gre v trajne zapise, ker poznejsi priklic ne vprasa znova

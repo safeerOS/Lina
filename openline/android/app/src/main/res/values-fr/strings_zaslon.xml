@@ -38,7 +38,7 @@
     <string name="zas_end">Fin du texte.</string>
     <string name="zas_done">C\'est fait, continuer</string>
     <string name="zas_continue">Continuer</string>
-    <string name="zas_answered">Cette question a déjà reçu une réponse ou n\'est plus ouverte.</string>
+    <string name="zas_answered">Cette réponse n\'a pas été acceptée : la question a déjà reçu une réponse, a changé ou n\'est plus ouverte. Si elle attend encore, rouvrez-la.</string>
     <string name="zas_picture">Image de la fenêtre envoyée au modèle si vous l\'autorisez</string>
     <string name="zas_picture_loading">Chargement de l\'image de la fenêtre…</string>
     <string name="zas_picture_progress">Chargement de l\'image de la fenêtre : %1$d %%. Vous pourrez l\'autoriser une fois entièrement reçue.</string>
