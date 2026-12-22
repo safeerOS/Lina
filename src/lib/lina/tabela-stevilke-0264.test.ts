@@ -50,12 +50,12 @@ describe("lastnikove tabele ohranijo stevilke", () => {
         '<row r="2"><c r="A2" t="s"><v>1</v></c><c r="B2" s="1"><v>46085</v></c><c r="C2" s="2"><v>46085.5</v></c><c r="D2" s="3"><v>1234.5600000000001</v></c></row>' +
         '<row r="3"><c r="B3" s="4"><v>0.22</v></c><c r="C3" s="5"><v>1.0625</v></c><c r="D3" s="6"><v>0.75</v></c><c r="E3" t="b"><v>1</v></c><c r="F3" t="str"><f>A1</f><v>A &amp; B</v></c><c r="G3"><v>-7</v></c></row>',
     );
-    assert.equal(await beri(b), "Dobavitelj |  |  | Znesek\nPapirnica | 2026-03-04 | 2026-03-04 12:00 | 1234.56\n | 22% | 25:30 | 18:00 | DA | A & B | -7");
+    assert.equal(await beri(b), "[list: List1]\nDobavitelj |  |  | Znesek\nPapirnica | 2026-03-04 | 2026-03-04 12:00 | 1234.56 EUR dni\n | 22% | 25:30 | 18:00 | DA | A & B | -7");
   });
 
   it("XLSX: koledar 1904, formula brez vrednosti in napaka v celici se povejo, ne izginejo", async () => {
     const b = xlsx('<row r="1"><c r="A1" s="1"><v>44623</v></c><c r="B1"><f>SUM(C1:C9)</f></c><c r="C1" t="e"><v>#DIV/0!</v></c></row>', '<workbook><workbookPr date1904="1"/></workbook>');
-    assert.equal(await beri(b), "2026-03-04 | [formula brez izracunane vrednosti] | #DIV/0!");
+    assert.equal(await beri(b), "[list: List1]\n2026-03-04 | [formula brez izracunane vrednosti] | #DIV/0!");
   });
 
   it("XLSX brez slogov in brez naslovov celic: stevilke vseeno ostanejo", async () => {
@@ -65,11 +65,11 @@ describe("lastnikove tabele ohranijo stevilke", () => {
       { pot: "xl/workbook.xml", vsebina: zListom("<workbook/>") },
       { pot: "xl/worksheets/sheet1.xml", vsebina: "<worksheet><sheetData><row><c><v>120</v></c><c><v>1E-3</v></c></row></sheetData></worksheet>" },
     ]);
-    assert.equal(await beri(b), "120 | 0.001");
+    assert.equal(await beri(b), "[list: List1]\n120 | 0.001");
   });
 
   it("oddaljen naslov celice ne napihne vrstice in ne podre branja", async () => {
-    assert.equal(await beri(xlsx('<row r="1"><c r="XFD1"><v>5</v></c></row>')), "5");
+    assert.equal(await beri(xlsx('<row r="1"><c r="XFD1"><v>5</v></c></row>')), "[list: List1]\n5");
   });
 
   it("znanje za klice ostane brez cen (privzeto)", async () => {
@@ -95,7 +95,7 @@ describe("lastnikove tabele ohranijo stevilke", () => {
       { pot: "_rels/.rels", vsebina: povezave([["rId1", "officeDocument", "word/document.xml"]]) },
       { pot: "word/_rels/document.xml.rels", vsebina: povezave([["rId7", "header", "header1.xml"]]) },
       { pot: "word/document.xml", vsebina: `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body><w:tbl><w:tr>${c("Papir")}${c("")}${c("12,50")}</w:tr><w:tr>${c("Toner")}${c("2")}${c("99,90")}</w:tr></w:tbl><w:sectPr><w:headerReference w:type="default" r:id="rId7"/></w:sectPr></w:body></w:document>` },
-      { pot: "word/header1.xml", vsebina: "<w:hdr><w:p><w:r><w:t>Racun 2026-117</w:t></w:r></w:p></w:hdr>" },
+      { pot: "word/header1.xml", vsebina: '<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>Racun 2026-117</w:t></w:r></w:p></w:hdr>' },
     ]);
     const vrstice = (await beri(b, "racun.docx")).split("\n").map((v) => v.replace(/\s+/g, " ").trim());
     assert.deepEqual(vrstice.filter(Boolean), ["Papir | | 12,50 |", "Toner | 2 | 99,90 |", "[glava]", "Racun 2026-117"]);
@@ -104,7 +104,7 @@ describe("lastnikove tabele ohranijo stevilke", () => {
   it("XLSX z zelo dolgo obliko in veliko slogi se prebere pravocasno", async () => {
     const oblika = Array.from({ length: 200_000 }, (_, i) => ((i * 7919) % 9973).toString(36).replace(/[dmyhsa]/g, "x")).join("");
     const slogi = `<styleSheet><numFmts><numFmt numFmtId="200" formatCode="${oblika}"/></numFmts><cellXfs>${'<xf numFmtId="200"/>'.repeat(5000)}</cellXfs></styleSheet>`;
-    assert.equal(await beri(xlsx('<row r="1"><c r="A1" s="3"><v>5</v></c></row>', "<workbook/>", slogi)), "5");
+    assert.equal(await beri(xlsx('<row r="1"><c r="A1" s="3"><v>5</v></c></row>', "<workbook/>", slogi)), "[list: List1]\n5");
   });
 
   it("orodje preberi_dokument vrne zneske in jasno pove, ce je prebran samo zacetek", async () => {

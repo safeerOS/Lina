@@ -137,10 +137,11 @@ export async function uvoziNarocila(mapa: string, dir?: string): Promise<IzidUvo
         continue;
       }
       if (!vrstaDokumenta(v.name, bajti)) throw new NapakaDokumenta("vrsta");
-      // skritih listov, vrstic in celic Excel ne pokaze: delavec jih ne uvozi (skrit list ne porabi meje), lastnik pa to vidi med preskocenimi
+      // skritih listov, vrstic in celic Excel ne pokaze: delavec jih ne uvozi (skrit list ne porabi meje); to in vsak dvom bralnika
+      // (nevidni znaki, nepreverjena vidnost, neprebran komentar ali sledena sprememba) lastnik vidi med opozorili uvoza
       const r = await surovIzvlecek(v.name, bajti, { ...MEJE_LASTNIKA, brezSkritih: true });
       const vidne = vidneVrstice(r);
-      for (const razlog of r.izpusceno ?? []) if (razlog === "skrito" || razlog === "skritiListi") izid.preskoceno.push({ datoteka: v.name, razlog });
+      for (const razlog of r.izpusceno ?? []) izid.preskoceno.push({ datoteka: v.name, razlog });
       // jedro besedilo nad mejo vrne daljse od meje (= skrajsano), zastavico postavi samo za tabele
       if (r.skrajsano || (r.besedilo?.length ?? 0) > MEJE_LASTNIKA.znakov) izid.preskoceno.push({ datoteka: v.name, razlog: "skrajsano" });
       if (vidne) {

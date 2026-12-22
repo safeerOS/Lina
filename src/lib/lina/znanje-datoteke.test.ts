@@ -112,7 +112,7 @@ const ODT = zip([
   {
     ime: "content.xml",
     vsebina:
-      '<?xml version="1.0"?><office:document-content><office:body><office:text><text:h>Storitve</text:h>' +
+      '<?xml version="1.0"?><office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:text><text:h>Storitve</text:h>' +
       "<text:p>Montaža<text:s/>kuhinj &amp; omar</text:p><text:p>Izdelava stopnic po meri<text:line-break/>iz hrasta</text:p>" +
       "</office:text></office:body></office:document-content>",
   },
@@ -244,7 +244,7 @@ describe("izvlecek besedila iz dokumentov", () => {
 
   it("DOCX in ODT: samo dovoljeno besedilo (kode polj, odmiki slik, izbrisano, komentarji in sledenje sprememb ne)", () => {
     const d = besediloDocx(
-      '<w:body><w:p><w:r><w:instrText> HYPERLINK "x" </w:instrText></w:r><w:r><w:t>Mize</w:t></w:r>' +
+      '<w:body><w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> HYPERLINK "x" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>Mize</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>' +
         '<wp:positionH><wp:posOffset>914400</wp:posOffset></wp:positionH><w:del w:id="1"/><w:r><w:t xml:space="preserve"> po meri</w:t></w:r></w:p>' +
         '<w:p><w:del><w:r><w:delText>staro</w:delText></w:r></w:del><w:r><w:t>Stoli</w:t></w:r></w:p></w:body>',
     );
@@ -260,8 +260,8 @@ describe("izvlecek besedila iz dokumentov", () => {
   it("pokvarjen XML (same oznake brez konca) se razcleni v linearnem casu", async () => {
     const zacetek = Date.now();
     for (const xml of ["<w:t>" + "<".repeat(1_000_000), "<w:t>" + "a<b".repeat(100_000), "<" + "x".repeat(300_000)]) {
-      besediloDocx(xml);
-      besediloOdt(xml);
+      // nepravilen XML je neberljiv, nikoli delno prebran
+      for (const beri of [besediloDocx, besediloOdt]) assert.throws(() => beri(xml), (e: { razlog?: string }) => e.razlog === "poskodovan");
     }
     // brez korena w:document v prostoru Word ni dokument Word (pravilo 7): neberljivo, hitro
     await assert.rejects(izvleciBesedilo("a.docx", zip([{ ime: "word/document.xml", vsebina: "<".repeat(200_000), shrani: true }])), (e: { razlog?: string }) => e.razlog === "poskodovan");

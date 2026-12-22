@@ -166,3 +166,25 @@ test("pregled bralnika: skrito besedilo DOCX in skrajsano branje (preko meje zna
   assert.ok(r.preskoceno.some((p: { datoteka: string; razlog: string }) => p.datoteka === "nalog.docx" && p.razlog === "skrito"), JSON.stringify(r.preskoceno));
   assert.ok(r.preskoceno.some((p: { datoteka: string; razlog: string }) => p.datoteka === "veliko.docx" && p.razlog === "skrajsano"), JSON.stringify(r.preskoceno));
 });
+
+test("pregled 22. 12.: vse oznake bralnika so med opozorili uvoza in imajo svoje besedilo v obeh jezikih", async () => {
+  const koren = await mkdtemp(path.join(tmpdir(), "lina-nar-oznake-"));
+  const vir = path.join(koren, "vir");
+  await mkdir(vir);
+  const { ustvariZip } = await import("./zunanja-koda.ts");
+  const { enN, slN } = await import("./besedila-narocila.ts");
+  const P = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+  const odst = (t: string, r = "") => `<w:p><w:r><w:rPr>${r}</w:rPr><w:t>${t}</w:t></w:r></w:p>`;
+  const telo = `${odst("Nalog: K-1")}${odst("Stranka: Demo")}${odst("Skrito", "<w:vanish/>")}${odst("Koli\u200bcina: 5")}${odst("Neznana barva", '<w:color w:val="FFFFFF" w:themeColor="accent1"/>')}<w:p><w:del w:id="1" w:author="a"><w:r><w:delText>stara cena</w:delText></w:r></w:del></w:p>`;
+  await writeFile(
+    path.join(vir, "nalog.docx"),
+    ustvariZip([
+      { pot: "_rels/.rels", vsebina: `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="${P}/officeDocument" Target="word/document.xml"/></Relationships>` },
+      { pot: "word/document.xml", vsebina: `<w:document xmlns:w="${W}"><w:body>${telo}</w:body></w:document>` },
+    ]),
+  );
+  const razlogi = (await uvoziNarocila(vir, path.join(koren, "podatki"))).preskoceno.map((p: { razlog: string }) => p.razlog).sort();
+  assert.deepEqual(razlogi, ["neprebrano", "nevidniZnaki", "pregled", "skrito"]);
+  for (const r of razlogi) for (const b of [slN, enN]) assert.ok((b as Record<string, string>)[`razlog_${r}`], r);
+});
