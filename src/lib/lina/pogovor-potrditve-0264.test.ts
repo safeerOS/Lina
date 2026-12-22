@@ -312,12 +312,12 @@ process.stdin.destroy();`);
     const t = await priprava("V redu.");
     const caka = await CAKAJOCE["dejanje tekoce naloge"]!(t);
     ucniDodatek(t);
-    const odgovori = ["Odpri Gimp.", "Zakleni računalnik.", "Vsak dan ob 8 preverim temperaturo stiskalnice.", "Popravi datoteko v mapi projekta.", "glasnost na 30", "ne", "da"];
+    const odgovori = ["Odpri Gimp.", "Zakleni računalnik.", "Vsak dan ob 8 preveri temperaturo stiskalnice.", "Vsak dan ob 8 preverim temperaturo stiskalnice.", "Popravi datoteko v mapi projekta.", "glasnost na 30", "ne", "da"];
     for (const b of odgovori) {
       const o = (await t.reci(b)).besedilo;
       assert.match(o, V_URI, b);
       // sporocilo, ki je sicer ukaz, program ali rutina: Lina pove, da ga ni izvedla in kako uro zapre
-      assert.equal(/ukaza nisem izvedla[^\n]*»konec«/.test(o), /Odpri|Zakleni|Vsak dan|glasnost/.test(b), `${b}: ${o}`);
+      assert.equal(/ukaza nisem izvedla[^\n]*»konec«/.test(o), /Odpri|Zakleni|preveri |glasnost/.test(b), `${b}: ${o}`);
     }
     assert.match((await t.reci("zaženi nalogo: preglej mapo")).besedilo, /»konec«/);
     await shraniIzbiroJezika("en", t.token, t.root);

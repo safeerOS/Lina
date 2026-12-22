@@ -100,6 +100,11 @@ describe("n8n.ts: urnik in sestava toka iz opisa (SL/EN)", () => {
     assert.equal(min?.vrsta, "minutno");
     assert.equal(min?.interval, 15);
 
+    // ista ura kot pri rutinah; urnika, ki ga ne zmore, ne ugiba (22. 12. 2026: »pol osmih« je bilo 8.00, »torek in petek« samo torek)
+    for (const [opis, izid] of [["vsak dan ob 7h mi pošlji novice", "07:00"], ["vsak dan ob 7 zvečer mi pošlji novice", "19:00"], ["vsak dan ob pol osmih mi pošlji novice", "07:30"], ["vsak torek ob 8h preveri", "08:00"]] as const)
+      assert.match(razberiUrnikIzOpisa(opis)?.opisSl ?? "", new RegExp(izid), opis);
+    for (const opis of ["vsak torek in petek ob 8 preveri", "vsak dan ob 7 in 19 preveri", "vsak dan ob 25h preveri"]) assert.equal(razberiUrnikIzOpisa(opis), null, opis);
+
     const rocni = sestaviTokIzOpisa("pripravi tedenski povzetek opravil");
     assert.equal(rocni.definicija.nodes[0]?.type, "n8n-nodes-base.manualTrigger");
     assert.equal(rocni.urnikOpis, null);

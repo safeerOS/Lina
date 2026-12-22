@@ -1,0 +1,346 @@
+/** Delovna mapa naloge (merilo 20 nalog, 22. 12. 2026): vprasanje o disku ali mapi Prejeto je dobilo listino za ~/Dokumenti (prva dovoljena). */
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { asistentPogovor } from "./asistent-pogovor.server.ts";
+import { setupOwner } from "./auth.server.ts";
+import { ukazClaudeNalog } from "./claude-naloge.server.ts";
+import { izberiDelovnoMapo, zapisanePoti } from "./delovna-mapa.server.ts";
+import { nastaviProgramerskoNalogoZaPreizkus, pocakajProgramerskoNalogo, zacniProgramerskoNalogo, zaznajDatotecnoNalogo, zaznajProgramerskoNalogo } from "./programerska-naloga.server.ts";
+import { ciljNalogeIzPogovora, mapaProgramerske, pripraviHitriZagon, zeliNovProjekt } from "./hiter-zagon-orkestratorja.server.ts";
+import { drugiAktivniVMapi, odpriProjekt, preberiProjekt, zapisiProjekt } from "./projekt.server.ts";
+
+const DOM = "/home/lastnik";
+const V = ["/home/lastnik/Dokumenti", "/home/lastnik/Prejeto", "/home/lastnik/Slike", "/home/lastnik/projekti/lina"];
+const mapa = (cilj: string, dovoljene: string[] = V) => izberiDelovnoMapo(cilj, dovoljene, DOM);
+
+type Okolje = { mape?: string[]; prepovedane?: string[]; pripravi?: (dom: string) => Promise<void> };
+/** Domaca mapa na disku z mapami in Linin podatkovni imenik s potrjenim seznamom dovoljenih. */
+const vDomu = (delo: (dir: string, dom: string, token: string) => Promise<void>, o: Okolje = {}) => async (): Promise<void> => {
+  const koren = await realpath(await mkdtemp(path.join(tmpdir(), "lina-mapa-")));
+  const [dir, dom] = [path.join(koren, "d"), path.join(koren, "h")];
+  const prej = { HOME: process.env.HOME, LINA_DATA: process.env.LINA_DATA };
+  try {
+    const mape = (o.mape ?? ["Dokumenti", "Prejeto", "Slike"]).map((m) => path.join(dom, m));
+    await mkdir(dir, { recursive: true });
+    await o.pripravi?.(dom);
+    for (const m of mape) await mkdir(m, { recursive: true });
+    Object.assign(process.env, { HOME: dom, LINA_DATA: dir });
+    const token = await setupOwner("geslo-test-1234", dir);
+    await ukazClaudeNalog(token, { ukaz: "mape", mape }, dir);
+    await ukazClaudeNalog(token, { ukaz: "prepovedane", mape: (o.prepovedane ?? []).map((m) => path.join(dom, m)) }, dir);
+    await delo(dir, dom, token);
+  } finally {
+    for (const [k, v] of Object.entries(prej)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    await rm(koren, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
+  }
+};
+
+describe("delovna mapa", () => {
+  it("zapisana pot: dovoljena mapa, v kateri je (najgloblja); zunaj dovoljenih nobena", () => {
+    assert.equal(mapa("sestej zneske v ~/Dokumenti/racuni-november.csv"), V[0]);
+    assert.equal(mapa("v ~/Slike/izlet preimenuj slike po datumu"), V[2]);
+    assert.equal(mapa("popravi /home/lastnik/projekti/lina/src/a.ts"), V[3]);
+    assert.equal(mapa("popravi ~/projekti/lina", [...V, "/home/lastnik/projekti"]), V[3]);
+    assert.equal(mapa("preberi ~/Zasebno/a.txt"), null);
+    assert.equal(mapa("preberi ~/Dokumenti2/a.txt"), null, "podobno ime ni ista mapa");
+    assert.equal(mapa("primerjaj ~/Dokumenti/a.txt in ~/Slike/b.txt"), null, "dve mapi: nobena ni »delovna«");
+  });
+  it("mapa, omenjena po imenu", () => {
+    assert.equal(mapa("povej, katera mapa v Prejeto zaseda največ"), V[1]);
+    assert.equal(mapa("preglej mapo prejeto."), V[1]);
+    assert.equal(mapa("v Lina-naloge ustvari a.txt", [...V, "/home/lastnik/Lina-naloge"]), "/home/lastnik/Lina-naloge");
+    assert.equal(mapa("napiši dokument o prejetih slikah"), null, "besedi dokument in slikah nista imeni map");
+    assert.equal(mapa("primerjaj Prejeto in Slike"), null);
+  });
+  it("brez omembe: Linina, edina dovoljena, sicer nobena", () => {
+    assert.equal(mapa("preglej sistemski disk in povej, koliko je še prostora"), null);
+    assert.equal(mapa("Preveri projekt", ["/home/lastnik/delo"]), "/home/lastnik/delo");
+    assert.equal(mapa("ustvari a.txt", [...V, "/home/lastnik/Lina-naloge"]), "/home/lastnik/Lina-naloge");
+    assert.equal(mapa("karkoli", []), null);
+  });
+  it("nov projekt prepozna tudi v sklonu in pomanjsevalnici", () => {
+    for (const c of ["naredi programček gorivo.js", "naredi programcek za porabo", "ustvari novo aplikacijo", "pripravi skripto za kopijo", "zgradi spletno stran", "naredi program", "create a new app", "write a script"])
+      assert.equal(zeliNovProjekt(c), true, c);
+    for (const c of ["preglej program", "odpri aplikacijo", "naredi povzetek", "povej, kaj naredi ta skripta"]) assert.equal(zeliNovProjekt(c), false, c);
+  });
+});
+
+/** Pregled 22. 12. 2026, najdba 6. »~/x« ta mapa; »-« ni jasno (z Linino mapo ~/Lina-naloge, brez nje nobena); »!« nobena tudi z njo. */
+describe("ime mape v sklonu, nagovor in poti zunaj dovoljenih map", () => {
+  for (const [cilj, prav] of [
+    ["preglej datoteke v Prejetem", "~/Prejeto"], ["poglej v Dokumentih katere datoteke so največje", "~/Dokumenti"], ["v Slikah poišči duplikate", "~/Slike"], ["iz Prejetega premakni slike", "~/Prejeto"], ["iz Dokumentov kopiraj račune", "~/Dokumenti"],
+    ["v mapi prejeto poišči račune", "~/Prejeto"], ["v dokumentih poišči račune", "~/Dokumenti"], ["uredi Slike po datumu", "~/Slike"], ["v projektu lina popravi napako", "~/projekti/lina"], ["check the Documents folder", "!"],
+    ["uredi slike po datumu", "-"], ["v dokumentih stranke preveri datume", "-"], ["napiši dokument za stranko", "-"], ["naredi seznam slik", "-"],
+    ["Lina, naredi seznam mojih računov", "-"], ["Lina preglej disk", "-"], ["Hej Lina, poišči duplikate", "-"],
+    ["primerjaj Prejeto in Slike", "!"], ["premakni pdf-je iz Prejeto v Dokumente", "!"],
+    ["preglej mapo /srv/arhiv/Slike in poišči duplikate", "!"], ["preglej /data/Dokumenti/racuni", "!"], ["preberi /etc/hosts in povej", "!"], ["preglej /run/media/lastnik/USB/Slike", "!"], ["preglej /media/usb/a.txt", "!"], ["preglej C:\\Users\\x\\Slike", "!"], ["preglej ~/Dokumenti/a.txt (glej tudi /etc/passwd)", "!"],
+    ["preglej $HOME/Zasebno", "!"], ["preglej ~drugi/Slike", "!"], ["preglej ../Slike", "!"], ["preglej ~/Slike\\ stare", "!"], ["preglej file:///home/lastnik/Slike/a.jpg", "~/Slike"], ["preberi https://primer.si/Slike/a.html in povzemi", "-"],
+  ] as const)
+    it(`${cilj} -> ${prav}`, () => {
+      const kratko = (m: string | null) => m?.replace(DOM, "~") ?? null;
+      assert.equal(kratko(mapa(cilj)), prav.startsWith("~") ? prav : null);
+      assert.equal(kratko(mapa(cilj, [...V, `${DOM}/Lina-naloge`])), prav.startsWith("~") ? prav : prav === "-" ? "~/Lina-naloge" : null);
+    });
+  it("ulomek, hitrost in URL niso pot", () => {
+    for (const c of ["naredi 10 km/h in 9/12", "da/ne", "poraba je ~5 GB", "preberi https://primer.si/a/b"]) assert.deepEqual(zapisanePoti(c, DOM), [], c);
+  });
+});
+
+describe("nov projekt brez jasne mape (najdba 7)", () => {
+  it("pogovorne oblike prepozna, »projektno poročilo« ni nov projekt", () => {
+    for (const c of ["naredi mi program", "naredi mi programček", "napiši program", "napiši skripto za kopiranje", "naredi majhen program", "sprogramiraj igro", "naredi kalkulator", "build a small tool", "make me an app"]) assert.equal(zeliNovProjekt(c), true, c);
+    for (const c of ["naredi projektno poročilo", "naredi programski načrt", "naredi stran v Excelu", "write tools list", "pripravi projekte za tisk", "naredi kopijo programa"]) assert.equal(zeliNovProjekt(c), false, c);
+  });
+  it("gre v svezo mapo pod ~/Lina-naloge, nikoli v prvo dovoljeno; omenjena mapa velja", vDomu(async (dir, dom) => {
+    const a = await pripraviHitriZagon(dir, "naredi program za porabo goriva", dom);
+    assert.ok(a.samodejnoUstvarjena && a.delovnaMapa!.startsWith(path.join(dom, "Lina-naloge") + path.sep), String(a.delovnaMapa));
+    const b = await pripraviHitriZagon(dir, "naredi program v mapi Prejeto", dom);
+    assert.equal(path.dirname(b.delovnaMapa!), path.join(dom, "Prejeto"));
+    assert.deepEqual(await readdir(path.join(dom, "Dokumenti")), []);
+  }));
+  it("dve omenjeni mapi: Lina vprasa in ne ustvari nicesar, tudi v pogovoru", vDomu(async (dir, dom, token) => {
+    const z = await pripraviHitriZagon(dir, "naredi program v Prejeto in Slike", dom);
+    assert.equal(z.delovnaMapa, null);
+    assert.match(z.vprasanje!.sl, /^Nisem še začela: v katero mapo naj dam nov projekt\? Dovoljene mape: ~\/Dokumenti, ~\/Prejeto, ~\/Slike\./);
+    assert.match((await asistentPogovor("naredi program v Prejeto in Slike", token, dir)).zgodovina.at(-1)!.besedilo, /Nisem še začela: v katero mapo/);
+    assert.deepEqual((await readdir(dom)).filter((m) => !m.startsWith(".")), ["Dokumenti", "Prejeto", "Slike"]);
+    for (const m of ["Dokumenti", "Prejeto", "Slike"]) assert.deepEqual(await readdir(path.join(dom, m)), []);
+  }));
+  it("v povedani mapi, ki je povezava z drugim imenom, in z jezikom programa: v njej, ne tiho v ~/Lina-naloge", vDomu(async (dir, dom) => {
+    for (const c of ["naredi mi program v Strankah", "napiši skripto za uvoz v Strankah", "naredi igro kača v mapi Stranke", "write a quick bash script v Strankah", "napiši nov node program v Strankah"])
+      assert.equal(path.dirname((await pripraviHitriZagon(dir, c, dom)).delovnaMapa ?? "/"), await realpath(path.join(dom, "Stranke")), c);
+    for (const c of ["create a small python script", "write a quick bash script", "napiši nov node program"])
+      assert.ok((await pripraviHitriZagon(dir, c, dom)).delovnaMapa?.startsWith(path.join(dom, "Lina-naloge") + path.sep), c);
+    assert.ok((await pripraviHitriZagon(dir, "write a quick bash script v Prejeto in Strankah", dom)).vprasanje);
+  }, { mape: ["Stranke", "Prejeto"], pripravi: async (dom) => {
+    for (const m of [".", "../zunaj/Klienti"]) await mkdir(path.join(dom, m), { recursive: true });
+    await symlink(path.join(dom, "../zunaj/Klienti"), path.join(dom, "Stranke"));
+  } }));
+  it("prepovedana ~/Lina-naloge: vprasanje namesto naloge v mapi, kamor orodja ne smejo", vDomu(async (dir, dom) => {
+    const z = await pripraviHitriZagon(dir, "naredi program za porabo goriva", dom);
+    assert.ok(z.vprasanje && z.delovnaMapa === null);
+  }, { prepovedane: ["Lina-naloge"] }));
+  it("naloga, ki spreminja datoteke, brez jasne mape: listina to pove; samo branje ne", vDomu(async (dir, _dom, token) => {
+    const povej = async (s: string) => (await asistentPogovor(s, token, dir)).zgodovina.at(-1)!.besedilo;
+    assert.match(await povej("popravi napako v skripti in poženi preizkuse"), /Mape nisem razbrala/);
+    assert.doesNotMatch(await povej("nova naloga: preglej sistemski disk in povej, koliko je še prostora"), /Mape nisem razbrala/);
+  }));
+});
+
+/**
+ * Drugi pregled, najdbe 1, 2 in 12: mape na disku. »~/x« dela v tej mapi; »?« vpraša, preden kaj naredi; »!« teče brez delovne mape (pot obstaja
+ * zunaj dovoljenih); »+« nova mapa pod ~/Lina-naloge.
+ */
+describe("povedana mapa na disku: povezava, izbrisana, s presledkom, istoimenska", () => {
+  const izid = async (dir: string, dom: string, cilj: string): Promise<string> => {
+    const r = await pripraviHitriZagon(dir, cilj, dom);
+    if (r.vprasanje) return "?";
+    const dok = await realpath(path.join(dom, "Dokumenti")).catch(() => dom);
+    const m = r.delovnaMapa?.replace(dok, dok === dom ? dom : `${dom}/Dokumenti`).replace(dom, "~") ?? "!";
+    return r.samodejnoUstvarjena && m.startsWith("~/Lina-naloge/") ? "+" : m;
+  };
+  const zunaj = async (dom: string) => {
+    for (const m of ["../zunaj/RealDok", "Slike stare", "Zaprto", "arhiv", "Prejeto"]) await mkdir(path.join(dom, m), { recursive: true });
+    await symlink(path.join(dom, "../zunaj/RealDok"), path.join(dom, "Dokumenti"));
+    await symlink("/etc", path.join(dom, "Prejeto", "etc-povezava"));
+    await writeFile(path.join(dom, "Dokumenti", "računi.csv"), "1\n");
+  };
+  const MAPE = ["Dokumenti", "Moji dokumenti", "Računi", "Prejeto", "Slike", "Letni izpisi"];
+  it("ime in pot dasta povedano mapo, sicer vprašanje; nikoli krajša, sosednja ali Linina", vDomu(async (dir, dom) => {
+    await rm(path.join(dom, "Letni izpisi"), { recursive: true });
+    for (const [cilj, prav] of [
+      ["v Dokumentih popravi napako v a.py", "~/Dokumenti"], ["preglej ~/Dokumenti/računi.csv in povej vsoto", "~/Dokumenti"], ["v ~/Dokumenti/nova mapa naredi povzetek", "~/Dokumenti"],
+      ["v Letnih izpisih popravi napako v a.py", "?"], ["v mapi Letni izpisi popravi napako", "?"], ["preglej ~/Letni izpisi in povej vsoto", "?"],
+      ["v mapi Glasba poišči dvojnike", "?"], ["v mapi Zaprto popravi napako v a.py", "?"], ["v Zaprtem zbriši dvojnike", "?"], ["zbriši dvojnike v arhivu", "?"], ["naredi program v mapi Programi", "?"], ['v mapi "stare stvari" zbriši dvojnike', "?"],
+      ["popravi napako v ~/Zaprto/a.py", "!"], ["popravi napako v ~/Prejeto/etc-povezava/passwd", "!"], ["zbriši dvojnike, razen v Slikah", "!"], ["zbriši dvojnike, a ne v ~/Slike", "!"],
+      ["iz mape Zaprto naredi delovno kopijo in popravi napako", "!"], ["naredi program za porabo goriva", "+"],
+      ["preglej mapo ~/Moji dokumenti in poišči račune", "~/Moji dokumenti"], ["naredi stran v mapi ~/Moji dokumenti", "~/Moji dokumenti"], ['preglej "~/Moji dokumenti" in poišči račune', "~/Moji dokumenti"], ["preglej »~/Moji dokumenti/letni« in poišči račune", "~/Moji dokumenti"],
+      ["v Mojih dokumentih poišči račune", "~/Moji dokumenti"], ["preglej ~/moji dokumenti.", "~/Moji dokumenti"], ["v ~/racuni poišči zadnjega", "~/Računi"],
+      ["zbriši podvojene datoteke v ~/Slike stare", "!"], ["popravi napako v ~/Slike stare/a.py", "!"], ["v mapi Slike stare zbriši dvojnike", "?"], ["v Slikah starih zbriši dvojnike", "?"], ["uredi Slike stare po datumu", "?"],
+      ["v ~/Slike stare datoteke premakni v smeti", "?"], ["zbriši podvojene datoteke v ~/Slike nove", "?"], ["preglej ~/Prejto in povej, kaj je v njej", "?"], ["naredi program v ~/Prejto", "?"], ['zbriši dvojnike v "~/Slike nove"', "?"],
+      ["ustvari v ~/Slike datoteko a.txt", "~/Slike"], ["zbriši datoteke v ~/Slike starejše od 30 dni", "~/Slike"], ["zbriši dvojnike v ~/Slike in povej, koliko jih je", "~/Slike"], ["v ~/Slike poišči dvojnike", "~/Slike"], ["preglej ~/Slike natančno.", "~/Slike"],
+    ] as const)
+      assert.equal(await izid(dir, dom, cilj), prav, cilj);
+  }, { mape: MAPE, pripravi: zunaj }));
+  it("lastnik še nima seznama map: mapa, ki je ni, ne ustavi ukaza; obstoječa in vpisana, a izbrisana sta vprašanje", async () => {
+    const NI = /Prejeto(?:\/a\.py)?« ni v dovoljenih mapah in nobena druga mapa zdaj ni dovoljena\./;
+    await vDomu(async (dir, dom) => {
+      for (const c of ["v Prejetem naredi poročilo o porabi", "popravi napako v Prejetem"]) assert.match((await pripraviHitriZagon(dir, c, dom)).vprasanje?.sl ?? "", NI, c);
+      assert.deepEqual(await mapaProgramerske(dir, "napiši program za porabo v mapi Glasba in preizkuse zanj", null, false, dom), { mapa: null }, "programerska pot: privzeta nova mapa, ki jo odgovor pove");
+      for (const [cilj, prav] of [["popravi napako v skripti ~/projekti/orodje/zazeni.py", "!"], ["v mapi linine ideje naredi osnutek videza programa", "+"], ["v mapi linine ideje naredi osnutek videza programa", "?"]] as const) assert.equal(await izid(dir, dom, cilj), prav, `${cilj} (${prav})`); // druga: ~/Lina-naloge je ze dovoljena
+    }, { mape: [], pripravi: async (dom) => void (await mkdir(path.join(dom, "Prejeto"), { recursive: true })) })();
+    await vDomu(async (dir, dom) => {
+      await rm(path.join(dom, "Prejeto"), { recursive: true });
+      for (const c of ["v Prejetem naredi poročilo o porabi", "popravi napako v ~/Prejeto/a.py"]) assert.match((await pripraviHitriZagon(dir, c, dom)).vprasanje?.sl ?? "", NI, c);
+    }, { mape: ["Prejeto"] })();
+  });
+  it("mape »Slike stare« ni nikjer: vprašanje, ne ~/Slike", vDomu(async (dir, dom) => {
+    for (const [cilj, prav] of [["v mapi Slike stare zbriši dvojnike", "?"], ["v Slikah starih zbriši dvojnike", "?"], ["v mapi Slike 2020 zbriši dvojnike", "?"], ["zbriši datoteke v Prejeto starejše od 30 dni", "~/Prejeto"], ["v Slikah stare datoteke zbriši", "~/Slike"]] as const)
+      assert.equal(await izid(dir, dom, cilj), prav, cilj);
+  }));
+  it("~/Slike in ~/Slike stare, obe dovoljeni: vedno tista, ki je napisana", vDomu(async (dir, dom) => {
+    for (const [cilj, prav] of [
+      ["zbriši podvojene datoteke v ~/Slike stare", "~/Slike stare"], ["v ~/Slike stare zbriši dvojnike", "~/Slike stare"], ["v mapi Slike stare zbriši dvojnike", "~/Slike stare"], ["v ~/slike_stare zbriši dvojnike", "~/Slike stare"],
+      ["zbriši podvojene datoteke v ~/Slike", "~/Slike"], ["v Slikah zbriši dvojnike", "~/Slike"], ["v ~/Slike stare datoteke premakni v smeti", "?"], ["premakni dvojnike iz ~/Slike v ~/Slike stare", "!"],
+      [`popravi napako v ${path.join(dom, "Slike stare")}/a.py`, "~/Slike stare"], [`naloga\n[Izbrana pot: ${path.join(dom, "Slike stare")}]`, "~/Slike stare"], [`naloga\n[Izbrana pot: ${path.join(dom, "Slike")}]`, "~/Slike"],
+    ] as const)
+      assert.equal(await izid(dir, dom, cilj), prav, cilj);
+    for (const odgovor of ["mapa je ~/Slike stare", 'v "~/Slike stare"']) assert.equal(await izid(dir, dom, ciljNalogeIzPogovora(["poišči in zbriši podvojene fotografije"], odgovor)), "~/Slike stare", odgovor);
+  }, { mape: ["Slike", "Slike stare"] }));
+  it("istoimenski mapi: vprašanje s potjo, odgovor po zgledu pa dela; zgled je omenjena mapa z vpisanim imenom", vDomu(async (dir, dom) => {
+    const vpr = async (cilj: string) => (await pripraviHitriZagon(dir, cilj, dom)).vprasanje?.sl ?? "";
+    const enaki = await vpr("napiši skripto v Slikah, ki preimenuje slike");
+    assert.match(enaki, /map z imenom Slike je več \(~\/a\/Slike, ~\/b\/Slike\).*»… v ~\/a\/Slike«/);
+    assert.equal(path.dirname((await pripraviHitriZagon(dir, "napiši skripto v ~/a/Slike, ki preimenuje slike", dom)).delovnaMapa ?? "/"), path.join(dom, "a"));
+    assert.match(await vpr("naredi program v Računih in Dokumentih"), /na primer »… v ~\/Računi«/);
+    assert.match(await vpr("naredi program v Dokumentih in Računih"), /na primer »… v ~\/Dokumenti«/, "ime, ki ga lastnik pozna, ne cilj povezave");
+    assert.match(await vpr("v mapi Zaprto popravi napako"), /^Nisem še začela: »~\/Zaprto« ni v dovoljenih mapah\. Dovoljene mape: ~\/a\/Slike, ~\/b\/Slike, ~\/Računi, ~\/Dokumenti\./);
+  }, { mape: ["a/Slike", "b/Slike", "Računi", "Dokumenti"], pripravi: zunaj }));
+});
+
+/** Drugi pregled, dodatno: programerska pot (program s preizkusi) je imenovano mapo prezrla, pot s presledkom pa odrezala. */
+describe("programerska pot dela v povedani mapi", () => {
+  it("ime mape: nova podmapa v njej; pot s presledkom: cela; nejasno: vprašanje z zgledom, ki dela", vDomu(async (dir, dom) => {
+    nastaviProgramerskoNalogoZaPreizkus({ dom, meje: async () => ({ prepovedane: [], podatki: dir }), zazeni: async () => ({ koda: 0, izpis: "" }), preveriPeskovnik: async () => null });
+    try {
+      const kam = async (cilj: string): Promise<string> => {
+        const z = zaznajProgramerskoNalogo(cilj) ?? zaznajDatotecnoNalogo(cilj);
+        assert.ok(z, cilj);
+        const odgovor = await zacniProgramerskoNalogo(dir, cilj, z, { model: async () => ({ ok: false, sporocilo: "ni modela" }) }, async () => undefined);
+        await pocakajProgramerskoNalogo(dir);
+        return / mapi (\/.*?) \(brez/.exec(odgovor)?.[1]?.replace(dom, "~") ?? odgovor;
+      };
+      const SLUG = "[a-z0-9-]+";
+      for (const [cilj, prav] of [
+        ["napiši program za porabo goriva in preizkuse zanj", `^~/Lina-naloge/${SLUG}$`], ["napiši program za porabo goriva v mapi Prejeto in preizkuse zanj", `^~/Prejeto/${SLUG}$`],
+        ["v Prejetem naredi program za porabo goriva in ga preizkusi", `^~/Prejeto/${SLUG}$`], ["napiši program za porabo v mapi Zaprto in preizkuse zanj", `^~/Zaprto/${SLUG}$`], ["napiši program za porabo v mapi računi in preizkuse zanj", `^~/Dokumenti/računi/${SLUG}$`],
+        ["napiši program v ~/Moji dokumenti/kalkulator in preizkuse zanj", "^~/Moji dokumenti/kalkulator$"], ["napiši program v ~/Moji\\ dokumenti/drugi in preizkuse zanj", "^~/Moji dokumenti/drugi$"],
+        ["napiši program v ~/Lina-naloge/prvi in preizkuse zanj", "^~/Lina-naloge/prvi$"],
+        ["napiši program za porabo v Prejeto in Slike ter preizkuse zanj", "^Nisem še začela: v katero mapo naj dam nov projekt\\? .*»… v ~/Prejeto/nov-projekt«"],
+        ["napiši program za porabo v mapi Glasba in preizkuse zanj", "^Nisem še začela: »Glasba« ni v dovoljenih mapah"],
+        ["napiši program v ~/moj projekt/kalkulator in preizkuse zanj", "^Nisem še začela: ne vem, ali misliš ~/moj ali ~/moj projekt\\. .*»… v \"~/moj/nov-projekt\"«"],
+      ] as const)
+        assert.match(await kam(cilj), new RegExp(prav), cilj);
+      assert.deepEqual((await readdir(dom)).filter((m) => !m.startsWith(".")).sort(), ["Dokumenti", "Lina-naloge", "Moji dokumenti", "Prejeto", "Slike", "Zaprto"], "odrezana pot ne ustvari ~/Moji");
+      await writeFile(path.join(dom, "Moji dokumenti", "a.ts"), "export const a = 1;\n");
+      assert.equal(zaznajProgramerskoNalogo("Napiši preizkuse z node:test za ~/Moji dokumenti/a.ts in jih zaženi"), null, "obstoječa koda ni nov program");
+      for (const c of ["zaženi nalogo: napiši program za porabo goriva", "zaženi enkrat: napiši program za porabo goriva"]) assert.equal(zaznajProgramerskoNalogo(c), null, "predpona »zaženi« ni zagon preizkusov");
+    } finally {
+      nastaviProgramerskoNalogoZaPreizkus(null);
+    }
+  }, { pripravi: async (dom) => { for (const m of ["Zaprto", "Moji dokumenti", "Dokumenti/računi"]) await mkdir(path.join(dom, m), { recursive: true }); } }));
+});
+
+describe("ena naloga na mapo, tudi ko mapa ni jasna (najdba 8)", () => {
+  const trk = async (prva: [string, string | null], druga: [string, string | null]): Promise<boolean> => {
+    const dir = await mkdtemp(path.join(tmpdir(), "lina-g4-"));
+    try {
+      const a = await odpriProjekt(dir, prva[0], { delovnaMapa: prva[1], potrdiTakoj: true });
+      await zapisiProjekt(dir, { ...(await preberiProjekt(dir, a.id))!, faza: "izvajam", nalogaOrkestratorja: "o-0123456789abcdef" });
+      const b = await odpriProjekt(dir, druga[0], { delovnaMapa: druga[1], potrdiTakoj: true });
+      assert.equal(await drugiAktivniVMapi(dir, b.id, druga[1], async () => false), null, "zastarel zapis ne zapre poti");
+      return (await drugiAktivniVMapi(dir, b.id, druga[1]))?.id === a.id;
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  };
+  for (const [ime, prva, druga, prav] of [
+    ["dve brez mape spreminjata datoteke", ["popravi napako v skripti", null], ["zbriši stare datoteke", null], true],
+    ["nova brez mape ob nalogi v mapi", ["popravi napako v a.py", "/tmp/slike"], ["popravi napako v skripti", null], true],
+    ["nova z zapisano mapo ob nalogi brez mape", ["popravi napako v skripti", null], ["popravi napako v a.py", "/tmp/slike"], false],
+    ["ena samo bere", ["popravi napako v skripti", null], ["preglej disk in povej, koliko je prostora", null], false],
+    ["razlicni mapi", ["popravi a.py", "/tmp/slike"], ["popravi b.py", "/tmp/dokumenti"], false],
+    ["ista mapa, tudi samo branje", ["popravi a.py", "/tmp/slike"], ["preglej datoteke", "/tmp/slike"], true],
+    // tretji pregled: neznan glagol ob datotekah je sprememba, navaden drugi pogovor pa ni nikoli zavrnjen
+    ...([["pospravi moje datoteke", "uredi datoteke"], ["organiziraj moje datoteke", "uredi datoteke"], ["uredi datoteke", "organiziraj moje slike"], ["uredi datoteke", "uredi dokumente"], ["tidy up my files", "clean my files"], ["rotate my logs", "clean my files"], ["edit my notes", "clean my files"], ["uredi moje zapiske", "pospravi moje datoteke"], ["pospravi mapo", "pospravi datoteke"],
+      ["sprazni moje stare datoteke", "preimenuj moje datoteke"], ["preimenuj moje datoteke", "sprazni moje stare datoteke"], ["znebi se starih slik", "počedi dokumente"], ["declutter my desktop", "purge old files"]] as const).map(([a, b]) => [`${a} | ${b}`, [a, null], [b, null], true] as const),
+    ...([["uredi datoteke", "izračunaj 5+6"], ["pospravi moje datoteke", "povej vic"], ["tidy up my files", "tell me a joke"], ["sprazni mapo", "prevedi stavek v angleščino"], ["izračunaj 5+6", "uredi datoteke"], ["zbriši stare datoteke", "preglej dokumente in povej, kaj je novega"], ["zbriši stare datoteke", "opomni me na sestanek"],
+      ["pospravi moje slike", "check my files and tell me what is new"]] as const).map(([a, b]) => [`${a} | ${b}`, [a, null], [b, null], false] as const),
+  ] as const)
+    it(`${ime}: ${prav ? "trk" : "smeta hkrati"}`, async () => assert.equal(await trk([...prva], [...druga]), prav));
+
+  // drugi pregled, najdba 3: mapo določi pripraviHitriZagon, prva naloga še teče
+  it("podmapa, nadmapa in naloga med dvema mapama štejejo kot ista mapa; povedana druga mapa ne zapre poti", vDomu(async (dir, dom) => {
+    for (const [prva, druga, prav] of [
+      ["popravi napako v skripti", "popravi napako v ~/Prejeto/a.py", false], ["popravi napako v ~/Zaprto/a.py", "popravi napako v ~/Prejeto/c.py", false],
+      ["popravi napako v ~/Prejeto/a.py", "popravi napako v skripti", true], ["popravi napako v ~/Prejeto/a.py", "popravi napako v ~/Prejeto/c.py", true], ["popravi napako v skripti", "zbriši stare datoteke", true],
+      ["naredi stran v mapi ~/Moji dokumenti", "popravi napako v ~/Moji\\ dokumenti/a.py", true], ["uredi datoteke v ~/Prejeto", "naredi program v mapi Prejeto", true], ["naredi program v mapi Prejeto", "naredi igro v mapi Prejeto", false],
+      ["premakni pdf-je iz Prejeto v Dokumente", "popravi napako v ~/Prejeto/c.py", true], ["uredi datoteke v ~/Prejeto in ~/Dokumenti", "uredi datoteke v ~/Prejeto", true], ["uredi datoteke v ~/Prejeto", "premakni pdf-je iz Prejeto v Dokumente", true],
+      ["uredi datoteke v ~/Prejeto in ~/Dokumenti", "popravi napako v ~/Slike/a.py", false], ["uredi datoteke v ~/Slike", "premakni pdf-je iz Prejeto v Dokumente", false],
+      ["preglej Prejeto in Dokumente in povej, kaj je v njih", "uredi datoteke v ~/Prejeto", false], ["premakni pdf-je iz Prejeto v Dokumente", "odstrani dvojnike v Dokumentih", true],
+      ["uredi datoteke v ~/Slike", "uredi datoteke v ~/Dokumenti, ne pa v ~/Slike", false], // izvzeta mapa ni mapa naloge
+      ["naredi program v mapi Prejeto", "uredi datoteke v ~/Prejeto", true], ["premakni pdf-je iz Prejeto v Dokumente", "pospravi ~/Prejeto", true],
+    ] as const) {
+      const odpri = async (cilj: string) => {
+        const { delovnaMapa } = await pripraviHitriZagon(dir, cilj, dom);
+        return { delovnaMapa, id: (await odpriProjekt(dir, cilj, { delovnaMapa, potrdiTakoj: true })).id };
+      };
+      const a = await odpri(prva);
+      const ziv = await zapisiProjekt(dir, { ...(await preberiProjekt(dir, a.id))!, faza: "izvajam", nalogaOrkestratorja: "o-0123456789abcdef" });
+      const b = await odpri(druga);
+      assert.equal((await drugiAktivniVMapi(dir, b.id, b.delovnaMapa))?.id === a.id, prav, `${prva} | ${druga}`);
+      await zapisiProjekt(dir, { ...ziv, faza: "ni-narejeno", razlog: "ustavil" });
+    }
+  }, { mape: ["Dokumenti", "Prejeto", "Slike", "Moji dokumenti"], pripravi: async (dom) => { await mkdir(path.join(dom, "Zaprto"), { recursive: true }); } }));
+});
+
+/** Tretji pregled (22. 12. 2026): »skripto, ki premakne slike iz ~/Prenosi v ~/Slike« je nastala v ~/Prenosi. »~/x« ta mapa, »+« nova pod ~/Lina-naloge, »?« vprašanje. */
+describe("nov program: njegovo mapo pove samo glavni stavek", () => {
+  const CILJI: ReadonlyArray<readonly [string, string]> = [
+    ["napiši skripto, ki premakne slike iz ~/Prejeto v ~/Slike, in jo poženi", "+"], ["naredi program, ki bere ~/Dokumenti/a.csv", "+"], ["naredi program, ki bere ~/Dokumenti/a.csv in izpiše vsoto", "+"],
+    ["napiši skripto, da premakne slike iz ~/Prejeto v ~/Slike", "+"], ["naredi program, ki briše ~/Zaprto/a.txt", "+"], ["napiši skripto, ki preimenuje slike v Slikah", "+"], ["napiši skripto, ki v mapi Slike preimenuje slike", "+"],
+    ["naredi program, ki prebere ~/Dokumenti/a.csv in shrani vsoto v ~/Slike", "+"], ["naredi program, katerega vhod je ~/Dokumenti/a.csv", "+"], ["naredi program, ki bere ~/Dokumenti/a.csv, ~/Slike in ~/Prejeto", "+"],
+    ["naredi program, ki bere ~/Dokumenti/a.csv, in ga shrani v ~/Prejeto", "~/Prejeto"], ["naredi program, ki bere ~/Dokumenti/a.csv. Shrani ga v ~/Prejeto.", "~/Prejeto"], ["naredi program, ki bere ~/Dokumenti/a.csv, v ~/Prejeto", "~/Prejeto"],
+    ["v ~/Prejeto naredi program, ki bere ~/Dokumenti/a.csv", "~/Prejeto"], ["v Prejetem naredi program, ki bere ~/Dokumenti/a.csv", "~/Prejeto/"], ["naredi program v ~/Prejeto, ki bere ~/Dokumenti/a.csv in ~/Slike", "~/Prejeto"],
+    ["naredi program, ki naj bo v ~/Prejeto", "~/Prejeto"], ["napiši skripto v Slikah, ki preimenuje slike", "~/Slike/"], ["napiši skripto v ~/Slike za ~/Slike/izlet/a.csv", "~/Slike"],
+    ["naredi program v ~/Prejeto in ~/Slike", "?"], ["naredi program v ~/Prejeto ali ~/Slike", "?"], ["naredi program v ~/Prejeto ali v ~/Slike, ki bere ~/Dokumenti/a.csv", "?"], ["naredi program v Prejetem ali Slikah", "?"],
+    ["create a script to move photos from ~/Prejeto to ~/Slike", "+"], ["write a script that moves photos from ~/Prejeto to ~/Slike and run it", "+"], ["build a small tool which sorts ~/Prejeto", "+"], ["create a script to back up ~/Dokumenti and save the log to ~/Slike", "+"],
+    ["write a script that reads ~/Dokumenti/a.csv and save it in ~/Prejeto", "~/Prejeto"], ["create a program in ~/Prejeto that reads ~/Dokumenti/a.csv", "~/Prejeto"], ["create a script to sort ~/Slike, then save it in ~/Prejeto", "~/Prejeto"], ["create a script that lives in ~/Prejeto", "~/Prejeto"],
+    ["create a program in ~/Prejeto or ~/Slike", "?"],
+  ];
+  const pripravi = async (dom: string) => void (await mkdir(path.join(dom, "Zaprto"), { recursive: true }));
+  const kje = (m: string | null, dom: string): string => (m === null || m.startsWith(path.join(dom, "Lina-naloge") + path.sep) ? "+" : m.replace(dom, "~").replace(/^(~\/\w+)\/.+$/, "$1/"));
+  it("naloga orkestratorja", vDomu(async (dir, dom) => {
+    assert.ok((await pripraviHitriZagon(dir, "napiši skripto, ki premakne slike iz ~/Prejeto v ~/Slike", dom)).samodejnoUstvarjena);
+    for (const [cilj, prav] of CILJI) {
+      const r = await pripraviHitriZagon(dir, cilj, dom);
+      assert.equal(r.vprasanje ? "?" : kje(r.delovnaMapa, dom), prav, cilj);
+    }
+  }, { pripravi }));
+  it("programerska pot (program s preizkusi)", vDomu(async (dir, dom) => {
+    for (const [cilj, prav] of CILJI) {
+      const r = await mapaProgramerske(dir, cilj, zapisanePoti(cilj, dom)[0] ?? null, false, dom);
+      assert.equal("vprasanje" in r ? "?" : kje(r.mapa, dom), prav, cilj);
+    }
+    assert.match(JSON.stringify(await mapaProgramerske(dir, "naredi program v ~/Prejeto in ~/Slike", path.join(dom, "Prejeto"), false, dom)), /v katero mapo naj dam nov projekt/);
+  }, { pripravi }));
+});
+
+describe("ime podmape, ime z napako in sovražno dolgo besedilo (tretji pregled)", () => {
+  const izid = async (dir: string, dom: string, cilj: string): Promise<string> => {
+    const r = await pripraviHitriZagon(dir, cilj, dom);
+    return r.vprasanje ? `? ${r.vprasanje.sl}` : r.delovnaMapa?.replace(dom, "~") ?? "!";
+  };
+  it("podmapa dovoljene mape do dve ravni: ta mapa, istoimenski sta vprašanje; »v Prejto« vpraša z imenom mape", vDomu(async (dir, dom) => {
+    for (const [cilj, prav] of [
+      ["poišči dvojnike v Računih", /^~\/Dokumenti$/], ["iz Pogodb izpiši datume", /^~\/Dokumenti$/], ["zbriši dvojnike v Izletih", /^\? .*map z imenom Izleti je več/],
+      ["poišči dvojnike v Prejto", /^\? .*ne vem, ali misliš ~\/Prejeto\. .*»… v "~\/Prejeto"«/], ["premakni slike iz Prejto v Slike", /^\? .*~\/Prejeto/], ["v mapi Slkie zbriši dvojnike", /^\? .*~\/Slike/], ["naredi program v Dokumntih", /^\? .*~\/Dokumenti/], ["find duplicates in Prejto", /^\? .*~\/Prejeto/],
+      ["poišči restavracijo v Zagrebu in napiši seznam", /^!$/], ["uredi besedilo v sliki", /^!$/], ["povzemi novice iz Slovenije", /^!$/], ["pošlji mail v Projektni skupini", /^!$/], ["preveri nastavitve v Prenosnem računalniku", /^!$/], ["poišči dokument v Glasbeni šoli", /^!$/], ["shrani v Prejto datoteko", /^\? .*~\/Prejeto/], ["ustvari mapo Prejto", /^!$/],
+    ] as const)
+      assert.match(await izid(dir, dom, cilj), prav, cilj);
+  }, { pripravi: async (dom) => { for (const m of ["Dokumenti/Računi", "Dokumenti/Arhiv/Pogodbe", "Dokumenti/Izleti", "Slike/Leto/Izleti", "Projekti", "Prenosi", "Glasba"]) await mkdir(path.join(dom, m), { recursive: true }); } }));
+  it("20.000 sovražnih znakov pod 1,5 s procesorja; več kot 100 poti ali map je vprašanje", vDomu(async (dir, dom) => {
+    for (const del of ["~/", "/a", "~/a ", " /a", "/a/b ", "v Prejeto ", "v Prejto ", "mapa ", "v mapi X ", "\"~/a", "$HOME ", "~/a,", "»/a ", "../", "a/", "~x/", "/tmp/a b ", "ki ~/a ", ", in jo ", "~/Slike stare ", "\n~/", "že ne v ~/a "]) for (const zacetek of ["", "naredi program "]) {
+      const s = (zacetek + del.repeat(Math.ceil(20_000 / del.length))).slice(0, 20_000);
+      const prej = process.cpuUsage();
+      const r = await pripraviHitriZagon(dir, s, dom);
+      const { user, system } = process.cpuUsage(prej);
+      assert.ok((user + system) / 1000 < 1500, `${JSON.stringify(zacetek + del)}: ${Math.round((user + system) / 1000)} ms`);
+      if (/^(?:~\/a |v Prejeto |v Prejto )$/.test(del) && !zacetek) assert.match(r.vprasanje?.sl ?? "", /več kot 100 poti/, del);
+    }
+    assert.equal((await pripraviHitriZagon(dir, "preglej ~/Prejeto/a.txt ".repeat(90), dom)).vprasanje, undefined);
+  }));
+});

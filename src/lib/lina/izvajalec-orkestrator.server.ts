@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import type { Izvajalec, Naloga, Dogodek } from "./asistent.server.ts";
 import type { Dokaz, VirNadaljevanja } from "./kanal-claude.ts";
 import { orkestrator, jeOrkestratorVklopljen, type StanjeNaloge } from "./orkestrator.server.ts";
+import { razresiJezikUporabnika } from "./jezik.server.ts";
 import { resolveDataDir } from "./store.server.ts";
 import { jeLastnikovVir, zgostitevPrikaza } from "./kanal-claude.ts";
 import { odgovoriNaVprasanje, stanjeVprasanjZaRoot } from "./vprasanja-agentov.server.ts";
@@ -86,12 +87,17 @@ export class IzvajalecOrkestrator implements Izvajalec {
     // isti id pod drugo napravo ali ustavljen: nova naloga ne sme prepisati žive
     if (this.aktivne.has(naloga.id)) throw new Error("Naloga s tem id ze tece.");
 
+    // ponavljanje (»vsak dan ob 7h ...«) je rutina ali vprasanje, nikoli enkratna naloga (ista pot kot pogovor na racunalniku)
+    const rutina = await (await import("./rutine.server.ts")).rutinaIzBesed(this.root, naloga.besedilo, { naloga: true });
+    if (rutina) return naDogodek({ vrsta: "izid", ok: true, besedilo: rutina.besedilo });
+
     const o = orkestrator(this.root);
     // Lina 0.2.26: za naloge s telefona zadosca ENO potrdilo lastnika (na telefonu ALI racunalniku) za celo nalogo
     // Naloga s telefona dobi isti podpisani Projekt kot naloga z računalnika (ena kartica, ista listina in dokazi). Listina se
     // podpiše takoj: lastnik je nalogo sprožil z enim klikom na svoji napravi.
     const pr = await import("./projekt.server.ts");
     const zagon = await import("./hiter-zagon-orkestratorja.server.ts").then((m) => m.pripraviHitriZagon(this.root, naloga.besedilo)).catch(() => null);
+    if (zagon?.vprasanje) return naDogodek({ vrsta: "izid", ok: true, besedilo: zagon.vprasanje[(await razresiJezikUporabnika(this.root)) === "en" ? "en" : "sl"] });
     // delavec mora vedeti, katero mapo sodnik meri (enako kot pri zagonu iz pogovora)
     const cilj = zagon?.delovnaMapa ? `${naloga.besedilo}\n\n[Pripravljena delovna mapa: ${zagon.delovnaMapa}]` : naloga.besedilo;
     // dodatek Programi: pripis gre nalogi (ne v cilj projekta); program zažene orodje kernel_ukaz, dejanje potrdi lastnik
@@ -101,17 +107,23 @@ export class IzvajalecOrkestrator implements Izvajalec {
       return z.length <= 4000 ? z : c; // meja cilja orkestratorja (NAJVEC_ZNAKOV_CILJA): naloga brez pripisa je boljša od zavrnjene
     };
     const projekt = await pr.odpriProjekt(this.root, cilj, { delovnaMapa: zagon?.delovnaMapa ?? null, potrdiTakoj: true });
-    const { naloga: s } = await pr.pripniNalogo(this.root, projekt.id, (ciljNaloge, projektId) =>
+    const pripeta = await pr.pripniVProstoMapo(this.root, projekt.id, (ciljNaloge, projektId) =>
       o.nova({ cilj: zProgrami(ciljNaloge), tip: pr.tipNalogeProjekta(projekt), enojnaPotrditev: true, projekt: projektId, brezStropa: true, izvor: { naprava: naloga.posiljatelj, zahteva: naloga.id } }),
     ).catch(async (e) => {
       // naloga se ni ustvarila (npr. polna vrsta): projekt ne sme ostati odprt brez delavca
       await pr.oznacNiNarejeno(this.root, projekt.id, "napaka").catch(() => undefined);
-      throw e;
+      // besedila izjeme telefon ne dobi, zato gre zasedena mapa kot izid
+      if (!(e instanceof pr.MapaZasedena)) throw e;
+      naDogodek({ vrsta: "izid", ok: false, besedilo: e.message });
+      return null;
     });
+    if (!pripeta) return;
+    const s = pripeta.naloga;
 
+    const enkrat = (await import("./openbot/routine-planner.ts")).opombaEnkrat([naloga.besedilo], (await razresiJezikUporabnika(this.root)) === "en");
     naDogodek({
       vrsta: "stanje",
-      besedilo: "Lina je prevzela nalogo in vzpostavlja avtonomni cikel programiranja.",
+      besedilo: `Lina je prevzela nalogo in vzpostavlja avtonomni cikel programiranja.${enkrat && ` ${enkrat}`}`,
     });
 
     const zapis = this.spremljaj(naloga.id, s.id, naloga.posiljatelj, naDogodek);

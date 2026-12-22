@@ -21,7 +21,12 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
 import { vidniZnaki } from "./claude-naloge.ts";
+import { zapisanePoti } from "./delovna-mapa.server.ts";
+import { mapaMedPotmi, mapaProgramerske } from "./hiter-zagon-orkestratorja.server.ts";
+import { opombaEnkrat } from "./openbot/routine-planner.ts";
+import { prosiZaPonavljanje } from "./ponavljanje.ts";
 import { znotrajPoti } from "./pot-znotraj.ts";
+import { ciljIzUkazaZagona } from "./ukaz-zagona.ts";
 
 export const NAJVEC_OBRATOV = 4;
 const NAJVEC_DATOTEK = 10;
@@ -80,16 +85,19 @@ function izluciPoti(b: string): { poti: string[]; nejasna: boolean } {
   return { poti, nejasna };
 }
 
+/** Pot do datoteke s kodo, tudi v mapi s presledkom (»~/Moji dokumenti/a.ts«). */
+const imenujeKodo = (b: string, poti: readonly string[]): boolean => [...poti, ...zapisanePoti(b, homedir())].some((p) => /\.(?:ts|mts|tsx|js|mjs|cjs|jsx)$/i.test(p));
+
 /** Programerska naloga za samostojno izvedbo (TS/JS ali naravna programska naloga brez drugega jezika s preizkusi); null = stara pot. */
 export function zaznajProgramerskoNalogo(besedilo: string): ZaznanaNaloga | null {
-  const b = besedilo.trim();
-  if (!GLAGOL.test(b) || (!TS_JS.test(b) && !KODA_NARAVNO.test(b)) || !PREIZKUSI.test(b)) return null;
+  const b = ciljIzUkazaZagona(besedilo); // »zazeni« v predponi ni zagon preizkusov
+  if (!GLAGOL.test(b) || (!TS_JS.test(b) && !KODA_NARAVNO.test(b)) || !PREIZKUSI.test(b) || prosiZaPonavljanje(b)) return null;
   // NALOGA-100c CR6/A12: drug jezik brez izrecnega TS/JS gre po stari poti, tudi ce omeni node:test (prej mrtva vrstica)
   if (DRUG_JEZIK.test(b) && !JEZIK_TS_JS.test(b)) return null;
   // svetovalec: pot do datoteke s kodo = naloga o OBSTOJECI kodi (ne nova mapa) -> stara pot; sicer prva absolutna pot ali ~/... je mapa
   // NALOGA-100c CR18: pot v narekovajih (lahko s presledki) ostane CELA; nezakljucen narekovaj = nejasna pot (vprasanje, nikoli predpona)
   const { poti, nejasna } = izluciPoti(b);
-  if (poti.some((p) => /\.(?:ts|mts|tsx|js|mjs|cjs|jsx)$/i.test(p))) return null;
+  if (imenujeKodo(b, poti)) return null;
   return nejasna && poti.length ? { mapa: poti[0]!, nejasnaPot: true } : { mapa: poti[0] ?? null };
 }
 
@@ -98,16 +106,16 @@ export function zaznajProgramerskoNalogo(besedilo: string): ZaznanaNaloga | null
  * kadar lastnik izrecno naroci izdelavo datotek brez node:test preizkusov. Prepreci prazne chat-halucinacije brez zapisa na disk.
  */
 export function zaznajDatotecnoNalogo(besedilo: string): ZaznanaNaloga | null {
-  const b = besedilo.trim();
+  const b = ciljIzUkazaZagona(besedilo);
   const glagol = GLAGOL.exec(b);
-  if (!glagol || NI_DATOTECNA_NALOGA.test(b)) return null;
+  if (!glagol || NI_DATOTECNA_NALOGA.test(b) || prosiZaPonavljanje(b)) return null;
   if (BERE_PREJ.test(b.slice(0, glagol.index)) || BERE_POT.test(b)) return null;
   const { poti, nejasna } = izluciPoti(b);
   const imaLinaNaloge = poti.some((p) => /(?:^~\/|\/)Lina-naloge(?:\/|$)/i.test(p));
   const imaKonfigInMapo = poti.length > 0 && KONFIG_DATOTEKA.test(b);
   if (!imaLinaNaloge && !imaKonfigInMapo) return null;
-  if (poti.some((p) => /\.(?:ts|mts|tsx|js|mjs|cjs|jsx)$/i.test(p))) return null;
-  const mapa = poti.find((p) => !/\.[A-Za-z0-9]{1,8}$/i.test(p)) ?? poti[0]?.replace(/\/[^/]+\.[A-Za-z0-9]{1,8}$/i, "") ?? null;
+  if (imenujeKodo(b, poti)) return null;
+  const mapa = mapaMedPotmi(poti);
   return nejasna && mapa ? { mapa, nejasnaPot: true, brezTestov: true } : { mapa, brezTestov: true };
 }
 
@@ -533,7 +541,7 @@ async function preveriPrivzetZagon(root: string | undefined, mapa: string, dom?:
 
 // ------------------------------------------------------------------ vstop iz pogovora (asistent-pogovor.server.ts)
 
-type Tekoca = { mapa: string; izvedba: Promise<string> };
+type Tekoca = { mapa: string; cilj: string; izvedba: Promise<string> };
 // globalThis: enota stanja tudi, ce bi se modul nalozil dvakrat (kot aktivni-klic.ts, N-7)
 const tekoce: Map<string, Tekoca> = ((globalThis as { [k: symbol]: Map<string, Tekoca> | undefined })[Symbol.for("lina.programerska.tekoce")] ??= new Map());
 const zadnje = new Map<string, Promise<string>>();
@@ -543,7 +551,7 @@ export function nastaviProgramerskoNalogoZaPreizkus(o: Partial<OdvisnostiNaloge>
   odvisnostiZaPreizkus = o;
 }
 /** U1: programerska naloga iz pogovora, ki zdaj tece (posodobitev je ne prekine); vsaka izvedba je svoj objekt. */
-export const tekocaProgramerskaNaloga = (root: string): object | undefined => tekoce.get(root);
+export const tekocaProgramerskaNaloga = (root: string): Readonly<Tekoca> | undefined => tekoce.get(root);
 /** Samo za preizkuse: pocaka konec izvedbe v ozadju. */
 export async function pocakajProgramerskoNalogo(root: string): Promise<string | null> {
   return (await zadnje.get(root)?.catch(() => null)) ?? null;
@@ -568,7 +576,7 @@ export async function zacniProgramerskoNalogo(
   const zdaj = tekoce.get(root);
   if (zdaj) return zavrni(o.en ? `I am already doing a programming task in the folder ${zdaj.mapa}. Send the new task when it is finished.` : `Programersko nalogo že izvajam v mapi ${zdaj.mapa}. Novo nalogo pošlji, ko se ta konča.`);
   // slepi pregled 100a #3: zasedeno SINHRONO pred prvim await (dve sporocili hkrati ne pripravita iste mape)
-  const zasedeno = { mapa: "(pripravljam mapo)", izvedba: Promise.resolve("") };
+  const zasedeno: Tekoca = { mapa: "(pripravljam mapo)", cilj: naloga, izvedba: Promise.resolve("") };
   tekoce.set(root, zasedeno);
   let p: Awaited<ReturnType<typeof pripraviMapo>>;
   try {
@@ -578,7 +586,21 @@ export async function zacniProgramerskoNalogo(
       // NALOGA-100c A13: nepodpisan ali prazen seznam dovoljenih ne izklopi prepovedanih (strozje: tudi nepodpisane prepovedane)
       return { prepovedane: [...new Set([...m.prepovedane, ...(await cn.prepovedaneBrezPodpisa(root))])], podatki: m.podatki };
     })();
-    p = await pripraviMapo(zaznana, { dom: o.dom, meje, zdaj: new Date(o.ura ? o.ura() : Date.now()), en: o.en });
+    const kam = zaznana.nejasnaPot ? zaznana : await mapaProgramerske(root, naloga, zaznana.mapa, zaznana.brezTestov === true, o.dom ?? homedir());
+    if ("vprasanje" in kam) p = { ok: false, sporocilo: o.en ? kam.vprasanje.en : kam.vprasanje.sl };
+    else {
+      const pripravi = async () => {
+        const r = await pripraviMapo({ ...zaznana, mapa: kam.mapa }, { dom: o.dom, meje, zdaj: new Date(o.ura ? o.ura() : Date.now()), en: o.en });
+        if (r.ok) zasedeno.mapa = r.mapa;
+        return r;
+      };
+      // G4: v mapi, ki jo je lastnik povedal, lahko ze dela druga naloga; privzeta mapa je vedno nova
+      const { MapaZasedena, vProstoMapo } = await import("./projekt.server.ts");
+      p = kam.mapa === null ? await pripravi() : await vProstoMapo(root, { cilj: naloga, mapa: kam.mapa }, pripravi).catch((e: unknown) => {
+        if (e instanceof MapaZasedena) return { ok: false as const, sporocilo: e.message };
+        throw e;
+      });
+    }
   } catch (e) {
     tekoce.delete(root);
     throw e;
@@ -613,11 +635,13 @@ export async function zacniProgramerskoNalogo(
   // isti objekt od priprave do konca: posodobitev po njem prepozna isto nalogo (tekocaProgramerskaNaloga)
   Object.assign(zasedeno, { mapa, izvedba });
   zadnje.set(root, izvedba);
-  return o.en
+  const enkrat = opombaEnkrat([naloga], !!o.en);
+  const zacetek = o.en
     ? (brezTestov
       ? `I am preparing and writing the requested files in the restricted folder ${mapa}. I will report the written files here when finished.`
       : `I am doing the programming task myself in the restricted folder ${mapa} (no network, tests in a sandbox, up to ${o.najvecObratov ?? NAJVEC_OBRATOV} fix rounds). I will report the measured result (number of passed tests and time used) here when it is finished.`)
     : (brezTestov
       ? `Pripravljam in zapisujem datoteke v omejeno mapo ${mapa}. Izid in seznam zapisanih datotek sporočim tukaj, ko bo končano.`
       : `Programersko nalogo izvajam sama v omejeni mapi ${mapa} (brez omrežja, preizkusi v peskovniku, do ${o.najvecObratov ?? NAJVEC_OBRATOV} obratov popravkov). Izmerjen izid (število uspelih preizkusov in porabljen čas) sporočim tukaj, ko je končana.`);
+  return enkrat ? `${zacetek} ${enkrat}` : zacetek;
 }

@@ -10,6 +10,8 @@ import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
 import { nedokazano, opombaBrezUcinka, type UcinkiNaloge } from "./namen-cilja.ts";
 import { IME_ZAKLJUCKA, jeProgramerskaNaloga, PRIVZETI_PRORACUN, type IzjavaDelavca, type Proracun } from "./orkestrator.ts";
 import { podpisStanja, type StanjeNaloge } from "./orkestrator.server.ts";
+import { samoBere } from "./ponavljanje.ts";
+import { znotrajPoti } from "./pot-znotraj.ts";
 import {
   ID_PROJEKTA_RE,
   NAJVEC_NAROCILA,
@@ -182,17 +184,90 @@ export async function preberiAktivniProjekt(root: string): Promise<Projekt | nul
   return aktivni[0] ?? null;
 }
 
-/** G4: drug živ projekt (izvajam/preverjam z nalogo) v isti delovni mapi; dve nalogi ne smeta vzporedno pisati v isto mapo. */
+/** Naloga, kot jo vidi G4: cilj in delovna mapa (null = v cilju ni ene same). */
+type DeloVMapi = { cilj: string; mapa: string | null };
+/** Neznan glagol je sprememba (samoBere je zaprt seznam); spreminjaDatoteke pozna tudi angleške. */
+const pise = (cilj: string): boolean => spreminjaDatoteke(cilj) || !samoBere(cilj);
+/** Brez povedane mape steje delo na datotekah: »znebi se starih datotek« ga pove tudi z neznanim glagolom, »izračunaj 5+6« in »povej vic« ne. */
+const OMENJA_DATOTEKE = /(?<!\p{L})(?:datotek|map(?:a|e|i|o|ah)(?!\p{L})|dokument|slik|fot(?:k|ograf)|posnet|video|glasb|arhiv|dvojnik|ko[sš](?!\p{L})|smeti|namizj|disk|files?(?!\p{L})|folder|director(?:y|ies)|pictures?(?!\p{L})|photo|images?(?!\p{L})|document|music(?!\p{L})|downloads?(?!\p{L})|desktop|trash|duplicate|zapisk|bele[zž]k|(?:notes?|logs?|backups?)(?!\p{L}))|\p{L}\.(?:pdf|docx?|xlsx?|csv|txt|md|jpe?g|png|zip|mp[34]|py|sh|js|ts|html?|json)(?!\p{L})/iu;
+const pisePoDatotekah = (cilj: string): boolean => spreminjaDatoteke(cilj) || (!samoBere(cilj) && OMENJA_DATOTEKE.test(cilj));
+/** Ustvarjanje nove datoteke podmap ne zadene, popravljanje, premikanje in brisanje jih. */
+const popravlja = (cilj: string): boolean => pise(cilj.replace(/(?<!\p{L})(?:naredi|ustvari|zgradi|napi[sš]i|shrani|zapi[sš]i|kopiraj|create|build|make|write|save|copy)(?!\p{L})/giu, " "));
+
+/**
+ * G4: ali bi nova in živa naloga hkrati spreminjali iste datoteke. Ista delovna mapa je vedno trk, sicer štejejo mape iz cilja (tudi podmapa in
+ * nadmapa). Nova brez povedane mape lahko piše kamor koli, zato trči z vsako živo (»neznana«); izhod je, da lastnik mapo napiše.
+ */
+async function trkMap(root: string): Promise<(nova: DeloVMapi, ziva: DeloVMapi) => "mapa" | "neznana" | null> {
+  const [{ kanonicno, mapeCilja, vpisaneMape }, { mejeOrodijOrkestratorja }] = await Promise.all([import("./delovna-mapa.server.ts"), import("./claude-naloge.server.ts")]);
+  const [dovoljene, vpisane] = await Promise.all([mejeOrodijOrkestratorja(root).then((m) => m.dovoljene).catch(() => [] as string[]), vpisaneMape(root)]);
+  const mape = (d: DeloVMapi) => (d.mapa ? [kanonicno(d.mapa)] : mapeCilja(d.cilj, dovoljene, homedir(), vpisane));
+  return (nova, ziva) => {
+    const [n, z] = [mape(nova), mape(ziva)];
+    if (nova.mapa && ziva.mapa && n![0] === z![0]) return "mapa";
+    if (!n) return pisePoDatotekah(nova.cilj) && pisePoDatotekah(ziva.cilj) ? "neznana" : null;
+    const trk = pise(nova.cilj) && pise(ziva.cilj) && z?.some((b) => n.some((a) => a === b || (znotrajPoti(a, b, false) && popravlja(nova.cilj)) || (znotrajPoti(b, a, false) && popravlja(ziva.cilj))));
+    return trk ? "mapa" : null;
+  };
+}
+
+/** G4: drug živ projekt (izvajam/preverjam z nalogo), ki bi z danim projektom hkrati spreminjal iste datoteke. */
 export async function drugiAktivniVMapi(root: string, projektId: string, mapa: string | null, ziva: (nalogaId: string) => Promise<boolean> = async () => true): Promise<Projekt | null> {
-  if (!mapa) return null;
   const dir = resolveDataDir(root);
+  const nova = { cilj: (await preberiProjekt(dir, projektId))?.ciljLastnika ?? "", mapa };
+  return drugiProjekt(dir, projektId, nova, await trkMap(dir), ziva);
+}
+
+async function drugiProjekt(dir: string, projektId: string | undefined, nova: DeloVMapi, trk: Awaited<ReturnType<typeof trkMap>>, ziva: (nalogaId: string) => Promise<boolean>): Promise<Projekt | null> {
   const imena = await readdir(mapaProjektov(dir)).catch(() => [] as string[]);
   for (const ime of imena) {
     if (!ime.endsWith(".json") || ime === `${projektId}.json`) continue;
     const p = await preberiProjekt(dir, ime.slice(0, -5));
-    if (p && p.delovnaMapa === mapa && p.nalogaOrkestratorja && (p.faza === "izvajam" || p.faza === "preverjam") && (await ziva(p.nalogaOrkestratorja))) return p;
+    if (p?.nalogaOrkestratorja && (p.faza === "izvajam" || p.faza === "preverjam") && trk(nova, { cilj: p.ciljLastnika, mapa: p.delovnaMapa ?? null }) && (await ziva(p.nalogaOrkestratorja))) return p;
   }
   return null;
+}
+
+/** Naloga se ni začela, ker bi pisala v mapo, v kateri že dela druga; besedilo je za lastnika. */
+export class MapaZasedena extends Error {}
+
+/**
+ * G4 za pogovor, kartico, telefon in rutino: preverba in nastanek naloge sta v vrsti eno dejanje, sicer bi sočasna zagona oba videla prosto mapo.
+ * Živa je tudi naloga brez projekta (rutina, stari ukaz »nova«). rutina: brez povedane mape se ne ustavi (lastnika ob uri teka ni zraven).
+ */
+export function vProstoMapo<T>(root: string, nova: DeloVMapi & { projektId?: string; rutina?: true }, ustvari: () => Promise<T>): Promise<T> {
+  const dir = resolveDataDir(root);
+  return vVrstiProjekta(`mapa:${dir}`, async () => {
+    const [{ orkestrator }, { izluciNavodiloRutine }, { tekocaProgramerskaNaloga }, trk, svoja] = await Promise.all([import("./orkestrator.server.ts"), import("./openbot/routine-planner.ts"), import("./programerska-naloga.server.ts"), trkMap(dir), svezaMapaLine(nova.mapa)]);
+    const ork = orkestrator(root);
+    const ziva = async (id: string): Promise<boolean> => {
+      const st = await ork.preberi(id).catch(() => null);
+      return !!st && !KONCNE_FAZE_NALOGE.has(st.faza);
+    };
+    const brezProjekta = async (): Promise<string | undefined> => (await ork.seznam())
+      .filter((s) => !s.projekt && !s.nepreverjeno && !KONCNE_FAZE_NALOGE.has(s.faza)).map((s) => izluciNavodiloRutine(s.cilj))
+      .find((cilj) => !/^(?:PREGLED|CHECK-IN ONLY) \(/.test(cilj) && trk(nova, { cilj, mapa: null }));
+    // programerska naloga pise samo v svojo mapo, zato naloge brez povedane mape ne ustavi
+    const programerska = (): string | undefined => { const t = tekocaProgramerskaNaloga(root); return t && trk(nova, t) === "mapa" ? t.cilj : undefined; };
+    // naloga trci sama s seboj kot »neznana«, ko cilj ne pove ene same mape
+    const neznana = trk(nova, { cilj: nova.cilj, mapa: null }) === "neznana";
+    const druga = svoja || (neznana && nova.rutina) ? undefined : (await drugiProjekt(dir, nova.projektId, nova, trk, ziva))?.ciljLastnika ?? (await brezProjekta()) ?? programerska();
+    if (druga === undefined) return ustvari();
+    const katera = `»${druga.slice(0, 60)}«`;
+    throw new MapaZasedena(neznana
+      ? `Datoteke že spreminja druga naloga (${katera}), tvoj ukaz pa ne pove ene same mape, zato bi se lahko prepisovali. Počakaj, da se konča, jo ustavi ali v ukazu napiši mapo.`
+      : `V isti mapi že teče druga naloga (${katera}). Počakaj, da se konča, ali jo ustavi.`);
+  });
+}
+
+/** Pravkar ustvarjena prazna mapa pod ~/Lina-naloge: v njej ne dela nobena druga naloga. */
+const svezaMapaLine = async (mapa: string | null): Promise<boolean> =>
+  !!mapa && path.dirname(mapa) === path.join(homedir(), "Lina-naloge") && (await readdir(mapa).then((v) => !v.length, () => false));
+
+/** Pripne nalogo projektu, ko je njegova mapa prosta (MapaZasedena, ko ni). */
+export async function pripniVProstoMapo(root: string, projektId: string, ustvariNalogo: Parameters<typeof pripniNalogo>[2]): ReturnType<typeof pripniNalogo> {
+  const p = await preberiProjekt(root, projektId);
+  return vProstoMapo(root, { cilj: p?.ciljLastnika ?? "", mapa: p?.delovnaMapa ?? null, projektId }, () => pripniNalogo(root, projektId, ustvariNalogo));
 }
 
 const KONCNE_FAZE_NALOGE = new Set(["koncano", "ustavljeno", "napaka"]);
@@ -227,6 +302,9 @@ async function imaNodePreizkuse(mapa: string): Promise<boolean> {
 }
 
 const SPREMINJA_RE = /(?:^|[\s,.;:(])(?:naredi|ustvari|zgradi|napi[sš]i|popravi|implementiraj|refaktoriraj|posodobi|dodaj|spremeni|odpravi|create|build|make|write|fix|implement|refactor|update|add|change)(?=$|[\s,.;:)])/iu;
+/** Naloga lahko piše v mapo: ustvarjanje in popravljanje ter premik, preimenovanje, brisanje in shranjevanje (za G4 in vprašanje po mapi). */
+export const spreminjaDatoteke = (cilj: string): boolean =>
+  SPREMINJA_RE.test(cilj) || /(?<!\p{L})(?:(?:iz|z|po)bri[sš]i|odstrani|premakni|prestavi|preimenuj|zamenjaj|zdru[zž]i|razdeli|razvrsti|razporedi|zlo[zž]i|pretvori|stisni|razpakiraj|izprazni|po[cč]isti|o[cč]isti|arhiviraj|kopiraj|shrani|zapi[sš]i|uredi|spakiraj|delete|remove|move|rename|replace|merge|split|convert|compress|extract|sort|clean|archive|copy|save)(?!\p{L})/iu.test(cilj);
 /** T-2: ti glagoli pomenijo spremembo samo ob datoteki (»zapiši mi, kaj predlagaš« in »uredi seznam po abecedi« sta odgovor). */
 const ZAPISE_DATOTEKO_RE = /(?:^|[\s,.;:(])(?:zapi[sš]i|shrani|save)(?=$|[\s,.;:)])/iu;
 /** Vprasanje o datoteki: vprasalnica kjerkoli pred njo; »kar« in »ali« samo takoj za glagolom (»shrani seznam ali povzetek« je zapis).
@@ -658,17 +736,12 @@ export const tipNalogeProjekta = (p: Pick<Projekt, "merila" | "ciljLastnika">): 
 export async function zazeniProjekt(root: string, projektId: string, o: { vPogovor?: boolean; odobrenNacrt?: boolean } = {}): Promise<{ projekt: Projekt; naloga: StanjeNaloge }> {
   const { orkestrator } = await import("./orkestrator.server.ts");
   const ork = orkestrator(root);
-  // G4: ena živa naloga na delovno mapo (vzporedno prepisovanje datotek in zmeden sodnik)
   const trenutni = await preberiProjekt(root, projektId);
-  const drug = await drugiAktivniVMapi(root, projektId, trenutni?.delovnaMapa ?? null, async (id) => {
-    const st = await ork.preberi(id).catch(() => null);
-    return !!st && !KONCNE_FAZE_NALOGE.has(st.faza);
-  });
-  if (drug) throw new Error(`V isti mapi že teče druga naloga (»${drug.ciljLastnika.slice(0, 60)}«). Počakaj, da se konča, ali jo ustavi.`);
   // okvirno oceno je lastnik potrdil samo, če je listino potrdil s klikom
-  const brezStropa = (await preberiProjekt(root, projektId))?.ocenaPotrjena === true;
+  const brezStropa = trenutni?.ocenaPotrjena === true;
   const tip = trenutni ? tipNalogeProjekta(trenutni) : "splosno";
-  const izid = await pripniNalogo(root, projektId, (cilj, pid) => ork.nova({ cilj, tip, enojnaPotrditev: true, projekt: pid, brezStropa, ...(o.odobrenNacrt ? { odobrenNacrt: true } : {}) }));
+  // G4: ena živa naloga na delovno mapo (vzporedno prepisovanje datotek in zmeden sodnik)
+  const izid = await pripniVProstoMapo(root, projektId, (cilj, pid) => ork.nova({ cilj, tip, enojnaPotrditev: true, projekt: pid, brezStropa, ...(o.odobrenNacrt ? { odobrenNacrt: true } : {}) }));
   const en = izid.projekt.jezik === "en";
   // A8: zapis na disku (preživi ugasnitev Line); dostava ob koncu ali ob naslednjem branju pogovora
   const iz = await import("./izidi-cakajoci.server.ts");

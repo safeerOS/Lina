@@ -28,7 +28,7 @@ import type { JavnaNaloga, JavnaZdruzitev, JavnoStanjeNalog, StanjeAgenta } from
 import { OZNAKA_NACRTA, type AgentId, type RazlogNaloge, type StanjeNaloge } from "@/lib/lina/claude-naloge.ts";
 import type { StanjeOrkestratorja } from "@/lib/lina/orkestrator.server.ts";
 import type { Rutina, StanjeRutin } from "@/lib/lina/rutine.server.ts";
-import { razcleniUrnikRutine } from "@/lib/lina/openbot/routine-planner.ts";
+import { nejasenUrnik, razcleniUrnikRutine, vprasanjeRutine } from "@/lib/lina/openbot/routine-planner.ts";
 import { cakaLastnika, stanjeIzFazeOrkestratorja } from "@/lib/lina/openbot/task-groups.ts";
 import type { PovzetekTock, RazlogTocke } from "@/lib/lina/tocke-naloge.ts";
 import type { JavnoVprasanje, StanjeVprasanj } from "@/lib/lina/vprasanja-agentov.server.ts";
@@ -257,6 +257,7 @@ export function RacunalnikPanel({ vNalogah = false, zacetni }: { vNalogah?: bool
   }
 
   const razclenjenUrnik = razcleniUrnikRutine(skatlaCilj);
+  const nejasno = nejasenUrnik(skatlaCilj);
   const jezik = jezikVmesnika() === "en" ? "en" : "sl";
 
   async function zazeniSkatlo(kotRutino: boolean) {
@@ -388,7 +389,7 @@ export function RacunalnikPanel({ vNalogah = false, zacetni }: { vNalogah?: bool
                 <span>
                   {razclenjenUrnik
                     ? `${t2("delSkatlaKotRutina")}${jezik === "en" ? razclenjenUrnik.opisEn : razclenjenUrnik.opisSl}`
-                    : t2("delSkatlaKotNaloga")}
+                    : nejasno ? vprasanjeRutine(skatlaCilj)[jezik] : t2("delSkatlaKotNaloga")}
                 </span>
                 {razclenjenUrnik ? (
                   <label className="flex cursor-pointer items-center gap-1.5 text-[var(--color-ink)]">
@@ -398,15 +399,16 @@ export function RacunalnikPanel({ vNalogah = false, zacetni }: { vNalogah?: bool
                 ) : null}
               </div>
               <div className="flex flex-wrap gap-2">
-                {razclenjenUrnik ? (
+                {/* en sam zagon je vedno na voljo, tudi ko urnika ne razumem (stavek je lahko samo videti kot rutina) */}
+                {razclenjenUrnik || nejasno ? (
                   <button type="button" disabled={skatlaZaposlena || !skatlaCilj.trim()} className="lina-gumb-majhen"
                     onClick={() => void zazeniSkatlo(false)}>
                     {t2("delSkatlaZazeni")}
                   </button>
                 ) : null}
-                <button type="submit" disabled={skatlaZaposlena || !skatlaCilj.trim()}
+                <button type="submit" disabled={skatlaZaposlena || nejasno || !skatlaCilj.trim()}
                   className="rounded-full bg-[var(--color-ink-fill)] px-4 py-1.5 text-sm text-[var(--lina2-na-polnilu)] disabled:opacity-50">
-                  {skatlaZaposlena ? t2("delSkatlaZaganja") : razclenjenUrnik ? t2("delSkatlaDodajRutino") : t2("delSkatlaZazeni")}
+                  {skatlaZaposlena ? t2("delSkatlaZaganja") : razclenjenUrnik || nejasno ? t2("delSkatlaDodajRutino") : t2("delSkatlaZazeni")}
                 </button>
               </div>
             </div>

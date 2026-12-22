@@ -5,6 +5,8 @@
  * »Še enkrat« za zadnji ponovljivi ukaz in »klikni <ime>«: zamisli iz OpenSky (github.com/Abhishek764/opensky @aebc0f7d72, MIT); koda je nasa.
  * Vpis (»vpiši ...«) in oznaka sta dobesedna: besedilo za predpono se nikoli ne razbira kot ukaz.
  */
+import { prosiZaPonavljanje } from "./ponavljanje.ts";
+
 export type LokalniUkaz =
   | { vrsta: "drsi"; dy: number }
   | { vrsta: "tipke"; tipke: string }
@@ -179,6 +181,13 @@ const GLASNOST: ReadonlyArray<["znizaj" | "zvisaj" | "utisaj" | "vklopi" | "naza
 const RAVEN = new RegExp(`^(?:(?:nastavi )?glasnost${NA_RACUNALNIKU}?(?: na)? |(?:(?:set|turn) )?(?:the )?(?:computer )?volume (?:to|at) )(\\d{1,3})(?: ?%| odstotkov| percent)?$`);
 
 export function razberiLokalniUkaz(vnos: string): LokalniUkaz | null {
+  const u = razberiUkaz(vnos);
+  // ime je prosto besedilo: »zaženi postopek X z Y vsak dan ob 7h« bi stekel enkrat; vpis, oznaka in shranjen postopek so dobesedni
+  const dobesedno = u?.vrsta === "vpisi" || u?.vrsta === "oznaka" || (u?.vrsta === "postopek" && u.dejanje === "shrani");
+  return u && (dobesedno || !prosiZaPonavljanje(vnos)) ? u : null;
+}
+
+function razberiUkaz(vnos: string): LokalniUkaz | null {
   const surovo = vnos.trim();
   const postopek = POSTOPEK.exec(surovo);
   if (postopek) return { vrsta: "postopek", dejanje: DEJANJE_POSTOPKA[brezSumnikov(postopek[1]!.toLowerCase())]!, ostanek: postopek[2]!.trim() };

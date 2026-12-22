@@ -6,6 +6,8 @@
  * - Strogo samo za asistentko (nikoli dostopno tajnici / telefonskim klicem in nikoli iz nezaupanih dokumentov/priponk).
  */
 
+import { prosiZaPonavljanje } from "./ponavljanje.ts";
+
 export type VrstaCiljaIzdaje = "racunalnik" | "android";
 
 export type PredlogIzdaje = {
@@ -38,7 +40,7 @@ const POTRDITEV_DA_RE = /^\s*(?:da|ja|potrjujem|potrdi|dovoli(?:m)?|odobrim|odob
 const ZAVRNITEV_NE_RE = /^\s*(?:ne|prekli[cč]i|ustavi|zavrni|no|cancel)\s*[!.]*\s*$/iu;
 
 export function jeZahtevaCevovodaIzdaje(besedilo: string): boolean {
-  return CEVOVOD_RE.test(besedilo);
+  return CEVOVOD_RE.test(besedilo) && !prosiZaPonavljanje(besedilo);
 }
 
 export function jePotrditevIzdaje(besedilo: string): boolean {
