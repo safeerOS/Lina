@@ -807,7 +807,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
       prepisCele: (a) => ({ pot: a.pot, vsebina: a.vsebina }),
       definicija: {
         ime: "zapisi_datoteko",
-        opis: "Zapise besedilno datoteko v dovoljeni mapi lastnika (lastnik vsak zapis potrdi). Obstojece ne prepise, razen s prepisi: true. Datoteko, ki je preberi_datoteko ni vrnil dobesedno (NI DOBESEDNO), prepise samo z dodatnim celotna: true, ko je vsebina v celoti nova in je v tej nalogi nisi bral odrezano (sicer zavrnjeno: dodaj_na_konec ali uredi_kodo). Ce nadmapa se ne obstaja in jo je treba ustvariti, podaj ustvariMape: true; ne brise datotek.",
+        opis: "Zapise besedilno datoteko v dovoljeni mapi lastnika (lastnik vsak zapis potrdi). Nova datoteka: brez prepisi. Obstojeca: za prepis VEDNO podaj prepisi: true (v mapi pod ~/Lina-naloge, ki si jo ustvaril sam, lahko prosto), za dodajanje na konec uporabi dodaj_na_konec, za kodo raje uredi_kodo; po napaki »Datoteka že obstaja« ne ponavljaj istega klica. Datoteko, ki je preberi_datoteko ni vrnil dobesedno (NI DOBESEDNO), prepise samo z dodatnim celotna: true, ko je vsebina v celoti nova in je v tej nalogi nisi bral odrezano (sicer zavrnjeno: dodaj_na_konec ali uredi_kodo). Ce nadmapa se ne obstaja in jo je treba ustvariti, podaj ustvariMape: true; ne brise datotek.",
         parametri: {
           type: "object",
           properties: { pot: { type: "string", maxLength: 512 }, vsebina: { type: "string", maxLength: NAJVEC_ZNAKOV_ZAPISA }, prepisi: { type: "boolean" }, celotna: { type: "boolean" }, ustvariMape: { type: "boolean" } },
@@ -839,7 +839,14 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
           }
           return { ok: true, rezultat: `Zapisano: ${p.pot} (${vsebina.length} znakov, nova datoteka).` };
         }
-        if (a.prepisi !== true) return napaka("Datoteka obstaja. Prepis samo z izrecnim prepisi: true (lastnik ga vidi v potrditvi).");
+        if (a.prepisi !== true) {
+          return napaka(
+            "Datoteka že obstaja. " +
+              "Za prepis uporabi argument prepisi: true (lastnik bo to potrdil). " +
+              "Za dodajanje na konec uporabi orodje dodaj_na_konec. " +
+              "Za urejanje kode uporabi uredi_kodo.",
+          );
+        }
         // N5: datoteke, ki je model ni mogel videti dobesedno, ne prepise brez celotna: true (sicer bi zapisal odrezano ali spremenjeno vsebino)
         // slepi pregled 19b #8: vecje od meje branja se ne bere (model je ni mogel videti cele)
         const nezvesto = st.size > NAJVEC_BAJTOV_DATOTEKE ? `vecja od ${NAJVEC_BAJTOV_DATOTEKE} B` : nezvestoBranje(await readFile(p.pot));
