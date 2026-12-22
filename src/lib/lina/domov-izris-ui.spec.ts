@@ -63,8 +63,8 @@ describe("Domov: en glavni ukrep", () => {
     expect(red.every((i, n) => i >= 0 && (n === 0 || i > red[n - 1]!)), String(red)).toBe(true);
     // stevilo, ki se ni znano (koledar brez podatkov), je »…« z besedilom za bralnik, nikoli izmisljena 0
     expect(h).toMatch(new RegExp(`data-cip="dogodki"[^>]*>(?:(?!</button>).)*<strong><span aria-hidden="true">…</span><span class="sr-only">${sl2.domCipNeznano}</span></strong>`, "s"));
-    // cip »Čaka vas« brez strani ni gumb, cip tajnice vodi na klice
-    expect(h).toContain('data-cip="tajnica"');
+    // 0.2.64 (UI-1): na mestu cipa tajnice je preklop razporeda; stanje linije je v glavi okvirja
+    expect(h).toContain('class="lina-domov-pogled"');
     expect(h).not.toMatch(/Vse sisteme|100 %|lokalno/i);
   });
 });
@@ -75,7 +75,7 @@ describe("Domov: ukazna vrstica je sidro (Z1, Z4, Z8)", () => {
 
   it("polje ukaza in Mikrofon sta prisotna; brez gumba tipkovnice, odjave in izbirnika modela", () => {
     const h = vrstica("");
-    expect(h).toMatch(new RegExp(`<input[^>]*aria-label="${sl2.iskanjeAria}"`));
+    expect(h).toMatch(new RegExp(`<textarea[^>]*aria-label="${sl2.iskanjeAria}"`));
     expect(h).toContain(`aria-label="${sl2.mikAria}"`);
     expect(h).not.toContain(sl2.tipkanjeAria);
     expect(h).not.toContain(sl2.navOdjava);
@@ -86,7 +86,7 @@ describe("Domov: ukazna vrstica je sidro (Z1, Z4, Z8)", () => {
   it("Poslji se pokaze, ko je besedilo; polje ima bliznjici / in Ctrl+K", () => {
     const h = vrstica("koledar");
     expect(h).toContain(`aria-label="${sl2.iskanjePosli}"`);
-    expect(h).toMatch(/<input[^>]*aria-keyshortcuts="\/ Control\+K Meta\+K"[^>]*data-ukazno-polje=""/);
+    expect(h).toMatch(/<textarea[^>]*aria-keyshortcuts="\/ Control\+K Meta\+K"[^>]*data-ukazno-polje=""/);
   });
 
   it("»Kaj potrebuje tebe« na Domovu samo, ko kaj caka", () => {

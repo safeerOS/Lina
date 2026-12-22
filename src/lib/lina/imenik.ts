@@ -84,7 +84,7 @@ function poisciStik(imenik: readonly StikImenik[], telefon: string, moznosti?: M
   return imenik.find((s) => s.telefon === t);
 }
 
-function kajJeHotel(c: CallSession): string {
+export function kajJeHotel(c: CallSession): string {
   const o = c.order;
   const delo = [
     o.quantity ? `${o.quantity}×` : "",

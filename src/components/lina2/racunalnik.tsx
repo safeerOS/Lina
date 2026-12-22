@@ -561,7 +561,9 @@ const RAZLOG_NEVARNOSTI: Record<RazlogNevarnosti, Beseda> = {
  * Naloga 23: vprasanja Claude Code (Dovoli/Zavrni) in dnevnik dela. Med delom ali cakanjem se osvezuje vsake 3 s (agent stoji, dokler
  * lastnik ne odgovori), sicer vsakih 30 s. Predogled je samo besedilo (React ga ubeze).
  */
-export function VprasanjaAgentaKartica() {
+/** `fokus` (C5): zahteva »Odpri«, naj kartica z vprasanjem dobi fokus, ko je prebrana; `onFokus` jo porabi. */
+export function VprasanjaAgentaKartica({ fokus = 0, onFokus }: { fokus?: number; onFokus?: () => void } = {}) {
+  const koren = useRef<HTMLDivElement>(null);
   const [st, setSt] = useState<StanjeVprasanj | null>(null);
   const [napaka, setNapaka] = useState("");
   const [zaposlen, setZaposlen] = useState(false);
@@ -592,10 +594,20 @@ export function VprasanjaAgentaKartica() {
   }
 
   const odprta = st?.vprasanja.filter((v) => v.stanje === "caka") ?? [];
+  const jeOdprto = odprta.length > 0;
+  useEffect(() => {
+    if (!fokus || !st) return;
+    if (jeOdprto) {
+      koren.current?.scrollIntoView({ block: "start" });
+      koren.current?.focus();
+    }
+    onFokus?.(); // porabljena tudi, ko nic vec ne caka: poznejse vprasanje fokusa ne prestavi
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- onFokus je setState starsa
+  }, [fokus, st === null, jeOdprto]);
   const teki = st?.teki ?? [];
   if (!teki.length && !odprta.length) return null;
   return (
-    <div className="lina-kartica min-w-0">
+    <div ref={koren} tabIndex={-1} className="lina-kartica min-w-0">
       <h3><Ikona ime="racunalnik" /> {t("vaNaslov")}</h3>
       <p className="text-sm text-[var(--color-moss)]">{t("vaNamig")}</p>
       {napaka ? <p role="alert" className="mt-2 text-sm text-[var(--color-signal)]">{napaka}</p> : null}

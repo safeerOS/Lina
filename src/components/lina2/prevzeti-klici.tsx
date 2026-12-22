@@ -1,16 +1,18 @@
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useRef, useState, useMemo } from "react";
 import type { CallSession, StorageView, Pravila } from "@/lib/lina/types.ts";
-import { lokalizacija, sporociloStreznika, t } from "@/lib/lina/besedila.ts";
+import { lokalizacija, sporociloNapake, sporociloStreznika, t } from "@/lib/lina/besedila.ts";
 import { t2 } from "./besedila.ts";
 import { Ikona } from "./domov.tsx";
 import { PrepisKlica, ZnackaTelefon } from "@/components/klic-telefon.tsx";
 import { blokirajStevilkoFn, imenikSeznamFn, imenikShraniFn, odpriMapoPodatkovFn, odpriMapoZapiskovFn, readPravilaFn } from "@/lib/lina/functions.ts";
-import { normalizirajTelefon } from "@/lib/lina/imenik.ts";
+import { kajJeHotel, normalizirajTelefon } from "@/lib/lina/imenik.ts";
 import { jeBlokirljiva } from "@/lib/lina/filter-klicev.ts";
 import { vE164 } from "@/lib/lina/plast.ts";
 import type { TelefonLinije } from "@/lib/lina/oznaka-linije.ts";
 import { LinaDesk } from "@/components/lina-desk.tsx";
 import { usePreverjeniKlici } from "@/lib/lina/preverjeni-klici.ts";
+import { akcijaKlica, sporociloKlica } from "@/lib/lina/akcija-klica.ts";
+import { DejanjaKlica, OZNAKA_AKCIJE } from "./dejanja-klica.tsx";
 import { NezeleniKlici } from "./nezeleni-klici.tsx";
 import { naloziSpomin, zapomniSi } from "./spomin.ts";
 
@@ -20,6 +22,10 @@ type Props = {
   pravila?: Pravila;
   telefonLinije?: TelefonLinije | null;
   vdelanProps?: Parameters<typeof LinaDesk>[0];
+  /** UI-4: klic, izbran na Domovu: prepis je odprt, vrstica v pogledu in v fokusu */
+  zacetniKlic?: string | null;
+  /** T6: osnutek za ukazno polje asistentke (lastnik ga uredi in poslje sam) */
+  onVAsistentko?: (besedilo: string) => void;
 };
 
 function oblikujTelefon(tel: string): string {
@@ -46,10 +52,15 @@ function formatirajDatum(isoString?: string): string {
 const FILTRI_KLICEV = ["vsi", "nepreverjeni", "telefon", "racunalnik", "nujno"] as const;
 type FilterKlicev = (typeof FILTRI_KLICEV)[number];
 
-export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vdelanProps }: Props) {
+export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vdelanProps, zacetniKlic = null, onVAsistentko }: Props) {
   const [filter, setFilter] = useState<FilterKlicev>("vsi");
   const [iskanje, setIskanje] = useState("");
-  const [odprtiPrepisi, setOdprtiPrepisi] = useState<Record<string, boolean>>({});
+  const [odprtiPrepisi, setOdprtiPrepisi] = useState<Record<string, boolean>>(() => (zacetniKlic ? { [zacetniKlic]: true } : {}));
+  const vrsticaIzbranega = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    vrsticaIzbranega.current?.scrollIntoView({ block: "center" });
+    vrsticaIzbranega.current?.focus();
+  }, []);
   const [kopirano, setKopirano] = useState(false);
   // Grok in agy 19. 12. 2026: klicatelja z neznano stevilko dodas v imenik neposredno s kartice klica
   const [vImenik, setVImenik] = useState<Record<string, { stanje: "teku" | "dodano" | "napaka"; sporocilo?: string }>>({});
@@ -106,6 +117,8 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
   // NALOGA-58: zadnji filter klicev ostane (iskalni niz ne: lahko je ime ali stevilka klicatelja).
   const [filterNalozen, setFilterNalozen] = useState(false);
   useEffect(() => {
+    // izbrani klic mora biti viden: zapomnjeni filter bi ga lahko skril (ostane shranjen za naslednjic)
+    if (zacetniKlic) return;
     let zivo = true;
     void naloziSpomin().then((sp) => {
       if (!zivo) return;
@@ -211,7 +224,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
         setStatusMape(rez.razlog || t2("kliciMapaNi"));
       }
     } catch (e) {
-      setStatusMape(e instanceof Error ? e.message : t2("kliciMapaNapaka"));
+      setStatusMape(sporociloNapake(e));
     } finally {
       setOdpiram(false);
       setTimeout(() => setStatusMape(null), 5000);
@@ -501,12 +514,8 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
             const preverjen = jePreverjen(call);
             const ime = call.order?.customerName || call.stik?.ime || "";
             const tel = call.from || call.order?.phone || "";
-            const sporocilo =
-              call.povzetek?.sporocilo ||
-              call.povzetek?.zelel ||
-              call.order?.tajnica?.sporocilo ||
-              call.dobesedno ||
-              "";
+            const sporocilo = sporociloKlica(call);
+            const akcija = akcijaKlica(call);
             const imaPrepis = (call.transcript && call.transcript.length > 0) || call.dobesedno;
             const v = vImenik[sid];
             // samo stevilka klica: povedana stevilka (order.phone) je lahko od koga drugega
@@ -516,6 +525,8 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
             return (
               <li
                 key={sid}
+                ref={sid === zacetniKlic ? vrsticaIzbranega : undefined}
+                tabIndex={sid === zacetniKlic ? -1 : undefined}
                 className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-surface)] p-5 shadow-xs transition-shadow hover:shadow-sm"
               >
                 {/* Zgornja vrstica klica */}
@@ -571,6 +582,11 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
                           {t2("kliciNujno")}
                         </span>
                       ) : null}
+                      {akcija ? (
+                        <span data-akcija={akcija.vrsta} className="inline-flex items-center rounded-md bg-[var(--color-ink)]/5 px-2 py-0.5 text-xs font-semibold text-[var(--color-ink)] border border-[var(--color-rule)]">
+                          {t2(OZNAKA_AKCIJE[akcija.vrsta])}
+                        </span>
+                      ) : null}
                       {call.status === "v-teku" ? (
                         <span className="inline-flex items-center gap-1 rounded-md bg-[var(--color-brass)]/10 px-2 py-0.5 text-xs font-medium text-[var(--color-brass)]">
                           {t2("kliciVTeku")}
@@ -585,7 +601,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
                   </div>
 
                   {/* Gumbi dejanj */}
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
                     <button
                       type="button"
                       onClick={() => oznaciKlic(sid, !preverjen)}
@@ -661,6 +677,8 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
                     <p className="leading-relaxed">{sporocilo}</p>
                   </div>
                 ) : null}
+
+                {akcija ? <DejanjaKlica kdo={ime || oblikujTelefon(tel)} telefon={tel} cas={formatirajDatum(call.startedAt)} sporocilo={sporocilo || kajJeHotel(call)} povratni={akcija.povratni} pravila={filterKlicev ?? pravila ?? {}} onVAsistentko={onVAsistentko} /> : null}
 
                 {/* Zapis klica na disku */}
                 {call.zapisek ? (

@@ -100,11 +100,16 @@ describe("koda naloge v doku (glava, vse strani)", () => {
     const odprt = dok(caka, "koledar");
     expect(odprt).toContain("lina-dok-vec");
     expect(pojavitev(odprt, sl2.zankaNajprejPotrdi)).toBe(1);
-    expect(odprt).toContain(">N-0012 · Čaka vas · potrditev</span>");
+    // 0.2.64: v vrstici doka sta stanje (znacka) in naloga (gumb do mesta odlocitve), brez podvojenega »Čaka vas«
+    const vrstica = (h: string) => {
+      expect(h).toMatch(new RegExp(`data-stanje="caka".*· ${sl2.zankaPotrditev}</span>.*data-dok-gumb="odloci"[^>]*>N-0012 · Uredi mapo</button>`));
+      expect(h).not.toContain("N-0012 · Čaka vas");
+    };
+    vrstica(odprt);
     // Domov in Pogovor: stavek nosi kartica oziroma plosca nadzora (ista stran), dok ga ne podvaja in nicesar ne prekrije
     for (const stran of ["domov", "pogovor"]) {
       const h = dok(caka, stran);
-      expect(h, stran).toContain(">N-0012 · Čaka vas · potrditev</span>");
+      vrstica(h);
       expect(h, stran).not.toContain("lina-dok-vec");
     }
     // zaprt dok (lastnik je razsiritev zaprl): pod dokom napaka ukaza, sicer med potrditvijo stavek; kjer je nadzor na strani, nic

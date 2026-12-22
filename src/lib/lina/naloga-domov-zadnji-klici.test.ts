@@ -61,7 +61,7 @@ test("domov.tsx: kartica klicev je v mrezi kartic, brez pogoja izbire oken, s po
   assert.match(telo, /zadnji\.map/);
   assert.match(telo, /t\("d2VsiKlici"\)/);
   assert.match(telo, /onOdpri\("klic"\)/);
-  assert.match(vir, /const zadnji = zadnjiKliciDomov\(klici\);/);
+  assert.match(vir, /const zadnji = zadnjiKliciDomov\(klici, pogled === "tajnica" \? NAJVEC_KLICEV_TAJNICE : undefined, zdaj\);/);
   assert.ok(!(VSA_OKNA as readonly string[]).includes("klici"), "kartica ni izbirno okno");
 });
 

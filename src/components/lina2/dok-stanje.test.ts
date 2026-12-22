@@ -35,7 +35,7 @@ test("potrditev: Dovoli enkrat / Zavrni, fokus se NE premakne sam (napove aria-l
   assert.equal(a.nacin, "potrditev");
   assert.equal(a.stanje, "caka");
   assert.equal(a.samodejniFokus, false);
-  assert.deepEqual(a.gumbi, ["mikrofon", "zaslon", "dovoli", "zavrni", "ustavi", "vec"], "stevec vnosa se med potrditvijo umakne");
+  assert.deepEqual(a.gumbi, ["mikrofon", "odloci", "zaslon", "dovoli", "zavrni", "ustavi", "vec"], "stevec vnosa se med potrditvijo umakne");
   assert.equal(a.odprtoPrivzeto, true, "vprasanje je vidno brez klika");
   assert.equal(stanjeDoka({ ...mir, zanka: { faza: "dela" } }).odprtoPrivzeto, false);
 });
@@ -53,7 +53,7 @@ test("konec: izid ostane, dokler ga lastnik ne skrije; skrit konec je spet pika"
 test("Pogovor in Naloge imata nadzor ze v plosci: dok tam ne podvaja Ustavi / Dovoli / Zavrni", () => {
   const a = stanjeDoka({ ...mir, zanka: { faza: "caka_potrditev" }, nadzorDrugje: true });
   assert.equal(a.nacin, "potrditev");
-  assert.deepEqual(a.gumbi, ["mikrofon"]);
+  assert.deepEqual(a.gumbi, ["mikrofon", "odloci"], "0.2.64: vrstica »Čaka vas · potrditev« samo odpre mesto odlocitve, ne odloci");
   assert.equal(a.odprtoPrivzeto, false);
 });
 
@@ -166,7 +166,7 @@ test("dok.tsx: fokus po imenu, vrnitev fokusa, vidna napaka (en sam alert), napo
   assert.doesNotMatch(dok, /role="alert" className="sr-only"/, "napaka ukaza ni samo za bralnik zaslona");
   assert.match(dok, /<p role="alert" className="lina-dok-vec lina-dok-napaka">/);
   assert.match(dok, /<NadzorZanke napoved=\{l\.napoved\} zVnosom=\{false\}/);
-  assert.match(dok, /napovedDoka\(\{ napoved, nacin: s\.nacin, vrstica: s\.vrstica, glas \}\)/);
+  assert.match(dok, /napovedDoka\(\{ napoved, nacin: s\.nacin, vrstica: s\.vrstica, glas, nalogaCaka: s\.nalogaCaka \}\)/);
   assert.match(dok, /d\?\.gumbi\.zapriZaslon/);
   const okvir = readFileSync(new URL("./okvir.tsx", import.meta.url), "utf8");
   assert.match(okvir, /const naStrani = dokNaStrani\(aktivnaStran\);/);
@@ -183,7 +183,8 @@ test("Domov: dok brez gumbov (samo stanje in mikrofon), tudi ko kaj caka ali Lin
   const d = dokNaStrani("domov");
   for (const faza of ["miruje", "dela", "caka_potrditev", "polovica", "caka_tebe"]) {
     const s = stanjeDoka({ ...mir, zanka: { faza }, vnosov: 2, nadzorDrugje: d.nadzorDrugje, vnosDrugje: d.vnosDrugje });
-    assert.deepEqual(s.gumbi, ["mikrofon"], faza);
+    // 0.2.64: med potrditvijo je vrstica gumb, ki samo odpre kartico »Lina dela« (tam so besedilo in odlocitvi)
+    assert.deepEqual(s.gumbi, faza === "caka_potrditev" ? ["mikrofon", "odloci"] : ["mikrofon"], faza);
   }
   const konec = stanjeDoka({ ...mir, zanka: { faza: "koncano", izid: "Narejeno." }, koncanViden: true, ...d });
   assert.deepEqual(konec.gumbi, ["mikrofon"], "»Skrij« je na Domovu v kartici »Lina dela« (ista instanca nadzora)");
@@ -219,7 +220,8 @@ test("Pogovor: dok v nacinu konec dobi »Skrij« (brez podvajanja Ustavi / Dovol
     assert.deepEqual(s.gumbi, ["mikrofon", "skrij"], faza);
   }
   assert.deepEqual(stanjeDoka({ ...mir, zanka: { faza: "koncano" }, koncanViden: false, ...d }).gumbi, ["mikrofon"], "skrit konec: pika brez gumba");
-  for (const faza of ["dela", "caka_potrditev", "polovica", "caka_tebe"]) assert.deepEqual(stanjeDoka({ ...mir, zanka: { faza }, ...d }).gumbi, ["mikrofon"], faza);
+  for (const faza of ["dela", "polovica", "caka_tebe"]) assert.deepEqual(stanjeDoka({ ...mir, zanka: { faza }, ...d }).gumbi, ["mikrofon"], faza);
+  assert.deepEqual(stanjeDoka({ ...mir, zanka: { faza: "caka_potrditev" }, ...d }).gumbi, ["mikrofon", "odloci"], "vrstica, ki pripelje do plosce");
   assert.match(readFileSync(new URL("./okvir.tsx", import.meta.url), "utf8"), /skrijDrugje=\{naStrani\.skrijDrugje\}/);
-  assert.match(readFileSync(new URL("./dok.tsx", import.meta.url), "utf8"), /stanjeDoka\(\{ zanka: d\?\.st \?\? null, glas, vnosov, koncanViden: d\?\.koncanViden \?\? false, nadzorDrugje, vnosDrugje, skrijDrugje \}\)/);
+  assert.match(readFileSync(new URL("./dok.tsx", import.meta.url), "utf8"), /stanjeDoka\(\{ zanka: d\?\.st \?\? null, glas, vnosov, koncanViden: d\?\.koncanViden \?\? false, nadzorDrugje, vnosDrugje, skrijDrugje, naloge \}\)/);
 });

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { jeOdprta, imaStranVira, poSkupinah, postavkePozornosti, privzetoOdprta, smePotrditi, sporociloPlosce, stevilaPlosce, viriZaPlosco, vnosovZunajDomova, zankaZaPlosco } from "./pozornost.ts";
+import { jeOdprta, imaStranVira, poSkupinah, postavkePozornosti, privzetoOdprta, smePotrditi, sporociloPlosce, viriZaPlosco, vnosovZunajDomova, zankaZaPlosco } from "./pozornost.ts";
 
 const prazno = { viri: [], vrstice: [], zanka: null, cakaPotrditev: false, googlePotekla: false };
 
@@ -115,16 +115,6 @@ test("pozornost.tsx: Potrdi je ob nameri (ne v vrstici), imena gumbov so vezana 
   assert.doesNotMatch(pogovor, /onPotrdi: \(da\) => void poslji\(da \? "da" : "ne"\)/);
 });
 
-test("stevili za povzetek Domova: »caka nate« je med nalaganjem, ob napaki in ob prijavi neznano (null), ne 0", () => {
-  const prazno = { vnos: [], tece: [], koncano: [], neuspesno: [] };
-  assert.deepEqual(stevilaPlosce(null, prazno), { vnos: null, tece: 0 });
-  assert.deepEqual(stevilaPlosce("napaka", prazno), { vnos: null, tece: 0 });
-  assert.deepEqual(stevilaPlosce({ vklop: true, viri: [] }, prazno), { vnos: 0, tece: 0 });
-  assert.deepEqual(stevilaPlosce({ vklop: false, viri: [] }, prazno), { vnos: 0, tece: 0 }, "izklopljeni viri so prebrani odgovor");
-  // potrditev iz pogovora ali zanka caka: stevilo je znano tudi brez virov
-  assert.deepEqual(stevilaPlosce(null, { ...prazno, vnos: [1], tece: [1, 2] }), { vnos: 1, tece: 2 });
-});
-
 test("pregled delte 2: razsiritev »Preglej« je vezana na BESEDILO namere; zamenjano vprasanje jo zapre in »Potrdi« izgine", () => {
   const odprl = { id: "potrditev", besedilo: "Poklicem Petra?" };
   assert.equal(jeOdprta(odprl, "potrditev", "Poklicem Petra?"), true);
@@ -149,7 +139,7 @@ test("pregled delte 2 (slog): predogled namere reze na celih vrsticah, koda v na
   assert.match(css, /\.lina-pozornost-predogled \* \{ margin-block: 0; padding-block: 0; font-size: inherit; line-height: inherit; \}/);
   assert.match(css, /\.lina-pozornost-predogled button \{ display: none; \}/, "»Kopiraj« je v celi nameri, ne v predogledu");
   assert.match(css, /\.lina-pozornost-namera :is\(code, pre, button, table\) \{ font-size: inherit; \}/);
-  assert.match(css, /\.lina2-ukazna input \{[^}]*text-overflow: ellipsis;/);
+  assert.match(css, /\.lina2-ukazna textarea::placeholder \{[^}]*text-overflow: ellipsis;/);
   assert.match(css, /\.lina-pozornost:focus-visible \{ outline: 2px solid var\(--color-ink\);/, "kartica s fokusom ima vidno obrobo");
 });
 

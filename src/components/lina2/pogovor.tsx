@@ -30,7 +30,8 @@ import { oznakaMozganov } from "./izbira-mozganov.tsx";
 import { naloziSpomin, zapomniSi } from "./spomin.ts";
 import { DOGODEK_POZABI } from "@/lib/lina/spomin-vmesnika.ts";
 import { t2, type Beseda2 } from "./besedila.ts";
-import { sejeIzStanja } from "@/lib/lina/seje.ts";
+import { sejaZaOdpri, sejeIzStanja } from "@/lib/lina/seje.ts";
+import { odpriVir } from "./kaj-potrebuje-tebe.tsx";
 import { OrkestratorKartica } from "./orkestrator-kartica.tsx";
 import { PreklopNacina, SejeSeznam, useStanjeSej } from "./seje.tsx";
 import { PrejsnjiPogovori } from "./prejsnji-pogovori.tsx";
@@ -140,7 +141,8 @@ function ZnakStanja({ stanje, dela, ustavljeno, vrstice, caka, govori, onUstavi,
         ) : null}
       </div>
       {ustavljeno ? <p data-ustavljeno="">{t2("sdUstavljenoVrstica")}</p> : null}
-      {dodatek ? <div className="lina-vrstica-stanja-dodatek" data-dodatek-stanja="">{dodatek}</div> : null}
+      {/* tabIndex -1: dok sem pripelje fokus, ko nadzor caka potrditev (dok.tsx MESTO_ODLOCITVE) */}
+      {dodatek ? <div className="lina-vrstica-stanja-dodatek" data-dodatek-stanja="" tabIndex={-1}>{dodatek}</div> : null}
       {vrstice.length ? (
         <ul data-napredek-nalog="true">
           {vrstice.map((v) => <li key={v}>{v}</li>)}
@@ -219,7 +221,15 @@ export function AsistentPanel({
   pozornost,
   onOdpri,
   onPrepis,
+  sejeStanje,
+  odpriSejo = 0,
+  onSejaOdprta,
 }: {
+  /** stanje nalog, ki ga okvir ze bere (dok); brez njega ga plosca bere sama */
+  sejeStanje?: ReturnType<typeof useStanjeSej>;
+  /** C5: zahteva (cas klika »Odpri«), naj se odpre seja, ki caka lastnika; `onSejaOdprta` jo porabi */
+  odpriSejo?: number;
+  onSejaOdprta?: () => void;
   /** Domov (kompakt): prepis, ki se ne poslje sam, gre v ukazno vrstico okvirja (tam je vnosno polje) */
   onPrepis?: (besedilo: string) => void;
   /** stanje mikrofona za dok v glavi */
@@ -257,7 +267,8 @@ export function AsistentPanel({
   const [prikaziDanes, setPrikaziDanes] = useState(false);
   const idKlepeta = useId();
   // na isti strani se preklaplja med pogovorom in nalogami (vsaka naloga je seja); osnutek sporočila ob preklopu ostane
-  const [stanjeSej, setStanjeSej] = useStanjeSej(!kompakt);
+  const lastnoStanje = useStanjeSej(!kompakt && !sejeStanje);
+  const [stanjeSej, setStanjeSej] = sejeStanje ?? lastnoStanje;
   const [nacinLokalni, setNacinLokalni] = useState<"pogovor" | "naloge">("pogovor");
   const nacin = naloge === undefined ? nacinLokalni : naloge ? "naloge" : "pogovor";
   const setNacin = (n: "pogovor" | "naloge") => (onNaloge ? onNaloge(n === "naloge") : setNacinLokalni(n));
@@ -272,6 +283,25 @@ export function AsistentPanel({
   useEffect(() => {
     if (novaNaloga) setIzbranaSeja(null);
   }, [novaNaloga]);
+  // C5: po prvem branju stanja izbere sejo, ki caka; fokus dobi njeno vprasanje, sicer kartica vprasanj zunanjih agentov
+  const [fokusSeje, setFokusSeje] = useState("");
+  const [fokusAgenta, setFokusAgenta] = useState(0);
+  useEffect(() => {
+    if (!odpriSejo || !stanjeSej) return;
+    const cilj = sejaZaOdpri(stanjeSej, cakaVprasanj);
+    setIzbranaSeja(cilj?.seja ?? null);
+    if (cilj) setFokusSeje(cilj.fokus);
+    else setFokusAgenta(odpriSejo);
+    onSejaOdprta?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- samo nova zahteva ali prvo branje stanja
+  }, [odpriSejo, stanjeSej === null]);
+  useEffect(() => {
+    if (!fokusSeje) return;
+    const e = document.getElementById(fokusSeje);
+    e?.scrollIntoView({ block: "center" });
+    e?.focus();
+    setFokusSeje("");
+  }, [fokusSeje]);
   useEffect(() => {
     if (nacin !== "naloge") return;
     // velja tudi za mikrofon, ki se šele odpira: po zagonu se takoj ustavi in posnetek zavrže
@@ -379,6 +409,8 @@ export function AsistentPanel({
   // S7 »vprasaj«: prosnja za privolitev (kam gre zasebna vsebina) in sporocilo, ki ga po privolitvi posljemo znova
   const [privolitev, setPrivolitev] = useState<{ kam: string; besedilo: string; vnos: boolean } | null>(null);
   const [namig, setNamig] = useState("");
+  // G2: kaj Lina slisi med govorom; samo prikaz (ne poslje se in ne gre v zapis), zunaj zivega obmocja
+  const [delni, setDelni] = useState("");
   const [kopiranoCas, setKopiranoCas] = useState<string | null>(null);
   const [hitraOdprta, setHitraOdprta] = useState(false);
   const [hitraVse, setHitraVse] = useState(false);
@@ -548,6 +580,14 @@ export function AsistentPanel({
     if (priDnu.current || zadnje?.vloga === "lastnik") naDno();
     else setPokaziNaDno(true);
   }, [sporocila, caka, naDno]);
+  // okno sporocil se skrci ali zraste (visje vnosno polje, nadzor zanke, velikost okna): kdor je bil pri dnu, ostane pri dnu
+  useEffect(() => {
+    const el = okvirPogovora.current;
+    if (!el) return;
+    const o = new ResizeObserver(() => { if (priDnu.current) el.scrollTo({ top: el.scrollHeight, behavior: "instant" }); });
+    o.observe(el);
+    return () => o.disconnect();
+  }, []);
   // pretok: rastoci osnutek odgovora drsi okno samo, ce je uporabnik pri dnu (sicer le gumb »na dno«)
   useEffect(() => {
     if (!osnutek) return;
@@ -962,6 +1002,7 @@ export function AsistentPanel({
     }
     utisaj();
     setNapaka("");
+    setDelni("");
     zavrziPosnetek.current = false;
     // Stikalo »Zmanjšanje hrupa« (zvok.json, privzeto vklopljeno): konec govora po zaznavi, odporni na hrup; izklop = stari stalni prag.
     const zmanjsanjeHrupa = nastavitveZvokaFn().then((n) => n.ciscenjeKlicev !== false, () => true);
@@ -1009,6 +1050,7 @@ export function AsistentPanel({
         ukazStekel = true;
         pokaziUkaz(u);
       },
+      obDelnem: (b) => { if (ziv.current) setDelni(b); },
       // konec po strezniku velja samo ob ukazu ali govoru, ki ga je zaznal tudi vmesnik (udarec in tisina ne odrezeta lastnika)
       obKoncu: () => {
         if (ukazStekel || govoril) ustavi();
@@ -1168,6 +1210,8 @@ export function AsistentPanel({
         if (prepisZavrzen()) return;
         naMirno();
         if (!izid.ok) setNapaka(sporociloStreznika(izid.sporocilo));
+        // izgovorjeni »ustavi« ustavi tudi med cakajoco potrditvijo in ob skritem pogovoru (vse drugo gre tam v polje, kamSPrepisom)
+        else if (jeUkazUstavi(izid.besedilo)) void ustaviVse(false);
         else {
           // pogovor je medtem skrit (Naloge) ali posnetek brez klika med cakajoco potrditvijo: prepis se NE poslje, pocaka v polju (zanka se s tem konca)
           const kam = kamSPrepisom(nacinRef.current, { brezKlika, cakaPotrditev: cakaNateRef.current });
@@ -1229,6 +1273,7 @@ export function AsistentPanel({
   }
 
   const poslusam = stanje === "poslusam";
+  const slisim = stanje !== "mirno" && delni ? <p className="lina-odgovor-stanje" aria-live="off" data-delni="">»{delni}«</p> : null;
   const stanjeZdaj = stanjeLine({ nedosegljiva, poslusam, prepisujem: stanje === "prepisujem", govori, caka, izvaja: jeDelo(napredek) });
   const cakajoSeje = seje.filter((s) => s.stanje === "caka").length + cakaVprasanj;
   const zadnjeSporocilo = sporocila[sporocila.length - 1];
@@ -1308,9 +1353,12 @@ export function AsistentPanel({
             {/* vrstica samo, dokler prekinjeni klic na strezniku se tece; potem je v pogovoru Linino sporocilo, da odgovor ni dokoncan */}
             {ustavljeno && vOzadju ? <p className="lina-odgovor-stanje" data-ustavljeno="">{t2("sdUstavljenoVrstica")}</p> : null}
             {napaka ? <p role="alert" className="lina-odgovor-napaka">{napaka}</p> : null}
+            {/* UI-8: brez mozganov je napaka za cloveka slepa ulica: pot do nastavitve je ob njej */}
+            {napaka && onOdpri && !brain.nastavljen && !brain.vodi && !brain.pogovor ? <button type="button" className="lina-gumb-majhen mt-1" onClick={() => odpriVir("preklop", onOdpri)}>{t2("uvodIzberiMozgane")}</button> : null}
             {gumbSibkejsi}
             {gumbPrivolitve}
             {gumbMeje}
+            {slisim}
             {namig ? <p className="lina-odgovor-stanje">{namig}</p> : null}
           </div>
           {/* zunaj zivega obmocja odgovora: vrstica ima svoj role=status in gumba */}
@@ -1335,7 +1383,7 @@ export function AsistentPanel({
     );
   }
   return (
-    <section className="lina-pogovor-okvir flex flex-1 flex-col lg:flex-row h-[calc(100vh-6.25rem)] min-h-[420px] w-full gap-4 overflow-hidden">
+    <section className="lina-pogovor-okvir flex flex-1 flex-col lg:flex-row w-full gap-4 overflow-hidden" data-nacin={nacin}>
       {/* relative na drsnikih: sicer skrito besedilo (sr-only) raztegne celo stran v prazno crnino. Z5: stolpec samo v nacinu Naloge. */}
       {nacin === "naloge" ? (
       <div className="relative flex shrink-0 flex-col gap-4 lg:w-60 lg:overflow-y-auto">
@@ -1358,7 +1406,7 @@ export function AsistentPanel({
             <div className="flex flex-col gap-5">
               <OrkestratorKartica brezSeznama brezZunanjeKode onSeja={setIzbranaSeja} zunanjeStanje={stanjeSej} onStanje={setStanjeSej} />
               {/* Z11: en vnosni obrazec na vrhu; Hitra analiza kode in Zunanja koda sta v zavihku Orodja */}
-              <VprasanjaAgentaKartica />
+              <VprasanjaAgentaKartica fokus={fokusAgenta} onFokus={() => setFokusAgenta(0)} />
             </div>
           )}
         </div>
@@ -1429,7 +1477,7 @@ export function AsistentPanel({
         </div>
 
         {/* Sporocila: zasedejo skoraj celo visino okna, centrirana berljiva sirina */}
-        <div className="relative flex-1 min-h-0 flex flex-col">
+        <div className="lina-pogovor-sporocila relative flex-1 min-h-0 flex flex-col">
         <div
           ref={okvirPogovora}
           role="log"
@@ -1625,15 +1673,19 @@ export function AsistentPanel({
         </div>
 
         {/* Spodnje kompaktno vnosno okno po zgledu preglednih klepetalnih oken */}
-        <div className="mx-auto w-full max-w-[42rem] shrink-0 pt-2">
+        {/* 0.2.64: polje z gumbi je svoj clen stolpca in se nikoli ne skrci; kar je nad njim (stanje, nadzor zanke, napake), se ob
+            pomanjkanju visine pomika samo. Visino celega okna doloci lina2.css (»Pogovor: vnosno polje je vedno vidno«). */}
+        <div className="lina-pogovor-nad-poljem mx-auto w-full max-w-[42rem] min-h-0 overflow-y-auto pt-2">
           <ZnakStanja stanje={stanjeZdaj} dela={stanjeDela({ line: stanjeZdaj, ustavljeno, napaka: Boolean(napaka), cakaNate, imaOdgovor: false })} ustavljeno={ustavljeno && vOzadju} vrstice={napredek} caka={caka} govori={govori} onUstavi={ustavi} onUtisaj={utisaj} dodatek={dodatekStanja} />
           {napaka ? <p role="alert" className="mb-1.5 text-xs sm:text-sm text-[var(--color-signal)] px-1">{napaka}</p> : null}
           {gumbSibkejsi ? <div className="mb-1.5 px-1">{gumbSibkejsi}</div> : null}
           {gumbPrivolitve ? <div className="mb-1.5 px-1">{gumbPrivolitve}</div> : null}
           {gumbMeje ? <div className="mb-1.5 px-1">{gumbMeje}</div> : null}
           {namig ? <p role="status" className="mb-1.5 text-[0.8125rem] text-[var(--color-brass)] px-1">{namig}</p> : null}
+          {slisim}
           {vrsticaVrste}
-
+        </div>
+        <div className="mx-auto w-full max-w-[42rem] shrink-0">
           <form
             className="flex flex-col gap-1.5 rounded-2xl border border-[var(--color-rule)] bg-[var(--color-surface)]/95 backdrop-blur-md px-3.5 py-2.5 shadow-lg focus-within:border-[var(--color-ink)] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--color-ink)]"
             onSubmit={(event) => {

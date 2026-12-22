@@ -13,7 +13,7 @@ export function UkaznaVrstica({ vrednost, onVrednost, onPoslji, onMikrofon, vnos
   onVrednost: (v: string) => void;
   onPoslji: () => void;
   onMikrofon: () => void;
-  vnosRef?: RefObject<HTMLInputElement | null>;
+  vnosRef?: RefObject<HTMLTextAreaElement | null>;
 }) {
   return (
     <form
@@ -24,15 +24,23 @@ export function UkaznaVrstica({ vrednost, onVrednost, onPoslji, onMikrofon, vnos
         onPoslji();
       }}
     >
-      <input
+      {/* C10-b: dolga ali vecvrsticna naloga je vidna; polje raste do 6 vrstic (lina2.css), nato se pomika */}
+      <textarea
         ref={vnosRef}
+        rows={1}
         value={vrednost}
         onChange={(e) => onVrednost(e.target.value)}
+        onKeyDown={(e) => {
+          // kot v Pogovoru: Enter poslje (ne med sestavljanjem znakov), Shift+Enter je nova vrstica
+          if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          onPoslji();
+        }}
         placeholder={t2("iskanjeNamig")}
         aria-label={t2("iskanjeAria")}
         aria-keyshortcuts={ARIA_BLIZNJICA_UKAZA}
         data-ukazno-polje=""
-        maxLength={500}
+        maxLength={4000}
       />
       {vrednost.trim() ? (
         <button type="submit" className="lina2-poslji" aria-label={t2("iskanjePosli")} title={t2("iskanjePosli")}>

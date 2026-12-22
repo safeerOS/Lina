@@ -29,6 +29,7 @@ import {
 } from "@/lib/lina/functions.ts";
 import { jezikVmesnika } from "@/lib/lina/besedila.ts";
 import { t2 } from "./besedila.ts";
+import { delPozdravaDomov, miselZaUro } from "./domov-povzetek.ts";
 import { DOGODEK_POZABI } from "@/lib/lina/spomin-vmesnika.ts";
 
 /**
@@ -248,14 +249,18 @@ type PogledMotivacije = Awaited<ReturnType<typeof dnevnaMotivacijaFn>>;
  * Kartica na Domovu: misel dneva (jutro, po 17. uri vecer). Izklopljena misel = kartice ni (lastnik 25. 11. 2026); vklop je v
  * Nastavitvah (MotivacijaStikalo). Dokler stanje ni znano, kartice ni (brez utripa); ob napaki ostane stalno besedilo (`rezerva`).
  */
-export function MotivacijaBesedilo({ rezerva }: { rezerva: string }) {
+/** `zdaj` = minutna ura Domova: misel in njena oznaka gresta po isti uri kot pozdrav, ob menjavi dela dneva se prebere znova. */
+export function MotivacijaBesedilo({ rezerva, zdaj }: { rezerva: string; zdaj: Date }) {
   const [pogled, setPogled] = useState<PogledMotivacije | null>(null);
   const [napaka, setNapaka] = useState(false);
   // Misel dneva tvori model v slovenscini: v drugem jeziku vmesnika ostane stalno besedilo v tem jeziku (stanje se samo prebere).
   const slovensko = jezikVmesnika() === "sl";
+  const delDneva = delPozdravaDomov(zdaj);
+  const noc = delDneva === "noc";
   useEffect(() => {
     let zivo = true;
-    (slovensko ? dnevnaMotivacijaFn() : motivacijaStanjeFn())
+    // ponoci se nova misel ne tvori (jutranja nastane zjutraj): stanje se samo prebere
+    (slovensko && !noc ? dnevnaMotivacijaFn() : motivacijaStanjeFn())
       .then((p) => {
         if (zivo) setPogled(p);
       })
@@ -265,7 +270,7 @@ export function MotivacijaBesedilo({ rezerva }: { rezerva: string }) {
     return () => {
       zivo = false;
     };
-  }, [slovensko]);
+  }, [slovensko, noc, delDneva]);
   async function izklopi() {
     try {
       setPogled(await nastaviMotivacijoFn({ data: { popravek: { vklopljena: false } } }));
@@ -275,7 +280,7 @@ export function MotivacijaBesedilo({ rezerva }: { rezerva: string }) {
   }
   if (!pogled && !napaka) return null;
   if (pogled && !pogled.nastavitve.vklopljena) return null;
-  const m = jezikVmesnika() !== "sl" || !pogled ? null : (pogled.vecer ?? pogled.jutro);
+  const m = jezikVmesnika() !== "sl" || !pogled ? null : miselZaUro(pogled, zdaj);
   return (
     <aside className="lina-karta lina-majhni">
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -284,7 +289,7 @@ export function MotivacijaBesedilo({ rezerva }: { rezerva: string }) {
       {m ? (
         <span className="lina-mot">
           <small>
-            {t2("motNaslov")} · {m.del === "vecer" ? t2("motVecer") : t2("motJutro")}
+            {t2("motNaslov")}{m.oznaka ? ` · ${t2(m.oznaka)}` : ""}
           </small>
           <em>{m.besedilo}</em>
           <button type="button" className="lina-mot-gumb" onClick={() => void izklopi()}>

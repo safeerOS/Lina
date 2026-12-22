@@ -355,8 +355,8 @@ export function sporociloKljuca(provider: BrainProvider, status: number, _surovo
 /** Razumljivo besedilo za vzrok (brez imena modela iz telesa napake). */
 export function razlogVzroka(provider: BrainProvider, vzrok: VzrokNapake): string {
   const ime = IME_PONUDNIKA[provider];
-  if (vzrok === "kljuc") return `${ime}: ključ ni veljaven ali nima dovoljenja.`;
-  if (vzrok === "dobroimetje") return `${ime}: na računu ni dobroimetja.`;
+  if (vzrok === "kljuc") return `${ime}: ključ ni veljaven ali nima dovoljenja. V Nastavitve → Možgani vnesite nov ključ.`;
+  if (vzrok === "dobroimetje") return `${ime}: na računu ni dobroimetja. Dopolnite ga pri ponudniku ali v Nastavitve → Možgani izberite drug model.`;
   if (vzrok === "omejitev") return `${ime}: dosežena omejitev zahtevkov, poskusite čez trenutek.`;
   if (vzrok === "prijava") return `${ime}: prijava v Google ni veljavna; v Nastavitvah → Možgani kliknite »Prijava z Google«.`;
   if (vzrok === "vhod") return `${ime}: ponudnik je zavrnil vhod kot prevelik (ERR_INPUT_LIMIT).`;

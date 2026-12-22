@@ -105,7 +105,7 @@ describe("NALOGA-91: zaslon Zvezki", () => {
     expect(menijStrani("podjetje", "en").find((v) => v.id === "zvezki")?.oznaka).toBe("Notebooks");
     expect(menijStrani("osebna", "sl").find((v) => v.id === "zvezki")?.oznaka).toBe("Zvezki");
     const okvir = readFileSync(new URL("../../components/lina2/okvir.tsx", import.meta.url), "utf8");
-    expect(okvir).toMatch(/aktivnaStran === "zvezki" \? <ZvezkiPanel klici=\{props\.calls\} \/>/);
+    expect(okvir).toMatch(/aktivnaStran === "zvezki" \? <ZvezkiPanel klici=\{klici\} \/>/);
     expect(okvir).toMatch(/const LASTNI[^\n]*"zvezki"/);
     const ikone = readFileSync(new URL("../../components/lina2/domov.tsx", import.meta.url), "utf8");
     expect(ikone).toMatch(/\n  zvezki: <path/);

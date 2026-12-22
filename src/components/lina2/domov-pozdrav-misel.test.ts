@@ -46,16 +46,17 @@ const beri = (pot: string) => readFileSync(new URL(pot, import.meta.url), "utf8"
 // izrise vec (prej: POZDRAV[delPozdrava(zdaj)]); delPozdrava ostane vir ure za misel dneva (preizkusa zgoraj), besedila ostanejo v datoteki.
 // Skica lastnika 20. 12. 2026 (pozneje isti dan): kratek pozdrav po delu dneva se vrne kot ENA vrstica nad povzetkom, brez velike
 // kartice in lika. Ura ostane ljubljanska (delPozdravaDomov, enaka meja kot delPozdrava: domov-povzetek.test.ts), nikoli ura sistema.
-test("Domov: kratek pozdrav po ljubljanski uri, brez ure sistema in brez velike kartice; besedilo za noc ostane v sl in en", () => {
+// 0.2.64: »Lahko noč« je slovo, ne pozdrav ob odprtju okna; ponoci pozdravi »Dober večer«.
+test("Domov: kratek pozdrav po ljubljanski uri, brez ure sistema in brez velike kartice; ponoci ni slovesa", () => {
   const domov = beri("./domov.tsx");
   assert.doesNotMatch(domov, /getHours\(\)/);
   assert.doesNotMatch(domov, /lina-hero-oblacek|lina-scena-lik/);
   assert.match(domov, /<h2 suppressHydrationWarning>\{zdaj \? `\$\{t\(POZDRAV\[delPozdravaDomov\(zdaj\)\]\)\}/, "pozdrav iz ljubljanske ure, znane sele v brskalniku");
-  assert.match(domov, /noc: "d2LahkoNoc", jutro: "d2DoberJutro", dan: "d2DoberDan", vecer: "d2DoberVecer"/);
+  assert.match(domov, /noc: "d2DoberVecer", jutro: "d2DoberJutro", dan: "d2DoberDan", vecer: "d2DoberVecer"/);
   // ime samo, ce ga lastnik je vpisal (podjetje); neznanega imena Domov ne izmisli
   assert.match(domov, /\$\{ime \? `, \$\{ime\}` : ""\}/);
   const besedila = beri("../../lib/lina/besedila.ts");
-  assert.equal(besedila.match(/\n {2}d2LahkoNoc: "/g)?.length, 2);
+  assert.doesNotMatch(besedila, /d2LahkoNoc|"Lahko noč"|"Good night"/);
 });
 
 test("izklopljena misel dneva: kartica vrne null; vklop je v Nastavitvah", () => {
