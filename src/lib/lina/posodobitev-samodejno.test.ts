@@ -382,7 +382,8 @@ test("n28: casovnik - prva preverba z zamikom po zagonu, po napaki ne prej kot o
   assert.deepEqual(zamiki, [ZAMIK_ZAGONA_MS]);
   assert.equal(gh.klici.length, 0, "ob zagonu se GitHub ne vprasa takoj");
   cakajoci.shift()!();
-  for (let i = 0; i < 50 && zamiki.length < 2; i++) await new Promise((r) => setImmediate(r));
+  // cakanje na pogoj, ne na stevilo obratov: pod obremenitvijo zapis stanja na disk traja dlje (22. 12. 2026: 2 od 3 tekov padla)
+  for (const rok = Date.now() + 10_000; zamiki.length < 2 && Date.now() < rok; ) await new Promise((r) => setTimeout(r, 5));
   assert.equal(gh.klici.length, 1);
   assert.deepEqual(zamiki, [ZAMIK_ZAGONA_MS, zamikPoNapakah(1)], "po napaki omrezja naslednja preverba sele po odmiku");
   ustaviSamodejnoPreverbo(dir);
