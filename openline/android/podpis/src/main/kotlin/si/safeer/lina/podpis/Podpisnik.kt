@@ -135,6 +135,12 @@ class Podpisnik(
         return podpisi(niz.toByteArray(Charsets.UTF_8))
     }
 
+    /** L1b: slika okna je branje kot stanje vprasanj. */
+    fun podpisiSlikoVprasanja(id: String, cas: Long, enkratni: String): String? {
+        val niz = NiziLine.nizSlikeVprasanja(idNaprave(), id, cas, enkratni) ?: return null
+        return podpisi(niz.toByteArray(Charsets.UTF_8))
+    }
+
     /** Vprasanje naloge na racunalniku: »dovoli« nekaj izvede, zato samo po »Razumem«; zavrnitev vedno. */
     fun podpisiOdgovorVprasanja(id: String, dovoli: Boolean, zgostitev: String, cas: Long, enkratni: String): String? {
         if (dovoli && !sme()) return null

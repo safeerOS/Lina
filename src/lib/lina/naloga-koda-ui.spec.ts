@@ -11,7 +11,7 @@ import { en2, nalogaZanke, sl2 } from "../../components/lina2/besedila.ts";
 import { DokIzris } from "../../components/lina2/dok.tsx";
 import { dokNaStrani, podDokom } from "../../components/lina2/dok-stanje.ts";
 import { LinaDela } from "../../components/lina2/lina-dela.tsx";
-import { KodaNaloge, NamigPotrditve, ObrazecSmeri, PloscaNadzora, vrsticaNadzora, type DelZanke } from "../../components/lina2/nadzor-zanke.tsx";
+import { KodaNaloge, NamigPotrditve, ObrazecSmeri, PloscaNadzora, ukazSmeri, ukazSTelefona, vrsticaNadzora, zVprasanjem, type DelZanke } from "../../components/lina2/nadzor-zanke.tsx";
 
 const gumb = (ime: string) => createElement("button", { type: "button" }, ime);
 function del(st: Partial<DelZanke["st"]>, x: Partial<DelZanke> = {}): DelZanke {
@@ -175,24 +175,52 @@ describe("plosca nadzora (Pogovor, Naloge): koda, stavek ob potrditvi, obrazec s
     for (const faza of ["dela", "caka_potrditev", "polovica", "caka_tebe", "ustavljeno", "koncano"]) expect(vrsticaNadzora({ ...st, faza, izid: "izid" }), faza).not.toContain("N-0012");
   });
 
-  it("stavek »najprej dovolite ali zavrnite«: ob vnosu smeri (vnos ga navaja kot opis, oddaja je onemogocena), v plosci brez vnosa samostojno", () => {
+  it("lastnik 22. 12. 2026: med delom »Dopolni« in »Spremeni« v vsaki fazi, tudi med potrditvijo; tam stavek pove, da korak s tem ni dovoljen", () => {
     expect(izris(createElement(NamigPotrditve, { id: "namig" }))).toMatch(new RegExp(`^<p id="namig" class="[^"]*">${sl2.zankaNajprejPotrdi}</p>$`));
-    const obrazec = (caka: boolean, cilj = "Nova smer") => izris(createElement(ObrazecSmeri, { vnosId: "vnos", namigId: "namig", tece: true, caka, zaposlen: false, cilj, onCilj: () => undefined, onOddaj: () => undefined }));
-    const medPotrditvijo = obrazec(true);
+    const obrazec = (x: { caka?: boolean; tece?: boolean; cilj?: string; zaposlen?: boolean }) => izris(createElement(ObrazecSmeri, { vnosId: "vnos", namigId: "namig", tece: true, caka: false, zaposlen: false, cilj: "Nova smer", onCilj: () => undefined, onOddaj: () => undefined, ...x }));
+    const gumbi = (h: string) => [...h.matchAll(/<button type="submit"([^>]*)>([^<]*)<\/button>/g)].map((m) => [m[2], /disabled/.test(m[1]!)]);
+    const medPotrditvijo = obrazec({ caka: true });
     expect(medPotrditvijo).toMatch(/<input[^>]*id="vnos"[^>]*aria-describedby="namig"/);
-    expect(medPotrditvijo).toMatch(new RegExp(`<button type="submit"[^>]*disabled=""[^>]*>[^<]*</button><p id="namig"[^>]*>${sl2.zankaNajprejPotrdi}</p></form>$`));
-    const sicer = obrazec(false);
+    expect(gumbi(medPotrditvijo)).toEqual([[sl2.zankaDopolni, false], [sl2.zankaSpremeni, false]]);
+    expect(medPotrditvijo).toMatch(new RegExp(`<p id="namig"[^>]*>${sl2.zankaNajprejPotrdi}</p></form>$`));
+    const sicer = obrazec({});
     expect(sicer).not.toContain("aria-describedby");
     expect(sicer).not.toContain(sl2.zankaNajprejPotrdi);
-    expect(sicer).not.toMatch(/<button type="submit"[^>]*disabled/);
-    expect(obrazec(false, "  ")).toMatch(/<button type="submit"[^>]*disabled=""/);
-    // plosca z vnosom: stavek nosi obrazec (enkrat); brez vnosa ga plosca pokaze sama; zunaj potrditve ga ni
-    const caka = { faza: "caka_potrditev", opis: "Čaka potrditev: klik." } as const;
-    expect(pojavitev(plosca(caka, true), sl2.zankaNajprejPotrdi)).toBe(0);
-    expect(plosca(caka, true)).toContain("data-obrazec");
-    expect(pojavitev(plosca(caka, false), sl2.zankaNajprejPotrdi)).toBe(1);
-    expect(plosca(caka, false)).not.toContain("data-obrazec");
-    expect(plosca({}, false)).not.toContain(sl2.zankaNajprejPotrdi);
+    expect(gumbi(sicer)).toEqual([[sl2.zankaDopolni, false], [sl2.zankaSpremeni, false]]);
+    for (const x of [{ cilj: "  " }, { zaposlen: true }]) expect(gumbi(obrazec(x))).toEqual([[sl2.zankaDopolni, true], [sl2.zankaSpremeni, true]]);
+    expect(gumbi(obrazec({ tece: false }))).toEqual([[sl2.zankaZacni, false]]);
+    // kaj velja, pove gumb: Enter (privzeti gumb) dopolni, nikoli tiho ne zamenja naloge; brez dela je vnos nov cilj
+    expect([ukazSmeri(true, { value: "" }), ukazSmeri(true, null), ukazSmeri(true, { value: "cilj" }), ukazSmeri(false, { value: "" })]).toEqual(["dopolni", "dopolni", "cilj", "cilj"]);
+    expect(sicer).toMatch(new RegExp(`<button type="submit" value="cilj"[^>]*>${sl2.zankaSpremeni}<`));
+    // obrazec in »Ustavi« sta med delom v vsaki plosci (tudi na Pogovoru in v ogledu, kjer vnosa za novo nalogo ni); po koncu ga tam ni
+    for (const faza of ["dela", "caka_potrditev", "caka_tebe", "polovica"] as const) for (const zVnosom of [true, false]) {
+      const h = plosca({ faza }, zVnosom);
+      expect(h, faza).toContain("data-obrazec");
+      expect(h, faza).toContain("Ustavi");
+      expect(pojavitev(h, sl2.zankaNajprejPotrdi), "stavek nosi obrazec").toBe(0);
+    }
+    expect(plosca({ faza: "koncano", izid: "ok" }, false)).not.toContain("data-obrazec");
+    expect(plosca({ faza: "koncano", izid: "ok" }, true)).toContain("data-obrazec");
+  });
+
+  it("odgovor s telefona je viden v oknu; ukaz iz okna in ukaz prejsnje naloge ne", () => {
+    const u = (vrsta: string, odgovor?: string, x: object = {}) => ({ koda: "N-0012", zadnjiUkaz: { cas: "", vrsta, odgovor, kdo: "naprava:n-0123456789abcdef", koda: "N-0012", ...x } });
+    expect([u("odgovor", "dovoli"), u("odgovor", "samo_prvi"), u("odgovor", "zavrni"), u("odgovor", "nadaljuj"), u("odgovor", "naredil_sem"), u("ustavi"), u("dopolni"), u("cilj")].map(ukazSTelefona)).toEqual([
+      sl2.zankaTelDovoljeno, sl2.zankaTelDovoljeno, sl2.zankaTelZavrnjeno, sl2.zankaTelNadaljuj, sl2.zankaTelNadaljuj, sl2.zankaTelUstavljeno, sl2.zankaTelDopolnjeno, sl2.zankaTelSpremenjeno]);
+    expect([u("odgovor", "dovoli", { kdo: "okno" }), u("odgovor", "dovoli", { koda: "N-0011" }), u("odgovor", "toString"), { koda: "N-0012" }].map(ukazSTelefona)).toEqual(["", "", "", ""]);
+    expect(zivo(plosca(u("odgovor", "dovoli") as Partial<DelZanke["st"]>, false))).toContain(sl2.zankaTelDovoljeno);
+  });
+
+  it("med vprasanjem je opis celo vprasanje v cloveskem jeziku, pri nacrtu z vsemi koraki (tako ga pokazejo tudi dok in kartica)", () => {
+    const st = del({ faza: "caka_potrditev", opis: "Čaka potrditev: klik na [push button] »Pošlji« (...)." }).st;
+    expect(zVprasanjem(null)).toBe(null);
+    expect(zVprasanjem(st)).toBe(st);
+    const v = { ...st, vprasanje: { zeton: "1.1", vrsta: "nacrt", besedilo: "Dva klika v oknu »Pošta«?", moznosti: ["dovoli", "zavrni"], koraki: ["Kliknem »Nova«", "Kliknem »Pošlji«"] } };
+    const h = plosca(zVprasanjem(v)!, false);
+    for (const x of ["Dva klika v oknu »Pošta«?", "1. Kliknem »Nova«", "2. Kliknem »Pošlji«"]) expect(h).toContain(x);
+    expect(h).not.toContain("push button");
+    const cel = { ...v, vprasanje: { ...v.vprasanje, besedilo: "Kliknem »Nova«\nKliknem »Pošlji«" } };
+    expect(zVprasanjem(cel)!.opis).toBe("Kliknem »Nova«\nKliknem »Pošlji«");
   });
 });
 

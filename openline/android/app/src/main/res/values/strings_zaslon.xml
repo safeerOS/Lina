@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Linin zaslon s telefona (lastnik 22. 12. 2026): potrdi, ustavi, dopolni in spremeni. Isti kljuci v vseh sestih jezikih. -->
+<resources>
+    <string name="zas_channel">Work on Lina\'s screen</string>
+    <string name="zas_title">Lina is working on her own screen</string>
+    <string name="zas_step">Step %1$d of %2$d</string>
+    <string name="zas_waiting">Waiting for your answer</string>
+    <string name="zas_task">Task: %1$s</string>
+    <string name="zas_stop">Stop</string>
+    <string name="zas_add">Add</string>
+    <string name="zas_change">Change</string>
+    <string name="zas_add_title">Add to the task</string>
+    <string name="zas_change_title">Change the task</string>
+    <string name="zas_add_hint">What else should Lina take into account?</string>
+    <string name="zas_change_hint">What should Lina do instead?</string>
+    <string name="zas_pending_note">This does not allow the step that is waiting.</string>
+    <string name="zas_count">%1$d of %2$d characters</string>
+    <string name="zas_too_long">Too long: at most %1$d characters.</string>
+    <string name="zas_stopping">Stopping Lina…</string>
+    <string name="zas_stopped">Lina has stopped.</string>
+    <string name="zas_stop_failed">It could not be confirmed that Lina stopped. She may still be working. Try again.</string>
+    <string name="zas_other">That task is finished. Lina is now working on another one. To stop it, press Stop.</string>
+    <string name="zas_sent_add">Sent. Lina takes it into account from the next step.</string>
+    <string name="zas_sent_change">Sent. Lina is now doing the new task.</string>
+    <string name="zas_gone">Lina did not accept this: the task has ended or changed meanwhile, or it already has 10 additions. Your text is still here.</string>
+    <string name="zas_over">Lina is no longer working on this task.</string>
+    <string name="zas_unreachable">The computer cannot be reached. Nothing was sent; your text is still here.</string>
+    <string name="zas_unknown">It may have already reached the computer. Check the task before you send it again.</string>
+    <string name="zas_q_confirm">Lina asks for permission</string>
+    <string name="zas_q_plan">Lina asks for permission for a plan</string>
+    <string name="zas_q_wait">Lina is waiting for you</string>
+    <string name="zas_q_half">Shall Lina continue?</string>
+    <string name="zas_allow_once">Allow once</string>
+    <string name="zas_allow_all">Allow these steps</string>
+    <string name="zas_allow_first">Only the first step</string>
+    <string name="zas_first_allowed">Allowed: only the first step.</string>
+    <string name="zas_read_all">Scroll to the end first; only then can you allow it.</string>
+    <string name="zas_end">End of the text.</string>
+    <string name="zas_done">Done, continue</string>
+    <string name="zas_continue">Continue</string>
+    <string name="zas_answered">This question has already been answered or is no longer open.</string>
+    <string name="zas_picture">Picture of the window that goes to the model if you allow it</string>
+    <string name="zas_picture_loading">Loading the picture of the window…</string>
+    <string name="zas_picture_progress">Loading the picture of the window: %1$d%%. You can allow it once all of it has arrived.</string>
+    <string name="zas_picture_zoom">Tap the picture to enlarge it.</string>
+    <string name="zas_picture_failed">The picture of the window could not be loaded, so you can only deny it here. You can allow it in Lina on the computer.</string>
+    <string name="zas_picture_allowed">Allowed: the picture goes to the model once.</string>
+</resources>

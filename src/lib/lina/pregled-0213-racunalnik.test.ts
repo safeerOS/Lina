@@ -101,6 +101,7 @@ test("pregled 0213 B6: opis stikala Global Link nasteje vse, kar je od zunaj dos
   if (POTI_ODDALJENO.has(`${POT}/agent-naloga/dodeli`)) { assert.match(sl, /agent/); assert.match(en, /agent/); }
   if (POTI_ODDALJENO.has(`${POT}/gradnja/apk`)) { assert.match(sl, /gradnj[^.]*APK/); assert.match(en, /build[^.]*APK/); }
   if (POTI_ODDALJENO.has(`${POT}/agent-vprasanja`)) { assert.match(sl, /vprašanja/); assert.match(en, /questions/); }
+  if (POTI_ODDALJENO.has(`${POT}/agent-vprasanje/slika`)) { assert.match(sl, /slika okna/); assert.match(en, /picture of a window/); }
 });
 
 test("pregled 0213 A5: cisto in predogled vnosa zajameta vse nevidne znake (ne samo U+200B-U+200F, U+202A-U+202E, U+2066-U+2069)", () => {

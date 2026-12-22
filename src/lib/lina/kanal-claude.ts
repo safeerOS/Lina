@@ -265,6 +265,10 @@ export function nizStanjaVprasanj(posiljatelj: string, cas: number, enkratni: st
 export function nizOdgovoraVprasanja(posiljatelj: string, id: string, odlocitev: string, zgostitev: string, cas: number, enkratni: string): string {
   return `safeer-lina-agent-vprasanje-v1\n${posiljatelj}\n${id}\n${odlocitev}\n${zgostitev}\n${cas}\n${enkratni}`;
 }
+/** L1b: slika okna, o kateri Lina vprasa (GET /agent-vprasanje/slika): podpis veze id vprasanja. */
+export function nizSlikeVprasanja(posiljatelj: string, id: string, cas: number, enkratni: string): string {
+  return `safeer-lina-agent-vprasanje-slika-v1\n${posiljatelj}\n${id}\n${cas}\n${enkratni}`;
+}
 /** Prenos APK zadnje potrjene gradnje (GET /gradnja/apk). */
 export function nizApkGradnje(posiljatelj: string, cas: number, enkratni: string): string {
   return `safeer-lina-gradnja-apk-v1\n${posiljatelj}\n${cas}\n${enkratni}`;

@@ -23,6 +23,7 @@ import { preveriOkolje } from "./okolje-racunalnika.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { googleNeUporabljam } from "./google-ne-uporabljam.server.ts";
 import { stanjeVprasanjZaRoot } from "./vprasanja-agentov.server.ts";
+import { jeTekZaslona } from "./vprasanja-agentov.ts";
 
 /**
  * NALOGA-90: streznik kartice »Kaj potrebuje tebe« (Domov) in pregleda »Stanje povezav« (Nastavitve → Dodatki).
@@ -97,7 +98,8 @@ export const PRIVZETI_BRALCI: Record<Exclude<VirPotrebe, "klici" | "avtonomija">
     return { stevilo: 0, najstarejse: null };
   },
   vprasanja: async (root) => {
-    const c = stanjeVprasanjZaRoot(root).vprasanja.filter((v) => v.stanje === "caka");
+    // vprasanja z Lininega zaslona kaze plosca pozornosti iz stanja zanke
+    const c = stanjeVprasanjZaRoot(root).vprasanja.filter((v) => v.stanje === "caka" && !jeTekZaslona(v.naloga));
     return { stevilo: c.length, najstarejse: null };
   },
   n8n: async (root, _t, zdaj) => {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { zankaZaslonaStanjeFn, zankaZaslonaUkazFn } from "@/lib/lina/functions.ts";
 import { intervalVidno } from "../vidno-interval.ts";
-import { nalogaZanke, t2 } from "./besedila.ts";
+import { nalogaZanke, t2, type Beseda2 } from "./besedila.ts";
 import { zankaZaPlosco, type ZankaPozornosti } from "./pozornost.ts";
 import { stanjeZanke } from "./stanje-dela.ts";
 import { nadzorNapove, potekZanke, trajanjeBesedilo, trajanjeKoraka } from "./dok-stanje.ts";
@@ -9,7 +9,7 @@ import { ZnackaStanja } from "./znacka-stanja.tsx";
 import { obEscUstavi } from "./esc-ustavi.ts";
 
 type Stanje = Awaited<ReturnType<typeof zankaZaslonaStanjeFn>>;
-type Ukaz = "ustavi" | "dovoli" | "zavrni" | "nadaljuj" | "naredil_sem" | "zapri_zaslon";
+type Ukaz = "ustavi" | "dovoli" | "samo_prvi" | "zavrni" | "nadaljuj" | "naredil_sem" | "zapri_zaslon";
 const TECE = new Set(["dela", "caka_potrditev", "caka_tebe", "polovica"]);
 const OSVEZI_MS = 1000;
 /** trak v glavi: ko zanka miruje, redko preveri, ali se je zacela (npr. iz pogovora). */
@@ -18,6 +18,32 @@ const OSVEZI_MIRUJE_MS = 2000;
 const NAPAKA_OB_STRANI = { ni_modela: "zankaObStraniNiModela", napaka: "zankaObStraniNapaka", prazno: "zankaObStraniPrazno", zastarelo: "zankaObStraniZastarelo" } as const;
 /** min 44 px: Ustavi in odgovori so glavni ukrepi, tudi na dotik. */
 const GUMB = "min-h-[44px] min-w-[44px] rounded-full border border-[var(--color-rule)] bg-[var(--color-surface)] px-4 text-sm";
+
+/** Zakaj ukaz ni veljal (zanka-zaslona.server.ts, izidUkaza): prvi odgovor velja, tudi ce je prisel s telefona. */
+const UKAZ_NE_VELJA: Record<string, Beseda2> = { ze_odgovorjeno: "zankaZeOdgovorjeno", ne_tece: "zankaNeTeceVec", neveljavno: "zankaNeveljavno" };
+/** Zadnji sprejeti ukaz lastnika in od kod je prisel (zanka-zaslona.server.ts, zadnjiUkaz); »naprava:<id>« = telefon ali tablica. */
+type ZadnjiUkaz = { vrsta: string; odgovor?: string; kdo: string; koda?: string };
+const S_TELEFONA: Record<string, Beseda2> = {
+  dovoli: "zankaTelDovoljeno", samo_prvi: "zankaTelDovoljeno", zavrni: "zankaTelZavrnjeno", nadaljuj: "zankaTelNadaljuj", naredil_sem: "zankaTelNadaljuj",
+  ustavi: "zankaTelUstavljeno", dopolni: "zankaTelDopolnjeno", cilj: "zankaTelSpremenjeno",
+};
+/** Vprasanje zanke v cloveskem jeziku s celim obsegom (zanka-zaslona.server.ts, vprasanje); star streznik polja nima. */
+type VprasanjeOkna = { besedilo: string; moznosti: readonly string[]; koraki?: readonly string[] };
+const vprasanjeOkna = (st: object | null): VprasanjeOkna | undefined => (st as { vprasanje?: VprasanjeOkna } | null)?.vprasanje;
+/** Med vprasanjem je opis celo vprasanje: plosca, dok in kartica na Domovu ob »Dovoli« tako pokazejo isto (pri nacrtu vse korake). */
+export function zVprasanjem<T extends { opis: string }>(st: T | null): T | null {
+  const v = vprasanjeOkna(st);
+  if (!st || !v) return st;
+  const manjka = v.koraki?.some((k) => !v.besedilo.includes(k)) ? `\n${v.koraki.map((k, i) => `${i + 1}. ${k}`).join("\n")}` : "";
+  return { ...st, opis: v.besedilo + manjka };
+}
+/** »Dovoljeno na telefonu.«; prazno, ce je zadnji ukaz te naloge prisel iz okna ali ga ni bilo. */
+export function ukazSTelefona(st: { koda: string }): string {
+  const u = (st as { zadnjiUkaz?: ZadnjiUkaz }).zadnjiUkaz;
+  if (!u?.kdo.startsWith("naprava:") || (u.koda ?? st.koda) !== st.koda) return "";
+  const k = (u.vrsta === "odgovor" ? u.odgovor : u.vrsta) ?? "";
+  return Object.hasOwn(S_TELEFONA, k) ? t2(S_TELEFONA[k]!) : "";
+}
 
 /**
  * 0.2.51 (Skydive 2, 4, 7, 10): nadzor zanke korakov na Lininem zaslonu. Vrstica stanja (kateri korak tece ali caka potrditev), vedno
@@ -49,7 +75,7 @@ export function KodaNaloge({ koda }: { koda?: string }) {
   return koda ? <span className="rounded-full border border-[var(--color-rule)] px-2 text-[0.8125rem]">{t2("zankaKoda").replace("{koda}", koda)}</span> : null;
 }
 
-/** Streznik med potrditvijo nov ukaz prezre: lastnik mora videti, zakaj (ni zivo obmocje; vprasanje napove dok). */
+/** Med potrditvijo sta mogoca tudi »Dopolni« in »Spremeni«, a koraka ne dovolita: lastnik mora to videti (ni zivo obmocje; vprasanje napove dok). */
 export function NamigPotrditve({ id }: { id: string }) {
   return <p id={id} className="w-full text-[0.8125rem]">{t2("zankaNajprejPotrdi")}</p>;
 }
@@ -67,15 +93,21 @@ export function vrsticaNadzora(st: { faza: string; korak: number; najvec: number
 const ZAMIK_DOVOLI_MS = 500;
 
 /** »Dovoli enkrat«: drugi klik dvojnega klika (npr. na sliko ogleda) in klik tik po prikazu vprasanja nista odgovor nanj. Tipkovnica ima detail 0. */
-export function GumbDovoli({ zaposlen, prikazan, onDovoli }: { zaposlen: boolean; prikazan: { readonly current: number }; onDovoli: () => void }) {
+export function GumbDovoli({ zaposlen, prikazan, onDovoli, napis = "zankaDovoli" }: { zaposlen: boolean; prikazan: { readonly current: number }; onDovoli: () => void; napis?: Beseda2 }) {
   return (
     <button type="button" className={GUMB} disabled={zaposlen} onClick={(e) => { if (e.detail <= 1 && performance.now() - prikazan.current >= ZAMIK_DOVOLI_MS) onDovoli(); }}>
-      {t2("zankaDovoli")}
+      {t2(napis)}
     </button>
   );
 }
 
-/** Vnos cilja ali nove smeri. Med potrditvijo je oddaja onemogocena, vnos pa opisan z namigom, zakaj (dok in kartica ga dobita z obrazcem). */
+/** Kaj velja, pove gumb, ne besedilo; Enter med delom dopolni (nicesar ne zavrze). */
+export const ukazSmeri = (tece: boolean, gumb: { value?: string } | null | undefined): "cilj" | "dopolni" => (tece && gumb?.value !== "cilj" ? "dopolni" : "cilj");
+
+/**
+ * Vnos cilja, med delom pa »Dopolni« (cilj ostane) in »Spremeni« (nov cilj). Lastnik 22. 12. 2026: »lahko kadarkoli dopolnim nalogo ali jo
+ * ustavim ali spremenim nalogo«, zato tudi med potrditvijo.
+ */
 export function ObrazecSmeri({ vnosId, namigId, tece, caka, zaposlen, cilj, onCilj, onOddaj }: {
   vnosId: string; namigId: string; tece: boolean; caka: boolean; zaposlen: boolean; cilj: string; onCilj: (v: string) => void; onOddaj: (e: FormEvent) => void;
 }) {
@@ -92,7 +124,8 @@ export function ObrazecSmeri({ vnosId, namigId, tece, caka, zaposlen, cilj, onCi
         aria-describedby={caka ? namigId : undefined}
         className="min-h-[44px] min-w-0 flex-1 rounded-full border border-[var(--color-rule)] bg-transparent px-3"
       />
-      <button type="submit" className={GUMB} disabled={zaposlen || caka || !cilj.trim()}>{t2(tece ? "zankaSpremeni" : "zankaZacni")}</button>
+      <button type="submit" className={GUMB} title={tece ? t2("zankaDopolniNamig") : undefined} disabled={zaposlen || !cilj.trim()}>{t2(tece ? "zankaDopolni" : "zankaZacni")}</button>
+      {tece ? <button type="submit" value="cilj" className={GUMB} title={t2("zankaSpremeniNamig")} disabled={zaposlen || !cilj.trim()}>{t2("zankaSpremeni")}</button> : null}
       {caka ? <NamigPotrditve id={namigId} /> : null}
     </form>
   );
@@ -114,7 +147,7 @@ export function PloscaNadzora({ st, nId, namigId, zVnosom, gumbi, odprla, obraze
   const koraki = potekZanke(st.potek);
   const trajanje = trajanjeKoraka(st.trajanje);
   return (
-    <section className="flex flex-col gap-2 rounded-lg border border-[var(--color-rule)] bg-[var(--color-sheet)] p-2 text-sm [overflow-wrap:anywhere]" aria-labelledby={nId}>
+    <section className="flex flex-col gap-2 rounded-lg border border-[var(--color-rule)] bg-[var(--color-sheet)] p-2 text-sm whitespace-pre-line [overflow-wrap:anywhere]" aria-labelledby={nId}>
       <div className="flex flex-wrap items-center gap-2">
         <strong id={nId}>{t2("zankaNaslov")}</strong>
         <KodaNaloge koda={st.koda} />
@@ -123,6 +156,7 @@ export function PloscaNadzora({ st, nId, namigId, zVnosom, gumbi, odprla, obraze
         {tece ? <div className="ml-auto flex flex-wrap gap-2">{gumbi.ustavi}</div> : null}
       </div>
       {st.cilj && tece ? <p className="text-[0.8125rem] font-semibold">{st.cilj}</p> : null}
+      <p role="status" aria-live="polite" className="text-[0.8125rem] font-semibold">{ukazSTelefona(st)}</p>
       <p role="status" aria-live="polite" className="text-[0.8125rem]">
         {vrstica}
       </p>
@@ -144,7 +178,8 @@ export function PloscaNadzora({ st, nId, namigId, zVnosom, gumbi, odprla, obraze
       {st.faza === "caka_tebe" ? gumbi.naredilSem : null}
       {odprla ? <p className="text-[0.8125rem] text-[var(--color-moss)]">{odprla}</p> : null}
       {gumbi.zapriZaslon}
-      {zVnosom ? obrazecSmeri : caka ? <NamigPotrditve id={namigId} /> : null}
+      {/* med delom povsod, kjer je nadzor (tudi Pogovor in ogled zaslona): polje pogovora pise Lini, ne tekoci nalogi */}
+      {zVnosom || tece ? obrazecSmeri : null}
       {obStrani}
       {zVnosom ? <p role="status" aria-live="polite" className="text-[0.8125rem]">{odgovor}</p> : null}
       {napaka ? <p role="alert" className="text-[0.8125rem] text-[var(--color-signal)]">{napaka}</p> : null}
@@ -163,7 +198,8 @@ export function NadzorZanke({ zVnosom = true, napoved = false, onStanje, onTocka
   /** Domov (plosca pozornosti) bere isto stanje, brez druge poizvedbe */
   onStanje?: (z: ZankaPozornosti | null) => void;
 }) {
-  const [st, setSt] = useState<Stanje | null>(null);
+  const [surovo, setSt] = useState<Stanje | null>(null);
+  const st = zVprasanjem(surovo);
   const [cilj, setCilj] = useState("");
   const [napaka, setNapaka] = useState("");
   const [zaposlen, setZaposlen] = useState(false);
@@ -173,7 +209,6 @@ export function NadzorZanke({ zVnosom = true, napoved = false, onStanje, onTocka
   const obId = useId();
   const namigId = useId();
   const tece = !!st && TECE.has(st.faza);
-  // med potrditvijo nova smer ne sme mimo Dovoli / Zavrni (nov cilj bi zbudil cakanje)
   const caka = st?.faza === "caka_potrditev";
   // cas prikaza vprasanja za GumbDovoli; layout: zapisan pred izrisom, da prehiter klik ne vidi casa prejsnjega vprasanja
   const prikazan = useRef(0);
@@ -214,13 +249,17 @@ export function NadzorZanke({ zVnosom = true, napoved = false, onStanje, onTocka
     return intervalVidno(osvezi, OSVEZI_MIRUJE_MS);
   }, [tece, osvezi]);
 
-  const poslji = useCallback(async (data: { ukaz: Ukaz | "cilj" | "tocka"; besedilo?: string; koncan?: boolean; zeton?: string; x?: number; y?: number }) => {
+  const poslji = useCallback(async (data: { ukaz: Ukaz | "cilj" | "dopolni" | "tocka"; besedilo?: string; koncan?: boolean; zeton?: string; x?: number; y?: number }) => {
     setNapaka("");
     setZaposlen(true);
     try {
       const n = await zankaZaslonaUkazFn({ data });
       if (zivo.current) setSt(n);
-      return true;
+      const razlog = UKAZ_NE_VELJA[(n as { izidUkaza?: string }).izidUkaza ?? ""];
+      // ustavitev naloge, ki je ravnokar koncala, je izpolnjena
+      if (!razlog || data.ukaz === "ustavi") return true;
+      if (zivo.current) setNapaka(t2(razlog));
+      return false;
     } catch {
       if (zivo.current) setNapaka(t2("zankaNapaka"));
       return false;
@@ -279,10 +318,11 @@ export function NadzorZanke({ zVnosom = true, napoved = false, onStanje, onTocka
 
   async function oddaj(e: FormEvent) {
     e.preventDefault();
+    const ukaz = ukazSmeri(tece, (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null);
     const b = cilj.trim();
-    if (!b || caka) return;
-    // cel vnos ob Enter je koncan stavek
-    if (await poslji({ ukaz: "cilj", besedilo: b, koncan: true })) setCilj("");
+    if (!b) return;
+    // cel vnos ob Enter ali kliku je koncan stavek; ce ukaz ni veljal, besedilo ostane v polju
+    if (await poslji({ ukaz, besedilo: b, koncan: true })) setCilj("");
   }
 
   if (!st) return dok ? <>{dok(null)}</> : null;
@@ -307,6 +347,8 @@ export function NadzorZanke({ zVnosom = true, napoved = false, onStanje, onTocka
   const gNaredilSem = <button type="button" className={`${GUMB} self-start`} disabled={zaposlen} onClick={() => void poslji({ ukaz: "naredil_sem", zeton: st.zeton })}>{t2("zankaNaredilSem")}</button>;
   const obrazecSmeri = <ObrazecSmeri vnosId={vnosId} namigId={namigId} tece={tece} caka={caka} zaposlen={zaposlen} cilj={cilj} onCilj={setCilj} onOddaj={(e) => void oddaj(e)} />;
   const gumbi = { ustavi: gUstavi, dovoli: gDovoli, zavrni: gZavrni, nadaljuj: gNadaljuj, naredilSem: gNaredilSem, skrij: gSkrij, zapriZaslon: gZapriZaslon };
+  // nacrt: samo, ko ga zanka prav zdaj sprejme; ZA »Zavrni«, da bliznjica doka (prvi gumb po imenu) ne pristane na dovoljenju
+  if (vprasanjeOkna(surovo)?.moznosti.includes("samo_prvi")) gumbi.zavrni = <>{gumbi.zavrni}<GumbDovoli napis="zankaSamoPrvi" zaposlen={zaposlen} prikazan={prikazan} onDovoli={() => void poslji({ ukaz: "samo_prvi", zeton: st.zeton })} /></>;
   if (dok) {
     return (
       <>{zivoObmocje}

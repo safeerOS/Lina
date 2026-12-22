@@ -45,6 +45,34 @@ export const jeBralniUkaz = (ukaz: unknown): ukaz is string[] =>
 export const jeMerilniUkaz = (ukaz: unknown): ukaz is string[] =>
   jeBralniUkaz(ukaz) && MERILNI.has(ukaz[0]!) && !((ukaz[0] === "du" || ukaz[0] === "find") && ukaz.some((a) => /^(?:--f|-files0)/.test(a)));
 
+/** Vprašanja z Lininega zaslona (zaslon-telefon.server.ts): vrsta vprašanja zanke -> ime orodja, po katerem telefon izbere gumba. */
+export const ORODJA_ZASLONA = { potrditev: "zaslon_potrditev", nacrt: "zaslon_nacrt", cakam: "zaslon_cakam", polovica: "zaslon_polovica" } as const;
+/** Nacrt, pri katerem zanka sprejme tudi dovoljenje samo za prvi korak. */
+export const ORODJE_SAMO_PRVI = "zaslon_nacrt_prvi";
+/** L1b: potrditev o sliki okna; telefon, ki to ime pozna, sliko pokaze in jo sme potem dovoliti. */
+export const ORODJE_SLIKA = "zaslon_slika";
+export type VrstaVprasanjaZaslona = keyof typeof ORODJA_ZASLONA;
+/** [stavek, kaj pomenita gumba na telefonu, ki ima samo Dovoli in Zavrni]; prazno = pomenita natanko to. */
+const VPRASANJA_ZASLONA: Record<VrstaVprasanjaZaslona, Record<"sl" | "en", readonly [string, string]>> = {
+  potrditev: {
+    sl: ["Lina na svojem zaslonu prosi za dovoljenje za en korak.", ""],
+    en: ["Lina asks for your permission for one step on her own screen.", ""],
+  },
+  nacrt: {
+    sl: ["Lina na svojem zaslonu prosi za dovoljenje za vse naštete korake.", ""],
+    en: ["Lina asks for your permission for all the listed steps on her own screen.", ""],
+  },
+  cakam: {
+    sl: ["Lina na svojem zaslonu čaka, da nekaj naredite vi.", "Če ima telefon samo gumba Dovoli in Zavrni: Dovoli pomeni »Naredil sem, nadaljuj«, Zavrni ustavi nalogo."],
+    en: ["Lina is waiting on her own screen for you to do something.", "If the phone has only the buttons Allow and Deny: Allow means \"Done, continue\", Deny stops the task."],
+  },
+  polovica: {
+    sl: ["Lina na svojem zaslonu sprašuje, ali naj nadaljuje.", "Če ima telefon samo gumba Dovoli in Zavrni: Dovoli pomeni »Nadaljuj«, Zavrni ustavi nalogo."],
+    en: ["Lina asks on her own screen whether to continue.", "If the phone has only the buttons Allow and Deny: Allow means \"Continue\", Deny stops the task."],
+  },
+};
+export const stavekZaslona = (vrsta: VrstaVprasanjaZaslona, jezik: "sl" | "en"): readonly [string, string] => VPRASANJA_ZASLONA[vrsta][jezik];
+
 const kratko = (x: string) => { const c = x.replace(/\s+/g, " ").trim(); return c.length > 200 ? `${c.slice(0, 200)}…` : c; };
 
 /** Kaj Lina želi, v enem stavku; `null` = drugo orodje ali neberljiv predogled (kartica pokaže obstoječi predogled). */

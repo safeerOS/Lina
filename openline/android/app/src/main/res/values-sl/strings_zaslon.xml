@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Linin zaslon s telefona (lastnik 22. 12. 2026): potrdi, ustavi, dopolni in spremeni. Isti kljuci v vseh sestih jezikih. -->
+<resources>
+    <string name="zas_channel">Delo na Lininem zaslonu</string>
+    <string name="zas_title">Lina dela na svojem zaslonu</string>
+    <string name="zas_step">Korak %1$d od %2$d</string>
+    <string name="zas_waiting">Čaka na vaš odgovor</string>
+    <string name="zas_task">Naloga: %1$s</string>
+    <string name="zas_stop">Ustavi</string>
+    <string name="zas_add">Dopolni</string>
+    <string name="zas_change">Spremeni</string>
+    <string name="zas_add_title">Dopolnite nalogo</string>
+    <string name="zas_change_title">Spremenite nalogo</string>
+    <string name="zas_add_hint">Kaj naj Lina še upošteva?</string>
+    <string name="zas_change_hint">Kaj naj Lina naredi namesto tega?</string>
+    <string name="zas_pending_note">Korak, ki čaka, s tem ni dovoljen.</string>
+    <string name="zas_count">%1$d od %2$d znakov</string>
+    <string name="zas_too_long">Predolgo: največ %1$d znakov.</string>
+    <string name="zas_stopping">Ustavljam Lino …</string>
+    <string name="zas_stopped">Lina je ustavljena.</string>
+    <string name="zas_stop_failed">Ustavitve ni bilo mogoče potrditi. Lina morda še dela. Poskusite znova.</string>
+    <string name="zas_other">Ta naloga je že končana. Lina zdaj dela drugo. Če jo želite ustaviti, pritisnite »Ustavi«.</string>
+    <string name="zas_sent_add">Poslano. Lina to upošteva od naslednjega koraka.</string>
+    <string name="zas_sent_change">Poslano. Lina zdaj dela novo nalogo.</string>
+    <string name="zas_gone">Lina tega ni sprejela: naloga se je medtem končala ali spremenila ali pa ima že 10 dopolnil. Besedilo je ostalo tukaj.</string>
+    <string name="zas_over">Te naloge Lina ne dela več.</string>
+    <string name="zas_unreachable">Računalnik ni dosegljiv. Nič ni poslano, besedilo je ostalo tukaj.</string>
+    <string name="zas_unknown">Morda je že prišlo do računalnika. Pred ponovnim pošiljanjem preverite nalogo.</string>
+    <string name="zas_q_confirm">Lina prosi za dovoljenje</string>
+    <string name="zas_q_plan">Lina prosi za dovoljenje za načrt</string>
+    <string name="zas_q_wait">Lina čaka na vas</string>
+    <string name="zas_q_half">Naj Lina nadaljuje?</string>
+    <string name="zas_allow_once">Dovoli enkrat</string>
+    <string name="zas_allow_all">Dovoli te korake</string>
+    <string name="zas_allow_first">Samo prvi korak</string>
+    <string name="zas_first_allowed">Dovoljeno: samo prvi korak.</string>
+    <string name="zas_read_all">Najprej se pomaknite do konca besedila; šele nato lahko dovolite.</string>
+    <string name="zas_end">Konec besedila.</string>
+    <string name="zas_done">Naredil sem, nadaljuj</string>
+    <string name="zas_continue">Nadaljuj</string>
+    <string name="zas_answered">Na to vprašanje je že odgovorjeno ali pa ni več odprto.</string>
+    <string name="zas_picture">Slika okna, ki gre modelu, če dovolite</string>
+    <string name="zas_picture_loading">Nalagam sliko okna …</string>
+    <string name="zas_picture_progress">Nalagam sliko okna: %1$d %%. Dovolite jo lahko, ko bo prenesena cela.</string>
+    <string name="zas_picture_zoom">Dotaknite se slike, da jo povečate.</string>
+    <string name="zas_picture_failed">Slike okna ni bilo mogoče naložiti, zato jo tukaj lahko samo zavrnete. Dovolite jo lahko v Lini na računalniku.</string>
+    <string name="zas_picture_allowed">Dovoljeno: slika gre modelu enkrat.</string>
+</resources>

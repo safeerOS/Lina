@@ -15,7 +15,11 @@ import java.time.Instant
 /** Odprto vprasanje naloge na racunalniku (vprasanja-agentov.server.ts JavnoVprasanje). Orodje in predogled sta NEZAUPANA (samo prikaz). */
 data class VprasanjeAgenta(
     val id: String, val orodje: String, val predogled: String, val odrezano: Boolean, val nevarno: Boolean, val rok: Instant, val zgostitev: String,
+    /** Naloga na Lininem zaslonu, ki sprasuje (null = drug agent). Ime teka doloci Lina, ne agent, zato si ga ta ne more pripisati. */
+    val koda: String? = null,
 ) {
+    /** Vrsta vprasanja z Lininega zaslona: gumba in naslov; neznana novejsa vrsta = navadno vprasanje z Dovoli in Zavrni. */
+    val zaslon: VrstaVprasanjaZaslona? get() = koda?.let { VrstaVprasanjaZaslona.entries.find { v -> v.orodje == orodje } }
     /** Lina pricakuje besedilo (tudi vprasanje o polnem disku, kjer bi odgovor z naprave nalogo ustavil): odgovori se na racunalniku. */
     val zaRacunalnik: Boolean get() = orodje == "vprasaj_lastnika"
     /** Lastnik odobri samo tisto, kar je v celoti videl. */
@@ -23,13 +27,20 @@ data class VprasanjeAgenta(
     val smeZavrniti: Boolean get() = !zaRacunalnik
 }
 
-/** [tece] = na racunalniku tece vsaj ena naloga; [caka] = samo se neodgovorjena vprasanja. */
-data class StanjeVprasanj(val tece: Boolean, val caka: List<VprasanjeAgenta>)
+/**
+ * [tece] = na racunalniku tece vsaj ena naloga; [caka] = samo se neodgovorjena vprasanja; [zaslon] = delo na Lininem zaslonu, ce tece;
+ * [odgovori] = id vprasanja z Lininega zaslona -> ali je odgovor s telefona veljal.
+ */
+data class StanjeVprasanj(val tece: Boolean, val caka: List<VprasanjeAgenta>, val zaslon: DeloZaslona? = null, val odgovori: Map<String, Boolean> = emptyMap())
 
 /** [vidna] = odprta vprasanja za ta telefon; [nova] = obvesti; [zaprta] = id-ji, ki jim se umakneta obvestilo in okno. */
 data class IzbiraVprasanj(val vidna: List<VprasanjeAgenta>, val nova: List<VprasanjeAgenta>, val zaprta: Set<String>)
 
-enum class IzidOdgovoraVprasanja { SPREJETO, ZAPRTO, NEDOSEGLJIV, NI_POTRDITVE, NAPAKA }
+/**
+ * SPREJETO pri »dovoli« = racunalnik je dovoljenje zapisal; NEIZVEDENO = zapis mu ni uspel (poln disk), zato je dejanje zavrnil; NEZNANO = odgovor
+ * ima, izida pa telefon se ni prebral (ponovitev ni potrebna).
+ */
+enum class IzidOdgovoraVprasanja { SPREJETO, ZAPRTO, NEDOSEGLJIV, NI_POTRDITVE, NAPAKA, NEIZVEDENO, NEZNANO }
 
 /**
  * Vprasanja nalog, zacetih na racunalniku: podpisano GET /agent-vprasanja in POST /agent-vprasanje/odgovor. Zgostitev veze tudi vnos, ki ga
@@ -40,6 +51,8 @@ object VprasanjaLine {
     /** Meja racunalnika (NAJVEC_PREDOGLED_TELEFON). */
     const val NAJVEC_PREDOGLED = 4000
     const val RAZMIK_DELA_MS = 60_000L
+    /** Lina dela na svojem zaslonu in lastnik gleda telefon: korak in vprasanje morata priti sproti. */
+    const val RAZMIK_ZASLONA_MS = 10_000L
     /** Rok vprasanja je 10 minut, zato tudi v mirovanju najmanj dve poizvedbi na rok. */
     const val RAZMIK_MIROVANJA_MS = 5 * 60_000L
     /** Rok vprasanja je 10 minut; Android v globokem spanju budilko aplikacije zadrzi na priblizno 9 minut. */
@@ -51,7 +64,8 @@ object VprasanjaLine {
 
     internal fun odlocitev(dovoli: Boolean): String = if (dovoli) "dovoli" else "zavrni"
 
-    fun razmikMs(tece: Boolean, caka: Boolean): Long = if (tece || caka) RAZMIK_DELA_MS else RAZMIK_MIROVANJA_MS
+    fun razmikMs(tece: Boolean, caka: Boolean, zaslon: Boolean = false): Long =
+        if (zaslon) RAZMIK_ZASLONA_MS else if (tece || caka) RAZMIK_DELA_MS else RAZMIK_MIROVANJA_MS
 
     /**
      * Budilka, ki dela tudi v globokem spanju (Doze): samo, dokler na katerem racunalniku kaj tece ali caka ([aktivno] = zadnje znano stanje).
@@ -72,6 +86,7 @@ object VprasanjaLine {
     private fun JsonObject.niz(k: String): String = (this[k] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: slabo()
     private fun JsonObject.bool(k: String): Boolean = (this[k] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull ?: slabo()
     private fun JsonObject.seznam(k: String): List<JsonElement> = (this[k] as? JsonArray) ?: slabo()
+    private fun JsonObject.nizAliPrazno(k: String): String = (this[k] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
     private fun String.ujema(r: Regex): String = also { if (!r.matches(it)) slabo() }
     private fun String.vNaboru(s: Set<String>): String = also { if (it !in s) slabo() }
 
@@ -91,6 +106,7 @@ object VprasanjaLine {
             nevarno = o.bool("nevarno"),
             rok = Instant.parse(o.niz("rok")),
             zgostitev = o.niz("zgostitev").ujema(ZGOSTITEV),
+            koda = o.nizAliPrazno("naloga").let(ZaslonLine::koda),
         )
     }
 
@@ -102,7 +118,13 @@ object VprasanjaLine {
             val caka = o.seznam("vprasanja").map { it as? JsonObject ?: slabo() }
                 .filter { it.niz("stanje").vNaboru(STANJA) == "caka" }.map(::vprasanje)
             if (caka.map { it.id }.toSet().size != caka.size) return null
-            StanjeVprasanj(o.seznam("teki").map { (it as? JsonObject ?: slabo()).niz("stanje").vNaboru(STANJA_TEKA) }.any { it == "tece" }, caka)
+            val teki = o.seznam("teki").map { it as? JsonObject ?: slabo() }
+            val tekoci = teki.filter { it.niz("stanje").vNaboru(STANJA_TEKA) == "tece" }
+            fun vrstice(t: JsonObject) = (t["vrstice"] as? JsonArray).orEmpty().mapNotNull { v -> (v as? JsonPrimitive)?.takeIf { it.isString }?.content }
+            StanjeVprasanj(
+                tekoci.isNotEmpty(), caka, tekoci.firstNotNullOfOrNull { ZaslonLine.delo(it.nizAliPrazno("naloga"), vrstice(it)) },
+                teki.map { ZaslonLine.odgovori(it.nizAliPrazno("naloga"), vrstice(it)) }.fold(emptyMap()) { a, b -> a + b },
+            )
         } catch (_: Exception) {
             null
         }
@@ -120,10 +142,29 @@ object VprasanjaLine {
         return IzbiraVprasanj(vidna, vidna.filter { it.id !in obvescena }, obvescena - vidna.map { it.id }.toSet())
     }
 
-    /** Odgovor na TOCNO prikazano vprasanje; [podpisi] = Podpisnik.podpisiOdgovorVprasanja (»dovoli« je null brez »Razumem«). */
+    /**
+     * Racunalnik »dovoli« sprejme (202), tudi ce ga ne more zapisati v dnevnik odlocitev; dejanje takrat zavrne. Zato velja sele stanje
+     * vprasanja po odgovoru. Brez njega ne vemo, ali se je kaj izvedlo: ne »dovoljeno« ne »ni izvedeno«.
+     */
+    private fun potrdiDovoljenje(pov: PovezavaZLino, posiljatelj: String, id: String, cas: Long, podpisiStanje: (Long, String) -> String?): IzidOdgovoraVprasanja {
+        val enkratni = NalogaLine.nakljucno(32)
+        val stanje = try {
+            val telo = podpisiStanje(cas, enkratni)?.let { pov.stanjeVprasanj(posiljatelj, cas, enkratni, it) as? OdgovorLine.Ok }?.telo.orEmpty()
+            json.parseToJsonElement(telo).jsonObject.seznam("vprasanja").map { it as? JsonObject ?: slabo() }.single { it.niz("id") == id }.niz("stanje")
+        } catch (_: Exception) {
+            null
+        }
+        return when (stanje) {
+            "dovoljeno" -> IzidOdgovoraVprasanja.SPREJETO
+            "zavrnjeno" -> IzidOdgovoraVprasanja.NEIZVEDENO
+            else -> IzidOdgovoraVprasanja.NEZNANO
+        }
+    }
+
+    /** Odgovor na TOCNO prikazano vprasanje; [podpisi] = Podpisnik.podpisiOdgovorVprasanja (»dovoli« je null brez »Razumem«), [podpisiStanje] kot pri [stanje]. */
     fun odgovori(
         pov: PovezavaZLino, posiljatelj: String, v: VprasanjeAgenta, dovoli: Boolean, cas: Long, enkratni: String,
-        podpisi: (String, Boolean, String, Long, String) -> String?,
+        podpisi: (String, Boolean, String, Long, String) -> String?, podpisiStanje: (Long, String) -> String?,
     ): IzidOdgovoraVprasanja {
         if (if (dovoli) !v.smeDovoliti else !v.smeZavrniti) return IzidOdgovoraVprasanja.NAPAKA
         val podpis = podpisi(v.id, dovoli, v.zgostitev, cas, enkratni)
@@ -133,7 +174,7 @@ object VprasanjaLine {
             put("cas", cas); put("enkratni", enkratni); put("podpis", podpis)
         }.toString())
         return when {
-            o is OdgovorLine.Ok -> IzidOdgovoraVprasanja.SPREJETO
+            o is OdgovorLine.Ok -> if (dovoli) potrdiDovoljenje(pov, posiljatelj, v.id, cas, podpisiStanje) else IzidOdgovoraVprasanja.SPREJETO
             o is OdgovorLine.Nedosegljiva || IzidOddaje.jeNeznan(o) -> IzidOdgovoraVprasanja.NEDOSEGLJIV
             o is OdgovorLine.Napaka && o.koda == "ni-vprasanja" -> IzidOdgovoraVprasanja.ZAPRTO
             else -> IzidOdgovoraVprasanja.NAPAKA

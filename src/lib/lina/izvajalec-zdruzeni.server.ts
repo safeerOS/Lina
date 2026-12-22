@@ -9,6 +9,7 @@ import type { Izvajalec, Naloga, Dogodek } from "./asistent.server.ts";
 import type { Dokaz, VirNadaljevanja } from "./kanal-claude.ts";
 import { IzvajalecOrkestrator } from "./izvajalec-orkestrator.server.ts";
 import { IzvajalecClaudeCode } from "./asistent.server.ts";
+import { jeKanalZaslona } from "./zaslon-telefon.server.ts";
 
 export type MoznostiIzvajalcaLina = {
   orkestrator: IzvajalecOrkestrator;
@@ -76,7 +77,8 @@ export class IzvajalecLina implements Izvajalec {
   }
 
   async ustavi(nalogaId: string, dokaz?: Dokaz): Promise<void> {
-    const izbrani = this.aktivni.get(nalogaId);
+    // Linin zaslon: zavrnjena ustavitev (tece druga naloga) mora do telefona, allSettled spodaj bi jo pogoltnil
+    const izbrani = this.aktivni.get(nalogaId) ?? (jeKanalZaslona(nalogaId) ? this.orkestrator : undefined);
     if (izbrani) {
       await izbrani.ustavi(nalogaId, dokaz);
       this.aktivni.delete(nalogaId);

@@ -1038,6 +1038,8 @@
     <string name="pcq_cut">Tout n\'est pas visible ici : sur le téléphone, vous pouvez seulement la refuser. Pour l\'autoriser, ouvrez Lina sur l\'ordinateur.</string>
     <string name="pcq_answer_there">Répondez à cette question dans Lina sur l\'ordinateur.</string>
     <string name="pcq_allowed">Autorisé. La tâche continue.</string>
+    <string name="pcq_not_recorded">L\'ordinateur n\'a pas pu enregistrer votre autorisation et n\'a donc pas exécuté l\'action. Vérifiez l\'espace libre sur son disque.</string>
+    <string name="pcq_sent_unknown">Votre réponse a été envoyée, mais le résultat ne peut pas encore être lu.</string>
     <string name="pcq_denied">Refusé.</string>
     <string name="pcq_closed">Cette question n\'est plus ouverte.</string>
     <string name="pcq_unreachable">La réponse n\'est peut-être pas arrivée à l\'ordinateur. Vérifiez la connexion et réessayez depuis la notification.</string>

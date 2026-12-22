@@ -345,6 +345,8 @@ export const POTI_ODDALJENO: ReadonlyMap<string, string> = new Map([
   [`${POT}/gradnje`, "GET"], [`${POT}/gradnja/apk`, "GET"], [`${POT}/gradnja/predlog`, "POST"], [`${POT}/gradnja/potrdi`, "POST"],
   // Pregled 0213 A10: naloga, dodeljena od zunaj, caka na vprasanja agenta - brez teh poti bi jo rok (10 min) zavrnil; isti podpis naprave.
   [`${POT}/agent-vprasanja`, "GET"], [`${POT}/agent-vprasanje/odgovor`, "POST"],
+  // L1b: slika okna, o kateri Lina prav zdaj vprasa (lastnik 22. 12. 2026 07:52: tudi zunaj doma); isti podpis naprave, rele vidi samo sifrat.
+  [`${POT}/agent-vprasanje/slika`, "GET"],
   // NALOGA-35 (lastnik 26. 11. 2026: kljuc z ene naprave na vse, »rele vidi samo sifrat«): vrednosti v ovojnici para, podpis naprave.
   [`${POT}/kljuci`, "POST"],
   // NALOGA-76 »Ustavi vse« (lastnik 29. 11. 2026: »en gumb in ukaz z druge naprave ozjega kroga«): podpis naprave; nadaljuj samo racunalnik.
@@ -495,6 +497,8 @@ export type MoznostiStreznika = {
   vprasanjaAgentov?: {
     stanje(): Promise<unknown>;
     odgovori(id: string, odlocitev: string, zgostitev: string, naprava: string): Promise<void>;
+    /** L1b: slika okna (PNG) za odprto vprasanje id, samo iz pomnilnika; `konec` ob koncu ali prekinitvi prenosa. Brez nje 404. */
+    slika?(id: string, naprava: string): Promise<{ png: Buffer; konec: () => void } | { napaka: "ni" | "prevec" | "prevelika" }>;
   };
 };
 
@@ -785,6 +789,7 @@ export class AsistentStreznik {
       if (req.method === "GET" && url.pathname === `${POT}/slika`) return await this.slikaKnjiznice(url, res);
       if (req.method === "GET" && url.pathname === `${POT}/agent-naloge`) return this.poslji(res, 200, await this.stanjeAgentNalog(url));
       if (req.method === "GET" && url.pathname === `${POT}/agent-vprasanja`) return this.poslji(res, 200, await this.stanjeVprasanjAgentov(url));
+      if (req.method === "GET" && url.pathname === `${POT}/agent-vprasanje/slika`) return await this.slikaVprasanjaAgenta(url, res);
       if (req.method !== "POST") throw new Napaka(url.pathname.startsWith(POT) ? 405 : 404, "ni", "Ni take poti.");
       if (url.pathname === POT_SLIKA_KONTROLE) return this.poslji(res, 200, await this.slikaKontrole(req));
       if (url.pathname === POT_DATOTEKA) return this.poslji(res, 200, await this.datotekaTelefona(req));
@@ -2069,6 +2074,29 @@ export class AsistentStreznik {
     const { posiljatelj, t } = this.podpisPoizvedbe(url);
     await this.preveri(posiljatelj, t, (c, e) => nizStanjaVprasanj(posiljatelj as string, c, e));
     return await a.stanje();
+  }
+
+  /**
+   * L1b (lastnik 22. 12. 2026): slika okna, o kateri Lina na svojem zaslonu prav zdaj vprasa. Podpis veze id vprasanja; po odgovoru, roku ali
+   * novem vprasanju je ni (404). Racunalnik po njej od te naprave sprejme »dovoli«.
+   */
+  private async slikaVprasanjaAgenta(url: URL, res: ServerResponse): Promise<void> {
+    const a = this.vprasanjaStreznika();
+    const { posiljatelj, t } = this.podpisPoizvedbe(url);
+    const id = url.searchParams.get("id") ?? "";
+    if (!/^[a-f0-9]{16}$/.test(id)) throw new Napaka(400, "oblika", "Neveljaven id.");
+    const { nizSlikeVprasanja } = await import("./kanal-claude.ts");
+    await this.preveri(posiljatelj, t, (c, e) => nizSlikeVprasanja(posiljatelj as string, id, c, e));
+    const s = (await a.slika?.(id, posiljatelj as string)) ?? { napaka: "ni" as const };
+    if ("png" in s) {
+      // po kosih: rok mirovanja streznika sicer prekine tudi prenos, ki po pocasni povezavi napreduje; zastalega prekine in sprosti mesto naprave
+      const { png, konec } = s;
+      const kosi = function* () { for (let i = 0; i < png.length; i += 65_536) yield png.subarray(i, i + 65_536); };
+      res.writeHead(200, { "content-type": "image/png", "content-length": png.length, "cache-control": "no-store" });
+      return await pipeline(kosi, res).catch(() => void res.destroy()).finally(konec);
+    }
+    if (s.napaka === "prevec") throw new Napaka(429, "prevec", "Prevec zahtev za sliko.");
+    throw s.napaka === "prevelika" ? new Napaka(413, "prevelika", "Slika je prevelika za telefon.") : new Napaka(404, "ni", "Slike ni.");
   }
 
   /** Odgovor s telefona: podpis veze id, odlocitev (dovoli/zavrni) in zgostitev prikazanega; velja enkrat, samo za odprto vprasanje. */
