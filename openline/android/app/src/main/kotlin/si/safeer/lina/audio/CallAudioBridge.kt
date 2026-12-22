@@ -189,6 +189,7 @@ object CallAudioBridge {
 
         override fun markManual(callId: String) {
             LinaCallGate.markManual(callId)
+            si.safeer.lina.telecom.PrevzemKlica.zapriPogovor(callId)
         }
 
         override fun notifyServerEnded(callId: String) {

@@ -78,6 +78,57 @@ class LinaNePozabljaTest {
         assertTrue(ZgodovinaSeje(PomnilniskaShramba("{ni json")).vsi().isEmpty())
     }
 
+    /** Zapis v datoteki seje, 22. 11. ob 9. uri; [polje] pride za cas. */
+    private fun zapis(vloga: String, besedilo: String, polje: String = "") = """{"vloga":"$vloga","besedilo":"$besedilo","cas":$devetih$polje}"""
+    private val devetih = ura(22, 9).toInstant().toEpochMilli()
+    private fun disk(vararg zapisi: String) = PomnilniskaShramba(zapisi.joinToString(",", "[", "]"))
+
+    /** Pregled 22. 12. 2026: ena neznana vrednost (vrnitev z novejse razlicice) je dala prazen seznam, naslednji zapis pa je izbrisal vso zgodovino. */
+    @Test
+    fun `neznana vrednost oznake koledarja ne odnese zgodovine`() {
+        val izgubljeno = listOf("\"PRIHODNOST\"", "null", "5", "\"\"").filterNot { v ->
+            val d = disk(zapis("user", "v1", ",\"izKoledarja\":$v"), zapis("model", "o1"))
+            ZgodovinaSeje(d).dodaj("v2", "o2", devetih)
+            val po = ZgodovinaSeje(d).vsi()
+            po.map { it.besedilo } == listOf("v1", "o1", "v2", "o2") && po[0].izKoledarja == Koledar.NEZNANO
+        }
+        assertEquals(emptyList<String>(), izgubljeno)
+    }
+
+    @Test
+    fun `neberljiv zapis odpade sam, drugi prezivijo nov zapis in nov pogovor`() {
+        val neberljivi = listOf("5", "null", "[]", "{}", "\"x\"", zapis("tuja", "x"), zapis("user", "x", ",\"izKoledarja\":{}"), zapis("user", "x").replace("$devetih", "\"danes\""))
+        val izgubljeno = neberljivi.filterNot { n ->
+            listOf<(ZgodovinaSeje) -> Unit>({ it.dodaj("v3", "o3", devetih) }, { it.novaSeja(devetih) }).all { pisi ->
+                val d = disk(zapis("user", "v1"), zapis("model", "o1"), n, zapis("user", "v2"), zapis("model", "o2"))
+                pisi(ZgodovinaSeje(d))
+                ZgodovinaSeje(d).vsi().map { it.besedilo }.take(4) == listOf("v1", "o1", "v2", "o2")
+            }
+        }
+        assertEquals(emptyList<String>(), izgubljeno)
+    }
+
+    @Test
+    fun `odpadel zapis danasnjega pogovora ne podre izmenjave vlog`() {
+        val m = Model("Da.")
+        val d = disk(zapis("user", "v1"), zapis("model", "o1"), zapis("user", "v2"), "5", zapis("user", "v3"), zapis("model", "o3"), "5", zapis("model", "o4"))
+        Asistent(m, "S", seja = ZgodovinaSeje(d), zdaj = { ura(22, 10) }).povej("v5")
+        assertEquals(listOf("v1", "o1", "v3", "o3", "v5"), m.videno.single().first.map { it.besedilo })
+    }
+
+    @Test
+    fun `zapis iz 0263 in zapis te razlicice se bereta kot prej`() {
+        val d = disk(zapis("user", "v1"), zapis("model", "o1"), zapis("user", "v2", ",\"seja\":1,\"izKoledarja\":\"PREBRAN\""), zapis("model", "o2", ",\"seja\":1,\"izKoledarja\":\"NE\""))
+        val prej = listOf(
+            ObratSeje("user", "v1", devetih), ObratSeje("model", "o1", devetih),
+            ObratSeje("user", "v2", devetih, 1, Koledar.PREBRAN), ObratSeje("model", "o2", devetih, 1, Koledar.NE),
+        )
+        val z = ZgodovinaSeje(d)
+        assertEquals(prej, z.vsi())
+        z.dodaj("v3", "o3", devetih, Koledar.PRIKLIC)
+        assertEquals(prej + ObratSeje("user", "v3", devetih, 1, Koledar.PRIKLIC) + ObratSeje("model", "o3", devetih, 1, Koledar.PRIKLIC), ZgodovinaSeje(d).vsi())
+    }
+
     // ------------------------------------------------------------------ (2) zapiski v kontekstu
 
     @Test

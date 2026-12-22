@@ -30,6 +30,38 @@ class LokalniDokumentiTest {
         assertEquals("Češnja, šola in žaba", besediloIzBajtov("Češnja, šola in žaba".toByteArray(charset("windows-1250"))))
     }
 
+    private val racun = "Račun št. 1;Žiga Čuš;100,50\r\nDavek;žž;22\r\n"
+    private val iso = charset("ISO-8859-2")
+    private val cp1250 = charset("windows-1250")
+    private fun bajtov(vararg i: Int) = ByteArray(i.size) { i[it].toByte() }
+
+    @Test fun `vsako kodiranje da isto besedilo`() {
+        val le = racun.toByteArray(Charsets.UTF_16LE)
+        val be = racun.toByteArray(Charsets.UTF_16BE)
+        for ((ime, b) in listOf("UTF-8" to racun.toByteArray(), "windows-1250" to racun.toByteArray(cp1250), "ISO-8859-2" to racun.toByteArray(iso),
+            "UTF-16LE" to le, "UTF-16BE" to be, "UTF-16LE z BOM" to bajtov(0xff, 0xfe) + le, "UTF-16BE z BOM" to bajtov(0xfe, 0xff) + be))
+            assertEquals(racun, besediloIzBajtov(b), ime)
+    }
+
+    @Test fun `en pokvarjen znak ne spremeni drugih`() {
+        assertEquals("$racun\uFFFD", besediloIzBajtov(racun.toByteArray() + 0xc4.toByte()), "odrezan konec")
+        assertEquals("a\uFFFDb $racun", besediloIzBajtov("a".toByteArray() + 0xff.toByte() + "b $racun".toByteArray()), "bajt sredi besedila")
+        assertEquals("$racun\uFFFD", besediloIzBajtov(racun.toByteArray(Charsets.UTF_16LE) + 0x0d.toByte()), "odrezan konec UTF-16")
+        assertEquals("prej Ra\uFFFDun", besediloIzBajtov("prej Ra\uFFFDun".toByteArray()), "veljaven UTF-8, pokvarjen ze prej")
+    }
+
+    @Test fun `ISO-8859-2 samo, kadar so sumniki del besede`() {
+        for (t in listOf("Škofja Loka", "ŽIGA ŠTER", "naš", "štiri", "križ 7")) assertEquals(t, besediloIzBajtov(t.toByteArray(iso)), t)
+        for (t in listOf("© 2026 Čas", "©Firma Čas", "Firma® je", "10 € za ľudi", "Račun", "»a« ©")) assertEquals(t, besediloIzBajtov(t.toByteArray(cp1250)), t)
+    }
+
+    @Test fun `datoteka z znakom NUL ni besedilo`() {
+        val nakljucna = ByteArray(4096).also { java.util.Random(1).nextBytes(it) }
+        for ((ime, b) in listOf("konec niza" to "$racun\u0000".toByteArray(), "en NUL na sodem mestu" to "ab\u0000c".toByteArray(), "zapisi z NUL" to "abc\u0000def\u0000".toByteArray(),
+            "nakljucna" to nakljucna, "NUL v UTF-16" to "abcdefgh\u0000".toByteArray(Charsets.UTF_16LE), "UTF-32" to bajtov(0xff, 0xfe, 0, 0) + racun.toByteArray(Charsets.UTF_32LE)))
+            assertNull(besediloIzBajtov(b), ime)
+    }
+
     @Test fun `docx odstavki, tabulator, entitete, brez drugih oznak`() {
         val xml = """<?xml version="1.0"?><w:document><w:body><w:p><w:pPr/><w:r><w:t xml:space="preserve">Pogodba o </w:t></w:r>""" +
             """<w:r><w:t>najemu &amp; čiščenju</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>A</w:t><w:tab/><w:t>B&#x10D;</w:t></w:r></w:p></w:tc></w:tr></w:tbl>""" +

@@ -28,6 +28,9 @@ import si.safeer.lina.protocol.CallScreen
 import si.safeer.lina.protocol.CommandAction
 import si.safeer.lina.protocol.FailureMessages
 import si.safeer.lina.protocol.GatewayCommand
+import si.safeer.lina.protocol.IncomingCallAlert
+import si.safeer.lina.protocol.TakeoverDirection
+import si.safeer.lina.protocol.TelecomPhase
 import java.util.UUID
 
 class InCallActivity : Activity(), CallRegistry.Listener {
@@ -68,6 +71,8 @@ class InCallActivity : Activity(), CallRegistry.Listener {
     private lateinit var controller: CallCommandController
     private val handler = Handler(Looper.getMainLooper())
     private var selectedCallId: String? = null
+    /** Klici, ki so ze bili na zaslonu: klic, ki zazvoni, se pokaze sam samo enkrat. */
+    private val pokazani = HashSet<String>()
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -201,8 +206,20 @@ class InCallActivity : Activity(), CallRegistry.Listener {
 
     private fun currentCall(): Call? = displayed()?.call
 
+    /** Klic zvoni uporabniku: isto pravilo kot za obvestilo dohodnega klica. */
+    private fun zvoniUporabniku(e: CallRegistry.Entry): Boolean = IncomingCallAlert.decide(
+        phase = TelecomPhase.phase(CallRegistry.androidState(e.call)),
+        direction = if (e.call.details.callDirection == Call.Details.DIRECTION_INCOMING) TakeoverDirection.INCOMING else TakeoverDirection.OUTGOING,
+        busyRejected = CallRegistry.wasBusyRejected(e.callId),
+        ownedByLina = LinaCallGate.isOwned(e.callId),
+        manual = LinaCallGate.isManual(e.callId),
+        uiVisible = false,
+    ) == IncomingCallAlert.Action.SHOW
+
     private fun render() {
+        selectedCallId = CallScreen.selectRinging(displayed()?.callId, CallRegistry.snapshot().filter(::zvoniUporabniku).map { it.callId }, pokazani)
         val entry = displayed() ?: return finish()
+        pokazani += entry.callId
         val call = entry.call
         val state = CallRegistry.androidState(call)
         val incoming = call.details.callDirection == Call.Details.DIRECTION_INCOMING
@@ -226,7 +243,10 @@ class InCallActivity : Activity(), CallRegistry.Listener {
         }
         stateDot.backgroundTintList = ColorStateList.valueOf(getColor(color))
         val index = ids.indexOf(entry.callId).coerceAtLeast(0) + 1
-        stateText.text = if (ids.size > 1) "$label · $index/${ids.size}" else label
+        val stanje = if (ids.size > 1) "$label · $index/${ids.size}" else label
+        // ziva regija: samo ob spremembi, sicer bi bralnik zaslona isto ponavljal; opis pove tudi, za koga veljata Sprejmi in Zavrni
+        if (stateText.text.toString() != stanje) stateText.text = stanje
+        stateText.contentDescription = "$stanje, ${ime ?: broj ?: getString(R.string.unknown_number)}"
 
         val connected = state == Call.STATE_ACTIVE || state == Call.STATE_AUDIO_PROCESSING || state == Call.STATE_HOLDING
         routedText.visibility = if (state == Call.STATE_AUDIO_PROCESSING) View.VISIBLE else View.GONE

@@ -6,11 +6,11 @@ import path from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { setupOwner } from "./auth.server.ts";
 import { KLICNE_KODE } from "./filter-klicev.ts";
-import { blokirajStevilko, zavrnjeniKlici } from "./filter-klicev.server.ts";
+import { blokirajStevilko, preveriKlicatelja, zavrnjeniKlici } from "./filter-klicev.server.ts";
 import { imenikShrani } from "./imenik.server.ts";
 import { kliciZaPrikaz } from "./imenik.ts";
 import { sprejemKlicaTelefona } from "./live/telefon-zagon.server.ts";
-import { loadPravila, savePravila } from "./pravila.server.ts";
+import { loadPravila, nastaviDodatekIzTelefona, savePravila } from "./pravila.server.ts";
 import { steviloNepreverjenih } from "./preverjeni-klici.ts";
 import { DATOTEKA_MAP, izmenjajSinhron, kliciTelefona, MEJA_ODGOVORA_B, preveriZahtevo } from "./sinhron-telefon.server.ts";
 
@@ -116,6 +116,73 @@ describe("skupen seznam blokiranih s telefonom", () => {
     const o = await poslji(dir, { stevilke: [vnos(DOMACA, true, 5)] });
     assert.equal(o.nezeleni, undefined);
     assert.equal(await readFile(path.join(dir, "pravila.json"), "utf8"), "{pokvarjeno");
+  });
+});
+
+describe("vrnitev na Lino 0.2.63 in ponovna posodobitev", () => {
+  const DRUGA = "+38640000182";
+  const ODBLOKIRANA = "+38640000183";
+  /** 0.2.63 polj ne pozna: ob prvem shranjevanju katere koli nastavitve jih izpusti iz pravila.json, nezeleni-cas.json ostane. */
+  async function poVrnitvi() {
+    const l = await lina();
+    await blokirajStevilko(DOMACA, true, l.token, l.dir);
+    await blokirajStevilko(DRUGA, true, l.token, l.dir);
+    // odblokirana ze pred vrnitvijo: tudi po njej ostane odblokirana
+    await blokirajStevilko(ODBLOKIRANA, true, l.token, l.dir);
+    await blokirajStevilko(ODBLOKIRANA, false, l.token, l.dir);
+    await savePravila({ zavrniTujino: true, tujinaIzjeme: "+385" }, l.token, l.dir);
+    const { nezeleni } = await poslji(l.dir, { stevilke: [] });
+    const pot = path.join(l.dir, "pravila.json");
+    const { blokirane: _b, zavrniTujino: _z, tujinaIzjeme: _t, ...stara } = JSON.parse(await readFile(pot, "utf8"));
+    await writeFile(pot, JSON.stringify({ ...stara, cakanjeSekund: 20 }));
+    return { ...l, pot, telefon: { stevilke: nezeleni!.stevilke, tujina: nezeleni!.tujina } };
+  }
+  const seznam = async (dir: string) => { const p = await loadPravila(dir); return [[...p.blokirane!].sort(), p.zavrniTujino, p.tujinaIzjeme]; };
+  const VSE = [[DOMACA, DRUGA], true, "+385"];
+
+  it("blokirana in tuja stevilka sta zavrnjeni takoj, brez zapisa ali izmenjave", async () => {
+    const { dir } = await poVrnitvi();
+    assert.equal(await preveriKlicatelja(DOMACA, dir), "blokirana");
+    assert.equal(await preveriKlicatelja(NEMEC, dir), "tujina");
+    assert.deepEqual(await seznam(dir), VSE);
+  });
+  it("izmenjava telefonu ne poslje izbrisa, tudi ce v istem krogu pride sprememba navodil ali dodatka", async () => {
+    const { dir, telefon } = await poVrnitvi();
+    await nastaviDodatekIzTelefona("n8n", true, dir, { namestiSlovenskega: () => undefined, uskladiRsdo: async () => undefined, uskladiDodatke: async () => undefined });
+    const o = await poslji(dir, telefon, { navodila: { besedilo: "Govori kratko.", cas: Date.now() } });
+    assert.deepEqual([o.nezeleni!.stevilke, o.nezeleni!.tujina], [[], undefined]);
+    assert.deepEqual(await seznam(dir), VSE);
+    assert.equal((await loadPravila(dir)).navodila, "Govori kratko.");
+  });
+  it("shranjena nastavitev in nova blokada ohranita seznam; odblokada odstrani samo svojo stevilko", async () => {
+    const { dir, token } = await poVrnitvi();
+    await savePravila({ slog: "uradno" } as never, token, dir);
+    assert.deepEqual(await seznam(dir), VSE);
+    const drugi = await poVrnitvi();
+    await blokirajStevilko(NEMEC, true, drugi.token, drugi.dir);
+    await blokirajStevilko(DRUGA, false, drugi.token, drugi.dir);
+    assert.deepEqual((await seznam(drugi.dir))[0], [DOMACA, NEMEC]);
+    const o = await poslji(drugi.dir, drugi.telefon);
+    assert.deepEqual(o.nezeleni!.stevilke.map((x) => [x.s, x.b]).sort(), [[DRUGA, false], [NEMEC, true]].sort(), "telefon izve samo za pravi spremembi");
+  });
+  it("kar je telefon medtem spremenil, velja; izrecno prazen seznam ostane izbris", async () => {
+    const { dir, telefon } = await poVrnitvi();
+    await poslji(dir, { ...telefon, stevilke: [vnos(DOMACA, false, Date.now() + 1000), ...telefon.stevilke.filter((x) => x.s !== DOMACA)] });
+    assert.deepEqual((await seznam(dir))[0], [DRUGA]);
+    const pot = path.join(dir, "pravila.json");
+    const { zavrniTujino: _z, tujinaIzjeme: _t, ...delno } = JSON.parse(await readFile(pot, "utf8"));
+    await writeFile(pot, JSON.stringify({ ...delno, blokirane: [] }));
+    assert.deepEqual(await seznam(dir), [[], true, "+385"], "vrne se samo, cesar v zapisu ni");
+  });
+  it("pokvarjena pravila.json: privzeta pravila ne izbrisejo blokiranih; brez casov se nic ne izmisli", async () => {
+    const { dir, pot, telefon } = await poVrnitvi();
+    await writeFile(pot, "{pokvarjeno");
+    assert.deepEqual(await seznam(dir), VSE);
+    const o = await poslji(dir, telefon);
+    assert.deepEqual([o.nezeleni!.stevilke, o.nezeleni!.tujina], [[], undefined]);
+    const nova = await lina();
+    await writeFile(path.join(nova.dir, "pravila.json"), JSON.stringify({ prevzem: "vsi" }));
+    assert.deepEqual(await seznam(nova.dir), [[], false, ""]);
   });
 });
 

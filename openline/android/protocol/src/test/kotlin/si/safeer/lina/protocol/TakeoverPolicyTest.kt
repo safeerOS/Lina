@@ -150,6 +150,44 @@ class TakeoverPolicyTest {
         assertEquals(TakeoverVerdict.REFUSE, nujna)
     }
 
+    @Test
+    fun `po klicu v sili 24 ur ni zavrnjen noben klic in ni prevzeta neznana stevilka, znana pa samo 5 minut`() {
+        val klic = 1_800_000_000_000L
+        val minuta = 60_000L
+        val ura = 60 * minuta
+        for (d in listOf(0L, 8 * 60_000L, 24 * ura - 1, -2 * 60_000L)) assertEquals(true, TakeoverPolicy.mayBeEmergencyCallback(klic, klic + d), "$d ms")
+        for (d in listOf(24 * ura, -24 * ura)) assertEquals(false, TakeoverPolicy.mayBeEmergencyCallback(klic, klic + d), "$d ms")
+        assertEquals(false, TakeoverPolicy.mayBeEmergencyCallback(null, klic))
+        fun caka(d: Long, znana: Boolean) = TakeoverPolicy.inEmergencyCooldown(klic, klic + d) { znana }
+        for (d in listOf(0L, 5 * minuta - 1, -2 * minuta)) assertEquals(true to true, caka(d, znana = false) to caka(d, znana = true), "$d ms")
+        for (d in listOf(5 * minuta, 6 * minuta, 23 * ura, 24 * ura - 1, -6 * minuta)) assertEquals(true to false, caka(d, znana = false) to caka(d, znana = true), "$d ms")
+        for (d in listOf(24 * ura, -24 * ura)) assertEquals(false, caka(d, znana = false), "$d ms")
+        assertEquals(false, TakeoverPolicy.inEmergencyCooldown(null, klic) { error("imenik se zunaj okna ne bere") })
+    }
+
+    /**
+     * Pregled 22. 12. 2026: zasedenega znaka po klicu v sili 24 ur ni, prevzem znane stevilke pa je ustavljen samo 5 minut. Brez tega Lina med
+     * svojim pogovorom dvigne drugi klic in prvi klicatelj ostane na cakanju.
+     */
+    @Test
+    fun `8 minut po klicu v sili drugi klic zvoni do izteka, Lina ga med svojim klicem ne dvigne`() {
+        val vSili = 1_800_000_000_000L
+        val zdaj = vSili + 8 * 60_000L
+        val drugi = LineCall("B", ownedByLina = false, androidState = TelecomPhase.STATE_RINGING)
+        fun poIzteku(prvi: LineCall): TakeoverVerdict {
+            val linija = listOf(prvi, drugi)
+            assertFalse(SecondCallPolicy.rejectAsBusy(drugi, true, TakeoverPolicy.mayBeEmergencyCallback(vSili, zdaj), linija), "24 ur ni zavrnjen noben klic")
+            return TakeoverPolicy.evaluate(
+                facts(ringingForMs = 20_000, userCallActive = CallLineFacts.otherLive(linija, "B"))
+                    .copy(emergencyCooldown = TakeoverPolicy.inEmergencyCooldown(vSili, zdaj) { true }),
+            )
+        }
+        for (stanje in listOf(TelecomPhase.STATE_ACTIVE, TelecomPhase.STATE_AUDIO_PROCESSING, TelecomPhase.STATE_HOLDING)) {
+            assertEquals(TakeoverVerdict.REFUSE, poIzteku(LineCall("A", ownedByLina = true, androidState = stanje)), "$stanje")
+        }
+        assertEquals(TakeoverVerdict.TAKE, poIzteku(LineCall("A", ownedByLina = true, androidState = TelecomPhase.STATE_DISCONNECTED)), "prvi klic je koncan")
+    }
+
     private fun facts(
         direction: TakeoverDirection = TakeoverDirection.INCOMING,
         phase: TakeoverPhase = TakeoverPhase.RINGING,

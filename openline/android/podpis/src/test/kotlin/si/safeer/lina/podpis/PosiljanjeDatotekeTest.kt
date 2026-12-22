@@ -42,6 +42,18 @@ class PosiljanjeDatotekeTest {
         assertEquals(PosiljanjeDatoteke.Izid.Zavrnjeno("velikost"), PosiljanjeDatoteke.poslji(Lazna(ok), id, "p.zip", ByteArray(PosiljanjeDatoteke.NAJVEC_BAJTOV_ZIP + 1), podpisi))
     }
 
+    /** Lina v Windowsu: v JSON sta povratni posevnici ubezani; brez cele poti orodje ZIP-a ne odpre. */
+    @Test fun celaPotIzWindowsa() {
+        fun pot(json: String) = (PosiljanjeDatoteke.poslji(Lazna(OdgovorLine.Ok("{\"sprejeto\":true,\"ime\":\"ab-1-koda.zip\",\"pot\":$json}")), id, "koda.zip", byteArrayOf(1), podpisi) as PosiljanjeDatoteke.Izid.Poslano).pot
+        assertEquals("C:\\Users\\Žiga\\AppData\\Local\\Lina\\prejete-datoteke\\ab-1-koda.zip",
+            pot("\"C:\\\\Users\\\\Žiga\\\\AppData\\\\Local\\\\Lina\\\\prejete-datoteke\\\\ab-1-koda.zip\""))
+        assertEquals("/srv/lina/prejete-datoteke/ab-1-koda.zip", pot("\"/srv/lina/prejete-datoteke/ab-1-koda.zip\""))
+        // kar ni absolutna pot ali bi pokvarilo besedilo naloge, ostane samo ime
+        for (slaba in listOf("null", "5", "\"\"", "\"koda.zip\"", "\"C:koda.zip\"", "\"/a\\nb.zip\"", "\"/a\\\"b.zip\"", "\"C:\\\\a\\u0000b\"", "\"/${"p".repeat(PosiljanjeDatoteke.NAJVEC_POTI)}\""))
+            assertEquals(null, pot(slaba), slaba)
+        assertEquals(PosiljanjeDatoteke.Izid.Zavrnjeno("odgovor"), PosiljanjeDatoteke.poslji(Lazna(OdgovorLine.Ok("ni json")), id, "a.pdf", byteArrayOf(1), podpisi))
+    }
+
     @Test fun enNeuspehUstaviNalogo() {
         val p = PosiljanjeDatoteke.Izid.Poslano("a"); val z = PosiljanjeDatoteke.Izid.Zavrnjeno("vsebina")
         assertEquals(null, PosiljanjeDatoteke.prviNeuspeh(emptyList()))

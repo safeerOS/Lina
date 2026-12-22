@@ -72,6 +72,14 @@ class Asistent(
     var zadnjiObratPoOrodjih = false
         private set
 
+    /** Koledar telefona v tem pogovoru: odgovor na poznejse vprasanje je lahko iz zgodovine pogovora. Pocisti ga samo [novPogovor]. */
+    @Volatile private var koledarVSeji = Koledar.NE
+    /** Koledar telefona v povzetku. V zgodovino se ne zapise, sicer bi se oznaka iz dneva v dan podaljsevala sama. */
+    @Volatile private var koledarVPovzetku = Koledar.NE
+    private val izKoledarja: Koledar get() = maxOf(koledarVSeji, koledarVPovzetku)
+    /** Zadnji odgovor je lahko iz koledarja telefona (ob dvomu je): v skupnem pogovoru je zaseben (PogovorSinhron.podatek). */
+    val obratIzKoledarja: Boolean get() = izKoledarja != Koledar.NE
+
     private val zgodovina = mutableListOf<Sporocilo>()
     /** Zadnja naloga, predana racunalniku v tem pogovoru: vprasanje o nalogi jo razlozi in ne poslje nove (lastnik 23. 11. 2026). */
     private var zadnjaNaloga: String? = null
@@ -82,6 +90,8 @@ class Asistent(
         val o = runCatching { seja?.obnovi(zdaj().toLocalDate(), zdaj().zone) }.getOrNull()
         if (o != null) zgodovina.addAll(o.danes.takeLast(najvecSporocil).dropWhile { it.vloga != "user" })
         povzetek = o?.povzetek ?: ""
+        koledarVSeji = o?.koledarDanes ?: Koledar.NE
+        koledarVPovzetku = o?.koledarVPovzetku ?: Koledar.NE
         if (jeNezaupano(povzetek) || zgodovina.any { jeNezaupano(it.besedilo) }) zadnjiObratPoOrodjih = true
         // T2/T8 (pregled 0213): sprejeto nalogo pove samo zapis programa (par »[program]« + oznaka iz zapisiIzidNaloge), ne besedilo
         // modela, in ne glede na dan (naloga, sprejeta pred polnocjo, ostane sprejeta).
@@ -99,16 +109,24 @@ class Asistent(
         zgodovina.clear()
         zadnjaNaloga = null
         runCatching { seja?.novaSeja(zdaj().toInstant().toEpochMilli()) }
-        povzetek = runCatching { seja?.obnovi(zdaj().toLocalDate(), zdaj().zone)?.povzetek }.getOrNull() ?: ""
+        val o = runCatching { seja?.obnovi(zdaj().toLocalDate(), zdaj().zone) }.getOrNull()
+        povzetek = o?.povzetek ?: ""
+        koledarVSeji = Koledar.NE
+        koledarVPovzetku = o?.koledarVPovzetku ?: Koledar.NE
         if (jeNezaupano(povzetek)) zadnjiObratPoOrodjih = true
     }
 
     /** Zapiski s skrivnostjo (kljuc, geslo) ne gredo ne modelu ne v nalogo za racunalnik. */
     private fun zapiskiZdaj(): List<String> = runCatching { zapiski() }.getOrDefault(emptyList()).filterNot { SpominPogovorov.jeSkrivnost(it) }
 
+    /** Priklican odgovor iz koledarja. Spomin sam oznake naprej ne nosi ([SpominPogovorov.zapisi]), sicer bi se razsirila na vse teme. */
+    private fun oznaciPriklic(priklic: String) {
+        if (koledarVSeji < Koledar.PRIKLIC && priklic.contains(SpominPogovorov.NAPIS_KOLEDAR)) koledarVSeji = Koledar.PRIKLIC
+    }
+
     /** Uspesna izmenjava gre v trajno zgodovino (skrivnosti ne). */
     private fun zapomni(vnos: String, odgovor: String) {
-        runCatching { seja?.dodaj(oznaciNezaupano(vnos), odgovor, zdaj().toInstant().toEpochMilli()) }
+        runCatching { seja?.dodaj(oznaciNezaupano(vnos), odgovor, zdaj().toInstant().toEpochMilli(), koledarVSeji) }
     }
 
     /** Ali je TA obrat sam nosil nezaupano vsebino (priponka, oznaka, rezultat orodja); ne seja, sicer bi se oznaka prenasala naprej. */
@@ -134,7 +152,7 @@ class Asistent(
         if (sprejeta) zadnjaNaloga = besedilo
         val i = zgodovina.indexOfLast { it.vloga == "model" && it.besedilo.startsWith(ZACASNI_IZID) }
         if (i >= 0) zgodovina[i] = Sporocilo("model", zapis)
-        runCatching { seja?.dodaj(ZAPIS_PROGRAMA, zapis, zdaj().toInstant().toEpochMilli()) }
+        runCatching { seja?.dodaj(ZAPIS_PROGRAMA, zapis, zdaj().toInstant().toEpochMilli(), koledarVSeji) }
     }
     // Orodja vzporedno (do 3 naenkrat) s predpomnilnikom uspesnih rezultatov v tem pogovoru (22. 11. 2026).
     private val izvajalec = IzvajalecOrodij({ k ->
@@ -248,6 +266,7 @@ class Asistent(
         val nezaupanVnos = priponke.isNotEmpty() || jeNezaupano(vnos)
         obratNezaupan = nezaupanVnos
         if (nezaupanVnos || jeNezaupano(priklic)) zadnjiObratPoOrodjih = true
+        oznaciPriklic(priklic)
         val grafKontekst = ucniGraf?.let { g -> runCatching { UcniGraf.zgradiKontekst(g.trditve(), vnos) }.getOrDefault("") }.orEmpty()
         val napredniKontekst = if (nezaupanVnos) "" else NapredniNacini.zgradiKontekst(vnos)
         val navodilo = sistemskoNavodilo + SistemskoNavodilo.racunalnik(stanje, izmerjeno) + OSebi.navodilo(razlicica) +
@@ -287,6 +306,7 @@ class Asistent(
             krogi++
             zadnjiObratPoOrodjih = true
             obratNezaupan = true
+            if (klici.any { it.orodje == "koledar" }) koledarVSeji = Koledar.PREBRAN
             zgodovina.add(Sporocilo("model", rezultat.besedilo))
             val povratno = povratnoSporociloOrodij(klici, izvajalec.izvedi(klici))
             // Pregled 0250: oznaka, da jeNezaupano (npr. SodelujociOdjemalec) vidi rezultat orodja kot nezaupan podatek.
@@ -370,7 +390,7 @@ class Asistent(
                     (if (brezVira) "\n\n$ZAPIS_BREZ_VIRA" else "")
                 zgodovina.add(Sporocilo("model", zapis))
                 obrezi()
-                if (izModela.isNotEmpty()) { runCatching { spomin?.zapisi(oznaciNezaupano(vnos), zapis) }; zapomni(vnos, zapis) }
+                if (izModela.isNotEmpty()) { runCatching { spomin?.zapisi(oznaciNezaupano(vnos), zapis, koledar = koledarVSeji == Koledar.PREBRAN) }; zapomni(vnos, zapis) }
                 // Lastnik 7. 12. 2026: ob zapisku se pokaze tudi odgovor modela (predlogi, nadaljevanje pogovora), ne samo »Zapisano«.
                 // Spremno besedilo s trditvijo dejanja ali stevilko brez vira se ne pokaze (enako varovalo kot pri navadnem odgovoru).
                 if (dejanje is Odgovor.Zapisek) {
@@ -445,7 +465,7 @@ class Asistent(
         zadnjiObratPoOrodjih = true
         // Seja ostane nezaupana tudi po ponovnem zagonu (slepi pregled 114a, 7): v trajno zgodovino gre samo zapis programa z oznako,
         // brez besedila z zaslona.
-        runCatching { seja?.dodaj(ZAPIS_PROGRAMA, OZNAKA_NEZAUPANO + "\n[program: upravljanje aplikacije je bilo izvedeno; izid je bil prikazan lastniku]", zdaj().toInstant().toEpochMilli()) }
+        runCatching { seja?.dodaj(ZAPIS_PROGRAMA, OZNAKA_NEZAUPANO + "\n[program: upravljanje aplikacije je bilo izvedeno; izid je bil prikazan lastniku]", zdaj().toInstant().toEpochMilli(), koledarVSeji) }
     }
 
     /**
@@ -465,8 +485,11 @@ class Asistent(
         (odjemalec as? NalogaObrata)?.nastaviNalogo(null)
         val r = try { odjemalec.poslji(kontekst +Sporocilo("user", SamodejniOdgovor.poziv(naloga, vprasanje, izid)), navodilo) }
             catch (e: Exception) { Rezultat.Napaka(null, e.javaClass.simpleName) }
-        // T2 (pregled 1915): v nezaupani seji (besedilo klicatelja, Deli, dokument) Lina nicesar ne poslje sama; predlog gre lastniku.
-        val nezaupana = zadnjiObratPoOrodjih || jeNezaupano(povzetek) || jeNezaupano(priklic) || kontekst.any { jeNezaupano(it.besedilo) }
+        oznaciPriklic(priklic)
+        // T2 (pregled 1915): v nezaupani seji (besedilo klicatelja, Deli, dokument) Lina nicesar ne poslje sama; predlog gre lastniku. Enako
+        // koledar; NEZNANO ne steje: stari zapisi ostanejo v povzetku tedne, ker jih odgovori agentu ne izrinejo.
+        val nezaupana = zadnjiObratPoOrodjih || jeNezaupano(povzetek) || jeNezaupano(priklic) || kontekst.any { jeNezaupano(it.besedilo) } ||
+            izKoledarja >= Koledar.PRIKLIC
         return when (r) {
             is Rezultat.Besedilo -> SamodejniOdgovor.izModela(popraviMoskeOblike(r.besedilo)).let { o ->
                 if (nezaupana && o is SamodejniOdgovor.Odlocitev.Poslji)

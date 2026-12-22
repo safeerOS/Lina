@@ -34,15 +34,39 @@ fun vrstaDokumenta(ime: String, mime: String?): VrstaDokumenta? {
     }
 }
 
-/** Besedilo iz bajtov: UTF-8 (brez BOM); neveljaven UTF-8 se prebere kot windows-1250 (starejse slovenske datoteke). */
+/** Š, Ž, š, ž kot del besede. V windows-1250 so na istih mestih ©, ®, ą, ľ; »© 2026«, »©Firma« in »Firma®« zato niso zadetek. */
+private val SUMNIK_V_BESEDI = Regex("[ŠŽ](?:\\p{Ll}|\\p{Lu}(?!\\p{Ll}))|\\p{L}[šž]|[šž]\\p{L}")
+
+/**
+ * Besedilo iz bajtov: UTF-16 (z BOM ali brez), UTF-8 (brez BOM), starejse slovenske datoteke windows-1250 in ISO-8859-2.
+ * null: datoteka ni besedilo (znak NUL). Pokvarjen znak v UTF-8 postane U+FFFD, drugi ostanejo: staro kodiranje velja sele, ko
+ * pokvarjenih mest ni manj kot pravih znakov zunaj ASCII. shortcut: datoteka, zlepljena iz UTF-8 in windows-1250, se bere po vecini.
+ */
 // shortcut: zelo kratko besedilo samih sumnikov v windows-1250 je lahko slucajno veljaven UTF-8 (npr. »čšž«); ce bo to tezava, dodaj zaznavo po pogostosti znakov.
-fun besediloIzBajtov(b: ByteArray): String {
-    val brezBom = if (b.size >= 3 && b[0] == 0xEF.toByte() && b[1] == 0xBB.toByte() && b[2] == 0xBF.toByte()) b.copyOfRange(3, b.size) else b
+fun besediloIzBajtov(b: ByteArray): String? {
+    fun zacetek(vararg v: Int) = b.size >= v.size && v.indices.all { b[it] == v[it].toByte() }
+    val nicel = IntArray(2) // na sodih in na lihih mestih
+    for (i in b.indices) if (b[i].toInt() == 0) nicel[i and 1]++
+    val utf16 = when {
+        zacetek(0xFF, 0xFE) || zacetek(0xFE, 0xFF) -> Charsets.UTF_16
+        // brez BOM: vec kot polovica znakov ima zgornji bajt 0, spodnjega noben
+        nicel[0] == 0 && nicel[1] * 4 > b.size -> Charsets.UTF_16LE
+        nicel[1] == 0 && nicel[0] * 4 > b.size -> Charsets.UTF_16BE
+        else -> null
+    }
+    if (utf16 != null) return String(b, utf16).takeIf { '\u0000' !in it }
+    if (nicel[0] + nicel[1] > 0) return null
+    val brezBom = if (zacetek(0xEF, 0xBB, 0xBF)) b.copyOfRange(3, b.size) else b
     return try {
         Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
             .decode(ByteBuffer.wrap(brezBom)).toString()
     } catch (_: CharacterCodingException) {
-        String(brezBom, Charset.forName("windows-1250"))
+        val utf8 = String(brezBom, Charsets.UTF_8)
+        val pokvarjenih = utf8.count { it == '\uFFFD' }
+        if (pokvarjenih < utf8.count { it.code > 127 } - pokvarjenih) return utf8
+        // 0x80-0x9F so v ISO-8859-2 krmilni znaki, v windows-1250 š, ž, narekovaji in €
+        val iso = if (brezBom.none { it in -128..-97 }) String(brezBom, Charset.forName("ISO-8859-2")) else ""
+        if (SUMNIK_V_BESEDI.containsMatchIn(iso)) iso else String(brezBom, Charset.forName("windows-1250"))
     }
 }
 

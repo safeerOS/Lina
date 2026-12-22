@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test
 import si.safeer.lina.samostojna.prehod.ZvocniMost
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class IzbiraGlasovnePotiTest {
     @Test
@@ -20,6 +21,8 @@ class IzbiraGlasovnePotiTest {
             override fun nastaviIzhod(posljiOkvir: (ByteArray) -> Unit) { dnevnik += "$ime izhod" }
             override fun pocisti() {}
             override fun konecKlica() { dnevnik += "$ime konec" }
+            override fun zadrzi() { dnevnik += "$ime zadrzan" }
+            override fun nadaljuj(posljiOkvir: (ByteArray) -> Unit): Boolean { dnevnik += "$ime nadaljuje"; return true }
         }
         val d = mutableListOf<String>()
         val m = PreklopniMost(Most("gemini", d))
@@ -27,5 +30,8 @@ class IzbiraGlasovnePotiTest {
         m.cilj = Most("openai", d)
         m.nastaviIzhod { }; m.vKlic(ByteArray(2)); m.konecKlica()
         assertEquals(listOf("gemini vKlic", "openai izhod", "openai vKlic", "openai konec"), d)
+        m.zadrzi()
+        assertTrue(m.nadaljuj { })
+        assertEquals(listOf("openai zadrzan", "openai nadaljuje"), d.drop(4))
     }
 }

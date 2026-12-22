@@ -1,5 +1,8 @@
 package si.safeer.lina.samostojna
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonArray
 import java.io.File
 import java.io.IOException
 import java.security.SecureRandom
@@ -78,6 +81,14 @@ class SifriranaShramba(
         return cisto
     }
 
+    /** Do uspesne kopije je pisanje zaprto, kot po neuspelem branju. */
+    @Synchronized
+    override fun odlozi() {
+        zaprta = true
+        notranja.preberi()?.let(kopija)
+        zaprta = false
+    }
+
     private fun zakleniStaro(s: String) {
         val k = sifra ?: return
         // neuspeh ni izguba: stari zapis ostane na mestu in se zaklene ob naslednjem branju ali pisanju
@@ -90,6 +101,19 @@ class SifriranaShramba(
         if (zaprta == true) throw IOException("zapis ni prebran, pisanje je zaprto")
         notranja.shrani(sifra?.zakleni(vsebina) ?: vsebina)
     }
+}
+
+/**
+ * Seznam zapisov v JSON, vsak zapis posebej: zaradi enega neberljivega bi naslednji zapis prepisal vse druge. Kar odpade, ker ni berljivo
+ * ali bralec tega ne [razume] (zapis druge razlicice), ostane v kopiji. Berljive, a neveljavne zapise izloci klicatelj, brez kopije.
+ */
+internal inline fun <reified T : Any> Shramba.preberiZapise(json: Json, razume: (T) -> Boolean): List<T> {
+    val s = preberi()
+    if (s.isNullOrBlank()) return emptyList()
+    val seznam = runCatching { json.parseToJsonElement(s).jsonArray }.getOrNull()
+    val zapisi = seznam.orEmpty().mapNotNull { z -> runCatching { json.decodeFromJsonElement<T>(z) }.getOrNull()?.takeIf(razume) }
+    if (zapisi.size != seznam?.size) odlozi()
+    return zapisi
 }
 
 /** Kopija trajno neberljive datoteke; ime je iz vsebine, zato ista vsebina ob vsakem zagonu ne dobi nove kopije. */

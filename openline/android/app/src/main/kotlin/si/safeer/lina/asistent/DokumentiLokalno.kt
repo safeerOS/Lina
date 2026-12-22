@@ -206,7 +206,7 @@ object DokumentiLokalno {
     private fun preberi(c: Context, f: Datoteka): List<Pair<Int?, String>>? {
         if (f.velikost > NAJVEC_BAJTOV_DOKUMENTA) return null
         return when (vrstaDokumenta(f.ime, f.mime)) {
-            VrstaDokumenta.BESEDILO -> listOf(null to besediloIzBajtov(bajti(c, f.uri) ?: return null))
+            VrstaDokumenta.BESEDILO -> listOf(null to (besediloIzBajtov(bajti(c, f.uri) ?: return null) ?: return null))
             VrstaDokumenta.DOCX -> listOf(null to (besediloDocx(bajti(c, f.uri) ?: return null) ?: return null))
             VrstaDokumenta.SLIKA -> listOf(null to (ocrSlike(c, f.uri) ?: return null))
             VrstaDokumenta.PDF -> ocrPdf(c, f.uri)

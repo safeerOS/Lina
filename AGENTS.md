@@ -137,8 +137,15 @@ Lina je AI telefonska tajnica (in pozneje osebni asistent) iz druzine Safeer. Od
 ## Katere klice prevzame (lastnik 9. 11. 2026)
 - Lina odgovori na VSE dohodne stevilke, tudi neznane in skrite, ce se uporabnik ne oglasi v casu, ki ga sam nastavi.
   Seznam dovoljenih stevilk v utrjeni OpenLine je samo stikalo za preizkus (v izdaji privzeto izklopljeno = vse stevilke),
-  ne lastnost izdelka. Nikoli ne prevzame: odhodnih klicev, klica, ki ga je uporabnik sprejel ali zacel sam, klicev v sili.
+  ne lastnost izdelka. Nikoli ne prevzame: odhodnih klicev, klica, ki ga je uporabnik sprejel ali zacel sam, klicev v sili, 24 ur po klicu
+  v sili neznane stevilke (prvih 5 minut nobene) in klica, ki zvoni, medtem ko uporabnik govori v drugem klicu, tudi v drugi aplikaciji
+  (`CallLine.klicDrugeAplikacije`: samo nacin zvoka, na napravi se ni izmerjeno). Razlog zaradi klica v sili ali druge aplikacije je v
+  seznamu klicev. Ko se drugi klic konca, pride stevilka ali se odklopijo slusalke, zvoneci klic presodi znova (`presodiZvonece`).
   Uporabnik lahko Lino kadarkoli izklopi z enim stikalom; cas zvonjenja pred prevzemom nastavi sam.
+- Mikrofon telefona je med Lininim klicem utisan (`UtisanMikrofon`). Po klicanju v sili ga Lina ne utisa, dokler tak klic tece, sicer
+  najvec 10 minut (preklicanega klica ne vidi). Klic v sili Linino storitev odklopi: `onDestroy` pocisti njene klice, klic, ki se traja, je
+  po ponovni vezavi uporabnikov. ZNANA OMEJITEV (tudi 0.2.63): ce sistem med Lininim klicem konca proces, ostane mikrofon v tem klicu
+  utisan, ker Lina po zagonu ne ve, kdo ga je utisal.
 
 ## Ucenje iz spletne strani podjetja (lastnik 9. 11. 2026 - zahtevano ze ob zacetku, v kodi do 9. 11. zvecer NI)
 - Uporabnik pod Znanje vpise naslov svoje spletne strani; Lina prebere strani (podjetje, izdelki, materiali, delovni cas, stik) in
@@ -736,6 +743,10 @@ povprasevanju manjka rok, telefon, e-posta ali cas povratnega klica v zapisniku;
 - Ko Lina ZE govori s klicateljem in poklice se kdo, drugi klicatelj dobi ZASEDEN znak: telefon ne zvoni, cakajocega klica
   ni, Lina dokonca prvi klic, drugi klic je med zgresenimi. Velja samo, ko je klic Linin; ko uporabnik govori sam, telefon
   ravna kot obicajno. (OpenLine: krog 13.)
+- Zasedenega znaka ni 24 ur po klicu v sili in kadar zavrnitev ne uspe: drugi klic zvoni uporabniku, zvok Lininega klica se ustavi (N13-2),
+  pogovor z modelom pa pocaka in se nadaljuje brez novega pozdrava in z enim zapisom (`ZvocniMost.zadrzi`/`nadaljuj`; `LokalniPrehod` ju
+  klice, dokler klic vodi Lina, `CallLine.linaVodi`). ZNANA OMEJITEV: klic, ki ga vodi racunalnik, se takrat konca, ker media-relay.ts vidi
+  samo zaprto zvocno povezavo in ne, da na telefonu zvoni drug klic (ugotovljeno z branjem kode, ne izmerjeno).
 
 ## Po drugem pravem klicu (lastnik, 10. 11. 2026)
 - Lina se predstavi ENKRAT (v pozdravu). Odgovori nikoli ne pozdravljajo in se ne predstavljajo znova - tudi ce to napise model.
@@ -1044,7 +1055,8 @@ Merilo za vsako novo besedilo in vsak popravek glasu; kar je ze izpolnjeno, je o
   dodeli nalogo IN odobri njena vprasanja - odlocitev vodje/lastnika (alternativa: dodelitev od zunaj zavrniti).
   Znacka s stevilom cakajocih vprasanj je na vnosu »Racunalnik« v okvirju, obvestilo namizja ob novem vprasanju (B7). Odgovor velja enkrat. Vnos, ki ni ves viden (racunalnik nad
   200 000 znakov ali skriti znaki, telefon nad 4000 znakov), se lahko samo zavrne. Odobritev gre agentu sele po zapisu v dnevnik odlocitev (vprasanja-agentov-odlocitve.jsonl, 0600, predogled brez ocitnih
-  skrivnosti + zgostitev vnosa); brez zapisa je zavrnitev.
+  skrivnosti + zgostitev vnosa); brez zapisa je zavrnitev. Odgovor 202 pride tudi takrat, zato telefon »Dovoljeno« pokaze sele, ko mu
+  naslednje podpisano branje stanja vrne »dovoljeno«; ce stanja ne prebere, pove »Odgovor je poslan, izida se ni mogoce prebrati«.
 - PREOSTALO: kar Claude Code dovoli privzeto brez vprasanja (branje v delovni mapi), ne pride v Lino; pravila allow iz nastavitev
   se od pregleda 0213 (A3, --restricted) ne uporabijo. Stanje zagonov je v pomnilniku
   procesa Line. Pogodba orodja za dovoljenja (vnos tool_name/input, odgovor behavior allow+updatedInput / deny+message) in MCP_TOOL_TIMEOUT
@@ -1487,6 +1499,18 @@ uporabnik vklopil ter zapisoval pogovor, izklopil se bo samo ko ga bo uporabnik 
   slovensko stevilko, zato blokada tujine ne ustavi vseh prevar. V KODI od 0.2.64: Twilio in SIP na racunalniku; Android pred
   zvonjenjem (`FilterKlicevStoritev`, druga plast `GatewayInCallService.rejectIfNezelen`, pravila `protocol/FilterKlicev.kt` = `filter-klicev.ts`).
   Seznam in stikalo sta skupna prek /sinhron (`nezeleni`, zadnja sprememba zmaga, casi v `nezeleni-cas.json`).
+  0.2.63 teh polj ne pozna in jih izpusti iz pravila.json: manjkajoce polje ni izbris, vrne se iz casov (`dopolniNezelene`). Na telefonu je
+  EN seznam: stevilke, ki jih prepozna Lina (val prevar, kratko zvonjenje iz tujine, nepravilna oblika; do 0.2.63 skrite v `lina_scam`), so v
+  njem z oznako »blokirala Lina«, ostanejo na telefonu in ne veljajo za stike, dovoljene drzave in odblokirane stevilke; brez dovoljenja za
+  imenik ne vemo, kdo je stik, zato take stevilke takrat zvonijo, Nastavitve pa ponudijo dostop do imenika (rocna blokada velja vedno). Klic
+  z oznako omrezja (klic v sili) ni nikoli zavrnjen, po klicu v sili iz Line pa 24 ur samo tocna stevilka, ki jo je blokiral uporabnik
+  (lastnik 22. 12. 2026; `KlicVSili`). Vse drugo takrat zvoni, tudi skrita stevilka in drugi klic med Lininim, ki ga Lina ne dvigne
+  (`CallLineFacts.otherLive`): center lahko klice s katere koli. V istih 24 urah Lina ne prevzame neznane stevilke, prvih 5 minut pa
+  nobene (`TakeoverPolicy.inEmergencyCooldown`; znana = na seznamu dovoljenih ali v imeniku). Klica v sili z zaklenjenega zaslona Lina
+  ne vidi, ker ga Android vedno vodi s tovarnisko aplikacijo. `nezeleni.dejaven` pove racunalniku, ali telefon klice res presoja.
+  V tujini telefon ne zavrne stevilk drzave, v kateri je, in jih ne steje za prevaro (lastnik 22. 12. 2026; center za klic v sili poklice
+  nazaj): drzavo pove omrezje, ne kartica SIM, brez omrezja zadnje znano v 24 urah (`KrajTelefona`, `FilterKlicev.izKraja`); v drzavi, ki je
+  v tabeli klicnih kod ni, ne zavrne nobene tuje. Rocna blokada velja vedno, doma se nic ne spremeni, racunalnik drzave telefona ne dobi.
   Primer iz prakse (lastnik 23. 11. 2026): avstrijska mobilna stevilka je klicala, 10 s molcala (prepis prazen), lastnik: »Ta stevilka
   je bila danes prevarant«. -> tudi gumb »Blokiraj to stevilko« (in »Oznaci kot prevaro«) neposredno v podrobnostih klica na telefonu
   in racunalniku, seznam blokiranih skupen prek povezave telefon-racunalnik; blokirane stevilke Lina zavrne pred sprejemom. Konkretnih
@@ -1957,7 +1981,10 @@ ozadju kadar ga lina poklice«. Lina se iz lastnikovih navodil hitreje uci posto
   »samodejno« ohrani prejsnje vedenje (odgovor z izVirov gre v spomin cel). Napaka branja nastavitev = »nikoli« (nacinZasebnega).
 - Sinhronizacija s telefonom: polje `podatek` (PogovorSinhron, obe strani; star telefon/racunalnik ga ne pozna, privzeto false) nese
   izVirov/izPriponke/lastnikov zapis zasebne ure k telefonu in nazaj; telefon ga hrani (PogovorShramba) in v spomin da `zaSpomin()`, odgovor
-  telefona na priponko ali nezaupano vsebino oznaci sam. Racunalnik: s telefona s `podatek` -> izVirov. Samo ob nacinu »nikoli« ali »vprasaj«:
+  telefona na priponko, nezaupano vsebino ali iz koledarja (`Asistent.obratIzKoledarja`) oznaci sam. Po branju koledarja je oznacen ves
+  pogovor (»Kje je to?« model odgovori iz zgodovine), tudi po ponovnem zagonu in v novem pogovoru, dokler je odgovor iz koledarja v povzetku ali
+  ga prinese priklic; zapis zgodovine brez polja `izKoledarja` (do 0.2.63) velja za oznacen,
+  samodejnega odgovora agentu pa ne ustavi (prebran ali priklican koledar ga: odgovori lastnik). Racunalnik: s telefona s `podatek` -> izVirov. Samo ob nacinu »nikoli« ali »vprasaj«:
   oznaka gre k telefonu, s telefona v spomin brez vsebine sporocila z oznako in vsa Linina sporocila (star telefon brez zmoznosti
   `podatek-v1` v zahtevi: tudi lastnikova; njegova Linina sporocila racunalnik sprejme z oznako podatek, ki je telefon nazaj ne dobi kot
   nadomestek, in enkrat na pogovor doda POJASNILO_STAREGA_TELEFONA). Nadomestek s telefona se preskoci samo ob podatkovnem zapisu z istim

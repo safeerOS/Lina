@@ -41,6 +41,20 @@ class NalogaLineTest {
         assertNotNull(NalogaLine.podpisi("naloga-0001-aaaaaaaaaaaa", id, "a".repeat(4000), 1, "enkratni-vektor-0001", stej))
     }
 
+    /** Rezerva mora zadostovati za najdaljse poti, sicer bi racunalnik nalogo zavrnil sele po prenosu datotek. */
+    @Test
+    fun `odvecni znaki s priponkami so tocni in rezerva zadostuje`() {
+        assertEquals(0, NalogaLine.odvecZnakov("  " + "a".repeat(4000) + "\n", 0))
+        assertEquals(1, NalogaLine.odvecZnakov("a".repeat(4001), 0))
+        for (n in 1..5) {
+            val prostor = 4000 - NalogaLine.NASLOV_PRIPONK.length - n * NalogaLine.REZERVA_PRIPONKE
+            assertEquals(0, NalogaLine.odvecZnakov("a".repeat(prostor), n))
+            assertEquals(7, NalogaLine.odvecZnakov("a".repeat(prostor + 7), n))
+            val pot = "/" + "p".repeat(PosiljanjeDatoteke.NAJVEC_POTI - 1)
+            assertNotNull(NalogaLine.besedilo("a".repeat(prostor) + NalogaLine.NASLOV_PRIPONK + (1..n).joinToString("\n") { "- $pot" }), "$n")
+        }
+    }
+
     @Test
     fun `nakljucni nizi ustrezajo mejam Line`() {
         val a = NalogaLine.nakljucno()

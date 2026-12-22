@@ -22,6 +22,9 @@ android {
         buildConfigField("String", "DEFAULT_GATEWAY_WS_URL", "\"${defaultWsUrl.replace("\"", "\\\"")}\"")
     }
 
+    // StoritevKlicevTest zazene pravo storitev klicev: metode Androida brez izvedbe (super.onCreate, Log) vrnejo privzeto vrednost
+    testOptions { unitTests.isReturnDefaultValues = true }
+
     buildFeatures {
         buildConfig = true
     }

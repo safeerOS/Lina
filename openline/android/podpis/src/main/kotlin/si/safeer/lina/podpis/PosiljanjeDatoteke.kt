@@ -1,5 +1,8 @@
 package si.safeer.lina.podpis
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import java.security.MessageDigest
 
 /**
@@ -8,7 +11,7 @@ import java.security.MessageDigest
  */
 object PosiljanjeDatoteke {
     sealed class Izid {
-        /** [pot]: cela pot na racunalniku (orodja sprejmejo samo absolutno); null pri starejsi Lini ali poti z ubeznimi znaki. */
+        /** [pot]: cela pot na racunalniku (orodja sprejmejo samo absolutno); null pri starejsi Lini ali nenavadni poti ([POT]). */
         data class Poslano(val imeNaRacunalniku: String, val pot: String? = null) : Izid()
         data class Zavrnjeno(val razlog: String) : Izid()
         object Nedosegljiv : Izid()
@@ -17,6 +20,10 @@ object PosiljanjeDatoteke {
     const val NAJVEC_BAJTOV = 20 * 1024 * 1024
     /** Enako kot NAJVEC_BAJTOV_ZIP na racunalniku (prejete-datoteke.server.ts). */
     const val NAJVEC_BAJTOV_ZIP = 50 * 1024 * 1024
+    /** Najdaljsa pot v nalogi ([NalogaLine.REZERVA_PRIPONKE] prostor rezervira pred prenosom). */
+    const val NAJVEC_POTI = 240
+    /** Absolutna pot v Linuxu ali Windowsu; narekovaji, prelomi in posevnice druge vrste ne sodijo v besedilo naloge. */
+    private val POT = Regex("^(?:/[^\"\\\\\\p{Cntrl}]+|[A-Za-z]:\\\\[^\"/\\p{Cntrl}]+)$")
 
     /** Vse ali nic: naloga gre naprej samo, ce so prispele vse priponke; sicer prvi neuspeh. */
     fun prviNeuspeh(izidi: List<Izid>): Izid? = izidi.firstOrNull { it !is Izid.Poslano }
@@ -38,8 +45,11 @@ object PosiljanjeDatoteke {
             "x-lina-ime" to java.net.URLEncoder.encode(ime, "UTF-8").replace("+", "%20"),
         )
         return when (val o = pov.datoteka(glave, bajti)) {
-            is OdgovorLine.Ok -> Regex("\"ime\"\\s*:\\s*\"([^\"]{1,200})\"").find(o.telo)?.groupValues?.get(1)
-                ?.let { Izid.Poslano(it, Regex("\"pot\"\\s*:\\s*\"(/[^\"\\\\\\p{Cntrl}]{1,240})\"").find(o.telo)?.groupValues?.get(1)) } ?: Izid.Zavrnjeno("odgovor")
+            is OdgovorLine.Ok -> {
+                val polja = runCatching { Json.parseToJsonElement(o.telo).jsonObject }.getOrNull()
+                fun niz(k: String) = (polja?.get(k) as? JsonPrimitive)?.takeIf { it.isString }?.content
+                niz("ime")?.takeIf { it.length in 1..200 }?.let { Izid.Poslano(it, niz("pot")?.takeIf { p -> p.length <= NAJVEC_POTI && POT.matches(p) }) } ?: Izid.Zavrnjeno("odgovor")
+            }
             is OdgovorLine.Napaka -> Izid.Zavrnjeno(o.koda ?: "http_${o.status}")
             OdgovorLine.Nedosegljiva -> Izid.Nedosegljiv
         }

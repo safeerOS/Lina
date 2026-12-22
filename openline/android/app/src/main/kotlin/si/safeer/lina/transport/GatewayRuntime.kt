@@ -57,6 +57,8 @@ object GatewayRuntime : si.safeer.lina.telecom.CallEventSink {
         connectFromStoredConfig()
         watchNetwork(context.applicationContext)
         healthWorker.scheduleWithFixedDelay(::sendHealth, HEALTH_INTERVAL_SECONDS, HEALTH_INTERVAL_SECONDS, TimeUnit.SECONDS)
+        // zadnje znano omrezje za klice v letalskem nacinu in med menjavo omrezja
+        healthWorker.scheduleWithFixedDelay({ runCatching { si.safeer.lina.telecom.KrajTelefona.drzave(context) } }, 0, 15, TimeUnit.MINUTES)
         checkLokalniPrehod()
     }
 

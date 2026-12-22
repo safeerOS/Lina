@@ -295,6 +295,7 @@ class DialerActivity : Activity() {
                         // Medtem je dogodek (parjenje, zdravje) izrisal svezje stanje: starega ne zapisemo cez.
                         if (stanje != null && izris == izrisRod) renderConnection(stanje)
                         osveziZnackoKlicev()
+                        odprtaVprasanja.pokazi()
                         handler.postDelayed(this, 1_500)
                     }
                 }
@@ -712,7 +713,10 @@ class DialerActivity : Activity() {
         (tabComputer as android.widget.LinearLayout).let { t ->
             val poOdobritvi = t.indexOfChild(findViewById(R.id.assistantApproval)).let { if (it >= 0) it + 1 else t.childCount }
             agentiNaloge = si.safeer.lina.asistent.AgentiNalogePogled(this, t, poOdobritvi) { opozorilo.pokazi() }
-            odprtaVprasanja = si.safeer.lina.asistent.OdprtaVprasanjaPogled(this, t)
+            odprtaVprasanja = si.safeer.lina.asistent.OdprtaVprasanjaPogled(this, findViewById(R.id.okno), { ::asistent.isInitialized && asistent.odprta != null }) {
+                zadnjaOdobritevId = null // okno odobritve se odpre znova
+                showTab(Zavihek.RACUNALNIK)
+            }
         }
         tabHome = findViewById(R.id.tabHome)
         tabNotes = findViewById(R.id.tabNotes)
@@ -765,6 +769,7 @@ class DialerActivity : Activity() {
         assistantApprovalPreview = findViewById(R.id.assistantApprovalPreview)
         assistantApprovalDescription = findViewById(R.id.assistantApprovalDescription)
         asistent = AsistentKontroler(this) {
+            odprtaVprasanja.pokazi()
             if (asistent.odprta != null || tabLina.visibility == View.VISIBLE || tabSettings.visibility == View.VISIBLE || tabComputer.visibility == View.VISIBLE) {
                 renderAssistant()
             } else {
@@ -1965,6 +1970,7 @@ class DialerActivity : Activity() {
      * lahko sama privzeti klicalnik in bi implicitni intent stevilko samo vpisal nazaj v Lino. Ce ga ni, uporabnik izve, kaj manjka.
      */
     private fun odpriSistemskiKlicalnik(number: String) {
+        si.safeer.lina.telecom.KlicVSili.obKlicanju(this, number)
         val sistemski = runCatching { getSystemService(android.telecom.TelecomManager::class.java).systemDialerPackage }.getOrNull()
         val odprt = sistemski != null && sistemski != packageName && runCatching {
             startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)).setPackage(sistemski))

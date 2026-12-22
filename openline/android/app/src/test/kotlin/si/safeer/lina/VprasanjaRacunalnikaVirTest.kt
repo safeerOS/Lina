@@ -40,13 +40,34 @@ class VprasanjaRacunalnikaVirTest {
         val p = o.substringAfter("private fun poizvedi(")
         assertTrue("obvestilo odstranjenega racunalnika", p.indexOf("obvescena += prikazana(app)") in 0 until p.indexOf("racunalniki.isEmpty()"))
         assertTrue("poteklo se ne javlja znova", o.contains("caka.filterNot { VprasanjaLine.jePoteklo(it, zdaj) }"))
-        assertTrue("spomin je omejen", o.contains("if (svoje.size > NAJVEC_SVOJIH) svoje.remove(svoje.first())"))
         val a = koda("asistent/VprasanjeRacunalnikaActivity.kt").substringAfter("private fun odgovori(")
         assertTrue(a.indexOf("jePoteklo(") in 0 until a.indexOf("VprasanjaRacunalnika.odgovori("))
     }
 
-    @Test fun svojaOdobritevUmakneVprasanjeRacunalnika() {
-        assertTrue(koda("asistent/AsistentKontroler.kt").substringAfter("is DogodekLine.Odobritev -> {").substringBefore("odprta = d").contains("VprasanjaRacunalnika.svojaOdobritev(context, d.zahtevaId)"))
+    /** Vprasanje je skrito samo, dokler ga telefon kaze sam: zaprt ali znova ustvarjen zaslon, konec spremljanja in druga odobritev ga sprostijo. */
+    @Test fun svojaOdobritevSkrijeVprasanjeSamoDoklerJeNaZaslonu() {
+        val k = koda("asistent/AsistentKontroler.kt")
+        assertTrue(k.contains("private fun pokazi(o: DogodekLine.Odobritev?) { odprta = o; VprasanjaRacunalnika.svojaOdobritev(context, o?.zahtevaId) }"))
+        assertTrue(k.substringAfter("is DogodekLine.Odobritev -> {").substringBefore("is DogodekLine.Izid ->").contains("pokazi(d)"))
+        assertTrue("zaslon je unicen", k.substringAfter("fun zapri() {").substringBefore("poizvedovalec?.interrupt()").contains("VprasanjaRacunalnika.svojaOdobritev(context, null)"))
+        // odprta = null brez sprostitve sme biti samo, dokler je odgovor na poti
+        assertEquals(1, Regex("\\bodprta = null\\b").findAll(k.replace("Odobritev? = null; private set", "")).count())
+        assertTrue(k.substringAfter("fun odgovori(dovoli: Boolean)").substringBefore("Thread {").contains("odprta = null"))
+        assertTrue("besedilo te in starejse Line", k.contains("b.startsWith(\"Odgovor sprejet\")") && k.contains("\"Potrditev sprejeta\""))
+        val s = koda("asistent/VprasanjaRacunalnika.kt").substringAfter("fun svojaOdobritev(").substringBefore("private fun prikazana(")
+        assertTrue(s.contains("svoja = zahtevaId") && s.contains("if (prejsnja != null) osvezi(context) {}"))
+    }
+
+    /** »Dovoljeno« samo po potrjenem zapisu na racunalniku (VprasanjaLineTest); sicer besedilo, da dejanje ni izvedeno. */
+    @Test fun dovoljenoSamoPoPotrditviRacunalnika() {
+        assertTrue(koda("asistent/VprasanjaRacunalnika.kt").contains("NapravaKljuc::podpisiOdgovorVprasanja, NapravaKljuc::podpisiStanjeVprasanj)"))
+        val a = koda("asistent/VprasanjeRacunalnikaActivity.kt")
+        assertTrue(a.contains("IzidOdgovoraVprasanja.SPREJETO -> if (dovoli) R.string.pcq_allowed else R.string.pcq_denied"))
+        assertTrue(a.contains("IzidOdgovoraVprasanja.NEIZVEDENO -> R.string.pcq_not_recorded"))
+        // izid ni znan: ne »ni uspelo« ne »poskusite znova«; vprasanje, ki ni vec odprto, se umakne takoj
+        assertTrue(a.contains("IzidOdgovoraVprasanja.NEZNANO -> R.string.pcq_sent_unknown"))
+        assertTrue(a.contains("if (izid == IzidOdgovoraVprasanja.NEZNANO) VprasanjaRacunalnika.osvezi(app) {}"))
+        assertEquals(1, a.split("pcq_allowed").size - 1)
     }
 
     @Test fun brezSeznanitveNiOmrezja() {

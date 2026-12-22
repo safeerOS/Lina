@@ -178,6 +178,8 @@
     <string name="telecom_permission_denied">Das Telefon hat das blockiert.</string>
     <string name="call_phone_permission_missing">Erlauben Sie Lina das Telefonieren.</string>
     <string name="call_not_taken_model_unavailable">Lina hat den Anruf nicht angenommen: Das Sprachmodell ist derzeit nicht erreichbar, Anrufe klingeln bei Ihnen.</string>
+    <string name="call_not_taken_other_app">Lina hat den Anruf nicht angenommen: In einer anderen App lief ein Gespräch, deshalb hat es bei Ihnen geklingelt.</string>
+    <string name="call_not_taken_emergency">Lina hat den Anruf nicht angenommen: 24 Stunden lang nach einem Notruf nimmt sie keine unbekannten Nummern an, in den ersten 5 Minuten gar keine.</string>
     <string name="call_controlled_locally">Dieser Anruf liegt am Hörer.</string>
     <string name="call_not_found">Dieser Anruf besteht nicht mehr.</string>
     <string name="call_not_taken_over">Lina hat diesen Anruf nicht.</string>
@@ -350,6 +352,7 @@
     <string name="local_task_prevec">Der Computer hat die Aufgabe wegen zu vieler Anfragen abgelehnt. Versuche es in ein paar Minuten erneut.</string>
     <string name="local_task_zasedeno">Ich habe die Aufgabe nicht übergeben, weil auf dem Computer bereits eine Aufgabe läuft. Warte, bis sie fertig ist.</string>
     <string name="local_task_napaka">Ich konnte die Aufgabe wegen eines Fehlers nicht übergeben (Aufgabentext, Signatur des Telefons oder Antwort des Computers). Versuche es erneut; Details im Tab Computer.</string>
+    <string name="local_task_predolga">Ich habe die Aufgabe nicht übergeben: Der Text ist um %1$s Zeichen zu lang (der Computer nimmt 4000 an, einen Teil davon brauchen die Anhänge). Kürze ihn oder speichere ihn als TXT-Datei und hänge sie an.</string>
     <string name="local_task_neznan">Ich weiß nicht, ob der Computer die Aufgabe erhalten hat: Die Anfrage wurde gesendet, aber es kam keine Antwort. Prüfen Sie den Tab Computer, bevor Sie sie erneut senden.</string>
     <string name="local_task_datoteka_ni">Ich konnte die Datei nicht auf den Computer übertragen und habe die Aufgabe deshalb nicht übergeben. Die Datei ist noch angehängt; versuche es erneut. Ein ZIP darf höchstens 50 MB groß sein.</string>
     <string name="local_task_preverjam">Ich prüfe, ob der Computer die Aufgabe annimmt …</string>
@@ -555,6 +558,7 @@
     <string name="chat_attach_too_big">Die Datei %1$s ist zu groß (höchstens 15 MB, ZIP bis 50 MB, alle Dateien zusammen bis 50 MB).</string>
     <string name="chat_attach_zip_mix">Eine ZIP-Datei geht nur allein oder zusammen mit PDF-, TXT- und MD-Dateien an den Computer. Entferne die anderen Anhänge.</string>
     <string name="chat_attach_read_fail">Die Datei %1$s konnte nicht gelesen werden.</string>
+    <string name="chat_attach_not_text">Die Datei %1$s ist kein lesbarer Text (unbekannte Kodierung). Speichere sie als UTF-8 und hänge sie erneut an.</string>
     <string name="chat_attach_remove">Anhang %1$s entfernen</string>
     <string name="chat_photo">Foto aufnehmen</string>
     <string name="chat_photo_no_app">Keine Kamera-App gefunden.</string>
@@ -1037,6 +1041,8 @@
     <string name="pcq_cut">Hier ist nicht alles sichtbar, daher können Sie die Aktion auf dem Telefon nur ablehnen. Erlauben können Sie sie in Lina auf dem Computer.</string>
     <string name="pcq_answer_there">Beantworten Sie diese Frage in Lina auf dem Computer.</string>
     <string name="pcq_allowed">Erlaubt. Die Aufgabe läuft weiter.</string>
+    <string name="pcq_not_recorded">Der Computer konnte Ihre Erlaubnis nicht speichern und hat die Aktion deshalb nicht ausgeführt. Prüfen Sie den freien Platz auf seiner Festplatte.</string>
+    <string name="pcq_sent_unknown">Ihre Antwort wurde gesendet, das Ergebnis kann noch nicht gelesen werden.</string>
     <string name="pcq_denied">Abgelehnt.</string>
     <string name="pcq_closed">Diese Frage ist nicht mehr offen.</string>
     <string name="pcq_unreachable">Die Antwort ist möglicherweise nicht beim Computer angekommen. Prüfen Sie die Verbindung und versuchen Sie es über die Benachrichtigung erneut.</string>
@@ -1046,8 +1052,8 @@
     <string name="set_night_to">Bis %1$s</string>
     <string name="unwanted_title">Unerwünschte Anrufe</string>
     <string name="unwanted_foreign">Anrufe aus dem Ausland ablehnen</string>
-    <string name="unwanted_foreign_note">Standardmäßig aus. Das Telefon lehnt einen solchen Anruf ab, bevor es klingelt. Ihre Kontakte, wichtige Nummern und erlaubte Länder können Sie weiterhin anrufen. Unterdrückte Nummern und Notrufe werden nie abgelehnt.</string>
-    <string name="unwanted_contacts">Zugriff auf Kontakte erlauben. Ohne ihn werden Auslandsanrufe nicht abgelehnt.</string>
+    <string name="unwanted_foreign_note">Standardmäßig aus. Das Telefon lehnt einen solchen Anruf ab, bevor es klingelt. Ihre Kontakte, wichtige Nummern und erlaubte Länder können Sie weiterhin anrufen. Unterdrückte Nummern und Notrufe werden nie abgelehnt. Nach einem Notruf aus Lina lehnt das Telefon 24 Stunden lang nur die Nummern ab, die Sie selbst blockiert haben. Wenn Sie im Ausland sind, können auch Nummern aus diesem Land anrufen.</string>
+    <string name="unwanted_contacts">Zugriff auf Kontakte erlauben. Ohne ihn werden Auslandsanrufe und von Lina blockierte Nummern nicht abgelehnt.</string>
     <string name="unwanted_countries_fmt">Erlaubte Länder: %1$s</string>
     <string name="unwanted_countries_none">keine</string>
     <string name="unwanted_countries_title">Anrufe annehmen aus</string>
@@ -1060,6 +1066,7 @@
     <string name="unwanted_unblock">Entsperren</string>
     <string name="unwanted_blocked">Nummer blockiert</string>
     <string name="unwanted_unblocked">Nummer entsperrt</string>
+    <string name="unwanted_auto">von Lina blockiert</string>
     <string name="unwanted_reject_block">Ablehnen und blockieren</string>
     <string name="call_rejected_blocked">Vor dem Annehmen abgelehnt: blockierte Nummer</string>
     <string name="call_rejected_foreign">Vor dem Annehmen abgelehnt: Anruf aus dem Ausland</string>

@@ -99,7 +99,11 @@ class VprasanjeRacunalnikaActivity : Activity() {
                 IzidOdgovoraVprasanja.NEDOSEGLJIV -> R.string.pcq_unreachable
                 IzidOdgovoraVprasanja.NI_POTRDITVE -> R.string.builds_need_warning
                 IzidOdgovoraVprasanja.NAPAKA -> R.string.didnt_work
+                IzidOdgovoraVprasanja.NEIZVEDENO -> R.string.pcq_not_recorded
+                IzidOdgovoraVprasanja.NEZNANO -> R.string.pcq_sent_unknown
             }
+            // vprasanje, ki ni vec odprto, se umakne takoj, ne sele ob naslednji redni poizvedbi
+            if (izid == IzidOdgovoraVprasanja.NEZNANO) VprasanjaRacunalnika.osvezi(app) {}
             glavna.post { Toast.makeText(app, besedila.getString(b), Toast.LENGTH_LONG).show() }
         }
         finish()

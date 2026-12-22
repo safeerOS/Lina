@@ -20,4 +20,6 @@ class PreklopniMost(@Volatile var cilj: ZvocniMost) : ZvocniMost {
     override fun nastaviIzhod(posljiOkvir: (ByteArray) -> Unit) = cilj.nastaviIzhod(posljiOkvir)
     override fun pocisti() = cilj.pocisti()
     override fun konecKlica() = cilj.konecKlica()
+    override fun zadrzi() = cilj.zadrzi()
+    override fun nadaljuj(posljiOkvir: (ByteArray) -> Unit) = cilj.nadaljuj(posljiOkvir)
 }

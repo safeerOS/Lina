@@ -1,5 +1,6 @@
 package si.safeer.lina.telecom
 
+import android.annotation.SuppressLint
 import android.os.Build
 import android.telecom.Call
 import si.safeer.lina.protocol.CallStateMapper
@@ -35,6 +36,7 @@ object CallRegistry {
         pendingOutgoing.removeAll { it.callId == callId }
     }
 
+    /** Zaslona ne obvesti: storitev klic najprej presodi (zaseden znak, blokirana stevilka) in obvesti sama, sicer bi zavrnjen klic za hip ponudil Sprejmi. */
     @Synchronized
     fun register(call: Call): Entry {
         idsByCall[call]?.let { return Entry(it, call) }
@@ -50,7 +52,6 @@ object CallRegistry {
 
         callsById[callId] = call
         idsByCall[call] = callId
-        notifyListeners()
         return Entry(callId, call)
     }
 
@@ -97,7 +98,9 @@ object CallRegistry {
 
     fun stateWireName(call: Call): String = CallStateMapper.fromAndroidState(androidState(call)).wireName
 
-    fun androidState(call: Call): Int = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    /** Od Androida 12 je stanje v podrobnostih klica. [sdk] je parameter zaradi preizkusa: tam je SDK_INT 0. */
+    @SuppressLint("NewApi")
+    fun androidState(call: Call, sdk: Int = Build.VERSION.SDK_INT): Int = if (sdk >= Build.VERSION_CODES.S) {
         call.details.state
     } else {
         @Suppress("DEPRECATION")

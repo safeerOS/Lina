@@ -43,6 +43,26 @@ class MicMutePolicyTest {
         assertFalse(MicMutePolicy.enforceOnAudioStateChanged(systemMuted = false, manual))
     }
 
+    /** Pregled 22. 12. 2026: dvignjen povratni klic centra je med Lininim klicem ostal utisan, center uporabnika ni slisal. */
+    @Test
+    fun `mikrofon je vklopljen, dokler uporabnik sam govori v drugem klicu`() {
+        val linin = call(id = "A", owned = true)
+        val moj = call(id = "B", manual = true)
+        for (caka in listOf(true, false)) {
+            val klici = listOf(linin.copy(held = caka), moj)
+            assertTrue(MicMutePolicy.userTalks(klici))
+            assertFalse(MicMutePolicy.shouldMute(klici))
+            assertFalse(MicMutePolicy.enforceOnAudioStateChanged(systemMuted = false, klici))
+        }
+        val neGovori = listOf(TakeoverPhase.RINGING, TakeoverPhase.DIALING, TakeoverPhase.ENDED).map { moj.copy(phase = it) } + moj.copy(held = true)
+        for (b in neGovori) {
+            assertFalse(MicMutePolicy.userTalks(listOf(linin, b)), "$b")
+            assertTrue(MicMutePolicy.shouldMute(listOf(linin, b)), "$b")
+        }
+        assertFalse(MicMutePolicy.userTalks(listOf(linin)))
+        assertFalse(MicMutePolicy.shouldMute(listOf(moj)))
+    }
+
     @Test
     fun `rocni Sprejmi ali Prevzemi odutisa mikrofon razen ce tece drug Linin klic`() {
         assertTrue(

@@ -12,6 +12,7 @@ class PogovorShramba(private val shramba: Shramba) {
         const val NAJVEC = 200
         const val NAJVEC_ZNAKOV = 2000
         private const val MEJA = "meja"
+        /** Brez coerceInputValues: neznana oznaka podatek bi postala false in zasebno sporocilo navadno; tak zapis raje odpade (v kopijo). */
         private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     }
 
@@ -21,9 +22,9 @@ class PogovorShramba(private val shramba: Shramba) {
 
     private fun nalozi(): MutableList<PogovorSinhron> = try {
         prebrano = false
-        val s = shramba.preberi()
+        val zapisi = shramba.preberiZapise(json, ::razumljivo)
         prebrano = true
-        if (s.isNullOrBlank()) mutableListOf() else json.decodeFromString<List<PogovorSinhron>>(s).filter(::veljavno).toMutableList()
+        zapisi.filter(::veljavno).toMutableList()
     } catch (_: Exception) {
         mutableListOf()
     }
@@ -37,9 +38,10 @@ class PogovorShramba(private val shramba: Shramba) {
     /** Zapis meje (F3 »Nov pogovor«): sporocila z istim ali starejsim casom niso vec del pogovora in jih sinhronizacija ne vrne. */
     private fun jeMeja(p: PogovorSinhron) = p.vloga == MEJA
 
-    private fun veljavno(p: PogovorSinhron) =
-        (p.vloga == "lastnik" || p.vloga == "lina" || p.vloga == MEJA) && p.besedilo.isNotBlank() && p.besedilo.length <= NAJVEC_ZNAKOV &&
-            runCatching { java.time.Instant.parse(p.cas) }.isSuccess
+    private fun razumljivo(p: PogovorSinhron) =
+        (p.vloga == "lastnik" || p.vloga == "lina" || p.vloga == MEJA) && runCatching { java.time.Instant.parse(p.cas) }.isSuccess
+
+    private fun veljavno(p: PogovorSinhron) = razumljivo(p) && p.besedilo.isNotBlank() && p.besedilo.length <= NAJVEC_ZNAKOV
 
     private fun mejaCas(): java.time.Instant? =
         sporocila.filter(::jeMeja).maxOfOrNull { java.time.Instant.parse(it.cas) }

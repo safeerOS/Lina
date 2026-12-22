@@ -179,6 +179,8 @@
     <string name="telecom_permission_denied">El teléfono lo ha bloqueado.</string>
     <string name="call_phone_permission_missing">Permita que Lina haga llamadas telefónicas.</string>
     <string name="call_not_taken_model_unavailable">Lina no atendió la llamada: el modelo de voz no está disponible en este momento; las llamadas suenan en su teléfono.</string>
+    <string name="call_not_taken_other_app">Lina no atendió la llamada: había una conversación en curso en otra aplicación, por eso sonó en su teléfono.</string>
+    <string name="call_not_taken_emergency">Lina no atendió la llamada: durante las 24 horas posteriores a una llamada de emergencia no atiende números desconocidos y, en los primeros 5 minutos, ninguno.</string>
     <string name="call_controlled_locally">Esta llamada está en el auricular.</string>
     <string name="call_not_found">Esa llamada ya no existe.</string>
     <string name="call_not_taken_over">Lina no tiene esta llamada.</string>
@@ -351,6 +353,7 @@
     <string name="local_task_prevec">El ordenador rechazó la tarea por demasiadas solicitudes en poco tiempo. Inténtalo dentro de unos minutos.</string>
     <string name="local_task_zasedeno">No entregué la tarea porque ya hay otra en curso en el ordenador. Espera a que termine.</string>
     <string name="local_task_napaka">No pude entregar la tarea por un error (texto de la tarea, firma del teléfono o respuesta del ordenador). Inténtalo de nuevo; los detalles están en la pestaña Ordenador.</string>
+    <string name="local_task_predolga">No entregué la tarea: al texto le sobran %1$s caracteres (el ordenador acepta 4000 y los adjuntos ocupan una parte). Acórtalo o guárdalo como archivo TXT y adjúntalo.</string>
     <string name="local_task_neznan">No sé si el ordenador recibió la tarea: la solicitud salió, pero no llegó respuesta. Revise la pestaña Ordenador antes de enviarla de nuevo.</string>
     <string name="local_task_datoteka_ni">No pude transferir el archivo al ordenador, por eso no entregué la tarea. El archivo sigue adjunto; inténtalo de nuevo. Un ZIP puede tener como máximo 50 MB.</string>
     <string name="local_task_preverjam">Compruebo si el ordenador acepta la tarea …</string>
@@ -556,6 +559,7 @@
     <string name="chat_attach_too_big">El archivo %1$s es demasiado grande (máximo 15 MB, ZIP hasta 50 MB, todos los archivos juntos hasta 50 MB).</string>
     <string name="chat_attach_zip_mix">Un ZIP va al ordenador solo o junto con archivos PDF, TXT y MD. Quita los demás adjuntos.</string>
     <string name="chat_attach_read_fail">No se pudo leer el archivo %1$s.</string>
+    <string name="chat_attach_not_text">El archivo %1$s no es texto legible (codificación desconocida). Guárdalo como UTF-8 y adjúntalo de nuevo.</string>
     <string name="chat_attach_remove">Quitar adjunto %1$s</string>
     <string name="chat_photo">Hacer foto</string>
     <string name="chat_photo_no_app">No se encontró ninguna app de cámara.</string>
@@ -1038,6 +1042,8 @@
     <string name="pcq_cut">Aquí no se ve todo, así que en el teléfono solo puede rechazarla. Para permitirla, abra Lina en el ordenador.</string>
     <string name="pcq_answer_there">Responda a esta pregunta en Lina, en el ordenador.</string>
     <string name="pcq_allowed">Permitido. La tarea continúa.</string>
+    <string name="pcq_not_recorded">El ordenador no pudo guardar su permiso, por lo que no ejecutó la acción. Compruebe el espacio libre en el disco del ordenador.</string>
+    <string name="pcq_sent_unknown">Su respuesta se ha enviado, pero todavía no se puede leer el resultado.</string>
     <string name="pcq_denied">Rechazado.</string>
     <string name="pcq_closed">Esta pregunta ya no está abierta.</string>
     <string name="pcq_unreachable">Puede que la respuesta no haya llegado al ordenador. Compruebe la conexión e inténtelo de nuevo desde la notificación.</string>
@@ -1047,8 +1053,8 @@
     <string name="set_night_to">Hasta las %1$s</string>
     <string name="unwanted_title">Llamadas no deseadas</string>
     <string name="unwanted_foreign">Rechazar llamadas del extranjero</string>
-    <string name="unwanted_foreign_note">Desactivado de forma predeterminada. El teléfono rechaza la llamada antes de que suene. Sus contactos, los números importantes y los países que permita podrán seguir llamándole. Los números ocultos y las llamadas de emergencia nunca se rechazan.</string>
-    <string name="unwanted_contacts">Permitir el acceso a los contactos. Sin él, las llamadas del extranjero no se rechazan.</string>
+    <string name="unwanted_foreign_note">Desactivado de forma predeterminada. El teléfono rechaza la llamada antes de que suene. Sus contactos, los números importantes y los países que permita podrán seguir llamándole. Los números ocultos y las llamadas de emergencia nunca se rechazan. Tras una llamada de emergencia desde Lina, el teléfono rechaza durante 24 horas solo los números que usted mismo ha bloqueado. Cuando está en el extranjero, también pueden llamarle los números de ese país.</string>
+    <string name="unwanted_contacts">Permitir el acceso a los contactos. Sin él, las llamadas del extranjero y los números bloqueados por Lina no se rechazan.</string>
     <string name="unwanted_countries_fmt">Países permitidos: %1$s</string>
     <string name="unwanted_countries_none">ninguno</string>
     <string name="unwanted_countries_title">Aceptar llamadas de</string>
@@ -1061,6 +1067,7 @@
     <string name="unwanted_unblock">Desbloquear</string>
     <string name="unwanted_blocked">Número bloqueado</string>
     <string name="unwanted_unblocked">Número desbloqueado</string>
+    <string name="unwanted_auto">bloqueado por Lina</string>
     <string name="unwanted_reject_block">Rechazar y bloquear</string>
     <string name="call_rejected_blocked">Rechazada antes de contestar: número bloqueado</string>
     <string name="call_rejected_foreign">Rechazada antes de contestar: llamada del extranjero</string>

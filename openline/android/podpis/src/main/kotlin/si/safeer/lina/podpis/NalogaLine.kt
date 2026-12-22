@@ -20,8 +20,9 @@ data class PodpisanaNaloga(
  */
 object NalogaLine {
     const val NAJVEC_ZNAKOV = 4000
-    /** Prostor za vrstico ene priponke v besedilu naloge (pot na racunalniku do ~200, ime do 120 znakov). */
-    const val REZERVA_PRIPONKE = 500
+    /** Seznam priponk na koncu naloge; vrstica ima lahko najvec [REZERVA_PRIPONKE] znakov (»- «, pot in prelom). */
+    const val NASLOV_PRIPONK = "\n\nPriponke so na racunalniku v mapi prejete-datoteke:\n"
+    const val REZERVA_PRIPONKE = PosiljanjeDatoteke.NAJVEC_POTI + 3
     const val NAJKRAJSI_ID = 22
     private const val ABECEDA = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
 
@@ -31,6 +32,10 @@ object NalogaLine {
         if (b.isEmpty() || b.length > NAJVEC_ZNAKOV || !NiziLine.praviUnicode(b)) return null
         return b
     }
+
+    /** Za koliko znakov je naloga s priponkami predolga (0 = gre v mejo): preveri se pred prenosom, sicer bi se datoteke prenesle zaman. */
+    fun odvecZnakov(vnos: String, priponk: Int): Int =
+        (vnos.trim().length + (if (priponk == 0) 0 else NASLOV_PRIPONK.length + priponk * REZERVA_PRIPONKE) - NAJVEC_ZNAKOV).coerceAtLeast(0)
 
     /** Nakljucen niz iz 64 dovoljenih znakov (za id naloge in enkratni niz). */
     fun nakljucno(dolzina: Int = 32, rnd: SecureRandom = SecureRandom()): String =

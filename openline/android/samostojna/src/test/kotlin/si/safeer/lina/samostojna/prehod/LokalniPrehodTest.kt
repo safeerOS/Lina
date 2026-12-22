@@ -391,6 +391,9 @@ class LokalniPrehodTest {
         assertTrue(readResponseLine(socket).startsWith("HTTP/1.1 101"))
         while (readResponseLine(socket).isNotEmpty()) { }
         
+        // izhod se nastavi takoj za rokovanjem
+        val rok = System.currentTimeMillis() + 5_000
+        while (most.izhodniCallback == null && System.currentTimeMillis() < rok) Thread.sleep(2)
         // Preverimo delovanje izhodnega callbacka - 10 okvirjev
         for (i in 1..10) {
             most.izhodniCallback?.invoke(ByteArray(640) { i.toByte() })
@@ -405,6 +408,61 @@ class LokalniPrehodTest {
         assertEquals("""{"type":"clear"}""", String(textFrame))
         
         socket.close()
+    }
+
+    /** Belezi, kaj prehod naroci; ob vsaki zvocni poti takoj odda okvir (zvok Line, ki je nastal pred njo). */
+    private class BelezniMost : ZvocniMost {
+        val dogodki = java.util.concurrent.LinkedBlockingQueue<String>()
+        @Volatile var imaPogovor = true
+        override fun vKlic(okvir: ByteArray) {}
+        override fun nastaviIzhod(posljiOkvir: (ByteArray) -> Unit) { dogodki += "nov"; posljiOkvir(ByteArray(640) { 1 }) }
+        override fun pocisti() {}
+        override fun konecKlica() { dogodki += "konec" }
+        override fun zadrzi() { dogodki += "zadrzan" }
+        override fun nadaljuj(posljiOkvir: (ByteArray) -> Unit): Boolean { dogodki += "nadaljuje"; if (imaPogovor) posljiOkvir(ByteArray(640) { 2 }); return imaPogovor }
+        fun naslednji(): String? = dogodki.poll(5, java.util.concurrent.TimeUnit.SECONDS)
+    }
+
+    /** Zvoni drug klic: lupina zapre zvocno pot klica, ki tece, in jo pozneje odpre znova. */
+    @Test
+    fun `zvocna pot klica, ki tece, pogovor zadrzi in nadaljuje`() {
+        val b = BelezniMost()
+        val tece = java.util.concurrent.CopyOnWriteArraySet(listOf("a"))
+        prehod.stop()
+        prehod = LokalniPrehod(sslContextServer, "zeton123", b, klicTece = { it in tece }).apply { start() }
+        fun zvocnaPot(id: String): SSLSocket {
+            Thread.sleep(50) // prejsnja povezava sprosti mesto takoj po zadnjem dogodku
+            val s = connect("/v1/device-media?callId=$id", "zeton123")
+            assertTrue(readResponseLine(s).startsWith("HTTP/1.1 101"), "zvok, ki caka, pride sele za rokovanjem")
+            while (readResponseLine(s).isNotEmpty()) { }
+            return s
+        }
+        fun prviOkvir(s: SSLSocket) = readWsFrame(s.inputStream)[0].toInt()
+
+        val prva = zvocnaPot("a")
+        assertEquals("nov" to 1, b.naslednji() to prviOkvir(prva))
+        prva.close()
+        assertEquals("zadrzan", b.naslednji())
+        val druga = zvocnaPot("a")
+        assertEquals("nadaljuje" to 2, b.naslednji() to prviOkvir(druga))
+        druga.close()
+        assertEquals("zadrzan", b.naslednji())
+
+        b.imaPogovor = false
+        val tretja = zvocnaPot("a")
+        assertEquals(listOf("nadaljuje", "nov"), listOf(b.naslednji(), b.naslednji()), "pogovora ni vec: klic zacne znova")
+        tretja.close()
+        assertEquals("zadrzan", b.naslednji())
+        b.imaPogovor = true
+        val drugKlic = zvocnaPot("b")
+        assertEquals("nov", b.naslednji(), "drug klic ne dobi pogovora prejsnjega")
+        drugKlic.close()
+        assertEquals("konec", b.naslednji(), "klic b ne tece vec")
+
+        zvocnaPot("a").close()
+        assertEquals(listOf("nov", "zadrzan"), listOf(b.naslednji(), b.naslednji()))
+        prehod.stop()
+        assertEquals("konec", b.naslednji(), "ustavljen prehod zadrzanega klica ne more nadaljevati")
     }
 
     private fun sendWsFrame(output: OutputStream, opcode: Int, payload: ByteArray) {

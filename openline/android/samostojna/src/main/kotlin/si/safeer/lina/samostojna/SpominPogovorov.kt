@@ -27,6 +27,9 @@ class SpominPogovorov(
         const val NASTAVITEV = "spomin-pogovorov.vklop"
         const val MEJA_B: Long = 5L * 1024 * 1024
         const val NAJVEC_PRIKLICANIH = 6
+        /** Napis v priklicu ob odgovoru iz pogovora, v katerem je bil prebran koledar telefona (vloga [LINA_KOLEDAR]). */
+        const val NAPIS_KOLEDAR = "Lina (pogovor s koledarjem)"
+        private const val LINA_KOLEDAR = "lina-koledar"
         private const val NAJVEC_ZNAKOV_BESEDILA = 8000
         private const val NAJVEC_ZNAKOV_V_PRIKLICU = 300
 
@@ -117,10 +120,10 @@ class SpominPogovorov(
     }
 
     /** Zapise izmenjavo (uporabnik, nato Lina). Vrne stevilo zapisanih obratov (0 ob izklopu, praznem ali skrivnosti). */
-    fun zapisi(uporabnik: String, lina: String): Int = synchronized(zaklep) {
+    fun zapisi(uporabnik: String, lina: String, koledar: Boolean = false): Int = synchronized(zaklep) {
         if (!vklopljen() || zaklenjeno()) return 0
         val cas = ura()
-        val vrstice = listOf("uporabnik" to uporabnik, "lina" to lina)
+        val vrstice = listOf("uporabnik" to uporabnik, (if (koledar) LINA_KOLEDAR else "lina") to lina)
             .map { (v, b) -> v to b.trim().take(NAJVEC_ZNAKOV_BESEDILA) }
             .filter { (_, b) -> b.isNotEmpty() && !jeSkrivnost(b) }
             .map { (v, b) -> zaZapis("$cas\t$v\t${ubezi(b)}") }
@@ -188,7 +191,7 @@ class SpominPogovorov(
             .sortedBy { it.cas }
         return izbrani.joinToString("\n") { o ->
             val datum = Instant.ofEpochMilli(o.cas).atOffset(ZoneOffset.UTC).toLocalDate().toString()
-            val kdo = if (o.vloga == "lina") "Lina" else "Uporabnik"
+            val kdo = when (o.vloga) { "lina" -> "Lina"; LINA_KOLEDAR -> NAPIS_KOLEDAR; else -> "Uporabnik" }
             "- $datum $kdo: ${o.besedilo.replace(Regex("\\s+"), " ").trim().take(znakov)}"
         }
     }

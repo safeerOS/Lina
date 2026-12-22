@@ -62,6 +62,8 @@ enum class IzidPredaje {
     ZAGON_NI_SPREJELA,
     /** Priponka ni prispela na racunalnik: naloga brez nje ni bila oddana. */
     DATOTEKA_NI,
+    /** Besedilo presega mejo naloge (4000 znakov); ob izidu pride stevilo odvecnih znakov. */
+    PREDOLGA,
 }
 
 /**

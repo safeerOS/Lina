@@ -73,6 +73,8 @@ class OpenAiRealtimeOdjemalec(
     /** Lina je v tem klicu ze spregovorila (prvi zvok): pot deluje, poznejsi izpad ni zavrnitev poti. */
     private var zvokLinePrisel = false
     private var pripravljenOd = 0L
+    /** Klic tece brez zvocne poti (zvoni drug klic) od tega casa; 0 = ne caka. */
+    private var zadrzanOd = 0L
     // Premor poti kot IzbiraPotiLive (300-1800 s): zavrnjena seja (kljuc, kvota, model) sicer dvigne in takoj prekine vsak naslednji klic.
     private var zaporedniNeuspehi = 0
     private var premorDo = 0L
@@ -91,7 +93,7 @@ class OpenAiRealtimeOdjemalec(
             prekiniTaKlic = naKonecPogovora
             prekinjen = false; zaprt = false; klicKoncan = false
             ws = null; pripravljen = false; zacetek = System.currentTimeMillis()
-            medPozdravom = true; slovoKonec = false; koncajCaka = false; odgovorPoObratu = false; zvokLinePrisel = false; pripravljenOd = 0L
+            medPozdravom = true; slovoKonec = false; koncajCaka = false; odgovorPoObratu = false; zvokLinePrisel = false; pripravljenOd = 0L; zadrzanOd = 0L
             seja = SejaKlica(zacetek, stevilkaNaslednjegaKlica)
             izhod = null; predpomnilnik.clear(); nepopolnOkvir = ByteArray(0)
             navzdol = Prevzorcevalnik24v16(); navzgor = Prevzorcevalnik16v24()
@@ -285,6 +287,8 @@ class OpenAiRealtimeOdjemalec(
     private fun prekiniBrezModela(st: Long, napaka: String, povzetek: String) {
         val prekini = synchronized(zaklep) {
             if (st != stKlica || prekinjen || zaprt) return
+            // zadrzan klic: klicatelj caka, zato ne premor poti ne prekinitev; pogovor se ob nadaljevanju zacne znova (nastaviIzhod)
+            if (zadrzanOd > 0L) { zadrzanOd = 0L; klicKoncan = true; ws = null; return }
             prekinjen = true
             // pot ni delovala (Lina ni spregovorila): premor 300 s, podvojen do 1800 s; naslednji klic zvoni uporabniku
             if (!zvokLinePrisel) {
@@ -322,9 +326,27 @@ class OpenAiRealtimeOdjemalec(
         poslji(st, """{"type":"input_audio_buffer.append","audio":"${Base64.getEncoder().encodeToString(pcm24)}"}""")
     }
 
+    /** Seja z modelom in zapis ostaneta; kar Lina rece vmes, pocaka v predpomnilniku. */
+    override fun zadrzi() {
+        synchronized(zaklep) {
+            zadrzanOd = System.currentTimeMillis()
+            izhod = null
+        }
+    }
+
+    override fun nadaljuj(posljiOkvir: (ByteArray) -> Unit): Boolean {
+        synchronized(zaklep) {
+            if (zadrzanOd == 0L || zaprt) return false
+            zacetek += System.currentTimeMillis() - zadrzanOd // cakanje ne steje v rok klica
+            zadrzanOd = 0L
+        }
+        nastaviIzhod(posljiOkvir)
+        return true
+    }
+
     override fun nastaviIzhod(posljiOkvir: (ByteArray) -> Unit) {
-        // klic brez pripraviKlic (ali po koncu prejsnjega) zacne svojo sejo; klic, ki je ze prekinjen, ostane zaprt (en HANGUP)
-        if (synchronized(zaklep) { klicKoncan }) pripraviKlic()
+        // klic brez pripraviKlic (ali po koncu prejsnjega) zacne svojo sejo, odprto pa prej zapise; ze prekinjen klic ostane zaprt (en HANGUP)
+        synchronized(zaklep) { if (klicKoncan) stKlica else null }?.let { zapriSejo(it); pripraviKlic() }
         // predaja pod zaklepom: zvokLine med predajo ne vrine novejsega okvirja pred starejse
         synchronized(zaklep) {
             izhod = posljiOkvir

@@ -120,7 +120,7 @@ object SinhronizacijaZLino {
                         })
                     }
                 },
-                nezeleni = { NezeleniTelefon.dobi(context).izmenjava() },
+                nezeleni = { NezeleniTelefon.izmenjava(context) },
                 prejetiNezeleni = { NezeleniTelefon.sprejmi(context, it) },
                 poslji = { vsebina ->
                     val cas = System.currentTimeMillis()

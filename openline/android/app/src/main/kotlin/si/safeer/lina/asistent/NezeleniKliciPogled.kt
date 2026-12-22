@@ -16,7 +16,7 @@ import si.safeer.lina.protocol.FilterKlicev
 import si.safeer.lina.protocol.NezeleniKlici
 import si.safeer.lina.telecom.NezeleniTelefon
 
-/** Nastavitve > Klici > Nezeleni klici: stikalo tujine (privzeto izklopljeno), dovoljene drzave po imenu in blokirane stevilke. */
+/** Nastavitve > Klici > Nezeleni klici: stikalo tujine (privzeto izklopljeno), dovoljene drzave po imenu in vse blokirane stevilke (tudi tiste, ki jih je blokirala Lina). */
 class NezeleniKliciPogled(private val a: Activity, plosca: LinearLayout) {
     companion object { const val KODA_IMENIK = 1107 }
 
@@ -51,8 +51,9 @@ class NezeleniKliciPogled(private val a: Activity, plosca: LinearLayout) {
             }
         }, 4)
         dodaj(opis(R.string.unwanted_foreign_note), 4)
+        // brez imenika Lina znanega klicatelja ne loci od prevare: stevilke, ki jih je blokirala sama, zato zvonijo
+        if (!imaImenik() && (s.tujina.vklop || s.blokirane.any { s.vnos(it)?.samodejno == true })) dodaj(gumb(a.getString(R.string.unwanted_contacts), ::prosiZaImenik), 8)
         if (s.tujina.vklop) {
-            if (!imaImenik()) dodaj(gumb(a.getString(R.string.unwanted_contacts), ::prosiZaImenik), 8)
             val imena = FilterKlicev.razberiIzjeme(s.tujina.izjeme).first.joinToString(", ") { FilterKlicev.imeIzjeme(it, jezik) }
             dodaj(gumb(a.getString(R.string.unwanted_countries_fmt, imena.ifEmpty { a.getString(R.string.unwanted_countries_none) })) { izberiDrzave(s) }, 8)
         }
@@ -84,7 +85,9 @@ class NezeleniKliciPogled(private val a: Activity, plosca: LinearLayout) {
         val imenik = si.safeer.lina.ContactSearch(a)
         val stevilke = s.blokirane
         // imena samo za prvih 50: ena poizvedba imenika na stevilko
-        val napisi = stevilke.mapIndexed { i, st -> (if (i < 50) imenik.nameOf(st) else null)?.let { "$it · $st" } ?: st }
+        val napisi = stevilke.mapIndexed { i, st ->
+            listOfNotNull(if (i < 50) imenik.nameOf(st) else null, st, a.getString(R.string.unwanted_auto).takeIf { s.vnos(st)?.samodejno == true }).joinToString(" · ")
+        }
         AlertDialog.Builder(a, R.style.Gw_Dialog)
             .setTitle(R.string.unwanted_tap_unblock)
             .setItems(napisi.toTypedArray()) { _, i ->

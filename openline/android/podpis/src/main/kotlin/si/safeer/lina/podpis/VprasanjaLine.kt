@@ -29,7 +29,11 @@ data class StanjeVprasanj(val tece: Boolean, val caka: List<VprasanjeAgenta>)
 /** [vidna] = odprta vprasanja za ta telefon; [nova] = obvesti; [zaprta] = id-ji, ki jim se umakneta obvestilo in okno. */
 data class IzbiraVprasanj(val vidna: List<VprasanjeAgenta>, val nova: List<VprasanjeAgenta>, val zaprta: Set<String>)
 
-enum class IzidOdgovoraVprasanja { SPREJETO, ZAPRTO, NEDOSEGLJIV, NI_POTRDITVE, NAPAKA }
+/**
+ * SPREJETO pri »dovoli« = racunalnik je dovoljenje zapisal; NEIZVEDENO = zapis mu ni uspel (poln disk), zato je dejanje zavrnil; NEZNANO = odgovor
+ * ima, izida pa telefon se ni prebral (ponovitev ni potrebna).
+ */
+enum class IzidOdgovoraVprasanja { SPREJETO, ZAPRTO, NEDOSEGLJIV, NI_POTRDITVE, NAPAKA, NEIZVEDENO, NEZNANO }
 
 /**
  * Vprasanja nalog, zacetih na racunalniku: podpisano GET /agent-vprasanja in POST /agent-vprasanje/odgovor. Zgostitev veze tudi vnos, ki ga
@@ -120,10 +124,29 @@ object VprasanjaLine {
         return IzbiraVprasanj(vidna, vidna.filter { it.id !in obvescena }, obvescena - vidna.map { it.id }.toSet())
     }
 
-    /** Odgovor na TOCNO prikazano vprasanje; [podpisi] = Podpisnik.podpisiOdgovorVprasanja (»dovoli« je null brez »Razumem«). */
+    /**
+     * Racunalnik »dovoli« sprejme (202), tudi ce ga ne more zapisati v dnevnik odlocitev; dejanje takrat zavrne. Zato velja sele stanje
+     * vprasanja po odgovoru. Brez njega ne vemo, ali se je kaj izvedlo: ne »dovoljeno« ne »ni izvedeno«.
+     */
+    private fun potrdiDovoljenje(pov: PovezavaZLino, posiljatelj: String, id: String, cas: Long, podpisiStanje: (Long, String) -> String?): IzidOdgovoraVprasanja {
+        val enkratni = NalogaLine.nakljucno(32)
+        val stanje = try {
+            val telo = podpisiStanje(cas, enkratni)?.let { pov.stanjeVprasanj(posiljatelj, cas, enkratni, it) as? OdgovorLine.Ok }?.telo.orEmpty()
+            json.parseToJsonElement(telo).jsonObject.seznam("vprasanja").map { it as? JsonObject ?: slabo() }.single { it.niz("id") == id }.niz("stanje")
+        } catch (_: Exception) {
+            null
+        }
+        return when (stanje) {
+            "dovoljeno" -> IzidOdgovoraVprasanja.SPREJETO
+            "zavrnjeno" -> IzidOdgovoraVprasanja.NEIZVEDENO
+            else -> IzidOdgovoraVprasanja.NEZNANO
+        }
+    }
+
+    /** Odgovor na TOCNO prikazano vprasanje; [podpisi] = Podpisnik.podpisiOdgovorVprasanja (»dovoli« je null brez »Razumem«), [podpisiStanje] kot pri [stanje]. */
     fun odgovori(
         pov: PovezavaZLino, posiljatelj: String, v: VprasanjeAgenta, dovoli: Boolean, cas: Long, enkratni: String,
-        podpisi: (String, Boolean, String, Long, String) -> String?,
+        podpisi: (String, Boolean, String, Long, String) -> String?, podpisiStanje: (Long, String) -> String?,
     ): IzidOdgovoraVprasanja {
         if (if (dovoli) !v.smeDovoliti else !v.smeZavrniti) return IzidOdgovoraVprasanja.NAPAKA
         val podpis = podpisi(v.id, dovoli, v.zgostitev, cas, enkratni)
@@ -133,7 +156,7 @@ object VprasanjaLine {
             put("cas", cas); put("enkratni", enkratni); put("podpis", podpis)
         }.toString())
         return when {
-            o is OdgovorLine.Ok -> IzidOdgovoraVprasanja.SPREJETO
+            o is OdgovorLine.Ok -> if (dovoli) potrdiDovoljenje(pov, posiljatelj, v.id, cas, podpisiStanje) else IzidOdgovoraVprasanja.SPREJETO
             o is OdgovorLine.Nedosegljiva || IzidOddaje.jeNeznan(o) -> IzidOdgovoraVprasanja.NEDOSEGLJIV
             o is OdgovorLine.Napaka && o.koda == "ni-vprasanja" -> IzidOdgovoraVprasanja.ZAPRTO
             else -> IzidOdgovoraVprasanja.NAPAKA

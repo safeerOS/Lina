@@ -25,7 +25,7 @@ data class TakeoverFacts(
     /** Operaterjev seznam stevilk v sili (TelephonyManager), ce je na voljo. */
     val carrierEmergency: Boolean = false,
     /**
-     * Uporabnik ze ima svoj aktiven klic.
+     * Na liniji je ze drug klic, uporabnikov ali Linin (CallLineFacts.otherLive).
      * Prevzem cakajocega bi ta klic dal na cakanje, zato je zavrnjen.
      */
     val userCallActive: Boolean = false,
@@ -33,7 +33,7 @@ data class TakeoverFacts(
     val allowlistEnabled: Boolean = true,
     /** PROPERTY_EMERGENCY_CALLBACK_MODE. */
     val emergencyCallback: Boolean = false,
-    /** Nekaj minut po uporabnikovem klicu na stevilko v sili. */
+    /** Uporabnik je pred kratkim klical v sili; klic morda vraca center (TakeoverPolicy.inEmergencyCooldown). */
     val emergencyCooldown: Boolean = false,
     /** Prikljucena slusalka, zica ali avtomobilski nacin. */
     val externalPickup: Boolean = false,
@@ -47,16 +47,27 @@ data class TakeoverFacts(
 )
 
 object TakeoverPolicy {
+    /** Toliko casa po klicu v sili Lina ne prevzame nobenega klica, tudi znane stevilke ne. */
     const val EMERGENCY_COOLDOWN_MS = 5 * 60 * 1000L
+    /**
+     * Toliko casa po klicu v sili telefon zavrne samo stevilke, ki jih je blokiral uporabnik (Android takrat ustavi svoje blokade), in Lina ne
+     * prevzame neznane stevilke: center lahko poklice nazaj s katere koli, tudi tuje ali skrite, in mora dobiti uporabnika.
+     */
+    const val EMERGENCY_CALLBACK_MS = 24 * 60 * 60 * 1000L
 
-    fun inEmergencyCooldown(lastEmergencyDialAtMs: Long?, nowMs: Long): Boolean =
-        lastEmergencyDialAtMs != null && nowMs >= lastEmergencyDialAtMs &&
-            nowMs - lastEmergencyDialAtMs < EMERGENCY_COOLDOWN_MS
+    /** Razlika v obe smeri: popravek ure telefona okna ne sme zapreti. */
+    private fun within(windowMs: Long, sinceMs: Long?, nowMs: Long): Boolean = sinceMs != null && kotlin.math.abs(nowMs - sinceMs) < windowMs
+
+    /** [known]: klicatelj je na seznamu dovoljenih ali v imeniku; vprasamo samo znotraj okna. */
+    fun inEmergencyCooldown(lastEmergencyDialAtMs: Long?, nowMs: Long, known: () -> Boolean = { false }): Boolean =
+        within(EMERGENCY_COOLDOWN_MS, lastEmergencyDialAtMs, nowMs) || (mayBeEmergencyCallback(lastEmergencyDialAtMs, nowMs) && !known())
+
+    fun mayBeEmergencyCallback(lastEmergencyDialAtMs: Long?, nowMs: Long): Boolean = within(EMERGENCY_CALLBACK_MS, lastEmergencyDialAtMs, nowMs)
 
     fun evaluate(facts: TakeoverFacts): TakeoverVerdict {
         if (facts.carrierEmergency || isEmergency(facts.number)) return TakeoverVerdict.REFUSE
         if (facts.emergencyCallback || facts.emergencyCooldown) return TakeoverVerdict.REFUSE
-        // Cakajoci klic ne sme dati uporabnikovega klica na cakanje.
+        // Cakajoci klic ne sme dati uporabnikovega ali Lininega klica na cakanje.
         if (facts.userCallActive) return TakeoverVerdict.REFUSE
         if (facts.direction != TakeoverDirection.INCOMING) return TakeoverVerdict.REFUSE
         if (facts.manuallyAnswered || facts.phase == TakeoverPhase.ACTIVE || facts.phase == TakeoverPhase.ENDED) {

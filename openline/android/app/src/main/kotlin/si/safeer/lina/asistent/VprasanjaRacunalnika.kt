@@ -36,7 +36,6 @@ object VprasanjaRacunalnika {
     const val EXTRA_ID = "vprasanje"
     private const val KANAL = "vprasanja_racunalnika"
     private const val OBVESTILO = 7010
-    private const val NAJVEC_SVOJIH = 200
 
     class Odprto(val racunalnik: Racunalnik, val vprasanje: VprasanjeAgenta) { val kljuc = kljuc(racunalnik.odtis, vprasanje.id) }
 
@@ -47,7 +46,8 @@ object VprasanjaRacunalnika {
     /** Vidna vprasanja po kljucu (racunalnik|id); ce je kljuc v [obvescena], ga zavrzeno obvestilo ne vrne. Oboje pod zaklepom objekta. */
     private val odprta = HashMap<String, Odprto>()
     private val obvescena = HashSet<String>()
-    private val svoje = LinkedHashSet<String>()
+    /** Odobritev svoje naloge, ki jo zaslon telefona prav zdaj kaze (null = nobene); ista tu ni prikazana se enkrat. */
+    private var svoja: String? = null
     private val prenosi = HashMap<String, PrenosPoPoti>()
     private var naslednja: ScheduledFuture<*>? = null
     private var tece = false
@@ -119,12 +119,17 @@ object VprasanjaRacunalnika {
         delavec.execute { runCatching { poizvedi(app, vAplikaciji = true) }; potem() }
     }
 
-    /** Telefon isto vprasanje ze kaze kot odobritev svoje naloge: obvestilo racunalnika ga ne podvoji. */
+    /**
+     * Zaslon telefona kaze odobritev [zahtevaId] svoje naloge (null = nobene). Prejsnje ni vec na zaslonu: ce se caka, se takoj pokaze tu, da je
+     * vprasanje, ki ga Lina zastavi, vedno nekje vidno (tudi po zaprtem ali znova ustvarjenem zaslonu, ko proces zivi naprej).
+     */
     @Synchronized
-    fun svojaOdobritev(context: Context, zahtevaId: String) {
-        svoje.add(zahtevaId)
-        if (svoje.size > NAJVEC_SVOJIH) svoje.remove(svoje.first())
+    fun svojaOdobritev(context: Context, zahtevaId: String?) {
+        if (zahtevaId == svoja) return
+        val prejsnja = svoja
+        svoja = zahtevaId
         odprta.values.filter { VprasanjaLine.oznakaOdobritve(it.vprasanje.id) == zahtevaId }.forEach { umakni(context, it.kljuc) }
+        if (prejsnja != null) osvezi(context) {}
     }
 
     private fun prikazana(app: Context) = upravljalec(app)?.activeNotifications.orEmpty().filter { it.id == OBVESTILO }.mapNotNull { it.tag }
@@ -174,7 +179,7 @@ object VprasanjaRacunalnika {
         // ura racunalnika lahko zaostaja: vprasanja, ki ga ta telefon ze steje za poteklo, ne javlja znova ob vsaki poizvedbi
         val zdaj = java.time.Instant.now()
         val ziva = caka.filterNot { VprasanjaLine.jePoteklo(it, zdaj) }
-        val izbira = VprasanjaLine.izberi(ziva, obvescena.filter { it.startsWith(kljuc(r.odtis, "")) }.map { it.substringAfter('|') }.toSet(), svoje)
+        val izbira = VprasanjaLine.izberi(ziva, obvescena.filter { it.startsWith(kljuc(r.odtis, "")) }.map { it.substringAfter('|') }.toSet(), setOfNotNull(svoja))
         for (id in izbira.zaprta) umakni(app, kljuc(r.odtis, id))
         for (v in izbira.vidna) Odprto(r, v).let { odprta[it.kljuc] = it }
         for (v in izbira.nova) { obvescena += kljuc(r.odtis, v.id); obvesti(app, kljuc(r.odtis, v.id), v) }
@@ -218,12 +223,12 @@ object VprasanjaRacunalnika {
                 val r = AsistentShramba.seznam(app).po(o.racunalnik.odtis)
                 val pov = r?.let { PovezavaLine.ustvari(app, PrenosPoPoti(), it) } ?: return@runCatching IzidOdgovoraVprasanja.NEDOSEGLJIV
                 try {
-                    VprasanjaLine.odgovori(pov, NapravaKljuc.id(), o.vprasanje, dovoli, System.currentTimeMillis(), NalogaLine.nakljucno(32), NapravaKljuc::podpisiOdgovorVprasanja)
+                    VprasanjaLine.odgovori(pov, NapravaKljuc.id(), o.vprasanje, dovoli, System.currentTimeMillis(), NalogaLine.nakljucno(32), NapravaKljuc::podpisiOdgovorVprasanja, NapravaKljuc::podpisiStanjeVprasanj)
                 } finally {
                     pov.zapri()
                 }
             }.getOrDefault(IzidOdgovoraVprasanja.NAPAKA)
-            if (izid == IzidOdgovoraVprasanja.SPREJETO || izid == IzidOdgovoraVprasanja.ZAPRTO) umakni(app, o.kljuc)
+            if (izid in setOf(IzidOdgovoraVprasanja.SPREJETO, IzidOdgovoraVprasanja.ZAPRTO, IzidOdgovoraVprasanja.NEIZVEDENO)) umakni(app, o.kljuc)
             poIzidu(izid)
         }, "lina-odgovor").start()
     }

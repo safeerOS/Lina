@@ -26,7 +26,8 @@ class VprasanjaLineTest {
     private fun telo(vararg v: String, tek: String = "tece") = """{"teki":[{"naloga":"x","stanje":"$tek","vrstice":[]}],"vprasanja":[${v.joinToString(",")}]}"""
     private fun eno(json: String) = VprasanjaLine.razcleni(telo(json))!!.caka.single()
 
-    private class Pov(val odgovor: OdgovorLine = OdgovorLine.Ok("{}")) : PovezavaZLino {
+    /** [potem] = stanje vprasanj po oddanem odgovoru (privzeto: racunalnik je dovoljenje res zapisal). */
+    private inner class Pov(val odgovor: OdgovorLine = OdgovorLine.Ok("{}"), val potem: OdgovorLine = OdgovorLine.Ok(telo(vpr(stanje = "dovoljeno")))) : PovezavaZLino {
         val poslano = mutableListOf<String>()
         private fun ne(): Nothing = error("ni za ta preizkus")
         override fun naloga(telo: String) = ne()
@@ -38,11 +39,11 @@ class VprasanjaLineTest {
         override fun seznani(telo: String) = ne()
         override fun stanjeSeznanitve(koda: String) = ne()
         override fun stanjeSeje(posiljatelj: String, cas: Long, enkratni: String, podpis: String) = ne()
-        override fun stanjeVprasanj(posiljatelj: String, cas: Long, enkratni: String, podpis: String) = odgovor
+        override fun stanjeVprasanj(posiljatelj: String, cas: Long, enkratni: String, podpis: String) = if (poslano.isEmpty()) odgovor else potem
         override fun odgovorVprasanja(telo: String): OdgovorLine { poslano += telo; return odgovor }
     }
-    private fun odgovori(p: Pov, v: VprasanjeAgenta, dovoli: Boolean, podpis: String? = "podpis") =
-        VprasanjaLine.odgovori(p, naprava, v, dovoli, 1, e) { _, _, _, _, _ -> podpis }
+    private fun odgovori(p: Pov, v: VprasanjeAgenta, dovoli: Boolean, podpis: String? = "podpis", podpisStanja: String? = "stanje") =
+        VprasanjaLine.odgovori(p, naprava, v, dovoli, 1, e, { _, _, _, _, _ -> podpis }, { _, _ -> podpisStanja })
 
     @Test
     fun `niza sta ista kot v kanal-claude ts`() {
@@ -120,6 +121,24 @@ class VprasanjaLineTest {
         assertTrue(brez.poslano.isEmpty())
     }
 
+    /** Poln disk: racunalnik odgovor sprejme (202), dovoljenja pa ne more zapisati in dejanje zavrne. */
+    @Test
+    fun `dovoljeno velja sele, ko ga potrdi racunalnik`() {
+        val v = eno(vpr())
+        assertEquals(IzidOdgovoraVprasanja.SPREJETO, odgovori(Pov(), v, true))
+        assertEquals(IzidOdgovoraVprasanja.NEIZVEDENO, odgovori(Pov(potem = OdgovorLine.Ok(telo(vpr(stanje = "zavrnjeno"), vpr(id = b, stanje = "dovoljeno")))), v, true))
+        // stanja ne vemo: ne »dovoljeno« ne »ni izvedeno«
+        val dvom = listOf(telo(vpr()), telo(vpr(id = b, stanje = "dovoljeno")), telo(), "{}").map { OdgovorLine.Ok(it) } + OdgovorLine.Nedosegljiva + OdgovorLine.Napaka(500, "notranja")
+        for (o in dvom) assertEquals(IzidOdgovoraVprasanja.NEZNANO, odgovori(Pov(potem = o), v, true), "$o")
+        assertEquals(IzidOdgovoraVprasanja.NEZNANO, odgovori(Pov(), v, true, podpisStanja = null))
+        // odgovor je ze pri racunalniku: tudi napaka podpisa ali povezave ne sme postati »ni uspelo«
+        val pade = object : PovezavaZLino by Pov() { override fun stanjeVprasanj(posiljatelj: String, cas: Long, enkratni: String, podpis: String): OdgovorLine = error("omrezje") }
+        assertEquals(IzidOdgovoraVprasanja.NEZNANO, VprasanjaLine.odgovori(pade, naprava, v, true, 1, e, { _, _, _, _, _ -> "podpis" }, { _, _ -> "stanje" }))
+        assertEquals(IzidOdgovoraVprasanja.NEZNANO, VprasanjaLine.odgovori(Pov(), naprava, v, true, 1, e, { _, _, _, _, _ -> "podpis" }, { _, _ -> error("kljuc") }))
+        // zavrnitev ne potrebuje potrditve: nic se ne izvede
+        assertEquals(IzidOdgovoraVprasanja.SPREJETO, odgovori(Pov(potem = OdgovorLine.Nedosegljiva), v, false))
+    }
+
     @Test
     fun `odgovorjeno drugje zapre vprasanje, nedosegljiv racunalnik ne zapre nicesar`() {
         val prvo = VprasanjaLine.izberi(VprasanjaLine.razcleni(telo(vpr(), vpr(id = b)))!!.caka, emptySet(), emptySet())
@@ -144,6 +163,8 @@ class VprasanjaLineTest {
         assertEquals(listOf(b), VprasanjaLine.izberi(caka, emptySet(), setOf("jjgsx")).nova.map { it.id })
         // obvestilo je prehitelo dogodek odobritve: umakne se
         assertEquals(setOf(a), VprasanjaLine.izberi(caka, setOf(a, b), setOf("jjgsx")).zaprta)
+        // zaslon telefona odobritve ne kaze vec: isto vprasanje je spet vidno in obvesceno
+        assertEquals(listOf(a), VprasanjaLine.izberi(caka, setOf(b), emptySet()).nova.map { it.id })
     }
 
     @Test
