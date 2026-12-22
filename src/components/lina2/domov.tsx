@@ -1,6 +1,6 @@
 import { intervalVidno } from "@/components/vidno-interval.ts";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { sporociloStreznika, t } from "@/lib/lina/besedila.ts";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { sporociloNapake, sporociloStreznika, t } from "@/lib/lina/besedila.ts";
 import { BESEDA_CAKANJA, stanjePoZagonu } from "./posodobitev-po-zagonu.ts";
 import { imenikIzbrisiFn, imenikSeznamFn, imenikShraniFn, obvestiloPosodobitveFn, posodobiKljubCakanjuFn, posodobiLinoFn, stanjePosodobitveFn } from "@/lib/lina/functions.ts";
 import { t2 } from "./besedila.ts";
@@ -9,18 +9,22 @@ import { lokalniCas, uraBesedilo } from "@/lib/lina/koledar.ts";
 import { datumDanes, vLjubljani } from "@/lib/lina/ui-videz.ts";
 import type { BrainPublic, CallSession } from "@/lib/lina/types.ts";
 import type { RazlogCakanja } from "@/lib/lina/posodobitev.server.ts";
-import type { OznakaLinije } from "@/lib/lina/oznaka-linije.ts";
+import type { OznakaLinije, TelefonLinije } from "@/lib/lina/oznaka-linije.ts";
 import { AsistentPanel, DanesKartica, type Danes } from "@/components/lina2/pogovor.tsx";
 import { MotivacijaBesedilo } from "./mediji.tsx";
 import { PredlogDomov } from "./predlog-domov.tsx";
 import { menijStrani } from "./okvir-meni.ts";
 import {
   KLJUC_IZBIRE, NAJVEC_PLOSCIC, STRAN_PLOSCICE, izbirnePloscice, jeOknoVidno, preklopiOkno, preklopiPloscico, privzetaIzbira,
-  NAJVEC_ZADNJIH_KLICEV, razberiIzbiro, serializirajIzbiro, vidnePloscice, zadnjiKliciDomov, type IdOkna, type IdPloscice, type IzbiraDomov,
+  NAJVEC_KLICEV_TAJNICE, aktivenKlic, celihVrstic, prvaIzbira, razberiIzbiro, serializirajIzbiro, vidnePloscice, zadnjiKliciDomov, type IdOkna, type IdPloscice, type IzbiraDomov,
 } from "./domov-izbira.ts";
 import { usePreverjeniKlici } from "@/lib/lina/preverjeni-klici.ts";
+import { odpriVir } from "./kaj-potrebuje-tebe.tsx";
 import { PozornostPlosca } from "./pozornost.tsx";
 import type { ZankaPozornosti } from "./pozornost.ts";
+import { naloziSpomin } from "./spomin.ts";
+import { UvodDomov } from "./uvod-domov.tsx";
+import { ZnackaStanja } from "./znacka-stanja.tsx";
 import { cipiDomova, delPozdravaDomov, klicevDanes, naslednjiDogodek, vrsticaStanja, type Cip } from "./domov-povzetek.ts";
 
 export const IKONE: Record<string, ReactNode> = {
@@ -172,15 +176,37 @@ export function DomovIzbiraNastavitve({ strani }: { strani?: string[] }) {
         ))}
       </ul>
       <div className="lina-domov-izbira-gumbi">
-        <button type="button" className="lina-gumb-majhen" onClick={() => shraniIzbiro(privzetaIzbira())}>{t("d2Ponastavi")}</button>
+        <button type="button" className="lina-gumb-majhen" onClick={() => shraniIzbiro({ ...privzetaIzbira(), pogled: izbira.pogled })}>{t("d2Ponastavi")}</button>
       </div>
     </section>
   );
 }
 
-/** Pozdrav po ljubljanski uri; iste meje kot misel dneva (domov-povzetek.ts delPozdravaDomov). */
-const POZDRAV: Record<ReturnType<typeof delPozdravaDomov>, "d2LahkoNoc" | "d2DoberJutro" | "d2DoberDan" | "d2DoberVecer"> = { noc: "d2LahkoNoc", jutro: "d2DoberJutro", dan: "d2DoberDan", vecer: "d2DoberVecer" };
-const IKONA_CIPA: Record<Cip["id"], string> = { klici: "klic", dogodki: "koledar", naloge: "racunalnik", vnos: "zvonec" };
+/** Pozdrav po ljubljanski uri; iste meje kot misel dneva (domov-povzetek.ts delPozdravaDomov). Ponoci »Dober večer«: »Lahko noč« je slovo. */
+const POZDRAV: Record<ReturnType<typeof delPozdravaDomov>, "d2DoberJutro" | "d2DoberDan" | "d2DoberVecer"> = { noc: "d2DoberVecer", jutro: "d2DoberJutro", dan: "d2DoberDan", vecer: "d2DoberVecer" };
+const IKONA_CIPA: Record<Cip["id"], string> = { klici: "klic", dogodki: "koledar", naloge: "racunalnik" };
+
+/**
+ * Koliko vrstic seznama gre CELIH v `okno`; ob spremembi okna, pisave ali seznama se izmeri znova. Vrstice cez to stevilo dobijo
+ * `data-skrit`: ohranijo visino (zato je meritev mogoca), niso pa vidne in nimajo fokusa (lina2.css).
+ */
+function useCeleVrstice(okno: RefObject<HTMLElement | null>, vrstic: number): number {
+  const [vidnih, setVidnih] = useState(vrstic);
+  useLayoutEffect(() => {
+    const el = okno.current;
+    if (!el) return;
+    const izmeri = () => {
+      const vrh = el.getBoundingClientRect().top;
+      setVidnih(celihVrstic([...el.querySelectorAll("li")].map((li) => li.getBoundingClientRect().bottom - vrh), el.clientHeight));
+    };
+    izmeri();
+    const o = new ResizeObserver(izmeri);
+    o.observe(el);
+    if (el.firstElementChild) o.observe(el.firstElementChild);
+    return () => o.disconnect();
+  }, [okno, vrstic]);
+  return vidnih;
+}
 
 /**
  * Zacetna stran (skica lastnika 20. 12. 2026, zdruzena z nadzorno plosco istega dne): levo kratek pozdrav z vrstico stanja, vrstica
@@ -188,7 +214,7 @@ const IKONA_CIPA: Record<Cip["id"], string> = { klici: "klic", dogodki: "koledar
  * vso visino (ista kompaktna plosca pogovora kot prej, ne tretja instanca). Cel Domov je v enem zaslonu; pomikajo se samo telo klepeta
  * in dolgi seznami v karticah. Brez lika, velike kartice pozdrava, menijske vrstice in podatkov, ki jih Lina nima.
  */
-export function DomovPanel({ calls, linija, onOdpri, brain, ukaz, glas, onPrevzeto, strani, posodobitev: posodobitevProp, dodatekStanja, vnos, zanka, onGlasStanje, onPrepis, onVnosov, odpriPozornost, onPozornostOdprta, danes, onMestoDela, imeLastnika }: {
+export function DomovPanel({ calls, linija, onOdpri, brain, ukaz, glas, onPrevzeto, strani, posodobitev: posodobitevProp, dodatekStanja, vnos, zanka, onGlasStanje, onPrepis, onVnosov, odpriPozornost, onPozornostOdprta, danes, onMestoDela, imeLastnika, telefonLinije = null, mozgani = Boolean(brain.nastavljen || brain.vodi), onOdpriKlic, onVprasanja }: {
   calls: CallSession[];
   /** ukazna vrstica lupine: del okna pogovora */
   vnos?: ReactNode;
@@ -214,6 +240,13 @@ export function DomovPanel({ calls, linija, onOdpri, brain, ukaz, glas, onPrevze
   onMestoDela?: (el: HTMLElement | null) => void;
   /** ime iz nastavitev (ime-kartica.tsx); brez njega je pozdrav brez imena */
   imeLastnika?: string;
+  /** UI-5: »ne« = telefon ni povezan; null = se ne vemo */
+  telefonLinije?: TelefonLinije | null;
+  mozgani?: boolean;
+  /** UI-4: odpre stran Klici na tem klicu */
+  onOdpriKlic?: (sid: string) => void;
+  /** C5: odpre sejo, ki caka lastnika */
+  onVprasanja?: () => void;
   onPrevzeto?: () => void;
   /** Id-ji strani, ki so v meniju tega nacina (npr. brez Znanja v osebnem nacinu); ploscice brez strani se ne ponudijo. */
   strani?: string[];
@@ -223,6 +256,17 @@ export function DomovPanel({ calls, linija, onOdpri, brain, ukaz, glas, onPrevze
 }) {
   const { imenik } = useImenik();
   const [izbira, shraniIzbiro] = useIzbiraDomov();
+  // UI-1: en Domov, dve razporeditvi istih delov; »Čaka tebe« je v obeh prva, delo Line se v »Tajnica« pokaze, ko kaj tece ali caka
+  const pogled = izbira.pogled ?? "asistentka";
+  useEffect(() => {
+    let ziv = true;
+    // odloci se enkrat, ob prvi uporabi; samo »tajnica« se zapise (obstojeca namestitev in izbira lastnika ostaneta brez spremembe)
+    void prvaIzbira(() => localStorage.getItem(KLJUC_IZBIRE), naloziSpomin(), { klicev: calls.length, mozgani }).then((i) => {
+      if (ziv && i) shraniIzbiro(i);
+    });
+    return () => { ziv = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- samo stanje ob prvem odprtju
+  }, []);
   const [zdaj, setZdaj] = useState<Date | null>(null);
   const [lokalnaPosodobitev, setLokalnaPosodobitev] = useState<{ razlicica: string; opombe: string } | null>(null);
   const [stanjeZagona, setStanjeZagona] = useState<"" | "delam" | "zacela" | "napaka" | "namescena">("");
@@ -341,24 +385,29 @@ export function DomovPanel({ calls, linija, onOdpri, brain, ukaz, glas, onPrevze
     : t2("posGovorNaslov").replace("{r}", () => novaRazlicica);
 
   const { nepreverjeniCount: novih } = usePreverjeniKlici(calls);
-  const klici = kliciZaPrikaz(calls, imenik, NAJVEC_ZADNJIH_KLICEV);
-  const zadnji = zadnjiKliciDomov(klici);
+  const klici = kliciZaPrikaz(calls, imenik);
+  const zadnji = zadnjiKliciDomov(klici, pogled === "tajnica" ? NAJVEC_KLICEV_TAJNICE : undefined, zdaj);
+  // telefona ne potrebuje, kdor klice sprejema ze na racunalniku (odprta linija)
+  const telefonUrejen = linija.ton === "ok" ? true : telefonLinije === null ? null : telefonLinije !== "ne";
+  const odpriTelefon = () => onOdpri("telefon");
+  const ponudiTelefon = zadnji.length > 0 && telefonUrejen === false;
+  const oknoKlicev = useRef<HTMLDivElement>(null);
+  const vidnih = useCeleVrstice(oknoKlicev, zadnji.length);
   const ploscice = vidnePloscice(izbira, strani);
   const posodabljam = stanjeZagona === "delam" || stanjeZagona === "zacela" || stanjeZagona === "namescena";
 
-  const [stevila, setStevila] = useState<{ vnos: number | null; tece: number | null }>({ vnos: null, tece: null });
-  const [odpriTu, setOdpriTu] = useState(0);
-  const cipi = cipiDomova({ klicev: zdaj ? klicevDanes(calls, zdaj) : null, dogodkov: danes?.pregled ? danes.vrstice.length : null, tekocih: stevila.tece, vnosov: stevila.vnos, strani, koledarNapaka: danes?.koledar === "napaka" });
-  const stanje = vrsticaStanja({ vnosov: stevila.vnos, faza: zanka?.faza ?? "miruje", cilj: zanka?.cilj });
+  const [tekocih, setTekocih] = useState<number | null>(null);
+  const klicevZdaj = zdaj ? klicevDanes(calls, zdaj) : null;
+  const cipi = cipiDomova({ klicev: klicevZdaj, dogodkov: danes?.pregled ? danes.vrstice.length : null, tekocih, strani, koledarNapaka: danes?.koledar === "napaka" });
+  const stanje = vrsticaStanja({ faza: zanka?.faza ?? "miruje", cilj: zanka?.cilj });
   // vrstica je enovrsticna s tropicjem (lina2.css): celo besedilo je tudi v namigu
-  const vrsticaPovzetka = t2(stanje.kljuc).replace("{n}", String(stanje.n ?? "")).replace("{cilj}", () => stanje.cilj ?? "");
+  const vrsticaPovzetka = t2(stanje.kljuc).replace("{cilj}", () => stanje.cilj ?? "");
   const naslednji = danes?.zdaj ? naslednjiDogodek(danes.vrstice, lokalniCas(danes.zdaj)) : null;
   const ime = (imeLastnika ?? "").trim();
-  const pikaLinije = linija.ton === "ok" ? "lina2-pika-ok" : linija.ton === "zaprta" ? "lina2-pika-slaba" : "lina2-pika-neznano";
   const stevilo = (n: number | null) => (n === null ? <><span aria-hidden="true">…</span><span className="sr-only">{t2("domCipNeznano")}</span></> : n);
 
   return (
-    <section className="lina-domov">
+    <section className="lina-domov" data-pogled={pogled}>
       <AsistentPanel kompakt brain={brain} ukaz={ukaz} glas={glas} onPrevzeto={onPrevzeto} onGlasStanje={onGlasStanje} onOdpriPogovor={() => onOdpri("pogovor")} onOdpri={onOdpri} dodatekStanja={dodatekStanja} vnos={vnos} onPrepis={onPrepis}
         pozornost={(s) => (
           <div className="lina-domov-pregled">
@@ -369,30 +418,30 @@ export function DomovPanel({ calls, linija, onOdpri, brain, ukaz, glas, onPrevze
                 {/* brez role=status: isto ze napove dok (korak, cakanje); tu bi se bralo dvakrat */}
                 <p title={vrsticaPovzetka}>{vrsticaPovzetka}</p>
               </div>
-              {/* stanje linije tajnice: isti vir kot glava okvirja (oznaka-linije.ts); brez role=status, da se ne napove dvakrat.
-                  Ob pozdravu, ne v vrstici stevil: pri 1280 px bi peti cip vrstico prelomil in karticam vzel visino. */}
-              <button type="button" className="lina-domov-cip" data-cip="tajnica" onClick={() => onOdpri("klic")}>
-                <span className={`lina2-pika ${pikaLinije}`} aria-hidden="true" />
-                <span>{t2("pozTajnica")}: {t(linija.kljuc)}</span>
-              </button>
+              {/* UI-1: preklop razporeda namesto cipa »Tajnica: stanje linije« (stanje linije je v glavi okvirja) */}
+              <div className="lina-domov-pogled" role="group" aria-label={t2("domPogled")}>
+                {(["tajnica", "asistentka"] as const).map((p) => (
+                  <button key={p} type="button" aria-pressed={pogled === p} onClick={() => shraniIzbiro({ ...izbira, pogled: p })}>{t2(p === "tajnica" ? "pozTajnica" : "domPogledAsistentka")}</button>
+                ))}
+              </div>
             </header>
-            <ul className="lina-domov-cipi" aria-label={t2("domPovzetek")}>
-              {cipi.map((c) => {
-                const vsebina = <><Ikona ime={IKONA_CIPA[c.id]} /><span>{t2(c.oznaka)}</span><strong>{c.napaka ? <><span aria-hidden="true">!</span><span className="sr-only">{t2("domKoledarNapaka")}</span></> : stevilo(c.stevilo)}</strong></>;
-                return (
-                  <li key={c.id}>
-                    {c.id === "vnos" ? (
-                      // »caka nate« odpre kartico »Čaka tebe« na tej strani (isti sprozilec kot gumb doka z drugih strani)
-                      <button type="button" className="lina-domov-cip" data-cip={c.id} data-caka={c.stevilo ? "" : undefined} onClick={() => setOdpriTu(Date.now())}>{vsebina}</button>
-                    ) : c.stran ? (
-                      <button type="button" className="lina-domov-cip" data-cip={c.id} onClick={() => onOdpri(c.stran!)}>{vsebina}</button>
-                    ) : (
-                      <span className="lina-domov-cip" data-cip={c.id}>{vsebina}</span>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
+            {/* Tajnica cipov nima: »Klici danes« je v glavi kartice klicev, delo Line v kartici »Lina dela« */}
+            {pogled === "tajnica" ? null : (
+              <ul className="lina-domov-cipi" aria-label={t2("domPovzetek")}>
+                {cipi.map((c) => {
+                  const vsebina = <><Ikona ime={IKONA_CIPA[c.id]} /><span>{t2(c.oznaka)}</span><strong>{c.napaka ? <><span aria-hidden="true">!</span><span className="sr-only">{t2("domKoledarNapaka")}</span></> : stevilo(c.stevilo)}</strong></>;
+                  return (
+                    <li key={c.id}>
+                      {c.stran ? (
+                        <button type="button" className="lina-domov-cip" data-cip={c.id} onClick={() => onOdpri(c.stran!)}>{vsebina}</button>
+                      ) : (
+                        <span className="lina-domov-cip" data-cip={c.id}>{vsebina}</span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
             {/* ploscic privzeto ni; najvec 3, ki jih clovek doda sam v Nastavitvah ali s predlogom */}
             {ploscice.length > 0 ? (
               <ul className="lina-plosce" aria-label={t("d2PlosciceSkupina")}>
@@ -437,9 +486,9 @@ export function DomovPanel({ calls, linija, onOdpri, brain, ukaz, glas, onPrevze
               </section>
             ) : null}
             <div className="lina-domov-kartice">
-              <PozornostPlosca nepregledaniKlici={novih} onOdpri={onOdpri} strani={strani} onVnosov={onVnosov} onStevila={setStevila} odpri={odpriPozornost || odpriTu}
-                onOdprto={() => { setOdpriTu(0); onPozornostOdprta?.(); }} kdaj={zdaj ? (iso) => kdajBesedilo(iso, zdaj) : undefined}
-                vrstice={s.vrstice} zanka={zanka ?? null} potrditev={s.potrditev} onPotrdi={s.onPotrdi}
+              <PozornostPlosca nepregledaniKlici={novih} onOdpri={onOdpri} strani={strani} onVnosov={onVnosov} onTece={setTekocih} odpri={odpriPozornost}
+                onOdprto={onPozornostOdprta} kdaj={zdaj ? (iso) => kdajBesedilo(iso, zdaj) : undefined}
+                onVprasanja={onVprasanja} vrstice={s.vrstice} zanka={zanka ?? null} potrditev={s.potrditev} onPotrdi={s.onPotrdi}
                 naslednje={
                   // nic ne caka: naslednja koristna stvar je naslednji dogodek dneva (ce je) in pot do nove naloge
                   <div className="lina-pozornost-naslednje">
@@ -456,39 +505,47 @@ export function DomovPanel({ calls, linija, onOdpri, brain, ukaz, glas, onPrevze
                 </h3>
                 <div ref={onMestoDela} className="lina-dela-mesto-kartice" />
               </section>
-              {jeOknoVidno(izbira, "danes") ? <DanesKartica danes={danes} onVec={() => onOdpri("koledar")} ikona={<Ikona ime="koledar" />} /> : null}
-              {/* Vedno vidna (ni v izbiri oken): sprejeti klici brez drsenja; Z1: najvec 3. */}
+              {pogled !== "tajnica" && jeOknoVidno(izbira, "danes") ? <DanesKartica danes={danes} onVec={() => onOdpri("koledar")} ikona={<Ikona ime="koledar" />} /> : null}
+              {/* Vedno vidna (ni v izbiri oken): sprejeti klici brez drsenja; Z1: najvec 3, v razporedu Tajnica 5. */}
               <section className="lina-karta lina-zadnji-klici" aria-labelledby="lina-zadnji-klici-naslov">
                 <h3 className="lina-karta-naslov" id="lina-zadnji-klici-naslov">
                   <span className="lina-naslov-z-ikono"><Ikona ime="klic" /> {t("d2ZadnjiKlici")}</span>
+                  {pogled === "tajnica" ? <span className="lina-karta-stevilo">{t2("domCipKlici")}: {stevilo(klicevZdaj)}</span> : null}
+                  {ponudiTelefon && pogled !== "tajnica" ? <button type="button" className="lina-gumb-majhen lina-karta-gumb" onClick={odpriTelefon}>{t2("navTelefon")}</button> : null}
                   <button type="button" className="lina-karta-vec" aria-label={`${t2("domVec")}: ${t("d2VsiKlici")}`} onClick={() => onOdpri("klic")}>{t2("domVec")}</button>
                 </h3>
-                {zadnji.length === 0 ? (
+                {/* Tajnica ima prostor za velik gumb; v mali kartici Asistentke je majhen v glavi, da ne izrine klicev */}
+                {ponudiTelefon && pogled === "tajnica" ? <button type="button" className="lina-gumb-glavni lina-karta-korak" onClick={odpriTelefon}>{t2("navTelefon")}</button> : null}
+                {zadnji.length === 0 && !(telefonUrejen && mozgani) ? (
+                  <UvodDomov telefon={telefonUrejen} mozgani={mozgani} onTelefon={odpriTelefon} onMozgani={() => odpriVir("preklop", onOdpri)} />
+                ) : zadnji.length === 0 ? (
                   <>
                     <p className="lina-karta-prazno">{t("d2KliciPrazno")}</p>
                     {/* naslednji korak ob praznem seznamu: stanje linije, ce ta stran v tem nacinu obstaja */}
                     {!strani || strani.includes("linija") ? <button type="button" className="lina-gumb-majhen lina-karta-korak" onClick={() => onOdpri("linija")}>{t2("domPreveriLinijo")}</button> : null}
                   </>
                 ) : (
-                  <ul className="lina-zadnji-seznam">
-                    {zadnji.map((k) => (
-                      <li key={k.sid}>
-                        <button type="button" className="lina-zadnji-klic" onClick={() => onOdpri("klic")}>
-                          <span className="lina-zadnji-vrh">
-                            <span className="lina-zadnji-ime">{k.ime || oblikujTelefon(k.telefon) || t("d2NeznanKlicatelj")}</span>
-                            <span className="lina-zadnji-cas">{zdaj ? kdajBesedilo(k.kdaj, zdaj) : ""}{k.zakljucen ? "" : ` · ${t("d2VTeku")}`}</span>
-                          </span>
-                          {k.ime && k.telefon ? <span className="lina-zadnji-tel">{oblikujTelefon(k.telefon)}</span> : null}
-                          <span className="lina-zadnji-kaj">{k.kaj || t("d2BrezPovzetka")}</span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
+                  <div ref={oknoKlicev} className="lina-zadnji-okno">
+                    <ul className="lina-zadnji-seznam">
+                      {zadnji.map((k, i) => (
+                        <li key={k.sid} data-skrit={i >= vidnih ? "" : undefined}>
+                          <button type="button" className="lina-zadnji-klic" onClick={() => (onOdpriKlic ? onOdpriKlic(k.sid) : onOdpri("klic"))}>
+                            <span className="lina-zadnji-vrh">
+                              <span className="lina-zadnji-ime">{k.ime || oblikujTelefon(k.telefon) || t("d2NeznanKlicatelj")}</span>
+                              {aktivenKlic(k, zdaj) ? <ZnackaStanja stanje="izvaja" podrobno={t("d2VTeku")} /> : <span className="lina-zadnji-cas">{zdaj ? kdajBesedilo(k.kdaj, zdaj) : ""}</span>}
+                            </span>
+                            {k.ime && k.telefon ? <span className="lina-zadnji-tel">{oblikujTelefon(k.telefon)}</span> : null}
+                            <span className="lina-zadnji-kaj">{k.kaj || t("d2BrezPovzetka")}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 )}
               </section>
             </div>
             {/* Izklopljena misel dneva: kartice ni (MotivacijaBesedilo vrne null). */}
-            {jeOknoVidno(izbira, "majhni") ? <MotivacijaBesedilo rezerva={t("d2MajhniKoraki")} /> : null}
+            {zdaj && pogled !== "tajnica" && jeOknoVidno(izbira, "majhni") ? <MotivacijaBesedilo rezerva={t("d2MajhniKoraki")} zdaj={zdaj} /> : null}
           </div>
         )} />
     </section>
@@ -511,7 +568,7 @@ export function ImenikPanel({ calls }: { calls: CallSession[] }) {
 
   async function dodaj() {
     setNapaka("");
-    const r = await imenikShraniFn({ data: { ime, telefon, opomba } });
+    const r = await imenikShraniFn({ data: { ime, telefon, opomba } }).catch((e) => ({ ok: false as const, sporocilo: sporociloNapake(e) }));
     if (r.ok) {
       setImenik(r.stiki);
       setIme("");
@@ -561,8 +618,10 @@ export function ImenikPanel({ calls }: { calls: CallSession[] }) {
                     className="lina-gumb-majhen"
                     aria-label={`${t("d2IzbrisiStik")} ${s.ime}`}
                     onClick={async () => {
-                      const r = await imenikIzbrisiFn({ data: { id: s.id } });
+                      setNapaka("");
+                      const r = await imenikIzbrisiFn({ data: { id: s.id } }).catch((e) => ({ ok: false as const, sporocilo: sporociloNapake(e) }));
                       if (r.ok) setImenik(r.stiki);
+                      else setNapaka(sporociloStreznika(r.sporocilo));
                     }}
                   >
                     {t("d2Izbrisi")}

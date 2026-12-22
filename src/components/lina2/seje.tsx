@@ -5,6 +5,7 @@ import type { OdlocitevSeje, VrsticaSeje } from "@/lib/lina/seje.ts";
 import type { IzidMapeNaloge } from "@/lib/lina/mapa-naloge.server.ts";
 import { datumInUra } from "@/lib/lina/ui-videz.ts";
 import { t } from "@/lib/lina/besedila.ts";
+import { intervalVidno } from "@/components/vidno-interval.ts";
 import { besediloOcene, t2, type Beseda2 } from "./besedila.ts";
 
 /**
@@ -37,18 +38,16 @@ const SAMA_NE: Partial<Record<NonNullable<Projekt["samaNe"]>, Beseda2>> = {
 const GLAVNI = "rounded-full bg-[var(--color-ink-fill)] px-5 py-1.5 text-sm font-medium text-[var(--lina2-na-polnilu)] disabled:opacity-50";
 const TIHI = "rounded-full px-4 py-1.5 text-sm text-[var(--color-moss)] hover:text-[var(--color-ink)] disabled:opacity-50";
 
-/** Stanje orkestratorja za seznam sej: hitro osveževanje samo, dokler kaj teče. */
-export function useStanjeSej(vklopljeno = true): [StanjeOrkestratorja | null, (st: StanjeOrkestratorja) => void] {
+/** Stanje orkestratorja za seznam sej in dok: hitro osveževanje samo, dokler kaj teče (`mirnoMs`: sicer); skrito okno ne poizveduje. */
+export function useStanjeSej(vklopljeno = true, mirnoMs = 30_000): [StanjeOrkestratorja | null, (st: StanjeOrkestratorja) => void] {
   const [st, setSt] = useState<StanjeOrkestratorja | null>(null);
   const osvezi = useCallback(() => void stanjeOrkestratorjaFn().then(setSt).catch(() => undefined), []);
   const dejavno = !!st?.naloge.some((n) => !["koncano", "ustavljeno", "napaka"].includes(n.faza) && !n.nepreverjeno);
   useEffect(() => {
-    // kompaktno okno odgovorov na Domovu sej ne kaže, zato stanja ne bere
     if (!vklopljeno) return;
     osvezi();
-    const c = setInterval(osvezi, dejavno ? 2000 : 30_000);
-    return () => clearInterval(c);
-  }, [dejavno, osvezi, vklopljeno]);
+    return intervalVidno(osvezi, dejavno ? 2000 : mirnoMs);
+  }, [dejavno, osvezi, vklopljeno, mirnoMs]);
   return [st, setSt];
 }
 
@@ -209,7 +208,7 @@ export function CakaTebe({ odlocitev, n, p, zaposlen, onUkaz }: { odlocitev: Odl
     e?.focus();
   };
   return (
-    <section aria-label={t2("cakaNaslov")} className="rounded-2xl bg-[var(--color-surface)] p-4 sm:p-5">
+    <section id="seja-caka" tabIndex={-1} aria-label={t2("cakaNaslov")} className="rounded-2xl bg-[var(--color-surface)] p-4 sm:p-5">
       <p role="status" aria-atomic="true" className="text-base font-semibold text-[var(--color-ink)]">
         {odlocitev === "vprasanje" && n?.cakanje?.vprasanje ? n.cakanje.vprasanje : t2(VPRASANJE[odlocitev])}
       </p>

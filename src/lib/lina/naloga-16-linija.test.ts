@@ -101,8 +101,9 @@ test("vsa stiri mesta (vrh okvirja, stranski meni, Domov, znacka lina-desk) upor
   assert.doesNotMatch(domov, /linijaOdprta \? t\("d2HitreOdprta"\)/);
   // Z1/Z2: kartica Hitre informacije (drugo mesto stanja linije) je z Domova odstranjena. Skica lastnika 20. 12. 2026: stanje tajnice je
   // cip iz ISTE oznake (linija.kljuc), stran Linija pa odpre samo naslednji korak prazne kartice klicev (»Preveri linijo«).
+  // 0.2.64 (UI-1): na mestu cipa je preklop Tajnica | Asistentka; stanje linije je samo se v glavi okvirja (StanjeGlave, ista oznaka).
   assert.doesNotMatch(domov, /d2Hitre/);
-  assert.match(domov, /\{t2\("pozTajnica"\)\}: \{t\(linija\.kljuc\)\}/);
+  assert.match(okvir, /<StanjeGlave oznaka=\{oznaka\}/);
   assert.equal(domov.split('onOdpri("linija")').length - 1, 1);
   assert.match(domov, /zadnji\.length === 0[\s\S]{0,700}onOdpri\("linija"\)\}>\{t2\("domPreveriLinijo"\)\}/);
   const desk = beri("../../components/lina-desk.tsx");

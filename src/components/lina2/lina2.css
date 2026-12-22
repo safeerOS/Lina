@@ -672,7 +672,8 @@
     margin: 0 0 0 auto;
     padding-top: 0;
   }
-  .lina2-stranska-dno .lina2-nav-gumb:last-child {
+  /* »Zmanjšaj meni« tu nima ucinka; prej ga je :last-child zgresil, ker je za njim vrstica z razlicico */
+  .lina2-stranska-dno .lina2-nav-gumb[aria-expanded] {
     display: none;
   }
   .lina2-vrh {
@@ -686,10 +687,37 @@
   }
 }
 
+/* 0.2.64: vrsta menija na ozkem oknu se pomika; zabrisan desni rob to pokaze (prej je bila odrezana sredi besede). Rob je zadnji clen
+   vrste in se prime desnega roba okna, zato na koncu pomika ne prekrije nicesar; vnos s fokusom se pomakne izpod njega. */
+@media (width<=900px) {
+  .lina2-stranska { scroll-padding-inline: .5rem 3.5rem; scrollbar-width: none; }
+  .lina2-stranska::after {
+    content: "";
+    position: sticky;
+    right: -.5rem;
+    z-index: 1;
+    flex: 0 0 3rem;
+    align-self: stretch;
+    background: linear-gradient(to right, transparent, var(--color-sheet) 85%);
+    pointer-events: none;
+  }
+}
+
 @media (width<=560px) {
   .lina2-ura span,.lina2-loci {
     display: none;
   }
+  /* telefonska sirina: besedilo ima samo odprta stran, drugi vnosi so ikone; ime ostane za bralnik zaslona (ne display: none) */
+  .lina2-stranska .lina2-nav-gumb:not([aria-current]) .lina2-nav-besedilo {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .lina2-stranska .lina2-nav-gumb { position: relative; gap: .5rem; min-width: 44px; justify-content: center; }
+  .lina2-stranska .lina2-logo-besedilo { display: none; }
 }
 
 @media (prefers-reduced-motion:no-preference) {
@@ -805,14 +833,31 @@
   color: var(--color-ink);
 }
 
-.lina2-ukazna input {
+/* C10-b: vecvrsticno polje raste z besedilom do 6 vrstic, nato se pomika */
+.lina2-ukazna textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 2.75rem; /* prej 5.5rem iz styles.css (velika polja) */
+  max-height: 10.25rem;
+  padding: .625rem 0;
+  border: 0;
+  background: 0 0;
+  color: var(--color-ink);
   font-size: 1rem;
-  padding: .55rem 0;
-  /* ozek stolpec klepeta (300 px): odrezan namig dobi tropicje */
-  text-overflow: ellipsis;
+  line-height: 1.5;
+  resize: none;
+  field-sizing: content;
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
+/* obroc fokusa je na celi vrstici (.lina2-iskanje:focus-within) */
+.lina2-ukazna textarea:focus-visible { outline: none; }
 
-.lina2-ukazna input::placeholder {
+.lina2-ukazna textarea::placeholder {
+  /* ozek stolpec klepeta (300 px): odrezan namig dobi tropicje, polje zaradi njega ne zraste */
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: var(--color-moss);
 }
 
@@ -1124,7 +1169,17 @@
   font-weight: 600;
 }
 
-/* Zadnji klici na Domovu (lastnik 23. 11. 2026): kompaktno, vsak klic najvec tri kratke vrstice, da kartica ostane v vidnem delu. */
+/* 0.2.64: v glavi kartice klicev sta stevilo (Tajnica) ali majhen gumb (Asistentka) ob naslovu, »+ Več« ostane desno */
+.lina-karta-stevilo { margin-right: auto; color: var(--color-moss); font-size: .8125rem; font-weight: 400; }
+.lina-karta-gumb { margin-left: auto; font-weight: 600; }
+
+/* Zadnji klici na Domovu (lastnik 23. 11. 2026): kompaktno, vsak klic najvec tri kratke vrstice, da kartica ostane v vidnem delu.
+   0.2.64: okno pokaze samo CELE vrstice (domov.tsx useCeleVrstice); skrita ohrani visino za meritev, nima pa fokusa. */
+.lina-zadnji-klici { display: flex; flex-direction: column; }
+.lina-zadnji-klici > .lina-karta-korak { align-self: flex-start; }
+.lina-zadnji-okno { flex: 0 1 auto; min-height: 0; margin-inline: -.5rem; overflow: hidden; }
+.lina-zadnji-seznam > li { margin-inline: .5rem; }
+.lina-zadnji-seznam > li[data-skrit] { visibility: hidden; }
 .lina-zadnji-seznam {
   list-style: none;
   margin: .35rem 0 0;
@@ -1139,8 +1194,9 @@
 .lina-zadnji-klic {
   display: grid;
   gap: .1rem;
-  width: 100%;
-  padding: .4rem 0;
+  width: calc(100% + 1rem);
+  margin-inline: -.5rem;
+  padding: .35rem .5rem;
   border: 0;
   background: none;
   color: inherit;
@@ -1149,9 +1205,10 @@
   font: inherit;
 }
 
+/* obroc je znotraj vrstice: okno seznama ga sicer odreze */
 .lina-zadnji-klic:focus-visible {
   outline: 2px solid var(--color-ink);
-  outline-offset: 2px;
+  outline-offset: -2px;
   border-radius: .5rem;
 }
 
@@ -1177,6 +1234,9 @@
   color: var(--color-brass);
   font-size: .8125rem;
 }
+
+/* UI-3: klic v teku ima namesto casa znacko stanja */
+.lina-zadnji-vrh .lina-znacka-stanja { flex: none; align-self: center; margin-left: auto; font-size: .8125rem; }
 
 .lina-zadnji-tel {
   color: var(--color-moss);
@@ -1677,10 +1737,15 @@
   box-shadow: 0 12px 30px color-mix(in srgb, var(--color-ink) 18%, transparent);
   font-size: .8125rem;
 }
-/* 0.2.64: vprasanje nosi celo besedilo vnosa (do 2000 znakov). Razsiritev je ob potrditvi visja in se pomika; ob zaprtem »Potek« vprasanje v vrstici
-   ni odrezano s tremi pikami, ker je »Dovoli enkrat« zraven */
+/* 0.2.64: med potrditvijo pove vrstica doka samo, katera naloga caka (ena vrstica, klik odpre mesto odlocitve); vprasanje nosi celo besedilo
+   vnosa (do 2000 znakov), zato je razsiritev na drugih straneh visja in se v njej pomika samo besedilo */
+.lina-dok-odloci { flex: 1 1 8rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; font-weight: 600; cursor: pointer; }
 .lina-dok[data-nacin="potrditev"] .lina-dok-vec { max-height: min(70vh, 32rem); }
-.lina-dok[data-nacin="potrditev"] .lina-dok-besedilo:not([data-naloga]) { flex-basis: 100%; max-height: 40vh; overflow-y: auto; white-space: normal; overflow-wrap: anywhere; }
+.lina-dok[data-nacin="potrditev"] .lina-dok-vec[data-vse] { max-height: calc(100dvh - 8rem); }
+.lina-dok-telo { flex: none; display: flex; flex-direction: column; gap: .4rem; }
+.lina-dok-obmocje { --potrditev-podlaga: var(--color-sheet); --potrditev-razmik: 0rem; min-height: 4.5rem; overflow-y: auto; }
+/* premalo visine: najprej vprasanje, podatke o nalogi in »Potek« pokaze »Pokaži vse« */
+.lina-dok-vec:not([data-vse]):has(> [data-drsi]) > .lina-dok-telo { display: none; }
 .lina-dok-vprasanje { margin: 0; font-size: .9375rem; font-weight: 600; overflow-wrap: anywhere; }
 .lina-dok-cilj { margin: 0; font-weight: 600; }
 .lina-dok-potek { margin: 0; padding-left: 1.2rem; list-style: decimal; display: grid; gap: .15rem; }
@@ -1689,7 +1754,7 @@
 .lina-dok-napaka svg { width: 1rem; height: 1rem; flex: none; }
 /* napaka ukaza pri zaprti razsiritvi: isti okvir pod dokom, ikona ob besedilu */
 .lina-dok-vec.lina-dok-napaka { flex-direction: row; }
-.lina-dok-vec > button { align-self: flex-start; }
+.lina-dok-telo > button { align-self: flex-start; }
 /* na sredi stolpca vsebine: stranska stolpca sta enaka, dokler je prostor; sirok dok (delo, potrditev) se na ozjem oknu
    umakne v levo, da ne prekrije stanja linije in ure */
 @media (width>900px) {
@@ -1712,9 +1777,17 @@
   .lina2-vrh:has(.lina-dok-mesto) > .lina-dok { grid-column: 1 / -1; grid-row: 2; margin: 0; }
   .lina2-vrh:has(.lina-dok-mesto) > .lina2-vrh-desno { grid-column: 2; grid-row: 1; }
 }
+/* cakajoca potrditev: pri 901-1180 px vrstica z imenom naloge ob stanju linije nima sirine, zato je tudi ona v svoji vrstici (ena vrstica) */
+@media (900px < width <= 1180px) {
+  .lina2-vrh:has(.lina-dok-odloci) { grid-template-columns: minmax(0, 1fr) auto; row-gap: .5rem; }
+  .lina2-vrh:has(.lina-dok-odloci) > .lina-dok { grid-column: 1 / -1; grid-row: 2; margin: 0; }
+  .lina2-vrh:has(.lina-dok-odloci) > .lina2-vrh-desno { grid-column: 2; grid-row: 1; }
+}
 @media (width<=900px) {
   .lina-dok { order: -1; width: 100%; max-width: none; margin: 0; }
   .lina-dok-vrsta { flex-wrap: wrap; border-radius: 1.2rem; }
+  /* glava se pomika s stranjo, zato »Pokaži vse« res pokaze vse: pomika se stran */
+  .lina-dok[data-nacin="potrditev"] .lina-dok-vec[data-vse] { max-height: none; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .lina-dok-mik { transition: box-shadow .08s linear; }
@@ -1742,6 +1815,75 @@
 @media (width<1100px) {
   .lina2-pogovor-platno[data-platno="1"] { grid-template-columns: minmax(0, 1fr); }
   .lina2-platno { position: static; max-height: none; }
+}
+
+/* ---- Pogovor: vnosno polje je vedno vidno (0.2.64). Prej je bila visina okna pogovora ugibanje (100vh - 6.25rem): ob glavi, ki je visja
+   (dok v svoji vrstici, dolgo vprasanje, ozko okno z menijem zgoraj), je polje zlezlo pod rob. Zdaj stran zapolni natanko okno, visino
+   dobi pogovor iz razporeda, pomikajo se samo sporocila in deli nad poljem. Velja tudi za Naloge na sirokem oknu (isti okvir). ---- */
+@media (width>900px) {
+  .lina2-glavni:has(.lina-pogovor-okvir) { height: 100dvh; min-height: 26rem; }
+}
+@media (width<=900px) {
+  .lina2-okvir:has(.lina-pogovor-okvir[data-nacin="pogovor"]) { height: 100dvh; min-height: 26rem; grid-template-rows: auto minmax(0, 1fr); }
+  .lina2-okvir:has(.lina-pogovor-okvir[data-nacin="pogovor"]) > .lina2-glavni { min-height: 0; }
+  /* Naloge na ozkem oknu: seznam in naloga sta drug pod drugim, stran se pomika kot doslej */
+  .lina2-vsebina:has(.lina-pogovor-okvir[data-nacin="naloge"]) { flex: 1 0 auto; display: block; overflow-y: visible; }
+  .lina2-pogovor-platno > div:has(> .lina-pogovor-okvir[data-nacin="naloge"]) { display: block; height: auto; }
+  .lina-pogovor-okvir[data-nacin="naloge"] { height: calc(100vh - 6.25rem); min-height: 420px; }
+}
+.lina2-glavni:has(.lina-pogovor-okvir) > .lina2-vrh { flex: none; }
+/* relative: skrita besedila (sr-only) v platnu bi sicer raztegnila celo stran */
+.lina2-vsebina:has(.lina-pogovor-okvir) { position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
+.lina2-vsebina > .lina2-pogovor-platno { flex: 1 1 0; min-height: 0; }
+.lina2-pogovor-platno > div:has(> .lina-pogovor-okvir) { height: 100%; min-height: 0; display: flex; flex-direction: column; }
+.lina2-pogovor-platno > div > :not(.lina-pogovor-okvir) { flex: none; }
+.lina-pogovor-okvir { flex: 1 1 0; min-height: 0; }
+.lina2-pogovor-platno[data-platno="1"] { grid-template-rows: minmax(0, 1fr); }
+.lina2-pogovor-platno[data-platno="1"] > .lina2-platno { max-height: 100%; }
+@media (width<1100px) {
+  /* platno je pod pogovorom: pogovor obdrzi celo visino vsebine, do platna se pomakne vsebina */
+  .lina2-vsebina > .lina2-pogovor-platno[data-platno="1"] { display: contents; }
+  .lina2-pogovor-platno[data-platno="1"] > div:has(> .lina-pogovor-okvir) { flex: 0 0 100%; }
+  .lina2-pogovor-platno[data-platno="1"] > .lina2-platno { flex: none; max-height: none; margin-top: 1rem; }
+}
+/* deli nad poljem (tudi izid koncane zanke, ki ostane do naslednje) pogovora ne izrinejo; samo cakajoca potrditev sme vzeti ves prostor */
+/* relative: skrite oznake polj v nadzoru zanke bi sicer raztegnile vsebino in polje bi se dalo odpeljati iz okna */
+.lina-pogovor-nad-poljem { position: relative; max-height: 30%; }
+.lina2-glavni:has(.lina-dok[data-nacin="potrditev"]) .lina-pogovor-nad-poljem { max-height: none; }
+/* zelo malo visine (cakajoca potrditev v nizkem oknu): ostanek sporocil in gumb »Novo sporočilo« bi lezla v glavo pogovora, zato se umakneta */
+.lina-pogovor-sporocila { container: lina-sporocila / size; }
+@container lina-sporocila (height < 5rem) {
+  .lina-pogovor-sporocila > * { visibility: hidden; }
+}
+/* nadzor zanke nad poljem se pomika kot celota (besedilo, za njim gumbi): do »Dovoli« pelje pomik mimo besedila, nic se ne prekriva. Zabrisan
+   spodnji rob pove, da je spodaj se kaj; na koncu pomika je to razmik do polja */
+.lina-pogovor-nad-poljem:has(.lina-vrstica-stanja-dodatek > section)::after {
+  content: "";
+  position: sticky;
+  bottom: 0;
+  display: block;
+  height: 1.75rem;
+  margin-top: -.75rem;
+  background: linear-gradient(to bottom, transparent, var(--color-sheet));
+  pointer-events: none;
+}
+/* cakajoca potrditev: dolg osnutek ne sme vzeti prostora vprasanju */
+.lina2-glavni:has(.lina-dok[data-nacin="potrditev"]) .lina-pogovor-okvir form textarea { max-height: 4.5rem; }
+/* cakajoca potrditev v nizkem oknu (640x480, 1100x760 pri 200 %): nad pripetim poljem bi za vprasanje in gumbe ostala samo reza. Nadzor zato
+   dobi svojo polno visino in pomika se cela stran, polje je pod njim; sporocila pocakajo na odgovor. */
+@media (height<43rem) {
+  .lina2-okvir:has(.lina-dok[data-nacin="potrditev"]):has(.lina-pogovor-okvir[data-nacin="pogovor"] .lina-vrstica-stanja-dodatek > section) {
+    &, .lina2-glavni { height: auto; grid-template-rows: auto; }
+    .lina2-vrh { position: static; }
+    :is(.lina2-vsebina, .lina2-pogovor-platno, .lina2-pogovor-platno > div, .lina-pogovor-okvir, .lina-pogovor-nad-poljem) { flex: none; height: auto; max-height: none; overflow: visible; }
+    .lina-pogovor-sporocila { display: none; }
+  }
+}
+.lina-vrstica-stanja-dodatek:focus { outline: 2px solid var(--color-ink); outline-offset: -2px; border-radius: .5rem; }
+/* dokler zanka caka odgovor, dobi prostor nadzor: »Pripravljena« pogovora in (ozko okno) gumb platna se umakneta */
+.lina2-glavni:has(.lina-dok[data-nacin="potrditev"]) .lina-vrstica-stanja[data-stanje-line="pripravljena"]:has(> .lina-vrstica-stanja-dodatek > section) > div:first-child { display: none; }
+@media (width<=900px) {
+  .lina2-glavni:has(.lina-dok[data-nacin="potrditev"]) .lina2-pogovor-platno > div > :not(.lina-pogovor-okvir) { display: none; }
 }
 
 /* ---- Domov kot nadzorna plosca (lastnik 20. 12. 2026): cel Domov v enem zaslonu, pomika se samo telo okna pogovora ---- */
@@ -1857,7 +1999,6 @@
 }
 button.lina-pozornost-stevec { cursor: pointer; }
 button.lina-pozornost-stevec[aria-expanded="true"] { border-color: var(--color-ink); }
-.lina-pozornost-stevec[data-prazno] { border-color: transparent; background: none; color: var(--color-moss); }
 .lina-pozornost-stevec:focus-visible, .lina-pozornost-vec:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
 /* ozko okno z razsirjenim menijem: gumba se prelomita v drugo vrstico, besedilo obdrzi vsaj 8rem */
 .lina-pozornost-vrstica { display: flex; flex-wrap: wrap; align-items: center; gap: .1rem .6rem; min-height: 2.25rem; }
@@ -1866,9 +2007,10 @@ button.lina-pozornost-stevec[aria-expanded="true"] { border-color: var(--color-i
 .lina-vrsta { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .6rem; margin: 0 0 .4rem; padding: 0 .25rem; color: var(--color-ink); font-size: .8125rem; }
 .lina-vrsta > span { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
 .lina-vrsta[data-zadrzano] > span { font-weight: 600; }
-.lina-pozornost-besedilo { flex: 1 1 8rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* najvec dve vrstici: toliko je visok gumb ob besedilu, zato vrstica ne zraste; celo besedilo je v namigu in v »Podrobnosti« */
+.lina-pozornost-besedilo { flex: 1 1 8rem; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; line-height: 1.35; }
 .lina-pozornost-vec { border: 0; background: none; color: var(--color-moss); font: inherit; font-size: .8125rem; text-decoration: underline; cursor: pointer; min-height: 2rem; }
-.lina-pozornost-podrobnosti { display: flex; flex-direction: column; align-items: flex-start; gap: .35rem; margin: 0 0 .35rem 1.5rem; color: var(--color-moss); font-size: .8125rem; }
+.lina-pozornost-podrobnosti { display: flex; flex-direction: column; align-items: flex-start; gap: .35rem; margin: 0 0 .35rem; color: var(--color-moss); font-size: .8125rem; }
 .lina-pozornost-podrobnosti p { margin: 0; }
 .lina-pozornost-namera { max-height: 6rem; overflow-y: auto; color: var(--color-ink); }
 /* kartica dobi fokus, ko gumb s fokusom izgine (Zavrni, Potrdi, Preklici): obroba navznoter, da je pomik kartice ne odreze */
@@ -1877,6 +2019,8 @@ button.lina-pozornost-stevec[aria-expanded="true"] { border-color: var(--color-i
 .lina-pozornost-namera :is(code, pre, button, table) { font-size: inherit; }
 .lina-pozornost-opomba { margin: 0; color: var(--color-moss); font-size: .8125rem; }
 .lina-pozornost .lina-osebni-predlog { margin-top: 0; }
+/* dokler korak caka dovoljenje, predlog ploscice pocaka */
+.lina-domov-kartice:has(.lina-dela[data-nacin="potrditev"]) .lina-osebni-predlog { display: none; }
 
 /* obvestilo o posodobitvi: majhna kartica nad Zadnjimi klici */
 .lina-posodobitev-mala { padding: .6rem .9rem; border-color: var(--color-brass); font-size: .875rem; }
@@ -1932,7 +2076,6 @@ button.lina-domov-cip:hover { border-color: var(--color-moss); }
 .lina-domov-cip:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
 .lina-domov-cip svg { flex: none; width: 1rem; height: 1rem; color: var(--color-moss); }
 .lina-domov-cip strong { font-weight: 700; font-variant-numeric: tabular-nums; }
-.lina-domov-cip[data-caka] { border-color: var(--color-ink); }
 .lina-domov-pregled .lina-plosce { flex: none; }
 .lina-domov-pregled .lina-plosca { flex-direction: row; min-height: 2.75rem; padding: .3rem .8rem; }
 .lina-domov-pregled .lina-posodobitev-mala { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .9rem; }
@@ -1947,8 +2090,6 @@ button.lina-domov-cip:hover { border-color: var(--color-moss); }
   grid-template-rows: minmax(0, 1.4fr) minmax(0, 1fr);
   gap: .75rem;
 }
-/* prazne skupine (0) v kartici niso stevci: brez njih glava kartice ostane v eni vrstici */
-.lina-domov-kartice .lina-pozornost-stevec[data-prazno] { display: none; }
 /* dolga vsebina se pomika v kartici, stran nikoli */
 .lina-domov-kartice > * {
   min-width: 0;
@@ -1962,17 +2103,80 @@ button.lina-domov-cip:hover { border-color: var(--color-moss); }
 .lina-domov-kartice .lina-pozornost:has([data-caka]),
 .lina-dela-karta:has(.lina-dela[data-nacin="potrditev"]) { border-color: var(--color-ink); }
 .lina-karta-korak { margin-top: .5rem; }
-.lina-pozornost-predogled { max-height: 4.2em; margin: 0 0 .3rem 1.5rem; overflow: hidden; color: var(--color-ink); font-size: .875rem; line-height: 1.4; overflow-wrap: anywhere; }
+.lina-pozornost-predogled { max-height: 4.2em; margin: 0 0 .3rem; overflow: hidden; color: var(--color-ink); font-size: .875rem; line-height: 1.4; overflow-wrap: anywhere; }
 /* rez na CELIH vrsticah: 3 x 1.4em = 4.2em drzi samo brez razmikov in z enotno pisavo v vseh potomcih (odstavki, seznami, koda); celo namero pokaze »Preglej« */
 .lina-pozornost-predogled * { margin-block: 0; padding-block: 0; font-size: inherit; line-height: inherit; }
 .lina-pozornost-predogled button { display: none; }
 .lina-pozornost-naslednje { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .75rem; color: var(--color-ink); font-size: .875rem; }
 .lina-pozornost-naslednje p { margin: 0; }
 
+/* poln gumb: eno glavno dejanje (Poveži telefon, Izberi možgane) */
+.lina-gumb-glavni {
+  min-height: 2.75rem;
+  padding: 0 1.1rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--color-ink-fill);
+  color: var(--lina2-na-polnilu);
+  font: inherit;
+  font-size: .875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.lina-gumb-glavni:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
+
+/* UI-6: trije koraki v prazni kartici klicev */
+.lina-uvod { display: flex; flex-direction: column; gap: .35rem; margin: .5rem 0 0; padding: 0; list-style: none; font-size: .875rem; }
+.lina-uvod li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .3rem .75rem; min-height: 2.75rem; }
+.lina-uvod label { flex: 1; justify-content: space-between; color: var(--color-ink); }
+.lina-uvod select { min-height: 2.75rem; }
+.lina-uvod-koncan { color: var(--color-moss); }
+
+/* UI-1: preklop razporeda (Tajnica | Asistentka) */
+.lina-domov-pozdrav > .lina-domov-pogled { flex: none; display: inline-flex; border: 1px solid var(--color-rule); border-radius: 999px; background: var(--color-surface); }
+.lina-domov-pogled button { min-height: 2.75rem; padding: 0 1rem; border: 0; border-radius: 999px; background: none; color: var(--color-moss); font: inherit; font-size: .8125rem; font-weight: 600; cursor: pointer; }
+.lina-domov-pogled button[aria-pressed="true"] { background: var(--color-ink-fill); color: var(--lina2-na-polnilu); }
+.lina-domov-pogled button:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
+/* Tajnica: kar caka, delo Line (ko tece ali caka) in klici; mirujoca kartica »Lina dela« se umakne */
+.lina-domov[data-pogled="tajnica"] .lina-dela-karta:not(:has(.lina-dela:not([data-nacin="miruje"], [data-nacin="neznano"]))) { display: none; }
+@media (width>900px) {
+  /* 0.2.64: ena kartica pod drugo cez celo sirino, visina po vsebini; klici dobijo preostanek in pokazejo samo cele vrstice */
+  .lina-domov[data-pogled="tajnica"] .lina-domov-kartice { display: flex; flex-direction: column; overflow-y: auto; padding-right: 0; }
+  .lina-domov[data-pogled="tajnica"] .lina-domov-kartice > * { flex: none; max-height: 45%; }
+  .lina-domov[data-pogled="tajnica"] .lina-domov-kartice > .lina-zadnji-klici { flex: 0 1 auto; min-height: 8.5rem; max-height: none; }
+  .lina-domov[data-pogled="tajnica"] .lina-domov-kartice > .lina-zadnji-klici:has(> .lina-gumb-glavni) { min-height: 11.75rem; }
+  /* korak caka odlocitev: kartica z besedilom sme zrasti, najprej se skrcijo klici (razmerje je tako veliko, da kartica ne izgubi niti delca
+     piksla: ze pol piksla bi zadnjo vrstico besedila stelo za odrezano) */
+  .lina-domov[data-pogled="tajnica"] .lina-domov-kartice > .lina-dela-karta:has(.lina-dela[data-nacin="potrditev"]) { flex: 0 1 auto; min-height: 18rem; max-height: none; }
+  .lina-domov[data-pogled="tajnica"] .lina-domov-kartice:has(.lina-dela[data-nacin="potrditev"]) > .lina-zadnji-klici { flex-shrink: 1000000; }
+  /* telefon je ob imenu, klic v dveh vrsticah; kjer zanj ni sirine (ozko okno), ga ni, namesto da bi se prelomil ali odrezal */
+  .lina-domov[data-pogled="tajnica"] .lina-zadnji-okno { container-type: inline-size; }
+  .lina-domov[data-pogled="tajnica"] .lina-zadnji-klic { grid-template-columns: auto minmax(0, 1fr) auto; column-gap: .75rem; align-items: baseline; }
+  .lina-domov[data-pogled="tajnica"] .lina-zadnji-vrh { display: contents; }
+  .lina-domov[data-pogled="tajnica"] :is(.lina-zadnji-cas, .lina-zadnji-vrh .lina-znacka-stanja) { grid-area: 1 / 3; }
+  .lina-domov[data-pogled="tajnica"] .lina-zadnji-tel { display: inline; grid-area: 1 / 2; }
+  .lina-domov[data-pogled="tajnica"] .lina-zadnji-kaj { grid-area: 2 / 1 / auto / -1; }
+  @container (width < 30rem) {
+    .lina-domov[data-pogled="tajnica"] .lina-zadnji-tel { display: none; }
+  }
+  /* koraki uvoda so v mali kartici Asistentke tesnejsi, da so vsi trije vidni (naslov kartice in koraki povedo dovolj) */
+  .lina-domov[data-pogled="asistentka"] .lina-zadnji-klici:has(.lina-uvod) > .lina-karta-prazno { display: none; }
+  .lina-domov[data-pogled="asistentka"] .lina-uvod { gap: 0; margin-top: .25rem; }
+  /* Asistentka: kartica klicev je najmanjsa od stirih; ob znanem imenu stevilka ne odvzame prostora se enemu klicu (vidna je na strani Klici) */
+  .lina-domov[data-pogled="asistentka"] .lina-zadnji-tel { display: none; }
+}
+
 /* kartica »Lina dela«: telo izrise Linin dok (lina-dela.tsx) */
 .lina-dela-karta { display: flex; flex-direction: column; gap: .5rem; }
-.lina-dela-mesto-kartice { flex: 1 1 auto; min-height: 0; }
-.lina-dela { display: flex; flex-direction: column; gap: .45rem; font-size: .875rem; color: var(--color-ink); }
+.lina-dela-mesto-kartice { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.lina-dela { display: flex; flex-direction: column; gap: .45rem; min-height: 0; font-size: .875rem; color: var(--color-ink); }
+.lina-dela-telo { display: flex; flex-direction: column; gap: .45rem; }
+.lina-dela-telo[data-potrditev] { --potrditev-podlaga: var(--color-surface); --potrditev-razmik: .45rem; }
+@media (width>900px) {
+  /* kartica ima visino razporeda: pomika se besedilo, gumbi imajo svoj prostor pod njim (0.2.64) */
+  .lina-dela-telo { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+  .lina-dela-telo[data-potrditev] { min-height: 4.5rem; }
+}
 .lina-dela:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 4px; border-radius: .5rem; }
 .lina-dela p { margin: 0; }
 .lina-dela-stanje { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; }
@@ -1983,10 +2187,59 @@ button.lina-domov-cip:hover { border-color: var(--color-moss); }
 .lina-dela-korak { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; font-size: .8125rem; font-variant-numeric: tabular-nums; }
 .lina-dela-vrstica { flex: 1 1 6rem; min-width: 0; height: .4rem; overflow: hidden; border-radius: 999px; background: color-mix(in srgb, var(--color-ink) 12%, transparent); }
 .lina-dela-vrstica > span { display: block; height: 100%; width: calc(var(--lina-dela-korak) / var(--lina-dela-najvec) * 100%); border-radius: inherit; background: var(--color-brass); }
-.lina-dela-gumbi { display: flex; flex-wrap: wrap; gap: .4rem; }
-.lina-dela-mesto { display: inline-flex; }
+.lina-dela-gumbi { flex: none; display: flex; flex-wrap: wrap; gap: .4rem; }
+.lina-dela-mesto { display: inline-flex; gap: .4rem; }
 .lina-dela button:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
+/* Cela potrditev (potrditev.tsx; kartica »Lina dela« in razsiritev doka): besedilo, ki ne gre na zaslon, se pomika v svojem obmocju. Zabrisan
+   rob je samo, dokler je spodaj se kaj; na koncu je zadnja vrstica cela. */
+[data-potrditev] { container-type: scroll-state; }
+[data-potrditev]:focus { outline: 2px solid var(--color-ink); outline-offset: 4px; border-radius: .5rem; }
+[data-potrditev]::after {
+  content: "";
+  position: sticky;
+  bottom: 0;
+  display: block;
+  flex: none;
+  /* nizek rob: med dvema korakoma kolesca se prekriva samo 6 px besedila (potrditev.tsx NIZKO) */
+  height: .5rem;
+  margin-top: calc(-.5rem - var(--potrditev-razmik));
+  background: linear-gradient(to bottom, transparent, var(--potrditev-podlaga));
+  pointer-events: none;
+  visibility: hidden;
+}
+@container scroll-state(scrollable: bottom) {
+  [data-potrditev]::after { visibility: visible; }
+}
+/* premalo visine za vse: ostane samo vprasanje (koda in stanje naloge sta v doku); »Pokaži vse« pokaze tudi podatke o nalogi */
+:not([data-vse]) > [data-potrditev][data-drsi] > :not([data-vprasanje]) { display: none; }
+/* v nizkem oknu tudi »Pokaži vse« ves prostor da vprasanju; besedilo ne ostane nizje od dveh korakov kolesca (potrditev.tsx NIZKO), kar potem ne
+   gre v okno, se pomika v kartici oziroma razsiritvi */
+[data-vse] > [data-potrditev] { min-height: 7rem; }
+@media (max-height: 800px) {
+  .lina-dok-vec:has(> [data-drsi]) > .lina-dok-telo,
+  [data-potrditev][data-drsi] > :not([data-vprasanje]) { display: none; }
+}
+.lina-potrditev-vrstica { flex: none; display: flex; align-items: center; justify-content: space-between; gap: .6rem; min-height: 44px; color: var(--color-moss); font-size: .8125rem; }
+.lina-potrditev-vrstica > p { margin: 0; }
+/* brez »Pokaži vse«: kaj manjka in obstojeci stavek drug pod drugim */
+.lina-potrditev-vrstica:not(:has(> button)) { flex-direction: column; align-items: flex-start; justify-content: center; gap: .2rem; }
+.lina-potrditev-vrstica > button { flex: none; font-weight: 600; }
+.lina-potrditev-dovoli { display: inline-flex; flex-wrap: wrap; gap: .4rem; }
+.lina-potrditev-dovoli[inert] { opacity: .55; }
+.lina-potrditev-dopolnilo { flex: none; }
+@media (width>900px) {
+  /* korak caka odlocitev: zgornja vrsta (»Lina dela«) dobi vec visine kot koledar in klici */
+  .lina-domov-kartice:has(.lina-dela[data-nacin="potrditev"]) { grid-template-rows: minmax(0, 1.8fr) minmax(0, 1fr); }
+  /* »Pokaži vse«: kartica zacasno dobi prostor vseh kartic (»Pokaži manj«, odgovor ali novo vprasanje jih vrne) */
+  .lina-domov .lina-domov-kartice:has(.lina-dela[data-vse]) { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+  .lina-domov .lina-domov-kartice:has(.lina-dela[data-vse]) > :not(.lina-dela-karta) { display: none; }
+  .lina-domov .lina-domov-kartice:has(.lina-dela[data-vse]) > .lina-dela-karta { align-self: start; min-height: 0; max-height: 100%; width: 100%; }
+}
 .lina-dela-potek { display: flex; flex-direction: column; gap: .35rem; padding-top: .45rem; border-top: 1px solid var(--color-rule); font-size: .8125rem; }
+@media (width>900px) {
+  /* pod gumbi, s svojim pomikom: prostor vzame, preden ga vzame vprasanju */
+  .lina-dela-potek { position: relative; flex: 0 1000 auto; min-height: 6.5rem; overflow-y: auto; }
+}
 
 /* klepet z Lino: desni stolpec cez vso visino, pomika se samo telo */
 .lina-odgovor-naslov { margin: 0; font-size: 1.1rem; font-weight: 700; }
@@ -1998,6 +2251,11 @@ button.lina-domov-cip:hover { border-color: var(--color-moss); }
 .lina2-nav-gumb .lina2-znacka-tiha { background: color-mix(in srgb, var(--color-ink) 12%, transparent); color: var(--color-ink); }
 .lina2-razlicica { margin: .25rem .75rem 0; color: var(--color-moss); font-size: .8125rem; }
 
+/* visoko okno: zgornji kartici imata prostora vec kot pri 720 px (tam je bilo izmerjeno, da je vprasanje z gumbi vidno), zato dobi spodnja
+   vrsta toliko, da so v »Zadnji klici« trije celi klici */
+@media (height>=860px) and (width>1180px) {
+  .lina-domov-kartice { grid-template-rows: minmax(0, 1.2fr) minmax(0, 1fr); }
+}
 /* nizko okno (npr. 1280x720): misel dneva se umakne (je na strani Mediji), telefonska vrstica klica tudi (klic se odpre s klikom) */
 @media (max-height: 800px) and (width>900px) {
   .lina-domov-pregled .lina-majhni,
@@ -2009,8 +2267,12 @@ button.lina-domov-cip:hover { border-color: var(--color-moss); }
   .lina-domov-kartice { display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding-right: .25rem; }
   /* kartica obdrzi svojo visino (flex: none), dolga se pomika v sebi */
   .lina-domov-kartice > * { flex: none; max-height: 22rem; }
+  /* trije cipi v eni vrstici: brez ikon */
+  .lina-domov-cip svg { display: none; }
   /* »Čaka tebe« nizja: vprasanje z Dovoli enkrat / Zavrni v kartici »Lina dela« pod njo ostane vidno brez pomika (izmerjeno pri 1000x720) */
-  .lina-domov-kartice > .lina-pozornost { max-height: 13rem; }
+  .lina-domov-kartice > .lina-pozornost { max-height: 14.5rem; }
+  /* korak caka dovoljenje: kartica se skrci toliko, da so gumbi pod besedilom se v oknu */
+  .lina-domov-kartice > .lina-dela-karta:has(.lina-dela[data-nacin="potrditev"]) { flex-shrink: 1; min-height: 17.75rem; }
 }
 @media (width<=900px) {
   /* ozko okno: en stolpec, stran se pomika; najprej pregled (kar caka in kar Lina dela), nato klepet s svojo visino */
@@ -2018,6 +2280,7 @@ button.lina-domov-cip:hover { border-color: var(--color-moss); }
   .lina-domov-kartice { flex: none; display: flex; flex-direction: column; }
   .lina-domov-kartice > * { flex: none; overflow-y: visible; }
   .lina-odgovor { flex: none; height: min(30rem, 70vh); }
+  .lina-domov-cip svg { display: none; }
   .lina2-nav-naslov { display: none; }
   .lina2-razlicica { display: none; }
 }

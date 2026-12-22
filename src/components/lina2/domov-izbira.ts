@@ -8,6 +8,8 @@
  * Poškodovana ali tuja shramba nikoli ne podre Domova: neznani id-ji se zavržejo, brez ploščic velja privzeta izbira.
  */
 
+import type { CallSession } from "../../lib/lina/types.ts";
+
 export type IdPloscice =
   | "vprasanje" | "koledar" | "opravilo" | "sporocila" | "klici" | "nastavitve"
   | "imenik" | "zapiski" | "dnevnik" | "telefon" | "linija" | "znanje";
@@ -40,7 +42,9 @@ export const STRAN_PLOSCICE: Readonly<Record<IdPloscice, string>> = {
   znanje: "znanje",
 };
 
-export type IzbiraDomov = { ploscice: IdPloscice[]; okna: IdOkna[] };
+/** UI-1: en Domov, dve razporeditvi istih delov. `undefined` = se ni izbrano (stara shranjena izbira ali prva uporaba). */
+export type PogledDomov = "tajnica" | "asistentka";
+export type IzbiraDomov = { ploscice: IdPloscice[]; okna: IdOkna[]; pogled?: PogledDomov };
 
 export function privzetaIzbira(): IzbiraDomov {
   return { ploscice: [...PRIVZETE_PLOSCICE], okna: [...VSA_OKNA] };
@@ -68,7 +72,16 @@ export function razberiIzbiro(surovo: string | null | undefined): IzbiraDomov {
   }
   // Prazen seznam oken je veljavna izbira (uporabnik je skril vse); manjkajoc ali nepravilen = privzeto (vsa).
   if (Array.isArray(o.okna)) izid.okna = brezDvojnikov(o.okna.filter(jeOkno));
+  if (o.pogled === "tajnica" || o.pogled === "asistentka") izid.pogled = o.pogled;
   return izid;
+}
+
+/**
+ * Razpored, dokler ga clovek ne izbere: »Tajnica« samo v dokazano novi namestitvi. Obstojeca (shranjena izbira, klici, mozgani ali ze
+ * zapomnjena stran) ohrani sedanji Domov; spomina, ki je izklopljen ali neprebran, ne razlagamo kot novega.
+ */
+export function pogledPrveUporabe(v: { shranjeno: string | null; klicev: number; mozgani: boolean; spomin: { zapomni: boolean; stran: string | null } }): PogledDomov {
+  return v.shranjeno === null && v.klicev === 0 && !v.mozgani && v.spomin.zapomni && v.spomin.stran === null ? "tajnica" : "asistentka";
 }
 
 /** Vklopi ali izklopi ploščico: najvec NAJVEC_PLOSCIC; Z1: tudi zadnjo je mogoce odstraniti (Domov brez ploscic je privzet). */
@@ -104,7 +117,7 @@ export function vidnePloscice(i: IzbiraDomov, strani: readonly string[] | undefi
 }
 
 export function serializirajIzbiro(i: IzbiraDomov): string {
-  return JSON.stringify({ v: 1, ploscice: i.ploscice, okna: i.okna });
+  return JSON.stringify({ v: 1, ploscice: i.ploscice, okna: i.okna, pogled: i.pogled });
 }
 
 /**
@@ -116,8 +129,47 @@ export const NAJVEC_ZNAKOV_POVZETKA = 70;
 
 export type VrsticaKlica = { sid: string; kdaj: string; ime: string; telefon: string; kaj: string; zakljucen: boolean };
 
-export function zadnjiKliciDomov<T extends VrsticaKlica>(klici: readonly T[], najvec = NAJVEC_ZADNJIH_KLICEV): VrsticaKlica[] {
-  return klici.slice(0, Math.max(0, najvec)).map((k) => {
+/** UI-4: v razporedu Tajnica je prostora za vec klicev. */
+export const NAJVEC_KLICEV_TAJNICE = 5;
+/**
+ * Kaj zapisati ob prvi uporabi (null = nic). Shramba se prebere SELE po odgovoru streznika: lastnik je med cakanjem morda ze izbral sam.
+ */
+export async function prvaIzbira(beri: () => string | null, spomin: Promise<{ zapomni: boolean; stran: string | null }>, v: { klicev: number; mozgani: boolean }): Promise<IzbiraDomov | null> {
+  const s = await spomin;
+  try {
+    return pogledPrveUporabe({ ...v, shranjeno: beri(), spomin: s }) === "tajnica" ? { ...privzetaIzbira(), pogled: "tajnica" } : null;
+  } catch {
+    return null; // shramba ni na voljo
+  }
+}
+
+/** Klic, ki se ni bil osvezen toliko casa, ne tece vec (Lina se je med klicem ustavila in zapisa ni zakljucila). */
+const KLIC_ZASTAL_MS = 60 * 60_000;
+
+/** UI-3: klic, ki tece zdaj. */
+export function aktivenKlic(k: Pick<VrsticaKlica, "kdaj" | "zakljucen">, zdaj: Date | null): boolean {
+  return !k.zakljucen && zdaj !== null && zdaj.getTime() - Date.parse(k.kdaj) < KLIC_ZASTAL_MS;
+}
+
+/** Osvezitev klicev je prinesla isto: seznam ostane isti objekt, strani se ne izrisejo znova. */
+export function istiKlici(a: readonly CallSession[], b: readonly CallSession[]): boolean {
+  return a.length === b.length && a.every((x, i) => {
+    const y = b[i]!;
+    return x.callSid === y.callSid && x.updatedAt === y.updatedAt && x.status === y.status && JSON.stringify(x.povzetek) === JSON.stringify(y.povzetek);
+  });
+}
+
+/**
+ * Koliko vrstic gre CELIH v vidno visino kartice (`dna`: spodnji robovi vrstic od vrha seznama); vsaj ena. Pol vrstice ob robu je videti
+ * kot napaka, ostali klici so za »+ Več«.
+ */
+export function celihVrstic(dna: readonly number[], visina: number): number {
+  return Math.min(dna.length, Math.max(1, dna.filter((d) => d <= visina + 0.5).length));
+}
+
+export function zadnjiKliciDomov<T extends VrsticaKlica>(klici: readonly T[], najvec = NAJVEC_ZADNJIH_KLICEV, zdaj: Date | null = null): VrsticaKlica[] {
+  const red = [...klici.filter((k) => aktivenKlic(k, zdaj)), ...klici.filter((k) => !aktivenKlic(k, zdaj))];
+  return red.slice(0, Math.max(0, najvec)).map((k) => {
     const kaj = (k.kaj ?? "").replace(/\s+/g, " ").trim();
     return {
       sid: k.sid,

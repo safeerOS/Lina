@@ -82,15 +82,6 @@ export function sporociloPlosce(viri: ViriPlosce, skupaj: number): "napaka" | "p
   return viri !== null && skupaj === 0 ? "prazno" : null;
 }
 
-/**
- * Stevili za vrstico povzetka na Domovu. »Caka nate« je znano sele po uspesnem branju virov ali ko ze kaj caka (potrditev, zanka);
- * med nalaganjem, ob napaki branja in ob zahtevani prijavi je null (izris »…«), nikoli 0.
- */
-export function stevilaPlosce(viri: ViriPlosce, skupine: Record<Skupina, readonly unknown[]>): { vnos: number | null; tece: number } {
-  const n = skupine.vnos.length;
-  return { vnos: n > 0 || (viri !== null && viri !== "napaka") ? n : null, tece: skupine.tece.length };
-}
-
 /** »Odpri« samo za stran, ki obstaja; »racunalnik« (pogled Naloge) nima vnosa v meniju, a je vedno veljavna stran (okvir-meni.ts SKRITE). */
 export function imaStranVira(vir: VirPotrebe, strani: readonly string[] | undefined): boolean {
   return !strani || STRAN_VIRA[vir] === "racunalnik" || strani.includes(STRAN_VIRA[vir]);

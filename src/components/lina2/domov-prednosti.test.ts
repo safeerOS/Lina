@@ -28,10 +28,11 @@ test("Domov: brez lika in vrstice prednosti; kartica »Čaka tebe« je prva kart
   assert.ok(!css.includes("lina-scena-lik") && !css.includes("--lik-h"));
 });
 
-test("stanje tajnice ima jasno oznako in vodi na pravo stran; Linin zaslon ostane stalno dosegljiv", async () => {
+test("stanje linije je v glavi okvirja (0.2.64 UI-1: na mestu cipa tajnice je preklop razporeda); Linin zaslon ostane stalno dosegljiv", async () => {
   const p = await readFile(new URL("./pozornost.tsx", import.meta.url), "utf8");
   const d = await readFile(new URL("./domov.tsx", import.meta.url), "utf8");
-  assert.match(d, /data-cip="tajnica" onClick=\{\(\) => onOdpri\("klic"\)\}>[\s\S]{0,160}\{t2\("pozTajnica"\)\}: \{t\(linija\.kljuc\)\}/);
+  assert.doesNotMatch(d, /data-cip="tajnica"/);
+  assert.match(await readFile(new URL("./okvir.tsx", import.meta.url), "utf8"), /<StanjeGlave oznaka=\{oznaka\}[^>]*onOdpriLinijo=/);
   // pregled 20. 12. 2026: gumb je STALNO viden (ne samo ob tekoci zanki), ker Linin zaslon nima vnosa v meniju. Zdaj je v kartici »Lina dela«.
   const dela = await readFile(new URL("./lina-dela.tsx", import.meta.url), "utf8");
   assert.match(dela, /zaslon: <button type="button" className="lina-dok-gumb" data-linin-zaslon="" onClick=\{onZaslon\}>\{t2\("zankaPokaziZaslon"\)\}<\/button>,/);

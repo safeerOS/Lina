@@ -24,22 +24,21 @@ test("klici danes: ljubljanski dan, brez vaj in brez pokvarjenih datumov", () =>
 });
 
 test("cipi: neznano stevilo ostane null (ni 0), stran samo, ce obstaja", () => {
-  const c = cipiDomova({ klicev: 3, dogodkov: null, tekocih: 1, vnosov: null, strani: ["domov", "klic"] });
+  const c = cipiDomova({ klicev: 3, dogodkov: null, tekocih: 1, strani: ["domov", "klic"] });
   assert.deepEqual(c.map((x) => [x.id, x.stevilo, x.stran]), [
     ["klici", 3, "klic"],
     ["dogodki", null, null], // koledarja ni v meniju tega nacina: cip ni povezava
     ["naloge", 1, "racunalnik"], // pogled Naloge je vedno veljavna stran (okvir-meni.ts SKRITE)
-    ["vnos", null, null], // »caka nate« odpre kartico na Domovu, ne druge strani
   ]);
-  assert.equal(cipiDomova({ klicev: 0, dogodkov: 2, tekocih: 0, vnosov: 0 })[1]!.stran, "koledar", "brez seznama strani so vse veljavne");
+  assert.equal(cipiDomova({ klicev: 0, dogodkov: 2, tekocih: 0 })[1]!.stran, "koledar", "brez seznama strani so vse veljavne");
 });
 
-test("vrstica stanja: najprej kar caka lastnika, nato delo na Lininem zaslonu, sicer vprasanje brez trditve o zdravju", () => {
-  assert.deepEqual(vrsticaStanja({ vnosov: 2, faza: "dela", cilj: "Uredi mapo" }), { kljuc: "domStanjeCaka", n: 2 });
-  assert.deepEqual(vrsticaStanja({ vnosov: 0, faza: "dela", cilj: "Uredi mapo" }), { kljuc: "domStanjeDela", cilj: "Uredi mapo" });
-  assert.deepEqual(vrsticaStanja({ vnosov: 0, faza: "dela" }), { kljuc: "domStanjeDelaBrez" });
-  assert.deepEqual(vrsticaStanja({ vnosov: null, faza: "miruje" }), { kljuc: "domStanjeMirno" });
-  assert.deepEqual(vrsticaStanja({ vnosov: 0, faza: "koncano" }), { kljuc: "domStanjeMirno" });
+// 0.2.64: kar caka lastnika, ni vec tu (petkrat isto sporocilo na Domovu): pove ga naslov kartice »Čaka tebe«
+test("vrstica stanja: delo na Lininem zaslonu, sicer vprasanje brez trditve o zdravju", () => {
+  assert.deepEqual(vrsticaStanja({ faza: "dela", cilj: "Uredi mapo" }), { kljuc: "domStanjeDela", cilj: "Uredi mapo" });
+  assert.deepEqual(vrsticaStanja({ faza: "dela" }), { kljuc: "domStanjeDelaBrez" });
+  assert.deepEqual(vrsticaStanja({ faza: "miruje" }), { kljuc: "domStanjeMirno" });
+  assert.deepEqual(vrsticaStanja({ faza: "koncano" }), { kljuc: "domStanjeMirno" });
 });
 
 test("naslednji dogodek: prvi danasnji po trenutni uri; mimo ali brez ure = null", () => {
@@ -76,7 +75,7 @@ test("pregled delte 2: ura Domova se osvezuje (pozdrav, »Klici danes« in staro
   const domov = readFileSync(new URL("./domov.tsx", import.meta.url), "utf8");
   assert.match(domov, /setZdaj\(new Date\(\)\);\s*\n\s*return intervalVidno\(\(\) => setZdaj\(new Date\(\)\), 60_000\);/, "na minuto in ob vrnitvi v okno");
   // neznano stevilo dogodkov je null (izris »…«), ne 0
-  assert.equal(cipiDomova({ klicev: 0, dogodkov: null, tekocih: 0, vnosov: 0, strani: undefined }).find((c) => c.id === "dogodki")?.stevilo, null);
+  assert.equal(cipiDomova({ klicev: 0, dogodkov: null, tekocih: 0, strani: undefined }).find((c) => c.id === "dogodki")?.stevilo, null);
   const pogovor = readFileSync(new URL("./pogovor.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(pogovor, /catch\(\(\) => setZapisi\(\[\]\)\)/, "napaka branja ne sme postati prazen dan");
 });

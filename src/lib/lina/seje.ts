@@ -63,6 +63,38 @@ export function nadaljevanjeSeje(n: Naloga | null, p: Projekt | null): "projekt"
   return n && !n.projekt ? "naloga" : null;
 }
 
+/** Zivo delo orkestratorja za Linin dok in kartico »Lina dela«: `cilj` in `vrstica` sta od naloge, ki caka
+ * lastnika (vrstica = vprasanje v cloveskem jeziku), sicer od najnovejse (vrstica = zadnji dogodek). */
+export type DeloNalog = { caka: number; tece: number; cilj: string; vrstica: string; /** id edine zive naloge; pri vec nalogah null (dvoumno »Ustavi« se ne ponudi) */ ustavi: string | null };
+
+export function deloNalog(st: Pick<StanjeOrkestratorja, "naloge" | "projekti"> | null | undefined, stavek: (orodje: string, predogled: string) => string | null = () => null): DeloNalog | null {
+  if (!st) return null;
+  // »nadaljuj« (zastal projekt) ni zivo delo: v doku bi stal v nedogled, ostane v Nalogah
+  const vrste = sejeIzStanja(st).filter((s) => s.stanje === "dela" || (s.stanje === "caka" && s.odlocitev !== "nadaljuj"));
+  const prva = vrste[0];
+  if (!prva) return null;
+  const zive = st.naloge.filter((n) => !n.nepreverjeno && !KONCNE.includes(n.faza));
+  const kratko = (b: string) => { const s = b.replace(/\s+/g, " ").trim(); return s.length > 160 ? `${s.slice(0, 159).trimEnd()}…` : s; };
+  const n = sejaPoId(st, prva.id).n;
+  const p = n?.potrditev ? { orodje: n.cakanje?.orodje ?? "", predogled: n.potrditev.predogled } : n?.odlozene[0];
+  const vrstica = kratko((prva.stanje === "caka" ? (p ? stavek(p.orodje, p.predogled) : n?.cakanje?.vprasanje) : n?.dogodki.at(-1)?.besedilo) ?? "");
+  const caka = vrste.filter((s) => s.stanje === "caka").length;
+  return { caka, tece: vrste.length - caka, cilj: kratko(prva.naslov), vrstica, ustavi: zive.length === 1 ? zive[0]!.id : null };
+}
+
+/**
+ * C5: kam vodi »Odpri«: seja in id elementa, ki dobi fokus. Najprej vprasanje naloge; ce ga ni, caka pa zunanji agent (`vprasanj` > 0),
+ * null (kartica njegovih vprasanj); sicer prva seja, ki caka odlocitev, nato prva, ki dela.
+ */
+export function sejaZaOdpri(st: Pick<StanjeOrkestratorja, "naloge" | "projekti">, vprasanj: number): { seja: string; fokus: string } | null {
+  // vrstni red sejeIzStanja: caka, dela, ostalo
+  const zive = sejeIzStanja(st).filter((s) => s.stanje === "caka" || s.stanje === "dela");
+  const s = zive.find((x) => x.odlocitev === "odobritev" || x.odlocitev === "vprasanje") ?? (vprasanj > 0 ? undefined : zive[0]);
+  if (!s) return null;
+  const n = s.odlocitev === "odobritev" ? sejaPoId(st, s.id).n : null;
+  return { seja: s.id, fokus: n ? `ork-odl-${n.id}` : s.stanje === "caka" ? "seja-caka" : "" };
+}
+
 /** Naslov seje projekta je lastnikov cilj brez pripisa o pripravljeni mapi. */
 export const naslovProjekta = (p: Pick<Projekt, "cilj">) => p.cilj.split("\n\n[Pripravljena delovna mapa:")[0]!;
 

@@ -39,7 +39,7 @@ test("zivo obmocje doka: potrditev in (na Domovu) poslusanje ter prepisovanje; n
     assert.equal(napovedDoka({ napoved: false, nacin: "potrditev", vrstica: "x", glas }), null, "Pogovor napoveduje sam");
   }
   const dok = vir("dok.tsx");
-  assert.match(dok, /const napovedano = napovedDoka\(\{ napoved, nacin: s\.nacin, vrstica: s\.vrstica, glas \}\);/);
+  assert.match(dok, /const napovedano = napovedDoka\(\{ napoved, nacin: s\.nacin, vrstica: s\.vrstica, glas, nalogaCaka: s\.nalogaCaka \}\);/);
   assert.match(dok, /<p className="sr-only" role="status" aria-live="polite">\{napovedano \? `\$\{t2\(napovedano\.kljuc\)\}\$\{napovedano\.dodatek \? `: \$\{napovedano\.dodatek\}` : ""\}` : ""\}<\/p>/);
   assert.match(vir("okvir.tsx"), /napoved=\{naStrani\.napoved\}/, "okvir poda odlocitev strani, ne stalnega true");
 });
@@ -114,10 +114,10 @@ test("napaka branja koledarja pred prvim uspehom je sporocilo s ponovitvijo, ne 
   assert.equal(stanjeKoledarja({ prebrano: false, napaka: true }), "napaka");
   assert.equal(stanjeKoledarja({ prebrano: true, napaka: true }), "znano", "prej nalozeni zapisi ostanejo (napaka ni prazen dan)");
   assert.equal(stanjeKoledarja({ prebrano: true, napaka: false }), "znano");
-  const cipi = cipiDomova({ klicev: 1, dogodkov: null, tekocih: 0, vnosov: 0, koledarNapaka: true });
+  const cipi = cipiDomova({ klicev: 1, dogodkov: null, tekocih: 0, koledarNapaka: true });
   assert.equal(cipi.find((c) => c.id === "dogodki")?.napaka, true);
   assert.equal(cipi.filter((c) => c.napaka).length, 1, "samo cip koledarja");
-  assert.equal(cipiDomova({ klicev: 1, dogodkov: null, tekocih: 0, vnosov: 0 }).find((c) => c.id === "dogodki")?.napaka, undefined);
+  assert.equal(cipiDomova({ klicev: 1, dogodkov: null, tekocih: 0 }).find((c) => c.id === "dogodki")?.napaka, undefined);
   const p = vir("pogovor.tsx");
   assert.match(p, /koledarSeznamFn\(\)\.then\(\(z\) => \{ setZapisi\(z\); setNapakaBranja\(false\); \}, \(\) => setNapakaBranja\(true\)\);/);
   assert.doesNotMatch(p.slice(p.indexOf("export function useDanes"), p.indexOf("export function DanesPregled")), /setZapisi\(\[\]\)/, "napaka branja nikoli ne postane prazen dan");
@@ -133,7 +133,7 @@ test("odrezana vrstica stanja na Domovu ima celo besedilo v namigu (title)", () 
 });
 
 test("vikanje: novi in spremenjeni kljuci Domova in doka so v isti obliki (prej »vaše dovoljenje« ob »tvojo potrditev«)", () => {
-  const kljuci = ["dokCaka", "domPrazno", "dokPoslusam", "mikZankaKonec", "mikZankaUstavljena", "mikZankaCakaPotrditev", "pozPotrditev", "domStanjeMirno", "vrstaZadrzanaPotrditev", "pozPotrditevSpremenjena", "domDelaPripravljena", "domStanjeCaka", "sdCaka", "pozPrazno", "domCipVnos"] as const;
+  const kljuci = ["dokCaka", "domPrazno", "dokPoslusam", "mikZankaKonec", "mikZankaUstavljena", "mikZankaCakaPotrditev", "pozPotrditev", "domStanjeMirno", "vrstaZadrzanaPotrditev", "pozPotrditevSpremenjena", "domDelaPripravljena", "sdCaka", "pozPrazno"] as const;
   for (const k of kljuci) {
     // ime kartice »Čaka tebe« (naslov iz skice lastnika) je v narekovajih in ni nagovor
     assert.doesNotMatch(sl2[k].replace(/»[^«]*«/g, ""), /\btvoj|\b[Tt]i\b|\bnate\b|\btebe\b|\bPreberi\b|\bPoglej\b|\bpošlji\b|\bzavrzi\b|naložiš|\bKlikni\b/u, `${k}: ${sl2[k]}`);
@@ -141,13 +141,9 @@ test("vikanje: novi in spremenjeni kljuci Domova in doka so v isti obliki (prej 
   }
   assert.match(sl2.pozPotrditev, /vašo potrditev/);
   assert.match(sl2.domStanjeMirno, /\bvam\b/);
-  assert.match(sl2.domStanjeCaka, /^Čaka na vas: \{n\}\. Poglejte kartico »Čaka tebe«\.$/);
   // pregled delte 0259 (najdba 14): znacka, cip in prazna plosca so bili v tikanju ob vikanju iste strani
   assert.equal(sl2.sdCaka, "Čaka vas");
-  assert.equal(sl2.domCipVnos, "Čaka vas");
   assert.equal(sl2.pozPrazno, "Nič ne čaka na vas.");
-  // ime kartice v stavku je natanko naslov kartice (naslov iz skice lastnika ostane)
-  assert.ok(sl2.domStanjeCaka.includes(`»${sl2.domCakaTebe}«`));
 });
 
 test("neuporabljeni novi kljuci so odstranjeni iz obeh jezikov", () => {

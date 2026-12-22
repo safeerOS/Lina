@@ -3,10 +3,11 @@
  * stanja, korak in seznam gumbov. Gumbe z zetonom zgradi NadzorZanke (ena instanca, v doku); kartica jih samo razporedi (lina-dela.tsx).
  * »Premor« iz skice ni med gumbi: streznik pozna ustavi / dovoli / zavrni / nadaljuj / naredil_sem / zapri_zaslon, premora ne.
  */
+import type { DeloNalog } from "../../lib/lina/seje.ts";
 import { stanjeZanke, type StanjeDela } from "./stanje-dela.ts";
 
-export type NacinKartice = "neznano" | "miruje" | "dela" | "potrditev" | "polovica" | "caka_tebe" | "konec";
-export type GumbKartice = "zaslon" | "ustavi" | "potek" | "dovoli" | "zavrni" | "nadaljuj" | "naredil_sem" | "zapri_zaslon" | "skrij";
+export type NacinKartice = "neznano" | "miruje" | "dela" | "potrditev" | "polovica" | "caka_tebe" | "konec" | "naloga";
+export type GumbKartice = "zaslon" | "ustavi" | "potek" | "dovoli" | "zavrni" | "nadaljuj" | "naredil_sem" | "zapri_zaslon" | "skrij" | "odpri" | "ustavi_nalogo";
 
 const ODGOVOR: Record<string, { nacin: NacinKartice; gumbi: GumbKartice[] }> = {
   caka_potrditev: { nacin: "potrditev", gumbi: ["dovoli", "zavrni"] },
@@ -15,13 +16,17 @@ const ODGOVOR: Record<string, { nacin: NacinKartice; gumbi: GumbKartice[] }> = {
 };
 const KONEC = new Set(["koncano", "ustavljeno", "napaka"]);
 
-export function stanjeKartice(st: { faza: string; korak?: unknown; najvec?: unknown } | null, koncanViden: boolean): {
+export function stanjeKartice(st: { faza: string; korak?: unknown; najvec?: unknown } | null, koncanViden: boolean, naloge: DeloNalog | null = null): {
   nacin: NacinKartice;
   stanje: StanjeDela;
   gumbi: GumbKartice[];
   /** pravi korak in meja korakov s streznika; null, ko ju ni (nikoli izmisljen delez) */
   korak: { k: number; n: number } | null;
 } {
+  // C6: naloga orkestratorja, ko zanka na Lininem zaslonu ne tece (koncana zanka je ne skrije)
+  if (naloge && naloge.caka + naloge.tece > 0 && !(st && (st.faza === "dela" || st.faza in ODGOVOR))) {
+    return { nacin: "naloga", stanje: naloge.caka > 0 ? "caka" : "izvaja", gumbi: ["odpri", ...(naloge.ustavi ? (["ustavi_nalogo"] as const) : []), "zaslon"], korak: null };
+  }
   if (!st) return { nacin: "neznano", stanje: "pripravljena", gumbi: ["zaslon"], korak: null };
   const tece = st.faza === "dela" || st.faza in ODGOVOR;
   if (tece) {

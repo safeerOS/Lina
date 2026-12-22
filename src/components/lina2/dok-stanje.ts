@@ -4,10 +4,11 @@
  * Zamisel treh majhnih oken (pika, vrstica, tabletka): Abhishek764/opensky, licenca MIT; koda je nasa. Komentarji brez sumnikov.
  */
 import type { Beseda2 } from "./besedila.ts";
+import type { DeloNalog } from "../../lib/lina/seje.ts";
 import { stanjeZanke, type StanjeDela } from "./stanje-dela.ts";
 
 export type NacinDoka = "pika" | "vrstica" | "potrditev" | "konec";
-export type GumbDoka = "mikrofon" | "vnos" | "zaslon" | "dovoli" | "zavrni" | "nadaljuj" | "naredil_sem" | "ustavi" | "skrij" | "vec";
+export type GumbDoka = "mikrofon" | "odloci" | "vnos" | "zaslon" | "dovoli" | "zavrni" | "nadaljuj" | "naredil_sem" | "ustavi" | "skrij" | "vec" | "odpri" | "ustavi_nalogo";
 export type GlasDoka = "mirno" | "poslusam" | "prepisujem";
 /** Stanje zanke, kot ga vrne streznik; `potek` in `trajanje` sta novi polji, zato se bereta obrambno. */
 export type ZankaDoka = { faza: string; cilj?: string; opis?: string; izid?: string; zadnje?: string; potek?: unknown; trajanje?: unknown };
@@ -26,7 +27,7 @@ export function podDokom(v: { razsirjeno: boolean; kartica: boolean; napaka: boo
 const TECE = new Set(["dela", "caka_potrditev", "caka_tebe", "polovica"]);
 const KONEC = new Set(["koncano", "ustavljeno", "napaka"]);
 
-export function stanjeDoka(v: { zanka: ZankaDoka | null; glas: GlasDoka; vnosov: number; koncanViden: boolean; nadzorDrugje?: boolean; vnosDrugje?: boolean; skrijDrugje?: boolean }): {
+export function stanjeDoka(v: { zanka: ZankaDoka | null; glas: GlasDoka; vnosov: number; koncanViden: boolean; nadzorDrugje?: boolean; vnosDrugje?: boolean; skrijDrugje?: boolean; naloge?: DeloNalog | null }): {
   nacin: NacinDoka;
   stanje: StanjeDela;
   vrstica: string;
@@ -39,19 +40,27 @@ export function stanjeDoka(v: { zanka: ZankaDoka | null; glas: GlasDoka; vnosov:
   odprtoPrivzeto: boolean;
   potek: string[];
   trajanje: TrajanjeDoka | null;
+  /** prikazana je naloga orkestratorja, ki caka lastnika (napoved bralniku) */
+  nalogaCaka: boolean;
 } {
   const z = v.zanka;
   const faza = z?.faza ?? "miruje";
   const tece = TECE.has(faza);
-  const konec = KONEC.has(faza) && v.koncanViden;
+  // C6: delo orkestratorja; zanka na zaslonu in glas imata prednost, koncana zanka pa ne skrije dela, ki tece ali caka
+  const nalog = !tece && v.naloge && v.naloge.caka + v.naloge.tece > 0 ? v.naloge : null;
+  const konec = KONEC.has(faza) && v.koncanViden && !nalog;
   const glas = !tece && !konec && v.glas !== "mirno";
-  const nacin: NacinDoka = faza === "caka_potrditev" ? "potrditev" : tece || glas ? "vrstica" : konec ? "konec" : "pika";
+  const nacin: NacinDoka = faza === "caka_potrditev" ? "potrditev" : tece || glas || nalog ? "vrstica" : konec ? "konec" : "pika";
   const stevec = Math.max(0, Math.floor(v.vnosov) || 0);
-  const stanje: StanjeDela = tece || konec ? stanjeZanke(faza) : glas ? "izvaja" : stevec > 0 ? "caka" : "pripravljena";
+  const stanje: StanjeDela = tece || konec ? stanjeZanke(faza) : glas ? "izvaja" : nalog ? (nalog.caka > 0 ? "caka" : "izvaja") : stevec > 0 ? "caka" : "pripravljena";
   const gumbi: GumbDoka[] = ["mikrofon"];
   // med potrditvijo je vnos, ki ga Lina potrebuje, prav ta potrditev: stevec bi samo odrinil Dovoli / Zavrni
   // Domov ima stevilo v vrstici povzetka in kartici »Čaka tebe«: gumb v doku bi ga podvojil (in pri 901-1280 px dodal vrstico glave)
-  if (stevec > 0 && faza !== "caka_potrditev" && !v.vnosDrugje) gumbi.push("vnos");
+  if (stevec > 0 && faza !== "caka_potrditev" && !nalog?.caka && !v.vnosDrugje) gumbi.push("vnos");
+  // Domov: gumba sta v kartici »Lina dela«
+  if (nalog && !v.vnosDrugje) gumbi.push("odpri", ...(nalog.ustavi ? (["ustavi_nalogo"] as const) : []));
+  // vrstica »Čaka vas · potrditev: naloga«: klik odpre mesto z besedilom in gumbi (Domov kartica, Pogovor plosca, drugje razsiritev doka)
+  if (faza === "caka_potrditev") gumbi.push("odloci");
   if (!v.nadzorDrugje && (tece || konec)) {
     gumbi.push("zaslon");
     if (faza === "caka_potrditev") gumbi.push("dovoli", "zavrni");
@@ -63,7 +72,7 @@ export function stanjeDoka(v: { zanka: ZankaDoka | null; glas: GlasDoka; vnosov:
   return {
     nacin,
     stanje,
-    vrstica: tece ? z?.opis || z?.zadnje || z?.cilj || "" : konec ? z?.izid || "" : "",
+    vrstica: tece ? z?.opis || z?.zadnje || z?.cilj || "" : konec ? z?.izid || "" : nalog && !glas ? nalog.cilj : "",
     vrsticaKljuc: glas ? (v.glas === "poslusam" ? "dokPoslusam" : "dokPrepisujem") : null,
     gumbi,
     stevec,
@@ -71,6 +80,7 @@ export function stanjeDoka(v: { zanka: ZankaDoka | null; glas: GlasDoka; vnosov:
     odprtoPrivzeto: faza === "caka_potrditev" && gumbi.includes("vec"),
     potek,
     trajanje: trajanjeKoraka(z?.trajanje),
+    nalogaCaka: Boolean(nalog?.caka) && !glas,
   };
 }
 
@@ -119,7 +129,9 @@ export function dokNaStrani(stran: string): { nadzorDrugje: boolean; napoved: bo
  * drugega zivega obmocja za »poslusam« / »prepisujem« (znacka stanja je zunaj aria-live), zanka poslusanja pa mikrofon odpre sama.
  * Besedilo se zamenja samo ob spremembi stanja, zato se napove enkrat. null = nic (na Pogovoru napoveduje plosca).
  */
-export function napovedDoka(v: { napoved: boolean; nacin: NacinDoka; vrstica: string; glas: GlasDoka }): { kljuc: Beseda2; dodatek: string } | null {
+export function napovedDoka(v: { napoved: boolean; nacin: NacinDoka; vrstica: string; glas: GlasDoka; nalogaCaka?: boolean }): { kljuc: Beseda2; dodatek: string } | null {
+  // vprasanje naloge orkestratorja napove dok na VSEH straneh (plosca Pogovora pozna samo zanko zaslona)
+  if (v.nalogaCaka) return { kljuc: "dokCaka", dodatek: v.vrstica };
   if (!v.napoved) return null;
   if (v.nacin === "potrditev") return { kljuc: "dokCaka", dodatek: v.vrstica };
   return v.glas === "mirno" ? null : { kljuc: v.glas === "poslusam" ? "dokPoslusam" : "dokPrepisujem", dodatek: "" };

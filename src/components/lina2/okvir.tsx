@@ -2,9 +2,10 @@ import { useRouter } from "@tanstack/react-router";
 import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { namestiMostNareka } from "./narek-most.ts";
 import { LinaDesk } from "@/components/lina-desk.tsx";
-import { izberiModelFn, logoutFn, obvestiloPosodobitveFn, stanjePosodobitveFn, stanjeVprasanjAgentovFn, telefonZaLinijoFn } from "@/lib/lina/functions.ts";
+import { izberiModelFn, listCalls, logoutFn, obvestiloPosodobitveFn, stanjeOrkestratorjaFn, stanjePosodobitveFn, stanjeVprasanjAgentovFn, telefonZaLinijoFn, ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
 import type { ObvestiloPosodobitve } from "@/lib/lina/posodobitev-samodejno.server.ts";
-import { t } from "@/lib/lina/besedila.ts";
+import { jezikVmesnika, t } from "@/lib/lina/besedila.ts";
+import { stavekDejanja } from "@/lib/lina/stavek-dejanja.ts";
 import { oznakaLinije, type OznakaLinije, type TelefonLinije } from "@/lib/lina/oznaka-linije.ts";
 import { kliciZaPrikaz, steviloNovih } from "@/lib/lina/imenik.ts";
 import { datumGlave, uraGlave, type RazdelekLine } from "@/lib/lina/ui-videz.ts";
@@ -18,6 +19,8 @@ import { ZvezkiPanel } from "./zvezki.tsx";
 // grafi: knjiznica grafov samo v brskalniku in sele ob odprtju strani
 const GrafiPanel = lazy(() => import("../grafi/grafi.tsx"));
 import { KontrolaTiskaPanel } from "./kontrola-tiska.tsx";
+import { deloNalog } from "@/lib/lina/seje.ts";
+import { intervalVidno } from "@/components/vidno-interval.ts";
 import { AsistentPanel, OpomnikiVOzadju, useDanes } from "./pogovor.tsx";
 import { NadzorZanke } from "./nadzor-zanke.tsx";
 import { Dok } from "./dok.tsx";
@@ -35,6 +38,9 @@ import { UkaznaVrstica } from "./ukazna-vrstica.tsx";
 import { viriZaPlosco, vnosovZunajDomova, type ZankaPozornosti } from "./pozornost.ts";
 import { useViriPozornosti } from "./pozornost.tsx";
 import { dokNaStrani } from "./dok-stanje.ts";
+import { istiKlici } from "./domov-izbira.ts";
+import { odpriVir } from "./kaj-potrebuje-tebe.tsx";
+import { useStanjeSej } from "./seje.tsx";
 import { dodajVPolje } from "./zanka-poslusanja.ts";
 import { OgledZaslona, pokaziLininZaslon } from "./ogled-zaslona.tsx";
 
@@ -50,7 +56,7 @@ const KLJUC_MENIJA = "lina2-menu-zmanjsan";
 const KLJUC_OBVESTILA_POSODOBITVE = "lina-obvestilo-posodobitve";
 
 /** Z2 (posvet zasnove 19. 12. 2026): edino mesto stanja linije in mozganov (glava okvirja). */
-export function StanjeGlave({ oznaka, mozgani, ponudnik, onOdpriLinijo }: { oznaka: OznakaLinije; mozgani: boolean; ponudnik?: string | null; onOdpriLinijo: () => void }) {
+export function StanjeGlave({ oznaka, mozgani, ponudnik, onOdpriLinijo, onOdpriMozgane }: { oznaka: OznakaLinije; mozgani: boolean; ponudnik?: string | null; onOdpriLinijo: () => void; /** UI-6: »Možgani niso povezani« je pot do njihove nastavitve */ onOdpriMozgane?: () => void }) {
   const pika = oznaka.ton === "ok" ? "lina2-pika-ok" : oznaka.ton === "zaprta" ? "lina2-pika-slaba" : "lina2-pika-neznano";
   return (
     <p className="lina2-stanje" role="status">
@@ -59,7 +65,9 @@ export function StanjeGlave({ oznaka, mozgani, ponudnik, onOdpriLinijo }: { ozna
         <button type="button" className="lina2-stanje-gumb" aria-label={t("linOznakaOdpri")} onClick={onOdpriLinijo}>{t(oznaka.kljuc)}</button>
       ) : <span>{t(oznaka.kljuc)}</span>}
       <span className="lina2-loci" aria-hidden="true">·</span>
-      <span>{mozgani ? `${t2("mozganiDa")}: ${ponudnik ?? "OK"}` : t2("mozganiNe")}</span>
+      {mozgani || !onOdpriMozgane ? (
+        <span>{mozgani ? `${t2("mozganiDa")}: ${ponudnik ?? "OK"}` : t2("mozganiNe")}</span>
+      ) : <button type="button" className="lina2-stanje-gumb" onClick={onOdpriMozgane}>{t2("mozganiNe")}</button>}
     </p>
   );
 }
@@ -208,7 +216,7 @@ export function Lina2Okvir(props: Props) {
   const [vnosov, setVnosov] = useState(0);
   const [odpriPozornost, setOdpriPozornost] = useState(0);
   const [zdaj, setZdaj] = useState<Date | null>(null);
-  const vnosRef = useRef<HTMLInputElement>(null);
+  const vnosRef = useRef<HTMLTextAreaElement>(null);
   // Izbirnik modela za pogovor (kot pri Claudu in ChatGPT): izbira velja za odgovore asistentke, ne za klice.
   const [pogovorModel, setPogovorModel] = useState(props.brain.pogovor ?? null);
   useEffect(() => {
@@ -274,7 +282,54 @@ export function Lina2Okvir(props: Props) {
     return () => { ziv = false; clearInterval(c); document.removeEventListener("visibilitychange", osvezi); };
   }, []);
 
-  const { nepreverjeniCount: novihKlicev } = usePreverjeniKlici(props.calls);
+  // UI-3: klic, ki pride ob odprtem Domovu ali strani Klici, se pokaze sam; ob napaki ostanejo prejsnji klici
+  const [klici, setKlici] = useState(props.calls);
+  useEffect(() => setKlici(props.calls), [props.calls]);
+  useEffect(() => {
+    if (aktivnaStran !== "domov" && aktivnaStran !== "klic") return;
+    let ziv = true;
+    const osvezi = () => void listCalls().then((n) => { if (ziv) setKlici((prej) => (istiKlici(prej, n) ? prej : n)); }).catch(() => undefined);
+    osvezi();
+    const ustavi = intervalVidno(osvezi, 10_000);
+    return () => { ziv = false; ustavi(); };
+  }, [aktivnaStran]);
+  // UI-4: klic, izbran na Domovu; stran Klici ga odpre in pomakne v pogled, ob odhodu z nje se pozabi
+  const [izbranKlic, setIzbranKlic] = useState<string | null>(null);
+  useEffect(() => { if (aktivnaStran !== "klic") setIzbranKlic(null); }, [aktivnaStran]);
+  function odpriKlic(sid: string) {
+    drsniki.current.klic = 0; // zapomnjeni polozaj strani ne sme preglasiti izbranega klica
+    setIzbranKlic(sid);
+    pojdi("klic");
+  }
+  const { nepreverjeniCount: novihKlicev } = usePreverjeniKlici(klici);
+
+  // C6: stanje nalog orkestratorja bere okvir ENKRAT (dok, kartica »Lina dela« in Naloge)
+  const sejeStanje = useStanjeSej(true, 10_000);
+  const [stanjeSej, setStanjeSej] = sejeStanje;
+  const delo = useMemo(() => deloNalog(stanjeSej, (orodje, predogled) => stavekDejanja(orodje, predogled, jezikVmesnika())), [stanjeSej]);
+  const [napakaNaloge, setNapakaNaloge] = useState("");
+  async function ustaviNalogo() {
+    if (!delo?.ustavi) return;
+    setNapakaNaloge("");
+    const r = await ukazOrkestratorjaFn({ data: { ukaz: { vrsta: "ustavi", id: delo.ustavi } } }).catch(() => null);
+    if (r?.ok) setStanjeSej(r.stanje);
+    else setNapakaNaloge(t2("dokUstaviNapaka"));
+  }
+  // C5: »Odpri« odpre sejo, ki caka (sveze stanje PRED izbiro), ne praznega obrazca nove naloge
+  const [odpriSejo, setOdpriSejo] = useState(0);
+  useEffect(() => { if (aktivnaStran !== "racunalnik") setOdpriSejo(0); }, [aktivnaStran]);
+  async function odpriVprasanje() {
+    const st = await stanjeOrkestratorjaFn().catch(() => null);
+    if (st) setStanjeSej(st);
+    setOdpriSejo(Date.now());
+    pojdi("racunalnik");
+  }
+  // UI-7: pokaze, kaj je obstalo, in v prazno ukazno polje da OSNUTEK prosnje (poslje ga lastnik)
+  function zataknilo() {
+    pojdi("domov");
+    setOdpriPozornost(Date.now());
+    setIskanje((prej) => (prej.trim() ? prej : t2("zatVprasanje")));
+  }
   // skica lastnika 20. 12. 2026: dogodki in opomniki dneva se berejo ENKRAT tukaj; znacka Koledar v meniju ter cip in kartica na Domovu kazejo isto stevilo
   const danes = useDanes();
   const dogodkovDanes = danes.pregled ? danes.vrstice.length : 0;
@@ -381,6 +436,20 @@ export function Lina2Okvir(props: Props) {
   }
 
   pojdiRef.current = pojdi;
+
+  // en preklop mikrofona za dok in lupino (Ctrl+Alt+P, main.js preklopiMikrofonPogovora); brez te funkcije lupina javi, da mikrofona na strani ni
+  function preklopiMikrofon() {
+    setGlas(Date.now());
+    // mikrofon snema samo ob vidnem pogovoru: z Nalog in drugih strani klik najprej odpre Pogovor
+    if (naStrani.mikNaPogovor) pojdi("pogovor");
+  }
+  const mikrofonRef = useRef(preklopiMikrofon);
+  mikrofonRef.current = preklopiMikrofon;
+  useEffect(() => {
+    const w = window as Window & { __linaMikrofon?: () => void };
+    w.__linaMikrofon = () => mikrofonRef.current();
+    return () => { delete w.__linaMikrofon; };
+  }, []);
 
   // Z8: `/` (zunaj vnosa) in Ctrl+K skoceta v ukazno polje zaslona (Domov: ukazna vrstica, Pogovor: polje pogovora); drugje odpre Domov.
   /** Fokus v ukazno polje zaslona; kjer ga ni, najprej odpre Domov (bliznjici `/` in Ctrl+K ter »Iskanje« v hitrem dostopu). */
@@ -526,6 +595,10 @@ export function Lina2Okvir(props: Props) {
                 <span className="sr-only">{t(oznaka.kljuc)}</span>
               </p>
             ) : null}
+            <button type="button" className="lina2-nav-gumb" title={zmanjsan ? t2("zatGumb") : undefined} onClick={zataknilo}>
+              <Ikona ime="znanje" />
+              <span className="lina2-nav-besedilo">{t2("zatGumb")}</span>
+            </button>
             {props.brezGesla ? null : (
               <button
                 type="button"
@@ -563,11 +636,11 @@ export function Lina2Okvir(props: Props) {
               napoved={naStrani.napoved}
               onStanje={setZanka}
               onZaslon={pokaziLininZaslon}
-              onMikrofon={() => {
-                setGlas(Date.now());
-                // mikrofon snema samo ob vidnem pogovoru: z Nalog in drugih strani klik najprej odpre Pogovor
-                if (naStrani.mikNaPogovor) pojdi("pogovor");
-              }}
+              onMikrofon={preklopiMikrofon}
+              naloge={delo}
+              napakaNaloge={delo ? napakaNaloge : ""}
+              onOdpriNalogo={() => void odpriVprasanje()}
+              onUstaviNalogo={() => void ustaviNalogo()}
               onPozornost={() => {
                 if (aktivnaStran !== "domov") pojdi("domov");
                 setOdpriPozornost(Date.now());
@@ -580,7 +653,7 @@ export function Lina2Okvir(props: Props) {
                 </svg>
                 {novihKlicev > 0 ? <span className="lina2-znacka-st">{novihKlicev}</span> : null}
               </button>
-              <StanjeGlave oznaka={oznaka} mozgani={Boolean(mozgani)} ponudnik={props.brain.vodi ?? props.brain.provider} onOdpriLinijo={() => pojdi("linija")} />
+              <StanjeGlave oznaka={oznaka} mozgani={Boolean(mozgani)} ponudnik={props.brain.vodi ?? props.brain.provider} onOdpriLinijo={() => pojdi("linija")} onOdpriMozgane={() => odpriVir("preklop", (s) => pojdi(s as Stran))} />
               <p className="lina2-ura" suppressHydrationWarning>
                 <strong>{ura}</strong>
                 <span>{datum}</span>
@@ -595,7 +668,7 @@ export function Lina2Okvir(props: Props) {
             ) : null}
             {aktivnaStran === "domov" ? (
               <DomovPanel
-                calls={props.calls}
+                calls={klici}
                 podjetje={props.line.catalog.company.name}
                 linija={oznaka}
                 onOdpri={(z) => (jeStran(z, nacin) ? pojdi(z) : undefined)}
@@ -614,6 +687,10 @@ export function Lina2Okvir(props: Props) {
                 danes={danes}
                 onMestoDela={setMestoDela}
                 imeLastnika={props.pravila.imeLastnika ?? ""}
+                telefonLinije={telefon}
+                mozgani={Boolean(mozgani)}
+                onOdpriKlic={odpriKlic}
+                onVprasanja={() => void odpriVprasanje()}
                 vnos={
                   // lastnik 20. 12. 2026: vnos je del okna pogovora na Domovu (prej lepljiva vrstica na dnu strani)
                   <UkaznaVrstica vrednost={iskanje} onVrednost={setIskanje} onPoslji={posljiUkaz} vnosRef={vnosRef} onMikrofon={() => setGlas(Date.now())} />
@@ -630,6 +707,9 @@ export function Lina2Okvir(props: Props) {
               ) : null}
               <AsistentPanel
                 naloge={aktivnaStran === "racunalnik"}
+                sejeStanje={sejeStanje}
+                odpriSejo={odpriSejo}
+                onSejaOdprta={() => setOdpriSejo(0)}
                 dodatekStanja={platnoZDelom ? null : <NadzorZanke zVnosom={aktivnaStran === "racunalnik"} />}
                 onNaloge={(b) => pojdi(b ? "racunalnik" : "pogovor")}
                 cakaVprasanj={vprasanj}
@@ -648,12 +728,12 @@ export function Lina2Okvir(props: Props) {
               </div>
             ) : null}
             {aktivnaStran === "koledar" ? <KoledarPanel /> : null}
-            {aktivnaStran === "imenik" ? <ImenikPanel calls={props.calls} /> : null}
+            {aktivnaStran === "imenik" ? <ImenikPanel calls={klici} /> : null}
             {aktivnaStran === "novice" ? <NovicePanel /> : null}
             {aktivnaStran === "mediji" ? <MedijiPanel /> : null}
             {aktivnaStran === "kontrola" ? <KontrolaTiskaPanel /> : null}
             {aktivnaStran === "poraba" ? <PorabaPanel /> : null}
-            {aktivnaStran === "zvezki" ? <ZvezkiPanel klici={props.calls} /> : null}
+            {aktivnaStran === "zvezki" ? <ZvezkiPanel klici={klici} /> : null}
             {aktivnaStran === "grafi" ? (
               <Suspense fallback={null}>
                 <GrafiPanel />
@@ -661,7 +741,14 @@ export function Lina2Okvir(props: Props) {
             ) : null}
             {aktivnaStran === "klic" ? (
               <PrevzetiKliciPanel
-                calls={props.calls}
+                key={izbranKlic ?? "vsi"}
+                calls={klici}
+                zacetniKlic={izbranKlic}
+                onVAsistentko={(b) => {
+                  // T6: OSNUTEK v ukazno polje (nikoli setUkaz, ta poslje takoj)
+                  setIskanje((prej) => dodajVPolje(prej, b));
+                  vUkaznoPolje();
+                }}
                 storage={props.storage}
                 pravila={props.pravila}
                 telefonLinije={telefon}
