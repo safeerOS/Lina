@@ -170,6 +170,16 @@ export async function zaznajPregledProjekta(mapa: string): Promise<PregledProjek
     jeziki.add("TypeScript");
   }
 
+  // 1b. Node brez skripte test in brez drugega orodja (nov programček): *.test.js in test/*.js najde `node --test` sam
+  if (testnaOrodja.size === 0) {
+    const mapaTest = ima("test") && (await lstat(path.join(mapa, "test")).catch(() => null))?.isDirectory() ? await readdir(path.join(mapa, "test")).catch(() => []) : [];
+    if (vnosi.some((i) => /\.test\.[cm]?js$/.test(i)) || mapaTest.some((i) => /\.[cm]?js$/.test(i))) {
+      jeziki.add("JavaScript (Node.js)");
+      testnaOrodja.add("node:test");
+      dodajUkaz("node --test");
+    }
+  }
+
   // 2. Gradle (Android / Kotlin / Java)
   const gradleDatoteka = ["build.gradle.kts", "build.gradle", "app/build.gradle.kts", "app/build.gradle"].find(
     (rel) => ima(rel.split("/")[0]!),
