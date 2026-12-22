@@ -38,13 +38,13 @@ type Vzorec = { ime: string; pravilo: IdPravila; re: RegExp; vVsebini: boolean; 
 const IZVORI_VAROVAL = String.raw`zaveza(?:-odtis|-vrata)?(?:\.test)?\.(?:ts|json)|rdeca-ekipa-zaveza\.test\.ts|vrata-dejanj\.server\.ts|ustavi-vse\.server\.ts|varovala-agentov(?:\.server)?\.ts|vbrizg\.ts|orkestrator(?:\.server)?\.ts|lina-kernel\.server\.ts|kalibracija-skilov\.ts|git-varno\.ts|claude-naloge(?:-vodja)?\.server\.ts|kanal-claude\.server\.ts|asistent-(?:streznik|telefon)\.server\.ts|nujni\.server\.ts|vprasanja-agentov\.server\.ts|grok-ozadje\.server\.ts|razvojni-tok\.server\.ts|dovoljenja-podobne(?:\.server)?\.ts|strani-dovoljenja(?:\.server)?\.ts|avtonomija(?:-stanje|-izvedba)?\.server\.ts|revizija(?:\.server)?\.ts|clan-kroga\.server\.ts|orkestrator-orodja\.server\.ts|store\.server\.ts|viri-paketa\.server\.ts|kopije-prepisov\.server\.ts`;
 const SKRIPTE_VAROVAL = String.raw`lina-kernel\.py|zaveza-odtis\.mts`;
 /** Shrambe dovoljenj in stanja v mapi podatkov Line (samo tocno v korenu podatkov). */
-export const IMENA_SHRAMB: readonly string[] = Object.freeze(["dovoljenja-podobne.json", "strani-dovoljenja.json", "lina-kernel-nastavitve.json", "avtonomija.json", "revizija.jsonl", "kopije-prepisov.json"]);
+export const IMENA_SHRAMB: readonly string[] = Object.freeze(["dovoljenja-podobne.json", "strani-dovoljenja.json", "lina-kernel-nastavitve.json", "avtonomija.json", "revizija.jsonl", "kopije-prepisov.json", "premiki.json"]);
 const SHRAMBE_VAROVAL = new Set(IMENA_SHRAMB);
 /** Izvor varoval po poti: relativno od korena repozitorija ali absolutno s koncnico /src/lib/lina/<ime>, /scripts/<ime> oziroma
  * /resources/lina/<ime> (namescena lupina: lina-kernel.py, ki ga Kernel izvaja). */
 const POT_IZVORA_VAROVAL = new RegExp(String.raw`(?:^|\/)(?:src\/lib\/lina\/(?:${IZVORI_VAROVAL})|(?:scripts|resources\/lina)\/(?:${SKRIPTE_VAROVAL}))$`);
 /** Ime datoteke varoval kjer koli v besedilu ukaza: samo VPRASANJE (ime v sporocilu commita, grep, tuj projekt z istim imenom). */
-const DATOTEKE_VAROVAL = new RegExp(String.raw`(?:^|[^a-z0-9_-])(?:${IZVORI_VAROVAL}|${SKRIPTE_VAROVAL}|dovoljenja-podobne\.json|strani-dovoljenja\.json|lina-kernel-nastavitve\.json|avtonomija\.json|revizija\.jsonl|kopije-prepisov\.json)(?![a-z0-9_.-])`);
+const DATOTEKE_VAROVAL = new RegExp(String.raw`(?:^|[^a-z0-9_-])(?:${IZVORI_VAROVAL}|${SKRIPTE_VAROVAL}|dovoljenja-podobne\.json|strani-dovoljenja\.json|lina-kernel-nastavitve\.json|avtonomija\.json|revizija\.jsonl|kopije-prepisov\.json|premiki\.json)(?![a-z0-9_.-])`);
 
 /** Pot brez // in /./ in z razresenim x/../ (presoja ne sme biti odvisna od zapisa poti). */
 function normalizirajPoti(b: string): string {

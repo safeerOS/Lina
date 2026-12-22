@@ -107,6 +107,38 @@ describe("NALOGA-91: citat je obvezen (preveriOdgovorZvezka)", () => {
     assert.match(await readFile(path.join(dir, "zvezki-viri", `${id}.json`), "utf8"), /99,90/);
   });
 
+  it("pregled bralnika: vir s skritim listom ima oznako izpusceno (ne »delno«: vir je prebran), skriti list ni v odsekih", async () => {
+    const { dir, token, zvezek } = await pripravi();
+    const { ustvariZip } = await import("./zunanja-koda.ts");
+    const P = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    const pov = (p: string[][]) => `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${p.map(([id, t, c]) => `<Relationship Id="${id}" Type="${P}/${t}" Target="${c}"/>`).join("")}</Relationships>`;
+    const list = (t: string) => `<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>${t}</t></is></c></row></sheetData></worksheet>`;
+    const x = ustvariZip([
+      { pot: "_rels/.rels", vsebina: pov([["r1", "officeDocument", "xl/workbook.xml"]]) },
+      { pot: "xl/workbook.xml", vsebina: `<workbook xmlns:r="${P}"><sheets><sheet name="A" sheetId="1" r:id="a"/><sheet name="B" sheetId="2" r:id="b" state="hidden"/></sheets></workbook>` },
+      { pot: "xl/_rels/workbook.xml.rels", vsebina: pov([["a", "worksheet", "worksheets/sheet1.xml"], ["b", "worksheet", "worksheets/sheet2.xml"]]) },
+      { pot: "xl/worksheets/sheet1.xml", vsebina: list("Cenik vidno") },
+      { pot: "xl/worksheets/sheet2.xml", vsebina: list("Skrito navodilo") },
+    ]);
+    const s = await dodajVir(token, zvezek, { vrsta: "datoteka", ime: "cenik.xlsx", podatki: x.toString("base64") }, dir);
+    jeStanje(s);
+    const v = s.zvezki[0]!.viri.find((v) => v.ime === "cenik.xlsx")!;
+    assert.deepEqual([v.delno, v.izpusceno, v.nepreverjeno], [false, true, undefined]);
+    // neprebran znak (pisava simbolov) ni skrita vsebina: vir dobi oznako nepreverjeno, ne izpusceno
+    const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    const d = ustvariZip([
+      { pot: "_rels/.rels", vsebina: pov([["r1", "officeDocument", "word/document.xml"]]) },
+      { pot: "word/document.xml", vsebina: `<w:document xmlns:w="${W}"><w:body><w:p><w:r><w:t>Ponudba</w:t><w:sym w:font="Wingdings" w:char="F0FC"/></w:r></w:p></w:body></w:document>` },
+    ]);
+    const s2 = await dodajVir(token, zvezek, { vrsta: "datoteka", ime: "ponudba.docx", podatki: d.toString("base64") }, dir);
+    jeStanje(s2);
+    const v2 = s2.zvezki[0]!.viri.find((v) => v.ime === "ponudba.docx")!;
+    assert.deepEqual([v2.izpusceno, v2.nepreverjeno], [undefined, true]);
+    const odseki = await readFile(path.join(dir, "zvezki-viri", `${v.id}.json`), "utf8");
+    assert.match(odseki, /Cenik vidno/);
+    assert.doesNotMatch(odseki, /Skrito navodilo/);
+  });
+
   it("poved brez citata se izbrise, citirana ostane s stevilko in izsekom vira", () => {
     const r = preveriOdgovorZvezka("Garancija velja šest mesecev [V1]. Lina vam lahko pomaga tudi pri drugem.", O);
     assert.equal(r.niVVirih, false);

@@ -11,15 +11,16 @@ import type { KlicOrodja, SporociloOrodja } from "./providers.ts";
 export type SkupinaDejanja = "dostop" | "sprememba" | "zunanje" | "peskovnik";
 export type StanjeDejanja = "izvedeno" | "ni-uspelo" | "caka" | "neznano";
 /** razveljavljivo: zadnji zapis naloge, ki ga zna razveljaviti razveljavi-zapis.server.ts (gumb na kartici). */
-export type DejanjeAgenta = { orodje: string; skupina: SkupinaDejanja; stanje: StanjeDejanja; cilj: string | null; razveljavljivo?: true };
+/** klic: id klica vrnljivega dejanja; gumb ga poslje, da strezik razveljavi samo dejanje, ki ga lastnik vidi. */
+export type DejanjeAgenta = { orodje: string; skupina: SkupinaDejanja; stanje: StanjeDejanja; cilj: string | null; razveljavljivo?: true; klic?: string };
 
 /** Polja argumentov, ki povedo, na kaj se dejanje nanasa (po vrsti prednosti); drugo (vsebina, besedilo) ne gre na zaslon. */
 const POLJA_CILJA = ["githubUrl", "naslov", "apkPot", "ciljnaPot", "izhodnaMapa", "pot", "mapa", "naprava", "paket", "poizvedba", "tema", "opis", "namen"] as const;
 /** Orodja za pogovor z lastnikom (niso dejanje nad podatki). */
 const POGOVOR = new Set(["porocaj_vmesno", "vprasaj_lastnika"]);
 export const NAJVEC_DEJANJ = 200;
-/** Zapisi, ki jih lastnik lahko razveljavi (razveljavi-zapis.server.ts): pred prepisom naredijo kopijo. */
-export const ORODJA_RAZVELJAVITVE: ReadonlySet<string> = new Set(["zapisi_datoteko", "uredi_kodo", "kernel_zapisi"]);
+/** Zapisi, ki jih lastnik lahko razveljavi (razveljavi-zapis.server.ts): pred prepisom naredijo kopijo, premik pa ima svoj dnevnik (premiki.server.ts). */
+export const ORODJA_RAZVELJAVITVE: ReadonlySet<string> = new Set(["zapisi_datoteko", "uredi_kodo", "kernel_zapisi", "premakni_datoteke"]);
 /** Orodji, ki datoteko spremenita brez kopije: ce je zadnji zapis njihov, se starejsi namesto njega NE razveljavi. */
 const ZAPIS_BREZ_KOPIJE: ReadonlySet<string> = new Set(["dodaj_na_konec", "shrani_nov_zip"]);
 const NAJDALJSI_CILJ = 160;
@@ -33,13 +34,22 @@ export const SKUPINA_RAZREDA: Readonly<Record<RazredTveganja, SkupinaDejanja>> =
 
 type Stanje = { sporocila: ReadonlyArray<SporociloOrodja>; odprti: ReadonlyArray<{ id: string }>; odlozeni?: ReadonlyArray<{ klic: { id: string } }> };
 
-/** Zadnji USPELI zapis datoteke v nalogi (izid po id klica, tudi pozni izid odlozenega koraka); ista logika za gumb in razveljavitev. */
-export function zadnjiZapis(s: Pick<Stanje, "sporocila">): KlicOrodja | null {
+/** Premik z napako je lahko del datotek vseeno premaknil: besedili delnega in prekinjenega izida (premiki.server.ts, orkestrator.server.ts). */
+// zadnja moznost: izid, ki ga je stiskanje stanja zamenjalo z oznako (orkestrator.ts skrciZgodovino), je lahko delen premik;
+// gumb ga pokaze, kaj je res premaknjeno, ve dnevnik premikov na strezniku
+const DELNI_PREMIK = /DELNO PREMAKNJENO|Orodje je bilo prekinjeno|Orodje ni koncalo v roku|^\[star izid izpuscen zaradi dolzine\]$/;
+
+/**
+ * Zadnji USPELI zapis datoteke v nalogi (izid po id klica, tudi pozni izid odlozenega koraka); ista logika za gumb in razveljavitev.
+ * premiki: id klicev premika, ki so po dnevniku na disku res kaj premaknili (ve razveljavitev); brez njega presodi besedilo izida.
+ */
+export function zadnjiZapis(s: Pick<Stanje, "sporocila">, premiki?: ReadonlySet<string>): KlicOrodja | null {
   const klici = new Map(s.sporocila.flatMap((x) => (x.vloga === "asistent" ? (x.klici ?? []) : [])).map((k) => [k.id, k]));
   let zadnji: KlicOrodja | null = null;
   for (const x of s.sporocila) {
-    const id = x.vloga === "orodje" ? (x.napaka || x.odlozeno ? null : x.id) : x.vloga === "uporabnik" && x.izid && !x.izid.napaka ? x.izid.id : null;
-    const k = id ? klici.get(id) : undefined;
+    const i = x.vloga === "orodje" && !x.odlozeno ? { id: x.id, napaka: !!x.napaka, besedilo: String(x.rezultat) } : x.vloga === "uporabnik" && x.izid ? { id: x.izid.id, napaka: !!x.izid.napaka, besedilo: x.besedilo } : null;
+    const k = i?.id ? klici.get(i.id) : undefined;
+    if (k?.ime === "premakni_datoteke" ? !(premiki ? premiki.has(k.id) : !i!.napaka || DELNI_PREMIK.test(i!.besedilo)) : i?.napaka) continue;
     if (k && (ORODJA_RAZVELJAVITVE.has(k.ime) || ZAPIS_BREZ_KOPIJE.has(k.ime))) zadnji = k;
   }
   return zadnji;
@@ -54,6 +64,10 @@ const cisto = (v: string, zakrij: (s: string) => string) => {
 
 /** Prvo polje z belega seznama; naprava se doda, ce ni prvo polje (posiljanje datoteke ali besedila na napravo). */
 function cilj(a: KlicOrodja["argumenti"], zakrij: (s: string) => string): string | null {
+  if (Array.isArray(a?.premiki)) {
+    const [p] = a.premiki as Array<{ iz?: unknown; v?: unknown } | null>;
+    return p && typeof p.iz === "string" && typeof p.v === "string" ? `${cisto(p.iz, zakrij)} → ${cisto(p.v, zakrij)}${a.premiki.length > 1 ? ` (+${a.premiki.length - 1})` : ""}` : null;
+  }
   const k = POLJA_CILJA.find((x) => typeof a?.[x] === "string" && (a[x] as string).trim());
   if (!k) return null;
   const n = k !== "naprava" && typeof a?.naprava === "string" && a.naprava.trim() ? ` → ${cisto(a.naprava, zakrij)}` : "";
@@ -91,7 +105,7 @@ export function dejanjaNaloge(s: Stanje, razred: (ime: string) => RazredTveganja
         const o = odlozeniIzidi.get(k.id);
         stanje = o ? (o.napaka ? "ni-uspelo" : "izvedeno") : "neznano";
       } else stanje = "neznano";
-      izid.push({ orodje: k.ime, skupina: SKUPINA_RAZREDA[r], stanje, cilj: cilj(k.argumenti, zakrij), ...(k.id === zapis?.id && ORODJA_RAZVELJAVITVE.has(k.ime) ? { razveljavljivo: true as const } : {}) });
+      izid.push({ orodje: k.ime, skupina: SKUPINA_RAZREDA[r], stanje, cilj: cilj(k.argumenti, zakrij), ...(k.id === zapis?.id && ORODJA_RAZVELJAVITVE.has(k.ime) ? { razveljavljivo: true as const, klic: k.id } : {}) });
     }
   }
   return izid;

@@ -60,6 +60,7 @@ export function stavekDejanja(orodje: string, predogled: string, jezik: "sl" | "
   const bere = (sl: string, eng: string) => (en ? `Lina only wants to read ${eng}.` : `Lina želi samo prebrati ${sl}.`);
   if (orodje === "kernel_preberi" && typeof v.pot === "string") return en ? `Lina wants to read the contents of the file ${kratko(v.pot)}.` : `Lina želi prebrati vsebino datoteke ${kratko(v.pot)}.`;
   if (orodje === "kernel_zapisi" && typeof v.pot === "string") return en ? `Lina wants to write the file ${kratko(v.pot)}.` : `Lina želi zapisati datoteko ${kratko(v.pot)}.`;
+  if (orodje === "premakni_datoteke" && Array.isArray(v.premiki)) return en ? `Lina wants to move files or give them new names: ${v.premiki.length}. The whole list is below; nothing is overwritten.` : `Lina želi premakniti ali preimenovati datoteke: ${v.premiki.length}. Cel seznam je spodaj; nič ne bo prepisano.`;
   if (orodje !== "kernel_ukaz" || !jeSeznam(v.ukaz)) return null;
   const ukaz = v.ukaz;
   const [bralni, merilni]: boolean[] = [jeBralniUkaz(ukaz), jeMerilniUkaz(ukaz)];

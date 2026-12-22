@@ -2,10 +2,12 @@
  * Naloga 19 (lastnik 25. 11. 2026, F2): prava orodja orkestratorja. Vsako ima definicijo (JSON shema), razred tveganja in potrditev:
  * - branje brez potrditve: seznam_mape, preberi_datoteko (samo dovoljene mape lastnika, brez skritih poti in mape podatkov Line,
  *   meja velikosti), poisci_v_znanju (naucena znanja in spomin pogovorov, samo branje);
+ * - branje: izracunaj_tabelo (tocne vsote iz CSV/XLSX, racuna tabela-racun.ts);
  * - splet (razred zunanje, brez potrditve): isci_splet (Brave), preberi_stran (splet.ts: javni https, IP preverjen pred povezavo,
  *   robots, meje; prazna stran prek TinyFish, ce je kljuc). Zahteva na splet nese podatke VEN (naslov, poizvedba), zato caka lastnika,
  *   ko je naloga okuzena ali je ze prebrala zasebne lokalne podatke (potrditevPoZasebnih);
  * - pisanje (vedno enkratna potrditev lastnika): zapisi_datoteko (nikoli prepis brez izrecnega prepisi, brez brisanja), ustvari_opomnik.
+ * - premakni_datoteke: premik in preimenovanje do 100 datotek z eno potrditvijo CELEGA seznama za ta klic (premiki.server.ts), brez prepisa.
  * - ustvari_sliko (zunanje, brez potrditve): opis gre v lastnikov projekt Google; caka lastnika samo, ko je naloga okuzena ali je ze
  *   prebrala zasebne podatke (potrditevPoZasebnih, lastnik 26. 11. 2026).
  * - obstojeca koda (T-12, 21. 12. 2026): zapisi_datoteko, dodaj_na_konec in uredi_kodo vprasajo za vsak klic (potrdiSprememboKode).
@@ -247,6 +249,16 @@ export const potrdiSprememboKode = (root: string) => async (a: Record<string, un
   return (await jeKoda(p.pot)) || poStarem;
 };
 
+/** Vir ali cilj premika: pravila drugih orodij zapisa in branja skupaj, sicer bi preimenovanje kljuc.pem v kljuc.txt obslo zascito branja. */
+const smePremik = (root: string) => async (pot: string, ustvariMape: boolean): Promise<{ pot: string } | { napaka: string }> => {
+  const p = await dovoljenaPot(root, pot, "pisi", { ustvariMape });
+  if ("napaka" in p) return p;
+  if (SKRIVNOSTNO_IME.test(path.basename(p.pot))) return napaka("Datoteke s skrivnostmi (kljuc, poverilnice, okolje) ne premikam.");
+  if (await jeVZunanjiKodi(root, p.pot)) return napaka("Zunanje kode ne premikam.");
+  const glavno = await (await razvoj()).razlogProtiUrejanju(root, p.pot);
+  return glavno ? napaka(glavno) : { pot: p.pot };
+};
+
 /**
  * Naloga 19b N5: razlog, zakaj izid preberi_datoteko NI dobesedna vsebina datoteke (null = je): daljsa od enega kosa, neveljaven UTF-8,
  * nevidni znaki ali oznake, ki jih ovojnica spremeni, ali zakrite skrivnosti. Brez stanja (velja tudi po ponovnem zagonu): pri prepisu se
@@ -312,10 +324,87 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
           const { izvleciBesedilo, MEJE_LASTNIKA } = await import("./dokument-izvlecek.server.ts");
           const iz = await izvleciBesedilo(path.basename(p.pot), await readFile(p.pot), MEJE_LASTNIKA);
           const prerez = iz.skrajsano ? "\nPOZOR: prebran je samo zacetek dokumenta; to povej lastniku in ne racunaj skupnih vsot." : "";
-          return { ok: true, rezultat: `Dokument ${path.basename(p.pot)} (${iz.vrsta}):${prerez}\n${iz.besedilo}` };
+          // lastnikov da 21. 12.: kaj je izpusceno (samo vrsta, nikoli skrita vsebina), da Lina to pove lastniku
+          const vrste = { skrito: "skrito besedilo ali skrite vrstice, stolpci, celice", skritiListi: "skriti listi", nevidniZnaki: "nevidni znaki", neprebrano: "znaki ali stevilke seznamov, ki jih bralnik ne zna prebrati" } as const;
+          const izpuscene = (iz.izpusceno ?? []).filter((x) => x !== "pregled") as Array<keyof typeof vrste>;
+          const izpust = izpuscene.length
+            ? `\nPOZOR: del dokumenta ni prebran (${izpuscene.map((x) => vrste[x]).join(", ")}): Word ali Excel ga ne pokazeta ali ga bralnik ne zna prebrati, zato ga ni v besedilu spodaj; povej lastniku.`
+            : "";
+          const pregled = iz.izpusceno?.includes("pregled") ? "\nPOZOR: vidnosti dela besedila ni bilo mogoce preveriti (besedilo je spodaj, a morda ga lastnik v dokumentu ne vidi); ce je pomembno, povej lastniku." : "";
+          return { ok: true, rezultat: `Dokument ${path.basename(p.pot)} (${iz.vrsta}):${prerez}${izpust}${pregled}\n${iz.besedilo}` };
         } catch (e) {
           const r = (e as { razlog?: string }).razlog;
           return napaka(r === "pdfSken" ? "PDF je skeniran (brez besedila); potrebno je OCR." : `Dokumenta ni mogoce prebrati${r ? ` (${r})` : ""}.`);
+        }
+      },
+    },
+    {
+      // Tocen izracun: racuna koda, ne model (tabela-racun.ts); samo lastnikova naloga, znanje za klice tega ne vidi
+      razred: "branje",
+      zasebniIzid: true,
+      definicija: {
+        ime: "izracunaj_tabelo",
+        opis: "Tocno izracuna iz tabele CSV ali XLSX (racun, izpisek, preglednica): sestej, prestej, povprecje, najmanj, najvec, filtriraj, zdruzi po stolpcu. Sum, count, average, min, max, filter, group by. Za vsote vedno uporabi to orodje, ne racunaj sam. Stolpec je ime iz glave ali mesto #1, #2. Izid lastniku povej z opozorili (izpuscene vrstice, nerazumljene celice, valute, delna tabela).",
+        parametri: {
+          type: "object",
+          properties: {
+            pot: { type: "string", maxLength: 512 },
+            racun: { type: "string", enum: ["sestej", "prestej", "povprecje", "najmanj", "najvec", "filtriraj"] },
+            stolpec: { type: "string", maxLength: 200 },
+            skupina: { type: "string", maxLength: 200, description: "Zdruzi po tem stolpcu." },
+            filter: {
+              type: "array",
+              maxItems: 5,
+              items: {
+                type: "object",
+                properties: { stolpec: { type: "string", maxLength: 200 }, pogoj: { type: "string", enum: ["enako", "vsebuje", "vecje", "manjse", "vsaj", "najvec"] }, vrednost: { type: "string", maxLength: 200 } },
+                required: ["stolpec", "pogoj", "vrednost"],
+              },
+            },
+            zapis: { type: "string", enum: ["sl", "en"], description: "Samo ko orodje pove, da so stevila dvoumna in je lastnik izbral: sl 1.234,56, en 1,234.56." },
+            list: { type: "integer", minimum: 1, maximum: 30, description: "List XLSX, ko jih je vec." },
+            zVsotami: { type: "boolean", description: "Samo ce lastnik izrecno zeli: steje tudi vrstice z oznako vsote (Skupaj); privzeto so izpuscene." },
+            vsoteVrstice: { type: "array", maxItems: 200, items: { type: "integer", minimum: 1 }, description: "Stevilke vrstic, ki po lastnikovi besedi NISO podatki (vsota, davek, povzetek, glava, naslov). Prazen seznam ni odgovor." },
+            podatkiVrstice: { type: "array", maxItems: 200, items: { type: "integer", minimum: 1 }, description: "Stevilke vrstic, ki po lastnikovi besedi SO podatki; sprejme vsako obstojeco vrstico. Pri vec tabelah v listu stevilka prve vrstice pomeni celo tabelo." },
+          },
+          required: ["pot", "racun"],
+        },
+      },
+      izvedi: async (a) => {
+        const p = await dovoljenaPot(root, a.pot, "beri");
+        if ("napaka" in p) return napaka(p.napaka);
+        const { MEJE_LASTNIKA, surovIzvlecek } = await import("./dokument-izvlecek.server.ts");
+        if (!/\.(?:csv|xlsx|xlsm)$/i.test(p.pot)) return napaka("Datoteka ni tabela CSV ali XLSX.");
+        // preverba in branje iz istega odprtega deskriptorja (brez povezave): vmesna zamenjava poti ne podtakne druge datoteke
+        let bajti: Buffer;
+        try {
+          const f = await odpriBrezPovezave(p.pot, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+          try {
+            const st = await f.stat();
+            if (!st.isFile()) return napaka("Pot ni navadna datoteka.");
+            if (st.size > MEJE_LASTNIKA.bajtov) return napaka("Tabela je prevelika (najvec 15 MB).");
+            bajti = await f.readFile();
+          } finally {
+            await f.close();
+          }
+        } catch {
+          return napaka("Pot ni navadna datoteka.");
+        }
+        if (bajti.length > MEJE_LASTNIKA.bajtov) return napaka("Tabela je prevelika (najvec 15 MB).");
+        try {
+          const iz = await surovIzvlecek(path.basename(p.pot), bajti, { ...MEJE_LASTNIKA, znakov: 2_000_000 });
+          if (!iz.vrstice) return napaka("Datoteka ni tabela CSV ali XLSX.");
+          const { izracunajTabelo } = await import("./tabela-racun.ts");
+          const r = izracunajTabelo({ ...iz, vrstice: iz.vrstice }, a as unknown as import("./tabela-racun.ts").ZahtevaRacuna);
+          if (!r.ok) return r;
+          // opozorili DELNI IZID in NEUJEMANJE ostaneta na vrhu izida
+          const vrstice = r.rezultat.split("\n");
+          const n = vrstice.findIndex((x) => !/^(?:DELNI IZID|NEUJEMANJE):/.test(x));
+          vrstice.splice(n < 0 ? vrstice.length : n, 0, `Izracun iz ${path.basename(p.pot)}:`);
+          return { ok: true, rezultat: vrstice.join("\n") };
+        } catch (e) {
+          const r = (e as { razlog?: string }).razlog;
+          return napaka(`Tabele ni mogoce prebrati${r ? ` (${r})` : ""}.`);
         }
       },
     },
@@ -859,6 +948,44 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
           throw e;
         }
         return { ok: true, rezultat: `Prepisano: ${p.pot} (${vsebina.length} znakov; prejsnja razlicica je shranjena).` };
+      },
+    },
+    {
+      // Potrditev velja za TA seznam: potrditevZa true ustavi tudi Turbo, enojno potrditev in odobren nacrt
+      razred: "pisanje",
+      potrditev: true,
+      potrditevZa: async () => true,
+      zavrnitevZa: async (a) => {
+        const { preveriPremike } = await import("./premiki.server.ts");
+        const r = await preveriPremike(root, a.premiki, a.ustvariMape === true, smePremik(root));
+        return "napaka" in r ? r.napaka : null;
+      },
+      rokMs: 10 * 60_000,
+      definicija: {
+        ime: "premakni_datoteke",
+        opis: "Premakni ali preimenuj eno ali vec datotek v dovoljenih mapah lastnika (move files, renaming, batch, arhiviraj, uredi v mape). Podaj ves seznam naenkrat: lastnik ga potrdi enkrat in lahko cel sklop povrne. Najvec 100 parov iz -> v s celimi potmi; samo navadne datoteke, cilj ne sme obstajati, brez prepisa in brisanja. Ce mapa cilja se ne obstaja, dodaj ustvariMape: true.",
+        parametri: {
+          type: "object",
+          properties: {
+            premiki: {
+              type: "array",
+              maxItems: 100,
+              items: { type: "object", properties: { iz: { type: "string", maxLength: 512 }, v: { type: "string", maxLength: 512 } }, required: ["iz", "v"] },
+            },
+            ustvariMape: { type: "boolean" },
+          },
+          required: ["premiki"],
+        },
+      },
+      izvedi: async (a, k) => {
+        if (k.potrjeno !== true) return napaka("Premik datotek potrdi lastnik.");
+        const { premakni } = await import("./premiki.server.ts");
+        const premiki = a.premiki as Array<{ iz: string; v: string }>;
+        // sled urejanja (vrata »narejeno«) samo za par, ki je prestal preverbo in vrata, tik pred njegovim premikom
+        const zacni = async (p: { iz: string; v: string }) => {
+          for (const pot of [p.iz, p.v]) await (await razvoj()).zabeleziUrejanje(root, pot, k.nalogaId);
+        };
+        return premakni(root, premiki, { nalogaId: k.nalogaId, klicId: k.klicId ?? "", ustvariMape: a.ustvariMape === true, signal: k.signal }, { dovoli: smePremik(root), zacni });
       },
     },
     {

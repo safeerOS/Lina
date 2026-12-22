@@ -546,6 +546,8 @@ export const JEDRO_ORODIJ: ReadonlyArray<string> = [
   "isci_v_kodi", "zapisi_datoteko", "uredi_kodo", "zazeni_preizkuse", "stanje_razvoja", "kernel_ukaz",
   // skrajsan izpis orodja napoti na isci_v_izpisu: brez njega v jedru bi vsak tak korak stal en krog vec
   "isci_v_izpisu",
+  // lastnik 21. 12. 2026: racun iz tabel in premik datotek brez dodatnega kroga poisci_orodja
+  "izracunaj_tabelo", "premakni_datoteke",
 ];
 
 /** T-11 (lastnik 21. 12. 2026): izjava delavca o izidu naloge projekta; nikoli se ne ugiba iz besedila odgovora. */

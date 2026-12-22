@@ -70,6 +70,8 @@ function Vir({ z, v, zaposlen, onDejanje }: { z: Zvezek; v: VirZvezka; zaposlen:
         <span className="text-xs text-[var(--color-moss)]">
           {v.znakov.toLocaleString()} {tZ("znakov")}
           {v.delno ? ` · ${tZ("delno")}` : ""}
+          {v.izpusceno ? ` · ${tZ("izpusceno")}` : ""}
+          {v.nepreverjeno ? ` · ${tZ("nepreverjeno")}` : ""}
         </span>
         <label className="flex items-center gap-1 text-xs">
           <input type="checkbox" checked={v.vKontekstu} disabled={zaposlen} onChange={(e) => onDejanje({ dejanje: "kontekst", zvezek: z.id, vir: v.id, vKontekstu: e.target.checked })} />

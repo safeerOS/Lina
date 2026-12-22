@@ -3,6 +3,7 @@
  * ze ima kopije-prepisov.server.ts; tu se samo dokaze, KATERI zapis je bil zadnji in da je na disku se tocno to, kar je zapisala Lina
  * (SHA-256 vsebine iz podpisanega stanja naloge). Karkoli drugega (lastnikova poznejsa sprememba, nejasno prejsnje stanje) = zavrnitev.
  * Datoteka, ki jo je Lina ustvarila, gre v smetnjak sistema (nikoli unlink), njena vsebina pred tem med prejsnje razlicice.
+ * Premik vec datotek (premakni_datoteke) se vrne kot cel sklop po svojem dnevniku (premiki.server.ts), nikoli zapis pred njim namesto njega.
  * Klicatelja sta samo lastnikov stavek v pogovoru in gumb na kartici naloge: to NI orodje modela (orkestrator-orodja) in ne lokalni ukaz,
  * ki bi ga smeli MCP, povezava OS, postopek ali ukazna vrstica. Komentarji brez sumnikov.
  */
@@ -20,6 +21,7 @@ import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 import { jeZankaNalogeVTeku, orkestrator, type Orkestrator, type StanjeNaloge } from "./orkestrator.server.ts";
 import { jeWindows } from "./platforma.server.ts";
 import { znotrajPoti } from "./pot-znotraj.ts";
+import { povrniSklop, sklopiNaloge, type RazlogPremika, type Sklop } from "./premiki.server.ts";
 import { potPowershell } from "./pozarni-zid.server.ts";
 import { zapisiRevizijo } from "./revizija.server.ts";
 import { resolveDataDir, zamenjajDatoteko } from "./store.server.ts";
@@ -44,7 +46,7 @@ const BESEDILA = {
     niPodprto: "Zadnjo datoteko je zapisalo orodje {orodje}; zanj prejšnjega stanja nimam, zato je nisem spremenila: {pot}",
     ustavljeno: "Vklopljeno je »Ustavi vse«, zato datotek ne spreminjam.",
     pot: "Datoteka ni v mapi, kamor smem pisati, ali pa pot vodi prek povezave. Nisem je spremenila: {pot}",
-    niDatoteke: "Datoteke ni več na disku; morda je zapis že razveljavljen: {pot}",
+    niDatoteke: "Datoteke ni več na disku; morda je zapis že razveljavljen ali pa je bila datoteka pozneje premaknjena: {pot}",
     obe: "Datoteka se je po mojem zapisu spremenila, zato nisem ničesar odstranila. Ostali sta obe: {pot} in {razlog}.",
     drugoIme: "Datoteke nisem odstranila, je pa zdaj v isti mapi pod drugim imenom: {razlog}. Prej je bila: {pot}.",
     dolgoIme: "Ime datoteke je predolgo, da bi jo varno umaknila v smetnjak. Nisem je spremenila: {pot}",
@@ -58,6 +60,14 @@ const BESEDILA = {
     smetnjak: "Smetnjak za to datoteko ni na voljo, zato je nisem odstranila: {pot}",
     obnovljena: "Razveljavljeno. Datoteka je spet taka kot pred mojim zapisom ({cas}): {pot}. Tudi razveljavljeno vsebino lahko vrnete v Nastavitvah pri »Prejšnje različice datotek«.",
     vSmeteh: "Razveljavljeno. Datoteko, ki sem jo ustvarila ({cas}), sem premaknila v smetnjak: {pot}. Vrnete jo lahko tudi v Nastavitvah pri »Prejšnje različice datotek«.",
+    premikNejasen: "Dnevnika premikov ne morem zanesljivo prebrati ali pa se ne ujema z nalogo, zato nisem spremenila ničesar.",
+    premikZe: "Ta premik je že vrnjen ({cas}); ničesar nisem spremenila.",
+    zapisDrug: "Gumb kaže dejanje, ki ni več zadnje vrnljivo dejanje te naloge (morda je že razveljavljeno). Ničesar nisem spremenila; prejšnje dejanje razveljavite v pogovoru z »razveljavi«.",
+    premikNi: "Premik se ni izvedel: datoteke so na prejšnjih mestih ({cas}). Ničesar nisem spremenila.",
+    premikStar: "Moj zadnji premik datotek je starejši od enega dne ({cas}), zato ga s stavkom ne vrnem. Uporabite gumb »Razveljavi zadnji premik datotek« na tisti nalogi.",
+    premikVrnjen: "Razveljavljeno. Datoteke so spet na prejšnjih mestih ({stevilo}).{razlog}",
+    premikDelno: "Vrnila sem {stevilo} datotek. Te so ostale, kjer so:{razlog}",
+    prazneMape: "Prazne mape, ki sem jih ustvarila, ostanejo:",
     odstranjena: "Razveljavljeno. Datoteko, ki sem jo ustvarila ({cas}), sem odstranila: {pot}. Njena vsebina je shranjena v Nastavitvah pri »Prejšnje različice datotek«; če je koš v sistemu Windows vklopljen, je tudi v njem.",
   },
   en: {
@@ -69,7 +79,7 @@ const BESEDILA = {
     niPodprto: "The last file was written by the tool {orodje}; I have no previous state for it, so I did not change it: {pot}",
     ustavljeno: "\"Stop everything\" is on, so I am not changing files.",
     pot: "The file is not in a folder I may write to, or its path goes through a link. I did not change it: {pot}",
-    niDatoteke: "The file is no longer on the disk; the write may already be undone: {pot}",
+    niDatoteke: "The file is no longer on the disk; the write may already be undone, or the file was moved later: {pot}",
     obe: "The file changed after my write, so I did not remove anything. Both are still there: {pot} and {razlog}.",
     drugoIme: "I did not remove the file, but it is now in the same folder under another name: {razlog}. It used to be: {pot}.",
     dolgoIme: "The file name is too long to move the file to the trash safely. I did not change it: {pot}",
@@ -83,9 +93,30 @@ const BESEDILA = {
     smetnjak: "The trash is not available for this file, so I did not remove it: {pot}",
     obnovljena: "Undone. The file is again as it was before my write ({cas}): {pot}. You can also bring back the undone content in Settings under \"Previous file versions\".",
     vSmeteh: "Undone. I moved the file I had created ({cas}) to the trash: {pot}. You can also bring it back in Settings under \"Previous file versions\".",
+    premikNejasen: "I cannot reliably read the move log, or it does not match the task, so I did not change anything.",
+    premikZe: "This move is already undone ({cas}); I did not change anything.",
+    zapisDrug: "The button shows an action that is no longer the last action of this task that can be undone (it may already be undone). I did not change anything; undo the earlier action in the chat with »undo«.",
+    premikNi: "The move did not happen: the files are in their previous places ({cas}). I did not change anything.",
+    premikStar: "My last file move is more than a day old ({cas}), so I do not undo it from a chat message. Use the \"Undo last file move\" button on that task.",
+    premikVrnjen: "Undone. The files are back in their previous places ({stevilo}).{razlog}",
+    premikDelno: "I moved back {stevilo} files. These stayed where they are:{razlog}",
+    prazneMape: "Empty folders I created stay:",
     odstranjena: "Undone. I removed the file I had created ({cas}): {pot}. Its content is saved in Settings under \"Previous file versions\"; if the Windows Recycle Bin is on, the file is there too.",
   },
 } as const;
+
+const RAZLOGI_PREMIKA: Record<"sl" | "en", Record<RazlogPremika, string>> = {
+  sl: {
+    zaseden: "na prejšnjem mestu je že druga datoteka", spremenjen: "datoteka se je po premiku spremenila", niVec: "datoteke ni več tam",
+    mapa: "mapa ni več dosegljiva ali dovoljena", kopija: "izvirnik je že na prejšnjem mestu, tu je ostala druga kopija", prekinjeno: "prekinjeno",
+    ustavljeno: "vklopljeno je »Ustavi vse«", vrata: "zavrnila varovala", napaka: "sistem premika ni dovolil",
+  },
+  en: {
+    zaseden: "another file is already in the previous place", spremenjen: "the file changed after the move", niVec: "the file is no longer there",
+    mapa: "the folder is no longer available or allowed", kopija: "the original is already in its previous place, a second copy stayed here", prekinjeno: "interrupted",
+    ustavljeno: "\"Stop everything\" is on", vrata: "refused by the safeguards", napaka: "the system did not allow the move",
+  },
+};
 
 const KONCNE_FAZE = ["koncano", "ustavljeno", "napaka"];
 const DAN_MS = 24 * 60 * 60_000;
@@ -210,13 +241,14 @@ function vSmetnjakSistema(pot: string): Promise<void> {
  * Razveljavi zadnji zapis naloge `nalogaId`; brez id velja nazadnje spremenjena preverjena naloga. Lastnika preveri razveljaviKotLastnik.
  * Ne vrze: vsak izid je stavek za lastnika.
  */
-export async function razveljaviZadnjiZapis(dir?: string, nalogaId?: string, odv: OdvisnostiRazveljavitve = {}): Promise<IzidRazveljavitve> {
+/** klic: id dejanja, ki ga kaze gumb; strezik razveljavi samo, ce je to se vedno zadnji zapis (gumb ne ve za dnevnik premikov). */
+export async function razveljaviZadnjiZapis(dir?: string, nalogaId?: string, odv: OdvisnostiRazveljavitve = {}, klic?: string): Promise<IzidRazveljavitve> {
   const root = resolveDataDir(dir);
   const jezik = await razresiJezikUporabnika(root);
   const b = BESEDILA[jezik];
-  const izid = (ok: boolean, k: keyof typeof b, pot = "", dod: { orodje?: string; razlog?: string; cas?: string } = {}): IzidRazveljavitve => ({
+  const izid = (ok: boolean, k: keyof typeof b, pot = "", dod: { orodje?: string; razlog?: string; cas?: string; stevilo?: string } = {}): IzidRazveljavitve => ({
     ok,
-    sporocilo: b[k].replace(/\{(pot|orodje|razlog|cas)\}/g, (_, i: "pot" | "orodje" | "razlog" | "cas") => (i === "pot" ? pot : dod[i] ?? "")).trim(),
+    sporocilo: b[k].replace(/\{(pot|orodje|razlog|cas|stevilo)\}/g, (_, i: "pot" | "orodje" | "razlog" | "cas" | "stevilo") => (i === "pot" ? pot : dod[i] ?? "")).trim(),
   });
   if (await ustavljenoVse(root)) return izid(false, "ustavljeno");
   const naloge = odv.naloge ?? orkestrator(dir);
@@ -226,9 +258,64 @@ export async function razveljaviZadnjiZapis(dir?: string, nalogaId?: string, odv
   if (!s || s.nepreverjeno) return izid(false, "niNaloge");
   if (!KONCNE_FAZE.includes(s.faza) || jeZankaNalogeVTeku(s.id)) return izid(false, "tece");
 
-  const k = zadnjiZapis(s);
-  if (!k) return izid(false, "niZapisa");
+  // dnevnik premikov ve vec kot izid klica: prekinjen ali delen premik je tudi premik
+  // samo sklopi, ki imajo se kaj premaknjenega: v celoti vrnjen premik ne steje vec, na vrsto pride zapis pred njim
+  let sklopi: Sklop[];
+  let vsiSklopi: Sklop[];
+  try {
+    vsiSklopi = await sklopiNaloge(root, s.id);
+    sklopi = vsiSklopi.filter((x) => x.pari.some((p) => p.stanje === "zacet" || p.stanje === "premaknjen"));
+  } catch {
+    return izid(false, "premikNejasen");
+  }
+  // premik brez zapisa v dnevniku (obrezan star dnevnik): brez njega ne vemo, ali je vrnjen, zato zapisa pred njim ne razveljavimo
+  const poBesedilu = zadnjiZapis(s);
+  const uspel = (id: string) => s.sporocila.some((x) => (x.vloga === "orodje" && !x.odlozeno && x.id === id && !x.napaka) || (x.vloga === "uporabnik" && x.izid?.id === id && !x.izid.napaka));
+  if (poBesedilu?.ime === "premakni_datoteke" && uspel(poBesedilu.id) && !vsiSklopi.some((x) => x.klic === poBesedilu.id)) return izid(false, "premikNejasen");
+  let k = zadnjiZapis(s, new Set(sklopi.map((x) => x.klic)));
+  // sesutje sredi premika: klic nima izida v sporocilih, dnevnik pa ve, da se je zacel; velja, ce zapis ni dokazano poznejsi
+  const zIzidom = new Set(s.sporocila.map((x) => (x.vloga === "orodje" && !x.odlozeno ? x.id : x.vloga === "uporabnik" ? x.izid?.id : undefined)));
+  const brezIzida = sklopi.filter((x) => !zIzidom.has(x.klic)).at(-1);
+  if (brezIzida && k?.id !== brezIzida.klic) {
+    // cas izbranega zapisa neznan (dogodki izgubljeni): ne vemo, kaj je poznejse
+    const c = k && casKlica(s, k.id);
+    if (k && !c) return izid(false, "premikNejasen");
+    if (!(c && c.do > brezIzida.cas)) {
+      k = s.sporocila.flatMap((x) => (x.vloga === "asistent" ? (x.klici ?? []) : [])).find((x) => x.id === brezIzida.klic) ?? null;
+      if (!k) return izid(false, "premikNejasen");
+    }
+  }
+  if (klic !== undefined && k?.id !== klic) {
+    const vrnjen = vsiSklopi.filter((x) => x.klic === klic).at(-1);
+    return vrnjen && vrnjen.pari.every((p) => p.stanje === "vrnjen" || p.stanje === "caka") ? izid(false, "premikZe", "", { cas: datumInUra(new Date(vrnjen.cas), jezik) }) : izid(false, "zapisDrug");
+  }
+  if (!k) return izid(false, sklopi.length ? "premikNejasen" : "niZapisa");
   const a = k.argumenti ?? {};
+  if (k.ime === "premakni_datoteke") {
+    const sklop = sklopi.filter((x) => x.klic === k.id).at(-1);
+    if (!sklop) return izid(false, "premikNejasen");
+    const cas = datumInUra(new Date(sklop.cas), jezik);
+    // dnevnik ni podpisan, stanje naloge je: vrne se samo par, ki ga je lastnik res potrdil
+    const potrjeni = new Set((Array.isArray(a.premiki) ? a.premiki : []).map((x: { iz?: unknown; v?: unknown } | null) => JSON.stringify([x?.iz, x?.v])));
+    if (!sklop.pari.every((p) => potrjeni.has(JSON.stringify([p.iz, p.v])))) return izid(false, "premikNejasen");
+    if (nalogaId === undefined && Date.now() - Date.parse(sklop.cas) > DAN_MS) return izid(false, "premikStar", "", { cas });
+    const dovoli = async (p: string) => {
+      const prava = await kanonicnaPot(p);
+      return prava && (await smePisati(root, prava)) ? { pot: prava } : { napaka: "" };
+    };
+    const r = await povrniSklop(root, sklop, { dovoli }).catch(() => null);
+    if (!r) return izid(false, "premikNejasen");
+    // drugi hkratni klik: prvi je sklop vrnil, medtem ko je ta cakal v vrsti
+    if (r.vseh === 0) return izid(false, "premikZe", "", { cas });
+    // vrnjen ze prej (zapis dnevnika po povrnitvi ni uspel): to ni »premik se ni izvedel«
+    if (!r.vrnjenih && !r.ostanek.length) return izid(false, r.zeVrnjenih ? "premikZe" : "premikNi", "", { cas });
+    await zapisiRevizijo(root, { vrsta: "razveljavitev", opis: "lastnik je razveljavil premik datotek", podatki: { naloga: s.id, vrnjenih: r.vrnjenih, ostalo: r.ostanek.length } }).catch(() => undefined);
+    const mape = r.mape.length ? `\n${b.prazneMape}${r.mape.map((x) => `\n- ${x}`).join("")}` : "";
+    // podrobno je samo pot ali koda napake (enako v vseh jezikih)
+    const ostalo = r.ostanek.map((x) => `\n- ${x.pot}: ${RAZLOGI_PREMIKA[jezik][x.razlog]}${x.podrobno ? ` (${x.podrobno})` : ""}`).join("");
+    const vseh = `${r.vrnjenih} ${jezik === "en" ? "of" : "od"} ${r.vseh - r.zeNaMestu}`;
+    return r.ostanek.length ? izid(false, "premikDelno", "", { stevilo: vseh, razlog: ostalo + mape }) : izid(true, "premikVrnjen", "", { stevilo: vseh, razlog: mape });
+  }
   const surova = niz(a.pot) || niz(a.ciljnaPot);
   if (!ORODJA_RAZVELJAVITVE.has(k.ime)) return izid(false, "niPodprto", surova, { orodje: k.ime });
   const cas = casKlica(s, k.id);
@@ -316,9 +403,9 @@ export async function razveljaviZadnjiZapis(dir?: string, nalogaId?: string, odv
  * Edina vhodna pot za stavek v pogovoru in gumb: lastnikova seja IN (okno lupine ali nastavljeno geslo). Brez gesla lokalno sejo dobi vsak
  * lokalni proces, zato sama seja za spremembo datotek ne zadosca. Brez `nalogaId` velja zadnja naloga (stavek).
  */
-export async function razveljaviKotLastnik(token: string | null, izLupine: boolean, nalogaId?: string, dir?: string, odv?: OdvisnostiRazveljavitve): Promise<IzidRazveljavitve> {
+export async function razveljaviKotLastnik(token: string | null, izLupine: boolean, nalogaId?: string, dir?: string, odv?: OdvisnostiRazveljavitve, klic?: string): Promise<IzidRazveljavitve> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   if (!izLupine && !(await ownerExists(root))) return { ok: false, sporocilo: BESEDILA[await razresiJezikUporabnika(root)].geslo };
-  return razveljaviZadnjiZapis(root, nalogaId, odv);
+  return razveljaviZadnjiZapis(root, nalogaId, odv, klic);
 }

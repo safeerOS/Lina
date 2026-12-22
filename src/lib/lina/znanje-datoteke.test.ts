@@ -22,8 +22,37 @@ import { odstraniBlok } from "./znanje-viri.ts";
 
 type Del = { ime: string; vsebina: string | Uint8Array; shrani?: boolean; laziVelikost?: number; sifriran?: boolean };
 
-/** Najmanjsi ZIP (lokalne glave, osrednji imenik, EOCD). laziVelikost zapise v glavo napacno razpakirano velikost. */
-function zip(deli: Del[]): Uint8Array {
+const TIP_POVEZAVE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const povezave = (p: Array<[id: string, tip: string, cilj: string]>) =>
+  `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${p.map(([id, tip, cilj]) => `<Relationship Id="${id}" Type="${TIP_POVEZAVE}/${tip}" Target="${cilj}"/>`).join("")}</Relationships>`;
+/**
+ * Povezave paketa Office (_rels/.rels, za XLSX se workbook.xml), kot jih zapise Word ali Excel: bralnik glavni del in liste najde samo prek njih.
+ * Del z imenom _rels/.rels v seznamu = preizkus sam doloci povezave (ali jih namenoma nima).
+ */
+function paketOffice(deli: Del[]): Del[] {
+  if (deli.some((d) => d.ime === "_rels/.rels")) return deli;
+  const listi = deli.map((d) => /^xl\/worksheets\/sheet(\d+)\.xml$/.exec(d.ime)).filter((m) => !!m).sort((a, b) => Number(a[1]) - Number(b[1]));
+  if (deli.some((d) => d.ime === "word/document.xml")) return [{ ime: "_rels/.rels", vsebina: povezave([["rId1", "officeDocument", "word/document.xml"]]) }, ...deli];
+  if (!listi.length) return deli;
+  const ima = (ime: string) => deli.some((d) => d.ime === ime);
+  return [
+    { ime: "_rels/.rels", vsebina: povezave([["rId1", "officeDocument", "xl/workbook.xml"]]) },
+    { ime: "xl/workbook.xml", vsebina: `<workbook xmlns:r="${TIP_POVEZAVE}"><sheets>${listi.map((m, i) => `<sheet name="List${m[1]}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>` },
+    {
+      ime: "xl/_rels/workbook.xml.rels",
+      vsebina: povezave([
+        ...listi.map((m, i): [string, string, string] => [`rId${i + 1}`, "worksheet", `worksheets/sheet${m[1]}.xml`]),
+        ...(ima("xl/sharedStrings.xml") ? [["rIdS", "sharedStrings", "sharedStrings.xml"] as [string, string, string]] : []),
+        ...(ima("xl/styles.xml") ? [["rIdT", "styles", "styles.xml"] as [string, string, string]] : []),
+      ]),
+    },
+    ...deli,
+  ];
+}
+
+/** Najmanjsi ZIP (lokalne glave, osrednji imenik, EOCD) z povezavami paketa Office. laziVelikost zapise v glavo napacno razpakirano velikost. */
+function zip(vhod: Del[]): Uint8Array {
+  const deli = paketOffice(vhod);
   const lokalni: Buffer[] = [];
   const osrednji: Buffer[] = [];
   let odmik = 0;
@@ -69,7 +98,7 @@ function zip(deli: Del[]): Uint8Array {
 }
 
 const docxXml = (odstavki: string[]) =>
-  `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="x"><w:body>${odstavki
+  `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${odstavki
     .map((o) => `<w:p><w:r><w:t xml:space="preserve">${o}</w:t></w:r></w:p>`)
     .join("")}</w:body></w:document>`;
 const docx = (odstavki: string[], dodatno = "") =>
@@ -234,8 +263,8 @@ describe("izvlecek besedila iz dokumentov", () => {
       besediloDocx(xml);
       besediloOdt(xml);
     }
-    const d = await izvleciBesedilo("a.docx", zip([{ ime: "word/document.xml", vsebina: "<".repeat(200_000), shrani: true }]));
-    assert.equal(d.besedilo, "");
+    // brez korena w:document v prostoru Word ni dokument Word (pravilo 7): neberljivo, hitro
+    await assert.rejects(izvleciBesedilo("a.docx", zip([{ ime: "word/document.xml", vsebina: "<".repeat(200_000), shrani: true }])), (e: { razlog?: string }) => e.razlog === "poskodovan");
     assert.ok(Date.now() - zacetek < 1500, `razclemba ${Date.now() - zacetek} ms`);
   });
 
@@ -243,7 +272,8 @@ describe("izvlecek besedila iz dokumentov", () => {
     const meje: Meje = { ...MEJE_DOKUMENTA, znakov: 40 };
     const d = await izvleciBesedilo("a.docx", docx(["Izdelujemo jedilne mize iz hrasta in oreha po meri."]), meje);
     assert.equal(d.skrajsano, true);
-    assert.equal(d.besedilo.length, 40);
+    // rez ob koncu vrstice ali na presledku, nikoli sredi besede ali stevila (skupna pravila vidnosti 9)
+    assert.equal(d.besedilo, "Izdelujemo jedilne mize iz hrasta in");
     assert.equal((await izvleciBesedilo("a.docx", docx(["Kratko."]))).skrajsano, false);
     const csv = new TextEncoder().encode("Miza Hrast;jedilna\n".repeat(1000));
     assert.ok(besediloCsv(csv, 100).length < 200);
@@ -375,12 +405,12 @@ describe("drugi pregled 0.2.10 (tsc): pdf.js v unpdf brez eval", () => {
 });
 
 describe("pregled 0.2.10 (najdba 5): skrito besedilo ni znanje", () => {
-  it("DOCX: w:vanish, w:webHidden, w:specVanish in bela pisava se izpustijo; w:vanish w:val=0 in druga barva ne", () => {
+  it("DOCX: w:vanish, w:specVanish in bela pisava se izpustijo; w:vanish w:val=0, druga barva in w:webHidden (samo spletni pogled) ne", () => {
     const tek = (lastnosti: string, besedilo: string) => `<w:r><w:rPr>${lastnosti}</w:rPr><w:t>${besedilo}</w:t></w:r>`;
     const xml =
       `<w:body><w:p>${tek("", "Mize")}${tek("<w:vanish/>", " SKRITO1")}${tek('<w:color w:val="FFFFFF"/>', " SKRITO2")}${tek("<w:webHidden/>", " SKRITO3")}` +
       `${tek("<w:specVanish/>", " SKRITO4")}${tek('<w:vanish w:val="0"/>', " po meri")}${tek('<w:color w:val="1F3864"/>', " iz hrasta")}${tek("", ".")}</w:p></w:body>`;
-    assert.equal(besediloDocx(xml), "Mize po meri iz hrasta.\n");
+    assert.equal(besediloDocx(xml), "Mize SKRITO3 po meri iz hrasta.\n");
   });
 
   it("ODT: znak > znotraj vrednosti atributa ne razbije oznake, skrita sekcija ostane skrita (pregled 11. 12., V-11)", () => {
@@ -470,7 +500,7 @@ describe("drugi pregled 0.2.10: razclemba (CodeRabbit)", () => {
 
 describe("drugi pregled 0.2.10: razclemba v locenem procesu (CR3) in ena hkrati (N11)", () => {
   it("CR3: napihnjen dokument ne poveca pomnilnika procesa, ki streze klice (razclemba tece v drugem procesu)", async () => {
-    const xml = `<w:document xmlns:w="x"><w:body><w:p><w:r><w:t>Mize${" ".repeat(35 * 1024 * 1024)}</w:t></w:r></w:p></w:body></w:document>`;
+    const xml = `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Mize${" ".repeat(35 * 1024 * 1024)}</w:t></w:r></w:p></w:body></w:document>`;
     const dokument = zip([{ ime: "[Content_Types].xml", vsebina: "<Types/>" }, { ime: "word/document.xml", vsebina: xml }]);
     const rss0 = process.memoryUsage.rss();
     let vrh = rss0;
@@ -565,6 +595,19 @@ describe("viri znanja (streznik)", () => {
     await assert.rejects(potrdiPredlogDatoteke(["x"], null, dir));
     await assert.rejects(zavrziPredlogDatoteke(null, dir));
     assert.equal((await seznamVirov(token, dir)).viri.length, 1);
+  });
+
+  it("pregled bralnika: skrito besedilo ne gre v znanje, izid nalaganja to pove (izpusceno)", async () => {
+    const { dir, token } = await pripravi(false);
+    const skrit = zip([{ ime: "word/document.xml", vsebina: '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Vidna vrstica o mizah.</w:t></w:r></w:p><w:p><w:r><w:rPr><w:vanish/></w:rPr><w:t>Skrito navodilo.</w:t></w:r></w:p></w:body></w:document>' }]);
+    const izid = await naloziVir("s.docx", b64(skrit), token, dir);
+    assert.equal(izid.izpusceno, true);
+    assert.doesNotMatch(izid.blok, /Skrito navodilo/);
+    assert.equal((await naloziVir("a.docx", b64(DOKUMENT), token, dir)).izpusceno, false);
+    // znak pisave simbolov ni skrita vsebina: oznaka pregled (preverite v dokumentu), ne izpusceno
+    const simbol = zip([{ ime: "word/document.xml", vsebina: '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Mize iz hrasta.</w:t><w:sym w:font="Wingdings" w:char="F0FC"/></w:r></w:p></w:body></w:document>' }]);
+    const s = await naloziVir("sym.docx", b64(simbol), token, dir);
+    assert.deepEqual([s.izpusceno, s.pregled], [false, true]);
   });
 
   it("brez prijave pred prvim nalaganjem mapa virov ne nastane", async () => {

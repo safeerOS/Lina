@@ -61,7 +61,7 @@ export function ZnanjeDatoteke({
       const izid = await naloziVirFn({ data: { ime: file.name, b64: vBase64(new Uint8Array(await file.arrayBuffer())) } });
       setViri((v) => [...v, izid.vir]);
       if (izid.predlog) setPredlog(izid.predlog);
-      setOpomba([izid.skrajsano ? b("skrajsano") : "", b("shrani"), izid.brezModela ? b("brezModela") : ""].filter(Boolean).join(" "));
+      setOpomba([izid.skrajsano ? b("skrajsano") : "", izid.izpusceno ? b("izpusceno") : "", izid.pregled ? b("nepreverjenaVidnost") : "", b("shrani"), izid.brezModela ? b("brezModela") : ""].filter(Boolean).join(" "));
     } catch (cause) {
       onError(fault(cause));
     } finally {
