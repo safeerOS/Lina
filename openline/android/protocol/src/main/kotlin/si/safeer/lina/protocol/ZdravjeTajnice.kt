@@ -36,6 +36,8 @@ object ZdravjeTajnice {
         /** NALOGA-113b: nobena pot klica ni izmerjena kot delujoca, prijava Google pa ni izmerjena (brez omrezja) - ni zeleno, ni rdece. */
         MOZGANI_NEIZMERJENI,
         KLJUC_ADB_PREKLICAN,
+        /** Seznanjena, zvok klica pa ne tece in ga ni mogoce zagnati (npr. po ponovnem zagonu telefona brez Wi-Fi): klici zvonijo lastniku. */
+        ZVOK_KLICA_NE_TECE,
         NI_PRIVZETA_ZA_KLICE,
         DOVOLJENJA_KLICEV,
         ZVOK_KLICA_NI_NASTAVLJEN,
@@ -58,6 +60,8 @@ object ZdravjeTajnice {
         val dovoljenjaKlicev: Boolean,
         val baterijaBrezOmejitev: Boolean,
         val zdajMs: Long,
+        /** Sprejem klicev je vklopljen in klic ne tece (zasedena lupina na ping ne odgovori); sicer ustavljen zvok ni napaka. */
+        val zvokPotreben: Boolean = true,
     )
 
     data class Tezava(val vzrok: Vzrok, val stanje: Stanje)
@@ -99,6 +103,8 @@ object ZdravjeTajnice {
         if (d.adb == Adb.PREKLICAN) out += Tezava(Vzrok.KLJUC_ADB_PREKLICAN, Stanje.NAPAKA)
         // Slepi pregled n93 (4): brez seznanitve in brez tekoce lupine ni zvoka klica - nikoli zeleno.
         if (d.adb == Adb.NI_SEZNANJENO && !d.zvokTece) out += Tezava(Vzrok.ZVOK_KLICA_NI_NASTAVLJEN, Stanje.NI_NASTAVLJENO)
+        // brez vloge ali dovoljenja Lina klicev ne sprejema: pravi vzrok je tisti, ne zvok
+        if (d.adb == Adb.NEZNANO && !d.zvokTece && d.zvokPotreben && d.privzetaZaKlice && d.dovoljenjaKlicev) out += Tezava(Vzrok.ZVOK_KLICA_NE_TECE, Stanje.NAPAKA)
         if (!d.privzetaZaKlice) out += Tezava(Vzrok.NI_PRIVZETA_ZA_KLICE, Stanje.NAPAKA)
         if (!d.dovoljenjaKlicev) out += Tezava(Vzrok.DOVOLJENJA_KLICEV, Stanje.NAPAKA)
         if (!d.baterijaBrezOmejitev) out += Tezava(Vzrok.BATERIJA_OMEJENA, Stanje.NI_NASTAVLJENO)

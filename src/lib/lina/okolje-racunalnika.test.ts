@@ -24,6 +24,7 @@ const vse = (spremembe: Partial<OdvisnostiOkolja> = {}): OdvisnostiOkolja => ({
   najdiZaslon: (ime) => `/usr/bin/${ime}`,
   najdi: (ime) => `/usr/bin/${ime}`,
   obstaja: () => true,
+  izvedi: async () => undefined, // bwrap dela
   rsdo: async () => true,
   lokalni: async () => true,
   ...spremembe,

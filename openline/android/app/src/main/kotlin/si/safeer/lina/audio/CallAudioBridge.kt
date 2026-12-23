@@ -88,6 +88,14 @@ object CallAudioBridge {
         prep.execute { ShellLauncher.ensureRunning(context.applicationContext) }
     }
 
+    /** Wi-Fi je (spet) na voljo: ustavljen zvok klica (npr. po ponovnem zagonu telefona) zazeni tudi brez odprte Line; med klicem ne, ker isti niti pripravlja klic. */
+    fun obOmrezju(context: Context) {
+        val c = context.applicationContext
+        prep.execute {
+            if (DeviceHealth.isOnWifi(c) && !si.safeer.lina.shell.TajnicaZdravje.vKlicu(c) && status(c) == Status.STOPPED) ShellLauncher.ensureRunning(c)
+        }
+    }
+
     /** Blocking (local socket); call off the main thread. */
     fun status(context: Context): Status = when {
         ShellClient(context).isRunning() -> Status.READY

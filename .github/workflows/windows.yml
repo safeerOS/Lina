@@ -127,6 +127,8 @@ jobs:
           test -f "$R/vendor/rnnoise-wasm/LICENSE"
           test -f "$R/vendor/rnnoise-wasm/COPYING-RNNOISE"
           test -f "$R/vendor/rnnoise-wasm/NOTICE"
+          test -f "$R/LICENSE"
+          test -f "$R/NOTICE"
           grep -rqs 'rnnoise_process_frame' "$R/.output/server"
           # lupina (Node v Electronu) se zazene na tekacu Windows
           ELECTRON_RUN_AS_NODE=1 izid/win-unpacked/Lina.exe -p 'process.versions.node'

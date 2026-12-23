@@ -174,6 +174,11 @@ export const VPRASANJE_URNIKA = {
   sl: "Rutine še nisem shranila, ker urnika ne razumem zanesljivo. Znam vsak dan, delovnike ali en dan v tednu ob eni uri ter ponavljanje na minute ali ure (od 5 minut do 24 ur). Napiši v enem stavku, na primer: »vsak dan ob 7.30 …«, »vsak petek ob 18h …« ali »vsakih 30 minut …«. Za več ur ali dni napiši vsako rutino posebej. Če želiš samo en zagon, napiši: »zaženi enkrat: …«.",
   en: "The routine is not saved yet, because I am not sure about its schedule. I can do every day, weekdays or one day of the week at one time, or repeat every few minutes or hours (from 5 minutes to 24 hours). Write it in one sentence, for example: “every day at 7:30 …”, “every Friday at 18:00 …” or “every 30 minutes …”. For several times or days, write each routine separately. To run it only once, write: “run once: …”.",
 };
+/** Isto, kadar model, ki bi urnik prebral, ne odgovori: Lina ne trdi, da urnika ne razume. */
+export const VPRASANJE_BREZ_MODELA = {
+  sl: VPRASANJE_URNIKA.sl.replace("ker urnika ne razumem zanesljivo", "ker model, ki naj prebere urnik, zdaj ne odgovarja"),
+  en: VPRASANJE_URNIKA.en.replace("because I am not sure about its schedule", "because the model that reads its schedule is not responding right now"),
+};
 export const VPRASANJE_NALOGE = {
   sl: "Kaj naj ponavljam? Rutine še nisem shranila, ker v stavku ni naloge; rutina ob zagonu prejšnjega pogovora ne vidi, zato »to« ali »isto« ni dovolj. Napiši oboje v enem stavku, na primer: »vsak dan ob 7.30 preglej pošto«. Če želiš samo en zagon, napiši: »zaženi enkrat: …«.",
   en: "What should I repeat? The routine is not saved yet, because the sentence does not name a task; a routine does not see this conversation when it runs, so “this” or “the same” is not enough. Write both in one sentence, for example: “every day at 7:30 check my mail”. To run it only once, write: “run once: …”.",

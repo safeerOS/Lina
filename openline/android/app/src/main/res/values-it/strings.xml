@@ -68,7 +68,7 @@
     <string name="audio_starting">Avvio in corso…</string>
     <string name="wifi_title">Connettiti a una rete Wi-Fi</string>
     <string name="wifi_on_prefix">Il Wi-Fi è attivo, ma il telefono non è ancora connesso a una rete. </string>
-    <string name="wifi_body">Lina avvia il suo assistente audio per le chiamate tramite il debug wireless di Android, che funziona solo finché il telefono è connesso a una rete Wi-Fi. Unisciti per un momento a una rete qualsiasi (va bene anche l’hotspot di un altro telefono). Dopo, le chiamate funzionano con i dati mobili fino al riavvio del telefono.</string>
+    <string name="wifi_body">Lina avvia il suo assistente audio per le chiamate tramite il debug wireless di Android, che funziona solo finché il telefono è connesso a una rete Wi-Fi. Usa la rete di casa o l’hotspot di un altro tuo telefono, non una rete pubblica o sconosciuta. Dopo, le chiamate funzionano con i dati mobili fino al riavvio del telefono.</string>
     <string name="open_wifi">Apri Wi-Fi</string>
     <string name="not_now">Non ora</string>
     <string name="wifi_manual">Apri Impostazioni e attiva il Wi-Fi</string>
@@ -139,6 +139,7 @@
     <string name="zdravje_pot_gemini">la chiave Gemini</string>
     <string name="zdravje_adb_preklican">Android ha revocato la chiave di Lina: l’audio delle chiamate funziona solo fino alla fine della sessione. Tocca per accoppiare di nuovo.</string>
     <string name="zdravje_adb_preklican_stanje">Chiave revocata – l’audio delle chiamate funziona solo fino alla fine della sessione. Tocca Accoppia di nuovo.</string>
+    <string name="zdravje_zvok_ne_tece">L’audio delle chiamate non è attivo, quindi Lina non risponde alle chiamate; il telefono squilla come sempre. Connettiti al Wi-Fi di casa e controlla che il debug wireless sia attivo.</string>
     <string name="zdravje_vloga">Lina non è l’app telefono predefinita e non può rispondere alle chiamate. Tocca per risolvere.</string>
     <string name="zdravje_dovoljenja">A Lina manca l’autorizzazione Telefono per rispondere alle chiamate. Tocca per risolvere.</string>
     <string name="zdravje_baterija">L’ottimizzazione della batteria può fermare Lina in background. Tocca per consentire l’esecuzione in background.</string>

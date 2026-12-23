@@ -533,6 +533,20 @@ test("sken PDF: prekinjen izris ne velja za prebrano stran in nikoli ne ostane b
   assert.doesNotMatch(izid(await modul("c.pdf", brezStevila, p(Array(3).fill(JPG), ""))), /skrajsano|števila strani/);
 });
 
+test("velika slika, katere pretvorba je ostala na pol poti, ne gre modelu; knjiga samo s slikami to pove", async () => {
+  const { modul } = await okolje();
+  const klici = lazniPonudnik("x");
+  const velika = png(5000, 10);
+  zavrnjeno(await modul("velika.png", velika, lazniProgrami({ convert: () => [JPG.subarray(0, JPG.length - 2)] }).m), /slika PNG/, /pretvorba pa ni uspela/, /pomanjšajte/);
+  assert.equal(klici.length, 0);
+  izid(await modul("velika.png", velika, lazniProgrami({ convert: () => [JPG] }).m));
+  assert.equal(klici.length, 1);
+  zavrnjeno(await modul("strip.epub", ustvariZip([
+    { pot: "mimetype", vsebina: "application/epub+zip" }, { pot: "META-INF/container.xml", vsebina: '<container><rootfiles><rootfile full-path="k.opf"/></rootfiles></container>' },
+    { pot: "k.opf", vsebina: '<package><manifest><item id="a" href="a.xhtml"/></manifest><spine><itemref idref="a"/></spine></package>' }, { pot: "a.xhtml", vsebina: '<html><body><img src="1.jpg"/></body></html>' },
+  ])), /knjiga EPUB/, /samo slike/, /PDF/);
+});
+
 test("odrezan PDF iz LibreOffice se ne prebere, kot da je cel", async () => {
   const { modul } = await okolje();
   const cel = pdf(["Prva stran"]), i = cel.lastIndexOf("%%EOF");

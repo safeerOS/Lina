@@ -20,7 +20,7 @@ const BESEDE: ReadonlySet<string> = new Set(`
 lina hej ej no torej prosim mi me mene meni nam nas moj moja moje moji mojo povej poves poglej pogledas pokazi nastej izpisi dej ves zanima lahko
 kdo kdor kaj kateri katera katere katerih kdaj koliko kaksen kaksna kaksni kaksne kaksnih kak ali a je so sem smo si bil bila bili bile bilo imam imamo imel imela imeli ni niso nisem
 klical klicala klicali klicalo poklical poklicala poklicali poklicalo telefoniral telefonirala klic klica klici klice klicev klicatelj klicatelja klicatelji klicateljev klicateljica
-zamudil zamudila zamujen zamujene zamujeni zamujenih neodgovorjen neodgovorjene neodgovorjeni neodgovorjenih dvignil dvignila zavrnjen zavrnjeni zavrnjene zavrnjenih blokiran blokirani blokirane blokiranih
+zamudil zamudila zamujen zamujene zamujeni zamujenih zgresil zgresila zgresen zgresena zgresene zgreseni zgresenih prisel prisla prisli prislo neodgovorjen neodgovorjene neodgovorjeni neodgovorjenih dvignil dvignila zavrnjen zavrnjeni zavrnjene zavrnjenih blokiran blokirani blokirane blokiranih
 seznam ljudi nekdo kdorkoli telefon telefonu hotel hotela hoteli zelel zelela zeleli rekel rekla rekli povedal povedala povedali potreboval potrebovala sporocil sporocila
 in pa ter ki ko da se ze tudi tisti tista tiste ta te to tega vsi vse vseh od v na ob za do med odsotnosti odsotnostjo doma
 danes danasnji danasnja danasnje danasnjih danasnjega vceraj vcerajsnji vcerajsnja vcerajsnje vcerajsnjih vcerajsnjega predvcerajsnjim predvcerajsnji sinoci davi zjutraj jutro dopoldne popoldne zvecer ponoci
@@ -86,8 +86,8 @@ const KLICAL = String.raw`(?:po)?klical[aio]?`;
 const JEDRO: readonly RegExp[] = [
   new RegExp(String.raw`\bkdo\b.*\b(?:${KLICAL}|telefoniral)\b|\b${KLICAL}\b.*\bkdo\b|\b(?:so|koliko)\b.*\b${KLICAL}\b`),
   // seznam: beseda za seznam in mnozina (»koliko je klic« je cena, »imam klic« pripoved)
-  /\b(?:pokazi|nastej|izpisi|kateri|katere|katerih|koliko|kaksn\w+|seznam|danasnj\w*|vcerajsnj\w*|zadnj\w*|moji|moje|imam|imamo|imel\w*|bil[aio]?|zamujen\w*|neodgovorjen\w*|zavrnjen\w*|blokiran\w*)\b.*\bklic(?:i|e|ev)\b|^klici\b|\bklicev\b.*\b(?:bilo|imel\w*)\b/,
-  /\b(?:zadnj\w*|kak|zamujen|kateri)\b.*\bklic\b|\bzamudil[ao]?\b.*\bklic(?:a|e|ev)?\b/,
+  /\b(?:pokazi|nastej|izpisi|kateri|katere|katerih|koliko|kaksn\w+|seznam|danasnj\w*|vcerajsnj\w*|zadnj\w*|moji|moje|imam|imamo|imel\w*|bil[aio]?|zamujen\w*|zgresen\w*|neodgovorjen\w*|zavrnjen\w*|blokiran\w*)\b.*\bklic(?:i|e|ev)\b|^klici\b|\bklicev\b.*\b(?:bilo|imel\w*)\b/,
+  /\b(?:zadnj\w*|kak|zamujen|zgresen|kateri)\b.*\bklic\b|\b(?:zamudil|zgresil)[ao]?\b.*\bklic(?:a|e|ev)?\b/,
   /\b(?:hotel|zelel|rekel|rekl|povedal|potreboval|sporocil)[aio]?\b.*\b(?:klicatelj\w*|ki\b.*\bklical[ao]?)\b|\bklicatelj\w*\b.*\b(?:hotel|zelel|rekel|rekl|povedal|potreboval|sporocil)[aio]?\b/,
   /\bwho\b.*\b(?:called|rang|phoned|been calling)\b|\b(?:did|has|have)\b.*\b(?:any|some)(?:one|body)\b.*\b(?:call|called|ring|rung|phone|phoned)\b/,
   /\b(?:show|list|which|how many|any|my|recent|latest|missed|rejected|blocked|last|yesterday|today)\b.*\bcalls?\b|\b(?:was there|miss)\b.*\bcalls?\b|\bwhat did\b.*\bcaller\b|\blast caller\b/,

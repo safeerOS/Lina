@@ -18,6 +18,7 @@ import type { Readable } from "node:stream";
 import { promisify } from "node:util";
 import { vidniZnaki } from "./claude-naloge.ts";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
+import { ZAGONSKA } from "./dovoljenje-iz-narocila.server.ts";
 import { kopijaPredPrepisom, NAJVEC_MLADIH, NAJVEC_SKUPAJ_MLADIH, seznamKopij } from "./kopije-prepisov.server.ts";
 import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 import type { KontekstOrodja, OrodjeOrkestratorja } from "./orkestrator.ts";
@@ -25,6 +26,7 @@ import { jeWindows, type Platforma } from "./platforma.server.ts";
 import { znotrajPoti } from "./pot-znotraj.ts";
 import { NAJVEC_PAROV, NAJVEC_PAROV_DNEVNIKA, premakni, premakniEno, preveriPremike, zgostitev, type OdvPremikov, type Par } from "./premiki.server.ts";
 import { zamenjajDatoteko } from "./store.server.ts";
+import { sumljivZapis } from "./sumljiva-vsebina.ts";
 import { NAJVEC_PREDOGLED } from "./vprasanja-agentov.ts";
 import { presodiSPotmi, ustavljenoVse } from "./vrata-dejanj.server.ts";
 import { besediloPresoje } from "./zaveza.ts";
@@ -542,6 +544,37 @@ async function izguba(stara: string, nova: string): Promise<string | null> {
   return prejsnje.length > 1 && 2 * manjka > prejsnje.length ? "besed" : null;
 }
 
+const POKAZI = "lastnik mora skripto prej videti: če je to naročeno, pokliči orodje znova s skrajsa: true";
+/**
+ * Kar neposredni zapis vedno vpraša: datoteka, ki jo sistem zažene sam ali ob kliku, in vsebina, ki prenese in požene tujo kodo. null = običajna.
+ * `prej`: datoteka je že bila tam; če je bila sumljiva, šteje samo, kar je v njej novega.
+ */
+async function zagonska(p: string, vaja: string, prej?: string): Promise<string | null> {
+  if (ZAGONSKA.test(p)) return `zagonska datoteka; ${POKAZI}`;
+  // shortcut: kosa se prekrivata za 2000 bajtov; prenos in zagon, ki sta dlje narazen kot en kos, nista prepoznana. Nadgradi, ko bo podpis bral tok.
+  async function* kosi(pot: string): AsyncGenerator<string> {
+    const f = await odpriBrezPovezave(pot, constants.O_RDONLY | constants.O_NONBLOCK), b = Buffer.alloc(1_000_000);
+    try {
+      for (let od = 0, n = b.length; n === b.length; od += n - 2_000) {
+        n = (await f.read(b, 0, b.length, od)).bytesRead;
+        // ničelni bajti (tudi UTF-16) besedila ne skrijejo: lupina ga izvede kljub njim
+        yield b.toString("utf8", 0, n).replaceAll("\0", "");
+      }
+    } finally { await f.close(); }
+  }
+  const sumljiva = async (pot: string, stare?: Set<string>): Promise<boolean> => {
+    for await (const kos of kosi(pot)) if (sumljivZapis({ vsebina: stare ? kos.split("\n").filter((x) => !stare.has(x)).join("\n") : kos }, p).length) return true;
+    return false;
+  };
+  if (!(await sumljiva(vaja))) return null;
+  if (prej && (await sumljiva(prej))) {
+    const stare = new Set<string>();
+    for await (const kos of kosi(prej)) for (const x of kos.split("\n")) stare.add(x);
+    if (!(await sumljiva(vaja, stare))) return null;
+  }
+  return `vsebina prenese in požene tujo kodo ali je zakrita; ${POKAZI}`;
+}
+
 /** Razlika gre k lastniku: najprej premiki (sprostijo imena), nato nove mape in datoteke, na koncu spremembe. Vsaka stvar zase; razlog neuspeha je v `ne`. */
 async function prenesi(root: string, v: Vaja, r: Razlike, vaja: string, n: Nacrt, k: KontekstOrodja, dovoli: OdvPremikov["dovoli"], videl: boolean): Promise<Prenos> {
   const o: Prenos = { premaknjene: [], nove: [], spremenjene: [], mape: [], ne: [...r.ne], odvzetih: 0, pravic: 0, okrnjenih: 0, kopij: 0, izrinjenih: 0 };
@@ -567,6 +600,7 @@ async function prenesi(root: string, v: Vaja, r: Razlike, vaja: string, n: Nacrt
   const cilji = new Set<string>();
   for (const x of r.pari) {
     if (!smeNovo(x.v)) o.ne.push(`${x.iz} → ${x.v}: cilj ni v mapah iz spreminja ali ustvarja`);
+    else if (!videl && ZAGONSKA.test(x.v) && !ZAGONSKA.test(x.iz)) o.ne.push(`${x.iz} → ${x.v}: zagonska datoteka; ${POKAZI}`);
     else if (!enakoStanje(await stanje(x.iz), v.prej.get(x.iz)!.st)) o.ne.push(`${x.iz} → ${x.v}: izvirnik se je med tekom spremenil`);
     else cakajo.set(x.iz, x);
   }
@@ -628,7 +662,7 @@ async function prenesi(root: string, v: Vaja, r: Razlike, vaja: string, n: Nacrt
   };
   for (const [i, [p, z]] of [...r.nove].entries()) {
     try {
-      const razlog = await ovira(p);
+      const razlog = (await ovira(p)) ?? (videl ? null : await zagonska(p, z.vaja));
       if (razlog) throw new Error(razlog);
       await mkdir(path.dirname(p), { recursive: true });
       await naMestuJe(p);
@@ -659,6 +693,9 @@ async function prenesi(root: string, v: Vaja, r: Razlike, vaja: string, n: Nacrt
       if (razlog) throw new Error(razlog);
       const spremenjen = "izvirnik se je med tekom spremenil in ostane, kakršen je";
       if (!enakoStanje(await stanje(p), izvirnik)) throw new Error(spremenjen);
+      // že prej zagonska ali sumljiva vsebina ni nova: takrat vpraša samo sprememba zagonske datoteke
+      const nova = videl ? null : await zagonska(p, z.vaja, p);
+      if (nova) throw new Error(nova);
       const manj = videl ? null : await izguba(p, z.vaja);
       if (manj) {
         o.okrnjenih++;
@@ -717,7 +754,7 @@ function stavekKonca(t: Tek, rokS: number): { uspeh: boolean; stavek: string } {
   if (t.koda === 0) return { uspeh: true, stavek: `Skripta je končala z izhodno kodo 0 (${cas}).` };
   const sig = Object.entries(sistem.signals).find(([, s]) => 128 + s === t.koda)?.[0];
   if (sig) return ne(`Skripta NI uspela: izhodna koda ${t.koda} (${cas}), kar pomeni ubit proces (${sig}${sig === "SIGXFSZ" ? `: datoteka nad ${NAJVEC_DATOTEKE / GB} GB` : ""}).`);
-  if (/^bwrap: /.test(t.napake)) return ne(`Peskovnik je javil napako in skripta najbrž ni tekla (izhodna koda ${t.koda}).`);
+  if (/^bwrap: /.test(t.napake)) return ne(`Peskovnik je javil napako in skripta najbrž ni tekla (izhodna koda ${t.koda}). Ali zaščita bwrap na tem računalniku deluje, pokaže Domov.`);
   return ne(`Skripta NI uspela: izhodna koda ${t.koda} (${cas}).`);
 }
 
@@ -798,7 +835,7 @@ export function orodjaSkript(root: string, dovoljenaPot: PreveriPot, odv: Odvisn
     const { najdiNaPoti, ovojPeskovnikaZaMapo } = await import("./claude-naloge.server.ts");
     const lokacija = mapa.startsWith(path.join(dom, "Lina-naloge") + path.sep);
     const ovoj = await ovojPeskovnikaZaMapo(root, { najdi: odv.najdi, platforma: odv.platforma }, mapa, { skrijDom: dom, samoBranje: !lokacija, minimalno: true });
-    if (!ovoj) return zavrni("Peskovnik (bubblewrap, bwrap) ni na voljo, zato se skripta ne požene.");
+    if (!ovoj) return zavrni("Peskovnik (bubblewrap, bwrap) ni na voljo, zato se skripta ne požene. Na Linuxu ga lastnik namesti z ukazom: sudo apt install bubblewrap");
     const najdi = async (kaj: string): Promise<string> => {
       const najden = (odv.najdi ?? najdiNaPoti)(kaj);
       return (najden && (await realpath(najden).catch(() => null))) || zavrni(`Programa ${kaj} na tem računalniku ni.`);
@@ -943,6 +980,8 @@ export function orodjaSkript(root: string, dovoljenaPot: PreveriPot, odv: Odvisn
     {
       razred: "peskovnik",
       potrditev: true,
+      // true ustavi tudi Turbo, enojno potrditev in potrjen načrt: brez vprašanja teče samo po naročilu (dovoljenaSkripta)
+      potrditevZa: async () => true,
       zasebniIzid: true,
       // kopije, tek do 600 s in prenos; privzetih 10 minut je premalo
       rokMs: 30 * 60_000,
@@ -962,7 +1001,7 @@ export function orodjaSkript(root: string, dovoljenaPot: PreveriPot, odv: Odvisn
             bere: seznamPoti("Mape ali datoteke, ki jih skripta samo bere."),
             spreminja: seznamPoti("Obstoječe mape ali datoteke, ki jih sme spremeniti, preimenovati ali premakniti."),
             ustvarja: seznamPoti("Mape (tudi še neobstoječe), kamor da nove datoteke."),
-            skrajsa: { type: "boolean", description: "true, kadar naj skripta datotekam odvzame več kot polovico vsebine; takrat lastnik vedno potrdi." },
+            skrajsa: { type: "boolean", description: "true, kadar naj skripta datotekam odvzame več kot polovico vsebine ali naredi zagonsko datoteko (.desktop, .service); takrat lastnik vedno potrdi." },
             rok_s: { type: "integer", minimum: 1, maximum: 600, description: "Rok v sekundah (privzeto 120)." },
           },
           required: ["pot"],

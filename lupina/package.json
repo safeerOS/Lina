@@ -88,6 +88,14 @@
           "COPYING-RNNOISE",
           "NOTICE"
         ]
+      },
+      {
+        "from": "../LICENSE",
+        "to": "lina/LICENSE"
+      },
+      {
+        "from": "../NOTICE",
+        "to": "lina/NOTICE"
       }
     ],
     "linux": {
@@ -98,6 +106,12 @@
       "icon": "ikona.png",
       "maintainer": "Safeer <info@safeer.si>",
       "synopsis": "Lina - AI telefonska tajnica"
+    },
+    "deb": {
+      "recommends": [
+        "libappindicator3-1",
+        "bubblewrap"
+      ]
     },
     "win": {
       "target": [

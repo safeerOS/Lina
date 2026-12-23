@@ -423,6 +423,8 @@ export const sl2 = {
   okoUpravljalnik: "Manjka upravljalnik oken: Lina na svojem zaslonu ne more tipkati in klikati. Namestite sami: sudo apt install metacity",
   okoXdotool: "Manjka xdotool: Lina ne najde okna v ospredju in ne klikne po točki. Namestite sami: sudo apt install xdotool",
   okoAtspi: "Manjka dostopnost AT-SPI: Lina ne bere oštevilčenih elementov okna. Namestite sami: sudo apt install at-spi2-core gir1.2-atspi-2.0 python3-gi",
+  okoBwrap: "Zaščita bwrap ni nameščena: Lina na svojem zaslonu ne odpre nobenega programa. Namestite sami: sudo apt install bubblewrap",
+  okoBwrapZaprt: "Zaščita bwrap je nameščena, a se ne zažene: Lina na svojem zaslonu ne odpre nobenega programa. Sistem ji najbrž ne pusti uporabniških imenskih prostorov; na Ubuntu jih omejuje AppArmor. Dovolite jih sami: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 (velja za vse programe in do ponovnega zagona; za stalno zapišite isto nastavitev v /etc/sysctl.d/).",
   okoRsdo: "Slovenski prepis RSDO ni nameščen: slovenski govor razume samo spletni prepoznavalnik. Namestite ga v Nastavitve → Dodatki.",
   okoLokalni: "Lokalni model ni nameščen: hitri koraki na zaslonu in zasebne naloge gredo v oblak. Namestite ga v Nastavitve → Možgani → Lokalni možgani.",
   okoSafeerctl: "Safeer Link (safeerctl) ni nameščen: Lina ne upravlja TV in drugih vaših naprav. Namestite Safeer OS ali Safeer Control.",
@@ -1524,6 +1526,8 @@ export const en2: { [K in Beseda2]: string } = {
   okoUpravljalnik: "A window manager is missing: Lina cannot type or click on her own screen. Install it yourself: sudo apt install metacity",
   okoXdotool: "xdotool is missing: Lina cannot find the foreground window or click at a point. Install it yourself: sudo apt install xdotool",
   okoAtspi: "AT-SPI accessibility is missing: Lina cannot read the numbered elements of a window. Install it yourself: sudo apt install at-spi2-core gir1.2-atspi-2.0 python3-gi",
+  okoBwrap: "The bwrap protection is not installed: Lina opens no program on her own screen. Install it yourself: sudo apt install bubblewrap",
+  okoBwrapZaprt: "The bwrap protection is installed but does not start: Lina opens no program on her own screen. The system probably does not allow it user namespaces; on Ubuntu AppArmor restricts them. Allow them yourself: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 (applies to all programs and until restart; to keep it, write the same setting in /etc/sysctl.d/).",
   okoRsdo: "RSDO Slovenian transcription is not installed: only the online recogniser understands Slovenian speech. Install it in Settings → Add-ons.",
   okoLokalni: "The local model is not installed: quick screen steps and private tasks go to the cloud. Install it in Settings → AI → Local brains.",
   okoSafeerctl: "Safeer Link (safeerctl) is not installed: Lina cannot control your TV and other devices. Install Safeer OS or Safeer Control.",
@@ -2207,7 +2211,7 @@ export const en2: { [K in Beseda2]: string } = {
 
 /** F6 doctor: vrstica za vsak manjkajoci del (kaj omogoca in kako ga namestite sami); kartica na Domovu in scripts/lina-doctor.mts. */
 export const NAPIS_OKOLJA: Record<IdOkolja, Beseda2> = {
-  wayland: "okoWayland", xvfb: "okoXvfb", xephyr: "okoXephyr", upravljalnik: "okoUpravljalnik", xdotool: "okoXdotool", atspi: "okoAtspi", rsdo: "okoRsdo", lokalni: "okoLokalni", safeerctl: "okoSafeerctl",
+  wayland: "okoWayland", xvfb: "okoXvfb", xephyr: "okoXephyr", upravljalnik: "okoUpravljalnik", xdotool: "okoXdotool", atspi: "okoAtspi", bwrap: "okoBwrap", bwrapZaprt: "okoBwrapZaprt", rsdo: "okoRsdo", lokalni: "okoLokalni", safeerctl: "okoSafeerctl",
 };
 
 /** Privzeto jezik vmesnika (glej jezikVmesnika v lib/lina/besedila.ts). */

@@ -230,15 +230,18 @@ describe("konec naloge brez naročenega dejanja", () => {
     assert.match(izid.odlocitev === "koncaj" ? izid.porocilo : "", /^NI POTRJENO/);
     assert.ok(projekt.merila.length > 0 && projekt.merila.every((m) => m.stanje === "dokazano"));
     assert.ok(namenCilja("Shrani zapiske v porocilo.txt").lokalno, "naročilo hoče učinek na računalniku");
-    const drugi = await konec("Shrani zapiske v porocilo.txt", { izjava: { izid: "opravljeno" }, ucinki: NIC }, "Narejeno.", "porocilo.txt");
-    assert.equal(drugi.projekt.faza, "narejeno", "merilo samo dokaže učinek na računalniku");
+    // pregled celote 23. 12. 2026: merilo dokaže samo datoteko, ki jo je zapisalo orodje naloge (prej je zadoščala katera koli)
+    for (const [ucinki, faza] of [[LOKALNI, "narejeno"], [NIC, "izvajam"]] as const) {
+      const drugi = await konec("Shrani zapiske v porocilo.txt", { izjava: { izid: "opravljeno" }, ucinki }, "Narejeno.", "porocilo.txt");
+      assert.equal(drugi.projekt.faza, faza);
+    }
   });
 
   it("lažno »poslano« dobi resnično opombo ob vsakem koncu projekta: delno, izpolnjena merila, manjkajoč zapis", async () => {
     const porocilo = async (...a: Parameters<typeof konec>) => { const { izid } = await konec(...a); return izid.odlocitev === "koncaj" ? izid.porocilo : izid.sporocilo; };
     const POSLANO = "Račun sem poslala Ani.", LOKALNO = { zunanji: false, lokalni: true };
     assert.equal(await porocilo("Preglej račun in ga uredi", { izjava: { izid: "delno", ostalo: ["datum"] }, ucinki: LOKALNO }, POSLANO), `NI V CELOTI NAREJENO. Manjka: datum\n\n${POSLANO}${NIC_POSLANO}`);
-    const merila = await porocilo("Shrani zapiske v porocilo.txt", { izjava: { izid: "opravljeno" }, ucinki: NIC }, POSLANO, "porocilo.txt");
+    const merila = await porocilo("Shrani zapiske v porocilo.txt", { izjava: { izid: "opravljeno" }, ucinki: LOKALNO }, POSLANO, "porocilo.txt");
     assert.ok(merila.startsWith(`${POSLANO}${NIC_POSLANO}\n\nPreverjena merila projekta`), merila);
     assert.match(await porocilo("Vklopi temni način",{ izjava: { izid: "opravljeno" }, ucinki: NIC }, POSLANO), /^NI POTRJENO: [^\n]+\n\nRačun sem poslala Ani\.\n\n\(Poslala, objavila ali plačala nisem ničesar\.\)$/);
     assert.equal(await porocilo("Preglej račun in ga uredi", { izjava: { izid: "opravljeno" }, ucinki: { zunanji: true, lokalni: true } }, POSLANO), POSLANO, "poslano je bilo");
@@ -255,4 +258,67 @@ describe("konec naloge brez naročenega dejanja", () => {
     const z = await konec("Ponudba za novo stranko", { izjava: { izid: "opravljeno" }, ucinki: { zunanji: false, lokalni: true } }, "Spoštovani …");
     assert.equal(z.izid.odlocitev === "koncaj" && z.izid.porocilo, "Spoštovani …");
   });
+});
+
+describe("datoteka, ki jo shrani lastnik, ni dokaz Lininega dela", () => {
+  const CILJ = "Popravi skripto kopija.sh";
+  type Projekti = Parameters<Parameters<typeof vecNalog>[1]>[0];
+  const faza = async (p: Projekti) => { const x = (await preberiProjekt(p.podatki, p.id))!; return [x.faza, x.razlog]; };
+  const lastnikShrani = async (p: Projekti) => writeFile(path.join((await preberiProjekt(p.podatki, p.id))!.delovnaMapa!, "zapiski.txt"), "moje", "utf8");
+  /** Delavec poskusi trikrat (meja poskusov), vsakič brez novega dejanja. */
+  const trikrat = async (p: Projekti, z: ZakljucekDelavca) => { for (let i = 0; i < 3 && (await preberiProjekt(p.podatki, p.id))!.faza === "izvajam"; i++) await p.konec(z); };
+
+  for (const [ime, z] of [["model trdi, da je popravil", opravljeno(NIC)], ["model pošteno pove, da ni mogel", { ucinki: NIC }]] as const) {
+    it(`nov projekt, ${ime}: ni narejeno`, () => vecNalog(CILJ, async (p) => {
+      await lastnikShrani(p);
+      await trikrat(p, z);
+      assert.deepEqual(await faza(p), ["ni-narejeno", "ni-dokaza"]);
+      assert.match((await preberiProjekt(p.podatki, p.id))!.dokazi.at(-1)!.izpis, /orodje .* ni spremenilo/);
+    }));
+  }
+  it("model izjavi »ni opravljeno«: pove, kaj manjka, brez ponavljanja in brez merila, ki ga je izpolnil lastnik", () => vecNalog(CILJ, async (p) => {
+    await lastnikShrani(p);
+    assert.equal(await p.konec({ izjava: { izid: "ni_opravljeno", ostalo: ["skripte ni"] }, ucinki: NIC }), "NI NAREJENO. Manjka");
+    assert.deepEqual(await faza(p), ["ni-narejeno", "delno"]);
+    assert.ok((await preberiProjekt(p.podatki, p.id))!.merila.some((m) => m.vrsta === "sprememba" && m.stanje === "padlo"));
+  }));
+  it("ustavljen projekt, tudi iz 0.2.63 (brez podatka o učinkih): nadaljevanje brez dejanja ni narejeno", async () => {
+    for (const ucinki of [undefined, NIC]) await vecNalog(CILJ, async (p) => {
+      await spremeniProjekt(p.podatki, p.id, (x) => ({ ...x, faza: "ni-narejeno", razlog: "meja", ucinki }));
+      await lastnikShrani(p);
+      await p.nadaljuj();
+      await trikrat(p, opravljeno(NIC));
+      assert.deepEqual(await faza(p), ["ni-narejeno", "ni-dokaza"], JSON.stringify(ucinki));
+    });
+  });
+  it("Linina sprememba je dokaz: ta naloga, prejšnja naloga istega kroga in zunanji izvajalec, ki učinkov ne šteje", async () => {
+    for (const z of [opravljeno(LOKALNI), { izjava: { izid: "opravljeno" } } as ZakljucekDelavca]) await vecNalog(CILJ, async (p) => {
+      await lastnikShrani(p);
+      assert.equal(await p.konec(z), "opravljeno");
+    });
+    for (const ucinki of [undefined, NIC]) await vecNalog(CILJ, async (p) => {
+      await spremeniProjekt(p.podatki, p.id, (x) => ({ ...x, ucinki }));
+      await lastnikShrani(p);
+      await zapomniKonecNaloge(p.podatki, p.id, { ucinki: LOKALNI, odgovori: [], neznani: [] });
+      await spremeniProjekt(p.podatki, p.id, (x) => ({ ...x, faza: "ni-narejeno", razlog: "meja" }));
+      await p.nadaljuj();
+      assert.equal(await p.konec(opravljeno(NIC)), "opravljeno", JSON.stringify(ucinki));
+    });
+  });
+  it("popravek po opravljenem delu: pošiljanje in branje nove datoteke ne zahtevata, popravljanje jo", async () => {
+    for (const [popravek, ucinki, prav] of [["Pošlji jo še Ani", ZUNANJI, true], ["Preveri, ali skripta deluje", NIC, true], ["Popravi še komentar na vrhu", NIC, false], ["Popravi še komentar na vrhu", LOKALNI, true], ["Zbrihtaj še komentar na vrhu", NIC, false]] as const) await vecNalog(CILJ, async (p) => {
+      await lastnikShrani(p);
+      assert.equal(await p.konec(opravljeno(LOKALNI)), "opravljeno");
+      await p.nadaljuj(popravek);
+      await trikrat(p, opravljeno(ucinki));
+      assert.equal((await faza(p))[0], prav ? "narejeno" : "ni-narejeno", popravek);
+    });
+  });
+  it("nenarejen projekt s popravkom »Preveri, ali deluje« ne postane narejen zaradi lastnikove datoteke", () => vecNalog(CILJ, async (p) => {
+    await p.ustavljena(NIC);
+    await lastnikShrani(p);
+    await p.nadaljuj("Preveri, ali skripta deluje");
+    await trikrat(p, opravljeno(NIC));
+    assert.equal((await faza(p))[0], "ni-narejeno");
+  }));
 });

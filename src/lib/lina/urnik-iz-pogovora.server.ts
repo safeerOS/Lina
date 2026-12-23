@@ -88,6 +88,16 @@ function imaPrico(t: string, kdaj: string, danVTednu: number | undefined, uraPov
   return dni.size === 1 && dni.has(danVTednu!) && !DELOVNI.test(t) && !za.some((w) => /^(?:dan|day)$/.test(w));
 }
 
+/** Ponavljanje v času brez »vsak«: »tedensko«, »trikrat na teden«, »prvega v mesecu«, »ob petkih«. */
+const V_CASU = /(?<!\p{L})(?:(?:dnevn|tedensk|mesecn|weekly|monthly|hourly)\p{L}*|(?:na|v|per) (?:dan|teden|mesec\p{L}*|day|week|month)|(?:once|twice|times) an? (?:day|week|month)|vsak\p{L}* (?:poln\p{L}* )?ur[oie]|(?:ponedeljk|tork|sred|cetrtk|petk|sobot|nedelj|vikend)ih|(?:mon|tues|wednes|thurs|fri|satur|sun)days)(?!\p{L})/u;
+/** »preverjaj pošto kar naprej«: del povedi se začne z nedovršnim ukazom, stalnost je v istem delu; »spremljaj mi tlak, redno ga merim« ni. */
+const STALNO = /(?:^|[,;:.!?\n])\s{0,3}(?:prosim )?(?:preverjaj|spremljaj|nadzoruj|opazuj)(?:te)?\s(?:[^,;:.!?\n]{0,80}\s)?(?:kar naprej|redno|stalno|nenehno|periodi\p{L}*)(?!\p{L})/u;
+/** Ali stavek sam pove ponavljanje v času. »Od zdaj naprej« ali »ob vsakem mestu« ga ne: brez odgovora modela to ni jasno naročilo rutine. */
+export function poveUrnik(besedilo: string): boolean {
+  const t = brezStresic(NARECJE.reduce((b, [r, v]) => b.replace(r, v), besedilo));
+  return V_CASU.test(t) || STALNO.test(t) || VSAKDAN.test(t) || DELOVNI.test(t) || [...t.matchAll(VSAK)].some((m) => DAN.test(m[1]!) || ENOTA.test(m[1]!) || dan(m[1]!));
+}
+
 /** Odgovor modela, preverjen ob lastnikovem stavku: "ni" = ponavljanja ne naroča, null = urnika ni mogoče zanesljivo povedati (Lina vpraša). */
 export function preveriUrnik(sporocilo: string, a: Record<string, unknown> | null): { urnik: UrnikRutine; uraPovedana: boolean } | "ni" | null {
   if (a?.ponavljanje === false) return "ni";

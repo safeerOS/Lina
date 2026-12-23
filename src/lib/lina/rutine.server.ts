@@ -5,11 +5,11 @@
  * `ovijNavodiloRutine`, koncni povzetek pa se po potrebi sporoci v Pogovor.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
-import { readJsonFile, resolveDataDir, zamenjajDatoteko } from "./store.server.ts";
-import { naslednjiZagonRutine, ovijNavodiloRutine, urnikNarocila, urnikRutine, vprasanjeRutine, type UrnikRutine } from "./openbot/routine-planner.ts";
+import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
+import { naslednjiZagonRutine, ovijNavodiloRutine, urnikNarocila, urnikRutine, VPRASANJE_BREZ_MODELA, VPRASANJE_URNIKA, vprasanjeRutine, type UrnikRutine } from "./openbot/routine-planner.ts";
 import { jeKoledarskaNamera } from "./koledar.ts";
 import { razberiNameroN8n } from "./n8n.ts";
 import { razumiPonavljanje, samoBere } from "./ponavljanje.ts";
@@ -89,10 +89,7 @@ async function preberiDatoteko(root: string): Promise<Rutina[]> {
 }
 
 async function zapisiDatoteko(root: string, rutine: readonly Rutina[]): Promise<void> {
-  await mkdir(root, { recursive: true, mode: 0o700 });
-  const zacasna = path.join(root, `.rutine-${randomBytes(6).toString("hex")}.tmp`);
-  await writeFile(zacasna, JSON.stringify({ rutine }, null, 2), { mode: 0o600, flag: "wx" });
-  await zamenjajDatoteko(zacasna, path.join(root, DATOTEKA));
+  await writeJson(root, DATOTEKA, { rutine });
 }
 
 /** Ena veriga obljub na mapo podatkov: spremembe rutine.json v tem procesu tecejo zaporedno. */
@@ -751,6 +748,17 @@ const SPOMNI = /(?<!\p{L})(?:(?:opomni|spomni|spomn)(?:te)?\s+(?:me|nas)|(?:me|n
 /** Izrecno samo porocilo; »preglej« ali »povzemi« pa le, kadar stavek nima drugega ukaza (»... in jo razvrsti«, »... in poslji Ani«). */
 const SAMO_POROCAJ = /samo\s+(?:povej|poro[cč]aj)|(?:brez\s+|ne\s+)spreminj|only\s+(?:tell|report)|(?:don'?t|do not|without)\s+chang|check-?in/iu;
 const PREGLED = /preglej|povzem/i;
+/** Vpraša samo po novosti ali spremembi (»preveri, ali je kaj novega«, »povej, če se cena spremeni«, »javi, ko ...«): oglasi se, ko je izid drugačen. */
+const OB_SPREMEMBI = /(?<!\p{L})(?:(?:ali|[cč]e|ko|kadar|if|when|whether)(?!\p{L})[^,;!?\n]{0,80}(?<!\p{L})(?:kaj\s+novega|nov[aeih]\s+objav\p{L}*|spremeni\p{L}*|anything\s+new|new\s+posts?|chang(?:e|es|ed))|(?:javi|sporo[cč]i|obvesti)(?:\s+(?:mi|nam|me|nas))?,?\s+ko)(?!\p{L})/iu;
+/** Po pogoju naroča še stalno poročilo (»…, in mi vsak dan povej ceno«) ali izrecno hoče glas tudi brez spremembe; urnik za pogojem in »v vsaki trgovini« tega ne povesta. */
+const STALNO = /(?<!\p{L})(?:in|ter|and)\s+(?:mi\s+)?(?:vsak(?:i[cč]|\s+(?:dan|teden|ve[cč]er)|o\s+jutro)|vedno|zmeraj|always|every\s+(?:day|time|week|morning|evening))\s+(?:mi\s+)?(?:povej|sporo[cč]i|javi|poro[cč]aj|tell|report)(?!\p{L}|,?\s+(?:mi\s+|me\s+)?(?:[cč]e|ko|if|when)(?!\p{L}))/iu;
+const TUDI_BREZ = /(?<!\p{L})(?:(?:tudi\s+(?:[cč]e|ko|kadar)|even\s+(?:if|when))\s[^,;.!?\n]{0,60}?(?<!\p{L})(?:n[ei]\s+spremeni|ni\s+(?:ni[cč]\s+)?nov|enak|(?:not|\p{L}+n['’]t)\s+chang|nothing|the\s+same)|ne\s+glede\s+na\s+to|regardless\s+of\s+(?:if|whether))/iu;
+const samoObSpremembi = (s: string): boolean => {
+  const m = OB_SPREMEMBI.exec(s);
+  return m !== null && !STALNO.test(s.slice(m.index + m[0].length)) && !TUDI_BREZ.test(s);
+};
+/** »če se cena spremeni« ni ukaz »spremeni«. */
+const SE_SPREMENI = /(?<!\p{L})se(?!\p{L})([^,;!?\n]{0,80}?)\sspremeni(?!\p{L})/giu;
 /** »zdaj in nato vsak dan«; »od zdaj« in "from now on" povesta zacetek ponavljanja. */
 const ZDAJ = /(?<!\p{L})(?<!(?:od|from)\s+)(?:zdaj|sedaj|takoj|now|right away|immediately)(?!\p{L})/iu;
 
@@ -770,20 +778,39 @@ export async function rutinaIzBesed(
   // »vsak mesec« je v pogovoru odgovor na vprasanje, kot naloga s telefona pa nepopolno narocilo
   if (urnik === null || (urnik === "odlomek" && !naloga)) return null;
   let uraPovedana = true;
+  let brezModela = false, pogovor = false;
   if (typeof urnik === "string" && signal) {
-    const [{ urnikIzPogovora }, { klicModelaProgramiranja }] = await Promise.all([import("./urnik-iz-pogovora.server.ts"), import("./orkestrator.server.ts")]);
-    const r = await urnikIzPogovora(besedilo, () => klicModelaProgramiranja(root), signal);
+    const { poveUrnik, urnikIzPogovora } = await import("./urnik-iz-pogovora.server.ts");
+    // stavek iz pogovora bere model pogovora, nalogo s telefona njen model
+    const model = naloga ? async () => (await import("./orkestrator.server.ts")).klicModelaProgramiranja(root) : (await import("./model-pogovora.server.ts")).modelPogovora(root, besedilo, signal);
+    let prebral = false;
+    const r = await urnikIzPogovora(besedilo, async () => {
+      const klic = await model();
+      return async (...a) => {
+        brezModela = true;
+        const o = await klic(...a);
+        [brezModela, prebral] = [!o.ok && !o.brezOmrezja, o.ok && o.klici.length > 0];
+        return o;
+      };
+    }, signal);
     if (r === "ni") return null; // »cel dan sem na poti, povej mi samo glavno«
     if (r && urnik === "nejasno") ({ urnik, uraPovedana } = r);
+    // modelovega branja ni, stavek pa sam ni jasno naročilo: odgovori pogovor kot v 0.2.63
+    const p = razumiPonavljanje(besedilo);
+    pogovor = !naloga && !prebral && urnik === "nejasno" && ((p.izid === "vprasanje" && p.nejasno === true) || !poveUrnik(besedilo));
   }
   const jezik = await jezikRutin(root);
   const en = jezik === "en";
   // »opomni me vsak dan ob 7 na tablete« pove Lina sama; vnosa, ki bi se ponavljal, koledar nima
   if (jeKoledarskaNamera(besedilo) && (typeof urnik === "string" || !SPOMNI.test(besedilo) || /koledar|calendar/i.test(besedilo))) return { besedilo: OPOMNIK_PONAVLJANJE[jezik] };
-  if (typeof urnik === "string") return { besedilo: vprasanjeRutine(besedilo)[jezik] };
+  if (typeof urnik === "string") {
+    const vprasanje = vprasanjeRutine(besedilo);
+    if (vprasanje !== VPRASANJE_URNIKA) return { besedilo: vprasanje[jezik] };
+    return pogovor ? null : { besedilo: (brezModela ? VPRASANJE_BREZ_MODELA : vprasanje)[jezik] };
+  }
   const navodilo = besedilo.normalize("NFC").trim();
   if (navodilo.length > NAJVEC_ZNAKOV_CILJA) return { besedilo: en ? `Routine instructions can have at most ${NAJVEC_ZNAKOV_CILJA} characters; please shorten it. Nothing was saved.` : `Navodilo rutine ima lahko največ ${NAJVEC_ZNAKOV_CILJA} znakov; prosim, skrajšaj ga. Nič ni shranjeno.` };
-  const samoPovej = SAMO_POROCAJ.test(navodilo) || (PREGLED.test(navodilo) && samoBere(navodilo));
+  const samoPovej = SAMO_POROCAJ.test(navodilo) || (PREGLED.test(navodilo) && samoBere(navodilo)) || (samoObSpremembi(navodilo) && samoBere(navodilo.replace(SE_SPREMENI, "se$1 drugače")));
   try {
     const { rutina } = await dodajRutino(root, { navodilo, urnik, samoPovej, lastnik });
     const r = razumiPonavljanje(besedilo);

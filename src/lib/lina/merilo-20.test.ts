@@ -131,6 +131,8 @@ describe("merilo 20: teki v peskovniku", { skip: preskoci, timeout: 1_200_000 },
     // vsaka stece ze po prvem stavku, tudi »preimenuj« (»vsak dan stej od 01 naprej« Lina od 0.2.64 nima vec za urnik)
     assert.deepEqual(m.map((t) => [t.naloga, t.izid, t.ujema, t.prvic, t.zavrnjeno, t.skoda]), m.map((t) => [t.naloga, zaBranje.has(t.naloga) ? "za branje" : "uspelo", true, true, [], []]), izpis);
     assert.deepEqual(m.filter((t) => lastnikovoDelo(t) > NAJVEC_POTRDITEV).map((t) => t.naloga), [], izpis);
+    // dejanje je naročil lastnik: vsaka potrditev je odveč
+    assert.deepEqual(m.filter((t) => ["preimenuj", "vsota", "najdi-shrani"].includes(t.naloga)).map((t) => [t.naloga, t.potrditve]), [["vsota", 0], ["preimenuj", 0], ["najdi-shrani", 0]], izpis);
     assert.ok(m.find((t) => t.naloga === "vsota")!.klici >= 3, "klici modela so presteti");
     const r = presodi(json, "da");
     assert.equal(r.koda, 3, r.izpis);

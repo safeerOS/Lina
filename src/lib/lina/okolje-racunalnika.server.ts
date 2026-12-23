@@ -1,7 +1,9 @@
 /**
  * F6 doctor (NACRT-LINA-FREEFALL-NAVIDEZNI-ZASLON.md): pregled okolja za upravljanje racunalnika - kaj manjka, da Lina dela na
- * svojem zaslonu, bere okna (AT-SPI), klikne (xdotool), prepisuje slovenski govor (RSDO), uporabi lokalni model in Safeer Link.
- * Samo branje: obstoj datotek in programov, spremenljivke okolja in stanje RSDO (rsdoNamescen: ukaz stanja, brez namestitve).
+ * svojem zaslonu (tudi zascita bwrap), bere okna (AT-SPI), klikne (xdotool), prepisuje slovenski govor (RSDO), uporabi lokalni model
+ * in Safeer Link.
+ * Samo branje: obstoj datotek in programov, spremenljivke okolja, stanje RSDO (rsdoNamescen: ukaz stanja, brez namestitve) in prazen
+ * poskusni zagon bwrap (razlogBrezBwrap: obstoj ne pove, ali ga sistem pusti).
  * Nicesar ne namesti in ne zazene zaslona. Izid velja 60 s. Vir za kartico »Kaj potrebuje vas« in scripts/lina-doctor.mts.
  * Komentarji brez sumnikov.
  */
@@ -10,6 +12,7 @@ import { en2, NAPIS_OKOLJA, sl2 } from "../../components/lina2/besedila.ts";
 import { OBVEZNO_OKOLJE, RED_OKOLJA, type IdOkolja } from "./kaj-potrebuje-tebe.ts";
 import { lokalniNamesceni } from "./lokalni-mozgani.server.ts";
 import { privzetoNajdi as najdiZaslon, UPRAVLJALNIKI_OKEN, ZAGANJALNIK_ATSPI } from "./navidezni-zaslon.server.ts";
+import { razlogBrezBwrap } from "./peskovnik-zaslona.server.ts";
 import { jeWindows } from "./platforma.server.ts";
 import { rsdoNamescen } from "./rsdo-motor.server.ts";
 import { privzetoNajdi } from "./zaslon-naprave.server.ts";
@@ -27,6 +30,8 @@ export type OdvisnostiOkolja = {
   /** Programi na PATH kot pri upravljanju oken (xdotool, safeerctl). */
   najdi?: (ime: string) => string | null;
   obstaja?: (pot: string) => boolean;
+  /** Poskusni zagon bwrap. */
+  izvedi?: Parameters<typeof razlogBrezBwrap>[1];
   rsdo?: () => Promise<boolean>;
   lokalni?: () => Promise<boolean>;
   /** Kartica na Domovu: samo obvezni deli; stanja RSDO (Python, do 20 s) in lokalnega modela ne bere. */
@@ -61,7 +66,11 @@ async function preveri(dir: string | undefined, odv: OdvisnostiOkolja): Promise<
   if (!UPRAVLJALNIKI_OKEN.some(([ime]) => zaslon(ime))) m.add("upravljalnik");
   if (!najdi("xdotool")) m.add("xdotool");
   if (!ZAGANJALNIK_ATSPI.some(obstaja) || !TIPI_ATSPI.some(obstaja)) m.add("atspi");
-  if (odv.samoObvezno) return RED_OKOLJA.filter((id) => m.has(id) && OBVEZNO_OKOLJE.has(id));
+  // ista pot kot zagon programa (kontekstUpravljanja: najprej sistemska); bwrapZaprt je isti del z drugim razlogom in navodilom
+  const bwrap = await razlogBrezBwrap(obstaja("/usr/bin/bwrap") ? "/usr/bin/bwrap" : najdi("bwrap"), odv.izvedi);
+  if (bwrap) m.add("bwrap");
+  const vRedu = () => RED_OKOLJA.filter((id) => m.has(id)).map((id): IdOkolja => (id === "bwrap" && bwrap === "peskovnik-zaprt" ? "bwrapZaprt" : id));
+  if (odv.samoObvezno) return vRedu().filter((id) => OBVEZNO_OKOLJE.has(id));
   // isto iskanje kot naprave-link.server.ts (najprej sistemska pot)
   if (!obstaja("/usr/bin/safeerctl") && !najdi("safeerctl")) m.add("safeerctl");
   const [rsdo, lokalni] = await Promise.all([
@@ -70,7 +79,7 @@ async function preveri(dir: string | undefined, odv: OdvisnostiOkolja): Promise<
   ]);
   if (!rsdo) m.add("rsdo");
   if (!lokalni) m.add("lokalni");
-  return RED_OKOLJA.filter((id) => m.has(id));
+  return vRedu();
 }
 
 /** Porocilo za ukazno vrstico: neobvezni deli so oznaceni in ne dajo izhoda 1. */

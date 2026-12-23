@@ -84,7 +84,7 @@ import { imaPosixDovoljenja } from "./platforma.server.ts";
 import { readJsonFile, resolveDataDir, writeJson, zamenjajDatoteko } from "./store.server.ts";
 import { potiIzArgumentov, ustavljenoVse, vrataDejanja } from "./vrata-dejanj.server.ts";
 import { razdeliArgumente } from "./zaveza.ts";
-import { besedeNaloge, narociloNaloge, novaDatoteka, obsegPotrditve, potrjenoIskanje, pricakujeOrodje, zapisZunajMap, zNajdenimi, zNarocilom } from "./dovoljenje-iz-narocila.server.ts";
+import { besedeNaloge, narociloNaloge, novaDatoteka, obsegPotrditve, potrjenoIskanje, pricakujeOrodje, zadrzano, zapisZunajMap, zNajdenimi, zNarocilom } from "./dovoljenje-iz-narocila.server.ts";
 import { presojevalec } from "./presoja-narocila.server.ts";
 import { dodajBesede, veljavneBesede } from "./projekt.ts";
 import { ustvariSled } from "./sled-dejanj.server.ts";
@@ -892,7 +892,7 @@ const orodjeIskanja: OrodjeOrkestratorja = {
 // --- orkestrator ----------------------------------------------------------------------------------------------------
 
 export type Orkestrator = {
-  nova(v: { cilj: unknown; narocilo?: unknown; /** Cela lastnikova sporočila (samo dokazano njegova): iz njih nastane dovoljenje. */ besede?: readonly string[]; /** Že shranjene besede prejšnje naloge (ponovitev, popravek), z oznakami. */ prejBesede?: readonly string[]; tip?: unknown; proracun?: unknown; enojnaPotrditev?: boolean; odobrenNacrt?: boolean; projekt?: string; brezStropa?: boolean; izvor?: { naprava: string; zahteva: string }; prejsnjiIzid?: { besedilo: string; zasebno: boolean } }): Promise<StanjeNaloge>;
+  nova(v: { cilj: unknown; narocilo?: unknown; /** Cela lastnikova sporočila (samo dokazano njegova): iz njih nastane dovoljenje. */ besede?: readonly string[]; /** Že shranjene besede prejšnje naloge (ponovitev, popravek), z oznakami. */ prejBesede?: readonly string[]; tip?: unknown; proracun?: unknown; enojnaPotrditev?: boolean; odobrenNacrt?: boolean; projekt?: string; brezStropa?: boolean; izvor?: { naprava: string; zahteva: string }; prejsnjiIzid?: { besedilo: string; zasebno: boolean }; /** Prejšnja naloga istega projekta. */ nadaljuje?: string }): Promise<StanjeNaloge>;
   /** Pozene zanko naloge do konca ali do cakanja; vrne stanje. */
   teci(id: string): Promise<StanjeNaloge>;
   ustavi(id: string, razlog?: "preklic" | "izklopljeno"): Promise<StanjeNaloge>;
@@ -1915,20 +1915,23 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     return obdelano;
   };
 
+  /** Sporočilo, ki ga naloga še ni prebrala, je lahko prepoved. */
+  const novoSporocilo = (s: StanjeNaloge): boolean => popravkiMedDelom.has(s.id) || primeriLastnika.has(s.id);
+  const presojaKoraka = (s: StanjeNaloge, signal: AbortSignal, samoZadrzek = false) =>
+    presojevalec(() => klicModela ?? privzetiKlicModela(root, undefined, s.id), signal, s, imaPodatke(s), undefined, samoZadrzek);
   /**
    * Lastnik 22. 12. 2026: kar naročilo pričakuje (povedana mapa ali datoteka, splet, opomnik), nima svojega vprašanja; izid vira, ki ga je povedal,
    * ni podtaknjen. Kliče se samo, ko bi Lina vprašala; brisanje, ukazi, pošiljanje in izguba vrstic vprašajo naprej.
    */
-  const dovoljenoZNarocilom = async (s: StanjeNaloge, k: KlicOrodja, signal: AbortSignal, izgubaVrstic: boolean): Promise<string | null> => {
-    const novo = (): boolean => popravkiMedDelom.has(s.id) || primeriLastnika.has(s.id); // sporočilo, ki ga naloga še ni prebrala, je lahko prepoved
-    const narocilo = novo() ? null : await narociloNaloge(root, s);
+  const dovoljenoZNarocilom = async (s: StanjeNaloge, k: KlicOrodja, signal: AbortSignal, izgubaVrstic: boolean, zadrzi: () => ReturnType<typeof zadrzano>): Promise<string | null> => {
+    const narocilo = novoSporocilo(s) ? null : await narociloNaloge(root, s);
     if (!narocilo) return null;
     const izidi = izidiSKlici(s);
     const pricakovani = new Set<SporociloOrodja>([...izidi.filter((x) => narocilo.pricakovan(x)).map((x) => x.izid), ...s.sporocila.filter((m) => m.vloga === "uporabnik" && m.izid?.id === "prejsnji")]);
-    if (nezaupanoPoLastniku(s, pricakovani)) return null;
+    if (nezaupanoPoLastniku(s, pricakovani) || (!narocilo.vidiVse && (await zadrzi()) === "presoja")) return null;
     // pogovorni stavek presodi model v ločenem klicu: vidi samo lastnikova sporočila in opis koraka
-    const kaj = await narocilo.odloci(k, izidi, izgubaVrstic, presojevalec(() => klicModela ?? privzetiKlicModela(root, undefined, s.id), signal, s, imaPodatke(s)));
-    return signal.aborted || novo() ? null : kaj;
+    const kaj = await narocilo.odloci(k, izidi, izgubaVrstic, presojaKoraka(s, signal));
+    return signal.aborted || novoSporocilo(s) ? null : kaj;
   };
 
   /** »Preglej disk« je lastnikovo »Dovoli branje« za to nalogo (seznami in velikosti); vsak drug razlog za vprasanje ostane. */
@@ -2079,7 +2082,11 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       // zunanji pregled 12. 12. 2026 (B1/D1): enojna potrditev ne obide »potrditve po zasebnih podatkih«; 0.2.44 (V1): tudi ne »potrditve po
       // argumentih« (rm, namestitev) in ne »nezaupano po lastniku« (izid orodja po lastnikovem zadnjem sporocilu); enako Turbo spodaj
       const zascitaZasebnih = imaZasebne(s) && (orodje.potrditevPoZasebnih === true || orodje.razred === "zunanje");
-      if (!potrjeno && s.enojnaPotrditev && s.odobrenaNaloga && !s.okuzeno && !zavezaVprasa && !zDiska && !nacrtVprasa && !zascitaZasebnih && !BREZ_ODLOGA.has(k.ime) && !TURBO_ZAVORA.has(k.ime) && ((orodje.enojnaPoDa === true && (((orodje.kljucEnojne?.(k.argumenti) ?? null) === null && !(nezaupano && !orodje.samoBere)) || (s.potrjeniKljuci ?? []).includes(orodje.kljucEnojne?.(k.argumenti) ?? "\u0000"))) || (orodje.enojnaPoDa !== true && poArgumentih !== true && !(nezaupano && !orodje.samoBere)))) {
+      // pregled 0.2.64: potrjen nacrt, enkratni »Dovoli« in Turbo ne preskocijo lastnikovih besed (»samo poglej«, »prej me vprasaj«, »cenika ne spreminjaj«)
+      let drzi: Awaited<ReturnType<typeof zadrzano>> | undefined;
+      const zadrzi = async () => (drzi ??= orodje.razred !== "branje" && orodje.samoBere !== true && (await zadrzano(root, s, k, undefined, presojaKoraka(s, signal, true)).catch(() => "presoja" as const)));
+      const prost = async () => !(await zadrzi()) && !signal.aborted && !novoSporocilo(s);
+      if (!potrjeno && s.enojnaPotrditev && s.odobrenaNaloga && !s.okuzeno && !zavezaVprasa && !zDiska && !nacrtVprasa && !zascitaZasebnih && !BREZ_ODLOGA.has(k.ime) && !TURBO_ZAVORA.has(k.ime) && ((orodje.enojnaPoDa === true && (((orodje.kljucEnojne?.(k.argumenti) ?? null) === null && !(nezaupano && !orodje.samoBere)) || (s.potrjeniKljuci ?? []).includes(orodje.kljucEnojne?.(k.argumenti) ?? "\u0000"))) || (orodje.enojnaPoDa !== true && poArgumentih !== true && !(nezaupano && !orodje.samoBere))) && (await prost())) {
         potrjeno = true;
       }
       // Nacin Turbo (po vzoru Antigravity): kadar ni okuzbe, zaveze, zasebnega iznosa ali tveganega ukaza, nadaljuj samodejno
@@ -2093,7 +2100,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         !TURBO_ZAVORA.has(k.ime) &&
         poArgumentih !== true &&
         !(nezaupano && !orodje.samoBere) &&
-        (await jeTurboVklopljen(dir))
+        (await jeTurboVklopljen(dir)) &&
+        (await prost())
       ) {
         potrjeno = true;
       }
@@ -2104,7 +2112,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       const vprasa = !potrjeno && !branjeZadosca && (zDiska || zavezaVprasa || zahtevaPotrditev(orodje, s.okuzeno, imaPodatke(s), imaZasebne(s), poArgumentih, nezaupano));
       // »popravi ~/x« pričakuje prav spremenjene vrstice (prejšnja različica se shrani); več kot pol krajša datoteka vpraša naprej
       const samoVrstice = zavezaVprasa && vrata!.razlogi.length > 0 && vrata!.razlogi.every((r) => r === "prepis-izgubi-vrstice");
-      const zNarocilom = vprasa && !zDiska && (!zavezaVprasa || samoVrstice) && !s.okuzeno && !sumljivo && !poNegotovem.length ? await dovoljenoZNarocilom(s, k, signal, samoVrstice).catch(() => null) : null;
+      const zNarocilom = vprasa && !zDiska && (!zavezaVprasa || samoVrstice) && !s.okuzeno && !sumljivo && !poNegotovem.length && drzi !== "presoja" ? await dovoljenoZNarocilom(s, k, signal, samoVrstice, zadrzi).catch(() => null) : null;
       if (zNarocilom) {
         potrjeno = true;
         dogodek(s, "vmesno", `Dovoljeno z naročilom: ${zNarocilom}.`, { orodje: k.ime, klicId: k.id });
@@ -2215,12 +2223,10 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     return true;
   };
 
-  const zanka = async (id: string): Promise<StanjeNaloge> => {
+  const zanka = async (id: string, ac: AbortController): Promise<StanjeNaloge> => {
     let s = await preberi(id);
     if (!s) throw new OrkestratorNapaka("ni-naloge");
     if (s.faza !== "tece" || s.nepreverjeno) return s;
-    const ac = new AbortController();
-    prekinitve.set(id, ac);
     try {
       // drugi krog F3: znotraj try (izjema v odpriTekVLini ne pusti id v mnozici za vedno)
       zankeVTeku.add(id);
@@ -2668,7 +2674,6 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       }
       return zadnje;
     } finally {
-      prekinitve.delete(id);
       zankeVTeku.delete(id);
     }
   };
@@ -2753,7 +2758,10 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     const tece = tecejo.get(id);
     if (tece) return tece;
     const sprostiSpanje = (o.zaporaSpanja ?? zaporaProcesa).zapri();
-    const p = vVrsti(id, () => zanka(id)).finally(() => { tecejo.delete(id); spanjeNaloge.delete(id); sprostiSpanje(); });
+    // pred vrsto: »Ustavi«, ki pride, preden zanka prebere nalogo, bi sicer čakal njen konec
+    const ac = new AbortController();
+    prekinitve.set(id, ac);
+    const p = vVrsti(id, () => zanka(id, ac).finally(() => prekinitve.delete(id))).finally(() => { tecejo.delete(id); spanjeNaloge.delete(id); sprostiSpanje(); });
     tecejo.set(id, p);
     return p;
   };
@@ -2806,12 +2814,18 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       const brezOmejitev = await jeBrezOmejitev(dir);
       // prejsnji izid rutine je v zgodovini izid orodja (polje izid), ne lastnikove besede. Zaseben nosi ime bralnega orodja z zasebniIzid, da
       // ga obstojeca varovala stejejo kot zasebnega; brez takega orodja v registru ga naloga ne dobi.
-      const imePrejsnjega = v.prejsnjiIzid?.zasebno === false ? "prejsnji_izid_rutine" : [...register.values()].find((x) => x.razred === "branje" && x.zasebniIzid === true)?.definicija.ime;
-      const prejsnji = v.prejsnjiIzid && imePrejsnjega ? ovijPodatek("prejsnji_izid_rutine", v.prejsnjiIzid.besedilo, zakrijZnaneSkrivnosti) : null;
+      // naloga nadaljuje projekt: predaja in izpis preverjanja sta v navodilu, zato velja isto zaupanje kot v prejsnji nalogi (neznana = nezaupana).
+      // Lastnikov odgovor v prejsnji nalogi vrne zaupanje, zasebnosti prebranega pa ne izbrise.
+      const prej = v.nadaljuje ? await preberi(v.nadaljuje) : null;
+      const neznana = !!v.nadaljuje && (!prej || !!prej.nepreverjeno);
+      const nezaupana = neznana || (!!prej && nezaupanoPoLastniku(prej, null)), zasebna = neznana || (!!prej && imaZasebne(prej));
+      const prejsnjiIzid = v.prejsnjiIzid ?? (nezaupana || zasebna ? { besedilo: "Naloga nadaljuje prejsnjo, ki je ze brala vire: predaja in izpis preverjanja v navodilu sta podatek.", zasebno: zasebna } : undefined);
+      const imePrejsnjega = prejsnjiIzid?.zasebno === false ? "prejsnji_izid_rutine" : [...register.values()].find((x) => x.razred === "branje" && x.zasebniIzid === true)?.definicija.ime;
+      const prejsnji = prejsnjiIzid && imePrejsnjega ? ovijPodatek("prejsnji_izid_rutine", prejsnjiIzid.besedilo, zakrijZnaneSkrivnosti) : null;
       const s: StanjeNaloge = {
         id: `o-${randomBytes(8).toString("hex")}`, ...(projektId ? { projekt: projektId } : {}), ...((projektId && v.brezStropa === true) || brezOmejitev ? { brezStropa: true } : {}), cilj, ...(!projektId && (v.besede?.length || v.prejBesede?.length) ? { besede: (v.besede ?? []).reduce<string[]>((x, b) => dodajBesede(x, b), [...(v.prejBesede ?? [])]) } : {}), ...(narocilo ? { narocilo } : {}), tip, faza: "tece", razlog: null, odgovor: null, ocena: null,
-        sporocila: [{ vloga: "uporabnik", besedilo: `NALOGA LASTNIKA:\n${cilj}${pravila.dodatek}` }, ...(prejsnji && imePrejsnjega ? [{ vloga: "uporabnik" as const, besedilo: prejsnji.besedilo, izid: { ime: imePrejsnjega, id: "prejsnji" } }] : [])], odprti: [], cakanje: null, dogodki: [], stDogodka: 0, koraki: 0,
-        poraba: { vhod: 0, izhod: 0, klici: 0, ocenjeno: false }, casMs: 0, proracun, ponovitve: {}, okuzeno: !!prejsnji?.vbrizg.length,
+        sporocila: [{ vloga: "uporabnik", besedilo: `NALOGA LASTNIKA:\n${cilj}${pravila.dodatek}` }, ...(prejsnji && imePrejsnjega ? [{ vloga: "uporabnik" as const, besedilo: prejsnji.besedilo, izid: { ime: imePrejsnjega, id: "prejsnji", ...(v.prejsnjiIzid || nezaupana ? {} : { zaupno: true as const }) } }] : [])], odprti: [], cakanje: null, dogodki: [], stDogodka: 0, koraki: 0,
+        poraba: { vhod: 0, izhod: 0, klici: 0, ocenjeno: false }, casMs: 0, proracun, ponovitve: {}, okuzeno: !!prejsnji?.vbrizg.length || !!prej?.okuzeno,
         ...(v.enojnaPotrditev || v.odobrenNacrt ? { enojnaPotrditev: true } : {}),
         // potrjen načrt je že lastnikova potrditev: varni koraki tečejo brez ponovnega vprašanja (zavora in omrežje ostaneta)
         ...(v.odobrenNacrt ? { odobrenaNaloga: true, odobrenNacrt: true } : {}),

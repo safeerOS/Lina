@@ -9,6 +9,7 @@ import { opozoriloDnevneMeje, SPOROCILO_DNEVNA_MEJA_EN } from "./meja-porabe.ser
 import { opisZadetkov, pregledOdhodnega } from "./varovala-agentov.ts";
 import { casBesedilo, casBesediloEn, jeKoledarskaNamera, navodiloIzluscenja, odgovorDneva, razberiIzluscenje, vprasanjeDneva } from "./koledar.ts";
 import { dodajZapis, koledarBeri } from "./koledar.server.ts";
+import { oblika, PODREDNI, UKAZI_EN, VPRASALNICE } from "./ponavljanje-besede.ts";
 import { jeAngleski } from "./ponavljanje-cas.ts";
 import { odgovorOKlicih } from "./klici-odgovor.server.ts";
 import { activeBrain, pogovorBrain, razlogBrezAsistentke } from "./keys.server.ts";
@@ -17,10 +18,12 @@ import { razlogZasebno } from "./zasebno-varovala.server.ts";
 import { besediloPreklopa, klicPoVerigiZBesedilom, verigaAsistentke } from "./preklop-ponudnikov.server.ts";
 import { izlocitevVzrok, preskociNedelujocega, razlogNapakeModela, stanjeNedelujocega, zabeleziIzidModela } from "./preklop-ponudnikov.ts";
 import type { Kandidat } from "./izbira-mozganov.ts";
+import { fold } from "./guards.ts";
 import { idKandidata, oceniModel, rokPogovora } from "./izbira-mozganov.ts";
+import { modelPogovora, zeCakal } from "./model-pogovora.server.ts";
 import { IME_PONUDNIKA, jeBrezplacenModel } from "./types.ts";
 import { randomBytes } from "node:crypto";
-import { hideSecret, callProvider, NAJVEC_ZNAKOV_VHODA } from "./providers.ts";
+import { hideSecret, callProvider, NAJVEC_ZNAKOV_VHODA, PROVIDER_TIMEOUT_MS } from "./providers.ts";
 import { brezIzmisljenegaSpleta, jeVprasanjeONapravi, KONEC_POVEDI, opombaNeizvedenega, opombaNepisanjaDatoteke, opombaNepopolnega, opombaNepreverjenega, trdiDejanje, trdiPisanjeDatoteke, trdiPreverjanje } from "./trditve-dejanj.ts";
 import { loadPravila } from "./pravila.server.ts";
 import { navodiloSkilov, SKILI_ASISTENTKE, znanjeTeme, type SkilAsistentke } from "./skili-asistentka.ts";
@@ -598,11 +601,35 @@ const OZNAKA_ORKESTRATOR = /\[\[\s*orkestrator\s*:([\s\S]{1,4000}?)\]\]/gi;
 
 /** Ali je sporočilo naročilo za delo z orodji: ločeno vprašanje modelu samo z lastnikovimi besedami. null: ni vprašano. */
 async function presojaSporocila(root: string, besedilo: string, kaj: "kraj" | "splet" | "model"): Promise<boolean | null> {
-  const [{ jePogovornoNarocilo }, { klicModelaProgramiranja }] = await Promise.all([import("./dovoljenje-iz-narocila.server.ts"), import("./orkestrator.server.ts")]);
+  const { jePogovornoNarocilo } = await import("./dovoljenje-iz-narocila.server.ts");
   const signal = prekinitevALS.getStore()?.signal ?? new AbortController().signal;
-  const da = await jePogovornoNarocilo(root, besedilo, kaj, () => klicModelaProgramiranja(root), signal).catch(() => null);
+  const da = await jePogovornoNarocilo(root, besedilo, kaj, modelPogovora(root, besedilo, signal), signal).catch(() => null);
   if (signal.aborted) throw new PrekinjenoLastnik();
   return da;
+}
+
+/** »test«, »zaženi testiranje«: vse besede cilja so take, zato ne pove, kaj naj Lina preizkusi; o tem najprej vpraša. */
+const BREZ_PREDMETA = /^(?:|test\w*|preizkus\w*|zazeni|pozeni|naredi|izvedi|opravi|run|start|do|the|an?|en|se|enkrat|prosim|please|zdaj|now)$/;
+
+/** Pot, beseda za mapo ali datoteko in ime datoteke povedo kraj na računalniku; »glasba«, »dokumenti« ali »slike« so lahko tema pogovora. */
+const POVE_KRAJ = /(?:^|[\s"'»(])(?:~|\.{0,2})\/|(?<!\p{L})(?:(?:pod)?map[aeio]\p{L}*|map|datotek\p{L}*|folders?|director(?:y|ies)|files?)(?!\p{L})|[\p{L}\d]\.[a-z][a-z\d]{1,4}(?![\p{L}\d])/iu;
+/** »povej, kaj je novega v glasbi«, »do you like music?«: prosi za odgovor, ne za delo. */
+const PROSI_ZA_ODGOVOR = /^(?:povej|pove|reci|svetuj|predlagaj|priporoci|razlozi|opisi|pomagaj|nastej|tell|say|explain|suggest|recommend|describe|be|do|remember)(?:te)?$/;
+const PROSI_ZA_DELO = /^(?:(?:po|pre)gleda|preveri|najde|poisce|presteje|sesteje|pokaze|odpre|prebere|povzame|naredi|uredi|premakne|prestavi|kopira|izbrise|razvrsti|ustvari|shrani)s$/;
+/** »koliko računov imam v dokumentih?«, »kaj je v dokumentih«, »what is in my documents?«: vprašanje po vsebini lastnikove mape, na katero pogovor brez diska ne zna odgovoriti. Samo cela poved s stvarjo iz seznama; o drugem odloči presoja. */
+const VSEBINA = "(?:ra[cč]un\\p{L}{0,2}|slik\\p{L}?|fotografij\\p{L}?|dokument\\p{L}{0,2}|pism\\p{L}|pisem|posnet(?:ek|k\\p{L}{1,2})|pes(?:em|mi)|pdf(?:-?\\p{L}{1,3})?|(?:picture|photo|document|invoice|letter|song)s?)";
+const PO_VSEBINI = new RegExp(`^(?:(?:lina|hej|prosim|povej|mi),? ){0,4}(?:(?:(?:koliko|kater\\p{L}{1,2}) ${VSEBINA} (?:imam|je|so)|(?:ali|a) imam (?:kak\\p{L}{0,4} )?${VSEBINA}) (?:v|na) (?:(?:svoj|moj)\\p{L}+ )?\\p{L}+|kaj (?:vse )?(?:je|imam) (?:vse )?(?:v|na) (?:(?:svoj|moj)\\p{L}+ )?(?:namizj|prenos|dokument)\\p{L}+|(?:what(?:['’]s| is)|do i have (?:any |an? )?${VSEBINA}|how many ${VSEBINA} (?:are|do i have)) (?:in|on) my \\p{L}+) ?[?.!]{0,3}$`, "iu");
+/** Mapo pove samo obča beseda, ukaza za delo pa ni: ali je to naročilo, pove presoja in ne trdo pravilo. Ukaz stoji pred vprašalnico svojega dela (»poglej, kateri računi …«, ne »kaj naredi dober akord v glasbi«). */
+function mapaJeLahkoTema(besedilo: string): boolean {
+  if (POVE_KRAJ.test(besedilo) || PO_VSEBINI.test(besedilo.slice(0, 200).trim().replace(/\s+/g, " "))) return false;
+  const en = jeAngleski(besedilo);
+  return !besedilo.toLowerCase().split(/[^\p{L}\p{M}\s'-]+/u).some((del) => {
+    const besede = del.split(/\s+/).filter((b) => b && !/^(?:lina|please|can|could|would|you|just|now|and|then)$/.test(b)), vprasa = besede.findIndex((b) => VPRASALNICE.has(fold(b)) || PODREDNI.has(fold(b)));
+    return besede.slice(0, vprasa < 0 ? undefined : vprasa).some((b, i) => {
+      const f = fold(b);
+      return !PROSI_ZA_ODGOVOR.test(f) && (en ? i === 0 && UKAZI_EN.has(f) : /^[ud]$/.test(oblika(f, b)) || PROSI_ZA_DELO.test(f));
+    });
+  });
 }
 
 /** Zažene samostojno nalogo prek podpisane plasti Projekt z vzporedno pripravo okolja in rezultat po zaključku zapiše nazaj v pogovor. */
@@ -640,7 +667,7 @@ async function zazeniOrkestratorIzPogovora(
     // »kopiraj v ~/Slike asap«: edino mapo, ki na disku je, lahko namesto lastnika potrdi presoja
     if (zagon.vprasanje && ciljJeLastnikov) {
       const signal = prekinitevALS.getStore()?.signal ?? new AbortController().signal;
-      const jasen = await jasenCilj(root, cilj, narocilo, async () => (await import("./orkestrator.server.ts")).klicModelaProgramiranja(root), signal).catch(() => null);
+      const jasen = await jasenCilj(root, cilj, narocilo, modelPogovora(root, cilj, signal), signal).catch(() => null);
       if (signal.aborted) throw new PrekinjenoLastnik();
       if (jasen) [zagon, poPresoji] = [await izNarocila(() => pripraviHitriZagon(root, jasen)), true];
     }
@@ -657,7 +684,7 @@ async function zazeniOrkestratorIzPogovora(
     const finance = ciljJeLastnikov && !zagon.delovnaMapa && jeFinancnoVprasanje(cilj);
     // 0.2.64: mapa, ki jo je povedal po imenu (»v mapi Računi«), je povedana enako kot s potjo; naročilo, ki samo bere, listine ne potrebuje
     const povedana = ciljJeLastnikov && (await izNarocila(() => mapaJePovedana(root, narocilo, zagon.delovnaMapa)));
-    const samoBere = ciljJeLastnikov && narocilo.length > 0 && !spreminjaDatoteke(cilj);
+    const samoBere = ciljJeLastnikov && narocilo.length > 0 && !spreminjaDatoteke(cilj) && !fold(cilj).split(/[^a-z0-9]+/).every((b) => BREZ_PREDMETA.test(b));
     const samaZacne = zagon.samodejnoUstvarjena || mapaVUkazu || povedana || samoBere || finance || poPresoji === true
       || (poPresoji === "vprasaj" && narocilo.length > 0 && (await presojaSporocila(root, narocilo[0]!, "model")) === true);
     const projekt = await odpriProjekt(root, dopolnjenCilj, {
@@ -1228,7 +1255,7 @@ async function zapisiMeritevPretoka(root: string, m: { provider: string; model: 
 }
 const prekinitve = new Map<string, AbortController>();
 /** zasebno: odlocitev obrata, zapisana PRED klicem modela, da jo ima tudi odgovor, ki ga lastnik ustavi. */
-type StanjeKlica = { signal: AbortSignal; osnutek: OsnutekPretoka; root: string; zasebno?: boolean };
+type StanjeKlica = { signal: AbortSignal; osnutek: OsnutekPretoka; root: string; zasebno?: boolean; izPovezaveOS?: true };
 const prekinitevALS = new AsyncLocalStorage<StanjeKlica>();
 const odlociObrat = (zasebno: boolean): void => {
   const stanje = prekinitevALS.getStore();
@@ -1287,7 +1314,12 @@ async function zPrekinitvijo(args: Parameters<typeof asistentPogovorNotranji>): 
     const opomba = !e.zapisano ? ustavljeno : `${ustavljeno} ${en ? "Learning data from this message had already been saved; check it in Settings." : "Učni podatki tega sporočila so bili takrat že shranjeni; preverite jih v Nastavitvah."}`;
     // kar je prislo, ostane (varno filtrirano), z opombo, da odgovor ni dokoncan; »Ponovno generiraj« je pod njim
     const sporocilo = delnoBesedilo ? `${delnoBesedilo} …\n\n${opomba}` : opomba;
-    const zgodovina = await dodajVPogovor(root, [{ vloga: "lina", besedilo: sporocilo, cas: new Date().toISOString() }], delnoBesedilo ? stanje.zasebno : false, null);
+    const cas = new Date().toISOString();
+    // lastnikovo sporočilo ostane, da »Ponovno generiraj« velja zanj; korak zasebne učne ure je tudi tu podatek (kot v zakljuci)
+    const zasebnaUra = (e.zapisano || (await ucenjeLHUraOdprta(root).catch(() => true))) && (await nacinZasebnega(root)) !== "samodejno";
+    const lastnik = { ...(stanje.izPovezaveOS ? { izPovezaveOS: true as const } : {}), vloga: "lastnik" as const, besedilo: args[0].trim().slice(0, MEJA_VNOSA), cas, ...(zasebnaUra ? { izVirov: true as const } : {}) };
+    // ustavljen pred odločitvijo o zasebnem ostane brez nje, torej zaseben (zasebnaSporocila)
+    const zgodovina = await dodajVPogovor(root, [lastnik, { vloga: "lina", besedilo: sporocilo, cas }], stanje.zasebno, null);
     return { ok: true, sporocilo, zgodovina };
   } finally {
     osnutki.delete(root); // osnutek nikoli ne ostane kot odgovor: ne ob koncu, napaki ali prekinitvi
@@ -1362,6 +1394,8 @@ async function asistentPogovorNotranji(
   // povezava OS: oznaka na lastnikovem zapisu in brez vseh poti potrditve spodaj (listina, klik, paket, orkestrator, naloga, izdaja, n8n)
   const oznakaOS = izPovezaveOS ? { izPovezaveOS: true as const } : {};
   const potrjuje = !izPovezaveOS;
+  const stanjeSporocila = prekinitevALS.getStore();
+  if (stanjeSporocila && izPovezaveOS) stanjeSporocila.izPovezaveOS = true;
   /** Iz celega sporočila (tudi prepovedi na koncu) sme nastati dovoljenje; sporočilo s sistemske vtičnice ga ne da. */
   const narocilo = potrjuje ? [besedilo.trim()] : [];
   let presojeno = false;
@@ -1601,7 +1635,7 @@ async function asistentPogovorNotranji(
   ]);
   const razvrstitev = razvrstiNamereZRazlogom(polnoBesedilo, { cakaPotrditev: false });
   const jeDeloNamera = jeNeposrednoDeloVOrkestratorju(polnoBesedilo) || razvrstitev.namera === "delo"
-    || await (await import("./dovoljenje-iz-narocila.server.ts")).jeDeloZDatotekamiZa(root, besedilo.trim()).catch(() => false);
+    || (!mapaJeLahkoTema(besedilo) && await (await import("./dovoljenje-iz-narocila.server.ts")).jeDeloZDatotekamiZa(root, besedilo.trim()).catch(() => false));
   void zapisiOdlocitevNamere(root, { namera: jeDeloNamera ? "delo" : razvrstitev.namera, pravilo: razvrstitev.namera === "delo" ? razvrstitev.pravilo : jeDeloNamera ? "neposredno-delo" : razvrstitev.pravilo, dolzina: polnoBesedilo.length });
   // celo narocilo, tudi nad mejo cilja (projekt ga razdeli); samo nad mejo naloge pove mejo in kaj deluje
   const ciljLastnika = ciljIzUkazaZagona(besedilo);
@@ -1676,7 +1710,7 @@ async function asistentPogovorNotranji(
     return { ok: true, sporocilo: "", zgodovina: nova };
   }
   // »kva mam jutr«, »sem v petek prosta?«: ali sprašuje po sporedu in za kateri dan, pove presoja; dogodke pove koda
-  const spored = await (await import("./spored-iz-pogovora.server.ts")).sporedIzPogovora(novo, zdaj, async () => (await import("./orkestrator.server.ts")).klicModelaProgramiranja(root), signalKlica);
+  const spored = await (await import("./spored-iz-pogovora.server.ts")).sporedIzPogovora(novo, zdaj, modelPogovora(root, novo, signalKlica), signalKlica);
   if (signalKlica.aborted) throw new PrekinjenoLastnik();
   if (spored) return zakljuci(odgovorDneva(await koledarBeri(root), zdaj, spored.length > 1 ? spored : spored[0]!, jeAngleski(novo)), celo, { zasebno: true });
   // splet šele tu: novice, koledar in vprašanja o Lini imajo svoj odgovor
@@ -1930,6 +1964,8 @@ async function asistentPogovorNotranji(
     const rok = rokPogovora(b.provider, b.model);
     const stanjeKlica = prekinitevALS.getStore();
     const signalLastnika = stanjeKlica?.signal;
+    // model, ki na stransko vprašanje tega sporočila ni odgovoril, dobi samo preostanek svojega roka
+    const cakal = zeCakal(signalLastnika, b), celRok = b.provider === "omniroute" ? 12_000 : rok;
     if (signalLastnika?.aborted) throw new PrekinjenoLastnik();
     // F2: pretakanje samo na glavni klic; nov klic (npr. nadomestni model) zacne nov osnutek
     const t0 = Date.now();
@@ -1937,7 +1973,7 @@ async function asistentPogovorNotranji(
     let znakov = 0;
     const naDelec = stanjeKlica ? (d: string) => { if (prviZnakMs < 0) prviZnakMs = Date.now() - t0; znakov += d.length; osnutki.set(stanjeKlica.root, stanjeKlica.osnutek.dodaj(d)); } : undefined;
     if (stanjeKlica) { stanjeKlica.osnutek = new OsnutekPretoka([cilj.key]); osnutki.delete(stanjeKlica.root); }
-    const r = await callProvider({ ...cilj, ...(signalLastnika ? { signal: signalLastnika } : {}), ...(naDelec ? { naDelec } : {}), text: vhod.text, system: sistemGlavni, maxTokens: 4096, najvecZnakov: 12_000, najvecVhoda: okno, vsebinaKlica: false, timeoutMs: b.provider === "omniroute" ? 12_000 : rok, zgornjiRokMs: rok });
+    const r = await callProvider({ ...cilj, ...(signalLastnika ? { signal: signalLastnika } : {}), ...(naDelec ? { naDelec } : {}), text: vhod.text, system: sistemGlavni, maxTokens: 4096, najvecZnakov: 12_000, najvecVhoda: okno, vsebinaKlica: false, timeoutMs: cakal ? (celRok ?? PROVIDER_TIMEOUT_MS) - cakal : celRok, zgornjiRokMs: rok });
     // meritev (brez vsebine): cas do prvega znaka po ponudniku loci pocasen model, omrezje in kodo
     if (stanjeKlica && naDelec) void zapisiMeritevPretoka(stanjeKlica.root, { provider: b.provider, model: b.model, prviZnakMs, skupajMs: Date.now() - t0, znakov, prekinjeno: signalLastnika?.aborted === true });
     if (signalLastnika?.aborted) throw new PrekinjenoLastnik();
@@ -2081,7 +2117,7 @@ async function asistentPogovorNotranji(
   }
   // naloga 69 (N54-3): model v pogovoru nima orodij - trditev o opravljenem dejanju je neizvedena; koda jo oznaci (velja za vse modele)
   // slepi pregled #5: oznake [[...]] (predlog, ki ga potrdi lastnik) se pred preverbo odstranijo, ne preskocijo cele preverbe
-  const neizvedeno = trdiDejanje(cisto.replace(/\[\[[\s\S]*?\]\]/g, " "));
+  const neizvedeno = trdiDejanje(cisto.replace(/\[\[[\s\S]*?\]\]/g, " "), novo);
   // NALOGA-100: notranji podatki Line (razlicica) ne gredo v besedilo; trditev »I'm checking ... right now« koda odstrani (orodja ni)
   cisto = brezNotranjihPodatkov(cisto, novo, await razlicicaLine());
   // slepi pregled 100 #1: samo pri vprasanju o napravi, brez dokumentov v oknu in brez bloka kode (osnutki, skripte ostanejo)

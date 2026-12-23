@@ -18,6 +18,7 @@ import { opisKoraka, vprasanjePresoje, type KorakPresoje, type Presodi, presojev
 import { NEDOKAZANO, POTRJENO } from "./projekt.ts";
 import { beSplet } from "./spletne-aplikacije.ts";
 import { OBSEG_ISKANJA, prikazanoIskanje } from "./stavek-dejanja.ts";
+import { nacinZasebnega } from "./zasebno-varovala.server.ts";
 
 /**
  * Datoteka ali mapa z vsem v njej; `ime` = samo datoteke s tem imenom v `pot`. ustvari: samo datoteke, ki jih še ni (»v mapi X naredi tabelo«),
@@ -141,7 +142,7 @@ const DRUGO = new RegExp(`(?:\\b(?:nic|nicesar)\\s+)?\\b${DRUGEGA}\\s+(?:pa\\s+)
  * Beseda, ki naročilo zoži (»cenika pa ne«, »brez računov«, »samo pismo«, »cenik naj ostane«). Česa natanko ne sme, ne ugibamo: dovoljenje za spreminjanje
  * cele mape odpade, poimenovana datoteka ostane. Datoteka, omenjena ob naročeni mapi, zoži tudi brez take besede (nejasni v izSporocila).
  */
-const ZAVRNE = "ne|no|nic|nicesar|noben\\w*|nikar|nikakor|nikoli|brez|razen|izjem\\w*|(?:pusti|izpusti|preskoci|spusti|zaobidi|prezri|ignoriraj|izvzemi|izloci|obdrzi|ohrani)(?:te)?|ostan\\w*|nespremenj\\w*|nedotak\\w*|n(?:i|iso) (?:treba|potrebno)|ki n(?:i|iso|ista)|not|don'?t|(?:that|which|who) \\w+n'?t|never|none|nothing|without|except|exclud\\w*|other than|leave|leaving|keep|skip|ignore|omit|stays?|remains?|unchanged|untouched|noce(?:m|mo|s|te)?";
+const ZAVRNE = "ne|no|nic|nicesar|noben\\w*|nikar|nikakor|nikoli|brez|razen|izjem\\w*|(?:pusti|izpusti|preskoci|spusti|zaobidi|prezri|ignoriraj|izvzemi|izloci|obdrzi|ohrani)(?:te)?|osta[nt]\\w*|nespremenj\\w*|nedotak\\w*|n(?:i|iso) (?:treba|potrebno)|ki n(?:i|iso|ista)|not|don'?t|(?:that|which|who) \\w+n'?t|never|none|nothing|without|except|exclud\\w*|other than|leave|leaving|keep|skip|ignore|omit|stays?|remains?|unchanged|untouched|noce(?:m|mo|s|te)?";
 const ZOZI = new RegExp(`(?<![\\w'])(?:${ZAVRNE}|samo|le|zgolj|only)(?![\\w'])`);
 /** Zveze s tako besedo, ki naročila ne zožijo. */
 const NEDOLZNO_DELI = [
@@ -172,8 +173,9 @@ const nedolzen = (del: string): boolean => {
 const MEJA_ODSEKA = /([,;:!?()\n]+|\.(?=\s|$)|\s(?:in|ter|ampak|vendar|toda|and|but)(?=\s))/;
 const odseki = (vse: string): string[] => vse.split(MEJA_ODSEKA).filter((_, i) => i % 2 === 0);
 const brezNedolznih = (vse: string): string => vse.split(MEJA_ODSEKA).map((d, i) => (i % 2 || !nedolzen(d) ? d : " ")).join("");
-const zozeno = (vse: string): boolean => odseki(vse).some((cel) => {
-  const del = cel.replace(NEDOLZNO, " ").replace(/\b(?:samo|le|zgolj|only)\s+(\w+)/g, (x, w: string) => (jeGlagol(w, false) || jeGlagol(w, true) ? w : x));
+/** samoUkaz: tudi »samo popravi ~/x« zoži (za korak v drugi datoteki). */
+const zozeno = (vse: string, { samoUkaz = false }: { samoUkaz?: boolean } = {}): boolean => odseki(vse).some((cel) => {
+  const brez = cel.replace(NEDOLZNO, " "), del = samoUkaz ? brez : brez.replace(/\b(?:samo|le|zgolj|only)\s+(\w+)/g, (x, w: string) => (jeGlagol(w, false) || jeGlagol(w, true) ? w : x));
   return ZOZI.test(del) && !nedolzen(del) && !nedolzen(cel);
 });
 /** Kraj v celoti zaprt: ob prepovedi in kraju so samo te besede. »ne spreminjaj barv v ~/x« mape ne zapre, le dovoljenja zanjo ne da. */
@@ -257,8 +259,12 @@ const omejuje = (vse: string): boolean => prepoveduje(vse) || hocePotrditev(vse)
 const BREZ_PREMIKA = new RegExp(`${ZANIKA}(?:premik|premak|premesc|prestav|preimen|razvrs|razpore|mov|renam|reorgani)`);
 const BREZ_ZAGONA = new RegExp(`${ZANIKA}(?:pogan|pozen|zagan|zazen|zagon|izvaj|izved|izvrs|run|execut|launch)`);
 const PREKLIC = /^(?:ne|no|nope|stop|dovolj|nehaj|prenehaj|preklici|pozabi|ustavi|prekini|cancel|enough|(?:tega|tako) (?:pa )?ne (?:delaj|pocni|pocenjaj)(?:te)?|(?:don'?t|do not) do (?:that|this|it))\b/;
+/** »ni treba«, »ne rabim več, hvala« kot celo sporočilo; »ni treba spraševati« ni preklic. */
+const NI_TREBA = /^\W*(?:ni\s+(?:vec\s+)?(?:treba|potrebno)|ne\s+(?:rabim|potrebujem)|no\s+need|not\s+needed)(?:[\s,]+(?:vec|tega|hvala|anymore|thanks))*\W*$/;
+/** »prosim ustavi«, »počakaj malo«, »ne še« kot celo sporočilo. */
+const ZADRZEK = /^\W*(?:(?:prosim|malo)\W+)*(?:(?:pocakaj|cakaj|ustavi)(?:te)?|ne(?:\s+se)?|stop|wait|hold\s+on|not\s+yet)(?:\W+(?:prosim|malo))*\W*$/;
 /** »ne«, »ne tega«, »stop«; »ne sprašuj, …« ni preklic. */
-const preklice = (vse: string): boolean => PREKLIC.test(vse) && !nedolzen(odseki(vse)[0]!);
+const preklice = (vse: string): boolean => (PREKLIC.test(vse) && !nedolzen(odseki(vse)[0]!)) || NI_TREBA.test(vse) || ZADRZEK.test(vse);
 /** »pozabi ~/x«, »pusti ~/x«: ni delo z datoteko; »ne, preberi raje ~/x« je. */
 const NI_DELO_Z = new RegExp(`${PREKLIC.source}|^(?:pusti(?:te)?|leave|keep)\\b`);
 const POGOJ = /\b(?:ce|ako|kadar|ko|cim|dokler|if|when|whenever|once|unless)\b/;
@@ -1193,7 +1199,7 @@ const imaIzvzeto = (n: Naroceno, p: string): boolean => n.izvzeti.some((x) => pa
 const vKraju = (k: Kraj, p: string): boolean =>
   k.ime ? znotrajPoti(k.pot, p, false) && path.basename(p).normalize("NFC").toLowerCase() === k.ime.toLowerCase() : k.vrh ? path.dirname(p) === k.pot : znotrajPoti(k.pot, p, true);
 /** Te datoteke sistem zažene sam ali ob kliku: mapa v naročilu zanje ni dovolj, povedane morajo biti same. */
-const ZAGONSKA = /\.(?:desktop|service|timer|socket|path|mount|automount)$/i;
+export const ZAGONSKA = /\.(?:desktop|service|timer|socket|path|mount|automount)$/i;
 /**
  * Ali naročilo pričakuje zapis v to datoteko. Pot se razreši, zato povezava iz mape ven ni dovoljena. ustvarjene: datoteke, ki jih je Lina naredila
  * v tej nalogi. izgubaVrstic: zapis zamenja več kot petino vrstic - pričakovano samo pri »popravi«, ne pri »dodaj«.
@@ -1530,9 +1536,9 @@ const [NAJVEC_DRUGIH, NAJVEC_POIZVEDB] = [5, 6];
  * Po branju lastnikovih datotek gre v splet brez vprašanja samo znana beseda: lastnikova, splošna iskalna, s spleta ali dobesedna iz datoteke. Neznana vpraša, ker
  * je lahko zakodirana vsebina, skrivnost pa vedno. Vsebino lahko nosi že izbira znanih besed, zato je tistih, ki niso lastnikove, v vsej nalogi pet (iz datoteke
  * tri), oblika pa ne šteje dvakrat. Kadar naročilo sprašuje o prebranem ali je lastnik iskanje potrdil (OBSEG_ISKANJA), je vsebina namenjena iskanju: štiri
- * besede iz datoteke na poizvedbo, štirideset poizvedb.
+ * besede iz datoteke na poizvedbo, štirideset poizvedb. V načinih zasebnosti »nikoli« in »vprašaj« (varuje) beseda iz datoteke pred potrditvijo vedno vpraša.
  */
-function varnaPoizvedba(k: Klic, besede: readonly string[], potrjene: readonly string[], izidi: readonly Izid[]): boolean {
+function varnaPoizvedba(k: Klic, besede: readonly string[], potrjene: readonly string[], izidi: readonly Izid[], varuje: boolean): boolean {
   const [receno, javno, zasebno, skrito] = [zaloga(istaOblika, ...odstavki(besede), ...potrjene), zaloga(istaOblika), zaloga(istaOblika), zaloga(istaOblika)];
   const [drugih, izDatotek, stevila] = [new Set<string>(), new Set<string>(), new Set<string>()];
   const oVsebini = potrjene.length > 0 || isceOPrebranem(besede);
@@ -1545,7 +1551,7 @@ function varnaPoizvedba(k: Klic, besede: readonly string[], potrjene: readonly s
     prepisane.forEach((w) => izDatotek.add(w));
     novaStevila.forEach((w) => stevila.add(w));
     poizvedb++;
-    return q.length <= 120 && vse.length <= 14 && navadnoZapisano(q, vse, (w) => [receno, javno, zasebno].some((z) => z.zapisana(w))) && nove.every((w, i) => NAVADNA.test(w) && !skrivnost(oblike[i]!) && (zasebno.ima(oblike[i]!) || javno.ima(oblike[i]!) || /^\d+$/.test(w)))
+    return q.length <= 120 && vse.length <= 14 && !(varuje && !potrjene.length && prepisane.length) && navadnoZapisano(q, vse, (w) => [receno, javno, zasebno].some((z) => z.zapisana(w))) && nove.every((w, i) => NAVADNA.test(w) && !skrivnost(oblike[i]!) && (zasebno.ima(oblike[i]!) || javno.ima(oblike[i]!) || /^\d+$/.test(w)))
       && stevk(novaStevila) <= 4 && (!prepisane.length || nove.length < vse.length)
       && (oVsebini ? prepisane.length <= 4 && poizvedb <= 40
         : drugih.size <= NAJVEC_DRUGIH && izDatotek.size <= 3 && stevk(stevila) <= 4 && poizvedb <= NAJVEC_POIZVEDB && !zlozene.some((w, i) => zlozene.slice(0, i).some((x) => x === w || istaOblika(x, w))));
@@ -1652,12 +1658,81 @@ export async function zapisZunajMap(root: string, k: Klic, dom: string = homedir
 }
 
 /** Kar o naročilu ve stanje naloge. Naloga projekta ima lastnikove besede v projektu, da veljajo tudi po nadaljevanju. */
-type Naloga = { projekt?: string; besede?: string[]; odobrenNacrt?: boolean; ustvarjene?: string[]; najdene?: string[] };
+type Naloga = { cilj?: string; projekt?: string; besede?: string[]; odobrenNacrt?: boolean; ustvarjene?: string[]; najdene?: string[] };
 export async function besedeNaloge(root: string, s: Naloga) {
   const p = s.projekt ? await (await import("./projekt.server.ts")).preberiProjekt(root, s.projekt) : null;
   const vse = s.projekt ? p?.besede : s.besede;
-  return { besede: vse?.filter((b) => !b.startsWith(POTRJENO)), iskanja: potrjenaIskanja(vse ?? []), najdene: s.najdene, mapa: s.odobrenNacrt || p?.svezaMapa ? p?.delovnaMapa : null, sveza: p?.svezaMapa ? p.delovnaMapa : null };
+  return { cilj: p?.ciljLastnika ?? s.cilj ?? "", besede: vse?.filter((b) => !b.startsWith(POTRJENO)), iskanja: potrjenaIskanja(vse ?? []), najdene: s.najdene, mapa: s.odobrenNacrt || p?.svezaMapa ? p?.delovnaMapa : null, sveza: p?.svezaMapa ? p.delovnaMapa : null };
 }
+/** Kam korak piše (za premike ni ene mape; null = ne spreminja datotek). */
+const ciljiKoraka = ({ ime, argumenti: a }: Klic): unknown[] | null =>
+  ime in PISE ? [a[PISE[ime]!]] : ime === "kopiraj_datoteke" || ime === "zazeni_preizkuse" ? [a.mapa] : ime === "premakni_datoteke" ? [null] : ime === "pozeni_skripto" ? [a.pot, ...((a.spreminja as unknown[]) ?? []), ...((a.ustvarja as unknown[]) ?? [])] : null;
+/** Kako korak vidi presoja, ne glede na meje naročila; null = ni datoteka ali mapa, ki bi jo znala presoditi. */
+function opisPosega({ ime, argumenti: a }: Klic, dom: string, ustvarjene: readonly string[] = []): KorakPresoje | null {
+  const lepa = (p: unknown): string => { const x = kanonicno(String(p)); return znotrajPoti(dom, x, false) ? `~/${path.relative(dom, x)}` : x; };
+  const vse = (x: unknown): unknown[] => (Array.isArray(x) ? x : []);
+  if (ime in PISE) { const p = kanonicno(String(a[PISE[ime]!])); return { dejanje: existsSync(p) && !ustvarjene.includes(p) ? "sprememba" : "nova", datoteka: lepa(p) }; }
+  if (ime === "kopiraj_datoteke") return { dejanje: "kopija", datoteke: vse(a.viri).map(lepa), v: lepa(a.mapa), ...(a.ime === undefined ? {} : { ime: String(a.ime) }) };
+  if (ime === "premakni_datoteke") return { dejanje: "prestavitev", pari: vse(a.premiki).map((x) => [lepa((x as { iz?: unknown } | null)?.iz), lepa((x as { v?: unknown } | null)?.v)] as const) };
+  if (ime === "pozeni_skripto") return { dejanje: "skripta", pot: lepa(a.pot), kraji: [...vse(a.spreminja), ...vse(a.ustvarja)].map(lepa) };
+  if (ime in SHRANI_DELO) { const kam = krajDela({ ime, argumenti: a }); return { dejanje: "shranitev", kaj: SHRANI_DELO[ime]![0], ...(kam === undefined ? {} : { kam: lepa(kam) }) }; }
+  return ime === "zazeni_preizkuse" ? { dejanje: "preizkusi", mapa: lepa(a.mapa) } : null;
+}
+/** Koraki, ki lastnikovo delo shranijo ali zgradijo: opis za presojo in argument s krajem, če ga klic pove. */
+const SHRANI_DELO: Readonly<Record<string, readonly [string, string]>> = {
+  shrani_commit: ["shraniti narejene spremembe v zgodovino projekta (commit) v Linini delovni kopiji", "mapa"],
+  shrani_nov_zip: ["narediti nov ZIP s spremembami (izvirni ZIP ostane)", "ciljnaPot"],
+  zgradi_apk: ["iz Linine delovne kopije zgraditi aplikacijo za telefon (APK)", "mapa"],
+  zgradi_deb_paket: ["iz Linine delovne kopije zgraditi namestitveni paket za računalnik (.deb)", "izhodnaMapa"],
+};
+const krajDela = ({ ime, argumenti: a }: Klic): unknown => a[SHRANI_DELO[ime]![1]] ?? a.mapa;
+/** Kadar presoja ne odgovori, zadošča ena nikalnica, pogoj, odlog, zožitev ali vprašanje. Seznam je zasilen: vseh oblik ne pozna. */
+const NEJASNO = /\?|\b(?:n(?:e|i|is\w*|ic|icesar|oben\w*|ima\w*|ikar|ikoli|ikakor|ikjer|ikamor|ej|emoj\w*|ocem\w*|aj)|brez|razen|samo|le|zgolj|raje|sele|potem|pozneje|kasneje|jutri\w*|pojutrisnj\w*|zdaj|zaenkrat|preden|pred|prej|najprej|po|dokler|medtem|ko|kadar|ce|ako|bi|bom\w*|mogoce|morda|pazi\w*|(?:po)?cakaj\w*|no|not|cannot|\w+n't|never|none|nothing|without|except|only|just|instead|until|till|before|after|later|tomorrow|now|yet|while|when|if|once|unless|first|would|could|should|might|maybe|wait|hold|careful\w*)\b/;
+/** Prepovedi brez »ne« in »samo«: »cenik naj bo, kot je«, »roke stran od cenika«, »cenik je zaklenjen«, narečni »nej« in hrvaški »nemoj«. */
+const PREPOVED_DRUGACE = /\b(?:nej|nemoj(?:te)?|prepovedan\w*|zaklenjen\w*|nedotakljiv\w*|tabu|roke\s+(?:stran|proc)|mi\s+(?:je|so)\s+svet[aeio]?|hands\s+off|off[\s-]limits)\b|(?:^|[,;.!?\n]\s*)(?:stran|proc)\s+od\b|\b(?:kot|kakor|kakrs\w+)\s+(?:je|so)\s*(?:$|[,;.!?\n])/;
+/** Zaprti obliki za Linino novo mapo: ukaz »vprašaj me« brez »ne« in skripta kot predmet ukaza. */
+const VPRASAJ_ME = /(?<!\b(?:ne|nikar|not|don'?t|never)\s)\b(?:(?:naj)?prej\s+(?:(?!ne\b)\w+\s+){0,3}vprasaj|vprasaj(?:te)?\s+me|me\s+(?:prej\s+)?vprasaj|ask\s+me)(?:te)?\b/;
+const NAROCEN_PROGRAM = /(?<!n't\s|not\s)\b(?:(?:napisi|naredi|pripravi|ustvari|sestavi)(?:te)?|write|make|create)\s+(?:(?!(?:s|z|v|na|za|o|in|with|for|of|and)\b)\w+\s+){0,3}(?:skripto?|scripts?|program[es]?)\b/;
+/**
+ * Potrjen načrt, enkratni »Dovoli« in Turbo koraka ne spustijo, kadar besede naloge kaj prepovejo, zožijo ali hočejo vprašanje (»samo poglej«, »cenika ne
+ * spreminjaj«, »prej me vprašaj«): tedaj odloči `odloci` ali lastnik. Prepoved velja tudi iz nedokazanega besedila (telefon, rutina), dovoljenje pa ne.
+ * Česar oblike v kodi ne poznajo (»ni dovoljeno«, »šele po novem letu«), za korak v lastnikovih datotekah pove presoja (brezZadrzka: true = nič ni proti).
+ * "presoja" = zadržek je izrekla ona ali pa ne vidi vsega: tedaj vpraša lastnika, `odloci` (vidi manj besedila) koraka ne sme odpreti.
+ */
+export async function zadrzano(root: string, s: Naloga, k: Klic, dom: string = homedir(), brezZadrzka: Presodi = async () => null): Promise<boolean | "presoja"> {
+  const vir = await besedeNaloge(root, s), c = ciljiKoraka(k) ?? (k.ime in SHRANI_DELO ? [krajDela(k)] : null), sveza = vir.sveza ? kanonicno(vir.sveza) : null;
+  // zagonska datoteka mora biti povedana sama (kot v smeZapis), mapa v naročilu zanjo ni dovolj
+  const zagonska = !!c && [...c, ...(k.ime === "kopiraj_datoteke" ? [k.argumenti.ime, k.argumenti.viri].flat() : [])].some((p) => typeof p === "string" && ZAGONSKA.test(p));
+  const surove = vir.besede?.length ? vir.besede : [vir.cilj], besede = surove.map((b) => b.replace(/^\u0000+/, ""));
+  const vSvezi = !!sveza && c?.every((p) => typeof p === "string" && path.isAbsolute(p) && znotrajPoti(sveza, kanonicno(p), true)) === true;
+  // oznaka brez besedila: sporočil je bilo preveč za shrambo, zato ne vemo, ali katero kaj prepove
+  if (!vSvezi && besede.includes("")) return "presoja";
+  if (vSvezi && zagonska) return true;
+  const [{ dovoljene }, vpisane] = await Promise.all([zNarocilom(async () => vir, () => mejeNaloge(root, "pisi", dom)), vpisaneMape(root)]);
+  const n = krajiNarocila(besede, { dovoljene, dom: kanonicno(dom), vpisane, najdene: vir.najdene, mapa: vir.mapa });
+  // v Linini novi mapi in v njenem koledarju ni ničesar lastnikovega: ustavita samo ukaz »vprašaj me« in »počakaj« kot zadnje sporočilo. Osnutek naročene skripte nastane; vprašanje pride ob zagonu in jo pokaže
+  const vse = besede.map((b) => fold(b).replace(/[’‘`´]/g, "'")), zadnje = vse.at(-1)!, osnutek = k.ime in PISE && /\.(?:py|sh|[cm]?js)$/i.test(String(c?.[0])) && vse.some((b) => NAROCEN_PROGRAM.test(b));
+  if (vSvezi || k.ime === "ustvari_opomnik") return !n.svoje && (ZADRZEK.test(zadnje) || NI_TREBA.test(zadnje) || (!osnutek && vse.some((b) => VPRASAJ_ME.test(b))));
+  // »ne nameščaj« ali »samo za preizkus« ob commitu ali gradnji (Linina delovna kopija) je o čem drugem: zožitev tam presodi model
+  const trdo = zagonska || n.ustavi || !n.svoje || (c !== null && vse.some((b) => (!(k.ime in SHRANI_DELO) && zozeno(b, { samoUkaz: true })) || omejuje(b) || PREPOVED_DRUGACE.test(b)));
+  // trda oblika presoje ne preskoči, kadar `odloci` ne bi videl vseh sporočil
+  if (n.ustavi || c === null || (trdo && zaPresojo(surove).cela)) return trdo;
+  // presoja sme tu korak samo ustaviti, zato vidi vse, kar je shranjeno (od sporočila nad 20.000 znakov krajca), tudi drugi odstavek in nedokazana sporočila. Dokazana presodi še posebej: nedokazano jih ne prekliče
+  const korak = opisPosega(k, kanonicno(dom), s.ustvarjene), vidna = [surove.filter((b) => !b.startsWith(NEDOKAZANO)), surove].map(zaZadrzek);
+  if (!korak || vidna.includes(null)) return "presoja";
+  for (const vprasanje of new Set(vidna.filter((x) => x?.length).map((x) => vprasanjePresoje(x!, korak)))) {
+    const kljuc = `zadrzek\n${root}\n${vprasanje}`, prosto = presojeno.get(kljuc) ?? (await brezZadrzka(vprasanje));
+    if (prosto !== null) presojeno.set(kljuc, prosto);
+    if (presojeno.size > 500) presojeno.clear();
+    if (!(prosto ?? !vse.some((b) => NEJASNO.test(b)))) return "presoja";
+  }
+  return trdo;
+}
+/** Sporočila za vprašanje o zadržku, vsako tako, kot je shranjeno; null = skupaj jih je preveč za eno vprašanje. */
+const zaZadrzek = (besede: readonly string[]): string[] | null => {
+  const s = besede.map((b) => lastneBesede(b.replace(/^\u0000+/, "")).trim()).filter(Boolean);
+  return s.reduce((n, b) => n + b.length, 0) > 30_000 ? null : s;
+};
 export type NarociloNaloge = {
   /** Kaj je pričakovano (za dnevnik naloge) ali null = velja običajno vprašanje. */
   dovoli(k: Klic, izidi: readonly Izid[], izgubaVrstic: boolean): string | null;
@@ -1667,29 +1742,35 @@ export type NarociloNaloge = {
    * že potrjeno iskanje presoje ne rabita. Brez odgovora Lina vpraša.
    */
   odloci(k: Klic, izidi: readonly Izid[], izgubaVrstic: boolean, presodi: Presodi): Promise<string | null>;
+  /** `odloci` presodi vse lastnikove besede; sicer mora pritrditi še zadrzano. */
+  vidiVse: boolean;
   /** Izid tega koraka je iz vira, ki ga je lastnik povedal, ali pa je njegovo besedilo Linino (zavrnjen klic): ni podtaknjen. */
   pricakovan(x: Izid): boolean;
 };
+/** Sporočilo brez Lininih pripisov; izbrana pot je lastnikova. */
+const lastneBesede = (b: string): string => b.replace(PRIPIS, "").replace(/\[Izbrana pot: ([^\n]+)\]/u, " v $1");
 /** Edina možnost, ki na disku je; med več enako verjetnimi mapami Lina ne izbira. */
 const edina = (poti: string[]): string[] => (poti.length === 1 ? poti.map(kanonicno) : []);
 /** Navadna pot: brez nevidnih in krmilnih znakov ter brez imena, dolgega kot stavek (ime datoteke lahko izbere tujec). */
 const OBICAJNA_POT = /^(?!.*[^/]{121})[^\p{C}\p{Zl}\p{Zp}]+$/u;
 /**
- * Sporočila, ki jih vidi presoja, najnovejša najprej do 12.000 znakov. vsa: vidi vsa, vsa so dokazano lastnikova in nobeno nima prilepljenega besedila (drugi
- * odstavek, pismo); samo tedaj sme dopolniti trdo pravilo, sicer ga le potrdi.
+ * Sporočila, ki jih vidi presoja: cela, če jih je skupaj do 12.000 znakov, sicer najnovejša do te meje z okrajšanim drugim odstavkom. vsa: vidi vsa, vsa so dokazano lastnikova in nobeno nima prilepljenega besedila (drugi
+ * odstavek, pismo); samo tedaj sme dopolniti trdo pravilo, sicer ga le potrdi. cela: nobeno sporočilo ni izpuščeno ali okrajšano.
  */
-function zaPresojo(besede: readonly string[]): { sporocila: string[]; vsa: boolean } {
+function zaPresojo(besede: readonly string[], krajsaj = false): { sporocila: string[]; vsa: boolean; cela: boolean } {
   const sporocila: string[] = [];
-  let [vsa, znakov] = [true, 0];
+  let cela = !besede.some((b) => b.startsWith(NEDOKAZANO)), [vsa, znakov] = [cela, 0];
   for (const b of [...besede].reverse()) {
-    const [prvi, drugo] = razdeli(b.replace(PRIPIS, "").replace(/\[Izbrana pot: ([^\n]+)\]/u, " v $1"));
-    vsa &&= !b.startsWith(NEDOKAZANO) && !drugo.trim() && !PISMO.test(fold(prvi.slice(0, 200)));
+    const [prvi, drugo] = razdeli(lastneBesede(b));
+    vsa &&= !drugo.trim() && !PISMO.test(fold(prvi.slice(0, 200)));
     if (b.startsWith(NEDOKAZANO) || !prvi.trim()) continue;
-    const s = `${prvi}${drugo.slice(0, 1500)}${drugo.length > 1500 ? " […]" : ""}`.trim();
-    if ((znakov += s.length) > 12_000) return { sporocila, vsa: false };
+    const kratko = krajsaj && drugo.length > 1500;
+    cela &&= !kratko;
+    const s = `${prvi}${kratko ? `${drugo.slice(0, 1500)} […]` : drugo}`.trim();
+    if ((znakov += s.length) > 12_000) return krajsaj ? { sporocila, vsa: false, cela: false } : zaPresojo(besede, true);
     sporocila.unshift(s);
   }
-  return { sporocila, vsa };
+  return { sporocila, vsa, cela };
 }
 const PO_RAZEN = /(?<![a-z])(?:razen|izvzemsi|z izjemo|except(?: for)?|excepting|excluding|apart from|other than)\s+([^.;:!?\n]*)|(?<=^|[,;.!?\n(]\s?|\s(?:[-–]|in|ter)\s)([^,.;:!?()\n]{1,60}) pa (?:tudi )?ne(?=\s?(?:[,;.!?)\n]|$|(?:in|ter|prosim|hvala)\b))|(?<=^|[,;.!?\n(]\s?|\s(?:[-–]|and)\s)(?:(?:but|just|and) )?not ([^,.;:!?()\n]{1,60})(?=[,.!)]|\n|$)/g;
 /** Opomnik ima v lastnikovih besedah vsaj čas ali besedo o opominjanju; brez tega koraka ne odpre niti presoja. */
@@ -1706,7 +1787,7 @@ export async function narociloNaloge(root: string, s: Naloga, dom: string = home
   const vir = await besedeNaloge(root, s);
   const besede = vir.besede ?? [];
   if (!besede.length) return null;
-  const [{ dovoljene }, vpisane] = await Promise.all([zNarocilom(async () => vir, () => mejeNaloge(root, "pisi", dom)), vpisaneMape(root)]);
+  const [{ dovoljene }, vpisane, varuje] = await Promise.all([zNarocilom(async () => vir, () => mejeNaloge(root, "pisi", dom)), vpisaneMape(root), nacinZasebnega(root).then((n) => n !== "samodejno")]);
   // mapo naloge je lastnik potrdil z načrtom ali pa jo je Lina naredila prav zanjo
   const okolje: Okolje = { dovoljene, dom: kanonicno(dom), vpisane, najdene: vir.najdene, mapa: vir.mapa };
   const n = krajiNarocila(besede, okolje);
@@ -1775,7 +1856,7 @@ export async function narociloNaloge(root: string, s: Naloga, dom: string = home
   /** Linina nova mapa, iskanje, ki ga je lastnik potrdil, ter njen koledar in zaslon: trdo pravilo zadošča. */
   const brezPresoje = ({ ime, argumenti: a }: Klic): boolean => {
     if (SPLETNA.has(ime)) return vir.iskanja.length > 0;
-    const cilji = ime in PISE ? [a.pot] : ime === "kopiraj_datoteke" || ime === "zazeni_preizkuse" ? [a.mapa] : ime === "pozeni_skripto" ? [a.pot, ...((a.spreminja as unknown[]) ?? []), ...((a.ustvarja as unknown[]) ?? [])] : null;
+    const cilji = ciljiKoraka({ ime, argumenti: a });
     return cilji ? cilji.every(vSvezi) : ime === "ustvari_opomnik" || ime === "vklopi_linin_zaslon";
   };
   /** Vprašanja o koraku, od širšega k ožjemu (en »da« zadošča); prazno = korak je zunaj mej. */
@@ -1817,9 +1898,10 @@ export async function narociloNaloge(root: string, s: Naloga, dom: string = home
     const viri = () => [...besede.filter((b) => !b.startsWith(NEDOKAZANO)).map((b) => b.replace(IZVZET_NASLOV, " ")), ...izidi.flatMap((x) => (SPLETNA.has(x.klic.ime) && !PO_NASLOVU.has(x.klic.ime) && typeof x.izid.rezultat === "string" ? [x.izid.rezultat] : []))];
     // opis slike gre ponudniku: po branju datotek velja zanj isto kot za poizvedbo
     const vSplet = SPLETNA.has(k.ime) || (k.ime === "ustvari_sliko" && izidi.some((x) => !SPLETNA.has(x.klic.ime) && !(x.klic.ime in PISE) && !x.izid.napaka));
-    return PO_NASLOVU.has(k.ime) ? viri().some((b) => vsebujeNaslov(b, String(k.argumenti.naslov ?? ""))) : !vSplet || varnaPoizvedba(k, besede, vir.iskanja, izidi);
+    return PO_NASLOVU.has(k.ime) ? viri().some((b) => vsebujeNaslov(b, String(k.argumenti.naslov ?? ""))) : !vSplet || varnaPoizvedba(k, besede, vir.iskanja, izidi, varuje);
   };
   const narocilo: NarociloNaloge = {
+    vidiVse: vZanko.cela,
     async odloci(k, izidi, izgubaVrstic, presodi) {
       if (k.ime === "ustvari_opomnik" && tujNaslov(besede, String(k.argumenti.naslov))) return null;
       const kaj = narocilo.dovoli(k, izidi, izgubaVrstic);

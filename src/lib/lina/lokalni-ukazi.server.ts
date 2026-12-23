@@ -502,7 +502,7 @@ const kjeOdprto = () => (okoljeLininegaZaslona() ? " na Lininem zaslonu" : "");
  */
 export async function zazeniNaZaslonu(k: Kontekst, odv: OdvisnostiLokalnih, caka: boolean, program: string, args: string[], env: NodeJS.ProcessEnv): Promise<{ ok: boolean; razlog?: string; brezOkna?: true }> {
   const v = await ukazNaZaslonu(k, program, args, env);
-  if (!v) return { ok: false, razlog: BESEDILA_PESKOVNIKA[await razresiJezikUporabnika(k.root).catch(() => "sl" as const)][razlogBrezZagona()] };
+  if (!v) return { ok: false, razlog: BESEDILA_PESKOVNIKA[await razresiJezikUporabnika(k.root).catch(() => "sl" as const)][await razlogBrezZagona(k)] };
   const lazni = caka ? odv.pozeni : odv.zazeni;
   if (lazni || !okoljeLininegaZaslona()) return { ok: await (lazni ?? (caka ? pozeni : privzetZagon))(v.program, v.args, v.env) };
   const okno = async () => {

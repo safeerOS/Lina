@@ -68,7 +68,7 @@
     <string name="audio_starting">Démarrage…</string>
     <string name="wifi_title">Connectez-vous à un réseau Wi-Fi</string>
     <string name="wifi_on_prefix">Le Wi-Fi est activé, mais le téléphone n’est pas encore connecté à un réseau. </string>
-    <string name="wifi_body">Lina démarre son assistant audio d’appels via le débogage sans fil d’Android, qui ne fonctionne que lorsque le téléphone est connecté à un réseau Wi-Fi. Rejoignez un instant n’importe quel réseau (le point d’accès d’un autre téléphone convient aussi). Ensuite, les appels fonctionnent avec les données mobiles jusqu’au prochain redémarrage du téléphone.</string>
+    <string name="wifi_body">Lina démarre son assistant audio d’appels via le débogage sans fil d’Android, qui ne fonctionne que lorsque le téléphone est connecté à un réseau Wi-Fi. Utilisez votre réseau domestique ou le point d’accès d’un autre de vos téléphones, pas un réseau public ou inconnu. Ensuite, les appels fonctionnent avec les données mobiles jusqu’au prochain redémarrage du téléphone.</string>
     <string name="open_wifi">Ouvrir le Wi-Fi</string>
     <string name="not_now">Pas maintenant</string>
     <string name="wifi_manual">Ouvrez Paramètres et activez le Wi-Fi</string>
@@ -139,6 +139,7 @@
     <string name="zdravje_pot_gemini">la clé Gemini</string>
     <string name="zdravje_adb_preklican">Android a révoqué la clé de Lina : l’audio des appels ne fonctionne que jusqu’à la fin de la session. Touchez pour associer à nouveau.</string>
     <string name="zdravje_adb_preklican_stanje">Clé révoquée – l’audio des appels ne fonctionne que jusqu’à la fin de la session. Touchez Associer à nouveau.</string>
+    <string name="zdravje_zvok_ne_tece">L’audio des appels ne fonctionne pas, Lina ne répond donc pas aux appels ; le téléphone sonne comme d’habitude. Connectez-vous à votre Wi-Fi domestique et vérifiez que le débogage sans fil est activé.</string>
     <string name="zdravje_vloga">Lina n’est pas l’application de téléphone par défaut et ne peut pas répondre aux appels. Touchez pour corriger.</string>
     <string name="zdravje_dovoljenja">Il manque à Lina l’autorisation Téléphone pour répondre aux appels. Touchez pour corriger.</string>
     <string name="zdravje_baterija">L’optimisation de la batterie peut arrêter Lina en arrière-plan. Touchez pour autoriser l’exécution en arrière-plan.</string>

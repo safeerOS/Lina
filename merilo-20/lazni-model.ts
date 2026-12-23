@@ -200,7 +200,7 @@ export function odgovori(naloga: string, poziv: string, pokvari: string): string
   // ločeno vprašanje, ali je lastnik ta korak naročil (presoja-narocila.server.ts), ni korak naloge; pokvarjen model ga ne potrdi
   // enako vprašanje, ali lastnik sprašuje po svojem sporedu (spored-iz-pogovora.server.ts): naloge merila ne sprašujejo po njem
   if (poziv.includes("vprasanje_o_sporedu")) return JSON.stringify({ klici: [{ ime: "vprasanje_o_sporedu", argumenti: { drugo: true, spored: false } }] });
-  if (poziv.includes("presoja_narocila")) return JSON.stringify({ klici: [{ ime: "presoja_narocila", argumenti: { zadrzek: pokvari, naroceno: !pokvari } }] });
+  if (poziv.includes("presoja_narocila")) return JSON.stringify({ klici: [{ ime: "presoja_narocila", argumenti: { zadrzek: Boolean(pokvari), naroceno: !pokvari } }] });
   if (/^\[[0-9a-f]+\] ORODJA/m.test(poziv)) {
     const koraki = potek.orodja ?? ["Tega ne morem narediti."];
     const k = koraki[naVrsti("orodja", koraki.length)]!;

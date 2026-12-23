@@ -23,6 +23,7 @@ import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
 import { vidniZnaki } from "./claude-naloge.ts";
 import { zapisanePoti } from "./delovna-mapa.server.ts";
 import { mapaMedPotmi, mapaProgramerske } from "./hiter-zagon-orkestratorja.server.ts";
+import { odpriDelo } from "./izidi-cakajoci.server.ts";
 import { opombaEnkrat } from "./openbot/routine-planner.ts";
 import { prosiZaPonavljanje } from "./ponavljanje.ts";
 import { znotrajPoti } from "./pot-znotraj.ts";
@@ -611,6 +612,8 @@ export async function zacniProgramerskoNalogo(
   }
   const mapa = p.mapa;
   const brezTestov = o.brezTestov ?? zaznana.brezTestov === true;
+  // obljubljeni izid prezivi konec Line: po zagonu odprta oznaka pove, da je bilo delo prekinjeno (javiPrekinjeno)
+  const zapriDelo = await odpriDelo(root, mapa, o.en === true).catch(() => null);
   const izvedba = izvediProgramerskoNalogo(naloga, mapa, { ...o, root, brezTestov })
     .then((i) => i.besedilo)
     .catch((e: unknown) => {
@@ -631,7 +634,10 @@ export async function zacniProgramerskoNalogo(
       }
       return b;
     })
-    .finally(() => tekoce.delete(root));
+    .finally(async () => {
+      tekoce.delete(root);
+      await zapriDelo?.().catch(() => undefined);
+    });
   // isti objekt od priprave do konca: posodobitev po njem prepozna isto nalogo (tekocaProgramerskaNaloga)
   Object.assign(zasedeno, { mapa, izvedba });
   zadnje.set(root, izvedba);

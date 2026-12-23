@@ -19,7 +19,7 @@ Pravila za pomočnike: `AGENTS.md` (OpenLine, Android) in `AGENTS-RACUNALNIK.md`
 Gradnje tečejo v GitHub Actions, ne na računalniku razvijalca:
 
 - `.github/workflows/gradnja.yml`: Android (APK),
-- `.github/workflows/racunalnik.yml`: računalniška Lina in paket `deb` za Linux (zagon ročno, ena gradnja na sklop sprememb).
+- `.github/workflows/racunalnik.yml`: računalniška Lina in paket `deb` za Linux (potisk veje `lina-racunalnik-*` ali ročni zagon, ena gradnja na sklop sprememb).
 
 ## Stanje obnove (21. 11. 2026)
 

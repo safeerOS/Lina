@@ -110,4 +110,17 @@ class NezeleniKliciVirTest {
             for (k in kljuci) assertEquals("values$j $k", 1, x.split("name=\"$k\"").size - 1)
         }
     }
+
+    /** Lastnik 23. 12. 2026: tuji Wi-Fi je za uporabnika tveganje, zato Lina ne sme svetovati »kateremu koli omrezju«. */
+    @Test fun `nasvet za Wi-Fi ne vabi v tuje omrezje`() {
+        for ((j, ne, mora) in listOf(
+            Triple("", "any network", "not a public network"), Triple("-sl", "kateremu koli", "ne javnega ali tujega"),
+            Triple("-de", "beliebigen", "kein öffentliches"), Triple("-es", "cualquier red", "no una red pública"),
+            Triple("-fr", "importe quel", "pas un réseau public"), Triple("-it", "rete qualsiasi", "non una rete pubblica"),
+        )) {
+            val x = vir("res/values$j/strings.xml").substringAfter("name=\"wifi_body\">").substringBefore("</string>")
+            assertFalse("values$j: $x", x.contains(ne))
+            assertTrue("values$j: $x", x.contains(mora))
+        }
+    }
 }

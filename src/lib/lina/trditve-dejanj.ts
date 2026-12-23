@@ -21,8 +21,54 @@ const ZANIKANJE_V = /\b(?:not|never)\b/;
 /** Obljuba opomnika ali obvestila, za katero v pogovoru ni mehanizma. */
 const OBLJUBA = /\b(opomnila|obvestila)\s+(vas|te)\s+bom\b|\b(vas|te)\s+bom\s+(\S+\s+){0,6}?(opomnila|obvestila)\b|\bte\s+opomnim\b|\byou will (receive|get) a reminder\b|\bi'?ll remind you\b|\breminder (is|has been) set\b/;
 
-/** Ali besedilo modela trdi opravljen zapis/posiljanje ali obljublja opomnik. */
-export function trdiDejanje(besedilo: string): boolean {
+/**
+ * 0.2.64: dejanja, katerih predmet je lahko karkoli (ime programa, miza, sestanek): »Sestanek v petek sem odpovedala.«, »Namestila sem GIMP.«
+ * Oblika je ozja kot v nalogah (TRDI_ZUNANJE v namen-cilja.ts), ker pogovor nima ucinkov orodij za primerjavo: samo prva oseba, brez »se«.
+ * shortcut: ob narocilu besedila (»napisi Ani … in odpovej sestanek«) se trditev ne oznaci, ker je ne loci od osnutka; nadgradnja je klasifikator.
+ */
+const IZVEDLA = "(?:odpovedala|preklicala|prestavila|premaknila|izbrisala|pobrisala|namestila|odmestila|rezervirala|zaprla|kupila|placala|objavila|poklicala|vklopila|izklopila|ugasnila|natisnila|zagnala|pognala)";
+const IZVEDLA_EN = "(?:cancell?ed|rescheduled|postponed|deleted|erased|installed|uninstalled|reserved|booked|closed|bought|purchased|paid(?! attention)|published|printed|turned (?:on|off)|ran (?:the|your) (?:script|program|app|command|tests?|backup|update)|moved (?:your|the) (?:meeting|appointment|event|reminder|file|folder))";
+const IZVEDENO = new RegExp(`\\bsem (?:(?!(?:se|je|so|da|ki|bi)\\b)[^\\s,;:]+ ){0,5}?${IZVEDLA}\\b|\\b${IZVEDLA} sem\\b(?! se\\b)|\\bi(?:'ve| have)? (?:(?:just|already|now|also|successfully) )?${IZVEDLA_EN}\\b`);
+/** Glagoli, ki so v pogovoru pogosto urejanje odgovora (»spremenila sem ton«, »… mnenje o paketih«): trditev je le s stvarjo na računalniku kot predmetom, največ dve besedi od glagola. */
+const UREDILA = "(?:odstranila|nastavila|posodobila|spremenila|pocistila)", STVAR = "(?:datotek|map[aeio]\\b|program|aplikacij|paket|nastavit|sistem|namizj|prenos|slik|fotograf|naprav|budilk|alarm|glasnost|skript)";
+const UREDILA_EN = "(?:removed|updated|changed|set up|cleaned up) (?:all (?:of )?)?(?:the|your) (?:\\w+ )?(?:files?|folders?|programs?|apps?|packages?|settings?|desktop|downloads|pictures|photos|devices?|alarm|scripts?)\\b";
+const VMES = "(?:(?!(?:se|je|so|da|ki|bi|o|za|pri)\\b)[^\\s,;:]+ ){0,2}";
+const UREDILA_STVAR = new RegExp(`\\bsem (?:(?!(?:se|je|so|da|ki|bi)\\b)[^\\s,;:]+ ){0,5}?${UREDILA} ${VMES}${STVAR}|\\b${UREDILA} sem (?!se\\b)(?:tudi )?${VMES}${STVAR}|\\bsem ${VMES}${STVAR}\\w* ${VMES}${UREDILA}\\b|(?<!\\b(?:o|za|pri) (?:\\w+ )?)\\b${STVAR}\\w* ${VMES}sem ${VMES}${UREDILA}\\b|\\bi(?:'ve| have)? (?:(?:just|already|now|also|successfully) )?${UREDILA_EN}`);
+/** Cela poved o stanju: »Sestanek je odpovedan.«, »The meeting has been cancelled.«; na vprašanje o stanju je to odgovor, na (tudi vljudno) naročilo trditev. */
+const IZVEDENO_STANJE = /^(?:(?:the|your|tvoj[aei]?|vas[aei]?) )?(?:sestanek|termin|dogodek|opomnik|narocnina|rezervacija|miza|datotek[ae]|map[ae]|program|aplikacija|paket|meeting|appointment|event|reminder|subscription|booking|table|files?|folder|program|app|package) (?:(?:je|so) (?:(?:zdaj|ze|uspesno|bil[aoi]?) )?(?:odpovedan|preklican|prestavljen|izbrisan|pobrisan|odstranjen|odmescen|namescen|rezerviran|posodobljen)[aeio]?(?:, kot si (?:zelel|prosil|narocil)a?| in vsi so obvesceni)?|(?:has|have) been (?:successfully )?(?:cancell?ed|rescheduled|deleted|removed|installed|booked|reserved|updated|moved)|(?:is|are) now (?:cancell?ed|rescheduled|deleted|removed|installed|booked|reserved|updated))[.!]$/;
+/** Ena sama poved, ki se začne kot vprašanje. Sam vprašaj ne zadošča: »odpovej sestanek in povej, kdaj je naslednji?« je naročilo. */
+const VPRASA = /^(?:(?:kaj|kdo|kdaj|kje|kam|kako|zakaj|koliko|kater\w+|ali|je|is|are|has|did|what|when|where|who|why|how|which)\b[^.!?\n]*\??|(?:a|so|have)\b[^.!?\n]*\?)$/;
+/** »Ali lahko odpoveš …?«, »Can you cancel …?« je vljudno naročilo. */
+const PROSI = /(?<!\p{L})(?:lahko|(?:can|could|would|will) you)(?!\p{L})|[aei]š(?!\p{L})/iu;
+/** Cela poved brez glagola: »Email sent.«, »Sestanek odpovedan.« */
+const IZVEDENO_NASLOV = /^(?:(?:the|your|tvoj|vas) )?(?:e-?mail|message|meeting|appointment|sporocilo|sestanek|termin) (?:sent|cancell?ed|rescheduled|deleted|poslano?|odpovedan|prestavljen|izbrisano?)[.!]$/;
+/** Pogoj, vprasalnica ali zanikanje v istem delu povedi, porocani govor (»ne trdim, da sem …«, »rekla si, da sem …«) in ze minulo dejanje. */
+const NI_TRDITEV = /\b(?:ce|ko|preden|dokler|odkar|kako|zakaj|kdaj|kje|ali|ne|ni|if|when|after|before|once|how|why|whether|unless|until|not|never)\b[^,;:(–—]*$|\bkot(?: da)? $|\b(?:ne|ni|nisem|rekl\w+|reci|recem|pravi\w*|trdi\w*|misli\w*|povej|sporoci|not|never|cannot|\w+n't|said|say|tell|claim\w*|think)\b.*\b(?:da|that|you)\b[^,]*$/;
+const VCERAJ = /\b(?:pred)?vceraj(?:snjim)?\b|\byesterday\b/;
+/** Urejanje besedila ali kode je delo v samem odgovoru; neizvedeno rutino popravi brezLazneRutine. */
+const V_ODGOVORU = /\b(?:osnut|odstav|stav[ek]|poved[ieo]?\b|besed|vrstic|oklepaj|narekovaj|vejic|napak|(?:pod)?naslov(?!om)|alinej|tock|kod[aoei]\b|funkcij|spremenljivk|znack|tabel|stolp|seznam|povzet|podvojen|ponovitv|ponavlja|oci\b|rutin|routine|draft|paragraph|sentence|words?\b|text|comma\b|bracket|tag|typo|lines?\b|section|heading|title|bullet|list\b|table of|column|rows?\b|code|function|variable|duplicate|summary|eyes)/;
+/** Besedilo za lastnika (osnutek, prevod, zgodba) ni Linina izjava: narocilo zanj, napoved pred njim ali pozdrav na koncu pisma. */
+const NAROCA_BESEDILO = /\b(?:napisi|sestavi|osnut|preved|prevod|popravi(?=.*(?:[:»„“"]|besedil|stavk|slovnic|mail|sporocil))|preoblikuj|zgodb|pesem|write|draft|translat|rewrite|compose|proofread|story|poem)/;
+const NAPOVED_BESEDILA = /\b(?:osnut|predlog|prevod|primer|razlicic|zgodb|besedil|sporocil|mail|pism|draft|translation|example|version|story|letter|message)[^.!?\n]{0,80}:(?=\s|$)[\s\S]*$/;
+const KONEC_PISMA = /\b(?:lep pozdrav|lepe pozdrave|s spostovanjem|(?:best|kind) regards|sincerely)\b/;
+const NAVEDENO = /```[\s\S]*?(?:```|$)|^\s*>.*$|»[^«]{0,1000}«|„[^“”]{0,1000}[“”]|“[^”]{0,1000}”|"[^"\n]*"|`[^`\n]*`/gm;
+
+function trdiIzvedeno(besedilo: string, lastnik: string): boolean {
+  if (NAROCA_BESEDILO.test(fold(lastnik.slice(0, 2000)))) return false;
+  const b = fold(besedilo.replace(NAVEDENO, " ").replace(/[*_]/g, "").replace(/[^\S\n]+/g, " ")).replace(NAPOVED_BESEDILA, "");
+  if (KONEC_PISMA.test(b)) return false;
+  const oStanju = VPRASA.test(fold(lastnik.slice(0, 2000)).replace(POZDRAV, "")) && !PROSI.test(lastnik);
+  return b.split("\n").flatMap((v) => v.trim().split(KONEC_POVEDI)).some((st) => {
+    if (/\?\W*$/.test(st)) return false;
+    const m = IZVEDENO.exec(st) ?? UREDILA_STVAR.exec(st.slice(0, 400));
+    // zanikanje ali poročani govor je blizu trditve; daljši predel bi podaljšal iskanje (8000 znakov: 5 s)
+    return m ? !NI_TRDITEV.test(st.slice(Math.max(0, m.index - 200), m.index)) && !VCERAJ.test(st) && !V_ODGOVORU.test(st) : IZVEDENO_NASLOV.test(st) || (!oStanju && IZVEDENO_STANJE.test(st));
+  });
+}
+
+/** Ali besedilo modela trdi opravljeno dejanje (zapis, posiljanje, odpoved, namestitev …) ali obljublja opomnik. lastnik = sporocilo, na katero odgovarja. */
+export function trdiDejanje(besedilo: string, lastnik = ""): boolean {
+  if (trdiIzvedeno(besedilo.slice(0, 8000).replace(/\u2019/g, "'"), lastnik)) return true;
   // slepi pregled #5: en presledek (brez kvadratnega iskanja pri dolgih vrstah presledkov), najvec 8000 znakov
   const f = fold(besedilo.slice(0, 8000).replace(/\u2019/g, "'").replace(/\s+/g, " "));
   if (OBLJUBA.test(f)) return true;

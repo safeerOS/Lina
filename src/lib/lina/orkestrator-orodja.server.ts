@@ -1215,6 +1215,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
       // slepi pregled 44 #1: izpis preizkusov je izhod izvedene kode (lahko nese besedilo iz podatkov) - nezaupan, brez zaupenIzid
       razred: "pisanje",
       potrditev: true,
+      zasebniIzid: true,
       definicija: {
         ime: "zazeni_preizkuse",
         opis: "V peskovniku brez omrezja zazene preizkuse projekta (npr. npm test, npm run typecheck, pytest), ki jih prepozna pregled projekta ali podan varni ukaz. Gradle se lokalno ne poganja: preizkuse Androida preveri CI (zgradi_apk sprozi gradnja.yml). Lastnik zagon potrdi.",

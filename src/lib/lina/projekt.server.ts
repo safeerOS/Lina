@@ -11,7 +11,10 @@ import { namenCilja, naslovBrezDejanja, nedokazano, opombaBrezUcinka, prosnjaZaD
 import { IME_ZAKLJUCKA, jeProgramerskaNaloga, PRIVZETI_PRORACUN, type IzjavaDelavca, type Proracun } from "./orkestrator.ts";
 import { podpisStanja, type StanjeNaloge } from "./orkestrator.server.ts";
 import { samoBere } from "./ponavljanje.ts";
+import { oblika } from "./ponavljanje-besede.ts";
+import { brezStresic } from "./ponavljanje-cas.ts";
 import { znotrajPoti } from "./pot-znotraj.ts";
+import { POTRDITEV_RE } from "./ukaz-zagona.ts";
 import {
   ID_PROJEKTA_RE,
   NAJVEC_NAROCILA,
@@ -192,31 +195,68 @@ type DeloVMapi = { cilj: string; mapa: string | null };
 export const pise = (cilj: string): boolean => spreminjaDatoteke(cilj) || !samoBere(cilj);
 /** Brez povedane mape steje delo na datotekah: »znebi se starih datotek« ga pove tudi z neznanim glagolom, »izračunaj 5+6« in »povej vic« ne. */
 const OMENJA_DATOTEKE = /(?<!\p{L})(?:datotek|map(?:a|e|i|o|ah)(?!\p{L})|dokument|slik|fot(?:k|ograf)|posnet|video|glasb|arhiv|dvojnik|ko[sš](?!\p{L})|smeti|namizj|disk|files?(?!\p{L})|folder|director(?:y|ies)|pictures?(?!\p{L})|photo|images?(?!\p{L})|document|music(?!\p{L})|downloads?(?!\p{L})|desktop|trash|duplicate|zapisk|bele[zž]k|(?:notes?|logs?|backups?)(?!\p{L}))|\p{L}\.(?:pdf|docx?|xlsx?|csv|txt|md|jpe?g|png|zip|mp[34]|py|sh|js|ts|html?|json)(?!\p{L})/iu;
-const pisePoDatotekah = (cilj: string): boolean => spreminjaDatoteke(cilj) || (!samoBere(cilj) && OMENJA_DATOTEKE.test(cilj));
+const NAGOVOR = /^(?:(?:lina|prosim|please)[\s,!]{1,3}){1,2}/iu;
+const VPRASA_SL = /^(?:(?:v|na|iz|od|pod|pri|s|z)\s{1,3})?(?:kater\p{L}*|ker[aeio]|koli?k\p{L}*|kak[sš]\p{L}*|kaj|kva|kako|kdaj|kdo|kje|kam|zakaj|ali)(?!\p{L}|\s{1,3}(?:[cč]e|ko|pa)(?!\p{L}))/iu;
+const VPRASA_EN = /^(?:(?:in|from|on)\s{1,3})?(?:what|which|who|where|when|why|how|is|are|was|were|does|(?:do|did|have)\s{1,3}(?:i|we))(?!\p{L}|\s{1,3}(?:about|if)(?!\p{L}))/iu;
+const ODPRE = /^(?:odpri(?:te)?|(open))(?!\p{L})(?!.*(?<!\p{L})(?:nov(?:a|e|i|o|ega|em|im|ih)?(?!\p{L})|new(?!\p{L})|arhiv|archive))(?!.*\.zip)/iu;
+/** Prošnja v vprašanju (»Ali lahko preimenuješ«, »Kaj če pobrišemo«, »Bi izbrisala«) je ukaz: 2. oseba, nedoločnik, velelnik, -mo, dvojina, pogojnik; dvom = prošnja. */
+const prosi = (beseda: string): boolean => {
+  const b = brezStresic(beseda), o = oblika(b, beseda.toLowerCase());
+  if ((o === "3" && !/^(?:bo|nis)/.test(b)) || /pis$|^(?:danes|imas|ves|vidis)$/.test(b)) return false;
+  return /^[2mn]$/.test(o) || (o === "1" && b.endsWith("mo")) || /^(?:bi|naj|bo(?:mo|va|sta|s|ste)|nisi|niste)$|[ei]va$|..[aei]s$/.test(b) || (b.endsWith("te") && oblika(b.slice(0, -2), "") === "3");
+};
+/** Neznan velelnik v dodanem delu (»… in vanjo dopiši datum«, »…, počedi jo«); del, ki je sam vprašanje, ni ukaz. */
+const DODAN_UKAZ = /(?:[,;–-]|(?<!\p{L})(?:in|ter|nato|potem|pa))\s{1,3}(?!(?:kater|kaj|kako|kdaj|kdo|kje|kam|koli?k|zakaj|ali|ki(?!\p{L})))(?:(?!(?:v|na|iz|o|pri|od|do|z|s|po|ob|med|za)\s)\p{L}+\s{1,3})?\p{Ll}{2,}[ij](?:te)?(?!\p{L})/u;
+/** samoBere (skupen z rutinami) pozna samo velelnike, zato vprašalnica postane »povej, kaj«, »odpri« pa »pokaži«. */
+const bereStavek = (stavek: string): boolean => {
+  if (samoBere(stavek)) return true;
+  const s = stavek.replace(NAGOVOR, "");
+  if (DODAN_UKAZ.test(s)) return false;
+  if (ODPRE.test(s)) return samoBere(s.replace(ODPRE, (_, en) => (en ? "show" : "pokaži")));
+  if (VPRASA_SL.test(s)) return !(s.match(/\p{L}+/gu) ?? []).some(prosi) && samoBere(s.replace(VPRASA_SL, "povej, kaj").replace(/(?<!\p{L})(?:kdaj|zakaj)(?!\p{L})/giu, "kaj"));
+  return VPRASA_EN.test(s) && !/(?<!\p{L})(?:you|let'?s|should|could|would|shall)(?!\p{L})/iu.test(s) && samoBere(s.replace(VPRASA_EN, "tell me what"));
+};
+/** Branje je tudi vprašanje o datoteki; vsak stavek mora biti branje, vprašanje, potrditev ali zahvala. */
+const bere = (cilj: string): boolean => cilj.split("\n\n").every((odstavek) => {
+  if (samoBere(odstavek)) return true;
+  const stavki = odstavek.split(/(?<=[.?!;])\s+|\n+/u);
+  // toliko stavkov ni vprašanje; meja omeji tudi čas presoje
+  return stavki.length <= 50 && stavki.every((s) => !/\p{L}/u.test(s) || POTRDITEV_RE.test(s) || /^\s*(?:hvala|thanks?)(?:\s+(?:lepa|ti|you))?[\s.!]*$/iu.test(s) || bereStavek(s.trim()));
+});
+/** Linin pripis o mapi ni lastnikova beseda. */
+const brezPripisa = (cilj: string): string => cilj.replace(/\n\n\[Pripravljena delovna mapa: [^\n]*\]/g, "");
+const pisePoDatotekah = (cilj: string): boolean => spreminjaDatoteke(cilj) || (OMENJA_DATOTEKE.test(cilj) && !bere(cilj));
 /** Ustvarjanje nove datoteke podmap ne zadene, popravljanje, premikanje in brisanje jih. */
 const popravlja = (cilj: string): boolean => pise(cilj.replace(/(?<!\p{L})(?:naredi|ustvari|zgradi|napi[sš]i|shrani|zapi[sš]i|kopiraj|create|build|make|write|save|copy)(?!\p{L})/giu, " "));
 
 /**
- * G4: ali bi nova in živa naloga hkrati spreminjali iste datoteke. Ista delovna mapa je vedno trk, sicer štejejo mape iz cilja (tudi podmapa in
- * nadmapa). Nova brez povedane mape lahko piše kamor koli, zato trči z vsako živo (»neznana«); izhod je, da lastnik mapo napiše.
+ * G4: ali bi nova in živa naloga hkrati spreminjali iste datoteke; trk je samo, kadar pišeta obe. Štejeta delovna mapa in mape iz cilja (tudi podmapa
+ * in nadmapa). Nova brez povedane mape lahko piše kamor koli, zato trči z vsako živo pisalko (»neznana«); izhod je, da lastnik mapo napiše.
  */
 async function trkMap(root: string): Promise<(nova: DeloVMapi, ziva: DeloVMapi) => "mapa" | "neznana" | null> {
   const [{ kanonicno, mapeCilja, vpisaneMape }, { mejeOrodijOrkestratorja }] = await Promise.all([import("./delovna-mapa.server.ts"), import("./claude-naloge.server.ts")]);
   const [dovoljene, vpisane] = await Promise.all([mejeOrodijOrkestratorja(root).then((m) => m.dovoljene).catch(() => [] as string[]), vpisaneMape(root)]);
   const mape = (d: DeloVMapi) => (d.mapa ? [kanonicno(d.mapa)] : mapeCilja(d.cilj, dovoljene, homedir(), vpisane));
-  return (nova, ziva) => {
+  // edino dovoljeno mapo dobi vsaka naloga (»Izračunaj 5+6«), zato pisanja ne dokaže; povedana ali zanjo narejena mapa ga
+  const pisec = ({ cilj, mapa }: DeloVMapi): boolean => pisePoDatotekah(cilj)
+    || (!bere(cilj) && (!!mapeCilja(cilj, dovoljene, homedir(), vpisane) || (!!mapa && !dovoljene.some((d) => kanonicno(d) === kanonicno(mapa)))));
+  return (...par) => {
+    const [nova, ziva] = par.map((d) => ({ ...d, cilj: brezPripisa(d.cilj) })) as [DeloVMapi, DeloVMapi];
     const [n, z] = [mape(nova), mape(ziva)];
-    if (nova.mapa && ziva.mapa && n![0] === z![0]) return "mapa";
     if (!n) return pisePoDatotekah(nova.cilj) && pisePoDatotekah(ziva.cilj) ? "neznana" : null;
-    const trk = pise(nova.cilj) && pise(ziva.cilj) && z?.some((b) => n.some((a) => a === b || (znotrajPoti(a, b, false) && popravlja(nova.cilj)) || (znotrajPoti(b, a, false) && popravlja(ziva.cilj))));
+    const trk = pisec(nova) && pisec(ziva) && z?.some((b) => n.some((a) => a === b || (znotrajPoti(a, b, false) && popravlja(nova.cilj)) || (znotrajPoti(b, a, false) && popravlja(ziva.cilj))));
     return trk ? "mapa" : null;
   };
 }
 
+/** Vsa lastnikova naročila projekta: popravek »Izbriši dvojnike« iz branja naredi pisanje. */
+const vsaNarocila = (p: Projekt): string => narocilaKroga({ ...p, vKrogu: undefined }).join("\n\n");
+
 /** G4: drug živ projekt (izvajam/preverjam z nalogo), ki bi z danim projektom hkrati spreminjal iste datoteke. */
 export async function drugiAktivniVMapi(root: string, projektId: string, mapa: string | null, ziva: (nalogaId: string) => Promise<boolean> = async () => true): Promise<Projekt | null> {
   const dir = resolveDataDir(root);
-  const nova = { cilj: (await preberiProjekt(dir, projektId))?.ciljLastnika ?? "", mapa };
+  const p = await preberiProjekt(dir, projektId);
+  const nova = { cilj: p ? vsaNarocila(p) : "", mapa };
   return drugiProjekt(dir, projektId, nova, await trkMap(dir), ziva);
 }
 
@@ -225,7 +265,7 @@ async function drugiProjekt(dir: string, projektId: string | undefined, nova: De
   for (const ime of imena) {
     if (!ime.endsWith(".json") || ime === `${projektId}.json`) continue;
     const p = await preberiProjekt(dir, ime.slice(0, -5));
-    if (p?.nalogaOrkestratorja && (p.faza === "izvajam" || p.faza === "preverjam") && trk(nova, { cilj: p.ciljLastnika, mapa: p.delovnaMapa ?? null }) && (await ziva(p.nalogaOrkestratorja))) return p;
+    if (p?.nalogaOrkestratorja && (p.faza === "izvajam" || p.faza === "preverjam") && trk(nova, { cilj: vsaNarocila(p), mapa: p.delovnaMapa ?? null }) && (await ziva(p.nalogaOrkestratorja))) return p;
   }
   return null;
 }
@@ -244,10 +284,10 @@ export function vProstoMapo<T>(root: string, nova: DeloVMapi & { projektId?: str
     const ork = orkestrator(root);
     const ziva = async (id: string): Promise<boolean> => {
       const st = await ork.preberi(id).catch(() => null);
-      return !!st && !KONCNE_FAZE_NALOGE.has(st.faza);
+      return !!st && !NE_PISE.has(st.faza);
     };
     const brezProjekta = async (): Promise<string | undefined> => (await ork.seznam())
-      .filter((s) => !s.projekt && !s.nepreverjeno && !KONCNE_FAZE_NALOGE.has(s.faza)).map((s) => izluciNavodiloRutine(s.cilj))
+      .filter((s) => !s.projekt && !s.nepreverjeno && !NE_PISE.has(s.faza)).map((s) => izluciNavodiloRutine(s.cilj))
       .find((cilj) => !/^(?:PREGLED|CHECK-IN ONLY) \(/.test(cilj) && trk(nova, { cilj, mapa: null }));
     // programerska naloga pise samo v svojo mapo, zato naloge brez povedane mape ne ustavi
     const programerska = (): string | undefined => { const t = tekocaProgramerskaNaloga(root); return t && trk(nova, t) === "mapa" ? t.cilj : undefined; };
@@ -255,7 +295,7 @@ export function vProstoMapo<T>(root: string, nova: DeloVMapi & { projektId?: str
     const neznana = trk(nova, { cilj: nova.cilj, mapa: null }) === "neznana";
     const druga = svoja || (neznana && nova.rutina) ? undefined : (await drugiProjekt(dir, nova.projektId, nova, trk, ziva))?.ciljLastnika ?? (await brezProjekta()) ?? programerska();
     if (druga === undefined) return ustvari();
-    const katera = `»${druga.slice(0, 60)}«`;
+    const katera = `»${brezPripisa(druga).slice(0, 60)}«`;
     throw new MapaZasedena(neznana
       ? `Datoteke že spreminja druga naloga (${katera}), tvoj ukaz pa ne pove ene same mape, zato bi se lahko prepisovali. Počakaj, da se konča, jo ustavi ali v ukazu napiši mapo.`
       : `V isti mapi že teče druga naloga (${katera}). Počakaj, da se konča, ali jo ustavi.`);
@@ -269,10 +309,12 @@ const svezaMapaLine = async (mapa: string | null): Promise<boolean> =>
 /** Pripne nalogo projektu, ko je njegova mapa prosta (MapaZasedena, ko ni). */
 export async function pripniVProstoMapo(root: string, projektId: string, ustvariNalogo: Parameters<typeof pripniNalogo>[2]): ReturnType<typeof pripniNalogo> {
   const p = await preberiProjekt(root, projektId);
-  return vProstoMapo(root, { cilj: p?.ciljLastnika ?? "", mapa: p?.delovnaMapa ?? null, projektId }, () => pripniNalogo(root, projektId, ustvariNalogo));
+  return vProstoMapo(root, { cilj: p ? vsaNarocila(p) : "", mapa: p?.delovnaMapa ?? null, projektId }, () => pripniNalogo(root, projektId, ustvariNalogo));
 }
 
 const KONCNE_FAZE_NALOGE = new Set(["koncano", "ustavljeno", "napaka"]);
+/** Za G4: naloga, ki čaka lastnika, ne piše; pozabljeno vprašanje ne sme ustaviti vsakega novega ukaza. */
+const NE_PISE = new Set([...KONCNE_FAZE_NALOGE, "caka-lastnika", "caka-potrditev"]);
 const PRESKOCI_MAPE = new Set(["node_modules", "dist", "build", "out", "target", "__pycache__", "venv"]);
 
 /** Navadne datoteke delovne mape (brez skritih map in odvisnosti), omejeno po globini in številu. */
@@ -752,7 +794,7 @@ export async function zazeniProjekt(root: string, projektId: string, o: { vPogov
   const brezStropa = trenutni?.ocenaPotrjena === true;
   const tip = trenutni ? tipNalogeProjekta(trenutni) : "splosno";
   // G4: ena živa naloga na delovno mapo (vzporedno prepisovanje datotek in zmeden sodnik)
-  const izid = await pripniVProstoMapo(root, projektId, (cilj, pid) => ork.nova({ cilj, tip, enojnaPotrditev: true, projekt: pid, brezStropa, ...(o.odobrenNacrt ? { odobrenNacrt: true } : {}) }));
+  const izid = await pripniVProstoMapo(root, projektId, (cilj, pid) => ork.nova({ cilj, tip, enojnaPotrditev: true, projekt: pid, brezStropa, ...(trenutni?.nalogaOrkestratorja ? { nadaljuje: trenutni.nalogaOrkestratorja } : {}), ...(o.odobrenNacrt ? { odobrenNacrt: true } : {}) }));
   const en = izid.projekt.jezik === "en";
   // A8: zapis na disku (preživi ugasnitev Line); dostava ob koncu ali ob naslednjem branju pogovora
   const iz = await import("./izidi-cakajoci.server.ts");
@@ -790,7 +832,7 @@ async function nadaljujProjektNotranje(root: string, projektId: string, naloge: 
     ...p,
     // nadaljevanje istega kroga (popravek, »Nadaljuj«, samodejno, po ponovnem zagonu) dejanja ne zahteva z opominom
     brezOpomina: !novKrog,
-    ...(novKrog ? { ucinki: { zunanji: false, lokalni: false }, vKrogu: razdeliBesedilo(popravek!).length } : { ucinki, ...(popravek && p.vKrogu ? { vKrogu: p.vKrogu + razdeliBesedilo(popravek).length } : {}) }),
+    ...(novKrog ? { ucinki: { zunanji: false, lokalni: false }, vKrogu: razdeliBesedilo(popravek!).length } : { ucinki: p.ucinki && ucinki, ...(popravek && p.vKrogu ? { vKrogu: p.vKrogu + razdeliBesedilo(popravek).length } : {}) }),
     faza: "izvajam",
     razlog: null,
     sporocilaLastnika: popravek ? dodajDopolnilo(p, popravek) : p.sporocilaLastnika,
@@ -1335,8 +1377,9 @@ function ucinkiProjekta(p: Pick<Projekt, "ucinki">, se?: UcinkiNaloge): UcinkiNa
 /** Vsak konec naloge (tudi ustavitev, meja, napaka) zapise v projekt, kaj je ze za njo in izid katerih korakov ni znan: nadaljevanje je nova naloga. */
 export function zapomniKonecNaloge(root: string, projektId: string, k: { ucinki: UcinkiNaloge; odgovori: SporociloLastnika[]; neznani: string[] }): Promise<Projekt | null> {
   return spremeniProjekt(root, projektId, (p) => {
-    const ucinki = p.ucinki && ucinkiZaNaprej(narocilaKroga(p), k.odgovori, ucinkiProjekta(p, k.ucinki));
-    const novi = !!ucinki && (ucinki.zunanji !== p.ucinki!.zunanji || ucinki.lokalni !== p.ucinki!.lokalni || ucinki.odpovedano !== p.ucinki!.odpovedano);
+    // zapis brez podatka (0.2.63) ostane brez njega, dokler Lina res česa ne spremeni
+    const ucinki = p.ucinki ? ucinkiZaNaprej(narocilaKroga(p), k.odgovori, ucinkiProjekta(p, k.ucinki)) : k.ucinki.lokalni ? ucinkiProjekta(p) : undefined;
+    const novi = !!ucinki && (ucinki.zunanji !== p.ucinki?.zunanji || ucinki.lokalni !== p.ucinki?.lokalni || ucinki.odpovedano !== p.ucinki?.odpovedano);
     const negotovi = k.neznani.length > 0 || !!p.negotovi?.length;
     return novi || negotovi ? { ...p, ...(novi ? { ucinki } : {}), ...(negotovi ? { negotovi: k.neznani } : {}) } : null;
   });
@@ -1490,10 +1533,20 @@ export async function obKoncuDelavca(
   const noviDokazi: Dokaz[] = [...p.dokazi];
   const novaMerila: Merilo[] = [];
   const padla: Array<{ merilo: Merilo; dokaz: Dokaz }> = [];
+  // merilo »sprememba« dokaže samo Linina sprememba, ne datoteka, ki jo je shranil lastnik. Popravek, ki po dokazani spremembi samo pošlje ali
+  // bere, nove ne potrebuje; zunanji izvajalec učinkov ne šteje, zato zanj velja merilo samo.
+  const krog = narocilaKroga(p), namen = namenCilja(krog);
+  const brezNove = !!p.vKrogu && p.dokazi.some((d) => d.vrsta === "sprememba" && d.uspeh) && ((namen.zunanje && !namen.lokalno) || bere(krog.join("\n\n")));
+  const brezUcinka = !!zakljucek.ucinki && !zakljucek.ucinki.lokalni && !p.ucinki?.lokalni && !brezNove;
+  let tuja = false;
 
   for (const m of p.merila) {
     // D3: ob vsakem koncu delavca se izmerijo VSA merila (popravek merila B ne sme tiho zlomiti dokazanega A)
-    const d = await preveriMerilo(p, m, korakId, root);
+    let d = await preveriMerilo(p, m, korakId, root);
+    if (brezUcinka && d.vrsta === "sprememba" && d.uspeh) {
+      tuja = true;
+      d = { ...d, uspeh: false, sha256: null, izpis: "Nobeno orodje te naloge ni spremenilo ničesar; datoteke, ki jih je v mapi spremenil kdo drug, niso dokaz." };
+    }
     // dokaz se vedno shrani (najstarejši izpade), da merilo nikoli ne kaže na dokaz, ki ga ni
     noviDokazi.push(d);
     if (noviDokazi.length > NAJVEC_DOKAZOV) noviDokazi.splice(0, noviDokazi.length - NAJVEC_DOKAZOV);
@@ -1506,7 +1559,8 @@ export async function obKoncuDelavca(
     }
   }
 
-  if (padla.length === 0) {
+  // poštena izjava »delno« velja tudi, kadar je v mapi samo lastnikova sprememba: ponavljanje je ne popravi
+  if (padla.length === 0 || (niVsega && tuja && padla.length === 1)) {
     // merila so izpolnjena, po »delno« pa ni nove izjave: enkrat vprašaj, ne ugibaj
     if (niVsega && zakljucek.smeVprasati) return prosiIzjavo;
     if (niVsega) return koncajDelno({ merila: novaMerila, dokazi: noviDokazi });

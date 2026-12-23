@@ -140,6 +140,9 @@ jobs:
           grep -q 'resources/lina/vendor/rnnoise-wasm/LICENSE$' vsebina-deb.txt
           grep -q 'resources/lina/vendor/rnnoise-wasm/COPYING-RNNOISE$' vsebina-deb.txt
           grep -q 'resources/lina/vendor/rnnoise-wasm/NOTICE$' vsebina-deb.txt
+          # pregled 0.2.64: licenca Line (AGPL-3.0) in obvestila o tuji kodi
+          grep -q 'resources/lina/LICENSE$' vsebina-deb.txt
+          grep -q 'resources/lina/NOTICE$' vsebina-deb.txt
           grep -E 'resources/lina/posodobi.sh$' vsebina-deb.txt | grep -q '^-rwx'
           sha256sum "$DEB" | tee izid/sha256.txt
           {
@@ -223,6 +226,12 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           bwrap --ro-bind / / --unshare-all true && echo "bwrap deluje"
 
+      # brez teh programov se preizkusi branja predstavitev, ODS, RTF in skeniranih PDF (datoteka-vsebina.test.ts) preskocijo, tek pa je zelen
+      - name: LibreOffice, poppler in ImageMagick za preizkuse branja datotek
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libreoffice-impress libreoffice-calc libreoffice-writer poppler-utils imagemagick
+
       - name: Preizkusi (node --test, zakasnitev 30 min)
         run: |
           set +e
@@ -260,6 +269,14 @@ jobs:
             tail -15 vitest.log
           } >> "$GITHUB_STEP_SUMMARY"
           exit $KODA
+
+      # streznik telefonije gre v isti paket; njegova varovala (npr. SETUP_KEY_ALWAYS v lina-zagon.test.ts) drugje ne tecejo
+      - name: Preizkusi streznika OpenLine (vitest in node --test)
+        working-directory: openline/server
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+          npm run test:allowlist
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

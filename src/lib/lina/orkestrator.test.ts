@@ -546,6 +546,25 @@ describe("orkestrator: pregled svetovalca (nikoli neskoncno, zombi, stikalo, las
     assert.equal(s.faza, "koncano");
   });
 
+  it("Ustavi, ki pride takoj po zacetku (zanka naloge se ni prebrala), nalogo prekine in ne caka njenega konca", async () => {
+    for (const poPrvem of [false, true]) {
+      const root = await mapa();
+      let klicev = 0;
+      const o = ustvariOrkestrator(root, { ...brez, klicModela: async () => { klicev++; await new Promise((r) => setTimeout(r, 60)); return klicev < 40 ? odg([klic("ni_orodja", { st: klicev })]) : odg([], "konec"); } });
+      const n = await o.nova({ cilj: "a", proracun: { najvecKorakov: 40 } });
+      const tek = o.teci(n.id);
+      if (poPrvem) await Promise.resolve();
+      const s = await o.ustavi(n.id);
+      assert.equal(s.faza, "ustavljeno");
+      assert.equal(klicev, 0);
+      await tek;
+      // ustavljena naloga ne pusti sledi, ki bi prekinila naslednjo
+      const n2 = await o.nova({ cilj: "b" });
+      klicev = 100;
+      assert.equal((await o.teci(n2.id)).faza, "koncano");
+    }
+  });
+
   it("B2: Ustavi ustavi takoj, tudi ce orodje signala ne upošteva (ne caka na rok orodja)", async () => {
     const root = await mapa();
     const neposlusno = { ...orodje("neposlusno", "branje", () => new Promise<IzidOrodja>((r) => setTimeout(() => r({ ok: true, rezultat: "prepozno" }), 4000))), rokMs: 60_000 };

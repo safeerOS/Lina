@@ -7,6 +7,9 @@ import { describe, it } from "node:test";
 import { asistentPogovor } from "./asistent-pogovor.server.ts";
 import { setupOwner } from "./auth.server.ts";
 import { ukazClaudeNalog } from "./claude-naloge.server.ts";
+import { IzvajalecOrkestrator } from "./izvajalec-orkestrator.server.ts";
+import { shraniLastniStreznik } from "./keys.server.ts";
+import { orkestrator } from "./orkestrator.server.ts";
 import { izberiDelovnoMapo, zapisanePoti } from "./delovna-mapa.server.ts";
 import { nastaviProgramerskoNalogoZaPreizkus, pocakajProgramerskoNalogo, zacniProgramerskoNalogo, zaznajDatotecnoNalogo, zaznajProgramerskoNalogo } from "./programerska-naloga.server.ts";
 import { ciljNalogeIzPogovora, mapaProgramerske, pripraviHitriZagon, zeliNovProjekt } from "./hiter-zagon-orkestratorja.server.ts";
@@ -253,7 +256,9 @@ describe("ena naloga na mapo, tudi ko mapa ni jasna (najdba 8)", () => {
     ["nova z zapisano mapo ob nalogi brez mape", ["popravi napako v skripti", null], ["popravi napako v a.py", "/tmp/slike"], false],
     ["ena samo bere", ["popravi napako v skripti", null], ["preglej disk in povej, koliko je prostora", null], false],
     ["razlicni mapi", ["popravi a.py", "/tmp/slike"], ["popravi b.py", "/tmp/dokumenti"], false],
-    ["ista mapa, tudi samo branje", ["popravi a.py", "/tmp/slike"], ["preglej datoteke", "/tmp/slike"], true],
+    // pregled celote 23. 12. 2026: ista mapa je trk samo, kadar pišeta obe (prej je tu tudi branje štelo kot trk)
+    ["ista mapa, ena samo bere", ["popravi a.py", "/tmp/slike"], ["preglej datoteke", "/tmp/slike"], false],
+    ["ista mapa, obe pišeta", ["popravi a.py", "/tmp/slike"], ["popravi b.py", "/tmp/slike"], true],
     // tretji pregled: neznan glagol ob datotekah je sprememba, navaden drugi pogovor pa ni nikoli zavrnjen
     ...([["pospravi moje datoteke", "uredi datoteke"], ["organiziraj moje datoteke", "uredi datoteke"], ["uredi datoteke", "organiziraj moje slike"], ["uredi datoteke", "uredi dokumente"], ["tidy up my files", "clean my files"], ["rotate my logs", "clean my files"], ["edit my notes", "clean my files"], ["uredi moje zapiske", "pospravi moje datoteke"], ["pospravi mapo", "pospravi datoteke"],
       ["sprazni moje stare datoteke", "preimenuj moje datoteke"], ["preimenuj moje datoteke", "sprazni moje stare datoteke"], ["znebi se starih slik", "počedi dokumente"], ["declutter my desktop", "purge old files"]] as const).map(([a, b]) => [`${a} | ${b}`, [a, null], [b, null], true] as const),
@@ -261,6 +266,44 @@ describe("ena naloga na mapo, tudi ko mapa ni jasna (najdba 8)", () => {
       ["pospravi moje slike", "check my files and tell me what is new"]] as const).map(([a, b]) => [`${a} | ${b}`, [a, null], [b, null], false] as const),
   ] as const)
     it(`${ime}: ${prav ? "trk" : "smeta hkrati"}`, async () => assert.equal(await trk([...prva], [...druga]), prav));
+
+  it("vprašanje o datoteki je branje, prošnja v vprašalni obliki in dvom sta pisanje", async () => {
+    for (const cilj of [
+      "Kaj je v datoteki pismo.txt?", "kaj je v datoteki pismo.txt", "Koliko slik imam?", "Koliko slik imam na disku?", "Kdaj sem nazadnje spremenil porocilo.docx?", "Katere datoteke so v mapi Dokumenti?", "Ali imam datoteko pismo.txt?",
+      "Kje je datoteka pismo.txt?", "Odpri dokument pogodba.pdf", "Lina, odpri datoteko novice.txt.", "V kateri mapi je pismo.txt?", "Zakaj je mapa Slike tako velika?", "Kam si premaknila slike z dopusta?", "Kaj je v datoteki zapis.txt? Hvala.", "Kje je dokument in kdaj sem ga spremenil?",
+      "Ali imate datoteko pismo.txt?", "What is in the file notes.txt?", "How many pictures do I have?", "Do I have a file called notes.txt?", "Open the document contract.pdf", "Preberi datoteko pismo.txt",
+    ]) for (const mapa of [null, "/tmp/slike"]) assert.equal(await trk(["uredi datoteke", mapa], [cilj, mapa]), false, `${cilj} (${mapa})`);
+    for (const cilj of [
+      "Ali lahko preimenuješ slike?", "Ali lahko preimenujes slike?", "Mi popraviš datoteko pismo.txt?", "Bi izbrisala stare datoteke?", "Ali bi izbrisala stare datoteke?", "Kdaj boš pobrisala stare datoteke?", "Kaj če pobrišeš stare datoteke?", "Zakaj še nisi pospravila slik?", "Ali se da pobrisati stare datoteke?",
+      "Ali zbriševa stare datoteke?", "Ali bomo pobrisali stare datoteke?", "Ali izbrišete stare datoteke?", "Kaj je v mapi Slike, počedi jo", "Kaj je v mapi Slike? Počedi jo.", "Kaj je v datoteki pismo.txt? Popravi napake.", "Koliko slik imam? In izbriši dvojnike.", "Kaj je v mapi Slike?\n\nZnebi se dvojnikov.",
+      "Odpri dokument pogodba.pdf in dodaj podpis", "Odpri datoteko pismo.txt in vanjo dopiši datum", "Kaj je v datoteki pismo.txt in vanjo dopiši datum", "Odpri nov dokument", "Odpri arhiv slike.zip", "Can you rename the pictures?", "What about deleting old files?", "Do clean my files", "Which files are old? Delete them.",
+    ]) assert.equal(await trk(["uredi datoteke", null], [cilj, null]), true, cilj);
+  });
+  it("nalogo, ki samo bere, lastnikov popravek spremeni v pisanje; »hvala« in »da« ne", async () => {
+    for (const [sporocilo, prav] of [["Izbriši dvojnike", true], ["Počedi jo", true], ["Hvala lepa", false], ["Da", false]] as const) {
+      const dir = await mkdtemp(path.join(tmpdir(), "lina-g4-"));
+      try {
+        const odpri = async (cilj: string, sporocila: string[]) => {
+          const { id } = await odpriProjekt(dir, cilj, { delovnaMapa: "/tmp/slike", potrdiTakoj: true });
+          return zapisiProjekt(dir, { ...(await preberiProjekt(dir, id))!, faza: "izvajam", nalogaOrkestratorja: "o-0123456789abcdef", sporocilaLastnika: sporocila });
+        };
+        const [bere, pise] = [await odpri("Preglej mapo Slike", [sporocilo]), await odpri("uredi datoteke", [])];
+        assert.deepEqual([!!(await drugiAktivniVMapi(dir, bere.id, "/tmp/slike")), !!(await drugiAktivniVMapi(dir, pise.id, "/tmp/slike"))], [prav, prav], sporocilo);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    }
+  });
+  // samoBere sam porabi za »???…« do 2 s procesorja; meja lovi samo čas, ki z dolžino raste hitreje od nje
+  it("sovražno dolgo vprašanje: pod 6 s procesorja", async () => {
+    for (const del of ["kaj ", "kaj? ", "lina, ", "ali ", "odpri ", "datoteka ", "v ", "?", ".\n", "\n\n", " ", "Da. "]) {
+      const [a, b] = ["popravi datoteko", `${del.repeat(Math.ceil(20_000 / del.length))} datoteka`];
+      const prej = process.cpuUsage();
+      await trk([a, null], [b, null]);
+      const { user, system } = process.cpuUsage(prej);
+      assert.ok((user + system) / 1000 < 6000, `${JSON.stringify(del)}: ${Math.round((user + system) / 1000)} ms`);
+    }
+  });
 
   // drugi pregled, najdba 3: mapo določi pripraviHitriZagon, prva naloga še teče
   it("podmapa, nadmapa in naloga med dvema mapama štejejo kot ista mapa; povedana druga mapa ne zapre poti", vDomu(async (dir, dom) => {
@@ -285,6 +328,88 @@ describe("ena naloga na mapo, tudi ko mapa ni jasna (najdba 8)", () => {
       await zapisiProjekt(dir, { ...ziv, faza: "ni-narejeno", razlog: "ustavil" });
     }
   }, { mape: ["Dokumenti", "Prejeto", "Slike", "Moji dokumenti"], pripravi: async (dom) => { await mkdir(path.join(dom, "Zaprto"), { recursive: true }); } }));
+});
+
+/** Pregled celote 23. 12. 2026: prava pot telefona; zavrnjen je bil tudi »Izračunaj 5+6«, neodgovorjeno vprašanje pa je ustavilo vsak ukaz. */
+describe("naloga s telefona ob drugi živi nalogi", () => {
+  const FOTKE = "Uredi moje fotografije po letih";
+  const KONCNE = ["koncano", "ustavljeno", "napaka"];
+  type Klic = [string, Record<string, unknown>] | string | null;
+  /** model: kaj odgovori na klic naloge (null = klic visi, naloga teče); poslji vrne »začeta« ali besedilo zavrnitve in novo nalogo ustavi. */
+  const sTelefonom = (mape: string[], model: (telo: string, dom: string) => Promise<Klic> | Klic, delo: (t: { dom: string; faza: (cilj: string, prav: string) => Promise<void>; poslji: (ukaz: string, pusti?: true) => Promise<string>; izid: (ukaz: string) => Promise<{ ok: boolean; besedilo: string }> }) => Promise<void>) => vDomu(async (dir, dom, token) => {
+    const praviFetch = globalThis.fetch;
+    await shraniLastniStreznik({ naslov: "http://127.0.0.1:3192/v1", key: "izmisljen-kljuc-preizkusa-1234", model: "auto", uporabiZaPogovor: true }, token, dir);
+    globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+      const telo = String(init?.body ?? "");
+      const k = telo.includes('"tools"') ? await model(telo, dom) : "V redu.";
+      if (k === null) return new Promise((_da, ne) => init?.signal?.addEventListener("abort", () => ne(new Error("prekinjeno"))));
+      const message = typeof k === "string" ? { content: k } : { content: null, tool_calls: [{ id: "k1", type: "function", function: { name: k[0], arguments: JSON.stringify(k[1]) } }] };
+      return new Response(JSON.stringify({ choices: [{ message, finish_reason: typeof k === "string" ? "stop" : "tool_calls" }], usage: { prompt_tokens: 1, completion_tokens: 1 } }), { status: 200 });
+    }) as typeof fetch;
+    const o = orkestrator(dir), izv = new IzvajalecOrkestrator({ root: dir, odmikPoizvedovanjaMs: 20, programi: async () => [] });
+    let st = 0;
+    const zacni = async (besedilo: string): Promise<Array<{ vrsta: string; ok?: boolean; besedilo?: string }>> => {
+      const dogodki: Array<{ vrsta: string; ok?: boolean; besedilo?: string }> = [];
+      await izv.zacni({ id: `tel-${++st}`, besedilo, posiljatelj: "n-1", izvor: "asistent" }, (d) => dogodki.push(d as (typeof dogodki)[number]));
+      return dogodki;
+    };
+    const cakaj = async (fn: () => Promise<boolean> | boolean, kaj: string) => {
+      for (let i = 0; i < 1500; i++, await new Promise((r) => setTimeout(r, 20))) if (await fn()) return;
+      throw new Error(`pogoj ni izpolnjen: ${kaj}`);
+    };
+    try {
+      await delo({
+        dom,
+        faza: (cilj, prav) => cakaj(async () => (await o.seznam()).some((s) => s.cilj.includes(cilj) && s.faza === prav), `${cilj}: ${prav}`),
+        poslji: async (ukaz, pusti) => {
+          const prej = new Set((await o.seznam()).map((s) => s.id));
+          const zavrnjena = (await zacni(ukaz)).find((d) => d.vrsta === "izid" && d.ok === false);
+          const nova = (await o.seznam()).find((s) => !prej.has(s.id));
+          assert.equal(!nova, !!zavrnjena, `${ukaz}: ${zavrnjena?.besedilo}`);
+          if (nova && !pusti) await o.ustavi(nova.id);
+          return zavrnjena?.besedilo ?? "začeta";
+        },
+        izid: async (ukaz) => {
+          const d = await zacni(ukaz);
+          await cakaj(() => d.some((x) => x.vrsta === "izid"), `izid: ${ukaz}`);
+          return d.find((x) => x.vrsta === "izid") as { ok: boolean; besedilo: string };
+        },
+      });
+    } finally {
+      for (const s of await o.seznam()) if (!KONCNE.includes(s.faza)) await o.ustavi(s.id).catch(() => undefined);
+      globalThis.fetch = praviFetch;
+    }
+  }, { mape })();
+  const BREZ_PISANJA = ["Kaj je v datoteki pismo.txt?", "Koliko slik imam na disku?", "Preberi datoteko pismo.txt", "Izračunaj 5+6", "Poišči na spletu, kdaj je odprta lekarna v Kranju", "Prevedi dober dan v angleščino"];
+
+  for (const mape of [[], ["Dokumenti"], ["Dokumenti", "Slike"]]) {
+    it(`dovoljenih map ${mape.length}: naloga, ki čaka odgovor ali potrditev, ne ustavi nobenega ukaza`, async () => {
+      for (const [faza, klic] of [["caka-lastnika", ["vprasaj_lastnika", { vprasanje: "Katero mapo naj uredim?" }]], ["caka-potrditev", null]] as const)
+        await sTelefonom([...mape], (telo, dom) => (telo.includes(FOTKE) ? (klic as Klic) ?? ["kernel_ukaz", { ukaz: ["ls", dom] }] : null), async (t) => {
+          assert.equal(await t.poslji(FOTKE, true), "začeta");
+          await t.faza(FOTKE, faza);
+          for (const ukaz of ["Popravi datoteko pismo.txt", "Preimenuj fotografije z dopusta", "Zapiši opombo v datoteko nakup.txt", ...BREZ_PISANJA]) assert.equal(await t.poslji(ukaz), "začeta", `${faza}: ${ukaz}`);
+        });
+    });
+    it(`dovoljenih map ${mape.length}: ob nalogi, ki teče in piše, se začne vse, kar ne piše; drugo pisanje počaka`, () => sTelefonom([...mape], () => null, async (t) => {
+      assert.equal(await t.poslji(FOTKE, true), "začeta");
+      await t.faza(FOTKE, "tece");
+      for (const ukaz of BREZ_PISANJA) assert.equal(await t.poslji(ukaz), "začeta", ukaz);
+      assert.match(await t.poslji("Preimenuj fotografije z dopusta"), /druga naloga \(»Uredi moje fotografije po letih«\)/);
+    }));
+  }
+  it("ob nalogi, ki teče in ne piše, se začne tudi pisanje v edini dovoljeni mapi", () => sTelefonom(["Dokumenti"], () => null, async (t) => {
+    assert.equal(await t.poslji("Poišči na spletu, kdaj je odprta lekarna v Kranju", true), "začeta");
+    for (const ukaz of ["Izračunaj 5+6", "Popravi datoteko pismo.txt"]) assert.equal(await t.poslji(ukaz), "začeta", ukaz);
+  }));
+  it("datoteka, ki jo med delom shrani lastnik, ni dokaz: izid na telefonu je neuspeh, tudi ko model trdi, da je popravil", async () => {
+    for (const odgovor of ["Skripto kopija.sh sem popravila, zdaj dela s presledki.", "Skripte kopija.sh nisem mogla popraviti."])
+      await sTelefonom(["Dokumenti"], async (_telo, dom) => { await writeFile(path.join(dom, "Dokumenti", "zapiski.txt"), "moje\n"); return odgovor; }, async (t) => {
+        const izid = await t.izid("Popravi skripto kopija.sh v mapi ~/Dokumenti");
+        assert.equal(izid.ok, false, izid.besedilo);
+        assert.doesNotMatch(izid.besedilo, /✓/);
+      });
+  });
 });
 
 /** Tretji pregled (22. 12. 2026): »skripto, ki premakne slike iz ~/Prenosi v ~/Slike« je nastala v ~/Prenosi. »~/x« ta mapa, »+« nova pod ~/Lina-naloge, »?« vprašanje. */

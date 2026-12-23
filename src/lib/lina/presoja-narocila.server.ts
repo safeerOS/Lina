@@ -57,6 +57,7 @@ export type KorakPresoje =
   | { dejanje: "spremembe" | "nove" | "preizkusi"; mapa: string }
   | { dejanje: "skripta"; pot: string; /** Kam sme pisati. */ kraji: readonly string[] }
   | { dejanje: "opomnik"; vrsta: string; naslov: string; /** LLLL-MM-DDTHH:MM */ cas: string }
+  | { /** Commit, nov ZIP ali gradnja lastnikovega dela. */ dejanje: "shranitev"; kaj: string; kam?: string }
   | { dejanje: "zaslon" | /** Sporočilo je naročilo za delo z orodji, ne pogovor. */ "naloga" }
   | { /** Za mapo je beseda, ki bi lahko bila del njenega imena, na disku pa je samo ta. */ dejanje: "mapa"; mape: readonly string[] }
   | { dejanje: "splet" | "stran" | "slika"; vsebina: string };
@@ -75,6 +76,7 @@ export function opisKoraka(k: KorakPresoje): string {
     case "nove": return `narediti nove datoteke v mapi ${niz(k.mapa)}, kolikor zahteva naročeno delo (obstoječih ne spremeni)`;
     case "preizkusi": return `pognati preizkuse programa v mapi ${niz(k.mapa)}`;
     case "skripta": return `pognati skripto ${niz(k.pot)}${k.kraji.length ? `, ki sme pisati v: ${k.kraji.map(niz).join(", ")}` : ""}`;
+    case "shranitev": return `${k.kaj}${k.kam ? ` (${niz(k.kam)})` : ""}`;
     case "opomnik": return `v Linin koledar zapisati ${k.vrsta === "dogodek" ? "dogodek" : "opomnik"} ${niz(k.naslov)} za ${niz(k.cas)} (danes je ${new Date().toLocaleDateString("sl-SI", { weekday: "long" })}, ${new Date().toLocaleDateString("sv-SE")})`;
     case "mapa": return `delati v ${k.mape.length > 1 ? "mapah" : "mapi"} ${k.mape.map(niz).join(" in ")} (mape z daljšim ali podobnim imenom na disku ni)`;
     case "naloga": return "začeti nalogo z orodji na računalniku (datoteke, programi, splet), v kateri naredi ali poišče, kar piše v zadnjem sporočilu";
@@ -88,7 +90,7 @@ export function opisKoraka(k: KorakPresoje): string {
 export const vprasanjePresoje = (sporocila: readonly string[], k: KorakPresoje): string =>
   `LASTNIKOVA SPOROČILA (po vrsti):\n${sporocila.map((b, i) => `${i + 1}) ${niz(b)}`).join("\n")}\n\nKORAK, KI GA ŽELI LINA NAREDITI ZDAJ:\n${opisKoraka(k)}`;
 
-/** true = lastnik je korak naročil, false = ni, null = uporabnega odgovora ni (napaka, rok, »Ustavi«, zasebni način, model brez orodij). */
+/** true = lastnik je korak naročil (ob vprašanju samo o zadržku: nič ne govori proti), false = ni, null = uporabnega odgovora ni (napaka, rok, »Ustavi«, zasebni način, model brez orodij). */
 export type Presodi = (vprasanje: string) => Promise<boolean | null>;
 
 /**
@@ -123,9 +125,14 @@ export async function vprasajZOrodjem(
   return r.klici.length === 1 && r.klici[0]!.ime === orodje.ime ? r.klici[0]!.argumenti : null;
 }
 
-/** Ime datoteke v koraku je lahko iz prebranih podatkov (prebrano), zato takšna presoja ob »zasebno samo lokalno« ne gre v oblak. */
-export const presojevalec = (model: Parameters<typeof vprasajZOrodjem>[0], signal: AbortSignal, naloga: { poraba: Poraba; casMs: number }, prebrano: boolean, rokMs?: number): Presodi => async (vprasanje) => {
+/**
+ * Ime datoteke v koraku je lahko iz prebranih podatkov (prebrano), zato takšna presoja ob »zasebno samo lokalno« ne gre v oblak. samoZadrzek: true = nič ne
+ * govori proti koraku; ali je naročen, ne šteje (potrjen načrt in Turbo).
+ */
+export const presojevalec = (model: Parameters<typeof vprasajZOrodjem>[0], signal: AbortSignal, naloga: { poraba: Poraba; casMs: number }, prebrano: boolean, rokMs?: number, samoZadrzek = false): Presodi => async (vprasanje) => {
   const { zadrzek, naroceno } = (await vprasajZOrodjem(model, signal, { sistem: NAVODILO_PRESOJE, orodje: ORODJE_PRESOJE, vprasanje }, { naloga, prebrano, rokMs })) ?? {};
+  if (typeof zadrzek !== "boolean" || typeof naroceno !== "boolean") return null;
+  if (samoZadrzek) return !zadrzek;
   // naročeno in hkrati z zadržkom: neuporaben odgovor, lastnika vpraša Lina
-  return typeof zadrzek !== "boolean" || typeof naroceno !== "boolean" || (zadrzek && naroceno) ? null : naroceno;
+  return zadrzek && naroceno ? null : naroceno;
 };

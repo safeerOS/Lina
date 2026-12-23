@@ -58,7 +58,9 @@ export async function obdelajListinoVPogovoru(
     return en ? `Cancelled - project ${z.projekt} will not start.` : `Preklicano - projekta ${z.projekt} ne začnem.`;
   } catch (e) {
     const koda = String(e instanceof Error ? e.message : e).slice(0, 200);
-    const razlog = koda !== "geslo" ? koda : en
+    const razlog = koda === "faza" ? (en
+      ? "another task may still be working in the same folder, or the project has already moved on. When that task ends, press “Resume” on the project card under Tasks."
+      : "morda v isti mapi še dela druga naloga ali pa se je stanje projekta medtem spremenilo. Ko se ta konča, pritisni »Nadaljuj« na kartici projekta v zavihku Naloge.") : koda !== "geslo" ? koda : en
       ? "no owner password is set (Settings, “Set the owner password”). You can also use the button on the card under Tasks."
       : "geslo lastnika ni nastavljeno (Nastavitve, razdelek »Nastavitev gesla lastnika«). Lahko uporabite tudi gumb na kartici v zavihku Naloge.";
     return en ? `I could not ${odlocitev === "da" ? "start" : "cancel"} the project: ${razlog}` : `Projekta nisem mogla ${odlocitev === "da" ? "začeti" : "preklicati"}: ${razlog}`;

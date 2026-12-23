@@ -68,7 +68,7 @@
     <string name="audio_starting">Wird gestartet …</string>
     <string name="wifi_title">Mit einem WLAN verbinden</string>
     <string name="wifi_on_prefix">WLAN ist eingeschaltet, aber das Telefon ist noch mit keinem Netzwerk verbunden. </string>
-    <string name="wifi_body">Lina startet ihren Audio-Helfer für Anrufe über das kabellose Debugging von Android, das nur läuft, solange das Telefon mit einem WLAN verbunden ist. Verbinden Sie sich kurz mit einem beliebigen Netzwerk (der Hotspot eines anderen Telefons genügt ebenfalls). Danach funktionieren Anrufe über mobile Daten bis zum nächsten Neustart des Telefons.</string>
+    <string name="wifi_body">Lina startet ihren Audio-Helfer für Anrufe über das kabellose Debugging von Android, das nur läuft, solange das Telefon mit einem WLAN verbunden ist. Nutzen Sie Ihr Heimnetz oder den Hotspot eines anderen eigenen Telefons, kein öffentliches oder fremdes Netzwerk. Danach funktionieren Anrufe über mobile Daten bis zum nächsten Neustart des Telefons.</string>
     <string name="open_wifi">WLAN öffnen</string>
     <string name="not_now">Nicht jetzt</string>
     <string name="wifi_manual">Einstellungen öffnen und WLAN einschalten</string>
@@ -139,6 +139,7 @@
     <string name="zdravje_pot_gemini">der Gemini-Schlüssel</string>
     <string name="zdravje_adb_preklican">Android hat Linas Schlüssel widerrufen: Das Anruf-Audio funktioniert nur bis zum Ende der Sitzung. Tippen Sie, um erneut zu koppeln.</string>
     <string name="zdravje_adb_preklican_stanje">Schlüssel widerrufen – Anruf-Audio nur bis zum Ende der Sitzung. Tippen Sie auf Erneut koppeln.</string>
+    <string name="zdravje_zvok_ne_tece">Das Anruf-Audio läuft nicht, daher nimmt Lina keine Anrufe an; das Telefon klingelt wie gewohnt. Verbinden Sie sich mit Ihrem WLAN zu Hause und prüfen Sie, ob das kabellose Debugging eingeschaltet ist.</string>
     <string name="zdravje_vloga">Lina ist nicht die Standard-Telefon-App und kann daher keine Anrufe annehmen. Tippen Sie zum Beheben.</string>
     <string name="zdravje_dovoljenja">Lina fehlt die Telefonberechtigung zum Annehmen von Anrufen. Tippen Sie zum Beheben.</string>
     <string name="zdravje_baterija">Die Akku-Optimierung kann Lina im Hintergrund stoppen. Tippen Sie, um die Hintergrundnutzung zu erlauben.</string>

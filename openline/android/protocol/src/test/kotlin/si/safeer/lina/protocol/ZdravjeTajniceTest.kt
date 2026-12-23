@@ -107,6 +107,38 @@ class ZdravjeTajniceTest {
         assertEquals(Stanje.POVEZANO, ZdravjeTajnice.skupno(vRedu.copy(adb = Adb.NI_SEZNANJENO, zvokTece = true)), "samostojna lupina")
     }
 
+    /** Lastnik 23. 12. 2026: s seboj ima en telefon; po ponovnem zagonu brez Wi-Fi tajnica ni delala, Lina pa tega ni povedala. */
+    @Test
+    fun ustavljenZvokKlicaBrezPotiDoZagonaJeNapakaInObvestilo() {
+        val d = vRedu.copy(adb = Adb.NEZNANO, zvokTece = false)
+        assertEquals(Stanje.NAPAKA, ZdravjeTajnice.skupno(d))
+        assertEquals(Vzrok.ZVOK_KLICA_NE_TECE, obvestilo(d, opomniki = false))
+        assertNull(obvestilo(d.copy(zvokTece = true)), "zvok tece na mobilnih podatkih")
+        assertNull(obvestilo(d.copy(adb = Adb.VELJA)), "klic ga zazene sam")
+        assertNull(obvestilo(d.copy(zvokPotreben = false)), "sprejem klicev izklopljen ali klic v teku")
+        assertEquals(listOf(Vzrok.NI_PRIVZETA_ZA_KLICE), ZdravjeTajnice.tezave(d.copy(privzetaZaKlice = false)).map { it.vzrok })
+        assertEquals(listOf(Vzrok.DOVOLJENJA_KLICEV), ZdravjeTajnice.tezave(d.copy(dovoljenjaKlicev = false)).map { it.vzrok })
+    }
+
+    @Test
+    fun obVrnitviWifiSeZvokKlicaZazeneTudiPriZaprtiLini() {
+        val app = "../app/src/main/kotlin/si/safeer/lina"
+        val omrezje = File("$app/transport/GatewayRuntime.kt").readText().substringAfter("override fun onAvailable(").substringBefore("override fun onLost(")
+        assertTrue("CallAudioBridge.obOmrezju(context)" in omrezje)
+        val zagon = File("$app/audio/CallAudioBridge.kt").readText().substringAfter("fun obOmrezju(").substringBefore("fun status(")
+        for (pogoj in listOf("isOnWifi(c)", "!si.safeer.lina.shell.TajnicaZdravje.vKlicu(c)")) assertTrue(zagon.indexOf(pogoj) in 0 until zagon.indexOf("ensureRunning(c)"), pogoj)
+        val lupina = File("$app/shell/ShellLauncher.kt").readText().substringAfter("fun ensureRunning(").substringBefore("fun stopAndWipe(")
+        assertTrue("if (it.servesAudio()) TajnicaZdravje.poZagonuZvoka(context)" in lupina, "vsak uspesen zagon umakne obvestilo")
+        val z = File("$app/shell/TajnicaZdravje.kt").readText()
+        assertTrue("if (Vzrok.ZVOK_KLICA_NE_TECE in vzroki(c)) poSeznanitvi(c)" in z)
+        assertTrue("zvokTece = (1..2).any {" in z, "en izpusceni ping ni ustavljen zvok")
+        assertTrue("sprejemKlicev && !vKlicu(c)" in z)
+        assertTrue("postDelayed({ vOzadju(c) }, PO_ZAGONU_MS)" in z.substringAfter("fun obZagonu(").substringBefore("fun obVrnitvi("))
+        for (j in listOf("", "-sl", "-de", "-es", "-fr", "-it")) {
+            assertEquals(2, File("../app/src/main/res/values$j/strings.xml").readText().split("name=\"zdravje_zvok_ne_tece\"").size, "values$j")
+        }
+    }
+
     @Test
     fun besediloRdeceVrsticeJePrvaNapaka() {
         val t = ZdravjeTajnice.tezave(vRedu.copy(google = Google.NI_PRIJAVLJEN, privzetaZaKlice = false))

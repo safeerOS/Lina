@@ -37,6 +37,14 @@ describe("potrditev listine v pogovoru", () => {
     });
   });
 
+  it("ob zasedeni mapi pove, kaj narediti, ne gole kode »faza«", async () => {
+    await zMapo(async (root) => {
+      await zapomniListino(root, Z);
+      const r = await obdelajListinoVPogovoru(root, "da", CAS, async () => { throw new Error("faza"); }, { zdaj: ZDAJ });
+      assert.match(r ?? "", /Projekta nisem mogla začeti: morda v isti mapi še dela druga naloga.*»Nadaljuj«/);
+    });
+  });
+
   it("brez nastavljenega gesla pove, kaj narediti, ne gole kode »geslo«", async () => {
     await zMapo(async (root) => {
       await zapomniListino(root, Z);

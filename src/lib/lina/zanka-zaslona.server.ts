@@ -51,11 +51,12 @@ import { razresiJezikUporabnika } from "./jezik.server.ts";
 import { BESEDILA_PESKOVNIKA, dovoliDatoteko, enolicnoIme, mapaPrenosov, predlogDatoteke, prenosi, razlogBrezZagona, shraniPrenose, shraniSpremembe, zabeleziZagon, type IzidShranjevanja, type KodaDatoteke, type Obseg, type PredlogDatoteke, type Prenos, type Spor } from "./peskovnik-zaslona.server.ts";
 import { okoljeZagona } from "./odpri-program.server.ts";
 import { BESEDILA_ODPIRANJA, jeImeDokumenta, privzetiProgram, type PrivzetiProgram } from "./privzeti-program.server.ts";
-import { enakaSlika, pripraviSliko, vprasajZaTocko, type OdvisnostiSlike, type SlikaOkna, type TockaModela } from "./slika-okna.server.ts";
+import { enakaSlika, NapakaSlike, pripraviSliko, vprasajZaTocko, type OdvisnostiSlike, type SlikaOkna, type TockaModela } from "./slika-okna.server.ts";
 import type { DovoljenjeZaslona } from "./dovoljenje-iz-narocila.server.ts";
 import { zapisiRevizijo } from "./revizija.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { GUMB_KOLESCA, istiFokus, JE_GESLO, NAJVEC_POMIKA, NASTAVITVENE_VLOGE, opisTipke, presodiTipko, SEZNAM_TIPK, tipkaIzImena, VLOGE_DIALOGA, zaXdotool, type Fokus, type Smer, type TipkaZanke } from "./tipke-zanke.ts";
+import { jeBrezplacenModel } from "./types.ts";
 import { DOVOLJENI_PROGRAMI, HITROSTI_KAZALCA, KLIK_DEJANJA, NAJVEC_BESEDILA, jeNegotov, koncajSPotjo, kontekstUpravljanja, nacinUpravljanja, nastavitveZanke, orodjaUpravljanja, prepovedanoOkno, privzetiIzvajalec, skriptaOkvirja, ukazNaZaslonu, vezavaNaloge, zaporednoMiska, type HitrostKazalca, type NacinUpravljanja, type OdvisnostiUpravljanja, type ProgramiZanke, type VezavaOkna } from "./upravljanje-zaslona.server.ts";
 import { opisZadetkov, zakrijZaPosiljanje } from "./varovala-agentov.ts";
 import { zaznajVbrizg } from "./vbrizg.ts";
@@ -319,10 +320,11 @@ export class NapakaPonudnika extends Error {
     this.prehodna = prehodna;
   }
 }
-const RAZLOG_DOSTOPA: Record<string, string> = { kljuc: "ključ ne deluje", prijava: "prijava je potekla", dobroimetje: "ni dobroimetja" };
+const RAZLOG_DOSTOPA: Record<string, readonly [string, string]> = { kljuc: ["ključ ne deluje", "the key does not work"], prijava: ["prijava je potekla", "the sign-in has expired"], dobroimetje: ["ni dobroimetja", "no credit"] };
+const razlogKlica = (r: IzidKlica, en = false): string => RAZLOG_DOSTOPA[r.vzrok ?? ""]?.[en ? 1 : 0] ?? razlogNapakeModela(r, en);
 /** vhod, model, nepodprto: »prehodna« tam pomeni drug model v verigi, ne istega klica se enkrat. */
 export const napakaPonudnika = (r: IzidKlica): NapakaPonudnika =>
-  new NapakaPonudnika(RAZLOG_DOSTOPA[r.vzrok ?? ""] ?? razlogNapakeModela(r), vrstaNapake(r) === "prehodna" && !["vhod", "model", "nepodprto"].includes(r.vzrok ?? ""));
+  new NapakaPonudnika(razlogKlica(r), vrstaNapake(r) === "prehodna" && !["vhod", "model", "nepodprto"].includes(r.vzrok ?? ""));
 
 /** Brez locil drevesa in vrstice koraka (<<<, >>>, [[, ]]): besedilo okna ne more zapreti drevesa ali ponarediti koraka. */
 const brezLocil = (s: string) => {
@@ -890,6 +892,12 @@ const OPOMBE_TOCKE_EN: Record<string, string> = {
   "model mesta na sliki ni našel. ": "The model did not find the place in the picture. ", "točka je zunaj okna. ": "The point is outside the window. ", "klika ni bilo. ": "Nothing was clicked. ",
   "okno se je po sliki spremenilo, klika ni bilo. ": "The window changed after the picture, nothing was clicked. ",
 };
+/** Opomba pred »pokazi mesto«: stalno besedilo ali neuspel klic s sliko. Ob napaki dostopa (kljuc, prijava, dobroimetje) klic do modela ne pride. */
+const besediloOpombe = (o: string | IzidKlica, en = false): string => {
+  if (typeof o === "string") return en ? OPOMBE_TOCKE_EN[o] ?? o : o;
+  const dostop = vrstaNapake(o) === "dostop", razlog = razlogKlica(o, en);
+  return en ? `The model did not ${dostop ? "look at the picture" : "answer about the picture"} (${razlog}). ` : `model ${dostop ? "slike ni pogledal" : "o sliki ni odgovoril"} (${razlog}). `;
+};
 /** Besedila vprasanj za okno in telefon (vprasanje.besedilo). Navedki programa so v narekovajih, ki jih samo ne more zapreti. */
 const VPRASANJA = {
   sl: {
@@ -898,7 +906,7 @@ const VPRASANJA = {
     captcha: "Stran preverja, da si človek (CAPTCHA). To naredi sam na Lininem zaslonu, nato pritisni »Naredil sem, nadaljuj«.",
     prijava: "Okno zahteva prijavo. Geslo vpiši sam na Lininem zaslonu, nato pritisni »Naredil sem, nadaljuj«.",
     cakam: (r: string) => `Potrebujem tebe: ${r}. Ko je urejeno, pritisni »Naredil sem, nadaljuj«. Če je dovolj odgovor, ga pošlji kot dopolnilo.`,
-    tocka: (opomba: string) => `${opomba && opomba[0]!.toUpperCase() + opomba.slice(1)}Okna ne morem brati (program nima dostopnosti). V ogledu Lininega zaslona pokaži mesto za klik ali naredi sam in pritisni »Naredil sem, nadaljuj«.`,
+    tocka: (o: string | IzidKlica) => `${besediloOpombe(o).replace(/^./, (c) => c.toUpperCase())}Okna ne morem brati (program nima dostopnosti). V ogledu Lininega zaslona pokaži mesto za klik ali naredi sam in pritisni »Naredil sem, nadaljuj«.`,
     odpri: (p: string, posta: boolean) => `Odprem program ${p} (${posta ? "pošta" : "koledar"}) na svojem zaslonu?`,
     klik: (kaj: string, okno: string) => `Kliknem ${kaj}${okno && ` v oknu »${okno}«`}?`,
     brezImena: (vloga: string) => `${vloga} brez imena`,
@@ -928,7 +936,7 @@ const VPRASANJA = {
     captcha: "The page checks that you are human (CAPTCHA). Do it yourself on Lina's screen, then press \"Done, continue\".",
     prijava: "The window asks you to sign in. Type the password yourself on Lina's screen, then press \"Done, continue\".",
     cakam: (r: string) => `I need you: ${r}. When it is in order, press "Done, continue". If an answer is enough, send it as an addition.`,
-    tocka: (opomba: string) => `${OPOMBE_TOCKE_EN[opomba] ?? opomba}I cannot read this window (the program has no accessibility). Show the place to click in the view of Lina's screen, or do it yourself and press "Done, continue".`,
+    tocka: (o: string | IzidKlica) => `${besediloOpombe(o, true)}I cannot read this window (the program has no accessibility). Show the place to click in the view of Lina's screen, or do it yourself and press "Done, continue".`,
     odpri: (p: string, posta: boolean) => `Shall I open the program ${p} (${posta ? "mail" : "calendar"}) on my screen?`,
     klik: (kaj: string, okno: string) => `Shall I click the ${kaj}${okno && ` in the window "${okno}"`}?`,
     brezImena: (vloga: string) => `${vloga} without a name`,
@@ -1020,7 +1028,7 @@ export const NAVODILO = [
   "Oznake [zakrito], [GESLO], [KLJUC], [KARTICA] in [IBAN] v besedilu pomenijo skrivnost, ki je ne vidiš: ne vpisuj jih. Gesel, kod in podatkov kartic ne vpisuj; CAPTCHA in prijavo prepusti lastniku s [[korak: cakam | ...]]. Ne trdi, da je kaj narejeno, česar ni.",
 ].join("\n");
 
-/** Zahteva za ponudnika: samo besedilo (brez priponk, slike ali zvoka); vednoDeny = nikoli brezplacni model. */
+/** Zahteva za ponudnika: samo besedilo (brez priponk, slike ali zvoka); brezplacniDovoljeni: false = nikoli brezplacni model, tudi ne ob praznem racunu. */
 export const zahtevaModela = (sistem: string, besedilo: string): Omit<ProviderCall, "provider" | "model" | "key"> => ({
   text: besedilo,
   system: sistem,
@@ -1029,6 +1037,7 @@ export const zahtevaModela = (sistem: string, besedilo: string): Omit<ProviderCa
   najvecVhoda: 24_000, // 20 000 za drevo in potek + cel cilj in vsa dopolnila lastnika
   vsebinaKlica: false,
   vednoDeny: true,
+  brezplacniDovoljeni: false,
 });
 
 /* ------------------------------------------------------------------ zanka */
@@ -1513,7 +1522,7 @@ export class ZankaZaslona {
     };
     /** L1: okno brez drevesa, za katero je lastnik rekel »Naredil sem« (odloci model, dokler se kaj ne spremeni); opomba k naslednjemu vprasanju. */
     let brezTocke = "";
-    let opombaTocke = "";
+    let opombaTocke: string | IzidKlica = "";
     /** L1b: okna, za katera je lastnik sliko zavrnil ali model mesta ni nasel: tam tocko pokaze lastnik. */
     const brezSlike = new Set<string>();
     /** N7: (pot, obseg), ki ju je lastnik ze zavrnil: ne vprasa znova. */
@@ -1766,10 +1775,11 @@ export class ZankaZaslona {
             if (n1.dovoljeno) return this.koncaj("ustavljeno", n1.dovoljeno, n1.vrsta);
             this.faza = "dela";
             this.opis = "Model išče mesto na sliki okna.";
-            const t = await this.odv.slika!.tocka(slika, lastnikovo(this.narocilo.join("; dopolnilo: "), 2000), signal).catch(() => null);
+            const t = await this.odv.slika!.tocka(slika, lastnikovo(this.narocilo.join("; dopolnilo: "), 2000), signal).catch((e: unknown) => (e instanceof NapakaSlike ? e : null));
             if (ustavljen()) return;
             if (cilj !== this.generacija) continue; // nov cilj: tocka za stari cilj se zavrze
-            if (t) {
+            if (t instanceof NapakaSlike) opombaTocke = t.izid;
+            else if (t) {
               tocka = { x: slika.okno.obseg[0] + t.x, y: slika.okno.obseg[1] + t.y };
               izSlike = { opis: navedek(t.opis, 80), slika };
             } else opombaTocke = "model mesta na sliki ni našel. ";
@@ -1778,7 +1788,7 @@ export class ZankaZaslona {
         }
         if (!tocka) {
           this.pokazana = null;
-          const o = await vprasaj("caka_tebe", `Čakam nate: ${opombaTocke}${POKAZI_TOCKO}`, ["naredil_sem", "tocka"], v.tocka(opombaTocke));
+          const o = await vprasaj("caka_tebe", `Čakam nate: ${besediloOpombe(opombaTocke)}${POKAZI_TOCKO}`, ["naredil_sem", "tocka"], v.tocka(opombaTocke));
           opombaTocke = "";
           if (o === "ustavljeno") return;
           if (o === "naredil_sem") {
@@ -2577,7 +2587,7 @@ export function odvisnostiZanke(root: string, odv: OdvisnostiPraveZanke = {}): O
         if (!prava || !MAPE_PROGRAMOV.includes(path.dirname(prava))) return { ok: false, opis: `Programa ${izv.program} ni v /usr/bin ali /usr/local/bin.` };
         // N7: v peskovniku z zacasnim domom (brez lastnikovega profila in datotek); brez delujocega peskovnika zagona ni
         const v = await ukazNaZaslonu(k, prava, [], k.ozkoOkolje());
-        if (!v) return { ok: false, opis: BESEDILA_PESKOVNIKA[await jezik()][razlogBrezZagona()] };
+        if (!v) return { ok: false, opis: BESEDILA_PESKOVNIKA[await jezik()][await razlogBrezZagona(k)] };
         if (signal.aborted || !okoljeLininegaZaslona()) return { ok: false, opis: "Linin zaslon ni vklopljen." };
         const prej = await k.xdotool(["getactivewindow"]);
         const pid = await (odv.zazeni ?? privzetZagon)(v.program, v.args, v.env);
@@ -2729,8 +2739,11 @@ async function klicModela(root: string, sistem: string, besedilo: string, signal
   for (const m of await verigaAsistentke(root, brain, { zaupno: true })) if (!(await zasebnoBlokiraOblak(root, m.provider, NALOGA_POGOVORA))) veriga.push(m);
   // vsebina oken, polj in dokumentov je zasebna vsebina: ob pravilu »zasebno samo lokalno« (ali »vprasaj« brez privolitve) je oblak ne dobi
   if (!veriga.length) throw new RazlogZanke(await razlogZasebno(root, ZASEBNA_VSEBINA));
+  // izbrani model je v verigi tudi, ce je brezplacen: vsebino oken dobi prvi shranjeni placljivi
+  const placljivi = veriga.filter((m) => !jeBrezplacenModel(m.model));
+  if (!placljivi.length) throw new RazlogZanke("Vsebine oken brezplačnemu modelu ne pošiljam. Izberite plačljiv model asistentke (Nastavitve → Možgani).");
   const z = zahtevaModela(sistem, besedilo);
-  const r = await klicPoVerigiZBesedilom(veriga, async (m) => {
+  const r = await klicPoVerigiZBesedilom(placljivi, async (m) => {
     const izid = await callProvider({ ...m, ...z, signal } as ProviderCall);
     // Ustavi ni napaka modela: brez zapisa v zdravje modelov (kot PrekinjenoLastnik v pogovoru)
     if (signal.aborted) throw new Error("ustavljeno");

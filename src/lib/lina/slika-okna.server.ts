@@ -9,17 +9,26 @@
  */
 import type { kontekstUpravljanja } from "./upravljanje-zaslona.server.ts";
 import { prepovedanoOkno } from "./upravljanje-zaslona.server.ts";
+import type { IzidKlica } from "./preklop-ponudnikov.ts";
 import type { ProviderCall } from "./providers.ts";
-import { IME_PONUDNIKA } from "./types.ts";
+import { IME_PONUDNIKA, jeBrezplacenModel } from "./types.ts";
 
 type Kontekst = ReturnType<typeof kontekstUpravljanja>;
 export type OknoSlike = { xid: string; pid: number; razred: string; naslov: string; obseg: [number, number, number, number] };
 /** Slika, ki caka lastnikov odgovor: isti bajti gredo v predogled in modelu. */
 export type SlikaOkna = { png: Buffer; okno: OknoSlike; ponudnik: string };
 export type TockaModela = { x: number; y: number; opis: string };
+/** Klic s sliko ni uspel (npr. na racunu ni dobroimetja): lastnik izve zakaj, ne »mesta ni nasel«. */
+export class NapakaSlike extends Error {
+  readonly izid: IzidKlica;
+  constructor(izid: IzidKlica) {
+    super(izid.sporocilo);
+    this.izid = izid;
+  }
+}
 export type OdvisnostiSlike = {
   mozgani?: () => Promise<{ provider: string; model?: string } | null>;
-  klic?: (v: ProviderCall) => Promise<{ ok: true; text: string } | { ok: false }>;
+  klic?: (v: ProviderCall) => Promise<{ ok: true; text: string } | (IzidKlica & { ok: false })>;
 };
 
 const NAJVEC_PNG_B = 12 * 1024 * 1024;
@@ -98,10 +107,10 @@ export async function pripraviSliko(k: Kontekst, xid: string, odv: OdvisnostiSli
 }
 
 const ime = (b: { provider: string; model?: string }) => `${(IME_PONUDNIKA as Record<string, string>)[b.provider] ?? b.provider}${b.model ? ` ${b.model}` : ""}`;
-/** Mozgani, ki smejo dobiti sliko: en ponudnik iz nastavitev (brez preklopa na drugega), nikoli ob pravilu »zasebno samo lokalno«. */
+/** Mozgani, ki smejo dobiti sliko: en model iz nastavitev (brez preklopa na drugega), nikoli brezplacni ali ob pravilu »zasebno samo lokalno«. */
 async function mozgani(root: string, odv: OdvisnostiSlike): Promise<{ provider: string; model?: string } | null> {
   const b = await (odv.mozgani ?? (async () => (await import("./keys.server.ts")).pogovorBrain(root)))().catch(() => null);
-  if (!b || b.provider === "custom") return null;
+  if (!b || b.provider === "custom" || jeBrezplacenModel(b.model ?? "")) return null;
   const v = await import("./zasebno-varovala.server.ts");
   return (await v.zasebnoPraviloVklopljeno(root)) || (await v.zasebnoBlokiraOblak(root, b.provider)) ? null : b;
 }
@@ -122,18 +131,24 @@ export function razberiTocko(odgovor: string, sirina: number, visina: number): T
   return { x: Math.min(sirina - 1, Math.round((x / 1000) * sirina)), y: Math.min(visina - 1, Math.round((y / 1000) * visina)), opis: vse[0]![3]!.trim() };
 }
 
-/** Po lastnikovem »Dovoli«: EN klic z natanko predogledano sliko, samo ponudniku iz vprasanja in samo, dokler je okno isto. */
+/**
+ * Po lastnikovem »Dovoli«: EN klic z natanko predogledano sliko, samo modelu iz vprasanja in samo, dokler je okno isto. null = mesta na sliki ni ali
+ * okno ni vec isto; neuspel klic vrze NapakaSlike.
+ */
 export async function vprasajZaTocko(k: Kontekst, s: SlikaOkna, cilj: string, signal: AbortSignal, odv: OdvisnostiSlike = {}): Promise<TockaModela | null> {
   const b = await mozgani(k.root, odv);
   if (!b || ime(b) !== s.ponudnik || signal.aborted || !(await istoOkno(k, s.okno))) return null;
   const klic = odv.klic ?? (async (v: ProviderCall) => (await import("./providers.ts")).callProvider(v));
   const r = await klic({
     ...(b as unknown as ProviderCall),
+    brezplacniDovoljeni: false, brezZamenjave: true, // sicer ob 402 ali umaknjenem modelu sliko dobi model, ki ga vprasanje ni imenovalo
     vednoDeny: true, vsebinaKlica: false, system: NAVODILO, text: `Lastnikov cilj: ${cilj}`,
     priponke: [{ ime: "okno.png", mime: "image/png", podatki: s.png.toString("base64"), vrsta: "slika" }],
     maxTokens: 200, najvecZnakov: 600, timeoutMs: 45_000, signal,
   } as ProviderCall).catch(() => ({ ok: false as const }));
-  return r.ok && !signal.aborted ? razberiTocko(r.text, s.okno.obseg[2], s.okno.obseg[3]) : null;
+  if (signal.aborted) return null;
+  if (!r.ok) throw new NapakaSlike(r);
+  return razberiTocko(r.text, s.okno.obseg[2], s.okno.obseg[3]);
 }
 
 /** Je okno se vedno videti kot na poslani sliki (za klik na tocko modela)? Primerja se cela slika okna; utripanje dobi nekaj poskusov. */

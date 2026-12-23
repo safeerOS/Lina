@@ -328,9 +328,12 @@ async function slikaZaModel(root: string, brain: Mozgani, b: Buffer, mime: strin
   ], o);
   if ("manjka" in r) return { razlog: `${zakaj}, za pretvorbo pa manjka ${r.manjka}.`, korak: "Namestite ga ali sliko pomanjšajte in shranite kot JPEG." };
   const nova = "datoteke" in r ? r.datoteke[0] : undefined;
-  if (!nova || nova.length > NAJVEC_SLIKE || zaznajVrsto(nova, "")?.mime !== "image/jpeg") return { razlog: `${zakaj}, pretvorba pa ni uspela.`, korak: "Sliko pomanjšajte in shranite kot JPEG." };
+  if (!nova || nova.length > NAJVEC_SLIKE || zaznajVrsto(nova, "")?.mime !== "image/jpeg" || !celJpeg(nova)) return { razlog: `${zakaj}, pretvorba pa ni uspela.`, korak: "Sliko pomanjšajte in shranite kot JPEG." };
   return { b: nova, pretvorjena: true };
 }
+
+/** Program, ubit med pisanjem, pusti sliko brez konca (oznaka EOI): polovica strani ali slike ne velja za celo. */
+const celJpeg = (b: Buffer) => b.includes("\xff\xd9", 0, "latin1");
 
 const znaSlike = (k: Mozgani) => podpira(k.provider, "slika", "image/jpeg");
 
@@ -384,8 +387,7 @@ async function beriPdf(root: string, ime: string, b: Buffer, o: MoznostiBranja, 
   const strani: Buffer[] = [];
   for (const s of izris.datoteke) {
     // stran, ki je prevelika za izris, zapise poppler brez napake kot sliko 1x1: modelu je ne posljemo, sicer bi si besedilo izmislil
-    // stran brez konca slike (prekinjen izris) je zapisana do polovice in ne velja za prebrano
-    const x = (stranica(s) ?? 0) < 32 || !s.includes("\xff\xd9", 0, "latin1") ? null : await slikaZaModel(root, brain, s, "image/jpeg", o);
+    const x = (stranica(s) ?? 0) < 32 || !celJpeg(s) ? null : await slikaZaModel(root, brain, s, "image/jpeg", o);
     if (!x || "razlog" in x) break;
     strani.push(x.b);
   }
@@ -743,7 +745,7 @@ function beriEpub(b: Buffer): Prebrano {
     poglavja.push(h.besedilo);
   }
   if (delno && !znakov) return RAZLOGI.cas!;
-  if (!poglavja.some(Boolean)) return { razlog: neberljivih ? "poglavij ni mogoče prebrati (knjiga je zaklenjena z DRM ali poškodovana)." : "v opisu knjige ni poglavij z besedilom.", korak: "Shranite jo kot PDF brez zaščite." };
+  if (!poglavja.some(Boolean)) return { razlog: neberljivih ? "poglavij ni mogoče prebrati (knjiga je zaklenjena z DRM ali poškodovana)." : videz.slike ? "v knjigi so samo slike, besedila ni." : "v opisu knjige ni poglavij z besedilom.", korak: "Shranite jo kot PDF brez zaščite." };
   return omejeno(poglavja.map((s, i) => `--- Poglavje ${i + 1} ---\n${s || "(brez besedila)"}`).join("\n\n"), [...opombeStrani(videz), ...(neberljivih ? [`poglavij, ki jih ni mogoče prebrati: ${neberljivih}.`] : [])], delno);
 }
 

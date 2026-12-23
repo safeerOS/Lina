@@ -11,10 +11,11 @@
 export type VirPotrebe = "tajnica" | "vprasanja" | "avtonomija" | "n8n" | "posta" | "poraba" | "preklop" | "povezave" | "okolje" | "klici";
 
 /** F6 doctor: manjkajoci deli za upravljanje racunalnika (okolje-racunalnika.server.ts); streznik vrne samo id-je, besedilo je v vmesniku. */
-export type IdOkolja = "wayland" | "xvfb" | "xephyr" | "upravljalnik" | "xdotool" | "atspi" | "rsdo" | "lokalni" | "safeerctl";
+export type IdOkolja = "wayland" | "xvfb" | "xephyr" | "upravljalnik" | "xdotool" | "atspi" | "bwrap" | "bwrapZaprt" | "rsdo" | "lokalni" | "safeerctl";
 /** Brez teh upravljanje racunalnika ne dela: samo ti so na Domovu. Ostali so neobvezni in samo v porocilu scripts/lina-doctor.mts. */
-export const OBVEZNO_OKOLJE: ReadonlySet<IdOkolja> = new Set<IdOkolja>(["wayland", "xvfb", "upravljalnik", "xdotool", "atspi"]);
-export const RED_OKOLJA: readonly IdOkolja[] = ["wayland", "xvfb", "xephyr", "upravljalnik", "xdotool", "atspi", "rsdo", "lokalni", "safeerctl"];
+export const OBVEZNO_OKOLJE: ReadonlySet<IdOkolja> = new Set<IdOkolja>(["wayland", "xvfb", "upravljalnik", "xdotool", "atspi", "bwrap", "bwrapZaprt"]);
+/** bwrapZaprt (namescen, a ga sistem ne pusti) stopi na mesto bwrap. */
+export const RED_OKOLJA: readonly IdOkolja[] = ["wayland", "xvfb", "xephyr", "upravljalnik", "xdotool", "atspi", "bwrap", "rsdo", "lokalni", "safeerctl"];
 
 /** Vrstni red na kartici: najprej tajnica (klici), nato kar ustavi delo agentov, nato posta, poraba in povezave. */
 export const RED_VIROV: readonly VirPotrebe[] = ["tajnica", "vprasanja", "avtonomija", "n8n", "posta", "poraba", "preklop", "povezave", "okolje", "klici"];

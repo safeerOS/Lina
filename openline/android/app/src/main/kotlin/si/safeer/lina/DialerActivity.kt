@@ -844,6 +844,10 @@ class DialerActivity : Activity() {
             si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.KLJUC_ADB_PREKLICAN,
             si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.ZVOK_KLICA_NI_NASTAVLJEN,
             -> startAudioSetup()
+            si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.ZVOK_KLICA_NE_TECE -> {
+                showTab(Zavihek.TELEFON)
+                if (DeviceHealth.isOnWifi(this)) refreshAudioStatus() else showWifiRequired()
+            }
             si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.NI_PRIVZETA_ZA_KLICE -> requestDialerRole()
             si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.BATERIJA_OMEJENA -> requestBackgroundRunning()
             si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.DOVOLJENJA_KLICEV, null -> showTab(Zavihek.TELEFON)

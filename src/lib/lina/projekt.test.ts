@@ -104,16 +104,22 @@ describe("Plast Projekt: podpis, listina, merila, dokazi in vez z orkestratorjem
         delovnaMapa: dir,
         potrdiTakoj: true,
       });
+      let zapisano = false;
+      const pisi: OrodjeOrkestratorja = { razred: "pisanje", potrditev: false, definicija: { ime: "pisi_x", opis: "pisi_x", parametri: { type: "object", properties: {} } }, izvedi: async () => {
+        await writeFile(path.join(dir, "index.html"), "<h1>Pozdrav</h1>", "utf8");
+        zapisano = true;
+        return { ok: true, rezultat: "zapisano" };
+      } };
       const o = ustvariOrkestrator(dir, {
         oceni: null,
         ucenje: null,
+        orodja: [pisi],
         klicModela: async (sporocila) => {
           // Blok projekta mora biti v prvem sporocilu
           assert.ok(sporocila[0]!.vloga === "uporabnik" && sporocila[0]!.besedilo.includes(`PROJEKT ${p.id}`));
-          // V 2. krogu (po padlem preverjanju) ustvarimo zahtevano datoteko
-          if (sporocila.some((m) => m.vloga === "uporabnik" && m.besedilo.includes("PREVERJANJE PROJEKTA"))) {
-            await writeFile(path.join(dir, "index.html"), "<h1>Pozdrav</h1>", "utf8");
-          }
+          // V 2. krogu (po padlem preverjanju) orodje ustvari zahtevano datoteko; datoteka brez orodja ni Linin dokaz (pregled celote 23. 12. 2026)
+          if (!zapisano && sporocila.some((m) => m.vloga === "uporabnik" && m.besedilo.includes("PREVERJANJE PROJEKTA")))
+            return { ok: true, besedilo: "", klici: [{ id: "x", ime: "pisi_x", argumenti: {} }], usage: null, razlogKonca: "orodje" };
           return { ok: true, besedilo: "Stran je pripravljena.", klici: [], usage: null, razlogKonca: "konec" };
         },
       });
@@ -131,7 +137,7 @@ describe("Plast Projekt: podpis, listina, merila, dokazi in vez z orkestratorjem
       const koncna = await o.teci(naloga.id);
       assert.equal(koncna.faza, "koncano");
       assert.equal(koncna.razlog, "dosezeno");
-      assert.equal(koncna.koraki, 2, "1. krog brez datoteke pade preverjanje, 2. krog z datoteko uspe");
+      assert.equal(koncna.koraki, 3, "1. krog brez datoteke pade preverjanje, v 2. orodje zapiše datoteko, 3. uspe");
 
       const pPo = await preberiProjekt(dir, p.id);
       assert.equal(pPo?.faza, "narejeno");

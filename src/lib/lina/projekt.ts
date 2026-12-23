@@ -51,9 +51,10 @@ const PREPOLNO = "\u0000\u0000";
 export const veljavneBesede = (x: unknown): boolean => x === undefined || (Array.isArray(x) && x.length <= NAJVEC_BESED && x.every((b) => typeof b === "string"));
 /**
  * Pred sporočilom, ki ni dokazano lastnikovo (telefon ga je lahko povzel): novega dovoljenja ne da, od njega naprej pa Lina za zapis spet vpraša.
- * Sama zase: sporočilo, daljše od 20.000 znakov (prilepljeno besedilo), ki dovoljenja prav tako ne da.
+ * Tudi pred krajcema sporočila, daljšega od 20.000 znakov: ob prilepljenem besedilu so lastnikove besede (»samo preberi«) spredaj ali zadaj.
  */
 export const NEDOKAZANO = "\u0000";
+const KRAJEC = 1_500;
 /** Pred besedilom iskanja po spletu, ki ga je lastnik potrdil: natanko to je pisalo ob vprašanju. */
 export const POTRJENO = "\u0001";
 /**
@@ -63,7 +64,7 @@ export const POTRJENO = "\u0001";
 export function dodajBesede(besede: readonly string[] | undefined, nova: string, dokazano: boolean | "iskanje" = true): string[] {
   if (besede?.[0] === PREPOLNO) return [PREPOLNO];
   const prevec = (v: readonly string[]): boolean => v.length > NAJVEC_BESED || v.reduce((n, b) => n + b.length, 0) > 200_000;
-  const vse = [...(besede ?? []), nova.length > 20_000 ? NEDOKAZANO : (dokazano === "iskanje" ? POTRJENO : dokazano && !/^[\u0000\u0001]/.test(nova) ? "" : NEDOKAZANO) + nova];
+  const vse = [...(besede ?? []), nova.length > 20_000 ? `${NEDOKAZANO}${nova.slice(0, KRAJEC)}\n${nova.slice(-KRAJEC)}` : (dokazano === "iskanje" ? POTRJENO : dokazano && !/^[\u0000\u0001]/.test(nova) ? "" : NEDOKAZANO) + nova];
   if (!prevec(vse)) return vse;
   // od enakih sporočil (»ok«, »nadaljuj«) šteje samo zadnje
   const razna = vse.filter((b, i) => vse.lastIndexOf(b) === i);

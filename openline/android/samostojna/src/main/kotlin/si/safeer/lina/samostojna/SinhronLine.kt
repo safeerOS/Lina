@@ -71,23 +71,23 @@ const val NADOMESTEK_PODATKA = "Zasebna vsebina ostane na računalniku. Za prika
 
 object SinhronLine {
     const val NAJVEC_VNOSOV = 300
-    /** Najvec bajtov klicev v eni zahtevi (racunalnik sprejme 1 MiB; ostane rezerva za pogovor). */
+    /** Najvec bajtov klicev v eni zahtevi; manj, kadar pogovor in seznam blokiranih zasedeta telo (NAJVEC_BAJTOV_VSEBINE). */
     const val NAJVEC_BAJTOV_KLICEV = 400_000
+    /** Vsa vsebina zahteve v telesu: racunalnik sprejme 768 KiB (NAJVEC_TELO_SINHRON v asistent-streznik.server.ts), 1 KiB je za podpis in druga polja. */
+    private const val NAJVEC_BAJTOV_VSEBINE = 767 * 1024
     private const val NAJVEC_KROGOV = 20
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     fun zahteva(z: ZahtevaSinhron): String = json.encodeToString(z)
 
-    /** Zapisi v mejah bajtov ene zahteve; vsaj en zapis gre vedno (ostali v naslednjem krogu). */
-    internal fun omejiPoBajtih(zapisi: List<ZapisKlicaSinhronizacija>): List<ZapisKlicaSinhronizacija> {
-        val izhod = ArrayList<ZapisKlicaSinhronizacija>()
+    /** Bajti v telesu: vsebina je v njem niz, zato so narekovaji in posevnice ubezani (Androidov JSONObject ubezi tudi /). */
+    private fun vTelesu(zapis: String): Int = zapis.toByteArray(Charsets.UTF_8).size + zapis.count { it == '"' || it == '\\' || it == '/' }
+
+    /** Vnosi od zacetka seznama, ki gredo v [prostor]; z [vsajEden] gre prvi vedno (ostali v naslednjem krogu). */
+    private inline fun <reified T> kolikorGre(vnosi: List<T>, prostor: Int, vsajEden: Boolean): List<T> {
         var bajti = 0
-        for (z in zapisi) {
-            val velikost = json.encodeToString(z).toByteArray(Charsets.UTF_8).size + 1
-            if (izhod.isNotEmpty() && bajti + velikost > NAJVEC_BAJTOV_KLICEV) break
-            izhod.add(z); bajti += velikost
-        }
-        return izhod
+        val meja = vnosi.indexOfFirst { bajti += vTelesu(json.encodeToString(it)) + 1; bajti > prostor }
+        return if (meja < 0) vnosi else vnosi.take(if (vsajEden) maxOf(meja, 1) else meja)
     }
 
     /** null = odgovor ni veljaven (neznana oblika ali negativna revizija): telefon ne spremeni nicesar. */
@@ -121,14 +121,20 @@ object SinhronLine {
         var epoha = shranjeno.substringAfter(':', "")
         var prvi = true
         var posljiNezelene = true
+        // Kar pogovora ne gre v zahtevo, gre v naslednji krog: starejse prej, ker racunalnik zasebnost odgovora presodi po sporocilih pred njim.
+        var neposlan = pogovor.takeLast(NAJVEC_VNOSOV)
         repeat(NAJVEC_KROGOV) {
-            val cakajoci = omejiPoBajtih(dnevnik.cakajociZaSinhronizacijo().take(NAJVEC_VNOSOV))
             val izbrisi = if (prvi) dnevnik.izbrisiZaRacunalnik().take(NAJVEC_VNOSOV) else emptyList()
-            val telo = zahteva(ZahtevaSinhron(rev, cakajoci, if (prvi) pogovor.takeLast(NAJVEC_VNOSOV) else emptyList(), if (prvi) navodila else null, epoha.ifEmpty { null }, izbrisi, if (posljiNezelene) nezeleni()?.let(json::parseToJsonElement) else null))
+            val osnova = ZahtevaSinhron(rev, emptyList(), emptyList(), if (prvi) navodila else null, epoha.ifEmpty { null }, izbrisi, if (posljiNezelene) nezeleni()?.let(json::parseToJsonElement) else null)
+            val sporocila = kolikorGre(neposlan, NAJVEC_BAJTOV_VSEBINE - vTelesu(zahteva(osnova)), vsajEden = true)
+            val prostor = NAJVEC_BAJTOV_VSEBINE - vTelesu(zahteva(osnova.copy(pogovor = sporocila)))
+            val cakajoci = kolikorGre(dnevnik.cakajociZaSinhronizacijo().take(NAJVEC_VNOSOV), minOf(NAJVEC_BAJTOV_KLICEV, prostor), vsajEden = sporocila.isEmpty())
+            val telo = zahteva(osnova.copy(klici = cakajoci, pogovor = sporocila))
             val odg = odgovor(poslji(telo) ?: return false) ?: return false
             val prepisSprejet = ZMOZNOST_PREPIS in odg.zmoznosti
             // Rok pred sprejemom klicev: podjetniski klic po roku racunalnika se ne sprejme.
             (odg.rokHrambeDni as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull?.let { try { dnevnik.nastaviRokHrambe(it) } catch (_: Exception) { return false } }
+            neposlan = neposlan.drop(sporocila.size)
             dnevnik.potrdiPoslane(cakajoci, prepisSprejet)
             // Racunalnik zdaj zna prepis: zapisi, ki jih je star racunalnik dobil brez prepisa, gredo v vrsto (naslednji krog).
             if (prepisSprejet) dnevnik.vrniZadrzanePrepise()
@@ -149,7 +155,7 @@ object SinhronLine {
             }
             prvi = false
             // Konec, ko racunalnik nima vec vnosov in je vrsta telefona prazna (vrsta je lahko presegla mejo ene zahteve).
-            if (!odg.ostane && !posljiNezelene && dnevnik.cakajociZaSinhronizacijo().isEmpty()) return true
+            if (!odg.ostane && !posljiNezelene && neposlan.isEmpty() && dnevnik.cakajociZaSinhronizacijo().isEmpty()) return true
         }
         return true
     }

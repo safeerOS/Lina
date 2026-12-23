@@ -14,6 +14,7 @@ import { mejeOrodijOrkestratorja, ukazClaudeNalog } from "./claude-naloge.server
 import { orodjaLine } from "./orkestrator-orodja.server.ts";
 import type { OrodjeOrkestratorja } from "./orkestrator.ts";
 import { orkestrator, ustvariOrkestrator } from "./orkestrator.server.ts";
+import { IME_PRESOJE } from "./presoja-narocila.server.ts";
 import { odpriProjekt, preberiProjekt, pripniNalogo, seznamProjektov } from "./projekt.server.ts";
 
 const brezPeskovnika = !existsSync("/usr/bin/bwrap") && "bwrap ni namescen";
@@ -51,8 +52,9 @@ async function teci(dir: string, mapa: string, klici: Klic[], m: { tuja?: Orodje
   const o = ustvariOrkestrator(dir, {
     oceni: null, ucenje: null, imaGeslo: async () => true, sprostiKernel: async () => false, razlogKonca: async () => null, prostoMb: async () => 100_000,
     orodja: [...orodjaLine(dir), ...(m.tuja ?? [])],
-    klicModela: async () => {
-      if (i >= klici.length) return { ok: true as const, besedilo: "Končano.", klici: [], usage: raba, razlogKonca: "konec" as const };
+    klicModela: async (_sporocila, na) => {
+      // presoja je ločeno vprašanje, ne naslednji korak; tu ne odgovori
+      if (i >= klici.length || na[0]?.ime === IME_PRESOJE) return { ok: true as const, besedilo: "Končano.", klici: [], usage: raba, razlogKonca: "konec" as const };
       const [ime, argumenti] = klici[i]!;
       return { ok: true as const, besedilo: "", klici: [{ id: `k${i++}`, ime, argumenti }], usage: raba, razlogKonca: "orodje" as const };
     },

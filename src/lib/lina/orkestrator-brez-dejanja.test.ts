@@ -113,6 +113,21 @@ describe("naloga projekta: naroceno posiljanje brez orodja", () => {
     assert.deepEqual([prosenj, s.razlog, e.poslano()], [1, "dosezeno", 1]);
     assert.deepEqual((await p.zapis()).ucinki, { zunanji: true, lokalni: false });
   });
+  it("datoteka, ki jo med delom shrani lastnik, ni dokaz; zapis z orodjem je (nov in nadaljevan projekt)", async () => {
+    for (const nadaljevan of [false, true]) for (const [orodje, faza] of [[[], "ni-narejeno"], [["beri_x"], "ni-narejeno"], [["pisi_x"], "narejeno"]] as const) {
+      const e = await okolje();
+      const p = await e.projekt("Popravi skripto kopija.sh");
+      let naloga = await p.pripni();
+      if (nadaljevan) {
+        await e.tek(naloga, [null]);
+        naloga = await p.nadaljuj();
+      }
+      const lastnik = async (): Promise<Odgovor> => { await writeFile(path.join((await p.zapis()).delovnaMapa!, "zapiski.txt"), "moje"); return "Skripto kopija.sh sem popravila."; };
+      const { s } = await e.tek(naloga, [...orodje.map((o): Korak => [o]), izjava(), lastnik]);
+      assert.equal((await p.zapis()).faza, faza, `${nadaljevan} ${orodje}: ${s.odgovor}`);
+      assert.equal(s.odgovor!.includes("✓"), faza === "narejeno", s.odgovor!);
+    }
+  });
   it("zapis na racunalniku ni posiljanje", async () => {
     const e = await okolje();
     const p = await e.projekt("Pošlji Ani račun");

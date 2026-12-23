@@ -121,6 +121,35 @@ class SinhronLineTest {
         assertTrue(d.cakajociZaSinhronizacijo().isEmpty())
     }
 
+    /** Telo, kot ga sestavi SinhronizacijaZLino: vsebina je niz v JSON, Androidov JSONObject ubezi narekovaj, obe posevnici. */
+    private fun bajtovTelesa(vsebina: String): Int {
+        val niz = vsebina.replace("\\", "\\\\").replace("\"", "\\\"").replace("/", "\\/")
+        return """{"posiljatelj":"n-0123456789abcdef","vsebina":"$niz","cas":1700000000000,"enkratni":"${"x".repeat(43)}","podpis":"${"x".repeat(96)}"}""".toByteArray(Charsets.UTF_8).size
+    }
+
+    @Test
+    fun `cela zahteva s pogovorom in seznamom blokiranih ne preseze meje racunalnika, nic ne izpade`() {
+        val mejaRacunalnika = 768 * 1024 // NAJVEC_TELO_SINHRON v asistent-streznik.server.ts; vecje telo dobi 413 in sinhronizacija stoji
+        val prepis = List(40) { IzmenjavaKlica(if (it % 2 == 0) GOVOREC_KLICATELJ else GOVOREC_LINA, 1000L + it, "Dober dan, zanima me termin za pregled strehe prihodnji teden. ".repeat(2)) }
+        val seznam = """{"stevilke":[${(0 until 1000).joinToString(",") { """{"s":"+4312345${100000 + it}","b":${it < 500},"cas":1700000000000}""" }}],"dejaven":true}"""
+        // navadno besedilo (z merilom iz najdbe) in besedilo, ki je v telesu nekajkrat daljse od svojih znakov
+        for (stavek in listOf("Termin je v torek ob 10h, naročilo čaka. ", "»Čaša/šah« \"žž\"\n")) {
+            val d = DnevnikKlicev(PomnilniskaShramba())
+            repeat(70) { d.dodaj(klic("klic-$it").copy(prepisPogovora = prepis)) }
+            val pogovor = List(200) { PogovorSinhron(if (it % 2 == 0) "lastnik" else "lina", "$it ${stavek.repeat(60)}".take(2000), "2026-12-20T10:%02d:%02d.000Z".format(it / 60, it % 60)) }
+            val telesa = mutableListOf<String>()
+            val ok = SinhronLine.izmenjaj(
+                d, PomnilniskaShramba(), pogovor = pogovor, nezeleni = { seznam },
+                poslji = { t -> telesa.add(t); if (bajtovTelesa(t) > mejaRacunalnika) null else """{"rev":1,"zmoznosti":["prepis-v1"]}""" },
+            )
+            assertTrue(ok, "zavrnjeno telo: ${telesa.map(::bajtovTelesa)} B, meja $mejaRacunalnika")
+            assertTrue(d.cakajociZaSinhronizacijo().isEmpty())
+            val zahteve = telesa.map { kotlinx.serialization.json.Json.decodeFromString<ZahtevaSinhron>(it) }
+            assertEquals(pogovor, zahteve.flatMap { it.pogovor }, "pogovor gre cel, enkrat in po vrsti")
+            assertEquals(70, zahteve.flatMap { it.klici }.map { it.id }.toSet().size)
+        }
+    }
+
     @Test
     fun `predolgo polje in osamljen nadomestni znak ne zatakneta sinhronizacije`() {
         val z = klic("klic-x").copy(klicatelj = "A".repeat(400) + "\uD800", sporociloDobesedno = "x".repeat(9000)).zaSinhronizacijo()

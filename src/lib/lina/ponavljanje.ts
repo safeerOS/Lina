@@ -23,7 +23,7 @@ export type Urnik =
 export type Razumevanje =
   | { izid: "urnik"; urnik: Urnik }
   /** brezNaloge: ponavljanje je povedano, KAJ naj se ponavlja, pa ne (»ponovi to vsak dan ob 7«); odlomek: niti ure ni (»vsak mesec« je v pogovoru odgovor). */
-  | { izid: "vprasanje"; brezNaloge?: true; odlomek?: true }
+  | { izid: "vprasanje"; brezNaloge?: true; odlomek?: true; /** nejasno: stavek omenja ponavljanje, prepoznavnega ukaza pa v njem ni (lahko je pripoved). */ nejasno?: true }
   /** cas: stavek omenja uro ali datum (klicatelj brez ponavljanja ne sme tiho vzeti privzete ure). */
   | { izid: "ni"; cas: boolean };
 
@@ -677,7 +677,7 @@ export function razumiPonavljanje(besedilo: string, { narocilo = false }: { naro
   // »vsak dan ob 7h gremo na sprehod, opomni me ob 6.45« (ali »uro prej«): opomnik za dogodek, ki se ponavlja; »opomni me jutri« je enkraten
   const opomni = glavni.find((o) => o.cl.some((c) => OPOMNI.has(beseda(c))) && narava(o) === "ukaz" && !o.cl.some((c) => c.v === "N" && c.moc !== 1 && !c.odmik));
   if (!ukazni.length && opomni && sP.some((o) => !o.poDvopicju && o.poved <= opomni.poved && o.poved >= opomni.poved - 1)) return VPRASANJE;
-  if (!ukazni.length) return neznano || izOkolice() ? VPRASANJE : brezNaloge ? { izid: "vprasanje", brezNaloge, ...(cl.some((c) => c.v === "U") ? {} : { odlomek: true }) } : ni;
+  if (!ukazni.length) return neznano || izOkolice() ? { izid: "vprasanje", nejasno: true } : brezNaloge ? { izid: "vprasanje", brezNaloge, ...(cl.some((c) => c.v === "U") ? {} : { odlomek: true }) } : ni;
   if (samoZaimek(cl, en)) return { izid: "vprasanje", brezNaloge: true };
   // »dodaj v urnik matematiko ob ponedeljkih ob 7h«: ponavlja se vnos, ne delo
   if (ukazni.some((o) => ima(o, /^(?:dodaj|vpisi|vnesi|vstavi|zapisi|add|put|enter|insert)$/) && ima(o, /^(?:koledar|urnik|rokovnik|calendar|timetable|planner)/))) return VPRASANJE;

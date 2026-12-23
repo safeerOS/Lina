@@ -62,7 +62,7 @@ object ShellLauncher {
     /** Po vrsti: vzporedni zagoni bi ubili streznik drug drugega (`pkill`) in se stepli za vrata. */
     @Synchronized
     fun ensureRunning(context: Context, justPaired: Boolean = false): Result =
-        launch(context, justPaired).also { if (!it.servesAudio()) Log.w(TAG, "shell server not running: $it") }
+        launch(context, justPaired).also { if (it.servesAudio()) TajnicaZdravje.poZagonuZvoka(context) else Log.w(TAG, "shell server not running: $it") }
 
     /**
      * Ustavi lupino in pozabi lokalni kljuc. Kljuca na telefonu ne brišemo:

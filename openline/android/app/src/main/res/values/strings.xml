@@ -68,7 +68,7 @@
     <string name="audio_starting">Starting…</string>
     <string name="wifi_title">Connect to a Wi-Fi network</string>
     <string name="wifi_on_prefix">Wi-Fi is on, but the phone isn\'t connected to a network yet. </string>
-    <string name="wifi_body">Lina starts its call-audio helper through Android\'s Wireless debugging, which only runs while the phone is connected to a Wi-Fi network. Join any network for a moment (a hotspot from another phone works too). After that, calls work on mobile data until the phone restarts.</string>
+    <string name="wifi_body">Lina starts its call-audio helper through Android\'s Wireless debugging, which only runs while the phone is connected to a Wi-Fi network. Use your home network or a hotspot from another phone of your own, not a public network or one you do not know. After that, calls work on mobile data until the phone restarts.</string>
     <string name="open_wifi">Open Wi-Fi</string>
     <string name="not_now">Not now</string>
     <string name="wifi_manual">Open Settings and turn on Wi-Fi</string>
@@ -139,6 +139,7 @@
     <string name="zdravje_pot_gemini">the Gemini key</string>
     <string name="zdravje_adb_preklican">Android revoked Lina’s key: call audio works only until the current session ends. Tap to pair again.</string>
     <string name="zdravje_adb_preklican_stanje">Key revoked – call audio works only until the session ends. Tap Pair again.</string>
+    <string name="zdravje_zvok_ne_tece">Call audio is not running, so Lina does not answer calls; the phone rings as usual. Connect to your home Wi-Fi and check that Wireless debugging is on.</string>
     <string name="zdravje_vloga">Lina is not the default phone app, so she cannot answer calls. Tap to fix.</string>
     <string name="zdravje_dovoljenja">Lina lacks the phone permission needed to answer calls. Tap to fix.</string>
     <string name="zdravje_baterija">Battery optimisation may stop Lina in the background. Tap to allow background running.</string>

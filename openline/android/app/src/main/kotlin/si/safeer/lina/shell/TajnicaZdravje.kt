@@ -58,6 +58,7 @@ object TajnicaZdravje {
     private const val ID_NALOGE = 9301
     private const val ID_OBVESTILA = 9301
     const val KANAL = "zdravje_tajnice"
+    private const val PO_ZAGONU_MS = 60_000L
     private const val KANAL_OPOMNIK = "shell"
     const val ODPRI = "si.safeer.lina.ODPRI_ZDRAVJE"
     const val EXTRA_VZROK = "si.safeer.lina.extra.VZROK"
@@ -93,9 +94,15 @@ object TajnicaZdravje {
         vOzadju(c)
     }
 
+    /** Zvok klica tece (ShellLauncher.ensureRunning, vse poti zagona): obvestilo, da ne tece, izgine takoj. */
+    fun poZagonuZvoka(c: Context) {
+        if (Vzrok.ZVOK_KLICA_NE_TECE in vzroki(c)) poSeznanitvi(c)
+    }
+
     fun obZagonu(c: Context) {
         nacrtuj(c.applicationContext)
-        vOzadju(c)
+        // telefon se v omrezje poveze sele po zagonu: prezgodnja meritev bi javila napako, ki cez nekaj sekund mine
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ vOzadju(c) }, PO_ZAGONU_MS)
     }
 
     /** Vrnitev v aplikacijo: najvec vsakih 5 min; obIzidu tece na niti preverbe. */
@@ -151,11 +158,13 @@ object TajnicaZdravje {
             googleRokMs = shramba(c).getLong(K_GOOGLE_ROK, 0L),
             kljucGemini = kljucGemini,
             adb = ZdravjeTajnice.ohrani(adb(c), sondaAdb(c)),
-            zvokTece = si.safeer.lina.audio.CallAudioBridge.status(c) == si.safeer.lina.audio.CallAudioBridge.Status.READY,
+            // zasedena lupina na en ping ne odgovori: sele drugi molk je ustavljen zvok
+            zvokTece = (1..2).any { si.safeer.lina.audio.CallAudioBridge.status(c) == si.safeer.lina.audio.CallAudioBridge.Status.READY },
             privzetaZaKlice = runCatching { c.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_DIALER) }.getOrDefault(false),
             dovoljenjaKlicev = c.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED,
             baterijaBrezOmejitev = runCatching { c.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(c.packageName) }.getOrDefault(false),
             zdajMs = System.currentTimeMillis(),
+            zvokPotreben = si.safeer.lina.config.LinaSettingsStore(c).load().sprejemKlicev && !vKlicu(c),
         )
         val tezave = ZdravjeTajnice.tezave(d)
         val skupno = ZdravjeTajnice.skupno(d)
@@ -241,10 +250,11 @@ object TajnicaZdravje {
         override fun getDeviceName(): String = "safeer-lina"
     }
 
+    fun vKlicu(c: Context) = runCatching { c.getSystemService(TelecomManager::class.java).isInCall }.getOrDefault(true)
+
     private fun sondaAdb(c: Context): Adb {
         if (!ShellLauncher.isPaired(c)) return Adb.NI_SEZNANJENO
-        val klic = runCatching { c.getSystemService(TelecomManager::class.java).isInCall }.getOrDefault(true)
-        if (!ZdravjeTajnice.smePreskusitiAdb(seznanjeno = true, klicTece = klic)) return adb(c)
+        if (!ZdravjeTajnice.smePreskusitiAdb(seznanjeno = true, klicTece = vKlicu(c))) return adb(c)
         if (!si.safeer.lina.transport.DeviceHealth.isOnWifi(c)) return Adb.NEZNANO
         val mgr = runCatching { GatewayAdbManager.get(c) }.getOrNull() ?: return Adb.NEZNANO
         val s = Sonda(mgr.kljuc(), mgr.certifikat())
@@ -276,6 +286,7 @@ object TajnicaZdravje {
             Vzrok.MOZGANI_NISO_NASTAVLJENI -> R.string.zdravje_mozgani
             Vzrok.MOZGANI_NEIZMERJENI -> R.string.zdravje_mozgani_neizmerjeni
             Vzrok.KLJUC_ADB_PREKLICAN -> R.string.zdravje_adb_preklican
+            Vzrok.ZVOK_KLICA_NE_TECE -> R.string.zdravje_zvok_ne_tece
             Vzrok.NI_PRIVZETA_ZA_KLICE -> R.string.zdravje_vloga
             Vzrok.DOVOLJENJA_KLICEV -> R.string.zdravje_dovoljenja
             Vzrok.ZVOK_KLICA_NI_NASTAVLJEN -> R.string.audio_setup

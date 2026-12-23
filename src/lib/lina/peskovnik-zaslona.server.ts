@@ -22,12 +22,13 @@
  * Program s profilom, ki ga odpre drug program v svojem peskovniku, posrednika nima.
  * Komentarji brez sumnikov.
  */
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { closeSync, constants, lstatSync, readdirSync, readFileSync, readlinkSync, type BigIntStats } from "node:fs";
 import { appendFile, chmod, link, lstat, mkdir, open, readdir, readFile, readlink, realpath, rm, stat, statfs, symlink, unlink, writeFile, type FileHandle } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 import { vidniZnaki } from "./claude-naloge.ts";
 import { kopijaPredPrepisom, NAJVEC_DATOTEKE } from "./kopije-prepisov.server.ts";
 import { odpriMapo, odpriVMapi, odstrani, podmapa, poskusi, predah, premakni, tu, vMapi } from "./mapa-po-rocaju.server.ts";
@@ -60,7 +61,9 @@ const REZERVA_B = 500 * 1024 * 1024;
 export type KodaDatoteke = "pot" | "ni" | "prepovedana" | "zunaj" | "vrsta" | "prevelika" | "prostor" | "spremenjena" | "napaka";
 export const BESEDILA_PESKOVNIKA = {
   sl: {
-    "ni-peskovnika": "Zaščita bwrap (paket bubblewrap) ni nameščena ali ne deluje, zato programa na Lininem zaslonu nisem zagnala.",
+    "ni-peskovnika": "Zaščita bwrap ni nameščena, zato programa na Lininem zaslonu nisem zagnala. Namestite jo sami: sudo apt install bubblewrap",
+    "peskovnik-zaprt": "Zaščita bwrap se ne zažene, zato programa nisem zagnala. Na Ubuntu jo ustavi AppArmor; dovolite jo (velja za vse programe): sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0",
+    "peskovnik-napaka": "Zaščita bwrap deluje, a programa vanjo nisem mogla zapreti, zato ga na Lininem zaslonu nisem zagnala.",
     "neznana-vrata": "Vrat svojega strežnika ne poznam (PORT ni nastavljen), zato jih programu ne morem zapreti in ga na Lininem zaslonu nisem zagnala. Zaprite Lino in jo znova odprite iz menija programov.",
     pot: "pot mora biti absolutna ali se začeti z ~/, brez .. in brez kontrolnih znakov",
     ni: "datoteke ali mape ni",
@@ -75,7 +78,9 @@ export const BESEDILA_PESKOVNIKA = {
     prevelikih: (n: number) => `Večjih od 10 MB: ${n}. Sprememb v njih Lina ne zapiše v izvirnik; spremenjena kopija ostane v njeni mapi in pove, kje.`,
   },
   en: {
-    "ni-peskovnika": "The bwrap protection (package bubblewrap) is missing or does not work, so I did not start the program on Lina's screen.",
+    "ni-peskovnika": "The bwrap protection is not installed, so I did not start the program on Lina's screen. Install it yourself: sudo apt install bubblewrap",
+    "peskovnik-zaprt": "The bwrap protection does not start, so I did not start the program. On Ubuntu AppArmor stops it; allow it (applies to all programs): sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0",
+    "peskovnik-napaka": "The bwrap protection works, but I could not put the program in it, so I did not start it on Lina's screen.",
     "neznana-vrata": "I do not know the port of my own server (PORT is not set), so I cannot close it to the program and did not start it on Lina's screen. Close Lina and open it again from the application menu.",
     pot: "the path must be absolute or start with ~/, without .. and without control characters",
     ni: "there is no such file or folder",
@@ -327,8 +332,18 @@ os._exit(prva or zadnja)
 
 /** Vrata Lininega streznika, kot jih doloci zagon (scripts/start.mjs, lupina); prazno = neznana, programa ne zazeni. */
 const vrataStreznika = (e: NodeJS.ProcessEnv = process.env): number[] => [...new Set([e.PORT, e.NITRO_PORT].map(Number))].filter((n) => Number.isInteger(n) && n > 0 && n < 65536);
+type IzvediPoskus = (program: string, args: string[], o: { timeout: number; env: NodeJS.ProcessEnv }) => Promise<unknown>;
+/**
+ * Zakaj bwrap na tem racunalniku ne dela (kljuc BESEDILA_PESKOVNIKA); null = dela. Obstoj programa ni dovolj: sistem mu lahko ne pusti uporabniskih
+ * imenskih prostorov (Ubuntu 24.04, AppArmor), zato kratek poskus z istimi prostori kot pravi zagon.
+ */
+export const razlogBrezBwrap = async (bwrap: string | null, izvedi: IzvediPoskus = promisify(execFile)) =>
+  !bwrap ? "ni-peskovnika"
+    : izvedi(bwrap, ["--die-with-parent", "--unshare-user", "--unshare-pid", "--unshare-ipc", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--", "/usr/bin/true"], { timeout: 5000, env: { PATH: "/usr/bin:/bin" } })
+      .then(() => null, () => "peskovnik-zaprt" as const);
 /** Zakaj pripraviZagon programa ni pripravil (kljuc BESEDILA_PESKOVNIKA). */
-export const razlogBrezZagona = () => (vrataStreznika().length ? "ni-peskovnika" : "neznana-vrata");
+export const razlogBrezZagona = async (k: { program: (ime: string) => string | null; izvedi: IzvediPoskus }) =>
+  vrataStreznika().length ? (await razlogBrezBwrap(k.program("bwrap"), k.izvedi)) ?? "peskovnik-napaka" : "neznana-vrata";
 /** Streznik adb na tem racunalniku. */
 const VRATA_ADB = 5037;
 /** Izvirni vticniki zaslona in vodila v peskovniku s posrednikom. */

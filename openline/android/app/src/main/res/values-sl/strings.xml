@@ -68,7 +68,7 @@
     <string name="audio_starting">Zaganjam…</string>
     <string name="wifi_title">Povežite se na omrežje Wi-Fi</string>
     <string name="wifi_on_prefix">Wi-Fi je vklopljen, telefon pa še ni v omrežju. </string>
-    <string name="wifi_body">Lina zažene pomočnika za zvok klica prek Androidovega brezžičnega odpravljanja napak, ki teče samo, ko je telefon v omrežju Wi-Fi. Za hip se pridružite kateremu koli omrežju (zadostuje tudi dostopna točka drugega telefona). Potem klici delujejo na mobilnih podatkih do ponovnega zagona.</string>
+    <string name="wifi_body">Lina zažene pomočnika za zvok klica prek Androidovega brezžičnega odpravljanja napak, ki teče samo, ko je telefon v omrežju Wi-Fi. Uporabite domače omrežje ali dostopno točko drugega svojega telefona, ne javnega ali tujega omrežja. Potem klici delujejo na mobilnih podatkih do ponovnega zagona.</string>
     <string name="open_wifi">Odpri Wi-Fi</string>
     <string name="not_now">Ne zdaj</string>
     <string name="wifi_manual">Odpri Nastavitve in vklopi Wi-Fi</string>
@@ -138,6 +138,7 @@
     <string name="zdravje_pot_gemini">ključ Gemini</string>
     <string name="zdravje_adb_preklican">Android je preklical ključ Line: zvok klica dela samo do izklopa seje. Tapnite in Lino znova seznanite.</string>
     <string name="zdravje_adb_preklican_stanje">Ključ preklican – zvok klica dela samo do izklopa seje. Tapnite Znova seznani.</string>
+    <string name="zdravje_zvok_ne_tece">Zvok klica ne teče, zato Lina klicev ne prevzame; telefon zvoni kot običajno. Povežite se z domačim Wi-Fi in preverite, ali je brezžično odpravljanje napak vklopljeno.</string>
     <string name="zdravje_vloga">Lina ni privzeta aplikacija za klice, zato ne more sprejemati klicev. Tapnite za popravek.</string>
     <string name="zdravje_dovoljenja">Lina nima dovoljenja za telefon, ki ga potrebuje za sprejem klicev. Tapnite za popravek.</string>
     <string name="zdravje_baterija">Varčevanje baterije lahko Lino v ozadju ustavi. Tapnite in dovolite delovanje v ozadju.</string>

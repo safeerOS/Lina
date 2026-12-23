@@ -879,8 +879,9 @@ describe("orkestrator: negotov izid, dokaz in priponka", () => {
     const { pocakajPeskovnik } = await import("./peskovnik-zaslona.server.ts");
     const { setupOwner } = await import("./auth.server.ts");
     const { nastaviUpravljanjeLastnik } = await import("./upravljanje-zaslona.server.ts");
-    const root = await mkdtemp(path.join(KOREN, "o-")), mapa = path.join(KOREN, `dokumenti-${jezik}-${ustavi}`), izvirnik = path.join(mapa, "pogodba.txt");
+    const root = await mkdtemp(path.join(KOREN, "o-")), mapa = path.join(KOREN, `dokumenti-${jezik}-${ustavi}`), izvirnik = path.join(mapa, "pogodba.txt"), domPrej = process.env.HOME;
     mkdirSync(mapa);
+    process.env.HOME = KOREN; // program na Lininem zaslonu dobi samo datoteke iz domače mape ali z uporabnikovega diska, začasna mapa pa je lahko /tmp
     writeFileSync(izvirnik, "stara\n");
     await nastaviUpravljanjeLastnik(true, await setupOwner("geslo-test-1234", root), root, "ozadje");
     if (jezik === "en") writeFileSync(path.join(root, "jezik-vmesnika.json"), JSON.stringify({ izbira: "en" }));
@@ -915,6 +916,7 @@ describe("orkestrator: negotov izid, dokaz in priponka", () => {
       assert.ok(s.odgovor!.includes(path.join(neshranjeno, cas)) && s.odgovor!.includes("pogodba.txt"), s.odgovor!);
       for (const b of [s.odgovor!, s.dogodki.at(-1)!.besedilo]) assert.match(b, re);
     } finally {
+      process.env.HOME = domPrej;
       ustaviZaslon(root);
     }
   });

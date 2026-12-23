@@ -68,7 +68,7 @@
     <string name="audio_starting">Iniciando…</string>
     <string name="wifi_title">Conéctese a una red Wi-Fi</string>
     <string name="wifi_on_prefix">El Wi-Fi está activado, pero el teléfono aún no está conectado a ninguna red. </string>
-    <string name="wifi_body">Lina inicia su ayudante de audio de llamadas mediante la depuración inalámbrica de Android, que solo funciona mientras el teléfono está conectado a una red Wi-Fi. Únase un momento a cualquier red (también sirve la zona Wi-Fi de otro teléfono). Después, las llamadas funcionan con datos móviles hasta que se reinicie el teléfono.</string>
+    <string name="wifi_body">Lina inicia su ayudante de audio de llamadas mediante la depuración inalámbrica de Android, que solo funciona mientras el teléfono está conectado a una red Wi-Fi. Use la red de su casa o la zona Wi-Fi de otro teléfono suyo, no una red pública ni desconocida. Después, las llamadas funcionan con datos móviles hasta que se reinicie el teléfono.</string>
     <string name="open_wifi">Abrir Wi-Fi</string>
     <string name="not_now">Ahora no</string>
     <string name="wifi_manual">Abra Ajustes y active el Wi-Fi</string>
@@ -139,6 +139,7 @@
     <string name="zdravje_pot_gemini">la clave de Gemini</string>
     <string name="zdravje_adb_preklican">Android revocó la clave de Lina: el audio de llamadas solo funciona hasta que termine la sesión. Toque para vincular de nuevo.</string>
     <string name="zdravje_adb_preklican_stanje">Clave revocada: el audio de llamadas solo funciona hasta que termine la sesión. Toque Vincular de nuevo.</string>
+    <string name="zdravje_zvok_ne_tece">El audio de llamadas no está en marcha, por eso Lina no atiende llamadas; el teléfono suena como siempre. Conéctese a la red Wi-Fi de su casa y compruebe que la depuración inalámbrica está activada.</string>
     <string name="zdravje_vloga">Lina no es la aplicación de teléfono predeterminada y no puede atender llamadas. Toque para solucionarlo.</string>
     <string name="zdravje_dovoljenja">A Lina le falta el permiso de teléfono para atender llamadas. Toque para solucionarlo.</string>
     <string name="zdravje_baterija">La optimización de batería puede detener a Lina en segundo plano. Toque para permitir el uso en segundo plano.</string>

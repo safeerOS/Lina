@@ -1277,7 +1277,7 @@ describe("pozeni_skripto: argumenti, vprašanje in peskovnik", SAMO, () => {
   it("brez peskovnika (ni bwrap, Windows) se nič ne požene; lastnika se zaman ne vpraša", async () => {
     const pot = path.join(lina, "skripta.py");
     await writeFile(pot, `open("znak", "w").write("x")`);
-    for (const [odv, vzorec] of [[{ najdi: () => null }, /bwrap|bubblewrap/], [{ platforma: "win32" }, /Windows/], [{ najdi: (x) => (x === "prlimit" ? null : najdiNaPoti(x)) }, /prlimit/]] as Array<[OdvisnostiSkript, RegExp]>) {
+    for (const [odv, vzorec] of [[{ najdi: () => null }, /sudo apt install bubblewrap/], [{ platforma: "win32" }, /Windows/], [{ najdi: (x) => (x === "prlimit" ? null : najdiNaPoti(x)) }, /prlimit/]] as Array<[OdvisnostiSkript, RegExp]>) {
       const o = zMejami(odv);
       const r = izid(await o.izvedi({ pot }, k()));
       assert.ok(!r.ok && vzorec.test(r.b) && /[Nn]ič ni pognano/.test(r.b), r.b);
