@@ -180,6 +180,14 @@ export function razvrstiDejanje(orodje: string, vnos: Record<string, unknown>, d
     const poti = Array.isArray(vnos.premiki) ? vnos.premiki.flatMap((x: { iz?: unknown; v?: unknown } | null) => [x?.iz, x?.v]) : [];
     if (!poti.length || poti.some((p) => typeof p !== "string")) r.add("neznano");
     else if (poti.some((p) => jeNastavitvena(path.normalize(p as string)) || IZVRSLJIVO.test(p as string))) r.add("nastavitve");
+  } else if (orodje === "kopiraj_datoteke") {
+    const poti = [vnos.mapa, ...(Array.isArray(vnos.viri) ? vnos.viri : [null]), ...(vnos.ime === undefined ? [] : [vnos.ime])];
+    if (poti.some((p) => typeof p !== "string")) r.add("neznano");
+    else if (poti.some((p) => jeNastavitvena(path.normalize(p as string)) || IZVRSLJIVO.test(p as string))) r.add("nastavitve");
+  } else if (orodje === "pozeni_skripto") {
+    const poti = [[vnos.pot], vnos.spreminja ?? [], vnos.ustvarja ?? []].flat();
+    if (poti.some((p) => typeof p !== "string")) r.add("neznano");
+    else if (poti.some((p) => jeNastavitvena(path.normalize(p as string)))) r.add("nastavitve");
   } else if (ORODJA_OMREZJA.has(orodje) || ORKESTRATOR_SPLET.has(orodje)) {
     r.add("omrezje");
   } else if (!ZNANA_DRUGA.has(orodje)) {
@@ -241,7 +249,7 @@ export function korakAgentoveDatoteke(vnos: Record<string, unknown>, delovna: st
 // eslint-disable-next-line no-control-regex
 // Pregled 0213 A5: vsi oblikovni znaki (\p{Cf}: U+00AD, U+200B-U+200F, U+202A-U+202E, U+2060-U+206F, U+FEFF, oznake U+E0000-U+E007F ...),
 // nadzorni C0/C1 in nevidna polnila (U+034F, U+115F, U+1160, U+17B4, U+17B5, U+180E, U+3164, U+FFA0); tab in nova vrstica ostaneta
-const NADZORNI = /\u001b\[[0-9;?]*[A-Za-z]|[\u0000-\u0008\u000b-\u001f\u007f-\u009f\p{Cf}\u034f\u115f\u1160\u17b4\u17b5\u180e\u3164\uffa0]/gu;
+const NADZORNI = /\u001b\[[0-9;?]*[A-Za-z]|[\u0000-\u0008\u000b-\u001f\u007f-\u009f\p{Cf}\u034f\u115f\u1160\u17b4\u17b5᠋-᠏\u2800\u3164\uffa0\u{e0000}-\u{e00ff}\u{e01f0}-\u{e0fff}]|(?<![\p{Extended_Pictographic}\p{Ideographic}])[\ufe00-\ufe0f\u{e0100}-\u{e01ef}](?!\u20e3)/gu;
 export function cisto(s: string, meja = NAJVEC_ZNAKOV_VRSTICE): string {
   return s.replace(NADZORNI, "").slice(0, meja);
 }

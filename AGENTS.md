@@ -1358,6 +1358,26 @@ Velja za VSE naprave (TV, telefon, tablica, racunalnik, test PC, usmerjevalnik) 
 - Ena ziva naloga na mapo: vsak nov zacetek naloge gre skozi `vProstoMapo` ali `pripniVProstoMapo` (projekt.server.ts), nikoli naravnost v
   `pripniNalogo`; `MapaZasedena` je besedilo za lastnika (telefon jo dobi kot izid, ker besedila izjem ne vidi).
 
+## Dovoljenje iz narocila, skripte in branje datotek (0.2.64; lastnik 22. 12. 2026; dovoljenje-iz-narocila.server.ts)
+- Lastnik: »Če uporabnik da ukaz, ne potrebuje še dodatnega dovoljenja«, »zunaj te mape lahko kadar uporabnik izrecno dovoli«, »tudi iz konteksta kjer
+  uporabnik pričakuje da bo to lina naredila«. Dovoljenje nastane SAMO iz njegovih besed (`besede` v nalogi in projektu, podpisano), nikoli iz datoteke,
+  strani, sporocila drugega ali modela. Nova pot, ki zacne nalogo, poda CELO sporocilo, sicer se izgubi prepoved na njegovem koncu.
+- `krajiNarocila` pove, kaj narocilo dovoli (spremeni, ustvari, premik, skripta), `pricakujeOrodje` pove za splet in pregled diska. Datoteka, ki jo poved
+  ob naroceni mapi samo OMENI, zadrzi zapis: pravilo gleda omembo, ne seznama nikalnic. Nova beseda gre v seznam in v obe smeri v
+  `dovoljenje-*-0264.test.ts`; stavek PROTI razrahljanju je obvezen. Kljuc v `TEME`, enak imenu orodja, temu orodju da dovoljenje (`branje_diska` zato ni ime).
+- Priklopa sta dva, `dovoljenoZNarocilom` (orkestrator) in `dovoljenje` (zanka zaslona), in odlocata samo tam, kjer bi Lina sicer vprasala. Brisanje,
+  namestitev, posiljanje, placilo, prijava, soglasje, korak po tujem besedilu in korak po lastnikovem »ne« vprasajo vedno. Naloga s telefona ohrani eno
+  potrditev: besedilo naloge lahko napise model telefona.
+- Po branju lastnikovih datotek gre na splet (in ponudniku slik) brez vprasanja samo, kar prepusti `varnaPoizvedba`: lastnikove besede prosto, drugih
+  znanih najvec pet v vsej nalogi (iz datotek tri) in sest poizvedb. Neznana beseda vprasa: lahko je zakodirana vsebina; skrivnost vprasa vedno. »Da« na
+  vprasanje o iskanju dovoli natanko to, kar pise ob njem (`OBSEG_ISKANJA` v stavek-dejanja.ts), in se zapise med lastnikove besede z oznako `POTRJENO`;
+  »ne«, prepoved spleta in »prej me vprasaj« ga vzamejo. Dovoljenja nikoli ne sklepaj iz zgodovine klicev. V `ISKALNE` ne sodi ime, kraj ali blago.
+- Izjema (»pisma pa ne«, »razen racunov«) velja tudi za VIR kopije in za prenos s strani; izjema, ki ne ustreza nobenemu imenu ob njej, vprasa za vse. Nova
+  oblika izjeme gre tudi v nakljucni preizkus z neodvisno resnico (`dovoljenje-nakljucno-0264.test.ts`): rocni stavki luknje niso nasli, 600 nakljucnih jih je 28.
+- `pozeni_skripto` (skripta-orodje.server.ts) tece v peskovniku brez omrezja; v lastnikovo mapo gre sele preverjena sprememba, prejsnja razlicica ostane.
+- Bralnik dokumentov je EN: `KODA_JEDER` v dokument-izvlecek.server.ts uporabljata racunalnik in telefon (`bralnik.js`). Po vsaki spremembi pozeni
+  `node --experimental-strip-types scripts/android-bralnik.mts`, sicer `android-bralnik.test.ts` pade. Kotlinov bralnik je rezerva z oznako, da ni preverjeno.
+
 ## Samoucenje (lastnik 21. 11. 2026) - v kodi se NI
 - Besede lastnika: »Mi in lina znamo uporabljati če ne, se naučimo«; »želim da lina odgovori na vprašanja ki ji uporabik in naredi nalogo ko jo uporabik zada če ne zna pogleda to stran in se nauči« (stran: learn-anything.xyz); »Lina je naj ima moznost samučenja«; »Znanje si zapisuje v binarno datoteko«.
 - Stikalo »Samoučenje« v Nastavitvah (privzeto vklopljeno: odločitev v korist uporabnika, ČAKA POTRDITEV lastnika).

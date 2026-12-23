@@ -372,6 +372,9 @@ describe("claude-naloge: locitev", () => {
       "lib/lina/claude-naloge-vodja.ts",
       // 22. 12. 2026 (0.2.64): lastnikove vpisane mape bere iz datoteke stanja (samo njeno ime); uvazajo jo zagon naloge, programerska pot in projekt, pot klica ne
       "lib/lina/delovna-mapa.server.ts",
+      // 22. 12. 2026 (0.2.64): dovoljenje iz naročila bere meje map lastnika (mejeOrodijOrkestratorja, razlogMape); uvažajo ga orkestrator, njegova orodja,
+      // zagon naloge in pogovor asistentke, pot klica ne
+      "lib/lina/dovoljenje-iz-narocila.server.ts",
       "lib/lina/functions.ts",
       "lib/lina/hiter-zagon-orkestratorja.server.ts",
       // 6. 12. 2026: gumb z mapo v seji naloge preveri razrešeno pot proti mejam orodij (mapa podatkov, prepovedane mape); uvaža
@@ -392,10 +395,10 @@ describe("claude-naloge: locitev", () => {
       // 11. 12. 2026: preverba meril teče v peskovniku (prepovedano za pot klica varuje preizkus 4.4)
       "lib/lina/projekt.server.ts",
       "lib/lina/projekt.ts",
-      // 21. 12. 2026: »razveljavi zadnje« bere meje map lastnika (mejeOrodijOrkestratorja); uvazata ga samo functions.ts in pogovor asistentke
-      "lib/lina/razveljavi-zapis.server.ts",
       // 26. 11. 2026 (naloga 18): Lina sama odpre sejo Claude Code (terminal, okolje agenta); uvaza ga samo asistent-telefon, pot klica ne
       "lib/lina/seja-claude.server.ts",
+      // 22. 12. 2026: orodje pozeni_skripto tece v istem peskovniku (ovojPeskovnikaZaMapo, dinamicni uvoz); pot klica ga ne uvaza
+      "lib/lina/skripta-orodje.server.ts",
       // 29. 11. 2026 (NALOGA-76): »Ustavi vse« preklice naloge agentov (prekliciVseNaloge, dinamicni uvoz); pot klica ga ne uvaza
       "lib/lina/ustavi-vse.server.ts",
       "lib/lina/zagon.server.ts",

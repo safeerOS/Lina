@@ -6,6 +6,7 @@
  * Vpis (»vpiši ...«) in oznaka sta dobesedna: besedilo za predpono se nikoli ne razbira kot ukaz.
  */
 import { prosiZaPonavljanje } from "./ponavljanje.ts";
+import { aplikacijaPoImenu } from "./spletne-aplikacije.ts";
 
 export type LokalniUkaz =
   | { vrsta: "drsi"; dy: number }
@@ -262,6 +263,15 @@ function razberiUkaz(vnos: string): LokalniUkaz | null {
   if (snemaj) {
     const s = Number(snemaj[1]);
     return s >= 1 && s <= 15 ? { vrsta: "snemaj", sekund: s } : null;
+  }
+
+  // »odpri photopea«: spletna aplikacija, ki jo Lina pozna po imenu
+  const aplikacija = /^(?:odpri|zazeni|open|launch)(?: mi| up)? (?:(?:spletno )?(?:stran|aplikacijo) |(?:the )?(?:website|web ?app|page|app) )?(.{2,40})$/.exec(t);
+  const znana = aplikacija && aplikacijaPoImenu(aplikacija[1]!);
+  if (znana) {
+    // stran, ki ne dela več, ostane modelu: ta pove, kaj namesto nje
+    const url = znana.zaprta ? null : urlZaOdpiranje(znana.naslov);
+    return url ? { vrsta: "odpri_url", url } : null;
   }
 
   // »odpri example.com« / »open https://...«: en sam zeton; velike crke poti vzamemo iz izvirnika

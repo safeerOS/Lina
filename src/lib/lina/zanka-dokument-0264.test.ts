@@ -353,10 +353,10 @@ describe("5: koledar in 1: okno, ki ga ni mogoce brati", () => {
 describe("prenos v lastnikovo mapo za prenose", () => {
   const MAPA = "/dom/Prejeto", RACUN = { rel: "Downloads/racun-november.pdf", bajtov: 12_300, ino: "1", ctimeNs: "2" };
   const stran: Drevo = { okno: "Moji računi", kljuc: "7", pid: 70, okvir: [0, 0, 800, 600], elementi: [el("o", "frame", "Moji računi", { obseg: [0, 0, 800, 600] }), el("p", "link", "Račun november 2026", { klik: true, dok: true })] };
-  function prenos(o: { cilj?: string; odgovori?: string[]; stanja?: { datoteke: (typeof RACUN)[]; tece: boolean }[]; mapa?: string | null; shrani?: { shranjene: string[]; napake: string[] }; jezik?: "sl" | "en" } = {}) {
+  function prenos(o: { cilj?: string; odgovori?: string[]; stanja?: { datoteke: (typeof RACUN)[]; tece: boolean }[]; mapa?: string | null; shrani?: { shranjene: string[]; napake: string[] }; jezik?: "sl" | "en"; dovoljenje?: OdvisnostiZanke["dovoljenje"] } = {}) {
     const s = { shranjeno: [] as unknown[], branj: 0, koncano: 0, signal: null as AbortSignal | null }, stanja = o.stanja ?? [{ datoteke: [RACUN], tece: false }];
     const p = zanka(o.odgovori ?? ["[[korak: klik 2]]", "[[korak: konec 2 | Račun za november je prenesen.]]"], {
-      drevo: () => stran, jezik: o.jezik, datoteke: {
+      drevo: () => stran, jezik: o.jezik, ...(o.dovoljenje ? { dovoljenje: o.dovoljenje } : {}), datoteke: {
         predlog: async () => ({ napaka: "ni" }), dovoli: async () => ({ napaka: "ni" }), shrani: async () => ({ shranjene: [], spori: [], napake: [], izbrisane: [] }),
         prenosi: async () => stanja[Math.min(s.branj++, stanja.length - 1)]!, mapaPrenosov: async () => (o.mapa === undefined ? MAPA : o.mapa),
         shraniPrenose: async (x, m, signal) => (s.shranjeno.push([m, x.map((y) => y.rel)]), (s.signal = signal), o.shrani ?? { shranjene: [`${m}/racun-november.pdf`], napake: [] }),
@@ -378,6 +378,40 @@ describe("prenos v lastnikovo mapo za prenose", () => {
     assert.equal(p.z.stanje().faza, "koncano", p.z.stanje().izid);
     assert.match(p.z.stanje().izid, jezik === "sl" ? /^Račun za november je prenesen\. Shranjeno: \/dom\/Prejeto\/racun-november\.pdf\.$/ : / Saved: \/dom\/Prejeto\/racun-november\.pdf\.$/);
     assert.match(p.z.stanje().potek.at(-1)!, /dokaz konca: prenesena datoteka racun-november\.pdf \(12 KB\)/);
+  });
+  // lastnik 22. 12. 2026: »ni potrebno posebej dovoljenje« za to, kar narocilo pricakuje
+  it("ena obicajna datoteka v povedano mapo je brez vprasanja in v dogodkih; vec datotek, drugo ime, prepoved in dopolnilo med delom vprasajo", async () => {
+    const dovoljenje = (narocilo: readonly string[]) => ({ omejeno: narocilo.includes("prej me vprašaj"), zapis: () => false, prenos: (pot: string) => pot === `${MAPA}/racun-november.pdf` });
+    const p = prenos({ dovoljenje });
+    await reci(p, "dovoli");
+    await p.z.tek;
+    assert.deepEqual([p.z.stanje().faza, p.s.shranjeno], ["koncano", [[MAPA, [RACUN.rel]]]], p.z.stanje().izid);
+    assert.match(p.z.stanje().izid, /Shranjeno: \/dom\/Prejeto\/racun-november\.pdf\.$/);
+    assert.ok(p.z.stanje().potek.some((x) => /racun-november\.pdf/.test(x) && /naročil/i.test(x)), p.z.stanje().potek.join("\n"));
+    for (const [kaj, o] of [
+      ["dve datoteki", { stanja: [{ datoteke: [RACUN, { ...RACUN, rel: "Downloads/drugo.pdf", ino: "3" }], tece: false }] }], ["drugo ime", { stanja: [{ datoteke: [{ ...RACUN, rel: "Downloads/racun.exe" }], tece: false }] }],
+      ["prepoved", { cilj: "shrani račun v Prejeto, prej me vprašaj", dovoljenje: (n: readonly string[]) => ({ ...dovoljenje(n), omejeno: true }) }],
+    ] as const) {
+      const x = prenos({ dovoljenje, ...(o as Parameters<typeof prenos>[0]) });
+      const k = await reci(x, "dovoli");
+      assert.match((await x.vprasanje(k.zeton)).besedilo, /^Shranim v mapo/, kaj);
+      x.z.ustavi();
+      await x.z.tek;
+      assert.equal(x.s.shranjeno.length, 0, kaj);
+    }
+  });
+  it("»Ustavi« ali dopolnilo med branjem dovoljenja: s starim dovoljenjem se ne shrani nic", async () => {
+    for (const vmes of ["ustavi", "dopolni"] as const) {
+      let p!: ReturnType<typeof prenos>, enkrat = true;
+      p = prenos({ dovoljenje: async (narocilo) => {
+        if (p.s.branj && enkrat) (enkrat = false), vmes === "ustavi" ? p.z.ustavi() : p.z.dopolni("prej me vprašaj");
+        return { omejeno: narocilo.includes("prej me vprašaj"), zapis: () => false, prenos: () => true };
+      } });
+      const k = await reci(p, "dovoli");
+      if (vmes === "dopolni") assert.match((await p.vprasanje(k.zeton)).besedilo, /./), p.z.ustavi();
+      await p.z.tek;
+      assert.deepEqual([enkrat, p.s.shranjeno, p.z.stanje().faza], [false, [], "ustavljeno"], vmes);
+    }
   });
   // pregled 22. 12. 2026 (peskovnik 4): ime v vprasanju je natanko ime, pod katerim gre datoteka v mapo
   it("ime datoteke v vprasanju je nespremenjeno: narekovaji in oklepaji ostanejo, nevidni znaki so vidni, odrezano je oznaceno", async () => {

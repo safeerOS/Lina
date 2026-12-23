@@ -45,6 +45,31 @@ export function razdeliNarocilo(narocilo: string, en = false): { cilj: string; n
   return { cilj: prvi + opomba, nadaljevanje: razdeliBesedilo(narocilo.slice(prvi.length).trimStart()) };
 }
 
+const NAJVEC_BESED = 200;
+/** Sporočil je bilo preveč (200 ali 200.000 znakov): starejših omejitev ni več mogoče upoštevati, zato ta projekt dovoljenja iz naročila nima več. */
+const PREPOLNO = "\u0000\u0000";
+export const veljavneBesede = (x: unknown): boolean => x === undefined || (Array.isArray(x) && x.length <= NAJVEC_BESED && x.every((b) => typeof b === "string"));
+/**
+ * Pred sporočilom, ki ni dokazano lastnikovo (telefon ga je lahko povzel): novega dovoljenja ne da, od njega naprej pa Lina za zapis spet vpraša.
+ * Sama zase: sporočilo, daljše od 20.000 znakov (prilepljeno besedilo), ki dovoljenja prav tako ne da.
+ */
+export const NEDOKAZANO = "\u0000";
+/** Pred besedilom iskanja po spletu, ki ga je lastnik potrdil: natanko to je pisalo ob vprašanju. */
+export const POTRJENO = "\u0001";
+/**
+ * Doda sporočilo med besede, iz katerih sme nastati dovoljenje. Oznaki zapiše samo ta funkcija: sporočilo, ki se z njo že začne, velja za nedokazano. Že
+ * shranjene besede zato ne gredo znova skoznjo (nova naloga jih dobi v `prejBesede`).
+ */
+export function dodajBesede(besede: readonly string[] | undefined, nova: string, dokazano: boolean | "iskanje" = true): string[] {
+  if (besede?.[0] === PREPOLNO) return [PREPOLNO];
+  const prevec = (v: readonly string[]): boolean => v.length > NAJVEC_BESED || v.reduce((n, b) => n + b.length, 0) > 200_000;
+  const vse = [...(besede ?? []), nova.length > 20_000 ? NEDOKAZANO : (dokazano === "iskanje" ? POTRJENO : dokazano && !/^[\u0000\u0001]/.test(nova) ? "" : NEDOKAZANO) + nova];
+  if (!prevec(vse)) return vse;
+  // od enakih sporočil (»ok«, »nadaljuj«) šteje samo zadnje
+  const razna = vse.filter((b, i) => vse.lastIndexOf(b) === i);
+  return prevec(razna) ? [PREPOLNO] : razna;
+}
+
 /**
  * Dodatna sporocila lastnika z novim dopolnilom. Nadaljevanje narocila (prvih `nadaljevanj`) nikoli ne odpade, od dopolnil najstarejsa kot doslej.
  * Dopolnilo, ki samo ne gre vanje, se ne zapise: napaka pove, koliko gre, da delavec nikoli ne dela po odrezanem navodilu.
@@ -177,6 +202,8 @@ export type Projekt = {
   koraki: Korak[];
   dokazi: Dokaz[];
   delovnaMapa: string | null;
+  /** Delovno mapo je Lina ustvarila prav za to nalogo: v njej so samo njene datoteke. */
+  svezaMapa?: boolean;
   izvornaMapa: string | null;
   nalogaOrkestratorja: string | null;
   agenti: string[];
@@ -187,6 +214,8 @@ export type Projekt = {
   samodejno?: number;
   /** 0.2.64: kaj so ze pustile za seboj koncane naloge tega kroga; nadaljevanje ne sme znova zahtevati, kar je ze poslano. */
   ucinki?: { zunanji: boolean; lokalni: boolean };
+  /** Lastnikove besede po vrsti (cela sporočila, tudi odgovori nalogi): samo iz njih nastane dovoljenje (dovoljenje-iz-narocila.server.ts). Manjka = niso dokazano njegove. */
+  besede?: string[];
   /** Toliko zadnjih dodatnih sporocil je nov krog po opravljenem delu (popravek in kar je sledilo); manjka = velja celo narocilo. */
   vKrogu?: number;
   /** N2 (0.2.64): orodja, katerih izid ob koncu zadnje naloge projekta ni bil znan; nadaljevanje jih najprej preveri. */
@@ -452,7 +481,7 @@ const DELO_PREDMET_RE =
 
 /** »Napiši/dodaj/spremeni/uredi« so tudi narocila tajnici (mail, sestanek): delo samo s programerskim predmetom ali datoteko. */
 const DELO_PISANJE_RE =
-  /^(?:napi[sš](?:i|e[sš])|doda(?:j|[sš])|spremeni[sš]?|uredi[sš]?)(?!\p{L})(?:(?:\s+mi)?\s+(?:program|skript|kodo|aplikacij|funkcij|test(?!\p{L}*\s+krvi)|preizkus)|.*(?:\b(?:kod[aeio]|repo\w*|git\b|gradle|pytest|apk\b|deb\b|python\w*|rust\w*|kotlin\w*|java\b|typescript\w*|javascript\w*|golang)\b|~\/|\/home\/|\b[\w.-]+\.(?:py|rs|kt|kts|java|ts|tsx|js|mjs|go|c|cpp|h|sh|rb|php|cs|swift|json|ya?ml|toml|md)\b))/iu;
+  /^(?:write|code)\s+(?:me\s+)?(?:an?\s+|the\s+)?(?:[\w-]+\s+){0,2}(?:script|program|app)s?\b.*\b(?:run|execute|save)\s+it\b|^(?:napi[sš](?:i|e[sš])|doda(?:j|[sš])|spremeni[sš]?|uredi[sš]?)(?!\p{L})(?:(?:\s+mi)?\s+(?:program|skript|kodo|aplikacij|funkcij|test(?!\p{L}*\s+krvi)|preizkus)|.*(?:\b(?:kod[aeio]|repo\w*|git\b|gradle|pytest|apk\b|deb\b|python\w*|rust\w*|kotlin\w*|java\b|typescript\w*|javascript\w*|golang)\b|~\/|\/home\/|\b[\w.-]+\.(?:py|rs|kt|kts|java|ts|tsx|js|mjs|go|c|cpp|h|sh|rb|php|cs|swift|json|ya?ml|toml|md)\b))/iu;
 
 /** »Napiši (Ani) mail/SMS ...« je sporocilo, tudi ce omenja kodo ali naslov s koncnico (.rs). */
 const SPOROCILO_RE = /^napi[sš]\S*\s+(?:\S+\s+)?(?:e-?mail|mail|sms|sporo[cč]ilo|pismo)(?!\p{L})/iu;
@@ -555,8 +584,10 @@ export function razlogNeveljavnegaProjekta(x: unknown, id: string): string | nul
   if (p.nadaljevanj !== undefined && (!Number.isInteger(p.nadaljevanj) || (p.nadaljevanj as number) < 0 || (p.nadaljevanj as number) >= NAJVEC_SPOROCIL_LASTNIKA)) return "nadaljevanj";
   if (p.samodejno !== undefined && (!Number.isInteger(p.samodejno) || (p.samodejno as number) < 0 || (p.samodejno as number) > NAJVEC_SAMODEJNIH_NADALJEVANJ)) return "samodejno";
   if (p.ocenaPotrjena !== undefined && typeof p.ocenaPotrjena !== "boolean") return "ocenaPotrjena";
+  if (p.svezaMapa !== undefined && typeof p.svezaMapa !== "boolean") return "svezaMapa";
   const u = p.ucinki as Projekt["ucinki"] | null;
   if (u !== undefined && (!u || typeof u.zunanji !== "boolean" || typeof u.lokalni !== "boolean")) return "ucinki";
+  if (!veljavneBesede(p.besede)) return "besede";
   if (p.vKrogu !== undefined && (!Number.isInteger(p.vKrogu) || (p.vKrogu as number) < 1)) return "vKrogu";
   if (p.listina !== null) {
     if (typeof p.listina !== "object" || Array.isArray(p.listina)) return "listina";

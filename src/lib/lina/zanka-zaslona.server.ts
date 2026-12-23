@@ -52,6 +52,7 @@ import { BESEDILA_PESKOVNIKA, dovoliDatoteko, enolicnoIme, mapaPrenosov, predlog
 import { okoljeZagona } from "./odpri-program.server.ts";
 import { BESEDILA_ODPIRANJA, jeImeDokumenta, privzetiProgram, type PrivzetiProgram } from "./privzeti-program.server.ts";
 import { enakaSlika, pripraviSliko, vprasajZaTocko, type OdvisnostiSlike, type SlikaOkna, type TockaModela } from "./slika-okna.server.ts";
+import type { DovoljenjeZaslona } from "./dovoljenje-iz-narocila.server.ts";
 import { zapisiRevizijo } from "./revizija.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { GUMB_KOLESCA, istiFokus, JE_GESLO, NAJVEC_POMIKA, NASTAVITVENE_VLOGE, opisTipke, presodiTipko, SEZNAM_TIPK, tipkaIzImena, VLOGE_DIALOGA, zaXdotool, type Fokus, type Smer, type TipkaZanke } from "./tipke-zanke.ts";
@@ -176,10 +177,10 @@ export type OdvisnostiZanke = {
   /** Trajen zapis sprejetega lastnikovega ukaza (od kod je prisel); ne sme vreci. */
   zapisUkaza?: (z: ZapisUkaza) => void;
   /**
-   * Kaj lastnikovo narocilo (cilj in dopolnila, vsako v svoji vrstici) dovoli brez vprasanja. omejeno: »ne spreminjaj«, »prej vprasaj« ... =
+   * Kaj lastnikovo narocilo (cilj in dopolnila po vrsti) dovoli brez vprasanja. omejeno: »ne spreminjaj«, »prej vprasaj« ... =
    * vse kot doslej; zapis: narocilo to datoteko spreminja. Brez odvisnosti ali ob napaki velja { omejeno: true, zapis: () => false }.
    */
-  dovoljenje?: (narocilo: string) => { omejeno: boolean; zapis: (pot: string) => boolean };
+  dovoljenje?: (narocilo: readonly string[]) => DovoljenjeZaslona | Promise<DovoljenjeZaslona>;
   /** N7: lastnikove datoteke za programe na Lininem zaslonu (peskovnik-zaslona.server.ts); brez tega korak »datoteka« ni mogoc. */
   datoteke?: {
     predlog: (pot: string, obseg: Obseg) => Promise<PredlogDatoteke | { napaka: KodaDatoteke }>;
@@ -1421,6 +1422,8 @@ export class ZankaZaslona {
     /** Vsak odgovor na vprasanje je lastnikov poseg: stetje zavrnjenih korakov se zacne znova. */
     let cakalMs = 0;
     const vprasaj: typeof this.cakaj = async (...a) => {
+      // lastnik je lahko nalogo ustavil med branjem dovoljenja tik pred vprasanjem: ustavljena naloga ne caka na odgovor
+      if (ustavljen()) return "ustavljeno";
       const od = zdaj();
       const p = await this.cakaj(...a);
       cakalMs += zdaj() - od;
@@ -1562,10 +1565,10 @@ export class ZankaZaslona {
       dnevnik.push(b.vbrizg);
     };
     /** Ali narocilo z vsemi dopolnili do tega trenutka dovoli korak (zapis: spreminjanje te datoteke) brez vprasanja; v dvomu ne. */
-    const dovoljeno = (nacin: NacinUpravljanja, zapis?: string): boolean => {
+    const dovoljeno = async (nacin: NacinUpravljanja, pot?: string, kaj: "zapis" | "prenos" = "zapis"): Promise<boolean> => {
       try {
-        const x = neznan || vbrizg || nacin === "vodenje" ? null : this.odv.dovoljenje?.(this.narocilo.join("\n"));
-        return x?.omejeno === false && (zapis === undefined || x.zapis(zapis) === true);
+        const x = neznan || vbrizg || nacin === "vodenje" ? null : await this.odv.dovoljenje?.(this.narocilo);
+        return x?.omejeno === false && (pot === undefined || x[kaj]?.(pot) === true);
       } catch {
         return false;
       }
@@ -1573,7 +1576,7 @@ export class ZankaZaslona {
     /** b, c in d: vnos, Ctrl+S ali klik, ki je v narocilu. Zaprt seznam; drugo okno, odprto pogovorno okno in nepregledano okno vprasajo kot doslej. */
     const dovoliKorak = async (k: Korak, i: IzvedljivKorak, d: Drevo, nacin: NacinUpravljanja): Promise<boolean> => {
       const x = oknoNarocila, o = x?.okno;
-      if (!o || !dovoljeno(nacin) || vodenjeOkna.has(d.kljuc) || d.kljuc !== o.kljuc || d.pid !== o.pid || naslovOkna(d.okno) !== naslovOkna(o.okno) || d.nepregledano || dialogiOkna(d).length) return false;
+      if (!o || !(await dovoljeno(nacin)) || vodenjeOkna.has(d.kljuc) || d.kljuc !== o.kljuc || d.pid !== o.pid || naslovOkna(d.okno) !== naslovOkna(o.okno) || d.nepregledano || dialogiOkna(d).length) return false;
       if (i.vrsta === "tipka") return i.tipka === "Ctrl+S" && odprt?.obseg === "spreminjanje" && dovoljeno(nacin, odprt.poti[1]);
       // nova vrstica v klepetu ali obrazcu lahko odda; v odprtem dokumentu je samo vrstica
       const ze = izvedenih.get(kljucIzvedbe(i)) ?? 0;
@@ -1589,7 +1592,7 @@ export class ZankaZaslona {
     const shraniDatoteke = async (b: (typeof NOVA)["sl" | "en"]): Promise<"da" | "znova" | "konec"> => {
       const gen = this.generacija;
       for (const pot of poNarocilu) {
-        if (dovoljeno("ozadje", pot)) continue;
+        if (await dovoljeno("ozadje", pot)) continue;
         // odprt je bil brez vprasanja, narocilo pa zapisa ne dovoli vec (»ne spreminjaj«, vbrizg, nov cilj); »Zavrni«: vse ostane v Linini kopiji, konec pove pot
         const p = await vprasaj("caka_potrditev", b.zapisem(pot), ["dovoli", "zavrni"], b.zapisem(pot));
         if (p === "ustavljeno") return "konec";
@@ -1597,6 +1600,9 @@ export class ZankaZaslona {
         if (p !== "dovoli") return "da";
         poNarocilu.delete(pot);
       }
+      // lastnik je med branjem dovoljenja ustavil nalogo ali dodal »ne spreminjaj«
+      if (ustavljen()) return "konec";
+      if (gen !== this.generacija) return "znova";
       const r = await this.odv.datoteke?.shrani().catch(() => null);
       const shranjene = [...(r?.shranjene ?? [])];
       // c: zapis brez vprasanja je v dogodkih; po vprasanju zgoraj poti v seznamu ni vec
@@ -1623,15 +1629,22 @@ export class ZankaZaslona {
         await premor(1000, signal);
       }
     };
-    /** Preneseno v lastnikovo mapo za prenose: eno vprasanje za vse. Kar tja ne gre, ostane pri Lini in lastnik ob koncu izve pot. */
+    /**
+     * Preneseno v lastnikovo mapo za prenose: eno vprasanje za vse; ena obicajna datoteka v mapo, ki jo pove narocilo (»shrani račun v Prejeto«), je ze
+     * dovoljena. Kar tja ne gre, ostane pri Lini in lastnik ob koncu izve pot.
+     */
     const dostavi = async (p: readonly Prenos[], b: (typeof NOVA)["sl" | "en"]): Promise<"da" | "znova" | "konec"> => {
       const mapa = p.length ? await this.odv.datoteke?.mapaPrenosov?.().catch(() => null) : null;
       if (ustavljen()) return "konec";
       if (!mapa) return "da";
-      const o = await vprasaj("caka_potrditev", b.prenos(mapa, p), ["dovoli", "zavrni"], b.prenos(mapa, p));
+      const gen = this.generacija, narocen = p.length === 1 && (await dovoljeno("ozadje", path.join(mapa, path.basename(p[0]!.rel)), "prenos"));
+      if (ustavljen()) return "konec";
+      if (gen !== this.generacija) return "znova";
+      const o = narocen ? "dovoli" : await vprasaj("caka_potrditev", b.prenos(mapa, p), ["dovoli", "zavrni"], b.prenos(mapa, p));
       if (o === "ustavljeno") return "konec";
       if (jeNovaSmer(o)) return "znova";
       const r = o === "dovoli" ? await this.odv.datoteke!.shraniPrenose!(p, mapa, signal).catch(() => null) : null;
+      if (narocen) for (const pot of r?.shranjene ?? []) dnevnik.push(`${b.dovoljeno}: ${b.zapisano(pot)}`);
       if (r?.shranjene.length) this.opomba += b.prenosShranjen(r.shranjene.join(", "));
       const ni = r ? r.napake : p.map((x) => x.rel);
       if (ni.length) this.opomba += b.prenosNi(ni.map(imeDatoteke).join(", "));
@@ -1971,8 +1984,8 @@ export class ZankaZaslona {
         // a: dokument, ki ga narocilo imenuje (cela pot ali edino tako ime), odpre za branje brez vprasanja; za spreminjanje samo, ce narocilo to datoteko spreminja
         const { pot } = predlog;
         const naroceno = !!program && !izvedenih.has(kljuc) && !predlog.prevelikih && (predlog.obseg === "spreminjanje"
-          ? dovoljeno(n.nacin, pot)
-          : dovoljeno(n.nacin) && (potVNarocilu(this.narocilo, pot) || (k.pot.startsWith("~/") && pot.endsWith(k.pot.slice(1)) && potVNarocilu(this.narocilo, k.pot))
+          ? await dovoljeno(n.nacin, pot)
+          : (await dovoljeno(n.nacin)) && (potVNarocilu(this.narocilo, pot) || (k.pot.startsWith("~/") && pot.endsWith(k.pot.slice(1)) && potVNarocilu(this.narocilo, k.pot))
             || (potVNarocilu(this.narocilo, path.basename(pot)) && !besedeNarocila(this.narocilo).some(jePot) && (await dat.enolicno?.(pot, signal).catch(() => false)) === true)));
         if (ustavljen()) return;
         if (gen !== this.generacija) continue;
@@ -2626,6 +2639,7 @@ export function odvisnostiZanke(root: string, odv: OdvisnostiPraveZanke = {}): O
     naslednjaKoda: stevecKod(root),
     // revizijska veriga: od kod je prisel ukaz ali odgovor; brez besedila cilja (zapis nikoli ne vrze)
     zapisUkaza: (u) => void zapisiRevizijo(root, { vrsta: `zanka.${u.vrsta}`, opis: "Lastnikov ukaz nalogi na Lininem zaslonu", podatki: { koda: u.koda, kdo: u.kdo, ...(u.odgovor ? { odgovor: u.odgovor } : {}) } }),
+    dovoljenje: async (narocilo) => (await import("./dovoljenje-iz-narocila.server.ts")).dovoljenjeZaslona(root, narocilo),
     datoteke: {
       predlog: (pot, obseg) => predlogDatoteke(root, pot, obseg),
       dovoli: (p) => dovoliDatoteko(root, naloga, p),

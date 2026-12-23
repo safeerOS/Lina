@@ -291,6 +291,11 @@ function jeHtml(glave: Record<string, string>): boolean {
   return tip.includes("text/html") || tip.includes("application/xhtml+xml");
 }
 
+/** Odprti imeniki in viri spletnih aplikacij (lastnik 23. 12. 2026) odgovorijo z JSON, RSS, XML ali navadnim besedilom. */
+function jePodatkovnoBesedilo(glave: Record<string, string>): boolean {
+  return /^\s*(?:text\/(?:plain|csv|markdown|xml)|application\/(?:(?:[\w.-]+\+)?(?:json|xml)))\s*(?:;|$)/i.test(glave["content-type"] || "");
+}
+
 async function poklici(odv: SpletOdv, zahteva: SpletZahteva): Promise<SpletOdgovor> {
   const signal = AbortSignal.timeout(zahteva.rokMs);
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -314,7 +319,7 @@ async function prenesi(
   url: URL,
   izvirni: string,
   odv: SpletOdv,
-  dovoljeniTip: "html" | "robots" | "kazalo",
+  dovoljeniTip: "html" | "robots" | "kazalo" | "besedilo",
   rokMs: number = ROK_ZAHTEVE_MS,
 ): Promise<Prenos> {
   let trenutni = url;
@@ -328,6 +333,7 @@ async function prenesi(
       rokMs,
       agent: LINA_AGENT,
       ...(dovoljeniTip === "kazalo" ? { sprejmi: "application/xml, text/xml;q=0.9" } : {}),
+      ...(dovoljeniTip === "besedilo" ? { sprejmi: "text/html, application/xhtml+xml, application/json;q=0.9, application/xml;q=0.8, text/*;q=0.8" } : {}),
     });
     const glave = maleGlave(odg.glave);
     const status = odg.status;
@@ -348,7 +354,7 @@ async function prenesi(
       trenutni = cilj;
       continue;
     }
-    if (dovoljeniTip === "html" && !jeHtml(glave)) {
+    if ((dovoljeniTip === "html" || dovoljeniTip === "besedilo") && !jeHtml(glave) && !(dovoljeniTip === "besedilo" && jePodatkovnoBesedilo(glave))) {
       odg.prekini();
       return { status, glave, telo: Buffer.alloc(0), url: trenutni };
     }
@@ -403,7 +409,7 @@ function znak(n: number): string {
 const IMENOVANE: Record<string, string> = { nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"' };
 
 /** En prehod (slepi pregled 19b #9: zaporedne zamenjave so &amp;lt; dekodirale dvakrat v <). */
-function entitete(s: string): string {
+export function entitete(s: string): string {
   return s.replace(/&(?:(nbsp|amp|lt|gt|quot)|#(\d+)|#x([0-9a-f]+));/gi, (_, ime: string | undefined, d: string | undefined, x: string | undefined) =>
     ime ? IMENOVANE[ime.toLowerCase()]! : znak(d !== undefined ? Number(d) : parseInt(x!, 16)),
   );
@@ -412,7 +418,7 @@ function entitete(s: string): string {
 const cistoBesedilo = (s: string) => entitete(s).replace(/\s+/g, " ").trim();
 
 /** Elementi, katerih vsebina ni besedilo strani (preskok do zapiralne oznake; brez nje do konca). */
-const SUROVI = new Set(["script", "style", "noscript", "template"]);
+export const SUROVI = new Set(["script", "style", "noscript", "template"]);
 const ZAJETI = new Set(["title", "p", "li", "td", "th", "h1", "h2", "h3"]);
 /** Najvec povezav na isti gostitelj iz ene strani (slepi pregled 19b #1: includes nad 90 000 povezavami je bil 76 s). */
 const NAJVEC_POVEZAV = 500;
@@ -421,7 +427,7 @@ const NAJVEC_POVEZAV = 500;
  * Konec oznake (indeks >, -1 = ga ni): > v narekovajih vrednosti atributa ne zapre oznake (slepi pregled 19b #2: href="/x?a>b").
  * Narekovaj steje samo za =; nezaprt narekovaj -> -1 (klicatelj preostanek pusti kot besedilo in konca: linearno).
  */
-function konecZnacke(html: string, od: number): number {
+export function konecZnacke(html: string, od: number): number {
   let narekovaj = "";
   let poEnacaju = false;
   for (let j = od; j < html.length; j++) {
@@ -1259,10 +1265,32 @@ export async function preberiStran(naslov: string, odv: SpletOdv): Promise<Branj
   return { predlog, besedilo };
 }
 
+/** Strani iz samih <div> (JustWatch, SimilarSites): vidno besedilo brez menijev, noge in risb, slike s kratkim opisom. Skrito besedilo izpusti isti bralnik kot pri datotekah HTML. */
+async function vrsticeStrani(html: string): Promise<{ vrstice: string[]; opombe: string[] }> {
+  const { besediloHtml } = await import("./html-vidno.ts");
+  for (const o of ["nav", "header", "footer", "aside", "svg", "select", "title"]) {
+    const odpre = new RegExp(`<${o}(?![a-z0-9-])`, "gi"), zapre = new RegExp(`</${o}\\s*>`, "gi");
+    let ven = "", od = 0;
+    for (let m; (m = odpre.exec(html)); odpre.lastIndex = od = zapre.lastIndex) {
+      zapre.lastIndex = m.index;
+      if (!zapre.test(html)) break;
+      ven += `${html.slice(od, m.index)} `;
+    }
+    html = ven + html.slice(od);
+  }
+  html = html.replace(/<img\b([^<>]{0,2000}?)\balt\s*=\s*(?:"([^"<>]{2,60})"|'([^'<>]{2,60})')([^<>]{0,2000})>/gi, (_, a: string, x: string | undefined, y: string | undefined, b: string) => `<span ${a}${b}> [slika: ${x ?? y}] </span>`);
+  const { besedilo, nepreverjeno, delno } = besediloHtml(html, Date.now() + 400);
+  return {
+    vrstice: besedilo.split("\n").map((v) => v.trim()).filter(Boolean),
+    // zunanji slog, @media in sestavljeni izbirniki: ali se besedilo vidi, brez izrisa ni mogoče vedeti
+    opombe: [...(nepreverjeno ? ["[Spodnje besedilo ni iz odstavkov strani; del je na njej lahko skrit očem.]"] : []), ...(delno ? ["[Stran ni prebrana do konca.]"] : [])],
+  };
+}
+
 /**
  * Naloga 19 (orodje orkestratorja preberi_stran): ENA stran z istimi varovali kot ucenje kataloga - samo javni https (razberiNaslov),
  * IP preverjen pred povezavo (ipZaGostitelja), preusmeritve samo na istega gostitelja, robots.txt, meja bajtov in rok. Vrne vidno
- * besedilo (naslov, naslovi, odstavki, seznami); prazno besedilo = stran rise JavaScript (klicatelj lahko poskusi TinyFish).
+ * besedilo (naslov, naslovi, odstavki, seznami), JSON, XML in navadno besedilo pa v celoti; prazno besedilo = stran rise JavaScript (klicatelj lahko poskusi TinyFish).
  * Besedilo je nezaupan podatek (klicatelj ga ovije in preveri za vbrizg).
  */
 export async function preberiEnoStran(naslov: string, odv: SpletOdv): Promise<{ url: string; naslov: string; besedilo: string }> {
@@ -1274,10 +1302,13 @@ export async function preberiEnoStran(naslov: string, odv: SpletOdv): Promise<{ 
     // zavrnjen gostitelj in prepoved robots ustavita; manjkajoc robots.txt ne
     if (error instanceof Error && [t("spletZasebno"), t("spletHttps"), t("spletTuj"), t("spletRobots")].includes(error.message)) throw error;
   }
-  const odg = await prenesi(url, url.hostname, odv, "html");
+  const odg = await prenesi(url, url.hostname, odv, "besedilo");
   if (odg.status < 200 || odg.status >= 300) throw new Error(t("spletNapaka"));
-  if (!jeHtml(odg.glave) || !odg.telo.length) return { url: odg.url.toString(), naslov: "", besedilo: "" };
-  const iz = izHtml(odg.telo.toString("utf8"), odg.url, url.hostname);
+  if (!odg.telo.length) return { url: odg.url.toString(), naslov: "", besedilo: "" };
+  if (!jeHtml(odg.glave)) return { url: odg.url.toString(), naslov: "", besedilo: odg.telo.toString("utf8") };
+  const html = odg.telo.toString("utf8"), iz = izHtml(html, odg.url, url.hostname);
   const besedilo = [...iz.naslovi.map((n) => n.besedilo), ...iz.odstavki, ...iz.seznami].filter(Boolean).join("\n");
-  return { url: odg.url.toString(), naslov: iz.naslov, besedilo };
+  // brez pravih odstavkov: kar je zajeto, ostane na začetku, sledi preostalo vidno; kratek napis »nalagam …« ostane prazen, da klicatelj poskusi drugače
+  const zajeto = new Set(besedilo.split("\n")), stran = besedilo.length < 500 ? await vrsticeStrani(html) : null, vidno = stran?.vrstice.filter((v) => !zajeto.has(v)).join("\n") ?? "";
+  return { url: odg.url.toString(), naslov: iz.naslov, besedilo: vidno.length > Math.max(200, besedilo.length) ? [besedilo, ...stran!.opombe, vidno].filter(Boolean).join("\n") : besedilo };
 }

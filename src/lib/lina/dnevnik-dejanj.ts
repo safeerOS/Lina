@@ -136,6 +136,9 @@ export function casKlica(s: { dogodki: ReadonlyArray<{ st: number; cas: string; 
 /** Orodje z napako je lahko delo vseeno opravilo (koda izhoda, prekinitev, iztek roka, ponovni zagon Line: »ni znano«); zavrnjen ukaz tega nima. */
 const UKAZ_JE_TEKEL = /Izhodna koda: |Orodje je bilo prekinjeno|Orodje ni koncalo v roku|Lina se je ponovno zagnala med izvajanjem|^\[star izid izpuscen zaradi dolzine\]$/;
 
+/** Skripta šteje, kadar je v lastnikovih mapah res kaj ostalo (izid skripta-orodje.server.ts; skrčen izid tega ne pove več). */
+const SKRIPTA_PRENESLA = /^(?:DELNO\. )?Preneseno: |^\[star izid izpuscen zaradi dolzine\]$/m;
+
 /** Ena izbira za gumb (napis in cilj) in za razveljavitev na strezniku. */
 export function izberiRazveljavitev(s: Pick<Stanje, "sporocila"> & Parameters<typeof casKlica>[0], razred: (ime: string) => RazredTveganja | undefined, v: VrnitveNaloge): IzbiraRazveljavitve {
   if (!v.sklopi) return { nejasno: true };
@@ -149,7 +152,7 @@ export function izberiRazveljavitev(s: Pick<Stanje, "sporocila"> & Parameters<ty
   for (const { k, napaka, besedilo } of izidiKlicev(s)) {
     zIzidom.add(k.id);
     const r = razred(k.ime);
-    const steje = k.ime === "premakni_datoteke" ? premaknjeni.some((x) => x.klic === k.id) || (!napaka && neznan(k))
+    const steje = k.ime === "pozeni_skripto" ? SKRIPTA_PRENESLA.test(besedilo) : k.ime === "premakni_datoteke" ? premaknjeni.some((x) => x.klic === k.id) || (!napaka && neznan(k))
       : (ORODJA_RAZVELJAVITVE.has(k.ime) || (r !== "branje" && r !== "peskovnik" && imaUcinek(k))) && (!napaka || UKAZ_JE_TEKEL.test(besedilo));
     if (steje) dejanja.push(k);
   }

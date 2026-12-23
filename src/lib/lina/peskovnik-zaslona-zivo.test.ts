@@ -204,7 +204,7 @@ open(os.path.expanduser("~/vrata.txt"), "w").write(" ".join(povezi(*c) for c in 
   const vodi = async (cilj: string, koraki: readonly (readonly [string, string?, string?])[], premislek = 0, zNarocilom = false) => {
     const vprasanja: string[] = [], dogodki = new Set<string>();
     let i = 0, oddan = false, zeton = "", zadnje = "";
-    const z: ZankaZaslona = new ZankaZaslona({ ...odvisnostiZanke(root), najvecKorakov: 40, najvecMs: 900_000, ...(zNarocilom ? { dovoljenje: (n: string) => ({ omejeno: false, zapis: (pot: string) => /popravi|zamenjaj/.test(n) && n.includes(path.basename(pot)) }) } : {}), model: async (_navodilo, sporocilo) => {
+    const z: ZankaZaslona = new ZankaZaslona({ ...odvisnostiZanke(root), najvecKorakov: 40, najvecMs: 900_000, ...(zNarocilom ? {} : { dovoljenje: undefined }), model: async (_navodilo, sporocilo) => {
       zadnje = sporocilo;
       // zavrnjen korak (okno se je med potrditvijo se sestavljalo) se ponovi
       if (oddan && /^Izid zadnjega koraka: (?:izvedeno|datoteka je (?:na voljo|odprta)|rekel si konec;)/m.test(sporocilo)) i++;
@@ -235,7 +235,7 @@ open(os.path.expanduser("~/vrata.txt"), "w").write(" ".join(povezi(*c) for c in 
   /** Prek okna za odpiranje v programu, ki ze tece: 5 potrditev. */
   const prekOkna = (ime: string) => [["datoteka spreminjanje", "", `| ~/Dokumenti/${ime}`], ["klik", 'push button "Open"'], ["klik", 'table cell "Dovoljeno"'], ["klik", 'table cell "spreminjanje"'], ["klik", 'table cell "[0-9a-f]{8}"'], ["klik", `table cell "${ime}"`]] as const;
   const DOPIS = [["popravi", 'paragraph "".*15\\. januarja', " | 15. januarja => 31. januarja"], ["tipka Ctrl+S"], ...Array(2).fill(["konec", 'paragraph "".*31\\. januarja', " | Ponudba velja do 31. januarja."])];
-  // brez odvisnosti `dovoljenje` odpiranje, vnos in Ctrl+S s svojo potrditvijo; z njo (lastnik 22. 12. 2026 16:34) samo, cesar v narocilu ni (oblika .xlsx)
+  // pravo dovoljenje iz narocila (dovoljenje-iz-narocila.server.ts). Brez odvisnosti `dovoljenje` odpiranje, vnos in Ctrl+S s svojo potrditvijo; z njo (lastnik 22. 12. 2026 16:34) samo, cesar v narocilu ni (oblika .xlsx)
   for (const [ime, program, potrditev, zNarocilom, cilj, premislek, koraki, povzetek, besedilo] of [
     ["dopis.odt", "LibreOffice Writer", 3, 0, "popravi 15. januarja v 31. januarja in shrani", 0, DOPIS, "Ponudba velja do 31. januarja.", /ponudba velja do 31\. januarja\./],
     // lastnik o celici premisli dlje, kot vmesnik dostopnosti hrani njen predmet (30 s)

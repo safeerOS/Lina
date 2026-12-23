@@ -2,7 +2,7 @@
  * Mapa, ki jo je lastnik povedal v ukazu: s potjo (~/Slike stare) ali po imenu v sklonu (»v Prejetem«). Zaprti svet: povedana mapa je ena
  * od dovoljenih, sicer Lina vprasa; krajsa, istoimenska ali njena lastna mapa je nikoli tiho ne nadomesti.
  */
-import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { DATOTEKA_STANJA } from "./claude-naloge.server.ts";
 import { MASILA, OSEBKI_EN, PODREDNI, PREDLOGI, PRISLOV, UKAZI_EN, VPRASALNICE, ZNANE_STVARI, oblika } from "./ponavljanje-besede.ts";
@@ -47,10 +47,13 @@ const jeGlagol = (w: string, en: boolean): boolean => {
 function niIme(w: string, en: boolean): boolean {
   const o = osnovno(w);
   return [PREDLOGI, MASILA, VPRASALNICE, PODREDNI, OSEBKI_EN].some((m) => m.has(o)) || (PRISLOV.test(o) && !/^nov/.test(o)) || BESEDA_MAPA.test(o) || (en && /ly$/.test(o))
-    || /^(?:vsak\p{L}*|kater\p{L}*|vse(?:h|m|mi)|da|ze|danes|jutri|vceraj|lani|letos|zased\p{L}*|lezi(?:jo)?|hrani(?:jo)?|preseg\p{L}*|all|every|each|any|only|again|today|contains|uses|takes)$/u.test(o) || jeGlagol(w, en);
+    || /^(?:vsak\p{L}*|kater\p{L}*|vse(?:h|m|mi)|da|ze|danes|jutri|vceraj|lani|letos|zased\p{L}*|lezi(?:jo)?|hrani(?:jo)?|preseg\p{L}*|all|every|each|any|only|except|excluding|but|not|without|again|today|contains|uses|takes)$/u.test(o) || jeGlagol(w, en);
 }
 /** »razen v Slikah«, »ne brisi v ~/Slike«: imenovana mapa ni tista, v kateri naj dela. */
 const ZANIKANO = /(?<!\p{L})(?:razen|izven|ne|nikar|brez|except|not|without|don't|never)(?:[ \t]+[\p{L}\d]+){0,3}[ \t]+["'»„“]?$/iu;
+/** »gumb ne dela in popravi ~/x«: veznik pred dovršnim velelnikom začne nov ukaz (prepoved je nedovršna: »ne popravljaj«), zato »ne« pred njim zanj ne velja. */
+export const NOV_UKAZ = /(?<!\p{L})(?:in|ter|zato|nato|potem)[ \t]+(?=(?:(?:ga|jo|jih|to|vse|prosim)[ \t]+)?(?:popravi|spremeni|shrani|zapi[sš]i|prepi[sš]i)(?:te)?(?!\p{L}))/giu;
+const jeZanikano = (pred: string): boolean => ZANIKANO.test(pred.slice([...pred.matchAll(NOV_UKAZ)].at(-1)?.index ?? 0));
 
 const NAREKOVAJI: Readonly<Record<string, string>> = { '"': '"', "'": "'", "`": "`", "»": "«", "«": "»", "„": "“”", "“": "”" };
 const ZACETEK_POTI = /(?<![^\s("'»«„“`:=[])(?:~(?=[\s/]|$)|~[a-z_][\w.-]*(?=\/)|\$HOME(?!\w)|\$\{HOME\}|\.\.(?=\/)|[a-z]:(?=\\)|(?=\/[^\s/]))/giu;
@@ -130,7 +133,7 @@ function poti(b: string, dom: string, vpisane: readonly string[]): ZapisanaPot[]
     }
     // za potjo je beseda, ki je lahko se del imena: pomen je dvoumen, ce obstaja tudi krajsa ali ce je beseda ostala brez pomena
     const za = cela ? undefined : nadaljevanje(rep, en);
-    const ali = za && (krajsa ?? (za.pot || (naDisku && !predmetSledi(predOmembo(b, m.index), en)) ? `${pot} ${za.beseda}` : undefined));
+    const ali = za && (krajsa ?? (za.pot || (naDisku && !lstatSync(pot, { throwIfNoEntry: false })?.isFile() && !predmetSledi(predOmembo(b, m.index), en)) ? `${pot} ${za.beseda}` : undefined));
     const lep = (p: string): string => p.replace(/\u00a0/g, " ").replace(/(.)[\\/]$/, "$1");
     konec = m.index + m[0].length + dolzina - rep.length;
     izid.push({ pot: lep(pot), od: m.index, do: konec, ...(ali ? { ali: lep(ali) } : {}) });
@@ -141,11 +144,16 @@ function poti(b: string, dom: string, vpisane: readonly string[]): ZapisanaPot[]
 const brezStrani = (t: string): string => t.replace(/(?<=([\p{L}\d-]+)[ \t]+)\/([\p{L}\d_.-]+)(?:\/[\p{L}\d_.:{}-]*)*/gu, (cela: string, prej: string, vrh: string) =>
   existsSync(path.sep + vrh) || KRAJ.test(osnovno(prej)) || BESEDA_MAPA.test(osnovno(prej)) || (jeGlagol(prej, true) && !/^(?:dodaj|ustvari|naredi|napi[sš]i|add|create|make|write)$/iu.test(prej)) ? cela : " ".repeat(cela.length));
 /** Enotno besedilo za obe branji: »\\ « je presledek v imenu (nedeljivi presledek ga loci od konca poti); izbrana pot velja namesto prvotnih. */
-const pripravi = (cilj: string): string => {
+const pripravi = (cilj: string, dom: string): string => {
   const c = brezNaslovov(cilj.normalize("NFC")).replace(/\\ /g, "\u00a0");
-  return /\[Izbrana pot: ([^\n]+)\]/u.exec(c)?.[1] ?? brezStrani(c);
+  return /\[Izbrana pot: ([^\n]+)\]/u.exec(c)?.[1] ?? odDoma(brezStrani(c), dom);
 };
-export const zapisanePoti = (cilj: string, dom: string, vpisane: readonly string[] = []): string[] => poti(pripravi(cilj), dom, vpisane).map((p) => p.pot);
+/** »popravi Dokumenti/pismo.txt« pove ~/Dokumenti/pismo.txt: mapa je v domači, cilj je na disku ali datoteka v splošni mapi. »Slike/Dokumenti« (ali) ostane besedilo. */
+const odDoma = (t: string, dom: string): string => t.replace(/(?<![\p{L}\p{N}/\\~.@:_-])(\p{L}[\p{L}\p{N}_-]*)\/[^\s"'«»“”`()]+/gu, (cela: string, vrh: string) => {
+  const pot = path.join(dom, cela.replace(LOCILA, ""));
+  return existsSync(pot) || (SPLOSNE_MAPE.includes(vrh) && existsSync(path.join(dom, vrh)) && /\.[A-Za-z0-9]{1,8}$/.test(pot)) ? `~/${cela}` : cela;
+});
+export const zapisanePoti = (cilj: string, dom: string, vpisane: readonly string[] = []): string[] => poti(pripravi(cilj, dom), dom, vpisane).map((p) => p.pot);
 
 /** Sklonske koncnice po zadnji crki: Dokumenti -> Dokumentih, Slike stare -> Slikah starih, Prejeto -> Prejetem, Skupna -> Skupni. */
 const SKLONI: Readonly<Record<string, readonly string[]>> = {
@@ -175,11 +183,14 @@ function omemba(b: string, z: readonly RegExpExecArray[], ime: string, en: boole
     const pred = predOmembo(b, z[i]!.index);
     const rep = b.slice(zadnja.index + zadnja[0].length);
     if (/[,;:!?\n"»«]/.test(b.slice(z[i]!.index, zadnja.index)) || /[/\\.@]$/.test(pred) || /^\.[\p{L}\p{N}]/u.test(rep)) continue;
-    const prej = osnovno(z[i - 1]?.[0] ?? "");
+    let k = i - 1;
+    while (/^(?:my|the|moj\p{L}{0,3}|svoj\p{L}{0,3})$/u.test(osnovno(z[k]?.[0] ?? ""))) k--;
+    const prej = osnovno(z[k]?.[0] ?? "");
     const zacetek = !/[^\s("'»„“]/u.test(pred) || /[.!?:\n]\s*[("'»„“]?$/u.test(pred);
     const velika = [z[i]![0], ime].every((x) => /^\p{Lu}/u.test(x)) && !zacetek && osnovno(ime) !== "lina";
-    const kraj = KRAJ.test(prej) || (prej === "na" && /^(?:namizj|desktop)/.test(osnovno(ime))) || (prej === "in" && en);
-    const za = nadaljevanje(rep, en);
+    const kraj = KRAJ.test(prej) || (/^(?:na|on|onto|to)$/.test(prej) && /^(?:namizj|desktop)/.test(osnovno(ime))) || (prej === "in" && en);
+    // »daj mi na namizje datoteko racun.pdf«: namizje je eno, beseda za njim ni del imena
+    const za = kraj && /^namizj/.test(osnovno(ime)) ? undefined : nadaljevanje(rep, en);
     const moc = BESEDA_MAPA.test(prej) || /^(?:imenom|named|called)$/.test(prej) || /^[ \t]+(?:folder|directory)(?!\p{L})/iu.test(rep) || (podmapa && kraj && !zacetek && /^\p{Lu}/u.test(z[i]![0])) ? 3
       : /[^\p{L}]/u.test(ime) || (kraj && !za) ? 2
       : velika && !/^(?:za|o|s|z|for|about|with)$/.test(prej) ? 1 : 0;
@@ -193,8 +204,43 @@ function omemba(b: string, z: readonly RegExpExecArray[], ime: string, en: boole
   return naj;
 }
 
+/**
+ * Mape s seznama in splošne mape (Slike, Dokumenti …), ki jih besedilo pove s predlogom ali besedo »mapa«, tudi ko zaradi besed za njimi ni jasno, ali je ime
+ * daljše (»skopiraj v slike počakal bom«). Samo meja, v kateri naloga sme brati in vprašati model, ali je korak naročen; pomena ne pove.
+ */
+export function omenjeneMape(besedilo: string, dovoljene: readonly string[], dom: string): string[] {
+  // »~/Dokumenti/pismo.txt« pove datoteko, ne mape
+  const b = pripravi(besedilo, dom), z = besede(b).map((m) => (/[\\/]/.test(b[m.index - 1] ?? "") || /^[\\/]/.test(b.slice(m.index + m[0].length)) ? "" : osnovno(m[0])));
+  const splosne = SPLOSNE_MAPE.map((i) => path.join(dom, i)).filter((p) => existsSync(p));
+  const imena = [...[...dovoljene, ...splosne].map((d) => [path.basename(d), d] as const), ...[...druga_imena(dom)].map(([ime, pot]) => [path.basename(ime), pot] as const)];
+  const predlog = jeAngleski(b) ? /^(?:in|of|to|into|from|under)$/ : /^(?:v|iz|med|pod|into|from|to)$/; // slovenski »in« je veznik, »na slikah« pa ne mapa
+  const naMapi = (w: string, ime: string): boolean => /^(?:na|on|onto)$/.test(w) && /^(?:namizj|desktop)/.test(osnovno(ime));
+  return [...new Set(imena.filter(([ime]) => {
+    const oblike = besede(ime).map(([d]) => oblikeImena(d));
+    return oblike.length > 0 && z.some((w, i) => (predlog.test(w) || BESEDA_MAPA.test(w) || naMapi(w, ime)) && oblike.every((o, k) => o.has(z[i + 1 + k] ?? "")));
+  }).map(([, pot]) => kanonicno(pot)))];
+}
+
 /** Mape, ki jih ima vsak racunalnik: omenjena je povedana mapa, tudi ko je ni. */
-const SPLOSNE_MAPE = ["Dokumenti", "Prejeto", "Prenosi", "Slike", "Glasba", "Videi", "Videoposnetki", "Namizje", "Documents", "Downloads", "Pictures", "Music", "Videos", "Desktop"];
+const SPLOSNE: Readonly<Record<string, readonly string[]>> = {
+  DESKTOP: ["Namizje", "Desktop"], DOWNLOAD: ["Prenosi", "Prejeto", "Prejemi", "Downloads"], DOCUMENTS: ["Dokumenti", "Documents"],
+  PICTURES: ["Slike", "Pictures"], MUSIC: ["Glasba", "Music"], VIDEOS: ["Videi", "Video", "Videoposnetki", "Videos"],
+};
+const SPLOSNE_MAPE = Object.values(SPLOSNE).flat();
+/** Ime splošne mape, ki je na tem disku ni -> prava mapa: po ~/.config/user-dirs.dirs, sicer edina, ki pod katerim od teh imen obstaja. */
+function druga_imena(dom: string): Map<string, string> {
+  let xdg = "";
+  try { xdg = readFileSync(path.join(dom, ".config", "user-dirs.dirs"), "utf8").slice(0, 10_000); } catch { /* ni datoteke (Windows, nov uporabnik) */ }
+  const izid = new Map<string, string>();
+  for (const [kljuc, imena] of Object.entries(SPLOSNE)) {
+    const zapisana = new RegExp(`^XDG_${kljuc}_DIR="\\$HOME/([^"\n]+)"`, "m").exec(xdg)?.[1];
+    const so = imena.map((i) => path.join(dom, i)).filter((p) => existsSync(p));
+    const pot = zapisana && path.join(dom, zapisana, ".");
+    const prava = pot && pot !== dom && existsSync(pot) ? pot : so.length === 1 ? so[0] : undefined;
+    if (prava) for (const i of imena) if (!so.includes(path.join(dom, i))) izid.set(path.join(dom, i), prava);
+  }
+  return izid;
+}
 /** Ime za tem je ime nove mape, ce je se ni (»ustvari mapo Računi«, »premakni dvojnike v mapo Dvojniki«, »v novi mapi Poročila«); »v mapi X« in »iz mape X« pomenita obstojeco. */
 const NOVA_MAPA = new RegExp("(?<!\\p{L})(?:(?:ustvari|naredi|dodaj|shrani|pripravi|zapi[sš]i|premakni|prestavi|razporedi|razvrsti|zlo[zž]i)(?:[ \\t]+[\\p{L}\\d-]+){0,3}[ \\t]+(?<!(?:iz|od)[ \\t]+)(?:map[oe]|imenik|direktorij)"
   + "|nov\\p{L}{1,3}[ \\t]+(?:map|imenik|direktorij)\\p{L}*|(?:create|make|new|add)(?:[ \\t]+(?:an?|the|new)){0,2}[ \\t]+(?:folder|directory)|(?:to|into)[ \\t]+(?:an?|the)[ \\t]+(?:new[ \\t]+)?(?:folder|directory))"
@@ -209,19 +255,19 @@ function podmape(d: string, druga: boolean): string[] {
 }
 /** Delovno kopijo mape, ki ni med dovoljenimi, sme Lina narediti ze zato, ker jo je lastnik imenoval (mapa-iz-ukaza.server.ts). */
 const KOPIJA = /(?<!\p{L})(?:kopi\p{L}+|copy|copies|clone|kloniraj)(?!\p{L})/iu;
-const V_MAPO = /(?<!\p{L})(?:v|na|to|into)[ \t]+(?:map\p{L}+[ \t]+|the[ \t]+)?["'»„“]?$/iu;
+const V_MAPO = /(?<!\p{L})(?:v|na|to|into|on|onto)[ \t]+(?:map\p{L}+[ \t]+|(?:the|my|moj\p{L}{0,3}|svoj\p{L}{0,3})[ \t]+)?["'»„“]?$/iu;
 
 /**
  * mapa: dovoljena mapa, v kateri je povedana; null = v nobeni. vprasaj: naloga se brez odgovora ne sme zaceti (mape ni med dovoljenimi, enakih
  * je vec, pot je dvoumna). Zapisana pot, ki obstaja zunaj dovoljenih (/etc/hosts), ni vprasanje: mejo preverijo orodja. izvzeta: »razen v Slikah«.
  * pot: prav ta mapa na disku, ko je povedana po imenu (mapa je lahko njena nadmapa).
  */
-export type PovedanaMapa = { mapa: string | null; ime: string; vprasaj?: "neznana" | "enake" | "dvoumna" | "prevec"; moznosti?: string[]; izvzeta?: true; pot?: string };
+export type PovedanaMapa = { mapa: string | null; ime: string; vprasaj?: "neznana" | "enake" | "dvoumna" | "prevec"; moznosti?: string[]; izvzeta?: true; pot?: string; /** Od tod naročilo kopira: ni delovna mapa naloge in ni vprašanje. */ vir?: true };
 export const povedaneMape = (cilj: string, dovoljene: readonly string[], dom: string, vpisane: readonly string[] = []): PovedanaMapa[] =>
-  krajiVBesedilu(cilj, dovoljene, dom, vpisane).kraji.map(({ od: _od, do: _do, ...p }) => p);
+  krajiVBesedilu(cilj, dovoljene, dom, vpisane).kraji.flatMap(({ od: _od, do: _do, vir, ...p }) => (vir ? [] : [p]));
 /** Iste mape z mestom v pripravljenem besedilu `b`: dovoljenje-iz-narocila.server.ts bere, kaj naj Lina s krajem naredi. */
 export function krajiVBesedilu(cilj: string, dovoljene: readonly string[], dom: string, vpisane: readonly string[] = []): { b: string; kraji: Array<PovedanaMapa & { od: number; do: number }> } {
-  const b = pripravi(cilj);
+  const b = pripravi(cilj, dom);
   const dovoljenaZa = (p: string): string | null => {
     const k = kanonicno(p);
     return path.isAbsolute(k) ? (dovoljene.filter((m) => znotrajPoti(m, k, true)).sort((x, y) => y.length - x.length)[0] ?? null) : null;
@@ -236,7 +282,7 @@ export function krajiVBesedilu(cilj: string, dovoljene: readonly string[], dom: 
   if (zapisane.length) {
     const vse = zapisane.map(({ pot, od, do: konec, ali }): PovedanaMapa & { naslov?: boolean; od: number; do: number } => {
       const m = { od, do: konec };
-      if (ZANIKANO.test(predOmembo(b, od))) return { ...m, mapa: null, ime: pot, izvzeta: true };
+      if (jeZanikano(predOmembo(b, od))) return { ...m, mapa: null, ime: pot, izvzeta: true };
       const mapa = dovoljenaZa(pot);
       if (ali && (dovoljenaZa(ali) !== mapa || (!mapa && !obstaja(pot)))) return { ...m, mapa: null, ime: pot, vprasaj: "dvoumna", moznosti: [pot, ali] };
       if (mapa || razresljiva(pot) || znotrajPoti(lastna, pot, true)) return { ...m, mapa, ime: pot };
@@ -252,11 +298,13 @@ export function krajiVBesedilu(cilj: string, dovoljene: readonly string[], dom: 
   const prag = new Map<string, number>(dovoljene.flatMap((d) => podmape(d, IMENUJE_PODMAPO.test(b))).map((p): [string, number] => [p, 3]));
   const naSeznamu = new Set([...vpisane, ...dovoljene]);
   for (const nad of new Set([dom, ...[...naSeznamu].map((m) => path.dirname(m))])) for (const i of vsebina(nad, true)) prag.set(path.join(nad, i), SPLOSNE_MAPE.includes(i) ? 1 : 2);
-  for (const i of SPLOSNE_MAPE) if (!prag.has(path.join(dom, i))) prag.set(path.join(dom, i), 2);
+  const prave = druga_imena(dom);
+  for (const i of SPLOSNE_MAPE) if (!prag.has(path.join(dom, i))) prag.set(path.join(dom, i), prave.has(path.join(dom, i)) ? 1 : 2);
   for (const m of naSeznamu) prag.set(m, 1);
   const crke = new Set(z.map(([w]) => osnovno(w)[0]));
-  const omembe = [...prag].flatMap(([pot, najmanj]) => {
-    const ime = path.basename(pot);
+  const omembe = [...prag].flatMap(([povedana, najmanj]) => {
+    const ime = path.basename(povedana);
+    const pot = prave.get(povedana) ?? povedana;
     const o = crke.has(osnovno(besede(ime)[0]?.[0] ?? "")[0]) ? omemba(b, z, ime, en, najmanj === 3) : null;
     if (!o) return [];
     const znana = naSeznamu.has(pot) || dovoljene.includes(kanonicno(pot)); // seznam hrani pravo pot, lastnik pozna ime povezave (~/Dokumenti)
@@ -273,28 +321,33 @@ export function krajiVBesedilu(cilj: string, dovoljene: readonly string[], dom: 
     const { pot, ime, pred, dalje, do: konec } = razlicne[0]!;
     const m = { od: z[od]!.index, do: z[konec - 1]!.index + z[konec - 1]![0].length };
     const mapa = dovoljenaZa(pot);
-    if (ZANIKANO.test(pred)) izid.push({ ...m, mapa: null, ime, izvzeta: true, pot });
+    if (jeZanikano(pred)) izid.push({ ...m, mapa: null, ime, izvzeta: true, pot });
     else if (razlicne.length > 1) izid.push({ ...m, mapa: null, ime, vprasaj: "enake", moznosti: razlicne.map((x) => x.pot).sort((x, y) => Number(!dovoljenaZa(x)) - Number(!dovoljenaZa(y))) });
     else if (dalje && obstaja(pot)) izid.push({ ...m, mapa: null, ime, vprasaj: "dvoumna", moznosti: [pot, omembe.find((x) => x.od === od && x.do < konec)?.pot ?? `${pot} ${dalje}`] });
     else if (mapa) izid.push({ ...m, mapa, ime, pot });
     else if (obstaja(pot)) {
-      if (!KOPIJA.test(b) || V_MAPO.test(pred)) izid.push({ ...m, mapa: null, ime: pot, vprasaj: "neznana", pot });
+      izid.push({ ...m, mapa: null, ime: pot, vprasaj: "neznana", pot, ...(!KOPIJA.test(b) || V_MAPO.test(pred) ? {} : { vir: true }) });
     } else if (!NOVA_MAPA.test(pred)) izid.push({ ...m, mapa: null, ime, vprasaj: "neznana" });
   }
   // »v Prejto«: ime, ki je za crko ali dve drugacno od obstojece mape, je vprasanje z njenim imenom in ne tiho druga mapa
   const zasedene = new Set(omembe.flatMap((o) => Array.from({ length: o.do - o.od }, (_x, k) => o.od + k)));
   const imena = (): Array<[string, readonly string[]]> => [...prag.keys()].filter((p) => p !== lastna && besede(path.basename(p)).length === 1 && (naSeznamu.has(p) || obstaja(p))).map((p) => [p, [...oblikeImena(path.basename(p))]]);
   let znane: ReturnType<typeof imena> | undefined;
+  let ponovitev = 0;
   for (const [i, m] of z.entries()) {
     const [w, prej] = [osnovno(m[0]), osnovno(z[i - 1]?.[0] ?? "")];
     if (w.length < 5 || zasedene.has(i) || !(BESEDA_MAPA.test(prej) || (/^\p{Lu}/u.test(m[0]) && (KRAJ.test(prej) || prej === "in")))) continue; // »in Prejto« je v obeh jezikih lahko mapa
     const max = w.length < 7 ? 1 : 2;
     // »v Projektni skupini«, »v Prenosnem računalniku«: pridevnik ob samostalniku ni ime mape s tipkarsko napako
     if (/(?:n|sk|[oe]v)(?:i|em|ih|a|o|e|ega|emu|im)$/.test(w) && !BESEDA_MAPA.test(prej) && nadaljevanje(b.slice(m.index + m[0].length), en)?.pot === false) continue;
-    const moznosti = (znane ??= imena()).filter(([, oblike]) => oblike.some((o) => o[0] === w[0] && o !== w && razdalja(o, w, max) <= max)).map(([p]) => p);
+    if ((znane ??= imena()).some(([, oblike]) => oblike.includes(w))) { // »iz Dokumentov …, v Dokumentih jih ne rabim več«: ista mapa v drugem sklonu
+      if (++ponovitev > NAJVEC_KRAJEV) return prevec();
+      continue;
+    }
+    const moznosti = znane.filter(([, oblike]) => oblike.some((o) => o[0] === w[0] && o !== w && razdalja(o, w, max) <= max)).map(([p]) => p);
     const pred = predOmembo(b, m.index);
     if (!moznosti.length || NOVA_MAPA.test(pred)) continue;
-    izid.push({ od: m.index, do: m.index + m[0].length, mapa: null, ime: m[0], ...(ZANIKANO.test(pred) ? { izvzeta: true } : { vprasaj: "dvoumna", moznosti: moznosti.slice(0, 3) }) });
+    izid.push({ od: m.index, do: m.index + m[0].length, mapa: null, ime: m[0], ...(jeZanikano(pred) ? { izvzeta: true } : { vprasaj: "dvoumna", moznosti: moznosti.slice(0, 3) }) });
   }
   if (izid.length > NAJVEC_KRAJEV) return prevec();
   if (izid.length || omembe.length) return { b, kraji: izid };
@@ -306,9 +359,28 @@ export function krajiVBesedilu(cilj: string, dovoljene: readonly string[], dom: 
     if (izid.length > NAJVEC_KRAJEV) return prevec();
     const imeMape = m[2] || m[4] || (nadaljevanje(` ${b.slice(zacetek, zacetek + 300)}`, en) && (/^\p{Lu}/u.test(ime) || !/^(?:mapa|folder|directory)$/u.test(m[1]!)));
     if (!imeMape || /^lina-naloge/i.test(ime) || NOVA_MAPA.test(pred)) continue;
-    izid.push({ od: m.index, do: m.index + m[0].length, mapa: null, ime, ...(ZANIKANO.test(pred) ? { izvzeta: true } : { vprasaj: "neznana" }) });
+    izid.push({ od: m.index, do: m.index + m[0].length, mapa: null, ime, ...(jeZanikano(pred) ? { izvzeta: true } : { vprasaj: "neznana" }) });
   }
   return { b, kraji: izid };
+}
+
+/**
+ * Isto naročilo z mapami v narekovajih, kot jih Lina predlaga v vprašanju (»v ~/Slike asap« -> »v "~/Slike" asap«); null, če kakšna ostane nejasna. Samo, kadar je na
+ * disku ena sama od ponujenih in beseda za njo ni številka ali lastno ime (»Slike 2020«). mape: katere je lastnik mislil, mora potrditi še presoja.
+ */
+export function zNarekovaji(cilj: string, dovoljene: readonly string[], dom: string, vpisane: readonly string[] = []): { cilj: string; mape: string[] } | null {
+  const { b, kraji } = krajiVBesedilu(cilj, dovoljene, dom, vpisane);
+  const mape: string[] = [];
+  let nov = b;
+  for (const k of [...kraji].sort((x, y) => y.od - x.od)) {
+    const [mapa, ...druge] = k.vprasaj === "dvoumna" ? (k.moznosti ?? []).filter((p) => path.isAbsolute(p) && existsSync(p)) : k.pot ? [k.pot] : [];
+    if (k.vprasaj === "dvoumna") {
+      if (!mapa || druge.length || mapa.includes('"') || k.moznosti!.some((p) => /^ [\d\p{Lu}]/u.test(p.slice(mapa.length)))) return null;
+      mape.unshift(mapa);
+    }
+    if (mapa) nov = `${nov.slice(0, k.od)}"${mapa}"${nov.slice(k.do)}`;
+  }
+  return mape.length ? { cilj: nov, mape: [...new Set(mape)] } : null;
 }
 
 /**

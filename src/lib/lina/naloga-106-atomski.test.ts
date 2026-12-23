@@ -112,6 +112,7 @@ describe("NALOGA-106: zasedenoIme (wx, link, mkdir)", () => {
 
 // Staticna preverba: nov neposreden rename v src/lib/lina mora skozi zamenjajDatoteko (store.server.ts). Izjeme s stevilom vrstic in razlogom.
 const IZJEME: Record<string, { n: number; razlog: string }> = {
+  "dovoljenje-iz-narocila.server.ts": { n: 2, razlog: "angleski glagol »rename« v seznamih besed (beseda, ne klic datotecnega sistema)" },
   "fs-stevec.ts": { n: 2, razlog: "pomocnik preizkusov: steje klice rename (ni zapis)" },
   "gcloud-namestitev.server.ts": { n: 2, razlog: "renameSync mape SDK ob namestitvi (sinhrona pot; NALOGA-106 odprto)" },
   "kazalec-zaslona.server.ts": { n: 2, razlog: "renameSync kazalca Linin zaslon v $XDG_RUNTIME_DIR (sinhrona pot ob zagonu zaslona, samo Linux; prehodne napake Windows ne obstajajo)" },

@@ -73,6 +73,20 @@ const VPRASANJA_ZASLONA: Record<VrstaVprasanjaZaslona, Record<"sl" | "en", reado
 };
 export const stavekZaslona = (vrsta: VrstaVprasanjaZaslona, jezik: "sl" | "en"): readonly [string, string] => VPRASANJA_ZASLONA[vrsta][jezik];
 
+/** Kaj vse dovoli »da« na vprašanje o iskanju po spletu; natanko to upošteva dovoljenje-iz-narocila.server.ts. */
+export const OBSEG_ISKANJA = {
+  sl: "Z »da« dovoliš iskanje po spletu v tej nalogi, tudi ko jo nadaljuješ ali ponoviš, in z besedami iz datotek, ki jih je Lina prebrala: največ 40 iskanj, v vsakem največ štiri take besede. Za gesla, dolge številke in povsem nove besede Lina vpraša posebej.",
+  en: "\"Yes\" allows web searches in this task, also when you continue or repeat it, and with words from the files Lina has read: up to 40 searches with up to four such words each. Lina still asks separately about passwords, long numbers and entirely new words.",
+} as const;
+/** Izbire s seznama orodja in ključi strežnika niso besedilo poizvedbe. */
+const NI_POIZVEDBA = new Set(["dejanje", "jezik", "razmerje", "kakovost", "na_zaslonu", "opozorilo_line", "sumljiva_vsebina"]);
+/** Besedilo iskanja, kot piše ob vprašanju; »da« sprosti natanko te besede (dovoljenje-iz-narocila.server.ts). Nevidni znak je □, nenavaden presledek ␣, dolgo se odreže za celo besedo. */
+export const prikazanoIskanje = (a: Readonly<Record<string, unknown>>): string => {
+  const c = Object.keys(a).sort().filter((k) => !NI_POIZVEDBA.has(k)).flatMap((k) => a[k]).filter((x) => typeof x === "string" && x).join(" ")
+    .replace(/^\s+|\s+$|\s{2,}|[^\S ]/gu, (m) => "␣".repeat(m.length)).replace(/[\p{C}\p{Default_Ignorable_Code_Point}\u2800]/gu, "□");
+  return c.length > 200 ? `${c.slice(0, 200).replace(/\s\S*$/, "")} …` : c;
+};
+
 const kratko = (x: string) => { const c = x.replace(/\s+/g, " ").trim(); return c.length > 200 ? `${c.slice(0, 200)}…` : c; };
 
 /** Kaj Lina želi, v enem stavku; `null` = drugo orodje ali neberljiv predogled (kartica pokaže obstoječi predogled). */
@@ -89,6 +103,12 @@ export function stavekDejanja(orodje: string, predogled: string, jezik: "sl" | "
   if (orodje === "kernel_preberi" && typeof v.pot === "string") return en ? `Lina wants to read the contents of the file ${kratko(v.pot)}.` : `Lina želi prebrati vsebino datoteke ${kratko(v.pot)}.`;
   if (orodje === "kernel_zapisi" && typeof v.pot === "string") return en ? `Lina wants to write the file ${kratko(v.pot)}.` : `Lina želi zapisati datoteko ${kratko(v.pot)}.`;
   if (orodje === "premakni_datoteke" && Array.isArray(v.premiki)) return en ? `Lina wants to move files or give them new names: ${v.premiki.length}. The whole list is below; nothing is overwritten.` : `Lina želi premakniti ali preimenovati datoteke: ${v.premiki.length}. Cel seznam je spodaj; nič ne bo prepisano.`;
+  if (orodje === "kopiraj_datoteke" && Array.isArray(v.viri)) return en ? `Lina wants to copy files: ${v.viri.length}. The originals stay; nothing is overwritten.` : `Lina želi kopirati datoteke: ${v.viri.length}. Izvirniki ostanejo, nič se ne prepiše.`;
+  if (orodje === "pozeni_skripto" && typeof v.pot === "string") return en ? `Lina wants to run the script ${kratko(v.pot)}. It is shown below; it has no internet and deletes nothing in your folders.` : `Lina želi pognati skripto ${kratko(v.pot)}. Vidiš jo spodaj; nima interneta in v tvojih mapah ničesar ne izbriše.`;
+  if (v.na_zaslonu === OBSEG_ISKANJA.sl || v.na_zaslonu === OBSEG_ISKANJA.en) {
+    const kaj = prikazanoIskanje(v);
+    return `${en ? "Lina wants to search the web" : "Lina želi iskati po spletu"}${kaj ? `: ${kaj}` : ""}. ${OBSEG_ISKANJA[jezik]}`;
+  }
   if (orodje !== "kernel_ukaz" || !jeSeznam(v.ukaz)) return null;
   const ukaz = v.ukaz;
   const [bralni, merilni]: boolean[] = [jeBralniUkaz(ukaz), jeMerilniUkaz(ukaz)];

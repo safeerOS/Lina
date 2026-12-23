@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { cisto } from "./vprasanja-agentov.ts";
+import { cisto, predogledVnosa } from "./vprasanja-agentov.ts";
 
 const SKRITI = /[\u00ad\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u2069\ufeff]/u;
 
@@ -31,5 +31,11 @@ describe("vprasanja-agentov: brez skritih znakov v izvoru", () => {
       assert.equal(cisto(`a${String.fromCodePoint(c)}b`), `a${String.fromCodePoint(c)}b`, `U+${c.toString(16)}`);
     }
     assert.equal(cisto("x\u001b[31mrdece\u001b[0my"), "xrdecey");
+  });
+
+  it("vprašanja s skritim besedilom v izbirnikih različic ali praznih črkah ni mogoče potrditi; izbirnik za sličico ali pismenko ostane", () => {
+    for (const c of [0xfe00, 0xfe01, 0xfe0e, 0xfe0f, 0xe0100, 0xe01ef, 0xe0080, 0xe0fff, 0x180b, 0x2800]) assert.deepEqual(predogledVnosa({ poizvedba: `cena${String.fromCodePoint(c)}` }), { predogled: '{"poizvedba":"cena"}', odrezano: true }, `U+${c.toString(16)}`);
+    assert.equal(predogledVnosa({ besedilo: "❤\ufe0f\ufe0f" }).odrezano, true, "drugi izbirnik za istim znakom");
+    for (const besedilo of ["Srečno ❤\ufe0f", "1\ufe0f\u20e3 mleko", "opomba ↩\ufe0e", "葛\u{e0100}城", "čas je 10:00 – 12:00 €"]) assert.equal(predogledVnosa({ besedilo }).odrezano, false, besedilo);
   });
 });

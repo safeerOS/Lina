@@ -18,7 +18,8 @@ export type RazredTveganja = (typeof RAZREDI_TVEGANJA)[number];
 
 export type IzidOrodja =
   /** NALOGA-92: odrezano = pot datoteke, ki jo je bralno orodje vrnilo samo delno (gre v stanje naloge; zapis cele datoteke iz nje je zavrnjen). */
-  | { ok: true; rezultat: string; odrezano?: string }
+  /** najdene = datoteke, ki jih je našlo iskanje po imenu iz lastnikovega naročila ; ustvarjene = datoteke, ki jih je orodje naredilo (oboje gre v stanje naloge). */
+  | { ok: true; rezultat: string; odrezano?: string; najdene?: string[]; ustvarjene?: string[] }
   | { ok: false; napaka: string }
   /** Orodje caka zunanji dogodek: pomocnik (nalogaId) ali odgovor lastnika na vprasanje. */
   | { caka: "pomocnik"; nalogaId: string }
@@ -547,7 +548,7 @@ export const JEDRO_ORODIJ: ReadonlyArray<string> = [
   // skrajsan izpis orodja napoti na isci_v_izpisu: brez njega v jedru bi vsak tak korak stal en krog vec
   "isci_v_izpisu",
   // lastnik 21. 12. 2026: racun iz tabel in premik datotek brez dodatnega kroga poisci_orodja
-  "izracunaj_tabelo", "premakni_datoteke",
+  "izracunaj_tabelo", "premakni_datoteke", "poisci_datoteko", "kopiraj_datoteke", "pozeni_skripto",
 ];
 
 /** T-11 (lastnik 21. 12. 2026): izjava delavca o izidu naloge projekta; nikoli se ne ugiba iz besedila odgovora. */

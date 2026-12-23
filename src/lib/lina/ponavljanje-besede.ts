@@ -137,7 +137,7 @@ export const MASILA = mnozica(`mi me ti te ga jo jih jim nam nas vam vas si se m
   samo le enkrat sproti spet znova takoj res lepo a ali se natanko tocno no prav oziroma oz please pls plz hey hi hello okay also just then and always automatically so now first exactly kindly`);
 export const PREDLOGI = mnozica("poleg razen namesto glede zaradi kljub mimo blizu izmed z s pred med nad pod za po k h ob v pri o na od do iz cez brez sredi proti izven zunaj znotraj tekom skozi preko okoli okrog during until till over around within outside through with to for from in on at by of about into before after");
 export const CASOVNI_VEZNIKI = mnozica("in ter pa nato potem zatem and then");
-export const VPRASALNICE = mnozica("kaj kdo koga komu cemu kdaj kje kam kod kako zakaj koliko kolikokrat kateri katera katero katere katerih kaksen kaksna kaksno kaksni kaksne cigav cigava odkod doklej how what who whom whose when where why which");
+export const VPRASALNICE = mnozica("kaj kva kdo koga komu cemu kdaj kje kam kod kako kok zakaj zakej koliko kolk kolko kera keri kero kolikokrat kateri katera katero katere katerih kaksen kaksna kaksno kaksni kaksne cigav cigava odkod doklej how what who whom whose when where why which");
 export const PODREDNI = mnozica("ki kjer ko kadar kadarkoli kamor ce ker ceprav dokler preden odkar saj medtem cetudi until till that which who whom whose where when how why whether if unless because what while although though");
 /** Zahteva, ki ji sledi »da ...«: »poskrbi, da ...«, »želim, da ...«. */
 export const ZAHTEVE_DA = mnozica("poskrbi zagotovi uredi nastavi naredi glej skrbi zelim hocem rad rada zelel zelela hotel hotela prosim rabim potrebujem opomni opozori spomni lahko treba");

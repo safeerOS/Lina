@@ -8,6 +8,7 @@
  *   ko je naloga okuzena ali je ze prebrala zasebne lokalne podatke (potrditevPoZasebnih);
  * - pisanje (vedno enkratna potrditev lastnika): zapisi_datoteko (nikoli prepis brez izrecnega prepisi, brez brisanja), ustvari_opomnik.
  * - premakni_datoteke: premik in preimenovanje do 100 datotek z eno potrditvijo CELEGA seznama za ta klic (premiki.server.ts), brez prepisa.
+ * - poisci_datoteko, kopiraj_datoteke: iskanje po imenu in kopija brez prepisa (datoteke-orodja.server.ts).
  * - ustvari_sliko (zunanje, brez potrditve): opis gre v lastnikov projekt Google; caka lastnika samo, ko je naloga okuzena ali je ze
  *   prebrala zasebne podatke (potrditevPoZasebnih, lastnik 26. 11. 2026).
  * - obstojeca koda (T-12, 21. 12. 2026): zapisi_datoteko, dodaj_na_konec in uredi_kodo vprasajo za vsak klic (potrdiSprememboKode).
@@ -29,10 +30,12 @@ import { resolveDataDir, zamenjajDatoteko } from "./store.server.ts";
 import { jeWindows, type Platforma } from "./platforma.server.ts";
 import { vidniZnaki } from "./claude-naloge.ts";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
+import { orodjaDatotek } from "./datoteke-orodja.server.ts";
 import { orodjaZaslona, pozabiAplikacijoNaloge, type OdvisnostiZaslona } from "./zaslon-naprave.server.ts";
 import { orodjaUpravljanja, pozabiOknoNaloge, type OdvisnostiUpravljanja } from "./upravljanje-zaslona.server.ts";
 import { orodjaZaupno, type ZaupnoOdv } from "./zaupno.server.ts";
 import { orodjaNaprav, pozabiNapraveNaloge, type OdvisnostiNaprav } from "./naprave-link.server.ts";
+import { orodjaSkript } from "./skripta-orodje.server.ts";
 import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 import { znotrajPoti } from "./pot-znotraj.ts";
 
@@ -143,8 +146,8 @@ async function dovoljenaPot(
   if (typeof surova !== "string" || !path.isAbsolute(surova) || /[\u0000-\u001f\u007f]/.test(surova) || surova.split(/[\\/]+/).includes("..")) {
     return { napaka: "Pot mora biti absolutna, brez .. in brez kontrolnih znakov." };
   }
-  const { mejeOrodijOrkestratorja } = await import("./claude-naloge.server.ts");
-  const m = await mejeOrodijOrkestratorja(root);
+  // lastnikov seznam map in kraji, ki jih je povedal v naročilu te naloge
+  const m = await (await import("./dovoljenje-iz-narocila.server.ts")).mejeNaloge(root, nacin);
   // priponke s telefona (prejete-datoteke.server.ts): BRANJE samo neposrednih otrok te mape (obicajna datoteka, ne povezava, ne skrivnost)
   if (nacin === "beri" && path.dirname(surova) === path.join(m.podatki, "prejete-datoteke") && !SKRIVNOSTNO_IME.test(path.basename(surova))) {
     const ls = await lstat(surova).catch(() => null);
@@ -2054,6 +2057,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         };
       },
     },
+    ...orodjaDatotek(root, { beri: (pot) => dovoljenaPot(root, pot, "beri"), pisi: smePremik(root) }),
     // naloga 43: zaslon racunalnika in naprav, preizkus aplikacije na napravi (zaslon-naprave.server.ts)
     ...orodjaZaslona(dir, odv.zaslon),
     // naloga 68: upravljanje dovoljenega okna racunalnika prek AT-SPI (upravljanje-zaslona.server.ts)
@@ -2062,6 +2066,8 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
     ...orodjaZaupno(root, dovoljenaPot, odv.zaupno),
     // naloga 50: povezane naprave prek Safeer Linka (naprave-link.server.ts); rename in internet nista orodji modela
     ...orodjaNaprav(root, dovoljenaPot, odv.naprave),
+    // lastnik 22. 12. 2026: Lina skripto napise in po narocilu tudi pozene (skripta-orodje.server.ts)
+    ...orodjaSkript(root, dovoljenaPot, { skrivnostno: SKRIVNOSTNO_IME, smePremik: smePremik(root) }),
     {
       razred: "zunanje",
       potrditev: false,

@@ -104,9 +104,28 @@ function pregledDneva(zapisi: ZapisKoledar[], zdaj: Date, odmikDni = 0) {
 	};
 }
 /** Besedilo odgovora na vprasanje »kaj imam danes/jutri«. Sestavi ga koda iz podatkov, ne model. */
-function odgovorDneva(zapisi: ZapisKoledar[], zdaj: Date, odmikDni: number): string {
-	const p = pregledDneva(zapisi, zdaj, odmikDni);
-	const ime = odmikDni === 0 ? "danes" : "jutri";
+function odgovorDneva(zapisi: ZapisKoledar[], zdaj: Date, odmikDni: number | readonly number[], en = false): string {
+	const dnevi = [odmikDni].flat();
+	const datum = (odmik: number): string => {
+		const d = new Date(zdaj.getFullYear(), zdaj.getMonth(), zdaj.getDate() + odmik);
+		return en ? d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }) : datumBesedilo(d);
+	};
+	if (dnevi.length > 1 || en) {
+		const p = dnevi.map((d) => pregledDneva(zapisi, zdaj, d));
+		const opis = (z: ZapisKoledar): string => `${z.vrsta === "opomnik" ? (en ? "reminder" : "opomnik") : en ? "event" : "dogodek"}: ${z.naslov}`;
+		const deli = p.flatMap((x, k) => {
+			const v = [...x.dogodki, ...x.opomniki].sort((a, b) => (a.cas ?? "").localeCompare(b.cas ?? ""));
+			return v.length ? [`${datum(dnevi[k]!)}:\n${v.map((z) => `• ${uraBesedilo(z.cas)} ${opis(z)}`).join("\n")}`] : [];
+		});
+		const obdobje = dnevi.length > 1 ? `${datum(dnevi[0]!)} – ${datum(dnevi.at(-1)!)}` : datum(dnevi[0]!);
+		if (!deli.length) deli.push(en ? `You have no events or reminders: ${obdobje}.` : `Ni dogodkov ali opomnikov: ${obdobje}.`);
+		const zamujeno = p.flatMap((x) => x.zamujeno), zapiski = [...new Set(p.flatMap((x) => x.zapiski))];
+		if (zamujeno.length) deli.push(`${en ? "Overdue" : "Zamujeno"}:\n${zamujeno.map((z) => `• ${en ? casBesediloEn(z.cas) : casBesedilo(z.cas)}: ${z.naslov}`).join("\n")}`);
+		if (zapiski.length) deli.push(`${en ? "Open notes" : "Odprti zapiski"}: ${zapiski.map((z) => z.naslov).join("; ")}.`);
+		return deli.join("\n\n");
+	}
+	const p = pregledDneva(zapisi, zdaj, dnevi[0]);
+	const ime = dnevi[0] === 0 ? "danes" : dnevi[0] === 1 ? "jutri" : `dan ${datum(dnevi[0]!)}`;
 	const vrstice = [...p.dogodki, ...p.opomniki].sort((a, b) => (a.cas ?? "").localeCompare(b.cas ?? "")).map((z) => `${uraBesedilo(z.cas)} ${z.vrsta === "opomnik" ? "opomnik" : "dogodek"}: ${z.naslov}`);
 	const deli = [];
 	if (vrstice.length === 0) deli.push(`Za ${ime} nimate dogodkov ali opomnikov.`);
@@ -115,22 +134,44 @@ function odgovorDneva(zapisi: ZapisKoledar[], zdaj: Date, odmikDni: number): str
 	if (p.zapiski.length > 0) deli.push(`Odprti zapiski: ${p.zapiski.map((z) => z.naslov).join("; ")}.`);
 	return deli.join("\n\n");
 }
-/** Ali vprasanje sprasuje po sporedu dneva. */
-function vprasanjeDneva(besedilo: string): 0 | 1 | null {
-	const f = fold(besedilo).trim();
-	if (f.length > 120) return null;
-	const sprasuje = /\b(kaj imam|kaj me caka|kaj je na sporedu|kaj je v koledarju|moj dan|pregled dneva|moj urnik|moji opomniki|kaj mi je)\b/;
-	if (sprasuje.test(f) && /\bjutri\b/.test(f)) return 1;
-	if (sprasuje.test(f)) return 0;
-	if (/^(danes|pregled|moj dan)\??$/.test(f)) return 0;
-	return null;
+const IMENA_DNI = ["nedelj[aeou]|sunday", "ponedelj(?:ek|k[aou]v?)|monday", "tor(?:ek|k[aou]v?)|tuesday", "sred[aeo]|wednesday", "cetrt(?:ek|k[aou]v?)|thursday", "pet(?:ek|k[aou]v?)|friday", "sobot[aeo]|saturday"];
+const V_TEDNU = IMENA_DNI.map((d) => new RegExp(`\\b(?:${d})\\b`));
+const PREPROSTO = (besedilo: string): string => fold(besedilo).replace(/[’`]/g, "'").trim();
+/** Dnevi, ki jih stavek pove z besedo, kot odmiki od danes (»naslednji teden« = vseh sedem); null = dneva ne pove ali ga koda ne pozna. */
+function povedaniDnevi(besedilo: string, zdaj: Date): readonly number[] | null {
+	const f = PREPROSTO(besedilo), danes = zdaj.getDay(), od = (a: number, b: number): number[] => Array.from({ length: b - a + 1 }, (_, k) => a + k), doNedelje = (7 - danes) % 7;
+	const naslednji = /\b(?:nasledn|prihodn|next )/.test(f);
+	if (/\b(?:vikend|konec tedna|weekend)\b/.test(f)) return naslednji ? od(doNedelje + 6, doNedelje + 7) : od(Math.max(0, doNedelje - 1), doNedelje);
+	if (/\b(?:teden|week)\b/.test(f)) return naslednji ? od(doNedelje + 1, doNedelje + 7) : od(0, doNedelje);
+	const dnevi = new Set<number>();
+	if (/\b(?:danes|today|tonight|nocoj)\b/.test(f)) dnevi.add(0);
+	if (/\bpojutrisnjem\b|\bday after tomorrow\b/.test(f)) dnevi.add(2);
+	else if (/\b(?:jutri|tomorrow)\b/.test(f)) dnevi.add(1);
+	V_TEDNU.forEach((ime, d) => {
+		if (ime.test(f)) dnevi.add(naslednji ? ((d - danes + 6) % 7) + 1 : (d - danes + 7) % 7);
+	});
+	return dnevi.size ? [...dnevi].sort((a, b) => a - b) : null;
+}
+const POZDRAV = /^(?:(?:lina|zivjo|zdravo|hej|hi|hello|hey|pozdravljen[aio]?|dober dan|dobro jutro|dober vecer|good (?:morning|afternoon|evening)|prosim|please)\b[ ,.!]*)+/;
+/** Začetek vprašanja po sporedu, ki nima drugega pomena; za njim sme stati samo še dan in kraj. Vsaka druga beseda (»kaj imam rad«) je delo presoje, prav tako »imam sestanek jutri, kaj naj naredim«. */
+const GLAVA_SPOREDA = /^(?:a |ali |in )?(?:kaj (?:vse )?imam|kaj me (?:danes |jutri )?caka|kaj (?:mi )?je(?=.* (?:sporedu|urniku|koledarju)\b)|(?:pokazi|preberi|povej)(?: mi)?(?: moj)? (?:urnik|spored|koledar)|moj (?:urnik|spored|koledar)|moji opomniki|pregled dneva|what do i have|what have i got|what(?:'s| is) on my (?:calendar|schedule|agenda)|(?:show|read)(?: me)? my (?:calendar|schedule|agenda)|(?:danes|pregled|moj dan)$)(?= |$)/;
+const DAN_ALI_KRAJ = new RegExp(`^(?:v|na|za|ta|cez|in|sporedu|programu|planu|urniku|koledarju|zapisano|napisano|planirano|vpisano|danes|jutri|pojutrisnjem|nocoj|zjutraj|dopoldne|popoldne|zvecer|teden|tednu|vikend|konec|tedna|(?:nasled|prihod)nj[aeiou]|${IMENA_DNI.join("|")}|on|for|this|next|the|day|after|my|calendar|schedule|agenda|planned|scheduled|today|tonight|tomorrow|morning|afternoon|evening|week|weekend|please|prosim|hvala|lina)$`);
+/** Ali je vprasanje v celoti vprasanje po sporedu: odmik dneva od danes, vec dni kot seznam. Druge oblike presodi spored-iz-pogovora.server.ts. */
+function vprasanjeDneva(besedilo: string, zdaj = new Date()): number | readonly number[] | null {
+	const f = PREPROSTO(besedilo).replace(POZDRAV, "").replace(/[?!.,\s]+/g, " ").trim();
+	const glava = GLAVA_SPOREDA.exec(f)?.[0];
+	if (!glava || !f.slice(glava.length).replace(/ in kaj naj naredim(?: najprej)?$/, "").split(" ").slice(1).every((b) => DAN_ALI_KRAJ.test(b))) return null;
+	const dnevi = povedaniDnevi(f, zdaj) ?? [0];
+	return dnevi.length > 1 ? dnevi : dnevi[0]!;
 }
 /** Ali ukaz zeli dodati opomnik, dogodek ali zapisek (nato model samo razbere cas in naslov). */
 function jeKoledarskaNamera(besedilo: string): boolean {
-	const f = fold(besedilo);
+	// 0.2.64: »hvala za opomnik! Ja, kopijo …« ni nov opomnik, razen ce pove nov cas (»…, dodaj se enega za jutri ob 9«)
+	const cel = fold(besedilo), brezZahvale = cel.replace(/\bhvala za (?:\w+ )?opomnik\w*/g, "");
+	const f = /\bob \d|\b(?:jutri|pojutrisnjem|cez)\b/.test(brezZahvale) ? cel : brezZahvale;
 	// naloga 69 (N54-3): tudi anglescina (prej je EN ukaz sel modelu, ki je zapis lazno trdil)
 	// NALOGA-100 (meritev 74, v04): »Zapiši mi sestanek pojutrišnjem ob 13.15« je sel modelu, ki je lazno odgovoril »Zapisano.«; samo s casom (slepi pregled 100 #7)
-	return /\b(opomni|opomnik|v koledar|dodaj (dogodek|opomnik|zapisek)|nov (dogodek|opomnik|zapisek)|zapisi si)\b/.test(f) || (/^(lina,?\s+)?(prosim,?\s+)?(zapisi|dodaj|vpisi|vnesi)( mi| si)? (sestanek|termin|dogodek)\b/.test(f) && /\bob \d|\b(danes|jutri|pojutrisnjem|ponedeljek|torek|sredo|sreda|cetrtek|petek|soboto|sobota|nedeljo|nedelja)\b|\b\d{1,2}\.\s?\d{1,2}\./.test(f)) || (!/\?\s*$/.test(f) && /^(please\s+|lina,?\s+)*(remind me|set (a |an )?reminder|add (a |an )?(event|meeting|appointment|reminder)\b|(add|put|enter|book|schedule)\b[^.?!]{0,60}\b(to|in|into|on) my calendar|schedule (a |an )?(meeting|call|appointment))\b/.test(f));
+	return /\b(opomni(?! se\b)|opomnik|v koledar|dodaj (dogodek|opomnik|zapisek)|nov (dogodek|opomnik|zapisek)|zapisi si)\b/.test(f) || (/^(lina,?\s+)?(prosim,?\s+)?(zapisi|dodaj|vpisi|vnesi)( mi| si)? (sestanek|termin|dogodek)\b/.test(f) && /\bob \d|\b(danes|jutri|pojutrisnjem|ponedeljek|torek|sredo|sreda|cetrtek|petek|soboto|sobota|nedeljo|nedelja)\b|\b\d{1,2}\.\s?\d{1,2}\./.test(f)) || (!/\?\s*$/.test(f) && /^(please\s+|lina,?\s+)*(remind me|set (a |an )?reminder|add (a |an )?(event|meeting|appointment|reminder)\b|(add|put|enter|book|schedule)\b[^.?!]{0,60}\b(to|in|into|on) my calendar|schedule (a |an )?(meeting|call|appointment))\b/.test(f));
 }
 /**
  * T7: prvi prosti termini (polne ure v delovnem casu, naslednjih 5 dni) za povratni klic; pokaze jih samo lastniku. Zapis koledarja nima
@@ -173,7 +214,7 @@ function razberiIzluscenje(surovo: string, zdaj: Date) {
 	}
 	return ocisceno;
 }
-export { prostiTermini, RAZLOGI_VNOSA, razlogVnosa, type RazlogVnosa, VRSTE, OBLIKA_CASA, lokalniCas, razberiCas, ocistiVnos, jeDanes, uraBesedilo, DNEVI, MESECI, datumBesedilo, casBesedilo, casBesediloEn, pregledDneva, odgovorDneva, vprasanjeDneva, jeKoledarskaNamera, navodiloIzluscenja, razberiIzluscenje };
+export { prostiTermini, RAZLOGI_VNOSA, razlogVnosa, type RazlogVnosa, VRSTE, OBLIKA_CASA, lokalniCas, razberiCas, ocistiVnos, jeDanes, uraBesedilo, DNEVI, MESECI, datumBesedilo, casBesedilo, casBesediloEn, pregledDneva, odgovorDneva, povedaniDnevi, vprasanjeDneva, jeKoledarskaNamera, navodiloIzluscenja, razberiIzluscenje };
 export type VrstaKoledar = "dogodek" | "opomnik" | "zapisek";
 /** Vnos zapisa, kot pride iz obrazca ali pogovora: karkoli, ocistiVnos preveri in ocisti vsako polje. */
 export type VhodKoledar = { vrsta?: unknown; naslov?: unknown; cas?: unknown };

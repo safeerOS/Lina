@@ -141,7 +141,8 @@ describe("C10-a: cel cilj", () => {
 
   it("naročilo nad 4000 znakov gre v nalogo v celoti (pogovor-potrditve-0264), nad mejo naloge pove mejo in kaj deluje", async () => {
     const r = await pogovor(`zazeni nalogo: preglej mapo ${"x ".repeat(2100)}`, "V redu.", false);
-    assert.match(r.odgovor, /Pripravila sem projekt/);
+    // naročilo, ki samo bere, se začne brez listine
+    assert.match(r.odgovor, /Začela sem samostojno nalogo/);
     assert.equal(r.projektov, 1);
     const p = await pogovor(`zazeni nalogo: preglej mapo ${"x ".repeat(12_000)}`, "V redu.", false);
     assert.match(p.odgovor, /24\.000 znakov[\s\S]*»zaženi nalogo: …«/);

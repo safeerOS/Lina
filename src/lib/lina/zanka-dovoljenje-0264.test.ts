@@ -6,7 +6,7 @@ import { ZankaZaslona, type Drevo, type ElementDrevesa, type IzvedljivKorak, typ
 
 type Datoteke = NonNullable<OdvisnostiZanke["datoteke"]>;
 type Predlog = Exclude<Awaited<ReturnType<Datoteke["predlog"]>>, { napaka: unknown }>;
-type Dovoljenje = (narocilo: string) => { omejeno: boolean; zapis: (pot: string) => boolean };
+type Dovoljenje = NonNullable<OdvisnostiZanke["dovoljenje"]>;
 
 const ODT = "/dom/ana/dopis.odt";
 const el = (id: string, vloga: string, ime: string, o: Partial<ElementDrevesa> = {}): ElementDrevesa => ({ id, vloga, ime, obseg: [10, 10, 50, 20], polje: false, ...o });
@@ -16,8 +16,8 @@ const okno = (elementi: ElementDrevesa[], o: Partial<Drevo> = {}): Drevo => ({ o
 const dopis = (besedilo = "Novak pride v torek."): Drevo =>
   okno([el("p", "paragraph", "", { polje: true, dok: true, besedilo, znakov: besedilo.length, vsebina: `h${besedilo}` })], { okno: "dopis.odt — LibreOffice Writer", kljuc: "9", pid: 90, fokus: { id: "p", vloga: "paragraph", ime: "", polje: true, vsebina: `h${besedilo}` } });
 const PRAZEN: Drevo = { okno: "", kljuc: "", elementi: [] };
-/** Nadomestek prave odvisnosti (modul dovoljenje-iz-narocila). */
-const DOVOLJENJE: Dovoljenje = (n) => ({ omejeno: /ne spreminjaj|prej vprašaj|samo poglej/i.test(n), zapis: (pot) => /popravi|vpiši|dopiši/i.test(n) && n.includes(pot) });
+/** Nadomestek prave odvisnosti (dovoljenjeZaslona, preizkusena v dovoljenje-zaslon-0264.test.ts). */
+const DOVOLJENJE: Dovoljenje = (sporocila, n = sporocila.join("\n")) => ({ omejeno: /ne spreminjaj|prej vprašaj|samo poglej/i.test(n), zapis: (pot) => /popravi|vpiši|dopiši/i.test(n) && n.includes(pot) });
 
 type Moznosti = {
   d?: Drevo; dovoljenje?: Dovoljenje | null; nacin?: "ozadje" | "vodenje"; jezik?: "sl" | "en"; predlog?: Partial<Predlog>; datoteke?: Partial<Datoteke>; hitrost?: "hitro" | "premisljeno"; oznaci?: OdvisnostiZanke["oznaci"];
@@ -226,6 +226,38 @@ describe("c: shranitev v datoteko, ki jo narocilo spreminja", () => {
       const r = await naloga(CILJ, [ODPRI, POPRAVI, KONEC, KONEC], { po, odgovor, datoteke: { shrani } });
       assert.deepEqual([r.vprasanja.length, potrjeni.length, dovoljenih(r).filter((x) => /izvirnik/.test(x))], [1, potrjenih, []], JSON.stringify(r.vprasanja));
       assert.match(r.vprasanja[0]!, /se je medtem spremenil/);
+    }
+  });
+  it("prepoved, ki pride med branjem dovoljenja za zapis v izvirnik, zapis ustavi", async () => {
+    // prvi tek presteje branja dovoljenja (zadnje je tik pred zapisom), drugi pri zadnjem doda prepoved
+    let branj = 0, zadnje = -1, zanka: ZankaZaslona | undefined;
+    const dovoljenje: Dovoljenje = (sporocila) => {
+      const x = DOVOLJENJE(sporocila);
+      if (++branj === zadnje) zanka!.dopolni("Izvirnika ne spreminjaj");
+      return x;
+    };
+    const tek = () => naloga(CILJ, [ODPRI, POPRAVI, KONEC, KONEC, KONEC, KONEC], { po, odgovor: "zavrni", dovoljenje, vmes: (_n, x) => void (zanka = x.z) });
+    const brez = await tek();
+    assert.deepEqual([brez.vprasanja, brez.s.shranjeno], [[], 1]);
+    zadnje = branj, branj = 0;
+    const r = await tek();
+    assert.deepEqual([r.vprasanja.length, r.s.shranjeno], [1, 0], JSON.stringify([r.vprasanja, r.izid]));
+    assert.match(r.vprasanja[0]!, /^Zapišem spremembe v izvirnik/);
+  });
+  it("»Ustavi« med branjem dovoljenja za zapis v izvirnik: ne zapisa ne vprasanja, tudi ce branje pove ne ali ne uspe", async () => {
+    let branj = 0, zadnje = -1, izid = (): ReturnType<Dovoljenje> => DOVOLJENJE([CILJ]), zanka: ZankaZaslona | undefined;
+    const dovoljenje: Dovoljenje = (sporocila) => {
+      if (++branj !== zadnje) return DOVOLJENJE(sporocila);
+      zanka!.ustavi();
+      return izid();
+    };
+    const tek = () => naloga(CILJ, [ODPRI, POPRAVI, KONEC, KONEC, KONEC], { po, dovoljenje, vmes: (_n, x) => void (zanka = x.z) });
+    assert.equal((await tek()).s.shranjeno, 1);
+    zadnje = branj;
+    for (const [kaj, x] of [["da", izid], ["ne", () => ({ omejeno: true, zapis: () => false })], ["napaka", () => { throw new Error("x"); }]] as Array<[string, typeof izid]>) {
+      [branj, izid] = [0, x];
+      const r = await tek();
+      assert.deepEqual([branj, r.vprasanja, r.s.shranjeno, r.faza, r.z.stanje().zeton], [zadnje, [], 0, "ustavljeno", ""], kaj);
     }
   });
   it("lastnik med delom rece »ne spreminjaj«: v izvirnik brez vprasanja ne gre nic; »Zavrni« ga pusti pri miru", async () => {

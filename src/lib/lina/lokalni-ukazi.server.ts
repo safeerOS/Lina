@@ -33,6 +33,7 @@ import { brezLocil, jeLokalnoVprasanje, jePotrditevMcp, jeVprasanjeMcp, KONEC_MC
 import { jeZasebniIp } from "./splet.ts";
 import { razresiDns } from "./splet-povezava.server.ts";
 import { jeZaslonVklopljen, zasebnoNaRacunalniku } from "./zaslon-naprave.server.ts";
+import { SPLETNE_APLIKACIJE } from "./spletne-aplikacije.ts";
 import { razresiJezikUporabnika } from "./jezik.server.ts";
 import { pozeni, type Program } from "./odpri-program.server.ts";
 import { edenProgram, glasnostZavrnjena, dovoljeniProgrami, izvediUkazNamizja, jeZapomnjen, jeUkazNamizja, namesceniProgrami, oknaZaPreklop, ukazZaProgram } from "./lokalni-namizje.server.ts";
@@ -546,7 +547,8 @@ async function odpriUrl(k: Kontekst, url: string, odv: OdvisnostiLokalnih, izMcp
   // meja zaupanja: ukaz lahko pride tudi iz shranjenega postopka
   const href = urlZaOdpiranje(url);
   if (!href) return napaka("Naslov ni veljaven (samo http ali https, brez uporabniškega imena in gesla).");
-  if (zasebnoNaRacunalniku(new URL(href).hostname)) return napaka("To je zasebna stran (pošta, klepet, gesla, banka): odprite jo sami.");
+  // začasni e-naslov iz kataloga (temp-mail.org) ni lastnikov poštni predal
+  if (zasebnoNaRacunalniku(new URL(href).hostname) && !SPLETNE_APLIKACIJE.some((a) => a.naslov === href)) return napaka("To je zasebna stran (pošta, klepet, gesla, banka): odprite jo sami.");
   // naslov je izbral zunanji pomocnik: tudi DNS mora kazati v javno omrezje
   if (izMcp && !(href.startsWith("https:") && (await jeJavenGostitelj(href, odv)))) return napaka("Naslov kaže v zasebno omrežje ali ga ni mogoče razrešiti: Lina ga ni odprla.");
   const xo = k.program("xdg-open");

@@ -221,9 +221,8 @@ export function filtrirajProjekte(projekti: string[], poizvedba: string): string
  */
 export function izluciImeProjekta(besedilo: string): string | null {
   const b = besedilo.trim();
-  const m = b.match(/(?:program[aeiou]?|projekt[aeiou]?|repozitorij[aeiou]?|aplikacij[aeiou]?|kodo\s+za)\s+['"«»]?([a-zA-Z0-9_\-./]+)['"«»]?/i);
-  if (m && m[1]) {
-    const kandidat = m[1].trim().toLowerCase();
+  for (const m of b.matchAll(/(?:program[aeiou]?|projekt[aeiou]?|repozitorij[aeiou]?|aplikacij[aeiou]?|kodo)(?:\s+(?:za|od|z|s|iz))?\s+['"«»]?([\p{L}\p{N}_\-./]+)['"«»]?/giu)) {
+    const kandidat = m[1]!.toLowerCase();
     const splosne = [
       "svoj", "svojega", "svojih", "svojim", "svojo",
       "tvoj", "tvojega", "tvojih", "tvojim", "tvojo",
@@ -232,10 +231,11 @@ export function izluciImeProjekta(besedilo: string): string | null {
       "uporabnik", "uporabnika", "uporabniku",
       "kode", "koda", "kodo", "kodi",
       "program", "programov", "projekta", "projektov",
-      "naj", "najde", "tudi", "do", "bo", "bi", "lahko", "kako", "kaj", "kdo", "kje", "kot", "da", "in", "pa", "ali", "če", "ce"
+      "naj", "najde", "tudi", "do", "bo", "bi", "lahko", "kako", "kaj", "kdo", "kje", "kot", "da", "in", "pa", "ali", "če", "ce",
+      "v", "na", "o", "ob", "pri", "po", "k", "h", "mi", "ti", "ga", "jo", "se", "si", "je", "so", "sem", "ki", "ko", "ta", "to", "te", "tega", "tam", "tu", "tukaj", "zdaj", "že", "ze", "ne", "ni",
     ];
-    if (!splosne.includes(kandidat)) {
-      return m[1].trim();
+    if (!splosne.includes(kandidat) && !/^(?:tist|moj|tvoj|svoj|na[sš]|drug)\p{L}*$/u.test(kandidat)) {
+      return m[1]!;
     }
   }
   return null;
@@ -297,6 +297,12 @@ export async function poisciIzvornoKodo(poizvedba?: string, dom?: string): Promi
   };
 }
 
+const KODA = String.raw`(?:kod(?:a|e|i|o)(?!\p{L})(?!\s+za\s+(?!program|aplikacij|projekt|lin|safeer|brskalnik|telefon|ra[cč]unalnik))|source(?!\p{L})|repozitorij|program|progrsm|projekt|aplikacij)`;
+/** Med »kje je« in »koda« sme stati samo opis kode: »kje je gumb v tem programu« in »kje dobim program za rezanje« nista vprašanji o njeni poti. */
+const OPIS = String.raw`(?:(?:[zž]e|zdaj|pa|sploh|to[cč]no|vsa|cel\p{L}*|nov\p{L}*|star\p{L}*|zadnj\p{L}*|lokaln\p{L}*|moj\p{L}*|tvoj\p{L}*|svoj\p{L}*|na[sš]\p{L}*|tist\p{L}*|t[aeoi]|tega|izvorn\p{L}*|linin\p{L}*|map[aeio]|kopij\p{L}*|shran\p{L}*|od|s|z)\s+){0,5}`;
+const KJE_KODA = new RegExp(String.raw`(?<!\p{L})(?:kje|v kater\p{L}* map\p{L}*)\s+(?:(?:se|pa|to)\s+)?(?:je|so|nahaja\p{L}*|le[zž]i\p{L}*|i?mam|ima[sš]?|i?ma|sem|najdem)\s+${OPIS}${KODA}`, "u");
+const POT_DO_KODE = new RegExp(String.raw`(?<!\p{L})(?:pot(?:i|jo)?|lokacij\p{L}*|map\p{L}?)\s+(?:tudi\s+)?(?:(?:do|od|s|z)\s+)?${OPIS}(?!projekti(?!\p{L}))${KODA}`, "u");
+
 /**
  * Prepozna, ali lastnik vprasa po poti ali lokaciji kode (svojih programov ali drugih programov na sistemu).
  */
@@ -304,11 +310,7 @@ export function vprasanjeOPotiKode(besedilo: string): boolean {
   const b = besedilo.trim().toLowerCase();
   if (!b) return false;
 
-  const imaKodo = /kod[aeiou]|izvorn[aeiou]|repozitorij|program|progrsm|projekt|aplikacij/i.test(b);
-  const imaPotAliKje = /pot[iea]?|map[aeiou]|kjer|kje\b|lokacij|najde[sš]?|najti|poi[sš][cč]i/i.test(b);
-  const imaSubjekt = /tvoj|svoj|sebi|lin[aeiou]|moj|mojih|drug[iaou]|ostali|uporabnik|računalnik|racunalnik|telefon|program|progrsm|projekt/i.test(b);
-
-  if (imaKodo && imaPotAliKje && (imaSubjekt || b.includes("kje"))) {
+  if (KJE_KODA.test(b) || POT_DO_KODE.test(b)) {
     // ukaz za delo (naredi, ustvari, napisi, izboljsaj ...) brez izrecnega vprasanja po poti ni iskanje poti: gre za nalogo (lastnik 12. 12. 2026)
     if (/\b(?:naredi|ustvari|napi[sš]i|pripravi|izbolj[sš]aj|analiziraj|za[zž]eni|po[zž]eni|dodaj|popravi|razvij|zgradi|oblikuj|skiciraj)\b/i.test(b) && !/\bkje\b|\bpot\s+do\b|\bkak[sš]n\w*\s+pot|v\s+kateri\s+map|lokacij/i.test(b)) return false;
     if (/ustvari.*kopij|naredi.*kopij|odstrani.*kopij/i.test(b)) return false;

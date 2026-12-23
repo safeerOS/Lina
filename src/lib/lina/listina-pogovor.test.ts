@@ -138,13 +138,25 @@ describe("A5: »da« deluje tudi, ko listino ponudi oznaka modela (ne le neposre
         const besedilo = klicev++ === 0 ? "Lotim se tega. [[orkestrator: Popravi napako v skripti ~/projekti/orodje/zazeni.py:\n1. Preberi skripto zazeni.py\n2. Popravi napako v njej in preveri]]" : "V redu.";
         return Response.json({ candidates: [{ content: { parts: [{ text: besedilo }] }, finishReason: "STOP" }] });
       }) as typeof fetch;
-      const ponudba = await asistentPogovor("Ali lahko pogledaš, kaj je narobe s skripto zazeni.py v mapi orodje?", token, dir);
+      const ponudba = await asistentPogovor("Orodje mi zadnje dni dela težave, kaj predlagaš?", token, dir);
       assert.match(ponudba.zgodovina.at(-1)?.besedilo ?? "", /odgovorite »da«/, "vabilo je tudi na poti z oznako");
       assert.match(ponudba.zgodovina.at(-1)?.besedilo ?? "", /Načrt:\n1\. Preberi skripto[\s\S]*\n2\. Popravi napako/, "nacrt je viden v pogovoru, ker ga »da« potrdi");
       assert.equal(zapisan(dir), true, "listina je vezana na Linino sporočilo");
       assert.equal((await orkestrator(dir).seznam()).length, 0);
       await asistentPogovor("da", token, dir);
       assert.equal((await orkestrator(dir).seznam()).length, 1);
+      // 0.2.64: naročilo o povedani datoteki se začne samo; naročilo, ki samo bere, zapisa ne odobri vnaprej
+      const { mkdir, writeFile } = await import("node:fs/promises");
+      await mkdir(path.join(dir, "projekti/orodje"), { recursive: true });
+      await writeFile(path.join(dir, "projekti/orodje/zazeni.py"), "print(1)\n");
+      for (const [naročilo, odobren] of [["Ali lahko pogledaš, kaj je narobe v ~/projekti/orodje/zazeni.py?", undefined], ["popravi napako v ~/projekti/orodje/zazeni.py", true]] as const) {
+        for (const n of await orkestrator(dir).seznam()) await orkestrator(dir).ustavi(n.id).catch(() => undefined);
+        const prej = new Set((await orkestrator(dir).seznam()).map((n) => n.id));
+        await asistentPogovor(naročilo, token, dir);
+        const nova = (await orkestrator(dir).seznam()).filter((n) => !prej.has(n.id));
+        assert.equal(nova.length, 1, naročilo);
+        assert.equal((await orkestrator(dir).preberi(nova[0]!.id))!.odobrenNacrt, odobren, naročilo);
+      }
       for (const n of await orkestrator(dir).seznam()) await orkestrator(dir).ustavi(n.id).catch(() => undefined);
     } finally {
       globalThis.fetch = praviFetch;

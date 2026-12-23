@@ -148,7 +148,7 @@ export function urnikNarocila(navodilo: string): UrnikRutine | null {
   return u === "nejasno" ? null : u;
 }
 
-function vUrnikRutine(u: Urnik): UrnikRutine | "nejasno" {
+export function vUrnikRutine(u: Urnik): UrnikRutine | "nejasno" {
   if (u.vrsta === "interval") {
     const { minut } = u;
     if (minut < NAJMANJ_MINUT || minut > NAJVEC_MINUT) return "nejasno";

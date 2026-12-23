@@ -15,7 +15,7 @@ import { constants } from "node:fs";
 import { link, lstat, readdir, readFile, unlink } from "node:fs/promises";
 import path from "node:path";
 import { ownerExists, requireOwner } from "./auth.server.ts";
-import { mejeOrodijOrkestratorja } from "./claude-naloge.server.ts";
+import { besedeNaloge, mejeNaloge, zNarocilom } from "./dovoljenje-iz-narocila.server.ts";
 import { zakrijSkrivnosti } from "./cilj-naloge.ts";
 import { casKlica, cilj, cisto, dejanjaNaloge, izberiRazveljavitev, ORODJA_RAZVELJAVITVE, type VrnitveNaloge } from "./dnevnik-dejanj.ts";
 import { razresiJezikUporabnika } from "./jezik.server.ts";
@@ -234,9 +234,9 @@ const SKRAJSANO = "[skrajsano zaradi dolzine]";
 const sha = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
 const niz = (v: unknown) => (typeof v === "string" ? v : "");
 
-/** Ista meja kot dovoljenaPot(…, "pisi") v orkestrator-orodja (ta ni izvozena): dovoljena mapa, brez skritih delov, podatkov Line in prepovedanih map. */
-async function smePisati(root: string, pot: string): Promise<boolean> {
-  const m = await mejeOrodijOrkestratorja(root);
+/** Meja branja, ker poznejši »ne spreminjaj ~/x« razveljavitve ne sme ustaviti; sicer ista meja kot dovoljenaPot(…, "pisi") v orkestrator-orodja (ta ni izvozena): dovoljena ali v naročilu naloge povedana mapa, brez skritih delov, podatkov Line in prepovedanih map. */
+async function smePisati(root: string, s: StanjeNaloge, pot: string): Promise<boolean> {
+  const m = await zNarocilom(() => besedeNaloge(root, s), () => mejeNaloge(root, "beri"));
   if (m.prepovedane.some((x) => znotrajPoti(x, pot, true))) return false;
   const seja = path.relative(path.join(m.podatki, "zunanja-koda"), pot).split(/[\\/]+/);
   if (/^zk-[0-9a-f]{16}$/.test(seja[0]!) && seja[1] === "delo") return !seja.some((d) => d.startsWith("."));
@@ -388,7 +388,7 @@ async function razveljaviKlic(root: string, jezik: "sl" | "en", s: StanjeNaloge,
     }
     const dovoli = async (p: string) => {
       const prava = await kanonicnaPot(p);
-      return prava && (await smePisati(root, prava)) ? { pot: prava } : { napaka: "" };
+      return prava && (await smePisati(root, s, prava)) ? { pot: prava } : { napaka: "" };
     };
     const r = await povrniSklop(root, sklop, { dovoli }).catch(() => null);
     if (!r) return izid(false, "premikNejasen");
@@ -411,7 +411,7 @@ async function razveljaviKlic(root: string, jezik: "sl" | "en", s: StanjeNaloge,
   if (stavek && cas && Date.now() - Date.parse(cas.do) > DAN_MS) return izid(false, "staro", surova, { cas: opis });
   // razresena pot mora biti enaka zapisani: mapa, ki je medtem postala povezava, ne preusmeri razveljavitve
   const pot = await kanonicnaPot(surova);
-  if (!pot || !istaPot(pot, path.normalize(surova)) || !(await smePisati(root, pot))) return izid(false, "pot", surova);
+  if (!pot || !istaPot(pot, path.normalize(surova)) || !(await smePisati(root, s, pot))) return izid(false, "pot", surova);
   // kopija, ki jo je naredil PRAV TA klic (po casu izvedbe): novejsa kopija iste poti je lahko iz druge naloge ali razveljavitve
   const vse = await seznamKopij(root).catch(() => null);
   const kopije = (vse ?? []).filter((x) => x.pot === pot);

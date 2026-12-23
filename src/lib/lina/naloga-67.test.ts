@@ -393,8 +393,8 @@ describe("naloga 67 (4): dnevnik dejanj agenta", () => {
     const UCINKI: Record<"nic" | "tu" | "zunaj" | "oboje", string> = {
       nic: "kernel_preberi isci_splet preberi_stran preberi_novice preberi_github preberi_slack brskaj_splet knjige kripto_trg vsakdan vprasaj_svetovalca odpri_zunanjo_kodo preglej_kodo oznaci_najdbo zazeni_preizkuse"
         + " poln_preizkus vklopi_linin_zaslon ustavi_linin_zaslon dovoli_okno_racunalnika dovoli_datoteko_na_zaslonu izberi_aplikacijo_za_preizkus preveri_aplikacijo_na_napravi",
-      tu: "zapisi_datoteko uredi_kodo dodaj_na_konec shrani_nov_zip shrani_commit shrani_datoteke_z_zaslona shrani_prenose_z_zaslona premakni_datoteke kernel_zapisi ustvari_opomnik nalozbe osebne_finance"
-        + " ustvari_delovno_kopijo odstrani_delovno_kopijo sifriraj_mapo pripravi_zaupno_gradnjo preberi_zaupni_izid",
+      tu: "zapisi_datoteko uredi_kodo dodaj_na_konec shrani_nov_zip shrani_commit shrani_datoteke_z_zaslona shrani_prenose_z_zaslona premakni_datoteke kopiraj_datoteke kernel_zapisi ustvari_opomnik nalozbe osebne_finance"
+        + " ustvari_delovno_kopijo odstrani_delovno_kopijo sifriraj_mapo pripravi_zaupno_gradnjo preberi_zaupni_izid pozeni_skripto",
       zunaj: "poslji_slack potisni_vejo",
       // lahko kaj poslje ali odda zunaj racunalnika, sled pa pusti tudi na njem
       oboje: "kernel_ukaz kernel_adb orca n8n dodeli_pomocniku ustvari_sliko dejanje_v_oknu_racunalnika klik_v_oknu_racunalnika vnos_v_aplikaciji vnos_na_napravi naprava_poslji_besedilo naprava_poslji_datoteko"

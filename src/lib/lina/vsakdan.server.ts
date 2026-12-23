@@ -298,7 +298,8 @@ async function kolesa(iskani: string, odv: VsakdanOdv): Promise<string[]> {
 
 async function radio(iskano: string, odv: VsakdanOdv): Promise<string[]> {
   let postaje: O[] = [];
-  for (const polje of ["name", "tag"]) {
+  // mesto in drzava sele, ko ni postaje s tem imenom ali zvrstjo (»radio z Islandije«)
+  for (const polje of ["name", "tag", "state", "country"]) {
     postaje = sez(await json(`https://all.api.radio-browser.info/json/stations/search?${polje}=${encodeURIComponent(iskano)}&limit=5&hidebroken=true&order=votes&reverse=true`, odv)).map(obj);
     if (postaje.length) break;
   }
@@ -317,7 +318,7 @@ async function beseda(iskana: string, jeziki: string[], odv: VsakdanOdv): Promis
     for (const t of new Set([naslov, naslov.toLowerCase()])) {
       const r = obj(await json(`https://${j}.wiktionary.org/w/api.php?action=query&titles=${encodeURIComponent(t)}&prop=extracts%7Cinfo&explaintext=1&inprop=url&redirects=1&format=json&formatversion=2`, odv));
       const p = obj(sez(obj(r.query).pages)[0]);
-      const opis = typeof p.extract === "string" ? varnoEnaVrstica(p.extract.replace(/^=+\s*(.*?)\s*=+$/gm, "$1:"), 1500) : "";
+      const opis = typeof p.extract === "string" ? varnoEnaVrstica(p.extract.replace(/^=.*=$/gm, (v) => `${v.replaceAll("=", "").trim()}:`), 1500) : "";
       if (opis) return [`${niz(p.title)}: ${opis}`, `Vir: Wikislovar (${j}, CC BY-SA 4.0) ${samoHttps(p.fullurl) ?? ""}`.trim()];
     }
   }

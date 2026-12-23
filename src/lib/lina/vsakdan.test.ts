@@ -249,6 +249,10 @@ test("beseda: velika zacetnica, anglesko kot rezerva, »|« ne loci naslovov", a
   assert.equal(besedilo(await izvediVsakdan({ dejanje: "beseda", poizvedba: "Hiša" }, a.odv)), "hiša: Slovenščina: hiša, samostalnik\nVir: Wikislovar (sl, CC BY-SA 4.0) https://sl.wiktionary.org/wiki/hi%C5%A1a");
   const b = poNaslovu({ "https://": { query: { pages: [{ missing: true }] } } });
   assert.match(napaka(await izvediVsakdan({ dejanje: "beseda", poizvedba: "a|b" }, b.odv)), /Wikislovarju ni/);
+  // dolga vrstica enačajev v tujem besedilu ne sme zamrzniti Line
+  const dolga = { query: { pages: [{ title: "hiša", extract: `${"=".repeat(20_000)}x\n${"= ".repeat(10_000)}\nhiša`, fullurl: "https://sl.wiktionary.org/wiki/x" }] } }, od = process.cpuUsage();
+  await izvediVsakdan({ dejanje: "beseda", poizvedba: "hiša" }, poNaslovu({ "https://": dolga }).odv);
+  assert.ok(process.cpuUsage(od).user / 1000 < 1000);
   assert.deepEqual(b.klici.map((k) => [new URL(k).hostname, new URL(k).searchParams.get("titles")]), [["sl.wiktionary.org", "a b"], ["en.wiktionary.org", "a b"]]);
 });
 

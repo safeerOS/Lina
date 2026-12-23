@@ -88,7 +88,7 @@ export class IzvajalecOrkestrator implements Izvajalec {
     if (this.aktivne.has(naloga.id)) throw new Error("Naloga s tem id ze tece.");
 
     // ponavljanje (»vsak dan ob 7h ...«) je rutina ali vprasanje, nikoli enkratna naloga (ista pot kot pogovor na racunalniku)
-    const rutina = await (await import("./rutine.server.ts")).rutinaIzBesed(this.root, naloga.besedilo, { naloga: true });
+    const rutina = await (await import("./rutine.server.ts")).rutinaIzBesed(this.root, naloga.besedilo, { naloga: true, signal: new AbortController().signal });
     if (rutina) return naDogodek({ vrsta: "izid", ok: true, besedilo: rutina.besedilo });
 
     const o = orkestrator(this.root);

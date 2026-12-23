@@ -3,6 +3,7 @@
  * kratkega povzetka pravil za sistemsko navodilo asistentke. Popolnoma loceno od skila za klice.
  */
 import { SKILI_ASISTENTKE_MD } from "./skili-asistentka.generated.ts";
+import { znanjeAplikacij } from "./spletne-aplikacije.ts";
 
 export type SkilAsistentke = { ime: string; razlicica: number; oznaka: string; pravila: string };
 
@@ -138,5 +139,5 @@ export function znanjeTeme(besedilo: string): string {
       const znanje = md.split(`\n## ${t.razdelek ?? "ZNANJE"}\n`)[1]?.split("\n## ")[0]?.replace(/\s+/g, " ").trim();
       return znanje ? ` ${t.naslov} (uporabi pri delu; razlagaj po svoje in kratko): ${znanje}` : "";
     })
-    .join("");
+    .join("") + znanjeAplikacij(besedilo);
 }

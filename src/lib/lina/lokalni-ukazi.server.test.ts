@@ -988,6 +988,13 @@ describe("F3 odpri example.com: ista vrata, zasebne strani ne", () => {
     assert.equal((await izvediLokalniUkaz(await koren(), { vrsta: "odpri_url", url: "javascript:alert(1)" }, zla.odv)).ok, false);
     assert.equal(zla.zagoni.length, 0);
 
+    // začasni e-naslov, ki ga Lina pozna, ni lastnikova pošta; drug naslov iste strani in druga pošta ostaneta zaprta
+    for (const [url, uspeh] of [["https://temp-mail.org/en/", true], ["https://10minutemail.com/", true], ["https://temp-mail.org/en/view/abc", false], ["https://mail.google.com/", false]] as const) {
+      const m = lazno();
+      assert.equal((await izvediLokalniUkaz(await koren(), { vrsta: "odpri_url", url }, m.odv)).ok, uspeh, url);
+      assert.deepEqual(m.zagoni, uspeh ? [["xdg-open", url]] : [], url);
+    }
+
     const izkl = await koren();
     await writeJson(izkl, "upravljanje-zaslona.json", { vklopljen: false });
     const suho = await koren();

@@ -325,7 +325,7 @@ function naravaEn(o: Odsek, { vprasalna, vljudna, ura }: Okolica): Narava {
 }
 
 /** Ura v delu dneva; null = protislovje (»ob 19 zjutraj«) ali dvoumje (»ob 12 zvečer«). */
-function uraVDelu(u: number, del: Del): number | null {
+export function uraVDelu(u: number, del: Del): number | null {
   if (del === "zjutraj" || del === "dopoldne") return u >= 1 && u <= 11 ? u : null;
   if (del === "popoldne") return u >= 1 && u <= 11 ? u + 12 : u >= 12 ? u : null;
   if (del === "zvecer") return u >= 4 && u <= 11 ? u + 12 : u >= 16 ? u : null;
@@ -458,11 +458,20 @@ export function prosiZaPonavljanje(besedilo: string): boolean {
   return r.izid === "urnik" || (r.izid === "vprasanje" && !r.odlomek);
 }
 
+/** »preimenuj slike po datumu, vsak dan štej od 01 naprej«: »vsak dan« deli stvari, ki se štejejo, in ni urnik; »vsak dan začni z 1 uro branja« je. */
+const STETJE = /(?<!\p{L})(?:za\s+)?vsak\p{L}*\s+(?:dan|teden|mesec|leto)\s+(?:[sš]tej|o?[sš]tevil[cč]i|za[cč]ni)(?:te)?(?:\s+(?:znova|spet|[sš]tevilke|[sš]teti))*\s+(?:od|z|s|pri)\s+0*[01](?:\s+naprej)?(?=\s*(?:$|[,.;!?]|(?:in|ter|pa)(?!\p{L})))|(?<!\p{L})(?:count|number|start|restart|begin)\s+(?:each|every)\s+(?:day|week|month|year)\s+(?:from|at|with)\s+0*[01](?:\s+(?:onwards?|on|up))?(?=\s*(?:$|[,.;!?]|and(?!\p{L})))/giu;
+/** Ob drugi uri v stavku (»vsak dan štej od 01, ob 8 mi povej«) ni jasno, kaj se ponavlja: besedilo ostane celo in Lina vpraša. */
+const brezStetja = (s: string): string => {
+  const b = s.replace(STETJE, " ");
+  return b === s || casovniCleni(b).cl.some((c) => c.v === "U") ? s : b;
+};
+
 const OMEMBA = /(?<!\p{L})(?:vsak(?:ic|okrat|dan|o?(?:dnevn|letn|mesecn)\p{L}*)|(?:pol|stirinajst)?(?:dnevn|tedensk|mesecn|urn)(?!ik)\p{L}*|(?:nocn|jutranj|vecern)\p{L}*|redno|stalno|vedno|zmeraj|odslej|poslej|kadar(?:koli)?|ponavlja\p{L}*|daily|weekly|monthly|hourly|nightly|yearly|everyday|regularly|constantly|always|whenever|recurring|repeat\p{L}*|routinely|keep|maintain|monitor)(?!\p{L})/u;
 /** »javi mi, ko pade cena«: enkratna naloga na dogodek ne caka; »povej, ko bo končano« je samo zaporedje. */
 const CAKA_DOGODEK = /(?<!\p{L})(?:obvesti|opozori|sporoci|javi|povej|alert|notify|tell|warn|let me know)(?!\p{L}).{0,40}?(?<!\p{L})(?:ko|when|once|as soon as)(?!\p{L})(?!.{0,30}(?:konc|narejen|gotov|done|finish|complete|ready))/u;
 /** Neodvisna mreza pod razclenjevalnikom: v stavku je kjer koli ponavljanje, tudi v pripovedi ali kot lastnost (»tedensko poročilo«), ne pa »za vsak račun«. */
-export function omenjaPonavljanje(besedilo: string): boolean {
+export function omenjaPonavljanje(celo: string): boolean {
+  const besedilo = brezStetja(celo);
   const b = brezStresic(besedilo).replace(/\s+/g, " ");
   return OMEMBA.test(b) || CAKA_DOGODEK.test(b) || [...b.matchAll(/(?<!\p{L})(?:vsak|slehern|every|each)\p{L}* ([\p{L}\d]+)/gu)].some((m) => !ZNANE_STVARI.test(m[1]!) && !DELI_BESEDILA.test(m[1]!)) || casovniCleni(besedilo).cl.some((c) => c.v === "P");
 }
@@ -589,7 +598,7 @@ function samoZaimek(cl: readonly Clen[], en: boolean): boolean {
  */
 export function razumiPonavljanje(besedilo: string, { narocilo = false }: { narocilo?: boolean } = {}): Razumevanje {
   if (UKAZ_ENKRAT_RE.test(besedilo)) return { izid: "ni", cas: false };
-  const { cl, en } = casovniCleni(ciljIzUkazaZagona(besedilo));
+  const { cl, en } = casovniCleni(brezStetja(ciljIzUkazaZagona(besedilo)));
   const ni: Razumevanje = { izid: "ni", cas: cl.some((c) => c.v === "U" || c.v === "D" || c.v === "N") };
   const rutina = narocaRutino(cl);
   // »ustvari rutino vsak dan ob 7h«: KAJ naj se ponavlja, ni povedano (shranjena bi vsak dan ustvarjala rutino)

@@ -17,7 +17,7 @@ import { IzvajalecLina } from "./izvajalec-zdruzeni.server.ts";
 import { IzvajalecOrkestrator } from "./izvajalec-orkestrator.server.ts";
 import { shraniIzbiroJezika } from "./jezik.server.ts";
 import { shraniLastniStreznik } from "./keys.server.ts";
-import { koledarSeznam } from "./koledar.server.ts";
+import { dodajZapis, koledarSeznam } from "./koledar.server.ts";
 import { razberiLokalniUkaz } from "./lokalni-ukazi.ts";
 import { sestaviTokIzOpisa } from "./n8n.ts";
 import { zaznajOdpiranjePrograma } from "./odpri-program.server.ts";
@@ -44,7 +44,9 @@ async function vOkolju(delo: (o: Okolje) => Promise<void>, { model = "V redu.", 
     await ukazClaudeNalog(token, { ukaz: "mape", mape: [path.join(dom, "Dokumenti"), path.join(dom, "Prejeto")] }, dir);
     await ukazClaudeNalog(token, { ukaz: "prepovedane", mape: [] }, dir);
     await shraniLastniStreznik({ naslov: "http://127.0.0.1:3192/v1", key: "izmisljen-kljuc-preizkusa-1234", model: "auto", uporabiZaPogovor: true }, token, dir);
-    globalThis.fetch = async () => {
+    globalThis.fetch = async (_: unknown, init?: RequestInit) => {
+      // pogovorni urnik, spored in presoja naročila so ločena vprašanja modelu (urnik-iz-pogovora-0264, spored-iz-pogovora-0264, presoja-narocila-0264); ta jih ne zna, zato odloči koda ali lastnik
+      if (/"name":"(?:razberi_urnik|presoja_narocila|vprasanje_o_sporedu)"/.test(String(init?.body ?? ""))) return new Response(JSON.stringify({ choices: [{ message: { content: "?" }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1 } }), { status: 200 });
       const k = klici ? klici(dom)[klicev++] : klicev++ ? undefined : klic?.(dom);
       const message = k ? { content: null, tool_calls: [{ id: `k${klicev}`, type: "function", function: { name: k[0], arguments: JSON.stringify(k[1]) } }] } : { content: typeof model === "string" ? model : await model() };
       return new Response(JSON.stringify({ choices: [{ message, finish_reason: k ? "tool_calls" : "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1 } }), { status: 200 });
@@ -103,8 +105,8 @@ describe("pogovor: rutina ali vprasanje pred vsemi enkratnimi potmi", () => {
     assert.doesNotMatch(await s("preveri vsako vrstico in povej vsoto"), /Priponko sem obdelala enkrat/);
   }, { model: "Vsota je 6. Za vsak dan ob 7.00 sem ustvarila rutino." }));
   it("brez ure: 9.00, kar Lina pove; enak stavek ne naredi druge rutine", () => vOkolju(async (o) => {
-    assert.match(await o.povej("vsak dan preveri pošto"), /Ure v stavku ni, zato sem izbrala 9\.00/);
-    assert.doesNotMatch(await o.povej("vsak dan ob 9h preveri pošto"), /Ure v stavku ni/);
+    assert.match(await o.povej("vsak dan preveri pošto"), /Točne ure v stavku ni, zato sem izbrala 9\.00/);
+    assert.doesNotMatch(await o.povej("vsak dan ob 9h preveri pošto"), /ure v stavku ni/i);
     await o.povej("vsak dan preveri pošto");
     assert.equal((await o.rutine()).length, 2);
   }));
@@ -112,9 +114,37 @@ describe("pogovor: rutina ali vprasanje pred vsemi enkratnimi potmi", () => {
     assert.match(await o.povej("every day at 7 check the folder"), /^Saved the routine .*every day at 07:00/);
     assert.equal(await o.povej("every month send the report"), VPRASANJE_URNIKA.en);
   }, { en: true }));
-  it("ponavljajoc opomnik ne gre v koledar kot enkraten; Lina to pove", () => vOkolju(async (o) => {
-    assert.match(await o.povej("opomni me vsak dan ob 7 na tablete"), /Koledar zna samo enkraten opomnik, zato ponavljajočega nisem zapisala/);
+  it("vprašanje o drugem dnevu odgovori koda iz koledarja, v jeziku vprašanja", () => vOkolju(async (o) => {
+    assert.match(await o.povej("kaj imam v petek?"), /^(?:Za (?:danes|jutri|dan petek, .*) nimate|Ni) dogodkov ali opomnikov/);
+    assert.match(await o.povej("what do I have on Friday?"), /^You have no events or reminders: Friday/);
+    assert.match(await o.povej("kaj imam ta teden"), /^(?:Ni|Za danes nimate) dogodkov ali opomnikov/);
+    assert.equal(await o.nalog(), 0);
+  }));
+  it("vprašanje po sporedu v pogovornem jeziku: dan pove presoja, dogodke koda; navadno sporočilo gre v pogovor", () => vOkolju(async (o) => {
+    const prej = globalThis.fetch, vprasana: string[] = [], j = new Date(), jutri = new Date(j.getFullYear(), j.getMonth(), j.getDate() + 1).toLocaleDateString("sv-SE");
+    await dodajZapis(o.dir, { vrsta: "dogodek", naslov: "Zobar", cas: `${jutri}T09:00` });
+    globalThis.fetch = async (u: RequestInfo | URL, init?: RequestInit) => {
+      const b = String(init?.body ?? "");
+      if (!b.includes('"name":"vprasanje_o_sporedu"')) return prej(u, init);
+      assert.ok(!b.includes("Zobar"), "koledar ne gre k modelu");
+      const da = b.includes("kva mam jutr");
+      vprasana.push(da ? "da" : "ne");
+      return new Response(JSON.stringify({ choices: [{ message: { content: null, tool_calls: [{ id: "s", type: "function", function: { name: "vprasanje_o_sporedu", arguments: JSON.stringify({ drugo: !da, spored: da, od: jutri, do: jutri }) } }] }, finish_reason: "tool_calls" }], usage: { prompt_tokens: 1, completion_tokens: 1 } }), { status: 200 });
+    };
+    assert.equal(await o.povej("ej lina kva mam jutr vse, da vem kdaj vstat"), "Za jutri imate 1:\n• 09:00 dogodek: Zobar");
+    for (const s of ["a imam kakšen sestanek preveč? mislim, da delam preveč", "kaj imam jutri zvečer za večerjo"]) assert.equal(await o.povej(s), "V redu.", s);
+    assert.deepEqual([vprasana, await o.nalog()], [["da", "ne", "ne"], 0]);
+  }));
+  it("ponavljajoc opomnik ne gre v koledar kot enkraten: opomni ga rutina, za vnos v koledar in nejasen urnik pa Lina to pove", () => vOkolju(async (o) => {
+    for (const s of ["vpiši v koledar vsak dan ob 7 tablete", "opomni me vsak dan ob 7 na tablete v koledarju", "opomni me vsak mesec na položnice"]) assert.match(await o.povej(s), /Koledar zna samo enkraten opomnik, zato ponavljajočega nisem zapisala/, s);
     assert.deepEqual([await koledarSeznam(o.token, o.dir), await o.rutine(), await o.nalog()], [[], [], 0]);
+    assert.match(await o.povej("opomni me vsak dan ob 7 na tablete"), /^Shranila sem rutino »opomni me vsak dan ob 7 na tablete« \(vsak dan ob 07:00/);
+    assert.deepEqual([await koledarSeznam(o.token, o.dir), await o.nalog()], [[], 0]);
+    // ob teku model izve, naj opomni v odgovoru in v koledar ne zapisuje
+    await preveriInPozeniRutine(o.dir, Date.now() + 86_400_000 * 2);
+    for (const konec = Date.now() + 20_000; Date.now() < konec && !(await orkestrator(o.dir).seznam()).length; ) await new Promise((r) => setTimeout(r, 20));
+    const n = (await orkestrator(o.dir).seznam())[0]!;
+    assert.match(n.cilj, /opomni me vsak dan ob 7 na tablete[\s\S]*v koledar ne zapisuj/);
   }));
   it("pripoved in odgovor brez naloge gresta v pogovor, brez vprasanja o urniku", () => vOkolju(async (o) => {
     for (const s of ["povej, koliko računov pride vsak mesec", "vsak mesec plačujem 50 EUR za elektriko, je to preveč?", "vsak mesec"]) assert.doesNotMatch(await o.povej(s), /urnika ne razumem|rutino/, s);

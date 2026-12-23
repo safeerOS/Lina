@@ -43,6 +43,7 @@ import {
   type VrstaMerila,
   type RazlogProjekta,
   razclemiCiljNaKorake,
+  dodajBesede,
   dodajDopolnilo,
   narocilaKroga,
   razdeliBesedilo,
@@ -187,7 +188,7 @@ export async function preberiAktivniProjekt(root: string): Promise<Projekt | nul
 /** Naloga, kot jo vidi G4: cilj in delovna mapa (null = v cilju ni ene same). */
 type DeloVMapi = { cilj: string; mapa: string | null };
 /** Neznan glagol je sprememba (samoBere je zaprt seznam); spreminjaDatoteke pozna tudi angleške. */
-const pise = (cilj: string): boolean => spreminjaDatoteke(cilj) || !samoBere(cilj);
+export const pise = (cilj: string): boolean => spreminjaDatoteke(cilj) || !samoBere(cilj);
 /** Brez povedane mape steje delo na datotekah: »znebi se starih datotek« ga pove tudi z neznanim glagolom, »izračunaj 5+6« in »povej vic« ne. */
 const OMENJA_DATOTEKE = /(?<!\p{L})(?:datotek|map(?:a|e|i|o|ah)(?!\p{L})|dokument|slik|fot(?:k|ograf)|posnet|video|glasb|arhiv|dvojnik|ko[sš](?!\p{L})|smeti|namizj|disk|files?(?!\p{L})|folder|director(?:y|ies)|pictures?(?!\p{L})|photo|images?(?!\p{L})|document|music(?!\p{L})|downloads?(?!\p{L})|desktop|trash|duplicate|zapisk|bele[zž]k|(?:notes?|logs?|backups?)(?!\p{L}))|\p{L}\.(?:pdf|docx?|xlsx?|csv|txt|md|jpe?g|png|zip|mp[34]|py|sh|js|ts|html?|json)(?!\p{L})/iu;
 const pisePoDatotekah = (cilj: string): boolean => spreminjaDatoteke(cilj) || (!samoBere(cilj) && OMENJA_DATOTEKE.test(cilj));
@@ -456,11 +457,14 @@ export async function odpriProjekt(
   moznosti: {
     jezik?: "sl" | "en";
     delovnaMapa?: string | null;
+    svezaMapa?: boolean;
     izvornaMapa?: string | null;
     merila?: Merilo[];
     neBom?: string[];
     potrdiTakoj?: boolean;
     proracun?: Partial<Proracun>;
+    /** Cela lastnikova sporočila, iz katerih sme nastati dovoljenje; brez njih vpraša vse kot prej. */
+    besede?: readonly string[];
   } = {},
 ): Promise<Projekt> {
   const dir = resolveDataDir(root);
@@ -545,11 +549,13 @@ export async function odpriProjekt(
     koraki,
     dokazi: [],
     delovnaMapa: moznosti.delovnaMapa ?? null,
+    ...(moznosti.svezaMapa && moznosti.delovnaMapa ? { svezaMapa: true } : {}),
     izvornaMapa: moznosti.izvornaMapa ?? null,
     nalogaOrkestratorja: null,
     agenti: [],
     sporocilaLastnika: nadaljevanje,
     ...(nadaljevanje.length ? { nadaljevanj: nadaljevanje.length } : {}),
+    ...(moznosti.besede?.length ? { besede: moznosti.besede.reduce<string[]>((v, b) => dodajBesede(v, b), []) } : {}),
     poraba: { korakiModela: 0, zetoni: 0, casMs: 0 },
     proracun: { ...PRIVZETI_PRORACUN, ...moznosti.proracun },
     zacetek: zdaj,
@@ -782,6 +788,7 @@ async function nadaljujProjektNotranje(root: string, projektId: string, naloge: 
     faza: "izvajam",
     razlog: null,
     sporocilaLastnika: popravek ? dodajDopolnilo(p, popravek) : p.sporocilaLastnika,
+    ...(popravek ? { besede: dodajBesede(p.besede, o.popravek!) } : {}),
     // lastnikov »Nadaljuj« je nova odločitev (števec od začetka); samodejno nadaljevanje šteje do meje
     samodejno: o.samodejno ? (p.samodejno ?? 0) + 1 : 0,
     // tudi že dokazana merila se izmerijo znova: nadaljevanje lahko podre, kar je prej delovalo
@@ -810,7 +817,8 @@ export function povrniNadaljevanje(root: string, prej: Projekt, popravek?: strin
     // shortcut: ob polni meji NAJVEC_SPOROCIL_LASTNIKA odrezano najstarejse sporocilo ni povrnjeno; nadgradi, ce meja postane majhna
     const i = popravek ? sporocila.lastIndexOf(ocistiPopravek(popravek)) : -1;
     if (i >= 0) sporocila.splice(i, 1);
-    return { ...sveze, faza: prej.faza, razlog: prej.razlog, samodejno: prej.samodejno, ucinki: prej.ucinki, vKrogu: prej.vKrogu, merila: prej.merila, koraki: prej.koraki, sporocilaLastnika: sporocila };
+    const j = popravek ? (sveze.besede ?? []).lastIndexOf(dodajBesede([], popravek)[0]!) : -1;
+    return { ...sveze, faza: prej.faza, razlog: prej.razlog, samodejno: prej.samodejno, ucinki: prej.ucinki, vKrogu: prej.vKrogu, besede: sveze.besede?.filter((_, n) => n !== j), merila: prej.merila, koraki: prej.koraki, sporocilaLastnika: sporocila };
   });
 }
 
@@ -1542,7 +1550,7 @@ export function oznacNiNarejeno(root: string, projektId: string, razlog: RazlogP
 /**
  * 4/4: Nadaljnje sporočilo lastnika med tekom projekta pripne tekočemu projektu (ne odpre ločenega klepeta).
  */
-async function odgovorVProjektNotranje(root: string, projektId: string, besedilo: string): Promise<Projekt | null> {
+async function odgovorVProjektNotranje(root: string, projektId: string, besedilo: string, odLastnika: boolean): Promise<Projekt | null> {
   const p = await preberiProjekt(root, projektId);
   if (!p || p.faza === "narejeno" || p.faza === "ni-narejeno") return null;
   const cist = besedilo.normalize("NFC").trim();
@@ -1550,10 +1558,14 @@ async function odgovorVProjektNotranje(root: string, projektId: string, besedilo
   return zapisiProjektNotranje(root, {
     ...p,
     sporocilaLastnika: dodajDopolnilo(p, cist),
+    besede: dodajBesede(p.besede, besedilo, odLastnika),
     ...(p.vKrogu ? { vKrogu: p.vKrogu + razdeliBesedilo(cist).length } : {}),
   });
 }
 
-export function odgovorVProjekt(root: string, projektId: string, besedilo: string): Promise<Projekt | null> {
-  return vVrstiZapisa(root, projektId, () => odgovorVProjektNotranje(root, projektId, besedilo));
+/** odLastnika: sporočilo je dokazano lastnikovo (ne s sistemske vtičnice); drugačno dovoljenja ne da in zapis spet vpraša. */
+export function odgovorVProjekt(root: string, projektId: string, besedilo: string, odLastnika = false): Promise<Projekt | null> {
+  return vVrstiZapisa(root, projektId, () => odgovorVProjektNotranje(root, projektId, besedilo, odLastnika));
 }
+/** Lastnikov odgovor nalogi projekta: velja tudi za naloge, ki projekt nadaljujejo. */
+export const dodajBesedeProjektu = (root: string, projektId: string, beseda: string, dokazano: boolean | "iskanje"): Promise<Projekt | null> => spremeniProjekt(root, projektId, (p) => ({ ...p, besede: dodajBesede(p.besede, beseda, dokazano) }));

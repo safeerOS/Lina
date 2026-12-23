@@ -199,7 +199,7 @@ const imeKopije = (v: string, umik: string) => path.join(path.dirname(v), `${pat
 type ZapisiKopijo = (vir: BigIntStats, kopija: BigIntStats, sha: string) => Promise<void>;
 
 /** vir: odprt izvirnik; odpre in zapre ga premakniEno, da inode izvirnika do odlocitve o njem ostane njegov. */
-async function kopiraj(vir: FileHandle, iz: string, v: string, umik: string, prava: BigIntStats, odv: Pick<OdvPremikov, "poKopiji">, signal?: AbortSignal, zapisi?: ZapisiKopijo): Promise<{ st: BigIntStats; sha: string }> {
+export async function kopiraj(vir: FileHandle, iz: string, v: string, umik: string, prava: BigIntStats, odv: Pick<OdvPremikov, "poKopiji">, signal?: AbortSignal, zapisi?: ZapisiKopijo): Promise<{ st: BigIntStats; sha: string }> {
   const tmp = imeKopije(v, umik);
   let nasa: BigIntStats | null = null;
   let koncna = false;
@@ -268,7 +268,7 @@ const BREZ_POVEZAVE = new Set(["EXDEV", "EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSY
 type OdvEnega = Pick<OdvPremikov, "link" | "poKopiji" | "linkNazaj" | "syncMapo">;
 /** Premik ene datoteke; ob napaki ostane na izvirnem mestu. Nikoli ne prepise. Odprt vir kopije se zapre sele na koncu: inode izvirnika
  * se do odlocitve ne sprosti, zato ga ne more dobiti druga datoteka in ista(izvirnik) dokazuje izvirnik, ne lastnikove nove datoteke. */
-async function premakniEno(iz: string, v: string, umik: string, prava: BigIntStats, odv: OdvEnega, signal?: AbortSignal, zapisi?: ZapisiKopijo): Promise<{ st: BigIntStats; sha?: string }> {
+export async function premakniEno(iz: string, v: string, umik: string, prava: BigIntStats, odv: OdvEnega, signal?: AbortSignal, zapisi?: ZapisiKopijo): Promise<{ st: BigIntStats; sha?: string }> {
   const odprti: FileHandle[] = [];
   try {
     return await premakniOdprto(iz, v, umik, prava, odv, odprti, signal, zapisi);
@@ -567,7 +567,7 @@ export function premakni(
 export const DELNO_PREMAKNJENO = "DELNO PREMAKNJENO";
 
 /** Zgostitev navadne datoteke brez sledenja povezavi (povezava ali cev namesto datoteke vrze, nikoli ni »enaka«). */
-const zgostitev = async (pot: string) => {
+export const zgostitev = async (pot: string) => {
   const f = await odpriBrezPovezave(pot, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
   try {
     if (!(await f.stat()).isFile()) throw Object.assign(new Error(`${pot} ni navadna datoteka`), { code: "EINVAL" });

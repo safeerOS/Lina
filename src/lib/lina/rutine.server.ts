@@ -54,6 +54,8 @@ export type Rutina = {
   viri?: string[];
   /** Nabor je potrdil drugi zaporedni glasen tek, ki je prebral vse (prvi je lahko delen); brez polja nabor ne dovoli tisine. */
   viriPotrjeni?: true;
+  /** Podpis navodila: rutino je lastnik naročil na računalniku, zato je navodilo njegova beseda in sme iz nje nastati dovoljenje. */
+  podpis?: string;
   ustvarjeno: string;
 };
 
@@ -551,9 +553,11 @@ async function privzetoIzvediRutino(
       : jezik === "en"
         ? "\n\nIf there is truly nothing new anywhere, answer with only: NOTHING NEW. If anything is new or could not be checked, report it and do not use that phrase. That phrase is then the complete answer: if you are asked for proof and there is still nothing new, repeat only the phrase."
         : "\n\nČe novosti res ni nikjer, odgovori samo: NI NOVOSTI. Če je kar koli novo ali česa ni bilo mogoče preveriti, to sporoči in te oznake ne uporabi. Oznaka je takrat popoln odgovor: če samopregled zahteva dokaz, novosti pa še vedno ni, ponovi samo oznako.";
-  const cilj = osnova.length + dodatek.length <= NAJVEC_ZNAKOV_CILJA ? osnova + dodatek : osnova;
+  const opomnik = !SPOMNI.test(r.navodilo) ? "" : jezik === "en" ? "\n\nRemind the owner in your answer; do not write a calendar entry." : "\n\nNa to opomni lastnika kar v odgovoru; v koledar ne zapisuj.";
+  const cilj = [opomnik + dodatek, opomnik, ""].map((x) => osnova + x).find((x) => x.length <= NAJVEC_ZNAKOV_CILJA) ?? osnova;
   const o = orkestrator(root);
-  const nova = () => o.nova({ cilj, ...(prejsnjiIzid ? { prejsnjiIzid } : {}), tip: jeProgramerskaNaloga(r.navodilo, "") ? "programiranje" : "splosno", enojnaPotrditev: !r.samoPovej });
+  const besede = r.podpis && r.podpis === (await podpisNavodila(root, r.navodilo)) ? [r.navodilo] : [];
+  const nova = () => o.nova({ cilj, besede, ...(prejsnjiIzid ? { prejsnjiIzid } : {}), tip: jeProgramerskaNaloga(r.navodilo, "") ? "programiranje" : "splosno", enojnaPotrditev: !r.samoPovej });
   let s: StanjeNaloge;
   if (r.samoPovej) s = await nova();
   else {
@@ -712,7 +716,9 @@ export async function preveriInPozeniRutine(
 }
 
 /** Doda rutino na zacetek seznama. Enaka, ki ze tece po urniku, ostane ena (ponovno poslano sporocilo s telefona ne naredi dveh). */
-async function dodajRutino(root: string, v: { navodilo: string; urnik: UrnikRutine; samoPovej: boolean; ime?: unknown }, zdajMs = Date.now()): Promise<{ rutina: Rutina; rutine: Rutina[] }> {
+const podpisNavodila = async (root: string, navodilo: string): Promise<string> => (await import("./orkestrator.server.ts")).podpisStanja(root, { navodilo }, "rutina");
+async function dodajRutino(root: string, v: { navodilo: string; urnik: UrnikRutine; samoPovej: boolean; ime?: unknown; lastnik?: boolean }, zdajMs = Date.now()): Promise<{ rutina: Rutina; rutine: Rutina[] }> {
+  const podpis = v.lastnik ? { podpis: await podpisNavodila(root, v.navodilo) } : {};
   const r: Rutina = {
     id: `r-${randomBytes(6).toString("hex")}`,
     ime: naslovIzNavodila(v.navodilo, v.ime),
@@ -723,10 +729,12 @@ async function dodajRutino(root: string, v: { navodilo: string; urnik: UrnikRuti
     naslednjiTek: naslednjiZagonRutine(v.urnik, zdajMs),
     zadnjiTek: null,
     ustvarjeno: new Date(zdajMs).toISOString(),
+    ...podpis,
   };
   return spremeni(root, (seznam) => {
     const enaka = seznam.find((x) => x.vklopljena && x.navodilo === r.navodilo && x.samoPovej === r.samoPovej && x.urnik.opisSl === r.urnik.opisSl);
-    if (enaka) return { vrni: { rutina: enaka, rutine: seznam } };
+    // enako narocilo z racunalnika potrdi rutino, ki je prej nastala z naloge telefona
+    if (enaka) return { ...(v.lastnik ? { seznam } : {}), vrni: { rutina: Object.assign(enaka, podpis), rutine: seznam } };
     if (seznam.length >= NAJVEC_RUTIN) throw new RutinaNapaka("polno");
     const novo = [r, ...seznam];
     return { seznam: novo, vrni: { rutina: r, rutine: novo } };
@@ -738,6 +746,7 @@ const OPOMNIK_PONAVLJANJE = {
   en: "The calendar can only hold a one-time reminder, so I have not saved a repeating one. For a single reminder write for example: “remind me tomorrow at 7:00 …”. To repeat it, write a routine: “every day at 7:00 tell me …”.",
 };
 
+const SPOMNI = /(?<!\p{L})(?:(?:opomni|spomni|spomn)(?:te)?\s+(?:me|nas)|(?:me|nas)\s+(?:\p{L}+\s+)?(?:opomni|spomni|spomn)(?:te)?|remind\s+(?:me|us))(?!\p{L})/iu;
 /** Izrecno samo porocilo; »preglej« ali »povzemi« pa le, kadar stavek nima drugega ukaza (»... in jo razvrsti«, »... in poslji Ani«). */
 const SAMO_POROCAJ = /samo\s+(?:povej|poro[cč]aj)|(?:brez\s+|ne\s+)spreminj|only\s+(?:tell|report)|(?:don'?t|do not|without)\s+chang|check-?in/iu;
 const PREGLED = /preglej|povzem/i;
@@ -748,30 +757,42 @@ const ZDAJ = /(?<!\p{L})(?<!(?:od|from)\s+)(?:zdaj|sedaj|takoj|now|right away|im
  * Lastnikov stavek, ki prosi za ponavljanje: shrani rutino ali vrne vprasanje, nikoli enkratna naloga. Ista pot za pogovor in nalogo s
  * telefona. null = ne prosi za ponavljanje (stavek gre naprej po obicajni poti). Lastnika ali njegovo napravo je preveril klicatelj.
  */
-export async function rutinaIzBesed(root: string, besedilo: string, { naloga = false }: { naloga?: boolean } = {}): Promise<{ besedilo: string; rutina?: Rutina } | null> {
+export async function rutinaIzBesed(
+  root: string,
+  besedilo: string,
+  { naloga = false, lastnik = false, signal }: { naloga?: boolean; /** Dokazano lastnikov stavek z računalnika. */ lastnik?: boolean; /** Pogovorni stavek, ki ga razčlenjevalnik ne razume, prebere model; brez signala Lina takoj vpraša. */ signal?: AbortSignal } = {},
+): Promise<{ besedilo: string; rutina?: Rutina } | null> {
   // ucna ura (»nauči se ...«) in neposreden ukaz n8n (»ustvari n8n tok: vsak dan ...«) imata svojo pot
   // »Popravek: ob jutrih najprej ...« je popravek navodila (ucenje-popravkov.ts); naloga s telefona teh dveh poti nima
   if ((!naloga && /nau[cč]i\s+se|^\s*popravek\s*:/i.test(besedilo)) || razberiNameroN8n(besedilo)) return null;
-  const urnik = urnikRutine(besedilo);
+  let urnik = urnikRutine(besedilo);
   // »vsak mesec« je v pogovoru odgovor na vprasanje, kot naloga s telefona pa nepopolno narocilo
   if (urnik === null || (urnik === "odlomek" && !naloga)) return null;
+  let uraPovedana = true;
+  if (typeof urnik === "string" && signal) {
+    const [{ urnikIzPogovora }, { klicModelaProgramiranja }] = await Promise.all([import("./urnik-iz-pogovora.server.ts"), import("./orkestrator.server.ts")]);
+    const r = await urnikIzPogovora(besedilo, () => klicModelaProgramiranja(root), signal);
+    if (r === "ni") return null; // »cel dan sem na poti, povej mi samo glavno«
+    if (r && urnik === "nejasno") ({ urnik, uraPovedana } = r);
+  }
   const jezik = await jezikRutin(root);
   const en = jezik === "en";
-  if (jeKoledarskaNamera(besedilo)) return { besedilo: OPOMNIK_PONAVLJANJE[jezik] };
+  // »opomni me vsak dan ob 7 na tablete« pove Lina sama; vnosa, ki bi se ponavljal, koledar nima
+  if (jeKoledarskaNamera(besedilo) && (typeof urnik === "string" || !SPOMNI.test(besedilo) || /koledar|calendar/i.test(besedilo))) return { besedilo: OPOMNIK_PONAVLJANJE[jezik] };
   if (typeof urnik === "string") return { besedilo: vprasanjeRutine(besedilo)[jezik] };
   const navodilo = besedilo.normalize("NFC").trim();
   if (navodilo.length > NAJVEC_ZNAKOV_CILJA) return { besedilo: en ? `Routine instructions can have at most ${NAJVEC_ZNAKOV_CILJA} characters; please shorten it. Nothing was saved.` : `Navodilo rutine ima lahko največ ${NAJVEC_ZNAKOV_CILJA} znakov; prosim, skrajšaj ga. Nič ni shranjeno.` };
   const samoPovej = SAMO_POROCAJ.test(navodilo) || (PREGLED.test(navodilo) && samoBere(navodilo));
   try {
-    const { rutina } = await dodajRutino(root, { navodilo, urnik, samoPovej });
+    const { rutina } = await dodajRutino(root, { navodilo, urnik, samoPovej, lastnik });
     const r = razumiPonavljanje(besedilo);
-    const privzeta = r.izid === "urnik" && r.urnik.vrsta === "dnevno" && r.urnik.privzeta;
+    const privzeta = urnik.vrsta === "dnevno" && (!uraPovedana || (r.izid === "urnik" && r.urnik.vrsta === "dnevno" && r.urnik.privzeta)) ? `${urnik.ura}.${String(urnik.minuta).padStart(2, "0")}` : "";
     const zdaj = ZDAJ.test(navodilo);
     return {
       rutina,
       besedilo: en
-        ? `Saved the routine »${rutina.ime}« (${urnik.opisEn}, ${samoPovej ? "report only" : "act and report"}).${privzeta ? " There is no time in the sentence, so I chose 9:00." : ""}${zdaj ? " I have not run it now; to run it right away, write: “run once: …”." : ""} You can manage or run it immediately under Computer → Routines.`
-        : `Shranila sem rutino »${rutina.ime}« (${urnik.opisSl}, ${samoPovej ? "samo poročaj" : "izvedi in poročaj"}).${privzeta ? " Ure v stavku ni, zato sem izbrala 9.00." : ""}${zdaj ? " Zdaj je nisem zagnala; za takojšen zagon napiši: »zaženi enkrat: …«." : ""} Upravljaš ali takoj jo zaženeš v zavihku Računalnik → Rutine.`,
+        ? `Saved the routine »${rutina.ime}« (${urnik.opisEn}, ${samoPovej ? "report only" : "act and report"}).${privzeta ? ` There is no exact time in the sentence, so I chose ${privzeta.replace(".", ":")}.` : ""}${zdaj ? " I have not run it now; to run it right away, write: “run once: …”." : ""} You can manage or run it immediately under Computer → Routines.`
+        : `Shranila sem rutino »${rutina.ime}« (${urnik.opisSl}, ${samoPovej ? "samo poročaj" : "izvedi in poročaj"}).${privzeta ? ` Točne ure v stavku ni, zato sem izbrala ${privzeta}.` : ""}${zdaj ? " Zdaj je nisem zagnala; za takojšen zagon napiši: »zaženi enkrat: …«." : ""} Upravljaš ali takoj jo zaženeš v zavihku Računalnik → Rutine.`,
     };
   } catch (e) {
     const polno = e instanceof RutinaNapaka && e.koda === "polno";
@@ -822,7 +843,7 @@ export async function ukazRutin(
     const navodilo = typeof u.navodilo === "string" ? u.navodilo.normalize("NFC").trim() : "";
     const urnik = u.urnik && typeof u.urnik === "object" ? (u.urnik as UrnikRutine) : urnikNarocila(navodilo);
     if (!navodilo || navodilo.length > NAJVEC_ZNAKOV_CILJA || !urnik) throw new RutinaNapaka("oblika");
-    return { rutine: (await dodajRutino(root, { navodilo, urnik, samoPovej: u.samoPovej === true, ime: u.ime }, zdajMs)).rutine };
+    return { rutine: (await dodajRutino(root, { navodilo, urnik, samoPovej: u.samoPovej === true, ime: u.ime, lastnik: true }, zdajMs)).rutine };
   }
 
   const zazeni = vrsta === "zazeni-zdaj" || vrsta === "zazeni";

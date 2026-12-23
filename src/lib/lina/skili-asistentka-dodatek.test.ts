@@ -58,6 +58,7 @@ describe("skili za asistentko: dopolnilni preizkusi", () => {
         const d = path.join(mapa, podmapa);
         mkdirSync(d, { recursive: true });
         copyFileSync(vir, path.join(d, "skili-asistentka.ts"));
+        copyFileSync(path.join(path.dirname(vir), "spletne-aplikacije.ts"), path.join(d, "spletne-aplikacije.ts"));
         writeFileSync(path.join(d, "skili-asistentka.generated.ts"), modul);
         return path.join(d, "skili-asistentka.ts");
       };

@@ -125,6 +125,27 @@ describe("C2: en izrecen »Dovoli branje za to nalogo«", () => {
     assert.match(String(izidi(r.s).at(-1)!.rezultat), /a\.txt/, "branje po tveganih teče brez vprašanja");
   });
 
+  it("naročilo »preglej disk« je dovoljenje za branje: brez vprašanja; tvegan ukaz, drugo naročilo in neprebrano sporočilo vprašajo", async () => {
+    const t = await okolje();
+    const d = t.dom;
+    const teci = async (besede: string[] | undefined, ukazi: string[][], predKorakom?: (i: number, o: O, id: string) => Promise<unknown>) => {
+      let [o, id] = [null as O | null, ""];
+      // prvi ukaz zažene Kernel; njegov izpis je že tuje besedilo, zato vsak naslednji brez naročila vpraša
+      o = t.nov([odg([klic(["ls", d])]), ...ukazi.map((b) => odg([klic(b)])), odg([], "Konec.")], predKorakom && ((i) => predKorakom(i, o!, id)));
+      id = (await o.nova({ cilj: "Preglej disk.", ...(besede ? { besede } : {}), enojnaPotrditev: true })).id;
+      await o.teci(id);
+      return doKonca(o, t.root, id, (v) => odgovoriNaVprasanje(t.root, v.id, "zavrni", v.zgostitev, "lastnik"));
+    };
+    const vsa = await teci(["preglej disk in povej, kaj zaseda največ prostora"], branja(d));
+    assert.deepEqual([vsa.vprasana, izidi(vsa.s).length], [[], 5]);
+    const tvegani = [["rm", `${d}/mapa/a.txt`], ["cat", `${d}/mapa/a.txt`], ["find", `${d}/mapa`, "-delete"], ["zabelezi"]];
+    assert.equal((await teci(["preglej disk in pobriši, kar zaseda prostor"], [["ls", d], ...tvegani])).vprasana.length, tvegani.length);
+    for (const besede of [undefined, ["popravi pismo"], ["preglej disk", "počakaj"]]) assert.equal((await teci(besede, [["ls", d]])).vprasana.length, 1, String(besede));
+    // sporočilo med delom, ki ga naloga še ni prebrala, je lahko prepoved
+    const med = await teci(["preglej disk"], [["ls", d], ["ls", `${d}/mapa`]], async (i, o, id) => (i === 2 ? o.odgovorLastnika(id, "diska ne glej več") : undefined));
+    assert.equal(med.vprasana.length, 1, med.vprasana.join());
+  });
+
   it("tuja naloga, neuspel odgovor, konec, ustavitev in drug proces ne dajo dovoljenja", async () => {
     const t = await okolje();
     const koraki = [odg([klic([], "beri_splet")]), odg([klic(["ls", t.dom])]), odg([klic(["ls", `${t.dom}/mapa`])]), odg([], "Konec.")];

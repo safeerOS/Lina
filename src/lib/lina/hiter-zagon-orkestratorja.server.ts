@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { pogovorBrain } from "./keys.server.ts";
 import { mejeOrodijOrkestratorja } from "./claude-naloge.server.ts";
+import { mejeNaloge } from "./dovoljenje-iz-narocila.server.ts";
 import { brezOpisaPrograma, izberiDelovnoMapo, povedaneMape, skupnaMapa, vpisaneMape, vprasanjeMape, zapisanePoti } from "./delovna-mapa.server.ts";
 import { ciljIzUkazaZagona } from "./ukaz-zagona.ts";
 
@@ -224,7 +225,7 @@ export async function pripraviHitriZagon(
   const zacetek = Date.now();
   const [brain, meje, vpisane] = await Promise.all([
     pogovorBrain(root).catch(() => null),
-    mejeOrodijOrkestratorja(root, { dom }).catch(() => ({ dovoljene: [] as string[], podatki: root, prepovedane: [] as string[], razlog: undefined })),
+    mejeNaloge(root, "mape", dom).catch(() => ({ dovoljene: [] as string[], podatki: root, prepovedane: [] as string[], razlog: undefined })),
     vpisaneMape(root),
   ]);
 

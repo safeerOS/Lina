@@ -66,6 +66,14 @@ export function oblikujPredogledDejanja(
         if (obj.ustvariMape === true) vrstice.unshift(jezik === "en" ? "Missing folders will be created." : "Manjkajoče mape bodo ustvarjene.");
         return { povzetek: `${pocloveciImeOrodja(orodje)} (${pari.length})`, podrobnosti: vrstice.join("\n") };
       }
+      if (orodje === "kopiraj_datoteke" && Array.isArray(obj.viri)) {
+        // vsi viri, brez krajsanja: lastnik potrdi natanko ta seznam
+        const vrstice = [`${jezik === "en" ? "To folder" : "V mapo"}: ${String(obj.mapa)}${typeof obj.ime === "string" ? ` (${obj.ime})` : ""}`, ...obj.viri.map((x, i) => `${i + 1}. ${String(x)}`)];
+        if (obj.ustvariMape === true) vrstice.unshift(jezik === "en" ? "Missing folders will be created." : "Manjkajoče mape bodo ustvarjene.");
+        return { povzetek: `${pocloveciImeOrodja(orodje)} (${obj.viri.length})`, podrobnosti: vrstice.join("\n") };
+      }
+      // cela skripta in vsi seznami (predogledZa orodja): lastnik potrdi natanko to
+      if (orodje === "pozeni_skripto" && typeof obj.na_zaslonu === "string") return { povzetek: pocloveciImeOrodja(orodje), podrobnosti: obj.na_zaslonu };
       const pot = typeof obj.pot === "string" ? obj.pot : typeof obj.mapa === "string" ? obj.mapa : undefined;
       const ukaz = Array.isArray(obj.ukaz) ? obj.ukaz.join(" ") : typeof obj.ukaz === "string" ? obj.ukaz : undefined;
       const naslov = typeof obj.naslov === "string" ? obj.naslov : typeof obj.cilj === "string" ? obj.cilj : undefined;
