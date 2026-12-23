@@ -62,18 +62,21 @@ class LokalniDokumentiTest {
             assertNull(besediloIzBajtov(b), ime)
     }
 
+    /** Glavni del paketa Office pove _rels/.rels (BralnikDokumentov), ne ime datoteke. */
+    private val glavni = "_rels/.rels" to "<Relationships><Relationship Id=\"r1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>"
+
     @Test fun `docx odstavki, tabulator, entitete, brez drugih oznak`() {
-        val xml = """<?xml version="1.0"?><w:document><w:body><w:p><w:pPr/><w:r><w:t xml:space="preserve">Pogodba o </w:t></w:r>""" +
+        val xml = """<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:pPr/><w:r><w:t xml:space="preserve">Pogodba o </w:t></w:r>""" +
             """<w:r><w:t>najemu &amp; čiščenju</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>A</w:t><w:tab/><w:t>B&#x10D;</w:t></w:r></w:p></w:tc></w:tr></w:tbl>""" +
             """<w:p><w:r><w:t/><w:br/><w:t>konec &lt;3</w:t></w:r></w:p></w:body></w:document>"""
-        val b = zip("[Content_Types].xml" to "<x/>", "word/document.xml" to xml)
+        val b = zip("[Content_Types].xml" to "<x/>", glavni, "word/document.xml" to xml)
         assertEquals("Pogodba o najemu & čiščenju\nA\tBč\n\nkonec <3", besediloDocx(b))
     }
 
     @Test fun `docx brez dokumenta, pokvarjen ali prevelik je null`() {
         assertNull(besediloDocx(zip("word/styles.xml" to "<x/>")))
         assertNull(besediloDocx("ni zip".toByteArray()))
-        assertNull(besediloDocx(zip("word/document.xml" to "<w:t>" + "a".repeat(5000) + "</w:t>"), najvec = 1000))
+        assertNull(besediloDocx(zip("[Content_Types].xml" to "<x/>", glavni, "word/document.xml" to "<w:t>" + "a".repeat(5000) + "</w:t>"), najvec = 1000))
     }
 
     @Test fun `normalizacija brez stresic in locil`() {

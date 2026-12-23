@@ -644,12 +644,10 @@ export function ogrejBralnik(vid: JedroVidnosti, slogiDocx: JedroSlogovDocx, slo
  */
 const ZAGON_OTROKA = `process.once("message", (d) => { const s = new (require("node:vm").Script)(d.koda, d.prevod ? { cachedData: d.prevod } : {}); s.runInThisContext()(d, require, (u) => import(u), s); });`;
 /**
- * Koda otroskega procesa: jedra kot besedilo + sporocilo nazaj prek IPC ({ ok, izid } ali { ok: false, razlog }). __name: ce gradnja doda ovoj
- * imen. Otrok prejme eno nalogo in se konca.
+ * Jedra bralnika kot besedilo: ISTI kos dobita otroski proces in telefon (scripts/android-bralnik.mts). Okolje mu da samo napihni in naloziPdf.
+ * __name: ce gradnja doda ovoj imen.
  */
-const KODA_OTROKA = `((d, require, uvozi, skripta) => { "use strict";
-  var __name = (f) => f;
-  const { inflateRawSync } = require("node:zlib");
+export const KODA_JEDER = `var __name = (f) => f;
   const xml = (${jedroXml.toString()})();
   const vid = (${jedroVidnosti.toString()})(xml);
   const svet = (${jedroSveta.toString()})(xml, ${JSON.stringify(DOVOLJENO)});
@@ -659,7 +657,12 @@ const KODA_OTROKA = `((d, require, uvozi, skripta) => { "use strict";
   const slogiOdt = (${jedroSlogovOdt.toString()})(xml, vid, svet);
   const odt = (${jedroOdt.toString()})(xml, vid, svet, post, slogiOdt);
   const tabele = (${jedroTabel.toString()})(xml, vid);
-  const jedro = (${jedroRazclembe.toString()})(inflateRawSync, () => uvozi(d.unpdf), xml, vid, svet, slogiDocx, slogiOdt, docx, odt, tabele);
+  const jedro = (${jedroRazclembe.toString()})(napihni, naloziPdf, xml, vid, svet, slogiDocx, slogiOdt, docx, odt, tabele);`;
+/** Koda otroskega procesa: jedra + sporocilo nazaj prek IPC ({ ok, izid } ali { ok: false, razlog }). Otrok prejme eno nalogo in se konca. */
+const KODA_OTROKA = `((d, require, uvozi, skripta) => { "use strict";
+  const { inflateRawSync: napihni } = require("node:zlib");
+  const naloziPdf = () => uvozi(d.unpdf);
+  ${KODA_JEDER}
   if (!d.prevod) (${ogrejBralnik.toString()})(vid, slogiDocx, slogiOdt, docx, odt), process.send({ prevod: skripta.createCachedData() });
   const poslji = (s) => process.send(s, () => process.exit(0));
   jedro.izvleci(d.ime, d.bajti, d.meje).then(
@@ -861,66 +864,71 @@ function vOtroku(ime: string, bajti: Uint8Array, meje: Meje): Promise<IzidJedra>
   });
 }
 
-/** Kandidati: oblikovni (Cf), locila vrstic, izbirniki razlicic in krmilni znaki razen preloma vrstice in tabulatorja. */
-const NEVIDNI = /[\p{Cf}\u2028\u2029\uFE00-\uFE0F\u{E0100}-\u{E01EF}]|(?![\n\r\t])\p{Cc}/gu;
-/** Locila vrstic in strani (PDF \f, Word \v, U+2028/9, NEL): postanejo prelom vrstice, da se besede ne zlepijo. */
-const PRELOMI = /^[\f\v\u0085\u2028\u2029]$/;
-const HAN = /\p{Script=Han}/u;
-const EMODZI = /[\p{Extended_Pictographic}#*0-9]/u;
-/** Za ZWJ: slika ali odtenek koze; stevka ni del zaporedja emodzijev (»1<ZWJ>200« je znesek s skritim znakom). */
-const SLIKOVNI = /[\p{Extended_Pictographic}\p{Emoji_Modifier}]/u;
-const INDIJSKE = /[\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Sinhala}]/u;
-const RTL = /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u;
-const NELATINICNA = /^(?!\p{Script=Latin})\p{L}$/u;
-/**
- * Ali nevidni znak sme ostati (skupna pravila vidnosti 6): izbirniki E0100-E01EF in FE00-FE0D samo za ideografom Han, FE0E/FE0F natanko
- * eden za emodzijem ali #*0-9, ZWJ med emodzijema ali v indijski pisavi, ZWNJ med nelatinicnima crkama, LRM/RLM/ALM ob crki RTL.
- * Dva ali vec enakih zapored (izbirnik za izbirnikom) nikoli. pred/za: sosednja znaka (pred brez izbirnika emodzija pri ZWJ).
- */
-function smeOstati(z: string, pred: string, za: string, predIzbirnik: boolean): boolean {
-  const k = z.codePointAt(0)!;
-  if ((k >= 0xe0100 && k <= 0xe01ef) || (k >= 0xfe00 && k <= 0xfe0d)) return HAN.test(pred);
-  if (k === 0xfe0e || k === 0xfe0f) return EMODZI.test(pred);
-  if (k === 0x200d) return (SLIKOVNI.test(pred) && SLIKOVNI.test(za)) || INDIJSKE.test(pred) || INDIJSKE.test(za) || (predIzbirnik && SLIKOVNI.test(za));
-  if (k === 0x200c) return NELATINICNA.test(pred) && NELATINICNA.test(za);
-  if (k === 0x200e || k === 0x200f || k === 0x061c) return RTL.test(pred) || RTL.test(za);
-  return false;
-}
-/**
- * Odstrani nevidne znake iz besedila in celic izida (ne smejo do modela), razen dovoljenih po smeOstati(). Vsak zavrzen znak razen
- * zacetnega BOM in mehkega deljaja je oznacen (nevidniZnaki); locila vrstic postanejo prelom.
- */
-function brezNevidnih(izid: IzidJedra): IzidJedra {
-  let sumljivih = 0;
-  const ima = new RegExp(NEVIDNI.source, "u");
-  const cisto = (s: string) => {
-    if (!ima.test(s)) return s;
-    const z = [...s];
-    let ven = "";
-    for (let i = 0; i < z.length; i++) {
-      const c = z[i]!;
-      if (!ima.test(c)) {
-        ven += c;
-        continue;
+/** Pravilo 6 (nevidni znaki) za racunalnik in telefon. SAMOSTOJNA funkcija kot jedra. */
+export function jedroNevidnih() {
+  /** Kandidati: oblikovni (Cf), locila vrstic, izbirniki razlicic in krmilni znaki razen preloma vrstice in tabulatorja. */
+  const NEVIDNI = /[\p{Cf}\u2028\u2029\uFE00-\uFE0F\u{E0100}-\u{E01EF}]|(?![\n\r\t])\p{Cc}/gu;
+  /** Locila vrstic in strani (PDF \f, Word \v, U+2028/9, NEL): postanejo prelom vrstice, da se besede ne zlepijo. */
+  const PRELOMI = /^[\f\v\u0085\u2028\u2029]$/;
+  const HAN = /\p{Script=Han}/u;
+  // RegExp iz niza: v /…/u bi Extended_Pictographic (ES2019) ustavil branje vira v starem WebView
+  const EMODZI = new RegExp("[\\p{Extended_Pictographic}#*0-9]", "u");
+  /** Za ZWJ: slika ali odtenek koze; stevka ni del zaporedja emodzijev (»1<ZWJ>200« je znesek s skritim znakom). */
+  const SLIKOVNI = new RegExp("[\\p{Extended_Pictographic}\\p{Emoji_Modifier}]", "u");
+  const INDIJSKE = /[\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Sinhala}]/u;
+  const RTL = /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u;
+  const NELATINICNA = /^(?!\p{Script=Latin})\p{L}$/u;
+  /**
+   * Ali nevidni znak sme ostati (skupna pravila vidnosti 6): izbirniki E0100-E01EF in FE00-FE0D samo za ideografom Han, FE0E/FE0F natanko
+   * eden za emodzijem ali #*0-9, ZWJ med emodzijema ali v indijski pisavi, ZWNJ med nelatinicnima crkama, LRM/RLM/ALM ob crki RTL.
+   * Dva ali vec enakih zapored (izbirnik za izbirnikom) nikoli. pred/za: sosednja znaka (pred brez izbirnika emodzija pri ZWJ).
+   */
+  function smeOstati(z: string, pred: string, za: string, predIzbirnik: boolean): boolean {
+    const k = z.codePointAt(0)!;
+    if ((k >= 0xe0100 && k <= 0xe01ef) || (k >= 0xfe00 && k <= 0xfe0d)) return HAN.test(pred);
+    if (k === 0xfe0e || k === 0xfe0f) return EMODZI.test(pred);
+    if (k === 0x200d) return (SLIKOVNI.test(pred) && SLIKOVNI.test(za)) || INDIJSKE.test(pred) || INDIJSKE.test(za) || (predIzbirnik && SLIKOVNI.test(za));
+    if (k === 0x200c) return NELATINICNA.test(pred) && NELATINICNA.test(za);
+    if (k === 0x200e || k === 0x200f || k === 0x061c) return RTL.test(pred) || RTL.test(za);
+    return false;
+  }
+  /**
+   * Odstrani nevidne znake iz besedila in celic izida (ne smejo do modela), razen dovoljenih po smeOstati(). Vsak zavrzen znak razen
+   * zacetnega BOM in mehkega deljaja je oznacen (nevidniZnaki); locila vrstic postanejo prelom.
+   */
+  return function brezNevidnih(izid: IzidJedra): IzidJedra {
+    let sumljivih = 0;
+    const ima = new RegExp(NEVIDNI.source, "u");
+    const cisto = (s: string) => {
+      if (!ima.test(s)) return s;
+      const z = [...s];
+      let ven = "";
+      for (let i = 0; i < z.length; i++) {
+        const c = z[i]!;
+        if (!ima.test(c)) {
+          ven += c;
+          continue;
+        }
+        if (PRELOMI.test(c)) {
+          ven += "\n";
+          continue;
+        }
+        const prej = z[i - 1] ?? "";
+        const zaporedje = prej === c || (ima.test(prej) && !PRELOMI.test(prej) && !(prej === "\ufe0f" && c === "\u200d")) || (z[i + 1] !== undefined && ima.test(z[i + 1]!) && !(c === "\ufe0f" && z[i + 1] === "\u200d"));
+        const pred = prej === "\ufe0f" ? (z[i - 2] ?? "") : prej;
+        if (!zaporedje && smeOstati(c, pred, z[i + 1] ?? "", prej === "\ufe0f")) {
+          ven += c;
+          continue;
+        }
+        if (!(c === "\u00ad" || (c === "\ufeff" && i === 0))) sumljivih++;
       }
-      if (PRELOMI.test(c)) {
-        ven += "\n";
-        continue;
-      }
-      const prej = z[i - 1] ?? "";
-      const zaporedje = prej === c || (ima.test(prej) && !PRELOMI.test(prej) && !(prej === "\ufe0f" && c === "\u200d")) || (z[i + 1] !== undefined && ima.test(z[i + 1]!) && !(c === "\ufe0f" && z[i + 1] === "\u200d"));
-      const pred = prej === "\ufe0f" ? (z[i - 2] ?? "") : prej;
-      if (!zaporedje && smeOstati(c, pred, z[i + 1] ?? "", prej === "\ufe0f")) {
-        ven += c;
-        continue;
-      }
-      if (!(c === "\u00ad" || (c === "\ufeff" && i === 0))) sumljivih++;
-    }
-    return ven;
+      return ven;
+    };
+    const novo = { ...izid, ...(izid.besedilo !== undefined ? { besedilo: cisto(izid.besedilo) } : {}), ...(izid.vrstice ? { vrstice: izid.vrstice.map((v) => v.map(cisto)) } : {}) };
+    return sumljivih ? { ...novo, izpusceno: [...(novo.izpusceno ?? []), "nevidniZnaki"] } : novo;
   };
-  const novo = { ...izid, ...(izid.besedilo !== undefined ? { besedilo: cisto(izid.besedilo) } : {}), ...(izid.vrstice ? { vrstice: izid.vrstice.map((v) => v.map(cisto)) } : {}) };
-  return sumljivih ? { ...novo, izpusceno: [...(novo.izpusceno ?? []), "nevidniZnaki"] } : novo;
 }
+const brezNevidnih = jedroNevidnih();
 
 /** Izid otroka brez nevidnih znakov (izracunaj_tabelo, preizkusi: koliko besedila otrok poslje). Skriti listi ostanejo oznaceni v `listi`. */
 export async function surovIzvlecek(ime: string, bajti: Uint8Array, meje: Meje = MEJE_DOKUMENTA): Promise<IzidJedra> {

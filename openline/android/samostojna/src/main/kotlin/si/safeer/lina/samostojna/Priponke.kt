@@ -3,6 +3,7 @@ package si.safeer.lina.samostojna
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
+import java.text.Normalizer
 import java.util.Base64
 
 /**
@@ -10,7 +11,7 @@ import java.util.Base64
  * pdf ali mp4, Lina jo mora znati prebrati in, ce uporabnik zahteva, tudi obdelati«). Isti postopek kot racunalnik (priponke.ts):
  * vrsta po vsebini (magicni bajti), meje velikosti, podpora ponudnika; besedilne datoteke gredo v besedilo, ostale kot vgrajeni podatki.
  */
-enum class VrstaPriponke(val opis: String) { SLIKA("slike"), PDF("PDF"), VIDEO("videa"), ZVOK("zvoka"), BESEDILO("besedila"), ARHIV("zip arhiva") }
+enum class VrstaPriponke(val opis: String) { SLIKA("slike"), PDF("PDF"), VIDEO("videa"), ZVOK("zvoka"), BESEDILO("besedila"), ARHIV("zip arhiva"), DOKUMENT("dokumenta") }
 
 /**
  * Binarna priponka za ponudnika (base64 brez predpone). Arhiv gre samo racunalniku, zato ostane v izvirnih bajtih ([surovo], base64 prazen):
@@ -23,13 +24,29 @@ class Priponka(val ime: String, val mime: String, val base64: String, val vrsta:
 
 sealed class PripravljenaPriponka {
     data class Binarna(val priponka: Priponka) : PripravljenaPriponka()
-    /** [izvirnik]: cela datoteka v UTF-8 za racunalnik ([priponkeZaOddajo]); [besedilo] za model telefona je lahko skrajsano. */
-    data class Besedilna(val ime: String, val besedilo: String, val izvirnik: ByteArray? = null) : PripravljenaPriponka()
-    /** [razlog]: aplikacija pokaze besedilo iz virov (vJezikuVmesnika); brez njega velja [sporocilo]. */
+    /**
+     * [besedilo] za model telefona je lahko skrajsano. [izvirnik]: celo besedilo za racunalnik v UTF-8 (meja znakov velja samo za model
+     * telefona); ob [opozorila] ocisceno (brez skritega in nevidnih znakov) z opombami, nikoli skrajsano in nikoli surovo.
+     */
+    data class Besedilna(val ime: String, val besedilo: String, val opozorila: Set<OpozoriloDokumenta> = emptySet(), val izvirnik: ByteArray? = null) : PripravljenaPriponka()
+    /** [razlog]: aplikacija vedno pokaze besedilo iz virov (vJezikuVmesnika); brez njega velja [sporocilo]. */
     data class Napaka(val sporocilo: String = "", val razlog: RazlogPriponke? = null) : PripravljenaPriponka()
 }
 
-enum class RazlogPriponke { NEBERLJIVO_BESEDILO }
+/** NEBERLJIV_DOKUMENT: neznano kodiranje; rezervni bralnik ne ve, ali je dokument poskodovan, zascitena ODT, prevelik ali samo slika. */
+enum class RazlogPriponke {
+    PREVELIKA, NEBERLJIVO_BESEDILO, PREGLEDNICA, NEPODPRT_DOKUMENT, ZASCITEN_DOKUMENT, PREVELIK_DOKUMENT, PRAZEN_DOKUMENT, POSKODOVAN_DOKUMENT, NEBERLJIV_DOKUMENT
+}
+
+/** Kaj v dokumentu ni prebrano: skrito besedilo je izpusceno; slik, enacb in grafikonov bralnik ne zna. */
+enum class OpozoriloDokumenta(val zaModel: String) {
+    SKRITO("V dokumentu je skrito besedilo ali so nevidni znaki (skrito, v barvi ozadja, drobno ali znaki brez širine); izpuščeno je."),
+    NEPREBRANO("V dokumentu so slike, enačbe, grafikoni, številke ali oznake seznamov, simboli, komentarji ali sledene spremembe, ki jih Lina ni prebrala."),
+    PREGLED("V dokumentu so komentarji ali sledene spremembe; Lina jih ni prebrala, prebrala je končno besedilo."),
+    /** Pravilo 4 skupnih pravil vidnosti: barve ali ozadja ni bilo mogoce dolociti (slika, preliv, tema, zadnja vrstica tabele). */
+    NEPREVERJENO("Vidnosti dela besedila ni bilo mogoče preveriti (barva ali ozadje iz slike, preliva ali neznanega sloga); Lina ga je prebrala."),
+    DELNO("Dokument je daljši; Lina je prebrala samo začetek do konca zadnje cele vrstice; zneskov in vsot v neprebranem delu ne pozna."),
+}
 
 const val NAJVEC_PRIPONK = 5
 const val NAJVEC_BAJTOV_PRIPONK = 15 * 1024 * 1024
@@ -42,6 +59,10 @@ private fun jeZip(b: ByteArray) = b.size >= 4 && b[0] == 0x50.toByte() && b[1] =
 
 const val NAJVEC_ZNAKOV_DATOTEKE = 60_000
 private const val NAJVEC_ZNAKOV_IMENA = 120
+
+/** Office z geslom: vsebnik OLE s tokom EncryptedPackage (kot racunalnik); stari .doc in .xls ga nimata. */
+private const val MIME_Z_GESLOM = "application/x-ole-storage"
+private val TOK_Z_GESLOM = String("EncryptedPackage".toByteArray(Charsets.UTF_16LE), Charsets.ISO_8859_1)
 
 private val BESEDILO_KONCNICA = Regex("""\.(txt|md|markdown|csv|tsv|json|xml|html?|css|js|mjs|ts|tsx|jsx|py|kt|kts|java|c|h|cpp|hpp|cs|rs|go|rb|php|sh|bash|ya?ml|toml|ini|cfg|conf|log|sql|srt|vtt|tex|rtf)$""", RegexOption.IGNORE_CASE)
 
@@ -58,7 +79,9 @@ fun zaznajVrstoPriponke(b: ByteArray, ime: String): Pair<VrstaPriponke, String>?
     if (ascii(b, 0, 4) == "RIFF" && ascii(b, 8, 4) == "WAVE") return VrstaPriponke.ZVOK to "audio/wav"
     if (ascii(b, 0, 5) == "%PDF-") return VrstaPriponke.PDF to "application/pdf"
     // zip projekta (lastnik 12. 12. 2026): ne gre modelu telefona, ampak na racunalnik (odpri_zunanjo_kodo)
-    if (jeZip(b)) return VrstaPriponke.ARHIV to "application/zip"
+    if (jeZip(b)) return (mimeDokumentaVZipu(b) ?: MIME_XLSX.takeIf { ime.endsWith(".xlsx", ignoreCase = true) && jePaketOffice(b) })
+        ?.let { VrstaPriponke.DOKUMENT to it } ?: (VrstaPriponke.ARHIV to "application/zip")
+    if (u(0) == 0xd0 && u(1) == 0xcf && u(2) == 0x11 && u(3) == 0xe0 && TOK_Z_GESLOM in ascii(b, 0, b.size)) return VrstaPriponke.DOKUMENT to MIME_Z_GESLOM
     if (ascii(b, 4, 4) == "ftyp") {
         val znamka = ascii(b, 8, 4)
         return when {
@@ -92,7 +115,8 @@ private fun jeBesedilo(b: ByteArray): Boolean {
 
 /** Katere vrste zna prebrati ponudnik; besedilo zna vsak (gre v besedilo). */
 fun podpiraPriponko(p: Ponudnik, vrsta: VrstaPriponke, mime: String): Boolean {
-    if (vrsta == VrstaPriponke.BESEDILO || vrsta == VrstaPriponke.ARHIV) return true  // ARHIV obdela racunalnik, ne ponudnik
+    // ARHIV obdela racunalnik, DOKUMENT prebere telefon sam; ponudnik ne dobi nobenega
+    if (vrsta == VrstaPriponke.BESEDILO || vrsta == VrstaPriponke.ARHIV || vrsta == VrstaPriponke.DOKUMENT) return true
     val navadnaSlika = vrsta == VrstaPriponke.SLIKA && mime != "image/heic"
     return when (p) {
         Ponudnik.GEMINI, Ponudnik.VERTEX -> true
@@ -105,24 +129,87 @@ fun podpiraPriponko(p: Ponudnik, vrsta: VrstaPriponke, mime: String): Boolean {
 fun cistoImePriponke(ime: String?): String =
     (ime ?: "").split('/', '\\').last().replace(Regex("[\\u0000-\\u001f\\u007f«»]"), "").trim().take(NAJVEC_ZNAKOV_IMENA).ifEmpty { "datoteka" }
 
-/** Pripravi eno datoteko za izbranega ponudnika. */
-fun pripraviPriponko(imeVhod: String?, bajti: ByteArray, p: Ponudnik): PripravljenaPriponka {
+private fun opombe(o: Set<OpozoriloDokumenta>) = o.joinToString("") { "\n[${it.zaModel}]" }
+
+/**
+ * Besedilo za model brez nevidnih znakov (tudi TXT; izpust se pove) z opombami, skrajsano na mejo na celi vrstici; [oznake] so oznake bralnika
+ * dokumentov. Ob oznakah dobi racunalnik vse besedilo, ocisceno in z opombami ([PripravljenaPriponka.Besedilna.izvirnik]).
+ */
+private fun besedilna(ime: String, vhod: String, oznake: Set<OpozoriloDokumenta> = emptySet()): PripravljenaPriponka.Besedilna {
+    val opozorila = oznake.toMutableSet()
+    val besedilo = brezNevidnih(vhod, opozorila)
+    val zaModel = if (besedilo.length <= NAJVEC_ZNAKOV_DATOTEKE) besedilo else besedilo.substring(0, rezNaVrstici(besedilo, NAJVEC_ZNAKOV_DATOTEKE)) +
+        "\n[… datoteka je daljša; Lina je prebrala prvih $NAJVEC_ZNAKOV_DATOTEKE znakov do konca vrstice, zneskov in vsot v neprebranem delu ne pozna]"
+    val izvirnik = if (opozorila.isEmpty()) null else (besedilo + opombe(opozorila)).toByteArray()
+    return PripravljenaPriponka.Besedilna(ime, zaModel + opombe(opozorila), opozorila, izvirnik)
+}
+
+/** Izvlecek istega bralnika kot na racunalniku: nevidne znake je odstranil ze on, besedilo je celo; zavrnitev pove svoj razlog. */
+private fun izIstegaBralnika(ime: String, d: IzvlecekDokumenta): PripravljenaPriponka {
+    (d.razlog ?: RazlogPriponke.PRAZEN_DOKUMENT.takeIf { d.besedilo.isBlank() })?.let { return PripravljenaPriponka.Napaka(razlog = it) }
+    val delno = d.besedilo.length > NAJVEC_ZNAKOV_DATOTEKE
+    val opozorila = if (delno) d.opozorila + OpozoriloDokumenta.DELNO else d.opozorila
+    val zaModel = if (delno) d.besedilo.substring(0, rezNaVrstici(d.besedilo, NAJVEC_ZNAKOV_DATOTEKE)) else d.besedilo
+    val izvirnik = if (opozorila.isEmpty()) null else (d.besedilo + opombe(d.opozorila)).toByteArray()
+    return PripravljenaPriponka.Besedilna(ime, zaModel + opombe(opozorila), opozorila, izvirnik)
+}
+
+/**
+ * Po ».xlsx.zip« racunalnik in naloga ([nalogaZaZip]) vesta za preglednico; racunalnik (varnoIme) od imena ohrani 60 znakov, tudi koncnico, in samo
+ * latinicne crke in stevilke: ime brez njih (»Отчёт.xlsx«) bi postalo »xlsx.zip«, navaden ZIP.
+ */
+private fun imePreglednice(ime: String): String {
+    val koncnica = if (ime.endsWith(".xlsx", ignoreCase = true)) ime.takeLast(5) else ".xlsx"
+    val telo = ime.removeSuffix(koncnica).take(60 - koncnica.length)
+    val ostane = Normalizer.normalize(telo, Normalizer.Form.NFD).contains(Regex("[A-Za-z0-9]"))
+    return (if (ostane) telo else "preglednica") + "$koncnica.zip"
+}
+
+/** Pripravi eno datoteko za izbranega ponudnika. DOCX in ODT bere [bralnik] (isti kot na racunalniku); brez njegovega izida Kotlinov. */
+fun pripraviPriponko(imeVhod: String?, bajti: ByteArray, p: Ponudnik, bralnik: IstiBralnik? = null): PripravljenaPriponka {
     val ime = cistoImePriponke(imeVhod)
     if (bajti.isEmpty()) return PripravljenaPriponka.Napaka("Datoteka »$ime« je prazna.")
     if (bajti.size > NAJVEC_BAJTOV_ARHIVA) return PripravljenaPriponka.Napaka("Datoteka »$ime« je večja od 50 MB.")
     val (vrsta, mime) = zaznajVrstoPriponke(bajti, ime)
-        ?: return PripravljenaPriponka.Napaka("Vrste datoteke »$ime« Lina še ne zna prebrati. Zna slike, PDF, video, zvok, zip projekta in besedilne datoteke.")
-    if (bajti.size > NAJVEC_BAJTOV_PRIPONK && vrsta != VrstaPriponke.ARHIV) return PripravljenaPriponka.Napaka("Datoteka »$ime« je večja od 15 MB.")
+        ?: return PripravljenaPriponka.Napaka("Vrste datoteke »$ime« Lina še ne zna prebrati. Zna slike, PDF, DOCX, ODT, video, zvok, zip projekta in besedilne datoteke.")
+    if (bajti.size > NAJVEC_BAJTOV_PRIPONK && vrsta != VrstaPriponke.ARHIV) return PripravljenaPriponka.Napaka("Datoteka »$ime« je večja od 15 MB.", RazlogPriponke.PREVELIKA)
     if (!podpiraPriponko(p, vrsta, mime) && vrsta != VrstaPriponke.PDF) {
         return PripravljenaPriponka.Napaka("Izbrani model ne zna prebrati ${vrsta.opis} (»$ime«). V Nastavitvah → Možgani izberite Gemini ali Google Cloud, ki znata slike, PDF, video in zvok.")
     }
-    if (vrsta == VrstaPriponke.BESEDILO) {
-        val besedilo = besediloIzBajtov(bajti) ?: return PripravljenaPriponka.Napaka(razlog = RazlogPriponke.NEBERLJIVO_BESEDILO)
-        val obrezano = if (besedilo.length > NAJVEC_ZNAKOV_DATOTEKE) besedilo.take(NAJVEC_ZNAKOV_DATOTEKE) + "\n[… datoteka je daljša, Lina je prebrala prvih $NAJVEC_ZNAKOV_DATOTEKE znakov]" else besedilo
-        return PripravljenaPriponka.Besedilna(ime, obrezano, izvirnik = if (jeBesedilo(bajti)) bajti else besedilo.toByteArray())
+    if (vrsta == VrstaPriponke.DOKUMENT) {
+        if (mime in VRSTE_BRANIH_DOKUMENTOV) bralnik?.preberi(ime, bajti)?.let { return izIstegaBralnika(ime, it) }
+        // brez izida istega bralnika (rok, sesutje, napaka) postavitve ni pregledal nihce: lastnik in model to vedno izvesta
+        val rezerva = if (bralnik != null) setOf(OpozoriloDokumenta.NEPREVERJENO) else emptySet()
+        // meja razpakiranega besedila je tu nizja kot pri iskanju: 40 MB XML kot niz ne gre v kopico telefona
+        fun izvleci(znakov: Int) = if (mime == MIME_DOCX) izvleciDocx(bajti, NAJVEC_BAJTOV_PRIPONK, najvecZnakov = znakov) else izvleciOdt(bajti, NAJVEC_BAJTOV_PRIPONK, najvecZnakov = znakov)
+        val izvlecek = when (mime) {
+            // model dobi besedilo do meje pogovora (lastnik izve: DELNO); racunalnik spodaj ves izvlecek
+            MIME_DOCX, MIME_ODT -> izvleci(NAJVEC_ZNAKOV_DATOTEKE)
+            MIME_Z_GESLOM -> return PripravljenaPriponka.Napaka(razlog = RazlogPriponke.ZASCITEN_DOKUMENT)
+            // preglednice telefon ne bere (izpadle bi stevilke): v izvirnih bajtih gre racunalniku, kjer vsote izracuna koda; ».xlsx.zip« sprejme tudi starejsi
+            MIME_XLSX -> return PripravljenaPriponka.Binarna(Priponka(imePreglednice(ime), "application/zip", "", VrstaPriponke.ARHIV, bajti))
+            MIME_ODS -> return PripravljenaPriponka.Napaka(razlog = RazlogPriponke.PREGLEDNICA)
+            else -> return PripravljenaPriponka.Napaka(razlog = RazlogPriponke.NEPODPRT_DOKUMENT)
+        }
+        if (izvlecek == null) return PripravljenaPriponka.Napaka(razlog = RazlogPriponke.NEBERLJIV_DOKUMENT)
+        if (izvlecek.besedilo.isBlank()) return PripravljenaPriponka.Napaka(razlog = RazlogPriponke.PRAZEN_DOKUMENT)
+        val b = besedilna(ime, izvlecek.besedilo, izvlecek.opozorila + rezerva)
+        if (OpozoriloDokumenta.DELNO !in b.opozorila) return b
+        // racunalnik dobi ves izvlecek (drugi prehod, meja bajtov ostane); ce konca ni mogoce prebrati, ostane zacetek z opombo DELNO
+        val ves = izvleci(Int.MAX_VALUE) ?: return b
+        return b.copy(izvirnik = (ves.besedilo + opombe(ves.opozorila + rezerva)).toByteArray())
     }
-    // ponudnik lahko ne pove imena: brez pripone bi racunalnik zip zavrnil (vrsta se tam preveri tudi po imenu)
-    val zImenom = if (vrsta == VrstaPriponke.ARHIV && !ime.endsWith(".zip", ignoreCase = true)) "$ime.zip" else ime
+    if (vrsta == VrstaPriponke.BESEDILO) {
+        // kodiranje doloci besediloIzBajtov (UTF-8, UTF-16, windows-1250, ISO-8859-2); model izve, da so nevidni znaki izpusceni, racunalnik dobi
+        // vse vrstice brez njih
+        val besedilo = besediloIzBajtov(bajti) ?: return PripravljenaPriponka.Napaka(razlog = RazlogPriponke.NEBERLJIVO_BESEDILO)
+        val b = besedilna(ime, besedilo)
+        return b.copy(izvirnik = b.izvirnik ?: if (jeBesedilo(bajti)) bajti else besedilo.toByteArray())
+    }
+    // ponudnik lahko ne pove imena: brez pripone bi racunalnik zip zavrnil (vrsta se tam preveri tudi po imenu); preimenovan ZIP in »cenik.xlsx.zip«
+    // iz macOS (preglednica v zipu) nista preglednica, zato te koncnice ne obdrzita
+    val zip = ime.replace(Regex("""\.xlsx(\.zip)?$""", RegexOption.IGNORE_CASE), ".zip")
+    val zImenom = if (vrsta != VrstaPriponke.ARHIV) ime else if (zip.endsWith(".zip", ignoreCase = true)) zip else "$zip.zip"
     if (vrsta == VrstaPriponke.ARHIV) return PripravljenaPriponka.Binarna(Priponka(zImenom, mime, "", vrsta, bajti))
     return PripravljenaPriponka.Binarna(Priponka(zImenom, mime, Base64.getEncoder().encodeToString(bajti), vrsta))
 }

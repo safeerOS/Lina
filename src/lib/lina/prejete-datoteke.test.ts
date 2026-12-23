@@ -66,6 +66,7 @@ describe("prejete datoteke s telefona (E0f b)", () => {
     assert.equal(await koncnica("Promet 2026.csv.txt", Buffer.from("a;b\n1;2\n")), "Promet_2026.csv");
     assert.equal(await koncnica("CENE.CSV.TXT", Buffer.from("a;b\n")), "CENE.csv");
     assert.equal(await koncnica("cenik.xlsx.zip", ooxml("xl/workbook.xml")), "cenik.xlsx");
+    assert.equal(await koncnica(`${"a".repeat(55)}.xlsx.zip`, ooxml("xl/workbook.xml")), `${"a".repeat(55)}.xlsx`, "najdaljse ime s telefona (Priponke.kt imePreglednice)");
     assert.equal(await koncnica("pismo.docx.zip", ooxml("word/document2.xml")), "pismo.docx");
     assert.equal(await koncnica("pismo.odt.zip", zip(["mimetype", "content.xml", "META-INF/manifest.xml"])), "pismo.odt");
     assert.equal(await koncnica("cene.csv", Buffer.from("a;b\n")), "cene.csv");

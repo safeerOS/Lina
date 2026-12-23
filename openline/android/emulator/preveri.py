@@ -24,6 +24,10 @@ RES = Path(__file__).resolve().parent.parent / "app/src/main/res"
 JEZIKI = {"en": "values", "sl": "values-sl", "de": "values-de", "es": "values-es", "fr": "values-fr", "it": "values-it"}
 BLOKIRANA, OBICAJNA = "+447700900123", "+447700900456"  # Ofcom: stevilke za film in preizkuse, brez pravega narocnika
 PRENOSI = "/sdcard/Download"
+VZORCI = Path(__file__).resolve().parent.parent / "samostojna/src/test/resources/dokumenti/emulator"
+# Dokument -> oznake bralnika v WebView (isti kot na racunalniku). Rezerva vsakemu dokumentu doda se chat_attach_unverified
+# (IstiBralnikTest.kt), zato samo te oznake dokazejo, da je dokument prebral pravi WebView.
+DOKUMENTI = {"lina-racun.docx": [], "lina-skrito.docx": ["chat_attach_hidden_text"], "lina-dopis.odt": []}
 
 
 # ---------- ciste funkcije (test_preveri.py) ----------
@@ -228,7 +232,15 @@ def v_pogovor(e: Emulator, sl: dict[str, str]) -> str | None:
 def v_datotekah(e: Emulator, ime: str) -> dict | str:
     """Datoteka v sistemskem izbirniku ali aplikaciji Datoteke; ta odpre »Nedavno«, preizkusne so v prenosih."""
     tuja = lambda x: x["paket"] != PAKET
-    d = e.pocakaj(lambda x: tuja(x) and x["besedilo"] == ime, 15)
+
+    def najdi(rok: int) -> dict | None:
+        je = lambda x: tuja(x) and x["besedilo"] == ime
+        if not (d := e.pocakaj(je, rok)):  # v mrezi gredo na zaslon samo prve stiri datoteke
+            e.lupina("input swipe 540 1700 540 700 400")
+            d = e.pocakaj(je, 3)
+        return d
+
+    d = najdi(15)
     if not d:
         meni = e.pocakaj(lambda x: tuja(x) and x["opis"] == "Show roots", 10)
         if meni:
@@ -236,7 +248,7 @@ def v_datotekah(e: Emulator, ime: str) -> dict | str:
         prenosi = e.pocakaj(lambda x: tuja(x) and x["besedilo"] == "Downloads", 10)
         if prenosi:
             e.tapni(prenosi)
-        d = e.pocakaj(lambda x: tuja(x) and x["besedilo"] == ime, 20)
+        d = najdi(20)
     return d or f"{ime} ni med datotekami"
 
 
@@ -254,6 +266,15 @@ def izbirnik(e: Emulator, ime: str, sl: dict[str, str]) -> str | None:
         return f"{ime} je v izbirniku siv in se ne da izbrati"
     e.tapni(d)
     return None if e.pocakaj(lambda x: pripeta(x, ime, sl["chat_attach_remove"]), 60) else f"po izbiri {ime} ni med priponkami"
+
+
+def bralnik(e: Emulator, ime: str, sl: dict[str, str]) -> str | None:
+    """Priponka ima natanko pricakovane oznake; bere jih TalkBack z gumba »Odstrani«."""
+    if (n := izbirnik(e, ime, sl)):
+        return n
+    opis = next(x["opis"] for x in e.vidno if pripeta(x, ime, sl["chat_attach_remove"]))
+    pravi = ". ".join(sl[k] for k in ["chat_attach_remove", *DOKUMENTI[ime]]).replace("%1$s", ime)
+    return None if opis == pravi else f"oznake so »{opis}«, prave so »{pravi}«"
 
 
 def deljenje(e: Emulator, ime: str, sl: dict[str, str]) -> str | None:
@@ -348,12 +369,13 @@ def main() -> int:
     sl = vsi["sl"]
     mapa = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "lina-emulator"
     datoteke = naredi_datoteke(mapa)
-    for ime in datoteke:
-        e.adb("push", str(mapa / ime), f"{PRENOSI}/{ime}", rok=300)
+    for pot in [mapa / ime for ime in datoteke] + [VZORCI / ime for ime in DOKUMENTI]:
+        e.adb("push", str(pot), f"{PRENOSI}/{pot.name}", rok=300)
     koraki = [("kopica aplikacije", lambda: kopica(e))]
     koraki += [("posodobitev cez izdano razlicico", lambda: posodobitev(e, Path(o.stara), Path(o.nova), o.razlicica))]
     koraki += [(f"jezik {j}", lambda j=j: jezik(e, j, vsi)) for j in JEZIKI]
     koraki += [(f"izbirnik: {ime}", lambda ime=ime: izbirnik(e, ime, sl)) for ime in ("lina-preizkus.zip", "lina-ponudba.docx")]
+    koraki += [(f"bralnik: {ime}", lambda ime=ime: bralnik(e, ime, sl)) for ime in DOKUMENTI]
     koraki += [(f"deli: {ime}", lambda ime=ime: deljenje(e, ime, sl)) for ime in datoteke]
     koraki += [("blokiran in obicajen klic", lambda: blokiran_klic(e, sl))]
     izidi = []

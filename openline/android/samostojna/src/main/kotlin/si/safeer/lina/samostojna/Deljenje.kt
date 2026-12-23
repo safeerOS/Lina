@@ -16,9 +16,10 @@ sealed class OdlocitevDeljenja {
 
     /**
      * Sprejmi: [indeksi] so mesta URI-jev (v vrstnem redu namena), ki jih preberemo; [cezMejo] jih je preskocenih zaradi meje
-     * priponk, [nedovoljeni] zaradi naslova; [besedilo] gre v polje za vnos (nikoli se ne poslje samo).
+     * priponk, [nedovoljeni] zaradi naslova; [besedilo] gre v polje za vnos (nikoli se ne poslje samo); [nepodprti] so mesta datotek
+     * nepodprte vrste pri mesanem deljenju (lastnik jih izve po imenu).
      */
-    data class Sprejmi(val indeksi: List<Int>, val cezMejo: Int, val nedovoljeni: Int, val besedilo: String?) : OdlocitevDeljenja()
+    data class Sprejmi(val indeksi: List<Int>, val cezMejo: Int, val nedovoljeni: Int, val besedilo: String?, val nepodprti: List<Int> = emptyList()) : OdlocitevDeljenja()
 
     data class Zavrni(val razlog: ZavrnitevDeljenja) : OdlocitevDeljenja()
 }
@@ -29,7 +30,7 @@ val VRSTE_ZIP = listOf("application/zip", "application/x-zip-compressed", "appli
 /** Vrste, ki jih Lina sprejme iz drugih aplikacij (enako kot filter v AndroidManifest.xml). */
 fun sprejemljivaVrstaDeljenja(mime: String?): Boolean {
     val m = mime?.lowercase()?.substringBefore(';')?.trim() ?: return false
-    return (m.startsWith("image/") && m.length > "image/".length) || m == "application/pdf" || m == "text/plain" || m in VRSTE_ZIP
+    return (m.startsWith("image/") && m.length > "image/".length) || m == "application/pdf" || m == "text/plain" || m in VRSTE_ZIP || m in VRSTE_BRANIH_DOKUMENTOV
 }
 
 /**
@@ -64,16 +65,24 @@ fun odlociDeljenje(
     vklopljeno: Boolean,
     zePriponk: Int,
     lastneAvtoritete: Set<String>,
+    mimeji: List<String?> = emptyList(),
 ): OdlocitevDeljenja {
     if (akcija != AKCIJA_DELI && akcija != AKCIJA_DELI_VEC) return OdlocitevDeljenja.NiDeljenje
     if (!vklopljeno) return OdlocitevDeljenja.Zavrni(ZavrnitevDeljenja.IZKLOPLJENO)
-    if (!sprejemljivaVrstaDeljenja(mime)) return OdlocitevDeljenja.Zavrni(ZavrnitevDeljenja.NEPODPRTA_VRSTA)
-    val dovoljeni = naslovi.indices.filter { dovoljenNaslovDeljenja(naslovi[it].first, naslovi[it].second, lastneAvtoritete) }
+    // vec datotek razlicnih vrst (DOCX + PDF = application/*, slika + DOCX = */*): presodi vrsta vsake; neznano vrsto presodijo bajti
+    val splosna = akcija == AKCIJA_DELI_VEC && mime?.lowercase()?.substringBefore(';')?.trim() in setOf("*/*", "application/*")
+    if (!splosna && !sprejemljivaVrstaDeljenja(mime)) return OdlocitevDeljenja.Zavrni(ZavrnitevDeljenja.NEPODPRTA_VRSTA)
+    val nepodprti = if (!splosna) emptyList() else naslovi.indices.filter { i ->
+        val m = mimeji.getOrNull(i)?.lowercase()?.substringBefore(';')?.trim()
+        !m.isNullOrEmpty() && m != "application/octet-stream" && !sprejemljivaVrstaDeljenja(m)
+    }
+    if (naslovi.isNotEmpty() && nepodprti.size == naslovi.size) return OdlocitevDeljenja.Zavrni(ZavrnitevDeljenja.NEPODPRTA_VRSTA)
+    val dovoljeni = naslovi.indices.filter { it !in nepodprti && dovoljenNaslovDeljenja(naslovi[it].first, naslovi[it].second, lastneAvtoritete) }
     val prostor = (NAJVEC_PRIPONK - zePriponk).coerceAtLeast(0)
     val indeksi = dovoljeni.take(prostor)
     val cisto = besedilo?.replace(Regex("[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]"), "")?.trim()?.take(NAJVEC_ZNAKOV_DELJENEGA_BESEDILA)?.ifEmpty { null }
     if (naslovi.isEmpty() && cisto == null) return OdlocitevDeljenja.Zavrni(ZavrnitevDeljenja.PRAZNO)
-    return OdlocitevDeljenja.Sprejmi(indeksi, dovoljeni.size - indeksi.size, naslovi.size - dovoljeni.size, cisto)
+    return OdlocitevDeljenja.Sprejmi(indeksi, dovoljeni.size - indeksi.size, naslovi.size - nepodprti.size - dovoljeni.size, cisto, nepodprti)
 }
 
 /** Deljeno besedilo (npr. povezava) gre v polje za vnos; daljse besedilo naj pride kot datoteka. */

@@ -17,7 +17,9 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import si.safeer.lina.samostojna.NAJVEC_BAJTOV_DOKUMENTA
 import si.safeer.lina.samostojna.VrstaDokumenta
+import si.safeer.lina.samostojna.RAZLICICA_BRALNIKA_DOKUMENTOV
 import si.safeer.lina.samostojna.besediloDocx
+import si.safeer.lina.samostojna.besediloOdt
 import si.safeer.lina.samostojna.besediloIzBajtov
 import si.safeer.lina.samostojna.izrezekZadetka
 import si.safeer.lina.samostojna.normalizirajZaIskanje
@@ -168,13 +170,16 @@ object DokumentiLokalno {
             d.rawQuery("SELECT uri, velikost, spremenjeno FROM datoteke", null).use { k -> while (k.moveToNext()) znane[k.getString(0)] = k.getLong(1) to k.getLong(2) }
             // nepopoln seznam (nedosegljiva kartica, ponudnik brez povezave) ne sme izbrisati indeksa in dela OCR
             if (popoln) for (u in znane.keys - ziveUri) izbrisiDatoteko(d, u)
+            // nov bralnik dokumentov (drugacno izpuscanje skritega): DOCX in ODT se preberejo znova, tudi nespremenjeni
+            val novBralnik = prefs(c).getInt("bralnik", 0) != RAZLICICA_BRALNIKA_DOKUMENTOV
             var napak = 0
             var obdelanih = 0
             for (f in vse) {
                 obdelanih++
                 if (obdelanih % 5 == 0) napredek(obdelanih)
                 val kljuc = f.uri.toString()
-                if (znane[kljuc] == (f.velikost to f.spremenjeno)) continue
+                val dokument = vrstaDokumenta(f.ime, f.mime).let { it == VrstaDokumenta.DOCX || it == VrstaDokumenta.ODT }
+                if (znane[kljuc] == (f.velikost to f.spremenjeno) && !(novBralnik && dokument)) continue
                 val besedilo = runCatching { preberi(c, f) }.getOrNull()
                 d.beginTransaction()
                 try {
@@ -192,7 +197,7 @@ object DokumentiLokalno {
                 } finally { d.endTransaction() }
             }
             val st = Stanje(d.rawQuery("SELECT COUNT(*) FROM datoteke", null).use { k -> if (k.moveToFirst()) k.getInt(0) else 0 }, napak, System.currentTimeMillis())
-            prefs(c).edit().putInt("datotek", st.datotek).putInt("napak", st.napak).putLong("cas", st.casMs).apply()
+            prefs(c).edit().putInt("datotek", st.datotek).putInt("napak", st.napak).putLong("cas", st.casMs).putInt("bralnik", RAZLICICA_BRALNIKA_DOKUMENTOV).apply()
             return st
         } finally { indeksiram = false }
     }
@@ -208,6 +213,7 @@ object DokumentiLokalno {
         return when (vrstaDokumenta(f.ime, f.mime)) {
             VrstaDokumenta.BESEDILO -> listOf(null to (besediloIzBajtov(bajti(c, f.uri) ?: return null) ?: return null))
             VrstaDokumenta.DOCX -> listOf(null to (besediloDocx(bajti(c, f.uri) ?: return null) ?: return null))
+            VrstaDokumenta.ODT -> listOf(null to (besediloOdt(bajti(c, f.uri) ?: return null) ?: return null))
             VrstaDokumenta.SLIKA -> listOf(null to (ocrSlike(c, f.uri) ?: return null))
             VrstaDokumenta.PDF -> ocrPdf(c, f.uri)
             null -> null

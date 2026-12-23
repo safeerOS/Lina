@@ -4,7 +4,6 @@
  * skriti listi. Izpusceno je oznaceno (izpusceno), da lastnik izve. Komentarji brez sumnikov.
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { inflateRawSync } from "node:zlib";
 import { besediloDocx, izvleciBesedilo, jedroRazclembe, ogrejBralnik, MEJE_DOKUMENTA, MEJE_LASTNIKA, NapakaDokumenta, surovIzvlecek } from "./dokument-izvlecek.server.ts";
@@ -18,6 +17,7 @@ import { jedroSveta } from "./dokument-svet.ts";
 import { jedroTabel } from "./dokument-tabele.ts";
 import { jedroVidnosti } from "./dokument-vidnost.ts";
 import { jedroXml } from "./dokument-xml.ts";
+import { paket, povezave, TABELA, VREDNOSTI } from "./vidnost-primeri.ts";
 import { ustvariZip } from "./zunanja-koda.ts";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -27,8 +27,6 @@ import { MAPA_PREJETIH_DATOTEK } from "./prejete-datoteke.server.ts";
 
 const P = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-const povezave = (p: Array<[string, string, string]>) =>
-  `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${p.map(([id, tip, cilj]) => `<Relationship Id="${id}" Type="${tip.includes("://") ? tip : `${P}/${tip}`}" Target="${cilj}"/>`).join("")}</Relationships>`;
 const telo = (vsebina: string, dod = "") =>
   `<?xml version="1.0"?><w:document xmlns:w="${W}" xmlns:r="${P}" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"${dod}><w:body>${vsebina}</w:body></w:document>`;
 const p = (t: string, rPr = "") => `<w:p><w:r>${rPr ? `<w:rPr>${rPr}</w:rPr>` : ""}<w:t>${t}</w:t></w:r></w:p>`;
@@ -594,54 +592,6 @@ describe("pregled svetovalca: obvodi vidnosti in rez", () => {
  * VidnostPrimeriTest.kt; sestava paketa je opisana v njenem polju »navodilo«.
  */
 describe("skupna tabela primerov vidnosti (telefon in racunalnik)", () => {
-  type Primer = { id: string; vrsta: string; deli: Record<string, string>; povezave?: string[][]; vsebuje?: string[]; neVsebuje?: string[]; oznake?: string[]; neberljiv?: boolean; razlog?: string; najvecZnakov?: number; kodiranje?: Record<string, "utf-16le" | "utf-16be" | "latin1"> };
-  const TABELA = JSON.parse(readFileSync(new URL("../../../openline/android/samostojna/src/test/resources/dokumenti/vidnost-primeri.json", import.meta.url), "utf8")) as {
-    prostori: Record<string, string>;
-    primeri: Primer[];
-    primeriTabel: Primer[];
-    primeriVrednosti: Array<Omit<Primer, "vsebuje"> & { element: string; atribut: string; cisto: string[]; pregled: string[] }>;
-  };
-  /** Vrednosti tik na meji tabele dovoljenega (cisto) in tik zunaj nje (pregled): »@@« v delih je vrednost, besedilo »Vidno« ostane vedno. */
-  const VREDNOSTI: Primer[] = TABELA.primeriVrednosti.flatMap((q) =>
-    [...q.cisto.map((v) => [v, false] as const), ...q.pregled.map((v) => [v, true] as const)].map(([v, zunaj]) => ({
-      ...q,
-      id: `${q.id} = ${v}`,
-      deli: Object.fromEntries(Object.entries(q.deli).map(([pot, x]) => [pot, x.replaceAll("@@", () => v)])),
-      vsebuje: ["Vidno"],
-      oznake: zunaj ? ["NEPREVERJENO"] : [],
-    })),
-  );
-  const NS = Object.entries(TABELA.prostori).map(([k, v]) => ` xmlns:${k}="${v}"`).join("");
-  const KORENI: Array<[RegExp, string]> = [[/^word\/styles\d*\.xml$/, "w:styles"], [/^word\/settings\.xml$/, "w:settings"], [/^word\/header\d*\.xml$/i, "w:hdr"], [/^word\/footer\d*\.xml$/, "w:ftr"], [/^word\/footnotes\.xml$/, "w:footnotes"], [/^content\.xml$/, "office:document-content"], [/^styles\.xml$/, "office:document-styles"]];
-  const ovij = (ime: string, x: string): string => {
-    if (/^(?:\ufeff|<\?xml)/.test(x)) return x; // cel del
-    const koren = (k: string, notri: string) => (x.startsWith(`<${k}`) ? x : `<${k}${NS}>${notri}</${k}>`);
-    if (ime === "word/document.xml") return koren("w:document", /^<w:(body|background)/.test(x) ? x : `<w:body>${x}</w:body>`);
-    if (ime.startsWith("word/theme/")) return koren("a:theme", `<a:themeElements><a:clrScheme name="t">${x}</a:clrScheme></a:themeElements>`);
-    const k = KORENI.find(([r]) => r.test(ime))?.[1];
-    return k ? koren(k, x) : x;
-  };
-  /** Del v kodiranju iz primera (latin1: znak je bajt), sicer UTF-8. */
-  const bajti = (v: Primer, pot: string, x: string): Buffer => {
-    const k = v.kodiranje?.[pot];
-    return k === "utf-16be" ? Buffer.from(x, "utf16le").swap16() : Buffer.from(x, k === "utf-16le" ? "utf16le" : (k ?? "utf8"));
-  };
-  const paket = (v: Primer): Uint8Array => {
-    if (v.vrsta === "csv") return bajti(v, "a.csv", v.deli["a.csv"]!);
-    const deli = Object.entries(v.deli).map(([pot, x]) => ({ pot, vsebina: bajti(v, pot, ovij(pot, x)) }));
-    if (v.vrsta === "odt") return ustvariZip([{ pot: "mimetype", vsebina: "application/vnd.oasis.opendocument.text" }, { pot: "META-INF/manifest.xml", vsebina: "<manifest/>" }, ...deli]);
-    if (v.vrsta === "xlsx") return ustvariZip([{ pot: "_rels/.rels", vsebina: povezave([["rId1", "officeDocument", "xl/workbook.xml"]]) }, ...deli]);
-    const pov = v.povezave ?? deli.flatMap(({ pot }) => {
-      const vrsta = pot.startsWith("word/theme/") ? "theme" : /^word\/(header|footer|footnotes|endnotes|styles|settings|comments)\d*\.xml$/.exec(pot)?.[1];
-      return vrsta ? [[vrsta === "theme" ? vrsta : pot.slice(5, -4), vrsta, pot.slice(5)]] : [];
-    });
-    const privzeti = [
-      { pot: "[Content_Types].xml", vsebina: "<Types/>" },
-      { pot: "_rels/.rels", vsebina: povezave([["rId1", "officeDocument", "word/document.xml"]]) },
-      { pot: "word/_rels/document.xml.rels", vsebina: povezave(pov as Array<[string, string, string]>) },
-    ];
-    return ustvariZip([...privzeti.filter(({ pot }) => !v.deli[pot]), ...deli]);
-  };
   /** Oznake namizja v skupnih imenih; komentarje in sledene spremembe (PREGLED) namizje javi z isto oznako kot NEPREBRANO. */
   const RAZLOGI: Record<string, string> = { sken: "pdfSken" };
   const SKUPNA: Record<string, string> = { skrito: "SKRITO", nevidniZnaki: "SKRITO", skritiListi: "SKRITO", pregled: "NEPREVERJENO", neprebrano: "NEPREBRANO" };

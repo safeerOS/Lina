@@ -34,6 +34,7 @@ import si.safeer.lina.samostojna.SistemskiNadzor
 import si.safeer.lina.samostojna.soglasja.Izvor
 import si.safeer.lina.samostojna.soglasja.VrstaDejanja
 import android.widget.CheckBox
+import si.safeer.lina.samostojna.IstiBralnik
 import si.safeer.lina.samostojna.dodajZapisek
 import si.safeer.lina.samostojna.izbrisiZapisek
 import si.safeer.lina.samostojna.vidniZapiski
@@ -42,6 +43,7 @@ import si.safeer.lina.samostojna.NAJVEC_BAJTOV_ARHIVA
 import si.safeer.lina.samostojna.NAJVEC_PRIPONK
 import si.safeer.lina.samostojna.PRIVZETA_ZAHTEVA_PRIPONKE
 import si.safeer.lina.samostojna.PripravljenaPriponka
+import si.safeer.lina.samostojna.OpozoriloDokumenta
 import si.safeer.lina.samostojna.RazlogPriponke
 import si.safeer.lina.samostojna.besediloZPriponkami
 import si.safeer.lina.samostojna.pripraviPriponko
@@ -49,6 +51,7 @@ import si.safeer.lina.samostojna.poizvedbaFts
 import si.safeer.lina.samostojna.zahtevaIskanjaVDokumentih
 import si.safeer.lina.samostojna.OdlocitevDeljenja
 import si.safeer.lina.samostojna.ZavrnitevDeljenja
+import si.safeer.lina.samostojna.dovoljenNaslovDeljenja
 import si.safeer.lina.samostojna.odlociDeljenje
 import java.time.LocalDate
 import java.time.ZonedDateTime
@@ -86,6 +89,8 @@ class LinaPogovorPogled(
     private val prenos = AndroidPrenos()
     // Naloga 32: en bralnik (predpomnilnik 10 min) za vse asistentke tega zaslona
     private val bralnikNovic = BralnikNovic(prenos)
+    /** Priponke DOCX in ODT bere isti bralnik kot na racunalniku. */
+    private val bralnikDokumentov = IstiBralnik(BralnikWebView(a))
     private val google = GoogleZetonOsvezevalnik(SkupniKljuci.shrambaZaPonudnika(a, Ponudnik.VERTEX), prenos)
     /** Sistemski nadzor telefona in skupni modul soglasij (24. 11. 2026). */
     private val sistem = SistemskiNadzorAndroid(a)
@@ -1107,12 +1112,12 @@ class LinaPogovorPogled(
     }
 
     // octet-stream: nekateri ponudniki tako javijo zip; vrsta se vedno preveri po bajtih
-    /** Sistemski izbirnik datotek (brez dovoljenja za pomnilnik): slike, PDF, video, zvok, besedilo, ZIP; vec naenkrat. */
+    /** Sistemski izbirnik datotek (brez dovoljenja za pomnilnik): slike, PDF, video, zvok, besedilo, ZIP, dokumenti; vec naenkrat. */
     private fun izberiPriponke() {
         val namen = Intent(Intent.ACTION_OPEN_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
             .setType("*/*")
-            .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "application/pdf", "video/*", "audio/*", "text/*", "application/json", "application/octet-stream") + si.safeer.lina.samostojna.VRSTE_ZIP)
+            .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "application/pdf", "video/*", "audio/*", "text/*", "application/json", "application/octet-stream") + si.safeer.lina.samostojna.VRSTE_ZIP + si.safeer.lina.samostojna.VRSTE_DOKUMENTOV)
             .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
         try { a.startActivityForResult(namen, ZAHTEVA_PRIPONKA) }
         catch (e: ActivityNotFoundException) { opozori(a.getString(R.string.chat_attach_no_picker)) }
@@ -1145,24 +1150,60 @@ class LinaPogovorPogled(
             val izidi = try { uriji.map { uri -> preberiPriponko(uri, ponudnik, prostora).also { prostora -= bajtov(it) } } } finally { poBranju() }
             glavna.post {
                 if (a.isFinishing) return@post
+                val zaNapoved = mutableListOf<String>()
                 for (izid in izidi) {
                     when {
                         izid is PripravljenaPriponka.Napaka -> opozori(izid.sporocilo)
                         priponke.size >= NAJVEC_PRIPONK -> opozori(a.getString(R.string.chat_attach_too_many, NAJVEC_PRIPONK))
                         // dve hkratni izbiri (izbirnik in Deli) sta vsaka zase videli prosto mejo
                         priponke.sumOf { bajtov(it) } + bajtov(izid) > NAJVEC_BAJTOV_ARHIVA -> opozori(a.getString(R.string.chat_attach_too_big, ime(izid)))
-                        else -> priponke += izid
+                        else -> {
+                            priponke += izid
+                            // kaj ni prebrano ostane v pogovoru in na priponki (Toast izgine), TalkBack ga prebere
+                            if (izid is PripravljenaPriponka.Besedilna && izid.opozorila.isNotEmpty()) {
+                                val t = opisOpozoril(izid)
+                                obvestilo(t)
+                                zaNapoved += t
+                            }
+                        }
                     }
                 }
                 narisiPriponke()
+                // ena napoved po risanju (vrstica priponk je prej skrita, vec zaporednih bi se prekinjalo)
+                if (zaNapoved.isNotEmpty()) klepetVnos.announceForAccessibility(zaNapoved.joinToString(" "))
             }
         }
+    }
+
+    private fun opisOpozoril(p: PripravljenaPriponka): String = (p as? PripravljenaPriponka.Besedilna)?.opozorila?.joinToString(" ") { o ->
+        a.getString(when (o) {
+            OpozoriloDokumenta.SKRITO -> R.string.chat_attach_hidden_text
+            OpozoriloDokumenta.NEPREBRANO -> R.string.chat_attach_not_read
+            OpozoriloDokumenta.PREGLED -> R.string.chat_attach_review
+            OpozoriloDokumenta.NEPREVERJENO -> R.string.chat_attach_unverified
+            OpozoriloDokumenta.DELNO -> R.string.chat_attach_partial
+        }, p.ime)
+    }.orEmpty()
+
+    /** Vrstica samo na zaslonu (kot rezultat iskanja po dokumentih): ne gre v trajni pogovor ali model. */
+    private fun obvestilo(besedilo: String) {
+        sporocila += true to besedilo
+        prisilnoNaDno = true
+        osvezi()
     }
 
     private fun vJezikuVmesnika(p: PripravljenaPriponka, ime: String?): PripravljenaPriponka {
         val razlog = (p as? PripravljenaPriponka.Napaka)?.razlog ?: return p
         return PripravljenaPriponka.Napaka(a.getString(when (razlog) {
+            RazlogPriponke.PREVELIKA -> R.string.chat_attach_too_big
             RazlogPriponke.NEBERLJIVO_BESEDILO -> R.string.chat_attach_not_text
+            RazlogPriponke.PREGLEDNICA -> R.string.chat_attach_spreadsheet
+            RazlogPriponke.NEPODPRT_DOKUMENT -> R.string.chat_attach_document_unsupported
+            RazlogPriponke.ZASCITEN_DOKUMENT -> R.string.chat_attach_protected
+            RazlogPriponke.PREVELIK_DOKUMENT -> R.string.chat_attach_document_too_big
+            RazlogPriponke.PRAZEN_DOKUMENT -> R.string.chat_attach_document_empty
+            RazlogPriponke.POSKODOVAN_DOKUMENT -> R.string.chat_attach_document_damaged
+            RazlogPriponke.NEBERLJIV_DOKUMENT -> R.string.chat_attach_docx_unreadable
         }, si.safeer.lina.samostojna.cistoImePriponke(ime)))
     }
 
@@ -1202,7 +1243,7 @@ class LinaPogovorPogled(
                 izhod.vzemi()
             }
         } catch (e: Exception) { null } catch (e: OutOfMemoryError) { null } ?: return PripravljenaPriponka.Napaka(a.getString(R.string.chat_attach_read_fail, ime ?: ""))
-        return try { vJezikuVmesnika(pripraviPriponko(ime, bajti, ponudnik), ime) }
+        return try { vJezikuVmesnika(pripraviPriponko(ime, bajti, ponudnik, bralnikDokumentov), ime) }
             catch (e: OutOfMemoryError) { PripravljenaPriponka.Napaka(a.getString(R.string.chat_attach_too_big, ime ?: "")) }
     }
 
@@ -1214,8 +1255,23 @@ class LinaPogovorPogled(
     fun sprejmiDeljenje(namen: Intent): Boolean {
         val uriji = runCatching { urijiDeljenja(namen) }.getOrDefault(emptyList())
         val besedilo = runCatching { namen.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() }.getOrNull()
-        val o = odlociDeljenje(namen.action, namen.type, uriji.map { it.scheme to it.authority }, besedilo, sprejemaDeljenje(a), priponke.size,
-            setOf(PosnetekPonudnik.avtoriteta(a)))
+        val lastne = setOf(PosnetekPonudnik.avtoriteta(a))
+        fun odloci(mimeji: List<String?>) = odlociDeljenje(namen.action, namen.type, uriji.map { it.scheme to it.authority }, besedilo, sprejemaDeljenje(a), priponke.size, lastne, mimeji)
+        // mesano deljenje (application/*, */*): vrsta vsake datoteke, samo za dovoljene naslove, na ozadni niti (ponudnik lahko zamudi);
+        // neznano presodijo bajti
+        val splosna = namen.action == Intent.ACTION_SEND_MULTIPLE && namen.type?.lowercase()?.substringBefore(';')?.trim() in setOf("*/*", "application/*")
+        if (splosna && sprejemaDeljenje(a)) {
+            nit.execute {
+                val mimeji = uriji.map { u -> if (dovoljenNaslovDeljenja(u.scheme, u.authority, lastne)) runCatching { a.contentResolver.getType(u) }.getOrNull() else null }
+                glavna.post { if (!a.isFinishing) obdelajDeljenje(odloci(mimeji), uriji) }
+            }
+            return true
+        }
+        return obdelajDeljenje(odloci(emptyList()), uriji)
+    }
+
+    /** Izid odlocitve o deljenju; false, ce namen ni deljenje. */
+    private fun obdelajDeljenje(o: OdlocitevDeljenja, uriji: List<Uri>): Boolean {
         when (o) {
             OdlocitevDeljenja.NiDeljenje -> return false
             is OdlocitevDeljenja.Zavrni -> opozori(a.getString(when (o.razlog) {
@@ -1233,19 +1289,28 @@ class LinaPogovorPogled(
                 if (o.cezMejo > 0) opozori(a.getString(R.string.chat_attach_too_many, NAJVEC_PRIPONK))
                 if (o.nedovoljeni > 0) opozori(a.getString(R.string.share_not_allowed, o.nedovoljeni))
                 if (o.indeksi.isNotEmpty()) opozori(a.getString(R.string.share_ready))
+                if (o.nepodprti.isNotEmpty()) nit.execute {
+                    val imena = o.nepodprti.joinToString(", ") { imeDatoteke(uriji[it]) }
+                    glavna.post { if (!a.isFinishing) obvestilo(a.getString(R.string.share_rejected_named, imena)) }
+                }
                 dodajUrije(o.indeksi.map { uriji[it] })
             }
         }
         return true
     }
 
+    /** Ime za sporocilo (ponudnik ga lahko ne pove). */
+    private fun imeDatoteke(uri: Uri): String = si.safeer.lina.samostojna.cistoImePriponke(runCatching {
+        a.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+    }.getOrNull() ?: uri.lastPathSegment)
+
     @Suppress("DEPRECATION")
     private fun urijiDeljenja(namen: Intent): List<Uri> {
         val izDodatka = when (namen.action) {
             Intent.ACTION_SEND -> listOfNotNull(namen.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
-            Intent.ACTION_SEND_MULTIPLE -> namen.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.filterNotNull().orEmpty()
+            Intent.ACTION_SEND_MULTIPLE -> namen.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
             else -> emptyList()
-        }
+        }.filterIsInstance<Uri>() // tuja aplikacija lahko v seznam da kar koli
         if (izDodatka.isNotEmpty()) return izDodatka
         val c = namen.clipData ?: return emptyList()
         return (0 until c.itemCount).mapNotNull { c.getItemAt(it).uri }
@@ -1286,12 +1351,13 @@ class LinaPogovorPogled(
         for (p in priponke.toList()) {
             vrsticaPriponk.addView(TextView(a).apply {
                 setTextAppearance(R.style.Gw_Muted)
-                text = "📎 ${ime(p)}   ✕"
+                val opis = opisOpozoril(p)
+                text = if (opis.isEmpty()) "📎 ${ime(p)}   ✕" else "📎 ${ime(p)} ⚠   ✕"
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
                 minHeight = dp(40)
                 gravity = android.view.Gravity.CENTER_VERTICAL
-                contentDescription = a.getString(R.string.chat_attach_remove, ime(p))
+                contentDescription = a.getString(R.string.chat_attach_remove, ime(p)) + if (opis.isEmpty()) "" else ". $opis"
                 setOnClickListener { priponke.remove(p); narisiPriponke() }
             })
         }
@@ -1493,24 +1559,25 @@ class LinaPogovorPogled(
         posljiZPriponkami(besedilo, priponke) { izid, id ->
             // naloga s priponko se ne shrani in ne caka v vrsti (tam je samo besedilo): vnos in datoteke se vrnejo v polje
             if (!vrnjeno && si.safeer.lina.samostojna.vrniPriponke(izid)) { vrnjeno = true; vrni?.invoke() }
-            izidNaloge(asist, besedilo, izid, id, ponudiShranitev = vrni == null && priponke.isEmpty(), sPriponkami = vrni != null || priponke.isNotEmpty())
+            izidNaloge(asist, besedilo, izid, id, ponudiShranitev = vrni == null && priponke.isEmpty(), sPriponkami = vrni != null || priponke.isNotEmpty(),
+                preglednica = priponke.any { si.safeer.lina.samostojna.jePreglednica(it) })
         }
     }
 
     /** Glavna nit: izid v klepet in (na niti pogovora, kot povej) v zgodovino Asistenta, da model ve, kaj se je zgodilo. */
-    private fun izidNaloge(asist: Asistent, besedilo: String, izid: si.safeer.lina.samostojna.IzidPredaje, id: String?, ponudiShranitev: Boolean, sPriponkami: Boolean = false) {
+    private fun izidNaloge(asist: Asistent, besedilo: String, izid: si.safeer.lina.samostojna.IzidPredaje, id: String?, ponudiShranitev: Boolean, sPriponkami: Boolean = false, preglednica: Boolean = false) {
         if (a.isFinishing) return
         // imena nizov = PredajaNaloge.kljuc(izid); ZvestobaVirom11Test preveri, da obstajajo v vseh jezikih
         val kljuc = when (izid) {
             si.safeer.lina.samostojna.IzidPredaje.SPREJETA -> R.string.local_task_sprejeta
-            si.safeer.lina.samostojna.IzidPredaje.NEDOSEGLJIV -> if (sPriponkami) R.string.local_task_datoteka_ni else R.string.local_task_nedosegljiv // s priponko ni ponudbe shranjevanja
+            si.safeer.lina.samostojna.IzidPredaje.NEDOSEGLJIV -> if (preglednica) R.string.local_task_preglednica_ni else if (sPriponkami) R.string.local_task_datoteka_ni else R.string.local_task_nedosegljiv // s priponko ni ponudbe shranjevanja
             si.safeer.lina.samostojna.IzidPredaje.CLAUDE_CODE_NI -> R.string.local_task_claude_code_ni
             si.safeer.lina.samostojna.IzidPredaje.ZAVRNJENA -> R.string.local_task_zavrnjena
             si.safeer.lina.samostojna.IzidPredaje.PREVEC -> R.string.local_task_prevec
             si.safeer.lina.samostojna.IzidPredaje.ZASEDENO -> R.string.local_task_zasedeno
             si.safeer.lina.samostojna.IzidPredaje.NAPAKA -> R.string.local_task_napaka
             si.safeer.lina.samostojna.IzidPredaje.NEZNAN -> R.string.local_task_neznan
-            si.safeer.lina.samostojna.IzidPredaje.DATOTEKA_NI -> R.string.local_task_datoteka_ni
+            si.safeer.lina.samostojna.IzidPredaje.DATOTEKA_NI -> if (preglednica) R.string.local_task_preglednica_ni else R.string.local_task_datoteka_ni
             si.safeer.lina.samostojna.IzidPredaje.PREDOLGA -> R.string.local_task_predolga
             // naloga 23t: Lina odpira Claude Code (vmesno; koncni izid pride za njim) in razlogi zagona seje
             si.safeer.lina.samostojna.IzidPredaje.ODPIRA -> R.string.local_task_odpira

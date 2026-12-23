@@ -1,32 +1,29 @@
 package si.safeer.lina.samostojna
 
-import java.io.ByteArrayInputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
 import java.text.Normalizer
 import java.util.Locale
-import java.util.zip.ZipInputStream
 
 /**
  * Lokalno iskanje po dokumentih (lastnik 23. 11. 2026): cista logika brez Androida. Indeks in OCR sta v modulu app
- * (FTS4 in ML Kit); tu so prepoznava ukaza v pogovoru, branje TXT/DOCX, normalizacija in varna poizvedba MATCH.
+ * (FTS4 in ML Kit); tu so prepoznava ukaza v pogovoru, branje TXT (DOCX: BralnikDokumentov.kt), normalizacija in varna poizvedba MATCH.
  * Besedilo dokumentov se ne poslje v oblak: rezultat iskanja vidi samo uporabnik, dokler ga sam ne poslje v pogovor.
  */
-enum class VrstaDokumenta { BESEDILO, PDF, DOCX, SLIKA }
+enum class VrstaDokumenta { BESEDILO, PDF, DOCX, ODT, SLIKA }
 
 /** Najvec bajtov ene datoteke za branje (vecje se preskocijo). */
 const val NAJVEC_BAJTOV_DOKUMENTA = 25 * 1024 * 1024
-/** Meja razpakiranega word/document.xml (varovalo pred zip bombo). */
-const val NAJVEC_BAJTOV_DOCX_XML = 40 * 1024 * 1024
 
 fun vrstaDokumenta(ime: String, mime: String?): VrstaDokumenta? {
     val m = mime.orEmpty().lowercase(Locale.ROOT)
     val koncnica = ime.substringAfterLast('.', "").lowercase(Locale.ROOT)
     return when {
         m == "application/pdf" || koncnica == "pdf" -> VrstaDokumenta.PDF
-        m == "application/vnd.openxmlformats-officedocument.wordprocessingml.document" || koncnica == "docx" -> VrstaDokumenta.DOCX
+        m == MIME_DOCX || koncnica == "docx" -> VrstaDokumenta.DOCX
+        m == MIME_ODT || koncnica == "odt" -> VrstaDokumenta.ODT
         m.startsWith("image/") && koncnica != "svg" && m != "image/svg+xml" -> VrstaDokumenta.SLIKA
         koncnica in setOf("jpg", "jpeg", "png", "webp", "heic", "heif", "bmp") -> VrstaDokumenta.SLIKA
         m.startsWith("text/") || koncnica in setOf("txt", "md", "csv", "log") -> VrstaDokumenta.BESEDILO
@@ -67,58 +64,6 @@ fun besediloIzBajtov(b: ByteArray): String? {
         // 0x80-0x9F so v ISO-8859-2 krmilni znaki, v windows-1250 š, ž, narekovaji in €
         val iso = if (brezBom.none { it in -128..-97 }) String(brezBom, Charset.forName("ISO-8859-2")) else ""
         if (SUMNIK_V_BESEDI.containsMatchIn(iso)) iso else String(brezBom, Charset.forName("windows-1250"))
-    }
-}
-
-/**
- * Besedilo iz DOCX (zip z word/document.xml): <w:t> je besedilo, </w:p> nova vrstica, <w:tab/> tabulator, <w:br/> prelom.
- * Brez razclenjevalnika XML (ni DTD, ni zunanjih entitet); null, ce datoteka ni DOCX ali je razpakirana vsebina prevelika.
- */
-fun besediloDocx(b: ByteArray, najvec: Int = NAJVEC_BAJTOV_DOCX_XML): String? {
-    val xml = runCatching { ZipInputStream(ByteArrayInputStream(b)).use { preberiVnos(it, "word/document.xml", najvec) } }.getOrNull() ?: return null
-    val sb = StringBuilder()
-    val oznaka = Regex("<(/?)w:(t|p|tab|br|cr)(?=[\\s>/])[^>]*?(/?)>")
-    var vBesedilu = false
-    var zadnji = 0
-    for (m in oznaka.findAll(xml)) {
-        if (vBesedilu) sb.append(odkodirajXml(xml.substring(zadnji, m.range.first)))
-        val zapiranje = m.groupValues[1] == "/"
-        val samozaprt = m.groupValues[3] == "/"
-        when (m.groupValues[2]) {
-            "t" -> vBesedilu = !zapiranje && !samozaprt
-            "p" -> if (zapiranje) sb.append('\n')
-            "tab" -> sb.append('\t')
-            "br", "cr" -> sb.append('\n')
-        }
-        zadnji = m.range.last + 1
-    }
-    return sb.toString().trim()
-}
-
-private fun preberiVnos(zip: ZipInputStream, ime: String, najvec: Int): String? {
-    var vnos = zip.nextEntry
-    while (vnos != null && vnos.name != ime) vnos = zip.nextEntry
-    if (vnos == null) return null
-    val izhod = java.io.ByteArrayOutputStream()
-    val med = ByteArray(64 * 1024)
-    var n = zip.read(med)
-    while (n >= 0) {
-        if (izhod.size() + n > najvec) return null
-        izhod.write(med, 0, n)
-        n = zip.read(med)
-    }
-    return izhod.toString("UTF-8")
-}
-
-private fun odkodirajXml(s: String): String {
-    if ('&' !in s) return s
-    return Regex("&(#x[0-9a-fA-F]+|#[0-9]+|amp|lt|gt|quot|apos);").replace(s) { m ->
-        val e = m.groupValues[1]
-        when {
-            e == "amp" -> "&"; e == "lt" -> "<"; e == "gt" -> ">"; e == "quot" -> "\""; e == "apos" -> "'"
-            e.startsWith("#x") -> e.drop(2).toIntOrNull(16)?.takeIf { Character.isValidCodePoint(it) }?.let { String(Character.toChars(it)) } ?: ""
-            else -> e.drop(1).toIntOrNull()?.takeIf { Character.isValidCodePoint(it) }?.let { String(Character.toChars(it)) } ?: ""
-        }
     }
 }
 

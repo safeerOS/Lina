@@ -24,6 +24,7 @@ class LazniTelefon:
         self.izpis = ""  # datoteka zadnjega uspelega »uiautomator dump«
         self.zaslon, self.zavihek, self.namen, self.mapa, self.pripeto = "dom", "tab_home", "", "Recent", []
         self.klici, self.zavrnjen, self.datoteke, self.dnevnik = "", False, [], ""
+        self.nizje = False  # seznam datotek je premaknjen na konec
 
     def elementi(self) -> list[tuple]:
         """(besedilo, opis, paket, na_voljo, kaj naredi tap)"""
@@ -38,18 +39,23 @@ class LazniTelefon:
                 z.append((f"{p.BLOKIRANA} · {n['call_rejected_blocked']}", "", p.PAKET, True, None))
             if self.zavihek == "tab_chat":
                 z.append(("", n["chat_attach"], p.PAKET, True, ("izbirnik", "")))
-                z += [("", n["chat_attach_remove"].replace("%1$s", i), p.PAKET, True, None) if self.okvara != "priponka zavrnjena" else (n["chat_attach_too_big"].replace("%1$s", i), "", p.PAKET, True, None) for i in self.pripeto]
+                z += [("", ". ".join([n["chat_attach_remove"], *self.oznake(i, n)]).replace("%1$s", i), p.PAKET, True, None) if self.okvara != "priponka zavrnjena" else (n["chat_attach_too_big"].replace("%1$s", i), "", p.PAKET, True, None) for i in self.pripeto]
             return z
         if self.zaslon == "datoteke":
             if self.mapa == "Recent":
                 return [("Recent", "", DATOTEKE, True, None), ("", "Show roots", DATOTEKE, True, ("koreni", ""))]
             if self.mapa == "koreni":
                 return [("Downloads", "", DATOTEKE, True, ("prenosi", ""))]
-            z = [(i, "", DATOTEKE, not (self.okvara == "docx siv" and self.namen == "izberi" and i.endswith(".docx")), ("datoteka", i)) for i in self.datoteke]
+            z = [(i, "", DATOTEKE, not (self.okvara == "docx siv" and self.namen == "izberi" and i.endswith(".docx")), ("datoteka", i)) for i in (self.datoteke[4:] if self.nizje else self.datoteke[:4])]
             return z + ([("", "Share", DATOTEKE, True, ("deli", ""))] if self.mapa == "izbrano" else [])
         if self.zaslon == "deli" and self.okvara != "ni med cilji":
             return [(VSI["en"]["app_name"], "", "com.android.intentresolver", True, ("v lino", ""))]
         return []
+
+    def oznake(self, ime: str, n: dict[str, str]) -> list[str]:
+        """Kaj Lina pove o dokumentu; »rezerva«: WebView ne dela, bere Kotlinov bralnik."""
+        skrito = [n["chat_attach_hidden_text"]] if "skrito" in ime and self.okvara != "skrito zamolcano" else []
+        return [" ".join(skrito + [n["chat_attach_unverified"]])] if ime.endswith((".docx", ".odt")) and self.okvara == "rezerva" else skrito
 
     def tap(self, x: int, y: int, dolg: bool) -> None:
         _, _, _, na_voljo, dejanje = self.elementi()[y // 100]
@@ -61,7 +67,7 @@ class LazniTelefon:
         elif kaj == "izbirnik":
             self.zaslon, self.mapa, self.namen = "datoteke", "Recent", "izberi"
         elif kaj in ("koreni", "prenosi"):
-            self.mapa = kaj
+            self.mapa, self.nizje = kaj, False
         elif kaj == "datoteka":
             self.izbrana = ime
             if dolg:
@@ -89,7 +95,7 @@ class LazniTelefon:
             if nova and self.okvara == "izgubljen jezik":
                 self.jezik = "en"
             return "Success"
-        if a[0] == "push":
+        if a[0] == "push" and p.Path(a[1]).is_file():
             self.datoteke.append(a[2].rsplit("/", 1)[1])
         if a[0] == "logcat" and "-c" in a:
             self.dnevnik = ""
@@ -112,6 +118,8 @@ class LazniTelefon:
             self.jezik, self.stari_seznam = v.get("mode", self.jezik), v.get("blocked", self.stari_seznam) if m[1] == "lina_scam" else self.stari_seznam
         if u.startswith("am force-stop"):
             self.zaslon, self.pripeto = "dom", []
+        if u.startswith("input swipe 540 1700 "):
+            self.nizje = self.zaslon == "datoteke" and self.mapa == "prenosi" and self.okvara != "ni pomika"
         if u.startswith("am start"):
             nova = "VIEW_DOWNLOADS" in u
             self.zaslon, self.mapa, self.namen = ("datoteke", "Recent", "") if nova else ("lina", self.mapa, "")
@@ -161,21 +169,23 @@ class Potek(unittest.TestCase):
     def test_vse_v_redu(self):
         koda, izpis = pozeni()
         self.assertEqual(koda, 0, izpis)
-        self.assertRegex(izpis, r"SKUPAJ 14 od 14, neuspelih 0")
+        self.assertRegex(izpis, r"SKUPAJ 17 od 17, neuspelih 0")
 
     def test_starejsa_izdaja_po_stevilih(self):
         self.assertEqual(pozeni("izdana 0.2.9")[0], 0)
 
     def test_vsaka_okvara_ustavi_izdajo(self):
         deli, izbirnik = [f"deli: lina-{i}" for i in ("preizkus.zip", "ponudba.docx", "velik.zip")], [f"izbirnik: lina-{i}" for i in ("preizkus.zip", "ponudba.docx")]
+        bralnik = [f"bralnik: lina-{i}" for i in ("racun.docx", "skrito.docx", "dopis.odt")]
         for okvara, (koraki, razlog) in {
             "velika kopica": (["kopica aplikacije"], "najvec sme biti 192m"), "neznana kopica": (["kopica aplikacije"], "najvec sme biti 192m"), "stara razlicica": (["posodobitev cez izdano razlicico"], "po posodobitvi razlicica ni 0.2.64"),
             "izgubljen jezik": (["posodobitev cez izdano razlicico"], "izgubila izbrani jezik"),
             "izdana 0.2.64": (["posodobitev cez izdano razlicico"], "ni starejsa od preizkusane"), "izdana 0.10.1": (["posodobitev cez izdano razlicico"], "ni starejsa od preizkusane"),
             "tuj napis": (["jezik de"], "besedilo iz drugega jezika"), "izpis pade": (["jezik de"], "ni Linine vsebine"), "okno cez Lino": (["jezik de"], "ni Linine vsebine"),
-            "seznam ni prenesen": (["blokiran in obicajen klic"], "blokiran klic je zvonil"), "ni za klice": (["blokiran in obicajen klic"], "ni postala aplikacija za klice"), "docx siv": (izbirnik[1:], "siv in se ne da izbrati"),
-            "ni med cilji": (deli, "ni med aplikacijami za deljenje"), "sesutje": (deli[2:], "OutOfMemoryError"),
-            "priponka zavrnjena": (izbirnik + deli, "ni med priponkami"), "blokiran zvoni": (["blokiran in obicajen klic"], "blokiran klic je zvonil"),
+            "seznam ni prenesen": (["blokiran in obicajen klic"], "blokiran klic je zvonil"), "ni za klice": (["blokiran in obicajen klic"], "ni postala aplikacija za klice"), "docx siv": (izbirnik[1:] + bralnik[:2], "siv in se ne da izbrati"),
+            "rezerva": (bralnik, "ni mogla preveriti"), "skrito zamolcano": (bralnik[1:2], "izpustila skrito besedilo"),
+            "ni pomika": (bralnik[1:], "ni med datotekami"), "ni med cilji": (deli, "ni med aplikacijami za deljenje"), "sesutje": (deli[2:], "OutOfMemoryError"),
+            "priponka zavrnjena": (izbirnik + bralnik + deli, "ni med priponkami"), "blokiran zvoni": (["blokiran in obicajen klic"], "blokiran klic je zvonil"),
             "brez zapisa": (["blokiran in obicajen klic"], "ni zapisa o zavrnjenem klicu"), "klica ni": (["blokiran in obicajen klic"], "obicajen klic ni zvonil"),
         }.items():
             with self.subTest(okvara):

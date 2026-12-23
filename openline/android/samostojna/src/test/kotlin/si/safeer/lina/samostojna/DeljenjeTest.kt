@@ -76,6 +76,39 @@ class DeljenjeTest {
         assertTrue(Regex("""EXTRA_MIME_TYPES,[^\n]*VRSTE_ZIP""").containsMatchIn(pogovor), "izbirnik priponk mora ponuditi ZIP")
     }
 
+    /** Ultron B4: DOCX in ODT po isti poti; vrsta namena je samo filter, vsebina se preveri po bajtih. */
+    @Test fun dokumentiVManifestuInDeljenju() {
+        val manifest = java.io.File("../app/src/main/AndroidManifest.xml").readText()
+        for (m in listOf(MIME_DOCX, MIME_ODT)) {
+            assertEquals(OdlocitevDeljenja.Sprejmi(listOf(0), 0, 0, null), odloci(mime = m))
+            assertEquals(2, Regex("mimeType=\"${Regex.escape(m)}\"").findAll(manifest).count(), "$m: SEND in SEND_MULTIPLE")
+            assertEquals(OdlocitevDeljenja.Zavrni(ZavrnitevDeljenja.PRAZNO), odloci(mime = m, naslovi = emptyList()), "odsoten URI")
+            assertEquals(OdlocitevDeljenja.Sprejmi(listOf(0, 1, 2, 3, 4), 2, 0, null), odloci(AKCIJA_DELI_VEC, m, List(7) { galerija }))
+            assertEquals(OdlocitevDeljenja.Sprejmi(emptyList(), 0, 1, null), odloci(mime = m, naslovi = listOf("file" to null)))
+        }
+        for (m in listOf(MIME_XLSX, MIME_PPTX, "application/*")) assertFalse(sprejemljivaVrstaDeljenja(m), m)
+    }
+
+    /** Mesano deljenje (DOCX + PDF = application/*, slika + DOCX = */*): sprejme vsako podprto datoteko, nepodprte se poimenujejo; neznano vrsto (octet-stream) presodijo bajti. */
+    @Test fun mesanoDeljenjePoDatotekah() {
+        val tri = List(3) { galerija }
+        for (m in listOf("application/*", "*/*"))
+            assertEquals(OdlocitevDeljenja.Sprejmi(listOf(0, 2), 0, 0, null, nepodprti = listOf(1)), odlociDeljenje(AKCIJA_DELI_VEC, m, tri, null, true, 0, lastne, listOf(MIME_DOCX, "video/mp4", "application/octet-stream")))
+        assertEquals(OdlocitevDeljenja.Zavrni(ZavrnitevDeljenja.NEPODPRTA_VRSTA), odlociDeljenje(AKCIJA_DELI_VEC, "*/*", tri, null, true, 0, lastne, List(3) { "video/mp4" }))
+        assertEquals(OdlocitevDeljenja.Zavrni(ZavrnitevDeljenja.NEPODPRTA_VRSTA), odloci(mime = "*/*"), "en sam namen ostane po vrsti")
+        // namen z vrsto application/* ali */* Android ujame s filtri posameznih vrst (IntentFilter.findMimeType), */* ni potreben v manifestu
+        assertFalse("mimeType=\"*/*\"" in java.io.File("../app/src/main/AndroidManifest.xml").readText())
+        val p = java.io.File("../app/src/main/kotlin/si/safeer/lina/asistent/LinaPogovorPogled.kt").readText()
+        assertTrue("R.string.share_rejected_named" in p && "o.nepodprti" in p)
+    }
+
+    /** Tuja aplikacija lahko v EXTRA_STREAM da kar koli; brez filtra tipa sele uporaba (zunaj runCatching) vrze ClassCastException. */
+    @Test fun tujiObjektiVNamenuNeSesujejoLine() {
+        val p = java.io.File("../app/src/main/kotlin/si/safeer/lina/asistent/LinaPogovorPogled.kt").readText()
+        assertTrue(p.substringAfter("private fun urijiDeljenja(").substringBefore("return izDodatka").contains("filterIsInstance<Uri>()"))
+        assertTrue("runCatching { urijiDeljenja(namen) }" in p)
+    }
+
     @Test fun mejaPriponk() {
         val sedem = List(7) { galerija }
         assertEquals(OdlocitevDeljenja.Sprejmi((0 until NAJVEC_PRIPONK).toList(), 7 - NAJVEC_PRIPONK, 0, null), odloci(AKCIJA_DELI_VEC, naslovi = sedem))

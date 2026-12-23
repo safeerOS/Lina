@@ -1,0 +1,9 @@
+[
+  {"datoteka": "z-geslom.docx", "izid": {"razlog": "sifriran"}, "razlog": "ZASCITEN_DOKUMENT", "niz": "chat_attach_protected", "sl": "zaščiten z geslom", "rezerva": "ZASCITEN_DOKUMENT"},
+  {"datoteka": "z-geslom.xlsx", "izid": {"razlog": "sifriran"}, "razlog": "ZASCITEN_DOKUMENT", "niz": "chat_attach_protected", "sl": "zaščiten z geslom", "rezerva": "ZASCITEN_DOKUMENT"},
+  {"datoteka": "z-geslom.odt", "izid": {"razlog": "sifriran"}, "razlog": "ZASCITEN_DOKUMENT", "niz": "chat_attach_protected", "sl": "zaščiten z geslom", "rezerva": "NEBERLJIV_DOKUMENT"},
+  {"datoteka": "bomba.docx", "izid": {"razlog": "bomba"}, "razlog": "PREVELIK_DOKUMENT", "niz": "chat_attach_document_too_big", "sl": "prevelik ali nenavadno stisnjen", "rezerva": "NEBERLJIV_DOKUMENT"},
+  {"datoteka": "samo-slika.docx", "izid": {"razlog": "pdfSken"}, "razlog": "PRAZEN_DOKUMENT", "niz": "chat_attach_document_empty", "sl": "ni vidnega besedila", "rezerva": "NEBERLJIV_DOKUMENT"},
+  {"datoteka": "samo-skrito.docx", "izid": {"besedilo": "", "izpusceno": ["skrito"]}, "razlog": "PRAZEN_DOKUMENT", "niz": "chat_attach_document_empty", "sl": "ni vidnega besedila", "rezerva": "PRAZEN_DOKUMENT"},
+  {"datoteka": "poskodovan.docx", "izid": {"razlog": "poskodovan"}, "razlog": "POSKODOVAN_DOKUMENT", "niz": "chat_attach_document_damaged", "sl": "poškodovana ali ni pravi DOCX oziroma ODT", "rezerva": "NEBERLJIV_DOKUMENT"}
+]

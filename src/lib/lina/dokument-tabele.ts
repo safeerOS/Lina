@@ -221,11 +221,12 @@ export function jedroTabel(x: Xml, vid: JedroVidnosti) {
     const celo = /^\s*[+-]?(\d+)\s*$/.exec(surova);
     const m = celo ? null : /^(\d)\.(\d+)e([+-]\d+)$/.exec(Math.abs(Number(surova)).toExponential(14))!;
     const k = (m ? Number(m[3]) - 14 : 0) + premik + d;
+    // BigInt(10) namesto 10n: vir za telefon (scripts/android-bralnik.mts) je v skladnji ES2018
     let r = BigInt(m ? m[1]! + m[2]! : celo![1]!);
-    if (k >= 0) r *= 10n ** BigInt(k);
+    if (k >= 0) r *= BigInt(10) ** BigInt(k);
     else {
-      const delitelj = 10n ** BigInt(-k);
-      r = (r + delitelj / 2n) / delitelj;
+      const delitelj = BigInt(10) ** BigInt(-k);
+      r = (r + delitelj / BigInt(2)) / delitelj;
     }
     const s = r.toString().padStart(d + 1, "0");
     return [s.slice(0, s.length - d), d ? s.slice(-d) : ""];
