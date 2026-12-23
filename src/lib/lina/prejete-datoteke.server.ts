@@ -39,7 +39,7 @@ function jeBesedilo(b: Buffer): boolean {
 }
 
 /** Osrednji imenik ZIP ima vnos s tocno tem imenom (brez razpakiranja; imena v vgnezdenem arhivu ne stejejo). */
-function imaVnos(b: Buffer, ime: string): boolean {
+export function imaVnos(b: Buffer, ime: string): boolean {
   const konec = b.lastIndexOf("PK\u0005\u0006", undefined, "latin1");
   if (konec < 0 || konec + 22 > b.length) return false;
   const zacetek = b.readUInt32LE(konec + 16);

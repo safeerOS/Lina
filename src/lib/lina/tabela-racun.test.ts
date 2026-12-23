@@ -1305,10 +1305,14 @@ describe("orodje izracunaj_tabelo", () => {
     assert.match(r, /^Vsota: 7$/m);
     assert.match(await f("a.xlsx", x, { racun: "sestej", stolpec: "Znesek", list: 2 }), /^List: 2 »Januar« \(skrit list\)$[^]*^Vsota: 10$/m);
   });
-  it("izracun uvaza samo orodje lastnika (znanje za klice ostane brez cen)", async () => {
+  it("izracun uvazata samo orodje lastnika in priponka v njegovem pogovoru (znanje za klice ostane brez cen)", async () => {
     const tu = path.dirname(fileURLToPath(import.meta.url));
-    const uvoz: string[] = [];
-    for (const d of await readdir(tu)) if (/\.tsx?$/.test(d) && !/\.test\.ts$/.test(d) && (await readFile(path.join(tu, d), "utf8")).includes('"./tabela-racun.ts"')) uvoz.push(d);
-    assert.deepEqual(uvoz, ["orkestrator-orodja.server.ts"]);
+    const uvozniki = async (modul: string): Promise<string[]> => {
+      const uvoz: string[] = [];
+      for (const d of await readdir(tu)) if (/\.tsx?$/.test(d) && !/\.test\.ts$/.test(d) && (await readFile(path.join(tu, d), "utf8")).includes(`"./${modul}"`)) uvoz.push(d);
+      return uvoz.sort();
+    };
+    assert.deepEqual(await uvozniki("tabela-racun.ts"), ["orkestrator-orodja.server.ts", "vsote-priponk.server.ts"]);
+    assert.deepEqual(await uvozniki("vsote-priponk.server.ts"), ["asistent-pogovor.server.ts"]);
   });
 });

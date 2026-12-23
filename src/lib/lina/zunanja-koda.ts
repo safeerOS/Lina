@@ -9,6 +9,7 @@
  * - Izvirnik ostane nespremenjen, spremembe se zapisejo v nov zip po potrditvi razlik.
  */
 
+import { isUtf8 } from "node:buffer";
 import { createHash } from "node:crypto";
 import { crc32, deflateRawSync, inflateRawSync } from "node:zlib";
 import { razberiPovezavoGithub, varnoBesedilo } from "./github-koda.ts";
@@ -33,7 +34,12 @@ export type VnosZipa = {
   pot: string;
   vsebina: Buffer;
   jeMapa: boolean;
+  /** Ime je brez oznake UTF-8 in ni veljaven UTF-8: prebrano je kot CP852 in je lahko napacno. */
+  staroIme?: true;
 };
+
+/** Zgornja polovica nabora CP852 (srednjeevropski DOS): v njem imena zapisejo stari programi in Windows. */
+const CP852 = "ÇüéâäůćçłëŐőîŹÄĆÉĹĺôöĽľŚśÖÜŤťŁ×čáíóúĄąŽžĘę¬źČş«»░▒▓│┤ÁÂĚŞ╣║╗╝Żż┐└┴┬├─┼Ăă╚╔╩╦╠═╬¤đĐĎËďŇÍÎě┘┌█▄ŢŮ▀ÓßÔŃńňŠšŔÚŕŰýÝţ´\u00ad˝˛ˇ˘§÷¸°¨˙űŘř■\u00a0";
 
 export type RezultatRazclembeZipa =
   | { ok: true; vnosi: VnosZipa[]; skupnaVelikost: number; steviloDatotek: number }
@@ -159,7 +165,9 @@ export function razcleniVarenZip(buf: Buffer, meje: MejeZipa = PRIVZETE_MEJE_ZIP
       return { ok: false, napaka: "Ime datoteke sega cez konec arhiva." };
     }
 
-    const imeSurovo = buf.subarray(currCD + 46, currCD + 46 + nameLen).toString("utf8");
+    const imeBajti = buf.subarray(currCD + 46, currCD + 46 + nameLen);
+    const staro = (flag & 0x800) === 0 && !isUtf8(imeBajti) ? { staroIme: true as const } : {};
+    const imeSurovo = staro.staroIme ? imeBajti.toString("latin1").replace(/[\x80-\xff]/g, (z) => CP852[z.charCodeAt(0) - 128]!) : imeBajti.toString("utf8");
 
     // Varnostni pregled poti datoteke (Zip Slip zascita)
     const pregledPoti = preveriVarnoRelativnoPot(imeSurovo);
@@ -182,7 +190,7 @@ export function razcleniVarenZip(buf: Buffer, meje: MejeZipa = PRIVZETE_MEJE_ZIP
 
     // Ce je mapa, jo zabelezimo brez vsebine
     if (jeMapa) {
-      vnosi.push({ pot: potBrezZadnjePosevnice, vsebina: Buffer.alloc(0), jeMapa: true });
+      vnosi.push({ pot: potBrezZadnjePosevnice, vsebina: Buffer.alloc(0), jeMapa: true, ...staro });
       currCD += 46 + nameLen + extraLen + commentLen;
       continue;
     }
@@ -226,7 +234,7 @@ export function razcleniVarenZip(buf: Buffer, meje: MejeZipa = PRIVZETE_MEJE_ZIP
       return { ok: false, napaka: "CRC32 napaka za " + normPot + " (pricakovan " + crcVal + ", izracunan " + dejanskiCrc + ")." };
     }
 
-    vnosi.push({ pot: normPot, vsebina: razpakirano, jeMapa: false });
+    vnosi.push({ pot: normPot, vsebina: razpakirano, jeMapa: false, ...staro });
     currCD += 46 + nameLen + extraLen + commentLen;
   }
 

@@ -56,7 +56,11 @@ export function besediloEposte(eml: string): string {
 function zadevaEposte(eml: string): string {
   const meja = eml.search(/\r?\n\r?\n/);
   const glave = (meja < 0 ? eml : eml.slice(0, meja)).replace(/\r?\n[ \t]+/g, " ");
-  const z = glave.match(/^subject:[ \t]*(.*)$/im)?.[1] ?? "";
+  return odkodirajGlavo(glave.match(/^subject:[ \t]*(.*)$/im)?.[1] ?? "").slice(0, 300);
+}
+
+/** Odkodirane besede RFC 2047 v vrednosti glave e-poste. */
+export function odkodirajGlavo(z: string): string {
   return z
     .replace(/=\?([^?\s]+)\?([QqBb])\?([^?\s]*)\?=\s*(?==\?)/g, "=?$1?$2?$3?=")
     .replace(/=\?([^?\s]+)\?([QqBb])\?([^?\s]*)\?=/g, (_m, nabor: string, k: string, v: string) => {
@@ -68,8 +72,7 @@ function zadevaEposte(eml: string): string {
       } catch {
         return b.toString("utf8");
       }
-    })
-    .slice(0, 300);
+    });
 }
 
 /** Stevilka naloga iz zadeve (»Naročilo DN-0170«, »Re: Nalog št. 2026/44«); brez oznake in brez stevke ni stevilke. */
