@@ -46,6 +46,7 @@ class SodelujociOdjemalec(
     private val preskociSodelovanje: () -> Boolean = { false },
     private val samodejnoVklopljeno: () -> Boolean = { false },
     private val drugiZunanji: () -> Pair<String, PonudnikOdjemalec>? = { null },
+    private val oznaka: (String, String) -> String = { prvi, drugi -> "(Sodelovanje modelov: $prvi + $drugi.)" },
 ) : PonudnikOdjemalec, NalogaObrata {
     private val ZAHTEVNA_NALOGA_RE = Regex(
         """\b(na[cč]rt|arhitektur|primerjaj|analiziraj|preveri\s+kodo|popravi\s+napak|optimiziraj|strategij|architecture|compare|analyze|review\s+code|optimize)""", // brez koncnega \b: koreni naj ujamejo sklone
@@ -89,12 +90,7 @@ class SodelujociOdjemalec(
 
         if (pregled is Rezultat.Besedilo && pregled.besedilo.trim().length >= 12) {
             if (pregled.odrezano) return pregled
-            val oznaka = if (jeEn) {
-                "\n\n(Multi-model collaboration: ${imeGlavnega()} + $imePregledovalca.)"
-            } else {
-                "\n\n(Sodelovanje modelov: ${imeGlavnega()} + $imePregledovalca.)"
-            }
-            return Rezultat.Besedilo(pregled.besedilo.trim() + oznaka, odrezano = false)
+            return Rezultat.Besedilo(pregled.besedilo.trim() + "\n\n" + oznaka(imeGlavnega(), imePregledovalca), odrezano = false)
         }
         return r
     }

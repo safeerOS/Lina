@@ -84,6 +84,14 @@ class DomovTelefonTest {
         assertEquals("Miha (v imeniku: Ana Novak)", vrsticaZadnjegaKlica(k.copy(klicatelj = "Miha", imeImenik = "Ana Novak"), zdaj, cona).kdo)
         assertEquals("+38640111222", vrsticaZadnjegaKlica(k, zdaj, cona).kdo)
         assertEquals("", vrsticaZadnjegaKlica(k.copy(stevilka = " "), zdaj, cona).kdo)
+        // kar dnevnik res zapise za skrito stevilko; Domov pokaze home_hidden_number v jeziku uporabnika
+        assertEquals("", vrsticaZadnjegaKlica(k.copy(stevilka = SejaKlica(0, "").zakljuci(1).stevilka), zdaj, cona).kdo)
+    }
+
+    @Test
+    fun `skrita ali prazna stevilka se pokaze v jeziku uporabnika, prava ostane`() {
+        for (s in listOf("", "  ", "skrita številka", SejaKlica(0, "").zakljuci(1).stevilka)) assertEquals("Hidden number", stevilkaZaPrikaz(s, "Hidden number"), s)
+        assertEquals("+38640111222", stevilkaZaPrikaz(" +38640111222 ", "Hidden number"))
     }
 
     @Test

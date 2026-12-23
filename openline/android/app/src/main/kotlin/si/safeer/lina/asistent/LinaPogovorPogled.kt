@@ -922,7 +922,7 @@ class LinaPogovorPogled(
             lokalni = lokalni,
             vklopljen = { LokalniGgufShramba.samodejniPreklop(a) },
             imeLokalnega = { LokalniGgufShramba.izbraniModel(a) },
-            en = { a.resources.configuration.locales[0]?.language == "en" },
+            oznaka = { a.getString(R.string.local_answered_offline_fmt, it) },
         )
         val odjemalec = si.safeer.lina.samostojna.SodelujociOdjemalec(
             glavni = zOffline,
@@ -937,6 +937,7 @@ class LinaPogovorPogled(
                 kandidatiAsistentke().firstOrNull { (k, _) -> k.ponudnik != glavniId }
                     ?.let { (k, o) -> "${k.ponudnik}/${k.model}" to o }
             },
+            oznaka = { prvi, drugi -> a.getString(R.string.local_models_together_fmt, prvi, drugi) },
         )
         val orodja = nastavitveKljuci.orodja()
         val navodilo = SistemskoNavodilo.zgradi(zdaj, iskanje = orodja.iskanjeNaVoljo, branje = orodja.branjeNaVoljo, koledar = true)
@@ -1465,8 +1466,7 @@ class LinaPogovorPogled(
                         if (asist.zadnjiObratPoOrodjih) { potrdiNalogoRacunalniku(asist, odgovor.besedilo); a.getString(R.string.local_task_proposed, odgovor.besedilo) }
                         else if (zahtevaPotrditevNaloge(vnos)) {
                             potrdiNalogoRacunalniku(asist, odgovor.besedilo, zZahtevoLastnika = true)
-                            if (a.resources.configuration.locales[0]?.language == "en") "Confirm sending this task to your computer:\n${odgovor.besedilo}"
-                            else "Potrdi pošiljanje te naloge računalniku:\n${odgovor.besedilo}"
+                            a.getString(R.string.local_task_confirm_chat, odgovor.besedilo)
                         }
                         else { predajNalogo(asist, odgovor.besedilo); a.getString(R.string.local_task_preverjam) }
                     is Odgovor.UpravljajAplikacijo -> upravljajAplikacijo(asist, odgovor)
@@ -1747,8 +1747,7 @@ class LinaPogovorPogled(
     private fun potrdiNalogoRacunalniku(asist: Asistent, besedilo: String, zZahtevoLastnika: Boolean = false, priponke: List<si.safeer.lina.samostojna.Priponka> = emptyList(), vrni: (() -> Unit)? = null) {
         if (a.isFinishing || a.isDestroyed) return
         val sporocilo = if (zZahtevoLastnika) {
-            if (a.resources.configuration.locales[0]?.language == "en") "Send this task to your computer?\n\n$besedilo"
-            else "Pošljem to nalogo računalniku?\n\n$besedilo"
+            a.getString(R.string.local_task_confirm_own_msg, besedilo)
         } else {
             a.getString(R.string.local_task_confirm_msg, besedilo)
         }

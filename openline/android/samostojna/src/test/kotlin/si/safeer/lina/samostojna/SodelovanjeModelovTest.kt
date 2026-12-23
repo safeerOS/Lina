@@ -35,6 +35,9 @@ class SodelovanjeModelovTest {
         assertIs<Rezultat.Besedilo>(r1)
         assertTrue(r1.besedilo.contains("Izboljsan in preverjen odgovor"))
         assertTrue(r1.besedilo.contains("Sodelovanje modelov: Claude + Gemma 3 4B"))
+        val rJezik = SodelujociOdjemalec(glavni, drugiOk, imeGlavnega = { "Claude" }, imeDrugega = { "Gemma" }, oznaka = { prvi, drugi -> "[$prvi/$drugi]" })
+            .poslji(listOf(Sporocilo("user", "Preveri z drugim modelom to arhitekturo")), "")
+        assertTrue(rJezik is Rezultat.Besedilo && rJezik.besedilo.endsWith("\n\n[Claude/Gemma]"), "oznako v jeziku uporabnika poda pogled: $rJezik")
 
         val r2 = SodelujociOdjemalec(glavni, drugiNapaka, imeGlavnega = { "Claude" }, imeDrugega = { "Gemma 3 4B" })
             .poslji(listOf(Sporocilo("user", "Preveri z drugim modelom to arhitekturo")), "")

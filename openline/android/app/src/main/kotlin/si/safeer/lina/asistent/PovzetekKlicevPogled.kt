@@ -16,6 +16,7 @@ import si.safeer.lina.samostojna.zaKlicNazaj
 import si.safeer.lina.samostojna.pozivPovzetkaVsehKlicev
 import si.safeer.lina.samostojna.povzetekVsehBrezModela
 import si.safeer.lina.samostojna.skupineKlicateljev
+import si.safeer.lina.samostojna.stevilkaZaPrikaz
 import si.safeer.lina.protocol.FilterKlicev
 import si.safeer.lina.telecom.NezeleniTelefon
 
@@ -93,7 +94,8 @@ class PovzetekKlicevPogled(
         }
 
         for (z in klici) {
-            val kdo = si.safeer.lina.samostojna.imeZaPrikaz(z).let { ime -> if (ime.isBlank()) z.stevilka else "$ime (${z.stevilka.ifBlank { "?" }})" }
+            val stevilka = stevilkaZaPrikaz(z.stevilka, a.getString(R.string.home_hidden_number))
+            val kdo = si.safeer.lina.samostojna.imeZaPrikaz(z).let { ime -> if (ime.isBlank()) stevilka else "$ime ($stevilka)" }
             val preverjen = PreverjeniKliciTelefon.jePreverjen(a, z)
             val vrstica = LinearLayout(a).apply {
                 orientation = LinearLayout.HORIZONTAL

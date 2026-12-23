@@ -31,7 +31,6 @@ class LokalniGgufPogled(private val a: Activity, vsebnik: LinearLayout) {
 
     private val glavna = Handler(Looper.getMainLooper())
     private val preverbaRod = AtomicInteger(0)
-    private val en get() = a.resources.configuration.locales[0]?.language == "en"
     private val ramOpis = TextView(a, null, 0, R.style.Gw_Muted)
     private val stanjeMotorja = TextView(a, null, 0, R.style.Gw_Muted)
     private val seznam = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
@@ -43,7 +42,7 @@ class LokalniGgufPogled(private val a: Activity, vsebnik: LinearLayout) {
     private val stikaloVgrajeni = CheckBox(a).apply {
         setTextAppearance(R.style.Gw_Body)
         isChecked = LokalniGgufShramba.vgrajeniMotorDovoljen(a)
-        text = if (en) "Allow built-in local llama.cpp engine (runs downloaded .gguf on phone)" else "Dovoli vgrajeni lokalni motor llama.cpp (poganja prenesen .gguf na telefonu)"
+        text = a.getString(R.string.gguf_builtin_allow)
         setOnCheckedChangeListener { _, vklop ->
             LokalniGgufShramba.nastaviVgrajeniMotorDovoljen(a, vklop)
             if (!vklop) VgrajeniLlamaMotor.sprosti()
@@ -52,13 +51,13 @@ class LokalniGgufPogled(private val a: Activity, vsebnik: LinearLayout) {
     private val stikalo = CheckBox(a).apply {
         setTextAppearance(R.style.Gw_Body)
         isChecked = LokalniGgufShramba.samodejniPreklop(a)
-        text = if (en) "Automatic offline fallback (when internet is unavailable)" else "Samodejni offline preklop (ob izpadu interneta)"
+        text = a.getString(R.string.gguf_fallback)
         setOnCheckedChangeListener { _, vklop -> LokalniGgufShramba.nastaviSamodejniPreklop(a, vklop) }
     }
     private val stikaloSodelovanje = CheckBox(a).apply {
         setTextAppearance(R.style.Gw_Body)
         isChecked = LokalniGgufShramba.samodejnoSodelovanje(a)
-        text = if (en) "Multi-model collaboration online & local (API + GGUF)" else "Samodejno sodelovanje modelov (zunanji API + lokalni)"
+        text = a.getString(R.string.gguf_collaboration)
         setOnCheckedChangeListener { _, vklop -> LokalniGgufShramba.nastaviSamodejnoSodelovanje(a, vklop) }
     }
     @Volatile private var prenasam = false
@@ -75,32 +74,31 @@ class LokalniGgufPogled(private val a: Activity, vsebnik: LinearLayout) {
         val vLp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
 
         kartica.addView(TextView(a, null, 0, R.style.Gw_Heading).apply {
-            text = if (en) "Offline local brains (GGUF + RAM guard)" else "Offline lokalni možgani (GGUF + RAM varovalo)"
+            text = a.getString(R.string.gguf_title)
         })
         kartica.addView(ramOpis, vLp)
         kartica.addView(stikaloVgrajeni, vLp)
         kartica.addView(stikalo, vLp)
         kartica.addView(stikaloSodelovanje, vLp)
         kartica.addView(TextView(a, null, 0, R.style.Gw_Muted).apply {
-            text = if (en) "Local on-device llama.cpp port (127.0.0.1 only; external llama-server uses the model it loaded, imported .gguf files are verified in Lina's private storage):"
-            else "Lokalna vrata motorja llama.cpp na telefonu (samo 127.0.0.1; zunanji llama-server uporablja svoj naloženi model, uvožene .gguf datoteke pa se preverijo v zasebni shrambi Line):"
+            text = a.getString(R.string.gguf_port_note)
         }, vLp)
         kartica.addView(vrataVnos, vLp)
 
         val gumbi = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
         val shraniInPreveri = Button(a, null, 0, R.style.Gw_Button).apply {
-            text = if (en) "Check local engine" else "Preveri lokalni motor"
+            text = a.getString(R.string.gguf_check)
             setOnClickListener { preveriMotor() }
         }
         val uvozi = Button(a, null, 0, R.style.Gw_Button).apply {
-            text = if (en) "Import .gguf" else "Uvozi .gguf"
+            text = a.getString(R.string.gguf_import)
             setOnClickListener { izberiGguf() }
         }
         gumbi.addView(shraniInPreveri, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         gumbi.addView(uvozi, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
         kartica.addView(gumbi, vLp)
         val prenesiPriporocen = Button(a, null, 0, R.style.Gw_Button).apply {
-            text = if (en) "Auto-download recommended .gguf" else "Samodejno prenesi priporočen .gguf"
+            text = a.getString(R.string.gguf_download)
             setOnClickListener { prenesiPriporoceniModel() }
         }
         kartica.addView(prenesiPriporocen, vLp)
@@ -113,31 +111,27 @@ class LokalniGgufPogled(private val a: Activity, vsebnik: LinearLayout) {
 
     fun osvezi() {
         val profil = LokalniGgufShramba.ramProfil(a)
-        ramOpis.text = if (en) {
-            "Device RAM: ${profil.skupajMb / 1024} GB (free ~${profil.prostoMb / 1024} GB) · Safe GGUF limit: ${profil.varnaMejaModelaMb} MB\n" +
-                "Recommended: ${profil.priporoceniRazred} · KV cache: ${profil.priporoceniKvCache} · Threads: ${profil.priporoceneNiti}"
-        } else {
-            "RAM naprave: ${profil.skupajMb / 1024} GB (prosto ~${profil.prostoMb / 1024} GB) · Varna meja GGUF: ${profil.varnaMejaModelaMb} MB\n" +
-                "Priporočeno: ${profil.priporoceniRazred} · KV-cache: ${profil.priporoceniKvCache} · Niti: ${profil.priporoceneNiti}"
-        }
+        ramOpis.text = a.getString(
+            R.string.gguf_ram_fmt, profil.skupajMb / 1024, profil.prostoMb / 1024, profil.varnaMejaModelaMb,
+            profil.priporoceniRazred, profil.priporoceniKvCache, profil.priporoceneNiti,
+        )
         seznam.removeAllViews()
         val datoteke = LokalniGgufShramba.seznamDatotek(a)
         if (datoteke.isEmpty()) {
-            val prip = KatalogGguf.priporoceniZa(profil).take(2).joinToString("\n") { "• ${it.ime} (~${it.velikostMb} MB)" }
+            val prip = KatalogGguf.priporoceniZa(profil).take(2).joinToString("\n") { "• ${it.ime} (~${a.getString(R.string.gguf_size_fmt, it.velikostMb)})" }
             seznam.addView(TextView(a, null, 0, R.style.Gw_Muted).apply {
-                text = if (en) "No imported .gguf models yet. Recommended for this device:\n$prip"
-                else "Še ni uvoženih .gguf modelov. Priporočeni za ta telefon:\n$prip"
+                text = a.getString(R.string.gguf_empty_fmt, prip)
             })
         } else {
             for (d in datoteke) {
-                val oznaka = when {
-                    !d.veljavnaGlava -> if (en) "invalid header" else "neveljavna glava"
-                    d.ocena == OcenaVelikosti.VARNO -> if (en) "safe RAM" else "varno za RAM"
-                    d.ocena == OcenaVelikosti.OPOZORILO -> if (en) "tight RAM" else "na meji RAM"
-                    else -> if (en) "too large" else "prevelik za RAM"
-                }
+                val oznaka = a.getString(when {
+                    !d.veljavnaGlava -> R.string.gguf_mark_header
+                    d.ocena == OcenaVelikosti.VARNO -> R.string.gguf_mark_safe
+                    d.ocena == OcenaVelikosti.OPOZORILO -> R.string.gguf_mark_tight
+                    else -> R.string.gguf_mark_large
+                })
                 seznam.addView(TextView(a, null, 0, R.style.Gw_Body).apply {
-                    text = "• ${d.ime} (${d.velikostMb} MB · $oznaka)"
+                    text = "• ${d.ime} (${a.getString(R.string.gguf_size_fmt, d.velikostMb)} · $oznaka)"
                 })
             }
         }
@@ -145,8 +139,7 @@ class LokalniGgufPogled(private val a: Activity, vsebnik: LinearLayout) {
         val steviloRaz = trditve.count { it.status == si.safeer.lina.samostojna.StatusZnanja.RAZUMLJENO }
         val steviloZmed = trditve.count { it.status == si.safeer.lina.samostojna.StatusZnanja.ZMEDA }
         seznam.addView(TextView(a, null, 0, R.style.Gw_Muted).apply {
-            text = if (en) "Learning knowledge graph: ${trditve.size} propositions ($steviloRaz understood, $steviloZmed to clarify)."
-            else "Trajni graf znanja (učenje): ${trditve.size} trditev ($steviloRaz razumljenih, $steviloZmed za pojasnilo)."
+            text = a.getString(R.string.gguf_graph_fmt, trditve.size, steviloRaz, steviloZmed)
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
     }
 
@@ -155,11 +148,10 @@ class LokalniGgufPogled(private val a: Activity, vsebnik: LinearLayout) {
         LokalniGgufShramba.nastaviVrata(a, v)
         vrataVnos.setText(v.toString())
         val rod = preverbaRod.incrementAndGet()
-        val jeEn = en
         if (LokalniGgufShramba.vgrajeniMotorDovoljen(a)) {
-            stanjeMotorja.text = if (jeEn) "Checking built-in llama.cpp engine..." else "Preverjam vgrajeni motor llama.cpp ..."
+            stanjeMotorja.text = a.getString(R.string.gguf_checking_builtin)
             Thread({
-                val (_, opis) = VgrajeniLlamaMotor.preveriStanje(a, jeEn)
+                val (_, opis) = VgrajeniLlamaMotor.preveriStanje(a)
                 glavna.post {
                     if (preverbaRod.get() == rod && !a.isFinishing && !a.isDestroyed) {
                         stanjeMotorja.text = opis
@@ -168,7 +160,7 @@ class LokalniGgufPogled(private val a: Activity, vsebnik: LinearLayout) {
             }, "lina-gguf-health").start()
             return
         }
-        stanjeMotorja.text = if (jeEn) "Checking 127.0.0.1:$v ..." else "Preverjam 127.0.0.1:$v ..."
+        stanjeMotorja.text = a.getString(R.string.gguf_checking_port_fmt, v)
         Thread({
             val (ok, zaznanModel) = runCatching {
                 var c: HttpURLConnection? = null
@@ -205,11 +197,9 @@ class LokalniGgufPogled(private val a: Activity, vsebnik: LinearLayout) {
                     if (ok && zaznanModel != null) LokalniGgufShramba.nastaviIzbraniModel(a, zaznanModel)
                     stanjeMotorja.text = if (ok) {
                         val opisModela = zaznanModel?.let { " ($it)" } ?: ""
-                        if (jeEn) "Local offline engine is ready on 127.0.0.1:$v$opisModela."
-                        else "Lokalni offline motor je pripravljen na 127.0.0.1:$v$opisModela."
+                        a.getString(R.string.gguf_ready_fmt, v, opisModela)
                     } else {
-                        if (jeEn) "No local engine responding on 127.0.0.1:$v (start llama-server / PocketPal on port $v)."
-                        else "Na 127.0.0.1:$v ni odziva lokalnega motorja (zaženi llama-server na vratih $v)."
+                        a.getString(R.string.gguf_no_response_fmt, v)
                     }
                 }
             }
@@ -220,15 +210,12 @@ class LokalniGgufPogled(private val a: Activity, vsebnik: LinearLayout) {
         if (prenasam) return
         val profil = LokalniGgufShramba.ramProfil(a)
         val model = KatalogGguf.priporoceniZa(profil).firstOrNull()
-        val jeEn = en
         if (model == null) {
-            stanjeMotorja.text = if (jeEn) "Not enough free RAM right now for a recommended .gguf download."
-            else "Trenutno ni dovolj prostega RAM za prenos priporočenega .gguf modela."
+            stanjeMotorja.text = a.getString(R.string.gguf_download_no_ram)
             return
         }
         prenasam = true
-        stanjeMotorja.text = if (jeEn) "Downloading ${model.ime} (~${model.velikostMb} MB)..."
-        else "Prenašam ${model.ime} (~${model.velikostMb} MB) ..."
+        stanjeMotorja.text = a.getString(R.string.gguf_downloading_fmt, model.ime, model.velikostMb)
         Thread({
             val napaka = LokalniGgufShramba.prenesiModel(
                 a,
@@ -236,17 +223,15 @@ class LokalniGgufPogled(private val a: Activity, vsebnik: LinearLayout) {
                 onNapredek = { mb, skupaj ->
                     glavna.post {
                         if (!a.isFinishing && !a.isDestroyed) {
-                            stanjeMotorja.text = if (jeEn) "Downloading ${model.ime}: $mb / $skupaj MB ..."
-                            else "Prenašam ${model.ime}: $mb / $skupaj MB ..."
+                            stanjeMotorja.text = a.getString(R.string.gguf_progress_fmt, model.ime, mb, skupaj)
                         }
                     }
                 },
-                en = jeEn,
             )
             prenasam = false
             glavna.post {
                 if (!a.isFinishing && !a.isDestroyed) {
-                    stanjeMotorja.text = napaka ?: (if (jeEn) "${model.ime} downloaded and verified." else "${model.ime} je prenesen in preverjen.")
+                    stanjeMotorja.text = napaka ?: a.getString(R.string.gguf_downloaded_fmt, model.ime)
                     osvezi()
                 }
             }
@@ -262,13 +247,12 @@ class LokalniGgufPogled(private val a: Activity, vsebnik: LinearLayout) {
     }
 
     fun obdelajUvoz(uri: Uri) {
-        stanjeMotorja.text = if (en) "Importing and verifying GGUF header..." else "Uvažam in preverjam glavo GGUF ..."
-        val jeEn = en
+        stanjeMotorja.text = a.getString(R.string.gguf_importing)
         Thread({
-            val napaka = LokalniGgufShramba.uvoziIzUri(a, uri, jeEn)
+            val napaka = LokalniGgufShramba.uvoziIzUri(a, uri)
             glavna.post {
                 if (!a.isFinishing && !a.isDestroyed) {
-                    stanjeMotorja.text = napaka ?: (if (jeEn) "GGUF model imported and verified." else "GGUF model je uvožen in preverjen.")
+                    stanjeMotorja.text = napaka ?: a.getString(R.string.gguf_imported)
                     osvezi()
                 }
             }

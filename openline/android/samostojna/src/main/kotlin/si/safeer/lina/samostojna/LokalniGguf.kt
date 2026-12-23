@@ -220,7 +220,7 @@ class OfflineRezervaOdjemalec(
     private val lokalni: PonudnikOdjemalec,
     private val vklopljen: () -> Boolean,
     private val imeLokalnega: () -> String = { "lokalni GGUF" },
-    private val en: () -> Boolean = { false },
+    private val oznaka: (String) -> String = { "(Odgovoril lokalni offline model: $it.)" },
 ) : PonudnikOdjemalec, NalogaObrata {
     @Volatile
     var zadnjiIzLokalnega: Boolean = false
@@ -239,8 +239,7 @@ class OfflineRezervaOdjemalec(
             if (l is Rezultat.Besedilo) {
                 zadnjiIzLokalnega = true
                 if (l.odrezano) return l
-                val oznaka = if (en()) "\n\n(Answered offline by local model: ${imeLokalnega()}.)" else "\n\n(Odgovoril lokalni offline model: ${imeLokalnega()}.)"
-                return Rezultat.Besedilo(l.besedilo + oznaka, odrezano = false)
+                return Rezultat.Besedilo(l.besedilo + "\n\n" + oznaka(imeLokalnega()), odrezano = false)
             }
         }
         return r

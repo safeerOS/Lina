@@ -54,6 +54,9 @@ class LokalniGgufTest {
         assertTrue(r1.besedilo.contains("Lokalni odgovor."))
         assertTrue(r1.besedilo.contains("Gemma 3 4B"))
 
+        val rJezik = OfflineRezervaOdjemalec(brezInterneta, lokalni, vklopljen = { true }, imeLokalnega = { "Gemma" }, oznaka = { "[$it]" }).poslji(listOf(Sporocilo("user", "Test")), "")
+        assertTrue(rJezik is Rezultat.Besedilo && rJezik.besedilo.endsWith("\n\n[Gemma]"), "oznako v jeziku uporabnika poda pogled: $rJezik")
+
         val r2 = OfflineRezervaOdjemalec(napakaKljuca, lokalni, vklopljen = { true })
             .poslji(listOf(Sporocilo("user", "Zdravo")), "")
         assertIs<Rezultat.Napaka>(r2)

@@ -72,8 +72,8 @@ class PostavitevTelefonTest {
     /** Lastnik 22. 11. 2026: na Domovu samo en gumb za pogovor (velik »Pogovor z Lino«), ne se ploscica Pogovor. */
     @Test fun `Domov nima podvojenega gumba Pogovor`() {
         val f = listOf("../app/src/main/kotlin/si/safeer/lina/asistent/DomovPogled.kt", "app/src/main/kotlin/si/safeer/lina/asistent/DomovPogled.kt").map(::File).first { it.isFile }
-        val hitri = f.readText().substringAfter("private val hitri = listOf(").substringBefore(")")
-        assertTrue("POGOVOR" !in hitri, hitri)
+        val hitri = f.readText().substringAfter("private fun hitriGumbi(", "").substringBefore("init {")
+        assertTrue("PloscaDomov.KLICI" in hitri && "POGOVOR" !in hitri, hitri)
         assertTrue(poId("homeChat").tagName.isNotEmpty())
     }
 
@@ -94,6 +94,14 @@ class PostavitevTelefonTest {
         for (jezik in listOf("values", "values-sl", "values-de", "values-es", "values-fr", "values-it")) {
             val nizi = listOf("../app/src/main/res/$jezik/strings.xml", "app/src/main/res/$jezik/strings.xml").map(::File).first { it.isFile }.readText()
             for (k in listOf("home_all_calls", "home_recent_title", "home_recent_none", "home_hidden_number")) assertTrue("name=\"$k\"" in nizi, "$jezik: $k")
+        }
+    }
+
+    /** Seznam klicev je samo na zaslonu Sprejeti klici; zavihek Klici je klicalnik (gumb je do 0.2.63 odprl klicalnik). */
+    @Test fun `kartica zadnjih klicev in gumb Vsi klici odpreta seznam klicev`() {
+        val koda = listOf("../app/src/main/kotlin/si/safeer/lina/asistent/DomovPogled.kt", "app/src/main/kotlin/si/safeer/lina/asistent/DomovPogled.kt").map(::File).first { it.isFile }.readText()
+        for (id in listOf("homeToday", "homeAllCalls")) {
+            assertEquals("PloscaDomov.POVZETEK", Regex("""R\.id\.$id\)\.setOnClickListener \{ odpri\((.+?)\) \}""").find(koda)?.groupValues?.get(1), id)
         }
     }
 

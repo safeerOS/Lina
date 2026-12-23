@@ -14,6 +14,7 @@ import si.safeer.lina.samostojna.Prisotnost
 import si.safeer.lina.samostojna.VrstaDogodka
 import si.safeer.lina.samostojna.ZapisKlica
 import si.safeer.lina.samostojna.odlociObvestilo
+import si.safeer.lina.samostojna.stevilkaZaPrikaz
 import java.time.ZonedDateTime
 
 /**
@@ -47,7 +48,7 @@ object ObvestiloKlicaLine {
             ).apply { lockscreenVisibility = Notification.VISIBILITY_PRIVATE },
         )
         val kdo = si.safeer.lina.samostojna.imeZaPrikaz(zapis).ifBlank {
-            si.safeer.lina.ContactSearch(context).nameOf(zapis.stevilka) ?: zapis.stevilka.ifBlank { context.getString(R.string.unknown_number) }
+            si.safeer.lina.ContactSearch(context).nameOf(zapis.stevilka) ?: stevilkaZaPrikaz(zapis.stevilka, context.getString(R.string.home_hidden_number))
         }
         val besedilo = zapis.sporocilo.ifBlank { zapis.povzetek }.trim()
         val osnova = context.getString(if (zapis.nujno) R.string.lina_call_notice_title_urgent else R.string.lina_call_notice_title, kdo)

@@ -72,7 +72,7 @@ fun vrsticaZadnjegaKlica(z: ZapisKlica, zdaj: Long, cona: ZoneId, najvecZnakov: 
     return VrsticaObvestila(
         id = z.id,
         ura = cas.format(if (danes) URA else DATUM_URA),
-        kdo = imeZaPrikaz(z).ifBlank { z.stevilka.trim() },
+        kdo = imeZaPrikaz(z).ifBlank { stevilkaZaPrikaz(z.stevilka, skrita = "") },
         sporocilo = kratkoSporocilo(z, najvecZnakov),
         nujno = z.nujno,
     )

@@ -5,6 +5,7 @@ import dev.ffmpegkit.llama.Llama
 import dev.ffmpegkit.llama.LlamaConfig
 import dev.ffmpegkit.llama.LlamaModel
 import kotlinx.coroutines.runBlocking
+import si.safeer.lina.R
 import si.safeer.lina.samostojna.PonudnikOdjemalec
 import si.safeer.lina.samostojna.Rezultat
 import si.safeer.lina.samostojna.Sporocilo
@@ -28,22 +29,18 @@ object VgrajeniLlamaMotor {
     }
 
     /** Preveri, ali je nativna knjiznica nalozena in ali obstaja veljavna .gguf datoteka znotraj RAM varovala. */
-    fun preveriStanje(c: Context, en: Boolean = false): Pair<Boolean, String> {
+    fun preveriStanje(c: Context): Pair<Boolean, String> {
         if (!LokalniGgufShramba.vgrajeniMotorDovoljen(c)) {
-            return false to (if (en) "Built-in local llama.cpp engine is disabled (turn on the toggle above)."
-            else "Vgrajeni lokalni motor llama.cpp je izklopljen (vklopi zgornje stikalo).")
+            return false to c.getString(R.string.gguf_builtin_off)
         }
         val datoteka = LokalniGgufShramba.aktivnaDatotekaGguf(c)
-            ?: return false to (if (en) "No valid .gguf file within safe RAM limit found in storage."
-            else "V shrambi ni veljavne .gguf datoteke znotraj varne meje RAM.")
+            ?: return false to c.getString(R.string.gguf_builtin_no_file)
         val infoOk = runCatching { Llama.getSystemInfo().isNotBlank() }.getOrDefault(false)
         if (!infoOk) {
-            return false to (if (en) "Native llama.cpp library is not available on this device ABI."
-            else "Nativna knjižnica llama.cpp ni na voljo za arhitekturo te naprave.")
+            return false to c.getString(R.string.gguf_builtin_no_library)
         }
         val mb = (datoteka.length() / (1024L * 1024L)).coerceAtLeast(1L)
-        return true to (if (en) "Built-in llama.cpp engine ready: ${datoteka.name} ($mb MB, on-device ARM64)."
-        else "Vgrajeni motor llama.cpp je pripravljen: ${datoteka.name} ($mb MB, lokalno ARM64).")
+        return true to c.getString(R.string.gguf_builtin_ready_fmt, datoteka.name, mb)
     }
 
     fun odjemalec(c: Context): PonudnikOdjemalec = object : PonudnikOdjemalec {

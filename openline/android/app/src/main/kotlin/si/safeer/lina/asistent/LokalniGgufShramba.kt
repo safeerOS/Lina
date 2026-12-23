@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import si.safeer.lina.R
 import si.safeer.lina.samostojna.KatalogGguf
 import si.safeer.lina.samostojna.KatalogGgufModel
 import si.safeer.lina.samostojna.OcenaVelikosti
@@ -94,9 +95,9 @@ object LokalniGgufShramba {
 
     /**
      * Uvozi .gguf datoteko prek SAF (samo veljavna magicna glava "GGUF" in varna velikost glede na RAM).
-     * Vrne null ob uspehu, sicer slovensko/anglesko sporocilo napake.
+     * Vrne null ob uspehu, sicer sporocilo napake v jeziku uporabnika.
      */
-    fun uvoziIzUri(c: Context, uri: Uri, en: Boolean = false): String? {
+    fun uvoziIzUri(c: Context, uri: Uri): String? {
         val cr = c.contentResolver
         var ime = "model.gguf"
         var velikost = -1L
@@ -114,22 +115,19 @@ object LokalniGgufShramba {
         val profil = ramProfil(c)
         val maxDovoljenoMb = (profil.varnaMejaModelaMb * 125L) / 100L
         if (maxDovoljenoMb <= 0L) {
-            return if (en) "Not enough free RAM (${profil.prostoMb} MB) to safely import a local GGUF model."
-            else "Trenutno ni dovolj prostega RAM (${profil.prostoMb} MB) za varen uvoz lokalnega GGUF modela."
+            return c.getString(R.string.gguf_err_import_ram_fmt, profil.prostoMb)
         }
         val maxDovoljenoBajtov = maxDovoljenoMb * 1024L * 1024L
         if (velikost > 0L) {
             val mb = (velikost + (1024L * 1024L) - 1L) / (1024L * 1024L)
             if (RamVarovalo.oceniModel(mb, profil) == OcenaVelikosti.PREVELIKO) {
-                return if (en) "Model ($mb MB) exceeds the safe RAM limit (${profil.varnaMejaModelaMb} MB) for this device."
-                else "Model ($mb MB) presega varno mejo RAM (${profil.varnaMejaModelaMb} MB) za to napravo (tveganje za prekinitev klicev)."
+                return c.getString(R.string.gguf_err_too_large_fmt, mb, profil.varnaMejaModelaMb)
             }
         }
         val glava = ByteArray(4)
         val n = runCatching { cr.openInputStream(uri)?.use { it.read(glava) } ?: 0 }.getOrDefault(0)
         if (n < 4 || !RamVarovalo.jeVeljavnaGlavaGguf(glava)) {
-            return if (en) "Selected file is not a valid GGUF model (missing GGUF header)."
-            else "Izbrana datoteka ni veljaven GGUF model (manjka glava GGUF)."
+            return c.getString(R.string.gguf_err_header)
         }
         val mapa = mapaGguf(c)
         val cilj = File(mapa, cistoIme)
@@ -154,15 +152,14 @@ object LokalniGgufShramba {
                 }
             } ?: error("ni toka")
             if (skupajBajtov < 4L) error("prazna")
-            if (!zacasna.renameTo(cilj)) error("preimenovanje")
+            if (!zacasna.renameTo(cilj)) error("rename-failed")
             null
         }.getOrElse {
             runCatching { zacasna.delete() }
             if (prevelika) {
-                if (en) "Model exceeds the safe RAM limit (${profil.varnaMejaModelaMb} MB) during import."
-                else "Model med uvozom presega varno mejo RAM (${profil.varnaMejaModelaMb} MB) za to napravo."
+                c.getString(R.string.gguf_err_import_limit_fmt, profil.varnaMejaModelaMb)
             } else {
-                if (en) "Import failed: ${it.javaClass.simpleName}" else "Uvoz ni uspel: ${it.javaClass.simpleName}"
+                c.getString(R.string.gguf_err_import_fmt, it.javaClass.simpleName)
             }
         }
     }
@@ -175,14 +172,12 @@ object LokalniGgufShramba {
         c: Context,
         model: KatalogGgufModel,
         onNapredek: (prenesenoMb: Long, skupajMb: Long) -> Unit,
-        en: Boolean = false,
     ): String? {
-        if (model.prenosUrl.isBlank()) return if (en) "Download URL is missing." else "Manjka povezava za prenos."
+        if (model.prenosUrl.isBlank()) return c.getString(R.string.gguf_err_no_url)
         val profil = ramProfil(c)
         val maxDovoljenoMb = (profil.varnaMejaModelaMb * 125L) / 100L
         if (maxDovoljenoMb <= 0L || RamVarovalo.oceniModel(model.velikostMb, profil) == OcenaVelikosti.PREVELIKO) {
-            return if (en) "Not enough free RAM (${profil.prostoMb} MB) for ${model.ime}."
-            else "Premalo prostega RAM (${profil.prostoMb} MB) za varen prenos ${model.ime}."
+            return c.getString(R.string.gguf_err_download_ram_fmt, profil.prostoMb, model.ime)
         }
         val maxBajtov = maxDovoljenoMb * 1024L * 1024L
         val mapa = mapaGguf(c)
@@ -198,7 +193,7 @@ object LokalniGgufShramba {
             try {
                 while (true) {
                     if (trenutniUrl.protocol != "https" || !KatalogGguf.jeDovoljenGostiteljPrenosa(trenutniUrl.host)) {
-                        error("nedovoljen-gostitelj")
+                        error("host-not-allowed")
                     }
                     conn = (trenutniUrl.openConnection() as HttpURLConnection).apply {
                         instanceFollowRedirects = false
@@ -208,10 +203,10 @@ object LokalniGgufShramba {
                     }
                     val koda = conn.responseCode
                     if (koda in 301..308) {
-                        val lok = conn.getHeaderField("Location") ?: error("manjka-preusmeritev")
+                        val lok = conn.getHeaderField("Location") ?: error("redirect-missing")
                         conn.disconnect()
                         conn = null
-                        if (++skoki > 5) error("prevec-preusmeritev")
+                        if (++skoki > 5) error("too-many-redirects")
                         trenutniUrl = URL(trenutniUrl, lok)
                         continue
                     }
@@ -263,7 +258,7 @@ object LokalniGgufShramba {
                         napacnaVsota = true
                         error("napacna-vsota")
                     }
-                    if (!zacasna.renameTo(cilj)) error("preimenovanje")
+                    if (!zacasna.renameTo(cilj)) error("rename-failed")
                     nastaviIzbraniModel(c, model.id)
                     break
                 }
@@ -274,10 +269,10 @@ object LokalniGgufShramba {
         }.getOrElse {
             runCatching { zacasna.delete() }
             when {
-                napacnaVsota -> if (en) "Downloaded file does not match the pinned checksum and was discarded." else "Prenesena datoteka se ne ujema s pripeto vsoto in je bila zavrzena."
-                slabaGlava -> if (en) "Downloaded file is not a valid GGUF model." else "Prenesena datoteka ni veljaven GGUF model."
-                prevelika -> if (en) "Download exceeded safe RAM limit (${profil.varnaMejaModelaMb} MB)." else "Prenos je presegel varno mejo RAM (${profil.varnaMejaModelaMb} MB)."
-                else -> if (en) "Download failed: ${it.message ?: it.javaClass.simpleName}" else "Prenos ni uspel: ${it.message ?: it.javaClass.simpleName}"
+                napacnaVsota -> c.getString(R.string.gguf_err_checksum)
+                slabaGlava -> c.getString(R.string.gguf_err_download_header)
+                prevelika -> c.getString(R.string.gguf_err_download_limit_fmt, profil.varnaMejaModelaMb)
+                else -> c.getString(R.string.gguf_err_download_fmt, it.message ?: it.javaClass.simpleName)
             }
         }
     }

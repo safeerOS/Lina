@@ -222,6 +222,10 @@ fun imeZaPrikaz(povedano: String, imenik: String): String {
 
 fun imeZaPrikaz(zapis: ZapisKlica): String = imeZaPrikaz(zapis.klicatelj, zapis.imeImenik)
 
+/** Stevilka za prikaz: namesto prazne ali v dnevnik zapisane »skrita številka« vrne [skrita] (besedilo v jeziku uporabnika). */
+fun stevilkaZaPrikaz(stevilka: String, skrita: String): String =
+    stevilka.trim().let { if (it.isEmpty() || it == "skrita številka") skrita else it }
+
 /** Ime datoteke klica: cas, ime in priimek (povedano, sicer iz imenika, sicer Neznan) in stevilka vedno poleg imena. Primer: 2026-11-20 14-35 Miha Horvat 041123456.txt */
 fun imeDatotekeKlica(zapis: ZapisKlica, zona: ZoneId = ZoneId.systemDefault()): String {
     val cas = DateTimeFormatter.ofPattern("yyyy-MM-dd HH-mm").format(Instant.ofEpochMilli(zapis.casZacetka).atZone(zona))

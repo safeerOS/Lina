@@ -47,8 +47,8 @@ class DomovPogled(
 
     init {
         a.findViewById<Button>(R.id.homeChat).setOnClickListener { vprasaj() }
-        a.findViewById<View>(R.id.homeToday).setOnClickListener { odpri(PloscaDomov.KLICI) }
-        a.findViewById<Button>(R.id.homeAllCalls).setOnClickListener { odpri(PloscaDomov.KLICI) }
+        a.findViewById<View>(R.id.homeToday).setOnClickListener { odpri(PloscaDomov.POVZETEK) }
+        a.findViewById<Button>(R.id.homeAllCalls).setOnClickListener { odpri(PloscaDomov.POVZETEK) }
         a.findViewById<View>(R.id.connectionRow).setOnClickListener { odpriPripravo() }
         a.findViewById<Button>(R.id.homeOpenFolder).setOnClickListener { odpriMapoKlicev() }
         zgradiGumbe(AsistentShramba.beri(a) != null)
@@ -108,7 +108,7 @@ class DomovPogled(
         val n = steviloDanes(zapisi, ms, cona)
         stevec.text = if (n > 0) a.getString(R.string.home_today_fmt, n) else ""
         seznam.removeAllViews()
-        // Zadnji klici (3–5 po visini zaslona), ne samo danasnji: Domov se ne sme drsati, preostanek je v zavihku Klici.
+        // Zadnji klici (3–5 po visini zaslona), ne samo danasnji: Domov se ne sme drsati, preostanek je na zaslonu Sprejeti klici.
         val cfg = a.resources.configuration
         val izbrani = zadnjiKlici(zapisi, vrsticZadnjihKlicev(cfg.screenHeightDp, cfg.fontScale))
         if (izbrani.isEmpty()) {

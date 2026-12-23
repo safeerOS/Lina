@@ -19,6 +19,7 @@ import si.safeer.lina.samostojna.povzetekDomov
 import si.safeer.lina.samostojna.povzetekKlicateljaBrezModela
 import si.safeer.lina.samostojna.pozivPovzetkaKlicatelja
 import si.safeer.lina.samostojna.skupineKlicateljev
+import si.safeer.lina.samostojna.stevilkaZaPrikaz
 
 /**
  * Klici, ki jih je sprejela Lina (lastnik 20. in 22. 11. 2026): kartica »Lina je odgovorila na N klicev«, mapa z datoteko za vsak
@@ -106,7 +107,7 @@ class LinaKlicPogled(
             val stevec = if (s.klici.size > 1) a.getString(R.string.lina_calls_count_fmt, s.klici.size) + " · " else ""
             pogled.addView(TextView(a).apply {
                 setTextAppearance(R.style.Gw_Body)
-                text = "$ime · ${s.stevilka} · $oznakaStanja" +
+                text = "$ime · ${stevilka(s)} · $oznakaStanja" +
                     (if (zadnji.podjetje.isNotBlank()) " · ${zadnji.podjetje}" else "") +
                     "\n$stevec${oblika.oblikaCasa(zadnji.casZacetka)}" +
                     (if (sporocilo.isNotBlank()) "\n$sporocilo" else "")
@@ -120,6 +121,8 @@ class LinaKlicPogled(
             })
         }
     }
+
+    private fun stevilka(s: SkupinaKlicatelja) = stevilkaZaPrikaz(s.stevilka, a.getString(R.string.home_hidden_number))
 
     private fun dobesednoZRazlogom(z: si.safeer.lina.samostojna.ZapisKlica): String {
         val dobesedno = z.sporociloDobesedno.replace(Regex("\\s+"), " ").trim()
@@ -142,7 +145,7 @@ class LinaKlicPogled(
                 appendLine()
             }
         }.trim()
-        val naslov = s.prikaz.ifBlank { a.getString(R.string.lina_calls_unknown) } + " · " + s.stevilka
+        val naslov = s.prikaz.ifBlank { a.getString(R.string.lina_calls_unknown) } + " · " + stevilka(s)
         val vsiPreverjeni = s.klici.all { PreverjeniKliciTelefon.jePreverjen(a, it) }
         val d = AlertDialog.Builder(a)
             .setTitle(naslov)
@@ -158,7 +161,7 @@ class LinaKlicPogled(
     }
 
     private fun povzemi(s: SkupinaKlicatelja) {
-        val prikaz = a.getString(R.string.lina_calls_summary_prompt_fmt, s.ime.ifBlank { s.stevilka.ifBlank { a.getString(R.string.lina_calls_unknown) } })
+        val prikaz = a.getString(R.string.lina_calls_summary_prompt_fmt, s.ime.ifBlank { stevilka(s) })
         if (povzetek(prikaz, pozivPovzetkaKlicatelja(s))) return
         AlertDialog.Builder(a)
             .setTitle(R.string.lina_calls_summary)
