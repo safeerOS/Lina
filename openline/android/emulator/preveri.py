@@ -50,7 +50,7 @@ def elementi(drevo: str) -> list[dict]:
             continue
         a, b, c, d = map(int, m.groups())
         izid.append({"besedilo": n.get("text", ""), "opis": n.get("content-desc", ""), "paket": n.get("package", ""), "id": n.get("resource-id", ""),
-                     "na_voljo": n.get("enabled") == "true", "sredina": ((a + c) // 2, (b + d) // 2), "viden": c > a and d > b})
+                     "na_voljo": n.get("enabled") == "true", "izbran": n.get("selected") == "true", "sredina": ((a + c) // 2, (b + d) // 2), "viden": c > a and d > b})
     return izid
 
 
@@ -182,8 +182,13 @@ def posodobitev(e: Emulator, stara: Path, nova: Path, razlicica: str) -> str | N
     e.nastavi("app_locale", {"mode": "sl"})
     e.nastavi("lina_scam", {"blocked": BLOKIRANA.removeprefix("+")})  # 0.2.63 je hranila samo stevke; nova jih prenese v skupni seznam
     e.odpri()
+    # nova namestitev ob vsakem odprtju prekrije zavihke z opozorilom, dokler ga uporabnik ne potrdi (OpozoriloPogled)
+    if not (razumem := e.pocakaj(besedilo_je(sl["first_run_ok"]), 60)):
+        return "stara razlicica ne pokaze opozorila ob prvi uporabi"
+    e.shrani("opozorilo ob prvi uporabi")
+    e.tapni(razumem)
     if not e.pocakaj(besedilo_je(sl["tab_calls"]), 60):
-        return "stara razlicica se ne odpre"
+        return "stara razlicica se po potrditvi opozorila ne odpre"
     e.shrani("stara")
     e.ustavi()
     if "Success" not in (r := e.adb("install", "-r", "-g", str(nova), rok=300)):
@@ -191,7 +196,10 @@ def posodobitev(e: Emulator, stara: Path, nova: Path, razlicica: str) -> str | N
     if f"versionName={razlicica}" not in e.lupina(f"dumpsys package {PAKET}"):
         return f"po posodobitvi razlicica ni {razlicica}"
     e.odpri()
-    if not e.pocakaj(besedilo_je(sl["tab_calls"]), 60):
+    zavihek = e.pocakaj(besedilo_je(sl["tab_calls"]), 60)
+    if any(besedilo_je(n["first_run_ok"])(x) for x in e.vidno for n in (sl, napisi("en"))):
+        return "po posodobitvi Lina znova zahteva potrditev opozorila (prav je to samo, ce ima opozorilo novo besedilo)"
+    if not zavihek:
         return "po posodobitvi se Lina ne odpre ali je izgubila izbrani jezik"
     e.shrani("po posodobitvi")
     return None
@@ -203,15 +211,15 @@ def jezik(e: Emulator, j: str, vsi: dict[str, dict[str, str]]) -> str | None:
     e.odpri()
     n, napake = vsi[j], []
     for zavihek in ("tab_home", "tab_calls", "tab_chat"):
-        gumb = e.pocakaj(besedilo_je(n[zavihek]), 45)
+        gumb = e.pocakaj(lambda x: x["paket"] == PAKET and besedilo_je(n[zavihek])(x), 45)  # »Home« ima tudi zaganjalnik
         if not gumb:
             e.shrani(f"{j} {zavihek} manjka")
             return f"zavihka »{n[zavihek]}« ni"
         e.tapni(gumb)
-        # prazen izpis ali tuje okno cez Lino ne sme biti dokaz, da tujih besedil ni
-        if not e.pocakaj(lambda x: x["paket"] == PAKET and besedilo_je(n[zavihek])(x), 20):
+        # prazen izpis, tuje okno cez Lino ali se vedno prejsnji zavihek ne sme biti dokaz, da tujih besedil ni
+        if not e.pocakaj(lambda x: x["paket"] == PAKET and x["izbran"] and besedilo_je(n[zavihek])(x), 20):
             e.shrani(f"{j} {zavihek} brez vsebine")
-            return f"po dotiku na »{n[zavihek]}« ni Linine vsebine"
+            return f"po dotiku na »{n[zavihek]}« se zavihek ne odpre ali ni Linine vsebine"
         vidna = [b for x in e.vidno if x["paket"] == PAKET for b in (x["besedilo"], x["opis"]) if b]
         e.shrani(f"{j} {zavihek}")
         napake += tuja_besedila(vidna, j, vsi)
@@ -281,7 +289,8 @@ def deljenje(e: Emulator, ime: str, sl: dict[str, str]) -> str | None:
     """Prava pot uporabnika: Datoteke -> dolg pritisk -> Deli -> Lina (ukaz am ne more dati dovoljenja za branje tuje datoteke)."""
     if (n := v_pogovor(e, sl)):
         return n
-    e.lupina("am start -W -a android.intent.action.VIEW_DOWNLOADS")
+    # novo okno: Datoteke po »Share« obdrzijo izbiro in bi drugic delile vse prej oznacene datoteke skupaj
+    e.lupina("am start -W --activity-clear-task -a android.intent.action.VIEW_DOWNLOADS")
     d = v_datotekah(e, ime)
     if isinstance(d, str):
         return d
@@ -306,7 +315,8 @@ def zvoni(e: Emulator, stevilka: str, ime: str) -> bool:
     """Dohodni klic traja 15 s: ali je telefon kadar koli zvonil."""
     beri = lambda: zvonjenje(e.lupina("dumpsys telecom"))
     prej, videno = beri(), False
-    e.adb("emu", "gsm", "call", stevilka)
+    if re.search(r"^(KO|error:|adb:)", r := e.adb("emu", "gsm", "call", stevilka), re.M):  # adb vrne 0 tudi, ko konzola klic zavrne
+        raise RuntimeError(f"konzola emulatorja klica ni sprejela: {r[-200:]}")
     try:
         konec = time.monotonic() + 15
         while time.monotonic() < konec:
@@ -326,17 +336,20 @@ def blokiran_klic(e: Emulator, sl: dict[str, str]) -> str | None:
     if not zvoni(e, OBICAJNA, "klic obicajen"):  # kontrola: brez nje tisina ob blokirani stevilki nicesar ne dokaze
         return "obicajen klic ni zvonil"
     if zvoni(e, BLOKIRANA, "klic blokiran"):
-        return "blokiran klic je zvonil"
+        # FILTERING_TIMED_OUT: Linin odgovor je prisel prepozno (pocasen emulator); brez njega je klic spustila Lina
+        sled = [v.strip() for v in e.lupina("dumpsys telecom").splitlines() if re.search("FILTERING_|SCREENING|SET_RINGING", v)]
+        return "blokiran klic je zvonil; sled: " + " | ".join(sled[-12:])
     e.ustavi()
     e.odpri()
-    z = e.pocakaj(besedilo_je(sl["tab_calls"]), 45)
+    # zavihek Klici je samo klicalnik, zavrnjenih klicev pa na Domovu ni: vsi klici so za ploscico »Sprejeti«
+    z = e.pocakaj(besedilo_je(sl["home_tile_summary"]), 45)
     if not z:
-        return "zavihka Klici ni"
+        return "gumba Sprejeti na Domovu ni"
     e.tapni(z)
     # zapis pove, da je klic do Line prisel in da ga je zavrnila ona
     if e.pocakaj(ima(sl["call_rejected_blocked"]), 30):
         return None
-    return "v Klicih ni zapisa o zavrnjenem klicu; dnevnik telefona: " + e.lupina("content query --uri content://call_log/calls --projection number:type:block_reason")[-300:]
+    return "v Sprejetih klicih ni zapisa o zavrnjenem klicu; dnevnik telefona: " + e.lupina("content query --uri content://call_log/calls --projection number:type:block_reason")[-300:]
 
 
 def naredi_datoteke(mapa: Path) -> list[str]:

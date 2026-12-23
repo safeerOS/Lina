@@ -24,18 +24,26 @@ class LazniTelefon:
         self.izpis = ""  # datoteka zadnjega uspelega »uiautomator dump«
         self.zaslon, self.zavihek, self.namen, self.mapa, self.pripeto = "dom", "tab_home", "", "Recent", []
         self.klici, self.zavrnjen, self.datoteke, self.dnevnik = "", False, [], ""
+        self.oznacene = []  # izbira v aplikaciji Datoteke; »Share« je ne pocisti, odprto okno jo ohrani (DirectoryFragment, documentLaunchMode)
         self.nizje = False  # seznam datotek je premaknjen na konec
+        self.zaganjalnik = False  # prvi izpis po odprtju je lahko se domaci zaslon telefona; njegov »Home« je sredi zaslona
+        self.potrjeno = False  # opozorilo ob prvi uporabi je ob vsakem odprtju cez zavihke, dokler ga uporabnik ne potrdi
 
     def elementi(self) -> list[tuple]:
         """(besedilo, opis, paket, na_voljo, kaj naredi tap)"""
         n = VSI[self.jezik]
+        if self.zaslon == "lina" and not self.potrjeno:
+            zadaj = [(n[k], "", p.PAKET, True, None) for k in ("tab_home", "tab_calls", "tab_chat")] if self.okvara == "izgubljena potrditev, zavihki vidni" else []
+            return zadaj + [(n["first_run_title"], "", p.PAKET, True, None), (n["first_run_later"], "", p.PAKET, True, None), (n["first_run_ok"], "", p.PAKET, True, ("razumem", ""))]
         if self.zaslon == "lina":
             z = [(n[k], "", p.PAKET, True, ("zavihek", k)) for k in ("tab_home", "tab_calls", "tab_chat")]
             if self.okvara == "okno cez Lino" and self.jezik == "de" and self.zavihek == "tab_chat":
                 return [("System UI isn't responding", "", "android", True, None)]
             if (self.okvara == "tuj napis" and self.jezik == "de") or (self.okvara == "izpis pade" and self.jezik == "de" and self.zavihek == "tab_chat"):
                 z.append((VSI["en"]["chat_attach"], "", p.PAKET, True, None))
-            if self.zavihek == "tab_calls" and self.zavrnjen:
+            if self.zavihek == "tab_home":  # klici so na zaslonu za ploscico »Sprejeti«; zavihek Klici je samo klicalnik (DomovPogled, DialerActivity)
+                z += [(n["home_tile_calls"], "", p.PAKET, True, ("zavihek", "tab_calls")), (n["home_tile_summary"], "", p.PAKET, True, ("zavihek", "povzetek"))]
+            if self.zavihek == "povzetek" and self.zavrnjen:
                 z.append((f"{p.BLOKIRANA} · {n['call_rejected_blocked']}", "", p.PAKET, True, None))
             if self.zavihek == "tab_chat":
                 z.append(("", n["chat_attach"], p.PAKET, True, ("izbirnik", "")))
@@ -47,8 +55,8 @@ class LazniTelefon:
             if self.mapa == "koreni":
                 return [("Downloads", "", DATOTEKE, True, ("prenosi", ""))]
             z = [(i, "", DATOTEKE, not (self.okvara == "docx siv" and self.namen == "izberi" and i.endswith(".docx")), ("datoteka", i)) for i in (self.datoteke[4:] if self.nizje else self.datoteke[:4])]
-            return z + ([("", "Share", DATOTEKE, True, ("deli", ""))] if self.mapa == "izbrano" else [])
-        if self.zaslon == "deli" and self.okvara != "ni med cilji":
+            return z + ([("", "Share", DATOTEKE, True, ("deli", ""))] if self.oznacene and self.namen != "izberi" else [])
+        if self.zaslon == "deli" and self.okvara != "ni med cilji" and not (self.okvara == "docx ni v filtru" and len(self.oznacene) == 1 and self.oznacene[0].endswith(".docx")):
             return [(VSI["en"]["app_name"], "", "com.android.intentresolver", True, ("v lino", ""))]
         return []
 
@@ -62,8 +70,10 @@ class LazniTelefon:
         if not dejanje or not na_voljo:
             return
         kaj, ime = dejanje
-        if kaj == "zavihek":
+        if kaj == "zavihek" and not (self.okvara == "zavihek se ne odpre" and self.jezik == "de" and ime == "tab_calls"):
             self.zavihek = ime
+        elif kaj == "razumem":
+            self.potrjeno = self.okvara != "potrditev ne prime"
         elif kaj == "izbirnik":
             self.zaslon, self.mapa, self.namen = "datoteke", "Recent", "izberi"
         elif kaj in ("koreni", "prenosi"):
@@ -71,7 +81,7 @@ class LazniTelefon:
         elif kaj == "datoteka":
             self.izbrana = ime
             if dolg:
-                self.mapa = "izbrano"
+                self.oznacene.append(ime)
             elif self.namen == "izberi":
                 self.v_lino()
         elif kaj == "deli":
@@ -81,7 +91,7 @@ class LazniTelefon:
 
     def v_lino(self) -> None:
         self.zaslon, self.zavihek = "lina", "tab_chat"
-        self.pripeto.append(self.izbrana)
+        self.pripeto += [self.izbrana] if self.namen == "izberi" else self.oznacene
         if self.okvara == "sesutje" and "velik" in self.izbrana:
             self.dnevnik = f"FATAL EXCEPTION: main\nProcess: {p.PAKET}, PID: 7\njava.lang.OutOfMemoryError"
 
@@ -92,6 +102,8 @@ class LazniTelefon:
             self.razlicica = "0.2.64" if nova and self.okvara != "stara razlicica" else stara
             if nova and self.okvara != "seznam ni prenesen":  # NezeleniTelefon.prenesiStare: samo stevke, kot jih je hranila 0.2.63
                 self.blokirane = self.stari_seznam
+            if nova and self.okvara.startswith("izgubljena potrditev"):
+                self.potrjeno = False
             if nova and self.okvara == "izgubljen jezik":
                 self.jezik = "en"
             return "Success"
@@ -101,6 +113,8 @@ class LazniTelefon:
             self.dnevnik = ""
         if a[0] == "logcat" and "-d" in a:
             return self.dnevnik
+        if a[:2] == ["emu", "gsm"] and self.okvara in ("KO: unknown command", "error: device offline", "adb: device 'emulator-5584' not found"):
+            return self.okvara
         if a[:2] == ["emu", "gsm"]:
             if a[2] == "call":
                 blokiran = a[3].removeprefix("+") in self.blokirane.split("\n") and self.vloga
@@ -122,8 +136,12 @@ class LazniTelefon:
             self.nizje = self.zaslon == "datoteke" and self.mapa == "prenosi" and self.okvara != "ni pomika"
         if u.startswith("am start"):
             nova = "VIEW_DOWNLOADS" in u
-            self.zaslon, self.mapa, self.namen = ("datoteke", "Recent", "") if nova else ("lina", self.mapa, "")
+            if nova:  # izbirnik in Datoteke imata vsak svoj pomik
+                self.nizje = False
+                self.oznacene = [] if "--activity-clear-task" in u else self.oznacene
+            self.zaslon, self.mapa, self.namen = ("datoteke", "prenosi", "") if nova else ("lina", self.mapa, "")
             self.zavihek = self.zavihek if nova else "tab_home"
+            self.zaganjalnik = not nova
         if u.startswith("cmd role add"):
             self.vloga = self.vloga or ("role.DIALER" in u and self.okvara != "ni za klice")
         if u.startswith("cmd role get"):
@@ -140,8 +158,9 @@ class LazniTelefon:
             self.izpis = ""
         if "uiautomator dump" in u and not (self.okvara == "izpis pade" and self.zaslon == "lina" and self.jezik == "de" and self.zavihek == "tab_chat"):
             h = ET.Element("hierarchy")
-            for i, (b, o, paket, da, _) in enumerate(self.elementi()):
-                ET.SubElement(h, "node", {"text": b, "content-desc": o, "package": paket, "enabled": str(da).lower(), "resource-id": "", "bounds": f"[0,{i * 100}][1000,{i * 100 + 90}]"})
+            tuje, self.zaganjalnik = [("", ime, "com.google.android.apps.nexuslauncher", True, None) for ime in ("", "", "", "", "Home")] if self.zaganjalnik else [], False
+            for i, (b, o, paket, da, dejanje) in enumerate(tuje or self.elementi()):
+                ET.SubElement(h, "node", {"text": b, "content-desc": o, "package": paket, "enabled": str(da).lower(), "selected": str(dejanje == ("zavihek", self.zavihek)).lower(), "resource-id": "", "bounds": f"[0,{i * 100}][1000,{i * 100 + 90}]"})
             self.izpis = "<?xml version='1.0' ?>" + ET.tostring(h, encoding="unicode")
         if u.startswith("cat /sdcard/lina-zaslon.xml"):
             return self.izpis or "cat: /sdcard/lina-zaslon.xml: No such file or directory"
@@ -180,12 +199,14 @@ class Potek(unittest.TestCase):
         for okvara, (koraki, razlog) in {
             "velika kopica": (["kopica aplikacije"], "najvec sme biti 192m"), "neznana kopica": (["kopica aplikacije"], "najvec sme biti 192m"), "stara razlicica": (["posodobitev cez izdano razlicico"], "po posodobitvi razlicica ni 0.2.64"),
             "izgubljen jezik": (["posodobitev cez izdano razlicico"], "izgubila izbrani jezik"),
+            "potrditev ne prime": (["posodobitev cez izdano razlicico"], "po potrditvi opozorila"), **{o: (["posodobitev cez izdano razlicico"], "znova zahteva potrditev opozorila") for o in ("izgubljena potrditev", "izgubljena potrditev, zavihki vidni")},
             "izdana 0.2.64": (["posodobitev cez izdano razlicico"], "ni starejsa od preizkusane"), "izdana 0.10.1": (["posodobitev cez izdano razlicico"], "ni starejsa od preizkusane"),
+            "zavihek se ne odpre": (["jezik de"], "se zavihek ne odpre"), **{o: (["blokiran in obicajen klic"], "konzola emulatorja") for o in ("KO: unknown command", "error: device offline", "adb: device 'emulator-5584' not found")},
             "tuj napis": (["jezik de"], "besedilo iz drugega jezika"), "izpis pade": (["jezik de"], "ni Linine vsebine"), "okno cez Lino": (["jezik de"], "ni Linine vsebine"),
             "seznam ni prenesen": (["blokiran in obicajen klic"], "blokiran klic je zvonil"), "ni za klice": (["blokiran in obicajen klic"], "ni postala aplikacija za klice"), "docx siv": (izbirnik[1:] + bralnik[:2], "siv in se ne da izbrati"),
             "rezerva": (bralnik, "ni mogla preveriti"), "skrito zamolcano": (bralnik[1:2], "izpustila skrito besedilo"),
-            "ni pomika": (bralnik[1:], "ni med datotekami"), "ni med cilji": (deli, "ni med aplikacijami za deljenje"), "sesutje": (deli[2:], "OutOfMemoryError"),
-            "priponka zavrnjena": (izbirnik + bralnik + deli, "ni med priponkami"), "blokiran zvoni": (["blokiran in obicajen klic"], "blokiran klic je zvonil"),
+            "ni pomika": (bralnik[1:], "ni med datotekami"), "ni med cilji": (deli, "ni med aplikacijami za deljenje"), "docx ni v filtru": (deli[1:2], "ni med aplikacijami za deljenje"), "sesutje": (deli[2:], "OutOfMemoryError"),
+            "priponka zavrnjena": (izbirnik + bralnik + deli, "ni med priponkami"), "blokiran zvoni": (["blokiran in obicajen klic"], "blokiran klic je zvonil; sled: 12:00:00.000 - SET_RINGING"),
             "brez zapisa": (["blokiran in obicajen klic"], "ni zapisa o zavrnjenem klicu"), "klica ni": (["blokiran in obicajen klic"], "obicajen klic ni zvonil"),
         }.items():
             with self.subTest(okvara):

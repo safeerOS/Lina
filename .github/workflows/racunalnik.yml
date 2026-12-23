@@ -200,7 +200,7 @@ jobs:
   preizkusi:
     # Ob strani paketa, a rdec ob vsakem padcu (23. 11. 2026: cel nabor 2201/2201 zelen; padec = napaka, ki jo je treba resiti).
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     defaults:
       run:
         shell: bash
@@ -232,10 +232,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libreoffice-impress libreoffice-calc libreoffice-writer poppler-utils imagemagick
 
-      - name: Preizkusi (node --test, zakasnitev 30 min)
+      - name: Preizkusi (node --test, zakasnitev 50 min)
         run: |
           set +e
-          timeout 1800 npm test > preizkusi.log 2>&1
+          timeout 3000 npm test > preizkusi.log 2>&1  # 0.2.64: 12300 preizkusov, 1764 s
           KODA=$?
           echo "KODA=${KODA}"; tail -n 3 preizkusi.log
           {
@@ -253,13 +253,16 @@ jobs:
 
       # naloga 40: utrditev Lina-Kernel (argv brez lupine, potrditev, prepovedane mape, zeton) - pravi streznik, locen HOME, lazni adb
       - name: Preizkusi Lina-Kernel (python unittest)
+        if: ${{ !cancelled() }}  # padec enega nabora ne sme skriti padcev drugih
         run: python3 -m unittest -v scripts/test_lina_kernel.py scripts/test_lina_kernel_brisanje.py
 
       # 0.2.51: pomocnik dostopnosti (okvir »pokaži«, varovalo slike) - ciste funkcije, brez AT-SPI in zaslona
       - name: Preizkusi pomocnika AT-SPI (python unittest)
+        if: ${{ !cancelled() }}  # padec enega nabora ne sme skriti padcev drugih
         run: python3 -m unittest -v scripts/test_lina_atspi.py
 
       - name: Preizkusi vitest (specifikacije .spec.ts)
+        if: ${{ !cancelled() }}  # padec enega nabora ne sme skriti padcev drugih
         run: |
           set +e
           npx vitest run > vitest.log 2>&1
@@ -272,6 +275,7 @@ jobs:
 
       # streznik telefonije gre v isti paket; njegova varovala (npr. SETUP_KEY_ALWAYS v lina-zagon.test.ts) drugje ne tecejo
       - name: Preizkusi streznika OpenLine (vitest in node --test)
+        if: ${{ !cancelled() }}  # padec enega nabora ne sme skriti padcev drugih
         working-directory: openline/server
         run: |
           npm ci --no-audit --no-fund

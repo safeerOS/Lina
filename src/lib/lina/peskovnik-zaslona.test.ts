@@ -17,7 +17,8 @@ after(() => {
   for (const p of otroci) p.kill("SIGKILL");
   rmSync(KOREN, { recursive: true, force: true });
 });
-const najdi = (i: string) => (existsSync(`/usr/bin/${i}`) ? `/usr/bin/${i}` : null);
+/** gtk-launch in xdotool v preizkusih nikoli ne tečeta (zagon in izvedba sta nadomeščena), zato ju ni treba imeti nameščenih; drugo je pravo. */
+const najdi = (i: string) => (["gtk-launch", "xdotool"].includes(i) || existsSync(`/usr/bin/${i}`) ? `/usr/bin/${i}` : null);
 const preveri = (program: string, args: string[], env: NodeJS.ProcessEnv) =>
   new Promise<boolean>((r) => spawn(program, args, { env, stdio: "ignore" }).once("error", () => r(false)).once("exit", (k) => r(k === 0)));
 

@@ -155,7 +155,7 @@ jobs:
 
   preizkusi:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     defaults:
       run:
         shell: bash
@@ -181,7 +181,7 @@ jobs:
         run: npm ci --no-audit --no-fund
 
       - name: Preizkusi (node --test prek scripts/test.mjs, LINA_PODROBNI_POTEK=1)
-        timeout-minutes: 30
+        timeout-minutes: 50
         run: |
           set +e
           npm test 2>&1 | tee preizkusi.log
