@@ -15,6 +15,7 @@ import { razberiNameroN8n } from "./n8n.ts";
 import { razumiPonavljanje, samoBere } from "./ponavljanje.ts";
 import { KONEC_POVEDI, trdiRutino } from "./trditve-dejanj.ts";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
+import { narociloRutine } from "./namen-cilja.ts";
 import { IME_ZAKLJUCKA, jeProgramerskaNaloga, NAJVEC_ZNAKOV_IZIDA_ORODJA, ovijPodatek, skrciZgodovino } from "./orkestrator.ts";
 import type { StanjeNaloge } from "./orkestrator.server.ts";
 
@@ -557,7 +558,7 @@ async function privzetoIzvediRutino(
   const cilj = [opomnik + dodatek, opomnik, ""].map((x) => osnova + x).find((x) => x.length <= NAJVEC_ZNAKOV_CILJA) ?? osnova;
   const o = orkestrator(root);
   const besede = r.podpis && r.podpis === (await podpisNavodila(root, r.navodilo)) ? [r.navodilo] : [];
-  const nova = () => o.nova({ cilj, besede, ...(prejsnjiIzid ? { prejsnjiIzid } : {}), tip: jeProgramerskaNaloga(r.navodilo, "") ? "programiranje" : "splosno", enojnaPotrditev: !r.samoPovej });
+  const nova = () => o.nova({ cilj, besede, ...(r.samoPovej ? {} : { narocilo: narociloRutine(r.navodilo) }), ...(prejsnjiIzid ? { prejsnjiIzid } : {}), tip: jeProgramerskaNaloga(r.navodilo, "") ? "programiranje" : "splosno", enojnaPotrditev: !r.samoPovej });
   let s: StanjeNaloge;
   if (r.samoPovej) s = await nova();
   else {

@@ -360,9 +360,10 @@ describe("naloga 67 (4): dnevnik dejanj agenta", () => {
   it("ucinkiNaloge: samo uspelo dejanje s trajnim ucinkom, loceno na racunalniku in zunaj njega", () => {
     const razredi: Record<string, "branje" | "pisanje" | "zunanje" | "peskovnik"> = { preberi_datoteko: "branje", zapisi_datoteko: "pisanje", poslji_slack: "zunanje", preberi_stran: "zunanje", kernel_ukaz: "pisanje", kernel_adb: "pisanje", zazeni_preizkuse: "pisanje", pozeni_kodo: "peskovnik", nalozbe: "zunanje", ustvari_sliko: "zunanje", dodeli_pomocniku: "zunanje" };
     type Izid = Partial<{ napaka: true; odlozeno: true }>;
-    const u = (...koraki: Array<[ime: string, argumenti?: Record<string, unknown>, izid?: Izid | null]>) => ucinkiNaloge({
+    const vse = (...koraki: Array<[ime: string, argumenti?: Record<string, unknown>, izid?: Izid | null]>) => ucinkiNaloge({
       sporocila: koraki.flatMap(([ime, argumenti = {}, izid = {}], i): SporociloOrodja[] => [{ vloga: "asistent", klici: [klic(`k${i}`, ime, argumenti)] }, ...(izid ? [{ vloga: "orodje" as const, id: `k${i}`, ime, rezultat: "x", ...izid }] : [])]),
     }, (ime) => razredi[ime]);
+    const brezStevila = ({ zunanji, lokalni }: ReturnType<typeof ucinkiNaloge>) => ({ zunanji, lokalni }), u = (...koraki: Parameters<typeof vse>) => brezStevila(vse(...koraki));
     const [nic, lokalni, zunanji, oboje] = [{ zunanji: false, lokalni: false }, { zunanji: false, lokalni: true }, { zunanji: true, lokalni: false }, { zunanji: true, lokalni: true }];
     assert.deepEqual(u(), nic);
     assert.deepEqual(u(["preberi_datoteko"], ["preberi_stran"], ["zazeni_preizkuse"], ["kernel_ukaz", { ukaz: ["ls", "-la"] }], ["kernel_ukaz", { ukaz: ["git", "status"] }], ["nalozbe", { dejanje: "analiza" }], ["kernel_adb", { ukaz: ["devices"] }], ["neznano_orodje"]), nic, "branje");
@@ -378,7 +379,9 @@ describe("naloga 67 (4): dnevnik dejanj agenta", () => {
     for (const izid of [{ napaka: true }, { odlozeno: true }, null] as const) assert.deepEqual(u(["zapisi_datoteko", {}, izid], ["poslji_slack", {}, izid], ["kernel_ukaz", { ukaz: ["rm", "x"] }, izid]), nic, `neuspel ali cakajoc klic: ${JSON.stringify(izid)}`);
     // odlozen klic steje, ko je po lastnikovi potrditvi uspel
     const odlozen = (napaka?: true): SporociloOrodja[] => [{ vloga: "asistent", klici: [klic("o", "poslji_slack", {})] }, { vloga: "orodje", id: "o", ime: "poslji_slack", rezultat: "caka", odlozeno: true }, { vloga: "uporabnik", besedilo: "izid", izid: { ime: "poslji_slack", id: "o", ...(napaka ? { napaka } : {}) } }];
-    assert.deepEqual([ucinkiNaloge({ sporocila: odlozen() }, () => "zunanje"), ucinkiNaloge({ sporocila: odlozen(true) }, () => "zunanje")], [zunanji, nic]);
+    assert.deepEqual([ucinkiNaloge({ sporocila: odlozen() }, () => "zunanje"), ucinkiNaloge({ sporocila: odlozen(true) }, () => "zunanje")].map(brezStevila), [zunanji, nic]);
+    // 0.2.64: stevilo uspelih klicev navzven; ukaz ali agent lahko v enem klicu stori vec dejanj, zato takrat stevila ni
+    assert.deepEqual([vse(), vse(["poslji_slack"], ["zapisi_datoteko"]), vse(["poslji_slack"], ["poslji_slack"], ["poslji_slack", {}, { napaka: true }]), vse(["poslji_slack"], ["dodeli_pomocniku"])].map((x) => x.klicev), [0, 1, 2, undefined]);
   });
 
   it("ucinek je izrecno dolocen za VSAKO orodje registra, ki ni razreda »branje«: novo orodje brez vrstice podre preizkus", () => {

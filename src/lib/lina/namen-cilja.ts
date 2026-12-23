@@ -1,230 +1,250 @@
 /**
  * Lina nikoli ne javi »koncano« za dejanje, ki ga ni izvedla (0.2.64, merilo 20 nalog). Naloga brez strojnih meril se je koncala z odgovorom
  * modela, tudi ce narocilo hoce dejanje (»poslji Ani …«), orodja z ucinkom pa ni uspelo nobeno. Koda zato iz lastnikovega narocila prebere,
- * kaj mora ostati za njim, in to primerja z dejanji naloge. Seznama glagolov sta zaprta: cesar ne poznata, ni ne dejanje ne besedilo, ampak
- * nejasno in dobi resnicno opombo namesto trditve.
+ * kaj mora ostati za njim, in to primerja z dejanji naloge. Svet je zaprt: jasno je samo narocilo, ki v celoti ustreza pravilu za dejanje ali
+ * pravilu za vprasanje; vse drugo je nejasno in dobi resnicno opombo namesto trditve ali poziva.
  */
 import { fold } from "./guards.ts";
+import { razdalja } from "./ponavljanje-sled.ts";
 
 /** zunanje: poslano, objavljeno, narocen klic; lokalno: sprememba ali nastavitev na racunalniku; besedilo: dovolj je odgovor. Nic od tega = nejasno. */
 export type NamenCilja = { zunanje: boolean; lokalno: boolean; besedilo: boolean };
-export type UcinkiNaloge = { zunanji: boolean; lokalni: boolean };
+/** klicev: uspeli klici navzven v tej nalogi; brez stevila se ne ve, koliko jih je bilo. odpovedano: lastnik dejanja noce vec (ne zahteva se), trditev o njem pa ni resnicna. */
+export type UcinkiNaloge = { zunanji: boolean; lokalni: boolean; klicev?: number; odpovedano?: true };
 
-// velelnik in 2. oseba (»poslji«, »posljite«, »lahko posljes«); 1. in 3. oseba (»kako posljem«, »se odpre«) nista narocilo
-const ZUNANJE = /\b(?:(?:od|pre)?poslj(?:i|ite|es|ete)|posl|posreduj(?:te|es)?|odgovor(?:i|ite|is)(?= (?:\S+ )?na (?:\S+ )?(?:e-?)?(?:mail|post|sporocil|sms))|sporoc(?:i|ite|is)|obvest(?:i|ite|is)|(?:po)?klic(?:i|ite|es)|objav(?:i|ite|is)|(?:pre)?naroc(?:i|ite|is)|kup(?:i|ite|is)|plac(?:aj|ajte|as)|nakaz(?:i|ite|es)|prijav(?:i|ite|is)|odjav(?:i|ite|is)|registrir(?:aj|ajte|as)|rezervir(?:aj|ajte|as)|prenaroc(?:i|ite|is)|odpovej(?:te)?)\b/;
-const LOKALNO = /\b(?:nastav(?:i|ite|is)|dodaj(?:te|s)?(?= (?:\S+ )?(?:opomnik|dogodek|sestanek|termin|budilk))|(?:v|iz)klop(?:i|ite|is)|prizg(?:i|ite|es)|ugasn(?:i|ite|es)|(?:za|od)klen(?:i|ite|es)|(?:iz|z|po)?bris(?:i|ite|es)|odstran(?:i|ite|is)|po(?:cist|sprav)(?:i|ite|is)|premakn(?:i|ite|es)|prestav(?:i|ite|is)|preimenuj(?:te|es)?|kopir(?:aj|ajte|as)|(?:na|od)mest(?:i|ite|is)|posodob(?:i|ite|is)|(?:za|po)zen(?:i|ite|es)|ustav(?:i|ite|is)|zapr(?:i|ite|es)|odpr(?:i|ite|es)|natisn(?:i|ite|es)|prenes(?:i|ite|es)|naloz(?:i|ite|is)|shran(?:i|ite|is)|v(?:pis|nes)(?:i|ite|es)|izpoln(?:i|ite|is)|klikn(?:i|ite|es)|(?:o|s)pomn(?:i|ite|is)|(?:od)?blokir(?:aj|ajte|as)|arhivir(?:aj|ajte|as)|predvaj(?:aj|ajte|as)|utis(?:aj|ajte|as)|(?:zmanjs|povec)(?:aj|ajte|as)|daj(?:te)? (?:(?:mi|ga|jo|jih|to) ){0,2}(?:v|na)(?! (?:kratko|hitro)))\b/;
-// anglesko: samo na zacetku ukaza (»open issues«, »the call«, »order status« in »I just call« niso ukaz)
-const ZACETEK_EN = "(?:^|\\b(?:and|then|please|also|(?<!\\b(?:i|we|he|she|they) (?:(?:will|would|should|can|could|must|shall|do|did) )?)(?:actually|just))\\s+|\\b(?:can|could|would|will)\\s+you\\s+(?:please\\s+)?)";
-const ZUNANJE_EN = new RegExp(`${ZACETEK_EN}(?:send|forward (?:this|that|the|my|it|them|all|\\S+'s)|reply to (?:\\S+ ){0,3}(?:e-?mail|mail|message|text)|e-?mail|call(?! (?:log|status|history|details|summary|number(?! \\d))\\b)|order(?! (?:log|status|history|details|summary|number)\\b)|phone|publish|post|buy|pay|transfer|register|sign\\s+(?:me|us)\\s+up|book|reserve|notify|cancel)\\b`);
-const LOKALNO_EN = new RegExp(`${ZACETEK_EN}(?:set|turn\\s+(?:on|off)|switch\\s+(?:on|off)|enable|disable|delete|remove|erase|move|rename|copy|install|uninstall|update|run(?! the numbers)|start|stop|close|open|print|download|upload|save|fill|enter|click|remind|add(?= (?:an?|the) (?:\\S+ )?(?:event|reminder|appointment|meeting|alarm)\\b)|block|unblock|archive|lock|unlock)\\b`);
-const NAGOVOR = String.raw`(?:(?:lina|prosim|please|hej|hey|zdaj|najprej|samo|mi|nam|se|in|ter|nato|potem|and|then|but|just|ali|a|pa)[\s,]+)*`;
-/**
- * Del narocila, ki je izpolnjen z odgovorom: branje, iskanje, razlaga, racun, vprasalnica. »povej« in »tell« samo, ce je naslovnik lastnik
- * (»povej Ani, da zamujam« je sporocilo).
- */
-const BERE = new RegExp(`^${NAGOVOR}(?:(?:razloz|pojasn|opis|povzem|primerj|nastej|prever|pogle|pregle|preber|beri|poisc|najd|izracunaj|sestej|ocen|analizir|preved|svetuj|predlag(?!\\w* \\w+[iu]\\b)|priporoc(?!\\w* \\w+[iu]\\b)|pokaz|ugotov|razisc|poslusaj|zanima|kolik|kolk|kater|ker[aei]|kaksn|cigav|explain|describe|summari[sz]|compar|check|look|review|find|calculat|estimat|analy[sz]|translat|advis|show|research|suggest|recommend)\\w*`
-  + "|povej(?=$| (?:mi|nam|kaj|kako|kdo|kje|kdaj|zakaj|kolik\\w*|kolk|kater\\w*|ker[aei]|ali|o|na|v|iz|po|se)\\b)|tell (?:me|us)|(?:kaj|kdo|kako|kje|kdaj|zakaj|kam|je|so|ima|sem|si|list|read|what|who|how|where|when|why|which|whose|is|are|was|were|does|do(?! not)|did|has|have|should)\\b)");
-/** »bi poslala …?«, »mi lahko rezervirate …?«: prosnja, ceprav je zapisana kot vprasanje. */
-const PROSI = new RegExp(`^${NAGOVOR}(?:(?:bi|lahko|si lahko|bi lahko|can|could|would|will)\\b)`);
-/** Vljudna oblika brez »mi« in z najvec eno besedo za glagolom (»can you send mail?«) je lahko vprasanje o zmoznosti: nejasno, z resnicno opombo. */
-const ZMOZNOST = /^(?:(?!mi |nam |me |us )\S+\s+){0,3}?(?:lahko|can you|could you|would you|will you)\s+(?!mi |nam |prosim |please )\S+(?:\s+\S+)?$/;
-/** »ničesar ne pošlji«, »do not delete anything«: prepoved ne zahteva dejanja. »ali moram …« je vprasanje tudi brez vprasaja. */
-const NEGIRANO = new RegExp(`^${NAGOVOR}(?:(?:ga|jo|jih|ju|to|mu|ji|jim|it|them)\\s+)?(?:do not|don'?t|never|without|ne|nikar|nikoli|nicesar|nic|brez)\\b`);
-const ALI = /^(?:(?:lina|hej|hey)[\s,]+)?ali\s+(?!(?:mi |nam )?(?:lahko|bi)\b)/;
-/** Dopolnilo brez ukaza (»na kratko«, »hvala«, »z ddv«): slovenski velelnik se konca na -i ali -j(te), prva oseba (»in odpišem«) na -am, -em, -im. */
-const JE_VELELNIK = /(?:[^\W\d_](?:i|j)|(?:i|j)te|\w{3,}[aei]m)$/;
-const NI_VELELNIK = /^(?:danes|jutri|vceraj|zdaj|ti|ji|mi|vi|oni|vsi|ki|si|bi|ni|tudi|kaj|pri|proti|najbolj|manj|vec|zadnji|prvi|drugi|moji|tvoji|njeni|vseeno|hvala|prosim|program|sistem|problem|telegram|najem|prevzem|vsem|njim|katerim)$/;
-const ZACETEK_ANGLESKI = /^(?:\S+\s+){0,2}?(?:tell|explain|describe|summari[sz]\w*|compare|list|check|look|review|read|find|calculate|estimate|analy[sz]e|translate|advise|show|research|what|who|how|where|when|why|which|is|are|does|do|did|has|have)\b/;
-const DOPOLNILO_EN = /^(?:(?:the|a|an|my|our|your|its|their|all|any|some|both|to|for|in|of|with|from|by)\b.*|today|tomorrow|please|thanks|thank you|briefly|too|also)$/;
-const ZANIKANO = /\b(?:ne|nikar|nikoli|nic|nicesar|brez|don'?t|do not|never|without|not)\s+(?:\S+\s+){0,2}$/;
-/** »zakaj se ustavi«, »kako se izklopi«, »ki poslje«: velelnik in 3. oseba sta enaka, za vprasalnico ali veznikom pa ni ukaza. */
-const ODVISNO = /\b(?:kaj|kako|kdo|kje|kdaj|zakaj|kam|kolik\w*|kater\w*|kaksn\w*|cigav\w*|ki|ko|ce|ker|da|ali(?!(?: \w+)? lahko)|what|how|who|where|when|why|which|whether|if|that)\b/;
-/** »Zelim, da poklices Ano«: 2. oseba za »da« je prosnja. */
-const PROSNJA = /(?:^|\s)da (?:\S+\s+){0,4}\w+(?:s|te)$/;
+// Dejanja so v velelniku, ker je samo ta lahko jasno narocilo; druge oblike (»kako pošljem«, »poslati«) doda koda in samo preprecijo jasno vprasanje.
+const ZUNANJE = "(?:od|pre)?poslji|posreduj|sporoci|obvesti|(?:po)?klici|objavi|(?:pre)?naroci|kupi|placaj|nakazi|prijavi|odjavi|registriraj|rezerviraj|odpovej";
+const LOKALNO = "nastavi|vklopi|izklopi|prizgi|ugasni|zakleni|odkleni|(?:iz|z|po)?brisi|odstrani|pocisti|pospravi|premakni|prestavi|preimenuj|kopiraj|namesti|odmesti|posodobi|zazeni|pozeni|ustavi|zapri|odpri|natisni|prenesi|nalozi|shrani|vpisi|vnesi|izpolni|klikni|opomni|spomni|blokiraj|odblokiraj|arhiviraj|predvajaj|utisaj|zmanjsaj|povecaj";
+/** Niso jasno narocilo (»napiši mail« je lahko samo besedilo), jasno vprasanje pa tudi ne. */
+const DRUGO = "napisi|pisi|odpisi|podpisi|javi|povabi|pozovi|kontaktiraj|oddaj|vlozi|potrdi|preklici|fakturiraj|izstavi|ponudi|dodaj|daj|dostavi|izroci|dogovori|poskrbi|ukrepaj|odgovori|vprasaj|opozori|prekini";
+const ZUNANJE_EN = "send|publish|buy|pay|transfer|register|reserve|notify", LOKALNO_EN = "enable|disable|delete|remove|erase|rename|install|uninstall|download|upload|save|enter|click|unblock|unlock|(?:turn|switch) (?:on|off)";
+/** Anglesko tudi samostalnik (»the call«, »order status«). */
+const ZUNANJE_SAM = "e-?mail|call|order|phone|post|book", LOKALNO_SAM = "set|move|copy|update|run|start|stop|close|open|print|fill|block|archive|lock",
+  NI_SAM = "(?! (?:the numbers|log|status|history|details|summary|numbers?|address\\w*|list|review|office|template|hours)\\b)";
+const BERE = "(?:razlozi|pojasni|opisi|povzemi|primerjaj|nastej|prestej|preveri|poglej|preglej|preberi|beri|poisci|najdi|izracunaj|sestej|oceni|analiziraj|prevedi|ugotovi|razisci|poslusaj|predlagaj|priporoci|svetuj)(?:te)?", BERE_EN = "explain|describe|summari[sz]e|compare|check|look|review|find|calculate|estimate|analy[sz]e|translate|read|list|research|count|recommend|suggest";
+const ZUNANJI_UKAZ = `(?:${ZUNANJE}|posl)(?:te)?|odgovori(?:te)?(?= (?:\\S+ )?na (?:\\S+ )?(?:e-?)?(?:mail|post|sporocil|sms))|${ZUNANJE_EN}|forward(?= (?:this|that|the|my|it|them|all|\\S+'s)\\b)|reply(?= to (?:\\S+ ){0,3}(?:e-?mail|mail|message|text)\\b)|cancel(?= (?:my|our)\\b)|(?:${ZUNANJE_SAM})${NI_SAM}`;
+const LOKALNI_UKAZ = `(?:${LOKALNO})(?:te)?|dodaj(?:te)?(?= (?:\\S+ )?(?:opomnik|dogodek|sestanek|termin|budilk))|${LOKALNO_EN}|add(?= (?:an?|the) (?:\\S+ )?(?:event|reminder|appointment|meeting|alarm)\\b)|(?:${LOKALNO_SAM})${NI_SAM}`;
+const UKAZ = new RegExp(`^(?:(?:ga|jo|jih|ju|mu|ji|jim|to|tudi|also) )*(?:(${ZUNANJI_UKAZ})|(${LOKALNI_UKAZ})|${BERE}|${BERE_EN})\\b(?! (?:je|pomeni|is|means|button)\\b)`);
 
-/**
- * Naslovnik je lastnik (»pošlji mi povzetek«, »mi sporoči vsoto«): odgovor je ze dostava. Z navedenim kanalom ali napravo je posiljanje, s poznejsim
- * casom ali dogodkom opomnik ali rutina (lokalno); »ko koncas« je konec te naloge. Kar ostane, je nejasno: resnicna opomba, nikoli »ni potrjeno«.
- */
-const LASTNIKU = /(?:^|\s)(?:mi|nam|me|nas)\s+(?:(?:ga|jo|jih|to|lahko|bi|prosim|tudi|nato|takoj)\s+)*(?:od)?(?:poslj\w*|posl|sporoc\w*|obvest\w*)\b|\b(?:poslj\w*|posl|sporoc\w*|obvest\w*|send|notify)\s+(?:mi|nam|me|nas|us)\b/;
-const KANAL = /\b(?:na|po|prek|preko|v|to|by|via|on|through)\s+(?:(?:moj\w*|svoj\w*|nas\w*|my|our|the)\s+)?(?:e-?mail\w*|mail\w*|e-?post\w*|post[oi]|sms\w*|whats\s?app\w*|viber\w*|telegram\w*|signal\w*|slack\w*|teams\w*|messenger\w*|telefon\w*|mobi\w*|tabli\w*|naprav\w*|racunalnik\w*|prenosnik\w*|televiz\w*|tv|phone|tablet|laptop|computer)\b|\b(?:mi|nam|me|us)\s+(?:(?:en|eno|a|an)\s+)?(?:e-?mail|mail|e-?posto|sms)\b/;
-const POZNEJE = /\bvsak\w* (?:\w+ )?(?:dan|jutro|vecer|noc|teden|mesec|leto|uro|ure|minut\w*|ponedeljek|torek|sredo|cetrtek|petek|soboto|nedeljo)\b|\bevery\b|(?:^|\b(?:mi|nam|me|nas|us) )(?:danes |jutri |pojutrisnjem |today |tomorrow )?(?:jutri\b|pojutrisnjem\b|zvecer\b|nocoj\b|zjutraj\b|popoldne\b|ob \d|cez \S+|v (?:ponedeljek|torek|sredo|cetrtek|petek|soboto|nedeljo)\b|tomorrow\b(?!')|tonight\b(?!')|at \d|in (?:an?|\d+) (?:minute|hour|day)|on (?:mon|tues|wednes|thurs|fri|satur|sun)day\b)|\b(?:ko|kadar|kadarkoli|cim)\b(?! (?:\S+ ){0,3}?(?:(?!cas\b)\w+[aei]s\b|bos\b|konc|gotov|narejen|opravljen|pripravljen|zakljuc))|\b(?:when|whenever|once|as soon as)\b(?! (?:\S+ ){0,3}?(?:you|done|finished|ready|complete)\b)/;
+const koren = (s: string): string => s.replace(/[ije](?=\||$)/g, "");
+/** Osebne oblike, velelnik in nedolocnik; samostalniki (»klice«, »objave«, »prestave«) in delezniki (»poslan«, »odprti«) ne. */
+const OBLIKE = "(?:[ij](?:te|mo|va|ta)?|j?[aei]?(?<=[aeij])(?:m|s|mo|te|jo|va|ta|ti?)|(?<=[^c]a|ove)|j?(?<!klic|jav|stav)e)";
+const POSILJA = new RegExp(`\\b(?:(?:${koren(ZUNANJE)})${OBLIKE}|posl|poslati?|posilja(?!telj)\\w*|(?:odpoved|posredov)ati?|(?:${koren(ZUNANJE_EN)}|forward|reply)(?:e|s|es|ing)?)\\b`);
+const DEJANJE = new RegExp(`${POSILJA.source}|\\b(?:(?:${koren(LOKALNO)})${OBLIKE}|zagnati?|(?:prenes|vnes)ti?|preimenovati?|(?:${koren(LOKALNO_EN)}|cancel)(?:e|s|es|ing)?)\\b`);
+const DRUGO_DEJANJE = new RegExp(`\\b(?:bos(?:te)?|(?:povej|pokazi)(?:te)? (?:mi|nam) (?:in|ter)|(?:tell|show) (?:me|us) and|(?:${koren(DRUGO)})(?:[ij](?:te|va|mo)?|j?[aei]?s|[aei]te)|(?:remind|submit|deliver|invit|respond|contact|sign)(?:e|s|es|ing)?)\\b`);
+const SAMOSTALNIK = `(?:${ZUNANJE_SAM}|${LOKALNO_SAM}|message|text)`;
+const DEJANJE_SAM = new RegExp(`(?<!(?:\\b(?:the|an?|my|our|your|his|her|their|its|this|that|these|those|last|new|latest|next|first)|'s) )\\b${SAMOSTALNIK}(?:ing)?\\b|\\b(?:${SAMOSTALNIK}|mail) (?:it|them|him|her|the)\\b`);
+const ANGLESKO = new RegExp(`^(?:(?:please|just|hey|lina),? )*(?:${ZUNANJE_EN}|${LOKALNO_EN}|${ZUNANJE_SAM}|${LOKALNO_SAM}|forward|reply|cancel|add|${BERE_EN})\\b|\\b(?:the|and|is|are|was|were|does|did|what|who|how|why|where|which|when|this|that|it|my|your|you|his|her|him|them|their|please|with|an|any|us|give|get|let's|i'[dm])\\b|\\w a \\w`);
+/** Slovenski zacetek: besedilo z anglesko besedo je potem mesano (»Preveri račun in ping it«). */
+const SLOVENSKO = new RegExp(`^(?:ali|a|mi|je|so|si|zanima|kaj|kdo|koga|komu|kako|kje|kam|kod|kdaj|zakaj|kolik\\w*|kater\\w*|kaksn\\w*|(?:${ZUNANJE}|${LOKALNO})(?:te)?|${BERE})\\b`);
+const omenjaDejanje = (f: string): boolean => DEJANJE.test(f) || DRUGO_DEJANJE.test(f) || (ANGLESKO.test(f) && DEJANJE_SAM.test(f));
 
-/** »sporoči mi vsoto«, »povej znesek«, »let me know how much …«: odgovor je celotno narocilo. Datoteka, cas ali pogoj: morda je treba se kaj, zato nejasno. */
-const JE_ODGOVOR = "(?:kaj|kako|kdo|kje|kdaj|zakaj|kam|kolik\\w*|kolk\\w*|kater\\w*|kaksn\\w*|vsot\\w*|znes\\w*|cen[aeo]|datum\\w*|rok[ei]?|vremensk\\w*|napoved\\w*|temperatur\\w*|razlik\\w*|rezultat\\w*|izid\\w*|povzet\\w*|seznam\\w*|stanj[eau]|stevil\\w*|podatk\\w*|novic\\w*|bistv\\w*|mnenj\\w*|what|who|how|where|why|which|summary|list|overview|results?|totals?|sum|prices?|forecast|news|status|points)\\b";
-const DOSTAVI = new RegExp(`\\b(?:(?:mi|nam|me|nas)\\s+)(?:sporoci\\w*|javi\\w*|obvesti\\w*|posl(?:ji\\w*)?)\\s+(?:\\S+\\s+){0,2}?${JE_ODGOVOR}|\\b(?:sporoci\\w*|javi\\w*|obvesti\\w*|posl(?:ji\\w*)?|send|let)\\s+(?:mi|nam|me|nas|us)\\s+(?:know\\s+)?(?:\\S+\\s+){0,2}?${JE_ODGOVOR}|\\bpovej\\s+(?:(?:tudi|samo|skupno|skupni|na kratko)\\s+)*${JE_ODGOVOR}`);
-/** »obvesti me, kaj je novega«: vejica je razdelila prosnjo in vprasanje. */
-const DOSTAVI_KONEC = /\b(?:sporoci\w*|javi\w*|obvesti\w*|let (?:me|us) know|(?:sporoci\w*|javi\w*|obvesti\w*) (?:mi|nam|me|nas))$/;
-const NE_ZADOSCA = /\b(?:datotek[oe]|slik[oe]|fotografij[oe]|posnet(?:ek|ke)|prilog[oe]|files?|photos?|pictures?|attachments?|jutri|pojutrisnjem|zvecer|nocoj|zjutraj|popoldne|opoldne|ob|cez|ponedeljek|torek|sredo|cetrtek|petek|soboto|nedeljo|ko|kadar|kadarkoli|ce|cim|dokler|pozneje|kasneje|redno|sproti|tomorrow|tonight|later|when|whenever|if|once|at \d+)\b/;
-
-/**
- * Dejanje pod pogojem (»če je disk poln, izbriši …«, »pošlji ga, ko pride«) ali posiljanje ob poznejsem casu (»jutri ob 8 pošlji Ani račun«): Lina ga
- * v tej nalogi morda prav nicesar ne sme izvesti, zato je nejasno: brez poziva »izvedi«, z resnicno opombo. »ko koncas« je konec te naloge.
- */
-const VEZNIK = "(?:razen ce|ce|ako|kadar|ko|cim|if|when|whenever|once(?! (?:a|per|every)\\b)|unless|as soon as)(?! (?:konca|zakljuci|naredi|bos gotov|you'?re (?:done|finished)|you (?:are )?(?:done|finish)|done|finished))";
-const POGOJ = new RegExp(`^${NAGOVOR}${VEZNIK}\\b`);
-const POGOJ_V_DELU = new RegExp(`\\s${VEZNIK}\\s`);
-/** »če lahko«, »ko utegneš«, »if you can«: vljudnost, ne pogoj; velja samo cela (»če lahko plačam jutri« je pogoj). */
-const VLJUDNO = /\b(?:(?:ce|ako|ko|kadar|cim) (?:bos )?(?:lahko|ti pase|nimas nic proti|ti je vseeno|si (?:tako )?prijazn\w+|se (?:le )?da|ti (?:ni|ne bo) (?:pre)?tezko|je (?:to )?mogoce|ti uspe|zmores|utegnes|utegnila?|(?:si )?(?:nared|pripravljena?|prosta?)|(?:imas|imela?) (?:cas|trenutek|minuto))|(?:if|when|whenever|once|as soon as) (?:(?:it'?s |it is )?possible|you(?:'re| are) (?:ready|free)|you (?:can|could|would|don'?t mind|(?:have|get) (?:(?:a|some) )?(?:time|minute|moment|chance|second))))$/;
-const DAN = "(?:jutri|pojutrisnjem|zvecer|nocoj|zjutraj|popoldne|opoldne|tomorrow|tonight|ponedeljek|torek|sredo|cetrtek|petek|soboto|nedeljo|(?:mon|tues|wednes|thurs|fri|satur|sun)day)";
-const URA = "(?:\\d\\S*|pol \\S+|(?:en|dv|tr|stir|pet|sest|sedm|osm|devet|deset|enajst|dvanajst)[ei]h\\b|noon\\b|midnight\\b)";
-const CAS_DEJANJA = new RegExp(`\\b(?:${DAN}\\b|(?:ob|at) ${URA}|cez \\S+ (?:\\S+ )?(?:ur|min|dni|dan|teden|tedn|mesec)|in (?:an?|\\w+) (?:min|hour|day|week)|vsak\\w* |every )`);
-/** »za jutri ob 19«, »do petka«, »sestanek v petek ob 9«: cas predmeta, rok ali tema, ne cas dejanja. Pri rezervaciji in narocilu je cas vedno predmet. */
-const DOGODEK = "(?:sestan\\w*|vabil\\w*|termin\\w*|srecanj\\w*|dogod\\w*|kosil\\w*|vecerj\\w*|zabav\\w*|meetings?|invit\\w*|appointments?|lunch|dinner|events?|party)";
-const CAS_PREDMETA = new RegExp(`\\b(?:(?:za|do|o|od|for|by|until|from|about|due) (?:(?:last|next|this) )?${DAN}\\b|${DOGODEK} (?:(?:v|on) )?(?:${DAN}\\b|(?:ob|at) ${URA}))(?: ${DAN}\\b)?(?: (?:ob|at) \\S+)?`, "g");
-const REZERVIRA = /^(?:rezervir|(?:pre)?naroc|kup|prijav|registrir|book|reserve|order|buy|register)/;
-/** Vsebina sporocila (»…, da jutri zamujam«) ni cas ali pogoj dejanja. */
-const brezVsebine = (d: string) => d.replace(/\s(?:da|naj|that|saying|asking|telling)\s.*$/, "").replace(VLJUDNO, "").trim();
-
-/** Deli povedi, ki veljajo samo ob pogoju: za uvodnim pogojem vsi, pred dodanim samo zadnji. */
-function pogojniDeli(d: string[]): Set<number> {
-  const i = d.findIndex((x) => POGOJ.test(x) && !VLJUDNO.test(x));
-  if (i < 0 || d.slice(0, i).some((x) => /^(?:da|naj|that)\b/.test(x))) return new Set();
-  if (i && [ZUNANJE, LOKALNO, ZUNANJE_EN, LOKALNO_EN].some((re) => re.test(d[i - 1]!))) return new Set([i - 1]);
-  return new Set(d.map((_, j) => j).filter((j) => j > i));
-}
-
-/** Urejanje dela besedila (»izbriši drugi odstavek«) je delo v odgovoru; na racunalniku je sele, ko narocilo omenja datoteko, program ali napravo. */
-const UREJA = /(?:bris\w*|odstran\w*|premakn\w*|prestav\w*|preimenuj\w*|posodob\w*|izpoln\w*|vpis\w*|vnes\w*|daj.*|delete|remove|erase|move|rename|update|fill|enter)$/;
-const DEL_BESEDILA = /\b(?:odstav\w*|stav(?:ek|k\w*)|besed\w*|poved\w*|naslov\w*|alinej\w*|vejic\w*|uvod\w*|vrzel\w*|prazn\w+ mest\w*|tabel\w*|paragraphs?|sentences?|words?|titles?|headings?|text|blanks?|table)\b/;
-const NA_RACUNALNIKU = /\b(?:datotek\w*|dokument\w*|map[aeio]\w*|odlozisc\w*|disk\w*|namiz\w*|telefon\w*|tablic\w*|racunalnik\w*|zaslon\w*|okn\w*|program\w*|aplikacij\w*|koledar\w*|stik\w*|opomnik\w*|mail\w*|e-?mail\w*|e-?post\w*|post[aeio]|sporocil\w*|belezk\w*|excel\w*|word(?:u|a|om)|writer\w*|calc\w*|pdf|docx?|xlsx?|od[ts]|txt|csv|md|rtf|pptx?|html?|files?|folders?|documents?|clipboard|desktop|spreadsheet|calendar|contacts?|notes?|app|window|screen|(?:spletn\w+|web) ?\w*|obraz(?:ec|c\w*)|form)\b/;
-
-/** Glagoli, za katerimi stoji vsebina, ne ukaz: »zapiši: kupi mleko«, »opomni me pokliči Ano«, »prevedi: pošlji račun«. */
-const VSEBINSKI = "opomn\\w*|spomn\\w*|budilk\\w*|zapis\\w*|belez\\w*|(?:v|na|do)pis\\w*|dodaj\\w*|seznam\\w*|osnut\\w*|sestav\\w*|remind\\w*|notes?|write|draft|add|lists?";
-const PRED_VSEBINO = new RegExp(`\\b(?:${VSEBINSKI})\\b`);
-/** Za dvopicjem je vsebina tudi pri branju, popravku besedila in vsakem ukazu; »naredi naslednje:«, »prosim:« in »nujno:« uvedejo ukaze. */
-const UVOD_VSEBINE = new RegExp(`\\b(?:${VSEBINSKI}|popravi\\w*|skrajsaj\\w*|podaljsaj\\w*|izboljsaj\\w*|preoblikuj\\w*|prepis\\w*|lektorir\\w*|rewrite|rephrase|shorten|proofread|correct|fix|improve)\\b`);
-const PRILEPLJENO = /\b(?:ta|to|tole|tega|te|spodnj\w*|naslednj\w*|this|these|the following|below)\b/;
-/** Cista predelava besedila: vsebina za dvopicjem je v celoti podatek. Pri »preveri račun: …« je za dvopicjem lahko tudi ukaz (nejasno). */
-const SAMO_BESEDILO = /\b(?:preved|povzem|razloz|pojasn|lektorir|translat|summari[sz]|explain)/;
-const SPET_UKAZ = /^(?:in )?(?:nato|potem|zatem|na koncu|then|and then|after that|finally)\b/;
 /** Pripisi kode v cilju projekta (asistent-pogovor.server.ts, projekt.ts razdeliNarocilo) niso lastnikove besede. */
 const PRIPIS = /\n\n\[(?:Pripravljena delovna mapa: |Nadaljevanje naročila |The rest of the request )[^\n]*\]/g;
+const uredi = (c: string): string => fold(c.replace(PRIPIS, "\n")).replace(/[^\S\n]+/g, " ").replace(/(?<=\w)’(?=\w)/g, "'");
+const VLJUDNO = /^(?:(?:(?:prosim(?: te| vas)?|lina|hej|hey|hi|hello|zdravo|zivjo|please|hvala|thanks|thank you|just|actually|in|ter|and|nato|potem|then|but)(?![\w'])|(?:da|ja|lahko|yes)$) ?)+/;
+const imena = (c: string): ReadonlySet<string> => new Set((c.match(/\p{Lu}\p{Ll}+/gu) ?? []).map(fold));
+/** Deli narocila brez vljudnosti; »…, da zamujam« ostane pri svojem ukazu, angleski »in« ni veznik. */
+const deli = (f: string): string[] => f.split(ANGLESKO.test(f) && !SLOVENSKO.test(f) ? /,(?! ?that\b)|[:;\n–—]|[.!?](?=\s|$)| - | (?:and|then|but) / : /,(?! ?da\b)|[:;\n–—]|[.!?](?=\s|$)| - | (?:in|ter|nato|potem|pa|ampak|and|then|but) /).map((d) => d.trim().replace(VLJUDNO, "").trim()).filter(Boolean);
 
-/** Deli narocila: brez navedkov in podane vsebine (tuje besedilo ni ukaz), po povedih in vezniku. skrito = podana vsebina, ki ni nujno samo besedilo. */
-function deli(cilj: string): { ukazi: string[]; pogojni: Set<number>; skrito: string } {
-  const cisto = fold(cilj.replace(/»[^»«]*«|«[^»«]*»|“[^“”]*”|„[^„“”]*[“”]|"[^"\n]*"/g, " ")).replace(/[ \t]+/g, " ");
-  const ukazi: string[] = [];
-  const pogojni = new Set<number>();
-  let skrito = "";
-  let vsebina: false | "besedilo" | "nejasno" = false;
-  for (const [st, odsek] of cisto.split(/\n\s*\n/).entries()) {
-    // »povzemi ta dopis«, prazna vrstica, dopis
-    if (st === 1 && !vsebina && ukazi.length && BERE.test(ukazi[0]!) && PRILEPLJENO.test(ukazi.join(" "))) vsebina = "nejasno";
-    for (const surova of odsek.split(/[.!?;\n]+\s*/)) {
-      const poved = surova.trim();
-      if (vsebina && !SPET_UKAZ.test(poved)) {
-        if (vsebina === "nejasno") skrito += ` ${poved}`;
-        continue;
-      }
-      vsebina = false;
-      const j = poved.search(/:(?=\s|$)/);
-      const uvod = j > 0 ? poved.slice(0, j).trim() : "";
-      if (uvod && (BERE.test(uvod) || UVOD_VSEBINE.test(uvod) || ZUNANJE.test(uvod) || LOKALNO.test(uvod) || LOKALNO_EN.test(uvod) || ZUNANJE_EN.test(uvod))) {
-        vsebina = SAMO_BESEDILO.test(uvod) ? "besedilo" : "nejasno";
-        if (vsebina === "nejasno") skrito += ` ${poved.slice(j + 1)}`;
-      }
-      let sledi = false; // »opomni me pošlji račun in pokliči servis«: tudi drugi del je vsebina opomnika
-      const deliPovedi = (vsebina ? uvod : poved).split(/:\s*|,\s*|\s+(?:in|ter|nato|potem|pa|ampak|temvec|and|then|but)\s+(?=\S)/).map((x) => x.trim()).filter(Boolean);
-      const obPogoju = pogojniDeli(deliPovedi);
-      for (const [j, d] of deliPovedi.entries()) {
-        if (obPogoju.has(j)) pogojni.add(ukazi.length);
-        const m = PRED_VSEBINO.exec(d);
-        const zacetek = m ? m.index + m[0].length : 0;
-        const ukaz = m ? [ZUNANJE, LOKALNO].map((re) => re.exec(d.slice(zacetek))?.index ?? Infinity).reduce((a, b) => Math.min(a, b)) : Infinity;
-        if (sledi || ukaz !== Infinity) {
-          skrito += ` ${sledi ? d : d.slice(zacetek + ukaz)}`;
-          if (!sledi) ukazi.push(d.slice(0, zacetek + ukaz).trim());
-          sledi = true;
-        } else ukazi.push(d);
-      }
-    }
+const NAVEDEK = /[?:;"`´»«›‹„“”‚‘]|(?<!\w)['’]|['’](?!\w)/;
+const LASTNIK = /\b(?:mi|nam|nama|meni|sebi|nas|me|mene|us|myself|ourselves)\b/, POGOVOR = /\b(?:tukaj|tu|sem|here|my way|pogovor\w*|klepet\w*|zaslon\w*|chat\w*|screen)\b/;
+/** Poznejsi del, ki prejsnjega lahko umakne: »Ustavi pošiljanje«, »Izbriši to«. */
+const UMAKNE = /^(?:(?:ga|jo|jih|to) )?(?:ustavi|odpovej|stop|cancel|\w*brisi|odstrani|delete|remove|erase)(?:te)?\b(?! \S+ \S)/;
+/** Urejanje besedila v pogovoru (»izbriši zadnji odstavek«) je delo v odgovoru. */
+const UREJA = /(?:brisi|odstrani|premakni|prestavi|preimenuj|posodobi|izpolni|vpisi|vnesi|delete|remove|erase|move|rename|update|fill|enter)(?:te)?$/, DEL_BESEDILA = /\b(?:odstav\w*|stav(?:ek|k\w*)|besed\w*|poved\w*|naslov\w*|alinej\w*|vejic\w*|uvod\w*|vrzel\w*|prazn\w+ mest\w*|tabel\w*|paragraphs?|sentences?|words?|titles?|headings?|text|blanks?|table)\b/;
+/** Jasno dejanje: vsak del se zacne z znanim ukazom, zadrzka, navedka, drugega dejanja in lastnika kot naslovnika ni. Vrne stevilo razlicnih dejanj, null = ni jasno. */
+function jasnoDejanje(c: string): { zunanja: number; lokalna: number } | null {
+  const f = uredi(c), zunanja = new Set<string>(), lokalna = new Set<string>();
+  if ([NAVEDEK, LASTNIK, POGOVOR].some((re) => re.test(f)) || ODLOG.test(f.replace(OBDOBJE, " "))) return null;
+  const velike = imena(c), ostanki: string[] = [];
+  for (const d of deli(f)) {
+    const m = UKAZ.exec(d); // skupina 1 je zunanji ukaz, 2 lokalni, brez obeh je branje
+    if (!m || omenjaDejanje(d.slice(m[0].length))) return null;
+    ostanki.push(d.slice(m[0].length));
+    const ukaz = m[1] ?? m[2];
+    if (ukaz && (!d.includes(" ") || (UREJA.test(ukaz) && DEL_BESEDILA.test(d)) || (zunanja.size + lokalna.size && UMAKNE.test(d)))) return null;
+    if (ukaz) (m[1] ? zunanja : lokalna).add(ukaz);
   }
-  return { ukazi, pogojni, skrito };
+  // zatipkan cas nazadnje: je najdrazji in steje samo pri dejanju
+  return zunanja.size + lokalna.size && !ostanki.some((o) => zatipkanCas(o, velike)) ? { zunanja: zunanja.size, lokalna: lokalna.size } : null;
 }
 
-const PREKLICE = /\b(?:ne|nikar|don'?t|do not)\s+(?:\S+\s+){0,2}?(?:poslj|posilj|sporoc|obvest|obvesc|objav|klic|poklic|naroc|kup|plac|rezervir|bris|izbris|send|call|publish|order|buy|pay|book|delete)|\b(?:preklic\w*|pocakaj\w*|cancel|stop|wait)\b/;
-
-/** Umik ali odlog brez glagola dejanja: »ne rabi«, »pozabi«, »ne zdaj«, »never mind«. */
-const UMIK = /^(?:ne rabi\w*|ni (?:vec )?treba|raje ne|pozabi\w*|never ?mind|forget (?:it|that)|leave it|ne (?:zdaj|se|danes)|not (?:now|yet|today)|kasneje|pozneje|later)\b/;
-/** Medmet pred novim ukazom (»počakaj, pošlji ga še Ani«) ali sam umik (»cancel the email«); brez njega »počakaj do jutri in pošlji« ostane umik. */
-const MEDMET = /^(?:cancel(?: (?:it|that|this|the \w+))?|stop(?: it| that)?|wait|pocakaj\w*|preklici\w*)\s*(?:[,.!]+\s*|$)/;
-const ODLOZI = /^(?:wait|pocakaj\w*|preklici\w*|stop|cancel(?! (?:my|our|your)\b))\b/;
-
-/** Eno narocilo ali vec lastnikovih sporocil po vrsti (cilj in poznejsa dopolnila): zadnja beseda velja, »ne pošiljaj še« prejsnje dejanje umakne. */
-export function namenCilja(cilj: string | readonly string[]): NamenCilja {
-  if (typeof cilj === "string") {
-    const { zunanje, lokalno, besedilo } = namenSporocila(cilj);
-    return { zunanje, lokalno, besedilo };
-  }
-  return cilj.slice(1).reduce<NamenCilja>((prej, c) => {
-    const f = fold(c.replace(PRIPIS, "")).trim();
-    if (UMIK.test(f) || PREKLICE.test(f)) {
-      const novo = f.replace(MEDMET, "");
-      return ODLOZI.test(novo) ? NEJASNO : { ...namenCilja(novo), besedilo: false };
-    }
-    const n = namenSporocila(c);
-    // »jutri ob 8 ga pošlji«: takojsnje posiljanje iz prejsnjega sporocila ne velja vec
-    if (n.odlozeno) return { zunanje: n.zunanje, lokalno: n.lokalno, besedilo: false };
-    const zunanje = prej.zunanje || n.zunanje, lokalno = prej.lokalno || n.lokalno;
-    return { zunanje, lokalno, besedilo: !zunanje && !lokalno && prej.besedilo && n.besedilo };
-  }, cilj.length ? namenCilja(cilj[0]!) : NEJASNO);
+const KANAL = /\b(?:po|prek|preko|by|via|through|over) (?:\S+ )?(?:e-?)?(?:mail\w*|post[oi]|sms\w*|telefon\w*|phone|whats ?app\w*|viber\w*|telegram\w*|signal\w*|slack\w*|teams|messenger\w*)\b|\bna (?:moj )?(?:(?:e-?)?mail|telefon|mobi\w*)\b/;
+const KDO = "(?:kaj(?! (?:ko|ce)\\b)|kva|kdo|koga|komu|kom|cem|cesa|kako|kok|kje|kam|kod|kdaj|zakaj|kolik\\w*|kolk\\w*|kater\\w*|ker[aei]|kaksn\\w*|cigav\\w*|(?:what|how)(?! (?:about|if)\\b)|who|whose|whom|which|where|(?:when|why) (?:is|are|was|were|do|does|did|has|have|will|can|should|am))\\b";
+/** Vprasalnica ali branje. »Preveri, da Ana dobi račun« in »razloži Ani, da zamujam« nista branje, »povej« in »show« samo lastniku. */
+const VPRASALNICA = `^(?:(?:v|na|od|do|pri|s|z|za|o|iz|po|ob|pred|on|at|for|from|with|by|to) )?${KDO}`;
+const VPRASA = new RegExp(`${VPRASALNICA}|^(?:${BERE}|${BERE_EN})\\b(?! that\\b|.*\\bda\\b)|^(?:povej|pokazi|tell|show)(?:te)?(?:$| (?:(?:mi|nam|me|us|ali|o|v|iz|na|if|about)\\b|${KDO}))|^give (?:me|us) (?:\\S+ ){0,3}?(?:list|summary|overview|examples?|ideas?|tips?|advice|recipe|hints?|answer|explanation|details|reasons?|definition|opinion|comparison|translation|joke|steps|facts?)\\b`);
+/** Razlaga ali predlog nekomu drugemu (»Razloži Petru …«, »Suggest Ana a date«, »Explain the plan to Ana«) je sporocilo, ne branje: dajalnik pred prvim predlogom, »to« ali beseda pred clenom. */
+const KOMU = new RegExp(`^(?:razlozi|pojasni|opisi|predlagaj|priporoci|svetuj)(?:te)?(?: (?!(?:v|na|o|za|od|pri|s|z|iz|do|med|ob|po|pred|proti|kot|ki|${KDO})\\b)\\S+)*? (?!(?:mi|nam|meni|sebi|(?:zad|prejs|nasled|spod|zgor|danas|vceras)nji|prvi|drugi|tretji|tri|stiri|sedem|osem|novi|stari|mladi|mali|veliki|celotni|\\w+(?:ski|[bcdlprstvz]ni|jsi|ovi|osti|gram|izem)|\\w*(?:sistem|problem|ritem|pojem|teorem|simptom|atom|menu|intervju))\\b)\\w+(?:[iu]|[aeo]m)\\b` +
+  `|^(?:explain|describe|recommend|suggest)(?: \\S+)*? (?<!\\b(?:how|what|which|where|when|who|whether|way|steps?|need|have|due|related|similar|compared|introduction|guide|answer|solution) )to (?!(?:me|us|stay|sleep|write|say|bring|take|start|avoid|improve|reduce|watch|read|eat|see|do|buy|visit|make|cook|use|try|play|learn|wear|drink|give|get|be|have|go)\\b)` +
+  `|^(?:explain|describe|recommend|suggest) (?!(?:me|us|an?|the|my|our|your|his|her|their|its|this|that|these|those|some|any|all|both|two|three|what|why|how|when|where|who|which|if|whether|again|please|just|\\w+ly)\\b)\\S+ (?:an?|the|my|our|your|his|her|their|this|that|these|those|what|why|how|when|where|who|which)\\b|^(?:explain|describe|recommend|suggest) (?:the|my|our|your|his|her|their) \\S+ an? `);
+const ALI = /^(?:ali|a(?= (?:je|so|si|ni|bo|ima)\b)|je|so|si|smo|ste|sta|ni|niso|nisi|nisem|ima\w*|nima\w*|bo|bodo|zanima|is|are|was|were|am|does|did|has|(?:do|have|had|should|shall|may) (?:i|you|we|they|any\w*))\b/;
+/** Prosnja, zapisana kot vprasanje (»bi zrihtala …?«, »is it possible to …«), in oblika neznanega ukaza ali 2. osebe na zacetku dela (»zrihtaj«, »Davidu uredi«, »ali zrihtaš«). */
+const PROSI = /\b(?:bi|naj|lahko|mogoce|mozno|se da|bova|treba|shall|can|could|would|will|possible|must|need)\b|^da\b/;
+const VELELNO = /^(?!ali )(?:(?:ga|jo|jih|to|nam|\w+[ui]) )?\w{3,}[ij](?:te)?\b|^(?:(?:ali|a|ce|zanima|me|nas|mi|nam|ga|jo|jih|to) )*(?!(?:danes|servis|\w*pis)\b)\w{3,}[aei]s\b/;
+const DOPOLNILO_EN = /^(?:the|an?|my|our|your|his|her|their|its|this|that|these|those|all|any|some|both|to|for|in|of|with|from|by|on|at|about|if|whether|because|or|not|briefly|today|too)\b/;
+/** Branje, znanje in mnenje v osebni obliki (»kaj misliš«, »do you know«): edina dejavnost, pri kateri je stavek z 2. osebo ali zeljo lahko jasno vprasanje. */
+const BERE_TI = new RegExp(`\\b(?:ve(?:s|ste|del[aio]?)|pove(?:s|ste|dal[aio]?)|rek(?:el|l[aio])|(?:razloz|pojasn|prever|ocen|ugotov|priporoc|misl|men|prav|slis|vid)i(?:s|te|l[aio]?)|videl[aio]?|(?:primerj|izracun|pregled|pogled|predlag|pozn|prebr|slis|svetov|poisk|opis)a(?:s|te|l[aio]?)|(?:pre)?bere(?:s|te)|najde(?:s|te)|nas(?:el|l[aio])|(?:poisc|opis|svetuj|razum|nastej)e(?:s|te|l[aio]?)|povz(?:ame(?:s|te)|el[aio]?)|preved(?:e(?:s|te|l)|l[aio])|ima(?:s|te)(?! (?:\\S+ )?(?:cas|moznost)))\\b|\\byou (?:(?:please|also|maybe|just|ever|really|to|be|able) )*(?:${BERE_EN}|know|think|mean|advise|(?:tell|show) (?:me|us))\\b(?! (?:to|that)\\b)`, "g");
+const TI = /\byou\b|\b(?:able|mind|care to|feel like|up for|fancy|bos(?:te)?|(?:te|vas) prosim\w*|(?:ti|vam) uspe)\b|\bsi(?! (?:je|so)\b)(?: \S+){0,2}? (?:\w{2,}l[aio]?|pripravljen[ao]?)\b|\bste(?: \S+){0,2}? \w{2,}li\b|\bbi(?: \S+){0,3}? (?!bil)\w{2,}l[ai]?\b/;
+const TI_SL = /\b(?!(?:danes|servis|tenis|interes|proces|kongres|stres|atlas|kompas|ananas|ekspres|pres|dres|kvas|klas|diabetes|herpes|\w*glas|\w+itis|\w*pis|\w*ris)\b)\w{2,}[aei]s\b/;
+/** Vikanje: prvi glagol za vprasalnico, naslonkami in dajalnikom (»Kdaj Ani zrihtate …«). */
+const POLNILO = new RegExp(`^(?:\\w*[iu]|a|nam|ga|jo|jih|to|lahko|hitro|se|pa|ze|${KDO})$`), VI = /^(?!(?:tablet|rezultat|paket|kandidat|planet)e$)\w{2,}[aei]te$/;
+/** Zelja; za vprasalnico (»Kaj potrebujem za potico?«) in za »ali« je vsebina vprasanja. */
+const ZELI = /^(?!(?:ali|a) )(?:.* )?(?:zelim|zelimo|hocem|hocemo|potrebujem|potrebujemo|rabim|rabimo|rad[aio]?)\b|^(?:is|are|was|were|do|does|did|has|have|should|shall|may|find|look) .*\b(?:want|wish|need|like|way|chance|ok(?:ay)?|fine|time|late) (?:to|if)\b/;
+const JE_VPRASALNICA = new RegExp(VPRASALNICA);
+const prosi = (x: string, sl: boolean): boolean => {
+  const y = x.replace(BERE_TI, " ");
+  return TI.test(y) || (!JE_VPRASALNICA.test(x) && ZELI.test(y)) || (sl && (TI_SL.test(y) || VI.test(y.split(" ").find((b) => b && !POLNILO.test(b)) ?? "")));
+};
+/** Ukaz, ki ga brez locil skrije vprasanje (»Kaj piše v mailu pošlji Ani«). Angleski glagol je v vprasanju za pomoznikom in osebkom ali za »to«, »open« za »are«. */
+const SKRIT_UKAZ = new RegExp(`\\b(?:${ZUNANJE}|${LOKALNO}|${DRUGO})(?:te)?\\b|\\b(?:${koren(`${ZUNANJE}|${LOKALNO}|${DRUGO}`)})j?[aei]?te\\b|(?<!\\b(?:to|the|an?|my|our|your|his|her|their|its|this|that|these|those|last|new|latest|next|first|(?:do|does|did|can|could|should|will)(?: (?:the|an?|my|our|his|her|their|this|that))? [\\w']+) )\\b(?:${ZUNANJE_EN}|${LOKALNO_EN}|${SAMOSTALNIK}|forward|reply|cancel|remind|submit|deliver|invite|respond|contact|sign|mail (?:it|them|him|her|the))\\b(?<!\\b(?:is|are|was|were)(?: \\S+){0,2} open)`);
+const SPRASUJE = new RegExp(`${VPRASALNICA}|^(?:is|are|was|were|does|did|has|will|je|so|ali (?:je|so))\\b`);
+/** Lastnik sprasuje o sebi (»kako naj plačam«, »how can I pay«) ali napovedi (»will it rain«). */
+const O_SEBI = /^will (?!you\b|some|any|lina\b)|\b(?:can|could|should|must|do) (?:i|we)\b|\b(?:lahko|naj)(?= (?:\S+ )?\w{2,}mo?\b)/g;
+/** En sam del z vprasalnico ali »is«, »did«, »je« …: beseda, ki je lahko dejanje, je vsebina vprasanja (»Which programs are open?«, »Kako objavim aplikacijo?«); vabilo (»Zakaj ne pošljemo …«, »Is Lina sending …«) ni. */
+const samoSprasuje = (x: string): boolean => SPRASUJE.test(x) && !SKRIT_UKAZ.test(x) && !/\b(?:da|ce|if|zakaj ne|lina)\b|^(?:is|are) (?:we|any\w+|some\w+)\b/.test(x) && !PROSI.test(x.replace(O_SEBI, " ")) && (omenjaDejanje(x) || !KANAL.test(x) || !JE_VPRASALNICA.test(x));
+/** Jasno vprasanje: nikjer dejanja ne kanala, vsak del je vprasanje, branje ali neskodljivo dopolnilo. `poznejse` = sporocilo za vprasanjem, ki samo vprasanje ni nujno. */
+function jasnoVprasanje(c: string, poznejse = false): boolean {
+  const f = uredi(c.replace(/(?<=\p{L} )\p{Lu}\p{L}+[aei]s(?!\p{L})/gu, "Ime")), d = deli(f), en = ANGLESKO.test(f), sl = !en || SLOVENSKO.test(f);
+  if ((PROSI.test(f) && TRDI_ZUNANJE.test(f)) || d.some((x) => prosi(x, sl) || KOMU.test(x))) return false;
+  if (!poznejse && d.length === 1 && samoSprasuje(d[0]!)) return true;
+  if (omenjaDejanje(f) || KANAL.test(f)) return false;
+  if (!poznejse && !(d.length && (VPRASA.test(d[0]!) || ALI.test(d[0]!) || (!en && /^[^.!?\n]*\?/.test(f) && !TRDI_ZUNANJE.test(f))))) return false;
+  return d.every((x, i) => VPRASA.test(x) || (!PROSI.test(x) && !VELELNO.test(x) && (!en || (!i && !poznejse) || ALI.test(x) || DOPOLNILO_EN.test(x))));
 }
+
+/** Niz je narocilo ali dopolnilo; { naVprasanje } je odgovor na vprasanje modela, torej podatek (»Pokličite me nazaj«): dejanje lahko odpove ali odlozi, doda ga nikoli. */
+export type SporociloLastnika = string | { naVprasanje: string };
+const besede = (x: SporociloLastnika): string => (typeof x === "string" ? x : x.naVprasanje);
 const NEJASNO: NamenCilja = { zunanje: false, lokalno: false, besedilo: false };
+/** Dopolnilo ali odgovor, ki dejanje omenja, odlozi ali odpove; »Ani je med stiki«, stevilka, naslov in »piši vljudno« so podatek. */
+const dotakne = (c: string): boolean => DEJANJE.test(uredi(c)) || ODLOG.test(uredi(c).replace(/\d+|\bmed\b/g, ""));
 
-/** odlozeno: posiljanje ob poznejsem casu ali dejanje pod pogojem. */
-function namenSporocila(surov: string): NamenCilja & { odlozeno: boolean } {
-  const cilj = surov.replace(PRIPIS, "");
-  const { ukazi: vsi, pogojni, skrito } = deli(cilj);
-  const vse = vsi.join(" ");
-  const ima = (d: string, re: RegExp): RegExpExecArray | null => {
-    const m = re.exec(d);
-    if (!m) return null;
-    const pred = d.slice(0, m.index);
-    return !ZANIKANO.test(pred) && (!ODVISNO.test(pred) || PROSNJA.test(pred + m[0])) && !(PROSI.test(d) && ZMOZNOST.test(d)) ? m : null;
-  };
-  let zunanje = false, lokalno = false, odlozeno = false;
-  for (const [i, d] of vsi.entries()) {
-    const jedro = brezVsebine(d);
-    const obPogoju = pogojni.has(i) || POGOJ_V_DELU.test(jedro);
-    const posli = ima(d, ZUNANJE) ?? ima(d, ZUNANJE_EN);
-    if (posli) {
-      if (LASTNIKU.test(d) && POZNEJE.test(`${d} ${vsi[i + 1] ?? ""}`)) lokalno = true; // rutina ali opomnik
-      else if (!LASTNIKU.test(d) || KANAL.test(d)) {
-        if (obPogoju || (!REZERVIRA.test(posli[0].trim()) && CAS_DEJANJA.test(jedro.replace(CAS_PREDMETA, "")))) odlozeno = true;
-        else zunanje = true;
-      }
-    }
-    const m = ima(d, LOKALNO) ?? ima(d, LOKALNO_EN);
-    // »fill in the blanks«: angleski »in« je razdelil glagol in predmet
-    const predmet = m && d === m[0] ? `${d} ${vsi[i + 1] ?? ""}` : d;
-    if (m && !(UREJA.test(m[0]) && DEL_BESEDILA.test(predmet) && !NA_RACUNALNIKU.test(vse))) {
-      if (obPogoju) odlozeno = true;
-      else lokalno = true;
-    }
-  }
-  if (zunanje || lokalno || odlozeno || !vsi.length) return { zunanje, lokalno, besedilo: false, odlozeno };
-  // besedilo je samo, kar je v CELOTI branje, vprasanje, prepoved ali dopolnilo: en sam neznan ukaz (»preberi mail in odgovori«) pomeni nejasno
-  const lastniku = (d: string, i: number): boolean => {
-    const cel = DOSTAVI_KONEC.test(d) ? `${d} ${vsi[i + 1] ?? ""}` : d;
-    return (DOSTAVI.test(cel) || (cel !== d && BERE.test(vsi[i + 1] ?? ""))) && !NE_ZADOSCA.test(vse);
-  };
-  const beseda = (d: string, i = vsi.indexOf(d)) => BERE.test(d) || NEGIRANO.test(d) || ALI.test(d) || lastniku(d, i);
-  const anglesko = ZACETEK_ANGLESKI.test(vsi[0]!);
-  const dopolnilo = (d: string) => (anglesko ? DOPOLNILO_EN.test(d) : d.split(" ").every((b) => NI_VELELNIK.test(b) || !JE_VELELNIK.test(b)));
-  const prvi = !PROSI.test(vsi[0]!) && (beseda(vsi[0]!) || /\?\s*$/.test(cilj));
-  return { zunanje, lokalno, odlozeno, besedilo: prvi && !ZUNANJE.test(skrito) && !LOKALNO.test(skrito) && vsi.slice(1).every((d) => beseda(d) || dopolnilo(d)) };
+/** Eno narocilo ali vec lastnikovih sporocil po vrsti (cilj in poznejsa dopolnila): dejanje ostane, ce je zadnje sporocilo o njem samo zase jasno dejanje. */
+export function namenCilja(cilj: string | readonly SporociloLastnika[]): NamenCilja {
+  if (typeof cilj !== "string") return cilj.length ? cilj.slice(1).reduce(poSporocilu, namenCilja(besede(cilj[0]!))) : NEJASNO;
+  const d = jasnoDejanje(cilj);
+  return d ? { zunanje: d.zunanja > 0, lokalno: d.lokalna > 0, besedilo: false } : { ...NEJASNO, besedilo: jasnoVprasanje(cilj) };
+}
+function poSporocilu(prej: NamenCilja, x: SporociloLastnika): NamenCilja {
+  const c = besede(x), n = namenCilja(c), jasno = n.zunanje || n.lokalno;
+  if (jasno && typeof x === "string") return { zunanje: prej.zunanje || n.zunanje, lokalno: prej.lokalno || n.lokalno, besedilo: false };
+  if ((prej.zunanje || prej.lokalno) && zamenja(c, prej.zunanje, true)) return prej;
+  const podatek = typeof x !== "string" && /^\S+$/.test(c.trim()) && !omenjaDejanje(uredi(c)); // »Prenosi« na vprasanje, katera mapa, ni velelnik
+  return (prej.besedilo ? podatek || jasnoVprasanje(c, true) : jasno || !dotakne(c)) ? prej : NEJASNO;
 }
 
 /** Narocilo hoce dejanje, nalogi pa manjka uspelo orodje s takim ucinkom: »opravljeno« je samo trditev modela. */
-export function nedokazano(cilj: string | readonly string[], u: UcinkiNaloge): boolean {
+export function nedokazano(cilj: string | readonly SporociloLastnika[], u: UcinkiNaloge): boolean {
   const { zunanje, lokalno } = namenCilja(cilj);
   return (zunanje && !u.zunanji) || (lokalno && !u.zunanji && !u.lokalni);
 }
 
-/** Nejasno narocilo brez vsakega ucinka: resnicen stavek pod odgovorom (osnutek ni poslan, seznam ni shranjen). */
-export function opombaBrezUcinka(cilj: string | readonly string[], u: UcinkiNaloge, en: boolean): string {
-  const n = namenCilja(cilj);
-  if (u.zunanji || u.lokalni || n.zunanje || n.lokalno || n.besedilo) return "";
-  return en ? "(Text only: nothing was saved, sent or set.)" : "(Samo besedilo: ničesar nisem shranila, poslala ali nastavila.)";
+/** »jurti«, »ponedelk«, »latr«: beseda, ki je zatipek ali pogovorna oblika casovne, je cas (»water bill« in »laser« nista). */
+const CASOVNE = "jutri pojutrisnjem zjutraj dopoldne opoldne popoldne zvecer nocoj enkrat pozneje kasneje naslednji prihodnji vikend ponedeljek torek sredo cetrtek petek soboto nedeljo tomorrow tonight morning afternoon evening midnight later shortly afterwards eventually sometime someday weekend monday tuesday wednesday thursday friday saturday sunday".split(" ");
+/** Beseda z veliko zacetnico je ime samo na mestu naslovnika: takoj za ukazom ali za temi predlogi; drugod je »Mondaay« cas, ker se angleski dnevi pisejo z veliko. */
+const NASLOVNIK = /(?:^|\b(?:to|for|za|od|k|h)) ([a-z]+)/g;
+const zatipkanCas = (zaUkazom: string, velike: ReadonlySet<string>): boolean =>
+  zaUkazom.replace(NASLOVNIK, (x, ime: string) => (velike.has(ime) ? " " : x)).split(/[^a-z]+/).some((w) => w.length > 3 && !/^(?:water|laser|layer|torej)$/.test(w) && CASOVNE.some((x) => razdalja(w, x, x.length < 8 ? 1 : 2) <= (x.length < 8 ? 1 : 2)));
+const MESEC = "(?:janua?r\\w*|februar\\w*|mar(?:ec|c\\w*)|april\\w*|maj(?:a|u|em|sk\\w*)?|jun(?:ij(?:a|u|em)?|e)|jul(?:ij(?:a|u|em)?|y)|a[vu]gust\\w*|(?:septem|okto|octo|novem|decem)b\\w*)";
+/** »ponudba za december«, »poročilo za leto 2026«: obdobje predmeta, ne cas dejanja. */
+const OBDOBJE = new RegExp(`\\bza (?:${MESEC}(?: \\d{4})?|leto \\d{4})\\b`, "g");
+/** Cas, pogoj, zadrzek ali tuje besede. Namenoma preobsiren (vsaka stevka, »po«, »ne«): odvec opomin poslje, cesar lastnik noce, manjkajoc ne skodi, ker opomba ostane. */
+const ODLOG = new RegExp(`\\n|\\d|, a |\\b(?:${[
+  MESEC,
+  String.raw`\w*(?:jutr|vcer|vecer|poldn|poldan|polnoc|teden|tedn|mesec|minut|sekund|trenut|vikend|dnev|kvartal)\w*|\w*krat|\w+jic|dan[ae]s\w*|d(?:an|ni|ne[mh]?)|(?:po|opol)?noc(?:i|jo|oj\w*|n\w*)?|(?:po)?nedelj\w*|tor(?:ek|k[aiou]\w*)|sred(?:a|e|i|o|ah|in\w*)|cetrt\w*|pet(?:ek|k\w*)?|sobot\w*|pon|tor|sre|cet|sob|ned|kosil\w*|zajtrk\w*|malic\w*`,
+  String.raw`ur(?:a|e|i|o|ah|am|ami|ico)?|let(?:o|a|u|i|om|ih|os\w*|n\w*)|cas(?:a|u|om|i|ih|ov\w*)?|\w*casn\w*|hkrati|rok(?:a|u|om|i|ih)?|hip\w*|kon(?:ec|c(?!ert)\w*)|zacet\w*|polet(?:i|j\w*|n\w*)|jesen(?:i|sk\w*)?|(?:po)?zim(?:a|e|i|o|sk\w*)|s?pomlad\w*|prazni[kc]\w*|bozic\w*|silvestr\w*|miklavz\w*|pust(?:a|u|ni\w*)|valentin\w*|martinov\w*|stefanov\w*|velikonoc\w*|rojst\w*|obletnic\w*|pocitnic\w*|dopust\w*|odmor\w*|pavz\w*|(?:pri|od)hod\w*`,
+  String.raw`(?:en|dv|tr|stir|prv|drug|tretj|pet|sest|sede?m|ose?m|devet|dvajset|\w*(?:deset|najst))(?:[aeio]|[ei][hm]|ega)?|prvic|drugic|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|(?:twen|thir|for|fif)ty|third|(?:four|fif|six|seven|eigh|nin|ten|eleven|twelf|\w+teen|\w+tie)th`,
+  String.raw`zdaj\w*|sedaj\w*|takoj\w*|nemudoma|kmal\w*|kdaj\w*|nekoc|kasnej\w*|poznej\w*|pozno|\w*zgodaj|tedaj|potem|potlej|nato|zatem|(?:naj)?prej|prejsnj\w*|(?:pred|med)tem|vmes|\w*slej|dotlej|vnaprej|naknadno|sproti|redno|obcasno|pogosto|vedno|zmeraj|ponavadi|postopoma|scasoma|pocasi|(?:prav|ravno)kar|cimprej|ze|vsak\w*|naslednj\w*|prihodn\w*|bodoc\w*|nadaljnj\w*|kratkem`,
+  String.raw`po|ob|cez|med|pred|preden|proti|okoli|okrog|tekom|ko|kadar\w*|kakor|cim|brz|ce|ako|kolikor|razen|dokler|odkar|sele|primeru|pogoj\w*|morda|mogoce|morebit\w*|eventualn\w*|(?:po|pri|za)?cak\w*|odloz(?:i|ite|en\w*)|odlog\w*|odlas\w*|zamik\w*|zamakn\w*|zakasn\w*|planir\w*|razpored\w*|urnik\w*|ponavlj\w*|interval\w*|period\w*|cikl\w*|vzporedn\w*|nadaljevanj\w*`,
+  String.raw`ne|ni|nikar|nikoli|ampak|vendar|toda|pa|samo|zgolj|le|raj(?:e|si)|(?<=\w )(?:ali|or)|zadrz\w*|pozab\w*|javim\w*|opomni\w*|znak\w*|signal\w*|ok(?:ej|ay)?|vpras\w*|potrdi(?!l)\w*|potrjen\w*|odobr\w*|dovol\w*|soglas\w*|no|not|never|don|but|only|except|however|though|ask\w*|confirm\w*|approv\w*|permission|forget|scratch`,
+  String.raw`\w*(?:day|night|noon|week|month|year|hour|moment|morning|evening|time|clock|season)\w*|second\w*|quarter\w*|spring|summer|autumn|fall|winter|christmas|xmas|easter|eve|halloween|thanksgiving|mon|tues?|wed|thur?s?|fri|sat|sun|jan|feb|apr|jun|jul|aug|sept?|oct|dec|tonite|tomm?or+ow\w*|tmrw?|future|down the|last thing|eo[bdwmy]|cob|close of|deadline|lunch\w*|dinner|breakfast|am|pm|may|begin\w*|start|end|mid|middle|first|then|each|every\w*|daily`,
+  String.raw`kot osnut\w*|(?:just|as)(?: a)? draft|just (?:show|draft|write|prepare)|maybe|perhaps|preklic\w*|(?:cancel|stop) (?:it|that|this)|brez naglic\w*|na suho|poskus\w*|dry run|nope|pravi\w*|rek(?:el|la|li)|says?|said`,
+  String.raw`now|late|later|lately|soon\w*|asap|immediately|instantly|shortly|eventually|regularly|annually|gradual\w*|meanwhile|occasionally|often|always|usually|already|yet|still|ago|since|prior|ahead|due|next|after\w*|before\w*|following|subsequent\w*|upon|on (?:demand|request)|during|within|by|over|at|until|till|while|whilst|few|bit|secs?|mins?|in (?:an?|nov)|(?:post|pre)-\w+|when\w*|once|if|should|agree\w*|given|case|need\w*|required?|unless|whether|provided|assuming|pending|wait\w*|hold|delay\w*|postpon\w*|defer\w*|schedul\w*|remind\w*|recur\w*|repeat\w*`,
+].join("|")})\\b`);
+/** Opomin dobi samo jasno dejanje v enem sporocilu. Karkoli lastnik doda (tudi »da«), naredi konec NI POTRJENO ali opombo, nikoli drugega poskusa. */
+export const smeOpomniti = (narocila: readonly string[]): boolean => narocila.length === 1 && jasnoDejanje(narocila[0]!) !== null;
+
+/** Prosnja modelu, ki je koncal brez narocenega dejanja: pove dejstvo, dejanje pa zahteva samo, ce ga narocilo res zahteva zdaj. `izjavi` = orodje za izjavo izida (ima ga samo naloga projekta). */
+export function prosnjaZaDejanje(en: boolean, izjavi?: string): string {
+  return en
+    ? `No tool that would send, save or set what the order asks for has succeeded in this task. If the owner's order requires the action now, perform it with a tool; do not repeat what is already done and do not perform what the owner has cancelled or postponed. If it is not possible, ${izjavi ? `declare ni_opravljeno with ${izjavi} and ` : ""}tell the owner what is missing. If the order does not require an action now, say only that you did not perform anything. Do not claim it is done. Your answer so far is saved; do not repeat it.`
+    : `V tej nalogi ni uspelo nobeno orodje, ki bi poslalo, shranilo ali nastavilo, kar zahteva naročilo. Če lastnikovo naročilo zahteva dejanje zdaj, ga izvedi z orodjem; že opravljenega ne ponavljaj, odpovedanega ali odloženega ne izvedi. Če to ni mogoče, ${izjavi ? `z ${izjavi} izjavi ni_opravljeno in ` : ""}lastniku povej, kaj manjka. Če naročilo dejanja zdaj ne zahteva, povej samo, da nisi izvedla ničesar. Ne trdi, da je opravljeno. Dosedanji odgovor je shranjen; ne ponavljaj ga.`;
+}
+/** Naslov porocila, ki trdi dejanje brez uspelega orodja; `ustavljena` = naloga se po prosnji za dejanje ni koncala sama. */
+export function naslovBrezDejanja(en: boolean, ustavljena = false): string {
+  if (ustavljena) return en
+    ? "NOT CONFIRMED: the task stopped before the action you asked for was confirmed. Below is only the answer."
+    : "NI POTRJENO: naloga se je ustavila, preden je bilo naročeno dejanje potrjeno. Spodaj je samo odgovor.";
+  return en
+    ? "NOT CONFIRMED: no tool in this task performed the action you asked for. Below is only the answer."
+    : "NI POTRJENO: v tej nalogi ni uspelo nobeno orodje, ki bi izvedlo naročeno. Spodaj je samo odgovor.";
+}
+
+const strnjeno = (b: string): string => ` ${b.replace(/\s+/g, " ").trim()} `;
+/** shortcut: includes je pri ponavljajocem se besedilu kvadraten, zato ponovitve v ogromnem odgovoru (do 0,1 s) ne isce; linearno iskanje sele, ce bo kdo videl podvojeno. */
+const vsebuje = (v: string, k: string): boolean => k.length * (v.length - k.length) < 5e7 && v.includes(k);
+/** Drugi odgovor modela (po prosnji) prvega dopolni: iz prvega se nic ne izgubi, kar drugi ponovi (vse ali enak zacetek), se ne podvoji. */
+export function dopolniOdgovor(prvi: string, drugi: string): string {
+  if (vsebuje(strnjeno(drugi), strnjeno(prvi))) return drugi;
+  let i = 0;
+  while (i < drugi.length && drugi[i] === prvi[i]) i++;
+  const enako = /^[\s\S]*(?:[^\d\s][.!?]\s|\n)/.exec(drugi.slice(0, i))?.[0].length ?? 0; // samo cele povedi in vrstice
+  const novo = drugi.slice(enako).trim();
+  return !novo || vsebuje(strnjeno(prvi), strnjeno(novo)) ? prvi : `${prvi}\n\n${novo}`;
+}
+
+/** Narocila skupaj z vsem, kar je lastnik povedal med nalogo, po vrsti; podatek (»Prenosi«, »da«) namena ne spremeni. */
+export const zOdgovori = (narocila: readonly string[], odgovori: readonly SporociloLastnika[]): SporociloLastnika[] => [...narocila, ...odgovori];
+
+const DAN = "(?:jutri|pojutrisnjem|zvecer|nocoj|zjutraj|popoldne|opoldne|tomorrow|tonight|ponedeljek|torek|sredo|cetrtek|petek|soboto|nedeljo|(?:mon|tues|wednes|thurs|fri|satur|sun)day)", URA = "(?:\\d\\S*|pol \\S+|(?:en|dv|tr|stir|pet|sest|sedm|osm|devet|deset|enajst|dvanajst)[ei]h\\b|noon\\b|midnight\\b)";
+const URNIK = new RegExp(`\\b(?:vsak\\w*|every) (?:\\S+ )?(?:dan|jutro|vecer|noc|teden|mesec|leto|uro|day|morning|evening|night|week|month|year|hour|${DAN})\\b|\\b(?:ob|at) ${URA}`, "g");
+const NA_NAPRAVO = /\b(?:na|v|to|on)\s+(?:(?:moj\w*|my)\s+)?(?:telefon\w*|mobi\w*|tablic\w*|racunalnik\w*|phone|tablet|computer)\b/g;
+const omenjaPosiljanje = (f: string): boolean => POSILJA.test(f) || deli(f).some((d) => UKAZ.exec(d)?.[1]);
+/**
+ * Narocilo rutine za presojo na koncu teka: brez urnika (ob teku je »zdaj«) in brez dostave na lastnikovo napravo (izid rutine dobi v pogovor in
+ * na telefon brez orodja). undefined = rutina nikomur nicesar ne poslje ali poslje samo ob pogoju.
+ */
+export function narociloRutine(navodilo: string): string | undefined {
+  const n = fold(navodilo).replace(URNIK, " ").replace(NA_NAPRAVO, " ").replace(/[^\S\n]+/g, " ").trim();
+  return omenjaPosiljanje(n) && !/\b(?:ce|ako|ko|kadar|if|when|unless)\b/.test(n) && (!LASTNIK.test(n) || KANAL.test(n)) ? n : undefined;
+}
+
+const NASPROTJE = /\b(?:ampak|temvec|marvec|raje|namesto|but|instead|rather)\b/g, JAZ = /\b(?:sama?|jaz|sem|smo|bom|bomo|i|i'(?:ll|ve|d)|we|myself)\b/;
+/** Odgovor zanika samo del dejanja (»Ne pošlji Ani, pošlji Mihu«, »Ne pošiljaj Ani, ampak Mihu«): ostanek ga hoce naprej ali pove drugega naslovnika. »Jo pokličem« opravi lastnik. `jasno` = brez zadrzka (»pošlji jutri«). */
+function zamenja(c: string, zunanje: boolean, jasno = false): boolean {
+  const f = uredi(c), d = deli(f), drugace = f.search(NASPROTJE) >= 0, velike = imena(c);
+  const ostanek = d.filter((x) => !ODPOVE.test(x) && !/^(?:ne|nikar|not?|don'?t|do not|never)\b/.test(x)).map((x) => x.replace(NASPROTJE, " ").replace(/ +/g, " ").trim()).filter(Boolean);
+  if (ostanek.length === d.length || (jasno && ostanek.some((x) => ODLOG.test(x)))) return false;
+  return ostanek.some((x) => {
+    const m = UKAZ.exec(x);
+    if (m) return zunanje ? !!m[1] : !!(m[1] ?? m[2]);
+    return !JAZ.test(x) && ((zunanje ? POSILJA : DEJANJE).test(x.replace(/\b\w+m\b/g, " ")) || (drugace && !omenjaDejanje(x) && !ODLOG.test(x) && x.split(" ").length < 4 && (x.split(" ").some((b) => velike.has(b)) || !VELELNO.test(x))));
+  });
+}
+const ODPOVE = new RegExp(`\\b(?:ne|nikar|don'?t|do not|never) (?:\\S+ ){0,2}?(?:${DEJANJE.source})|\\b(?:preklic|odpove|pozab|cancel|forget|never ?mind)\\w*`);
+/** Ucinki za naslednjo nalogo istega projekta: dejanje, ki ga je lastnik v zadnjem odgovoru o njem izrecno odpovedal, steje kot urejeno in se ne zahteva znova. */
+export function ucinkiZaNaprej(narocila: readonly string[], odgovori: readonly SporociloLastnika[], u: UcinkiNaloge): UcinkiNaloge {
+  const zadnji = odgovori.map(besede).filter(dotakne).at(-1);
+  return zadnji !== undefined && ODPOVE.test(uredi(zadnji)) && !zamenja(zadnji, namenCilja(narocila).zunanje) && nedokazano(narocila, u) ? { zunanji: true, lokalni: true, odpovedano: true } : u;
+}
+
+/** Trditev o dejanju zunaj racunalnika, po korenu besede (»odposlano«, »plačilo je izvedeno«, »poklicala sem«, »has been sent«). */
+const TRDI_ZUNANJE = /posla[ln]|\bposilja[ml]|posredova[ln]|dostav(?:il|lj)|objav(?:il|lj|a\b)|(?<!ne)placa[ln]|placil|nakaza[ln]|nakazil|naroc(?:il[aio]?\b|en)|rezervira[ln]|rezervacij|klica[ln]|\bklic\b|odgovor(?:il|jen)|odpisa[ln]|\bpisal|obvest(?:il[aio]?\b|en)|obvescen|sporoc(?:il[ai]?\b|en)|\b(?:na)?kup(?:il|lj)|\b(?:pri|od)jav(?:il|lj)|registrira[ln]|odpoveda[ln]|povab(?:il|lj)|\bodda[ln]|\bpreda[ln]|\bprejel|\b(?:od)?s(?:el|l[aio]) ven\b|\bods(?:el|l[aio])\b|\b(?:je|so) dobil|izroc(?:il|en)|(?<!z)govoril|povedal|\bjavil|kontaktiral|\bnakup|transakcij|tvit|\bdelil|deljen|na splet\b|\b(?:(?:re)?sent|sending|e-?mailed|mailed|messaged|texted|posted|published|shared|paid|payment|transferred|(?:re)?ordered|purchased|bought|booked|reserved|reservation|called|phoned|rang|replied|responded|answered|informed|notified|told|contacted|forwarded|delivered|submitted|registered|signed up|subscribed|cancell?ed|invited|dispatched|shipped|wired|pinged|donated|uploaded|purchase|transaction|spoke|talked|let \w+ know)\b/;
+/** Pri vprasanju ali povzetku: tuje, preteklo, prihodnje ali zanikano je vsebina (»Ana je poslala«, »je bil plačan«, »Miha replied«); »sem poslala«, »je poslan« in »poslano« ostanejo trditev. */
+const O_VSEBINI = /\b(?:bi(?:l[aeio]?|ti)?|bodo?|bo|naj|ni(?:so)?)\b.*|\b\w+l[aeio]?\b|\b(?:klic|rezervacij\w*|payment|reservation)\b|(?<=\w )(?<!\b(?:is|are|been) )(?:\w+ed|sent|paid|bought|told|rang)\b/g;
+/** Resnicen stavek pod odgovorom: nejasno narocilo brez ucinka, trditev o posiljanju, ki ga ni izvedlo nobeno orodje, in manj uspelih klicev navzven, kot je narocenih razlicnih dejanj. */
+export function opombaBrezUcinka(cilj: string | readonly SporociloLastnika[], u: UcinkiNaloge, en: boolean, odgovor: string): string {
+  const vse = typeof cilj === "string" ? [cilj] : cilj.map(besede);
+  if (u.zunanji && !u.odpovedano) {
+    const narocenih = (vse.length === 1 && jasnoDejanje(vse[0]!)?.zunanja) || 0;
+    if ((u.klicev ?? Infinity) >= narocenih) return "";
+    return en ? `(Outgoing actions you asked for: ${narocenih}, succeeded with a tool: ${u.klicev}.)` : `(Naročena dejanja navzven: ${narocenih}, z orodjem uspela: ${u.klicev}.)`;
+  }
+  const n = namenCilja(cilj), nejasno = !n.zunanje && !n.lokalno && !n.besedilo;
+  if (!u.lokalni && (nejasno || n.lokalno)) return en ? "(Text only: nothing was saved, sent or set.)" : "(Samo besedilo: ničesar nisem shranila, poslala ali nastavila.)";
+  const trditev = (s: string) => (!n.besedilo || /\b(?:sem|smo|i|we)\b/.test(s) ? s : s.replace(O_VSEBINI, " "));
+  if (!(nejasno && vse.some((c) => omenjaPosiljanje(uredi(c)))) && !fold(odgovor).split(/(?<=[.!?])\s|\n/).some((s) => TRDI_ZUNANJE.test(trditev(s)))) return "";
+  return en ? "(I have not sent, posted or paid anything.)" : "(Poslala, objavila ali plačala nisem ničesar.)";
 }

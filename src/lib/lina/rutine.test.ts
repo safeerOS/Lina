@@ -716,6 +716,22 @@ describe("rutine: tip naloge (0.2.64, C7)", () => {
     assert.deepEqual(await tip("Preveri, kaj zaseda prostor na disku, in povej največje mape."), ["splosno"]);
     assert.deepEqual(await tip("Popravi funkcijo sestej v skripti, ki vrača napačen rezultat."), ["programiranje"]);
   });
+  it("0.2.64: za presojo na koncu dobi naloga samo narocilo posiljanja drugim, brez urnika; pregled ne dobi nicesar", async () => {
+    const narocilo = async (navodilo: string, samoPovej = false) => {
+      const dir = await mkdtemp(path.join(tmpdir(), "lina-rutine-narocilo-"));
+      const token = await setupOwner("geslo-test-1234", dir);
+      const o = orkestrator(dir) as unknown as { nova: (v: { narocilo?: unknown }) => Promise<never> };
+      const dobljeno: unknown[] = [];
+      o.nova = async (v) => { dobljeno.push(v.narocilo); throw new Error("ustavljeno v preizkusu"); };
+      const { rutine } = await ukazRutin(token, { vrsta: "nova", navodilo, samoPovej }, dir, true, { zdajMs: ZDAJ });
+      await ukazRutin(token, { vrsta: "zazeni", id: rutine[0]!.id }, dir, true, { zdajMs: ZDAJ });
+      await dokler(async () => (await zadnji(dir))?.izid === "napaka");
+      return dobljeno;
+    };
+    assert.deepEqual(await narocilo("Vsak ponedeljek pošlji Ani poročilo."), ["poslji ani porocilo."]);
+    assert.deepEqual(await narocilo("Preveri novice in mi pošlji povzetek na telefon."), [undefined]);
+    assert.deepEqual(await narocilo("Vsak ponedeljek pošlji Ani poročilo.", true), [undefined]);
+  });
 });
 
 describe("rutine: prejšnji izid (0.2.64, A7)", () => {
@@ -741,6 +757,7 @@ describe("rutine: prejšnji izid (0.2.64, A7)", () => {
         orodje("isci_splet", { razred: "zunanje", potrditev: false, potrditevPoZasebnih: true, samoBere: true,
           izvedi: async () => (izvedeno.push("isci_splet"), bereSplet ? { ok: true, rezultat: "vsebina vira" } : { ok: false, napaka: "Strani ni mogoce prebrati." }) }),
         orodje("preberi_datoteko", { zasebniIzid: true }),
+        orodje("poslji_x", { razred: "zunanje", potrditev: false }),
         orodje("kernel_ukaz", { razred: "pisanje", potrditev: false, izvedi: async () => (izvedeno.push("kernel_ukaz"), { ok: true, rezultat: kernelIzpis("96 %") }) }),
       ],
       klicModela: async (sp) => {
@@ -798,6 +815,15 @@ describe("rutine: prejšnji izid (0.2.64, A7)", () => {
     const tretji = await tek(dir, id, SPLET, "Razpis B-18 je nov.");
     assert.match(tretji.zgodovine[0]!, /A-17/);
     assert.match((await tek(dir, id, SPLET, "x")).zgodovine[0]!, /B-18/);
+  });
+
+  it("pošiljanje drugim po urniku: brez uspelega orodja NI POTRJENO, z uspelim ne", async () => {
+    for (const klici of [[], [["poslji_x", "Ana"]]] as Klic[][]) {
+      const { dir, id } = await nova("Vsak dan ob 7h pošlji povzetek Ani");
+      const r = await tek(dir, id, klici, "Povzetek sem poslala Ani.");
+      assert.deepEqual(r.izvedeno, klici.map(([ime]) => ime));
+      assert.deepEqual([r.stanje.odgovor!, r.sporocilo].map((b) => b.includes("NI POTRJENO: ")), [!klici.length, !klici.length], r.sporocilo);
+    }
   });
 
   it("neuspeh prejšnjega izida ne prepiše; izbris rutine ga izbriše", async () => {

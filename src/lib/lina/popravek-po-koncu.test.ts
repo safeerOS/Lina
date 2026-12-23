@@ -228,6 +228,15 @@ describe("popravek po koncu: naloga brez projekta", () => {
       await o.ustavi(nova.id).catch(() => undefined);
       assert.equal(nova.cilj, "Preštej datoteke v mapi\n\nPopravek lastnika po koncu naloge:\nŠtej tudi skrite.");
       assert.equal((await o.preberi(nova.id))?.tip, (await o.preberi(s.id))?.tip);
+      // 0.2.64: po koncu se presodi samo novo lastnikovo narocilo; ponovitev ga prevzame, nova naloga ima svojega
+      assert.equal((await o.preberi(nova.id))?.narocilo, "Štej tudi skrite.");
+      for (const [ukaz, narocilo] of [[{ vrsta: "ponovi", id: nova.id }, "Štej tudi skrite."], [{ vrsta: "nova", cilj: " Pošlji Ani seznam " }, "Pošlji Ani seznam"]] as const) {
+        const prej = new Set((await o.seznam()).map((n) => n.id));
+        const se = (await ukazOrkestratorja(token, ukaz, podatki, true)).naloge.find((n) => !prej.has(n.id));
+        assert.ok(se);
+        await o.ustavi(se.id).catch(() => undefined);
+        assert.equal((await o.preberi(se.id))?.narocilo, narocilo, ukaz.vrsta);
+      }
     });
   });
 });

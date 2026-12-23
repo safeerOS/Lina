@@ -213,11 +213,13 @@ export type Projekt = {
   /** Zaporedna samodejna nadaljevanja po ustavitvi (samopopravilo.ts); lastnikov »Nadaljuj« števec ponastavi. Starejši zapisi polja nimajo. */
   samodejno?: number;
   /** 0.2.64: kaj so ze pustile za seboj koncane naloge tega kroga; nadaljevanje ne sme znova zahtevati, kar je ze poslano. */
-  ucinki?: { zunanji: boolean; lokalni: boolean };
+  ucinki?: { zunanji: boolean; lokalni: boolean; odpovedano?: true };
   /** Lastnikove besede po vrsti (cela sporočila, tudi odgovori nalogi): samo iz njih nastane dovoljenje (dovoljenje-iz-narocila.server.ts). Manjka = niso dokazano njegove. */
   besede?: string[];
   /** Toliko zadnjih dodatnih sporocil je nov krog po opravljenem delu (popravek in kar je sledilo); manjka = velja celo narocilo. */
   vKrogu?: number;
+  /** 0.2.64: narocilo kroga ni vec nedotaknjeno (nadaljevanje po prvi nalogi, urejeni koraki ali merila): dejanja Lina ne zahteva z opominom. */
+  brezOpomina?: boolean;
   /** N2 (0.2.64): orodja, katerih izid ob koncu zadnje naloge projekta ni bil znan; nadaljevanje jih najprej preveri. */
   negotovi?: string[];
   /** Lastnik je listino potrdil s klikom in s tem videl okvirno oceno (takojšnja potrditev brez klika je nima). */
@@ -585,8 +587,9 @@ export function razlogNeveljavnegaProjekta(x: unknown, id: string): string | nul
   if (p.samodejno !== undefined && (!Number.isInteger(p.samodejno) || (p.samodejno as number) < 0 || (p.samodejno as number) > NAJVEC_SAMODEJNIH_NADALJEVANJ)) return "samodejno";
   if (p.ocenaPotrjena !== undefined && typeof p.ocenaPotrjena !== "boolean") return "ocenaPotrjena";
   if (p.svezaMapa !== undefined && typeof p.svezaMapa !== "boolean") return "svezaMapa";
+  if (p.brezOpomina !== undefined && typeof p.brezOpomina !== "boolean") return "brezOpomina";
   const u = p.ucinki as Projekt["ucinki"] | null;
-  if (u !== undefined && (!u || typeof u.zunanji !== "boolean" || typeof u.lokalni !== "boolean")) return "ucinki";
+  if (u !== undefined && (!u || typeof u.zunanji !== "boolean" || typeof u.lokalni !== "boolean" || (u.odpovedano !== undefined && u.odpovedano !== true))) return "ucinki";
   if (!veljavneBesede(p.besede)) return "besede";
   if (p.vKrogu !== undefined && (!Number.isInteger(p.vKrogu) || (p.vKrogu as number) < 1)) return "vKrogu";
   if (p.listina !== null) {

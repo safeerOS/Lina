@@ -83,7 +83,7 @@ function izidiKlicev(s: Pick<Stanje, "sporocila">): Array<{ k: KlicOrodja; napak
 /** Orodje po seznamih pusti trajen ucinek; razred (branje, peskovnik) presodi klicatelj. */
 const imaUcinek = (k: KlicOrodja) => !BREZ_UCINKA.has(k.ime) && !SAMO_BERE[k.ime]?.(k.argumenti ?? {});
 
-type Ucinki = { zunanji: boolean; lokalni: boolean };
+type Ucinki = { zunanji: boolean; lokalni: boolean; klicev?: number };
 /** Lahko kaj poslje, odda, zazene ali spremeni zunaj racunalnika (spletna stran v oknu, druga naprava, tok n8n, agent v terminalu, GitHub), sled pa pusti tudi na njem. */
 const ZUNAJ_IN_TU = ["kernel_ukaz", "kernel_adb", "orca", "n8n", "dodeli_pomocniku", "ustvari_sliko", "dejanje_v_oknu_racunalnika", "klik_v_oknu_racunalnika", "vnos_v_aplikaciji", "vnos_na_napravi",
   "naprava_poslji_besedilo", "naprava_poslji_datoteko", "naprava_zazeni_aplikacijo", "namesti_apk_na_telefon", "zgradi_apk", "zgradi_deb_paket"];
@@ -91,11 +91,13 @@ const ZUNAJ_IN_TU = ["kernel_ukaz", "kernel_adb", "orca", "n8n", "dodeli_pomocni
 const UCINEK: ReadonlyMap<string, Ucinki> = new Map<string, Ucinki>([...ZUNAJ_IN_TU.map((ime): [string, Ucinki] => [ime, { zunanji: true, lokalni: true }]), ["nalozbe", { zunanji: false, lokalni: true }]]);
 /**
  * Ali je v nalogi USPELO vsaj eno orodje s trajnim ucinkom zunaj racunalnika (razred »zunanje«) oziroma na njem (»pisanje«, »peskovnik«); izjeme so v
- * UCINEK. Neuspel, zavrnjen ali cakajoc klic in neznano orodje ne stejeta.
+ * UCINEK. Neuspel, zavrnjen ali cakajoc klic in neznano orodje ne stejeta. klicev: uspeli klici navzven; en klic orodja z obojim (ukaz, n8n, agent) lahko
+ * stori vec dejanj, zato takrat stevila ni.
  */
 export function ucinkiNaloge(s: Pick<Stanje, "sporocila">, razred: (ime: string) => RazredTveganja | undefined): Ucinki {
   const uspeli = izidiKlicev(s).filter((x) => !x.napaka && imaUcinek(x.k)).map(({ k: { ime } }): Ucinki => UCINEK.get(ime) ?? { zunanji: razred(ime) === "zunanje", lokalni: razred(ime) === "pisanje" || razred(ime) === "peskovnik" });
-  return { zunanji: uspeli.some((x) => x.zunanji), lokalni: uspeli.some((x) => x.lokalni) };
+  const zunaj = uspeli.filter((x) => x.zunanji);
+  return { zunanji: zunaj.length > 0, lokalni: uspeli.some((x) => x.lokalni), ...(zunaj.some((x) => x.lokalni) ? {} : { klicev: zunaj.length }) };
 }
 
 /** Premik z napako je lahko del datotek vseeno premaknil: besedili delnega in prekinjenega izida (premiki.server.ts, orkestrator.server.ts). */
