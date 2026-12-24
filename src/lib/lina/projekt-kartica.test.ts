@@ -19,9 +19,12 @@ import {
   oznacNiNarejeno,
   odpriProjekt,
   potrdiListino,
+  povrniNadaljevanje,
   preberiProjekt,
   pripniNalogo,
+  samodejnoNadaljuj,
   seznamProjektov,
+  spremeniProjekt,
   zavrniListino,
 } from "./projekt.server.ts";
 
@@ -293,6 +296,69 @@ describe("Projekt: ukazi kartice gredo skozi vrata lastnika", () => {
       await nadaljujProjekt(podatki, p.id, [{ id: nova.id, faza: "napaka" }]);
       await oznacNiNarejeno(podatki, p.id, "napaka", nova.id);
       assert.equal((await preberiProjekt(podatki, p.id))?.faza, "ni-narejeno");
+    });
+  });
+
+  it("»Nadaljuj« prehiti konec naloge, nova naloga pa se ne zažene: projekt se zapre z razlogom stare naloge, ne obstane v teku", async () => {
+    await zMapama(async (podatki, delo) => {
+      const o = ustvariOrkestrator(podatki, { oceni: null, ucenje: null, klicModela: async () => ({ ok: true, besedilo: "ok", klici: [], usage: null, razlogKonca: "konec" }) });
+      const nov = async () => {
+        const { id } = await odpriProjekt(podatki, "Naredi c.txt", { delovnaMapa: delo, potrdiTakoj: true });
+        const stara = (await pripniNalogo(podatki, id, (cilj, projektId) => o.nova({ cilj, projekt: projektId }))).naloga.id;
+        const prej = (await preberiProjekt(podatki, id))!;
+        return { id, stara, prej, konec: () => oznacNiNarejeno(podatki, id, "ustavil", stara), stanje: async () => { const p = (await preberiProjekt(podatki, id))!; return [p.faza, p.razlog]; } };
+      };
+      // konec pride po povrnitvi
+      const a = await nov();
+      await nadaljujProjekt(podatki, a.id, [{ id: a.stara, faza: "ustavljeno" }]);
+      await povrniNadaljevanje(podatki, a.prej);
+      await a.konec();
+      assert.deepEqual(await a.stanje(), ["ni-narejeno", "ustavil"], "konec po povrnitvi");
+      // konec pride med zagonom, pred povrnitvijo
+      const b = await nov();
+      await nadaljujProjekt(podatki, b.id, [{ id: b.stara, faza: "ustavljeno" }]);
+      await b.konec();
+      assert.deepEqual(await b.stanje(), ["izvajam", null]);
+      await povrniNadaljevanje(podatki, b.prej);
+      assert.deepEqual(await b.stanje(), ["ni-narejeno", "ustavil"], "konec pred povrnitvijo");
+      // samodejno nadaljevanje: enako
+      const c = await nov();
+      let zagonov = 0;
+      const zazeni = async () => { zagonov++; await c.konec(); throw new Error("polno"); };
+      assert.equal((await samodejnoNadaljuj(podatki, c.id, { naloge: async () => [{ id: c.stara, faza: "napaka", razlog: "napaka" }], dovoljeno: async () => true, zazeni, povej: async () => undefined })).nadaljuj, false);
+      assert.equal(zagonov, 1);
+      assert.deepEqual(await c.stanje(), ["ni-narejeno", "ustavil"], "samodejno nadaljevanje");
+      // star prehiteni konec ne spremeni razloga ob poznejšem nadaljevanju, ki se ne zažene
+      const d = await nov();
+      await nadaljujProjekt(podatki, d.id, [{ id: d.stara, faza: "ustavljeno" }]);
+      await d.konec();
+      const zaprt = (await spremeniProjekt(podatki, d.id, (p) => ({ ...p, faza: "ni-narejeno", razlog: "meja" })))!;
+      await nadaljujProjekt(podatki, d.id, [{ id: d.stara, faza: "ustavljeno" }]);
+      await povrniNadaljevanje(podatki, zaprt);
+      assert.deepEqual(await d.stanje(), ["ni-narejeno", "meja"], "star konec");
+    });
+  });
+
+  it("popravek narejenega projekta prehiti pozni konec njegove naloge: projekt teče naprej, ob neuspelem zagonu ostane narejen", async () => {
+    await zMapama(async (podatki, delo) => {
+      const o = ustvariOrkestrator(podatki, { oceni: null, ucenje: null, klicModela: async () => ({ ok: true, besedilo: "ok", klici: [], usage: null, razlogKonca: "konec" }) });
+      const { id } = await odpriProjekt(podatki, "Naredi c.txt", { delovnaMapa: delo, potrdiTakoj: true });
+      const pripni = async () => (await pripniNalogo(podatki, id, (cilj, projektId) => o.nova({ cilj, projekt: projektId }))).naloga.id;
+      const stanje = async () => { const p = (await preberiProjekt(podatki, id))!; return [p.faza, p.razlog]; };
+      const stara = await pripni();
+      const narejen = (await spremeniProjekt(podatki, id, (p) => ({ ...p, faza: "narejeno", razlog: null })))!;
+      const popravek = () => nadaljujProjekt(podatki, id, [{ id: stara, faza: "koncano" }], { popravek: "Dodaj naslov." });
+      await popravek();
+      await oznacNiNarejeno(podatki, id, "napaka", stara);
+      assert.deepEqual(await stanje(), ["izvajam", null], "pozni konec ne zapre popravka");
+      await povrniNadaljevanje(podatki, narejen, "Dodaj naslov.");
+      assert.deepEqual(await stanje(), ["narejeno", null], "zagon ni uspel: narejeno ostane narejeno");
+      await popravek();
+      await o.ustavi(stara);
+      const nova = await pripni();
+      assert.deepEqual([...(await stanje()), (await preberiProjekt(podatki, id))!.nalogaOrkestratorja], ["izvajam", null, nova]);
+      await o.ustavi(nova);
+      assert.equal((await stanje())[0], "ni-narejeno", "konec nove naloge projekt zapre");
     });
   });
 

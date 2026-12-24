@@ -16,7 +16,7 @@ import { sl2, t2, type Beseda2 } from "./besedila.ts";
 import { oznakaOrodja } from "./oznake-orodij.ts";
 import { GumbIzbrisiSejo, ProjektBlok, ProjektKartica } from "./projekt-kartica.tsx";
 import { CakaTebe, MapaNaloge, PopravekSeje } from "./seje.tsx";
-import { nadaljevanjeSeje, naslovProjekta, odlocitevSeje, sejaPoId } from "@/lib/lina/seje.ts";
+import { nadaljevanjeSeje, nalogaNarejena, naslovProjekta, odlocitevSeje, sejaPoId } from "@/lib/lina/seje.ts";
 import type { DejanjeAgenta, SkupinaDejanja } from "@/lib/lina/dnevnik-dejanj.ts";
 
 // Z8: brez outline-none; viden fokus ostane globalni obroc iz styles.css
@@ -380,21 +380,23 @@ export function NalogaOrk({ n, projekt, zaposlen, onUkaz, brezOdlocitve = false 
         predaja: n.faza === "caka-lastnika",
       })
     : false;
+  const neuspela = n.faza === "koncano" && !nalogaNarejena(n);
+  const ton = neuspela ? "napaka" : tonFaze(n.faza);
   return (
     <li className="rounded-xl border border-[var(--color-rule)] p-3">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         {/* naloga projekta ima tehnični cilj (»PROJEKT p-…«): lastnik vidi svoj cilj */}
         <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm font-medium">{projekt ? naslovProjekta(projekt) : n.cilj}</p>
         <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-ink)]">
-          {tonFaze(n.faza) === "koncano" ? (
+          {ton === "koncano" ? (
             <span aria-hidden className="text-[var(--color-moss)]">✓</span>
           ) : (
             <span
               aria-hidden
-              className={`inline-block h-2 w-2 rounded-full ${tonFaze(n.faza) === "dela" ? "animate-pulse motion-reduce:animate-none bg-[var(--color-moss)]" : tonFaze(n.faza) === "caka" ? "bg-[var(--color-brass)]" : tonFaze(n.faza) === "napaka" ? "bg-[var(--color-signal)]" : "bg-[var(--color-rule)]"}`}
+              className={`inline-block h-2 w-2 rounded-full ${ton === "dela" ? "animate-pulse motion-reduce:animate-none bg-[var(--color-moss)]" : ton === "caka" ? "bg-[var(--color-brass)]" : ton === "napaka" ? "bg-[var(--color-signal)]" : "bg-[var(--color-rule)]"}`}
             />
           )}
-          {n.faza === "caka-lastnika" ? t2("orkCakaLastnika") : t(`orkF${n.faza}` as Beseda)}
+          {n.faza === "caka-lastnika" ? t2("orkCakaLastnika") : neuspela ? t2("dnevnikNiNarejeno") : t(`orkF${n.faza}` as Beseda)}
         </span>
       </div>
       <details className="mt-1 text-xs text-[var(--color-moss)]">

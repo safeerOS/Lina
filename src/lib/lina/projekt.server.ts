@@ -807,8 +807,19 @@ export async function zazeniProjekt(root: string, projektId: string, o: { vPogov
   return izid;
 }
 
-/** Naloga na projekt: »Nadaljuj« je prišel med zapisom njenega konca in zaprtjem projekta, zato ga njen pozni konec ne sme zapreti. */
-const prehiteniKonci = new Map<string, string>();
+/**
+ * Naloga na projekt: »Nadaljuj« je prišel med zapisom njenega konca in zaprtjem projekta, zato ga njen pozni konec ne sme zapreti.
+ * `razlog` je zapisan, ko pozni konec medtem pride. Zapis velja samo za zadnji »Nadaljuj«.
+ */
+const prehiteniKonci = new Map<string, { naloga: string; razlog?: RazlogProjekta }>();
+const kljucKonca = (root: string, projektId: string) => `${root}\n${projektId}`;
+
+/** Nadaljevanje se ni zagnalo: pozni konec stare naloge spet velja; če je medtem že prišel, projekt zapre zdaj (narejen ostane narejen). */
+function konecPoNeuspelemZagonu(root: string, prej: Projekt): Partial<Projekt> {
+  const konec = prehiteniKonci.get(kljucKonca(root, prej.id));
+  prehiteniKonci.delete(kljucKonca(root, prej.id));
+  return konec?.razlog && prej.faza !== "narejeno" ? { faza: "ni-narejeno", razlog: konec.razlog } : {};
+}
 
 /**
  * Nadaljevanje ustavljenega projekta z isto potrjeno listino (vsaka ustavitev je nadaljevalna in ima viden razlog):
@@ -828,7 +839,9 @@ async function nadaljujProjektNotranje(root: string, projektId: string, naloge: 
   if (!sme) throw new Error("Projekta ni mogoče nadaljevati.");
   // zapis 0.2.35 (zgostitev listine brez preverjanj) velja samo za končan projekt: znova odprt bi postal neberljiv
   if (p.listina.zgostitev !== zgostitevListine(p.id, p.listina, p.merila, p.koraki)) throw new Error("Listina starejše različice: začni novo nalogo.");
-  if (naloga && (p.faza === "izvajam" || p.faza === "preverjam")) prehiteniKonci.set(`${root}\n${projektId}`, naloga.id);
+  // projekt »ni-narejeno« je njen konec že zaprl; »narejeno« ga je zaprl sodnik, konec naloge lahko še pride
+  if (naloga && p.faza !== "ni-narejeno") prehiteniKonci.set(kljucKonca(root, projektId), { naloga: naloga.id });
+  else prehiteniKonci.delete(kljucKonca(root, projektId));
   const ucinki = ucinkiProjekta(p);
   // popravek po opravljenem delu je nov krog z novim dokazom; dokler prvotno narocilo ni opravljeno, velja celo
   const novKrog = popravek !== null && !nedokazano(narocilaKroga(p), ucinki);
@@ -870,7 +883,7 @@ export function povrniNadaljevanje(root: string, prej: Projekt, popravek?: strin
     const i = popravek ? sporocila.lastIndexOf(ocistiPopravek(popravek)) : -1;
     if (i >= 0) sporocila.splice(i, 1);
     const j = popravek ? (sveze.besede ?? []).lastIndexOf(dodajBesede([], popravek)[0]!) : -1;
-    return { ...sveze, faza: prej.faza, razlog: prej.razlog, samodejno: prej.samodejno, ucinki: prej.ucinki, brezOpomina: prej.brezOpomina, vKrogu: prej.vKrogu, besede: sveze.besede?.filter((_, n) => n !== j), merila: prej.merila, koraki: prej.koraki, sporocilaLastnika: sporocila };
+    return { ...sveze, faza: prej.faza, razlog: prej.razlog, samodejno: prej.samodejno, ucinki: prej.ucinki, brezOpomina: prej.brezOpomina, vKrogu: prej.vKrogu, besede: sveze.besede?.filter((_, n) => n !== j), merila: prej.merila, koraki: prej.koraki, sporocilaLastnika: sporocila, ...konecPoNeuspelemZagonu(root, prej) };
   });
 }
 
@@ -940,7 +953,7 @@ export async function samodejnoNadaljuj(
       const zdaj = await preberiProjekt(root, projektId);
       // če je naloga kljub napaki nastala in teče, zapis projekta ostane pri njej
       const tece = (await beriNaloge().catch(() => [])).some((x) => x.id === zdaj?.nalogaOrkestratorja && x.id !== p.nalogaOrkestratorja && !KONCNE_FAZE_NALOGE.has(x.faza));
-      if (zdaj && !tece) await spremeniProjekt(root, projektId, (sv) => ({ ...sv, faza: p.faza, razlog: p.razlog, samodejno: p.samodejno ?? 0, merila: p.merila, koraki: p.koraki }));
+      if (zdaj && !tece) await spremeniProjekt(root, projektId, (sv) => ({ ...sv, faza: p.faza, razlog: p.razlog, samodejno: p.samodejno ?? 0, merila: p.merila, koraki: p.koraki, ...konecPoNeuspelemZagonu(root, p) }));
       return { nadaljuj: false, zakaj: "neznano" };
     }
     const besedilo = n.jezik === "en"
@@ -1629,7 +1642,12 @@ async function oznacNiNarejenoNotranje(root: string, projektId: string, razlog: 
   const p = await preberiProjekt(root, projektId);
   if (!p || p.faza === "narejeno" || p.faza === "ni-narejeno") return;
   // pozen konec stare naloge ne sme zapreti projekta, ki ga po »Nadaljuj« že izvaja nova naloga
-  if (nalogaId && (p.nalogaOrkestratorja !== nalogaId || prehiteniKonci.get(`${root}\n${projektId}`) === nalogaId)) return;
+  if (nalogaId && p.nalogaOrkestratorja !== nalogaId) return;
+  const prehiten = prehiteniKonci.get(kljucKonca(root, projektId));
+  if (nalogaId && prehiten?.naloga === nalogaId) {
+    prehiten.razlog = razlog ?? "napaka";
+    return;
+  }
   await zapisiProjektNotranje(root, {
     ...p,
     faza: "ni-narejeno",

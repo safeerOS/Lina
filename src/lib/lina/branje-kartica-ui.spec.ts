@@ -29,3 +29,14 @@ describe("kartica naloge: branje", () => {
     expect(en2.orkDovoliBranjeNamig).toMatch(/deleting, writing, network and sudo/);
   });
 });
+
+describe("kartica naloge: konec", () => {
+  const konec = (razlog: string | null) =>
+    renderToStaticMarkup(createElement(NalogaOrk, { n: { ...(naloga(false, true) as object), odlozene: [], faza: "koncano", razlog, odgovor: "Poročilo." } as never, projekt: null, zaposlen: false, onUkaz: async () => true }));
+  it("kljukica samo ob opravljenem delu; neuspela naloga piše »ni narejeno«", () => {
+    expect(konec("dosezeno")).toContain("✓");
+    expect(konec("dosezeno")).not.toContain(sl2.dnevnikNiNarejeno);
+    expect(konec("neuspeh")).toContain(sl2.dnevnikNiNarejeno);
+    expect(konec("neuspeh")).not.toContain("✓");
+  });
+});

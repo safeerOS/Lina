@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { dnevnikDelaFn, odpriMapoProjektaFn, stanjeOrkestratorjaFn, ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
 import type { StanjeOrkestratorja } from "@/lib/lina/orkestrator.server.ts";
-import type { OdlocitevSeje, VrsticaSeje } from "@/lib/lina/seje.ts";
+import { izidDela, type OdlocitevSeje, type VrsticaSeje } from "@/lib/lina/seje.ts";
 import type { IzidMapeNaloge } from "@/lib/lina/mapa-naloge.server.ts";
 import { datumInUra } from "@/lib/lina/ui-videz.ts";
 import { t } from "@/lib/lina/besedila.ts";
@@ -78,8 +78,6 @@ function DnevnikDela() {
   const [isci, setIsci] = useState("");
   const q = isci.trim().toLowerCase();
   const zapisi = d?.zapisi.filter((z) => !q || [z.cilj, z.porocilo, ...z.spremembe].join(" ").toLowerCase().includes(q)) ?? [];
-  const izid = (z: { faza: string; razlog: string | null }) =>
-    z.faza === "koncano" ? t2("dnevnikNarejeno") : z.razlog === "preklic" ? t2("dnevnikUstavljeno") : ["koraki", "zetoni", "cas", "dnevna-meja"].includes(z.razlog ?? "") ? t2("dnevnikMeja") : t2("dnevnikNiNarejeno");
   return (
     <details className="px-3 text-sm" onToggle={(e) => { if (e.currentTarget.open) void dnevnikDelaFn().then(setD).catch(() => undefined); }}>
       <summary className="cursor-pointer text-[var(--color-moss)]">{t2("dnevnikDela")}</summary>
@@ -94,7 +92,7 @@ function DnevnikDela() {
             {zapisi.map((z) => (
               <li key={`${z.id}-${z.cas}`} className="break-words">
                 <p className="text-[var(--color-ink)]">{z.cilj}</p>
-                <p className="text-xs text-[var(--color-moss)]">{datumInUra(new Date(z.cas))} · {izid(z)}{z.nepreverjene ? ` · ${t2("dnevnikNepreverjene")} ${z.nepreverjene}` : ""}</p>
+                <p className="text-xs text-[var(--color-moss)]">{datumInUra(new Date(z.cas))} · {t2(izidDela(z))}{z.nepreverjene ? ` · ${t2("dnevnikNepreverjene")} ${z.nepreverjene}` : ""}</p>
                 {z.spremembe.map((x, i) => <p key={i} className="text-xs text-[var(--color-moss)]">{x}</p>)}
                 {z.porocilo ? <p className="text-xs">{z.porocilo}</p> : null}
               </li>

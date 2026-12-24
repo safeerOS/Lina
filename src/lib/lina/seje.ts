@@ -11,6 +11,16 @@ export type StanjeSeje = "caka" | "dela" | "narejeno" | "ustavljeno";
 export type OdlocitevSeje = "listina" | "odobritev" | "vprasanje" | "nadaljuj";
 export type VrsticaSeje = { id: string; naslov: string; stanje: StanjeSeje; cas: string; odlocitev: OdlocitevSeje | null };
 
+/** Naloga, ki se je sama končala kot neuspela (»NI NAREJENO«), ni narejena, čeprav je njena faza »koncano«. */
+export const nalogaNarejena = (n: { faza: string; razlog?: string | null }): boolean => n.faza === "koncano" && n.razlog !== "neuspeh";
+
+/** Beseda za izid v dnevniku dela. */
+export function izidDela(z: { faza: string; razlog: string | null }) {
+  if (nalogaNarejena(z)) return "dnevnikNarejeno" as const;
+  if (z.razlog === "preklic") return "dnevnikUstavljeno" as const;
+  return ["koraki", "zetoni", "cas", "dnevna-meja"].includes(z.razlog ?? "") ? ("dnevnikMeja" as const) : ("dnevnikNiNarejeno" as const);
+}
+
 const KONCNE = ["koncano", "ustavljeno", "napaka"];
 const RED: Record<StanjeSeje, number> = { caka: 0, dela: 1, narejeno: 2, ustavljeno: 2 };
 
@@ -30,8 +40,7 @@ export function odlocitevSeje(n: Naloga | null, p: Projekt | null): OdlocitevSej
 function stanjeSeje(n: Naloga | null, p: Projekt | null, odlocitev: OdlocitevSeje | null): StanjeSeje {
   if (odlocitev) return "caka";
   if (n && !KONCNE.includes(n.faza) && !n.nepreverjeno) return "dela";
-  // naloga, ki se je sama končala kot neuspela, ni narejena
-  if (n?.faza === "koncano" && n.razlog !== "neuspeh" && !n.nepreverjeno && p?.faza !== "ni-narejeno") return "narejeno";
+  if (n && nalogaNarejena(n) && !n.nepreverjeno && p?.faza !== "ni-narejeno") return "narejeno";
   return "ustavljeno";
 }
 

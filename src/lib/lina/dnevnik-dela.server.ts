@@ -6,6 +6,7 @@ import { zakrijSkrivnosti } from "./cilj-naloge.ts";
 import { dejanjaNaloge } from "./dnevnik-dejanj.ts";
 import { preveriKopije } from "./kopije-prepisov.server.ts";
 import { OZNAKA_NEPREVERJENO } from "./orkestrator.ts";
+import { nalogaNarejena } from "./seje.ts";
 import { resolveDataDir } from "./store.server.ts";
 
 /**
@@ -63,7 +64,7 @@ export async function dnevnikDela(token: string | null, dir?: string, zdaj = Dat
   const gb = (b: number) => Math.round(b / 1e9);
   return {
     zapisi: zadnji.slice(-30).reverse(),
-    teden: { vse: teden.length, uspele: teden.filter((z) => z.faza === "koncano").length },
+    teden: { vse: teden.length, uspele: teden.filter(nalogaNarejena).length },
     racunalnik: {
       diskProsto: disk ? gb(disk.bavail * disk.bsize) : null,
       pomnilnikProsto: gb(os.freemem()),

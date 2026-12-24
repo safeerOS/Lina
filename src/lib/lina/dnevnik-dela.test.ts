@@ -33,6 +33,10 @@ test("dnevnik dela: spremembe iz klicev, skrivnost zakrita, besedilo po nezaupan
     assert.doesNotMatch(prvi!.cilj, /AAAAAAAAAA|PROJEKT|delovna mapa/);
     await assert.rejects(dnevnikDela(null, dir));
 
+    // delavec je končal, narejeno pa ni (odgovor »NI NAREJENO«): dnevnik ne sme šteti uspeha
+    await zabeleziDelo(dir, { ...(s as object), id: "o-4", razlog: "neuspeh", odgovor: "NI NAREJENO: brez preizkusov." } as never, () => "pisanje" as never);
+    assert.deepEqual((await dnevnikDela(zeton, dir)).teden, { vse: 3, uspele: 1 });
+
     await zabeleziDelo(dir, { ...(s as object), id: "o-3", odgovor: `A. ${OZNAKA_NEPREVERJENO} B. ${OZNAKA_NEPREVERJENO}` } as never, () => "pisanje" as never);
     const datoteka = path.join(dir, "vir.txt");
     await writeFile(datoteka, "staro", "utf8");

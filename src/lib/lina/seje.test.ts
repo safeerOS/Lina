@@ -1,7 +1,7 @@
 // Seje na strani Pogovor: vsaka naloga ali projekt je ena vrstica; kar čaka lastnika, je na vrhu z eno odločitvijo.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { nadaljevanjeSeje, odlocitevSeje, sejaPoId, sejeIzStanja } from "./seje.ts";
+import { izidDela, nadaljevanjeSeje, odlocitevSeje, sejaPoId, sejeIzStanja } from "./seje.ts";
 
 type St = Parameters<typeof sejeIzStanja>[0];
 const naloga = (id: string, faza: string, d: Record<string, unknown> = {}) => ({
@@ -136,4 +136,9 @@ describe("seje: popravek po koncu", () => {
     assert.equal(nadaljevanjeSeje(naloga("o1", "koncano", { projekt: "p1" }) as never, projekt("p1", "cakam-lastnika", potrjen) as never), null);
     assert.equal(nadaljevanjeSeje(null, null), null);
   });
+});
+
+it("izid v dnevniku dela: »narejeno« samo, ko je delo res opravljeno", () => {
+  const izidi = ([["koncano", "dosezeno"], ["koncano", null], ["koncano", "neuspeh"], ["ustavljeno", "preklic"], ["ustavljeno", "zetoni"], ["napaka", "napaka"]] as const).map(([faza, razlog]) => izidDela({ faza, razlog }));
+  assert.deepEqual(izidi, ["dnevnikNarejeno", "dnevnikNarejeno", "dnevnikNiNarejeno", "dnevnikUstavljeno", "dnevnikMeja", "dnevnikNiNarejeno"]);
 });
