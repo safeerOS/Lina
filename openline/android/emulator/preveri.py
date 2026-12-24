@@ -112,7 +112,8 @@ class Emulator:
         self.lupina(f"am force-stop {PAKET}")
 
     def odpri(self) -> None:
-        self.lupina(f"am start -W -n {ZASLON}")
+        # izbirnik datotek je v Linini nalogi: brez tega se po ustavitvi Line vrne on in vsi naslednji koraki padejo
+        self.lupina(f"am start -W --activity-clear-task -n {ZASLON}")
 
     def zaslon(self) -> list[dict]:
         # brez brisanja bi po neuspelem izpisu brali prejsnji zaslon
@@ -235,6 +236,19 @@ def v_pogovor(e: Emulator, sl: dict[str, str]) -> str | None:
         return "zavihka Pogovor ni"
     e.tapni(z)
     return None
+
+
+def v_prenose(e: Emulator, poti: list[Path]) -> str | None:
+    """Izbirnik bere bazo medijev; »adb push« takoj po zagonu emulatorja je ne dopolni (seznam ostane »No items«)."""
+    push = {pot.name: e.adb("push", str(pot), f"{PRENOSI}/{pot.name}", rok=300).strip() for pot in poti}
+    konec, manjka, pregled = time.monotonic() + 90, [pot.name for pot in poti], ""
+    while True:
+        for ime in manjka:
+            pregled = e.lupina(f"content call --uri content://media --method scan_file --arg /storage/emulated/0/Download/{ime}").strip()
+        manjka = [ime for ime in manjka if f"_display_name={ime}" not in e.lupina(f"content query --uri content://media/external/downloads --projection _display_name --where \"_display_name='{ime}'\"")]
+        if not manjka or time.monotonic() > konec:
+            return f"v bazi medijev ni: {', '.join(manjka)}; push: {push[manjka[0]][-200:]}; pregled: {pregled[-200:]}" if manjka else None
+        time.sleep(3)
 
 
 def v_datotekah(e: Emulator, ime: str) -> dict | str:
@@ -382,9 +396,8 @@ def main() -> int:
     sl = vsi["sl"]
     mapa = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "lina-emulator"
     datoteke = naredi_datoteke(mapa)
-    for pot in [mapa / ime for ime in datoteke] + [VZORCI / ime for ime in DOKUMENTI]:
-        e.adb("push", str(pot), f"{PRENOSI}/{pot.name}", rok=300)
-    koraki = [("kopica aplikacije", lambda: kopica(e))]
+    koraki = [("datoteke v prenosih", lambda: v_prenose(e, [mapa / ime for ime in datoteke] + [VZORCI / ime for ime in DOKUMENTI]))]
+    koraki += [("kopica aplikacije", lambda: kopica(e))]
     koraki += [("posodobitev cez izdano razlicico", lambda: posodobitev(e, Path(o.stara), Path(o.nova), o.razlicica))]
     koraki += [(f"jezik {j}", lambda j=j: jezik(e, j, vsi)) for j in JEZIKI]
     koraki += [(f"izbirnik: {ime}", lambda ime=ime: izbirnik(e, ime, sl)) for ime in ("lina-preizkus.zip", "lina-ponudba.docx")]

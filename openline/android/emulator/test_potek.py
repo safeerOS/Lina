@@ -26,6 +26,8 @@ class LazniTelefon:
         self.klici, self.zavrnjen, self.datoteke, self.dnevnik = "", False, [], ""
         self.oznacene = []  # izbira v aplikaciji Datoteke; »Share« je ne pocisti, odprto okno jo ohrani (DirectoryFragment, documentLaunchMode)
         self.nizje = False  # seznam datotek je premaknjen na konec
+        self.poslane, self.pregledane = [], []  # »adb push« takoj po zagonu emulatorja: datoteka je na disku, izbirnik jo pokaze sele po pregledu medijev (CI 24. 12. 2026: »No items«)
+        self.izbirnik_ostal = False  # izbirnik je v Linini nalogi: po ustavitvi Line ga navaden »am start« spet pokaze namesto Line (CI 24. 12. 2026)
         self.zaganjalnik = False  # prvi izpis po odprtju je lahko se domaci zaslon telefona; njegov »Home« je sredi zaslona
         self.potrjeno = False  # opozorilo ob prvi uporabi je ob vsakem odprtju cez zavihke, dokler ga uporabnik ne potrdi
 
@@ -108,7 +110,8 @@ class LazniTelefon:
                 self.jezik = "en"
             return "Success"
         if a[0] == "push" and p.Path(a[1]).is_file():
-            self.datoteke.append(a[2].rsplit("/", 1)[1])
+            self.poslane.append(a[2].rsplit("/", 1)[1])
+            return "1 file pushed\n"
         if a[0] == "logcat" and "-c" in a:
             self.dnevnik = ""
         if a[0] == "logcat" and "-d" in a:
@@ -131,10 +134,21 @@ class LazniTelefon:
             v = {s.get("name"): s.text for s in ET.fromstring(vhod.decode()).iter("string")}
             self.jezik, self.stari_seznam = v.get("mode", self.jezik), v.get("blocked", self.stari_seznam) if m[1] == "lina_scam" else self.stari_seznam
         if u.startswith("am force-stop"):
+            self.izbirnik_ostal = self.zaslon == "datoteke" and self.namen == "izberi"
             self.zaslon, self.pripeto = "dom", []
+        if (m := re.fullmatch(r"content call --uri content://media --method scan_file --arg /storage/emulated/0/Download/(\S+)", u)) and m[1] in self.poslane:
+            if self.okvara == "pregled medijev ne dela":
+                return "java.lang.SecurityException\n"
+            self.pregledane.append(m[1])
+            if m[1] not in self.datoteke and self.pregledane.count(m[1]) >= (3 if self.okvara == "pregled medijev prime sele tretjic" else 1):
+                self.datoteke.append(m[1])
+        if m := re.fullmatch(r"content query --uri content://media/external/downloads --projection _display_name --where \"_display_name='(\S+)'\"", u):
+            return f"Row: 0 _display_name={m[1]}" if m[1] in self.datoteke else f"java.lang.IllegalArgumentException: Invalid token {m[1]}" if self.okvara == "pregled medijev ne dela" else "No result found."
         if u.startswith("input swipe 540 1700 "):
             self.nizje = self.zaslon == "datoteke" and self.mapa == "prenosi" and self.okvara != "ni pomika"
-        if u.startswith("am start"):
+        if u.startswith("am start") and self.izbirnik_ostal and "--activity-clear-task" not in u:
+            self.zaslon, self.mapa, self.namen = "datoteke", "prenosi", "izberi"
+        elif u.startswith("am start"):
             nova = "VIEW_DOWNLOADS" in u
             if nova:  # izbirnik in Datoteke imata vsak svoj pomik
                 self.nizje = False
@@ -188,10 +202,13 @@ class Potek(unittest.TestCase):
     def test_vse_v_redu(self):
         koda, izpis = pozeni()
         self.assertEqual(koda, 0, izpis)
-        self.assertRegex(izpis, r"SKUPAJ 17 od 17, neuspelih 0")
+        self.assertRegex(izpis, r"SKUPAJ 18 od 18, neuspelih 0")
 
     def test_starejsa_izdaja_po_stevilih(self):
         self.assertEqual(pozeni("izdana 0.2.9")[0], 0)
+
+    def test_pregled_medijev_se_ponovi(self):
+        self.assertEqual(pozeni("pregled medijev prime sele tretjic")[0], 0)
 
     def test_vsaka_okvara_ustavi_izdajo(self):
         deli, izbirnik = [f"deli: lina-{i}" for i in ("preizkus.zip", "ponudba.docx", "velik.zip")], [f"izbirnik: lina-{i}" for i in ("preizkus.zip", "ponudba.docx")]
@@ -205,6 +222,7 @@ class Potek(unittest.TestCase):
             "tuj napis": (["jezik de"], "besedilo iz drugega jezika"), "izpis pade": (["jezik de"], "ni Linine vsebine"), "okno cez Lino": (["jezik de"], "ni Linine vsebine"),
             "seznam ni prenesen": (["blokiran in obicajen klic"], "blokiran klic je zvonil"), "ni za klice": (["blokiran in obicajen klic"], "ni postala aplikacija za klice"), "docx siv": (izbirnik[1:] + bralnik[:2], "siv in se ne da izbrati"),
             "rezerva": (bralnik, "ni mogla preveriti"), "skrito zamolcano": (bralnik[1:2], "izpustila skrito besedilo"),
+            "pregled medijev ne dela": (["datoteke v prenosih"] + izbirnik + bralnik + deli, "lina-dopis.odt; push: 1 file pushed; pregled: java.lang.SecurityException"),
             "ni pomika": (bralnik[1:], "ni med datotekami"), "ni med cilji": (deli, "ni med aplikacijami za deljenje"), "docx ni v filtru": (deli[1:2], "ni med aplikacijami za deljenje"), "sesutje": (deli[2:], "OutOfMemoryError"),
             "priponka zavrnjena": (izbirnik + bralnik + deli, "ni med priponkami"), "blokiran zvoni": (["blokiran in obicajen klic"], "blokiran klic je zvonil; sled: 12:00:00.000 - SET_RINGING"),
             "brez zapisa": (["blokiran in obicajen klic"], "ni zapisa o zavrnjenem klicu"), "klica ni": (["blokiran in obicajen klic"], "obicajen klic ni zvonil"),
