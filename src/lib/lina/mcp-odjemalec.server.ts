@@ -20,6 +20,10 @@ export type DovoljenMcpStreznik =
       ukaz: string;
       argumenti?: readonly string[];
       delovnaMapa?: string;
+      /** Celotno okolje podrejenega procesa; brez tega dobi samo PATH, HOME in zacasno mapo. */
+      okolje?: Readonly<Record<string, string>>;
+      /** Streznik v svoji skupini procesov: zaprtje ustavi tudi njegove potomce (ne na Windows). */
+      lastnaSkupina?: boolean;
       dovoljenaOrodja: readonly string[];
       rokMs?: number;
       najvecBajtov?: number;
@@ -118,6 +122,8 @@ export class McpOdjemalec {
   private naslednjiId = 1;
   private readonly cakajoci = new Map<number, CakajociKlic>();
   private zaprto = false;
+  private zapiranje: Promise<void> | null = null;
+  private ubij: ((signal: NodeJS.Signals) => void) | null = null;
 
   constructor(cfg: DovoljenMcpStreznik) {
     const pre = preveriKonfiguracijoStreznika(cfg);
@@ -137,8 +143,9 @@ export class McpOdjemalec {
       const child = spawn(cfg.ukaz, [...(cfg.argumenti ?? [])], {
         cwd: cfg.delovnaMapa ? path.resolve(cfg.delovnaMapa) : undefined,
         shell: false,
+        detached: cfg.lastnaSkupina === true && process.platform !== "win32", // na Windows bi odprl svoje konzolno okno
         stdio: ["pipe", "pipe", "pipe"],
-        env: {
+        env: cfg.okolje ?? {
           PATH: process.env.PATH ?? "",
           HOME: process.env.HOME ?? "",
           USERPROFILE: process.env.USERPROFILE ?? "",
@@ -147,10 +154,34 @@ export class McpOdjemalec {
         },
       });
       this.proces = child;
+      // z lastno skupino signal dobijo tudi potomci streznika; brez nje samo streznik
+      const ubij = (signal: NodeJS.Signals) => {
+        try {
+          if (cfg.lastnaSkupina === true && child.pid && process.platform !== "win32") process.kill(-child.pid, signal);
+          else child.kill(signal);
+        } catch {
+          /* skupine ali procesa ni vec */
+        }
+      };
+      this.ubij = ubij;
+      const obIzhoduLine = () => ubij("SIGKILL"); // process.exit ne pocaka na zapri(): streznik, ki prezre zaprt stdin, bi ostal
+      process.once("exit", obIzhoduLine);
       child.stdout.setEncoding("utf8");
       child.stdout.on("data", (kos: string) => this.naPodatke(kos));
-      child.on("error", (err) => this.zavrniVse(new Error(`Napaka stdio MCP procesa: ${err.message}`)));
-      child.on("exit", (code) => this.zavrniVse(new Error(`MCP stdio streznik se je koncal (koda ${code ?? "null"}).`)));
+      child.on("error", (err) => {
+        if (child.pid === undefined) process.off("exit", obIzhoduLine); // neuspel zagon: dogodka »exit« ne bo
+        this.zavrniVse(new Error(`Napaka stdio MCP procesa: ${err.message}`));
+      });
+      child.stderr.resume(); // neprebrana cev stderr bi zgovoren streznik ustavila
+      child.stdin.on("error", (err) => this.zavrniVse(new Error(`Napaka stdio MCP procesa: ${err.message}`)));
+      child.on("exit", (code) => {
+        process.off("exit", obIzhoduLine);
+        if (cfg.lastnaSkupina === true) ubij("SIGKILL"); // potomec, ki je SIGTERM prezrl
+        child.stdout.destroy(); // cev, ki jo drzi potomec, bi sicer zadrzala Lino
+        child.stderr.destroy();
+        if (this.proces === child) this.proces = null; // poznejsi klic je zavrnjen takoj, ne po roku
+        this.zavrniVse(new Error(`MCP stdio streznik se je koncal (koda ${code ?? "null"}).`));
+      });
       return;
     }
 
@@ -202,6 +233,7 @@ export class McpOdjemalec {
       } catch {
         continue;
       }
+      if (!sporocilo || typeof sporocilo !== "object") continue; // »null« ali stevilo je veljaven JSON, ni pa sporocilo
       const id = typeof sporocilo.id === "number" ? sporocilo.id : null;
       if (id === null) continue;
       const cak = this.cakajoci.get(id);
@@ -209,7 +241,8 @@ export class McpOdjemalec {
       this.cakajoci.delete(id);
       clearTimeout(cak.casovnik);
       if (sporocilo.error && typeof sporocilo.error === "object") {
-        const msg = String((sporocilo.error as Record<string, unknown>).message ?? "Napaka MCP streznika");
+        const sp = (sporocilo.error as Record<string, unknown>).message;
+        const msg = typeof sp === "string" ? sp : "Napaka MCP streznika"; // String() na tujem predmetu lahko vrze
         cak.reject(new Error(msg));
       } else {
         cak.resolve(sporocilo.result);
@@ -301,7 +334,12 @@ export class McpOdjemalec {
     return await this.zahteva("tools/call", { name: imeOrodja, arguments: argumenti });
   }
 
-  async zapri(): Promise<void> {
+  /** Vsak klic vrne isto obljubo: kdor zapre drugi, pocaka na konec procesa in ne vrne prej. */
+  zapri(): Promise<void> {
+    return (this.zapiranje ??= this.zapriEnkrat());
+  }
+
+  private async zapriEnkrat(): Promise<void> {
     this.zaprto = true;
     this.zavrniVse(new Error("MCP odjemalec je zaprt."));
     if (this.vticnica) {
@@ -311,8 +349,20 @@ export class McpOdjemalec {
     if (this.proces) {
       const p = this.proces;
       this.proces = null;
+      const ubij = this.ubij ?? ((signal: NodeJS.Signals) => void p.kill(signal));
       p.stdin.end();
-      p.kill();
+      ubij("SIGTERM");
+      // pocakaj na izhod; proces, ki SIGTERM prezre, po roku dobi SIGKILL; ce jedro izhoda ne javi, po se enem roku ne cakamo vec
+      await new Promise<void>((konec) => {
+        if (p.exitCode !== null || p.signalCode !== null) return konec();
+        const cas = setTimeout(() => ubij("SIGKILL"), 1500);
+        const obup = setTimeout(konec, 4500);
+        p.once("exit", () => {
+          clearTimeout(cas);
+          clearTimeout(obup);
+          konec();
+        });
+      });
     }
   }
 }
