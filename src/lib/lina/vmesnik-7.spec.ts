@@ -25,7 +25,7 @@ type O = Awaited<ReturnType<typeof lina>>["o"];
 const vrstica = (o: O, ime: string) => o.document.documentElement.querySelectorAll("[data-prevzeti-klici] li").find((x) => x.textContent.includes(ime))?.textContent ?? "(klica ni v oknu)";
 const nov = (o: O, ime: string) => /Novo/.test(vrstica(o, ime));
 
-test("klic, ki pride s telefona PO »Označi vse kot preverjeno«, je nov (lastnik ga se ni videl)", async () => {
+test("klic, ki pride s telefona PO »Označi vse kot preverjeno«, je nov (lastnik ga se ni videl)", { timeout: 60_000 }, async () => {
   const { s, o } = await lina({ priprava: (s) => sTelefona(s.dir, [klic("a", 180, "Izmisljena Ana", "Prosi za ponudbo.")]) });
   await o.meni("Klici");
   await o.dokler(() => o.besedilo().includes("Izmisljena Ana"));

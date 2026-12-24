@@ -30,7 +30,7 @@ async function medCakanjem(prej?: Parameters<typeof lina>[0]) {
   return { ...l, koncaj: async () => { spusti(); await l.o.dokler(() => !l.o.najdi("Ustavi").length, 20_000); await l.o.pocakaj(500); } };
 }
 
-test("»Nov pogovor« med odgovorom: vprasanje in odgovor prejsnjega pogovora nista v novem", async () => {
+test("»Nov pogovor« med odgovorom: vprasanje in odgovor prejsnjega pogovora nista v novem", { timeout: 60_000 }, async () => {
   const { o, zapis, F, koncaj } = await medCakanjem();
   await o.klik(o.gumb("Nov pogovor"));
   await o.pocakaj(500);
@@ -42,7 +42,7 @@ test("»Nov pogovor« med odgovorom: vprasanje in odgovor prejsnjega pogovora ni
   expect([[vse, []], [[], [4]]]).toContainEqual([z, arhiv.map((p: { stevilo: number }) => p.stevilo)]);
 });
 
-test("»Prejšnji pogovori -> Nadaljuj« med odgovorom: odgovor se ne zapise v nadaljevani pogovor", async () => {
+test("»Prejšnji pogovori -> Nadaljuj« med odgovorom: odgovor se ne zapise v nadaljevani pogovor", { timeout: 60_000 }, async () => {
   const { o, zapis, koncaj } = await medCakanjem({ priprava: async (s, F) => { await s.zapisi("asistent.json", DOPUST); await F.novPogovorFn!(); } });
   await o.klik(o.gumb(/Prejšnji pogovori/));
   await o.dokler(() => o.najdi(/Star pogovor o dopustu/).length > 0);

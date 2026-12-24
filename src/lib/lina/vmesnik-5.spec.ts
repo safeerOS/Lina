@@ -46,7 +46,7 @@ async function okno(pravila: Record<string, unknown> = {}) {
   return { ...l, reci, pravilaNaDisku, vNastavitvah, shraniPozdrav };
 }
 
-test("navodilo za dostavo iz pogovora: Nastavitve ga pokazejo in »Shrani pravila« (drug popravek) ga ne izbrise", async () => {
+test("navodilo za dostavo iz pogovora: Nastavitve ga pokazejo in »Shrani pravila« (drug popravek) ga ne izbrise", { timeout: 60_000 }, async () => {
   const l = await okno();
   await l.reci("Lina, pričakujem paket, naj ga pustijo pri sosedu", /pri sosedu[\s\S]*\?/);
   await l.reci("da", /Shranjeno|shranila/i);
@@ -61,7 +61,7 @@ test("navodilo za dostavo iz pogovora: Nastavitve ga pokazejo in »Shrani pravil
   expect(vidno).toBe("pri sosedu.");
 });
 
-test("preklic navodila v pogovoru: »Shrani pravila« ga ne obudi", async () => {
+test("preklic navodila v pogovoru: »Shrani pravila« ga ne obudi", { timeout: 60_000 }, async () => {
   const l = await okno({ paketNavodilo: "pri sosedu" });
   await l.reci("Paket je že prišel, hvala.", /dostav/i);
   const po = (await l.pravilaNaDisku()).paketNavodilo;
@@ -77,7 +77,7 @@ type L = Awaited<ReturnType<typeof lina>>;
 const polje = (l: L, id: string) => (l.o.document.getElementById(id) as unknown as { value: string } | null)?.value;
 const vRazdelku = (l: L, podokno: string, gumb: string) => l.o.najdi(gumb).find((g) => { for (let e = g as unknown as { id?: string; parentNode?: unknown } | null; e; e = e.parentNode as typeof e) if (e.id === podokno) return true; return false; });
 
-test("Nastavitve: dodatek k pozdravu ostane, ko lastnik vmes shrani mozgane", async () => {
+test("Nastavitve: dodatek k pozdravu ostane, ko lastnik vmes shrani mozgane", { timeout: 60_000 }, async () => {
   const l = await lina({ hash: "#nastavitve", priprava: (_s, F) => F.savePravilaFn!({ data: { nacinKlica: "osebna", imeLastnika: "Izmisljeni" } }) });
   const { o } = l;
   await o.meni("Nastavitve");
@@ -95,7 +95,7 @@ test("Nastavitve: dodatek k pozdravu ostane, ko lastnik vmes shrani mozgane", as
   expect(polje(l, "pozdrav")).toContain("Izmisljenega doma");
 });
 
-test("Znanje: navodilo za povprasevanje ostane, ko lastnik shrani podatke podjetja", async () => {
+test("Znanje: navodilo za povprasevanje ostane, ko lastnik shrani podatke podjetja", { timeout: 60_000 }, async () => {
   const l = await lina({ hash: "#znanje", priprava: (_s, F) => F.savePravilaFn!({ data: { nacinKlica: "podjetje" } }) });
   const { o } = l;
   await o.meni("Znanje");

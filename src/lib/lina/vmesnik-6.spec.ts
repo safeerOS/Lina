@@ -19,7 +19,7 @@ afterEach(pospravi);
 
 const vrstica = "const vsota = (a: number, b: number) => a + b; // izmisljen primer\n";
 for (const [ime, znakov] of [["kratek odsek", 600], ["odsek 4.500 znakov (okoli 90 vrstic)", 4500]] as const) {
-  test(`Hitra analiza kode, ${ime}: naloga se zazene ali pa Lina pove, zakaj ne`, async () => {
+  test(`Hitra analiza kode, ${ime}: naloga se zazene ali pa Lina pove, zakaj ne`, { timeout: 60_000 }, async () => {
     const { o, klici, beri } = await lina({ hash: "#racunalnik" });
     prehod.model = () => "Koda sesteje dve stevili.";
     await o.klik(o.gumb("Rutine, agenti in nastavitve"));

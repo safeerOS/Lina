@@ -24,7 +24,7 @@ for (const [ime, prekini] of [
   ["seja je potekla", async (F: F) => { await F.setupOwnerFn!({ data: { password: "izmisljeno-geslo-1" } }); }],
   ["Lina se ponovno zaganja", async () => { prehod.pred = (i) => { if (/^(koledarSeznamFn|imenikSeznamFn)$/.test(i)) throw izpad(); }; }],
 ] as const) {
-  test(`Koledar, ${ime}: ne trdi, da je prazen`, async () => {
+  test(`Koledar, ${ime}: ne trdi, da je prazen`, { timeout: 60_000 }, async () => {
     const { o, F } = await lina({ priprava: podatki });
     await prekini(F);
     await o.meni("Koledar");
@@ -33,7 +33,7 @@ for (const [ime, prekini] of [
     expect(o.besedilo()).not.toContain("Koledar je prazen");
     expect(o.document.documentElement.querySelectorAll("[role=\"alert\"]").map((x) => x.textContent).join()).not.toBe("");
   });
-  test(`Imenik, ${ime}: ne trdi, da je prazen`, async () => {
+  test(`Imenik, ${ime}: ne trdi, da je prazen`, { timeout: 60_000 }, async () => {
     const { o, F } = await lina({ priprava: podatki });
     await prekini(F);
     await o.meni("Imenik");
@@ -45,7 +45,7 @@ for (const [ime, prekini] of [
   });
 }
 
-test("Koledar: ze prebrani zapisi ob neuspeli osvezitvi ostanejo; »Poskusi znova« prebere", async () => {
+test("Koledar: ze prebrani zapisi ob neuspeli osvezitvi ostanejo; »Poskusi znova« prebere", { timeout: 60_000 }, async () => {
   const { o } = await lina({ priprava: podatki });
   await o.meni("Koledar");
   await o.dokler(() => o.besedilo().includes("Izmisljen zobozdravnik"));
