@@ -612,6 +612,8 @@ export function izmenjajSinhron(zahteva: ZahtevaSinhron, dir?: string, odv: { zd
       const lokalni = await readJsonFile<SporociloAsistenta[]>(root, "asistent.json");
       const zapisi = (Array.isArray(lokalni) ? lokalni : []).filter((s) => s && typeof s.besedilo === "string");
       const zasebniZapisi = zasebnaSporocila(zapisi);
+      // do meje so samo v nadaljevanem starejsem pogovoru (»Nadaljuj«): ostanejo na racunalniku, v dnevnik sinhronizacije ne gredo (F3)
+      const podMejo = zapisi.filter((s) => Date.parse(s.cas) <= meja);
       const znaniZapisi = new Map<string, SporociloAsistenta>();
       const jeIzrecnoZasebno = (s: SporociloAsistenta) => s.zasebno === true || s.izVirov === true || jePodatek(s);
       for (const s of zapisi) {
@@ -681,8 +683,8 @@ export function izmenjajSinhron(zahteva: ZahtevaSinhron, dir?: string, odv: { zd
       // Odgovor posodobljenega telefona brez oznake podatek je navaden samo, ce pred njim v pogovoru ni izrecno zasebnega: odgovora, izpeljanega iz njega,
       // telefon ne oznaci. Sicer (star telefon, njegovi zapisi pred posodobitvijo) ostane brez odlocitve, torej zaseben (zasebnaSporocila).
       const noviOdgovori = new Set(noviIzTelefona.filter((p) => p.vloga === "lina" && !p.podatek && Date.parse(p.cas) > zmozenOd).map(idPogovora));
-      let prejZasebno = false;
-      const neobrezen: SporociloAsistenta[] = predRezom.map((x) => {
+      let prejZasebno = podMejo.some(jeIzrecnoZasebno);
+      const izStanja = predRezom.map((x): SporociloAsistenta => {
         const { podatek, ...p } = x.p;
         const z = znaniZapisi.get(x.id);
         const s: SporociloAsistenta = z ? { ...z, ...(x.oznacilTelefon ? { izVirov: true as const } : {}) }
@@ -690,9 +692,10 @@ export function izmenjajSinhron(zahteva: ZahtevaSinhron, dir?: string, odv: { zd
         prejZasebno ||= jeIzrecnoZasebno(s);
         return s;
       });
-      const zeljen = neobrezen.slice(neobrezen.length - st.pogovor.length);
+      const neobrezen = [...podMejo, ...izStanja];
+      const zeljen = neobrezen.slice(-MEJA_SPOROCIL);
       // tudi sporocila, ki jih meja takoj odreze: v spomin gredo vseeno
-      const idZasebnih = (samoIzrecno: boolean) => ((zasebna) => new Set(predRezom.filter((_, i) => zasebna.has(neobrezen[i]!)).map((x) => x.id)))(zasebnaSporocila(neobrezen, samoIzrecno));
+      const idZasebnih = (samoIzrecno: boolean) => ((zasebna) => new Set(predRezom.filter((_, i) => zasebna.has(izStanja[i]!)).map((x) => x.id)))(zasebnaSporocila(neobrezen, samoIzrecno));
       zasebni = idZasebnih(false);
       izrecnoZasebni = idZasebnih(true);
       if (sprememba || JSON.stringify(Array.isArray(lokalni) ? lokalni : []) !== JSON.stringify(zeljen)) {
