@@ -286,11 +286,11 @@ export async function preberiPovzetek(root: string, tudiZasebno: boolean): Promi
  */
 export async function posodobiPovzetek(root: string, zgodovina: SporociloAsistenta[], brain: Record<string, unknown> & { key: string }, klic: KlicModela = callProvider as unknown as KlicModela): Promise<void> {
   if (povzemanje.has(root)) return;
+  const izbris = stevecIzbrisaSpomina(root); // pred prvim cakanjem: zgodovina je od tega trenutka
   // S7: ob zasebnem pravilu pogovor lastnika ne gre v oblak (tudi njegovo prilepljeno besedilo); napaka branja nastavitev = ne povzemaj
   if (brain.provider !== "custom" && (await zasebnoPraviloVklopljeno(root))) return;
   povzemanje.add(root);
   try {
-    const izbris = stevecIzbrisaSpomina(root);
     // Okno pri NAJDALJSEM novem sporocilu (N10): obrati, ki ob dolgem sporocilu izpadejo, morajo biti ze v povzetku.
     const prvoVOknu = zgodovinaVMeji(zgodovina, "x".repeat(MEJA_BESEDILA), MEJA_VHODA, MEJA_POVZETKA + 80)[0];
     // Odgovori na priponke (vsebina datoteke) ne gredo v trajni povzetek (S2).
@@ -333,9 +333,11 @@ export async function posodobiPovzetek(root: string, zgodovina: SporociloAsisten
       vsebinaKlica: false,
     });
     const besedilo = r.ok && r.text ? hideSecret(r.text, brain.key).replace(/\s+/g, " ").trim().slice(0, MEJA_POVZETKA) : "";
-    // Lastnik je med povzemanjem izbrisal spomin (N10): povzetka izbrisanega pogovora ne zapisemo znova.
+    // Lastnik je med povzemanjem izbrisal spomin (N10), umaknil izmenjavo ali zacel nov pogovor: povzetka prejsnjega stanja ne zapisemo.
     // Povzetek pokrije vsa izpadla sporocila (prejsnja + nova), zato doStevilo steje sporocila s casom do med vsemi izpadlimi.
-    if (besedilo && stevecIzbrisaSpomina(root) === izbris) await writeJson(root, DATOTEKA_POVZETKA, { do: izpadli.at(-1)!.cas, doStevilo: vsiIzpadli.filter((x) => x.cas === izpadli.at(-1)!.cas).length, besedilo, ...(brezZasebnega ? { brezZasebnega: true } : {}) });
+    if (besedilo) await vVrstiPogovora(root, async () => {
+      if (stevecIzbrisaSpomina(root) === izbris) await writeJson(root, DATOTEKA_POVZETKA, { do: izpadli.at(-1)!.cas, doStevilo: vsiIzpadli.filter((x) => x.cas === izpadli.at(-1)!.cas).length, besedilo, ...(brezZasebnega ? { brezZasebnega: true } : {}) });
+    });
   } catch {
     // povzetek je samo pomoc: brez njega deluje kot doslej
   } finally {
@@ -413,7 +415,8 @@ async function zapisiNova(root: string, nova: readonly SporociloAsistenta[], zas
  */
 async function dodajVPogovor(root: string, nova: SporociloAsistenta[], odlocitev: boolean | undefined, spomin: readonly [lastnik: string, lina: string] | null): Promise<SporociloAsistenta[]> {
   const zasebno = nova.some(jePodatek) || odlocitev;
-  const zgodovina = await vVrstiPogovora(root, async () => {
+  const casSporocila = (vloga: SporociloAsistenta["vloga"]) => nova.find((s) => s.vloga === vloga)?.cas ?? new Date().toISOString();
+  return vVrstiPogovora(root, async () => {
     // listina se veze po casu zadnjega Lininega sporocila (spodaj): oznako dobi isto sporocilo, ne samo tisto z vabilom v besedilu
     const ponudba = ponujenaListina.get(root);
     const vezana = ponudba !== undefined && Date.now() - ponudba.od <= ROK_PONUDBE_ZAPISA_MS;
@@ -426,6 +429,8 @@ async function dodajVPogovor(root: string, nova: SporociloAsistenta[], odlocitev
       const zadnja = zgodovina.length - 1;
       return zgodovina.map((x, i) => (i === zadnja && x.vloga === "lina" ? { ...x, besedilo: `${x.besedilo}\n\n${opomba}` } : x));
     }
+    // v isti vrsti, s casi sporocil in samo, ce je izmenjava v pogovoru: izbris pogovora ali umik izmenjave zapis vedno najde
+    if (spomin) await zapisiIzmenjavo(root, spomin[0], spomin[1], [casSporocila("lastnik"), casSporocila("lina")], zasebno === undefined ? undefined : !zasebno);
     const linaCas = [...oznacena].reverse().find((x) => x.vloga === "lina")?.cas;
     if (ponudba && linaCas) {
       ponujenaListina.delete(root);
@@ -433,8 +438,6 @@ async function dodajVPogovor(root: string, nova: SporociloAsistenta[], odlocitev
     }
     return zgodovina;
   });
-  if (spomin) await zapisiIzmenjavo(root, spomin[0], spomin[1], new Date(), zasebno === undefined ? undefined : !zasebno);
-  return zgodovina;
 }
 
 /**

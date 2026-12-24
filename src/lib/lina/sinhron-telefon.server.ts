@@ -107,6 +107,11 @@ type Stanje = {
   navodila: { rev: number; n: NavodilaSinhron } | null;
   /** Id klicev, izbrisanih na telefonu ali po roku hrambe (naloga 17r2): ne sprejmejo se vec, mapa klica se izbrise. */
   izbrisani: string[];
+  /**
+   * Vloga in cas sporocil, umaknjenih z »Uredi in pošlji znova« ali izbrisanih s pogovorom, ki jih meja ne pokrije: telefon jih ima se vedno in jih
+   * posilja, v pogovor in spomin ne pridejo vec.
+   */
+  umaknjeni: string[];
   /** Prva izmenjava s telefonom, ki pozna oznako podatek (ISO). Zapise od prej je naredil telefon 0.2.63 brez nje: brez oznake niso dokazano navadni. */
   zmozenOd?: string;
 };
@@ -146,7 +151,7 @@ export const PRIHODNOST_KLICA_MS = 86_400_000;
 
 export class NapakaSinhron extends Error {}
 
-const prazno = (): Stanje => ({ epoha: randomBytes(8).toString("hex"), rev: 0, klici: [], pogovor: [], navodila: null, izbrisani: [] });
+const prazno = (): Stanje => ({ epoha: randomBytes(8).toString("hex"), rev: 0, klici: [], pogovor: [], navodila: null, izbrisani: [], umaknjeni: [] });
 const imaPrepis = (k: KlicSinhron) => Array.isArray(k.prepisPogovora) && k.prepisPogovora.length > 0;
 
 function besedilo(v: unknown, meja: number, ime: string): string {
@@ -302,9 +307,14 @@ export function idPogovora(p: PogovorSinhron): string {
   return createHash("sha256").update(`${p.vloga}\n${p.cas}\n${p.besedilo}`).digest("hex").slice(0, 24);
 }
 
+const kljucUmika = (p: { vloga: string; cas: string }) => `${p.vloga} ${p.cas}`;
+
 let vrsta: Promise<unknown> = Promise.resolve();
-/** Zapisi stanja se izvajajo drug za drugim (dva telefona ob istem casu ne smeta izgubiti revizij). */
-function zaporedno<T>(f: () => Promise<T>): Promise<T> {
+/**
+ * Zapisi stanja se izvajajo drug za drugim (dva telefona ob istem casu ne smeta izgubiti revizij). V isti vrsti teceta izbris pogovora in umik
+ * izmenjave (pred vVrstiPogovora): sporocila, ki so pravkar prisla s telefona, so takrat ze v spominu.
+ */
+export function zaporedno<T>(f: () => Promise<T>): Promise<T> {
   const r = vrsta.then(f, f);
   vrsta = r.catch(() => undefined);
   return r;
@@ -324,7 +334,21 @@ async function preberiStanje(root: string): Promise<Stanje> {
   const klici = s.klici.filter((x) => vnos(x, "k") && typeof x.k.id === "string");
   const pogovor = s.pogovor.filter((x) => vnos(x, "p") && typeof x.id === "string" && typeof x.p.cas === "string");
   const izbrisani = Array.isArray(s.izbrisani) ? s.izbrisani.filter((x): x is string => typeof x === "string" && ID_KLICA.test(x)).slice(-MEJA_IZBRISANIH) : [];
-  return { epoha: typeof s.epoha === "string" && /^[0-9a-f]{16}$/.test(s.epoha) ? s.epoha : randomBytes(8).toString("hex"), rev: s.rev, klici, pogovor, navodila: s.navodila ?? null, izbrisani, ...(Number.isFinite(Date.parse(String(s.zmozenOd))) ? { zmozenOd: s.zmozenOd } : {}) };
+  const umaknjeni = Array.isArray(s.umaknjeni) ? s.umaknjeni.filter((x) => typeof x === "string") : [];
+  return { epoha: typeof s.epoha === "string" && /^[0-9a-f]{16}$/.test(s.epoha) ? s.epoha : randomBytes(8).toString("hex"), rev: s.rev, klici, pogovor, navodila: s.navodila ?? null, izbrisani, umaknjeni, ...(Number.isFinite(Date.parse(String(s.zmozenOd))) ? { zmozenOd: s.zmozenOd } : {}) };
+}
+
+/**
+ * Stanje sinhronizacije je kopija pogovora: iz njega gredo prejsnji pogovori (do meje, kot ob izmenjavi) in `umaknjena` sporocila. Kar je na telefonu,
+ * tam ostane. Klice se v zaporedno.
+ */
+export async function pozabiVSinhronu(root: string, umaknjena: ReadonlyArray<{ vloga: string; cas: string }> = []): Promise<void> {
+  const st = await preberiStanje(root).catch(() => null);
+  if (!st?.rev) return; // telefona ni ali stanje ni berljivo: takrat stoji tudi sinhronizacija in nicesar ne vrne
+  const meja = await (await import("./pogovori-arhiv.server.ts")).mejaPogovora(root);
+  st.umaknjeni = [...st.umaknjeni, ...umaknjena.map(kljucUmika)].slice(-MEJA_IZBRISANIH);
+  st.pogovor = st.pogovor.filter((x) => Date.parse(x.p.cas) > meja && !st.umaknjeni.includes(kljucUmika(x.p)));
+  await writeJson(root, DATOTEKA_SINHRON, st);
 }
 
 /** null = pravil ni mogoce prebrati (pokvarjen pravila.json): zasilnih 90 dni ne posljemo telefonu, da po njih ne brise (slepi pregled 21r #1). */
@@ -584,7 +608,7 @@ export function izmenjajSinhron(zahteva: ZahtevaSinhron, dir?: string, odv: { zd
     let meja = -Infinity; // prebrana v vrsti pogovora (skupaj z asistent.json)
     const dodajPogovor = (p: PogovorSinhron): boolean => {
       const id = idPogovora(p);
-      if (znaniPogovor.has(id) || Date.parse(p.cas) <= meja) return false;
+      if (znaniPogovor.has(id) || Date.parse(p.cas) <= meja || st.umaknjeni.includes(kljucUmika(p))) return false;
       st.rev += 1;
       st.pogovor.push({ rev: st.rev, id, p });
       znaniPogovor.add(id);

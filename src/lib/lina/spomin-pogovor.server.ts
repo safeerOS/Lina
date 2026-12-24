@@ -5,12 +5,13 @@
  * modela (isti za vse ponudnike). Klici tajnice ga ne dobijo (seja »asistent«). Napaka spomina nikoli ne podre pogovora.
  * V dnevnik gredo samo stevila. Komentarji so brez sumnikov.
  */
+import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { mkdir, open, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
-import { isci, izbrisiVse, jeSpominBazeVklopljen, nastaviSpominBaze, sledeciObrati, zapisiObrat, type ObratZapis } from "./spomin-baza.server.ts";
-import { resolveDataDir } from "./store.server.ts";
+import { isci, izbrisiObrate, izbrisiVse, jeSpominBazeVklopljen, nastaviSpominBaze, sledeciObrati, zapisiObrat, type ObratZapis } from "./spomin-baza.server.ts";
+import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 
 export const SEJA_ASISTENTA = "asistent";
 
@@ -19,7 +20,23 @@ export const SEJA_ASISTENTA = "asistent";
  * (samo dopisovanje, 0600). Dogovor se ne izgubi, ce povzetek ne nastane. Izbris spomina ga pocisti.
  */
 export const ARHIV_POGOVORA = "asistent-arhiv.jsonl";
-type VrsticaPogovora = { vloga: string; cas: string; besedilo?: string };
+/** Izmenjave, umaknjene z »Uredi in pošlji znova« (pogovor-ponovi.server.ts). */
+export const DATOTEKA_ZAVRZENO = "pogovor-zavrzeno.jsonl";
+/** { cas, id }: cas zadnjega sporocila pred »Nov pogovor« (mejaPogovora v pogovori-arhiv.server.ts) in id trenutnega pogovora. */
+export const MEJA_POGOVORA = "pogovor-meja.json";
+export type VrsticaPogovora = { vloga: string; cas: string; besedilo?: string };
+
+/**
+ * Id trenutnega pogovora (isti dobi njegova datoteka arhiva): nosijo ga vrstice ARHIV_POGOVORA in DATOTEKA_ZAVRZENO, da izbris pogovora najde
+ * natanko svoje. `novi`: nadaljevan pogovor obdrzi svojega. Klice se v vVrstiPogovora.
+ */
+export async function idTrenutnegaPogovora(root: string, novi?: string): Promise<string> {
+  const m = await readJsonFile<{ cas?: unknown; id?: unknown }>(root, MEJA_POGOVORA).catch(() => null);
+  if (!novi && typeof m?.id === "string" && /^[a-f0-9]{16}$/.test(m.id)) return m.id;
+  const id = novi ?? randomBytes(8).toString("hex");
+  await writeJson(root, MEJA_POGOVORA, { ...m, id });
+  return id;
+}
 /** Besedilo, kot ga vidi telefon (sinhron-telefon.server.ts: zaTelefon, MEJA_BESEDILA = 2000): prvih 2000 znakov, brez razpolovljenega
  * znaka. Skrajsano besedilo s telefona in celo besedilo na racunalniku se tako se vedno ujemata (N8). */
 const besediloZaTelefon = (b: unknown): string => {
@@ -45,11 +62,12 @@ export async function arhivirajIzpadla(root: string, prej: readonly VrsticaPogov
   if (!izpadla.length) return 0;
   const mapa = resolveDataDir(root);
   await mkdir(mapa, { recursive: true, mode: 0o700 });
+  const pogovor = await idTrenutnegaPogovora(mapa);
   const pot = path.join(mapa, ARHIV_POGOVORA);
   // O_NOFOLLOW: podtaknjena simbolna povezava na mestu arhiva ne preusmeri zapisa in chmod v tujo datoteko
   const fh = await open(pot, constants.O_APPEND | constants.O_CREAT | constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0), 0o600);
   try {
-    await fh.appendFile(izpadla.map((s) => JSON.stringify(s)).join("\n") + "\n");
+    await fh.appendFile(izpadla.map((s) => JSON.stringify({ ...s, pogovor })).join("\n") + "\n");
     await fh.chmod(0o600).catch(() => undefined);
   } finally {
     await fh.close();
@@ -61,18 +79,29 @@ export const NAJVEC_PRIKLICANIH = 6;
 const NAJVEC_SLEDECIH = 4;
 const NAJVEC_ZNAKOV_OBRATA = 300;
 
-/** Zapise izmenjavo (najprej lastnik, nato Lina). navadno: glej ObratVnos. Vrne stevilo zapisanih obratov; napaka = 0. */
-export async function zapisiIzmenjavo(root: string, lastnik: string, lina: string, cas: Date = new Date(), navadno?: boolean): Promise<number> {
+/**
+ * Zapise izmenjavo (najprej lastnik, nato Lina). cas: casa obeh sporocil v pogovoru, po njiju ju najde pozabiIzmenjave. navadno: glej ObratVnos.
+ * Vrne stevilo zapisanih obratov; napaka = 0.
+ */
+export async function zapisiIzmenjavo(root: string, lastnik: string, lina: string, cas: Date | readonly [lastnik: string, lina: string] = new Date(), navadno?: boolean): Promise<number> {
+  const [casLastnika, casLine] = cas instanceof Date ? [cas, cas] : cas;
   let zapisanih = 0;
   try {
-    for (const [vloga, besedilo] of [["uporabnik", lastnik], ["lina", lina]] as const) {
-      const r = await zapisiObrat({ seja: SEJA_ASISTENTA, vloga, besedilo, cas, ...(navadno === undefined ? {} : { navadno }) }, { dir: root });
+    for (const [vloga, besedilo, casObrata] of [["uporabnik", lastnik, casLastnika], ["lina", lina, casLine]] as const) {
+      const r = await zapisiObrat({ seja: SEJA_ASISTENTA, vloga, besedilo, cas: casObrata, ...(navadno === undefined ? {} : { navadno }) }, { dir: root });
       if (r.zapisano) zapisanih += 1;
     }
   } catch {
     console.warn(`lina spomin-pogovor: zapis ni uspel (zapisanih=${zapisanih})`);
   }
   return zapisanih;
+}
+
+const zaSpomin = (v: readonly VrsticaPogovora[]) => v.map((s) => ({ vloga: s.vloga === "lina" ? "lina" : "uporabnik", cas: Date.parse(s.cas), besedilo: s.besedilo ?? "" }));
+
+/** Izbrisan pogovor ali umaknjena izmenjava ne sme vec v priklic. `druga`: sporocila, ki ostanejo (v dvomu ostane tudi njihov zapis). Napaka vrze. */
+export function pozabiIzmenjave(root: string, sporocila: readonly VrsticaPogovora[], druga: readonly VrsticaPogovora[]): Promise<number> {
+  return izbrisiObrate(SEJA_ASISTENTA, zaSpomin(sporocila), zaSpomin(druga), { dir: root });
 }
 
 /** Ena vrstica za model: datum, kdo, besedilo (ena vrstica, omejena dolzina). */
@@ -124,22 +153,25 @@ export async function nastaviSpominPogovorov(vklop: unknown, token: string | nul
   return { vklopljen: await nastaviSpominBaze(vklop, root) };
 }
 
-/** Stevec izbrisov spomina na koren: povzemanje v ozadju (asistent-pogovor.server.ts) po izbrisu ne zapise starega povzetka (N10). */
+/** Stevec izbrisov na koren: povzemanje v ozadju (asistent-pogovor.server.ts) po izbrisu, umiku ali »Nov pogovor« ne zapise starega povzetka (N10). */
 const izbrisi = new Map<string, number>();
 export function stevecIzbrisaSpomina(root: string): number {
   return izbrisi.get(root) ?? 0;
+}
+export function zavrziPovzemanje(root: string): void {
+  izbrisi.set(root, stevecIzbrisaSpomina(root) + 1);
 }
 
 /** »Izbriši vse pogovore iz spomina« (gumb uporabnika v Nastavitvah, s potrditvijo v vmesniku). Stikalo ostane, kot je. */
 export async function izbrisiSpominPogovorov(token: string | null, dir?: string): Promise<{ izbrisanih: number }> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
-  izbrisi.set(root, stevecIzbrisaSpomina(root) + 1);
+  zavrziPovzemanje(root);
   const izbrisanih = (await izbrisiVse({ dir: root })).izbrisanihDatotek;
   // povzetek starejsega pogovora (asistent-pogovor.server.ts) je izpeljan iz pogovorov: ob izbrisu spomina gre tudi on
   await rm(path.join(root, "asistent-povzetek.json"), { force: true });
   await rm(path.join(root, ARHIV_POGOVORA), { force: true });
-  await rm(path.join(root, "pogovor-zavrzeno.jsonl"), { force: true });
+  await rm(path.join(root, DATOTEKA_ZAVRZENO), { force: true });
   // F3: tudi arhivirani pogovori (pogovori-arhiv.server.ts) so pogovori v spominu
   for (const ime of await readdir(root).catch(() => [] as string[])) if (/^pogovor-arhiv-[a-f0-9]{16}\.json$/.test(ime)) await rm(path.join(root, ime), { force: true });
   return { izbrisanih };

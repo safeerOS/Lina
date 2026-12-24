@@ -65,6 +65,9 @@ export class SpominBazaPokvarjena extends Error {
   }
 }
 
+/** Baze ni mogoce brati in ponovni poskus ne pomaga (zaklenjena baza ni med temi): priklica iz nje ni, izbris vsega spomina (izbrisiVse) deluje. */
+export const jeNeberljivSpomin = (e: unknown): boolean => e instanceof SpominBazaPokvarjena || e instanceof SpominBazaNeveljavna || e instanceof SpominBazaNiPodprta;
+
 export type VlogaObrata = "klicatelj" | "uporabnik" | "lina" | "sistem" | (string & {});
 
 export type ObratVnos = {
@@ -578,6 +581,37 @@ async function odpriBazo(root: string, ustvari: boolean): Promise<DatabaseSync |
   }
 }
 
+/** Izbrise obrate (vsebina, indeks FTS5, stevec seje) v ENI transakciji. */
+function izbrisiVrstice(db: DatabaseSync, vrstice: readonly Record<string, unknown>[]): void {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const brisiFts = db.prepare(
+      "INSERT INTO obrati_fts(obrati_fts, rowid, besedilo) VALUES('delete', ?, ?)",
+    );
+    const brisiObrat = db.prepare("DELETE FROM obrati WHERE id = ?");
+    const posodobiSejo = db.prepare(
+      "UPDATE seje SET stevilo_obratov = MAX(0, stevilo_obratov - 1) WHERE seja = ?",
+    );
+    for (const r of vrstice) {
+      const rid = Number(r.id);
+      const rBesedilo = String(r.besedilo ?? "");
+      const rSeja = String(r.seja ?? "");
+      brisiFts.run(rid, rBesedilo);
+      brisiObrat.run(rid);
+      posodobiSejo.run(rSeja);
+    }
+    db.exec("DELETE FROM seje WHERE stevilo_obratov <= 0");
+    db.exec("COMMIT");
+  } catch (error) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      // ze razveljavljeno
+    }
+    throw error;
+  }
+}
+
 async function omejiVelikost(
   db: DatabaseSync,
   root: string,
@@ -606,33 +640,7 @@ async function omejiVelikost(
       .all(zaIzbris);
     if (stari.length === 0) break;
 
-    db.exec("BEGIN IMMEDIATE");
-    try {
-      const brisiFts = db.prepare(
-        "INSERT INTO obrati_fts(obrati_fts, rowid, besedilo) VALUES('delete', ?, ?)",
-      );
-      const brisiObrat = db.prepare("DELETE FROM obrati WHERE id = ?");
-      const posodobiSejo = db.prepare(
-        "UPDATE seje SET stevilo_obratov = MAX(0, stevilo_obratov - 1) WHERE seja = ?",
-      );
-      for (const r of stari) {
-        const rid = Number(r.id);
-        const rBesedilo = String(r.besedilo ?? "");
-        const rSeja = String(r.seja ?? "");
-        brisiFts.run(rid, rBesedilo);
-        brisiObrat.run(rid);
-        posodobiSejo.run(rSeja);
-      }
-      db.exec("DELETE FROM seje WHERE stevilo_obratov <= 0");
-      db.exec("COMMIT");
-    } catch (error) {
-      try {
-        db.exec("ROLLBACK");
-      } catch {
-        // ze razveljavljeno
-      }
-      throw error;
-    }
+    izbrisiVrstice(db, stari);
 
     skupajIzbrisanih += stari.length;
 
@@ -850,6 +858,65 @@ export async function isci(
     const izbrani = zliziPoNovosti(zadetki).slice(0, meja);
     console.info(`lina spomin-baza: zadetkov=${izbrani.length}`);
     return izbrani;
+  });
+}
+
+/** Sporocilo pogovora pri izbrisu iz spomina (cas v ms). */
+export type SporociloSpomina = { vloga: VlogaObrata; cas: number; besedilo: string };
+
+/**
+ * Besedilo za primerjavo sporocila z zapisom: zapisiObrat odstrani robne presledke, asistentPogovor lastnikovo in telefon vsako sporocilo skrajsa na
+ * 2000 znakov. Skrivnosti v spominu ni (jeSkrivnost), zato zanjo zapisa ne najdemo.
+ */
+const primerljivo = (b: unknown) => String(b ?? "").trim().slice(0, 2000).trim();
+
+/** Line do 0.2.64 so zapisale cas zapisa: lastnikov obrat je za sporocilom tudi za cas poznejsih klicev modela (prevod, drugo mnenje). */
+const OKNO_STAREGA_ZAPISA_MS = 5 * 60_000;
+
+/**
+ * Izbrise obrate, ki pripadajo `sporocila` (izbris pogovora, umik izmenjave). Zapis nosi cas sporocila, zato ga dolocita vloga in tocen cas.
+ * Star zapis (cas zapisa) je prvi za sporocilom z isto vlogo IN enakim besedilom, z njim drugi obrat istega zapisa (sosednji id, isti cas;
+ * besedilo je lahko nadomestno). Zapis, ki enako dobro ustreza sporocilu iz `druga` (drugi pogovori), ostane.
+ * Deluje tudi ob izklopljenem spominu; brez baze 0. Napaka vrze: klicatelj ne sme trditi, da je izbrisano.
+ */
+export async function izbrisiObrate(seja: string, sporocila: readonly SporociloSpomina[], druga: readonly SporociloSpomina[], moznosti?: { dir?: string }): Promise<number> {
+  const root = resolveDataDir(moznosti?.dir);
+  return vVrsti(async () => {
+    if (!(await poglejDatoteko(potiBaze(root).glavna)).obstaja) return 0;
+    const db = await odpriBazo(root, true);
+    if (!db) return 0;
+    try {
+      const obCasu = db.prepare("SELECT id, seja, vloga, besedilo, cas FROM obrati WHERE seja = ? AND cas = ?");
+      const poCasu = db.prepare("SELECT id, seja, vloga, besedilo, cas FROM obrati WHERE seja = ? AND cas > ? AND cas <= ? ORDER BY cas ASC, id ASC");
+      const enako = (s: SporociloSpomina, r: Record<string, unknown>) => s.vloga === r.vloga && primerljivo(s.besedilo) === primerljivo(r.besedilo);
+      const casiDrugih = new Set(druga.map((d) => `${d.vloga} ${d.cas}`));
+      const izbrani = new Map<number, Record<string, unknown>>();
+      for (const s of sporocila) {
+        if (!Number.isFinite(s.cas)) continue;
+        const dvom = (r: Record<string, unknown>) => druga.some((d) => d.cas >= s.cas && d.cas <= Number(r.cas) && enako(d, r));
+        const tocni = obCasu.all(seja, s.cas).filter((r) => r.vloga === s.vloga);
+        for (const r of tocni) if (!casiDrugih.has(`${s.vloga} ${s.cas}`) || (enako(s, r) && !dvom(r))) izbrani.set(Number(r.id), r);
+        if (tocni.length) continue;
+        const star = poCasu.all(seja, s.cas, s.cas + OKNO_STAREGA_ZAPISA_MS).find((r) => enako(s, r) && !izbrani.has(Number(r.id)));
+        if (!star || dvom(star)) continue;
+        const sosed = Number(star.id) + (star.vloga === "lina" ? -1 : 1);
+        for (const r of obCasu.all(seja, Number(star.cas))) if (r.id === star.id || (Number(r.id) === sosed && r.vloga !== star.vloga)) izbrani.set(Number(r.id), r);
+      }
+      if (izbrani.size) {
+        // tudi fizicno: prosti prostor se prepise z niclami, zlitje delov FTS5 odstrani besede izbrisanih, dnevnik WAL se izprazni
+        db.exec("PRAGMA secure_delete = ON");
+        izbrisiVrstice(db, [...izbrani.values()]);
+        db.exec("INSERT INTO obrati_fts(obrati_fts) VALUES('optimize')");
+        db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+      }
+      console.info(`lina spomin-baza: izbrisano_obratov=${izbrani.size}`);
+      return izbrani.size;
+    } catch (error) {
+      if (!jeNapakaPokvarjenosti(error)) throw error;
+      zapriIzPredpomnilnika(root);
+      console.warn("lina spomin-baza: datoteka je pokvarjena");
+      throw new SpominBazaPokvarjena();
+    }
   });
 }
 

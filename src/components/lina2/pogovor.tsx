@@ -799,9 +799,9 @@ export function AsistentPanel({
     if (caka) return;
     setNapaka("");
     const r = await pripraviPonovitevFn({ data: {} }).catch(() => null);
-    if (!r) return;
+    if (!r) { setNapaka(t("uiPoskusiZnova")); return; }
     if (!r.ok) {
-      setNapaka(t(r.razlog === "naloga-nastala" ? "pogovorPonoviNaloga" : r.razlog === "priponke" ? "pogovorPonoviPriponke" : r.razlog === "razveljavitev" ? "pogovorPonoviRazveljavitev" : "pogovorPonoviOstalo"));
+      setNapaka(t(r.razlog === "naloga-nastala" ? "pogovorPonoviNaloga" : r.razlog === "priponke" ? "pogovorPonoviPriponke" : r.razlog === "razveljavitev" ? "pogovorPonoviRazveljavitev" : r.razlog === "spomin" ? "pogovorPonoviSpomin" : "pogovorPonoviOstalo"));
       return;
     }
     setSporocila(r.zgodovina);

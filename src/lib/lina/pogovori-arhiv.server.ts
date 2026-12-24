@@ -4,19 +4,20 @@
  * shortcut: iskanje je podniz v pomnilniku (brez indeksa), ko bo arhiv velik, ga zamenja indeks.
  */
 import { randomBytes } from "node:crypto";
-import { readFile, rm } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { listDataFiles, readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
+import { listDataFiles, readJsonFile, resolveDataDir, writeJson, zamenjajDatoteko } from "./store.server.ts";
 import { requireOwner } from "./auth.server.ts";
-import { ARHIV_POGOVORA } from "./spomin-pogovor.server.ts";
-import { vVrstiPogovora, type SporociloAsistenta } from "./asistent-pogovor.server.ts";
+import { jeNeberljivSpomin } from "./spomin-baza.server.ts";
+import { ARHIV_POGOVORA, DATOTEKA_ZAVRZENO, MEJA_POGOVORA, idTrenutnegaPogovora, pozabiIzmenjave, zavrziPovzemanje, type VrsticaPogovora } from "./spomin-pogovor.server.ts";
+import { MEJA_SPOROCIL, vVrstiPogovora, type SporociloAsistenta } from "./asistent-pogovor.server.ts";
+import { pozabiVSinhronu, zaporedno } from "./sinhron-telefon.server.ts";
 import { NALOGA_POGOVORA, prekliciPrivolitve } from "./zasebno-varovala.server.ts";
 
 const PREDPONA = "pogovor-arhiv-";
-const POVZETEK = "asistent-povzetek.json";
-/** Cas zadnjega sporocila pred »Nov pogovor«: sinhronizacija s telefonom starejsih sporocil ne vrne v pogovor (F3). */
-export const MEJA_POGOVORA = "pogovor-meja.json";
+export const POVZETEK = "asistent-povzetek.json";
 
+/** Cas zadnjega sporocila pred »Nov pogovor«: sinhronizacija s telefonom starejsih sporocil ne vrne v pogovor (F3). */
 export async function mejaPogovora(root: string): Promise<number> {
   const m = await readJsonFile<{ cas?: unknown }>(root, MEJA_POGOVORA).catch(() => null);
   const t = typeof m?.cas === "string" ? Date.parse(m.cas) : NaN;
@@ -59,20 +60,25 @@ export async function novPogovor(token: string | null, dir?: string): Promise<{ 
 async function arhivirajTrenutni(root: string): Promise<{ id: string | null }> {
   const sporocila = await preberiVrsto(root);
   if (sporocila.length === 0) return { id: null };
-  const id = randomBytes(8).toString("hex");
+  const id = await idTrenutnegaPogovora(root);
   const povzetek = await readJsonFile<NonNullable<ArhivPogovora["povzetek"]>>(root, POVZETEK).catch(() => null);
   const vnos: ArhivPogovora = {
     id, naslov: naslovPogovora(sporocila), zacetek: sporocila[0].cas, konec: sporocila.at(-1)!.cas, sporocila,
     ...(povzetek ? { povzetek } : {}),
   };
   await writeJson(root, datoteka(id), vnos);
-  await writeJson(root, MEJA_POGOVORA, { cas: sporocila.reduce((m, x) => (x.cas > m ? x.cas : m), sporocila[0].cas) });
+  // meja ne gre nazaj (nadaljevan starejsi pogovor): telefon bi sicer vrnil sporocila vmesnega, morda izbrisanega pogovora. Meja v prihodnosti
+  // (ura telefona ali racunalnika je prehitevala) gre na zdaj, sicer sporocil do tistega casa ne bi vec sprejeli
+  const zadnji = sporocila.reduce((m, x) => (x.cas > m ? x.cas : m), sporocila[0].cas);
+  const prejsnja = Math.min(await mejaPogovora(root), Date.now());
+  await writeJson(root, MEJA_POGOVORA, { cas: Date.parse(zadnji) < prejsnja ? new Date(prejsnja).toISOString() : zadnji });
+  zavrziPovzemanje(root);
   await writeJson(root, "asistent.json", []);
   await rm(path.join(root, POVZETEK), { force: true }); // povzetek je izpeljan iz starega pogovora; kopija je v arhivu
   return { id };
 }
 
-async function vsiArhivi(root: string): Promise<ArhivPogovora[]> {
+export async function vsiArhivi(root: string): Promise<ArhivPogovora[]> {
   const imena = (await listDataFiles(root)).filter((i) => i.startsWith(PREDPONA) && i.endsWith(".json"));
   const izid: ArhivPogovora[] = [];
   for (const ime of imena) {
@@ -144,16 +150,87 @@ export async function nadaljujArhiviranPogovor(token: string | null, id: unknown
     await arhivirajTrenutni(root); // trenutni gre v arhiv (prazen se ne arhivira)
     await writeJson(root, "asistent.json", izbran.sporocila);
     if (izbran.povzetek) await writeJson(root, POVZETEK, izbran.povzetek);
+    await idTrenutnegaPogovora(root, id); // za vsebino: datoteke arhiva z istim id ne sme prepisati drug pogovor
     await rm(path.join(root, datoteka(id)), { force: true });
     return { ok: true, zgodovina: izbran.sporocila };
   });
 }
 
-/** Izbris enega arhiviranega pogovora (samo na lastnikovo zahtevo v vmesniku). */
-export async function izbrisiArhiviranPogovor(token: string | null, id: unknown, dir?: string): Promise<{ izbrisan: boolean }> {
+/** Vrstica ARHIV_POGOVORA ali DATOTEKA_ZAVRZENO; brez `pogovor` jo je zapisala Lina do 0.2.64, s = null je neberljiva. */
+type Vrstica = { zapis: string; s: (VrsticaPogovora & { pogovor?: string }) | null };
+
+async function preberiVrstice(root: string, ime: string): Promise<Vrstica[]> {
+  const surovo = await readFile(path.join(root, ime), "utf8").catch((e: NodeJS.ErrnoException) => { if (e.code === "ENOENT") return ""; throw e; });
+  return surovo.split("\n").filter(Boolean).map((zapis) => {
+    try {
+      const s = JSON.parse(zapis) as Vrstica["s"];
+      return { zapis, s: typeof s?.cas === "string" ? s : null };
+    } catch { return { zapis, s: null }; }
+  });
+}
+
+/** Prepise datoteko brez `izbrisane` (atomarno, 0600); brez vrstic je ni vec. */
+async function odstraniVrstice(root: string, ime: string, vse: readonly Vrstica[], izbrisane: ReadonlySet<Vrstica>): Promise<void> {
+  const ostane = vse.filter((v) => !izbrisane.has(v));
+  if (ostane.length === vse.length) return;
+  const pot = path.join(root, ime);
+  if (!ostane.length) return rm(pot, { force: true });
+  const zacasna = `${pot}.${randomBytes(4).toString("hex")}.tmp`;
+  try {
+    await writeFile(zacasna, `${ostane.map((v) => v.zapis).join("\n")}\n`, { mode: 0o600, flag: "wx", flush: true });
+    await zamenjajDatoteko(zacasna, pot);
+  } catch (e) {
+    await rm(zacasna, { force: true }).catch(() => undefined);
+    throw e;
+  }
+}
+
+/**
+ * Izbris enega arhiviranega pogovora (samo na lastnikovo zahtevo v vmesniku): tudi iz trajnega spomina, odrezanih in umaknjenih sporocil in stanja
+ * sinhronizacije. Najprej spomin, datoteka arhiva zadnja: ob vsaki napaki pogovor ostane na seznamu, lastnik dobi napako in lahko poskusi znova.
+ * razlog: ponovni poskus ne pomaga - »spomin« = baze ni mogoce brati (pomaga izbris vsega spomina), »nadaljevan« = pogovor je spet trenutni.
+ */
+export async function izbrisiArhiviranPogovor(token: string | null, id: unknown, dir?: string): Promise<{ izbrisan: boolean; razlog?: "spomin" | "nadaljevan" }> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   if (!jeId(id)) return { izbrisan: false };
-  await rm(path.join(root, datoteka(id)), { force: true });
-  return { izbrisan: true };
+  return zaporedno(() => vVrstiPogovora(root, async () => {
+    const arhiv = await readJsonFile<ArhivPogovora>(root, datoteka(id));
+    // datoteke ni: nadaljevan pogovor je trenutni (isti id), sicer ga je lastnik ze izbrisal (drugo okno)
+    if (!arhiv) return (await idTrenutnegaPogovora(root)) === id ? { izbrisan: false, razlog: "nadaljevan" } : { izbrisan: true };
+    const sporocila = Array.isArray(arhiv.sporocila) ? arhiv.sporocila : [];
+    const ostali = [...(await vsiArhivi(root)).filter((a) => a.id !== id).flatMap((a) => a.sporocila), ...(await preberiVrsto(root))];
+    const odrezane = await preberiVrstice(root, ARHIV_POGOVORA);
+    const umaknjene = await preberiVrstice(root, DATOTEKA_ZAVRZENO);
+    // vrstica brez oznake pripada pogovoru, cigar znano sporocilo ji prvo sledi (enako dalec = dvom, ostane). Umaknjena brez ponovitve je na koncu
+    // svojega pogovora, zato gre tudi s pogovorom, ki je tik pred njo: v nobenem pogovoru je ni vec in v priklic ne sme
+    const casi = (v: readonly VrsticaPogovora[]) => v.map((s) => Date.parse(s.cas));
+    const [casiTega, casiOstalih] = [casi(sporocila), casi(ostali)];
+    const prviPo = (v: readonly number[], t: number) => v.reduce((m, c) => (c >= t && c < m ? c : m), Infinity);
+    const sledi = (s: VrsticaPogovora) => { const t = Date.parse(s.cas); return prviPo(casiTega, t) < prviPo(casiOstalih, t); };
+    const zadnjiPred = (v: readonly number[], t: number) => v.reduce((m, c) => (c <= t && c > m ? c : m), -Infinity);
+    const jePred = (s: VrsticaPogovora) => { const t = Date.parse(s.cas); return zadnjiPred(casiTega, t) > zadnjiPred(casiOstalih, t); };
+    // odrezanih brez oznake nima pogovor, ki do meje nikoli ni segel
+    const poln = sporocila.length >= MEJA_SPOROCIL;
+    const izbrisane = new Set([
+      ...odrezane.filter(({ s }) => s && (s.pogovor ? s.pogovor === id : poln && sledi(s))),
+      ...umaknjene.filter(({ s }) => s && (s.pogovor ? s.pogovor === id : sledi(s) || jePred(s))),
+    ]);
+    const vrstice = (brisane: boolean) => [...odrezane, ...umaknjene].flatMap((v) => (v.s && izbrisane.has(v) === brisane ? [v.s] : []));
+    const vse = [...sporocila, ...vrstice(true)];
+    try {
+      await pozabiIzmenjave(root, vse, [...ostali, ...vrstice(false)]);
+    } catch (e) {
+      if (jeNeberljivSpomin(e)) return { izbrisan: false, razlog: "spomin" };
+      throw e;
+    }
+    // cesar meja (iz prihodnosti gre ob »Nov pogovor« na zdaj) ne pokrije, bi telefon vrnil; kar ima tudi drug pogovor, ostane. Pred vrsticami, iz katerih
+    // ob ponovnem poskusu dobi oznake
+    const meja = Math.min(await mejaPogovora(root), Date.now());
+    await pozabiVSinhronu(root, vse.filter((s) => Date.parse(s.cas) > meja && !ostali.some((o) => o.vloga === s.vloga && o.cas === s.cas)));
+    await odstraniVrstice(root, ARHIV_POGOVORA, odrezane, izbrisane);
+    await odstraniVrstice(root, DATOTEKA_ZAVRZENO, umaknjene, izbrisane);
+    await rm(path.join(root, datoteka(id)), { force: true });
+    return { izbrisan: true };
+  }));
 }

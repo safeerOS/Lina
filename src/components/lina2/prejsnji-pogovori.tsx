@@ -12,10 +12,12 @@ export function PrejsnjiPogovori({ onNov, onNadaljuj }: { onNov: () => void; onN
   const [iskano, setIskano] = useState("");
   const [pogled, setPogled] = useState<Odprt | null>(null);
   const [napaka, setNapaka] = useState(false);
+  const [niIzbrisan, setNiIzbrisan] = useState<"pogovorNiIzbrisan" | "pogovorNiIzbrisanSpomin" | "pogovorNiIzbrisanNadaljevan" | null>(null);
 
   const nalozi = async (q: string) => {
     try {
       setNapaka(false);
+      setNiIzbrisan(null);
       if (q.trim().length >= 2) setVnosi((await isciPogovoreFn({ data: { iskano: q } })).map((z) => ({ id: z.id, naslov: z.naslov, konec: z.cas, izsek: z.izsek })));
       else setVnosi(await seznamPogovorovFn());
     } catch { setNapaka(true); }
@@ -31,7 +33,10 @@ export function PrejsnjiPogovori({ onNov, onNadaljuj }: { onNov: () => void; onN
   };
   const izbrisi = async (id: string) => {
     if (!window.confirm(t("pogovorIzbrisiPotrdi"))) return;
-    try { await izbrisiArhiviranPogovorFn({ data: { id } }); setPogled(null); await nalozi(iskano); } catch { setNapaka(true); }
+    const r = await izbrisiArhiviranPogovorFn({ data: { id } }).catch(() => null);
+    if (!r?.izbrisan) { setNiIzbrisan(r?.razlog === "spomin" ? "pogovorNiIzbrisanSpomin" : r?.razlog === "nadaljevan" ? "pogovorNiIzbrisanNadaljevan" : "pogovorNiIzbrisan"); return; }
+    setPogled(null);
+    await nalozi(iskano);
   };
 
   return (
@@ -46,6 +51,7 @@ export function PrejsnjiPogovori({ onNov, onNadaljuj }: { onNov: () => void; onN
             onChange={(e) => { setIskano(e.target.value); void nalozi(e.target.value); }}
           />
           {napaka ? <p role="alert">{t("pogovorNiZadetkov")}</p> : null}
+          {niIzbrisan ? <p role="alert">{t(niIzbrisan)}</p> : null}
           {pogled ? (
             <div>
               <p className="font-semibold">{pogled.naslov}</p>
