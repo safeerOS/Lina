@@ -5,6 +5,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { setupOwner } from "./auth.server.ts";
+import { izvleciBesedilo, MEJE_LASTNIKA } from "./dokument-izvlecek.server.ts";
+import { povezave } from "./vidnost-primeri.ts";
+import { ustvariZip } from "./zunanja-koda.ts";
 import { VIR_ZNANJA, iskanjeDokumentovAktivno, nastaviDokumente, nastavitveDokumentov, stanjeDokumentov, veljavnaMapa, zadetkiDokumentov } from "./dokumenti-podjetja.server.ts";
 
 let dir = "";
@@ -39,6 +42,42 @@ test("mapa: najde dokument v podmapi z relativnim imenom in odsekom; CSV vrstice
   assert.match(g[0]!.besedilo, /šest mesecev/);
   const c = await zadetkiDokumentov(dir, "servisna ura", { znanje: "" });
   assert.equal(c[0]!.ime, "cenik.csv");
+  // lastnik 21. 12. 2026: stevilke iz njegovih tabel ne smejo tiho izginiti
+  assert.match(c[0]!.besedilo, /servisna ura \| 48\nprevoz \| 0,60/);
+});
+
+test("kazalo iz starejse razlicice (tabele brez stevilk) se samo prebere znova; izbrisana tabela izpade", async () => {
+  await writeFile(path.join(mapa, "cenik.csv"), "storitev;cena\nservisna ura;48\n");
+  await writeFile(path.join(mapa, "star.csv"), "storitev;cena\nnajem viličarja;90\n");
+  const tok = await setupOwner("geslo-test-1234", dir);
+  await nastaviDokumente(tok, { mapa }, dir);
+  await zadetkiDokumentov(dir, "servisna ura", { znanje: "" });
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(path.join(dir, "dokumenti.sqlite"));
+  db.exec("CREATE TEMP TABLE o AS SELECT pot, ime, st, replace(replace(besedilo, ' | 48', ''), ' | 90', '') AS besedilo FROM odseki; DELETE FROM odseki; INSERT INTO odseki (pot, ime, st, besedilo) SELECT * FROM o; PRAGMA user_version = 0;");
+  db.close();
+  await unlink(path.join(mapa, "star.csv"));
+  assert.match((await zadetkiDokumentov(dir, "servisna ura", { znanje: "" }))[0]!.besedilo, /servisna ura \| 48/);
+  assert.deepEqual(await zadetkiDokumentov(dir, "najem viličarja", { znanje: "" }), []);
+});
+
+test("dokument s pokvarjeno glavo ostane najden, tudi po ponovnem branju starega kazala", async () => {
+  const P = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  const docx = ustvariZip([
+    { pot: "_rels/.rels", vsebina: povezave([["rId1", "officeDocument", "word/document.xml"]]) },
+    { pot: "word/document.xml", vsebina: `<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="${P}"><w:body><w:p><w:r><w:t>Pogodba o vzdrževanju dvigal</w:t></w:r></w:p><w:sectPr><w:headerReference w:type="default" r:id="rNi"/></w:sectPr></w:body></w:document>` },
+  ]);
+  await assert.rejects(izvleciBesedilo("a.docx", docx, MEJE_LASTNIKA), { razlog: "poskodovan" });
+  await writeFile(path.join(mapa, "pogodba.docx"), docx);
+  const tok = await setupOwner("geslo-test-1234", dir);
+  await nastaviDokumente(tok, { mapa }, dir);
+  const najdeno = async () => (await zadetkiDokumentov(dir, "pogodba o vzdrževanju dvigal", { znanje: "" })).map((z) => z.ime);
+  assert.deepEqual(await najdeno(), ["pogodba.docx"]);
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(path.join(dir, "dokumenti.sqlite"));
+  db.exec("PRAGMA user_version = 0");
+  db.close();
+  assert.deepEqual(await najdeno(), ["pogodba.docx"]);
 });
 
 test("ponovno indeksiranje ob spremembi: novo besedilo je najdeno, staro ne; izbrisan dokument izpade", async () => {

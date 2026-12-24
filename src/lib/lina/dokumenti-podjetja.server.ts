@@ -16,7 +16,7 @@ import { lstat, open, readdir, readlink, realpath } from "node:fs/promises";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { requireOwner } from "./auth.server.ts";
-import { izvleciBesedilo, MEJE_DOKUMENTA } from "./dokument-izvlecek.server.ts";
+import { izvleciBesedilo, MEJE_DOKUMENTA, MEJE_LASTNIKA } from "./dokument-izvlecek.server.ts";
 import { cistoIme, type ZadetekDokumenta } from "./dokumenti-viri.ts";
 import { predponaIskanja } from "./iskanje-predpona.ts";
 import { ubeziPoizvedboFts } from "./spomin-baza.server.ts";
@@ -120,6 +120,8 @@ async function odpri(root: string): Promise<DatabaseSync> {
       CREATE TRIGGER IF NOT EXISTS odseki_ai AFTER INSERT ON odseki BEGIN INSERT INTO odseki_fts(rowid, besedilo) VALUES (new.id, new.besedilo); END;
       CREATE TRIGGER IF NOT EXISTS odseki_ad AFTER DELETE ON odseki BEGIN INSERT INTO odseki_fts(odseki_fts, rowid, besedilo) VALUES ('delete', old.id, old.besedilo); END;
     `);
+    // kazalo do 0.2.63 je bilo brez stevilk iz tabel: datoteke se preberejo znova, stari zapis velja do takrat
+    if (Number(db.prepare("PRAGMA user_version").get()?.user_version) < 1) db.exec("UPDATE datoteke SET mtime = -1; PRAGMA user_version = 1;");
   } catch (e) {
     db.close();
     const m = `${(e as Error)?.message ?? ""}`.toLowerCase();
@@ -232,8 +234,10 @@ async function uskladi(db: DatabaseSync, mapa: string, znanje: string): Promise<
     // krog 2 (9): neuspelo branje se ne zapise kot prazen dokument (sicer bi ostal brez vsebine do naslednje spremembe)
     if (bajti === null) continue;
     let besedilo = "";
+    const ime = path.basename(d.pot);
     try {
-      besedilo = bajti ? (await izvleciBesedilo(path.basename(d.pot), bajti)).besedilo : "";
+      // glave in opombe bere samo MEJE_LASTNIKA: ce so pokvarjene, ostane v kazalu telo dokumenta. Tabele ne, tam bi manjkale stevilke
+      besedilo = (await izvleciBesedilo(ime, bajti, MEJE_LASTNIKA).catch((e) => (/\.(?:docx|odt)$/i.test(ime) ? izvleciBesedilo(ime, bajti) : Promise.reject(e)))).besedilo;
     } catch {
       besedilo = ""; // neberljiv dokument (sifriran, bomba, sken): zapise se brez odsekov, ponovno branje sele ob spremembi
     }
