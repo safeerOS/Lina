@@ -160,7 +160,9 @@ export function namestiDom() {
 }
 
 /** Uporabnikova dejanja; act pocaka na odgovore streznika. */
-export function klikDogodek(e: Element2) {
+export function klikDogodek(e: Element2 | null | undefined) {
+  // elementa ni (npr. prejsnji preizkus je potekel in pustil prazno stran): jasen razlog namesto »Cannot read properties of undefined«
+  if (!e) throw new Error("klikDogodek: elementa ni (ni najden ali stran ni izrisana)");
   if (e.hasAttribute("disabled")) return false;
   if (e instanceof Vnos && (e.type === "checkbox" || e.type === "radio")) { e._c = e.type === "radio" ? true : !e._c; e.dispatchEvent(new Dogodek("click", { button: 0 })); return true; }
   e.dispatchEvent(new Dogodek("click", { button: 0, detail: 1 }));

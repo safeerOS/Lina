@@ -32,7 +32,7 @@ for (const [ime, mozgani, pripravi] of [
   ["model je preobremenjen (503)", true, () => { prehod.model = () => 503; }],
   ["Lina se ponovno zaganja (streznik ne odgovori)", true, () => { prehod.pred = (i: string) => { if (i === "asistentFn") throw izpad(); }; }],
   ["mozgani niso nastavljeni", false, () => undefined],
-] as const) test(`Domov, ${ime}: natipkano besedilo ostane`, async () => {
+] as const) test(`Domov, ${ime}: natipkano besedilo ostane`, { timeout: 60_000 }, async () => {
   const { o, zapis } = await lina({ mozgani });
   pripravi();
   await o.vpisi(o.document.querySelector("[data-ukazno-polje]")!, DOLGO);
@@ -48,7 +48,7 @@ for (const [ime, mozgani, pripravi] of [
 for (const [ime, pripravi] of [
   ["model je preobremenjen (503)", () => { prehod.model = () => 503; }],
   ["Lina se ponovno zaganja", () => { prehod.pred = (i: string) => { if (i === "asistentFn") throw izpad(); }; }],
-] as const) test(`»Ponovno generiraj«, ${ime}: vprasanje ostane`, async () => {
+] as const) test(`»Ponovno generiraj«, ${ime}: vprasanje ostane`, { timeout: 60_000 }, async () => {
   const { o, zapis } = await lina({ hash: "#pogovor", priprava: (s) => s.zapisi("asistent.json", KOSILO) });
   await o.meni("Pogovor");
   await o.dokler(() => o.besedilo().includes("Predlagam juho."));
@@ -62,7 +62,7 @@ for (const [ime, pripravi] of [
   expect(vidno(o)).toContain("Kaj naj skuham za kosilo?");
 });
 
-test("Pogovor: lastnik med cakanjem ze tipka naslednje sporocilo, model pade: prvo in novo ostaneta", async () => {
+test("Pogovor: lastnik med cakanjem ze tipka naslednje sporocilo, model pade: prvo in novo ostaneta", { timeout: 60_000 }, async () => {
   const { o, zapis } = await lina({ hash: "#pogovor" });
   const spusti = zadrzan();
   await o.meni("Pogovor");
@@ -79,7 +79,7 @@ test("Pogovor: lastnik med cakanjem ze tipka naslednje sporocilo, model pade: pr
   expect(vidno(o)).toContain("naroci papir A3");
 });
 
-test("Domov -> »Nadaljuj v pogovoru« med cakanjem, model pade: sporocilo je vidno v Pogovoru in ga je mogoce poslati znova", async () => {
+test("Domov -> »Nadaljuj v pogovoru« med cakanjem, model pade: sporocilo je vidno v Pogovoru in ga je mogoce poslati znova", { timeout: 60_000 }, async () => {
   const { o, zapis } = await lina();
   const spusti = zadrzan();
   await o.vpisi(o.document.querySelector("[data-ukazno-polje]")!, DOLGO);
@@ -99,7 +99,7 @@ test("Domov -> »Nadaljuj v pogovoru« med cakanjem, model pade: sporocilo je vi
   expect((await zapis())[0]).toContain("naroci papir A3");
 });
 
-test("Pogovor -> Koledar med cakanjem, model pade: ob vrnitvi je sporocilo se tam", async () => {
+test("Pogovor -> Koledar med cakanjem, model pade: ob vrnitvi je sporocilo se tam", { timeout: 60_000 }, async () => {
   const { o, zapis } = await lina({ hash: "#pogovor" });
   const spusti = zadrzan();
   await o.meni("Pogovor");

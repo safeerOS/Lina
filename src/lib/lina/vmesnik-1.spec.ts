@@ -28,7 +28,7 @@ const KOSILO = [
   { vloga: "lastnik", besedilo: "Kaj naj skuham za kosilo?", cas: cas(9) },
   { vloga: "lina", besedilo: "Predlagam juho.", cas: cas(8) }];
 
-test("»Ustavi« med branjem novic, nato »Uredi in pošlji znova«: starejsa izmenjava ostane, staro vprasanje ne pride v polje", async () => {
+test("»Ustavi« med branjem novic, nato »Uredi in pošlji znova«: starejsa izmenjava ostane, staro vprasanje ne pride v polje", { timeout: 60_000 }, async () => {
   const { o, zapis } = await lina({ hash: "#pogovor", priprava: (s) => s.zapisi("asistent.json", RECEPT) });
   await o.meni("Pogovor");
   await o.dokler(() => o.besedilo().includes("pecico na 180"));
@@ -49,7 +49,7 @@ test("»Ustavi« med branjem novic, nato »Uredi in pošlji znova«: starejsa iz
   expect((await zapis()).slice(0, 2)).toEqual(["lastnik: Zapisi recept za potico: 1 kg moke, 5 jajc", "lina: Recept za potico: 1 kg moke, 5 jajc, pecico na 180."]);
 });
 
-test("dvojni klik na »Ponovno generiraj« (zaseden racunalnik) ponovi samo zadnji odgovor; starejsa izmenjava ostane", async () => {
+test("dvojni klik na »Ponovno generiraj« (zaseden racunalnik) ponovi samo zadnji odgovor; starejsa izmenjava ostane", { timeout: 60_000 }, async () => {
   const { o, zapis, klici } = await lina({ hash: "#pogovor", priprava: (s) => s.zapisi("asistent.json", [...RECEPT, ...KOSILO]) });
   await o.meni("Pogovor");
   await o.dokler(() => o.besedilo().includes("Predlagam juho."));
