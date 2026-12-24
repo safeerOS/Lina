@@ -8,6 +8,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import net, { type Socket } from "node:net";
 import path from "node:path";
+import { jeWindows } from "./platforma.server.ts";
 
 export const MCP_ODJEMALEC_ROK_MS = 10_000;
 export const MCP_ODJEMALEC_NAJVEC_BAJTOV = 256 * 1024;
@@ -143,7 +144,7 @@ export class McpOdjemalec {
       const child = spawn(cfg.ukaz, [...(cfg.argumenti ?? [])], {
         cwd: cfg.delovnaMapa ? path.resolve(cfg.delovnaMapa) : undefined,
         shell: false,
-        detached: cfg.lastnaSkupina === true && process.platform !== "win32", // na Windows bi odprl svoje konzolno okno
+        detached: cfg.lastnaSkupina === true && !jeWindows(), // na Windows bi odprl svoje konzolno okno
         stdio: ["pipe", "pipe", "pipe"],
         env: cfg.okolje ?? {
           PATH: process.env.PATH ?? "",
@@ -157,7 +158,7 @@ export class McpOdjemalec {
       // z lastno skupino signal dobijo tudi potomci streznika; brez nje samo streznik
       const ubij = (signal: NodeJS.Signals) => {
         try {
-          if (cfg.lastnaSkupina === true && child.pid && process.platform !== "win32") process.kill(-child.pid, signal);
+          if (cfg.lastnaSkupina === true && child.pid && !jeWindows()) process.kill(-child.pid, signal);
           else child.kill(signal);
         } catch {
           /* skupine ali procesa ni vec */
