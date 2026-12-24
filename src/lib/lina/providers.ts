@@ -1253,8 +1253,9 @@ const nadomestniId = (pred: string, n: number) => `${pred}-${randomUUID().slice(
 
 export type SporociloOrodja =
   /** izid (naloga 49): sporocilo nese izid ODLOZENEGA klica (izveden po lastnikovi potrditvi) - varovala ga stejejo kot izid orodja.
-   * id (naloga 78): id istega klica; dnevnik dejanj pari izid samo po njem (stari zapisi brez id = neznano). */
-  | { vloga: "uporabnik"; besedilo: string; izid?: { ime: string; id?: string; zaupno?: true; napaka?: true } }
+   * id (naloga 78): id istega klica; dnevnik dejanj pari izid samo po njem (stari zapisi brez id = neznano).
+   * orodja (samo v pozivu, kontekst.server.ts): orodja, ki so v strnjenih korakih vrnila izid. */
+  | { vloga: "uporabnik"; besedilo: string; izid?: { ime: string; id?: string; zaupno?: true; napaka?: true; orodja?: string[] } }
   | { vloga: "asistent"; besedilo?: string; klici?: ReadonlyArray<KlicOrodja> }
   /** zaupno (naloga 44): izid je iz Lininega bralnega orodja nad delovno kopijo naloge - ne sprozi varovala po nezaupanem besedilu.
    * odlozeno (naloga 49): zacasni izid kode »caka lastnika« (klic NI izveden); varovala ga ne stejejo kot podatek. */
@@ -1328,7 +1329,7 @@ function jeJsonObjekt(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 
-function dolzinaVhodaOrodij(sporocila: ReadonlyArray<SporociloOrodja>, system?: string): number {
+export function dolzinaVhodaOrodij(sporocila: ReadonlyArray<SporociloOrodja>, system?: string): number {
   let skupaj = system ? system.length : 0;
   for (const s of sporocila) {
     if (s.vloga === "uporabnik") {
@@ -1337,7 +1338,7 @@ function dolzinaVhodaOrodij(sporocila: ReadonlyArray<SporociloOrodja>, system?: 
       if (s.besedilo) skupaj += s.besedilo.length;
       if (s.klici) {
         for (const k of s.klici) {
-          skupaj += k.ime.length + JSON.stringify(k.argumenti).length;
+          skupaj += k.ime.length + JSON.stringify(k.argumenti ?? {}).length;
         }
       }
     } else {

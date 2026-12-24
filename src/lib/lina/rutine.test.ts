@@ -426,6 +426,26 @@ describe("rutine: pregled »samo povej« ne zamolči prave novosti (0.2.64, A2)"
     assert.equal((await izid(b, { sporocila: [PREJSNJI, orodje({ ime: "poisci_orodja" }), orodje({ napaka: true, nenalozeno: true }), BRANJE] })).sporocilo, undefined);
   });
 
+  it("strnjen izid ne utiša teka: model ga ob koncu ni več videl dobesedno; brez strnitve isti tek molči", async () => {
+    const { zapriKontekst, strniZgodovino } = await import("./kontekst.server.ts");
+    const sporocila = [{ vloga: "uporabnik" as const, besedilo: "NALOGA LASTNIKA:\npreglej" }, PREJSNJI, ...Array.from({ length: 14 }, (_, i) => [
+      { vloga: "asistent" as const, klici: [{ id: `k${i + 1}-1`, ime: "isci_splet", argumenti: { poizvedba: `p${i}` } }] },
+      { vloga: "orodje" as const, id: `k${i + 1}-1`, ime: "isci_splet", rezultat: `zadetki ${i} ${"a".repeat(4000)}` },
+    ]).flat()];
+    for (const [okno, tiho] of [[1_000_000, true], [32_000, false]] as const) {
+      const dir = await mapaZRutino(null);
+      const r = { ...(await preberiRutine(dir)).rutine[0]!, samoPovej: true, viri: ["isci_splet"], viriPotrjeni: true as const };
+      const id = "o-00000000000000c1";
+      await strniZgodovino(dir, { id, cilj: "c", tip: "splosno", sporocila, ponovitve: {}, dogodki: [], stDogodka: 0, okuzeno: false, proracun: { najvecZetonov: 1, rokMs: 1, najvecKorakov: 0, najvecPonovitev: 3 } } as never, { okno, sistem: 8000, orodja: 7000, blok: 0 });
+      const izid = await izidNaloge(dir, r, id, { faza: "koncano", razlog: null, odgovor: "NI NOVOSTI", dogodki: [], sporocila });
+      assert.equal(izid.sporocilo === undefined, tiho, `okno ${okno}: ${izid.sporocilo}`);
+      zapriKontekst(dir);
+    }
+    // priklic iz zapisov je notranji korak: teka ne naredi zasebnega in ga ne steje za vir
+    const z = await izid("NI NOVOSTI", { sporocila: [PREJSNJI, BRANJE, { ...BRANJE, id: "k3", ime: "poglej_v_kontekst" }] });
+    assert.equal(z.sporocilo, undefined);
+  });
+
   it("delno prebran vir ne utiša teka; ista oznaka sredi vsebine ga ne prepreči", async () => {
     const dolga = await shraniIzpis("/nedosegljivo", "x", "x", `Stran https://primer.si:\n${"vrstica strani\n".repeat(900)}`);
     assert.match(dolga, /vrstic izpuščenih/);

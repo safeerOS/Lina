@@ -66,6 +66,7 @@ describe("shraniIzpis", () => {
     for (let i = 0; i < NAJVEC_IZPISOV_NALOGE; i++) assert.match(await shraniIzpis(r, NALOGA, `m${i}`, dolgo), /isci_v_izpisu/);
     const prek = await shraniIzpis(r, NALOGA, "prek", dolgo);
     assert.doesNotMatch(prek, /isci_v_izpisu/);
+    assert.match(prek, /vrstic izpuščenih; cel izpis vrne poglej_v_kontekst id="prek"\]/, "cel izid je se vedno dosegljiv");
     assert.ok(prek.length <= NAJVEC_ZNAKOV_IZIDA_ORODJA);
   });
 });

@@ -125,7 +125,7 @@ type SqliteModul = {
 
 let sqliteModul: Promise<SqliteModul> | null = null;
 
-async function naloziSqlite(): Promise<SqliteModul> {
+export async function naloziSqlite(): Promise<SqliteModul> {
   if (!sqliteModul) {
     sqliteModul = import("node:sqlite").then(
       (m) => m as unknown as SqliteModul,
@@ -249,7 +249,7 @@ async function poglejDatoteko(pot: string): Promise<StanjeDatoteke> {
  * zaprtje deskriptorja sprosti vse njene zaklepe (POSIX), drug proces, ki bazo potem prebere in zapre, pa izbrise dnevnik WAL, v katerega
  * Lina se pise; po nasilni prekinitvi obratov iz njega ni vec.
  */
-async function preveriInZavarujDatoteko(pot: string): Promise<StanjeDatoteke> {
+export async function preveriInZavarujDatoteko(pot: string): Promise<StanjeDatoteke> {
   if (!(await poglejDatoteko(pot)).obstaja) return NI_DATOTEKE;
   let h;
   try {
@@ -292,7 +292,7 @@ async function stanjeDatotek(root: string, preveri: (pot: string) => Promise<Sta
  * Preveri 16-bajtni podpis glave SQLite 3 prek deskriptorja brez sledenja simbolni povezavi.
  * Prazna 0-bajtna datoteka je veljavna nova baza SQLite ("prazna"); 1-15 bajtov ali napacna glava vrze SpominBazaPokvarjena.
  */
-async function preveriGlavoSqlite(pot: string): Promise<"veljavna" | "prazna"> {
+export async function preveriGlavoSqlite(pot: string): Promise<"veljavna" | "prazna"> {
   let h;
   try {
     h = await odpriBrezPovezave(pot, O_VARNO_BRANJE);
@@ -325,7 +325,7 @@ async function preveriGlavoSqlite(pot: string): Promise<"veljavna" | "prazna"> {
   }
 }
 
-function jeNapakaPokvarjenosti(error: unknown): boolean {
+export function jeNapakaPokvarjenosti(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   const err = error as Error & { errcode?: number; errstr?: string };
   if (err.errcode === 11 || err.errcode === 26 || err.errcode === 267) return true;

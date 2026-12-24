@@ -8,7 +8,7 @@ import path from "node:path";
 /** Polja, ki povedo, zakaj ali kako, ne pa na kaj se dejanje nanasa. */
 const OPISI = /^(?:namen|razlog|opis|komentar|posnetek|vrsta|dejanje|nacin|obseg|jezik|enota|najvec|od|do)$/i;
 /** Orodja, ki nicesar novega ne preberejo, ceprav so v razredu »branje«. */
-const NI_BRANJE = new Set(["porocaj_vmesno", "vprasaj_lastnika", "vprasaj_svetovalca", "poisci_orodja", "isci_v_izpisu", "zakljuci_nalogo"]);
+const NI_BRANJE = new Set(["porocaj_vmesno", "vprasaj_lastnika", "vprasaj_svetovalca", "poisci_orodja", "isci_v_izpisu", "poglej_v_kontekst", "zakljuci_nalogo"]); // poglej_v_kontekst bere Linine zapise (nepodpisana datoteka), ne sveta
 /** Orodja za dovoljeno okno: katero koli branje okna pove, kaj se je po dejanju v njem zgodilo. */
 const OKNO = /_(?:okna|oknu|zaslona)_racunalnika$|^element_na_tocki_okna$/;
 const norm = (s: string) => s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();

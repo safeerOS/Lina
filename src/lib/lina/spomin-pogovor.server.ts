@@ -185,6 +185,8 @@ export async function izbrisiSpominPogovorov(token: string | null, dir?: string)
   await requireOwner(token, root);
   zavrziPovzemanje(root);
   const izbrisanih = (await izbrisiVse({ dir: root })).izbrisanihDatotek;
+  // zapisi dolgih nalog (kontekst.sqlite); naloga, ki se tece, svoje zgradi znova iz podpisanega stanja
+  await (await import("./kontekst.server.ts")).izbrisiVesKontekst(root);
   // povzetek starejsega pogovora (asistent-pogovor.server.ts) je izpeljan iz pogovorov: ob izbrisu spomina gre tudi on
   await rm(path.join(root, "asistent-povzetek.json"), { force: true });
   await rm(path.join(root, ARHIV_POGOVORA), { force: true });

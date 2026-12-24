@@ -131,7 +131,7 @@ export async function vodjaSvetovalec(dir?: string, zagon?: Zagon): Promise<Vodj
       // samo imena uspelih klicev (ime gre drugemu ponudniku: nič zunaj oblike imena orodja)
       // samo od zadnjega vprasanja naprej: orodja prejsnjih vprasanj niso podlaga tega osnutka
       const zacetek = sporocila.reduce((zadnji, m, i) => (m.vloga === "uporabnik" && !m.izid ? i : zadnji), -1);
-      const uspela = sporocila.slice(zacetek + 1).map((x) => (x.vloga === "orodje" && !x.napaka && !x.odlozeno && !x.nenalozeno ? x.ime : x.vloga === "uporabnik" && !x.izid?.napaka ? x.izid?.ime : undefined));
+      const uspela = sporocila.slice(zacetek + 1).flatMap((x) => (x.vloga === "orodje" && !x.napaka && !x.odlozeno && !x.nenalozeno ? [x.ime] : x.vloga === "uporabnik" && !x.izid?.napaka ? x.izid?.orodja ?? [x.izid?.ime] : []));
       const uporabljena = [...new Set(uspela)].filter((ime): ime is string => !!ime && /^\w{1,80}$/.test(ime));
       return { ...korak, besedilo: await posvetKoncnega(root, izbrani, r.kdo, cilj, korak.besedilo, zagon, moznosti.signal, uporabljena) };
     },

@@ -24,6 +24,6 @@ it("nepovezano branje, vmesno porocilo, svetovalec in iskanje po starem izpisu k
   assert.ok(!p("kernel_ukaz", { ukaz: ["python3", "--max-depth=1", "/dom/a.py"] }, "kernel_ukaz", { ukaz: ["python3", "--max-depth=1", "/dom/b.py"] }), "program in zastavice niso cilj");
   assert.ok(!p("zapisi_datoteko", { pot: "/dom/a/b.txt" }, "seznam_mape", { pot: "/dom" }, "drugo.txt"));
   assert.ok(!p("zapisi_datoteko", { pot: "/dom/a/b.txt" }, "preberi_datoteko", { pot: "/dom/a/b.txt.bak" }));
-  for (const ime of ["porocaj_vmesno", "vprasaj_svetovalca", "poisci_orodja", "isci_v_izpisu"]) assert.ok(!p("poslji", poslji, ime, poslji, "Ana: Pridem ob osmih."), ime);
+  for (const ime of ["porocaj_vmesno", "vprasaj_svetovalca", "poisci_orodja", "isci_v_izpisu", "poglej_v_kontekst"]) assert.ok(!p("poslji", poslji, ime, poslji, "Ana: Pridem ob osmih."), ime);
   assert.ok(!p("poslji", { ...poslji, namen: "pozdravim babico" }, "koledar", { namen: "pozdravim babico" }), "namen ni cilj");
 });

@@ -25,6 +25,7 @@ import { lastnikZahtevaZunanjegaAgenta, SPOROCILO_SAMOSTOJNO } from "./zunanji-a
 import { oceniZModelom, type Oceni } from "./cilj-naloge.server.ts";
 import { beleziPoskusNaloge, beleziZacetnoPotNaloge, odsekLekcij, ponastaviPrekinjevalecNaloge, pozabiStanjePriklopaNaloge, preveriSpremembeNaloge } from "./priklop-0264.server.ts";
 import { izbrisiIzpiseNaloge, orodjeIzpisov, shraniIzpis } from "./izpisi-orodij.server.ts";
+import { IME_KONTEKSTA, oknoModela, orodjeKonteksta, strniZgodovino, zabeleziKorak } from "./kontekst.server.ts";
 import {
   NAVODILO_ORKESTRATORJA,
   normirajProracun,
@@ -53,7 +54,6 @@ import {
   presezenaMeja,
   preveriArgumente,
   ROK_ORODJA_MS,
-  skrciZgodovino,
   ustvariRegister,
   vnosZaPotrditev,
   zahtevaPotrditev,
@@ -1157,7 +1157,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     return izmerjeno.length ? Math.min(...izmerjeno) : null;
   });
   const izidPomocnikaBeri = o.izidPomocnika ?? (async (id: string) => (await import("./claude-naloge.server.ts")).izidNalogePomocnika(dir, id));
-  const register: RegisterOrodij = ustvariRegister([...vgrajenaOrodja({ predlagajPomocniku, lastnikDovoliPomocnika }), ...(o.orodja ?? []), orodjeSvetovalca(resolveDataDir(dir)), orodjeIzpisov(root), ...(o.jedroOrodij ? [orodjeIskanja] : [])]);
+  const register: RegisterOrodij = ustvariRegister([...vgrajenaOrodja({ predlagajPomocniku, lastnikDovoliPomocnika }), ...(o.orodja ?? []), orodjeSvetovalca(resolveDataDir(dir)), orodjeIzpisov(root), orodjeKonteksta(root), ...(o.jedroOrodij ? [orodjeIskanja] : [])]);
   // NALOGA-65: register za preverbo povrnitve razlicice vescine (ukaz lastnika ucenje-povrni)
   orodjaUcenjaPoKorenu.set(resolveDataDir(dir), { register: new Set(register.keys()), zahtevaPotrditev: new Set([...register.values()].filter((x) => x.razred !== "branje").map((x) => x.definicija.ime)) });
   const definicije = [...register.values()].map((x) => x.definicija);
@@ -1658,8 +1658,10 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     }
     // pregled V1: samo imena iz registra (ime neznanega orodja izbere model in bi sicer slo v trajno izkusnjo)
     // vitki nacin: zavrnjen nenalozen klic ni izkusnja orodja (ni se izvedel)
-    if (register.has(k.ime) && !izid.nenalozeno && k.ime !== "poisci_orodja" && k.ime !== IME_ZAKLJUCKA) (izid.ok ? s.delovalo : s.ni).push(k.ime);
+    // poglej_v_kontekst ne gre v stanje: starejsa Lina bi stanje z neznanim orodjem zavrnila
+    if (register.has(k.ime) && !izid.nenalozeno && k.ime !== "poisci_orodja" && k.ime !== IME_ZAKLJUCKA && k.ime !== IME_KONTEKSTA) (izid.ok ? s.delovalo : s.ni).push(k.ime);
     s.odprti = s.odprti.filter((x) => x.id !== k.id);
+    await zabeleziKorak(root, s, k.id, izid.besedilo);
     dogodek(s, "izid-orodja", `${izid.ok ? "uspeh" : "napaka"}: ${izid.besedilo.slice(0, 200)}`, { orodje: k.ime, klicId: k.id });
     void vDnevnik(s, { vrsta: "klic", orodje: k.ime, klic: k.id, odtis: odtisKlica(k.ime, k.argumenti), ok: izid.ok, znakov: izid.besedilo.length });
     const u = izid.nenalozeno ? null : await ucenjeZa(s);
@@ -1822,7 +1824,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     // NALOGA-92: odrezano branje gre v stanje naloge (zapisano z nalogo, velja tudi po ponovnem zagonu)
     if ("ok" in izid && izid.ok && typeof izid.odrezano === "string") s.odrezanaBranja = [...(s.odrezanaBranja ?? []).filter((x) => x !== izid.odrezano), izid.odrezano].slice(-NAJVEC_ODREZANIH);
     s.casMs += Math.max(0, zdaj() - t0);
-    s.casiOrodij = { ...s.casiOrodij, [k.ime]: (s.casiOrodij?.[k.ime] ?? 0) + Math.max(0, zdaj() - t0) };
+    if (k.ime !== IME_KONTEKSTA) s.casiOrodij = { ...s.casiOrodij, [k.ime]: (s.casiOrodij?.[k.ime] ?? 0) + Math.max(0, zdaj() - t0) };
     sled.zapisi(s, k, orodje.razred, potrjeno, Math.max(0, zdaj() - t0), izid);
     return izid;
   };
@@ -2395,7 +2397,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
           dogodek(s, "vmesno", "Popravek sprejet; upoštevam ga v naslednjem koraku.");
           await zapisi(s);
         }
-        const zgodovinaZaModel = skrciZgodovino(s.sporocila);
+        const zgodovinaZaModel = await strniZgodovino(root, s, { okno: oknoModela(mozganiNaloge.get(s.id)), sistem: NAVODILO_ORKESTRATORJA.length + znanjeTeme(s.cilj).length, orodja: JSON.stringify(definicijeZa(s)).length, blok: blokProjekta?.length ?? 0 });
         const osnovaVhoda: SporociloOrodja[] = blokProjekta
           ? [{ vloga: "uporabnik", besedilo: blokProjekta }, ...zgodovinaZaModel]
           : zgodovinaZaModel;
