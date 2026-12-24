@@ -181,6 +181,13 @@
     <string name="call_not_taken_model_unavailable">Lina did not take the call: the voice model is currently unreachable, so calls ring on your phone.</string>
     <string name="call_not_taken_other_app">Lina did not take the call: a conversation in another app was in progress, so the call rang on your phone.</string>
     <string name="call_not_taken_emergency">Lina did not take the call: for 24 hours after an emergency call she does not take unknown numbers, and in the first 5 minutes she takes no calls.</string>
+    <string name="call_not_taken_no_helper">Lina did not take the call: the call-audio helper on the phone was not running. Open Lina while the phone is on Wi-Fi so that the helper starts again.</string>
+    <string name="call_not_taken_no_route">Lina did not take the call: there was no connection to the computer and Lina on the phone is not set up to take calls on her own.</string>
+    <string name="call_not_taken_off">Lina did not take the call: Lina is currently set not to answer calls (line closed, notice not confirmed, hours or answering mode). The call rang on your phone.</string>
+    <string name="call_not_taken_no_voice">Lina did not take the call: the computer is connected, but Lina has no voice for calls there, and Lina on the phone is not set up to take calls on her own.</string>
+    <string name="call_no_message_parcel">A parcel delivery called; Lina said where to leave the parcel.</string>
+    <string name="call_no_message_silent">The caller’s voice could not be written down (the transcript is empty): the caller said nothing or the call audio did not work.</string>
+    <string name="call_no_message_verbatim">Lina did not write down a message. Below is exactly what the caller said.</string>
     <string name="call_controlled_locally">This call is on the handset.</string>
     <string name="call_not_found">That call is already gone.</string>
     <string name="call_not_taken_over">Lina doesn\'t have this call.</string>

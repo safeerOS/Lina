@@ -182,6 +182,13 @@
     <string name="call_not_taken_model_unavailable">Lina n’a pas pris l’appel : le modèle vocal est momentanément injoignable, les appels sonnent chez vous.</string>
     <string name="call_not_taken_other_app">Lina n’a pas pris l’appel : une conversation était en cours dans une autre application, l’appel a donc sonné chez vous.</string>
     <string name="call_not_taken_emergency">Lina n’a pas pris l’appel : pendant les 24 heures qui suivent un appel d’urgence, elle ne prend pas les numéros inconnus et, pendant les 5 premières minutes, aucun.</string>
+    <string name="call_not_taken_no_helper">Lina n’a pas pris l’appel : l’assistant audio du téléphone ne fonctionnait pas. Ouvrez Lina lorsque le téléphone est connecté au Wi-Fi pour que l’assistant redémarre.</string>
+    <string name="call_not_taken_no_route">Lina n’a pas pris l’appel : il n’y avait pas de connexion avec l’ordinateur et Lina sur le téléphone n’est pas configurée pour prendre seule les appels.</string>
+    <string name="call_not_taken_off">Lina n’a pas pris l’appel : Lina est actuellement réglée pour ne pas répondre aux appels (ligne fermée, avertissement non confirmé, horaires ou mode de prise d’appel). L’appel a sonné chez vous.</string>
+    <string name="call_not_taken_no_voice">Lina n’a pas pris l’appel : l’ordinateur est connecté, mais Lina n’y a pas de voix pour les appels, et Lina sur le téléphone n’est pas configurée pour prendre seule les appels.</string>
+    <string name="call_no_message_parcel">Un livreur a appelé ; Lina a indiqué où déposer le colis.</string>
+    <string name="call_no_message_silent">La voix de l’appelant n’a pas pu être transcrite (la transcription est vide) : l’appelant n’a rien dit ou le son de l’appel ne fonctionnait pas.</string>
+    <string name="call_no_message_verbatim">Lina n’a pas noté de message. Ci-dessous, mot pour mot, ce que l’appelant a dit.</string>
     <string name="call_controlled_locally">Cet appel est sur le combiné.</string>
     <string name="call_not_found">Cet appel n’existe plus.</string>
     <string name="call_not_taken_over">Lina n’a pas cet appel.</string>

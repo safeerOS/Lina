@@ -50,7 +50,7 @@ object ObvestiloKlicaLine {
         val kdo = si.safeer.lina.samostojna.imeZaPrikaz(zapis).ifBlank {
             si.safeer.lina.ContactSearch(context).nameOf(zapis.stevilka) ?: stevilkaZaPrikaz(zapis.stevilka, context.getString(R.string.home_hidden_number))
         }
-        val besedilo = zapis.sporocilo.ifBlank { zapis.povzetek }.trim()
+        val besedilo = zapis.sporocilo.ifBlank { si.safeer.lina.asistent.razlogVJeziku(zapis, context::getString).povzetek }.trim()
         val osnova = context.getString(if (zapis.nujno) R.string.lina_call_notice_title_urgent else R.string.lina_call_notice_title, kdo)
         // Isti klicatelj je ze klical (22. 11. 2026): naslov pove, koliko krat; obvestilo odpre vsa njegova sporocila s povzetkom.
         val steviloKlicev = runCatching {

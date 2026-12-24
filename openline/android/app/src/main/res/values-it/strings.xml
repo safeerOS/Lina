@@ -182,6 +182,13 @@
     <string name="call_not_taken_model_unavailable">Lina non ha risposto alla chiamata: il modello vocale al momento non è raggiungibile, le chiamate squillano sul tuo telefono.</string>
     <string name="call_not_taken_other_app">Lina non ha risposto alla chiamata: era in corso una conversazione in un’altra app, quindi la chiamata ha squillato sul tuo telefono.</string>
     <string name="call_not_taken_emergency">Lina non ha risposto alla chiamata: nelle 24 ore dopo una chiamata di emergenza non risponde ai numeri sconosciuti e nei primi 5 minuti a nessuno.</string>
+    <string name="call_not_taken_no_helper">Lina non ha risposto alla chiamata: l’assistente audio del telefono non era attivo. Apri Lina quando il telefono è connesso al Wi-Fi, così l’assistente si riavvia.</string>
+    <string name="call_not_taken_no_route">Lina non ha risposto alla chiamata: non c’era connessione con il computer e Lina sul telefono non è configurata per rispondere da sola.</string>
+    <string name="call_not_taken_off">Lina non ha risposto alla chiamata: al momento Lina è impostata per non rispondere alle chiamate (linea chiusa, avviso non confermato, orari o modalità di risposta). La chiamata ha squillato sul tuo telefono.</string>
+    <string name="call_not_taken_no_voice">Lina non ha risposto alla chiamata: il computer è connesso, ma lì Lina non ha una voce per le chiamate, e Lina sul telefono non è configurata per rispondere da sola.</string>
+    <string name="call_no_message_parcel">Ha chiamato un corriere; Lina ha detto dove lasciare il pacco.</string>
+    <string name="call_no_message_silent">Non è stato possibile trascrivere la voce di chi ha chiamato (la trascrizione è vuota): non ha detto nulla oppure l’audio della chiamata non funzionava.</string>
+    <string name="call_no_message_verbatim">Lina non ha annotato alcun messaggio. Qui sotto c’è, parola per parola, ciò che ha detto chi ha chiamato.</string>
     <string name="call_controlled_locally">Questa chiamata è sul ricevitore.</string>
     <string name="call_not_found">Quella chiamata non esiste più.</string>
     <string name="call_not_taken_over">Lina non ha questa chiamata.</string>

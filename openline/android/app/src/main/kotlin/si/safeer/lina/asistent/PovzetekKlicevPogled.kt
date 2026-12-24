@@ -39,7 +39,7 @@ class PovzetekKlicevPogled(
     fun osvezi() {
         var napakaBranja = false
         val zapisi = try { DnevnikKlicevSkupni.dobi(a).seznamPoDatumu(nujniNaVrhu = false) } catch (e: Exception) { napakaBranja = true; emptyList() }
-        val klici = si.safeer.lina.ContactSearch(a).dopolniImena(zapisi.filter(::jeKlicZapis).sortedByDescending { it.casZacetka })
+        val klici = si.safeer.lina.ContactSearch(a).zaPrikaz(zapisi.filter(::jeKlicZapis).sortedByDescending { it.casZacetka })
         naslov.text = a.getString(R.string.summary_title) + if (klici.isEmpty()) "" else " (" + klici.size + ")"
         prazno.setText(if (napakaBranja) R.string.summary_read_error else R.string.summary_empty)
         prazno.visibility = if (klici.isEmpty()) View.VISIBLE else View.GONE

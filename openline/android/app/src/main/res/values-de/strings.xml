@@ -181,6 +181,13 @@
     <string name="call_not_taken_model_unavailable">Lina hat den Anruf nicht angenommen: Das Sprachmodell ist derzeit nicht erreichbar, Anrufe klingeln bei Ihnen.</string>
     <string name="call_not_taken_other_app">Lina hat den Anruf nicht angenommen: In einer anderen App lief ein Gespräch, deshalb hat es bei Ihnen geklingelt.</string>
     <string name="call_not_taken_emergency">Lina hat den Anruf nicht angenommen: 24 Stunden lang nach einem Notruf nimmt sie keine unbekannten Nummern an, in den ersten 5 Minuten gar keine.</string>
+    <string name="call_not_taken_no_helper">Lina hat den Anruf nicht angenommen: Der Audio-Helfer auf dem Telefon lief nicht. Öffnen Sie Lina, während das Telefon im WLAN ist, damit der Helfer wieder startet.</string>
+    <string name="call_not_taken_no_route">Lina hat den Anruf nicht angenommen: Es gab keine Verbindung zum Computer, und Lina auf dem Telefon ist nicht eingerichtet, Anrufe allein anzunehmen.</string>
+    <string name="call_not_taken_off">Lina hat den Anruf nicht angenommen: Lina ist derzeit so eingestellt, dass sie keine Anrufe annimmt (Leitung geschlossen, Hinweis nicht bestätigt, Zeiten oder Annahmemodus). Der Anruf hat bei Ihnen geklingelt.</string>
+    <string name="call_not_taken_no_voice">Lina hat den Anruf nicht angenommen: Der Computer ist verbunden, aber Lina hat dort keine Stimme für Anrufe, und Lina auf dem Telefon ist nicht eingerichtet, Anrufe allein anzunehmen.</string>
+    <string name="call_no_message_parcel">Ein Zustelldienst hat angerufen; Lina hat gesagt, wo das Paket abgelegt werden soll.</string>
+    <string name="call_no_message_silent">Die Stimme des Anrufers konnte nicht aufgeschrieben werden (die Mitschrift ist leer): Der Anrufer hat nichts gesagt oder der Ton des Anrufs hat nicht funktioniert.</string>
+    <string name="call_no_message_verbatim">Lina hat keine Nachricht notiert. Unten steht wörtlich, was der Anrufer gesagt hat.</string>
     <string name="call_controlled_locally">Dieser Anruf liegt am Hörer.</string>
     <string name="call_not_found">Dieser Anruf besteht nicht mehr.</string>
     <string name="call_not_taken_over">Lina hat diesen Anruf nicht.</string>

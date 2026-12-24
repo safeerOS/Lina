@@ -5,6 +5,13 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.atomic.AtomicLong
 
+/** Zakaj zapis klica nima sporocila. Dnevnik (in racunalnik) hrani ta stavek; aplikacija ga ob prikazu prevede (razlogVJeziku). */
+object RazlogBrezSporocila {
+    const val DOSTAVA = "Klicala je dostava paketa; Lina je povedala, kje naj pusti paket."
+    const val BREZ_ZVOKA = "Zvoka klicatelja ni bilo mogoče zapisati (prepis je prazen): klicatelj ni nič povedal ali zvok klica ni deloval."
+    const val DOBESEDNO = "Lina sporočila ni zapisala. Spodaj je dobesedno, kar je povedal klicatelj."
+}
+
 /**
  * Zbira potek enega klica: prepis klicatelja, prepis Line in sporocilo, ki ga Lina zapise z orodjem shrani_sporocilo.
  * Ob koncu iz tega nastane ZapisKlica (ime, stevilka, podjetje, cas, sporocilo povzeto in dobesedno ali razlog, zakaj ga ni).
@@ -127,9 +134,9 @@ class SejaKlica(val casZacetka: Long, val stevilka: String, private val ura: () 
         val linaDobesedno = kosVMejah(izhod.toString().lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n"), MEJA_DOBESEDNO, Int.MAX_VALUE)
         val razlog = when {
             sporocilo.isNotEmpty() -> ""
-            paketPovedan -> "Klicala je dostava paketa; Lina je povedala, kje naj pusti paket."
-            !zvokSlisan -> "Zvoka klicatelja ni bilo mogoče zapisati (prepis je prazen): klicatelj ni nič povedal ali zvok klica ni deloval."
-            else -> "Lina sporočila ni zapisala. Spodaj je dobesedno, kar je povedal klicatelj."
+            paketPovedan -> RazlogBrezSporocila.DOSTAVA
+            !zvokSlisan -> RazlogBrezSporocila.BREZ_ZVOKA
+            else -> RazlogBrezSporocila.DOBESEDNO
         }
         val trajanje = ((konec - casZacetka) / 1000L).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
         return ZapisKlica(

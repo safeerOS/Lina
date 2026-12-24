@@ -182,6 +182,13 @@
     <string name="call_not_taken_model_unavailable">Lina klica ni prevzela: glasovni model trenutno ni dosegljiv, klici zvonijo tebi.</string>
     <string name="call_not_taken_other_app">Lina klica ni prevzela: v drugi aplikaciji je tekel pogovor, zato je klic zvonil tebi.</string>
     <string name="call_not_taken_emergency">Lina klica ni prevzela: 24 ur po klicu v sili ne prevzema neznanih številk, prvih 5 minut pa nobene.</string>
+    <string name="call_not_taken_no_helper">Lina klica ni prevzela: zvočni pomočnik v telefonu ni tekel. Odpri Lino, ko je telefon na Wi-Fi, da se pomočnik znova zažene.</string>
+    <string name="call_not_taken_no_route">Lina klica ni prevzela: ni povezave z računalnikom in samostojni način ni pripravljen.</string>
+    <string name="call_not_taken_off">Lina klica ni prevzela: v Lini je nastavljeno, da klicev zdaj ne sprejema (linija zaprta, potrditev opozorila, ure ali način prevzema). Klic je zvonil tebi.</string>
+    <string name="call_not_taken_no_voice">Lina klica ni prevzela: računalnik je povezan, a Lina na njem nima glasu za klic, samostojni način pa ni pripravljen.</string>
+    <string name="call_no_message_parcel">Klicala je dostava paketa; Lina je povedala, kje naj pusti paket.</string>
+    <string name="call_no_message_silent">Zvoka klicatelja ni bilo mogoče zapisati (prepis je prazen): klicatelj ni nič povedal ali zvok klica ni deloval.</string>
+    <string name="call_no_message_verbatim">Lina sporočila ni zapisala. Spodaj je dobesedno, kar je povedal klicatelj.</string>
     <string name="call_controlled_locally">Ta klic je na slušalki.</string>
     <string name="call_not_found">Tega klica ni več.</string>
     <string name="call_not_taken_over">Lina tega klica nima.</string>

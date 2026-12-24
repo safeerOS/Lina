@@ -182,6 +182,13 @@
     <string name="call_not_taken_model_unavailable">Lina no atendió la llamada: el modelo de voz no está disponible en este momento; las llamadas suenan en su teléfono.</string>
     <string name="call_not_taken_other_app">Lina no atendió la llamada: había una conversación en curso en otra aplicación, por eso sonó en su teléfono.</string>
     <string name="call_not_taken_emergency">Lina no atendió la llamada: durante las 24 horas posteriores a una llamada de emergencia no atiende números desconocidos y, en los primeros 5 minutos, ninguno.</string>
+    <string name="call_not_taken_no_helper">Lina no atendió la llamada: el ayudante de audio del teléfono no estaba en marcha. Abra Lina con el teléfono conectado a una red Wi-Fi para que el ayudante vuelva a iniciarse.</string>
+    <string name="call_not_taken_no_route">Lina no atendió la llamada: no había conexión con el ordenador y Lina en el teléfono no está preparada para atender llamadas por sí sola.</string>
+    <string name="call_not_taken_off">Lina no atendió la llamada: Lina está configurada para no atender llamadas en este momento (línea cerrada, aviso sin confirmar, horario o modo de respuesta). La llamada sonó en su teléfono.</string>
+    <string name="call_not_taken_no_voice">Lina no atendió la llamada: el ordenador está conectado, pero allí Lina no tiene voz para las llamadas, y Lina en el teléfono no está preparada para atender llamadas por sí sola.</string>
+    <string name="call_no_message_parcel">Llamó un servicio de entrega; Lina dijo dónde dejar el paquete.</string>
+    <string name="call_no_message_silent">No se pudo transcribir la voz de quien llamó (la transcripción está vacía): no dijo nada o el audio de la llamada no funcionó.</string>
+    <string name="call_no_message_verbatim">Lina no anotó ningún mensaje. Abajo aparece literalmente lo que dijo quien llamó.</string>
     <string name="call_controlled_locally">Esta llamada está en el auricular.</string>
     <string name="call_not_found">Esa llamada ya no existe.</string>
     <string name="call_not_taken_over">Lina no tiene esta llamada.</string>

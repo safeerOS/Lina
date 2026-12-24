@@ -41,7 +41,7 @@ class LinaKlicPogled(
     /** Klicati z glavne niti ob prikazu zavihka. */
     fun osvezi() {
         val zapisi = runCatching { DnevnikKlicevSkupni.dobi(a).seznamPoDatumu(nujniNaVrhu = false) }.getOrDefault(emptyList())
-        skupine = skupineKlicateljev(si.safeer.lina.ContactSearch(a).dopolniImena(zapisi))
+        skupine = skupineKlicateljev(si.safeer.lina.ContactSearch(a).zaPrikaz(zapisi))
         pogled.removeAllViews()
         if (skupine.isEmpty()) { pogled.visibility = View.GONE; return }
         pogled.visibility = View.VISIBLE

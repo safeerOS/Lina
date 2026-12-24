@@ -116,7 +116,7 @@ class DomovPogled(
             return
         }
         // Ime iz imenika samo za prikazane vrstice (starejsi zapisi ga nimajo shranjenega); napaka imenika ne sme podreti Domova.
-        val zImeni = runCatching { si.safeer.lina.ContactSearch(a).dopolniImena(izbrani) }.getOrDefault(izbrani)
+        val zImeni = runCatching { si.safeer.lina.ContactSearch(a).zaPrikaz(izbrani) }.getOrDefault(izbrani)
         for (v in zImeni.map { vrsticaZadnjegaKlica(it, ms, cona, najvecZnakov = 60) }) {
             val kdo = v.kdo.ifEmpty { a.getString(R.string.home_hidden_number) }
             seznam.addView(LinearLayout(a).apply {
