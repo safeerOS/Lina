@@ -1067,6 +1067,8 @@ export const jeZankaNalogeVTeku = (id: string): boolean => zankeVTeku.has(id);
 export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}): Orkestrator {
   const root = resolveDataDir(dir);
   const mapa = path.join(root, MAPA_ORKESTRATORJA);
+  // zadnja napaka bralnega orodja v nalogi: ponovljena ista napaka branja (raziskovanje poti) ni nov poskus za prekinjevalec zanke
+  const zadnjeNapakeBranja = new Map<string, string>();
   const zdaj = o.zdaj ?? Date.now;
   const iso = () => new Date(zdaj()).toISOString();
   const rokVprasanja = o.rokVprasanjaMs;
@@ -1474,6 +1476,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     for (const mn of [potrjeniVProcesu, odprtiVProcesu]) for (const k of mn) if (k.startsWith(`${s.id}/`)) mn.delete(k);
     pozabiSlikeNaloge(s.id); // naloga 21 (N6)
     pozabiStanjePriklopaNaloge(s.id);
+    zadnjeNapakeBranja.delete(s.id);
     // N7: kje so spremembe z Lininega zaslona, ki niso v izvirnikih; lastnik to izve v koncnem porocilu
     const kje = await neshranjenoPoNalogi(s.id);
     if (kje) {
@@ -2211,8 +2214,13 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         const poDrevoSkripte = k.ime === "pozeni_skripto" ? (s.drevesaPreizkusov?.[odtis] ?? null) : null;
         const spremenjenaSkripta = k.ime === "pozeni_skripto" && prejDrevoSkripte !== null && poDrevoSkripte !== null && poDrevoSkripte !== prejDrevoSkripte;
         if (spremenjenaSkripta) ponastaviPrekinjevalecNaloge(s.id);
+        // prekinjevalec zanke ne steje: izjave delavca (zakljuci_nalogo; ponovitve izjav presoja obstojeca logika in Projekt) in
+        // ponovljene iste napake bralnega orodja (raziskovanje poti; naloga 69). Razlicne zaporedne napake se stejejo naprej.
+        const kljucNapakeBranja = !izid.ok && orodje.razred === "branje" ? izid.napaka.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 300) : null;
+        const ponovljenaNapakaBranja = kljucNapakeBranja !== null && zadnjeNapakeBranja.get(s.id) === kljucNapakeBranja;
+        if (kljucNapakeBranja !== null) zadnjeNapakeBranja.set(s.id, kljucNapakeBranja);
         const mejaPon = Math.max(4, (s.proracun.najvecPonovitev ?? 3) + 1);
-        const stanjeZanke = beleziPoskusNaloge(
+        const stanjeZanke = k.ime === IME_ZAKLJUCKA || ponovljenaNapakaBranja ? null : beleziPoskusNaloge(
           s.id,
           {
             orodje: k.ime,
@@ -2224,7 +2232,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
           },
           { najvecEnakihNapak: mejaPon, najvecBrezNapredka: mejaPon, najvecZaporednihNapak: 5 },
         );
-        if (stanjeZanke.prekinjeno) {
+        if (stanjeZanke?.prekinjeno) {
           await koncaj(s, "ustavljeno", "ponovitev", `Ustavljeno (prekinjevalec zanke): ${stanjeZanke.sporocilo}`);
           return false;
         }
@@ -2697,9 +2705,11 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         }
         const dokazDatotek = await preveriSpremembeNaloge(s.id).catch(() => null);
         let porociloKoncno = porocilo;
+        // dokaz sprememb zavrne samo lazno »dosezeno« (samopregled je cilj ocenil kot dosezen); konec brez ocene »dosezeno« ostane, kot je bil
+        const laznoDosezeno = !!dokazDatotek && !dokazDatotek.spremenjeno && dosezeno;
         if (dokazDatotek) {
           dogodek(s, "samopregled", `Dokaz sprememb: ${dokazDatotek.povzetek}`);
-          if (!dokazDatotek.spremenjeno) {
+          if (laznoDosezeno) {
             dosezeno = false;
             porociloKoncno = `${porociloKoncno}
 
@@ -2707,7 +2717,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
           }
         }
         s.odgovor = await zOpombo(s, ucinki, porociloKoncno);
-        const koncniRazlog = dokazDatotek && !dokazDatotek.spremenjeno ? "neuspeh" : dosezeno ? "dosezeno" : ocena ? "neuspeh" : null;
+        const koncniRazlog = laznoDosezeno ? "neuspeh" : dosezeno ? "dosezeno" : ocena ? "neuspeh" : null;
         await koncaj(s, "koncano", koncniRazlog, s.odgovor);
         return s;
       }

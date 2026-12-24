@@ -34,6 +34,8 @@ const BREZ_UCINKA: ReadonlySet<string> = new Set([
   "kernel_preberi", "isci_splet", "preberi_stran", "preberi_novice", "preberi_github", "preberi_slack", "brskaj_splet", "knjige", "kripto_trg", "vsakdan", "vprasaj_svetovalca",
   "odpri_zunanjo_kodo", "preglej_kodo", "oznaci_najdbo", "zazeni_preizkuse", "poln_preizkus", "vklopi_linin_zaslon", "ustavi_linin_zaslon", "dovoli_okno_racunalnika", "dovoli_datoteko_na_zaslonu",
   "izberi_aplikacijo_za_preizkus", "preveri_aplikacijo_na_napravi",
+  // 0.2.64: izolirano branje javne strani in seznam orodij lokalnega MCP streznika samo bereta
+  "preberi_stran_izolirano", "mcp_seznam_orodij",
 ]);
 /** Bralni adb: isto pravilo kot adb_dovoljen v scripts/lina-kernel.py (preizkus ju primerja); dumpsys na splosno in pm clear napravo spremenita. */
 const jeBralniAdb = (u: unknown): boolean => {

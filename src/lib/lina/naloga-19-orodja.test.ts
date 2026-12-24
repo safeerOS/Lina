@@ -68,6 +68,9 @@ const ZASLON = [
 const NAPRAVE = [
   "naprave_seznam", "naprava_zmoznosti", "naprava_stanje", "naprava_aplikacije", "naprava_zazeni_aplikacijo", "naprava_poslji_besedilo", "naprava_poslji_datoteko", // naloga 50
 ];
+const PRIKLOP_0264 = [
+  "preberi_stran_izolirano", "mcp_seznam_orodij", "mcp_poklici", // priklop 0.2.64
+];
 const SLACK = [
   "preberi_slack", "poslji_slack", // Slack integracija (0.2.32)
 ];
@@ -80,6 +83,7 @@ const VSA_ORODJA = [
   ...ZASLON, // naloga 43
   ...NAPRAVE, // naloga 50
   ...SLACK, // Slack
+  ...PRIKLOP_0264, // izoliran brskalnik in MCP odjemalec (0.2.64)
 ];
 
 /** Mapa podatkov Line in projektna mapa (dovoljena v claude-naloge.json), loceni. */
