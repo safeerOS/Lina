@@ -18,6 +18,7 @@ import { naslovKlica, OMNIROUTE_PRIVZETI_NASLOV, smePrekPrehoda, veljavenNaslovO
 import { prehodZaKlic } from "./omniroute.server.ts";
 import { tujPoslusalec } from "./vrata-poslusalci.server.ts";
 import { filtriranKonec, jeNaslovOpenAI, lastniOdgovor, lastniZahtevek, NAJMANJ_ZETONOV_LASTNI, nedokoncanKonec, normirajNaslov } from "./lastni-streznik.ts";
+import { dodatnaPoljaZahtevka, razcleniXmlKliceOrodij, urediRezultateOrodij } from "./qwen4-orodja.ts";
 import {
   najvecStetih,
   pocistiPorabo,
@@ -1277,6 +1278,13 @@ export type MoznostiOrodij = {
   vsebinaKlica?: boolean;
   /** Pri Claude doda cache_control na system in zadnje orodje (predpomnjenje stalne predpone). */
   predpomniPredpono?: boolean;
+  /**
+   * Neobvezna dodatna polja zahtevka SAMO za lasten OpenAI-zdruzljiv streznik (»custom«, npr. vLLM/SGLang), kot extra_body v
+   * odjemalcu OpenAI (npr. { reasoning_effort: "off" }). Jedra zahtevka (model, messages, tools …) ne morejo prepisati.
+   */
+  extraBody?: Record<string, unknown>;
+  /** Neobvezno polje chat_template_kwargs SAMO za lasten streznik (»custom«), npr. { enable_thinking: false }. */
+  chatTemplateKwargs?: Record<string, unknown>;
 };
 
 /** »neveljaven-klic«: argumenti klica orodja niso razclenljivi (in odgovor ni bil odrezan); klicatelj model prosi za ponovitev. */
@@ -1554,7 +1562,10 @@ export function providerRequestZOrodji(
       model,
       ...mejaInTemperatura(ponudnik.provider, maxTokens, temperatura),
       ...(orodjaOpenAI && /^gpt-6(\.\d+)?-luna(-|$)/i.test(model) ? { reasoning_effort: "none" } : {}),
-      messages: ponudnik.provider === "custom" ? zdruziUporabnika(sporocilaZaOpenAI(sporocila, moznosti.system)) : sporocilaZaOpenAI(sporocila, moznosti.system),
+      messages:
+        ponudnik.provider === "custom"
+          ? urediRezultateOrodij(zdruziUporabnika(sporocilaZaOpenAI(sporocila, moznosti.system)))
+          : urediRezultateOrodij(sporocilaZaOpenAI(sporocila, moznosti.system)),
       ...(orodja.length > 0
         ? {
             tools: orodja.map((o) => ({
@@ -1565,6 +1576,9 @@ export function providerRequestZOrodji(
         : {}),
       ...(ponudnik.provider === "openrouter" ? { provider: { data_collection: "deny" } } : {}),
       ...(ponudnik.provider === "nvidia" ? { stream: false } : {}),
+      ...(ponudnik.provider === "custom" && (moznosti.extraBody !== undefined || moznosti.chatTemplateKwargs !== undefined)
+        ? dodatnaPoljaZahtevka(moznosti.extraBody, moznosti.chatTemplateKwargs)
+        : {}),
     };
   } else {
     url = "https://api.anthropic.com/v1/messages";
@@ -1799,6 +1813,31 @@ export function razberiOdgovorZOrodji(provider: BrainProvider, surovo: string): 
   return { ok: true, besedilo, neobrezano, klici, usage, razlogKonca };
 }
 
+/** Nadomestna pot: XML klici orodij Qwen v besedilu odgovora lastnega streznika (glej klicZOrodji). */
+function xmlKliciIzBesedila(izid: RezultatOrodij, surovo: string, orodja: ReadonlyArray<DefinicijaOrodja>): RezultatOrodij {
+  if (!izid.ok || izid.klici.length > 0 || izid.neveljavenKlic || orodja.length === 0) return izid;
+  if (izid.razlogKonca === "dolzina" || izid.razlogKonca === "varnost") return izid;
+  const neobrezano = izid.neobrezano ?? izid.besedilo;
+  if (!neobrezano.includes("<tool_call>")) return izid;
+  // neprazni ali neveljavni strukturirani tool_calls: nadomestna pot ne velja (manjkajoc, null ali prazen seznam je dovoljen)
+  try {
+    const json = JSON.parse(surovo) as { choices?: Array<{ message?: { tool_calls?: unknown } }> };
+    const tc = json.choices?.[0]?.message?.tool_calls;
+    if (tc !== undefined && tc !== null && !(Array.isArray(tc) && tc.length === 0)) return izid;
+  } catch {
+    return izid;
+  }
+  const xml = razcleniXmlKliceOrodij(neobrezano, orodja);
+  if (xml.zavrnjeno || xml.klici.length === 0) return izid;
+  return {
+    ...izid,
+    besedilo: xml.besedilo,
+    neobrezano: xml.besedilo,
+    klici: xml.klici.map((k, n) => ({ id: nadomestniId("qwen-xml", n + 1), ime: k.ime, argumenti: k.argumenti })),
+    razlogKonca: "orodje",
+  };
+}
+
 /**
  * Vecobratni klic modela z orodji za Vertex/Gemini, OpenAI-zdruzljive (OpenAI, Grok, OpenRouter, OmniRoute, custom) in Claude.
  * Ne uporablja 6000-znakovne meje pogovora (velja meja bajtov NAJVEC_BAJTOV_ODGOVORA); zabelezi porabo zetonov.
@@ -1904,7 +1943,11 @@ async function klicZOrodji(
       };
     }
 
-    const izid = razberiOdgovorZOrodji(zNaslovom.provider, raw);
+    const razbrano = razberiOdgovorZOrodji(zNaslovom.provider, raw);
+    // Nadomestna pot za lasten streznik (»custom«): model Qwen je klic orodja zapisal kot XML <tool_call><function=…> v besedilo
+    // in strukturiranih tool_calls ni. Pretvori se samo, ce ni strukturiranih klicev, odgovor ni odrezan/filtriran in je VSAK blok
+    // veljaven klic deklariranega orodja; sicer ostane izid nespremenjen (orkestrator puscen klic obravnava kot doslej).
+    const izid = zNaslovom.provider === "custom" ? xmlKliciIzBesedila(razbrano, raw, orodja) : razbrano;
     if (!izid.ok) {
       return { ok: false, sporocilo: hideSecret(izid.sporocilo, secret) };
     }
