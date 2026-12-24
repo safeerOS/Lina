@@ -174,6 +174,8 @@ export type Korak = {
   zadnjiIzid: string | null;
   /** Predaja naslednjemu koraku: kaj je delavec porocal ob koncu koraka (podatek, ne ukaz). */
   predaja?: string | null;
+  /** Celoten odgovor ob koncu koraka, ki ga lastnik se ni dobil: v pogovor pride s koncnim porocilom. */
+  porocilo?: string;
   ustvarjen: "listina" | "model" | "vodja" | "zastoj";
 };
 

@@ -3,6 +3,7 @@ import { sporociloNapake, sporociloStreznika, t } from "@/lib/lina/besedila.ts";
 import { koledarDodajFn, koledarIzbrisiFn, koledarSeznamFn, koledarSpremeniFn } from "@/lib/lina/functions.ts";
 import { MEJA_ZAPISOV, lokalniCas, razberiCas, uraBesedilo, type VrstaKoledar, type ZapisKoledar } from "@/lib/lina/koledar.ts";
 import { datumDanes, vstavi } from "@/lib/lina/ui-videz.ts";
+import { t2 } from "./besedila.ts";
 import { DOGODEK_KOLEDAR } from "@/components/lina2/pogovor.tsx";
 
 function naslednjaUra(): string {
@@ -29,9 +30,11 @@ export function KoledarPanel() {
   const [cas, setCas] = useState("");
   const [napaka, setNapaka] = useState("");
   const [zasedeno, setZasedeno] = useState(false);
+  const [niBrano, setNiBrano] = useState(false);
 
+  // neuspelo branje ni prazen koledar: prej prebrani zapisi ostanejo, napaka je vidna
   const osvezi = useCallback(() => {
-    void koledarSeznamFn().then(setZapisi).catch(() => setZapisi([]));
+    void koledarSeznamFn().then((z) => { setZapisi(z); setNiBrano(false); }).catch(() => setNiBrano(true));
   }, []);
   useEffect(() => {
     setCas(naslednjaUra());
@@ -135,7 +138,13 @@ export function KoledarPanel() {
       </form>
 
       <div className="min-w-0 rounded-3xl bg-[var(--color-sheet)] p-5 sm:p-6">
-        {zapisi && zapisi.length === 0 ? <p className="text-sm text-[var(--color-brass)]">{t("koledarPrazno")}</p> : null}
+        {niBrano ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <p role="alert" className="text-sm text-[var(--color-signal)]">{t2("domKoledarNapaka")}</p>
+            <button type="button" className="lina-gumb-majhen" onClick={osvezi}>{t2("poskusiZnova")}</button>
+          </div>
+        ) : null}
+        {!niBrano && zapisi && zapisi.length === 0 ? <p className="text-sm text-[var(--color-brass)]">{t("koledarPrazno")}</p> : null}
         {skupine.length > 0 ? <h3 className="display text-xl">{t("koledarPrihodnje")}</h3> : null}
         {skupine.map((s) => (
           <div key={s.dan} className="mt-4">

@@ -10,7 +10,7 @@ import { listDataFiles, readJsonFile, resolveDataDir, writeJson, zamenjajDatotek
 import { requireOwner } from "./auth.server.ts";
 import { jeNeberljivSpomin } from "./spomin-baza.server.ts";
 import { ARHIV_POGOVORA, DATOTEKA_ZAVRZENO, MEJA_POGOVORA, idTrenutnegaPogovora, pozabiIzmenjave, zavrziPovzemanje, type VrsticaPogovora } from "./spomin-pogovor.server.ts";
-import { MEJA_SPOROCIL, vVrstiPogovora, type SporociloAsistenta } from "./asistent-pogovor.server.ts";
+import { MEJA_SPOROCIL, vVrstiPogovora, vVrstiSporocil, type SporociloAsistenta } from "./asistent-pogovor.server.ts";
 import { pozabiVSinhronu, zaporedno } from "./sinhron-telefon.server.ts";
 import { NALOGA_POGOVORA, prekliciPrivolitve } from "./zasebno-varovala.server.ts";
 
@@ -50,10 +50,10 @@ async function preberiVrsto(root: string): Promise<SporociloAsistenta[]> {
 export async function novPogovor(token: string | null, dir?: string): Promise<{ id: string | null }> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
-  return vVrstiPogovora(root, () => {
+  return vVrstiSporocil(root, () => vVrstiPogovora(root, () => {
     prekliciPrivolitve(root, NALOGA_POGOVORA); // »Dovoli za ta pogovor« velja samo za prejsnjega (tudi, ce je bil prazen)
     return arhivirajTrenutni(root);
-  });
+  }));
 }
 
 /** Telo »Nov pogovor« brez vrste: klice se samo znotraj vVrstiPogovora (vrsta ni ponovno vstopna). */
@@ -143,7 +143,7 @@ export async function nadaljujArhiviranPogovor(token: string | null, id: unknown
   await requireOwner(token, root);
   if (!jeId(id)) return { ok: false, zgodovina: [] };
   // arhiviranje trenutnega in vrnitev izbranega v ISTI vrsti: vmesno sporocilo se ne prepise
-  return vVrstiPogovora(root, async () => {
+  return vVrstiSporocil(root, () => vVrstiPogovora(root, async () => {
     const izbran = await readJsonFile<ArhivPogovora>(root, datoteka(id)).catch(() => null);
     if (!izbran || !Array.isArray(izbran.sporocila)) return { ok: false, zgodovina: [] };
     prekliciPrivolitve(root, NALOGA_POGOVORA);
@@ -153,7 +153,7 @@ export async function nadaljujArhiviranPogovor(token: string | null, id: unknown
     await idTrenutnegaPogovora(root, id); // za vsebino: datoteke arhiva z istim id ne sme prepisati drug pogovor
     await rm(path.join(root, datoteka(id)), { force: true });
     return { ok: true, zgodovina: izbran.sporocila };
-  });
+  }));
 }
 
 /** Vrstica ARHIV_POGOVORA ali DATOTEKA_ZAVRZENO; brez `pogovor` jo je zapisala Lina do 0.2.64, s = null je neberljiva. */

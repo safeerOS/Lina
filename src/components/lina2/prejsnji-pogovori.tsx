@@ -6,7 +6,8 @@ import { t } from "@/lib/lina/besedila.ts";
 type Vnos = { id: string; naslov: string; konec: string; stevilo?: number; izsek?: string };
 type Odprt = { id: string; naslov: string; sporocila: Array<{ vloga: string; besedilo: string; cas: string }> };
 
-export function PrejsnjiPogovori({ onNov, onNadaljuj }: { onNov: () => void; onNadaljuj: (sporocila: Array<{ vloga: "lastnik" | "lina"; besedilo: string; cas: string }>) => void }) {
+/** `zaseden`: Lina se odgovarja; odgovor bi se zapisal v pogovor, na katerega bi lastnik preklopil. */
+export function PrejsnjiPogovori({ zaseden, onNov, onNadaljuj }: { zaseden: boolean; onNov: () => void; onNadaljuj: (sporocila: Array<{ vloga: "lastnik" | "lina"; besedilo: string; cas: string }>) => void }) {
   const [odprto, setOdprto] = useState(false);
   const [vnosi, setVnosi] = useState<Vnos[] | null>(null);
   const [iskano, setIskano] = useState("");
@@ -41,7 +42,7 @@ export function PrejsnjiPogovori({ onNov, onNadaljuj }: { onNov: () => void; onN
 
   return (
     <>
-      <button type="button" className="lina-gumb-majhen" onClick={() => void nov()}>{t("pogovorNov")}</button>
+      <button type="button" className="lina-gumb-majhen" disabled={zaseden} onClick={() => void nov()}>{t("pogovorNov")}</button>
       <button type="button" className="lina-gumb-majhen" aria-expanded={odprto} onClick={() => { setOdprto(!odprto); if (!odprto) void nalozi(iskano); }}>{t("pogovorPrejsnji")}</button>
       {odprto ? (
         <div role="region" aria-label={t("pogovorPrejsnji")} className="basis-full rounded-xl border border-[var(--color-rule)]/50 bg-[var(--color-surface)]/70 p-3 text-sm">
@@ -58,7 +59,7 @@ export function PrejsnjiPogovori({ onNov, onNadaljuj }: { onNov: () => void; onN
               <ul className="my-2 max-h-64 overflow-y-auto">
                 {pogled.sporocila.map((s, i) => <li key={i} className="py-0.5"><span className="text-[var(--color-moss)]">{s.vloga === "lastnik" ? t("pogovorVi") : t("pogovorLina")}: </span>{s.besedilo}</li>)}
               </ul>
-              <button type="button" className="lina-gumb-majhen" onClick={() => void nadaljuj(pogled.id)}>{t("pogovorNadaljuj")}</button>{" "}
+              <button type="button" className="lina-gumb-majhen" disabled={zaseden} onClick={() => void nadaljuj(pogled.id)}>{t("pogovorNadaljuj")}</button>{" "}
               <button type="button" className="lina-gumb-majhen" onClick={() => setPogled(null)}>{t("pogovorZapriArhiv")}</button>{" "}
               <button type="button" className="lina-gumb-majhen" onClick={() => void izbrisi(pogled.id)}>{t("pogovorIzbrisiArhiv")}</button>
             </div>

@@ -17,6 +17,8 @@ const NAJVEC_VRSTIC_RAZPONA = 200;
 export const NAJVEC_BAJTOV_IZPISA = 5_000_000;
 /** Izid iskanja ostane pod mejo izida orodja (sicer bi ga orkestrator spet skrajsal in shranil kot nov izpis). */
 const NAJVEC_IZIDA_ISKANJA = 7000;
+/** Vrstica je lahko cel odstavek dokumenta: iskanje pokaze toliko znakov pred zadetkom in dvakrat toliko za njim, izpusceno oznaci. */
+const OKNO_ZADETKA = 500;
 const JE_NALOGA = /^o-[a-f0-9]{16}$/;
 const JE_KLIC = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -58,13 +60,18 @@ async function isciSurovo(root: string, naloga: string, a: { izpis?: unknown; is
   const isci = typeof a.iskanje === "string" ? a.iskanje.trim().toLowerCase() : "";
   if (isci) {
     const zadetki: string[] = [];
-    for (let i = 0; i < vrstice.length && zadetki.length < NAJVEC_ZADETKOV; i++) if (vrstice[i]!.toLowerCase().includes(isci)) zadetki.push(`${i + 1}: ${vrstice[i]!.slice(0, 300)}`);
+    for (let i = 0; i < vrstice.length && zadetki.length < NAJVEC_ZADETKOV; i++) {
+      const v = vrstice[i]!, mesto = v.toLowerCase().indexOf(isci);
+      if (mesto < 0) continue;
+      const od = Math.max(0, mesto - OKNO_ZADETKA), do_ = mesto + 2 * OKNO_ZADETKA;
+      zadetki.push(`${i + 1}: ${od ? "…" : ""}${v.slice(od, do_)}${do_ < v.length ? "…" : ""}`);
+    }
     return { ok: true, besedilo: zadetki.length ? zadetki.join("\n") : `Ni zadetkov (${vrstice.length} vrstic).` };
   }
   const od = Math.max(1, Math.floor(Number(a.od) || 1));
   const do_ = Math.min(vrstice.length, od + NAJVEC_VRSTIC_RAZPONA - 1, Math.floor(Number(a.do) || od + 49));
   if (od > vrstice.length) return { ok: false, napaka: `Izpis ima ${vrstice.length} vrstic.` };
-  return { ok: true, besedilo: vrstice.slice(od - 1, do_).map((v, i) => `${od + i}: ${v.slice(0, 300)}`).join("\n") };
+  return { ok: true, besedilo: vrstice.slice(od - 1, do_).map((v, i) => `${od + i}: ${v}`).join("\n") };
 }
 
 export async function isciVIzpisu(root: string, naloga: string, a: { izpis?: unknown; iskanje?: unknown; od?: unknown; do?: unknown }): Promise<{ ok: true; besedilo: string } | { ok: false; napaka: string }> {

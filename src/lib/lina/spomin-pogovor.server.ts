@@ -10,6 +10,8 @@ import { constants } from "node:fs";
 import { mkdir, open, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
+import { predponaIskanja } from "./iskanje-predpona.ts";
+import { kljucDneva } from "./motivacija.ts";
 import { isci, izbrisiObrate, izbrisiVse, jeSpominBazeVklopljen, nastaviSpominBaze, sledeciObrati, zapisiObrat, type ObratZapis } from "./spomin-baza.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 
@@ -104,12 +106,27 @@ export function pozabiIzmenjave(root: string, sporocila: readonly VrsticaPogovor
   return izbrisiObrate(SEJA_ASISTENTA, zaSpomin(sporocila), zaSpomin(druga), { dir: root });
 }
 
-/** Ena vrstica za model: datum, kdo, besedilo (ena vrstica, omejena dolzina). */
-export function vrsticaSpomina(o: ObratZapis): string {
-  const datum = Number.isFinite(o.cas) ? new Date(o.cas).toISOString().slice(0, 10) : "";
+/** Del daljsega obrata z najvec besedami vprasanja (zadetek je lahko dalec od zacetka); brez zadetka zacetek. Rez je viden z »…«. */
+function izsekObrata(celo: string, vprasanje: string): string {
+  if (celo.length <= NAJVEC_ZNAKOV_OBRATA) return celo;
+  const besede = (s: string) => [...s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().matchAll(/[\p{L}\p{N}]{3,}/gu)];
+  const iskane = [...new Set(besede(vprasanje).map((m) => predponaIskanja(m[0])))];
+  const zadetki = besede(celo).flatMap((m) => iskane.filter((b) => m[0].startsWith(b)).map((b) => ({ b, i: m.index })));
+  let od = 0, najvec = 0;
+  for (const { i } of zadetki) {
+    const zacetek = i <= 60 ? 0 : celo.indexOf(" ", i - 60) + 1;
+    const razlicnih = new Set(zadetki.filter((x) => x.i >= zacetek && x.i < zacetek + NAJVEC_ZNAKOV_OBRATA).map((x) => x.b)).size;
+    if (razlicnih > najvec) [od, najvec] = [zacetek, razlicnih];
+  }
+  const del = celo.slice(od, od + NAJVEC_ZNAKOV_OBRATA);
+  return `${od > 0 ? "…" : ""}${od + del.length < celo.length ? del.replace(/ \S*$/, "…") : del}`;
+}
+
+/** Ena vrstica za model: datum (ljubljanski), kdo, besedilo (ena vrstica, omejena dolzina). */
+export function vrsticaSpomina(o: ObratZapis, vprasanje = ""): string {
+  const datum = Number.isFinite(o.cas) ? kljucDneva(new Date(o.cas)) : "";
   const kdo = o.vloga === "lina" ? "Lina" : "Lastnik";
-  const besedilo = o.besedilo.replace(/\s+/g, " ").trim().slice(0, NAJVEC_ZNAKOV_OBRATA);
-  return `- ${datum} ${kdo}: ${besedilo}`;
+  return `- ${datum} ${kdo}: ${izsekObrata(o.besedilo.replace(/\s+/g, " ").trim(), vprasanje)}`;
 }
 
 /**
@@ -132,7 +149,7 @@ export async function prikliciSpomin(root: string, vprasanje: string, zeVKonteks
     const vsi = [...izbrani, ...sledeci];
     // od najstarejsega k najnovejsemu; enak cas (zapis v isti minuti) uredi zaporedje zapisa (id)
     vsi.sort((a, b) => a.cas - b.cas || a.id - b.id);
-    return vsi.map(vrsticaSpomina).join("\n");
+    return vsi.map((o) => vrsticaSpomina(o, vprasanje)).join("\n");
   } catch {
     console.warn("lina spomin-pogovor: priklic ni uspel");
     return "";

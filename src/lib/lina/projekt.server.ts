@@ -364,6 +364,8 @@ function zapisujeVDatoteko(cilj: string, delovnaMapa?: string): boolean {
       .some((m) => datotekeIzCilja(m[1]!, delovnaMapa).length > 0 && !VPRASALNICA_RE.test(rep.slice(0, m.index)));
   });
 }
+/** »Napiši, koliko je vse skupaj« je odgovor, »napiši Ani v Slack« pa sporočilo: v delovni mapi ne nastane nič, zato to ni sprememba datotek. */
+const NAPISE_BREZ_DATOTEKE_RE = /(?<!\p{L})(?:napi[sš]i|write)(?=,?\s+(?:(?:mi|nam|me|us),?\s+)?(?:kaj|kako|kdo|kje|kdaj|zakaj|koliko|kater\p{L}*|ali|what|which|how|who|where|when|why|whether)(?![\p{L}-])|(?!\s+(?:skript|program|kod|bot|script|code|app))(?:\s+[^\s,;:.]+){0,3}\s+(?:v|na|po|prek|in|on|to|via)\s+slack)/giu;
 const UREJA_DATOTEKO_RE = /(?:^|[\s,.;:(])(?:uredi|dopolni|izbolj[sš]aj|edit|improve)(?=$|[\s,.;:)])/iu;
 
 function besediloMerila(p: Preverjanje): string {
@@ -397,9 +399,10 @@ function zadnjiPadecDokazov(dokazi: Dokaz[], meril: number): string | null {
 export function izpeljiZacetnaMerila(cilj: string, mapa?: { imaPreizkuse: boolean; od: string; pot?: string; obstojece?: ReadonlyArray<string> } | null): Merilo[] {
   // brez delovne mape meril ni mogoče izmeriti (vsako bi padlo z »nima delovne mape«): projekt se konča kot brez-meril
   if (!mapa) return [];
-  const merila = izpeljiIzCilja(cilj, mapa);
+  // branje nima izdelka: beseda (»krvnih testov«, »tipe pogodb«) ali ime iskane datoteke ni merilo, opravljeno branje bi končalo kot nenarejeno
+  const merila = pise(cilj) ? izpeljiIzCilja(cilj, mapa) : [];
   // privzeta merila samo za nalogo, ki nekaj ustvari ali spremeni; pregled ali vprašanje (»preveri mapo«) ne sme pasti, ker ni nič zapisal
-  const spreminja = SPREMINJA_RE.test(cilj)
+  const spreminja = SPREMINJA_RE.test(cilj.replace(NAPISE_BREZ_DATOTEKE_RE, " "))
     || (ZAPISE_DATOTEKO_RE.test(cilj) && (merila.some((m) => m.vrsta === "datoteka") || zapisujeVDatoteko(cilj, mapa.pot)))
     || (UREJA_DATOTEKO_RE.test(cilj) && datotekeIzCilja(cilj, mapa.pot).length > 0);
   if (spreminja) {
@@ -859,7 +862,8 @@ async function nadaljujProjektNotranje(root: string, projektId: string, naloge: 
     // tudi že dokazana merila se izmerijo znova: nadaljevanje lahko podre, kar je prej delovalo
     merila: p.merila.map((m) => ({ ...m, stanje: "odprto" as const, dokazId: null })),
     // G1: znova tece prvi se nedokazan korak (ne vedno k1: sicer bi bila dva koraka hkrati v teku)
-    koraki: ((prvi) => p.koraki.map((k, i) => (i === prvi ? { ...k, stanje: "tece" as const, poskusi: 0 } : k)))(
+    // odgovori korakov, ki jih je lastnik ze dobil s koncnim porocilom, se ne ponovijo
+    koraki: ((prvi) => p.koraki.map((k, i) => ({ ...k, ...(p.faza === "narejeno" || p.razlog === "delno" ? { porocilo: undefined } : {}), ...(i === prvi ? { stanje: "tece" as const, poskusi: 0 } : {}) })))(
       Math.max(0, p.koraki.findIndex((k) => k.stanje !== "dokazan") >= 0 ? p.koraki.findIndex((k) => k.stanje !== "dokazan") : p.koraki.length - 1),
     ),
   });
@@ -1056,6 +1060,9 @@ export async function seznamProjektov(root: string, naloge: ReadonlyArray<Naloga
   return izhod.sort((a, b) => b.posodobljeno.localeCompare(a.posodobljeno)).slice(0, 20);
 }
 
+/** Lastnikova sporocila, kot jih je delavec videl ob zadnjem klicu modela (samo v pomnilniku: po ponovnem zagonu jih prvi klic dobi vsa). */
+const videnaSporocila = new Map<string, string>();
+
 /**
  * 2/4: Zgradi svež kontekstni blok iz podpisanega Projekta na disku (za vbrizg pred `km(...)` v orkestratorju).
  */
@@ -1063,6 +1070,7 @@ export async function kontekstZaModel(root: string, stanje: Pick<StanjeNaloge, "
   if (!stanje.projekt) return null;
   const p = await preberiProjekt(root, stanje.projekt);
   if (!p) return null;
+  videnaSporocila.set(kljucKonca(root, p.id), JSON.stringify(p.sporocilaLastnika));
   return sestaviKontekstProjekta(p);
 }
 
@@ -1107,7 +1115,7 @@ export async function preveriMerilo(
   merilo: Merilo,
   korakId: string,
   root: string = process.cwd(),
-  odv: { platforma?: NodeJS.Platform } = {},
+  odv: { platforma?: NodeJS.Platform; /** orodje naloge je na tem racunalniku uspelo kaj spremeniti */ ucinek?: boolean } = {},
 ): Promise<Dokaz> {
   const cas = new Date().toISOString();
   const baseDir = projekt.delovnaMapa;
@@ -1149,9 +1157,16 @@ export async function preveriMerilo(
     // jedro pise mtime z grobo uro (nekaj ms za Date.now), FAT/exFAT na 2 s: datoteka tik po odprtju mora steti kot sprememba
     const od = Date.parse(prev.od) - 2000;
     const spremenjene: string[] = [];
-    for (const d of await datotekeMape(baseDir)) {
+    const datoteke = await datotekeMape(baseDir, 12, 50_000);
+    for (const d of datoteke) {
       const st = await stat(d).catch(() => null);
       if (st && st.mtimeMs >= od) spremenjene.push(path.relative(baseDir, d));
+    }
+    // premik, preimenovanje in kopija ohranijo cas datoteke, spremenijo pa cas mape; steje samo ob uspelem orodju te naloge in brez
+    // zgornjega odbitka (prazno mapo je lahko tik pred odprtjem pripravila Lina)
+    if (odv.ucinek) for (const m of new Set([baseDir, ...datoteke.map((d) => path.dirname(d))])) {
+      const st = await stat(m).catch(() => null);
+      if (st && st.mtimeMs >= Date.parse(prev.od) + 1) spremenjene.push(path.relative(baseDir, m) || ".");
     }
     const uspeh = spremenjene.length > 0;
     const seznam = spremenjene.sort().slice(0, 20).join(", ");
@@ -1452,6 +1467,17 @@ export async function obKoncuDelavca(
   if (!p) {
     return { odlocitev: "koncaj", razlog: "neuspeh", porocilo: "Podpisani zapis projekta ni dosegljiv." };
   }
+  // dopolnilo, ki je prislo med zadnjim klicem modela: naloga se ne konca brez njega (enako kot popravkiMedDelom v orkestratorju)
+  const kljuc = kljucKonca(root, p.id), videna = videnaSporocila.get(kljuc);
+  videnaSporocila.delete(kljuc);
+  if (videna !== undefined && videna !== JSON.stringify(p.sporocilaLastnika)) {
+    return {
+      odlocitev: "nadaljuj",
+      sporocilo: p.jezik === "en"
+        ? "Meanwhile the owner sent a new message (DODATNA SPOROČILA LASTNIKA in the project block). Take it into account, then give the complete final report."
+        : "Lastnik je medtem poslal novo sporočilo (DODATNA SPOROČILA LASTNIKA v bloku projekta). Upoštevaj ga, nato podaj celotno končno poročilo.",
+    };
+  }
 
   const tekoci = p.koraki.find((k) => k.stanje === "tece") ?? p.koraki[0];
   const korakId = tekoci?.id ?? "k1";
@@ -1475,7 +1501,7 @@ export async function obKoncuDelavca(
     p = (await spremeniProjekt(root, p!.id, (sv) => ({
       ...sv,
       faza: "izvajam",
-      koraki: sv.koraki.map((k) => (k.id === korakId ? { ...k, stanje: "dokazan" as const, zadnjiIzid: izidZaprtegaKoraka(koraknaMerila.length, padliVmesni.length), predaja: predajaKoraka(odgovorModela) } : k.id === naslednji.id ? { ...k, stanje: "tece" as const } : k)),
+      koraki: sv.koraki.map((k) => (k.id === korakId ? { ...k, stanje: "dokazan" as const, zadnjiIzid: izidZaprtegaKoraka(koraknaMerila.length, padliVmesni.length), predaja: predajaKoraka(odgovorModela), porocilo: odgovorModela } : k.id === naslednji.id ? { ...k, stanje: "tece" as const } : k)),
     }))) ?? p;
     return {
       odlocitev: "nadaljuj",
@@ -1485,6 +1511,8 @@ export async function obKoncuDelavca(
     };
   }
 
+  // v pogovor gre samo konec naloge: porocilo prinese tudi odgovore prejsnjih korakov, sicer jih lastnik nikoli ne vidi
+  odgovorModela = [...p.koraki.flatMap((k) => (k.id !== korakId && k.porocilo && !odgovorModela.includes(k.porocilo) ? [k.porocilo] : [])), odgovorModela].join("\n\n");
   const { izjava } = zakljucek;
   const en = p.jezik === "en";
   const porociloModela = (merjeno: boolean): string => (zakljucek.ucinki ? zOpombo(p!, odgovorModela, zakljucek.ucinki, zakljucek.odgovori ?? [], merjeno) : odgovorModela);
@@ -1559,7 +1587,7 @@ export async function obKoncuDelavca(
 
   for (const m of p.merila) {
     // D3: ob vsakem koncu delavca se izmerijo VSA merila (popravek merila B ne sme tiho zlomiti dokazanega A)
-    let d = await preveriMerilo(p, m, korakId, root);
+    let d = await preveriMerilo(p, m, korakId, root, { ucinek: !!zakljucek.ucinki?.lokalni || !!p.ucinki?.lokalni });
     if (brezUcinka && d.vrsta === "sprememba" && d.uspeh) {
       tuja = true;
       d = { ...d, uspeh: false, sha256: null, izpis: "Nobeno orodje te naloge ni spremenilo ničesar; datoteke, ki jih je v mapi spremenil kdo drug, niso dokaz." };

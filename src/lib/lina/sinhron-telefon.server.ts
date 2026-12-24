@@ -351,6 +351,15 @@ export async function pozabiVSinhronu(root: string, umaknjena: ReadonlyArray<{ v
   await writeJson(root, DATOTEKA_SINHRON, st);
 }
 
+/** Umik je razveljavljen: sporocila smejo spet v pogovor in k telefonu. Klice se v zaporedno. */
+export async function vrniVSinhron(root: string, vrnjena: ReadonlyArray<{ vloga: string; cas: string }>): Promise<void> {
+  const st = await preberiStanje(root).catch(() => null);
+  if (!st?.rev) return;
+  const kljuci = new Set(vrnjena.map(kljucUmika));
+  st.umaknjeni = st.umaknjeni.filter((k) => !kljuci.has(k));
+  await writeJson(root, DATOTEKA_SINHRON, st);
+}
+
 /** null = pravil ni mogoce prebrati (pokvarjen pravila.json): zasilnih 90 dni ne posljemo telefonu, da po njih ne brise (slepi pregled 21r #1). */
 async function rokIzPravil(root: string): Promise<number | null> {
   try {

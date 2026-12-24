@@ -399,8 +399,13 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
       continue;
     }
     if (brezTestov) {
-      datotecniUspeh = true;
-      break;
+      if (!opomba) {
+        datotecniUspeh = true;
+        break;
+      }
+      // odrezana datoteka manjka na disku: naloga ni koncana, model jo dobi v popravek
+      povratna = opomba;
+      continue;
     }
     const preizkusi = [...datoteke.keys()].filter((i) => JE_PREIZKUS.test(i));
     if (!preizkusi.length) {

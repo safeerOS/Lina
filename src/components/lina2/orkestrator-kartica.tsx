@@ -406,7 +406,8 @@ export function NalogaOrk({ n, projekt, zaposlen, onUkaz, brezOdlocitve = false 
           {n.poraba.ocenjeno ? ` (${t("orkOcena")})` : ""}
         </p>
       </details>
-      {deli.length >= 2 ? (
+      {/* stanje korakov je znano samo iz vrstic »Korak N: opravljeno« v odgovoru; brez njih okvir ne trdi »0/3, odprto« */}
+      {deli.length >= 2 && opravljenih > 0 ? (
         <div className="mt-2 rounded-lg border border-[var(--color-rule)] px-2.5 py-2 text-xs">
           <p id={`${idKorakov}-naslov`} className="font-medium text-[var(--color-ink)]">
             {t2("orkKorakiOdprti").replace("{done}", String(opravljenih)).replace("{total}", String(deli.length))}

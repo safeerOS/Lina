@@ -544,10 +544,13 @@ export function jedroRazclembe(napihni: Napihni, naloziPdf: NaloziPdf, xml_: Xml
 
   /**
    * PDF prek unpdf (MIT, ovoj za pdf.js Apache-2.0): lokalno, brez omrezja, brez eval. Najvec STRANI_PDF strani, besedilo do meje
-   * znakov. Sken = knjiznica ne vrne nobenega besedila. Drobno besedilo (velikost pisave pod 1 pt) ni besedilo (najdba 5); barve in
-   * nacina izrisa (bela pisava, Tr 3) getTextContent ne vrne - glej POROCILO (omejitev).
+   * znakov. Sken = knjiznica ne vrne nobenega besedila; stran brez besedila v dokumentu s slikami je lahko sken, zato je izid »neprebrano«.
+   * Drobno besedilo (velikost pisave pod 1 pt) ni besedilo (najdba 5); barve in nacina izrisa (bela pisava, Tr 3) getTextContent ne vrne -
+   * glej POROCILO (omejitev).
    */
   async function pdf(b: Uint8Array, meje: M): Promise<IzidJedra> {
+    // slovar slike je vedno nestisnjen; pred odpiranjem, ker knjiznica bajte prevzame (getOperatorList bi skene razpakiral, do 6 s na stran)
+    const imaSlike = /\/Subtype\s*\/Image\b/.test(new TextDecoder("latin1").decode(b));
     // Pravi tip knjiznice (ne rocni opis): opcije getDocumentProxy preveri tsc proti DocumentInitParameters (drugi pregled 0.2.10, tsc).
     const { getDocumentProxy } = (await naloziPdf()) as typeof import("unpdf");
     let dok;
@@ -561,6 +564,7 @@ export function jedroRazclembe(napihni: Napihni, naloziPdf: NaloziPdf, xml_: Xml
       if (dok.numPages > STRANI_PDF) throw new Napaka("bomba");
       const deli: string[] = [];
       let dolzina = 0;
+      let izpusceno: Izpusceno[] = [];
       for (let st = 1; st <= dok.numPages && dolzina <= meje.znakov; st++) {
         const vsebina = await (await dok.getPage(st)).getTextContent();
         const vrstice: string[] = [];
@@ -585,12 +589,12 @@ export function jedroRazclembe(napihni: Napihni, naloziPdf: NaloziPdf, xml_: Xml
         if (besedilo) {
           deli.push(besedilo);
           dolzina += besedilo.length + 2;
-        }
+        } else if (imaSlike) izpusceno = ["neprebrano"];
       }
       // Najvec meja + 1 znak (oznaka prereza) gre iz delavca.
       const vse = deli.join("\n\n").trim().slice(0, meje.znakov + 1);
       if (!vse) throw new Napaka("pdfSken");
-      return { vrsta: "pdf", besedilo: vse, tabela: false, skrajsano: false };
+      return { vrsta: "pdf", besedilo: vse, tabela: false, skrajsano: false, ...(izpusceno.length ? { izpusceno } : {}) };
     } finally {
       void dok.loadingTask.destroy().catch(() => undefined);
     }

@@ -5587,19 +5587,24 @@ globalThis.onmessage = (() => {
         function lociloCsv(s) {
             const poVrsticah = [];
             let vNar = false;
+            let zacetek = true;
             let vrstica = "";
             for (let i = 0; i < s.length && i < CELICA * 20 && poVrsticah.length < 50; i++) {
                 const z = s[i];
-                if (z === '"')
+                if (vNar && z === '"' && s[i + 1] === '"')
+                    i++;
+                else if (z === '"' && (vNar || zacetek))
                     vNar = !vNar;
                 else if (vNar)
                     continue;
                 else if (z !== "\n" && z !== "\r") {
                     vrstica += z;
+                    zacetek = z === ";" || z === "\t" || z === "," || (zacetek && z === " ");
                     continue;
                 }
                 else if (vrstica)
                     poVrsticah.push(vrstica), (vrstica = "");
+                zacetek = z !== '"';
                 vrstica += vNar || z === '"' ? "\u0001" : "";
             }
             if (vrstica)
@@ -5654,7 +5659,7 @@ globalThis.onmessage = (() => {
                         else
                             celica += z;
                     }
-                    else if (z === '"')
+                    else if (z === '"' && !celica.trim())
                         narekovaj = true;
                     else if (z === locilo) {
                         t.celica(celica);
@@ -6131,6 +6136,7 @@ globalThis.onmessage = (() => {
         }
         async function pdf(b, meje) {
             var _a, _b, _c, _d, _e, _f;
+            const imaSlike = /\/Subtype\s*\/Image\b/.test(new TextDecoder("latin1").decode(b));
             const { getDocumentProxy } = (await naloziPdf());
             let dok;
             try {
@@ -6144,6 +6150,7 @@ globalThis.onmessage = (() => {
                     throw new Napaka("bomba");
                 const deli = [];
                 let dolzina = 0;
+                let izpusceno = [];
                 for (let st = 1; st <= dok.numPages && dolzina <= meje.znakov; st++) {
                     const vsebina = await (await dok.getPage(st)).getTextContent();
                     const vrstice = [];
@@ -6172,11 +6179,13 @@ globalThis.onmessage = (() => {
                         deli.push(besedilo);
                         dolzina += besedilo.length + 2;
                     }
+                    else if (imaSlike)
+                        izpusceno = ["neprebrano"];
                 }
                 const vse = deli.join("\n\n").trim().slice(0, meje.znakov + 1);
                 if (!vse)
                     throw new Napaka("pdfSken");
-                return { vrsta: "pdf", besedilo: vse, tabela: false, skrajsano: false };
+                return { vrsta: "pdf", besedilo: vse, tabela: false, skrajsano: false, ...(izpusceno.length ? { izpusceno } : {}) };
             }
             finally {
                 void dok.loadingTask.destroy().catch(() => undefined);

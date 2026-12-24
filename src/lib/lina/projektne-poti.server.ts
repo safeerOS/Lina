@@ -95,8 +95,32 @@ export async function poisciAktivneProjekte(dom?: string): Promise<string[]> {
   return Array.from(najdeni).sort();
 }
 
+/** Besede ukaza in splosna poimenovanja, ki niso ime projekta. */
+const NI_IME = /^(?:lin[aeio]|linin\p{L}*|prosim|ustvari|naredi|pripravi|odpri|skopiraj|kloniraj|mi|si|(?:svoj|moj|tvoj|delovn|kopij|program|projekt|aplikacij|repozitorij)\p{L}*|(?:glavn|lastn|nov|samostojn|varn)(?:[aeio]|ega)|t[aeo]|tega|kod[aeio]|map[aeio]|za|od|iz|z|s|v|na)$/iu;
+/** Kljucne besede Lininih programov, samo kot cele besede: »trgovina-android« in »debelina« nista Lina. */
+const TELEFON = /(?<![\p{L}\p{N}_-])(?:(?:telefon|android|mobiln)\p{L}*|apk(?:-\p{L}{1,2})?|kotlin|samsung|gradlew|(?:openline|lina-android)[\w.-]*)(?![\p{L}\p{N}_-])/iu;
+const RACUNALNIK = /(?<![\p{L}\p{N}_-])(?:(?:ra[cč]unalni[kš]|lupin|stre[zž]nik|vmesnik)\p{L}*|deb(?:-\p{L}{1,2})?|desktop|frontend|lina2|lina-(?:racunalnik|lupina)[\w.-]*)(?![\p{L}\p{N}_-])/iu;
+
+/** Kar v namigu ali ukazu imenuje projekt: pot ali besede brez ukaza (»Ustvari delovno kopijo programa trgovina« -> »trgovina«). */
+export function imeIzUkaza(besedilo: string): string {
+  const besede = besedilo.split(/\s+/).map((b) => b.replace(/^[^\p{L}\p{N}~/.]+|[^\p{L}\p{N}/]+$/gu, "")).filter((b) => b && !NI_IME.test(b));
+  return besede.find((b) => /^~?\//.test(b)) ?? besede.join(" ");
+}
+
+/** Projekt, katerega ime je v besedilu: prva omemba, nato daljse ime; »-«, »_« in presledek so enaki (»spletna trgovina« je spletna-trgovina). */
+function imenovanProjekt(besedilo: string, projekti: string[]): string | undefined {
+  const najdeni = projekti.flatMap((p) => {
+    const ime = path.basename(p).toLowerCase();
+    const vzorec = ime.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/[-_ ]/g, "[-_\\s]");
+    const mesto = besedilo.toLowerCase().search(new RegExp(`(?<![\\p{L}\\p{N}_-])${vzorec}(?![\\p{L}\\p{N}_-])`, "u"));
+    return mesto < 0 ? [] : [{ p, mesto, dolzina: ime.length }];
+  });
+  return najdeni.sort((a, b) => a.mesto - b.mesto || b.dolzina - a.dolzina)[0]?.p;
+}
+
 /**
- * Samodejno razresi pot projekta glede na namig in kontekst sporocila.
+ * Samodejno razresi pot projekta glede na namig in kontekst sporocila. Projekta, ki je v namigu imenovan, ne nadomesti drug: ce ga ni, je
+ * izid null (prej je Lina namesto njega vzela svoj program).
  */
 export async function razresiProjektnoMapo(
   namig: string | null | undefined,
@@ -127,18 +151,18 @@ export async function razresiProjektnoMapo(
     }
   }
 
-  // 2. Prepoznava glede na kljucne besede za telefon/Android
-  const jeTelefon =
-    /telefon|android|apk|kotlin|openline|mobiln|samsung|gradlew/i.test(ciscen) ||
-    /telefon|android|apk|kotlin|openline|mobiln|samsung|gradlew/i.test(cistiKontekst);
-
-  // 3. Prepoznava glede na kljucne besede za racunalnik/Lina 2/deb
-  const jeRacunalnik =
-    /ra[cč]unalnik|desktop|lina-racunalnik|lina2|lupina|deb|streznik|strežnik|frontend|vmesnik/i.test(ciscen) ||
-    /ra[cč]unalnik|desktop|lina-racunalnik|lina2|lupina|deb|streznik|strežnik|frontend|vmesnik/i.test(cistiKontekst);
-
-  // 4. Poisci v aktivnih projektih
+  // 2. Aktiven projekt, ki je v namigu imenovan; pot, ki je ni, ni ime
   const projekti = await poisciAktivneProjekte(home);
+  const splosen = !ciscen || ciscen === "." || ciscen === "Lina-Project" || ciscen === "projekt";
+  const jePot = ciscen.startsWith("~") || path.isAbsolute(ciscen);
+  const ime = splosen ? "" : jePot ? path.basename(ciscen) : imeIzUkaza(ciscen);
+  const imenovan = jePot ? undefined : imenovanProjekt(ime, projekti);
+  if (imenovan) return imenovan;
+
+  // 3.-4. Linin program po kljucnih besedah; kontekst samo, kadar namig nicesar ne imenuje (»trgovina za android« ni Lina)
+  const opis = !ime ? cistiKontekst : ime.split(" ").every((b) => TELEFON.test(b) || RACUNALNIK.test(b)) ? ime : "";
+  const jeTelefon = TELEFON.test(opis);
+  const jeRacunalnik = RACUNALNIK.test(opis);
 
   if (jeTelefon && !jeRacunalnik) {
     const najdenTel = projekti.find((p) => p.includes("lina-android") || p.includes("openline"));
@@ -155,13 +179,15 @@ export async function razresiProjektnoMapo(
   }
 
   // 5. Iskanje po imenu mape v vseh najdenih projektih
-  if (ciscen && ciscen !== "." && ciscen !== "Lina-Project" && ciscen !== "projekt") {
-    const ujemanje = projekti.find((p) => path.basename(p).toLowerCase() === ciscen.toLowerCase() || p.toLowerCase().includes(ciscen.toLowerCase()));
+  if (!splosen) {
+    const iskano = (jePot ? ciscen : ime || ciscen).toLowerCase();
+    const ujemanje = projekti.find((p) => p.toLowerCase().includes(iskano));
     if (ujemanje) return ujemanje;
 
     // Preveri relativno pot v scratch mapi
     const vScratch = path.join(home, ".gemini/antigravity/scratch", ciscen);
     if (existsSync(vScratch)) return vScratch;
+    if (ime) return null;
   }
 
   // 6. Privzeto: trenutni delovni projekt racunalnika (kjer se uporabnik pogovarja z Lino)
@@ -221,7 +247,7 @@ export function filtrirajProjekte(projekti: string[], poizvedba: string): string
  */
 export function izluciImeProjekta(besedilo: string): string | null {
   const b = besedilo.trim();
-  for (const m of b.matchAll(/(?:program[aeiou]?|projekt[aeiou]?|repozitorij[aeiou]?|aplikacij[aeiou]?|kodo)(?:\s+(?:za|od|z|s|iz))?\s+['"«»]?([\p{L}\p{N}_\-./]+)['"«»]?/giu)) {
+  for (const m of b.matchAll(/(?:program[aeiou]?|projekt[aeiou]?|repozitorij[aeiou]?|aplikacij[aeiou]?|kodo)(?:\s+(?:za|od|z|s|iz))?\s+['"«»]?([\p{L}\p{N}_\-./]*[\p{L}\p{N}_\-/])['"«»]?/giu)) {
     const kandidat = m[1]!.toLowerCase();
     const splosne = [
       "svoj", "svojega", "svojih", "svojim", "svojo",

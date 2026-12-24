@@ -311,7 +311,7 @@ export function ustvariZip(
     const lfh = Buffer.alloc(30 + potBuf.length);
     lfh.writeUInt32LE(0x04034b50, 0);
     lfh.writeUInt16LE(20, 4); // version needed
-    lfh.writeUInt16LE(0, 6); // general purpose flags
+    lfh.writeUInt16LE(0x800, 6); // general purpose flags: ime je v UTF-8 (brez tega Windows in unzip sumnike pokvarita)
     lfh.writeUInt16LE(method, 8);
     lfh.writeUInt16LE(dosTime, 10);
     lfh.writeUInt16LE(dosDate, 12);
@@ -327,7 +327,7 @@ export function ustvariZip(
     cdh.writeUInt32LE(0x02014b50, 0);
     cdh.writeUInt16LE(20, 4); // version made by
     cdh.writeUInt16LE(20, 6); // version needed
-    cdh.writeUInt16LE(0, 8); // flags
+    cdh.writeUInt16LE(0x800, 8); // flags: ime je v UTF-8
     cdh.writeUInt16LE(method, 10);
     cdh.writeUInt16LE(dosTime, 12);
     cdh.writeUInt16LE(dosDate, 14);

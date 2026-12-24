@@ -1991,6 +1991,9 @@ const AKCIJE_KODE: ReadonlyArray<{ id: string; oznaka: Beseda2; navodilo: string
   { id: "tests", oznaka: "analizaAkcijaTesti", navodilo: "Napiši enotske preizkuse za to kodo (vključno z robnimi primeri)." },
 ];
 
+/** Daljsi cilj orkestrator zavrne (NAJVEC_ZNAKOV_CILJA). */
+const NAJVEC_CILJA = 4000;
+
 /** Hitra analiza kode (po vzoru Taje): prilepi odsek kode in napako ter z enim klikom sproži orkestrator. */
 export function HitraAnalizaKodeKartica({ onZazeni }: { onZazeni: (cilj: string) => Promise<void> }) {
   const [jezik, setJezik] = useState<string>("TypeScript");
@@ -2006,9 +2009,11 @@ export function HitraAnalizaKodeKartica({ onZazeni }: { onZazeni: (cilj: string)
     const izbrana = AKCIJE_KODE.find((a) => a.id === akcija) ?? AKCIJE_KODE[0]!;
     const deli = [
       `${izbrana.navodilo} (Jezik: ${jezik})`,
-      koda.trim() ? `\nKoda:\n\`\`\`\n${koda.trim().slice(0, 6000)}\n\`\`\`` : "",
-      napakaBesedilo.trim() ? `\nNapaka / izpis:\n${napakaBesedilo.trim().slice(0, 2000)}` : "",
+      koda.trim() ? `\nKoda:\n\`\`\`\n${koda.trim()}\n\`\`\`` : "",
+      napakaBesedilo.trim() ? `\nNapaka / izpis:\n${napakaBesedilo.trim()}` : "",
     ].filter(Boolean);
+    const odvec = deli.join("\n").length - NAJVEC_CILJA;
+    if (odvec > 0) return setSporocilo(t2("analizaKodePredolga").replace("{n}", String(odvec)));
     setZaposlen(true);
     setSporocilo("");
     try {

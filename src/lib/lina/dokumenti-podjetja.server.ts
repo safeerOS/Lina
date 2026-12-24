@@ -17,8 +17,9 @@ import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { requireOwner } from "./auth.server.ts";
 import { izvleciBesedilo, MEJE_DOKUMENTA, MEJE_LASTNIKA } from "./dokument-izvlecek.server.ts";
-import { cistoIme, type ZadetekDokumenta } from "./dokumenti-viri.ts";
+import { cistoIme, neNajdemMedPrebranimi, NI_MAPE, type ZadetekDokumenta } from "./dokumenti-viri.ts";
 import { predponaIskanja } from "./iskanje-predpona.ts";
+import { besediloIzBajtov } from "./priponke.ts";
 import { ubeziPoizvedboFts } from "./spomin-baza.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { razdeliNaOdseke } from "./znanje-odseki.ts";
@@ -207,8 +208,8 @@ function zamenjaj(db: DatabaseSync, d: Datoteka, odseki: string[]): void {
   }
 }
 
-/** Uskladi kazalo z mapo in znanjem podjetja (samo spremembe); vrne stevilo prebranih datotek. */
-async function uskladi(db: DatabaseSync, mapa: string, znanje: string): Promise<number> {
+/** Uskladi kazalo z mapo in znanjem podjetja (samo spremembe); vrne stevilo prebranih datotek in tistih, ki zaradi mej kroga se cakajo. */
+async function uskladi(db: DatabaseSync, mapa: string, znanje: string): Promise<{ prebranih: number; caka: number }> {
   const zdaj = mapa ? await datotekeMape(mapa) : [];
   const stare = new Map((db.prepare("SELECT pot, mtime, velikost FROM datoteke").all() as Array<{ pot: string; mtime: number; velikost: number }>).map((r) => [r.pot, r]));
   const vir: Datoteka = { pot: POT_ZNANJA, ime: VIR_ZNANJA, mtime: zgostitev(znanje), velikost: znanje.length };
@@ -221,29 +222,35 @@ async function uskladi(db: DatabaseSync, mapa: string, znanje: string): Promise<
   const s = stare.get(POT_ZNANJA);
   if (znanje.trim() && (!s || s.mtime !== vir.mtime || s.velikost !== vir.velikost)) zamenjaj(db, vir, razdeliNaOdseke(znanje));
   let prebranih = 0;
+  let caka = 0;
   let bajtov = 0;
   const zacetek = Date.now();
   for (const d of zdaj) {
     const prej = stare.get(d.pot);
     if (prej && prej.mtime === d.mtime && prej.velikost === d.velikost) continue;
-    // slepi pregled 56 (9): na en krog najvec N branj, MEJA_BAJTOV_NA_KROG in MEJA_CASA_NA_KROG_MS; ostalo ob naslednjem sporocilu
-    if (prebranih >= NAJVEC_BRANJ_NA_KROG || bajtov >= MEJA_BAJTOV_NA_KROG || Date.now() - zacetek > MEJA_CASA_NA_KROG_MS) break;
-    prebranih++;
-    bajtov += d.velikost;
+    // slepi pregled 56 (9): na en krog najvec N branj, MEJA_BAJTOV_NA_KROG in MEJA_CASA_NA_KROG_MS; ostalo v naslednjem krogu
+    if (prebranih >= NAJVEC_BRANJ_NA_KROG || bajtov >= MEJA_BAJTOV_NA_KROG || Date.now() - zacetek > MEJA_CASA_NA_KROG_MS) {
+      caka++;
+      continue;
+    }
     const bajti = await preberiVarno(d, mapa);
     // krog 2 (9): neuspelo branje se ne zapise kot prazen dokument (sicer bi ostal brez vsebine do naslednje spremembe)
     if (bajti === null) continue;
+    prebranih++;
+    bajtov += d.velikost;
     let besedilo = "";
     const ime = path.basename(d.pot);
     try {
       // glave in opombe bere samo MEJE_LASTNIKA: ce so pokvarjene, ostane v kazalu telo dokumenta. Tabele ne, tam bi manjkale stevilke
       besedilo = (await izvleciBesedilo(ime, bajti, MEJE_LASTNIKA).catch((e) => (/\.(?:docx|odt)$/i.test(ime) ? izvleciBesedilo(ime, bajti) : Promise.reject(e)))).besedilo;
-    } catch {
-      besedilo = ""; // neberljiv dokument (sifriran, bomba, sken): zapise se brez odsekov, ponovno branje sele ob spremembi
+    } catch (e) {
+      // besedilo v windows-1250 ali UTF-16 prebere tudi preberi_dokument; drug neberljiv dokument (sifriran, bomba, sken) se zapise brez
+      // odsekov, ponovno branje sele ob spremembi
+      besedilo = (e as { razlog?: string }).razlog === "kodiranje" ? (besediloIzBajtov(bajti) ?? "").slice(0, MEJE_DOKUMENTA.znakov) : "";
     }
     zamenjaj(db, d, besedilo.trim() ? razdeliNaOdseke(besedilo) : []);
   }
-  return prebranih;
+  return { prebranih, caka };
 }
 
 /** Brez stresic in velikih crk (kot tokenizer unicode61 remove_diacritics 2). */
@@ -254,14 +261,14 @@ const vsebinaZaIskanje = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, ""
 const MASILA = new Set(
   ("ali kaj kako kje kdaj zakaj koliko kateri katera katero lahko prosim tudi samo zdaj danes jutri pri pod nad med brez kot ker ter "
     + "sem smo ste sta bil bila bilo bodo bom bos bo imam imas ima imamo imate nas vas njih moj moja moje tvoj tvoja tisto tega temu "
-    + "zelo malo vec manj prav hvala dober dan lep zivjo pozdravljeni mogoce morda potem nato vedno nikoli kar naj bi "
+    + "cena cene ceni ceno cen stane stanejo znasa znasajo zelo malo vec manj prav hvala dober dan lep zivjo pozdravljeni mogoce morda potem nato vedno nikoli kar naj bi "
     + "the and for with what how can you your are was were this that from have has will would could should please about into").split(" "),
 );
 
 export function izraziVprasanja(vprasanje: string): string[] {
   const besede = vsebinaZaIskanje(vprasanje.slice(0, 500)).match(/[\p{L}\p{N}]+/gu) ?? [];
   // vprasalnice v vseh sklonih (kateri/katerem, kaksen/kaksni) in kod/kam niso vsebina vprasanja
-  const masilo = (b: string) => MASILA.has(b) || /^(?:kater|kaksn|kolik)/.test(b) || b === "kod" || b === "kam";
+  const masilo = (b: string) => MASILA.has(b) || /^(?:kater|kaks|kolik)/.test(b) || b === "kod" || b === "kam";
   return [...new Set(besede.filter((b) => b.length >= 3 && !masilo(b)).slice(0, 16).map(predponaIskanja))];
 }
 
@@ -278,22 +285,33 @@ export async function iskanjeDokumentovAktivno(root: string, znanje?: string): P
   return n.mapa ? Boolean(await veljavnaMapa(n.mapa).catch(() => "")) : false;
 }
 
+type MoznostiIskanja = { znanje?: string; najvec?: number };
+
+export const zadetkiDokumentov = async (root: string, vprasanje: string, moznosti: MoznostiIskanja = {}): Promise<ZadetekDokumenta[]> =>
+  (await poisciVDokumentih(root, vprasanje, moznosti)).zadetki;
+
 /**
  * Zadetki za vprasanje lastnika (najvec NAJVEC_ZADETKOV_DOKUMENTOV); ob izklopu, brez virov ali ob napaki prazen seznam (pogovor ne pade).
+ * neNajdem: stavek namesto NE_NAJDEM, kadar iskanje ni zajelo vseh dokumentov (se cakajo na branje v ozadju ali mape ni mogoce odpreti).
  * `znanje` za preizkuse; privzeto iz line.json.
  */
-export function zadetkiDokumentov(root: string, vprasanje: string, moznosti: { znanje?: string; najvec?: number } = {}): Promise<ZadetekDokumenta[]> {
-  return vVrsti(async () => {
+export async function poisciVDokumentih(root: string, vprasanje: string, moznosti: MoznostiIskanja = {}): Promise<{ zadetki: ZadetekDokumenta[]; neNajdem?: string }> {
+  let neNajdem: string | undefined;
+  const zadetki = await vVrsti(async () => {
     try {
       const n = await nastavitveDokumentov(root);
       if (!n.vklopljen) return [];
       const znanje = moznosti.znanje ?? (await znanjePodjetja(root));
       const mapa = n.mapa ? await veljavnaMapa(n.mapa).catch(() => "") : "";
+      if (n.mapa && !mapa) neNajdem = NI_MAPE;
       if (!mapa && !znanje.trim()) return [];
       const q = ubeziPoizvedboFts(vprasanje.slice(0, 500).split(/\s+/).slice(0, 16).join(" "), true);
       const db = await odpri(root);
       try {
-        await uskladi(db, mapa, znanje);
+        const krog = await uskladi(db, mapa, znanje);
+        if (krog.caka) neNajdem = neNajdemMedPrebranimi(krog.caka);
+        // brez napredka (datotek ni mogoce odpreti) se krog ne ponovi
+        if (krog.caka && krog.prebranih) void poisciVDokumentih(root, "", moznosti);
         if (!q) return [];
         const najvec = Math.min(Math.max(1, moznosti.najvec ?? NAJVEC_ZADETKOV_DOKUMENTOV), 10);
         const vrstice = db
@@ -308,7 +326,8 @@ export function zadetkiDokumentov(root: string, vprasanje: string, moznosti: { z
         const prag = Math.max(Math.min(2, izrazi.length), Math.ceil(0.6 * izrazi.length));
         return vrstice
           .filter((v) => {
-            const besede = vsebinaZaIskanje(v.besedilo).match(/[\p{L}\p{N}]+/gu) ?? [];
+            // »po ceniku«, »v pogodbi«: vrsta dokumenta je pogosto samo v imenu datoteke
+            const besede = vsebinaZaIskanje(`${v.ime} ${v.besedilo}`).match(/[\p{L}\p{N}]+/gu) ?? [];
             return izrazi.filter((i) => besede.some((b) => b.startsWith(i))).length >= prag;
           })
           .slice(0, najvec)
@@ -320,6 +339,7 @@ export function zadetkiDokumentov(root: string, vprasanje: string, moznosti: { z
       return [];
     }
   });
+  return { zadetki, neNajdem };
 }
 
 async function izprazniKazalo(root: string): Promise<void> {

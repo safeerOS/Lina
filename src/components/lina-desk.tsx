@@ -4,7 +4,7 @@ import { GithubDostop } from "@/components/github-dostop.tsx";
 import { NacrtStikalo } from "@/components/nacrt-stikalo.tsx";
 import { OLiniPanel } from "@/components/opozorilo.tsx";
 import { imeVTozilniku } from "@/lib/lina/ime-tozilnik.ts";
-import { zaShranjevanje } from "@/lib/lina/pravila-shranjevanje.ts";
+import { ohraniNeshranjeno, zaShranjevanje } from "@/lib/lina/pravila-shranjevanje.ts";
 import { BraveKljuc } from "@/components/brave-kljuc.tsx";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
@@ -53,7 +53,7 @@ import { LokalniMozgani } from "@/components/lokalni-mozgani.tsx";
 import { PrimerjavaMozganov, RazvrscanjePoste } from "@/components/primerjava-mozganov.tsx";
 import { KajPotrebujeStikalo, StanjePovezavPregled } from "@/components/lina2/kaj-potrebuje-tebe.tsx";
 import { MejaPorabeKartica } from "@/components/lina2/poraba.tsx";
-import { stanjeOmnirouteFn, shraniOmnirouteFn, pozabiOmnirouteFn, stanjeNamestitveOmnirouteFn, namestiOmnirouteFn, odstraniOmnirouteFn, odlociNadgradnjoOmnirouteFn, preveriOmnirouteFn, readBrainFn, logoutFn, setupOwnerFn, phoneTurn, publishLine, speak, saveBrainFn, checkBrainFn, chooseStorageFn, savePravilaFn, dodajVrzelFn, vajaKlicaFn, preberiSpletFn, preberiPredlogFn, potekSpletaFn, potrdiPredlogFn, zavrziPredlogFn } from "@/lib/lina/functions.ts";
+import { stanjeOmnirouteFn, shraniOmnirouteFn, pozabiOmnirouteFn, stanjeNamestitveOmnirouteFn, namestiOmnirouteFn, odstraniOmnirouteFn, odlociNadgradnjoOmnirouteFn, preveriOmnirouteFn, readBrainFn, readPravilaFn, logoutFn, setupOwnerFn, phoneTurn, publishLine, speak, saveBrainFn, checkBrainFn, chooseStorageFn, savePravilaFn, dodajVrzelFn, vajaKlicaFn, preberiSpletFn, preberiPredlogFn, potekSpletaFn, potrdiPredlogFn, zavrziPredlogFn } from "@/lib/lina/functions.ts";
 import { delezKratkih } from "@/lib/lina/povzetek.ts";
 import { DEFAULT_BRAIN_MODELS, DEFAULT_VERTEX_LOCATION, IME_PONUDNIKA, type BrainProvider, type BrainPublic, type CallSession, type Catalog, type LinijaZGlasom, type Material, type Pravila, type Predlog, type Product, type StorageView, type Vrzel, type ZapisVaje } from "@/lib/lina/types.ts";
 import { jeVeljavenEnaslov, naslovJeTezakZaGovor, naslovNaDomeni } from "@/lib/lina/eposta.ts";
@@ -194,6 +194,7 @@ export function LinaDesk({
   const [pravila, setPravila] = useState<Pravila & NastavitveOdsotnosti>(pravilaIn);
   // Zadnji posnetek pravil s streznika: shrani se samo, kar je lastnik spremenil (pregled 0225 B3).
   const osnovaPravil = useRef(pravilaIn);
+  const osnovaKataloga = useRef(line.catalog);
   // Osebni nacin nima zavihka Znanje (poslovno): izbran zavihek, ki ga v tem nacinu ni, pade na »Klic«; »telefon« je v obeh nacinih.
   const tab: Tab = tabIzbran === "telefon" ? "telefon" : veljavenZavihek(tabIzbran, pravila.nacinKlica);
   // Klic s telefona je samo za branje (naloga 17): ko zapustis njegov prikaz, simulator klica spet dobi Sprejmi/Odlozi.
@@ -208,7 +209,9 @@ export function LinaDesk({
   }, [line.glas.vTeku, router]);
   useEffect(() => {
     setLog(calls);
-    setCatalog(line.catalog);
+    const prej = osnovaKataloga.current;
+    osnovaKataloga.current = line.catalog;
+    setCatalog((zdaj) => ohraniNeshranjeno(prej, zdaj, line.catalog));
     setOpen(line.open);
   }, [calls, line]);
   useEffect(() => {
@@ -218,9 +221,20 @@ export function LinaDesk({
     setPlace(storage);
   }, [storage]);
   useEffect(() => {
+    const prej = osnovaPravil.current;
     osnovaPravil.current = pravilaIn;
-    setPravila(pravilaIn);
+    setPravila((zdaj) => ohraniNeshranjeno(prej, zdaj, pravilaIn));
   }, [pravilaIn]);
+  // podatki okna so od nalaganja strani; pravila je medtem lahko spremenil pogovor (navodilo za dostavo) ali telefon
+  useEffect(() => {
+    void readPravilaFn()
+      .then((p) => {
+        const prej = osnovaPravil.current;
+        osnovaPravil.current = p;
+        setPravila((zdaj) => ohraniNeshranjeno(prej, zdaj, p));
+      })
+      .catch(() => undefined);
+  }, []);
   useEffect(() => {
     setVrzeli(vrzeliIn);
   }, [vrzeliIn]);
@@ -343,6 +357,7 @@ export function LinaDesk({
         },
       });
       setOpen(saved.open);
+      osnovaKataloga.current = nextCatalog;
       setCatalog(nextCatalog);
       setOpozorilo(saved.opozorila?.length ? saved.opozorila.join(" ") : "");
       await refresh();

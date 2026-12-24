@@ -847,20 +847,25 @@ export function jedroTabel(x: Xml, vid: JedroVidnosti) {
 
   /**
    * Locilo CSV: tisto, ki ima v najvec od prvih 50 vrstic isto stevilo pojavitev; ob izenacenju podpicje, nato tabulator, nato vejica. Steje se
-   * zunaj narekovajev. Vejica med stevkama ni dokaz (»Miza;10,50« je znesek), razen ce zapis ni eno stevilo (»1,2,3«, »2026-01-05,11«).
+   * zunaj narekovajev (polje odprejo samo na svojem zacetku, kot v vrsticeCsv). Vejica med stevkama ni dokaz (»Miza;10,50« je znesek), razen ce
+   * zapis ni eno stevilo (»1,2,3«, »2026-01-05,11«).
    */
   function lociloCsv(s: string): string {
     const poVrsticah: string[] = [];
     let vNar = false;
+    let zacetek = true;
     let vrstica = "";
     for (let i = 0; i < s.length && i < CELICA * 20 && poVrsticah.length < 50; i++) {
       const z = s[i]!;
-      if (z === '"') vNar = !vNar;
+      if (vNar && z === '"' && s[i + 1] === '"') i++;
+      else if (z === '"' && (vNar || zacetek)) vNar = !vNar;
       else if (vNar) continue;
       else if (z !== "\n" && z !== "\r") {
         vrstica += z;
+        zacetek = z === ";" || z === "\t" || z === "," || (zacetek && z === " ");
         continue;
       } else if (vrstica) poVrsticah.push(vrstica), (vrstica = "");
+      zacetek = z !== '"';
       vrstica += vNar || z === '"' ? "\u0001" : "";
     }
     if (vrstica) poVrsticah.push(vrstica);
@@ -893,7 +898,7 @@ export function jedroTabel(x: Xml, vid: JedroVidnosti) {
       return new TextDecoder(iso ? "iso-8859-2" : "windows-1250").decode(b);
     }
   }
-  /** CSV (RFC 4180, locilo po lociloCsv). */
+  /** CSV (RFC 4180, locilo po lociloCsv). Narekovaj sredi polja (Monitor 24") je znak, ne zacetek polja v narekovajih (kot Excel in LibreOffice). */
   function vrsticeCsv(b: Uint8Array, znakov = Infinity, rok = Infinity): { vrstice: string[][]; skrajsano: boolean } {
     let s = besediloCsv(b);
     if (s.includes("\u0000")) throw new Napaka("kodiranje");
@@ -909,7 +914,7 @@ export function jedroTabel(x: Xml, vid: JedroVidnosti) {
           if (z === '"' && s[i + 1] === '"') (celica += '"'), i++;
           else if (z === '"') narekovaj = false;
           else celica += z;
-        } else if (z === '"') narekovaj = true;
+        } else if (z === '"' && !celica.trim()) narekovaj = true;
         else if (z === locilo) {
           t.celica(celica);
           celica = "";

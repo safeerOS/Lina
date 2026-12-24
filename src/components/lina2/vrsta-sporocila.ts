@@ -4,8 +4,8 @@
  */
 import { jeUkazUstavi } from "./ukaz-ustavi.ts";
 
-/** zadrzano = ne poslje se vec samo (samo z gumbom »Poslji zdaj«): potrditev caka, prejsnje ni uspelo ali je vrsto prevzela druga plosca */
-export type RazlogZadrzanja = "potrditev" | "neuspelo" | "prenos";
+/** zadrzano = ne poslje se vec samo (samo z gumbom »Poslji zdaj«): potrditev caka, prejsnje ni uspelo, je vrsto prevzela druga plosca ali na sporocilo samo ni bilo odgovora (napaka) */
+export type RazlogZadrzanja = "potrditev" | "neuspelo" | "prenos" | "napaka";
 export type VVrsti = { besedilo: string; glasovno: boolean; zadrzano?: RazlogZadrzanja };
 
 /** nic = prazno, ni prevzeto; poslji = takoj (tudi »ustavi« med odgovorom); vrsta = pocaka na konec odgovora. */

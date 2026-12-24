@@ -89,11 +89,13 @@ function stKlicevBesedilo(n: number): string {
 
 function useImenik() {
   const [imenik, setImenik] = useState<StikImenik[]>([]);
+  // neuspelo branje ni prazen imenik
+  const [niBrano, setNiBrano] = useState(false);
   const osvezi = useCallback(() => {
-    void imenikSeznamFn().then(setImenik).catch(() => setImenik([]));
+    void imenikSeznamFn().then((i) => { setImenik(i); setNiBrano(false); }).catch(() => setNiBrano(true));
   }, []);
   useEffect(osvezi, [osvezi]);
-  return { imenik, setImenik, osvezi };
+  return { imenik, setImenik, niBrano, osvezi };
 }
 
 type Odpri = (zavihek: string) => void;
@@ -554,7 +556,8 @@ export function DomovPanel({ calls, linija, onOdpri, brain, ukaz, glas, onPrevze
 
 /** Zavihek Imenik: shranjeni klicatelji; iskanje, dodajanje, brisanje. Stevilo klicev iz zgodovine. */
 export function ImenikPanel({ calls }: { calls: CallSession[] }) {
-  const { imenik, setImenik } = useImenik();
+  const { imenik, setImenik, niBrano, osvezi } = useImenik();
+  const neznan = niBrano && imenik.length === 0; // po uspelem shranjevanju stika je seznam spet znan
   const [iskanje, setIskanje] = useState("");
   const [ime, setIme] = useState("");
   const [telefon, setTelefon] = useState("");
@@ -597,10 +600,15 @@ export function ImenikPanel({ calls }: { calls: CallSession[] }) {
       </form>
 
       <div className="lina-kartica">
-        <h3><Ikona ime="imenik" /> {t("d2Stiki")} <span className="lina-znacka">{imenik.length}</span></h3>
+        <h3><Ikona ime="imenik" /> {t("d2Stiki")} {neznan ? null : <span className="lina-znacka">{imenik.length}</span>}</h3>
         <label className="sr-only" htmlFor="imenik-iskanje">{t("d2IskanjeImenik")}</label>
         <input id="imenik-iskanje" value={iskanje} onChange={(e) => setIskanje(e.target.value)} placeholder={t("d2IskanjeNamig")} className={`${polje} mt-3 w-full`} />
-        {prikaz.length === 0 ? (
+        {neznan ? (
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <p role="alert" className="text-sm text-[var(--color-signal)]">{t2("imenikNapaka")}</p>
+            <button type="button" className="lina-gumb-majhen" onClick={osvezi}>{t2("poskusiZnova")}</button>
+          </div>
+        ) : prikaz.length === 0 ? (
           <p className="mt-4 text-sm text-[var(--color-moss)]">{imenik.length === 0 ? t("d2ImenikPrazen") : t("d2NiZadetkov")}</p>
         ) : (
           <ul className="mt-2 divide-y divide-[var(--color-rule)]">

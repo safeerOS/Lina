@@ -92,7 +92,7 @@ const TISINA_PO_GOVORU_MS = 1_600;
 const BREZ_GOVORA_MS = 8_000;
 const KLJUC_NEPREKINJENO = "lina-poslusaj-neprekinjeno";
 const STOLPCEV = 56;
-const RAZLOG_VRSTE: Record<RazlogZadrzanja, Beseda2> = { potrditev: "vrstaZadrzanaPotrditev", neuspelo: "vrstaZadrzanaNeuspelo", prenos: "vrstaZadrzanaPrenos" };
+const RAZLOG_VRSTE: Record<RazlogZadrzanja, Beseda2> = { potrditev: "vrstaZadrzanaPotrditev", neuspelo: "vrstaZadrzanaNeuspelo", prenos: "vrstaZadrzanaPrenos", napaka: "vrstaZadrzanaNapaka" };
 /** Prekinjanje z govorom: toliko neprekinjenega govora uporabnika, da odmev Line in kratek zvok ne prekineta. */
 const PRAG_PREKINITVE_MS = 350;
 
@@ -327,6 +327,7 @@ export function AsistentPanel({
   const zadnjeNeuspelo = useRef(false);
   const [vOzadju, setVOzadju] = useState(false);
   const vOzadjuRef = useRef(false);
+  const umikam = useRef(false);
   // A8: napredek tekocih nalog (cilj, merila z dokazom); lahka poizvedba na 4 s samo ko je zavihek viden
   const [napredek, setNapredek] = useState<string[]>([]);
   // 0.2.46 vidno stanje: »nedosegljiva« samo ob omrezni napaki (strežnik Line ne odgovori), ne ob zavrnitvi zahteve
@@ -538,6 +539,7 @@ export function AsistentPanel({
     let podpis = "";
     const osvezi = setInterval(() => {
       if (document.visibilityState !== "visible" || cakaRef.current) return;
+      setVVrstiStanje((v) => v ?? obnoviVrsto()); // neuspelo sporocilo plosce, ki je medtem zaprta
       // odgovor branja, ki je zacelo PRED posiljanjem, ne nosi novega sporocila: ce je vmes steklo posiljanje (tudi ze koncano), ga zavrzemo
       const posiljanj = stevecPosiljanj.current;
       void zgodovinaZaOsvezitevFn({ data: { podpis } }).then((o) => {
@@ -796,9 +798,11 @@ export function AsistentPanel({
 
   /** F4: umakne zadnjo izmenjavo (strezniku shranjena v pogovor-zavrzeno) in jo ali pošlje znova ali da besedilo v polje za urejanje. */
   async function ponovi(urejaj: boolean) {
-    if (caka) return;
+    // zaklep pred awaitom: drugi klik ali klik, dokler ustavljeni klic na strezniku se tece, bi umaknil STAREJSO izmenjavo
+    if (umikam.current || cakaRef.current || vOzadjuRef.current || tujeDeloRef.current) return;
+    umikam.current = true;
     setNapaka("");
-    const r = await pripraviPonovitevFn({ data: {} }).catch(() => null);
+    const r = await pripraviPonovitevFn({ data: {} }).catch(() => null).finally(() => (umikam.current = false));
     if (!r) { setNapaka(t("uiPoskusiZnova")); return; }
     if (!r.ok) {
       setNapaka(t(r.razlog === "naloga-nastala" ? "pogovorPonoviNaloga" : r.razlog === "priponke" ? "pogovorPonoviPriponke" : r.razlog === "razveljavitev" ? "pogovorPonoviRazveljavitev" : r.razlog === "spomin" ? "pogovorPonoviSpomin" : "pogovorPonoviOstalo"));
@@ -830,8 +834,16 @@ export function AsistentPanel({
     }
   }
 
+  // Domov ima vnosno polje v ukazni vrstici okvirja (onPrepis), Pogovor svoje
+  const vPolje = (b: string) => (onPrepis ? onPrepis(b) : setBesedilo((prej) => dodajVPolje(prej, b)));
   async function poslji(vsebina?: string, glasovno = false) {
     const novo = (vsebina ?? besedilo).trim();
+    // neuspelo sporocilo (tudi z Domova, z glasom, iz vrste, ob ponovitvi) gre nazaj v polje; ce je ta plosca ze zaprta, ga v vrstici z gumboma pokaze odprta
+    const vrni = () => {
+      if (!novo || vsebina === "da" || vsebina === "ne") return; // gumba ostaneta ob vprasanju
+      if (ziv.current) vPolje(novo);
+      else shraniVrsto({ besedilo: novo, glasovno, zadrzano: "napaka" });
+    };
     if (jeUkazUstavi(novo)) return ustaviVse(vsebina === undefined);
     // Pri glasovnem ali ukaznem sporocilu (vsebina podana) priponke ostanejo za naslednje vnosno sporocilo.
     const zPriponkami = vsebina === undefined ? priponke : [];
@@ -883,7 +895,7 @@ export function AsistentPanel({
       } finally {
         ustaviRef.current = null;
       }
-      if (!ziv.current) return;
+      if (!ziv.current) { if (!izid.ok) vrni(); return; }
       setSporocila(izid.zgodovina);
       if (!izid.ok) {
         zadnjeNeuspelo.current = true;
@@ -893,7 +905,9 @@ export function AsistentPanel({
         if ("mejaPorabe" in izid && izid.mejaPorabe) setMejaPorabe(true);
         if ("privolitev" in izid && izid.privolitev) setPrivolitev({ kam: izid.privolitev.kam, besedilo: novo, vnos: vsebina === undefined });
         // Znanje 22. 11. 2026: ob napaki uporabnikovo besedilo ostane (ne izgine), da lahko samo pritisne Poslji znova.
-        if (vsebina === undefined) setBesedilo((prej) => prej || novo);
+        // Besedilo z Domova, glasu ali iz vrste ob ponudbi (sibkejsi model, privolitev) ze hrani njen gumb.
+        if (vsebina === undefined) setBesedilo((prej) => dodajVPolje(prej, novo));
+        else if (!("sibkejsi" in izid && izid.sibkejsi) && !("privolitev" in izid && izid.privolitev)) vrni();
         // Neuspesno poslane priponke se vrnejo v vrstico, da jih uporabniku ni treba izbrati znova.
         if (zPriponkami.length) setPriponke((prej) => (prej.length ? prej : zPriponkami));
       }
@@ -912,9 +926,10 @@ export function AsistentPanel({
       zadnjeNeuspelo.current = true;
       if (ziv.current) {
         setSporocila((prej) => prej.filter((x) => x.cas !== casPoslano));
-        if (vsebina === undefined) setBesedilo((prej) => prej || novo);
+        if (vsebina === undefined) setBesedilo((prej) => dodajVPolje(prej, novo));
+        else vrni();
         if (zPriponkami.length) setPriponke((prej) => (prej.length ? prej : zPriponkami));
-      }
+      } else vrni();
       setNapaka(fault(e));
     } finally {
       if (ziv.current) setCaka(false);
@@ -1137,8 +1152,6 @@ export function AsistentPanel({
       cancelAnimationFrame(okvir);
       if (rec.state !== "inactive") rec.stop();
     }
-    // Domov ima vnosno polje v ukazni vrstici okvirja (onPrepis), Pogovor svoje
-    const vPolje = (b: string) => (onPrepis ? onPrepis(b) : setBesedilo((prej) => dodajVPolje(prej, b)));
     // po await: stari onstop ne sme povoziti stanja novega posnetka
     const naMirno = () => { if (smeNaMirno(snemanje.current !== null)) setStanje("mirno"); };
     rec.onstop = async () => {
@@ -1432,7 +1445,7 @@ export function AsistentPanel({
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" /></svg>
               </summary>
               <div className="lina-pogovor-meni-plosca">
-                <PrejsnjiPogovori onNov={() => setSporocila([])} onNadaljuj={setSporocila} />
+                <PrejsnjiPogovori zaseden={caka || vOzadju || tujeDelo} onNov={() => setSporocila([])} onNadaljuj={setSporocila} />
                 {izbireModelov && izbireModelov.length > 1 && onIzberiModel ? (
                   <label className="flex flex-col gap-1 text-xs text-[var(--color-moss)]">
                     {t2("pogModelIzbira")}
@@ -1523,7 +1536,7 @@ export function AsistentPanel({
                 </div>
                 <div className="lina-pogovor-akcije mt-1 mr-1 opacity-0 [@media(hover:none)]:opacity-100 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-2 text-[13px] text-[var(--color-moss)]">
                   <span>{casSporocila(s.cas)}</span>
-                  {i === sporocila.map((x) => x.vloga).lastIndexOf("lastnik") && !caka ? (
+                  {i === sporocila.map((x) => x.vloga).lastIndexOf("lastnik") && !caka && !vOzadju && !tujeDelo ? (
                     <button type="button" className="rounded-md px-1.5 py-0.5 text-[var(--color-moss)] hover:text-[var(--color-ink)]" onClick={() => void ponovi(true)}>{t("pogovorUredi")}</button>
                   ) : null}
                   <button
@@ -1601,7 +1614,7 @@ export function AsistentPanel({
                         </>
                       )}
                     </button>
-                    {i === sporocila.length - 1 && !caka && s.cakaPotrditev !== true ? (
+                    {i === sporocila.length - 1 && !caka && !vOzadju && !tujeDelo && s.cakaPotrditev !== true ? (
                       <button type="button" className="rounded-md px-1.5 py-0.5 text-[var(--color-moss)] hover:text-[var(--color-ink)]" onClick={() => void ponovi(false)}>{t("pogovorPonovi")}</button>
                     ) : null}
                     {i === sporocila.length - 1 && !caka && s.vloga === "lina" && ukazIzPonudbeNaloge(s.besedilo, zadnjeLastnikovo(sporocila, i)) ? (

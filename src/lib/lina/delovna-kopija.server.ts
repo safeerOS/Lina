@@ -89,6 +89,8 @@ export type IzidDelovneKopije =
       osnova?: string | null;
       cas: string;
       sporocilo: string;
+      /** Worktree ima stanje zadnjega commita: opozorilo, kadar so v izvoru spremembe, ki jih v kopiji ni. */
+      opozorilo?: string;
     }
   | {
       ok: false;
@@ -238,6 +240,9 @@ export async function ustvariDelovnoKopijo(moznosti: MoznostiDelovneKopije): Pro
       const vrh = (await izvedi("git", [...GIT_VARNO, "rev-parse", "HEAD"], { cwd: izvor, env: envIzvora }).catch(() => ({ stdout: "" }))).stdout.trim();
       const osnova = /^[0-9a-f]{40}$/.test(vrh) ? vrh : null;
       await izvedi("git", [...GIT_VARNO, "worktree", "add", "-b", veja, cilj, osnova ?? "HEAD"], { cwd: izvor, env: envIzvora });
+      const stanje = (await izvedi("git", [...GIT_VARNO, "status", "--porcelain", "--ignore-submodules=all", "--", "."], { cwd: izvor, env: envIzvora }).catch(() => ({ stdout: "" }))).stdout;
+      const neshranjenih = stanje.split("\n").filter((v) => v.trim() && !/^\?\? (?:.*\/)?node_modules\/?$/.test(v)).length;
+      const opozorilo = neshranjenih ? `Pozor: v kopiji ni sprememb, ki v izvirniku še niso shranjene v git (datotek: ${neshranjenih}). Kopija ima stanje zadnjega commita.` : undefined;
 
       // Ce ima izvor node_modules, ga povezi s symlinkom, da je koda takoj pripravljena
       if (moznosti.poveziNodeModules !== false) {
@@ -275,7 +280,8 @@ export async function ustvariDelovnoKopijo(moznosti: MoznostiDelovneKopije): Pro
           `- Delovna pot: ${cilj}\n` +
           `- Delovna veja: ${veja}\n` +
           `- Izvor: ${izvor}\n` +
-          `Vse spremembe, testi in gradnje v tej mapi so popolnoma loceni od glavne kode.`,
+          `Vse spremembe, testi in gradnje v tej mapi so popolnoma loceni od glavne kode.${opozorilo ? `\n${opozorilo}` : ""}`,
+        opozorilo,
       };
     } catch (e: unknown) {
       // ce git worktree spodleti in je bil samodejni nacin, poskusi s cisto kopijo

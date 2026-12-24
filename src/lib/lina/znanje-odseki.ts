@@ -8,7 +8,10 @@ import { fold } from "./guards.ts";
  */
 export const MEJA_ODSEKA = 600;
 
-/** Besedilo na odseke: prazne vrstice, predolge odstavke pa po vrsticah in stavkih na najvec MEJA_ODSEKA znakov. */
+/**
+ * Besedilo na odseke: prazne vrstice, predolge odstavke pa po vrsticah in stavkih na najvec MEJA_ODSEKA znakov. Vrstica tabele ostane cela,
+ * daljsa se reze pri presledku: rez sredi zneska (»Kosilnica | 19« namesto 1956,80) bi modelu dal napacno ceno.
+ */
 export function razdeliNaOdseke(znanje: string): string[] {
   const odseki: string[] = [];
   for (const odstavek of znanje.split(/\n{2,}/)) {
@@ -19,20 +22,22 @@ export function razdeliNaOdseke(znanje: string): string[] {
       continue;
     }
     let trenutni = "";
-    for (const kos of cist.split(/(?<=[.!?\n])\s+/)) {
+    for (const kos of cist.split(/(?<=[.!?])\s+|(?<=\n)/)) {
       if (trenutni && trenutni.length + kos.length + 1 > MEJA_ODSEKA) {
         odseki.push(trenutni);
         trenutni = "";
       }
-      trenutni = trenutni ? `${trenutni} ${kos}` : kos;
+      trenutni = trenutni && !trenutni.endsWith("\n") ? `${trenutni} ${kos}` : trenutni + kos;
       while (trenutni.length > MEJA_ODSEKA) {
-        odseki.push(trenutni.slice(0, MEJA_ODSEKA));
-        trenutni = trenutni.slice(MEJA_ODSEKA);
+        const presledek = trenutni.lastIndexOf(" ", MEJA_ODSEKA);
+        const rez = presledek > 0 ? presledek : MEJA_ODSEKA;
+        odseki.push(trenutni.slice(0, rez));
+        trenutni = trenutni.slice(rez).trimStart();
       }
     }
     if (trenutni) odseki.push(trenutni);
   }
-  return odseki;
+  return odseki.map((o) => o.trim()).filter(Boolean);
 }
 
 /** Koren besede (prvih 5 znakov): sklanjatve »pomivalni/pomivalnega« se ujamejo. Kratke besede so brez pomena. */

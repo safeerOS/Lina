@@ -80,19 +80,18 @@ export function oznaciKlicPreverjen(sid: string, preverjen: boolean): void {
 }
 
 /**
- * Označi vse trenutne klice kot preverjene z enim klikom.
+ * Označi naštete klice kot preverjene z enim klikom. Brez časovne meje: klic, ki ga telefon odda pozneje, lastnik še ni videl in ostane nov.
  */
 export function oznaciVseKlicePreverjene(calls: CallSession[]): void {
   if (typeof window === "undefined") return;
   try {
-    const zdaj = new Date().toISOString();
     const { sidi } = preberiPreverjeneKlice();
     for (const c of calls) {
       if (c.callSid) sidi.add(c.callSid);
     }
     localStorage.setItem(KLJUC_PREVERJENI_KLICI, JSON.stringify(Array.from(sidi)));
-    localStorage.setItem(KLJUC_OGLED_KLICEV, zdaj);
-    window.dispatchEvent(new CustomEvent(DOGODEK_PREVERJENI_KLICI, { detail: { vse: true, zadnjiOgled: zdaj } }));
+    localStorage.removeItem(KLJUC_OGLED_KLICEV);
+    window.dispatchEvent(new CustomEvent(DOGODEK_PREVERJENI_KLICI, { detail: { vse: true } }));
   } catch (e) {
     console.error("Napaka pri označevanju vseh klicev:", e);
   }
@@ -106,13 +105,18 @@ const zaStreznik = () => {
 // šteje lokalne zapise: odgovor strežnika, ki pride po novi oznaki, je zastarel
 let zapisov = 0;
 
-async function posljiStrezniku(): Promise<void> {
-  try {
-    const { preverjeniKliciFn } = await import("./functions.ts");
-    await preverjeniKliciFn({ data: { novo: zaStreznik() } });
-  } catch {
-    /* brez strežnika ostane samo v brskalniku */
-  }
+// zaporedno pošiljanje: starejši klik ne sme prepisati novejšega stanja na strežniku
+let vrstaPosiljanja: Promise<void> = Promise.resolve();
+function posljiStrezniku(): Promise<void> {
+  vrstaPosiljanja = vrstaPosiljanja.then(async () => {
+    try {
+      const { preverjeniKliciFn } = await import("./functions.ts");
+      await preverjeniKliciFn({ data: { novo: zaStreznik() } });
+    } catch {
+      /* brez strežnika ostane samo v brskalniku */
+    }
+  });
+  return vrstaPosiljanja;
 }
 
 /** Strežnik je glavni (preživi menjavo vrat); če ga še ni, dobi, kar ima brskalnik. */
@@ -130,6 +134,7 @@ async function uskladiSStreznikom(): Promise<void> {
     }
     localStorage.setItem(KLJUC_PREVERJENI_KLICI, JSON.stringify(s.sidi));
     if (s.ogled) localStorage.setItem(KLJUC_OGLED_KLICEV, s.ogled);
+    else localStorage.removeItem(KLJUC_OGLED_KLICEV);
   } catch {
     /* brez strežnika velja brskalnik */
   }
@@ -167,11 +172,13 @@ export function usePreverjeniKlici(calls: CallSession[] = []) {
   }, [calls, stanje]);
 
   const oznaci = useCallback((sid: string, preverjen: boolean) => {
+    // časovna meja iz prejšnjih različic bi klic takoj spet označila: zamenjajo jo našteti klici
+    if (!preverjen && stanje.zadnjiOgled) oznaciVseKlicePreverjene(calls.filter((c) => jeKlicPreverjen(c, stanje)));
     oznaciKlicPreverjen(sid, preverjen);
     setStanje(preberiPreverjeneKlice());
     zapisov++;
     void posljiStrezniku();
-  }, []);
+  }, [calls, stanje]);
 
   const oznaciVse = useCallback(() => {
     oznaciVseKlicePreverjene(calls);
