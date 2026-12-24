@@ -239,15 +239,17 @@ def v_pogovor(e: Emulator, sl: dict[str, str]) -> str | None:
 
 
 def v_prenose(e: Emulator, poti: list[Path]) -> str | None:
-    """Izbirnik bere bazo medijev; »adb push« takoj po zagonu emulatorja je ne dopolni (seznam ostane »No items«)."""
-    push = {pot.name: e.adb("push", str(pot), f"{PRENOSI}/{pot.name}", rok=300).strip() for pot in poti}
-    konec, manjka, pregled = time.monotonic() + 90, [pot.name for pot in poti], ""
+    """Izbirnik bere bazo medijev, ki je »adb push« ne dopolni vedno (seznam ostane »No items«). Shramba emulatorja po zagonu zapis nekaj casa
+    zavraca, adb pa ob napaki vseeno izpise tudi »1 file pushed«: steje samo izpis brez napake, zavrnjen prenos se ponovi."""
+    konec, manjka, push, pregled = time.monotonic() + 180, list(poti), {}, ""
     while True:
-        for ime in manjka:
-            pregled = e.lupina(f"content call --uri content://media --method scan_file --arg /storage/emulated/0/Download/{ime}").strip()
-        manjka = [ime for ime in manjka if f"_display_name={ime}" not in e.lupina(f"content query --uri content://media/external/downloads --projection _display_name --where \"_display_name='{ime}'\"")]
+        for pot in manjka:
+            if "error" in push.get(pot.name, "error"):
+                push[pot.name] = e.adb("push", str(pot), f"{PRENOSI}/{pot.name}", rok=300).strip()
+            pregled = e.lupina(f"content call --uri content://media --method scan_file --arg /storage/emulated/0/Download/{pot.name}").strip()
+        manjka = [pot for pot in manjka if f"_display_name={pot.name}" not in e.lupina(f"content query --uri content://media/external/downloads --projection _display_name --where \"_display_name='{pot.name}'\"")]
         if not manjka or time.monotonic() > konec:
-            return f"v bazi medijev ni: {', '.join(manjka)}; push: {push[manjka[0]][-200:]}; pregled: {pregled[-200:]}" if manjka else None
+            return f"v bazi medijev ni: {', '.join(pot.name for pot in manjka)}; push: {push[manjka[0].name][-200:]}; pregled: {pregled[-200:]}; mapa: {e.lupina(f'ls -ld {PRENOSI}').strip()[-200:]}" if manjka else None
         time.sleep(3)
 
 
@@ -396,10 +398,10 @@ def main() -> int:
     sl = vsi["sl"]
     mapa = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "lina-emulator"
     datoteke = naredi_datoteke(mapa)
-    koraki = [("datoteke v prenosih", lambda: v_prenose(e, [mapa / ime for ime in datoteke] + [VZORCI / ime for ime in DOKUMENTI]))]
-    koraki += [("kopica aplikacije", lambda: kopica(e))]
+    koraki = [("kopica aplikacije", lambda: kopica(e))]
     koraki += [("posodobitev cez izdano razlicico", lambda: posodobitev(e, Path(o.stara), Path(o.nova), o.razlicica))]
     koraki += [(f"jezik {j}", lambda j=j: jezik(e, j, vsi)) for j in JEZIKI]
+    koraki += [("datoteke v prenosih", lambda: v_prenose(e, [mapa / ime for ime in datoteke] + [VZORCI / ime for ime in DOKUMENTI]))]
     koraki += [(f"izbirnik: {ime}", lambda ime=ime: izbirnik(e, ime, sl)) for ime in ("lina-preizkus.zip", "lina-ponudba.docx")]
     koraki += [(f"bralnik: {ime}", lambda ime=ime: bralnik(e, ime, sl)) for ime in DOKUMENTI]
     koraki += [(f"deli: {ime}", lambda ime=ime: deljenje(e, ime, sl)) for ime in datoteke]
