@@ -1076,9 +1076,15 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     najprejPreizkus: (await preberiNastavitveOrkestratorja(root).catch(() => null))?.najprejPreizkus !== false,
   }));
   const drevoPreizkusa = o.drevoPreizkusa ?? (async (m: string) => (await import("./razvojni-tok.server.ts")).drevoPredPreizkusom(root, m));
-  /** Naloga 53: drevo kopije za klic zazeni_preizkuse (drugi klici in napaka = null: stetje ponovitev kot prej). Mapa brez delovne kopije
+  /** Naloga 53: drevo kopije za klic zazeni_preizkuse, vsebina za pozeni_skripto (drugi klici in napaka = null: stetje ponovitev kot prej). Mapa brez delovne kopije
    *  drevesa nima: velja stevilo uspelih zapisov te naloge vanjo, sicer bi tretji popravek istega programa ustavil nalogo. */
   const drevoZaKlic = async (s: StanjeNaloge, k: KlicOrodja): Promise<string | null> => {
+    // popravljena skripta je nov poskus, ne ponovitev (lastnik 24. 12. 2026: popravi in takoj poženi znova): šteje njena vsebina, pot ostane ista
+    if (k.ime === "pozeni_skripto" && typeof k.argumenti.pot === "string") {
+      const st = await lstat(k.argumenti.pot).catch(() => null);
+      if (!st?.isFile() || st.size > 1_000_000) return null;
+      return readFile(k.argumenti.pot, "latin1").then((vsebina) => odtisKlica("skripta", { vsebina }).slice(0, 40), () => null);
+    }
     if (k.ime !== "zazeni_preizkuse" || typeof k.argumenti.mapa !== "string") return null;
     const drevo = await drevoPreizkusa(k.argumenti.mapa).catch(() => null);
     if (drevo) return drevo;

@@ -1212,6 +1212,24 @@ describe("0.2.64: skripta po naročilu", { skip: !existsSync("/usr/bin/bwrap") &
     assert.equal(await readFile(o.v(CENIK), "utf8"), "kruh;2\nmleko;1\n");
   }));
 
+  const CENA = "napiši skripto, ki prebere ~/Dokumenti/cenik.csv in sešteje drugi stolpec, in jo poženi";
+  /** Vsaka različica skripte se zapiše in požene z istimi argumenti. */
+  const poskusi = (o: Okolje, ...vsebine: string[]) => (mapa: string): Klic[] => vsebine.flatMap((vsebina, i): Klic[] => [["zapisi_datoteko", { pot: `${mapa}/vsota.py`, vsebina, ...(i ? { prepisi: true } : {}) }], pozeni(`${mapa}/vsota.py`, { bere: [o.v(CENIK)] })]);
+
+  it("popravljena skripta je nov poskus: Lina jo po treh napakah požene četrtič in pride do vsote", () => vDomu(async (o) => {
+    const dobra = `import csv\nprint("vsota:", sum(int(x[1]) for x in csv.reader(open(${JSON.stringify(o.v(CENIK))}))))\n`;
+    const z = await pogovor(o, CENA, poskusi(o, "print(vsota)\n", "print(1/0)\n", "print(int('-'))\n", dobra));
+    const b = izidi(z.s!);
+    assert.deepEqual([z.caka, z.s!.razlog], [null, "dosezeno"], b.join("\n"));
+    for (const [i, vzorec] of [[1, /line 1, in <module>[^]*NameError/], [3, /ZeroDivisionError/], [5, /ValueError/], [7, /izhodno kodo 0[^]*vsota: 3/]] as const) assert.match(b[i]!, vzorec);
+  }));
+
+  it("nespremenjena skripta z istimi argumenti ostane ponovitev", () => vDomu(async (o) => {
+    const z = await pogovor(o, CENA, (mapa) => [...poskusi(o, "print(1/0)\n")(mapa), ...Array.from({ length: 3 }, () => pozeni(`${mapa}/vsota.py`, { bere: [o.v(CENIK)] }))]);
+    assert.match(izidi(z.s!).join("\n"), /PREUSMERITEV STRATEGIJE/);
+    assert.equal(z.s!.razlog, "ponovitev");
+  }));
+
   it("nepovedana datoteka v Linini mapi ostane tuja: po kopiji (z »da«) naročeni zagon vpraša", () => vDomu(async (o) => {
     const besede = "napiši skripto, ki v ~/Dokumenti/cenik.csv zamenja vejice s podpičji, in jo poženi";
     const mapa = o.v("Lina-naloge/podpicja");
