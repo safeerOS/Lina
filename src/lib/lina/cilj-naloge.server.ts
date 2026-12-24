@@ -106,3 +106,260 @@ export function ovijCilj(notr: Izvajalec, oceni: Oceni, rokMs = ROK_OCENE_MS): I
       }, preklicana),
   };
 }
+
+// --- Dokaz dejanskih sprememb datotek in prekinjevalec vrtenja v krogu (0.2.64) ---
+import { createHash } from "node:crypto";
+import { readFile, stat } from "node:fs/promises";
+import path from "node:path";
+
+const MEJA_SHA256_BAJTOV = 16 * 1024 * 1024;
+
+export type OdtisDatoteke = {
+  pot: string;
+  obstaja: boolean;
+  velikost: number;
+  mtimeMs: number;
+  sha256: string | null;
+};
+
+export type PosnetekDatotek = {
+  osnova: string;
+  zajetoOb: number;
+  odtisi: Record<string, OdtisDatoteke>;
+};
+
+export type PrimerjavaDatotek = {
+  spremenjeno: boolean;
+  ustvarjene: string[];
+  spremenjene: string[];
+  izbrisane: string[];
+  nespremenjene: string[];
+  povzetek: string;
+};
+
+async function odtisEneDatoteke(absPot: string): Promise<OdtisDatoteke> {
+  try {
+    const info = await stat(absPot);
+    if (!info.isFile()) {
+      return { pot: absPot, obstaja: true, velikost: info.size, mtimeMs: Math.trunc(info.mtimeMs), sha256: null };
+    }
+    let sha256: string | null = null;
+    if (info.size <= MEJA_SHA256_BAJTOV) {
+      const vsebina = await readFile(absPot);
+      sha256 = createHash("sha256").update(vsebina).digest("hex");
+    }
+    return { pot: absPot, obstaja: true, velikost: info.size, mtimeMs: Math.trunc(info.mtimeMs), sha256 };
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === "ENOENT" || code === "ENOTDIR") {
+      return { pot: absPot, obstaja: false, velikost: 0, mtimeMs: 0, sha256: null };
+    }
+    throw err;
+  }
+}
+
+/** Posname odtis (obstoj, velikost, mtime, SHA-256) za podane poti pred ali po izvedbi naloge. */
+export async function posnemiDatoteke(poti: readonly string[], osnova = process.cwd()): Promise<PosnetekDatotek> {
+  const koren = path.resolve(osnova);
+  const odtisi: Record<string, OdtisDatoteke> = {};
+  const edinstvene = Array.from(new Set(poti.filter((p) => typeof p === "string" && p.trim().length > 0)));
+  for (const surova of edinstvene) {
+    const abs = path.resolve(koren, surova);
+    odtisi[abs] = await odtisEneDatoteke(abs);
+  }
+  return { osnova: koren, zajetoOb: Date.now(), odtisi };
+}
+
+/** Primerja dva posnetka datotek in vrne dokaz dejanskih sprememb (prepreci lazno "narejeno" / no-op). */
+export function primerjajPosnetka(pred: PosnetekDatotek, po: PosnetekDatotek): PrimerjavaDatotek {
+  const vsePoti = Array.from(new Set([...Object.keys(pred.odtisi), ...Object.keys(po.odtisi)])).sort();
+  const ustvarjene: string[] = [];
+  const spremenjene: string[] = [];
+  const izbrisane: string[] = [];
+  const nespremenjene: string[] = [];
+
+  for (const pot of vsePoti) {
+    const a = pred.odtisi[pot];
+    const b = po.odtisi[pot];
+    const aObstaja = Boolean(a?.obstaja);
+    const bObstaja = Boolean(b?.obstaja);
+    if (!aObstaja && bObstaja) {
+      ustvarjene.push(pot);
+    } else if (aObstaja && !bObstaja) {
+      izbrisane.push(pot);
+    } else if (!aObstaja && !bObstaja) {
+      nespremenjene.push(pot);
+    } else if (a && b) {
+      const razlicenHash = a.sha256 !== null && b.sha256 !== null ? a.sha256 !== b.sha256 : false;
+      const razlicnaMeta = a.sha256 === null || b.sha256 === null ? a.velikost !== b.velikost || a.mtimeMs !== b.mtimeMs : false;
+      if (razlicenHash || razlicnaMeta) {
+        spremenjene.push(pot);
+      } else {
+        nespremenjene.push(pot);
+      }
+    }
+  }
+
+  const spremenjeno = ustvarjene.length > 0 || spremenjene.length > 0 || izbrisane.length > 0;
+  const povzetek = spremenjeno
+    ? `Spremembe potrjene: ustvarjene=${ustvarjene.length}, spremenjene=${spremenjene.length}, izbrisane=${izbrisane.length}.`
+    : `Brez dejanskih sprememb datotek (no-op; preverjenih poti: ${vsePoti.length}).`;
+  return { spremenjeno, ustvarjene, spremenjene, izbrisane, nespremenjene, povzetek };
+}
+
+/** Znova posname iste (ali dodatne) poti in jih primerja z zacetnim posnetkom. */
+export async function preveriDejanskeSpremembe(
+  pred: PosnetekDatotek,
+  poti?: readonly string[],
+  osnova?: string,
+): Promise<PrimerjavaDatotek> {
+  const ciljne = poti && poti.length > 0 ? poti : Object.keys(pred.odtisi);
+  const po = await posnemiDatoteke(ciljne, osnova ?? pred.osnova);
+  return primerjajPosnetka(pred, po);
+}
+
+export type ZapisPoskusa = {
+  orodje?: string;
+  podpis?: string;
+  uspeh: boolean;
+  napaka?: string;
+  izid?: string;
+  spremenjeno?: boolean;
+};
+
+export type MoznostiPrekinjevalca = {
+  najvecEnakihNapak?: number;
+  najvecBrezNapredka?: number;
+  najvecZaporednihNapak?: number;
+};
+
+export type RazlogPrekinitve = "ok" | "ponavljajoca-napaka" | "brez-napredka" | "zaporedne-napake";
+
+export type StanjePrekinjevalca = {
+  prekinjeno: boolean;
+  razlog: RazlogPrekinitve;
+  stevecEnakihNapak: number;
+  stevecBrezNapredka: number;
+  zaporedneNapake: number;
+  sporocilo: string;
+};
+
+function normirajKljuc(besedilo: string | undefined): string {
+  return (besedilo ?? "").trim().toLowerCase().replace(/\s+/g, " ").slice(0, 300);
+}
+
+/**
+ * Zazna vrtenje v krogu (ponavljajoca se enaka napaka, zaporedni koraki brez napredka ali prevec zaporednih napak).
+ */
+export function zaznajVrtenjeVKrogu(
+  zgodovina: readonly ZapisPoskusa[],
+  moznosti: MoznostiPrekinjevalca = {},
+): StanjePrekinjevalca {
+  const mejaEnakihNapak = Math.max(2, Math.floor(moznosti.najvecEnakihNapak ?? 3));
+  const mejaBrezNapredka = Math.max(2, Math.floor(moznosti.najvecBrezNapredka ?? 3));
+  const mejaZaporednihNapak = Math.max(2, Math.floor(moznosti.najvecZaporednihNapak ?? 5));
+
+  let stevecEnakihNapak = 0;
+  let zadnjiKljucNapake = "";
+  let stevecBrezNapredka = 0;
+  let zadnjiKljucIzida = "";
+  let zaporedneNapake = 0;
+
+  for (const p of zgodovina) {
+    const kljucOr = normirajKljuc(p.orodje);
+    const kljucPodpis = normirajKljuc(p.podpis);
+
+    if (!p.uspeh) {
+      zaporedneNapake += 1;
+      const kljucNapake = `${kljucOr}|${kljucPodpis}|${normirajKljuc(p.napaka)}`;
+      if (kljucNapake === zadnjiKljucNapake) {
+        stevecEnakihNapak += 1;
+      } else {
+        zadnjiKljucNapake = kljucNapake;
+        stevecEnakihNapak = 1;
+      }
+    } else {
+      zaporedneNapake = 0;
+      stevecEnakihNapak = 0;
+      zadnjiKljucNapake = "";
+    }
+
+    const kljucIzida = `${kljucOr}|${kljucPodpis}|${normirajKljuc(p.izid)}`;
+    const brezSprememb = p.spremenjeno === false || (!p.uspeh && p.spremenjeno !== true);
+    const enakIzid = p.spremenjeno !== true && zadnjiKljucIzida !== "" && kljucIzida === zadnjiKljucIzida;
+
+    if (p.spremenjeno === true) {
+      stevecBrezNapredka = 0;
+      zadnjiKljucIzida = kljucIzida;
+    } else if (brezSprememb || enakIzid) {
+      stevecBrezNapredka += 1;
+      zadnjiKljucIzida = kljucIzida;
+    } else {
+      stevecBrezNapredka = 0;
+      zadnjiKljucIzida = kljucIzida;
+    }
+
+    if (stevecEnakihNapak >= mejaEnakihNapak) {
+      return {
+        prekinjeno: true,
+        razlog: "ponavljajoca-napaka",
+        stevecEnakihNapak,
+        stevecBrezNapredka,
+        zaporedneNapake,
+        sporocilo: `Prekinjeno: enaka napaka se je ponovila ${stevecEnakihNapak}-krat brez napredka.`,
+      };
+    }
+    if (zaporedneNapake >= mejaZaporednihNapak) {
+      return {
+        prekinjeno: true,
+        razlog: "zaporedne-napake",
+        stevecEnakihNapak,
+        stevecBrezNapredka,
+        zaporedneNapake,
+        sporocilo: `Prekinjeno: ${zaporedneNapake} zaporednih neuspelih poskusov.`,
+      };
+    }
+    if (stevecBrezNapredka >= mejaBrezNapredka) {
+      return {
+        prekinjeno: true,
+        razlog: "brez-napredka",
+        stevecEnakihNapak,
+        stevecBrezNapredka,
+        zaporedneNapake,
+        sporocilo: `Prekinjeno: ${stevecBrezNapredka} zaporednih korakov brez dejanskega napredka.`,
+      };
+    }
+  }
+
+  return {
+    prekinjeno: false,
+    razlog: "ok",
+    stevecEnakihNapak,
+    stevecBrezNapredka,
+    zaporedneNapake,
+    sporocilo: "Zanka tece normalno.",
+  };
+}
+
+/** Prekinjevalec zanke s stanjem za sprotno belezanje poskusov izvajalca. */
+export class PrekinjevalecZanke {
+  private readonly zgodovina: ZapisPoskusa[] = [];
+  private readonly moznosti: MoznostiPrekinjevalca;
+
+  constructor(moznosti: MoznostiPrekinjevalca = {}) {
+    this.moznosti = { ...moznosti };
+  }
+
+  zabelezi(poskus: ZapisPoskusa): StanjePrekinjevalca {
+    this.zgodovina.push({ ...poskus });
+    return this.stanje();
+  }
+
+  stanje(): StanjePrekinjevalca {
+    return zaznajVrtenjeVKrogu(this.zgodovina, this.moznosti);
+  }
+
+  ponastavi(): void {
+    this.zgodovina.length = 0;
+  }
+}

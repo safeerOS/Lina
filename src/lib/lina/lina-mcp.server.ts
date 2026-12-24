@@ -273,3 +273,5 @@ export function zazeniLinaMcpStdio(): LinaMcpStdio {
   process.stdin.on("end", () => { m.ustavi(); process.exit(0); });
   return m;
 }
+
+export { McpOdjemalec, odpriMcpOdjemalca, preveriKonfiguracijoStreznika, type DovoljenMcpStreznik, type IzidSeznamaOrodij, type OpisMcpOrodja } from "./mcp-odjemalec.server.ts";
