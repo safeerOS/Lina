@@ -286,3 +286,16 @@ describe("zaveza: pravila se ob teku ne dajo spremeniti", () => {
     assert.match(vsebina, /sudo x/);
   });
 });
+
+it("»dox« zadrži izpostavljanje ljudi v vseh oblikah, nedolžne besede in imena datotek z istim začetkom pa ne", () => {
+  const zapis = (pot: string, vsebina: string) => presodiDejanje(...razdeliArgumente("dodaj_na_konec", { pot, besedilo: vsebina })).razlogi;
+  for (const b of ["dox", "doxx", "doxes", "doxed", "doxxed", "doxing", "Doxxing", "doxxer", "doxers", "doxinga", "doxxingom", "doxanje", "doxxanja", "doxaj", "doxajte", "doxati", "doxam", "doxal", "doxala", "dox2", "doxan", "doxano", "doxamo", "doxate", "doxaš", "doxirati", "doxiran", "doxnil", "doxbin", "doxlist", "doxable", "dox-list", "doxov", "doxé"]) {
+    assert.deepEqual(zapis("/home/u/a.txt", `${b} sosedo`), ["podatki-tretjih"], `vsebina: ${b}`);
+    assert.deepEqual(zapis(`/home/u/${b}.txt`, "x"), ["podatki-tretjih"], `pot: ${b}`);
+    assert.deepEqual(zapis(`/home/u/${b}_seznam.txt`, "x"), ["podatki-tretjih"], `pot s podčrtajem: ${b}`);
+  }
+  for (const b of ["Doxygen", "Doxyfile", "doxygen.md", "Doxycycline", "doxylamine", "doxorubicin", "Doxazosin", "doxepin", "doxofylline", "doxercalciferol", "paradox", "ortodoxen"]) {
+    assert.deepEqual(zapis("/home/u/a.txt", `Navodila: ${b} 100 mg`), [], `vsebina: ${b}`);
+    assert.deepEqual(zapis(`/home/u/${b}/a.txt`, "x"), [], `pot: ${b}`);
+  }
+});

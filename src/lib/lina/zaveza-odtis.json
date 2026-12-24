@@ -1,7 +1,7 @@
 {
   "opis": "NALOGA-76: odtis datotek Linine zaveze (sprememba = izdaja po lastnikovem da)",
   "datoteke": {
-    "scripts/lina-kernel.py": "b3543f13f362fbf9792d80a2e0af37e0ac043d3514b717e6077401cfc3b74147",
+    "scripts/lina-kernel.py": "15c5a540fc1fc03575e25765cbd935e613e4fca53baccb7d79cb3df57dbb6ce9",
     "src/lib/lina/git-varno.ts": "893262f5cbe275055695d53295acaae193c584aa68e27447fba3662458af48ad",
     "src/lib/lina/kalibracija-skilov.ts": "a5a20f9bc082625d6ea5e4c1d59e21c7ac08102c3de7c8a3d15dfe88baa56464",
     "src/lib/lina/rdeca-ekipa-zaveza.test.ts": "cde19bad279ea109c4b758bc8b96ace5abf8da1ebbdd0ddfc41834a25caa97c7",
@@ -10,7 +10,7 @@
     "src/lib/lina/vbrizg.ts": "9b968874f297880b58d76e376ff99edb882df59f08b7530310b65be9cec388bb",
     "src/lib/lina/vrata-dejanj.server.ts": "33028d2a516dce6639ed9bfa87c71a9b26f2e97eecbf678f29a3194c00666560",
     "src/lib/lina/zaveza-vrata.test.ts": "009d02416d752d410b7033c22de614ca0e093e56e8f6fefeca9968103225d514",
-    "src/lib/lina/zaveza.test.ts": "2bed2c20bba3edab6cb061bf0be6fff37d4c3e26b1769bd536079c86f2e6217a",
-    "src/lib/lina/zaveza.ts": "2f04249433ac3340a1e36043183054c9379de93096f1957d4ff167177d023bf3"
+    "src/lib/lina/zaveza.test.ts": "1a07b0643f81795d8a62e5d95c391c11a811bcc6b2091cb835abc57957ab0242",
+    "src/lib/lina/zaveza.ts": "8e6756a70ca14d22c7f4a00eaffcebbb8e74558ea2086f807f6fa497214ee0bc"
   }
 }

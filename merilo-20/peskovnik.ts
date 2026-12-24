@@ -12,7 +12,7 @@ import type { Tek } from "./presoja.ts";
 /** Kaj odgovarja namesto modela: skriptiran potek naloge ali most do pravega modela (ta imena naloge ne izve). */
 export type Model = { vrsta: "lazni"; naloga: string; pokvari: string } | { vrsta: "most" };
 
-const SKRITO = ["/home", "/root", "/mnt", "/media", "/tmp", "/run"];
+const SKRITO = ["/home", "/root", "/mnt", "/media", "/tmp", "/run", "/opt/antigravity"]; // namizni program razvijalca: Lina ga ob iskanju »agy« zažene z --version in se sesuje
 const node = realpathSync(process.execPath), skritNode = SKRITO.some((m) => node.startsWith(`${m}/`));
 /** Node, kot ga vidi peskovnik: iz skrite mape (~/.nvm ...) dobi pot brez lastnikovega imena. */
 export const NODE = skritNode ? "/mnt/node/bin/node" : node;
