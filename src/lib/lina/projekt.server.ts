@@ -807,6 +807,9 @@ export async function zazeniProjekt(root: string, projektId: string, o: { vPogov
   return izid;
 }
 
+/** Naloga na projekt: »Nadaljuj« je prišel med zapisom njenega konca in zaprtjem projekta, zato ga njen pozni konec ne sme zapreti. */
+const prehiteniKonci = new Map<string, string>();
+
 /**
  * Nadaljevanje ustavljenega projekta z isto potrjeno listino (vsaka ustavitev je nadaljevalna in ima viden razlog):
  * zastal projekt brez žive naloge ali projekt, ki se je končal kot ni-narejeno. Zavrnjena listina se ne nadaljuje.
@@ -825,6 +828,7 @@ async function nadaljujProjektNotranje(root: string, projektId: string, naloge: 
   if (!sme) throw new Error("Projekta ni mogoče nadaljevati.");
   // zapis 0.2.35 (zgostitev listine brez preverjanj) velja samo za končan projekt: znova odprt bi postal neberljiv
   if (p.listina.zgostitev !== zgostitevListine(p.id, p.listina, p.merila, p.koraki)) throw new Error("Listina starejše različice: začni novo nalogo.");
+  if (naloga && (p.faza === "izvajam" || p.faza === "preverjam")) prehiteniKonci.set(`${root}\n${projektId}`, naloga.id);
   const ucinki = ucinkiProjekta(p);
   // popravek po opravljenem delu je nov krog z novim dokazom; dokler prvotno narocilo ni opravljeno, velja celo
   const novKrog = popravek !== null && !nedokazano(narocilaKroga(p), ucinki);
@@ -1625,7 +1629,7 @@ async function oznacNiNarejenoNotranje(root: string, projektId: string, razlog: 
   const p = await preberiProjekt(root, projektId);
   if (!p || p.faza === "narejeno" || p.faza === "ni-narejeno") return;
   // pozen konec stare naloge ne sme zapreti projekta, ki ga po »Nadaljuj« že izvaja nova naloga
-  if (nalogaId && p.nalogaOrkestratorja !== nalogaId) return;
+  if (nalogaId && (p.nalogaOrkestratorja !== nalogaId || prehiteniKonci.get(`${root}\n${projektId}`) === nalogaId)) return;
   await zapisiProjektNotranje(root, {
     ...p,
     faza: "ni-narejeno",

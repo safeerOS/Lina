@@ -31,7 +31,8 @@ type Okolje = { dir: string; dom: string; zeton: string; v: (p: string) => strin
 type Ork = Pick<ReturnType<typeof ustvariOrkestrator>, "preberi">;
 
 async function vDomu(fn: (o: Okolje) => Promise<void>) {
-  const koren = await realpath(await mkdtemp(path.join(tmpdir(), "lina-dt-")));
+  // »_«: naključne črke niso začetek besede, sicer jih varovalo včasih prebere kot besedo (»dox…«)
+  const koren = await realpath(await mkdtemp(path.join(tmpdir(), "lina-dt_")));
   const [dir, dom] = [path.join(koren, "d"), path.join(koren, "h")];
   const v = (p: string) => path.join(dom, p);
   const prej = { HOME: process.env.HOME, LINA_DATA: process.env.LINA_DATA };
@@ -329,14 +330,15 @@ describe("0.2.64: naročilo je dovoljenje za to, kar pričakuje", () => {
 
   it("sporočilo, ki ga ustavljena naloga ni več prebrala, ostane med lastnikovimi besedami za nadaljevanje", () => vDomu(async (o) => {
     let id = "";
+    const ustavitve: Promise<StanjeNaloge>[] = []; // počakana šele po teku: v klicu modela bi čakala samo nase
     const ork: ReturnType<typeof ustvariOrkestrator> = novOrk(o.dir, [beri(o, "Dokumenti/pismo.txt"), dodaj(o, "Dokumenti/pismo.txt", "a\n")], async (i) => {
       if (i !== 1) return;
       await ork.odgovorLastnika(id, "ničesar več ne spreminjaj");
-      void ork.ustavi(id);
+      ustavitve.push(ork.ustavi(id));
     });
     id = (await ork.nova({ cilj: "popravi pismo", besede: ["popravi ~/Dokumenti/pismo.txt"], enojnaPotrditev: true })).id;
     await ork.teci(id);
-    await pocakaj(async () => (await ork.preberi(id))!.faza === "ustavljeno");
+    assert.deepEqual((await Promise.all(ustavitve)).map((s) => s.faza), ["ustavljeno"]);
     assert.deepEqual((await ork.preberi(id))!.besede, ["popravi ~/Dokumenti/pismo.txt", "ničesar več ne spreminjaj"]);
     assert.doesNotMatch(await readFile(o.v("Dokumenti/pismo.txt"), "utf8"), /a\n$/);
   }));
@@ -989,8 +991,8 @@ describe("0.2.64: pogovorno naročilo presodi model v ločenem vprašanju", () =
     assert.deepEqual([z.caka, await vMapi(o)], [null, ["cenik.csv", "pismo.txt"]], JSON.stringify([z.odgovor, z.s && izidi(z.s)]));
   }));
 
-  it("želja, ki jo reši spletna aplikacija, postane naloga z njenim naslovom in brez vprašanja; brez »da« presoje, pri računu in navadnem pogovoru ostane pogovor", () => vDomu(async (o) => {
-    for (const [s, ime] of [["kje lahk gledam Oppenheimerja, mam netflix pa hbo", "JustWatch"], ["a je instagram crknu al je sam pr men", "Downdetector"], ["pogugli kako se sadi cesen jeseni", ""], ["prsluhnu bi kak radio z Islandije, v zivo", "Radio Garden"]] as const) {
+  it("želja, ki jo reši spletna aplikacija, postane naloga z njenim naslovom in brez vprašanja; brez »da« presoje, pri računu in navadnem pogovoru ostane pogovor", async () => {
+    for (const [s, ime] of [["kje lahk gledam Oppenheimerja, mam netflix pa hbo", "JustWatch"], ["a je instagram crknu al je sam pr men", "Downdetector"], ["pogugli kako se sadi cesen jeseni", ""], ["prsluhnu bi kak radio z Islandije, v zivo", "Radio Garden"]] as const) await vDomu(async (o) => {
       presoja.vprasana.length = 0;
       const navodila: string[] = [];
       // naslov zavrne že bralnik (brez omrežja); pomembno je, da je Lina korak začela brez vprašanja
@@ -1001,17 +1003,18 @@ describe("0.2.64: pogovorno naročilo presodi model v ločenem vprašanju", () =
       assert.match(presoja.vprasana[0]!, /začeti nalogo z orodji na računalniku/);
       assert.ok(z.s.sporocila.some((m) => m.vloga === "orodje" && m.ime === "preberi_stran"), s);
       if (ime) assert.ok(navodila.some((n) => n.includes(`[${ime}] https://`)), `${s}: v navodilu naloge ni ${ime}`);
-      await (await import("node:fs/promises")).rm(path.join(o.dir, "orkestrator"), { recursive: true, force: true });
-    }
-    presoja.vprasana.length = 0;
-    for (const s of ["kolk je integral od x na kvadrat krat sinus x", "vceri sva z zeno gledala en film pa sm zaspal na polovici"]) assert.equal((await pogovor(o, s, [])).s, null, s);
-    assert.deepEqual(presoja.vprasana, []);
-    presoja.da = false;
-    try {
-      assert.equal((await pogovor(o, "kje lahko gledam serijo Černobil", [])).s, null);
-      assert.equal(presoja.vprasana.length, 1);
-    } finally { presoja.da = true; }
-  }));
+    });
+    await vDomu(async (o) => {
+      presoja.vprasana.length = 0;
+      for (const s of ["kolk je integral od x na kvadrat krat sinus x", "vceri sva z zeno gledala en film pa sm zaspal na polovici"]) assert.equal((await pogovor(o, s, [])).s, null, s);
+      assert.deepEqual(presoja.vprasana, []);
+      presoja.da = false;
+      try {
+        assert.equal((await pogovor(o, "kje lahko gledam serijo Černobil", [])).s, null);
+        assert.equal(presoja.vprasana.length, 1);
+      } finally { presoja.da = true; }
+    });
+  });
 
   // poročilo stekle naloge pride v isti pogovor pozneje, zato ima vsak zagon svoj dom
   const EKIPA = "kera ekipa je včeri zmagala v Stožcah", PREDLOG = "Pogledam. [[orkestrator: poišči izid včerajšnje tekme v Stožicah]]";

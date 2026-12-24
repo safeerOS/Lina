@@ -274,6 +274,28 @@ describe("Projekt: ukazi kartice gredo skozi vrata lastnika", () => {
     });
   });
 
+  it("»Nadaljuj«, ki prehiti zaprtje projekta ob koncu naloge: pozni konec stare naloge ga ne zapre, konec nove pa", async () => {
+    await zMapama(async (podatki, delo) => {
+      const p = await odpriProjekt(podatki, "Naredi c.txt", { delovnaMapa: delo, potrdiTakoj: true });
+      const o = ustvariOrkestrator(podatki, { oceni: null, ucenje: null, klicModela: async () => ({ ok: true, besedilo: "ok", klici: [], usage: null, razlogKonca: "konec" }) });
+      const pripni = async () => (await pripniNalogo(podatki, p.id, (cilj, projektId) => o.nova({ cilj, projekt: projektId }))).naloga;
+      const stara = await pripni();
+      // naloga ima na disku že končno stanje, projekt pa še ni zaprt
+      await nadaljujProjekt(podatki, p.id, [{ id: stara.id, faza: "ustavljeno" }], { popravek: "Dodaj še naslov." });
+      await o.ustavi(stara.id);
+      const nova = await pripni();
+      const s = (await preberiProjekt(podatki, p.id))!;
+      assert.deepEqual([s.faza, s.nalogaOrkestratorja], ["izvajam", nova.id]);
+      assert.ok(s.sporocilaLastnika.includes("Dodaj še naslov."));
+      await o.ustavi(nova.id);
+      assert.equal((await preberiProjekt(podatki, p.id))?.faza, "ni-narejeno");
+      // projekt je zdaj zaprt: poznega konca ni več, zato konec iste naloge spet velja
+      await nadaljujProjekt(podatki, p.id, [{ id: nova.id, faza: "napaka" }]);
+      await oznacNiNarejeno(podatki, p.id, "napaka", nova.id);
+      assert.equal((await preberiProjekt(podatki, p.id))?.faza, "ni-narejeno");
+    });
+  });
+
   it("dve hkratni potrditvi iste listine zaženeta eno samo nalogo", async () => {
     await zMapama(async (podatki, delo) => {
       const p = await odpriProjekt(podatki, "Naredi index.html", { delovnaMapa: delo });
