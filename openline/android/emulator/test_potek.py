@@ -25,7 +25,7 @@ class LazniTelefon:
         self.zaslon, self.zavihek, self.namen, self.mapa, self.pripeto = "dom", "tab_home", "", "Recent", []
         self.klici, self.zavrnjen, self.datoteke, self.dnevnik = "", False, [], ""
         self.oznacene = []  # izbira v aplikaciji Datoteke; »Share« je ne pocisti, odprto okno jo ohrani (DirectoryFragment, documentLaunchMode)
-        self.nizje = False  # seznam datotek je premaknjen na konec
+        self.iskano = None  # besedilo v iskalnem polju Datotek; None: iskanje ni odprto
         self.poslane, self.pregledane = [], []  # »adb push« takoj po zagonu emulatorja: datoteka je na disku, izbirnik jo pokaze sele po pregledu medijev (CI 24. 12. 2026: »No items«)
         self.poskusi = {}  # takoj po zagonu shramba zapis zavrne, adb pa vseeno izpise tudi »1 file pushed« (CI 24. 12. 2026, tek 51546391588)
         self.izbirnik_ostal = False  # izbirnik je v Linini nalogi: po ustavitvi Line ga navaden »am start« spet pokaze namesto Line (CI 24. 12. 2026)
@@ -57,7 +57,10 @@ class LazniTelefon:
                 return [("Recent", "", DATOTEKE, True, None), ("", "Show roots", DATOTEKE, True, ("koreni", ""))]
             if self.mapa == "koreni":
                 return [("Downloads", "", DATOTEKE, True, ("prenosi", ""))]
-            z = [(i, "", DATOTEKE, not (self.okvara == "docx siv" and self.namen == "izberi" and i.endswith(".docx")), ("datoteka", i)) for i in (self.datoteke[4:] if self.nizje else self.datoteke[:4])]
+            # CI 24. 12. 2026 (tek 51553217404): vse datoteke so na zaslonu, v izpisu pa je prva kartica dvakrat in zadnje ni; zadetek iskanja je prva kartica
+            najdene = [i for i in self.datoteke if self.iskano in i and self.okvara != "iskanje ne najde"] if self.iskano is not None else self.datoteke
+            z = [(i, "", DATOTEKE, not (self.okvara == "docx siv" and self.namen == "izberi" and i.endswith(".docx")), ("datoteka", i)) for i in najdene[:1] + najdene[:-1]]
+            z += [(self.iskano, "", DATOTEKE, True, ("polje", ""))] if self.iskano is not None else [("", "Search", DATOTEKE, True, ("isci", ""))]
             return z + ([("", "Share", DATOTEKE, True, ("deli", ""))] if self.oznacene and self.namen != "izberi" else [])
         if self.zaslon == "deli" and self.okvara != "ni med cilji" and not (self.okvara == "docx ni v filtru" and len(self.oznacene) == 1 and self.oznacene[0].endswith(".docx")):
             return [(VSI["en"]["app_name"], "", "com.android.intentresolver", True, ("v lino", ""))]
@@ -78,9 +81,11 @@ class LazniTelefon:
         elif kaj == "razumem":
             self.potrjeno = self.okvara != "potrditev ne prime"
         elif kaj == "izbirnik":
-            self.zaslon, self.mapa, self.namen = "datoteke", "Recent", "izberi"
+            self.zaslon, self.mapa, self.namen, self.iskano = "datoteke", "Recent", "izberi", None
         elif kaj in ("koreni", "prenosi"):
-            self.mapa, self.nizje = kaj, False
+            self.mapa = kaj
+        elif kaj == "isci":
+            self.iskano = ""
         elif kaj == "datoteka":
             self.izbrana = ime
             if dolg:
@@ -149,14 +154,14 @@ class LazniTelefon:
                 self.datoteke.append(m[1])
         if m := re.fullmatch(r"content query --uri content://media/external/downloads --projection _display_name --where \"_display_name='(\S+)'\"", u):
             return f"Row: 0 _display_name={m[1]}" if m[1] in self.datoteke else f"java.lang.IllegalArgumentException: Invalid token {m[1]}" if self.okvara == "pregled medijev ne dela" else "No result found."
-        if u.startswith("input swipe 540 1700 "):
-            self.nizje = self.zaslon == "datoteke" and self.mapa == "prenosi" and self.okvara != "ni pomika"
+        if u.startswith("input text ") and self.zaslon == "datoteke" and self.iskano is not None:
+            self.iskano = u.removeprefix("input text ")
         if u.startswith("am start") and self.izbirnik_ostal and "--activity-clear-task" not in u:
             self.zaslon, self.mapa, self.namen = "datoteke", "prenosi", "izberi"
         elif u.startswith("am start"):
             nova = "VIEW_DOWNLOADS" in u
-            if nova:  # izbirnik in Datoteke imata vsak svoj pomik
-                self.nizje = False
+            if nova:
+                self.iskano = None
                 self.oznacene = [] if "--activity-clear-task" in u else self.oznacene
             self.zaslon, self.mapa, self.namen = ("datoteke", "prenosi", "") if nova else ("lina", self.mapa, "")
             self.zavihek = self.zavihek if nova else "tab_home"
@@ -179,7 +184,7 @@ class LazniTelefon:
             h = ET.Element("hierarchy")
             tuje, self.zaganjalnik = [("", ime, "com.google.android.apps.nexuslauncher", True, None) for ime in ("", "", "", "", "Home")] if self.zaganjalnik else [], False
             for i, (b, o, paket, da, dejanje) in enumerate(tuje or self.elementi()):
-                ET.SubElement(h, "node", {"text": b, "content-desc": o, "package": paket, "enabled": str(da).lower(), "selected": str(dejanje == ("zavihek", self.zavihek)).lower(), "resource-id": "", "bounds": f"[0,{i * 100}][1000,{i * 100 + 90}]"})
+                ET.SubElement(h, "node", {"text": b, "content-desc": o, "package": paket, "enabled": str(da).lower(), "selected": str(dejanje == ("zavihek", self.zavihek)).lower(), "resource-id": f"{DATOTEKE}:id/search_src_text" if dejanje == ("polje", "") else "", "bounds": f"[0,{i * 100}][1000,{i * 100 + 90}]"})
             self.izpis = "<?xml version='1.0' ?>" + ET.tostring(h, encoding="unicode")
         if u.startswith("cat /sdcard/lina-zaslon.xml"):
             return self.izpis or "cat: /sdcard/lina-zaslon.xml: No such file or directory"
@@ -233,7 +238,7 @@ class Potek(unittest.TestCase):
             "rezerva": (bralnik, "ni mogla preveriti"), "skrito zamolcano": (bralnik[1:2], "izpustila skrito besedilo"),
             "pregled medijev ne dela": (["datoteke v prenosih"] + izbirnik + bralnik + deli, "lina-dopis.odt; push: 1 file pushed; pregled: java.lang.SecurityException"),
             "shramba zavraca": (["datoteke v prenosih"] + izbirnik + bralnik + deli, "Operation not permitted"),
-            "ni pomika": (bralnik[1:], "ni med datotekami"), "ni med cilji": (deli, "ni med aplikacijami za deljenje"), "docx ni v filtru": (deli[1:2], "ni med aplikacijami za deljenje"), "sesutje": (deli[2:], "OutOfMemoryError"),
+            "iskanje ne najde": (bralnik[2:], "ni med datotekami"), "ni med cilji": (deli, "ni med aplikacijami za deljenje"), "docx ni v filtru": (deli[1:2], "ni med aplikacijami za deljenje"), "sesutje": (deli[2:], "OutOfMemoryError"),
             "priponka zavrnjena": (izbirnik + bralnik + deli, "ni med priponkami"), "blokiran zvoni": (["blokiran in obicajen klic"], "blokiran klic je zvonil; sled: 12:00:00.000 - SET_RINGING"),
             "brez zapisa": (["blokiran in obicajen klic"], "ni zapisa o zavrnjenem klicu"), "klica ni": (["blokiran in obicajen klic"], "obicajen klic ni zvonil"),
         }.items():

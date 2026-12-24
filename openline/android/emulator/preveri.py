@@ -257,12 +257,8 @@ def v_datotekah(e: Emulator, ime: str) -> dict | str:
     """Datoteka v sistemskem izbirniku ali aplikaciji Datoteke; ta odpre »Nedavno«, preizkusne so v prenosih."""
     tuja = lambda x: x["paket"] != PAKET
 
-    def najdi(rok: int) -> dict | None:
-        je = lambda x: tuja(x) and x["besedilo"] == ime
-        if not (d := e.pocakaj(je, rok)):  # v mrezi gredo na zaslon samo prve stiri datoteke
-            e.lupina("input swipe 540 1700 540 700 400")
-            d = e.pocakaj(je, 3)
-        return d
+    polje = lambda x: tuja(x) and x["id"].endswith("search_src_text")
+    najdi = lambda rok: e.pocakaj(lambda x: tuja(x) and x["besedilo"] == ime and not polje(x), rok)
 
     d = najdi(15)
     if not d:
@@ -273,6 +269,18 @@ def v_datotekah(e: Emulator, ime: str) -> dict | str:
         if prenosi:
             e.tapni(prenosi)
         d = najdi(20)
+    if not d:
+        # CI 24. 12. 2026 (tek 51553217404): datoteka je na zaslonu, v izpisu uiautomator pa je prva kartica mreze dvakrat in zadnje ni.
+        # Vzrok v Datotekah ni znan; prva kartica je v izpisu prava, zato iskanje po imenu (en zadetek). Zaslon se shrani za naslednjo diagnozo.
+        e.shrani(f"ni-v-izpisu-{ime}")
+        lupa = e.pocakaj(lambda x: tuja(x) and x["opis"] == "Search", 10)
+        if lupa:
+            e.tapni(lupa)
+            e.pocakaj(polje, 10)  # besedilo, vtipkano pred odprtjem polja, se izgubi
+            e.lupina(f"input text {ime}")
+            d = najdi(20)
+            if not d:
+                e.shrani(f"ni-v-iskanju-{ime}")
     return d or f"{ime} ni med datotekami"
 
 
