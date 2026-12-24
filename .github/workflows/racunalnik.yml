@@ -36,7 +36,7 @@ jobs:
           # naloga 87 (R4-8): zeton ne ostane v .git/config med npm ci (skripte odvisnosti)
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24  # unpdf 2.x: engines node >=24; paket tece na Node 24 (Electron 45)
           cache: npm
@@ -210,7 +210,7 @@ jobs:
           # naloga 87 (R4-8): zeton ne ostane v .git/config med npm ci (skripte odvisnosti)
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24  # unpdf 2.x: engines node >=24; paket tece na Node 24 (Electron 45)
           cache: npm
