@@ -81,6 +81,7 @@ import path from "node:path";
  * samoPrikaz: vprasanje z besedilom tujega vnosa (ukaz programa), ki ga vidi samo lastnik; modelu ne gre nikoli.
  */
 import { jePonudbaPotrditve, jePotrditevMcp, jeVprasanje, oznaciCakajoce, POTRDI_V_LINI } from "./ponudba-potrditve.ts";
+import { odsekLekcij } from "./priklop-0264.server.ts";
 export { POTRDI_V_LINI };
 export type SporociloAsistenta = { vloga: "lastnik" | "lina"; besedilo: string; cas: string; izPriponke?: true; izVirov?: true; zasebno?: boolean; samoPrikaz?: true; mozgani?: OznakaMozganov; cakaPotrditev?: true; izPovezaveOS?: true };
 
@@ -2001,7 +2002,8 @@ async function asistentPogovorNotranji(
   const zasebenObrat = zasebnoVOknu || vsebinaEnot !== "" || (!samoNavadno && JSON.stringify(trajno) !== JSON.stringify(await izShramb(true)));
   odlociObrat(zasebenObrat);
   const napredniOdsek = odsekNaprednihNacinov(novo, jezik === "en" ? "en" : "sl");
-  const vhod = sestaviAsistenta(zaModel, celo, pravila.slog, pravila.navodila, SKILI_ASISTENTKE, trajno.spomin, `${uc.odsek}${popravkiPravila}${trajno.stroke}${enote}${trajno.graf}${napredniOdsek}${odsekDok}`, { povzetek: trajno.povzetek, razlicica: await razlicicaLine(), jezik, najvecZnakov: okno });
+  const lekcijeOdsek = await odsekLekcij(root, novo).catch(() => "");
+  const vhod = sestaviAsistenta(zaModel, celo, pravila.slog, pravila.navodila, SKILI_ASISTENTKE, trajno.spomin, `${uc.odsek}${popravkiPravila}${trajno.stroke}${enote}${trajno.graf}${napredniOdsek}${odsekDok}${lekcijeOdsek}`, { povzetek: trajno.povzetek, razlicica: await razlicicaLine(), jezik, najvecZnakov: okno });
   const sistemGlavni = vhod.system + NAVODILO_OZNAKE + ((await jeGradnjaVklopljena(root).catch(() => false)) ? NAVODILO_OZNAKE_GRADNJE : "") + (pravila.dodatki?.n8n === true ? NAVODILO_OZNAKE_N8N : "");
   // krog 2 (2) in svetovalec: tudi kandidati samodejne izbire (klicZNadomestnim) s podatkom v oknu brez brezplacnega modela
   const klicGlavni = async (b: typeof brain) => {
@@ -2452,7 +2454,8 @@ async function pogovorSPriponkami(
   if (!prebrano && !priponkaTrajno) for (const b of pripravljeno.besedila) await naucIzDokumenta(root, b.ime, b.besedilo);
   const stroke = await odsekStrokPogovor(root, `${zahteva}\n${pripravljeno.besedila.map((b) => b.besedilo).join("\n")}`.slice(0, 50_000), samoNavadno);
   const jezik = await razresiJezikUporabnika(root);
-  const vhod = sestaviAsistenta(vidna, zaModel, pravila.slog, pravila.navodila, SKILI_ASISTENTKE, spomin, `${uc.odsek}${stroke}`, { najvecZnakov: 100_000, razlicica: await razlicicaLine(), jezik });
+  const lekcijeOdsek = await odsekLekcij(root, zahteva).catch(() => "");
+  const vhod = sestaviAsistenta(vidna, zaModel, pravila.slog, pravila.navodila, SKILI_ASISTENTKE, spomin, `${uc.odsek}${stroke}${lekcijeOdsek}`, { najvecZnakov: 100_000, razlicica: await razlicicaLine(), jezik });
   const klicPriponk = async (b: typeof brain) => {
     const r = await klicSPrekinitvijo({
       ...brezBrezplacnih(b),

@@ -23,6 +23,7 @@ import { dokazIzOrodij, odlociNadaljevanje, zacetnoStanje, zakrijSkrivnosti, zak
 import { NAJVEC_ZNAKOV_NALOGE_LINE } from "./claude-naloge.ts";
 import { lastnikZahtevaZunanjegaAgenta, SPOROCILO_SAMOSTOJNO } from "./zunanji-agenti.ts";
 import { oceniZModelom, type Oceni } from "./cilj-naloge.server.ts";
+import { beleziPoskusNaloge, beleziZacetnoPotNaloge, odsekLekcij, ponastaviPrekinjevalecNaloge, pozabiStanjePriklopaNaloge, preveriSpremembeNaloge } from "./priklop-0264.server.ts";
 import { izbrisiIzpiseNaloge, orodjeIzpisov, shraniIzpis } from "./izpisi-orodij.server.ts";
 import {
   NAVODILO_ORKESTRATORJA,
@@ -1472,6 +1473,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     // naloga 12 #12: potrditev v pomnilniku ne prezivi konca naloge (vrnjeno stanje z istim klicem bi jo porabilo)
     for (const mn of [potrjeniVProcesu, odprtiVProcesu]) for (const k of mn) if (k.startsWith(`${s.id}/`)) mn.delete(k);
     pozabiSlikeNaloge(s.id); // naloga 21 (N6)
+    pozabiStanjePriklopaNaloge(s.id);
     // N7: kje so spremembe z Lininega zaslona, ki niso v izvirnikih; lastnik to izve v koncnem porocilu
     const kje = await neshranjenoPoNalogi(s.id);
     if (kje) {
@@ -2177,6 +2179,10 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       k.zacet = true;
       dogodek(s, "korak-zacet", k.ime, { orodje: k.ime, klicId: k.id });
       await zapisi(s);
+      const prejDrevoSkripte = k.ime === "pozeni_skripto" ? (s.drevesaPreizkusov?.[odtis] ?? null) : null;
+      if (["zapisi_datoteko", "dodaj_na_konec", "uredi_kodo"].includes(k.ime) && typeof k.argumenti.pot === "string") {
+        await beleziZacetnoPotNaloge(s.id, k.argumenti.pot).catch(() => undefined);
+      }
       const izid = await zNajdenimi(odprto, () => izvediOrodje(s, k, orodje, potrjeno, signal));
       // izhodišče ostane, kadar prepisa ni potrdil sam: postopno krajšanje se še vedno primerja z začetno vsebino
       if (potrjeno && zavezaVprasa && !zNarocilom && "ok" in izid && izid.ok) ponastaviIzhodisce(s, vrata);
@@ -2202,6 +2208,26 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         zapomniIzidPoTeku(s, k, orodje, izid);
         dogodek(s, "korak-koncan", k.ime, { orodje: k.ime, klicId: k.id });
         if (await zastoj(s, k, orodje, izid)) return false;
+        const poDrevoSkripte = k.ime === "pozeni_skripto" ? (s.drevesaPreizkusov?.[odtis] ?? null) : null;
+        const spremenjenaSkripta = k.ime === "pozeni_skripto" && prejDrevoSkripte !== null && poDrevoSkripte !== null && poDrevoSkripte !== prejDrevoSkripte;
+        if (spremenjenaSkripta) ponastaviPrekinjevalecNaloge(s.id);
+        const mejaPon = Math.max(4, (s.proracun.najvecPonovitev ?? 3) + 1);
+        const stanjeZanke = beleziPoskusNaloge(
+          s.id,
+          {
+            orodje: k.ime,
+            podpis: poDrevoSkripte ? `${odtis}:${poDrevoSkripte}` : odtis,
+            uspeh: izid.ok,
+            napaka: izid.ok ? undefined : izid.napaka.slice(0, 300),
+            izid: izid.ok ? izid.rezultat.slice(0, 300) : undefined,
+            spremenjeno: izid.ok && orodje.razred !== "branje" ? true : undefined,
+          },
+          { najvecEnakihNapak: mejaPon, najvecBrezNapredka: mejaPon, najvecZaporednihNapak: 5 },
+        );
+        if (stanjeZanke.prekinjeno) {
+          await koncaj(s, "ustavljeno", "ponovitev", `Ustavljeno (prekinjevalec zanke): ${stanjeZanke.sporocilo}`);
+          return false;
+        }
       }
       await zapisi(s);
     }
@@ -2373,7 +2399,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         // svetovalca ponudimo modelu samo, kadar ga je lastnik izbral
         const svetovalec = (await stanjeSvetovalca(root)).izbrani.length > 0;
         const zaModel = (svetovalec ? definicijeZa(s) : definicijeZa(s).filter((d) => d.ime !== IME_ORODJA_SVETOVALCA)).filter((d) => s!.projekt || d.ime !== IME_ZAKLJUCKA);
-        const sistem = NAVODILO_ORKESTRATORJA + (svetovalec ? NAVODILO_SVETOVALCA : "") + (s.nalozenaOrodja ? NAVODILO_VITKIH_ORODIJ : "") + (s.projekt ? NAVODILO_ZAKLJUCKA : "") + znanjeTeme(s.cilj);
+        const lekcijeOdsek = await odsekLekcij(root, s.cilj, zaModel.map((d) => d.ime)).catch(() => "");
+        const sistem = NAVODILO_ORKESTRATORJA + (svetovalec ? NAVODILO_SVETOVALCA : "") + (s.nalozenaOrodja ? NAVODILO_VITKIH_ORODIJ : "") + (s.projekt ? NAVODILO_ZAKLJUCKA : "") + znanjeTeme(s.cilj) + lekcijeOdsek;
         const ponovitev: { konec: StanjeNaloge["razlog"] } = { konec: null };
         const r = await km(vhodZaModel, zaModel, { system: sistem, signal: ac.signal, predpomniPredpono: true, predPonovitvijo: async (n, p) => {
           const x = await predPonovitvijo(s!, t0, ac.signal, n, p);
@@ -2668,8 +2695,20 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         } else {
           dogodek(s, "samopregled", "Samopregled ni bil mogoc (brez ocene).");
         }
-        s.odgovor = await zOpombo(s, ucinki, porocilo);
-        await koncaj(s, "koncano", dosezeno ? "dosezeno" : ocena ? "neuspeh" : null, s.odgovor);
+        const dokazDatotek = await preveriSpremembeNaloge(s.id).catch(() => null);
+        let porociloKoncno = porocilo;
+        if (dokazDatotek) {
+          dogodek(s, "samopregled", `Dokaz sprememb: ${dokazDatotek.povzetek}`);
+          if (!dokazDatotek.spremenjeno) {
+            dosezeno = false;
+            porociloKoncno = `${porociloKoncno}
+
+[NEPREVERJENO: ${dokazDatotek.povzetek}]`;
+          }
+        }
+        s.odgovor = await zOpombo(s, ucinki, porociloKoncno);
+        const koncniRazlog = dokazDatotek && !dokazDatotek.spremenjeno ? "neuspeh" : dosezeno ? "dosezeno" : ocena ? "neuspeh" : null;
+        await koncaj(s, "koncano", koncniRazlog, s.odgovor);
         return s;
       }
     } catch (e) {

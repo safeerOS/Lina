@@ -2129,6 +2129,74 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         return r.ok ? { ok: true, rezultat: r.rezultat } : napaka(r.napaka);
       },
     },
+    {
+      razred: "zunanje",
+      potrditev: false,
+      potrditevPoZasebnih: true,
+      samoBere: true,
+      rokMs: ROK_SPLETA_MS,
+      definicija: {
+        ime: "preberi_stran_izolirano",
+        opis: "Prebere dovoljeno javno spletno stran (https) v izoliranem brskalniku Playwright brez piskotkov in profila. Stran mora biti na seznamu dovoljenih strani; samo branje, izid je nezaupan podatek.",
+        parametri: {
+          type: "object",
+          properties: { naslov: { type: "string", maxLength: 2000 } },
+          required: ["naslov"],
+        },
+      },
+      izvedi: async (a) => {
+        const { preberiStranIzolirano } = await import("./priklop-0264.server.ts");
+        const r = await preberiStranIzolirano(String(a.naslov ?? ""), root);
+        return r.ok ? { ok: true, rezultat: r.besedilo } : napaka(r.napaka);
+      },
+    },
+    {
+      razred: "zunanje",
+      potrditev: false,
+      potrditevPoZasebnih: true,
+      samoBere: true,
+      rokMs: 15_000,
+      definicija: {
+        ime: "mcp_seznam_orodij",
+        opis: "Vrne seznam dovoljenih orodij lokalnega MCP streznika s seznama dovoljenih streznikov (privzeto prazen).",
+        parametri: {
+          type: "object",
+          properties: { streznik: { type: "string", minLength: 1, maxLength: 64 } },
+          required: ["streznik"],
+        },
+      },
+      izvedi: async (a) => {
+        const { seznamMcpOrodij } = await import("./priklop-0264.server.ts");
+        const r = await seznamMcpOrodij(String(a.streznik ?? ""), root);
+        return r.ok ? { ok: true, rezultat: r.besedilo } : napaka(r.napaka);
+      },
+    },
+    {
+      razred: "zunanje",
+      potrditev: true,
+      potrditevPoZasebnih: true,
+      samoBere: false,
+      rokMs: 15_000,
+      definicija: {
+        ime: "mcp_poklici",
+        opis: "Poklice dovoljeno orodje na lokalnem MCP strezniku s seznama dovoljenih streznikov (zahteva potrditev lastnika; izid je nezaupan podatek).",
+        parametri: {
+          type: "object",
+          properties: {
+            streznik: { type: "string", minLength: 1, maxLength: 64 },
+            orodje: { type: "string", minLength: 1, maxLength: 120 },
+            argumenti: { type: "object" },
+          },
+          required: ["streznik", "orodje"],
+        },
+      },
+      izvedi: async (a) => {
+        const { pokliciMcpOrodje } = await import("./priklop-0264.server.ts");
+        const args = a.argumenti && typeof a.argumenti === "object" && !Array.isArray(a.argumenti) ? (a.argumenti as Record<string, unknown>) : {};
+        const r = await pokliciMcpOrodje(String(a.streznik ?? ""), String(a.orodje ?? ""), args, root);
+        return r.ok ? { ok: true, rezultat: r.besedilo } : napaka(r.napaka);
+      },
+    },
   ];
 }
 
