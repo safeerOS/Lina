@@ -13,6 +13,7 @@ import { zazeniRazporejevalnik } from "./claude-naloge.server.ts";
 import { uskladiGlasTelefona } from "./glas-telefon.server.ts";
 import { registrirajPrikljucekTelefona } from "./live/telefon-zagon.server.ts";
 import { ustvariVezoKlicev } from "./openline-veza.server.ts";
+import { brezSignalaNezagnanim } from "./otrok-brez-pid.server.ts";
 import { zazeniSamodejnoPreverbo } from "./posodobitev-samodejno.server.ts";
 import { loadPravila } from "./pravila.server.ts";
 import { uskladiRsdo } from "./rsdo-streznik.server.ts";
@@ -82,6 +83,7 @@ export async function handleZagonRequest(request: Request, dir?: string): Promis
 }
 
 async function izvediZagon(dir: string | undefined, glave: Record<string, string>): Promise<Response> {
+  brezSignalaNezagnanim(); // pred prvim zagonom kateregakoli programa
   const stanje: StanjeZagona = await pripraviGlasObZagonu(dir);
   // pot klicev (OpenLine) za telefon asistentke: ob vklopu telefona se zazene sama (#17, uporabnik ne vpise nic); vezava sama nic ne vklopi
   registrirajVezoKlicev(ustvariVezoKlicev());

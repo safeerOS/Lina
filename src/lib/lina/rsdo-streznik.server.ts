@@ -2,6 +2,7 @@ import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { brezSignalaNezagnanim } from "./otrok-brez-pid.server.ts";
 import { imaSlovenskiModul, platformaZdaj, type Platforma } from "./platforma.server.ts";
 import { datotekaPaketa } from "./viri-paketa.server.ts";
 
@@ -159,6 +160,7 @@ async function zazeni(s: Notranje): Promise<void> {
     s.razlog = u.napaka;
     return;
   }
+  brezSignalaNezagnanim();
   let otrok: ChildProcess;
   try {
     // brez detached: otrok je v skupini Line; stderr (dnevnik NeMo) zavrzemo, da poln cevovod ne ustavi procesa
