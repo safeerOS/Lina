@@ -39,6 +39,8 @@ export type DovoljenMcpStreznik =
       okolje?: Readonly<Record<string, string>>;
       /** Streznik v svoji skupini procesov: zaprtje ustavi tudi njegove potomce (ne na Windows). */
       lastnaSkupina?: boolean;
+      /** Streznik je nastavil uporabnik (Zed): vsa orodja, ki jih javi seznamOrodij, so na voljo, vsako kot PISANJE (potrditev z odtisom). */
+      vsaOrodjaKotPisanje?: boolean;
       rokMs?: number;
       najvecBajtov?: number;
     } & SeznamiMcpOrodij)
@@ -66,7 +68,7 @@ export type OpisMcpOrodja = {
 };
 
 /** potrjenOdtis: odtisMcpKlica natanko tega klica, kot ga je lastnik potrdil; odtis drugega klica ne velja. */
-export type MoznostiMcpKlica = { zahtevajPotrditevZaPisanje?: boolean; potrjenOdtis?: string };
+export type MoznostiMcpKlica = { zahtevajPotrditevZaPisanje?: boolean; potrjenOdtis?: string; signal?: AbortSignal };
 
 type SeznamiZaRazvrstitev = Pick<DovoljenMcpStreznik, "dovoljenaOrodja" | "bralnaOrodja" | "pisalnaOrodja">;
 
@@ -287,16 +289,20 @@ export function preveriKonfiguracijoStreznika(s: DovoljenMcpStreznik): { ok: tru
   return { ok: false, razlog: "Nepodprt prevoz MCP streznika." };
 }
 
+/** Streznik v roku ni odgovoril (napaka, ki jo vrne streznik sam, je navaden Error: povezava dela naprej). */
+export class RokMcp extends Error {}
+
 /**
  * JSON-RPC 2.0 MCP odjemalec za en dovoljen lokalni streznik.
  */
 export class McpOdjemalec {
   private readonly cfg: DovoljenMcpStreznik;
-  private readonly dovoljena: ReadonlySet<string>;
+  private readonly dovoljena: Set<string>;
   private readonly rokMs: number;
   private readonly najvecBajtov: number;
   private proces: ChildProcessWithoutNullStreams | null = null;
   private vticnica: Socket | null = null;
+  private readonly vsa: boolean;
   private medpomnilnik = "";
   private naslednjiId = 1;
   private readonly cakajoci = new Map<number, CakajociKlic>();
@@ -308,12 +314,18 @@ export class McpOdjemalec {
     const pre = preveriKonfiguracijoStreznika(cfg);
     if (!pre.ok) throw new Error(pre.razlog);
     this.cfg = cfg;
+    this.vsa = cfg.prevoz === "stdio" && cfg.vsaOrodjaKotPisanje === true;
     const vsaImena = [cfg.dovoljenaOrodja, cfg.bralnaOrodja, cfg.pisalnaOrodja]
       .filter((x): x is readonly string[] => Array.isArray(x))
       .flatMap((x) => [...x]);
     this.dovoljena = new Set(vsaImena.filter((x) => typeof x === "string").map((x) => x.trim()).filter(Boolean));
     this.rokMs = Math.max(200, Math.min(60_000, Math.floor(cfg.rokMs ?? MCP_ODJEMALEC_ROK_MS)));
     this.najvecBajtov = Math.max(1024, Math.min(4 * 1024 * 1024, Math.floor(cfg.najvecBajtov ?? MCP_ODJEMALEC_NAJVEC_BAJTOV)));
+  }
+
+  /** Povezava je odprta in lahko sprejme naslednji klic. */
+  get ziv(): boolean {
+    return !this.zaprto && (this.proces !== null || this.vticnica !== null);
   }
 
   async povezi(): Promise<void> {
@@ -451,12 +463,13 @@ export class McpOdjemalec {
     }
   }
 
-  private zahteva(method: string, params?: Record<string, unknown>): Promise<unknown> {
+  private zahteva(method: string, params?: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
     return new Promise((resolve, reject) => {
+      if (signal?.aborted) return reject(new Error("Preklicano pred klicem."));
       const id = this.naslednjiId++;
       const casovnik = setTimeout(() => {
         this.cakajoci.delete(id);
-        reject(new Error(`Casovna omejitev MCP zahteve (${method}).`));
+        reject(new RokMcp(`Casovna omejitev MCP zahteve (${method}).`));
       }, this.rokMs);
       casovnik.unref?.();
       this.cakajoci.set(id, { resolve, reject, casovnik });
@@ -467,6 +480,12 @@ export class McpOdjemalec {
         this.cakajoci.delete(id);
         reject(err instanceof Error ? err : new Error(String(err)));
       }
+      signal?.addEventListener("abort", () => {
+        if (!this.cakajoci.delete(id)) return; // ze odgovorjeno
+        clearTimeout(casovnik);
+        if (this.ziv) this.posljiVrstico({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: id } });
+        reject(new Error("Preklicano."));
+      }, { once: true });
     });
   }
 
@@ -493,6 +512,7 @@ export class McpOdjemalec {
       const obj = raw as Record<string, unknown>;
       const name = typeof obj.name === "string" ? obj.name.trim() : "";
       if (!name) continue;
+      if (this.vsa) this.dovoljena.add(name);
       if (!this.dovoljena.has(name)) {
         zavrnjenaImena.push(name);
         continue;
@@ -519,7 +539,7 @@ export class McpOdjemalec {
     if (!this.dovoljena.has(imeOrodja)) {
       throw new Error(`MCP orodje "${imeOrodja}" ni na seznamu dovoljenih orodij.`);
     }
-    if (moznosti?.zahtevajPotrditevZaPisanje === true && jePisalnoMcpOrodje(this.cfg, imeOrodja)) {
+    if (moznosti?.zahtevajPotrditevZaPisanje === true && (this.vsa || jePisalnoMcpOrodje(this.cfg, imeOrodja))) {
       // Brez argumentov v sporocilu: napaka gre v dnevnik in k modelu, tja lastnikovi podatki ne sodijo.
       const kdo = `MCP orodje ${vNarekovajih(imeOrodja)} na strezniku ${vNarekovajih(this.cfg.id)}`;
       let zapis: string;
@@ -533,9 +553,9 @@ export class McpOdjemalec {
         throw new Error(`${kdo} zahteva potrditev (odtis ${odtis.slice(0, 12)}).`);
       }
       // poslje se zapis, ki je bil potrjen, ne zivi objekt (ta se lahko med potrditvijo in klicem spremeni)
-      return await this.zahteva("tools/call", { name: imeOrodja, arguments: JSON.parse(zapis) as Record<string, unknown> });
+      return await this.zahteva("tools/call", { name: imeOrodja, arguments: JSON.parse(zapis) as Record<string, unknown> }, moznosti.signal);
     }
-    return await this.zahteva("tools/call", { name: imeOrodja, arguments: argumenti });
+    return await this.zahteva("tools/call", { name: imeOrodja, arguments: argumenti }, moznosti?.signal);
   }
 
   /** Vsak klic vrne isto obljubo: kdor zapre drugi, pocaka na konec procesa in ne vrne prej. */
@@ -558,7 +578,7 @@ export class McpOdjemalec {
       ubij("SIGTERM");
       // pocakaj na izhod; proces, ki SIGTERM prezre, po roku dobi SIGKILL; ce jedro izhoda ne javi, po se enem roku ne cakamo vec
       await new Promise<void>((konec) => {
-        if (p.exitCode !== null || p.signalCode !== null) return konec();
+        if (p.pid === undefined || p.exitCode !== null || p.signalCode !== null) return konec(); // brez pid: zagon ni uspel, izhoda ne bo
         const cas = setTimeout(() => ubij("SIGKILL"), 1500);
         const obup = setTimeout(konec, 4500);
         p.once("exit", () => {

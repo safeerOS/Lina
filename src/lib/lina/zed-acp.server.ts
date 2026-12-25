@@ -13,6 +13,7 @@ import { isDeepStrictEqual } from "node:util";
 import { RezalnikVrstic } from "./lina-mcp.ts";
 import { resolveDataDir } from "./store.server.ts";
 import { datotekaPaketa } from "./viri-paketa.server.ts";
+import { mostMcpAcp, spominAcp } from "./zed-acp-mcp.server.ts";
 import { AgentAcp, NAJVEC_VRSTICA_ACP, type DiskAcp, type OdgovorModelaAcp, type VsebinaAcp } from "./zed-acp.ts";
 
 const NAJVEC_DATOTEKA_B = 2 * 1024 * 1024;
@@ -186,7 +187,10 @@ export const modelAcp = (root: string, odv: OdvModelaAcp = {}) => async (system:
 /** Zazene agenta na stdio. Klice ga scripts/lina-acp.mts, ko je console ze preusmerjen na stderr. */
 export function zazeniAcpStdio(razlicica?: string): AgentAcp {
   const root = resolveDataDir();
+  const mcp = mostMcpAcp();
   const agent = new AgentAcp({
+    mcp,
+    spomin: spominAcp(root),
     poslji: (s) => void process.stdout.write(`${JSON.stringify(s)}\n`),
     model: modelAcp(root),
     preveriMapo: (cwd) => razlogMapeAcp(root, cwd),
@@ -200,7 +204,11 @@ export function zazeniAcpStdio(razlicica?: string): AgentAcp {
     process.stderr.write("lina-acp: predolga vrstica zavrzena\n");
     process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Lina: sporočilo je preveliko (največ 4 MiB)." } })}\n`);
   }));
-  process.stdin.on("end", () => process.exit(0));
+  // strezniki MCP dobijo priloznost za urejen konec; process.exit jih sicer ubije (mcp-odjemalec)
+  const koncaj = () => void mcp.zapri().finally(() => process.exit(0));
+  process.stdin.on("end", koncaj);
+  // signal sam ne sprozi dogodka »exit«: strezniki v svojih skupinah bi ostali
+  for (const s of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(s, koncaj);
   return agent;
 }
 
