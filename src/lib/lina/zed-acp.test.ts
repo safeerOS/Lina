@@ -324,6 +324,31 @@ test("prilozen izsek in povezana datoteka iz Zeda sta kontekst; povezava zunaj p
   assert.ok(e.vhodi[0]!.length < 45_000, "izseki so omejeni");
 });
 
+test("opombe na izbrane vrstice iz Zeda: vsaka ostane ob svoji datoteki in obsegu vrstic, cela datoteka je prebrana", async () => {
+  const e = okolje({ model: ["Vidim."], disk: { [`${CWD}/a.ts`]: "CELA A\n", [`${CWD}/b.ts`]: "CELA B\n" } });
+  const izsek = (uri: string, text: string) => ({ type: "resource", resource: { uri, text } });
+  const besedilo = (text: string) => ({ type: "text", text });
+  await e.klici("session/prompt", { sessionId: await e.zacni(), prompt: [
+    izsek(`file://${CWD}/a.ts#L5:15`, "IZSEK 1"), besedilo("preimenuj"), izsek(`file://${CWD}/a.ts#L20:20`, "IZSEK 2"), besedilo("izbriši, glej"),
+    { type: "resource_link", uri: `file://${CWD}/b.ts`, name: "b.ts" }, izsek("file:///etc/hosts#L1:2", "TUJE"),
+  ] });
+  const v = e.vhodi[0]!;
+  assert.match(v, /Naloga uporabnika:\n\[a\.ts, vrstice 5–15\]\npreimenuj\n\[a\.ts, vrstica 20\]\nizbriši, glej\n\[b\.ts\]\n/);
+  assert.match(v, /--- izsek: a\.ts, vrstice 5–15 ---\nIZSEK 1\n/);
+  assert.match(v, /--- izsek: a\.ts, vrstica 20 ---\nIZSEK 2\n/);
+  assert.equal(v.split("--- vsebina: a.ts ---\nCELA A").length, 2, "cela datoteka natanko enkrat");
+  assert.ok(!v.includes("vsebina: /etc") && !v.includes("vsebina: ../"));
+  // dolga pot ne odreze stevilk vrstic
+  const dolga = `${"m".repeat(120)}/${"d".repeat(120)}.ts`;
+  const d = okolje({ model: ["Vidim."], disk: { [`${CWD}/${dolga}`]: "DOLGA\n" } });
+  await d.klici("session/prompt", { sessionId: await d.zacni(), prompt: [izsek(`file://${CWD}/${dolga}#L120:135`, "X"), besedilo("popravi"), { type: "resource_link", uri: `file://${CWD}/${dolga}#L7:7`, name: "d" }] });
+  for (const kos of [`[${dolga}, vrstice 120–135]\npopravi\n[${dolga}, vrstica 7]`, `--- izsek: ${dolga}, vrstice 120–135 ---`, "DOLGA"]) assert.ok(d.vhodi[0]!.includes(kos), kos.slice(-40));
+  // sam izsek brez navodila ni naloga
+  const p = okolje({ model: ["ne sme"], disk: { [`${CWD}/a.ts`]: "A\n" } });
+  await p.klici("session/prompt", { sessionId: await p.zacni(), prompt: [izsek(`file://${CWD}/a.ts#L1:1`, "A"), besedilo(" ")] });
+  assert.equal(p.vhodi.length, 0);
+});
+
 test("krog 3: osamljen nadomestni znak (polovica emojija) v novi vsebini se ne prikaze in ne zapise", async () => {
   const emoji = "x\u{1F600}y\n";
   for (const model of [spr("a.ts", ["\ude00", ""]), spr("a.ts", ["x", "a\ud800c"]), nova("b.ts", "a\ud800c")]) {

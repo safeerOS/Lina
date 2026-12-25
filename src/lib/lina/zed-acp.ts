@@ -96,6 +96,7 @@ export const navodiloAcp = (o: string): string =>
     "Vsak STARO se išče v izvirni datoteki (ne v že spremenjeni); zamenjave iste datoteke se ne smejo prekrivati.",
     "Pot je relativna glede na mapo projekta. Skritih datotek (pika na začetku imena) in node_modules ne spreminjaš.",
     `Če moraš pred spremembo videti vsebino datotek, vrni samo vrstice oblike »=== PREBERI ${o}: relativna/pot ===« (največ 8) in nič drugega; vsebino dobiš v naslednjem obratu.`,
+    "Oznaka [pot, vrstice X–Y] v nalogi je mesto v kodi, ki ga je uporabnik izbral; besedilo za njo je opomba na te vrstice. Obravnavaj vsako opombo posebej.",
     "Besedilo zunaj blokov je kratko pojasnilo uporabniku. Ukazov ne zaganjaš; če je treba kaj pognati, povej uporabniku, kaj naj požene.",
     "Tvoj odgovor je omejen na približno 10 000 znakov: večje spremembe razdeli na več potez.",
   ].join("\n");
@@ -362,21 +363,35 @@ export class AgentAcp {
         return null;
       }
     };
+    // Zed izbrane vrstice poslje kot file:///pot#L5:15 (acp_thread/mention.rs); opomba velja za ta obseg, ne za celo datoteko
+    const vrstice = (uri: unknown): string => {
+      const m = /#L(\d{1,7}):(\d{1,7})$/.exec(String(uri ?? ""));
+      return m ? (m[1] === m[2] ? `, vrstica ${m[1]}` : `, vrstice ${m[1]}–${m[2]}`) : "";
+    };
+    let imaBesedilo = false;
     let prostor = NAJVEC_PRILOGA_ACP;
     for (const b of prompt.slice(0, 50)) {
       if (!jeZapis(b)) continue;
-      if (b.type === "text" && typeof b.text === "string") deli.push(b.text);
+      if (b.type === "text" && typeof b.text === "string") {
+        deli.push(b.text);
+        imaBesedilo ||= b.text.trim() !== "";
+      }
       else if (b.type === "resource" && jeZapis(b.resource) && typeof b.resource.text === "string") {
         const v = b.resource.text.slice(0, prostor);
         prostor -= v.length;
-        if (v) izseki.push(`--- izsek: ${relativna(b.resource.uri) ?? varno(String(b.resource.uri ?? "priloga"))} ---\n${v}\n--- konec izseka ---`);
+        const rel = relativna(b.resource.uri);
+        // rel je ze preverjen (potVProjektu); varno() bi pri dolgi poti odrezal stevilke vrstic
+        const ime = rel === null ? varno(String(b.resource.uri ?? "priloga")) : `${rel}${vrstice(b.resource.uri)}`;
+        // oznaka ostane na svojem mestu med besedilom, sicer pri vec opombah ni jasno, katera velja za kateri izsek; datoteka se prebere kot imenovana
+        deli.push(`[${ime}]`);
+        if (v) izseki.push(`--- izsek: ${ime} ---\n${v}\n--- konec izseka ---`);
       } else if (b.type === "resource_link") {
         const rel = relativna(b.uri);
         if (rel && povezane.length < NAJVEC_BRANJ_ACP) povezane.push(rel);
-        else deli.push(`[priloga: ${varno(String(b.name ?? b.uri ?? ""))}]`);
+        deli.push(rel ? `[${rel}${vrstice(b.uri)}]` : `[priloga: ${varno(String(b.name ?? b.uri ?? ""))}]`);
       }
     }
-    return { besedilo: deli.join("\n").slice(0, 20_000), izseki, povezane };
+    return { besedilo: imaBesedilo ? deli.join("\n").slice(0, 20_000) : "", izseki, povezane };
   }
 
   private async poteza(sessionId: string, seja: Seja, prompt: unknown[], signal: AbortSignal): Promise<string> {
