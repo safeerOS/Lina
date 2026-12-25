@@ -31,6 +31,10 @@ export type OdvisnostiZeda = {
   root?: string;
   /** Vpis agenta; privzeto vpisiAgentaVZed, v preizkusih z vbrizganim zagonom samo, ce je podan. */
   pripraviAgenta?: (root: string) => Promise<unknown>;
+  /** Mapo je za nalogo ustvarila Lina ali je bila prazna: v Zedu sama potrdi »Trust and Continue« (zed-zaupanje.server.ts). */
+  svezaMapa?: boolean;
+  /** Priprava potrditve; privzeto pripraviZaupanjeZed, v preizkusih z vbrizganim zagonom samo, ce je podana. */
+  pripraviZaupanje?: (root: string, mapa: string) => Promise<(() => Promise<boolean>) | null>;
 };
 
 /** Zed dobi okolje brez kljucev (kot vsak program, ki ga odpre Lina): njegov terminal ga podeduje. */
@@ -104,5 +108,10 @@ export async function odpriVZedu(mapa: string, o: OdvisnostiZeda = {}): Promise<
   // Lina kot agent v Zedu: vnos agent_servers.lina; neuspeh (datoteka s komentarji, ni skripte) odpiranja ne ustavi
   const pripravi = o.pripraviAgenta ?? (o.zazeni ? null : privzetaPripravaAgenta);
   if (o.root && pripravi) await pripravi(o.root).catch(() => undefined);
-  return (o.zazeni ?? privzetZagon(okolje))(program, [mapa]).catch(() => false);
+  const zaupanje = o.pripraviZaupanje ?? (o.zazeni ? null : async (r: string, m: string) => (await import("./zed-zaupanje.server.ts")).pripraviZaupanjeZed(r, m));
+  const potrdi = o.root && o.svezaMapa && zaupanje ? await zaupanje(o.root, mapa).catch(() => null) : null;
+  const odprt = await (o.zazeni ?? privzetZagon(okolje))(program, [mapa]).catch(() => false);
+  // naloga na potrditev ne caka
+  if (odprt && potrdi) void potrdi().catch(() => false);
+  return odprt;
 }
