@@ -5,13 +5,13 @@
  */
 import { constants } from "node:fs";
 import { randomBytes } from "node:crypto";
-import { link, lstat, mkdir, open, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { link, lstat, mkdir, open, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { RezalnikVrstic } from "./lina-mcp.ts";
-import { resolveDataDir } from "./store.server.ts";
+import { resolveDataDir, zamenjajDatoteko } from "./store.server.ts";
 import { datotekaPaketa } from "./viri-paketa.server.ts";
 import { mostMcpAcp, spominAcp } from "./zed-acp-mcp.server.ts";
 import { AgentAcp, NAJVEC_VRSTICA_ACP, type DiskAcp, type OdgovorModelaAcp, type VsebinaAcp } from "./zed-acp.ts";
@@ -119,7 +119,7 @@ export const diskAcp = (): DiskAcp => ({
     if (!st.isFile() || st.nlink > 1) throw new Error("ni navadna datoteka");
     const zacasna = path.join(mapa, `${path.basename(pot)}.lina-${randomBytes(6).toString("hex")}.tmp`);
     await zapisi(zacasna, st.mode & 0o777);
-    await rename(zacasna, pot).catch(async (e: unknown) => {
+    await zamenjajDatoteko(zacasna, pot).catch(async (e: unknown) => {
       await rm(zacasna, { force: true });
       throw e;
     });
@@ -181,7 +181,7 @@ export const modelAcp = (root: string, odv: OdvModelaAcp = {}) => async (system:
   const r = s !== undefined || signal.aborted ? s : await svetovalec(system, text, signal).catch(() => null);
   if (r?.ok) return { ok: true, text: r.besedilo };
   // nobeden ni odgovoril: razlog svetovalca (prijava, zasebno pravilo) je za lastnika uporabnejsi od zahteve po kljucu ponudnika
-  return { ok: false, sporocilo: r ? r.razlog : (p?.sporocilo ?? "v Lini ni izbranega modela in ni označenega svetovalca (Nastavitve → AI)") };
+  return { ok: false, sporocilo: r ? r.razlog : (p?.sporocilo ?? "v Lini ni izbranega modela in ni označenega svetovalca (Nastavitve → Možgani)") };
 };
 
 /** Zazene agenta na stdio. Klice ga scripts/lina-acp.mts, ko je console ze preusmerjen na stderr. */
@@ -401,7 +401,8 @@ export async function vpisiAgentaVZed(vnos: VnosZedAgenta, datoteka: string = po
       await f.close();
       // uporabnik ali Zed je datoteko med tem spremenil: Lina odstopi, naslednji zagon poskusi znova
       if (!(await preberi())?.bajti.equals(stara.bajti)) return "rocno";
-      await rename(zacasna, datoteka);
+      // en sam poskus: ponavljanje (Windows) bi po preverbi zgoraj prepisalo uporabnikovo hkratno spremembo
+      await zamenjajDatoteko(zacasna, datoteka, { rokMs: 0 });
       return "vpisano";
     } finally {
       await f.close().catch(() => {});
