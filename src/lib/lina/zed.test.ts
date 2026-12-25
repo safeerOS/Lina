@@ -52,3 +52,23 @@ test("zaznava programiranja in dela na projektu", () => {
   for (const b of ["nadaljuj projekt v ~/Projekti/stevec", "popravi kodo v mapi ~/app", "sprogramiraj kalkulator", "refactor the parser", "napiši skripto za varnostno kopijo", "popravi hrošča v main.py", "popravi index.html.", "popravi napako v kodi", "popravi teste", "fix the failing tests", "popravi Dockerfile", "popravi config.yaml", "debug the login form", "fix the bug in server.ts", "napiši funkcijo za seštevanje", "poženi teste v repu"]) assert.equal(zahtevaProgramiranje(b), true, b);
   for (const b of ["kopiraj slike v ~/Slike", "kakšno bo vreme jutri", "povzemi dokument v mapi Računi", "kaj je na TV programu", "program dela za jutri", "projekt hiše v ~/Dokumenti/hisa", "uredi slike v ~/Projekti/slike", "shrani app.png v mapo app", "poštna koda Ljubljane", "dress code za zabavo", "pošlji projekt.pdf Ani", "uredi račune v mapi Projekti", "preberi scenarij script.docx", "kopiraj main.css.bak v mapo", "projekt selitve", "natisni QR kodo", "funkcija jeter"]) assert.equal(zahtevaProgramiranje(b), false, b);
 });
+
+test("pred odpiranjem se v Zed vpise agent Lina; napaka vpisa odpiranja ne ustavi", async () => {
+  klici.length = 0;
+  const vpisi: string[] = [];
+  const o = { najdi: () => "/usr/bin/zeditor", zazeni, okolje, platforma: "linux" as const, root: "/home/x/.lina" };
+  assert.equal(await odpriVZedu("/home/x/p", { ...o, pripraviAgenta: async (r) => void vpisi.push(r) }), true);
+  assert.deepEqual(vpisi, ["/home/x/.lina"]);
+  assert.equal(await odpriVZedu("/home/x/p", { ...o, pripraviAgenta: async () => { throw new Error("datoteka s komentarji"); } }), true);
+  // brez mape podatkov ali brez Zeda se nic ne vpise
+  assert.equal(await odpriVZedu("/home/x/p", { ...o, root: undefined, pripraviAgenta: async (r) => void vpisi.push(r) }), true);
+  assert.equal(await odpriVZedu("/home/x/p", { ...o, najdi: () => null, pripraviAgenta: async (r) => void vpisi.push(r) }), false);
+  assert.deepEqual(vpisi, ["/home/x/.lina"]);
+  assert.equal(klici.length, 3);
+});
+
+test("pregled po lecah: preizkus s svojim okoljem (brez oznake preizkusa) in brez vbrizganega zagona ne pripravi agenta in ne zazene Zeda", async () => {
+  let priprav = 0;
+  const izid = await odpriVZedu("/home/x/projekt", { okolje: { DISPLAY: ":0" }, platforma: "linux", najdi: () => "/ni/tega/programa/zed", root: "/ni/podatkov", pripraviAgenta: async () => void priprav++ });
+  assert.deepEqual([izid, priprav], [false, 0]);
+});

@@ -5,7 +5,7 @@
  * Komentarji brez sumnikov.
  */
 import { spawn } from "node:child_process";
-import { accessSync, constants, realpathSync } from "node:fs";
+import { accessSync, constants, existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { zeliNovProjekt } from "./hiter-zagon-orkestratorja.server.ts";
@@ -27,6 +27,10 @@ export type OdvisnostiZeda = {
   zazeni?: (program: string, args: string[]) => Promise<boolean>;
   okolje?: NodeJS.ProcessEnv;
   platforma?: NodeJS.Platform;
+  /** Mapa podatkov Line: z njo se pred odpiranjem v nastavitve Zeda vpise agent »lina« (zed-acp.server.ts). */
+  root?: string;
+  /** Vpis agenta; privzeto vpisiAgentaVZed, v preizkusih z vbrizganim zagonom samo, ce je podan. */
+  pripraviAgenta?: (root: string) => Promise<unknown>;
 };
 
 /** Zed dobi okolje brez kljucev (kot vsak program, ki ga odpre Lina): njegov terminal ga podeduje. */
@@ -81,15 +85,24 @@ const DISK = {
   },
 };
 
+async function privzetaPripravaAgenta(root: string): Promise<unknown> {
+  const a = await import("./zed-acp.server.ts");
+  return existsSync(a.skriptaAcp()) ? a.vpisiAgentaVZed(a.vnosZedAgenta(root)) : null;
+}
+
 /** Odpre mapo projekta v Zedu. true = Zed se je zagnal. Nikoli ne vrze. */
 export async function odpriVZedu(mapa: string, o: OdvisnostiZeda = {}): Promise<boolean> {
   const okolje = o.okolje ?? process.env;
   // preizkusi (node --test, vitest) brez podanega zagona pravega okna ne odprejo
-  if (!o.zazeni && (okolje.NODE_TEST_CONTEXT || okolje.VITEST)) return false;
+  // tudi okolje procesa: preizkus, ki poda svoje okolje brez oznake, ne sme odpreti okna ali pisati v prave nastavitve Zeda
+  if (!o.zazeni && [okolje, process.env].some((e) => e.NODE_TEST_CONTEXT || e.VITEST)) return false;
   // mapa je en argument in ni zastavica; relativna pot bi pomenila drugo mapo kot naloga
   if (!path.isAbsolute(mapa) || mapa.includes("\0")) return false;
   if ((o.platforma ?? process.platform) === "linux" && !okolje.DISPLAY && !okolje.WAYLAND_DISPLAY) return false;
   const program = (o.najdi ?? (() => najdiZed(okolje)))();
   if (!program) return false;
+  // Lina kot agent v Zedu: vnos agent_servers.lina; neuspeh (datoteka s komentarji, ni skripte) odpiranja ne ustavi
+  const pripravi = o.pripraviAgenta ?? (o.zazeni ? null : privzetaPripravaAgenta);
+  if (o.root && pripravi) await pripravi(o.root).catch(() => undefined);
   return (o.zazeni ?? privzetZagon(okolje))(program, [mapa]).catch(() => false);
 }

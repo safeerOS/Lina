@@ -374,3 +374,30 @@ test("lastnik 19. 12. 2026: več svetovalcev se pred končnim odgovorom posvetuj
     await rm(bin, { recursive: true, force: true });
   }
 });
+
+test("brezPosveta: odgovor prvega svetovalca pride dobesedno (dolga koda, »<<<«), drugi svetovalec ne dobi nicesar; privzeto posvet ostane", { skip: process.platform !== "linux" }, async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "lina-vodja-brez-posveta-"));
+  const bin = await mkdtemp(path.join(tmpdir(), "lina-bin-"));
+  const [pot, data] = [process.env.PATH, process.env.LINA_DATA];
+  process.env.PATH = bin;
+  process.env.LINA_DATA = dir;
+  try {
+    for (const p of ["claude", "grok", "bwrap"]) await writeFile(path.join(bin, p), "", { mode: 0o755 });
+    await writeFile(path.join(dir, "svetovalec-narocnina"), "");
+    await izberiSvetovalce(["claude", "grok"], dir);
+    const koda = `cat <<<"a"\n${"x = 1\n".repeat(3000)}=== KONEC ===`;
+    let klicev = 0;
+    const zagon: Zagon = async () => (klicev++, koda);
+    const v = (await vodjaSvetovalec(dir, zagon))!;
+    assert.deepEqual(await v.pogovor("s", "b", undefined, { brezPosveta: true }), { ok: true, besedilo: koda, kdo: "claude" });
+    assert.equal(klicev, 1);
+    klicev = 0;
+    await v.pogovor("s", "b");
+    assert.equal(klicev, 3);
+  } finally {
+    process.env.PATH = pot;
+    if (data === undefined) delete process.env.LINA_DATA; else process.env.LINA_DATA = data;
+    await rm(dir, { recursive: true, force: true });
+    await rm(bin, { recursive: true, force: true });
+  }
+});

@@ -757,7 +757,7 @@ async function zazeniOrkestratorIzPogovora(
     // lastnik 25. 12. 2026: delo na projektu (nov ali obstojec) Lina odpre v Zedu, ko je naloga res stekla; ne caka in ne ustavi naloge
     if (ciljJeLastnikov && zagon.delovnaMapa) {
       const mapaZeda = zagon.delovnaMapa;
-      void import("./zed.server.ts").then((z) => (z.zahtevaProgramiranje(cilj) ? z.odpriVZedu(mapaZeda) : false)).catch(() => false);
+      void import("./zed.server.ts").then((z) => (z.zahtevaProgramiranje(cilj) ? z.odpriVZedu(mapaZeda, { root }) : false)).catch(() => false);
     }
     const mapaOpomba = (zagon.delovnaMapa
       ? (en ? ` Workspace ready: ${zagon.delovnaMapa}.` : ` Delovna mapa pripravljena: ${zagon.delovnaMapa}.`)

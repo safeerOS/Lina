@@ -77,6 +77,10 @@
         "to": "lina/lina-mcp.mjs"
       },
       {
+        "from": "../dist/lina-acp.mjs",
+        "to": "lina/lina-acp.mjs"
+      },
+      {
         "from": "../src/lib/lina/podatki",
         "to": "lina/podatki"
       },

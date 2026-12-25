@@ -16,7 +16,7 @@ export async function besediloPrekSvetovalca(
   root: string,
   sistem: string,
   besedilo: string,
-  o: { podatkiTretjih: boolean; naloga?: string; kaj?: string; signal?: AbortSignal },
+  o: { podatkiTretjih: boolean; naloga?: string; kaj?: string; signal?: AbortSignal; brezPosveta?: boolean },
   odv: OdvBesedila = {},
 ): Promise<IzidBesedilaSvetovalca | null> {
   const vodja = await (odv.vodja ?? vodjaSvetovalec)(root).catch(() => null);
@@ -24,6 +24,6 @@ export async function besediloPrekSvetovalca(
   if (o.podatkiTretjih && !(await (odv.zasebnoDovoli ?? zasebnoVOblakDovoljeno)(root, o.naloga).catch(() => false))) {
     return { ok: false, razlog: await razlogZasebno(root, o.kaj ?? "prebranih podatkov").catch(() => "Zasebno pravilo: podatkov ne pošiljam v oblak.") };
   }
-  const r = await vodja.pogovor(sistem, besedilo, o.signal);
+  const r = await (o.brezPosveta ? vodja.pogovor(sistem, besedilo, o.signal, { brezPosveta: true }) : vodja.pogovor(sistem, besedilo, o.signal));
   return r.ok ? { ok: true, besedilo: r.besedilo, kdo: r.kdo } : { ok: false, razlog: "Svetovalec ni odgovoril: preverite prijavo v programu in omejitev naročnine." };
 }

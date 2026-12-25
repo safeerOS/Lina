@@ -651,7 +651,7 @@ export async function zacniProgramerskoNalogo(
   const enkrat = opombaEnkrat([naloga], !!o.en);
   // lastnik 25. 12. 2026: ob programerski nalogi Lina odpre mapo v Zedu; brez Zeda ali zaslona naloga tece enako naprej.
   // Priprava datotek brez preizkusov (README, nastavitve) ni programiranje: okna ne odpre.
-  const vZedu = !brezTestov && await (o.odpriUrejevalnik ? o.odpriUrejevalnik(mapa) : import("./zed.server.ts").then((z) => z.odpriVZedu(mapa))).catch(() => false);
+  const vZedu = !brezTestov && await (o.odpriUrejevalnik ? o.odpriUrejevalnik(mapa) : import("./zed.server.ts").then((z) => z.odpriVZedu(mapa, { root }))).catch(() => false);
   const zed = vZedu ? (o.en ? " I opened the folder in the Zed editor." : " Mapo sem odprla v urejevalniku Zed.") : "";
   const zacetek = o.en
     ? (brezTestov
