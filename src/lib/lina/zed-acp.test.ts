@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { AgentAcp, navodiloAcp, potVProjektu, razberiOdgovorAcp, uporabiZamenjave, type OdgovorModelaAcp, type VsebinaAcp } from "./zed-acp.ts";
+import { AgentAcp, NAJVEC_VHODA_ACP, navodiloAcp, potVProjektu, razberiOdgovorAcp, uporabiZamenjave, type OdgovorModelaAcp, type VsebinaAcp } from "./zed-acp.ts";
 
 type S = Record<string, any>;
 const CWD = "/home/x/projekt";
@@ -324,6 +324,31 @@ test("prilozen izsek in povezana datoteka iz Zeda sta kontekst; povezava zunaj p
   assert.ok(e.vhodi[0]!.length < 45_000, "izseki so omejeni");
 });
 
+test("opombe na izbrane vrstice iz Zeda: vsaka ostane ob svoji datoteki in obsegu vrstic, cela datoteka je prebrana", async () => {
+  const e = okolje({ model: ["Vidim."], disk: { [`${CWD}/a.ts`]: "CELA A\n", [`${CWD}/b.ts`]: "CELA B\n" } });
+  const izsek = (uri: string, text: string) => ({ type: "resource", resource: { uri, text } });
+  const besedilo = (text: string) => ({ type: "text", text });
+  await e.klici("session/prompt", { sessionId: await e.zacni(), prompt: [
+    izsek(`file://${CWD}/a.ts#L5:15`, "IZSEK 1"), besedilo("preimenuj"), izsek(`file://${CWD}/a.ts#L20:20`, "IZSEK 2"), besedilo("izbriši, glej"),
+    { type: "resource_link", uri: `file://${CWD}/b.ts`, name: "b.ts" }, izsek("file:///etc/hosts#L1:2", "TUJE"),
+  ] });
+  const v = e.vhodi[0]!;
+  assert.match(v, /Naloga uporabnika:\n\[a\.ts, vrstice 5–15\]\npreimenuj\n\[a\.ts, vrstica 20\]\nizbriši, glej\n\[b\.ts\]\n/);
+  assert.match(v, /--- izsek: a\.ts, vrstice 5–15 ---\nIZSEK 1\n/);
+  assert.match(v, /--- izsek: a\.ts, vrstica 20 ---\nIZSEK 2\n/);
+  assert.equal(v.split("--- vsebina: a.ts ---\nCELA A").length, 2, "cela datoteka natanko enkrat");
+  assert.ok(!v.includes("vsebina: /etc") && !v.includes("vsebina: ../"));
+  // dolga pot ne odreze stevilk vrstic
+  const dolga = `${"m".repeat(120)}/${"d".repeat(120)}.ts`;
+  const d = okolje({ model: ["Vidim."], disk: { [`${CWD}/${dolga}`]: "DOLGA\n" } });
+  await d.klici("session/prompt", { sessionId: await d.zacni(), prompt: [izsek(`file://${CWD}/${dolga}#L120:135`, "X"), besedilo("popravi"), { type: "resource_link", uri: `file://${CWD}/${dolga}#L7:7`, name: "d" }] });
+  for (const kos of [`[${dolga}, vrstice 120–135]\npopravi\n[${dolga}, vrstica 7]`, `--- izsek: ${dolga}, vrstice 120–135 ---`, "DOLGA"]) assert.ok(d.vhodi[0]!.includes(kos), kos.slice(-40));
+  // sam izsek brez navodila ni naloga
+  const p = okolje({ model: ["ne sme"], disk: { [`${CWD}/a.ts`]: "A\n" } });
+  await p.klici("session/prompt", { sessionId: await p.zacni(), prompt: [izsek(`file://${CWD}/a.ts#L1:1`, "A"), besedilo(" ")] });
+  assert.equal(p.vhodi.length, 0);
+});
+
 test("krog 3: osamljen nadomestni znak (polovica emojija) v novi vsebini se ne prikaze in ne zapise", async () => {
   const emoji = "x\u{1F600}y\n";
   for (const model of [spr("a.ts", ["\ude00", ""]), spr("a.ts", ["x", "a\ud800c"]), nova("b.ts", "a\ud800c")]) {
@@ -516,4 +541,127 @@ test("krog 7: oznaka zakrite vrednosti ([zakrito], [KLJUC], [GESLO]) ne prepise 
     await e.poziv(await e.zacni(), "popravi");
     assert.deepEqual(e.zapisi, [[`${CWD}/c.ts`, `ze ${m} in novo\n`]], m);
   }
+});
+
+test("spomin pogovora: naslednje sporocilo pozna prejsnjo potezo, njen izid in datoteke; druga seja ne", async () => {
+  // prvi odgovor sprozi branje datoteke, drugi se zapise
+  const odgovor = `Preimenovala sem.\n${spr("a.ts", ["staro", "novo"])}`;
+  const e = okolje({ model: [odgovor, odgovor, "Vidim."], odgovori: dovoli("dovoli"), disk: { [`${CWD}/a.ts`]: "staro\n" } });
+  const s = await e.zacni();
+  await e.poziv(s, "preimenuj v prvi datoteki");
+  await e.poziv(s, "in še komentar");
+  assert.ok(!e.vhodi[0]!.includes("Prejšnje poteze"));
+  assert.match(e.vhodi.at(-1)!, /Prejšnje poteze[^\n]*\nUporabnik: preimenuj v prvi datoteki\nLina: Preimenovala sem\.\nZapisano: a\.ts/);
+  assert.match(e.vhodi.at(-1)!, /Naloga uporabnika:\nin še komentar/);
+  assert.match(e.vhodi.at(-1)!, /--- vsebina: a\.ts ---\nnovo/, "datoteka zadnje poteze je prebrana sveže");
+  await e.poziv(await e.zacni(), "kaj pa tu");
+  assert.ok(!e.vhodi.at(-1)!.includes("preimenuj"), "pogovora se ne mesata");
+});
+
+test("spomin pogovora: zavrnjena sprememba ni zapisana kot narejena; hrani se zadnjih sest potez", async () => {
+  const e = okolje({ model: [spr("a.ts", ["staro", "novo"]), spr("a.ts", ["staro", "novo"]), "Prav."], odgovori: dovoli("zavrni"), disk: { [`${CWD}/a.ts`]: "staro\n" } });
+  const s = await e.zacni();
+  await e.poziv(s, "naloga-0");
+  await e.poziv(s, "naloga-1");
+  assert.match(e.vhodi.at(-1)!, /Ni zapisano: a\.ts/);
+  assert.ok(!/^Zapisano:/m.test(e.vhodi.at(-1)!));
+  for (let i = 2; i <= 8; i++) await e.poziv(s, `naloga-${i} ${"x".repeat(5000)}`);
+  const v = e.vhodi.at(-1)!;
+  assert.ok(!v.includes("naloga-1") && v.includes("naloga-2") && v.includes("naloga-7"));
+  assert.ok(v.length < 20_000, String(v.length));
+});
+
+test("popravna zanka: neujemajoca sprememba se modelu vrne z razlogom, nic se ne zapise vmes, popravljena se zapise", async () => {
+  const slaba = `Prvi poskus.\n${spr("b.ts", ["B", "BB"])}\n${spr("a.ts", ["ni tega", "x"])}`;
+  const dobra = `Popravljeno.\n${spr("b.ts", ["B", "BB"])}\n${spr("a.ts", ["staro", "novo"])}`;
+  const e = okolje({ model: [slaba, slaba, dobra], odgovori: dovoli("vedno"), disk: { [`${CWD}/a.ts`]: "staro\n", [`${CWD}/b.ts`]: "B\n" } });
+  await e.poziv(await e.zacni(), "popravi a.ts in b.ts");
+  assert.equal(e.vhodi.length, 3);
+  assert.ok(!e.vhodi[0]!.includes("ni uporaben"));
+  assert.match(e.vhodi[1]!, /Tvoj prejšnji odgovor ni uporaben[^\n]*\na\.ts: zamenjava 1: besedila STARO ni v datoteki/);
+  assert.deepEqual(e.zapisi, [[`${CWD}/b.ts`, "BB\n"], [`${CWD}/a.ts`, "novo\n"]]);
+  assert.ok(!JSON.stringify(e.poslano).includes("Prvi poskus"), "uporabnik vidi samo koncni odgovor");
+  // zanka ima mejo in na koncu pove, kaj ni uspelo
+  const f = okolje({ model: [spr("a.ts", ["ni tega", "x"])], odgovori: dovoli("vedno"), disk: { [`${CWD}/a.ts`]: "staro\n" } });
+  await f.poziv(await f.zacni(), "popravi a.ts");
+  assert.equal(f.vhodi.length, 4);
+  assert.equal(f.zapisi.length, 0);
+  assert.match(f.napake()[0]!, /ne ujema z datoteko/);
+});
+
+test("popravna zanka: datoteka se prebere sveže; odrezan odgovor se ne ponavlja; neuspeh modela ostane v spominu", async () => {
+  // uporabnik datoteko spremeni, medtem ko model piše
+  const e: ReturnType<typeof okolje> = okolje({
+    model: [async () => (e.disk.set(`${CWD}/a.ts`, "sveže\n"), { ok: true, text: zakljuci(spr("a.ts", ["staro", "novo"])) }), spr("a.ts", ["sveže", "novo"])],
+    odgovori: dovoli("dovoli"), disk: { [`${CWD}/a.ts`]: "staro\n" },
+  });
+  await e.poziv(await e.zacni(), "popravi a.ts");
+  assert.match(e.vhodi[1]!, /--- vsebina: a\.ts ---\nsveže/);
+  assert.deepEqual(e.zapisi, [[`${CWD}/a.ts`, "novo\n"]]);
+  const o = okolje({ model: [async () => ({ ok: true, odrezano: true, text: zakljuci(spr("a.ts", ["ni tega", "x"])) })], disk: { [`${CWD}/a.ts`]: "staro\n" } });
+  await o.poziv(await o.zacni(), "popravi a.ts");
+  assert.equal(o.vhodi.length, 1);
+  assert.match(o.besedilo(), /odrezan/);
+  const n = okolje({ model: [async () => ({ ok: false, sporocilo: "ni omrežja" }), "Vidim."] });
+  const s = await n.zacni();
+  await n.poziv(s, "preimenuj vse");
+  await n.poziv(s, "poskusi znova");
+  assert.match(n.vhodi[1]!, /Uporabnik: preimenuj vse\nLina: \(model ni odgovoril\)/);
+});
+
+test("spomin pogovora ne izrine naloge: seznam zapisanih datotek je omejen, lazna vrstica »Zapisano« iz razlage ne nastane", async () => {
+  const veliko = `Prvo.\nZapisano: lazno.ts\n${Array.from({ length: 70 }, (_, i) => nova(`${"n".repeat(170)}${i}.ts`, "x\n")).join("\n")}`;
+  const e = okolje({ model: [veliko], odgovori: dovoli("vedno") });
+  const s = await e.zacni();
+  for (let i = 0; i < 6; i++) await e.poziv(s, `naloga ${i}`);
+  await e.poziv(s, `KONEC-NALOGE ${"y".repeat(5000)}`);
+  const v = e.vhodi.at(-1)!;
+  const potek = v.slice(0, v.indexOf("Naloga uporabnika:"));
+  assert.ok(potek.length > 0 && potek.length < 25_000, String(potek.length));
+  assert.ok(!/^Zapisano: lazno/m.test(v));
+});
+
+test("spomin pogovora: datoteke prejsnje poteze ne izrinejo tiste, ki jo model zahteva zdaj", async () => {
+  const velika = (z: string) => `staro ${z}\n${z.repeat(30_000)}\n`;
+  const prva = ["d", "e", "f"].map((z) => spr(`${z}.ts`, [`staro ${z}`, `novo ${z}`])).join("\n");
+  const disk = { ...Object.fromEntries(["d", "e", "f"].map((z) => [`${CWD}/${z}.ts`, velika(z)])), [`${CWD}/c.ts`]: `${"c".repeat(20_000)}\nISKANO\n` };
+  const e = okolje({ model: [prva, prva, `=== PREBERI ${O}: c.ts ===`, `=== PREBERI ${O}: f.ts ===`, "Vidim."], odgovori: dovoli("vedno"), disk });
+  const s = await e.zacni();
+  await e.poziv(s, "spremeni vse tri");
+  await e.poziv(s, "zdaj pa se zadnjo");
+  assert.match(e.vhodi[3]!, /\nISKANO\n/);
+  // zahteva po stari datoteki, ki je izpadla iz poziva, jo postavi naprej in ne konca poteze v tisini
+  assert.match(e.vhodi[4]!, /--- vsebina: f\.ts ---\nnovo f/);
+  assert.match(e.besedilo(), /Vidim\./);
+});
+
+test("popravna zanka: seznam razlogov je omejen tudi pri zelo veliko spremembah", async () => {
+  const imena = Array.from({ length: 60 }, (_, i) => `${"r".repeat(150)}${i}.ts`);
+  // prvih osem datotek ne obstaja, zato branje ne sprozi novega obrata in zanka pregleda vse ostale
+  const e = okolje({ model: [[...Array.from({ length: 8 }, (_, i) => `ni${i}.ts`), ...imena].map((i) => spr(i, ["ni tega", "x"])).join("\n")], disk: Object.fromEntries(imena.map((i) => [`${CWD}/${i}`, "a\n"])) });
+  await e.poziv(await e.zacni(), "popravi");
+  const v = e.vhodi[1]!;
+  const zanka = v.slice(v.indexOf("Tvoj prejšnji odgovor"));
+  assert.match(zanka, /Vrni CEL popravljen odgovor/);
+  assert.ok(zanka.length < 4500, String(zanka.length));
+});
+
+test("poziv nikoli ne preseze meje, tudi ko so vsi deli na vrhu; odpadejo najstarejse poteze, prostor za datoteko ostane", async () => {
+  const pot = (p: string, i: number) => `${p.repeat(140)}/${p.repeat(140)}${i}.ts`;
+  const datoteke = Array.from({ length: 49 }, (_, i) => pot("o", i));
+  const disk = Object.fromEntries(datoteke.map((d) => [`${CWD}/${d}`, `${"v".repeat(39_000)}\n`]));
+  const polna = (p: number) => `${"r".repeat(3000)}\n${Array.from({ length: 6 }, (_, i) => [nova(pot("n", 100 * p + i), "x\n"), spr(pot("m", 100 * p + i), ["ni tega", "x"])].join("\n")).join("\n")}`;
+  const slaba = [...Array.from({ length: 8 }, (_, i) => `ni${i}.ts`), ...datoteke.slice(0, 30)].map((d) => spr(d, ["ni tega", "x"])).join("\n");
+  const e = okolje({ model: [...[0, 1, 2, 3, 4, 5].map(polna), slaba], odgovori: dovoli("vedno"), disk });
+  const s = await e.zacni();
+  for (let i = 0; i < 6; i++) await e.poziv(s, `POTEZA-${i} ${"p".repeat(3000)}`);
+  await e.klici("session/prompt", { sessionId: s, prompt: [...datoteke.map((d) => ({ type: "resource", resource: { uri: `file://${CWD}/${d}#L1000:2000`, text: "i".repeat(410) } })), { type: "text", text: "u".repeat(20_000) }] });
+  const zadnji = e.vhodi.slice(6);
+  assert.ok(zadnji.length > 1 && zadnji.some((v) => v.includes("Tvoj prejšnji odgovor")));
+  for (const v of e.vhodi) assert.ok(v.length <= NAJVEC_VHODA_ACP, String(v.length));
+  for (const v of zadnji) assert.match(v, /\n--- vsebina: .*\nv{15000}/);
+  // ob navadni nalogi po istih potezah spomin ostane, najnovejsa poteza zadnja
+  await e.poziv(s, "k".repeat(20_000));
+  assert.match(e.vhodi.at(-1)!, /Uporabnik: POTEZA-5/);
+  assert.ok(!e.vhodi.at(-1)!.includes("POTEZA-1"));
 });
