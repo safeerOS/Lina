@@ -701,3 +701,20 @@ describe("pravi peskovnik (bwrap) brez omrezja", { skip: !existsSync("/usr/bin/b
     assert.match(shranjeno, /name: CI Build/);
   });
 });
+
+it("Zed: ob zacetku programerske naloge se pripravljena mapa odpre v urejevalniku in Lina to pove", async () => {
+  const dom = await mkdtemp(path.join(tmpdir(), "lina-zed-"));
+  const root = path.join(dom, ".lina-podatki");
+  mkdirSync(root, { recursive: true });
+  const odprte: string[] = [];
+  const odv = { model: async () => ({ ok: false as const, sporocilo: "ni modela" }), dom, meje: async () => ({ prepovedane: [], podatki: root }), preveriPeskovnik: async () => null, zamikiDostave: [] };
+  const z = await zacniProgramerskoNalogo(root, "napiši program v TypeScriptu s preizkusi", { mapa: null }, { ...odv, odpriUrejevalnik: async (m) => (odprte.push(m), true) }, async () => undefined);
+  await pocakajProgramerskoNalogo(root);
+  assert.equal(odprte.length, 1);
+  assert.ok(odprte[0]!.startsWith(path.join(dom, "Lina-naloge")) && z.includes(odprte[0]!));
+  assert.match(z, /Mapo sem odprla v urejevalniku Zed\./);
+  const brez = await zacniProgramerskoNalogo(root, "napiši program v TypeScriptu s preizkusi", { mapa: null }, { ...odv, ura: () => Date.now() + 5000, odpriUrejevalnik: async () => { throw new Error("ni zaslona"); } }, async () => undefined);
+  await pocakajProgramerskoNalogo(root);
+  assert.doesNotMatch(brez, /Zed/);
+  assert.match(brez, /Programersko nalogo izvajam sama/);
+});

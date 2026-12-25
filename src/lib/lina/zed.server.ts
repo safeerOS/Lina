@@ -1,0 +1,95 @@
+/**
+ * Urejevalnik Zed (lastnik 25. 12. 2026: »Lina more znati zed odpreti kadar naloga zahteva progrmairanje, ustvariti delovno mapo
+ * projketa ali nadaljevati projekt«). Zed je locen program (GPL-3.0-or-later); Lina ga samo zazene, njegove kode ne vsebuje.
+ * Zagon: brez lupine, odklopljen, mapa kot en argument. Brez Zeda, brez zaslona ali ob napaki se ne zgodi nic (naloga tece naprej).
+ * Komentarji brez sumnikov.
+ */
+import { spawn } from "node:child_process";
+import { accessSync, constants, realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import path from "node:path";
+import { zeliNovProjekt } from "./hiter-zagon-orkestratorja.server.ts";
+
+// beseda programiranja, ime datoteke s kodo ali delo na projektu; »projekt« v poti (~/Projekti/...) ali imenu datoteke (projekt.pdf) ne steje
+const PROGRAMIRANJE =
+  /(?<![\p{L}\d/~.])(?:(?:s|za)?programir\p{L}*|kod[oei]|skript\p{L}*|aplikacij\p{L}*|repozitorij\p{L}*|rep[ou]|refaktor\p{L}*|projekt\p{L}*|funkcij\p{L}*|hro[sš][cč]\p{L}*|bug\p{L}*|debug\p{L}*|test(?:e|i|ov|s|ing)?|dockerfile|typescript|javascript|python|rust|kotlin|coding|script\p{L}*|refactor\p{L}*|repository|project|function)(?!\.?[\p{L}\d])|[\p{L}\d_-]\.(?:tsx?|jsx?|mjs|py|rs|kt|java|cpp|go|html|css|sql|sh|ya?ml|toml)(?!\.?[\p{L}\d])/iu;
+// gradbeni in drugi projekti, mapa z imenom Projekti, koda QR ali postna koda, funkcija organa: ni programiranje
+const NI_PROGRAMIRANJE =
+  /(?<![\p{L}\d])(?:projekt\p{L}*\s+(?:hi[sš]\p{L}*|prenov\p{L}*|gradnj\p{L}*|vrt\p{L}*|stanovanj\p{L}*|selit\p{L}*)|map\p{L}*\s+projekt\p{L}*|(?:qr|po[sš]tn\p{L}*|[cč]rtn\p{L}*|pin)[\s-]+kod\p{L}*|funkcij\p{L}*\s+(?:jeter|ledvic|srca|plju[cč]))/iu;
+
+/** Narocilo zahteva programiranje ali delo na projektu (nov ali obstojec). */
+export const zahtevaProgramiranje = (cilj: string): boolean => zeliNovProjekt(cilj) || (PROGRAMIRANJE.test(cilj) && !NI_PROGRAMIRANJE.test(cilj));
+
+export type OdvisnostiZeda = {
+  /** Pot do Zeda ali null; privzeto najdiZed. */
+  najdi?: () => string | null;
+  /** Zagon programa; privzeto odklopljen proces brez lupine. Vrne true, ce se je proces zagnal. */
+  zazeni?: (program: string, args: string[]) => Promise<boolean>;
+  okolje?: NodeJS.ProcessEnv;
+  platforma?: NodeJS.Platform;
+};
+
+/** Zed dobi okolje brez kljucev (kot vsak program, ki ga odpre Lina): njegov terminal ga podeduje. */
+const privzetZagon = (okolje: NodeJS.ProcessEnv) => async (program: string, args: string[]) => {
+  const { okoljeZagona } = await import("./odpri-program.server.ts");
+  const env = { ...okoljeZagona(okolje), HOME: okolje.HOME ?? homedir() };
+  return new Promise<boolean>((resi) => {
+    try {
+      const otrok = spawn(program, args, { env, detached: true, stdio: "ignore", windowsHide: true, shell: false });
+      otrok.once("error", () => resi(false));
+      otrok.once("spawn", () => {
+        otrok.unref();
+        resi(true);
+      });
+    } catch {
+      resi(false);
+    }
+  });
+};
+
+/**
+ * Pot do urejevalnika Zed ali null. Zaprti svet (pregled 25. 12. 2026: /usr/sbin/zed je ZFS Event Daemon, »zed« je tudi ime drugih
+ * orodij): »zeditor« je ime iz paketov distribucij in pomeni samo urejevalnik; »zed« velja samo, ce je del Zedove namestitve
+ * (prava pot .../bin/zed z .../libexec/zed-editor ob njej, kot jo naredi uradni arhiv). Vse drugo se ne zazene.
+ * shortcut: samo Linux in macOS (brez .exe); Windows, ko bo gradnja za Windows.
+ */
+export function najdiZed(okolje: NodeJS.ProcessEnv = process.env, d: { izvedljiva: (pot: string) => boolean; prava: (pot: string) => string | null } = DISK): string | null {
+  const mape = [...new Set([...(okolje.PATH ?? "").split(":"), path.join(okolje.HOME ?? homedir(), ".local", "bin"), "/usr/local/bin", "/usr/bin"].filter((m) => path.isAbsolute(m)).map((m) => path.normalize(m)))];
+  for (const mapa of mape) if (d.izvedljiva(path.join(mapa, "zeditor"))) return path.join(mapa, "zeditor");
+  for (const mapa of mape) {
+    const pot = path.join(mapa, "zed");
+    const prava = d.izvedljiva(pot) ? d.prava(pot) : null;
+    if (prava && path.basename(prava) === "zed" && path.basename(path.dirname(prava)) === "bin" && d.izvedljiva(path.join(path.dirname(path.dirname(prava)), "libexec", "zed-editor"))) return pot;
+  }
+  return null;
+}
+const DISK = {
+  izvedljiva(pot: string): boolean {
+    try {
+      accessSync(pot, constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  prava(pot: string): string | null {
+    try {
+      return realpathSync(pot);
+    } catch {
+      return null;
+    }
+  },
+};
+
+/** Odpre mapo projekta v Zedu. true = Zed se je zagnal. Nikoli ne vrze. */
+export async function odpriVZedu(mapa: string, o: OdvisnostiZeda = {}): Promise<boolean> {
+  const okolje = o.okolje ?? process.env;
+  // preizkusi (node --test, vitest) brez podanega zagona pravega okna ne odprejo
+  if (!o.zazeni && (okolje.NODE_TEST_CONTEXT || okolje.VITEST)) return false;
+  // mapa je en argument in ni zastavica; relativna pot bi pomenila drugo mapo kot naloga
+  if (!path.isAbsolute(mapa) || mapa.includes("\0")) return false;
+  if ((o.platforma ?? process.platform) === "linux" && !okolje.DISPLAY && !okolje.WAYLAND_DISPLAY) return false;
+  const program = (o.najdi ?? (() => najdiZed(okolje)))();
+  if (!program) return false;
+  return (o.zazeni ?? privzetZagon(okolje))(program, [mapa]).catch(() => false);
+}

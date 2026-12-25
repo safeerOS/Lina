@@ -30,7 +30,8 @@ function proces(o: ReturnType<typeof okolje>, koda: string) {
   const { NODE_TEST_CONTEXT: _t, ...env } = process.env;
   return spawnSync(process.execPath, ["--no-warnings", "--experimental-strip-types", "--input-type=module", "-e", `${uvod}\n${koda}`], {
     encoding: "utf8", timeout: 90_000,
-    env: { ...env, HOME: o.dom, LINA_DATA: o.dir, XDG_RUNTIME_DIR: o.tek, XDG_CONFIG_HOME: path.join(o.dom, ".config"), XDG_DATA_HOME: path.join(o.dom, ".local/share"), XDG_CACHE_HOME: path.join(o.dom, ".cache"), DBUS_SESSION_BUS_ADDRESS: "" },
+    // brez zaslona: otrok nima NODE_TEST_CONTEXT, programerska naloga pa bi sicer odprla pravo okno urejevalnika
+    env: { ...env, DISPLAY: "", WAYLAND_DISPLAY: "", HOME: o.dom, LINA_DATA: o.dir, XDG_RUNTIME_DIR: o.tek, XDG_CONFIG_HOME: path.join(o.dom, ".config"), XDG_DATA_HOME: path.join(o.dom, ".local/share"), XDG_CACHE_HOME: path.join(o.dom, ".cache"), DBUS_SESSION_BUS_ADDRESS: "" },
   });
 }
 const pogovor = (dir: string) => (JSON.parse(readFileSync(path.join(dir, "asistent.json"), "utf8")) as Array<{ vloga: string; besedilo: string }>);
