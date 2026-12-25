@@ -197,13 +197,52 @@ describe("naloga 41: razvrstitev, skrivnosti in samodejni odgovori (skupni vekto
     }
     assert.equal(v.pregledOdhodnega("mapa /home/ana/projekt in /home/ana", "/home/ana/").besedilo, "mapa ~/projekt in ~");
   });
+  it("mapa s piko v imenu ostane cela, kljuc v istem besedilu je zakrit; velik vhod ne zastane", () => {
+    const pot = "/home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj";
+    const kljuc = "Xy7Qp2Lm9Rt4Vb8Nc1Zd6Hf3Jk5Ws0Ae";
+    assert.equal(v.zakrijZaPosiljanje(`mapa ${pot} in ${kljuc}`).besedilo, `mapa ${pot} in [zakrito]`);
+    for (const p of ["/home/ana/Računi2026/Ponudbe-Januar-Skupaj/Kuhinja", "/home/ana/Moji Dokumenti2026/Ponudbe-Januar/Kuhinja", "/home/ana/Rac\u030cuni2026/Ponudbe-Januar-Skupaj/Kuhinja"])
+      assert.equal(v.zakrijZaPosiljanje(p).besedilo.normalize("NFC"), p.normalize("NFC"));
+    // domaca pot se zamenja z ~ pred zakrivanjem: pregled in zakrivanje morata biti skladna
+    const s = "wJalrXUtnFEMI/K7MDENG/bPxRfiCY3xAmP1eKEY";
+    for (const b of [`//home/u/x.${s}`, `/home/u/${"d/".repeat(146)}v.${s}`, `/home/u/v.${s}`]) {
+      const r = v.zakrijZaPosiljanje(b, "/home/u");
+      assert.deepEqual([r.zadetki.includes("nakljucni-niz"), r.besedilo.includes("K7MDENG")], [true, false], b.slice(0, 40));
+    }
+    assert.equal(v.zakrijZaPosiljanje(pot, "/home/ana").besedilo, pot.replace("/home/ana", "~"));
+    // domaca mapa zunaj nastetih map: odloca izvirna pot, ne »~«
+    for (const dom of ["/root", "/var/home/ana"]) {
+      const r = v.zakrijZaPosiljanje(`${dom}/v.Drevo-Hrast-Sonce-Hrast-Morje-79 in ${dom}/a`, dom);
+      assert.deepEqual([r.zadetki, r.besedilo], [["nakljucni-niz"], "~/v.[zakrito] in ~/a"], dom);
+    }
+    // ime domace mape s piko ali sumnikom: ob zakritem kljucu ne ostane del imena
+    const kl = "Aa12bbCc34ddEe56ffGg78hhIi90jjKk";
+    for (const dom of ["/home/ana.Novak", "/home/Žiga9"]) assert.equal(v.zakrijZaPosiljanje(`${dom}/${kl} in ${dom}/a`, dom).besedilo, "~[zakrito] in ~/a", dom);
+    // prvi del niza zakrije vzorec ponudnika, preostanek je se vedno nakljucen
+    assert.equal(v.zakrijZaPosiljanje(`x ghp_ABCDEFGHIJKLMNOPQRSTuvwx0123456789AB-${kljuc}`).besedilo.includes(kljuc.slice(4, 20)), false);
+    // geslo z domaco potjo, ki ima presledek: domaca pot se zamenja pred iskanjem gesla, rep ne ostane
+    for (const p of ["geslo: ", "password="]) assert.equal(v.zakrijZaPosiljanje(`${p}/home/Žiga Kos/SkrivnoAb1cdefgQ7abcdEFGH12`, "/home/Žiga Kos").besedilo, `${p}[zakrito]`);
+    assert.deepEqual(v.pregledOdhodnega("/home/x.Abc12/" + "Abc/".repeat(10_000)).zadetki, ["nakljucni-niz"]);
+    // vsak nakljucni niz iz vektorjev je po zakrivanju res odstranjen
+    for (const x of vektorji.skrivnosti.filter((x) => x.zadetki.join() === "nakljucni-niz"))
+      assert.deepEqual(v.pregledOdhodnega(v.zakrijZaPosiljanje(x.besedilo).besedilo).zadetki, [], x.besedilo);
+    // meja pogleda nazaj: 300 znakov pred delom je se pot, 301 ni vec
+    const dolga = (n: number) => `/home/${"d".repeat(n - 7)}.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj`;
+    assert.deepEqual(v.pregledOdhodnega(dolga(300)).zadetki, []);
+    assert.deepEqual(v.pregledOdhodnega(dolga(301)).zadetki, ["nakljucni-niz"]);
+    const t = performance.now();
+    v.zakrijZaPosiljanje("/home/a" + ".Racuni2026/Januar-Prodaja-Skupaj-Vse".repeat(20_000));
+    v.zakrijZaPosiljanje(`/home/a.${"B".repeat(50_000)}a1+1`);
+    v.zakrijZaPosiljanje("/home/a" + " Računi2026/Januar-Prodaja-Skupaj-Vse".repeat(20_000));
+    assert.ok(performance.now() - t < 3000);
+  });
   it("samodejni odgovor samo na vprasanje brez obcutljive teme", () => {
     for (const x of vektorji.samodejno) assert.equal(v.razlogBrezSamodejnega(x.besedilo), x.razlog, x.besedilo);
   });
   it("vektorji so enaki kot na telefonu (skupni-vektorji/varovala-agentov-v1.json, VarovalaAgentovTest.SHA_VEKTORJEV)", async () => {
     const { createHash } = await import("node:crypto");
     const b = await readFile(new URL("./varovala-agentov-vektorji.json", import.meta.url));
-    assert.equal(createHash("sha256").update(b).digest("hex"), "b8293bb502e85df4e669713b2d03d815bce58a9dfb6597cf818a187924bd6f6c");
+    assert.equal(createHash("sha256").update(b).digest("hex"), "f17c5eff19517e4e7701ee0ca712ddb04ac747c559e02aace07b6adbd37e2b5f");
     assert.equal(v.razlogObcutljivo("Korak 1 je narejen."), null);
     assert.equal(v.razlogObcutljivo("Narejeno, geslo za bazo je v .env."), "skrivnost");
   });

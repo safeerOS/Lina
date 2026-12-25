@@ -95,8 +95,29 @@ object VarovalaAgentov {
     private val MALE = Regex("^[a-z]{2,}$")
     /** Pot: zacne se z / ~ ., za njo je koncnica, ali ima del iz samih malih crk (kot jePot v TS). */
     private fun jePot(m: String, po: String) = m.first() in "/~." || KONCNICA.containsMatchIn(po) || ('/' in m && m.split('/').any { MALE.matches(it) })
-    private fun jeNakljucen(m: String, po: String) =
-        m.any { it in 'A'..'Z' } && m.any { it in 'a'..'z' } && m.count { it in '0'..'9' } >= 2 && !jePot(m, po)
+    private val BESEDE_POTI = Regex("^(?:(?:\\p{Lu}?\\p{Ll}{2,}){1,3}[0-9]{0,4}|\\p{Lu}{2,5}[0-9]{0,4}|[0-9]{1,8}|\\p{L})$")
+    private val POT_NA_DISKU = Regex("(?<![^ \\t\\r\\n\"'`<>()])(?:~|/(?:home|Users|mnt|media|storage|sdcard|tmp)(?=/))(?:/(?:[\\p{L}\\p{M}\\p{N}_-]+(?: [\\p{L}\\p{M}\\p{N}_.-]+){1,2}(?=/)|[\\p{L}\\p{M}\\p{N}_.-]*))+")
+    private val BESEDA_SKRIVNOSTI = Regex("(?iu)key|secret|token|pass|pwd|klju[cč]|[zž]eton|credential|gesl|gesel|[sš]if(?:r|er)|skrivnost|poverilnic|lozink|parol|recovery|(?<![a-zčšžćđ])(?:pin|kod[aeio]?|auth|api|wi-?fi|seed)(?![a-zčšžćđ])")
+    private val MALI_CRKI = Regex("\\p{Ll}{2}")
+    private val CRKA = Regex("[\\p{L}\\p{M}\\p{N}]")
+    private fun crka(z: Char?) = z != null && CRKA.matches(z.toString())
+    /** Del poti za piko, sumnikom ali presledkom v imenu mape (kot jeDelPoti v TS: niz je v celoti v poti, brani naprej od mape na disku). */
+    private fun jeDelPoti(m: String, cel: String, i: Int): Boolean {
+        var a = i
+        var b = i + m.length
+        while (i - a < 32 && crka(cel.getOrNull(a - 1))) a--
+        while (b - i - m.length < 32 && crka(cel.getOrNull(b))) b++
+        if (b - a > 300) return false // daljsa pot bi porabila sklad regularnega izraza
+        val deli = cel.substring(a, b).split('/', '_', '-').filter { it.isNotEmpty() }
+        if (!deli.all { it.length < 32 && BESEDE_POTI.matches(it) } || deli.count { MALI_CRKI.containsMatchIn(it) } * 2 < deli.size) return false
+        if (BESEDA_SKRIVNOSTI.containsMatchIn(cel.substring(maxOf(0, a - 300), minOf(cel.length, b + 300)).replace('ı', 'i').replace('İ', 'i'))) return false
+        val od = maxOf(0, i - 301)
+        val okno = cel.substring(od, minOf(cel.length, b + 1))
+        return POT_NA_DISKU.findAll(okno).any { od + it.range.first >= i - 300 && od + it.range.last + 1 >= b }
+    }
+    private fun jeNakljucen(m: String, cel: String, i: Int) =
+        m.any { it in 'A'..'Z' } && m.any { it in 'a'..'z' } && m.count { it in '0'..'9' } >= 2 &&
+            !jePot(m, cel.substring(i + m.length, minOf(cel.length, i + m.length + 10))) && !jeDelPoti(m, cel, i)
     /** Ime z besedo kljuc/secret (tudi aws_secret_access_key) in nakljucna vrednost (KLJUC_IME_G + jeVrednostKljuca v TS). */
     private val KLJUC_IME = Regex("(?iu)(?:key|secret|token|password|passwd|kljuc|zeton|credential)\\w*[\"']?\\s*[:=]\\s*[\"']?([A-Za-z0-9+/=_.-]{16,})")
     private val HEX32 = Regex("^[0-9a-fA-F]{32,}$")
@@ -135,7 +156,7 @@ object VarovalaAgentov {
         if (GESLO.findAll(besedilo).any { jeVrednostGesla(it.groupValues[1]) }) z += "geslo"
         if (KARTICA.findAll(besedilo).any { luhn(it.value.replace(" ", "").replace("-", "")) }) z += "kartica"
         if (IBAN.findAll(besedilo).any { ibanVelja(it.value) }) z += "iban"
-        if (DOLG_NIZ.findAll(besedilo).any { m -> jeNakljucen(m.value, besedilo.substring(m.range.last + 1, minOf(besedilo.length, m.range.last + 11))) }) z += "nakljucni-niz"
+        if (DOLG_NIZ.findAll(besedilo).any { m -> jeNakljucen(m.value, besedilo, m.range.first) }) z += "nakljucni-niz"
         return z.toList()
     }
 

@@ -52,6 +52,19 @@ class VarovalaAgentovTest {
     }
 
     @Test
+    fun `zelo dolga pot ne podre iskalnika in ne zastane`() {
+        val zacetek = System.nanoTime()
+        for (n in listOf(100_000, 10_000, 1_000))
+            assertEquals(listOf("nakljucni-niz"), VarovalaAgentov.pregledOdhodnega("/home/x.Abc12/" + "Abc/".repeat(n)), "$n")
+        VarovalaAgentov.pregledOdhodnega("/home/a" + ".Racuni2026/Januar-Prodaja-Skupaj-Vse".repeat(20_000))
+        VarovalaAgentov.pregledOdhodnega("/home/a" + " Računi2026/Januar-Prodaja-Skupaj-Vse".repeat(20_000))
+        // vsi deli so izjema: iskalnik se ne konca pri prvem zadetku
+        val izjeme = "/home/a.x/Racuni2026/Januar-Prodaja-Skupaj\n".repeat(2_000)
+        assertEquals(emptyList<String>(), VarovalaAgentov.pregledOdhodnega(izjeme))
+        assertTrue((System.nanoTime() - zacetek) / 1_000_000 < 20_000)
+    }
+
+    @Test
     fun `samodejni odgovor samo na vprasanje brez obcutljive teme`() {
         for (x in koren.getValue("samodejno").jsonArray) {
             val o = x.jsonObject
@@ -124,6 +137,6 @@ class VarovalaAgentovTest {
     }
 
     companion object {
-        const val SHA_VEKTORJEV = "b8293bb502e85df4e669713b2d03d815bce58a9dfb6597cf818a187924bd6f6c"
+        const val SHA_VEKTORJEV = "f17c5eff19517e4e7701ee0ca712ddb04ac747c559e02aace07b6adbd37e2b5f"
     }
 }
