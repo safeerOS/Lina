@@ -42,7 +42,11 @@ export const NAJVEC_BRANJ_ACP = 8;
 export const NAJVEC_VHODA_ACP = 90_000;
 export const NAJVEC_ZNAKOV_BRANJA = 40_000;
 export const NAJVEC_PRILOGA_ACP = 20_000;
-/** Spomin pogovora: zadnjih sest potez, vsak del najvec 1000 znakov. */
+/**
+ * Spomin pogovora: zadnjih sest potez, vsak del najvec 1000 znakov. Spomin in popravna zanka: zamisel iz tecaja Google ADK
+ * (codelabs.developers.google.com/adkcourse; github.com/cuppibla/adk_tutorial, brez licence), opombe na vrstice: zamisel iz
+ * github.com/juggler-ai/juggler (AGPL-3.0). Koda ni prevzeta.
+ */
 export const NAJVEC_POTEZ_ACP = 6;
 /**
  * Oznake namesto skrivnosti: kljuc ponudnika v odgovoru (providers.ts hideSecret) in zakrite vrednosti v kodi, ki jo model dobi
@@ -430,7 +434,7 @@ export class AgentAcp {
     for (const rel of new Set([...povezane, ...imenovane, ...seja.zadnje])) await preberi(rel);
     const zapomni = (razlaga: string, zapisane: string[], nezapisane: string[]) => {
       const izid = [zapisane.length ? `Zapisano: ${zapisane.map(varno).join(", ")}` : "", nezapisane.length ? `Ni zapisano: ${nezapisane.map(varno).join(", ")}` : ""];
-      seja.potek = [...seja.potek, [`Uporabnik: ${besedilo.slice(0, 1000)}`, `Lina: ${razlaga.replace(/\s+/g, " ").trim().slice(0, 1000)}`, ...izid.map((v) => v.slice(0, 1000))].filter(Boolean).join("\n")].slice(-NAJVEC_POTEZ_ACP);
+      seja.potek = [...seja.potek, [`Uporabnik: ${besedilo.slice(0, 1000)}`, `Lina: ${razlaga.replace(/\s+/g, " ").trim().slice(0, 1000)}`, ...izid.map((v) => v.slice(0, 1000))].filter(Boolean).join("\n").replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/g, "")].slice(-NAJVEC_POTEZ_ACP);
       seja.zadnje = [...zapisane, ...nezapisane].slice(0, NAJVEC_BRANJ_ACP);
     };
     // datoteke prejsnje poteze so v pozivu zadnje: ne smejo izriniti tistih, ki jih zahteva ta poteza
