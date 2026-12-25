@@ -9,6 +9,7 @@ import { accessSync, constants, existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { zeliNovProjekt } from "./hiter-zagon-orkestratorja.server.ts";
+import { jeLinux } from "./platforma.server.ts";
 
 // beseda programiranja, ime datoteke s kodo ali delo na projektu; »projekt« v poti (~/Projekti/...) ali imenu datoteke (projekt.pdf) ne steje
 const PROGRAMIRANJE =
@@ -102,7 +103,7 @@ export async function odpriVZedu(mapa: string, o: OdvisnostiZeda = {}): Promise<
   if (!o.zazeni && [okolje, process.env].some((e) => e.NODE_TEST_CONTEXT || e.VITEST)) return false;
   // mapa je en argument in ni zastavica; relativna pot bi pomenila drugo mapo kot naloga
   if (!path.isAbsolute(mapa) || mapa.includes("\0")) return false;
-  if ((o.platforma ?? process.platform) === "linux" && !okolje.DISPLAY && !okolje.WAYLAND_DISPLAY) return false;
+  if (jeLinux(o.platforma) && !okolje.DISPLAY && !okolje.WAYLAND_DISPLAY) return false;
   const program = (o.najdi ?? (() => najdiZed(okolje)))();
   if (!program) return false;
   // Lina kot agent v Zedu: vnos agent_servers.lina; neuspeh (datoteka s komentarji, ni skripte) odpiranja ne ustavi

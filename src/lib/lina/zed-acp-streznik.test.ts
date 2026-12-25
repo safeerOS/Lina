@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { execFileSync } from "node:child_process";
 import { chmod, link, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, stat, symlink, writeFile } from "node:fs/promises";
+import fsp from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { AgentAcp } from "./zed-acp.ts";
+import { simulacijaPlatforme } from "./platforma.server.ts";
 import { diskAcp, modelAcp, odlomekZaZed, potNastavitevZeda, razlogMapeAcp, vnosZedAgenta, vpisiAgentaVZed, vstaviAgentaVJsonc } from "./zed-acp.server.ts";
 
 const koren = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -117,6 +120,29 @@ test("nastavitve Zeda: nova datoteka nastane; obstojeci se doda samo agent_serve
   // dva hkratna vpisa nove datoteke: eden ustvari, drugi vidi enak vnos
   const g = path.join(d, "nova", "settings.json");
   assert.deepEqual((await Promise.all([vpisiAgentaVZed(vnos, g), vpisiAgentaVZed(vnos, g)])).sort(), ["vpisano", "ze"]);
+});
+
+test("nastavitve Zeda na Windows: ob zasedeni datoteki Lina ne ponavlja in ne prepise hkratne spremembe uporabnika", async () => {
+  const f = path.join(await realpath(await mkdtemp(path.join(tmpdir(), "zed-n-"))), "settings.json");
+  await writeFile(f, '{ "theme": "Ena" }');
+  const pravi = fsp.rename;
+  let klicev = 0;
+  fsp.rename = async (a, b) => {
+    if (++klicev > 1) return pravi(a, b);
+    await writeFile(f, '{ "theme": "Uporabnikova" }');
+    throw Object.assign(new Error("zasedeno"), { code: "EPERM" });
+  };
+  simulacijaPlatforme.platforma = "win32";
+  syncBuiltinESMExports();
+  try {
+    assert.equal(await vpisiAgentaVZed(vnosZedAgenta("/p", "/opt/lina-acp.mjs", {}), f), "rocno");
+  } finally {
+    fsp.rename = pravi;
+    simulacijaPlatforme.platforma = null;
+    syncBuiltinESMExports();
+  }
+  assert.equal(klicev, 1);
+  assert.equal(await readFile(f, "utf8"), '{ "theme": "Uporabnikova" }');
 });
 
 test("vstaviAgentaVJsonc: novo besedilo je staro z enim vstavkom; razcleni se v staro vrednost z vnosom lina; sicer null", () => {
