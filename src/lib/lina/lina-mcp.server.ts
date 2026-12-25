@@ -274,4 +274,4 @@ export function zazeniLinaMcpStdio(): LinaMcpStdio {
   return m;
 }
 
-export { McpOdjemalec, odpriMcpOdjemalca, preveriKonfiguracijoStreznika, type DovoljenMcpStreznik, type IzidSeznamaOrodij, type OpisMcpOrodja } from "./mcp-odjemalec.server.ts";
+export { McpOdjemalec, odpriMcpOdjemalca, preveriKonfiguracijoStreznika, razvrstiMcpOrodje, jePisalnoMcpOrodje, predogledMcpKlica, type DovoljenMcpStreznik, type IzidSeznamaOrodij, type OpisMcpOrodja, type StopnjaMcpOrodja, type MoznostiMcpKlica } from "./mcp-odjemalec.server.ts";

@@ -2,7 +2,10 @@
  * JSON-RPC 2.0 MCP odjemalec s strogim seznamom dovoljenih lokalnih streznikov (0.2.64).
  * - Privzeti seznam dovoljenih streznikov je prazen (zavrne neznane ukaze, poti in zunanje URL-je).
  * - Podpira stdio (Linux + Windows), lokalni TCP 127.0.0.1/::1 (Linux + Windows) in Unix socket (Linux/macOS).
- * - Brez samodejnega uvoza neznanih orodij: dovoljena so izkljucno imena iz dovoljenaOrodja.
+ * - Brez samodejnega uvoza neznanih orodij: dovoljena so izkljucno imena iz dovoljenaOrodja,
+ *   bralnaOrodja ali pisalnaOrodja.
+ * - Locena seznama: bralnaOrodja (branje) in pisalnaOrodja (pisanje). Imena samo v dovoljenaOrodja
+ *   (starejsi zapisi) se stejejo kot pisanje; ce je ime v obeh novih seznamih, zmaga pisanje.
  * - Omejitev velikosti odgovora in casovna omejitev za vsak klic.
  */
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
@@ -14,8 +17,18 @@ export const MCP_ODJEMALEC_ROK_MS = 10_000;
 export const MCP_ODJEMALEC_NAJVEC_BAJTOV = 256 * 1024;
 export const MCP_PROTOKOL = "2024-11-05";
 
+export type StopnjaMcpOrodja = "branje" | "pisanje";
+
+/** Seznami dovoljenih orodij: vsaj eden mora biti seznam (preveriKonfiguracijoStreznika). */
+type SeznamiMcpOrodij = {
+  /** Starejsi skupni seznam; imena, ki niso v bralnaOrodja, se stejejo kot pisanje. */
+  dovoljenaOrodja?: readonly string[];
+  bralnaOrodja?: readonly string[];
+  pisalnaOrodja?: readonly string[];
+};
+
 export type DovoljenMcpStreznik =
-  | {
+  | ({
       id: string;
       prevoz: "stdio";
       ukaz: string;
@@ -25,33 +38,109 @@ export type DovoljenMcpStreznik =
       okolje?: Readonly<Record<string, string>>;
       /** Streznik v svoji skupini procesov: zaprtje ustavi tudi njegove potomce (ne na Windows). */
       lastnaSkupina?: boolean;
-      dovoljenaOrodja: readonly string[];
       rokMs?: number;
       najvecBajtov?: number;
-    }
-  | {
+    } & SeznamiMcpOrodij)
+  | ({
       id: string;
       prevoz: "tcp";
       gostitelj?: string;
       vrata: number;
-      dovoljenaOrodja: readonly string[];
       rokMs?: number;
       najvecBajtov?: number;
-    }
-  | {
+    } & SeznamiMcpOrodij)
+  | ({
       id: string;
       prevoz: "unix";
       potVticnice: string;
-      dovoljenaOrodja: readonly string[];
       rokMs?: number;
       najvecBajtov?: number;
-    };
+    } & SeznamiMcpOrodij);
 
 export type OpisMcpOrodja = {
   name: string;
   description?: string;
   inputSchema?: Record<string, unknown>;
+  stopnja?: StopnjaMcpOrodja;
 };
+
+export type MoznostiMcpKlica = { zahtevajPotrditevZaPisanje?: boolean; potrjeno?: boolean };
+
+type SeznamiZaRazvrstitev = Pick<DovoljenMcpStreznik, "dovoljenaOrodja" | "bralnaOrodja" | "pisalnaOrodja">;
+
+function jeNaSeznamu(seznam: readonly string[] | undefined, ime: string): boolean {
+  if (!Array.isArray(seznam) || !ime) return false;
+  for (const x of seznam) {
+    if (typeof x === "string" && x.trim() === ime) return true;
+  }
+  return false;
+}
+
+/**
+ * Razvrsti orodje: pisalnaOrodja -> "pisanje" (zmaga tudi ob prekrivanju z bralnaOrodja),
+ * sicer bralnaOrodja -> "branje", sicer dovoljenaOrodja -> "pisanje" (varno privzeto), sicer null.
+ */
+export function razvrstiMcpOrodje(s: SeznamiZaRazvrstitev, imeOrodja: string): StopnjaMcpOrodja | null {
+  const ime = typeof imeOrodja === "string" ? imeOrodja.trim() : "";
+  if (!ime || !s || typeof s !== "object") return null;
+  if (jeNaSeznamu(s.pisalnaOrodja, ime)) return "pisanje";
+  if (jeNaSeznamu(s.bralnaOrodja, ime)) return "branje";
+  if (jeNaSeznamu(s.dovoljenaOrodja, ime)) return "pisanje";
+  return null;
+}
+
+export function jePisalnoMcpOrodje(s: SeznamiZaRazvrstitev, imeOrodja: string): boolean {
+  return razvrstiMcpOrodje(s, imeOrodja) === "pisanje";
+}
+
+const SKRITI_KLJUC_MCP = /(pass(word)?|geslo|token|zeton|secret|skrivnost|api[_-]?key|kljuc|authorization|cookie)/i;
+const NAJVEC_GLOBINE_PREDOGLEDA = 12;
+
+function ocistiZaPredogled(v: unknown, videni: WeakSet<object>, globina: number): unknown {
+  if (v === null || typeof v === "string" || typeof v === "boolean") return v;
+  if (typeof v === "number") return Number.isFinite(v) ? v : String(v);
+  if (typeof v === "bigint") return v.toString();
+  if (typeof v === "undefined") return "[undefined]";
+  if (typeof v === "function") return "[function]";
+  if (typeof v === "symbol") return "[symbol]";
+  if (typeof v !== "object") return String(v);
+  if (videni.has(v)) return "[KROZNO]";
+  if (globina >= NAJVEC_GLOBINE_PREDOGLEDA) return "[...]";
+  videni.add(v);
+  try {
+    if (Array.isArray(v)) return v.map((x) => ocistiZaPredogled(x, videni, globina + 1));
+    if (v instanceof Date) return Number.isNaN(v.getTime()) ? "[datum]" : v.toISOString();
+    const ven: Record<string, unknown> = {};
+    for (const [k, vrednost] of Object.entries(v as Record<string, unknown>)) {
+      ven[k] = SKRITI_KLJUC_MCP.test(k) ? "[SKRITO]" : ocistiZaPredogled(vrednost, videni, globina + 1);
+    }
+    return ven;
+  } catch {
+    return "[ni mogoce prikazati]";
+  } finally {
+    videni.delete(v);
+  }
+}
+
+/** Kratek predogled klica MCP orodja za potrditveno kartico: skrije obcutljive kljuce in omeji dolzino. */
+export function predogledMcpKlica(
+  idStreznika: string,
+  imeOrodja: string,
+  argumenti: Record<string, unknown> = {},
+  najvecZnakov = 400,
+): string {
+  let json: string;
+  try {
+    json = JSON.stringify(ocistiZaPredogled(argumenti ?? {}, new WeakSet<object>(), 0)) ?? "{}";
+  } catch {
+    json = "[ni mogoce prikazati]";
+  }
+  const besedilo = `MCP streznik "${String(idStreznika)}", orodje "${String(imeOrodja)}", argumenti: ${json}`;
+  const meja = typeof najvecZnakov === "number" && Number.isFinite(najvecZnakov) ? Math.max(0, Math.floor(najvecZnakov)) : 400;
+  if (besedilo.length <= meja) return besedilo;
+  if (meja <= 1) return besedilo.slice(0, meja);
+  return besedilo.slice(0, meja - 1) + "…";
+}
 
 export type IzidSeznamaOrodij = {
   dovoljena: OpisMcpOrodja[];
@@ -71,7 +160,11 @@ export function preveriKonfiguracijoStreznika(s: DovoljenMcpStreznik): { ok: tru
   if (!s.id || !/^[a-zA-Z0-9._-]{1,64}$/.test(s.id)) {
     return { ok: false, razlog: "Neveljaven ID MCP streznika." };
   }
-  if (!Array.isArray(s.dovoljenaOrodja)) {
+  const seznami = [s.dovoljenaOrodja, s.bralnaOrodja, s.pisalnaOrodja];
+  if (seznami.some((x) => x !== undefined && !Array.isArray(x))) {
+    return { ok: false, razlog: "Seznam dovoljenih orodij mora biti seznam." };
+  }
+  if (!seznami.some((x) => Array.isArray(x))) {
     return { ok: false, razlog: "Manjka seznam dovoljenih orodij." };
   }
   if (s.prevoz === "stdio") {
@@ -130,7 +223,10 @@ export class McpOdjemalec {
     const pre = preveriKonfiguracijoStreznika(cfg);
     if (!pre.ok) throw new Error(pre.razlog);
     this.cfg = cfg;
-    this.dovoljena = new Set(cfg.dovoljenaOrodja.map((x) => x.trim()).filter(Boolean));
+    const vsaImena = [cfg.dovoljenaOrodja, cfg.bralnaOrodja, cfg.pisalnaOrodja]
+      .filter((x): x is readonly string[] => Array.isArray(x))
+      .flatMap((x) => [...x]);
+    this.dovoljena = new Set(vsaImena.filter((x) => typeof x === "string").map((x) => x.trim()).filter(Boolean));
     this.rokMs = Math.max(200, Math.min(60_000, Math.floor(cfg.rokMs ?? MCP_ODJEMALEC_ROK_MS)));
     this.najvecBajtov = Math.max(1024, Math.min(4 * 1024 * 1024, Math.floor(cfg.najvecBajtov ?? MCP_ODJEMALEC_NAJVEC_BAJTOV)));
   }
@@ -316,21 +412,36 @@ export class McpOdjemalec {
         zavrnjenaImena.push(name);
         continue;
       }
+      const stopnja = razvrstiMcpOrodje(this.cfg, name);
       dovoljena.push({
         name,
         ...(typeof obj.description === "string" ? { description: obj.description } : {}),
         ...(obj.inputSchema && typeof obj.inputSchema === "object"
           ? { inputSchema: obj.inputSchema as Record<string, unknown> }
           : {}),
+        ...(stopnja ? { stopnja } : {}),
       });
     }
     return { dovoljena, zavrnjenaImena };
   }
 
-  /** Poklice izkljucno orodje iz seznama dovoljenaOrodja. */
-  async pokliciOrodje(imeOrodja: string, argumenti: Record<string, unknown> = {}): Promise<unknown> {
+  /** Poklice izkljucno orodje iz seznamov dovoljenih orodij. Brez moznosti ostane dosedanje vedenje. */
+  async pokliciOrodje(
+    imeOrodja: string,
+    argumenti: Record<string, unknown> = {},
+    moznosti?: MoznostiMcpKlica,
+  ): Promise<unknown> {
     if (!this.dovoljena.has(imeOrodja)) {
       throw new Error(`MCP orodje "${imeOrodja}" ni na seznamu dovoljenih orodij.`);
+    }
+    if (
+      moznosti?.zahtevajPotrditevZaPisanje === true &&
+      moznosti.potrjeno !== true &&
+      jePisalnoMcpOrodje(this.cfg, imeOrodja)
+    ) {
+      throw new Error(
+        `MCP orodje "${imeOrodja}" zahteva potrditev. ${predogledMcpKlica(this.cfg.id, imeOrodja, argumenti)}`,
+      );
     }
     return await this.zahteva("tools/call", { name: imeOrodja, arguments: argumenti });
   }
