@@ -441,7 +441,7 @@ test("krog 7: ob zasebnem pravilu koda projekta ne gre k ponudniku v oblaku; bre
   const { saveBrain } = await import("./keys.server.ts");
   const { root } = await dom();
   const zeton = await setupOwner("geslo-test-1234", root);
-  await saveBrain({ provider: "gemini", model: "gemini-3-flash-preview", apiKey: "preizkusni-kljuc-1234567890" } as Parameters<typeof saveBrain>[0], zeton, root);
+  await saveBrain({ provider: "gemini", model: "gemini-3-flash-preview", key: "preizkusni-kljuc-1234567890" }, zeton, root);
   const pravi = globalThis.fetch;
   let klicev = 0;
   globalThis.fetch = (async () => (klicev++, new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "ODGOVOR" }] }, finishReason: "STOP" }] }), { status: 200, headers: { "content-type": "application/json" } }))) as typeof fetch;
