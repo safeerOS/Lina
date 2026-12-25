@@ -2527,3 +2527,26 @@ varovala NISO v pozivu, ampak v kodi pred vsakim dejanjem: model predlaga, koda 
 - **Izmerjeno** (peskovnik, Xvfb): GTK 3, GTK 4 (lega iz X11 in `_GTK_FRAME_EXTENTS`; zato je na Lininem strezniku X izklopljen MIT-SHM) in
   Firefox v celoti. Chrome dobi `--force-renderer-accessibility`, stanja ACTIVE ne javi (okno potrdi XRes z resnicnim PID), bere in klika, vnosa
   besedila pa ne podpira: zanka predlaga Firefox.
+
+## Kontekst dolge naloge: kontekst.sqlite (lastnik 22. 12. 2026, 0.2.65)
+Lastnik: »Predenj se konekst izteče določi varbo mejo da shrani podatke v binarno datoteko katero hitro prebere in črpa kontekst.«
+- `kontekst.server.ts`, datoteka `<podatki>/kontekst.sqlite` (0600, WAL, do 200 MB): zapisi `naloga | odlocitev | dejstvo | korak | vprasanje`, cel izid
+  orodja je stisnjen pri koraku. Zapis po vsakem koraku (`dodajIzid`) in pred vsakim klicem modela, v eni transakciji. `poglej_v_kontekst` (id ali
+  iskanje) vrne cel izid po delih, kot nezaupan podatek.
+- Resnica je podpisano stanje `orkestrator/o-<id>.json`. Datoteka NI podpisana: iz nje gre v poziv samo PODATEK (pregledan za vbrizg), v stanje pa
+  nic; lastnikova sporocila se vzamejo iz stanja. Brez datoteke naloga tece kot prej. `poglej_v_kontekst` ne sme v polja stanja `delovalo`, `ni`,
+  `casiOrodij` in `nalozenaOrodja`: starejsa Lina bi tako stanje zavrnila.
+- `kontekst.sqlite`, `-wal` in `-shm` so med shrambami varoval (zaveza.ts, lastnik 22. 12. 2026 07:52). Orodja, neposredni ukazi Kernela in agenti v
+  peskovniku jih ne berejo in ne pisejo; ukaz z imenom v nizu lupine in zahteva Claude Code vedno vprasata lastnika. Agenti v lastnikovem terminalu
+  (codex, pi, grok ...) tecejo z njegovimi pravicami in te zapore nimajo.
+- Baze, ki jo ima proces odprto, ne odpiraj in zapiraj z `open` (dovolj je `lstat`): zaprtje sprosti zaklepe SQLite in drug proces, ki datoteko samo
+  prebere, odstrani dnevnik WAL; ob sesutju se izgubijo vsi poznejsi zapisi.
+- Meja po oknu modela: `OKNA_MODELOV` v types.ts (nov priporocen model dobi vnos iz kataloga; neznan = 32.000 zetonov), 2,5 znaka na zeton. Od 60 %
+  je strnitev pripravljena, pri 75 % velja, cez 90 % poziv ne gre (pri majhnem oknu prej, da ostane prostor za odgovor); navzgor ostaneta 80.000
+  znakov zgodovine (strosek) in 90 % `NAJVEC_ZNAKOV_VHODA`.
+  Strnitev sestavi koda iz vseh zapisov, nikoli iz prejsnje strnitve in brez klica modela.
+- Strnitev je v pozivu sporocilo z `izid.id = "strnitev"`, da jo vrata S7 stejejo kot prebrane podatke. Varovala in rutine berejo stanje, ne poziva;
+  kaj je model ob koncu se videl dobesedno, pove `vidniIzidi`.
+- Za uskladitev s telefonom (se ni narejena): `id` = `<naloga>/<oznaka>/<vrsta>`, `ura` narasca, `naprava`, `izbrisano`. Izbris naloge in »izbriši
+  spomin« odstranita vsebino, ostane samo sled izbrisa.
+- Preizkusi: `kontekst.test.ts`, `kontekst-dolga-naloga.test.ts` (200 korakov, SIGKILL v podprocesu).

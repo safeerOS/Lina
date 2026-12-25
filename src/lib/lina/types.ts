@@ -523,6 +523,21 @@ export const PRIPOROCENI_MODELI: Record<Exclude<BrainProvider, "custom">, readon
 };
 
 /**
+ * Najvec vhoda (zetoni) uradnih besedilnih modelov, ki jih Lina klice (ime brez predpone prehoda, npr. openai/): javni katalog models.dev, stanje
+ * 11. 12. 2026. Model, ki ga tu ni (tudi gemini-4-pro, ki ga katalog ne pozna), dobi previdno privzeto vrednost (kontekst.server.ts).
+ */
+export const OKNA_MODELOV: Readonly<Record<string, number>> = {
+  "gemini-4-neon": 1_048_576, "gemini-4-hydrogen": 1_048_576, "gemini-4-carbon": 1_048_576, "gemini-4-argon": 1_048_576,
+  "gemini-3.8-flash": 1_048_576, "gemini-3.7-flash": 1_048_576, "gemini-3.6-flash": 1_048_576, "gemini-3.5-flash": 1_048_576,
+  "gemini-3.5-flash-lite": 1_048_576, "gemini-3.1-pro-preview": 1_048_576, "gemini-3.1-flash-lite": 1_048_576, "gemini-3-flash-preview": 1_048_576,
+  "gpt-6-luna": 922_000, "gpt-6-sol": 922_000, "gpt-6-astra": 922_000, "gpt-6.1-terra": 922_000, "gpt-6.1-sol": 922_000, "gpt-6.2-sol": 922_000,
+  "gpt-6.2-astra": 922_000, "gpt-4o": 128_000,
+  "claude-sonnet-5-5": 1_000_000, "claude-haiku-5-5": 1_000_000, "claude-sonnet-5": 1_000_000, "claude-opus-5-5": 1_000_000, "claude-opus-5": 1_000_000,
+  "grok-4.5": 500_000, "grok-4.6": 500_000, "grok-4.7": 500_000,
+  "muse-ember": 1_048_576, "kimi-k3.1-pro": 1_048_576, "nemotron-3-ultra-550b-a55b": 262_144,
+};
+
+/**
  * Umaknjeni modeli Claude in naslednik po uradni tabeli Anthropic (platform.claude.com/docs/en/about-claude/model-deprecations,
  * prebrano 26. 11. 2026). `umik` = datum umika; preslikava velja DNI_PRED_UMIKOM pred njim (prej lastnikova izbira ostane). Samo ID-ji, ki jih tabela
  * izrecno nasteje (claude-sonnet-4, claude-opus-4-1 brez datuma tabela ne omenja: zanje velja zamenjava ob 404).

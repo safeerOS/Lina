@@ -16,6 +16,7 @@ import { razumiPonavljanje, samoBere } from "./ponavljanje.ts";
 import { KONEC_POVEDI, trdiRutino } from "./trditve-dejanj.ts";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
 import { narociloRutine } from "./namen-cilja.ts";
+import { vidniIzidi } from "./kontekst.server.ts";
 import { IME_ZAKLJUCKA, jeProgramerskaNaloga, NAJVEC_ZNAKOV_IZIDA_ORODJA, ovijPodatek, skrciZgodovino } from "./orkestrator.ts";
 import type { StanjeNaloge } from "./orkestrator.server.ts";
 
@@ -153,7 +154,7 @@ const SAMO_OZNAKA = /^[\s*_"»«`]*(?:ni novosti|nothing new)[\s*_"»«`.!]*$/i;
 const NAJVEC_ZNAKOV_CILJA = 4000;
 const NAJVEC_ZNAKOV_PREJSNJEGA = 2000;
 /** Notranji koraki naloge: niso ne vir podatkov ne dejanje. */
-const BREZ_DEJANJA: ReadonlySet<string> = new Set(["porocaj_vmesno", "poisci_orodja", "isci_v_izpisu"]);
+const BREZ_DEJANJA: ReadonlySet<string> = new Set(["porocaj_vmesno", "poisci_orodja", "isci_v_izpisu", "poglej_v_kontekst"]);
 /** Orodja, ki berejo samo javni splet ali notranje stanje naloge; vsako drugo (tudi neznano) naredi izid zaseben. */
 const JAVNA_ORODJA: ReadonlySet<string> = new Set([
   "isci_splet", "preberi_stran", "preberi_novice", "vsakdan", "kripto_trg", "prejsnji_izid_rutine", ...BREZ_DEJANJA,
@@ -436,7 +437,9 @@ export async function izidNaloge(root: string, r: Rutina, nalogaId: string, konc
   if (!KONCNE_FAZE.has(koncno.faza)) return { ok: false, nalogaId, caka: true };
   const jezik = await jezikRutin(root);
   const zadnjaNapaka = [...koncno.dogodki].reverse().find((d) => d.vrsta === "napaka" && d.besedilo)?.besedilo;
-  const { dokaz, neprebrani, viriTeka } = dokazTeka(koncno, r.navodilo);
+  // strnjenih izidov model ob koncu ni vec videl dobesedno: ne dokazujejo, da novosti ni
+  const videno = koncno.sporocila && { ...koncno, sporocila: await vidniIzidi(root, nalogaId, koncno.sporocila) };
+  const { dokaz, neprebrani, viriTeka } = dokazTeka(videno ?? koncno, r.navodilo);
   // zapomnjeni nabor: viri, ki jih je rutina ze prebrala; tih je samo tek, ki prebere vse in vsaj toliko, kot jih navodilo zahteva
   const zapomnjeni = Array.isArray(r.viri) ? r.viri.filter((v): v is string => typeof v === "string") : null;
   const manjkajo = (zapomnjeni ?? []).filter((v) => !viriTeka.includes(v));

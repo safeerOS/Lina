@@ -6,6 +6,7 @@
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
+import { IME_KONTEKSTA, izbrisiKontekstNaloge } from "./kontekst.server.ts";
 import { NAJVEC_ZNAKOV_IZIDA_ORODJA, type OrodjeOrkestratorja } from "./orkestrator.ts";
 
 export const NAJVEC_IZPISOV_NALOGE = 20;
@@ -42,7 +43,8 @@ export async function shraniIzpis(root: string, naloga: string, klic: string, be
   const mapa = mapaNaloge(root, naloga);
   try {
     await mkdir(mapa, { recursive: true, mode: 0o700 });
-    if ((await readdir(mapa)).length >= NAJVEC_IZPISOV_NALOGE) return skrajsaj(cisto, "");
+    // cel izid vsakega koraka je tudi v kontekst.sqlite, zato model tudi po zadnji datoteki ve, kje je izpusceno
+    if ((await readdir(mapa)).length >= NAJVEC_IZPISOV_NALOGE) return skrajsaj(cisto, `; cel izpis vrne ${IME_KONTEKSTA} id="${klic}"`);
     // wx: isti id klica se ne prepise (model bi iskal v napacnem izpisu)
     await writeFile(path.join(mapa, `${klic}.txt`), cisto, { mode: 0o600, flag: "wx" });
   } catch {
@@ -81,8 +83,13 @@ export async function isciVIzpisu(root: string, naloga: string, a: { izpis?: unk
   return { ok: true, besedilo: `${r.besedilo.slice(0, rez > 0 ? rez : NAJVEC_IZIDA_ISKANJA)}\n[... več zadetkov ali vrstic: zoži iskanje ali razpon od/do]` };
 }
 
+/** Z nalogo gredo njeni izpisi in njeni zapisi v kontekst.sqlite (napaka enega ne ustavi drugega). */
 export async function izbrisiIzpiseNaloge(root: string, naloga: string): Promise<void> {
-  if (JE_NALOGA.test(naloga)) await rm(mapaNaloge(root, naloga), { recursive: true, force: true });
+  try {
+    if (JE_NALOGA.test(naloga)) await rm(mapaNaloge(root, naloga), { recursive: true, force: true });
+  } finally {
+    await izbrisiKontekstNaloge(root, naloga);
+  }
 }
 
 export function orodjeIzpisov(root: string): OrodjeOrkestratorja {

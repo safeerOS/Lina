@@ -76,7 +76,7 @@ describe("vitka orodja: iskanje po registru", () => {
   it("vsa imena jedra so v produkcijskem registru; nobena vrstica izida iskanja ne sprozi zaznave vbrizga", async (t) => {
     const d = await mapa(t);
     const vsa = [...orodjaLine(d), ...orodjaKernela(d)].map((x) => x.definicija);
-    const reg = new Set([...vsa.map((x) => x.ime), "porocaj_vmesno", "vprasaj_lastnika", "dodeli_pomocniku", "vprasaj_svetovalca", "isci_v_izpisu", IME_ISKANJA_ORODIJ]); // vgrajena (register orkestratorja)
+    const reg = new Set([...vsa.map((x) => x.ime), "porocaj_vmesno", "vprasaj_lastnika", "dodeli_pomocniku", "vprasaj_svetovalca", "isci_v_izpisu", "poglej_v_kontekst", IME_ISKANJA_ORODIJ]); // vgrajena (register orkestratorja)
     for (const i of JEDRO_ORODIJ) assert.ok(reg.has(i), `jedro: ${i} ni v registru`);
     const o = ustvariOrkestrator(d, { ...brez, klicModela: scenarij([]).f, orodja: [...orodjaLine(d), ...orodjaKernela(d)], jedroOrodij: JEDRO_ORODIJ });
     for (const i of JEDRO_ORODIJ) assert.ok(o.imenaOrodij().includes(i), `jedro: ${i} ni v registru orkestratorja`);

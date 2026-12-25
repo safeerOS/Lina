@@ -379,6 +379,8 @@ describe("claude-naloge: locitev", () => {
       "lib/lina/dovoljenje-iz-narocila.server.ts",
       "lib/lina/functions.ts",
       "lib/lina/hiter-zagon-orkestratorja.server.ts",
+      // 22. 12. 2026 (0.2.65): vidniZnaki za strnitev konteksta (podatek v pozivu, enako kot orkestrator.ts); pot klica je ne uvaza (kanal-claude.test.ts 4.4)
+      "lib/lina/kontekst.server.ts",
       // 6. 12. 2026: gumb z mapo v seji naloge preveri razrešeno pot proti mejam orodij (mapa podatkov, prepovedane mape); uvaža
       // ga samo functions.ts, pot klica ne
       "lib/lina/mapa-naloge.server.ts",

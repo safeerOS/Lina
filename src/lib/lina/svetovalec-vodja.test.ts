@@ -121,6 +121,9 @@ test("S7 (0.2.50): vodja ne pošlje prebranih podatkov naloge, ko velja »zasebn
     const r = await vodja.zOrodji([{ vloga: "uporabnik", besedilo: "uredi" }, { vloga: "orodje", id: "1", ime: "beri", rezultat: "zasebna vsebina datoteke" }], orodja, {});
     assert.equal(klicev, 0, "izid orodja ni šel svetovalcu (oblak)");
     assert.ok(!r.ok && /Zasebno pravilo je vklopljeno/.test(r.sporocilo), JSON.stringify(r));
+    // strnjeni koraki dolge naloge (kontekst.server.ts) nosijo oznako izida in vrata zaprejo enako, tudi brez izida v repu
+    const strnjeno = await vodja.zOrodji([{ vloga: "uporabnik", besedilo: "uredi" }, { vloga: "uporabnik", besedilo: "zasebna vsebina datoteke", izid: { ime: "poglej_v_kontekst", id: "strnitev", orodja: ["beri"] } }], orodja, {});
+    assert.deepEqual([klicev, strnjeno.ok], [0, false]);
     // vmesno poročilo ni prebran podatek (kot v orkestratorju); sam cilj gre lahko
     assert.ok((await vodja.zOrodji([{ vloga: "uporabnik", besedilo: "uredi" }, { vloga: "orodje", id: "2", ime: "porocaj_vmesno", rezultat: "ok" }], orodja, {})).ok);
     assert.equal(klicev, 1);
@@ -302,6 +305,11 @@ test("lastnik 19. 12. 2026: več svetovalcev se pred končnim odgovorom posvetuj
       assert.match(x, /Orodja, ki so v tej nalogi vrnila izid: porocaj_vmesno\.\n/);
       assert.match(x, /O razpoložljivosti orodij in poteku dela ne dodajaj trditev, ki jih v osnutku ni\./);
     }
+
+    // po strnitvi dolge naloge (kontekst.server.ts) imena orodij strnjenih korakov ostanejo, sicer vodja zanika uporabo orodja
+    klici = [];
+    await v.zOrodji([...naloga, { vloga: "uporabnik" as const, besedilo: "strnjeno", izid: { ime: "poglej_v_kontekst", id: "strnitev", orodja: ["preberi_datoteko", "isci_splet"] } }, { vloga: "orodje" as const, id: "1", ime: "porocaj_vmesno", rezultat: "ok" }] as typeof naloga, orodja, {});
+    assert.match(klici[2]!.v, /vrnila izid: preberi_datoteko, isci_splet, porocaj_vmesno\.\n/);
 
     // orodja iz prejsnjega vprasanja niso orodja te naloge
     klici = [];

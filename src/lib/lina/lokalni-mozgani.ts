@@ -167,6 +167,8 @@ export function oceniRacunalnik(d: Dejstva, imaIzvajalnik = true): Ocena {
 
 export const ALIAS_MODELA = ALIAS_LOKALNIH;
 export const PRIVZETA_VRATA_LOKALNI = 18_480;
+/** Okno (zetoni), s katerim Lina zazene lokalni model; po njem se meri tudi meja konteksta naloge (kontekst.server.ts). */
+export const OKNO_LOKALNIH = 8192;
 
 /**
  * Argumenti llama-server (zastavice preverjene z `llama-server --help` izdaje b12843): samo 127.0.0.1, brez spletnega vmesnika,
@@ -180,7 +182,7 @@ export function argumentiStreznika(v: { model: string; vrata: number; datotekaKl
     "--port", String(v.vrata),
     "-m", v.model,
     "-a", ALIAS_MODELA,
-    "-c", "8192",
+    "-c", String(OKNO_LOKALNIH),
     "-np", "1",
     "-t", String(Math.max(1, Math.min(32, Math.floor(v.niti)))),
     "--no-webui",

@@ -11,6 +11,6 @@
     "src/lib/lina/vrata-dejanj.server.ts": "33028d2a516dce6639ed9bfa87c71a9b26f2e97eecbf678f29a3194c00666560",
     "src/lib/lina/zaveza-vrata.test.ts": "009d02416d752d410b7033c22de614ca0e093e56e8f6fefeca9968103225d514",
     "src/lib/lina/zaveza.test.ts": "1a07b0643f81795d8a62e5d95c391c11a811bcc6b2091cb835abc57957ab0242",
-    "src/lib/lina/zaveza.ts": "8e6756a70ca14d22c7f4a00eaffcebbb8e74558ea2086f807f6fa497214ee0bc"
+    "src/lib/lina/zaveza.ts": "1dbaafbf5c9460936a253fd49fa399f9576e55e032f4511122f347a489efd65d"
   }
 }
