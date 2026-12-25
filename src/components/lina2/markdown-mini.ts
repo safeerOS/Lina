@@ -33,7 +33,7 @@ function konciNaslovov(s: string): Int32Array {
 
 export function razclemiVrstico(s: string): Vrstica[] {
   const izhod: Vrstica[] = [];
-  const re = /(\*\*([^*\n]+)\*\*|`([^`\n]+)`|\[([^\[\]\n]+)\]\((?=(https?:\/\/))|(?<![*\w])\*([^*\n]+)\*(?![*\w])|(?<![\w/@.])(https:\/\/[^\s<>"'`*|\u200B-\u200F\u202A-\u202E\u2060-\u2069]+))/g;
+  const re = /(\*\*([^*\n]+)\*\*|`([^`\n]+)`|\[([^\[\]\n]+)\]\((?=(https?:\/\/))|(?<![*\w])\*([^*\n]+)\*(?![*\w])|(?<![\w/@.])(https:\/\/(?:(?!\]\()[^\s<>"'`*|\u200B-\u200F\u202A-\u202E\u2060-\u2069])+))/g;
   let zadnji = 0;
   let konci: Int32Array | undefined;
   let m: RegExpExecArray | null;
@@ -54,29 +54,33 @@ export function razclemiVrstico(s: string): Vrstica[] {
         izhod.push({ t: "x", v: s.slice(m.index, konec + 1) });
         zadnji = re.lastIndex = konec + 1;
       } else {
-        // brez zaklepaja: »[x](« ostane besedilo, naslov za njim se obravnava kot goli naslov
-        izhod.push({ t: "x", v: m[0] });
+        // brez zaklepaja: »[« in »](« ostaneta besedilo, oznaka se razcleni ZASE (goli naslov v njej ostane klikljiv, njen * ali `
+        // se ne spari z znakom za njo), naslov za »](« obdela veja golega naslova
+        izhod.push({ t: "x", v: "[" });
+        for (const del of razclemiVrstico(m[4])) izhod.push(del);
+        izhod.push({ t: "x", v: "](" });
         zadnji = od;
       }
       continue;
     } else if (m[6] !== undefined) izhod.push({ t: "i", v: m[6] });
     else if (m[7] !== undefined) {
+      // »](« sredi golega naslova je konec oznake okvarjene povezave [x](…), ne del naslova: vzorec se tam ustavi
+      const goli = m[7];
       // goli naslov: locilo na koncu in zaklepaj brez para sta del stavka, ne naslova
-      const stevilo = (z: string) => m![7]!.split(z).length;
+      const stevilo = (z: string) => goli.split(z).length;
       // presezek zaklepajev je prestet enkrat (stetje ob vsakem odrezu je pri dolgem nizu zaklepajev zamrznilo izris)
       const presezek: Record<string, number> = { ")": stevilo(")") - stevilo("("), "]": stevilo("]") - stevilo("[") };
-      let konec = m[7].length;
+      let konec = goli.length;
       for (; konec > 0; konec--) {
-        const k = m[7][konec - 1]!;
+        const k = goli[konec - 1]!;
         if (/[.,;:!?»“”…]/.test(k)) continue;
         if (!(presezek[k]! > 0)) break;
         presezek[k]!--;
       }
-      const u = m[7].slice(0, konec);
+      const u = goli.slice(0, konec);
       const dober = u.length > "https://".length && VARNA_POVEZAVA.test(u);
-      izhod.push(dober ? { t: "a", v: u, href: u } : { t: "x", v: m[7] });
-      if (dober) re.lastIndex = m.index + u.length;
-      zadnji = dober ? re.lastIndex : m.index + m[0].length;
+      izhod.push(dober ? { t: "a", v: u, href: u } : { t: "x", v: goli });
+      zadnji = re.lastIndex = dober ? m.index + u.length : m.index + goli.length;
       continue;
     }
     zadnji = m.index + m[0].length;
