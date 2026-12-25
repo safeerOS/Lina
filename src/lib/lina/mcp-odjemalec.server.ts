@@ -9,6 +9,7 @@
  * - Omejitev velikosti odgovora in casovna omejitev za vsak klic.
  */
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { createHash } from "node:crypto";
 import net, { type Socket } from "node:net";
 import path from "node:path";
 import { jeWindows } from "./platforma.server.ts";
@@ -64,7 +65,8 @@ export type OpisMcpOrodja = {
   stopnja?: StopnjaMcpOrodja;
 };
 
-export type MoznostiMcpKlica = { zahtevajPotrditevZaPisanje?: boolean; potrjeno?: boolean };
+/** potrjenOdtis: odtisMcpKlica natanko tega klica, kot ga je lastnik potrdil; odtis drugega klica ne velja. */
+export type MoznostiMcpKlica = { zahtevajPotrditevZaPisanje?: boolean; potrjenOdtis?: string };
 
 type SeznamiZaRazvrstitev = Pick<DovoljenMcpStreznik, "dovoljenaOrodja" | "bralnaOrodja" | "pisalnaOrodja">;
 
@@ -93,53 +95,133 @@ export function jePisalnoMcpOrodje(s: SeznamiZaRazvrstitev, imeOrodja: string): 
   return razvrstiMcpOrodje(s, imeOrodja) === "pisanje";
 }
 
-const SKRITI_KLJUC_MCP = /(pass(word)?|geslo|token|zeton|secret|skrivnost|api[_-]?key|kljuc|authorization|cookie)/i;
-const NAJVEC_GLOBINE_PREDOGLEDA = 12;
+/** Najvecja dolzina zapisa argumentov, ki ga je se mogoce potrditi in poslati s potrditvijo. */
+export const MCP_NAJVEC_ZAPISA_ARGUMENTOV = 256 * 1024;
+const NAJVEC_VOZLISC_ARGUMENTOV = 200_000;
 
-function ocistiZaPredogled(v: unknown, videni: WeakSet<object>, globina: number): unknown {
-  if (v === null || typeof v === "string" || typeof v === "boolean") return v;
-  if (typeof v === "number") return Number.isFinite(v) ? v : String(v);
-  if (typeof v === "bigint") return v.toString();
-  if (typeof v === "undefined") return "[undefined]";
-  if (typeof v === "function") return "[function]";
-  if (typeof v === "symbol") return "[symbol]";
-  if (typeof v !== "object") return String(v);
-  if (videni.has(v)) return "[KROZNO]";
-  if (globina >= NAJVEC_GLOBINE_PREDOGLEDA) return "[...]";
-  videni.add(v);
-  try {
-    if (Array.isArray(v)) return v.map((x) => ocistiZaPredogled(x, videni, globina + 1));
-    if (v instanceof Date) return Number.isNaN(v.getTime()) ? "[datum]" : v.toISOString();
-    const ven: Record<string, unknown> = {};
-    for (const [k, vrednost] of Object.entries(v as Record<string, unknown>)) {
-      ven[k] = SKRITI_KLJUC_MCP.test(k) ? "[SKRITO]" : ocistiZaPredogled(vrednost, videni, globina + 1);
-    }
-    return ven;
-  } catch {
-    return "[ni mogoce prikazati]";
-  } finally {
-    videni.delete(v);
+/** Presteje vozlisca in znake do meje (brez rekurzije): deljen, krozen ali ogromen graf se ustavi tukaj, ne v JSON.stringify. */
+function prevecVozlisc(koren: unknown): boolean {
+  const sklad: unknown[] = [koren];
+  let n = 0;
+  let znakov = 0;
+  while (sklad.length > 0) {
+    const v = sklad.pop();
+    if (++n > NAJVEC_VOZLISC_ARGUMENTOV) return true;
+    if (typeof v === "string" && (znakov += v.length) > MCP_NAJVEC_ZAPISA_ARGUMENTOV) return true;
+    if (v === null || typeof v !== "object") continue;
+    // dolzina pred branjem vsebine: new Array(2e7) se ne sme najprej prepisati na sklad
+    if (Array.isArray(v) && n + v.length > NAJVEC_VOZLISC_ARGUMENTOV) return true;
+    for (const x of Array.isArray(v) ? v : Object.values(v as Record<string, unknown>)) sklad.push(x);
   }
+  return false;
 }
 
-/** Kratek predogled klica MCP orodja za potrditveno kartico: skrije obcutljive kljuce in omeji dolzino. */
+/**
+ * Natanko niz, ki gre strezniku kot `arguments`. Predogled ga pokaze, odtis ga podpise in potrjen klic poslje prav njega:
+ * med videnim, potrjenim in poslanim zato ni razlike (Date, toJSON, izpuscene funkcije, vrstni red kljucev).
+ */
+export function zapisMcpArgumentov(argumenti: Record<string, unknown> = {}): string {
+  let zapis: string | undefined;
+  let prevec = false;
+  try {
+    // v try tudi stetje: getter ali Proxy lahko vrze napako s podatki, ta pa ne sme v sporocilo
+    prevec = prevecVozlisc(argumenti ?? {});
+    if (!prevec) zapis = JSON.stringify(argumenti ?? {});
+  } catch {
+    throw new Error("Argumentov MCP klica ni mogoce zapisati.");
+  }
+  if (prevec) throw new Error("Argumenti MCP klica so preveliki ali krozni.");
+  if (typeof zapis !== "string" || !zapis.startsWith("{")) throw new Error("Argumenti MCP klica morajo biti objekt.");
+  if (zapis.length > MCP_NAJVEC_ZAPISA_ARGUMENTOV) throw new Error("Argumenti MCP klica so preveliki za potrditev.");
+  // Potrjen klic poslje JSON.parse(zapis): ce ta pot zapisa ne ohrani (JSON.rawJSON, Proxy z drugim redom kljucev), klica ni mogoce potrditi.
+  let ohranjen = false;
+  try {
+    ohranjen = JSON.stringify(JSON.parse(zapis)) === zapis;
+  } catch {
+    ohranjen = false;
+  }
+  if (!ohranjen) throw new Error("Argumentov MCP klica ni mogoce zapisati.");
+  return zapis;
+}
+
+/** Odtis natanko tega klica: streznik, orodje in zapis argumentov, kot gre na streznik. Potrditev velja samo zanj. */
+export function odtisMcpKlica(idStreznika: string, imeOrodja: string, argumenti: Record<string, unknown> = {}): string {
+  return odtisZapisa(idStreznika, imeOrodja, zapisMcpArgumentov(argumenti));
+}
+
+/** Zapis nastane z enim JSON.stringify; odtis, predogled in posiljanje delajo z istim nizom, zivega objekta ne berejo vec. */
+function odtisZapisa(idStreznika: string, imeOrodja: string, zapis: string): string {
+  return createHash("sha256").update(JSON.stringify([String(idStreznika), String(imeOrodja), zapis])).digest("hex");
+}
+
+/**
+ * Vidni znaki, ki se smejo izpisati; vse drugo gre v obliko \u{…}. Kategorija sama ni dovolj: med crkami, znamenji in simboli so
+ * nevidni znaki (variacijski selektorji, polnila, oznake), s katerimi bi se v kartici skrilo, kar gre na streznik.
+ */
+const DOVOLJEN_ZNAK = /[\p{L}\p{M}\p{N}\p{P}\p{S}\u0020]/u;
+const PRIVZETO_NEVIDEN = /\p{Default_Ignorable_Code_Point}/u;
+const NEVIDNI_POSEBEJ = new Set([0x2800, 0xfffc, 0x16fe4, 0x1d159, 0x13441, 0x13442]);
+// shortcut: znaki z desne proti levi se izpisejo kot koda, ker lahko prikaz prerazporedijo (UAX #9); ko kartica sama vsili smer LTR, se to lahko sprosti.
+// Obsegi, ne seznam pisav: v njih so vsi znaki razredov R, AL in AN (tudi arabska locila s Script=Common in stare pisave).
+const DESNO_LEVO = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/u;
+
+/** Seznam dovoljenih znakov, ne seznam prepovedanih: krmilni, usmerjevalni, locilni, zasebni in nevidni znaki predogleda ne morejo preurediti. */
+function samoVidno(s: string): string {
+  let ven = "";
+  for (const z of s) {
+    const koda = z.codePointAt(0)!;
+    const viden = DOVOLJEN_ZNAK.test(z) && !PRIVZETO_NEVIDEN.test(z) && !NEVIDNI_POSEBEJ.has(koda) && !DESNO_LEVO.test(z);
+    ven += viden ? z : `\\u{${koda.toString(16)}}`;
+  }
+  return ven;
+}
+
+const vNarekovajih = (x: unknown): string => samoVidno(JSON.stringify(String(x)));
+
+export type PredogledMcpKlica = {
+  besedilo: string;
+  /** false: kartica NE kaze celega klica (predolg ali ga ni mogoce zapisati); tega ne sme zamolcati. */
+  popoln: boolean;
+  /** Odtis za moznosti.potrjenOdtis; null, kadar klica ni mogoce zapisati in zato ne potrditi. */
+  odtis: string | null;
+};
+
+/**
+ * Predogled za lastnikovo potrditveno kartico: natanko zapis, ki gre na streznik, brez skrivanja in brez preoblikovanja.
+ * Skrivanje po ugibanju (imena kljucev, vzorci v vrednostih) je dvakrat hkrati spuscalo skrivnosti in skrivalo dele klica,
+ * zato ga tu ni: lastnik potrjuje svoje podatke na svojem zaslonu. V napake, dnevnik in poziv modelu argumenti NE gredo.
+ */
+export function predogledMcpKlicaPodrobno(
+  idStreznika: string,
+  imeOrodja: string,
+  argumenti: Record<string, unknown> = {},
+  moznosti: { najvecZnakov?: number } = {},
+): PredogledMcpKlica {
+  const n = moznosti.najvecZnakov;
+  const meja = typeof n === "number" && Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 4000;
+  const glava = `MCP streznik ${vNarekovajih(idStreznika)}, orodje ${vNarekovajih(imeOrodja)}, argumenti: `;
+  let zapis: string;
+  let odtis: string | null;
+  try {
+    zapis = zapisMcpArgumentov(argumenti);
+    odtis = odtisZapisa(idStreznika, imeOrodja, zapis);
+  } catch (e) {
+    return { besedilo: (glava + `[ni prikazano: ${e instanceof Error ? e.message : "napaka"}]`).slice(0, Math.max(meja, 0)), popoln: false, odtis: null };
+  }
+  const besedilo = glava + samoVidno(zapis);
+  if (besedilo.length <= meja) return { besedilo, popoln: true, odtis };
+  const rep = ` …[predogled ni popoln: prikazan je zacetek od skupaj ${besedilo.length} znakov]`;
+  return { besedilo: meja > rep.length ? besedilo.slice(0, meja - rep.length) + rep : rep.slice(0, meja), popoln: false, odtis };
+}
+
+/** Samo besedilo predogleda; ali je popoln, pove predogledMcpKlicaPodrobno. */
 export function predogledMcpKlica(
   idStreznika: string,
   imeOrodja: string,
   argumenti: Record<string, unknown> = {},
-  najvecZnakov = 400,
+  najvecZnakov = 4000,
 ): string {
-  let json: string;
-  try {
-    json = JSON.stringify(ocistiZaPredogled(argumenti ?? {}, new WeakSet<object>(), 0)) ?? "{}";
-  } catch {
-    json = "[ni mogoce prikazati]";
-  }
-  const besedilo = `MCP streznik "${String(idStreznika)}", orodje "${String(imeOrodja)}", argumenti: ${json}`;
-  const meja = typeof najvecZnakov === "number" && Number.isFinite(najvecZnakov) ? Math.max(0, Math.floor(najvecZnakov)) : 400;
-  if (besedilo.length <= meja) return besedilo;
-  if (meja <= 1) return besedilo.slice(0, meja);
-  return besedilo.slice(0, meja - 1) + "…";
+  return predogledMcpKlicaPodrobno(idStreznika, imeOrodja, argumenti, { najvecZnakov }).besedilo;
 }
 
 export type IzidSeznamaOrodij = {
@@ -166,6 +248,9 @@ export function preveriKonfiguracijoStreznika(s: DovoljenMcpStreznik): { ok: tru
   }
   if (!seznami.some((x) => Array.isArray(x))) {
     return { ok: false, razlog: "Manjka seznam dovoljenih orodij." };
+  }
+  if (seznami.some((x) => Array.isArray(x) && x.some((ime) => typeof ime !== "string" || !ime.trim()))) {
+    return { ok: false, razlog: "Seznam dovoljenih orodij sme vsebovati samo neprazna imena." };
   }
   if (s.prevoz === "stdio") {
     if (!s.ukaz || !s.ukaz.trim() || PREPOVEDANI_ZNAKI_UKAZA.test(s.ukaz)) {
@@ -434,14 +519,21 @@ export class McpOdjemalec {
     if (!this.dovoljena.has(imeOrodja)) {
       throw new Error(`MCP orodje "${imeOrodja}" ni na seznamu dovoljenih orodij.`);
     }
-    if (
-      moznosti?.zahtevajPotrditevZaPisanje === true &&
-      moznosti.potrjeno !== true &&
-      jePisalnoMcpOrodje(this.cfg, imeOrodja)
-    ) {
-      throw new Error(
-        `MCP orodje "${imeOrodja}" zahteva potrditev. ${predogledMcpKlica(this.cfg.id, imeOrodja, argumenti)}`,
-      );
+    if (moznosti?.zahtevajPotrditevZaPisanje === true && jePisalnoMcpOrodje(this.cfg, imeOrodja)) {
+      // Brez argumentov v sporocilu: napaka gre v dnevnik in k modelu, tja lastnikovi podatki ne sodijo.
+      const kdo = `MCP orodje ${vNarekovajih(imeOrodja)} na strezniku ${vNarekovajih(this.cfg.id)}`;
+      let zapis: string;
+      try {
+        zapis = zapisMcpArgumentov(argumenti);
+      } catch (e) {
+        throw new Error(`${kdo} zahteva potrditev, klica pa ni mogoce potrditi: ${e instanceof Error ? e.message : "napaka"}`);
+      }
+      const odtis = odtisZapisa(this.cfg.id, imeOrodja, zapis);
+      if (typeof moznosti.potrjenOdtis !== "string" || moznosti.potrjenOdtis !== odtis) {
+        throw new Error(`${kdo} zahteva potrditev (odtis ${odtis.slice(0, 12)}).`);
+      }
+      // poslje se zapis, ki je bil potrjen, ne zivi objekt (ta se lahko med potrditvijo in klicem spremeni)
+      return await this.zahteva("tools/call", { name: imeOrodja, arguments: JSON.parse(zapis) as Record<string, unknown> });
     }
     return await this.zahteva("tools/call", { name: imeOrodja, arguments: argumenti });
   }
