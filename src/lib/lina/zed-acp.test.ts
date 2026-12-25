@@ -606,6 +606,11 @@ test("popravna zanka: datoteka se prebere sveže; odrezan odgovor se ne ponavlja
   const s = await n.zacni();
   await n.poziv(s, "preimenuj vse");
   await n.poziv(s, "poskusi znova");
+  // rez na 1000 znakov ne pusti polovice emojija
+  await n.poziv(s, `${"a".repeat(999)}\u{1F600}`);
+  await n.poziv(s, "in zdaj");
+  assert.match(n.vhodi.at(-1)!, /aaa/);
+  assert.doesNotMatch(n.vhodi.at(-1)!, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
   assert.match(n.vhodi[1]!, /Uporabnik: preimenuj vse\nLina: \(model ni odgovoril\)/);
 });
 
