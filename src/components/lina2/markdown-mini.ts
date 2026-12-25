@@ -14,7 +14,7 @@ const VARNA_POVEZAVA = /^https?:\/\/[^\s<>"']+$/i;
 
 export function razclemiVrstico(s: string): Vrstica[] {
   const izhod: Vrstica[] = [];
-  const re = /(\*\*([^*\n]+)\*\*|`([^`\n]+)`|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(?<![*\w])\*([^*\n]+)\*(?![*\w])|(?<![\w/@.])(https:\/\/[^\s<>"'`*|\u200B-\u200F\u202A-\u202E\u2060-\u2069]+))/g;
+  const re = /(\*\*([^*\n]+)\*\*|`([^`\n]+)`|\[([^\[\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(?<![*\w])\*([^*\n]+)\*(?![*\w])|(?<![\w/@.])(https:\/\/[^\s<>"'`*|\u200B-\u200F\u202A-\u202E\u2060-\u2069]+))/g;
   let zadnji = 0;
   let m: RegExpExecArray | null;
   while ((m = re.exec(s)) !== null) {
@@ -59,11 +59,11 @@ export function razclemiMarkdown(besedilo: string): Blok[] {
   let i = 0;
   while (i < vrstice.length) {
     const v = vrstice[i]!;
-    const ograja = /^```\s*([\w+-]*)\s*$/.exec(v);
+    const ograja = /^```\s*([\w+-]*)$/.exec(v.trimEnd()); // trimEnd: dva \s* ob dolgi vrsti presledkov sta bila kvadratna
     if (ograja) {
       const koda: string[] = [];
       i++;
-      while (i < vrstice.length && !/^```\s*$/.test(vrstice[i]!)) koda.push(vrstice[i++]!);
+      while (i < vrstice.length && vrstice[i]!.trimEnd() !== "```") koda.push(vrstice[i++]!);
       i++; // zaključna ograja (ali konec besedila)
       bloki.push({ t: "koda", jezik: ograja[1] ?? "", besedilo: koda.join("\n") });
       continue;

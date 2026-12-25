@@ -67,6 +67,12 @@ function stevilkeVViru(poved: string, vir: string): boolean {
   return (poved.match(/\d(?:[\d.,\u00a0\u202f ]*\d)?/g) ?? []).every((x) => stevilkeSoVViru(x, vir) || stevila(x).every((y) => znana.has(y)));
 }
 
+/** Zadetki, ki jih odgovor navaja z [Dn] (za znacke virov v vmesniku); poklici PRED preveriViriOdgovora, ki oznake zamenja. */
+export function navedeniDokumenti(odgovor: string, zadetki: readonly ZadetekDokumenta[]): ZadetekDokumenta[] {
+  const st = new Set([...odgovor.matchAll(OZNAKA)].map((m) => Number(m[1])));
+  return zadetki.filter((_z, i) => st.has(i + 1));
+}
+
 /**
  * Zamenja [Dn] z »(vir: ime, odsek k)«, oznaci neznano oznako, stevilko, ki je v navedenem viru ni, in stevilko brez vira,
  * ki je ni v nobenem zadetku. Brez zadetkov vrne odgovor nespremenjen.

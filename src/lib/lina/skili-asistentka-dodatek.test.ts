@@ -94,6 +94,9 @@ describe("skili za asistentko: dopolnilni preizkusi", () => {
       cpSync(path.join(KOREN, "src/lib/lina"), lina, { recursive: true });
       // posodobitev.server.ts (veriga uvozov pogovora) uvozi to datoteko zunaj src/lib/lina
       copyFileSync(path.join(KOREN, "src/lib/izhod-lupine.ts"), path.join(mapa, "src/lib/izhod-lupine.ts"));
+      // preverba-virov.ts vprasa izrisovalnik, kaj je klikljivo: cisti razclenjevalnik je ob komponentah
+      mkdirSync(path.join(mapa, "src/components/lina2"), { recursive: true });
+      copyFileSync(path.join(KOREN, "src/components/lina2/markdown-mini.ts"), path.join(mapa, "src/components/lina2/markdown-mini.ts"));
       symlinkSync(path.join(KOREN, "node_modules"), path.join(mapa, "node_modules"));
       copyFileSync(path.join(KOREN, "package.json"), path.join(mapa, "package.json"));
       writeFileSync(path.join(lina, "skili-asistentka.generated.ts"), g.modulSkilovAsistentke([dober]));

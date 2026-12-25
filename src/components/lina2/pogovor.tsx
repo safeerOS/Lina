@@ -36,6 +36,7 @@ import { OrkestratorKartica } from "./orkestrator-kartica.tsx";
 import { PreklopNacina, SejeSeznam, useStanjeSej } from "./seje.tsx";
 import { PrejsnjiPogovori } from "./prejsnji-pogovori.tsx";
 import { MarkdownMini } from "./markdown-mini.tsx";
+import { ViriSporocila, type VirSporocila } from "./viri-sporocila.tsx";
 import { jePonudbaPotrditve, jeVprasanjeMcp } from "@/lib/lina/ponudba-potrditve.ts";
 import { kratekCiljGumba, ukazIzPonudbeNaloge, zadnjeLastnikovo } from "@/lib/lina/ponudba-naloge.ts";
 import { PREDPONA_AGENTA, RacunalnikPanel, VprasanjaAgentaKartica, useSejeAgentov } from "./racunalnik.tsx";
@@ -53,7 +54,7 @@ function fault(cause: unknown): string {
   return sporociloNapake(cause);
 }
 
-type Sporocilo = { vloga: "lastnik" | "lina"; besedilo: string; cas: string; mozgani?: unknown; cakaPotrditev?: true };
+type Sporocilo = { vloga: "lastnik" | "lina"; besedilo: string; cas: string; mozgani?: unknown; cakaPotrditev?: true; viri?: VirSporocila[]; brezPreverjenihVirov?: true };
 type IzbranaPriponka = { id: number; datoteka: File };
 /** Iste meje kot pripraviPriponke na strezniku (priponke.ts); tu samo, da uporabnik napako vidi takoj. */
 const NAJVEC_PRIPONK = 5;
@@ -1359,7 +1360,7 @@ export function AsistentPanel({
             {(caka || tujeDelo) && osnutek ? (
               <div className="lina-odgovor-besedilo lina-odgovor-osnutek" aria-live="off" data-osnutek="true">
                 {/* sprotni markdown: nedokoncane oblike (** brez konca, tabela brez locilne vrstice) ostanejo besedilo */}
-                <MarkdownMini besedilo={osnutek} />
+                <MarkdownMini besedilo={osnutek} brezPovezav />
                 <span className="lina-odgovor-osnutek-opomba">{t("pogovorOsnutek")}</span>
               </div>
             ) : null}
@@ -1582,6 +1583,7 @@ export function AsistentPanel({
                     {oznakaMozganov(s.mozgani) ? <span className="truncate">· {oznakaMozganov(s.mozgani)}</span> : null}
                   </div>
                   <div className="break-words"><MarkdownMini besedilo={s.besedilo} /></div>
+                  <ViriSporocila viri={s.viri} brezPreverjenihVirov={s.brezPreverjenihVirov} />
                   <div className="lina-pogovor-akcije pt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--color-moss)]">
                     <button
                       type="button"
@@ -1666,7 +1668,7 @@ export function AsistentPanel({
           {(caka || tujeDelo) && osnutek ? (
             <div className="flex items-start gap-3 w-full opacity-70" aria-live="off" data-osnutek="true">
               <div className="flex-1 min-w-0 text-[var(--color-ink)] text-[16px] leading-[1.65] break-words">
-                <MarkdownMini besedilo={osnutek} />
+                <MarkdownMini besedilo={osnutek} brezPovezav />
                 <span className="block not-italic text-xs text-[var(--color-moss)] mt-1">{t("pogovorOsnutek")}</span>
               </div>
             </div>

@@ -105,6 +105,30 @@
   font-size: .8125rem;
 }
 
+/* Preverba virov: znacka vira, ki ob kliku ali tipki Enter pokaze izsek iz prebranega vira (details: tipkovnica in fokus brez skripte, brez gibanja). */
+.lina-viri { display: flex; flex-wrap: wrap; gap: .4rem; align-items: flex-start; }
+.lina-vir { font-size: .8125rem; max-width: 100%; }
+.lina-vir > summary {
+  cursor: pointer;
+  width: fit-content;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  background: color-mix(in srgb, var(--color-ink) 10%, transparent);
+  color: var(--color-ink);
+  border-radius: 999px;
+  padding: .1rem .6rem;
+}
+.lina-vir > summary:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
+.lina-vir[open] { flex-basis: 100%; }
+.lina-vir > p {
+  margin: .35rem 0 0;
+  padding: .4rem .6rem;
+  border-left: 2px solid var(--color-moss);
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+.lina-brez-virov { font-size: .8125rem; color: var(--color-moss); }
+
 .lina-gumb-majhen {
   border: 1px solid var(--color-rule);
   background: var(--color-surface);
