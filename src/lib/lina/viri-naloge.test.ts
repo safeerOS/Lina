@@ -159,10 +159,12 @@ describe("novice in MCP vpisejo naslov ob klicu", () => {
     assert.match(z.rezultat, /novice\.example\/a%20b/);
     // naslov, ki ga izrisovalnik skrajsa, ne gre v register (sicer bi preverba zaprla vse povezave odgovora)
     assert.equal(await dodajVirNaloge(root, N1, "https://ok.example/5).", "x"), null);
-    assert.equal(await dodajVirNaloge(root, N2, "https://sl.wikipedia.org/wiki/Merkur_(planet)", "x"), null, "oklepaj: povezava [x](naslov) bi se skrajsala");
-    assert.equal(await dodajVirNaloge(root, N2, "https://novice.example/cebele", "x"), "V1");
-    await dodajIzidNaloge(root, "Glej [Merkur](https://sl.wikipedia.org/wiki/Merkur_(planet)) in https://novice.example/cebele", N2);
-    assert.deepEqual(klikljiviNaslovi((await zadnje(root)).besedilo), ["https://novice.example/cebele"], "nevpisan naslov z oklepajem ne zapre drugih povezav");
+    // oklepaj v poti: izrisovalnik ga ohrani tudi v obliki [x](naslov), zato gre v register in ne zapre drugih povezav
+    assert.equal(await dodajVirNaloge(root, N2, "https://sl.wikipedia.org/wiki/Merkur_(planet)", "x"), "V1");
+    assert.equal(await dodajVirNaloge(root, N2, "https://novice.example/cebele", "x"), "V2");
+    assert.equal(await dodajVirNaloge(root, N2, "https://a.example/x_(y", "x"), null, "oklepaj brez para se v obliki [x](naslov) ne izrise kot ta naslov");
+    await dodajIzidNaloge(root, "Glej [Merkur](https://sl.wikipedia.org/wiki/Merkur_(planet)), [tuje](https://tuje.example/a_(b)) in https://novice.example/cebele", N2);
+    assert.deepEqual(klikljiviNaslovi((await zadnje(root)).besedilo).sort(), ["https://novice.example/cebele", "https://sl.wikipedia.org/wiki/Merkur_(planet)"]);
     await dodajIzidNaloge(root, `Novice: https://novice.example/cebele , https://tema.example/k?d=1 , https://vnaslovu.example/a , https://vnaslovu.example/b`, N1);
     assert.deepEqual(klikljiviNaslovi((await zadnje(root)).besedilo), ["https://novice.example/cebele"]);
   });

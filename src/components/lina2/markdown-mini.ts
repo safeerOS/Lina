@@ -12,9 +12,10 @@ export type Blok =
 
 const VARNA_POVEZAVA = /^https?:\/\/[^\s<>"']+$/i;
 
+// Povezava [x](naslov): en par oklepajev v naslovu je del naslova (Wikipedia »X_(y)«); prej se je naslov koncal pri prvem zaklepaju.
 export function razclemiVrstico(s: string): Vrstica[] {
   const izhod: Vrstica[] = [];
-  const re = /(\*\*([^*\n]+)\*\*|`([^`\n]+)`|\[([^\[\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(?<![*\w])\*([^*\n]+)\*(?![*\w])|(?<![\w/@.])(https:\/\/[^\s<>"'`*|\u200B-\u200F\u202A-\u202E\u2060-\u2069]+))/g;
+  const re = /(\*\*([^*\n]+)\*\*|`([^`\n]+)`|\[([^\[\]\n]+)\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)|(?<![*\w])\*([^*\n]+)\*(?![*\w])|(?<![\w/@.])(https:\/\/[^\s<>"'`*|\u200B-\u200F\u202A-\u202E\u2060-\u2069]+))/g;
   let zadnji = 0;
   let m: RegExpExecArray | null;
   while ((m = re.exec(s)) !== null) {
