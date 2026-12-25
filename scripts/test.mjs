@@ -19,6 +19,8 @@ const rok = Number(process.versions.node.split(".")[0]) >= 24 ? ["--test-timeout
 // Ena zacasna mapa za cel tek. Kratko ime: pot vticnice sme imeti najvec 107 bajtov. Windows bere TEMP/TMP, ne TMPDIR.
 const zacasna = mkdtempSync(join(tmpdir(), "lt-"));
 Object.assign(process.env, { TMPDIR: zacasna, TMP: zacasna, TEMP: zacasna });
+// Kljuci iz okolja racunalnika ne smejo do preizkusov: klicali bi pravega ponudnika (padci, strosek, besedila preizkusov zunaj).
+for (const k of Object.keys(process.env)) if (/_(API_KEY|TOKEN)$/i.test(k)) delete process.env[k];
 const izid = spawnSync(process.execPath, ["--experimental-strip-types", "--test", "--test-concurrency=1", ...rok, ...datoteke], {
   cwd: koren,
   stdio: "inherit",
