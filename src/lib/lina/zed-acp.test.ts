@@ -802,7 +802,7 @@ test("MCP: model izve za neuporabljene bloke ob klicu in za izvedene klice, ki j
   const v = f.vhodi[1]!;
   assert.ok(v.length <= NAJVEC_VHODA_ACP);
   for (const n of [1, 2, 3, 4]) assert.ok(v.includes(`x/isci {"n":${n}}`), String(n));
-  assert.match(v, /že izvedeni.*ne ponavljaj.*x\/isci \{"n":1\}/);
+  assert.match(v, /že poslani.*preveri, preden.*x\/isci \{"n":1\}/);
 });
 
 test("MCP: zavrnjen klic ni naveden kot izveden; en velik izid pride skrajsan; odrezan klic uporabnik izve", async () => {
@@ -810,17 +810,26 @@ test("MCP: zavrnjen klic ni naveden kot izveden; en velik izid pride skrajsan; o
   const m = most(() => ({ ok: true, besedilo: "i".repeat(30_000) }));
   const e = okolje({ model: [[1, 2, 3, 4].map((n) => klicMcp("x/isci", { n })).join("\n"), klicMcp("x/isci", { n: 5 }), "K."], odgovori: { "session/request_permission": () => ({ outcome: { outcome: "selected", optionId: vpr++ ? "dovoli" : "zavrni" } }) }, mcp: m.mcp });
   await e.poziv(await zMcp(e), "u".repeat(19_000));
-  assert.match(e.vhodi[2]!, /že izvedeni.*\{"n":2\}/);
+  assert.match(e.vhodi[2]!, /že poslani.*\{"n":2\}/);
   assert.doesNotMatch(e.vhodi[2]!, /\{"n":1\}/);
   const mcp = { ...m.mcp, orodja: async () => ({ orodja: Array.from({ length: 300 }, (_, i) => ({ streznik: "x", ime: i ? `o${i}` : "isci", opis: "", shema: "s".repeat(900) })), napake: [] }) };
   const imena = Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`${CWD}/${"d".repeat(190)}${i}.ts`, ""]));
   const f = okolje({ model: [klicMcp("x/isci", {}), "K."], odgovori: dovoli("vedno"), mcp, disk: imena });
   await f.klici("initialize", { protocolVersion: 1, clientCapabilities: {} });
   const s = (await f.klici("session/new", { cwd: CWD, mcpServers: [STR] })).result.sessionId as string;
-  await f.klici("session/prompt", { sessionId: s, prompt: [{ type: "text", text: "u".repeat(20_000) }, ...Array.from({ length: 49 }, (_, i) => ({ type: "resource", resource: { uri: `file:///zunaj/${"p".repeat(190)}${i}`, text: "t".repeat(400) } }))] });
+  const veliko = [{ type: "text", text: "u".repeat(20_000) }, ...Array.from({ length: 49 }, (_, i) => ({ type: "resource", resource: { uri: `file:///zunaj/${"p".repeat(190)}${i}`, text: "t".repeat(400) } }))];
+  await f.klici("session/prompt", { sessionId: s, prompt: veliko });
   assert.match(f.vhodi[1]!, /--- izid orodja x\/isci[^\n]*\ni{1000}/);
   assert.match(f.vhodi[1]!, /--- konec izida t1 ---/);
   for (const v of f.vhodi) assert.ok(v.length <= NAJVEC_VHODA_ACP, String(v.length));
+  // opomba o neupostevanem bloku ne izrine izida
+  const h = okolje({ model: [`${klicMcp("x/isci", {})}\n${nova("a.ts", "x")}`, "K."], odgovori: dovoli("vedno"), mcp, disk: imena });
+  await h.klici("initialize", { protocolVersion: 1, clientCapabilities: {} });
+  const t = (await h.klici("session/new", { cwd: CWD, mcpServers: [STR] })).result.sessionId as string;
+  await h.klici("session/prompt", { sessionId: t, prompt: veliko });
+  assert.match(h.vhodi[1]!, /niso bili upoštevani: a\.ts/);
+  assert.match(h.vhodi[1]!, /--- izid orodja x\/isci[^\n]*\ni{1000}/);
+  assert.ok(h.vhodi[1]!.length <= NAJVEC_VHODA_ACP);
   const g = okolje({ model: [async () => ({ ok: true, text: klicMcp("x/isci", {}), odrezano: true })], odgovori: dovoli("vedno"), mcp: most().mcp });
   await g.poziv(await zMcp(g), "a");
   assert.match(g.besedilo(), /ni bil cel/);
