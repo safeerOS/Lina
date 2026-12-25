@@ -60,6 +60,19 @@ describe("windows-preizkusi: rok in viden izpis", () => {
     }
   });
 
+  it("test.mjs: kljuci iz okolja racunalnika ne pridejo do preizkusov (sicer klicejo pravega ponudnika)", () => {
+    const prej = { ...process.env };
+    Object.assign(process.env, { OPENROUTER_API_KEY: "x", GEMINI_API_KEY: "x", TWILIO_AUTH_TOKEN: "x", LINA_KERNEL_TOKEN: "x", LINA_OSTANE: "da" });
+    let t: ReturnType<typeof tek> | undefined;
+    try {
+      t = tek('  if (process.env.LINA_OSTANE !== "da") throw new Error("okolje");\n  const k = Object.keys(process.env).filter((i) => /_API_KEY$|_TOKEN$/.test(i));\n  if (k.length) throw new Error(k.join());');
+      assert.equal(t.koda, 0, t.izpis);
+    } finally {
+      process.env = prej;
+      if (t) rmSync(t.koren, { recursive: true, force: true });
+    }
+  });
+
   const brezPravic = process.platform === "win32" || process.getuid?.() === 0;
   it("test.mjs: neuspelo brisanje zacasne mape ne spremeni kode izhoda", { skip: brezPravic ? "dovoljenja POSIX (ne Windows, ne root)" : false }, () => {
     const t = tek("  fs.chmodSync(m, 0o500);");
