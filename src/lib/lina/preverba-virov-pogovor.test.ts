@@ -9,7 +9,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import { asistentPogovor, naslovaLastnika, type SporociloAsistenta } from "./asistent-pogovor.server.ts";
+import { asistentPogovor, asistentZgodovina, naslovaLastnika, type SporociloAsistenta } from "./asistent-pogovor.server.ts";
 import { setupOwner } from "./auth.server.ts";
 import { nastaviDokumente } from "./dokumenti-podjetja.server.ts";
 import { shraniLastniStreznik } from "./keys.server.ts";
@@ -139,6 +139,8 @@ describe("preverba virov v poti pogovora", () => {
     assert.deepEqual(s.viri, [{ id: "D1", naslov: "vzdrzevanje.txt", ime: "odsek 1", izsek: "Garancija za popravila velja šest mesecev od dneva popravila." }]);
     assert.equal(s.brezPreverjenihVirov, undefined);
     assert.deepEqual(klikljiviNaslovi(s.besedilo), []);
+    // znacka prezivi shranitev: vmesnik bere zgodovino z diska
+    assert.deepEqual(zadnje(await asistentZgodovina(token, dir)).viri, s.viri);
     // dokument, ki ga odgovor ne navaja, ne dobi znacke
     odgovor = "Tega ne vem.";
     const brez = await asistentPogovor("Kako dolga je garancija za popravila?", token, dir);
