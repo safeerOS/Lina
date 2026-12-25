@@ -352,6 +352,8 @@ test("mozgani agenta: dovolj je en delujoc svetovalec - prevzame, ko modela ni a
   // ni svetovalca: sporocilo ponudnika ostane; ni nicesar: jasno sporocilo
   assert.deepEqual((await tek({ ponudnik: ponudnik({ ok: false, sporocilo: "OpenRouter: ni dobroimetja" }), svetovalec: svetovalec(null), svetovalciPrvi: async () => false }))[0], { ok: false, sporocilo: "OpenRouter: ni dobroimetja" });
   assert.match(((await tek({ ponudnik: ponudnik(null), svetovalec: svetovalec(null), svetovalciPrvi: async () => false }))[0] as { sporocilo: string }).sporocilo, /ni izbranega modela in ni označenega svetovalca/);
+  // izbrani model vrze in svetovalca ni: sporocilo ne trdi, da model ni izbran
+  assert.deepEqual((await tek({ ponudnik: async () => { throw new Error("x"); }, svetovalec: svetovalec(null), svetovalciPrvi: async () => false }))[0], { ok: false, sporocilo: "izbrani model ni odgovoril" });
   // izjema v kateremkoli delu ne sesuje poteze
   assert.equal((await modelAcp("/ni", { ponudnik: async () => { throw new Error("x"); }, svetovalec: async () => { throw new Error("y"); }, svetovalciPrvi: async () => { throw new Error("z"); } })("s", "b", s)).ok, false);
 });
