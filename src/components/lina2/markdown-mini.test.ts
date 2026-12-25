@@ -64,3 +64,18 @@ test("goli naslov: dolg niz zaklepajev ne zamrzne izrisa, nevidni in obracalni z
   assert.equal(r[0]!.href, "https://a.si/");
   assert.equal(razclemiVrstico("https://a.si/x\u202Egpj.exe")[0]!.href, "https://a.si/x");
 });
+
+test("povezava [x](naslov): par oklepajev v naslovu ostane del naslova; brez para ne; hiter tudi ob dolgem nizu oklepajev", () => {
+  const a = (s: string) => razclemiVrstico(s).filter((v) => v.t === "a").map((v) => [v.v, v.href]);
+  assert.deepEqual(a("Glej [Merkur](https://sl.wikipedia.org/wiki/Merkur_(planet)) in dalje"), [["Merkur", "https://sl.wikipedia.org/wiki/Merkur_(planet)"]]);
+  assert.deepEqual(a("[a](https://a.si/x_(y)_(z)/k)"), [["a", "https://a.si/x_(y)_(z)/k"]]);
+  assert.deepEqual(a("[a](https://a.si/x) in [b](https://b.si/y)"), [["a", "https://a.si/x"], ["b", "https://b.si/y"]], "obicajni povezavi ostaneta loceni");
+  // gnezdeni oklepaji in oklepaj brez para niso povezava [x](…) z drugim ciljem, kot ga je pisec napisal
+  for (const s of ["[a](https://a.si/x_((y)))", "[a](https://a.si/x_(y)"]) assert.ok(!a(s).some(([v]) => v === "a"), s);
+  assert.deepEqual(a("[a](javascript:alert(1))"), []);
+  for (const s of [`[a](https://a.si/${"(".repeat(50_000)}`, `[a](https://a.si/${"()".repeat(50_000)}`, `[a](https://a.si/${"(x".repeat(50_000)})`]) {
+    const zac = performance.now();
+    razclemiVrstico(s);
+    assert.ok(performance.now() - zac < 1000, `${performance.now() - zac} ms`);
+  }
+});

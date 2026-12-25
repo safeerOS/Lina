@@ -27,7 +27,7 @@ export function veljavenNaslov(n: string): boolean {
   if (n.length > 2000 || !/^https:\/\/\S+$/.test(n) || /[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/.test(n) || n !== Buffer.from(n, "utf8").toString("utf8")) return false;
   const u = URL.canParse(n) ? new URL(n) : null;
   if (!u || u.username || u.password) return false;
-  // izrisovalnik mora narediti povezavo natanko na ta naslov, gol in v obliki [x](naslov): naslov, ki ga skrajsa (»…/5).«, oklepaj v poti),
+  // izrisovalnik mora narediti povezavo natanko na ta naslov, gol in v obliki [x](naslov): naslov, ki ga skrajsa (»…/5).«, oklepaj brez para),
   // bi ob preverbi zaprl vse povezave odgovora
   return [n, `[x](${n})`].every((b) => {
     const k = klikljiviNaslovi(b);
