@@ -41,7 +41,7 @@ export function zabeleziCakajoci(root: string, naloga: string, en: boolean, mapa
 export function dostaviZakljuceneIzide(
   root: string,
   preberi: (id: string) => Promise<Stanje | null>,
-  objavi: (besedilo: string) => Promise<void>,
+  objavi: (besedilo: string, naloga: string) => Promise<void>,
   sporocilo: (st: Stanje, en: boolean) => string,
 ): Promise<number> {
   return vVrsti(async () => {
@@ -60,7 +60,7 @@ export function dostaviZakljuceneIzide(
         ostanejo.push(v);
         continue;
       }
-      await objavi(sporocilo(st, v.en));
+      await objavi(sporocilo(st, v.en), v.naloga);
       dostavljenih++;
     }
     if (vsi.length !== ostanejo.length || dostavljenih) await writeJson(d, DATOTEKA, ostanejo);

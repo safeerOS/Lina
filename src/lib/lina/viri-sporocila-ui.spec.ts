@@ -24,6 +24,13 @@ describe("znacke virov pod odgovorom", () => {
     expect(html).toContain("&lt;a href=");
   });
 
+  it("spletni vir iz registra naloge: oznaka, ime strani, izsek in povezava na prebrani naslov; dokument z enakim naslovom ne", () => {
+    const html = izris({ viri: [{ id: "V1", naslov: "https://servis.example/cenik", ime: "Cenik", izsek: "Servis stane 40 EUR." }] });
+    expect(html).toContain('<summary>[V1] Cenik</summary><p>Servis stane 40 EUR.</p><a href="https://servis.example/cenik" target="_blank" rel="noopener noreferrer nofollow">https://servis.example/cenik</a>');
+    expect(izris({ viri: [{ id: "D1", naslov: "https://servis.example/cenik", izsek: "x" }] })).not.toContain("<a ");
+    expect(izris({ viri: [{ id: "V1", naslov: "javascript:alert(1)", izsek: "x" }] })).not.toContain("<a ");
+  });
+
   it("odgovor z nepreverjenimi viri dobi opombo; navaden odgovor ne dobi nicesar", () => {
     expect(izris({ brezPreverjenihVirov: true })).toBe(`<p class="lina-brez-virov">${sl2.pogBrezVirov}</p>`);
     expect(izris({})).toBe("");

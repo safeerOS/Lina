@@ -144,7 +144,7 @@ export type NalogaTeka = Pick<StanjeNaloge, "faza" | "odgovor" | "dogodki" | "ne
 
 export type OdvisnostiRutin = {
   preberiNalogo?: (root: string, nalogaId: string) => Promise<NalogaTeka | null>;
-  sporoci?: (root: string, besedilo: string) => Promise<void>;
+  sporoci?: (root: string, besedilo: string, nalogaId?: string) => Promise<void>;
 };
 
 const KONCNE_FAZE: ReadonlySet<StanjeNaloge["faza"]> = new Set(["koncano", "ustavljeno", "napaka"]);
@@ -206,9 +206,11 @@ const jezikRutin = async (root: string): Promise<"sl" | "en"> => {
   return (await razresiJezikUporabnika(root).catch(() => "sl")) === "en" ? "en" : "sl";
 };
 
-const privzetoSporoci = async (root: string, besedilo: string): Promise<void> => {
-  const { dodajSporociloLine } = await import("./asistent-pogovor.server.ts");
-  await dodajSporociloLine(root, besedilo, { izVirov: true });
+const privzetoSporoci = async (root: string, besedilo: string, nalogaId?: string): Promise<void> => {
+  const { dodajIzidNaloge, dodajSporociloLine } = await import("./asistent-pogovor.server.ts");
+  // izid rutine je odgovor modela po branju spleta: skozi preverbo virov kot vsak izid naloge
+  // glava »Rutina »ime«:« dobi svoj odstavek, sicer preverba ime v narekovajih bere kot navedek iz vira
+  await (nalogaId ? dodajIzidNaloge(root, besedilo.replace(/^([^\n]*?«:)[ \n]/, "$1\n\n"), nalogaId) : dodajSporociloLine(root, besedilo, { izVirov: true }));
 };
 
 /** Shranjeni izid, ce je zapis na disku veljaven (oblika datoteke ni zagotovljena). */
@@ -506,9 +508,9 @@ function zapisiZadnjiTek(root: string, id: string, nov: (prej: ZadnjiTekRutine |
  * Obvestilo za ze zapisan izid. Oznaka `neposlano` je na disku od zapisa izida in odide sele, ko Pogovor obvestilo sprejme; ob napaki ali
  * sesutju vmes naslednji tek poroca v celoti. Ponovnega posiljanja ni: po sesutju med zapisom v Pogovor in brisanjem oznake bi ga podvojilo.
  */
-async function obvesti(root: string, id: string, besedilo: string, odv: OdvisnostiRutin): Promise<void> {
+async function obvesti(root: string, id: string, besedilo: string, odv: OdvisnostiRutin, nalogaId?: string): Promise<void> {
   try {
-    await (odv.sporoci ?? privzetoSporoci)(root, besedilo);
+    await (odv.sporoci ?? privzetoSporoci)(root, besedilo, nalogaId);
     await spremeni(root, (seznam) => ({ seznam: seznam.map((r) => (r.id === id ? { ...r, neposlano: undefined } : r)), vrni: undefined }));
   } catch {
     // oznaka ostane
@@ -637,7 +639,7 @@ async function uskladiPrekinjeneTeke(root: string, odv: OdvisnostiRutin): Promis
       );
       if (!zapisano) continue;
       usklajene.add(r.id);
-      if (res?.sporocilo) await obvesti(root, r.id, res.sporocilo, odv);
+      if (res?.sporocilo) await obvesti(root, r.id, res.sporocilo, odv, res.nalogaId);
     } catch {
       // stanja naloge ni mogoce prebrati ali izida zapisati: zapis ostane, naslednji prehod poskusi znova (brez sporocila)
     } finally {
@@ -675,7 +677,7 @@ async function zazeniEnoRutino(root: string, id: string, izvedi: IzvediRutinoFn,
     if (res.caka) return;
     // napaka zapisa vrze pred sporocilom; rutina, izbrisana med tekom, izid vseeno sporoci
     await zapisiZadnjiTek(root, id, () => zapisIzida(res), res);
-    if (res.sporocilo) await obvesti(root, id, res.sporocilo, odv);
+    if (res.sporocilo) await obvesti(root, id, res.sporocilo, odv, res.nalogaId);
   } finally {
     // tudi ob napaki zapisa: rutina ne ostane »tece« v pomnilniku, zapis na disku razresi uskladitev
     vTeku.delete(kljucTeka(root, id));

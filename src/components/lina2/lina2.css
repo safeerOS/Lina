@@ -127,6 +127,8 @@
   color: var(--color-ink);
   overflow-wrap: anywhere;
 }
+.lina-vir > a { display: inline-block; margin-top: .25rem; padding-left: .6rem; color: var(--color-ink); text-decoration: underline; overflow-wrap: anywhere; }
+.lina-vir > a:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
 .lina-brez-virov { font-size: .8125rem; color: var(--color-moss); }
 
 .lina-gumb-majhen {

@@ -287,6 +287,11 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
     const s = await import("./splet-povezava.server.ts");
     return { razresi: s.razresiDns, povezava: s.poveziHttps };
   };
+  // Register virov naloge: izid spletnega orodja dobi oznako [Vn] (samo oznaka, ne navodilo); brez naloge ali ob napaki zapisa je ni
+  const oznakaVira = async (k: { nalogaId: string } | undefined, naslov: string, besedilo: string, ime?: string): Promise<string> => {
+    const id = await (await import("./viri-naloge.server.ts")).dodajVirNaloge(root, k?.nalogaId, naslov, besedilo, ime).catch(() => null);
+    return id ? `[${id}] ` : "";
+  };
   return [
     {
       razred: "branje",
@@ -497,11 +502,13 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         opis: "Spletno iskanje (Brave, lastnikov kljuc in mesecna meja). Vrne naslove, povezave in izvlecke. Poizvedba ne sme vsebovati zasebnih podatkov.",
         parametri: { type: "object", properties: { poizvedba: { type: "string", minLength: 2, maxLength: 600 } }, required: ["poizvedba"] },
       },
-      izvedi: async (a) => {
+      izvedi: async (a, k) => {
         const isci = odv.isci ?? (async (q: string) => (await import("./brave.server.ts")).iskanjeBrave(q, root));
         const viri = await isci(String(a.poizvedba)).catch(() => null);
         if (!viri?.length) return napaka("Iskanje ni uspelo: ni kljuca Brave (Nastavitve), dosezena mesecna meja ali ni zadetkov.");
-        return { ok: true, rezultat: viri.slice(0, 8).map((v) => `- ${v.naslov} (${v.url})\n  ${v.izvlecki.join(" ").slice(0, 600)}`).join("\n") };
+        const vrstice: string[] = [];
+        for (const v of viri.slice(0, 8)) vrstice.push(`- ${await oznakaVira(k, v.url, v.izvlecki.join(" "), v.naslov)}${v.naslov} (${v.url})\n  ${v.izvlecki.join(" ").slice(0, 600)}`);
+        return { ok: true, rezultat: vrstice.join("\n") };
       },
     },
     {
@@ -526,10 +533,10 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
           required: ["naslov", "cilj"],
         },
       },
-      izvedi: async (a) => {
+      izvedi: async (a, k) => {
         const brskaj = odv.brskaj ?? (async (n: string, c: string) => (await import("./tinyfish.server.ts")).brskajPrekTinyFish(n, c, root));
         const izid = await brskaj(String(a.naslov), String(a.cilj)).catch((e) => ({ ok: false as const, napaka: e instanceof Error ? e.message : "napaka" }));
-        return izid.ok ? { ok: true, rezultat: `Brskanje ${String(a.naslov).slice(0, 200)}:\n${izid.besedilo}` } : napaka(izid.napaka);
+        return izid.ok ? { ok: true, rezultat: `Brskanje ${await oznakaVira(k, String(a.naslov), izid.besedilo)}${String(a.naslov).slice(0, 200)}:\n${izid.besedilo}` } : napaka(izid.napaka);
       },
     },
     {
@@ -543,7 +550,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         opis: "Prebere eno javno spletno stran (samo https). Vrne vidno besedilo. Naslov ne sme vsebovati zasebnih podatkov.",
         parametri: { type: "object", properties: { naslov: { type: "string", maxLength: 2000 } }, required: ["naslov"] },
       },
-      izvedi: async (a) => {
+      izvedi: async (a, k) => {
         const naslov = String(a.naslov);
         // naloga 37: stran GitHuba kaze samo seznam map in licenco (lastnikov posnetek 27. 11. 2026) - kodo bere preberi_github
         if ((await import("./github-koda.ts")).razberiPovezavoGithub(naslov)) return napaka("To je povezava na kodo GitHub: uporabi orodje preberi_github z istim naslovom.");
@@ -560,7 +567,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
           besedilo = ((await tf(s.url).catch(() => null)) ?? "").trim();
           if (!besedilo) return napaka("Stran nima vidnega besedila (JavaScript); TinyFish ni na voljo ali ni uspel.");
         }
-        return { ok: true, rezultat: `Stran ${s.url}${s.naslov ? ` (${s.naslov})` : ""}:\n${besedilo.slice(0, 20_000)}` };
+        return { ok: true, rezultat: `Stran ${await oznakaVira(k, s.url, besedilo, s.naslov)}${s.url}${s.naslov ? ` (${s.naslov})` : ""}:\n${besedilo.slice(0, 20_000)}` };
       },
     },
     {
@@ -891,11 +898,11 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         opis: "Sveze novice: lastnikovi viri z zaslona Novice ali javni viri (RTV SLO, STA). Tema »danes« = novice dneva; druga tema = novice o njej (ce jih v virih ni, iskanje Brave, ce je kljuc). Vrne naslove, vire in povezave. Tema ne sme vsebovati zasebnih podatkov.",
         parametri: { type: "object", properties: { tema: { type: "string", minLength: 2, maxLength: 80 } }, required: ["tema"] },
       },
-      izvedi: async (a) => {
+      izvedi: async (a, k) => {
         const t = String(a.tema ?? "").trim().slice(0, 80);
         const tema = !t || /^(danes|dneva|novice dneva|vse)$/i.test(t) ? null : t;
         const { noviceZaPogovor } = await import("./novice.server.ts");
-        return { ok: true, rezultat: await noviceZaPogovor(tema, root, { ...(odv.novice ?? {}), ...(odv.isci ? { isci: odv.isci } : {}) }) };
+        return { ok: true, rezultat: await noviceZaPogovor(tema, root, { ...(odv.novice ?? {}), ...(odv.isci ? { isci: odv.isci } : {}), obPostavki: (p) => oznakaVira(k, p.povezava, p.naslov, p.vir) }) };
       },
     },
     {
@@ -2190,10 +2197,11 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
           required: ["streznik", "orodje"],
         },
       },
-      izvedi: async (a) => {
+      izvedi: async (a, k) => {
         const { pokliciMcpOrodje } = await import("./priklop-0264.server.ts");
         const args = a.argumenti && typeof a.argumenti === "object" && !Array.isArray(a.argumenti) ? (a.argumenti as Record<string, unknown>) : {};
         const r = await pokliciMcpOrodje(String(a.streznik ?? ""), String(a.orodje ?? ""), args, root);
+        if (r.ok) for (const n of r.naslovi ?? []) await oznakaVira(k, n, "", `MCP ${String(a.streznik ?? "").slice(0, 60)}`);
         return r.ok ? { ok: true, rezultat: r.besedilo } : napaka(r.napaka);
       },
     },

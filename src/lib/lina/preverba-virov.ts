@@ -259,13 +259,6 @@ export function precistiVireOdgovora(
     }
   }
 
-  const opombe = uporabljeni.map((id): Opomba => {
-    const v = poId.get(id)!;
-    const kje = Math.max(0, v.besedilo.indexOf(najdenNavedek.get(id) ?? "\u0000"));
-    const zacetek = Math.max(0, kje - 60);
-    const izsek = v.besedilo.slice(zacetek, zacetek + DOLZINA_IZSEKA).replace(/\s+/g, " ").trim();
-    return { id, naslov: v.naslov, ...(v.ime ? { ime: v.ime } : {}), izsek };
-  });
   // KONCNA PREVERBA, za njo se besedilo ne spreminja vec: kar bo izrisano klikljivo, mora biti dovoljeno. Ce izrisovalnika ni
   // mogoce vprasati (predolgo) ali je se kaj ostalo, velja zaprti svet: klikljiv ni noben naslov.
   const klikljivi = b.length <= NAJVEC_ZA_IZRISOVALNIK ? klikljiviNaslovi(b) : null;
@@ -275,5 +268,18 @@ export function precistiVireOdgovora(
     b = razorozi(b);
   }
   const imaPovezavo = cisto && klikljivi.length > 0;
+  // vir je uporabljen tudi, ce ga odgovor navede z naslovom namesto z oznako [Vn]: znacka ni odvisna od tega, kako model pise
+  if (cisto) for (const h of klikljivi) {
+    const vir = poNaslovu.get(h) ?? poNaslovu.get(h.split("#")[0]!);
+    if (vir && !uporabljeni.includes(vir.id)) uporabljeni.push(vir.id);
+  }
+
+  const opombe = uporabljeni.map((id): Opomba => {
+    const v = poId.get(id)!;
+    const kje = Math.max(0, v.besedilo.indexOf(najdenNavedek.get(id) ?? "\u0000"));
+    const zacetek = Math.max(0, kje - 60);
+    const izsek = v.besedilo.slice(zacetek, zacetek + DOLZINA_IZSEKA).replace(/\s+/g, " ").trim();
+    return { id, naslov: v.naslov, ...(v.ime ? { ime: v.ime } : {}), izsek };
+  });
   return { besedilo: b, opombe, nepreverjeno, brezVirov: opombe.length === 0 && !imaPovezavo };
 }
