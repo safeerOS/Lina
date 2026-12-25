@@ -12,19 +12,53 @@ export type Blok =
 
 const VARNA_POVEZAVA = /^https?:\/\/[^\s<>"']+$/i;
 
-// Povezava [x](naslov): en par oklepajev v naslovu je del naslova (Wikipedia »X_(y)«); prej se je naslov koncal pri prvem zaklepaju.
+/**
+ * Konec naslova v povezavi [x](naslov): prvi zaklepaj, ki nima svojega oklepaja v naslovu (Wikipedia »X_(y)«, tudi gnezdeno).
+ * -1: presledek, konec vrstice ali predolg naslov pred takim zaklepajem (oklepaj brez para) - to ni povezava [x](…).
+ */
+const NAJVEC_NASLOV = 2000;
+/** Za vsak polozaj vrstice konec naslova, ki bi se tam zacel; en prehod od konca (poskus na vsak »[x](« posebej je pri 200.000 znakih trajal sekunde). */
+function konciNaslovov(s: string): Int32Array {
+  const k = new Int32Array(s.length + 1).fill(-1);
+  for (let i = s.length - 1; i >= 0; i--) {
+    const z = s[i]!;
+    if (z === ")") k[i] = i;
+    else if (z === "(") {
+      const par = k[i + 1]!;
+      k[i] = par < 0 ? -1 : k[par + 1]!;
+    } else k[i] = /\s/.test(z) ? -1 : k[i + 1]!;
+  }
+  return k;
+}
+
 export function razclemiVrstico(s: string): Vrstica[] {
   const izhod: Vrstica[] = [];
-  const re = /(\*\*([^*\n]+)\*\*|`([^`\n]+)`|\[([^\[\]\n]+)\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)|(?<![*\w])\*([^*\n]+)\*(?![*\w])|(?<![\w/@.])(https:\/\/[^\s<>"'`*|\u200B-\u200F\u202A-\u202E\u2060-\u2069]+))/g;
+  const re = /(\*\*([^*\n]+)\*\*|`([^`\n]+)`|\[([^\[\]\n]+)\]\((?=(https?:\/\/))|(?<![*\w])\*([^*\n]+)\*(?![*\w])|(?<![\w/@.])(https:\/\/[^\s<>"'`*|\u200B-\u200F\u202A-\u202E\u2060-\u2069]+))/g;
   let zadnji = 0;
+  let konci: Int32Array | undefined;
   let m: RegExpExecArray | null;
   while ((m = re.exec(s)) !== null) {
     if (m.index > zadnji) izhod.push({ t: "x", v: s.slice(zadnji, m.index) });
     if (m[2] !== undefined) izhod.push({ t: "b", v: m[2] });
     else if (m[3] !== undefined) izhod.push({ t: "k", v: m[3] });
     else if (m[4] !== undefined && m[5] !== undefined) {
-      if (VARNA_POVEZAVA.test(m[5])) izhod.push({ t: "a", v: m[4], href: m[5] });
-      else izhod.push({ t: "x", v: m[0] });
+      const od = m.index + m[0].length;
+      konci ??= konciNaslovov(s);
+      const konec = konci[od]! - od > NAJVEC_NASLOV ? -1 : konci[od]!;
+      const href = konec > od ? s.slice(od, konec) : "";
+      if (href && VARNA_POVEZAVA.test(href)) {
+        izhod.push({ t: "a", v: m[4], href });
+        zadnji = re.lastIndex = konec + 1;
+      } else if (konec > od) {
+        // zaprta, a ne varna povezava (narekovaj, <>): cela ostane besedilo, kot prej
+        izhod.push({ t: "x", v: s.slice(m.index, konec + 1) });
+        zadnji = re.lastIndex = konec + 1;
+      } else {
+        // brez zaklepaja: »[x](« ostane besedilo, naslov za njim se obravnava kot goli naslov
+        izhod.push({ t: "x", v: m[0] });
+        zadnji = od;
+      }
+      continue;
     } else if (m[6] !== undefined) izhod.push({ t: "i", v: m[6] });
     else if (m[7] !== undefined) {
       // goli naslov: locilo na koncu in zaklepaj brez para sta del stavka, ne naslova

@@ -70,12 +70,19 @@ test("povezava [x](naslov): par oklepajev v naslovu ostane del naslova; brez par
   assert.deepEqual(a("Glej [Merkur](https://sl.wikipedia.org/wiki/Merkur_(planet)) in dalje"), [["Merkur", "https://sl.wikipedia.org/wiki/Merkur_(planet)"]]);
   assert.deepEqual(a("[a](https://a.si/x_(y)_(z)/k)"), [["a", "https://a.si/x_(y)_(z)/k"]]);
   assert.deepEqual(a("[a](https://a.si/x) in [b](https://b.si/y)"), [["a", "https://a.si/x"], ["b", "https://b.si/y"]], "obicajni povezavi ostaneta loceni");
-  // gnezdeni oklepaji in oklepaj brez para niso povezava [x](…) z drugim ciljem, kot ga je pisec napisal
-  for (const s of ["[a](https://a.si/x_((y)))", "[a](https://a.si/x_(y)"]) assert.ok(!a(s).some(([v]) => v === "a"), s);
+  assert.deepEqual(a("[a](https://a.si/x_((y))) in [b](https://b.si/(1(2(3)))/k)"), [["a", "https://a.si/x_((y))"], ["b", "https://b.si/(1(2(3)))/k"]], "gnezdeno");
+  // oklepaj brez para: ni povezava [x](…); naslov ostane klikljiv kot goli naslov, cilj je to, kar je napisano
+  assert.deepEqual(a("[a](https://a.si/x_(y) in dalje"), [["https://a.si/x_(y)", "https://a.si/x_(y)"]]);
+  assert.deepEqual(a("[a](https://a.si/x_(y"), [["https://a.si/x_(y", "https://a.si/x_(y"]]);
+  assert.deepEqual(a("[a](https://a.si/x y)"), [["https://a.si/x", "https://a.si/x"]], "presledek v naslovu ni povezava [x](…)");
+  assert.deepEqual(a("[a]() in [b](https://)"), []);
+  assert.deepEqual(a(`[a](https://a.si/")`), [], "zaprta nevarna povezava ostane besedilo");
+  assert.deepEqual(razclemiVrstico(`[a](https://a.si/<b>) x`).map((v) => v.v).join(""), "[a](https://a.si/<b>) x");
+  assert.deepEqual(a(`[a](https://a.si/${"x".repeat(2100)})`).map(([v]) => v === "a"), [false], "predolg naslov ni povezava [x](…)");
   assert.deepEqual(a("[a](javascript:alert(1))"), []);
-  for (const s of [`[a](https://a.si/${"(".repeat(50_000)}`, `[a](https://a.si/${"()".repeat(50_000)}`, `[a](https://a.si/${"(x".repeat(50_000)})`]) {
+  for (const s of [`[a](https://a.si/${"(".repeat(50_000)}`, `[a](https://a.si/${"()".repeat(50_000)}`, `[a](https://a.si/${"(x".repeat(50_000)})`, "[a](https://a.si/".repeat(12_000), "[a](https://a.si/(".repeat(12_000) + ")".repeat(12_000), "[a](http://".repeat(18_000), "[a](https://a/<".repeat(13_000), "[a](https://*".repeat(15_000), "[a](http://a/(".repeat(14_000)]) {
     const zac = performance.now();
     razclemiVrstico(s);
-    assert.ok(performance.now() - zac < 1000, `${performance.now() - zac} ms`);
+    assert.ok(performance.now() - zac < 400, `${performance.now() - zac} ms`);
   }
 });
