@@ -29,7 +29,7 @@ test("pretakanje: osnutek se izrise z markdownom, osvezitev ~100 ms brez kopicen
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("./pogovor.tsx", import.meta.url), "utf8");
   const osn = src.slice(src.indexOf('data-osnutek="true"'), src.indexOf('t("pogovorOsnutek")'));
-  assert.ok(osn.includes("<MarkdownMini besedilo={osnutek} />"));
+  assert.ok(osn.includes("<MarkdownMini besedilo={osnutek} brezPovezav />"));
   const poll = src.slice(src.indexOf("osnutekOdgovoraFn()") - 300, src.indexOf("osnutekOdgovoraFn()") + 200);
   assert.match(poll, /\}, 100\);/);
   assert.ok(poll.includes("if (vTeku) return;"));
@@ -43,7 +43,7 @@ test("pretakanje: osnutek je viden tudi v polnem pogovoru, ne samo v kompaktnem 
   const zaKompakt = polni.slice(polni.indexOf("\n  return (", polni.indexOf("lina-odgovor-gumbi")));
   const osn = zaKompakt.indexOf('data-osnutek="true"');
   assert.ok(osn > 0, "polni pogled nima osnutka");
-  assert.ok(zaKompakt.slice(osn, osn + 600).includes("<MarkdownMini besedilo={osnutek} />"));
+  assert.ok(zaKompakt.slice(osn, osn + 600).includes("<MarkdownMini besedilo={osnutek} brezPovezav />"));
   // Z6 (posvet zasnove 19. 12. 2026): kazalnik razmisljanja je v eni vrstici stanja nad vnosnim poljem (ZnakStanja), pod pogovorom
   assert.ok(osn < zaKompakt.indexOf("<ZnakStanja"), "osnutek mora biti pred kazalnikom razmisljanja");
 });

@@ -65,7 +65,8 @@ import { NAVODILO_NOVIC, jeOdgovorNovic, vprasanjeONovicah } from "./novice-pogo
 import { noviceZaPogovor, type NovicePogovorOdv } from "./novice.server.ts";
 import { razresiJezikUporabnika } from "./jezik.server.ts";
 import { iskanjeDokumentovAktivno, poisciVDokumentih } from "./dokumenti-podjetja.server.ts";
-import { jeVprasanjeODokumentih, odsekDokumentov, preveriViriOdgovora } from "./dokumenti-viri.ts";
+import { cistoIme as cistoImeDokumenta, jeVprasanjeODokumentih, navedeniDokumenti, odsekDokumentov, preveriViriOdgovora } from "./dokumenti-viri.ts";
+import { klikljiviNaslovi, precistiVireOdgovora, type Opomba } from "./preverba-virov.ts";
 import { GLAVA_OSNUTKA, GLAVA_POSTE, obdelajPostoVPogovoru, razberiNameroPoste } from "./posta-pogovor.server.ts";
 import { existsSync } from "node:fs";
 import { readdir } from "node:fs/promises";
@@ -83,7 +84,12 @@ import path from "node:path";
 import { jePonudbaPotrditve, jePotrditevMcp, jeVprasanje, oznaciCakajoce, POTRDI_V_LINI } from "./ponudba-potrditve.ts";
 import { odsekLekcij } from "./priklop-0264.server.ts";
 export { POTRDI_V_LINI };
-export type SporociloAsistenta = { vloga: "lastnik" | "lina"; besedilo: string; cas: string; izPriponke?: true; izVirov?: true; zasebno?: boolean; samoPrikaz?: true; mozgani?: OznakaMozganov; cakaPotrditev?: true; izPovezaveOS?: true };
+export type SporociloAsistenta = { vloga: "lastnik" | "lina"; besedilo: string; cas: string; izPriponke?: true; izVirov?: true; zasebno?: boolean; samoPrikaz?: true; mozgani?: OznakaMozganov; cakaPotrditev?: true; izPovezaveOS?: true; viri?: Opomba[]; brezPreverjenihVirov?: true };
+
+/** Naslovi, ki jih je v tem pogovoru vtipkal lastnik sam (ne sporocila prek povezave OS): samo ti (in naslovi virov) smejo biti v odgovoru modela klikljivi. */
+export function naslovaLastnika(zgodovina: readonly SporociloAsistenta[], novo: string): string[] {
+  return [...zgodovina.filter((s) => s.vloga === "lastnik" && !s.izPovezaveOS).map((s) => s.besedilo), novo].flatMap((b) => (b.length <= 200_000 ? klikljiviNaslovi(b) : []));
+}
 
 const DATOTEKA = "asistent.json";
 export const MEJA_SPOROCIL = 200;
@@ -1354,7 +1360,8 @@ async function zPrekinitvijo(args: Parameters<typeof asistentPogovorNotranji>): 
     const ustavljeno = en ? BESEDILO_USTAVLJENO.en : BESEDILO_USTAVLJENO.sl;
     const opomba = !e.zapisano ? ustavljeno : `${ustavljeno} ${en ? "Learning data from this message had already been saved; check it in Settings." : "Učni podatki tega sporočila so bili takrat že shranjeni; preverite jih v Nastavitvah."}`;
     // kar je prislo, ostane (varno filtrirano), z opombo, da odgovor ni dokoncan; »Ponovno generiraj« je pod njim
-    const sporocilo = delnoBesedilo ? `${delnoBesedilo} …\n\n${opomba}` : opomba;
+    // ustavljen osnutek je besedilo modela: ista preverba virov kot pri dokoncanem odgovoru
+    const sporocilo = delnoBesedilo ? precistiVireOdgovora(`${delnoBesedilo} …\n\n${opomba}`, [], { dovoljeniNaslovi: naslovaLastnika([], stanje.izPovezaveOS ? "" : args[0]) }).besedilo : opomba;
     const cas = new Date().toISOString();
     // lastnikovo sporočilo ostane, da »Ponovno generiraj« velja zanj; korak zasebne učne ure je tudi tu podatek (kot v zakljuci)
     const zasebnaUra = (e.zapisano || (await ucenjeLHUraOdprta(root).catch(() => true))) && (await nacinZasebnega(root)) !== "samodejno";
@@ -1454,7 +1461,7 @@ async function asistentPogovorNotranji(
   if (imaPriponke || vsiliKandidat !== undefined) (await import("./lokalni-ukazi.server.ts")).zavrziCakajociKlik(root);
   if (imaPriponke) {
     await zavrziPaketPredlog(root);
-    return pogovorSPriponkami(root, zgodovina, besedilo, priponke);
+    return pogovorSPriponkami(root, zgodovina, besedilo, priponke, undefined, undefined, izPovezaveOS);
   }
   // Celotno besedilo do 4000 znakov ohranimo za razvrstitev namere in cilj Projekta (v klepetni model gre največ MEJA_BESEDILA = 2000)
   const polnoBesedilo = besedilo.trim().slice(0, 4000);
@@ -1838,7 +1845,7 @@ async function asistentPogovorNotranji(
       // »(n8n ID: …)« v odgovoru bi lastnikov naslednji »da« vezal na star predlog (obdelajNeposredniN8n bere zadnje Linino sporočilo)
       const brezEnot = await ucenjeLHEnoteBrezDodatka(root, novo, zgodovina, (await razresiJezikUporabnika(root)) === "en");
       const opombe = [brezEnot, iz.ok ? await opombaIzpuscenih(zaOblak) : null].filter((x) => x).map((x) => `\n\n(${x})`).join("");
-      return iz.ok ? zakljuci(brezOznak(iz.besedilo).replace(/\(n8n ID:[^)]*\)/gi, "") + opombe, celo, zaSvetovalce.some((s) => zasebna.has(s)) ? { zasebno: true } : {}) : { ok: false, sporocilo: iz.sporocilo, zgodovina };
+      return iz.ok ? zakljuci(precistiVireOdgovora(brezOznak(iz.besedilo).replace(/\(n8n ID:[^)]*\)/gi, "") + opombe, [], { dovoljeniNaslovi: naslovaLastnika(zgodovina, izPovezaveOS ? "" : novo) }).besedilo, celo, zaSvetovalce.some((s) => zasebna.has(s)) ? { zasebno: true } : {}) : { ok: false, sporocilo: iz.sporocilo, zgodovina };
     }
   }
   const izbranZaPogovor = (zasebnoLokalno ? nacrt?.red[0] : await pogovorBrain(root)) ?? nacrt?.red[0] ?? null;
@@ -1918,7 +1925,7 @@ async function asistentPogovorNotranji(
     // z ISTIM nacrtom modela kot navadno sporocilo.
     const oznaka = `[GitHub: ${povezave.map((p) => `${p.lastnik}/${p.repo}`).join(", ")}]`;
     try {
-      return await pogovorSPriponkami(root, zgodovina, `${novo}\n\n[program: ${glave.join(" ")}]`, undefined, { besedila, oznaka }, nacrt);
+      return await pogovorSPriponkami(root, zgodovina, `${novo}\n\n[program: ${glave.join(" ")}]`, undefined, { besedila, oznaka }, nacrt, izPovezaveOS);
     } catch (napaka: unknown) {
       if (napaka instanceof PrekinjenoLastnik) throw napaka;
       // koda je prebrana, spodletel je odgovor modela: lastnik dobi povzetek branja in jasno sporocilo, v dnevnik gre vzrok
@@ -2184,6 +2191,8 @@ async function asistentPogovorNotranji(
   // slepi pregled 56 (6): z dokumenti v oknu odgovor modela ne sme nositi oznake potrditve »(n8n ID: …)« (»da« bi potrdil tuj predlog)
   // krog 2 (2): s podatkom v oknu (tudi iz zgodovine) model ne sme ponoviti oznake potrditve; prave doda koda pozneje
   if (podatekVOknu) cisto = brezOznakePotrditveN8n(cisto);
+  // znacke virov v vmesniku: kateri odseki dokumentov so navedeni (pred zamenjavo oznak [Dn])
+  const viriDokumentov: Opomba[] = navedeniDokumenti(cisto, dokumenti).map((z) => ({ id: `D${dokumenti.indexOf(z) + 1}`, naslov: cistoImeDokumenta(z.ime), ime: `odsek ${z.odsek}`, izsek: z.besedilo.replace(/\s+/g, " ").trim().slice(0, 280) }));
   if (dokumenti.length) cisto = preveriViriOdgovora(cisto, dokumenti).besedilo;
   // z vsebino dokumentov v oknu (kot pri priponkah) oznake ne pripravijo predloga - claude-code, gradnja, n8n, ucenje se samo odstranijo
   // (slepi pregled 56 (5)); neposredni ukazi lastnika gredo mimo modela
@@ -2286,11 +2295,14 @@ async function asistentPogovorNotranji(
   const sPredlogom = predlog ? `${sPovratkom}\n\n${predlog}` : sPovratkom;
   // NALOGA-85: ob 80 % dnevne meje placljivih modelov enkrat opozorilo v pogovoru
   const opozoriloMeje = sPredlogom ? await opozoriloDnevneMeje(jezik === "en" ? "en" : "sl", { dir: root }).catch(() => null) : null;
-  const odgovor = opozoriloMeje ? `${sPredlogom}\n\n${opozoriloMeje}` : sPredlogom;
+  // Preverba virov (lastnik 25. 12. 2026) na natanko tistem nizu, ki se shrani in izrise; za njo se besedilo ne spreminja vec.
+  // Pogovor nima registra virov: klikljiv je samo naslov, ki ga je dal lastnik sam, izmisljene opombe so odstranjene.
+  const preverbaVirov = precistiVireOdgovora(opozoriloMeje ? `${sPredlogom}\n\n${opozoriloMeje}` : sPredlogom, [], { dovoljeniNaslovi: naslovaLastnika(zgodovina, izPovezaveOS ? "" : novo) });
+  const odgovor = preverbaVirov.besedilo;
   const nova = await dodajVPogovor(root, [
     { ...oznakaOS, vloga: "lastnik" as const, besedilo: celo, cas },
     // slepi pregled 56 (4): odgovor iz dokumentov je podatek (izVirov): ne v povzetek, naslednje sporocilo ostane pod varovali podatka
-    { vloga: "lina" as const, besedilo: odgovor || "…", cas: new Date().toISOString(), ...(izbira ? { mozgani: izbira.mozgani } : {}), ...(brezDok ? {} : { izVirov: true as const }) },
+    { vloga: "lina" as const, besedilo: odgovor || "…", cas: new Date().toISOString(), ...(izbira ? { mozgani: izbira.mozgani } : {}), ...(brezDok ? {} : { izVirov: true as const }), ...(viriDokumentov.length ? { viri: viriDokumentov } : preverbaVirov.nepreverjeno.length ? { brezPreverjenihVirov: true as const } : {}) },
     // v spomin pogovorov ob dokumentih samo kratek zapis z imeni virov (vsebina dokumenta ne postane trajni spomin)
     // zasebni podatki (lokalni model po pravilu »zasebno samo lokalno«): v spomin samo zapis, ne odgovor iz njih
   ], zasebenObrat, [
@@ -2418,6 +2430,8 @@ async function pogovorSPriponkami(
   prebrano?: { besedila: PripravljenoBesedilo[]; oznaka: string },
   /** 29. 11. 2026 (ena pot): nacrt izbire po zahtevnosti iz glavne poti (naloga 42); brez njega izbrani model za pogovor. */
   nacrt?: NacrtMozganov | null,
+  /** Sporocilo je prislo prek povezave OS: njegovi naslovi niso lastnikovi (preverba virov). */
+  izPovezaveOS = false,
 ): Promise<{ ok: boolean; sporocilo: string; zgodovina: SporociloAsistenta[]; mejaPorabe?: true; privolitev?: ProsnjaPrivolitve }> {
   // kot glavna pot: brez izbranega modela prvi kandidat nacrta; priponka/GitHub je podatek tretjih - nikoli brezplacni model
   // A8: klic s pravimi priponkami nacrta ne poda - izracuna se tukaj (zaupno: priponka je podatek tretjih), sele ko izbranega modela ni
@@ -2607,12 +2621,15 @@ async function pogovorSPriponkami(
     ? `\n\n(${jezik === "en" ? `Your request was shortened to ${MEJA_ZAHTEVE_S_PRIPONKO} characters.` : `Tvoja zahteva je bila skrajšana na ${MEJA_ZAHTEVE_S_PRIPONKO} znakov.`})`
     : "";
   const izpust = opombaIzpuscenega([...dokumenti.izpusti, ...iz.besedila.map((b): IzpustPriponke => ({ ime: b.ime, izpusceno: [...(b.skrajsano ? (["skrajsano"] as const) : []), ...(b.besedilo.includes("\uFFFD") ? (["znaki"] as const) : [])] }))], jezik === "en");
-  const odgovor = (opozoriloMeje ? `${sPovratkomPriponke}\n\n${opozoriloMeje}` : sPovratkomPriponke) + skrajsano + (izpust ? `\n\n(${izpust})` : "");
+  // preverba virov kot na glavni poti, na koncnem nizu: naslov iz vsebine priponke ni preverjen vir, klikljiv je samo naslov lastnika
+  const preverbaVirov = precistiVireOdgovora((opozoriloMeje ? `${sPovratkomPriponke}\n\n${opozoriloMeje}` : sPovratkomPriponke) + skrajsano + (izpust ? `\n\n(${izpust})` : ""), [], { dovoljeniNaslovi: naslovaLastnika(zgodovina, izPovezaveOS ? "" : besedilo) });
+  const odgovor = preverbaVirov.besedilo;
   const zapisLastnika = `${besedilo.trim().slice(0, MEJA_ZAHTEVE_S_PRIPONKO)}${besedilo.trim() ? "\n" : ""}${oznaka}`;
   const cas = new Date().toISOString();
   const nova = await dodajVPogovor(root, [
-    { vloga: "lastnik" as const, besedilo: zapisLastnika, cas },
-    { vloga: "lina" as const, besedilo: odgovor, cas: new Date().toISOString(), izPriponke: true as const, ...(izbira && !odgovorilSvetovalec ? { mozgani: izbira.mozgani } : {}) },
+    // oznaka povezave OS ostane tudi tu: brez nje bi naslednji obrat naslove tega sporocila stel za lastnikove (preverba virov)
+    { ...(izPovezaveOS ? { izPovezaveOS: true as const } : {}), vloga: "lastnik" as const, besedilo: zapisLastnika, cas },
+    { vloga: "lina" as const, besedilo: odgovor, cas: new Date().toISOString(), izPriponke: true as const, ...(izbira && !odgovorilSvetovalec ? { mozgani: izbira.mozgani } : {}), ...(preverbaVirov.nepreverjeno.length ? { brezPreverjenihVirov: true as const } : {}) },
     // naloga 46 (slepi pregled N6): odgovor na kodo GitHub lahko nosi besedilo iz zlonamernega repozitorija - v trajni spomin gre samo
     // dejstvo (kot pri novicah), ne Linina beseda
   ], true, [

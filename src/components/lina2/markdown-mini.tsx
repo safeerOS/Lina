@@ -1,17 +1,18 @@
 import { Fragment, type ReactNode } from "react";
 import { razclemiMarkdown, type Blok, type Vrstica } from "./markdown-mini.ts";
 
-function vrstica(v: Vrstica[]): ReactNode {
+function vrsticaZ(v: Vrstica[], brezPovezav: boolean): ReactNode {
   return v.map((x, k) =>
     x.t === "b" ? <strong key={k}>{x.v}</strong>
     : x.t === "i" ? <em key={k}>{x.v}</em>
     : x.t === "k" ? <code key={k} className="rounded bg-[var(--color-sheet)] px-1 py-0.5 text-[0.92em]">{x.v}</code>
-    : x.t === "a" ? <a key={k} href={x.href} target="_blank" rel="noopener noreferrer nofollow" className="underline">{x.v}</a>
+    : x.t === "a" && !brezPovezav ? <a key={k} href={x.href} target="_blank" rel="noopener noreferrer nofollow" className="underline">{x.v}</a>
     : <Fragment key={k}>{x.v}</Fragment>,
   );
 }
 
-function blok(b: Blok, k: number): ReactNode {
+function blok(b: Blok, k: number, brezPovezav: boolean): ReactNode {
+  const vrstica = (v: Vrstica[]) => vrsticaZ(v, brezPovezav);
   switch (b.t) {
     case "odstavek":
       return <p key={k} className="mb-[.75em] last:mb-0">{b.vrstice.map((v, i) => <Fragment key={i}>{i > 0 ? <br /> : null}{vrstica(v)}</Fragment>)}</p>;
@@ -40,7 +41,10 @@ function blok(b: Blok, k: number): ReactNode {
   }
 }
 
-/** Varen izris odgovora Line (C1): React vozlišča, brez surovega HTML-ja. */
-export function MarkdownMini({ besedilo }: { besedilo: string }) {
-  return <>{razclemiMarkdown(besedilo).map(blok)}</>;
+/**
+ * Varen izris odgovora Line (C1): React vozlišča, brez surovega HTML-ja. brezPovezav: osnutek med pretakanjem še ni šel skozi
+ * preverbo virov, zato povezava v njem ni klikljiva (ostane besedilo).
+ */
+export function MarkdownMini({ besedilo, brezPovezav = false }: { besedilo: string; brezPovezav?: boolean }) {
+  return <>{razclemiMarkdown(besedilo).map((b, k) => blok(b, k, brezPovezav))}</>;
 }
