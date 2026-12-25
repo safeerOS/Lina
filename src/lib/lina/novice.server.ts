@@ -39,7 +39,7 @@ import {
   type Postavka,
   type Vir,
 } from "./novice.ts";
-import { NOVIC_V_ODGOVORU, PRIVZETI_VIRI_NOVIC, izmenicnoPoVirih, odgovorNovic, poTemi, type NovicaOdgovora } from "./novice-pogovor.ts";
+import { NOVIC_V_ODGOVORU, PRIVZETI_VIRI_NOVIC, cistaPovezava, cistNaslov, izmenicnoPoVirih, odgovorNovic, poTemi, type NovicaOdgovora } from "./novice-pogovor.ts";
 import { callProvider, hideSecret } from "./providers.ts";
 import { MEJA_BAJTOV, MEJA_SKOKOV, jeZasebniIp, razberiNaslov, type SpletOdgovor, type SpletPovezava, type SpletZahteva } from "./splet.ts";
 import { poveziHttps, razresiDns } from "./splet-povezava.server.ts";
@@ -439,6 +439,8 @@ export type NovicePogovorOdv = Partial<NoviceOdv> & {
   /** Iskanje Brave za »novice o X« (preizkus); privzeto iskanjeBrave z lastnikovim kljucem. */
   isci?: (poizvedba: string) => Promise<{ url: string; naslov: string; izvlecki: string[] }[] | null>;
   imaBrave?: () => Promise<boolean>;
+  /** Vsaka postavka, ki pride v odgovor, s preciscano povezavo (register virov naloge). */
+  obPostavki?: (p: NovicaOdgovora) => Promise<unknown>;
 };
 
 /** Privzeti javni viri: en prenos na 10 min za cel proces (vsebina je javna, enaka za vse); shrani se samo uspeh vsaj enega vira. */
@@ -500,6 +502,15 @@ export async function noviceZaPogovor(tema: string | null, dir?: string, odv: No
     const zadetki = (await isci(`novice ${tema}`).catch(() => null)) ?? [];
     postavke = zadetki.slice(0, NOVIC_V_ODGOVORU).map((z) => ({ naslov: z.naslov, povezava: z.url, vir: "splet" }));
     izIskanja = postavke.length > 0;
+  }
+  if (odv.obPostavki) {
+    // iste postavke, kot jih izpise odgovorNovic
+    const prikazane = (l: NovicaOdgovora[]) => l.flatMap((p) => {
+      const povezava = cistaPovezava(p.povezava);
+      return cistNaslov(p.naslov) && povezava ? [{ ...p, povezava }] : [];
+    });
+    const izbrane = prikazane(postavke.slice(0, NOVIC_V_ODGOVORU));
+    for (const p of izbrane.length ? izbrane : tema ? prikazane(splosne.slice(0, 3)) : []) await odv.obPostavki(p);
   }
   return odgovorNovic({ tema, postavke, splosne, viri, privzeti, izIskanja, brave });
 }

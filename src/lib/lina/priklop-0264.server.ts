@@ -217,7 +217,7 @@ function ovijIzidMcp(surovo: string, izvor: string): {
 }
 
 export type IzidMcpKlica =
-  | { ok: true; besedilo: string; nezaupano: boolean; vzorciVbrizga: string[] }
+  | { ok: true; besedilo: string; nezaupano: boolean; vzorciVbrizga: string[]; naslovi?: string[] }
   | { ok: false; napaka: string };
 
 /** Vrne seznam dovoljenih orodij enega dovoljenega lokalnega MCP streznika (privzeti seznam streznikov je prazen). */
@@ -252,7 +252,21 @@ export async function pokliciMcpOrodje(
     const rezultat = await odj.pokliciOrodje(imeOrodja, argumenti);
     const surovo = typeof rezultat === "string" ? rezultat : JSON.stringify(rezultat ?? null);
     const ovito = ovijIzidMcp(surovo, `mcp://${idStreznika}/${imeOrodja}`);
-    return { ok: true, ...ovito };
+    // isError (specifikacija MCP): orodje je spodletelo; sporocilo napake lahko ponovi argumente modela, zato to ni uspel izid
+    if (rezultat && typeof rezultat === "object" && (rezultat as { isError?: unknown }).isError === true) return { ok: false, napaka: `Streznik MCP je javil napako orodja: ${ovito.besedilo}` };
+    // naslovi iz SUROVEGA izida streznika (pred ovojem in rezom): register virov naloge, da ostane klikljiv naslov, ki ga je klic ustvaril (npr. PR)
+    const { veljavenNaslov } = await import("./viri-naloge.server.ts");
+    // samo cela beseda (med presledki) v nizu razclenjenega izida; nic se ne reze, zato ne nastane naslov, ki ga streznik ni vrnil
+    const nizi: string[] = [];
+    const zberi = (x: unknown, globina: number): void => {
+      if (nizi.length >= 500 || globina > 8) return;
+      if (typeof x === "string") {
+        if (x.length <= 20_000) nizi.push(x);
+      } else if (x && typeof x === "object") for (const y of Object.values(x)) zberi(y, globina + 1);
+    };
+    zberi(rezultat, 0);
+    const naslovi = [...new Set(nizi.flatMap((n) => n.split(/[^\S\uFEFF]+/)).map((b) => b.replace(/[.,;:!?]+$/, "")))].filter(veljavenNaslov).slice(0, 20);
+    return { ok: true, ...ovito, naslovi };
   } catch (err) {
     return { ok: false, napaka: err instanceof Error ? err.message : "Napaka klica MCP orodja." };
   } finally {

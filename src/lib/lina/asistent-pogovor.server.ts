@@ -479,10 +479,25 @@ export async function zapisiLokalniUkaz(root: string, ukaz: UkazStreznika, besed
  * Izjema sta stalni besedili Kernela: lina-kernel.server.ts je zascitena datoteka, zato odlocitev zanju stoji tu.
  */
 const STALNO_KERNELA: ReadonlySet<string> = new Set(["Orodja računalnika sem zagnala.", "Orodja računalnika sem ugasnila."]);
-export async function dodajSporociloLine(dir: string, besedilo: string, o: { izVirov?: boolean; zasebno?: boolean } = {}): Promise<void> {
+/**
+ * Izid naloge ali rutine v pogovor gre VEDNO skozi preverbo virov: klikljivi so samo naslovi iz registra te naloge in lastnikovi;
+ * sporocilo dobi znacke virov. V register vpisujejo orodja ob klicu, iz surovih podatkov (Brave, TinyFish, branje strani, postavke
+ * novic, izid lastnikovega streznika MCP); shranjeno besedilo izidov orodij se NE bere (ovoj in rez ga spremenita).
+ * Prazen ali neberljiv register pomeni zaprti svet, ne »brez preverbe«: prazen je tudi po ponovni dostavi ali izrinjenju.
+ */
+export async function dodajIzidNaloge(dir: string, besedilo: string, nalogaId: string): Promise<void> {
+  const root = resolveDataDir(dir);
+  const vn = await import("./viri-naloge.server.ts");
+  const viri = await vn.viriNaloge(root, nalogaId).catch(() => []);
+  const p = precistiVireOdgovora(besedilo, viri, { dovoljeniNaslovi: naslovaLastnika(await preberiZgodovino(root), "") });
+  await dodajSporociloLine(root, p.besedilo, { izVirov: true, ...(p.opombe.length ? { viri: p.opombe } : p.nepreverjeno.length ? { brezPreverjenihVirov: true as const } : {}) });
+  await vn.pozabiVireNaloge(root, nalogaId).catch(() => undefined);
+}
+
+export async function dodajSporociloLine(dir: string, besedilo: string, o: { izVirov?: boolean; zasebno?: boolean; viri?: Opomba[]; brezPreverjenihVirov?: true } = {}): Promise<void> {
   const root = resolveDataDir(dir);
   await vVrstiPogovora(root, async () => {
-    const { napaka } = await zapisiNova(root, [{ vloga: "lina" as const, besedilo, cas: new Date().toISOString(), ...(o.izVirov ? { izVirov: true as const } : {}), ...(jePonudbaPotrditve(besedilo) ? { cakaPotrditev: true as const } : {}) }], o.zasebno ?? (STALNO_KERNELA.has(besedilo) ? false : undefined));
+    const { napaka } = await zapisiNova(root, [{ vloga: "lina" as const, besedilo, cas: new Date().toISOString(), ...(o.izVirov ? { izVirov: true as const } : {}), ...(o.viri?.length ? { viri: o.viri } : o.brezPreverjenihVirov ? { brezPreverjenihVirov: true as const } : {}), ...(jePonudbaPotrditve(besedilo) ? { cakaPotrditev: true as const } : {}) }], o.zasebno ?? (STALNO_KERNELA.has(besedilo) ? false : undefined));
     if (napaka !== undefined) throw napaka;
   });
 }
@@ -496,7 +511,7 @@ export async function asistentZgodovina(token: string | null, dir?: string): Pro
       import("./orkestrator.server.ts"), import("./izidi-cakajoci.server.ts"), import("./projekt.server.ts"),
     ]);
     const ork = orkestrator(root);
-    await dostaviZakljuceneIzide(root, (id) => ork.preberi(id), (b) => dodajSporociloLine(root, b, { izVirov: true }), sporociloIzida);
+    await dostaviZakljuceneIzide(root, (id) => ork.preberi(id), (b, id) => dodajIzidNaloge(root, b, id), sporociloIzida);
   })().catch(() => undefined);
   return preberiZgodovino(root);
 }

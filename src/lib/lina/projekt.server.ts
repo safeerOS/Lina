@@ -804,8 +804,8 @@ export async function zazeniProjekt(root: string, projektId: string, o: { vPogov
   if (o.vPogovor) await iz.zabeleziCakajoci(root, izid.naloga.id, en).catch(() => undefined);
   void ork.teci(izid.naloga.id).then(async () => {
     if (!o.vPogovor) return;
-    const { dodajSporociloLine } = await import("./asistent-pogovor.server.ts");
-    await iz.dostaviZakljuceneIzide(root, (id) => ork.preberi(id), (b) => dodajSporociloLine(root, b, { izVirov: true }), sporociloIzida);
+    const { dodajIzidNaloge } = await import("./asistent-pogovor.server.ts");
+    await iz.dostaviZakljuceneIzide(root, (id) => ork.preberi(id), (b, id) => dodajIzidNaloge(root, b, id), sporociloIzida);
   }).catch(() => undefined);
   return izid;
 }
