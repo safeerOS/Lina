@@ -76,13 +76,49 @@ test("povezava [x](naslov): par oklepajev v naslovu ostane del naslova; brez par
   assert.deepEqual(a("[a](https://a.si/x_(y"), [["https://a.si/x_(y", "https://a.si/x_(y"]]);
   assert.deepEqual(a("[a](https://a.si/x y)"), [["https://a.si/x", "https://a.si/x"]], "presledek v naslovu ni povezava [x](…)");
   assert.deepEqual(a("[a]() in [b](https://)"), []);
+  assert.deepEqual(a("[glej https://a.example/](https://b.example nekaj)"), [["https://a.example/", "https://a.example/"], ["https://b.example", "https://b.example"]], "goli naslov v oznaki okvarjene povezave ostane klikljiv");
+  assert.deepEqual(razclemiVrstico("[**a**](https://a.si/x y)").filter((v) => v.t === "b").map((v) => v.v), ["a"], "oblika v oznaki ostane");
+  assert.equal(razclemiVrstico("[a](https://a.si/x y) [b](").map((v) => v.v).join(""), "[a](https://a.si/x y) [b](", "besedilo se ne izgubi");
+  // znak oblike v oznaki okvarjene povezave se ne spari z znakom za njo: naslov in naslednja povezava ostaneta klikljiva
+  // goli naslov se konca pred »](«: cilj je gostitelj, ki ga bralec vidi, ne tisti za »@«
+  assert.deepEqual(a("glej https://good.example](@evil.example"), [["https://good.example", "https://good.example"]]);
+  assert.deepEqual(a("[*](https://e.example/ *"), [["https://e.example/", "https://e.example/"]]);
+  assert.deepEqual(a("[**](https://e.example/ **"), [["https://e.example/", "https://e.example/"]]);
+  assert.deepEqual(a("[a`](https://e.example/x y) `"), [["https://e.example/x", "https://e.example/x"]]);
+  assert.deepEqual(a("[a**](https://a.example/x y [b](https://b.example) **"), [["https://a.example/x", "https://a.example/x"], ["b", "https://b.example"]]);
   assert.deepEqual(a(`[a](https://a.si/")`), [], "zaprta nevarna povezava ostane besedilo");
   assert.deepEqual(razclemiVrstico(`[a](https://a.si/<b>) x`).map((v) => v.v).join(""), "[a](https://a.si/<b>) x");
   assert.deepEqual(a(`[a](https://a.si/${"x".repeat(2100)})`).map(([v]) => v === "a"), [false], "predolg naslov ni povezava [x](…)");
   assert.deepEqual(a("[a](javascript:alert(1))"), []);
   for (const s of [`[a](https://a.si/${"(".repeat(50_000)}`, `[a](https://a.si/${"()".repeat(50_000)}`, `[a](https://a.si/${"(x".repeat(50_000)})`, "[a](https://a.si/".repeat(12_000), "[a](https://a.si/(".repeat(12_000) + ")".repeat(12_000), "[a](http://".repeat(18_000), "[a](https://a/<".repeat(13_000), "[a](https://*".repeat(15_000), "[a](http://a/(".repeat(14_000)]) {
-    const zac = performance.now();
+    // cas procesorja, ne ure: na obremenjenem stroju (CI) ura ni merilo
+    const zac = process.cpuUsage();
     razclemiVrstico(s);
-    assert.ok(performance.now() - zac < 400, `${performance.now() - zac} ms`);
+    const ms = (process.cpuUsage(zac).user + process.cpuUsage(zac).system) / 1000;
+    assert.ok(ms < 1000, `${ms} ms procesorja`);
+  }
+});
+
+test("lastnost: vsak cilj povezave je dobesedno zapisan v vrstici, je http/https in besedilo vrstice se ne izgubi (4000 nakljucnih vrstic)", () => {
+  const kosi = ["[x](", "[", "]", "https://a.example/", "http://b.example", "https://c.example/p_(q)", "(", ")", "_", '"', "<", " ", "b", "**", "`", "*", ".", "@", "javascript:"];
+  let seme = 20261225;
+  const nakljucno = () => (seme = (seme * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  for (let i = 0; i < 4000; i++) {
+    const vrstica = Array.from({ length: 1 + Math.floor(nakljucno() * 14) }, () => kosi[Math.floor(nakljucno() * kosi.length)]!).join("");
+    const deli = razclemiVrstico(vrstica);
+    for (const d of deli) {
+      if (d.t !== "a") continue;
+      assert.match(d.href!, /^https?:\/\/[^\s<>"']+$/i, vrstica);
+      assert.ok(vrstica.includes(d.href!), `cilj ni zapisan v vrstici: ${vrstica} -> ${d.href}`);
+    }
+    // okvarjena povezava (presledek takoj za naslovom): njen naslov mora ostati klikljiv kot goli naslov
+    for (const o of vrstica.matchAll(/\[x\]\((https:\/\/a\.example\/) /g)) assert.ok(deli.some((d) => d.t === "a" && d.href === o[1]), `izgubljena povezava: ${vrstica}`);
+    // vsak kos besedila je v vrstici, v istem vrstnem redu
+    let od = 0;
+    for (const d of deli) {
+      const kje = vrstica.indexOf(d.v, od);
+      assert.ok(kje >= 0, `izgubljeno besedilo: ${vrstica} / ${d.v}`);
+      od = kje + d.v.length;
+    }
   }
 });
