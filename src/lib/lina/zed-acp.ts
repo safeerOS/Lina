@@ -531,18 +531,20 @@ export class AgentAcp {
       const kosi: string[] = [];
       let prostor = NAJVEC_VHODA_ACP - glava.length - rep.length;
       const zaOpombo = 1600;
+      let prikazan = false;
       for (const i of izidi) {
         let kos = i.besedilo;
         const meja = prostor - zaOpombo - 2;
         // najnovejsi izid se raje skrajsa kot izpusti
-        if (kos.length > meja && !kosi.length && meja > 2000) kos = `${kos.slice(0, meja - 100).replace(/[\uD800-\uDBFF]$/, "")}\n(izid je skrajšan)\n--- konec izida ${oznaka} ---`;
+        if (kos.length > meja && i.klic && !prikazan && meja > 2000) kos = `${kos.slice(0, meja - 100).replace(/[\uD800-\uDBFF]$/, "")}\n(izid je skrajšan)\n--- konec izida ${oznaka} ---`;
         if (kos.length > meja) break;
         prostor -= kos.length + 2;
         kosi.push(kos);
+        prikazan ||= i.klic !== "";
       }
       const skriti = izidi.slice(kosi.length).flatMap((i) => i.klic || []);
       if (skriti.length) {
-        const opomba = `--- ti klici orodij so že izvedeni, izidi pa niso več prikazani; ne ponavljaj jih: ${skriti.join("; ")}`.slice(0, zaOpombo - 10);
+        const opomba = `--- ti klici orodij so že poslani, izidi pa niso več prikazani; preveri, preden katerega ponoviš: ${skriti.join("; ")}`.slice(0, zaOpombo - 10);
         prostor -= opomba.length + 2;
         kosi.push(opomba);
       }
