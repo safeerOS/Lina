@@ -754,6 +754,11 @@ async function zazeniOrkestratorIzPogovora(
     }
     // lastnik 11. 12. 2026: kdor naroči mapo ali datoteko, je ustvarjanje s tem dovolil; tvegani koraki še vedno vprašajo. Naročilo, ki samo bere, zapisa ne dovoli.
     const { naloga: s } = await zazeniProjekt(root, projekt.id, { vPogovor: true, ...((lastnikovUkaz || mapaVUkazu || povedana) && !poPresoji && pise(cilj) ? { odobrenNacrt: true } : {}) });
+    // lastnik 25. 12. 2026: delo na projektu (nov ali obstojec) Lina odpre v Zedu, ko je naloga res stekla; ne caka in ne ustavi naloge
+    if (ciljJeLastnikov && zagon.delovnaMapa) {
+      const mapaZeda = zagon.delovnaMapa;
+      void import("./zed.server.ts").then((z) => (z.zahtevaProgramiranje(cilj) ? z.odpriVZedu(mapaZeda, { root }) : false)).catch(() => false);
+    }
     const mapaOpomba = (zagon.delovnaMapa
       ? (en ? ` Workspace ready: ${zagon.delovnaMapa}.` : ` Delovna mapa pripravljena: ${zagon.delovnaMapa}.`)
       : "") + (enkrat && ` ${enkrat}`);

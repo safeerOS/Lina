@@ -146,6 +146,8 @@ export type OdvisnostiNaloge = {
   brezTestov?: boolean;
   /** Telefon: zavrnitev brez izvedbe (zasedeno, neuspela mapa) gre tudi v dodaj, sicer telefon izida ne dobi nikoli. */
   izidObZavrnitvi?: boolean;
+  /** Odpre delovno mapo v urejevalniku (privzeto Zed, zed.server.ts); true = odprto. */
+  odpriUrejevalnik?: (mapa: string) => Promise<boolean>;
 };
 
 const znotraj = (koren: string, p: string) => znotrajPoti(koren, p, true);
@@ -647,6 +649,10 @@ export async function zacniProgramerskoNalogo(
   Object.assign(zasedeno, { mapa, izvedba });
   zadnje.set(root, izvedba);
   const enkrat = opombaEnkrat([naloga], !!o.en);
+  // lastnik 25. 12. 2026: ob programerski nalogi Lina odpre mapo v Zedu; brez Zeda ali zaslona naloga tece enako naprej.
+  // Priprava datotek brez preizkusov (README, nastavitve) ni programiranje: okna ne odpre.
+  const vZedu = !brezTestov && await (o.odpriUrejevalnik ? o.odpriUrejevalnik(mapa) : import("./zed.server.ts").then((z) => z.odpriVZedu(mapa, { root }))).catch(() => false);
+  const zed = vZedu ? (o.en ? " I opened the folder in the Zed editor." : " Mapo sem odprla v urejevalniku Zed.") : "";
   const zacetek = o.en
     ? (brezTestov
       ? `I am preparing and writing the requested files in the restricted folder ${mapa}. I will report the written files here when finished.`
@@ -654,5 +660,5 @@ export async function zacniProgramerskoNalogo(
     : (brezTestov
       ? `Pripravljam in zapisujem datoteke v omejeno mapo ${mapa}. Izid in seznam zapisanih datotek sporočim tukaj, ko bo končano.`
       : `Programersko nalogo izvajam sama v omejeni mapi ${mapa} (brez omrežja, preizkusi v peskovniku, do ${o.najvecObratov ?? NAJVEC_OBRATOV} obratov popravkov). Izmerjen izid (število uspelih preizkusov in porabljen čas) sporočim tukaj, ko je končana.`);
-  return enkrat ? `${zacetek} ${enkrat}` : zacetek;
+  return enkrat ? `${zacetek}${zed} ${enkrat}` : zacetek + zed;
 }

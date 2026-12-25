@@ -414,6 +414,8 @@ describe("claude-naloge: locitev", () => {
       "lib/lina/zaslon-naprave.server.ts",
       // 29. 11. 2026 (naloga 45): sifriranje preveri lokalno nastavitev gita s seznamom vodje (VARNE_NASTAVITVE); orodje asistentke, pot klica ga ne uvaza
       "lib/lina/zaupno.server.ts",
+      // 25. 12. 2026 (0.2.65): Lina kot agent v Zedu preveri mapo seje proti mejam map lastnika (razlogMape, prepovedane); svoj proces, pot klica ga ne uvaza
+      "lib/lina/zed-acp.server.ts",
     ]);
   });
 

@@ -64,7 +64,11 @@ async function posvetKoncnega(
 }
 
 export type Vodja = {
-  pogovor(sistem: string, besedilo: string, signal?: AbortSignal): Promise<{ ok: true; besedilo: string; kdo: Svetovalec } | { ok: false }>;
+  /**
+   * brezPosveta: odgovor prvega svetovalca dobesedno. Za odgovor strogega formata (koda datotek): posvet ga prepise na novo, osnutek
+   * odreze pri NAJVEC_V_POSVETU in »<<<« razmakne, zato bi se vsebina datoteke pokvarila (dokaz v pravem Zedu 25. 12. 2026).
+   */
+  pogovor(sistem: string, besedilo: string, signal?: AbortSignal, o?: { brezPosveta?: boolean }): Promise<{ ok: true; besedilo: string; kdo: Svetovalec } | { ok: false }>;
   zOrodji(sporocila: ReadonlyArray<SporociloOrodja>, orodja: ReadonlyArray<DefinicijaOrodja>, moznosti: MoznostiOrodij): Promise<RezultatOrodij>;
 };
 
@@ -93,11 +97,12 @@ export async function vodjaSvetovalec(dir?: string, zagon?: Zagon): Promise<Vodj
   }
 
   return {
-    async pogovor(sistem, besedilo, signal) {
+    async pogovor(sistem, besedilo, signal, moznosti) {
       const [s, b] = zakrijZaModel([{ vloga: "uporabnik", besedilo: sistem }, { vloga: "uporabnik", besedilo }]) as Array<{ besedilo: string }>;
       const o = `[${randomBytes(8).toString("hex")}]`;
       const r = await vprasaj(`${o} NAVODILA\n${s!.besedilo}\n\n${o} POGOVOR\n${b!.besedilo}\n\n${o} Odgovori po navodilih. Vrni samo odgovor, brez uvoda o tem, kaj boš naredil.`, signal);
       if (!r) return { ok: false };
+      if (moznosti?.brezPosveta) return { ok: true, besedilo: r.odgovor, kdo: r.kdo };
       return { ok: true, besedilo: await posvetKoncnega(root, izbrani, r.kdo, b!.besedilo, r.odgovor, zagon, signal), kdo: r.kdo };
     },
     async zOrodji(sporocila, vsaOrodja, moznosti) {

@@ -62,8 +62,10 @@ for (const mcp of [true, false]) test(`zgradiDebPaket: simulacija gradnje z lazn
     if (mcp) {
       await mkdir(path.join(koren, "dist"));
       await writeFile(path.join(koren, "dist/lina-mcp.mjs"), "nov svezenj");
+      await writeFile(path.join(koren, "dist/lina-acp.mjs"), "nov agent");
     }
     let vPaketu: string | null = null;
+    let acpVPaketu: string | null = null;
     const osnovniDeb = path.join(izhodna, "lina-lupina_0.2.14_amd64.deb");
     await writeFile(osnovniDeb, "osnovni deb");
 
@@ -82,6 +84,7 @@ for (const mcp of [true, false]) test(`zgradiDebPaket: simulacija gradnje z lazn
           await mkdir(path.join(tarDir, "DEBIAN"), { recursive: true });
           await mkdir(path.join(tarDir, "opt/Lina/resources/lina"), { recursive: true });
           await writeFile(path.join(tarDir, "opt/Lina/resources/lina/lina-mcp.mjs"), "star svezenj");
+          await writeFile(path.join(tarDir, "opt/Lina/resources/lina/lina-acp.mjs"), "star agent");
           await writeFile(path.join(tarDir, "DEBIAN/control"), "Package: lina-lupina\nVersion: 0.2.14\nInstalled-Size: 100\n", "utf8");
           return { stdout: "", stderr: "" };
         }
@@ -91,6 +94,7 @@ for (const mcp of [true, false]) test(`zgradiDebPaket: simulacija gradnje z lazn
         if (program === "dpkg-deb" && args[0] === "--root-owner-group") {
           const outDeb = args[3]!;
           vPaketu = await readFile(path.join(args[2]!, "opt/Lina/resources/lina/lina-mcp.mjs"), "utf8").catch(() => null);
+          acpVPaketu = await readFile(path.join(args[2]!, "opt/Lina/resources/lina/lina-acp.mjs"), "utf8").catch(() => null);
           await writeFile(outDeb, "nov zgrajen deb", "utf8");
           return { stdout: "", stderr: "" };
         }
@@ -101,6 +105,7 @@ for (const mcp of [true, false]) test(`zgradiDebPaket: simulacija gradnje z lazn
     assert.equal(izid.ok, true);
     assert.equal(izid.razlicica, "0.2.14.2");
     assert.equal(vPaketu, mcp ? "nov svezenj" : null, "star svezenj iz osnovnega paketa ne ostane");
+    assert.equal(acpVPaketu, mcp ? "nov agent" : null, "agent za Zed gre v paket po isti poti kot Lina MCP");
     assert.ok(izid.pot?.endsWith("lina-lupina_0.2.14.2_amd64.deb"));
     assert.ok(izid.sha256);
     assert.ok(ukazi.some((u) => u.program === "dpkg-deb" && u.args[0] === "--root-owner-group"));

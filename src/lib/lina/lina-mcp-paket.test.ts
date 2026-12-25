@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { builtinModules } from "node:module";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -15,7 +15,7 @@ import { nastaviLinaMcpLastnik, stanjeLinaMcpLastnik, ustaviLinaMcp } from "./li
 import { ORODJA_MCP } from "./lina-mcp.ts";
 import { potVticniceMcp, preberiZetonMcp, zapisiZetonMcp } from "./lina-mcp.server.ts";
 // @ts-expect-error - .mjs brez tipov
-import { zgradiLinaMcp } from "../../../scripts/gradi-lina-mcp.mjs";
+import { zgradiLinaAcp, zgradiLinaMcp } from "../../../scripts/gradi-lina-mcp.mjs";
 
 const KOREN = path.resolve(import.meta.dirname, "..", "..", "..");
 const beri = (p: string) => readFile(path.join(KOREN, p), "utf8");
@@ -138,4 +138,25 @@ describe("svezenj proti Lini", { skip: process.platform === "win32" }, () => {
       process.argv[1] = prej;
     }
   });
+});
+
+it("Lina ACP (agent za Zed): svezenj tece zunaj repozitorija, brez node_modules; pakiranje ga vkljuci", async () => {
+  const mapa = await mkdtemp(path.join(tmpdir(), "lina-acp-paket-"));
+  const svezenj = await zgradiLinaAcp(mapa);
+  const dom = await realpath(await mkdtemp(path.join(tmpdir(), "lina-acp-dom-")));
+  await mkdir(path.join(dom, "Projekti", "a"), { recursive: true });
+  await mkdir(path.join(dom, ".lina"), { recursive: true });
+  const otrok = spawn(process.execPath, [svezenj], { cwd: mapa, env: { PATH: process.env.PATH, HOME: dom, LINA_DATA: path.join(dom, ".lina") }, stdio: ["pipe", "pipe", "pipe"] });
+  let izhod = "";
+  otrok.stdout.setEncoding("utf8").on("data", (k: string) => (izhod += k));
+  otrok.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 0, method: "initialize", params: { protocolVersion: 1 } })}\n${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "session/new", params: { cwd: path.join(dom, "Projekti", "a"), mcpServers: [] } })}\n`);
+  const zacetek = Date.now();
+  while (izhod.split("\n").filter(Boolean).length < 2 && Date.now() - zacetek < 30_000) await new Promise((r) => setTimeout(r, 50));
+  otrok.stdin.end();
+  await new Promise((r) => otrok.once("exit", r));
+  const vrstice = izhod.split("\n").filter(Boolean).map((v) => JSON.parse(v) as { id: number; result?: { protocolVersion?: number; sessionId?: string } });
+  assert.equal(vrstice.find((v) => v.id === 0)?.result?.protocolVersion, 1);
+  assert.match(vrstice.find((v) => v.id === 1)?.result?.sessionId ?? "", /^lina-/);
+  const viri = (JSON.parse(await beri("lupina/package.json")) as { build: { extraResources: Array<{ from: string; to: string }> } }).build.extraResources;
+  assert.ok(viri.some((v) => v.from === "../dist/lina-acp.mjs" && v.to === "lina/lina-acp.mjs"));
 });

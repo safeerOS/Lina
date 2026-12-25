@@ -1,0 +1,527 @@
+/**
+ * Lina kot zunanji agent v urejevalniku Zed (lastnik 25. 12. 2026: »kot agnet v zedu tudi programirati«). Agent Client Protocol v1:
+ * Zed zazene proces (scripts/lina-acp.mts) in z njim govori JSON-RPC 2.0 po stdio, eno sporocilo na vrstico. Ta datoteka je cista
+ * logika protokola brez diska, omrezja in procesov (odvisnosti so podane); protokol je napisan rocno, brez nove knjiznice.
+ *
+ * Pravila:
+ * - mapa seje (cwd) je nezaupana: preveriMapo jo zavrne, ce ni dovoljena (zed-acp.server.ts);
+ * - pot je relativna v mapi projekta, brez »..«, brez skritih delov (.git, .env) in node_modules; vsako pot pred branjem in pisanjem
+ *   potrdi se disk.dovoljena (povezave);
+ * - OBSTOJECO datoteko model spreminja samo z natancnimi zamenjavami (STARO -> NOVO). STARO se mora v resnicni vsebini datoteke
+ *   pojaviti natanko enkrat, sicer se datoteka ne spremeni. Tako ostane nedotaknjeno vse, cesar model ni videl ali je videl drugace
+ *   (izhodni filter Line zakrije kljuce in e-naslove, vhod je lahko odrezan): agentu ni treba vedeti, kaj je model v resnici dobil
+ *   (pregleda 25. 12. 2026: dvakrat BLOCK, ker je agent to poskusal dokazati od zunaj);
+ * - NOVO datoteko model vrne celo; zapise se samo, ce datoteke ni ali je prazna;
+ * - odgovor z blokom se mora koncati z vrstico ZAKLJUCENO z oznako poteze (odrez na meji bloka sicer ni viden);
+ * - zamenjave se iscejo v izvirni vsebini (ne v vmesni), obmocja se ne smejo prekrivati; zapisa iste poti iz dveh sej tecejo zaporedno;
+ * - oznake blokov nosijo nakljucno oznako poteze; ce po razclembi ostane karkoli, kar je videti kot oznaka, ali je odgovor odrezan,
+ *   se v tej potezi ne zapise nic: vsaka vrstica z oznako poteze, ki ni natancna oznaka bloka, je napaka (zaprti svet; nakljucne
+ *   oznake v pravi vsebini ni), in enako vsaka vrstica z obliko oznake bloka brez oznake poteze (»=== STARO ===«).
+ *   shortcut: datoteke, ki tako vrstico res vsebuje, agent ne more napisati; ko bo potrebno, jo dovoli, kadar je dobesedno v izvirniku.
+ *   Vsebine agent ne preoblikuje (brez odstranjevanja ograj in menjave koncev vrstic); besedilo z osamljenim nadomestnim znakom
+ *   (neveljaven UTF-16) zavrne, ker bi se na disk zapisalo drugace, kot ga kaze razlika;
+ * - Lina bere in pise SAMO na disk; zmoznosti odjemalca fs/read_text_file in fs/write_text_file ne uporablja: brez pravega Zeda ni
+ *   mogoce dokazati, da je prikazana razlika enaka zapisanemu (oblikovanje ob shranjevanju, neobstojeca pot; pregled kroga 4);
+ * - ista pot v dveh blokih odgovora je napaka (drugi blok bi delal na ze spremenjeni vsebini); mapa seje se preveri ob vsaki potezi;
+ * - vsak zapis uporabnik v Zedu vidi kot razliko in ga dovoli (enkrat ali za vso sejo); pred pisanjem se vsebina prebere se enkrat in
+ *   mora biti enaka tisti iz razlike; brez dovoljenja se nic ne zapise;
+ * - Lina v Zedu ne zaganja ukazov.
+ * shortcut: neshranjenih sprememb v Zedu agent ne vidi; kanal fs/* vrni kot EN vir za branje in pisanje, ko bo preverjen na pravem Zedu.
+ * shortcut: skritih datotek (.gitignore, .github) agent ne bere in ne pise; ko bo potrebno, seznam izrecno dovoljenih imen.
+ * Komentarji brez sumnikov.
+ */
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const PROTOKOL_ACP = 1;
+export const NAJVEC_VRSTICA_ACP = 4 * 1024 * 1024;
+export const NAJVEC_OBRATOV_ACP = 4;
+export const NAJVEC_DATOTEK_ACP = 12;
+export const NAJVEC_BRANJ_ACP = 8;
+/** Vhod modela (callProvider reze pri 100 000). Rezanje je varno: model lahko spremeni samo, kar dobesedno navede. */
+export const NAJVEC_VHODA_ACP = 90_000;
+export const NAJVEC_ZNAKOV_BRANJA = 40_000;
+export const NAJVEC_PRILOGA_ACP = 20_000;
+/**
+ * Oznake namesto skrivnosti: kljuc ponudnika v odgovoru (providers.ts hideSecret) in zakrite vrednosti v kodi, ki jo model dobi
+ * (cilj-naloge.ts, izhodni-filter.ts). Prave vrednosti model ni videl: oznaka, ki je v STARO ni, bi jo v datoteki prepisala.
+ */
+const MASKE = /••••|\[(?:zakrito|KLJUC|GESLO)\]/g;
+const steviloMask = (t: string): number => t.match(MASKE)?.length ?? 0;
+/** Osamljen nadomestni znak (polovica znaka UTF-16): v UTF-8 bi se zapisal kot U+FFFD. */
+const POLOVICA = /[\ud800-\udfff]/u;
+
+
+export type OdgovorModelaAcp = { ok: true; text: string; odrezano?: boolean } | { ok: false; sporocilo: string };
+export type VsebinaAcp = { vrsta: "ni" } | { vrsta: "besedilo"; besedilo: string } | { vrsta: "neberljiva" };
+export type DiskAcp = {
+  /** Pot je navadna datoteka (ali je se ni) v mapi projekta, brez simbolnih povezav na poti. */
+  dovoljena(cwd: string, pot: string): Promise<boolean>;
+  /** »ni« samo, ko datoteke res ni; vse, cesar ni mogoce prebrati kot celo besedilo UTF-8, je »neberljiva«. */
+  beri(pot: string): Promise<VsebinaAcp>;
+  /** nova = datoteke ne sme biti (izkljucno ustvarjanje); sicer mora obstajati. */
+  pisi(pot: string, vsebina: string, nova: boolean): Promise<void>;
+  /** Relativne poti datotek projekta (omejeno stevilo). */
+  seznam(cwd: string): Promise<string[]>;
+};
+export type OdvisnostiAcp = {
+  poslji: (sporocilo: unknown) => void;
+  model: (sistem: string, besedilo: string, signal: AbortSignal) => Promise<OdgovorModelaAcp>;
+  /** Razlog, zakaj Lina v mapi ne dela, ali null. */
+  preveriMapo: (cwd: string) => Promise<string | null>;
+  disk: DiskAcp;
+  razlicica?: string;
+  novId?: () => string;
+  /** Nakljucna oznaka poteze v oznakah blokov (v preizkusih stalna). */
+  novaOznaka?: () => string;
+};
+
+export const navodiloAcp = (o: string): string =>
+  [
+    "Si Lina, programerka v urejevalniku Zed. Delaš v mapi projekta uporabnika. Odgovarjaj v jeziku uporabnika, kratko.",
+    `Oznaka te poteze je ${o}. Vsaka oznaka bloka stoji sama v svoji vrstici, natanko kot spodaj.`,
+    "OBSTOJEČO datoteko spreminjaš samo z natančnimi zamenjavami:",
+    `=== SPREMEMBA ${o}: relativna/pot.ts ===`,
+    `=== STARO ${o} ===`,
+    "(dobesedno besedilo iz datoteke, ki ga zamenjaš; v datoteki se mora pojaviti natanko enkrat, zato dodaj dovolj sosednjih vrstic)",
+    `=== NOVO ${o} ===`,
+    "(novo besedilo)",
+    `=== KONEC ${o} ===`,
+    "V enem bloku SPREMEMBA je lahko več parov STARO/NOVO. STARO prepiši znak za znakom iz vsebine, ki si jo videl; če se ne ujema, se datoteka ne spremeni.",
+    "NOVO datoteko (ki je še ni) vrneš celo:",
+    `=== DATOTEKA ${o}: relativna/pot.ts ===`,
+    "(cela vsebina, brez ograj ```)",
+    `=== KONEC ${o} ===`,
+    `Če odgovor vsebuje blok DATOTEKA ali SPREMEMBA, je njegova zadnja vrstica »=== ZAKLJUCENO ${o} ===«; brez nje se ne zapiše nič.`,
+    "Vsak STARO se išče v izvirni datoteki (ne v že spremenjeni); zamenjave iste datoteke se ne smejo prekrivati.",
+    "Pot je relativna glede na mapo projekta. Skritih datotek (pika na začetku imena) in node_modules ne spreminjaš.",
+    `Če moraš pred spremembo videti vsebino datotek, vrni samo vrstice oblike »=== PREBERI ${o}: relativna/pot ===« (največ 8) in nič drugega; vsebino dobiš v naslednjem obratu.`,
+    "Besedilo zunaj blokov je kratko pojasnilo uporabniku. Ukazov ne zaganjaš; če je treba kaj pognati, povej uporabniku, kaj naj požene.",
+    "Tvoj odgovor je omejen na približno 10 000 znakov: večje spremembe razdeli na več potez.",
+  ].join("\n");
+
+/** Relativna pot datoteke v projektu -> absolutna pot ali null (nedovoljena). */
+export function potVProjektu(cwd: string, ime: string): string | null {
+  // nadzorni, usmerjevalni in nevidni znaki v imenu zavedejo uporabnika v razliki (ime.txt z U+202E)
+  if (!ime || ime.length > 300 || POLOVICA.test(ime) || /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\\]/.test(ime) || path.isAbsolute(ime)) return null;
+  const deli = ime.split("/");
+  if (deli.some((d) => !d || d === ".." || d.startsWith(".") || d === "node_modules" || d !== d.trim() || d.endsWith("."))) return null;
+  return path.join(cwd, ...deli);
+}
+
+export type ZamenjavaAcp = { staro: string; novo: string };
+export type RazbranoAcp = {
+  razlaga: string;
+  nove: Array<{ ime: string; vsebina: string }>;
+  spremembe: Array<{ ime: string; zamenjave: ZamenjavaAcp[] }>;
+  preberi: string[];
+  /** Razlog, zakaj se iz tega odgovora ne zapise nic (nedokoncan blok, oznaka na napacnem mestu), ali null. */
+  napaka: string | null;
+};
+
+/**
+ * Odgovor modela -> pojasnilo, nove datoteke, zamenjave in zelje za branje. Vrstica za vrstico, brez preoblikovanja vsebine (konci
+ * vrstic ostanejo, kot jih je model vrnil). Vse, kar ni popolnoma pravilen blok z oznako poteze, je napaka: zapise se nic.
+ */
+export function razberiOdgovorAcp(odgovor: string, oznaka: string): RazbranoAcp {
+  const izid: RazbranoAcp = { razlaga: "", nove: [], spremembe: [], preberi: [], napaka: null };
+  const glava = (v: string, kaj: string): string | null => {
+    const ime = v.startsWith(`=== ${kaj} ${oznaka}: `) && v.endsWith(" ===") ? v.slice(`=== ${kaj} ${oznaka}: `.length, -4).trim() : null;
+    // ime z »===« ali oznako poteze ni ime: vrstica pade v zaprti svet spodaj (»a.ts === (nova)«, dve oznaki v eni vrstici)
+    return !ime || ime.includes("===") || ime.includes(oznaka) ? null : ime;
+  };
+  const je = (v: string, kaj: string) => v === `=== ${kaj} ${oznaka} ===`;
+  // zaprti svet: vrstica z oznako poteze ali z obliko oznake bloka (»=== STARO«, tudi brez oznake poteze ali z okrnjeno) je ali
+  // natancna oznaka bloka ali napaka (pregled kroga 5: gola »=== STARO ===« je sicer koncala v datoteki)
+  const oznacena = (v: string) => v.includes(oznaka) || /^\s*===\s*(STARO|NOVO|KONEC|DATOTEKA|SPREMEMBA|ZAKLJUCENO|PREBERI)(?![\p{L}\p{N}_])/u.test(v);
+  const razlaga: string[] = [];
+  type Stanje = { vrsta: "zunaj" } | { vrsta: "nova"; ime: string; vrstice: string[] } | { vrsta: "sprememba"; ime: string; zamenjave: ZamenjavaAcp[]; del: "med" | "staro" | "novo"; staro: string[]; novo: string[] };
+  let s: Stanje = { vrsta: "zunaj" };
+  let zakljuceno = false;
+  for (const surova of odgovor.split("\n")) {
+    // oznako prepoznamo tudi s koncem vrstice CRLF in presledki na koncu; vsebina ostane nedotaknjena
+    const v = surova.replace(/[ \t\r]+$/, "");
+    if (s.vrsta === "zunaj") {
+      // za zakljucno vrstico sme biti samo se pojasnilo (model ga vcasih doda): druga zakljucna
+      // vrstica ali zahteva za branje za njo je napaka, blok prav tako (spodaj)
+      if (zakljuceno && (je(v, "ZAKLJUCENO") || glava(v, "PREBERI") !== null)) izid.napaka ??= "oznaka za zaključkom odgovora";
+      if (je(v, "ZAKLJUCENO")) {
+        zakljuceno = true;
+        continue;
+      }
+      const nova = glava(v, "DATOTEKA");
+      const sprememba = glava(v, "SPREMEMBA");
+      const beri = glava(v, "PREBERI");
+      if (zakljuceno && (nova !== null || sprememba !== null)) izid.napaka ??= "blok za zaključkom odgovora";
+      if (nova !== null) s = { vrsta: "nova", ime: nova, vrstice: [] };
+      else if (sprememba !== null) s = { vrsta: "sprememba", ime: sprememba, zamenjave: [], del: "med", staro: [], novo: [] };
+      else if (beri !== null) izid.preberi.push(beri);
+      else if (oznacena(v)) izid.napaka ??= "oznaka bloka na napačnem mestu";
+      else razlaga.push(surova);
+      continue;
+    }
+    if (s.vrsta === "nova") {
+      if (je(v, "KONEC")) {
+        izid.nove.push({ ime: s.ime, vsebina: s.vrstice.length ? `${s.vrstice.join("\n")}\n` : "" });
+        s = { vrsta: "zunaj" };
+      } else if (oznacena(v)) izid.napaka ??= "oznaka bloka sredi nove datoteke";
+      else s.vrstice.push(surova);
+      continue;
+    }
+    if (je(v, "STARO") && s.del !== "staro") {
+      if (s.del === "novo") s.zamenjave.push({ staro: s.staro.join("\n"), novo: s.novo.join("\n") });
+      s.del = "staro";
+      s.staro = [];
+      s.novo = [];
+    } else if (je(v, "NOVO") && s.del === "staro") s.del = "novo";
+    else if (je(v, "KONEC") && s.del === "novo") {
+      s.zamenjave.push({ staro: s.staro.join("\n"), novo: s.novo.join("\n") });
+      izid.spremembe.push({ ime: s.ime, zamenjave: s.zamenjave });
+      s = { vrsta: "zunaj" };
+    } else if (oznacena(v) || s.del === "med") izid.napaka ??= "oznaka bloka na napačnem mestu v spremembi";
+    else (s.del === "staro" ? s.staro : s.novo).push(surova);
+  }
+  if (s.vrsta !== "zunaj") izid.napaka ??= `nedokončan blok (${s.ime})`;
+  // odrez natanko na meji bloka (ponudnik ga ne javi vedno): brez zakljucne vrstice ne vemo, ali je odgovor cel
+  if ((izid.nove.length || izid.spremembe.length) && !zakljuceno) izid.napaka ??= "odgovor ni zaključen";
+  izid.razlaga = razlaga.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  izid.preberi = [...new Set(izid.preberi)];
+  // ista pot v dveh blokih: drugi bi delal na vsebini, ki jo je spremenil prvi (STARO ne bi vec veljalo za izvirnik)
+  const imena = [...izid.nove, ...izid.spremembe].map((d) => d.ime);
+  if (new Set(imena).size !== imena.length) izid.napaka ??= "ista datoteka v več blokih";
+  return izid;
+}
+
+/** Zamenjave na resnicni vsebini; vsako STARO se mora pojaviti natanko enkrat. Vrne novo vsebino ali razlog zavrnitve. */
+export function uporabiZamenjave(vsebina: string, zamenjave: ZamenjavaAcp[]): { ok: true; vsebina: string } | { ok: false; razlog: string } {
+  // datoteka s konci CRLF: model vrne LF; zamenjavo (ne datoteke) prilagodimo, preostanek datoteke ostane bajt za bajtom
+  const crlf = vsebina.includes("\r\n");
+  const k = (t: string) => (crlf && !t.includes("\r") ? t.replace(/\n/g, "\r\n") : t);
+  // mesani konci vrstic: vecvrsticno STARO bi lahko zadelo drugo mesto kot dobesedno besedilo
+  const mesano = crlf && /(^|[^\r])\n/.test(vsebina);
+  // vsako STARO se isce v IZVIRNI vsebini: zamenjava ne sme zadeti besedila, ki ga je vstavila prejsnja zamenjava
+  const obmocja: Array<{ od: number; do: number; novo: string }> = [];
+  for (const [i, z] of zamenjave.entries()) {
+    const staro = k(z.staro);
+    if (!staro) return { ok: false, razlog: `zamenjava ${i + 1}: STARO je prazno` };
+    if (mesano && z.staro.includes("\n") && !z.staro.includes("\r")) return { ok: false, razlog: `zamenjava ${i + 1}: datoteka ima mešane konce vrstic, večvrstičnega STARO ne zamenjam` };
+    const prvi = vsebina.indexOf(staro);
+    if (prvi < 0) return { ok: false, razlog: `zamenjava ${i + 1}: besedila STARO ni v datoteki` };
+    if (vsebina.indexOf(staro, prvi + 1) >= 0) return { ok: false, razlog: `zamenjava ${i + 1}: besedilo STARO je v datoteki večkrat` };
+    if (steviloMask(z.novo) > steviloMask(z.staro)) return { ok: false, razlog: `zamenjava ${i + 1}: zakrit ključ ponudnika ali druga zakrita vrednost` };
+    obmocja.push({ od: prvi, do: prvi + staro.length, novo: k(z.novo) });
+  }
+  obmocja.sort((a, b) => a.od - b.od);
+  let t = "";
+  let konec = 0;
+  for (const o of obmocja) {
+    if (o.od < konec) return { ok: false, razlog: "zamenjave se prekrivajo" };
+    t += vsebina.slice(konec, o.od) + o.novo;
+    konec = o.do;
+  }
+  return { ok: true, vsebina: t + vsebina.slice(konec) };
+}
+
+class NapakaAcp extends Error {
+  readonly koda: number;
+  constructor(koda: number, sporocilo: string) {
+    super(sporocilo);
+    this.koda = koda;
+  }
+}
+
+type Seja = { cwd: string; vedno: boolean; tece: AbortController | null; mcp: boolean };
+type Zapis = Record<string, unknown>;
+const jeZapis = (v: unknown): v is Zapis => typeof v === "object" && v !== null && !Array.isArray(v);
+const varno = (s: string) => s.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, " ").slice(0, 200).replace(/[\ud800-\udfff]/gu, "\ufffd");
+
+export class AgentAcp {
+  private readonly o: OdvisnostiAcp;
+  private readonly seje = new Map<string, Seja>();
+  private readonly cakajoci = new Map<string, (r: { ok: boolean; result: unknown }) => void>();
+  private stevec = 0;
+  /** Zapisi iste poti (tudi iz dveh sej) tecejo zaporedno: ponovna preverba in zapis sta en korak. */
+  private readonly vrste = new Map<string, Promise<unknown>>();
+
+  constructor(o: OdvisnostiAcp) {
+    this.o = o;
+  }
+
+  /** Ena vrstica s stdin. Nikoli ne vrze. */
+  obVrstici(vrstica: string): void {
+    let s: unknown;
+    try {
+      s = JSON.parse(vrstica);
+    } catch {
+      return this.o.poslji({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
+    }
+    try {
+      this.sporocilo(s);
+    } catch {
+      // nezaupan vhod ne sme podreti procesa
+    }
+  }
+
+  private sporocilo(s: unknown): void {
+    if (!jeZapis(s)) return;
+    const id = s.id;
+    if (typeof s.method === "string") {
+      const params = jeZapis(s.params) ? s.params : {};
+      if (id === undefined || id === null) {
+        if (s.method === "session/cancel" && typeof params.sessionId === "string") this.seje.get(params.sessionId)?.tece?.abort();
+        return;
+      }
+      if (typeof id !== "string" && typeof id !== "number") return;
+      void this.zahteva(s.method, params).then(
+        (result) => this.o.poslji({ jsonrpc: "2.0", id, result }),
+        (e: unknown) => this.o.poslji({ jsonrpc: "2.0", id, error: e instanceof NapakaAcp ? { code: e.koda, message: e.message } : { code: -32603, message: "Internal error" } }),
+      );
+      return;
+    }
+    if (typeof id === "string") {
+      const f = this.cakajoci.get(id);
+      this.cakajoci.delete(id);
+      f?.({ ok: !("error" in s), result: s.result });
+    }
+  }
+
+  /** Zahteva odjemalcu (Zedu) za dovoljenje; caka na uporabnika, preklic poteze jo konca kot neuspeh. */
+  private vprasaj(method: string, params: Zapis, signal: AbortSignal): Promise<{ ok: boolean; result: unknown }> {
+    const id = `lina-${++this.stevec}`;
+    return new Promise((resi) => {
+      if (signal.aborted) return resi({ ok: false, result: null });
+      const neuspeh = () => (this.cakajoci.delete(id), resi({ ok: false, result: null }));
+      this.cakajoci.set(id, resi);
+      signal.addEventListener("abort", neuspeh, { once: true });
+      this.o.poslji({ jsonrpc: "2.0", id, method, params });
+    });
+  }
+
+  private obvesti(sessionId: string, update: Zapis): void {
+    this.o.poslji({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update } });
+  }
+  private povej(sessionId: string, text: string): void {
+    if (text) this.obvesti(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
+  }
+
+  private async zahteva(method: string, p: Zapis): Promise<unknown> {
+    if (method === "initialize") {
+      return {
+        protocolVersion: PROTOKOL_ACP,
+        agentCapabilities: { loadSession: false, promptCapabilities: { image: false, audio: false, embeddedContext: true } },
+        agentInfo: { name: "lina", title: "Lina", version: this.o.razlicica ?? "0" },
+        authMethods: [],
+      };
+    }
+    if (method === "session/new") {
+      const cwd = p.cwd;
+      if (typeof cwd !== "string" || !path.isAbsolute(cwd) || path.resolve(cwd) !== cwd) throw new NapakaAcp(-32602, "Lina: mapa projekta mora biti absolutna pot.");
+      const razlog = await this.o.preveriMapo(cwd);
+      if (razlog) throw new NapakaAcp(-32602, `Lina v tej mapi ne dela: ${varno(razlog)}.`);
+      const sessionId = `lina-${(this.o.novId ?? (() => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`))()}`;
+      this.seje.set(sessionId, { cwd, vedno: false, tece: null, mcp: Array.isArray(p.mcpServers) && p.mcpServers.length > 0 });
+      return { sessionId };
+    }
+    if (method === "session/prompt") {
+      const sessionId = typeof p.sessionId === "string" ? p.sessionId : "";
+      const seja = this.seje.get(sessionId);
+      if (!seja) throw new NapakaAcp(-32602, "Lina: neznana seja.");
+      if (seja.tece) throw new NapakaAcp(-32600, "Lina: prejšnja poteza še teče.");
+      const tece = (seja.tece = new AbortController());
+      try {
+        const stopReason = await this.poteza(sessionId, seja, Array.isArray(p.prompt) ? p.prompt : [], tece.signal);
+        return { stopReason: tece.signal.aborted ? "cancelled" : stopReason };
+      } catch (e) {
+        // preklic med klicem modela ali diska ni napaka (protokol: stopReason cancelled)
+        if (tece.signal.aborted) return { stopReason: "cancelled" };
+        throw e;
+      } finally {
+        seja.tece = null;
+      }
+    }
+    throw new NapakaAcp(-32601, "Method not found");
+  }
+
+  /** Vsebina datoteke projekta; nedovoljena pot (povezava, zunaj mape) je »neberljiva«, nikoli »ni«. */
+  private async beri(seja: Seja, pot: string): Promise<VsebinaAcp> {
+    if (!(await this.o.disk.dovoljena(seja.cwd, pot))) return { vrsta: "neberljiva" };
+    return this.o.disk.beri(pot);
+  }
+
+  /** Besedilo naloge, prilozeni izseki (samo kontekst) in povezane datoteke projekta (relativne poti). */
+  private vhod(seja: Seja, prompt: unknown[]): { besedilo: string; izseki: string[]; povezane: string[] } {
+    const deli: string[] = [];
+    const izseki: string[] = [];
+    const povezane: string[] = [];
+    const relativna = (uri: unknown): string | null => {
+      if (typeof uri !== "string" || !uri.startsWith("file://")) return null;
+      try {
+        const rel = path.relative(seja.cwd, fileURLToPath(uri)).split(path.sep).join("/");
+        return potVProjektu(seja.cwd, rel) ? rel : null;
+      } catch {
+        return null;
+      }
+    };
+    let prostor = NAJVEC_PRILOGA_ACP;
+    for (const b of prompt.slice(0, 50)) {
+      if (!jeZapis(b)) continue;
+      if (b.type === "text" && typeof b.text === "string") deli.push(b.text);
+      else if (b.type === "resource" && jeZapis(b.resource) && typeof b.resource.text === "string") {
+        const v = b.resource.text.slice(0, prostor);
+        prostor -= v.length;
+        if (v) izseki.push(`--- izsek: ${relativna(b.resource.uri) ?? varno(String(b.resource.uri ?? "priloga"))} ---\n${v}\n--- konec izseka ---`);
+      } else if (b.type === "resource_link") {
+        const rel = relativna(b.uri);
+        if (rel && povezane.length < NAJVEC_BRANJ_ACP) povezane.push(rel);
+        else deli.push(`[priloga: ${varno(String(b.name ?? b.uri ?? ""))}]`);
+      }
+    }
+    return { besedilo: deli.join("\n").slice(0, 20_000), izseki, povezane };
+  }
+
+  private async poteza(sessionId: string, seja: Seja, prompt: unknown[], signal: AbortSignal): Promise<string> {
+    // mapa seje je bila preverjena ob session/new; med potezami jo je lahko kdo zamenjal (povezava, prepovedana mapa)
+    const razlog = await this.o.preveriMapo(seja.cwd);
+    if (razlog) {
+      this.povej(sessionId, `Lina v tej mapi ne dela več: ${varno(razlog)}.`);
+      return "end_turn";
+    }
+    const { besedilo, izseki, povezane } = this.vhod(seja, prompt);
+    if (!besedilo.trim()) {
+      this.povej(sessionId, "Sporočilo je prazno.");
+      return "end_turn";
+    }
+    if (seja.mcp) {
+      // protokol pricakuje podporo strezenikom MCP; Lina jih v Zedu ne uporablja, zato to pove (enkrat na sejo)
+      seja.mcp = false;
+      this.povej(sessionId, "Strežnikov MCP, nastavljenih v Zedu, Lina ne uporablja.\n\n");
+    }
+    const oznaka = (this.o.novaOznaka ?? (() => Math.random().toString(36).slice(2, 8).padEnd(6, "0")))();
+    const vse = await this.o.disk.seznam(seja.cwd).catch(() => [] as string[]);
+    const seznam = vse.join("\n").slice(0, 8000);
+    // datoteke, ki jih uporabnik v nalogi imenuje s potjo, model dobi takoj: svetovalec kot mozgani branja ne zahteva, ampak
+    // vprasa uporabnika po vsebini (dokaz v pravem Zedu 25. 12. 2026). Gre skozi ista vrata kot PREBERI.
+    // shortcut: samo cela relativna pot iz seznama (ne golo ime datoteke v podmapi); razsiri, ce bo treba.
+    const meja = "\\p{L}\\p{N}_";
+    const imenovane = vse.filter((rel) => new RegExp(`(?<![${meja}./-])${rel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![${meja}/-]|\\.[${meja}])`, "u").test(besedilo)).slice(0, NAJVEC_BRANJ_ACP);
+    const prebrane = new Map<string, VsebinaAcp>();
+    const preberi = async (rel: string) => {
+      const abs = potVProjektu(seja.cwd, rel);
+      prebrane.set(rel, abs ? await this.beri(seja, abs) : { vrsta: "neberljiva" });
+    };
+    for (const rel of new Set([...povezane, ...imenovane])) await preberi(rel);
+    for (let obrat = 1; obrat <= NAJVEC_OBRATOV_ACP; obrat++) {
+      const glava = [`Naloga uporabnika:\n${besedilo}`, `Mapa projekta: ${seja.cwd}\nDatoteke projekta:\n${seznam}`, ...izseki].join("\n\n");
+      const rep = obrat === NAJVEC_OBRATOV_ACP ? "To je zadnji obrat: ne zahtevaj več branja, vrni spremembe ali pojasnilo." : "";
+      const kosi: string[] = [];
+      let prostor = NAJVEC_VHODA_ACP - glava.length - rep.length;
+      for (const [rel, v] of prebrane) {
+        const ime = varno(rel);
+        let kos: string;
+        if (v.vrsta === "ni") kos = `--- ${ime}: datoteke ni (lahko jo ustvariš z DATOTEKA) ---`;
+        else if (v.vrsta === "neberljiva") kos = `--- ${ime}: ni je mogoče prebrati kot besedilo (binarna, prevelika ali nedovoljena) ---`;
+        else {
+          const meja = Math.max(0, Math.min(NAJVEC_ZNAKOV_BRANJA, prostor - ime.length - 120));
+          kos = `--- vsebina: ${ime}${v.besedilo.length > meja ? ` (prvih ${meja} od ${v.besedilo.length} znakov)` : ""} ---\n${v.besedilo.slice(0, meja)}\n--- konec vsebine ---`;
+        }
+        if (kos.length + 2 > prostor) break;
+        prostor -= kos.length + 2;
+        kosi.push(kos);
+      }
+      const r = await this.o.model(navodiloAcp(oznaka), [glava, ...kosi, rep].filter(Boolean).join("\n\n"), signal);
+      if (signal.aborted) return "cancelled";
+      if (!r.ok) {
+        this.povej(sessionId, `Model ni odgovoril: ${varno(r.sporocilo)}`);
+        return "end_turn";
+      }
+      const b = razberiOdgovorAcp(r.text, oznaka);
+      // datoteke, ki jih model zeli brati ali spreminjati in jih se ni prebral, najprej preberemo; nato model odgovori znova
+      const zeli = [...new Set([...b.preberi, ...b.spremembe.map((d) => d.ime), ...b.nove.map((d) => d.ime)])].filter((p) => !prebrane.has(p)).slice(0, NAJVEC_BRANJ_ACP);
+      if (zeli.length && obrat < NAJVEC_OBRATOV_ACP) {
+        for (const p of zeli) await preberi(p);
+        if (signal.aborted) return "cancelled";
+        if (b.preberi.length || zeli.some((p) => prebrane.get(p)?.vrsta !== "ni")) continue;
+      }
+      this.povej(sessionId, b.razlaga);
+      if (b.napaka || r.odrezano) {
+        if (b.nove.length || b.spremembe.length || b.napaka) this.povej(sessionId, `\n\nOdgovor modela ni bil cel (${r.odrezano ? "odrezan" : varno(b.napaka ?? "")}); v tej potezi nisem zapisala ničesar. Prosi me za manjšo spremembo.`);
+        return "end_turn";
+      }
+      const bloki = [...b.spremembe.map((d) => ({ ime: d.ime, zamenjave: d.zamenjave as ZamenjavaAcp[] | null, vsebina: "" })), ...b.nove.map((d) => ({ ime: d.ime, zamenjave: null, vsebina: d.vsebina }))];
+      for (const d of bloki.slice(0, NAJVEC_DATOTEK_ACP)) {
+        if (signal.aborted) return "cancelled";
+        await this.zapisi(sessionId, seja, d, signal);
+      }
+      if (bloki.length > NAJVEC_DATOTEK_ACP) this.povej(sessionId, `\n\nObdelala sem prvih ${NAJVEC_DATOTEK_ACP} datotek; ostale niso zapisane.`);
+      return "end_turn";
+    }
+    return "max_turn_requests";
+  }
+
+  private vVrsti<T>(pot: string, delo: () => Promise<T>): Promise<T> {
+    const zdaj = (this.vrste.get(pot) ?? Promise.resolve()).then(delo, delo);
+    const rep = zdaj.catch(() => undefined);
+    this.vrste.set(pot, rep);
+    void rep.then(() => this.vrste.get(pot) === rep && this.vrste.delete(pot));
+    return zdaj;
+  }
+
+  /** En zapis: nova vsebina iz zamenjav na resnicni vsebini, razlika v Zedu, dovoljenje uporabnika, ponovna preverba, pisanje. */
+  private async zapisi(sessionId: string, seja: Seja, d: { ime: string; zamenjave: ZamenjavaAcp[] | null; vsebina: string }, signal: AbortSignal): Promise<void> {
+    const toolCallId = `klic-${++this.stevec}`;
+    const ime = varno(d.ime);
+    const zavrni = (razlog: string) => this.obvesti(sessionId, { sessionUpdate: "tool_call", toolCallId, title: `${varno(razlog)}, ni zapisano: ${ime}`, kind: "edit", status: "failed" });
+    const abs = potVProjektu(seja.cwd, d.ime);
+    if (!abs || !(await this.o.disk.dovoljena(seja.cwd, abs))) return zavrni("Nedovoljena pot");
+    const stara = await this.beri(seja, abs);
+    if (signal.aborted) return;
+    if (stara.vrsta === "neberljiva") return zavrni("Datoteke ni mogoče prebrati kot besedilo");
+    let novo: string;
+    if (d.zamenjave) {
+      if (stara.vrsta === "ni") return zavrni("Datoteke ni, sprememba ni mogoča");
+      const r = uporabiZamenjave(stara.besedilo, d.zamenjave);
+      if (!r.ok) return zavrni(`Sprememba se ne ujema z datoteko (${r.razlog})`);
+      novo = r.vsebina;
+    } else {
+      // prazna obstojeca datoteka nima besedila za STARO: napolni se kot nova
+      if (stara.vrsta !== "ni" && stara.besedilo !== "") return zavrni("Datoteka že obstaja; obstoječe se spreminjajo samo z zamenjavami");
+      novo = d.vsebina;
+    }
+    const staro = stara.vrsta === "besedilo" ? stara.besedilo : null;
+    // osamljen nadomestni znak se v UTF-8 zapise kot U+FFFD: zapisano ne bi bilo enako prikazanemu (pregled kroga 3)
+    if (/[\ud800-\udfff]/u.test(novo)) return zavrni("Neveljavno besedilo v odgovoru modela (polovica znaka)");
+    if (!d.zamenjave && steviloMask(novo)) return zavrni("Odgovor modela vsebuje zakrit ključ ponudnika ali drugo zakrito vrednost");
+    const klic = { toolCallId, title: `${staro === null ? "Nova datoteka" : "Sprememba"}: ${ime}`, kind: "edit", status: "pending", content: [{ type: "diff", path: abs, oldText: staro, newText: novo }], locations: [{ path: abs }] };
+    this.obvesti(sessionId, { sessionUpdate: "tool_call", ...klic });
+    const konec = (status: "completed" | "failed") => this.obvesti(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status });
+    if (staro === novo) return konec("completed");
+    try {
+      if (!seja.vedno) {
+        const r = await this.vprasaj("session/request_permission", {
+          sessionId,
+          toolCall: klic,
+          options: [
+            { optionId: "dovoli", name: "Dovoli", kind: "allow_once" },
+            { optionId: "vedno", name: "Dovoli vse v tej seji", kind: "allow_always" },
+            { optionId: "zavrni", name: "Zavrni", kind: "reject_once" },
+          ],
+        }, signal);
+        const izid = r.ok && jeZapis(r.result) && jeZapis(r.result.outcome) && r.result.outcome.outcome === "selected" ? r.result.outcome.optionId : null;
+        if (izid !== "dovoli" && izid !== "vedno") return konec("failed");
+        if (izid === "vedno") seja.vedno = true;
+      }
+      // med vprasanjem je uporabnik (ali drug program, druga seja) datoteko lahko spremenil ali pot zamenjal s povezavo: zapise se
+      // samo, ce je vsebina se vedno natanko tista iz razlike; preverba in zapis iste poti sta en korak v vrsti
+      const ok = await this.vVrsti(abs, async () => {
+        if (signal.aborted) return false;
+        const zdaj = await this.beri(seja, abs);
+        if (signal.aborted || zdaj.vrsta === "neberljiva" || (zdaj.vrsta === "besedilo" ? zdaj.besedilo : null) !== staro) return false;
+        return this.o.disk.pisi(abs, novo, staro === null).then(() => true, () => false);
+      });
+      konec(ok ? "completed" : "failed");
+    } catch {
+      // izjema diska ali odjemalca: klic orodja ne sme ostati »pending«
+      konec("failed");
+    }
+  }
+}
