@@ -10,6 +10,7 @@ import android.widget.TextView
 import si.safeer.lina.R
 import si.safeer.lina.samostojna.DelDneva
 import si.safeer.lina.samostojna.PloscaDomov
+import si.safeer.lina.samostojna.PostavitevSirine
 import si.safeer.lina.samostojna.delDneva
 import si.safeer.lina.samostojna.steviloDanes
 import si.safeer.lina.samostojna.vrsticZadnjihKlicev
@@ -35,6 +36,9 @@ class DomovPogled(
     private val gumbi: LinearLayout = a.findViewById(R.id.homeTiles)
     private val seznam: LinearLayout = a.findViewById(R.id.homeNoticesList)
     private val stevec: TextView = a.findViewById(R.id.homeTodayCount)
+    /** Tablica brez telefonije: brez kartice in gumbov za klice. */
+    private val klici = si.safeer.lina.shell.TajnicaZdravje.imaKlice(a)
+    private var dvaStolpca = false
 
     /**
      * Hitri gumbi na Domovu (en skupni gradnik): ko je telefon seznanjen z racunalnikom (OpenClaw companion-node vzorec),
@@ -42,8 +46,9 @@ class DomovPogled(
      */
     private var zadnjiSeznanjen: Boolean? = null
     private fun hitriGumbi(seznanjen: Boolean): List<PloscaDomov> =
-        if (seznanjen) listOf(PloscaDomov.KLICI, PloscaDomov.RACUNALNIK, PloscaDomov.POVZETEK, PloscaDomov.ZAPISKI)
-        else listOf(PloscaDomov.KLICI, PloscaDomov.POVZETEK, PloscaDomov.ZAPISKI)
+        (if (seznanjen) listOf(PloscaDomov.KLICI, PloscaDomov.RACUNALNIK, PloscaDomov.POVZETEK, PloscaDomov.ZAPISKI)
+        else listOf(PloscaDomov.KLICI, PloscaDomov.POVZETEK, PloscaDomov.ZAPISKI))
+            .filter { klici || (it != PloscaDomov.KLICI && it != PloscaDomov.POVZETEK) }
 
     init {
         a.findViewById<Button>(R.id.homeChat).setOnClickListener { vprasaj() }
@@ -51,7 +56,38 @@ class DomovPogled(
         a.findViewById<Button>(R.id.homeAllCalls).setOnClickListener { odpri(PloscaDomov.POVZETEK) }
         a.findViewById<View>(R.id.connectionRow).setOnClickListener { odpriPripravo() }
         a.findViewById<Button>(R.id.homeOpenFolder).setOnClickListener { odpriMapoKlicev() }
+        if (!klici) for (id in listOf(R.id.homeToday, R.id.homeOpenFolder)) a.findViewById<View>(id).visibility = View.GONE
         zgradiGumbe(AsistentShramba.beri(a) != null)
+    }
+
+    /**
+     * Siroko okno: levo stanje in zadnji klici, desno gumbi; ozko: en stolpec, kot je v postavitvi. Pogledi so isti, samo
+     * prestavijo se. Na lezecem telefonu se pozdrav skrije, ker Domov ne drsi.
+     */
+    fun postavi(p: PostavitevSirine.Postavitev) {
+        val domov: LinearLayout = a.findViewById(R.id.tabHome)
+        val dva = p.dvaStolpca && klici
+        pozdrav.visibility = if (dva && p.nizko) View.GONE else View.VISIBLE
+        val rob = dp(p.odmik(if (klici) PostavitevSirine.DOMOV else PostavitevSirine.BRANJE, 24))
+        domov.setPadding(rob, domov.paddingTop, rob, domov.paddingBottom)
+        if (dva == dvaStolpca) return
+        dvaStolpca = dva
+        val levo = listOf(R.id.connectionRow, R.id.homeToday).map { a.findViewById<View>(it) }
+        val desno = listOf(R.id.homeChat, R.id.homeTiles, R.id.homeOpenFolder).map { a.findViewById<View>(it) }
+        val mesto = domov.indexOfChild(pozdrav) + 1
+        if (!dva) domov.removeViewAt(mesto)
+        for (v in levo + desno) (v.parent as LinearLayout).removeView(v)
+        if (!dva) {
+            (levo + desno).forEachIndexed { i, v -> domov.addView(v, mesto + i) }
+            return
+        }
+        domov.addView(LinearLayout(a).apply {
+            for ((i, pogledi) in listOf(levo, desno).withIndex()) {
+                val stolpec = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+                pogledi.forEach(stolpec::addView)
+                addView(stolpec, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { if (i > 0) marginStart = dp(24) })
+            }
+        }, mesto)
     }
 
     private fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), a.resources.displayMetrics).toInt()
@@ -110,7 +146,7 @@ class DomovPogled(
         seznam.removeAllViews()
         // Zadnji klici (3–5 po visini zaslona), ne samo danasnji: Domov se ne sme drsati, preostanek je na zaslonu Sprejeti klici.
         val cfg = a.resources.configuration
-        val izbrani = zadnjiKlici(zapisi, vrsticZadnjihKlicev(cfg.screenHeightDp, cfg.fontScale))
+        val izbrani = zadnjiKlici(zapisi, vrsticZadnjihKlicev(cfg.screenHeightDp, cfg.fontScale, dvaStolpca))
         if (izbrani.isEmpty()) {
             seznam.addView(TextView(a, null, 0, R.style.Gw_Muted).apply { setText(R.string.home_recent_none) })
             return

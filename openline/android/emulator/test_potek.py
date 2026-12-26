@@ -30,6 +30,7 @@ class LazniTelefon:
         self.poskusi = {}  # takoj po zagonu shramba zapis zavrne, adb pa vseeno izpise tudi »1 file pushed« (CI 24. 12. 2026, tek 51546391588)
         self.izbirnik_ostal = False  # izbirnik je v Linini nalogi: po ustavitvi Line ga navaden »am start« spet pokaze namesto Line (CI 24. 12. 2026)
         self.zaganjalnik = False  # prvi izpis po odprtju je lahko se domaci zaslon telefona; njegov »Home« je sredi zaslona
+        self.gostota, self.zasuk, self.samodejno = 420, 0, "1"  # Pixel 6: 411 dp; sirok zaslon je tablica (240 dpi) ali lezec telefon
         self.potrjeno = False  # opozorilo ob prvi uporabi je ob vsakem odprtju cez zavihke, dokler ga uporabnik ne potrdi
 
     def elementi(self) -> list[tuple]:
@@ -40,6 +41,9 @@ class LazniTelefon:
             return zadaj + [(n["first_run_title"], "", p.PAKET, True, None), (n["first_run_later"], "", p.PAKET, True, None), (n["first_run_ok"], "", p.PAKET, True, ("razumem", ""))]
         if self.zaslon == "lina":
             z = [(n[k], "", p.PAKET, True, ("zavihek", k)) for k in ("tab_home", "tab_calls", "tab_chat")]
+            z += [("", n["settings_title"], p.PAKET, True, ("zavihek", "nastavitve"))]
+            if self.zavihek == "nastavitve" and self.okvara != "nastavitve prazne":
+                z.append((n["set_menu_memory"], "", p.PAKET, True, None))
             if self.okvara == "okno cez Lino" and self.jezik == "de" and self.zavihek == "tab_chat":
                 return [("System UI isn't responding", "", "android", True, None)]
             if (self.okvara == "tuj napis" and self.jezik == "de") or (self.okvara == "izpis pade" and self.jezik == "de" and self.zavihek == "tab_chat"):
@@ -166,6 +170,16 @@ class LazniTelefon:
             self.zaslon, self.mapa, self.namen = ("datoteke", "prenosi", "") if nova else ("lina", self.mapa, "")
             self.zavihek = self.zavihek if nova else "tab_home"
             self.zaganjalnik = not nova
+        if m := re.search(r"wm density (\d+|reset)", u):
+            self.gostota = 420 if m[1] == "reset" else int(m[1])
+            if self.okvara == "sesutje na tablici" and self.gostota == 240:
+                self.dnevnik = f"FATAL EXCEPTION: main\nProcess: {p.PAKET}, PID: 7\njava.lang.IllegalStateException"
+        if u == "wm density":
+            return "Physical density: 420\n" + (f"Override density: {self.gostota}\n" if self.gostota != 420 else "")
+        if m := re.search(r"user_rotation (\d)", u):
+            self.zasuk = int(m[1])
+        if m := re.search(r"accelerometer_rotation (\d)", u):
+            self.samodejno = m[1]
         if u.startswith("cmd role add"):
             self.vloga = self.vloga or ("role.DIALER" in u and self.okvara != "ni za klice")
         if u.startswith("cmd role get"):
@@ -183,8 +197,9 @@ class LazniTelefon:
         if "uiautomator dump" in u and not (self.okvara == "izpis pade" and self.zaslon == "lina" and self.jezik == "de" and self.zavihek == "tab_chat"):
             h = ET.Element("hierarchy")
             tuje, self.zaganjalnik = [("", ime, "com.google.android.apps.nexuslauncher", True, None) for ime in ("", "", "", "", "Home")] if self.zaganjalnik else [], False
+            stranski = (self.gostota == 240 or self.zasuk) and self.okvara != "meni spodaj"
             for i, (b, o, paket, da, dejanje) in enumerate(tuje or self.elementi()):
-                ET.SubElement(h, "node", {"text": b, "content-desc": o, "package": paket, "enabled": str(da).lower(), "selected": str(dejanje == ("zavihek", self.zavihek)).lower(), "resource-id": f"{DATOTEKE}:id/search_src_text" if dejanje == ("polje", "") else "", "bounds": f"[0,{i * 100}][1000,{i * 100 + 90}]"})
+                ET.SubElement(h, "node", {"text": b, "content-desc": o, "package": paket, "enabled": str(da).lower(), "selected": str(dejanje == ("zavihek", self.zavihek)).lower(), "resource-id": f"{DATOTEKE}:id/search_src_text" if dejanje == ("polje", "") else "", "bounds": f"[0,{i * 100}][{130 if stranski and dejanje and dejanje[0] == 'zavihek' and dejanje[1].startswith('tab_') else 1000},{i * 100 + 90}]"})
             self.izpis = "<?xml version='1.0' ?>" + ET.tostring(h, encoding="unicode")
         if u.startswith("cat /sdcard/lina-zaslon.xml"):
             return self.izpis or "cat: /sdcard/lina-zaslon.xml: No such file or directory"
@@ -199,6 +214,7 @@ class LazniTelefon:
 
 def pozeni(okvara: str = "") -> tuple[int, str]:
     t, izpis = LazniTelefon(okvara), io.StringIO()
+    pozeni.telefon = t
     with tempfile.TemporaryDirectory() as mapa:
         argi = ["preveri.py", "--serijska", "emulator-5584", "--stara", "stara.apk", "--nova", "nova.apk", "--slike", mapa, "--razlicica", "0.2.64"]
         # 47 MB datoteka za potek ni pomembna; ura tece s spanjem in z vsakim pogledom nanjo
@@ -213,6 +229,19 @@ class Potek(unittest.TestCase):
         koda, izpis = pozeni()
         self.assertEqual(koda, 0, izpis)
         self.assertRegex(izpis, r"SKUPAJ 18 od 18, neuspelih 0")
+
+    def test_postavitev_na_sirokem_zaslonu(self):
+        """Opozorilo izdaje ne ustavi, je pa v izpisu; zaslon se po koraku vedno vrne."""
+        vsi = [f"postavitev: {i}" for i in p.ZASLONI]
+        self.assertEqual(re.findall(r"^OK  (postavitev: .*)$", pozeni()[1], re.M), vsi)
+        for okvara, razlog in {"meni spodaj": "ni ob levem robu", "nastavitve prazne": "seznama nastavitev ni"}.items():
+            with self.subTest(okvara):
+                koda, izpis = pozeni(okvara)
+                self.assertEqual((koda, re.findall(r"^OPOZORILO  (.*?) \|", izpis, re.M)), (0, vsi), izpis)
+                self.assertIn(razlog, izpis)
+                self.assertEqual((pozeni.telefon.gostota, pozeni.telefon.zasuk, pozeni.telefon.samodejno), (420, 0, "1"))
+        koda, izpis = pozeni("sesutje na tablici")
+        self.assertEqual((koda, izpis.count("SESUTJE:")), (1, 2), "sesutje ustavi izdajo tudi v neobveznem koraku")
 
     def test_starejsa_izdaja_po_stevilih(self):
         self.assertEqual(pozeni("izdana 0.2.9")[0], 0)

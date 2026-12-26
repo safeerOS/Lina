@@ -28,7 +28,8 @@ object AppLocale {
         if (chosen == SYSTEM || chosen.isBlank()) return base
         val locale = Locale.forLanguageTag(chosen)
         Locale.setDefault(locale)
-        val config = Configuration(base.resources.configuration)
+        // samo jezik: kopija cele konfiguracije bi po zasuku in ob drugi velikosti okna zadrzala stare mere
+        val config = Configuration()
         config.setLocale(locale)
         config.setLayoutDirection(locale)
         return base.createConfigurationContext(config)

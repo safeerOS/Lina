@@ -25,6 +25,7 @@ import si.safeer.lina.samostojna.VertexOdjemalec
 import si.safeer.lina.samostojna.poPrijaviGoogle
 import si.safeer.lina.samostojna.vklopiVertex
 import si.safeer.lina.samostojna.Ponudnik
+import si.safeer.lina.samostojna.PostavitevSirine
 import si.safeer.lina.samostojna.SamodejniOdjemalec
 import si.safeer.lina.samostojna.IzbiraAsistentke
 import si.safeer.lina.samostojna.KljucGemini
@@ -691,7 +692,10 @@ class LinaPogovorPogled(
     }
 
     private fun narisiSporocila() {
-        val podpis = (sporocila.size * 31 + (sporocila.lastOrNull()?.hashCode() ?: 0)) * 31 + (if (napakaZaPonovitev != null) 1 else 0)
+        val cfg = a.resources.configuration
+        val sirinaMehurcka = dp(PostavitevSirine.izracunaj(cfg.screenWidthDp, cfg.screenHeightDp).sirinaMehurcka())
+        // sirina v podpisu: po zasuku se mehurcki narisejo znova
+        val podpis = sirinaMehurcka + 31 * ((sporocila.size * 31 + (sporocila.lastOrNull()?.hashCode() ?: 0)) * 31 + (if (napakaZaPonovitev != null) 1 else 0))
         if (podpis == zadnjiPodpisSporocil && klepetDnevnik.childCount > 0) return
         zadnjiPodpisSporocil = podpis
         val doDna = prisilnoNaDno || jeNaDnu()
@@ -709,7 +713,7 @@ class LinaPogovorPogled(
                 background = a.getDrawable(if (jeLina) R.drawable.bg_bubble_lina else R.drawable.bg_bubble_jaz)
                 if (!jeLina) setTextColor(0xFFFFFFFF.toInt())
                 setPadding(dp(14), dp(10), dp(14), dp(10))
-                maxWidth = (a.resources.displayMetrics.widthPixels * 0.8f).toInt()
+                maxWidth = sirinaMehurcka
                 contentDescription = (if (jeLina) a.getString(R.string.local_lina) else a.getString(R.string.local_you)) + ": " + prikazano
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                     topMargin = dp(8)

@@ -31,6 +31,7 @@ import si.safeer.lina.protocol.GatewayCommand
 import si.safeer.lina.protocol.IncomingCallAlert
 import si.safeer.lina.protocol.TakeoverDirection
 import si.safeer.lina.protocol.TelecomPhase
+import si.safeer.lina.samostojna.PostavitevSirine
 import java.util.UUID
 
 class InCallActivity : Activity(), CallRegistry.Listener {
@@ -97,7 +98,11 @@ class InCallActivity : Activity(), CallRegistry.Listener {
         setContentView(R.layout.activity_in_call)
         findViewById<View>(R.id.root).setOnApplyWindowInsetsListener { view, insets ->
             val b = SistemskeVrstice.odmiki(insets)
-            view.setPadding(dp(24) + b[0], dp(40) + b[1], dp(24) + b[2], dp(28) + b[3])
+            // Tablica: gumbi za klic niso raztegnjeni cez ves zaslon; lezec telefon: gumb Koncaj ne sme pasti cez rob.
+            val cfg = resources.configuration
+            val rob = dp(PostavitevSirine.odmik(cfg.screenWidthDp, PostavitevSirine.KLIC, 24))
+            val nizko = cfg.screenHeightDp < 480
+            view.setPadding(rob + b[0], dp(if (nizko) 8 else 40) + b[1], rob + b[2], dp(if (nizko) 8 else 28) + b[3])
             insets
         }
         stateDot = findViewById(R.id.stateDot)
@@ -136,6 +141,8 @@ class InCallActivity : Activity(), CallRegistry.Listener {
         }
         findViewById<Button>(R.id.keypadButton).setOnClickListener {
             keypad.visibility = if (keypad.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            // lezec telefon: tipkovnica je pod imenom in stevilko, zato jo pomakni na vidno mesto
+            keypad.post { keypad.requestRectangleOnScreen(android.graphics.Rect(0, 0, keypad.width, keypad.height)) }
         }
         buildKeypad()
         handleAnswerIntent(intent)

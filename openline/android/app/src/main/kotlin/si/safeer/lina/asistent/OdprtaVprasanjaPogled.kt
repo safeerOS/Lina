@@ -16,7 +16,7 @@ import si.safeer.lina.pokaziVarno
  * [svoja]: caka odobritev naloge, ki jo je dal ta telefon (njena kartica je v zavihku Racunalnik); [odpriSvojo] jo pokaze.
  * Delo na Lininem zaslonu (kartica z Ustavi, Dopolni in Spremeni) je na vrhu zavihka Racunalnik, pod njim delo v urejevalniku Zed (samo prikaz).
  */
-class OdprtaVprasanjaPogled(private val a: Activity, okno: LinearLayout, private val svoja: () -> Boolean = { false }, private val odpriSvojo: () -> Unit = {}) {
+class OdprtaVprasanjaPogled(private val a: Activity, vsebina: LinearLayout, private val svoja: () -> Boolean = { false }, private val odpriSvojo: () -> Unit = {}) {
     private val gumb = Button(a, null, 0, R.style.Gw_Button_Solid).apply {
         visibility = View.GONE
         minimumHeight = dp(48)
@@ -35,8 +35,8 @@ class OdprtaVprasanjaPogled(private val a: Activity, okno: LinearLayout, private
     private val znova = Runnable { if (dela.isShown && dela.windowVisibility == View.VISIBLE) osvezi() }
 
     init {
-        // tik pod zgornjo vrstico okna
-        okno.addView(gumb, 1, siroko().apply { setMargins(dp(16), 0, dp(16), dp(8)) })
+        // tik pod zgornjo vrstico; ne v okno, kjer je na tablici navigacija ob strani
+        vsebina.addView(gumb, 1, siroko().apply { setMargins(dp(16), 0, dp(16), dp(8)) })
         a.findViewById<LinearLayout>(R.id.tabComputer).addView(dela, 0, siroko())
         a.findViewById<LinearLayout>(R.id.tabComputer).addView(zed, 1, siroko())
     }

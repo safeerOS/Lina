@@ -1355,6 +1355,16 @@ Velja za VSE naprave (TV, telefon, tablica, racunalnik, test PC, usmerjevalnik) 
 - Preizkusi se poganjajo z LINA_PODROBNI_POTEK=1 (kot scripts/test.mjs) in izhod gre v NOVO mapo (orodje lina-vsi-testi-3.sh zavrne obstoječo); primerjava z osnovo je po datotekah in podtestih.
 - providers.ts: odgovor modela je brez najvecZnakov tiho odrezan na 500 znakov (PRIVZETA_MEJA_ZNAKOV); vsaka nova raba callProvider z daljšim odgovorom nastavi najvecZnakov (do 6000).
 
+## Aplikacija za Android na tablici in lezecem telefonu (lastnik 26. 12. 2026, 0.2.65; PostavitevSirine.kt)
+- Lastnik: »prenova uporabniskega vmesnika tudi za Android. Prav tako mora biti prilagojen za uporabo na tablici.«
+- Mere so samo v `PostavitevSirine`: od 600 dp sirine je navigacija levo, od 840 dp vsebine (ali na nizkem lezecem telefonu) sta Domov in
+  Nastavitve v dveh stolpcih; vsebina za branje najvec 720 dp in na sredini. Telefon pokonci ostane, kot je bil.
+- Activity se ob zasuku ne ustvari znova (`configChanges`), zato mape `layout-w600dp` ne delajo: vsako novo mero uporabi v
+  `DialerActivity.prilagodiSirini` (tece ob zagonu in v `onConfigurationChanged`).
+- Naprava brez vloge za klice (`RoleManager.isRoleAvailable(ROLE_DIALER)` = ne) nima zavihka Klici, korakov za klice in rdece napake.
+- Barve ostanejo (prenova = struktura, ne paleta), dokler lastnik ne odloci drugace.
+- Preizkus na emulatorju: koraki »postavitev: …« v `emulator/preveri.py` (tablica pokonci in leze, telefon leze). Izdaje se ne ustavijo.
+
 ## Rutine: ponavljanje v stavku in delovna mapa (0.2.64, 22. 12. 2026)
 - `ponavljanje.ts` (cas: `ponavljanje-cas.ts`, zaprti svet: `ponavljanje-sled.ts`, besede: `ponavljanje-besede.ts`) je EDINI bralnik ponavljanja za
   pogovor, okno Racunalnik, nalogo s telefona, izhod modela ([[orkestrator: ...]] po IZVIRNEM stavku), ukaz »nova« in n8n. Izidi: urnik, vprasanje, ni.
