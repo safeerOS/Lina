@@ -404,6 +404,16 @@ describe("preverba-virov: najdbe pregleda 26. 12. 2026", () => {
     // znaka ` nista par, ko je eden v krepkem ali v drugi celici: [V9] in [^2] sta tu vidno besedilo, ne koda
     for (const vhod of ["**a`b** po [V9] `c", "| a | b |\n|---|---|\n| x ` y | [V9] ` z |"])
       assert.equal(precistiVireOdgovora(vhod, viri).besedilo, vhod.replace("[V9]", NEPREVERJEN_VIR), vhod);
+    // isto besedilo je enkrat koda in drugic ne: odloca mesto, ne vsebina
+    for (const [vhod, izhod] of [
+      ["**a `[V9]` b** in `[V9]`", "**a `[nepreverjen vir]` b** in `[V9]`"],
+      ["**`x[V9]`** nato `x[V9]`", "**`x[nepreverjen vir]`** nato `x[V9]`"],
+    ] as const) {
+      const p = precistiVireOdgovora(vhod, viri);
+      assert.deepEqual([p.besedilo, p.nepreverjeno.length], [izhod, 1]);
+    }
+    // oznake mesta model ne more ponarediti
+    assert.ok(precistiVireOdgovora("**`[V9]\u00023`** in `a` `[V9]`", viri).besedilo.includes("nepreverjen vir"));
     assert.equal(precistiVireOdgovora("**a`b** po[^2] `c\n\n[^2]: izmisljeno", viri).besedilo.trim(), "**a`b** po `c");
   });
 

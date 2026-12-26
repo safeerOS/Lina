@@ -23,18 +23,22 @@ export const BRSKALNIK_UMIRJANJE_MS = 5000;
 /** Rok ene poizvedbe DNS. Daljsi od 5 s, ko sistem po molku prvega streznika DNS vprasa drugega. */
 export const BRSKALNIK_ROK_DNS_MS = 8000;
 
-const dnsVTeku = new Map<string, Promise<string[]>>();
+const dnsVTeku = new Map<string, { rok: number; delo: Promise<string[]> }>();
 let dnsVrsta: Promise<unknown> = Promise.resolve();
 /**
  * Brskalnik sistemski DNS sprasuje po eno ime naenkrat. Klica getaddrinfo ni mogoce preklicati, Node pa zanj uporabi najvec dve niti za
  * ves proces: stran s pocasnim imenom bi s stotimi zahtevami ustavila DNS vsem delom Line. Poizvedba, ki ji je v vrsti potekel rok, odpade.
  */
 function razresiPoVrsti(gostitelj: string): Promise<string[]> {
-  const tece = dnsVTeku.get(gostitelj);
-  if (tece) return tece;
   const rok = Date.now() + BRSKALNIK_ROK_DNS_MS;
-  const delo = dnsVrsta.then(() => (Date.now() < rok ? razresiDns(gostitelj) : Promise.reject(new Error("DNS: potekel rok v vrsti.")))).finally(() => dnsVTeku.delete(gostitelj));
-  dnsVTeku.set(gostitelj, delo);
+  const tece = dnsVTeku.get(gostitelj);
+  if (tece) {
+    tece.rok = rok;
+    return tece.delo;
+  }
+  const delo: Promise<string[]> = dnsVrsta.then(() => (Date.now() < vnos.rok ? razresiDns(gostitelj) : Promise.reject(new Error("DNS: potekel rok v vrsti.")))).finally(() => dnsVTeku.delete(gostitelj));
+  const vnos = { rok, delo };
+  dnsVTeku.set(gostitelj, vnos);
   dnsVrsta = delo.catch(() => undefined);
   return delo;
 }

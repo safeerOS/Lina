@@ -348,8 +348,11 @@ const SAMI_ZAPRO: ReadonlyArray<readonly [odpre: RegExp, konca: readonly string[
 
 export type VidnoBesedilo = { besedilo: string; skrito: boolean; nepreverjeno: boolean; delno: boolean };
 
-/** Vidno besedilo strani v enem linearnem prehodu, brez oznak, skript, slogov in opomb. skrito: del je izpuscen; nepreverjeno: del je morda skrit. */
-export function besediloHtml(html: string, rok = Date.now() + ROK_BESEDILA_MS, slogKnjige?: (href: string) => string | undefined): VidnoBesedilo {
+/**
+ * Vidno besedilo strani v enem linearnem prehodu, brez oznak, skript, slogov in opomb. skrito: del je izpuscen; nepreverjeno: del je morda skrit.
+ * obSkritem dobi meje vsakega skritega kosa besedila v html, po izteku roka pa ves neprebrani ostanek.
+ */
+export function besediloHtml(html: string, rok = Date.now() + ROK_BESEDILA_MS, slogKnjige?: (href: string) => string | undefined, obSkritem?: (od: number, konec: number) => void): VidnoBesedilo {
   const slogi = zberiSloge(html, rok, slogKnjige);
   // <div/> je zaprt samo v XHTML; v HTML brskalnik posevnico prezre
   const xhtml = slogKnjige !== undefined || /^\s*<\?xml/.test(html.slice(0, 1000));
@@ -371,11 +374,12 @@ export function besediloHtml(html: string, rok = Date.now() + ROK_BESEDILA_MS, s
     }
     return -1;
   };
-  const dodaj = (s: string) => {
+  const dodaj = (od: number, konec: number) => {
+    const s = html.slice(od, konec);
     if (!s) return;
     const v = videz().izid;
     if (v !== "vidno" && imaVidne(s)) v === "skrito" ? (skrito = true) : (nepreverjeno = true);
-    if (v === "skrito") return;
+    if (v === "skrito") return obSkritem?.(od, konec);
     znakov += s.length;
     deli.push(s.slice(0, NAJVEC_SUROVEGA).replace(/\s+/g, " "));
   };
@@ -387,9 +391,12 @@ export function besediloHtml(html: string, rok = Date.now() + ROK_BESEDILA_MS, s
     else if (VRSTICNI.test(ime) && !(zapiralna && /^(?:d[dt]|li|tr)$/.test(ime)) && (deli.at(-1) !== "\n" || deli.at(-2) !== "\n")) deli.push("\n");
   };
   for (let i = 0; i < html.length; ) {
-    if ((delno = znakov > NAJVEC_SUROVEGA || Date.now() > rok)) break;
+    if ((delno = znakov > NAJVEC_SUROVEGA || Date.now() > rok)) {
+      obSkritem?.(i, html.length);
+      break;
+    }
     const lt = html.indexOf("<", i);
-    dodaj(html.slice(i, lt < 0 ? undefined : lt));
+    dodaj(i, lt < 0 ? html.length : lt);
     if (lt < 0) break;
     if (html.startsWith("<!--", lt)) {
       const k = html.indexOf("-->", lt + 4);
@@ -397,13 +404,13 @@ export function besediloHtml(html: string, rok = Date.now() + ROK_BESEDILA_MS, s
       continue;
     }
     if (!/[a-z!?/]/i.test(html[lt + 1] ?? "")) {
-      dodaj("<");
+      dodaj(lt, lt + 1);
       i = lt + 1;
       continue;
     }
     const gt = konecZnacke(html, lt + 1);
     if (gt < 0) {
-      dodaj(html.slice(lt));
+      dodaj(lt, html.length);
       break;
     }
     i = gt + 1;

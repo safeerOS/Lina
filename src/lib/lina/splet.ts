@@ -1274,7 +1274,10 @@ export async function preberiStran(naslov: string, odv: SpletOdv): Promise<Branj
 
 /** Strani iz samih <div> (JustWatch, SimilarSites): vidno besedilo brez menijev, noge in risb, slike s kratkim opisom. Skrito besedilo izpusti isti bralnik kot pri datotekah HTML. */
 async function vrsticeStrani(html: string): Promise<{ vrstice: string[]; opombe: string[] }> {
-  const { besediloHtml } = await import("./html-vidno.ts");
+  html = html.replace(/<img\b([^<>]{0,2000}?)\balt\s*=\s*(?:"([^"<>]{2,60})"|'([^'<>]{2,60})')([^<>]{0,2000})>/gi, (_, a: string, x: string | undefined, y: string | undefined, b: string) => `<span ${a}${b}> [slika: ${x ?? y}] </span>`);
+  // skrito gre ven pred rezanjem menijev: slog, ki ga skrije, je lahko v glavi strani, ki jo odrezemo
+  const cela = await brezSkritega(html, 400);
+  html = cela.html;
   for (const o of ["nav", "header", "footer", "aside", "svg", "select", "title"]) {
     const odpre = new RegExp(`<${o}(?![a-z0-9-])`, "gi"), zapre = new RegExp(`</${o}\\s*>`, "gi");
     let ven = "", od = 0;
@@ -1285,12 +1288,45 @@ async function vrsticeStrani(html: string): Promise<{ vrstice: string[]; opombe:
     }
     html = ven + html.slice(od);
   }
-  html = html.replace(/<img\b([^<>]{0,2000}?)\balt\s*=\s*(?:"([^"<>]{2,60})"|'([^'<>]{2,60})')([^<>]{0,2000})>/gi, (_, a: string, x: string | undefined, y: string | undefined, b: string) => `<span ${a}${b}> [slika: ${x ?? y}] </span>`);
-  const { besedilo, nepreverjeno, delno } = besediloHtml(html, Date.now() + 400);
+  const { besediloHtml } = await import("./html-vidno.ts");
+  // brez menijev za izrez bi drugi prehod dal isto besedilo, pri 1 MB strani pa podvojil cas
+  const { besedilo, nepreverjeno, delno } = html === cela.html ? cela : besediloHtml(html, Date.now() + 400);
   return {
     vrstice: besedilo.split("\n").map((v) => v.trim()).filter(Boolean),
     // zunanji slog, @media in sestavljeni izbirniki: ali se besedilo vidi, brez izrisa ni mogoče vedeti
-    opombe: [...(nepreverjeno ? ["[Spodnje besedilo ni iz odstavkov strani; del je na njej lahko skrit očem.]"] : []), ...(delno ? ["[Stran ni prebrana do konca.]"] : [])],
+    opombe: [...(nepreverjeno || cela.nepreverjeno ? ["[Spodnje besedilo ni iz odstavkov strani; del je na njej lahko skrit očem.]"] : []), ...(delno || cela.delno ? ["[Stran ni prebrana do konca.]"] : [])],
+  };
+}
+
+/** HTML brez besedila, ki je na strani zanesljivo skrito; oznake in slogi ostanejo. */
+async function brezSkritega(html: string, rokMs: number): Promise<{ html: string; besedilo: string; nepreverjeno: boolean; delno: boolean }> {
+  const { besediloHtml } = await import("./html-vidno.ts");
+  const deli: string[] = [];
+  let od = 0;
+  const { besedilo, nepreverjeno, delno } = besediloHtml(html, Date.now() + rokMs, undefined, (zacetek, konec) => {
+    deli.push(html.slice(od, zacetek));
+    od = konec;
+  });
+  return { html: deli.join("") + html.slice(od), besedilo, nepreverjeno, delno };
+}
+
+/** Naslovi, odstavki in seznami brez besedila, ki ga clovek na strani ne vidi (display:none, hidden ...): v njem je lahko navodilo za Lino. */
+async function zajemiVidno(html: string, baza: URL, izvirni: string): Promise<{ naslov: string; zajeto: string[]; opombe: string[] }> {
+  const zajemi = (h: string) => {
+    const iz = izHtml(h, baza, izvirni);
+    return { naslov: iz.naslov, zajeto: [...iz.naslovi.map((n) => n.besedilo), ...iz.odstavki, ...iz.seznami].filter(Boolean) };
+  };
+  const cela = zajemi(html);
+  if (!cela.zajeto.length) return { ...cela, opombe: [] };
+  const vidno = await brezSkritega(html, 1000);
+  const { zajeto } = vidno.html === html ? cela : zajemi(vidno.html);
+  return {
+    naslov: cela.naslov,
+    zajeto,
+    opombe: [
+      ...(vidno.delno ? ["[Stran ni prebrana do konca.]"] : zajeto.join("\n") === cela.zajeto.join("\n") ? [] : ["[Del besedila je na strani skrit očem in je izpuščen.]"]),
+      ...(vidno.nepreverjeno ? ["[Del besedila je na strani lahko skrit očem; brez izrisa tega ni mogoče preveriti.]"] : []),
+    ],
   };
 }
 
@@ -1313,9 +1349,11 @@ export async function preberiEnoStran(naslov: string, odv: SpletOdv): Promise<{ 
   if (odg.status < 200 || odg.status >= 300) throw new Error(t("spletNapaka"));
   if (!odg.telo.length) return { url: odg.url.toString(), naslov: "", besedilo: "" };
   if (!jeHtml(odg.glave)) return { url: odg.url.toString(), naslov: "", besedilo: odg.telo.toString("utf8") };
-  const html = odg.telo.toString("utf8"), iz = izHtml(html, odg.url, url.hostname);
-  const besedilo = [...iz.naslovi.map((n) => n.besedilo), ...iz.odstavki, ...iz.seznami].filter(Boolean).join("\n");
+  const html = odg.telo.toString("utf8"), { naslov: naslovStrani, zajeto: vidni, opombe } = await zajemiVidno(html, odg.url, url.hostname);
+  const besedilo = vidni.join("\n");
   // brez pravih odstavkov: kar je zajeto, ostane na začetku, sledi preostalo vidno; kratek napis »nalagam …« ostane prazen, da klicatelj poskusi drugače
   const zajeto = new Set(besedilo.split("\n")), stran = besedilo.length < 500 ? await vrsticeStrani(html) : null, vidno = stran?.vrstice.filter((v) => !zajeto.has(v)).join("\n") ?? "";
-  return { url: odg.url.toString(), naslov: iz.naslov, besedilo: vidno.length > Math.max(200, besedilo.length) ? [besedilo, ...stran!.opombe, vidno].filter(Boolean).join("\n") : besedilo };
+  const deli = [besedilo, ...(vidno.length > Math.max(200, besedilo.length) ? [...stran!.opombe, vidno] : [])].filter(Boolean);
+  // sama opomba ni besedilo strani: prazno pomeni, da klicatelj poskusi drugace (TinyFish)
+  return { url: odg.url.toString(), naslov: naslovStrani, besedilo: deli.length ? [...opombe, ...deli].join("\n") : "" };
 }
