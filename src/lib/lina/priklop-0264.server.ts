@@ -36,6 +36,7 @@ import {
   besediloIzida,
   NapakaStreznikaMcp,
   odpriMcpOdjemalca,
+  odtisMcpKlica,
   preveriKonfiguracijoStreznika,
   type DovoljenMcpStreznik,
 } from "./mcp-odjemalec.server.ts";
@@ -274,14 +275,17 @@ function ovijIzidMcp(celo: string, izvor: string): {
 }
 
 /** Besedilo napake, ki ga je poslal streznik, je nezaupano enako kot izid orodja; Linina lastna napaka ostane navadno besedilo. */
-function napakaMcp(err: unknown, izvor: string): { ok: false; napaka: string } {
-  if (err instanceof NapakaStreznikaMcp) return { ok: false, napaka: `Streznik MCP je javil napako: ${ovijIzidMcp(err.besediloStreznika, izvor).besedilo}` };
+function napakaMcp(err: unknown, izvor: string): Extract<IzidMcpKlica, { ok: false }> {
+  if (err instanceof NapakaStreznikaMcp) {
+    const ovito = ovijIzidMcp(err.besediloStreznika, izvor);
+    return { ok: false, napaka: `Streznik MCP je javil napako: ${ovito.besedilo}`, vzorciVbrizga: ovito.vzorciVbrizga };
+  }
   return { ok: false, napaka: err instanceof Error ? err.message : "Napaka MCP streznika." };
 }
 
 export type IzidMcpKlica =
   | { ok: true; besedilo: string; nezaupano: boolean; vzorciVbrizga: string[]; naslovi?: string[] }
-  | { ok: false; napaka: string };
+  | { ok: false; napaka: string; vzorciVbrizga?: string[]; /** klic je bil poslan, veljavnega odgovora ni: morda se je izvedel */ negotov?: true };
 
 /** Vrne seznam dovoljenih orodij enega dovoljenega lokalnega MCP streznika (privzeti seznam streznikov je prazen). */
 export async function seznamMcpOrodij(idStreznika: string, dir?: string): Promise<IzidMcpKlica> {
@@ -301,21 +305,27 @@ export async function seznamMcpOrodij(idStreznika: string, dir?: string): Promis
   }
 }
 
-/** Poklice dovoljeno orodje na dovoljenem lokalnem MCP strezniku in izid pregleda z brezVbrizga + vsebinaStraniKotPodatek. */
+/**
+ * Poklice dovoljeno orodje na dovoljenem lokalnem MCP strezniku in izid pregleda z brezVbrizga + vsebinaStraniKotPodatek.
+ * potrjeno: lastnik je potrdil prav ta klic (streznik, orodje, argumenti); brez tega pisalno orodje ne tece (varovalo v odjemalcu).
+ */
 export async function pokliciMcpOrodje(
   idStreznika: string,
   imeOrodja: string,
   argumenti: Record<string, unknown> = {},
   dir?: string,
+  moznosti: { potrjeno?: boolean; /** »Ustavi« ali rok naloge: neposlan klic ne gre vec na streznik */ signal?: AbortSignal } = {},
 ): Promise<IzidMcpKlica> {
   const dovoljeni = await preberiDovoljeneMcpStreznike(dir);
   let odj: Awaited<ReturnType<typeof odpriMcpOdjemalca>> | null = null;
   try {
+    // odtis pred odpiranjem povezave: velja za argumente, kot jih je videl lastnik
+    const potrjenOdtis = moznosti.potrjeno ? odtisMcpKlica(idStreznika, imeOrodja, argumenti) : undefined;
     odj = await odpriMcpOdjemalca(idStreznika, dovoljeni);
-    const rezultat = await odj.pokliciOrodje(imeOrodja, argumenti);
+    const rezultat = await odj.pokliciOrodje(imeOrodja, argumenti, { zahtevajPotrditevZaPisanje: true, potrjenOdtis, signal: moznosti.signal });
     const ovito = ovijIzidMcp(besediloIzida(rezultat), `mcp://${idStreznika}/${imeOrodja}`);
     // isError (specifikacija MCP): orodje je spodletelo; sporocilo napake lahko ponovi argumente modela, zato to ni uspel izid
-    if (rezultat && typeof rezultat === "object" && (rezultat as { isError?: unknown }).isError === true) return { ok: false, napaka: `Streznik MCP je javil napako orodja: ${ovito.besedilo}` };
+    if (rezultat && typeof rezultat === "object" && (rezultat as { isError?: unknown }).isError === true) return { ok: false, napaka: `Streznik MCP je javil napako orodja: ${ovito.besedilo}`, vzorciVbrizga: ovito.vzorciVbrizga };
     // naslovi iz SUROVEGA izida streznika (pred ovojem in rezom): register virov naloge, da ostane klikljiv naslov, ki ga je klic ustvaril (npr. PR)
     const { veljavenNaslov } = await import("./viri-naloge.server.ts");
     // samo cela beseda (med presledki) v nizu razclenjenega izida; nic se ne reze, zato ne nastane naslov, ki ga streznik ni vrnil
@@ -330,7 +340,7 @@ export async function pokliciMcpOrodje(
     const naslovi = [...new Set(nizi.flatMap((n) => n.split(/[^\S\uFEFF]+/)).map((b) => b.replace(/[.,;:!?]+$/, "")))].filter(veljavenNaslov).slice(0, 20);
     return { ok: true, ...ovito, naslovi };
   } catch (err) {
-    return napakaMcp(err, `mcp://${idStreznika}/${imeOrodja}`);
+    return { ...napakaMcp(err, `mcp://${idStreznika}/${imeOrodja}`), ...(odj?.klicPoslan && !(err instanceof NapakaStreznikaMcp) ? { negotov: true as const } : {}) };
   } finally {
     await odj?.zapri().catch(() => undefined);
   }

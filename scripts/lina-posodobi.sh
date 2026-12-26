@@ -76,21 +76,36 @@ samo_novejsa() {
   fi
 }
 samo_novejsa
-if [ $PREVERI = 1 ]; then echo "paket: $PAKET | namesceno: $ZDAJ | nova: $NOVA | $DEB | ukaz: /usr/bin/pkexec /usr/bin/dpkg -i"; exit 0; fi
+if [ $PREVERI = 1 ]; then echo "paket: $PAKET | namesceno: $ZDAJ | nova: $NOVA | $DEB | ukaz: /usr/bin/pkexec /bin/bash (preverjena kopija)"; exit 0; fi
+
+# Del, ki tece kot root: besedilo je v tej skripti (last roota) in gre kot argument, zato ga med cakanjem ni mogoce zamenjati. Paket se
+# najprej prepise v mapo, ki je dostopna samo rootu, in preveri TAM; namesti se ta kopija. Konec vhoda ali rok = nic se ne namesti.
+NAMESTI='set -u; PATH=/usr/sbin:/usr/bin:/sbin:/bin; export PATH; umask 077
+m=$(mktemp -d /var/tmp/lina-posodobitev.XXXXXXXXXX) || exit 1
+trap "rm -rf -- \"$m\"" EXIT
+[ -f "$1" ] && timeout 120 cp -- "$1" "$m/paket.deb" || exit 5
+echo "$2  $m/paket.deb" | sha256sum -c --status || exit 3
+echo overjeno
+read -r -t 3600 o && [ "$o" = namesti ] || exit 4
+/usr/bin/dpkg --refuse-downgrade -i "$m/paket.deb" </dev/null >&2'
 
 if [ "$PAKET" = "safeer-os" ]; then
   exec </dev/null >/dev/null
-  sporoci "Namescam $PROGRAM $NOVA (zdaj $ZDAJ). Vpisite geslo v oknu."
+  sporoci "Namescam $PROGRAM $NOVA (zdaj $ZDAJ). Vpisite geslo v oknu; kot program bo navedlo /bin/bash."
   # Brez zapiranja Line in brez signalov Safeer OS (skil safeer-os-ponovni-zagon-link).
   ZAC=$(wc -l < "$DNEVNIK" 2>/dev/null)
-  /usr/bin/pkexec /usr/bin/dpkg -i "$DEB" >> "$DNEVNIK" 2>&1 9>&-
+  /usr/bin/pkexec /bin/bash -c "$NAMESTI" lina-posodobitev "$DEB" "$SHA" <<< namesti 2>> "$DNEVNIK" 9>&-
   KODA=$?
   ZDAJ2=$(/usr/bin/dpkg-query -W -f='${Version}' safeer-os 2>/dev/null)
   if [ $KODA = 0 ] && [ "$ZDAJ2" = "$NOVA" ]; then
     sporoci "Safeer OS $NOVA je namescen. Nova razlicica se zazene sama."; izid true namesceno; exit 0
   elif [ $KODA = 126 ] || [ $KODA = 127 ]; then
     sporoci_preklic; exit 1
+  elif [ $KODA = 3 ]; then
+    sporoci "Vsota paketa se ne ujema s preverjeno; nic ne namescam."; izid false vsota; exit 1
   else
+    # dpkg --refuse-downgrade starejsi paket preskoci in vrne 0: to ni uspeh in ni napaka
+    [ $KODA = 0 ] && samo_novejsa
     sporoci "Namestitev ni uspela (ostaja $ZDAJ2). Podrobnosti: $DNEVNIK"; izid false napaka; exit 1
   fi
 fi
@@ -119,16 +134,6 @@ pocakaj_da() {
   [ "$o" = da ]
 }
 odlozi() { sporoci "$1"; izid false odlozeno; exit 1; }
-# Del, ki tece kot root: besedilo je v tej skripti (last roota) in gre kot argument, zato ga med cakanjem ni mogoce zamenjati. Paket se
-# najprej prepise v mapo, ki je dostopna samo rootu, in preveri TAM; namesti se ta kopija. Konec vhoda ali rok = nic se ne namesti.
-NAMESTI='set -u; PATH=/usr/sbin:/usr/bin:/sbin:/bin; export PATH; umask 077
-m=$(mktemp -d /var/tmp/lina-posodobitev.XXXXXXXXXX) || exit 1
-trap "rm -rf -- \"$m\"" EXIT
-[ -f "$1" ] && timeout 120 cp -- "$1" "$m/paket.deb" || exit 5
-echo "$2  $m/paket.deb" | sha256sum -c --status || exit 3
-echo overjeno
-read -r -t 3600 o && [ "$o" = namesti ] || exit 4
-/usr/bin/dpkg --refuse-downgrade -i "$m/paket.deb" </dev/null >&2'
 
 echo pripravljen
 pocakaj_da 2592000 || odlozi "Posodobitev je odlozena: ni bilo mogoce potrditi, da nobena naloga ali klic ne tece. Odpri Lino in posodobi znova."

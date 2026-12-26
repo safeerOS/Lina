@@ -2154,7 +2154,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
       izvedi: async (a) => {
         const { preberiStranIzolirano } = await import("./priklop-0264.server.ts");
         const r = await preberiStranIzolirano(String(a.naslov ?? ""), root);
-        return r.ok ? { ok: true, rezultat: r.besedilo } : napaka(r.napaka);
+        return r.ok ? { ok: true, rezultat: r.besedilo, vbrizg: r.vzorciVbrizga } : napaka(r.napaka);
       },
     },
     {
@@ -2175,7 +2175,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
       izvedi: async (a) => {
         const { seznamMcpOrodij } = await import("./priklop-0264.server.ts");
         const r = await seznamMcpOrodij(String(a.streznik ?? ""), root);
-        return r.ok ? { ok: true, rezultat: r.besedilo } : napaka(r.napaka);
+        return r.ok ? { ok: true, rezultat: r.besedilo, vbrizg: r.vzorciVbrizga } : { ...napaka(r.napaka), vbrizg: r.vzorciVbrizga };
       },
     },
     {
@@ -2192,17 +2192,20 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
           properties: {
             streznik: { type: "string", minLength: 1, maxLength: 64 },
             orodje: { type: "string", minLength: 1, maxLength: 120 },
-            argumenti: { type: "object" },
+            // imena argumentov doloci tuji streznik, zato so tu odprta; vse vidi in potrdi lastnik
+            argumenti: { type: "object", additionalProperties: true },
           },
           required: ["streznik", "orodje"],
         },
       },
       izvedi: async (a, k) => {
+        if (!k.potrjeno) return napaka("Klic orodja MCP zahteva potrditev lastnika; ni izveden.");
         const { pokliciMcpOrodje } = await import("./priklop-0264.server.ts");
         const args = a.argumenti && typeof a.argumenti === "object" && !Array.isArray(a.argumenti) ? (a.argumenti as Record<string, unknown>) : {};
-        const r = await pokliciMcpOrodje(String(a.streznik ?? ""), String(a.orodje ?? ""), args, root);
+        const r = await pokliciMcpOrodje(String(a.streznik ?? ""), String(a.orodje ?? ""), args, root, { potrjeno: true, signal: k.signal });
         if (r.ok) for (const n of r.naslovi ?? []) await oznakaVira(k, n, "", `MCP ${String(a.streznik ?? "").slice(0, 60)}`);
-        return r.ok ? { ok: true, rezultat: r.besedilo } : napaka(r.napaka);
+        // negotov: orkestrator pred ponovitvijo zahteva preverbo, ker se je dejanje morda ze izvedlo
+        return r.ok ? { ok: true, rezultat: r.besedilo, vbrizg: r.vzorciVbrizga } : { ...napaka(r.napaka), vbrizg: r.vzorciVbrizga, ...(r.negotov ? { negotov: true } : {}) };
       },
     },
   ];

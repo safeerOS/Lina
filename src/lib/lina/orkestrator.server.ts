@@ -1627,7 +1627,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
   };
 
   /** Izid klica gre v zgodovino kot podatek; vbrizg okuzi nalogo. */
-  const dodajIzid = async (s: StanjeNaloge, k: KlicOrodja, izid: { ok: boolean; besedilo: string; odLastnika?: boolean; /** lastnik na vprasanje ni odgovoril (rok) */ brezOdgovora?: boolean; zaupno?: boolean; brezPodatkov?: true; nenalozeno?: true }, pozno = false) => {
+  const dodajIzid = async (s: StanjeNaloge, k: KlicOrodja, izid: { ok: boolean; besedilo: string; odLastnika?: boolean; /** lastnik na vprasanje ni odgovoril (rok) */ brezOdgovora?: boolean; zaupno?: boolean; brezPodatkov?: true; nenalozeno?: true; /** vrinjena navodila, ki jih je orodje ze odstranilo iz besedila */ vbrizg?: string[] }, pozno = false) => {
     if (k.ime !== IME_ZAKLJUCKA || !izid.ok) razveljaviIzjavo(s);
     // N2: korak z neznanim izidom razresi samo branje o ISTEM dejanju ali pravi lastnikov odgovor, oboje zahtevano v poznejsem krogu, ko je model
     // za neznan izid ze vedel (kaj je videl, presodi model; ponovitev vseeno potrdi lastnik)
@@ -1644,6 +1644,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     // besedilo lastnika (odgovor na vprasanje) ni nezaupan podatek: brez ovojnice in brez zaznave (lastnik ne okuzi svoje naloge)
     // dolg izid ostane cel lokalno (izpisi-orodij, zamisel context-mode): model dobi zacetek, konec in oznako za isci_v_izpisu
     const ovito = izid.odLastnika ? { besedilo: izid.besedilo, vbrizg: [] as string[] } : ovijPodatek(k.ime, await shraniIzpis(root, s.id, k.id, izid.besedilo), zakrijZnaneSkrivnosti);
+    // orodje je sumljive vrstice odstranilo, vir pa je vseeno sovrazen (vrstica, ki je vzorci ne poznajo, je lahko ostala): naloga je okuzena
+    if (izid.vbrizg?.length) ovito.vbrizg = [...new Set([...ovito.vbrizg, ...izid.vbrizg])];
     if (ovito.vbrizg.length && !s.okuzeno) {
       s.okuzeno = true;
       const vpliv = ovito.vbrizg.some((x) => x.startsWith("vplivanje-"));
@@ -1917,7 +1919,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       else if ("caka" in izid) await dodajIzid(s, k, { ok: false, besedilo: "Odlozeni korak bi moral cakati (lastnik ali pomocnik); ni izveden do konca. Ponovi ga kot nov korak." }, true);
       else {
         const zaupno = izid.ok && orodje.zaupenIzid ? await orodje.zaupenIzid(k.argumenti, { nalogaId: s.id }).catch(() => false) : false;
-        await dodajIzid(s, k, izid.ok ? { ok: true, besedilo: izid.rezultat, zaupno } : { ok: false, besedilo: izid.napaka }, true);
+        await dodajIzid(s, k, izid.ok ? { ok: true, besedilo: izid.rezultat, zaupno, vbrizg: izid.vbrizg } : { ok: false, besedilo: izid.napaka, vbrizg: izid.vbrizg }, true);
       }
       await zapomniDrevoPoTeku(s, k);
       zapomniIzidPoTeku(s, k, orodje, izid);
@@ -2052,6 +2054,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       // Nacin Turbo in enojna potrditev nikoli ne preskocita teh tveganih / zunanjih orodij
       const TURBO_ZAVORA = new Set([
         "poslji_slack",
+        // tuje orodje: Lina ne ve, kaj naredi (lahko pise ali brise), zato lastnik potrdi vsak klic z vsemi argumenti
+        "mcp_poklici",
         "potisni_vejo",
         "namesti_apk_na_telefon",
         "odstrani_delovno_kopijo",
@@ -2204,7 +2208,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       } else {
         // naloga 44 (tocka 11): zaupnost izida odloci orodje po argumentih (kopija te naloge); napaka = nezaupano
         const zaupno = izid.ok && orodje.zaupenIzid ? await orodje.zaupenIzid(k.argumenti, { nalogaId: s.id }).catch(() => false) : false;
-        await dodajIzid(s, k, izid.ok ? { ok: true, besedilo: izid.rezultat, zaupno, ...(k.ime === IME_ZAKLJUCKA ? { brezPodatkov: true as const } : {}) } : { ok: false, besedilo: izid.napaka });
+        await dodajIzid(s, k, izid.ok ? { ok: true, besedilo: izid.rezultat, zaupno, vbrizg: izid.vbrizg, ...(k.ime === IME_ZAKLJUCKA ? { brezPodatkov: true as const } : {}) } : { ok: false, besedilo: izid.napaka, vbrizg: izid.vbrizg });
         if (k.ime === IME_ZAKLJUCKA && izid.ok && s.projekt) {
           const { izid: izjavljeno, ostalo } = k.argumenti as IzjavaDelavca;
           s.izjava = { izid: izjavljeno, ...(ostalo?.length ? { ostalo: ostalo.slice(0, NAJVEC_OSTALEGA).map((x) => x.replace(/\s+/g, " ").trim().slice(0, 300)) } : {}) };

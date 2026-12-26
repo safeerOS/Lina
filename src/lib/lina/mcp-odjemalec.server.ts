@@ -479,7 +479,8 @@ export class McpOdjemalec {
       }
       if (!sporocilo || typeof sporocilo !== "object") continue; // »null« ali stevilo je veljaven JSON, ni pa sporocilo
       const id = typeof sporocilo.id === "number" ? sporocilo.id : null;
-      if (id === null) continue;
+      // zahteva streznika (npr. ping) sme imeti isto stevilko kot nas klic, ni pa odgovor nanj
+      if (id === null || typeof sporocilo.method === "string") continue;
       const cak = this.cakajoci.get(id);
       if (!cak) continue;
       this.cakajoci.delete(id);
@@ -492,6 +493,9 @@ export class McpOdjemalec {
       }
     }
   }
+
+  /** Klic orodja je bil poslan: ob vsaki napaki, ki ni izrecna zavrnitev streznika, ni znano, ali se je izvedel. */
+  klicPoslan = false;
 
   private zavrniVse(err: Error): void {
     for (const [id, cak] of this.cakajoci.entries()) {
@@ -525,6 +529,7 @@ export class McpOdjemalec {
       this.cakajoci.set(id, { resolve, reject, casovnik });
       try {
         this.posljiVrstico({ jsonrpc: "2.0", id, method, ...(params !== undefined ? { params } : {}) });
+        if (method === "tools/call") this.klicPoslan = true;
       } catch (err) {
         clearTimeout(casovnik);
         this.cakajoci.delete(id);
