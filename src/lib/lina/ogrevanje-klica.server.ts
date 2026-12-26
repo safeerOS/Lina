@@ -15,7 +15,7 @@ import { resolveDataDir } from "./store.server.ts";
  */
 export type OpisOgrevanja = { vklop: boolean; vertex: boolean };
 
-async function privzeto(opis: OpisOgrevanja): Promise<void> {
+async function privzeto(opis: OpisOgrevanja, root: string): Promise<void> {
   nastaviToplePovezave(opis.vklop);
   // Periodicno osvezevanje zetona ob 80 % veljavnosti, dokler Lina tece in ima racun; izklop stikala ga ustavi.
   nastaviOsvezevanjeZetona(opis.vklop && opis.vertex, undefined, true);
@@ -23,6 +23,7 @@ async function privzeto(opis: OpisOgrevanja): Promise<void> {
   ogrej();
   // Zeton ne sme biti hladen ob klicu: pridobi ga takoj (ob zagonu in ob zacetku klica), ne caka prvega obrata.
   void zagrejZeton();
+  void ogrejModel(root);
 }
 
 /**
@@ -50,7 +51,7 @@ export async function ogrejModel(dir: string, zdaj: number = Date.now()): Promis
   }
 }
 
-let izvedi: (opis: OpisOgrevanja) => Promise<void> = privzeto;
+let izvedi: (opis: OpisOgrevanja, root: string) => Promise<void> = privzeto;
 
 /** Samo za preizkuse: nadomesti izvedbo (null povrne privzeto). */
 export function nastaviOgrevanjeZaPreizkus(f: ((opis: OpisOgrevanja) => Promise<void>) | null): void {
@@ -62,8 +63,7 @@ export async function ogrejZaKlic(dir?: string): Promise<void> {
     const root = resolveDataDir(dir);
     const pravila = await loadPravila(root);
     const brain = await activeBrain(root).catch(() => null);
-    await izvedi({ vklop: pravila.toplePovezave !== false, vertex: brain?.provider === "vertex" });
-    if (pravila.toplePovezave !== false && brain?.provider === "vertex") void ogrejModel(root);
+    await izvedi({ vklop: pravila.toplePovezave !== false, vertex: brain?.provider === "vertex" }, root);
     // NALOGA-77: lokalni mozgani za klice - streznik se zazene ob prihodu klica (nalaganje modela traja), ne ob prvem obratu.
     if (brain?.provider === "custom") {
       const { zagotoviLokalne } = await import("./lokalni-mozgani.server.ts");

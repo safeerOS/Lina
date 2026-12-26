@@ -15,7 +15,7 @@ import { DATOTEKA_JEZIKA } from "./jezik.server.ts";
 import { saveBrain } from "./keys.server.ts";
 import { pocistiStanjaPorabe, pristejDnevniPorabi, shraniMejoPorabe } from "./meja-porabe.server.ts";
 import { nastaviSamoMojeNaprave } from "./moje-naprave.server.ts";
-import { nastaviOgrevanjeZaPreizkus } from "./ogrevanje-klica.server.ts";
+import { nastaviOgrevanjeModelaZaPreizkus, nastaviOgrevanjeZaPreizkus, ogrejZaKlic } from "./ogrevanje-klica.server.ts";
 import type { OrodjeOrkestratorja } from "./orkestrator.ts";
 import { nastaviMozganeProgramiranja, type OdvisnostiOrkestratorja, type StanjeNaloge, ustaviVseNaloge, ustvariOrkestrator } from "./orkestrator.server.ts";
 import { casCakanja } from "./ponovitev-koraka.ts";
@@ -117,6 +117,25 @@ describe("orkestrator: kratka ponovitev koraka ob motnji ponudnika", { concurren
       assert.equal(s.faza, "napaka");
       assert.deepEqual([naslovi.length, new Set(naslovi).size], [4, 1], naslovi.join("\n"));
     } finally {
+      nastaviPridobitevZaPreizkus(null);
+      pozabiZeton();
+    }
+  });
+
+  it("nadomestek ogrevanja zajame tudi ogrevanje modela: brez njega je klic v ozadju obcasno padel v stevec zgornjega preizkusa", async () => {
+    nastaviPridobitevZaPreizkus(async () => ({ token: "ya29.izmisljen-zeton-ponovitev", pretece: Date.now() + 600_000 }));
+    let ogrevanj = 0;
+    nastaviOgrevanjeModelaZaPreizkus(async () => {
+      ogrevanj += 1;
+      throw new Error("ogrevanje modela v preizkusu");
+    }, true);
+    try {
+      await saveBrain({ provider: "vertex", model: "gemini-3-pro", project: "izmisljen-projekt" }, zeton, dir);
+      await ogrejZaKlic(dir);
+      await new Promise((r) => setTimeout(r, 200));
+      assert.equal(ogrevanj, 0);
+    } finally {
+      nastaviOgrevanjeModelaZaPreizkus(null, true);
       nastaviPridobitevZaPreizkus(null);
       pozabiZeton();
     }

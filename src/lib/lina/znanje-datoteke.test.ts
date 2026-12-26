@@ -2,6 +2,7 @@
 // lazna glava, sifriranje, DTD), PDF brez knjiznice in sken, vrinjeno navodilo, cene, viri (shramba, pregled, izbris) in predlog.
 // Vse datoteke se izdelajo tu; brez omrezja (fetch, ki ga ne pricakujemo, pade).
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -289,21 +290,44 @@ describe("izvlecek besedila iz dokumentov", () => {
 });
 
 /** Najvecji razmik med tiki casovnika med obljubo: proces, ki streze klice, mora ostati odziven (pregled 0.2.10, najdba 1). */
+/** Koliko ms je ta nit do zdaj cakala na prost procesor (Linux; drugje 0): polni racunalnik ni zastoj Line (26. 12. 2026: padec, sam 57/57). */
+function cakanjeNaProcesor(): number {
+  try {
+    return Number(readFileSync("/proc/self/schedstat", "utf8").split(" ")[1]) / 1e6;
+  } catch {
+    return 0;
+  }
+}
+
 async function zOdzivnostjo<T>(delo: () => Promise<T>): Promise<{ izid: T | string; najvecRazmik: number }> {
   let prej = Date.now();
+  let cakano = cakanjeNaProcesor();
   let najvecRazmik = 0;
-  const tik = setInterval(() => {
+  const izmeri = () => {
     const zdaj = Date.now();
-    najvecRazmik = Math.max(najvecRazmik, zdaj - prej);
+    const cakanje = cakanjeNaProcesor();
+    najvecRazmik = Math.max(najvecRazmik, Math.round(zdaj - prej - (cakanje - cakano)));
     prej = zdaj;
-  }, 5);
+    cakano = cakanje;
+  };
+  const tik = setInterval(izmeri, 5);
   try {
     const izid = await razlog(delo());
-    return { izid, najvecRazmik: Math.max(najvecRazmik, Date.now() - prej) };
+    izmeri();
+    return { izid, najvecRazmik };
   } finally {
     clearInterval(tik);
   }
 }
+
+it("merilnik zastoja: steje racunanje in cakanje na podproces", async () => {
+  const racunaj = async () => {
+    const do_ = process.cpuUsage().user + 300_000;
+    while (process.cpuUsage().user < do_);
+  };
+  assert.ok((await zOdzivnostjo(racunaj)).najvecRazmik >= 250, "racunanje");
+  assert.ok((await zOdzivnostjo(async () => void execFileSync(process.execPath, ["-e", "setTimeout(() => {}, 300)"]))).najvecRazmik >= 250, "podproces");
+});
 
 /** XLSX z enim dolgim deljenim nizom in `celic` celicami t="s" v ENI vrstici (pregled 0.2.10, najdba 1). */
 function xlsxEnaVrstica(dolzinaNiza: number, celic: number): Uint8Array {

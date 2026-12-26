@@ -85,6 +85,12 @@ async function cakaj(fn: () => Promise<boolean> | boolean, ms = ROK_CAKANJA_PREI
 const napakaIz = (r: unknown) => (r && typeof r === "object" && "napaka" in r ? String((r as { napaka: unknown }).napaka) : "");
 const izid = (r: unknown) => (r && typeof r === "object" && "rezultat" in r ? String((r as { rezultat: unknown }).rezultat) : "");
 
+/** Procesorski cas: stenska ura ob polnem racunalniku meri tudi cakanje na procesor. */
+const procesorMs = (od: NodeJS.CpuUsage): number => {
+  const { user, system } = process.cpuUsage(od);
+  return (user + system) / 1000;
+};
+
 describe("naloga 19b N1: branje strani v linearnem casu (napadalceva stran z nezaprtimi oznakami)", () => {
   const MB = 999_000;
   const ponovi = (kos: string, konec = "") => kos.repeat(Math.floor((MB - konec.length) / kos.length)) + konec;
@@ -107,9 +113,9 @@ describe("naloga 19b N1: branje strani v linearnem casu (napadalceva stran z nez
   for (const [ime, html] of oblike) {
     it(`1 MB ${ime}: pod 1 s`, { timeout: 30_000 }, async () => {
       const { root } = await okolje();
-      const t0 = performance.now();
+      const t0 = process.cpuUsage();
       const r = await orodje(root, "preberi_stran", { splet: lazniSplet(() => html), tinyfish: async () => null }).izvedi({ naslov: "https://napadalec.primer.si/" }, ctx());
-      const ms = performance.now() - t0;
+      const ms = procesorMs(t0);
       assert.ok(ms < 1000, `${ime}: ${Math.round(ms)} ms`);
       assert.ok(r && typeof r === "object", "izid je objekt");
     });
@@ -119,9 +125,10 @@ describe("naloga 19b N1: branje strani v linearnem casu (napadalceva stran z nez
     const { root } = await okolje();
     let html = "";
     for (let n = 0; html.length < MB - 30; n++) html += `<a href=/${n}>`;
-    const t0 = performance.now();
+    const t0 = process.cpuUsage();
     await orodje(root, "preberi_stran", { splet: lazniSplet(() => html), tinyfish: async () => null }).izvedi({ naslov: "https://napadalec.primer.si/" }, ctx());
-    assert.ok(performance.now() - t0 < 1000, `${Math.round(performance.now() - t0)} ms`);
+    const ms = procesorMs(t0);
+    assert.ok(ms < 1000, `${Math.round(ms)} ms`);
   });
 
   it("> v narekovajih atributa ne zapre oznake; &amp;lt; se dekodira enkrat (slepi pregled #2, #9)", async () => {
