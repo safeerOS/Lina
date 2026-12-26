@@ -3,7 +3,9 @@
  * - Vsak URL in preusmeritev mora cez strani-dovoljenja.server.ts (privzeto zavrnjeno) in preverbo IP (brez SSRF).
  * - Vsa prebrana vsebina strani gre skozi vbrizg.ts in vsebinaStraniKotPodatek().
  * - Privzeti pogon uporabi leni dinamicni uvoz playwright v svezem izoliranem kontekstu brez uporabnikovega profila.
+ * - Ves promet Chromiuma gre skozi krajevnega posrednika (brskalnik-posrednik.server.ts), ki preveri vsak skok in vsako povezavo.
  */
+import { zazeniPosrednika } from "./brskalnik-posrednik.server.ts";
 import { razresiDns } from "./splet-povezava.server.ts";
 import { jeZasebniIp } from "./splet.ts";
 import { odlocitevZaStran } from "./strani-dovoljenja.server.ts";
@@ -14,6 +16,8 @@ export const BRSKALNIK_ROK_MS = 15_000;
 export const BRSKALNIK_NAJVEC_ROK_MS = 60_000;
 export const BRSKALNIK_NAJVEC_ZNAKOV = 8000;
 export const BRSKALNIK_TRDA_MEJA_ZNAKOV = 32_000;
+/** Najdaljse cakanje, da stran po domcontentloaded narise vsebino in se omrezje umiri. */
+export const BRSKALNIK_UMIRJANJE_MS = 5000;
 
 export type MoznostiPreverbeUrl = {
   dir?: string;
@@ -142,6 +146,21 @@ function preglejVsebinoStrani(surovo: string, izvor: string, najvecZnakov: numbe
   return { besedilo: zapakirano, nezaupano, vzorciVbrizga: vzorci, skrajsano };
 }
 
+/** Povzetek Playwrighta ali izvirnik Chromiuma: vse napake zagona peskovnika na Linuxu javi zygote_host_impl_linux.cc (tudi zavrnjen chroot). */
+const NAPAKA_PESKOVNIKA = /sandboxing failed|SUID sandbox|zygote_host_impl_linux/i;
+const NI_PESKOVNIKA =
+  "Brskalnik se ni zagnal, ker varnostni peskovnik Chromiuma na tem računalniku ni na voljo. Brez peskovnika ga Lina ne zažene. " +
+  "V Ubuntuju ga skrbnik dovoli s pravilom AppArmor za ta brskalnik, v vsebniku z dovoljenjem za uporabniške imenske prostore.";
+
+/** page.title() in evaluate() nimata svojega roka: stran z neskoncno zanko bi klic drzala za vedno. */
+function doRoka<T>(delo: Promise<T>, ms: number): Promise<T> {
+  let ura: ReturnType<typeof setTimeout>;
+  const iztek = new Promise<never>((_, zavrni) => {
+    ura = setTimeout(() => zavrni(new Error("Stran se ne odziva.")), ms);
+  });
+  return Promise.race([delo, iztek]).finally(() => clearTimeout(ura));
+}
+
 /**
  * Privzeti pogon: leni dinamicni uvoz playwright v popolnoma izoliranem kontekstu
  * (brez uporabnikovih piskotkov, shrambe, profila ali prenosov).
@@ -155,35 +174,78 @@ export function ustvariPlaywrightPogon(): PogonBrskalnika {
       } catch {
         throw new Error("Playwright ni namescen ali dosegljiv.");
       }
-      const browser = await pw.chromium.launch({ headless: true });
-      const context = await browser.newContext({
-        acceptDownloads: false,
-        ignoreHTTPSErrors: false,
-        serviceWorkers: "block",
-      });
-      const page = await context.newPage();
-      page.setDefaultTimeout(rokMs);
+      const posrednik = await zazeniPosrednika(preveriNavigacijo);
+      const browser = await pw.chromium
+        .launch({
+          headless: true,
+          chromiumSandbox: true,
+          // <-loopback>: tudi 127.0.0.1 in localhost gresta skozi posrednika
+          proxy: { server: posrednik.naslov, bypass: "<-loopback>", username: posrednik.uporabnik, password: posrednik.geslo },
+          args: ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"], // WebRTC ne sme mimo posrednika po UDP
+        })
+        .catch(async (error: unknown) => {
+          await posrednik.zapri();
+          // nikoli ponovni zagon brez peskovnika
+          throw NAPAKA_PESKOVNIKA.test(String(error)) ? new Error(NI_PESKOVNIKA) : error;
+        });
+      browser.once("disconnected", () => void posrednik.zapri());
+      let zadnjaNavigacija = "";
+      const pripravi = async () => {
+        const context = await browser.newContext({
+          acceptDownloads: false,
+          ignoreHTTPSErrors: false,
+          serviceWorkers: "block",
+        });
+        const page = await context.newPage();
+        page.setDefaultTimeout(rokMs);
+        page.on("request", (r) => {
+          if (r.isNavigationRequest() && r.frame() === page.mainFrame()) zadnjaNavigacija = r.url();
+        });
 
-      await page.route("**/*", async (route) => {
-        const reqUrl = route.request().url();
-        const check = await preveriNavigacijo(reqUrl);
-        if (!check.ok) {
-          await route.abort("blockedbyclient");
-          return;
-        }
-        await route.continue();
+        // druga plast: posrednik pri https vidi samo gostitelja in vrata
+        await page.route("**/*", async (route) => {
+          const reqUrl = route.request().url();
+          const check = await preveriNavigacijo(reqUrl);
+          if (!check.ok) {
+            await route.abort("blockedbyclient");
+            return;
+          }
+          await route.continue();
+        });
+        return { context, page };
+      };
+      const { context, page } = await pripravi().catch(async (error: unknown) => {
+        // klicatelj strani se nima, zato brskalnika ne more zapreti sam
+        await browser.close().catch(() => undefined);
+        await posrednik.zapri();
+        throw error;
       });
 
       return {
         async odpri(url, timeout) {
-          await page.goto(url, { waitUntil: "domcontentloaded", timeout });
-          return { koncniUrl: page.url(), naslov: await page.title() };
+          const rok = Date.now() + timeout;
+          try {
+            await page.goto(url, { waitUntil: "domcontentloaded", timeout });
+            // Strani JavaScript vsebino narisejo sele po load. Iztek ni napaka: bere se, kar je. (timeout 0 bi pomenil brez roka.)
+            const umirjenoDo = Math.min(rok, Date.now() + BRSKALNIK_UMIRJANJE_MS);
+            for (const stanje of ["load", "networkidle"] as const) {
+              const ostane = umirjenoDo - Date.now();
+              if (ostane > 0) await page.waitForLoadState(stanje, { timeout: ostane }).catch(() => undefined);
+            }
+            // skripta strani je med cakanjem odsla na naslov, ki se ni odprl
+            if (page.url().startsWith("chrome-error:")) throw new Error("Stran med nalaganjem preusmeri na naslov, ki se ne odpre.");
+          } catch (error) {
+            // zavrnjen skok: namesto splosne napake predora povemo razlog preverbe
+            const po = await preveriNavigacijo(zadnjaNavigacija || url);
+            throw po.ok ? error : new Error(`Preusmeritev zavrnjena: ${po.razlog}`);
+          }
+          return { koncniUrl: page.url(), naslov: await doRoka(page.title(), Math.max(1000, rok - Date.now())) };
         },
         async preberiBesedilo(selektor, timeout) {
           if (selektor) {
             return await page.locator(selektor).first().innerText({ timeout });
           }
-          return await page.evaluate(() => document.body?.innerText ?? "");
+          return await doRoka(page.evaluate(() => document.body?.innerText ?? ""), timeout);
         },
         async klikni(selektor, timeout) {
           await page.locator(selektor).first().click({ timeout });
@@ -239,7 +301,10 @@ export class IzoliranBrskalnik {
     if (!pre.ok) throw new Error(pre.razlog);
 
     const stran = await this.zagotoviStran();
-    const izid = await stran.odpri(pre.url.toString(), this.rokMs);
+    const izid = await stran.odpri(pre.url.toString(), this.rokMs).catch(async (error: unknown) => {
+      await this.zapri(); // zavrnjen skok javi ze pogon: brskalnik in posrednik ne smeta ostati odprta
+      throw error;
+    });
 
     // Preverimo tudi koncni URL po morebitni preusmeritvi.
     const po = await preveriUrlBrskalnika(izid.koncniUrl, this.moznosti);

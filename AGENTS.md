@@ -158,6 +158,12 @@ Lina je AI telefonska tajnica (in pozneje osebni asistent) iz druzine Safeer. Od
   namestiti): kandidata sta Obscura (jedro brez stealth, zgrajeno iz izvorne kode po pregledu) in Chrome/Chromium/Edge, ki ga ima
   uporabnik ze namescenega (zagon brez okna, svoj zacasni profil, nikoli uporabnikov profil, piskotki ali prijave). Ce je pot s
   Chromom najhitrejsa in najenostavnejsa, uporabimo njo. Lightpanda odpade: na Windows samo prek WSL2.
+- Odlocitev po meritvi 26. 12. 2026 (12 javnih strani, Linux): ostane Chromium prek Playwrighta. Obscura je porabila 2,7-krat manj pomnilnika,
+  a je bila priblizno 1,8-krat pocasnejsa, lazno predstavljanje brskalnika je v njenem jedru, Windows pa ni dokazan. Lina jo vzame samo, ce bo
+  dokazano boljsa.
+- Izoliran brskalnik (brskalnik-orodje.server.ts) tece v peskovniku Chromiuma; ce peskovnika ni, se ne zazene in Lina pove razlog. Ves promet gre
+  skozi krajevnega posrednika (brskalnik-posrednik.server.ts), ki vsako zahtevo, preusmeritev in povezavo preveri z isto preverbo in se poveze
+  samo na preverjeni naslov IP. Mimo posrednika ne gre nic (tudi ne WebSocket, WebRTC, novo okno ali naslov lastnega racunalnika).
 
 ## Ideje iz Talk9, ki jih naredimo (lastnik 10. 11. 2026: »tudi naredimo«)
 - Trije nacini prevzema, izbere uporabnik: vsi klici / samo neodgovorjeni po nastavljenem casu (privzeto) / samo izven delovnega
