@@ -18,14 +18,18 @@ import si.safeer.lina.AppLocale
 import si.safeer.lina.R
 import si.safeer.lina.podpis.DeloZaslona
 import si.safeer.lina.podpis.DeloZeda
+import si.safeer.lina.podpis.DogodekLine
 import si.safeer.lina.podpis.IzidOdgovoraVprasanja
+import si.safeer.lina.podpis.IzidSvetovalca
 import si.safeer.lina.podpis.IzidZaslona
 import si.safeer.lina.podpis.NalogaLine
 import si.safeer.lina.podpis.NamestitevApk
 import si.safeer.lina.podpis.NapravaKljuc
+import si.safeer.lina.podpis.OddanoVprasanje
 import si.safeer.lina.podpis.PovezavaZLino
 import si.safeer.lina.podpis.SlikaOkna
 import si.safeer.lina.podpis.StanjeVprasanj
+import si.safeer.lina.podpis.SvetovalecLine
 import si.safeer.lina.podpis.TekocaNaloga
 import si.safeer.lina.podpis.UkazZaslona
 import si.safeer.lina.podpis.Ustavitev
@@ -98,6 +102,8 @@ object VprasanjaRacunalnika {
     private val zed = HashMap<String, List<DeloVZedu>>()
     /** Po odtisu racunalnika: naloge, ki so ob zadnji poizvedbi tekle. shortcut: samo v pomnilniku; konec med ponovnim zagonom procesa se ne javi. */
     private val tekoce = HashMap<String, Map<String, TekocaNaloga>>()
+    /** Naloga s tega telefona (racunalnik|id) -> ime njenega teka na racunalniku; po ponovnem zagonu ga znova preberejo dogodki naloge. */
+    private val tekiNalog = HashMap<String, String>()
 
     /** Storitev klice to ob vsakem onStartCommand; ze zagnano poizvedovanje ostane. */
     @Synchronized
@@ -166,12 +172,21 @@ object VprasanjaRacunalnika {
     @Synchronized
     fun deloNa(odtis: String): Delo? = zasloni[odtis]
 
+    /** Dogodki naloge [id] z racunalnika ([HttpPovezavaZLino]): zadnje ime teka velja. */
+    @Synchronized
+    fun zapomniTek(odtis: String, id: String, dogodki: List<DogodekLine>) {
+        dogodki.forEach { d -> (d as? DogodekLine.Stanje)?.tek?.let { tekiNalog[kljuc(odtis, id)] = it } }
+    }
+
     /**
      * Lastnik s telefona ustavlja delo ([HttpPovezavaZLino]) ali zavrne korak na Lininem zaslonu ([odgovoriZaslonu]), obakrat pred oddajo: konec ni
-     * novica. Spremljanje se zacne znova, zato konca ne javi niti poizvedba, ki tece hkrati; naloge, ki tecejo naprej, so po dveh poizvedbah spet spremljane.
+     * novica. Spremljanje TE naloge se zacne znova, zato konca ne javi niti poizvedba, ki tece hkrati; druge naloge in racunalniki ostanejo
+     * spremljani. [id] iz zahteve; null = »Ustavi vse«.
      */
     @Synchronized
-    fun lastnikUstavlja() = tekoce.clear()
+    fun lastnikUstavlja(odtis: String, id: String?) {
+        tekoce.computeIfPresent(odtis) { _, t -> VprasanjaLine.brezUstavljene(t, id, id?.let { tekiNalog[kljuc(odtis, it)] }) }
+    }
 
     /** Aplikacija je odprta (ali okno po ponovnem zagonu procesa): ena poizvedba takoj, tudi brez dovoljenja za obvestila. */
     fun osvezi(context: Context, potem: () -> Unit) {
@@ -236,13 +251,7 @@ object VprasanjaRacunalnika {
             dela = dela || s.tece
             uporabi(app, r, s.caka)
             uporabiDelo(app, r, s)
-            val koncane = synchronized(this) {
-                val prej = tekoce[r.odtis].orEmpty()
-                tekoce[r.odtis] = VprasanjaLine.spremljaj(prej, s, SystemClock.elapsedRealtime())
-                VprasanjaLine.koncane(prej, s)
-            }
-            // lastnik gleda Lino: izid vidi v njej
-            if (!vOspredju()) koncane.forEach { (naloga, uspela) -> obvestiKonec(app, r, naloga, uspela) }
+            uporabiKonce(app, r, s)
             synchronized(this) { zed[r.odtis] = s.zed.map { DeloVZedu(r, it, SystemClock.elapsedRealtime()) } }
         }
         val gleda = app.getSystemService(PowerManager::class.java)?.isInteractive == true
@@ -258,6 +267,16 @@ object VprasanjaRacunalnika {
         for (id in izbira.zaprta) umakni(app, kljuc(r.odtis, id))
         for (v in izbira.vidna) Odprto(r, v).let { odprta[it.kljuc] = it }
         for (v in izbira.nova) { obvescena += kljuc(r.odtis, v.id); obvesti(app, kljuc(r.odtis, v.id), v) }
+    }
+
+    /** Izracun in obvestilo pod istim zaklepom kot [lastnikUstavlja]: po ustavitvi obvestila ni, tudi ce je bilo stanje ze prebrano. */
+    @Synchronized
+    internal fun uporabiKonce(app: Context, r: Racunalnik, s: StanjeVprasanj) {
+        val prej = tekoce[r.odtis].orEmpty()
+        tekoce[r.odtis] = VprasanjaLine.spremljaj(prej, s, SystemClock.elapsedRealtime())
+        val koncane = VprasanjaLine.koncane(prej, s)
+        // lastnik gleda Lino: izid vidi v njej
+        if (!vOspredju()) koncane.forEach { (naloga, uspela) -> obvestiKonec(app, r, naloga, uspela) }
     }
 
     /** Umakne obvestilo in zapre okno vprasanja, ki ni vec odprto (odgovorjeno drugje, rok, konec naloge). */
@@ -290,6 +309,10 @@ object VprasanjaRacunalnika {
             .build())
     }
 
+    /**
+     * Vidna Lina brez fokusa (deljen zaslon, tuje okno cez njo) ima isto stopnjo kot dejavna (OomAdjuster.onVisibleActivity, onPausedActivity).
+     * Visja meja bi obvestila utisala vedno: stalna storitev Line je IMPORTANCE_FOREGROUND_SERVICE.
+     */
     private fun vOspredju(): Boolean =
         ActivityManager.RunningAppProcessInfo().also(ActivityManager::getMyMemoryState).importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
 
@@ -440,6 +463,13 @@ object VprasanjaRacunalnika {
         return try { ukaz(pov, NapravaKljuc.id()) } finally { pov.zapri() }
     }
 
+    /** Vprasanje svetovalcu na racunalniku, ki mu je namenjeno ([SvetovalecSkupni]); [besedilo] null = ze oddano. Blokira do izida. */
+    fun vprasajSvetovalca(app: Context, v: OddanoVprasanje, besedilo: String?, ustavljeno: () -> Boolean): IzidSvetovalca =
+        naRacunalniku(app, v.odtis) { pov, id ->
+            // elapsedRealtime tece tudi v globokem spanju
+            SvetovalecLine.vprasaj(pov, id, v.id, besedilo, if (v.glas) VirOdgovora.GLAS else VirOdgovora.TIPKANO, podpisi, ustavljeno, SystemClock::elapsedRealtime)
+        } ?: if (besedilo == null && AsistentShramba.seznam(app).po(v.odtis) != null) IzidSvetovalca.Prekinjen else IzidSvetovalca.Nedosegljiv
+
     /**
      * »Ustavi« z obvestila (tudi z zaklenjenega telefona), kartice ali okna. Ustavitev nicesar ne zazene, zato ne rabi odklepa in se sme
      * ponoviti; dokler je racunalnik ne potrdi, telefon ne trdi, da je Lina ustavljena. Velja samo za nalogo [kljuc]: ce je obvestilo staro
@@ -484,7 +514,7 @@ object VprasanjaRacunalnika {
         { izid: IzidOdgovoraVprasanja -> if (izid == IzidOdgovoraVprasanja.SPREJETO || izid == IzidOdgovoraVprasanja.ZAPRTO) umakni(context, o.kljuc); poIzidu(izid) },
     ) { pov, id ->
         // zavrnjen korak na Lininem zaslonu nalogo konca
-        if (!dovoli) lastnikUstavlja()
+        if (!dovoli) lastnikUstavlja(o.racunalnik.odtis, "zaslon-${o.vprasanje.koda}")
         val zapis = VprasanjaLine.odgovori(pov, id, o.vprasanje, dovoli, System.currentTimeMillis(), NalogaLine.nakljucno(32), NapravaKljuc::podpisiOdgovorVprasanja, NapravaKljuc::podpisiStanjeVprasanj)
         if (zapis == IzidOdgovoraVprasanja.SPREJETO) ZaslonLine.potrdi(pov, id, o.vprasanje, podpisi) else zapis
     }

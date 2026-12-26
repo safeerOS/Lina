@@ -96,7 +96,7 @@ class NezeleniKliciVirTest {
         assertTrue(v.contains("fun vsaOdprta()"))
         assertTrue(v.substringAfter("fun osvezi(").substringBefore("fun svojaOdobritev(").contains("poizvedi(app, vAplikaciji = true)"))
         val d = koda("DialerActivity.kt")
-        assertTrue("na vrhu okna, v vsakem zavihku", d.contains("OdprtaVprasanjaPogled(this, findViewById(R.id.okno), {") && d.contains("odprtaVprasanja.osvezi()"))
+        assertTrue("pod zgornjo vrstico, v vsakem zavihku", d.contains("OdprtaVprasanjaPogled(this, findViewById(R.id.vsebina), {") && d.contains("odprtaVprasanja.osvezi()"))
         assertTrue("tudi odobritev lastne naloge", d.contains("::asistent.isInitialized && asistent.odprta != null }"))
         assertTrue("sproti", d.substringAfter("private val ticker").substringBefore("override fun onCreate(").contains("odprtaVprasanja.pokazi()"))
         assertTrue(koda("asistent/OdprtaVprasanjaPogled.kt").contains("VprasanjeRacunalnikaActivity::class.java"))

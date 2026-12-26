@@ -72,6 +72,10 @@ object TajnicaZdravje {
     fun vzroki(c: Context): List<Vzrok> = (shramba(c).getString(K_VZROKI, "") ?: "").split(',')
         .mapNotNull { n -> runCatching { Vzrok.valueOf(n) }.getOrNull() }
 
+    /** Tablica brez telefonije: sistem vloge za klice nima, zato Lina tam klicev ne sprejema in to ni napaka. */
+    fun imaKlice(c: Context): Boolean =
+        runCatching { c.getSystemService(RoleManager::class.java).isRoleAvailable(RoleManager.ROLE_DIALER) }.getOrDefault(true)
+
     fun adb(c: Context): Adb = runCatching { Adb.valueOf(shramba(c).getString(K_ADB, null) ?: "") }.getOrDefault(Adb.NEZNANO)
 
     /** Po prijavi Google: rok osvezitvenega zetona (ce ga Google pove). Preverbo sprozi poPripravljenemProjektu (projekt je shranjen kasneje). */
@@ -152,19 +156,20 @@ object TajnicaZdravje {
         // NALOGA-105/113: klic (Gemini Live) vedno najprej poskusi Vertex, nato kljuc Gemini - prijavo Google merimo neodvisno od
         // aktivnega ponudnika asistentke, enako kot klic (osvezitev zetona, brezplacno)
         val kljucGemini = kljucGemini(c)
+        val klici = imaKlice(c)
         val d = ZdravjeTajnice.Dejstva(
             vertex = vertex,
             google = ZdravjeTajnice.ohrani(prejGoogle, google(c)),
             googleRokMs = shramba(c).getLong(K_GOOGLE_ROK, 0L),
             kljucGemini = kljucGemini,
-            adb = ZdravjeTajnice.ohrani(adb(c), sondaAdb(c)),
+            adb = if (klici) ZdravjeTajnice.ohrani(adb(c), sondaAdb(c)) else Adb.VELJA,
             // zasedena lupina na en ping ne odgovori: sele drugi molk je ustavljen zvok
             zvokTece = (1..2).any { si.safeer.lina.audio.CallAudioBridge.status(c) == si.safeer.lina.audio.CallAudioBridge.Status.READY },
-            privzetaZaKlice = runCatching { c.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_DIALER) }.getOrDefault(false),
-            dovoljenjaKlicev = c.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED,
+            privzetaZaKlice = !klici || runCatching { c.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_DIALER) }.getOrDefault(false),
+            dovoljenjaKlicev = !klici || c.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED,
             baterijaBrezOmejitev = runCatching { c.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(c.packageName) }.getOrDefault(false),
             zdajMs = System.currentTimeMillis(),
-            zvokPotreben = si.safeer.lina.config.LinaSettingsStore(c).load().sprejemKlicev && !vKlicu(c),
+            zvokPotreben = klici && si.safeer.lina.config.LinaSettingsStore(c).load().sprejemKlicev && !vKlicu(c),
         )
         val tezave = ZdravjeTajnice.tezave(d)
         val skupno = ZdravjeTajnice.skupno(d)

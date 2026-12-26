@@ -26,6 +26,7 @@ import android.widget.Spinner
 import android.widget.AdapterView
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Button
 import android.widget.Toast
@@ -64,6 +65,7 @@ import si.safeer.lina.protocol.NoticePermission
 import si.safeer.lina.protocol.ShellLoss
 import si.safeer.lina.protocol.ShownError
 import si.safeer.lina.protocol.PostavitevTipkovnice
+import si.safeer.lina.samostojna.PostavitevSirine
 import android.view.WindowInsets
 import java.util.UUID
 
@@ -164,6 +166,9 @@ class DialerActivity : Activity() {
     /** Zavihek pred odprtimi Nastavitvami: gumb Nazaj ga obnovi. */
     private var zavihekPred = Zavihek.DOMOV
     private var zavihekZdaj = Zavihek.DOMOV
+    /** Trenutna sirina okna (telefon, tablica, zasuk); pravo vrednost doloci prilagodiSirini. */
+    private var mere = PostavitevSirine.izracunaj(360, 640)
+    private val imaKlice by lazy { si.safeer.lina.shell.TajnicaZdravje.imaKlice(this) }
     private lateinit var assistantStatus: TextView
     private lateinit var assistantDeviceId: TextView
     private lateinit var assistantTaskInput: EditText
@@ -506,11 +511,68 @@ class DialerActivity : Activity() {
             })
         }
         bindViewsNaprej()
+        prilagodiSirini(resources.configuration)
     }
+
+    /**
+     * Tablica in lezec telefon (lastnik 26. 12. 2026): navigacija levo namesto spodaj, vsebina najvec bralne sirine in na sredini,
+     * Domov in Nastavitve v dveh stolpcih. Tece ob zagonu in ob vsaki spremembi okna (Activity se ob zasuku ne ustvari znova).
+     */
+    private fun prilagodiSirini(cfg: android.content.res.Configuration) {
+        val p = PostavitevSirine.izracunaj(cfg.screenWidthDp, cfg.screenHeightDp)
+        mere = p
+        val okno = findViewById<LinearLayout>(R.id.okno)
+        val vsebina = findViewById<View>(R.id.vsebina)
+        val nav = findViewById<LinearLayout>(R.id.navBar)
+        val prejStranski = okno.orientation == LinearLayout.HORIZONTAL
+        if (prejStranski != p.stranskiMeni) {
+            okno.removeView(nav)
+            okno.orientation = if (p.stranskiMeni) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            okno.addView(nav, if (p.stranskiMeni) 0 else 1)
+        }
+        val polno = LinearLayout.LayoutParams.MATCH_PARENT
+        val poVsebini = LinearLayout.LayoutParams.WRAP_CONTENT
+        vsebina.layoutParams = if (p.stranskiMeni) LinearLayout.LayoutParams(0, polno, 1f) else LinearLayout.LayoutParams(polno, 0, 1f)
+        nav.orientation = if (p.stranskiMeni) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        nav.layoutParams = if (p.stranskiMeni) LinearLayout.LayoutParams(dp(PostavitevSirine.SIRINA_MENIJA), polno)
+            else LinearLayout.LayoutParams(polno, poVsebini)
+        for (i in 0 until nav.childCount) nav.getChildAt(i).layoutParams = when {
+            !p.stranskiMeni -> LinearLayout.LayoutParams(0, poVsebini, 1f)
+            p.nizko -> LinearLayout.LayoutParams(polno, 0, 1f) // vsi zavihki tudi na lezecem telefonu
+            else -> LinearLayout.LayoutParams(polno, poVsebini).apply { topMargin = dp(8) }
+        }
+        findViewById<View>(R.id.chatVsebina).stranskiOdmik(p.odmik(PostavitevSirine.BRANJE, 16))
+        assistantComposerAttachmentsView?.stranskiOdmik(p.odmik(PostavitevSirine.BRANJE, 16))
+        assistantComposerView?.let { v ->
+            (v.layoutParams as LinearLayout.LayoutParams).apply {
+                marginStart = dp(p.odmik(PostavitevSirine.BRANJE, 12))
+                marginEnd = marginStart
+            }
+            v.requestLayout()
+        }
+        findViewById<View>(R.id.dialPad).layoutParams = LinearLayout.LayoutParams(
+            if (p.stranskiMeni) dp(PostavitevSirine.TIPKE) else polno, poVsebini,
+        ).apply { topMargin = dp(8); gravity = android.view.Gravity.CENTER_HORIZONTAL }
+        domov.postavi(p)
+        nastavitveMeni.postavi(p.dvaStolpca && !p.nizko)
+        prilagodiZavihku()
+        if (zavihekZdaj == Zavihek.DOMOV) domov.osvezi()
+        samostojniPogled.osvezi() // mehurcki po novi sirini
+    }
+
+    /** Skupno drsno obmocje: nastavitve v dveh stolpcih so sirse od seznamov. */
+    private fun prilagodiZavihku() {
+        val dvojno = zavihekZdaj == Zavihek.NASTAVITVE && nastavitveMeni.dvaStolpca
+        val meja = if (dvojno) PostavitevSirine.DOMOV else PostavitevSirine.BRANJE
+        findViewById<View>(R.id.drsnaVsebina).stranskiOdmik(mere.odmik(meja, 20))
+    }
+
+    private fun View.stranskiOdmik(odmikDp: Int) = setPadding(dp(odmikDp), paddingTop, dp(odmikDp), paddingBottom)
 
     /** Zasuk (lezece <-> pokoncno): Activity se ne unici in ne gradi na novo (brez crnega zaslona), samo inseti se posodobijo. */
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        prilagodiSirini(newConfig)
         val okno = oknoView ?: findViewById<View>(R.id.okno) ?: return
         okno.requestApplyInsets()
         okno.post { if (!isFinishing && !isDestroyed) preracunajOdmike() }
@@ -542,13 +604,17 @@ class DialerActivity : Activity() {
             )
             val tipkovnica = postavitev.spodnjiOdmik
             val nav = navBarView ?: findViewById<View>(R.id.navBar).also { navBarView = it }
-            nav.visibility = if (postavitev.navViden) View.VISIBLE else View.GONE
+            // Stranski meni na tablici ne jemlje visine, zato ob tipkovnici ostane; sicer bi vsebina med pisanjem skocila v levo.
+            val stranski = mere.stranskiMeni
+            nav.visibility = if (postavitev.navViden || (stranski && !mere.nizko)) View.VISIBLE else View.GONE
             // Vsebina se ne sme drsati pod vrstico stanja (lastnik 22. 11. 2026: prekrivanje); odmik je izven obmocja risanja.
             (view as android.view.ViewGroup).clipToPadding = true
             // Prenova 22. 11. 2026: odmik vrstice stanja in tipkovnice dobi celotno okno; zgornja vrstica in vrstica za vnos
             // (zunaj drsnih obmocij) zato stojita pod vrstico stanja in tik nad tipkovnico.
             okno.setPadding(b[0], b[1], b[2], tipkovnica)
-            nav.setPadding(b[0], 0, b[2], b[3])
+            // Stranska odmika ima ze okno; meni ju je do 26. 12. 2026 dobil dvakrat.
+            nav.setPadding(0, 0, 0, if (tipkovnica > 0) 0 else b[3])
+            findViewById<View>(R.id.vsebina).setPadding(0, 0, 0, if (stranski && tipkovnica == 0) b[3] else 0)
             if (tipkovnica > 0) view.post {
                 currentFocus?.let { f ->
                     // Polje pogovora je v vrstici nad tipkovnico (zunaj drsnega obmocja); zadnji odgovor ostane viden na dnu.
@@ -585,9 +651,11 @@ class DialerActivity : Activity() {
             }
         }
         stepRole = Step(findViewById(R.id.stepRole), 1, getString(R.string.step_role_title))
-        stepServer = Step(findViewById(R.id.stepServer), 2, getString(R.string.step_server_title))
+        // Tablica brez telefonije: ostaneta samo koraka, ki tam kaj naredita.
+        if (!imaKlice) for (id in listOf(R.id.stepRole, R.id.stepAudio, R.id.navCalls)) findViewById<View>(id).visibility = View.GONE
+        stepServer = Step(findViewById(R.id.stepServer), if (imaKlice) 2 else 1, getString(R.string.step_server_title))
         stepAudio = Step(findViewById(R.id.stepAudio), 3, getString(R.string.step_audio_title))
-        stepBattery = Step(findViewById(R.id.stepBattery), 4, getString(R.string.step_battery_title))
+        stepBattery = Step(findViewById(R.id.stepBattery), if (imaKlice) 4 else 2, getString(R.string.step_battery_title))
         stepBattery.action.setOnClickListener { requestBackgroundRunning() }
         stepRole.action.setOnClickListener { requestDialerRole() }
         stepServer.action.setOnClickListener { scanPairingQr() }
@@ -713,7 +781,7 @@ class DialerActivity : Activity() {
         (tabComputer as android.widget.LinearLayout).let { t ->
             val poOdobritvi = t.indexOfChild(findViewById(R.id.assistantApproval)).let { if (it >= 0) it + 1 else t.childCount }
             agentiNaloge = si.safeer.lina.asistent.AgentiNalogePogled(this, t, poOdobritvi) { opozorilo.pokazi() }
-            odprtaVprasanja = si.safeer.lina.asistent.OdprtaVprasanjaPogled(this, findViewById(R.id.okno), { ::asistent.isInitialized && asistent.odprta != null }) {
+            odprtaVprasanja = si.safeer.lina.asistent.OdprtaVprasanjaPogled(this, findViewById(R.id.vsebina), { ::asistent.isInitialized && asistent.odprta != null }) {
                 zadnjaOdobritevId = null // okno odobritve se odpre znova
                 showTab(Zavihek.RACUNALNIK)
             }
@@ -941,6 +1009,7 @@ class DialerActivity : Activity() {
         tabSettings.visibility = if (z == Zavihek.NASTAVITVE) View.VISIBLE else View.GONE
         tabComputer.visibility = if (z == Zavihek.RACUNALNIK) View.VISIBLE else View.GONE
         for ((t, b) in navButtons) { b.isSelected = t == z; b.contentDescription = b.text }
+        prilagodiZavihku()
         koren.scrollTo(0, 0)
         if (z == Zavihek.DOMOV) domov.osvezi()
         if (z == Zavihek.POVZETEK) povzetekKlicev.osvezi()
@@ -1453,6 +1522,7 @@ class DialerActivity : Activity() {
 
     /** Vse, kar vrstica stanja prebere iz shramb in sistema; brez pogledov, zato se sme brati izven glavne niti (NALOGA-98c). */
     private data class StanjeVrstice(
+        val klici: Boolean,
         val isDefault: Boolean,
         val sprejemKlicev: Boolean,
         val pcConnected: Boolean,
@@ -1465,6 +1535,7 @@ class DialerActivity : Activity() {
     )
 
     private fun preberiStanjeVrstice() = StanjeVrstice(
+        klici = imaKlice,
         isDefault = getSystemService(android.app.role.RoleManager::class.java).isRoleHeld(android.app.role.RoleManager.ROLE_DIALER),
         sprejemKlicev = linaSettings.load().sprejemKlicev,
         pcConnected = GatewayRuntime.racunalnikPrevzame(), // shortcut: osvezi se ob naslednjem osvezevanju vrstice, ne ob spremembi glasu
@@ -1485,6 +1556,7 @@ class DialerActivity : Activity() {
             // Naloga 93: napaka zdravja je rdeca tudi, ce je kljuc "nastavljen" (prej zeleno ob potekli prijavi Google).
             s.skupno == si.safeer.lina.protocol.ZdravjeTajnice.Stanje.NAPAKA ->
                 R.color.bad to (s.besediloStanja ?: getString(R.string.zdravje_napaka))
+            !s.klici -> R.color.line to getString(R.string.device_no_calls)
             // Stikalo »Sprejem klicev« v Nastavitvah velja za obe poti, zato pred racunalnikom.
             !s.sprejemKlicev -> R.color.line to getString(R.string.call_pickup_off)
             s.pcConnected -> R.color.live to getString(R.string.lina_answers_pc)
@@ -1602,7 +1674,7 @@ class DialerActivity : Activity() {
         stepAudio.render(done, text, action)
         // Pri SETUP_REQUIRED je glavno dejanje ze Nastavi (seznanitev); sicer je Znova seznani dodaten gumb.
         findViewById<View>(R.id.stepAudioRepair).visibility =
-            if (audioStatus == null || audioStatus == CallAudioBridge.Status.SETUP_REQUIRED) View.GONE else View.VISIBLE
+            if (!imaKlice || audioStatus == null || audioStatus == CallAudioBridge.Status.SETUP_REQUIRED) View.GONE else View.VISIBLE
     }
 
     /** Naloga 94: »Seznanitev se obnavlja samodejno; naslednja: <datum>«; prazno, ko obnova ne tece. */
@@ -1948,7 +2020,7 @@ class DialerActivity : Activity() {
         }
     }
 
-    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+    private fun dp(v: Int): Int = vPx(v, resources.displayMetrics.density)
 
     private fun requestOrDial(number: String) {
         if (number.isBlank()) {

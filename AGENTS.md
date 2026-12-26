@@ -1124,8 +1124,12 @@ Merilo za vsako novo besedilo in vsak popravek glasu; kar je ze izpolnjeno, je o
 - **Konec naloge na telefonu (0.2.65):** ko se konca naloga na racunalniku, ki jo je telefon videl teci ob dveh poizvedbah v ozadju
   (ob budnem telefonu priblizno minuta, v mirovanju tudi 10 do 20 minut), enkrat obvesti »Naloga na racunalniku je koncana / ni dokoncana« z
   imenom racunalnika, brez vsebine naloge. Ne obvesti, ko je aplikacija odprta, ko Lina na svojem zaslonu z novim ciljem dela naprej, in za
-  pogovore v Zedu. Vsaka ustavitev ali preklic s telefona (`HttpPovezavaZLino.ustavitev`) in »Zavrni« na vprasanju Lininega zaslona zacneta spremljanje znova, se preden je ukaz oddan; velja za vse
-  naloge in racunalnike, zato izostane tudi obvestilo o drugi nalogi, ki se konca, preden jo telefon spet vidi teci ob dveh poizvedbah. Spremljanje
+  pogovore v Zedu. Ustavitev ali preklic s telefona (`HttpPovezavaZLino.ustavitev`) in »Zavrni« na vprasanju Lininega zaslona zacneta spremljanje znova, se preden je ukaz oddan, a SAMO
+  za to nalogo; druge naloge in racunalniki ostanejo spremljani (»Ustavi vse«: vse naloge tega racunalnika). Naloga, ki jo je telefon dal sam, tece na
+  racunalniku pod drugim imenom: pove ga polje `tek` prvega stanja in stanja ob ponovnem priklopu (`DogodekLine.Stanje.tek`; neveljavno = brez polja). Pri
+  starejsem racunalniku ga ni: po ustavitvi lahko pride se obvestilo o koncu, ne sme pa izostati obvestilo o drugi. Izracun konca in obvestilo sta pod istim
+  zaklepom kot ustavitev (`uporabiKonce`), da ze prebran konec ustavljene naloge ne pride. »Odprta« je stopnja IMPORTANCE_FOREGROUND: vanjo sodi
+  tudi vidna Lina brez fokusa, visja meja pa bi zaradi stalne storitve utisala vsa obvestila. Na obvestilu je samo to, kar nasteje KonecNalogeTest. Spremljanje
   je samo v pomnilniku: konca med ponovnim zagonom telefona ali Line na racunalniku ne javi.
   Prvo stanje naloge, oddane s telefona (in stanje ob ponovnem priklopu), nosi `tek`: ime teka v /agent-vprasanja. Telefon po njem ob
   ustavitvi izpusti spremljanje prav te naloge; starejsi telefon polje preskoci.
@@ -1433,6 +1437,41 @@ Velja za VSE naprave (TV, telefon, tablica, racunalnik, test PC, usmerjevalnik) 
   (brez imena, poti, GPS, EXIF/XMP z osebnimi podatki).
 - Preizkusi se poganjajo z LINA_PODROBNI_POTEK=1 (kot scripts/test.mjs) in izhod gre v NOVO mapo (orodje lina-vsi-testi-3.sh zavrne obstoječo); primerjava z osnovo je po datotekah in podtestih.
 - providers.ts: odgovor modela je brez najvecZnakov tiho odrezan na 500 znakov (PRIVZETA_MEJA_ZNAKOV); vsaka nova raba callProvider z daljšim odgovorom nastavi najvecZnakov (do 6000).
+
+## Aplikacija za Android na tablici in lezecem telefonu (lastnik 26. 12. 2026, 0.2.65; PostavitevSirine.kt)
+- Lastnik: »prenova uporabniskega vmesnika tudi za Android. Prav tako mora biti prilagojen za uporabo na tablici.«
+- Mere so samo v `PostavitevSirine`: od 600 dp sirine je navigacija levo, od 840 dp vsebine (ali na nizkem lezecem telefonu) sta Domov in
+  Nastavitve v dveh stolpcih; vsebina za branje najvec 720 dp in na sredini. Telefon pokonci ostane, kot je bil.
+- Activity se ob zasuku ne ustvari znova (`configChanges`), zato mape `layout-w600dp` ne delajo: vsako novo mero uporabi v
+  `DialerActivity.prilagodiSirini` (tece ob zagonu in v `onConfigurationChanged`).
+- Mere iz kode, ki imajo par v XML, racunaj z `vPx` (Mere.kt): zaokrozi kot getDimensionPixelSize; `toInt()` je bil 1 px ozji.
+- Naprava brez vloge za klice (`RoleManager.isRoleAvailable(ROLE_DIALER)` = ne) nima zavihka Klici, korakov za klice in rdece napake.
+- Barve ostanejo (prenova = struktura, ne paleta), dokler lastnik ne odloci drugace.
+- Preizkus na emulatorju: koraki »postavitev: …« v `emulator/preveri.py` (tablica pokonci in leze, telefon leze). Izdaje se ne ustavijo.
+
+## Svetovalec z racunalnika kot mozgani telefona (lastnik 26. 12. 2026, 0.2.65; SvetovalecLine.kt, SvetovalecOdjemalec.kt, SvetovalecTelefon.kt)
+- Lastnik: »Da se prijava od svetovalca na računalniku šteje tudi za prijavo v svetovalca na androidu«. Prijava ostane na racunalniku; telefon po
+  obstojeci podpisani poti (id `svet-…`) poslje vprasanje in dobi besedilo. Streznik: svetovalec-telefon.server.ts.
+- Kdaj: privzeto kot rezerva, ko glavni model pade zaradi DOSTOPA (ni kljuca, 401, 402, 403, potekla prijava), nikoli ob 429, 5xx, roku ali brez
+  omrezja. Vklopljen lokalni model ima pred rezervo PREDNOST (vprasanje ne gre v oblak brez potrebe), svetovalec nastopi, ce tudi ta odpove; ali prvi, ce lastnik to izbere (Nastavitve > Mozgani). Samo zaupan lastnikov obrat (`nastaviNalogo` != null)
+  brez priponk in brez nezaupane zgodovine; nikoli za tajnico, samodejni odgovor ali odgovor agentu. Ce svetovalec ne odgovori, ostane IZVIRNA napaka z razlogom.
+- Zasebnost je zaprti svet: na racunalnik gredo samo vrstice z `Sporocilo.navadno`, ki ga da `Asistent` navadnemu pogovoru. Nov vir podatkov v navodilu
+  ali nova pot odgovora (orodje, zapiski, spomin, novice, koledar) NE sme dobiti te oznake; ob dvomu vrstica ne gre. Obnovljena seja je nima. Odgovor modela
+  telefona jo dobi samo, ce je model videl izkljucno take vrstice; odgovor svetovalca vedno, ker drugega ne dobi.
+- Odgovor je samo besedilo: `brezOznakDejanj` pokvari `[[` in `]]` ze v ovoju, zato ne sprozi nobenega dejanja; oznacen je kot svetovalcev in ga drug model ne popravlja.
+  Enako razlog, zakaj ni odgovoril (`varenRazlog`: ena vrstica, 300 znakov, razorozitev ZADNJI korak). Dva razlicna podatka: `prebranoNezaupano` (splet,
+  datoteke …) ustavi naslednje vprasanje svetovalcu; odgovor svetovalca v seji ga ne, vsako dejanje v taki seji pa zahteva potrditev (`zadnjiObratPoOrodjih` = oboje).
+  Izvor nosi prva vrstica zapisa `OZNAKA_SVETOVALCA` v zgodovini, seji in spominu (tudi po ponovnem zagonu); v trajnem pogovoru je odgovor `podatek`.
+- Vprasanje nad 4000 znakov se ne skrajsa. Priklop (GET /dogodki) je sele ob oddaji. Neznan izid oddaje: poizveduj ISTI id, ne poslji znova. 503 in 429 sta
+  »zdaj ni dosegljiv«, 404 je »svetovalca ni«. Rok 9 min (racunalnik 8) po uri, ki tece tudi v spanju. Znane primere pove telefon v svojem jeziku po polju `koda` koncnega izida; brez nje besedilo racunalnika.
+- Vprasanje zivi na ravni PROCESA (`SvetovalecVTeku`), ne zaslona: menjava teme, jezika ali pisave ustvari aktivnost znova, nov pogled ga prevzame (`prevzemiVprasanje`)
+  z istim id; uniceni zaslon ne govori, ne odpira oken in ne oddaja nalog (`ziv()`). Zapis id in vprasanja je zaklenjena datoteka v `noBackupFilesDir`, da prezivi tudi smrt
+  procesa; izbrise se po prikazu, ustavitvi ali enem dnevu. Zaprta aplikacija vprasanja NE ustavi.
+- »Ustavi«, nova nastavitev in nov pogovor sprostijo zaslon takoj, POST /ustavi gre za njimi; ce ga racunalnik ne potrdi, telefon pove, da racunalnik morda se dela.
+  »Ustavi« je stevec, prebran ob uvrstitvi: velja tudi za obrat, ki se ni na vrsti. Izid po ustavitvi se zavrze.
+- Klici `Asistent` tecejo na `nitAsistenta`, ne na skupni `nit`: med cakanjem se priponke, zapiski in prepis govora ne ustavijo. Agent, ki vprasa med cakanjem
+  svetovalca, ne stoji v tej vrsti: odloci lastnik.
+- Dejanja pod mehurcki so pravi gumbi (`gumbPogovora`); po ponovnem risanju se fokus tipkovnice in TalkBacka vrne na isto sporocilo (`zapomniFokus`).
 
 ## Rutine: ponavljanje v stavku in delovna mapa (0.2.64, 22. 12. 2026)
 - `ponavljanje.ts` (cas: `ponavljanje-cas.ts`, zaprti svet: `ponavljanje-sled.ts`, besede: `ponavljanje-besede.ts`) je EDINI bralnik ponavljanja za

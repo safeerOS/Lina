@@ -9,82 +9,96 @@
     android:paddingEnd="24dp"
     android:paddingBottom="28dp">
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <View
-            android:id="@+id/stateDot"
-            android:layout_width="8dp"
-            android:layout_height="8dp"
-            android:background="@drawable/dot" />
-
-        <TextView
-            android:id="@+id/stateText"
-            style="@style/Gw.Muted"
-            android:accessibilityLiveRegion="polite"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:textSize="15sp" />
-    </LinearLayout>
-
-    <TextView
-        android:id="@+id/nameText"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
-        android:letterSpacing="-0.02"
-        android:textColor="@color/ink"
-        android:textFontWeight="600"
-        android:textSize="38sp"
-        android:visibility="gone" />
-
-    <TextView
-        android:id="@+id/numberText"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
-        android:letterSpacing="-0.02"
-        android:textColor="@color/ink"
-        android:textFontWeight="600"
-        android:textSize="38sp" />
-
-    <TextView
-        android:id="@+id/timerText"
-        style="@style/Gw.Body"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:fontFeatureSettings="tnum"
-        android:textColor="@color/muted"
-        android:textSize="17sp" />
-
-    <TextView
-        android:id="@+id/routedText"
-        style="@style/Gw.Muted"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="20dp"
-        android:text="@string/routed_audio"
-        android:textSize="14sp"
-        android:visibility="gone" />
-
-    <Space
+    <!-- Drsi samo ta del: na lezecem telefonu je tipkovnica visja od zaslona, gumbi klica pod njo morajo ostati vidni. -->
+    <ScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1" />
+        android:layout_weight="1"
+        android:fillViewport="true">
 
-    <GridLayout
-        android:id="@+id/keypad"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center_horizontal"
-        android:layout_marginBottom="20dp"
-        android:columnCount="3"
-        android:visibility="gone" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <View
+                    android:id="@+id/stateDot"
+                    android:layout_width="8dp"
+                    android:layout_height="8dp"
+                    android:background="@drawable/dot" />
+
+                <TextView
+                    android:id="@+id/stateText"
+                    style="@style/Gw.Muted"
+                    android:accessibilityLiveRegion="polite"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:textSize="15sp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/nameText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:letterSpacing="-0.02"
+                android:textColor="@color/ink"
+                android:textFontWeight="600"
+                android:textSize="38sp"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/numberText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:letterSpacing="-0.02"
+                android:textColor="@color/ink"
+                android:textFontWeight="600"
+                android:textSize="38sp" />
+
+            <TextView
+                android:id="@+id/timerText"
+                style="@style/Gw.Body"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:fontFeatureSettings="tnum"
+                android:textColor="@color/muted"
+                android:textSize="17sp" />
+
+            <TextView
+                android:id="@+id/routedText"
+                style="@style/Gw.Muted"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:text="@string/routed_audio"
+                android:textSize="14sp"
+                android:visibility="gone" />
+
+            <Space
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+
+            <GridLayout
+                android:id="@+id/keypad"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginBottom="20dp"
+                android:columnCount="3"
+                android:visibility="gone" />
+        </LinearLayout>
+    </ScrollView>
 
     <Button
         android:id="@+id/callPicker"

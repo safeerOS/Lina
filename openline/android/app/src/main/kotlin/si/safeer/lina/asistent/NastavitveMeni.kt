@@ -24,6 +24,9 @@ class NastavitveMeni(
     private val meni = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
     private val plosce = mutableMapOf<Podmeni, LinearLayout>()
     private var odprt: Podmeni? = null
+    private val vrstice = mutableMapOf<Podmeni, View>()
+    /** Tablica: seznam podmenijev ostane levo, izbran podmeni je desno. */
+    var dvaStolpca = false; private set
     /** Nastavitve > Dovoljenja: sistemski nadzor in trajne potrditve (24. 11. 2026). */
     private val dovoljenja = DovoljenjaPogled(a)
     /** Nastavitve > Dokumenti (lokalni indeks in OCR, 23. 11. 2026); plosca je zgrajena v kodi, brez postavitve XML. */
@@ -36,7 +39,7 @@ class NastavitveMeni(
     /** Nastavitve > Klici > Nezeleni klici. */
     lateinit var nezeleni: NezeleniKliciPogled; private set
 
-    private fun dp(v: Int) = (v * a.resources.displayMetrics.density).toInt()
+    private fun dp(v: Int) = si.safeer.lina.vPx(v, a.resources.displayMetrics.density)
 
     init {
         val klici = koren.getChildAt(0)
@@ -72,6 +75,7 @@ class NastavitveMeni(
         novaPlosca(Podmeni.DOVOLJENJA).addView(dovoljenja.koren)
         koren.removeView(asist)
         dokumenti = DokumentiPogled(a, novaPlosca(Podmeni.DOKUMENTI))
+        plosce[Podmeni.MOZGANI]!!.addView(karticaSvetovalca(a))
         lokalniGguf = LokalniGgufPogled(a, plosce[Podmeni.MOZGANI]!!)
         posodobitev = PosodobitevPogled(a, novaPlosca(Podmeni.POSODOBITEV))
         zgradiMeni()
@@ -243,7 +247,7 @@ class NastavitveMeni(
 
     private fun dodajPodmeni(p: Podmeni) {
         val (n, o) = naslovInOpis(p)
-        meni.addView(vrstica(n, o) { odpri(p) })
+        meni.addView(vrstica(n, o) { odpri(p) }.also { vrstice[p] = it })
     }
 
     private fun zgradiMeni() {
@@ -272,25 +276,46 @@ class NastavitveMeni(
 
     fun pokaziMeni() {
         odprt = null
-        meni.visibility = View.VISIBLE
-        for (v in plosce.values) v.visibility = View.GONE
+        prikazi()
+    }
+
+    fun postavi(dva: Boolean) {
+        if (dva == dvaStolpca) return
+        dvaStolpca = dva
+        // iz dveh stolpcev v enega: polje, v katero uporabnik prav zdaj pise, ostane odprto
+        if (!dva && odprt == null && plosce[Podmeni.IME]?.hasFocus() == true) odprt = Podmeni.IME
+        koren.orientation = if (dva) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        fun mera(delez: Float, zacetek: Int) =
+            if (dva) LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, delez).apply { marginStart = dp(zacetek) }
+            else LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        meni.layoutParams = mera(2f, 0)
+        for (v in plosce.values) {
+            v.layoutParams = mera(3f, 24)
+            v.getChildAt(0).visibility = if (dva) View.GONE else View.VISIBLE // »‹ Nastavitve«: seznam je ze zraven
+        }
+        prikazi()
+    }
+
+    private fun prikazi() {
+        val viden = odprt ?: Podmeni.IME.takeIf { dvaStolpca }
+        meni.visibility = if (viden == null || dvaStolpca) View.VISIBLE else View.GONE
+        for ((k, v) in plosce) v.visibility = if (k == viden) View.VISIBLE else View.GONE
+        for ((k, v) in vrstice) v.isSelected = dvaStolpca && k == viden
         koren.rootView.findViewById<View>(R.id.root)?.scrollTo(0, 0)
     }
 
     fun odpri(p: Podmeni) {
         odprt = p
         if (p == Podmeni.DOVOLJENJA) dovoljenja.osvezi()
-        meni.visibility = View.GONE
-        for ((k, v) in plosce) v.visibility = if (k == p) View.VISIBLE else View.GONE
         if (p == Podmeni.KLICI) nezeleni.osvezi() // seznam se lahko spremeni z racunalnika
         if (p == Podmeni.DOKUMENTI) dokumenti.osvezi()
         if (p == Podmeni.POSODOBITEV) posodobitev.osvezi()
-        koren.rootView.findViewById<View>(R.id.root)?.scrollTo(0, 0)
+        prikazi()
     }
 
     /** Sistemski gumb Nazaj v podmeniju vrne na seznam podmenijev; vrne true, ce je bil obdelan. */
     fun nazaj(): Boolean {
-        if (odprt == null) return false
+        if (odprt == null || dvaStolpca) return false
         pokaziMeni()
         return true
     }

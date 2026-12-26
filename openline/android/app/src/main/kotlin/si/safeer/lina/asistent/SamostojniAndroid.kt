@@ -204,6 +204,13 @@ class AsistentkaShramba(private val context: Context) {
     fun samodejnaIzbira(): Boolean = prefs().getBoolean("samodejna_izbira_mozganov", true)
     fun nastaviSamodejnoIzbiro(v: Boolean) { prefs().edit().putBoolean("samodejna_izbira_mozganov", v).apply() }
 
+    /** Lastnik 26. 12. 2026: brez delujocega kljuca ali prijave odgovori svetovalec z racunalnika (privzeto vklopljeno). */
+    fun svetovalecRezerva(): Boolean = prefs().getBoolean("svetovalec_rezerva", true)
+    fun nastaviSvetovalcaRezervo(v: Boolean) { prefs().edit().putBoolean("svetovalec_rezerva", v).apply() }
+    /** Lastnikova izbira v Nastavitve > Mozgani: svetovalec odgovarja pred mozgani telefona. */
+    fun svetovalecPrvi(): Boolean = prefs().getBoolean("svetovalec_prvi", false)
+    fun nastaviSvetovalcaPrvega(v: Boolean) { prefs().edit().putBoolean("svetovalec_prvi", v).apply() }
+
     /**
      * Naloga 52: ponudnik -> odtis vrednosti kljuca, ki jo je lastnik potrdil NA TEM telefonu (vpis kljuca, »Uporabi« na seznamu).
      * Kandidat samodejne izbire je samo ponudnik, katerega trenutni kljuc ima ta odtis (UsmerjanjeObrata.kandidati); kljuc, ki ga
