@@ -12,6 +12,7 @@ const VEDNO_PO_KORAKIH = new Set([
   "poslji_eposto",
   "poslji_sporocilo",
   "poslji_slack",
+  "mcp_poklici",
   "izbrisi_datoteko",
   "git_potisni",
   "objavi",

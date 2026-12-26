@@ -153,8 +153,11 @@ function zunajOgraj(besedilo: string, f: (del: string) => string, tilde = false)
  * in za njim ali v dveh celicah nista par); predolgo besedilo velja za besedilo brez kode.
  */
 function zunajKode(del: string, f: (kos: string) => string): string {
-  const koda = new Set(del.includes("`") && del.length <= NAJVEC_ZA_IZRISOVALNIK ? izrisano(del, "k", "v") : []);
-  return del.split(/(`[^`\n]+`)/).map((k, i) => (i % 2 === 1 && koda.has(k.slice(1, -1)) ? k : f(k))).join("");
+  const kosi = del.split(/(`[^`\n]+`)/);
+  // U+0002 in stevilka mesta pred zapiralnim `: isto besedilo je lahko enkrat koda in drugic ne
+  const oznacen = () => kosi.map((k, i) => (i % 2 ? `${k.slice(0, -1)}\u0002${i}\`` : k)).join("");
+  const koda = new Set(kosi.length > 1 && del.length <= NAJVEC_ZA_IZRISOVALNIK ? izrisano(oznacen(), "k", "v") : []);
+  return kosi.map((k, i) => (i % 2 && koda.has(`${k.slice(1, -1)}\u0002${i}`) ? k : f(k))).join("");
 }
 
 export function precistiVireOdgovora(
@@ -176,9 +179,9 @@ export function precistiVireOdgovora(
 
   // 1. opombe pod crto, ki jih je napisal model: definicija z naslovom iz registra postane sklic [Vn], druge se odstranijo
   const opombaVVir = new Map<string, string | null>();
-  // U+0000 (odstranjen sklic) in U+0001 (odstranjena vrstica) sta zacasni oznaki, zato ju odgovor ne sme prinesti. Zamenjata se, ne
-  // izbriseta: izbrisan znak bi zlepil sosednja v oznako z ucinkom ([[ime:)
-  let b = zunajOgraj(odgovor.replace(/[\u0000\u0001]/g, "\uFFFD"), (del) =>
+  // U+0000 (odstranjen sklic), U+0001 (odstranjena vrstica) in U+0002 (mesto kode) so zacasne oznake, zato jih odgovor ne sme prinesti. Zamenjajo se, ne
+  // izbrisejo: izbrisan znak bi zlepil sosednja v oznako z ucinkom ([[ime:)
+  let b = zunajOgraj(odgovor.replace(/[\u0000-\u0002]/g, "\uFFFD"), (del) =>
     del
       .split("\n")
       .map((vrstica) => {

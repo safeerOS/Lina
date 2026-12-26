@@ -381,7 +381,7 @@ describe("U1 streznik: »da« dobi skripta sele v varnem trenutku", { skip: samo
 });
 
 /** Kopija skripte z laznimi ukazi; nobena prava pot (Lina, pkexec, dpkg) ne sme ostati. */
-function pripraviSkripto(nacin = "") {
+function pripraviSkripto(nacin = "", paket = "lina-lupina") {
   const d = mapa();
   const bin = path.join(d, "bin");
   const podatki = path.join(d, "podatki");
@@ -390,7 +390,7 @@ function pripraviSkripto(nacin = "") {
   const sled = path.join(d, "sled.txt");
   const lazni = (ime: string, telo: string) => writeFileSync(path.join(bin, ime), `#!/bin/bash\n${telo}\n`, { mode: 0o755 });
   writeFileSync(path.join(d, "namescena"), "0.2.0");
-  lazni("dpkg-deb", '[ "$3" = Package ] && echo lina-lupina || echo 0.3.0');
+  lazni("dpkg-deb", '[ "$3" = Package ] && echo PAKET || echo 0.3.0'.replace("PAKET", paket));
   lazni("dpkg-query", `cat "${d}/namescena"`);
   // kot pravi dpkg: --refuse-downgrade starejsi paket PRESKOCI in vrne 0
   lazni("dpkg", `novejsa() { [ "$1" != "$2" ] && [ "$(printf '%s\\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]; }
@@ -398,7 +398,7 @@ if [ "$1" = --compare-versions ]; then novejsa "$2" "$4"; exit; fi
 if [ "$1" = --refuse-downgrade ]; then shift; if novejsa "$(cat "${d}/namescena")" 0.3.0; then echo "dpkg preskoci" >> "${sled}"; exit 0; fi; fi
 [ "$1" = -i ] || exit 2; echo "dpkg $(cat "$2")" >> "${sled}"; printf 0.3.0 > "${d}/namescena"`);
   // nacin: koda = preklic ali zavrnitev, visi = lastnika ni, umre = korenski del se konca po geslu; sicer (geslo pravilno) zazene ukaz
-  lazni("pkexec", `echo pkexec >> "${sled}"; case "${nacin}" in 126|127) exit ${nacin};; visi) echo $$ > "${d}/pkexec.pid"; exec sleep 60;; umre) echo overjeno; exit 1;; esac; exec "$@"`);
+  lazni("pkexec", `echo pkexec >> "${sled}"; case "${nacin}" in 126|127) exit ${nacin};; visi) echo $$ > "${d}/pkexec.pid"; exec sleep 60;; umre) echo overjeno; exit 1;; zamenjan) printf "drug paket" > "${d}/safeer-os_0.3.0_amd64.deb";; esac; exec "$@"`);
   lazni("lina-lupina", `echo "lupina $*" >> "${sled}"`);
   lazni("notify-send", `echo "obvestilo \${@: -1}" >> "${sled}"`);
   lazni("pgrep", "exit 1");
@@ -581,4 +581,21 @@ describe("U1 skripta: geslo, dokler Lina tece; zapre se sele po geslu in drugem 
     assert.equal(await y.konec, 0);
     assert.match(y.sled(), /^dpkg paket$/m);
   });
+
+  // pregled 26. 12. 2026: Safeer OS je pkexec namestil naravnost iz uporabnikove mape; paket, zamenjan ob odprtem oknu za geslo, je tekel kot root
+  for (const [nacin, koda, sled] of [["", "namesceno", /^dpkg paket$/m], ["zamenjan", "vsota", null], ["126", "preklicano", null]] as const) {
+    it(`Safeer OS (${nacin || "nespremenjen paket"}): root namesti samo svojo preverjeno kopijo -> ${koda}`, async () => {
+      const { d, podatki, skripta, sled: beri } = pripraviSkripto(nacin, "safeer-os");
+      const deb = path.join(d, "safeer-os_0.3.0_amd64.deb");
+      writeFileSync(deb, "paket");
+      const otrok = spawn("/bin/bash", [skripta, deb, podatki, sha("paket"), "safeer-os"], { env: { HOME: d }, stdio: "ignore" });
+      const konec = await new Promise<number | null>((r) => otrok.on("close", r));
+      if (sled) assert.match(beri(), sled);
+      else assert.doesNotMatch(beri(), /^dpkg/m, "nic ni namesceno");
+      assert.doesNotMatch(beri(), /^lupina/m, "Lina ostane odprta");
+      assert.equal(konec, sled ? 0 : 1);
+      assert.equal(JSON.parse(readFileSync(path.join(podatki, "posodobitev-izid-safeer-os.json"), "utf8")).koda, koda);
+      assert.deepEqual(readdirSync(d).filter((f) => f.startsWith("lina-posodobitev.")), [], "kopija roota je pospravljena");
+    });
+  }
 });

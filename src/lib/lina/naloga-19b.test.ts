@@ -87,7 +87,7 @@ const izid = (r: unknown) => (r && typeof r === "object" && "rezultat" in r ? St
 
 /** Procesorski cas: stenska ura ob polnem racunalniku meri tudi cakanje na procesor. */
 const procesorMs = (od: NodeJS.CpuUsage): number => {
-  const { user, system } = process.cpuUsage(od);
+  const { user, system } = process.threadCpuUsage(od); // samo ta nit: prevajanje in ciscenje pomnilnika v pomoznih nitih nista branje strani
   return (user + system) / 1000;
 };
 
@@ -113,7 +113,7 @@ describe("naloga 19b N1: branje strani v linearnem casu (napadalceva stran z nez
   for (const [ime, html] of oblike) {
     it(`1 MB ${ime}: pod 1 s`, { timeout: 30_000 }, async () => {
       const { root } = await okolje();
-      const t0 = process.cpuUsage();
+      const t0 = process.threadCpuUsage();
       const r = await orodje(root, "preberi_stran", { splet: lazniSplet(() => html), tinyfish: async () => null }).izvedi({ naslov: "https://napadalec.primer.si/" }, ctx());
       const ms = procesorMs(t0);
       assert.ok(ms < 1000, `${ime}: ${Math.round(ms)} ms`);
@@ -125,10 +125,21 @@ describe("naloga 19b N1: branje strani v linearnem casu (napadalceva stran z nez
     const { root } = await okolje();
     let html = "";
     for (let n = 0; html.length < MB - 30; n++) html += `<a href=/${n}>`;
-    const t0 = process.cpuUsage();
+    const t0 = process.threadCpuUsage();
     await orodje(root, "preberi_stran", { splet: lazniSplet(() => html), tinyfish: async () => null }).izvedi({ naslov: "https://napadalec.primer.si/" }, ctx());
     const ms = procesorMs(t0);
     assert.ok(ms < 1000, `${Math.round(ms)} ms`);
+  });
+
+  it("1 MB izmenicno skritih in vidnih odstavkov: pod 2 s, skritega ni v izidu", { timeout: 120_000 }, async () => {
+    const { root } = await okolje();
+    let html = "";
+    for (let n = 0; html.length < MB - 60; n++) html += `<p hidden>tajno${n}</p><p>vidno${n}</p>`;
+    const t0 = process.threadCpuUsage();
+    const t = izid(await orodje(root, "preberi_stran", { splet: lazniSplet(() => html) }).izvedi({ naslov: "https://napadalec.primer.si/" }, ctx()));
+    const ms = procesorMs(t0);
+    assert.ok(t.includes("vidno0") && !t.includes("tajno"), t.slice(0, 300));
+    assert.ok(ms < 2000, `${Math.round(ms)} ms`);
   });
 
   it("> v narekovajih atributa ne zapre oznake; &amp;lt; se dekodira enkrat (slepi pregled #2, #9)", async () => {

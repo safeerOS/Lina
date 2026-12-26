@@ -283,6 +283,16 @@ describe("brskalnik-orodje.server: preverba naslova", { timeout: 20_000 }, () =>
     await krog();
     assert.equal(await preveri("hitro"), true);
     assert.deepEqual([vprasano.slice(2), najvec], [["pocasno1.test", "hitro.test"], 1]);
+    // poznejsi klic za ime, ki ze caka v vrsti, dobi svoj cel rok
+    const prej = [preveri("pocasno4"), preveri("vrsta")];
+    await krog();
+    t.mock.timers.tick(7_900);
+    const pozen = preveri("vrsta");
+    await krog();
+    t.mock.timers.tick(200);
+    assert.deepEqual(await Promise.all(prej), [false, false]);
+    cakajo.pop()!();
+    assert.equal(await pozen, true);
   });
 });
 

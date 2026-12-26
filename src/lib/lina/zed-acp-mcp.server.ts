@@ -102,7 +102,7 @@ export function mostMcpAcp(rokMs = ROK_MS): MostMcpAcp & { zapri(): Promise<void
       try {
         p = await povezi(cwd, streznik, n.kljuc, n.streznik);
         p.klicev++;
-        // proces se je lahko vmes znova zagnal z drugacnim orodjem istega imena; klic brez kljuca zato ne gre naprej
+        // proces se je lahko vmes znova zagnal z drugacnim orodjem istega imena
         if (p.orodja.find((o) => o.ime === orodje)?.kljuc !== kljuc) return { ok: false, besedilo: "Orodje se je spremenilo.", spremenjeno: true };
         const r = (await p.odj.pokliciOrodje(orodje, argumenti, { zahtevajPotrditevZaPisanje: true, potrjenOdtis: odtis, signal })) as { content?: unknown; isError?: unknown; structuredContent?: unknown } | null;
         const deli = (Array.isArray(r?.content) ? r.content : []).map((c: unknown) => {

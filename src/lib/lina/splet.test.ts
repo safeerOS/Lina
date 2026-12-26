@@ -4,8 +4,12 @@
  * Razresevalnik tu ob drugem klicu za isto ime vrne zasebni naslov (127.0.0.1): kdor razresuje znova, se poveze na zasebni naslov.
  */
 import assert from "node:assert/strict";
+import https from "node:https";
+import { syncBuiltinESMExports } from "node:module";
 import net from "node:net";
+import os from "node:os";
 import { describe, it } from "node:test";
+import { t as besedilo } from "./besedila.ts";
 import { preberiStran, type SpletOdgovor, type SpletZahteva } from "./splet.ts";
 import { poveziHttps } from "./splet.server.ts";
 
@@ -95,6 +99,21 @@ describe("M2 S4: povezava je pripeta na preverjeni naslov (rebinding)", () => {
     assert.equal(izid, "uspelo");
     assert.ok(zahteve.length >= 2);
     for (const z of zahteve) assert.equal(z.ip, "93.184.216.34");
+  });
+
+  it("poveziHttps ne odpre javnega naslova iz omrezja tega racunalnika", async (t) => {
+    t.mock.method(os, "networkInterfaces", () => ({ eth0: [{ address: "93.184.216.10", cidr: "93.184.216.10/24", family: "IPv4", internal: false }] }));
+    t.mock.method(https, "request", () => {
+      throw new Error("POVEZAVA");
+    });
+    syncBuiltinESMExports();
+    t.after(() => {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    });
+    const izid = (ip: string) => poveziHttps({ ip, vrata: 443, gostitelj: "stran.example", pot: "/", agent: "Lina", rokMs: 300 }, new AbortController().signal).then(() => "", (e: Error) => e.message);
+    assert.equal(await izid("93.184.216.34"), besedilo("spletZasebno"));
+    assert.equal(await izid("1.1.1.1"), "POVEZAVA");
   });
 
   it("poveziHttps se poveze na dani naslov in ne razresuje imena (nikoli drugega DNS)", async () => {

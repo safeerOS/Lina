@@ -9,8 +9,6 @@ import path from "node:path";
 import type { Dogodek } from "./asistent.server.ts";
 import { razresiJezikUporabnika } from "./jezik.server.ts";
 import { jeLastnikovVir, praviUnicode, type VirNadaljevanja } from "./kanal-claude.ts";
-import { brezOznakePotrditveN8n } from "./n8n.ts";
-import { precistiVireOdgovora } from "./preverba-virov.ts";
 import { resolveDataDir } from "./store.server.ts";
 import { NAJVEC_POZIVA, ROK_MOZGANOV_MS, odgovorSvetovalcev, pozivZaSvetovalce } from "./svetovalec-mozgani.server.ts";
 import { stanjeSvetovalca } from "./svetovalec.server.ts";
@@ -53,6 +51,8 @@ const BESEDILA = {
   },
 } as const;
 type Besedila = (typeof BESEDILA)["sl" | "en"];
+/** Kode, ki jih telefon pozna (SvetovalecTelefon.kt RAZLOGI). */
+type Razlog = Exclude<keyof Besedila, "sprejeto">;
 const besedila = async (root: string): Promise<Besedila> => BESEDILA[(await razresiJezikUporabnika(root)) === "en" ? "en" : "sl"];
 
 /** JSON lahko skrije nicelni znak ali osamljen surogat, ki ju zunanje besedilo nima; program svetovalca besedilo dobi tudi kot argument. */
@@ -76,12 +76,13 @@ function razberi(besedilo: string): { novo: string; zgodovina: Vrstica[] } {
   return { novo: v.novo, zgodovina };
 }
 
-function koncaj(kljuc: string, k: Kanal, ok: boolean, besedilo: string): void {
+function koncaj(kljuc: string, k: Kanal, ok: boolean, besedilo: string, koda?: Razlog): void {
   clearTimeout(k.ura);
   if (kanali.get(kljuc) !== k) return;
   kanali.delete(kljuc);
-  k.naDogodek({ vrsta: "izid", ok, besedilo });
+  k.naDogodek({ vrsta: "izid", ok, besedilo, ...(koda && { koda }) });
 }
+const neuspeh = (kljuc: string, k: Kanal, b: Besedila, koda: Razlog): void => koncaj(kljuc, k, false, b[koda], koda);
 
 /** false = na tem racunalniku ni oznacenega svetovalca ali kanal ni od te naprave (telefon dobi 404, enako kot od starejse Line). */
 export async function priklopiSvetovalca(dir: string, id: string, posiljatelj: string, naDogodek: (d: Dogodek) => void): Promise<boolean> {
@@ -92,7 +93,7 @@ export async function priklopiSvetovalca(dir: string, id: string, posiljatelj: s
   if (!kanali.has(kljuc) && !(await stanjeSvetovalca(root)).izbrani.length) {
     // kanal izpred ponovnega zagona ima dnevnik: telefon izve, da vprasanje ni odgovorjeno (ponovitev nato dobi 404)
     if (!existsSync(path.join(root, MAPA_DNEVNIKA, `${id}.jsonl`))) return false;
-    naDogodek({ vrsta: "izid", ok: false, besedilo: (await besedila(root)).niPrislo });
+    naDogodek({ vrsta: "izid", ok: false, besedilo: (await besedila(root)).niPrislo, koda: "niPrislo" });
     return true;
   }
   // od tu do vpisa ni await: hkraten priklop druge naprave najde kanal ze zaseden
@@ -110,7 +111,7 @@ export async function priklopiSvetovalca(dir: string, id: string, posiljatelj: s
   brezVprasanja.set(naprava, odprti.set(id, zdaj));
   const k: Kanal = { posiljatelj, naDogodek, prekini: null };
   // Kanal je samo v pomnilniku. Po ponovnem zagonu Line ga telefon odpre znova, vprasanja pa ne ponovi: brez roka bi cakal v nedogled.
-  k.ura = setTimeout(() => void besedila(root).then((b) => k.prekini || koncaj(kljuc, k, false, b.niPrislo)), rokVprasanjaMs);
+  k.ura = setTimeout(() => void besedila(root).then((b) => k.prekini || neuspeh(kljuc, k, b, "niPrislo")), rokVprasanjaMs);
   k.ura.unref?.();
   kanali.set(kljuc, k);
   return true;
@@ -133,11 +134,11 @@ export async function vprasajSTelefona(dir: string, id: string, besedilo: string
   k.naDogodek({ vrsta: "stanje", besedilo: b.sprejeto });
   // sele po vrnitvi: streznik po uspesnem nadaljevanju nalogo oznaci kot tekoco in prehiter izid bi povozil
   setImmediate(() => {
-    if (ustavljeno || zaseden) return koncaj(kljuc, k, false, ustavljeno ? b.ustavljenoVse : b.zaseden);
+    if (ustavljeno || zaseden) return neuspeh(kljuc, k, b, ustavljeno ? "ustavljenoVse" : "zaseden");
     odgovori(root, kljuc, k, k.prekini!, v, b).catch((e: Error) => {
       // samo vrsta: sporocilo napake programa lahko nosi argumente, torej vprasanje
       console.error(`lina: svetovalec za telefon ni odgovoril (${e.name})`);
-      koncaj(kljuc, k, false, b.napaka);
+      neuspeh(kljuc, k, b, "napaka");
     });
   });
 }
@@ -145,11 +146,11 @@ export async function vprasajSTelefona(dir: string, id: string, besedilo: string
 async function odgovori(root: string, kljuc: string, k: Kanal, prekini: AbortController, v: { novo: string; zgodovina: Vrstica[] }, b: Besedila): Promise<void> {
   const en = b === BESEDILA.en;
   // predolg poziv se reze na koncu, torej pri vprasanju: telefon bi dobil odgovor na drugo vprasanje
-  if (pozivZaSvetovalce([], v.novo, en).length > NAJVEC_POZIVA) return koncaj(kljuc, k, false, b.predolgo);
+  if (pozivZaSvetovalce([], v.novo, en).length > NAJVEC_POZIVA) return neuspeh(kljuc, k, b, "predolgo");
   const straza = setInterval(() => {
     void ustavljenoVse(root).then((u) => {
       if (!u) return;
-      koncaj(kljuc, k, false, b.ustavljenoVse);
+      neuspeh(kljuc, k, b, "ustavljenoVse");
       prekini.abort();
     });
   }, 1_000);
@@ -161,10 +162,9 @@ async function odgovori(root: string, kljuc: string, k: Kanal, prekini: AbortCon
     const zgodovina = (await p.zgodovinaZaOblak(root, v.zgodovina.map(({ vloga, besedilo }) => ({ vloga, besedilo, cas: "" })), true)).filter((s) => !p.jePodatek(s));
     // rok velja tudi pri »brez omejitve«: telefon caka najvec 9 minut, ugasnjen pa vprasanja ne ustavi in bi mesto ostalo zasedeno
     const iz = await odgovorSvetovalcev(root, zgodovina, v.novo, en, { signal: prekini.signal, rokMs: ROK_MOZGANOV_MS });
-    if (await ustavljenoVse(root)) return koncaj(kljuc, k, false, b.ustavljenoVse);
+    if (await ustavljenoVse(root)) return neuspeh(kljuc, k, b, "ustavljenoVse");
     // oznake dejanj ([[ime: ...]]) so ukaz telefonu, povezava, ki je lastnik ni napisal, pa lahko odnese podatek; filtra sta ista kot v pogovoru.
-    // Oznake zadnje: preverba virov izreze znake in sklice, zato lahko oznako sele sestavi.
-    koncaj(kljuc, k, iz.ok, iz.ok ? p.brezOznak(brezOznakePotrditveN8n(precistiVireOdgovora(iz.besedilo, [], { dovoljeniNaslovi: p.naslovaLastnika(zgodovina, v.novo) }).besedilo)) : iz.sporocilo);
+    koncaj(kljuc, k, iz.ok, iz.ok ? p.ocistiOdgovorSvetovalca(iz.besedilo, p.naslovaLastnika(zgodovina, v.novo)).besedilo : iz.sporocilo);
   } finally {
     clearInterval(straza);
     // program, ki ga rok posveta ni ustavil, ne sme teci naprej: ne steje vec med hkratne
@@ -178,7 +178,7 @@ export async function ustaviSvetovalca(dir: string, id: string): Promise<void> {
   const b = await besedila(root);
   const k = kanali.get(kljuc);
   if (!k) return;
-  koncaj(kljuc, k, false, b.ustavljeno);
+  neuspeh(kljuc, k, b, "ustavljeno");
   k.prekini?.abort();
 }
 

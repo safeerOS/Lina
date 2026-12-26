@@ -431,7 +431,9 @@ test("zadnji izid iz posodobitev-izid.json; neveljavna vsebina se prezre", async
 test("skripta: sintaksa, absolutni pkexec in dpkg, --koncaj namesto pkill", { skip: samoLinux("posodobitev je samo za Linux amd64 (jeLinuxAmd64); /bin/bash") }, () => {
   execFileSync("/bin/bash", ["-n", SKRIPTA]);
   const besedilo = readFileSync(SKRIPTA, "utf8");
-  assert.match(besedilo, /\/usr\/bin\/pkexec \/usr\/bin\/dpkg -i "\$DEB"/);
+  // pregled 26. 12. 2026: root nikoli ne namesti datoteke iz uporabnikove mape, tudi za Safeer OS (samo svojo preverjeno kopijo)
+  assert.equal((besedilo.match(/^[^#\n]*\/usr\/bin\/pkexec \/bin\/bash -c "\$NAMESTI" lina-posodobitev "\$DEB" "\$SHA"/gm) ?? []).length, 2);
+  assert.doesNotMatch(besedilo, /^[^#\n]*dpkg [^\n]*-i "\$DEB"/m);
   assert.match(besedilo, /\/opt\/Lina\/lina-lupina --koncaj/);
   assert.doesNotMatch(besedilo, /^[^#]*\bpkill\b/m);
   assert.doesNotMatch(besedilo, /\/home\//);
@@ -461,7 +463,7 @@ test("skripta --preveri: novejsi paket gre, tuje ime, napacna vsota in starejsa 
   const r = pozeni([nov, podatki, vsota]);
   if (jeNamescena) {
     assert.equal(r.status, 0, r.stderr + r.stdout);
-    assert.match(r.stdout, /nova: 999\.0\.0 .*ukaz: \/usr\/bin\/pkexec \/usr\/bin\/dpkg -i/);
+    assert.match(r.stdout, /nova: 999\.0\.0 .*ukaz: \/usr\/bin\/pkexec \/bin\/bash \(preverjena kopija\)/);
   } else {
     assert.equal(r.status, 1, "brez namescene Line skripta nic ne namesti");
   }
@@ -679,7 +681,7 @@ test("skripta --preveri za safeer-os: neznan paket (4. argument), tuje ime v pak
   const r = pozeni([nov, podatki, vsota, "safeer-os"]);
   if (namescen.status === 0 && namescen.stdout.trim() !== "") {
     assert.equal(r.status, 0, r.stderr + r.stdout);
-    assert.match(r.stdout, /paket: safeer-os .*nova: 999\.0\.0 .*ukaz: \/usr\/bin\/pkexec \/usr\/bin\/dpkg -i/);
+    assert.match(r.stdout, /paket: safeer-os .*nova: 999\.0\.0 .*ukaz: \/usr\/bin\/pkexec \/bin\/bash \(preverjena kopija\)/);
     assert.doesNotMatch(r.stdout, /lina-lupina --koncaj/);
   } else {
     assert.equal(r.status, 1, "nenamescen safeer-os se ne namesti");

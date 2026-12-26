@@ -43,6 +43,7 @@ import si.safeer.lina.samostojna.SamodejniOdgovor.Odlocitev
 import si.safeer.lina.samostojna.Shramba
 import si.safeer.lina.samostojna.SpletnaOrodja
 import si.safeer.lina.samostojna.Sporocilo
+import si.safeer.lina.samostojna.ZgodovinaSeje
 import si.safeer.lina.telecom.LazniTelefon
 import java.time.LocalDate
 import java.util.concurrent.CompletableFuture
@@ -61,11 +62,12 @@ class PogovorSvetovalecTest {
     private val t = LazniTelefon()
     private val glavnaNit = LinkedBlockingQueue<Runnable>()
     private val odprto = ArrayList<MockedConstruction<*>>()
-    private val trajen = PogovorShramba(object : Shramba {
+    private class VPomnilniku : Shramba {
         private var v: String? = null
         override fun preberi() = v
         override fun shrani(vsebina: String) { v = vsebina }
-    })
+    }
+    private val trajen = PogovorShramba(VPomnilniku())
 
     // racunalnik: vsako vprasanje caka na [odgovori]
     private inner class Vprasanje(val v: OddanoVprasanje, val besedilo: String?, val ustavljeno: () -> Boolean) { val izid = CompletableFuture<IzidSvetovalca>() }
@@ -191,6 +193,7 @@ class PogovorSvetovalecTest {
             nastavi("neprekinjeno", true)
             nastavi("glas", mock(GlasOdgovorov::class.java).also { g -> doAnswer { izrecno += "glas: ${it.getArgument<String>(0)}"; null }.`when`(g).povej(anyString()) })
         }
+        fun novPogovor() { LinaPogovorPogled::class.java.getDeclaredMethod("novPogovor").apply { isAccessible = true }.invoke(pogled) }
         fun mozgani(m: PonudnikOdjemalec) { nastavi("asistent", Asistent(m, "")); nastavi("asistentDan", LocalDate.now()) }
 
         /** Gumbi z napisom [id] pod mehurcki, po vrsti. */
@@ -261,6 +264,26 @@ class PogovorSvetovalecTest {
         prvo.izid.complete(IzidSvetovalca.Ustavljen)
     }
 
+    @Test fun `nov pogovor med branjem cakajocega vprasanja - staro vprasanje se ne poslje znova`() {
+        val prej = Zaslon()
+        prej.poslji("Kaj je bit?")
+        prej.cakaj()
+        val prvo = vprasanje()
+        nov() // drug proces: ostal je samo zapis na disku
+        val zaslon = Zaslon()
+        val pusti = java.util.concurrent.CountDownLatch(1)
+        zaslon.nit("nit").execute { pusti.await(10, TimeUnit.SECONDS) }
+        zaslon.pogled.osvezi() // prevzem caka v vrsti
+        // branje je koncano, izid pa je se v vrsti glavne niti
+        pusti.countDown()
+        zaslon.nit("nit").submit {}.get(10, TimeUnit.SECONDS)
+        zaslon.novPogovor()
+        umiri()
+        assertEquals(emptyList(), zaslon.mehurcki)
+        assertNull(racunalnik.poll(200, TimeUnit.MILLISECONDS), "staro vprasanje ni oddano znova")
+        prvo.izid.complete(IzidSvetovalca.Ustavljen)
+    }
+
     @Test fun `tipkano vprasanje ni izgovorjeno`() {
         Zaslon().poslji("Kaj je bit?")
         val v = vprasanje()
@@ -313,6 +336,37 @@ class PogovorSvetovalecTest {
         umiri()
         assertEquals(listOf("Kaj je bit?"), z.mehurcki)
         assertEquals(emptyList(), trajen.vsa())
+    }
+
+    @Test fun `nov pogovor ustavi vprasanje svetovalcu, pozen odgovor vanj ne pride`() {
+        // dnevna seja kot v aplikaciji: iz nje Asistent obnovi tekoci pogovor za model
+        val seja = ZgodovinaSeje(VPomnilniku())
+        nastavi(SpominPogovorovPogled::class.java, "seja", seja)
+        fun tekoci() = seja.obnovi(LocalDate.now(), java.time.ZoneId.systemDefault()).danes
+        val z = Zaslon()
+        z.poslji("Kaj je zlog?")
+        vprasanje().izid.complete(odgovor("Osem bitov."))
+        pocakaj("prvi odgovor") { z.mehurcki.last().startsWith("Osem bitov.") }
+        umiri()
+        z.poslji("Kaj je bit?")
+        z.cakaj()
+        val v = vprasanje()
+        assertTrue("Kaj je zlog?" in v.besedilo!!, "kontrola: isti pogovor ima zgodovino")
+        assertTrue(tekoci().any { it.besedilo == "Kaj je zlog?" }, "kontrola: seja ima stari pogovor")
+        z.novPogovor()
+        assertTrue(v.ustavljeno())
+        assertEquals(emptyList(), z.mehurcki)
+        assertNull(disk.vsebina)
+        v.izid.complete(odgovor("Enota."))
+        umiri()
+        assertEquals(emptyList(), z.mehurcki)
+        assertEquals(emptyList(), trajen.vsa())
+        pocakaj("nova seja brez starega pogovora") { tekoci().isEmpty() }
+        z.poslji("Kaj je bajt?")
+        val novo = vprasanje()
+        assertFalse("Kaj je zlog?" in novo.besedilo!! || "Kaj je bit?" in novo.besedilo, "svetovalec starega pogovora ne dobi: ${novo.besedilo}")
+        novo.izid.complete(odgovor("Osem bitov."))
+        pocakaj("odgovor") { z.mehurcki.last().startsWith("Osem bitov.") }
     }
 
     @Test fun `agent ne caka za svetovalcem - odloci lastnik`() {

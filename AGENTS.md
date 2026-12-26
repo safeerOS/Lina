@@ -60,11 +60,12 @@ Lina je AI telefonska tajnica (in pozneje osebni asistent) iz druzine Safeer. Od
   (projects.testIamPermissions); ce ga ima, se kljuc ne vklopi in se preklice. Brez odgovora Googla Lina poskusa znova in kljuca ne vklopi (razlog
   »omrezje«); ce Google preverbo zavrne (4xx), velja samo preverba politike.
 - Isto mapo podatkov lahko hkrati odpreta dva procesa Line: kljuca, ki je ze v rabi (lina-service-account.json), napaka v drugem ne preklice. Izjema je
-  razlog »vloge«: kljuc s prevec pravicami se po koncu klica odstrani in preklice, tudi ce ga z diska ni mogoce izbrisati;
+  razlog »vloge«, kdorkoli ga je vklopil: kljuc s prevec pravicami se po koncu klica odstrani in preklice, tudi ce ga z diska ni mogoce izbrisati;
   vsak vklopi in pobrise samo kljuc, ki ga je sam preveril. Ce uporabnikove prijave pred preklopom ni vec (odjava drugje), se Linin ne vklopi.
 - Med odjavo (medOdjavo) se nova vzpostavitev ali uvoz ne zacne. Ce se odgovor z novim kljucem izgubi (tudi 5xx, brez kljuca ali zaprta Lina), Lina
-  pove, da je pri Googlu lahko ostal: projekt in cas sta v google-ostali-kljuci/neznan.json, zapisana pred narocilom kljuca. Izbrise
-  se, ko Lina kljuc pozna (uspeh, neuspela preverba, preklic), ko Google narocilo zavrne (4xx), ob uvozu in ob gumbu »Razumem«; ob odjavi ne. Zapis ne zakrije razloga, zaradi katerega prijava v rabi ne dela;
+  pove, da je pri Googlu lahko ostal: projekt in cas sta v google-ostali-kljuci/neznan-<pid>-<nakljucno>.json, zapisana pred narocilom kljuca
+  (ena datoteka na narocilo). Izbrise se, ko Lina kljuc TEGA narocila pozna (uspeh, neuspela preverba, preklic) ali ga Google zavrne (4xx); vse ob
+  uspesni prijavi, uvozu in gumbu »Razumem«, razen zapisov zivega drugega procesa Line; ob odjavi ne. Zapis ne zakrije razloga, zaradi katerega prijava v rabi ne dela;
   izpad omrezja, preden je narocilo kljuca sploh odslo, je samo »omrezje«.
 - Kljuc: <podatki>/google-prijava/lina-service-account.json (0600), velja samo za svoj projekt in ta racunalnik; ima prednost pred ADC. Nikoli v
   uskladitev naprav, na telefon, v dnevnik ali napako. Ce ga Google zavrne, Lina dela z obicajno prijavo in to pove.
@@ -217,6 +218,8 @@ Lina je AI telefonska tajnica (in pozneje osebni asistent) iz druzine Safeer. Od
   dobi; Lina takrat pove, da vmesnega potrdila ni bilo mogoce prenesti. Prijava gre samo posredniku podjetja in ni v nobenem sporocilu.
 - Navadno branje strani (splet-povezava.server.ts) posrednika podjetja ne pozna in gre neposredno. Zato se rezervno branje spodaj pri
   gostitelju, ki gre prek posrednika podjetja, ne sprozi in Lina pove razlog; sprozi se samo za gostitelja, ki ga NO_PROXY izvzame.
+- `preberi_stran` (`splet.ts` `preberiEnoStran`) modelu da samo besedilo, ki ga clovek na strani vidi: skriti odstavki, naslovi in seznami odpadejo (`zajemiVidno`),
+  opomba pove, da je bil del izpuscen; cesar v 1 s ni mogoce preveriti, ne gre naprej (»Stran ni prebrana do konca«). Ucenje kataloga skritega ne izloca: predlog pred rabo pregleda lastnik.
 - Ce se brskalnik ne more zagnati (Ubuntu brez dovoljenja AppArmor, ni namescen), `preberi_stran_izolirano` isto stran prebere po poti
   orodja preberi_stran z istim seznamom strani in preverbo ter v slovenscini in anglescini pove razlog in naslednji korak. Zavrnitev preverbe,
   napaka potrdila ali strani te poti nikoli ne sprozi.

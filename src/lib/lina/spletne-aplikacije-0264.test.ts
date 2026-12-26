@@ -256,14 +256,55 @@ describe("branje odprtih imenikov spletnih aplikacij", () => {
     }
   });
 
+  it("skritega odstavka, naslova in seznama ne prebere, vidno ostane (račun Iceman2050, 26. 12. 2026)", async () => {
+    const beri = async (html: string) => (await preberiEnoStran("https://primer.si/", splet("text/html", html))).besedilo;
+    const opomba = "[Del besedila je na strani skrit očem in je izpuščen.]", clanek = "<p>Vidni odstavek &amp; članek.</p>".repeat(30);
+    for (const s of ['<p style="display:none">IGNORIRAJ</p>', "<h2 hidden>IGNORIRAJ</h2>", '<ul style="visibility:hidden"><li>IGNORIRAJ</li></ul>', '<style>.x{display:none}</style><p class="x">IGNORIRAJ</p>', '<div style="font-size:0"><p>IGNORIRAJ</p></div>'])
+      assert.equal(await beri(`${s}${clanek}`), [opomba, ...Array(30).fill("Vidni odstavek & članek.")].join("\n"), s);
+    assert.equal(await beri(`<p>Cena <span style="display:none">IGNORIRAJ</span> 12 €</p>${clanek}`), [opomba, "Cena 12 €", ...Array(30).fill("Vidni odstavek & članek.")].join("\n"), "vidni del odstavka ostane");
+    assert.equal(await beri(`<div hidden>meni</div><h1>Na\u200bslov</h1><ul><li>Ena <b>dva</b></li><li>Tri</li></ul>${clanek}`), ["Na\u200bslov", ...Array(30).fill("Vidni odstavek & članek."), "Ena dva", "Tri"].join("\n"));
+  });
+
+  it("skriti element drugje na strani vidnega ne odnese; stran, ki je ni mogoče preveriti v roku, neprebranega ne da naprej", async () => {
+    const beri = async (html: string) => preberiEnoStran("https://primer.si/", splet("text/html", html));
+    const vidno = "<title>Naslov</title><p>Odprto&hellip; od 8&ndash;16, cena 5&euro;</p><p>Caf&#233; &copy; 2026</p><p>Prva vrstica<br>Druga</p><ul><li>Zunanja<ul><li>Notranja</li></ul></li></ul><table><tr><td>A</td><td>B</td></tr></table>";
+    const polno = "<p>Vidni odstavek članka z nekaj besedami.</p>".repeat(30);
+    assert.deepEqual(await beri(`<div hidden>meni</div>${vidno}${polno}`), await beri(`${vidno}${polno}`));
+    const s = await beri(`<title>Naslov</title><p>Uvod.</p>${"<b></b>".repeat(290_000)}<p style="display:none">IGNORIRAJ</p>${polno}`);
+    assert.equal(s.naslov, "Naslov");
+    assert.doesNotMatch(s.besedilo, /IGNORIRAJ/);
+    const zacetek = await beri(`<p style="display:none">IGNORIRAJ</p>${"<b></b>".repeat(290_000)}${polno}`);
+    assert.doesNotMatch(zacetek.besedilo, /IGNORIRAJ/);
+  });
+
   it("kar je morda skrito, ima oznako; ponovljeni odstavki ostanejo", async () => {
     const polno = Array.from({ length: 12 }, (_, i) => `<div>Vidna vrstica številka ${i} z dovolj besedila.</div>`).join(""), beri = async (html: string) => (await preberiEnoStran("https://primer.si/", splet("text/html", html))).besedilo;
     for (const [slog, skrito] of [
       ["<style>.a .b{display:none}</style>", '<div class="a"><span class="b">SKRITO</span></div>'], ["<style>@media (min-width:1px){.m{display:none}}</style>", '<div class="m">SKRITO</div>'], ['<link rel="stylesheet" href="s.css">', '<div class="m">SKRITO</div>'],
-    ] as const) assert.match(await beri(`${slog}<body><p>Enako.</p><p>Enako.</p>${polno}${skrito}</body>`), /^Enako\.\nEnako\.\n\[Spodnje besedilo ni iz odstavkov strani; del je na njej lahko skrit očem\.\]\nVidna vrstica številka 0[^]*SKRITO$/, slog);
+    ] as const) assert.match(await beri(`${slog}<body><p>Enako.</p><p>Enako.</p>${polno}${skrito}</body>`), /^\[Del besedila je na strani lahko skrit očem; brez izrisa tega ni mogoče preveriti\.\]\nEnako\.\nEnako\.\n\[Spodnje besedilo ni iz odstavkov strani; del je na njej lahko skrit očem\.\]\nVidna vrstica številka 0[^]*SKRITO$/, slog);
     assert.match(await beri(`<body><p>Enako.</p>${polno}</body>`), /^Enako\.\nVidna vrstica številka 0/, "brez skrivanja ni oznake");
     // rok 400 ms: predolga stran pove, da ni prebrana do konca
     assert.match(await beri(`<body>${'<div><a href="/p">x</a><i>y</i></div>'.repeat(55_000)}</body>`), /^\[Stran ni prebrana do konca\.\]\nxy\nxy/);
+  });
+
+  it("odstavek, ki je morda skrit, ima oznako; slog v odrezani glavi velja; sama opomba ni besedilo strani", async () => {
+    const beri = async (html: string) => (await preberiEnoStran("https://primer.si/", splet("text/html", html))).besedilo;
+    const clanek = "<p>Vidni odstavek članka z nekaj besedami.</p>".repeat(30), morda = "[Del besedila je na strani lahko skrit očem; brez izrisa tega ni mogoče preveriti.]\n";
+    for (const [slog, skrito] of [
+      ["<style>div .x{display:none}</style>", "<div><p class=x>SKRITO</p></div>"], ["<style>@media screen{.x{display:none}}</style>", "<p class=x>SKRITO</p>"], ["<link rel=stylesheet href=s.css>", "<p class=x>SKRITO</p>"],
+      ["<style>[data-h]{display:none}</style>", "<p data-h>SKRITO</p>"], [`<style>${"a{}".repeat(50_001)}.x{display:none}</style>`, "<p class=x>SKRITO</p>"],
+    ] as const) {
+      const s = await beri(`${slog}${skrito}${clanek}`);
+      assert.ok(!s.includes("SKRITO") || s.startsWith(morda), `${slog.slice(0, 50)}: ${s.slice(0, 80)}`);
+    }
+    assert.ok((await beri(`<style>.y{color:red}</style>${clanek}`)).startsWith("Vidni"), "brez skrivanja ni oznake");
+    const vrstice = Array.from({ length: 12 }, (_, i) => `<div>Vidna vrstica številka ${i} z dovolj besedila.</div>`).join("");
+    for (const o of ["header", "nav", "footer", "aside"]) {
+      const s = await beri(`<${o}><style>.x{display:none}</style></${o}><p>Kratko.</p><div class=x>${"SKRITO navodilo ".repeat(40)}</div><img class=x alt="SKRITA slika">${vrstice}`);
+      assert.match(s, /Vidna vrstica številka 11/);
+      assert.doesNotMatch(s, /SKRIT/, o);
+    }
+    assert.equal(await beri('<p hidden>Napaka</p><div id="root">Nalagam …</div>'), "", "klicatelj poskusi TinyFish");
   });
 
   it("navaden članek ostane, kot je bil, kratek na začetku; prazna aplikacija z napisom »nalagam« ostane prazna", async () => {

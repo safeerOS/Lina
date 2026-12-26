@@ -18,7 +18,7 @@ import { ustavljenoVse } from "./vrata-dejanj.server.ts";
 import { mostMcpAcp, spominAcp } from "./zed-acp-mcp.server.ts";
 import { dovoljenjaAcp, sejeAcp } from "./zed-acp-seje.server.ts";
 import { zapisovalecDela } from "./zed-delo.server.ts";
-import { AgentAcp, NAJVEC_VRSTICA_ACP, zakriteVrstice, type DiskAcp, type OdgovorModelaAcp, type VsebinaAcp } from "./zed-acp.ts";
+import { AgentAcp, NAJVEC_VRSTICA_ACP, SpremenjenaAcp, zakriteVrstice, type DiskAcp, type OdgovorModelaAcp, type VsebinaAcp } from "./zed-acp.ts";
 
 const NAJVEC_DATOTEKA_B = 2 * 1024 * 1024;
 const NAJVEC_SEZNAM = 300;
@@ -112,9 +112,9 @@ export const diskAcp = (): DiskAcp => ({
       await f.close();
     }
   },
-  async pisi(pot, vsebina, nova) {
+  async pisi(pot, vsebina, staro) {
     const mapa = path.dirname(pot);
-    if (nova) {
+    if (staro === null) {
       // najgloblji obstojeci prednik mora biti brez povezav PRED ustvarjanjem map (mkdir -p povezavam sledi)
       let p = mapa;
       while (!(await lstat(p).catch(() => null))) p = path.dirname(p);
@@ -139,7 +139,7 @@ export const diskAcp = (): DiskAcp => ({
         await f.close();
       }
     };
-    if (nova) {
+    if (staro === null) {
       const nacin = 0o644 & ~process.umask();
       await zapisi(zacasna, nacin);
       try {
@@ -163,10 +163,15 @@ export const diskAcp = (): DiskAcp => ({
     // preimenovanje bi zamenjalo tudi datoteko, ki jo je uporabnik zascitil pred pisanjem (0444)
     await access(pot, constants.W_OK);
     await zapisi(zacasna, st.mode & 0o777);
-    await zamenjajDatoteko(zacasna, pot).catch(async (e: unknown) => {
+    try {
+      // tik pred zamenjavo: drug proces (urejevalnik, drugo okno) je datoteko lahko spremenil med pisanjem zacasne
+      const zdaj = await this.beri(pot);
+      if (zdaj.vrsta !== "besedilo" || zdaj.besedilo !== staro) throw new SpremenjenaAcp();
+      await zamenjajDatoteko(zacasna, pot);
+    } catch (e) {
       await rm(zacasna, { force: true });
       throw e;
-    });
+    }
   },
   async seznam(cwd) {
     const izid: string[] = [];
@@ -230,6 +235,15 @@ export const modelAcp = (root: string, odv: OdvModelaAcp = {}) => async (system:
   return { ok: false, sporocilo: r ? r.razlog : (p?.sporocilo ?? "v Lini ni izbranega modela in ni označenega svetovalca (Nastavitve → Možgani)") };
 };
 
+/** Id zahteve z zacetka predolge vrstice ali null (odgovor odjemalca, id ni na zacetku). Celotne vrstice ni vec, zato samo najvisja raven pred params. */
+export function idPredolge(zacetek: string): string | number | null {
+  const m = /^\s*\{(?:\s*"(?:jsonrpc|method)"\s*:\s*"[^"\\]*"\s*,)*\s*"id"\s*:\s*(\d{1,15}|"[^"\\]{1,100}")\s*,/.exec(zacetek);
+  if (!m) return null;
+  // »method« v vsebini odgovora ni zahteva: ime polja mora biti na najvisji ravni, pred id ali takoj za njim
+  const zahteva = m[0].includes('"method"') || /^\s*(?:"jsonrpc"\s*:\s*"[^"\\]*"\s*,\s*)?"(?:method|params)"\s*:/.test(zacetek.slice(m[0].length));
+  return zahteva ? (JSON.parse(m[1]!) as string | number) : null;
+}
+
 /** Zazene agenta na stdio. Klice ga scripts/lina-acp.mts, ko je console ze preusmerjen na stderr. */
 export function zazeniAcpStdio(razlicica?: string): AgentAcp {
   const root = resolveDataDir();
@@ -250,20 +264,22 @@ export function zazeniAcpStdio(razlicica?: string): AgentAcp {
   });
   const rezalnik = new RezalnikVrstic(NAJVEC_VRSTICA_ACP);
   process.stdin.setEncoding("utf8");
-  process.stdin.on("data", (kos: string) => rezalnik.dodaj(kos, (v) => agent.obVrstici(v), () => {
-    // id zahteve je v zavrzeni vrstici: odjemalec dobi vsaj napako brez id, da ne caka v tisini
+  process.stdin.on("data", (kos: string) => rezalnik.dodaj(kos, (v) => agent.obVrstici(v), (zacetek) => {
+    // z id zahteve odjemalec ne caka v tisini; brez njega dobi vsaj napako
     process.stderr.write("lina-acp: predolga vrstica zavrzena\n");
-    process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Lina: sporočilo je preveliko (največ 4 MiB)." } })}\n`);
+    process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: idPredolge(zacetek), error: { code: -32600, message: "Lina: sporočilo je preveliko (največ 4 MiB)." } })}\n`);
   }));
   // strezniki MCP dobijo priloznost za urejen konec; process.exit jih sicer ubije (mcp-odjemalec). Prikaz na telefonu dobi »konec«.
-  const koncaj = () => void Promise.allSettled([mcp.zapri(), prikaz.zapri()]).finally(() => process.exit(0));
-  process.stdin.on("end", koncaj);
+  const koncaj = (koda = 0) => void Promise.allSettled([agent.zapri(), mcp.zapri(), prikaz.zapri()]).finally(() => process.exit(koda));
+  process.stdin.on("end", () => koncaj());
+  // Zed je zaprl cev: pogovor se mora se zapisati, neujeta napaka cevi bi proces ubila sredi zapisa
+  process.stdout.on("error", () => koncaj());
   process.once("uncaughtException", (e) => {
     process.stderr.write(`lina-acp: neujeta napaka: ${e instanceof Error ? e.message : "napaka"}\n`);
-    void Promise.allSettled([mcp.zapri(), prikaz.zapri()]).finally(() => process.exit(1));
+    koncaj(1);
   });
   // signal sam ne sprozi dogodka »exit«: strezniki v svojih skupinah bi ostali
-  for (const s of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(s, koncaj);
+  for (const s of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(s, () => koncaj());
   return agent;
 }
 

@@ -313,6 +313,18 @@ describe("strnitev", () => {
     assert.match(vse(p.slice(0, 1)), /\n- \(s1\) SAMO-HRAST [^\n]* …$/);
   });
 
+  it("brez prostora za lastnikova sporocila najnovejse vseeno ostane, izpuscena so presteta", async () => {
+    const dir = await mapa();
+    const s = nova();
+    for (const b of ["STAREJSE", "SAMO-HRAST"]) s.sporocila.push({ vloga: "uporabnik", besedilo: `Lastnik je odgovoril: ${b}` });
+    for (let i = 1; i <= 16; i++) await korak(dir, s, `k${i}-1`, "beri", { pot: `/x/${i}` }, sum(nakljucno(i), 4_000));
+    // cilj sam porabi ves prostor
+    (s.sporocila[0] as { besedilo: string }).besedilo = `NALOGA LASTNIKA:\n${"beseda ".repeat(mejeZgodovine(MAJHNO).trdo / 7)}`;
+    const p = await strniZgodovino(dir, s, MAJHNO);
+    assert.ok(strnitev(p));
+    assert.match(vse(p.slice(0, 1)), /\n- \(se 1 starejsih[^\n]*\n- \(s2\) SAMO-HRAST$/);
+  });
+
   it("ucne enote ostanejo ob cilju, opuscen izid starejse naloge to pove", async () => {
     const dir = await mapa();
     const n = nakljucno(13);

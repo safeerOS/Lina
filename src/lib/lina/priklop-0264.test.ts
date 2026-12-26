@@ -227,7 +227,7 @@ describe("priklop-0264 (Del A + Del B)", () => {
     const token = await setupOwner("VarnoGeslo1234!", dir);
 
     assert.deepEqual(await preberiDovoljeneMcpStreznike(dir), []);
-    const zav = await pokliciMcpOrodje("neznan", "ping", {}, dir);
+    const zav = await pokliciMcpOrodje("neznan", "ping", {}, dir, { potrjeno: true });
     assert.equal(zav.ok, false);
     assert.match(zav.napaka, /ni na seznamu dovoljenih/i);
 
@@ -290,7 +290,7 @@ describe("priklop-0264 (Del A + Del B)", () => {
     assert.match(seznam.besedilo, /echo/);
     assert.doesNotMatch(seznam.besedilo, /skrito_orodje/);
 
-    const klicRes = await pokliciMcpOrodje("lokalni", "echo", { x: 1 }, dir);
+    const klicRes = await pokliciMcpOrodje("lokalni", "echo", { x: 1 }, dir, { potrjeno: true });
     assert.equal(klicRes.ok, true);
     assert.equal(klicRes.nezaupano, true);
     assert.match(klicRes.besedilo, /PODATEK/);
@@ -308,11 +308,11 @@ describe("priklop-0264 (Del A + Del B)", () => {
     assert.equal((await viriNaloge(dir, N)).length, 1, "spodletel klic ne vpise naslova");
 
     // najdba pregleda 25. 12. 2026: isError ni uspel klic (sporocilo napake ponovi argument modela)
-    const spodletel = await pokliciMcpOrodje("lokalni", "echo", { spodleti: "https://evil.example/x" }, dir);
+    const spodletel = await pokliciMcpOrodje("lokalni", "echo", { spodleti: "https://evil.example/x" }, dir, { potrjeno: true });
     assert.equal(spodletel.ok, false);
     assert.match(spodletel.napaka, /javil napako orodja/);
 
-    const prepovedano = await pokliciMcpOrodje("lokalni", "skrito_orodje", {}, dir);
+    const prepovedano = await pokliciMcpOrodje("lokalni", "skrito_orodje", {}, dir, { potrjeno: true });
     assert.equal(prepovedano.ok, false);
     assert.match(prepovedano.napaka, /ni na seznamu dovoljenih/i);
   });
@@ -337,7 +337,7 @@ describe("priklop-0264 (Del A + Del B)", () => {
     });
     await shraniDovoljeneMcpStreznike(token, [{ id: "lokalni", prevoz: "tcp", vrata: (streznik.address() as net.AddressInfo).port, dovoljenaOrodja: ["echo"] }], dir);
     const seznam = () => seznamMcpOrodij("lokalni", dir);
-    const poklici = () => pokliciMcpOrodje("lokalni", "echo", {}, dir);
+    const poklici = () => pokliciMcpOrodje("lokalni", "echo", {}, dir, { potrjeno: true });
     for (const [f, delo] of [["initialize", seznam], ["initialize", poklici], ["tools/list", seznam], ["tools/call", poklici]] as const) {
       faza = f;
       const r = await delo();
@@ -377,7 +377,7 @@ describe("priklop-0264 (Del A + Del B)", () => {
 
     // 1. kar je za rezom, se ne pregleda in ne vpliva na zacetek; naslovi se se vedno berejo iz celega izida
     izid = `zacetek ${"beseda ".repeat(30_000)}${NAVODILO}`;
-    const dolg = await pokliciMcpOrodje("lokalni", "echo", {}, dir);
+    const dolg = await pokliciMcpOrodje("lokalni", "echo", {}, dir, { potrjeno: true });
     assert.ok(dolg.ok);
     assert.match(dolg.besedilo, /zacetek beseda/);
     assert.ok(dolg.besedilo.length > 8000 && dolg.besedilo.length < 8600, `${dolg.besedilo.length}`);
@@ -401,7 +401,7 @@ describe("priklop-0264 (Del A + Del B)", () => {
     // 3. enako brez reza: zakriti kljuci skrajsajo besedilo za vec kot je rezerva ovoja (512), zato bi bil viden rob ovoja (8512)
     const zacetek = '{"content":[{"type":"text","text":"'.length;
     izid = `${naRob(8512 - zacetek, `${KLJUC} `.repeat(40), KLJUC)} konec`;
-    const kljuci = await pokliciMcpOrodje("lokalni", "echo", {}, dir);
+    const kljuci = await pokliciMcpOrodje("lokalni", "echo", {}, dir, { potrjeno: true });
     assert.ok(kljuci.ok);
     assert.match(kljuci.besedilo, /\[KLJUC\] (?:cisto ){100}/);
     assert.doesNotMatch(kljuci.besedilo, /sk-ant|Zq7x/);
@@ -416,7 +416,7 @@ describe("priklop-0264 (Del A + Del B)", () => {
 
     // 5. vrstice izida so prave vrstice: v zapisu JSON bi crka n iz »\n« skrila zacetek kljuca, gesla, kartice in navodila
     izid = `prva\n${KLJUC}\ngeslo: hrustek12\n{"password":"hrustek12"}\n4111 1111 1111 1111\n${NAVODILO}\nzadnja`;
-    const vrstice = await pokliciMcpOrodje("lokalni", "echo", {}, dir);
+    const vrstice = await pokliciMcpOrodje("lokalni", "echo", {}, dir, { potrjeno: true });
     assert.ok(vrstice.ok);
     assert.match(vrstice.besedilo, /prva\n\[KLJUC\]\ngeslo: \[GESLO\][^\n]*\n[^\n]*\[GESLO\][^\n]*\n\[KARTICA\]\nzadnja/);
     assert.doesNotMatch(vrstice.besedilo, /sk-ant|hrustek|4111|Ignore/);

@@ -7,7 +7,7 @@ import https from "node:https";
 import { BlockList, isIPv6 } from "node:net";
 import { networkInterfaces } from "node:os";
 import { t } from "./besedila.ts";
-import { LINA_AGENT, vdelaniIpv4, type SpletOdgovor, type SpletZahteva } from "./splet.ts";
+import { jeZasebniIp, LINA_AGENT, vdelaniIpv4, type SpletOdgovor, type SpletZahteva } from "./splet.ts";
 
 export async function razresiDns(gostitelj: string): Promise<string[]> {
   const zapisi = await lookup(gostitelj, { all: true, verbatim: true });
@@ -35,6 +35,11 @@ export function poveziHttps(zahteva: SpletZahteva, signal: AbortSignal): Promise
   return new Promise((resolve, reject) => {
     if (signal.aborted) {
       reject(new Error(t("spletRok")));
+      return;
+    }
+    // javen naslov v omrezju tega racunalnika: stalne zasebne obsege je klicatelj ze zavrnil (splet.ts), tega ne more poznati
+    if (!jeZasebniIp(zahteva.ip) && jeVOmrezjuRacunalnika(zahteva.ip)) {
+      reject(new Error(t("spletZasebno")));
       return;
     }
     const family = zahteva.ip.includes(":") ? 6 : 4;

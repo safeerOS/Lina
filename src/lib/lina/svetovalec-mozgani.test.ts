@@ -4,6 +4,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { klikljiviNaslovi } from "./preverba-virov.ts";
 
 // preizkus ne bere in ne piše prave domače mape (potPrograma gleda tudi ~/.local/bin) in ne pravega $XDG_RUNTIME_DIR
 const dom = mkdtempSync(path.join(tmpdir(), "lina-svmoz-dom-"));
@@ -69,6 +70,11 @@ test("ura učenja med svetovalci-možgani: sporočilo obdela modul učenja, ne s
     const r2 = await asistentPogovor("Koliko je dve plus dve?", token, dir);
     assert.equal(klici.length, 1);
     assert.ok(!r2.zgodovina.at(-1)!.besedilo.includes("n8n ID"), r2.zgodovina.at(-1)!.besedilo);
+    // odstranjena oznaka ne sme sestaviti povezave, ki je preverba virov ni videla
+    sv.nastaviZagonZaPreizkus(async () => "Glej https:/(n8n ID: 1)/tuje.example/a");
+    const r3 = (await asistentPogovor("Kje naj berem o tisku?", token, dir)).zgodovina.at(-1)!;
+    assert.deepEqual([klikljiviNaslovi(r3.besedilo), r3.brezPreverjenihVirov], [[], true], r3.besedilo);
+    sv.nastaviZagonZaPreizkus(async (ukaz, args, _c, _e, m) => (klici.push({ ukaz, args: [...args, m?.vhod ?? ""] }), "Dobro."));
     // brez dodatka svetovalec ne sme trditi, da je shranil enoto ali da preverja znanje iz nje
     nastaviNalagalnikZaPreizkus(async () => ({ ucenjeLH: null }));
     await asistentPogovor("Preveri me iz kontrole tiska.", token, dir);
@@ -112,7 +118,7 @@ test("oznaka ali potrditev n8n, ki ju sestavi šele čiščenje virov, v pogovor
       sv.nastaviZagonZaPreizkus(async () => odgovor);
       const r = await asistentPogovor("Kaj je glavno mesto Francije?", token, dir);
       const zadnji = r.zgodovina.at(-1)!.besedilo;
-      assert.deepEqual([zadnji.includes("Pariz."), /\[\s*\[/.test(zadnji), /n8n\s*ID/.test(zadnji)], [true, false, false], zadnji);
+      assert.deepEqual([zadnji.includes("Pariz."), /\[\s*\[\s*[\p{L}\p{N}_-]+\s*:/u.test(zadnji), /n8n\s*ID/.test(zadnji)], [true, false, false], zadnji);
     }
   } finally {
     sv.nastaviZagonZaPreizkus(undefined);

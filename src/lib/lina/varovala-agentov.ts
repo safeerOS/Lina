@@ -92,7 +92,8 @@ export const smeSeObrat = (poslanih: number, meja = PRIVZETO_NAJVEC_OBRATOV) => 
 export type ZadetekSkrivnosti = "zasebni-kljuc" | "kljuc-ponudnika" | "zeton" | "geslo" | "geslo-v-naslovu" | "nakljucni-niz" | "kartica" | "iban";
 
 const PEM = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/;
-const GESLO_V_NASLOVU = /\b[a-z][a-z0-9+.-]*:\/\/[^\s:@/]+:[^\s@/]+@/i;
+/** Shema najvec 31 znakov: brez meje je cas na »a.a.a.…« kvadraten (64 KB 3,6 s; pregled 26. 12. 2026). */
+const GESLO_V_NASLOVU = /\b[a-z][a-z0-9+.-]{0,30}:\/\/[^\s:@/]*:[^\s/]+@/i;
 const ZETON_GLAVE = /\b(?:Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=-]{16,}/;
 const ZETON_GLAVE_G = new RegExp(ZETON_GLAVE.source, "g");
 const GESLO_V_NASLOVU_G = new RegExp(GESLO_V_NASLOVU.source, "gi");
@@ -136,7 +137,7 @@ const jeNakljucen = (m: string, cel: string, i: number) =>
 const KLJUC_IME_G = /(?:key|secret|token|password|passwd|kljuc|zeton|credential)\w*["']?\s*[:=]\s*["']?([A-Za-z0-9+/=_.-]{16,})/gi;
 const jeVrednostKljuca = (v: string) => (/[A-Z]/.test(v) && /[a-z]/.test(v) && (/\d/.test(v) || v.length >= 30)) || /^[0-9a-f]{32,}$/i.test(v);
 /** Geslo za imenom (geslo:, password=) samo z vrednostjo, ki ima stevko ali znak - »password: string« v kodi ni geslo. */
-const GESLO_G = /(?<![A-Za-z0-9_])(?:geslo|gesla|password|passwd|pass|pwd)["']?[ \t]*[:=][ \t]*["']?([^\s"',;(){}\[\]]+)/gi;
+const GESLO_G = /(?<![A-Za-z0-9_])(?:geslo|gesla|password|passwd|pass|pwd)["']?[ \t]*(?::=|={1,3}>?|:)[ \t]*["']?([^\s"',;(){}\[\]]+)/gi;
 const jeVrednostGesla = (v: string) => !/^\[[A-Z0-9-]+\]$/.test(v) && (/\d/.test(v) || /[^A-Za-z0-9_.]/.test(v)) && v.length >= 4;
 
 const brezDoma = (b: string, dom?: string) => {
@@ -195,7 +196,7 @@ export function zakrijZaPosiljanje(besedilo: string, dom?: string): { besedilo: 
   let ven = zakrijZnaneSkrivnosti(p.zadetki.some((z) => z === "kartica" || z === "iban") ? filtrirajIzhod(c, { vsebinaKlica: true }).besedilo : c)
     .replace(KLJUC_IME_G, (m, v: string) => (jeVrednostKljuca(v) ? m.slice(0, m.length - v.length) + "[zakrito]" : m))
     .replace(GESLO_G, (m, v: string) => (jeVrednostGesla(v) ? m.slice(0, m.length - v.length) + "[zakrito]" : m))
-    .replace(GESLO_V_NASLOVU_G, (m) => m.replace(/^([^:]+:\/\/[^\s:@/]+):[^\s@/]+@$/, "$1:[zakrito]@")) // celo geslo, tudi z »:«
+    .replace(GESLO_V_NASLOVU_G, (m) => m.replace(/^([^:]+:\/\/[^\s:@/]*):[^\s/]+@$/, "$1:[zakrito]@")) // celo geslo, tudi z »:«
     .replace(ZETON_GLAVE_G, (m) => `${m.split(/\s+/)[0]} [zakrito]`);
   ven = ven.replace(DOLG_NIZ, (m, i: number, cel: string) => (zadeti.has(m) || jeNakljucen(m, cel, i) ? "[zakrito]" : m));
   return { besedilo: ven, zadetki: p.zadetki };

@@ -285,7 +285,7 @@ describe("povezava OS: okvir, socasnost in roki", () => {
     const { root, run } = await okolje();
     let spusti!: () => void;
     const l = laznice(root, { pocakaj: new Promise<void>((r) => (spusti = r)) });
-    await zStreznikom(run, { ...l.odv, rokOdgovoraMs: 100 }, async (pot) => {
+    await zStreznikom(run, { ...l.odv, rokOdgovoraMs: 1500 }, async (pot) => {
       const prva = poslji(pot, zahteva({ vir: "tipkovnica", id: "prva" }));
       await new Promise((r) => setTimeout(r, 30));
       assert.deepEqual(await poslji(pot, zahteva({ id: "druga" })), { v: 1, id: "druga", ok: false, koda: "zasedeno", besedilo: "", potrebna_potrditev: false });

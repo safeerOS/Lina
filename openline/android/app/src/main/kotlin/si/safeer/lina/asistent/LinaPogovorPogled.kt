@@ -301,9 +301,11 @@ class LinaPogovorPogled(
     /** Vprasanje svetovalcu, ki ga je zacel prejsnji zaslon ali ugasnjen proces: isti obrat znova, [SvetovalecTelefon] prevzame isti id. */
     private fun prevzemiVprasanje() {
         if (caka) return
+        val mojRod = rod
         nit.execute {
             val v = svetovalec.cakajoce() ?: return@execute
-            glavna.post { if (ziv() && !caka) posljiBesedilo(v.vnos, v.vnos, ukaz = "", izgovorjeno = v.glas) }
+            // nov pogovor ali sprememba nastavitev med branjem: ustavljenega vprasanja ne poslji znova
+            glavna.post { if (ziv() && !caka && mojRod == rod) posljiBesedilo(v.vnos, v.vnos, ukaz = "", izgovorjeno = v.glas) }
         }
     }
 
@@ -700,9 +702,14 @@ class LinaPogovorPogled(
     private var zapiskiPrvicOsvezeni = false
 
     private fun novPogovor() {
-        if (caka) return // odgovor se se pripravlja: nov pogovor bi ga pustil brez vprasanja
+        if (caka && !svetovalec.caka) return // odgovor se se pripravlja: nov pogovor bi ga pustil brez vprasanja
+        svetovalec.ustavi()
         runCatching { PogovorSkupni.dobi(a).novPogovor() }
-        asistent?.novPogovor()
+        val prejsnji = asistent
+        rod++ // izid ustavljenega vprasanja, prepis govora in prevzeto vprasanje ne smejo v nov pogovor
+        if (caka) {
+            nitAsistenta.execute { prejsnji?.novPogovor() } // za ustavljenim obratom, pred naslednjim
+        } else prejsnji?.novPogovor()
         sporocila.clear()
         napakaZaPonovitev = null
         prisilnoNaDno = true

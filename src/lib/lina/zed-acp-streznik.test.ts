@@ -7,9 +7,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { AgentAcp } from "./zed-acp.ts";
+import { RezalnikVrstic } from "./lina-mcp.ts";
+import { AgentAcp, SpremenjenaAcp } from "./zed-acp.ts";
 import { simulacijaPlatforme } from "./platforma.server.ts";
-import { diskAcp, modelAcp, odlomekZaZed, potNastavitevZeda, razlogMapeAcp, vnosZedAgenta, vpisiAgentaVZed, vstaviAgentaVJsonc } from "./zed-acp.server.ts";
+import { diskAcp, idPredolge, modelAcp, odlomekZaZed, potNastavitevZeda, razlogMapeAcp, vnosZedAgenta, vpisiAgentaVZed, vstaviAgentaVJsonc } from "./zed-acp.server.ts";
 
 const koren = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 async function dom() {
@@ -55,15 +56,15 @@ test("disk: povezave in poti zunaj projekta niso dovoljene; pisanje ustvari podm
   assert.deepEqual(await disk.beri(path.join(projekt, "povezava.txt")), { vrsta: "neberljiva" });
   assert.deepEqual(await disk.beri(path.join(projekt, "src", "a.ts")), { vrsta: "besedilo", besedilo: "a\n" });
   assert.deepEqual(await disk.beri(path.join(projekt, "ni.ts")), { vrsta: "ni" });
-  await disk.pisi(path.join(projekt, "nova", "globoko", "b.ts"), "b\n", true);
+  await disk.pisi(path.join(projekt, "nova", "globoko", "b.ts"), "b\n", null);
   // krog 3: nova = izkljucno ustvarjanje (datoteka, ki nastane po preverbi, se ne prepise); obstojeca = brez ustvarjanja
-  await assert.rejects(disk.pisi(path.join(projekt, "src", "a.ts"), "prepis", true));
+  await assert.rejects(disk.pisi(path.join(projekt, "src", "a.ts"), "prepis", null));
   assert.equal(await readFile(path.join(projekt, "src", "a.ts"), "utf8"), "a\n");
-  await assert.rejects(disk.pisi(path.join(projekt, "src", "ni-je.ts"), "x", false));
-  await disk.pisi(path.join(projekt, "src", "a.ts"), "a\n", false);
+  await assert.rejects(disk.pisi(path.join(projekt, "src", "ni-je.ts"), "x", ""));
+  await disk.pisi(path.join(projekt, "src", "a.ts"), "a\n", "a\n");
   assert.equal(await readFile(path.join(projekt, "nova", "globoko", "b.ts"), "utf8"), "b\n");
-  await assert.rejects(disk.pisi(path.join(projekt, "povezava.txt"), "prepis", false));
-  await assert.rejects(disk.pisi(path.join(projekt, "ven", "x.txt"), "zunaj", true));
+  await assert.rejects(disk.pisi(path.join(projekt, "povezava.txt"), "prepis", "tajno"));
+  await assert.rejects(disk.pisi(path.join(projekt, "ven", "x.txt"), "zunaj", null));
   assert.equal(await readFile(path.join(d, "skrivnost.txt"), "utf8"), "tajno");
   assert.deepEqual(await disk.seznam(projekt), ["povezava.txt", "nova/globoko/b.ts", "src/a.ts"].filter((p) => p !== "povezava.txt").sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b)));
 });
@@ -295,7 +296,7 @@ printf '=== DATOTEKA %s: nova.ts ===\\n<<<VSEBINA\\n=== KONEC %s ===\\n=== ZAKLJ
 
 test("proces lina-acp.mts: na stdout samo JSON-RPC; pozdrav, seja v dovoljeni mapi, zavrnitev skrite mape; stanje dela za telefon", async () => {
   const { d, root, projekt } = await dom();
-  const otrok = spawn(process.execPath, ["--experimental-strip-types", "--no-warnings", path.join(koren, "scripts", "lina-acp.mts")], { env: { ...process.env, HOME: d, LINA_DATA: root }, stdio: ["pipe", "pipe", "pipe"] });
+  const otrok = spawn(process.execPath, ["--experimental-strip-types", "--no-warnings", path.join(koren, "scripts", "lina-acp.mts")], { env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOME: d, USERPROFILE: d, TMPDIR: d, TEMP: d, TMP: d, LINA_DATA: root }, stdio: ["pipe", "pipe", "pipe"] });
   let izhod = "";
   otrok.stdout.setEncoding("utf8").on("data", (k: string) => (izhod += k));
   const poslji = (s: unknown) => otrok.stdin.write(`${JSON.stringify(s)}\n`);
@@ -309,11 +310,15 @@ test("proces lina-acp.mts: na stdout samo JSON-RPC; pozdrav, seja v dovoljeni ma
   const prej = izhod.length;
   poslji({ jsonrpc: "2.0", id: 3, method: "session/prompt", params: { sessionId: id, prompt: [{ type: "text", text: "prekliči dovoljenja" }] } });
   while (!izhod.slice(prej).includes('"id":3') && Date.now() - zacetek < 30_000) await new Promise((r) => setTimeout(r, 5));
+  // predolga vrstica: odgovor nosi id zahteve, sicer bi Zed cakal v tisini
+  poslji({ jsonrpc: "2.0", id: 9, method: "session/prompt", params: { sessionId: id, prompt: [{ type: "text", text: "a".repeat(4 * 1024 * 1024) }] } });
+  while (!izhod.slice(prej).includes('"id":9') && Date.now() - zacetek < 30_000) await new Promise((r) => setTimeout(r, 5));
   otrok.stdin.end();
   const koda = await new Promise((r) => otrok.once("exit", r));
   const vrstice = izhod.split("\n").filter(Boolean).map((v) => JSON.parse(v) as Record<string, any>).filter((v) => v.method !== "session/update");
   assert.equal(koda, 0);
-  assert.equal(vrstice.length, 4);
+  assert.equal(vrstice.length, 5);
+  assert.equal(vrstice.find((v) => v.id === 9)!.error.code, -32600);
   assert.equal(vrstice.find((v) => v.id === 3)!.result.stopReason, "end_turn");
   const delo = JSON.parse(await readFile(path.join(root, "zed-delo", `${id}.json`), "utf8"));
   assert.deepEqual([delo.stanje, delo.naloga, delo.cwd], ["konec", "prekliči dovoljenja", projekt]);
@@ -329,19 +334,19 @@ test("pregled po lecah: disk - trda povezava, mape prek povezave, cev, zamenjana
   // trda povezava na datoteko zunaj projekta: ne bere in ne pise
   await link(path.join(d, "skrivnost.txt"), path.join(projekt, "trda.txt"));
   assert.deepEqual(await disk.beri(path.join(projekt, "trda.txt")), { vrsta: "neberljiva" });
-  await assert.rejects(disk.pisi(path.join(projekt, "trda.txt"), "prepis", false));
+  await assert.rejects(disk.pisi(path.join(projekt, "trda.txt"), "prepis", "tajno"));
   assert.equal(await readFile(path.join(d, "skrivnost.txt"), "utf8"), "tajno");
   // mkdir -p ne sme ustvariti map skozi povezavo
   await symlink(d, path.join(projekt, "ven"));
-  await assert.rejects(disk.pisi(path.join(projekt, "ven", "a", "b", "x.txt"), "z", true));
+  await assert.rejects(disk.pisi(path.join(projekt, "ven", "a", "b", "x.txt"), "z", null));
   assert.equal(await lstat(path.join(d, "a")).catch(() => null), null);
   // cev na poti obstojece ali nove datoteke ne obesi zapisa
   execFileSync("mkfifo", [path.join(projekt, "cev.txt")]);
-  for (const nova of [false, true]) await assert.rejects(Promise.race([disk.pisi(path.join(projekt, "cev.txt"), "a", nova), new Promise((_r, zavrni) => setTimeout(() => zavrni(new Error("OBVISEL")), 2000).unref())]), (e: Error) => e.message !== "OBVISEL");
+  for (const staro of ["", null]) await assert.rejects(Promise.race([disk.pisi(path.join(projekt, "cev.txt"), "a", staro), new Promise((_r, zavrni) => setTimeout(() => zavrni(new Error("OBVISEL")), 2000).unref())]), (e: Error) => e.message !== "OBVISEL");
   // atomaren zapis obstojece datoteke: pravice ostanejo, zacasna datoteka ne ostane
   const a = path.join(projekt, "src", "a.ts");
   await writeFile(a, "staro\n", { mode: 0o600 });
-  await disk.pisi(a, "novo\n", false);
+  await disk.pisi(a, "novo\n", "staro\n");
   assert.equal(await readFile(a, "utf8"), "novo\n");
   assert.equal((await stat(a)).mode & 0o777, 0o600);
   assert.deepEqual((await readdir(path.join(projekt, "src"))).filter((i) => i.includes(".tmp")), []);
@@ -355,8 +360,8 @@ test("pregled po lecah: disk - trda povezava, mape prek povezave, cev, zamenjana
   // krog 4: ista vrata za vse operacije - seznam ne izda imen, branje in pisanje skozi zamenjano mapo ne gresta
   assert.deepEqual(await disk.seznam(projekt), []);
   assert.deepEqual(await disk.beri(path.join(projekt, "a.ts")), { vrsta: "neberljiva" });
-  await assert.rejects(disk.pisi(path.join(projekt, "a.ts"), "prepis", false));
-  await assert.rejects(disk.pisi(path.join(projekt, "nova.ts"), "x", true));
+  await assert.rejects(disk.pisi(path.join(projekt, "a.ts"), "prepis", "zunaj\n"));
+  await assert.rejects(disk.pisi(path.join(projekt, "nova.ts"), "x", null));
   assert.deepEqual(await readdir(path.join(d, "zunaj")), ["a.ts"]);
   assert.equal(await readFile(path.join(d, "zunaj", "a.ts"), "utf8"), "zunaj\n");
 });
@@ -368,7 +373,7 @@ test("krog 4: pravice obstojece datoteke ostanejo tudi nad umask (0775); mapa se
   await chmod(a, 0o775);
   const prej = process.umask(0o022);
   try {
-    await diskAcp().pisi(a, "#!/bin/sh\necho\n", false);
+    await diskAcp().pisi(a, "#!/bin/sh\necho\n", "#!/bin/sh\n");
   } finally {
     process.umask(prej);
   }
@@ -399,7 +404,7 @@ test("pregled po lecah: nastavitve Zeda - cev ali ogromna datoteka ne ustavi vpi
   assert.equal((await stat(path.join(mapa, "nova.json"))).mode & 0o777, 0o600);
 });
 
-test("krog 5: agent s PRAVIM diskom ustvari novo datoteko v novi mapi in spremeni obstojeco; delna nova datoteka ne ostane", async () => {
+test("krog 5: agent s PRAVIM diskom ustvari novo datoteko v novi mapi in spremeni obstojeco", async () => {
   const { projekt } = await dom();
   await writeFile(path.join(projekt, "a.ts"), "x=1\ny=1\n");
   const O = "t1";
@@ -436,7 +441,6 @@ test("krog 5: agent s PRAVIM diskom ustvari novo datoteko v novi mapi in spremen
   // nova datoteka v mapi, do katere vodi povezava, ostane neberljiva (ne »ni«)
   await symlink(path.dirname(projekt), path.join(projekt, "ven"));
   assert.deepEqual(await diskAcp().beri(path.join(projekt, "ven", "novo", "x.ts")), { vrsta: "neberljiva" });
-  // zapis nove datoteke, ki spodleti sredi pisanja (neveljaven nacin kodiranja ni mozen; uporabimo mapo brez pravice pisanja po odprtju)
   assert.deepEqual(await diskAcp().beri(path.join(projekt, "ni", "mape", "x.ts")), { vrsta: "ni" });
 });
 
@@ -481,6 +485,7 @@ test("krog 6: nastavitve Zeda - povezana mapa, dopolnjen Linin vnos, komentar v 
   const z = (lina: unknown) => JSON.stringify({ agent_servers: { lina, drugi: { command: "x" } } });
   // Lina zamenja samo vnos v obliki, ki jo zapise sama
   assert.equal(typeof vstaviAgentaVJsonc(z({ type: "custom", command: "/staro/node", args: ["/staro/lina-acp.mjs"], env: { LINA_DATA: "/staro" } }), vnos), "string");
+  assert.equal(typeof vstaviAgentaVJsonc(z({ type: "custom", command: "C:\\Lina\\Lina.exe", args: ["C:\\Lina\\lina-acp.mjs"], env: { LINA_DATA: "C:\\p" } }), vnos), "string", "pot na Windows");
   for (const tuj of [
     { type: "custom", command: "n", args: ["/r/lina-acp.mjs"], env: { LINA_DATA: "/p", HTTPS_PROXY: "http://p" } },
     { type: "custom", command: "n", args: ["/r/lina-acp.mjs"], env: { LINA_DATA: "/p" }, default_mode: "x" },
@@ -488,6 +493,7 @@ test("krog 6: nastavitve Zeda - povezana mapa, dopolnjen Linin vnos, komentar v 
     { type: "custom", command: "n", args: [["lina-acp.mjs"]] },
     { type: "custom", command: "n", args: ["/a/lina-acp.mjs/"] },
     { type: "custom", command: "n", args: ["moja-lina-acp.mjs"] },
+    { type: "custom", command: "n", args: ["C:\\r\\moja-lina-acp.mjs"] },
     { type: "custom", command: "n", args: ["/r/lina-acp.mjs"], env: { LINA_DATA: 1 } },
     // krog 7: dopolnjen ukaz ali druga vrsta je uporabnikov popravek
     { type: "custom", command: "n", args: ["/r/lina-acp.mjs", "--inspect"] },
@@ -584,13 +590,13 @@ test("disk: nova datoteka se pojavi cela, ob napaki ne ostane nic; dolgo ime; da
   const ostanki = async () => (await readdir(projekt)).filter((i) => i !== "src");
   // napaka med zapisom (vsebina, ki je ni mogoce zapisati): ne delna ne zacasna datoteka ne ostaneta
   await writeFile(path.join(projekt, "src", "stara.ts"), "staro\n");
-  await assert.rejects(disk.pisi(path.join(projekt, "delna.ts"), undefined as unknown as string, true));
-  await assert.rejects(disk.pisi(path.join(projekt, "src", "stara.ts"), undefined as unknown as string, false));
+  await assert.rejects(disk.pisi(path.join(projekt, "delna.ts"), undefined as unknown as string, null));
+  await assert.rejects(disk.pisi(path.join(projekt, "src", "stara.ts"), undefined as unknown as string, "staro\n"));
   assert.deepEqual([await ostanki(), await readdir(path.join(projekt, "src")), await readFile(path.join(projekt, "src", "stara.ts"), "utf8")], [[], ["stara.ts"], "staro\n"]);
   // ime blizu meje 255 bajtov: zacasno ime ni daljse
   const dolgo = path.join(projekt, `${"d".repeat(250)}.ts`);
-  await disk.pisi(dolgo, "a\n", true);
-  await disk.pisi(dolgo, "b\n", false);
+  await disk.pisi(dolgo, "a\n", null);
+  await disk.pisi(dolgo, "b\n", "a\n");
   assert.equal(await readFile(dolgo, "utf8"), "b\n");
   // vsebina se pojavi v enem koraku: pod koncnim imenom ni nikoli prazne ali delne datoteke, trda povezava ne ostane
   const pravi = { link: fsp.link, open: fsp.open };
@@ -599,24 +605,24 @@ test("disk: nova datoteka se pojavi cela, ob napaki ne ostane nic; dolgo ime; da
   fsp.link = async (a, b) => ((obPovezavi = await readFile(a, "utf8")), assert.equal(await lstat(nova).catch(() => null), null), pravi.link(a, b));
   syncBuiltinESMExports();
   try {
-    await disk.pisi(nova, "cela\n", true);
+    await disk.pisi(nova, "cela\n", null);
     assert.deepEqual([obPovezavi, await readFile(nova, "utf8"), (await stat(nova)).nlink, (await stat(nova)).mode & 0o777], ["cela\n", "cela\n", 1, 0o644 & ~process.umask()]);
     // datotecni sistem brez trdih povezav: neposreden zapis; obstojece datoteke ne prepise
     fsp.link = async () => Promise.reject(Object.assign(new Error("ni podprto"), { code: "EPERM" }));
     syncBuiltinESMExports();
-    await disk.pisi(path.join(projekt, "fat.ts"), "fat\n", true);
+    await disk.pisi(path.join(projekt, "fat.ts"), "fat\n", null);
     assert.equal(await readFile(path.join(projekt, "fat.ts"), "utf8"), "fat\n");
-    await assert.rejects(disk.pisi(nova, "prepis\n", true));
+    await assert.rejects(disk.pisi(nova, "prepis\n", null));
   } finally {
     fsp.link = pravi.link;
     syncBuiltinESMExports();
   }
-  await assert.rejects(disk.pisi(nova, "prepis\n", true));
+  await assert.rejects(disk.pisi(nova, "prepis\n", null));
   assert.equal(await readFile(nova, "utf8"), "cela\n");
   assert.deepEqual((await ostanki()).filter((i) => i.endsWith(".tmp")), []);
   // 0444: preimenovanje bi jo zamenjalo (skrbnik sme pisati povsod, zato tam ni kaj preveriti)
   await chmod(nova, 0o444);
-  if (process.getuid?.() !== 0) await assert.rejects(disk.pisi(nova, "prepis\n", false));
+  if (process.getuid?.() !== 0) await assert.rejects(disk.pisi(nova, "prepis\n", "cela\n"));
   if (process.getuid?.() !== 0) assert.equal(await readFile(nova, "utf8"), "cela\n");
 });
 
@@ -633,12 +639,12 @@ test("konec procesa med link in rm: Linino zacasno ime se odstrani in datoteka j
     assert.equal(p.signal, "SIGKILL", p.stderr);
   };
   const a = path.join(projekt, "a.ts");
-  await ubij(`await a.diskAcp().pisi(${JSON.stringify(a)}, "cela\\n", true);`);
+  await ubij(`await a.diskAcp().pisi(${JSON.stringify(a)}, "cela\\n", null);`);
   assert.equal((await stat(a)).nlink, 2, "predpogoj: ostanek je");
   assert.deepEqual(await disk.beri(a), { vrsta: "besedilo", besedilo: "cela\n" });
   assert.deepEqual((await readdir(projekt)).filter((i) => i.endsWith(".tmp")), []);
   await link(a, ostanek);
-  await disk.pisi(a, "nova\n", false);
+  await disk.pisi(a, "nova\n", "cela\n");
   assert.deepEqual([await readFile(a, "utf8"), await lstat(ostanek).catch(() => null)], ["nova\n", null]);
   const f = path.join(d, "nastavitve", "settings.json");
   const vnos = vnosZedAgenta("/podatki", "/r/lina-acp.mjs", {});
@@ -649,7 +655,7 @@ test("konec procesa med link in rm: Linino zacasno ime se odstrani in datoteka j
   // druge povezave: ime ni Linino, isto ime z drugim inodom, tretja povezava zunaj mape
   const zavrnjena = async (kaj: string) => {
     assert.deepEqual(await disk.beri(a), { vrsta: "neberljiva" }, kaj);
-    await assert.rejects(disk.pisi(a, "prepis\n", false), kaj);
+    await assert.rejects(disk.pisi(a, "prepis\n", "nova\n"), kaj);
     assert.equal(await readFile(a, "utf8"), "nova\n", kaj);
   };
   for (const ime of ["b.ts", ".lina-0123.tmp", ".lina-0123456789ab.tmp.txt", "src/.lina-0123456789ab.tmp"]) {
@@ -771,4 +777,47 @@ test("mozgani agenta: po preklicu se ne klice naslednji (ne ponudnik ne svetoval
     assert.equal(r.ok, false);
   }
   assert.deepEqual(klici, ["svetovalec", "ponudnik"]);
+});
+
+test("disk: obstojeca datoteka se zamenja samo, ce ima se potrjeno vsebino; sprememba med pisanjem zacasne datoteke ostane", async () => {
+  const { projekt } = await dom();
+  const disk = diskAcp();
+  const a = path.join(projekt, "a.ts");
+  await writeFile(a, "tuje\n");
+  await assert.rejects(disk.pisi(a, "moje\n", "staro\n"), SpremenjenaAcp);
+  assert.equal(await readFile(a, "utf8"), "tuje\n");
+  // drug program shrani, ko Lina ze pise zacasno datoteko
+  const pravi = fsp.open;
+  fsp.open = (async (p: string, ...o: [number, number]) => {
+    if (String(p).endsWith(".tmp")) await writeFile(a, "uporabnikovo\n");
+    return pravi(p, ...o);
+  }) as typeof fsp.open;
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(disk.pisi(a, "moje\n", "tuje\n"), SpremenjenaAcp);
+  } finally {
+    fsp.open = pravi;
+    syncBuiltinESMExports();
+  }
+  assert.equal(await readFile(a, "utf8"), "uporabnikovo\n");
+  assert.deepEqual((await readdir(projekt)).sort(), ["a.ts", "src"]);
+});
+
+test("predolga vrstica: id zahteve je znan tudi, ko pride po kosih; odgovor odjemalca in id v vsebini nista zahteva", () => {
+  const zavrzi = (vrstica: string, kos: number) => {
+    const r = new RezalnikVrstic(1000);
+    const izid: unknown[] = [];
+    for (let i = 0; i < vrstica.length; i += kos) r.dodaj(vrstica.slice(i, i + kos), (v) => izid.push(v), (z) => izid.push(idPredolge(z)));
+    r.dodaj("\nnaslednja\n", (v) => izid.push(v), (z) => izid.push(idPredolge(z)));
+    return izid;
+  };
+  const dolgo = "x".repeat(5000);
+  for (const kos of [300, 700, 10_000]) {
+    assert.deepEqual(zavrzi(JSON.stringify({ jsonrpc: "2.0", id: 7, method: "session/prompt", params: { t: dolgo } }), kos), [7, "naslednja"]);
+    assert.deepEqual(zavrzi(JSON.stringify({ jsonrpc: "2.0", method: "session/prompt", id: "a-1", params: { t: dolgo } }), kos), ["a-1", "naslednja"]);
+    assert.deepEqual(zavrzi(JSON.stringify({ jsonrpc: "2.0", id: 7, result: { t: dolgo } }), kos), [null, "naslednja"]);
+    assert.deepEqual(zavrzi(JSON.stringify({ jsonrpc: "2.0", id: "lina-1", result: { method: "x", t: dolgo } }), kos), [null, "naslednja"]);
+    assert.deepEqual(zavrzi(JSON.stringify({ id: 7, jsonrpc: "2.0", method: "session/prompt", params: { t: dolgo } }), kos), [7, "naslednja"]);
+    assert.deepEqual(zavrzi(JSON.stringify({ jsonrpc: "2.0", method: "session/cancel", params: { id: 5, t: dolgo } }), kos), [null, "naslednja"]);
+  }
 });

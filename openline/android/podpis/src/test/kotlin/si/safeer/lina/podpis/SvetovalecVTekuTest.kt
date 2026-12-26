@@ -96,6 +96,16 @@ class SvetovalecVTekuTest {
     }
 
     @Test
+    fun `ustavitev izbrise tudi prekinjeno vprasanje, na katero ne caka nihce`() {
+        izid = IzidSvetovalca.Prekinjen
+        val p = proces()
+        p.vprasaj(); ozadje(); p.zakljuci("Kaj je bit?", napaka = true)
+        assertEquals("Kaj je bit?", p.cakajoce()?.vnos, "za ponovitev")
+        p.ustavi()
+        assertNull(p.cakajoce()); assertNull(disk.vsebina)
+    }
+
+    @Test
     fun `novo vprasanje ustavi staro`() {
         val p = proces()
         val staro = p.vprasaj()

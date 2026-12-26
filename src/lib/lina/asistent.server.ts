@@ -55,7 +55,8 @@ export type Dogodek =
       tek?: string }
   /** orodje in predogled (argumenti) sta od Claude Code; opis je besedilo MODELA - na telefonu loceno in kot nezaupljivo. */
   | { vrsta: "odobritev"; zahtevaId: string; orodje: string; opis: string; predogled: string; zgostitev?: string }
-  | { vrsta: "izid"; ok: boolean; besedilo: string };
+  /** `koda` = znan razlog neuspeha svetovalca: telefon ga pove v svojem jeziku; starejsi polje preskoci. */
+  | { vrsta: "izid"; ok: boolean; besedilo: string; koda?: string };
 
 export interface Izvajalec {
   readonly ime: string;
