@@ -2734,6 +2734,12 @@ v tuje kljuce nastavitev ne pise; `auto_update` se ne dotika.
   vprasa znova, tudi ce se streznik zamenja sredi pogovora. »prekliči dovoljenja« velja takoj v vseh pogovorih tega projekta. Oznake streznika so njegova
   trditev, ne dokaz. Trajno dovoljenje ne vidi vsebine: skripta ali paket na isti poti se lahko spremeni, nov projekt na isti poti podeduje dovoljenja (sprejeto,
   ker odtis vsebine paketa ni mogoc). Razsiritev tega pravila (npr. na orodja s spletom) samo z lastnikovim »da«.
+- **Besedilo streznika MCP je nezaupano, tudi v napaki** (`mcp-odjemalec.server.ts`, skupen za orkestrator, Zed in gonilnik oken): `NapakaStreznikaMcp` ima
+  stalen `message`, besedilo streznika je posebej v `besediloStreznika`. Naprej gre samo ovito kot izid orodja; kjer ovoja ni (obvestilo v oknu Zeda, ki ostane
+  v zgodovini kot Linino sporocilo), precisceno, kratko, oznaceno in v narekovajih. V `message` ga ne dodajaj: ta gre v dnevnik, okno in poziv.
+  Odgovor na klic brez `content`, `structuredContent` in `isError` ni uspeh: ali je dejanje izvedeno, ni znano. Klic iz Zeda brez kljuca orodja se ne izvede.
+  Izid gre v besedilo samo z `besediloIzida` (nikoli z golim `JSON.stringify`): crka n iz zapisa »\n« sicer skrije geslo ali navodilo na zacetku vrstice.
+  Orkestrator pregleda prvih 12.000 znakov izida in zadnjih 2.000 zavrze (`ovijIzidMcp`), ker zaznava vbrizga ustavi zanko za okoli 15 ms na 1.000 znakov.
 - **»Ustavi vse«** velja tudi v Zedu: dokler je vklopljeno, Lina ne zapise nobene datoteke projekta, ne zazene streznikov MCP in ne klice
   nobenega orodja (tudi bralnega in z dovoljenjem). Preveri se pred vprasanjem in takoj po odgovoru, ker lastnik lahko ustavi, ko vprasanje ze caka.
   Stanje, ki ga ni mogoce prebrati, je ustavljeno. Vezavo na pravo stikalo in na oznacenega svetovalca varuje preizkus pravega procesa (»pravi proces agenta«).

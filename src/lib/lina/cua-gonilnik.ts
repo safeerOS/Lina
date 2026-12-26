@@ -45,12 +45,17 @@ export function zahtevaZaGonilnik(vrstica: string): { vrstica: string } | { napa
 	if (Buffer.byteLength(vrstica) > NAJVEC_ZAHTEVE_B) return { napaka: "Zahteva je prevelika." };
 	let izhod: unknown;
 	try {
-		// stevilo, ki ga JSON.parse zaokrozi (id nad 2^53), se spremeni: primerjava z izvirnim zapisom ga zavrne
-		const z: unknown = JSON.parse(vrstica, (k, v, c?: { source?: string }) => (k === "id" && typeof v === "number" && c?.source !== undefined && c.source !== String(v) ? NaN : v));
+		// stevilo, ki ga JSON.parse zaokrozi (id nad 2^53), se spremeni: primerjava z izvirnim zapisom ga zavrne.
+		// Zapomni si predmet, v katerem je tak id: zavrnjen je samo id zahteve, ne polje id nekje v argumentih.
+		const spremenjenId = new Set<unknown>();
+		const z: unknown = JSON.parse(vrstica, function (this: unknown, k, v, c?: { source?: string }) {
+			if (k === "id" && typeof v === "number" && c?.source !== undefined && c.source !== String(v)) spremenjenId.add(this);
+			return v;
+		});
 		if (!jePredmet(z)) return NEVELJAVNA;
 		const { id, method, params } = z;
 		if (method === "notifications/initialized") izhod = id === undefined ? { jsonrpc: "2.0", method } : null;
-		else if (!jeId(id)) izhod = null; // brez id gonilnik klic tiho prezre
+		else if (!jeId(id) || spremenjenId.has(z)) izhod = null; // brez id gonilnik klic tiho prezre
 		else if (method === "tools/list" || method === "ping") izhod = { jsonrpc: "2.0", id, method };
 		else if (method === "initialize") izhod = { jsonrpc: "2.0", id, method, params: jePredmet(params) ? params : {} };
 		else if (method !== "tools/call") return { napaka: "Ta zahteva do gonilnika ni dovoljena." };
