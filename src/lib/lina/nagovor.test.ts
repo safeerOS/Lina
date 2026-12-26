@@ -25,6 +25,7 @@ it("navodilo pogovora: ime kot podatek, zenski spol za tretjo osebo, knjizno vik
   assert.match(navodiloNagovora("", "neopredeljeno"), /spolno nevtralno/);
   assert.equal(navodiloNagovora("", ""), "", "brez podatkov ostane navodilo enako kot prej");
   assert.match(navodiloNagovora("Ana", "zenski", "en"), /she\/her/);
+  assert.match(navodiloNagovora("Ana", "neopredeljeno", "en"), /gender-neutral/);
 });
 
 it("navodilo gre v sistemski del pogovora z Lino", () => {

@@ -969,7 +969,7 @@ class LinaPogovorPogled(
             oznaka = { prvi, drugi -> a.getString(R.string.local_models_together_fmt, prvi, drugi) },
         )
         val orodja = nastavitveKljuci.orodja()
-        val navodilo = SistemskoNavodilo.zgradi(zdaj, iskanje = orodja.iskanjeNaVoljo, branje = orodja.branjeNaVoljo, koledar = true)
+        val navodilo = SistemskoNavodilo.zgradi(zdaj, iskanje = orodja.iskanjeNaVoljo, branje = orodja.branjeNaVoljo, koledar = true, spol = ImeUporabnika.spol(a))
         vprasajZaKoledar()
         // Trajna zgodovina seje in zapiski kot podatek (lastnik 23. 11. 2026: Lina je pozabljala pogovor in ni brala zapiskov).
         return Asistent(odjemalec, navodilo, orodja = orodja, spomin = SpominPogovorovPogled.spomin(a), racunalnikPovezan = racunalnikPovezan,

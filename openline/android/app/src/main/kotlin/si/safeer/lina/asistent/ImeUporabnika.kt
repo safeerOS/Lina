@@ -88,9 +88,10 @@ class ImeUporabnikaPogled(private val a: Activity, private val vsebnik: LinearLa
         val imePolje = polje(R.string.name_hint, ime0).also { vrstica(it, 8) }
         val tozPolje = polje(R.string.name_acc_hint, toz0).also { vrstica(it, 8) }
         // Spol (lastnik 9. 12. 2026): Lina o uporabniku govori v pravem spolu; izbira se shrani takoj.
-        vrstica(TextView(a).apply { setTextAppearance(R.style.Gw_Body); setText(R.string.name_gender_title) }, 12)
+        vrstica(TextView(a).apply { setTextAppearance(R.style.Gw_Body); setText(R.string.name_gender_title); isAccessibilityHeading = true }, 12)
         vrstica(android.widget.RadioGroup(a).apply {
             orientation = LinearLayout.VERTICAL
+            contentDescription = a.getString(R.string.name_gender_title)
             val izbran = ImeUporabnika.spol(a)
             for ((vrednost, besedilo) in listOf("moski" to R.string.name_gender_male, "zenski" to R.string.name_gender_female, "neopredeljeno" to R.string.name_gender_undisclosed)) {
                 addView(android.widget.RadioButton(a).apply {

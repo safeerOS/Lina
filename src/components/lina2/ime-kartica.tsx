@@ -5,6 +5,9 @@ import type { SpolLastnika } from "@/lib/lina/types.ts";
 import { imeVTozilniku } from "@/lib/lina/ime-tozilnik.ts";
 import { t2 } from "./besedila.ts";
 
+/** »Ne zdaj« velja do naslednjega zagona, tudi ce uporabnik vmes odpre drugo stran. */
+let odlozena = false;
+
 /**
  * Enkratna kartica na Domovu (osebni nacin, ime se ni vpisano; lastnik 22. 11. 2026): vprasa »Kako vam je ime?«, takoj pokaze
  * predlog tozilnika (»Poklicali ste Ano«), ki ga je mogoce popraviti, in shrani ime in tozilnik v pravila. Po shranjevanju
@@ -24,7 +27,7 @@ export function ImeKartica({
   const [ime, setIme] = useState(zacetnoIme);
   const [tozilnik, setTozilnik] = useState(zacetniTozilnik);
   const [spol, setSpol] = useState<SpolLastnika | "">("");
-  const [skrita, setSkrita] = useState(false);
+  const [skrita, setSkrita] = useState(() => odlozena);
   const [zasedeno, setZasedeno] = useState(false);
   const [napaka, setNapaka] = useState(false);
   if (skrita) return null;
@@ -57,13 +60,12 @@ export function ImeKartica({
     >
       <div className="lina-ime-besedilo">
         <strong>{t2("imeKartNaslovSpol")}</strong>
+        <span>{t2("imeKartOpisSpol")}</span>
         {cisto ? (
           <span className="lina-ime-predogled" role="status">
             {t2("imeKartPredogled")} »{t("osebnaPoklicali").replace("{ime}", () => koncni)}«
           </span>
-        ) : (
-          <span>{t2("imeKartOpisSpol")}</span>
-        )}
+        ) : null}
       </div>
       <label className="lina-ime-polje">
         {t2("imeKartIme")}
@@ -91,7 +93,7 @@ export function ImeKartica({
         <button type="submit" disabled={zasedeno || !cisto || !spol} className="lina-ime-shrani">
           {t2("imeKartShrani")}
         </button>
-        <button type="button" className="lina-mot-gumb" onClick={() => setSkrita(true)}>
+        <button type="button" className="lina-mot-gumb" onClick={() => { odlozena = true; setSkrita(true); }}>
           {t2("imeKartPozneje")}
         </button>
       </div>

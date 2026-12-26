@@ -1153,7 +1153,7 @@ async function obratKlica(
         dir: root,
         model: moznosti.razumevanje,
         rokMs: moznosti.osebnaRokMs,
-        dejstva: { imeLastnika: ime, spolOsebe: spolOsebeZaKlic(pravila.spolLastnika), imeTozilnik: ime ? imeVTozilniku(ime, pravila.imeLastnikaTozilnik ?? "") : "", stevilkaBesedno: stevilkaBesedno(call.from ?? ""), izrek: zapisano.izrek ?? zapisano.sporocilo, zapisano: true, ...(odsDejstvo ? { odsotnost: odsDejstvo } : {}) },
+        dejstva: { imeLastnika: ime, spolOsebe: ime ? spolOsebeZaKlic(pravila.spolLastnika) : "", imeTozilnik: ime ? imeVTozilniku(ime, pravila.imeLastnikaTozilnik ?? "") : "", stevilkaBesedno: stevilkaBesedno(call.from ?? ""), izrek: zapisano.izrek ?? zapisano.sporocilo, zapisano: true, ...(odsDejstvo ? { odsotnost: odsDejstvo } : {}) },
         prejsnji: prejsnjiIzreki(),
       });
       if (!jeSamoPozdravnoPolnilo(text)) odlocil = razum ? "model" : "rezerva";
@@ -1256,7 +1256,7 @@ async function obratKlica(
           dir: root,
           model: moznosti.razumevanje,
           rokMs: moznosti.osebnaRokMs,
-          dejstva: { imeLastnika, spolOsebe: spolOsebeZaKlic(pravila.spolLastnika), imeTozilnik: imeLastnika ? imeVTozilniku(imeLastnika, pravila.imeLastnikaTozilnik ?? "") : "", stevilkaBesedno: stevilkaBesedno(call.from ?? ""), izrek: "", zapisano: false, ...(odsDejstvo ? { odsotnost: odsDejstvo } : {}) },
+          dejstva: { imeLastnika, spolOsebe: imeLastnika ? spolOsebeZaKlic(pravila.spolLastnika) : "", imeTozilnik: imeLastnika ? imeVTozilniku(imeLastnika, pravila.imeLastnikaTozilnik ?? "") : "", stevilkaBesedno: stevilkaBesedno(call.from ?? ""), izrek: "", zapisano: false, ...(odsDejstvo ? { odsotnost: odsDejstvo } : {}) },
           prejsnji: prejsnjiIzreki(),
         });
     if (!odlocno && !jeSamoPozdravnoPolnilo(text)) odlocil = razum ? "model" : "rezerva";

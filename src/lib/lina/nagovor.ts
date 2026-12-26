@@ -12,7 +12,7 @@ export function navodiloNagovora(ime: string | undefined, spol: SpolLastnika | "
   const i = cisto(ime);
   if (jezik === "en") {
     const zaIme = i ? ` Address the user as «${i}».` : "";
-    const zaSpol = spol === "moski" ? " The user is a man (he/him)." : spol === "zenski" ? " The user is a woman (she/her)." : "";
+    const zaSpol = spol === "moski" ? " The user is a man (he/him)." : spol === "zenski" ? " The user is a woman (she/her)." : spol === "neopredeljeno" ? " The user has not stated a gender: refer to them in gender-neutral language." : "";
     return `${zaIme}${zaSpol}`;
   }
   const zaIme = i ? ` Uporabnika nagovarjaj z imenom «${i}» (z vikanjem).` : "";
