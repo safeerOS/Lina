@@ -4,6 +4,8 @@
  * Samo cisto pravilo: vezave na izvajalca ni (caka odlocitev lastnika o vodenju agentov, nacrt_nadgradnje_lina.md tocka 1).
  * Nadaljevanje nikoli ne razsiri obsega: velja ista podpisana naloga, potrditve na telefonu ostanejo.
  */
+import { JWT } from "./izhodni-filter.ts";
+
 export const OVIRE = ["dosezeno", "cilj-se-ni-dosezen", "manjka-dokaz", "potrebuje-lastnika", "zunanje-cakanje", "napaka-izvedbe"] as const;
 export type Ovira = (typeof OVIRE)[number];
 export type Ocena = { ovira: Ovira; dokaz: string };
@@ -109,6 +111,6 @@ export function zakrijZnaneSkrivnosti(besedilo: string): string {
     .replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|$)/g, "[zakrit zasebni kljuc]")
     .replace(/\b(?:sk-[A-Za-z0-9_-]{10,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[abposr]-[A-Za-z0-9-]{4,}|AIza[0-9A-Za-z_-]{20,})/g, "[zakrito]")
     .replace(/https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9/_-]+/g, "[zakrito]")
-    .replace(/\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g, "[zakrito]")
+    .replace(JWT, "$1[zakrito]")
     .replace(/\b(Authorization\s*[:=]\s*["']?(?:Bearer|Basic|Token)\s+)[A-Za-z0-9._~+/=-]{8,}/gi, "$1[zakrito]");
 }

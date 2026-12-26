@@ -82,15 +82,76 @@ function jePotIzBesed(celNiz: string, zaNjim: string): boolean {
   return niz.split(/[/_=+-]+/).every((d) => d === "" || BESEDA_IMENA.test(d) || (/^[a-z0-9]{1,8}$/.test(d) && ++oznak === 1));
 }
 
-/** Sklic v lupini ali okolju: $IME, ${IME}, $(ukaz). Dobesedna privzeta vrednost (${IME:-geslo}) ni sklic. */
-export const SKLIC = /^\$(?:\(|\{(?!(?:\w+:|[A-Z_][A-Z0-9_]*)[-=+](?![$}]))|[A-Z_][A-Z0-9_]*(?=[\s;,)"'}]|$))/;
-/** Desna stran dodelitve je koda (branje iz okolja, klic, tip, predmet, zanikanje, pot) ali vecbesedni napis brez stevk, ne vrednost skrivnosti. */
-const jeIzrazKode = (v: string): boolean =>
-  SKLIC.test(v) ||
-  /^(?:(?:process|os|import|config|env|this|self|settings|req|request|options|props)\.|(?:string|str|null|undefined|true|false|any)(?=[\s;,)|\]}&]|$)|(?:await|new|typeof)\s|[{([<]|!+[A-Za-z_$.]+(?=[\s;,)}\]]|$)|["']\/[a-z./:-]*["']|[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\(|[A-Za-z_$][\w$]*\.(?:value|text|current)\b)/.test(v) ||
-  /^(["'])\p{L}+(?: \p{L}+)+[.…!?]?\1/u.test(v);
-/** Okoljska spremenljivka z vrednostjo tik za enacajem (DB_PASSWORD=...): tu ni kode, razen sklica na drugo spremenljivko ali ukaz. */
-export const jeOkoljska = (predpona: string, v: string): boolean => /^[^a-z]*=$/.test(predpona) && !SKLIC.test(v);
+/** Sklic na okolje, predlogo ali izid ukaza; tudi oznaka, ki jo je ze vpisalo zakrivanje. Dobesedna privzeta vrednost (${IME:-geslo}, ${ime-geslo}) in $(echo geslo) nista sklic. */
+const SKLIC = String.raw`(?:\$\{\{[^{}"']*\}\}|\{\{[^{}"']*\}\}|\$\{(?!\w+:?[-=+](?!\}|\$[A-Z_{(]))(?:[^{}]|\$\{\w*\})*\}|\$\((?!\s*(?:echo|printf)\s+[^$)]*\))[^()]*\)|\$[A-Z_][A-Z0-9_]*(?!\w)|%\w+%|env:[A-Za-z_]\w*|\[(?:zakrito|KLJUC|GESLO)\]|[:/@._-])`;
+const SKLICI = new RegExp(`^(?:${SKLIC}|\\s)+$`);
+/** Cela vrednost so sklici; dobesedni ostanek ob sklicu (${IME}geslo) ni. */
+export const jeSklic = (v: string): boolean => SKLICI.test(v);
+/** Okoljska spremenljivka z vrednostjo tik za enacajem (DB_PASSWORD=...): tu ni kode, dovoljen je samo sklic. */
+export const jeOkoljska = (predpona: string): boolean => /^[^a-z]*=$/.test(predpona);
+
+/** Ime napisa ali stikala o geslu (forgotPassword, showPassword): samo tu je vrednost lahko besedilo vmesnika ali zanikanje. */
+export const IME_NAPISA = /(?<![a-z])(?:reset|forgot|forgotten|choose|change|new|old|current|enter|show|hide|confirm|repeat|valid|invalid|wrong|missing|empty|short|long|weak|has|is|use|no|needs?|requires?|toggle)(?![a-z])/;
+const POLJE = String.raw`(?:\??\.#?[A-Za-z_$][\w$]*)`;
+const IDENT = String.raw`[A-Za-z_$][\w$]*`;
+const KLICAJ = String.raw`\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)`;
+/** Klic (zaprt ali odprt do konca vrstice), polje znanega predmeta, polje obrazca. */
+const KLIC = new RegExp(`^${IDENT}${POLJE}*\\((?:.*(?:[({[,]|=>))?\\s*$|^(?:${IDENT}${POLJE}*${KLICAJ}|(?:process|os|import|config|env|this|self|settings|req|request|options|props)${POLJE}+|${IDENT}(?:\\.${IDENT})*\\.(?:value|text|current)\\b)(?:${POLJE}|!(?!=)|${KLICAJ}|\\[[^[\\]]*\\])*`);
+/** Za izrazom so samo se zaklepaji in locila, potem presledek, konec, ubezni prelom vrstice, naslednje »ime:« ali »&ime=«; »$A)Zq7« ni konec. */
+const KONEC = String.raw`(?=[;,)\]}"'\`]*(?:\s|$|\\[nrt]|<\/|(?<=\)):|(?<=[,;{])["']?[\w$.-]+["']?\s*[:=]|&[\w-]+=))`;
+const KONEC_IZRAZA = new RegExp(`^${KONEC}`);
+const SKLIC_V_KODI = new RegExp(`^${SKLIC}+${KONEC}`);
+/** Vrednost v kodi ali lupini je sklic: v narekovajih ves niz, sicer do konca izraza (`A=${x}\\nB=`). */
+export function jeSklicVKodi(v: string): boolean {
+  const niz = /^(["'])(.*?)\1/.exec(v);
+  if (!niz) return SKLIC_V_KODI.test(v);
+  // v lupini se niza stikata: "${A}"geslo
+  const ostanek = v.slice(niz[0].length);
+  return jeSklic(niz[2]!) && (KONEC_IZRAZA.test(ostanek) || jeSklicVKodi(ostanek));
+}
+const IME_V_KODI = new RegExp(`^${IDENT}${POLJE}*`);
+const POLJE_V_KODI = new RegExp(`^${IDENT}${POLJE}+`);
+/** `(await f()).value`: za zaklepajem se izraz nadaljuje. */
+const ZA_OKLEPAJEM = new RegExp(`^\\)+(?:${POLJE}|${KLICAJ})+`);
+const PUSCICA = /^\([^()]*\)[^=]{0,60}=>/;
+const TIP = /^(?:string|str|null|undefined|true|false|any|None|True|False|nil|boolean|number|unknown)(?![\w$])/;
+/** Predmet, seznam ali oznaka, zaprta ali odprta do konca vrstice. */
+const SKUPINA = /^(?:\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}|\[(?:[^[\]]|\[[^[\]]*\])*\]|<[^<>]*>|[{[(<](?:.*[({[,])?\s*$)/;
+/** En sam zeton v oklepaju, v katerem se stevka drzi crke ({Zq7m}), ni ime iz kode. */
+const ZETON_V_SKUPINI = /^[{[<][^\s"',:]*(?:[A-Za-z]\d|\d[A-Za-z])[^\s"',:]*$/;
+/** Dobesedni niz znotraj izraza, ki je lahko geslo: crka s stevko ali znak, ki ga imena in poti nimajo. Imena okolja in postopkov niso. */
+const jeNizGesla = (n: string) => /^\S{4,}$/.test(n) && ((/\d/.test(n) && /[A-Za-z]/.test(n)) || /[^\w./:-]/.test(n)) && !/^[A-Z][A-Z0-9_]*$/.test(n) && !/^(?:utf-?[\w-]+|base64\w*|(?:sha|aes|hs|rs|es|p|ed)-?\d[\w-]*)$/i.test(n);
+const brezGesla = (izraz: string) => ![...izraz.matchAll(/"([^"]*)"|'([^']*)'/g)].some((m) => jeNizGesla(m[1] ?? m[2]!));
+/** Dobesedni niz kot vrednost: prazen, kratko locilo ali pike, pot, zakrito z zvezdicami, napis vmesnika. */
+const jeNavadenNiz = (n: string, ime: string) => jeSklic(n) || /^(?:[^\p{L}\p{N}]{0,3}|[*•.…-]+|\/[a-z./:-]*|\*{3}[A-Z]*\*{3})$/u.test(n) || (/^\p{Lu}\p{L}*(?: \p{L}+)+[.…!?]?$/u.test(n) && IME_NAPISA.test(ime));
+
+/**
+ * Desna stran dodelitve je koda (branje iz okolja, klic, tip, predmet, zanikanje), pot ali napis vmesnika, ne vrednost skrivnosti. Zaprti svet
+ * (pregled 26. 12. 2026): izraz se prebere do konca, ne samo na zacetku; kar ni na seznamu, je skrivnost.
+ */
+function jeIzrazKode(v: string, glava: string): boolean {
+  // vecvrsticni niz se sele zacne
+  if (/^(?:"""|''')\s*$/.test(v)) return false;
+  const ime = glava.replace(/([a-z\d])(?=[A-Z])/g, "$1 ").toLowerCase();
+  let vOklepaju = false;
+  for (let prvi = true; ; prvi = false) {
+    const pred = /^(?:(?:await|new|typeof)\s+|!+|\((?!.*=>)\s*)*/.exec(v)![0];
+    v = v.slice(pred.length);
+    vOklepaju ||= pred.includes("(");
+    const niz = /^(?:"([^"]*)"|'([^']*)')/.exec(v);
+    // golo ime je koda samo sredi izraza ali za »!«; tam ga mora potrditi polje (!user.password) ali ime stikala (showPassword)
+    const golo = !prvi || (pred.includes("!") && IME_NAPISA.test(ime)) ? IME_V_KODI : pred.includes("!") ? POLJE_V_KODI : null;
+    const klic = niz ? null : SKLIC_V_KODI.exec(v) ?? KLIC.exec(v) ?? SKUPINA.exec(v) ?? PUSCICA.exec(v) ?? golo?.exec(v);
+    const m = niz ?? klic ?? TIP.exec(v);
+    if (!m) return false;
+    if (niz ? !jeNavadenNiz(niz[1] ?? niz[2]!, ime) : !brezGesla(m[0]) || ZETON_V_SKUPINI.test(m[0])) return false;
+    const ostanek = vOklepaju ? v.slice(m[0].length).replace(ZA_OKLEPAJEM, "") : v.slice(m[0].length);
+    const naprej = /^\s*(?:\|\||&&|\?\?|[=!]==?|=>|[|&?:+=]|(?:as|or)\s)\s*/.exec(ostanek)?.[0];
+    if (naprej === undefined) return klic ? KONEC_IZRAZA.test(ostanek) : /^\s*(?:$|[;,)\]}"'`<]|\/[/*]|#)/.test(ostanek) && KONEC_IZRAZA.test(ostanek);
+    v = ostanek.slice(naprej.length);
+    if (!v) return true;
+  }
+}
 
 /** Vzorci kljucev in gesel (isti nabor kot tests/preverba skrivnosti v Safeer repozitorijih) in kartice/IBAN. */
 export function jeSkrivnost(besedilo: string): boolean {
@@ -103,7 +164,7 @@ export function jeSkrivnost(besedilo: string): boolean {
   if (/\b[a-z][a-z0-9+.-]{0,40}:\/\/[^\s:@/]{1,100}:[^\s/@]{1,200}@/i.test(s) || /\bAuthorization["']?\s*[:=]\s*["']?(?:Basic|Token)\s+[A-Za-z0-9+/=._-]{8,}/i.test(s)) return true;
   // ime spremenljivke okolja (DB_PASSWORD=..., MY_API_KEY: ...): »_« pred besedo za \b ni meja
   // nasteto je, kaj je skrivnost: STORAGE_KEY, SORT_KEY in MAX_TOKEN niso; izraz v kodi (process.env.X, await f(), polje.value) in napis niso vrednost
-  for (const m of s.matchAll(/\b\w*(?:password|passwd|_pass|_pwd|secret|geslo|(?:api|private|access|secret|encryption|signing)_?key|(?:auth|access|refresh|bot|api|gh)_?token)["']?\s*[:=]\s*(?=(\S{3,200}[^\n]{0,80}))/gi)) if (!jeIzrazKode(m[1]!) || jeOkoljska(m[0], m[1]!)) return true;
+  for (const m of s.matchAll(/\b\w*(?:password|passwd|_pass|_pwd|secret|geslo|(?:api|private|access|secret|encryption|signing)_?key|(?:auth|access|refresh|bot|api|gh)_?token)["']?\s*[:=]\s*(?=(\S{3,200}[^\n]{0,300}|[{([] [^\n]{1,300}))/gi)) if (jeOkoljska(m[0]) ? !jeSklicVKodi(m[1]!) : !jeIzrazKode(m[1]!, `${/["'][^"'\n]{0,40}$/.exec(s.slice(Math.max(0, m.index - 41), m.index))?.[0] ?? ""}${m[0]}`)) return true;
   // splosno ime okolja (GITHUB_TOKEN, DEPLOY_KEY) samo z vrednostjo iz crk in stevk brez locil
   if (/\b[A-Z][A-Z0-9_]*_(?:TOKEN|KEY)["']?\s*[:=]\s*["']?(?=[A-Za-z]*\d)(?=\d*[A-Za-z])[A-Za-z0-9]{6,}(?![\w.(-])/.test(s)) return true;
   if (/\b(?:geslo|gesla|password|passwd|pin|pincode|api[ _-]?key|apikey|token|secret|skrivnost|kljuc|ključ)\b\s*(?:je|is|:|=)\s*(?!(?:process|os|import|config|env)\.)\S{3,}/i.test(s)) return true;

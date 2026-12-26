@@ -131,12 +131,16 @@ function jeAlfanumericni(znak: string): boolean {
   return (k >= 48 && k <= 57) || (k >= 65 && k <= 90) || (k >= 97 && k <= 122);
 }
 
-/**
- * Znanih oblik kljucev/zetonov: sk-ant-..., sk-..., AIza..., ya29...., ghp_..., github_pat_..., xox?-..., AKIA..., JWT. Za vezajem je glava
- * JWT omejena: brez meje niz »eyJ-eyJ-...« zahteva kvadraten cas (pregled 26. 12. 2026: 80.000 znakov 9 s).
- */
+/** Znanih oblik kljucev/zetonov: sk-ant-..., sk-..., AIza..., ya29...., ghp_..., github_pat_..., xox?-..., AKIA...; JWT ima svoj izraz. */
 const ZNANI_KLJUCI =
-  /(?<![A-Za-z0-9_])(?:sk-ant-[A-Za-z0-9_-]{10,}|sk-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|ya29\.[0-9A-Za-z._-]{15,}[0-9A-Za-z_-]|gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{20,}|xox[A-Za-z]-[0-9A-Za-z_-]{10,}|AKIA[0-9A-Z]{16}|(?:(?<!-)eyJ[A-Za-z0-9_-]{10,}|eyJ[A-Za-z0-9_-]{10,300})\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})(?![A-Za-z0-9_-])/g;
+  /(?<![A-Za-z0-9_])(?:sk-ant-[A-Za-z0-9_-]{10,}|sk-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|ya29\.[0-9A-Za-z._-]{15,}[0-9A-Za-z_-]|gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{20,}|xox[A-Za-z]-[0-9A-Za-z_-]{10,}|AKIA[0-9A-Z]{16})(?![A-Za-z0-9_-])/g;
+/**
+ * JWT in sifriran JWE (drugi del ni »eyJ«), tudi za vezajem (»x-eyJ...«) in z glavo poljubne dolzine (veriga potrdil x5c). Pogled naprej od
+ * zacetka niza najprej potrdi, da nizu sledita se dva dela: iskanje »eyJ« za vsakim vezajem je bilo na »eyJ-eyJ-...« kvadratno (pregled
+ * 26. 12. 2026: 80.000 znakov 9 s). $1 je predpona pred prvim »eyJ«; vzame vso verigo delov, sicer bi za
+ * prvimi tremi ostala telo in podpis naslednjega zetona. Isti izraz rabi zakrijZnaneSkrivnosti (cilj-naloge.ts).
+ */
+export const JWT = /(?<![\w-])(?=[\w-]+\.[\w-]{5,}\.[\w-]{5,})((?:[\w-]*?-)??)eyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]{5,}(?:\.[\w-]{5,})*/g;
 
 /** Dolgi nizi 32+ znakov hex/base64 takoj za besedami kljuc/ključ/token/key/secret/zeton/žeton. */
 const KLJUC_PO_BESEDI =
@@ -162,9 +166,11 @@ const jeVidetiGeslo = (v: string) => {
 
 // pogled nazaj: brez njega dolg niz teh znakov (»password=))))...x«) zahteva kvadraten cas
 const ZAKLJUCNI_ZNAKI_GESLA = /(?<![,;.)}\]"'])[,;.)}\]"']+:?$/;
-/** Znak za vecvrsticno vrednost v YAML; vrednost je v naslednjih vrsticah. */
+/** Znak za vecvrsticno vrednost v YAML; vrednost je v naslednjih vrsticah in jo zakrije zakrijBloke. */
 const BLOK_YAML = /^[|>](?:[+-]?\d?|\d[+-])$/;
-const ZE_OZNAKA = /^\[[A-Z0-9-]+\]$/;
+const GLAVA_BLOKA = /(?<![A-Za-z0-9_])["']?(?:geslo|password|passwd|pass|pwd)["']?[ \t]*:[ \t]*(?:[!&]\S*[ \t]+)*[|>](?:[+-]?\d?|\d[+-])[ \t]*(?:#.*)?$/i;
+/** Oznaka prejsnjega prehoda (besedilo iz Zeda gre skozi filter veckrat); brez tega je »[GESLO]« vsakic dobil se en oklepaj. */
+const ZE_OZNAKA = /^\[(?:zakrito|KLJUC|GESLO|KARTICA|IBAN)\][^\p{L}\p{N}]*$/u;
 
 /** Kandidati placilnih kartic (13 do 19 stevk z ali brez presledkov/pomislajev). */
 const KARTICA_KANDIDAT = /(?<![0-9A-Za-z+])(\d(?:[ -]?\d){12,18})(?![0-9A-Za-z])/g;
@@ -178,6 +184,33 @@ const TELEFON_VZOREC =
   /(?<![0-9A-Za-z+])(?:\+[1-9]\d{0,2}(?:[ \t()-]*\d){7,13}|00[1-9]\d{0,2}(?:[ \t()-]*\d){7,13}|0[1-9](?:[ \t/-]?\d){7})(?![0-9A-Za-z])/g;
 
 const PSEVDONIM_VZOREC = /\[(?:E-POSTA|TELEFON)-\d+\]/g;
+
+/** Vecvrsticno geslo v YAML (»password: |«): globlje zamaknjene vrstice pod glavo, vsaka s svojo oznako, da stevilo vrstic ostane. */
+function zakrijBloke(besedilo: string, kategorije: Record<Kategorija, number>): string {
+  if (!/[|>][+\d-]{0,2}[ \t]*(?:#.*)?\r?$/m.test(besedilo)) return besedilo;
+  // znak razlike ali navedka (+, -, >) pred vrstico zamika ne spremeni
+  const zamik = (v: string) => v.replace(/^[+>-]/, " ").search(/\S/);
+  let glava = Infinity;
+  /** Izpis orodja ima lahko pred vsako vrstico stevilko (»12: «, izpisi-orodij). */
+  let ostevilceno = true;
+  return besedilo
+    .split("\n")
+    .map((cela) => {
+      const stevilka = (ostevilceno || glava === Infinity ? /^\d{1,7}: /.exec(cela)?.[0] : "") ?? "";
+      const v = cela.slice(stevilka.length);
+      const z = zamik(v);
+      if (z < 0) return cela;
+      if (z > glava) {
+        if (ZE_OZNAKA.test(v.slice(z).trim())) return cela;
+        kategorije.geslo += 1;
+        return stevilka + v.replace(/^([+>-]?[ \t]*)\S.*?(\r?)$/, "$1[GESLO]$2");
+      }
+      glava = GLAVA_BLOKA.exec(v.replace(/\r$/, ""))?.index ?? Infinity;
+      ostevilceno = stevilka !== "";
+      return cela;
+    })
+    .join("\n");
+}
 
 function zakrijIban(besedilo: string, kategorije: Record<Kategorija, number>): string {
   const zacetekVzorec = /(?<![A-Za-z0-9])([A-Za-z]{2})(\d{2})/g;
@@ -251,8 +284,8 @@ export function filtrirajIzhod(besedilo: string, moznosti: MoznostiFiltra): Izid
     kategorije.kljuc += 1;
     return "[KLJUC]";
   });
-  // brez imena in s cisto predlogo (`redis://:${geslo}@${host}`) je koda, `${X:-geslo}` ne; shema je omejena: brez meje je niz »a.a.a...« iz tuje datoteke zahteval kvadraten cas (pregled 26. 12. 2026: 100.000 znakov 12 s)
-  izhod = izhod.replace(/\b([a-z][a-z0-9+.-]{0,40}:\/\/)(?:[^\s:@/]+:|:(?!\$\{[^{}:"'`\s=?+-]*\}@))[^\s/]+@/gi, (_c, shema: string) => {
+  // geslo iz samih predlog (`redis://:${cfg?.geslo}@h`, `${a}${b}`) je koda, `${X:-geslo}` ne; shema je omejena: brez meje je niz »a.a.a...« iz tuje datoteke zahteval kvadraten cas (pregled 26. 12. 2026: 100.000 znakov 12 s)
+  izhod = izhod.replace(/\b([a-z][a-z0-9+.-]{0,40}:\/\/)[^\s:@/]*:(?!(?:\$\{(?:[^{}:"'`\s=?+-]|\?\.)*\})+@)[^\s/]+@/gi, (_c, shema: string) => {
     kategorije.geslo += 1;
     return `${shema}[GESLO]@`;
   });
@@ -267,6 +300,11 @@ export function filtrirajIzhod(besedilo: string, moznosti: MoznostiFiltra): Izid
     return "[KLJUC]";
   });
 
+  izhod = izhod.replace(JWT, (_celota, predpona: string) => {
+    kategorije.kljuc += 1;
+    return `${predpona}[KLJUC]`;
+  });
+
   // 2. Dolgi hex/base64 nizi (32+ znakov) takoj za besedami kljuc/token/key/secret (vedno, brez obnove).
   izhod = izhod.replace(KLJUC_PO_BESEDI, (_celota, predpona: string) => {
     kategorije.kljuc += 1;
@@ -274,17 +312,18 @@ export function filtrirajIzhod(besedilo: string, moznosti: MoznostiFiltra): Izid
   });
 
   // 3. Gesla po vzorcih geslo:, password=, pass: do konca besede (vedno, brez obnove).
+  izhod = zakrijBloke(izhod, kategorije);
   izhod = izhod.replace(GESLO_VZOREC, (celota, predpona: string, surovaVrednost: string) => {
     const zakljucek = surovaVrednost.match(ZAKLJUCNI_ZNAKI_GESLA)?.[0] ?? "";
     const jedro = zakljucek ? surovaVrednost.slice(0, -zakljucek.length) : surovaVrednost;
-    if (!jedro || ZE_OZNAKA.test(jedro) || BLOK_YAML.test(jedro)) return celota;
+    if (!jedro || ZE_OZNAKA.test(surovaVrednost) || BLOK_YAML.test(jedro)) return celota;
     kategorije.geslo += 1;
     return `${predpona}[GESLO]${zakljucek}`;
   });
   izhod = izhod.replace(GESLO_JE_VZOREC, (celota, predpona: string, surovaVrednost: string) => {
     const zakljucek = surovaVrednost.match(ZAKLJUCNI_ZNAKI_GESLA)?.[0] ?? "";
     const jedro = zakljucek ? surovaVrednost.slice(0, -zakljucek.length) : surovaVrednost;
-    if (!jedro || ZE_OZNAKA.test(jedro) || !jeVidetiGeslo(jedro)) return celota;
+    if (!jedro || ZE_OZNAKA.test(surovaVrednost) || !jeVidetiGeslo(jedro)) return celota;
     kategorije.geslo += 1;
     return `${predpona}[GESLO]${zakljucek}`;
   });

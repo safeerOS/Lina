@@ -43,8 +43,9 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { filtrirajIzhod } from "./izhodni-filter.ts";
-import { jeOkoljska, SKLIC } from "./spomin.ts";
+import { jeOkoljska, jeSklic, jeSklicVKodi } from "./spomin.ts";
 import { filtrirajSkrivnosti } from "./spomin-nalog.ts";
+import { jeNakljucen, zakrijNastavitve, zakrijUkaze } from "./zakrij-nastavitve.ts";
 
 export const PROTOKOL_ACP = 1;
 export const NAJVEC_VRSTICA_ACP = 4 * 1024 * 1024;
@@ -454,12 +455,8 @@ const varno = (s: string) => varnoZnaki(s.slice(0, 200));
 /** Kot varno, z daljso mejo (shema orodja). */
 const varnoDolgo = (s: string, meja: number) => (s.length > meja ? `${varnoZnaki(s.slice(0, meja))} …` : varnoZnaki(s));
 const PEM_BLOK = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|$)/g;
-/**
- * V teh datotekah ni kode: vrednost za imenom iz SKRIVNO_IME je vedno skrivnost. Drugod je skrivnost samo niz, ki je tak videti (jeNizSkrivnosti).
- * shortcut: seznam imen in oblik zapisa ni popoln (AGENTS.md, »Lina v Zedu«); ko bo treba vec, zakrij vse vrednosti nastavitev ali pred posiljanjem vprasaj.
- */
-const NASTAVITVE = /(?:\.(?:json[c5]?|ya?ml|toml|ini|cnf|cfg|conf|config|properties|env|tfvars)|(?:^|[/\\])\.env(?:\.[\w-]+)+)$/i;
-const YAML = /\.ya?ml$/i;
+/** V teh datotekah ni kode: o vrednosti odloca zakrij-nastavitve.ts. Pravila za kodo (zakrijPoImenu) veljajo za vse datoteke in za besedilo pogovora. */
+const NASTAVITVE = /(?:\.(?:json[c5]?|ya?ml|toml|ini|cnf|cfg|conf|config|properties|env|tfvars|xml|plist)|(?:^|[/\\])\.env(?:\.[\w-]+)+)$/i;
 const LOCILO = "(?::=|!?={1,3}>?|:)";
 const SKRIVNO_IME = `(?:geslo|password|passwd|passphrase|pass|pwd|secret|token|credentials?|(?:api|private|access|secret|encryption|signing|account|client|master|shared)[_-]?key)`;
 /**
@@ -468,68 +465,89 @@ const SKRIVNO_IME = `(?:geslo|password|passwd|passphrase|pass|pwd|secret|token|c
  */
 /** Za locilom ali narekovajem sredi vrednosti: ce sledi »ime=«, je vrednosti konec. */
 const NI_NOVO_IME = `(?!["']?[A-Za-z_][\\w.-]*["']?[ \\t]*[:=])`;
-const IME_IN_VREDNOST = new RegExp(`(?<![\\w.$-])([\\w.$-]*?(?:${SKRIVNO_IME}|(key|auth))["']?[ \\t]{0,8}${LOCILO}[ \\t]{0,8})("(?:[^"\\\\\\n]|\\\\.)*"(?!\\w)|'(?:[^'\\\\\\n]|\\\\.)*'(?!\\w)|(?:[^\\s,;]|[,;]${NI_NOVO_IME})[^\\s"',;]*(?:["',;]+${NI_NOVO_IME}[^\\s"',;]+)*)`, "gi");
+/** Znak vrednosti ali cel ukaz s presledki: "$A"$(echo geslo). */
+const KOS = `\\$\\([^()\\n]{0,300}\\)|[^\\s"',;]`;
+const IME_IN_VREDNOST = new RegExp(`(?<![\\w.$-])([\\w.$-]*?(?:${SKRIVNO_IME}|(key|auth))["']?[ \\t]{0,8}${LOCILO}[ \\t]{0,8})("""[^"]*"""|'''[^']*'''|\`[^\`\\n]*\`|"(?:[^"\\\\\\n]|\\\\.)*"(?![\\w'$])|'(?:[^'\\\\\\n]|\\\\.)*'(?![\\w"$])|\\$(?:\\([^()\\n]{0,300}\\)|\\{[^{}\\n]{0,300}\\})[^\\s"',;]*|(?:[^\\s,;]|[,;]${NI_NOVO_IME})(?:${KOS})*(?:["',;]+${NI_NOVO_IME}(?:${KOS})+)*)`, "gi");
 /** Sklic, prazno, »...«, stikalo, stevilo, razlicica paketa ali zacetek predmeta: ni skrivnost niti v nastavitvah. */
 const NI_VREDNOST = /^(?:(?:[^\p{L}\p{N}]{0,3}|[.…*•/-]+|(?:\.{3}|[[{(])[\s[\]{}(),;"'.…]*)$|[|>](?:[+-]?\d?|\d[+-])$|\$[A-Z_]+$|%[A-Z_]+%$|\{\{|(?:true|false|null|none|yes|no|on|off|read|write|include|omit|same-origin|inherit|latest|string|number|boolean)$|\d{1,6}$|[\^~<>=]{0,2}\d{1,4}(?:\.\d{1,6}){1,3}(?:-[a-z]+[.\d]*)?$|\p{L}+(?: \p{L}+)+[.…!?]?$)/iu;
 /** Cele besede, ki se koncajo na »pass« (ne »tokenpass«, »openpass«). */
 const NI_IME = new RegExp(`(?:^|[^A-Za-z])(?:compass|encompass|bypass|trespass|surpass|overpass|underpass)["']?[ \\t]*${LOCILO}[ \\t]*$`, "i");
 const IME_GESLA = new RegExp(`(?:geslo|password|passwd|passphrase|secret_?key|(?:^|[^A-Za-z])(?:pass|pwd))["']?[ \\t]*${LOCILO}[ \\t]*$`, "i");
-/** Niz v kodi za imenom gesla: beseda s stevko ali znakom. Pot, naslov, predloga in ime polja (»password2«) niso geslo; iz samih crk je lahko napis. */
+/** Niz v kodi za imenom gesla: beseda s stevko ali znakom. Pot, naslov, predloga, ime polja (»password2«) in ime z razlicico (»session-key-v2«) niso geslo; iz samih crk je lahko napis. */
 const jeGesloVKodi = (v: string): boolean =>
-  /^\S{4,}$/.test(v) && (/\d/.test(v) || /[^\p{L}\p{N}_./:!?*…-]/u.test(v)) && !/^(?:\.{0,2}\/|[a-z]+:\/\/|[{<%]|\$\{|[\w.-]*(?:geslo|password|passwd|pwd)\d?$)/i.test(v);
+  /^\S{4,}$/.test(v) && !/^[a-z]+(?:[-_.:][a-z]+)+[-_.]v\d{1,3}$/i.test(v) && (/\d/.test(v) || /[^\p{L}\p{N}_./:!?*…-]/u.test(v)) && !/^(?:\.{0,2}\/|[a-z]+:\/\/|[{<%]|[\w.-]*(?:geslo|password|passwd|pwd)\d?$)/i.test(v);
 /** 16+ znakov brez presledka, s crko in stevko ter mesanimi crkami ali locili; ime iz besed (»lina-pogovor-v2«) ni skrivnost. */
 const jeNizSkrivnosti = (v: string): boolean => /^\S{16,}$/.test(v) && /\d/.test(v) && ((/[a-z]/.test(v) && /[A-Z]/.test(v)) || /^[0-9a-f]{32,}$/i.test(v));
-/** Blok ali vrednost v naslednji vrstici (YAML): »geslo: |« in »geslo:«, tudi s komentarjem in s koncem vrstice CRLF. */
-const YAML_VREDNOST_SPODAJ = new RegExp(`^( *(?:- +)?)["']?[\\w.-]*${SKRIVNO_IME}["']?:(?:[ \\t]*([|>][+\\d-]*))?(?:[ \\t]+#.*|[ \\t]*)\\r?$`, "i");
-/** Vecvrsticne vrednosti v YAML; pred filtrom, ki bi v glavi zakril znak bloka ali komentar in s tem skril, da je vrednost nizje. */
-function zakrijYaml(besedilo: string): string {
-  const vrstice = besedilo.split("\n");
-  const zakrij = (i: number) => void (vrstice[i] = vrstice[i]!.replace(/\S[^\n]*?(?=\r?$)/, "[zakrito]"));
-  for (let i = 0; i < vrstice.length; i++) {
-    const m = YAML_VREDNOST_SPODAJ.exec(vrstice[i]!);
-    if (!m) continue;
-    const globlje = (v: string | undefined) => v !== undefined && v.search(/\S/) > m[1]!.length;
-    // brez »|« je spodaj lahko predmet ali seznam: skrivnost je samo gola vrednost
-    if (!m[2]) { if (globlje(vrstice[i + 1]) && !/^\s*(?:- |[\w."'-]+:(?:\s|$)|[#{[])/.test(vrstice[i + 1]!)) zakrij(i + 1); continue; }
-    while (globlje(vrstice[i + 1]) || vrstice[i + 1]?.trim() === "") if (vrstice[++i]!.trim()) zakrij(i);
-  }
-  return vrstice.join("\n");
-}
-/** Skrivnosti po imenu in vrsti datoteke. V kodi vrednost brez narekovajev ni skrivnost, razen »IME=vrednost« kot v lupini. */
-function zakrijPoImenu(besedilo: string, ime: string): string {
-  const nastavitve = NASTAVITVE.test(ime);
+/** Skrivnosti po imenu v kodi in besedilu: vrednost brez narekovajev ni skrivnost, razen »IME=vrednost« kot v lupini. */
+function zakrijPoImenu(besedilo: string): string {
   return besedilo.replace(IME_IN_VREDNOST, (vse, glava: string, splosno: string | undefined, vrednost: string) => {
-    const q = /^(["'])[^]*\1$/.test(vrednost) ? vrednost[0]! : "";
-    const v = q ? vrednost.slice(1, -1) : vrednost;
-    // v YAML je »!Ref«, »*sidro«, »&sidro« in »# komentar« brez narekovajev vedno oznaka, ne vrednost
-    const okolje = !splosno && jeOkoljska(glava, v);
+    const q = /^("""|'''|["'`])[^]*\1$/.exec(vrednost)?.[1] ?? "";
+    const v = q ? vrednost.slice(q.length, -q.length) : vrednost;
+    // sklici v nizu so koda, geslo je lahko samo ostanek; nizi, ki se v lupini stikajo ("$A"'geslo'), so ena vrednost
+    const niz = /^["'`]/.test(vrednost);
+    const goli = niz ? v.replace(/["'`]/g, "").replace(/\$\{[^{}]*\}|\$[A-Z_]\w*/g, (m) => (jeSklic(m) ? "" : m)).trim() : v;
+    const okolje = !splosno && jeOkoljska(glava);
     const geslo = IME_GESLA.test(glava);
-    if (steviloMask(v) || NI_IME.test(glava) || (NI_VREDNOST.test(v) && !(okolje && geslo && /^\d{4,}$/.test(v))) || SKLIC.test(v) || (!q && /^[!*&#]/.test(v) && YAML.test(ime))) return vse;
-    if (!(nastavitve && !splosno) && !okolje && !(q !== "" && geslo && jeGesloVKodi(v)) && !(jeNizSkrivnosti(v) && (q !== "" || nastavitve || /^[\w+/=-]+$/.test(v)))) return vse;
-    return `${glava}${q}[zakrito]${q}`;
+    // oznaka sama je ze zakrita vrednost; ob drugem besedilu je ostanek skrivnosti ali jo je podtaknil avtor datoteke (pregled 26. 12. 2026)
+    const ostanek = steviloMask(v) > 0 && /[\p{L}\p{N}]/u.test(goli.replace(MASKE, "").replace(/\$\((?:echo|printf)[\s"']*\)/g, ""));
+    if ((steviloMask(v) && !ostanek) || NI_IME.test(glava) || (NI_VREDNOST.test(v) && !(okolje && geslo && /^\d{4,}$/.test(v))) || jeSklicVKodi(vrednost)) return vse;
+    if (!okolje && !(niz && (ostanek || (geslo && jeGesloVKodi(goli)))) && !(jeNizSkrivnosti(goli) && (niz || /^[\w+/=-]+$/.test(v)))) return vse;
+    // vecvrsticni niz ohrani stevilo vrstic
+    return `${glava}${q}${v.replace(/\S[^\n]*/g, "[zakrito]")}${q}`;
   });
 }
-/** Vrstice datoteke za poziv: skrivnosti so zakrite v celi datoteki, stevilke vrstic ostanejo. */
-export function zakriteVrstice(besedilo: string, ime = ""): string[] {
+/** Vrstice datoteke za poziv: skrivnosti so zakrite v celi datoteki, stevilke vrstic ostanejo. delna = izsek brez zacetka datoteke. */
+export function zakriteVrstice(besedilo: string, ime = "", delna = false): string[] {
   // nevidne znake odstrani ze izhodni filter; tu pred iskanjem glave kljuca iz istega razloga
   const brez = besedilo.replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}\uFFFC]/gu, "").replace(PEM_BLOK, (m) => m.split("\n").map(() => "[KLJUC]").join("\n"));
-  return zakrijPoImenu(filtrirajIzhod(YAML.test(ime) ? zakrijYaml(brez) : brez, { vsebinaKlica: true }).besedilo, ime).split("\n");
+  // nastavitve pred filtrom: ta bi za golim imenom zakril samo prvo besedo ali komentar in s tem skril, kje je vrednost
+  const f = filtrirajIzhod(zakrijUkaze(NASTAVITVE.test(ime) ? zakrijNastavitve(brez, ime, delna) : brez), { vsebinaKlica: true }).besedilo;
+  // ostanek niza v narekovajih, kjer je filter zakril samo prvo besedo gesla
+  return zakrijPoImenu(f.replace(/(["'])\[GESLO\][^"'\n]*\1/g, "$1[GESLO]$1")).split("\n");
 }
 /** Vsaj 40 znakov base64 z veliko in malo crko ter vsaj dvema stevkama: vrstica telesa kljuca (PEM, OpenSSH, PGP, JSON), ne pot ali ime (ob njiju je pika ali @). */
 const jeTeloKljuca = (v: string) => (v.match(/(?<![A-Za-z0-9+/.@])[A-Za-z0-9+/]{40,}(?![A-Za-z0-9+/.])/g) ?? []).some((n) => /[A-Z]/.test(n) && /[a-z]/.test(n) && (n.match(/\d/g)?.length ?? 0) >= 2);
+/** Cela vrstica je en sam nakljucen niz base64 z veliko in malo crko: kos telesa kljuca, tudi krajsi od 40 znakov; ime in pot sta iz besed. */
+const jeKosKljuca = (v: string) => /^\s*[A-Za-z0-9+/]{8,}={0,2}\s*$/.test(v) && /[A-Z]/.test(v) && /[a-z]/.test(v) && jeNakljucen(v.trim());
 /**
  * Izsek, ki ga je uporabnik izbral v urejevalniku: vrstice iz sredine kljuca nimajo glave, zato jih prepozna vsebina. Datoteka na disku tu ni
  * merilo: urejevalnik ima lahko neshranjene ali zamaknjene vrstice, izsek je lahko tudi zunaj projekta (pregled 26. 12. 2026).
- * shortcut: manj kot 40 znakov iz sredine ene vrstice kljuca se ne prepozna; ce bo Zed poslal celo vsebino, primerjaj z njo.
  */
 export function zakrijIzsek(besedilo: string, ime = ""): string {
-  const vrstice = zakriteVrstice(besedilo, ime);
-  const zakrita = vrstice.map(jeTeloKljuca);
+  const vrstice = zakriteVrstice(besedilo, ime, true);
+  const izvirne = besedilo.split("\n");
+  // telo, ki ga je ze zakrilo pravilo za nastavitve (vrstica brez cesarkoli drugega), ostane oznaceno kot kljuc
+  const zakrita = vrstice.map((v, i) => jeTeloKljuca(v) || jeKosKljuca(v) || (jeTeloKljuca(izvirne[i] ?? "") && !/[\p{L}\p{N}]/u.test(v.replace(MASKE, ""))));
   // krajsa prva ali zadnja vrstica telesa se prepozna samo ob sosednji; beseda iz malih crk ostane
   const sosednja = (i: number, sosed: number) => { if (zakrita[sosed] && /^\s*(?:[a-z]*[A-Z0-9+/][A-Za-z0-9+/]*={0,2}|[a-z]+={1,2})\s*$/.test(vrstice[i]!)) zakrita[i] = true; };
   for (let i = 1; i < vrstice.length; i++) sosednja(i, i - 1);
   for (let i = vrstice.length - 2; i >= 0; i--) sosednja(i, i + 1);
   return vrstice.map((v, i) => (zakrita[i] ? "[KLJUC]" : v)).join("\n");
+}
+/** Vrstica nastavitev: »ime: vrednost«, »ime = vrednost«, »- postavka«, opomba, razdelek. */
+const VRSTICA_NASTAVITEV = /^\s*(?:[#;[]|---|-\s|["']?[\w./-]+["']?\s*(?::(?:\s|$)|=(?![=>])))/;
+const VRSTICA_KODE = /[;{(]\s*$|^\s*(?:[)}\]]+[;,)]*\s*$|(?:import|from|export|const|let|var|function|def|class|return|if|for|while|public|private|package|fun|val|async|try|else)\b)/;
+/**
+ * Izid orodja MCP za poziv: zakrit kot datoteka in sele nato odrezan. Vrste ne pove nihce, zato jo pove ime datoteke v argumentih ali vsebina
+ * (JSON; vsaj polovica vrstic je nastavitev in manj kot desetina koda: med 11.905 datotekami kode se zmoti v 1,1 %, vseh 57 yml prepozna).
+ * Sicer veljajo pravila za kodo.
+ */
+function zakrijIzid(besedilo: string, argumenti: unknown): string {
+  // izid ima lahko 4 MB: za rezom ostane dovolj, da je skrivnost na meji cela
+  const t = besedilo.slice(0, 2 * NAJVEC_IZIDA_MCP);
+  if (/^\s*(?:\{\s*"|\[\s*(?:["{]|\[\s*["{[\d]))/.test(t)) {
+    // vsebina datoteke je pogosto ubezni niz v JSON; zadnji je lahko odrezan sredi ubeznega znaka
+    const nizi = t.replace(/"(?:[^"\\\n]|\\.)*(?:"|\\?$)/g, (m) => {
+      if (!/\\[n"]/.test(m)) return m;
+      for (const cel of [m, `${m.replace(/\\(?:u[\da-f]{0,3})?$/i, "")}"`]) try { return JSON.stringify(zakrijIzid(JSON.parse(cel), argumenti)); } catch { /* naslednja oblika */ }
+      return '"[zakrito]"';
+    });
+    return zakriteVrstice(nizi, "izid.json", true).join("\n");
+  }
+  const vrstice = t.split("\n").filter((v) => v.trim());
+  const delez = (r: RegExp) => vrstice.filter((v) => r.test(v)).length / vrstice.length;
+  const vrsta = delez(VRSTICA_NASTAVITEV) >= 0.5 && delez(VRSTICA_KODE) < 0.1 ? "izid.yaml" : "";
+  return zakriteVrstice(t, [...JSON.stringify(argumenti ?? {}).matchAll(/"([^"\\]{1,300})"/g)].map((m) => m[1]!).find((n) => NASTAVITVE.test(n)) ?? vrsta, true).join("\n");
 }
 /** Potrdilo zapisa v shranjenem pogovoru; model ga v svojem besedilu ne more ponarediti (poteza ga iz njega odstrani). */
 const POTRJENO = "✓ Zapisano: ";
@@ -1154,7 +1172,8 @@ export class AgentAcp {
       seja.dovoljenaOrodja.clear();
       return konec("failed", "Klic ni bil izveden: strežnik je orodje med pogovorom spremenil. V naslednjem sporočilu ga bom prebrala na novo.", false);
     }
-    const v = r.besedilo.length > NAJVEC_IZIDA_MCP ? `${r.besedilo.slice(0, NAJVEC_IZIDA_MCP).replace(/[\uD800-\uDBFF]$/, "")}\n(prvih ${NAJVEC_IZIDA_MCP} od ${r.besedilo.length} znakov)` : r.besedilo;
+    const zakrit = zakrijIzid(r.besedilo, k.argumenti);
+    const v = Math.max(zakrit.length, r.besedilo.length) > NAJVEC_IZIDA_MCP ? `${zakrit.slice(0, NAJVEC_IZIDA_MCP).replace(/[\uD800-\uDBFF]$/, "")}\n(prvih ${NAJVEC_IZIDA_MCP} od ${r.besedilo.length} znakov)` : zakrit;
     return konec(r.ok ? "completed" : "failed", v || "(prazen izid)");
   }
 
