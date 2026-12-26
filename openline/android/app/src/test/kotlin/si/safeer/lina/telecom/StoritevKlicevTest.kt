@@ -394,19 +394,21 @@ class StoritevKlicevTest {
         assertEquals(1, k.prevzemov)
     }
 
-    @Test fun `neuspel prevzem se ob naslednji spremembi klica poskusi znova, razlog je zapisan enkrat`() = Okolje().use { o ->
+    @Test fun `neuspel prevzem se ob naslednji spremembi klica poskusi znova, prevzet klic nima zapisa`() = Okolje().use { o ->
         o.prevzem = Prevzem.POMOCNIK_NE_TECE
         val k = o.dohodni(b)
         o.napredi(26_000)
         k.podrobnostiSpremenjene()
         o.napredi(1_000)
         assertEquals(2, k.prevzemov)
-        assertEquals(listOf(RingTimeoutGate.NI_POMOCNIKA), o.razlogi())
+        assertEquals(emptyList(), o.razlogi())
         o.prevzem = Prevzem.USPE
         k.podrobnostiSpremenjene()
         o.napredi(2 * MIN)
         assertEquals(3, k.prevzemov)
         assertTrue(LinaCallGate.isAnnounced(k.id))
+        k.konec()
+        assertEquals(emptyList(), o.razlogi(), "pozneje prevzet klic ni neprevzet")
     }
 
     @Test fun `klica, ki ga je dvignil ali zavrnil uporabnik, nova presoja ne vzame`() = Okolje().use { o ->
@@ -428,7 +430,26 @@ class StoritevKlicevTest {
         assertEquals(0 to 0, k.prevzemov to k.zavrnjen, "klic zvoni uporabniku")
         k.podrobnostiSpremenjene()
         o.napredi(MIN)
+        assertEquals(emptyList(), o.razlogi(), "dokler zvoni, ga uporabnik se lahko dvigne")
+        k.konec()
         assertEquals(listOf(o.niz(R.string.call_not_taken_other_app)), o.razlogi())
+    }
+
+    @Test fun `klic, ki ga Lina ni prevzela, uporabnik pa ga je dvignil sam, ni neprevzet`() = Okolje().use { o ->
+        o.prevzem = Prevzem.POMOCNIK_NE_TECE
+        val k = o.dohodni(b)
+        o.napredi(26_000)
+        k.dvigneUporabnik().konec()
+        assertEquals(emptyList(), o.razlogi())
+    }
+
+    @Test fun `sistem odklopi storitev med zvonjenjem, razlog neprevzetega klica se ne izgubi`() = Okolje().use { o ->
+        o.prevzem = Prevzem.POMOCNIK_NE_TECE
+        o.dohodni(b)
+        o.napredi(26_000)
+        o.s.onDestroy()
+        o.napredi(0)
+        assertEquals(listOf(RingTimeoutGate.NI_POMOCNIKA), o.razlogi())
     }
 
     @Test fun `klic druge aplikacije se konca pred iztekom, Lina dvigne kot obicajno`() = Okolje().use { o ->
@@ -748,24 +769,28 @@ class StoritevKlicevTest {
             o.napredi(MIN)
             k.podrobnostiSpremenjene()
             o.napredi(MIN)
-            assertEquals(o.razlog(), o.razlogi(), "neznana stevilka, en zapis na klic")
             assertEquals(0 to 0, k.prevzemov to k.zavrnjen, "klic zvoni uporabniku")
+            k.konec()
+            assertEquals(o.razlog(), o.razlogi(), "neznana stevilka, en zapis na klic")
         }
         Okolje(stik = true, vSiliPred = 4 * MIN).use { o ->
-            o.dohodni(b)
+            val k = o.dohodni(b)
             o.napredi(30_000)
+            k.konec()
             assertEquals(o.razlog(), o.razlogi(), "prvih 5 minut tudi znana")
         }
         Okolje(vSiliPred = 60 * MIN).use { o ->
             o.drugaAplikacija = true
-            o.dohodni(b)
+            val k = o.dohodni(b)
             o.napredi(MIN)
+            k.konec()
             assertEquals(o.razlog(), o.razlogi(), "tudi brez klica druge aplikacije je Lina ne bi prevzela")
         }
         Okolje().use { o ->
             val k = o.dohodni(b, Call.Details.PROPERTY_NETWORK_IDENTIFIED_EMERGENCY_CALL)
             o.napredi(2 * MIN)
             assertEquals(0 to 0, k.prevzemov to k.zavrnjen)
+            k.konec()
             assertEquals(o.razlog(), o.razlogi(), "povratni klic, ki ga je oznacilo omrezje")
         }
     }

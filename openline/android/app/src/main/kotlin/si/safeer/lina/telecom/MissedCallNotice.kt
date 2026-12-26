@@ -41,7 +41,7 @@ object MissedCallNotice {
         return count
     }
 
-    fun show(context: Context, callId: String, number: String) {
+    fun show(context: Context, callId: String, number: String, besedilo: Int = R.string.missed_while_lina) {
         if (!canShow(context)) {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             prefs.edit().putInt(KEY_UNSEEN, NoticePermission.nextUnseen(prefs.getInt(KEY_UNSEEN, 0), shown = false)).apply()
@@ -60,7 +60,7 @@ object MissedCallNotice {
         val notification = Notification.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_lina)
             .setContentTitle(context.getString(R.string.missed_title))
-            .setContentText(context.getString(R.string.missed_while_lina, who))
+            .setContentText(context.getString(besedilo, who))
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             // Javna razlicica (zaklenjen zaslon): samo dejstvo, brez stevilke.
             .setPublicVersion(

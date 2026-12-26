@@ -48,6 +48,10 @@ class GatewayInCallService : InCallService() {
         const val TAG = "GatewayInCallService"
         /** Lastnik 13. 12. 2026: »1 sekundo predenj Lina prevzame klic, da se lahko pripravi«. */
         const val PREDGRETJE_PRED_PREVZEMOM_MS = 1_000L
+        /** Uporabnik je klic zavrnil ali ga je sprejel na drugi napravi: ni zgresen. */
+        val KONEC_BREZ_ZGRESENEGA = setOf(
+            android.telecom.DisconnectCause.REJECTED, android.telecom.DisconnectCause.ANSWERED_ELSEWHERE, android.telecom.DisconnectCause.CALL_PULLED,
+        )
     }
 
     private val callbacks = mutableMapOf<Call, Call.Callback>()
@@ -68,7 +72,9 @@ class GatewayInCallService : InCallService() {
 
     /** Klici, zavrnjeni z zasedenim znakom, dokler jih Telecom ne odstrani. Samo glavna nit. */
     private val busyRejected = mutableSetOf<String>()
-    private val neprevzetiZapisani = HashSet<String>()
+    /** Zakaj Lina ob zvonjenju klica ni prevzela; presodi se ob koncu klica. Samo glavna nit. */
+    private val neprevzetiRazlog = HashMap<String, String>()
+    private val bilAktiven = HashSet<String>()
     // samostojni klici: konec gre tudi lokalnemu prehodu (zapis klica, ciscenje)
     private val lokalniKlici = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
@@ -177,7 +183,7 @@ class GatewayInCallService : InCallService() {
         LinaCallGate.setOwnedListener(null)
         // sistem je storitev odklopil (klic v sili): onCallRemoved ne pride. Klic, ki se traja, pride ob ponovni vezavi kot nov Call, stari vnos pa
         // bi Lini do konca procesa zasedal linijo, zadrzan pogovor in klic na racunalniku bi ostala odprta.
-        for (call in callbacks.keys) CallRegistry.callIdFor(call)?.let { pozabi(it, call) }
+        for (call in callbacks.keys) CallRegistry.callIdFor(call)?.let { presodiNeprevzet(it, call); pozabi(it, call) }
         super.onDestroy()
     }
 
@@ -211,16 +217,26 @@ class GatewayInCallService : InCallService() {
         callbacks.remove(call)?.let(call::unregisterCallback)
         if (callId != null) {
             learnWangiri(callId, call)
+            presodiNeprevzet(callId, call)
             busyRejected.remove(callId)
             scamChecked.remove(callId)
             nezeleniPreverjeni.remove(callId)
-            neprevzetiZapisani.remove(callId)
             pozdravPripravljen.remove(callId)
             ringStartedAt.remove(callId)
             UtisanMikrofon.uskladi(this, bilaLina = pozabi(callId, call))
             presodiZvonece()
         }
         super.onCallRemoved(call)
+    }
+
+    /**
+     * Zapis in obvestilo sele ob koncu klica (pred [pozabi], ki stanje pocisti): klic, ki ga je sprejel uporabnik ali pozneje Lina, je dobil
+     * zaseden znak ali ga je uporabnik zavrnil, ni neprevzet.
+     */
+    private fun presodiNeprevzet(callId: String, call: Call) {
+        val obravnavan = bilAktiven.remove(callId) || LinaCallGate.isOwned(callId) || LinaCallGate.isAnnounced(callId) ||
+            CallRegistry.wasBusyRejected(callId) || CallRegistry.wasRejected(callId) || call.details?.disconnectCause?.code in KONEC_BREZ_ZGRESENEGA
+        RingTimeoutGate.zapisNeprevzetega(neprevzetiRazlog.remove(callId), obravnavan)?.let { zapisiNeprevzet(callId, call, it) }
     }
 
     /** Klica ni vec ali ga storitev ne vodi vec: zapre vse, kar je zanj odprtega na telefonu in racunalniku. Vrne, ali je bil Linin. */
@@ -314,6 +330,7 @@ class GatewayInCallService : InCallService() {
             return
         }
         val phase = phaseOf(call)
+        if (phase == TakeoverPhase.ACTIVE) bilAktiven += callId
         if (phase == TakeoverPhase.RINGING) zazvonilOb.putIfAbsent(callId, SystemClock.elapsedRealtime())
         // N13-2: Linin klic je aktiven, drugi klici pa ze zvonijo: oceni jih (ob napaki ostanejo na liniji).
         if (LinaCallGate.isOwned(callId) && phase == TakeoverPhase.ACTIVE) rejectRingingOthers(callId)
@@ -379,18 +396,19 @@ class GatewayInCallService : InCallService() {
                         SamostojnaPripravljenost.razlogNeprevzema(
                             RingTimeoutGate.razlogNeprevzema(verdict, fresh, pot, zdaj), racunalnik, samostojnaPripravljena, potLive,
                             getString(si.safeer.lina.R.string.call_not_taken_model_unavailable), glas, sprejema,
-                        )?.let { zapisiNeprevzet(callId, still, it) }
+                        )?.let { neprevzetiRazlog[callId] = it }
                         return@post
                     }
                     // razsodba 5: glasovna pot enkrat, PRED najavo in utisanjem; lastnik je vmes izbrisal kljuc = neprevzet klic, ne dvig
                     val glasovna = if (pot == si.safeer.lina.protocol.PotPrevzema.SAMOSTOJNO) {
                         SamostojnaPripravljenost.glasovnaPot(this) ?: run {
                             preklicPredgretja(callId)
-                            zapisiNeprevzet(callId, still, getString(si.safeer.lina.R.string.call_not_taken_model_unavailable))
+                            neprevzetiRazlog[callId] = getString(si.safeer.lina.R.string.call_not_taken_model_unavailable)
                             return@post
                         }
                     } else { preklicPredgretja(callId); null } // pot ni samostojna (racunalnik): predgreta seja ni potrebna
                     GatewayRuntime.potKlica.zapomni(callId, lokalno = pot == si.safeer.lina.protocol.PotPrevzema.SAMOSTOJNO)
+                    neprevzetiRazlog.remove(callId)
                     LinaCallGate.announce(callId)
                     // Lastnik 22. 11. in 4. 12. 2026: mikrofon telefona je pri Lininem klicu izklopljen v OBEH poteh (samostojno in racunalnik);
                     // vklopljen je le, ko uporabnik klic sprejme ali prevzame sam. Izklop: lina_zvok/utisaj_mikrofon = false.
@@ -407,17 +425,17 @@ class GatewayInCallService : InCallService() {
             TakeoverVerdict.WAIT -> armRingTimer(callId, call, reschedule = true)
             // ustavil jo je samo pogovor v drugi aplikaciji ali nedaven klic v sili: uporabnik naj v seznamu klicev vidi, zakaj Lina ni dvignila
             TakeoverVerdict.REFUSE -> if (evaluate(callId, call, drugaAplikacija = false) == TakeoverVerdict.TAKE) {
-                zapisiNeprevzet(callId, call, getString(si.safeer.lina.R.string.call_not_taken_other_app))
+                neprevzetiRazlog[callId] = getString(si.safeer.lina.R.string.call_not_taken_other_app)
             } else if (evaluate(callId, call, drugaAplikacija = false, poKlicuVSili = false) == TakeoverVerdict.TAKE) {
-                zapisiNeprevzet(callId, call, getString(si.safeer.lina.R.string.call_not_taken_emergency))
+                neprevzetiRazlog[callId] = getString(si.safeer.lina.R.string.call_not_taken_emergency)
             }
         }
     }
 
-    /** Lastnik 7. 12. 2026: klic, ki ga Lina ni mogla prevzeti, mora biti v njenem seznamu klicev. Enkrat na klic (casovnik se med zvonjenjem ponovi). */
+    /** Lastnik 7. 12. 2026: klic, ki ga Lina ni mogla prevzeti in ga ni sprejel nihce, gre v njen seznam klicev in v obvestilo. */
     private fun zapisiNeprevzet(callId: String, call: Call, razlog: String) {
-        if (!neprevzetiZapisani.add(callId)) return
         val cas = System.currentTimeMillis()
+        val stevilka = numberOf(call)
         val zapis = si.safeer.lina.samostojna.ZapisKlica(
             id = "neprevzet-$cas-$callId",
             casZacetka = cas,
@@ -426,10 +444,14 @@ class GatewayInCallService : InCallService() {
             povzetek = razlog,
             brezSporocilaRazlog = razlog,
         )
+        val app = applicationContext
         Thread {
-            val zapisan = runCatching { si.safeer.lina.asistent.DnevnikKlicevSkupni.dobi(this).dodaj(zapis) }.getOrDefault(false)
-            // Neuspel zapis: naslednji potek casovnika poskusi znova.
-            if (!zapisan) handler.post { neprevzetiZapisani.remove(callId) }
+            fun poskus() = runCatching { si.safeer.lina.asistent.DnevnikKlicevSkupni.dobi(app).dodaj(zapis) }.getOrDefault(false)
+            // En ponovni poskus: zapis na disk lahko pade prehodno, klic pa ne sme izginiti s seznama.
+            val zapisan = poskus() || run { Thread.sleep(1_000); poskus() }
+            if (!zapisan) Log.w(TAG, "neprevzet klic ni zapisan v dnevnik klicev")
+            // Iskanje imena v imeniku je IO: ne na glavni niti.
+            runCatching { MissedCallNotice.show(app, callId, stevilka, si.safeer.lina.R.string.missed_lina_unavailable) }
         }.start()
     }
 
