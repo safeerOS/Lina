@@ -163,7 +163,7 @@ const jeVidetiGeslo = (v: string) => {
 // pogled nazaj: brez njega dolg niz teh znakov (»password=))))...x«) zahteva kvadraten cas
 const ZAKLJUCNI_ZNAKI_GESLA = /(?<![,;.)}\]"'])[,;.)}\]"']+:?$/;
 /** Znak za vecvrsticno vrednost v YAML; vrednost je v naslednjih vrsticah. */
-const BLOK_YAML = /^[|>][+\d-]*$/;
+const BLOK_YAML = /^[|>](?:[+-]?\d?|\d[+-])$/;
 const ZE_OZNAKA = /^\[[A-Z0-9-]+\]$/;
 
 /** Kandidati placilnih kartic (13 do 19 stevk z ali brez presledkov/pomislajev). */
@@ -251,8 +251,8 @@ export function filtrirajIzhod(besedilo: string, moznosti: MoznostiFiltra): Izid
     kategorije.kljuc += 1;
     return "[KLJUC]";
   });
-  // shema je omejena: brez meje je niz »a.a.a...« iz tuje datoteke zahteval kvadraten cas (pregled 26. 12. 2026: 100.000 znakov 12 s)
-  izhod = izhod.replace(/\b([a-z][a-z0-9+.-]{0,40}:\/\/)[^\s:@/]*:[^\s/]+@/gi, (_c, shema: string) => {
+  // brez imena in s cisto predlogo (`redis://:${geslo}@${host}`) je koda, `${X:-geslo}` ne; shema je omejena: brez meje je niz »a.a.a...« iz tuje datoteke zahteval kvadraten cas (pregled 26. 12. 2026: 100.000 znakov 12 s)
+  izhod = izhod.replace(/\b([a-z][a-z0-9+.-]{0,40}:\/\/)(?:[^\s:@/]+:|:(?!\$\{[^{}:"'`\s=?+-]*\}@))[^\s/]+@/gi, (_c, shema: string) => {
     kategorije.geslo += 1;
     return `${shema}[GESLO]@`;
   });

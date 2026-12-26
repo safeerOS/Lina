@@ -166,6 +166,9 @@ test("tuja datoteka ne more ustaviti filtra: cas raste linearno", () => {
   const f = (b: string) => filtrirajIzhod(b, { vsebinaKlica: true }).besedilo;
   assert.equal(f("git+https://ana:geslo1@primer.si/x"), "git+https://[GESLO]@primer.si/x");
   assert.equal(f("redis://:geslo1@primer.si:6379"), "redis://[GESLO]@primer.si:6379");
+  assert.equal(f("`redis://:${geslo}@${host}`"), "`redis://:${geslo}@${host}`");
+  for (const l of [":-", "-", "=", ":?"]) assert.doesNotMatch(f(`redis://:\${REDIS_PASSWORD${l}Zq7mTv9x}@redis:6379`), /Zq7m/, l);
+  assert.equal(f("`redis://:${encodeURIComponent(p)}@h`"), "`redis://:${encodeURIComponent(p)}@h`");
   // meja glave JWT velja samo za vezajem
   const [glava, telo] = [`eyJ${"a".repeat(500)}`, `.eyJ${"b".repeat(20)}.${"c".repeat(20)}`];
   assert.equal(f(`x ${glava}${telo} y-eyJ${"a".repeat(40)}${telo}`), "x [KLJUC] y-[KLJUC]");
@@ -182,5 +185,6 @@ test("skupni filter sestavljenih imen ne zakriva: programerska naloga bi oznako 
   // golo ime se zakrije tudi za sestavljenim v isti vrstici in pri primerjavi
   assert.equal(f("dbPassword=x;password=abc1"), "dbPassword=x;password=[GESLO]");
   assert.equal(f('if password == "hunter2":'), 'if password == "[GESLO]":');
-  assert.equal(f("password: |\n  x"), "password: |\n  x");
+  for (const b of ["|", ">-", "|2", "|2+", "|-2"]) assert.equal(f(`password: ${b}\n  x`), `password: ${b}\n  x`);
+  assert.equal(f("password=|2024"), "password=[GESLO]");
 });

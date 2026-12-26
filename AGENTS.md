@@ -2573,11 +2573,12 @@ v tuje kljuce nastavitev ne pise; `auto_update` se ne dotika.
   kateri bi ga izhodni filter prepoznal. Izsek iz urejevalnika (neshranjen, zamaknjen ali zunaj projekta) zakrije `zakrijIzsek` po vsebini.
   Tudi zacetek velike datoteke se reze sele iz zakrite vsebine. V nastavitvah (json, yaml, env, ini ...) se zakrije vrednost ob imenih iz
   `SKRIVNO_IME` v oblikah iz preizkusa »matrika nastavitev«. V kodi in skriptah samo `IME=vrednost` (velike crke, tik za enacajem), geslo v narekovajih s stevko
-  ali znakom in dolg nakljucen niz; vse drugo ostane, da ga Lina lahko spremeni. Sestavljena imena (`showPassword`, `DB_PASSWORD`) zakriva SAMO `zed-acp.ts`:
-  skupni izhodni filter gre cez vsak klic modela in vrste datoteke ne pozna, zato bi v programerski nalogi `[GESLO]` pristal v uporabnikovi kodi.
+  ali znakom in dolg nakljucen niz; drugo ostane, da ga Lina lahko spremeni (golo ime, `password = user.password`, povsod zakrije ze skupni filter). Sestavljena imena (`showPassword`, `DB_PASSWORD`) zakriva SAMO `zed-acp.ts`:
+  skupni izhodni filter gre cez vsak klic modela in vrste datoteke ne pozna, zato bi v programerski nalogi `[GESLO]` pristal v Lininem programu (pri golih imenih to ustavi `programerska-naloga.server.ts`: datoteke z vec oznakami
+  kot prej ne zapise).
   To je dodatna zascita, ne zagotovilo: skrivnosti ne sodijo v datoteke, ki jih Lina v Zedu bere. ZNANE OMEJITVE (vrednost, TUDI DOLGA, gre modelu nezakrita):
   imena `passwords`, `tokens`, `APP_KEY`, `SECRET_KEY_BASE`, `jwt_key`, `passcode`, `psk`, `salt`, `auth`, `DB_PASSWORD_PROD`, `token2` (pri `APP_KEY`, `jwt_key` in
-  `auth` samo kratka); par `name:`/`value:` (Kubernetes) in `key=`/`value=` (.NET); vrednost za sidrom ali oznako YAML, za prazno vrstico ali komentarjem in v
+  `auth` samo, ce ni videti nakljucna); par `name:`/`value:` (Kubernetes) in `key=`/`value=` (.NET); vrednost za sidrom ali oznako YAML, za prazno vrstico ali komentarjem in v
   naslednji vrstici JSON ali TOML; ostanek za prvo besedo, pri vec besedah iz samih crk v narekovajih pa cela vrednost; stevilo do 6 mest (razen `DB_PASSWORD=1234`);
   `curl -u ime:geslo`, `mysql -pgeslo`, `$(echo geslo)`, netrc; v kodi geslo brez narekovajev in geslo iz samih crk. Obratno se v nastavitvah zakrije tudi
   `secret: ime-skrivnosti`, `"jsonwebtoken": "^9"`, `lowpass: auto`: take vrstice Lina ne more zamenjati (nic se ne zapise). Seznama ne siri po eno ime:

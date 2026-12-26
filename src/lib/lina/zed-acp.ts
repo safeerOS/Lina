@@ -358,7 +358,7 @@ const PEM_BLOK = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:---
  * V teh datotekah ni kode: vrednost za imenom iz SKRIVNO_IME je vedno skrivnost. Drugod je skrivnost samo niz, ki je tak videti (jeNizSkrivnosti).
  * shortcut: seznam imen in oblik zapisa ni popoln (AGENTS.md, »Lina v Zedu«); ko bo treba vec, zakrij vse vrednosti nastavitev ali pred posiljanjem vprasaj.
  */
-const NASTAVITVE = /(?:\.(?:json[c5]?|ya?ml|toml|ini|cfg|conf|config|properties|env|tfvars)|(?:^|[/\\])\.env(?:\.[\w-]+)+)$/i;
+const NASTAVITVE = /(?:\.(?:json[c5]?|ya?ml|toml|ini|cnf|cfg|conf|config|properties|env|tfvars)|(?:^|[/\\])\.env(?:\.[\w-]+)+)$/i;
 const YAML = /\.ya?ml$/i;
 const LOCILO = "(?::=|!?={1,3}>?|:)";
 const SKRIVNO_IME = `(?:geslo|password|passwd|passphrase|pass|pwd|secret|token|credentials?|(?:api|private|access|secret|encryption|signing|account|client|master|shared)[_-]?key)`;
@@ -370,10 +370,10 @@ const SKRIVNO_IME = `(?:geslo|password|passwd|passphrase|pass|pwd|secret|token|c
 const NI_NOVO_IME = `(?!["']?[A-Za-z_][\\w.-]*["']?[ \\t]*[:=])`;
 const IME_IN_VREDNOST = new RegExp(`(?<![\\w.$-])([\\w.$-]*?(?:${SKRIVNO_IME}|(key|auth))["']?[ \\t]{0,8}${LOCILO}[ \\t]{0,8})("(?:[^"\\\\\\n]|\\\\.)*"(?!\\w)|'(?:[^'\\\\\\n]|\\\\.)*'(?!\\w)|(?:[^\\s,;]|[,;]${NI_NOVO_IME})[^\\s"',;]*(?:["',;]+${NI_NOVO_IME}[^\\s"',;]+)*)`, "gi");
 /** Sklic, prazno, »...«, stikalo, stevilo, razlicica paketa ali zacetek predmeta: ni skrivnost niti v nastavitvah. */
-const NI_VREDNOST = /^(?:[^\p{L}\p{N}]*$|[|>][+\d-]*$|\$[A-Z_]+$|%[A-Z_]+%$|\{\{|(?:true|false|null|none|yes|no|on|off|read|write|include|omit|same-origin|inherit|latest|string|number|boolean)$|\d{1,6}$|[\^~<>=]{0,2}\d{1,4}(?:\.\d{1,6}){1,3}(?:-[a-z]+[.\d]*)?$|\p{L}+(?: \p{L}+)+[.…!?]?$)/iu;
+const NI_VREDNOST = /^(?:(?:[^\p{L}\p{N}]{0,3}|[.…*•/-]+|(?:\.{3}|[[{(])[\s[\]{}(),;"'.…]*)$|[|>](?:[+-]?\d?|\d[+-])$|\$[A-Z_]+$|%[A-Z_]+%$|\{\{|(?:true|false|null|none|yes|no|on|off|read|write|include|omit|same-origin|inherit|latest|string|number|boolean)$|\d{1,6}$|[\^~<>=]{0,2}\d{1,4}(?:\.\d{1,6}){1,3}(?:-[a-z]+[.\d]*)?$|\p{L}+(?: \p{L}+)+[.…!?]?$)/iu;
 /** Cele besede, ki se koncajo na »pass« (ne »tokenpass«, »openpass«). */
 const NI_IME = new RegExp(`(?:^|[^A-Za-z])(?:compass|encompass|bypass|trespass|surpass|overpass|underpass)["']?[ \\t]*${LOCILO}[ \\t]*$`, "i");
-const IME_GESLA = new RegExp(`(?:geslo|password|passwd|passphrase|(?:^|[^A-Za-z])(?:pass|pwd))["']?[ \\t]*${LOCILO}[ \\t]*$`, "i");
+const IME_GESLA = new RegExp(`(?:geslo|password|passwd|passphrase|secret_?key|(?:^|[^A-Za-z])(?:pass|pwd))["']?[ \\t]*${LOCILO}[ \\t]*$`, "i");
 /** Niz v kodi za imenom gesla: beseda s stevko ali znakom. Pot, naslov, predloga in ime polja (»password2«) niso geslo; iz samih crk je lahko napis. */
 const jeGesloVKodi = (v: string): boolean =>
   /^\S{4,}$/.test(v) && (/\d/.test(v) || /[^\p{L}\p{N}_./:!?*…-]/u.test(v)) && !/^(?:\.{0,2}\/|[a-z]+:\/\/|[{<%]|\$\{|[\w.-]*(?:geslo|password|passwd|pwd)\d?$)/i.test(v);

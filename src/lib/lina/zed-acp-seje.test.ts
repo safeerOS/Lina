@@ -466,6 +466,10 @@ test("skrivnosti po vrsti datoteke: v nastavitvah vsaka vrednost ob skrivnem ime
     ["a.yml", "- password: |\n    skrito\n  user: ana\n  host: db", "- password: |\n    [zakrito]\n  user: ana\n  host: db"],
     ...["dbpass", "tokenpass", "openpass"].map((k) => ["a.yml", `${k}: poletje`, `${k}: [zakrito]`] as const),
     ["a.ini", "smtp_password=poletje;host=x", "smtp_password=[zakrito];host=x"],
+    // samo locila so lahko geslo; prazno, oklepaj in zvezdice niso
+    ["a.yml", 'db_password: "!@#$%^&*"', 'db_password: "[zakrito]"'], ["a.env", "DB_PASSWORD=!@#$%^&*", "DB_PASSWORD=[zakrito]"], ["a.yml", "db_password: >123456", "db_password: [zakrito]"], ["my.cnf", "db_password=kratko9x", "db_password=[zakrito]"],
+    ["a.yml", 'db_password: "{!@#$%^&*"', 'db_password: "[zakrito]"'], ["a.json", '{"token":[]}},', '{"token":[]}},'], ["a.yml", "db_password: ********", "db_password: ********"], ["a.json", '"db_password": "••••••"', '"db_password": "••••••"'], ["a.env", "DB_PASSWORD=-----", "DB_PASSWORD=-----"], ["a.json", '"credentials": "**/*"', '"credentials": "**/*"'],
+    ["settings.py", "SECRET_KEY = 'django-insecure-k3j9$x!q2m@zz'", "SECRET_KEY = '[zakrito]'"],
     // nezakljucen narekovaj, narekovaj ali locilo sredi vrednosti in na zacetku; prazna vrednost soseda ne vzame
     ["a.env", `DB_PASSWORD='kratko9x`, "DB_PASSWORD=[zakrito]"], ["a.env", `api_key="7"q9x`, "api_key=[zakrito]"], ["a.env", "api_key=;q9x,8;1a", "api_key=[zakrito]"], ["a.ini", "geslo_x=1;secret=;y=2", "geslo_x=1;secret=;y=2"],
     ["a.yml", "passphrase: poletje", "passphrase: [zakrito]"],
