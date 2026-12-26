@@ -201,18 +201,20 @@ test("spomin projekta prezivi pogovor, ostane pri svoji mapi, skrivnosti ne shra
   const s = spominAcp(d);
   const [a, b] = [path.join(d, "a"), path.join(d, "b")];
   await s.zapisi(a, { id: "z1", naloga: "Dodaj funkcijo vsota", razlaga: `Dodala sem vsota.\nAPI_KEY=sk-ant-api03-${"Ab1".repeat(20)}`, zapisane: ["cene.py"], nezapisane: ["x.py"] });
-  const r = (await spominAcp(d).preberi(a, "nekaj povsem drugega")).join("\n");
+  const prebrano = await spominAcp(d).preberi(a, "nekaj povsem drugega");
+  assert.equal(prebrano.celo, true);
+  const r = prebrano.vnosi.join("\n");
   assert.match(r, /Dodaj funkcijo vsota/);
   assert.match(r, /Dodala sem vsota/);
   assert.match(r, /Datoteke: cene\.py/);
   assert.match(r, /Odprto: Ni zapisano: x\.py/);
   assert.doesNotMatch(r, /sk-ant/);
-  assert.deepEqual(await s.preberi(b, "vsota"), []);
+  assert.deepEqual(await s.preberi(b, "vsota"), { vnosi: [], celo: true });
   await nastaviSpominNalog(false, d);
-  assert.deepEqual(await s.preberi(a, "vsota"), []);
-  await s.zapisi(a, { id: "z2", naloga: "SKRITO", razlaga: "SKRITO", zapisane: [], nezapisane: [] });
+  assert.deepEqual((await s.preberi(a, "vsota")).vnosi, []);
+  assert.equal(await s.zapisi(a, { id: "z2", naloga: "SKRITO", razlaga: "SKRITO", zapisane: [], nezapisane: [] }), false);
   await nastaviSpominNalog(true, d);
-  assert.doesNotMatch((await s.preberi(a, "SKRITO")).join("\n"), /SKRITO/);
+  assert.doesNotMatch((await s.preberi(a, "SKRITO")).vnosi.join("\n"), /SKRITO/);
 }));
 
 test("bralno brez vprasanja je samo readOnlyHint z openWorldHint: false; odtis orodja se spremeni z ukazom, argumenti, okoljem, opisom, shemo in oznako", () => vMapi(async (d) => {
@@ -300,5 +302,26 @@ test("spomin: zapisi so po casu, najnovejsi prvi, z uro", () => vMapi(async (d) 
   for (const [i, naloga] of ["prva naloga", "druga naloga", "tretja naloga"].entries()) {
     await zapisiOpazanjeNaloge(d, { nalogaId: `z${i}`, projekt: d, naslov: naloga, kajNarejeno: "x", odlocitve: "", odprto: "", datoteke: [], cas: new Date(2026, 11, 26, 8 + i, 5).getTime() } as Parameters<typeof zapisiOpazanjeNaloge>[1]);
   }
-  assert.deepEqual((await spominAcp(d).preberi(d, "prva naloga")).map((v) => v.split("\n")[0]), ["[2026-12-26 10:05] tretja naloga", "[2026-12-26 09:05] druga naloga", "[2026-12-26 08:05] prva naloga"]);
+  assert.deepEqual((await spominAcp(d).preberi(d, "prva naloga")).vnosi.map((v) => v.split("\n")[0]), ["[2026-12-26 10:05] tretja naloga", "[2026-12-26 09:05] druga naloga", "[2026-12-26 08:05] prva naloga"]);
+}));
+
+test("spomin: ponovljeno narocilo nadomesti neuspeli poskus; ta gre modelu samo, dokler velja", () => vMapi(async (d) => {
+  const s = spominAcp(d);
+  await s.zapisi(d, { id: "zed-lina-1-1", naloga: "dodaj vsoto", razlaga: "PRVI POSKUS", zapisane: [], nezapisane: ["cene.py"] });
+  assert.match((await s.preberi(d, "dodaj vsoto")).vnosi.join("\n"), /PRVI POSKUS/);
+  await s.zapisi(d, { id: "zed-lina-1-2", naloga: "dodaj vsoto", razlaga: "Dodala sem vsoto.", zapisane: ["cene.py"], nezapisane: [], nadomesca: ["zed-lina-1-1"] });
+  const r = (await s.preberi(d, "dodaj vsoto")).vnosi.join("\n");
+  assert.match(r, /Dodala sem vsoto/);
+  assert.doesNotMatch(r, /PRVI POSKUS|Ni zapisano/);
+}));
+
+test("spomin: zapis pove, ali je res shranjen; neberljiva shramba ni prazen spomin", () => vMapi(async (d) => {
+  const s = spominAcp(d);
+  const v = { id: "zed-lina-1-1", naloga: "dodaj vsoto", razlaga: "Dodala.", zapisane: ["a.ts"], nezapisane: [] };
+  assert.equal(await s.zapisi(d, v), true);
+  assert.equal(await s.zapisi(d, v), false, "id je ze zaseden: tega zapisa v bazi ni");
+  const pokvarjena = path.join(d, "p");
+  await mkdir(pokvarjena);
+  await writeFile(path.join(pokvarjena, "spomin-nalog.sqlite"), "ni baza, samo besedilo");
+  assert.deepEqual(await spominAcp(pokvarjena).preberi(d, "x"), { vnosi: [], celo: false });
 }));

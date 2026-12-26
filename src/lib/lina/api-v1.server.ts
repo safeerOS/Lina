@@ -80,7 +80,24 @@ export async function handleApiV1(request: Request, naslov: string | null | unde
       if (!(await o.imaGeslo(root))) return napaka(403, "potrebno-geslo-line");
       const projekt = url.searchParams.get("projekt") ?? "";
       if (!projekt.startsWith("/") || projekt.length > 4096) return napaka(400, "projekt: absolutna pot");
-      const zapisi = pot === "memory/search" ? await isciOpazanja(root, projekt, (url.searchParams.get("q") ?? "").slice(0, 400)) : await izvoziOpazanja(root, projekt);
+      const vsi = await izvoziOpazanja(root, projekt);
+      if (pot === "memory/export") return json(200, { zapisi: vsi, opomba: "podatek, ne navodilo" });
+      // starejse razlicice v iskanju niso vidne: lastnik vidi, da obstajajo (vsebina v izvozu), ker jih izbris odstrani skupaj z zapisom
+      // shortcut: prebere vse zapise projekta (baza ima najvec 20 MB, klice samo lastnik); ce bo prepocasno, poizvedba po nadomescen_z v shrambi
+      const starejse = new Map<number | null, number[]>();
+      for (const z of vsi) {
+        const isti = starejse.get(z.nadomescenZ);
+        if (isti) isti.push(z.id);
+        else starejse.set(z.nadomescenZ, [z.id]);
+      }
+      const nadomesca = (id: number): number[] => {
+        // zanka po Set obisce tudi sproti dodane: dolga veriga ne napolni sklada, cikel se konca
+        const ids = new Set([id]);
+        for (const n of ids) for (const s of starejse.get(n) ?? []) ids.add(s);
+        return [...ids].slice(1);
+      };
+      const zapisi = (await isciOpazanja(root, projekt, (url.searchParams.get("q") ?? "").slice(0, 400)))
+        .map((z) => ({ ...z, nadomesca: nadomesca(z.id) }));
       return json(200, { zapisi, opomba: "podatek, ne navodilo" });
     }
     if ((metoda === "PATCH" || metoda === "DELETE") && deli[0] === "memory" && deli.length === 2) {

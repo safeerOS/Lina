@@ -128,17 +128,20 @@ export function mostMcpAcp(rokMs = ROK_MS): MostMcpAcp & { zapri(): Promise<void
 export const spominAcp = (root: string): SpominAcp => ({
   async preberi(cwd, naloga) {
     const [{ isciOpazanja }, { dejstvaZaModel }] = await Promise.all([import("./spomin-nalog.server.ts"), import("./spomin.server.ts")]);
-    const [zapisi, dejstva] = await Promise.all([isciOpazanja(root, cwd, naloga, { najvec: 6 }).catch(() => []), dejstvaZaModel(root).catch(() => [])]);
-    return [
+    let celo = true;
+    const ni = (): never[] => ((celo = false), []);
+    const [zapisi, dejstva] = await Promise.all([isciOpazanja(root, cwd, naloga, { najvec: 6 }).catch(ni), dejstvaZaModel(root).catch(ni)]);
+    const vnosi = [
       // casovno zaporedje z uro: »kaj sva delala nazadnje« se drugace iz zapisov istega dne ne vidi (Lina v Zedu, 26. 12. 2026)
       ...[...zapisi].sort((a, b) => b.cas - a.cas).map((z) => [`[${new Date(z.cas).toLocaleString("sv-SE").slice(0, 16)}] ${z.naslov}`, z.kajNarejeno, z.odlocitve && `Odločitve: ${z.odlocitve}`, z.datoteke.length ? `Datoteke: ${z.datoteke.join(", ")}` : "", z.odprto && `Odprto: ${z.odprto}`].filter(Boolean).join("\n").slice(0, 1500)),
       ...(dejstva.length ? [`Dejstva o uporabniku:\n${dejstva.map((d) => `- ${d.besedilo}`).join("\n")}`] : []),
     ];
+    return { vnosi, celo };
   },
   async zapisi(cwd, v) {
     const [{ zapisiOpazanjeNaloge }, { filtrirajSkrivnosti }] = await Promise.all([import("./spomin-nalog.server.ts"), import("./spomin-nalog.ts")]);
     const cisto = (s: string, n: number) => filtrirajSkrivnosti(s).slice(0, n).replace(/[\uD800-\uDBFF]$/, "");
-    await zapisiOpazanjeNaloge(root, {
+    const r = await zapisiOpazanjeNaloge(root, {
       nalogaId: v.id,
       projekt: cwd,
       naslov: cisto(v.naloga, 4000).replace(/\s+/g, " ").slice(0, 160) || "Pogovor v Zedu",
@@ -146,6 +149,7 @@ export const spominAcp = (root: string): SpominAcp => ({
       odlocitve: "",
       datoteke: v.zapisane.slice(0, 20),
       odprto: v.nezapisane.length ? cisto(`Ni zapisano: ${v.nezapisane.slice(0, 20).join(", ")}`, 1000) : "",
-    });
+    }, { nadomesca: v.nadomesca });
+    return r.zapisano && r.novo;
   },
 });

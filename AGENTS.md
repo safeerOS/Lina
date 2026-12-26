@@ -2615,6 +2615,21 @@ v tuje kljuce nastavitev ne pise; `auto_update` se ne dotika.
   koncu. Skrivnosti se odstranijo pred rezanjem. Nalaganje samo prikaze in obnovi kontekst: nedokoncane naloge nikoli ne nadaljuje samo.
   Izklopljen spomin nalog ustavi zapis; ze shranjene pogovore uporabnik v Zedu se vidi in izbrise. Hrani se
   zadnjih 1000 pogovorov; starejse Lina odstrani sama.
+- **Spomin nalog: novo dejstvo staro nadomesti** (`spomin-nalog.server.ts`; zamisel tigerless-labs/agent-memory, MIT; lastna koda): staro ostane v bazi z
+  `velja_do` in `nadomescen_z`, iskanje, kazalo in vnos v model vidijo samo veljavna, izvoz in podrobnosti po ID vsa. Staro je skrito samo, dokler nadomestek
+  obstaja. Samodejno ga izbrise le meja velikosti (nadomesceni prvi).
+  - Kaj nadomesca, pove klicatelj z `nalogaId` (`nadomesca`), nikoli model in nikoli enak naslov: naslov je narocilo (»nadaljuj«), zato sta zapisa z
+    enakim naslovom lahko oba resnicna. V dvomu ostaneta oba veljavna.
+  - Lina v Zedu nadomesti samo neizvedeni predlog: neposredna ponovitev istega poziva zapise natanko iste spremembe, nov zapis pa nosi tudi pojasnilo
+    predloga. Poteza z izvedenim orodjem ali zapisano datoteko je dejanje in ostane. Med predloge gre samo zapis, ki ga je shramba res sprejela.
+  - »Izbrisi« izbrise zapis in vse starejse razlicice, ki jih je nadomestil: lastnik pricakuje, da vsebine ni vec, v iskanju pa jih ne vidi. Iskanje v API
+    v1 jih zato nasteje v `nadomesca`. Popravek (PATCH) spremeni samo ta zapis; starejse razlicice se izbrisejo posebej po teh id-jih.
+    Izbris samo starejse razlicice novejse ne spremeni: ce ta nosi njeno besedilo (pojasnilo predloga pod »Pojasnilo prejšnjega predloga:«), kopija
+    ostane. Vsebina izgine z izbrisom novejsega zapisa ali s PATCH, ki jo iz njega odstrani. Neobstojec id je 404 in ne izbrise nicesar.
+  - Izvor zapisa je `nalogaId` (id naloge ali `zed-<pogovor>-<poteza>-<nakljucno>`); drugega polja za izvor ne dodajaj. Pripona je obvezna: isti pogovor
+    v dveh oknih steje poteze od iste vrednosti, zapis z zasedenim id-jem pa se ne shrani.
+  - Selitev branja nikoli ne zapre: ob zaklepu ali bazi samo za branje se bere po stari shemi, stolpca doda naslednje odpiranje ali prvi zapis v svoji
+    transakciji. Nov stolpec je brez NOT NULL, ker isto bazo odpre tudi starejsa Lina. Neuspelo branje spomina v Zedu ni prazen spomin: poskusi naslednja poteza.
 - **Orodja MCP, ki jih uporabnik nastavi v Zedu** (lastnik: »delati z zed to vkljucuje tudi dovoljenje za MCP«): brez vprasanja samo orodje, ki ga
   streznik oznaci kot bralno IN brez spleta IN brez unicevanja (`readOnlyHint`, `openWorldHint: false`, `destructiveHint` ni true). Ostala vprasajo
   enkrat (lastnik: »če enkrat reče lastnik da dovoli ima lina dovoljenje da naredi«): »Dovoli« velja naprej za natanko to orodje v tem projektu,
