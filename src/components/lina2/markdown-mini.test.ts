@@ -25,28 +25,7 @@ test("vrstica s celicami brez locilne vrstice (tudi nedokoncana tabela med preta
   assert.equal(razclemiMarkdown("| a | b |\n|---|---|\n| 1 | 2 |")[0]!.t, "tabela");
 });
 
-test("pretakanje: osnutek se izrise z markdownom, osvezitev ~100 ms brez kopicenja zahtev", async () => {
-  const { readFileSync } = await import("node:fs");
-  const src = readFileSync(new URL("./pogovor.tsx", import.meta.url), "utf8");
-  const osn = src.slice(src.indexOf('data-osnutek="true"'), src.indexOf('t("pogovorOsnutek")'));
-  assert.ok(osn.includes("<MarkdownMini besedilo={osnutek} brezPovezav />"));
-  const poll = src.slice(src.indexOf("osnutekOdgovoraFn()") - 300, src.indexOf("osnutekOdgovoraFn()") + 200);
-  assert.match(poll, /\}, 100\);/);
-  assert.ok(poll.includes("if (vTeku) return;"));
-});
-
-test("pretakanje: osnutek je viden tudi v polnem pogovoru, ne samo v kompaktnem oknu Domova (zaslon 14. 12. 2026)", async () => {
-  const { readFileSync } = await import("node:fs");
-  const src = readFileSync(new URL("./pogovor.tsx", import.meta.url), "utf8");
-  // polni pogled je za vejo »if (kompakt) { ... return }«: tam mora biti osnutek pred kazalnikom »razmislja«
-  const polni = src.slice(src.indexOf("if (kompakt) {"));
-  const zaKompakt = polni.slice(polni.indexOf("\n  return (", polni.indexOf("lina-odgovor-gumbi")));
-  const osn = zaKompakt.indexOf('data-osnutek="true"');
-  assert.ok(osn > 0, "polni pogled nima osnutka");
-  assert.ok(zaKompakt.slice(osn, osn + 600).includes("<MarkdownMini besedilo={osnutek} brezPovezav />"));
-  // Z6 (posvet zasnove 19. 12. 2026): kazalnik razmisljanja je v eni vrstici stanja nad vnosnim poljem (ZnakStanja), pod pogovorom
-  assert.ok(osn < zaKompakt.indexOf("<ZnakStanja"), "osnutek mora biti pred kazalnikom razmisljanja");
-});
+// osnutek med pretakanjem (oblika, brez povezav, oba pogleda, povprasevanje): src/lib/lina/osnutek-pretoka-ui.spec.ts
 
 test("goli naslov https je povezava, locilo in zaklepaj stavka nista del naslova; koda, javascript in http ostanejo besedilo", () => {
   const p = (s: string) => razclemiVrstico(s).filter((x) => x.t === "a").map((x) => x.href);
@@ -97,6 +76,12 @@ test("povezava [x](naslov): par oklepajev v naslovu ostane del naslova; brez par
     const ms = (process.cpuUsage(zac).user + process.cpuUsage(zac).system) / 1000;
     assert.ok(ms < 1000, `${ms} ms procesorja`);
   }
+});
+
+test("povezava [x](naslov): naslov s krmilnim, smernim ali nevidnim znakom ni povezava; naslov s sumniki je", () => {
+  for (const z of ["\u202E", "\u200B", "\u2066", "\u0007", "\u00AD", "\u3164", "\u{E0041}"])
+    assert.deepEqual(razclemiVrstico(`[racun](https://a.si/x${z}gpj.exe)`).filter((v) => v.t === "a" && v.href!.includes(z)), [], `U+${z.codePointAt(0)!.toString(16)}`);
+  assert.equal(razclemiVrstico("[cenik](https://a.si/čebele/šola?q=ž)")[0]!.href, "https://a.si/čebele/šola?q=ž");
 });
 
 test("lastnost: vsak cilj povezave je dobesedno zapisan v vrstici, je http/https in besedilo vrstice se ne izgubi (4000 nakljucnih vrstic)", () => {

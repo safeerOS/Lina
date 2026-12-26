@@ -199,6 +199,28 @@ describe("pogovor s pretakanjem (Gemini, lazen tok)", () => {
     });
   });
 
+  it("najdba pregleda 26. 12. 2026: ustavljen osnutek dobi isto preverbo virov kot dokoncan odgovor (prejsnji lastnikov naslov, oznaka brez virov)", async () => {
+    await zagon(async ({ dir, token, asistentPogovor, ustaviPogovor, osnutekOdgovora }) => {
+      const { klikljiviNaslovi } = await import("./preverba-virov.ts");
+      obravnava = (async (u: string | URL | Request) => (jeTok(u) ? lazenTok([dolgo(8)], "konec", { zacel: () => undefined }) : hitriOdgovor())) as Obravnava;
+      await asistentPogovor("Moja stran je https://moja-stran.example/a", token, dir);
+      const ustavi = async (uvod: string) => {
+        obravnava = (async (u: string | URL | Request, init?: RequestInit) => (jeTok(u) ? lazenTok([uvod, ...Array.from({ length: 20 }, () => dolgo(1))], "zastoj", { zacel: () => undefined }, init?.signal) : hitriOdgovor())) as Obravnava;
+        const delo = asistentPogovor("Povej dolgo zgodbo", token, dir);
+        for (let i = 0; i < 400 && osnutekOdgovora(dir).length < uvod.length + 20; i += 1) await tikni();
+        await ustaviPogovor(token, dir);
+        return (await delo).zgodovina.at(-1)!;
+      };
+      const moj = await ustavi("Glej https://moja-stran.example/a in beri. ");
+      assert.match(moj.besedilo, /^Glej .*odgovor ni dokončan/s);
+      assert.deepEqual(klikljiviNaslovi(moj.besedilo), ["https://moja-stran.example/a"]);
+      assert.equal(moj.brezPreverjenihVirov, undefined);
+      const izmisljen = await ustavi("Glej https://izmisljeno.example/a in beri. ");
+      assert.deepEqual(klikljiviNaslovi(izmisljen.besedilo), []);
+      assert.equal(izmisljen.brezPreverjenihVirov, true);
+    });
+  });
+
   it("napaka toka sredi odgovora: osnutek ne ostane (ne kot odgovor, ne kot osnutek)", async () => {
     await zagon(async ({ dir, token, asistentPogovor, osnutekOdgovora }) => {
       obravnava = (async (u: string | URL | Request) => !jeTok(u) ? hitriOdgovor() : lazenTok(Array.from({ length: 12 }, () => "Lina razlaga dolgo in dolgo zdaj. "), "napaka", { zacel: () => undefined })) as typeof fetch;

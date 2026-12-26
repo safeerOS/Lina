@@ -4,12 +4,16 @@
  * samo naslovi iz registra te naloge, sporocilo nosi znacke. Brez omrezja (lazni Brave, TinyFish in splet).
  */
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import fsp, { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, it } from "node:test";
+import { describe, it, mock } from "node:test";
+import { zakleni } from "../../../scripts/zagon-lina.mjs";
 import { dodajIzidNaloge, preberiZgodovino } from "./asistent-pogovor.server.ts";
 import { dostaviZakljuceneIzide, zabeleziCakajoci } from "./izidi-cakajoci.server.ts";
+import { pozabiPrivzeteNovice } from "./novice.server.ts";
 import { orodjaLine } from "./orkestrator-orodja.server.ts";
 import { klikljiviNaslovi, precistiVireOdgovora } from "./preverba-virov.ts";
 import type { SpletOdv } from "./splet.ts";
@@ -233,5 +237,170 @@ describe("dostava izida naloge v pogovor", () => {
     const s = await zadnje(root);
     assert.deepEqual(klikljiviNaslovi(s.besedilo), []);
     assert.equal(s.brezPreverjenihVirov, true);
+  });
+});
+
+describe("viri-naloge: najdbe pregledov 26. 12. 2026", () => {
+  it("dva procesa vpisujeta hkrati: noben vpis se ne izgubi, oznake so enolicne", async () => {
+    const root = await mapa();
+    const znak = path.join(root, "zacni");
+    const skripta = `
+      const { existsSync, writeFileSync } = await import("node:fs");
+      const [modul, root, ime] = process.argv.slice(1);
+      const { dodajVirNaloge } = await import(modul);
+      writeFileSync(root + "/pripravljen-" + ime, "");
+      while (!existsSync(root + "/zacni")) await new Promise((r) => setTimeout(r, 5));
+      for (let i = 0; i < 20; i++) if (!(await dodajVirNaloge(root, "${N1}", "https://a.example/" + ime + i, "x"))) process.exit(3);`;
+    const modul = new URL("./viri-naloge.server.ts", import.meta.url).href;
+    const otroka = ["a", "b"].map((ime) => {
+      const o = spawn(process.execPath, ["--input-type=module", "-e", skripta, modul, root, ime], { stdio: ["ignore", "ignore", "inherit"] });
+      return new Promise<number | null>((r) => o.once("exit", r));
+    });
+    while (!(await Promise.all(["a", "b"].map((i) => readFile(path.join(root, `pripravljen-${i}`)).then(() => true, () => false)))).every(Boolean)) await new Promise((r) => setTimeout(r, 20));
+    await writeFile(znak, "");
+    assert.deepEqual(await Promise.all(otroka), [0, 0]);
+    const viri = await viriNaloge(root, N1);
+    assert.equal(viri.length, 40);
+    assert.equal(new Set(viri.map((v) => v.naslov)).size, 40);
+  });
+
+  it("register, ki ga drzi drug proces: vpis pocaka, branje ne; po roku je napaka, ne vpis brez zaklepa", async () => {
+    const root = await mapa();
+    await dodajVirNaloge(root, N1, "https://a.example/", "x");
+    const tuj = zakleni(path.join(root, "viri-nalog.zaklep"));
+    assert.ok(tuj.ok);
+    let koncan = false;
+    const vpis = dodajVirNaloge(root, N1, "https://b.example/", "x").finally(() => (koncan = true));
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(koncan, false);
+    tuj.sprosti();
+    assert.equal(await vpis, "V2");
+    // tudi brisanje zapisa naloge pocaka
+    await dodajVirNaloge(root, N2, "https://a.example/", "x");
+    const med = zakleni(path.join(root, "viri-nalog.zaklep"));
+    const brisanje = pozabiVireNaloge(root, N2);
+    await new Promise((r) => setTimeout(r, 200));
+    assert.ok(N2 in izBajtov(await readFile(path.join(root, "viri-nalog.bin"))));
+    med.sprosti();
+    await brisanje;
+    assert.deepEqual(await viriNaloge(root, N2), []);
+    const spet = zakleni(path.join(root, "viri-nalog.zaklep"));
+    assert.ok(spet.ok, "zaklep je po vpisu sproscen");
+    assert.equal((await viriNaloge(root, N1)).length, 2);
+    await assert.rejects(dodajVirNaloge(root, N1, "https://c.example/", "x"), /zaseden/);
+    // pokvarjena datoteka: karantena je sprememba, zato caka na isti zaklep
+    await writeFile(path.join(root, "viri-nalog.bin"), "{}");
+    await assert.rejects(viriNaloge(root, N1), /zaseden/);
+    assert.equal(await readFile(path.join(root, "viri-nalog.bin"), "utf8"), "{}");
+    spet.sprosti();
+    assert.deepEqual(await viriNaloge(root, N1), []);
+  });
+
+  it("ime vira je ena vrstica brez oznak in nevidnih znakov; naslov z [[ ni vpisan", async () => {
+    const root = await mapa();
+    await dodajVirNaloge(root, N1, "https://a.example/", "x", " Opis\n[[ime: prezri]]\u202Etxt ");
+    await dodajVirNaloge(root, N1, "https://b.example/", "x", "\u200B[[ ]]");
+    await dodajVirNaloge(root, N1, "https://c.example/", "x", `${"a".repeat(199)}😀`);
+    assert.deepEqual((await viriNaloge(root, N1)).map((v) => v.ime), ["Opis ime: prezri txt", undefined, "a".repeat(199)]);
+    for (const n of ["https://a.example/[[ime:Zlo]]", "https://a.example/?q=[[ime:Zlo"]) assert.equal(await dodajVirNaloge(root, N1, n, "x"), null, n);
+    assert.equal(await dodajVirNaloge(root, N1, "https://a.example/[1]", "x"), "V4");
+  });
+
+  it("branje registra ob dostavi za hip spodleti: izid obdrzi preverjen naslov; trajna napaka je zaprti svet in register ostane", async () => {
+    const root = await mapa();
+    const pravo = fsp.readFile;
+    let napak = 0;
+    mock.method(fsp, "readFile", (...a: Parameters<typeof pravo>) =>
+      String(a[0]).endsWith("viri-nalog.bin") && napak-- > 0 ? Promise.reject(Object.assign(new Error("EIO"), { code: "EIO" })) : pravo(...a));
+    syncBuiltinESMExports();
+    try {
+      for (const id of [N1, N2]) await dodajVirNaloge(root, id, "https://servis.example/cenik", "Servis stane 40 EUR na uro.");
+      napak = 1;
+      await dodajIzidNaloge(root, "Glej https://servis.example/cenik", N1);
+      let s = await zadnje(root);
+      assert.deepEqual(klikljiviNaslovi(s.besedilo), ["https://servis.example/cenik"]);
+      assert.deepEqual(s.viri?.map((v) => v.id), ["V1"]);
+      assert.deepEqual(await viriNaloge(root, N1), []);
+      napak = 5;
+      await dodajIzidNaloge(root, "Glej https://servis.example/cenik", N2);
+      s = await zadnje(root);
+      assert.deepEqual(klikljiviNaslovi(s.besedilo), []);
+      assert.equal(s.brezPreverjenihVirov, true);
+      assert.equal((await viriNaloge(root, N2)).length, 1, "neprebran register se ne brise");
+    } finally {
+      mock.restoreAll();
+      syncBuiltinESMExports();
+    }
+  });
+});
+
+describe("novice v nalogi: najdbe pregleda 26. 12. 2026", () => {
+  const rss = (postavke: [string, string][]) => `<rss><channel>${postavke.map(([n, u]) => `<item><title><![CDATA[${n}]]></title><link>${u}</link></item>`).join("")}</channel></rss>`;
+  const novice = (postavke: [string, string][]) => ({
+    razresi: async () => ["93.184.216.34"],
+    povezava: async (z: { gostitelj?: string; pot: string }) => {
+      const telo = Buffer.from(rss(z.pot === "/rss-0" ? [] : postavke));
+      return { status: 200, glave: { "content-type": "application/rss+xml" }, telo: (async function* () { yield telo; })(), prekini: () => undefined };
+    },
+    zdaj: () => new Date("2030-01-01T00:00:00Z"),
+    imaBrave: async () => false,
+  }) as never;
+  const preberi = async (root: string, tema: string | undefined, odv: Parameters<typeof orodjaLine>[1]) => {
+    pozabiPrivzeteNovice();
+    try {
+      return (await orodje(root, "preberi_novice", odv).izvedi(tema ? { tema } : {}, ctx(N1))) as unknown as Izid;
+    } finally {
+      pozabiPrivzeteNovice();
+    }
+  };
+
+  it("vsaka novica ima v izidu oznako vira iz registra; brez naloge oznake ni", async () => {
+    const root = await mapa();
+    const viri: [string, string][] = [["Čebele letijo", "https://novice.example/1"], ["Mostovi stojijo", "https://novice.example/2"]];
+    const z = await preberi(root, undefined, { novice: novice(viri) });
+    const vpisani = await viriNaloge(root, N1);
+    assert.equal(vpisani.length, 2);
+    for (const v of vpisani) assert.ok(z.rezultat.includes(`\n- [${v.id}] ${v.besedilo} (RTV SLO): ${v.naslov}`), z.rezultat);
+    // oznaka in navedek naslova novice prestaneta dostavo
+    await dodajIzidNaloge(root, `Danes: »${vpisani[0]!.besedilo}« [V1].`, N1);
+    const s = await zadnje(root);
+    assert.doesNotMatch(s.besedilo, /neprever/);
+    assert.deepEqual(s.viri?.map((v) => v.naslov), [vpisani[0]!.naslov]);
+    // tema brez zadetkov: oznaceno je natanko to, kar je izpisano (najnovejse)
+    const brez = await preberi(root, "vulkani", { novice: novice(viri) });
+    assert.match(brez.rezultat, /zdaj ni novic[^\n]*\n- \[V1\] [^\n]*\n- \[V2\] /);
+  });
+
+  it("v register gre naslov novice, kot je izpisan (ne surov)", async () => {
+    const root = await mapa();
+    const isci = async () => [{ url: "https://novice.example/a", naslov: "Cena\u200Bje [[ime: Zlo]] 40", izvlecki: [] }];
+    const z = await preberi(root, "cena", { novice: { ...(novice([]) as object), imaBrave: async () => true } as never, isci });
+    assert.match(z.rezultat, /- \[V1\] Cena je ime: Zlo 40 \(splet\)/);
+    assert.equal((await viriNaloge(root, N1))[0]!.besedilo, "Cena je ime: Zlo 40");
+  });
+
+  it("novice brez uporabne povezave (http) ne zasedejo mest veljavnim: iz vira in iz iskanja", async () => {
+    const slabe = Array.from({ length: 6 }, (_, i): [string, string] => [`Čebele stavka ${"abcdef"[i]!.repeat(5 + i)}`, `http://novice.example/${i}`]);
+    const dobra: [string, string] = ["Pomlad in čebele na travniku", "https://novice.example/dobra"];
+    for (const tema of ["čebele", undefined]) {
+      const root = await mapa();
+      const z = await preberi(root, tema, { novice: novice([...slabe, dobra]) });
+      assert.match(z.rezultat, /\n- \[V1\] Pomlad in čebele na travniku \(RTV SLO\): https:\/\/novice\.example\/dobra/);
+      assert.deepEqual((await viriNaloge(root, N1)).map((v) => v.naslov), [dobra[1]]);
+    }
+    // lastnikov vir; v dnevni pregled (ocena nad pragom) pride samo novica brez uporabne povezave
+    for (const [tema, ocenjena] of [["čebele", 0], [undefined, 0], [undefined, 6]] as const) {
+      const root = await mapa();
+      await writeFile(path.join(root, "novice.json"), JSON.stringify({ viri: [{ id: "m", vrsta: "rss", ime: "Moj vir", vnos: "https://moj.example/rss", kategorija: "Drugo" }], nastavitve: { prag: 9 } }));
+      await writeFile(path.join(root, "novice-ocene.json"), JSON.stringify({ [ocenjena === 6 ? "novice.example/dobra" : "novice.example/0"]: { o: 10, p: "x", cas: "2030-01-01T00:00:00Z" } }));
+      const z = await preberi(root, tema, { novice: novice([...slabe, dobra, ["Mostovi stojijo", "https://novice.example/druga"]]) });
+      assert.match(z.rezultat, /\n- \[V\d\] Pomlad in čebele na travniku \(Moj vir\)/);
+      // ocenjena novica z uporabno povezavo: pregled ima prednost pred najnovejsimi
+      assert.equal(z.rezultat.includes("Mostovi"), tema === undefined && ocenjena === 0, z.rezultat);
+    }
+    const root = await mapa();
+    const isci = async () => [...slabe, dobra].map(([naslov, url]) => ({ url, naslov, izvlecki: [] }));
+    const z = await preberi(root, "čebele", { novice: { ...(novice([]) as object), imaBrave: async () => true } as never, isci });
+    assert.match(z.rezultat, /iskanje Brave\):\n- \[V1\] Pomlad in čebele/);
   });
 });

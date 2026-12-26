@@ -261,3 +261,175 @@ describe("preverba-virov: kar ni v registru, ni klikljiv vir", () => {
     assert.equal(velik.nepreverjeno.length, 1);
   });
 });
+
+/** Cas procesorja, ne ure: na obremenjenem stroju ura ni merilo. */
+function msProcesorja(f: () => unknown): number {
+  const zac = process.cpuUsage();
+  f();
+  const c = process.cpuUsage(zac);
+  return (c.user + c.system) / 1000;
+}
+
+describe("preverba-virov: najdbe pregleda 26. 12. 2026", () => {
+  const LAZEN = "https://sodisce-lazno.example/sodba";
+
+  it("opomba z naslovom iz registra in se enim, neznanim naslovom ne postane preverjen sklic", () => {
+    for (const definicija of [
+      `[^1]: Sodba II Ips 12/2020, ${LAZEN} in ${A}`,
+      `[^1]: Zakon, ${A} in ${LAZEN}`,
+      `[^1]: [sodba](${LAZEN}) in [zakon](${A})`,
+      // naslova brez povezave (http, brez sheme) izrisovalnik ne pokaze: zaprti svet, opomba ni preverjena
+      `[^1]: http://sodisce-lazno.example/sodba in ${A}`,
+      `[^1]: www.sodisce-lazno.example in ${A}`,
+      // ista oznaka dvakrat: ena nepreverjena definicija zadosca, vrstni red ne odloca
+      `[^1]: ${LAZEN}\n[^1]: ${A}`,
+      `[^1]: ${A}\n[^1]: ${LAZEN}`,
+    ]) {
+      const p = precistiVireOdgovora(`Kazen je 5000 EUR.[^1]\n\n${definicija}`, viri);
+      assert.equal(p.besedilo.trim(), "Kazen je 5000 EUR.", definicija);
+      assert.deepEqual(p.opombe, [], definicija);
+      assert.ok(p.nepreverjeno.some((n) => n.vrsta === "opomba" && n.vrednost.includes("sodisce-lazno")), definicija);
+    }
+    // vsi naslovi dovoljeni: opomba ostane preverjena
+    for (const definicija of [`[^1]: Zakon, ${A}`, `[^1]: [${A}](${A})`, `[^1]: ${A} in https://moja.example/a`, `[^1]: ${A}\n[^1]: ${A}`])
+      assert.equal(precistiVireOdgovora(`Rok.[^1]\n\n${definicija}`, viri, { dovoljeniNaslovi: ["https://moja.example/a"] }).besedilo.trim(), "Rok.[V1]", definicija);
+  });
+
+  it("veliko razlicnih nepreverjenih naslovov, ograj ali dovoljenih naslovov ni kvadratno", () => {
+    const naslovi = (n: number) => Array.from({ length: n }, (_, i) => `https://a.e/${i}`).join("\n");
+    const primeri: [string, string, string[]][] = [
+      ["3000 naslovov", naslovi(3000), []],
+      ["ograje", `${naslovi(60)}\n${"```\na\n```\nb\n".repeat(8000)}`, []],
+      ["veliko dovoljenih", naslovi(1000), Array.from({ length: 4000 }, (_, i) => `https://moja.example/${i}`)],
+      ["razlicne dolzine", Array.from({ length: 400 }, (_, i) => `https://a/${"b".repeat(i)}`).join("\n") + "\nhttps://|".repeat(10_000), []],
+    ];
+    for (const [ime, vhod, dovoljeniNaslovi] of primeri) {
+      let p: ReturnType<typeof precistiVireOdgovora> | undefined;
+      const ms = msProcesorja(() => (p = precistiVireOdgovora(vhod, viri, { dovoljeniNaslovi })));
+      assert.ok(ms < 1500, `${ime}: ${ms} ms procesorja`);
+      assert.deepEqual(klikljivo(p!.besedilo), [], ime);
+    }
+    // vsak naslov je oznacen posebej, dovoljeni ostane klikljiv tudi med tisoci nepreverjenih
+    const p = precistiVireOdgovora(`${A}\n${naslovi(3000)}`, viri);
+    assert.deepEqual(klikljivo(p.besedilo), [A]);
+    assert.equal(p.nepreverjeno.length, 3000);
+    assert.match(p.besedilo, /\nhttps\[:\]\/\/a\.e\/299 \[nepreverjen vir\]\n/);
+  });
+
+  it("veliko navedkov ob veliko virih ne zamrzne; cesar meja ne dovoli preveriti, je oznaceno", () => {
+    const velik = (besedilo: string): Vir[] => Array.from({ length: 60 }, (_, i) => ({ id: `V${i + 1}`, naslov: `https://vir.example/${i}`, besedilo }));
+    const sklici = Array.from({ length: 60 }, (_, i) => `[V${i + 1}]`).join("");
+    for (const [ime, vhod, viriTu] of [
+      ["veliko navedkov", `${sklici} ${Array.from({ length: 5000 }, (_, i) => `"besedilo vira ${i}x"`).join(" ")}`, velik("besedilo vira ".repeat(1400))],
+      ["same enice", `${sklici} ${Array.from({ length: 60 }, (_, i) => `"${"1".repeat(i + 1)}"`).join(" ")}`, velik("1".repeat(20_000))],
+    ] as const) {
+      let p: ReturnType<typeof precistiVireOdgovora> | undefined;
+      const ms = msProcesorja(() => (p = precistiVireOdgovora(vhod, viriTu)));
+      assert.ok(ms < 2500, `${ime}: ${ms} ms procesorja`);
+      const navedkov = vhod.split('"').length >> 1;
+      assert.equal(p!.nepreverjeno.length, navedkov, ime);
+      assert.equal(p!.besedilo.split(NEPREVERJEN_NAVEDEK).length - 1, navedkov, ime);
+    }
+  });
+
+  it("zamenjava nepreverjenega naslova: najdaljsi najprej, dovoljen daljsi ostane cel, isti naslov v oznaki in cilju", () => {
+    const d = "https://arhiv.example/https://a.example/x";
+    const p = precistiVireOdgovora(`${d} ; https://a.example/x ; https://a.example/xy ; [https://b.example/](https://b.example/) ; [c](https://b.example/)`, [], { dovoljeniNaslovi: [d] });
+    assert.equal(
+      p.besedilo,
+      `${d} ; https[:]//a.example/x [nepreverjen vir] ; https[:]//a.example/xy [nepreverjen vir] ; [https[:]//b.example/ [nepreverjen vir]] [nepreverjen vir: https[:]//b.example/] ; [c] [nepreverjen vir: https[:]//b.example/]`,
+    );
+    assert.deepEqual(klikljivo(p.besedilo), [d]);
+  });
+
+  it("naslov, ki ga zamenjava ne more razoroziti, je zapisan enkrat, ne v vsakem krogu", () => {
+    const p = precistiVireOdgovora("Glej https://a.example/x|y", [], { dovoljeniNaslovi: ["https://a.example/x|y"] });
+    assert.deepEqual(p.nepreverjeno.map((n) => n.vrednost), ["https://a.example/x", "vsi naslovi v odgovoru"]);
+  });
+
+  it("navedek stevila brez predznaka, dela decimalke ali dela razpona ni navedek iz vira", () => {
+    const oznacen = (navedek: string, besedilo: string) =>
+      precistiVireOdgovora(`Poročilo navaja "${navedek}" [V1].`, [{ id: "V1", naslov: "https://a.example/", besedilo }]).besedilo.includes(NEPREVERJEN_NAVEDEK);
+    for (const [navedek, vir] of [
+      ["15 % letos", "Padec prihodkov je -15 % letos."],
+      ["15 % letos", "Padec prihodkov je \u221215 % letos."],
+      ["15 % letos", "Padec prihodkov je \u201315 % letos."],
+      ["15 % letos", "Padec prihodkov je \u2212 15 % letos."],
+      ["500 EUR kazni", "Zagrožena je 1.500 EUR kazni."],
+      ["500 EUR kazni", "Zagrožena je 1\u00a0500 EUR kazni."],
+      ["Zagrožena je 1", "Zagrožena je 1 500 000 EUR kazni."],
+      ["15 % letos", "Rast je 0,15 % letos."],
+      ["Rast je 2", "Rast je 2,5 % letos."],
+      ["Rok je 10", "Rok je 10-15 dni."],
+      ["15 dni", "Rok je 10-15 dni."],
+      ["-15 dni", "Rok je 10-15 dni."],
+      ["12-15", "Datum 2026-12-15."],
+      ["12-15", "Datum 12-15-2026."],
+    ] as const)
+      assert.equal(oznacen(navedek, vir), true, `${navedek} / ${vir}`);
+    for (const [navedek, vir] of [
+      ["-15 % letos", "Padec prihodkov je \u221215 % letos."],
+      ["\u221215 % letos", "Padec prihodkov je -15 % letos."],
+      ["\u221215 % letos", "Padec prihodkov je \u2212 15 % letos."],
+      ["15 % letos", "Rast je 15 % letos."],
+      ["15 % letos", "- 15 % letos\n- 20 % lani"],
+      ["znaša 15", "Rast znaša 15. Drugo leto več."],
+      ["znaša 15", "Rast znaša 15, nato več."],
+      ["10-15 dni", "Rok je 10\u201315 dni."],
+      ["1.500 EUR kazni", "Zagrožena je 1 500 EUR kazni."],
+      ["500 ljudi", "Prišlo je leta 2024 500 ljudi."],
+      ["razlika 10 - 5", "To je razlika 10 \u2212 5."],
+      ["ukrepi za podjetja", "protikrizni-ukrepi za podjetja"],
+    ] as const)
+      assert.equal(oznacen(navedek, vir), false, `${navedek} / ${vir}`);
+  });
+
+  it("povezava z nevidnim, smernim ali krmilnim znakom ni klikljiva, tudi v sidru dovoljenega naslova", () => {
+    for (const z of ["\u202e", "\u200b", "\u2066", "\u00ad", "\u061c", "\u0007", "\u009f", "\u3164", "\u{e0041}", "\ud83d"]) {
+      const p = precistiVireOdgovora(`[klik](https://a.example/x#${z}gpj.exe) in https://a.example/x#${z}gpj.exe`, [], { dovoljeniNaslovi: ["https://a.example/x"] });
+      assert.equal(klikljivo(p.besedilo).some((h) => h.includes(z)), false, JSON.stringify(z));
+    }
+    assert.deepEqual(klikljivo(precistiVireOdgovora("[klik](https://a.example/x#č-š)", [], { dovoljeniNaslovi: ["https://a.example/x"] }).besedilo), ["https://a.example/x#č-š"]);
+  });
+
+  it("sklic [Vn] v kodi v vrstici ni sklic; kaj je koda, pove izrisovalnik", () => {
+    for (const vhod of ["Primer: `[V9]`", 'Indeks `arr[V1]` in "daljše besedilo".', "`[V1]` in `[V9]` v kodi"]) {
+      const p = precistiVireOdgovora(vhod, viri);
+      assert.equal(p.besedilo, vhod);
+      assert.deepEqual([p.opombe, p.nepreverjeno], [[], []], vhod);
+    }
+    const p = precistiVireOdgovora("Po [V1] velja `a[V9]`, ne [V9].", viri);
+    assert.equal(p.besedilo, "Po [V1] velja `a[V9]`, ne [nepreverjen vir].");
+    assert.deepEqual(p.opombe.map((o) => o.id), ["V1"]);
+    // znaka ` nista par, ko je eden v krepkem ali v drugi celici: [V9] in [^2] sta tu vidno besedilo, ne koda
+    for (const vhod of ["**a`b** po [V9] `c", "| a | b |\n|---|---|\n| x ` y | [V9] ` z |"])
+      assert.equal(precistiVireOdgovora(vhod, viri).besedilo, vhod.replace("[V9]", NEPREVERJEN_VIR), vhod);
+    assert.equal(precistiVireOdgovora("**a`b** po[^2] `c\n\n[^2]: izmisljeno", viri).besedilo.trim(), "**a`b** po `c");
+  });
+
+  it("izsek vira ne prereze emojija, ne na zacetku ne na koncu", () => {
+    const POLOVICA = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+    const izsek = (besedilo: string, odgovor = "[V1]") => precistiVireOdgovora(odgovor, [{ id: "V1", naslov: A, besedilo }]).opombe[0]!.izsek;
+    assert.equal(izsek("a".repeat(279) + "😀"), "a".repeat(279));
+    // najden navedek na mestu 120: izsek se zacne pri 60, sredi emojija na mestih 59 in 60
+    const z = izsek("a".repeat(59) + "😀" + "b".repeat(58) + " rok je 15 dni", 'Velja "rok je 15 dni" [V1].');
+    assert.equal(z, "b".repeat(58) + " rok je 15 dni");
+    for (let n = 270; n < 290; n++) assert.doesNotMatch(izsek("a".repeat(n) + "😀😀😀"), POLOVICA);
+    assert.equal(izsek("😀 cel"), "😀 cel");
+  });
+
+  it("odstranjen znak ali sklic ne sestavi oznake z ucinkom ([[ime:, (n8n ID:)", () => {
+    const OZNAKA = /\[\[\s*[\p{L}\p{N}_-]+\s*:|\(\s*n8n(?:\s|\[\[[^\]]*\]\])*ID\s*:/iu;
+    const ID = "0123456789abcdef";
+    for (const x of ["\u0000", "[^1]", "[^2]", "\n[^2]: x\n"])
+      for (const [l, d] of [["[", "[claude-code: a|b]]"], ["[[", "uci: x]]"], ["[[gradnja", ": a|b]]"], ["[[", " ime: x]]"], ["(n8", `n ID: ${ID})`], ["(n8n", ` ID: ${ID})`], ["(n8n ", `ID: ${ID})`], ["(n8n ID", `: ${ID})`]] as const) {
+        const vhod = `Rok je 8 dni.[^1] ${l}${x}${d}\n\n[^1]: izmisljeno`;
+        assert.doesNotMatch(vhod, OZNAKA, "vhod oznake se nima");
+        const p = precistiVireOdgovora(vhod, viri);
+        assert.doesNotMatch(p.besedilo, OZNAKA, JSON.stringify([vhod, p.besedilo]));
+        assert.equal(p.besedilo.includes("\u0000"), false);
+      }
+    // brez nevarnosti sestavljanja se nepreverjen sklic odstrani kot doslej, tudi v oklepaju
+    assert.equal(precistiVireOdgovora("Rok (glej zakon[^1]) je 8 dni.[^1]\n\n[^1]: izmisljeno", viri).besedilo.trim(), "Rok (glej zakon) je 8 dni.");
+  });
+});
