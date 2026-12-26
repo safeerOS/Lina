@@ -234,14 +234,14 @@ class OfflineRezervaOdjemalec(
         zadnjiIzLokalnega = false
         val r = glavni.poslji(zgodovina, sistemsko)
         // Samo ob omreznem izpadu (koda == null, ne 401/403/402/429), brez priponk in ob vklopljenem offline preklopu poskusimo lokalni motor.
-        if (r is Rezultat.Napaka && r.koda == null && vklopljen() && zgodovina.none { it.priponke.isNotEmpty() }) {
-            val l = lokalni.poslji(zgodovina, sistemsko)
-            if (l is Rezultat.Besedilo) {
-                zadnjiIzLokalnega = true
-                if (l.odrezano) return l
-                return Rezultat.Besedilo(l.besedilo + "\n\n" + oznaka(imeLokalnega()), odrezano = false)
-            }
-        }
-        return r
+        return if (r is Rezultat.Napaka && r.koda == null) lokalno(zgodovina, sistemsko) ?: r else r
+    }
+
+    /** Oznacen odgovor lokalnega modela; null = izklopljen, priponke ali ne odgovori. */
+    internal fun lokalno(zgodovina: List<Sporocilo>, sistemsko: String): Rezultat.Besedilo? {
+        if (!vklopljen() || zgodovina.any { it.priponke.isNotEmpty() }) return null
+        val l = lokalni.poslji(zgodovina, sistemsko) as? Rezultat.Besedilo ?: return null
+        zadnjiIzLokalnega = true
+        return if (l.odrezano) l else Rezultat.Besedilo(l.besedilo + "\n\n" + oznaka(imeLokalnega()), odrezano = false)
     }
 }

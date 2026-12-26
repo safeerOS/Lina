@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import path from "node:path";
@@ -320,26 +321,56 @@ const nezapisani = new Map<string, OznakaKljuca>();
 
 /**
  * Zahteva za nov kljuc je na poti: ce se odgovor izgubi ali se Lina zapre, kljuc morda obstaja, njegovega id pa Lina ne pozna. Zapis
- * ostane do odgovora na naslednjo zahtevo ali uspesnega uvoza (tudi po odjavi, kot nepreklicani kljuci), zato prezivi ponovni zagon.
+ * ostane do naslednje uspesne prijave ali uvoza (tudi po odjavi, kot nepreklicani kljuci), zato prezivi ponovni zagon. Ena datoteka na
+ * narocilo (neznan-<pid>-<nakljucno>.json): zavrnjeno drugo narocilo ne izbrise opozorila o prvem, drug proces Line pa ne narocila na poti.
  */
-const DATOTEKA_NEZNAN = "neznan.json";
-const potNeznan = (root: string): string => path.join(root, MAPA_OSTALI, DATOTEKA_NEZNAN);
+let mojNeznan: string | null = null;
+function zapisiNeznanih(root: string): string[] {
+  try {
+    return readdirSync(path.join(root, MAPA_OSTALI)).filter((ime) => {
+      const [vse, pid] = /^neznan(?:-(\d{1,10})-[0-9a-f]+)?\.json$/.exec(ime) ?? [];
+      if (!vse || !pid || Number(pid) === process.pid) return Boolean(vse);
+      // zivega drugega procesa: odgovora morda se caka, neuspeh pa pokaze sam; proces drugega uporabnika (EPERM) ni Lina s to mapo
+      try {
+        process.kill(Number(pid), 0);
+        return false;
+      } catch {
+        return true;
+      }
+    });
+  } catch {
+    return [];
+  }
+}
 async function zapisiNeznan(root: string, projekt: string): Promise<void> {
   const d = new Date();
   const cas = new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16).replace("T", " ");
-  await writeJson(path.join(root, MAPA_OSTALI), DATOTEKA_NEZNAN, { projekt, cas }).catch(() => undefined);
+  mojNeznan = `neznan-${process.pid}-${randomBytes(4).toString("hex")}.json`;
+  await writeJson(path.join(root, MAPA_OSTALI), mojNeznan, { projekt, cas }).catch(() => undefined);
 }
-const pobrisiNeznan = (root: string): Promise<void> => rm(potNeznan(root), { force: true }).catch(() => undefined);
-/** Projekt in cas neznanega kljuca (null, ce ga ni); iz datoteke samo v natancni obliki. */
+async function pobrisiNeznane(root: string, imena: string[]): Promise<void> {
+  for (const ime of imena) await rm(path.join(root, MAPA_OSTALI, ime), { force: true }).catch(() => undefined);
+}
+/** Samo zapis zadnjega narocila tega procesa. */
+async function pobrisiNeznan(root: string): Promise<void> {
+  if (mojNeznan) await pobrisiNeznane(root, [mojNeznan]);
+  mojNeznan = null;
+}
+/** Projekt in cas vsakega neznanega kljuca (null, ce ga ni); iz datoteke samo v natancni obliki. */
 function neznanKljuc(root: string): { koda: string | null } | null {
-  let vsebina: string;
-  try {
-    vsebina = readFileSync(potNeznan(root), "utf8");
-  } catch {
-    return null;
-  }
-  const [, projekt, cas] = /^\s*\{\s*"projekt":\s*"([a-z][a-z0-9-]{4,28}[a-z0-9])",\s*"cas":\s*"(\d{4}-\d\d-\d\d \d\d:\d\d)"\s*\}\s*$/.exec(vsebina) ?? [];
-  return { koda: projekt ? `${projekt}, ${cas}` : null };
+  const imena = zapisiNeznanih(root);
+  if (!imena.length) return null;
+  const opisi = imena.flatMap((ime) => {
+    let vsebina = "";
+    try {
+      vsebina = readFileSync(path.join(root, MAPA_OSTALI, ime), "utf8");
+    } catch {
+      // neberljiv zapis: kljuc je vseeno lahko ostal
+    }
+    const [, projekt, cas] = /^\s*\{\s*"projekt":\s*"([a-z][a-z0-9-]{4,28}[a-z0-9])",\s*"cas":\s*"(\d{4}-\d\d-\d\d \d\d:\d\d)"\s*\}\s*$/.exec(vsebina) ?? [];
+    return projekt ? [`${projekt}, ${cas}`] : [];
+  });
+  return { koda: [...new Set(opisi)].sort().join("; ") || null };
 }
 
 /** Preklic pri Googlu z uporabnikovo prijavo; kljuc, ki ga ni bilo mogoce preklicati, ostane na seznamu za uporabnika. false = Googla ni dosegel. */
@@ -452,6 +483,9 @@ async function pocakajDostop(root: string, kljuc: KljucStoritve, signal: AbortSi
 const DATOTEKA_CAKA = "lina-service-account-caka.json";
 const potCaka = (root: string): string => path.join(mapaPrijave(root), DATOTEKA_CAKA);
 
+/** Med branjem starega kljuca in zapisom novega mine nekaj milisekund; toliko pocakamo, da se pokaze socasen zapis drugega procesa. */
+const PREMOR_PO_ZAPISU_MS = 250;
+
 /** Samo svojo: drug proces Line nad isto mapo tam lahko hrani kljuc, ki ga sele preverja. */
 async function pobrisiCaka(root: string, id: string): Promise<void> {
   if (beriKljuc(potCaka(root))?.id === id) await rm(potCaka(root), { force: true }).catch(() => undefined);
@@ -463,7 +497,7 @@ function seJePrijavljen(root: string, kljuc: KljucStoritve): void {
 }
 
 async function kljucVRabi(root: string, projekt: string): Promise<void> {
-  await pobrisiNeznan(root);
+  await pobrisiNeznane(root, zapisiNeznanih(root));
   pozabiZeton();
   zabeleziTrajnoZavrnjeno(null);
   zabeleziZdravjePrijave("deluje");
@@ -499,11 +533,18 @@ async function izvedi(root: string, pridobi: (signal: AbortSignal) => Promise<Kl
     await writeJson(mapa, path.basename(potTrajne(root)), kljuc.izdaj());
     await pobrisiCaka(root, kljuc.id);
     if (zamenjan?.linin && zamenjan.id !== kljuc.id) await preklici(root, zamenjan);
+    if (kljuc.linin) {
+      // Drug proces Line je svoj kljuc zapisal hkrati in tega na disku ni videl: preklice ga lahko samo ta proces.
+      await cakaj(PREMOR_PO_ZAPISU_MS);
+      const zdaj = beriKljuc(potTrajne(root));
+      if (zdaj && zdaj.id !== kljuc.id) await preklici(root, kljuc);
+    }
     await kljucVRabi(root, kljuc.projekt);
   } catch (e) {
     // Drug proces Line nad isto mapo je isti kljuc medtem ze vklopil: v rabi je, preklic bi prijavo podrl.
-    if (kljuc && kljuc.id !== prejsnji?.id && beriKljuc(potTrajne(root))?.id === kljuc.id) return kljucVRabi(root, kljuc.projekt);
+    // S prevec pravicami pa ne sme ostati, kdorkoli ga je vklopil.
     const napaka = e instanceof NapakaTrajne ? e : new NapakaTrajne("neznano");
+    if (kljuc && kljuc.id !== prejsnji?.id && napaka.razlog !== "vloge" && beriKljuc(potTrajne(root))?.id === kljuc.id) return kljucVRabi(root, kljuc.projekt);
     const vRabi = kljuc !== null && beriKljuc(potTrajne(root))?.id === kljuc.id;
     // Kljuc v rabi ostane tudi, ko njegova ponovna preverba ne uspe (uvoz kopije, Lina zaprta takoj po vklopu); s prevec pravicami ne.
     if (kljuc?.linin && vRabi && napaka.razlog === "vloge") {
@@ -515,7 +556,8 @@ async function izvedi(root: string, pridobi: (signal: AbortSignal) => Promise<Kl
       obnoviOsvezevanjePoMenjavi(root);
     }
     if (kljuc?.linin && (!vRabi || napaka.razlog === "vloge")) await preklici(root, kljuc);
-    if (kljuc?.linin) await pobrisiNeznan(root);
+    // kljuca ni bilo mogoce ne preklicati ne zapisati na seznam: zapis o narocilu je edina sled po ponovnem zagonu
+    if (kljuc?.linin && !nezapisani.has(datotekaOstalega(kljuc.projekt, kljuc.id))) await pobrisiNeznan(root);
     if (kljuc) await pobrisiCaka(root, kljuc.id);
     if (signal.aborted && napaka.razlog !== "kljuc-neznan" && !(vRabi && napaka.razlog === "vloge")) stanje = MIRNO;
     else zavrni(root, napaka);
@@ -535,6 +577,7 @@ export async function medOdjavo<T>(delo: () => Promise<T>): Promise<T> {
 
 function zazeni(root: string, faza: "tece" | "caka", pridobi: (signal: AbortSignal) => Promise<KljucStoritve>): void {
   if (odjav) return;
+  mojNeznan = null; // zapis prejsnjega narocila ostane, dokler ga lastnik ne potrdi
   const prekinitev = new AbortController();
   stanje = { ...MIRNO, faza };
   const p = izvedi(root, pridobi, prekinitev.signal).catch(() => zavrni(root, { razlog: "neznano" })).finally(() => {
@@ -581,7 +624,7 @@ export async function ustaviTrajno(): Promise<void> {
 /** Uporabnik je opozorilo o neznanem kljucu prebral. */
 export async function potrdiNeznanKljuc(root: string): Promise<void> {
   if (tek) return;
-  await pobrisiNeznan(root);
+  await pobrisiNeznane(root, zapisiNeznanih(root));
   if (stanje.razlog === "kljuc-neznan") stanje = MIRNO;
 }
 

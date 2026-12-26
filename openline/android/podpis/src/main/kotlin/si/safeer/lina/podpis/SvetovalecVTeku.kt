@@ -90,10 +90,10 @@ class SvetovalecVTeku(
         return c
     }
 
-    /** Zaslon je prost takoj; podpisana ustavitev gre na racunalnik z niti, ki bere, ko se njeno branje konca. */
+    /** Zaslon je prost takoj; podpisana ustavitev gre na racunalnik z niti, ki bere, ko se njeno branje konca. Prekinjeno vprasanje se ne ponovi vec. */
     @Synchronized
     fun ustavi() {
-        val c = tece ?: return
+        val c = tece ?: return izbrisi()
         tece = null
         c.ustavljeno = true
         c.izid.complete(IzidSvetovalca.Ustavljen)

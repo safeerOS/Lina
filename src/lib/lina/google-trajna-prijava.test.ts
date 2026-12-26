@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { createHash, createPublicKey, generateKeyPairSync, randomBytes, verify } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -34,6 +34,8 @@ const TRAJNA = path.join(MAPA, "lina-service-account.json");
 const CAKA = path.join(MAPA, "lina-service-account-caka.json");
 /** Ena datoteka na nepreklican kljuc: <projekt>_<id>.json */
 const OSTALI = path.join(PODATKI, "google-ostali-kljuci");
+/** Imena brez pid in nakljucnega dela. */
+const zapisiOstalih = () => readdirSync(OSTALI).map((i) => i.replace(/^neznan-\d+-[0-9a-f]+/, "neznan"));
 const PISI_POLITIKO = `POST cloudresourcemanager.googleapis.com/v1/projects/${PROJEKT}:setIamPolicy`;
 const RACUNI = `POST iam.googleapis.com/v1/projects/${PROJEKT}/serviceAccounts`;
 
@@ -370,7 +372,7 @@ describe("en gumb: vzpostavitev", () => {
     assert.equal(s.vrstaPrijave, "trajna");
     assert.equal(s.trajna.projekt, PROJEKT);
     assert.equal(s.zdravje, "deluje");
-    assert.equal(cakanj.length, 3);
+    assert.deepEqual(cakanj.slice(3), [250], "tri uveljavljanja, nato premor po zapisu");
     const zdaj = google.politika as { bindings: unknown[] };
     assert.deepEqual(zdaj.bindings.slice(0, 2), prej.bindings);
     assert.deepEqual(zdaj.bindings.slice(2), [{ role: VLOGA, members: [`serviceAccount:${RACUN}`] }]);
@@ -1470,7 +1472,7 @@ describe("najdbe tretjega pregleda", () => {
     const s = await naredi();
     assert.equal(s.trajna.razlog, "omrezje");
     assert.ok(!google.klici.some((k) => k.endsWith("/keys")), "narocilo kljuca ni slo k Googlu");
-    assert.ok(!existsSync(path.join(OSTALI, "neznan.json")), "zahteva ni sla: opozorila po ponovnem zagonu ne sme biti");
+    assert.ok(!zapisiOstalih().includes("neznan.json"), "zahteva ni sla: opozorila po ponovnem zagonu ne sme biti");
   });
   it("nepreklican kljuc ostane na seznamu tudi po odjavi in ponovnem zagonu; ko Google dela, ga Lina preklice in seznam pocisti", async () => {
     zapisiAdc();
@@ -1998,7 +2000,7 @@ describe("najdbe petega pregleda", () => {
     const po = await racun.stanjeGoogleRacuna(lastnik, PODATKI);
     assert.deepEqual([po.vrstaPrijave, po.trajna.razlog], ["trajna", "kljuc-neznan"]);
     await assert.rejects(racun.potrdiNeznanKljucGoogla("napacen", PODATKI));
-    assert.deepEqual(readdirSync(OSTALI), ["neznan.json"], "brez lastnika ostane");
+    assert.deepEqual(zapisiOstalih(), ["neznan.json"], "brez lastnika ostane");
     const potrjeno = await racun.potrdiNeznanKljucGoogla(lastnik, PODATKI);
     assert.deepEqual([potrjeno.trajna.razlog, potrjeno.trajna.faza, readdirSync(OSTALI)], [null, "mirno", []]);
   });
@@ -2062,13 +2064,14 @@ describe("najdbe petega pregleda", () => {
     for (const [ime, odgovor, razlog, zivih, zapisi] of primeri) {
       zapisiAdc();
       google.kljuci.clear();
+      rmSync(OSTALI, { recursive: true, force: true });
       google.fetch = async (vhod, init = {}) => {
         const o = await pravi(vhod, init);
         return init.method === "POST" && String(vhod).endsWith("/keys") ? odgovor() : o;
       };
       const s = await naredi();
       google.fetch = pravi;
-      assert.deepEqual([s.trajna.razlog, google.kljuci.size, readdirSync(OSTALI)], [razlog, zivih, zapisi], ime);
+      assert.deepEqual([s.trajna.razlog, google.kljuci.size, zapisiOstalih()], [razlog, zivih, zapisi], ime);
     }
     google.kljuci.clear();
     assert.deepEqual([(await naredi()).trajna.razlog, readdirSync(OSTALI)], [null, []]);
@@ -2079,6 +2082,23 @@ describe("najdbe petega pregleda", () => {
     const s = await naredi();
     rmdirSync(CAKA);
     assert.deepEqual([s.trajna.razlog, google.kljuci.size, readdirSync(OSTALI)], ["neznano", 0, []]);
+  });
+  it("neuspel uvoz kopije Lininega kljuca ne izbrise opozorila o prejsnjem narocilu brez odgovora", async () => {
+    zapisiAdc();
+    await naredi();
+    const kopija = { ...JSON.parse(readFileSync(TRAJNA, "utf8")), private_key: novPar().zasebni };
+    const pravi = google.fetch;
+    google.fetch = async (vhod, init = {}) => (init.method === "POST" && String(vhod).endsWith("/keys") ? Response.json({}, { status: 500 }) : pravi(vhod, init));
+    try {
+      assert.equal((await naredi()).trajna.razlog, "kljuc-neznan");
+    } finally {
+      google.fetch = pravi;
+    }
+    const pred = readdirSync(OSTALI);
+    assert.equal(pred.length, 1);
+    await racun.uvoziTrajnoPrijavo(JSON.stringify(kopija), lastnik, PODATKI);
+    await trajna.konecTrajneZaPreizkus();
+    assert.deepEqual(readdirSync(OSTALI).filter((i) => i.startsWith("neznan")), pred);
   });
   it("opozorilo o neznanem kljucu ne zakrije zavrnjene prijave; uspesen uvoz ga pocisti, odjava ne", async () => {
     zapisiAdc();
@@ -2106,12 +2126,95 @@ describe("najdbe petega pregleda", () => {
     zapisiAdc();
     assert.deepEqual([(await naredi()).trajna.razlog, readdirSync(OSTALI)], [null, []], "nov uspeh");
   });
+  it("zavrnjeno drugo narocilo ne izbrise opozorila o prvem; zapisa zivega drugega procesa Line se ne pokaze in ne izbrise", async () => {
+    const pravi = google.fetch;
+    const narocilo = async (o: Response) => {
+      google.fetch = async (vhod, init = {}) => (init.method === "POST" && String(vhod).endsWith("/keys") ? o : pravi(vhod, init));
+      try {
+        return (await naredi()).trajna.razlog;
+      } finally {
+        google.fetch = pravi;
+      }
+    };
+    const razlog = async () => {
+      trajna.ponastaviTrajnoZaPreizkus();
+      return (await racun.stanjeGoogleRacuna(lastnik, PODATKI)).trajna.razlog;
+    };
+    zapisiAdc();
+    assert.equal(await narocilo(Response.json({}, { status: 500 })), "kljuc-neznan");
+    assert.equal(await narocilo(Response.json(napaka(429, "RESOURCE_EXHAUSTED", "prevec kljucev").json, { status: 429 })), "kljuci");
+    assert.equal(await razlog(), "kljuc-neznan", "prvi kljuc je se vedno lahko pri Googlu");
+    const tuj = `neznan-${process.ppid}-0a1b2c3d.json`;
+    writeFileSync(path.join(OSTALI, tuj), "{}");
+    await racun.potrdiNeznanKljucGoogla(lastnik, PODATKI);
+    assert.deepEqual([await razlog(), readdirSync(OSTALI)], [null, [tuj]], "drug proces na odgovor morda se caka");
+    assert.deepEqual([(await naredi()).trajna.razlog, readdirSync(OSTALI)], [null, [tuj]]);
+    // proces drugega uporabnika (pid 1) ni Lina s to mapo: pid je po ponovnem zagonu dobil drug program
+    if (process.platform === "linux" && process.getuid?.() !== 0) {
+      renameSync(path.join(OSTALI, tuj), path.join(OSTALI, "neznan-1-0a1b2c3d.json"));
+      assert.equal(await razlog(), "kljuc-neznan");
+      renameSync(path.join(OSTALI, "neznan-1-0a1b2c3d.json"), path.join(OSTALI, tuj));
+    }
+    // procesa ni vec: narocilo je ostalo brez odgovora
+    renameSync(path.join(OSTALI, tuj), path.join(OSTALI, "neznan-4194999-0a1b2c3d.json"));
+    assert.equal(await razlog(), "kljuc-neznan");
+  });
+  it("kljuca ni mogoce ne shraniti ne preklicati ne zapisati na seznam: zapis o narocilu ostane", async () => {
+    zapisiAdc();
+    mkdirSync(CAKA, { recursive: true });
+    const pravi = google.fetch;
+    google.fetch = async (vhod, init = {}) => {
+      if (init.method !== "DELETE") return pravi(vhod, init);
+      for (const id of google.kljuci.keys()) mkdirSync(path.join(OSTALI, `${PROJEKT}_${id}.json`), { recursive: true });
+      return Response.json({}, { status: 503 });
+    };
+    const dnevnik = mock.method(console, "error", () => undefined);
+    try {
+      await naredi();
+      assert.equal(dnevnik.mock.callCount(), 1, "zapis na seznam ni uspel");
+      assert.ok(zapisiOstalih().includes("neznan.json"));
+    } finally {
+      google.fetch = pravi;
+      dnevnik.mock.restore();
+      rmdirSync(CAKA);
+      rmSync(OSTALI, { recursive: true });
+    }
+  });
+  it("dva procesa zapiseta nov kljuc hkrati: kljuc, ki ni ostal v rabi, je pri Googlu preklican", async () => {
+    zapisiAdc();
+    const drugi = znanKljuc();
+    let zapisano = false;
+    trajna.nastaviCakanjeZaPreizkus(async (ms) => {
+      await takoj(ms);
+      // drug proces je stari kljuc prebral pred nasim zapisom, svojega pa zapise za njim
+      if (ms === 250 && !zapisano) (zapisano = true), zapisiTrajno(drugi.json);
+    });
+    try {
+      await naredi();
+    } finally {
+      trajna.nastaviCakanjeZaPreizkus(takoj);
+    }
+    assert.ok(zapisano);
+    assert.deepEqual([podatkiTrajne().private_key_id, google.kljuci.has(String(drugi.json.private_key_id)), google.kljuci.size], [drugi.json.private_key_id, true, 1]);
+  });
+  it("kljuc s prevec pravicami, ki ga je medtem vklopil drug proces, se vseeno odstrani in preklice", async () => {
+    zapisiAdc();
+    google.prekSkupine = ["storage.buckets.list"];
+    google.medPreverbo = () => existsSync(CAKA) && writeFileSync(TRAJNA, readFileSync(CAKA));
+    try {
+      const s = await naredi();
+      assert.deepEqual([s.trajna.razlog, existsSync(TRAJNA), google.kljuci.size], ["vloge", false, 0]);
+    } finally {
+      google.medPreverbo = null;
+      google.prekSkupine = [];
+    }
+  });
   it("Lina se zapre, medtem ko Google dela kljuc: po zagonu pove, da je kljuc lahko ostal; pokvarjen zapis ne vrze", async () => {
     zapisiAdc();
     const pravi = google.fetch;
     let ob = "";
     google.fetch = async (vhod, init = {}) => {
-      if (init.method === "POST" && String(vhod).endsWith("/keys")) ob = readdirSync(OSTALI).join();
+      if (init.method === "POST" && String(vhod).endsWith("/keys")) ob = zapisiOstalih().join();
       return pravi(vhod, init);
     };
     await naredi();

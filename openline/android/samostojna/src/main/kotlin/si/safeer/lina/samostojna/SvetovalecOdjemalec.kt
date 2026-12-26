@@ -90,6 +90,8 @@ class SvetovalecOdjemalec(
         zaupanObrat = false
         val r = if (sme && prvi()) null else glavni.poslji(zgodovina, sistemsko)
         if (r != null && !(sme && r is Rezultat.Napaka && jeBrezDostopa(r) && rezerva())) return r
+        // zavrnjen kljuc (401, 402, 403) lokalnega modela se ni poskusil: vprasanje ne gre v oblak brez potrebe
+        if (r is Rezultat.Napaka && r.koda != null) (glavni as? OfflineRezervaOdjemalec)?.lokalno(zgodovina, sistemsko)?.let { return it }
         return when (val s = svetovalec(zgodovina)) {
             is OdgovorSvetovalca.Besedilo -> Rezultat.Besedilo(brezOznakDejanj(s.besedilo) + "\n\n" + oznaka(), samoIzPogovora = true)
             OdgovorSvetovalca.Ustavljeno -> Rezultat.Napaka(null, NAPAKA_USTAVLJENO)

@@ -92,7 +92,7 @@ class SvetovalecOdjemalecTest {
         val lokalniOdgovor = Rezultat.Besedilo("Lokalno.\n\n[lokalni]")
         fun veriga(glavni: Rezultat, s: OdgovorSvetovalca = OdgovorSvetovalca.Besedilo("Bit je enota."), lokalni: Rezultat = lokalno, vklopljen: Boolean = true, prvi: Boolean = false) =
             svetovalec(OfflineRezervaOdjemalec(Model(glavni), Model(lokalni), vklopljen = { vklopljen }, oznaka = { "[lokalni]" }), s, prvi)
-        for (n in listOf(brezKljuca, Rezultat.Napaka(null, "Brez povezave"))) assertEquals(lokalniOdgovor, veriga(n).obrat(vprasanje), "$n")
+        for (n in listOf(brezKljuca, Rezultat.Napaka(null, "Brez povezave"), Rezultat.Napaka(401, "Kljuc ni veljaven"))) assertEquals(lokalniOdgovor, veriga(n).obrat(vprasanje), "$n")
         assertTrue(vprasanja.isEmpty(), "vprasanje, na katero odgovori telefon, ga ne zapusti")
         assertEquals(odSvetovalca, veriga(brezKljuca, lokalni = Rezultat.Napaka(null, "Motor ne tece")).obrat(vprasanje), "lokalni odpove")
         assertEquals(odSvetovalca, veriga(brezKljuca, vklopljen = false).obrat(vprasanje), "lokalnega ni")
