@@ -599,6 +599,8 @@ export async function saveBrain(
       await lock(path.join(root, "kljuci.json"));
       await vpisiPonudnika(root, provider, { model, project, location });
     });
+    // Se enkrat po zapisu: trajna prijava velja za en projekt, zeton, pridobljen med shranjevanjem, pa je lahko se od prejsnjega.
+    pozabiZeton();
     return { ...publicVertex(next), ...(await pogledPonudnikov(root)), ...(sporociloModela ? { sporociloModela } : {}) };
   }
   // Kljuc velja samo za ponudnika, ki mu pripada: stari kljuc drugega ponudnika se NE prenese (xAI kljuc ne sme k OpenAI).
@@ -947,6 +949,11 @@ export async function checkBrain(
     const project = gcpProject(input.project ?? saved?.project);
     const location = gcpLocation(input.location ?? saved?.location);
     if (!project) return { ok: false, sporocilo: "Vpišite ID projekta Google Cloud." };
+    // Trajna prijava je vezana na shranjeni projekt; z drugim bi Google klic zavrnil in lastnik bi iskal napako v pravicah.
+    const { adcDatotekaLine, potTrajne, shranjeniProjekti } = await import("./google-poti.server.ts");
+    if (adcDatotekaLine(root) === potTrajne(root) && shranjeniProjekti(root).some((p) => p !== project)) {
+      return { ok: false, sporocilo: "Projekt je spremenjen: najprej shranite možgane, nato preverite. Trajna prijava velja samo za shranjeni projekt." };
+    }
     const result = prazenJeOdziv(
       await callProvider({
         provider,

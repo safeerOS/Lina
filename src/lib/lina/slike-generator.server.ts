@@ -13,6 +13,7 @@ import { randomBytes } from "node:crypto";
 import { chmod, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { vertexAccessToken } from "./adc.server.ts";
+import { zRezervoUporabnika } from "./google-rezerva.server.ts";
 import { requireOwner } from "./auth.server.ts";
 import { prevajalnikPoZahtevnosti, pripraviPoziv, teloZMejo, type Prevajalnik } from "./mediji-opis.server.ts";
 import { activeBrain } from "./keys.server.ts";
@@ -185,13 +186,14 @@ export async function ustvariSliko(root: string, opis: unknown, m: MoznostiGener
     const mejaSlik = await (await import("./meja-porabe.server.ts")).zavrnitevMedija({ dir: root });
     if (mejaSlik) throw new Error(mejaSlik);
     const rok = AbortSignal.timeout(ROK_ZAHTEVE_MS);
-    const odg = await (m.fetch ?? fetch)(url, {
+    const signal = m.signal ? AbortSignal.any([rok, m.signal]) : rok;
+    const odg = await zRezervoUporabnika("slika", zeton, signal, (nosilec) => (m.fetch ?? fetch)(url, {
       method: "POST",
       redirect: "error",
-      headers: { authorization: `Bearer ${zeton}`, "content-type": "application/json" },
+      headers: { authorization: `Bearer ${nosilec}`, "content-type": "application/json" },
       body: JSON.stringify(teloSlik(poziv, razmerje)),
-      signal: m.signal ? AbortSignal.any([rok, m.signal]) : rok,
-    });
+      signal,
+    }));
     if (!odg.ok) throw new Error(`Ponudnik slik je zavrnil zahtevo (${odg.status}).`);
     await (await import("./meja-porabe.server.ts")).pristejPoraboMedija((await import("./meja-porabe.server.ts")).ZETONOV_NA_SLIKO, { dir: root }).catch(() => undefined);
     const besediloOdg = await teloZMejo(odg, NAJVEC_ZNAKOV_ODGOVORA, "Odgovor ponudnika slik je prevelik.");

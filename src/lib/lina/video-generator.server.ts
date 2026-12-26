@@ -13,6 +13,7 @@ import { randomBytes } from "node:crypto";
 import { chmod, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { vertexAccessToken } from "./adc.server.ts";
+import { zRezervoUporabnika } from "./google-rezerva.server.ts";
 import { requireOwner } from "./auth.server.ts";
 import { activeBrain } from "./keys.server.ts";
 import { prevajalnikPoZahtevnosti, pripraviPoziv, type Prevajalnik } from "./mediji-opis.server.ts";
@@ -127,10 +128,14 @@ export async function generirajVideo(opis: unknown, token: string | null, dir?: 
   if (!prevedeno) throw new Error("Prevod opisa ni uspel, video ni ustvarjen.");
   const f = m.fetch ?? fetch;
   const zeton = await (m.zeton ?? (() => vertexAccessToken()))();
-  const glave = { authorization: `Bearer ${zeton}`, "content-type": "application/json" };
+  const poslji = async (naslov: string, telo: unknown): Promise<Response> => {
+    const signal = AbortSignal.timeout(60_000);
+    return zRezervoUporabnika("video", zeton, signal, (nosilec) =>
+      f(naslov, { method: "POST", redirect: "error", headers: { authorization: `Bearer ${nosilec}`, "content-type": "application/json" }, body: JSON.stringify(telo), signal }));
+  };
   const mejaVidea = await (await import("./meja-porabe.server.ts")).zavrnitevMedija({ dir: root });
   if (mejaVidea) throw new Error(mejaVidea);
-  const odg = await f(zacetni, { method: "POST", redirect: "error", headers: glave, body: JSON.stringify(teloVidea(poziv, sekund, razmerje, zvok)), signal: AbortSignal.timeout(60_000) });
+  const odg = await poslji(zacetni, teloVidea(poziv, sekund, razmerje, zvok));
   if (!odg.ok) throw new Error(`Ponudnik videa je zavrnil zahtevo (${odg.status}).`);
   { const mp = await import("./meja-porabe.server.ts"); await mp.pristejPoraboMedija(mp.ZETONOV_NA_SEKUNDO_VIDEA * sekund, { dir: root }).catch(() => undefined); }
   const ime = (await teloZMejo(odg, 64 * 1024, "Odgovor ponudnika videa je prevelik.").then((t) => JSON.parse(t) as { name?: unknown }).catch(() => null))?.name;
@@ -141,7 +146,7 @@ export async function generirajVideo(opis: unknown, token: string | null, dir?: 
   while (!video) {
     if (Date.now() > rok) throw new Error("Video ni bil pripravljen v roku.");
     await cakaj(m.premorMs ?? PREMOR_POIZVEDBE_MS);
-    const p = await f(poizvedba, { method: "POST", redirect: "error", headers: glave, body: JSON.stringify({ operationName: ime }), signal: AbortSignal.timeout(60_000) });
+    const p = await poslji(poizvedba, { operationName: ime });
     if (!p.ok) throw new Error(`Poizvedba videa je bila zavrnjena (${p.status}).`);
     const besediloOdg = await teloZMejo(p, Math.ceil((NAJVEC_BAJTOV_VIDEA * 4) / 3) + 65_536, "Video je prevelik.");
     let op: unknown;

@@ -1,4 +1,5 @@
 import { vertexAccessToken } from "../adc.server.ts";
+import { doPreklica, uporabnikovNamesto } from "../google-rezerva.server.ts";
 import type { LiveOdpri, LiveSporocilo } from "./most.ts";
 import { LIVE_LOKACIJA } from "./navodilo.ts";
 
@@ -22,6 +23,14 @@ type OdjemalecWs = {
   readyState: number;
 };
 
+/** Zeton racuna storitve, s katerim je Google sejo Live zaprl pred pripravo (vloga morda ne zadosca): naslednja gre takoj z uporabnikovim. */
+let zavrnjenZeton = "";
+/** Zaprtje, ki ni odgovor na prijavo: brez razloga (1000, 1005), odhod ali tezava streznika (1001, 1011 do 1013) in padla povezava (1006). */
+const NI_ZAVRNITEV = [1000, 1001, 1005, 1006, 1011, 1012, 1013];
+/** Ob izpadu omrezja odpove tudi prijava pri Googlu: klicatelj na liniji napake ne caka dlje. */
+const ROK_REZERVE_MS = 3_000;
+const rezerva = (zeton: string) => doPreklica(uporabnikovNamesto(zeton), AbortSignal.timeout(ROK_REZERVE_MS)).catch(() => null);
+
 /**
  * Odjemalec Live prek vgrajenega WebSocketa Node (brez dodatnih paketov). Authorization (Bearer ADC) gre v glavo
  * zahteve in nikoli v naslov, dnevnik ali napako. naslov in zeton sta vbrizgana (preizkusi: lokalni lazni streznik).
@@ -31,10 +40,15 @@ export function odpriLiveWs(moznosti: { naslov?: string; zeton?: () => Promise<s
   return async ({ setup, onSporocilo, onZaprto }) => {
     // NALOGA-77: »Samo moje naprave« - govor klicatelja ne gre v Gemini Live (oblak)
     await (await import("../moje-naprave.server.ts")).zavrniCeSamoMojeNaprave();
-    const zeton = await (moznosti.zeton ?? (() => vertexAccessToken()))();
-    const Ctor = WebSocket as unknown as new (url: string, opcije: { headers: Record<string, string> }) => OdjemalecWs;
-    const ws = new Ctor(moznosti.naslov ?? naslovLive(), { headers: { authorization: `Bearer ${zeton}` } });
-    ws.binaryType = "arraybuffer";
+    const prvi = await (moznosti.zeton ?? (() => vertexAccessToken()))();
+    const zeton = prvi === zavrnjenZeton ? ((await rezerva(prvi)) ?? prvi) : prvi;
+    const naslov = moznosti.naslov ?? naslovLive();
+    const ws = await povezi(naslov, zeton).catch(async (napaka: Error) => {
+      // WebSocket ne pove kode HTTP: zavrnitev racuna storitve je videti enako kot padla povezava, rok pa ni zavrnitev
+      const drugi = napaka.message === "rok" ? null : await rezerva(zeton);
+      if (!drugi) throw napaka;
+      return povezi(naslov, drugi);
+    });
     let zaprto = false;
     const zapri = (razlog: string) => {
       if (zaprto) return;
@@ -45,28 +59,6 @@ export function odpriLiveWs(moznosti: { naslov?: string; zeton?: () => Promise<s
         /* klicatelj je ze zakljucen */
       }
     };
-    await new Promise<void>((resolve, reject) => {
-      const rok = setTimeout(() => reject(new Error("rok")), ROK_SETUPA_MS);
-      ws.onopen = () => {
-        clearTimeout(rok);
-        resolve();
-      };
-      ws.onerror = () => {
-        clearTimeout(rok);
-        reject(new Error("povezava"));
-      };
-      ws.onclose = () => {
-        clearTimeout(rok);
-        reject(new Error("zaprto"));
-      };
-    }).catch((napaka) => {
-      try {
-        ws.close();
-      } catch {
-        /* ze zaprto */
-      }
-      throw new Error(napaka instanceof Error ? napaka.message : "povezava");
-    });
     let setupRok: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
       try {
         ws.close(1000, "setup-rok");
@@ -97,7 +89,10 @@ export function odpriLiveWs(moznosti: { naslov?: string; zeton?: () => Promise<s
       onSporocilo(m);
     };
     ws.onclose = (e) => {
-      if (setupRok) clearTimeout(setupRok);
+      if (setupRok) {
+        clearTimeout(setupRok);
+        if (!zaprto && !NI_ZAVRNITEV.includes(e.code ?? 1006)) zavrnjenZeton = zeton;
+      }
       zapri(`koda-${e.code ?? 0}`);
     };
     ws.onerror = () => zapri("napaka");
@@ -118,4 +113,33 @@ export function odpriLiveWs(moznosti: { naslov?: string; zeton?: () => Promise<s
       },
     };
   };
+}
+
+async function povezi(naslov: string, zeton: string): Promise<OdjemalecWs> {
+  const Ctor = WebSocket as unknown as new (url: string, opcije: { headers: Record<string, string> }) => OdjemalecWs;
+  const ws = new Ctor(naslov, { headers: { authorization: `Bearer ${zeton}` } });
+  ws.binaryType = "arraybuffer";
+  await new Promise<void>((resolve, reject) => {
+    const rok = setTimeout(() => reject(new Error("rok")), ROK_SETUPA_MS);
+    ws.onopen = () => {
+      clearTimeout(rok);
+      resolve();
+    };
+    ws.onerror = () => {
+      clearTimeout(rok);
+      reject(new Error("povezava"));
+    };
+    ws.onclose = () => {
+      clearTimeout(rok);
+      reject(new Error("zaprto"));
+    };
+  }).catch((napaka) => {
+    try {
+      ws.close();
+    } catch {
+      /* ze zaprto */
+    }
+    throw new Error(napaka instanceof Error ? napaka.message : "povezava");
+  });
+  return ws;
 }

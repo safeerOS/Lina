@@ -1,6 +1,7 @@
 import { GoogleAuth } from "google-auth-library";
-import { adcDatotekaLine } from "./google-poti.server.ts";
-import { ADC_MANJKA, PRIJAVA_POTEKLA, vrstaNapakePrijave, zabeleziZdravjePrijave } from "./google-prijava-stanje.ts";
+import { adcDatotekaLine, adcUporabnika, potTrajne } from "./google-poti.server.ts";
+import { ADC_MANJKA, brezDostopa, PRIJAVA_POTEKLA, trajnaZavrnjena, vrstaNapakePrijave, zabeleziTrajnoZavrnjeno, zabeleziZdravjePrijave, zabeleziZetonStoritve } from "./google-prijava-stanje.ts";
+import { resolveDataDir } from "./store.server.ts";
 
 /**
  * Besedilo brez ukaza za terminal (naloga 71; lastnik 29. 11. 2026); definicija v google-prijava-stanje.ts.
@@ -14,7 +15,31 @@ export type PridobljenZeton = { token: string; pretece: number | null };
 
 async function izAdc(): Promise<PridobljenZeton> {
   // Lina lastna prijava (google-prijava) ima prednost; brez nje privzeti ADC uporabnika kot doslej.
+  const root = resolveDataDir();
   const lastna = adcDatotekaLine();
+  if (lastna !== potTrajne(root)) return izDatoteke(lastna);
+  const obicajna = adcUporabnika(root);
+  if (brezDostopa() && obicajna) {
+    // Potekla obicajna prijava ne sme zapreti poti do kljuca, ki mu je Google dostop medtem morda vrnil; ce tudi ta ne gre, razlog pove njegova napaka.
+    const izid = await izDatoteke(obicajna).catch(() => null);
+    if (izid) return izid;
+  }
+  try {
+    const izid = await izDatoteke(lastna);
+    zabeleziZetonStoritve(izid.token);
+    // izdan zeton ne pove, ali se je vrnil tudi dostop: o tem odloci sele klic Vertex
+    if (trajnaZavrnjena() !== "dostop") zabeleziTrajnoZavrnjeno(null);
+    return izid;
+  } catch (napaka) {
+    if (vrstaNapakePrijave(napaka) !== "potekla") throw napaka;
+    // Preklican ali izbrisan kljuc: brez te rezerve bi nova obicajna prijava vsakic spet naletela na mrtvi kljuc.
+    zabeleziTrajnoZavrnjeno("zavrnjen");
+    if (!obicajna) throw napaka;
+    return izDatoteke(obicajna);
+  }
+}
+
+async function izDatoteke(lastna: string | null): Promise<PridobljenZeton> {
   const auth = new GoogleAuth(lastna ? { scopes: [OBSEG], keyFilename: lastna } : { scopes: [OBSEG] });
   const client = await auth.getClient();
   const got = await client.getAccessToken();

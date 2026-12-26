@@ -1,7 +1,6 @@
-import { existsSync } from "node:fs";
 import { jeGithubNastavljen } from "./github-dostop.server.ts";
 import { requireOwner } from "./auth.server.ts";
-import { mapaPrijave } from "./google-poti.server.ts";
+import { adcDatotekaLine } from "./google-poti.server.ts";
 import { zdravjePrijave } from "./google-prijava-stanje.ts";
 import {
   stanjeGoogla, stanjeN8nBrezOmrezja, stanjeSipa, steviloNapakPovezav, zdravjeTajnice, RED_POVEZAV,
@@ -15,7 +14,6 @@ import { DATOTEKA_PREDLOGOV_N8N, jeN8nVklopljen } from "./n8n.server.ts";
 import { DATOTEKA_RACUNA_N8N } from "./n8n-priprava.server.ts";
 import { DATOTEKA_ZADNJE_POSTE, jeRazvrscanjeVklopljeno } from "./posta-pogovor.server.ts";
 import { razvrstiSporocilo } from "./posta-razvrscanje.ts";
-import { potAdc } from "./prijava-google.server.ts";
 import { preberiNastavitveSip, stanjeRegistracijeSip } from "./sip/sluzba-sip.server.ts";
 import { steviloIzlocenih, verigaKlica } from "./preklop-ponudnikov.server.ts";
 import { jeIzlocen } from "./preklop-ponudnikov.ts";
@@ -181,7 +179,7 @@ const kljucNastavljen = (ime: string, polje: (f: Record<string, unknown>) => unk
   (await imaSifriranKljuc(root, ime, polje)) ? "nastavljeno" : "ni_nastavljeno";
 
 export const BRALCI_POVEZAV: Record<IdPovezave, BralecPovezave> = {
-  google: async (root) => stanjeGoogla(zdravjePrijave(), existsSync(potAdc(mapaPrijave(root))), await googleNeUporabljam(root)),
+  google: async (root) => stanjeGoogla(zdravjePrijave(), adcDatotekaLine(root) !== null, await googleNeUporabljam(root)),
   // sluzba SIP obstaja sele po uskladiSip; brez nje »izklopljen« ne pomeni »ni nastavitev« (slepi pregled 90, 3)
   sip: async (root, token) => {
     const z = stanjeSipa((await stanjeRegistracijeSip(token, root)).stanje);

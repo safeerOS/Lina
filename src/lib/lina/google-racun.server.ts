@@ -1,13 +1,13 @@
 import { existsSync, mkdirSync } from "node:fs";
+import { setTimeout as pocakaj } from "node:timers/promises";
 import { obnoviOsvezevanjePoMenjavi, pozabiZeton, vertexAccessToken } from "./adc.server.ts";
 import { preberiProjekteRest, type ProjektGoogle } from "./google-projekti.ts";
 import { httpsFetch } from "./providers.ts";
 import { requireOwner } from "./auth.server.ts";
-import { mapaOrodja, mapaPrijave } from "./google-poti.server.ts";
+import { adcDatotekaLine, adcUporabnika, mapaOrodja, mapaPrijave, potTrajne } from "./google-poti.server.ts";
 import { arhivZaPlatformo, namestiGcloud } from "./gcloud-namestitev.server.ts";
 import {
   poisciGcloud,
-  potAdc,
   pozabiGoogle,
   preberiProjekte,
   preklicPrijave,
@@ -18,7 +18,8 @@ import {
   type StanjePrijave,
 } from "./prijava-google.server.ts";
 import { resolveDataDir } from "./store.server.ts";
-import { zabeleziZdravjePrijave, zdravjePrijave, type ZdravjePrijave } from "./google-prijava-stanje.ts";
+import { pozabiTrajnoStanje, zabeleziZdravjePrijave, zdravjePrijave, type ZdravjePrijave } from "./google-prijava-stanje.ts";
+import { medOdjavo, obnoviObicajno, poNoviPrijavi, potrdiNeznanKljuc, prekliciTrajno, stanjeTrajne, trajnaTece, ustaviTrajno, uvoziTrajno, vrstaPrijave, vzpostaviTrajno, zetonUporabnika, type StanjeTrajne } from "./google-trajna-prijava.server.ts";
 import { klicTece } from "./aktivni-klic.ts";
 
 /**
@@ -38,6 +39,13 @@ export type StanjeGoogleRacuna = {
   zdravje: ZdravjePrijave;
   /** Preverba po uspesni prijavi: tece -> deluje (»Prijava deluje«) ali napaka. */
   preverba: StanjePreverbe;
+  /** Trajna = kljuc racuna storitve (ne potece); zacasna = uporabnikova prijava, ki jo Google lahko kadarkoli konca. */
+  vrstaPrijave: "trajna" | "zacasna" | "brez";
+  /** Datoteka trajnega kljuca obstaja, tudi ce ne velja: uporabnik jo lahko pozabi. */
+  trajniKljuc: boolean;
+  /** Ob trajni prijavi uporabnikove ni ali ne velja: gumb za prijavo brez »Pozabi«. */
+  obnoviObicajno: boolean;
+  trajna: StanjeTrajne;
 };
 
 export type StanjePreverbe = "mirno" | "tece" | "deluje" | "napaka";
@@ -53,6 +61,7 @@ function prijavaPoUspehu(root: string): StanjePrijave {
   // Po uspesni prijavi se mora zeton pridobiti znova z novo datoteko (enkrat); nato Lina sama preveri, da prijava deluje.
   if (p.faza === "uspeh" && !uspehPrijaveObdelan) {
     uspehPrijaveObdelan = true;
+    poNoviPrijavi();
     pozabiZeton();
     obnoviOsvezevanjePoMenjavi();
     const gcloud = poisciGcloud(mapaOrodja(root));
@@ -78,6 +87,7 @@ function prijavaPoUspehu(root: string): StanjePrijave {
 
 /** Brez omrezja ostane stanje »neznano«: novi poskus najprej cez minuto, da zahteva za stanje ne caka vsakic (slepi pregled 4). */
 const ODMOR_PREVERBE_MS = 60_000;
+const NAJVEC_CAKANJA_ZDRAVJA_MS = 500;
 let zadnjiPoskus = 0;
 
 /**
@@ -87,31 +97,36 @@ let zadnjiPoskus = 0;
  */
 async function preveriZdravje(root: string): Promise<void> {
   if (zdravjePrijave() !== "neznano" || Date.now() - zadnjiPoskus < ODMOR_PREVERBE_MS) return;
-  if (!existsSync(potAdc(mapaPrijave(root)))) return;
+  if (!adcDatotekaLine(root)) return;
   zadnjiPoskus = Date.now();
-  // vertexAccessToken zabelezi zdravje sam (deluje, manjka, potekla); omrezna napaka ni potekla prijava.
-  await vertexAccessToken().then(
-    () => undefined,
-    () => undefined,
-  );
+  // vertexAccessToken zabelezi zdravje sam (deluje, manjka, potekla); omrezna napaka ni potekla prijava. Pocasen Google stanja ne
+  // zadrzi (tudi po »Preklici«): kartica ga ob neznanem zdravju prebere znova.
+  await Promise.race([vertexAccessToken().then(() => undefined, () => undefined), pocakaj(NAJVEC_CAKANJA_ZDRAVJA_MS, undefined, { ref: false })]);
 }
 
 export async function stanjeGoogleRacuna(token: string | null, dir?: string): Promise<StanjeGoogleRacuna> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   const prijava = prijavaPoUspehu(root);
-  if (prijava.faza !== "caka") await preveriZdravje(root);
+  // med vzpostavljanjem trajne prijave bi ista zahteva za zeton zadrzala odgovor in s tem gumb »Preklici«
+  if (prijava.faza !== "caka" && !trajnaTece()) await preveriZdravje(root);
+  const trajna = await stanjeTrajne(root);
   // »Prijava deluje« velja, dokler je zadnji znani izid prijave uspeh (slepi pregled 1: kasnejsi potek se mora pokazati).
   if (preverba === "deluje" && zdravjePrijave() !== "deluje") preverba = "mirno";
+  const vrsta = vrstaPrijave(root);
   return {
     gcloudNajden: poisciGcloud(mapaOrodja(root)) !== null,
     namestljiv: arhivZaPlatformo() !== null,
     namestitev: { ...namestitev },
-    prijavljen: existsSync(potAdc(mapaPrijave(root))),
+    prijavljen: vrsta !== "brez",
     prijava,
     klicTece: klicTece(root),
     zdravje: zdravjePrijave(),
     preverba,
+    vrstaPrijave: vrsta,
+    trajniKljuc: existsSync(potTrajne(root)),
+    obnoviObicajno: obnoviObicajno(root),
+    trajna,
   };
 }
 
@@ -160,9 +175,10 @@ export async function projektiGoogle(token: string | null, dir?: string): Promis
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   const gcloud = poisciGcloud(mapaOrodja(root));
-  if (!gcloud || !existsSync(potAdc(mapaPrijave(root)))) return [];
+  if (!gcloud || !adcUporabnika(root)) return [];
   // 22. 11. 2026: REST z zetonom ADC (projekti in obracun, kot telefon); gcloud projects list po prijavi ADC vrne prazno.
-  const rest = await vertexAccessToken()
+  // Uporabnikov zeton tudi ob trajni prijavi: racun storitve vidi samo svoj projekt.
+  const rest = await zetonUporabnika(root)
     .then((zeton) => preberiProjekteRest(zeton, (url, init) => httpsFetch(url, init)))
     .catch(() => [] as ProjektGoogle[]);
   if (rest.length) return rest;
@@ -187,15 +203,51 @@ export async function pozabiGoogleRacun(token: string | null, dir?: string): Pro
   return stanjeGoogleRacuna(token, dir);
 }
 
-async function pozabiInPonastavi(root: string): Promise<void> {
+/** Trajna prijava z enim gumbom (lastnik 26. 12. 2026): izrecen klik lastnika, napredek pove polje »trajna« v stanju. */
+export async function narediTrajnoPrijavo(token: string | null, dir?: string): Promise<StanjeGoogleRacuna> {
+  const root = resolveDataDir(dir);
+  await requireOwner(token, root);
+  if (klicTece(root)) throw new Error("Med klicem računa ni mogoče menjati.");
+  await vzpostaviTrajno(root);
+  return stanjeGoogleRacuna(token, dir);
+}
+
+/** Prekine cakanje na Google (do 10 minut); prejsnja prijava ostane. */
+export async function preklicTrajnePrijave(token: string | null, dir?: string): Promise<StanjeGoogleRacuna> {
+  const root = resolveDataDir(dir);
+  await requireOwner(token, root);
+  await ustaviTrajno();
+  return stanjeGoogleRacuna(token, dir);
+}
+
+export async function potrdiNeznanKljucGoogla(token: string | null, dir?: string): Promise<StanjeGoogleRacuna> {
+  const root = resolveDataDir(dir);
+  await requireOwner(token, root);
+  await potrdiNeznanKljuc(root);
+  return stanjeGoogleRacuna(token, dir);
+}
+
+/** Kljuc JSON, ki ga je pripravil skrbnik: vsebina, nikoli pot. */
+export async function uvoziTrajnoPrijavo(vsebina: unknown, token: string | null, dir?: string): Promise<StanjeGoogleRacuna> {
+  const root = resolveDataDir(dir);
+  await requireOwner(token, root);
+  if (klicTece(root)) throw new Error("Med klicem računa ni mogoče menjati.");
+  await uvoziTrajno(root, vsebina);
+  return stanjeGoogleRacuna(token, dir);
+}
+
+const pozabiInPonastavi = (root: string): Promise<void> => medOdjavo(async () => {
+  // Najprej kljuc racuna storitve: njegov preklic rabi uporabnikovo prijavo, ki jo naslednja vrstica preklice.
+  await prekliciTrajno(root);
   await pozabiGoogle(poisciGcloud(mapaOrodja(root)), mapaPrijave(root), pozabiZeton);
   // Po pozabi stanje prijave ni vec znano (privzeta ADC se preveri znova).
   zabeleziZdravjePrijave("neznano");
+  pozabiTrajnoStanje();
   zadnjiPoskus = 0;
   // Pozna preverba prijave, ki je tekla med pozabo, stanja ne prepise (slepi pregled 2).
   rodPreverbe += 1;
   preverba = "mirno";
-}
+});
 
 /** Odjava brez lastnikove seje: oddaljen grob v uskladitvi kljucev ali »Odstrani« v seznamu kljucev. false = tece klic, nic ni storjeno. */
 export async function pozabiGoogleIzUskladitve(root: string): Promise<boolean> {

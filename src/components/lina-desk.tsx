@@ -1096,7 +1096,7 @@ function Settings({
       onError(fault(cause));
     }
   }
-  async function save(samodejniProjekt?: string) {
+  async function save(samodejniProjekt?: string, izKljuca = false) {
     onBusy(true);
     setDela("shrani");
     onError("");
@@ -1116,7 +1116,7 @@ function Settings({
       onBrain(next);
       setKey("");
       setRocniModel(false);
-      const shranjeno = samodejniProjekt ? t("gpProjektSam") : vertex ? t("uiShranjenoVertex") : next.nastavljen ? t("uiShranjenoKljuc") : t("uiShranjenoBrezKljuca");
+      const shranjeno = samodejniProjekt ? t(izKljuca ? "gtProjektSam" : "gpProjektSam") : vertex ? t("uiShranjenoVertex") : next.nastavljen ? t("uiShranjenoKljuc") : t("uiShranjenoBrezKljuca");
       setNote(next.sporociloModela ? `${shranjeno} ${next.sporociloModela}` : shranjeno);
     } catch (cause) {
       // Naloga 31: OmniRoute ne tece -> vprasanje za namestitev namesto napake (ni shranjen, klici ostanejo na prejsnjem ponudniku).
@@ -1303,9 +1303,9 @@ function Settings({
           project={project}
           onProject={setProject}
           onError={onError}
-          onSamodejniProjekt={(id) => {
+          onSamodejniProjekt={(id, izKljuca) => {
             setProject(id);
-            void save(id);
+            void save(id, izKljuca);
           }}
         />
       ) : null}
