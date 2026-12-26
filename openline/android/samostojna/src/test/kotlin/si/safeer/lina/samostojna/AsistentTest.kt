@@ -42,6 +42,22 @@ class AsistentTest {
     }
 
     @Test
+    fun `spol uporabnika velja takoj, pogovor tece naprej, brez izbire ga v navodilu ni`() {
+        val prenos = LazenPrenos()
+        prenos.naslednjiTeloOdgovora = formatirajOdgovor("A")
+        var spol = ""
+        val asistent = Asistent(ustvariOdjemalca(prenos), "Sistemsko", spol = { spol })
+        asistent.povej("Prvo vprasanje")
+        assertTrue(!prenos.zadnjiPostTelo.contains("Uporabnik je moski") && !prenos.zadnjiPostTelo.contains("Uporabnica je zenska"))
+        for ((izbira, pricakovano) in listOf("moski" to "Uporabnik je moski", "zenski" to "Uporabnica je zenska", "neopredeljeno" to "spolno nevtralno")) {
+            spol = izbira
+            asistent.povej("Novo vprasanje")
+            assertTrue(prenos.zadnjiPostTelo.contains(pricakovano), izbira)
+            assertTrue(prenos.zadnjiPostTelo.contains("Prvo vprasanje"), "pogovor se ne zacne znova")
+        }
+    }
+
+    @Test
     fun `povej - prazen vnos`() {
         val prenos = LazenPrenos()
         val asistent = Asistent(ustvariOdjemalca(prenos), "Sistemsko")

@@ -23,6 +23,9 @@ class VrstaOkenZagonaTest {
         assertEquals(listOf(OknoZagona.OPOZORILO, OknoZagona.PARJENJE, OknoZagona.OBVESTILA, OknoZagona.WIFI), vrstniRed(v))
     }
 
+    @Test fun `vprasanje za ime in spol pride zadnje, po opozorilu in dovoljenjih`() =
+        assertEquals(OknoZagona.IME, vrstniRed(OknoZagona.values().reversed().fold(VrstaOkenZagona()) { v, o -> v.dodaj(o) }).last())
+
     @Test fun `najdba lastnika - Wi-Fi pride med odprtim opozorilom, pokaze se sele po zaprtju`() {
         val (prvo, v1) = VrstaOkenZagona().dodaj(OknoZagona.OPOZORILO).naslednje()!!
         assertEquals(OknoZagona.OPOZORILO, prvo)

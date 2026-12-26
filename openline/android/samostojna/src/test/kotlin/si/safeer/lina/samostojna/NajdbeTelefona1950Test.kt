@@ -18,7 +18,8 @@ class NajdbeTelefona1950Test {
     /** Lazni model: vrne pripravljene odgovore po vrsti. */
     private class Model(vararg o: String) : PonudnikOdjemalec {
         val odgovori = ArrayDeque(o.toList())
-        override fun poslji(zgodovina: List<Sporocilo>, sistemsko: String): Rezultat = Rezultat.Besedilo(odgovori.removeFirstOrNull() ?: "OK")
+        var zadnjeNavodilo = ""
+        override fun poslji(zgodovina: List<Sporocilo>, sistemsko: String): Rezultat = Rezultat.Besedilo(odgovori.removeFirstOrNull() ?: "OK").also { zadnjeNavodilo = sistemsko }
     }
 
     private fun datoteka(pot: String) = listOf("../$pot", pot).map(::File).first { it.isFile }.readText()
@@ -40,6 +41,16 @@ class NajdbeTelefona1950Test {
         val a = Asistent(Model("Razumem.", "Nadaljuj s korakom 2."), "S", zdaj = zdaj)
         a.povej("Kako napreduje naloga?")
         assertEquals(SamodejniOdgovor.Odlocitev.Poslji("Nadaljuj s korakom 2."), a.odgovorZaClaudeCode("1. korak\n2. korak", "Kaj zdaj?"))
+    }
+
+    @Test
+    fun `samodejni odgovor pozna spol uporabnika`() {
+        val m = Model("Razumem.", "Nadaljuj s korakom 2.")
+        val a = Asistent(m, "S", zdaj = zdaj, spol = { "zenski" })
+        a.povej("Kako napreduje naloga?")
+        m.zadnjeNavodilo = ""
+        a.odgovorZaClaudeCode("1. korak\n2. korak", "Kaj zdaj?")
+        assertTrue("Uporabnica je zenska" in m.zadnjeNavodilo)
     }
 
     @Test

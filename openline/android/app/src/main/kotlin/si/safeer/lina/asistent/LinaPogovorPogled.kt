@@ -969,14 +969,14 @@ class LinaPogovorPogled(
             oznaka = { prvi, drugi -> a.getString(R.string.local_models_together_fmt, prvi, drugi) },
         )
         val orodja = nastavitveKljuci.orodja()
-        val navodilo = SistemskoNavodilo.zgradi(zdaj, iskanje = orodja.iskanjeNaVoljo, branje = orodja.branjeNaVoljo, koledar = true, spol = ImeUporabnika.spol(a))
+        val navodilo = SistemskoNavodilo.zgradi(zdaj, iskanje = orodja.iskanjeNaVoljo, branje = orodja.branjeNaVoljo, koledar = true)
         vprasajZaKoledar()
         // Trajna zgodovina seje in zapiski kot podatek (lastnik 23. 11. 2026: Lina je pozabljala pogovor in ni brala zapiskov).
         return Asistent(odjemalec, navodilo, orodja = orodja, spomin = SpominPogovorovPogled.spomin(a), racunalnikPovezan = racunalnikPovezan,
             racunalnikSeznanjen = racunalnikSeznanjen, razlicica = si.safeer.lina.BuildConfig.VERSION_NAME,
             koledar = KoledarIzvajalec(KoledarAndroid(a)), seja = SpominPogovorovPogled.seja(a),
             zapiski = { vidniZapiski(zapiski.beri()).map { it.besedilo } }, tockeNaloge = { TockeNalog.vklopljeno(a) }, sistem = sistem,
-            novice = bralnikNovic, upravljanje = { UpravljanjeAplikacij.naVoljo(a) }, ucniGraf = UcniGrafShramba(a)).also { asistent = it; asistentDan = danes }
+            novice = bralnikNovic, upravljanje = { UpravljanjeAplikacij.naVoljo(a) }, ucniGraf = UcniGrafShramba(a), spol = { ImeUporabnika.spol(a) }).also { asistent = it; asistentDan = danes }
     }
 
     /** Enkrat (ob prvem pogovoru) vpraša za dovoljenje branja koledarja; zavrnitev se ne ponavlja (orodje takrat pove, da dovoljenja ni). */

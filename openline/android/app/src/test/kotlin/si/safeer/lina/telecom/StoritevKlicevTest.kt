@@ -110,6 +110,7 @@ private class Okolje(seznam: Boolean = false, dovoljene: String = "", stik: Bool
      */
     fun sistemOdklopi(konec: Konec) {
         val vodeni = klici.filter { CallRegistry.callIdFor(it.c) != null }
+        s.onUnbind(null)
         if (konec == Konec.PRED_ONDESTROY) vodeni.forEach { it.vStanje(TelecomPhase.STATE_DISCONNECTED) }
         s.onDestroy()
         if (konec == Konec.PO_ONDESTROY) vodeni.forEach { it.vStanje(TelecomPhase.STATE_DISCONNECTED) }
@@ -193,6 +194,8 @@ private class Okolje(seznam: Boolean = false, dovoljene: String = "", stik: Bool
     fun blokirane() = NezeleniTelefon.dobi(t.ctx).blokirane
     fun dohodni(stevilka: String?, vararg oznake: Int) = Klic(stevilka, Call.Details.DIRECTION_INCOMING, oznake).pride()
     fun odhodni(stevilka: String) = Klic(stevilka, Call.Details.DIRECTION_OUTGOING, intArrayOf()).pride()
+    /** Isti zvoneci klic, ki ga Telecom po ponovni vezavi doda kot nov Call. */
+    fun vrnjen(k: Klic) = Klic(k.stevilka, Call.Details.DIRECTION_INCOMING, intArrayOf()).also { it.nastal = k.nastal }.pride()
     /** Ze sprejet dohodni klic, ki ga Telecom ob ponovni vezavi doda kot nov Call. */
     fun zivi(stevilka: String, stanje: Int) = Klic(stevilka, Call.Details.DIRECTION_INCOMING, intArrayOf(), stanje).pride()
 
@@ -210,6 +213,8 @@ private class Okolje(seznam: Boolean = false, dovoljene: String = "", stik: Bool
         private var stanje: Int = if (smer == Call.Details.DIRECTION_INCOMING) TelecomPhase.STATE_RINGING else TelecomPhase.STATE_DIALING,
     ) {
         private val d: Call.Details = podrobnosti(*oznake)
+        var vzrokKonca = 0
+        var nastal = 1_000L + klici.size
         val c: Call = mock(Call::class.java)
         private var cb: Call.Callback? = null
         var zavrnjen = 0
@@ -222,6 +227,8 @@ private class Okolje(seznam: Boolean = false, dovoljene: String = "", stik: Bool
             `when`(u.schemeSpecificPart).thenAnswer { stevilka }
             `when`(d.handle).thenAnswer { if (stevilka == null) null else u }
             `when`(d.callDirection).thenReturn(smer)
+            `when`(vzrok.code).thenAnswer { vzrokKonca }
+            `when`(d.creationTimeMillis).thenAnswer { nastal }
             `when`(d.disconnectCause).thenReturn(vzrok)
             `when`(c.details).thenReturn(d)
             @Suppress("DEPRECATION") `when`(c.state).thenAnswer { stanje }
@@ -255,6 +262,7 @@ private class Okolje(seznam: Boolean = false, dovoljene: String = "", stik: Bool
     override fun close() {
         for (k in klici) CallRegistry.remove(k.c)?.let(LinaCallGate::clear)
         s.onDestroy()
+        (GatewayInCallService::class.java.getDeclaredField("odlozeniNeprevzeti").apply { isAccessible = true }.get(null) as MutableMap<*, *>).clear()
         UtisanMikrofon.utisano = false
         RouteGuard.externalPickup = false
         poljeDnevnika.set(null, null)
@@ -443,13 +451,84 @@ class StoritevKlicevTest {
         assertEquals(emptyList(), o.razlogi())
     }
 
-    @Test fun `sistem odklopi storitev med zvonjenjem, razlog neprevzetega klica se ne izgubi`() = Okolje().use { o ->
+    @Test fun `sistem odklopi storitev med zvonjenjem, razlog neprevzetega klica se ne izgubi`() {
+        for (konec in Konec.values()) Okolje().use { o ->
+            o.prevzem = Prevzem.POMOCNIK_NE_TECE
+            o.dohodni(b)
+            o.napredi(26_000)
+            o.sistemOdklopi(konec)
+            o.napredi(2 * MIN)
+            assertEquals(listOf(RingTimeoutGate.NI_POMOCNIKA), o.razlogi(), "$konec")
+        }
+    }
+
+    @Test fun `klic se po ponovni vezavi vrne, uporabnikov dvig ni zgresen, nesprejet klic ima en zapis`() {
+        for (konec in Konec.values()) for (dvigne in listOf(true, false)) for (odklopov in 1..2) Okolje().use { o ->
+            o.prevzem = Prevzem.POMOCNIK_NE_TECE
+            var k = o.dohodni(b)
+            o.napredi(26_000)
+            repeat(odklopov) {
+                o.sistemOdklopi(konec)
+                o.napredi(20_000)
+                k = o.vrnjen(k)
+            }
+            o.napredi(50_000)
+            assertEquals(emptyList(), o.razlogi(), "dokler zvoni: $konec, odklopov=$odklopov")
+            if (dvigne) k.dvigneUporabnik()
+            k.konec()
+            o.napredi(5 * MIN)
+            assertEquals(if (dvigne) emptyList() else listOf(RingTimeoutGate.NI_POMOCNIKA), o.razlogi(), "$konec, dvigne=$dvigne, odklopov=$odklopov")
+        }
+    }
+
+    @Test fun `drugi odklop istega klica, zapis prvega odklopa ga ne prehiti`() = Okolje().use { o ->
         o.prevzem = Prevzem.POMOCNIK_NE_TECE
-        o.dohodni(b)
+        val k = o.dohodni(b)
         o.napredi(26_000)
-        o.s.onDestroy()
+        o.sistemOdklopi(Konec.PRED_ONDESTROY)
+        o.napredi(5_000)
+        val drugic = o.vrnjen(k)
+        o.napredi(5_000)
+        o.sistemOdklopi(Konec.PRED_ONDESTROY)
+        o.napredi(55_000) // prvi rok (60 s) je potekel, drugi se ne
+        assertEquals(emptyList(), o.razlogi())
+        o.vrnjen(drugic).dvigneUporabnik().konec()
+        o.napredi(5 * MIN)
+        assertEquals(emptyList(), o.razlogi())
+    }
+
+    /** V preizkusu je InCallService.onUnbind prazen, v telefonu pa klice oznaci kot koncane: zajem mora biti pred njim. */
+    @Test fun `zvoneci klici so zajeti, preden jih Android ob odklopu oznaci kot koncane`() {
+        val telo = java.io.File("src/main/kotlin/si/safeer/lina/telecom/GatewayInCallService.kt").readText().substringAfter("override fun onUnbind(").substringBefore("\n    }\n")
+        assertTrue(telo.indexOf("zvoniliObOdklopu =") in 0 until telo.indexOf("super.onUnbind("))
+    }
+
+    @Test fun `klic, ki ga uporabnik zavrne ali sprejme na drugi napravi, ni zgresen`() {
+        for (vzrok in listOf(DisconnectCause.REJECTED, DisconnectCause.ANSWERED_ELSEWHERE, DisconnectCause.CALL_PULLED, DisconnectCause.MISSED)) Okolje().use { o ->
+            o.prevzem = Prevzem.POMOCNIK_NE_TECE
+            val k = o.dohodni(b)
+            o.napredi(26_000)
+            k.vzrokKonca = vzrok
+            k.konec()
+            assertEquals(if (vzrok == DisconnectCause.MISSED) listOf(RingTimeoutGate.NI_POMOCNIKA) else emptyList(), o.razlogi(), "vzrok $vzrok")
+        }
+    }
+
+    @Test fun `obvestilo napoti na seznam klicev samo, ce je klic tam zapisan`() {
+        assertEquals(R.string.missed_lina_unavailable, MissedCallNotice.besediloNeprevzetega(true))
+        assertEquals(R.string.missed_lina_unavailable_no_entry, MissedCallNotice.besediloNeprevzetega(false))
+        val vir = java.io.File("src/main/kotlin/si/safeer/lina/telecom/GatewayInCallService.kt").readText()
+        assertTrue("besediloNeprevzetega(zapisan)" in vir)
+    }
+
+    @Test fun `klic, zavrnjen na zaslonu Line, ni zgresen tudi brez vzroka sistema`() = Okolje().use { o ->
+        o.prevzem = Prevzem.POMOCNIK_NE_TECE
+        val k = o.dohodni(b)
+        o.napredi(26_000)
+        CallCommandController(o.t.ctx).performLocal(GatewayCommand("ui", k.id, CommandAction.REJECT)) {}
         o.napredi(0)
-        assertEquals(listOf(RingTimeoutGate.NI_POMOCNIKA), o.razlogi())
+        k.konec()
+        assertEquals(emptyList(), o.razlogi())
     }
 
     @Test fun `klic druge aplikacije se konca pred iztekom, Lina dvigne kot obicajno`() = Okolje().use { o ->

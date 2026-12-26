@@ -41,6 +41,9 @@ object MissedCallNotice {
         return count
     }
 
+    /** Na seznam klicev napoti samo, ce je zapis tam. */
+    fun besediloNeprevzetega(zapisan: Boolean): Int = if (zapisan) R.string.missed_lina_unavailable else R.string.missed_lina_unavailable_no_entry
+
     fun show(context: Context, callId: String, number: String, besedilo: Int = R.string.missed_while_lina) {
         if (!canShow(context)) {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

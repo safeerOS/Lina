@@ -48,6 +48,12 @@ class GatewayInCallService : InCallService() {
         const val TAG = "GatewayInCallService"
         /** Lastnik 13. 12. 2026: »1 sekundo predenj Lina prevzame klic, da se lahko pripravi«. */
         const val PREDGRETJE_PRED_PREVZEMOM_MS = 1_000L
+        /** Klic zvoni najvec priblizno minuto; po tem se po odklopu storitve ne vrne vec. */
+        const val ODKLOP_CAKANJE_MS = 60_000L
+        /** Namenoma brez equals: ob drugem odklopu istega klica prvi zakasnjeni zapis ne sme pobrati drugega. */
+        class Odlozen(val razlog: String)
+        /** Cas nastanka klica -> razlog; prezivi ponovno vezavo storitve. Samo glavna nit. */
+        val odlozeniNeprevzeti = HashMap<Long, Odlozen>()
         /** Uporabnik je klic zavrnil ali ga je sprejel na drugi napravi: ni zgresen. */
         val KONEC_BREZ_ZGRESENEGA = setOf(
             android.telecom.DisconnectCause.REJECTED, android.telecom.DisconnectCause.ANSWERED_ELSEWHERE, android.telecom.DisconnectCause.CALL_PULLED,
@@ -75,6 +81,7 @@ class GatewayInCallService : InCallService() {
     /** Zakaj Lina ob zvonjenju klica ni prevzela; presodi se ob koncu klica. Samo glavna nit. */
     private val neprevzetiRazlog = HashMap<String, String>()
     private val bilAktiven = HashSet<String>()
+    private var zvoniliObOdklopu: Set<Call> = emptySet()
     // samostojni klici: konec gre tudi lokalnemu prehodu (zapis klica, ciscenje)
     private val lokalniKlici = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
@@ -176,6 +183,12 @@ class GatewayInCallService : InCallService() {
         UtisanMikrofon.novaStoritev(this)
     }
 
+    /** Android ob odklopu vse klice sam oznaci kot koncane (InCallService.onUnbind), se preden pride onDestroy: kateri zvonijo, je znano samo prej. */
+    override fun onUnbind(intent: android.content.Intent?): Boolean {
+        zvoniliObOdklopu = callbacks.keys.filterTo(HashSet()) { phaseOf(it) == TakeoverPhase.RINGING }
+        return super.onUnbind(intent)
+    }
+
     override fun onDestroy() {
         UtisanMikrofon.sluzba = null
         UtisanMikrofon.sistemskoUtisan = null
@@ -183,7 +196,7 @@ class GatewayInCallService : InCallService() {
         LinaCallGate.setOwnedListener(null)
         // sistem je storitev odklopil (klic v sili): onCallRemoved ne pride. Klic, ki se traja, pride ob ponovni vezavi kot nov Call, stari vnos pa
         // bi Lini do konca procesa zasedal linijo, zadrzan pogovor in klic na racunalniku bi ostala odprta.
-        for (call in callbacks.keys) CallRegistry.callIdFor(call)?.let { presodiNeprevzet(it, call); pozabi(it, call) }
+        for (call in callbacks.keys) CallRegistry.callIdFor(call)?.let { presodiNeprevzet(it, call, lahkoSeVrne = call in zvoniliObOdklopu); pozabi(it, call) }
         super.onDestroy()
     }
 
@@ -206,6 +219,7 @@ class GatewayInCallService : InCallService() {
             }
         }
         callbacks[call] = callback
+        odlozeniNeprevzeti.remove(call.details?.creationTimeMillis ?: 0L)?.let { neprevzetiRazlog[entry.callId] = it.razlog }
         call.registerCallback(callback)
         onCallUpdated(entry.callId, call)
         // Klic, zavrnjen z zasedenim znakom, se uporabniku ne pokaze kot dohodni klic.
@@ -233,10 +247,19 @@ class GatewayInCallService : InCallService() {
      * Zapis in obvestilo sele ob koncu klica (pred [pozabi], ki stanje pocisti): klic, ki ga je sprejel uporabnik ali pozneje Lina, je dobil
      * zaseden znak ali ga je uporabnik zavrnil, ni neprevzet.
      */
-    private fun presodiNeprevzet(callId: String, call: Call) {
+    private fun presodiNeprevzet(callId: String, call: Call, lahkoSeVrne: Boolean = false) {
         val obravnavan = bilAktiven.remove(callId) || LinaCallGate.isOwned(callId) || LinaCallGate.isAnnounced(callId) ||
             CallRegistry.wasBusyRejected(callId) || CallRegistry.wasRejected(callId) || call.details?.disconnectCause?.code in KONEC_BREZ_ZGRESENEGA
-        RingTimeoutGate.zapisNeprevzetega(neprevzetiRazlog.remove(callId), obravnavan)?.let { zapisiNeprevzet(callId, call, it) }
+        RingTimeoutGate.zapisNeprevzetega(neprevzetiRazlog.remove(callId), obravnavan)?.let { razlog ->
+            val nastal = call.details?.creationTimeMillis ?: 0L
+            val cas = System.currentTimeMillis()
+            if (!lahkoSeVrne || nastal <= 0) return@let zapisiNeprevzet(callId, call, razlog, cas)
+            // Odklop med zvonjenjem: isti klic se lahko po ponovni vezavi vrne (isti cas nastanka) in ga uporabnik se dvigne. Dnevnika Lina sama
+            // ne brise, zato zapis pocaka; klic, ki se ne vrne, se zapise.
+            val odlozen = Odlozen(razlog)
+            odlozeniNeprevzeti[nastal] = odlozen
+            handler.postDelayed({ if (odlozeniNeprevzeti.remove(nastal, odlozen)) zapisiNeprevzet(callId, call, razlog, cas) }, ODKLOP_CAKANJE_MS)
+        }
     }
 
     /** Klica ni vec ali ga storitev ne vodi vec: zapre vse, kar je zanj odprtega na telefonu in racunalniku. Vrne, ali je bil Linin. */
@@ -433,8 +456,7 @@ class GatewayInCallService : InCallService() {
     }
 
     /** Lastnik 7. 12. 2026: klic, ki ga Lina ni mogla prevzeti in ga ni sprejel nihce, gre v njen seznam klicev in v obvestilo. */
-    private fun zapisiNeprevzet(callId: String, call: Call, razlog: String) {
-        val cas = System.currentTimeMillis()
+    private fun zapisiNeprevzet(callId: String, call: Call, razlog: String, cas: Long) {
         val stevilka = numberOf(call)
         val zapis = si.safeer.lina.samostojna.ZapisKlica(
             id = "neprevzet-$cas-$callId",
@@ -451,7 +473,7 @@ class GatewayInCallService : InCallService() {
             val zapisan = poskus() || run { Thread.sleep(1_000); poskus() }
             if (!zapisan) Log.w(TAG, "neprevzet klic ni zapisan v dnevnik klicev")
             // Iskanje imena v imeniku je IO: ne na glavni niti.
-            runCatching { MissedCallNotice.show(app, callId, stevilka, si.safeer.lina.R.string.missed_lina_unavailable) }
+            runCatching { MissedCallNotice.show(app, callId, stevilka, MissedCallNotice.besediloNeprevzetega(zapisan)) }
         }.start()
     }
 

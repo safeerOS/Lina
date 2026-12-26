@@ -44,12 +44,6 @@ class SistemskoNavodiloKlicTest {
     }
 
     /** Lastnik 9. 12. 2026: Lina o uporabniku govori v pravem spolu; neznanemu klicatelju (brez imena) ostane nevtralno. */
-    @Test fun `spol uporabnika gre v navodilo klepeta, brez izbire ostane kot prej`() {
-        assertTrue("Uporabnica je zenska" in SistemskoNavodilo.zgradi(zdaj, spol = "zenski"))
-        assertTrue("spolno nevtralno" in SistemskoNavodilo.zgradi(zdaj, spol = "neopredeljeno"))
-        assertFalse("Uporabnik je moski" in SistemskoNavodilo.zgradi(zdaj))
-    }
-
     @Test fun `spol uporabnika gre v navodilo klica samo z imenom`() {
         assertTrue("je zasedena" in SistemskoNavodilo.zgradiZaKlic(zdaj, "Ana", "", spol = "zenski"))
         assertTrue("je zaseden" in SistemskoNavodilo.zgradiZaKlic(zdaj, "Marko", "", spol = "moski"))

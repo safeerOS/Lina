@@ -66,6 +66,8 @@ class Asistent(
     private val upravljanje: () -> Boolean = { false },
     // Trajni graf znanja in 4-fazno ucenje (zamisel LearnHarness, samo za asistentko).
     private val ucniGraf: UcniGrafVir? = null,
+    /** Spol uporabnika, prebran ob vsakem obratu: sprememba v nastavitvah velja takoj, pogovor tece naprej. */
+    private val spol: () -> String = { "" },
 ) {
     /** Ali je v seji nezaupano besedilo (rezultati orodij, priponke) ali odgovor svetovalca: takrat aplikacija dejanje vedno potrdi pri uporabniku. */
     // N2 (pregled 1750): ko je nezaupana vsebina v seji, ostane true do konca seje (tudi po obnovi zgodovine) - samo vklop, nikoli izklop.
@@ -282,7 +284,7 @@ class Asistent(
         val grafKontekst = ucniGraf?.let { g -> runCatching { UcniGraf.zgradiKontekst(g.trditve(), vnos) }.getOrDefault("") }.orEmpty()
         val zapiskiKontekst = navodiloZapiskov(zapiskiZdaj())
         val napredniKontekst = if (nezaupanVnos) "" else NapredniNacini.zgradiKontekst(vnos)
-        val navodilo = sistemskoNavodilo + SistemskoNavodilo.racunalnik(stanje, izmerjeno) + OSebi.navodilo(razlicica) +
+        val navodilo = sistemskoNavodilo + SistemskoNavodilo.spolZaKlepet(spol()) + SistemskoNavodilo.racunalnik(stanje, izmerjeno) + OSebi.navodilo(razlicica) +
             (if (sistemVklopljen) SistemskiNadzor.navodilo(runCatching { sistem!!.baterija() }.getOrNull()) else "") + navodiloPovzetkaSeje(povzetek) + zapiskiKontekst +
             navodiloSpomina(priklic) + grafKontekst + napredniKontekst + (if (nezaupanVnos) NAVODILO_PRIPONK else "") + (if (upravljanjeVklopljeno) NAVODILO_UPRAVLJANJA else "")
 
@@ -498,7 +500,7 @@ class Asistent(
         val priklic = runCatching {
             spomin?.prikliči("$naloga\n$vprasanje", kontekst.map { it.besedilo }, VECJI_PRIKLIC, ZNAKOV_VECJEGA_PRIKLICA) ?: ""
         }.getOrDefault("")
-        val navodilo = sistemskoNavodilo + navodiloPovzetkaSeje(povzetek) + navodiloZapiskov(zapiskiZdaj()) + navodiloSpomina(priklic) +
+        val navodilo = sistemskoNavodilo + SistemskoNavodilo.spolZaKlepet(spol()) + navodiloPovzetkaSeje(povzetek) + navodiloZapiskov(zapiskiZdaj()) + navodiloSpomina(priklic) +
             (if (izid) SamodejniOdgovor.NAVODILO_IZID else SamodejniOdgovor.NAVODILO)
         // Naloga 52: besedilo agenta ne izbira modela - dosedanja pot.
         (odjemalec as? NalogaObrata)?.nastaviNalogo(null)

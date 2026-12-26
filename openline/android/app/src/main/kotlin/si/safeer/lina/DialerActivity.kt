@@ -383,6 +383,7 @@ class DialerActivity : Activity() {
             // V vrsto pride samo ob needsWifi (tudi iz shranjene vrste po zasuku, ko nova Activity se ni preverila zvoka);
             // ce se je Wi-Fi medtem povezal, okna ne potrebujemo.
             si.safeer.lina.samostojna.OknoZagona.WIFI -> !DeviceHealth.isOnWifi(this) && showWifiRequired()
+            si.safeer.lina.samostojna.OknoZagona.IME -> si.safeer.lina.asistent.ImeUporabnika.trebaVprasati(this) && vprasajZaIme()
         }
         if (!pokazano) zaprtoOkno(o)
     }
@@ -416,6 +417,7 @@ class DialerActivity : Activity() {
         if (poZasuku) poZasuku = false else vrstaOken = vrstaOken.pozabi(si.safeer.lina.samostojna.OknoZagona.WIFI)
         // Opozorilo prvo v vrsti; enkrat na odprtje (»Pozneje« se ob vracanju iz nastavitev ali zasuku ne ponovi).
         if (opozorilo.trebaObOdprtju()) vrstaOken = vrstaOken.dodaj(si.safeer.lina.samostojna.OknoZagona.OPOZORILO)
+        if (si.safeer.lina.asistent.ImeUporabnika.trebaVprasati(this)) vrstaOken = vrstaOken.dodaj(si.safeer.lina.samostojna.OknoZagona.IME)
         si.safeer.lina.asistent.SinhronizacijaZLino.zazeni(this)
         if (::odprtaVprasanja.isInitialized) odprtaVprasanja.osvezi()
         // naloga 41 (tocka 6): kar je Lina medtem sama odgovorila ali pustila lastniku - en povzetek ob odprtju
@@ -444,6 +446,7 @@ class DialerActivity : Activity() {
         opozorilo.zapri()
         parDialog?.dismiss()
         wifiDialog?.dismiss()
+        imeDialog?.dismiss()
         odkrivanje?.ustavi()
         if (::asistent.isInitialized) asistent.zapri()
         if (::samostojniPogled.isInitialized) samostojniPogled.zapri()
@@ -1728,6 +1731,32 @@ class DialerActivity : Activity() {
             .setNegativeButton(getString(R.string.not_now), null)
             .setOnDismissListener { zaprtoOkno(si.safeer.lina.samostojna.OknoZagona.WIFI) }
             .pokaziVarno()
+        return true
+    }
+
+    private var imeDialog: AlertDialog? = null
+
+    /** Ob prvem zagonu: ime in spol (isti obrazec kot v nastavitvah). Zasuk zaslona ni odgovor, zato se takrat ne zabelezi. */
+    private fun vprasajZaIme(): Boolean {
+        val vsebina = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), 0, dp(20), dp(8)) }
+        si.safeer.lina.asistent.ImeUporabnikaPogled(this, vsebina, 0) {
+            si.safeer.lina.asistent.ImeUporabnika.obShranjenem(this)
+            imeDialog?.dismiss()
+        }
+        imeDialog = AlertDialog.Builder(this, R.style.Gw_Dialog)
+            .setView(android.widget.ScrollView(this).apply { addView(vsebina) })
+            .setNegativeButton(getString(R.string.not_now)) { _, _ -> si.safeer.lina.asistent.ImeUporabnika.zabeleziVprasano(this) }
+            .setOnCancelListener { si.safeer.lina.asistent.ImeUporabnika.zabeleziVprasano(this) }
+            .setOnDismissListener {
+                imeDialog = null
+                if (zavihekZdaj == Zavihek.DOMOV && !isDestroyed) domov.osvezi()
+                zaprtoOkno(si.safeer.lina.samostojna.OknoZagona.IME)
+            }
+            .pokaziVarno()
+            .also {
+                it.setCanceledOnTouchOutside(false) // nenameren dotik ne sme zavreci natipkanega in trajno utisati vprasanja
+                it.window?.decorView?.accessibilityPaneTitle = getString(R.string.name_title)
+            }
         return true
     }
 

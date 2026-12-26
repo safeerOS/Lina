@@ -4,7 +4,7 @@ package si.safeer.lina.samostojna
  * Okna, ki se lahko odprejo sama ob odprtju zaslona Line. Vrstni red v enumu je prednost: opozorilo je vedno prvo.
  * (Lastnik 24. 11. 2026: po posodobitvi sta bila hkrati odprta opozorilo in okno Wi-Fi, Wi-Fi ga je prekril.)
  */
-enum class OknoZagona { OPOZORILO, PARJENJE, OBVESTILA, WIFI }
+enum class OknoZagona { OPOZORILO, PARJENJE, OBVESTILA, WIFI, IME }
 
 /**
  * Vrsta oken ob zagonu: najvec eno odprto, naslednje sele, ko se prejsnje zapre. Okno, ki ga je uporabnik ze zaprl, se v istem

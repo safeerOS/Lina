@@ -3,11 +3,17 @@
  * Komentarji so brez sumnikov.
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { it } from "node:test";
 import { navodiloNagovora, spolOsebeZaKlic } from "./nagovor.ts";
 import { sestaviVhod } from "./osebna-razumevanje.server.ts";
 import { sestaviAsistenta } from "./asistent-pogovor.server.ts";
-import { normalizePravila } from "./pravila.server.ts";
+import { defaultPravila, normalizePravila } from "./pravila.server.ts";
+import { recordCaller } from "./service.server.ts";
+import { writeJson } from "./store.server.ts";
 
 it("pravila: spol je samo iz zaprtega nabora, sicer prazno (se ni vprasano)", () => {
   assert.equal(normalizePravila({ spolLastnika: "zenski" }).spolLastnika, "zenski");
@@ -40,4 +46,36 @@ it("klic: dejstva povedo spol osebe, ki jo je klicatelj klical; brez spola ni vr
   assert.match(sestaviVhod("kje je", "", { ...d, spolOsebe: spolOsebeZaKlic("zenski") }), /Spol osebe, ki jo je klicatelj klical: zenski/);
   assert.doesNotMatch(sestaviVhod("kje je", "", { ...d, spolOsebe: spolOsebeZaKlic("neopredeljeno") }), /Spol osebe/);
   assert.doesNotMatch(sestaviVhod("kje je", "", d), /Spol osebe/);
+});
+
+it("klic: model dobi spol samo, ko je vpisano tudi ime (prvi in poznejsi izrek)", async () => {
+  for (const imeLastnika of ["Ana", ""]) {
+    const dir = await mkdtemp(path.join(tmpdir(), "nagovor-"));
+    try {
+      await writeJson(dir, "pravila.json", { ...defaultPravila(), prevzem: "vsi", nacinKlica: "osebna", imeLastnika, spolLastnika: "zenski" });
+      const vhodi: string[] = [];
+      const m = {
+        osebnaRokMs: 400,
+        razumevanje: async (_s: string, vhod: string) => {
+          vhodi.push(vhod);
+          throw new Error("model ne odgovori");
+        },
+      };
+      const reci = (text: string) => recordCaller({ callSid: `CA-SPOL-${imeLastnika}`, from: "+38640111222", text }, dir, undefined, m);
+      await reci("");
+      await reci("Sporočite, da je paket pri sosedu na drugi strani ceste.");
+      await reci("In ključ od garaže je pod predpražnikom pri zadnjih vratih.");
+      assert.ok(vhodi.length >= 2, `model je vprasan pri obeh izrekih: ${vhodi.length}`);
+      for (const v of vhodi) assert.equal(/Spol osebe/.test(v), imeLastnika !== "", v);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+it("kartica: »Ne zdaj« prezivi menjavo strani (stanje je zunaj komponente)", () => {
+  const vir = readFileSync(new URL("../../components/lina2/ime-kartica.tsx", import.meta.url), "utf8");
+  assert.match(vir, /^let odlozena = false;$/m);
+  assert.match(vir, /useState\(\(\) => odlozena\)/);
+  assert.match(vir, /odlozena = true;\s*setSkrita\(true\)/);
 });
