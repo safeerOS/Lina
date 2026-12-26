@@ -76,7 +76,7 @@ object VarovalaAgentov {
     // --- skrivnosti v odhodnem besedilu ---------------------------------------------------------------------------
 
     private val PEM = Regex("-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
-    private val GESLO_V_NASLOVU = Regex("\\b[a-z][a-z0-9+.-]*://[^\\s:@/]+:[^\\s@/]+@", RegexOption.IGNORE_CASE)
+    private val GESLO_V_NASLOVU = Regex("\\b[a-z][a-z0-9+.-]{0,30}://[^\\s:@/]*:[^\\s/]+@", RegexOption.IGNORE_CASE)
     private val ZETON_GLAVE = Regex("\\b(?:Bearer|Basic|Token)\\s+[A-Za-z0-9._~+/=-]{16,}")
     /** Isti vzorci kot izhodni-filter.ts (ZNANI_KLJUCI, KLJUC_PO_BESEDI, GESLO_VZOREC). */
     private val ZNANI_KLJUCI = Regex(
@@ -88,7 +88,7 @@ object VarovalaAgentov {
         "(?iu)(?<![A-Za-z0-9_])(?:api[_ -]?)?(?:klju[cč]|žeton|zeton|token|key|secret)[\"']?[ \\t]*(?:[:=][ \\t]*|[ \\t]+)[\"']?[A-Za-z0-9+/=_-]{32,}(?![A-Za-z0-9+/=_-])",
     )
     /** Kot GESLO_G v TS: vrednost za imenom gesla s stevko ali znakom in vsaj 4 znaki (»password: string« v kodi ni geslo). */
-    private val GESLO = Regex("(?iu)(?<![A-Za-z0-9_])(?:geslo|gesla|password|passwd|pass|pwd)[\"']?[ \\t]*[:=][ \\t]*[\"']?([^\\s\"',;(){}\\[\\]]+)")
+    private val GESLO = Regex("(?iu)(?<![A-Za-z0-9_])(?:geslo|gesla|password|passwd|pass|pwd)[\"']?[ \\t]*(?::=|={1,3}>?|:)[ \\t]*[\"']?([^\\s\"',;(){}\\[\\]]+)")
     private val ZE_OZNAKA = Regex("^\\[[A-Z0-9-]+]$")
     private val DOLG_NIZ = Regex("[A-Za-z0-9+/_=-]{32,}")
     private val KONCNICA = Regex("^\\.[A-Za-z]{1,8}(?![A-Za-z0-9_])")

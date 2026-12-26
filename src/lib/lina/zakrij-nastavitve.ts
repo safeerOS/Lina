@@ -458,9 +458,18 @@ const ODMEV = /(?<![\w.-])([A-Za-z_][\w.-]{0,80})(=["']?(?:\$\(|`)\s{0,9}(?:echo
 const V_CEV = /(\b(?:echo|printf)\s{1,9}(?:-[a-zA-Z]{1,4}\s{1,9}){0,3})([^\s|;&][^|;&\n]{0,200}?)(\s{0,9}\|[^|\n]{0,200}(?:--password-stdin|\bsudo\s{1,9}-\w{0,5}S|\bchpasswd))/g;
 /** `--token x`, `"--token", "x"`: ime stikala je skrivno in vrednost ni navadna beseda (»--token TOKEN« v navodilih) ali par (`--match-token LABEL=x`). */
 const STIKALO_Z_VREDNOSTJO = /(?<=[\s"'`,[(])(--[a-z][\w-]{1,60})([ \t]{1,4}["']?|["'][ \t]{0,4},[ \t]{0,4}["'])(?![A-Za-z]+=[^=])([^\s"'`,-][^\s"'`]*)/gi;
+/** Dockerfile: »ENV IME vrednost« (brez enacaja). */
+const ENV_DOCKER = /^([ \t]*(?:ENV|ARG)[ \t]+)([A-Za-z_]\w{0,80})([ \t]+)(\S.*)$/gm;
+/** .pgpass: streznik:vrata:baza:uporabnik:geslo. */
+const PGPASS = /^([\w.*-]{1,255}:(?:\d{4,5}|\*):[^:\s]{1,63}:[^:\s]{1,63}:)(\S.*)$/gm;
+/** Privzeta vrednost spremenljivke okolja v kodi: ime je lahko splosno (K), zato odloca vrednost. */
+const PRIVZETO_OKOLJE = /((?:process\.env(?:\.\w{1,80}|\[[^\]\n]{1,80}\])\s{0,9}(?:\|\||\?\?)|(?:getenv|environ\.get)\(\s{0,9}["']\w{1,80}["']\s{0,9},)\s{0,9}["'`])([^"'`\s]{12,200})(?=["'`])/g;
 
 export function zakrijUkaze(b: string): string {
   let izid = b
+    .replace(ENV_DOCKER, (vse, glava: string, ime: string, vmes: string, v: string) => (NI_DOBESEDNO(v) || !jeSkrivnoIme(ime) || jeVarna(v, ime) ? vse : glava + ime + vmes + ZNAK))
+    .replace(PGPASS, (vse, glava: string, v: string) => (NI_DOBESEDNO(v) ? vse : glava + ZNAK))
+    .replace(PRIVZETO_OKOLJE, (vse, glava: string, v: string) => (jeNakljucen(v) ? glava + ZNAK : vse))
     .replace(NETRC, (vse, glava: string, v: string) => (NI_DOBESEDNO(v) ? vse : glava + ZNAK))
     .replace(ODMEV, (vse, ime: string, glava: string, v: string) => (!jeSkrivnoIme(ime) || /\$/.test(v) ? vse : ime + glava + ZNAK))
     .replace(V_CEV, (vse, glava: string, v: string, rep: string) => (/\$/.test(v) ? vse : glava + ZNAK + rep))

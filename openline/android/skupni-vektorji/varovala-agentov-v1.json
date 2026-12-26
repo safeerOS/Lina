@@ -183,6 +183,15 @@
     }
   ],
   "skrivnosti": [
+    {"besedilo": "redis://:Zelena7@h:6379", "zadetki": ["geslo-v-naslovu"]},
+    {"besedilo": "postgres://u:Ze@lena7@h/db", "zadetki": ["geslo-v-naslovu"]},
+    {"besedilo": "password == \"Zelena7\"", "zadetki": ["geslo"]},
+    {"besedilo": "password === 'Zelena7'", "zadetki": ["geslo"]},
+    {"besedilo": "geslo := Zelena7", "zadetki": ["geslo"]},
+    {"besedilo": "pass => Zelena7", "zadetki": ["geslo"]},
+    {"besedilo": "if (password === undefined) return;", "zadetki": []},
+    {"besedilo": "http://127.0.0.1:8080/x", "zadetki": []},
+    {"besedilo": "pass == null", "zadetki": []},
     {
       "besedilo": "Navaden stavek brez skrivnosti.",
       "zadetki": []

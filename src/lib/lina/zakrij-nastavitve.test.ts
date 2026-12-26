@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { filtrirajIzhod } from "./izhodni-filter.ts";
 import { modelAcp } from "./zed-acp.server.ts";
+import { zakrijUkaze } from "./zakrij-nastavitve.ts";
 import { zakrijIzsek, zakriteVrstice } from "./zed-acp.ts";
 
 const z = (b: string, ime = "") => zakriteVrstice(b, ime).join("\n");
@@ -253,4 +254,21 @@ test("cas: 100.000 znakov nakljucno sestavljenega sovraznega vhoda pod 150 ms v 
     }
     assert.ok(cas < 150, `${ime} ${JSON.stringify(zacetek + m)}: ${Math.round(cas)} ms`);
   }
+});
+
+test("Dockerfile ENV s presledkom, .pgpass in nakljucna privzeta vrednost okolja se zakrijejo; navadne vrednosti ostanejo", () => {
+  const n = ["Xq7Lm2Zr9T", "k4Wp8Bn5Cv"].join("");
+  for (const [vhod, skrito] of [
+    ["FROM x\nENV DB_PASSWORD hunter2\nRUN y", "hunter2"],
+    ["db.local:5432:baza:ana:zima-2026", "zima-2026"],
+    ["*:*:*:ana:zima-2026", "zima-2026"],
+    [`const k = process.env.K || "${n}";`, n],
+    [`k = os.environ.get("K", "${n}")`, n],
+  ] as const) {
+    const izid = zakrijUkaze(vhod);
+    assert.ok(!izid.includes(skrito), izid);
+    assert.equal(izid.split("\n").length, vhod.split("\n").length);
+  }
+  for (const v of ["ENV NODE_ENV production", "ENV DB_PASSWORD $GESLO", "ARG VERSION 1.2.3", "main.ts:1234:56:error: ni najdeno", "10:20:30 zagon", 'const p = process.env.PORT || "3000";', 'const u = process.env.URL ?? "https://primer.example/pot";'])
+    assert.equal(zakrijUkaze(v), v);
 });

@@ -242,7 +242,7 @@ describe("naloga 41: razvrstitev, skrivnosti in samodejni odgovori (skupni vekto
   it("vektorji so enaki kot na telefonu (skupni-vektorji/varovala-agentov-v1.json, VarovalaAgentovTest.SHA_VEKTORJEV)", async () => {
     const { createHash } = await import("node:crypto");
     const b = await readFile(new URL("./varovala-agentov-vektorji.json", import.meta.url));
-    assert.equal(createHash("sha256").update(b).digest("hex"), "f17c5eff19517e4e7701ee0ca712ddb04ac747c559e02aace07b6adbd37e2b5f");
+    assert.equal(createHash("sha256").update(b).digest("hex"), "cc669087889afa0479bb0444e3d75e98ef9835d79662990b9d222494c95aa316");
     assert.equal(v.razlogObcutljivo("Korak 1 je narejen."), null);
     assert.equal(v.razlogObcutljivo("Narejeno, geslo za bazo je v .env."), "skrivnost");
   });
@@ -348,4 +348,20 @@ describe("naloga 41: predlog naloge agentu s skrivnostjo caka lastnika tudi z do
     const z2 = await predlagajClaudeNalogo(podatki, projekt, "dodaj preizkus za razclenjevalnik datumov", o);
     assert.notEqual(z2?.stanje, "caka", "kontrola: dovoljenje za podobne se vedno deluje");
   });
+});
+
+it("geslo v naslovu brez uporabnika ali z @ in za ==, ===, :=, => se zakrije celo; koda ostane (lastnik 26. 12. 2026)", async () => {
+  const { zakrijZaPosiljanje } = await import("./varovala-agentov.ts");
+  for (const s of ["redis://:Zelena7@h:6379", "postgres://u:Ze@lena7@h/db", 'password == "Zelena7"', "password === 'Zelena7'", "geslo := Zelena7", "pass => Zelena7"]) assert.doesNotMatch(zakrijZaPosiljanje(s).besedilo, /Ze|lena7/, s);
+  for (const s of ["password: string", "if (password === undefined) return;", "http://127.0.0.1:8080/x", "pišite na info@safeer.si", "pass == null"]) assert.equal(zakrijZaPosiljanje(s).besedilo, s);
+});
+
+it("geslo v naslovu: dolg niz s pikami ali vezaji ne ustavi pregleda, geslo za njim je zakrito", async () => {
+  const { zakrijZaPosiljanje } = await import("./varovala-agentov.ts");
+  for (const z of ["a.", "a-", "a+"]) {
+    const od = process.threadCpuUsage();
+    assert.doesNotMatch(zakrijZaPosiljanje(`${z.repeat(32_000)} http://u:Zelena7@h`).besedilo, /Zelena7/);
+    const c = process.threadCpuUsage(od);
+    assert.ok(c.user + c.system < 1_000_000, `${z}: ${(c.user + c.system) / 1000} ms`);
+  }
 });

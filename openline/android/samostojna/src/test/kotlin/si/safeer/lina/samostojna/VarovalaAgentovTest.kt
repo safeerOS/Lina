@@ -52,6 +52,15 @@ class VarovalaAgentovTest {
     }
 
     @Test
+    fun `dolg niz s pikami ali vezaji pred naslovom z geslom ne zastane`() {
+        for (z in listOf("a.", "a-", "a+")) {
+            val zacetek = System.nanoTime()
+            assertTrue("geslo-v-naslovu" in VarovalaAgentov.pregledOdhodnega(z.repeat(100_000) + " http://u:Zelena7@h"), z)
+            assertTrue(System.nanoTime() - zacetek < 3_000_000_000, "$z: ${(System.nanoTime() - zacetek) / 1_000_000} ms")
+        }
+    }
+
+    @Test
     fun `zelo dolga pot ne podre iskalnika in ne zastane`() {
         val zacetek = System.nanoTime()
         for (n in listOf(100_000, 10_000, 1_000))
@@ -137,6 +146,6 @@ class VarovalaAgentovTest {
     }
 
     companion object {
-        const val SHA_VEKTORJEV = "f17c5eff19517e4e7701ee0ca712ddb04ac747c559e02aace07b6adbd37e2b5f"
+        const val SHA_VEKTORJEV = "cc669087889afa0479bb0444e3d75e98ef9835d79662990b9d222494c95aa316"
     }
 }
