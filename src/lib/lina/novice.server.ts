@@ -39,7 +39,7 @@ import {
   type Postavka,
   type Vir,
 } from "./novice.ts";
-import { NOVIC_V_ODGOVORU, PRIVZETI_VIRI_NOVIC, cistaPovezava, cistNaslov, izmenicnoPoVirih, odgovorNovic, poTemi, type NovicaOdgovora } from "./novice-pogovor.ts";
+import { NOVIC_V_ODGOVORU, PRIVZETI_VIRI_NOVIC, izmenicnoPoVirih, odgovorNovic, poTemi, prikazna, type NovicaOdgovora } from "./novice-pogovor.ts";
 import { callProvider, hideSecret } from "./providers.ts";
 import { MEJA_BAJTOV, MEJA_SKOKOV, jeZasebniIp, razberiNaslov, type SpletOdgovor, type SpletPovezava, type SpletZahteva } from "./splet.ts";
 import { poveziHttps, razresiDns } from "./splet-povezava.server.ts";
@@ -439,8 +439,8 @@ export type NovicePogovorOdv = Partial<NoviceOdv> & {
   /** Iskanje Brave za »novice o X« (preizkus); privzeto iskanjeBrave z lastnikovim kljucem. */
   isci?: (poizvedba: string) => Promise<{ url: string; naslov: string; izvlecki: string[] }[] | null>;
   imaBrave?: () => Promise<boolean>;
-  /** Vsaka postavka, ki pride v odgovor, s preciscano povezavo (register virov naloge). */
-  obPostavki?: (p: NovicaOdgovora) => Promise<unknown>;
+  /** Vsaka postavka, ki pride v odgovor, kot je izpisana (register virov naloge); vrne oznako za izpis (»[V1] « ali prazno). */
+  obPostavki?: (p: NovicaOdgovora) => Promise<string>;
 };
 
 /** Privzeti javni viri: en prenos na 10 min za cel proces (vsebina je javna, enaka za vse); shrani se samo uspeh vsaj enega vira. */
@@ -480,17 +480,20 @@ export async function noviceZaPogovor(tema: string | null, dir?: string, odv: No
   const root = resolveDataDir(dir);
   const o = odvPrivzeto(odv);
   const shranjeno = await preberiShranjeno(root);
+  // novica brez naslova ali varne povezave (npr. http) se ne izpise, zato ne sme zasesti mesta veljavni
+  const prikazne = (l: readonly NovicaOdgovora[]) => l.flatMap((p) => prikazna(p) ?? []);
   let vse: NovicaOdgovora[];
   let viri: string[];
   const privzeti = !shranjeno.viri.length;
   if (privzeti) {
     const p = await preberiPrivzete(o);
-    vse = p.postavke;
+    vse = prikazne(p.postavke);
     viri = p.viri.length ? p.viri : PRIVZETI_VIRI_NOVIC.map((v) => v.ime);
   } else {
     const pogled = await osveziEnkrat(root, false, o);
     // dnevni pregled (ocene, zanimanja) ima prednost; brez ocen ostanejo najnovejse
-    vse = tema ? pogled.postavke : pogled.pregled.length ? pogled.pregled : pogled.postavke;
+    const izPregleda = tema ? [] : prikazne(pogled.pregled);
+    vse = izPregleda.length ? izPregleda : prikazne(pogled.postavke);
     viri = shranjeno.viri.map((v) => v.ime);
   }
   const splosne = izmenicnoPoVirih(vse);
@@ -500,19 +503,13 @@ export async function noviceZaPogovor(tema: string | null, dir?: string, odv: No
   if (tema && !postavke.length && brave) {
     const isci = odv.isci ?? (async (q: string) => (await import("./brave.server.ts")).iskanjeBrave(q, root));
     const zadetki = (await isci(`novice ${tema}`).catch(() => null)) ?? [];
-    postavke = zadetki.slice(0, NOVIC_V_ODGOVORU).map((z) => ({ naslov: z.naslov, povezava: z.url, vir: "splet" }));
+    postavke = prikazne(zadetki.map((z) => ({ naslov: z.naslov, povezava: z.url, vir: "splet" }))).slice(0, NOVIC_V_ODGOVORU);
     izIskanja = postavke.length > 0;
   }
-  if (odv.obPostavki) {
-    // iste postavke, kot jih izpise odgovorNovic
-    const prikazane = (l: NovicaOdgovora[]) => l.flatMap((p) => {
-      const povezava = cistaPovezava(p.povezava);
-      return cistNaslov(p.naslov) && povezava ? [{ ...p, povezava }] : [];
-    });
-    const izbrane = prikazane(postavke.slice(0, NOVIC_V_ODGOVORU));
-    for (const p of izbrane.length ? izbrane : tema ? prikazane(splosne.slice(0, 3)) : []) await odv.obPostavki(p);
-  }
-  return odgovorNovic({ tema, postavke, splosne, viri, privzeti, izIskanja, brave });
+  const oznake = new Map<string, string>();
+  // iste postavke, kot jih izpise odgovorNovic
+  if (odv.obPostavki) for (const p of postavke.length ? postavke : tema ? splosne.slice(0, 3) : []) oznake.set(p.povezava, await odv.obPostavki(p));
+  return odgovorNovic({ tema, postavke, splosne, viri, privzeti, izIskanja, brave, oznake });
 }
 
 export async function noviceDodajVir(

@@ -245,6 +245,24 @@ test("S7 (0.2.50): ob pravilu »zasebno samo lokalno« svetovalci (oblak) zasebn
   }
 });
 
+test("najdba pregleda 26. 12. 2026: odgovor svetovalca z izmišljenim virom je označen kot brez preverjenih virov, navaden ni", async () => {
+  const { dir, token } = await pripravi();
+  let odgovor = "Pariz. Vir: https://izmisljeno.example/pariz";
+  sv.nastaviZagonZaPreizkus(async () => odgovor);
+  try {
+    await sv.svetovalecMozganiLastnik(token, { vklop: true }, dir);
+    const slab = (await asistentPogovor("Kaj je glavno mesto Francije?", token, dir)).zgodovina.at(-1)!;
+    assert.match(slab.besedilo, /\[nepreverjen vir\]/);
+    assert.equal(slab.brezPreverjenihVirov, true);
+    odgovor = "Rim.";
+    const dober = (await asistentPogovor("Kaj je glavno mesto Italije?", token, dir)).zgodovina.at(-1)!;
+    assert.equal(dober.brezPreverjenihVirov, undefined);
+  } finally {
+    sv.nastaviZagonZaPreizkus(undefined);
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("že prekinjen obrat (Ustavi pred posvetom): nič ne gre svetovalcem", async () => {
   const { dir } = await pripravi(["claude"]);
   let klicev = 0;

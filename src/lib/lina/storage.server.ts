@@ -90,7 +90,8 @@ async function seznamZaPrenos(koren: string, pod = ""): Promise<Array<{ rel: str
   for (const e of await readdir(path.join(koren, pod), { withFileTypes: true })) {
     const rel = path.join(pod, e.name);
     // nastavitve.json v korenu je kazalec na izbrano mapo, ne stanje: se ne kopira in ne umika
-    if (SMETI.test(e.name) || (!pod && (e.name === NASTAVITVE_DATOTEKA || e.name.startsWith("prejsnje-")))) continue;
+    // viri-nalog.zaklep: zaklep zivega procesa; kopija bi register virov v novi mapi zaprla do ponovnega zagona
+    if (SMETI.test(e.name) || (!pod && (e.name === NASTAVITVE_DATOTEKA || e.name === "viri-nalog.zaklep" || e.name.startsWith("prejsnje-")))) continue;
     if (e.isDirectory()) izhod.push(...(await seznamZaPrenos(koren, rel)));
     else if (e.isFile() && !/\.tmp$|\.nov$/.test(e.name) && !e.name.startsWith(".prenos-")) izhod.push({ rel, velikost: (await stat(path.join(koren, rel))).size });
   }

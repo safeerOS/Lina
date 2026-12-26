@@ -29,6 +29,12 @@ const DOLZINA_IZSEKA = 280;
 /** Nad to dolzino se izrisovalnik ne sprasuje (njegovi izrazi niso linearni): vsi naslovi se razorozijo. */
 const NAJVEC_ZA_IZRISOVALNIK = 200_000;
 const NAJVEC_KROGOV = 20;
+/** Meje dela (vsaka okoli pol sekunde): cez njo so vsi naslovi razorozeni, navedek pa velja za nepreverjenega. */
+const NAJVEC_ISKANJ_NASLOVA = 300_000;
+const NAJVEC_ISKANJ_NAVEDKA = 5_000;
+const NAJVEC_DELNIH_ZADETKOV = 200;
+/** Zacetek oznake z ucinkom ([[ime:, (n8n ID:), ki jo klicatelj ali vmesnik bere kot ukaz ali potrditev. */
+const OZNAKA_Z_UCINKOM = /\[\[|\(\s*n8n/i;
 
 /** Register virov enega kroga: isti naslov dobi isti id, besedilo se dopise. */
 export function ustvariRegisterVirov(): { viri: Vir[]; dodaj: (naslov: string, besedilo: string, ime?: string) => string } {
@@ -49,8 +55,8 @@ export function ustvariRegisterVirov(): { viri: Vir[]; dodaj: (naslov: string, b
   };
 }
 
-/** Naslovi, ki jih izrisovalnik v tem besedilu res naredi klikljive. */
-export function klikljiviNaslovi(besedilo: string): string[] {
+/** Deli vrste t (a = povezava, k = koda v vrstici), kot jih v tem besedilu vidi izrisovalnik. */
+function izrisano(besedilo: string, t: "a" | "k", polje: "href" | "v"): string[] {
   const najdeno: string[] = [];
   const sklad: unknown[] = [razclemiMarkdown(besedilo)];
   while (sklad.length > 0) {
@@ -58,16 +64,19 @@ export function klikljiviNaslovi(besedilo: string): string[] {
     if (Array.isArray(x)) sklad.push(...x);
     else if (x && typeof x === "object") {
       const o = x as Record<string, unknown>;
-      if (o.t === "a" && typeof o.href === "string") najdeno.push(o.href);
+      if (o.t === t) najdeno.push(o[polje] as string);
       for (const v of Object.values(o)) if (v && typeof v === "object") sklad.push(v);
     }
   }
   return najdeno;
 }
 
+/** Naslovi, ki jih izrisovalnik v tem besedilu res naredi klikljive. */
+export const klikljiviNaslovi = (besedilo: string): string[] => izrisano(besedilo, "a", "href");
+
 const razorozi = (naslov: string): string => naslov.replace(/:\/\//g, "[:]//");
 
-/** Za primerjavo navedkov: oblika narekovajev, pomisljajev, presledkov in deljenje besede na koncu vrstice ne smejo odlocati. */
+/** Za primerjavo navedkov: oblika narekovajev, pomisljajev, minusa, presledkov (tudi med tisocicami) in deljenje besede ne smejo odlocati. */
 function poenoti(s: string): string {
   return s
     .normalize("NFC")
@@ -75,19 +84,25 @@ function poenoti(s: string): string {
     .toLowerCase()
     .replace(/[\u2018\u2019\u201a\u201b]/g, "'")
     .replace(/[\u201c-\u201f\u00ab\u00bb]/g, '"')
-    .replace(/[\u2010-\u2015]/g, "-")
+    .replace(/(?<!\d\s*)\u2212\s+(?=\d)/g, "-")
+    .replace(/[\u2010-\u2015\u2212]/g, "-")
     .replace(/\s+/g, " ")
+    .replace(/(?<=(?<!\d)\d{1,3}) (?=\d{3}(?!\d))/g, ".")
     .trim();
 }
 
 const CRKA = /[\p{L}\p{N}]/u;
+/** Kar tik ob stevilu spremeni njegovo vrednost: predznak ali razpon (-15, 10-15), decimalka in tisocice (0,15; 1.500), ura, datum. */
+const PRED_STEVILOM = /(?:[\p{L}\p{N}-]|\p{N}[.,:/])$/u;
+const ZA_STEVILOM = /^(?:[\p{L}\p{N}]|[-.,:/]\p{N})/u;
 
-/** Kos na meji besed (»5 dni« ni v »15 dni«); vrne mesto za kosom ali -1. */
+/** Kos na meji besed (»5 dni« ni v »15 dni«) in celih stevil (»15 %« ni v »-15 %«); vrne mesto za kosom ali -1. */
 function najdiKos(t: string, kos: string, od: number): number {
-  for (let i = t.indexOf(kos, od); i >= 0; i = t.indexOf(kos, i + 1)) {
-    const levo = CRKA.test(kos[0]!) && i > 0 && CRKA.test(t[i - 1]!);
-    const desno = CRKA.test(kos[kos.length - 1]!) && i + kos.length < t.length && CRKA.test(t[i + kos.length]!);
-    if (!levo && !desno) return i + kos.length;
+  for (let i = t.indexOf(kos, od), n = 0; i >= 0 && n < NAJVEC_DELNIH_ZADETKOV; i = t.indexOf(kos, i + 1), n++) {
+    const konec = i + kos.length;
+    const levo = /^-?\d/.test(kos) ? PRED_STEVILOM.test(t.slice(Math.max(0, i - 2), i)) : CRKA.test(kos[0]!) && CRKA.test(t.charAt(i - 1));
+    const desno = /\d$/.test(kos) ? ZA_STEVILOM.test(t.slice(konec, konec + 2)) : CRKA.test(kos[kos.length - 1]!) && CRKA.test(t.charAt(konec));
+    if (!levo && !desno) return konec;
   }
   return -1;
 }
@@ -133,8 +148,14 @@ function zunajOgraj(besedilo: string, f: (del: string) => string, tilde = false)
   return deli.join("\n");
 }
 
-/** Zunaj kode v vrstici (`…`, kot jo bere izrisovalnik): regularni izraz v kodi ni opomba. */
-const zunajKode = (del: string, f: (kos: string) => string): string => del.split(/(`[^`\n]+`)/).map((k, i) => (i % 2 === 1 ? k : f(k))).join("");
+/**
+ * Zunaj kode v vrstici (`…`): regularni izraz ali indeks v kodi ni opomba ali sklic. Kaj je koda, pove izrisovalnik (znaka ` v krepkem
+ * in za njim ali v dveh celicah nista par); predolgo besedilo velja za besedilo brez kode.
+ */
+function zunajKode(del: string, f: (kos: string) => string): string {
+  const koda = new Set(del.includes("`") && del.length <= NAJVEC_ZA_IZRISOVALNIK ? izrisano(del, "k", "v") : []);
+  return del.split(/(`[^`\n]+`)/).map((k, i) => (i % 2 === 1 && koda.has(k.slice(1, -1)) ? k : f(k))).join("");
+}
 
 export function precistiVireOdgovora(
   odgovor: string,
@@ -155,20 +176,22 @@ export function precistiVireOdgovora(
 
   // 1. opombe pod crto, ki jih je napisal model: definicija z naslovom iz registra postane sklic [Vn], druge se odstranijo
   const opombaVVir = new Map<string, string | null>();
-  // U+0000 sluzi spodaj kot zacasna oznaka, zato ga odgovor ne sme prinesti
-  let b = zunajOgraj(odgovor.replace(/\u0000/g, ""), (del) =>
+  // U+0000 (odstranjen sklic) in U+0001 (odstranjena vrstica) sta zacasni oznaki, zato ju odgovor ne sme prinesti. Zamenjata se, ne
+  // izbriseta: izbrisan znak bi zlepil sosednja v oznako z ucinkom ([[ime:)
+  let b = zunajOgraj(odgovor.replace(/[\u0000\u0001]/g, "\uFFFD"), (del) =>
     del
       .split("\n")
-      .filter((vrstica) => {
+      .map((vrstica) => {
         const m = /^ {0,3}\[\^([^\]\s]{1,40})\]:/.exec(vrstica);
-        if (!m) return true;
-        const vir = vrstica.length <= 4000 ? klikljiviNaslovi(vrstica).map((h) => poNaslovu.get(h)).find((v) => v !== undefined) : undefined;
-        if (vir) opombaVVir.set(m[1]!, vir.id);
-        else {
-          if (!opombaVVir.has(m[1]!)) opombaVVir.set(m[1]!, null);
-          nepreverjeno.push({ vrsta: "opomba", vrednost: vrstica.trim().slice(0, 300) });
-        }
-        return false;
+        if (!m) return vrstica;
+        // preverjena je samo definicija, v kateri je VSAK naslov dovoljen (tudi tak, ki ga izrisovalnik ne naredi klikljivega)
+        const naslovi = vrstica.length <= 4000 ? klikljiviNaslovi(vrstica) : [];
+        const ostanek = naslovi.reduce((o, h) => o.split(h).join(""), vrstica);
+        const vir = naslovi.every(jeDovoljen) && !/:\/\/|\bwww\./i.test(ostanek) ? naslovi.map((h) => poNaslovu.get(h)).find((v) => v !== undefined) : undefined;
+        if (!vir) nepreverjeno.push({ vrsta: "opomba", vrednost: vrstica.trim().slice(0, 300) });
+        // ista oznaka z vec definicijami: ena nepreverjena zadosca
+        opombaVVir.set(m[1]!, vir && opombaVVir.get(m[1]!) !== null ? vir.id : null);
+        return "\u0001";
       })
       .join("\n"),
     true,
@@ -185,11 +208,14 @@ export function precistiVireOdgovora(
             if (id) return `[${id}]`;
             if (id === undefined && !/^\d{1,3}$/.test(oznaka)) return vse;
             nepreverjeno.push({ vrsta: "opomba", vrednost: vse });
-            return "";
+            return "\u0000";
           }),
         ),
       true,
     );
+    // odstranjeno ne sme zlepiti okolice v oznako z ucinkom: ce je po odstranitvi v odgovoru njen zacetek, ostane na mestu oznaka
+    const brez = b.replace(/\n\u0001|\u0001\n?|\u0000/g, "");
+    b = OZNAKA_Z_UCINKOM.test(brez) ? b.replace(/[\u0000\u0001]/g, NEPREVERJEN_VIR) : brez;
   }
 
   // 2. sklici [Vn] in navedki, po odstavkih; brez registra model oznak [Vn] ne pozna, zato je [V1] navadno besedilo (napetost V1)
@@ -197,12 +223,13 @@ export function precistiVireOdgovora(
   const poenoteno = new Map<string, string>();
   const besediloVira = (v: Vir): string => poenoteno.get(v.id) ?? (poenoteno.set(v.id, poenoti(v.besedilo)), poenoteno.get(v.id)!);
   const najdenNavedek = new Map<string, string>();
+  let iskanjNavedka = 0;
   if (viri.length > 0) b = zunajOgraj(b, (del) =>
     del
       .split(/(\n[ \t]*\n)/)
       .map((odstavek) => {
         const tukaj: Vir[] = [];
-        const o = odstavek.replace(/\[(V\d{1,4})\]/g, (vse, id: string) => {
+        const o = zunajKode(odstavek, (kos) => kos.replace(/\[(V\d{1,4})\]/g, (vse, id: string) => {
           const vir = poId.get(id);
           if (!vir) {
             nepreverjeno.push({ vrsta: "sklic", vrednost: vse });
@@ -211,11 +238,11 @@ export function precistiVireOdgovora(
           if (!uporabljeni.includes(id)) uporabljeni.push(id);
           if (!tukaj.includes(vir)) tukaj.push(vir);
           return vse;
-        });
+        }));
         if (tukaj.length === 0) return o;
         const presodi = (cel: string, navedek: string): string => {
           if (!jeNavedek(navedek)) return cel;
-          const vir = tukaj.find((v) => navedekJeVViru(navedek, besediloVira(v)));
+          const vir = tukaj.find((v) => ++iskanjNavedka <= NAJVEC_ISKANJ_NAVEDKA && navedekJeVViru(navedek, besediloVira(v)));
           if (vir) {
             if (!najdenNavedek.has(vir.id)) najdenNavedek.set(vir.id, navedek);
             return cel;
@@ -240,23 +267,37 @@ export function precistiVireOdgovora(
   );
 
   // 3. povezave: razsoja izrisovalnik. Kar najde in ni dovoljeno, se razorozi; ponavlja, dokler ne najde nicesar vec.
-  // Zamenjava je natancna, kolikor gre (zunaj ograj, ne znotraj daljsega dovoljenega naslova); o varnosti odloca koncna preverba.
-  const razoroziNaslov = (del: string, h: string): string => {
-    const daljsi = [...dovoljeni].filter((d) => d.length > h.length && d.includes(h)).sort((x, y) => y.length - x.length);
-    let d = del;
-    daljsi.forEach((dolg, i) => (d = d.split(dolg).join(`\u0000${i}\u0000`)));
-    d = d.split(`](${h})`).join(`] [nepreverjen vir: ${razorozi(h)}]`).split(h).join(`${razorozi(h)} ${NEPREVERJEN_VIR}`);
-    return d.replace(/\u0000(\d+)\u0000/g, (_vse, i: string) => daljsi[Number(i)] ?? "");
-  };
-  if (b.length <= NAJVEC_ZA_IZRISOVALNIK) {
-    for (let krog = 0; krog < NAJVEC_KROGOV; krog++) {
-      const slabi = [...new Set(klikljiviNaslovi(b).filter((h) => !jeDovoljen(h)))].sort((x, y) => y.length - x.length);
-      if (slabi.length === 0) break;
-      for (const h of slabi) {
-        nepreverjeno.push({ vrsta: "povezava", vrednost: h });
-        b = zunajOgraj(b, (del) => razoroziNaslov(del, h));
-      }
+  // En prehod cez besedilo na krog: na vsakem zacetku naslova odloci najdaljsi znani naslov (dovoljen ostane cel). Zamenjava za vsak
+  // naslov posebej je bila pri tisocih naslovih ali ograjah kvadratna (30 s). O varnosti odloca koncna preverba.
+  const razoroziSlabe = (del: string, slabi: ReadonlySet<string>, dolzine: readonly number[]): string => {
+    let ven = "";
+    let prepisano = 0;
+    let od = 0;
+    for (const { index: i } of del.matchAll(/https?:\/\//g)) {
+      if (i < od) continue;
+      const znan = (n: number): boolean => {
+        const kos = del.slice(i, i + n);
+        return slabi.has(kos) || dovoljeni.has(kos);
+      };
+      const h = del.slice(i, i + (dolzine.find(znan) ?? 0));
+      od = i + h.length;
+      if (!slabi.has(h)) continue;
+      const cilj = del.startsWith("](", i - 2) && del[od] === ")";
+      ven += cilj ? `${del.slice(prepisano, i - 1)} [nepreverjen vir: ${razorozi(h)}]` : `${del.slice(prepisano, i)}${razorozi(h)} ${NEPREVERJEN_VIR}`;
+      if (cilj) od++;
+      prepisano = od;
     }
+    return ven + del.slice(prepisano);
+  };
+  for (let krog = 0, iskanj = 0; krog < NAJVEC_KROGOV && b.length <= NAJVEC_ZA_IZRISOVALNIK; krog++) {
+    const slabi = new Set(klikljiviNaslovi(b).filter((h) => !jeDovoljen(h)));
+    const dolzine = [...new Set([...slabi, ...dovoljeni].map((h) => h.length))].sort((x, y) => y - x);
+    iskanj += b.split("://").length * dolzine.length;
+    if (iskanj > NAJVEC_ISKANJ_NASLOVA) break;
+    for (const h of slabi) nepreverjeno.push({ vrsta: "povezava", vrednost: h });
+    const prej = b;
+    if (slabi.size > 0) b = zunajOgraj(b, (del) => razoroziSlabe(del, slabi, dolzine));
+    if (b === prej) break;
   }
 
   // KONCNA PREVERBA, za njo se besedilo ne spreminja vec: kar bo izrisano klikljivo, mora biti dovoljeno. Ce izrisovalnika ni
@@ -278,7 +319,8 @@ export function precistiVireOdgovora(
     const v = poId.get(id)!;
     const kje = Math.max(0, v.besedilo.indexOf(najdenNavedek.get(id) ?? "\u0000"));
     const zacetek = Math.max(0, kje - 60);
-    const izsek = v.besedilo.slice(zacetek, zacetek + DOLZINA_IZSEKA).replace(/\s+/g, " ").trim();
+    // polovica nadomestnega para (prerezan emoji) na robu izseka odpade
+    const izsek = v.besedilo.slice(zacetek, zacetek + DOLZINA_IZSEKA).replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g, "").replace(/\s+/g, " ").trim();
     return { id, naslov: v.naslov, ...(v.ime ? { ime: v.ime } : {}), izsek };
   });
   return { besedilo: b, opombe, nepreverjeno, brezVirov: opombe.length === 0 && !imaPovezavo };

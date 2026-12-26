@@ -121,6 +121,19 @@ describe("preverba virov v poti pogovora", () => {
     assert.deepEqual(klikljiviNaslovi(zadnje(drugi.zgodovina).besedilo), []);
   });
 
+  it("najdba pregleda 26. 12. 2026: lastnikov naslov za 2000. znakom sporocila (tudi prerezan na meji) ostane klikljiv", async () => {
+    const { dir, token } = await pripravi(false);
+    const polnilo = (n: number) => "Navodilo je dolgo. ".repeat(200).slice(0, n - 1) + " ";
+    for (const naslov of [`https://moja-stran.example/navodilo`, `https://moja-stran.example/meja`]) {
+      odgovor = `Glej ${naslov}`;
+      const pred = naslov.endsWith("meja") ? 1985 : 2500;
+      const izid = await asistentPogovor(`${polnilo(pred)}${naslov} ${polnilo(300)}`, token, dir);
+      const s = zadnje(izid.zgodovina);
+      assert.deepEqual(klikljiviNaslovi(s.besedilo), [naslov]);
+      assert.equal(s.brezPreverjenihVirov, undefined);
+    }
+  });
+
   it("dovoljeni so samo naslovi iz lastnikovih sporocil, ne iz Lininih", () => {
     const zgodovina: SporociloAsistenta[] = [
       { vloga: "lastnik", besedilo: "Glej https://moja.example/a", cas: "1" },

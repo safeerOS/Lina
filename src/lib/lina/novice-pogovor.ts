@@ -132,15 +132,22 @@ export type IzidNovicZaOdgovor = {
   izIskanja: boolean;
   /** Ali ima lastnik kljuc Brave (sicer namig). */
   brave: boolean;
+  /** V nalogi: povezava -> oznaka vira iz registra (»[V1] «), da jo model lahko navede. */
+  oznake?: ReadonlyMap<string, string>;
 };
 
-function vrstice(postavke: readonly NovicaOdgovora[]): string[] {
+/** Novica, kot jo odgovor izpise (naslov in povezava precisceni); null = nima naslova ali varne povezave. */
+export function prikazna<T extends NovicaOdgovora>(p: T): T | null {
+  const naslov = cistNaslov(p.naslov);
+  const povezava = cistaPovezava(p.povezava);
+  return naslov && povezava ? { ...p, naslov, povezava } : null;
+}
+
+function vrstice(postavke: readonly NovicaOdgovora[], oznake?: ReadonlyMap<string, string>): string[] {
   const ven: string[] = [];
-  for (const p of postavke) {
-    const naslov = cistNaslov(p.naslov);
-    const povezava = cistaPovezava(p.povezava);
-    if (!naslov || !povezava) continue;
-    ven.push(`- ${naslov} (${cistNaslov(p.vir).slice(0, 40)}): ${povezava}`);
+  for (const surova of postavke) {
+    const p = prikazna(surova);
+    if (p) ven.push(`- ${oznake?.get(p.povezava) ?? ""}${p.naslov} (${cistNaslov(p.vir).slice(0, 40)}): ${p.povezava}`);
   }
   return ven;
 }
@@ -149,12 +156,12 @@ function vrstice(postavke: readonly NovicaOdgovora[]): string[] {
 export function odgovorNovic(i: IzidNovicZaOdgovor): string {
   const viri = i.viri.map((v) => cistNaslov(v).slice(0, 40)).join(", ");
   const opomba = i.privzeti ? "\n\nTo so javni viri, ki jih uporabim, dokler na zaslonu Novice ne dodate svojih." : "";
-  const izbrane = vrstice(i.postavke.slice(0, NOVIC_V_ODGOVORU));
+  const izbrane = vrstice(i.postavke.slice(0, NOVIC_V_ODGOVORU), i.oznake);
   if (izbrane.length) {
     const glava = i.tema ? `Novice o temi »${cistNaslov(i.tema)}«${i.izIskanja ? " (iskanje Brave)" : ` (${viri})`}:` : `Novice dneva (${viri}):`;
     return `${glava}\n${izbrane.join("\n")}${opomba}`;
   }
-  const splosne = vrstice(i.splosne.slice(0, 3));
+  const splosne = vrstice(i.splosne.slice(0, 3), i.oznake);
   if (i.tema && splosne.length) {
     const namig = i.brave ? "" : " Za iskanje po celem spletu dodajte ključ Brave v Nastavitvah.";
     return `O temi »${cistNaslov(i.tema)}« v virih (${viri}) zdaj ni novic.${namig} Najnovejše:\n${splosne.join("\n")}${opomba}`;

@@ -2146,6 +2146,18 @@ ozadju kadar ga lina poklice«. Lina se iz lastnikovih navodil hitreje uci posto
   zastavic ne nese), v spomin gre samo zapis brez naslovov; z nezaupano vsebino v oknu modela predlog naloge ali gradnje caka
   lastnika (brez dovoljenja za podobne). Tema samo z »o« (»pri nalogi«, »glede ponudbe« niso novice). B9: ven gre samo tema (Brave).
 - NEPREVERJENO z omrezjem: naslova privzetih virov (scripts/preveri-privzete-novice.mts na testnem PC).
+## Preverba virov v odgovoru in register virov naloge (lastnik 25. 12. 2026, 0.2.65; najdbe pregledov 26. 12. 2026)
+- precistiVireOdgovora (preverba-virov.ts) tece na natanko tistem nizu, ki se shrani: dokoncan odgovor, priponka, svetovalci, ustavljen osnutek,
+  izid naloge. Dovoljeni so samo naslovi iz registra naloge in tisti, ki jih je vtipkal lastnik (celo sporocilo, ne prvih 2000 znakov). Kaj je
+  povezava ali koda, pove izrisovalnik (markdown-mini.ts), nikoli drug izraz. Cesar preverba ne prepozna ali zaradi meje dela ne preveri, oznaci.
+- Odstranjeno besedilo ne sme zlepiti okolice v oznako z ucinkom ([[ime:, (n8n ID:): tedaj na mestu ostane »[nepreverjen vir]«.
+- Stevilo v navedku se ujema samo celo (predznak, decimalke, tisocice, razpon). Opomba je preverjena le, ce je dovoljen vsak naslov v njej.
+- Register (viri-naloge.server.ts, viri-nalog.bin): spremembe so pod medprocesnim zaklepom `zakleni` (scripts/zagon-lina.mjs) v mapi
+  viri-nalog.zaklep; po 5 s vpis spodleti in orodje vrne izid brez oznake. Branje zaklepa ne rabi, karantena ga. Ime vira gre skozi cistNaslov.
+  Selitev mape podatkov (storage.server.ts) te mape ne prenese: kopija zaklepa z zivim PID bi register v novi mapi zaprla.
+- Novice v nalogi: v izidu je pred vsako novico oznaka [Vn]; v register gre naslov, kot je izpisan. Novica brez povezave https ne zasede mesta.
+- Osnutek med pretakanjem nima klikljivih povezav; to varuje osnutek-pretoka-ui.spec.ts v pravi strani, ne branje izvorne kode.
+- NEPREVERJENO: zaklep registra na Windows.
 ## Vec racunalnikov in razdelitev dela (lastnik 26. 11. 2026 18:48, NALOGA-34)
 »Uporabnik ima lahko vec racunalnikov in Lina se more znati povezati v vec racunalnikov, tudi zato, da zna enakomerno razporediti delo med vec racunalniki.«
 - Telefon hrani SEZNAM seznanjenih racunalnikov (samostojna/Racunalniki.kt, AsistentShramba): nova seznanitev ne prepise stare (isti odtis = isti racunalnik); prehod: stara ena seznanitev postane prvi clan. Vsak racunalnik je seznanjen loceno (QR/koda + Dodaj na TISTEM racunalniku), s svojim pripetim odtisom in relejem; zaupanje enega ne velja za drugega.

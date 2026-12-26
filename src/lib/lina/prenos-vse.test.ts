@@ -7,7 +7,9 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { zakleni } from "../../../scripts/zagon-lina.mjs";
 import { moveDataDir } from "./storage.server.ts";
+import { dodajVirNaloge, viriNaloge } from "./viri-naloge.server.ts";
 
 const KOREN = mkdtempSync(path.join(tmpdir(), "lina-prenos-vse-"));
 process.on("exit", () => rmSync(KOREN, { recursive: true, force: true }));
@@ -36,6 +38,23 @@ describe("selitev mape podatkov prenese vse stanje", () => {
     assert.equal(existsSync(path.join(target, "stanje.json.tmp")), false, "zacasna datoteka ostane");
     assert.equal(existsSync(path.join(target, "povezava")), false, "povezava se ne kopira");
     assert.equal(existsSync(path.join(from, "asistent.json")), true, "stara mapa ostane cela");
+  });
+});
+
+describe("selitev mape: zaklep registra virov ostane v stari mapi", () => {
+  it("selitev med vpisom vira: v novi mapi je register prost, zapisi so preneseni", async () => {
+    const koren = mkdtempSync(path.join(KOREN, "p-zaklep-"));
+    const [from, target, configDir] = ["stara", "nova", "nastavitve"].map((m) => path.join(koren, m));
+    for (const d of [from, configDir]) mkdirSync(d);
+    const n = "o-0123456789abcdef";
+    assert.equal(await dodajVirNaloge(from, n, "https://a.example/", "a"), "V1");
+    // zaklep drzi ta (zivi) proces: njegova kopija bi register v novi mapi zaprla do ponovnega zagona
+    const zaklep = zakleni(path.join(from, "viri-nalog.zaklep"));
+    const izid = await moveDataDir(target, { from, configDir, platform: "linux" });
+    zaklep.sprosti();
+    assert.equal(izid.ok, true, izid.razlog);
+    assert.equal(await dodajVirNaloge(target, n, "https://b.example/", "b"), "V2");
+    assert.deepEqual((await viriNaloge(target, n)).map((v) => v.naslov), ["https://a.example/", "https://b.example/"]);
   });
 });
 

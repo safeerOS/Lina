@@ -10,7 +10,8 @@ export type Blok =
   | { t: "koda"; jezik: string; besedilo: string }
   | { t: "tabela"; glava: Vrstica[][]; vrstice: Vrstica[][][] };
 
-const VARNA_POVEZAVA = /^https?:\/\/[^\s<>"']+$/i;
+// brez krmilnih, smernih in nevidnih znakov: naslov, ki ga bralec vidi drugacnega, kot je, ni povezava
+const VARNA_POVEZAVA = /^https?:\/\/[^\s<>"'\p{C}\p{Default_Ignorable_Code_Point}]+$/iu;
 
 /**
  * Konec naslova v povezavi [x](naslov): prvi zaklepaj, ki nima svojega oklepaja v naslovu (Wikipedia »X_(y)«, tudi gnezdeno).

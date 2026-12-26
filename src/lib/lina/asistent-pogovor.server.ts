@@ -483,15 +483,20 @@ const STALNO_KERNELA: ReadonlySet<string> = new Set(["Orodja računalnika sem za
  * Izid naloge ali rutine v pogovor gre VEDNO skozi preverbo virov: klikljivi so samo naslovi iz registra te naloge in lastnikovi;
  * sporocilo dobi znacke virov. V register vpisujejo orodja ob klicu, iz surovih podatkov (Brave, TinyFish, branje strani, postavke
  * novic, izid lastnikovega streznika MCP); shranjeno besedilo izidov orodij se NE bere (ovoj in rez ga spremenita).
- * Prazen ali neberljiv register pomeni zaprti svet, ne »brez preverbe«: prazen je tudi po ponovni dostavi ali izrinjenju.
+ * Prazen ali neberljiv register pomeni zaprti svet, ne »brez preverbe«: prazen je tudi po ponovni dostavi ali izrinjenju. Izid se
+ * dostavi enkrat, zato se spodletelo branje prej ponovi; neprebran register se ne brise.
  */
 export async function dodajIzidNaloge(dir: string, besedilo: string, nalogaId: string): Promise<void> {
   const root = resolveDataDir(dir);
   const vn = await import("./viri-naloge.server.ts");
-  const viri = await vn.viriNaloge(root, nalogaId).catch(() => []);
-  const p = precistiVireOdgovora(besedilo, viri, { dovoljeniNaslovi: naslovaLastnika(await preberiZgodovino(root), "") });
+  let viri = await vn.viriNaloge(root, nalogaId).catch(() => null);
+  for (let i = 0; !viri && i < 4; i++) {
+    await new Promise((r) => setTimeout(r, 200));
+    viri = await vn.viriNaloge(root, nalogaId).catch(() => null);
+  }
+  const p = precistiVireOdgovora(besedilo, viri ?? [], { dovoljeniNaslovi: naslovaLastnika(await preberiZgodovino(root), "") });
   await dodajSporociloLine(root, p.besedilo, { izVirov: true, ...(p.opombe.length ? { viri: p.opombe } : p.nepreverjeno.length ? { brezPreverjenihVirov: true as const } : {}) });
-  await vn.pozabiVireNaloge(root, nalogaId).catch(() => undefined);
+  if (viri) await vn.pozabiVireNaloge(root, nalogaId).catch(() => undefined);
 }
 
 export async function dodajSporociloLine(dir: string, besedilo: string, o: { izVirov?: boolean; zasebno?: boolean; viri?: Opomba[]; brezPreverjenihVirov?: true } = {}): Promise<void> {
@@ -1386,13 +1391,14 @@ async function zPrekinitvijo(args: Parameters<typeof asistentPogovorNotranji>): 
     const opomba = !e.zapisano ? ustavljeno : `${ustavljeno} ${en ? "Learning data from this message had already been saved; check it in Settings." : "Učni podatki tega sporočila so bili takrat že shranjeni; preverite jih v Nastavitvah."}`;
     // kar je prislo, ostane (varno filtrirano), z opombo, da odgovor ni dokoncan; »Ponovno generiraj« je pod njim
     // ustavljen osnutek je besedilo modela: ista preverba virov kot pri dokoncanem odgovoru
-    const sporocilo = delnoBesedilo ? precistiVireOdgovora(`${delnoBesedilo} …\n\n${opomba}`, [], { dovoljeniNaslovi: naslovaLastnika([], stanje.izPovezaveOS ? "" : args[0]) }).besedilo : opomba;
+    const p = delnoBesedilo ? precistiVireOdgovora(`${delnoBesedilo} …\n\n${opomba}`, [], { dovoljeniNaslovi: naslovaLastnika(await preberiZgodovino(root), stanje.izPovezaveOS ? "" : args[0]) }) : null;
+    const sporocilo = p?.besedilo ?? opomba;
     const cas = new Date().toISOString();
     // lastnikovo sporočilo ostane, da »Ponovno generiraj« velja zanj; korak zasebne učne ure je tudi tu podatek (kot v zakljuci)
     const zasebnaUra = (e.zapisano || (await ucenjeLHUraOdprta(root).catch(() => true))) && (await nacinZasebnega(root)) !== "samodejno";
     const lastnik = { ...(stanje.izPovezaveOS ? { izPovezaveOS: true as const } : {}), vloga: "lastnik" as const, besedilo: [args[0].trim().slice(0, MEJA_VNOSA), stanje.oznakaPriponk].filter(Boolean).join("\n"), cas, ...(zasebnaUra ? { izVirov: true as const } : {}) };
     // ustavljen pred odločitvijo o zasebnem ostane brez nje, torej zaseben (zasebnaSporocila)
-    const zgodovina = await dodajVPogovor(root, [lastnik, { vloga: "lina", besedilo: sporocilo, cas }], stanje.zasebno, null);
+    const zgodovina = await dodajVPogovor(root, [lastnik, { vloga: "lina", besedilo: sporocilo, cas, ...(p?.nepreverjeno.length ? { brezPreverjenihVirov: true as const } : {}) }], stanje.zasebno, null);
     return { ok: true, sporocilo, zgodovina };
   } finally {
     osnutki.delete(root); // osnutek nikoli ne ostane kot odgovor: ne ob koncu, napaki ali prekinitvi
@@ -1501,7 +1507,7 @@ async function asistentPogovorNotranji(
   /** `oznaka.cakaPotrditev`: odgovor je vprasanje, na katero streznik sprejme goli »da« (oznaka pri izvoru, ne ugibanje iz besedila). */
   /** zasebnaUra: izmenjava ucne ure v zasebnem nacinu - v trajni spomin gre samo nevtralen zapis (tudi lastnikovi koraki so ucna snov). */
   /** `oznaka.zasebno`: obrat je zasebno vsebino videl (svetovalci, ucna ura) ali jo je koda prebrala iz shrambe (koledar, nalozbe); brez nje je odgovor sestavila koda iz lastnikovega sporocila (navaden obrat). */
-  async function zakljuci(odgovorKode: string, zapisLastnika = celo, oznaka: { cakaPotrditev?: true; izVirov?: true; zasebno?: true } = {}, zasebnaUra = false) {
+  async function zakljuci(odgovorKode: string, zapisLastnika = celo, oznaka: { cakaPotrditev?: true; izVirov?: true; zasebno?: true; brezPreverjenihVirov?: true } = {}, zasebnaUra = false) {
     // »da« ali »ne« na zasebno vprasanje: odgovor kode lahko ponovi njegovo vsebino (besedilo naloge), zato podeduje odlocitev
     const zasebno = oznaka.izVirov === true || oznaka.zasebno === true || (kratek !== null && vidno !== undefined && zasebnaSporocila(zgodovina).has(vidno));
     // podatek (izVirov) ob nacinu »nikoli« ali »vprasaj« ne gre v spomin kot Linina beseda: priklic bi ga kasneje brez vprasanja prinesel
@@ -1877,7 +1883,9 @@ async function asistentPogovorNotranji(
       // »(n8n ID: …)« v odgovoru bi lastnikov naslednji »da« vezal na star predlog (obdelajNeposredniN8n bere zadnje Linino sporočilo)
       const brezEnot = await ucenjeLHEnoteBrezDodatka(root, novo, zgodovina, (await razresiJezikUporabnika(root)) === "en");
       const opombe = [brezEnot, iz.ok ? await opombaIzpuscenih(zaOblak) : null].filter((x) => x).map((x) => `\n\n(${x})`).join("");
-      return iz.ok ? zakljuci(precistiVireOdgovora(brezOznak(iz.besedilo).replace(/\(n8n ID:[^)]*\)/gi, "") + opombe, [], { dovoljeniNaslovi: naslovaLastnika(zgodovina, izPovezaveOS ? "" : novo) }).besedilo, celo, zaSvetovalce.some((s) => zasebna.has(s)) ? { zasebno: true } : {}) : { ok: false, sporocilo: iz.sporocilo, zgodovina };
+      if (!iz.ok) return { ok: false, sporocilo: iz.sporocilo, zgodovina };
+      const p = precistiVireOdgovora(brezOznak(iz.besedilo).replace(/\(n8n ID:[^)]*\)/gi, "") + opombe, [], { dovoljeniNaslovi: naslovaLastnika(zgodovina, izPovezaveOS ? "" : novo) });
+      return zakljuci(p.besedilo, celo, { ...(zaSvetovalce.some((s) => zasebna.has(s)) ? { zasebno: true } : {}), ...(p.nepreverjeno.length ? { brezPreverjenihVirov: true } : {}) });
     }
   }
   const izbranZaPogovor = (zasebnoLokalno ? nacrt?.red[0] : await pogovorBrain(root)) ?? nacrt?.red[0] ?? null;
@@ -2329,7 +2337,7 @@ async function asistentPogovorNotranji(
   const opozoriloMeje = sPredlogom ? await opozoriloDnevneMeje(jezik === "en" ? "en" : "sl", { dir: root }).catch(() => null) : null;
   // Preverba virov (lastnik 25. 12. 2026) na natanko tistem nizu, ki se shrani in izrise; za njo se besedilo ne spreminja vec.
   // Pogovor nima registra virov: klikljiv je samo naslov, ki ga je dal lastnik sam, izmisljene opombe so odstranjene.
-  const preverbaVirov = precistiVireOdgovora(opozoriloMeje ? `${sPredlogom}\n\n${opozoriloMeje}` : sPredlogom, [], { dovoljeniNaslovi: naslovaLastnika(zgodovina, izPovezaveOS ? "" : novo) });
+  const preverbaVirov = precistiVireOdgovora(opozoriloMeje ? `${sPredlogom}\n\n${opozoriloMeje}` : sPredlogom, [], { dovoljeniNaslovi: naslovaLastnika(zgodovina, izPovezaveOS ? "" : celo) });
   const odgovor = preverbaVirov.besedilo;
   const nova = await dodajVPogovor(root, [
     { ...oznakaOS, vloga: "lastnik" as const, besedilo: celo, cas },
