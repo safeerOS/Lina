@@ -20,7 +20,16 @@ const rok = Number(process.versions.node.split(".")[0]) >= 24 ? ["--test-timeout
 const zacasna = mkdtempSync(join(tmpdir(), "lt-"));
 Object.assign(process.env, { TMPDIR: zacasna, TMP: zacasna, TEMP: zacasna });
 // Kljuci iz okolja racunalnika ne smejo do preizkusov: klicali bi pravega ponudnika (padci, strosek, besedila preizkusov zunaj).
-for (const k of Object.keys(process.env)) if (/_(API_KEY|TOKEN)$/i.test(k)) delete process.env[k];
+// Zaprt seznam: naprej gredo samo spodnja imena in LINA_ brez skrivnosti in brez mape pravih podatkov; novo ime, ki ga preizkusi ali CI rabijo od zunaj, dodaj sem.
+const DOVOLJENO = new RegExp(`^(?:${[
+  "PATH|HOME|USER|LOGNAME|SHELL|LANG|LANGUAGE|LC_\\w+|TZ|TERM|COLORTERM|NO_COLOR|FORCE_COLOR|TMPDIR|TMP|TEMP|CI",
+  "DISPLAY|WAYLAND_DISPLAY|XAUTHORITY|XDG_\\w+|DBUS_SESSION_BUS_ADDRESS|AT_SPI_BUS_ADDRESS",
+  "SYSTEMROOT|WINDIR|SYSTEMDRIVE|COMSPEC|PATHEXT|OS|USERPROFILE|USERNAME|USERDOMAIN|COMPUTERNAME|HOMEDRIVE|HOMEPATH|APPDATA|LOCALAPPDATA|PROGRAMDATA|ALLUSERSPROFILE|PUBLIC",
+  "(?:COMMON)?PROGRAM(?:FILES|W6432)(?:\\(X86\\))?|PSMODULEPATH|NUMBER_OF_PROCESSORS|PROCESSOR_\\w+|MSYSTEM",
+  "NODE_OPTIONS|NODE_EXTRA_CA_CERTS|NODE_V8_COVERAGE|ELECTRON_RUN_AS_NODE|NITRO_PRESET|JAVA_HOME|ANDROID_HOME|ANDROID_SDK_ROOT|PLAYWRIGHT_BROWSERS_PATH|LD_LIBRARY_PATH|PYTHONPATH|N62_VEKTOR",
+  "LINA_(?!DATA$|\\w*(?:KEY|TOKEN|SECRET|PASS|KLJUC|ZETON|SKRIVN|GESLO))\\w+",
+].join("|")})$`, "i");
+for (const k of Object.keys(process.env)) if (!DOVOLJENO.test(k)) delete process.env[k];
 const izid = spawnSync(process.execPath, ["--experimental-strip-types", "--test", "--test-concurrency=1", ...rok, ...datoteke], {
   cwd: koren,
   stdio: "inherit",

@@ -145,4 +145,37 @@ describe("orkestrator: dolg izid orodja gre v izpis, model ga isce", () => {
     assert.match(JSON.stringify(vhodi[2]!.at(-1)), /2001: skrito v sredini 42/);
     await o.izbrisi(n.id).catch(() => undefined);
   });
+
+  it("polno stevilo izpisov: poglej_v_kontekst po obljubljenem id vrne cel izid, tudi izpusceno sredino", async () => {
+    const { ustvariOrkestrator } = await import("./orkestrator.server.ts");
+    const r = await koren();
+    const dolg = `${Array.from({ length: 4000 }, (_, i) => (i === 2000 ? "skrito v sredini 42" : `vrstica ${i}`)).join("\n")}\nKONEC`;
+    const usage = { vhod: 1, izhod: 1, predpomnjeni: 0 };
+    const deli: string[] = [];
+    let zaModel = "", delov = 1, klicev = 0;
+    const klicModela: KlicModela = async (s) => {
+      const zadnji = s.at(-1)!;
+      const rezultat = zadnji.vloga === "orodje" ? String(zadnji.rezultat) : "";
+      if (klicev === 1) zaModel = rezultat;
+      if (klicev > 1) {
+        const m = /\nk1-1 [^\n]*del \d+ od (\d+)[^\n]*\n([\s\S]*)\n>>>/.exec(rezultat);
+        assert.ok(m, rezultat.slice(0, 300));
+        delov = Number(m[1]);
+        deli.push(m[2]!);
+      }
+      klicev++;
+      const klic = klicev === 1 ? { id: "a", ime: "dolg_izpis", argumenti: {} } : deli.length < delov ? { id: "b", ime: "poglej_v_kontekst", argumenti: { id: "k1-1", del: deli.length + 1 } } : null;
+      return { ok: true, besedilo: klic ? "" : "Prebrano.", klici: klic ? [klic] : [], usage, razlogKonca: klic ? "orodje" : "konec" };
+    };
+    const orodje: OrodjeOrkestratorja = { razred: "branje", samoBere: true, definicija: { ime: "dolg_izpis", opis: "preizkus", parametri: { type: "object", properties: {} } }, izvedi: async () => ({ ok: true, rezultat: dolg }) };
+    const o = ustvariOrkestrator(r, { oceni: null, ucenje: null, imaGeslo: async () => true, klicModela, orodja: [orodje] });
+    const n = await o.nova({ cilj: "Preberi dolg izpis." });
+    for (let i = 0; i < NAJVEC_IZPISOV_NALOGE; i++) await shraniIzpis(r, n.id, `m${i}`, "a\n".repeat(5_000));
+    await o.teci(n.id);
+    assert.match(zaModel, /cel izpis vrne poglej_v_kontekst id="k1-1"\]/);
+    assert.doesNotMatch(zaModel, /skrito v sredini/, "preizkus je prazen: sredina ni izpuscena");
+    assert.ok(delov > 1 && deli.length === delov, `${deli.length} od ${delov}`);
+    assert.equal(deli.join("").replaceAll("\n", "") === dolg.replaceAll("\n", ""), true, "sestavljeni deli niso cel izid");
+    await o.izbrisi(n.id).catch(() => undefined);
+  });
 });

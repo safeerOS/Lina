@@ -3,15 +3,15 @@
  * sorodnih obratov, izkljucitev ze vidnih, izrecni izklop, vezava v asistentPogovor in navodilo modelu. Podatki so izmisljeni.
  */
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { chmodSync, existsSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, describe, it } from "node:test";
 import { asistentPogovor, sestaviAsistenta } from "./asistent-pogovor.server.ts";
 import { setupOwner } from "./auth.server.ts";
 import { isci, nastaviSpominBaze, zapriVseSpominBaze } from "./spomin-baza.server.ts";
-import { SEJA_ASISTENTA, izbrisiSpominPogovorov, nastaviSpominPogovorov, prikliciSpomin, stanjeSpominaPogovorov, zapisiIzmenjavo } from "./spomin-pogovor.server.ts";
+import { ARHIV_POGOVORA, DATOTEKA_ZAVRZENO, SEJA_ASISTENTA, izbrisiSpominPogovorov, nastaviSpominPogovorov, prikliciSpomin, stanjeSpominaPogovorov, zapisiIzmenjavo } from "./spomin-pogovor.server.ts";
 
 const KOREN = mkdtempSync(path.join(tmpdir(), "lina-spomin-pog-"));
 after(() => zapriVseSpominBaze());
@@ -81,5 +81,29 @@ describe("spomin pogovorov asistentke", () => {
     assert.deepEqual(await nastaviSpominPogovorov(false, token, dir), { vklopljen: false });
     assert.equal(await zapisiIzmenjavo(dir, "Po izklopu.", "Ne zapisem."), 0);
     assert.deepEqual(await nastaviSpominPogovorov(true, token, dir), { vklopljen: true });
+  });
+
+  it("izbris: napaka enega dela (zaklenjena datoteka) se javi, vse drugo je vseeno izbrisano", async () => {
+    const datoteke = ["kontekst.sqlite", "kontekst.sqlite.pokvarjen", "spomin.sqlite", "asistent-povzetek.json", ARHIV_POGOVORA, DATOTEKA_ZAVRZENO, "pogovor-arhiv-0123456789abcdef.json", "pogovor-arhiv-fedcba9876543210.json"];
+    for (const ovira of datoteke) {
+      const dir = await nova();
+      const token = await setupOwner("geslo-test-1234", dir);
+      for (const ime of datoteke) await (ime === ovira ? mkdir(path.join(dir, ime)) : writeFile(path.join(dir, ime), "vsebina")); // mape rm brez recursive ne odstrani
+      await assert.rejects(() => izbrisiSpominPogovorov(token, dir), `${ovira}: neizbrisano ni javljeno`);
+      assert.deepEqual(datoteke.filter((ime) => existsSync(path.join(dir, ime))), [ovira]);
+    }
+  });
+
+  it("izbris: ce seznama mape ni mogoce prebrati, arhivi pogovorov ostanejo in Lina tega ne zamolci", { skip: process.platform === "win32" || process.getuid?.() === 0 }, async () => {
+    const dir = await nova();
+    const token = await setupOwner("geslo-test-1234", dir);
+    await writeFile(path.join(dir, "asistent-povzetek.json"), "vsebina");
+    chmodSync(dir, 0o300);
+    try {
+      await assert.rejects(() => izbrisiSpominPogovorov(token, dir), { code: "EACCES" });
+      assert.equal(existsSync(path.join(dir, "asistent-povzetek.json")), false);
+    } finally {
+      chmodSync(dir, 0o700);
+    }
   });
 });

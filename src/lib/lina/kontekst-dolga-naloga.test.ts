@@ -191,7 +191,8 @@ describe("b: sesutje procesa", () => {
     it(`SIGKILL v tocki »${tocka}«: po zagonu isti cilj, korak ni ponovljen, model izve pravi izid (${pricakovano})`, async () => {
       const dir = await mapa();
       const prvi = await pozeni(dir, 8, [tocka, "5"]);
-      assert.equal(prvi.signal ?? "SIGKILL", "SIGKILL");
+      // Windows signala ne javi; drugje proces, ki se konca sam, ni sesutje
+      if (process.platform !== "win32") assert.equal(prvi.signal, "SIGKILL", prvi.izpis);
       assert.equal(vrstic(dir).length, 5, prvi.izpis);
       const drugi = await pozeni(dir, 8);
       assert.match(drugi.izpis, new RegExp(pricakovano));

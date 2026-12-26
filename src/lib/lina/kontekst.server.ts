@@ -112,6 +112,8 @@ function kosi(vrstica: string, n: number): string[] {
   if (v) izhod.push(v);
   return izhod;
 }
+/** Mesto reza, ki ne razpolovi znaka zunaj BMP (par nadomestkov UTF-16): pol znaka je v JSON za ponudnika neveljavno. */
+const rezNa = (t: string, i: number) => (/^[\uD800-\uDBFF][\uDC00-\uDFFF]/.test(t.slice(i - 1, i + 1)) ? i - 1 : i);
 /** Prvi kos do n znakov; odrezano je oznaceno, beseda, daljsa od meje, se ne pokaze pol. */
 function skrajsaj(t: string, n: number): string {
   const v = t.replace(/\s+/g, " ").trim();
@@ -180,6 +182,8 @@ const pragma = (db: DatabaseSync, ime: string) => Number(Object.values(db.prepar
  * Windows odprta datoteka ustavi izbris mape, zato se tam zapre takoj.
  */
 const MIROVANJE_MS = jeWindows() ? 0 : 60_000;
+/** Cakanje na tuj zaklep je sinhrono (ustavi ves streznik), zato kratko. */
+const CAKANJE_MS = 250;
 const odprte = new Map<string, { db: DatabaseSync; dev: number; ino: number; ura?: NodeJS.Timeout }>();
 /** Zapre povezavo (nedokoncana transakcija se razveljavi); brez korena vse. */
 export function zapriKontekst(root?: string): void {
@@ -220,7 +224,7 @@ async function odpri(root: string, ustvari: boolean): Promise<DatabaseSync | nul
   const db = new Baza(glavna);
   try {
     // izbrisana vsebina se na disku prepise z niclami (secure_delete)
-    db.exec("PRAGMA busy_timeout = 250; PRAGMA secure_delete = ON;");
+    db.exec(`PRAGMA busy_timeout = ${CAKANJE_MS}; PRAGMA secure_delete = ON;`);
     const app = pragma(db, "application_id");
     const razlicica = pragma(db, "user_version");
     if (app === 0 && razlicica === 0 && !db.prepare("SELECT 1 FROM sqlite_master LIMIT 1").get()) {
@@ -263,24 +267,24 @@ async function naStran(root: string): Promise<boolean> {
 }
 
 /** Eno delo nad bazo (vse znotraj je sinhrono); po napaki se povezava zapre in transakcija razveljavi. null = datoteke ni. */
-function zBazo<T>(root: string, ustvari: boolean, delo: (db: DatabaseSync) => T): Promise<T | null> {
-  return vVrsti(async () => {
-    for (let poskus = 0; ; poskus++) {
-      try {
-        const db = await odpri(root, ustvari);
-        if (!db) return null;
-        const izid = delo(db);
-        const o = odprte.get(root)!;
-        clearTimeout(o.ura);
-        if (MIROVANJE_MS) o.ura = setTimeout(() => zapriKontekst(root), MIROVANJE_MS).unref();
-        else zapriKontekst(root);
-        return izid;
-      } catch (e) {
-        zapriKontekst(root);
-        if (poskus > 0 || !(e instanceof SpominBazaPokvarjena || jeNapakaPokvarjenosti(e)) || !(await naStran(root))) throw e;
-      }
+const zBazo = <T>(root: string, ustvari: boolean, delo: (db: DatabaseSync) => T) => vVrsti(() => zBazoVVrsti(root, ustvari, delo));
+/** Samo znotraj vVrsti (zBazo bi tam cakal sam nase). */
+async function zBazoVVrsti<T>(root: string, ustvari: boolean, delo: (db: DatabaseSync) => T): Promise<T | null> {
+  for (let poskus = 0; ; poskus++) {
+    try {
+      const db = await odpri(root, ustvari);
+      if (!db) return null;
+      const izid = delo(db);
+      const o = odprte.get(root)!;
+      clearTimeout(o.ura);
+      if (MIROVANJE_MS) o.ura = setTimeout(() => zapriKontekst(root), MIROVANJE_MS).unref();
+      else zapriKontekst(root);
+      return izid;
+    } catch (e) {
+      zapriKontekst(root);
+      if (poskus > 0 || !(e instanceof SpominBazaPokvarjena || jeNapakaPokvarjenosti(e)) || !(await naStran(root))) throw e;
     }
-  });
+  }
 }
 function vTransakciji(db: DatabaseSync, delo: () => void): void {
   db.exec("BEGIN IMMEDIATE");
@@ -342,7 +346,8 @@ function zapisiSporocila(s: StanjeNaloge, i: number, zasebno: boolean, zeZapisan
   const opis = `${x.ime} ${kratekVnos(vnos)}`.trim();
   if (m.vloga === "orodje" && m.odlozeno) return [{ oznaka: x.id, vrsta: "vprasanje", vir: "Lina", besedilo: `caka lastnikovo potrditev, NI izvedeno: ${opis}`, zasebno }];
   if (x.ime === "porocaj_vmesno") return typeof vnos.besedilo === "string" ? [{ oznaka: x.id, vrsta: "odlocitev", vir: "Lina", besedilo: vnos.besedilo, zasebno }] : [];
-  const telo = polno ?? odvij(x.telo);
+  // brez celega izida (datoteka je bila ob koraku zaklenjena ali pozneje izbrisana) je v stanju samo odrezan: zapis ne sme trditi, da ima celega
+  const telo = polno ?? odvij(x.telo).replace(`; cel izpis vrne ${IME_KONTEKSTA} id="${x.id}"]`, "; cel izid ni ohranjen]");
   if (x.ime === "vprasaj_lastnika") {
     const vprasanje = `vprasanje: ${String(vnos.vprasanje ?? "")}`;
     if (lastnik !== null) return [{ oznaka: x.id, vrsta: "odlocitev", vir: "lastnik", besedilo: `${vprasanje} | odgovor: ${lastnik}`, zasebno }];
@@ -426,9 +431,12 @@ function omejiVelikost(db: DatabaseSync, tekoca: string, meja: number): void {
     const kateri = `naloga = ?1 AND polno IS NOT NULL${naloga === tekoca ? " AND mesto < (SELECT avg(mesto) FROM zapisi WHERE naloga = ?1 AND polno IS NOT NULL)" : ""}`;
     const k = kazalo(naloga);
     vTransakciji(db, () => {
-      db.prepare(`INSERT OR REPLACE INTO ${k} (rowid, besedilo) SELECT st, besedilo FROM zapisi WHERE ${kateri}`).run(naloga);
+      // id je iz nepodpisane datoteke, ime kazala pa gre neposredno v SQL: tuj id nima kazala, izgubi samo cele izide
+      if (JE_NALOGA.test(naloga)) {
+        db.prepare(`INSERT OR REPLACE INTO ${k} (rowid, besedilo) SELECT st, besedilo FROM zapisi WHERE ${kateri}`).run(naloga);
+        db.exec(`INSERT INTO ${k} (${k}) VALUES ('optimize')`);
+      }
       db.prepare(`UPDATE zapisi SET polno = NULL, vnos = NULL WHERE ${kateri}`).run(naloga);
-      db.exec(`INSERT INTO ${k} (${k}) VALUES ('optimize')`);
     });
     if (velikost() <= meja * 0.9) break;
   }
@@ -444,7 +452,7 @@ const stisni = promisify(deflate) as (b: string) => Promise<Buffer>;
 export async function zabeleziKorak(root: string, s: StanjeNaloge, klic: string, izid: string, mejaB = KONTEKST_MEJA_B): Promise<void> {
   if (!JE_NALOGA.test(s.id)) return;
   try {
-    const omejen = izid.length > NAJVEC_IZIDA ? `${izid.slice(0, NAJVEC_IZIDA / 2)}\n[... sredina izpuscena, izid je bil prevelik]\n${izid.slice(-NAJVEC_IZIDA / 2)}` : izid;
+    const omejen = izid.length > NAJVEC_IZIDA ? `${izid.slice(0, rezNa(izid, NAJVEC_IZIDA / 2))}\n[... sredina izpuscena, izid je bil prevelik]\n${izid.slice(rezNa(izid, izid.length - NAJVEC_IZIDA / 2))}` : izid;
     const besedilo = ocisti(omejen, false);
     // manjsi izid takoj (pod 1 ms), da korak ne caka na nit; velik v ozadju, da ne ustavi streznika
     const stisnjeno = besedilo.length < 100_000 ? deflateSync(besedilo) : await stisni(besedilo);
@@ -561,39 +569,51 @@ function sprostiPonovitve(s: StanjeNaloge, od: number, do_: number): void {
 
 type DeliPoziva = { zacetek: SporociloOrodja[]; rep: SporociloOrodja[]; /** mesto prvega sporocila repa v zgodovini */ odmik: number };
 /** Zacetek poziva (cilj z vsemi lastnikovimi sporocili iz PODPISANEGA stanja in strnitev) in rep zgodovine, ki ostane dobeseden. */
-function deliPoziva(s: StanjeNaloge, x: Strnitev | null): DeliPoziva {
+function deliPoziva(s: StanjeNaloge, x: Strnitev | null, trdo: number): DeliPoziva {
   const prvo = prvoSporocilo(s);
   const cilj = s.sporocila[0]!;
   // meja, ki ne pase k stanju (podtaknjena ali starejsa datoteka), ne velja
   if (!x || cilj.vloga !== "uporabnik" || x.meja <= prvo || x.meja >= s.sporocila.length || s.sporocila[x.meja]!.vloga === "orodje") return { zacetek: [cilj], rep: s.sporocila.slice(1), odmik: 1 };
   const strnjena = s.sporocila.slice(prvo, x.meja);
-  let prostor = 8_000;
-  const lastnik = strnjena.flatMap((m, i) => {
-    const b = besedaLastnika(m);
-    return b === null ? [] : [{ oznaka: m.vloga === "orodje" ? `na vprasanje ${m.id}` : `s${prvo + i}`, b }];
-  }).reverse().map((v) => {
-    const b = v.b.length <= Math.max(300, prostor) ? v.b : skrajsaj(v.b, 300);
-    prostor -= b.length;
-    return `- (${v.oznaka}) ${b}`;
-  }).reverse();
   // ucne enote (orkestrator.server.ts jih doda enkrat) ostanejo, kot so bile v nestrnjeni zgodovini
   let prostorEnot = 4_000;
   const enote = strnjena.filter((m) => m.vloga === "uporabnik" && !m.izid && m.besedilo.startsWith("<<<IZKUSNJE") && (prostorEnot -= m.besedilo.length) >= 0);
   const orodja = [...new Set(strnjena.flatMap((m) => (m.vloga === "orodje" && !m.napaka && !m.odlozeno && !m.nenalozeno ? [m.ime] : m.vloga === "uporabnik" && m.izid && !m.izid.napaka ? [m.izid.ime] : [])))];
+  const drugo: SporociloOrodja[] = [
+    ...s.sporocila.slice(1, prvo),
+    ...enote,
+    // oznaka izida: vrata zasebnosti pred oblakom stejejo strnitev (po imenu) enako kot izide, iz katerih je nastala; orodja = samo uspela, za posvet svetovalcev
+    { vloga: "uporabnik", besedilo: strnitevIzDatoteke(x.besedilo), izid: { ime: IME_KONTEKSTA, id: "strnitev", orodja } },
+  ];
+  // zacetka poziva omeji() ne krajsa: lastnikova sporocila dobijo najvec polovico prostora, ki ostane pod trdo mejo, od najnovejsega nazaj
+  let prostor = Math.max(0, trdo - dolzinaVhodaOrodij([cilj, ...drugo])) / 2;
+  let dobesedno = 8_000;
+  const vsa = strnjena.flatMap((m, i) => {
+    const b = besedaLastnika(m);
+    return b === null ? [] : [{ oznaka: m.vloga === "orodje" ? `na vprasanje ${m.id}` : `s${prvo + i}`, b }];
+  });
+  const lastnik: string[] = [];
+  for (const v of [...vsa].reverse()) {
+    const b = v.b.length <= Math.max(300, Math.min(dobesedno, prostor)) ? v.b : skrajsaj(v.b, 300);
+    dobesedno -= b.length;
+    const vrstica = `- (${v.oznaka}) ${b}`;
+    prostor -= vrstica.length + 1;
+    if (prostor < 0) break;
+    lastnik.unshift(vrstica);
+  }
+  const starejsih = vsa.length - lastnik.length;
+  if (starejsih) lastnik.unshift(`- (se ${starejsih} starejsih, ki tudi veljajo: ${IME_KONTEKSTA} z iskanje)`);
   return {
     zacetek: [
       lastnik.length ? { ...cilj, besedilo: `${cilj.besedilo}\n\nPOZNEJSA SPOROCILA LASTNIKA (veljajo; novejse ima prednost):\n${lastnik.join("\n")}` } : cilj,
-      ...s.sporocila.slice(1, prvo),
-      ...enote,
-      // oznaka izida: vrata zasebnosti pred oblakom stejejo strnitev enako kot izide, iz katerih je nastala
-      { vloga: "uporabnik", besedilo: strnitevIzDatoteke(x.besedilo), izid: { ime: IME_KONTEKSTA, id: "strnitev", orodja } },
+      ...drugo,
     ],
     rep: s.sporocila.slice(x.meja),
     odmik: x.meja,
   };
 }
 
-const srednje = (t: string, n: number, id: string) => (t.length <= n ? t : `${t.slice(0, Math.floor(n / 3))}\n[... izpuscenih ${t.length - n} znakov; cel zapis: ${IME_KONTEKSTA} id="${id}"]\n${t.slice(-Math.ceil((n * 2) / 3))}`);
+const srednje = (t: string, n: number, id: string) => (t.length <= n ? t : `${t.slice(0, rezNa(t, Math.floor(n / 3)))}\n[... izpuscenih ${t.length - n} znakov; cel zapis: ${IME_KONTEKSTA} id="${id}"]\n${t.slice(rezNa(t, t.length - Math.ceil((n * 2) / 3)))}`);
 
 /** Poziv pod trdo mejo: stari izidi v repu postanejo ena vrstica z id, nato se krajsajo se dolga besedila in argumenti (tudi v zadnjem obratu). */
 function omeji(d: DeliPoziva, trdo: number, opisi: () => ReadonlyMap<string, string>): SporociloOrodja[] {
@@ -623,7 +643,14 @@ function omeji(d: DeliPoziva, trdo: number, opisi: () => ReadonlyMap<string, str
   return [...d.zacetek.map((m) => ({ ...m })), ...rep];
 }
 
-const JE_IZID = (m: SporociloOrodja): m is Extract<SporociloOrodja, { vloga: "orodje" }> => m.vloga === "orodje";
+/** Kaj je model videl ob klicu z zgodovino dolzine [do]: pred [meja] samo strnitev, [skriti] so mesta sporocil, ki jih je dobil skrajsana. */
+type Videno = { do: number; meja: number; skriti: number[] };
+/** Zadnji klic vsake naloge v tem procesu; v datoteki (za cas po ponovnem zagonu) ga ob zaklepu, napaki ali izbrisu spomina ni. */
+const zadnjeVideno = new Map<string, Videno>();
+const telo = (m: SporociloOrodja) => (m.vloga === "orodje" ? m.rezultat : m.besedilo);
+/** Po mestu, ne po id: zacasno sporocilo odlozenega koraka in njegov pravi izid imata isti id. */
+const videnoVPozivu = (s: StanjeNaloge, d: DeliPoziva, poziv: readonly SporociloOrodja[]): Videno =>
+  ({ do: s.sporocila.length, meja: d.odmik, skriti: poziv.slice(d.zacetek.length).flatMap((m, i) => (telo(m) === telo(s.sporocila[d.odmik + i]!) ? [] : [d.odmik + i])) });
 
 /**
  * Zgodovina za naslednji klic modela. Najprej v datoteko zapise vse, cesar v njej se ni, nato po potrebi strne. Pod mejo je zgodovina
@@ -631,6 +658,11 @@ const JE_IZID = (m: SporociloOrodja): m is Extract<SporociloOrodja, { vloga: "or
  */
 export async function strniZgodovino(root: string, s: StanjeNaloge, v: StalniDel): Promise<SporociloOrodja[]> {
   const { pripravi, strni, trdo } = mejeZgodovine(v);
+  const videno = (d: DeliPoziva, poziv: readonly SporociloOrodja[]) => {
+    const x = videnoVPozivu(s, d, poziv);
+    zadnjeVideno.set(`${root}\n${s.id}`, x);
+    return x;
+  };
   try {
     if (!JE_NALOGA.test(s.id)) throw new Error("neveljaven id naloge");
     const poziv = await zBazo(root, true, (db) => {
@@ -639,7 +671,7 @@ export async function strniZgodovino(root: string, s: StanjeNaloge, v: StalniDel
         zabeleziNova(db, root, s);
         const z = db.prepare("SELECT meja, strnitev FROM naloge WHERE naloga = ?").get(s.id) as { meja: number; strnitev: string };
         let velja: Strnitev | null = z.meja ? { meja: z.meja, besedilo: z.strnitev } : null;
-        let deli = deliPoziva(s, velja);
+        let deli = deliPoziva(s, velja, trdo);
         const dolgo = dolzinaVhodaOrodij([...deli.zacetek, ...deli.rep]);
         if (dolgo >= pripravi) {
           const nova = novaStrnitev(db, s, z.meja, strni);
@@ -647,13 +679,11 @@ export async function strniZgodovino(root: string, s: StanjeNaloge, v: StalniDel
             db.prepare("UPDATE naloge SET meja = ?, strnitev = ? WHERE naloga = ?").run(nova.meja, nova.besedilo, s.id);
             sprostiPonovitve(s, z.meja, nova.meja);
             velja = nova;
-            deli = deliPoziva(s, velja);
+            deli = deliPoziva(s, velja, trdo);
           } else if (nova) db.prepare("UPDATE naloge SET meja_pripravljena = ?, pripravljena = ? WHERE naloga = ?").run(nova.meja, nova.besedilo, s.id);
         }
         izhod = omeji(deli, trdo, () => opisiKorakov(db, s.id));
-        const vidni = new Map(izhod.filter(JE_IZID).map((m) => [m.id, m.rezultat]));
-        const skriti = deli.rep.filter(JE_IZID).filter((m) => vidni.get(m.id) !== m.rezultat).map((m) => m.id);
-        db.prepare("UPDATE naloge SET skriti = ? WHERE naloga = ?").run(JSON.stringify(skriti), s.id);
+        db.prepare("UPDATE naloge SET skriti = ? WHERE naloga = ?").run(JSON.stringify(videno(deli, izhod)), s.id);
         izhod = izhod.map((m) => napotekPoZagonu(db, s.id, m));
       });
       return izhod;
@@ -664,9 +694,10 @@ export async function strniZgodovino(root: string, s: StanjeNaloge, v: StalniDel
   } catch (e) {
     opozori(root, e);
     const zadnja = await zBazo(root, false, (db) => db.prepare("SELECT max(meja, meja_pripravljena) AS meja, CASE WHEN meja_pripravljena > meja THEN pripravljena ELSE strnitev END AS besedilo FROM naloge WHERE naloga = ?").get(s.id) as Strnitev | undefined).catch(() => null);
-    let deli = deliPoziva(s, zadnja?.meja ? zadnja : null);
+    let deli = deliPoziva(s, zadnja?.meja ? zadnja : null, trdo);
     if (deli.zacetek.length === 1) deli = { ...deli, rep: skrciZgodovino(s.sporocila, strni).slice(1) };
     const poziv = omeji(deli, trdo, () => new Map());
+    videno(deli, poziv);
     okuziObVbrizgu(root, s, poziv);
     return poziv;
   }
@@ -701,13 +732,20 @@ const opisiKorakov = (db: DatabaseSync, naloga: string) =>
 
 /** Za rutine: zgodovina, kot jo je model nazadnje videl - strnjeni in skrajsani izidi nosijo oznako opuscenega izida, ker ne dokazujejo nicesar. */
 export async function vidniIzidi(root: string, naloga: string, sporocila: SporociloOrodja[]): Promise<SporociloOrodja[]> {
-  const z = await zBazo(root, false, (db) => {
-    const v = db.prepare("SELECT meja, skriti FROM naloge WHERE naloga = ?").get(naloga) as { meja: number; skriti: string } | undefined;
-    return v && { meja: v.meja, skriti: new Set(JSON.parse(v.skriti) as string[]) };
+  const v = zadnjeVideno.get(`${root}\n${naloga}`) ?? await zBazo(root, false, (db) => {
+    const z = db.prepare("SELECT skriti FROM naloge WHERE naloga = ?").get(naloga) as { skriti: string } | undefined;
+    const x = z && (JSON.parse(z.skriti) as Partial<Videno>);
+    return x && ({ ...x, skriti: [...(x.skriti ?? [])] } as Videno);
   }).catch(() => null);
   // brez zapisa (nedosegljiva datoteka) velja najmanjsa mozna meja zgodovine: raje obvestilo lastniku kot neupravicen molk
-  if (!z) return skrciZgodovino(sporocila, mejeZgodovine({ okno: PREVIDNO_OKNO, sistem: 10_000, orodja: 10_000, blok: 0 }).strni);
-  return sporocila.map((m, i) => (m.vloga === "orodje" && (i < z.meja || z.skriti.has(m.id)) ? { ...m, rezultat: OPUSCENO } : m.vloga === "uporabnik" && m.izid && m.izid.id !== "prejsnji" && i < z.meja ? { ...m, besedilo: OPUSCENO } : m));
+  if (!v) return skrciZgodovino(sporocila, mejeZgodovine({ okno: PREVIDNO_OKNO, sistem: 10_000, orodja: 10_000, blok: 0 }).strni);
+  // zapis pove, kaj je model videl, samo ce je iz zadnjega klica (za njim je v zgodovini najvec se odgovor nanj). Starejsi zapis: datoteka je bila ob
+  // zadnjem klicu zaklenjena, Lina pa se je vmes znova zagnala - noben izid ni dokazano viden
+  const meja = [sporocila.length, sporocila.map((m) => m.vloga).lastIndexOf("asistent")].includes(v.do) ? v.meja : Infinity;
+  const skriti = new Set(v.skriti);
+  // prejsnji izid rutine ostane dobeseden tudi ob strnitvi (prvoSporocilo), skrajsan ali brez veljavnega zapisa pa ne velja za videnega
+  const viden = (m: SporociloOrodja, i: number) => !skriti.has(i) && (i >= meja || (meja < Infinity && m.vloga === "uporabnik" && m.izid?.id === "prejsnji"));
+  return sporocila.map((m, i) => (viden(m, i) ? m : m.vloga === "orodje" ? { ...m, rezultat: OPUSCENO } : m.vloga === "uporabnik" && m.izid ? { ...m, besedilo: OPUSCENO } : m));
 }
 
 // --- orodje ----------------------------------------------------------------------------------------------------------------
@@ -719,7 +757,7 @@ function razdeli(t: string): string[] {
   let ostanek = t;
   while (ostanek.length > ZNAKOV_DELA) {
     const meja = Math.max(ostanek.lastIndexOf("\n", ZNAKOV_DELA), ostanek.lastIndexOf(" ", ZNAKOV_DELA));
-    const rez = meja > ZNAKOV_DELA / 2 ? meja + 1 : ZNAKOV_DELA;
+    const rez = meja > ZNAKOV_DELA / 2 ? meja + 1 : rezNa(ostanek, ZNAKOV_DELA);
     deli.push(ostanek.slice(0, rez));
     ostanek = ostanek.slice(rez);
   }
@@ -727,24 +765,34 @@ function razdeli(t: string): string[] {
 }
 /** Brez stresic in velikih crk; stevilo vrstic ostane enako. Ozek nabor stresic: \p{M} je pri 200.000 znakih priklica stirikrat drazji. */
 const zlozi = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-const raztegni = (b: unknown) => inflateSync(b as Uint8Array).toString("utf8");
+/** null = poskodovan blok (kontrolna vsota zlib): velja, kot da celega besedila ni vec; drugi zapisi so dobri, zato datoteka ne gre na stran. */
+function raztegni(b: unknown): string | null {
+  try {
+    return inflateSync(b as Uint8Array).toString("utf8");
+  } catch {
+    return null;
+  }
+}
 
 type Najdeno = { ok: true; rezultat: string; zaupno?: boolean } | { ok: false; napaka: string };
 
 function poId(db: DatabaseSync, root: string, naloga: string, id: string, del: number): Najdeno {
-  const [oznaka, vnos] = id.split("/") as [string, string | undefined];
+  const vnos = id.endsWith("/vnos");
+  const oznaka = vnos ? id.slice(0, -5) : id;
   const beri = db.prepare("SELECT vrsta, besedilo, vnos, polno FROM zapisi WHERE id = ? AND izbrisano = 0");
   const z = ["korak", "odlocitev", "naloga", "vprasanje"].reduce<{ vrsta: string; besedilo: string; vnos: unknown; polno: unknown } | undefined>((a, v) => a ?? (beri.get(`${naloga}/${oznaka}/${v}`) as typeof a), undefined);
-  if (!z) return { ok: false, napaka: `Zapisa ${oznaka.slice(0, 64)} v tej nalogi ni. Id je na seznamu korakov; sicer isci z iskanje.` };
-  const vir = vnos === "vnos" ? z.vnos : z.polno;
+  if (!z) return { ok: false, napaka: `Zapisa ${oznaka.slice(0, rezNa(oznaka, 64))} v tej nalogi ni. Id je na seznamu korakov; sicer isci z iskanje.` };
+  const vir = vnos ? z.vnos : z.polno;
+  const izvirno = vir ? raztegni(vir) : null;
+  if (vnos && izvirno === null) return { ok: false, napaka: `Argumenti klica za ${oznaka} niso shranjeni posebej (kratki, starejsi ali poskodovani); opis klica in izid vrne id="${oznaka}".` };
   const dejstva = () => (beri.get(`${naloga}/${oznaka}/dejstvo`) as { besedilo: string } | undefined)?.besedilo ?? "";
-  const celo = vir ? raztegni(vir) : z.vrsta === "korak" ? `[celega izida v zapisih ni vec; ohranjena dejstva iz njega]\n${dejstva()}` : z.besedilo;
+  const celo = izvirno ?? (z.vrsta === "korak" ? `[celega izida v zapisih ni vec; ohranjena dejstva iz njega]\n${dejstva()}` : z.besedilo);
   const deli = razdeli(celo);
-  if (del > deli.length) return { ok: false, napaka: `Zapis ${oznaka} ima delov: ${deli.length}.` };
+  if (!Number.isInteger(del) || del < 1 || del > deli.length) return { ok: false, napaka: `Zapis ${oznaka} ima delov: ${deli.length}.` };
   const glava = [
     z.vrsta === "korak" ? z.besedilo : z.vrsta,
     deli.length > 1 ? `del ${del} od ${deli.length}${del < deli.length ? `, naslednji: del=${del + 1}` : ""}` : "",
-    z.vnos && vnos !== "vnos" ? `celi argumenti klica: id="${oznaka}/vnos"` : "",
+    z.vnos && !vnos ? `celi argumenti klica: id="${oznaka}/vnos"` : "",
   ].filter(Boolean).join("; ");
   return { ok: true, rezultat: `${id} ${glava}\n${deli[del - 1]}`, zaupno: vir === z.polno && zaupni.get(`${root}\n${naloga}/${oznaka}`) === odtis(`${z.besedilo}\n${celo}`) };
 }
@@ -761,7 +809,7 @@ function poIskanju(db: DatabaseSync, naloga: string, iskanje: string): Najdeno {
   let raztegnjeno = 0;
   const najdeno = zadetki.map((z) => {
     // omejeno delo: po 100.000 pregledanih znakih imajo ostali zadetki samo opis (priklic mora ostati pod 50 ms; toliko jih gre tudi v en izid)
-    const besedilo = z.vrsta !== "korak" ? z.besedilo : z.polno && raztegnjeno < 100_000 ? raztegni(z.polno) : "";
+    const besedilo = z.vrsta !== "korak" ? z.besedilo : z.polno && raztegnjeno < 100_000 ? raztegni(z.polno) ?? "" : "";
     raztegnjeno += besedilo.length;
     const zlozene = zlozi(besedilo).split("\n");
     const vrstice = besedilo.split("\n").map((v, i) => ({ v, i, t: ujemanje(zlozene[i]!) })).filter((x) => x.t > 0).sort((a, b) => b.t - a.t || a.i - b.i).slice(0, 3);
@@ -772,7 +820,7 @@ function poIskanju(db: DatabaseSync, naloga: string, iskanje: string): Najdeno {
   let n = 0;
   for (const x of najdeno) {
     const glava = x.z.vrsta === "korak" ? `- ${x.z.oznaka} ${x.z.besedilo}` : `- ${x.z.oznaka} (${x.z.vrsta}, ${x.z.vir})`;
-    const v = [glava, ...x.kos.sort((a, b) => a.i - b.i).map((k) => `    ${k.v.slice(0, 500)}`)].join("\n");
+    const v = [glava, ...x.kos.sort((a, b) => a.i - b.i).map((k) => `    ${k.v.slice(0, rezNa(k.v, 500))}`)].join("\n");
     if (n + v.length > ZNAKOV_DELA - 200) break;
     vrstice.push(v);
     n += v.length + 1;
@@ -811,8 +859,11 @@ function sledIzbrisa(db: DatabaseSync, naloge: readonly string[]): void {
   const { ura, naprava } = zig(db);
   for (const n of naloge) db.prepare("INSERT OR REPLACE INTO zapisi (id, naloga, oznaka, vrsta, mesto, vir, besedilo, ura, naprava, izbrisano) VALUES (?, ?, '', 'izbris', 0, '', '', ?, ?, 1)").run(n, n, ura(), naprava);
 }
-async function odstrani(root: string, ime: string): Promise<void> {
-  for (const p of PRIPONE) await rm(path.join(root, ime + p), { force: true });
+/** Ena zaklenjena datoteka ne zadrzi izbrisa drugih; napaka se vseeno javi. */
+async function odstrani(root: string, ...imena: string[]): Promise<void> {
+  const izidi = await Promise.allSettled(imena.flatMap((ime) => PRIPONE.map((p) => rm(path.join(root, ime + p), { force: true }))));
+  const napaka = izidi.find((x) => x.status === "rejected");
+  if (napaka) throw napaka.reason;
 }
 function pozabi(kljuc: string): void {
   for (const k of preverjene) if (k.startsWith(kljuc)) preverjene.delete(k);
@@ -823,17 +874,19 @@ function pozabi(kljuc: string): void {
 export async function izbrisiKontekstNaloge(root: string, naloga: string): Promise<void> {
   if (!JE_NALOGA.test(naloga)) return;
   pozabi(`${root}\n${naloga}`);
+  zadnjeVideno.delete(`${root}\n${naloga}`);
   try {
     await zBazo(root, false, (db) => {
-      db.exec("PRAGMA busy_timeout = 5000");
       if (!db.prepare("SELECT 1 FROM zapisi WHERE naloga = ? AND vrsta <> 'izbris' LIMIT 1").get(naloga)) return;
+      // povezava ostane odprta za naslednje korake: dolgo cakanje velja samo za ta izbris (ob napaki se povezava zapre)
+      db.exec("PRAGMA busy_timeout = 5000");
       vTransakciji(db, () => {
         db.exec(`DROP TABLE IF EXISTS ${kazalo(naloga)}`);
         db.prepare("DELETE FROM zapisi WHERE naloga = ?").run(naloga);
         db.prepare("DELETE FROM naloge WHERE naloga = ?").run(naloga);
         sledIzbrisa(db, [naloga]);
       });
-      db.exec("PRAGMA incremental_vacuum; PRAGMA wal_checkpoint(TRUNCATE);");
+      db.exec(`PRAGMA incremental_vacuum; PRAGMA wal_checkpoint(TRUNCATE); PRAGMA busy_timeout = ${CAKANJE_MS};`);
     });
   } finally {
     // iz pokvarjene kopije ni mogoce izbrisati ene naloge, zato gre cela (vsebina je izpeljana iz stanja nalog)
@@ -843,12 +896,12 @@ export async function izbrisiKontekstNaloge(root: string, naloga: string): Promi
 
 /** »Izbrisi spomin«: datoteka gre cela (tudi pokvarjena), v novi ostanejo samo sledi izbrisa. Naloga, ki se tece, svoje zapise zgradi znova iz stanja. */
 export async function izbrisiVesKontekst(root: string): Promise<void> {
-  const naloge = (await zBazo(root, false, (db) => (db.prepare("SELECT DISTINCT naloga FROM zapisi").all() as { naloga: string }[]).map((x) => x.naloga)).catch(() => null)) ?? [];
+  // vse v enem delu vrste: korak, zapisan vmes, bi izginil brez sledi ali pa bi bila sled novejsa od njega
   await vVrsti(async () => {
+    const naloge = (await zBazoVVrsti(root, false, (db) => (db.prepare("SELECT DISTINCT naloga FROM zapisi").all() as { naloga: string }[]).map((x) => x.naloga)).catch(() => null)) ?? [];
     zapriKontekst(root);
     pozabi(`${root}\n`);
-    await odstrani(root, KONTEKST_DATOTEKA);
-    await odstrani(root, `${KONTEKST_DATOTEKA}.pokvarjen`);
+    await odstrani(root, KONTEKST_DATOTEKA, `${KONTEKST_DATOTEKA}.pokvarjen`);
+    if (naloge.length) await zBazoVVrsti(root, true, (db) => vTransakciji(db, () => sledIzbrisa(db, naloge)));
   });
-  if (naloge.length) await zBazo(root, true, (db) => vTransakciji(db, () => sledIzbrisa(db, naloge)));
 }

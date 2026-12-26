@@ -11,7 +11,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, describe, it } from "node:test";
-import { shraniIzpis } from "./izpisi-orodij.server.ts";
+import { deflateSync, inflateSync } from "node:zlib";
+import { NAJVEC_IZPISOV_NALOGE, shraniIzpis } from "./izpisi-orodij.server.ts";
 import { NASTAVITVE_IZBIRE } from "./izbira-mozganov.server.ts";
 import { saveBrain } from "./keys.server.ts";
 import { ovojPeskovnikaZaMapo, podpisSeznama } from "./claude-naloge.server.ts";
@@ -23,7 +24,7 @@ import { orodjaLine } from "./orkestrator-orodja.server.ts";
 import { klicModelaProgramiranja, razlogNeveljavnegaStanja, ustvariOrkestrator, type KlicModela, type StanjeNaloge } from "./orkestrator.server.ts";
 import { nastaviOgrevanjeZaPreizkus } from "./ogrevanje-klica.server.ts";
 import { nastaviToplePovezave } from "./povezave.server.ts";
-import { NAJVEC_ZNAKOV_VHODA, type KlicOrodja, type RezultatOrodij, type SporociloOrodja } from "./providers.ts";
+import { dolzinaVhodaOrodij, NAJVEC_ZNAKOV_VHODA, type KlicOrodja, type RezultatOrodij, type SporociloOrodja } from "./providers.ts";
 import { izbrisiSpominPogovorov } from "./spomin-pogovor.server.ts";
 import { setupOwner } from "./auth.server.ts";
 import { OKNA_MODELOV, PRIPOROCENI_MODELI } from "./types.ts";
@@ -59,6 +60,13 @@ const poglej = async (dir: string, s: StanjeNaloge, a: Record<string, unknown>) 
   return "ok" in r ? (r.ok ? r.rezultat : `NAPAKA ${r.napaka}`) : "?";
 };
 const baza = (dir: string) => new DatabaseSync(path.join(dir, KONTEKST_DATOTEKA));
+/** Drug proces drzi zapis v datoteko, dokler tece [delo]. */
+async function zaklenjeno<T>(dir: string, delo: () => Promise<T>): Promise<T> {
+  const db = baza(dir);
+  db.exec("BEGIN IMMEDIATE");
+  try { return await delo(); } finally { db.exec("ROLLBACK"); db.close(); }
+}
+const OPUSCENO = "[star izid izpuscen zaradi dolzine]";
 
 /** Ponovljiva psevdonakljucna stevila (stalno seme). */
 function nakljucno(seme: number) {
@@ -275,6 +283,36 @@ describe("strnitev", () => {
     assert.ok(!strnitev(zadnji)!.besedilo.startsWith("<<<"));
   });
 
+  it("veliko lastnikovih sporocil: poziv ostane pod trdo mejo, novejsa so dobesedna, o starejsih pove in so v zapisih", async () => {
+    for (const [stevilo, znakov, izpusceno] of [[120, 400, true], [600, 280, true], [10, 400, false]] as const) {
+      const dir = await mapa();
+      const n = nakljucno(stevilo);
+      const s = nova();
+      for (let i = 1; i <= stevilo; i++) s.sporocila.push({ vloga: "uporabnik", besedilo: `Lastnik je odgovoril: ZAHTEVA-${i} ${"beseda ".repeat(znakov / 7).trim()} KONEC-${i}` });
+      for (let i = 1; i <= 16; i++) await korak(dir, s, `k${i}-1`, "preberi_datoteko", { pot: `/x/${i}` }, sum(n, 4_000));
+      const p = await strniZgodovino(dir, s, MAJHNO);
+      assert.ok(strnitev(p), "naloga se ni strnila");
+      assert.ok(dolzinaVhodaOrodij(p) <= mejeZgodovine(MAJHNO).trdo, `${stevilo} sporocil: ${dolzinaVhodaOrodij(p)} znakov`);
+      const cilj = vse(p.slice(0, 1));
+      assert.match(cilj, new RegExp(`\\(s${stevilo}\\) ZAHTEVA-${stevilo} [^\n]* KONEC-${stevilo}$`), "najnovejse je dobesedno");
+      const vidnih = cilj.match(/ZAHTEVA-/g)!.length;
+      const oznaka = /\n- \(se (\d+) starejsih, ki tudi veljajo: poglej_v_kontekst z iskanje\)\n/.exec(cilj);
+      assert.equal(oznaka ? Number(oznaka[1]) + vidnih : vidnih, stevilo, "izpuscena sporocila niso presteta");
+      assert.equal(!!oznaka, izpusceno);
+      assert.ok(vidnih >= Math.min(stevilo, 30), `vidnih samo ${vidnih}`);
+      if (stevilo === 120) assert.match(cilj, /\(s95\) ZAHTEVA-95 [^\n]* …\n/, "za prvimi 8000 znaki so sporocila skrajsana, ne izpuscena");
+      assert.match(await poglej(dir, s, { id: "s1" }), /ZAHTEVA-1 [^]* KONEC-1$/);
+    }
+    // majhno okno lokalnega modela: dolgo najnovejse sporocilo je skrajsano, ne izpusceno
+    const dir = await mapa();
+    const s = nova();
+    s.sporocila.push({ vloga: "uporabnik", besedilo: `Lastnik je odgovoril: SAMO-HRAST ${"beseda ".repeat(500)}` });
+    for (let i = 1; i <= 6; i++) await korak(dir, s, `k${i}-1`, "beri", { pot: `/x/${i}` }, sum(nakljucno(i), 2_000));
+    const p = await strniZgodovino(dir, s, { ...MAJHNO, okno: 8_192 });
+    assert.ok(strnitev(p) && dolzinaVhodaOrodij(p) <= mejeZgodovine({ ...MAJHNO, okno: 8_192 }).trdo);
+    assert.match(vse(p.slice(0, 1)), /\n- \(s1\) SAMO-HRAST [^\n]* …$/);
+  });
+
   it("ucne enote ostanejo ob cilju, opuscen izid starejse naloge to pove", async () => {
     const dir = await mapa();
     const n = nakljucno(13);
@@ -407,28 +445,33 @@ describe("e: zasebno v oblak", () => {
     try {
       const token = await setupOwner("geslo-test-1234", dir);
       await saveBrain({ provider: "gemini", model: "gemini-3-pro", key: "AIzaIzmisljenKljucKontekst01" }, token, dir);
-      const s = nova();
       const n = nakljucno(6);
-      for (let i = 1; i <= 6; i++) await korak(dir, s, `k${i}-1`, "preberi_datoteko", { pot: `/z/${i}` }, `ZASEBNO-ZNAMENJE-${i} znesek ${i}00 EUR\n${sum(n, 3_500)}`);
-      // po branju samo se porocila: v repu poziva ni nobenega izida, ki bi vrata zaprl namesto strnitve
-      for (let i = 7; i <= 20; i++) {
-        s.sporocila.push({ vloga: "asistent", besedilo: sum(n, 2_500), klici: [{ id: `k${i}-1`, ime: "porocaj_vmesno", argumenti: { besedilo: `Porocilo ${i}` } }] });
-        s.sporocila.push({ vloga: "orodje", id: `k${i}-1`, ime: "porocaj_vmesno", rezultat: "Sporoceno lastniku." });
+      const klic = await klicModelaProgramiranja(dir, undefined, "o-00000000000000e1");
+      // spodletel zasebni klic: napaka z vsebino je v strnitvi, zato vrata zapre enako kot uspel
+      for (const dod of [{ napaka: true }, {}]) {
+        const s = nova();
+        for (let i = 1; i <= 6; i++) await korak(dir, s, `k${i}-1`, "preberi_datoteko", { pot: `/z/${i}` }, `ZASEBNO-ZNAMENJE-${i} znesek ${i}00 EUR\n${sum(n, 3_500)}`, dod);
+        // po branju samo se porocila: v repu poziva ni nobenega izida, ki bi vrata zaprl namesto strnitve
+        for (let i = 7; i <= 20; i++) {
+          s.sporocila.push({ vloga: "asistent", besedilo: sum(n, 2_500), klici: [{ id: `k${i}-1`, ime: "porocaj_vmesno", argumenti: { besedilo: `Porocilo ${i}` } }] });
+          s.sporocila.push({ vloga: "orodje", id: `k${i}-1`, ime: "porocaj_vmesno", rezultat: "Sporoceno lastniku." });
+        }
+        const p = await strniZgodovino(dir, s, MAJHNO);
+        assert.ok(strnitev(p)?.besedilo.includes("ZASEBNO-ZNAMENJE-1"), "zasebni izid je v strnitvi");
+        assert.ok(!p.some((m) => m.vloga === "orodje" && m.ime === "preberi_datoteko"), "preizkus bi bil prazen: v repu je se izid branja");
+        // seznam bere samo svetovalec-vodja kot USPELA orodja (posvet koncnega odgovora)
+        assert.deepEqual(strnitev(p)!.izid!.orodja, dod.napaka ? ["porocaj_vmesno"] : ["preberi_datoteko", "porocaj_vmesno"]);
+        for (const [nacin, nastavitve] of [["nikoli", { zasebnoLokalno: true }], ["vprasaj", { vprasajZasebno: true }]] as const) {
+          await writeFile(path.join(dir, NASTAVITVE_IZBIRE), JSON.stringify({ samodejno: true, prvi: {}, ...nastavitve }));
+          poslano.length = 0;
+          const r = await klic(p, [], {});
+          assert.equal(r.ok, false, nacin);
+          assert.equal(poslano.filter((t) => t.includes("ZASEBNO-ZNAMENJE")).length, 0, `${nacin}: zasebno je slo v oblak`);
+        }
+        await writeFile(path.join(dir, NASTAVITVE_IZBIRE), JSON.stringify({ samodejno: true, prvi: {} }));
+        assert.equal((await klic(p, [], {})).ok, true);
+        assert.ok(poslano.some((t) => t.includes("ZASEBNO-ZNAMENJE-1")), "v nacinu samodejno klic gre (sicer preizkus nicesar ne meri)");
       }
-      const p = await strniZgodovino(dir, s, MAJHNO);
-      assert.ok(strnitev(p)?.besedilo.includes("ZASEBNO-ZNAMENJE-1"), "zasebni izid je v strnitvi");
-      assert.ok(!p.some((m) => m.vloga === "orodje" && m.ime === "preberi_datoteko"), "preizkus bi bil prazen: v repu je se izid branja");
-      const klic = await klicModelaProgramiranja(dir, undefined, s.id);
-      for (const [nacin, nastavitve] of [["nikoli", { zasebnoLokalno: true }], ["vprasaj", { vprasajZasebno: true }]] as const) {
-        await writeFile(path.join(dir, NASTAVITVE_IZBIRE), JSON.stringify({ samodejno: true, prvi: {}, ...nastavitve }));
-        poslano.length = 0;
-        const r = await klic(p, [], {});
-        assert.equal(r.ok, false, nacin);
-        assert.equal(poslano.filter((t) => t.includes("ZASEBNO-ZNAMENJE")).length, 0, `${nacin}: zasebno je slo v oblak`);
-      }
-      await writeFile(path.join(dir, NASTAVITVE_IZBIRE), JSON.stringify({ samodejno: true, prvi: {} }));
-      assert.equal((await klic(p, [], {})).ok, true);
-      assert.ok(poslano.some((t) => t.includes("ZASEBNO-ZNAMENJE-1")), "v nacinu samodejno klic gre (sicer preizkus nicesar ne meri)");
       const db = baza(dir);
       assert.equal(Number((db.prepare("SELECT count(*) AS n FROM zapisi WHERE vrsta IN ('korak', 'dejstvo') AND zasebno = 0").get() as { n: number }).n), 0, "oznaka zasebno potuje z zapisom");
       db.close();
@@ -473,6 +516,74 @@ describe("priklic: poglej_v_kontekst", () => {
     assert.match(await poglej(dir, a, { id: "k9-1" }), /^NAPAKA Zapisa k9-1/);
     assert.match(await poglej(dir, a, { id: "k1-1", del: 2 }), /^NAPAKA Zapis k1-1 ima delov: 1/);
     assert.match(await poglej(dir, a, { iskanje: "\"*(NEAR" }), /Ni zadetkov/);
+    for (const del of [0, -1, 1.5, "", "abc", Number.NaN, Infinity, {}]) assert.equal(await poglej(dir, a, { id: "k1-1", del }), "NAPAKA Zapis k1-1 ima delov: 1.", `del ${JSON.stringify(del)}`);
+    for (const del of [undefined, null, 1, "1"]) assert.match(await poglej(dir, a, { id: "k1-1", del }), /\nSKRITO-A 41$/, `del ${JSON.stringify(del)}`);
+  });
+
+  it("id z neznano pripono ni cel izid; /vnos brez shranjenih argumentov pove to, ne da izida ni vec", async () => {
+    const dir = await mapa();
+    const s = nova();
+    await korak(dir, s, "k1-1", "preberi_datoteko", { pot: "/a" }, "IZID-A 41", {}, "Vzela bom hrast.");
+    await korak(dir, s, "k2-1", "zapisi_datoteko", { pot: "/b", vsebina: `VSEBINA ${"beseda ".repeat(40)}` }, "IZID-B 42");
+    for (const id of ["k1-1/neznano", "k1-1/", "k1-1/vnos/x", "k2-1/vnos/x", "s1/polno"]) assert.match(await poglej(dir, s, { id }), /^NAPAKA Zapisa \S+ v tej nalogi ni\./, id);
+    for (const id of ["k1-1/vnos", "s1/vnos"]) assert.match(await poglej(dir, s, { id }), /^NAPAKA Argumenti klica za \S+ niso shranjeni posebej/, id);
+    assert.match(await poglej(dir, s, { id: "k2-1/vnos" }), /^k2-1\/vnos [^\n]*\n\{"pot":"\/b","vsebina":"VSEBINA /);
+    assert.match(await poglej(dir, s, { id: "k1-1" }), /\nIZID-A 41$/);
+  });
+
+  it("poskodovan stisnjen blok: ta zapis pove, da celega izida ni, z ohranjenimi dejstvi; iskanje in drugi zapisi delajo naprej", async () => {
+    const dir = await mapa();
+    const s = nova();
+    await korak(dir, s, "k1-1", "zapisi_datoteko", { pot: "/a", vsebina: "beseda ".repeat(40) }, "Skupaj hrast 41,50 EUR");
+    await korak(dir, s, "k2-1", "preberi_datoteko", { pot: "/b" }, "hrast 42,50 EUR");
+    const db = baza(dir);
+    const z = db.prepare("SELECT polno, vnos FROM zapisi WHERE oznaka = 'k1-1' AND vrsta = 'korak'").get() as { polno: Uint8Array; vnos: Uint8Array };
+    const zadnjiBajt = (b: Uint8Array) => { const x = Buffer.from(b); x[x.length - 1]! ^= 1; return x; };
+    for (const pokvari of [zadnjiBajt, (b: Uint8Array) => Buffer.from(b).subarray(0, 9), () => Buffer.from("ni zlib")]) {
+      db.prepare("UPDATE zapisi SET polno = ?, vnos = ? WHERE oznaka = 'k1-1' AND vrsta = 'korak'").run(pokvari(z.polno), pokvari(z.vnos));
+      assert.match(await poglej(dir, s, { id: "k1-1" }), /\n\[celega izida v zapisih ni vec[^\n]*\]\nSkupaj hrast 41,50 EUR$/);
+      assert.match(await poglej(dir, s, { id: "k1-1/vnos" }), /^NAPAKA Argumenti klica za k1-1 niso shranjeni posebej/);
+      const najdeno = await poglej(dir, s, { iskanje: "hrast" });
+      assert.match(najdeno, /- k1-1 zapisi_datoteko/);
+      assert.match(najdeno, /- k2-1 [^\n]*\n    hrast 42,50 EUR/);
+    }
+    db.close();
+    assert.equal(existsSync(path.join(dir, `${KONTEKST_DATOTEKA}.pokvarjen`)), false, "zaradi enega bloka ne gredo na stran vsi zapisi");
+  });
+
+  it("rez dolgega besedila ne razpolovi znaka zunaj BMP: v poziv in v zapis ne pride pol znaka", async () => {
+    const dir = await mapa();
+    const s = nova();
+    const cel = (t: string, kje: string) => assert.ok((t as string & { isWellFormed(): boolean }).isWellFormed() && !t.includes("\ufffd"), `pol znaka: ${kje}`);
+    // del priklica: rez na 6500 pade v sredino znaka
+    const izid = `${"a".repeat(6_499)}😀${"b".repeat(3_000)}`;
+    await korak(dir, s, "k1-1", "beri", { pot: "/a" }, izid);
+    let celo = "";
+    for (const del of [1, 2]) { const r = await poglej(dir, s, { id: "k1-1", del }); cel(r, `del ${del}`); celo += r.slice(r.indexOf("\n") + 1); }
+    assert.equal(celo, izid);
+    // zadetek iskanja brez presledkov
+    await korak(dir, s, "k2-1", "beri", { pot: "/b" }, `hrast--${"😀".repeat(400)}`);
+    const najdeno = await poglej(dir, s, { iskanje: "hrast" });
+    assert.match(najdeno, /hrast--(?:😀){200}/u);
+    cel(najdeno, "iskanje");
+    cel(await poglej(dir, s, { id: `${"k".repeat(63)}😀` }), "neznan id");
+    // izid nad 5 MB: rez na obeh straneh izpuscene sredine
+    const pol = 2_500_000 - 1;
+    await zabeleziKorak(dir, s, "k3-1", "x");
+    s.sporocila.push({ vloga: "asistent", klici: [{ id: "k3-1", ime: "beri", argumenti: {} }] }, { vloga: "orodje", id: "k3-1", ime: "beri", rezultat: "velik" });
+    await zabeleziKorak(dir, s, "k3-1", `${"a ".repeat(pol).slice(0, pol)}😀${"sredina ".repeat(100)}😀${"b ".repeat(pol).slice(0, pol)}`);
+    const db = baza(dir);
+    const velik = inflateSync((db.prepare("SELECT polno FROM zapisi WHERE oznaka = 'k3-1' AND vrsta = 'korak'").get() as { polno: Uint8Array }).polno).toString("utf8");
+    db.close();
+    assert.ok(velik.includes("\n[... sredina izpuscena"), "izid ni bil razrezan");
+    cel(velik, "izid nad 5 MB");
+    // trda meja: skrajsano besedilo in argument v zadnjem obratu
+    const s2 = nova();
+    await korak(dir, s2, "k1-1", "zapisi_datoteko", { pot: "/c", vsebina: "😀".repeat(40_000) }, "ok", {}, "😀".repeat(40_000));
+    const p = vse(await strniZgodovino(dir, s2, MAJHNO));
+    assert.equal(p.match(/izpuscenih \d+ znakov/g)!.length, 2);
+    cel(p, "poziv");
+    assert.doesNotMatch(p, /\\ud[89a-f]/i, "pol znaka v JSON argumentov");
   });
 
   it("iskanje zacne pri kazalu naloge, ne pri vseh zapisih", async () => {
@@ -498,7 +609,6 @@ describe("priklic: poglej_v_kontekst", () => {
     assert.equal(await zaupno({ id: "k1-1" }), true);
     assert.equal(await zaupno({ id: "k2-1" }), false);
     assert.equal(await zaupno({ iskanje: "const" }), false);
-    const { deflateSync } = await import("node:zlib");
     const db = baza(dir);
     // opis koraka je v glavi priklica: tudi podtaknjen opis vzame zaupnost
     const opis = (db.prepare("SELECT besedilo FROM zapisi WHERE oznaka = 'k1-1' AND vrsta = 'korak'").get() as { besedilo: string }).besedilo;
@@ -549,6 +659,78 @@ describe("rutine: kar je strnjeno, ne dokazuje", () => {
     const brezZapisa = izidi(await vidniIzidi(await mapa(), s.id, s.sporocila));
     assert.ok(brezZapisa.filter((x) => x.startsWith("[star izid")).length >= 5, "brez zapisa mora veljati strozja meja");
     assert.deepEqual(await vidniIzidi(await mapa(), s.id, s.sporocila.slice(0, 5)), s.sporocila.slice(0, 5));
+  });
+});
+
+describe("rutine: kar je model res videl", () => {
+  type Izid = Extract<SporociloOrodja, { vloga: "orodje" | "uporabnik" }>;
+  const telo = (m: SporociloOrodja) => (m.vloga === "orodje" ? m.rezultat : m.besedilo);
+  const jeIzid = (m: SporociloOrodja): m is Izid => m.vloga === "orodje" || (m.vloga === "uporabnik" && !!m.izid);
+  /** Vsak izid, ki ga v pozivu ni dobesedno, je oznacen; vsak, ki je, ostane cel. */
+  function preveri(s: StanjeNaloge, poziv: readonly SporociloOrodja[], vidni: readonly SporociloOrodja[], natanko = true): number {
+    const vPozivu = new Set(poziv.map(telo));
+    let skritih = 0;
+    for (const [i, m] of s.sporocila.entries()) {
+      if (!jeIzid(m)) { assert.deepEqual(vidni[i], m); continue; }
+      if (!vPozivu.has(telo(m))) { skritih++; assert.equal(telo(vidni[i]!), OPUSCENO, `sporocilo ${i} velja za videno, model pa ga ni dobil`); }
+      else if (natanko) assert.deepEqual(vidni[i], m, `sporocilo ${i} je model videl`);
+    }
+    return skritih;
+  }
+
+  /** Isti klic v novem procesu: modul brez pomnilnika, samo z datoteko. */
+  async function poZagonu(dir: string, s: StanjeNaloge) {
+    const svez = (await import(`./kontekst.server.ts?videno=${randomBytes(4).toString("hex")}`)) as typeof import("./kontekst.server.ts");
+    try { return await svez.vidniIzidi(dir, s.id, s.sporocila); } finally { svez.zapriKontekst(); }
+  }
+
+  it("datoteka je bila ob zadnjem klicu zaklenjena: izidi, ki so iz poziva izpadli, ne veljajo za videne, tudi po ponovnem zagonu", async () => {
+    // pripravljena: strnitev je pred zaklepom ze v datoteki (velja ona), sicer dosedanje skrajsanje
+    for (const pripravljena of [false, true]) {
+      const dir = await mapa();
+      const n = nakljucno(31);
+      const s = nova();
+      const dodaj = (od: number, do_: number) => { let p = Promise.resolve(); for (let i = od; i <= do_; i++) p = p.then(() => korak(dir, s, `k${i}-1`, "preberi_stran", { naslov: `s${i}.si` }, `stran ${i}\n${sum(n, 4_000)}`)); return p; };
+      await dodaj(1, pripravljena ? 8 : 3);
+      assert.deepEqual(await strniZgodovino(dir, s, MAJHNO), s.sporocila);
+      const p = await zaklenjeno(dir, async () => { await dodaj(pripravljena ? 9 : 4, 16); return strniZgodovino(dir, s, MAJHNO); });
+      assert.equal(!!strnitev(p), pripravljena);
+      s.sporocila.push({ vloga: "asistent", besedilo: "NI NOVOSTI" });
+      assert.ok(preveri(s, p, await vidniIzidi(dir, s.id, s.sporocila)) >= 5);
+      // po ponovnem zagonu je v datoteki samo zapis starejsega klica
+      preveri(s, p, await poZagonu(dir, s), false);
+      // naslednji uspeli klic spet velja natanko, tudi ko lastnik vmes izbrise spomin
+      s.sporocila.push({ vloga: "uporabnik", besedilo: "Nadaljuj." });
+      const p2 = await strniZgodovino(dir, s, VELIKO);
+      s.sporocila.push({ vloga: "asistent", besedilo: "Koncano." });
+      preveri(s, p2, await poZagonu(dir, s));
+      const brezZapisa = await vidniIzidi(await mapa(), s.id, s.sporocila);
+      await izbrisiVesKontekst(dir);
+      preveri(s, p2, await vidniIzidi(dir, s.id, s.sporocila));
+      await izbrisiKontekstNaloge(dir, s.id);
+      assert.throws(() => preveri(s, p2, brezZapisa), "preizkus je prazen: brez zapisa bi izid veljal enako");
+      assert.deepEqual(await vidniIzidi(dir, s.id, s.sporocila), brezZapisa, "z nalogo gre tudi zapis v pomnilniku");
+    }
+  });
+
+  it("skrajsan izid odlozenega koraka ne velja za videnega; cel velja, tudi ko je njegovo zacasno sporocilo (isti id) skrajsano", async () => {
+    for (const [znakov, skrit] of [[60_000, true], [900, false]] as const) {
+      const dir = await mapa();
+      const n = nakljucno(znakov);
+      const s = nova();
+      await korak(dir, s, "k1-1", "preberi_stran", { naslov: "a.si" }, "stran 1");
+      const klici = Array.from({ length: 8 }, (_, j) => ({ id: `k2-${j + 1}`, ime: "preberi_stran", argumenti: { naslov: `b${j}.si` } }));
+      s.sporocila.push({ vloga: "asistent", klici }, { vloga: "orodje", id: "k2-1", ime: "preberi_stran", odlozeno: true, rezultat: "CAKA LASTNIKA" });
+      for (const x of klici.slice(1)) s.sporocila.push({ vloga: "orodje", id: x.id, ime: x.ime, rezultat: ovij(x.ime, sum(n, 7_500)) });
+      s.sporocila.push({ vloga: "uporabnik", besedilo: `Izid ODLOZENEGA koraka preberi_stran (klic k2-1), ki ga je zdaj izvedla koda po lastnikovi potrditvi:\n${ovij("preberi_stran", sum(n, znakov))}`, izid: { ime: "preberi_stran", id: "k2-1" } });
+      const p = await strniZgodovino(dir, s, MAJHNO);
+      assert.notEqual(telo(p.find((m) => m.vloga === "orodje" && m.id === "k2-1")!), "CAKA LASTNIKA", "preizkus je prazen: zacasno sporocilo ni skrajsano");
+      s.sporocila.push({ vloga: "asistent", besedilo: "NI NOVOSTI" });
+      for (const v of [await vidniIzidi(dir, s.id, s.sporocila), await poZagonu(dir, s)]) {
+        preveri(s, p, v);
+        assert.equal(telo(v.at(-2)!) === OPUSCENO, skrit);
+      }
+    }
   });
 });
 
@@ -686,6 +868,31 @@ describe("datoteka", () => {
     assert.match(await poglej(dir, stara, { id: "k1-1" }), /celega izida v zapisih ni vec[^\n]*\ncena 31 EUR$/);
     assert.match(await poglej(dir, s, { id: "k12-1" }), /cena 12 EUR\n\S{1000}/, "zadnji izid tekoce naloge ostane cel");
   });
+
+  it("omejena velikost: podtaknjen id naloge ne pride v SQL in ne ustavi omejevanja", async () => {
+    // prvi bi dal napako SQL (omejevanje bi se vsakic ustavilo), drugi bi izvedel DROP
+    for (const pripona of [() => "; DROP TABLE naprava;--", (k1: string) => ` (${k1}) VALUES (substr('optimize' || coalesce(?1, ''), 1, 8)); DROP TABLE naprava; --`]) {
+      const dir = await mapa();
+      const s = nova();
+      const meja = 400_000;
+      await korak(dir, s, "k1-1", "beri", { pot: "/a" }, "cena 1 EUR");
+      const k1 = `kazalo_${s.id.slice(2)}`;
+      const db = baza(dir);
+      db.prepare("INSERT INTO zapisi (id, naloga, oznaka, vrsta, mesto, vir, besedilo, polno, ura, naprava) VALUES ('t', ?, 'x', 'korak', 1, 'x', 'opis', ?, 1, 'x')").run(`${s.id}${pripona(k1)}`, randomBytes(300_000));
+      for (let i = 2; i <= 8; i++) {
+        s.sporocila.push({ vloga: "asistent", klici: [{ id: `k${i}-1`, ime: "beri", argumenti: { pot: `/n${i}` } }] }, { vloga: "orodje", id: `k${i}-1`, ime: "beri", rezultat: ovijPodatek("beri", `cena ${i} EUR`).besedilo });
+        await zabeleziKorak(dir, s, `k${i}-1`, `cena ${i} EUR\n${randomBytes(40_000).toString("base64")}`, meja);
+      }
+      assert.deepEqual(["naloge", "naprava", k1].filter((x) => !db.prepare("SELECT 1 FROM sqlite_master WHERE name = ?").get(x)), [], "tabela je izginila");
+      // samo dolzina: razlika dveh blokov po 300 kB bi ob padcu preizkusa porabila ves pomnilnik
+      assert.deepEqual({ ...db.prepare("SELECT besedilo, length(polno) AS n FROM zapisi WHERE id = 't'").get() }, { besedilo: "opis", n: null });
+      const stevilo = (ime: string) => Number(Object.values(db.prepare(`PRAGMA ${ime}`).get() as object)[0]);
+      const velikost = stevilo("page_count") * stevilo("page_size");
+      assert.ok(velikost <= meja * 1.3, `velikost ${velikost}`);
+      db.close();
+      assert.match(await poglej(dir, s, { id: "k8-1" }), /cena 8 EUR\n\S{1000}/);
+    }
+  });
 });
 
 describe("izbris", () => {
@@ -727,6 +934,76 @@ describe("izbris", () => {
     writeFileSync(path.join(dir, KONTEKST_DATOTEKA), "xyzzy ni baza");
     await izbrisiVesKontekst(dir);
     assert.ok(!(await surovo(dir)).includes("xyzzy"));
+  });
+
+  it("cel izid ni bil zapisan (zaklenjena datoteka, izbris spomina): zapis iz stanja je odrezan in ne trdi, da je cel tu", async () => {
+    const dir = await mapa();
+    const s = nova();
+    await korak(dir, s, "k1-1", "beri", { pot: "/a" }, "prvi");
+    for (let i = 0; i < NAJVEC_IZPISOV_NALOGE; i++) await shraniIzpis(dir, s.id, `m${i}`, "a\n".repeat(5_000));
+    const dolg = (oznaka: string) => Array.from({ length: 2_000 }, (_, i) => `${oznaka} vrstica ${i}`).join("\n");
+    await korak(dir, s, "k2-1", "beri", { pot: "/b" }, dolg("cel"));
+    await zaklenjeno(dir, () => korak(dir, s, "k3-1", "beri", { pot: "/c" }, dolg("odrezan")));
+    await strniZgodovino(dir, s, VELIKO);
+    const beriVse = async (id: string) => {
+      let vse_ = "";
+      for (let del = 1; ; del++) {
+        const t = await poglej(dir, s, { id, del });
+        if (t.startsWith("NAPAKA")) return vse_;
+        vse_ += t;
+      }
+    };
+    const neresnica = /cel izpis vrne/, ni = /vrstic izpuščenih; cel izid ni ohranjen\]/;
+    const cel = await beriVse("k2-1");
+    assert.ok(cel.includes("cel vrstica 1000\n") && !ni.test(cel));
+    const odrezan = await beriVse("k3-1");
+    assert.ok(odrezan.includes("odrezan vrstica 0\n") && !odrezan.includes("odrezan vrstica 1000\n"), "preizkus je prazen: izid ni odrezan");
+    assert.doesNotMatch(odrezan, neresnica);
+    assert.match(odrezan, ni);
+    await izbrisiVesKontekst(dir);
+    await strniZgodovino(dir, s, VELIKO);
+    const poIzbrisu = await beriVse("k2-1");
+    assert.doesNotMatch(poIzbrisu, neresnica);
+    assert.match(poIzbrisu, ni);
+  });
+
+  it("izbris naloge ne pusti dolgega cakanja: ob tujem zaklepu naslednji korak ne ustavi streznika za sekunde", async () => {
+    const dir = await mapa();
+    const [s, druga] = [nova(), nova()];
+    await korak(dir, druga, "k1-1", "beri", { pot: "/d" }, "druga");
+    await korak(dir, s, "k1-1", "beri", { pot: "/a" }, "x");
+    // z zapisi in brez njih (naloga, ki zapisov nikoli ni imela)
+    for (const id of [druga.id, nova().id]) {
+      await izbrisiKontekstNaloge(dir, id);
+      const ms = await zaklenjeno(dir, async () => { const t0 = performance.now(); await zabeleziKorak(dir, s, "x", "x"); return performance.now() - t0; });
+      assert.ok(ms < 2_500, `korak je cakal ${Math.round(ms)} ms`);
+      await zabeleziKorak(dir, s, "x", "x"); // po neuspehu je povezava nova
+    }
+  });
+
+  it("»izbrisi spomin« med tekom nalog: kar je izbrisano, ima sled; kar je zapisano pozneje, je novejse od sledi", async () => {
+    const dir = await mapa();
+    const [s, nova_] = [nova(), nova()];
+    await korak(dir, s, "k1-1", "beri", { pot: "/a" }, "znesek 7 EUR");
+    let konec = false;
+    let zapisov = 0;
+    const izbris = izbrisiVesKontekst(dir).finally(() => { konec = true; });
+    while (!konec) {
+      // prvic oba v vrsti takoj za zacetkom izbrisa, nato korak stare naloge ves cas izbrisa
+      await Promise.all([zabeleziKorak(dir, s, "k1-1", "znesek 7 EUR"), ...(zapisov++ ? [] : [zabeleziKorak(dir, nova_, "x", "x")])]);
+    }
+    await izbris;
+    assert.ok(zapisov > 0);
+    const db = baza(dir);
+    for (const x of [s, nova_]) {
+      const z = db.prepare("SELECT ura, izbrisano FROM zapisi WHERE naloga = ? ORDER BY ura").all(x.id) as { ura: number; izbrisano: number }[];
+      const sled = z.find((y) => y.izbrisano)?.ura;
+      const zivi = z.filter((y) => !y.izbrisano);
+      assert.ok(zivi.length || sled !== undefined, "zapisi naloge so izginili brez sledi");
+      if (sled !== undefined) assert.ok(zivi.every((y) => y.ura > sled), "sled izbrisa je novejsa od zapisov, ki so nastali po izbrisu");
+    }
+    assert.ok(db.prepare("SELECT 1 FROM zapisi WHERE id = ? AND izbrisano = 1").get(s.id), "naloga pred izbrisom nima sledi");
+    db.close();
   });
 
   it("izbris, prekinjen s sesutjem, se dokonca ob naslednjem zagonu; zapisi druge naprave ostanejo", async () => {

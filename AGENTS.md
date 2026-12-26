@@ -2560,8 +2560,16 @@ Lastnik: »Predenj se konekst izteče določi varbo mejo da shrani podatke v bin
   je strnitev pripravljena, pri 75 % velja, cez 90 % poziv ne gre (pri majhnem oknu prej, da ostane prostor za odgovor); navzgor ostaneta 80.000
   znakov zgodovine (strosek) in 90 % `NAJVEC_ZNAKOV_VHODA`.
   Strnitev sestavi koda iz vseh zapisov, nikoli iz prejsnje strnitve in brez klica modela.
-- Strnitev je v pozivu sporocilo z `izid.id = "strnitev"`, da jo vrata S7 stejejo kot prebrane podatke. Varovala in rutine berejo stanje, ne poziva;
-  kaj je model ob koncu se videl dobesedno, pove `vidniIzidi`.
+- Strnitev je v pozivu sporocilo z `izid.id = "strnitev"`, da jo vrata S7 stejejo kot prebrane podatke (po `izid.ime`; `izid.orodja` so samo USPELA
+  orodja za posvet svetovalcev). Varovala in rutine berejo stanje, ne poziva; kaj je model ob koncu se videl dobesedno, pove `vidniIzidi`: po mestu
+  sporocila (odlozen korak in njegov izid imata isti id) in samo, ce je zapis iz zadnjega klica modela (v procesu, po zagonu iz datoteke).
+- Prejsnji izid rutine ostane ob strnitvi dobeseden; ce ga je model dobil skrajsanega, velja, kot da ga ni videl (rutina ne molci in pove razlog).
+  Korak, zapisan naknadno iz stanja, ima samo odrezan izid in tega ne sme prikriti (»cel izid ni ohranjen«).
+- Zacetka poziva `omeji` ne krajsa, zato mora biti vsak njegov del omejen: lastnikova sporocila dobijo najvec polovico prostega dela pod trdo mejo
+  (novejsa dobesedno), o izpuscenih pove vrstica s stevilom.
+- Povezava je skupna vsem nalogam: daljsi `busy_timeout` po delu vrni na `CAKANJE_MS` (cakanje ustavi streznik). Vec korakov, ki morajo biti skupaj,
+  gre v en `vVrsti` z `zBazoVVrsti` (`zBazo` bi tam cakal sam nase). Id naloge iz datoteke gre v ime tabele samo po `JE_NALOGA`. Besedilo za poziv
+  rezi z `rezNa` (pol znaka je neveljaven JSON). En poskodovan stisnjen blok ne sme ustaviti iskanja ali dati datoteke na stran.
 - Za uskladitev s telefonom (se ni narejena): `id` = `<naloga>/<oznaka>/<vrsta>`, `ura` narasca, `naprava`, `izbrisano`. Izbris naloge in »izbriši
   spomin« odstranita vsebino, ostane samo sled izbrisa.
 - Preizkusi: `kontekst.test.ts`, `kontekst-dolga-naloga.test.ts` (200 korakov, SIGKILL v podprocesu).
