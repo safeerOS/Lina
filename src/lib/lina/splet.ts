@@ -132,6 +132,7 @@ function zasebniIpv4(ip: string): boolean {
   if (a === 169 && b === 254) return true; // povezava, metadata oblakov
   if (a === 172 && b >= 16 && b <= 31) return true;
   if (a === 192 && b === 0 && (c === 0 || c === 2)) return true; // 192.0.0.0/24 IETF, 192.0.2.0/24 TEST-NET-1
+  if (a === 192 && b === 88 && c === 99) return true; // 192.88.99/24 posrednik 6to4 (opusceno)
   if (a === 192 && b === 168) return true;
   if (a === 198 && (b === 18 || b === 19)) return true; // 198.18/15 preizkus zmogljivosti
   if (a === 198 && b === 51 && c === 100) return true; // TEST-NET-2
