@@ -212,7 +212,8 @@ const REZERVA_CASA = 100;
  * Predlog nastane samo iz oznake, ki jo model napise v TRENUTNEM odgovoru na lastnikovo besedilo.
  */
 // vsako ime oznake (B1) in hkrati normalizirano ime ([[ Agent-Naloga : -> [agent-naloga:, agenti-naloge.test.ts)
-export const brezOznak = (s: string) => s.replace(/\[\[\s*([\p{L}\p{N}_-]+)\s*:/gu, (_m, ime: string) => `[${ime.toLowerCase()}:`);
+// tudi [[[ime: - sicer za enim oklepajem ostane cela oznaka; (?<!\[) drzi cas pri nizu samih oklepajev linearen
+export const brezOznak = (s: string) => s.replace(/(?<!\[)\[{2,}\s*([\p{L}\p{N}_-]+)\s*:/gu, (_m, ime: string) => `[${ime.toLowerCase()}:`);
 /** Naloga 56 (slepi pregled 3): s podatkom tretjih v oknu brez brezplacnega modela OpenRouter (providers.ts: brez zastavice ga zavrne). */
 export const brezBrezplacnih = <T extends object>(b: T): T & { brezplacniDovoljeni?: boolean; rezervniBrezplacni?: string; brezplacniZaradiPodatka?: boolean } => ({ ...b, brezplacniDovoljeni: false, rezervniBrezplacni: undefined, brezplacniZaradiPodatka: true });
 
@@ -1877,7 +1878,8 @@ async function asistentPogovorNotranji(
       // »(n8n ID: …)« v odgovoru bi lastnikov naslednji »da« vezal na star predlog (obdelajNeposredniN8n bere zadnje Linino sporočilo)
       const brezEnot = await ucenjeLHEnoteBrezDodatka(root, novo, zgodovina, (await razresiJezikUporabnika(root)) === "en");
       const opombe = [brezEnot, iz.ok ? await opombaIzpuscenih(zaOblak) : null].filter((x) => x).map((x) => `\n\n(${x})`).join("");
-      return iz.ok ? zakljuci(precistiVireOdgovora(brezOznak(iz.besedilo).replace(/\(n8n ID:[^)]*\)/gi, "") + opombe, [], { dovoljeniNaslovi: naslovaLastnika(zgodovina, izPovezaveOS ? "" : novo) }).besedilo, celo, zaSvetovalce.some((s) => zasebna.has(s)) ? { zasebno: true } : {}) : { ok: false, sporocilo: iz.sporocilo, zgodovina };
+      // oznake in potrditev n8n zadnje: preverba virov izreze znake in sklice, zato ju lahko sele sestavi
+      return iz.ok ? zakljuci(brezOznak(brezOznakePotrditveN8n(precistiVireOdgovora(iz.besedilo + opombe, [], { dovoljeniNaslovi: naslovaLastnika(zgodovina, izPovezaveOS ? "" : novo) }).besedilo)), celo, zaSvetovalce.some((s) => zasebna.has(s)) ? { zasebno: true } : {}) : { ok: false, sporocilo: iz.sporocilo, zgodovina };
     }
   }
   const izbranZaPogovor = (zasebnoLokalno ? nacrt?.red[0] : await pogovorBrain(root)) ?? nacrt?.red[0] ?? null;

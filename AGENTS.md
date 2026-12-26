@@ -1069,6 +1069,8 @@ Merilo za vsako novo besedilo in vsak popravek glasu; kar je ze izpolnjeno, je o
   pogovore v Zedu. Vsaka ustavitev ali preklic s telefona (`HttpPovezavaZLino.ustavitev`) in »Zavrni« na vprasanju Lininega zaslona zacneta spremljanje znova, se preden je ukaz oddan; velja za vse
   naloge in racunalnike, zato izostane tudi obvestilo o drugi nalogi, ki se konca, preden jo telefon spet vidi teci ob dveh poizvedbah. Spremljanje
   je samo v pomnilniku: konca med ponovnim zagonom telefona ali Line na racunalniku ne javi.
+  Prvo stanje naloge, oddane s telefona (in stanje ob ponovnem priklopu), nosi `tek`: ime teka v /agent-vprasanja. Telefon po njem ob
+  ustavitvi izpusti spremljanje prav te naloge; starejsi telefon polje preskoci.
 - **Zakaj dodeljena naloga caka:** kode razporejevalnika `mapa-zasedena`, `caka-odcep`, `prostor` in `zaveza` telefon pove v svojem jeziku
   (`AgentiLine.cakanje`); brez kode in s pogojem »zdaj« caka na prosto mesto. Neznano kodo pokaze tako, kot je prisla. Koda je razlog zadnjega
   poskusa zagona: ce naloga nato caka samo se na prosto mesto, racunalnik stare kode ne pocisti, zato besedilo pri »Ustavi vse« pove »ce je se vklopljeno«.
@@ -1076,6 +1078,25 @@ Merilo za vsako novo besedilo in vsak popravek glasu; kar je ze izpolnjeno, je o
   se od pregleda 0213 (A3, --restricted) ne uporabijo. Stanje zagonov je v pomnilniku
   procesa Line. Pogodba orodja za dovoljenja (vnos tool_name/input, odgovor behavior allow+updatedInput / deny+message) in MCP_TOOL_TIMEOUT
   nista preverjena s pravim Claude Code (preizkusi z laznim Claude: vprasanja-agentov.test.ts). Telefonski zaslon je locena naloga.
+
+## Svetovalec z racunalnika tudi na telefonu (lastnik 26. 12. 2026; svetovalec-telefon.server.ts)
+- Lastnik: »Da se prijava od svetovalca na računalniku šteje tudi za prijavo v svetovalca na androidu«. Prijava v Claude, ChatGPT, Grok ali
+  Gemini OSTANE na racunalniku in se nikoli ne bere ali kopira (ODLOCITVE.md); na racunalnik gre vprasanje, na telefon odgovor.
+- Pot je podpisana pot naloge z id-jem `svet-<20 do 48 znakov>`: GET /dogodki = priklop (404, ce na racunalniku ni oznacenega svetovalca ali je
+  Lina starejsa), POST /nadaljuj = vprasanje, POST /ustavi. En id = eno vprasanje; telefon ob izgubljenem odgovoru poizveduje isti id, ne vprasa znova.
+- Besedilo je JSON {"novo", "zgodovina": [{"vloga": "lastnik"|"lina", "besedilo"}]}, skupaj najvec 4000 znakov; velja samo z lastnikovim
+  virom (glas ali tipkano), brez znaka U+0000 in osamljenih surogatov. Predolgo vprasanje dobi razlog, nikoli se ne skrajsa. Rok
+  odgovora je 8 minut tudi pri »brez omejitve« (telefon caka najvec 9, ugasnjen telefon pa vprasanja ne ustavi). Najvec dve vprasanji hkrati (tudi »Ustavi vse« in zasedeno prideta kot izid) in 20 kanalov brez vprasanja na napravo in uro (nato 503 do ene ure). Meja
+  ni popolna: tabela 200 nalog je skupna vsem napravam in vrstam nalog, zato jo lahko zasede ze ena seznanjena naprava (asistent-streznik.server.ts, zascitena).
+- Svetovalci so OBLAK: zgodovina gre skozi zgodovinaZaOblak in jePodatek kot na racunalniku. Pri »zasebno samo lokalno« in »vprasaj« gre samo
+  novo vprasanje, ker telefon ne pove, kaj je zasebno. Telefon zato sam NE poslje vrstic iz poste, novic, priponk, spleta, koledarja, stikov ali
+  izidov orodij: racunalnik prepozna samo tiste z glavo. »Samo moje naprave« ustavi vse.
+- Odgovor: prvo `stanje` pomeni »sprejeto«, morebitna naslednja `stanje` in `izid` so zaporedni deli odgovora (razdeliZaTelefon). Nad 12000
+  znakov je odrezan z opombo. Samo besedilo: oznaka dejanja `[[ime:` se spremeni v `[ime:` (brezOznak), povezava, ki je lastnik ni napisal, ni
+  klikljiva (precistiVireOdgovora). brezOznak je ZADNJI korak, tudi v pogovoru na racunalniku: preverba virov izreze znake in sklice in lahko oznako sele
+  sestavi. Iz vrstice zgodovine velja samo vloga in besedilo, drugih polj telefon ne doloca. Dejanj na telefonu ali racunalniku ta pot nima.
+- Kanal je samo v pomnilniku: po ponovnem zagonu Line telefon v 60 s izve, naj vprasa znova. Odgovor (vprasanja ne) je kot pri vsaki
+  nalogi telefona 24 h v podpisanem dnevniku `asistent-naloge-telefona/` (0600). V sistemski dnevnik gre samo vrsta napake. Preizkus: svetovalec-telefon.test.ts.
 
 ## Linin zaslon z obeh naprav (0.2.64; lastnik 22. 12. 2026; zaslon-telefon.server.ts, ZaslonLine.kt, VprasanjeRacunalnikaActivity.kt)
 - Lastnik: »Kadar lina dela na svojem ločenem zaslonu če potrebuje mojo potrditev velja potrditev ali na telefonu ki jo pokaze ali na mojem

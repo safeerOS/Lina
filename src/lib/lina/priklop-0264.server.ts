@@ -47,8 +47,8 @@ const PRIVZETI_KORENI_LEKCIJ = new ZaklenjeniKoreniLekcij({
 });
 ZAKLENJENI_KORENI.set(`${PRIVZETI_ROOT}\0${PRIVZETA_DELOVNA}`, PRIVZETI_KORENI_LEKCIJ);
 
-function brezOznakLekcije(s: string): string {
-  return s.replace(/\[\[\s*([\p{L}\p{N}_-]+)\s*:/gu, (_m, ime: string) => `[${ime.toLowerCase()}:`);
+export function brezOznakLekcije(s: string): string {
+  return s.replace(/(?<!\[)\[{2,}\s*([\p{L}\p{N}_-]+)\s*:/gu, (_m, ime: string) => `[${ime.toLowerCase()}:`);
 }
 
 /** Vrne zaklenjen primerek ZaklenjeniKoreniLekcij za podatkovno mapo Line (zavrne delovno mapo, .., simbolne povezave in .env). */

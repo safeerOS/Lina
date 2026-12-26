@@ -50,7 +50,7 @@ test("ponovni priklop: samo ista naprava z istim id zahteve; telefon dobi obvest
     assert.equal(dogodki.length, 0);
     assert.equal(await izv.obnovi(ZAHTEVA, NAPRAVA, (d) => void dogodki.push(d)), true);
     await pocakaj(() => dogodki.some((d) => d.vrsta === "izid"));
-    assert.deepEqual(dogodki[0], { vrsta: "stanje", besedilo: "Lina se je znova zagnala; spremljanje naloge se nadaljuje." });
+    assert.deepEqual(dogodki[0], { vrsta: "stanje", besedilo: "Lina se je znova zagnala; spremljanje naloge se nadaljuje.", tek: s.id });
     assert.deepEqual(dogodki.filter((d) => d.vrsta === "izid").map((d) => d.vrsta === "izid" && d.ok), [false]);
     assert.equal(dogodki.filter((d) => d.vrsta === "stanje").length, 1, "stari dogodki naloge se ne ponovijo");
   });

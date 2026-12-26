@@ -289,8 +289,8 @@ export function padciZaPopravek(izpis: string, meja = 3000): string {
 }
 
 /** Izpis kode je nezaupan: skrivnosti zakrite, oznake [[ ]] nevtralizirane, nevidni, smerni in kontrolni znaki (tudi ANSI ESC) vidni kot <U+XXXX>, skrajsan. */
-function varenIzpis(s: string, meja: number): string {
-  return vidniZnaki(zakrijZnaneSkrivnosti(s.slice(-meja))).replace(/\[\[/g, "[ [").replace(/\]\]/g, "] ]");
+export function varenIzpis(s: string, meja: number): string {
+  return vidniZnaki(zakrijZnaneSkrivnosti(s.slice(-meja))).replace(/\[(?=\[)/g, "[ ").replace(/\](?=\])/g, "] ");
 }
 
 export const NAVODILO_PROGRAMERKE =

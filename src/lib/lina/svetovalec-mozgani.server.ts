@@ -10,7 +10,7 @@ import { access } from "node:fs/promises";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
-import { stanjeSvetovalca, SVETOVALCI, vprasajSvetovalca, type Zagon } from "./svetovalec.server.ts";
+import { NAJVEC_NASVET, stanjeSvetovalca, SVETOVALCI, vprasajSvetovalca, type Zagon } from "./svetovalec.server.ts";
 import { pregledOdhodnega } from "./varovala-agentov.ts";
 
 const DATOTEKA = "svetovalec-mozgani.json";
@@ -28,17 +28,21 @@ export type IzidMozganov = { ok: true; besedilo: string; kdo: string } | { ok: f
 const SPOROCILA = {
   sl: {
     skrivnost: "Sporočilo vsebuje skrivnost (ključ, geslo, žeton ali številko kartice), zato ga svetovalcem ne pošljem. Odstranite jo in pošljite znova.",
-    niNamescen: `Noben označen svetovalec ni nameščen na tem računalniku (${SVETOVALCI.join(", ")}). Namestite in prijavite program ter ga označite v Nastavitve → Možgani → Svetovalec, ali izberite običajni model kot možgane pogovora.`,
-    niOdgovora: "Svetovalec ni odgovoril. Najverjetneje program ni prijavljen: zaženite ga enkrat v terminalu in se prijavite, nato poskusite znova.",
-    rok: "Svetovalci niso odgovorili v 8 minutah. Poskusite znova ali izberite običajni model kot možgane pogovora.",
+    niNamescen: `Noben označen svetovalec ni nameščen na računalniku (${SVETOVALCI.join(", ")}). Namestite in prijavite program ter ga označite v Nastavitve → Možgani → Svetovalec, ali na računalniku izberite običajni model kot možgane pogovora.`,
+    niOdgovora: "Svetovalec ni odgovoril. Najverjetneje njegov program ni prijavljen. Na računalniku ga zaženite v terminalu, se prijavite in poskusite znova.",
+    rok: "Svetovalci niso odgovorili v 8 minutah. Poskusite znova ali na računalniku izberite običajni model kot možgane pogovora.",
     zadrzan: "Odgovor svetovalca je vseboval skrivnost, zato je zadržan.",
+    skrajsan: "(Odgovor svetovalca je bil predolg, zato je skrajšan.)",
+    samoMoje: "Vklopljeno je »Samo moje naprave«: vprašanje ne gre v oblak.",
   },
   en: {
     skrivnost: "The message contains a secret (key, password, token or card number), so I am not sending it to the advisors. Remove it and send again.",
-    niNamescen: `No ticked advisor is installed on this computer (${SVETOVALCI.join(", ")}). Install and sign in to the program and tick it in Settings → AI → Advisor, or choose the usual model as the chat brain.`,
-    niOdgovora: "The advisor did not answer. Most likely the program is not signed in: run it once in a terminal and sign in, then try again.",
-    rok: "The advisors did not answer within 8 minutes. Try again or choose the usual model as the chat brain.",
+    niNamescen: `No ticked advisor is installed on the computer (${SVETOVALCI.join(", ")}). Install and sign in to the program and tick it in Settings → AI → Advisor, or choose the usual model as the chat brain on the computer.`,
+    niOdgovora: "The advisor did not answer. Most likely its program is not signed in. Run it in a terminal on the computer, sign in and try again.",
+    rok: "The advisors did not answer within 8 minutes. Try again or choose the usual model as the chat brain on the computer.",
     zadrzan: "The advisor's answer contained a secret, so it was withheld.",
+    skrajsan: "(The advisor's answer was too long, so it was cut.)",
+    samoMoje: "“Only my devices” is on: the question does not go to the cloud.",
   },
 } as const;
 
@@ -104,12 +108,14 @@ export async function odgovorSvetovalcev(dir: string | undefined, zgodovina: Rea
   const { brezOmejitve } = await import("./svetovalec.server.ts");
   const rokMs = o.rokMs ?? ((await brezOmejitve(root)) ? null : ROK_MOZGANOV_MS);
   const rok = new Promise<null>((ok) => { if (rokMs !== null) ura = setTimeout(() => ok(null), rokMs); obAbort = () => ok(null); o.signal?.addEventListener("abort", obAbort, { once: true }); });
-  const r = await Promise.race([vprasajSvetovalca(pozivZaSvetovalce(zgodovina, novo, en, o.opomba), root, o.zagon ?? zagonZaPreizkus, undefined, o.signal), rok]).finally(() => {
+  const r = await Promise.race([vprasajSvetovalca(pozivZaSvetovalce(zgodovina, novo, en, o.opomba), root, o.zagon ?? zagonZaPreizkus, undefined, o.signal, rokMs ?? undefined), rok]).finally(() => {
     clearTimeout(ura);
     if (obAbort) o.signal?.removeEventListener("abort", obAbort);
   });
   if (r === null) return { ok: false, sporocilo: s.rok };
-  if (!r.ok) return { ok: false, sporocilo: /skrivnost/i.test(r.napaka) ? s.skrivnost : /Samo moje naprave/.test(r.napaka) ? r.napaka : s.niOdgovora };
+  if (!r.ok) return { ok: false, sporocilo: /skrivnost/i.test(r.napaka) ? s.skrivnost : /Samo moje naprave/.test(r.napaka) ? s.samoMoje : s.niOdgovora };
   if (imaSkrivnost(r.nasvet)) return { ok: false, sporocilo: s.zadrzan };
-  return { ok: true, besedilo: r.nasvet, kdo: r.kdo };
+  // svetovalec.server odgovor odreze na meji, tudi sredi znaka
+  const besedilo = r.nasvet.length < NAJVEC_NASVET ? r.nasvet : `${r.nasvet.replace(/[\uD800-\uDBFF]$/, "")}\n\n${s.skrajsan}`;
+  return { ok: true, besedilo, kdo: r.kdo };
 }

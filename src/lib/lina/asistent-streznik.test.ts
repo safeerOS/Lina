@@ -1452,6 +1452,27 @@ test("dnevnik nalog: po ponovnem zagonu Line telefon dobi zamujene dogodke in ko
   }
 });
 
+test("dnevnik nalog: ime teka (tek) pride do telefona, tudi po ponovnem zagonu Line: z njim izpusti spremljanje prav te naloge", async () => {
+  const s = await streznik({ krog: [ANA] });
+  const id = idNaloge();
+  let s2: Awaited<ReturnType<typeof znovaZagnan>> | undefined;
+  const prvi = async (z: typeof s.z): Promise<unknown> => (await z("GET", dogodkiUrl(ANA, id, "&od=0"))).telo.dogodki[0];
+  try {
+    assert.equal((await s.z("POST", `${POT}/naloga`, telefonNaloga(ANA, id, "dolga naloga"))).status, 202);
+    s.l.dogodek(id, { vrsta: "stanje", besedilo: "Lina je prevzela nalogo.", tek: "tek-naloge-1" });
+    const poslan = { vrsta: "stanje", besedilo: "Lina je prevzela nalogo.", tek: "tek-naloge-1", st: 1 };
+    assert.deepEqual(await prvi(s.z), poslan);
+    await premor(100);
+    await s.s.ustavi();
+    s2 = await znovaZagnan(s.dir, lazni().iz);
+    await s2.z("POST", `${POT}/naloga`, telefonNaloga(ANA, id, "dolga naloga"));
+    assert.deepEqual(await prvi(s2.z), poslan);
+  } finally {
+    await s2?.s.ustavi();
+    await rm(s.dir, { recursive: true, force: true });
+  }
+});
+
 test("dnevnik nalog: stara odobritev z id-jem, ki ga telefon zavrne, po zagonu ne pride do njega", async () => {
   const s = await streznik({ krog: [ANA] });
   const id = idNaloge();

@@ -50,7 +50,9 @@ export type Dogodek =
     /** Naloga 41: razvrstitev sporocila agenta po besedilu (strozja od tip); telefon odgovori sam samo na »vprasanje«. */
     razred?: RazredSporocila;
       /** Predlagani odgovori na vprašanje (gumbi na telefonu); starejši telefon polje preskoči. */
-      predlogi?: string[] }
+      predlogi?: string[];
+      /** Ime teka te naloge v seznamu tekov (/agent-vprasanja): telefon ob ustavitvi izpusti spremljanje prav tega teka; starejsi ga preskoci. */
+      tek?: string }
   /** orodje in predogled (argumenti) sta od Claude Code; opis je besedilo MODELA - na telefonu loceno in kot nezaupljivo. */
   | { vrsta: "odobritev"; zahtevaId: string; orodje: string; opis: string; predogled: string; zgostitev?: string }
   | { vrsta: "izid"; ok: boolean; besedilo: string };

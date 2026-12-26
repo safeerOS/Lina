@@ -14,6 +14,7 @@ import { resolveDataDir } from "./store.server.ts";
 import { jeLastnikovVir, zgostitevPrikaza } from "./kanal-claude.ts";
 import { odgovoriNaVprasanje, stanjeVprasanjZaRoot } from "./vprasanja-agentov.server.ts";
 import { jeKanalZaslona, priklopiKanal, ukazSKanala, ustaviKanal } from "./zaslon-telefon.server.ts";
+import { jeKanalSvetovalca, priklopiSvetovalca, ustaviSvetovalca, vprasajSTelefona } from "./svetovalec-telefon.server.ts";
 
 export type MoznostiIzvajalcaOrkestrator = {
   root?: string;
@@ -82,6 +83,7 @@ export class IzvajalecOrkestrator implements Izvajalec {
   async zacni(naloga: Naloga, naDogodek: (d: Dogodek) => void, preklicana?: () => boolean): Promise<void> {
     if (preklicana?.()) throw new Error("Naloga je bila preklicana pred oddajo.");
     if (jeKanalZaslona(naloga.id)) throw new Error("Ta id velja samo za ukaze Lininemu zaslonu.");
+    if (jeKanalSvetovalca(naloga.id)) throw new Error("Ta id velja samo za vprašanje svetovalcu.");
     // ista naprava je isti id zahteve že oddala (ponovitev po izgubljenem odgovoru ali ponovnem zagonu Line): ena naloga, ne dve
     if (await this.obnovi(naloga.id, naloga.posiljatelj, naDogodek)) return;
     // isti id pod drugo napravo ali ustavljen: nova naloga ne sme prepisati žive
@@ -124,6 +126,7 @@ export class IzvajalecOrkestrator implements Izvajalec {
     naDogodek({
       vrsta: "stanje",
       besedilo: `Lina je prevzela nalogo in vzpostavlja avtonomni cikel programiranja.${enkrat && ` ${enkrat}`}`,
+      tek: s.id,
     });
 
     const zapis = this.spremljaj(naloga.id, s.id, naloga.posiljatelj, naDogodek);
@@ -280,6 +283,7 @@ export class IzvajalecOrkestrator implements Izvajalec {
   async obnovi(nalogaId: string, posiljatelj: string, naDogodek: (d: Dogodek) => void): Promise<boolean> {
     // Linin zaslon (lastnik 22. 12. 2026): ista podpisana pot (dogodki, nadaljuj, ustavi) kot za nalogo, cilj pa je tekoca zanka
     if (jeKanalZaslona(nalogaId)) return priklopiKanal(this.root, nalogaId, posiljatelj, naDogodek);
+    if (jeKanalSvetovalca(nalogaId)) return priklopiSvetovalca(this.root, nalogaId, posiljatelj, naDogodek);
     const preveziZivo = (): boolean | null => {
       const ziva = this.aktivne.get(nalogaId);
       if (!ziva) return null;
@@ -297,7 +301,7 @@ export class IzvajalecOrkestrator implements Izvajalec {
     // med branjem seznama jo je lahko priklopil sočasen klic: en časovnik na nalogo
     const vmes = preveziZivo();
     if (vmes !== null) return vmes;
-    naDogodek({ vrsta: "stanje", besedilo: "Lina se je znova zagnala; spremljanje naloge se nadaljuje." });
+    naDogodek({ vrsta: "stanje", besedilo: "Lina se je znova zagnala; spremljanje naloge se nadaljuje.", tek: s.id });
     this.spremljaj(nalogaId, s.id, posiljatelj, naDogodek, s.dogodki.at(-1)?.st ?? 0);
     return true;
   }
@@ -332,6 +336,7 @@ export class IzvajalecOrkestrator implements Izvajalec {
 
   async ustavi(nalogaId: string, _dokaz?: Dokaz, sporocilo = "Naloga je ustavljena."): Promise<void> {
     if (jeKanalZaslona(nalogaId)) return ustaviKanal(this.root, nalogaId);
+    if (jeKanalSvetovalca(nalogaId)) return ustaviSvetovalca(this.root, nalogaId);
     const a = this.aktivne.get(nalogaId);
     if (!a) return;
     a.ustavljeno = true;
@@ -345,6 +350,7 @@ export class IzvajalecOrkestrator implements Izvajalec {
 
   async nadaljuj(nalogaId: string, besedilo: string, posiljatelj: string, _dokaz?: Dokaz, vir?: VirNadaljevanja): Promise<void> {
     if (jeKanalZaslona(nalogaId)) return ukazSKanala(this.root, nalogaId, besedilo, posiljatelj, vir);
+    if (jeKanalSvetovalca(nalogaId)) return vprasajSTelefona(this.root, nalogaId, besedilo, posiljatelj, vir);
     const a = this.aktivne.get(nalogaId);
     if (!a || a.posiljatelj !== posiljatelj) throw new Error("Naloga ni bila najdena.");
     // naloga 41: odgovor s telefona je lahko samodejni odgovor Line (SamodejniOdgovor) - ne velja kot lastnikovo sporocilo;

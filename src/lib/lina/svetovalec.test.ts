@@ -321,6 +321,68 @@ test("Ustavi (pregled zdruzitve 0.2.50): prekinitev ubije program svetovalca in 
   }
 });
 
+test("rok klicatelja (0.2.65): tik pred njim se tekoci klici ustavijo in lastnik dobi, kar je posvet ze dal", { skip: process.platform !== "linux" }, async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "lina-sv-rok-"));
+  const bin = await mkdtemp(path.join(tmpdir(), "lina-sv-rok-bin-"));
+  const prej = process.env.PATH;
+  process.env.PATH = bin;
+  const { mock } = await import("node:test");
+  let c = new AbortController();
+  const roki: number[] = [];
+  const casovnik = mock.method(AbortSignal, "timeout", (ms: number) => (roki.push(ms), c.signal));
+  try {
+    for (const ime of ["claude", "grok", "bwrap"]) await writeFile(path.join(bin, ime), "", { mode: 0o755 });
+    await writeFile(path.join(dir, "svetovalec-narocnina"), "");
+    await writeFile(path.join(dir, "orkestrator-nastavitve.json"), JSON.stringify({ brezOmejitve: true }));
+    await izberiSvetovalce(["claude", "grok"], dir);
+    const PO_PRVEM = 1.5;
+    // v krogu `visi` program ne odgovori do roka; v prvem krogu obvisi samo drugi svetovalec
+    const posvet = async (visi: number, rokMs?: number, ustavi?: AbortSignal) => {
+      c = new AbortController();
+      const pozivi: string[] = [];
+      const signali: Array<AbortSignal | undefined> = [];
+      const zagon: Zagon = async (_u, _a, cwd, _e, m) => {
+        signali.push(m?.signal);
+        const p = m?.vhod || (await readFile(path.join(cwd, "vprasanje.txt"), "utf8"));
+        const krog = p.includes("Popravljeni odgovori svetovalcev") ? 3 : p.includes("Tvoj prvi odgovor:") ? 2 : 1;
+        pozivi.push(p);
+        if (visi === PO_PRVEM && pozivi.length === 2) c.abort();
+        if (krog !== visi || (krog === 1 && pozivi.length === 1)) return `ODGOVOR-${krog}`;
+        setImmediate(() => c.abort());
+        return new Promise<string>((_da, ne) => (m!.signal!.aborted ? ne(new Error("rok")) : m!.signal!.addEventListener("abort", () => ne(new Error("rok")))));
+      };
+      return { r: await vprasajSvetovalca("Kako?", dir, zagon, undefined, ustavi, rokMs), klicev: pozivi.length, signali };
+    };
+    const vsi = async (visi: number) => {
+      const { r, klicev } = await posvet(visi, 480_000, new AbortController().signal);
+      assert.ok(r.ok, `krog ${visi}`);
+      return { nasvet: r.nasvet, klicev };
+    };
+    const [prvi, drugi, tretji] = [await vsi(1), await vsi(2), await vsi(3)];
+    assert.deepEqual([prvi.nasvet, prvi.klicev], ["ODGOVOR-1", 2]);
+    const poPrvem = await vsi(PO_PRVEM);
+    assert.deepEqual([(poPrvem.nasvet.match(/ODGOVOR-1/g) ?? []).length, poPrvem.klicev], [2, 2], "po roku se nov krog ne zacne");
+    assert.match((await readFile(path.join(dir, "svetovanja.jsonl"), "utf8")).trim().split("\n").at(-1)!, /"krogi":1,"klicev":2/);
+    assert.deepEqual([(drugi.nasvet.match(/ODGOVOR-1/g) ?? []).length, drugi.klicev], [2, 4], "popravkov ni: ostaneta prva odgovora, tretjega kroga ni");
+    assert.deepEqual([(tretji.nasvet.match(/ODGOVOR-2/g) ?? []).length, tretji.klicev], [2, 5]);
+    assert.deepEqual(roki, [456_000, 456_000, 456_000, 456_000], "ustavi se pred rokom klicatelja, da odgovor se pride");
+    // lastnikov »Ustavi« ostane prekinitev; brez roka klicatelja se nic ne spremeni
+    const ustavi = new AbortController();
+    const v = posvet(0, 480_000, ustavi.signal);
+    ustavi.abort();
+    const ust = await v;
+    assert.deepEqual([ust.r.ok, ust.signali.map((x) => x?.aborted)], [false, [true, true]], "programa dobita lastnikov Ustavi tudi ob roku");
+    roki.length = 0;
+    const brez = await posvet(0);
+    assert.deepEqual([brez.r.ok && brez.r.nasvet, brez.klicev, roki], ["ODGOVOR-3", 5, []]);
+  } finally {
+    casovnik.mock.restore();
+    process.env.PATH = prej;
+    await rm(dir, { recursive: true, force: true });
+    await rm(bin, { recursive: true, force: true });
+  }
+});
+
 test("dnevnik (pregled zdruzitve 0.2.50): napaka šifriranja ne zavrže že dobljenega nasveta; vnos brez besedila vprašanja", async () => {
   const { mkdir } = await import("node:fs/promises");
   const dir = await mkdtemp(path.join(tmpdir(), "lina-sv-sifra-"));

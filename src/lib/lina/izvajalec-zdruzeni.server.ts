@@ -9,6 +9,7 @@ import type { Izvajalec, Naloga, Dogodek } from "./asistent.server.ts";
 import type { Dokaz, VirNadaljevanja } from "./kanal-claude.ts";
 import { IzvajalecOrkestrator } from "./izvajalec-orkestrator.server.ts";
 import { IzvajalecClaudeCode } from "./asistent.server.ts";
+import { jeKanalSvetovalca } from "./svetovalec-telefon.server.ts";
 import { jeKanalZaslona } from "./zaslon-telefon.server.ts";
 import { prosiZaPonavljanje } from "./ponavljanje.ts";
 
@@ -39,6 +40,8 @@ export class IzvajalecLina implements Izvajalec {
   }
 
   async zacni(naloga: Naloga, naDogodek: (d: Dogodek) => void, preklicana?: () => boolean): Promise<void> {
+    // id kanala ni naloga: seja Claude Code je ne bi prepoznala, ustavitev pa bi sla kanalu
+    if (jeKanalSvetovalca(naloga.id) || jeKanalZaslona(naloga.id)) throw new Error("Ta id velja samo za podpisan kanal, ne za nalogo.");
     const claudeAktiven = await this.claude.razpolozljiv().catch(() => false);
     const orkAktiven = await this.orkestrator.razpolozljiv().catch(() => false);
 

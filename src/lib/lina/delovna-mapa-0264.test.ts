@@ -348,8 +348,8 @@ describe("naloga s telefona ob drugi živi nalogi", () => {
     }) as typeof fetch;
     const o = orkestrator(dir), izv = new IzvajalecOrkestrator({ root: dir, odmikPoizvedovanjaMs: 20, programi: async () => [] });
     let st = 0;
-    const zacni = async (besedilo: string): Promise<Array<{ vrsta: string; ok?: boolean; besedilo?: string }>> => {
-      const dogodki: Array<{ vrsta: string; ok?: boolean; besedilo?: string }> = [];
+    const zacni = async (besedilo: string): Promise<Array<{ vrsta: string; ok?: boolean; besedilo?: string; tek?: string }>> => {
+      const dogodki: Array<{ vrsta: string; ok?: boolean; besedilo?: string; tek?: string }> = [];
       await izv.zacni({ id: `tel-${++st}`, besedilo, posiljatelj: "n-1", izvor: "asistent" }, (d) => dogodki.push(d as (typeof dogodki)[number]));
       return dogodki;
     };
@@ -363,8 +363,11 @@ describe("naloga s telefona ob drugi živi nalogi", () => {
         faza: (cilj, prav) => cakaj(async () => (await o.seznam()).some((s) => s.cilj.includes(cilj) && s.faza === prav), `${cilj}: ${prav}`),
         poslji: async (ukaz, pusti) => {
           const prej = new Set((await o.seznam()).map((s) => s.id));
-          const zavrnjena = (await zacni(ukaz)).find((d) => d.vrsta === "izid" && d.ok === false);
+          const dogodki = await zacni(ukaz);
+          const zavrnjena = dogodki.find((d) => d.vrsta === "izid" && d.ok === false);
           const nova = (await o.seznam()).find((s) => !prej.has(s.id));
+          // telefon z imenom teka ve, kateri tek iz seznama je njegova naloga
+          assert.equal(dogodki.find((d) => d.tek)?.tek, nova?.id, ukaz);
           assert.equal(!nova, !!zavrnjena, `${ukaz}: ${zavrnjena?.besedilo}`);
           if (nova && !pusti) await o.ustavi(nova.id);
           return zavrnjena?.besedilo ?? "začeta";

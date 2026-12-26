@@ -142,7 +142,7 @@ function kratekVnos(a: Record<string, unknown>): string {
 }
 
 /** Podatek v strnitvi: skriti znaki vidni, oznake Line in konec ovojnice brez moci (kot ovijPodatek v orkestrator.ts). */
-const nevtralno = (t: string) => vidniZnaki(t).replace(/\[\[/g, "[ [").replace(/<<<|>>>/g, (m) => m.split("").join(" "));
+export const nevtralno = (t: string) => vidniZnaki(t).replace(/\[(?=\[)/g, "[ ").replace(/<<<|>>>/g, (m) => m.split("").join(" "));
 /** Izid brez ovojnice, ki jo je dodal orkestrator. */
 function odvij(r: unknown): string {
   const t = (typeof r === "string" ? r : JSON.stringify(r) ?? "").replace(/^Izid ODLOZENEGA koraka [^\n]*\n/, "");
