@@ -890,6 +890,11 @@
     <string name="agents_reminder_running">Der Agent arbeitet noch.</string>
     <string name="agents_reminder_closed">Das Terminal ist geschlossen, und es gibt noch keinen Bericht.</string>
     <string name="agents_reminder_no_report">Noch kein Bericht.</string>
+    <string name="agents_wait_folder">Wartet: In diesem Ordner läuft bereits eine andere Aufgabe.</string>
+    <string name="agents_wait_branch">Wartet: Eine andere Aufgabe ändert dieselben Dateien.</string>
+    <string name="agents_wait_disk">Wartet: Auf dem Computer ist zu wenig Speicherplatz frei.</string>
+    <string name="agents_wait_stopped">Wartet wegen „Alles stoppen“. Falls es noch aktiv ist, wählen Sie am Computer „Fortsetzen“.</string>
+    <string name="agents_wait_slot">Wartet auf einen freien Platz: Es läuft nur eine begrenzte Zahl von Aufgaben gleichzeitig.</string>
     <string name="agents_missed">Die Startzeit ist verstrichen, während der Computer ausgeschaltet oder im Ruhezustand war. Starten Sie die Aufgabe auf dem Computer erneut oder brechen Sie sie ab.</string>
     <string name="agents_cancel">Aufgabe abbrechen</string>
     <string name="agents_cancel_msg">Diese Aufgabe abbrechen?\n\nAgent: %1$s\nOrdner: %2$s\n\n%3$s</string>

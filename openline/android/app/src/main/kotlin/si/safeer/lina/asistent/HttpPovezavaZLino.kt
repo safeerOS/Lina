@@ -84,9 +84,14 @@ class HttpPovezavaZLino(
     private fun post(pot: String, telo: String, spreminja: Boolean = false, najvec: Int = AsistentProtokol.NAJVEC_ODGOVORA) =
         izvedi(Request.Builder().url("$osnova/$pot").post(telo.toRequestBody(json)).build(), najvec = najvec, spreminja = spreminja)
 
+    private fun ustavitev(pot: String, telo: String): OdgovorLine {
+        VprasanjaRacunalnika.lastnikUstavlja()
+        return post(pot, telo, spreminja = true)
+    }
+
     override fun naloga(telo: String) = post("naloga", telo, spreminja = true)
     override fun odobritev(telo: String) = post("odobritev", telo, spreminja = true)
-    override fun ustavi(telo: String) = post("ustavi", telo, spreminja = true)
+    override fun ustavi(telo: String) = ustavitev("ustavi", telo)
     override fun nadaljuj(telo: String) = post("nadaljuj", telo, spreminja = true)
 
     override fun seznani(telo: String) = post("seznani", telo)
@@ -130,13 +135,13 @@ class HttpPovezavaZLino(
     override fun stanjeAgentNalog(posiljatelj: String, cas: Long, enkratni: String, podpis: String) =
         get("agent-naloge", AgentiLine.NAJVEC_ODGOVORA, vec = podpisanaPoizvedba(posiljatelj, cas, enkratni, podpis))
     override fun dodeliAgentNalogo(telo: String) = post("agent-naloga/dodeli", telo, spreminja = true)
-    override fun prekliciAgentNalogo(telo: String) = post("agent-naloga/preklici", telo, spreminja = true)
+    override fun prekliciAgentNalogo(telo: String) = ustavitev("agent-naloga/preklici", telo)
     override fun stanjeVprasanj(posiljatelj: String, cas: Long, enkratni: String, podpis: String) =
         get("agent-vprasanja", VprasanjaLine.NAJVEC_ODGOVORA, vec = podpisanaPoizvedba(posiljatelj, cas, enkratni, podpis))
     override fun slikaVprasanja(id: String, posiljatelj: String, cas: Long, enkratni: String, podpis: String, napredek: (Long, Long) -> Boolean) =
         get("agent-vprasanje/slika", ZaslonLine.NAJVEC_SLIKE_B, napredek) { addQueryParameter("id", id); podpisanaPoizvedba(posiljatelj, cas, enkratni, podpis)() }
     override fun odgovorVprasanja(telo: String) = post("agent-vprasanje/odgovor", telo, spreminja = true)
-    override fun ustaviVse(telo: String) = post("ustavi-vse", telo, spreminja = true)
+    override fun ustaviVse(telo: String) = ustavitev("ustavi-vse", telo)
 
     /**
      * GET /gradnja/apk v [mapa] (cacheDir): pretok z lastnim stetjem bajtov in rokom (ne prek izvedi, ki omeji velikost in bere

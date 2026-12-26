@@ -46,4 +46,11 @@
     <string name="zas_picture_zoom">Toque la imagen para ampliarla.</string>
     <string name="zas_picture_failed">No se pudo cargar la imagen de la ventana, por lo que aquí solo puede denegarla. Puede permitirla en Lina en el ordenador.</string>
     <string name="zas_picture_allowed">Permitido: la imagen se envía al modelo una vez.</string>
+    <string name="zas_zed_title">Lina está trabajando en Zed</string>
+    <string name="zas_zed_project">Proyecto: %1$s</string>
+    <string name="zas_zed_waiting">Zed en el ordenador espera su permiso. Responda en Zed.</string>
+    <string name="zas_zed_note">Solo vista. Para detener este trabajo, use Zed en el ordenador.</string>
+    <string name="zas_task_channel">Tareas terminadas en el ordenador</string>
+    <string name="zas_task_done">Una tarea en el ordenador ha terminado</string>
+    <string name="zas_task_not_done">Una tarea en el ordenador no se ha completado</string>
 </resources>

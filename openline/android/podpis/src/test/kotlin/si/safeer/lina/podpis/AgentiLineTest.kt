@@ -113,6 +113,24 @@ class AgentiLineTest {
         assertEquals(emptyList(), AgentiLine.razcleni("""{"agenti":[],"naloge":[]}""")!!.mape)
     }
 
+    @Test
+    fun `cakanje dodeljene naloge ima razlog, druga stanja, ura in neznan razlog ga nimajo`() {
+        fun n(razlog: String?, stanje: String = "dodeljeno", vrsta: String? = "zdaj") = AgentiLine.razcleni(odgovor(
+            naloga(stanje = stanje).replace("\"razlog\":null,\n", "\"razlog\":${razlog?.let { "\"$it\"" }},\n")
+                .replace(Regex("\"pogoj\":\\{[^}]*\\}"), "\"pogoj\":" + (vrsta?.let { "{\"vrsta\":\"$it\"" + (if (it == "ura") ",\"cas\":\"2026-11-24T10:00:00.000Z\"" else "") + "}" } ?: "null")),
+        ))!!.naloge.single()
+        for ((koda, pricakovano) in listOf(
+            "mapa-zasedena" to CakanjeNaloge.MAPA, "caka-odcep" to CakanjeNaloge.ODCEP, "prostor" to CakanjeNaloge.DISK, "zaveza" to CakanjeNaloge.USTAVLJENO, null to CakanjeNaloge.MESTO,
+        )) {
+            assertEquals(koda, n(koda).razlog)
+            assertEquals(pricakovano, AgentiLine.cakanje(n(koda)), "$koda")
+            assertNull(AgentiLine.cakanje(n(koda, stanje = "napaka")), "$koda")
+        }
+        assertNull(AgentiLine.cakanje(n("nov-razlog")))
+        assertNull(AgentiLine.cakanje(n(null, vrsta = "ura")), "caka na uro, ne na mesto")
+        assertEquals(CakanjeNaloge.ODCEP, AgentiLine.cakanje(n("caka-odcep", vrsta = "ura")))
+    }
+
     /** Dobesedni odgovor telefonStanjeNalog (teki/stanje-streznika.mts proti kodi racunalnika, 24. 11. 2026; zacasna pot zamenjana z /x). */
     @Test
     fun `razclenitev sprejme pravi odgovor racunalnika`() {

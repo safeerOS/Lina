@@ -14,7 +14,9 @@ import { RezalnikVrstic } from "./lina-mcp.ts";
 import { resolveDataDir, zamenjajDatoteko } from "./store.server.ts";
 import { datotekaPaketa } from "./viri-paketa.server.ts";
 import { mostMcpAcp, spominAcp } from "./zed-acp-mcp.server.ts";
-import { AgentAcp, NAJVEC_VRSTICA_ACP, type DiskAcp, type OdgovorModelaAcp, type VsebinaAcp } from "./zed-acp.ts";
+import { dovoljenjaAcp, sejeAcp } from "./zed-acp-seje.server.ts";
+import { zapisovalecDela } from "./zed-delo.server.ts";
+import { AgentAcp, NAJVEC_VRSTICA_ACP, zakriteVrstice, type DiskAcp, type OdgovorModelaAcp, type VsebinaAcp } from "./zed-acp.ts";
 
 const NAJVEC_DATOTEKA_B = 2 * 1024 * 1024;
 const NAJVEC_SEZNAM = 300;
@@ -28,6 +30,8 @@ const brezPovezav = async (mapa: string): Promise<boolean> => (await realpath(ma
 /** Razlog, zakaj Lina v mapi (cwd, ki jo poslje Zed) ne dela, ali null. Mapa je nezaupana. */
 export async function razlogMapeAcp(root: string, cwd: string, dom: string = homedir()): Promise<string | null> {
   if (!path.isAbsolute(cwd) || path.resolve(cwd) !== cwd) return "pot ni absolutna";
+  // ime gre v poziv modela: nova vrstica bi vrinila svoje vrstice
+  if (/[\p{Cc}\u2028\u2029]/u.test(cwd)) return "ime mape vsebuje nadzorne znake";
   const prava = await realpath(cwd).catch(() => null);
   if (prava === null) return "mape ni";
   if (prava !== cwd) return "pot vsebuje simbolno povezavo";
@@ -160,7 +164,9 @@ export type OdvModelaAcp = {
  * (ni kljuca, ni dobroimetja), prevzame svetovalec. Sporocilo o kljucu ponudnika uporabnik dobi samo, ce tudi svetovalca ni.
  * Koda projekta je vsebina tretjih: k svetovalcu gre samo, ce zasebno pravilo to dovoli (podatkiTretjih).
  */
-export const modelAcp = (root: string, odv: OdvModelaAcp = {}) => async (system: string, text: string, signal: AbortSignal): Promise<OdgovorModelaAcp> => {
+export const modelAcp = (root: string, odv: OdvModelaAcp = {}) => async (system: string, vhod: string, signal: AbortSignal): Promise<OdgovorModelaAcp> => {
+  // datoteke so ze zakrite po vrsti; tu se zakrije se uporabnikovo besedilo (DB_PASSWORD=...), ki ga skupni filter ne pozna
+  const text = zakriteVrstice(vhod).join("\n");
   const ponudnik = odv.ponudnik ?? (async () => {
     const [{ pogovorBrain }, { callProvider }] = await Promise.all([import("./keys.server.ts"), import("./providers.ts")]);
     const b = await pogovorBrain(root).catch(() => null);
@@ -171,7 +177,7 @@ export const modelAcp = (root: string, odv: OdvModelaAcp = {}) => async (system:
     const r = await callProvider({ ...b, text, system, maxTokens: 4000, najvecZnakov: 16_000, najvecVhoda: 100_000, vsebinaKlica: false, vednoDeny: true, timeoutMs: 180_000, signal });
     return r.ok ? { ok: true as const, text: r.text, odrezano: r.odrezano === true || r.text.length >= 16_000 } : { ok: false as const, sporocilo: r.sporocilo };
   });
-  const svetovalec = odv.svetovalec ?? (async () => (await import("./besedilo-svetovalca.server.ts")).besediloPrekSvetovalca(root, system, text, { podatkiTretjih: true, kaj: "kode projekta", signal, brezPosveta: true }));
+  const svetovalec = odv.svetovalec ?? (async (navodilo, besedilo, signal) => (await import("./besedilo-svetovalca.server.ts")).besediloPrekSvetovalca(root, navodilo, besedilo, { podatkiTretjih: true, kaj: "kode projekta", signal, brezPosveta: true }));
   const prvi = await (odv.svetovalciPrvi ?? (async () => (await import("./svetovalec-mozgani.server.ts")).soSvetovalciMozgani(root)))().catch(() => false);
   // cel odgovor svetovalca; ali je popoln, pove zakljucna vrstica odgovora (zed-acp.ts), ne dolzina
   const s = prvi ? await svetovalec(system, text, signal).catch(() => null) : undefined;
@@ -188,9 +194,13 @@ export const modelAcp = (root: string, odv: OdvModelaAcp = {}) => async (system:
 export function zazeniAcpStdio(razlicica?: string): AgentAcp {
   const root = resolveDataDir();
   const mcp = mostMcpAcp();
+  const prikaz = zapisovalecDela(root);
   const agent = new AgentAcp({
     mcp,
     spomin: spominAcp(root),
+    dovoljenja: dovoljenjaAcp(root),
+    seje: sejeAcp(root),
+    delo: prikaz.zapisi,
     poslji: (s) => void process.stdout.write(`${JSON.stringify(s)}\n`),
     model: modelAcp(root),
     preveriMapo: (cwd) => razlogMapeAcp(root, cwd),
@@ -204,8 +214,8 @@ export function zazeniAcpStdio(razlicica?: string): AgentAcp {
     process.stderr.write("lina-acp: predolga vrstica zavrzena\n");
     process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Lina: sporočilo je preveliko (največ 4 MiB)." } })}\n`);
   }));
-  // strezniki MCP dobijo priloznost za urejen konec; process.exit jih sicer ubije (mcp-odjemalec)
-  const koncaj = () => void mcp.zapri().finally(() => process.exit(0));
+  // strezniki MCP dobijo priloznost za urejen konec; process.exit jih sicer ubije (mcp-odjemalec). Prikaz na telefonu dobi »konec«.
+  const koncaj = () => void Promise.allSettled([mcp.zapri(), prikaz.zapri()]).finally(() => process.exit(0));
   process.stdin.on("end", koncaj);
   // signal sam ne sprozi dogodka »exit«: strezniki v svojih skupinah bi ostali
   for (const s of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(s, koncaj);

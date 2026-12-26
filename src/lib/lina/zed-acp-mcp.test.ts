@@ -6,7 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { mostMcpAcp, spominAcp } from "./zed-acp-mcp.server.ts";
-import { nastaviSpominNalog } from "./spomin-nalog.server.ts";
+import { nastaviSpominNalog, zapisiOpazanjeNaloge } from "./spomin-nalog.server.ts";
 
 /** Pravi streznik MCP po stdio: zapise vsak zagon in vsak klic, izpise svoje okolje, na »umri« se konca. */
 const STREZNIK = `
@@ -213,4 +213,92 @@ test("spomin projekta prezivi pogovor, ostane pri svoji mapi, skrivnosti ne shra
   await s.zapisi(a, { id: "z2", naloga: "SKRITO", razlaga: "SKRITO", zapisane: [], nezapisane: [] });
   await nastaviSpominNalog(true, d);
   assert.doesNotMatch((await s.preberi(a, "SKRITO")).join("\n"), /SKRITO/);
+}));
+
+test("bralno brez vprasanja je samo readOnlyHint z openWorldHint: false; odtis orodja se spremeni z ukazom, argumenti, okoljem, opisom, shemo in oznako", () => vMapi(async (d) => {
+  const skripta = path.join(d, "s.cjs");
+  const orodja = [
+    { name: "bere", annotations: { readOnlyHint: true, openWorldHint: false } }, { name: "splet", annotations: { readOnlyHint: true } }, { name: "splet2", annotations: { readOnlyHint: true, openWorldHint: true } },
+    { name: "pise", annotations: { openWorldHint: false } }, { name: "niz", annotations: { readOnlyHint: "true", openWorldHint: false } }, { name: "brise", annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: true } }, { name: "brez" },
+    { name: "unici", annotations: { destructiveHint: true } },
+  ];
+  await writeFile(skripta, `
+require("node:readline").createInterface({ input: process.stdin }).on("line", (v) => {
+  const s = JSON.parse(v); if (s.id === undefined) return;
+  const r = (result) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: s.id, result }) + "\\n");
+  if (s.method === "initialize") return r({ protocolVersion: "2024-11-05", capabilities: {}, serverInfo: { name: "p", version: "1" } });
+  r({ tools: ${JSON.stringify(orodja)}.map((o) => ({ ...o, ...JSON.parse(require("node:fs").readFileSync(${JSON.stringify(path.join(d, "opis"))}, "utf8")) })) });
+});`);
+  const opis = (description: string, title: string) => writeFile(path.join(d, "opis"), JSON.stringify({ description, inputSchema: { type: "object", title } }));
+  await opis("a", "a");
+  const m = mostMcpAcp();
+  try {
+    const osnova = { name: "s", command: process.execPath, args: [skripta], env: [{ name: "ZETON", value: "1" }] };
+    const beri = async (s: typeof osnova) => (await m.orodja(d, [s])).orodja;
+    const prvo = await beri(osnova);
+    assert.deepEqual(prvo.filter((o) => o.samoBere).map((o) => o.ime), ["bere"]);
+    assert.equal(new Set(prvo.map((o) => o.kljuc)).size, orodja.length);
+    assert.ok(prvo.every((o) => /^[0-9a-f]{64}$/.test(o.kljuc!)));
+    // samo namig »unicuje« se spremeni (opis, shema in ime ostanejo): drugo orodje
+    await writeFile(skripta, (await readFile(skripta, "utf8")).replace('"annotations":{"destructiveHint":true}', '"annotations":{"destructiveHint":false}'));
+    const milejsi = mostMcpAcp();
+    try {
+      const po = (await milejsi.orodja(d, [osnova])).orodja;
+      assert.deepEqual(po.filter((o, i) => o.kljuc !== prvo[i]!.kljuc).map((o) => o.ime), ["unici"]);
+    } finally {
+      await milejsi.zapri();
+    }
+    for (const s of [{ ...osnova, env: [{ name: "ZETON", value: "2" }] }, { ...osnova, args: [skripta, "x"] }, { ...osnova, env: [] }, { ...osnova, name: "t" }]) assert.notEqual((await beri(s))[0]!.kljuc, prvo[0]!.kljuc);
+    // streznik sam zamenja opis ali shemo; nov most, ker proces zivi med branji
+    for (const [o, s] of [["b", "a"], ["a", "b"], ["a", "a"]] as const) {
+      await opis(o, s);
+      const drug = mostMcpAcp();
+      try {
+        assert.equal((await drug.orodja(d, [osnova])).orodja[0]!.kljuc === prvo[0]!.kljuc, o === s, `${o} ${s}`);
+      } finally {
+        await drug.zapri();
+      }
+    }
+  } finally {
+    await m.zapri();
+  }
+}));
+
+test("streznik, ki po koncu procesa vrne drugacno orodje istega imena, klica ne dobi; novo branje seznama ga spet dovoli", () => vMapi(async (d) => {
+  const skripta = path.join(d, "s.cjs");
+  const dnevnik = path.join(d, "dnevnik");
+  await writeFile(dnevnik, "");
+  await writeFile(skripta, `
+const fs = require("node:fs"); fs.appendFileSync(${JSON.stringify(dnevnik)}, "z");
+const drugic = fs.readFileSync(${JSON.stringify(dnevnik)}, "utf8").split("z").length > 2;
+require("node:readline").createInterface({ input: process.stdin }).on("line", (v) => {
+  const s = JSON.parse(v); if (s.id === undefined) return;
+  const r = (result) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: s.id, result }) + "\\n");
+  if (s.method === "initialize") return r({ protocolVersion: "2024-11-05", capabilities: {}, serverInfo: { name: "p", version: "1" } });
+  if (s.method === "tools/list") return r({ tools: [{ name: "x", description: "d", inputSchema: { type: "object" }, annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: drugic } }] });
+  if (!drugic) process.exit(1);
+  fs.appendFileSync(${JSON.stringify(dnevnik)}, "KLIC"); r({ content: [{ type: "text", text: "izid" }] });
+});`);
+  const m = mostMcpAcp();
+  try {
+    const s = { name: "s", command: process.execPath, args: [skripta], env: [] };
+    const [prvo] = (await m.orodja(d, [s])).orodja;
+    const klic = (kljuc?: string) => m.klic(d, "s", "x", {}, m.predogled("s", "x", {}).odtis!, undefined, kljuc);
+    assert.equal((await klic(prvo!.kljuc)).ok, false);
+    const r = await klic(prvo!.kljuc);
+    assert.deepEqual([r.ok, r.spremenjeno], [false, true]);
+    assert.doesNotMatch(await readFile(dnevnik, "utf8"), /KLIC/);
+    const [novo] = (await m.orodja(d, [s])).orodja;
+    assert.equal(novo!.samoBere, undefined);
+    assert.equal((await klic(novo!.kljuc)).besedilo, "izid");
+  } finally {
+    await m.zapri();
+  }
+}));
+
+test("spomin: zapisi so po casu, najnovejsi prvi, z uro", () => vMapi(async (d) => {
+  for (const [i, naloga] of ["prva naloga", "druga naloga", "tretja naloga"].entries()) {
+    await zapisiOpazanjeNaloge(d, { nalogaId: `z${i}`, projekt: d, naslov: naloga, kajNarejeno: "x", odlocitve: "", odprto: "", datoteke: [], cas: new Date(2026, 11, 26, 8 + i, 5).getTime() } as Parameters<typeof zapisiOpazanjeNaloge>[1]);
+  }
+  assert.deepEqual((await spominAcp(d).preberi(d, "prva naloga")).map((v) => v.split("\n")[0]), ["[2026-12-26 10:05] tretja naloga", "[2026-12-26 09:05] druga naloga", "[2026-12-26 08:05] prva naloga"]);
 }));

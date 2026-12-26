@@ -197,6 +197,52 @@ class VprasanjaRacunalnikaVirTest {
         assertFalse(k.substringAfter("private fun pokaziDela()").contains("postDelayed("))
     }
 
+    @Test fun obvestiloOKoncuNeNosiVsebineInNePodvojiZaslonaAliUstavitve() {
+        val r = koda("asistent/VprasanjaRacunalnika.kt")
+        val o = r.substringAfter("private fun obvestiKonec(").substringBefore("/** Naslov po vrsti vprasanja")
+        assertTrue(o.contains("VISIBILITY_PRIVATE") && o.contains("setAutoCancel(true)") && o.contains("PendingIntent.FLAG_IMMUTABLE"))
+        assertFalse("brez gumbov in vsebine", o.contains("addAction") || o.contains("vrstice") || o.contains("besedilo"))
+        assertEquals("ime naloge je samo v oznaki obvestila", 1, Regex("\\bnaloga\\b").findAll(o.substringAfter("{")).count())
+        assertTrue(r.contains("if (!vOspredju()) koncane.forEach { (naloga, uspela) -> obvestiKonec(app, r, naloga, uspela) }"))
+        assertTrue("po ustavitvi s telefona ni obvestila o koncu", r.contains("@Synchronized\n    fun lastnikUstavlja() = tekoce.clear()"))
+        val h = koda("asistent/HttpPovezavaZLino.kt")
+        val u = h.substringAfter("private fun ustavitev(").substringBefore("\n    }")
+        assertTrue("pred oddajo, da ga hkratna poizvedba ne prehiti", u.indexOf("VprasanjaRacunalnika.lastnikUstavlja()") in 0 until u.indexOf("post(pot"))
+        for (pot in listOf("ustavi", "ustavi-vse", "agent-naloga/preklici")) {
+            assertTrue(pot, h.contains("ustavitev(\"$pot\", telo)"))
+            assertFalse(pot, h.contains("post(\"$pot\""))
+        }
+        val z = r.substringAfter("private fun odgovoriZaslonu(").substringBefore("\n    }")
+        assertTrue("zavrnjen korak nalogo konca: pred oddajo in samo ob zavrnitvi", z.indexOf("if (!dovoli) lastnikUstavlja()") in 0 until z.indexOf("VprasanjaLine.odgovori("))
+        assertTrue("odstranjen racunalnik", r.contains("tekoce.keys.retainAll(seznanjeni)"))
+    }
+
+    @Test fun razlogCakanjaJeVJezikuTelefonaNeznanaKodaOstane() {
+        val k = koda("asistent/AgentiNalogePogled.kt")
+        assertTrue(k.contains("(AgentiLine.cakanje(n)?.let { a.getString(besediloCakanja(it)) } ?: n.razlog?.let { a.getString(R.string.builds_reason, it) })"))
+    }
+
+    /** Delo v Zedu je samo prikaz: brez gumbov, ukazov in obvestila; kartica pove, kje se delo ustavi, da ga »Ustavi vse« ne bi obljubljal. */
+    @Test fun karticaZedaJeSamoPrikaz() {
+        val k = koda("asistent/OdprtaVprasanjaPogled.kt")
+        val kartica = k.substringAfter("private fun karticaZeda(").substringBefore("private fun kartica(")
+        val vse = k.substringAfter("private fun pokaziZed()").substringBefore("private fun kartica(")
+        for (x in listOf("Button(", "setOnClickListener", "startActivity", "zas_stop", "zas_add", "zas_change", "postDelayed(")) assertFalse(x, vse.contains(x))
+        assertTrue(kartica.contains("R.string.zas_zed_title") && kartica.contains("R.string.zas_zed_note"))
+        assertEquals("bralnik prebere samo zadnji korak", 1, Regex("ACCESSIBILITY_LIVE_REGION_POLITE").findAll(kartica).count())
+        assertTrue("cakanje na dovoljenje je v jeziku telefona", vse.contains("if (d.delo.caka) a.getString(R.string.zas_zed_waiting)"))
+        assertTrue("enako besedilo se ne zapise znova", vse.contains("if (text.toString() != b) text = b"))
+        val pozneje = k.substringAfter("private fun pozneje()").substringBefore("fun pokazi()")
+        assertTrue("odprt zavihek odkrije delo, ki se zacne pozneje", pozneje.contains("dela.postDelayed(znova, if (koraki.isEmpty() && vZedu.isEmpty()) RAZMIK_BREZ_DELA_MS else RAZMIK_MS)"))
+        assertTrue("skrit zavihek ne poizveduje", k.contains("private val znova = Runnable { if (dela.isShown && dela.windowVisibility == View.VISIBLE) osvezi() }"))
+        assertTrue(k.substringAfter("fun pokazi()").substringBefore("private fun pokaziDela()").contains("pokaziZed()"))
+        val r = koda("asistent/VprasanjaRacunalnika.kt")
+        assertTrue("ugasnjen racunalnik", r.substringAfter("fun vsaDelaZeda()").substringBefore("sortedBy").contains("elapsedRealtime() - it.prebrano < VprasanjaLine.RAZMIK_DELA_MS"))
+        assertTrue("odstranjen racunalnik", r.contains("zed.keys.retainAll(seznanjeni)"))
+        val obvestila = r.substringAfter("private fun obvesti(").substringBefore("fun naslov(") + r.substringAfter("private fun obvestiDelo(").substringBefore("private fun poOdklepu(")
+        assertFalse("brez obvestila", obvestila.contains("zed", ignoreCase = true))
+    }
+
     @Test fun besedilaDelaSoEnkratVVsehJezikihZIstimiMesti() {
         fun nizi(j: String) = Regex("<string name=\"(zas_\\w+)\">([^<]*)</string>").findAll(vir("res/values$j/strings_zaslon.xml")).map { it.groupValues[1] to it.groupValues[2] }.toList()
         val en = nizi("")

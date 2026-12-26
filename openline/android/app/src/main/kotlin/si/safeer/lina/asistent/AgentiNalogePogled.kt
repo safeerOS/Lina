@@ -14,6 +14,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import si.safeer.lina.R
 import si.safeer.lina.podpis.AgentiLine
+import si.safeer.lina.podpis.CakanjeNaloge
 import si.safeer.lina.podpis.GradnjeLine
 import si.safeer.lina.podpis.IzidAgentov
 import si.safeer.lina.podpis.NalogaAgenta
@@ -208,12 +209,20 @@ class AgentiNalogePogled(private val a: Activity, starsi: LinearLayout, mesto: I
                 else -> R.string.agents_reminder_no_report
             })))
         }
-        n.razlog?.let { addView(tiho(a.getString(R.string.builds_reason, it))) }
+        (AgentiLine.cakanje(n)?.let { a.getString(besediloCakanja(it)) } ?: n.razlog?.let { a.getString(R.string.builds_reason, it) })?.let { addView(tiho(it)) }
         if (TockeNalog.vklopljeno(a)) tocke(n).forEach { addView(it) }
         if (n.stanje == "zamujeno") addView(tiho(a.getString(R.string.agents_missed)))
         if (AgentiLine.jePreklicljiva(n)) addView(Button(a, null, 0, R.style.Gw_Button).apply {
             setText(R.string.agents_cancel); setOnClickListener { preklici(n) }
         })
+    }
+
+    private fun besediloCakanja(c: CakanjeNaloge): Int = when (c) {
+        CakanjeNaloge.MAPA -> R.string.agents_wait_folder
+        CakanjeNaloge.ODCEP -> R.string.agents_wait_branch
+        CakanjeNaloge.DISK -> R.string.agents_wait_disk
+        CakanjeNaloge.USTAVLJENO -> R.string.agents_wait_stopped
+        CakanjeNaloge.MESTO -> R.string.agents_wait_slot
     }
 
     private fun razlogTocke(r: String): String = a.getString(when (r) {

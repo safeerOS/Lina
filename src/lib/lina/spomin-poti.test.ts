@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { describe, it } from "node:test";
+import { describe, it, test } from "node:test";
 import { jeSkrivnost } from "./spomin.ts";
 
 /**
@@ -81,7 +81,22 @@ describe("filter skrivnosti: poti, imena datotek in naslovi niso kljuci", () => 
     assert.equal(jeSkrivnost(`${POTI[0]} ${KLJUCI.hex!()}`), true);
     assert.equal(jeSkrivnost("geslo je /home/uporabnik/Dokumenti/racuni/2026/december"), true, "beseda geslo velja naprej");
     const zacetek = performance.now();
-    for (const s of ["a".repeat(200_000) + "1", "Ab".repeat(100_000) + "1", "a-1".repeat(70_000), "A1".repeat(100_000)]) jeSkrivnost(s);
+    for (const s of ["a".repeat(200_000) + "1", "Ab".repeat(100_000) + "1", "a-1".repeat(70_000), "A1".repeat(100_000), "eyJ-".repeat(20_000), "password=f(".repeat(50_000), "geslo-".repeat(40_000)]) jeSkrivnost(s);
     assert.ok(performance.now() - zacetek < 3000, `${performance.now() - zacetek} ms`);
   });
+});
+
+test("spremenljivka okolja z geslom ali kljucem je skrivnost, primarni kljuc tabele ni", () => {
+  for (const s of ["DB_PASSWORD=Skrivno1", "export MY_DB_PASS: abc", `STRIPE_KEY_API_KEY="abcdefgh"`, "GH_TOKEN=abc123def456", "db_password=skrivno", "const dbPassword = 'skrivno';", "AWS_SECRET_ACCESS_KEY: abc",
+    "GITHUB_TOKEN=abc123def", "NPM_TOKEN: xy12ab34", "DB_TOKEN=abc123", "ENCRYPTION_KEY=abc123xyz", "encryptionKey: 'skrivno'", "DB_PASSWORD=str-Abc123", "DB_PASSWORD=true-horse9", "DB_PASSWORD=moja.macka", "DB_PASSWORD=this.Zq7", "DB_PASSWORD=(Zq7", `userPassword: "Moja macka 7"`]) assert.equal(jeSkrivnost(s), true, s);
+  for (const s of ["PRIMARY_KEY = id1", `STORAGE_KEY = "nastavitve-teme-v2"`, "const CACHE_KEY = 'seznam';", "SORT_KEY=name", "MAX_TOKEN: 4000", "MAX_PASS = 3", "process.env.DB_PASSWORD;", "const dbPassword = process.env.DB_PASSWORD;", "dbPassword: string",
+    `forgotPassword: "Pozabljeno geslo",`, "oldPassword = passwordField.value", "const accessToken = await getToken();", "const userPassword: z.string().min(8)", "clientSecret={clientSecret}", "API_KEY = process.env.API_KEY", "DB_PASSWORD=$OLD_PASSWORD", "DB_PASSWORD=$(cat /run/geslo)", `STORAGE_KEY = "safeer_v2"`, "showPassword = !showPassword;", "hasPassword: !!user.password,", "resetPassword: '/reset-password',"]) assert.equal(jeSkrivnost(s), false, s);
+});
+
+test("druga skrivnost v isti vrstici, poverilnice v naslovu in glava Authorization", () => {
+  for (const b of [
+    "const db_password = process.env.P; ADMIN_PASSWORD=Xk9mQ2pLz", "type_secret: string, DB_PASSWORD=Xk9mQ2pLz",
+    "baza je postgres://app:poletje@db/x", "Authorization: Basic dXNlcjpwYXNz", '"authorization": "Token abcdefgh"',
+  ]) assert.equal(jeSkrivnost(b), true, b);
+  for (const b of ["https://primer.si:8080/pot@2x.png", "Authorization: Basic ne deluje", "client_secret = settings.CLIENT_SECRET", "http://localhost:3000/a"]) assert.equal(jeSkrivnost(b), false, b);
 });

@@ -66,6 +66,33 @@ class VprasanjaLineTest {
         assertNotNull(Podpisnik({ "podpis" }, { naprava }) { true }.podpisiOdgovorVprasanja(a, true, zg, 1, e))
     }
 
+    private fun teki(vararg t: Pair<String, String>) =
+        VprasanjaLine.razcleni("""{"teki":[${t.joinToString(",") { (n, st) -> """{"naloga":"$n","stanje":"$st","vrstice":[]}""" }}],"vprasanja":[]}""")!!
+
+    @Test
+    fun `konec se javi enkrat, samo za nalogo, ki je tekla ob dveh poizvedbah v ozadju, z izidom`() {
+        val tece = teki("ork-1" to "tece", "claude-2" to "tece", "zed-lina-m1x2-abc123" to "tece")
+        val prva = VprasanjaLine.spremljaj(emptyMap(), tece, 1_000)
+        assertEquals(setOf("ork-1", "claude-2"), prva.keys)
+        val konec = teki("ork-1" to "koncano", "claude-2" to "napaka", "zed-lina-m1x2-abc123" to "koncano")
+        assertEquals(emptyMap(), VprasanjaLine.koncane(prva, konec), "videna enkrat = kratka")
+        assertEquals(emptyMap(), VprasanjaLine.koncane(VprasanjaLine.spremljaj(prva, tece, 11_000), konec), "odprta aplikacija poizveduje pogosteje")
+        val druga = VprasanjaLine.spremljaj(prva, tece, 1_000 + VprasanjaLine.RAZMIK_DELA_MS)
+        assertEquals(mapOf("ork-1" to true, "claude-2" to false), VprasanjaLine.koncane(druga, konec))
+        assertEquals(emptyMap(), VprasanjaLine.koncane(druga, tece), "se tece")
+        assertEquals(emptyMap(), VprasanjaLine.koncane(druga, teki()), "izginula naloga nima izida")
+        assertEquals(emptyMap(), VprasanjaLine.koncane(VprasanjaLine.spremljaj(druga, konec, 200_000), konec), "ze javljeno")
+        assertEquals(emptyMap(), VprasanjaLine.koncane(emptyMap(), konec), "stari konci ob prvi poizvedbi")
+        assertTrue(VprasanjaLine.DOLGA_NALOGA_MS in VprasanjaLine.RAZMIK_ZASLONA_MS + 1 until VprasanjaLine.RAZMIK_DELA_MS)
+    }
+
+    @Test
+    fun `nov cilj na Lininem zaslonu ni konec, konec brez novega je`() {
+        val prej = mapOf("zaslon-N-0012" to TekocaNaloga(0, 90_000), "ork-1" to TekocaNaloga(0, 90_000))
+        assertEquals(mapOf("ork-1" to true), VprasanjaLine.koncane(prej, teki("zaslon-N-0012" to "koncano", "zaslon-N-0013" to "tece", "ork-1" to "koncano")))
+        assertEquals(mapOf("zaslon-N-0012" to true), VprasanjaLine.koncane(prej, teki("zaslon-N-0012" to "koncano")))
+    }
+
     @Test
     fun `razclemba vrne samo odprta vprasanja in zavrne pokvarjen zapis`() {
         val s = VprasanjaLine.razcleni(telo(vpr(), vpr(id = b, stanje = "dovoljeno")))!!

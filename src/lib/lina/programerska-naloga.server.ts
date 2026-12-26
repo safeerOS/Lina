@@ -19,6 +19,7 @@ import { constants } from "node:fs";
 import { lstat, mkdir, open, readdir, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { filtrirajIzhod } from "./izhodni-filter.ts";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
 import { vidniZnaki } from "./claude-naloge.ts";
 import { zapisanePoti } from "./delovna-mapa.server.ts";
@@ -148,6 +149,8 @@ export type OdvisnostiNaloge = {
   izidObZavrnitvi?: boolean;
   /** Odpre delovno mapo v urejevalniku (privzeto Zed, zed.server.ts); true = odprto. */
   odpriUrejevalnik?: (mapa: string) => Promise<boolean>;
+  /** Zapre odprto okno, ko se naloga konca; privzeto zapriKoKoncano (zed-okno.server.ts), ob vbrizganem odpiranju samo, ce je podana. */
+  zapriUrejevalnik?: (mapa: string, konec: Promise<unknown>) => Promise<unknown>;
 };
 
 const znotraj = (koren: string, p: string) => znotrajPoti(koren, p, true);
@@ -323,6 +326,9 @@ export function zahtevanoSteviloPreizkusov(naloga: string): number {
   return najvec;
 }
 
+/** Oznake, s katerimi izhodni filter v pozivu nadomesti vrednost; model vrne cele datoteke in bi jih zapisal namesto kode (»const password = [GESLO]«); `o[KLJUC]` je indeks v kodi. */
+const steviloOznak = (v: string): number => v.match(/(?<![\w$\])])\[(?:GESLO|KLJUC|IBAN|KARTICA)\]/g)?.length ?? 0;
+
 /** Preveri osnovno skladnjo zapisanih konfiguracijskih ali besedilnih datotek brez testov (YAML, JSON, nepraznost). */
 function preveriDatotekoBrezTestov(ime: string, vsebina: string): string | null {
   if (!vsebina.trim()) return `datoteka ${ime} je prazna`;
@@ -354,6 +360,8 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
   let zadnji: ReturnType<typeof povzetekPreizkusov> & { izpis: string; koda: number; datotek: number } = { preizkusov: 0, uspelih: 0, padlih: 0, uspelo: false, brezPreizkusov: [], izpis: "", koda: -1, datotek: 0 };
   let datotecniUspeh = false;
   let obratov = 0;
+  /** Datoteke, ki jih je model poslal, na disk pa (se) niso prisle: odgovor odrezan ali zakrita oznaka. Dokler niso zapisane, naloga ni koncana. */
+  const nezapisane = new Set<string>();
   // NALOGA-100c CR13: identiteta mape ob zacetku; vsak zapis jo preveri
   const zacetna = await lstat(mapa).catch(() => null);
   const id: IdentitetaMape | undefined = zacetna?.isDirectory() ? { dev: zacetna.dev, ino: zacetna.ino } : undefined;
@@ -376,7 +384,8 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
     const nove = razberiDatoteke(r.text);
     // NALOGA-100c A8: blok brez »=== KONEC ===« (odgovor odrezan) ni tih - model izve, katera datoteka manjka
     const odrezane = [...r.text.matchAll(/^=== DATOTEKA: *(.+?) *===$/gm)].map((m) => m[1]!.trim()).filter((ime) => !nove.some((d) => d.ime === ime));
-    const opomba = odrezane.length ? `Odgovor je bil odrezan (meja ${NAJVEC_ZNAKOV_ODGOVORA} znakov) pri datoteki ${varenIzpis(odrezane.join(", "), 200)}: vrni jo znova celotno in krajšo. ` : "";
+    let opomba = odrezane.length ? `Odgovor je bil odrezan (meja ${NAJVEC_ZNAKOV_ODGOVORA} znakov) pri datoteki ${varenIzpis(odrezane.join(", "), 200)}: vrni jo znova celotno in krajšo. ` : "";
+    for (const ime of odrezane) if (IME_DATOTEKE.test(ime)) nezapisane.add(ime);
     if (!nove.length) {
       povratna = opomba + "Odgovor ni imel nobenega bloka === DATOTEKA: ... === / === KONEC ===.";
       continue;
@@ -387,13 +396,23 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
         napaka = preveriDatotekoBrezTestov(d.ime, d.vsebina);
         if (napaka) break;
       }
+      const prej = datoteke.get(d.ime);
+      if (IME_DATOTEKE.test(d.ime) && steviloOznak(d.vsebina) > (prej !== undefined ? steviloOznak(prej) : steviloOznak(naloga) ? Infinity : 0)) {
+        // odmev zakritega prikaza = nespremenjena datoteka; samo prava sprememba je izgubljena
+        if (filtrirajIzhod(prej ?? "", { vsebinaKlica: false }).besedilo.trim() !== d.vsebina.trim()) nezapisane.add(d.ime);
+        continue;
+      }
       napaka = await zapisiVMapo(mapa, d.ime, d.vsebina, id);
       if (napaka) break;
       datoteke.set(d.ime, d.vsebina);
+      nezapisane.delete(d.ime);
+      zadnji.uspelo = false; // disk se je spremenil: prejsnji uspesni tek ne velja vec
     }
+    const manjkajo = [...nezapisane].filter((ime) => !odrezane.includes(ime));
+    if (manjkajo.length) opomba += `Teh datotek nisem zapisala, ker je bila v njih namesto vrednosti zakrita oznaka (npr. [GESLO]) ali je bil odgovor odrezan: ${manjkajo.join(", ")}. Morebitna prejšnja različica je ostala. Napiši jih znova v celoti, brez oznake: spremenljivke ne imenuj samo password, pass, pwd ali geslo, prave skrivnosti pa nadomesti z VPISI_GESLO. `;
     if (napaka) {
       // zamenjana mapa ali povezava = ustavi (varnost); nedovoljeno ime = povratna informacija modelu
-      if (/zamenjana|povezava|ni navadna/.test(napaka)) {
+      if (/mapa je bila zamenjana|ni navadna datoteka/.test(napaka)) {
         ustavljeno = napaka;
         break;
       }
@@ -405,7 +424,7 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
         datotecniUspeh = true;
         break;
       }
-      // odrezana datoteka manjka na disku: naloga ni koncana, model jo dobi v popravek
+      // odrezana ali zakrita datoteka manjka na disku: naloga ni koncana, model jo dobi v popravek
       povratna = opomba;
       continue;
     }
@@ -422,7 +441,11 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
     const pov = povzetekPreizkusov(z, preizkusi);
     const premalo = pov.uspelo && pov.uspelih < zahtevano;
     zadnji = { ...pov, uspelo: pov.uspelo && !premalo, izpis: z.izpis, koda: z.koda, datotek: preizkusi.length };
-    if (zadnji.uspelo) break;
+    if (zadnji.uspelo) {
+      if (!nezapisane.size) break;
+      povratna = opomba + "Preizkusi uspejo; pošlji še manjkajoče datoteke.";
+      continue;
+    }
     if (premalo) {
       povratna = opomba + `Preizkusi sicer uspejo (${zadnji.uspelih} od ${zadnji.preizkusov}), vendar naloga zahteva najmanj ${zahtevano} preizkusov. Dodaj manjkajoče posamezne test() primere (vključno z vsemi zahtevanimi robnimi primeri) in vrni celotno posodobljeno datoteko s preizkusi.`;
       continue;
@@ -435,13 +458,13 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
   const imena = [...datoteke.keys()];
   const model = odv.imeModela ? ` Model: ${odv.imeModela}.` : "";
   const en = odv.en === true;
-  const uspeh = datotecniUspeh || zadnji.uspelo;
+  const uspeh = datotecniUspeh || (zadnji.uspelo && !nezapisane.size);
   let besedilo: string;
   if (datotecniUspeh) {
     besedilo = en
       ? `I wrote the files into the folder ${mapa}: ${imena.join(", ")} (rounds: ${obratov}, time used: ${sekund} s).${model}`
       : `Datoteke sem zapisala v mapo ${mapa}: ${imena.join(", ")} (obratov: ${obratov}, porabljen čas: ${sekund} s).${model}`;
-  } else if (zadnji.uspelo) {
+  } else if (uspeh) {
     besedilo = en
       ? `I did the programming task myself in the folder ${mapa}: ${zadnji.uspelih} of ${zadnji.preizkusov} tests passed in ${zadnji.datotek} ${zadnji.datotek === 1 ? "file" : "files"} (node --test output, exit code 0). Rounds: ${obratov} (fixes: ${obratov - 1}). Time used: ${sekund} s. Files: ${imena.join(", ")}.${model}`
       : `Programersko nalogo sem izvedla sama v mapi ${mapa}: uspelo je ${zadnji.uspelih} od ${zadnji.preizkusov} preizkusov v ${zadnji.datotek} ${zadnji.datotek === 1 ? "datoteki" : "datotekah"} (izpis node --test, koda 0). Obratov: ${obratov} (popravkov: ${obratov - 1}). Porabljen čas: ${sekund} s. Datoteke: ${imena.join(", ")}.${model}`;
@@ -457,13 +480,18 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
       : en ? " The tests did not run." : " Preizkusi se niso pognali.";
     const zakaj = ustavljeno
       ? (en ? ` Stopped: ${varenIzpis(ustavljeno, 400)}.` : ` Ustavljeno: ${varenIzpis(ustavljeno, 400)}.`)
+      : nezapisane.size && (brezTestov || zadnji.uspelo)
+        ? (en ? ` After ${obratov} rounds (limit ${meja}) not every file was written.` : ` Po ${obratov} obratih (meja ${meja}) niso zapisane vse datoteke.`)
       : brezTestov
         ? (en ? ` After ${obratov} rounds (limit ${meja}) the files were not valid.` : ` Po ${obratov} obratih (meja ${meja}) datoteke niso bile veljavne.`)
         : en ? ` After ${obratov} rounds (limit ${meja}) the tests still fail.` : ` Po ${obratov} obratih (meja ${meja}) preizkusi še ne uspejo.`;
+    const manjka = nezapisane.size
+      ? (en ? ` Not written: ${[...nezapisane].join(", ")} (the model's answer was cut off or had a redaction mark instead of a value).` : ` Nisem zapisala: ${[...nezapisane].join(", ")} (odgovor modela je bil odrezan ali je imel namesto vrednosti zakrito oznako).`)
+      : "";
     const izpis = zadnji.koda >= 0 && zadnji.izpis ? `\n${en ? "Last output (shortened)" : "Zadnji izpis (skrajšan)"}:\n${varenIzpis(zadnji.izpis, 800)}` : "";
     besedilo = en
-      ? `I did not finish the programming task in the folder ${mapa}.${zakaj}${izmerjeno} Time used: ${sekund} s.${imena.length ? ` Files: ${imena.join(", ")}.` : ""}${model}${izpis}`
-      : `Programerske naloge v mapi ${mapa} nisem dokončala.${zakaj}${izmerjeno} Porabljen čas: ${sekund} s.${imena.length ? ` Datoteke: ${imena.join(", ")}.` : ""}${model}${izpis}`;
+      ? `I did not finish the programming task in the folder ${mapa}.${zakaj}${manjka}${izmerjeno} Time used: ${sekund} s.${imena.length ? ` Files: ${imena.join(", ")}.` : ""}${model}${izpis}`
+      : `Programerske naloge v mapi ${mapa} nisem dokončala.${zakaj}${manjka}${izmerjeno} Porabljen čas: ${sekund} s.${imena.length ? ` Datoteke: ${imena.join(", ")}.` : ""}${model}${izpis}`;
   }
   return { mapa, uspelo: uspeh, obratov, preizkusov: zadnji.preizkusov, uspelih: zadnji.uspelih, casMs, datoteke: imena, besedilo };
 }
@@ -652,6 +680,9 @@ export async function zacniProgramerskoNalogo(
   // lastnik 25. 12. 2026: ob programerski nalogi Lina odpre mapo v Zedu; brez Zeda ali zaslona naloga tece enako naprej.
   // Priprava datotek brez preizkusov (README, nastavitve) ni programiranje: okna ne odpre.
   const vZedu = !brezTestov && await (o.odpriUrejevalnik ? o.odpriUrejevalnik(mapa) : import("./zed.server.ts").then((z) => z.odpriVZedu(mapa, { root, svezaMapa: true }))).catch(() => false);
+  // naloga okna ne caka; Lina zapre samo okno, ki ga je odprla sama in ga lastnik ni uporabil
+  const zapri = o.zapriUrejevalnik ?? (o.odpriUrejevalnik ? null : async (m: string, konec: Promise<unknown>) => (await import("./zed-okno.server.ts")).zapriKoKoncano(m, konec));
+  if (vZedu && zapri) void zapri(mapa, izvedba).catch(() => undefined);
   const zed = vZedu ? (o.en ? " I opened the folder in the Zed editor." : " Mapo sem odprla v urejevalniku Zed.") : "";
   const zacetek = o.en
     ? (brezTestov

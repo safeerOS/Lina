@@ -1,7 +1,8 @@
 /**
  * Urejevalnik Zed (lastnik 25. 12. 2026: »Lina more znati zed odpreti kadar naloga zahteva progrmairanje, ustvariti delovno mapo
  * projketa ali nadaljevati projekt«). Zed je locen program (GPL-3.0-or-later); Lina ga samo zazene, njegove kode ne vsebuje.
- * Zagon: brez lupine, odklopljen, mapa kot en argument. Brez Zeda, brez zaslona ali ob napaki se ne zgodi nic (naloga tece naprej).
+ * Zagon: brez lupine, odklopljen, mapa kot en argument, v novem oknu (-n), ze odprta pa v svojem; po nalogi ga Lina zapre (zed-okno.server.ts). Brez Zeda,
+ * brez zaslona ali ob napaki se ne zgodi nic (naloga tece naprej).
  * Komentarji brez sumnikov.
  */
 import { spawn } from "node:child_process";
@@ -36,6 +37,10 @@ export type OdvisnostiZeda = {
   svezaMapa?: boolean;
   /** Priprava potrditve; privzeto pripraviZaupanjeZed, v preizkusih z vbrizganim zagonom samo, ce je podana. */
   pripraviZaupanje?: (root: string, mapa: string) => Promise<(() => Promise<boolean>) | null>;
+  /** Mapa je v Zedu ze odprta (null = ni znano); privzeto odprtaVZedu (zed-zaupanje.server.ts), z vbrizganim zagonom samo, ce je podana. */
+  zeOdprta?: (mapa: string) => Promise<boolean | null>;
+  /** Zapis okna, da ga Lina po nalogi zapre; privzeto pripraviOkno (zed-okno.server.ts), v preizkusih z vbrizganim zagonom samo, ce je podan. */
+  pripraviOkno?: (root: string, mapa: string) => Promise<(() => Promise<boolean>) | null>;
 };
 
 /** Zed dobi okolje brez kljucev (kot vsak program, ki ga odpre Lina): njegov terminal ga podeduje. */
@@ -111,8 +116,15 @@ export async function odpriVZedu(mapa: string, o: OdvisnostiZeda = {}): Promise<
   if (o.root && pripravi) await pripravi(o.root).catch(() => undefined);
   const zaupanje = o.pripraviZaupanje ?? (o.zazeni ? null : async (r: string, m: string) => (await import("./zed-zaupanje.server.ts")).pripraviZaupanjeZed(r, m));
   const potrdi = o.root && o.svezaMapa && zaupanje ? await zaupanje(o.root, mapa).catch(() => null) : null;
-  const odprt = await (o.zazeni ?? privzetZagon(okolje))(program, [mapa]).catch(() => false);
-  // naloga na potrditev ne caka
+  const okno = o.pripraviOkno ?? (o.zazeni ? null : async (r: string, m: string) => (await import("./zed-okno.server.ts")).pripraviOkno(r, m));
+  const zeOdprta = o.zeOdprta ?? (o.zazeni ? async () => false : async (m: string) => (await import("./zed-zaupanje.server.ts")).odprtaVZedu(m));
+  const odprta = await zeOdprta(mapa).catch(() => null);
+  // zadnje pred zagonom: okno, ki ga lastnik odpre med pripravo, ni Linino; odprte (ali morda odprte) mape si ne prisvoji
+  const zapomni = odprta === false && o.root && okno && jeLinux(o.platforma) && okolje.DISPLAY ? await okno(o.root, mapa).catch(() => null) : null;
+  // neodprta mapa bi brez -n zamenjala vsebino lastnikovega zadnjega okna; odprta bi z -n dobila se eno okno (izmerjeno 26. 12. 2026)
+  const odprt = await (o.zazeni ?? privzetZagon(okolje))(program, odprta ? [mapa] : ["-n", mapa]).catch(() => false);
+  // naloga na potrditev in iskanje okna ne caka
   if (odprt && potrdi) void potrdi().catch(() => false);
+  if (odprt && zapomni) void zapomni().catch(() => false);
   return odprt;
 }

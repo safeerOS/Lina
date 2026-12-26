@@ -82,6 +82,16 @@ function jePotIzBesed(celNiz: string, zaNjim: string): boolean {
   return niz.split(/[/_=+-]+/).every((d) => d === "" || BESEDA_IMENA.test(d) || (/^[a-z0-9]{1,8}$/.test(d) && ++oznak === 1));
 }
 
+/** Sklic v lupini ali okolju: $IME, ${IME}, $(ukaz). Dobesedna privzeta vrednost (${IME:-geslo}) ni sklic. */
+export const SKLIC = /^\$(?:\(|\{(?!(?:\w+:|[A-Z_][A-Z0-9_]*)[-=+](?![$}]))|[A-Z_][A-Z0-9_]*(?=[\s;,)"'}]|$))/;
+/** Desna stran dodelitve je koda (branje iz okolja, klic, tip, predmet, zanikanje, pot) ali vecbesedni napis brez stevk, ne vrednost skrivnosti. */
+const jeIzrazKode = (v: string): boolean =>
+  SKLIC.test(v) ||
+  /^(?:(?:process|os|import|config|env|this|self|settings|req|request|options|props)\.|(?:string|str|null|undefined|true|false|any)(?=[\s;,)|\]}&]|$)|(?:await|new|typeof)\s|[{([<]|!+[A-Za-z_$.]+(?=[\s;,)}\]]|$)|["']\/[a-z./:-]*["']|[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\(|[A-Za-z_$][\w$]*\.(?:value|text|current)\b)/.test(v) ||
+  /^(["'])\p{L}+(?: \p{L}+)+[.…!?]?\1/u.test(v);
+/** Okoljska spremenljivka z vrednostjo tik za enacajem (DB_PASSWORD=...): tu ni kode, razen sklica na drugo spremenljivko ali ukaz. */
+export const jeOkoljska = (predpona: string, v: string): boolean => /^[^a-z]*=$/.test(predpona) && !SKLIC.test(v);
+
 /** Vzorci kljucev in gesel (isti nabor kot tests/preverba skrivnosti v Safeer repozitorijih) in kartice/IBAN. */
 export function jeSkrivnost(besedilo: string): boolean {
   const s = besedilo;
@@ -89,8 +99,14 @@ export function jeSkrivnost(besedilo: string): boolean {
   if (/\b(?:ghp|gho|ghs|ghu)_[A-Za-z0-9]{20,}/.test(s) || /github_pat_[A-Za-z0-9_]{20,}/.test(s)) return true;
   if (/\bAIza[0-9A-Za-z_-]{20,}/.test(s) || /\bAKIA[0-9A-Z]{12,}/.test(s)) return true;
   if (/\bsk-[A-Za-z0-9_-]{16,}/.test(s) || /\bxox[abprs]-[A-Za-z0-9-]{8,}/.test(s)) return true;
-  if (/\bBearer\s+[A-Za-z0-9._~+/-]{16,}/i.test(s) || /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\./.test(s)) return true;
-  if (/\b(?:geslo|gesla|password|passwd|pin|pincode|api[ _-]?key|apikey|token|secret|skrivnost|kljuc|ključ)\b\s*(?:je|is|:|=)\s*\S{3,}/i.test(s)) return true;
+  if (/\bBearer\s+[A-Za-z0-9._~+/-]{16,}/i.test(s) || /(?:(?<![\w-])eyJ[A-Za-z0-9_-]{10,}|\beyJ[A-Za-z0-9_-]{10,300})\.[A-Za-z0-9_-]{10,}\./.test(s)) return true;
+  if (/\b[a-z][a-z0-9+.-]{0,40}:\/\/[^\s:@/]{1,100}:[^\s/@]{1,200}@/i.test(s) || /\bAuthorization["']?\s*[:=]\s*["']?(?:Basic|Token)\s+[A-Za-z0-9+/=._-]{8,}/i.test(s)) return true;
+  // ime spremenljivke okolja (DB_PASSWORD=..., MY_API_KEY: ...): »_« pred besedo za \b ni meja
+  // nasteto je, kaj je skrivnost: STORAGE_KEY, SORT_KEY in MAX_TOKEN niso; izraz v kodi (process.env.X, await f(), polje.value) in napis niso vrednost
+  for (const m of s.matchAll(/\b\w*(?:password|passwd|_pass|_pwd|secret|geslo|(?:api|private|access|secret|encryption|signing)_?key|(?:auth|access|refresh|bot|api|gh)_?token)["']?\s*[:=]\s*(?=(\S{3,200}[^\n]{0,80}))/gi)) if (!jeIzrazKode(m[1]!) || jeOkoljska(m[0], m[1]!)) return true;
+  // splosno ime okolja (GITHUB_TOKEN, DEPLOY_KEY) samo z vrednostjo iz crk in stevk brez locil
+  if (/\b[A-Z][A-Z0-9_]*_(?:TOKEN|KEY)["']?\s*[:=]\s*["']?(?=[A-Za-z]*\d)(?=\d*[A-Za-z])[A-Za-z0-9]{6,}(?![\w.(-])/.test(s)) return true;
+  if (/\b(?:geslo|gesla|password|passwd|pin|pincode|api[ _-]?key|apikey|token|secret|skrivnost|kljuc|ključ)\b\s*(?:je|is|:|=)\s*(?!(?:process|os|import|config|env)\.)\S{3,}/i.test(s)) return true;
   for (const { 0: niz, index } of s.matchAll(/[A-Za-z0-9+/_=-]{24,}/g)) {
     if (jePotIzBesed(niz, s.slice(index + niz.length, index + niz.length + 7))) continue;
     // Dolg nizek brez presledkov iz crk in stevk je skoraj zagotovo kljuc ali zeton.
@@ -102,7 +118,7 @@ export function jeSkrivnost(besedilo: string): boolean {
   // nz je besedilo brez nevidnih znakov, z zdruzenimi razmaknjenimi crkami (»G e s l o«) in leet (»gesl0«).
   // M2 popravki F10: razmaknjene stevke (»4 8 2 1«) in »p1n« (leet samo ob vsaj treh crkah) sta pred iskanjem zdruzeni.
   const nz = normalizirajBesedilo(s).replace(/\bp[1i!]n\b/g, "pin").replace(/\b\d(?:\s\d){3,}\b/g, (m) => m.replace(/\s/g, ""));
-  if (/\b(?:geslo|gesla|geslu|geslom|password|passwd|passw|pwd|pw|pin|pincode|passcode|kljuc|secret|skrivnost|token)\b(?:\s+[a-z0-9]+){0,4}?\s*(?:je|is|:|=|-)\s*(?=\S*\d)\S{3,}/.test(nz)) return true;
+  if (/\b(?:geslo|gesla|geslu|geslom|password|passwd|passw|pwd|pw|pin|pincode|passcode|kljuc|secret|skrivnost|token)\b(?:\s+[a-z0-9]+){0,4}?\s*(?:je|is|:|=|-)\s*(?=\S{0,200}\d)\S{3,}/.test(nz)) return true;
   if (/\b(?:pin|pincode|koda|kodo|code|geslo|password|pwd)\b(?:\s+(?:za|for|to|of)\s+[a-z0-9]+|\s+(?:koda|code))?\s*(?:je|is|:|=|-)?\s*\d{4,8}\b/.test(nz)) return true;
   // M2 popravki F10: »PIN kartice 4821«, »wifi geslo mojamacka123« (geslo + do dve besedi + zeton s crkami in stevkami), »Passwort ist hunter22«.
   if (/\b(?:pin|pincode|passcode|geslo|gesla|geslu|password|passwort|kennwort|contrasena|clave|pwd)\b(?:\s+[a-z]+){0,2}?\s*(?:je|is|ist|es|:|=|-)?\s*\d{4,8}\b/.test(nz)) return true;

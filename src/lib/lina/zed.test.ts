@@ -6,10 +6,20 @@ const okolje = { DISPLAY: ":0" };
 const klici: Array<[string, string[]]> = [];
 const zazeni = async (p: string, a: string[]) => (klici.push([p, a]), true);
 
-test("Zed se odpre z mapo kot enim argumentom", async () => {
+test("Zed se odpre v novem oknu, z mapo kot enim argumentom", async () => {
   klici.length = 0;
   assert.equal(await odpriVZedu("/home/x/Lina-naloge/moj projekt", { najdi: () => "/usr/bin/zed", zazeni, okolje, platforma: "linux" }), true);
-  assert.deepEqual(klici, [["/usr/bin/zed", ["/home/x/Lina-naloge/moj projekt"]]]);
+  assert.deepEqual(klici, [["/usr/bin/zed", ["-n", "/home/x/Lina-naloge/moj projekt"]]]);
+});
+
+test("ze odprta mapa ne dobi drugega okna: brez -n Zed pokaze njeno; ce ni znano, gre v novo", async () => {
+  klici.length = 0;
+  const o = { najdi: () => "/usr/bin/zed", zazeni, okolje, platforma: "linux" as const };
+  const vprasane: string[] = [];
+  for (const izid of [true, false, null]) assert.equal(await odpriVZedu("/home/x/p", { ...o, zeOdprta: async (m) => (vprasane.push(m), izid) }), true);
+  assert.equal(await odpriVZedu("/home/x/p", { ...o, zeOdprta: async () => { throw new Error("x"); } }), true);
+  assert.deepEqual(klici.map((k) => k[1]), [["/home/x/p"], ["-n", "/home/x/p"], ["-n", "/home/x/p"], ["-n", "/home/x/p"]]);
+  assert.deepEqual(vprasane, ["/home/x/p", "/home/x/p", "/home/x/p"]);
 });
 
 // poti so posixove; na Windows Lina Zeda se ne isce (zed.server.ts, shortcut)

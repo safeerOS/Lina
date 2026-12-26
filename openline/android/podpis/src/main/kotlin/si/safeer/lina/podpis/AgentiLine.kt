@@ -46,6 +46,9 @@ data class NalogaAgenta(
     val predlogTock: String? = null,
 )
 
+/** Kaj caka dodeljena naloga, ki ji je pogoj ze minil: MESTO = tece ze najvec nalog hkrati, USTAVLJENO = »Ustavi vse«. */
+enum class CakanjeNaloge { MAPA, ODCEP, DISK, USTAVLJENO, MESTO }
+
 /**
  * [mape] = dovoljene mape za izbiro. [mapeRacunalnika] = racunalnik jih je poslal sam (polje »mape«); sicer so to mape, ki so ze
  * v vrsti (racunalnik jih je ob dodelitvi sprejel) - telefon prostega vnosa poti ne ponuja.
@@ -239,6 +242,16 @@ object AgentiLine {
             tocke = tocke(o.objAliNull("tocke")),
             predlogTock = o.nizAliNull("predlogTock")?.also { if (it != "napaka" && !ID.matches(it)) slabo() },
         )
+    }
+
+    /** Razlogi razporejevalnika (claude-naloge.server.ts), ob katerih naloga ostane dodeljena; polne meje ne zapise. null = ne caka ali neznan razlog. */
+    fun cakanje(n: NalogaAgenta): CakanjeNaloge? = if (n.stanje != "dodeljeno") null else when (n.razlog) {
+        "mapa-zasedena" -> CakanjeNaloge.MAPA
+        "caka-odcep" -> CakanjeNaloge.ODCEP
+        "prostor" -> CakanjeNaloge.DISK
+        "zaveza" -> CakanjeNaloge.USTAVLJENO
+        null -> CakanjeNaloge.MESTO.takeIf { n.pogoj?.vrsta == "zdaj" }
+        else -> null
     }
 
     /** Odgovor GET /agent-naloge; null = neveljaven (zavrze se ves). */

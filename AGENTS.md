@@ -1057,6 +1057,15 @@ Merilo za vsako novo besedilo in vsak popravek glasu; kar je ze izpolnjeno, je o
   200 000 znakov ali skriti znaki, telefon nad 4000 znakov), se lahko samo zavrne. Odobritev gre agentu sele po zapisu v dnevnik odlocitev (vprasanja-agentov-odlocitve.jsonl, 0600, predogled brez ocitnih
   skrivnosti + zgostitev vnosa); brez zapisa je zavrnitev. Odgovor 202 pride tudi takrat, zato telefon »Dovoljeno« pokaze sele, ko mu
   naslednje podpisano branje stanja vrne »dovoljeno«; ce stanja ne prebere, pove »Odgovor je poslan, izida se ni mogoce prebrati«.
+- **Konec naloge na telefonu (0.2.65):** ko se konca naloga na racunalniku, ki jo je telefon videl teci ob dveh poizvedbah v ozadju
+  (ob budnem telefonu priblizno minuta, v mirovanju tudi 10 do 20 minut), enkrat obvesti »Naloga na racunalniku je koncana / ni dokoncana« z
+  imenom racunalnika, brez vsebine naloge. Ne obvesti, ko je aplikacija odprta, ko Lina na svojem zaslonu z novim ciljem dela naprej, in za
+  pogovore v Zedu. Vsaka ustavitev ali preklic s telefona (`HttpPovezavaZLino.ustavitev`) in »Zavrni« na vprasanju Lininega zaslona zacneta spremljanje znova, se preden je ukaz oddan; velja za vse
+  naloge in racunalnike, zato izostane tudi obvestilo o drugi nalogi, ki se konca, preden jo telefon spet vidi teci ob dveh poizvedbah. Spremljanje
+  je samo v pomnilniku: konca med ponovnim zagonom telefona ali Line na racunalniku ne javi.
+- **Zakaj dodeljena naloga caka:** kode razporejevalnika `mapa-zasedena`, `caka-odcep`, `prostor` in `zaveza` telefon pove v svojem jeziku
+  (`AgentiLine.cakanje`); brez kode in s pogojem »zdaj« caka na prosto mesto. Neznano kodo pokaze tako, kot je prisla. Koda je razlog zadnjega
+  poskusa zagona: ce naloga nato caka samo se na prosto mesto, racunalnik stare kode ne pocisti, zato besedilo pri »Ustavi vse« pove »ce je se vklopljeno«.
 - PREOSTALO: kar Claude Code dovoli privzeto brez vprasanja (branje v delovni mapi), ne pride v Lino; pravila allow iz nastavitev
   se od pregleda 0213 (A3, --restricted) ne uporabijo. Stanje zagonov je v pomnilniku
   procesa Line. Pogodba orodja za dovoljenja (vnos tool_name/input, odgovor behavior allow+updatedInput / deny+message) in MCP_TOOL_TIMEOUT
@@ -2550,3 +2559,50 @@ Lastnik: »Predenj se konekst izteče določi varbo mejo da shrani podatke v bin
 - Za uskladitev s telefonom (se ni narejena): `id` = `<naloga>/<oznaka>/<vrsta>`, `ura` narasca, `naprava`, `izbrisano`. Izbris naloge in »izbriši
   spomin« odstranita vsebino, ostane samo sled izbrisa.
 - Preizkusi: `kontekst.test.ts`, `kontekst-dolga-naloga.test.ts` (200 korakov, SIGKILL v podprocesu).
+
+
+## Lina v Zedu: agent, okno, posodobitev (lastnik 25. in 26. 12. 2026, 0.2.65)
+
+Zed je locen program (GPL-3.0-or-later): Lina ga zazene in z njim govori po javnem protokolu, njegove kode ne vsebuje. V njegovo bazo in
+v tuje kljuce nastavitev ne pise; `auto_update` se ne dotika.
+
+- **Agent** (`scripts/lina-acp.mts`, `zed-acp.ts` brez diska in omrezja, `zed-acp.server.ts` odvisnosti): Agent Client Protocol v1 po stdio.
+  Obstojeco datoteko spremeni samo z natancnimi zamenjavami STARO -> NOVO; zapis uporabnik vidi kot razliko in ga dovoli (ali enkrat vse
+  spremembe datotek v tem pogovoru). Kar ni zapisano, Lina po odgovoru nasteje. Ukazov v Zedu ne zaganja.
+- **Del datoteke z diska gre modelu samo skozi zakrivanje CELE datoteke** (`zakriteVrstice`): izrez iz sredine zasebnega kljuca nima glave, po
+  kateri bi ga izhodni filter prepoznal. Izsek iz urejevalnika (neshranjen, zamaknjen ali zunaj projekta) zakrije `zakrijIzsek` po vsebini.
+  Tudi zacetek velike datoteke se reze sele iz zakrite vsebine. V nastavitvah (json, yaml, env, ini ...) se zakrije vrednost ob imenih iz
+  `SKRIVNO_IME` v oblikah iz preizkusa »matrika nastavitev«. V kodi in skriptah samo `IME=vrednost` (velike crke, tik za enacajem), geslo v narekovajih s stevko
+  ali znakom in dolg nakljucen niz; drugo ostane, da ga Lina lahko spremeni (golo ime, `password = user.password`, povsod zakrije ze skupni filter). Sestavljena imena (`showPassword`, `DB_PASSWORD`) zakriva SAMO `zed-acp.ts`:
+  skupni izhodni filter gre cez vsak klic modela in vrste datoteke ne pozna, zato bi v programerski nalogi `[GESLO]` pristal v Lininem programu (pri golih imenih to ustavi `programerska-naloga.server.ts`: datoteke z vec oznakami
+  kot prej ne zapise).
+  To je dodatna zascita, ne zagotovilo: skrivnosti ne sodijo v datoteke, ki jih Lina v Zedu bere. ZNANE OMEJITVE (vrednost, TUDI DOLGA, gre modelu nezakrita):
+  imena `passwords`, `tokens`, `APP_KEY`, `SECRET_KEY_BASE`, `jwt_key`, `passcode`, `psk`, `salt`, `auth`, `DB_PASSWORD_PROD`, `token2` (pri `APP_KEY`, `jwt_key` in
+  `auth` samo, ce ni videti nakljucna); par `name:`/`value:` (Kubernetes) in `key=`/`value=` (.NET); vrednost za sidrom ali oznako YAML, za prazno vrstico ali komentarjem in v
+  naslednji vrstici JSON ali TOML; ostanek za prvo besedo, pri vec besedah iz samih crk v narekovajih pa cela vrednost; stevilo do 6 mest (razen `DB_PASSWORD=1234`);
+  `curl -u ime:geslo`, `mysql -pgeslo`, `$(echo geslo)`, netrc; v kodi geslo brez narekovajev in geslo iz samih crk. Obratno se v nastavitvah zakrije tudi
+  `secret: ime-skrivnosti`, `"jsonwebtoken": "^9"`, `lowpass: auto`: take vrstice Lina ne more zamenjati (nic se ne zapise). Seznama ne siri po eno ime:
+  naslednji korak je odlocitev, ali se zakrijejo vse vrednosti nastavitev ali Lina pred posiljanjem vprasa. Konec bloka nosi oznako poteze, da ga vsebina datoteke ne more ponarediti. Novo branje delov gre po eni od teh poti; preizkus je
+  `zed-acp-seje.test.ts` (»zasebni kljuc«, »skrivnosti po vrsti datoteke«). Vzorec v filtru, ki dobi celo tujo datoteko, mora biti linearen (preizkus »tuja datoteka ne more ustaviti filtra«).
+- **Pogovor prezivi proces** (`zed-acp-seje.server.ts`, `<podatki>/zed-seje`): shrani se ob zacetku poteze, po vsaki zapisani datoteki in na
+  koncu. Skrivnosti se odstranijo pred rezanjem. Nalaganje samo prikaze in obnovi kontekst: nedokoncane naloge nikoli ne nadaljuje samo.
+  Izklopljen spomin nalog ustavi zapis; ze shranjene pogovore uporabnik v Zedu se vidi in izbrise. Hrani se
+  zadnjih 1000 pogovorov; starejse Lina odstrani sama.
+- **Orodja MCP, ki jih uporabnik nastavi v Zedu** (lastnik: »delati z zed to vkljucuje tudi dovoljenje za MCP«): brez vprasanja samo orodje, ki ga
+  streznik oznaci kot bralno IN brez spleta IN brez unicevanja (`readOnlyHint`, `openWorldHint: false`, `destructiveHint` ni true). Ostala vprasajo
+  enkrat (lastnik: »če enkrat reče lastnik da dovoli ima lina dovoljenje da naredi«): »Dovoli« velja naprej za natanko to orodje v tem projektu,
+  »Samo tokrat« za en klic. Odtis zajame ukaz, argumente, okolje, opis, shemo in oznako: spremenjeno orodje
+  vprasa znova, tudi ce se streznik zamenja sredi pogovora. »prekliči dovoljenja« velja takoj v vseh pogovorih tega projekta. Oznake streznika so njegova
+  trditev, ne dokaz. Trajno dovoljenje ne vidi vsebine: skripta ali paket na isti poti se lahko spremeni, nov projekt na isti poti podeduje dovoljenja (sprejeto,
+  ker odtis vsebine paketa ni mogoc). Razsiritev tega pravila (npr. na orodja s spletom) samo z lastnikovim »da«.
+- **Okno** (`zed-okno.server.ts`): Lina mapo odpre v novem oknu (`-n`), ze odprto pa brez `-n`, da ne dobi drugega okna: ali je odprta, pove
+  Zedova baza (`odprtaVZedu`, samo za branje; velja tudi za mape, ki jih Zed ob zagonu obnovi). Neodprta mapa brez `-n` zamenja vsebino
+  lastnikovega zadnjega okna. Po koncu naloge zapre SAMO okno, ki ga je odprla sama in ga lastnik ni uporabil (odprta datoteka, sporocilo
+  kateremukoli agentu v Zedu, terminal). Okna si ne zapomni, ce ima Zed odprto se drugo mapo z istim imenom ali baza ni berljiva: naslov ju ne loci. Okno v ospredju zapre sele, ko sta miska in tipkovnica 2 min pri miru. Okno, ki si ga deli vec nalog,
+  zapre zadnja; naloga, ki se po 24 h ne konca, ga pusti; v dvomu ostane. Zapira samo `wmctrl -ic`; `xdotool windowclose` in `windowkill` okno unicita in sta prepovedana. Veljajo lastnikova stikala
+  zaslona in »Ustavi vse«.
+- **Posodobitev** (`zed-posodobitev.server.ts`): samo na lastnikov ukaz v oknu Line, samo uradni arhiv v domaci mapi, samo ko je Zed zaprt.
+  Vsota z GitHuba je dokaz celovitosti, ne pristnosti. Prejsnja razlicica ostane v `zed.app.lina-prej`.
+- **Telefon** (`zed-delo.server.ts`, `ZedLine.kt`): telefon vidi projekt, nalogo in korak, nikoli vsebine datotek ali argumentov orodij. Od absolutne poti ostane ime
+  datoteke (ob presledku v poti zunaj domace mape tudi del map), pot od `~` ostane. Dovoljenja se potrdijo v Zedu. Oznake vrstic »Projekt:«, »Naloga:«, »Dela:«, »Čaka:« in ime teka `zed-<id>` so dogovor obeh datotek: spremeni ju hkrati.
+- **Preizkusi** z zacasnim HOME in TMPDIR (ime brez pike) in brez kljucev v okolju; prave `~/.config/zed` in `~/.local/share/zed` ne berejo in ne pisejo.
