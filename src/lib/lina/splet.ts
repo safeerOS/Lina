@@ -184,8 +184,25 @@ function ipv4IzParov(hi: number, lo: number): string {
 }
 
 /**
- * IPv6: poleg zasebnih/lokalnih (::, ::1, fc00::/7, fe80::/10, ff00::/8) so prepoznani tudi prehodi, ki nosijo IPv4:
- * mapirani ::ffff:a.b.c.d, NAT64 64:ff9b::/96, 6to4 2002::/16 in Teredo 2001::/32 (streznik in odjemalec). Vdelani IPv4
+ * Naslovi IPv4, ki jih nosi naslov IPv6: ::a.b.c.d, mapirani ::ffff:a.b.c.d, SIIT ::ffff:0:a.b.c.d, NAT64 64:ff9b::/96, 6to4 2002::/16 in
+ * Teredo 2001::/32 (streznik in odjemalec, ta je obrnjen z XOR 0xffff). Prazno, ce naslov IPv4 ne nosi.
+ */
+export function vdelaniIpv4(ip: string): string[] {
+  const n = razsiriIpv6(ip);
+  if (!n) return [];
+  const zadnji = ipv4IzParov(n[6], n[7]);
+  if (n.slice(0, 4).every((x) => x === 0)) {
+    const [a, b] = [n[4], n[5]];
+    return (a === 0 && (b === 0 || b === 0xffff)) || (a === 0xffff && b === 0) ? [zadnji] : [];
+  }
+  if (n[0] === 0x64 && n[1] === 0xff9b && n.slice(2, 6).every((x) => x === 0)) return [zadnji];
+  if (n[0] === 0x2002) return [ipv4IzParov(n[1], n[2])];
+  if (n[0] === 0x2001 && n[1] === 0) return [ipv4IzParov(n[2], n[3]), ipv4IzParov(n[6] ^ 0xffff, n[7] ^ 0xffff)];
+  return [];
+}
+
+/**
+ * IPv6: poleg zasebnih/lokalnih (::, ::1, fc00::/7, fe80::/10, ff00::/8) so prepoznani tudi prehodi, ki nosijo IPv4 (vdelaniIpv4). Vdelani IPv4
  * mora biti javen, sicer je naslov zaseben - javni naslovi prek prehodov ostanejo dovoljeni. Vse zunaj 2000::/3 (globalni
  * unicast) zavrnemo, ker javnega gostitelja tam ni.
  */
@@ -194,24 +211,13 @@ function zasebniIpv6(ip: string): boolean {
   if (!n) return true;
   if (n.every((x) => x === 0)) return true; // ::
   if (n.slice(0, 7).every((x) => x === 0) && n[7] === 1) return true; // ::1
-  if (n.slice(0, 6).every((x) => x === 0)) return zasebniIpv4(ipv4IzParov(n[6], n[7])); // ::a.b.c.d
-  if (n.slice(0, 5).every((x) => x === 0) && n[5] === 0xffff) return zasebniIpv4(ipv4IzParov(n[6], n[7])); // ::ffff:a.b.c.d
-  if (n.slice(0, 4).every((x) => x === 0) && n[4] === 0xffff && n[5] === 0) return zasebniIpv4(ipv4IzParov(n[6], n[7])); // ::ffff:0:a.b.c.d (SIIT)
+  const v4 = vdelaniIpv4(ip);
+  if (v4.length) return v4.some(zasebniIpv4);
   if ((n[0] & 0xfe00) === 0xfc00) return true; // fc00::/7
   if ((n[0] & 0xffc0) === 0xfe80) return true; // fe80::/10
   if ((n[0] & 0xffc0) === 0xfec0) return true; // fec0::/10 (zastarel site-local)
   if ((n[0] & 0xff00) === 0xff00) return true; // ff00::/8 multicast
-  if (n[0] === 0x64 && n[1] === 0xff9b) {
-    if (n[2] === 0 && n[3] === 0 && n[4] === 0 && n[5] === 0) return zasebniIpv4(ipv4IzParov(n[6], n[7])); // 64:ff9b::/96 NAT64
-    if (n[2] === 1) return true; // 64:ff9b:1::/48 lokalna raba NAT64 (RFC 8215)
-  }
-  if (n[0] === 0x2002) return zasebniIpv4(ipv4IzParov(n[1], n[2])); // 2002::/16 6to4
-  if (n[0] === 0x2001 && n[1] === 0) {
-    // Teredo: streznik v bitih 32-63, odjemalec je v zadnjih 32 bitih obrnjen (XOR 0xffff).
-    const streznik = zasebniIpv4(ipv4IzParov(n[2], n[3]));
-    const odjemalec = zasebniIpv4(ipv4IzParov(n[6] ^ 0xffff, n[7] ^ 0xffff));
-    return streznik || odjemalec;
-  }
+  if (n[0] === 0x64 && n[1] === 0xff9b && n[2] === 1) return true; // 64:ff9b:1::/48 lokalna raba NAT64 (RFC 8215)
   if (n[0] === 0x2001 && n[1] === 0xdb8) return true; // 2001:db8::/32 dokumentacija
   if (n[0] === 0x3fff && (n[1] & 0xf000) === 0) return true; // 3fff::/20 dokumentacija (RFC 9637)
   if ((n[0] & 0xe000) !== 0x2000) return true; // zunaj 2000::/3

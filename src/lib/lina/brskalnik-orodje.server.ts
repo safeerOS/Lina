@@ -5,8 +5,10 @@
  * - Privzeti pogon uporabi leni dinamicni uvoz playwright v svezem izoliranem kontekstu brez uporabnikovega profila.
  * - Ves promet Chromiuma gre skozi krajevnega posrednika (brskalnik-posrednik.server.ts), ki preveri vsak skok in vsako povezavo.
  */
-import { zazeniPosrednika } from "./brskalnik-posrednik.server.ts";
-import { razresiDns } from "./splet-povezava.server.ts";
+import { homedir } from "node:os";
+import { vObehJezikih } from "./besedila.ts";
+import { posrednikPodjetja, zazeniPosrednika } from "./brskalnik-posrednik.server.ts";
+import { jeVOmrezjuRacunalnika, razresiDns } from "./splet-povezava.server.ts";
 import { jeZasebniIp } from "./splet.ts";
 import { odlocitevZaStran } from "./strani-dovoljenja.server.ts";
 import { vsebinaStraniKotPodatek, type OdlocitevStrani } from "./strani-dovoljenja.ts";
@@ -18,6 +20,24 @@ export const BRSKALNIK_NAJVEC_ZNAKOV = 8000;
 export const BRSKALNIK_TRDA_MEJA_ZNAKOV = 32_000;
 /** Najdaljse cakanje, da stran po domcontentloaded narise vsebino in se omrezje umiri. */
 export const BRSKALNIK_UMIRJANJE_MS = 5000;
+/** Rok ene poizvedbe DNS. Daljsi od 5 s, ko sistem po molku prvega streznika DNS vprasa drugega. */
+export const BRSKALNIK_ROK_DNS_MS = 8000;
+
+const dnsVTeku = new Map<string, Promise<string[]>>();
+let dnsVrsta: Promise<unknown> = Promise.resolve();
+/**
+ * Brskalnik sistemski DNS sprasuje po eno ime naenkrat. Klica getaddrinfo ni mogoce preklicati, Node pa zanj uporabi najvec dve niti za
+ * ves proces: stran s pocasnim imenom bi s stotimi zahtevami ustavila DNS vsem delom Line. Poizvedba, ki ji je v vrsti potekel rok, odpade.
+ */
+function razresiPoVrsti(gostitelj: string): Promise<string[]> {
+  const tece = dnsVTeku.get(gostitelj);
+  if (tece) return tece;
+  const rok = Date.now() + BRSKALNIK_ROK_DNS_MS;
+  const delo = dnsVrsta.then(() => (Date.now() < rok ? razresiDns(gostitelj) : Promise.reject(new Error("DNS: potekel rok v vrsti.")))).finally(() => dnsVTeku.delete(gostitelj));
+  dnsVTeku.set(gostitelj, delo);
+  dnsVrsta = delo.catch(() => undefined);
+  return delo;
+}
 
 export type MoznostiPreverbeUrl = {
   dir?: string;
@@ -40,11 +60,14 @@ function jeLokalniTestniGostitelj(gostitelj: string): boolean {
  * Preveri, ali je URL dovoljen za brskalnik:
  * 1. samo https: (ali http: izkljucno za lokalni testni streznik, ce je dovoliLokalniTest === true),
  * 2. izvor mora biti dovoljen v strani-dovoljenja.server.ts (privzeto zavrnjeno),
- * 3. noben razreseni IP ne sme biti zaseben/lokalen (razen pri dovoliLokalniTest na loopbacku).
+ * 3. noben razreseni IP ne sme biti zaseben/lokalen ali v omrezju tega racunalnika (razen pri dovoliLokalniTest na loopbacku).
+ * izPotrdila: naslov izdajatelja iz potrdila obiskane strani (AIA). Tam je po standardu navaden http in ni na seznamu strani, zato
+ * tocki 1 in 2 zanj ne veljata; tocka 3 velja enako. Dovoljena so samo vrata 80: potrdilo ne sme izbirati storitve na tujem gostitelju.
  */
 export async function preveriUrlBrskalnika(
   surovUrl: string,
   moznosti: MoznostiPreverbeUrl = {},
+  izPotrdila = false,
 ): Promise<IzidPreverbeUrl> {
   if (typeof surovUrl !== "string" || !surovUrl.trim()) {
     return { ok: false, razlog: "Prazen URL." };
@@ -60,29 +83,29 @@ export async function preveriUrlBrskalnika(
   }
 
   const dovoliLokal = moznosti.dovoliLokalniTest === true && jeLokalniTestniGostitelj(url.hostname);
-  if (url.protocol !== "https:" && !(dovoliLokal && url.protocol === "http:")) {
+  if (izPotrdila ? url.protocol !== "http:" : url.protocol !== "https:" && !(dovoliLokal && url.protocol === "http:")) {
     return { ok: false, razlog: `Shema ${url.protocol} ni dovoljena v brskalniku.` };
   }
+  if (izPotrdila && url.port && !dovoliLokal) return { ok: false, razlog: "Naslov izdajatelja ni na vratih 80." };
 
   const preveriStran = moznosti.preveriStran ?? ((izvor: string) => odlocitevZaStran(izvor, moznosti.dir));
-  const odl = await preveriStran(url.origin);
-  if (!odl.sme) {
+  if (!izPotrdila && !(await preveriStran(url.origin)).sme) {
     return { ok: false, razlog: "Spletna stran ni na seznamu dovoljenih strani." };
   }
 
-  const dnsFn = moznosti.razresiDns ?? razresiDns;
+  const dnsFn = moznosti.razresiDns ?? razresiPoVrsti;
   let ips: string[];
   try {
-    ips = await dnsFn(url.hostname);
+    ips = await doRoka(dnsFn(url.hostname.replace(/^\[|\]$/g, "")), BRSKALNIK_ROK_DNS_MS);
   } catch {
-    return { ok: false, razlog: "Razresitev DNS za gostitelja ni uspela." };
+    return { ok: false, razlog: posrednikPodjetja(url) ? vObehJezikih("brskalnikPodjetjeDns") : "Razresitev DNS za gostitelja ni uspela." };
   }
   if (!Array.isArray(ips) || ips.length === 0) {
     return { ok: false, razlog: "Gostitelj nima razresenega IP naslova." };
   }
   if (!dovoliLokal) {
     for (const ip of ips) {
-      if (jeZasebniIp(ip)) {
+      if (jeZasebniIp(ip) || jeVOmrezjuRacunalnika(ip)) {
         return { ok: false, razlog: "Dostop do zasebnega ali lokalnega IP naslova je blokiran (SSRF)." };
       }
     }
@@ -102,7 +125,10 @@ export type StranBrskalnika = {
 };
 
 export type PogonBrskalnika = {
-  odpriIzoliranoStran(preveriNavigacijo: (url: string) => Promise<IzidPreverbeUrl>, rokMs: number): Promise<StranBrskalnika>;
+  odpriIzoliranoStran(
+    preveriNavigacijo: (url: string, izPotrdila?: boolean) => Promise<IzidPreverbeUrl>,
+    rokMs: number,
+  ): Promise<StranBrskalnika>;
 };
 
 export type MoznostiBrskalnika = MoznostiPreverbeUrl & {
@@ -128,7 +154,7 @@ export type OdprtaStran = {
   vzorciVbrizga: string[];
 };
 
-function preglejVsebinoStrani(surovo: string, izvor: string, najvecZnakov: number): {
+export function preglejVsebinoStrani(surovo: string, izvor: string, najvecZnakov: number): {
   besedilo: string;
   nezaupano: boolean;
   vzorciVbrizga: string[];
@@ -148,9 +174,15 @@ function preglejVsebinoStrani(surovo: string, izvor: string, najvecZnakov: numbe
 
 /** Povzetek Playwrighta ali izvirnik Chromiuma: vse napake zagona peskovnika na Linuxu javi zygote_host_impl_linux.cc (tudi zavrnjen chroot). */
 const NAPAKA_PESKOVNIKA = /sandboxing failed|SUID sandbox|zygote_host_impl_linux/i;
-const NI_PESKOVNIKA =
-  "Brskalnik se ni zagnal, ker varnostni peskovnik Chromiuma na tem računalniku ni na voljo. Brez peskovnika ga Lina ne zažene. " +
-  "V Ubuntuju ga skrbnik dovoli s pravilom AppArmor za ta brskalnik, v vsebniku z dovoljenjem za uporabniške imenske prostore.";
+
+/**
+ * Brskalnika na tem racunalniku ni mogoce zagnati (ni peskovnika, ni namescen). Samo ob tej napaki sme klicatelj isto stran prebrati
+ * brez brskalnika; zavrnitev preverbe ali napaka strani nista ta napaka.
+ */
+export class BrskalnikaNi extends Error {}
+
+/** Podrobnost je prva vrstica napake brez domace mape (ime uporabnika ne sme v pogovor z modelom). */
+const seNiZagnal = (podrobnost: string) => new BrskalnikaNi(`${vObehJezikih("brskalnikNiZagnan")} (${podrobnost.split("\n")[0].replaceAll(homedir(), "~")})`);
 
 /** page.title() in evaluate() nimata svojega roka: stran z neskoncno zanko bi klic drzala za vedno. */
 function doRoka<T>(delo: Promise<T>, ms: number): Promise<T> {
@@ -172,7 +204,7 @@ export function ustvariPlaywrightPogon(): PogonBrskalnika {
       try {
         pw = await import("playwright");
       } catch {
-        throw new Error("Playwright ni namescen ali dosegljiv.");
+        throw seNiZagnal("Playwright ni namescen ali dosegljiv.");
       }
       const posrednik = await zazeniPosrednika(preveriNavigacijo);
       const browser = await pw.chromium
@@ -181,12 +213,13 @@ export function ustvariPlaywrightPogon(): PogonBrskalnika {
           chromiumSandbox: true,
           // <-loopback>: tudi 127.0.0.1 in localhost gresta skozi posrednika
           proxy: { server: posrednik.naslov, bypass: "<-loopback>", username: posrednik.uporabnik, password: posrednik.geslo },
-          args: ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"], // WebRTC ne sme mimo posrednika po UDP
+          // WebRTC ne sme mimo posrednika po UDP; prvo ime bere chrome-headless-shell, drugo polni Chromium
+          args: ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--webrtc-ip-handling-policy=disable_non_proxied_udp"],
         })
         .catch(async (error: unknown) => {
           await posrednik.zapri();
           // nikoli ponovni zagon brez peskovnika
-          throw NAPAKA_PESKOVNIKA.test(String(error)) ? new Error(NI_PESKOVNIKA) : error;
+          throw NAPAKA_PESKOVNIKA.test(String(error)) ? new BrskalnikaNi(vObehJezikih("brskalnikBrezPeskovnika")) : seNiZagnal(error instanceof Error ? error.message : String(error));
         });
       browser.once("disconnected", () => void posrednik.zapri());
       let zadnjaNavigacija = "";
@@ -224,6 +257,7 @@ export function ustvariPlaywrightPogon(): PogonBrskalnika {
       return {
         async odpri(url, timeout) {
           const rok = Date.now() + timeout;
+          zadnjaNavigacija = url;
           try {
             await page.goto(url, { waitUntil: "domcontentloaded", timeout });
             // Strani JavaScript vsebino narisejo sele po load. Iztek ni napaka: bere se, kar je. (timeout 0 bi pomenil brez roka.)
@@ -236,8 +270,10 @@ export function ustvariPlaywrightPogon(): PogonBrskalnika {
             if (page.url().startsWith("chrome-error:")) throw new Error("Stran med nalaganjem preusmeri na naslov, ki se ne odpre.");
           } catch (error) {
             // zavrnjen skok: namesto splosne napake predora povemo razlog preverbe
-            const po = await preveriNavigacijo(zadnjaNavigacija || url);
-            throw po.ok ? error : new Error(`Preusmeritev zavrnjena: ${po.razlog}`);
+            const po = await preveriNavigacijo(zadnjaNavigacija);
+            if (!po.ok) throw new Error(`Preusmeritev zavrnjena: ${po.razlog}`);
+            const razlog = posrednik.razlog(po.url.hostname);
+            throw razlog ? new Error(razlog) : error;
           }
           return { koncniUrl: page.url(), naslov: await doRoka(page.title(), Math.max(1000, rok - Date.now())) };
         },
@@ -261,6 +297,8 @@ export function ustvariPlaywrightPogon(): PogonBrskalnika {
           return page.url();
         },
         async zapri() {
+          // najprej posrednik: »disconnected« ne pride, ce se brskalnik ne odzove, in cakanja na posrednika ne prinese
+          await posrednik.zapri();
           await context.close().catch(() => undefined);
           await browser.close().catch(() => undefined);
         },
@@ -290,7 +328,7 @@ export class IzoliranBrskalnik {
     if (this.stran) return this.stran;
     const pogon = this.moznosti.pogon ?? ustvariPlaywrightPogon();
     this.stran = await pogon.odpriIzoliranoStran(
-      (url) => preveriUrlBrskalnika(url, this.moznosti),
+      (url, izPotrdila) => preveriUrlBrskalnika(url, this.moznosti, izPotrdila),
       this.rokMs,
     );
     return this.stran;

@@ -4,12 +4,30 @@
  */
 import { lookup } from "node:dns/promises";
 import https from "node:https";
+import { BlockList, isIPv6 } from "node:net";
+import { networkInterfaces } from "node:os";
 import { t } from "./besedila.ts";
-import { LINA_AGENT, type SpletOdgovor, type SpletZahteva } from "./splet.ts";
+import { LINA_AGENT, vdelaniIpv4, type SpletOdgovor, type SpletZahteva } from "./splet.ts";
 
 export async function razresiDns(gostitelj: string): Promise<string[]> {
   const zapisi = await lookup(gostitelj, { all: true, verbatim: true });
   return zapisi.map((z) => z.address);
+}
+
+/**
+ * Naslov v omrezju tega racunalnika, tudi ce je javen (javni IPv4 streznika, globalni IPv6 doma): kaze nanj ali na sosednjo napravo.
+ * jeZasebniIp (splet.ts) tega ne more vedeti, ker pozna samo stalne obsege. Naslov IPv4, vdelan v IPv6, velja enako. Obseg /0 ali neznan
+ * obseg (cidr null) ne pove nicesar, sam naslov vmesnika pa vedno. Javni naslov usmerjevalnika pred NAT od tu ni viden.
+ */
+export function jeVOmrezjuRacunalnika(ip: string): boolean {
+  const omrezja = new BlockList();
+  for (const v of Object.values(networkInterfaces()).flatMap((x) => x ?? [])) {
+    const predpona = Number(v.cidr?.split("/")[1]);
+    const vrsta = isIPv6(v.address) ? "ipv6" : "ipv4";
+    omrezja.addAddress(v.address, vrsta);
+    if (predpona > 0) omrezja.addSubnet(v.address, predpona, vrsta);
+  }
+  return [ip, ...vdelaniIpv4(ip)].some((x) => omrezja.check(x, isIPv6(x) ? "ipv6" : "ipv4"));
 }
 
 /** HTTPS na tocno podan IP. SNI ostane gostitelj. Drugega DNS ni. */
