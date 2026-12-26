@@ -91,6 +91,20 @@ export function naslovaLastnika(zgodovina: readonly SporociloAsistenta[], novo: 
   return [...zgodovina.filter((s) => s.vloga === "lastnik" && !s.izPovezaveOS).map((s) => s.besedilo), novo].flatMap((b) => (b.length <= 200_000 ? klikljiviNaslovi(b) : []));
 }
 
+/**
+ * Odgovor svetovalca brez dejanj ([[ime: ...]]), potrditve n8n in nepreverjenih naslovov. Vsako ciscenje lahko z izrezom sestavi, kar bi
+ * drugo odstranilo (»https:/(n8n ID: 1)/tuje.example«), zato se ponavlja, dokler se besedilo se spreminja.
+ */
+export function ocistiOdgovorSvetovalca(besedilo: string, dovoljeniNaslovi: string[]): { besedilo: string; nepreverjeno: boolean } {
+  let nepreverjeno = false;
+  for (let zdaj = besedilo; ; ) {
+    const p = precistiVireOdgovora(zdaj, [], { dovoljeniNaslovi });
+    nepreverjeno ||= p.nepreverjeno.length > 0;
+    zdaj = brezOznak(brezOznakePotrditveN8n(p.besedilo));
+    if (zdaj === p.besedilo) return { besedilo: zdaj, nepreverjeno };
+  }
+}
+
 const DATOTEKA = "asistent.json";
 export const MEJA_SPOROCIL = 200;
 export const MEJA_BESEDILA = 2000;
@@ -1887,9 +1901,8 @@ async function asistentPogovorNotranji(
       const brezEnot = await ucenjeLHEnoteBrezDodatka(root, novo, zgodovina, (await razresiJezikUporabnika(root)) === "en");
       const opombe = [brezEnot, iz.ok ? await opombaIzpuscenih(zaOblak) : null].filter((x) => x).map((x) => `\n\n(${x})`).join("");
       if (!iz.ok) return { ok: false, sporocilo: iz.sporocilo, zgodovina };
-      const p = precistiVireOdgovora(iz.besedilo + opombe, [], { dovoljeniNaslovi: naslovaLastnika(zgodovina, izPovezaveOS ? "" : novo) });
-      // oznake in potrditev n8n zadnje: preverba virov izreze znake in sklice, zato ju lahko sele sestavi
-      return zakljuci(brezOznak(brezOznakePotrditveN8n(p.besedilo)), celo, { ...(zaSvetovalce.some((s) => zasebna.has(s)) ? { zasebno: true } : {}), ...(p.nepreverjeno.length ? { brezPreverjenihVirov: true } : {}) });
+      const p = ocistiOdgovorSvetovalca(iz.besedilo + opombe, naslovaLastnika(zgodovina, izPovezaveOS ? "" : novo));
+      return zakljuci(p.besedilo, celo, { ...(zaSvetovalce.some((s) => zasebna.has(s)) ? { zasebno: true } : {}), ...(p.nepreverjeno ? { brezPreverjenihVirov: true } : {}) });
     }
   }
   const izbranZaPogovor = (zasebnoLokalno ? nacrt?.red[0] : await pogovorBrain(root)) ?? nacrt?.red[0] ?? null;

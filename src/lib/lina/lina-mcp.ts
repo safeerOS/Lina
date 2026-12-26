@@ -222,21 +222,26 @@ export const veljavenIdKlica = (v: unknown): v is string => typeof v === "string
 export class RezalnikVrstic {
   private buf = "";
   private preskoci = false;
+  private zacetek = "";
   private readonly najvec: number;
   constructor(najvec: number) {
     this.najvec = najvec;
   }
-  dodaj(kos: string, naVrstico: (v: string) => void, naPredolgo: () => void): void {
+  dodaj(kos: string, naVrstico: (v: string) => void, naPredolgo: (zacetek: string) => void): void {
     this.buf += kos;
     for (;;) {
       const i = this.buf.indexOf("\n");
       if (i < 0) break;
       const v = this.buf.slice(0, i);
       this.buf = this.buf.slice(i + 1);
-      if (this.preskoci) { this.preskoci = false; naPredolgo(); } else if (v.length > this.najvec) naPredolgo();
+      if (this.preskoci) { this.preskoci = false; naPredolgo(this.zacetek); } else if (v.length > this.najvec) naPredolgo(v.slice(0, 500));
       else if (v.trim()) naVrstico(v);
     }
-    if (this.buf.length > this.najvec) { this.buf = ""; this.preskoci = true; }
+    if (this.buf.length > this.najvec) {
+      if (!this.preskoci) this.zacetek = this.buf.slice(0, 500);
+      this.buf = "";
+      this.preskoci = true;
+    }
   }
 }
 

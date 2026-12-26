@@ -32,7 +32,11 @@ beforeEach(() => {
   adc.pozabiZeton();
   adc.nastaviPridobitevZaPreizkus(async () => Promise.reject(Object.assign(new Error("invalid_grant"), { response: { data: { error: "invalid_grant" } } })));
   klicevOmrezja = 0;
-  globalThis.fetch = (async () => { klicevOmrezja += 1; throw new Error("omrezje v preizkusu ni dovoljeno"); }) as typeof fetch;
+  globalThis.fetch = (async (vhod: string | URL, init?: RequestInit) => {
+    // ogrevanje povezave (povezave.server.ts: prazen HEAD brez prijave in posnetka) tece v ozadju in ni klic oblaka
+    if (!(init?.method === "HEAD" && String(vhod).endsWith("/generate_204"))) klicevOmrezja += 1;
+    throw new Error("omrezje v preizkusu ni dovoljeno");
+  }) as typeof fetch;
 });
 afterEach(() => {
   globalThis.fetch = prejFetch;

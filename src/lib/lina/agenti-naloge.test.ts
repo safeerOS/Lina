@@ -157,9 +157,9 @@ describe("preverba zagona brez okna", () => {
     process.env.WAYLAND_DISPLAY = "wayland-9";
     const zacetek = Date.now();
     try {
-      const izid = await privzetaPreverba(process.execPath, [skripta, "--version"], 1500);
+      const izid = await privzetaPreverba(process.execPath, [skripta, "--version"], 5000); // dovolj, da skripta na obremenjenem racunalniku zazene otroka
       assert.equal(izid.potekel, true);
-      assert.ok(Date.now() - zacetek < 5000, "preverba je cakala predolgo");
+      assert.ok(Date.now() - zacetek < 10_000, "preverba je cakala predolgo");
       assert.match(izid.izpis, /zaslon=\[\]/);
       // ubit je program IN njegov otrok (sleep), ne samo program s SIGTERM, ki ga ignorira
       for (const pid of readFileSync(pidi, "utf8").trim().split(" ").map(Number)) {

@@ -598,7 +598,8 @@ function deliPoziva(s: StanjeNaloge, x: Strnitev | null, trdo: number): DeliPozi
     dobesedno -= b.length;
     const vrstica = `- (${v.oznaka}) ${b}`;
     prostor -= vrstica.length + 1;
-    if (prostor < 0) break;
+    // najnovejse (skrajsano na 300) ostane tudi brez prostora: je veljavno navodilo
+    if (prostor < 0 && lastnik.length) break;
     lastnik.unshift(vrstica);
   }
   const starejsih = vsa.length - lastnik.length;
