@@ -663,8 +663,12 @@ export function Lina2Okvir(props: Props) {
           <OgledZaslona />
 
           <main id="glavna-vsebina" tabIndex={-1} className="lina2-vsebina">
-            {aktivnaStran === "domov" && nacin === "osebna" && !(props.pravila.imeLastnika ?? "").trim() ? (
-              <ImeKartica onShranjeno={() => router.invalidate()} />
+            {aktivnaStran === "domov" && nacin === "osebna" && (!(props.pravila.imeLastnika ?? "").trim() || !props.pravila.spolLastnika) ? (
+              <ImeKartica
+                onShranjeno={() => router.invalidate()}
+                zacetnoIme={props.pravila.imeLastnika ?? ""}
+                zacetniTozilnik={props.pravila.imeLastnikaTozilnik ?? ""}
+              />
             ) : null}
             {aktivnaStran === "domov" ? (
               <DomovPanel

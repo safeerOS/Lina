@@ -26,6 +26,7 @@ import { randomBytes } from "node:crypto";
 import { hideSecret, callProvider, NAJVEC_ZNAKOV_VHODA, PROVIDER_TIMEOUT_MS } from "./providers.ts";
 import { brezIzmisljenegaSpleta, jeVprasanjeONapravi, KONEC_POVEDI, opombaNeizvedenega, opombaNepisanjaDatoteke, opombaNepopolnega, opombaNepreverjenega, trdiDejanje, trdiPisanjeDatoteke, trdiPreverjanje } from "./trditve-dejanj.ts";
 import { loadPravila } from "./pravila.server.ts";
+import { navodiloNagovora } from "./nagovor.ts";
 import { navodiloSkilov, SKILI_ASISTENTKE, znanjeTeme, type SkilAsistentke } from "./skili-asistentka.ts";
 import { SEZNAM_APLIKACIJ } from "./spletne-aplikacije.ts";
 import { arhivirajIzpadla, prikliciSpomin, stevecIzbrisaSpomina, zapisiIzmenjavo } from "./spomin-pogovor.server.ts";
@@ -174,7 +175,7 @@ export function sestaviAsistenta(
   skili: readonly SkilAsistentke[] = SKILI_ASISTENTKE,
   spomin = "",
   samoucenje = "",
-  opcije: { zdaj?: Date; najvecZnakov?: number; povzetek?: string; razlicica?: string | null; jezik?: "sl" | "en" } = {},
+  opcije: { zdaj?: Date; najvecZnakov?: number; povzetek?: string; razlicica?: string | null; jezik?: "sl" | "en"; nagovor?: string } = {},
 ): { system: string; text: string } {
   const ton = slog === "uradno" ? "Govori uradno in vljudno." : "Govori prijazno in sproščeno, a vljudno.";
   const lastnik = (navodila ?? "").trim().slice(0, 1500).replace(/[«»]/g, "");
@@ -185,7 +186,7 @@ export function sestaviAsistenta(
     : "";
   // O SEBI (naloga 11): razlicica iz namescenega paketa in funkcije; null = Lina pove, da razlicice ne pozna. Oba klica Line ga podata.
   const oSebi = opcije.razlicica === undefined ? "" : navodiloOSebi(opcije.razlicica);
-  const system = `${NAVODILO_ASISTENTA}${jezikNav}${navodiloSkilov(skili)}${skili === SKILI_ASISTENTKE ? SEZNAM_APLIKACIJ : ""} ${ton}${lastnik ? ` Navodila lastnika (ton in način dela): «${lastnik}»` : ""}${oSebi}${znanjeTeme(novo)}${spominDel}${samoucenje}`;
+  const system = `${NAVODILO_ASISTENTA}${jezikNav}${navodiloSkilov(skili)}${skili === SKILI_ASISTENTKE ? SEZNAM_APLIKACIJ : ""} ${ton}${opcije.nagovor ?? ""}${lastnik ? ` Navodila lastnika (ton in način dela): «${lastnik}»` : ""}${oSebi}${znanjeTeme(novo)}${spominDel}${samoucenje}`;
   // Cas je v spremenljivem delu (ne v system), da ostane stalni del enak med obrati.
   const zdaj = opcije.zdaj ?? new Date();
   const danDanes = datumLjubljana(zdaj);
@@ -2060,7 +2061,7 @@ async function asistentPogovorNotranji(
   odlociObrat(zasebenObrat);
   const napredniOdsek = odsekNaprednihNacinov(novo, jezik === "en" ? "en" : "sl");
   const lekcijeOdsek = await odsekLekcij(root, novo).catch(() => "");
-  const vhod = sestaviAsistenta(zaModel, celo, pravila.slog, pravila.navodila, SKILI_ASISTENTKE, trajno.spomin, `${uc.odsek}${popravkiPravila}${trajno.stroke}${enote}${trajno.graf}${napredniOdsek}${odsekDok}${lekcijeOdsek}`, { povzetek: trajno.povzetek, razlicica: await razlicicaLine(), jezik, najvecZnakov: okno });
+  const vhod = sestaviAsistenta(zaModel, celo, pravila.slog, pravila.navodila, SKILI_ASISTENTKE, trajno.spomin, `${uc.odsek}${popravkiPravila}${trajno.stroke}${enote}${trajno.graf}${napredniOdsek}${odsekDok}${lekcijeOdsek}`, { povzetek: trajno.povzetek, razlicica: await razlicicaLine(), jezik, najvecZnakov: okno, nagovor: navodiloNagovora(pravila.imeLastnika, pravila.spolLastnika, jezik === "en" ? "en" : "sl") });
   const sistemGlavni = vhod.system + NAVODILO_OZNAKE + ((await jeGradnjaVklopljena(root).catch(() => false)) ? NAVODILO_OZNAKE_GRADNJE : "") + (pravila.dodatki?.n8n === true ? NAVODILO_OZNAKE_N8N : "");
   // krog 2 (2) in svetovalec: tudi kandidati samodejne izbire (klicZNadomestnim) s podatkom v oknu brez brezplacnega modela
   const klicGlavni = async (b: typeof brain) => {
@@ -2519,7 +2520,7 @@ async function pogovorSPriponkami(
   const stroke = await odsekStrokPogovor(root, `${zahteva}\n${pripravljeno.besedila.map((b) => b.besedilo).join("\n")}`.slice(0, 50_000), samoNavadno);
   const jezik = await razresiJezikUporabnika(root);
   const lekcijeOdsek = await odsekLekcij(root, zahteva).catch(() => "");
-  const vhod = sestaviAsistenta(vidna, zaModel, pravila.slog, pravila.navodila, SKILI_ASISTENTKE, spomin, `${uc.odsek}${stroke}${lekcijeOdsek}`, { najvecZnakov: 100_000, razlicica: await razlicicaLine(), jezik });
+  const vhod = sestaviAsistenta(vidna, zaModel, pravila.slog, pravila.navodila, SKILI_ASISTENTKE, spomin, `${uc.odsek}${stroke}${lekcijeOdsek}`, { najvecZnakov: 100_000, razlicica: await razlicicaLine(), jezik, nagovor: navodiloNagovora(pravila.imeLastnika, pravila.spolLastnika, jezik === "en" ? "en" : "sl") });
   const klicPriponk = async (b: typeof brain) => {
     const r = await klicSPrekinitvijo({
       ...brezBrezplacnih(b),
