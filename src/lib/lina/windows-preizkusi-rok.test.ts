@@ -62,10 +62,16 @@ describe("windows-preizkusi: rok in viden izpis", () => {
 
   it("test.mjs: kljuci iz okolja racunalnika ne pridejo do preizkusov (sicer klicejo pravega ponudnika)", () => {
     const prej = { ...process.env };
-    Object.assign(process.env, { OPENROUTER_API_KEY: "x", GEMINI_API_KEY: "x", TWILIO_AUTH_TOKEN: "x", LINA_KERNEL_TOKEN: "x", LINA_OSTANE: "da" });
+    const kljuci = ["OPENROUTER_API_KEY", "GEMINI_API_KEY", "TWILIO_AUTH_TOKEN", "API_KEY", "OPENAI_KEY", "AWS_SECRET_ACCESS_KEY", "GOOGLE_APPLICATION_CREDENTIALS", "DATABASE_URL", "HTTPS_PROXY", "NODE_AUTH_TOKEN",
+      "SSH_AUTH_SOCK", "NEZNANO_IME", "OS_PASSWORD", "DB_USER", "LINA_KERNEL_TOKEN", "LINA_KONCAJ_ZETON", "LINA_MCP_KLJUC", "LINA_LH_SKRIVNOST", "LINA_PODPIS_GESLO", "LINA_DATA", "lina_openai_key"];
+    Object.assign(process.env, Object.fromEntries(kljuci.map((k) => [k, "x"])));
+    // kar nastavi CI (racunalnik.yml, windows.yml) in kar preizkusi res berejo od zunaj
+    const potrebne = { LINA_OSTANE: "da", LINA_KONTROLA_TISKA_PYTHON: "da", LINA_ZASLON_ZIVO: "da", N62_VEKTOR: "da", CI: "true", NITRO_PRESET: "node-server", NODE_OPTIONS: "--max-old-space-size=3072", JAVA_HOME: "da", DISPLAY: ":9", XDG_RUNTIME_DIR: "da", ProgramFiles: "da", SystemRoot: process.env.SystemRoot ?? "da" };
+    Object.assign(process.env, potrebne);
     let t: ReturnType<typeof tek> | undefined;
     try {
-      t = tek('  if (process.env.LINA_OSTANE !== "da") throw new Error("okolje");\n  const k = Object.keys(process.env).filter((i) => /_API_KEY$|_TOKEN$/.test(i));\n  if (k.length) throw new Error(k.join());');
+      t = tek(`  const o = process.env;\n  const manjka = Object.entries(${JSON.stringify(potrebne)}).filter(([k, v]) => o[k] !== v).map(([k]) => k).concat(o.PATH ? [] : ["PATH"]);\n` +
+        `  const odvec = ${JSON.stringify(kljuci)}.filter((k) => k in o);\n  if (manjka.length || odvec.length) throw new Error("manjka: " + manjka + "; odvec: " + odvec);`);
       assert.equal(t.koda, 0, t.izpis);
     } finally {
       process.env = prej;

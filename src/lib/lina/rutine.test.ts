@@ -10,12 +10,13 @@ import { describe, it } from "node:test";
 import { setupOwner } from "./auth.server.ts";
 import { oceniZModelom } from "./cilj-naloge.server.ts";
 import { shraniIzpis } from "./izpisi-orodij.server.ts";
-import { ovijPodatek, type OrodjeOrkestratorja } from "./orkestrator.ts";
+import { ovijPodatek, stisniStanjeNaloge, type OrodjeOrkestratorja } from "./orkestrator.ts";
 import { nastaviTurbo, orkestrator, ustvariOrkestrator } from "./orkestrator.server.ts";
 import { nastaviIzbiroMozganov, nastaviPonovitevZaPreizkus } from "./izbira-mozganov.server.ts";
 import { saveBrain } from "./keys.server.ts";
 import { nastaviOgrevanjeZaPreizkus } from "./ogrevanje-klica.server.ts";
 import { nastaviToplePovezave } from "./povezave.server.ts";
+import type { SporociloOrodja } from "./providers.ts";
 import { lastnikZahtevaZunanjegaAgenta } from "./zunanji-agenti.ts";
 import { izidNaloge, preberiRutine, preveriInPozeniRutine, RutinaNapaka, ukazRutin, type IzvediRutinoFn, type NalogaTeka } from "./rutine.server.ts";
 
@@ -444,6 +445,66 @@ describe("rutine: pregled »samo povej« ne zamolči prave novosti (0.2.64, A2)"
     // priklic iz zapisov je notranji korak: teka ne naredi zasebnega in ga ne steje za vir
     const z = await izid("NI NOVOSTI", { sporocila: [PREJSNJI, BRANJE, { ...BRANJE, id: "k3", ime: "poglej_v_kontekst" }] });
     assert.equal(z.sporocilo, undefined);
+  });
+
+  it("prejšnji izid, ki ga je model ob koncu dobil samo skrajšanega, ne velja za videnega", async () => {
+    const { strniZgodovino, zapriKontekst } = await import("./kontekst.server.ts");
+    const cilj = { vloga: "uporabnik" as const, besedilo: "NALOGA LASTNIKA:\npreglej" };
+    const prejsnji = { ...PREJSNJI, besedilo: ovijPodatek("prejsnji_izid_rutine", `${"postavka 7 EUR; ".repeat(120)}KONEC`).besedilo };
+    const branja = (n: number, arg: number, izid: number) => [
+      { vloga: "asistent" as const, klici: Array.from({ length: n }, (_, i) => ({ id: `k9-${i + 1}`, ime: "isci_splet", argumenti: { poizvedba: "p".repeat(arg) } })) },
+      ...Array.from({ length: n }, (_, i) => ({ vloga: "orodje" as const, id: `k9-${i + 1}`, ime: "isci_splet", rezultat: `zadetki ${"a".repeat(izid)}` })),
+    ];
+    // ogromni argumenti zavrnjenega klica: skrajsa jih (in pred njimi prejsnji izid) ze zapis stanja
+    const stisnjeno: SporociloOrodja[] = [cilj, prejsnji, { vloga: "asistent" as const, klici: [{ id: "k1-1", ime: "zapisi_datoteko", argumenti: { vsebina: "v".repeat(330_000) } }] },
+      { vloga: "orodje" as const, id: "k1-1", ime: "zapisi_datoteko", rezultat: "ni nalozeno", napaka: true, nenalozeno: true }, ...Array.from({ length: 6 }, () => ({ vloga: "asistent" as const, besedilo: "nadaljujem" }))];
+    stisniStanjeNaloge({ sporocila: stisnjeno, delovalo: [], ni: [] });
+    const koraki = Array.from({ length: 14 }, (_, i) => branja(1, 10, 4_000).map((m) => JSON.parse(JSON.stringify(m).replaceAll("k9-1", `k${i + 10}-1`)) as SporociloOrodja)).flat();
+    const brezPrimerjave = /Primerjave s prejšnjim tekom ni/;
+    for (const [ime, okno, zacetek, pozneje, viden, izid] of [
+      ["cel v velikem oknu", 1_000_000, [...branja(20, 900, 2_500)], [], true, "molk"],
+      ["cel ob strnitvi", 32_000, koraki, [], true, "brez opombe"],
+      ["skrajsan v pozivu", 16_000, [...branja(20, 900, 2_500)], [], false, "opomba"],
+      ["skrajsan ze v stanju", 1_000_000, [...stisnjeno.slice(2), ...branja(1, 10, 10)], [], false, "opomba"],
+      ["zapis je iz starejsega klica", 1_000_000, [...branja(2, 10, 10)], [{ vloga: "asistent", besedilo: "nadaljujem" }], true, "opomba"],
+    ] as [string, number, SporociloOrodja[], SporociloOrodja[], boolean, string][]) {
+      const dir = await mapaZRutino(null);
+      const r = { ...(await preberiRutine(dir)).rutine[0]!, samoPovej: true, viri: ["isci_splet"], viriPotrjeni: true as const, prejsnjiIzid: { ob: PRED, besedilo: "postavka 7 EUR", zasebno: false, dejanja: false } };
+      const id = "o-00000000000000c2";
+      const sporocila: SporociloOrodja[] = [cilj, ime === "skrajsan ze v stanju" ? stisnjeno[1]! : prejsnji, ...zacetek];
+      const s = { id, cilj: "c", tip: "splosno", sporocila, ponovitve: {}, dogodki: [], stDogodka: 0, okuzeno: false, proracun: { najvecZetonov: 1, rokMs: 1, najvecKorakov: 0, najvecPonovitev: 3 } };
+      const poziv = await strniZgodovino(dir, s as never, { okno, sistem: 8000, orodja: 7000, blok: 0 });
+      assert.equal(poziv.some((m) => m.vloga === "uporabnik" && m.besedilo === prejsnji.besedilo), viden, ime);
+      assert.equal(poziv.some((m) => m.vloga === "uporabnik" && m.izid?.id === "strnitev"), ime === "cel ob strnitvi", ime);
+      sporocila.push(...pozneje, { vloga: "asistent", besedilo: "NI NOVOSTI" });
+      const { sporocilo } = await izidNaloge(dir, r, id, { faza: "koncano", razlog: null, odgovor: "NI NOVOSTI", dogodki: [], sporocila });
+      assert.equal(sporocilo === undefined ? "molk" : brezPrimerjave.test(sporocilo) ? "opomba" : "brez opombe", izid, `${ime}: ${sporocilo}`);
+      zapriKontekst(dir);
+    }
+  });
+
+  it("priklic iz zapisov ne skrije zasebnosti: izvirni korak ostane v stanju, tuje naloge pa orodje ne vrne", async () => {
+    const { orodjeKonteksta, strniZgodovino, zabeleziKorak, zapriKontekst } = await import("./kontekst.server.ts");
+    for (const [ime, zasebno] of [["kernel_preberi", true], ["isci_splet", false]] as const) {
+      const dir = await mapaZRutino(null);
+      const [id, tuja] = ["o-00000000000000c3", "o-00000000000000c4"];
+      const korak = (st: number, orodje: string, argumenti: Record<string, unknown>, rezultat: string) => [
+        { vloga: "asistent" as const, klici: [{ id: `k${st}-1`, ime: orodje, argumenti }] }, { vloga: "orodje" as const, id: `k${st}-1`, ime: orodje, rezultat }];
+      const sporocila = [{ vloga: "uporabnik" as const, besedilo: "NALOGA LASTNIKA:\npreglej" }, ...korak(1, ime, { pot: "/x" }, "stanje je 7 EUR"),
+        ...Array.from({ length: 14 }, (_, i) => korak(i + 2, "isci_splet", { poizvedba: `p${i}` }, `zadetki ${"a".repeat(4000)}`)).flat()];
+      const s = { id, cilj: "c", tip: "splosno", sporocila, ponovitve: {}, dogodki: [], stDogodka: 0, okuzeno: false, proracun: { najvecZetonov: 1, rokMs: 1, najvecKorakov: 0, najvecPonovitev: 3 } } as never;
+      await zabeleziKorak(dir, s, "k1-1", "stanje je 7 EUR");
+      const poziv = await strniZgodovino(dir, s, { okno: 32_000, sistem: 8000, orodja: 7000, blok: 0 });
+      assert.ok(!poziv.some((m) => m.vloga === "orodje" && m.id === "k1-1"), "preizkus je prazen: izvirni korak je še v pozivu");
+      const poglej = async (nalogaId: string, a: Record<string, unknown>) => JSON.stringify(await orodjeKonteksta(dir).izvedi(a, { nalogaId } as never));
+      const priklic = await poglej(id, { id: "k1-1" });
+      assert.match(priklic, /stanje je 7 EUR/);
+      for (const a of [{ id: "k1-1" }, { id: `${id}/k1-1` }, { iskanje: "stanje" }]) assert.doesNotMatch(await poglej(tuja, a), /7 EUR/, JSON.stringify(a));
+      const r = { ...(await preberiRutine(dir)).rutine[0]!, samoPovej: true };
+      const izid = await izidNaloge(dir, r, id, { faza: "koncano", razlog: null, odgovor: "Stanje je 7 EUR.", dogodki: [], sporocila: [...sporocila, ...korak(16, "poglej_v_kontekst", { id: "k1-1" }, priklic)] });
+      assert.equal(izid.prejsnjiIzid?.zasebno, zasebno, ime);
+      zapriKontekst(dir);
+    }
   });
 
   it("delno prebran vir ne utiša teka; ista oznaka sredi vsebine ga ne prepreči", async () => {

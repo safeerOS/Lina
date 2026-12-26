@@ -449,7 +449,8 @@ export async function izidNaloge(root: string, r: Rutina, nalogaId: string, konc
   // vec imenovanih virov: steje samo preverjen vir (gostitelj, pot), ne orodje
   const pokrito = !!zapomnjeni && r.viriPotrjeni === true && zapomnjeni.length > 0 && zapomnjeni.length <= NAJVEC_VIROV && (najmanj < 2 || zapomnjeni.filter(PREVERJEN_VIR).length >= najmanj) && !manjkajo.length;
   const oznaka = SAMO_OZNAKA.test(koncno.odgovor ?? "");
-  const videlPrejsnji = !!koncno.sporocila?.some((s) => s.vloga === "uporabnik" && s.izid?.id === "prejsnji");
+  // skrajsan prejsnji izid (v zadnjem pozivu ali ze v stanju) ni primerljiv: velja, kot da ga model ni videl
+  const videlPrejsnji = !!videno?.sporocila.some((s) => s.vloga === "uporabnik" && s.izid?.id === "prejsnji" && !/\[(?:star izid izpuscen|skrajsano) zaradi dolzine\]$/.test(s.besedilo));
   // samopregled trdi samo, da oznaki manjka dokaz (ali ga ne navede dobesedno); da so bili viri prebrani, je tu dokazala koda. Druge ovire ostanejo neuspeh.
   const samoBrezDokaza = r.samoPovej && oznaka && pokrito && videlPrejsnji && (dokaz === "v-redu" || dokaz === "delna-stran") && (koncno.ocena?.ovira === "manjka-dokaz" || koncno.ocena?.ovira === "dosezeno");
   // koncano z razlogom »neuspeh« je porocilo NI NAREJENO, ne uspeh

@@ -184,14 +184,20 @@ export async function izbrisiSpominPogovorov(token: string | null, dir?: string)
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   zavrziPovzemanje(root);
-  const izbrisanih = (await izbrisiVse({ dir: root })).izbrisanihDatotek;
-  // zapisi dolgih nalog (kontekst.sqlite); naloga, ki se tece, svoje zgradi znova iz podpisanega stanja
-  await (await import("./kontekst.server.ts")).izbrisiVesKontekst(root);
-  // povzetek starejsega pogovora (asistent-pogovor.server.ts) je izpeljan iz pogovorov: ob izbrisu spomina gre tudi on
-  await rm(path.join(root, "asistent-povzetek.json"), { force: true });
-  await rm(path.join(root, ARHIV_POGOVORA), { force: true });
-  await rm(path.join(root, DATOTEKA_ZAVRZENO), { force: true });
-  // F3: tudi arhivirani pogovori (pogovori-arhiv.server.ts) so pogovori v spominu
-  for (const ime of await readdir(root).catch(() => [] as string[])) if (/^pogovor-arhiv-[a-f0-9]{16}\.json$/.test(ime)) await rm(path.join(root, ime), { force: true });
-  return { izbrisanih };
+  const seznam = readdir(root);
+  const arhivi = (await seznam.catch(() => [])).filter((ime) => /^pogovor-arhiv-[a-f0-9]{16}\.json$/.test(ime));
+  const baza = izbrisiVse({ dir: root });
+  // en del, ki ga ni mogoce izbrisati (zaklenjena datoteka), ne zadrzi drugih; napaka se javi sele, ko je izbrisano vse ostalo
+  const izidi = await Promise.allSettled([
+    seznam,
+    baza,
+    // zapisi dolgih nalog (kontekst.sqlite); naloga, ki se tece, svoje zgradi znova iz podpisanega stanja
+    import("./kontekst.server.ts").then((k) => k.izbrisiVesKontekst(root)),
+    // povzetek starejsega pogovora (asistent-pogovor.server.ts) je izpeljan iz pogovorov: ob izbrisu spomina gre tudi on
+    // F3: tudi arhivirani pogovori (pogovori-arhiv.server.ts) so pogovori v spominu
+    ...["asistent-povzetek.json", ARHIV_POGOVORA, DATOTEKA_ZAVRZENO, ...arhivi].map((ime) => rm(path.join(root, ime), { force: true })),
+  ]);
+  const napaka = izidi.find((x) => x.status === "rejected");
+  if (napaka) throw napaka.reason;
+  return { izbrisanih: (await baza).izbrisanihDatotek };
 }
