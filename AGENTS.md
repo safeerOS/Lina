@@ -2577,19 +2577,39 @@ v tuje kljuce nastavitev ne pise; `auto_update` se ne dotika.
   spremembe datotek v tem pogovoru). Kar ni zapisano, Lina po odgovoru nasteje. Ukazov v Zedu ne zaganja.
 - **Del datoteke z diska gre modelu samo skozi zakrivanje CELE datoteke** (`zakriteVrstice`): izrez iz sredine zasebnega kljuca nima glave, po
   kateri bi ga izhodni filter prepoznal. Izsek iz urejevalnika (neshranjen, zamaknjen ali zunaj projekta) zakrije `zakrijIzsek` po vsebini.
-  Tudi zacetek velike datoteke se reze sele iz zakrite vsebine. V nastavitvah (json, yaml, env, ini ...) se zakrije vrednost ob imenih iz
-  `SKRIVNO_IME` v oblikah iz preizkusa »matrika nastavitev«. V kodi in skriptah samo `IME=vrednost` (velike crke, tik za enacajem), geslo v narekovajih s stevko
-  ali znakom in dolg nakljucen niz; drugo ostane, da ga Lina lahko spremeni (golo ime, `password = user.password`, povsod zakrije ze skupni filter). Sestavljena imena (`showPassword`, `DB_PASSWORD`) zakriva SAMO `zed-acp.ts`:
-  skupni izhodni filter gre cez vsak klic modela in vrste datoteke ne pozna, zato bi v programerski nalogi `[GESLO]` pristal v Lininem programu (pri golih imenih to ustavi `programerska-naloga.server.ts`: datoteke z vec oznakami
-  kot prej ne zapise).
-  To je dodatna zascita, ne zagotovilo: skrivnosti ne sodijo v datoteke, ki jih Lina v Zedu bere. ZNANE OMEJITVE (vrednost, TUDI DOLGA, gre modelu nezakrita):
-  imena `passwords`, `tokens`, `APP_KEY`, `SECRET_KEY_BASE`, `jwt_key`, `passcode`, `psk`, `salt`, `auth`, `DB_PASSWORD_PROD`, `token2` (pri `APP_KEY`, `jwt_key` in
-  `auth` samo, ce ni videti nakljucna); par `name:`/`value:` (Kubernetes) in `key=`/`value=` (.NET); vrednost za sidrom ali oznako YAML, za prazno vrstico ali komentarjem in v
-  naslednji vrstici JSON ali TOML; ostanek za prvo besedo, pri vec besedah iz samih crk v narekovajih pa cela vrednost; stevilo do 6 mest (razen `DB_PASSWORD=1234`);
-  `curl -u ime:geslo`, `mysql -pgeslo`, `$(echo geslo)`, netrc; v kodi geslo brez narekovajev in geslo iz samih crk. Obratno se v nastavitvah zakrije tudi
-  `secret: ime-skrivnosti`, `"jsonwebtoken": "^9"`, `lowpass: auto`: take vrstice Lina ne more zamenjati (nic se ne zapise). Seznama ne siri po eno ime:
-  naslednji korak je odlocitev, ali se zakrijejo vse vrednosti nastavitev ali Lina pred posiljanjem vprasa. Konec bloka nosi oznako poteze, da ga vsebina datoteke ne more ponarediti. Novo branje delov gre po eni od teh poti; preizkus je
-  `zed-acp-seje.test.ts` (»zasebni kljuc«, »skrivnosti po vrsti datoteke«). Vzorec v filtru, ki dobi celo tujo datoteko, mora biti linearen (preizkus »tuja datoteka ne more ustaviti filtra«).
+  Tudi zacetek velike datoteke se reze sele iz zakrite vsebine.
+- **V nastavitvah odloca VREDNOST, ne seznam imen** (`zakrij-nastavitve.ts`: json, yaml, toml, ini, env, properties, conf, xml, plist, config; lastnik 26. 12. 2026:
+  »sprejeta omejitev« ni izid; trije krogi sirjenja seznama so vsakic nasli nova imena):
+  1. pod skrivnim imenom ostane vidno samo, kar je na zaprtem seznamu varnih oblik (`jeVarna`: prazno, stikalo, razlicica paketa, sklic `${X}` / `{{ x }}` / `!Ref`, pot,
+     naslov brez gesla, stevilo do 2 mest ali kolicina, ime skrivnosti pod `secret:`); vse drugo se zakrije, tudi navadna beseda in ostanek za prvo besedo;
+  2. pod vsakim drugim imenom, v kljucu in v komentarju se zakrije niz, ki ga ni mogoce razstaviti na besede in stevila (`jeNakljucen`: redki pari crk, menjave crk in stevk);
+  3. ime je skrivno, ce vsebuje skrivno besedo (tudi `DB_PASSWORD_PROD`, `token2`) ali je `*_key`, RAZEN ce zadnja beseda pove podatek o skrivnosti (`_url`, `_ttl`, `_name`, `_file`) ali gre za
+     kljuc podatkov (`cache_key`). Kje je vrednost (sidro, komentar, naslednja vrstica, blok, par `name`/`value` v obeh vrstnih redih, seznam), pove pregledovalnik, ne izraz.
+  Lazno zakritje popravi z novo OBLIKO vrednosti v `jeVarna` ali `ODTIS` in jo dodaj v preizkus `PUSTI`; uhajanje v `ZAKRIJ`. Obojega ne resuj z imenom ene nastavitve.
+  Ukazi (`curl -u`, `mysql -p`, `docker login -p`, `$(echo geslo)`, cev v `--password-stdin`, netrc) se zakrijejo v VSAKI datoteki (`zakrijUkaze`).
+  V kodi in skriptah sicer samo `IME=vrednost` (velike crke, tik za enacajem), geslo v narekovajih s stevko ali znakom in dolg nakljucen niz; drugo ostane, da ga Lina lahko spremeni
+  (golo ime, `password = user.password`, povsod zakrije ze skupni filter). Vsega tega v skupnem izhodnem filtru NE sme biti: gre cez vsak klic modela in vrste datoteke ne pozna, zato bi v
+  programerski nalogi `[GESLO]` pristal v Lininem programu (pri golih imenih to ustavi `programerska-naloga.server.ts`: datoteke z vec oznakami kot prej ne zapise). Kar je zakrito, Lina ne
+  more zamenjati in oznake ne zapise (preizkus »zakrita vrednost pod nevtralnim imenom«).
+  KAJ OSTANE (izmerjeno 26. 12. 2026) in zakaj: navadna beseda, beseda s stevilko (`poletje2024`) ali stevilo pod imenom, ki o skrivnosti nic ne pove (`vrednost: poletje`), gre modelu, ker se od navadne
+  nastavitve ne razlikuje (zakriti bi bilo treba vse vrednosti in Lina nastavitev ne bi mogla urejati). Nakljucen niz crk in stevk pod takim imenom uide pri 8 znakih v 23 %, 10 v 10 %, 12 v 3,5 %,
+  16 v 0,5 %, 20 v 0,2 %, od 24 naprej v 0 od 4000; iz samih malih crk pri 16 v 10 %, 32 v 1,8 % (podobni so sestavljenim besedam). V kodi uide geslo brez narekovajev in geslo iz samih crk (lahko je ime
+  spremenljivke ali napis). Lazna zakritja: 42 od 38.922 razlicnih zetonov iz pravih nastavitev (UUID brez imena `id`, imena iz OOXML, gola vsota brez imena odtisa).
+  To je dodatna zascita, ne zagotovilo: skrivnosti ne sodijo v datoteke, ki jih Lina v Zedu bere.
+- **Sklic ali koda ob geslu ga ne opravici** (zunanji pregled 26. 12. 2026): `jeSklic` in `jeSklicVKodi` (`spomin.ts`) velja samo za CELO vrednost (`${A}geslo`, `${a-geslo}`, `$(true)geslo` so skrivnost);
+  isto pravilo rabijo spomin, nastavitve in koda v Zedu. `jeSkrivnost` bere desno stran dodelitve do konca (`jeIzrazKode`): kar ni klic, sklic, tip, zaprt predmet, pot ali napis pod imenom stikala
+  (`IME_NAPISA`), je skrivnost. Nov lazni zadetek = nova oblika izraza in vrstica v `spomin-poti.test.ts`, ne izjema za ime. Izmerjeno: v tem repozitoriju zunaj preizkusov 3 na novo oznacene vrstice (pravi
+  razvojni kljuci) od 570.693, 7 od 4,3 milijona vrstic tuje kode; nakljucno geslo z locili uide pri `ime = geslo` in `ime: geslo` v 0,14 % (prej 35 %), pri `IME=geslo` v 0,01 %, za sklicem v 0,04 % (prej vedno). Ostane `db_password: config.Beseda`, ker se od kode ne razlikuje.
+- **Oznaka zakrivanja v vrednosti ni dokaz, da je zakrita** (zunanji pregled 26. 12. 2026): `geslo="zima-2026[zakrito]"` lahko podtakne avtor datoteke. Nedotaknjena ostane samo vrednost, v kateri razen
+  oznak ni crke ali stevke (`zakrijPoImenu`). Enako velja za ostanek ob nizu v lupini (`"$A"geslo`), trojne narekovaje in povratne kljukice; `${izraz}` v nizu je koda, presoja se dobesedni ostanek.
+- **Izid orodja MCP gre v poziv kot datoteka** (`zakrijIzid`): zakrit pred rezom; vrsto pove ime datoteke v argumentih ali vsebina (JSON, vecina vrstic `ime: vrednost`), sicer pravila za kodo.
+  Vsebina datoteke kot ubezni niz v JSON se razvije in zakrije posebej. Ostane telo zasebnega kljuca brez glave: vrstica izida je pogosto cel JSON, zato je ni mogoce oznaciti cele.
+- **Kos telesa kljuca v izseku**: vrstica, ki je en sam nakljucen niz base64 z veliko in malo crko, je `[KLJUC]`. Uide pri 16 znakih v 3,6 %, 24 v 0,35 %, 32 v 0,04 %; lazno je oznacenih 72 od 23.073 imen iz kode.
+- **Vecvrsticno geslo YAML in JWT v skupnem filtru** (`izhodni-filter.ts`): vrednost pod `password: |` zakrije `zakrijBloke` po vrsticah (tudi v razliki, navedku in izpisu s stevilkami vrstic), samo pri
+  golem imenu kot pri eni vrstici. JWT (tudi JWE) ima EN skupen izraz (`JWT` v `izhodni-filter.ts`; rabi ga tudi `zakrijZnaneSkrivnosti`):
+  isce se od zacetka niza s pogledom naprej, zato dolzina glave ne odloca in cas je linearen, in vzame vso verigo delov s pikami. Svoje razlicice ne pisi: iskanje `\beyJ` po vsaki poti je bilo kvadratno (100.000 znakov 14 s).
+- Konec bloka nosi oznako poteze, da ga vsebina datoteke ne more ponarediti. Novo branje delov gre po eni od teh poti; preizkus je
+  `zakrij-nastavitve.test.ts` in `zed-acp-seje.test.ts` (»zasebni kljuc«, »skrivnosti po vrsti datoteke«). Vzorec v filtru, ki dobi celo tujo datoteko, mora biti linearen (preizkus »tuja datoteka ne more ustaviti filtra«).
 - **Pogovor prezivi proces** (`zed-acp-seje.server.ts`, `<podatki>/zed-seje`): shrani se ob zacetku poteze, po vsaki zapisani datoteki in na
   koncu. Skrivnosti se odstranijo pred rezanjem. Nalaganje samo prikaze in obnovi kontekst: nedokoncane naloge nikoli ne nadaljuje samo.
   Izklopljen spomin nalog ustavi zapis; ze shranjene pogovore uporabnik v Zedu se vidi in izbrise. Hrani se

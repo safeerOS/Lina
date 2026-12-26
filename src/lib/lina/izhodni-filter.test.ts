@@ -159,7 +159,7 @@ describe("izhodni-filter (cista enota)", () => {
 test("tuja datoteka ne more ustaviti filtra: cas raste linearno", () => {
   // brez meje dolzine sheme 12 s za 100.000 znakov (kvadratno)
   const zacetek = performance.now();
-  for (const v of ["a.", "a_", "a-b_", "password", "password_", "secret_", "eyJ-", "eyJ_", "xoxb-", "Authorization:", "1 ", "key: ", "a://", "a://b:", "SI56 "]) filtrirajIzhod(v.repeat(100_000 / v.length), { vsebinaKlica: true });
+  for (const v of ["a.", "a_", "a-b_", "password", "password_", "secret_", "eyJ-", "eyJ_", "xoxb-", "Authorization:", "1 ", "key: ", "a://", "a://b:", "SI56 ", ".eyJaaaaaaaaaaa", "a-.eyJaaaaaaaaaaa", "password: |\n ", "password: |\n", "pass: !a "]) filtrirajIzhod(v.repeat(100_000 / v.length), { vsebinaKlica: true });
   // dolg niz istih znakov za besedo: pred popravkom vsak od teh 5 do 60 s
   for (const [z, v] of [["key", " "], ["_", "xoxb-"], ["api key", " \t"], ["password=", ")"], ["geslo je ", "!"]] as const) for (const b of [`${z}${v.repeat(100_000 / v.length)}x`, `${v.repeat(100_000 / v.length)}${z}`]) filtrirajIzhod(b, { vsebinaKlica: true });
   assert.ok(performance.now() - zacetek < 5000);
@@ -169,6 +169,11 @@ test("tuja datoteka ne more ustaviti filtra: cas raste linearno", () => {
   assert.equal(f("`redis://:${geslo}@${host}`"), "`redis://:${geslo}@${host}`");
   for (const l of [":-", "-", "=", ":?"]) assert.doesNotMatch(f(`redis://:\${REDIS_PASSWORD${l}Zq7mTv9x}@redis:6379`), /Zq7m/, l);
   assert.equal(f("`redis://:${encodeURIComponent(p)}@h`"), "`redis://:${encodeURIComponent(p)}@h`");
+  // geslo iz samih predlog je koda, dobesedni ostanek ali privzeta vrednost ne
+  for (const v of ["`redis://:${cfg?.password}@h`", "`redis://:${a}${b}@h`", "`postgres://${u}:${b}@h/x`"]) assert.equal(f(v), v);
+  for (const v of ["redis://:${a}Zq7mTv9x@h", "postgres://ana:${a:-Zq7mTv9x}@h", "postgres://ana:${a?Zq7mTv9x}@h"]) assert.doesNotMatch(f(v), /Zq7m/, v);
+  // besedilo iz Zeda gre skozi filter veckrat: oznaka ne raste
+  for (const v of ["password: poletje2024", '"password": "poletje2024",', "geslo je poletje2024!", "password: [zakrito],"]) assert.equal(f(f(f(v))), f(v), v);
   // meja glave JWT velja samo za vezajem
   const [glava, telo] = [`eyJ${"a".repeat(500)}`, `.eyJ${"b".repeat(20)}.${"c".repeat(20)}`];
   assert.equal(f(`x ${glava}${telo} y-eyJ${"a".repeat(40)}${telo}`), "x [KLJUC] y-[KLJUC]");
@@ -185,6 +190,41 @@ test("skupni filter sestavljenih imen ne zakriva: programerska naloga bi oznako 
   // golo ime se zakrije tudi za sestavljenim v isti vrstici in pri primerjavi
   assert.equal(f("dbPassword=x;password=abc1"), "dbPassword=x;password=[GESLO]");
   assert.equal(f('if password == "hunter2":'), 'if password == "[GESLO]":');
-  for (const b of ["|", ">-", "|2", "|2+", "|-2"]) assert.equal(f(`password: ${b}\n  x`), `password: ${b}\n  x`);
   assert.equal(f("password=|2024"), "password=[GESLO]");
+});
+
+test("vecvrsticno geslo YAML (password: |): vsaka vrstica vrednosti dobi oznako, glava, sosednje vrstice in stevilo vrstic ostanejo", () => {
+  const f = (b: string) => filtrirajIzhod(b, { vsebinaKlica: true });
+  const primeri: Array<[string, string, number]> = [
+    ...["|", ">-", "|2", "|2+", "|-2", "| # za bazo"].map((g): [string, string, number] => [`password: ${g}\n  zelena zaba\nhost: h`, `password: ${g}\n  [GESLO]\nhost: h`, 1]),
+    ["x:\n  geslo: |\n    prva\n\n    druga\n  port: 80", "x:\n  geslo: |\n    [GESLO]\n\n    [GESLO]\n  port: 80", 2],
+    ["- password: |\n    zelenazaba\n  user: ana", "- password: |\n    [GESLO]\n  user: ana", 1],
+    ['"password": >\n  zelenazaba', '"password": >\n  [GESLO]', 1],
+    ["password: |\n  zelenazaba\nstreznik:\n  ime: ana", "password: |\n  [GESLO]\nstreznik:\n  ime: ana", 1],
+    // razlika, navedek in izpis orodja s stevilkami vrstic
+    ["+  password: |\n+    zelenazaba\n+  user: ana", "+  password: |\n+    [GESLO]\n+  user: ana", 1],
+    ["> pwd: |\n>   zelenazaba\n> user: ana", "> pwd: |\n>   [GESLO]\n> user: ana", 1],
+    ["9: password: |\n10:   zelenazaba\n11: user: ana", "9: password: |\n10:   [GESLO]\n11: user: ana", 1],
+    // ze zakrito, prazen blok, koda in tabela
+    ["password: |\n  [zakrito]\n  [KLJUC]", "password: |\n  [zakrito]\n  [KLJUC]", 0],
+    ["password: |\nhost: h", "password: |\nhost: h", 0],
+    ["type A = {\n  password:\n    | string\n    | null;\n};", "type A = {\n  password:\n    | string\n    | null;\n};", 0],
+    ["reset_password: |\n  Pozdravljeni", "reset_password: |\n  Pozdravljeni", 0],
+  ];
+  for (const [prej, potem, gesel] of primeri) for (const konec of ["\n", "\r\n"]) {
+    const r = f(prej.replaceAll("\n", konec));
+    assert.deepEqual([r.besedilo, r.kategorije.geslo], [potem.replaceAll("\n", konec), gesel]);
+    assert.deepEqual([f(r.besedilo).besedilo, f(r.besedilo).kategorije.geslo], [r.besedilo, 0], "ponovni prehod nic ne spremeni");
+  }
+  // oznaka ali sidro pred znakom bloka: pravilo za eno vrstico ga vzame za vrednost, vsebina bloka vseeno ne gre ven
+  for (const g of ["!!str |", "&a |-"]) assert.doesNotMatch(f(`password: ${g}\n  zelena zaba`).besedilo, /zelen|zaba/);
+});
+
+test("JWT za vezajem: dolzina glave ne odloca", () => {
+  const rep = `.eyJ${"b".repeat(20)}.${"c".repeat(20)}`;
+  for (const n of [10, 300, 301, 305, 9000]) for (const pred of ["", "x-", "a-b--", "eyJ-"]) {
+    const r = filtrirajIzhod(`t=${pred}eyJ${"a".repeat(n)}${rep} konec`, { vsebinaKlica: true });
+    assert.deepEqual([r.besedilo, r.kategorije.kljuc], [`t=${pred === "eyJ-" ? "" : pred}[KLJUC] konec`, 1], `${pred} ${n}`);
+  }
+  assert.equal(filtrirajIzhod(`x-eyJabc${rep}`, { vsebinaKlica: true }).kategorije.kljuc, 0);
 });

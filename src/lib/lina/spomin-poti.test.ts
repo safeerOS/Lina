@@ -100,3 +100,35 @@ test("druga skrivnost v isti vrstici, poverilnice v naslovu in glava Authorizati
   ]) assert.equal(jeSkrivnost(b), true, b);
   for (const b of ["https://primer.si:8080/pot@2x.png", "Authorization: Basic ne deluje", "client_secret = settings.CLIENT_SECRET", "http://localhost:3000/a"]) assert.equal(jeSkrivnost(b), false, b);
 });
+
+test("sklic ali koda na zacetku ne opravici ostanka: izraz se prebere do konca (zunanji pregled 26. 12. 2026)", () => {
+  const T = "Tajna123";
+  for (const s of [
+    // dobesedni del ob sklicu
+    `DB_PASSWORD=\${PREFIX}${T}`, `DB_PASSWORD=\${PREFIX:-}${T}`, `DB_PASSWORD=\${prefix-${T}}`, `DB_PASSWORD=$(true)${T}`, `DB_PASSWORD="\${A}${T}"`, `DB_PASSWORD="\${A} ${T}"`, `DB_PASSWORD="\${A}"${T}`, `DB_PASSWORD="$A"'${T}'`, `DB_PASSWORD="\${A}"$(echo ${T})`, `db_password = """\n${T}\n"""`, `DB_PASSWORD=$A-${T}`, `DB_PASSWORD=\${A:-\${B:-${T}}}`, `DB_PASSWORD=$(echo ${T})`, `db_password: \${A}${T}`,
+    // oklepaj, ki se ne zapre, zanikanje brez stikala, dve besedi
+    "DB_PASSWORD = (Zq7", "DB_PASSWORD: (Zq7", "DB_PASSWORD: [Zq7m", "DB_PASSWORD: {Zq7m}", "DB_PASSWORD: <Zq7m>x1", "DB_PASSWORD = !Tajna", "DB_PASSWORD: !Tajna", "DB_PASSWORD = !tajna;", "DB_PASSWORD: myPass(123", "DB_PASSWORD = !a.b).c9", 'db_password: "!$%&/()=?"', 'DB_PASSWORD= "moja skrivnost"', '{"db_password": "moja skrivnost"}', '{"db_password": "Moja skrivnost"}',
+    // beseda iz kode in za njo geslo, privzeta vrednost ob branju iz okolja
+    `db_password = true ${T}`, `db_password = new ${T}`, `db_password = string ${T}`, `const dbPassword = process.env.P ?? "${T}";`, `db_password = os.getenv("DB_PASSWORD", "${T}")`, `db_password = cfg.value ? "${T}" : ""`, `const o = { db_password: { value: "${T}" } };`,
+  ]) assert.equal(jeSkrivnost(s), true, s);
+  for (const s of [
+    "DB_PASSWORD=$OLD_PASSWORD node a.js", 'DB_PASSWORD="$OLD_PASSWORD"', 'DB_PASSWORD="$A"$B node a.js', "DB_PASSWORD=${DB_PASSWORD:-$B}", "DB_PASSWORD=${A}_${B}", "GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}", "DB_PASSWORD=[zakrito]", 'DB_PASSWORD="[zakrito]"', "const env = `ENCRYPTION_KEY=${k}\\nPORT=${v}\\n`;", "db_password: [GESLO]", "POST grant?refresh_token=${enc(d)}&grant_type=refresh_token", "GEMINI_API_KEY=... python a.py",
+    "self._access_token = self._download_json(", "const accessToken = (await getToken()).value;", 'const dbPassword = process.env.P ?? "";', "db_password = process.env.P || fallback;", "db_password = os.getenv('DB_PASSWORD')", 'accessToken = createHash("sha256").update(x).digest("hex");', "showPassword = !visible", "const noPassword = !cfg.password", "dbPassword: string | null;",
+    "onPassword: (v) => void", "const [apiKey, setApiKey] = useState(\"\");", "clientSecret: this.a.clientSecret ? '***REDACTED***' : undefined,", 'wrongPassword: "Napačno geslo.",', '"Repeat password": "Ponovi geslo",', "db_password: { type: 'string', minLength: 8 },", "client_secret = None", "def f(self, client_secret: str = None):", "getInfo(accessToken: string): Promise<Info>;",
+    "Lastnik zeli, da gesla nikoli ne zapisem.", "Nastavitev db_password je v datoteki .env na strezniku.", "Za prijavo uporabi password manager, ne lista na mizi.",
+  ]) assert.equal(jeSkrivnost(s), false, s);
+});
+
+test("okoljska spremenljivka in nastavitev z nakljucnim geslom iz crk, stevk in locil: neodvisna resnica", () => {
+  let seme = 20261226;
+  const r = () => ((seme = (Math.imul(seme, 1103515245) + 12345) & 0x7fffffff) >>> 8) / 0x800000;
+  const izb = (a: string) => a[Math.floor(r() * a.length)]!;
+  const uslo: string[] = [];
+  for (let i = 0; i < 20_000; i++) {
+    // prvi znak je pogosto oklepaj, klicaj ali dolar: tam se zacne tudi koda
+    const g = (r() < 0.6 ? izb("([{<!$/.") : "") + Array.from({ length: 7 + Math.floor(r() * 9) }, () => izb("abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789()[]{}!$%&*+=?.-")).join("") + izb("abcdefgh23456789");
+    const s = [`DB_PASSWORD=${g}`, `DB_PASSWORD = ${g}`, `smtp_password: ${g}`, `DB_PASSWORD=\${PREFIX}${g}`, `{"api_token": "${g}"}`][i % 5]!;
+    if (!jeSkrivnost(s)) uslo.push(s);
+  }
+  assert.ok(uslo.length <= 20, `${uslo.length} od 20000: ${uslo.slice(0, 12).join("  |  ")}`);
+});

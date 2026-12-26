@@ -6,7 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { nastaviSpominNalog } from "./spomin-nalog.server.ts";
-import { AgentAcp, NAJVEC_PRILOGA_ACP, NAJVEC_ZNAKOV_BRANJA, zakrijIzsek, zakriteVrstice, type DeloAcp, type MostMcpAcp, type OdgovorModelaAcp, type OrodjeMcpAcp, type VsebinaAcp } from "./zed-acp.ts";
+import { AgentAcp, NAJVEC_IZIDA_MCP, NAJVEC_PRILOGA_ACP, NAJVEC_ZNAKOV_BRANJA, zakrijIzsek, zakriteVrstice, type DeloAcp, type MostMcpAcp, type OdgovorModelaAcp, type OrodjeMcpAcp, type VsebinaAcp } from "./zed-acp.ts";
 import { dovoljenjaAcp, sejeAcp } from "./zed-acp-seje.server.ts";
 
 type S = Record<string, any>;
@@ -15,7 +15,7 @@ const CWD = "/home/x/projekt";
 const ZAK = `=== ZAKLJUCENO ${O} ===`;
 const nova = (ime: string, v: string) => `=== DATOTEKA ${O}: ${ime} ===\n${v}\n=== KONEC ${O} ===\n${ZAK}`;
 const preberi = (kaj: string) => `=== PREBERI ${O}: ${kaj} ===`;
-const klicMcp = (ime: string) => `=== MCP ${O}: ${ime} ===\n{}\n=== KONEC ${O} ===`;
+const klicMcp = (ime: string, argumenti: Record<string, unknown> = {}) => `=== MCP ${O}: ${ime} ===\n${JSON.stringify(argumenti)}\n=== KONEC ${O} ===`;
 const K1 = "1".repeat(64);
 const K2 = "2".repeat(64);
 const cakaj = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -619,6 +619,81 @@ test("izsek iz nastavitvene datoteke: tudi ena sama vrstica in datoteka zunaj pr
   // od kljuca bi pred zakrivanjem ostali samo 4 znaki
   await p.klici("session/prompt", { sessionId: await p.zacni(), prompt: [{ type: "text", text: "poglej" }, izsek(`file://${CWD}/a.ts`, `${"x".repeat(NAJVEC_PRILOGA_ACP - 5)}\n${["sk-", "a1B2".repeat(12)].join("")}`)] });
   assert.match(p.vhodi[1]!, /x\n\[KLJ\n--- konec izseka/);
+}));
+
+test("zakrita vrednost pod nevtralnim imenom: Lina je ne zamenja in oznake ne zapise, sosednjo nastavitev popravi in skrivnost na disku ostane", () => vMapi(async (d) => {
+  const nakljucno = ["Zq7mTv9xKp2L", "sD8fGh3jW"].join("");
+  const pot = `${CWD}/a.yml`;
+  const izvirnik = `opomba: ${nakljucno}\nhost: a\n`;
+  const sprememba = (staro: string, novo: string) => `Popravljeno.\n=== SPREMEMBA ${O}: a.yml ===\n=== STARO ${O} ===\n${staro}\n=== NOVO ${O} ===\n${novo}\n=== KONEC ${O} ===\n${ZAK}`;
+  for (const [odgovor, nov] of [
+    [sprememba("opomba: [zakrito]", "opomba: novo"), izvirnik],
+    [sprememba("host: a", "host: b\nopomba: [zakrito]"), izvirnik],
+    [nova("a.yml", "opomba: [zakrito]\nhost: b"), izvirnik],
+    [sprememba("host: a", "host: b"), izvirnik.replace("host: a", "host: b")],
+  ] as const) {
+    const p = proces(d, { disk: { [pot]: izvirnik }, model: [odgovor, odgovor, odgovor] });
+    await p.poziv(await p.zacni(), "uredi a.yml");
+    assert.ok(p.vhodi[0]!.includes("opomba: [zakrito]\nhost: a") && !p.vhodi.join("").includes(nakljucno));
+    assert.equal(p.disk.get(pot), nov, odgovor);
+  }
+}));
+
+test("koda: oznaka v vrednosti, trojni narekovaji, predloga in ostanek za narekovajem ne skrijejo gesla (zunanji pregled 26. 12. 2026)", () => {
+  const G = "zima-2026";
+  for (const ime of ["a.ts", "a.py", "a.sh"]) {
+    for (const b of [
+      // oznako lahko podtakne avtor datoteke
+      ...["[zakrito]", "[KLJUC]", "[GESLO]", "••••"].flatMap((o) => [`db_password="${G}${o}"`, `db_password="${o}${G}"`, `DB_PASSWORD=${G}${o}`, `apiToken = "${G}${o}"`, `password="${G}${o}"`]),
+      `db_password = """${G}"""`, `db_password = '''${G}'''`, `const dbPassword = \`${G}\`;`, `const dbPassword = \`\${a}${G}\`;`, `const dbPassword = \`\${a} ${G}\`;`, `password = """${G}"""`, `password = \`${G}\``, `db_password = """\n${G}\n"""\nx = 1`,
+      `DB_PASSWORD="\${A}"${G}`, `DB_PASSWORD="$A"'${G}'`, `DB_PASSWORD="\${A}"$(echo ${G})`, `db_password="$A"'${G}'`,
+    ]) {
+      const v = zakriteVrstice(b, ime);
+      assert.ok(!v.join("\n").includes(G), `${ime} ${b} => ${v.join("|")}`);
+      assert.equal(v.length, b.split("\n").length, b);
+      assert.deepEqual(zakriteVrstice(v.join("\n"), ime), v, `ponovni prehod: ${b}`);
+    }
+    for (const b of ['db_password="[zakrito]"', 'db_password="••••••"', "DB_PASSWORD=[KLJUC]", "const dbPassword = `${cfg.a}`;", "const passwordKljuc = `pw-${id}`;", "const passwordPot = `/geslo/${id}`;", "const token = o[KLJUC];", 'const apiKey = `gw_${randomBytes(24).toString("base64url")}`;', 'const ZETON_OAUTH = `gho_${"Z9".repeat(20)}`;', 'DB_PASSWORD="$A"$B', 'DB_PASSWORD="$A" node a.js', 'x = """navodilo za geslo"""', 'password_help = """\nVnesi geslo za bazo.\n"""'])
+      assert.deepEqual(zakriteVrstice(b, ime), b.split("\n"), `${ime} ${b}`);
+  }
+});
+
+test("izsek: ena sama krajsa vrstica telesa zasebnega kljuca je oznacena, ime ali pot iz kode ostane (zunanji pregled 26. 12. 2026)", () => {
+  const telo = ["MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEA", "AoIBAQC7VJTUt9Us8cKjMzEfYyjiWA4R4ypbHqGC0H0"].join("");
+  for (const n of [39, 32, 24]) assert.equal(zakrijIzsek(`  ${telo.slice(20, 20 + n)}`, "a.ts"), "[KLJUC]", String(n));
+  for (const v of ["NAJVEC_ZNAKOV_BRANJA", "zakrijNastavitve2", "src/components/grafi/Graf3D", "getUserProfileByEmailAddress", "a4474c8f91b2", "HttpURLConnection", "Uint8ArrayBuffer"]) assert.equal(zakrijIzsek(v, "a.ts"), v);
+});
+
+test("izid orodja MCP: nastavitve in rez zakrije enako kot datoteko, koda in navaden izid ostaneta (zunanji pregled 26. 12. 2026)", () => vMapi(async (d) => {
+  const nakljucno = ["Zq7mTv9xKp2L", "sD8fGh3jW"].join("");
+  const tek = async (izid: string, argumenti: Record<string, unknown> = {}) => {
+    const p = proces(d, { model: [klicMcp("s/bere", argumenti), "Gotovo."], mcp: { ...most([{ streznik: "s", ime: "bere", samoBere: true }]), klic: async () => ({ ok: true, besedilo: izid, spremenjeno: false }) } });
+    await p.poziv(await p.zacni(), "poglej");
+    assert.equal(p.vhodi.length, 2);
+    return p.vhodi[1]!;
+  };
+  for (const [izid, arg] of [
+    ["DB_PASSWORD=zelenazaba"], ["db_password: zelenazaba\nhost: a", { path: "/p/config.yaml" }], ['{"db_password": "zelenazaba", "host": "a"}'], ["kind: Secret\nmetadata:\n  name: baza\ndata:\n  db-password: zelenazaba\n  host: a"],
+    ["[baza]\nhost = a\ndb_password = zelenazaba"], ["db_password: zelenazaba"],
+    // vsebina datoteke kot ubezni niz v JSON, tudi dvakrat ovita in odrezana sredi niza ali ubeznega znaka
+    [JSON.stringify({ content: "db_password: zelenazaba\nhost: a" })], [JSON.stringify([{ type: "text", text: JSON.stringify({ db_password: "zelenazaba" }) }])], [JSON.stringify({ content: "app:\n  db_password: zelenazaba" }), { path: "a.yaml" }],
+    ...[0, 1, 2, 3, 4, 5, 6].map((n): [string] => [JSON.stringify({ content: `db_password: zelenazaba\n${"p".repeat(n)}${"x: \"\u0001\"\n".repeat(6_000)}` })]), ["[[env]]\nname = \"DB_PASSWORD\"\nvalue = \"zelenazaba\"", { path: "a.toml" }],
+    ["on: push\njobs:\n  a:\n    env:\n      db-password: zelenazaba\n    steps:\n      - run: |\n          npm ci\n          npm test"],
+  ] as Array<[string, Record<string, unknown>?]>) {
+    const v = await tek(izid, arg);
+    assert.ok(v.includes("izid orodja") && !v.includes("zelenazaba"), `${izid.slice(0, 200)} => ${v.slice(-400)}`);
+    if (izid.length > NAJVEC_IZIDA_MCP) assert.ok(v.includes("\\nx: "), "nedolzni del odrezanega niza ostane viden");
+  }
+  // rez pade v skrivnost: zakrije se pred rezom
+  const dolg = await tek(`${"a ".repeat(9_990)}token: "${nakljucno}" konec ${"b ".repeat(3_000)}`);
+  assert.ok(!dolg.includes(nakljucno.slice(0, 5)), "odrezek skrivnosti");
+  const koda = "export function f(dbPassword: string) {\n  const token = getToken();\n  return { dbPassword: cfg.password, token };\n}";
+  assert.ok((await tek(koda)).includes(koda));
+  const predmet = "const nastavitve = {\n  dbPassword: vnos.geslo,\n  apiToken: preberiZeton,\n  host: naslov,\n};";
+  assert.ok((await tek(predmet)).includes(predmet), "polja predmeta v kodi niso nastavitve");
+  const vJson = JSON.stringify({ path: "a.ts", content: koda });
+  assert.ok((await tek(vJson)).includes(vJson));
+  assert.ok((await tek("Najdeni sta dve datoteki: a.ts in b.ts.")).includes("Najdeni sta dve datoteki: a.ts in b.ts."));
 }));
 
 test("zacetek datoteke je zakrit pred rezom in konec bloka nosi oznako poteze", () => vMapi(async (d) => {
