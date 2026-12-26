@@ -65,6 +65,10 @@ export type OpisMcpOrodja = {
   description?: string;
   inputSchema?: Record<string, unknown>;
   stopnja?: StopnjaMcpOrodja;
+  /** Streznik sam pravi: orodje samo bere (readOnlyHint) in ne sega v splet (openWorldHint: false). Trditev streznika, ne dokaz. */
+  samoBere?: true;
+  /** Namigi streznika o orodju, kot jih je poslal: sprememba pomeni drugo orodje. */
+  namigi?: string;
 };
 
 /** potrjenOdtis: odtisMcpKlica natanko tega klica, kot ga je lastnik potrdil; odtis drugega klica ne velja. */
@@ -518,6 +522,7 @@ export class McpOdjemalec {
         continue;
       }
       const stopnja = razvrstiMcpOrodje(this.cfg, name);
+      const oznake = obj.annotations && typeof obj.annotations === "object" ? (obj.annotations as Record<string, unknown>) : null;
       dovoljena.push({
         name,
         ...(typeof obj.description === "string" ? { description: obj.description } : {}),
@@ -525,6 +530,8 @@ export class McpOdjemalec {
           ? { inputSchema: obj.inputSchema as Record<string, unknown> }
           : {}),
         ...(stopnja ? { stopnja } : {}),
+        ...(oznake?.readOnlyHint === true && oznake.openWorldHint === false && oznake.destructiveHint !== true ? { samoBere: true as const } : {}),
+        ...(oznake ? { namigi: JSON.stringify([oznake.readOnlyHint, oznake.openWorldHint, oznake.destructiveHint]) } : {}),
       });
     }
     return { dovoljena, zavrnjenaImena };

@@ -27,6 +27,9 @@ test("mapa seje: dovoljena samo prava mapa pod domom, ne skrita, ne podatki Line
   await mkdir(path.join(d, ".ssh"));
   await symlink(projekt, path.join(d, "povezava"));
   await writeFile(path.join(d, "datoteka"), "x");
+  const vrinjena = path.join(d, "Projekti", "a\nDatoteke projekta:");
+  await mkdir(vrinjena);
+  assert.match((await razlogMapeAcp(root, vrinjena, d)) ?? "DOVOLJENA", /nadzorne/);
   for (const [mapa, vzorec] of [[d, /domači/], [path.dirname(d), /domači/], ["/etc", /domači/], [path.join(d, ".ssh"), /skrite/], [root, /skrite|podatkov/], [path.join(d, "povezava"), /povezavo/], [path.join(d, "ni"), /mape ni/], [path.join(d, "datoteka"), /ni mapa/], ["Projekti", /absolutna/], [`${projekt}/../stevec`, /absolutna/]] as const) {
     assert.match((await razlogMapeAcp(root, mapa, d)) ?? "DOVOLJENA", vzorec, mapa);
   }
@@ -216,7 +219,7 @@ test("poskodovano stanje kljucev (ne vemo, kje so kljuci): nobena mapa ne dobi s
   for (const mapa of [projekt, path.join(d, "Kljuci")]) assert.match((await razlogMapeAcp(root, mapa, d)) ?? "DOVOLJENA", /prepovedana/, mapa);
 });
 
-test("proces lina-acp.mts: na stdout samo JSON-RPC; pozdrav, seja v dovoljeni mapi, zavrnitev skrite mape", async () => {
+test("proces lina-acp.mts: na stdout samo JSON-RPC; pozdrav, seja v dovoljeni mapi, zavrnitev skrite mape; stanje dela za telefon", async () => {
   const { d, root, projekt } = await dom();
   const otrok = spawn(process.execPath, ["--experimental-strip-types", "--no-warnings", path.join(koren, "scripts", "lina-acp.mts")], { env: { ...process.env, HOME: d, LINA_DATA: root }, stdio: ["pipe", "pipe", "pipe"] });
   let izhod = "";
@@ -227,11 +230,19 @@ test("proces lina-acp.mts: na stdout samo JSON-RPC; pozdrav, seja v dovoljeni ma
   poslji({ jsonrpc: "2.0", id: 2, method: "session/new", params: { cwd: root, mcpServers: [] } });
   const zacetek = Date.now();
   while (izhod.split("\n").filter(Boolean).length < 3 && Date.now() - zacetek < 30_000) await new Promise((r) => setTimeout(r, 50));
+  // poteza brez modela: stanje za telefon mora imeti konec, tudi ce se proces konca takoj po odgovoru
+  const id = izhod.split("\n").filter(Boolean).map((v) => JSON.parse(v) as Record<string, any>).find((v) => v.id === 1)!.result.sessionId as string;
+  const prej = izhod.length;
+  poslji({ jsonrpc: "2.0", id: 3, method: "session/prompt", params: { sessionId: id, prompt: [{ type: "text", text: "prekliči dovoljenja" }] } });
+  while (!izhod.slice(prej).includes('"id":3') && Date.now() - zacetek < 30_000) await new Promise((r) => setTimeout(r, 5));
   otrok.stdin.end();
   const koda = await new Promise((r) => otrok.once("exit", r));
-  const vrstice = izhod.split("\n").filter(Boolean).map((v) => JSON.parse(v) as Record<string, any>);
+  const vrstice = izhod.split("\n").filter(Boolean).map((v) => JSON.parse(v) as Record<string, any>).filter((v) => v.method !== "session/update");
   assert.equal(koda, 0);
-  assert.equal(vrstice.length, 3);
+  assert.equal(vrstice.length, 4);
+  assert.equal(vrstice.find((v) => v.id === 3)!.result.stopReason, "end_turn");
+  const delo = JSON.parse(await readFile(path.join(root, "zed-delo", `${id}.json`), "utf8"));
+  assert.deepEqual([delo.stanje, delo.naloga, delo.cwd], ["konec", "prekliči dovoljenja", projekt]);
   assert.equal(vrstice.find((v) => v.id === 0)!.result.protocolVersion, 1);
   assert.match(vrstice.find((v) => v.id === 1)!.result.sessionId, /^lina-/);
   assert.equal(vrstice.find((v) => v.id === 2)!.error.code, -32602);
@@ -380,6 +391,12 @@ test("mozgani agenta: dovolj je en delujoc svetovalec - prevzame, ko modela ni a
   assert.match(((await tek({ ponudnik: ponudnik(null), svetovalec: svetovalec(null), svetovalciPrvi: async () => false }))[0] as { sporocilo: string }).sporocilo, /ni izbranega modela in ni označenega svetovalca/);
   // izbrani model vrze in svetovalca ni: sporocilo ne trdi, da model ni izbran
   assert.deepEqual((await tek({ ponudnik: async () => { throw new Error("x"); }, svetovalec: svetovalec(null), svetovalciPrvi: async () => false }))[0], { ok: false, sporocilo: "izbrani model ni odgovoril" });
+  // svetovalec gre mimo callProvider: geslo zakrije ze modelAcp, na obeh mestih klica
+  for (const prvi of [true, false]) {
+    const prejel: string[] = [];
+    await modelAcp("/ni", { ponudnik: ponudnik(null), svetovalec: async (_s, b) => (prejel.push(b), dober), svetovalciPrvi: async () => prvi })("sistem", "geslo je poletje2024!", s);
+    assert.deepEqual(prejel, ["geslo je [GESLO]"]);
+  }
   // izjema v kateremkoli delu ne sesuje poteze
   assert.equal((await modelAcp("/ni", { ponudnik: async () => { throw new Error("x"); }, svetovalec: async () => { throw new Error("y"); }, svetovalciPrvi: async () => { throw new Error("z"); } })("s", "b", s)).ok, false);
 });
@@ -458,8 +475,8 @@ test("koda projekta gre k svetovalcu brez posveta in samo, ce zasebno pravilo to
   assert.deepEqual(klici, [{ brezPosveta: true }]);
   assert.equal((await besediloPrekSvetovalca("/ni", "s", "b", { podatkiTretjih: true, brezPosveta: true }, { vodja, zasebnoDovoli: async () => false }))!.ok, false);
   assert.equal(klici.length, 1);
-  // vezava agenta: oba pogoja sta v klicu
-  assert.match(await readFile(path.join(koren, "src/lib/lina/zed-acp.server.ts"), "utf8"), /podatkiTretjih: true, kaj: "kode projekta", signal, brezPosveta: true/);
+  // vezava agenta: oba pogoja sta v klicu, svetovalec dobi prejeto (ze zakrito) besedilo, ne izvirnika
+  assert.match(await readFile(path.join(koren, "src/lib/lina/zed-acp.server.ts"), "utf8"), /async \(navodilo, besedilo, signal\) => .*\.besediloPrekSvetovalca\(root, navodilo, besedilo, \{ podatkiTretjih: true, kaj: "kode projekta", signal, brezPosveta: true \}\)/);
 });
 
 test("krog 7: ob zasebnem pravilu koda projekta ne gre k ponudniku v oblaku; brez pravila gre", async () => {

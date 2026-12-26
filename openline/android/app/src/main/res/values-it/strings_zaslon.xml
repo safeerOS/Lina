@@ -46,4 +46,8 @@
     <string name="zas_picture_zoom">Tocca l\'immagine per ingrandirla.</string>
     <string name="zas_picture_failed">Non è stato possibile caricare l\'immagine della finestra, quindi qui puoi solo rifiutarla. Puoi consentirla in Lina sul computer.</string>
     <string name="zas_picture_allowed">Consentito: l\'immagine va al modello una volta.</string>
+    <string name="zas_zed_title">Lina sta lavorando in Zed</string>
+    <string name="zas_zed_project">Progetto: %1$s</string>
+    <string name="zas_zed_waiting">Zed sul computer attende il tuo permesso. Rispondi in Zed.</string>
+    <string name="zas_zed_note">Solo visualizzazione. Per fermare questo lavoro, usa Zed sul computer.</string>
 </resources>

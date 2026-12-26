@@ -1,0 +1,126 @@
+/**
+ * Pogovori z Lino v Zedu na disku (lastnik 26. 12. 2026: »svoje delo v Zed varno shraniti in nadaljevati prejsnje naloge«) in trajna
+ * dovoljenja za orodja MCP po projektu. Pogovori: <podatki>/zed-seje/<id>.json, mapa 0700, datoteka 0600, zapis atomaren; brez vrstic s
+ * skrivnostmi. Stikalo je isto kot za spomin nalog; brisanje pogovora je v Zedu. Vsebina datotek in razlike se ne shranijo.
+ * shortcut: isti pogovor, odprt v dveh procesih hkrati, ohrani zadnji zapis (med potezo ga drug proces ne nalozi); ce bo to pogosto, zdruzi.
+ * shortcut: seznam prebere vse shranjene pogovore (najvec 200, vsak do ~200.000 znakov); ce bo pocasen, dodaj kazalo.
+ * Komentarji brez sumnikov.
+ */
+import { createHash } from "node:crypto";
+import { lstat, readdir, readFile, unlink } from "node:fs/promises";
+import path from "node:path";
+import { filtrirajSkrivnosti } from "./spomin-nalog.ts";
+import { jeSpominNalogVklopljen } from "./spomin-nalog.server.ts";
+import { readJsonFile, writeJson } from "./store.server.ts";
+import { ID_SEJE_ACP, type DovoljenjaAcp, type SejeAcp, type ShranjenaSejaAcp, type VnosPogovoraAcp } from "./zed-acp.ts";
+
+const MAPA = "zed-seje";
+const NAJVEC_SEJ = 1000;
+const NAJVEC_ZNAKOV_ZGODOVINE = 200_000;
+const NAJVEC_BAJTOV = 2 * 1024 * 1024;
+/** Poteza, ki jo je drug ziv proces zacel ali shranil pred manj kot toliko, se tece; starejsa je prekinjena (pid je lahko ze od drugega programa). */
+const ZASEDENA_MS = 10 * 60_000;
+const ziv = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+};
+const jeZapis = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const nizi = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
+const jeVnos = (v: unknown): v is VnosPogovoraAcp => jeZapis(v) && (v.vloga === "uporabnik" || v.vloga === "agent") && typeof v.besedilo === "string";
+
+export function sejeAcp(root: string): SejeAcp {
+  const mapa = path.join(root, MAPA);
+  const imena = async (): Promise<string[]> => (await readdir(mapa).catch(() => [] as string[])).filter((i) => i.endsWith(".json") && ID_SEJE_ACP.test(i.slice(0, -5)));
+  const beri = async (id: string): Promise<(ShranjenaSejaAcp & { pid: unknown }) | null> => {
+    try {
+      const pot = path.join(mapa, `${id}.json`);
+      const st = await lstat(pot);
+      if (!st.isFile() || st.size > NAJVEC_BAJTOV) return null;
+      const s: unknown = JSON.parse(await readFile(pot, "utf8"));
+      if (!jeZapis(s) || s.v !== 1 || s.id !== id || typeof s.cwd !== "string" || typeof s.naslov !== "string" || typeof s.cas !== "string" || !Number.isFinite(Date.parse(s.cas))) return null;
+      if (!nizi(s.potek) || !nizi(s.zadnje) || !Number.isSafeInteger(s.stevilka) || !Array.isArray(s.zgodovina) || !s.zgodovina.every(jeVnos)) return null;
+      return { id, cwd: s.cwd, naslov: s.naslov, cas: s.cas, potek: s.potek, zadnje: s.zadnje, stevilka: s.stevilka as number, zgodovina: s.zgodovina.map(({ vloga, besedilo }) => ({ vloga, besedilo })), prekinjeno: s.prekinjeno === true, pid: s.pid };
+    } catch {
+      return null; // ni ga ali je poskodovan: Zed dobi »ni med shranjenimi«
+    }
+  };
+  /** Zapisi po vrsti: kasnejse stanje pogovora ne sme prehiteti prejsnjega, brisanje ne zapisa. */
+  let vrsta: Promise<unknown> = Promise.resolve();
+  const vVrsti = <T>(delo: () => Promise<T>): Promise<T> => {
+    const zdaj = vrsta.then(delo, delo);
+    vrsta = zdaj.catch(() => undefined);
+    return zdaj;
+  };
+  /** Pogovori, ki jih je ta proces zapisal ali nalozil: ce datoteke ni vec, jih je uporabnik izbrisal. */
+  const znani = new Set<string>();
+  return {
+    shrani: (s) => vVrsti(async () => {
+      if (!ID_SEJE_ACP.test(s.id) || !(await jeSpominNalogVklopljen(root))) return;
+      // uporabnik ga je izbrisal (tudi v drugem oknu): v se odprtem pogovoru dela naprej, na disk se ne vrne
+      if (znani.has(s.id) && !(await lstat(path.join(mapa, `${s.id}.json`)).catch(() => null))) return;
+      // vnos ostane tudi, ko je v njem sama skrivnost: sicer bi se kot prekinjena nadaljevala prejsnja, ze koncana naloga
+      const zgodovina = s.zgodovina.map((v) => ({ vloga: v.vloga, besedilo: filtrirajSkrivnosti(v.besedilo) || "(sporočilo ni shranjeno)" }));
+      for (let znakov = zgodovina.reduce((n, v) => n + v.besedilo.length, 0); znakov > NAJVEC_ZNAKOV_ZGODOVINE && zgodovina.length > 1; ) znakov -= zgodovina.shift()!.besedilo.length;
+      await writeJson(mapa, `${s.id}.json`, { v: 1, pid: process.pid, ...s, naslov: filtrirajSkrivnosti(s.naslov), potek: s.potek.map(filtrirajSkrivnosti).filter(Boolean), zgodovina });
+      znani.add(s.id);
+      const vsa = await imena();
+      if (vsa.length <= NAJVEC_SEJ) return;
+      const casi = await Promise.all(vsa.map(async (i) => ({ i, t: await lstat(path.join(mapa, i)).then((x) => x.mtimeMs, () => 0) })));
+      for (const { i } of casi.sort((a, b) => b.t - a.t).slice(NAJVEC_SEJ)) {
+        znani.delete(i.slice(0, -5));
+        await unlink(path.join(mapa, i)).catch(() => undefined);
+      }
+    }),
+    async nalozi(id) {
+      const s = ID_SEJE_ACP.test(id) ? await beri(id) : null;
+      if (!s) return null;
+      znani.add(id);
+      const { pid, ...seja } = s;
+      return s.prekinjeno && typeof pid === "number" && pid !== process.pid && Date.now() - Date.parse(s.cas) < ZASEDENA_MS && ziv(pid) ? "zasedena" : seja;
+    },
+    async seznam() {
+      const vse = await Promise.all((await imena()).map((i) => beri(i.slice(0, -5))));
+      return vse.filter((s) => s !== null).sort((a, b) => Date.parse(b.cas) - Date.parse(a.cas)).map(({ id, cwd, naslov, cas }) => ({ id, cwd, naslov, cas }));
+    },
+    izbrisi: (id) => vVrsti(async () => {
+      if (!ID_SEJE_ACP.test(id)) return;
+      await unlink(path.join(mapa, `${id}.json`)).catch((e: NodeJS.ErrnoException) => {
+        if (e.code !== "ENOENT") throw e;
+      });
+      znani.delete(id);
+    }),
+  };
+}
+
+const MAPA_DOVOLJENJ = "zed-dovoljenja";
+
+/**
+ * Uporabnikov »vedno« za orodje MCP: velja za natanko to mapo in ta odtis orodja. Eno dovoljenje = ena datoteka: preklic v enem procesu se
+ * ne more izgubiti, ker drug proces hkrati zapisuje svoje dovoljenje. Neberljiva ali tuja datoteka = ni dovoljenja.
+ */
+export function dovoljenjaAcp(root: string): DovoljenjaAcp {
+  const mapa = path.join(root, MAPA_DOVOLJENJ);
+  const ime = (cwd: string, kljuc: string) => `${createHash("sha256").update(JSON.stringify([cwd, kljuc])).digest("hex")}.json`;
+  const beri = async (i: string): Promise<Record<string, unknown> | null> => {
+    const z: unknown = await readJsonFile<unknown>(mapa, i).catch(() => null);
+    return jeZapis(z) && z.v === 1 ? z : null;
+  };
+  return {
+    async je(cwd, kljuc) {
+      const z = await beri(ime(cwd, kljuc));
+      return z?.cwd === cwd && z.kljuc === kljuc;
+    },
+    zapomni: (cwd, kljuc) => writeJson(mapa, ime(cwd, kljuc), { v: 1, cwd, kljuc }),
+    async pozabi(cwd) {
+      const vsa = await readdir(mapa).catch((e: NodeJS.ErrnoException) => {
+        if (e.code === "ENOENT") return [] as string[];
+        throw e;
+      });
+      for (const i of vsa.filter((x) => /^[0-9a-f]{64}\.json$/.test(x))) if ((await beri(i))?.cwd === cwd) await unlink(path.join(mapa, i));
+    },
+  };
+}

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { describe, it, test } from "node:test";
 import { filtrirajIzhod, type Kategorija } from "./izhodni-filter.ts";
 
 describe("izhodni-filter (cista enota)", () => {
@@ -154,4 +154,33 @@ describe("izhodni-filter (cista enota)", () => {
       assert.equal(json.includes(tajno), false, tajno);
     }
   });
+});
+
+test("tuja datoteka ne more ustaviti filtra: cas raste linearno", () => {
+  // brez meje dolzine sheme 12 s za 100.000 znakov (kvadratno)
+  const zacetek = performance.now();
+  for (const v of ["a.", "a_", "a-b_", "password", "password_", "secret_", "eyJ-", "eyJ_", "xoxb-", "Authorization:", "1 ", "key: ", "a://", "a://b:", "SI56 "]) filtrirajIzhod(v.repeat(100_000 / v.length), { vsebinaKlica: true });
+  // dolg niz istih znakov za besedo: pred popravkom vsak od teh 5 do 60 s
+  for (const [z, v] of [["key", " "], ["_", "xoxb-"], ["api key", " \t"], ["password=", ")"], ["geslo je ", "!"]] as const) for (const b of [`${z}${v.repeat(100_000 / v.length)}x`, `${v.repeat(100_000 / v.length)}${z}`]) filtrirajIzhod(b, { vsebinaKlica: true });
+  assert.ok(performance.now() - zacetek < 5000);
+  const f = (b: string) => filtrirajIzhod(b, { vsebinaKlica: true }).besedilo;
+  assert.equal(f("git+https://ana:geslo1@primer.si/x"), "git+https://[GESLO]@primer.si/x");
+  assert.equal(f("redis://:geslo1@primer.si:6379"), "redis://[GESLO]@primer.si:6379");
+  // meja glave JWT velja samo za vezajem
+  const [glava, telo] = [`eyJ${"a".repeat(500)}`, `.eyJ${"b".repeat(20)}.${"c".repeat(20)}`];
+  assert.equal(f(`x ${glava}${telo} y-eyJ${"a".repeat(40)}${telo}`), "x [KLJUC] y-[KLJUC]");
+  assert.equal(f('"Authorization": "Bearer abcdefgh12"'), '"Authorization": "Bearer [KLJUC]"');
+});
+
+test("skupni filter sestavljenih imen ne zakriva: programerska naloga bi oznako zapisala v uporabnikovo kodo", () => {
+  const vrednosti = ["!showPassword;", "!!user.password,", "8;", "'/reset-password',", "input2", "f'{x}'", '"Napačno geslo 1",', "hash1(x)", "a ? b1 : c2", "`${x}1`", "users[0].x1", "poletje2024", "'hunter2'"];
+  for (const ime of ["showPassword", "hasPassword", "min_password", "napaka_geslo", "resetPassword", "smtp_pass", "DB_PASSWORD", "oldPwd", "tipkaGeslo"]) for (const locilo of [" = ", ": ", "=", " === ", " => ", " := "]) for (const v of vrednosti) for (const vsebinaKlica of [true, false]) {
+    const vrstica = `  ${ime}${locilo}${v}`;
+    assert.equal(filtrirajIzhod(vrstica, { vsebinaKlica }).besedilo, vrstica);
+  }
+  const f = (b: string) => filtrirajIzhod(b, { vsebinaKlica: true }).besedilo;
+  // golo ime se zakrije tudi za sestavljenim v isti vrstici in pri primerjavi
+  assert.equal(f("dbPassword=x;password=abc1"), "dbPassword=x;password=[GESLO]");
+  assert.equal(f('if password == "hunter2":'), 'if password == "[GESLO]":');
+  assert.equal(f("password: |\n  x"), "password: |\n  x");
 });

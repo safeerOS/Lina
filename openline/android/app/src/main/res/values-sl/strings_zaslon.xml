@@ -46,4 +46,8 @@
     <string name="zas_picture_zoom">Dotaknite se slike, da jo povečate.</string>
     <string name="zas_picture_failed">Slike okna ni bilo mogoče naložiti, zato jo tukaj lahko samo zavrnete. Dovolite jo lahko v Lini na računalniku.</string>
     <string name="zas_picture_allowed">Dovoljeno: slika gre modelu enkrat.</string>
+    <string name="zas_zed_title">Lina dela v Zedu</string>
+    <string name="zas_zed_project">Projekt: %1$s</string>
+    <string name="zas_zed_waiting">Zed na računalniku čaka na vaše dovoljenje. Odgovorite v Zedu.</string>
+    <string name="zas_zed_note">Samo prikaz. To delo ustavite v Zedu na računalniku.</string>
 </resources>

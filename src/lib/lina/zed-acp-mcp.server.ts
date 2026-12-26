@@ -5,6 +5,7 @@
  * shortcut: samo prevoz stdio; ko bo kdo rabil oddaljen streznik, dodaj http in v initialize mcpCapabilities.
  * Komentarji brez sumnikov.
  */
+import { createHash } from "node:crypto";
 import { McpOdjemalec, predogledMcpKlicaPodrobno, RokMcp } from "./mcp-odjemalec.server.ts";
 import type { MostMcpAcp, OrodjeMcpAcp, SpominAcp, StreznikZedMcp } from "./zed-acp.ts";
 
@@ -41,7 +42,12 @@ export function mostMcpAcp(rokMs = ROK_MS): MostMcpAcp & { zapri(): Promise<void
       try {
         await odj.inicializiraj();
         const { dovoljena } = await odj.seznamOrodij();
-        return { odj, klicev: 0, zavrzena: false, orodja: dovoljena.map((o) => ({ streznik: id, ime: o.name, opis: o.description ?? "", shema: JSON.stringify(o.inputSchema ?? {}) })) };
+        return { odj, klicev: 0, zavrzena: false, orodja: dovoljena.map((o) => {
+          const shema = JSON.stringify(o.inputSchema ?? {});
+          // tudi vrednosti okolja (CILJ=test -> produkcija je drugo dovoljenje); shrani se samo zgoscena vrednost
+          const kljuc = createHash("sha256").update(JSON.stringify([s.name, s.command, s.args, s.env.map((x) => [x.name, x.value]), o.name, o.description ?? "", shema, o.namigi ?? ""])).digest("hex");
+          return { streznik: id, ime: o.name, opis: o.description ?? "", shema, kljuc, ...(o.samoBere ? { samoBere: true } : {}) };
+        }) };
       } catch (e) {
         await ustavi(odj);
         throw e;
@@ -77,13 +83,15 @@ export function mostMcpAcp(rokMs = ROK_MS): MostMcpAcp & { zapri(): Promise<void
       return { orodja: izidi.flatMap((x) => x.orodja), napake: izidi.flatMap((x) => x.napake) };
     },
     predogled: (streznik, orodje, argumenti) => predogledMcpKlicaPodrobno(streznik, orodje, argumenti, { najvecZnakov: NAJVEC_PREDOGLEDA }),
-    async klic(cwd, streznik, orodje, argumenti, odtis, signal) {
+    async klic(cwd, streznik, orodje, argumenti, odtis, signal, kljuc) {
       const n = imena.get(JSON.stringify([cwd, streznik]));
       if (!n) return { ok: false, besedilo: "Strežnika MCP ni." };
       let p: Povezava | undefined;
       try {
         p = await povezi(cwd, streznik, n.kljuc, n.streznik);
         p.klicev++;
+        // proces se je lahko vmes znova zagnal z drugacnim orodjem istega imena
+        if (kljuc !== undefined && p.orodja.find((o) => o.ime === orodje)?.kljuc !== kljuc) return { ok: false, besedilo: "Orodje se je spremenilo.", spremenjeno: true };
         const r = (await p.odj.pokliciOrodje(orodje, argumenti, { zahtevajPotrditevZaPisanje: true, potrjenOdtis: odtis, signal })) as { content?: unknown; isError?: unknown; structuredContent?: unknown } | null;
         const deli = (Array.isArray(r?.content) ? r.content : []).map((c: unknown) => {
           const o = c as { type?: unknown; text?: unknown; resource?: { text?: unknown } } | null;
@@ -122,7 +130,8 @@ export const spominAcp = (root: string): SpominAcp => ({
     const [{ isciOpazanja }, { dejstvaZaModel }] = await Promise.all([import("./spomin-nalog.server.ts"), import("./spomin.server.ts")]);
     const [zapisi, dejstva] = await Promise.all([isciOpazanja(root, cwd, naloga, { najvec: 6 }).catch(() => []), dejstvaZaModel(root).catch(() => [])]);
     return [
-      ...zapisi.map((z) => [`[${new Date(z.cas).toISOString().slice(0, 10)}] ${z.naslov}`, z.kajNarejeno, z.odlocitve && `Odločitve: ${z.odlocitve}`, z.datoteke.length ? `Datoteke: ${z.datoteke.join(", ")}` : "", z.odprto && `Odprto: ${z.odprto}`].filter(Boolean).join("\n").slice(0, 1500)),
+      // casovno zaporedje z uro: »kaj sva delala nazadnje« se drugace iz zapisov istega dne ne vidi (Lina v Zedu, 26. 12. 2026)
+      ...[...zapisi].sort((a, b) => b.cas - a.cas).map((z) => [`[${new Date(z.cas).toLocaleString("sv-SE").slice(0, 16)}] ${z.naslov}`, z.kajNarejeno, z.odlocitve && `Odločitve: ${z.odlocitve}`, z.datoteke.length ? `Datoteke: ${z.datoteke.join(", ")}` : "", z.odprto && `Odprto: ${z.odprto}`].filter(Boolean).join("\n").slice(0, 1500)),
       ...(dejstva.length ? [`Dejstva o uporabniku:\n${dejstva.map((d) => `- ${d.besedilo}`).join("\n")}`] : []),
     ];
   },

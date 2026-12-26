@@ -46,4 +46,8 @@
     <string name="zas_picture_zoom">Tap the picture to enlarge it.</string>
     <string name="zas_picture_failed">The picture of the window could not be loaded, so you can only deny it here. You can allow it in Lina on the computer.</string>
     <string name="zas_picture_allowed">Allowed: the picture goes to the model once.</string>
+    <string name="zas_zed_title">Lina is working in Zed</string>
+    <string name="zas_zed_project">Project: %1$s</string>
+    <string name="zas_zed_waiting">Zed on the computer is waiting for your permission. Answer in Zed.</string>
+    <string name="zas_zed_note">View only. To stop this work, use Zed on the computer.</string>
 </resources>

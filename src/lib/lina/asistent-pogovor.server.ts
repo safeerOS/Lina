@@ -757,7 +757,12 @@ async function zazeniOrkestratorIzPogovora(
     // lastnik 25. 12. 2026: delo na projektu (nov ali obstojec) Lina odpre v Zedu, ko je naloga res stekla; ne caka in ne ustavi naloge
     if (ciljJeLastnikov && zagon.delovnaMapa) {
       const mapaZeda = zagon.delovnaMapa;
-      void import("./zed.server.ts").then((z) => (z.zahtevaProgramiranje(cilj) ? z.odpriVZedu(mapaZeda, { root, svezaMapa: zagon.samodejnoUstvarjena }) : false)).catch(() => false);
+      void import("./zed.server.ts").then(async (z) => {
+        if (!z.zahtevaProgramiranje(cilj) || !(await z.odpriVZedu(mapaZeda, { root, svezaMapa: zagon.samodejnoUstvarjena }))) return;
+        const [okno, { preberiProjekt }] = await Promise.all([import("./zed-okno.server.ts"), import("./projekt.server.ts")]);
+        // po fazi projekta, ne naloge: ob samodejnem nadaljevanju projekt dobi novo nalogo
+        await okno.zapriKoKoncano(mapaZeda, okno.cakajKonecNaloge(async () => (await preberiProjekt(root, projekt.id))?.faza ?? null));
+      }).catch(() => undefined);
     }
     const mapaOpomba = (zagon.delovnaMapa
       ? (en ? ` Workspace ready: ${zagon.delovnaMapa}.` : ` Delovna mapa pripravljena: ${zagon.delovnaMapa}.`)
@@ -1603,6 +1608,13 @@ async function asistentPogovorNotranji(
       if (potrjuje) return zakljuci((await razveljavi.razveljaviKotLastnik(token, izLupine, undefined, root, undefined, undefined, odgovor ? zadnjiLinin : undefined, vmes, imenovanaVrsta(polnoBesedilo))).sporocilo);
       return zakljuci((await razresiJezikUporabnika(root)) === "en" ? "I only undo a file write from the chat in Lina's window; nothing was changed." : "Zapis datoteke razveljavim samo v pogovoru v oknu Line; nič ni spremenjeno.");
     }
+  }
+  // »posodobi zed«, »je na voljo nova različica zeda«: brez modela; Zed zamenja samo lastnikov ukaz v oknu Line
+  {
+    const zed = await import("./zed-posodobitev.server.ts");
+    const vrsta = zed.ukazPosodobitveZeda(polnoBesedilo);
+    if (vrsta === "posodobi" && !potrjuje) return zakljuci(POTRDI_V_LINI);
+    if (vrsta) return zakljuci(await zed.odgovorOZeduKmalu(vrsta, (await razresiJezikUporabnika(root)) === "en", (b) => dodajSporociloLine(root, b, { zasebno: false })));
   }
   // »dodaj AAPL 10 v moje naložbe«: lastnikov stavek, lokalni zapis brez modela; sporocilo z vticnice OS ne spreminja nalozb
   if (potrjuje) {

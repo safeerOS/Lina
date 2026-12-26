@@ -16,6 +16,7 @@ import android.os.SystemClock
 import si.safeer.lina.AppLocale
 import si.safeer.lina.R
 import si.safeer.lina.podpis.DeloZaslona
+import si.safeer.lina.podpis.DeloZeda
 import si.safeer.lina.podpis.IzidOdgovoraVprasanja
 import si.safeer.lina.podpis.IzidZaslona
 import si.safeer.lina.podpis.NalogaLine
@@ -66,6 +67,9 @@ object VprasanjaRacunalnika {
     /** Delo na Lininem zaslonu enega racunalnika; [caka] = na vprasanje tega dela se ni odgovora. */
     class Delo(val racunalnik: Racunalnik, val zaslon: DeloZaslona, val caka: Boolean) { val kljuc = kljuc(racunalnik.odtis, zaslon.koda) }
 
+    /** Delo Line v urejevalniku Zed na enem racunalniku: samo prikaz v aplikaciji, brez obvestila in ukazov. [prebrano] = ura naprave (elapsedRealtime). */
+    class DeloVZedu(val racunalnik: Racunalnik, val delo: DeloZeda, val prebrano: Long) { val kljuc = kljuc(racunalnik.odtis, delo.id) }
+
     /** Id doloci racunalnik sam: kljuc nosi oba, da vprasanje enega racunalnika ne prepise ali zapre vprasanja drugega. Enaka je oznaka obvestila. */
     private fun kljuc(odtis: String, id: String) = "$odtis|$id"
 
@@ -87,6 +91,7 @@ object VprasanjaRacunalnika {
     /** Po odtisu racunalnika (na vsakem tece najvec eno); [ustavlja] = kljuci del, katerih ustavitev je prav zdaj na poti. */
     private val zasloni = HashMap<String, Delo>()
     private val ustavlja = HashSet<String>()
+    private val zed = HashMap<String, List<DeloVZedu>>()
 
     /** Storitev klice to ob vsakem onStartCommand; ze zagnano poizvedovanje ostane. */
     @Synchronized
@@ -146,6 +151,11 @@ object VprasanjaRacunalnika {
     @Synchronized
     fun vsaDela(): List<Delo> = zasloni.values.sortedBy { it.racunalnik.ime }
 
+    /** Racunalnik, ki minuto ne odgovori, je lahko ugasnjen: telefon ne trdi, da Lina tam se dela. */
+    @Synchronized
+    fun vsaDelaZeda(): List<DeloVZedu> =
+        zed.values.flatten().filter { SystemClock.elapsedRealtime() - it.prebrano < VprasanjaLine.RAZMIK_DELA_MS }.sortedBy { it.racunalnik.ime }
+
     /** Kar na tem racunalniku tece zdaj, tudi ce je nalogo medtem zamenjal nov cilj (druga koda). */
     @Synchronized
     fun deloNa(odtis: String): Delo? = zasloni[odtis]
@@ -186,6 +196,7 @@ object VprasanjaRacunalnika {
             val stara = obvescena.filter { it.substringBefore('|') !in seznanjeni } + odprta.filterValues { VprasanjaLine.jePoteklo(it.vprasanje, zdaj) }.keys
             stara.forEach { umakni(app, it) }
             zasloni.keys.filter { it !in seznanjeni }.forEach { umakniDelo(app, it) }
+            zed.keys.retainAll(seznanjeni)
         }
         // brez seznanitve ali dovoljenja za obvestila ni komu povedati (razen v odprti aplikaciji): brez omrezja in brez kljuca naprave
         if (racunalniki.isEmpty() || (!vAplikaciji && upravljalec(app)?.areNotificationsEnabled() != true)) {
@@ -211,6 +222,7 @@ object VprasanjaRacunalnika {
             dela = dela || s.tece
             uporabi(app, r, s.caka)
             uporabiDelo(app, r, s)
+            synchronized(this) { zed[r.odtis] = s.zed.map { DeloVZedu(r, it, SystemClock.elapsedRealtime()) } }
         }
         val gleda = app.getSystemService(PowerManager::class.java)?.isInteractive == true
         return synchronized(this) { VprasanjaLine.razmikMs(dela, odprta.isNotEmpty(), zaslon = zasloni.isNotEmpty() && gleda) }

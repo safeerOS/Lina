@@ -148,6 +148,8 @@ export type OdvisnostiNaloge = {
   izidObZavrnitvi?: boolean;
   /** Odpre delovno mapo v urejevalniku (privzeto Zed, zed.server.ts); true = odprto. */
   odpriUrejevalnik?: (mapa: string) => Promise<boolean>;
+  /** Zapre odprto okno, ko se naloga konca; privzeto zapriKoKoncano (zed-okno.server.ts), ob vbrizganem odpiranju samo, ce je podana. */
+  zapriUrejevalnik?: (mapa: string, konec: Promise<unknown>) => Promise<unknown>;
 };
 
 const znotraj = (koren: string, p: string) => znotrajPoti(koren, p, true);
@@ -652,6 +654,9 @@ export async function zacniProgramerskoNalogo(
   // lastnik 25. 12. 2026: ob programerski nalogi Lina odpre mapo v Zedu; brez Zeda ali zaslona naloga tece enako naprej.
   // Priprava datotek brez preizkusov (README, nastavitve) ni programiranje: okna ne odpre.
   const vZedu = !brezTestov && await (o.odpriUrejevalnik ? o.odpriUrejevalnik(mapa) : import("./zed.server.ts").then((z) => z.odpriVZedu(mapa, { root, svezaMapa: true }))).catch(() => false);
+  // naloga okna ne caka; Lina zapre samo okno, ki ga je odprla sama in ga lastnik ni uporabil
+  const zapri = o.zapriUrejevalnik ?? (o.odpriUrejevalnik ? null : async (m: string, konec: Promise<unknown>) => (await import("./zed-okno.server.ts")).zapriKoKoncano(m, konec));
+  if (vZedu && zapri) void zapri(mapa, izvedba).catch(() => undefined);
   const zed = vZedu ? (o.en ? " I opened the folder in the Zed editor." : " Mapo sem odprla v urejevalniku Zed.") : "";
   const zacetek = o.en
     ? (brezTestov

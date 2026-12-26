@@ -46,4 +46,8 @@
     <string name="zas_picture_zoom">Touchez l\'image pour l\'agrandir.</string>
     <string name="zas_picture_failed">L\'image de la fenêtre n\'a pas pu être chargée ; ici, vous pouvez seulement la refuser. Vous pouvez l\'autoriser dans Lina sur l\'ordinateur.</string>
     <string name="zas_picture_allowed">Autorisé : l\'image est envoyée une fois au modèle.</string>
+    <string name="zas_zed_title">Lina travaille dans Zed</string>
+    <string name="zas_zed_project">Projet : %1$s</string>
+    <string name="zas_zed_waiting">Zed attend votre autorisation sur l\'ordinateur. Répondez dans Zed.</string>
+    <string name="zas_zed_note">Affichage seul. Pour arrêter ce travail, utilisez Zed sur l\'ordinateur.</string>
 </resources>

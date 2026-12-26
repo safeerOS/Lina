@@ -46,4 +46,8 @@
     <string name="zas_picture_zoom">Tippen Sie auf das Bild, um es zu vergrößern.</string>
     <string name="zas_picture_failed">Das Bild des Fensters konnte nicht geladen werden, daher können Sie hier nur ablehnen. Erlauben können Sie es in Lina auf dem Computer.</string>
     <string name="zas_picture_allowed">Erlaubt: Das Bild geht einmal an das Modell.</string>
+    <string name="zas_zed_title">Lina arbeitet in Zed</string>
+    <string name="zas_zed_project">Projekt: %1$s</string>
+    <string name="zas_zed_waiting">Zed auf dem Computer wartet auf Ihre Erlaubnis. Antworten Sie in Zed.</string>
+    <string name="zas_zed_note">Nur Ansicht. Diese Arbeit beenden Sie in Zed auf dem Computer.</string>
 </resources>

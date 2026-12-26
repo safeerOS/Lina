@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { odpriVZedu } from "./zed.server.ts";
-import { pripraviZaupanjeZed, stanjeZaupanja, type OdvZaupanja, type StanjeZaupanja } from "./zed-zaupanje.server.ts";
+import { drugaMapaZImenom, odprtaVZedu, pogovorVBaziZeda, pripraviZaupanjeZed, stanjeZaupanja, type OdvZaupanja, type StanjeZaupanja } from "./zed-zaupanje.server.ts";
 
 const MAPA = "/ni/Lina-naloge/stevec-1";
 type Okno = { id: string; razred: string; naslov: string; skrito?: boolean };
@@ -92,6 +92,53 @@ test("mapa z Zedovimi nastavitvami ni zaupanja vredna", async () => {
     assert.equal(await pripraviZaupanjeZed("/ni", mapa, zaslon().odv), null);
   } finally {
     await rm(mapa, { recursive: true, force: true });
+  }
+});
+
+test("mapa, odprta v Zedu: samo natanko ta mapa in trenutna seja, tudi prek povezave; brez baze ne, neberljiva baza ni znano", async () => {
+  const dom = await mkdtemp(path.join(tmpdir(), "lina-seja-dom-"));
+  try {
+    assert.equal(await odprtaVZedu("/p/a", dom), false);
+    assert.equal(await drugaMapaZImenom("/p/a", dom), false);
+    const mapaBaze = path.join(dom, ".local/share/zed/db/0-stable");
+    await mkdir(mapaBaze, { recursive: true });
+    const db = new DatabaseSync(path.join(mapaBaze, "db.sqlite"));
+    db.exec("CREATE TABLE kv_store(key TEXT, value TEXT); INSERT INTO kv_store VALUES ('session_id', 's2'); CREATE TABLE workspaces(paths TEXT, session_id TEXT)");
+    db.exec("INSERT INTO workspaces VALUES ('/p/a', 's2'), ('/p/zaprta', NULL), ('/p/stara', 's1'), ('/p/x\n/p/y', 's2')");
+    for (const [m, izid] of [["/p/a", true], ["/p/zaprta", false], ["/p/stara", false], ["/p/x", false], ["/p", false]] as const) assert.equal(await odprtaVZedu(m, dom), izid, m);
+    // isto ime druge mape v tej seji; svoja mapa, zaprta ali podobno ime ne stejejo
+    for (const [m, izid] of [["/p/a", false], ["/q/a", true], ["/q/x", true], ["/q/y", true], ["/q/zaprta", false], ["/q/stara", false], ["/q/aa", false], ["/q/p", false]] as const) assert.equal(await drugaMapaZImenom(m, dom), izid, m);
+    // Zed zapise pravo pot
+    await symlink(dom, path.join(dom, "povezava"));
+    db.prepare("INSERT INTO workspaces VALUES (?, 's2')").run(await realpath(dom));
+    assert.equal(await odprtaVZedu(path.join(dom, "povezava"), dom), true);
+    db.exec("ALTER TABLE workspaces RENAME TO drugace");
+    db.close();
+    assert.equal(await odprtaVZedu("/p/a", dom), null);
+    await assert.rejects(drugaMapaZImenom("/p/a", dom));
+  } finally {
+    await rm(dom, { recursive: true, force: true });
+  }
+});
+
+test("pogovor v Zedovi bazi: samo ta mapa in uporabnikovo sporocilo po odprtju; samodejno nalozen star pogovor ne steje", async () => {
+  const dom = await mkdtemp(path.join(tmpdir(), "lina-zaupanje-dom-"));
+  try {
+    const od = Date.parse("2026-12-26T05:00:00.500Z");
+    assert.equal(await pogovorVBaziZeda("/p/a", od, dom), false);
+    const mapaBaze = path.join(dom, ".local/share/zed/db/0-stable");
+    await mkdir(mapaBaze, { recursive: true });
+    const db = new DatabaseSync(path.join(mapaBaze, "db.sqlite"));
+    db.exec("CREATE TABLE sidebar_threads(folder_paths TEXT, updated_at TEXT, created_at TEXT, interacted_at TEXT)");
+    const vnesi = db.prepare("INSERT INTO sidebar_threads VALUES (?, '2026-12-26T06:00:00.000000000+00:00', ?, ?)");
+    const [prej, potem] = ["2026-12-26T05:00:00.400000000+00:00", "2026-12-26T05:00:00.500000001+00:00"];
+    for (const [mapa, nastal, pisal] of [["/p/star", prej, prej], ["/p/a", prej, potem], ["/p/nov", potem, null], ["/p/x\n/p/y", prej, potem], [null, potem, potem]]) vnesi.run(mapa!, nastal!, pisal!);
+    for (const [m, izid] of [["/p/star", false], ["/p/a", true], ["/p/nov", true], ["/p/y", true], ["/p", false], ["/p/nova", false]] as const) assert.equal(await pogovorVBaziZeda(m, od, dom), izid, m);
+    db.exec("ALTER TABLE sidebar_threads RENAME TO drugace");
+    db.close();
+    await assert.rejects(pogovorVBaziZeda("/p/a", od, dom));
+  } finally {
+    await rm(dom, { recursive: true, force: true });
   }
 });
 

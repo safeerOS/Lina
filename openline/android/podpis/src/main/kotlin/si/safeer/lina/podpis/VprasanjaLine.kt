@@ -28,10 +28,14 @@ data class VprasanjeAgenta(
 }
 
 /**
- * [tece] = na racunalniku tece vsaj ena naloga; [caka] = samo se neodgovorjena vprasanja; [zaslon] = delo na Lininem zaslonu, ce tece;
- * [odgovori] = id vprasanja z Lininega zaslona -> ali je odgovor s telefona veljal.
+ * [tece] = na racunalniku tece vsaj ena naloga, ki lahko kaj vprasa telefon; [caka] = samo se neodgovorjena vprasanja; [zaslon] = delo na
+ * Lininem zaslonu, ce tece; [odgovori] = id vprasanja z Lininega zaslona -> ali je odgovor s telefona veljal. [zed] = delo v urejevalniku Zed:
+ * ne steje v [tece], ker telefon nanj ne odgovarja in ga zato ne sme pogosteje buditi (budilka, poizvedba na minuto).
  */
-data class StanjeVprasanj(val tece: Boolean, val caka: List<VprasanjeAgenta>, val zaslon: DeloZaslona? = null, val odgovori: Map<String, Boolean> = emptyMap())
+data class StanjeVprasanj(
+    val tece: Boolean, val caka: List<VprasanjeAgenta>, val zaslon: DeloZaslona? = null, val odgovori: Map<String, Boolean> = emptyMap(),
+    val zed: List<DeloZeda> = emptyList(),
+)
 
 /** [vidna] = odprta vprasanja za ta telefon; [nova] = obvesti; [zaprta] = id-ji, ki jim se umakneta obvestilo in okno. */
 data class IzbiraVprasanj(val vidna: List<VprasanjeAgenta>, val nova: List<VprasanjeAgenta>, val zaprta: Set<String>)
@@ -121,9 +125,11 @@ object VprasanjaLine {
             val teki = o.seznam("teki").map { it as? JsonObject ?: slabo() }
             val tekoci = teki.filter { it.niz("stanje").vNaboru(STANJA_TEKA) == "tece" }
             fun vrstice(t: JsonObject) = (t["vrstice"] as? JsonArray).orEmpty().mapNotNull { v -> (v as? JsonPrimitive)?.takeIf { it.isString }?.content }
+            val zed = tekoci.mapNotNull { ZedLine.delo(it.nizAliPrazno("naloga"), vrstice(it)) }
             StanjeVprasanj(
-                tekoci.isNotEmpty(), caka, tekoci.firstNotNullOfOrNull { ZaslonLine.delo(it.nizAliPrazno("naloga"), vrstice(it)) },
+                tekoci.size > zed.size, caka, tekoci.firstNotNullOfOrNull { ZaslonLine.delo(it.nizAliPrazno("naloga"), vrstice(it)) },
                 teki.map { ZaslonLine.odgovori(it.nizAliPrazno("naloga"), vrstice(it)) }.fold(emptyMap()) { a, b -> a + b },
+                zed,
             )
         } catch (_: Exception) {
             null

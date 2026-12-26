@@ -702,19 +702,28 @@ describe("pravi peskovnik (bwrap) brez omrezja", { skip: !existsSync("/usr/bin/b
   });
 });
 
-it("Zed: ob zacetku programerske naloge se pripravljena mapa odpre v urejevalniku in Lina to pove", async () => {
+it("Zed: ob zacetku programerske naloge se pripravljena mapa odpre v urejevalniku in Lina to pove; po koncu ga zapre, neodprtega ne", async () => {
   const dom = await mkdtemp(path.join(tmpdir(), "lina-zed-"));
   const root = path.join(dom, ".lina-podatki");
   mkdirSync(root, { recursive: true });
   const odprte: string[] = [];
+  const zaprte: string[] = [];
+  const zapriUrejevalnik = async (m: string, konec: Promise<unknown>) => {
+    await konec;
+    zaprte.push(m);
+  };
   const odv = { model: async () => ({ ok: false as const, sporocilo: "ni modela" }), dom, meje: async () => ({ prepovedane: [], podatki: root }), preveriPeskovnik: async () => null, zamikiDostave: [] };
-  const z = await zacniProgramerskoNalogo(root, "napiši program v TypeScriptu s preizkusi", { mapa: null }, { ...odv, odpriUrejevalnik: async (m) => (odprte.push(m), true) }, async () => undefined);
+  const z = await zacniProgramerskoNalogo(root, "napiši program v TypeScriptu s preizkusi", { mapa: null }, { ...odv, odpriUrejevalnik: async (m) => (odprte.push(m), true), zapriUrejevalnik }, async () => undefined);
+  assert.deepEqual(zaprte, [], "med nalogo okno ostane");
   await pocakajProgramerskoNalogo(root);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(zaprte, odprte);
   assert.equal(odprte.length, 1);
   assert.ok(odprte[0]!.startsWith(path.join(dom, "Lina-naloge")) && z.includes(odprte[0]!));
   assert.match(z, /Mapo sem odprla v urejevalniku Zed\./);
-  const brez = await zacniProgramerskoNalogo(root, "napiši program v TypeScriptu s preizkusi", { mapa: null }, { ...odv, ura: () => Date.now() + 5000, odpriUrejevalnik: async () => { throw new Error("ni zaslona"); } }, async () => undefined);
+  const brez = await zacniProgramerskoNalogo(root, "napiši program v TypeScriptu s preizkusi", { mapa: null }, { ...odv, ura: () => Date.now() + 5000, zapriUrejevalnik, odpriUrejevalnik: async () => { throw new Error("ni zaslona"); } }, async () => undefined);
   await pocakajProgramerskoNalogo(root);
+  assert.equal(zaprte.length, 1);
   assert.doesNotMatch(brez, /Zed/);
   assert.match(brez, /Programersko nalogo izvajam sama/);
 });

@@ -7,7 +7,7 @@
  * ni in bi tipka sla v urejevalnik), po njem pa mora biti mapa med zaupanimi. Uporabnikove izbire »Restricted Mode« ne spremeni.
  * Vrata so ista kot pri drugih dejanjih na zaslonu (stikalo, nacin, dry-run, zaklep, »Ustavi vse«). Komentarji brez sumnikov.
  */
-import { lstat, readFile, realpath } from "node:fs/promises";
+import { lstat, readFile, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { pritisniTipke } from "./lokalni-ukazi.server.ts";
@@ -21,13 +21,50 @@ export type StanjeZaupanja = "neznana" | "zaupana" | "omejena" | null;
 const ROK_OKNA_MS = 15_000;
 const ROK_POTRDITVE_MS = 6_000;
 
+const potBazeZeda = (dom: string) => path.join(dom, ".local", "share", "zed", "db", "0-stable", "db.sqlite");
+
+/** Ali poizvedba v Zedovi bazi (samo branje) kaj vrne; baze ni = false, neberljiva ali druga oblika = vrze. */
+async function jeVBazi(dom: string, sql: string, ...vrednosti: string[]): Promise<boolean> {
+  const pot = potBazeZeda(dom);
+  if (!(await stat(pot).catch(() => null))) return false;
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(pot, { readOnly: true });
+  try {
+    return db.prepare(sql).get(...vrednosti) !== undefined;
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Ali ima Zed mapo odprto v svojem oknu (okno z vec mapami ne steje) ali pa jo bo ob zagonu obnovil sam, ker je bila odprta, ko se je zaprl. Zapis je
+ * sproten: ob odprtju in zaprtju okna se spremeni takoj (izmerjeno 26. 12. 2026, 1.33.0). null = baze ni mogoce prebrati.
+ */
+export async function odprtaVZedu(podana: string, dom: string = homedir()): Promise<boolean | null> {
+  const mapa = await realpath(podana).catch(() => podana);
+  return jeVBazi(dom, "SELECT 1 FROM workspaces WHERE paths = ? AND session_id = (SELECT value FROM kv_store WHERE key = 'session_id')", mapa).catch(() => null);
+}
+
+/** Ali ima Zed odprto (ali bo obnovil) se kaksno mapo z istim imenom; tudi okno z vec mapami, ki to ime vsebuje. Neberljiva baza vrze. */
+export const drugaMapaZImenom = (mapa: string, dom: string = homedir()): Promise<boolean> =>
+  jeVBazi(dom, "SELECT 1 FROM workspaces WHERE paths <> ? AND instr(paths || char(10), '/' || ? || char(10)) > 0 AND session_id = (SELECT value FROM kv_store WHERE key = 'session_id')",
+    mapa, path.basename(mapa));
+
+/**
+ * Ali je uporabnik od [od] v tej mapi pisal kateremukoli agentu v Zedu (tudi Zedovemu ali Claude). interacted_at in ne updated_at: tega
+ * spremeni ze samodejno nalaganje starega pogovora ob odprtju mape (izmerjeno 26. 12. 2026, 1.33.0).
+ */
+export const pogovorVBaziZeda = (mapa: string, od: number, dom: string = homedir()): Promise<boolean> =>
+  jeVBazi(dom, "SELECT 1 FROM sidebar_threads WHERE instr(char(10) || folder_paths || char(10), char(10) || ? || char(10)) > 0 AND coalesce(interacted_at, created_at) >= ?",
+    mapa, new Date(od).toISOString().slice(0, -1));
+
 /** Kaj je Zed (stabilna izdaja) o mapi ze odlocil; baza je odprta samo za branje. */
 export async function stanjeZaupanja(mapa: string, dom: string = homedir()): Promise<StanjeZaupanja> {
   try {
     // zaupanje vsem mapam: okna ni (tudi v komentarju: Lina raje ne pritisne)
     if (/"trust_all_worktrees"\s*:\s*true/.test(await readFile(potNastavitevZeda(dom), "utf8").catch(() => ""))) return null;
     const { DatabaseSync } = await import("node:sqlite");
-    const db = new DatabaseSync(path.join(dom, ".local", "share", "zed", "db", "0-stable", "db.sqlite"), { readOnly: true });
+    const db = new DatabaseSync(potBazeZeda(dom), { readOnly: true });
     try {
       const poti = (tabela: "trusted_worktrees" | "restricted_worktrees") =>
         db.prepare(`SELECT absolute_path AS p FROM ${tabela} WHERE host IS NULL`).all().map((v) => (v.p instanceof Uint8Array ? Buffer.from(v.p).toString("utf8") : String(v.p)));

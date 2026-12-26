@@ -109,6 +109,9 @@ async function izvediZagon(dir: string | undefined, glave: Record<string, string
   await Promise.all([import("./zaslon-telefon.server.ts"), import("./zanka-zaslona.server.ts")])
     .then(([m, z]) => m.poveziZaslonSTelefonom(resolveDataDir(dir), z))
     .catch((e) => console.error(`lina: most Lininega zaslona do telefona ni priklopljen: ${e instanceof Error ? e.message : String(e)}`));
+  // delo Line v urejevalniku Zed na telefonu: samo prikaz; bere <podatki>/zed-delo
+  await import("./zed-delo.server.ts").then((m) => m.poveziZedSTelefonom(resolveDataDir(dir)))
+    .catch((e) => console.error(`lina: prikaz dela v Zedu na telefonu ni priklopljen: ${e instanceof Error ? e.message : String(e)}`));
   // telefon za asistentko: zazene se samo, ce ga je lastnik vklopil (privzeto izklopljeno); napaka ne podre zagona glasu
   await uskladiAsistenta(dir).catch(() => undefined);
   // naloga 15: ob menjavi omrezja (Wi-Fi -> kabel) Lina sama preide na nov naslov in vrne Global Link (vsakih 30 s)
