@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { createHash, createPublicKey, generateKeyPairSync, randomBytes, verify } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -1896,6 +1896,112 @@ describe("najdbe petega pregleda", () => {
     assert.deepEqual([s.vrstaPrijave, s.trajna.razlog, google.kljuci.size, existsSync(TRAJNA)], ["zacasna", "vloge", 0, false]);
     assert.equal(await adc.vertexAccessToken(), "zeton-uporabnika", "zeton preklicanega kljuca ne ostane v pomnilniku");
   });
+  it("kljuc v rabi ima prevec pravic med klicem: prijava se zamenja sele po koncu klica", async () => {
+    zapisiAdc();
+    await naredi();
+    google.prekSkupine = ["storage.buckets.list"];
+    google.medPreverbo = () => aktivniKlici.set(PODATKI, {} as never);
+    const medKlicem: [boolean, number][] = [];
+    trajna.nastaviCakanjeZaPreizkus(async () => {
+      if (!aktivniKlici.has(PODATKI)) return;
+      medKlicem.push([existsSync(TRAJNA), google.kljuci.size]);
+      if (medKlicem.length === 3) aktivniKlici.delete(PODATKI);
+    });
+    try {
+      await racun.uvoziTrajnoPrijavo(readFileSync(TRAJNA, "utf8"), lastnik, PODATKI);
+      await trajna.konecTrajneZaPreizkus();
+    } finally {
+      aktivniKlici.delete(PODATKI);
+      trajna.nastaviCakanjeZaPreizkus(takoj);
+    }
+    assert.deepEqual([medKlicem, existsSync(TRAJNA), google.kljuci.size], [Array(3).fill([true, 1]), false, 0]);
+  });
+  it("kljuca s prevec pravicami ni mogoce izbrisati z diska: pri Googlu se vseeno preklice", { skip: process.getuid?.() === 0 }, async () => {
+    zapisiAdc();
+    await naredi();
+    google.prekSkupine = ["storage.buckets.list"];
+    google.medPreverbo = () => chmodSync(path.dirname(TRAJNA), 0o500);
+    try {
+      await racun.uvoziTrajnoPrijavo(readFileSync(TRAJNA, "utf8"), lastnik, PODATKI);
+      await trajna.konecTrajneZaPreizkus();
+      assert.deepEqual([google.kljuci.size, (await racun.stanjeGoogleRacuna(lastnik, PODATKI)).trajna.razlog], [0, "vloge"]);
+    } finally {
+      chmodSync(path.dirname(TRAJNA), 0o700);
+    }
+  });
+  it("med cakanjem na konec klica drug proces zamenja kljuc: novi ostane", async () => {
+    zapisiAdc();
+    await naredi();
+    const drugi = znanKljuc();
+    google.prekSkupine = ["storage.buckets.list"];
+    google.medPreverbo = () => aktivniKlici.set(PODATKI, {} as never);
+    const stari = readFileSync(TRAJNA, "utf8");
+    trajna.nastaviCakanjeZaPreizkus(async () => {
+      if (!aktivniKlici.has(PODATKI)) return;
+      zapisiTrajno(drugi.json);
+      aktivniKlici.delete(PODATKI);
+    });
+    try {
+      await racun.uvoziTrajnoPrijavo(stari, lastnik, PODATKI);
+      await trajna.konecTrajneZaPreizkus();
+    } finally {
+      aktivniKlici.delete(PODATKI);
+      trajna.nastaviCakanjeZaPreizkus(takoj);
+    }
+    assert.equal(JSON.parse(readFileSync(TRAJNA, "utf8")).private_key_id, drugi.json.private_key_id);
+    assert.ok(!google.kljuci.has(JSON.parse(stari).private_key_id), "stari je pri Googlu preklican");
+  });
+  it("uporabnik preklice cakanje na konec klica: kljuc s prevec pravicami se odstrani in razlog ostane viden", async () => {
+    zapisiAdc();
+    await naredi();
+    google.prekSkupine = ["storage.buckets.list"];
+    google.medPreverbo = () => aktivniKlici.set(PODATKI, {} as never);
+    let preklic: Promise<void> | null = null;
+    trajna.nastaviCakanjeZaPreizkus(async (_ms, signal) => {
+      if (aktivniKlici.has(PODATKI)) preklic ??= trajna.ustaviTrajno();
+      signal?.throwIfAborted();
+    });
+    try {
+      await racun.uvoziTrajnoPrijavo(readFileSync(TRAJNA, "utf8"), lastnik, PODATKI);
+      await trajna.konecTrajneZaPreizkus();
+      await preklic;
+    } finally {
+      aktivniKlici.delete(PODATKI);
+      trajna.nastaviCakanjeZaPreizkus(takoj);
+    }
+    const s = await racun.stanjeGoogleRacuna(lastnik, PODATKI);
+    assert.deepEqual([s.trajna.razlog, existsSync(TRAJNA), google.kljuci.size], ["vloge", false, 0]);
+  });
+  it("opozorilo o neznanem kljucu: cas se vidi takoj tudi ob zavrnjeni prijavi, med preverbo ga ni, uporabnik ga potrdi", async () => {
+    zapisiAdc();
+    await naredi();
+    let medPreverbo: string[] | null = null;
+    google.medPreverbo = () => (medPreverbo = readdirSync(OSTALI));
+    trajna.ponastaviTrajnoZaPreizkus();
+    rmSync(TRAJNA);
+    await naredi();
+    google.medPreverbo = null;
+    assert.deepEqual(medPreverbo, [], "kljuc je znan in na disku, zapisa ni vec");
+    stanje.zabeleziTrajnoZavrnjeno("dostop");
+    const pravi = google.fetch;
+    google.fetch = async (vhod, init = {}) => {
+      const o = await pravi(vhod, init);
+      if (init.method === "POST" && String(vhod).endsWith("/keys")) throw new TypeError("fetch failed");
+      return o;
+    };
+    const s = await naredi();
+    google.fetch = pravi;
+    assert.equal(s.trajna.razlog, "kljuc-neznan");
+    assert.match(s.trajna.koda ?? "", new RegExp(`^${PROJEKT}, `));
+    trajna.ponastaviTrajnoZaPreizkus();
+    stanje.pozabiTrajnoStanje();
+    const po = await racun.stanjeGoogleRacuna(lastnik, PODATKI);
+    assert.deepEqual([po.vrstaPrijave, po.trajna.razlog], ["trajna", "kljuc-neznan"]);
+    await assert.rejects(racun.potrdiNeznanKljucGoogla("napacen", PODATKI));
+    assert.deepEqual(readdirSync(OSTALI), ["neznan.json"], "brez lastnika ostane");
+    const potrjeno = await racun.potrdiNeznanKljucGoogla(lastnik, PODATKI);
+    assert.deepEqual([potrjeno.trajna.razlog, potrjeno.trajna.faza, readdirSync(OSTALI)], [null, "mirno", []]);
+  });
   it("odjava v drugem procesu Line: zapomnjeni uporabnikov zeton se ne uporabi vec", async () => {
     const { zRezervoUporabnika } = await import("./google-rezerva.server.ts");
     zapisiAdc();
@@ -1944,6 +2050,61 @@ describe("najdbe petega pregleda", () => {
     const s = await racun.stanjeGoogleRacuna(lastnik, PODATKI);
     assert.deepEqual([s.trajna.faza, s.trajna.razlog, s.trajna.koda], ["napaka", "kljuc-neznan", prej.trajna.koda]);
     assert.deepEqual([(await naredi()).trajna.razlog, readdirSync(OSTALI)], [null, []], "nov poskus ga zamenja");
+  });
+  it("Google naredi kljuc in odgovori z napako ali brez kljuca: opozorilo ostane; ko odgovor pove id, ga Lina preklice", async () => {
+    const pravi = google.fetch;
+    const primeri: [string, () => Response, string, number, string[]][] = [
+      ["504", () => Response.json(napaka(504, "DEADLINE_EXCEEDED", "prepozno").json, { status: 504 }), "kljuc-neznan", 1, ["neznan.json"]],
+      ["403: kljuca ni", () => Response.json(napaka(403, "PERMISSION_DENIED", "ne").json, { status: 403 }), "pravice", 1, []],
+      ["200 brez kljuca in id", () => Response.json({}), "kljuc-neznan", 1, ["neznan.json"]],
+      ["200 brez kljuca, z id", () => Response.json({ name: `projects/x/serviceAccounts/y/keys/${[...google.kljuci.keys()][0]}` }), "neznano", 0, []],
+    ];
+    for (const [ime, odgovor, razlog, zivih, zapisi] of primeri) {
+      zapisiAdc();
+      google.kljuci.clear();
+      google.fetch = async (vhod, init = {}) => {
+        const o = await pravi(vhod, init);
+        return init.method === "POST" && String(vhod).endsWith("/keys") ? odgovor() : o;
+      };
+      const s = await naredi();
+      google.fetch = pravi;
+      assert.deepEqual([s.trajna.razlog, google.kljuci.size, readdirSync(OSTALI)], [razlog, zivih, zapisi], ime);
+    }
+    google.kljuci.clear();
+    assert.deepEqual([(await naredi()).trajna.razlog, readdirSync(OSTALI)], [null, []]);
+  });
+  it("kljuca ni mogoce zapisati na disk: Lina ga preklice, opozorila o neznanem kljucu ni", async () => {
+    zapisiAdc();
+    mkdirSync(CAKA, { recursive: true });
+    const s = await naredi();
+    rmdirSync(CAKA);
+    assert.deepEqual([s.trajna.razlog, google.kljuci.size, readdirSync(OSTALI)], ["neznano", 0, []]);
+  });
+  it("opozorilo o neznanem kljucu ne zakrije zavrnjene prijave; uspesen uvoz ga pocisti, odjava ne", async () => {
+    zapisiAdc();
+    await naredi();
+    const kopija = readFileSync(TRAJNA, "utf8");
+    const zapis = () => writeFileSync(path.join(OSTALI, "neznan.json"), '{"projekt":"moj-projekt-12","cas":"2026-12-26 14:30"}');
+    const razlog = async () => (await racun.stanjeGoogleRacuna(lastnik, PODATKI)).trajna.razlog;
+    trajna.ponastaviTrajnoZaPreizkus();
+    zapis();
+    assert.equal(await razlog(), "kljuc-neznan");
+    stanje.zabeleziTrajnoZavrnjeno("dostop");
+    assert.equal(await razlog(), "dostop");
+    await racun.uvoziTrajnoPrijavo(kopija, lastnik, PODATKI);
+    await trajna.konecTrajneZaPreizkus();
+    assert.deepEqual([await razlog(), readdirSync(OSTALI)], [null, []], "uvoz");
+    zapis();
+    await racun.uvoziTrajnoPrijavo(JSON.stringify(znanKljuc().json), lastnik, PODATKI);
+    await trajna.konecTrajneZaPreizkus();
+    assert.deepEqual([await razlog(), readdirSync(OSTALI)], [null, []], "uvoz kljuca od skrbnika");
+    trajna.ponastaviTrajnoZaPreizkus();
+    zapis();
+    assert.equal(await razlog(), "kljuc-neznan");
+    await racun.pozabiGoogleRacun(lastnik, PODATKI);
+    assert.equal(await razlog(), "kljuc-neznan", "po odjavi mora uporabnik zanj se vedeti");
+    zapisiAdc();
+    assert.deepEqual([(await naredi()).trajna.razlog, readdirSync(OSTALI)], [null, []], "nov uspeh");
   });
   it("Lina se zapre, medtem ko Google dela kljuc: po zagonu pove, da je kljuc lahko ostal; pokvarjen zapis ne vrze", async () => {
     zapisiAdc();

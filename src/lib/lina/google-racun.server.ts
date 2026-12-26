@@ -19,7 +19,7 @@ import {
 } from "./prijava-google.server.ts";
 import { resolveDataDir } from "./store.server.ts";
 import { pozabiTrajnoStanje, zabeleziZdravjePrijave, zdravjePrijave, type ZdravjePrijave } from "./google-prijava-stanje.ts";
-import { medOdjavo, obnoviObicajno, poNoviPrijavi, prekliciTrajno, stanjeTrajne, trajnaTece, ustaviTrajno, uvoziTrajno, vrstaPrijave, vzpostaviTrajno, zetonUporabnika, type StanjeTrajne } from "./google-trajna-prijava.server.ts";
+import { medOdjavo, obnoviObicajno, poNoviPrijavi, potrdiNeznanKljuc, prekliciTrajno, stanjeTrajne, trajnaTece, ustaviTrajno, uvoziTrajno, vrstaPrijave, vzpostaviTrajno, zetonUporabnika, type StanjeTrajne } from "./google-trajna-prijava.server.ts";
 import { klicTece } from "./aktivni-klic.ts";
 
 /**
@@ -217,6 +217,13 @@ export async function preklicTrajnePrijave(token: string | null, dir?: string): 
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   await ustaviTrajno();
+  return stanjeGoogleRacuna(token, dir);
+}
+
+export async function potrdiNeznanKljucGoogla(token: string | null, dir?: string): Promise<StanjeGoogleRacuna> {
+  const root = resolveDataDir(dir);
+  await requireOwner(token, root);
+  await potrdiNeznanKljuc(root);
   return stanjeGoogleRacuna(token, dir);
 }
 

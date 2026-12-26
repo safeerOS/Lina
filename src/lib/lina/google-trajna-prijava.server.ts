@@ -171,16 +171,11 @@ export async function zetonUporabnika(root: string): Promise<string> {
 /** Klici tecejo s trajno prijavo, uporabnikove pa ni ali ne velja: obnova je potrebna za projekte, prevajanje opisov in preklic kljuca. */
 export const obnoviObicajno = (root: string): boolean => vrstaPrijave(root) === "trajna" && (uporabnikPotekel || !adcUporabnika(root));
 
-/** Kljuc, ki je morda ostal pri Googlu, pozna samo uporabnik: opozorilo ostane do novega poskusa (zapis na disku: neznanKljuc). */
-function pocistiStanje(): void {
-  if (stanje.razlog !== "kljuc-neznan") stanje = MIRNO;
-}
-
 /** Nova uspesna prijava: razlog, ki je nastal s staro, ne velja vec. */
 export function poNoviPrijavi(): void {
   uporabnikPotekel = false;
   pozabiNamesto();
-  if (stanje.faza === "napaka") pocistiStanje();
+  if (stanje.faza === "napaka") stanje = MIRNO;
 }
 
 type Uporabnik = { root: string; projekt: string; signal?: AbortSignal };
@@ -286,10 +281,12 @@ async function ustvariKljuc(root: string, signal: AbortSignal): Promise<KljucSto
     const o = await zahteva(u, "POST", url, { privateKeyType: "TYPE_GOOGLE_CREDENTIALS_FILE", keyAlgorithm: "KEY_ALG_RSA_2048" }, null).catch(async (e: unknown) => {
       // odgovor se je izgubil: Google je kljuc lahko ze naredil, njegovega id pa Lina ne pozna
       if (e instanceof NapakaTrajne && e.poslano) throw new NapakaTrajne("kljuc-neznan");
-      await rm(potNeznan(root), { force: true }).catch(() => undefined);
+      await pobrisiNeznan(root);
       throw e;
     });
-    await rm(potNeznan(root), { force: true }).catch(() => undefined);
+    // 5xx: kljuc je lahko nastal, preden je Google odgovoril z napako
+    if (o.status >= 500) throw new NapakaTrajne("kljuc-neznan");
+    if (o.status !== 200) await pobrisiNeznan(root);
     if (o.status === 404 && i < 12) {
       await cakaj(5_000, signal);
       continue;
@@ -298,9 +295,12 @@ async function ustvariKljuc(root: string, signal: AbortSignal): Promise<KljucSto
     const kljuc = typeof o.json.privateKeyData === "string" ? preberiKljuc(Buffer.from(o.json.privateKeyData, "base64").toString("utf8")) : null;
     if (!kljuc || kljuc.racun !== racun || kljuc.projekt !== u.projekt) {
       const id = /\/keys\/([a-f0-9]{16,64})$/.exec(String(o.json.name))?.[1];
-      if (id) await preklici(root, { projekt: u.projekt, racun, id });
+      if (!id) throw new NapakaTrajne("kljuc-neznan");
+      await preklici(root, { projekt: u.projekt, racun, id });
+      await pobrisiNeznan(root);
       throw new NapakaTrajne("neznano", "iam neveljaven odgovor");
     }
+    // zapis o neznanem kljucu pobrise izvedi, ko je kljuc na disku ali preklican: Lina se lahko zapre tudi vmes
     return new KljucStoritve({ ...kljuc.izdaj(), lina_ustvarila: true });
   }
 }
@@ -320,7 +320,7 @@ const nezapisani = new Map<string, OznakaKljuca>();
 
 /**
  * Zahteva za nov kljuc je na poti: ce se odgovor izgubi ali se Lina zapre, kljuc morda obstaja, njegovega id pa Lina ne pozna. Zapis
- * ostane do odgovora na naslednjo zahtevo, zato opozorilo prezivi ponovni zagon.
+ * ostane do odgovora na naslednjo zahtevo ali uspesnega uvoza (tudi po odjavi, kot nepreklicani kljuci), zato prezivi ponovni zagon.
  */
 const DATOTEKA_NEZNAN = "neznan.json";
 const potNeznan = (root: string): string => path.join(root, MAPA_OSTALI, DATOTEKA_NEZNAN);
@@ -329,6 +329,7 @@ async function zapisiNeznan(root: string, projekt: string): Promise<void> {
   const cas = new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16).replace("T", " ");
   await writeJson(path.join(root, MAPA_OSTALI), DATOTEKA_NEZNAN, { projekt, cas }).catch(() => undefined);
 }
+const pobrisiNeznan = (root: string): Promise<void> => rm(potNeznan(root), { force: true }).catch(() => undefined);
 /** Projekt in cas neznanega kljuca (null, ce ga ni); iz datoteke samo v natancni obliki. */
 function neznanKljuc(root: string): { koda: string | null } | null {
   let vsebina: string;
@@ -461,12 +462,18 @@ function seJePrijavljen(root: string, kljuc: KljucStoritve): void {
   if (kljuc.linin && !adcUporabnika(root)) throw new NapakaTrajne("prijava");
 }
 
-function kljucVRabi(root: string, projekt: string): void {
+async function kljucVRabi(root: string, projekt: string): Promise<void> {
+  await pobrisiNeznan(root);
   pozabiZeton();
   zabeleziTrajnoZavrnjeno(null);
   zabeleziZdravjePrijave("deluje");
   obnoviOsvezevanjePoMenjavi(root);
   stanje = { ...MIRNO, faza: "uspeh", projekt };
+}
+
+/** Med klicem prijave ne menjamo (isto pravilo kot za racun): nov zeton bi klic upocasnil. */
+async function pocakajKonecKlica(root: string, signal: AbortSignal): Promise<void> {
+  for (let cakano = 0; klicTece(root) && cakano < NAJDALJSI_KLIC_MS; cakano += PREMOR_MS) await cakaj(PREMOR_MS, signal);
 }
 
 async function izvedi(root: string, pridobi: (signal: AbortSignal) => Promise<KljucStoritve>, signal: AbortSignal): Promise<void> {
@@ -479,10 +486,10 @@ async function izvedi(root: string, pridobi: (signal: AbortSignal) => Promise<Kl
     seJePrijavljen(root, kljuc);
     // Datoteka na disku pred cakanjem: ce se Lina medtem zapre, preverbo nadaljuje in kljuc pri Googlu ne ostane pozabljen.
     await writeJson(mapa, DATOTEKA_CAKA, kljuc.izdaj());
+    if (kljuc.linin) await pobrisiNeznan(root);
     stanje = { ...stanje, faza: "caka", projekt: kljuc.projekt };
     await pocakajDostop(root, kljuc, signal);
-    // Med klicem prijave ne menjamo (isto pravilo kot za racun): nov zeton bi klic upocasnil.
-    for (let cakano = 0; klicTece(root) && cakano < NAJDALJSI_KLIC_MS; cakano += PREMOR_MS) await cakaj(PREMOR_MS, signal);
+    await pocakajKonecKlica(root, signal);
     signal.throwIfAborted();
     // Mapo (odjava) ali samo cakajoco datoteko je medtem izbrisal drug proces Line: zapis bi prijavo tiho vrnil.
     if (!existsSync(potCaka(root)) && beriKljuc(potTrajne(root))?.id !== kljuc.id) throw new NapakaTrajne(adcUporabnika(root) ? "neznano" : "prijava");
@@ -492,7 +499,7 @@ async function izvedi(root: string, pridobi: (signal: AbortSignal) => Promise<Kl
     await writeJson(mapa, path.basename(potTrajne(root)), kljuc.izdaj());
     await pobrisiCaka(root, kljuc.id);
     if (zamenjan?.linin && zamenjan.id !== kljuc.id) await preklici(root, zamenjan);
-    kljucVRabi(root, kljuc.projekt);
+    await kljucVRabi(root, kljuc.projekt);
   } catch (e) {
     // Drug proces Line nad isto mapo je isti kljuc medtem ze vklopil: v rabi je, preklic bi prijavo podrl.
     if (kljuc && kljuc.id !== prejsnji?.id && beriKljuc(potTrajne(root))?.id === kljuc.id) return kljucVRabi(root, kljuc.projekt);
@@ -500,13 +507,17 @@ async function izvedi(root: string, pridobi: (signal: AbortSignal) => Promise<Kl
     const vRabi = kljuc !== null && beriKljuc(potTrajne(root))?.id === kljuc.id;
     // Kljuc v rabi ostane tudi, ko njegova ponovna preverba ne uspe (uvoz kopije, Lina zaprta takoj po vklopu); s prevec pravicami ne.
     if (kljuc?.linin && vRabi && napaka.razlog === "vloge") {
-      await rm(potTrajne(root), { force: true });
+      await pocakajKonecKlica(root, signal).catch(() => undefined);
+      // Datoteke morda ni mogoce izbrisati: preklic pri Googlu je pomembnejsi, preklican kljuc pa nadomesti obicajna prijava.
+      // Med cakanjem jo je lahko zamenjal drug proces Line: njegov kljuc ostane.
+      if (beriKljuc(potTrajne(root))?.id === kljuc.id) await rm(potTrajne(root), { force: true }).catch(() => undefined);
       pozabiZeton();
       obnoviOsvezevanjePoMenjavi(root);
     }
     if (kljuc?.linin && (!vRabi || napaka.razlog === "vloge")) await preklici(root, kljuc);
+    if (kljuc?.linin) await pobrisiNeznan(root);
     if (kljuc) await pobrisiCaka(root, kljuc.id);
-    if (signal.aborted && napaka.razlog !== "kljuc-neznan") stanje = MIRNO;
+    if (signal.aborted && napaka.razlog !== "kljuc-neznan" && !(vRabi && napaka.razlog === "vloge")) stanje = MIRNO;
     else zavrni(root, napaka);
   }
 }
@@ -567,6 +578,13 @@ export async function ustaviTrajno(): Promise<void> {
   await tek?.p;
 }
 
+/** Uporabnik je opozorilo o neznanem kljucu prebral. */
+export async function potrdiNeznanKljuc(root: string): Promise<void> {
+  if (tek) return;
+  await pobrisiNeznan(root);
+  if (stanje.razlog === "kljuc-neznan") stanje = MIRNO;
+}
+
 /** Preverba, ki jo je prekinilo zaprtje Line, se nadaljuje ob zagonu in ob branju stanja. */
 export async function nadaljujTrajno(root: string): Promise<void> {
   if (tek || stanje.faza !== "mirno" || !existsSync(potCaka(root)) || (await samoMojeNaprave(root)) || tek) return;
@@ -578,13 +596,14 @@ export async function nadaljujTrajno(root: string): Promise<void> {
 /** Stanje za vmesnik (brez kljuca in zetona). */
 export async function stanjeTrajne(root: string): Promise<StanjeTrajne> {
   await nadaljujTrajno(root);
-  if (stanje.faza === "napaka" && napakaZa !== shranjeniProjekti(root).join()) pocistiStanje();
+  if (stanje.faza === "napaka" && napakaZa !== shranjeniProjekti(root).join()) stanje = MIRNO;
   const kljuc = tek ? null : beriKljuc(potTrajne(root));
-  const neznan = !tek && (stanje.faza === "mirno" || stanje.razlog === "kljuc-neznan") ? neznanKljuc(root) : null;
+  const vRabi = kljuc ? (trajnaZavrnjena() ?? (adcDatotekaLine(root) === potTrajne(root) ? null : "projekt-kljuca")) : null;
+  // zapis s prejsnjega poskusa ne sme zakriti, zakaj trajna prijava zdaj ne dela
+  const neznan = !tek && (stanje.razlog === "kljuc-neznan" || (!vRabi && stanje.faza === "mirno")) ? neznanKljuc(root) : null;
   const zdaj: Potek = neznan ? { faza: "napaka", razlog: "kljuc-neznan", koda: neznan.koda, projekt: stanje.projekt } : stanje;
   const izid: StanjeTrajne = { ...zdaj, projekt: kljuc?.projekt ?? zdaj.projekt, kljucOstal: ostaliKljuci(root) };
-  if (!kljuc || izid.razlog) return izid;
-  return { ...izid, razlog: trajnaZavrnjena() ?? (adcDatotekaLine(root) === potTrajne(root) ? null : "projekt-kljuca") };
+  return izid.razlog ? izid : { ...izid, razlog: vRabi };
 }
 
 export function vrstaPrijave(root: string): "trajna" | "zacasna" | "brez" {
@@ -600,7 +619,7 @@ export async function prekliciTrajno(root: string): Promise<void> {
     const kljuc = beriKljuc(pot);
     if (kljuc?.linin) await preklici(root, kljuc);
   }
-  pocistiStanje();
+  stanje = MIRNO;
 }
 
 /** Samo za preizkuse. */

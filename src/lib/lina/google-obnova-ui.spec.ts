@@ -12,7 +12,7 @@ vi.mock("@/lib/lina/functions.ts", () => {
   const naslednji = (v: unknown[]) => (v.length > 1 ? v.shift() : v[0]);
   const stanje = (ime: string) => async () => (lazno.klici.push(ime), naslednji(lazno.stanja));
   return {
-    ...Object.fromEntries(["kodaGoogleFn", "namestiGcloudFn", "narediTrajnoFn", "pozabiGoogleFn", "preklicGoogleFn", "preklicTrajneFn", "stanjeGoogleFn", "uvoziTrajnoFn", "zacniGoogleFn"].map((i) => [i, stanje(i)])),
+    ...Object.fromEntries(["kodaGoogleFn", "namestiGcloudFn", "narediTrajnoFn", "pozabiGoogleFn", "preklicGoogleFn", "potrdiNeznanKljucFn", "preklicTrajneFn", "stanjeGoogleFn", "uvoziTrajnoFn", "zacniGoogleFn"].map((i) => [i, stanje(i)])),
     projektiGoogleFn: async () => (lazno.klici.push("projektiGoogleFn"), naslednji(lazno.projekti)),
   };
 });
@@ -118,6 +118,26 @@ describe("kartica Google v oknu", () => {
     const o = await odpri([z({ vrstaPrijave: "zacasna" })]);
     const podrocja = o.vsebnik.querySelectorAll("[role=\"status\"]").map((x) => x.textContent);
     expect(podrocja).toEqual(["", "", ""]);
+  });
+  it("neznan kljuc: cas je naveden kot cas, ne kot Googlova koda; brez zapisa besedilo casa ne obljublja", async () => {
+    const o = await odpri([z({ vrstaPrijave: "zacasna" }, { faza: "napaka", razlog: "kljuc-neznan", koda: "moj-projekt-12, 2026-12-26 14:30" })]);
+    expect(o.besedilo()).toContain(t("gtRazlogKljucNeznan"));
+    expect(o.besedilo()).toContain("moj-projekt-12, 2026-12-26 14:30");
+    expect(o.besedilo()).not.toContain(t("gtKoda"));
+    await o.odmontiraj();
+    const brez = await odpri([z({ vrstaPrijave: "zacasna" }, { faza: "napaka", razlog: "kljuc-neznan", koda: null })]);
+    expect(brez.besedilo()).toContain(t("gtRazlogKljucNeznanBrezCasa"));
+    await brez.odmontiraj();
+    const google = await odpri([z({ vrstaPrijave: "zacasna" }, { faza: "napaka", razlog: "pravice", koda: "PERMISSION_DENIED" })]);
+    expect(google.besedilo()).toContain(`${t("gtKoda")} PERMISSION_DENIED`);
+  });
+  it("opozorilo o neznanem kljucu ima gumb »Razumem« tudi ob delujoci trajni prijavi; druga opozorila ga nimajo", async () => {
+    const o = await odpri([z({}, { faza: "napaka", razlog: "kljuc-neznan", koda: "moj-projekt-12, 2026-12-26 14:30" }), z()]);
+    await o.klik(o.gumb(t("opozRazumem")));
+    expect(lazno.klici).toContain("potrdiNeznanKljucFn");
+    await o.odmontiraj();
+    const drugo = await odpri([z({ vrstaPrijave: "zacasna" }, { faza: "napaka", razlog: "pravice" })]);
+    expect(drugo.besedilo()).not.toContain(t("opozRazumem"));
   });
   it("zavrnjen uvozen kljuc ob delujoci trajni prijavi: besedilo ne trdi, da trajna prijava ne dela", async () => {
     const o = await odpri([z({}, { faza: "napaka", razlog: "zavrnjen" })]);

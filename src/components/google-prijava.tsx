@@ -9,6 +9,7 @@ import {
   narediTrajnoFn,
   pozabiGoogleFn,
   preklicGoogleFn,
+  potrdiNeznanKljucFn,
   preklicTrajneFn,
   projektiGoogleFn,
   stanjeGoogleFn,
@@ -330,6 +331,7 @@ export function GooglePrijava({ project, onProject, onError, onSamodejniProjekt 
           gumb={gumb}
           onPreklici={() => void izvedi(() => preklicTrajneFn())}
           onPozabi={() => void izvedi(() => pozabiGoogleFn())}
+          onRazumem={() => void izvedi(() => potrdiNeznanKljucFn())}
           onNaredi={() => void izvedi(() => narediTrajnoFn())}
           onUvoz={(datoteka) => void izvedi(async () => uvoziTrajnoFn({ data: { vsebina: await vsebinaKljuca(datoteka) } }))}
         />
@@ -367,7 +369,7 @@ export function ObnovaPrijave({ s, blokirano, gumb, onPrijava, onNamesti }: {
 }
 
 /** Trajna prijava (lastnik 26. 12. 2026): en gumb za racun storitve, uvoz kljuca od skrbnika in jasen razlog, ce ne gre. */
-function TrajnaPrijava({ s, blokirano, zaposlen, gumb, onNaredi, onPreklici, onPozabi, onUvoz }: {
+function TrajnaPrijava({ s, blokirano, zaposlen, gumb, onNaredi, onPreklici, onPozabi, onRazumem, onUvoz }: {
   s: StanjeGoogleRacuna;
   blokirano: boolean;
   zaposlen: boolean;
@@ -375,6 +377,7 @@ function TrajnaPrijava({ s, blokirano, zaposlen, gumb, onNaredi, onPreklici, onP
   onNaredi: () => void;
   onPreklici: () => void;
   onPozabi: () => void;
+  onRazumem: () => void;
   onUvoz: (datoteka: File) => void;
 }) {
   const { faza, razlog, koda, kljucOstal } = s.trajna;
@@ -395,10 +398,15 @@ function TrajnaPrijava({ s, blokirano, zaposlen, gumb, onNaredi, onPreklici, onP
         </button>
       ) : null}
       {razlog ? (
-        <p role="alert" className="mt-1 text-[var(--color-brass)]">
-          {t(trajna && razlog === "zavrnjen" ? "gtRazlogZavrnjenUvoz" : BESEDILO_TRAJNE[razlog])}
-          {koda ? <span className="block text-xs">{t("gtKoda")} {koda}</span> : null}
+        <p id="gt-opozorilo" role="alert" className="mt-1 text-[var(--color-brass)]">
+          {t(trajna && razlog === "zavrnjen" ? "gtRazlogZavrnjenUvoz" : razlog === "kljuc-neznan" && !koda ? "gtRazlogKljucNeznanBrezCasa" : BESEDILO_TRAJNE[razlog])}
+          {koda ? <span className="block text-xs">{razlog === "kljuc-neznan" ? koda : `${t("gtKoda")} ${koda}`}</span> : null}
         </p>
+      ) : null}
+      {razlog === "kljuc-neznan" ? (
+        <button type="button" disabled={blokirano} aria-describedby="gt-opozorilo" onClick={() => { razdelek.current?.focus(); onRazumem(); }} className={`${gumb} mt-2 bg-[var(--color-ink-fill)] disabled:opacity-50`}>
+          {t("opozRazumem")}
+        </button>
       ) : null}
       {kljucOstal.length > 0 ? (
         <p role="alert" className="mt-1 text-[var(--color-brass)]">

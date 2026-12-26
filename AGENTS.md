@@ -52,15 +52,19 @@ Lina je AI telefonska tajnica (in pozneje osebni asistent) iz druzine Safeer. Od
   napaki dela prejsnja prijava, novi kljuc pa Lina pri Googlu preklice. Vzrok gre v vmesnik kot koda, brez Googlovega besedila. V rok steje
   tudi pocasen odgovor; uporabnik lahko cakanje preklice (ne caka niti na zeton). Kljuc, ki ga ni bilo mogoce preklicati, ostane v mapi
   <podatki>/google-ostali-kljuci (ena datoteka <projekt>_<id>.json na kljuc, samo oznaka, tudi po odjavi; ena skupna datoteka je dvema procesoma
-  izgubljala vpise), dokler ga Lina ne preklice ob naslednji vzpostavitvi ali odjavi (najvec 20 na poskus). Lina pri Googlu brise samo kljuce
+  izgubljala vpise), dokler ga Lina ne preklice ob naslednji vzpostavitvi ali odjavi (najvec 20 in najvec 45 s na poskus; na vrsti je tisti, ki najdlje ni bil poskusen). Lina pri Googlu brise samo kljuce
   racuna lina-vertex v obliki, ki jo pozna: oznaka »naredila Lina« v datoteki ni dokaz. V dnevnik gre samo id kljuca, ne projekt.
 - Preverbo, ki jo prekine zaprtje Line, nadaljuje zagon (zagon.server.ts, nadaljujTrajno), ne sele odprte Nastavitve.
 - Racun lina-vertex, ki ima v politiki projekta se katero drugo vlogo, je tuj ali prevec odprt: Lina kljuca zanj ne naredi (razlog »vloge«).
   Vlog prek skupine, mape ali organizacije tam ni videti: po prvem uspelem klicu racun sam vprasa Google, ali ima katero od dovoljenj sirokih vlog
-  (projects.testIamPermissions); ce ga ima, se kljuc ne vklopi in se preklice. Brez odgovora Googla velja samo preverba politike.
-- Isto mapo podatkov lahko hkrati odpreta dva procesa Line: kljuca, ki je ze v rabi (lina-service-account.json), napaka v drugem ne preklice;
+  (projects.testIamPermissions); ce ga ima, se kljuc ne vklopi in se preklice. Brez odgovora Googla Lina poskusa znova in kljuca ne vklopi (razlog
+  »omrezje«); ce Google preverbo zavrne (4xx), velja samo preverba politike.
+- Isto mapo podatkov lahko hkrati odpreta dva procesa Line: kljuca, ki je ze v rabi (lina-service-account.json), napaka v drugem ne preklice. Izjema je
+  razlog »vloge«: kljuc s prevec pravicami se po koncu klica odstrani in preklice, tudi ce ga z diska ni mogoce izbrisati;
   vsak vklopi in pobrise samo kljuc, ki ga je sam preveril. Ce uporabnikove prijave pred preklopom ni vec (odjava drugje), se Linin ne vklopi.
-- Med odjavo (medOdjavo) se nova vzpostavitev ali uvoz ne zacne. Ce se odgovor z novim kljucem izgubi, Lina pove, da je pri Googlu lahko ostal;
+- Med odjavo (medOdjavo) se nova vzpostavitev ali uvoz ne zacne. Ce se odgovor z novim kljucem izgubi (tudi 5xx, brez kljuca ali zaprta Lina), Lina
+  pove, da je pri Googlu lahko ostal: projekt in cas sta v google-ostali-kljuci/neznan.json, zapisana pred narocilom kljuca. Izbrise
+  se, ko Lina kljuc pozna (uspeh, neuspela preverba, preklic), ko Google narocilo zavrne (4xx), ob uvozu in ob gumbu »Razumem«; ob odjavi ne. Zapis ne zakrije razloga, zaradi katerega prijava v rabi ne dela;
   izpad omrezja, preden je narocilo kljuca sploh odslo, je samo »omrezje«.
 - Kljuc: <podatki>/google-prijava/lina-service-account.json (0600), velja samo za svoj projekt in ta racunalnik; ima prednost pred ADC. Nikoli v
   uskladitev naprav, na telefon, v dnevnik ali napako. Ce ga Google zavrne, Lina dela z obicajno prijavo in to pove.

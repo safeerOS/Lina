@@ -31,6 +31,7 @@ import {
   vnesiKodoGooglePrijave,
   projektiGoogle,
   narediTrajnoPrijavo,
+  potrdiNeznanKljucGoogla,
   preklicTrajnePrijave,
   stanjeGoogleRacuna,
   uvoziTrajnoPrijavo,
@@ -612,6 +613,12 @@ export const preklicTrajneFn = createServerFn({ method: "POST" }).handler(async 
   noStore();
   clearLegacyCookie();
   return preklicTrajnePrijave(await sessionToken());
+});
+
+export const potrdiNeznanKljucFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  return potrdiNeznanKljucGoogla(await sessionToken());
 });
 
 export const uvoziTrajnoFn = createServerFn({ method: "POST" })
