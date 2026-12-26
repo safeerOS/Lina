@@ -57,7 +57,9 @@ import si.safeer.lina.samostojna.odlociDeljenje
 import java.time.LocalDate
 import java.time.ZonedDateTime
 import java.util.UUID
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 class LinaPogovorPogled(
     private val a: Activity,
@@ -84,7 +86,14 @@ class LinaPogovorPogled(
     private val shraniZaPozneje: (String, (si.safeer.lina.samostojna.IzidPredaje, String?) -> Unit) -> Boolean = { _, _ -> false },
 ) {
     private val glavna = Handler(Looper.getMainLooper())
-    private val nit = Executors.newSingleThreadExecutor()
+    private val nit = enojnaNit()
+    /** Samo klici [Asistent] (ni varen za hkratno rabo): svetovalec z racunalnika lahko odgovarja minute, [nit] medtem bere priponke in zapiske. */
+    private val nitAsistenta = enojnaNit()
+    private val svetovalec = SvetovalecTelefon(a, ::ziv,
+        obNepotrjeni = { glavna.post { dodajObvestiloRacunalnika(a.getString(R.string.advisor_stop_unconfirmed), naGlas = false) } },
+    ) { glavna.post { if (ziv()) { sprostiSamodejne(); narisiSporocila() } } }
+    /** Samodejni odgovori agentu, ki cakajo v [nitAsistenta] za pogovorom. */
+    private val samodejniVVrsti = java.util.concurrent.CopyOnWriteArrayList<SamodejniVVrsti>()
     private val zapiski = ZapiskiShramba(a)
     private val googleShramba = GoogleShramba(a)
     private val prenos = AndroidPrenos()
@@ -133,6 +142,7 @@ class LinaPogovorPogled(
     private var rod = 0
     private val nastavitveKljuci = NastavitveKljuciPogled(a, prenos, nit, glavna) {
         rod++; asistent = null
+        svetovalec.ustavi() // odgovor na vprasanje pred spremembo se zavrze
         // Ključ ali prijava sta se spremenila: lokalni prehod mora steči takoj (19. 11. 2026 je bil po vnosu ključa zagnan šele ob ponovnem zagonu aplikacije).
         Thread({ si.safeer.lina.transport.GatewayRuntime.checkLokalniPrehod() }, "lokalni-prehod-zagon").start()
         osvezi()
@@ -219,7 +229,7 @@ class LinaPogovorPogled(
 
     fun obdelajPovezavo(povezava: String): Boolean = nastavitveKljuci.obdelajPovezavo(povezava)
 
-    private fun dp(v: Int) = (v * a.resources.displayMetrics.density).toInt()
+    private fun dp(v: Int) = si.safeer.lina.vPx(v, a.resources.displayMetrics.density)
 
     companion object {
         const val ZAHTEVA_GOVOR = 7311
@@ -279,6 +289,22 @@ class LinaPogovorPogled(
     fun zapri() {
         glas?.zapri()
         glas = null
+        svetovalec.odklopi()
+        // shutdown, ne shutdownNow: ze oddani zapisi se koncajo
+        nit.shutdown()
+        nitAsistenta.shutdown()
+    }
+
+    /** Uniceni zaslon (tudi menjava teme, jezika ali pisave) ne sme govoriti, odpirati oken ali oddajati nalog. */
+    private fun ziv() = !a.isFinishing && !a.isDestroyed
+
+    /** Vprasanje svetovalcu, ki ga je zacel prejsnji zaslon ali ugasnjen proces: isti obrat znova, [SvetovalecTelefon] prevzame isti id. */
+    private fun prevzemiVprasanje() {
+        if (caka) return
+        nit.execute {
+            val v = svetovalec.cakajoce() ?: return@execute
+            glavna.post { if (ziv() && !caka) posljiBesedilo(v.vnos, v.vnos, ukaz = "", izgovorjeno = v.glas) }
+        }
     }
 
     private var zajem: ZajemMikrofona? = null
@@ -486,7 +512,7 @@ class LinaPogovorPogled(
         cakajocaNaloga = null
         vstaviGovor(t)
         val sporocilo = a.getString(R.string.chat_send_cancelled)
-        nit.execute { asist.nalogaNiPredana(t, sporocilo) }
+        nitAsistenta.execute { asist.nalogaNiPredana(t, sporocilo) }
         if (obvesti) opozori(sporocilo)
     }
 
@@ -641,6 +667,7 @@ class LinaPogovorPogled(
     private var dodatekZaPonovitev: String = ""
     /** Neuspela prosnja je bila nezaupana (N2): ponovitev jo poslje enako oznaceno. */
     private var nezaupanoZaPonovitev = false
+    private var izgovorjenoZaPonovitev = false
     /** V osnutku je besedilo iz Deli (druga aplikacija): naslednja poslana prosnja je nezaupana (N2). */
     // T1 (pregled 1915): DialerActivity jo shrani v onSaveInstanceState (EditText osnutek obnovi sam, zastavice ne).
     var deljenoVOsnutku = false
@@ -658,16 +685,7 @@ class LinaPogovorPogled(
         if (android.os.Build.VERSION.SDK_INT < 33) opozori(a.getString(R.string.chat_copied))
     }
 
-    private fun dejanje(besedilo: String, klik: () -> Unit) = TextView(a).apply {
-        setTextAppearance(R.style.Gw_Muted)
-        text = besedilo
-        minHeight = dp(40)
-        gravity = android.view.Gravity.CENTER_VERTICAL
-        setPadding(dp(14), 0, dp(14), 0)
-        isClickable = true
-        isFocusable = true
-        setOnClickListener { klik() }
-    }
+    private fun dejanje(besedilo: String, klik: () -> Unit) = gumbPogovora(a, besedilo, klik)
 
     private fun ponovi() {
         val (prikaz, vnos, binarne) = napakaZaPonovitev ?: return
@@ -675,7 +693,7 @@ class LinaPogovorPogled(
         napakaZaPonovitev = null
         // Odstrani neuspelo prosnjo in napako; poslje se znova enako (tudi priponke). Obvestilo racunalnika, ki je prislo vmes, ostane.
         vrsticiZaPonovitev.odstrani(sporocila)
-        posljiBesedilo(prikaz, vnos, binarne, dodatek = dodatekZaPonovitev, nezaupano = nezaupanoZaPonovitev, ukaz = "") // sporocilo je slo modelu, torej ni bilo ukaz za racunalnik
+        posljiBesedilo(prikaz, vnos, binarne, dodatek = dodatekZaPonovitev, nezaupano = nezaupanoZaPonovitev, ukaz = "", izgovorjeno = izgovorjenoZaPonovitev) // sporocilo je slo modelu, torej ni bilo ukaz za racunalnik
     }
 
     private var zadnjiPodpisSporocil: Int = 0
@@ -695,17 +713,19 @@ class LinaPogovorPogled(
         val cfg = a.resources.configuration
         val sirinaMehurcka = dp(PostavitevSirine.izracunaj(cfg.screenWidthDp, cfg.screenHeightDp).sirinaMehurcka())
         // sirina v podpisu: po zasuku se mehurcki narisejo znova
-        val podpis = sirinaMehurcka + 31 * ((sporocila.size * 31 + (sporocila.lastOrNull()?.hashCode() ?: 0)) * 31 + (if (napakaZaPonovitev != null) 1 else 0))
+        val podpis = sirinaMehurcka + 31 * ((sporocila.size * 31 + (sporocila.lastOrNull()?.hashCode() ?: 0)) * 31 + (if (napakaZaPonovitev != null) 1 else 0) + (if (svetovalec.caka) 2 else 0))
         if (podpis == zadnjiPodpisSporocil && klepetDnevnik.childCount > 0) return
         zadnjiPodpisSporocil = podpis
         val doDna = prisilnoNaDno || jeNaDnu()
         prisilnoNaDno = false
+        val vrniFokus = zapomniFokus(klepetDnevnik)
         klepetDnevnik.removeAllViews()
         val razmislja = a.getString(R.string.local_thinking)
         for (par in sporocila) {
             val (jeLina, besedilo) = par
             val prikazano = if (jeLina) si.safeer.lina.samostojna.besediloBrezMarkdowna(besedilo) else besedilo
             klepetDnevnik.addView(TextView(a, null, 0, R.style.Gw_Body).apply {
+                tag = par
                 text = prikazano
                 // Brez setTextIsSelectable(true) na 60 mehurckih (ustvari 60 tezkih Editorjev in povzroca zastoje pri pisanju);
                 // dolg pritisk kopira takoj, pod odgovorom Line pa je tudi gumb Kopiraj.
@@ -720,6 +740,8 @@ class LinaPogovorPogled(
                     gravity = if (jeLina) android.view.Gravity.START else android.view.Gravity.END
                 }
             })
+            if (jeLina && besedilo == razmislja && svetovalec.caka)
+                klepetDnevnik.addView(dejanje(a.getString(R.string.advisor_stop)) { svetovalec.ustavi() })
             if (jeLina && besedilo != razmislja) {
                 val vrstica = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
                 vrstica.addView(dejanje(a.getString(R.string.chat_copy)) { kopiraj(besedilo) })
@@ -739,6 +761,7 @@ class LinaPogovorPogled(
         }
         // Brez fullScroll: ta prestavi fokus na zadnji gumb (»Kopiraj«) in polju za vnos vzame tipkovnico (lastnik 22. 11. 2026).
         if (doDna) naDno()
+        vrniFokus()
     }
 
     /** Pomik na zadnje sporocilo; klice ga tudi odprtje zavihka Pogovor (lastnik 7. 12. 2026: brez rocnega drsenja do zadnjega odgovora). */
@@ -794,6 +817,7 @@ class LinaPogovorPogled(
         val stikaloVis = if (racunalnikSeznanjen()) View.VISIBLE else View.GONE
         if (stikaloRacunalnik.visibility != stikaloVis) stikaloRacunalnik.visibility = stikaloVis
         poslusajNaprej()
+        prevzemiVprasanje()
         if (!zapiskiPrvicOsvezeni || !klepetBlok.isShown) {
             zapiskiPrvicOsvezeni = true
             nastavitveKljuci.osvezi()
@@ -921,15 +945,9 @@ class LinaPogovorPogled(
             prenos = prenos,
         )
         val lokalni = VgrajeniLlamaMotor.izbirniOdjemalec(a, loopbackLokalni)
-        val zOffline = si.safeer.lina.samostojna.OfflineRezervaOdjemalec(
-            glavni = osnovni,
-            lokalni = lokalni,
-            vklopljen = { LokalniGgufShramba.samodejniPreklop(a) },
-            imeLokalnega = { LokalniGgufShramba.izbraniModel(a) },
-            oznaka = { a.getString(R.string.local_answered_offline_fmt, it) },
-        )
+        val zOffline = zLokalnimModelom(a, osnovni, lokalni)
         val odjemalec = si.safeer.lina.samostojna.SodelujociOdjemalec(
-            glavni = zOffline,
+            glavni = svetovalec.ovij(zOffline),
             drugi = lokalni,
             imeGlavnega = { SkupniKljuci.aktivniPonudnik(a).id },
             imeDrugega = { LokalniGgufShramba.izbraniModel(a) },
@@ -970,12 +988,25 @@ class LinaPogovorPogled(
     fun odgovoriClaudeCode(
         naloga: String, vprasanje: String, jeIzid: Boolean, izid: (si.safeer.lina.samostojna.SamodejniOdgovor.Odlocitev) -> Unit,
     ) {
+        // za svetovalcem bi agent cakal minute
+        if (svetovalec.caka) return izid(svetovalecZaseden())
         val asist = trenutniAsistent()
-        nit.execute {
+        val v = SamodejniVVrsti(izid).also { samodejniVVrsti += it }
+        nitAsistenta.execute {
+            if (v !in samodejniVVrsti) return@execute // odlocitev je ze pri lastniku
             val o = try { asist.odgovorZaClaudeCode(naloga, vprasanje, jeIzid) }
                 catch (e: Exception) { si.safeer.lina.samostojna.SamodejniOdgovor.Odlocitev.VprasajLastnika(e.javaClass.simpleName) }
-            glavna.post { if (!a.isFinishing) izid(o) }
+            glavna.post { if (samodejniVVrsti.remove(v) && ziv()) izid(o) }
         }
+    }
+
+    private class SamodejniVVrsti(val izid: (si.safeer.lina.samostojna.SamodejniOdgovor.Odlocitev) -> Unit)
+
+    private fun svetovalecZaseden() = si.safeer.lina.samostojna.SamodejniOdgovor.Odlocitev.VprasajLastnika(a.getString(R.string.advisor_auto_busy))
+
+    /** Obrat pred njimi je zacel cakati svetovalca: odloci lastnik. */
+    private fun sprostiSamodejne() {
+        if (svetovalec.caka) samodejniVVrsti.toList().forEach { v -> if (samodejniVVrsti.remove(v)) v.izid(svetovalecZaseden()) }
     }
 
     /** Obvestilo Line v pogovoru (npr. Claude Code sprasuje in Lina ne ve odgovora); ostane v trajnem pogovoru. */
@@ -1073,7 +1104,7 @@ class LinaPogovorPogled(
             }
             zacniOdlog(vnos); poslusajNaprej(); return
         }
-        posljiBesedilo(vnos, vnos)
+        posljiBesedilo(vnos, vnos, izgovorjeno = true)
     }
 
     /**
@@ -1380,7 +1411,7 @@ class LinaPogovorPogled(
         android.widget.Toast.makeText(a, besedilo, android.widget.Toast.LENGTH_LONG).show()
     }
 
-    private fun posljiBesedilo(prikaz: String, vnos: String, binarne: List<si.safeer.lina.samostojna.Priponka> = emptyList(), dodatek: String = "", nezaupano: Boolean = false, naRacunalnik: Boolean = false, ukaz: String = vnos) {
+    private fun posljiBesedilo(prikaz: String, vnos: String, binarne: List<si.safeer.lina.samostojna.Priponka> = emptyList(), dodatek: String = "", nezaupano: Boolean = false, naRacunalnik: Boolean = false, ukaz: String = vnos, izgovorjeno: Boolean = false) {
         caka = true
         napakaZaPonovitev = null
         prisilnoNaDno = true
@@ -1418,10 +1449,17 @@ class LinaPogovorPogled(
             odstrani(nalaganje); caka = false; osvezi()
             return obvestilo("Izbrani model ne zna prebrati ${p.vrsta.opis} (»${p.ime}«). Napiši »pošlji nalogo na računalnik«, da jo prebere računalnik, ali izberi Gemini v Nastavitvah → Možgani.")
         }
-        nit.execute {
+        val obrat = svetovalec.obrat(vnos, izgovorjeno)
+        nitAsistenta.execute {
+            svetovalec.zacni(obrat)
             val odgovor = try { asist.povej(vnos, binarne, nezaupano) } catch (e: Exception) { Odgovor.Napaka(e.javaClass.simpleName) }
             glavna.post {
-                if (a.isFinishing) return@post
+                if (!ziv()) {
+                    // navaden odgovor ostane v pogovoru, dejanje brez zaslona ne tece; vprasanje svetovalcu z odgovorom vred prevzame nov zaslon
+                    if (!a.isFinishing && odgovor !is Odgovor.Napaka && !asist.odgovorilSvetovalec)
+                        shraniObrat(asist, prikaz, (odgovor as? Odgovor.Besedilo)?.besedilo ?: a.getString(R.string.local_action_not_done), binarne.isNotEmpty() || nezaupano)
+                    return@post
+                }
                 if (mojRod != rod) { odstrani(nalaganje); caka = false; osvezi(); return@post }
                 odstrani(nalaganje)
                 val besedilo = when (odgovor) {
@@ -1483,23 +1521,29 @@ class LinaPogovorPogled(
                         si.safeer.lina.samostojna.NAPAKA_KLJUC_BLOKIRAN -> a.getString(R.string.local_err_key_blocked)
                         si.safeer.lina.samostojna.NAPAKA_KLJUC_NEVELJAVEN -> a.getString(R.string.local_err_key_invalid)
                         si.safeer.lina.samostojna.NAPAKA_PRIJAVA_ZAVRNJENA -> a.getString(R.string.local_google_rejected)
+                        si.safeer.lina.samostojna.NAPAKA_USTAVLJENO -> a.getString(R.string.advisor_stopped)
                         else -> a.getString(R.string.local_err_generic, odgovor.sporocilo)
-                    }
+                    } + odgovor.dodatek?.let { "\n\n$it" }.orEmpty()
                 }
                 val vrstica = true to besedilo
                 sporocila += vrstica
                 povejNaGlas(besedilo)
-                if (odgovor is Odgovor.Napaka) { napakaZaPonovitev = Triple(prikaz, vnos, binarne); vrsticiZaPonovitev.zapomni(prosnja, vrstica); dodatekZaPonovitev = dodatek; nezaupanoZaPonovitev = nezaupano }
-                if (odgovor !is Odgovor.Napaka) runCatching {
-                    val trajen = PogovorSkupni.dobi(a)
-                    trajen.dodaj("lastnik", prikaz)
-                    // odgovor na priponko, nezaupano vsebino ali iz koledarja je podatek: na racunalniku in v spominu brez vsebine
-                    trajen.dodaj("lina", besedilo, podatek = binarne.isNotEmpty() || nezaupano || asist.obratIzKoledarja)
-                    SinhronizacijaZLino.zazeni(a, takoj = true)
-                }
+                if (odgovor is Odgovor.Napaka) { napakaZaPonovitev = Triple(prikaz, vnos, binarne); vrsticiZaPonovitev.zapomni(prosnja, vrstica); dodatekZaPonovitev = dodatek; nezaupanoZaPonovitev = nezaupano; izgovorjenoZaPonovitev = izgovorjeno }
+                if (odgovor !is Odgovor.Napaka) shraniObrat(asist, prikaz, besedilo, binarne.isNotEmpty() || nezaupano)
+                svetovalec.zakljuci(vnos, napaka = odgovor is Odgovor.Napaka)
                 caka = false
                 osvezi()
             }
+        }
+    }
+
+    /** Odgovor na priponko, nezaupano vsebino ([podatek]), iz koledarja ali od svetovalca je podatek: na racunalniku in v spominu brez vsebine. */
+    private fun shraniObrat(asist: Asistent, prikaz: String, besedilo: String, podatek: Boolean) {
+        runCatching {
+            val trajen = PogovorSkupni.dobi(a)
+            trajen.dodaj("lastnik", prikaz)
+            trajen.dodaj("lina", besedilo, podatek = podatek || asist.obratIzKoledarja || asist.odgovorilSvetovalec)
+            SinhronizacijaZLino.zazeni(a, takoj = true)
         }
     }
 
@@ -1609,7 +1653,7 @@ class LinaPogovorPogled(
             izid == si.safeer.lina.samostojna.IzidPredaje.PREDOLGA -> a.getString(kljuc, id) // stevilo odvecnih znakov
             else -> a.getString(kljuc)
         }
-        nit.execute { if (sprejeta) asist.nalogaPredana(besedilo) else asist.nalogaNiPredana(besedilo, sporocilo) }
+        nitAsistenta.execute { if (sprejeta) asist.nalogaPredana(besedilo) else asist.nalogaNiPredana(besedilo, sporocilo) }
         // »Računalnik je sprejel nalogo« je stanje, ne odgovor: v klepetu, ne na glas (lastnik 20. 12. 2026); izid pride kot ✅ / ⚠️
         obvestilo(sporocilo, naGlas = !sprejeta)
         if (izid == si.safeer.lina.samostojna.IzidPredaje.NEDOSEGLJIV && ponudiShranitev) ponudiShranjevanje(asist, besedilo)
@@ -1635,7 +1679,7 @@ class LinaPogovorPogled(
      */
     private fun upravljajAplikacijo(asist: Asistent, o: Odgovor.UpravljajAplikacijo): String {
         // Nezacet zagon razresi svoj zapis v zgodovini Asistenta (sicer bi ostal »izid sporoci program«; 3. pregled 114a, 2).
-        fun nezacet(id: Int): String = a.getString(id).also { m -> runCatching { nit.execute { asist.zapisiUpravljanje(m, o.oznaka) } } }
+        fun nezacet(id: Int): String = a.getString(id).also { m -> runCatching { nitAsistenta.execute { asist.zapisiUpravljanje(m, o.oznaka) } } }
         if (!UpravljanjeAplikacij.naVoljo(a) || UpravljanjeAplikacij.klicTece(a)) return nezacet(R.string.app_ctrl_unavailable)
         // Zaprt ukaz (0.2.51, 6) izbere koda iz lastnikovega besedila, ne model: potrditev nezaupane seje zanj ni potrebna.
         val potrdiZacetek = asist.zadnjiObratPoOrodjih && si.safeer.lina.samostojna.mika.ZaprtiUkazi.razberi(o.vnosLastnika) == null
@@ -1651,7 +1695,7 @@ class LinaPogovorPogled(
                 return a.getString(R.string.app_ctrl_started, o.naloga.take(300))
             }
             if (zeton != null) ob.preklici(zeton)
-            return a.getString(R.string.app_ctrl_redirected, o.naloga.take(300)).also { m -> runCatching { nit.execute { asist.zapisiUpravljanje(m, o.oznaka) } } }
+            return a.getString(R.string.app_ctrl_redirected, o.naloga.take(300)).also { m -> runCatching { nitAsistenta.execute { asist.zapisiUpravljanje(m, o.oznaka) } } }
         }
         if (UpravljanjeAplikacij.tekoca.get() != null) {
             if (!potrdiZacetek) return zamenjaj()
@@ -1735,7 +1779,7 @@ class LinaPogovorPogled(
                 // Na niti pogovora (kot povej), da se zgodovina Asistenta ne spreminja socasno.
                 // Trenutni Asistent (ob menjavi kljuca ali dneva je lahko nov; ponovni pregled 114a, 5); na niti pogovora kot povej.
                 val cilj = asistent ?: asist
-                runCatching { nit.execute { cilj.zapisiUpravljanje(besedilo, o.oznaka) } }
+                runCatching { nitAsistenta.execute { cilj.zapisiUpravljanje(besedilo, o.oznaka) } }
                 if (a.isFinishing) return@post
                 sporocila += true to besedilo
                 povejNaGlas(besedilo)
@@ -1852,3 +1896,6 @@ class LinaPogovorPogled(
         if (i >= 0) sporocila.removeAt(i)
     }
 }
+
+/** Ena nit; delo, oddano po shutdown (zaslona ni vec), se zavrze brez izjeme na glavni niti. */
+internal fun enojnaNit() = ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, LinkedBlockingQueue(), ThreadPoolExecutor.DiscardPolicy())

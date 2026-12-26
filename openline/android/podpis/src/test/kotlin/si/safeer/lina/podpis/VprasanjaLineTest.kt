@@ -87,6 +87,18 @@ class VprasanjaLineTest {
     }
 
     @Test
+    fun `ustavitev odstrani samo svojo nalogo`() {
+        val prej = listOf("zaslon-N-0012", "zaslon-N-0013", "ork-1").associateWith { TekocaNaloga(0, 90_000) }
+        assertEquals(prej.keys - "zaslon-N-0012", VprasanjaLine.brezUstavljene(prej, ZaslonLine.kanal("N-0012", naprava)).keys)
+        assertEquals(prej.keys - "zaslon-N-0013", VprasanjaLine.brezUstavljene(prej, "zaslon-N-0013").keys, "zavrnjen korak")
+        assertEquals(prej.keys - "ork-1", VprasanjaLine.brezUstavljene(prej, "ork-1").keys)
+        val sTelefona = "Ab3_" + "x".repeat(28)
+        assertEquals(prej.keys - "ork-1", VprasanjaLine.brezUstavljene(prej, sTelefona, "ork-1").keys, "ime teka je iz dogodkov naloge")
+        assertEquals(prej, VprasanjaLine.brezUstavljene(prej, sTelefona), "starejsa Lina imena ne poslje")
+        assertEquals(emptyMap(), VprasanjaLine.brezUstavljene(prej, null))
+    }
+
+    @Test
     fun `nov cilj na Lininem zaslonu ni konec, konec brez novega je`() {
         val prej = mapOf("zaslon-N-0012" to TekocaNaloga(0, 90_000), "ork-1" to TekocaNaloga(0, 90_000))
         assertEquals(mapOf("ork-1" to true), VprasanjaLine.koncane(prej, teki("zaslon-N-0012" to "koncano", "zaslon-N-0013" to "tece", "ork-1" to "koncano")))

@@ -85,7 +85,7 @@ class HttpPovezavaZLino(
         izvedi(Request.Builder().url("$osnova/$pot").post(telo.toRequestBody(json)).build(), najvec = najvec, spreminja = spreminja)
 
     private fun ustavitev(pot: String, telo: String): OdgovorLine {
-        VprasanjaRacunalnika.lastnikUstavlja()
+        VprasanjaRacunalnika.lastnikUstavlja(naslov.odtis, AsistentProtokol.idZahteve(telo))
         return post(pot, telo, spreminja = true)
     }
 
@@ -188,7 +188,9 @@ class HttpPovezavaZLino(
             .addQueryParameter("enkratni", enkratni).addQueryParameter("podpis", podpis).addQueryParameter("od", od.toString()).addQueryParameter("caka", cakaS.coerceIn(0, 25).toString())
             .build()
         // Pregled 0250: enkratni niz je oddan tudi pri branju (kot get): pretrgana poizvedba je neznan izid, rele je ne ponovi
-        return izvedi(Request.Builder().url(url).get().build(), spreminja = true)
+        return izvedi(Request.Builder().url(url).get().build(), spreminja = true).also { o ->
+            (o as? OdgovorLine.Ok)?.let { AsistentProtokol.razberiDogodke(it.telo, od) }?.let { VprasanjaRacunalnika.zapomniTek(naslov.odtis, id, it.dogodki) }
+        }
     }
 
     fun zapri() {

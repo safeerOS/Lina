@@ -62,7 +62,7 @@ class LokalniGgufPogled(private val a: Activity, vsebnik: LinearLayout) {
     }
     @Volatile private var prenasam = false
 
-    private fun dp(v: Int) = (v * a.resources.displayMetrics.density).toInt()
+    private fun dp(v: Int) = si.safeer.lina.vPx(v, a.resources.displayMetrics.density)
 
     init {
         val kartica = LinearLayout(a).apply {

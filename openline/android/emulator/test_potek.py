@@ -30,7 +30,10 @@ class LazniTelefon:
         self.poskusi = {}  # takoj po zagonu shramba zapis zavrne, adb pa vseeno izpise tudi »1 file pushed« (CI 24. 12. 2026, tek 51546391588)
         self.izbirnik_ostal = False  # izbirnik je v Linini nalogi: po ustavitvi Line ga navaden »am start« spet pokaze namesto Line (CI 24. 12. 2026)
         self.zaganjalnik = False  # prvi izpis po odprtju je lahko se domaci zaslon telefona; njegov »Home« je sredi zaslona
-        self.gostota, self.zasuk, self.samodejno = 420, 0, "1"  # Pixel 6: 411 dp; sirok zaslon je tablica (240 dpi) ali lezec telefon
+        self.velikost, self.gostota, self.velikosti = "1080x2400", 420, set()  # Pixel 6: 411 dp; sirok zaslon je tablica ali lezec telefon
+        # zasuk se na zaslonu pozna sele cez nekaj sekund; samodejni zasuk je lahko izklopljen ali (null) ni nastavljen
+        self.zasuk, self.prejsnji_zasuk, self.zasukan_ob, self.samodejno = 0, 0, 0.0, "null" if okvara == "samodejni zasuk ni nastavljen" else "0"
+        self.odpovedi = {"dnevnik se ne odzove": "logcat", "slike ni": "exec-out"}.get(okvara)  # enkrat, nato spet dela
         self.potrjeno = False  # opozorilo ob prvi uporabi je ob vsakem odprtju cez zavihke, dokler ga uporabnik ne potrdi
 
     def elementi(self) -> list[tuple]:
@@ -69,6 +72,11 @@ class LazniTelefon:
         if self.zaslon == "deli" and self.okvara != "ni med cilji" and not (self.okvara == "docx ni v filtru" and len(self.oznacene) == 1 and self.oznacene[0].endswith(".docx")):
             return [(VSI["en"]["app_name"], "", "com.android.intentresolver", True, ("v lino", ""))]
         return []
+
+    def sirok(self) -> bool:
+        """PostavitevSirine: navigacija je ob levem robu od 600 dp."""
+        sirina, visina = map(int, self.velikost.split("x"))
+        return (visina if (self.zasuk if self.ura >= self.zasukan_ob else self.prejsnji_zasuk) else sirina) * 160 // self.gostota >= 600
 
     def oznake(self, ime: str, n: dict[str, str]) -> list[str]:
         """Kaj Lina pove o dokumentu; »rezerva«: WebView ne dela, bere Kotlinov bralnik."""
@@ -170,16 +178,23 @@ class LazniTelefon:
             self.zaslon, self.mapa, self.namen = ("datoteke", "prenosi", "") if nova else ("lina", self.mapa, "")
             self.zavihek = self.zavihek if nova else "tab_home"
             self.zaganjalnik = not nova
+        if m := re.search(r"wm size (\d+x\d+|reset)", u):
+            self.velikost = "1080x2400" if m[1] == "reset" else m[1]
+            self.velikosti.add(self.velikost)
         if m := re.search(r"wm density (\d+|reset)", u):
             self.gostota = 420 if m[1] == "reset" else int(m[1])
             if self.okvara == "sesutje na tablici" and self.gostota == 240:
                 self.dnevnik = f"FATAL EXCEPTION: main\nProcess: {p.PAKET}, PID: 7\njava.lang.IllegalStateException"
         if u == "wm density":
             return "Physical density: 420\n" + (f"Override density: {self.gostota}\n" if self.gostota != 420 else "")
-        if m := re.search(r"user_rotation (\d)", u):
-            self.zasuk = int(m[1])
-        if m := re.search(r"accelerometer_rotation (\d)", u):
-            self.samodejno = m[1]
+        if u == "settings get system user_rotation":
+            return f"{self.zasuk}\n"
+        if u == "settings get system accelerometer_rotation":
+            return {"zasuk ni prebran": "", "zasuk ni dovoljen": "java.lang.SecurityException: get\n"}.get(self.okvara, f"{self.samodejno}\n")
+        if (m := re.search(r"user_rotation (\d)", u)) and int(m[1]) != self.zasuk:
+            self.prejsnji_zasuk, self.zasuk, self.zasukan_ob = self.zasuk, int(m[1]), self.ura + 6
+        if m := re.search(r"put system accelerometer_rotation (\d)|(delete) system accelerometer_rotation", u):
+            self.samodejno = m[1] or "null"
         if u.startswith("cmd role add"):
             self.vloga = self.vloga or ("role.DIALER" in u and self.okvara != "ni za klice")
         if u.startswith("cmd role get"):
@@ -197,15 +212,20 @@ class LazniTelefon:
         if "uiautomator dump" in u and not (self.okvara == "izpis pade" and self.zaslon == "lina" and self.jezik == "de" and self.zavihek == "tab_chat"):
             h = ET.Element("hierarchy")
             tuje, self.zaganjalnik = [("", ime, "com.google.android.apps.nexuslauncher", True, None) for ime in ("", "", "", "", "Home")] if self.zaganjalnik else [], False
-            stranski = (self.gostota == 240 or self.zasuk) and self.okvara != "meni spodaj"
+            stranski, zavihki = self.sirok() and self.okvara != "meni spodaj", ("tab_home", "tab_calls", "tab_chat")
             for i, (b, o, paket, da, dejanje) in enumerate(tuje or self.elementi()):
-                ET.SubElement(h, "node", {"text": b, "content-desc": o, "package": paket, "enabled": str(da).lower(), "selected": str(dejanje == ("zavihek", self.zavihek)).lower(), "resource-id": f"{DATOTEKE}:id/search_src_text" if dejanje == ("polje", "") else "", "bounds": f"[0,{i * 100}][{130 if stranski and dejanje and dejanje[0] == 'zavihek' and dejanje[1].startswith('tab_') else 1000},{i * 100 + 90}]"})
+                k = zavihki.index(dejanje[1]) if dejanje and dejanje[0] == "zavihek" and dejanje[1] in zavihki else None
+                levo, desno = (0, 1000) if k is None else (0, 130) if stranski else (k * 333, k * 333 + 333)  # spodaj so zavihki drug ob drugem
+                ET.SubElement(h, "node", {"text": b, "content-desc": o, "package": paket, "enabled": str(da).lower(), "selected": str(dejanje == ("zavihek", self.zavihek)).lower(), "resource-id": f"{DATOTEKE}:id/search_src_text" if dejanje == ("polje", "") else "", "bounds": f"[{levo},{i * 100}][{desno},{i * 100 + 90}]"})
             self.izpis = "<?xml version='1.0' ?>" + ET.tostring(h, encoding="unicode")
         if u.startswith("cat /sdcard/lina-zaslon.xml"):
             return self.izpis or "cat: /sdcard/lina-zaslon.xml: No such file or directory"
         return ""
 
     def run(self, ukaz, input=None, **_):
+        if self.odpovedi and ukaz[3] == self.odpovedi:
+            self.odpovedi = None
+            raise subprocess.TimeoutExpired(ukaz, 120)
         return subprocess.CompletedProcess(ukaz, 0, self.adb(ukaz[3:], input).encode(), b"")
 
     def spi(self, s: float) -> None:
@@ -239,9 +259,36 @@ class Potek(unittest.TestCase):
                 koda, izpis = pozeni(okvara)
                 self.assertEqual((koda, re.findall(r"^OPOZORILO  (.*?) \|", izpis, re.M)), (0, vsi), izpis)
                 self.assertIn(razlog, izpis)
-                self.assertEqual((pozeni.telefon.gostota, pozeni.telefon.zasuk, pozeni.telefon.samodejno), (420, 0, "1"))
+                t = pozeni.telefon
+                self.assertEqual((t.velikost, t.gostota, t.zasuk, t.samodejno, t.velikosti), ("1080x2400", 420, 0, "0", {"1200x1920", "1080x2400"}))
+
+    def test_sesutje_v_neobveznem_koraku_ustavi_izdajo(self):
         koda, izpis = pozeni("sesutje na tablici")
-        self.assertEqual((koda, izpis.count("SESUTJE:")), (1, 2), "sesutje ustavi izdajo tudi v neobveznem koraku")
+        self.assertEqual((koda, re.findall(r"^NE  (.*?) \|", izpis, re.M)), (1, ["postavitev: tablica pokonci", "postavitev: tablica leze"]), izpis)
+        self.assertEqual(izpis.count("SESUTJE:"), 2)
+        self.assertRegex(izpis, r"SKUPAJ 18 od 18, neuspelih 2")
+
+    def test_samodejni_zasuk_ostane_kot_je_bil(self):
+        pozeni("samodejni zasuk ni nastavljen")
+        self.assertEqual(pozeni.telefon.samodejno, "null")
+
+    def test_neprebran_zasuk_ostane_kot_je_bil(self):
+        """Prazen ali neveljaven odgovor ni »ni nastavljeno«: nastavitve ni dovoljeno ne spremeniti ne izbrisati."""
+        for okvara, videno in {"zasuk ni prebran": "''", "zasuk ni dovoljen": "'java.lang.SecurityException: get'"}.items():
+            with self.subTest(okvara):
+                koda, izpis = pozeni(okvara)
+                t = pozeni.telefon
+                self.assertEqual((t.samodejno, t.zasuk, t.velikosti), ("0", 0, set()), izpis)
+                self.assertEqual((koda, izpis.count(f"zasuka ni mogoče prebrati, zato ostane, kot je: accelerometer_rotation = {videno}")), (0, len(p.ZASLONI)), izpis)
+
+    def test_odpoved_po_koraku_ne_skrije_drugih(self):
+        """Neprebran dnevnik lahko skriva sesutje, zato korak pade; brez slike se izdaja ne ustavi."""
+        for okvara, (koda, neuspeli, vrstica) in {"dnevnik se ne odzove": (1, 1, "NE  kopica aplikacije | dnevnik sesutij ni prebran: TimeoutExpired"), "slike ni": (0, 0, "OPOZORILO  slike »konec kopica aplikacije« ni: TimeoutExpired")}.items():
+            with self.subTest(okvara):
+                k, izpis = pozeni(okvara)
+                self.assertEqual(k, koda, izpis)
+                self.assertIn(vrstica, izpis)
+                self.assertRegex(izpis, rf"SKUPAJ 18 od 18, neuspelih {neuspeli}\n")
 
     def test_starejsa_izdaja_po_stevilih(self):
         self.assertEqual(pozeni("izdana 0.2.9")[0], 0)

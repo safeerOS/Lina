@@ -31,6 +31,14 @@ class AsistentTest {
         assertNull(AsistentProtokol.razberiDogodke(telo("dd3f1626a002b3a7"), od = 3))
     }
 
+    /** Ime teka naloge v /agent-vprasanja (asistent.server.ts): po njem telefon ob ustavitvi izpusti spremljanje prave naloge. */
+    @Test
+    fun `ime teka je v stanju, neveljavno ali manjkajoce dogodka ne zavrne`() {
+        fun tek(polje: String) = (assertNotNull(AsistentProtokol.razberiDogodke("""{"dogodki":[{"st":1,"vrsta":"stanje","besedilo":"Sprejeto."$polje}],"koncano":false}""", 0), polje).dogodki.single() as DogodekLine.Stanje)
+        assertEquals("o-0123456789abcdef", tek(""","tek":"o-0123456789abcdef"""").tek)
+        for (p in listOf("", ""","tek":null""", ""","tek":7""", ""","tek":""""", ""","tek":"o 1"""", ""","tek":"${"a".repeat(65)}"""", ""","tek":{"id":"o-1"}""")) assertEquals(DogodekLine.Stanje(1, "Sprejeto."), tek(p), p)
+    }
+
     @Test
     fun `stanje nosi tip odgovora Claude Code (vprasanje, vmesno), sistemsko stanje ga nima`() {
         val telo = """{"dogodki":[{"st":1,"vrsta":"stanje","besedilo":"Katero vejo?","tip":"vprasanje"},

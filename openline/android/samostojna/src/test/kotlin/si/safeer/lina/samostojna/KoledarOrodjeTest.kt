@@ -102,7 +102,8 @@ class KoledarOrodjeTest {
         assertFalse(a.obratIzKoledarja, "splet ni zasebna vsebina")
         // vezava v pogledu (v naboru ni Robolectrica): odgovor in obvestilo z Lininim predlogom
         val pogled = File("../app/src/main/kotlin/si/safeer/lina/asistent/LinaPogovorPogled.kt").readText()
-        assertTrue(pogled.contains("trajen.dodaj(\"lina\", besedilo, podatek = binarne.isNotEmpty() || nezaupano || asist.obratIzKoledarja)"))
+        assertTrue(pogled.contains("trajen.dodaj(\"lina\", besedilo, podatek = podatek || asist.obratIzKoledarja || asist.odgovorilSvetovalec)"))
+        assertTrue(pogled.contains("shraniObrat(asist, prikaz, besedilo, binarne.isNotEmpty() || nezaupano)"))
         assertTrue(pogled.contains("PogovorSkupni.dobi(a).dodaj(\"lina\", besedilo, podatek = asistent?.obratIzKoledarja == true)"))
     }
 

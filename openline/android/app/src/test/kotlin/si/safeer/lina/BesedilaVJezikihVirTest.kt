@@ -22,8 +22,9 @@ class BesedilaVJezikihVirTest {
         assertEquals("izbira besedila po jeziku (${zadetki.size}): $zadetki", 0, zadetki.size)
         val pogovor = File("src/main/kotlin/si/safeer/lina/asistent/LinaPogovorPogled.kt").readText()
         assertEquals("samo jezik navodila pregledovalcu", 1, pogovor.split(navodiloModelu).size - 1)
+        val mozgani = pogovor + File("src/main/kotlin/si/safeer/lina/asistent/SvetovalecTelefon.kt").readText()
         for (niz in listOf("local_answered_offline_fmt", "local_models_together_fmt")) {
-            assertTrue(niz, Regex("""oznaka = \{ (\w+, \w+ -> )?a\.getString\(R\.string\.$niz, """).containsMatchIn(pogovor))
+            assertTrue(niz, Regex("""oznaka = \{ (\w+, \w+ -> )?a\.getString\(R\.string\.$niz, """).containsMatchIn(mozgani))
         }
     }
 

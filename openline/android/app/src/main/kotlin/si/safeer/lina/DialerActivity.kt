@@ -2020,7 +2020,7 @@ class DialerActivity : Activity() {
         }
     }
 
-    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+    private fun dp(v: Int): Int = vPx(v, resources.displayMetrics.density)
 
     private fun requestOrDial(number: String) {
         if (number.isBlank()) {

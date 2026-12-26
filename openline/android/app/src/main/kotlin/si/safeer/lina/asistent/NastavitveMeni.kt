@@ -39,7 +39,7 @@ class NastavitveMeni(
     /** Nastavitve > Klici > Nezeleni klici. */
     lateinit var nezeleni: NezeleniKliciPogled; private set
 
-    private fun dp(v: Int) = (v * a.resources.displayMetrics.density).toInt()
+    private fun dp(v: Int) = si.safeer.lina.vPx(v, a.resources.displayMetrics.density)
 
     init {
         val klici = koren.getChildAt(0)
@@ -75,6 +75,7 @@ class NastavitveMeni(
         novaPlosca(Podmeni.DOVOLJENJA).addView(dovoljenja.koren)
         koren.removeView(asist)
         dokumenti = DokumentiPogled(a, novaPlosca(Podmeni.DOKUMENTI))
+        plosce[Podmeni.MOZGANI]!!.addView(karticaSvetovalca(a))
         lokalniGguf = LokalniGgufPogled(a, plosce[Podmeni.MOZGANI]!!)
         posodobitev = PosodobitevPogled(a, novaPlosca(Podmeni.POSODOBITEV))
         zgradiMeni()

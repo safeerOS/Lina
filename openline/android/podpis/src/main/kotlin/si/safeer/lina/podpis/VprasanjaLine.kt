@@ -162,6 +162,14 @@ object VprasanjaLine {
         prej[tek]?.let { it.nazadnje - it.od >= DOLGA_NALOGA_MS } == true && (s.zaslon == null || ZaslonLine.koda(tek) == null)
     }
 
+    /**
+     * Spremljanje brez naloge [id], ki jo lastnik ustavlja (null = vse). Delo na Lininem zaslonu ima v zahtevi kanal te naprave, v teku kodo.
+     * Naloga s tega telefona tece na racunalniku pod drugim imenom: [tekNaloge] iz njenih dogodkov ([DogodekLine.Stanje.tek]). Starejsa Lina
+     * ga ne poslje (null): konec take naloge se po ustavitvi lahko se javi.
+     */
+    fun brezUstavljene(prej: Map<String, TekocaNaloga>, id: String?, tekNaloge: String? = null): Map<String, TekocaNaloga> =
+        if (id == null) emptyMap() else prej.filterKeys { tek -> tek != id && tek != tekNaloge && ZaslonLine.koda(tek)?.let { id.startsWith("zaslon-$it-") } != true }
+
     /** [obvescena] = id-ji, za katere je telefon ze obvestil; [svoje] = oznake odobritev, ki jih telefon ze kaze za svojo nalogo. */
     fun izberi(caka: List<VprasanjeAgenta>, obvescena: Set<String>, svoje: Set<String>): IzbiraVprasanj {
         val vidna = caka.filter { oznakaOdobritve(it.id) !in svoje }

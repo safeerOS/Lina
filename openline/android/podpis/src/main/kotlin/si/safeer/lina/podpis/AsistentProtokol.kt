@@ -14,11 +14,12 @@ import kotlinx.serialization.json.put
 /** Dogodek naloge iz GET /dogodki (pogodba lina-asistent2 @e815ed0). */
 sealed class DogodekLine {
     abstract val st: Long
-    /** [vprasanje]: Claude Code caka odgovor (reply vrsta=vprasanje, 23. 11. 2026); [odgovor]: odgovor Claude Code (ne sistemsko stanje). */
-    data class Stanje(override val st: Long, val besedilo: String, val vprasanje: Boolean = false, val odgovor: Boolean = false, val predlogi: List<String> = emptyList()) : DogodekLine()
+    /** [vprasanje]: Claude Code caka odgovor (reply vrsta=vprasanje, 23. 11. 2026); [odgovor]: odgovor Claude Code (ne sistemsko stanje); [tek]: ime te naloge v seznamu tekov ([StanjeVprasanj.tekoce]). */
+    data class Stanje(override val st: Long, val besedilo: String, val vprasanje: Boolean = false, val odgovor: Boolean = false, val predlogi: List<String> = emptyList(), val tek: String? = null) : DogodekLine()
     /** [opis] je besedilo MODELA; telefon ga prikaze loceno od orodja in predogleda. */
     data class Odobritev(override val st: Long, val zahtevaId: String, val orodje: String, val predogled: String, val opis: String) : DogodekLine()
-    data class Izid(override val st: Long, val ok: Boolean, val besedilo: String) : DogodekLine()
+    /** [koda] = znan razlog neuspeha (svetovalec-telefon.server.ts), da ga telefon pove v svojem jeziku; starejsa Lina je ne poslje. */
+    data class Izid(override val st: Long, val ok: Boolean, val besedilo: String, val koda: String? = null) : DogodekLine()
 }
 
 data class DogodkiLine(val dogodki: List<DogodekLine>, val koncano: Boolean)
@@ -36,6 +37,7 @@ object AsistentProtokol {
     const val NAJVEC_BESEDILA = 8000
     const val NAJVEC_DOGODKOV = 200
     private val json = Json { ignoreUnknownKeys = true }
+    private val TEK = Regex("[A-Za-z0-9_-]{1,64}")
 
     fun teloNaloge(n: PodpisanaNaloga): String = buildJsonObject {
         put("id", n.id); put("posiljatelj", n.posiljatelj); put("besedilo", n.besedilo)
@@ -58,6 +60,9 @@ object AsistentProtokol {
     fun teloUstavitve(id: String, posiljatelj: String, cas: Long, enkratni: String, podpis: String): String = buildJsonObject {
         put("id", id); put("posiljatelj", posiljatelj); put("cas", cas); put("enkratni", enkratni); put("podpis", podpis)
     }.toString()
+
+    /** Naloga, na katero se nanasa zahteva; null = zahteva je brez nje (/ustavi-vse). */
+    fun idZahteve(telo: String): String? = koren(telo)?.let { niz(it, "id", 64) }
 
     fun teloSeznanitve(koda: String, id: String, kljuc: String, ime: String, cas: Long, enkratni: String, podpis: String): String =
         buildJsonObject {
@@ -135,7 +140,8 @@ object AsistentProtokol {
                     val tip = (o["tip"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
                     DogodekLine.Stanje(st, niz(o, "besedilo") ?: return null, vprasanje = tip == "vprasanje", odgovor = tip == "vprasanje" || tip == "vmesno",
                         // predlagani odgovori: nezaupljivi, najvec 4 kratki; neveljavni se preskocijo
-                        predlogi = (o["predlogi"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { p -> (p as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.takeIf { it.isNotBlank() && it.length <= 80 && NiziLine.praviUnicode(it) } }.take(4))
+                        predlogi = (o["predlogi"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { p -> (p as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.takeIf { it.isNotBlank() && it.length <= 80 && NiziLine.praviUnicode(it) } }.take(4),
+                        tek = niz(o, "tek", 64)?.takeIf(TEK::matches))
                 }
                 "odobritev" -> {
                     val zid = niz(o, "zahtevaId", 5)?.takeIf { NiziLine.ID_ODOBRITVE.matches(it) } ?: return null
@@ -143,7 +149,7 @@ object AsistentProtokol {
                         niz(o, "opis") ?: return null)
                 }
                 "izid" -> DogodekLine.Izid(st, (o["ok"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull ?: return null,
-                    niz(o, "besedilo") ?: return null)
+                    niz(o, "besedilo") ?: return null, niz(o, "koda", 40))
                 else -> null // neznana vrsta: preskoci (novejsa Lina), st se vseeno steje
             }
             if (d != null) izhod += d

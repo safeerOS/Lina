@@ -5,12 +5,24 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 /** [priponke]: slike, PDF, video, zvok samo v trenutnem obratu; po odgovoru Asistent v zgodovini pusti samo besedilo. */
-data class Sporocilo(val vloga: String, val besedilo: String, val priponke: List<Priponka> = emptyList())
+data class Sporocilo(
+    val vloga: String, val besedilo: String, val priponke: List<Priponka> = emptyList(),
+    /**
+     * Zaprti svet: true samo za izmenjavo, za katero [Asistent] ve, da je navaden pogovor. Samo take vrstice gredo svetovalcu na racunalnik;
+     * vse drugo (priponke, splet, novice, koledar, orodja, dejanja, zapiski, spomin, obnovljeno iz trajnega zapisa) ne.
+     */
+    val navadno: Boolean = false,
+)
 
 sealed class Rezultat {
-    data class Besedilo(val besedilo: String, val odrezano: Boolean = false) : Rezultat()
+    /**
+     * [samoIzPogovora]: odgovor svetovalca z racunalnika. Videl je samo vprasanje in navaden pogovor ([Sporocilo.navadno]), ne podatkov telefona.
+     * [uvod]: zacetek [besedilo], ki ga je dodal program (zakaj svetovalec ni odgovoril).
+     */
+    data class Besedilo(val besedilo: String, val odrezano: Boolean = false, val samoIzPogovora: Boolean = false, val uvod: String? = null) : Rezultat()
     data class Zavrnjeno(val razlog: String) : Rezultat()
-    data class Napaka(val koda: Int?, val sporocilo: String) : Rezultat()
+    /** [dodatek] = se en stavek za lastnika (zakaj ni odgovoril niti svetovalec z racunalnika). */
+    data class Napaka(val koda: Int?, val sporocilo: String, val dodatek: String? = null) : Rezultat()
 }
 
 class KljucGemini(private val vrednost: String) {

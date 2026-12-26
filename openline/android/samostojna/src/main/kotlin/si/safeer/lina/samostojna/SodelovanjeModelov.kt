@@ -59,7 +59,8 @@ class SodelujociOdjemalec(
 
     override fun poslji(zgodovina: List<Sporocilo>, sistemsko: String): Rezultat {
         val r = glavni.poslji(zgodovina, sistemsko)
-        if (r !is Rezultat.Besedilo || r.odrezano) return r
+        // svetovalca z racunalnika noben drug model ne zamenja: oznaka mora ostati resnicna
+        if (r !is Rezultat.Besedilo || r.odrezano || r.samoIzPogovora) return r
         val zadnjeUporabnik = zgodovina.lastOrNull { it.vloga == "user" } ?: return r
         if (zgodovina.any { it.priponke.isNotEmpty() || Asistent.jeNezaupano(it.besedilo) }) {
             return r
@@ -81,16 +82,18 @@ class SodelujociOdjemalec(
         }
 
         val jeEn = en()
+        // zakaj svetovalec ni odgovoril: drugi model tega ne dobi in ne more izpustiti
+        val uvod = r.uvod.orEmpty()
         val pregled = runCatching {
             pregledovalec.poslji(
-                listOf(Sporocilo("user", SodelovanjeModelov.besediloZaPregledovalca(zadnjeUporabnik.besedilo, r.besedilo, jeEn))),
+                listOf(Sporocilo("user", SodelovanjeModelov.besediloZaPregledovalca(zadnjeUporabnik.besedilo, r.besedilo.removePrefix(uvod), jeEn))),
                 SodelovanjeModelov.sistemskoZaPregledovalca(jeEn),
             )
         }.getOrNull()
 
         if (pregled is Rezultat.Besedilo && pregled.besedilo.trim().length >= 12) {
-            if (pregled.odrezano) return pregled
-            return Rezultat.Besedilo(pregled.besedilo.trim() + "\n\n" + oznaka(imeGlavnega(), imePregledovalca), odrezano = false)
+            if (pregled.odrezano) return pregled.copy(besedilo = uvod + pregled.besedilo, uvod = r.uvod)
+            return Rezultat.Besedilo(uvod + pregled.besedilo.trim() + "\n\n" + oznaka(imeGlavnega(), imePregledovalca), odrezano = false, uvod = r.uvod)
         }
         return r
     }

@@ -1,7 +1,6 @@
 package si.safeer.lina.asistent
 
 import android.app.Activity
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -90,7 +89,7 @@ class DomovPogled(
         }, mesto)
     }
 
-    private fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), a.resources.displayMetrics).toInt()
+    private fun dp(v: Int) = si.safeer.lina.vPx(v, a.resources.displayMetrics.density)
 
     private fun opis(p: PloscaDomov): Pair<Int, Int> = when (p) {
         PloscaDomov.POGOVOR -> R.drawable.ic_nav_lina to R.string.tab_chat

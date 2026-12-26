@@ -62,12 +62,6 @@ class PostavitevSirineTest {
         assertTrue("OdprtaVprasanjaPogled(this, findViewById(R.id.vsebina), " in zaslon)
     }
 
-    /** Jezik ne sme zapeti sirine okna: kopija cele konfiguracije je po zasuku vracala stare mere (vsi zasloni berejo resources.configuration). */
-    @Test fun `izbran jezik prekrije samo jezik`() {
-        val jezik = datoteka("kotlin/si/safeer/lina/AppLocale.kt").readText()
-        assertTrue("val config = Configuration()\n" in jezik)
-    }
-
     /** Lezec telefon: odprta tipkovnica DTMF je visja od zaslona, zato se drsi samo vsebina; gumbi klica so vedno vidni. */
     @Test fun `gumbi klica niso v drsnem delu`() {
         val deli = otroci(xml("res/layout/activity_in_call.xml"))

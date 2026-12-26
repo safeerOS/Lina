@@ -384,6 +384,9 @@ ZASLONI = {"tablica pokonci": ("1200x1920", 240, 0), "tablica leze": ("1200x1920
 def postavitev(e: Emulator, ime: str, sl: dict[str, str]) -> str | None:
     """Sirok zaslon: navigacija je ob levem robu (PostavitevSirine.SIRINA_MENIJA), vsak zavihek in nastavitve se odprejo; slike za pregled z ocmi."""
     velikost, gostota, zasuk = ZASLONI[ime]
+    prej = {n: e.lupina(f"settings get system {n}").strip() for n in ("user_rotation", "accelerometer_rotation")}  # »null«: ni nastavljeno
+    if neznane := [f"{n} = {v[:80]!r}" for n, v in prej.items() if not (v.isdigit() or v == "null")]:
+        return f"zasuka ni mogoče prebrati, zato ostane, kot je: {', '.join(neznane)}"
     e.ustavi()
     try:
         if velikost:
@@ -395,7 +398,8 @@ def postavitev(e: Emulator, ime: str, sl: dict[str, str]) -> str | None:
         if zasuk:  # zasuk med delovanjem: okno se ne ustvari znova, mere mora osveziti Lina
             e.pocakaj(lambda x: x["paket"] == PAKET and besedilo_je(sl["tab_home"])(x), 45)
             e.lupina(f"settings put system user_rotation {zasuk}")
-            e.pocakaj(lambda x: x["paket"] == PAKET and besedilo_je(sl["tab_home"])(x) and x["sredina"][0] <= rob, 20)
+            # zadnji zavihek: prvi je na pokoncnem telefonu ze pred zasukom levo od meje
+            e.pocakaj(lambda x: x["paket"] == PAKET and besedilo_je(sl["tab_chat"])(x) and x["sredina"][0] <= rob, 20)
         for zavihek in ("tab_home", "tab_calls", "tab_chat"):
             gumb = e.pocakaj(lambda x: x["paket"] == PAKET and besedilo_je(sl[zavihek])(x), 45)
             if not gumb:
@@ -415,7 +419,7 @@ def postavitev(e: Emulator, ime: str, sl: dict[str, str]) -> str | None:
         e.shrani(f"{ime} nastavitve")
         return None
     finally:
-        e.lupina("wm size reset; wm density reset; settings put system user_rotation 0; settings put system accelerometer_rotation 1")
+        e.lupina("; ".join(["wm size reset", "wm density reset"] + [f"settings put system {n} {v}" if v.isdigit() else f"settings delete system {n}" for n, v in prej.items()]))
 
 
 def naredi_datoteke(mapa: Path) -> list[str]:
@@ -458,24 +462,29 @@ def main() -> int:
     koraki += [("blokiran in obicajen klic", lambda: blokiran_klic(e, sl))]
     # shortcut: napacna postavitev na sirokem zaslonu izdaje se ne ustavi (na pravem emulatorju se ni tekla), sesutje jo; po prvem zelenem teku naj velja kot ostali koraki
     neobvezni = [(f"postavitev: {ime}", lambda ime=ime: postavitev(e, ime, sl)) for ime in ZASLONI]
-    izidi = []
+    opravljeni, slabi = 0, 0
     for ime, korak in koraki + neobvezni:
         obvezen = (ime, korak) in koraki
         try:
             napaka = korak()
         except Exception as x:  # en korak ne sme skriti drugih
             napaka = f"{type(x).__name__}: {x}"
-        if (s := e.sesutja()):
-            napaka = f"{napaka or ''} SESUTJE:\n{s}".strip()
-        e.shrani(f"konec {ime}")
-        if obvezen or s:
-            izidi.append((ime, napaka))
-        print(f"{'OK' if not napaka else 'NE' if obvezen else 'OPOZORILO'}  {ime}{' | ' + napaka if napaka else ''}", flush=True)
+        try:
+            sesutje = (s := e.sesutja()) and f"SESUTJE:\n{s}"
+        except Exception as x:  # neprebran dnevnik lahko skriva sesutje
+            sesutje = f"dnevnik sesutij ni prebran: {type(x).__name__}: {x}"
+        napaka = " ".join(filter(None, (napaka, sesutje)))
+        pade = bool(napaka and (obvezen or sesutje))
+        opravljeni, slabi = opravljeni + obvezen, slabi + pade
+        print(f"{'NE' if pade else 'OPOZORILO' if napaka else 'OK'}  {ime}{' | ' + napaka if napaka else ''}", flush=True)
+        try:
+            e.shrani(f"konec {ime}")
+        except Exception as x:  # slika je samo za pregled z ocmi
+            print(f"OPOZORILO  slike »konec {ime}« ni: {type(x).__name__}: {x}", flush=True)
         if napaka and ime.startswith("posodobitev"):
             break
-    slabi = [i for i in izidi if i[1]]
-    print(f"SKUPAJ {len(izidi)} od {len(koraki)}, neuspelih {len(slabi)}")
-    return 1 if slabi or len(izidi) < len(koraki) else 0
+    print(f"SKUPAJ {opravljeni} od {len(koraki)}, neuspelih {slabi}")
+    return 1 if slabi or opravljeni < len(koraki) else 0
 
 
 if __name__ == "__main__":

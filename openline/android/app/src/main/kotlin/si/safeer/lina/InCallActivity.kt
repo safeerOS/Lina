@@ -139,11 +139,7 @@ class InCallActivity : Activity(), CallRegistry.Listener {
             val held = currentCall()?.let(CallRegistry::androidState) == Call.STATE_HOLDING
             execute(if (held) CommandAction.UNHOLD else CommandAction.HOLD)
         }
-        findViewById<Button>(R.id.keypadButton).setOnClickListener {
-            keypad.visibility = if (keypad.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-            // lezec telefon: tipkovnica je pod imenom in stevilko, zato jo pomakni na vidno mesto
-            keypad.post { keypad.requestRectangleOnScreen(android.graphics.Rect(0, 0, keypad.width, keypad.height)) }
-        }
+        findViewById<Button>(R.id.keypadButton).setOnClickListener { preklopiTipkovnico(keypad) }
         buildKeypad()
         handleAnswerIntent(intent)
     }
@@ -316,5 +312,11 @@ class InCallActivity : Activity(), CallRegistry.Listener {
         return if (id != 0) getString(id) else getString(R.string.didnt_work)
     }
 
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+    private fun dp(value: Int): Int = vPx(value, resources.displayMetrics.density)
+}
+
+/** Lezec telefon: tipkovnica je pod imenom in stevilko, zato jo ob odprtju pomakne na vidno mesto; skrita ima stare mere in bi ime skrila. */
+internal fun preklopiTipkovnico(tipke: View) {
+    tipke.visibility = if (tipke.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+    tipke.post { if (tipke.visibility == View.VISIBLE) tipke.requestRectangleOnScreen(android.graphics.Rect(0, 0, tipke.width, tipke.height)) }
 }
