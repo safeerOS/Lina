@@ -140,21 +140,42 @@ describe("svezenj proti Lini", { skip: process.platform === "win32" }, () => {
   });
 });
 
+/** Poslje zahteve, po toliko vrsticah odgovora zapre vhod in vrne izpisane vrstice. Program, ki molci ali se ob koncu vhoda ne ustavi, po roku dobi SIGKILL in klic pade. */
+async function tekAcp(program: string, dom: string, zahteve: unknown[], rokMs = 60_000): Promise<Array<{ id: number; result?: { protocolVersion?: number; sessionId?: string } }>> {
+  const otrok = spawn(process.execPath, [program], { cwd: path.dirname(program), env: { PATH: process.env.PATH, HOME: dom, LINA_DATA: path.join(dom, ".lina") }, stdio: ["pipe", "pipe", "pipe"] });
+  const rok = setTimeout(() => otrok.kill("SIGKILL"), rokMs);
+  let izhod = "";
+  const vrstice = () => izhod.split("\n").filter(Boolean);
+  otrok.stdout.setEncoding("utf8").on("data", (k: string) => {
+    izhod += k;
+    if (vrstice().length >= zahteve.length) otrok.stdin.end();
+  });
+  const konec = new Promise<NodeJS.Signals | null>((r) => otrok.once("close", (_koda, signal) => r(signal)));
+  otrok.stdin.write(zahteve.map((z) => `${JSON.stringify(z)}\n`).join(""));
+  const signal = await konec;
+  clearTimeout(rok);
+  assert.equal(signal, null, `program se v ${rokMs} ms ni ustavil sam; vrstic: ${vrstice().length}`);
+  return vrstice().map((v) => JSON.parse(v));
+}
+
+it("preizkus ACP ne obvisi: program, ki molci ali prezre konec vhoda, je po roku ustavljen in klic pade", async () => {
+  const mapa = await zacasna();
+  for (const odgovor of ["", `console.log("{}");`]) {
+    const nem = path.join(mapa, "nem.mjs");
+    await writeFile(nem, `${odgovor} setInterval(() => {}, 1000);`);
+    await assert.rejects(tekAcp(nem, mapa, [{}], 1500), /ni ustavil sam/);
+  }
+});
+
 it("Lina ACP (agent za Zed): svezenj tece zunaj repozitorija, brez node_modules; pakiranje ga vkljuci", async () => {
-  const mapa = await mkdtemp(path.join(tmpdir(), "lina-acp-paket-"));
-  const svezenj = await zgradiLinaAcp(mapa);
-  const dom = await realpath(await mkdtemp(path.join(tmpdir(), "lina-acp-dom-")));
+  const svezenj = (await zgradiLinaAcp(await zacasna())) as string;
+  const dom = await realpath(await zacasna());
   await mkdir(path.join(dom, "Projekti", "a"), { recursive: true });
   await mkdir(path.join(dom, ".lina"), { recursive: true });
-  const otrok = spawn(process.execPath, [svezenj], { cwd: mapa, env: { PATH: process.env.PATH, HOME: dom, LINA_DATA: path.join(dom, ".lina") }, stdio: ["pipe", "pipe", "pipe"] });
-  let izhod = "";
-  otrok.stdout.setEncoding("utf8").on("data", (k: string) => (izhod += k));
-  otrok.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 0, method: "initialize", params: { protocolVersion: 1 } })}\n${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "session/new", params: { cwd: path.join(dom, "Projekti", "a"), mcpServers: [] } })}\n`);
-  const zacetek = Date.now();
-  while (izhod.split("\n").filter(Boolean).length < 2 && Date.now() - zacetek < 30_000) await new Promise((r) => setTimeout(r, 50));
-  otrok.stdin.end();
-  await new Promise((r) => otrok.once("exit", r));
-  const vrstice = izhod.split("\n").filter(Boolean).map((v) => JSON.parse(v) as { id: number; result?: { protocolVersion?: number; sessionId?: string } });
+  const vrstice = await tekAcp(svezenj, dom, [
+    { jsonrpc: "2.0", id: 0, method: "initialize", params: { protocolVersion: 1 } },
+    { jsonrpc: "2.0", id: 1, method: "session/new", params: { cwd: path.join(dom, "Projekti", "a"), mcpServers: [] } },
+  ]);
   assert.equal(vrstice.find((v) => v.id === 0)?.result?.protocolVersion, 1);
   assert.match(vrstice.find((v) => v.id === 1)?.result?.sessionId ?? "", /^lina-/);
   const viri = (JSON.parse(await beri("lupina/package.json")) as { build: { extraResources: Array<{ from: string; to: string }> } }).build.extraResources;

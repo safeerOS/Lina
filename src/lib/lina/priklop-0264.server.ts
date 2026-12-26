@@ -7,6 +7,7 @@
  */
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
+import { filtrirajIzhod } from "./izhodni-filter.ts";
 import {
   zIzoliranimBrskalnikom,
   type MoznostiBrskalnika,
@@ -25,13 +26,15 @@ import {
 } from "./cilj-naloge.server.ts";
 import { ujemiLekcije, ZaklenjeniKoreniLekcij } from "./lekcije.server.ts";
 import {
+  besediloIzida,
+  NapakaStreznikaMcp,
   odpriMcpOdjemalca,
   preveriKonfiguracijoStreznika,
   type DovoljenMcpStreznik,
 } from "./mcp-odjemalec.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { vsebinaStraniKotPodatek } from "./strani-dovoljenja.ts";
-import { brezVbrizga, zaznajVbrizg } from "./vbrizg.ts";
+import { brezVbrizga } from "./vbrizg.ts";
 
 export const MAPA_LEKCIJ = "lekcije";
 export const MCP_ODJEMALCI_DATOTEKA = "mcp-odjemalci.json";
@@ -203,17 +206,28 @@ export async function shraniDovoljeneMcpStreznike(
   return veljavni;
 }
 
-function ovijIzidMcp(surovo: string, izvor: string): {
+/** Ovoj pokaze najvec 8000 znakov, iskanje vbrizga pa za vsakih 1000 porabi okoli 15 ms in medtem Lina stoji (256 KB: sekunde). */
+const MCP_PREGLED_ZNAKOV = 12_000;
+/** Toliko se po rezu zavrze na koncu: tam je lahko pol skrivnosti ali pol navodila, ki ju noben vzorec ne prepozna. */
+const MCP_REZERVA_ZNAKOV = 2_000;
+
+function ovijIzidMcp(celo: string, izvor: string): {
   besedilo: string;
   nezaupano: boolean;
   vzorciVbrizga: string[];
 } {
-  const zaz = zaznajVbrizg(surovo);
-  const oc = brezVbrizga(surovo);
-  const vzorciVbrizga = Array.from(new Set([...zaz.vzorci, ...oc.vzorci]));
-  const nezaupano = zaz.nezaupano || vzorciVbrizga.length > 0;
-  const besedilo = vsebinaStraniKotPodatek(oc.besedilo, izvor, 8000);
-  return { besedilo, nezaupano, vzorciVbrizga };
+  const surovo = celo.slice(0, MCP_PREGLED_ZNAKOV);
+  // skrivnosti pred rezom rezerve in pred rezom ovoja, sicer bi ta rez skrivnost prepolovil
+  const oc = brezVbrizga(filtrirajIzhod(surovo, { vsebinaKlica: true }).besedilo);
+  // zeton za »Bearer« zakrije sele ovoj, zato gre z rezervo tudi prerezana zadnja beseda
+  const varno = celo.length > surovo.length ? oc.besedilo.slice(0, -MCP_REZERVA_ZNAKOV).replace(/(?:(?<!\S)\S{1,512}|[\uD800-\uDBFF])$/, "") : oc.besedilo;
+  return { besedilo: vsebinaStraniKotPodatek(varno, izvor, 8000), nezaupano: oc.vzorci.length > 0, vzorciVbrizga: oc.vzorci };
+}
+
+/** Besedilo napake, ki ga je poslal streznik, je nezaupano enako kot izid orodja; Linina lastna napaka ostane navadno besedilo. */
+function napakaMcp(err: unknown, izvor: string): { ok: false; napaka: string } {
+  if (err instanceof NapakaStreznikaMcp) return { ok: false, napaka: `Streznik MCP je javil napako: ${ovijIzidMcp(err.besediloStreznika, izvor).besedilo}` };
+  return { ok: false, napaka: err instanceof Error ? err.message : "Napaka MCP streznika." };
 }
 
 export type IzidMcpKlica =
@@ -232,13 +246,13 @@ export async function seznamMcpOrodij(idStreznika: string, dir?: string): Promis
     const ovito = ovijIzidMcp(surovo, `mcp://${idStreznika}/tools`);
     return { ok: true, ...ovito };
   } catch (err) {
-    return { ok: false, napaka: err instanceof Error ? err.message : "Napaka MCP streznika." };
+    return napakaMcp(err, `mcp://${idStreznika}/tools`);
   } finally {
     await odj?.zapri().catch(() => undefined);
   }
 }
 
-/** Poklice dovoljeno orodje na dovoljenem lokalnem MCP strezniku in izid pregleda z zaznajVbrizg + vsebinaStraniKotPodatek. */
+/** Poklice dovoljeno orodje na dovoljenem lokalnem MCP strezniku in izid pregleda z brezVbrizga + vsebinaStraniKotPodatek. */
 export async function pokliciMcpOrodje(
   idStreznika: string,
   imeOrodja: string,
@@ -250,8 +264,7 @@ export async function pokliciMcpOrodje(
   try {
     odj = await odpriMcpOdjemalca(idStreznika, dovoljeni);
     const rezultat = await odj.pokliciOrodje(imeOrodja, argumenti);
-    const surovo = typeof rezultat === "string" ? rezultat : JSON.stringify(rezultat ?? null);
-    const ovito = ovijIzidMcp(surovo, `mcp://${idStreznika}/${imeOrodja}`);
+    const ovito = ovijIzidMcp(besediloIzida(rezultat), `mcp://${idStreznika}/${imeOrodja}`);
     // isError (specifikacija MCP): orodje je spodletelo; sporocilo napake lahko ponovi argumente modela, zato to ni uspel izid
     if (rezultat && typeof rezultat === "object" && (rezultat as { isError?: unknown }).isError === true) return { ok: false, napaka: `Streznik MCP je javil napako orodja: ${ovito.besedilo}` };
     // naslovi iz SUROVEGA izida streznika (pred ovojem in rezom): register virov naloge, da ostane klikljiv naslov, ki ga je klic ustvaril (npr. PR)
@@ -268,7 +281,7 @@ export async function pokliciMcpOrodje(
     const naslovi = [...new Set(nizi.flatMap((n) => n.split(/[^\S\uFEFF]+/)).map((b) => b.replace(/[.,;:!?]+$/, "")))].filter(veljavenNaslov).slice(0, 20);
     return { ok: true, ...ovito, naslovi };
   } catch (err) {
-    return { ok: false, napaka: err instanceof Error ? err.message : "Napaka klica MCP orodja." };
+    return napakaMcp(err, `mcp://${idStreznika}/${imeOrodja}`);
   } finally {
     await odj?.zapri().catch(() => undefined);
   }

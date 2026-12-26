@@ -54,7 +54,13 @@ test("pregled 24. 12.: gnezdenje, velikost izhoda, id, klic brez id in argumenti
 	const meja = zahtevaZaGonilnik(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "computer", arguments: { query: "x".repeat(65_000) } } }));
 	assert.ok("vrstica" in meja && Buffer.byteLength(meja.vrstica) <= 65_535);
 	for (const id of [1.5, 1e300, 2 ** 53 + 2, true, {}, [1]]) assert.match(z({ jsonrpc: "2.0", id, method: "ping" }) ?? "", /zahteva/, String(id));
-	assert.match(zavrnjeno('{"jsonrpc":"2.0","id":9007199254740993,"method":"ping"}') ?? "", /zahteva/);
+	for (const id of ["9007199254740993", "1.0", "1.00000000000000000001"]) assert.match(zavrnjeno(`{"jsonrpc":"2.0","id":${id},"method":"ping"}`) ?? "", /zahteva/, id);
+	assert.equal(zavrnjeno('{"jsonrpc":"2.0","id":1,"method":"ping","tuje":1.0}'), null);
+	// strogo pravilo velja samo za id zahteve: polje id v argumentih je navadno stevilo in ne sme postati null
+	for (const [id, pricakovano] of [["1.0", 1], ["1e2", 100], ["9007199254740993", 9007199254740992]] as const) {
+		const r = zahtevaZaGonilnik(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"computer","arguments":{"id":${id},"okno":{"id":${id}}}}}`);
+		assert.deepEqual("vrstica" in r && JSON.parse(r.vrstica), { jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "computer", arguments: { id: pricakovano, okno: { id: pricakovano } } } });
+	}
 	assert.equal(z({ jsonrpc: "2.0", id: -3, method: "ping" }), null);
 	for (const m of ["tools/call", "tools/list", "ping", "initialize"]) assert.match(z({ jsonrpc: "2.0", method: m, params: { name: "computer" } }) ?? "", /zahteva/, m);
 	assert.match(z({ jsonrpc: "2.0", id: 1, method: "notifications/initialized" }) ?? "", /zahteva/);

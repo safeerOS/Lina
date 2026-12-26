@@ -182,6 +182,9 @@ function samoVidno(s: string): string {
   return ven;
 }
 
+/** Rez brez polovice znaka UTF-16 na koncu. */
+const rez = (s: string, n: number): string => s.slice(0, n).replace(/[\uD800-\uDBFF]$/, "");
+
 const vNarekovajih = (x: unknown): string => samoVidno(JSON.stringify(String(x)));
 
 export type PredogledMcpKlica = {
@@ -212,12 +215,12 @@ export function predogledMcpKlicaPodrobno(
     zapis = zapisMcpArgumentov(argumenti);
     odtis = odtisZapisa(idStreznika, imeOrodja, zapis);
   } catch (e) {
-    return { besedilo: (glava + `[ni prikazano: ${e instanceof Error ? e.message : "napaka"}]`).slice(0, Math.max(meja, 0)), popoln: false, odtis: null };
+    return { besedilo: rez(glava + `[ni prikazano: ${e instanceof Error ? e.message : "napaka"}]`, meja), popoln: false, odtis: null };
   }
   const besedilo = glava + samoVidno(zapis);
   if (besedilo.length <= meja) return { besedilo, popoln: true, odtis };
   const rep = ` …[predogled ni popoln: prikazan je zacetek od skupaj ${besedilo.length} znakov]`;
-  return { besedilo: meja > rep.length ? besedilo.slice(0, meja - rep.length) + rep : rep.slice(0, meja), popoln: false, odtis };
+  return { besedilo: meja > rep.length ? rez(besedilo, meja - rep.length) + rep : rep.slice(0, meja), popoln: false, odtis };
 }
 
 /** Samo besedilo predogleda; ali je popoln, pove predogledMcpKlicaPodrobno. */
@@ -297,6 +300,37 @@ export function preveriKonfiguracijoStreznika(s: DovoljenMcpStreznik): { ok: tru
 export class RokMcp extends Error {}
 
 /**
+ * Napako je javil streznik (JSON-RPC error). Njegovo besedilo je nezaupano, zato ga v message NI: message gre v dnevnik, okno in poziv.
+ * Kdor besedilo rabi, ga vzame tu in ga obdela enako kot izid orodja (ovije kot podatek).
+ */
+export class NapakaStreznikaMcp extends Error {
+  readonly #besedilo: string; // zasebno polje: console.error(napaka) ga ne izpise
+  constructor(besedilo: string) {
+    super("Napaka MCP streznika.");
+    this.#besedilo = besedilo;
+  }
+  get besediloStreznika(): string {
+    return this.#besedilo;
+  }
+}
+
+/**
+ * Izid tools/call. Shema (2025-06-18) zahteva seznam content (lahko prazen), structuredContent in isError sta neobvezna; Lina sprejme tudi
+ * streznik, ki content izpusti, da izida ali napake ze izvedenega dejanja ne zavrze. Brez vseh treh izida ni.
+ */
+function jeIzidOrodja(x: unknown): boolean {
+  const r = x as { content?: unknown; structuredContent?: unknown; isError?: unknown } | null | undefined;
+  return Array.isArray(r?.content) || (r?.structuredContent ?? null) !== null || r?.isError === true;
+}
+
+/**
+ * Izid ali njegov del kot besedilo s pravimi prehodi vrstic in narekovaji. V golem zapisu JSON stoji pred prvo besedo vrstice crka n (»\n«),
+ * pred narekovajem pa posevnica, zato filter skrivnosti gesla na zacetku vrstice ne zakrije in zaznava vbrizga navodila ne najde.
+ */
+export const besediloIzida = (x: unknown): string =>
+  (JSON.stringify(x) ?? "null").replace(/\\(?:u[0-9a-f]{4}|.)/g, (u) => (u.startsWith("\\ud") ? "\uFFFD" : (JSON.parse(`"${u}"`) as string)));
+
+/**
  * JSON-RPC 2.0 MCP odjemalec za en dovoljen lokalni streznik.
  */
 export class McpOdjemalec {
@@ -335,6 +369,7 @@ export class McpOdjemalec {
   async povezi(): Promise<void> {
     if (this.zaprto) throw new Error("MCP odjemalec je ze zaprt.");
     if (this.proces || this.vticnica) return;
+    this.medpomnilnik = ""; // pol sporocila prejsnje povezave
 
     const cfg = this.cfg;
     if (cfg.prevoz === "stdio") {
@@ -351,6 +386,11 @@ export class McpOdjemalec {
           TMPDIR: process.env.TMPDIR ?? process.env.TEMP ?? "",
         },
       });
+      if (child.pid === undefined) {
+        // neuspel zagon: razlog pride z »error«, »exit« nikoli; ko zmanjka datotecnih rocajev (EMFILE), proces nima niti cevi
+        const err = await new Promise<Error>((r) => child.once("error", r));
+        throw new Error(`Napaka stdio MCP procesa: ${err.message}`);
+      }
       this.proces = child;
       // z lastno skupino signal dobijo tudi potomci streznika; brez nje samo streznik
       const ubij = (signal: NodeJS.Signals) => {
@@ -366,10 +406,7 @@ export class McpOdjemalec {
       process.once("exit", obIzhoduLine);
       child.stdout.setEncoding("utf8");
       child.stdout.on("data", (kos: string) => this.naPodatke(kos));
-      child.on("error", (err) => {
-        if (child.pid === undefined) process.off("exit", obIzhoduLine); // neuspel zagon: dogodka »exit« ne bo
-        this.zavrniVse(new Error(`Napaka stdio MCP procesa: ${err.message}`));
-      });
+      child.on("error", (err) => this.zavrniVse(new Error(`Napaka stdio MCP procesa: ${err.message}`)));
       child.stderr.resume(); // neprebrana cev stderr bi zgovoren streznik ustavila
       child.stdin.on("error", (err) => this.zavrniVse(new Error(`Napaka stdio MCP procesa: ${err.message}`)));
       child.on("exit", (code) => {
@@ -397,11 +434,20 @@ export class McpOdjemalec {
 
       sock.once("connect", () => {
         clearTimeout(cas);
+        if (this.zaprto) {
+          // zapri() je tekel med povezovanjem in te vticnice se ni videl
+          sock.destroy();
+          reject(new Error("MCP odjemalec je zaprt."));
+          return;
+        }
         this.vticnica = sock;
         sock.setEncoding("utf8");
         sock.on("data", (kos: string) => this.naPodatke(kos));
         sock.on("error", (err) => this.zavrniVse(new Error(`Napaka MCP povezave: ${err.message}`)));
-        sock.on("close", () => this.zavrniVse(new Error("MCP povezava zaprta.")));
+        sock.on("close", () => {
+          this.vticnica = null; // poznejsi klic je zavrnjen takoj, ne po roku
+          this.zavrniVse(new Error("MCP povezava zaprta."));
+        });
         resolve();
       });
       sock.once("error", (err) => {
@@ -438,10 +484,9 @@ export class McpOdjemalec {
       if (!cak) continue;
       this.cakajoci.delete(id);
       clearTimeout(cak.casovnik);
-      if (sporocilo.error && typeof sporocilo.error === "object") {
+      if (sporocilo.error !== undefined && sporocilo.error !== null) {
         const sp = (sporocilo.error as Record<string, unknown>).message;
-        const msg = typeof sp === "string" ? sp : "Napaka MCP streznika"; // String() na tujem predmetu lahko vrze
-        cak.reject(new Error(msg));
+        cak.reject(new NapakaStreznikaMcp(typeof sp === "string" ? sp : "")); // String() na tujem predmetu lahko vrze
       } else {
         cak.resolve(sporocilo.result);
       }
@@ -468,7 +513,8 @@ export class McpOdjemalec {
   }
 
   private zahteva(method: string, params?: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
-    return new Promise((resolve, reject) => {
+    let obPreklicu = () => {};
+    return new Promise<unknown>((resolve, reject) => {
       if (signal?.aborted) return reject(new Error("Preklicano pred klicem."));
       const id = this.naslednjiId++;
       const casovnik = setTimeout(() => {
@@ -484,13 +530,14 @@ export class McpOdjemalec {
         this.cakajoci.delete(id);
         reject(err instanceof Error ? err : new Error(String(err)));
       }
-      signal?.addEventListener("abort", () => {
+      obPreklicu = () => {
         if (!this.cakajoci.delete(id)) return; // ze odgovorjeno
         clearTimeout(casovnik);
         if (this.ziv) this.posljiVrstico({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: id } });
         reject(new Error("Preklicano."));
-      }, { once: true });
-    });
+      };
+      signal?.addEventListener("abort", obPreklicu, { once: true });
+    }).finally(() => signal?.removeEventListener("abort", obPreklicu)); // signal naloge zivi dlje od klica
   }
 
   async inicializiraj(): Promise<Record<string, unknown>> {
@@ -546,6 +593,7 @@ export class McpOdjemalec {
     if (!this.dovoljena.has(imeOrodja)) {
       throw new Error(`MCP orodje "${imeOrodja}" ni na seznamu dovoljenih orodij.`);
     }
+    let poslano = argumenti;
     if (moznosti?.zahtevajPotrditevZaPisanje === true && (this.vsa || jePisalnoMcpOrodje(this.cfg, imeOrodja))) {
       // Brez argumentov v sporocilu: napaka gre v dnevnik in k modelu, tja lastnikovi podatki ne sodijo.
       const kdo = `MCP orodje ${vNarekovajih(imeOrodja)} na strezniku ${vNarekovajih(this.cfg.id)}`;
@@ -560,9 +608,11 @@ export class McpOdjemalec {
         throw new Error(`${kdo} zahteva potrditev (odtis ${odtis.slice(0, 12)}).`);
       }
       // poslje se zapis, ki je bil potrjen, ne zivi objekt (ta se lahko med potrditvijo in klicem spremeni)
-      return await this.zahteva("tools/call", { name: imeOrodja, arguments: JSON.parse(zapis) as Record<string, unknown> }, moznosti.signal);
+      poslano = JSON.parse(zapis) as Record<string, unknown>;
     }
-    return await this.zahteva("tools/call", { name: imeOrodja, arguments: argumenti }, moznosti?.signal);
+    const izid = await this.zahteva("tools/call", { name: imeOrodja, arguments: poslano }, moznosti?.signal);
+    if (!jeIzidOrodja(izid)) throw new Error("Streznik MCP ni vrnil izida orodja; ali je dejanje izvedel, ni znano.");
+    return izid;
   }
 
   /** Vsak klic vrne isto obljubo: kdor zapre drugi, pocaka na konec procesa in ne vrne prej. */
@@ -585,7 +635,7 @@ export class McpOdjemalec {
       ubij("SIGTERM");
       // pocakaj na izhod; proces, ki SIGTERM prezre, po roku dobi SIGKILL; ce jedro izhoda ne javi, po se enem roku ne cakamo vec
       await new Promise<void>((konec) => {
-        if (p.pid === undefined || p.exitCode !== null || p.signalCode !== null) return konec(); // brez pid: zagon ni uspel, izhoda ne bo
+        if (p.exitCode !== null || p.signalCode !== null) return konec();
         const cas = setTimeout(() => ubij("SIGKILL"), 1500);
         const obup = setTimeout(konec, 4500);
         p.once("exit", () => {
@@ -610,6 +660,11 @@ export async function odpriMcpOdjemalca(
     throw new Error(`MCP streznik "${idStreznika}" ni na seznamu dovoljenih streznikov.`);
   }
   const odj = new McpOdjemalec(najden);
-  await odj.inicializiraj();
+  try {
+    await odj.inicializiraj();
+  } catch (e) {
+    await odj.zapri(); // klicatelj odjemalca ne dobi, zato ga sam ne more zapreti
+    throw e;
+  }
   return odj;
 }

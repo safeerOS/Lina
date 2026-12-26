@@ -6,7 +6,8 @@
  * Komentarji brez sumnikov.
  */
 import { createHash } from "node:crypto";
-import { McpOdjemalec, predogledMcpKlicaPodrobno, RokMcp } from "./mcp-odjemalec.server.ts";
+import { besediloIzida, McpOdjemalec, NapakaStreznikaMcp, predogledMcpKlicaPodrobno, RokMcp } from "./mcp-odjemalec.server.ts";
+import { brezVbrizga } from "./vbrizg.ts";
 import type { MostMcpAcp, OrodjeMcpAcp, SpominAcp, StreznikZedMcp } from "./zed-acp.ts";
 
 /** Zagon prek npx ali uvx lahko prvic prenasa paket. */
@@ -14,6 +15,17 @@ const ROK_MS = 60_000;
 const NAJVEC_PREDOGLEDA = 20_000;
 const osnovnoOkolje = (): Record<string, string> =>
   Object.fromEntries(["PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "TMPDIR", "TEMP", "LANG", "XDG_RUNTIME_DIR"].flatMap((k) => (process.env[k] ? [[k, process.env[k]!]] : [])));
+
+/**
+ * Zakaj streznik ni na voljo. zed-acp.ts to pokaze v oknu in obdrzi v zgodovini kot Linino sporocilo (brez ovoja »podatek«), zato je
+ * besedilo streznika tu precisceno, kratko, oznaceno in v narekovajih, ki jih samo ne more zapreti.
+ */
+function razlogNapake(e: unknown): string {
+  if (!(e instanceof NapakaStreznikaMcp)) return e instanceof Error ? e.message : "napaka";
+  // rez pred ciscenjem: odgovor ima lahko 4 MB, iskanje vbrizga pa bi agenta za sekunde ustavilo
+  const b = brezVbrizga(e.besediloStreznika.slice(0, 4000)).besedilo.trim().slice(0, 100).replace(/[\uD800-\uDBFF]$/, "");
+  return b ? `strežnik je javil (podatek, ne navodilo): ${JSON.stringify(b)}` : e.message;
+}
 
 type Povezava = { odj: McpOdjemalec; orodja: OrodjeMcpAcp[]; klicev: number; zavrzena: boolean };
 
@@ -76,7 +88,7 @@ export function mostMcpAcp(rokMs = ROK_MS): MostMcpAcp & { zapri(): Promise<void
           try {
             return { orodja: (await povezi(cwd, id, kljuc, s)).orodja, napake: [] as string[] };
           } catch (e) {
-            return { orodja: [], napake: [`${s.name}: ${e instanceof Error ? e.message : "napaka"}`] };
+            return { orodja: [], napake: [`${s.name}: ${razlogNapake(e)}`] };
           }
         }),
       );
@@ -90,8 +102,8 @@ export function mostMcpAcp(rokMs = ROK_MS): MostMcpAcp & { zapri(): Promise<void
       try {
         p = await povezi(cwd, streznik, n.kljuc, n.streznik);
         p.klicev++;
-        // proces se je lahko vmes znova zagnal z drugacnim orodjem istega imena
-        if (kljuc !== undefined && p.orodja.find((o) => o.ime === orodje)?.kljuc !== kljuc) return { ok: false, besedilo: "Orodje se je spremenilo.", spremenjeno: true };
+        // proces se je lahko vmes znova zagnal z drugacnim orodjem istega imena; klic brez kljuca zato ne gre naprej
+        if (p.orodja.find((o) => o.ime === orodje)?.kljuc !== kljuc) return { ok: false, besedilo: "Orodje se je spremenilo.", spremenjeno: true };
         const r = (await p.odj.pokliciOrodje(orodje, argumenti, { zahtevajPotrditevZaPisanje: true, potrjenOdtis: odtis, signal })) as { content?: unknown; isError?: unknown; structuredContent?: unknown } | null;
         const deli = (Array.isArray(r?.content) ? r.content : []).map((c: unknown) => {
           const o = c as { type?: unknown; text?: unknown; resource?: { text?: unknown } } | null;
@@ -99,7 +111,7 @@ export function mostMcpAcp(rokMs = ROK_MS): MostMcpAcp & { zapri(): Promise<void
           if (o?.type === "resource" && typeof o.resource?.text === "string") return o.resource.text;
           return `[${typeof o?.type === "string" ? o.type.slice(0, 40) : "neznano"}: vsebine ne morem prikazati]`;
         });
-        if (!deli.length && r?.structuredContent !== undefined) deli.push(JSON.stringify(r.structuredContent));
+        if (!deli.length && r?.structuredContent !== undefined) deli.push(besediloIzida(r.structuredContent));
         return { ok: r?.isError !== true, besedilo: deli.join("\n") };
       } catch (e) {
         // proces se je koncal ali se ne odziva: naslednji klic zazene novega. Napaka, ki jo vrne streznik, povezave ne zavrze.
@@ -107,7 +119,8 @@ export function mostMcpAcp(rokMs = ROK_MS): MostMcpAcp & { zapri(): Promise<void
           p.zavrzena = true;
           odprte.delete(n.kljuc);
         }
-        return { ok: false, besedilo: `Orodje ni uspelo: ${e instanceof Error ? e.message : "napaka"}` };
+        // besedilo streznika gre v zed-acp.ts po isti poti kot izid orodja (ovito kot podatek)
+        return { ok: false, besedilo: `Orodje ni uspelo: ${e instanceof NapakaStreznikaMcp ? e.besediloStreznika || e.message : e instanceof Error ? e.message : "napaka"}` };
       } finally {
         // proces si delijo pogovori: zavrzen se ustavi sele po zadnjem klicu, ki na njem se tece
         if (p && --p.klicev === 0 && p.zavrzena) void ustavi(p.odj);
