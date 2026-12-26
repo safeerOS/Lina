@@ -92,6 +92,8 @@ async function izvediZagon(dir: string | undefined, glave: Record<string, string
   zazeniRazporejevalnik(dir);
   // naloga 29: umaknjen shranjen model Claude -> naslednik z obvestilom, pred orkestratorjem in asistentko; brez omrezja
   await import("./keys.server.ts").then((m) => m.preslikajUmaknjeneModele(dir)).catch(() => undefined);
+  // trajna prijava Google: preverba novega kljuca, ki jo je prekinil konec Line, tece naprej tudi brez odprtih Nastavitev
+  await import("./google-trajna-prijava.server.ts").then((m) => m.nadaljujTrajno(resolveDataDir(dir))).catch(() => undefined);
   // zapis datotek iz pogovora, ki ga je prekinil konec Line: lastnik to izve v pogovoru (oznaka ob napaki ostane do naslednjega zagona)
   await Promise.all([import("./izidi-cakajoci.server.ts"), import("./asistent-pogovor.server.ts")])
     .then(([i, a]) => i.javiPrekinjeno(resolveDataDir(dir), (b) => a.dodajSporociloLine(resolveDataDir(dir), b, { izVirov: true })))

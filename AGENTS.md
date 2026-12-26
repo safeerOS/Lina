@@ -38,8 +38,44 @@ Lina je AI telefonska tajnica (in pozneje osebni asistent) iz druzine Safeer. Od
 - Izbira projekta (lastnik 9. 11. 2026): po prijavi Lina sama prebere seznam uporabnikovih projektov (gcloud projects list)
   in ga pokaze kot izbiro z imenom projekta (ID manjse zraven); en sam projekt izbere sama, rocni vnos ID ostane kot rezerva.
   Za izbrani projekt preveri, ali je Vertex AI vklopljen in ali ima projekt placevanje; ce ne, pove v enem stavku kaj manjka
-  in ponudi gumb »Vklopi« (vklop API samo po kliku uporabnika, nikoli sama). Izbrani projekt se shrani v nastavitve Line
+  (vmesnike pri Googlu vklaplja Lina sama, glej »Trajna prijava«). Izbrani projekt se shrani v nastavitve Line
   (ni skrivnost, a ne gre v dnevnik) in se uporabi tudi kot projekt za obracun prijave. Projekta ne ugibamo in ne ustvarjamo.
+
+## Trajna prijava Google (lastnik 26. 12. 2026)
+- Drugi in zadnji gumb plosce Google: »Naredi prijavo trajno« (samo ob klicu lastnika, nikoli sama). Lina z uporabnikovim zetonom prek REST v
+  shranjenem projektu naredi racun storitve lina-vertex, mu doda SAMO vlogo roles/aiplatform.user in naredi kljuc. Druga pot: uvoz kljuca JSON,
+  ki ga pripravi skrbnik (vsebina datoteke, nikoli pot). Koda: google-trajna-prijava.server.ts, preverba kljuca google-kljuc-storitve.server.ts.
+- Potrebne vmesnike (IAM, Cloud Resource Manager, Vertex AI; drugih nikoli) Lina med tem vklopi SAMA, ko Google pove, da so izklopljeni
+  (lastnik 26. 12. 2026: »jih vklopimo brez gumba vklopi ampak prevzeto«; prej je veljal gumb »Vklopi«).
+- Politika dostopa: beri z razlicico 3, dodaj natanko enega clana v vezavo BREZ pogoja, zapisi z istim etag; brez etag se ne pise.
+- Preklop sele, ko pravi klic Vertex s kljucem uspe (uveljavitev pri Googlu traja obicajno 2 minuti, najvec cakamo 10); do takrat in ob vsaki
+  napaki dela prejsnja prijava, novi kljuc pa Lina pri Googlu preklice. Vzrok gre v vmesnik kot koda, brez Googlovega besedila. V rok steje
+  tudi pocasen odgovor; uporabnik lahko cakanje preklice (ne caka niti na zeton). Kljuc, ki ga ni bilo mogoce preklicati, ostane v mapi
+  <podatki>/google-ostali-kljuci (ena datoteka <projekt>_<id>.json na kljuc, samo oznaka, tudi po odjavi; ena skupna datoteka je dvema procesoma
+  izgubljala vpise), dokler ga Lina ne preklice ob naslednji vzpostavitvi ali odjavi (najvec 20 na poskus). Lina pri Googlu brise samo kljuce
+  racuna lina-vertex v obliki, ki jo pozna: oznaka »naredila Lina« v datoteki ni dokaz. V dnevnik gre samo id kljuca, ne projekt.
+- Preverbo, ki jo prekine zaprtje Line, nadaljuje zagon (zagon.server.ts, nadaljujTrajno), ne sele odprte Nastavitve.
+- Racun lina-vertex, ki ima v politiki projekta se katero drugo vlogo, je tuj ali prevec odprt: Lina kljuca zanj ne naredi (razlog »vloge«).
+  Vlog prek skupine, mape ali organizacije tam ni videti: po prvem uspelem klicu racun sam vprasa Google, ali ima katero od dovoljenj sirokih vlog
+  (projects.testIamPermissions); ce ga ima, se kljuc ne vklopi in se preklice. Brez odgovora Googla velja samo preverba politike.
+- Isto mapo podatkov lahko hkrati odpreta dva procesa Line: kljuca, ki je ze v rabi (lina-service-account.json), napaka v drugem ne preklice;
+  vsak vklopi in pobrise samo kljuc, ki ga je sam preveril. Ce uporabnikove prijave pred preklopom ni vec (odjava drugje), se Linin ne vklopi.
+- Med odjavo (medOdjavo) se nova vzpostavitev ali uvoz ne zacne. Ce se odgovor z novim kljucem izgubi, Lina pove, da je pri Googlu lahko ostal;
+  izpad omrezja, preden je narocilo kljuca sploh odslo, je samo »omrezje«.
+- Kljuc: <podatki>/google-prijava/lina-service-account.json (0600), velja samo za svoj projekt in ta racunalnik; ima prednost pred ADC. Nikoli v
+  uskladitev naprav, na telefon, v dnevnik ali napako. Ce ga Google zavrne, Lina dela z obicajno prijavo in to pove.
+- Klici Vertex: v pogovoru (tudi z orodji) gre 401 ali 403 na zeton storitve skozi ponoviKlicVertexa (google-rezerva.server.ts): isti klic se
+  enkrat ponovi z obicajno prijavo, da Google ne izpade iz verige modelov. Govor, slike, video in zivi pogovor gredo skozi zRezervoUporabnika oz.
+  uporabnikovNamesto: ob zavrnitvi enkrat z uporabnikovo prijavo, stanja trajne pa ne spremenijo (za te klice vloga ni povsod dokumentirana).
+  Zavrnitev si Lina zapomni za ta zeton in vrsto klica, da govor ne poslje dveh zahtev na stavek. Zivi pogovor za zavrnitev ne steje padle
+  povezave, izteka roka ali klica, ki ga je uporabnik sam odlozil.
+- Po preklopu 403 iz Vertex na zeton storitve v pogovoru (vloga, vmesnik, placevanje) pomeni razlog »dostop«: Lina dela z obicajno prijavo in ponudi gumb
+  znova, trajno pa sama spet poskusi najvec enkrat na pol ure. Ce ob trajni prijavi obicajna potece ali je ni, plosca ponudi »Prijava z Google« brez »Pozabi«, brez gcloud pa najprej njegovo namestitev; nova prijava pocisti stari razlog.
+- Racun storitve nima pravice serviceusage.services.use: klic Vertex z njim gre BREZ glave x-goog-user-project (glavaProjekta). Prevajanje
+  opisov slik in seznam projektov zato vedno uporabljata uporabnikovo prijavo (zetonUporabnika); ce je ta potekla, prevoda in seznama ni.
+- Pravice 0600 na Windows ne veljajo: tam kljuc varuje samo mapa uporabnika. Mapa podatkov v sinhroniziranem oblaku bi kljuc odnesla s sabo.
+- »Pozabi racun« Linin kljuc najprej preklice pri Googlu (preden odjavi uporabnika) in izbrise mapo; uvozenega samo izbrise. Ce preklic ne
+  uspe, pokaze racun in oznako kljuca. Preizkus: src/lib/lina/google-trajna-prijava.test.ts. NEPREVERJENO: s pravim projektom Google.
 
 ## Prijava, racuni in dovoljenje za namestitev (lastnik 11. 11. 2026)
 - Brskalnik: prijava se odpre v uporabnikovem PRIVZETEM brskalniku (gcloud sam; brez --no-launch-browser, brez Linine brskalniske okna, ker Google za

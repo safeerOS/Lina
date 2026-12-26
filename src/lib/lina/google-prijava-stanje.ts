@@ -34,6 +34,66 @@ export function zdravjePrijave(): ZdravjePrijave {
 }
 
 /**
+ * Trajna prijava (lastnik 26. 12. 2026): zadnji zetoni racuna storitve, samo v pomnilniku. Racun ima le vlogo Vertex AI User, ta pa nima
+ * pravice serviceusage.services.use: z glavo x-goog-user-project bi Google klic zavrnil. Vezano na zeton in ne na skupno stanje, da
+ * klic, ki je zeton dobil tik pred preklopom prijave, dobi svojo glavo.
+ */
+let zetoniStoritve: string[] = [];
+/** Po vrsti klica: zeton storitve, ki ga je Google zavrnil, in uporabnikov, ki je namesto njega uspel. */
+export type VrstaKlica = "govor" | "slika" | "video";
+let namesto: Partial<Record<VrstaKlica, { storitev: string; uporabnik: string }>> = {};
+/**
+ * Zakaj trajna prijava ni v rabi in Lina dela z obicajno: zavrnjen = Google kljuca ne sprejme (preklican, izbrisan); dostop = zeton izda,
+ * klica Vertex pa ne dovoli vec (odvzeta vloga, izklopljen vmesnik, placevanje).
+ */
+let zavrnjena: "zavrnjen" | "dostop" | null = null;
+let zavrnjenaOd = 0;
+/** Vloga se lahko vrne (skrbnik, placevanje): Lina ob odvzetem dostopu trajno prijavo spet poskusi najvec enkrat v tem casu. */
+const ODMOR_PONOVNEGA_POSKUSA_MS = 30 * 60_000;
+
+export function zabeleziZetonStoritve(zeton: string): void {
+  // preverba dobi isti zeton veckrat: ponovitev ne sme izriniti zetona, ki je v rabi
+  zetoniStoritve = [zeton, ...zetoniStoritve.filter((z) => z !== zeton)].slice(0, 4);
+}
+export function zabeleziTrajnoZavrnjeno(z: typeof zavrnjena): void {
+  zavrnjena = z;
+  zavrnjenaOd = Date.now();
+}
+/** Dostop je odvzet in ponoven poskus se ni na vrsti: klici gredo z obicajno prijavo. */
+export const brezDostopa = (): boolean => zavrnjena === "dostop" && Date.now() - zavrnjenaOd < ODMOR_PONOVNEGA_POSKUSA_MS;
+export function trajnaZavrnjena(): typeof zavrnjena {
+  return zavrnjena;
+}
+export const jeZetonStoritve = (zeton: string): boolean => zetoniStoritve.includes(zeton);
+/** Odgovor Vertex na klic s tem zetonom; true = trajni prijavi je dostop pravkar odvzet, zeton je treba pozabiti. */
+export function zabeleziOdgovorVertexa(zeton: string, status: number): boolean {
+  if (!jeZetonStoritve(zeton)) return false;
+  if (status === 403) zabeleziTrajnoZavrnjeno("dostop");
+  else if (status === 200 && zavrnjena === "dostop") zavrnjena = null;
+  return status === 403;
+}
+export function zetonNamesto(vrsta: VrstaKlica, zeton: string): string | null {
+  const par = namesto[vrsta];
+  return par?.storitev === zeton ? par.uporabnik : null;
+}
+export function zabeleziNamesto(vrsta: VrstaKlica, storitev: string, uporabnik: string): void {
+  namesto[vrsta] = { storitev, uporabnik };
+}
+export function pozabiNamesto(): void {
+  namesto = {};
+}
+export function pozabiTrajnoStanje(): void {
+  zetoniStoritve = [];
+  pozabiNamesto();
+  zavrnjena = null;
+}
+
+/** Glava projekta za kvoto in obracun: samo pri uporabnikovi prijavi; racun storitve ima kvoto ze v svojem projektu. */
+export function glavaProjekta(projekt: string, zeton: string): Record<string, string> {
+  return jeZetonStoritve(zeton) ? {} : { "x-goog-user-project": projekt };
+}
+
+/**
  * Vrsta napake knjiznice google-auth (izmerjeno 29. 11. 2026, google-auth-library v Lini): zavrnjen osvezitveni zeton ima
  * response.data.error (invalid_grant, pri izmisljenem odjemalcu invalid_client); pokvarjena datoteka vrze SyntaxError; brez
  * datoteke »Could not load the default credentials«. Pokvarjena Linina datoteka (keyFilename) vrze »Invalid JSON key file« (izmerjeno

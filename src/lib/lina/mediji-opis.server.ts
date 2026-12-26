@@ -54,13 +54,14 @@ export function ocistiPoziv(surovo: unknown): string | null {
  * "nmt" = klasicni Googlov prevajalnik kot zadnja rezerva. NEPREVERJENO: razpolozljivost TLLM v regiji us-central1 za projekt.
  */
 export function googlePrevajalnik(projekt: string, moznosti: { fetch?: typeof fetch; zeton?: () => Promise<string>; model?: "llm" | "nmt" } = {}): Prevajalnik {
-  return async (opis) => {
+  return async (opis, root) => {
     if (!/^[a-z][a-z0-9-]{4,61}[a-z0-9]$/.test(projekt)) return null;
     try {
       // NALOGA-77: stikalo »Samo moje naprave« - opis ne gre v Google
       if (await (await import("./moje-naprave.server.ts")).samoMojeNaprave()) return null;
-      const { vertexAccessToken } = await import("./adc.server.ts");
-      const zeton = await (moznosti.zeton ?? (() => vertexAccessToken()))();
+      // vloga racuna storitve (trajna prijava) prevajanja ne zajema, zato vedno uporabnikova prijava
+      const { zetonUporabnika } = await import("./google-trajna-prijava.server.ts");
+      const zeton = await (moznosti.zeton ?? (() => zetonUporabnika(root)))();
       const llm = moznosti.model === "llm";
       // Dokumentacija TLLM (docs.cloud.google.com/translate/docs/translation-llm, preverjeno 22. 11. 2026): URL brez locations,
       // regija samo v polju model; glava x-goog-user-project doloci projekt za kvoto in obracun.

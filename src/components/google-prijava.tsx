@@ -6,13 +6,17 @@ import { jeVeljavnaKodaPrijave } from "@/lib/lina/prijava-koda.ts";
 import {
   kodaGoogleFn,
   namestiGcloudFn,
+  narediTrajnoFn,
   pozabiGoogleFn,
   preklicGoogleFn,
+  preklicTrajneFn,
   projektiGoogleFn,
   stanjeGoogleFn,
+  uvoziTrajnoFn,
   zacniGoogleFn,
 } from "@/lib/lina/functions.ts";
 import type { StanjeGoogleRacuna } from "@/lib/lina/google-racun.server.ts";
+import type { RazlogTrajne } from "@/lib/lina/google-trajna-prijava.server.ts";
 import type { VzrokNapake } from "@/lib/lina/prijava-google.server.ts";
 
 const BESEDILO_VZROKA = {
@@ -24,6 +28,27 @@ const BESEDILO_VZROKA = {
   dovoljenje: "gpNapakaDovoljenje",
   neznano: "gpNapakaNeznano",
 } as const;
+
+const BESEDILO_TRAJNE = {
+  pravice: "gtRazlogPravice",
+  vloge: "gtRazlogVloge",
+  organizacija: "gtRazlogOrganizacija",
+  placevanje: "gtRazlogPlacevanje",
+  kljuci: "gtRazlogKljuci",
+  vmesnik: "gtRazlogVmesnik",
+  uveljavitev: "gtRazlogUveljavitev",
+  model: "gtRazlogModel",
+  prijava: "gtRazlogPrijava",
+  omrezje: "gtRazlogOmrezje",
+  projekt: "gtRazlogProjekt",
+  "projekt-kljuca": "gtRazlogProjektKljuca",
+  "kljuc-neznan": "gtRazlogKljucNeznan",
+  neveljaven: "gtRazlogNeveljaven",
+  zavrnjen: "gtRazlogZavrnjen",
+  dostop: "gtRazlogDostop",
+  "moje-naprave": "gtRazlogMojeNaprave",
+  neznano: "gtRazlogNeznano",
+} as const satisfies Record<RazlogTrajne, string>;
 
 /** Sporocilo napake v jeziku vmesnika po vzroku, ki ga javi streznik; brez vzroka privzeto besedilo. */
 function besediloNapakePrijave(vzrok: VzrokNapake | null | undefined): string {
@@ -39,7 +64,7 @@ export function GooglePrijava({ project, onProject, onError, onSamodejniProjekt 
   onProject: (id: string) => void;
   onError: (m: string) => void;
   /** Edini projekt z obracunom: Lina ga izbere in shrani sama (kot telefon), uporabnik lahko izbiro spremeni. */
-  onSamodejniProjekt?: (id: string) => void;
+  onSamodejniProjekt?: (id: string, izKljuca?: boolean) => void;
 }) {
   const [s, setS] = useState<StanjeGoogleRacuna | null>(null);
   const [projekti, setProjekti] = useState<{ id: string; ime: string; obracun?: boolean | null }[]>([]);
@@ -67,12 +92,15 @@ export function GooglePrijava({ project, onProject, onError, onSamodejniProjekt 
     if (!kodaSePotrebuje) setKoda("");
   }, [kodaSePotrebuje]);
 
-  const caka = s?.prijava.faza === "caka" || s?.namestitev.faza === "tece" || s?.preverba === "tece";
+  const trajnaTece = s?.trajna.faza === "tece" || s?.trajna.faza === "caka";
+  const caka = s?.prijava.faza === "caka" || s?.namestitev.faza === "tece" || s?.preverba === "tece" || trajnaTece;
+  // zdravje »neznano« ob prijavi: Google se ni odgovoril (pocasno omrezje), izid pride pozneje
+  const premor = caka ? 1500 : s?.prijavljen && s.zdravje === "neznano" ? 10_000 : 0;
   useEffect(() => {
-    if (!caka) return;
-    const id = setInterval(() => void osvezi(), 1500);
+    if (!premor) return;
+    const id = setInterval(() => void osvezi(), premor);
     return () => clearInterval(id);
-  }, [caka, osvezi]);
+  }, [premor, osvezi]);
 
   useEffect(() => {
     if (!s?.prijavljen) {
@@ -84,6 +112,8 @@ export function GooglePrijava({ project, onProject, onError, onSamodejniProjekt 
       .then((p) => {
         if (preklic) return;
         setProjekti(p);
+        // prazen seznam ob trajni prijavi: streznik zdaj ve, ali uporabnikova prijava se velja
+        if (!p.length) void osvezi();
         const sam = samodejniProjekt(p.map((x) => ({ ...x, obracun: x.obracun ?? null })));
         if (sam && !projectRef.current) onSamodejniProjekt?.(sam);
       })
@@ -91,7 +121,13 @@ export function GooglePrijava({ project, onProject, onError, onSamodejniProjekt 
     return () => {
       preklic = true;
     };
-  }, [s?.prijavljen]);
+  }, [s?.prijavljen, s?.obnoviObicajno]);
+
+  // Uvozen kljuc pred izbiro projekta: projekt je znan iz kljuca, zato ga Lina shrani sama (isto kot edini projekt z obracunom).
+  const projektTrajne = s?.trajna.faza === "uspeh" ? s.trajna.projekt : null;
+  useEffect(() => {
+    if (projektTrajne && !projectRef.current) onSamodejniProjekt?.(projektTrajne, true);
+  }, [projektTrajne]);
 
   async function izvedi(ukaz: () => Promise<StanjeGoogleRacuna>) {
     setZaposlen(true);
@@ -108,7 +144,7 @@ export function GooglePrijava({ project, onProject, onError, onSamodejniProjekt 
   }
 
   if (!s) return null;
-  const blokirano = zaposlen || s.klicTece;
+  const blokirano = zaposlen || s.klicTece || trajnaTece;
   // Belo besedilo samo na temnih *-fill barvah (temni v obeh temah); --color-ink je v temi Lina 2.0 svetel (lastnik 22. 11. 2026: gumb se slabo vidi).
   const gumb = "rounded-full px-4 py-3 text-sm text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2";
 
@@ -189,7 +225,7 @@ export function GooglePrijava({ project, onProject, onError, onSamodejniProjekt 
       ) : s.prijavljen ? (
         <>
           {s.zdravje === "potekla" ? null : <p>{t("gpPrijavljen")}</p>}
-          {projekti.length === 0 ? (
+          {projekti.length === 0 && s.vrstaPrijave !== "trajna" ? (
             <details className="mt-2 text-xs">
               <summary className="cursor-pointer font-semibold">{t("gpKakoNaslov")}</summary>
               <p className="mt-2 whitespace-pre-line">{t("gpKako")}</p>
@@ -213,12 +249,14 @@ export function GooglePrijava({ project, onProject, onError, onSamodejniProjekt 
               </select>
             </label>
           ) : null}
+          <ObnovaPrijave
+            s={s}
+            blokirano={blokirano}
+            gumb={gumb}
+            onPrijava={() => void izvedi(() => zacniGoogleFn())}
+            onNamesti={() => void izvedi(() => namestiGcloudFn({ data: { soglasje: true } }))}
+          />
           <div className="mt-3 flex flex-wrap gap-2">
-            {s.zdravje === "potekla" ? (
-              <button type="button" disabled={blokirano} onClick={() => void izvedi(() => zacniGoogleFn())} className={`${gumb} bg-[var(--color-ink-fill)] disabled:opacity-50`}>
-                {t("gpGumb")}
-              </button>
-            ) : null}
             <button
               type="button"
               disabled={blokirano}
@@ -231,7 +269,10 @@ export function GooglePrijava({ project, onProject, onError, onSamodejniProjekt 
               {t("gpPozabi")}
             </button>
           </div>
-          <p className="mt-2 text-xs">{t("gpPozabiNamig")}</p>
+          <p className="mt-2 text-xs">
+            {t("gpPozabiNamig")}
+            {s.trajniKljuc ? ` ${t("gtPozabiNamig")}` : ""}
+          </p>
         </>
       ) : !s.gcloudNajden ? (
         s.namestljiv ? (
@@ -281,7 +322,131 @@ export function GooglePrijava({ project, onProject, onError, onSamodejniProjekt 
           </button>
         </>
       )}
+      {s.prijava.faza === "caka" || s.namestitev.faza === "tece" ? null : (
+        <TrajnaPrijava
+          s={s}
+          blokirano={blokirano}
+          zaposlen={zaposlen}
+          gumb={gumb}
+          onPreklici={() => void izvedi(() => preklicTrajneFn())}
+          onPozabi={() => void izvedi(() => pozabiGoogleFn())}
+          onNaredi={() => void izvedi(() => narediTrajnoFn())}
+          onUvoz={(datoteka) => void izvedi(async () => uvoziTrajnoFn({ data: { vsebina: await vsebinaKljuca(datoteka) } }))}
+        />
+      )}
     </div>
+  );
+}
+
+/** Kljuc ima okrog 2 kB: od napacno izbrane velike datoteke gre v Lino samo zacetek, ki ga ta zavrne kot neveljavnega. */
+export const vsebinaKljuca = (datoteka: Blob): Promise<string> => datoteka.slice(0, 64 * 1024).text();
+
+/** Prijava, ki je potekla ali je ob uvozenem kljucu ni: gumb za prijavo, brez orodja gcloud pa najprej njegova namestitev. */
+export function ObnovaPrijave({ s, blokirano, gumb, onPrijava, onNamesti }: {
+  s: Pick<StanjeGoogleRacuna, "zdravje" | "obnoviObicajno" | "gcloudNajden" | "namestljiv" | "namestitev">;
+  blokirano: boolean;
+  gumb: string;
+  onPrijava: () => void;
+  onNamesti: () => void;
+}) {
+  const prikazi = s.zdravje === "potekla" || s.obnoviObicajno;
+  const namesti = !s.gcloudNajden && s.namestljiv;
+  const razlaga = !prikazi ? "" : [s.obnoviObicajno ? t("gtObnovi") : "", s.gcloudNajden ? "" : t(namesti ? "gpNamestiRazlaga" : "gpNeDeluje")].join(" ").trim();
+  return (
+    <div className={prikazi ? "mt-2" : undefined}>
+      {/* podrocje je v strani ze prazno: bralnik zaslona sicer besedila, vstavljenega skupaj z njim, ne prebere */}
+      <div role="status">{razlaga ? <p id="gt-obnovi" className="text-xs">{razlaga}</p> : null}</div>
+      {prikazi && namesti && s.namestitev.faza === "napaka" && s.namestitev.sporocilo ? <p role="alert" className="mt-2 text-xs text-[var(--color-brass)]">{s.namestitev.sporocilo}</p> : null}
+      {prikazi && (s.gcloudNajden || namesti) ? (
+        <button type="button" disabled={blokirano} aria-describedby={razlaga ? "gt-obnovi" : undefined} onClick={namesti ? onNamesti : onPrijava} className={`${gumb} mt-3 bg-[var(--color-ink-fill)] disabled:opacity-50`}>
+          {t(namesti ? "gpNamestiDa" : "gpGumb")}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/** Trajna prijava (lastnik 26. 12. 2026): en gumb za racun storitve, uvoz kljuca od skrbnika in jasen razlog, ce ne gre. */
+function TrajnaPrijava({ s, blokirano, zaposlen, gumb, onNaredi, onPreklici, onPozabi, onUvoz }: {
+  s: StanjeGoogleRacuna;
+  blokirano: boolean;
+  zaposlen: boolean;
+  gumb: string;
+  onNaredi: () => void;
+  onPreklici: () => void;
+  onPozabi: () => void;
+  onUvoz: (datoteka: File) => void;
+}) {
+  const { faza, razlog, koda, kljucOstal } = s.trajna;
+  const trajna = s.vrstaPrijave === "trajna";
+  const tece = faza === "tece" || faza === "caka";
+  // gumb in izbira datoteke med tekom izgineta: fokus ostane v razdelku, da ga tipkovnica in bralnik zaslona ne izgubita
+  const razdelek = useRef<HTMLElement>(null);
+  return (
+    <section ref={razdelek} tabIndex={-1} className="mt-4 border-t border-[var(--color-rule)] pt-3" aria-labelledby="gt-naslov">
+      <h4 id="gt-naslov" className="font-medium">{t("gtNaslov")}</h4>
+      <div role="status">
+        {tece ? <p className="mt-1">{t(faza === "tece" ? "gtTece" : s.klicTece ? "gtCakaKlic" : "gtCaka")}</p> : null}
+        {trajna && !tece ? <p className="mt-1">{t("gtTrajna")} {s.trajna.projekt}.</p> : null}
+      </div>
+      {tece ? (
+        <button type="button" disabled={zaposlen} onClick={() => { razdelek.current?.focus(); onPreklici(); }} className={`${gumb} mt-3 bg-[var(--color-ink-fill)] disabled:opacity-50`}>
+          {t("gpPreklici")}
+        </button>
+      ) : null}
+      {razlog ? (
+        <p role="alert" className="mt-1 text-[var(--color-brass)]">
+          {t(trajna && razlog === "zavrnjen" ? "gtRazlogZavrnjenUvoz" : BESEDILO_TRAJNE[razlog])}
+          {koda ? <span className="block text-xs">{t("gtKoda")} {koda}</span> : null}
+        </p>
+      ) : null}
+      {kljucOstal.length > 0 ? (
+        <p role="alert" className="mt-1 text-[var(--color-brass)]">
+          {t("gtOstal")}
+          {kljucOstal.map((k) => (
+            <span key={k.id} className="block break-all text-xs">{k.racun} · {k.id}</span>
+          ))}
+        </p>
+      ) : null}
+      {s.trajniKljuc && !s.prijavljen && !tece ? (
+        <>
+          <button type="button" disabled={blokirano} aria-describedby="gt-pozabi" onClick={() => { razdelek.current?.focus(); onPozabi(); }} className={`${gumb} mt-3 bg-[var(--color-signal-fill)] disabled:opacity-50`}>
+            {t("gpPozabi")}
+          </button>
+          <p id="gt-pozabi" className="mt-1 text-xs">{t("gtPozabiNamig")}</p>
+        </>
+      ) : null}
+      {!trajna && !tece && s.vrstaPrijave === "zacasna" ? (
+        <>
+          <p id="gt-razlaga" className="mt-1 text-xs">{t("gtRazlaga")}</p>
+          <button type="button" disabled={blokirano} aria-describedby="gt-razlaga" onClick={() => { razdelek.current?.focus(); onNaredi(); }} className={`${gumb} mt-3 bg-[var(--color-ink-fill)] disabled:opacity-50`}>
+            {t("gtGumb")}
+          </button>
+        </>
+      ) : null}
+      {!trajna && !tece ? (
+        <details className="mt-3 text-xs">
+          <summary className="cursor-pointer font-semibold">{t("gtUvozNaslov")}</summary>
+          <p className="mt-2">{t("gtUvozNamig")}</p>
+          <label className="mt-2 block">
+            {t("gtUvozOznaka")}
+            <input
+              type="file"
+              accept=".json,application/json"
+              disabled={blokirano}
+              onChange={(event) => {
+                const datoteka = event.target.files?.[0];
+                event.target.value = "";
+                if (!datoteka) return;
+                razdelek.current?.focus();
+                onUvoz(datoteka);
+              }}
+              className="mt-1 block w-full"
+            />
+          </label>
+        </details>
+      ) : null}
+    </section>
   );
 }
 
@@ -295,13 +460,10 @@ function StanjePreverbe({ s }: { s: StanjeGoogleRacuna }) {
           {t(s.zdravje === "potekla" ? "gpPotekla" : "gpManjka")}
         </p>
       ) : null}
-      {s.preverba === "tece" ? (
-        <p role="status" className="mb-2">{t("gpPreverjam")}</p>
-      ) : s.preverba === "deluje" ? (
-        <p role="status" className="mb-2 font-medium">{t("gpDeluje")}</p>
-      ) : s.preverba === "napaka" ? (
-        <p role="alert" className="mb-2 text-[var(--color-brass)]">{t("gpPreverbaNapaka")}</p>
-      ) : null}
+      <div role="status">
+        {s.preverba === "tece" ? <p className="mb-2">{t("gpPreverjam")}</p> : s.preverba === "deluje" ? <p className="mb-2 font-medium">{t("gpDeluje")}</p> : null}
+      </div>
+      {s.preverba === "napaka" ? <p role="alert" className="mb-2 text-[var(--color-brass)]">{t("gpPreverbaNapaka")}</p> : null}
     </>
   );
 }

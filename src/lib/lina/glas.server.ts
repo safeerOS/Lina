@@ -7,8 +7,9 @@ import { createHash, randomBytes } from "node:crypto";
 import { constants as FS, readdirSync, unlinkSync } from "node:fs";
 import { chmod, link, mkdir, open, readdir, readFile, realpath, stat, unlink } from "node:fs/promises";
 import path from "node:path";
-import { ADC_MANJKA, pozabiZeton, vertexAccessToken } from "./adc.server.ts";
+import { ADC_MANJKA, vertexAccessToken } from "./adc.server.ts";
 import { jeNapakaPrijave, zdravjePrijave } from "./google-prijava-stanje.ts";
+import { zRezervoUporabnika } from "./google-rezerva.server.ts";
 import {
   cistoBesedilo,
   jeKljucZvoka,
@@ -203,23 +204,23 @@ async function sintetizirajVertexJedro(
   let odgovor: Response;
   const zacetekZahteve = performance.now();
   try {
-    odgovor = await (odvisnosti.fetch ?? topliFetch)(naslov, {
+    const signal = AbortSignal.timeout(odvisnosti.rokMs ?? ROK_SINTEZE_MS);
+    odgovor = await zRezervoUporabnika("govor", zeton, signal, (nosilec) => (odvisnosti.fetch ?? topliFetch)(naslov, {
       method: "POST",
-      headers: { authorization: `Bearer ${zeton}`, "content-type": "application/json" },
+      headers: { authorization: `Bearer ${nosilec}`, "content-type": "application/json" },
       body: JSON.stringify(
         odvisnosti.navodilo !== undefined || odvisnosti.seme !== undefined
           ? teloGlasu(cisto, odvisnosti.navodilo, odvisnosti.seme)
           : teloGlasu(cisto),
       ),
       redirect: "error",
-      signal: AbortSignal.timeout(odvisnosti.rokMs ?? ROK_SINTEZE_MS),
-    });
+      signal,
+    }));
   } catch (napakaZahteve) {
     // Izvirnega sporocila ne prenasamo naprej: napaka nosi samo kodo in kratko oznako vzroka.
     throw new NapakaGlasu("glasNapaka", null, napakaZahteve instanceof Error && napakaZahteve.name === "TimeoutError" ? "rok" : "omrezje");
   }
   zabeleziOdgovor(odgovor.status, performance.now() - zacetekZahteve);
-  if (odgovor.status === 401) pozabiZeton();
   if (!odgovor.ok) {
     await odgovor.body?.cancel().catch(() => undefined);
     // 429 je omejitev ponudnika (meritev vodje 10. 11. 2026): svoja koda, da jo priprava ponovi in dnevnik pokaze.

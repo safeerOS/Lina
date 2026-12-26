@@ -30,7 +30,10 @@ import {
   preklicGooglePrijave,
   vnesiKodoGooglePrijave,
   projektiGoogle,
+  narediTrajnoPrijavo,
+  preklicTrajnePrijave,
   stanjeGoogleRacuna,
+  uvoziTrajnoPrijavo,
   zacniGooglePrijavo,
 } from "./google-racun.server.ts";
 import { poveziTinyFish, pozabiTinyFish, stanjeTinyFish } from "./tinyfish.server.ts";
@@ -597,6 +600,27 @@ export const pozabiGoogleFn = createServerFn({ method: "POST" }).handler(async (
   clearLegacyCookie();
   return pozabiGoogleRacun(await sessionToken());
 });
+
+/** Trajna prijava Google (26. 12. 2026): racun storitve v uporabnikovem projektu ali uvoz kljuca JSON. Kljuc nikoli ne gre nazaj odjemalcu. */
+export const narediTrajnoFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  return narediTrajnoPrijavo(await sessionToken());
+});
+
+export const preklicTrajneFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  return preklicTrajnePrijave(await sessionToken());
+});
+
+export const uvoziTrajnoFn = createServerFn({ method: "POST" })
+  .validator((data: { vsebina?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    return uvoziTrajnoPrijavo(data?.vsebina, await sessionToken());
+  });
 
 /** Racun Twilio (12. 11. 2026): SID + API kljuc, stevilke, naslov klicev, pozabi. Skrivnost nikoli ne gre nazaj odjemalcu. */
 export const stanjeTwilioFn = createServerFn({ method: "GET" }).handler(async () => {

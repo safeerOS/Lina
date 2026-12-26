@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { casCakanja } from "./ponovitev-koraka.ts";
 import { JE_PREVELIK_VHOD } from "./preklop-ponudnikov.ts";
-import { ADC_MANJKA, pozabiZeton, vertexAccessToken } from "./adc.server.ts";
-import { jeNapakaPrijave } from "./google-prijava-stanje.ts";
+import { ADC_MANJKA, vertexAccessToken } from "./adc.server.ts";
+import { glavaProjekta, jeNapakaPrijave } from "./google-prijava-stanje.ts";
+import { ponoviKlicVertexa } from "./google-rezerva.server.ts";
 import {
   filtrirajIzhod,
   imaNajdeneKategorije,
@@ -582,7 +583,7 @@ export function providerRequest(input: ProviderCall): { url: string; init: Reque
     const razlicica = podpiraMinimalniRazmislek(model) ? "v1beta1" : "v1";
     url = `https://aiplatform.googleapis.com/${razlicica}/projects/${project}/locations/${location}/publishers/google/models/${encodeURIComponent(model)}:generateContent`;
     headers.authorization = `Bearer ${input.key}`;
-    headers["x-goog-user-project"] = project;
+    Object.assign(headers, glavaProjekta(project, input.key));
     body = geminiBody(input, text, model);
   } else if (input.provider === "openai" || input.provider === "grok" || input.provider === "openrouter" || input.provider === "omniroute" || input.provider === "nvidia") {
     const omniroute = input.provider === "omniroute" ? veljavenNaslovOmniroute(input.naslov ?? OMNIROUTE_PRIVZETI_NASLOV) : null;
@@ -1131,7 +1132,7 @@ export function besediloOdgovora(
   return { ok: false, sporocilo: PRAZEN_ODGOVOR, predmet: p };
 }
 
-async function callProviderNeposredno(vhod: ProviderCall): Promise<RezultatPonudnika> {
+async function callProviderNeposredno(vhod: ProviderCall, ponovitev = false): Promise<RezultatPonudnika> {
   if (vhod.provider === "custom") return callLastni(vhod);
   // Model, ki ga je ponudnik ze zavrnil: takoj nadomestni (tekoci klic ima stari model v pomnilniku); samo isti racun, naslov in vloga.
   const zNaslovom = await zNaslovomOmniroute(vhod);
@@ -1151,7 +1152,10 @@ async function callProviderNeposredno(vhod: ProviderCall): Promise<RezultatPonud
     const zgornjaMeja = input.priponke?.length ? PROVIDER_TIMEOUT_PRIPONKE_MS : (input.provider === "omniroute" ? 60_000 : Math.min(PROVIDER_TIMEOUT_PRIPONKE_MS, Math.max(PROVIDER_TIMEOUT_MS, input.zgornjiRokMs ?? 0)));
     const timeoutMs = input.timeoutMs ?? (input.provider === "omniroute" ? 45_000 : undefined);
     const response = await (input.provider === "omniroute" ? omnirouteFetch : httpsFetch)(url, input.signal ? { ...init, signal: input.signal } : init, timeoutMs, zgornjaMeja);
-    if (input.provider === "vertex" && response.status === 401) pozabiZeton();
+    if (input.provider === "vertex" && ponoviKlicVertexa(secret, response.status) && !ponovitev) {
+      await response.body?.cancel().catch(() => undefined);
+      return callProviderNeposredno(vhod, true);
+    }
     if (response.status >= 300 && response.status < 400) {
       return { ok: false, sporocilo: "Preusmeritev ni dovoljena." };
     }
@@ -1498,7 +1502,7 @@ export function providerRequestZOrodji(
       const razlicica = podpiraMinimalniRazmislek(model) ? "v1beta1" : "v1";
       url = `https://aiplatform.googleapis.com/${razlicica}/projects/${project}/locations/${location}/publishers/google/models/${encodeURIComponent(model)}:generateContent`;
       headers.authorization = `Bearer ${ponudnik.key}`;
-      headers["x-goog-user-project"] = project;
+      Object.assign(headers, glavaProjekta(project, ponudnik.key));
     }
     body = {
       ...(moznosti.system ? { systemInstruction: { parts: [{ text: moznosti.system }] } } : {}),
@@ -1862,6 +1866,7 @@ async function klicZOrodji(
   orodja: ReadonlyArray<DefinicijaOrodja>,
   moznosti: MoznostiOrodij,
   stanje: { poslano: boolean; pocakajMs?: number },
+  ponovitev = false,
 ): Promise<RezultatOrodij> {
   if (!sporocila.length) {
     return { ok: false, sporocilo: "Manjkajo sporočila za klic modela." };
@@ -1914,7 +1919,10 @@ async function klicZOrodji(
           ? await omnirouteFetch(url, reqInit, rok, PROVIDER_TIMEOUT_PRIPONKE_MS)
           : await httpsFetch(url, reqInit, rok, PROVIDER_TIMEOUT_PRIPONKE_MS);
 
-    if (zNaslovom.provider === "vertex" && response.status === 401) pozabiZeton();
+    if (zNaslovom.provider === "vertex" && ponoviKlicVertexa(secret, response.status) && !ponovitev) {
+      await response.body?.cancel().catch(() => undefined);
+      return klicZOrodji(ponudnik, sporocila, orodja, moznosti, stanje, true);
+    }
     if (response.status >= 300 && response.status < 400) {
       return { ok: false, sporocilo: "Preusmeritev ni dovoljena." };
     }
