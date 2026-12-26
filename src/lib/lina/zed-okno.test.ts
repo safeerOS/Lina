@@ -588,7 +588,7 @@ test("cakanje v ozadju Line ne drzi pri zivljenju", async () => {
 test("odpriVZedu: posnetek oken tik pred zagonom, iskanje samo po uspelem zagonu, samo na Linuxu z X11 in z mapo podatkov", async () => {
   const red: string[] = [];
   const o = { najdi: () => "/usr/bin/zeditor", zazeni: async () => (red.push("zagon"), true), okolje: { DISPLAY: ":0" } as NodeJS.ProcessEnv, platforma: "linux" as NodeJS.Platform, root, svezaMapa: true, pripraviZaupanje: async () => (red.push("zaupanje"), null), pripraviOkno: async (r: string, m: string) => (red.push(`posnetek ${r === root} ${m}`), async () => (red.push("iskanje"), true)) };
-  const tek = async (sprememba: object, izid = true) => (assert.equal(await odpriVZedu(MAPA, { ...o, ...sprememba }), izid), red.splice(0));
+  const tek = async (sprememba: object, izid: boolean | null = true) => (assert.equal(await odpriVZedu(MAPA, { ...o, ...sprememba }), izid), red.splice(0));
   assert.deepEqual(await tek({}), ["zaupanje", `posnetek true ${MAPA}`, "zagon", "iskanje"]);
   assert.deepEqual(await tek({ zazeni: async () => false }, false), ["zaupanje", `posnetek true ${MAPA}`]);
   assert.deepEqual(await tek({ platforma: "darwin" }), ["zaupanje", "zagon"]);

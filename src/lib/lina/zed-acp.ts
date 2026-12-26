@@ -143,6 +143,7 @@ const KORAKI_EN = {
   "Čakam na dovoljenje v Zedu: Nova datoteka:": "Waiting for permission in Zed: New file:",
   "Čakam na dovoljenje v Zedu: Sprememba:": "Waiting for permission in Zed: Change:",
   "Ustavljeno.": "Stopped.",
+  "Napaka.": "Error.",
   "Končano.": "Finished.",
 } as const;
 const USTAVLJENO = "Lastnik je ustavil vse (»Ustavi vse«)";
@@ -203,7 +204,7 @@ export const navodiloAcp = (o: string, mcp = false): string =>
 /** Relativna pot datoteke v projektu -> absolutna pot ali null (nedovoljena). */
 export function potVProjektu(cwd: string, ime: string): string | null {
   // nadzorni, usmerjevalni in nevidni znaki v imenu zavedejo uporabnika v razliki (ime.txt z U+202E)
-  if (!ime || ime.length > 300 || POLOVICA.test(ime) || /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029\\]/u.test(ime) || path.isAbsolute(ime)) return null;
+  if (!ime || ime.length > 300 || POLOVICA.test(ime) || /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029\\:]/u.test(ime) || path.isAbsolute(ime)) return null;
   const deli = ime.split("/");
   if (deli.some((d) => !d || d === ".." || d.startsWith(".") || d === "node_modules" || d !== d.trim() || d.endsWith("."))) return null;
   return path.join(cwd, ...deli);
@@ -736,9 +737,10 @@ export class AgentAcp {
       } finally {
         if (seja.naloga) {
           if (!koncana && seja.potek === prej) seja.potek = [...prej, nedokoncana(seja.zgodovina.at(-1)?.besedilo ?? "", filtrirajSkrivnosti(seja.govor), "ustavljena")].slice(-NAJVEC_POTEZ_ACP);
-          await this.shrani(sessionId, seja, false);
+          // ob napaki poteze (ne preklicu) ostane seja na disku oznacena kot prekinjena
+          await this.shrani(sessionId, seja, !koncana && !tece.signal.aborted);
           if (seja.govor.trim()) seja.zgodovina = [...seja.zgodovina, { vloga: "agent" as const, besedilo: rez(filtrirajSkrivnosti(seja.govor), NAJVEC_ZNAKOV_VNOSA) }].slice(-NAJVEC_VNOSOV_ZGODOVINE);
-          this.korak(sessionId, seja, tece.signal.aborted ? "Ustavljeno." : "Končano.", "konec");
+          this.korak(sessionId, seja, tece.signal.aborted ? "Ustavljeno." : !koncana ? "Napaka." : "Končano.", "konec");
         }
         seja.govor = seja.naloga = "";
         seja.tece = null;
@@ -839,11 +841,12 @@ export class AgentAcp {
     seja.zgodovina = [...seja.zgodovina, { vloga: "uporabnik" as const, besedilo: rez(cisto || "(sporočilo vsebuje skrivnost in ni shranjeno)", NAJVEC_ZNAKOV_VNOSA) }].slice(-NAJVEC_VNOSOV_ZGODOVINE);
     this.korak(sessionId, seja, "Začenjam.");
     await this.shrani(sessionId, seja, true);
-    if (this.o.dovoljenja && /^\s*prekli[čc]i\s+dovoljenja(\s+orodij)?\s*[.!]?\s*$/iu.test(besedilo)) {
+    const samoBesedilo = prompt.filter((b): b is { type: "text"; text: string } => jeZapis(b) && b.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n");
+    if (this.o.dovoljenja && /^\s*prekli[čc]i\s+dovoljenja(\s+orodij)?\s*[.!]?\s*$/iu.test(samoBesedilo)) {
       await this.o.dovoljenja.pozabi(seja.cwd);
-      // dovoljenja, ki jih ni bilo mogoce shraniti, zivijo v odprtih pogovorih tega projekta
-      for (const x of this.seje.values()) if (x.cwd === seja.cwd) x.dovoljenaOrodja.clear();
-      this.povej(sessionId, "Trajna dovoljenja za orodja MCP v tem projektu so preklicana; pred naslednjim klicem bom spet vprašala.");
+      // dovoljenja, ki jih ni bilo mogoce shraniti, in »dovoli vse spremembe« zivijo v odprtih pogovorih tega projekta
+      for (const x of this.seje.values()) if (x.cwd === seja.cwd) { x.dovoljenaOrodja.clear(); x.vedno = false; }
+      this.povej(sessionId, "Dovoljenja v tem projektu so preklicana; pred naslednjim zapisom ali klicem orodja bom spet vprašala.");
       return "end_turn";
     }
     const orodja = await this.orodja(sessionId, seja, signal);
@@ -987,7 +990,7 @@ export class AgentAcp {
           // zakrito je pred rezom: na meji odrezan kljuc ne bi bil vec prepoznan
           const celo = zakrite.join("\n");
           const odrezano = celo.length > meja;
-          kos = meja < 200 && obsegi.has(rel) ? `--- ${ime}: začetek datoteke ni prikazan ---` : `--- vsebina: ${ime}${odrezano ? ` (prvih ${meja} od ${celo.length} znakov${vrstice.length ? `, vrstice 1–${celo.slice(0, meja).split("\n").length} od ${vrstice.length}; ostale zahtevaj s PREBERI in obsegom vrstic` : ""})` : ""} ---\n${celo.slice(0, meja)}\n--- konec vsebine ${oznaka} ---`;
+          kos = meja < 200 && obsegi.has(rel) ? `--- ${ime}: začetek datoteke ni prikazan ---\n--- konec vsebine ${oznaka} ---` : `--- vsebina: ${ime}${odrezano ? ` (prvih ${meja} od ${celo.length} znakov${vrstice.length ? `, vrstice 1–${celo.slice(0, meja).split("\n").length} od ${vrstice.length}; ostale zahtevaj s PREBERI in obsegom vrstic` : ""})` : ""} ---\n${rez(celo, meja)}\n--- konec vsebine ${oznaka} ---`;
         }
         if (kos.length + 2 > prostor) break;
         prostor -= kos.length + 2;
@@ -1143,38 +1146,44 @@ export class AgentAcp {
     const klic = { toolCallId, title: `Orodje MCP: ${ime}`, kind: "other", status: "pending", content: besedilo(dobesedno(p.besedilo)), rawInput: k.argumenti };
     this.obvesti(sessionId, { sessionUpdate: "tool_call", ...klic });
     const konec = (status: "completed" | "failed", text: string, izveden = true) => {
-      this.obvesti(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status, content: besedilo(`${dobesedno(p.besedilo)}\n\n${dobesedno(text.slice(0, 4000))}`) });
+      this.obvesti(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status, content: besedilo(`${dobesedno(p.besedilo)}\n\n${dobesedno(rez(text, 4000))}`) });
       return izid(text, izveden);
     };
     const kljuc = JSON.stringify([k.streznik, k.orodje]);
     const trajna = orodje.kljuc ? this.o.dovoljenja : undefined;
-    if (!orodje.samoBere && !seja.dovoljenaOrodja.has(kljuc) && !(await trajna?.je(seja.cwd, orodje.kljuc!).catch(() => false))) {
-      this.korak(sessionId, seja, "Čakam na dovoljenje v Zedu: orodje", "caka", ime);
-      // lastnik 26. 12. 2026: »če enkrat reče lastnik, da dovoli, ima Lina dovoljenje, da naredi« - »Dovoli« velja naprej, enkratni klic je posebej
-      const izbira = await this.dovoljenje(sessionId, klic, "Samo tokrat", trajna ? "Dovoli (velja naprej v tem projektu)" : "Dovoli (velja za ta pogovor)", signal);
-      if (!izbira) return konec("failed", "Uporabnik klica ni dovolil. Ne ponavljaj ga.", false);
-      if (await this.ustavljeno()) return konec("failed", `Klic ni bil izveden: ${USTAVLJENO}.`, false);
-      if (izbira === "vedno") {
-        const shranjeno = await trajna?.zapomni(seja.cwd, orodje.kljuc!).then(() => true, () => false);
-        // shranjeno dovoljenje se bere z diska ob vsakem klicu: preklic velja takoj v vseh pogovorih in procesih
-        if (!shranjeno) seja.dovoljenaOrodja.add(kljuc);
-        if (shranjeno === true) this.povej(sessionId, `Orodja ${ime} v tem projektu ne bom več preverjala pri tebi. Prekličeš s sporočilom »prekliči dovoljenja«.\n\n`);
-        if (shranjeno === false) this.povej(sessionId, "Dovoljenja nisem mogla shraniti; velja samo za ta pogovor.\n\n");
+    try {
+      if (!orodje.samoBere && !seja.dovoljenaOrodja.has(kljuc) && !(await trajna?.je(seja.cwd, orodje.kljuc!).catch(() => false))) {
+        this.korak(sessionId, seja, "Čakam na dovoljenje v Zedu: orodje", "caka", ime);
+        // lastnik 26. 12. 2026: »če enkrat reče lastnik, da dovoli, ima Lina dovoljenje, da naredi« - »Dovoli« velja naprej, enkratni klic je posebej
+        const izbira = await this.dovoljenje(sessionId, klic, "Samo tokrat", trajna ? "Dovoli (velja naprej v tem projektu)" : "Dovoli (velja za ta pogovor)", signal);
+        if (!izbira) return konec("failed", "Uporabnik klica ni dovolil. Ne ponavljaj ga.", false);
+        if (await this.ustavljeno()) return konec("failed", `Klic ni bil izveden: ${USTAVLJENO}.`, false);
+        if (izbira === "vedno") {
+          const shranjeno = await trajna?.zapomni(seja.cwd, orodje.kljuc!).then(() => true, () => false);
+          // shranjeno dovoljenje se bere z diska ob vsakem klicu: preklic velja takoj v vseh pogovorih in procesih
+          if (!shranjeno) seja.dovoljenaOrodja.add(kljuc);
+          if (shranjeno === true) this.povej(sessionId, `Orodja ${ime} v tem projektu ne bom več preverjala pri tebi. Prekličeš s sporočilom »prekliči dovoljenja«.\n\n`);
+          if (shranjeno === false) this.povej(sessionId, "Dovoljenja nisem mogla shraniti; velja samo za ta pogovor.\n\n");
+        }
       }
+      // tudi pri bralnem ali trajno dovoljenem orodju: »Ustavi vse« se je lahko vklopilo med branjem dovoljenja
+      if (await this.ustavljeno()) return konec("failed", `Klic ni bil izveden: ${USTAVLJENO}.`, false);
+      this.korak(sessionId, seja, "Kličem orodje", "dela", ime);
+      this.obvesti(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: "in_progress" });
+      const r = await dokler(mcp.klic(seja.cwd, k.streznik, k.orodje, k.argumenti, p.odtis, signal, orodje.kljuc), signal).catch(() => ({ ok: false, besedilo: "Orodje se ni odzvalo.", spremenjeno: false }));
+      if (!r || signal.aborted) return konec("failed", "Preklicano; strežnik je klic morda že izvedel.");
+      if (r.spremenjeno) {
+        // dovoljenje je veljalo za orodje, kot ga je uporabnik videl; naslednja poteza prebere nov seznam in vprasa znova
+        seja.orodja = null;
+        seja.dovoljenaOrodja.clear();
+        return konec("failed", "Klic ni bil izveden: strežnik je orodje med pogovorom spremenil. V naslednjem sporočilu ga bom prebrala na novo.", false);
+      }
+      const zakrit = zakrijIzid(r.besedilo, k.argumenti);
+      const v = Math.max(zakrit.length, r.besedilo.length) > NAJVEC_IZIDA_MCP ? `${zakrit.slice(0, NAJVEC_IZIDA_MCP).replace(/[\uD800-\uDBFF]$/, "")}\n(prvih ${NAJVEC_IZIDA_MCP} od ${r.besedilo.length} znakov)` : zakrit;
+      return konec(r.ok ? "completed" : "failed", v || "(prazen izid)");
+    } catch {
+      return konec("failed", "Orodje se ni odzvalo.", false);
     }
-    this.korak(sessionId, seja, "Kličem orodje", "dela", ime);
-    this.obvesti(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: "in_progress" });
-    const r = await dokler(mcp.klic(seja.cwd, k.streznik, k.orodje, k.argumenti, p.odtis, signal, orodje.kljuc), signal).catch(() => ({ ok: false, besedilo: "Orodje se ni odzvalo.", spremenjeno: false }));
-    if (!r || signal.aborted) return konec("failed", "Preklicano; strežnik je klic morda že izvedel.");
-    if (r.spremenjeno) {
-      // dovoljenje je veljalo za orodje, kot ga je uporabnik videl; naslednja poteza prebere nov seznam in vprasa znova
-      seja.orodja = null;
-      seja.dovoljenaOrodja.clear();
-      return konec("failed", "Klic ni bil izveden: strežnik je orodje med pogovorom spremenil. V naslednjem sporočilu ga bom prebrala na novo.", false);
-    }
-    const zakrit = zakrijIzid(r.besedilo, k.argumenti);
-    const v = Math.max(zakrit.length, r.besedilo.length) > NAJVEC_IZIDA_MCP ? `${zakrit.slice(0, NAJVEC_IZIDA_MCP).replace(/[\uD800-\uDBFF]$/, "")}\n(prvih ${NAJVEC_IZIDA_MCP} od ${r.besedilo.length} znakov)` : zakrit;
-    return konec(r.ok ? "completed" : "failed", v || "(prazen izid)");
   }
 
   /** Vprasanje uporabniku v Zedu; null = zavrnjeno, preklicano ali neveljaven odgovor. */

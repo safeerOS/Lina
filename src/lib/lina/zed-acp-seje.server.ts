@@ -88,8 +88,9 @@ export function sejeAcp(root: string, utripMs = UTRIP_MS): SejeAcp {
       // vnos ostane tudi, ko je v njem sama skrivnost: sicer bi se kot prekinjena nadaljevala prejsnja, ze koncana naloga
       const zgodovina = s.zgodovina.map((v) => ({ vloga: v.vloga, besedilo: filtrirajSkrivnosti(v.besedilo) || "(sporočilo ni shranjeno)" }));
       for (let znakov = zgodovina.reduce((n, v) => n + v.besedilo.length, 0); znakov > NAJVEC_ZNAKOV_ZGODOVINE && zgodovina.length > 1; ) znakov -= zgodovina.shift()!.besedilo.length;
+      if (zgodovina.length === 1 && zgodovina[0]!.besedilo.length > NAJVEC_ZNAKOV_ZGODOVINE) zgodovina[0]!.besedilo = zgodovina[0]!.besedilo.slice(0, NAJVEC_ZNAKOV_ZGODOVINE).replace(/[\uD800-\uDBFF]$/, "");
       await zasebna(mapa);
-      await writeJson(mapa, `${s.id}.json`, { v: 1, pid: process.pid, ...s, naslov: filtrirajSkrivnosti(s.naslov), potek: s.potek.map(filtrirajSkrivnosti).filter(Boolean), zgodovina });
+      await writeJson(mapa, `${s.id}.json`, { v: 1, pid: process.pid, ...s, naslov: filtrirajSkrivnosti(s.naslov), potek: s.potek.map(filtrirajSkrivnosti).filter(Boolean), zadnje: s.zadnje.map(filtrirajSkrivnosti), zgodovina });
       znani.add(s.id);
       const vsa = await imena();
       if (vsa.length <= NAJVEC_SEJ) return;
@@ -134,21 +135,27 @@ export function dovoljenjaAcp(root: string): DovoljenjaAcp {
     const z: unknown = await readJsonFile<unknown>(mapa, i).catch(() => null);
     return jeZapis(z) && z.v === 1 ? z : null;
   };
+  let vrsta: Promise<unknown> = Promise.resolve();
+  const vVrsti = <T>(delo: () => Promise<T>): Promise<T> => {
+    const zdaj = vrsta.then(delo, delo);
+    vrsta = zdaj.catch(() => undefined);
+    return zdaj;
+  };
   return {
     async je(cwd, kljuc) {
       const z = await beri(ime(cwd, kljuc));
       return z?.cwd === cwd && z.kljuc === kljuc;
     },
-    async zapomni(cwd, kljuc) {
+    zapomni: (cwd, kljuc) => vVrsti(async () => {
       await zasebna(mapa);
       await writeJson(mapa, ime(cwd, kljuc), { v: 1, cwd, kljuc });
-    },
-    async pozabi(cwd) {
+    }),
+    pozabi: (cwd) => vVrsti(async () => {
       const vsa = await readdir(mapa).catch((e: NodeJS.ErrnoException) => {
         if (e.code === "ENOENT") return [] as string[];
         throw e;
       });
       for (const i of vsa.filter((x) => /^[0-9a-f]{64}\.json$/.test(x))) if ((await beri(i))?.cwd === cwd) await unlink(path.join(mapa, i));
-    },
+    }),
   };
 }

@@ -258,6 +258,10 @@ export function zazeniAcpStdio(razlicica?: string): AgentAcp {
   // strezniki MCP dobijo priloznost za urejen konec; process.exit jih sicer ubije (mcp-odjemalec). Prikaz na telefonu dobi »konec«.
   const koncaj = () => void Promise.allSettled([mcp.zapri(), prikaz.zapri()]).finally(() => process.exit(0));
   process.stdin.on("end", koncaj);
+  process.once("uncaughtException", (e) => {
+    process.stderr.write(`lina-acp: neujeta napaka: ${e instanceof Error ? e.message : "napaka"}\n`);
+    void Promise.allSettled([mcp.zapri(), prikaz.zapri()]).finally(() => process.exit(1));
+  });
   // signal sam ne sprozi dogodka »exit«: strezniki v svojih skupinah bi ostali
   for (const s of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(s, koncaj);
   return agent;
@@ -333,7 +337,7 @@ const jeNasVnos = (v: unknown): v is { env?: object } => {
   const { args, env } = v;
   if (v.type !== "custom" || typeof v.command !== "string" || !Array.isArray(args)) return false;
   const skripta: unknown = args.at(-1);
-  if (typeof skripta !== "string" || !/(^|\/)lina-acp\.m[jt]s$/.test(skripta)) return false;
+  if (typeof skripta !== "string" || !/(^|[\\/])lina-acp\.m[jt]s$/.test(skripta)) return false;
   if (![[], ZASTAVICE_TS].some((z) => isDeepStrictEqual(args.slice(0, -1), z))) return false;
   return env === undefined || (jeZapis(env) && Object.entries(env).every(([k, x]) => ["LINA_DATA", "ELECTRON_RUN_AS_NODE"].includes(k) && typeof x === "string"));
 };
