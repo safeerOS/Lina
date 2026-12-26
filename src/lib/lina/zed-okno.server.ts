@@ -8,26 +8,29 @@
  * in windowkill okno unicita, zato ju ni niti kot rezerve. Zapis o oknu je samo v pomnilniku: po ponovnem zagonu Line okno ostane.
  * Komentarji brez sumnikov.
  */
-import { readdir, readFile, readlink, realpath, stat } from "node:fs/promises";
+import { lstat, readdir, readFile, readlink } from "node:fs/promises";
 import path from "node:path";
 import { kontekstUpravljanja, zaporednoMiska } from "./upravljanje-zaslona.server.ts";
 import { ustavljenoVse } from "./vrata-dejanj.server.ts";
-import { drugaMapaZImenom, pogovorVBaziZeda } from "./zed-zaupanje.server.ts";
+import { preberiDelo } from "./zed-delo.server.ts";
+import { drugaMapaZImenom, pogovorVBaziZeda, pravaPot } from "./zed-zaupanje.server.ts";
 
 type Kontekst = ReturnType<typeof kontekstUpravljanja>;
-type Zapis = { xid: string; pid: number; mapa: string; naslov: string; root: string; od: number };
+type Zapis = { xid: string; pid: number; mapa: string; naslov: string; root: string; od: number; dom?: string };
 /** Okno je obljuba, ker se naloga lahko konca, preden je najdeno; [nalog] = koliko nalog ga se rabi, [zapira] = koliko zapiranj se tece. */
 type Vnos = { iskanje: Promise<Zapis | null>; nalog: number; zapira: number };
 /** ni = Lininega okna ni (vec); pusceno = okno ostane odprto ali izid ni znan. */
 export type IzidZaprtja = "zaprto" | "pusceno" | "ni";
 export type OdvOkna = {
   k?: Kontekst;
+  /** Domaca mapa, iz katere Zed bere bazo. */
+  dom?: string;
   cakaj?: (ms: number) => Promise<void>;
   /** V mapi po odprtju okna tece ali je tekel pogovor z agentom v Zedu; privzeto iz <root>/zed-delo (Lina) in Zedove baze (vsi agenti). */
   agentDela?: (mapa: string) => Promise<boolean>;
-  pogovorVBazi?: (mapa: string, od: number) => Promise<boolean>;
+  pogovorVBazi?: (mapa: string, od: number, dom?: string) => Promise<boolean>;
   /** Zed ima odprto drugo mapo z istim imenom; privzeto iz Zedove baze. */
-  drugaMapa?: (mapa: string) => Promise<boolean>;
+  drugaMapa?: (mapa: string, dom?: string) => Promise<boolean>;
   /** V Zedovem terminalu je odprta lupina v tej mapi. */
   terminal?: (pid: number, mapa: string) => Promise<boolean>;
 };
@@ -43,7 +46,6 @@ const ROK_NALOGE_MS = 24 * 60 * 60_000;
 /** Linina okna po pravi poti mape. */
 const odprta = new Map<string, Vnos>();
 
-const pravaPot = (p: string) => realpath(p).catch(() => p);
 const privzetoCakaj = (ms: number) => new Promise<void>((r) => void setTimeout(r, ms).unref());
 
 /** Vsa okna zaslona, tudi skrita; null = xdotool ne dela (iskanje samo po razredu bi brez Zeda prav tako vrnilo napako). */
@@ -57,13 +59,15 @@ async function vsaOkna(k: Kontekst): Promise<Set<string> | null> {
  * zapomnila (ni X11, opazovanje »Nikoli«, xdotool ne dela: brez posnetka bi bilo lastnikovo okno videti novo).
  */
 export async function pripraviOkno(root: string, podana: string, odv: OdvOkna = {}): Promise<(() => Promise<boolean>) | null> {
-  const mapa = await pravaPot(podana); // Zed v naslovu pokaze ime prave mape
+  const mapa = await pravaPot(podana).catch(() => null); // Zed v naslovu pokaze ime prave mape
+  if (mapa === null) return null;
   const k = odv.k ?? kontekstUpravljanja(root);
   const cakaj = odv.cakaj ?? privzetoCakaj;
   if (k.okoljeRazlog() || (await k.stikali(false))) return null;
   const prej = await vsaOkna(k);
   if (!prej) return null;
-  const od = Date.now();
+  // ura datotek zaostaja za Date.now() (izmerjeno 1 ms); v dvomu je pogovor nov in okno ostane
+  const od = Date.now() - 2_000;
   const naslov = path.basename(mapa);
   const isci = async (): Promise<Zapis | null> => {
     let prejsnje = "";
@@ -75,7 +79,7 @@ export async function pripraviOkno(root: string, podana: string, odv: OdvOkna = 
       if (nasa.length > 1) return null;
       const okno = nasa[0];
       // dvakrat zapored edino: drugo enako okno (obnovljena seja, lastnikov klik) lahko pride tik za prvim
-      if (okno && okno.xid === prejsnje) return (await (odv.drugaMapa ?? drugaMapaZImenom)(mapa)) ? null : { xid: okno.xid, pid: okno.pid, mapa, naslov, root, od };
+      if (okno && okno.xid === prejsnje) return (await (odv.drugaMapa ?? drugaMapaZImenom)(mapa, odv.dom)) ? null : { xid: okno.xid, pid: okno.pid, mapa, naslov, root, od, dom: odv.dom };
       prejsnje = okno?.xid ?? "";
     }
     return null;
@@ -122,8 +126,11 @@ async function pogovorVZedu(root: string, mapa: string, od: number): Promise<boo
   });
   for (const ime of imena.filter((i) => i.endsWith(".json"))) {
     const pot = path.join(delo, ime);
-    if ((await stat(pot)).mtimeMs < od) continue;
-    if ((await pravaPot((JSON.parse(await readFile(pot, "utf8")) as { cwd: string }).cwd)) === mapa) return true;
+    if ((await lstat(pot)).mtimeMs < od) continue;
+    // isto omejeno branje kot za telefon: povezava, cev ali prevelika datoteka Line ne ustavi
+    const d = await preberiDelo(pot, ime.slice(0, -".json".length));
+    if (!d) throw new Error("zapisa pogovora ni mogoce razbrati");
+    if ((await pravaPot(d.cwd)) === mapa) return true;
   }
   return false;
 }
@@ -142,7 +149,7 @@ async function zapriOkno(v: Vnos, odv: OdvOkna): Promise<IzidZaprtja> {
     const { mapa } = z;
     const k = odv.k ?? kontekstUpravljanja(z.root);
     const cakaj = odv.cakaj ?? privzetoCakaj;
-    const agentDela = odv.agentDela ?? (async (m: string) => (await pogovorVZedu(z.root, m, z.od)) || (await (odv.pogovorVBazi ?? pogovorVBaziZeda)(m, z.od)));
+    const agentDela = odv.agentDela ?? (async (m: string) => (await pogovorVZedu(z.root, m, z.od)) || (await (odv.pogovorVBazi ?? pogovorVBaziZeda)(m, z.od, z.dom)));
     const wmctrl = k.program("wmctrl");
     if (!wmctrl) return "pusceno";
     const poskus = async (): Promise<IzidZaprtja | "aktivno" | "oddano"> => {
@@ -178,7 +185,8 @@ async function zapriOkno(v: Vnos, odv: OdvOkna): Promise<IzidZaprtja> {
 /** Klic tik po odprtju okna: ko se naloga konca (uspeh ali napaka), zapre njeno okno. Nikoli ne vrze; klicatelj je ne caka (void). */
 export async function zapriKoKoncano(podana: string, konec: Promise<unknown>, odv: OdvOkna = {}): Promise<IzidZaprtja> {
   const konecNaloge = konec.catch(() => undefined);
-  const mapa = await pravaPot(podana);
+  const mapa = await pravaPot(podana).catch(() => null);
+  if (mapa === null) return "pusceno";
   const v = odprta.get(mapa);
   if (!v) return "ni";
   v.nalog++;

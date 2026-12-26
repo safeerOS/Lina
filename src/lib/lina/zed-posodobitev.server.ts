@@ -10,13 +10,13 @@
  */
 import { execFile } from "node:child_process";
 import { accessSync, constants, readdirSync, readlinkSync } from "node:fs";
-import { lstat, mkdir, mkdtemp, readdir, realpath, rm, stat } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { ukazRazpakiranja } from "./gcloud-namestitev.server.ts";
-import { kljucPlatforme, platformaZdaj } from "./platforma.server.ts";
+import { jeZasedenoUstvarjanje, kljucPlatforme, platformaZdaj } from "./platforma.server.ts";
 import { zamenjajDatoteko } from "./store.server.ts";
-import { potTar, prenesiPreverjeno, vsotaEnaka } from "./tunel.server.ts";
+import { casZagonaProcesa, potTar, prenesiPreverjeno, vsotaEnaka } from "./tunel.server.ts";
 import { najdiZed } from "./zed.server.ts";
 
 const NASLOV_IZDAJE = "https://api.github.com/repos/zed-industries/zed/releases/latest";
@@ -25,6 +25,9 @@ const STREZNIKI_DATOTEK = new Set(["release-assets.githubusercontent.com", "obje
 const ARHIVI: Readonly<Record<string, string>> = { "linux-x64": "zed-linux-x86_64.tar.gz", "linux-arm64": "zed-linux-aarch64.tar.gz" };
 const MAPA = "zed.app";
 const PREJ = ".lina-prej";
+const ZAKLEP = ".zed-lina.zaklep";
+/** Zaklep brez zapisanega lastnika (konec Line med ustvarjanjem) velja za prekinjenega po tem casu. */
+const PRAZEN_ZAKLEP_MS = 60_000;
 /** Izdaja 1.33.0 ima 99 MB. */
 const NAJVEC_ARHIVA = 400_000_000;
 const NAJVEC_ODGOVORA = 2_000_000;
@@ -58,6 +61,7 @@ const SPOROCILA = {
     "Zamenjava Zeda ni uspela in prejšnje različice nisem mogla vrniti na mesto. Ostala je v mapi zed.app.lina-prej; preimenujte jo nazaj v zed.app.",
     "Replacing Zed failed and I could not put the previous version back. It is in the folder zed.app.lina-prej; change the folder name back to zed.app.",
   ],
+  neznano: ["Različice nameščenega Zeda ne morem prebrati.", "I can't read the version of the installed Zed."],
   napaka: ["Posodobitev Zeda ni uspela. Nameščena različica je nespremenjena.", "The Zed update failed. The installed version is unchanged."],
 } as const;
 export type KodaZeda = keyof typeof SPOROCILA;
@@ -281,11 +285,63 @@ async function zamenjaj(mapa: string, novo: string, zacasna: string, preveriZapr
   }
 }
 
+const taProces = (): string => `${process.pid} ${casZagonaProcesa(process.pid)}`;
+/** Lastnik zaklepa ne zivi vec. PID sam ne zadosca (po ponovnem zagonu ga dobi drug proces), zato je ob njem cas zagona. */
+async function prekinjen(pot: string): Promise<boolean> {
+  try {
+    const [pid, zagon] = (await readFile(pot, "utf8")).split(" ");
+    return zagon ? casZagonaProcesa(Number(pid)) !== zagon : Date.now() - (await stat(pot)).mtimeMs > PRAZEN_ZAKLEP_MS;
+  } catch {
+    return false; // ravno odstranjen ali neberljiv: ni kaj prevzeti
+  }
+}
+
+/**
+ * Zaklep med procesi: dve Lini (tudi z razlicnima mapama podatkov) imata isti zed.app. Datoteka »wx« kot pri avtonomija.lock; prekinjen
+ * zaklep odstrani samo eden naenkrat, pod znacko »prekinitev«, sicer bi drugi odnesel ze svezega. null = posodobitev tece drugje.
+ * shortcut: zivega lastnika pove /proc (samo Linux, kot vsa posodobitev Zeda); ob drugi platformi dodaj casovno mejo.
+ */
+async function zakleni(kje: string): Promise<(() => Promise<void>) | null> {
+  const pot = path.join(kje, ZAKLEP);
+  const znacka = `${pot}.prekinitev`;
+  const ustvari = (p: string, vsebina: string) =>
+    writeFile(p, vsebina, { flag: "wx", mode: 0o600 }).then(() => true, (e: NodeJS.ErrnoException) => {
+      if (jeZasedenoUstvarjanje(e.code)) return false;
+      throw e;
+    });
+  const moj = taProces();
+  if (!(await ustvari(pot, moj))) {
+    if (!(await prekinjen(pot))) return null;
+    if (!(await ustvari(znacka, ""))) {
+      if (await prekinjen(znacka)) await rm(znacka, { force: true });
+      return null;
+    }
+    try {
+      if (await prekinjen(pot)) await rm(pot, { force: true });
+    } finally {
+      await rm(znacka, { force: true });
+    }
+    if (!(await ustvari(pot, moj))) return null;
+  }
+  return () => rm(pot, { force: true }).catch(() => undefined);
+}
+
 async function posodobi(odv: OdvisnostiPosodobitveZeda): Promise<IzidPosodobitveZeda> {
   if (vPreizkusu() && !(odv.okolje && odv.fetch)) throw new NapakaZeda("napaka");
   const stanje = await stanjeZeda(odv);
   if (stanje.vrsta !== "arhiv") throw new NapakaZeda(stanje.vrsta);
-  const { mapa, razlicica: prej } = stanje;
+  const odkleni = await zakleni(path.dirname(stanje.mapa));
+  if (!odkleni) throw new NapakaZeda("ze_tece");
+  try {
+    return await posodobiZaklenjen(stanje.mapa, odv);
+  } finally {
+    await odkleni();
+  }
+}
+
+async function posodobiZaklenjen(mapa: string, odv: OdvisnostiPosodobitveZeda): Promise<IzidPosodobitveZeda> {
+  // sele pod zaklepom: drug proces je lahko posodobitev pravkar koncal
+  const prej = await razlicicaV(mapa, odv);
   if (!prej) throw new NapakaZeda("razlicica");
   const izdaja = await najnovejsiZed(odv);
   if (!jeNovejsa(izdaja.razlicica, prej)) return { ok: true, enaka: true, razlicica: prej };
@@ -321,7 +377,7 @@ async function posodobi(odv: OdvisnostiPosodobitveZeda): Promise<IzidPosodobitve
   }
 }
 
-// v globalThis kot pri namestitvi OmniRoute: en zapor tudi, ce se modul nalozi dvakrat
+// v globalThis kot pri namestitvi OmniRoute: en zapor tudi, ce se modul nalozi dvakrat; med procesi varuje zakleni()
 const ZAPOR = Symbol.for("lina.zed.posodobitev");
 const skupno = globalThis as { [ZAPOR]?: boolean };
 
@@ -366,16 +422,45 @@ export function ukazPosodobitveZeda(besedilo: string): "posodobi" | "vprasanje" 
   return UKAZ.test(b) ? "posodobi" : VPRASANJE.test(b) ? "vprasanje" : null;
 }
 
+/** V oznaki je proces, ki odgovor pripravlja (kot v zaklepu): druga Lina na isti mapi podatkov zive obljube ne sme razglasiti za prekinjeno. */
+const OZNAKA = (vrsta: "posodobi" | "vprasanje") => `zed-${vrsta}-v-teku`;
+
+/**
+ * Ob zagonu Line: »Posodabljam Zed. Ko bo koncano, napisem tukaj« je prekinil konec Line. Lastnik izve izmerjeno stanje, ne domneve. Brez
+ * oznake ne pogleda nicesar; oznaka ostane, dokler sporocilo ni zapisano.
+ */
+export async function javiPrekinjenoOZedu(root: string, en: boolean, sporoci: (besedilo: string) => Promise<void>, odv: OdvisnostiPosodobitveZeda = {}): Promise<void> {
+  const j = en ? 1 : 0;
+  for (const vrsta of ["posodobi", "vprasanje"] as const) {
+    const oznaka = path.join(root, OZNAKA(vrsta));
+    if (!(await prekinjen(oznaka))) continue;
+    const stanje = await stanjeZeda(odv).catch(() => null);
+    const prej = path.join((odv.okolje ?? process.env).HOME || homedir(), ".local", MAPA + PREJ);
+    const zdaj =
+      stanje?.vrsta === "arhiv" && stanje.razlicica ? (en ? `Zed ${stanje.razlicica} is installed now.` : `Zdaj je nameščen Zed ${stanje.razlicica}.`)
+      // konec Line med obema premikoma map (zamenjaj): prejsnja razlicica caka ob praznem mestu
+      : stanje?.vrsta === "ni" && vrsta === "posodobi" && (await lstat(prej).then((s) => s.isDirectory(), () => false)) ? SPOROCILA.povratek[j]
+      : SPOROCILA[stanje?.vrsta === "arhiv" || !stanje ? "neznano" : stanje.vrsta][j];
+    const naprej = vrsta === "posodobi" ? (en ? 'To check or finish the update, say "update zed".' : "Za preverbo ali dokončanje posodobitve recite »posodobi zed«.") : (en ? "Ask me again about a newer version." : "Za novejšo različico me vprašajte znova.");
+    const kaj = vrsta === "posodobi" ? (en ? "I was restarted while updating Zed." : "Med posodabljanjem Zeda sem se znova zagnala.") : (en ? "I was restarted while checking Zed." : "Med preverjanjem Zeda sem se znova zagnala.");
+    await sporoci(`${kaj} ${zdaj} ${naprej}`);
+    if (await prekinjen(oznaka)) await rm(oznaka, { force: true });
+  }
+}
+
 /**
  * Odgovor za pogovor: prenos lahko traja minute, pogovor pa sporocila obdeluje po vrsti. Kar ni znano v nekaj sekundah (odprt Zed in
- * najnovejsa razlicica sta), pride pozneje kot Linino sporocilo.
+ * najnovejsa razlicica sta), pride pozneje kot Linino sporocilo. Obljuba je zapisana na disk: ce se Lina med tem ustavi, jo ob naslednjem
+ * zagonu izpolni javiPrekinjenoOZedu.
  */
-export async function odgovorOZeduKmalu(vrsta: "posodobi" | "vprasanje", en: boolean, pozneje: (besedilo: string) => Promise<void>, odv: OdvisnostiPosodobitveZeda = {}, cakajMs = 5_000): Promise<string> {
+export async function odgovorOZeduKmalu(root: string, vrsta: "posodobi" | "vprasanje", en: boolean, pozneje: (besedilo: string) => Promise<void>, odv: OdvisnostiPosodobitveZeda = {}, cakajMs = 5_000): Promise<string> {
   const odgovor = odgovorOZedu(vrsta, en, odv);
   let ura: ReturnType<typeof setTimeout> | undefined;
   const takoj = await Promise.race([odgovor, new Promise<null>((r) => void (ura = setTimeout(r, cakajMs, null)))]).finally(() => clearTimeout(ura));
   if (takoj !== null) return takoj;
-  void odgovor.catch(() => SPOROCILA.napaka[en ? 1 : 0]).then(pozneje).catch(() => undefined);
+  const oznaka = path.join(root, OZNAKA(vrsta));
+  await writeFile(oznaka, taProces(), { mode: 0o600 }).catch(() => undefined);
+  void odgovor.catch(() => SPOROCILA.napaka[en ? 1 : 0]).then(pozneje).then(() => rm(oznaka, { force: true })).catch(() => undefined);
   if (vrsta === "vprasanje") return en ? "Checking Zed. I'll write the answer here." : "Preverjam Zed. Odgovor napišem tukaj.";
   return en ? "I'm updating Zed. I'll write here when it's done." : "Posodabljam Zed. Ko bo končano, napišem tukaj.";
 }

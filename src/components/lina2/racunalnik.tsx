@@ -48,6 +48,7 @@ import { sejeIzStanja, type VrsticaSeje } from "@/lib/lina/seje.ts";
 import { MojiRacunalnikiKartica } from "./moji-racunalniki.tsx";
 import { StanjeNapaka } from "./ui-lina.tsx";
 import { datumInUra, uraGlave, vstavi } from "@/lib/lina/ui-videz.ts";
+import { vrsticaTekaZeda } from "@/lib/lina/zed-vrstica.ts";
 import { VnosGeslaLastnika } from "@/components/lina-geslo-nastavi.tsx";
 
 /**
@@ -644,7 +645,7 @@ export function VprasanjaAgentaKartica({ fokus = 0, onFokus }: { fokus?: number;
           <summary className="cursor-pointer text-sm">
             {t("vaDnevnik")} {x.naloga} - {t(x.stanje === "tece" ? "vaTece" : x.stanje === "koncano" ? "vaKoncano" : "vaNapaka")}
           </summary>
-          <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs">{x.vrstice.slice(-40).join("\n")}</pre>
+          <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs">{x.vrstice.slice(-40).map((v) => vrsticaTekaZeda(x.naloga, v, t)).join("\n")}</pre>
         </details>
       ))}
     </div>

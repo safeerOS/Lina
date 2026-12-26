@@ -5,14 +5,18 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { readFileSync } from "node:fs";
 import { chmod, lutimes, mkdir, mkdtemp, readdir, readFile, rename, stat, symlink, utimes, writeFile } from "node:fs/promises";
+import nodeModule from "node:module";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { setTimeout as cakaj } from "node:timers/promises";
 import { imaPosixDovoljenja } from "./platforma.server.ts";
-import { telefonVprasanja } from "./vprasanja-agentov.server.ts";
-import { poveziZedSTelefonom, zapisovalecDela, type DeloZed } from "./zed-delo.server.ts";
+import { tekoceDelo } from "./posodobitev.server.ts";
+import { koncajTekVLini, odpriTekVLini, telefonVprasanja } from "./vprasanja-agentov.server.ts";
+import { dolgoCakaVZedu, poveziZedSTelefonom, zapisovalecDela, type DeloZed, type ZapisDela } from "./zed-delo.server.ts";
+import { vrsticaTekaZeda } from "./zed-vrstica.ts";
 
 const ID = "lina-m1x2-abc123";
 const KLJUC = `sk-ant-api03-${"aB3dE5fG7h".repeat(9)}`;
@@ -37,15 +41,21 @@ async function dokler(pogoj: () => boolean | Promise<boolean>, kaj: string): Pro
   }
   assert.fail(`ni se zgodilo: ${kaj}`);
 }
-const tek = (root: string, id = ID) => telefonVprasanja(root).teki.find((t) => t.naloga === `zed-${id}`);
-const tece = (root: string, id = ID) => tek(root, id)?.stanje === "tece";
+/** Tek na danem mestu: prvi pogovor preizkusa dobi mesto 1. */
+const tek = (root: string, mesto = 1) => telefonVprasanja(root).teki.find((t) => t.naloga === `zed-lina-${mesto}`);
+const tece = (root: string, mesto = 1) => tek(root, mesto)?.stanje === "tece";
+/** Korak je v obeh jezikih isti, kjer jezik ni predmet preizkusa. */
+const zapisovalec = (root: string, o: Parameters<typeof zapisovalecDela>[1] = {}) => {
+  const z = zapisovalecDela(root, o);
+  return { ...z, zapisi: (d: Omit<ZapisDela, "korakEn">) => z.zapisi({ korakEn: d.korak, ...d }) };
+};
 const HITRO = { aktivnoMs: 10, mirnoMs: 10 };
 
 /* ------------------------------------------------------------------ zapisovalec */
 
 test("zapis ima dogovorjeno obliko; skrivnost in domaca pot sta zakriti ze na disku, koda ne gre vanj", async () => {
   const root = await novRoot();
-  const z = zapisovalecDela(root, { razmikMs: 5 });
+  const z = zapisovalec(root, { razmikMs: 5 });
   z.zapisi({ id: ID, cwd, naloga: `Uporabi ${KLJUC}\nv ${homedir()}/projekti/x ${"dolgo ".repeat(100)}`, korak: `Pišem src/a.ts\nconst skrivna = "koda";`, stanje: "dela" });
   await dokler(() => stat(pot(root)).then(() => true, () => false), "zapis");
   const surovo = await readFile(pot(root), "utf8");
@@ -67,7 +77,7 @@ test("zapis ima dogovorjeno obliko; skrivnost in domaca pot sta zakriti ze na di
 
 test("absolutna pot takoj za dvopicjem se skrajsa, spletni naslov in relativna pot ostaneta", async () => {
   const root = await novRoot();
-  const z = zapisovalecDela(root, { razmikMs: 5 });
+  const z = zapisovalec(root, { razmikMs: 5 });
   z.zapisi({ id: ID, cwd, naloga: "glej:/srv/tajno/a.txt //srv/tajno/dva.txt file:////srv/tajno/tri.txt https://primer.si/pot/b.html src/lib/c.ts C:/delo/tajno/d.ts", korak: "x", stanje: "dela" });
   await z.zapri();
   assert.equal((JSON.parse(await readFile(pot(root), "utf8")) as DeloZed).naloga, "glej:…/a.txt …/dva.txt …/tri.txt https://primer.si/pot/b.html src/lib/c.ts …/d.ts");
@@ -75,7 +85,7 @@ test("absolutna pot takoj za dvopicjem se skrajsa, spletni naslov in relativna p
 
 test("kljuc, ki ga prereze meja 200 znakov, je zakrit pred rezom", async () => {
   const root = await novRoot();
-  const z = zapisovalecDela(root, { razmikMs: 5 });
+  const z = zapisovalec(root, { razmikMs: 5 });
   z.zapisi({ id: ID, cwd, naloga: `${"a ".repeat(90)}${KLJUC}`, korak: "x", stanje: "dela" });
   await z.zapri();
   assert.ok(!(await readFile(pot(root), "utf8")).includes("sk-ant"));
@@ -83,18 +93,33 @@ test("kljuc, ki ga prereze meja 200 znakov, je zakrit pred rezom", async () => {
 
 test("absolutna pot (tudi file:// in Windows) ostane brez map; relativna pot in naslov ostaneta", async () => {
   const root = await novRoot();
-  const z = zapisovalecDela(root, { razmikMs: 0 });
+  const z = zapisovalec(root, { razmikMs: 0 });
   z.zapisi({ id: ID, cwd, naloga: "Preglej [file:///mnt/zasebno/stranke/Novak.txt], C:\\Uporabniki\\ana\\x.txt in src/lib/a.ts, glej https://primer.si/a/b ali /etc", korak: "Berem: /srv/tajno/k.txt, src/b.ts", stanje: "dela" });
   await z.zapri();
   const d = JSON.parse(await readFile(path.join(root, "zed-delo", `${ID}.json`), "utf8"));
   assert.deepEqual([d.naloga, d.korak], ["Preglej […/Novak.txt], …\\x.txt in src/lib/a.ts, glej https://primer.si/a/b ali /etc", "Berem: …/k.txt, src/b.ts"]);
 });
 
+test("mape absolutne poti gredo proc ne glede na globino in tudi, ce jih zapisovalec ni zakril", async () => {
+  const root = await novRoot();
+  const z = zapisovalec(root, { razmikMs: 0 });
+  const globoka = `${"/a".repeat(40)}/tajno/ime/datoteka.txt`;
+  z.zapisi({ id: ID, cwd, naloga: globoka, korak: `Berem ${globoka}`, stanje: "dela" });
+  await z.zapri();
+  assert.deepEqual([(await beri(root)).naloga, (await beri(root)).korak], ["…/datoteka.txt", "Berem …/datoteka.txt"]);
+  // rocno zapisana datoteka: most je zadnji pred telefonom
+  await zapisi(root, delo({ cwd: "/srv/tajno/trgovina", naloga: "Preglej /srv/tajno/stranke.txt", korak: "Berem file:///mnt/zasebno/Novak.txt" }));
+  const odklopi = await poveziZedSTelefonom(root, HITRO);
+  await dokler(() => tece(root), "tek");
+  assert.deepEqual(tek(root)?.vrstice, ["Projekt: trgovina", "Naloga: Preglej …/stranke.txt", "Dela: Berem …/Novak.txt"]);
+  odklopi();
+});
+
 test("obstojeca mapa z ohlapnimi pravicami se zapre", { skip: !imaPosixDovoljenja() }, async () => {
   const root = await novRoot();
   await mkdir(mapa(root));
   await chmod(mapa(root), 0o755);
-  const z = zapisovalecDela(root, { razmikMs: 5 });
+  const z = zapisovalec(root, { razmikMs: 5 });
   z.zapisi({ id: ID, cwd, naloga: "n", korak: "k", stanje: "dela" });
   await z.zapri();
   assert.equal((await stat(mapa(root))).mode & 0o777, 0o700);
@@ -102,7 +127,7 @@ test("obstojeca mapa z ohlapnimi pravicami se zapre", { skip: !imaPosixDovoljenj
 
 test("hitri zapisi se zdruzijo, zadnji vedno pride; zacetek poteze ostane, nova poteza ima novega", async () => {
   const root = await novRoot();
-  const z = zapisovalecDela(root, { razmikMs: 300 });
+  const z = zapisovalec(root, { razmikMs: 300 });
   const zapisani = new Set<string>();
   z.zapisi({ id: ID, cwd, naloga: "n", korak: "korak 0", stanje: "dela" });
   await dokler(() => beri(root).then(() => true, () => false), "prvi zapis takoj");
@@ -127,7 +152,7 @@ test("hitri zapisi se zdruzijo, zadnji vedno pride; zacetek poteze ostane, nova 
 
 test("med potezo se utrip obnavlja, po koncu ne", async () => {
   const root = await novRoot();
-  const z = zapisovalecDela(root, { razmikMs: 5, utripMs: 20 });
+  const z = zapisovalec(root, { razmikMs: 5, utripMs: 20 });
   z.zapisi({ id: ID, cwd, naloga: "n", korak: "k", stanje: "caka" });
   await dokler(() => beri(root).then(() => true, () => false), "zapis");
   const prvi = (await beri(root)).utrip;
@@ -142,14 +167,14 @@ test("med potezo se utrip obnavlja, po koncu ne", async () => {
 
 test("zapri zapise konec vsem zivim pogovorom in pocaka na zapis; potem ne pise vec", async () => {
   const root = await novRoot();
-  const z = zapisovalecDela(root, { razmikMs: 60_000 });
+  const z = zapisovalec(root, { razmikMs: 60_000 });
   z.zapisi({ id: ID, cwd, naloga: "n", korak: "k", stanje: "dela" });
   z.zapisi({ id: "lina-drugi", cwd, naloga: "n", korak: "k", stanje: "caka" });
   await z.zapri();
   assert.equal((await beri(root)).stanje, "konec");
   assert.equal((await beri(root, "lina-drugi")).stanje, "konec");
 
-  const hiter = zapisovalecDela(root, { razmikMs: 1 });
+  const hiter = zapisovalec(root, { razmikMs: 1 });
   hiter.zapisi({ id: ID, cwd, naloga: "n", korak: "k", stanje: "dela" });
   await dokler(async () => (await beri(root)).stanje === "dela", "zapis");
   await hiter.zapri();
@@ -159,10 +184,58 @@ test("zapri zapise konec vsem zivim pogovorom in pocaka na zapis; potem ne pise 
   assert.equal((await beri(root)).stanje, "konec");
 });
 
+test("neuspel zapis konca ni izgubljen: ponovi ga utrip ali zapri; nova poteza vmes ostane", { skip: !imaPosixDovoljenja() || process.getuid?.() === 0 }, async (t) => {
+  const napake = t.mock.method(console, "error", () => undefined);
+  for (const nacin of ["utrip", "zapri", "nova poteza"]) {
+    const root = await novRoot();
+    const z = zapisovalec(root, { razmikMs: 1, utripMs: nacin === "utrip" ? 20 : 60_000 });
+    const n = napake.mock.callCount();
+    z.zapisi({ id: ID, cwd, naloga: "n", korak: "k", stanje: "dela" });
+    await dokler(() => beri(root).then(() => true, () => false), "zapis");
+    // pravice mape zed-delo zapisovalec popravi sam, zato je nedostopna mapa nad njo
+    await chmod(root, 0o000);
+    z.zapisi({ id: ID, cwd, naloga: "n", korak: "Končano", stanje: "konec" });
+    await dokler(() => napake.mock.callCount() > n, "neuspel zapis");
+    await chmod(root, 0o700);
+    if (nacin === "nova poteza") {
+      z.zapisi({ id: ID, cwd, naloga: "n2", korak: "k", stanje: "dela" });
+      await dokler(async () => (await beri(root)).naloga === "n2", nacin);
+      assert.equal((await beri(root)).stanje, "dela");
+    }
+    if (nacin === "utrip") await dokler(async () => (await beri(root)).stanje === "konec", nacin);
+    await z.zapri();
+    assert.equal((await beri(root)).stanje, "konec", nacin);
+  }
+});
+
+test("sprememba sredi zapisa ni izgubljena: konec pogovora in nova poteza med zapisom konca", async () => {
+  const root = await novRoot();
+  let spusti = () => undefined as void;
+  let klicev = 0;
+  // jezik se bere tik pred zapisom: prvi trije zapisi tu obstanejo
+  const jezik = () => (klicev++ > 2 ? Promise.resolve("sl" as const) : new Promise<"sl">((r) => void (spusti = () => r("sl"))));
+  const z = zapisovalec(root, { razmikMs: 0, jezik });
+  const p = (naloga: string, stanje: DeloZed["stanje"]) => z.zapisi({ id: ID, cwd, naloga, korak: "k", stanje });
+  p("prva", "konec");
+  await dokler(() => klicev === 1, "zapis konca v teku");
+  p("druga", "dela");
+  spusti();
+  await dokler(() => klicev === 2, "zapis nove poteze v teku");
+  assert.deepEqual([(await beri(root)).naloga, (await beri(root)).stanje], ["prva", "konec"]);
+  p("druga", "caka");
+  spusti();
+  await dokler(() => klicev === 3, "zapis cakanja v teku");
+  // Zed zapre agenta, ko je zapis »caka« ze pripravljen
+  const konec = z.zapri();
+  spusti();
+  await konec;
+  assert.deepEqual([(await beri(root)).naloga, (await beri(root)).stanje], ["druga", "konec"]);
+});
+
 test("zapisovalec ne vrze: tuj id, napacen vnos, mapa kot povezava ali datoteka", async (t) => {
   const napake = t.mock.method(console, "error", () => undefined);
   const root = await novRoot();
-  const z = zapisovalecDela(root, { razmikMs: 5 });
+  const z = zapisovalec(root, { razmikMs: 5 });
   for (const id of ["../x", "lina-../x", "lina-A", `lina-${"a".repeat(61)}`, "zaslon-N-0012"]) z.zapisi({ id, cwd, naloga: "n", korak: "k", stanje: "dela" });
   z.zapisi({ id: ID, cwd, naloga: undefined as unknown as string, korak: "k", stanje: "dela" });
   await z.zapri();
@@ -171,7 +244,7 @@ test("zapisovalec ne vrze: tuj id, napacen vnos, mapa kot povezava ali datoteka"
 
   const drugam = await novRoot();
   await symlink(drugam, mapa(root));
-  const p = zapisovalecDela(root, { razmikMs: 5 });
+  const p = zapisovalec(root, { razmikMs: 5 });
   p.zapisi({ id: ID, cwd, naloga: "n", korak: "k", stanje: "dela" });
   await p.zapri();
   assert.deepEqual(await readdir(drugam), []);
@@ -282,10 +355,11 @@ test("neveljavna datoteka ne odpre teka: tipi, tuj id, pid skupine, utrip iz pri
   await writeFile(path.join(zunaj, "tuja.json"), JSON.stringify(delo({ id: "lina-povezava" })));
   await symlink(path.join(zunaj, "tuja.json"), pot(root, "lina-povezava"));
   await mkdir(pot(root, "lina-mapa"));
-  await zapisi(root, delo({ id: "lina-dobra" }), "lina-dobra");
+  await zapisi(root, delo({ id: "lina-dobra", naloga: "dobra" }), "lina-dobra");
   const odklopi = await poveziZedSTelefonom(root, HITRO);
-  await dokler(() => tece(root, "lina-dobra"), "veljavna");
-  assert.deepEqual(telefonVprasanja(root).teki.map((t) => t.naloga), ["zed-lina-dobra"]);
+  await dokler(() => tece(root), "veljavna");
+  assert.deepEqual(telefonVprasanja(root).teki.map((t) => t.naloga), ["zed-lina-1"]);
+  assert.equal(tek(root)?.vrstice.includes("Naloga: dobra"), true);
   odklopi();
 });
 
@@ -314,12 +388,124 @@ test("mapa zed-delo kot povezava se ne bere", async () => {
 
 test("hkrati je odprtih najvec 5 pogovorov, najnovejsi", async () => {
   const root = await novRoot();
-  for (let i = 0; i < 8; i++) await zapisi(root, delo({ id: `lina-p${i}`, zacetek: 1000 + i }), `lina-p${i}`);
+  for (let i = 0; i < 8; i++) await zapisi(root, delo({ id: `lina-p${i}`, naloga: `p${i}`, zacetek: 1000 + i }), `lina-p${i}`);
   const odklopi = await poveziZedSTelefonom(root, HITRO);
   await dokler(() => telefonVprasanja(root).teki.length > 0, "teki");
   await cakaj(40);
-  assert.deepEqual(telefonVprasanja(root).teki.map((t) => t.naloga).sort(), [3, 4, 5, 6, 7].map((i) => `zed-lina-p${i}`));
+  assert.deepEqual(telefonVprasanja(root).teki.map((t) => t.vrstice[1]).sort(), [3, 4, 5, 6, 7].map((i) => `Naloga: p${i}`));
   odklopi();
+});
+
+test("sesti pogovor zivega ne izrine: ta obdrzi mesto in stanje, novi pride na telefon, ko se eno sprosti", async () => {
+  const root = await novRoot();
+  const id = (i: number) => `lina-p${i}`;
+  const p = (i: number, o: Partial<DeloZed> = {}) => zapisi(root, delo({ id: id(i), naloga: `p${i}`, zacetek: 1000 + i, ...o }), id(i));
+  for (let i = 0; i < 5; i++) await p(i);
+  const odklopi = await poveziZedSTelefonom(root, HITRO);
+  const teki = (stanje: string) => telefonVprasanja(root).teki.filter((t) => t.stanje === stanje).map((t) => t.vrstice.filter((v) => v.startsWith("Naloga: ")).at(-1)).sort();
+  const vsi = (...i: number[]) => i.map((x) => `Naloga: p${x}`);
+  await dokler(() => teki("tece").length === 5, "pet tekov");
+  await p(5);
+  await p(6);
+  await cakaj(60);
+  assert.deepEqual([teki("tece"), teki("napaka")], [vsi(0, 1, 2, 3, 4), []]);
+  await p(2, { stanje: "konec" });
+  // prosto mesto dobi najnovejsi od cakajocih
+  await dokler(() => teki("tece").includes("Naloga: p6"), "p6");
+  assert.deepEqual([teki("tece"), teki("napaka")], [vsi(0, 1, 3, 4, 6), []]);
+  odklopi();
+});
+
+test("koncani pogovori ne izrinejo dnevnikov drugih agentov; mesto drugega pogovora ne pokaze korakov prejsnjega", async () => {
+  const root = await novRoot();
+  for (let i = 0; i < 12; i++) {
+    odpriTekVLini(root, `c-tuj${i}`, "", false);
+    koncajTekVLini(root, `c-tuj${i}`, true);
+  }
+  const odklopi = await poveziZedSTelefonom(root, HITRO);
+  const zaporedno = async (id: string, naloga: string) => {
+    await zapisi(root, delo({ id, naloga, korak: `korak ${id}` }), id);
+    const moj = () => telefonVprasanja(root).teki.find((t) => t.stanje === "tece");
+    await dokler(() => moj()?.vrstice.at(-1) === `Dela: korak ${id}`, id);
+    const t = moj()!;
+    await zapisi(root, delo({ id, naloga, stanje: "konec" }), id);
+    await dokler(() => !moj(), `konec ${id}`);
+    return { mesto: t.naloga, vrstice: [...t.vrstice] };
+  };
+  const mesta: string[] = [];
+  for (let i = 0; i < 12; i++) mesta.push((await zaporedno(`lina-z${i}`, "nadaljuj")).mesto);
+  assert.deepEqual(mesta, Array.from({ length: 12 }, (_, i) => `zed-lina-${(i % 5) + 1}`));
+  const teki = telefonVprasanja(root).teki.map((t) => t.naloga);
+  assert.deepEqual(teki.filter((t) => t.startsWith("c-tuj")).length, 12, "dnevniki drugih ostanejo");
+  assert.equal(teki.length, 17);
+  // pogovor se vrne na svoje mesto; nov vzame najdlje nerabljeno
+  assert.equal((await zaporedno("lina-z8", "nadaljuj")).mesto, mesta[8]);
+  const nov = await zaporedno("lina-nov", "nadaljuj");
+  assert.equal(nov.mesto, mesta[7]);
+  // telefon vzame korake za zadnjo DRUGACNO vrstico »Naloga:« (ZedLine.kt): ob istem besedilu vmes stoji prazna
+  assert.deepEqual(nov.vrstice.slice(-4), ["Naloga:", "Projekt: moja-trgovina", "Naloga: nadaljuj", "Dela: korak lina-nov"]);
+  assert.equal((await zaporedno("lina-se-nov", "drugo")).vrstice.at(-4), "Dela: korak lina-z9", "ob drugem besedilu prazne vrstice ni");
+  // naloga se med odprtim tekom zamenja: velja zadnje besedilo
+  await zapisi(root, delo({ id: "lina-menja", naloga: "prvo", korak: "zacetek" }), "lina-menja");
+  await dokler(() => telefonVprasanja(root).teki.some((t) => t.vrstice.at(-1) === "Dela: zacetek"), "zacetek");
+  const menja = await zaporedno("lina-menja", "nadaljuj");
+  for (let i = 0; i < 4; i++) await zaporedno(`lina-f${i}`, `polnilo ${i}`);
+  const za = await zaporedno("lina-za", "nadaljuj");
+  assert.deepEqual([za.mesto, za.vrstice.at(-4)], [menja.mesto, "Naloga:"]);
+  odklopi();
+});
+
+test("dovoljenje, ki v Zedu caka dlje od 15 minut, ne zadrzi posodobitve Line; delo in sveze dovoljenje jo", async () => {
+  const root = await novRoot();
+  const minut = (n: number) => Date.now() - n * 60_000;
+  const odklopi = await poveziZedSTelefonom(root, HITRO);
+  const po = async (d: Partial<DeloZed>) => {
+    await zapisi(root, delo(d));
+    await dokler(() => tek(root)?.vrstice.at(-1)?.endsWith(d.korak!) === true, d.korak!);
+    return [...(await tekoceDelo(root)).keys()];
+  };
+  assert.deepEqual(await po({ korak: "a", stanje: "caka", cakaOd: minut(14) }), ["zed-lina-1"]);
+  assert.deepEqual(await po({ korak: "b", stanje: "caka", cakaOd: minut(16) }), []);
+  assert.equal(tece(root), true, "telefon se vedno vidi, da Lina caka");
+  assert.deepEqual(await po({ korak: "c", stanje: "caka" }), ["zed-lina-1"], "stari agent casa ne zapise: kot prej");
+  assert.deepEqual(await po({ korak: "d", stanje: "dela", cakaOd: minut(16) }), ["zed-lina-1"]);
+  assert.deepEqual(await po({ korak: "e", stanje: "caka", cakaOd: minut(16) }), []);
+  assert.deepEqual([dolgoCakaVZedu(root, "zed-lina-2"), dolgoCakaVZedu("/drugje", "zed-lina-1")], [false, false]);
+  odklopi();
+  assert.equal(dolgoCakaVZedu(root, "zed-lina-1"), false);
+});
+
+test("zapisovalec: cas cakanja samo ob dovoljenju in za vsako posebej; korak v jeziku vmesnika, tudi po zamenjavi med delom", async () => {
+  const root = await novRoot();
+  let jezik: "sl" | "en" = "en";
+  const z = zapisovalecDela(root, { razmikMs: 1, utripMs: 20, jezik: async () => jezik });
+  const po = async (stanje: DeloZed["stanje"], korak: string, korakEn: string, zapisan: string) => {
+    z.zapisi({ id: ID, cwd, naloga: "n", korak, korakEn, stanje });
+    await dokler(() => beri(root).then((d) => d.korak === zapisan && d.stanje === stanje, () => false), zapisan);
+    return beri(root);
+  };
+  const a = await po("caka", "Čakam 1", "Waiting 1", "Waiting 1");
+  assert.ok(Math.abs(Date.now() - a.cakaOd!) < 5000);
+  assert.equal("korakEn" in a, false, "oblika datoteke ostane");
+  await cakaj(30);
+  assert.equal((await beri(root)).cakaOd, a.cakaOd, "utrip casa cakanja ne podaljsa");
+  assert.ok((await po("caka", "Čakam 2", "Waiting 2", "Waiting 2")).cakaOd! > a.cakaOd!);
+  assert.equal("cakaOd" in (await po("dela", "Razmišljam", "Thinking", "Thinking")), false);
+  jezik = "sl";
+  await dokler(async () => (await beri(root)).korak === "Razmišljam", "naslednji utrip je v novem jeziku");
+  await z.zapri();
+  // privzeto: izbira iz Nastavitev
+  await writeFile(path.join(root, "jezik-vmesnika.json"), JSON.stringify({ izbira: "en" }));
+  const p = zapisovalecDela(root, { razmikMs: 1 });
+  p.zapisi({ id: ID, cwd, naloga: "n", korak: "Končano", korakEn: "Done", stanje: "konec" });
+  await p.zapri();
+  assert.equal((await beri(root)).korak, "Done");
+});
+
+test("okno Line: predpone vrstic Zeda v jeziku vmesnika, tuji teki ostanejo dobesedni", () => {
+  const t = (k: string) => `<${k}>`;
+  assert.deepEqual(["Projekt: a", "Naloga:", "Naloga: Dela: b", "Dela: c", "Čaka: č", "drugo: x", "Dela brez dvopicja"].map((v) => vrsticaTekaZeda("zed-lina-3", v, t)), ["<vaZedProjekt>: a", "<vaZedNaloga>:", "<vaZedNaloga>: Dela: b", "<vaZedDela>: c", "<vaZedCaka>: č", "drugo: x", "Dela brez dvopicja"]);
+  assert.equal(vrsticaTekaZeda("o-0123456789abcdef", "Naloga: a", t), "Naloga: a");
 });
 
 test("po enem dnevu se pobrisejo samo svoje datoteke", async () => {
@@ -364,7 +550,7 @@ test("ponovljen priklop ne naredi nicesar, po odklopu je mogoc nov; brez mape je
 test("od zapisovalca do telefona: poteza, dovoljenje, konec", async () => {
   const root = await novRoot();
   const odklopi = await poveziZedSTelefonom(root, HITRO);
-  const z = zapisovalecDela(root, { razmikMs: 5 });
+  const z = zapisovalec(root, { razmikMs: 5 });
   z.zapisi({ id: ID, cwd, naloga: "Popravi", korak: "Berem src/a.ts", stanje: "dela" });
   await dokler(() => tek(root)?.vrstice.at(-1) === "Dela: Berem src/a.ts", "dela");
   z.zapisi({ id: ID, cwd, naloga: "Popravi", korak: "Čakam na tvoje dovoljenje v Zedu", stanje: "caka" });
@@ -374,14 +560,59 @@ test("od zapisovalca do telefona: poteza, dovoljenje, konec", async () => {
   odklopi();
 });
 
-test("oznake vrstic so iste v telefonu (ZedLine.kt)", async () => {
+test("telefon razbere pravo vrstico mostu: predpone in ime teka iz ZedLine.kt", async () => {
+  // Kotlin v node ne tece: iz njega pridejo dejanske konstante, z njimi se razbere, kar je most res poslal
   const kotlin = await readFile(new URL("../../../openline/android/podpis/src/main/kotlin/si/safeer/lina/podpis/ZedLine.kt", import.meta.url), "utf8");
-  for (const x of ["Projekt:", "Naloga:", "Dela:", "Čaka:"]) assert.ok(kotlin.includes(`= "${x}"`), x);
-  assert.ok(kotlin.includes('"^zed-(lina-[a-z0-9-]{1,60})$"'));
+  const niz = (ime: string) => new RegExp(`const val ${ime} = "([^"]+)"`).exec(kotlin)![1]!;
+  const jeZed = new RegExp(/val TEK = Regex\("([^"]+)"\)/.exec(kotlin)![1]!);
+  const root = await novRoot();
+  const z = zapisovalec(root, { razmikMs: 1 });
+  const odklopi = await poveziZedSTelefonom(root, HITRO);
+  const zadnja = (predpona: string) => tek(root)?.vrstice.filter((v) => v.startsWith(predpona)).at(-1)?.slice(predpona.length).trim();
+  z.zapisi({ id: ID, cwd, naloga: "Popravi košarico", korak: "Berem src/a.ts", stanje: "dela" });
+  await dokler(() => zadnja(niz("DELA")) === "Berem src/a.ts", "korak");
+  z.zapisi({ id: ID, cwd, naloga: "Popravi košarico", korak: "Čakam na dovoljenje", stanje: "caka" });
+  await dokler(() => zadnja(niz("CAKA")) === "Čakam na dovoljenje", "cakanje");
+  assert.deepEqual([zadnja(niz("PROJEKT")), zadnja(niz("NALOGA"))], ["moja-trgovina", "Popravi košarico"]);
+  assert.match(tek(root)!.naloga, jeZed);
+  await z.zapri();
+  odklopi();
 });
 
-test("priklop v zagonu je pred telefonom in napaka je vidna v dnevniku", async () => {
-  const vir = await readFile(new URL("./zagon.server.ts", import.meta.url), "utf8");
-  assert.match(vir, /poveziZedSTelefonom\(resolveDataDir\(dir\)\)\)\n\s*\.catch\(\(e\) => console\.error\(/);
-  assert.ok(vir.indexOf("poveziZedSTelefonom(") < vir.indexOf("await uskladiAsistenta(dir)"));
+test("zagon Line: most do telefona je priklopljen pred telefonom, njegova napaka je v dnevniku in zagona ne ustavi", async (t) => {
+  type Kavlji = { registerHooks(k: { resolve(s: string, c: { parentURL?: string }, naprej: (s: string, c: object) => { url: string }): { url: string; shortCircuit?: boolean } }): { deregister(): void } };
+  const klici: string[] = [];
+  const g = globalThis as { linaPreizkusZagona?: (ime: string, a: unknown[]) => unknown };
+  g.linaPreizkusZagona = (ime, a) => {
+    klici.push(ime);
+    if (ime === "resolveDataDir") return `podatki ${a[0]}`;
+    if (ime !== "poveziZedSTelefonom") return Promise.resolve();
+    klici.push(String(a[0]));
+    return Promise.reject(new Error("mapa ni berljiva"));
+  };
+  // prava zagonska pot; vsi njeni moduli so nadomestki, ki klic samo zapisejo (nic ne zazenejo in nic ne vklopijo)
+  const kavlji = (nodeModule as unknown as Kavlji).registerHooks({
+    resolve(s, c, naprej) {
+      const r = naprej(s, c);
+      if (!c.parentURL?.endsWith("zagon.server.ts?preizkus") || !s.startsWith(".")) return r;
+      const imena = new Set([...readFileSync(new URL(r.url), "utf8").matchAll(/^export (?:async )?(?:function|const) (\w+)/gm)].map((m) => m[1]!));
+      const koda = [...imena].map((i) => `export const ${i} = (...a) => globalThis.linaPreizkusZagona(${JSON.stringify(i)}, a);`).join("\n");
+      return { url: `data:text/javascript,${encodeURIComponent(koda)}`, shortCircuit: true };
+    },
+  });
+  const dnevnik = t.mock.method(console, "error", () => undefined);
+  try {
+    const zagon = (await import(new URL("./zagon.server.ts?preizkus", import.meta.url).href)) as typeof import("./zagon.server.ts");
+    const odgovor = await zagon.handleZagonRequest(new Request("http://127.0.0.1/api/zagon", { method: "POST", headers: { [zagon.GLAVA_ZAGONA]: zagon.novZetonZagona() } }), "x");
+    assert.equal(odgovor.status, 200);
+    // teh zagon ne caka: kavlji ostanejo, dokler niso vsi klicani, sicer bi se zagnali pravi moduli
+    for (const ime of ["zazeniPovezavoOS", "zazeniLinaMcp", "zazeniObZagonu", "javiPrekinjenoOZedu"]) await dokler(() => klici.includes(ime), ime);
+  } finally {
+    kavlji.deregister();
+    delete g.linaPreizkusZagona;
+  }
+  const mesto = klici.indexOf("poveziZedSTelefonom");
+  assert.equal(klici[mesto + 1], "podatki x");
+  assert.ok(mesto > 0 && mesto < klici.indexOf("uskladiAsistenta"), klici.join(" "));
+  assert.deepEqual(dnevnik.mock.calls.map((k) => String(k.arguments[0])), ["lina: prikaz dela v Zedu na telefonu ni priklopljen: mapa ni berljiva"]);
 });

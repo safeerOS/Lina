@@ -13,20 +13,30 @@ import path from "node:path";
 import { pritisniTipke } from "./lokalni-ukazi.server.ts";
 import { kontekstUpravljanja, zaporednoMiska } from "./upravljanje-zaslona.server.ts";
 import { ustavljenoVse } from "./vrata-dejanj.server.ts";
-import { potNastavitevZeda } from "./zed-acp.server.ts";
+import { mapaXdg, potNastavitevZeda } from "./zed-acp.server.ts";
 
 /** »neznana« = Zed bo vprasal; null = stanja ni mogoce ugotoviti (Lina ne pritisne nicesar). */
 export type StanjeZaupanja = "neznana" | "zaupana" | "omejena" | null;
 
+const RAZRED = "dev.zed.Zed";
 const ROK_OKNA_MS = 15_000;
 const ROK_POTRDITVE_MS = 6_000;
 
-const potBazeZeda = (dom: string) => path.join(dom, ".local", "share", "zed", "db", "0-stable", "db.sqlite");
+const potBazeZeda = (dom: string) => path.join(mapaXdg("XDG_DATA_HOME", path.join(".local", "share"), dom), "zed", "db", "0-stable", "db.sqlite");
+
+/** Samo ENOENT pomeni »ni«; nedostopna mapa ali napaka diska je »ne vem« in gre naprej kot napaka. */
+const ceNi = (e: NodeJS.ErrnoException): null => {
+  if (e.code === "ENOENT") return null;
+  throw e;
+};
+
+/** Prava pot mape, kot jo zapise in pokaze Zed; mape ni = podana pot, nedostopna vrze (Lina ne ve, za katero mapo gre). */
+export const pravaPot = async (p: string): Promise<string> => (await realpath(p).catch(ceNi)) ?? p;
 
 /** Ali poizvedba v Zedovi bazi (samo branje) kaj vrne; baze ni = false, neberljiva ali druga oblika = vrze. */
 async function jeVBazi(dom: string, sql: string, ...vrednosti: string[]): Promise<boolean> {
   const pot = potBazeZeda(dom);
-  if (!(await stat(pot).catch(() => null))) return false;
+  if (!(await stat(pot).catch(ceNi))) return false;
   const { DatabaseSync } = await import("node:sqlite");
   const db = new DatabaseSync(pot, { readOnly: true });
   try {
@@ -41,8 +51,9 @@ async function jeVBazi(dom: string, sql: string, ...vrednosti: string[]): Promis
  * sproten: ob odprtju in zaprtju okna se spremeni takoj (izmerjeno 26. 12. 2026, 1.33.0). null = baze ni mogoce prebrati.
  */
 export async function odprtaVZedu(podana: string, dom: string = homedir()): Promise<boolean | null> {
-  const mapa = await realpath(podana).catch(() => podana);
-  return jeVBazi(dom, "SELECT 1 FROM workspaces WHERE paths = ? AND session_id = (SELECT value FROM kv_store WHERE key = 'session_id')", mapa).catch(() => null);
+  return pravaPot(podana)
+    .then((mapa) => jeVBazi(dom, "SELECT 1 FROM workspaces WHERE paths = ? AND session_id = (SELECT value FROM kv_store WHERE key = 'session_id')", mapa))
+    .catch(() => null);
 }
 
 /** Ali ima Zed odprto (ali bo obnovil) se kaksno mapo z istim imenom; tudi okno z vec mapami, ki to ime vsebuje. Neberljiva baza vrze. */
@@ -62,7 +73,7 @@ export const pogovorVBaziZeda = (mapa: string, od: number, dom: string = homedir
 export async function stanjeZaupanja(mapa: string, dom: string = homedir()): Promise<StanjeZaupanja> {
   try {
     // zaupanje vsem mapam: okna ni (tudi v komentarju: Lina raje ne pritisne)
-    if (/"trust_all_worktrees"\s*:\s*true/.test(await readFile(potNastavitevZeda(dom), "utf8").catch(() => ""))) return null;
+    if (/"trust_all_worktrees"\s*:\s*true/.test((await readFile(potNastavitevZeda(dom), "utf8").catch(ceNi)) ?? "")) return null;
     const { DatabaseSync } = await import("node:sqlite");
     const db = new DatabaseSync(potBazeZeda(dom), { readOnly: true });
     try {
@@ -81,6 +92,8 @@ export async function stanjeZaupanja(mapa: string, dom: string = homedir()): Pro
 
 export type OdvZaupanja = {
   k?: ReturnType<typeof kontekstUpravljanja>;
+  /** Domaca mapa, iz katere Zed bere bazo in nastavitve. */
+  dom?: string;
   stanje?: (mapa: string) => Promise<StanjeZaupanja>;
   ustavljeno?: () => Promise<boolean>;
   cakaj?: (ms: number) => Promise<void>;
@@ -92,16 +105,24 @@ export type OdvZaupanja = {
  */
 export async function pripraviZaupanjeZed(root: string, podana: string, odv: OdvZaupanja = {}): Promise<(() => Promise<boolean>) | null> {
   // Zed zapise pravo pot: prek simbolne povezave bi bila ze zaupana mapa videti neznana
-  const mapa = await realpath(podana).catch(() => podana);
+  const mapa = await pravaPot(podana).catch(() => null);
+  if (mapa === null) return null;
   const k = odv.k ?? kontekstUpravljanja(root);
-  const stanje = odv.stanje ?? ((m: string) => stanjeZaupanja(m));
+  const stanje = odv.stanje ?? ((m: string) => stanjeZaupanja(m, odv.dom));
   const ustavljeno = odv.ustavljeno ?? (() => ustavljenoVse(root));
   const cakaj = odv.cakaj ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-  const neznana = async () => !(await lstat(path.join(mapa, ".zed")).catch(() => null)) && (await stanje(mapa)) === "neznana";
-  // naslov Zedovega okna je ime mape (razred izbere iskanje spodaj)
+  const brezNastavitev = () => lstat(path.join(mapa, ".zed")).then(() => false, (e: NodeJS.ErrnoException) => e.code === "ENOENT");
+  const neznana = async () => (await brezNastavitev()) && (await stanje(mapa)) === "neznana";
+  // naslov Zedovega okna je ime mape
   const ime = path.basename(mapa);
-  const jeNase = async (xid: string) => (await k.podatkiOkna(xid)).naslov === ime;
-  const okna = async (vidno: string[], ustreza: (xid: string) => Promise<boolean>): Promise<string[] | null> => {
+  /** Proces okna, ce je Zedovo in ima naslov mape, sicer 0. Razred se preveri tudi tu: xid zaprtega okna lahko dobi drug program. */
+  const procesNasega = async (xid: string) => {
+    const o = await k.podatkiOkna(xid);
+    return o.razred === RAZRED && o.naslov === ime ? o.pid : 0;
+  };
+  // naslov okna: »mapa, mapa — datoteka«; ime velja kot cel del (»test« ni »test.py«), tudi ce ima samo locilo v sebi
+  const deli = (n: string) => `, ${n.replaceAll(" — ", ", ")}, `;
+  const okna = async (vidno: string[], ustreza: (xid: string) => Promise<unknown>): Promise<string[] | null> => {
     const izpis = await k.xdotool(["search", ...vidno, "--name", ".*"]);
     if (izpis === null) return null;
     const nasa: string[] = [];
@@ -112,21 +133,24 @@ export async function pripraviZaupanjeZed(root: string, podana: string, odv: Odv
   const zaprto = async () => !!(k.okoljeRazlog() || (await k.stikali(true)) || (await k.suhoZagon("potrditev mape v Zedu", {}, true, true)) || (await k.zaklep()) || (await ustavljeno()));
   if (!k.program("xdotool") || (await zaprto()) || !(await neznana())) return null;
   // search brez zadetka vrne napako: poizvedba po vseh oknih loci »ni Zeda« od »xdotool ne dela«
-  // zaprto pravilo: ime kjerkoli v naslovu katerega koli okna Zeda (pomanjsano, »ime — datoteka«, vec korenov) = Lina ne potrdi
-  if ((await okna([], async (x) => (await k.podatkiOkna(x)).naslov.includes(ime)))?.length !== 0) return null;
+  // zaprto pravilo: ime v naslovu katerega koli okna Zeda (pomanjsano, »ime — datoteka«, vec korenov) = Lina ne potrdi
+  const prej = await okna([], async () => true);
+  if (!prej) return null;
+  for (const x of prej) if (deli((await k.podatkiOkna(x)).naslov).includes(deli(ime))) return null;
   return async () => {
-    let xid: string | undefined;
-    for (let t = 0; t < ROK_OKNA_MS && !xid; t += 500) {
+    let okno = "";
+    let pid = 0;
+    for (let t = 0; t < ROK_OKNA_MS && !pid; t += 500) {
       await cakaj(500);
-      const o = await okna(["--onlyvisible"], jeNase);
-      if (o?.length === 1) xid = o[0];
+      const o = await okna(["--onlyvisible"], procesNasega);
+      // okno, ki je bilo odprto ze prej, ni nase, tudi ce med cakanjem dobi isto ime
+      if (o?.length === 1 && !prej.includes(o[0]!)) pid = await procesNasega((okno = o[0]!));
     }
-    if (!xid) return false;
-    const okno = xid;
+    if (!pid) return false;
     await cakaj(2000); // vprasanje se narise po naslovu
     const oddano = await zaporednoMiska(async () => {
       if (await zaprto()) return false;
-      return (await pritisniTipke(k, okno, "Return", async () => ((await ustavljeno()) || !(await jeNase(okno)) || !(await neznana()) ? "ni okna za potrditev" : null))) === null;
+      return (await pritisniTipke(k, okno, "Return", async () => ((await ustavljeno()) || (await procesNasega(okno)) !== pid || !(await neznana()) ? "ni okna za potrditev" : null))) === null;
     });
     if (!oddano) return false;
     for (let t = 0; t < ROK_POTRDITVE_MS; t += 500) {

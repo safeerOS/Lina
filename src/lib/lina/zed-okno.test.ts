@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, realpath, rm, symlink, utimes, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { closeSync, constants, openSync } from "node:fs";
+import { chmod, lutimes, mkdir, mkdtemp, realpath, rm, symlink, utimes, writeFile } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after, beforeEach } from "node:test";
@@ -51,7 +54,7 @@ function namizje() {
     const ni = () => Promise.reject(new Error("izhod 1"));
     if (ime === "xdotool" && args[0] === "search") {
       if (!n.iskanjeDela) return ni();
-      // kot pravi xdotool: --class najde tudi po imenu primerka; brez zadetka je napaka
+      // xdotool 3.20160805 --class primerja samo razred (izmerjeno); preizkus vrne vec, ker mora razred preveriti Lina. Brez zadetka je napaka
       const id = [...n.okna].filter(([, o]) => args[1] !== "--class" || o.razred === ZED || o.razred === "drug-razred").map(([x]) => x);
       return id.length ? out(id.join("\n")) : ni();
     }
@@ -349,7 +352,8 @@ test("pogovor z drugim agentom v Zedovi bazi okno obdrzi; vprasa za to mapo in c
     const vprasano: Array<[string, number]> = [];
     assert.equal(await zapriVZedu(MAPA, { ...s.odv, agentDela: undefined, pogovorVBazi: async (m, od) => (vprasano.push([m, od]), vBazi()) }), izid);
     assert.equal(vprasano[0]![0], MAPA);
-    assert.ok(vprasano[0]![1] >= prej - 1 && vprasano[0]![1] <= Date.now());
+    // dve sekundi zadrzka: ura datotek zaostaja za Date.now()
+    assert.ok(vprasano[0]![1] >= prej - 2_001 && vprasano[0]![1] <= Date.now() - 2_000);
   }
 });
 
@@ -367,15 +371,17 @@ test("pogovor z agentom Lina v tej mapi po odprtju okna: okno ostane; stari in t
     }
     return zapriVZedu(MAPA, { ...s.odv, agentDela: undefined, pogovorVBazi: async () => false });
   };
-  const seja = (cwd: string, stanje = "dela") => JSON.stringify({ v: 1, cwd, stanje, utrip: 0 });
+  const seja = (cwd: string, stanje = "dela", id = "lina-a") => JSON.stringify({ v: 1, id, cwd, naloga: "n", korak: "k", stanje, zacetek: 1, utrip: 1, pid: 1 });
   assert.equal(await tek({}), "zaprto");
-  assert.equal(await tek({ "a.json": { vsebina: seja(MAPA), zamik: 5_000 } }), "pusceno");
-  assert.equal(await tek({ "a.json": { vsebina: seja(MAPA, "koncano"), zamik: 5_000 } }), "pusceno");
-  assert.equal(await tek({ "a.json": { vsebina: seja(MAPA), zamik: -60_000 } }), "zaprto");
-  assert.equal(await tek({ "a.json": { vsebina: seja("/ni/drugo"), zamik: 5_000 } }), "zaprto");
-  assert.equal(await tek({ "a.json": { vsebina: seja("/ni/drugo"), zamik: 5_000 }, "b.json": { vsebina: seja(MAPA), zamik: 5_000 } }), "pusceno");
+  assert.equal(await tek({ "lina-a.json": { vsebina: seja(MAPA), zamik: 5_000 } }), "pusceno");
+  assert.equal(await tek({ "lina-a.json": { vsebina: seja(MAPA, "konec"), zamik: 5_000 } }), "pusceno");
+  assert.equal(await tek({ "lina-a.json": { vsebina: seja(MAPA), zamik: -60_000 } }), "zaprto");
+  // tik po odprtju; ura datotek je malo za uro procesa
+  assert.equal(await tek({ "lina-a.json": { vsebina: seja(MAPA), zamik: -1_000 } }), "pusceno");
+  assert.equal(await tek({ "lina-a.json": { vsebina: seja("/ni/drugo"), zamik: 5_000 } }), "zaprto");
+  assert.equal(await tek({ "lina-a.json": { vsebina: seja("/ni/drugo"), zamik: 5_000 }, "lina-b.json": { vsebina: seja(MAPA, "dela", "lina-b"), zamik: 5_000 } }), "pusceno");
   // neberljiv svez zapis: lahko je lastnikov pogovor
-  assert.equal(await tek({ "a.json": { vsebina: "null", zamik: 5_000 } }), "pusceno");
+  for (const vsebina of ["null", "{", seja("/ni/drugo", "dela", "lina-tuj")]) assert.equal(await tek({ "lina-a.json": { vsebina, zamik: 5_000 } }), "pusceno", vsebina);
   assert.equal(await tek({ "a.tmp": { vsebina: "{", zamik: 5_000 } }), "zaprto");
   // mape ni = pogovora se ni bilo; mape ni mogoce prebrati = ne vemo
   const s = namizje();
@@ -389,6 +395,66 @@ test("pogovor z agentom Lina v tej mapi po odprtju okna: okno ostane; stari in t
   assert.equal(await zapriVZedu(MAPA, { ...s.odv, agentDela: undefined, pogovorVBazi: async () => false }), "zaprto");
 });
 
+test("povezava na cev ali tujo datoteko v zed-delo: branje ne obstane in povezavi ne sledi, okno ostane", { skip: process.platform === "win32" }, async (t) => {
+  const delo = path.join(root, "zed-delo");
+  const cev = path.join(root, "cev");
+  const tuja = path.join(root, "tuja.json");
+  await mkdir(delo);
+  execFileSync("mkfifo", [cev]);
+  // ce bi branje na cevi obstalo, ga pisec sprosti, sicer se proces preizkusa ne bi koncal
+  t.after(() => closeSync(openSync(cev, constants.O_RDWR | constants.O_NONBLOCK)));
+  await writeFile(tuja, JSON.stringify({ v: 1, id: "lina-a", cwd: "/ni/drugo", naloga: "n", korak: "k", stanje: "dela", zacetek: 1, utrip: 1, pid: 1 }));
+  // sveza je povezava, ne njen cilj
+  await utimes(tuja, 1, 1);
+  for (const cilj of [cev, tuja]) {
+    const s = namizje();
+    await odpri(s);
+    const pot = path.join(delo, "lina-a.json");
+    await symlink(cilj, pot);
+    const cas = new Date(Date.now() + 5_000);
+    await lutimes(pot, cas, cas);
+    const izid = zapriVZedu(MAPA, { ...s.odv, agentDela: undefined, pogovorVBazi: async () => false });
+    assert.equal(await Promise.race([izid, new Promise((r) => void setTimeout(r, 5_000, "obstalo").unref())]), "pusceno", cilj);
+    await rm(pot);
+  }
+});
+
+test("nedostopna mapa: Lina okna ne isce in ne zapre, ker ne ve, za katero mapo gre", { skip: process.platform === "win32" || process.getuid?.() === 0 }, async (t) => {
+  const zaprta = path.join(root, "zaprta");
+  await mkdir(zaprta);
+  await chmod(zaprta, 0o000);
+  t.after(() => chmod(zaprta, 0o700));
+  const s = namizje();
+  assert.equal(await pripraviOkno(root, path.join(zaprta, "stevec-1"), s.odv), null);
+  assert.equal(await zapriVZedu(path.join(zaprta, "stevec-1"), s.odv), "pusceno");
+  // svez pogovor v mapi, ki je ni mogoce razresiti: lahko je povezava na to mapo
+  await odpri(s);
+  await mkdir(path.join(root, "zed-delo"));
+  await writeFile(path.join(root, "zed-delo", "lina-a.json"), JSON.stringify({ v: 1, id: "lina-a", cwd: path.join(zaprta, "x"), naloga: "n", korak: "k", stanje: "dela", zacetek: 1, utrip: 1, pid: 1 }));
+  assert.equal(await zapriVZedu(MAPA, { ...s.odv, agentDela: undefined, pogovorVBazi: async () => false }), "pusceno");
+});
+
+test("Zedova baza se bere iz domace mape, s katero je bil Zed odprt, tudi ob zapiranju", async () => {
+  const mapaBaze = path.join(root, "dom/.local/share/zed/db/0-stable");
+  await mkdir(mapaBaze, { recursive: true });
+  const db = new DatabaseSync(path.join(mapaBaze, "db.sqlite"));
+  db.exec("CREATE TABLE kv_store(key TEXT, value TEXT); INSERT INTO kv_store VALUES ('session_id', 's'); CREATE TABLE workspaces(paths TEXT, session_id TEXT); INSERT INTO workspaces VALUES ('/ni/druga/stevec-1', 's')");
+  db.exec("CREATE TABLE sidebar_threads(folder_paths TEXT, created_at TEXT, interacted_at TEXT)");
+  const dom = path.join(root, "dom");
+  const s = namizje();
+  Object.assign(s.odv, { dom, drugaMapa: undefined });
+  assert.equal(await odpri(s), false, "druga mapa z istim imenom je odprta");
+  db.exec("DELETE FROM workspaces");
+  for (const [mapa, izid] of [["/ni/drugo", "zaprto"], [MAPA, "pusceno"]] as const) {
+    s.n.okna.delete("7");
+    assert.equal(await odpri(s), true);
+    db.prepare("INSERT INTO sidebar_threads VALUES (?, '2999-01-01', '2999-01-01')").run(mapa);
+    // klicatelj ob zapiranju doma ne pozna vec
+    assert.equal(await zapriVZedu(MAPA, { ...s.odv, dom: undefined, agentDela: undefined }), izid, mapa);
+  }
+  db.close();
+});
+
 test("mapa prek simbolne povezave: naslov in pogovor sta po pravi poti", async () => {
   const prava = path.join(root, "prava");
   const povezava = path.join(root, "povezava");
@@ -397,8 +463,8 @@ test("mapa prek simbolne povezave: naslov in pogovor sta po pravi poti", async (
   const s = namizje();
   assert.equal(await odpri(s, [["7", { ...NASE, naslov: "prava" }]], povezava), true);
   await mkdir(path.join(root, "zed-delo"));
-  const seja = path.join(root, "zed-delo", "a.json");
-  await writeFile(seja, JSON.stringify({ v: 1, cwd: povezava, stanje: "dela" }));
+  const seja = path.join(root, "zed-delo", "lina-a.json");
+  await writeFile(seja, JSON.stringify({ v: 1, id: "lina-a", cwd: povezava, naloga: "n", korak: "k", stanje: "dela", zacetek: 1, utrip: 1, pid: 1 }));
   await utimes(seja, new Date(Date.now() + 5_000), new Date(Date.now() + 5_000));
   assert.equal(await zapriVZedu(povezava, { ...s.odv, agentDela: undefined, pogovorVBazi: async () => false }), "pusceno");
   await rm(seja);
@@ -528,9 +594,9 @@ test("odpriVZedu: posnetek oken tik pred zagonom, iskanje samo po uspelem zagonu
   assert.deepEqual(await tek({ platforma: "darwin" }), ["zaupanje", "zagon"]);
   assert.deepEqual(await tek({ okolje: { WAYLAND_DISPLAY: "wayland-0" } }), ["zaupanje", "zagon"]);
   assert.deepEqual(await tek({ root: undefined }), ["zagon"]);
-  // mapa, ki je (ali je morda) ze odprta, ni v novem Lininem oknu
+  // mapa, ki je ze odprta, ni v novem Lininem oknu; ce ni znano, se Zed ne odpre
   assert.deepEqual(await tek({ zeOdprta: async () => true }), ["zaupanje", "zagon"]);
-  assert.deepEqual(await tek({ zeOdprta: async () => null }), ["zaupanje", "zagon"]);
+  assert.deepEqual(await tek({ zeOdprta: async () => null }, null), ["zaupanje"]);
   // napaka posnetka odpiranja ne ustavi
   assert.deepEqual(await tek({ pripraviOkno: async () => { throw new Error("x"); } }), ["zaupanje", "zagon"]);
 });

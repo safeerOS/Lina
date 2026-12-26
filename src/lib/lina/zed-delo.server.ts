@@ -3,9 +3,10 @@
  *
  * Agent v Zedu je locen proces, zato stanje pove prek mape podatkov: <podatki>/zed-delo/<id pogovora>.json (mapa 0700, datoteka 0600).
  * - zapisovalecDela tece v procesu agenta: zapise potezo, korak in utrip; skrivnosti in domaco pot zakrije ze pred zapisom.
- * - poveziZedSTelefonom tece v strezniku Line: datoteke bere kot nezaupane in jih pokaze kot tek »zed-<id>« po obstojeci podpisani poti
- *   (GET /agent-vprasanja). Pot projekta (cwd) na telefon nikoli ne gre, samo njeno zadnje ime.
- * Vrstice teka so dogovor s telefonom (ZedLine.kt): »Projekt: ...«, »Naloga: ...«, »Dela: <korak>« in »Čaka: <korak>«.
+ * - poveziZedSTelefonom tece v strezniku Line: datoteke bere kot nezaupane in jih pokaze na enem od 5 stalnih mest »zed-lina-1« do
+ *   »zed-lina-5« po obstojeci podpisani poti (GET /agent-vprasanja). Pot projekta (cwd) na telefon nikoli ne gre, samo njeno zadnje ime.
+ * Vrstice teka so dogovor s telefonom (ZedLine.kt): »Projekt: ...«, »Naloga: ...«, »Dela: <korak>« in »Čaka: <korak>«. Predpone so v vsakem
+ * jeziku iste (okno jih prevede, zed-vrstica.ts), korak je v jeziku vmesnika.
  * Tek »tece« samo med potezo: konec, utrip, starejsi od 60 s, ali mrtev proces ga koncajo (tek, ki tece, zadrzi tudi posodobitev Line).
  * Komentarji brez sumnikov.
  */
@@ -13,6 +14,7 @@ import { constants } from "node:fs";
 import { chmod, lstat, mkdir, readdir, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { razresiJezikUporabnika } from "./jezik.server.ts";
 import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 import { imaPosixDovoljenja } from "./platforma.server.ts";
 import { resolveDataDir, writeJson } from "./store.server.ts";
@@ -28,8 +30,11 @@ export type DeloZed = {
   stanje: (typeof STANJA)[number];
   /** Zacetek poteze in zadnji znak zivljenja (ms). */
   zacetek: number; utrip: number; pid: number;
+  /** Samo ob »caka«: od kdaj (ms) dovoljenje caka. */
+  cakaOd?: number;
 };
-export type ZapisDela = Pick<DeloZed, "id" | "cwd" | "naloga" | "korak" | "stanje">;
+/** korak in korakEn sta isti korak v obeh jezikih; zapise se tisti v jeziku vmesnika. */
+export type ZapisDela = Pick<DeloZed, "id" | "cwd" | "naloga" | "korak" | "stanje"> & { korakEn: string };
 
 const MAPA = "zed-delo";
 const ID = /^lina-[a-z0-9-]{1,60}$/;
@@ -44,24 +49,27 @@ const RAZMIK_ZAPISA_MS = 500;
 const UTRIP_MS = 15_000;
 const STARO_MS = 60_000;
 const DAN_MS = 24 * 60 * 60_000;
-/** Shramba tekov je skupna (20): pogovori v Zedu ne smejo izriniti tekov drugih nalog. */
+/** Shramba tekov je skupna (20): pogovori v Zedu ne smejo izriniti tekov drugih nalog, zato imajo tudi koncani samo teh 5 mest. */
 const NAJVEC_ODPRTIH = 5;
+/** Dovoljenje, ki caka dlje, ne pomeni, da lastnik dela: posodobitve Line ne zadrzuje vec (v Zedu caka naprej). */
+const DOLGO_CAKA_MS = 15 * 60_000;
 /** Telefon dobi zadnjih 30 vrstic: projekt in naloga (2 vrstici) se ponovita, preden bi izpadla. */
 const NAJVEC_KORAKOV_BREZ_GLAVE = 20;
 
 /** Mape absolutne poti (Linux, Windows, file://): zakrivanje pozna samo domaco mapo, te na telefon ne gredo. Ime datoteke in pot od ~ ostaneta. */
-const MAPE_POTI = /(?:file:\/{2,4}|(?<![\p{L}\p{N}_.~/…:-])\/(?=\/)|(?<![\p{L}\p{N}_.~/…-]))(?:[A-Za-z]:)?(?:[\\/][^\s\\/]+){1,40}(?=[\\/][^\s\\/])/gu;
+const MAPE_POTI = /(?:file:\/{2,4}|(?<![\p{L}\p{N}_.~/…:-])\/(?=\/)|(?<![\p{L}\p{N}_.~/…-]))(?:[A-Za-z]:)?(?:[\\/][^\s\\/]+)+(?=[\\/][^\s\\/])/gu;
+const zakrij = (b: string): string => zakrijZaPosiljanje(b, homedir()).besedilo.replace(MAPE_POTI, "…").replace(/\s+/g, " ");
 /** Zakrije pred rezom: odrezan kljuc ne bi bil vec prepoznan. */
-const kratko = (b: string, meja: number): string =>
-  Array.from(zakrijZaPosiljanje(b, homedir()).besedilo.replace(MAPE_POTI, "…").replace(/\s+/g, " ").trim()).slice(0, meja).join("");
+const kratko = (b: string, meja: number): string => Array.from(zakrij(b).trim()).slice(0, meja).join("");
 
 /* ------------------------------------------------------------------ proces agenta */
 
 /** `zapisi` nikoli ne vrze in ne caka diska; `zapri` zivim pogovorom zapise konec in pocaka na zadnji zapis (pred process.exit). */
-export function zapisovalecDela(root: string, o: { razmikMs?: number; utripMs?: number } = {}): { zapisi(d: ZapisDela): void; zapri(): Promise<void> } {
+export function zapisovalecDela(root: string, o: { razmikMs?: number; utripMs?: number; jezik?: () => Promise<"sl" | "en"> } = {}): { zapisi(d: ZapisDela): void; zapri(): Promise<void> } {
   const razmik = o.razmikMs ?? RAZMIK_ZAPISA_MS;
   const mapa = path.join(root, MAPA);
-  const dela = new Map<string, DeloZed>();
+  const jezik = o.jezik ?? (() => razresiJezikUporabnika(root));
+  const dela = new Map<string, DeloZed & { korakEn: string }>();
   const cakajo = new Set<string>();
   let vrsta: Promise<void> = Promise.resolve();
   let casovnik: ReturnType<typeof setTimeout> | undefined;
@@ -74,12 +82,16 @@ export function zapisovalecDela(root: string, o: { razmikMs?: number; utripMs?: 
       cakajo.delete(id);
       const d = dela.get(id);
       if (!d) continue;
-      if (d.stanje === "konec") dela.delete(id);
       try {
         await mkdir(mapa, { recursive: true, mode: 0o700 });
         if (!(await lstat(mapa)).isDirectory()) throw new Error("zed-delo ni mapa");
         if (imaPosixDovoljenja()) await chmod(mapa, 0o700);
-        await writeJson(mapa, `${id}.json`, { ...d, utrip: Date.now() });
+        // jezik ob vsakem zapisu: sprememba v Nastavitvah velja brez ponovnega zagona Zeda
+        const { korakEn, ...zapis } = d;
+        if ((await jezik().catch(() => "sl")) === "en") zapis.korak = korakEn;
+        await writeJson(mapa, `${id}.json`, { ...zapis, utrip: Date.now() });
+        // sele zapisan konec je konec (neuspelega ponovi utrip); med zapisom je lahko prisla nova poteza ali zapri()
+        if (zapis.stanje === "konec" && dela.get(id) === d) dela.delete(id);
       } catch (e) {
         // prikaz ne sme ustaviti dela v Zedu; naslednji utrip poskusi znova
         if (!javljeno) console.error(`lina: stanja dela v Zedu ni mogoce zapisati: ${e instanceof Error ? e.message : String(e)}`);
@@ -105,9 +117,12 @@ export function zapisovalecDela(root: string, o: { razmikMs?: number; utripMs?: 
       try {
         if (zaprt || !ID.test(d.id)) return;
         const prej = dela.get(d.id);
+        const korak = (k: string) => kratko(/[^\r\n]+/.exec(k)?.[0] ?? "", NAJVEC_KORAK);
         dela.set(d.id, {
-          v: 1, id: d.id, cwd: d.cwd, naloga: kratko(d.naloga, NAJVEC_NALOGA), korak: kratko(/[^\r\n]+/.exec(d.korak)?.[0] ?? "", NAJVEC_KORAK),
+          v: 1, id: d.id, cwd: d.cwd, naloga: kratko(d.naloga, NAJVEC_NALOGA), korak: korak(d.korak), korakEn: korak(d.korakEn),
           stanje: d.stanje, zacetek: prej && prej.stanje !== "konec" ? prej.zacetek : Date.now(), utrip: 0, pid: process.pid,
+          // vsako dovoljenje posebej: lastnik, ki odgovarja, dela
+          ...(d.stanje === "caka" ? { cakaOd: Date.now() } : {}),
         });
         sprozi(d.id);
       } catch {
@@ -141,10 +156,11 @@ function razberi(besedilo: string, id: string): DeloZed | null {
   if (!x || x.v !== 1 || x.id !== id || !jeNiz(x.cwd, NAJVEC_POT) || !path.isAbsolute(x.cwd) || !jeNiz(x.naloga, 2 * NAJVEC_NALOGA) || !jeNiz(x.korak, 2 * NAJVEC_KORAK)) return null;
   const stanje = STANJA.find((s) => s === x.stanje);
   if (!stanje || !jeCelo(x.zacetek) || !jeCelo(x.utrip) || !jeCelo(x.pid)) return null;
-  return { v: 1, id, cwd: x.cwd, naloga: x.naloga, korak: x.korak, stanje, zacetek: x.zacetek, utrip: x.utrip, pid: x.pid };
+  return { v: 1, id, cwd: x.cwd, naloga: x.naloga, korak: x.korak, stanje, zacetek: x.zacetek, utrip: x.utrip, pid: x.pid, ...(stanje === "caka" && jeCelo(x.cakaOd) ? { cakaOd: x.cakaOd } : {}) };
 }
 
-async function preberi(pot: string, id: string): Promise<DeloZed | null> {
+/** Strogo in omejeno branje enega zapisa: povezave ne odpre, na cevi ne obstane; null = ni veljaven zapis tega pogovora. */
+export async function preberiDelo(pot: string, id: string): Promise<DeloZed | null> {
   const f = await odpriBrezPovezave(pot, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
   try {
     if (!(await f.stat()).isFile()) return null;
@@ -167,8 +183,16 @@ function zivProces(pid: number): boolean {
 }
 
 /** Kaj je telefon o odprtem teku ze dobil. */
-type Odprt = { glava: string; korak: string; korakov: number };
+type Odprt = { tek: string; glava: string; korak: string; korakov: number; cakaOd?: number };
 const zveze = new Map<string, () => void>();
+/** Odprta dela v Zedu po mapi podatkov (za dolgoCakaVZedu). */
+const odprtaDela = new Map<string, ReadonlyMap<string, Odprt>>();
+
+/** Tek Zeda, v katerem dovoljenje caka tako dolgo, da posodobitve Line ne sme vec zadrzati. Brez branja diska: klice jo tekoceDelo. */
+export function dolgoCakaVZedu(root: string, tek: string, zdaj: number = Date.now()): boolean {
+  for (const t of odprtaDela.get(root)?.values() ?? []) if (t.tek === tek) return t.cakaOd !== undefined && zdaj - t.cakaOd > DOLGO_CAKA_MS;
+  return false;
+}
 
 /** Priklop ob zagonu programa (en na mapo podatkov, ponovljen ne naredi nicesar); vrne odklop, ki odprte teke konca. */
 export async function poveziZedSTelefonom(
@@ -183,28 +207,49 @@ export async function poveziZedSTelefonom(
   const zdaj = o.zdaj ?? Date.now;
   const ziv = o.ziv ?? zivProces;
   const odprti = new Map<string, Odprt>();
+  odprtaDela.set(root, odprti);
+  /** Mesta tekov, najdlje nerabljeno prvo: pogovor se vrne na svoje, nov dobi prazno, sicer najdlje prosto. */
+  const mesta: Array<{ tek: string; id: string; naloga: string }> = [];
   let ura: ReturnType<typeof setTimeout> | undefined;
   let odklopljen = false;
 
   const koncaj = (id: string, ok: boolean) => {
+    const t = odprti.get(id);
     odprti.delete(id);
-    koncajTekVLini(root, `zed-${id}`, ok);
+    if (t) koncajTekVLini(root, t.tek, ok);
+  };
+  const zasedi = (d: DeloZed): (typeof mesta)[number] & { zamenjan: boolean } => {
+    let i = mesta.findIndex((m) => m.id === d.id);
+    if (i < 0 && mesta.length < NAJVEC_ODPRTIH) i = mesta.push({ tek: `zed-lina-${mesta.length + 1}`, id: d.id, naloga: "" }) - 1;
+    if (i < 0) i = mesta.findIndex((m) => !odprti.has(m.id));
+    const [m] = mesta.splice(i, 1);
+    // isto besedilo naloge v drugem pogovoru: telefon bi mu pripisal korake prejsnjega
+    const zamenjan = m!.id !== d.id && m!.naloga === d.naloga;
+    const novo = { tek: m!.tek, id: d.id, naloga: d.naloga };
+    mesta.push(novo);
+    return { ...novo, zamenjan };
   };
 
   const pokazi = (d: DeloZed) => {
-    const tek = `zed-${d.id}`;
-    const vrstica = (b: string) => vrsticaTekaVLini(root, tek, zakrijZaPosiljanje(b, homedir()).besedilo.replace(/\s+/g, " "));
     let t = odprti.get(d.id);
+    let zamenjan = false;
     if (!t) {
-      odprti.set(d.id, (t = { glava: "", korak: "", korakov: 0 }));
+      const m = zasedi(d);
+      zamenjan = m.zamenjan;
+      odprti.set(d.id, (t = { tek: m.tek, glava: "", korak: "", korakov: 0 }));
       // brez mape: na telefon bi sla cela in nezakrita
-      odpriTekVLini(root, tek, "", false);
+      odpriTekVLini(root, m.tek, "", false);
     }
+    const { tek } = t;
+    const vrstica = (b: string) => vrsticaTekaVLini(root, tek, zakrij(b));
+    if (zamenjan) vrstica("Naloga:");
+    t.cakaOd = d.cakaOd;
     const glava = `${d.cwd}\n${d.naloga}`;
     const korak = `${d.stanje === "caka" ? "Čaka" : "Dela"}: ${d.korak}`;
     // primerja se vsebina, ne datoteka: utrip jo prepise vsakih 15 s
     if (glava === t.glava && korak === t.korak) return;
     if (glava !== t.glava || t.korakov >= NAJVEC_KORAKOV_BREZ_GLAVE) {
+      mesta.find((m) => m.id === d.id)!.naloga = d.naloga;
       vrstica(`Projekt: ${path.basename(d.cwd)}`);
       vrstica(`Naloga: ${d.naloga}`);
       t.korakov = 0;
@@ -228,13 +273,15 @@ export async function poveziZedSTelefonom(
         await unlink(pot).catch(() => undefined);
         continue;
       }
-      const d = m[1] ? await preberi(pot, m[1]).catch(() => null) : null;
+      const d = m[1] ? await preberiDelo(pot, m[1]).catch(() => null) : null;
       if (!d) continue;
       if (d.stanje === "konec") koncana.add(d.id);
       else if (Math.abs(zdaj() - d.utrip) <= STARO_MS && ziv(d.pid)) aktivna.push(d);
     }
     if (odklopljen) return;
-    const vidna = aktivna.sort((a, b) => b.zacetek - a.zacetek).slice(0, NAJVEC_ODPRTIH);
+    // ze prikazan pogovor obdrzi mesto: izrinjen bi bil na telefonu »napaka«, ceprav tece; prosta mesta dobijo najnovejsi
+    const odprt = (d: DeloZed) => Number(odprti.has(d.id));
+    const vidna = aktivna.sort((a, b) => odprt(b) - odprt(a) || b.zacetek - a.zacetek).slice(0, NAJVEC_ODPRTIH);
     for (const id of [...odprti.keys()]) if (!vidna.some((d) => d.id === id)) koncaj(id, koncana.has(id));
     for (const d of vidna) pokazi(d);
   };

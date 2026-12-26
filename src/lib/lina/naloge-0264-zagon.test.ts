@@ -1,6 +1,7 @@
 /** Lina 0.2.64, sklop nalog: zagon naloge iz pogovora in projekta (C3-a, C3-b, C3-c, C7, C10-a, NDK-1). */
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import * as nodeModule from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -236,5 +237,47 @@ describe("C3-b: »Začenjam« samo, ko naloga teče", () => {
     const osnutek = "Spoštovani, poskrbela bom za dostavo. Lep pozdrav.";
     const r = await pogovor("Napiši osnutek odgovora stranki na to stran.", osnutek, true);
     assert.ok(r.odgovor.includes(osnutek), r.odgovor);
+  });
+});
+
+describe("projekt iz pogovora in Zed", () => {
+  it("Zedove baze ni mogoce prebrati: pogovor pove, da se Zed ni odprl in zakaj; brez Zeda ali z odprtim ne pove nicesar", async () => {
+    type Kavlji = { registerHooks(k: { resolve(s: string, c: { parentURL?: string }, naprej: (s: string, c: object) => { url: string }): { url: string; shortCircuit?: boolean } }): { deregister(): void } };
+    const g = globalThis as { linaPreizkusZed?: () => Promise<boolean | null> };
+    // pogovor dobi Zed, ki okna ne odpre; besedilo in presoja naloge ostaneta prava
+    const pravi = new URL("./zed.server.ts", import.meta.url).href;
+    const kavlji = (nodeModule as unknown as Kavlji).registerHooks({
+      resolve: (s, c, naprej) => s === "./zed.server.ts" && c.parentURL?.endsWith("/asistent-pogovor.server.ts")
+        ? { url: `data:text/javascript,${encodeURIComponent(`export * from ${JSON.stringify(pravi)}; export const odpriVZedu = () => globalThis.linaPreizkusZed();`)}`, shortCircuit: true }
+        : naprej(s, c),
+    });
+    const praviFetch = globalThis.fetch;
+    try {
+      for (const [jezik, ukaz, izid, pove] of [
+        ["sl", "zaženi nalogo: popravi kodo v mapi ~/app", null, /^Zeda nisem odprla, ker iz njegove baze ne morem prebrati/],
+        ["en", "run task: fix the failing tests in the folder ~/app", null, /^I did not open Zed because I cannot read from its database/],
+        ["sl", "zaženi nalogo: popravi kodo v mapi ~/app", false, null],
+      ] as const) await vMapi(async (dir, dom) => {
+        await mkdir(path.join(dom, "app"));
+        const token = await setupOwner("geslo-test-1234", dir);
+        await shraniIzbiroJezika(jezik, token, dir);
+        await shraniLastniStreznik({ naslov: "http://127.0.0.1:3192/v1", key: "izmisljen-kljuc-preizkusa-1234", model: "auto", uporabiZaPogovor: true }, token, dir);
+        globalThis.fetch = (async () => Response.json({ choices: [{ message: { content: "Konec." }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1 } })) as typeof fetch;
+        let klicev = 0;
+        g.linaPreizkusZed = async () => (klicev++, izid);
+        await asistentPogovor(ukaz, token, dir);
+        const oZedu = async () => (JSON.parse(await readFile(path.join(dir, "asistent.json"), "utf8")) as { besedilo: string; zasebno?: boolean }[]).filter((s) => /Zed/.test(s.besedilo));
+        for (let i = 0; i < 100 && !(klicev && (izid !== null || (await oZedu()).length)); i++) await new Promise((r) => setTimeout(r, 20));
+        assert.equal(klicev, 1, "projekt je stekel in Zed je bil na vrsti");
+        const sporocila = await oZedu();
+        assert.equal(sporocila.length, pove ? 1 : 0, JSON.stringify(sporocila));
+        if (pove) assert.match(sporocila[0]!.besedilo, pove);
+        for (const n of await orkestrator(dir).seznam()) await orkestrator(dir).ustavi(n.id);
+      });
+    } finally {
+      globalThis.fetch = praviFetch;
+      kavlji.deregister();
+      delete g.linaPreizkusZed;
+    }
   });
 });

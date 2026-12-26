@@ -6,7 +6,7 @@
  * Komentarji brez sumnikov.
  */
 import { spawn } from "node:child_process";
-import { accessSync, constants, existsSync, realpathSync } from "node:fs";
+import { accessSync, constants, existsSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { zeliNovProjekt } from "./hiter-zagon-orkestratorja.server.ts";
@@ -32,21 +32,22 @@ export type OdvisnostiZeda = {
   /** Mapa podatkov Line: z njo se pred odpiranjem v nastavitve Zeda vpise agent »lina« (zed-acp.server.ts). */
   root?: string;
   /** Vpis agenta; privzeto vpisiAgentaVZed, v preizkusih z vbrizganim zagonom samo, ce je podan. */
-  pripraviAgenta?: (root: string) => Promise<unknown>;
+  pripraviAgenta?: (root: string, dom: string) => Promise<unknown>;
   /** Mapo je za nalogo ustvarila Lina ali je bila prazna: v Zedu sama potrdi »Trust and Continue« (zed-zaupanje.server.ts). */
   svezaMapa?: boolean;
   /** Priprava potrditve; privzeto pripraviZaupanjeZed, v preizkusih z vbrizganim zagonom samo, ce je podana. */
-  pripraviZaupanje?: (root: string, mapa: string) => Promise<(() => Promise<boolean>) | null>;
+  pripraviZaupanje?: (root: string, mapa: string, dom: string) => Promise<(() => Promise<boolean>) | null>;
   /** Mapa je v Zedu ze odprta (null = ni znano); privzeto odprtaVZedu (zed-zaupanje.server.ts), z vbrizganim zagonom samo, ce je podana. */
-  zeOdprta?: (mapa: string) => Promise<boolean | null>;
+  zeOdprta?: (mapa: string, dom: string) => Promise<boolean | null>;
   /** Zapis okna, da ga Lina po nalogi zapre; privzeto pripraviOkno (zed-okno.server.ts), v preizkusih z vbrizganim zagonom samo, ce je podan. */
-  pripraviOkno?: (root: string, mapa: string) => Promise<(() => Promise<boolean>) | null>;
+  pripraviOkno?: (root: string, mapa: string, dom: string) => Promise<(() => Promise<boolean>) | null>;
 };
 
 /** Zed dobi okolje brez kljucev (kot vsak program, ki ga odpre Lina): njegov terminal ga podeduje. */
 const privzetZagon = (okolje: NodeJS.ProcessEnv) => async (program: string, args: string[]) => {
   const { okoljeZagona } = await import("./odpri-program.server.ts");
-  const env = { ...okoljeZagona(okolje), HOME: okolje.HOME ?? homedir() };
+  // Lina Zedove nastavitve vpise v XDG_CONFIG_HOME (potNastavitevZeda): Zed jih mora iskati na istem mestu
+  const env = { ...okoljeZagona(okolje), HOME: okolje.HOME ?? homedir(), ...(okolje.XDG_CONFIG_HOME ? { XDG_CONFIG_HOME: okolje.XDG_CONFIG_HOME } : {}) };
   return new Promise<boolean>((resi) => {
     try {
       const otrok = spawn(program, args, { env, detached: true, stdio: "ignore", windowsHide: true, shell: false });
@@ -80,8 +81,8 @@ export function najdiZed(okolje: NodeJS.ProcessEnv = process.env, d: { izvedljiv
 const DISK = {
   izvedljiva(pot: string): boolean {
     try {
-      accessSync(pot, constants.X_OK);
-      return true;
+      accessSync(pot, constants.X_OK); // pri mapi pomeni dostop, ne programa
+      return statSync(pot).isFile();
     } catch {
       return false;
     }
@@ -95,13 +96,19 @@ const DISK = {
   },
 };
 
-async function privzetaPripravaAgenta(root: string): Promise<unknown> {
+async function privzetaPripravaAgenta(root: string, dom: string): Promise<unknown> {
   const a = await import("./zed-acp.server.ts");
-  return existsSync(a.skriptaAcp()) ? a.vpisiAgentaVZed(a.vnosZedAgenta(root)) : null;
+  return existsSync(a.skriptaAcp()) ? a.vpisiAgentaVZed(a.vnosZedAgenta(root), a.potNastavitevZeda(dom)) : null;
 }
 
-/** Odpre mapo projekta v Zedu. true = Zed se je zagnal. Nikoli ne vrze. */
-export async function odpriVZedu(mapa: string, o: OdvisnostiZeda = {}): Promise<boolean> {
+/** Za pogovor, kadar odpriVZedu vrne null. Brez Zeda ali zaslona (false) Lina o Zedu ne govori. */
+export const ZED_NI_ODPRT = {
+  sl: "Zeda nisem odprla, ker iz njegove baze ne morem prebrati, ali je mapa v njem že odprta. Naloga teče naprej brez njega.",
+  en: "I did not open Zed because I cannot read from its database whether the folder is already open in it. The task continues without it.",
+};
+
+/** Odpre mapo projekta v Zedu. true = Zed se je zagnal, null = Zed je, njegove baze pa ni mogoce prebrati. Nikoli ne vrze. */
+export async function odpriVZedu(mapa: string, o: OdvisnostiZeda = {}): Promise<boolean | null> {
   const okolje = o.okolje ?? process.env;
   // preizkusi (node --test, vitest) brez podanega zagona pravega okna ne odprejo
   // tudi okolje procesa: preizkus, ki poda svoje okolje brez oznake, ne sme odpreti okna ali pisati v prave nastavitve Zeda
@@ -109,18 +116,24 @@ export async function odpriVZedu(mapa: string, o: OdvisnostiZeda = {}): Promise<
   // mapa je en argument in ni zastavica; relativna pot bi pomenila drugo mapo kot naloga
   if (!path.isAbsolute(mapa) || mapa.includes("\0")) return false;
   if (jeLinux(o.platforma) && !okolje.DISPLAY && !okolje.WAYLAND_DISPLAY) return false;
+  const dom = okolje.HOME ?? homedir();
   const program = (o.najdi ?? (() => najdiZed(okolje)))();
   if (!program) return false;
   // Lina kot agent v Zedu: vnos agent_servers.lina; neuspeh (datoteka s komentarji, ni skripte) odpiranja ne ustavi
   const pripravi = o.pripraviAgenta ?? (o.zazeni ? null : privzetaPripravaAgenta);
-  if (o.root && pripravi) await pripravi(o.root).catch(() => undefined);
-  const zaupanje = o.pripraviZaupanje ?? (o.zazeni ? null : async (r: string, m: string) => (await import("./zed-zaupanje.server.ts")).pripraviZaupanjeZed(r, m));
-  const potrdi = o.root && o.svezaMapa && zaupanje ? await zaupanje(o.root, mapa).catch(() => null) : null;
-  const okno = o.pripraviOkno ?? (o.zazeni ? null : async (r: string, m: string) => (await import("./zed-okno.server.ts")).pripraviOkno(r, m));
-  const zeOdprta = o.zeOdprta ?? (o.zazeni ? async () => false : async (m: string) => (await import("./zed-zaupanje.server.ts")).odprtaVZedu(m));
-  const odprta = await zeOdprta(mapa).catch(() => null);
-  // zadnje pred zagonom: okno, ki ga lastnik odpre med pripravo, ni Linino; odprte (ali morda odprte) mape si ne prisvoji
-  const zapomni = odprta === false && o.root && okno && jeLinux(o.platforma) && okolje.DISPLAY ? await okno(o.root, mapa).catch(() => null) : null;
+  if (o.root && pripravi) await pripravi(o.root, dom).catch(() => undefined);
+  const zaupanje = o.pripraviZaupanje ?? (o.zazeni ? null : async (r: string, m: string, d: string) => (await import("./zed-zaupanje.server.ts")).pripraviZaupanjeZed(r, m, { dom: d }));
+  const potrdi = o.root && o.svezaMapa && zaupanje ? await zaupanje(o.root, mapa, dom).catch(() => null) : null;
+  const okno = o.pripraviOkno ?? (o.zazeni ? null : async (r: string, m: string, d: string) => (await import("./zed-okno.server.ts")).pripraviOkno(r, m, { dom: d }));
+  const zeOdprta = o.zeOdprta ?? (o.zazeni ? async () => false : async (m: string, d: string) => (await import("./zed-zaupanje.server.ts")).odprtaVZedu(m, d));
+  const odprta = await zeOdprta(mapa, dom).catch(() => null);
+  if (odprta === null) {
+    // brez -n bi lahko zamenjala vsebino lastnikovega okna, z -n bi ze odprta mapa dobila drugo
+    console.error("lina: Zeda nisem odprla, ker iz njegove baze ni mogoce prebrati, ali je mapa ze odprta");
+    return null;
+  }
+  // zadnje pred zagonom: okno, ki ga lastnik odpre med pripravo, ni Linino; ze odprte mape si ne prisvoji
+  const zapomni = !odprta && o.root && okno && jeLinux(o.platforma) && okolje.DISPLAY ? await okno(o.root, mapa, dom).catch(() => null) : null;
   // neodprta mapa bi brez -n zamenjala vsebino lastnikovega zadnjega okna; odprta bi z -n dobila se eno okno (izmerjeno 26. 12. 2026)
   const odprt = await (o.zazeni ?? privzetZagon(okolje))(program, odprta ? [mapa] : ["-n", mapa]).catch(() => false);
   // naloga na potrditev in iskanje okna ne caka

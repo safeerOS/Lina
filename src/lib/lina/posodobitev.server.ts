@@ -438,7 +438,7 @@ export type TekoceDelo = Map<unknown, RazlogCakanja>;
  * U1: kaj bi zaprtje Line zdaj prekinilo; prazno = varen trenutek. Napaka branja je »neznano«, nikoli prosto. Kljuc loci posamezno delo (ne
  * vrste): lastnikov »posodobi zdaj« velja samo za delo, ki ga je takrat videl. Naloga orkestratorja, ki caka lastnika, ne steje (stanje je na
  * disku, po zagonu se nadaljuje). Agent v svojem terminalu bi zaprtje prezivel, a steje, dokler ima terminal odprt: lastnik vidi razlog in
- * lahko posodobi takoj.
+ * lahko posodobi takoj. Dovoljenje, ki v Zedu caka dlje od 15 minut, ne steje: Zed ga nima cesa prekiniti in rok zanj ne obstaja.
  */
 export async function tekoceDelo(root: string): Promise<TekoceDelo> {
   const delo: TekoceDelo = new Map();
@@ -449,6 +449,7 @@ export async function tekoceDelo(root: string): Promise<TekoceDelo> {
     const { odgovorVTeku } = await import("./asistent-pogovor.server.ts");
     const { DATOTEKA_STANJA } = await import("./claude-naloge.server.ts");
     const { kodaTekoceZanke } = await import("./zanka-zaslona.server.ts");
+    const { dolgoCakaVZedu } = await import("./zed-delo.server.ts");
     // branje brez karantene: stanjeClaudeNalog bi pokvarjeno datoteko premaknil in vrnil prazen seznam (= prosto)
     const zapis = await readJsonFile<{ naloge?: unknown; zdruzitve?: unknown }>(root, DATOTEKA_STANJA);
     const naDisku = await tekoceNaDisku(path.join(root, MAPA_ORKESTRATORJA));
@@ -462,7 +463,7 @@ export async function tekoceDelo(root: string): Promise<TekoceDelo> {
     for (const prenos of prenosiGradenj) if (prenos.startsWith(`${root}\u0000`)) delo.set(prenos, "naloga");
     const zaslon = kodaTekoceZanke(root);
     if (zaslon !== null) delo.set(`zaslon ${zaslon}`, "naloga");
-    for (const t of stanjeVprasanjZaRoot(root).teki) if (t.stanje === "tece" && (!/^o-[a-f0-9]{16}$/.test(t.naloga) || jeZankaNalogeVTeku(t.naloga))) delo.set(t.naloga, "naloga");
+    for (const t of stanjeVprasanjZaRoot(root).teki) if (t.stanje === "tece" && (!/^o-[a-f0-9]{16}$/.test(t.naloga) || jeZankaNalogeVTeku(t.naloga)) && !dolgoCakaVZedu(root, t.naloga)) delo.set(t.naloga, "naloga");
     const naloge = zapis?.naloge ?? [];
     if (!Array.isArray(naloge)) return delo.set("neznano", "neznano");
     for (const n of naloge) if (terminalDela(n)) delo.set(`terminal ${n.pid}`, "naloga");

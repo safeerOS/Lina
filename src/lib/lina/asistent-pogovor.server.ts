@@ -758,7 +758,9 @@ async function zazeniOrkestratorIzPogovora(
     if (ciljJeLastnikov && zagon.delovnaMapa) {
       const mapaZeda = zagon.delovnaMapa;
       void import("./zed.server.ts").then(async (z) => {
-        if (!z.zahtevaProgramiranje(cilj) || !(await z.odpriVZedu(mapaZeda, { root, svezaMapa: zagon.samodejnoUstvarjena }))) return;
+        const odprt = z.zahtevaProgramiranje(cilj) && (await z.odpriVZedu(mapaZeda, { root, svezaMapa: zagon.samodejnoUstvarjena }));
+        if (odprt === null) await dodajSporociloLine(root, z.ZED_NI_ODPRT[en ? "en" : "sl"], { zasebno: false });
+        if (!odprt) return;
         const [okno, { preberiProjekt }] = await Promise.all([import("./zed-okno.server.ts"), import("./projekt.server.ts")]);
         // po fazi projekta, ne naloge: ob samodejnem nadaljevanju projekt dobi novo nalogo
         await okno.zapriKoKoncano(mapaZeda, okno.cakajKonecNaloge(async () => (await preberiProjekt(root, projekt.id))?.faza ?? null));
@@ -1614,7 +1616,7 @@ async function asistentPogovorNotranji(
     const zed = await import("./zed-posodobitev.server.ts");
     const vrsta = zed.ukazPosodobitveZeda(polnoBesedilo);
     if (vrsta === "posodobi" && !potrjuje) return zakljuci(POTRDI_V_LINI);
-    if (vrsta) return zakljuci(await zed.odgovorOZeduKmalu(vrsta, (await razresiJezikUporabnika(root)) === "en", (b) => dodajSporociloLine(root, b, { zasebno: false })));
+    if (vrsta) return zakljuci(await zed.odgovorOZeduKmalu(root, vrsta, (await razresiJezikUporabnika(root)) === "en", (b) => dodajSporociloLine(root, b, { zasebno: false })));
   }
   // »dodaj AAPL 10 v moje naložbe«: lastnikov stavek, lokalni zapis brez modela; sporocilo z vticnice OS ne spreminja nalozb
   if (potrjuje) {
