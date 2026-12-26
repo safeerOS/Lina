@@ -96,6 +96,10 @@ async function izvediZagon(dir: string | undefined, glave: Record<string, string
   await Promise.all([import("./izidi-cakajoci.server.ts"), import("./asistent-pogovor.server.ts")])
     .then(([i, a]) => i.javiPrekinjeno(resolveDataDir(dir), (b) => a.dodajSporociloLine(resolveDataDir(dir), b, { izVirov: true })))
     .catch((e) => console.error(`lina: prekinjenega dela ni bilo mogoce javiti v pogovor: ${e instanceof Error ? e.message : String(e)}`));
+  // obljubljen odgovor o posodobitvi Zeda, ki ga je prekinil konec Line; ne caka se (zed --version), brez oznake ne pogleda nicesar
+  void Promise.all([import("./zed-posodobitev.server.ts"), import("./asistent-pogovor.server.ts"), import("./jezik.server.ts")])
+    .then(async ([z, a, j]) => z.javiPrekinjenoOZedu(resolveDataDir(dir), (await j.razresiJezikUporabnika(dir)) === "en", (b) => a.dodajSporociloLine(resolveDataDir(dir), b, { zasebno: false })))
+    .catch((e) => console.error(`lina: prekinjene posodobitve Zeda ni bilo mogoce javiti v pogovor: ${e instanceof Error ? e.message : String(e)}`));
   // orkestrator (25. 11. 2026): nadaljuje naloge iz shranjenega stanja in caka konec nalog pomocnikov; napaka Turbo nastavitve ne ustavi zagona orkestratorja
   const orkestratorTece = await poskusiVecKrat("nadaljevanje orkestratorja", async () => {
     const m = await import("./orkestrator.server.ts");

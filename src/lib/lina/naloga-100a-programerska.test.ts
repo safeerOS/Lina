@@ -9,6 +9,8 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
+import fsp from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -20,12 +22,15 @@ import { nastaviOgrevanjeZaPreizkus } from "./ogrevanje-klica.server.ts";
 import { nastaviToplePovezave } from "./povezave.server.ts";
 import { NAPAK_DO_ODKLOPA, pocistiIzlocitve, zabeleziIzidModela } from "./preklop-ponudnikov.ts";
 import { vprasanjeOPotiKode } from "./projektne-poti.server.ts";
+import { callProvider } from "./providers.ts";
 import {
   izvediProgramerskoNalogo,
   nastaviProgramerskoNalogoZaPreizkus,
   pocakajProgramerskoNalogo,
+  NAJVEC_ZNAKOV_ODGOVORA,
   povzetekPreizkusov,
   pripraviMapo,
+  steviloOznak,
   zacniProgramerskoNalogo,
   zapisiVMapo,
   zaznajDatotecnoNalogo,
@@ -189,12 +194,28 @@ describe("drugi slepi pregled: nedelujoc izbrani model brez enako mocnega nadome
 
 describe("slepi pregled #3: dve nalogi hkrati", () => {
   it("drugo sporocilo med pripravo prve dobi »ze izvajam«, mapa ni deljena", async () => {
-    const { dir, token } = await pripravi();
-    const [a, b] = await Promise.all([asistentPogovor(KRATKA, token, dir), asistentPogovor(KRATKA, token, dir)]);
+    const { dir, token, dom } = await pripravi();
+    // prva naloga caka na oba odgovora: konec prve pred preverbo druge sprosti zaklep in druga se upraviceno zacne (obcasni padec, 1 od ~90)
+    let spusti = () => {};
+    const oba = new Promise<void>((r) => (spusti = r));
+    nastaviProgramerskoNalogoZaPreizkus({ dom, meje: async () => ({ prepovedane: [], podatki: dir }), zazeni: async (m, d) => (await oba, nodeTest(m, d)) });
+    const [a, b] = await Promise.all([asistentPogovor(KRATKA, token, dir), asistentPogovor(KRATKA, token, dir)]).finally(() => spusti());
     const odgovori = [besedilaLine(a).at(-1)!, besedilaLine(b).at(-1)!];
     assert.equal(odgovori.filter((x) => /izvajam sama v omejeni mapi/.test(x)).length, 1, odgovori.join(" | "));
     assert.equal(odgovori.filter((x) => /že izvajam/.test(x)).length, 1, odgovori.join(" | "));
     await pocakajProgramerskoNalogo(dir);
+    assert.equal(readdirSync(path.join(dom, "Lina-naloge")).length, 1);
+  });
+
+  it("sporocilo po koncu prve naloge zacne novo v svoji mapi (zaklep se sprosti)", async () => {
+    const { dir, token, dom } = await pripravi();
+    await asistentPogovor(KRATKA, token, dir);
+    await pocakajProgramerskoNalogo(dir);
+    await new Promise((r) => setTimeout(r, 1100)); // ime privzete mape je na sekundo natancno
+    const r = await asistentPogovor(KRATKA, token, dir);
+    assert.match(besedilaLine(r).at(-1)!, /izvajam sama v omejeni mapi/);
+    await pocakajProgramerskoNalogo(dir);
+    assert.equal(readdirSync(path.join(dom, "Lina-naloge")).length, 2);
   });
 });
 
@@ -388,13 +409,35 @@ describe("zakrita oznaka iz izhodnega filtra ne pride v Linin program", () => {
   const zakrita = filtrirajIzhod(koda, { vsebinaKlica: false }).besedilo;
   const tek = async (odgovori: string[], o: { brezTestov?: boolean; naloga?: string } = {}) => {
     const mapa = mkdtempSync(path.join(KOREN, "oznaka-"));
+    // vhodi = poziv, kot ga sestavi naloga; poslano = isti poziv po skupni poti klica, kjer izhodni filter zakrije vrednosti
     const vhodi: string[] = [];
+    const poslano: string[] = [];
     let zagonov = 0;
+    globalThis.fetch = (async (_u: unknown, i?: RequestInit) => {
+      poslano.push((JSON.parse(String(i?.body)) as { messages: { content: string }[] }).messages.at(-1)!.content);
+      return Response.json({ choices: [{ message: { content: odgovori[Math.min(poslano.length, odgovori.length) - 1]! } }] });
+    }) as typeof fetch;
     const izid = await izvediProgramerskoNalogo(o.naloga ?? "Napiši funkcijo in preizkuse z node:test.", mapa, {
-      model: async (_s, b) => (vhodi.push(filtrirajIzhod(b, { vsebinaKlica: false }).besedilo), { ok: true, text: odgovori[Math.min(vhodi.length, odgovori.length) - 1]! }),
+      model: async (system, text) => (vhodi.push(text), callProvider({ provider: "openai", model: "gpt-4.1-mini", key: "kljuc-ponudnika-test", system, text, maxTokens: 4000, najvecZnakov: NAJVEC_ZNAKOV_ODGOVORA, najvecVhoda: 30_000, vsebinaKlica: false })),
       zazeni: async (m) => (zagonov++, readFileSync(path.join(m, "b.ts"), "utf8").includes("DOBRO") ? { izpis: "  type: 'test'\n# tests 1\n# pass 1\n# fail 0", koda: 0 } : { izpis: "# tests 1\n# pass 0\n# fail 1", koda: 1 }),
       najvecObratov: 3, brezTestov: o.brezTestov });
-    return { izid, vhodi, zagonov, beri: (ime: string) => readFileSync(path.join(mapa, ime), "utf8") };
+    return { izid, vhodi, poslano, zagonov, mapa, beri: (ime: string) => readFileSync(path.join(mapa, ime), "utf8") };
+  };
+  /** Datoteke zaklenjena.ts ni mogoce odpreti za pisanje (kot EACCES; deluje tudi, ce preizkusi tecejo kot root). */
+  const zaklenjena = blok("zaklenjena.ts", "x\n");
+  const zZaklenjeno = async <T>(f: () => Promise<T>): Promise<T> => {
+    const pravi = fsp.open;
+    fsp.open = (async (p: string, ...o: []) => {
+      if (String(p).endsWith("zaklenjena.ts")) throw Object.assign(new Error("ni dovoljenja"), { code: "EACCES" });
+      return pravi(p, ...o);
+    }) as typeof fsp.open;
+    syncBuiltinESMExports();
+    try {
+      return await f();
+    } finally {
+      fsp.open = pravi;
+      syncBuiltinESMExports();
+    }
   };
   const prvi = blok("a.ts", koda) + blok("b.ts", "SLABO\n") + blok("b.test.ts", "// preizkus\n");
 
@@ -407,11 +450,46 @@ describe("zakrita oznaka iz izhodnega filtra ne pride v Linin program", () => {
   });
 
   it("spremenjena datoteka z oznako se ne zapise in model izve zakaj; indeks [KLJUC] v kodi ni oznaka", async () => {
-    const t = await tek([prvi, blok("a.ts", `${zakrita}// novo\n`), blok("a.ts", "export const a = o[KLJUC];\n") + blok("b.ts", "DOBRO\n")]);
+    const indeks = 'const KLJUC = "k";\nexport const a = o[KLJUC];\n';
+    const t = await tek([prvi, blok("a.ts", `${zakrita}// novo\n`), blok("a.ts", indeks) + blok("b.ts", "DOBRO\n")]);
     assert.match(t.vhodi[2]!, /Teh datotek nisem zapisala, .*zakrita oznaka.*: a\.ts\./);
-    assert.match(t.vhodi[2]!, /const password = ?\[GESLO\]/, "na disku in v pozivu je prejsnja razlicica");
+    assert.ok(t.vhodi[2]!.includes(koda), "na disku in v pozivu je prejsnja razlicica");
+    assert.match(t.poslano[2]!, /const password = ?\[GESLO\]/, "vrednost zakrije sele skupna pot klica");
+    assert.ok(!t.poslano[2]!.includes("vnos.trim()"));
     assert.doesNotMatch(t.vhodi[2]!, /\/\/ novo/);
-    assert.deepEqual([t.izid.uspelo, t.beri("a.ts")], [true, "export const a = o[KLJUC];\n"]);
+    assert.deepEqual([t.izid.uspelo, t.beri("a.ts")], [true, indeks]);
+    // brez imena KLJUC drugje v datoteki je to zakrita vrednost, ne indeks
+    const nedolocen = await tek([prvi, blok("a.ts", "export const a = o[KLJUC];\n") + blok("b.ts", "DOBRO\n")]);
+    assert.deepEqual([nedolocen.izid.uspelo, nedolocen.beri("a.ts")], [false, koda]);
+  });
+
+  it("vsako oznako, ki jo izhodni filter vstavi, stevec presteje, tudi za znakom, ki ga ima indeks v kodi", () => {
+    const skrite = ["-----BEGIN PRIVATE KEY-----\\nMIIabc\\n-----END PRIVATE KEY-----", `ghp_${"a1B2".repeat(9)}`, `sk-${"a1B2c3D4".repeat(5)}`, "password=hunter22", "geslo: hunter22", "https://u:p4ss@h.si/", "SI56 1910 0000 0123 438", "4111 1111 1111 1111"];
+    const pred = ["", " ", '"', "=", "(", "[", "\\n", "\\t", "a", "9", "_", "$", ")", "]", "}", ".", "/", "\\", 'config["', "x.y[", "š", "\n"];
+    let zakritih = 0;
+    for (const skrita of skrite) for (const p of pred) for (const za of ["", '"', "]", '"]', "\\n", " x"]) {
+      const r = filtrirajIzhod(p + skrita + za, { vsebinaKlica: false });
+      const k = r.kategorije.kljuc + r.kategorije.geslo + r.kategorije.iban + r.kategorije.kartica;
+      zakritih += k;
+      assert.ok(steviloOznak(r.besedilo) >= k, JSON.stringify([p, skrita.slice(0, 12), za, r.besedilo]));
+    }
+    assert.ok(zakritih > 700, String(zakritih));
+    assert.deepEqual(["const p = config[GESLO];", "const p = [[GESLO]];", "const [geslo] = process.argv;", "const GESLO = 1; x = c[GESLO];"].map(steviloOznak), [1, 1, 0, 0]);
+  });
+
+  it("oznaka v besedilu naloge: brez zakritih vrednosti sme biti v datoteki veckrat; ob zakriti vrednosti ne dovoli nobene nove", async () => {
+    // ena oznaka v nalogi, vec v kodi, ki jo naloga zahteva: prag »stevilo oznak v nalogi« bi to nalogo naredil neresljivo
+    const zakrij = 'export const zakrij = (v: string) => v.replace(/A/g, "[GESLO]").replace(/B/g, "[GESLO]");\nexport const je = (v: string) => v.includes("[GESLO]");\n';
+    for (const naloga of ["Napiši zakrij.ts, ki A in B nadomesti z [GESLO].", "Napiši zakrij.ts, ki vrne `geslo: [GESLO]`."]) {
+      const vec = await tek([blok("zakrij.ts", zakrij)], { brezTestov: true, naloga });
+      assert.deepEqual([vec.izid.uspelo, vec.beri("zakrij.ts")], [true, zakrij], naloga);
+    }
+    // ista ena oznaka in pravo geslo: v datoteki bi bila namesto vrednosti, ki jo je lastnik zapisal
+    const mesano = await tek([blok("config.yml", "password: [GESLO]\n"), blok("config.yml", "password: VPISI_GESLO\n")], { brezTestov: true, naloga: "Nastavi password=poletje2024 v config.yml; v dnevniku naj bo [GESLO]." });
+    assert.deepEqual([mesano.izid.uspelo, mesano.izid.obratov, mesano.beri("config.yml")], [true, 2, "password: VPISI_GESLO\n"]);
+    // geslo je sele v datoteki prejsnjega obrata: od takrat je oznaka spet dvoumna
+    const pozneje = await tek([blok("a.ts", koda) + "=== DATOTEKA: b.ts ===\nx", blok("a.ts", `${zakrita}// novo\n`) + blok("b.ts", "x\n")], { brezTestov: true, naloga: "Napiši a.ts in b.ts z [GESLO]." });
+    assert.deepEqual([pozneje.izid.uspelo, pozneje.beri("a.ts")], [false, koda]);
   });
 
   it("brez preizkusov: odmev ne ovira konca, izgubljena sprememba pa ni uspeh", async () => {
@@ -441,16 +519,27 @@ describe("zakrita oznaka iz izhodnega filtra ne pride v Linin program", () => {
     assert.deepEqual([popravljena.izid.uspelo, popravljena.izid.obratov], [true, 2]);
     const sprememba = await tek([prvi, blok("a.ts", `${zakrita}// novo\n`) + dobro, dobro]);
     assert.deepEqual([sprememba.izid.uspelo, sprememba.beri("a.ts")], [false, koda]);
-    assert.match(sprememba.izid.besedilo, /Nisem zapisala: a\.ts /);
+    // datoteka s prejsnjo razlicico na disku je med »Datoteke«, zato ni hkrati »Nisem zapisala«
+    assert.match(sprememba.izid.besedilo, /Sprememba ni zapisana: a\.ts \(namesto vrednosti je bila zakrita oznaka\)\..* Datoteke: a\.ts, b\.ts, b\.test\.ts\./);
+    assert.doesNotMatch(sprememba.izid.besedilo, /Nisem zapisala/);
     // uspesen tek ne velja vec, ko naslednji obrat spremeni disk in se preizkusi ne pozenejo
-    const zastarel = await tek([prvi.replace("SLABO", "DOBRO") + maska, blok("maska.ts", "x\n") + blok("b.ts", "SLABO\n") + blok("../c.ts", "x\n")]);
+    const zastarel = await zZaklenjeno(() => tek([prvi.replace("SLABO", "DOBRO") + maska, blok("maska.ts", "x\n") + blok("b.ts", "SLABO\n") + zaklenjena]));
     assert.equal(zastarel.izid.uspelo, false);
-    // nedovoljeno ime zavrne zapis (ime ne pride v porocilo), ne varovalo
-    const ime = await tek([prvi.replace("SLABO", "DOBRO") + blok("../c.ts", "[GESLO]\n"), dobro]);
-    assert.equal(ime.izid.uspelo, true);
-    assert.match(ime.vhodi[1]!, /Zapis ni uspel: ime »\.\.\/c\.ts« ni dovoljeno/);
-    const odrezano = await tek([`${prvi}=== DATOTEKA: ../d.ts ===\nx`, dobro]);
-    assert.equal(odrezano.izid.uspelo, true);
+    // nedovoljeno ime zavrne zapis, ne varovalo; konca in preizkusov v istem obratu ne ovira, lastnik ga vidi v izidu
+    const nadMapo = () => readdirSync(KOREN).filter((i) => /\.ts$/.test(i));
+    const ime = await tek([prvi.replace("SLABO", "DOBRO") + blok("../c.ts", "[GESLO]\n")]);
+    assert.deepEqual([ime.izid.uspelo, ime.izid.obratov, ime.zagonov, nadMapo()], [true, 1, 1, []]);
+    assert.match(ime.izid.besedilo, /Nedovoljena imena, pod katerimi ni datoteke: \.\.\/c\.ts\./);
+    // preizkusi ne uspejo: model v istem pozivu dobi padce in zavrnjeno ime, tudi odrezano
+    for (const [slab, drugo] of [[blok("../c.ts", "x\n"), "../c.ts"], ["=== DATOTEKA: ../d.ts ===\nx", "../d.ts"]] as const) {
+      const t = await tek([prvi + slab, dobro]);
+      assert.deepEqual([t.izid.uspelo, t.izid.obratov, t.zagonov, nadMapo(), readdirSync(t.mapa).sort()], [true, 2, 2, [], ["a.ts", "b.test.ts", "b.ts"]], drugo);
+      assert.ok(t.vhodi[1]!.includes(`Zapis ni uspel: ime »${drugo}« ni dovoljeno`) && /Preizkusi niso uspeli/.test(t.vhodi[1]!), t.vhodi[1]);
+      assert.doesNotMatch(t.vhodi[1]!, /vrni jo znova/, "nedovoljenega imena ne zahteva znova");
+    }
+    const samoOdrezano = await tek(["=== DATOTEKA: ../d.ts ===\nx", prvi.replace("SLABO", "DOBRO")]);
+    assert.match(samoOdrezano.vhodi[1]!, /ime »\.\.\/d\.ts« ni dovoljeno.*Odgovor ni imel nobenega bloka/s);
+    assert.deepEqual(nadMapo(), []);
     // brez preizkusov: datoteka, ki je model ne poslje znova, ostane manjkajoca (zakrita ali odrezana)
     for (const prva of [blok("config.yml", "password: [GESLO]\n"), "=== DATOTEKA: config.yml ===\npass"]) {
       const t = await tek([`${blok("a.md", "x\n")}${prva}`, blok("README.md", "x\n")], { brezTestov: true });
@@ -460,9 +549,116 @@ describe("zakrita oznaka iz izhodnega filtra ne pride v Linin program", () => {
     }
   });
 
-  it("ime datoteke s »povezava« ni varnostna ustavitev", async () => {
-    const t = await tek([blok("povezava.json", "{\n"), blok("povezava.json", "{}\n")], { brezTestov: true });
-    assert.deepEqual([t.izid.uspelo, t.izid.obratov, t.beri("povezava.json")], [true, 2, "{}\n"]);
+  it("vec kot 10 datotek: presezek se zapise v naslednjem obratu, tudi ce model ponovi ze zapisane; brez njega ni uspeha", async () => {
+    const vse = Array.from({ length: 13 }, (_, i) => blok(`d${String(i).padStart(2, "0")}.md`, `vsebina ${i}\n`)).join("");
+    const dopolnjeno = await tek([vse], { brezTestov: true });
+    assert.deepEqual([dopolnjeno.izid.uspelo, dopolnjeno.izid.obratov, dopolnjeno.beri("d12.md")], [true, 2, "vsebina 12\n"]);
+    assert.match(dopolnjeno.vhodi[1]!, /največ 10 datotek; teh še nisem zapisala: d10\.md, d11\.md, d12\.md\./);
+    const opusceno = await tek([vse, blok("d00.md", "drugo\n")], { brezTestov: true });
+    assert.equal(opusceno.izid.uspelo, false);
+    assert.match(opusceno.izid.besedilo, /niso zapisane vse datoteke\. Nisem zapisala: d10\.md, d11\.md, d12\.md \(več kot 10 datotek v enem odgovoru\)\./);
+    const zagonov = await tek([prvi.replace("SLABO", "DOBRO") + vse]);
+    assert.deepEqual([zagonov.izid.uspelo, zagonov.izid.obratov, zagonov.beri("d12.md")], [true, 2, "vsebina 12\n"]);
+  });
+
+  it("neveljavna datoteka ne skrije tistih za njo, nedovoljeno ime je povedano in preimenovana datoteka konca ne ovira", async () => {
+    // 26. 12. 2026: neveljaven p.json je prekinil zanko pred config.yml; ce je model popravil samo p.json, je bil izid uspeh
+    const t = await tek([blok("p.json", "{\n") + blok("config.yml", "a: 1\n"), blok("p.json", "{}\n")], { brezTestov: true });
+    assert.deepEqual([t.izid.uspelo, t.beri("p.json"), t.beri("config.yml")], [true, "{}\n", "a: 1\n"]);
+    const opuscen = await tek([blok("p.json", "{\n") + blok("config.yml", "a: 1\n"), blok("config.yml", "a: 2\n")], { brezTestov: true });
+    assert.equal(opuscen.izid.uspelo, false);
+    assert.match(opuscen.izid.besedilo, /Nisem zapisala: p\.json \(vsebina ni veljavna ali zapis ni uspel\)\./);
+    // »./config.yml« je ista datoteka kot »config.yml«, tudi odrezana
+    const pika = await tek([blok("./config.yml", "a: 1\n")], { brezTestov: true });
+    assert.deepEqual([pika.izid.uspelo, pika.beri("config.yml")], [true, "a: 1\n"]);
+    const odrezan = await tek([`${blok("a.md", "x\n")}=== DATOTEKA: ./config.yml ===\npass`, blok("a.md", "y\n")], { brezTestov: true });
+    assert.equal(odrezan.izid.uspelo, false);
+    assert.match(odrezan.izid.besedilo, /Nisem zapisala: config\.yml \(odgovor modela je bil odrezan\)/);
+    // presezek in nedovoljeno ime skupaj: pod novim imenom je na disku, naloga se konca
+    const vec = Array.from({ length: 10 }, (_, i) => blok(`e${i}.md`, "x\n")).join("") + blok("Moje navodilo.md", "x\n") + blok("zadnja.md", "x\n");
+    const nova = await tek([vec, blok("zadnja.md", "x\n") + blok("moje-navodilo.md", "x\n")], { brezTestov: true });
+    assert.deepEqual([nova.izid.uspelo, nova.beri("moje-navodilo.md")], [true, "x\n"]);
+    assert.match(nova.izid.besedilo, /Nedovoljena imena, pod katerimi ni datoteke: Moje navodilo\.md\./);
+  });
+
+  it("zelo dolgo ime datoteke ni sprejeto in porocila ne razvlece", async () => {
+    const dolgo = `${"a".repeat(5000)}.md`;
+    for (const prva of [blok(dolgo, "x\n"), `=== DATOTEKA: ${dolgo} ===\nx`]) {
+      const t = await tek([prva], { brezTestov: true });
+      assert.equal(t.izid.uspelo, false);
+      assert.ok(t.izid.besedilo.length < 700, String(t.izid.besedilo.length));
+    }
+  });
+
+  it("po uspesnem teku spremenjene in nepognane datoteke: porocilo pove prav to, ne »preizkusi ne uspejo«", async () => {
+    // zadnji obrat zapise maska.ts, druge datoteke pa ne more, zato preizkusi ne tecejo vec
+    const maska = blok("maska.ts", 'export const m = "[GESLO]";\n');
+    const t = await zZaklenjeno(() => tek([prvi.replace("SLABO", "DOBRO") + maska, blok("maska.ts", "x\n") + zaklenjena]));
+    assert.equal(t.izid.uspelo, false);
+    assert.match(t.izid.besedilo, /Po 3 obratih \(meja 3\) so se datoteke po zadnjem uspešnem teku spremenile, preizkusi na njih pa niso tekli\./);
+    assert.match(t.izid.besedilo, /Zadnji tek \(pred zadnjo spremembo datotek\): uspelo 1 od 1/);
+    assert.doesNotMatch(t.izid.besedilo, /še ne uspejo|Nisem zapisala: maska/);
+    // ponovljene, nespremenjene datoteke uspesnega teka ne razveljavijo
+    const enake = await zZaklenjeno(() => tek([prvi.replace("SLABO", "DOBRO") + maska, prvi.replace("SLABO", "DOBRO") + zaklenjena]));
+    assert.match(enake.izid.besedilo, /niso zapisane vse datoteke\. Nisem zapisala: maska\.ts .* Zadnji tek: uspelo 1 od 1/);
+  });
+
+  it("besedilo modela (ime ali vsebina) ni varnostna ustavitev: vrsto napake doloci koda", async () => {
+    const p = await tek([blok("povezava.json", "{\n"), blok("povezava.json", "{}\n")], { brezTestov: true });
+    assert.deepEqual([p.izid.uspelo, p.izid.obratov, p.beri("povezava.json")], [true, 2, "{}\n"]);
+    // napaka JSON.parse prepise vsebino, zavrnitev imena pa ime
+    for (const prva of [blok("a.json", "mapa je bila zamenjana\n"), blok("a.json", "{}\n") + blok("mapa je bila zamenjana.json", "{}\n"), blok("a.json", "{}\n") + blok("ni navadna datoteka", "{}\n")]) {
+      const t = await tek([prva, blok("a.json", "{}\n")], { brezTestov: true });
+      assert.deepEqual([t.izid.uspelo, t.izid.obratov, t.beri("a.json")], [true, 2, "{}\n"], t.izid.besedilo);
+      assert.doesNotMatch(t.izid.besedilo, /Ustavljeno/);
+    }
+  });
+
+  it("pot, zamenjana med preverbo in odprtjem, ustavi nalogo; napaka pravic je povratna informacija", async () => {
+    const pravi = fsp.lstat;
+    const mapa = mkdtempSync(path.join(KOREN, "dirka-"));
+    const zunaj = mkdtempSync(path.join(KOREN, "zunaj-dirka-"));
+    writeFileSync(path.join(zunaj, "t.ts"), "IZVIRNIK");
+    const zamenjave: Record<string, () => void> = {
+      povezava: () => symlinkSync(path.join(zunaj, "t.ts"), path.join(mapa, "a.ts")),
+      mapa: () => mkdirSync(path.join(mapa, "a.ts")),
+      "ni mape": () => rmSync(mapa, { recursive: true }),
+      "datoteka namesto mape": () => (rmSync(mapa, { recursive: true }), writeFileSync(mapa, "x")),
+    };
+    for (const [kaj, zamenjaj] of Object.entries(zamenjave)) {
+      rmSync(mapa, { recursive: true, force: true });
+      mkdirSync(mapa);
+      let klicev = 0;
+      fsp.lstat = (async (p: string) => {
+        const izid = await pravi(p).catch((e: unknown) => e);
+        if (p === path.join(mapa, "a.ts")) (klicev++, zamenjaj());
+        if (izid instanceof Error) throw izid;
+        return izid;
+      }) as typeof fsp.lstat;
+      syncBuiltinESMExports();
+      let obratov = 0;
+      try {
+        const izid = await izvediProgramerskoNalogo("Napiši a.ts.", mapa, { model: async () => (obratov++, { ok: true, text: blok("a.ts", "x\n") }), brezTestov: true, najvecObratov: 3 });
+        assert.deepEqual([izid.uspelo, obratov, klicev], [false, 1, 1], `${kaj}: ${izid.besedilo}`);
+        assert.match(izid.besedilo, /Ustavljeno: a\.ts: zapis ni uspel \(E(?:LOOP|ISDIR|NOENT|NOTDIR)\)/, kaj);
+      } finally {
+        fsp.lstat = pravi;
+        syncBuiltinESMExports();
+      }
+      assert.equal(readFileSync(path.join(zunaj, "t.ts"), "utf8"), "IZVIRNIK");
+    }
+    rmSync(mapa, { recursive: true, force: true });
+    mkdirSync(mapa);
+    assert.deepEqual(await zZaklenjeno(() => zapisiVMapo(mapa, "zaklenjena.ts", "x")), { vrsta: "zapis", razlog: "zaklenjena.ts: zapis ni uspel (EACCES)" });
+  });
+
+  it("brez preizkusov: nedovoljeno ime dobi model v popravek, konca pa ne ovira", async () => {
+    const t = await tek([blok("config.yml", "a: 1\n") + blok("../c.yml", "x\n")], { brezTestov: true });
+    assert.deepEqual([t.izid.uspelo, t.izid.obratov, readdirSync(t.mapa)], [true, 3, ["config.yml"]]);
+    assert.match(t.vhodi[1]!, /Zapis ni uspel: ime »\.\.\/c\.yml« ni dovoljeno/);
+    assert.match(t.izid.besedilo, /Nedovoljena imena, pod katerimi ni datoteke: \.\.\/c\.yml\./);
+    const samo = await tek([blok("../c.yml", "x\n")], { brezTestov: true });
+    assert.equal(samo.izid.uspelo, false, "brez ene same datoteke ni uspeha");
   });
 });
 
@@ -581,11 +777,11 @@ describe("omejena mapa: orodje ne pise izven nje", () => {
     const p = await pripraviMapo({ mapa: `${dom}/naloga` }, { dom, meje: meje(path.join(dom, "podatki")) });
     assert.ok(p.ok);
     const mapa = p.ok ? p.mapa : "";
-    assert.match((await zapisiVMapo(mapa, "../ven.ts", "x")) ?? "", /ni dovoljeno/);
-    assert.match((await zapisiVMapo(mapa, "pod/ven.ts", "x")) ?? "", /ni dovoljeno/);
+    assert.match(JSON.stringify(await zapisiVMapo(mapa, "../ven.ts", "x")), /"ime".*ni dovoljeno/);
+    assert.match(JSON.stringify(await zapisiVMapo(mapa, "pod/ven.ts", "x")), /"ime".*ni dovoljeno/);
     writeFileSync(path.join(zunaj, "tarca.ts"), "IZVIRNIK");
     symlinkSync(path.join(zunaj, "tarca.ts"), path.join(mapa, "modul.ts"));
-    assert.match((await zapisiVMapo(mapa, "modul.ts", "PREPIS")) ?? "", /ni navadna datoteka/);
+    assert.match(JSON.stringify(await zapisiVMapo(mapa, "modul.ts", "PREPIS")), /"ustavi".*ni navadna datoteka/);
     assert.equal(readFileSync(path.join(zunaj, "tarca.ts"), "utf8"), "IZVIRNIK");
 
     // koda preizkusov podtakne povezavo med obratoma: drugi obrat jo zazna in ustavi, datoteka zunaj ostane nespremenjena
@@ -607,7 +803,7 @@ describe("omejena mapa: orodje ne pise izven nje", () => {
 
     rmSync(mapa2.mapa, { recursive: true });
     symlinkSync(zunaj, mapa2.mapa);
-    assert.match((await zapisiVMapo(mapa2.mapa, "a.ts", "x")) ?? "", /zamenjana/);
+    assert.match(JSON.stringify(await zapisiVMapo(mapa2.mapa, "a.ts", "x")), /"ustavi".*zamenjana/);
     assert.equal(existsSync(path.join(zunaj, "a.ts")), false);
   });
 });
@@ -810,5 +1006,13 @@ it("Zed: ob zacetku programerske naloge se pripravljena mapa odpre v urejevalnik
   await pocakajProgramerskoNalogo(root);
   assert.equal(zaprte.length, 1);
   assert.doesNotMatch(brez, /Zed/);
+  // Zedove baze ni mogoce prebrati: lastnik v zacetnem odgovoru izve, da se Zed ni odprl in zakaj; okna ni kaj zapreti
+  for (const [i, [en, besedilo]] of ([[false, /Zeda nisem odprla, ker iz njegove baze ne morem prebrati/], [true, /I did not open Zed because I cannot read from its database/]] as const).entries()) {
+    const nepreb = await zacniProgramerskoNalogo(root, "napiši program v TypeScriptu s preizkusi", { mapa: null }, { ...odv, en, ura: () => Date.now() + 10_000 * (i + 1), zapriUrejevalnik, odpriUrejevalnik: async () => null }, async () => undefined);
+    await pocakajProgramerskoNalogo(root);
+    assert.match(nepreb, besedilo);
+    assert.doesNotMatch(nepreb, /sem odprla v|I opened/);
+  }
+  assert.equal(zaprte.length, 1);
   assert.match(brez, /Programersko nalogo izvajam sama/);
 });

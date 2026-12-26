@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { execFileSync } from "node:child_process";
-import { chmod, link, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, stat, symlink, writeFile } from "node:fs/promises";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { chmod, link, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import fsp from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
@@ -219,8 +218,79 @@ test("poskodovano stanje kljucev (ne vemo, kje so kljuci): nobena mapa ne dobi s
   for (const mapa of [projekt, path.join(d, "Kljuci")]) assert.match((await razlogMapeAcp(root, mapa, d)) ?? "DOVOLJENA", /prepovedana/, mapa);
 });
 
-test("agent v Zedu bere pravo stikalo »Ustavi vse«", async () => {
-  assert.match(await readFile(path.join(koren, "src", "lib", "lina", "zed-acp.server.ts"), "utf8"), /ustavljeno: \(\) => ustavljenoVse\(root\)/);
+test("pravi proces agenta: kodo pise oznaceni svetovalec (zakrito besedilo, brez posveta); zasebno pravilo in pravo stikalo »Ustavi vse« drzita", { skip: process.platform === "win32" }, async (t) => {
+  const { d, root, projekt } = await dom();
+  const bin = path.join(d, "bin");
+  await mkdir(bin);
+  // nadomestek programa svetovalca: zapise, kar dobi, in vrne novo datoteko z oznako iz poziva
+  await writeFile(path.join(bin, "claude"), `#!/bin/sh
+V=$(/bin/cat)
+printf 'KLIC\\n%s %s\\n' "$V" "$*" >> "${path.join(d, "klici")}"
+O=$(printf '%s' "$V $*" | /usr/bin/sed -n 's/.*=== DATOTEKA \\([a-z0-9]*\\):.*/\\1/p' | /usr/bin/head -n 1)
+printf '=== DATOTEKA %s: nova.ts ===\\n<<<VSEBINA\\n=== KONEC %s ===\\n=== ZAKLJUCENO %s ===\\n' "$O" "$O" "$O"
+`, { mode: 0o755 });
+  // drugi oznaceni (grok tece samo v peskovniku bwrap): posvet bi ga vprasal in kodo prepisal
+  await writeFile(path.join(bin, "grok"), "#!/bin/sh\n", { mode: 0o755 });
+  await writeFile(path.join(bin, "bwrap"), `#!/bin/sh\nprintf 'POSVET\\n' >> "${path.join(d, "klici")}"\necho Prepisano.\n`, { mode: 0o755 });
+  await writeFile(path.join(root, "svetovalec-narocnina"), "");
+  await writeFile(path.join(root, "svetovalec.json"), JSON.stringify({ agenti: ["claude", "grok"] }));
+  const otrok = spawn(process.execPath, ["--experimental-strip-types", "--no-warnings", path.join(koren, "scripts", "lina-acp.mts")], { env: { PATH: bin, HOME: d, TMPDIR: d, LINA_DATA: root }, stdio: ["pipe", "pipe", "ignore"] });
+  t.after(() => otrok.kill("SIGKILL"));
+  let izhod = "";
+  otrok.stdout.setEncoding("utf8").on("data", (k: string) => (izhod += k));
+  let id = 0;
+  let vprasanj = 0;
+  let predOdgovorom = async () => {};
+  const klici = async (method: string, params: unknown) => {
+    const moj = ++id;
+    let odgovorjenih = 0;
+    const prej = izhod.length;
+    otrok.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: moj, method, params })}\n`);
+    for (const rok = Date.now() + 60_000; Date.now() < rok; await new Promise((r) => setTimeout(r, 20))) {
+      const v = izhod.slice(prej, izhod.lastIndexOf("\n") + 1).split("\n").filter(Boolean).map((x) => JSON.parse(x) as Record<string, any>);
+      for (const x of v.filter((y) => y.method === "session/request_permission").slice(odgovorjenih)) {
+        odgovorjenih++;
+        vprasanj++;
+        await predOdgovorom();
+        otrok.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: x.id, result: { outcome: { outcome: "selected", optionId: "dovoli" } } })}\n`);
+      }
+      const odgovor = v.find((x) => x.id === moj && !x.method);
+      if (odgovor) return { odgovor, besedilo: JSON.stringify(v.filter((x) => x.method === "session/update")) };
+    }
+    throw new Error(`ni odgovora na ${method}`);
+  };
+  await klici("initialize", { protocolVersion: 1 });
+  const sessionId = (await klici("session/new", { cwd: projekt, mcpServers: [] })).odgovor.result.sessionId as string;
+  const vprasaj = (text: string) => klici("session/prompt", { sessionId, prompt: [{ type: "text", text }] });
+  const dnevnik = () => readFile(path.join(d, "klici"), "utf8").catch(() => "");
+  const steviloKlicev = async () => (await dnevnik()).split("\n").filter((v) => v === "KLIC").length;
+  const nova = path.join(projekt, "nova.ts");
+  const stikalo = path.join(root, "avtonomija.json");
+  // zasebno pravilo: koda projekta ne gre k svetovalcu
+  await writeFile(path.join(root, "izbira-mozganov.json"), JSON.stringify({ samodejno: true, prvi: {}, zasebnoLokalno: true }));
+  assert.match((await vprasaj("naredi nova.ts")).besedilo, /kode projekta ne pošiljam v oblak/);
+  assert.equal(await steviloKlicev(), 0);
+  await rm(path.join(root, "izbira-mozganov.json"));
+  // stikalo, kot ga zapise »Ustavi vse«, in neberljivo stikalo: brez vprasanja in brez zapisa
+  for (const vsebina of [JSON.stringify({ ustavljeno: true }), "{pokvarjeno"]) {
+    await writeFile(stikalo, vsebina);
+    assert.match((await vprasaj("naredi nova.ts")).besedilo, /Lastnik je ustavil vse/, vsebina);
+    assert.deepEqual([vprasanj, await lstat(nova).catch(() => null)], [0, null]);
+  }
+  await rm(stikalo);
+  // lastnik ustavi, ko dovoljenje ze caka: »dovoli« po tem ne zapise
+  predOdgovorom = () => writeFile(stikalo, JSON.stringify({ ustavljeno: true }));
+  assert.match((await vprasaj("naredi nova.ts")).besedilo, /Lastnik je ustavil vse/);
+  assert.deepEqual([vprasanj, await lstat(nova).catch(() => null)], [1, null]);
+  await rm(stikalo);
+  predOdgovorom = async () => {};
+  await vprasaj("naredi nova.ts, geslo je poletje2024!");
+  assert.equal(await readFile(nova, "utf8"), "<<<VSEBINA\n");
+  // oznacena sta dva, posveta (ki bi kodo prepisal) pa ni bilo
+  const vodi = (await readFile(path.join(root, "svetovanja.jsonl"), "utf8")).split("\n").filter(Boolean).map((v) => JSON.parse(v) as Record<string, unknown>);
+  assert.deepEqual([vodi.length, vodi.filter((v) => v.posvet).length], [4, 0]);
+  assert.ok(!(await dnevnik()).includes("POSVET"));
+  assert.ok((await dnevnik()).includes("[GESLO]") && !(await dnevnik()).includes("poletje2024"));
 });
 
 test("proces lina-acp.mts: na stdout samo JSON-RPC; pozdrav, seja v dovoljeni mapi, zavrnitev skrite mape; stanje dela za telefon", async () => {
@@ -480,8 +550,7 @@ test("koda projekta gre k svetovalcu brez posveta in samo, ce zasebno pravilo to
   assert.deepEqual(klici, [{ brezPosveta: true }]);
   assert.equal((await besediloPrekSvetovalca("/ni", "s", "b", { podatkiTretjih: true, brezPosveta: true }, { vodja, zasebnoDovoli: async () => false }))!.ok, false);
   assert.equal(klici.length, 1);
-  // vezava agenta: oba pogoja sta v klicu, svetovalec dobi prejeto (ze zakrito) besedilo, ne izvirnika
-  assert.match(await readFile(path.join(koren, "src/lib/lina/zed-acp.server.ts"), "utf8"), /async \(navodilo, besedilo, signal\) => .*\.besediloPrekSvetovalca\(root, navodilo, besedilo, \{ podatkiTretjih: true, kaj: "kode projekta", signal, brezPosveta: true \}\)/);
+  // vezava agenta (privzeti svetovalec v modelAcp): preizkus »pravi proces agenta«
 });
 
 test("krog 7: ob zasebnem pravilu koda projekta ne gre k ponudniku v oblaku; brez pravila gre", async () => {
@@ -507,4 +576,199 @@ test("krog 7: ob zasebnem pravilu koda projekta ne gre k ponudniku v oblaku; bre
   } finally {
     globalThis.fetch = pravi;
   }
+});
+
+test("disk: nova datoteka se pojavi cela, ob napaki ne ostane nic; dolgo ime; datoteka brez trdih povezav; zascitena pred pisanjem ostane", async () => {
+  const { projekt } = await dom();
+  const disk = diskAcp();
+  const ostanki = async () => (await readdir(projekt)).filter((i) => i !== "src");
+  // napaka med zapisom (vsebina, ki je ni mogoce zapisati): ne delna ne zacasna datoteka ne ostaneta
+  await writeFile(path.join(projekt, "src", "stara.ts"), "staro\n");
+  await assert.rejects(disk.pisi(path.join(projekt, "delna.ts"), undefined as unknown as string, true));
+  await assert.rejects(disk.pisi(path.join(projekt, "src", "stara.ts"), undefined as unknown as string, false));
+  assert.deepEqual([await ostanki(), await readdir(path.join(projekt, "src")), await readFile(path.join(projekt, "src", "stara.ts"), "utf8")], [[], ["stara.ts"], "staro\n"]);
+  // ime blizu meje 255 bajtov: zacasno ime ni daljse
+  const dolgo = path.join(projekt, `${"d".repeat(250)}.ts`);
+  await disk.pisi(dolgo, "a\n", true);
+  await disk.pisi(dolgo, "b\n", false);
+  assert.equal(await readFile(dolgo, "utf8"), "b\n");
+  // vsebina se pojavi v enem koraku: pod koncnim imenom ni nikoli prazne ali delne datoteke, trda povezava ne ostane
+  const pravi = { link: fsp.link, open: fsp.open };
+  const nova = path.join(projekt, "nova.ts");
+  let obPovezavi = "";
+  fsp.link = async (a, b) => ((obPovezavi = await readFile(a, "utf8")), assert.equal(await lstat(nova).catch(() => null), null), pravi.link(a, b));
+  syncBuiltinESMExports();
+  try {
+    await disk.pisi(nova, "cela\n", true);
+    assert.deepEqual([obPovezavi, await readFile(nova, "utf8"), (await stat(nova)).nlink, (await stat(nova)).mode & 0o777], ["cela\n", "cela\n", 1, 0o644 & ~process.umask()]);
+    // datotecni sistem brez trdih povezav: neposreden zapis; obstojece datoteke ne prepise
+    fsp.link = async () => Promise.reject(Object.assign(new Error("ni podprto"), { code: "EPERM" }));
+    syncBuiltinESMExports();
+    await disk.pisi(path.join(projekt, "fat.ts"), "fat\n", true);
+    assert.equal(await readFile(path.join(projekt, "fat.ts"), "utf8"), "fat\n");
+    await assert.rejects(disk.pisi(nova, "prepis\n", true));
+  } finally {
+    fsp.link = pravi.link;
+    syncBuiltinESMExports();
+  }
+  await assert.rejects(disk.pisi(nova, "prepis\n", true));
+  assert.equal(await readFile(nova, "utf8"), "cela\n");
+  assert.deepEqual((await ostanki()).filter((i) => i.endsWith(".tmp")), []);
+  // 0444: preimenovanje bi jo zamenjalo (skrbnik sme pisati povsod, zato tam ni kaj preveriti)
+  await chmod(nova, 0o444);
+  if (process.getuid?.() !== 0) await assert.rejects(disk.pisi(nova, "prepis\n", false));
+  if (process.getuid?.() !== 0) assert.equal(await readFile(nova, "utf8"), "cela\n");
+});
+
+test("konec procesa med link in rm: Linino zacasno ime se odstrani in datoteka je spet uporabna; vsaka druga trda povezava ostane zavrnjena", { skip: process.platform === "win32" }, async () => {
+  const { d, projekt } = await dom();
+  const disk = diskAcp();
+  const ostanek = path.join(projekt, ".lina-0123456789ab.tmp");
+  // pravi konec procesa: SIGKILL v rm, tik po link
+  const ubij = async (koda: string) => {
+    const p = spawnSync(process.execPath, ["--no-warnings", "--experimental-strip-types", "--input-type=module", "-e",
+      `import fsp from "node:fs/promises"; import { syncBuiltinESMExports } from "node:module";
+      fsp.rm = async () => process.kill(process.pid, "SIGKILL"); syncBuiltinESMExports();
+      const a = await import(${JSON.stringify(new URL("./zed-acp.server.ts", import.meta.url).href)}); ${koda}`], { encoding: "utf8", timeout: 60_000 });
+    assert.equal(p.signal, "SIGKILL", p.stderr);
+  };
+  const a = path.join(projekt, "a.ts");
+  await ubij(`await a.diskAcp().pisi(${JSON.stringify(a)}, "cela\\n", true);`);
+  assert.equal((await stat(a)).nlink, 2, "predpogoj: ostanek je");
+  assert.deepEqual(await disk.beri(a), { vrsta: "besedilo", besedilo: "cela\n" });
+  assert.deepEqual((await readdir(projekt)).filter((i) => i.endsWith(".tmp")), []);
+  await link(a, ostanek);
+  await disk.pisi(a, "nova\n", false);
+  assert.deepEqual([await readFile(a, "utf8"), await lstat(ostanek).catch(() => null)], ["nova\n", null]);
+  const f = path.join(d, "nastavitve", "settings.json");
+  const vnos = vnosZedAgenta("/podatki", "/r/lina-acp.mjs", {});
+  await ubij(`await a.vpisiAgentaVZed(${JSON.stringify(vnos)}, ${JSON.stringify(f)});`);
+  assert.equal((await stat(f)).nlink, 2, "predpogoj: ostanek je");
+  assert.equal(await vpisiAgentaVZed(vnos, f), "ze");
+  assert.deepEqual(await readdir(path.dirname(f)), ["settings.json"]);
+  // druge povezave: ime ni Linino, isto ime z drugim inodom, tretja povezava zunaj mape
+  const zavrnjena = async (kaj: string) => {
+    assert.deepEqual(await disk.beri(a), { vrsta: "neberljiva" }, kaj);
+    await assert.rejects(disk.pisi(a, "prepis\n", false), kaj);
+    assert.equal(await readFile(a, "utf8"), "nova\n", kaj);
+  };
+  for (const ime of ["b.ts", ".lina-0123.tmp", ".lina-0123456789ab.tmp.txt", "src/.lina-0123456789ab.tmp"]) {
+    await link(a, path.join(projekt, ime));
+    await zavrnjena(ime);
+    assert.equal((await stat(path.join(projekt, ime))).nlink, 2, ime);
+    await rm(path.join(projekt, ime));
+  }
+  // mapa brez pravice branja ali pisanja: zavrnitev, ne izjema
+  for (const pravice of [0o300, 0o500]) {
+    await link(a, ostanek);
+    await chmod(projekt, pravice);
+    const r = await disk.beri(a).finally(() => chmod(projekt, 0o700));
+    if (process.getuid?.() !== 0) assert.deepEqual(r, { vrsta: "neberljiva" }, pravice.toString(8));
+    await rm(ostanek, { force: true });
+  }
+  await writeFile(ostanek, "druga\n");
+  await link(a, path.join(d, "zunaj.ts"));
+  await zavrnjena("drug inode");
+  assert.equal(await readFile(ostanek, "utf8"), "druga\n");
+  await rm(ostanek);
+  await link(a, ostanek);
+  await zavrnjena("tri povezave");
+  assert.equal(await readFile(path.join(d, "zunaj.ts"), "utf8"), "nova\n");
+});
+
+test("nastavitve Zeda: XDG_CONFIG_HOME, konci vrstic datoteke, podvojen kljuc v vnosu, sprememba tik pred zamenjavo", async () => {
+  const vnos = vnosZedAgenta("/podatki", "/r/lina-acp.mjs", {});
+  const { d } = await dom();
+  const prej = [process.env.HOME, process.env.XDG_CONFIG_HOME];
+  process.env.HOME = d;
+  try {
+    const privzeta = path.join(d, ".config", "zed", "settings.json");
+    for (const [xdg, pot] of [[path.join(d, "nastavitve"), path.join(d, "nastavitve", "zed", "settings.json")], ["relativna", privzeta], ["", privzeta]] as const) {
+      process.env.XDG_CONFIG_HOME = xdg;
+      assert.equal(potNastavitevZeda(), pot);
+      assert.equal(potNastavitevZeda(path.join(d, "drug")), path.join(d, "drug", ".config", "zed", "settings.json"));
+      for (const p of ["win32", "darwin"] as const) {
+        simulacijaPlatforme.platforma = p;
+        assert.equal(potNastavitevZeda(), privzeta);
+        simulacijaPlatforme.platforma = null;
+      }
+    }
+    process.env.XDG_CONFIG_HOME = path.join(d, "nastavitve");
+    assert.equal(await vpisiAgentaVZed(vnos), "vpisano");
+    assert.deepEqual([await readdir(path.join(d, "nastavitve", "zed")), await lstat(path.join(d, ".config")).catch(() => null)], [["settings.json"], null]);
+  } finally {
+    simulacijaPlatforme.platforma = null;
+    for (const [i, ime] of ["HOME", "XDG_CONFIG_HOME"].entries()) if (prej[i] === undefined) delete process.env[ime];
+      else process.env[ime] = prej[i];
+  }
+  // CRLF: vstavljene in zamenjane vrstice imajo konce kot datoteka
+  for (const stara of ['{\r\n  "theme": "x"\r\n}\r\n', '{\r\n  "agent_servers": {}\r\n}\r\n', `{\r\n  "agent_servers": {"lina": ${JSON.stringify({ ...vnos, command: "/stari/node" })}}\r\n}\r\n`]) {
+    const nova = vstaviAgentaVJsonc(stara, vnos)!;
+    assert.ok(nova.includes("\r\n") && !/[^\r]\n/.test(nova), JSON.stringify(nova));
+    assert.equal(vstaviAgentaVJsonc(nova, vnos), "ze");
+  }
+  // podvojen kljuc v vnosu: razclenjen je Linin, uporabnikova vrstica bi pa izginila
+  const v = (vnosBesedilo: string) => vstaviAgentaVJsonc(`{"agent_servers":{"lina":${vnosBesedilo}}}`, vnos);
+  const nas = JSON.stringify({ ...vnos, command: "/stari/node" });
+  assert.equal(typeof v(nas), "string");
+  assert.equal(typeof v(JSON.stringify({ type: "custom", command: "/stari/node", args: ["/r/lina-acp.mjs"] })), "string");
+  assert.equal(v(nas.replace('"command"', '"command":"/moj/node","command"')), null);
+  assert.equal(v(nas.replace('"LINA_DATA"', '"LINA_DATA":"/moji","LINA_DATA"')), null);
+  // uporabnik shrani nastavitve, ko ima Lina novo besedilo ze pripravljeno: ostane njegovo
+  const f = path.join(d, "sprememba", "settings.json");
+  await mkdir(path.dirname(f));
+  await writeFile(f, '{"theme":"x"}');
+  const pravi = fsp.open;
+  let priprav = 0;
+  fsp.open = async (pot, ...ostalo) => {
+    if (String(pot).endsWith(".tmp") && path.dirname(String(pot)) === path.dirname(f)) (priprav++, await writeFile(f, '{"theme":"uporabnikova"}'));
+    return pravi(pot, ...ostalo);
+  };
+  syncBuiltinESMExports();
+  try {
+    assert.equal(await vpisiAgentaVZed(vnos, f), "rocno");
+  } finally {
+    fsp.open = pravi;
+    syncBuiltinESMExports();
+  }
+  assert.deepEqual([priprav, await readFile(f, "utf8"), (await readdir(path.dirname(f))).filter((i) => i.endsWith(".tmp"))], [1, '{"theme":"uporabnikova"}', []]);
+});
+
+test("dva procesa hkrati ustvarita nastavitve Zeda: drugi med ustvarjanjem prvega ne vidi trde povezave uporabnika", async () => {
+  const vnos = vnosZedAgenta("/podatki", "/r/lina-acp.mjs", {});
+  const { d } = await dom();
+  const f = path.join(d, "nove", "settings.json");
+  const pravi = fsp.rm;
+  // prvi zacasno datoteko odstrani sele cez hip: dotlej ima nova datoteka dve imeni
+  const imeni = async () => (await stat(f).catch(() => null))?.nlink === 2;
+  let prvic = true;
+  fsp.rm = async (pot, o) => {
+    if (prvic && (await imeni())) {
+      prvic = false;
+      await new Promise((r) => setTimeout(r, 60));
+    }
+    return pravi(pot, o);
+  };
+  syncBuiltinESMExports();
+  try {
+    assert.deepEqual((await Promise.all([vpisiAgentaVZed(vnos, f), vpisiAgentaVZed(vnos, f)])).sort(), ["vpisano", "ze"]);
+  } finally {
+    fsp.rm = pravi;
+    syncBuiltinESMExports();
+  }
+  assert.deepEqual(await readdir(path.dirname(f)), ["settings.json"]);
+});
+
+test("mozgani agenta: po preklicu se ne klice naslednji (ne ponudnik ne svetovalec)", async () => {
+  const klici: string[] = [];
+  for (const prvi of [true, false]) {
+    const p = new AbortController();
+    const r = await modelAcp("/ni", {
+      ponudnik: async () => (klici.push("ponudnik"), p.abort(), { ok: false, sporocilo: "x" }),
+      svetovalec: async () => (klici.push("svetovalec"), p.abort(), null),
+      svetovalciPrvi: async () => prvi,
+    })("s", "b", p.signal);
+    assert.equal(r.ok, false);
+  }
+  assert.deepEqual(klici, ["svetovalec", "ponudnik"]);
 });

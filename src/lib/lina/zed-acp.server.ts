@@ -3,14 +3,15 @@
  * mapo podatkov Line dobi iz LINA_DATA, model in kljuc prebere iz Lininih nastavitev (v nastavitvah Zeda ni nobene skrivnosti).
  * Na stdout gre samo JSON-RPC; dnevnik na stderr. Komentarji brez sumnikov.
  */
-import { constants } from "node:fs";
+import { constants, type Stats } from "node:fs";
 import { randomBytes } from "node:crypto";
-import { link, lstat, mkdir, open, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { access, link, lstat, mkdir, open, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { RezalnikVrstic } from "./lina-mcp.ts";
+import { jeLinux } from "./platforma.server.ts";
 import { resolveDataDir, zamenjajDatoteko } from "./store.server.ts";
 import { datotekaPaketa } from "./viri-paketa.server.ts";
 import { ustavljenoVse } from "./vrata-dejanj.server.ts";
@@ -27,6 +28,20 @@ const znotraj = (koren: string, p: string) => p === koren || p.startsWith(koren.
 
 /** Ena vrata za povezave: mapa (in vsi njeni predniki) je prava mapa brez simbolnih povezav. Vse stiri operacije diska gredo skoznja. */
 const brezPovezav = async (mapa: string): Promise<boolean> => (await realpath(mapa).catch(() => null)) === mapa;
+
+const zacasnoIme = (): string => `.lina-${randomBytes(6).toString("hex")}.tmp`;
+/**
+ * Konec procesa med link in rm pusti novi datoteki se Linino zacasno ime; dve povezavi pomenita, da je Lina ne bere in ne pise vec. Odstrani
+ * samo to ime (ista mapa, isti inode); klicatelj stevilo povezav prebere znova, zato vsaka druga trda povezava ostane zavrnjena (tudi ob neberljivi mapi).
+ */
+async function odstraniOstanek(pot: string, st: Stats): Promise<void> {
+  for (const ime of await readdir(path.dirname(pot)).catch(() => [])) {
+    const p = path.join(path.dirname(pot), ime);
+    if (!/^\.lina-[0-9a-f]{12}\.tmp$/.test(ime) || p === pot) continue;
+    const o = await lstat(p).catch(() => null);
+    if (o?.ino === st.ino && o.dev === st.dev) await rm(p, { force: true }).catch(() => undefined);
+  }
+}
 
 /** Razlog, zakaj Lina v mapi (cwd, ki jo poslje Zed) ne dela, ali null. Mapa je nezaupana. */
 export async function razlogMapeAcp(root: string, cwd: string, dom: string = homedir()): Promise<string | null> {
@@ -80,7 +95,11 @@ export const diskAcp = (): DiskAcp => ({
     if (f === null) return { vrsta: "ni" };
     if (f === undefined) return { vrsta: "neberljiva" };
     try {
-      const st = await f.stat();
+      let st = await f.stat();
+      if (st.nlink === 2) {
+        await odstraniOstanek(pot, st);
+        st = await f.stat();
+      }
       // trda povezava (nlink > 1): isti inode je lahko datoteka zunaj projekta
       if (!st.isFile() || st.nlink > 1 || st.size > NAJVEC_DATOTEKA_B) return { vrsta: "neberljiva" };
       const b = await f.readFile();
@@ -103,6 +122,8 @@ export const diskAcp = (): DiskAcp => ({
       await mkdir(mapa, { recursive: true });
     }
     if (!(await brezPovezav(mapa))) throw new Error("pot vsebuje simbolno povezavo");
+    // cela vsebina najprej v zacasno datoteko: konec procesa sredi zapisa ne pusti napol zapisane. Ime ni odvisno od imena cilja (meja 255 bajtov).
+    const zacasna = path.join(mapa, zacasnoIme());
     const zapisi = async (cilj: string, nacin: number) => {
       // O_EXCL: datoteka (ali cev, povezava), ki je nastala po preverbi, se ne prepise
       const f = await open(cilj, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, nacin);
@@ -118,11 +139,29 @@ export const diskAcp = (): DiskAcp => ({
         await f.close();
       }
     };
-    if (nova) return zapisi(pot, 0o644 & ~process.umask());
+    if (nova) {
+      const nacin = 0o644 & ~process.umask();
+      await zapisi(zacasna, nacin);
+      try {
+        // link obstojece datoteke ne prepise (kot O_EXCL)
+        await link(zacasna, pot);
+      } catch {
+        // datotecni sistem brez trdih povezav (FAT, nekatere omrezne mape): neposreden zapis, ki obstojece (O_EXCL) prav tako ne prepise
+        await zapisi(pot, nacin);
+      } finally {
+        await rm(zacasna, { force: true });
+      }
+      return;
+    }
     // obstojeca: zacasna datoteka in preimenovanje, da ob prekinitvi (konec stdin, poln disk) stara vsebina ostane cela
-    const st = await lstat(pot);
+    let st = await lstat(pot);
+    if (st.nlink === 2) {
+      await odstraniOstanek(pot, st);
+      st = await lstat(pot);
+    }
     if (!st.isFile() || st.nlink > 1) throw new Error("ni navadna datoteka");
-    const zacasna = path.join(mapa, `${path.basename(pot)}.lina-${randomBytes(6).toString("hex")}.tmp`);
+    // preimenovanje bi zamenjalo tudi datoteko, ki jo je uporabnik zascitil pred pisanjem (0444)
+    await access(pot, constants.W_OK);
     await zapisi(zacasna, st.mode & 0o777);
     await zamenjajDatoteko(zacasna, pot).catch(async (e: unknown) => {
       await rm(zacasna, { force: true });
@@ -241,7 +280,13 @@ export const vnosZedAgenta = (root: string, skripta: string = skriptaAcp(), okol
 });
 
 const jeZapis = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-export const potNastavitevZeda = (dom: string = homedir()): string => path.join(dom, ".config", "zed", "settings.json");
+/** Kot Zed: na Linuxu velja absolutna XDG_CONFIG_HOME, sicer ~/.config. Tuja [dom] (preizkus) spremenljivke tega procesa ne uposteva. */
+export const potNastavitevZeda = (dom: string = homedir()): string => path.join(mapaXdg("XDG_CONFIG_HOME", ".config", dom), "zed", "settings.json");
+/** Mapa po XDG, kot jo na Linuxu isce tudi Zed; tuj dom ima vedno privzeto. */
+export function mapaXdg(ime: "XDG_CONFIG_HOME" | "XDG_DATA_HOME", privzeta: string, dom: string): string {
+  const xdg = jeLinux() && dom === homedir() ? process.env[ime] : undefined;
+  return xdg && path.isAbsolute(xdg) ? xdg : path.join(dom, privzeta);
+}
 
 type Zeton = { v: string; od: number; do: number };
 /** Znacilni zetoni JSONC (brez presledkov in komentarjev); null = nezakljucen niz ali komentar. */
@@ -283,7 +328,7 @@ function vrednostJsonc(z: Zeton[]): unknown {
  * env.HTTPS_PROXY ali default_mode, bi zamenjava izbrisala; krog 7: enako dodan argument). Prosti sta samo pot programa in pot skripte,
  * ker ju zamenja nadgradnja. Vse drugo je uporabnikovo: »rocno«.
  */
-const jeNasVnos = (v: unknown): boolean => {
+const jeNasVnos = (v: unknown): v is { env?: object } => {
   if (!jeZapis(v) || !Object.keys(v).every((k) => ["type", "command", "args", "env"].includes(k))) return false;
   const { args, env } = v;
   if (v.type !== "custom" || typeof v.command !== "string" || !Array.isArray(args)) return false;
@@ -329,10 +374,12 @@ function vstavi(besedilo: string, vnos: VnosZedAgenta): string | "ze" | null {
     }
     return najden;
   };
+  // konci vrstic kot v datoteki
+  const konci = (t: string) => (besedilo.includes("\r\n") ? t.replace(/\n/g, "\r\n") : t);
   const dodaj = (b: number, ime: string, vrednost: unknown, n: number): string => {
     const p = z[b - 1];
     const vstavek = `${p.v === "{" || p.v === "," ? "" : ","}\n${" ".repeat(n)}${JSON.stringify(ime)}: ${zamik(vrednost, n)}${p.v === "{" ? `\n${" ".repeat(n - 2)}` : ""}`;
-    return besedilo.slice(0, p.do) + vstavek + besedilo.slice(p.do);
+    return besedilo.slice(0, p.do) + konci(vstavek) + besedilo.slice(p.do);
   };
   const koren = konec(0);
   const as = kljuc(0, koren, "agent_servers");
@@ -352,7 +399,9 @@ function vstavi(besedilo: string, vnos: VnosZedAgenta): string | "ze" | null {
       const kl = "{[".includes(z[l].v) ? konec(l) : l;
       // komentar v vnosu je uporabnikov: zamenjava bi ga izbrisala
       for (let i = l; i < kl; i++) if (/[^ \t\r\n]/.test(besedilo.slice(z[i].do, z[i + 1].od))) return null;
-      novo = besedilo.slice(0, z[l].od) + zamik(vnos, 4) + besedilo.slice(z[kl].do);
+      // podvojen kljuc v vnosu: razclenjen vnos je videti Linin, zamenjava pa bi izbrisala uporabnikovo vrstico
+      if (z.slice(l, kl).filter((x) => x.v === ":").length !== Object.keys({ ...stari }).length + Object.keys({ ...stari.env }).length) return null;
+      novo = besedilo.slice(0, z[l].od) + konci(zamik(vnos, 4)) + besedilo.slice(z[kl].do);
     }
   }
   // neodvisna preverba: razclenjeno novo = razclenjeno staro z vnosom lina (kljuc __proto__ in podobno: primerjava besedila JSON)
@@ -381,7 +430,7 @@ export async function vpisiAgentaVZed(vnos: VnosZedAgenta, datoteka: string = po
   if (!(await mkdir(mapa, { recursive: true }).then(() => true, () => false))) return "rocno";
   if ((await realpath(mapa).catch(() => "")) !== path.join(await realpath(path.dirname(nad)).catch(() => "\0"), path.basename(nad), path.basename(mapa))) return "rocno";
   // ustvari samo, ce datoteke (ali povezave) ni: cela vsebina v zacasno datoteko, nato link (obstojece ne prepise; datoteka se pojavi cela)
-  const zacasna = `${datoteka}.${randomBytes(6).toString("hex")}.tmp`;
+  const zacasna = path.join(mapa, zacasnoIme());
   const ustvarjena = await writeFile(zacasna, odlomekZaZed(vnos), { mode: 0o600, flag: "wx" }).then(() => link(zacasna, datoteka)).then(() => true, () => false);
   await rm(zacasna, { force: true });
   if (ustvarjena) return "vpisano";
@@ -389,7 +438,12 @@ export async function vpisiAgentaVZed(vnos: VnosZedAgenta, datoteka: string = po
   const preberi = async (): Promise<{ bajti: Buffer; nacin: number } | null> => {
     const f = await open(datoteka, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
     try {
-      const st = await f.stat();
+      let st = await f.stat();
+      // tudi, ko drug proces datoteko pravkar ustvarja (link zgoraj): njegovo zacasno ime ni vec potrebno
+      if (st.nlink === 2) {
+        await odstraniOstanek(datoteka, st);
+        st = await f.stat();
+      }
       return st.isFile() && st.nlink === 1 && st.size <= 1024 * 1024 ? { bajti: await f.readFile(), nacin: st.mode & 0o777 } : null;
     } finally {
       await f.close();

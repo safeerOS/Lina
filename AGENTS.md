@@ -2595,7 +2595,17 @@ v tuje kljuce nastavitev ne pise; `auto_update` se ne dotika.
 
 - **Agent** (`scripts/lina-acp.mts`, `zed-acp.ts` brez diska in omrezja, `zed-acp.server.ts` odvisnosti): Agent Client Protocol v1 po stdio.
   Obstojeco datoteko spremeni samo z natancnimi zamenjavami STARO -> NOVO; zapis uporabnik vidi kot razliko in ga dovoli (ali enkrat vse
-  spremembe datotek v tem pogovoru). Kar ni zapisano, Lina po odgovoru nasteje. Ukazov v Zedu ne zaganja.
+  spremembe datotek v tem pogovoru). Kar ni zapisano, Lina po odgovoru nasteje, tudi bloke, ki jih je popravljeni odgovor modela izpustil; ce
+  zapis odpade po dovoljenju, pove razlog. Ukazov v Zedu ne zaganja. Nova datoteka se pojavi cela (zacasna datoteka in `link`), datoteke brez
+  pravice pisanja Lina ne zamenja.
+- **Nevidni znaki** (izbirnik oblike pri emojiju, mehki vezaj, BOM): model jih ne dobi, zato STARO sme mimo njih samo, ce je mesto brez njih EDINO; dve
+  mesti, ki se locita le po nevidnem znaku, sta »večkrat«. Zaprti svet: zamenja se samo odsek med skupno predpono in pripono STARO in NOVO (z izbirnikom
+  oblike, ki sodi k zadnjemu znaku); ce je v njem nevidni znak ali ce ga model na robu dodanega sam napise ob ze obstojecem, je zamenjava zavrnjena
+  in model poslje manjsi STARO. Nespremenjenih znakov znotraj odseka Lina ne obnavlja. STARO, ki se z nevidnimi znaki vred ujema natancno, velja dobesedno. Zamenjava, ki
+  datoteke ne spremeni, ceprav se STARO in NOVO locita, je zavrnjena: »zapisala sem« ne sme biti neresnica.
+- **Ostanek zapisa**: konec procesa med `link` in `rm` pusti datoteki drugo ime `.lina-<12 hex>.tmp`. Ob natanko dveh povezavah Lina odstrani samo tako ime v isti
+  mapi z istim inodom in stevilo povezav prebere znova; vsaka druga trda povezava ostane zavrnjena (lahko vodi iz projekta).
+- **Imena datotek iz odgovora modela** se poenotijo ob vstopu (`./a.ts` je `a.ts`), sicer bi bila ista datoteka v seznamih in spominu dvakrat.
 - **Del datoteke z diska gre modelu samo skozi zakrivanje CELE datoteke** (`zakriteVrstice`): izrez iz sredine zasebnega kljuca nima glave, po
   kateri bi ga izhodni filter prepoznal. Izsek iz urejevalnika (neshranjen, zamaknjen ali zunaj projekta) zakrije `zakrijIzsek` po vsebini.
   Tudi zacetek velike datoteke se reze sele iz zakrite vsebine. V nastavitvah (json, yaml, env, ini ...) se zakrije vrednost ob imenih iz
@@ -2613,7 +2623,8 @@ v tuje kljuce nastavitev ne pise; `auto_update` se ne dotika.
   `zed-acp-seje.test.ts` (»zasebni kljuc«, »skrivnosti po vrsti datoteke«). Vzorec v filtru, ki dobi celo tujo datoteko, mora biti linearen (preizkus »tuja datoteka ne more ustaviti filtra«).
 - **Pogovor prezivi proces** (`zed-acp-seje.server.ts`, `<podatki>/zed-seje`): shrani se ob zacetku poteze, po vsaki zapisani datoteki in na
   koncu. Skrivnosti se odstranijo pred rezanjem. Nalaganje samo prikaze in obnovi kontekst: nedokoncane naloge nikoli ne nadaljuje samo.
-  Izklopljen spomin nalog ustavi zapis; ze shranjene pogovore uporabnik v Zedu se vidi in izbrise. Hrani se
+  Med potezo proces vsako minuto osvezi cas datoteke: tako drug proces loci delo (tudi dolgo cakanje na dovoljenje) od prekinjenega.
+  Izklopljen spomin nalog ustavi zapis nove vsebine (pogovoru, ki ga poteza konca, se umakne le oznaka »prekinjeno«); ze shranjene pogovore uporabnik v Zedu se vidi in izbrise. Hrani se
   zadnjih 1000 pogovorov; starejse Lina odstrani sama.
 - **Spomin nalog: novo dejstvo staro nadomesti** (`spomin-nalog.server.ts`; zamisel tigerless-labs/agent-memory, MIT; lastna koda): staro ostane v bazi z
   `velja_do` in `nadomescen_z`, iskanje, kazalo in vnos v model vidijo samo veljavna, izvoz in podrobnosti po ID vsa. Staro je skrito samo, dokler nadomestek
@@ -2639,14 +2650,29 @@ v tuje kljuce nastavitev ne pise; `auto_update` se ne dotika.
   ker odtis vsebine paketa ni mogoc). Razsiritev tega pravila (npr. na orodja s spletom) samo z lastnikovim »da«.
 - **»Ustavi vse«** velja tudi v Zedu: dokler je vklopljeno, Lina ne zapise nobene datoteke projekta, ne zazene streznikov MCP in ne klice
   nobenega orodja (tudi bralnega in z dovoljenjem). Preveri se pred vprasanjem in takoj po odgovoru, ker lastnik lahko ustavi, ko vprasanje ze caka.
+  Stanje, ki ga ni mogoce prebrati, je ustavljeno. Vezavo na pravo stikalo in na oznacenega svetovalca varuje preizkus pravega procesa (»pravi proces agenta«).
 - **Okno** (`zed-okno.server.ts`): Lina mapo odpre v novem oknu (`-n`), ze odprto pa brez `-n`, da ne dobi drugega okna: ali je odprta, pove
   Zedova baza (`odprtaVZedu`, samo za branje; velja tudi za mape, ki jih Zed ob zagonu obnovi). Neodprta mapa brez `-n` zamenja vsebino
-  lastnikovega zadnjega okna. Po koncu naloge zapre SAMO okno, ki ga je odprla sama in ga lastnik ni uporabil (odprta datoteka, sporocilo
+  lastnikovega zadnjega okna. Samo ENOENT pomeni »ni«: ce baze, nastavitev ali mape `.zed` ni mogoce prebrati ali ima baza drugo obliko, Lina ne ve in Zeda
+  ne odpre (`odpriVZedu` vrne null, razlog napise v pogovor: `ZED_NI_ODPRT`), okna ne zapre in zaupanja ne potrdi. Enter za »Trust and Continue« gre samo v okno, ki ima tik pred tipko se vedno isti razred, naslov in proces. Po koncu naloge zapre SAMO okno, ki ga je odprla sama in ga lastnik ni uporabil (odprta datoteka, sporocilo
   kateremukoli agentu v Zedu, terminal). Okna si ne zapomni, ce ima Zed odprto se drugo mapo z istim imenom ali baza ni berljiva: naslov ju ne loci. Okno v ospredju zapre sele, ko sta miska in tipkovnica 2 min pri miru. Okno, ki si ga deli vec nalog,
   zapre zadnja; naloga, ki se po 24 h ne konca, ga pusti; v dvomu ostane. Zapira samo `wmctrl -ic`; `xdotool windowclose` in `windowkill` okno unicita in sta prepovedana. Veljajo lastnikova stikala
   zaslona in »Ustavi vse«.
 - **Posodobitev** (`zed-posodobitev.server.ts`): samo na lastnikov ukaz v oknu Line, samo uradni arhiv v domaci mapi, samo ko je Zed zaprt.
-  Vsota z GitHuba je dokaz celovitosti, ne pristnosti. Prejsnja razlicica ostane v `zed.app.lina-prej`.
+  Med procesi jo varuje zaklep ob `zed.app` (PID in cas zagona; zaklep mrtvega procesa se prevzame takoj). Vsota z GitHuba je dokaz celovitosti, ne pristnosti. Prejsnja razlicica ostane v `zed.app.lina-prej`. Obljuba »ko bo končano, napišem tukaj« je na
+  disku (`zed-posodobi-v-teku`, s PID in casom zagona kot zaklep: druga Lina na isti mapi podatkov zive obljube ne razglasi za prekinjeno); ce jo prekine konec Line, zagon v pogovor zapise IZMERJENO stanje Zeda, nikoli domneve.
 - **Telefon** (`zed-delo.server.ts`, `ZedLine.kt`): telefon vidi projekt, nalogo in korak, nikoli vsebine datotek ali argumentov orodij. Od absolutne poti ostane ime
-  datoteke (ob presledku v poti zunaj domace mape tudi del map), pot od `~` ostane. Dovoljenja se potrdijo v Zedu. Oznake vrstic »Projekt:«, »Naloga:«, »Dela:«, »Čaka:« in ime teka `zed-<id>` so dogovor obeh datotek: spremeni ju hkrati.
+  datoteke (ob presledku v poti zunaj domace mape tudi del map), pot od `~` ostane. Dovoljenja se potrdijo v Zedu. Oznake vrstic »Projekt:«, »Naloga:«, »Dela:«, »Čaka:« in ime teka `zed-lina-1` do `zed-lina-5` so dogovor obeh datotek: spremeni ju hkrati.
+  Teka je pet STALNIH mest, ne en na pogovor: koncani pogovori bi sicer izrinili dnevnike drugih agentov (shramba jih hrani 20). Ziv pogovor mesto obdrzi, sesti
+  in naslednji pridejo na telefon, ko se eno sprosti (izrinjen bi bil »napaka«, ceprav tece). Mesto, ki ga dobi drug
+  pogovor z istim besedilom naloge, se zacne s prazno vrstico »Naloga:«, da telefon ne pokaze starih korakov. Oznake so v zapisu vedno slovenske (okno jih prevede,
+  `zed-vrstica.ts`), korak pa je v jeziku vmesnika: nov korak gre v `KORAKI_EN` (`zed-acp.ts`), sicer se koda ne prevede. Dovoljenje, ki v Zedu caka dlje od 15 min,
+  posodobitve Line ne zadrzuje vec (`dolgoCakaVZedu`).
+- **Programerska naloga** (`programerska-naloga.server.ts`, brez Zeda): datoteka, ki jo je model poslal in je ni na disku, je v porocilu z razlogom in
+  dotlej naloga ni uspela. Iz enega odgovora se zapise najvec 10 datotek, za preostale Lina prosi v naslednjem obratu. Spremenjena datoteka po zadnjem
+  teku preizkusov pomeni, da izid ne velja vec, in to je povedano.
+  Nedovoljeno ime (mapa, `../`, koncnica) preizkusov in konca ne ovira: model ga dobi v naslednjem pozivu, lastnik v izidu. Nalogo ustavi samo vrsta napake
+  `ustavi` iz `zapisiVMapo` (zamenjana mapa, povezava ali mapa namesto datoteke, tudi med preverbo in odprtjem), nikoli iskanje po besedilu: v njem sta ime in vsebina modela.
+  Oznaka filtra (`[GESLO]`, `[KLJUC]`, `[IBAN]`, `[KARTICA]`) v datoteki, ki je prej ni bilo, je izgubljena vrednost in datoteka se ne zapise. Izjemi: indeks `o[KLJUC]`, ce
+  datoteka to ime pozna tudi zunaj oklepajev, in naloga, ki oznako sama vsebuje, DOKLER filter v pozivu nicesar ne zakrije.
 - **Preizkusi** z zacasnim HOME in TMPDIR (ime brez pike) in brez kljucev v okolju; prave `~/.config/zed` in `~/.local/share/zed` ne berejo in ne pisejo.

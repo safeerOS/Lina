@@ -317,7 +317,11 @@ test("ustavljena poteza ostane v kontekstu; sporocilo s samo skrivnostjo ne ozna
   assert.equal(await zasedena({ pid: process.pid }), undefined);
   assert.equal(await zasedena({ pid: 2 ** 30 }), undefined, "mrtev proces");
   assert.equal(await zasedena({ pid: process.ppid, prekinjeno: false }), undefined);
-  assert.equal(await zasedena({ pid: process.ppid, cas: new Date(Date.now() - 11 * 60_000).toISOString() }), undefined, "star zapis: pid je lahko od drugega programa");
+  assert.equal(await zasedena({ pid: process.ppid, cas: new Date(Date.now() - 11 * 60_000).toISOString() }), -32600, "dolga poteza, ki se daje znake zivljenja");
+  const pred11 = new Date(Date.now() - 11 * 60_000);
+  assert.equal(await zasedena({ pid: process.ppid }), -32600);
+  await utimes(pot, pred11, pred11);
+  assert.equal((await c.nalozi(s)).error?.code, undefined, "star zapis: pid je lahko od drugega programa");
 }));
 
 test("shramba sama odstrani skrivnosti in ohrani vnos; poteza, ustavljena med zapisi, je v kontekstu enkrat", () => vMapi(async (d) => {
@@ -678,6 +682,8 @@ test("stanje za telefon: zacetek, branje, cakanje na dovoljenje, konec; vrstice 
   const s = await a.zacni();
   await a.poziv(s, "naredi\nb");
   assert.deepEqual(a.dela.map((x) => `${x.stanje}: ${x.korak}`), ["dela: Začenjam.", "dela: Razmišljam.", "dela: Berem: a.txt", "dela: Razmišljam.", "caka: Čakam na dovoljenje v Zedu: Nova datoteka: b.txt", "dela: Zapisujem b.txt", "dela: Zapisala sem b.txt", "konec: Končano."]);
+  // isti koraki v anglescini: katera velja, izbere prejemnik po jeziku vmesnika
+  assert.deepEqual(a.dela.map((x) => x.korakEn), ["Starting.", "Thinking.", "Reading: a.txt", "Thinking.", "Waiting for permission in Zed: New file: b.txt", "Writing b.txt", "Wrote b.txt", "Finished."]);
   assert.ok(a.dela.every((x) => x.id === s && x.cwd === CWD && x.naloga === "naredi b"));
   assert.doesNotMatch(JSON.stringify(a.dela), /SKRITA/);
   // pot, ki jo branje zavrne, in mapa priloge zunaj projekta ne gresta na telefon
@@ -711,5 +717,38 @@ test("pogovor, izbrisan v drugem oknu med potezo, se na disk ne vrne; tudi z nas
   await proces(d, { model: [] }).klici("session/delete", { sessionId: t });
   await c.poziv(t, "druga");
   await b.poziv(t, "tretja");
+  assert.deepEqual(await readdir(path.join(d, "zed-seje")), []);
+}));
+
+test("poteza daje znak zivljenja do konca; izklop spomina med potezo je ne pusti prekinjene; mapi sta 0700", () => vMapi(async (d) => {
+  const s = sejeAcp(d, 10);
+  const pot = path.join(d, "zed-seje", "lina-u.json");
+  const x = (prekinjeno: boolean, naslov = "n") => ({ id: "lina-u", cwd: CWD, naslov, cas: new Date().toISOString(), potek: [], zadnje: [], stevilka: 1, zgodovina: [{ vloga: "uporabnik" as const, besedilo: "a" }], prekinjeno });
+  const star = async () => {
+    await utimes(pot, 1000, 1000);
+    await cakaj(80);
+    return (await stat(pot)).mtimeMs < 2_000_000;
+  };
+  await mkdir(path.join(d, "zed-seje"), { mode: 0o755 });
+  await mkdir(path.join(d, "zed-dovoljenja"), { mode: 0o755 });
+  await s.shrani(x(true));
+  await dovoljenjaAcp(d).zapomni(CWD, "k");
+  if (process.platform !== "win32") for (const m of ["zed-seje", "zed-dovoljenja"]) assert.equal((await stat(path.join(d, m))).mode & 0o777, 0o700, m);
+  assert.equal(await star(), false, "med potezo");
+  await s.shrani(x(false));
+  assert.equal(await star(), true, "po koncu poteze");
+  // spomin izklopljen med potezo: oznaka pade, nova vsebina se ne zapise
+  await s.shrani(x(true));
+  await nastaviSpominNalog(false, d);
+  await s.shrani(x(false, "NOVO"));
+  const z = JSON.parse(await readFile(pot, "utf8")) as S;
+  assert.deepEqual([z.prekinjeno, z.naslov, "utrip" in z], [false, "n", false]);
+  assert.equal(await star(), true);
+  // drug proces (pogovora ne pozna) ga ob izklopljenem spominu ne spreminja; izbrisan pogovor se ne vrne
+  await writeFile(pot, JSON.stringify({ ...z, prekinjeno: true }));
+  await sejeAcp(d).shrani(x(false));
+  assert.equal((JSON.parse(await readFile(pot, "utf8")) as S).prekinjeno, true);
+  await s.izbrisi("lina-u");
+  await s.shrani(x(false));
   assert.deepEqual(await readdir(path.join(d, "zed-seje")), []);
 }));
