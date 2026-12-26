@@ -92,22 +92,24 @@ export type DiskAcp = {
   dovoljena(cwd: string, pot: string): Promise<boolean>;
   /** »ni« samo, ko datoteke res ni; vse, cesar ni mogoce prebrati kot celo besedilo UTF-8, je »neberljiva«. */
   beri(pot: string): Promise<VsebinaAcp>;
-  /** nova = datoteke ne sme biti (izkljucno ustvarjanje); sicer mora obstajati. */
-  pisi(pot: string, vsebina: string, nova: boolean): Promise<void>;
+  /** staro = vsebina, ki jo je uporabnik videl v razliki: drugacne ne prepise (SpremenjenaAcp). null = datoteke ne sme biti (izkljucno ustvarjanje). */
+  pisi(pot: string, vsebina: string, staro: string | null): Promise<void>;
   /** Relativne poti datotek projekta (omejeno stevilo). */
   seznam(cwd: string): Promise<string[]>;
 };
+/** Datoteka med preverbo in zapisom ni vec taka, kot jo je uporabnik potrdil. */
+export class SpremenjenaAcp extends Error {}
 /** Streznik MCP, kot ga poslje Zed ob session/new (prevoz stdio). */
 export type StreznikZedMcp = { name: string; command: string; args: string[]; env: Array<{ name: string; value: string }> };
 /** samoBere = streznik ga je oznacil kot bralno in brez dostopa do spleta; kljuc = odtis nastavitve streznika in celega opisa orodja. */
-export type OrodjeMcpAcp = { streznik: string; ime: string; opis: string; shema: string; samoBere?: boolean; kljuc?: string };
+export type OrodjeMcpAcp = { streznik: string; ime: string; opis: string; shema: string; samoBere?: boolean; kljuc: string };
 export type MostMcpAcp = {
   /** Povezava s strezniki (zazene jih sele tu, ne ob odpiranju pogovora) in njihova orodja; napake = strezniki, ki se niso odzvali. */
   orodja(cwd: string, strezniki: StreznikZedMcp[]): Promise<{ orodja: OrodjeMcpAcp[]; napake: string[] }>;
   /** Natancen zapis klica za prikaz; popoln = false pomeni, da ga ni mogoce pokazati celega in ga zato ni mogoce dovoliti. */
   predogled(streznik: string, orodje: string, argumenti: Record<string, unknown>): { besedilo: string; popoln: boolean; odtis: string | null };
-  /** Klic natanko tega, kar je uporabnik videl (odtis). */
-  klic(cwd: string, streznik: string, orodje: string, argumenti: Record<string, unknown>, odtis: string, signal?: AbortSignal, kljuc?: string): Promise<{ ok: boolean; besedilo: string; spremenjeno?: boolean }>;
+  /** Klic natanko tega, kar je uporabnik videl (odtis), in natanko tistega orodja (kljuc). */
+  klic(cwd: string, streznik: string, orodje: string, argumenti: Record<string, unknown>, odtis: string, signal: AbortSignal | undefined, kljuc: string): Promise<{ ok: boolean; besedilo: string; spremenjeno?: boolean }>;
 };
 export type SpominAcp = {
   /** Kratki zapisi prejsnjih pogovorov o tej mapi in lastnikova dejstva; prazno, ce je spomin izklopljen. celo = false: del se ni dal prebrati. */
@@ -202,12 +204,14 @@ export const navodiloAcp = (o: string, mcp = false): string =>
   ].join("\n");
 
 /** Relativna pot datoteke v projektu -> absolutna pot ali null (nedovoljena). */
-export function potVProjektu(cwd: string, ime: string): string | null {
+export function potVProjektu(cwd: string, ime: string, p: path.PlatformPath = path): string | null {
   // nadzorni, usmerjevalni in nevidni znaki v imenu zavedejo uporabnika v razliki (ime.txt z U+202E)
-  if (!ime || ime.length > 300 || POLOVICA.test(ime) || /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029\\:]/u.test(ime) || path.isAbsolute(ime)) return null;
+  if (!ime || ime.length > 300 || POLOVICA.test(ime) || /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029\\]/u.test(ime) || p.isAbsolute(ime)) return null;
+  // Windows: »C:x.txt« je pot na drugem pogonu, »x.txt:tok« skriti tok datoteke; na Linuxu je dvopicje navaden znak imena
+  if (p.sep === "\\" && ime.includes(":")) return null;
   const deli = ime.split("/");
   if (deli.some((d) => !d || d === ".." || d.startsWith(".") || d === "node_modules" || d !== d.trim() || d.endsWith("."))) return null;
-  return path.join(cwd, ...deli);
+  return p.join(cwd, ...deli);
 }
 
 export type ZamenjavaAcp = { staro: string; novo: string };
@@ -535,16 +539,18 @@ const VRSTICA_KODE = /[;{(]\s*$|^\s*(?:[)}\]]+[;,)]*\s*$|(?:import|from|export|c
  */
 function zakrijIzid(besedilo: string, argumenti: unknown): string {
   // izid ima lahko 4 MB: za rezom ostane dovolj, da je skrivnost na meji cela
-  const t = besedilo.slice(0, 2 * NAJVEC_IZIDA_MCP);
+  let t = besedilo.slice(0, 2 * NAJVEC_IZIDA_MCP);
   if (/^\s*(?:\{\s*"|\[\s*(?:["{]|\[\s*["{[\d]))/.test(t)) {
     // vsebina datoteke je pogosto ubezni niz v JSON; zadnji je lahko odrezan sredi ubeznega znaka
-    const nizi = t.replace(/"(?:[^"\\\n]|\\.)*(?:"|\\?$)/g, (m) => {
+    const nizi = t.replace(/"(?:[^"\\\n]|\\.)*(?:"|\\?(?=\n|$))/g, (m) => {
       if (!/\\[n"]/.test(m)) return m;
       for (const cel of [m, `${m.replace(/\\(?:u[\da-f]{0,3})?$/i, "")}"`]) try { return JSON.stringify(zakrijIzid(JSON.parse(cel), argumenti)); } catch { /* naslednja oblika */ }
       return '"[zakrito]"';
     });
     return zakriteVrstice(nizi, "izid.json", true).join("\n");
   }
+  // dodaten prehod, ne nadomestni: z < se zacneta tudi predloga ERB in dnevnik, kjer skrivnost pove ime pred dvopicjem
+  if (/^\s*<(?!!doctype html|html)/i.test(t)) t = zakriteVrstice(t, "izid.xml", true).join("\n");
   const vrstice = t.split("\n").filter((v) => v.trim());
   const delez = (r: RegExp) => vrstice.filter((v) => r.test(v)).length / vrstice.length;
   const vrsta = delez(VRSTICA_NASTAVITEV) >= 0.5 && delez(VRSTICA_KODE) < 0.1 ? "izid.yaml" : "";
@@ -574,9 +580,27 @@ export class AgentAcp {
   private stevec = 0;
   /** Zapisi iste poti (tudi iz dveh sej) tecejo zaporedno: ponovna preverba in zapis sta en korak. */
   private readonly vrste = new Map<string, Promise<unknown>>();
+  /** Proces se koncuje: nov zapis datoteke se ne zacne vec. */
+  private konecDela = false;
+  /** Zahteve v teku: ob koncu procesa mora biti pogovor zapisan, sicer v njem manjka ze zapisana datoteka. */
+  private readonly zahteve = new Set<Promise<unknown>>();
 
   constructor(o: OdvisnostiAcp) {
     this.o = o;
+  }
+
+  /** Pred koncem procesa: ze zacet zapis datoteke se dokonca, sicer v projektu ostane zacasna datoteka. */
+  async zapri(rokMs = 10_000): Promise<void> {
+    this.konecDela = true;
+    const delo = (async () => {
+      await Promise.all(this.vrste.values());
+      for (const s of this.seje.values()) s.tece?.abort();
+      await Promise.allSettled(this.zahteve);
+    })();
+    // disk, ki se ne odzove, ne sme zadrzati konca procesa
+    let ura: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([delo, new Promise((r) => (ura = setTimeout(r, rokMs)))]);
+    clearTimeout(ura);
   }
 
   /** Ena vrstica s stdin. Nikoli ne vrze. */
@@ -605,10 +629,12 @@ export class AgentAcp {
       }
       // null je po ACP (JSON-RPC) veljaven id zahteve: brez odgovora bi odjemalec cakal
       if (id !== null && typeof id !== "string" && typeof id !== "number") return this.o.poslji({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request" } });
-      void this.zahteva(s.method, params).then(
+      const zahteva = this.zahteva(s.method, params).then(
         (result) => this.o.poslji({ jsonrpc: "2.0", id, result }),
         (e: unknown) => this.o.poslji({ jsonrpc: "2.0", id, error: e instanceof NapakaAcp ? { code: e.koda, message: e.message } : { code: -32603, message: "Internal error" } }),
       );
+      this.zahteve.add(zahteva);
+      void zahteva.finally(() => this.zahteve.delete(zahteva));
       return;
     }
     if (typeof id === "string") {
@@ -722,6 +748,7 @@ export class AgentAcp {
       const tece = (seja.tece = new AbortController());
       const prej = seja.potek;
       let koncana = false;
+      let napaka = false;
       seja.poskus.clear();
       try {
         if (Array.isArray(p.prompt) && p.prompt.reduce((n: number, b: unknown) => n + (jeZapis(b) && b.type === "text" && typeof b.text === "string" ? b.text.length : 0), 0) > NAJVEC_NALOGE_ACP) {
@@ -733,14 +760,18 @@ export class AgentAcp {
       } catch (e) {
         // preklic med klicem modela ali diska ni napaka (protokol: stopReason cancelled)
         if (tece.signal.aborted) return { stopReason: "cancelled" };
+        napaka = true;
+        // ostane v pogovoru na disku: »prekinjeno« tam pomeni, da poteza se tece ali da je proces umrl, in pogovor drugemu oknu zapre
+        if (seja.naloga) this.povej(sessionId, "\n\nZaradi napake sem se ustavila, preden sem končala. Napiši »nadaljuj«, če naj poskusim znova.");
         throw e;
       } finally {
         if (seja.naloga) {
-          if (!koncana && seja.potek === prej) seja.potek = [...prej, nedokoncana(seja.zgodovina.at(-1)?.besedilo ?? "", filtrirajSkrivnosti(seja.govor), "ustavljena")].slice(-NAJVEC_POTEZ_ACP);
-          // ob napaki poteze (ne preklicu) ostane seja na disku oznacena kot prekinjena
-          await this.shrani(sessionId, seja, !koncana && !tece.signal.aborted);
+          // konec procesa sredi poteze: na disku ostane »prekinjeno«, ob odprtju pogovora Lina to pove
+          const prekinjena = this.konecDela && !koncana;
+          if (!koncana && !prekinjena && seja.potek === prej) seja.potek = [...prej, nedokoncana(seja.zgodovina.at(-1)?.besedilo ?? "", filtrirajSkrivnosti(seja.govor), "ustavljena")].slice(-NAJVEC_POTEZ_ACP);
+          await this.shrani(sessionId, seja, prekinjena);
           if (seja.govor.trim()) seja.zgodovina = [...seja.zgodovina, { vloga: "agent" as const, besedilo: rez(filtrirajSkrivnosti(seja.govor), NAJVEC_ZNAKOV_VNOSA) }].slice(-NAJVEC_VNOSOV_ZGODOVINE);
-          this.korak(sessionId, seja, tece.signal.aborted ? "Ustavljeno." : !koncana ? "Napaka." : "Končano.", "konec");
+          this.korak(sessionId, seja, tece.signal.aborted ? "Ustavljeno." : napaka ? "Napaka." : "Končano.", "konec");
         }
         seja.govor = seja.naloga = "";
         seja.tece = null;
@@ -843,10 +874,15 @@ export class AgentAcp {
     await this.shrani(sessionId, seja, true);
     const samoBesedilo = prompt.filter((b): b is { type: "text"; text: string } => jeZapis(b) && b.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n");
     if (this.o.dovoljenja && /^\s*prekli[čc]i\s+dovoljenja(\s+orodij)?\s*[.!]?\s*$/iu.test(samoBesedilo)) {
-      await this.o.dovoljenja.pozabi(seja.cwd);
-      // dovoljenja, ki jih ni bilo mogoce shraniti, in »dovoli vse spremembe« zivijo v odprtih pogovorih tega projekta
+      // dovoljenja, ki jih ni bilo mogoce shraniti, in »dovoli vse spremembe« zivijo v odprtih pogovorih tega procesa; najprej ta, ker lahko disk odpove
       for (const x of this.seje.values()) if (x.cwd === seja.cwd) { x.dovoljenaOrodja.clear(); x.vedno = false; }
-      this.povej(sessionId, "Dovoljenja v tem projektu so preklicana; pred naslednjim zapisom ali klicem orodja bom spet vprašala.");
+      try {
+        await this.o.dovoljenja.pozabi(seja.cwd);
+      } catch {
+        this.povej(sessionId, "Trajnih dovoljenj na disku nisem mogla izbrisati, zato lahko še veljajo. Preklicana so samo dovoljenja, ki so veljala do zaprtja Zeda. Napiši »prekliči dovoljenja« še enkrat.");
+        return "end_turn";
+      }
+      this.povej(sessionId, "Dovoljenja za orodja v tem projektu so preklicana, prav tako »dovoli vse spremembe« v pogovorih tega okna Zeda; pred naslednjim zapisom ali klicem orodja bom spet vprašala.");
       return "end_turn";
     }
     const orodja = await this.orodja(sessionId, seja, signal);
@@ -1079,7 +1115,7 @@ export class AgentAcp {
           await this.shrani(sessionId, seja, true);
         }
       }
-      await zapomni(b.razlaga, zapisane, [...bloki.map((d) => d.ime), ...izpuscene].filter((i) => !zapisane.includes(i)), true, { izvedene, zavrnjene: bloki.map((d) => JSON.stringify(d)).filter((v) => !izvedene.includes(v)) });
+      await zapomni(b.razlaga, zapisane, [...bloki.map((d) => d.ime), ...izpuscene].filter((i) => !zapisane.includes(i)), true, { izvedene, zavrnjene: [...bloki.map((d) => JSON.stringify(d)).filter((v) => !izvedene.includes(v)), ...(bloki.length ? izpuscene : [])] });
       if (signal.aborted) return "cancelled";
       // pojasnilo modela (»spremenila sem …«) pride pred zapisom: kar ni zapisano, mora biti povedano za njim (Linin predlog, 26. 12. 2026)
       const ne = [...bloki.slice(0, NAJVEC_DATOTEK_ACP).map((d) => d.ime), ...izpuscene].filter((i) => !zapisane.includes(i));
@@ -1150,16 +1186,17 @@ export class AgentAcp {
       return izid(text, izveden);
     };
     const kljuc = JSON.stringify([k.streznik, k.orodje]);
-    const trajna = orodje.kljuc ? this.o.dovoljenja : undefined;
+    const trajna = this.o.dovoljenja;
+    let poslan = false;
     try {
-      if (!orodje.samoBere && !seja.dovoljenaOrodja.has(kljuc) && !(await trajna?.je(seja.cwd, orodje.kljuc!).catch(() => false))) {
+      if (!orodje.samoBere && !seja.dovoljenaOrodja.has(kljuc) && !(await trajna?.je(seja.cwd, orodje.kljuc).catch(() => false))) {
         this.korak(sessionId, seja, "Čakam na dovoljenje v Zedu: orodje", "caka", ime);
         // lastnik 26. 12. 2026: »če enkrat reče lastnik, da dovoli, ima Lina dovoljenje, da naredi« - »Dovoli« velja naprej, enkratni klic je posebej
         const izbira = await this.dovoljenje(sessionId, klic, "Samo tokrat", trajna ? "Dovoli (velja naprej v tem projektu)" : "Dovoli (velja za ta pogovor)", signal);
         if (!izbira) return konec("failed", "Uporabnik klica ni dovolil. Ne ponavljaj ga.", false);
         if (await this.ustavljeno()) return konec("failed", `Klic ni bil izveden: ${USTAVLJENO}.`, false);
         if (izbira === "vedno") {
-          const shranjeno = await trajna?.zapomni(seja.cwd, orodje.kljuc!).then(() => true, () => false);
+          const shranjeno = await trajna?.zapomni(seja.cwd, orodje.kljuc).then(() => true, () => false);
           // shranjeno dovoljenje se bere z diska ob vsakem klicu: preklic velja takoj v vseh pogovorih in procesih
           if (!shranjeno) seja.dovoljenaOrodja.add(kljuc);
           if (shranjeno === true) this.povej(sessionId, `Orodja ${ime} v tem projektu ne bom več preverjala pri tebi. Prekličeš s sporočilom »prekliči dovoljenja«.\n\n`);
@@ -1170,6 +1207,7 @@ export class AgentAcp {
       if (await this.ustavljeno()) return konec("failed", `Klic ni bil izveden: ${USTAVLJENO}.`, false);
       this.korak(sessionId, seja, "Kličem orodje", "dela", ime);
       this.obvesti(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: "in_progress" });
+      poslan = true;
       const r = await dokler(mcp.klic(seja.cwd, k.streznik, k.orodje, k.argumenti, p.odtis, signal, orodje.kljuc), signal).catch(() => ({ ok: false, besedilo: "Orodje se ni odzvalo.", spremenjeno: false }));
       if (!r || signal.aborted) return konec("failed", "Preklicano; strežnik je klic morda že izvedel.");
       if (r.spremenjeno) {
@@ -1182,7 +1220,8 @@ export class AgentAcp {
       const v = Math.max(zakrit.length, r.besedilo.length) > NAJVEC_IZIDA_MCP ? `${zakrit.slice(0, NAJVEC_IZIDA_MCP).replace(/[\uD800-\uDBFF]$/, "")}\n(prvih ${NAJVEC_IZIDA_MCP} od ${r.besedilo.length} znakov)` : zakrit;
       return konec(r.ok ? "completed" : "failed", v || "(prazen izid)");
     } catch {
-      return konec("failed", "Orodje se ni odzvalo.", false);
+      // klic, ki je ze odsel, mora ostati med izvedenimi: model bi ga sicer ponovil
+      return poslan ? konec("failed", "Izida ni bilo mogoče prebrati; strežnik je klic morda že izvedel.") : konec("failed", "Klic ni bil izveden: vprašanje za dovoljenje ni uspelo.", false);
     }
   }
 
@@ -1235,6 +1274,10 @@ export class AgentAcp {
       novo = d.vsebina;
     }
     const staro = stara.vrsta === "besedilo" ? stara.besedilo : null;
+    if (staro === novo) {
+      this.povej(sessionId, `\n\nPredlog za ${ime} je enak vsebini datoteke, zato ni bilo kaj zapisati.`);
+      return false;
+    }
     // osamljen nadomestni znak se v UTF-8 zapise kot U+FFFD: zapisano ne bi bilo enako prikazanemu (pregled kroga 3)
     if (/[\ud800-\udfff]/u.test(novo)) return zavrni("Neveljavno besedilo v odgovoru modela (polovica znaka)");
     if (!d.zamenjave && steviloMask(novo)) return zavrni("Odgovor modela vsebuje zakrit ključ ponudnika ali drugo zakrito vrednost");
@@ -1244,7 +1287,6 @@ export class AgentAcp {
       this.obvesti(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status });
       return status === "completed";
     };
-    if (staro === novo) return konec("completed");
     try {
       if (!seja.vedno) {
         this.korak(sessionId, seja, staro === null ? "Čakam na dovoljenje v Zedu: Nova datoteka:" : "Čakam na dovoljenje v Zedu: Sprememba:", "caka", ime);
@@ -1261,12 +1303,13 @@ export class AgentAcp {
       // med vprasanjem je uporabnik (ali drug program, druga seja) datoteko lahko spremenil ali pot zamenjal s povezavo: zapise se
       // samo, ce je vsebina se vedno natanko tista iz razlike; preverba in zapis iste poti sta en korak v vrsti
       const ni = await this.vVrsti(abs, async (): Promise<string | null> => {
+        if (this.konecDela) return "";
         if (await this.ustavljeno()) return USTAVLJENO; // tudi brez vprasanja; pred branjem, da med preverbo vsebine in zapisom ni cakanja
         const zdaj = await this.beri(seja, abs);
         if (signal.aborted) return "";
         if (zdaj.vrsta === "neberljiva") return "datoteke ni več mogoče prebrati";
         if ((zdaj.vrsta === "besedilo" ? zdaj.besedilo : null) !== staro) return "datoteka se je medtem spremenila";
-        return this.o.disk.pisi(abs, novo, staro === null).then(() => null, () => "zapis na disk ni uspel");
+        return this.o.disk.pisi(abs, novo, staro).then(() => null, (e: unknown) => (e instanceof SpremenjenaAcp ? "datoteka se je medtem spremenila" : "zapis na disk ni uspel"));
       });
       // preklic poteze pove Zed sam; vsak drug razlog mora uporabnik izvedeti, kartica ga ne pokaze
       if (ni) this.povej(sessionId, `Ni zapisano (${ime}): ${ni}.\n\n`);

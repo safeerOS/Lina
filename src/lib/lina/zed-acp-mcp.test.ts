@@ -51,9 +51,9 @@ test("pravi streznik MCP: orodja, klic samo z odtisom prikazanega, omejeno okolj
     assert.equal(p.popoln, true);
     assert.equal((await klic("okolje", { q: "drugo" }, p.odtis!)).ok, false);
     assert.doesNotMatch(await readFile(dnevnik, "utf8"), /klic/);
-    // brez kljuca orodja, ki ga je uporabnik videl, se klic ne izvede
-    const brezKljuca = await m.klic(d, "Moj-streznik", "okolje", a, p.odtis!);
-    assert.deepEqual([brezKljuca.ok, brezKljuca.spremenjeno], [false, true]);
+    // s kljucem, ki ni kljuc orodja, ki ga je uporabnik videl, se klic ne izvede
+    const drugKljuc = await m.klic(d, "Moj-streznik", "okolje", a, p.odtis!, undefined, "drug");
+    assert.deepEqual([drugKljuc.ok, drugKljuc.spremenjeno], [false, true]);
     assert.doesNotMatch(await readFile(dnevnik, "utf8"), /klic/);
     const izid = await klic("okolje", a, p.odtis!);
     const okolje = JSON.parse(izid.besedilo) as Record<string, string>;
@@ -215,12 +215,12 @@ test("ukaz, ki ga ni, poteze ne zadrzi", () => vMapi(async (d) => {
   await m.zapri();
 }));
 
-test("signal agentu zapre tudi streznik, ki SIGTERM in konec vhoda prezre", { skip: process.platform === "win32" }, () => vMapi(async (d) => {
+test("signal ali neujeta napaka agentu zapre tudi streznik, ki SIGTERM in konec vhoda prezre", { skip: process.platform === "win32" }, () => vMapi(async (d) => {
   const [skripta, dnevnik] = [path.join(d, "s.cjs"), path.join(d, "dnevnik")];
   await writeFile(skripta, POCASEN);
-  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
+  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP", "SIGUSR2"] as const) {
     await rm(dnevnik, { force: true });
-    const a = spawn(process.execPath, ["--experimental-strip-types", "--no-warnings", fileURLToPath(new URL("../../../scripts/lina-acp.mts", import.meta.url))], { env: { PATH: process.env.PATH, HOME: d, TMPDIR: d, LINA_DATA: path.join(d, "podatki") }, stdio: ["pipe", "pipe", "ignore"] });
+    const a = spawn(process.execPath, ["--experimental-strip-types", "--no-warnings", fileURLToPath(new URL("../../../scripts/lina-acp.mts", import.meta.url))], { env: { PATH: process.env.PATH, HOME: d, TMPDIR: d, LINA_DATA: path.join(d, "podatki"), NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent('process.on("SIGUSR2",()=>{throw new Error("preizkus")})')}` }, stdio: ["pipe", "pipe", "ignore"] });
     try {
       const konec = new Promise((r) => a.once("exit", r));
       const projekt = path.join(d, "projekt");
@@ -235,7 +235,7 @@ test("signal agentu zapre tudi streznik, ki SIGTERM in konec vhoda prezre", { sk
       assert.ok(await pocakaj(async () => /zagon/.test(await readFile(dnevnik, "utf8").catch(() => "")), 15_000));
       const pid = Number(/zagon (\d+)/.exec(await readFile(dnevnik, "utf8"))![1]);
       a.kill(signal);
-      await konec;
+      assert.equal(await konec, signal === "SIGUSR2" ? 1 : 0, signal);
       const umrl = await pocakaj(async () => !zivPid(pid), 1000);
       if (!umrl) process.kill(pid, "SIGKILL");
       assert.ok(umrl, signal);
@@ -333,7 +333,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (v
   try {
     const s = { name: "s", command: process.execPath, args: [skripta], env: [] };
     const [prvo] = (await m.orodja(d, [s])).orodja;
-    const klic = (kljuc?: string) => m.klic(d, "s", "x", {}, m.predogled("s", "x", {}).odtis!, undefined, kljuc);
+    const klic = (kljuc?: string) => m.klic(d, "s", "x", {}, m.predogled("s", "x", {}).odtis!, undefined, kljuc as string);
     assert.equal((await klic(prvo!.kljuc)).ok, false);
     const r = await klic(prvo!.kljuc);
     assert.deepEqual([r.ok, r.spremenjeno], [false, true]);

@@ -28,6 +28,11 @@ const vMapi = async (f: (d: string) => Promise<void>) => {
   }
 };
 
+const zagonStarsa = async () => {
+  const s = await readFile(`/proc/${process.ppid}/stat`, "utf8");
+  return s.slice(s.lastIndexOf(")") + 2).split(" ")[19];
+};
+
 /** Vsak klic = nov proces agenta nad isto mapo podatkov (prava shramba, lazen model, disk in Zed). */
 let stevecId = 0;
 function proces(root: string, o: { model: Array<string | (() => Promise<OdgovorModelaAcp>)>; izbira?: string; disk?: Record<string, string>; mcp?: MostMcpAcp; pokvarjenaDovoljenja?: boolean; dovoljeneMape?: string[]; ustavljeno?: () => boolean; obVprasanju?: () => void }) {
@@ -233,6 +238,16 @@ test("shramba: brez skrivnosti, samo za lastnika, omejeno stevilo in velikost; n
   assert.deepEqual([imena.length, imena.includes("lina-n0.json"), imena.includes("lina-n1.json"), imena.includes("lina-zadnja.json")], [1000, false, true, true]);
   const z = ((await seje.nalozi("lina-zadnja")) as { zgodovina: Array<{ besedilo: string }> }).zgodovina;
   assert.ok(z.reduce((n, v) => n + v.besedilo.length, 0) <= 200_000 && z.length === 10 && z.at(-1)!.besedilo.startsWith("29 "));
+  // meja stevila ne izbrise pogovora, ki ga ima odprtega drugo okno: zapisal ga je ziv proces ali pa je bil pravkar nalozen
+  if (process.platform === "linux") {
+    const p1 = path.join(d, "zed-seje", "lina-n1.json");
+    await writeFile(p1, JSON.stringify({ ...osnova, id: "lina-n1", pid: process.ppid, zagon: await zagonStarsa() }));
+    await utimes(p1, 1001, 1001);
+    await sejeAcp(d).nalozi("lina-n2");
+    for (const id of ["lina-nova1", "lina-nova2"]) await seje.shrani({ ...(osnova as any), id });
+    const po = await readdir(path.join(d, "zed-seje"));
+    assert.deepEqual(["lina-n1", "lina-n2", "lina-n3", "lina-n4"].map((i) => po.includes(`${i}.json`)), [true, true, false, true]);
+  }
   // mapa je datoteka: zapis ne uspe, delo tece naprej
   const e = path.join(d, "pokvarjeno");
   await mkdir(e);
@@ -311,7 +326,7 @@ test("ustavljena poteza ostane v kontekstu; sporocilo s samo skrivnostjo ne ozna
   await c.nalozi(s);
   await c.poziv(s, "nadaljuj");
   assert.match(c.vhodi[0]!, /Uporabnik: \(sporočilo[^\n]*\)\nLina: \(brez odgovora\)\nPoteza je bila prekinjena/);
-  const osnova = { ...(JSON.parse(await readFile(pot, "utf8")) as S), prekinjeno: true };
+  const osnova = { ...(JSON.parse(await readFile(pot, "utf8")) as S), prekinjeno: true, zagon: undefined };
   const zasedena = async (x: S) => (await writeFile(pot, JSON.stringify({ ...osnova, cas: new Date().toISOString(), ...x })), (await c.nalozi(s)).error?.code);
   assert.equal(await zasedena({ pid: process.ppid }), -32600);
   assert.equal(await zasedena({ pid: process.pid }), undefined);
@@ -322,6 +337,12 @@ test("ustavljena poteza ostane v kontekstu; sporocilo s samo skrivnostjo ne ozna
   assert.equal(await zasedena({ pid: process.ppid }), -32600);
   await utimes(pot, pred11, pred11);
   assert.equal((await c.nalozi(s)).error?.code, undefined, "star zapis: pid je lahko od drugega programa");
+  if (process.platform !== "linux") return;
+  // cas zagona procesa pove natancno: tudi po spanju racunalnika poteza se tece, isti pid drugega programa pa pogovora ne zapre
+  await writeFile(pot, JSON.stringify({ ...osnova, pid: process.ppid, zagon: await zagonStarsa() }));
+  await utimes(pot, pred11, pred11);
+  assert.equal((await c.nalozi(s)).error?.code, -32600, "isti proces brez znaka zivljenja");
+  assert.equal(await zasedena({ pid: process.ppid, zagon: "1" }), undefined, "pid je dobil drug program");
 }));
 
 test("shramba sama odstrani skrivnosti in ohrani vnos; poteza, ustavljena med zapisi, je v kontekstu enkrat", () => vMapi(async (d) => {
@@ -397,7 +418,7 @@ test("skrivnost, ki bi jo rez prepolovil, ne pride v naslov, stanje ali shranjen
 }));
 
 const most = (orodja: Array<Partial<OrodjeMcpAcp>>, klici: string[] = []): MostMcpAcp => ({
-  orodja: async () => ({ orodja: orodja.map((o) => ({ streznik: "s", ime: "o", opis: "", shema: "{}", ...o })), napake: [] }),
+  orodja: async () => ({ orodja: orodja.map((o) => ({ streznik: "s", ime: "o", opis: "", shema: "{}", kljuc: K1, ...o })), napake: [] }),
   predogled: () => ({ besedilo: "{}", popoln: true, odtis: "odtis" }),
   klic: async (_c, streznik, orodje) => (klici.push(`${streznik}/${orodje}`), { ok: true, besedilo: "izid" }),
 });
@@ -426,8 +447,6 @@ test("orodje MCP: bralno brez spleta brez vprasanja; »vedno« prezivi proces sa
   assert.deepEqual([dalje.vprasanj, dalje.klici], [0, 1]);
   assert.equal((await tek({ kljuc: K2 }, { izbira: "zavrni" })).vprasanj, 1, "spremenjeno orodje vprasa znova");
   assert.equal((await tek({ kljuc: K1 }, { izbira: "zavrni", cwd: "/home/x/drug" })).vprasanj, 1, "drug projekt vprasa");
-  assert.equal((await tek({}, { izbira: "vedno" })).vprasanj, 1);
-  assert.equal((await tek({}, { izbira: "zavrni" })).vprasanj, 1, "orodje brez odtisa ne dobi trajnega dovoljenja");
   const preklic = await tek({ kljuc: K1 }, { izbira: "zavrni", najprej: "Prekliči dovoljenja." });
   assert.deepEqual([preklic.vhodov, preklic.vprasanj, preklic.klici], [0, 1, 0]);
   await tek({ kljuc: K1 }, { izbira: "vedno" });
@@ -678,7 +697,7 @@ test("izid orodja MCP: nastavitve in rez zakrije enako kot datoteko, koda in nav
   };
   for (const [izid, arg] of [
     ["DB_PASSWORD=zelenazaba"], ["db_password: zelenazaba\nhost: a", { path: "/p/config.yaml" }], ['{"db_password": "zelenazaba", "host": "a"}'], ["kind: Secret\nmetadata:\n  name: baza\ndata:\n  db-password: zelenazaba\n  host: a"],
-    ["[baza]\nhost = a\ndb_password = zelenazaba"], ["db_password: zelenazaba"],
+    ["[baza]\nhost = a\ndb_password = zelenazaba"], ["<config><db><password>zelenazaba</password></db></config>"], ["db_password: zelenazaba"],
     // vsebina datoteke kot ubezni niz v JSON, tudi dvakrat ovita in odrezana sredi niza ali ubeznega znaka
     [JSON.stringify({ content: "db_password: zelenazaba\nhost: a" })], [JSON.stringify([{ type: "text", text: JSON.stringify({ db_password: "zelenazaba" }) }])], [JSON.stringify({ content: "app:\n  db_password: zelenazaba" }), { path: "a.yaml" }],
     ...[0, 1, 2, 3, 4, 5, 6].map((n): [string] => [JSON.stringify({ content: `db_password: zelenazaba\n${"p".repeat(n)}${"x: \"\u0001\"\n".repeat(6_000)}` })]), ["[[env]]\nname = \"DB_PASSWORD\"\nvalue = \"zelenazaba\"", { path: "a.toml" }],
@@ -695,6 +714,10 @@ test("izid orodja MCP: nastavitve in rez zakrije enako kot datoteko, koda in nav
   assert.ok((await tek(koda)).includes(koda));
   const predmet = "const nastavitve = {\n  dbPassword: vnos.geslo,\n  apiToken: preberiZeton,\n  host: naslov,\n};";
   assert.ok((await tek(predmet)).includes(predmet), "polja predmeta v kodi niso nastavitve");
+  // sami ubezni narekovaji pred prelomom vrstice: vsak zacne iskanje znova (prej kvadraten cas)
+  const zacetek = process.cpuUsage().user;
+  await tek(`{"a":\n${'\\"'.repeat(19_000)}\n}`);
+  assert.ok(process.cpuUsage(undefined).user - zacetek < 600_000, `${(process.cpuUsage().user - zacetek) / 1000} ms`);
   const vJson = JSON.stringify({ path: "a.ts", content: koda });
   assert.ok((await tek(vJson)).includes(vJson));
   assert.ok((await tek("Najdeni sta dve datoteki: a.ts in b.ts.")).includes("Najdeni sta dve datoteki: a.ts in b.ts."));
@@ -735,7 +758,7 @@ test("velika datoteka: model dobi zahtevani obseg vrstic in popravi konec; izbra
   const n = proces(d, { disk: { [pot]: vrstice.join("\n") }, model: [preberi("velika.txt, vrstice 1000–2000"), preberi("velika.txt, vrstice 2100–3000"), preberi("velika.txt, vrstice 3100–3900,"), "Vidim."] });
   await n.poziv(await n.zacni(), "beri");
   assert.deepEqual([...n.vhodi[3]!.matchAll(/velika\.txt[^\n]*?vrstice (\d+)–/g)].map((x) => x[1]), ["3100", "2100", "1000"]);
-  assert.match(n.vhodi[3]!, /začetek datoteke ni prikazan/);
+  assert.match(n.vhodi[3]!, /začetek datoteke ni prikazan ---\n--- konec vsebine t1 ---/);
   // vec obsegov, kot jih gre v poziv: tisti brez prostora je imenovan, ne izpuscen
   const q = proces(d, { disk: { [pot]: vrstice.join("\n") }, model: [preberi("velika.txt, vrstice 1-900, 1000-1900, 2000-2900, 3000-3900"), "Vidim."] });
   await q.poziv(await q.zacni(), "beri");
@@ -826,4 +849,113 @@ test("poteza daje znak zivljenja do konca; izklop spomina med potezo je ne pusti
   await s.izbrisi("lina-u");
   await s.shrani(x(false));
   assert.deepEqual(await readdir(path.join(d, "zed-seje")), []);
+}));
+
+test("napaka poteze: telefon dobi »Napaka.«, pogovor ostane na voljo drugemu oknu in v njem pise, zakaj se je ustavila", () => vMapi(async (d) => {
+  const a = proces(d, { model: [() => Promise.reject(new Error("EIO"))] });
+  const s = await a.zacni();
+  assert.equal((await a.poziv(s, "naredi")).error.code, -32603);
+  assert.deepEqual([a.dela.at(-1)!.korak, a.dela.at(-1)!.korakEn, a.dela.at(-1)!.stanje], ["Napaka.", "Error.", "konec"]);
+  // »prekinjeno« bi z zivim procesom pomenilo zasedeno: drugo okno pogovora ne bi moglo odpreti
+  assert.equal((JSON.parse(await readFile(path.join(d, "zed-seje", `${s}.json`), "utf8")) as S).prekinjeno, false);
+  const b = proces(d, { model: ["Dobro."] });
+  assert.equal((await b.nalozi(s)).error, undefined);
+  assert.match(b.pogovor().at(-1)![1], /Zaradi napake sem se ustavila, preden sem končala/);
+  await b.poziv(s, "nadaljuj");
+  assert.equal(b.vhodi[0]!.split("naloga ni končana").length, 2, "nedokoncana naloga je v kontekstu natanko enkrat");
+}));
+
+test("»prekliči dovoljenja«: velja tudi ob prilozeni datoteki, za zapise v odprtih pogovorih in ko shramba odpove", () => vMapi(async (d) => {
+  for (const pokvarjeno of [false, true]) {
+    const a = proces(d, { model: [nova("a.txt", "1"), nova("b.txt", "2"), nova("c.txt", "3")], izbira: "vedno" });
+    const [s, t] = [await a.zacni(), await a.zacni()];
+    await a.poziv(s, "ena");
+    await a.poziv(s, "dve");
+    assert.equal(a.vprasanj(), 1, "»dovoli vse« velja");
+    if (pokvarjeno) a.agent["o"].dovoljenja!.pozabi = async () => Promise.reject(new Error("EIO"));
+    // iz drugega pogovora istega projekta
+    const r = await a.klici("session/prompt", { sessionId: t, prompt: [{ type: "text", text: "Prekliči dovoljenja" }, { type: "resource_link", name: "a.txt", uri: pathToFileURL(`${CWD}/a.txt`).href }] });
+    assert.equal(r.error, undefined);
+    assert.equal(/še veljajo.*še enkrat/s.test(JSON.stringify(a.poslano)), pokvarjeno, "neuspel preklic se pove");
+    assert.equal(a.vhodi.length, 2, "to ni naloga za model");
+    await a.poziv(s, "tri");
+    assert.equal(a.vprasanj(), 2, "po preklicu spet vprasa");
+  }
+}));
+
+test("konec procesa med potezo: zapisana datoteka je v pogovoru na disku, ta ostane prekinjen; disk, ki se ne odzove, konca ne zadrzi", () => vMapi(async (d) => {
+  let caka: (() => void) | undefined;
+  const a = proces(d, { model: [nova("a.txt", "1"), () => new Promise(() => caka!())], izbira: "vedno" });
+  const s = await a.zacni();
+  // zapis pogovora po zapisu datoteke je pocasen: konec procesa ga mora pocakati
+  const seje = a.agent["o"].seje!;
+  const pravi = seje.shrani;
+  let zapisov = 0;
+  a.agent["o"].seje = { ...seje, shrani: async (x) => (zapisov++ && (caka?.(), await cakaj(60)), pravi(x)) };
+  const zacetek = new Promise<void>((r) => (caka = r));
+  void a.klici("session/prompt", { sessionId: s, prompt: [{ type: "text", text: "naredi" }] }).catch(() => undefined);
+  await zacetek;
+  await a.agent.zapri();
+  const zapis = JSON.parse(await readFile(path.join(d, "zed-seje", `${s}.json`), "utf8")) as S;
+  assert.equal(zapis.prekinjeno, true, "ob odprtju Lina pove, da je bila prekinjena");
+  assert.match(JSON.stringify(zapis.zgodovina), /Zapisano: a\.txt/);
+  const b = proces(d, { model: [() => new Promise(() => undefined)] });
+  const t = await b.zacni();
+  b.agent["o"].seje = { ...seje, shrani: () => new Promise(() => undefined) };
+  void b.klici("session/prompt", { sessionId: t, prompt: [{ type: "text", text: "naredi" }] }).catch(() => undefined);
+  await cakaj(5);
+  const od = Date.now();
+  await b.agent.zapri(50);
+  assert.ok(Date.now() - od < 2000);
+}));
+
+test("zapis konca poteze odpove: ob utripu se ponovi, sicer bi pogovor drugemu oknu ostal zaklenjen; izbrisan se ne vrne", { skip: process.platform === "win32" || process.getuid?.() === 0 }, (t) => vMapi(async (d) => {
+  // utrip sprozi preizkus sam: med brisanjem in pisanjem datoteke bi ponovitev »ni datoteke« stela za izbrisan pogovor
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const s = sejeAcp(d, 10);
+  const mapa = path.join(d, "zed-seje");
+  const x = (id: string, prekinjeno: boolean) => ({ id, cwd: CWD, naslov: "n", cas: new Date().toISOString(), potek: [], zadnje: [], stevilka: 1, zgodovina: [{ vloga: "uporabnik" as const, besedilo: "a" }], prekinjeno });
+  const prekinjen = async (id: string) => (JSON.parse(await readFile(path.join(mapa, `${id}.json`), "utf8")) as S).prekinjeno as boolean;
+  for (const id of ["lina-u", "lina-v"]) await s.shrani(x(id, true));
+  // mapa na mestu zacasne datoteke ni prenosljiva; zapis odpove, ker je na mestu datoteke mapa
+  for (const id of ["lina-u", "lina-v"]) { await rm(path.join(mapa, `${id}.json`)); await mkdir(path.join(mapa, `${id}.json`, "x"), { recursive: true }); await assert.rejects(s.shrani(x(id, false))); }
+  // dokler dolg ni poravnan, pogovor utripa: drugo okno (Windows) ga ne sme imeti za zapuscenega
+  const cilj = path.join(mapa, "lina-u.json"), utrip = async () => (await stat(cilj)).mtimeMs;
+  await utimes(cilj, 1, 1);
+  t.mock.timers.tick(10);
+  for (let i = 0; i < 200 && (await utrip()) < 2000; i++) await cakaj(10);
+  assert.ok((await utrip()) > 2000);
+  await assert.rejects(s.shrani(x("lina-u", false)), "ponovitev ob utripu je koncana in dolg ostane");
+  for (const id of ["lina-u", "lina-v"]) await rm(path.join(mapa, `${id}.json`), { recursive: true });
+  await s.izbrisi("lina-v");
+  await writeFile(path.join(mapa, "lina-u.json"), JSON.stringify({ v: 1, ...x("lina-u", true), pid: process.pid }));
+  t.mock.timers.tick(10);
+  for (let i = 0; i < 200 && (await prekinjen("lina-u").catch(() => true)); i++) await cakaj(10);
+  assert.equal(await prekinjen("lina-u"), false);
+  assert.deepEqual(await readdir(mapa), ["lina-u.json"]);
+}));
+
+test("»Ustavi vse«, vklopljen med branjem trajnega dovoljenja, klic orodja prepreci", () => vMapi(async (d) => {
+  const klici: string[] = [];
+  let ustavljeno = false;
+  const a = proces(d, { model: [klicMcp("s/o"), "Gotovo."], mcp: most([{ kljuc: K1 }], klici), ustavljeno: () => ustavljeno });
+  a.agent["o"].dovoljenja!.je = async () => (ustavljeno = true);
+  await a.poziv(await a.zacni(), "naredi");
+  assert.deepEqual([klici.length, a.vprasanj()], [0, 0]);
+  assert.match(a.vhodi[1]!, /Klic ni bil izveden: Lastnik je ustavil vse/);
+}));
+
+test("dovoljenja: preklic za dovoljenjem velja; shramba: pot s skrivnostjo se izpusti, en sam prevelik vnos se skrajsa in pogovor ostane berljiv", () => vMapi(async (d) => {
+  const dov = dovoljenjaAcp(d);
+  for (let i = 0; i < 20; i++) {
+    await Promise.all([dov.zapomni(CWD, K1), dov.pozabi(CWD)]);
+    assert.equal(await dov.je(CWD, K1), false);
+  }
+  const seje = sejeAcp(d);
+  const skrivna = `src/sk-ant-api03-${"aB3".repeat(20)}.ts`;
+  await seje.shrani({ id: "lina-x", cwd: CWD, naslov: "n", cas: new Date().toISOString(), potek: [], zadnje: ["src/a.ts", skrivna], stevilka: 1, prekinjeno: false, zgodovina: [{ vloga: "agent", besedilo: `${"beseda ".repeat(28_571)}aa\u{1F600}${" beseda".repeat(400_000)}` }] });
+  const s = (await seje.nalozi("lina-x")) as { zadnje: string[]; zgodovina: Array<{ besedilo: string }> };
+  assert.deepEqual(s.zadnje, ["src/a.ts"]);
+  assert.ok(s.zgodovina[0]!.besedilo.length > 199_000 && s.zgodovina[0]!.besedilo.length <= 200_000);
+  assert.doesNotMatch(s.zgodovina[0]!.besedilo, /[\ud800-\udfff]/u);
 }));
