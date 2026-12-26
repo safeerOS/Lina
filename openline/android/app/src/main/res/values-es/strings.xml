@@ -891,6 +891,11 @@
     <string name="agents_reminder_running">El agente sigue trabajando.</string>
     <string name="agents_reminder_closed">El terminal está cerrado y aún no hay informe.</string>
     <string name="agents_reminder_no_report">Aún no hay informe.</string>
+    <string name="agents_wait_folder">En espera: ya hay otra tarea en marcha en esta carpeta.</string>
+    <string name="agents_wait_branch">En espera: otra tarea está cambiando los mismos archivos.</string>
+    <string name="agents_wait_disk">En espera: queda poco espacio en el disco del ordenador.</string>
+    <string name="agents_wait_stopped">En espera por «Detener todo». Si sigue activado, elija «Reanudar» en el ordenador.</string>
+    <string name="agents_wait_slot">Esperando un hueco libre: solo se ejecuta un número limitado de tareas a la vez.</string>
     <string name="agents_missed">La hora de inicio pasó mientras el ordenador estaba apagado o en reposo. Vuelva a iniciarla en el ordenador o cancélela.</string>
     <string name="agents_cancel">Cancelar tarea</string>
     <string name="agents_cancel_msg">¿Cancelar esta tarea?\n\nAgente: %1$s\nCarpeta: %2$s\n\n%3$s</string>

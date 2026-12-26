@@ -50,4 +50,7 @@
     <string name="zas_zed_project">Projet : %1$s</string>
     <string name="zas_zed_waiting">Zed attend votre autorisation sur l\'ordinateur. Répondez dans Zed.</string>
     <string name="zas_zed_note">Affichage seul. Pour arrêter ce travail, utilisez Zed sur l\'ordinateur.</string>
+    <string name="zas_task_channel">Tâches terminées sur l\'ordinateur</string>
+    <string name="zas_task_done">Une tâche sur l\'ordinateur est terminée</string>
+    <string name="zas_task_not_done">Une tâche sur l\'ordinateur n\'a pas été achevée</string>
 </resources>

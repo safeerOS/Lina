@@ -1,5 +1,6 @@
 package si.safeer.lina.asistent
 
+import android.app.ActivityManager
 import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -25,6 +26,7 @@ import si.safeer.lina.podpis.NapravaKljuc
 import si.safeer.lina.podpis.PovezavaZLino
 import si.safeer.lina.podpis.SlikaOkna
 import si.safeer.lina.podpis.StanjeVprasanj
+import si.safeer.lina.podpis.TekocaNaloga
 import si.safeer.lina.podpis.UkazZaslona
 import si.safeer.lina.podpis.Ustavitev
 import si.safeer.lina.podpis.VirOdgovora
@@ -59,6 +61,8 @@ object VprasanjaRacunalnika {
     private const val OBVESTILO_DELA = 7011
     /** Obvestilo vsaka poizvedba podaljsa; brez racunalnika samo izgine. */
     private const val ROK_OBVESTILA_DELA_MS = 10 * 60_000L
+    private const val KANAL_KONCA = "koncane_naloge"
+    private const val OBVESTILO_KONCA = 7012
     private const val KANAL = "vprasanja_racunalnika"
     private const val OBVESTILO = 7010
 
@@ -92,6 +96,8 @@ object VprasanjaRacunalnika {
     private val zasloni = HashMap<String, Delo>()
     private val ustavlja = HashSet<String>()
     private val zed = HashMap<String, List<DeloVZedu>>()
+    /** Po odtisu racunalnika: naloge, ki so ob zadnji poizvedbi tekle. shortcut: samo v pomnilniku; konec med ponovnim zagonom procesa se ne javi. */
+    private val tekoce = HashMap<String, Map<String, TekocaNaloga>>()
 
     /** Storitev klice to ob vsakem onStartCommand; ze zagnano poizvedovanje ostane. */
     @Synchronized
@@ -160,6 +166,13 @@ object VprasanjaRacunalnika {
     @Synchronized
     fun deloNa(odtis: String): Delo? = zasloni[odtis]
 
+    /**
+     * Lastnik s telefona ustavlja delo ([HttpPovezavaZLino]) ali zavrne korak na Lininem zaslonu ([odgovoriZaslonu]), obakrat pred oddajo: konec ni
+     * novica. Spremljanje se zacne znova, zato konca ne javi niti poizvedba, ki tece hkrati; naloge, ki tecejo naprej, so po dveh poizvedbah spet spremljane.
+     */
+    @Synchronized
+    fun lastnikUstavlja() = tekoce.clear()
+
     /** Aplikacija je odprta (ali okno po ponovnem zagonu procesa): ena poizvedba takoj, tudi brez dovoljenja za obvestila. */
     fun osvezi(context: Context, potem: () -> Unit) {
         val app = context.applicationContext
@@ -197,6 +210,7 @@ object VprasanjaRacunalnika {
             stara.forEach { umakni(app, it) }
             zasloni.keys.filter { it !in seznanjeni }.forEach { umakniDelo(app, it) }
             zed.keys.retainAll(seznanjeni)
+            tekoce.keys.retainAll(seznanjeni)
         }
         // brez seznanitve ali dovoljenja za obvestila ni komu povedati (razen v odprti aplikaciji): brez omrezja in brez kljuca naprave
         if (racunalniki.isEmpty() || (!vAplikaciji && upravljalec(app)?.areNotificationsEnabled() != true)) {
@@ -222,6 +236,13 @@ object VprasanjaRacunalnika {
             dela = dela || s.tece
             uporabi(app, r, s.caka)
             uporabiDelo(app, r, s)
+            val koncane = synchronized(this) {
+                val prej = tekoce[r.odtis].orEmpty()
+                tekoce[r.odtis] = VprasanjaLine.spremljaj(prej, s, SystemClock.elapsedRealtime())
+                VprasanjaLine.koncane(prej, s)
+            }
+            // lastnik gleda Lino: izid vidi v njej
+            if (!vOspredju()) koncane.forEach { (naloga, uspela) -> obvestiKonec(app, r, naloga, uspela) }
             synchronized(this) { zed[r.odtis] = s.zed.map { DeloVZedu(r, it, SystemClock.elapsedRealtime()) } }
         }
         val gleda = app.getSystemService(PowerManager::class.java)?.isInteractive == true
@@ -265,6 +286,26 @@ object VprasanjaRacunalnika {
             .setOnlyAlertOnce(true)
             // ura racunalnika je lahko malo drugacna: vsaj minuta, najvec malo nad najdaljsim rokom (vprasanje z Lininega zaslona caka 30 minut)
             .setTimeoutAfter((v.rok.toEpochMilli() - System.currentTimeMillis()).coerceIn(60_000L, 35 * 60_000L))
+            .setContentIntent(odpri)
+            .build())
+    }
+
+    private fun vOspredju(): Boolean =
+        ActivityManager.RunningAppProcessInfo().also(ActivityManager::getMyMemoryState).importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+
+    /** Konec naloge na racunalniku, brez njene vsebine (kot [obvesti]); klik odpre Lino. */
+    private fun obvestiKonec(app: Context, r: Racunalnik, naloga: String, uspela: Boolean) {
+        val m = upravljalec(app) ?: return
+        val c = AppLocale.wrap(app)
+        m.createNotificationChannel(NotificationChannel(KANAL_KONCA, c.getString(R.string.zas_task_channel), NotificationManager.IMPORTANCE_DEFAULT))
+        val odpri = app.packageManager.getLaunchIntentForPackage(app.packageName)
+            ?.let { PendingIntent.getActivity(app, OBVESTILO_KONCA, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT) }
+        m.notify(kljuc(r.odtis, naloga), OBVESTILO_KONCA, Notification.Builder(app, KANAL_KONCA)
+            .setSmallIcon(R.drawable.ic_stat_lina)
+            .setContentTitle(c.getString(if (uspela) R.string.zas_task_done else R.string.zas_task_not_done))
+            .setContentText(c.getString(R.string.pcq_computer, r.ime))
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setAutoCancel(true)
             .setContentIntent(odpri)
             .build())
     }
@@ -442,6 +483,8 @@ object VprasanjaRacunalnika {
         context, o.racunalnik.odtis, IzidOdgovoraVprasanja.NEDOSEGLJIV, IzidOdgovoraVprasanja.NAPAKA,
         { izid: IzidOdgovoraVprasanja -> if (izid == IzidOdgovoraVprasanja.SPREJETO || izid == IzidOdgovoraVprasanja.ZAPRTO) umakni(context, o.kljuc); poIzidu(izid) },
     ) { pov, id ->
+        // zavrnjen korak na Lininem zaslonu nalogo konca
+        if (!dovoli) lastnikUstavlja()
         val zapis = VprasanjaLine.odgovori(pov, id, o.vprasanje, dovoli, System.currentTimeMillis(), NalogaLine.nakljucno(32), NapravaKljuc::podpisiOdgovorVprasanja, NapravaKljuc::podpisiStanjeVprasanj)
         if (zapis == IzidOdgovoraVprasanja.SPREJETO) ZaslonLine.potrdi(pov, id, o.vprasanje, podpisi) else zapis
     }

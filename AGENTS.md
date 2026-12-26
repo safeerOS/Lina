@@ -1057,6 +1057,15 @@ Merilo za vsako novo besedilo in vsak popravek glasu; kar je ze izpolnjeno, je o
   200 000 znakov ali skriti znaki, telefon nad 4000 znakov), se lahko samo zavrne. Odobritev gre agentu sele po zapisu v dnevnik odlocitev (vprasanja-agentov-odlocitve.jsonl, 0600, predogled brez ocitnih
   skrivnosti + zgostitev vnosa); brez zapisa je zavrnitev. Odgovor 202 pride tudi takrat, zato telefon »Dovoljeno« pokaze sele, ko mu
   naslednje podpisano branje stanja vrne »dovoljeno«; ce stanja ne prebere, pove »Odgovor je poslan, izida se ni mogoce prebrati«.
+- **Konec naloge na telefonu (0.2.65):** ko se konca naloga na racunalniku, ki jo je telefon videl teci ob dveh poizvedbah v ozadju
+  (ob budnem telefonu priblizno minuta, v mirovanju tudi 10 do 20 minut), enkrat obvesti »Naloga na racunalniku je koncana / ni dokoncana« z
+  imenom racunalnika, brez vsebine naloge. Ne obvesti, ko je aplikacija odprta, ko Lina na svojem zaslonu z novim ciljem dela naprej, in za
+  pogovore v Zedu. Vsaka ustavitev ali preklic s telefona (`HttpPovezavaZLino.ustavitev`) in »Zavrni« na vprasanju Lininega zaslona zacneta spremljanje znova, se preden je ukaz oddan; velja za vse
+  naloge in racunalnike, zato izostane tudi obvestilo o drugi nalogi, ki se konca, preden jo telefon spet vidi teci ob dveh poizvedbah. Spremljanje
+  je samo v pomnilniku: konca med ponovnim zagonom telefona ali Line na racunalniku ne javi.
+- **Zakaj dodeljena naloga caka:** kode razporejevalnika `mapa-zasedena`, `caka-odcep`, `prostor` in `zaveza` telefon pove v svojem jeziku
+  (`AgentiLine.cakanje`); brez kode in s pogojem »zdaj« caka na prosto mesto. Neznano kodo pokaze tako, kot je prisla. Koda je razlog zadnjega
+  poskusa zagona: ce naloga nato caka samo se na prosto mesto, racunalnik stare kode ne pocisti, zato besedilo pri »Ustavi vse« pove »ce je se vklopljeno«.
 - PREOSTALO: kar Claude Code dovoli privzeto brez vprasanja (branje v delovni mapi), ne pride v Lino; pravila allow iz nastavitev
   se od pregleda 0213 (A3, --restricted) ne uporabijo. Stanje zagonov je v pomnilniku
   procesa Line. Pogodba orodja za dovoljenja (vnos tool_name/input, odgovor behavior allow+updatedInput / deny+message) in MCP_TOOL_TIMEOUT

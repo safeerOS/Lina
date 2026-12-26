@@ -27,14 +27,18 @@ data class VprasanjeAgenta(
     val smeZavrniti: Boolean get() = !zaRacunalnik
 }
 
+/** Kdaj je telefon nalogo prvic in nazadnje videl teci (ms od zagona telefona). */
+data class TekocaNaloga(val od: Long, val nazadnje: Long)
+
 /**
  * [tece] = na racunalniku tece vsaj ena naloga, ki lahko kaj vprasa telefon; [caka] = samo se neodgovorjena vprasanja; [zaslon] = delo na
  * Lininem zaslonu, ce tece; [odgovori] = id vprasanja z Lininega zaslona -> ali je odgovor s telefona veljal. [zed] = delo v urejevalniku Zed:
- * ne steje v [tece], ker telefon nanj ne odgovarja in ga zato ne sme pogosteje buditi (budilka, poizvedba na minuto).
+ * ne steje v [tece], ker telefon nanj ne odgovarja in ga zato ne sme pogosteje buditi (budilka, poizvedba na minuto). [tekoce] in [konci] =
+ * imena nalog brez Zeda, ki tecejo, in koncanih (true = uspela).
  */
 data class StanjeVprasanj(
     val tece: Boolean, val caka: List<VprasanjeAgenta>, val zaslon: DeloZaslona? = null, val odgovori: Map<String, Boolean> = emptyMap(),
-    val zed: List<DeloZeda> = emptyList(),
+    val zed: List<DeloZeda> = emptyList(), val tekoce: Set<String> = emptySet(), val konci: Map<String, Boolean> = emptyMap(),
 )
 
 /** [vidna] = odprta vprasanja za ta telefon; [nova] = obvesti; [zaprta] = id-ji, ki jim se umakneta obvestilo in okno. */
@@ -55,6 +59,8 @@ object VprasanjaLine {
     /** Meja racunalnika (NAJVEC_PREDOGLED_TELEFON). */
     const val NAJVEC_PREDOGLED = 4000
     const val RAZMIK_DELA_MS = 60_000L
+    /** Malo pod [RAZMIK_DELA_MS]: naloga mora teci ob dveh zaporednih poizvedbah v ozadju. */
+    const val DOLGA_NALOGA_MS = 50_000L
     /** Lina dela na svojem zaslonu in lastnik gleda telefon: korak in vprasanje morata priti sproti. */
     const val RAZMIK_ZASLONA_MS = 10_000L
     /** Rok vprasanja je 10 minut, zato tudi v mirovanju najmanj dve poizvedbi na rok. */
@@ -130,6 +136,8 @@ object VprasanjaLine {
                 tekoci.size > zed.size, caka, tekoci.firstNotNullOfOrNull { ZaslonLine.delo(it.nizAliPrazno("naloga"), vrstice(it)) },
                 teki.map { ZaslonLine.odgovori(it.nizAliPrazno("naloga"), vrstice(it)) }.fold(emptyMap()) { a, b -> a + b },
                 zed,
+                tekoci.map { it.nizAliPrazno("naloga") }.filterNot(ZedLine::jeZed).toSet(),
+                (teki - tekoci.toSet()).associate { it.nizAliPrazno("naloga") to (it.niz("stanje") == "koncano") }.filterKeys { !ZedLine.jeZed(it) },
             )
         } catch (_: Exception) {
             null
@@ -140,6 +148,18 @@ object VprasanjaLine {
     fun stanje(pov: PovezavaZLino, posiljatelj: String, cas: Long, enkratni: String, podpisi: (Long, String) -> String?): StanjeVprasanj? {
         val podpis = podpisi(cas, enkratni) ?: return null
         return (pov.stanjeVprasanj(posiljatelj, cas, enkratni, podpis) as? OdgovorLine.Ok)?.let { razcleni(it.telo) }
+    }
+
+    /** Naloge, ki tecejo, in cas, odkar jih telefon vidi teci. */
+    fun spremljaj(prej: Map<String, TekocaNaloga>, s: StanjeVprasanj, zdaj: Long): Map<String, TekocaNaloga> =
+        s.tekoce.associateWith { TekocaNaloga(prej[it]?.od ?: zdaj, zdaj) }
+
+    /**
+     * Naloge, ki jih je telefon videl teci vsaj [DOLGA_NALOGA_MS] in so zdaj koncane (kratko je lastnik docakal sam). Izginula naloga nima
+     * znanega izida. Lina na svojem zaslonu ob novem cilju zakljuci staro ime in dela naprej pod novim: dokler tam kaj tece, to ni konec.
+     */
+    fun koncane(prej: Map<String, TekocaNaloga>, s: StanjeVprasanj): Map<String, Boolean> = s.konci.filterKeys { tek ->
+        prej[tek]?.let { it.nazadnje - it.od >= DOLGA_NALOGA_MS } == true && (s.zaslon == null || ZaslonLine.koda(tek) == null)
     }
 
     /** [obvescena] = id-ji, za katere je telefon ze obvestil; [svoje] = oznake odobritev, ki jih telefon ze kaze za svojo nalogo. */

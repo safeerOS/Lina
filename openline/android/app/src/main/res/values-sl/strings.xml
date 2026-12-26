@@ -753,6 +753,11 @@
     <string name="agents_reminder_running">Agent še dela.</string>
     <string name="agents_reminder_closed">Terminal je zaprt, poročila še ni.</string>
     <string name="agents_reminder_no_report">Poročila še ni.</string>
+    <string name="agents_wait_folder">Čaka: v tej mapi že teče druga naloga.</string>
+    <string name="agents_wait_branch">Čaka: druga naloga spreminja iste datoteke.</string>
+    <string name="agents_wait_disk">Čaka: na računalniku je premalo prostora na disku.</string>
+    <string name="agents_wait_stopped">Čaka zaradi »Ustavi vse«. Če je še vklopljeno, na računalniku izberi »Nadaljuj«.</string>
+    <string name="agents_wait_slot">Čaka na prosto mesto: hkrati teče le omejeno število nalog.</string>
     <string name="agents_missed">Ura zagona je minila, ko je bil računalnik ugasnjen ali v spanju. Zaženi jo znova na računalniku ali jo prekliči.</string>
     <string name="agents_cancel">Prekliči nalogo</string>
     <string name="agents_cancel_msg">Prekličem to nalogo?\n\nAgent: %1$s\nMapa: %2$s\n\n%3$s</string>

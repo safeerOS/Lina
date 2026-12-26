@@ -50,4 +50,7 @@
     <string name="zas_zed_project">Projekt: %1$s</string>
     <string name="zas_zed_waiting">Zed na računalniku čaka na vaše dovoljenje. Odgovorite v Zedu.</string>
     <string name="zas_zed_note">Samo prikaz. To delo ustavite v Zedu na računalniku.</string>
+    <string name="zas_task_channel">Končane naloge na računalniku</string>
+    <string name="zas_task_done">Naloga na računalniku je končana</string>
+    <string name="zas_task_not_done">Naloga na računalniku ni dokončana</string>
 </resources>

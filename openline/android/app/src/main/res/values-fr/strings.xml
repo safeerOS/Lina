@@ -891,6 +891,11 @@
     <string name="agents_reminder_running">L’agent travaille encore.</string>
     <string name="agents_reminder_closed">Le terminal est fermé et il n’y a pas encore de rapport.</string>
     <string name="agents_reminder_no_report">Pas encore de rapport.</string>
+    <string name="agents_wait_folder">En attente : une autre tâche est déjà en cours dans ce dossier.</string>
+    <string name="agents_wait_branch">En attente : une autre tâche modifie les mêmes fichiers.</string>
+    <string name="agents_wait_disk">En attente : l’ordinateur manque d’espace disque.</string>
+    <string name="agents_wait_stopped">En attente à cause de « Tout arrêter ». S’il est encore activé, choisissez « Reprendre » sur l’ordinateur.</string>
+    <string name="agents_wait_slot">En attente d’une place libre : un nombre limité de tâches s’exécute en même temps.</string>
     <string name="agents_missed">L’heure de lancement est passée pendant que l’ordinateur était éteint ou en veille. Relancez-la sur l’ordinateur ou annulez-la.</string>
     <string name="agents_cancel">Annuler la tâche</string>
     <string name="agents_cancel_msg">Annuler cette tâche ?\n\nAgent : %1$s\nDossier : %2$s\n\n%3$s</string>

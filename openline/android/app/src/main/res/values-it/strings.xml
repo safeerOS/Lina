@@ -891,6 +891,11 @@
     <string name="agents_reminder_running">L’agente sta ancora lavorando.</string>
     <string name="agents_reminder_closed">Il terminale è chiuso e non c’è ancora un resoconto.</string>
     <string name="agents_reminder_no_report">Ancora nessun resoconto.</string>
+    <string name="agents_wait_folder">In attesa: in questa cartella è già in corso un\'altra attività.</string>
+    <string name="agents_wait_branch">In attesa: un\'altra attività sta modificando gli stessi file.</string>
+    <string name="agents_wait_disk">In attesa: sul computer c\'è poco spazio su disco.</string>
+    <string name="agents_wait_stopped">In attesa per «Ferma tutto». Se è ancora attivo, scegli «Riprendi» sul computer.</string>
+    <string name="agents_wait_slot">In attesa di un posto libero: viene eseguito solo un numero limitato di attività alla volta.</string>
     <string name="agents_missed">L’ora di avvio è passata mentre il computer era spento o in sospensione. Riavviala sul computer o annullala.</string>
     <string name="agents_cancel">Annulla attività</string>
     <string name="agents_cancel_msg">Annullare questa attività?\n\nAgente: %1$s\nCartella: %2$s\n\n%3$s</string>

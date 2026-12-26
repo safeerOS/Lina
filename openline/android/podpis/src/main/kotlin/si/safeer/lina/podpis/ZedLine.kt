@@ -17,6 +17,8 @@ object ZedLine {
     private const val NAJVEC_KORAKOV = 3
     private const val NAJVEC_PRIKAZA = 300
 
+    fun jeZed(tek: String): Boolean = TEK.matches(tek)
+
     /** null = tek ni iz Zeda (agent, orkestrator, Linin zaslon). */
     fun delo(tek: String, vrstice: List<String>): DeloZeda? {
         val id = TEK.matchEntire(tek)?.groupValues?.get(1) ?: return null

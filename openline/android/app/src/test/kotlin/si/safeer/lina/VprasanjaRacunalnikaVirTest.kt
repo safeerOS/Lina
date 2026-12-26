@@ -197,6 +197,31 @@ class VprasanjaRacunalnikaVirTest {
         assertFalse(k.substringAfter("private fun pokaziDela()").contains("postDelayed("))
     }
 
+    @Test fun obvestiloOKoncuNeNosiVsebineInNePodvojiZaslonaAliUstavitve() {
+        val r = koda("asistent/VprasanjaRacunalnika.kt")
+        val o = r.substringAfter("private fun obvestiKonec(").substringBefore("/** Naslov po vrsti vprasanja")
+        assertTrue(o.contains("VISIBILITY_PRIVATE") && o.contains("setAutoCancel(true)") && o.contains("PendingIntent.FLAG_IMMUTABLE"))
+        assertFalse("brez gumbov in vsebine", o.contains("addAction") || o.contains("vrstice") || o.contains("besedilo"))
+        assertEquals("ime naloge je samo v oznaki obvestila", 1, Regex("\\bnaloga\\b").findAll(o.substringAfter("{")).count())
+        assertTrue(r.contains("if (!vOspredju()) koncane.forEach { (naloga, uspela) -> obvestiKonec(app, r, naloga, uspela) }"))
+        assertTrue("po ustavitvi s telefona ni obvestila o koncu", r.contains("@Synchronized\n    fun lastnikUstavlja() = tekoce.clear()"))
+        val h = koda("asistent/HttpPovezavaZLino.kt")
+        val u = h.substringAfter("private fun ustavitev(").substringBefore("\n    }")
+        assertTrue("pred oddajo, da ga hkratna poizvedba ne prehiti", u.indexOf("VprasanjaRacunalnika.lastnikUstavlja()") in 0 until u.indexOf("post(pot"))
+        for (pot in listOf("ustavi", "ustavi-vse", "agent-naloga/preklici")) {
+            assertTrue(pot, h.contains("ustavitev(\"$pot\", telo)"))
+            assertFalse(pot, h.contains("post(\"$pot\""))
+        }
+        val z = r.substringAfter("private fun odgovoriZaslonu(").substringBefore("\n    }")
+        assertTrue("zavrnjen korak nalogo konca: pred oddajo in samo ob zavrnitvi", z.indexOf("if (!dovoli) lastnikUstavlja()") in 0 until z.indexOf("VprasanjaLine.odgovori("))
+        assertTrue("odstranjen racunalnik", r.contains("tekoce.keys.retainAll(seznanjeni)"))
+    }
+
+    @Test fun razlogCakanjaJeVJezikuTelefonaNeznanaKodaOstane() {
+        val k = koda("asistent/AgentiNalogePogled.kt")
+        assertTrue(k.contains("(AgentiLine.cakanje(n)?.let { a.getString(besediloCakanja(it)) } ?: n.razlog?.let { a.getString(R.string.builds_reason, it) })"))
+    }
+
     /** Delo v Zedu je samo prikaz: brez gumbov, ukazov in obvestila; kartica pove, kje se delo ustavi, da ga »Ustavi vse« ne bi obljubljal. */
     @Test fun karticaZedaJeSamoPrikaz() {
         val k = koda("asistent/OdprtaVprasanjaPogled.kt")

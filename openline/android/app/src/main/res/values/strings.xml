@@ -752,6 +752,11 @@
     <string name="agents_reminder_running">The agent is still working.</string>
     <string name="agents_reminder_closed">The terminal is closed and there is no report yet.</string>
     <string name="agents_reminder_no_report">No report yet.</string>
+    <string name="agents_wait_folder">Waiting: another task is already running in this folder.</string>
+    <string name="agents_wait_branch">Waiting: another task is changing the same files.</string>
+    <string name="agents_wait_disk">Waiting: the computer is low on disk space.</string>
+    <string name="agents_wait_stopped">Waiting because of “Stop everything”. If it is still on, choose “Resume” on the computer.</string>
+    <string name="agents_wait_slot">Waiting for a free slot: only a limited number of tasks run at once.</string>
     <string name="agents_missed">The start time passed while the computer was off or asleep. Start it again on the computer, or cancel it.</string>
     <string name="agents_cancel">Cancel task</string>
     <string name="agents_cancel_msg">Cancel this task?\n\nAgent: %1$s\nFolder: %2$s\n\n%3$s</string>
