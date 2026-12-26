@@ -292,6 +292,650 @@
       "zadetki": [
         "geslo"
       ]
+    },
+    {
+      "besedilo": "mapa /home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj je polna",
+      "zadetki": []
+    },
+    {
+      "besedilo": "~/Podjetje.Novak/Ponudbe-2026/Kuhinja-Hrast-12/Slike",
+      "zadetki": []
+    },
+    {
+      "besedilo": "\"/home/ana/A.B/C.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj\"",
+      "zadetki": []
+    },
+    {
+      "besedilo": "https://a.si/b.aB3dE5fG7hJ9kL1mN3pQ5rS7t/U9vW1xY3zQq",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "x.aB3dE5fG7hJ9kL1mN3pQ5rS7t/U9vW1xY3zQq",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "//a.si/b.aB3dE5fG7hJ9kL1mN3pQ5rS7t/U9vW1xY3zQq",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/b.aB3dE5fG7hJ9kL1mN3pQ5rS7t/U9vW1xY3zQq",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "KLJ=/home/ana/b.aB3dE5fG7hJ9kL1mN3pQ5rS7t/U9vW1xY3zQq",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/home/ana/b@aB3dE5fG7hJ9kL1mN3pQ5rS7t/U9vW1xY3zQq",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/home/ana/b. aB3dE5fG7hJ9kL1mN3pQ5rS7t/U9vW1xY3zQq",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/home/ana/b.aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zQq",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/home/ana/b.Mapa1/aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zQq",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/srv/app/.env:SESSION=v1.wJalrXUtnFEMI/K7MDENG/bPxRfiCY3xAmP1eKEY",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/var/log/app.log: GET /reset/uid.wJalrXUtnFEMI/K7MDENG/bPxRfiCY3xAmP1eKEY",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/oauth/cb?state=v1.wJalrXUtnFEMI/K7MDENG/bPxRfiCY3xAmP1eKEY",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "POST /api/s/v2.wJalrXUtnFEMI/K7MDENG/bPxRfiCY3xAmP1eKEY 200",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/hooks/a,whsec.wJalrXUtnFEMI/K7MDENG/bPxRfiCY3xAmP1eKEY",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/a/b;sig.wJalrXUtnFEMI/K7MDENG/bPxRfiCY3xAmP1eKEY",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "~/x/.env:DB.wJalrXUtnFEMI/K7MDENG/bPxRfiCY3xAmP1eKEY",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/a/v.wJalrXUtnFEMI/K7MDENG/bPxRfiCY3xAmP1eKEY",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "~/v.wJalrXUtnFEMI/K7MDENG/bPxRfiCY3xAmP1eKEY",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/home/ana/v.wJalrXUtnFEMI/K7MDENG/bPxRfiCY3xAmP1eKEY",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/home/ana@v.wJalrXUtnFEMI/K7MDENG/bPxRfiCY3xAmP1eKEY",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/home/ana/b\u001cv.wJalrXUtnFEMI/K7MDENG/bPxRfiCY3xAmP1eKEY",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "x\u001c/home/ana/v.wJalrXUtnFEMI/K7MDENG/bPxRfiCY3xAmP1eKEY",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/home/ana/b\u0085v.wJalrXUtnFEMI/K7MDENG/bPxRfiCY3xAmP1eKEY",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/home/ana/b\ufeffv.wJalrXUtnFEMI/K7MDENG/bPxRfiCY3xAmP1eKEY",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/home/ana/b\u200bv.wJalrXUtnFEMI/K7MDENG/bPxRfiCY3xAmP1eKEY",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/home/ana/v\u2024wJalrXUtnFEMI/K7MDENG/bPxRfiCY3xAmP1eKEY",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/home/ana/a\n/b/v.wJalrXUtnFEMI/K7MDENG/bPxRfiCY3xAmP1eKEY",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "x\u001c/home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "pot=/home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/api/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "datoteke\n/home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj\t/mnt/Delo.Skupno/MojiProjekti_2026/Hrast-Omara-12/Slike",
+      "zadetki": []
+    },
+    {
+      "besedilo": "(/home/ana/Ra\u010duni.Novi/Racuni2026/Januar-Prodaja-Skupaj)",
+      "zadetki": []
+    },
+    {
+      "besedilo": "/home/ana/Moji.Racuni2026-Januar-Prodaja-Skupaj-Vse",
+      "zadetki": []
+    },
+    {
+      "besedilo": "/home/ana/Ra\u010duni2026/Ponudbe-Januar-Skupaj/Kuhinja",
+      "zadetki": []
+    },
+    {
+      "besedilo": "/home/ana/Moji Dokumenti2026/Ponudbe-Januar/Kuhinja",
+      "zadetki": []
+    },
+    {
+      "besedilo": "mapa: /home/ana/Moje Stranke/Hi\u0161a Novak2026/Kuhinja-z-mizo-Hrast-2026/Omare je polna",
+      "zadetki": []
+    },
+    {
+      "besedilo": "~/Na\u010drti2026/Ponudbe-Januar-Prodaja-Omar\u0161/Slike",
+      "zadetki": []
+    },
+    {
+      "besedilo": "/home/ana/Rac\u030cuni2026/Ponudbe-Januar-Skupaj/Kuhinja",
+      "zadetki": []
+    },
+    {
+      "besedilo": "/home/ana/a wJalrXUtnFEMI/K7MDENG/bPxRfiCY3xAmP1eKEY",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/home/ana/Moji Dokumenti/wJalrXUtnFEMI/K7MDENG/bPxRfiCY3xAmP1eKEY",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/home/ana/\u010dwJalrXUtnFEMI/K7MDENG/bPxRfiCY3xAmP1eKEY",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/home/ana/Ra\u010duni2026/x.wJalrXUtnFEMI/K7MDENG/bPxRfiCY3xAmP1eKEY",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/home/ana/a.txt ima Konj-Baterija-Sponka2026-Pravilno-Hrast12",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/a/Ra\u010duni2026/Ponudbe-Januar-Skupaj/Kuhinja",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/home/ana/x\tMoji2026/Ponudbe-Januar-Skupaj/Kuhinja",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/home/ana/Omar\u010da2026/Ponudbe-Januar-Skupaj/Kuhinja",
+      "zadetki": []
+    },
+    {
+      "besedilo": "/home/ana/Moji.Racuni2026/Ponudbe-Januar-Skupaj/MojaK\u010derka",
+      "zadetki": []
+    },
+    {
+      "besedilo": "/home/ana/app.log geslo je Češnja-Hrast-Sonce-Hrast-Morje-Drevo-79",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/home/ana/app.log in nato Češnja-Hrast-Sonce-Hrast-Morje-Drevo-79",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "~/a in Češnja-Hrast-Sonce-Hrast-Morje-Drevo-79",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/tmp/x in nato Češnja-Hrast-Sonce-Hrast-Morje-Drevo-79",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "~/a geslo je Češnja-Hrast-Sonce-Hrast-Morje-Drevo-79",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "geslo /home/ana/x.Drevo-Hrast-Sonce-Hrast-Morje-Drevo-79",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "ključ /home/ana/x.Drevo-Hrast-Sonce-Hrast-Morje-Drevo-79",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "žeton je v /home/ana/x.Drevo-Hrast-Sonce-Hrast-Morje-Drevo-79",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/home/ana/.netrc geslo Hrast/Reka/Morje/Morje/zvezda-Sonce-1921",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/home/ana/.netrc in Hrast/Reka/Morje/Morje-Sonce-Drevo-1921",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/home/ana/app.log je tam Hrast/Reka-Morje-Morje-Sonce-Drevo-1921",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/home/ana/a b c d Hrast/Reka-Morje-Morje-Sonce-Drevo-1921",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/home/ana/x.AB12-CD34-EF56-GH78-JK90-LM12-np",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/home/ana/x.M-3-W-F-7-K-Q-2-R-T-9-B-V-5-N-X-hrast",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/home/ana/x.Ab1/Cd2/Ef3/Gh4/Ij5/Kl6/Mn7/Op8/Qr9",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "//a.si/home/b.Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/home/ana/x.PrviDrugiTretjiCetrti12/Januar-Prodaja-Skupaj",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/home/ana/Moji Novi Dokumenti2026/Ponudbe-Januar-Skupaj/Kuhinja",
+      "zadetki": []
+    },
+    {
+      "besedilo": "mapa /home/ana/Računi 2026/Češnja-Hrast-Januar-Prodaja-2026 je polna",
+      "zadetki": []
+    },
+    {
+      "besedilo": "\"/media/ana/Disk/Moje Slike2026/Poletje-Morje-Družina-Vse\"",
+      "zadetki": []
+    },
+    {
+      "besedilo": "/home/ana/x.Racuni2026/Abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-Prodaja",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/home/ana/x.Racuni2026/Januar-Prodaja-Skupaj-Vse+",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/home/ana/b.txt Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "geslo je drugje\n/home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/home/ana/x.Ab1/Cd2/Hrast/Morje/Sonce/Drevo/Zima",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/home/ana/x.Drevo-Hrast-Sonce-Hrast-Morje-Drevo-79 je geslo",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "Geslo za strežnik:\n/home/ana/x.Drevo-Hrast-Sonce-Hrast-Morje-Drevo-79",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "/home/ana/x.Drevo-Hrast-Sonce-Hrast-Morje-Drevo-79\nto je žeton",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "koda /home/ana/x.Drevo-Hrast-Sonce-Hrast-Morje-Drevo-79",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "PIN /home/ana/x.Drevo-Hrast-Sonce-Hrast-Morje-Drevo-79",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "šifra /home/ana/x.Drevo-Hrast-Sonce-Hrast-Morje-Drevo-79",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "skrivnost /home/ana/x.Drevo-Hrast-Sonce-Hrast-Morje-Drevo-79",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "poverilnica /home/ana/x.Drevo-Hrast-Sonce-Hrast-Morje-Drevo-79",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "geslo je drugje. beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda /home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": []
+    },
+    {
+      "besedilo": "/home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda beseda geslo",
+      "zadetki": []
+    },
+    {
+      "besedilo": "opinija o /home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": []
+    },
+    {
+      "besedilo": "deset skupin /home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": []
+    },
+    {
+      "besedilo": "pinija v /home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": []
+    },
+    {
+      "besedilo": "dekodaj /home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": []
+    },
+    {
+      "besedilo": "/home/ana/x.Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Racuni2026/Slika12",
+      "zadetki": []
+    },
+    {
+      "besedilo": "/home/ana/x.Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Mapa/Racuni2026/Slika12",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "gesel /home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "šifer /home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "kod /home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "kodi /home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "pın /home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "PİN /home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "SKRİVNOST /home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "poverılnic /home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "\ud801\udc00koda /home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "\ud840\udc00pin /home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "\u0345pin /home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "auth /home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "API /home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "WiFi /home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "wi-fi /home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "seed /home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "recovery /home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "lozinka /home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "parola /home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "author /home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": []
+    },
+    {
+      "besedilo": "kodak /home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": []
+    },
+    {
+      "besedilo": "šifon /home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": []
+    },
+    {
+      "besedilo": "kapital /home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": []
+    },
+    {
+      "besedilo": "seedling /home/ana/Moji.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": []
+    },
+    {
+      "besedilo": "/home/ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": []
+    },
+    {
+      "besedilo": "/home/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.Dokumenti/Racuni2026/Januar-Prodaja-Skupaj",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
     }
   ],
   "samodejno": [

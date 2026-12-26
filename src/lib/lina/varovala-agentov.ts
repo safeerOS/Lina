@@ -103,7 +103,32 @@ const GESLO_V_NASLOVU_G = new RegExp(GESLO_V_NASLOVU.source, "gi");
 const DOLG_NIZ = /[A-Za-z0-9+/_=-]{32,}/g;
 /** Pot: zacne se z / ~ ., za njo je koncnica (».kt«), ali ima del iz samih malih crk (»src/main«); kljuci base64 tega skoraj nikoli nimajo. */
 const jePot = (m: string, po: string) => /^[/~.]/.test(m) || /^\.[A-Za-z]{1,8}\b/.test(po) || (m.includes("/") && m.split("/").some((d) => /^[a-z]{2,}$/.test(d)));
-const jeNakljucen = (m: string, po = "") => /[A-Z]/.test(m) && /[a-z]/.test(m) && (m.match(/\d/g)?.length ?? 0) >= 2 && !jePot(m, po);
+/**
+ * Del poti, ki ga je DOLG_NIZ odrezal za piko, sumnikom ali presledkom v imenu mape (»/home/ana/Moji.Dokumenti/Racuni2026/…«). Zaprti
+ * svet (pregleda 25. 12. 2026: seznam prepovedi je spustil kljuce, pogled nazaj pa geslo za poljubno potjo v vrstici): pot se bere
+ * NAPREJ od mape na disku in niz mora biti v celoti v njej. Presledek je del poti samo v imenu mape (do tri besede, prva brez pike),
+ * ki ga zapre »/«. Vsak del je iz besed ali kode, vsaj polovica je besed; beseda geslo/kljuc/token do 300 znakov pred nizom ali za
+ * njim izjemo iznici. Niz nad 300 znakov ni izjema (dolga pot bi v Kotlinu porabila sklad regularnega izraza).
+ */
+const BESEDE_POTI = /^(?:(?:\p{Lu}?\p{Ll}{2,}){1,3}\d{0,4}|\p{Lu}{2,5}\d{0,4}|\d{1,8}|\p{L})$/u;
+const POT_NA_DISKU = /(?<![^ \t\r\n"'`<>()])(?:~|\/(?:home|Users|mnt|media|storage|sdcard|tmp)(?=\/))(?:\/(?:[\p{L}\p{M}\p{N}_-]+(?: [\p{L}\p{M}\p{N}_.-]+){1,2}(?=\/)|[\p{L}\p{M}\p{N}_.-]*))+/gu;
+const BESEDA_SKRIVNOSTI = /key|secret|token|pass|pwd|klju[cč]|[zž]eton|credential|gesl|gesel|[sš]if(?:r|er)|skrivnost|poverilnic|lozink|parol|recovery|(?<![a-zčšžćđ])(?:pin|kod[aeio]?|auth|api|wi-?fi|seed)(?![a-zčšžćđ])/iu;
+const crka = (z: string | undefined) => z !== undefined && /[\p{L}\p{M}\p{N}]/u.test(z);
+const jeDelPoti = (m: string, cel: string, i: number) => {
+  let [a, b] = [i, i + m.length];
+  while (i - a < 32 && crka(cel[a - 1])) a--;
+  while (b - i - m.length < 32 && crka(cel[b])) b++;
+  if (b - a > 300) return false;
+  const deli = cel.slice(a, b).split(/[/_-]/).filter(Boolean);
+  if (!deli.every((d) => d.length < 32 && BESEDE_POTI.test(d)) || deli.filter((d) => /\p{Ll}{2}/u.test(d)).length * 2 < deli.length) return false;
+  if (BESEDA_SKRIVNOSTI.test(cel.slice(Math.max(0, a - 300), b + 300).replace(/[ıİ]/g, "i"))) return false;
+  // okno: pot se zacne najvec 300 znakov pred nizom; znak pred njim je v oknu, da se rob ne steje za zacetek
+  const od = Math.max(0, i - 301);
+  const okno = cel.slice(od, b + 1);
+  return [...okno.matchAll(POT_NA_DISKU)].some((p) => od + p.index >= i - 300 && od + p.index + p[0].length >= b);
+};
+const jeNakljucen = (m: string, cel: string, i: number) =>
+  /[A-Z]/.test(m) && /[a-z]/.test(m) && (m.match(/\d/g)?.length ?? 0) >= 2 && !jePot(m, cel.slice(i + m.length, i + m.length + 10)) && !jeDelPoti(m, cel, i);
 /**
  * Ime z besedo kljuc/secret (tudi aws_secret_access_key) in vrednost, ki je videti nakljucna: 16+ znakov z velikimi in malimi
  * crkami in stevko (ali 30+ znakov), ali 32+ hex. Ime spremenljivke (storageKey = "lina-pogovor-v2") ni zadetek (meritev 41: 7/80 datotek kode).
@@ -113,6 +138,11 @@ const jeVrednostKljuca = (v: string) => (/[A-Z]/.test(v) && /[a-z]/.test(v) && (
 /** Geslo za imenom (geslo:, password=) samo z vrednostjo, ki ima stevko ali znak - »password: string« v kodi ni geslo. */
 const GESLO_G = /(?<![A-Za-z0-9_])(?:geslo|gesla|password|passwd|pass|pwd)["']?[ \t]*[:=][ \t]*["']?([^\s"',;(){}\[\]]+)/gi;
 const jeVrednostGesla = (v: string) => !/^\[[A-Z0-9-]+\]$/.test(v) && (/\d/.test(v) || /[^A-Za-z0-9_.]/.test(v)) && v.length >= 4;
+
+const brezDoma = (b: string, dom?: string) => {
+  const d = dom && dom.length > 1 ? dom.replace(/[\\/]+$/, "") : "";
+  return d ? b.split(d).join("~") : b;
+};
 
 /**
  * Isci skrivnosti v besedilu, ki ga Lina poslje drugi napravi, agentu, pomocniku ali modelu v oblaku. Vzorci kljucev in gesel so
@@ -134,14 +164,12 @@ export function pregledOdhodnega(izvirnik: string, dom?: string): { zadetki: Zad
   if (k.kartica) zadetki.add("kartica");
   if (k.iban) zadetki.add("iban");
   for (const m of besedilo.matchAll(DOLG_NIZ)) {
-    if (jeNakljucen(m[0], besedilo.slice(m.index! + m[0].length, m.index! + m[0].length + 10))) {
+    if (jeNakljucen(m[0], besedilo, m.index!)) {
       zadetki.add("nakljucni-niz");
       break;
     }
   }
-  const d = dom && dom.length > 1 ? dom.replace(/[\\/]+$/, "") : "";
-  const ven = d ? izvirnik.split(d).join("~") : izvirnik;
-  return { zadetki: [...zadetki], besedilo: ven };
+  return { zadetki: [...zadetki], besedilo: brezDoma(izvirnik, dom) };
 }
 
 /**
@@ -153,13 +181,23 @@ export function zakrijZaPosiljanje(besedilo: string, dom?: string): { besedilo: 
   if (!p.zadetki.length) return p;
   // samo natancni vzorci (kljuci ponudnikov, PEM, JWT, glave, ime=nakljucna vrednost); izhodni filter le za kartico in IBAN,
   // ker njegovo pravilo gesla zakrije tudi kodo (»password: string«, cilj-naloge.ts N11)
-  const c = p.besedilo.normalize("NFKC").replace(NEVIDNI, "");
+  const izvirno = besedilo.normalize("NFKC").replace(NEVIDNI, "");
+  const d = (dom && dom.length > 1 ? dom.replace(/[\\/]+$/, "") : "").normalize("NFKC");
+  const c = brezDoma(izvirno, d);
+  // o dolgem nizu odloca izvirno besedilo kot v pregledu (»/root/x.…« po zamenjavi z »~« ni nenadoma pot na disku); shranjen je v
+  // obliki, ki jo ima po zamenjavi domace poti
+  const zadeti = new Set<string>();
+  for (const m of izvirno.matchAll(DOLG_NIZ)) {
+    if (!jeNakljucen(m[0], izvirno, m.index)) continue;
+    const okolica = d ? izvirno.slice(Math.max(0, m.index - d.length), m.index + m[0].length).split(d).join("~") : m[0];
+    for (const x of okolica.matchAll(DOLG_NIZ)) zadeti.add(x[0]);
+  }
   let ven = zakrijZnaneSkrivnosti(p.zadetki.some((z) => z === "kartica" || z === "iban") ? filtrirajIzhod(c, { vsebinaKlica: true }).besedilo : c)
     .replace(KLJUC_IME_G, (m, v: string) => (jeVrednostKljuca(v) ? m.slice(0, m.length - v.length) + "[zakrito]" : m))
     .replace(GESLO_G, (m, v: string) => (jeVrednostGesla(v) ? m.slice(0, m.length - v.length) + "[zakrito]" : m))
     .replace(GESLO_V_NASLOVU_G, (m) => m.replace(/^([^:]+:\/\/[^\s:@/]+):[^\s@/]+@$/, "$1:[zakrito]@")) // celo geslo, tudi z »:«
     .replace(ZETON_GLAVE_G, (m) => `${m.split(/\s+/)[0]} [zakrito]`);
-  ven = ven.replace(DOLG_NIZ, (m, i: number, cel: string) => (jeNakljucen(m, cel.slice(i + m.length, i + m.length + 10)) ? "[zakrito]" : m));
+  ven = ven.replace(DOLG_NIZ, (m, i: number, cel: string) => (zadeti.has(m) || jeNakljucen(m, cel, i) ? "[zakrito]" : m));
   return { besedilo: ven, zadetki: p.zadetki };
 }
 
