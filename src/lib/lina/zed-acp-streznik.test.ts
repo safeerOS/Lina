@@ -219,6 +219,10 @@ test("poskodovano stanje kljucev (ne vemo, kje so kljuci): nobena mapa ne dobi s
   for (const mapa of [projekt, path.join(d, "Kljuci")]) assert.match((await razlogMapeAcp(root, mapa, d)) ?? "DOVOLJENA", /prepovedana/, mapa);
 });
 
+test("agent v Zedu bere pravo stikalo »Ustavi vse«", async () => {
+  assert.match(await readFile(path.join(koren, "src", "lib", "lina", "zed-acp.server.ts"), "utf8"), /ustavljeno: \(\) => ustavljenoVse\(root\)/);
+});
+
 test("proces lina-acp.mts: na stdout samo JSON-RPC; pozdrav, seja v dovoljeni mapi, zavrnitev skrite mape; stanje dela za telefon", async () => {
   const { d, root, projekt } = await dom();
   const otrok = spawn(process.execPath, ["--experimental-strip-types", "--no-warnings", path.join(koren, "scripts", "lina-acp.mts")], { env: { ...process.env, HOME: d, LINA_DATA: root }, stdio: ["pipe", "pipe", "pipe"] });
@@ -339,6 +343,7 @@ test("krog 5: agent s PRAVIM diskom ustvari novo datoteko v novi mapi in spremen
       if (m.method === "session/request_permission") queueMicrotask(() => agent.obVrstici(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { outcome: { outcome: "selected", optionId: "dovoli" } } })));
     },
     model: async () => ({ ok: true, text: odgovori[Math.min(klic++, 1)]! }),
+    ustavljeno: async () => false,
     preveriMapo: async () => null,
     disk: diskAcp(),
     novId: () => "s",

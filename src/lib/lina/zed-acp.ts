@@ -124,10 +124,13 @@ export type SejeAcp = {
 };
 /** Kratko stanje za telefon; brez kode in razlik. */
 export type DeloAcp = { id: string; cwd: string; naloga: string; korak: string; stanje: "dela" | "caka" | "konec" };
+const USTAVLJENO = "Lastnik je ustavil vse (»Ustavi vse«)";
 export type OdvisnostiAcp = {
   mcp?: MostMcpAcp;
   spomin?: SpominAcp;
   dovoljenja?: DovoljenjaAcp;
+  /** »Ustavi vse«: nobenega zapisa in klica orodja, tudi z danim dovoljenjem. Ob dvomu true. */
+  ustavljeno: () => Promise<boolean>;
   seje?: SejeAcp;
   delo?: (d: DeloAcp) => void;
   poslji: (sporocilo: unknown) => void;
@@ -924,6 +927,7 @@ export class AgentAcp {
   private async orodja(sessionId: string, seja: Seja, signal: AbortSignal): Promise<string> {
     const niz = (v: unknown): v is string => typeof v === "string";
     if (!seja.orodja) {
+      if (await this.o.ustavljeno()) return ""; // tujih programov med ustavitvijo ne zaganja; naslednja poteza poskusi znova
       const strezniki: StreznikZedMcp[] = [];
       const napake: string[] = [];
       for (const s of seja.mcp) {
@@ -967,6 +971,7 @@ export class AgentAcp {
     };
     const mcp = this.o.mcp;
     const orodje = seja.orodja?.find((o) => o.streznik === k.streznik && o.ime === k.orodje);
+    if (await this.o.ustavljeno()) return zavrni(USTAVLJENO);
     if (!mcp || !orodje) return zavrni("Orodja ni na voljo");
     const p = mcp.predogled(k.streznik, k.orodje, k.argumenti);
     if (!p.popoln || p.odtis === null) return zavrni("Klic je predolg ali neveljaven, zato ga ni mogoče pokazati v celoti");
@@ -984,6 +989,7 @@ export class AgentAcp {
       // lastnik 26. 12. 2026: »če enkrat reče lastnik, da dovoli, ima Lina dovoljenje, da naredi« - »Dovoli« velja naprej, enkratni klic je posebej
       const izbira = await this.dovoljenje(sessionId, klic, "Samo tokrat", trajna ? "Dovoli (velja naprej v tem projektu)" : "Dovoli (velja za ta pogovor)", signal);
       if (!izbira) return konec("failed", "Uporabnik klica ni dovolil. Ne ponavljaj ga.", false);
+      if (await this.o.ustavljeno()) return konec("failed", `Klic ni bil izveden: ${USTAVLJENO}.`, false);
       if (izbira === "vedno") {
         const shranjeno = await trajna?.zapomni(seja.cwd, orodje.kljuc!).then(() => true, () => false);
         // shranjeno dovoljenje se bere z diska ob vsakem klicu: preklic velja takoj v vseh pogovorih in procesih
@@ -1038,6 +1044,7 @@ export class AgentAcp {
     };
     const abs = potVProjektu(seja.cwd, d.ime);
     if (!abs || !(await this.o.disk.dovoljena(seja.cwd, abs))) return zavrni("Nedovoljena pot");
+    if (await this.o.ustavljeno()) return zavrni(USTAVLJENO);
     const stara = await this.beri(seja, abs);
     if (signal.aborted) return false;
     if (stara.vrsta === "neberljiva") return zavrni("Datoteke ni mogoče prebrati kot besedilo");
@@ -1068,13 +1075,18 @@ export class AgentAcp {
         this.korak(sessionId, seja, `Čakam na dovoljenje v Zedu: ${klic.title}`, "caka");
         const izid = await this.dovoljenje(sessionId, klic, "Dovoli", "Dovoli vse spremembe datotek v tej seji", signal);
         if (!izid) return konec("failed");
+        // lastnik lahko ustavi, ko vprasanje ze caka: takrat tudi dovoljenje za naprej ne velja
+        if (await this.o.ustavljeno()) {
+          this.povej(sessionId, `Ni zapisano (${ime}): ${USTAVLJENO}.\n\n`);
+          return konec("failed");
+        }
         if (izid === "vedno") seja.vedno = true;
         this.korak(sessionId, seja, `Zapisujem ${ime}`);
       }
       // med vprasanjem je uporabnik (ali drug program, druga seja) datoteko lahko spremenil ali pot zamenjal s povezavo: zapise se
       // samo, ce je vsebina se vedno natanko tista iz razlike; preverba in zapis iste poti sta en korak v vrsti
       const ok = await this.vVrsti(abs, async () => {
-        if (signal.aborted) return false;
+        if (signal.aborted || (await this.o.ustavljeno())) return false; // tudi brez vprasanja; pred branjem, da med preverbo vsebine in zapisom ni cakanja
         const zdaj = await this.beri(seja, abs);
         if (signal.aborted || zdaj.vrsta === "neberljiva" || (zdaj.vrsta === "besedilo" ? zdaj.besedilo : null) !== staro) return false;
         return this.o.disk.pisi(abs, novo, staro === null).then(() => true, () => false);

@@ -30,7 +30,7 @@ const vMapi = async (f: (d: string) => Promise<void>) => {
 
 /** Vsak klic = nov proces agenta nad isto mapo podatkov (prava shramba, lazen model, disk in Zed). */
 let stevecId = 0;
-function proces(root: string, o: { model: Array<string | (() => Promise<OdgovorModelaAcp>)>; izbira?: string; disk?: Record<string, string>; mcp?: MostMcpAcp; pokvarjenaDovoljenja?: boolean; dovoljeneMape?: string[] }) {
+function proces(root: string, o: { model: Array<string | (() => Promise<OdgovorModelaAcp>)>; izbira?: string; disk?: Record<string, string>; mcp?: MostMcpAcp; pokvarjenaDovoljenja?: boolean; dovoljeneMape?: string[]; ustavljeno?: () => boolean; obVprasanju?: () => void }) {
   const poslano: S[] = [];
   const vhodi: string[] = [];
   const dela: DeloAcp[] = [];
@@ -41,6 +41,7 @@ function proces(root: string, o: { model: Array<string | (() => Promise<OdgovorM
     poslji: (s) => {
       const m = s as S;
       poslano.push(m);
+      if (m.method === "session/request_permission") o.obVprasanju?.();
       if (m.method === "session/request_permission") queueMicrotask(() => agent.obVrstici(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { outcome: { outcome: "selected", optionId: o.izbira ?? "dovoli" } } })));
     },
     model: async (_s, besedilo) => {
@@ -52,6 +53,7 @@ function proces(root: string, o: { model: Array<string | (() => Promise<OdgovorM
     seje,
     dovoljenja: o.pokvarjenaDovoljenja ? { ...dovoljenjaAcp(root), zapomni: async () => Promise.reject(new Error("disk")) } : dovoljenjaAcp(root),
     delo: (d) => void dela.push(d),
+    ustavljeno: async () => o.ustavljeno?.() ?? false,
     preveriMapo: async (cwd) => ((o.dovoljeneMape ?? [CWD]).includes(cwd) ? null : "mapa ni dovoljena"),
     disk: {
       dovoljena: async () => true,
@@ -450,6 +452,67 @@ test("orodje MCP: bralno brez spleta brez vprasanja; »vedno« prezivi proces sa
     await Promise.all([x.pozabi(CWD), y.zapomni("/home/x/drug", K2)]);
     assert.deepEqual([await x.je(CWD, K1), await x.je("/home/x/drug", K2)], [false, true]);
   }
+}));
+
+test("»Ustavi vse«: Lina v Zedu nicesar ne zapise in ne klice orodja, tudi s trajnim dovoljenjem in ce je ustavljeno med vprasanjem", () => vMapi(async (d) => {
+  await dovoljenjaAcp(d).zapomni(CWD, K1);
+  const tek = async (orodje: Partial<OrodjeMcpAcp>, o: { ustavljeno?: () => boolean; obVprasanju?: () => void; izbira?: string }) => {
+    const klici: string[] = [];
+    let zagonov = 0;
+    const m = most([orodje], klici);
+    const a = proces(d, { model: [klicMcp("s/o"), nova("a.txt", "x"), "Gotovo."], mcp: { ...m, orodja: (...x) => (zagonov++, m.orodja(...x)) }, ...o });
+    const s = await a.zacni();
+    await a.poziv(s, "naredi");
+    await a.poziv(s, "se datoteko");
+    const kartice = new Map<string, string>();
+    for (const x of a.poslano) if (x.params?.update?.toolCallId && x.params.update.status) kartice.set(x.params.update.toolCallId, x.params.update.status);
+    return { klici: klici.length, zagonov, vprasanj: a.vprasanj(), datotek: a.disk.size, izpis: JSON.stringify(a.poslano), kartice: [...kartice.values()], trajno: await dovoljenjaAcp(d).je(CWD, K2) };
+  };
+  const dela = await tek({ kljuc: K1 }, {});
+  assert.deepEqual([dela.klici, dela.datotek, dela.kartice], [1, 1, ["completed", "completed"]], "osnova: brez ustavitve dela");
+  for (const orodje of [{ kljuc: K1 }, { samoBere: true }, { kljuc: K2 }]) {
+    const r = await tek(orodje, { ustavljeno: () => true });
+    assert.deepEqual([r.klici, r.zagonov, r.vprasanj, r.datotek, r.kartice], [0, 0, 0, 0, ["failed", "failed"]], JSON.stringify(orodje));
+    assert.equal(r.izpis.match(/ustavil vse \(»Ustavi vse«\): s\/o|ustavil vse \(»Ustavi vse«\), ni zapisano/g)?.length, 2);
+    assert.doesNotMatch(r.izpis, /✓ Zapisano/);
+  }
+  // lastnik ustavi, ko vprasanje ze caka: poznejsi »Dovoli« ne izvede nicesar
+  let ustavljeno = false;
+  const med = await tek({ kljuc: K2 }, { ustavljeno: () => ustavljeno, obVprasanju: () => (ustavljeno = true), izbira: "vedno" });
+  assert.deepEqual([med.klici, med.vprasanj, med.datotek, med.kartice], [0, 1, 0, ["failed", "failed"]]);
+  assert.equal(med.trajno, false, "dovoljenje, dano po ustavitvi, se ne zapomni");
+  assert.match(med.izpis, /Klic ni bil izveden: Lastnik je ustavil vse/);
+  ustavljeno = false;
+  const zapis = await tek({ kljuc: K1 }, { ustavljeno: () => ustavljeno, obVprasanju: () => (ustavljeno = true) });
+  assert.deepEqual([zapis.klici, zapis.vprasanj, zapis.datotek, zapis.kartice], [1, 1, 0, ["completed", "failed"]]);
+  assert.match(zapis.izpis, /Ni zapisano \(a\.txt\): Lastnik je ustavil vse/);
+  assert.doesNotMatch(zapis.izpis, /✓ Zapisano/);
+
+  // »Dovoli vse spremembe«, dano po ustavitvi, ne velja: po »Nadaljuj« Lina znova vprasa
+  ustavljeno = false;
+  let obVprasanju = () => void (ustavljeno = true);
+  const p = proces(d, { model: [nova("prva.txt", "x"), nova("druga.txt", "y"), nova("tretja.txt", "z")], izbira: "vedno", ustavljeno: () => ustavljeno, obVprasanju: () => obVprasanju() });
+  const s = await p.zacni();
+  await p.poziv(s, "naredi");
+  assert.deepEqual([p.vprasanj(), p.disk.size], [1, 0]);
+  [ustavljeno, obVprasanju] = [false, () => undefined];
+  await p.poziv(s, "naredi drugo");
+  assert.deepEqual([p.vprasanj(), p.disk.size], [2, 1], "vprasa znova in zapise");
+  // zdaj je dovoljenje dano in vprasanja ni: ustavitev, ko je razlika ze prikazana, zapis se vedno prepreci
+  const posta = p.poslano.push.bind(p.poslano);
+  p.poslano.push = (...x) => ((ustavljeno ||= x.some((m) => m.params?.update?.title?.endsWith("tretja.txt"))), posta(...x));
+  await p.poziv(s, "naredi tretjo");
+  assert.deepEqual([p.vprasanj(), p.disk.size, ustavljeno], [2, 1, true]);
+  // orodje je ze nalozeno in ima trajno dovoljenje: ustavitev velja tudi zanj
+  ustavljeno = false;
+  const klici: string[] = [];
+  const o = proces(d, { model: [klicMcp("s/o"), "Gotovo.", klicMcp("s/o"), "Gotovo."], mcp: most([{ kljuc: K1 }], klici), ustavljeno: () => ustavljeno });
+  const so = await o.zacni();
+  await o.poziv(so, "naredi");
+  assert.equal(klici.length, 1);
+  ustavljeno = true;
+  await o.poziv(so, "se enkrat");
+  assert.equal(klici.length, 1);
 }));
 
 test("skrivnosti po vrsti datoteke: v nastavitvah vsaka vrednost ob skrivnem imenu, v kodi samo niz v narekovajih", () => {

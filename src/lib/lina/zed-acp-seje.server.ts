@@ -3,7 +3,7 @@
  * dovoljenja za orodja MCP po projektu. Pogovori: <podatki>/zed-seje/<id>.json, mapa 0700, datoteka 0600, zapis atomaren; brez vrstic s
  * skrivnostmi. Stikalo je isto kot za spomin nalog; brisanje pogovora je v Zedu. Vsebina datotek in razlike se ne shranijo.
  * shortcut: isti pogovor, odprt v dveh procesih hkrati, ohrani zadnji zapis (med potezo ga drug proces ne nalozi); ce bo to pogosto, zdruzi.
- * shortcut: seznam prebere vse shranjene pogovore (najvec 200, vsak do ~200.000 znakov); ce bo pocasen, dodaj kazalo.
+ * shortcut: seznam prebere vse shranjene pogovore (najvec NAJVEC_SEJ, vsak do ~200.000 znakov); ce bo pocasen, dodaj kazalo.
  * Komentarji brez sumnikov.
  */
 import { createHash } from "node:crypto";

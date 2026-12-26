@@ -13,6 +13,7 @@ import { isDeepStrictEqual } from "node:util";
 import { RezalnikVrstic } from "./lina-mcp.ts";
 import { resolveDataDir, zamenjajDatoteko } from "./store.server.ts";
 import { datotekaPaketa } from "./viri-paketa.server.ts";
+import { ustavljenoVse } from "./vrata-dejanj.server.ts";
 import { mostMcpAcp, spominAcp } from "./zed-acp-mcp.server.ts";
 import { dovoljenjaAcp, sejeAcp } from "./zed-acp-seje.server.ts";
 import { zapisovalecDela } from "./zed-delo.server.ts";
@@ -199,6 +200,7 @@ export function zazeniAcpStdio(razlicica?: string): AgentAcp {
     mcp,
     spomin: spominAcp(root),
     dovoljenja: dovoljenjaAcp(root),
+    ustavljeno: () => ustavljenoVse(root),
     seje: sejeAcp(root),
     delo: prikaz.zapisi,
     poslji: (s) => void process.stdout.write(`${JSON.stringify(s)}\n`),

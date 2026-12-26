@@ -42,6 +42,7 @@ function okolje(o: { model: Model[]; odgovori?: Record<string, (p: S) => unknown
     },
     mcp: o.mcp,
     spomin: o.spomin,
+    ustavljeno: async () => false,
     preveriMapo: async (cwd) => (cwd === CWD ? (o.mapa?.() ?? null) : "mapa ni dovoljena"),
     disk: {
       dovoljena: async (_c, pot) => !(o.prepovedana?.(pot) ?? false),

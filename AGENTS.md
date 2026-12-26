@@ -2601,6 +2601,8 @@ v tuje kljuce nastavitev ne pise; `auto_update` se ne dotika.
   vprasa znova, tudi ce se streznik zamenja sredi pogovora. »prekliči dovoljenja« velja takoj v vseh pogovorih tega projekta. Oznake streznika so njegova
   trditev, ne dokaz. Trajno dovoljenje ne vidi vsebine: skripta ali paket na isti poti se lahko spremeni, nov projekt na isti poti podeduje dovoljenja (sprejeto,
   ker odtis vsebine paketa ni mogoc). Razsiritev tega pravila (npr. na orodja s spletom) samo z lastnikovim »da«.
+- **»Ustavi vse«** velja tudi v Zedu: dokler je vklopljeno, Lina ne zapise nobene datoteke projekta, ne zazene streznikov MCP in ne klice
+  nobenega orodja (tudi bralnega in z dovoljenjem). Preveri se pred vprasanjem in takoj po odgovoru, ker lastnik lahko ustavi, ko vprasanje ze caka.
 - **Okno** (`zed-okno.server.ts`): Lina mapo odpre v novem oknu (`-n`), ze odprto pa brez `-n`, da ne dobi drugega okna: ali je odprta, pove
   Zedova baza (`odprtaVZedu`, samo za branje; velja tudi za mape, ki jih Zed ob zagonu obnovi). Neodprta mapa brez `-n` zamenja vsebino
   lastnikovega zadnjega okna. Po koncu naloge zapre SAMO okno, ki ga je odprla sama in ga lastnik ni uporabil (odprta datoteka, sporocilo
