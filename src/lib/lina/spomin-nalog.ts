@@ -36,6 +36,9 @@ export type OpazanjeZapis = {
   datoteke: string[];
   odprto: string;
   cas: number;
+  /** null = zapis velja; sicer cas, ko ga je nadomestil zapis nadomescenZ (ce tega ni vec, zapis spet velja). */
+  veljaDo: number | null;
+  nadomescenZ: number | null;
 };
 
 /** Vrstica kazala (postopno razkrivanje: samo ID, datum, naslov in stevilo datotek - brez celotnih podrobnosti). */

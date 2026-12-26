@@ -3,8 +3,13 @@
  * ne obide potrditve (dejanja vrnejo caka_potrditev, naloga je samo predlog, potrditve prek API ni), kljuci nikoli v odgovoru.
  */
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, it } from "node:test";
 import { handleApiV1, type OdvApiV1 } from "./api-v1.server.ts";
+import { SPOMIN_NALOG_DATOTEKA, zapisiOpazanjeNaloge } from "./spomin-nalog.server.ts";
 
 const LOK = "127.0.0.1";
 const zahteva = (pot: string, o: { metoda?: string; telo?: unknown; zeton?: string | null; glave?: Record<string, string> } = {}) =>
@@ -108,6 +113,61 @@ describe("api v1: vsebina brez skrivnosti in brez obida potrditve", () => {
     const { readFile } = await import("node:fs/promises");
     const s = await readFile(new URL("./api-v1.server.ts", import.meta.url), "utf8");
     assert.match(s, /predlagajClaudeNalogo\(root, mapa, besedilo, \{\}, new Date\(\), moznosti\)/);
+  });
+
+  it("spomin: iskanje pove, katere starejse razlicice zapis nadomesca; izbris odstrani tudi nje", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "lina-api-spomin-"));
+    try {
+      const { odv } = lazno({ imaGeslo: async () => true });
+      const zapis = (nalogaId: string, cas: number, nadomesca: string[] = []) =>
+        zapisiOpazanjeNaloge(dir, { nalogaId, projekt: "/tmp/p", naslov: nalogaId, kajNarejeno: "mreza", odlocitve: "", datoteke: [], odprto: "", cas }, { nadomesca });
+      await zapis("staro", 1000);
+      await zapis("drugo", 1500);
+      await zapis("vmesno", 1800, ["staro"]);
+      await zapis("vmesno-2", 1900);
+      const novo = await zapis("novo", 2000, ["vmesno", "vmesno-2"]);
+      assert.ok(novo.zapisano);
+      const beri = async (pot: string) => (await (await handleApiV1(zahteva(`memory/${pot}?projekt=/tmp/p`), LOK, dir, odv)).json()).zapisi as Array<{ nalogaId: string; nadomesca?: number[] }>;
+      assert.deepEqual((await beri("search")).map((z) => [z.nalogaId, z.nadomesca]), [["novo", [4, 3, 1]], ["drugo", []]]);
+      assert.equal((await handleApiV1(zahteva(`memory/${novo.id}`, { metoda: "DELETE" }), LOK, dir, odv)).status, 200);
+      assert.deepEqual((await beri("export")).map((z) => z.nalogaId), ["drugo"]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("spomin: dolga veriga in rocno narejen cikel nadomescenih; izbris z zastarelim id-jem je 404 in nic ne izbrise", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "lina-api-spomin-"));
+    const P = path.resolve("/tmp/p");
+    try {
+      const { odv } = lazno({ imaGeslo: async () => true });
+      const isci = async () => {
+        const r = await handleApiV1(zahteva("memory/search?projekt=/tmp/p"), LOK, dir, odv);
+        assert.equal(r.status, 200);
+        return ((await r.json()).zapisi as Array<{ id: number; nadomesca: number[] }>).map((z) => [z.id, z.nadomesca] as const);
+      };
+      const sql = (stavek: string, ...v: Array<string | number>) => {
+        const db = new DatabaseSync(path.join(dir, SPOMIN_NALOG_DATOTEKA));
+        try { db.prepare(stavek).run(...v); } finally { db.close(); }
+      };
+      const DOLZINA = 5000;
+      await zapisiOpazanjeNaloge(dir, { nalogaId: "v1", projekt: P, naslov: "n", kajNarejeno: "mreza", odlocitve: "", datoteke: [], odprto: "", cas: 1 });
+      sql(`WITH RECURSIVE s(i) AS (VALUES (2) UNION ALL SELECT i + 1 FROM s WHERE i < ${DOLZINA}) INSERT INTO opazanja (id, naloga_id, projekt, naslov, kaj_narejeno, cas) SELECT i, 'v' || i, ?, 'n', 'mreza', i FROM s`, P);
+      sql(`UPDATE opazanja SET velja_do = id + 1, nadomescen_z = id + 1 WHERE id < ${DOLZINA}`);
+      assert.deepEqual(await isci(), [[DOLZINA, Array.from({ length: DOLZINA - 1 }, (_, i) => DOLZINA - 1 - i)]]);
+      // cikel, v katerem je zadnji zapis veljaven (brez velja_do), zato pride v iskanje
+      sql("UPDATE opazanja SET nadomescen_z = 1 WHERE id = ?", DOLZINA);
+      assert.equal((await isci())[0][1].length, DOLZINA - 1);
+      // starejsa Lina izbrise samo zadnjega: prejsnji spet velja in izbris po starem id-ju ga ne sme odstraniti
+      sql("DELETE FROM opazanja WHERE id = ?", DOLZINA);
+      const izbrisi = async (id: number) => (await handleApiV1(zahteva(`memory/${id}`, { metoda: "DELETE" }), LOK, dir, odv)).status;
+      assert.equal(await izbrisi(DOLZINA), 404);
+      assert.equal((await isci())[0][0], DOLZINA - 1);
+      assert.equal(await izbrisi(DOLZINA - 1), 200);
+      assert.deepEqual(await isci(), []);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("predolgo telo = 413", async () => {
