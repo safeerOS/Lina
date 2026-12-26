@@ -164,6 +164,24 @@ Lina je AI telefonska tajnica (in pozneje osebni asistent) iz druzine Safeer. Od
 - Izoliran brskalnik (brskalnik-orodje.server.ts) tece v peskovniku Chromiuma; ce peskovnika ni, se ne zazene in Lina pove razlog. Ves promet gre
   skozi krajevnega posrednika (brskalnik-posrednik.server.ts), ki vsako zahtevo, preusmeritev in povezavo preveri z isto preverbo in se poveze
   samo na preverjeni naslov IP. Mimo posrednika ne gre nic (tudi ne WebSocket, WebRTC, novo okno ali naslov lastnega racunalnika).
+  Zavrnjen je tudi javni naslov, ki je v omrezju tega racunalnika (tudi kot IPv4, vdelan v IPv6). Poizvedba DNS ima rok 8 s; brskalnik
+  sistemski DNS sprasuje po eno ime naenkrat, da stran s pocasnimi imeni ne ustavi DNS drugim delom Line.
+- Manjkajoce vmesno potrdilo (AIA, navaden http) je edina izjema od seznama strani: posrednik ga prenese samo z naslova, ki pise v potrdilu
+  ze obiskane strani, z isto preverbo naslova IP, samo na vratih 80, brez preusmeritev, do 64 KiB; najvec 16 naslovov na stran in 4 koraki
+  verige. Branje potrdila strani, DNS, povezava in prenos imajo skupaj 12 s (Chromium caka 15 s). Naprej gre samo potrdilo izdajatelja
+  ali zbirka potrdil .p7c (preverjena sta oznaka in dolzina, vsebina ni razclenjena). Zaupanje vedno preveri Chromium; preverbe potrdil se nikoli ne izklopi ali omili.
+- Posrednik podjetja (HTTPS_PROXY, HTTP_PROXY, NO_PROXY): povezave izoliranega brskalnika gredo skozi njega, CONNECT pa dobi naslov IP, ki ga je
+  Lina preverila, nikoli imena. Ce tega ne dovoli ali racunalnik imena ne razresi sam, Lina strani ne odpre in pove naslednji korak. Obvoza
+  (povezava z imenom ali mimo posrednika) ni. Vmesno potrdilo gre najprej skozi CONNECT, nato z navadnim GET na isti preverjeni naslov IP
+  (ime izdajatelja je samo v glavi Host). Meja: posrednik, ki Host zamenja z naslovom IP, pri izdajatelju na skupnem strezniku potrdila ne
+  dobi; Lina takrat pove, da vmesnega potrdila ni bilo mogoce prenesti. Prijava gre samo posredniku podjetja in ni v nobenem sporocilu.
+- Navadno branje strani (splet-povezava.server.ts) posrednika podjetja ne pozna in gre neposredno. Zato se rezervno branje spodaj pri
+  gostitelju, ki gre prek posrednika podjetja, ne sprozi in Lina pove razlog; sprozi se samo za gostitelja, ki ga NO_PROXY izvzame.
+- Ce se brskalnik ne more zagnati (Ubuntu brez dovoljenja AppArmor, ni namescen), `preberi_stran_izolirano` isto stran prebere po poti
+  orodja preberi_stran z istim seznamom strani in preverbo ter v slovenscini in anglescini pove razlog in naslednji korak. Zavrnitev preverbe,
+  napaka potrdila ali strani te poti nikoli ne sprozi.
+- Vedenje pravega Chromiuma preveri brskalnik-chromium.test.ts z istim programom kot v rabi (chrome-headless-shell). Ce ga ni, se preskoci in to
+  pove; pot do drugega programa poda LINA_PREIZKUS_CHROMIUM. Polni Chromium in headless-shell bereta razlicni zastavici WebRTC, zato damo obe.
 
 ## Ideje iz Talk9, ki jih naredimo (lastnik 10. 11. 2026: »tudi naredimo«)
 - Trije nacini prevzema, izbere uporabnik: vsi klici / samo neodgovorjeni po nastavljenem casu (privzeto) / samo izven delovnega

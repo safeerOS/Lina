@@ -1,17 +1,24 @@
 /**
  * Priklop stirih modulov 0.2.64 (lekcije, izoliran brskalnik, MCP odjemalec, dokaz sprememb in prekinjevalec zanke).
  * - Zaklenjeni koreni lekcij se ustvarijo ob nalaganju modula (pred branjem kateregakoli projektnega .env).
- * - Izoliran brskalnik je samo za branje (brez klikov, vnosa in dovoliLokalniTest), pod strani-dovoljenja + SSRF + vbrizg.
+ * - Izoliran brskalnik je samo za branje (brez klikov, vnosa in dovoliLokalniTest), pod strani-dovoljenja + SSRF + vbrizg. Kjer se
+ *   brskalnik ne more zagnati, isto stran prebere navaden prenos https z isto preverbo.
  * - Seznam dovoljenih MCP streznikov (mcp-odjemalci.json) je privzeto prazen; spreminja ga samo lastnik (requireOwner);
  *   izidi gredo skozi zaznavo vbrizga in vsebinaStraniKotPodatek.
  */
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
+import { t, vObehJezikih } from "./besedila.ts";
 import {
+  BRSKALNIK_NAJVEC_ZNAKOV,
+  BrskalnikaNi,
+  preglejVsebinoStrani,
+  preveriUrlBrskalnika,
   zIzoliranimBrskalnikom,
   type MoznostiBrskalnika,
   type PogonBrskalnika,
 } from "./brskalnik-orodje.server.ts";
+import { posrednikPodjetja } from "./brskalnik-posrednik.server.ts";
 import {
   posnemiDatoteke,
   PrekinjevalecZanke,
@@ -29,6 +36,8 @@ import {
   preveriKonfiguracijoStreznika,
   type DovoljenMcpStreznik,
 } from "./mcp-odjemalec.server.ts";
+import { poveziHttps } from "./splet-povezava.server.ts";
+import { preberiEnoStran, type SpletPovezava } from "./splet.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { vsebinaStraniKotPodatek } from "./strani-dovoljenja.ts";
 import { brezVbrizga, zaznajVbrizg } from "./vbrizg.ts";
@@ -105,6 +114,43 @@ export type IzidIzoliranegaBrskalnika =
   | { ok: false; napaka: string };
 
 /**
+ * Rezervna pot, ko brskalnika ni: isti bralnik kot orodje preberi_stran (navaden https, robots.txt, meje, brez skript). Vsak gostitelj,
+ * tudi po preusmeritvi, gre skozi isto preverbo kot v brskalniku, vsebina skozi isto ovijanje. Razlog in naslednji korak sta v besedilu,
+ * ker drugega polja klicatelj modelu ne poda. Bralnik posrednika podjetja ne pozna, zato gostitelja, ki gre prek njega, ne bere (obvoza ni).
+ */
+async function preberiBrezBrskalnika(
+  url: string,
+  razlog: string,
+  moznosti: MoznostiBrskalnika,
+  povezava: SpletPovezava,
+): Promise<IzidIzoliranegaBrskalnika> {
+  let zavrnitev = "";
+  const razresi = async (gostitelj: string) => {
+    const url = `https://${gostitelj}/`;
+    const po = posrednikPodjetja(new URL(url)) ? { ok: false as const, razlog: vObehJezikih("brskalnikPodjetjeBranje") } : await preveriUrlBrskalnika(url, moznosti);
+    zavrnitev = po.ok ? "" : po.razlog; // bralnik razlog zamenja s splosnim; zavrnitev robots.txt strani ne velja za stran
+    if (po.ok) return po.ips;
+    throw new Error(po.razlog);
+  };
+  try {
+    const stran = await preberiEnoStran(url, { razresi, povezava });
+    if (!stran.besedilo.trim()) throw new Error(t("spletPraznoJs"));
+    const { origin } = new URL(stran.url);
+    const { besedilo, ...pregled } = preglejVsebinoStrani(stran.besedilo, origin, moznosti.najvecZnakov ?? BRSKALNIK_NAJVEC_ZNAKOV);
+    return {
+      ok: true,
+      url: stran.url,
+      izvor: origin,
+      naslov: brezVbrizga(stran.naslov).besedilo.slice(0, 300),
+      besedilo: `${razlog}\n${vObehJezikih("brskalnikPrebranoBrez")}\n${besedilo}`,
+      ...pregled,
+    };
+  } catch (err) {
+    return { ok: false, napaka: `${razlog}\n${zavrnitev || (err instanceof Error ? err.message : t("spletNapaka"))}` };
+  }
+}
+
+/**
  * Samo branje javne dovoljene strani v izoliranem brskalniku (brez klikov, vnosa in dovoliLokalniTest).
  * Vsi URL-ji gredo skozi strani-dovoljenja.server.ts + SSRF + vbrizg.ts + vsebinaStraniKotPodatek.
  */
@@ -117,19 +163,21 @@ export async function preberiStranIzolirano(
     razresiDns?: MoznostiBrskalnika["razresiDns"];
     rokMs?: number;
     najvecZnakov?: number;
+    povezava?: SpletPovezava;
   } = {},
 ): Promise<IzidIzoliranegaBrskalnika> {
+  const zaBrskalnik: MoznostiBrskalnika = {
+    dir,
+    dovoliLokalniTest: false,
+    pogon: moznosti.pogon,
+    preveriStran: moznosti.preveriStran,
+    razresiDns: moznosti.razresiDns,
+    rokMs: moznosti.rokMs,
+    najvecZnakov: moznosti.najvecZnakov,
+  };
   try {
     return await zIzoliranimBrskalnikom(
-      {
-        dir,
-        dovoliLokalniTest: false,
-        pogon: moznosti.pogon,
-        preveriStran: moznosti.preveriStran,
-        razresiDns: moznosti.razresiDns,
-        rokMs: moznosti.rokMs,
-        najvecZnakov: moznosti.najvecZnakov,
-      },
+      zaBrskalnik,
       async (brskalnik) => {
         const odprta = await brskalnik.odpriStran(url);
         const prebrano = await brskalnik.preberiBesedilo();
@@ -147,6 +195,7 @@ export async function preberiStranIzolirano(
       },
     );
   } catch (err) {
+    if (err instanceof BrskalnikaNi) return await preberiBrezBrskalnika(url, err.message, zaBrskalnik, moznosti.povezava ?? poveziHttps);
     return {
       ok: false,
       napaka: err instanceof Error ? err.message : "Napaka izoliranega brskalnika.",

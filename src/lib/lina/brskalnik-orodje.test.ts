@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
 import http from "node:http";
+import dns from "node:dns/promises";
 import { mkdtemp, rm } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -14,6 +16,8 @@ import {
   zIzoliranimBrskalnikom,
   type PogonBrskalnika,
 } from "./brskalnik-orodje.server.ts";
+
+for (const k of ["HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy"]) delete process.env[k];
 
 function ustvariLokalniFetchPogon(stanje: { zaprto: number; kliknjeno: string[]; vneseno: string[] }): PogonBrskalnika {
   return {
@@ -166,10 +170,126 @@ describe("brskalnik-orodje.server: varnostna vrata in izoliran brskalnik", () =>
   });
 });
 
+describe("brskalnik-orodje.server: preverba naslova", { timeout: 20_000 }, () => {
+  const SME = async () => ({ sme: true, potrebnaPotrditevZaVsakoDejanje: false, razlog: "dovoljeno" as const });
+  const NE = async () => ({ sme: false, potrebnaPotrditevZaVsakoDejanje: false, razlog: "ni-dovoljeno" as const });
+
+  it("razresevalnik DNS, ki nikoli ne odgovori, preverbe ne drzi: po 8 s je naslov zavrnjen", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    let izid = "visi";
+    const preverba = preveriUrlBrskalnika("https://javna.test/", { preveriStran: SME, razresiDns: () => new Promise(() => undefined) }).then((r) => {
+      izid = r.ok ? "dovoljeno" : r.razlog;
+    });
+    const krog = () => new Promise((r) => setImmediate(r));
+    await krog();
+    t.mock.timers.tick(7_900); // drugi streznik DNS dobi priloznost po 5 s
+    await krog();
+    assert.equal(izid, "visi");
+    t.mock.timers.tick(100);
+    await krog();
+    assert.match(izid, /DNS .*ni uspela/);
+    await preverba;
+  });
+
+  it("naslov IPv6 v oglatih oklepajih je preverjen kot naslov: javni je dovoljen, notranji ne", async () => {
+    const preveri = (url: string) => preveriUrlBrskalnika(url, { preveriStran: SME }); // pravi razresevalnik naslov IP vrne brez omrezja
+    const po = await preveri("https://[2606:4700:4700::1111]/");
+    assert.deepEqual(po.ok && po.ips, ["2606:4700:4700::1111"]);
+    for (const g of ["[::1]", "[fd00::1]", "[fe80::1]", "[::ffff:10.0.0.1]"]) {
+      const r = await preveri(`https://${g}/`);
+      assert.match(r.ok ? "dovoljeno" : r.razlog, /SSRF/, g);
+    }
+  });
+
+  it("javni naslov tega racunalnika ali njegovega omrezja je zavrnjen (IPv4 in IPv6), sosednje omrezje ni", async (t) => {
+    const v = (address: string, cidr: string | null) => ({ address, cidr, netmask: "", family: address.includes(":") ? "IPv6" : "IPv4", mac: "", internal: false, scopeid: 0 }) as os.NetworkInterfaceInfo;
+    t.mock.method(os, "networkInterfaces", () => ({ en0: [v("93.184.216.10", "93.184.216.10/26"), v("2a00:ee2:1:2::5", "2a00:ee2:1:2::5/64")], tun0: [v("8.8.8.8", "8.8.8.8/0"), v("9.9.9.9", null)], ni: undefined }));
+    syncBuiltinESMExports();
+    t.after(() => {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    });
+    const preveri = async (ip: string) => (await preveriUrlBrskalnika("https://javna.test/", { preveriStran: SME, razresiDns: async () => ["1.1.1.1", ip] })).ok;
+    for (const ip of ["93.184.216.10", "93.184.216.63", "2a00:ee2:1:2::5", "2a00:ee2:1:2:ffff::1"]) assert.equal(await preveri(ip), false, ip);
+    for (const ip of ["8.8.8.8", "9.9.9.9"]) assert.equal(await preveri(ip), false, `${ip}: lasten naslov tudi pri /0 in brez obsega`);
+    // isti naslov, vdelan v IPv6: ::a.b.c.d, mapiran, SIIT, NAT64, 6to4 in Teredo (odjemalec obrnjen)
+    const vdelani = (k: string) => [`::${k}`, `::ffff:${k}`, `::ffff:0:${k}`, `64:ff9b::${k}`, `2002:${k}::1`];
+    for (const ip of [...vdelani("5db8:d80a"), ...vdelani("808:808"), "::93.184.216.63", "2001:0:101:101::a247:27f5"]) assert.equal(await preveri(ip), false, ip);
+    for (const ip of ["93.184.216.64", "2a00:ee2:1:3::5", "8.8.8.9", "9.9.9.10", ...vdelani("5db8:d840"), "2001:0:101:101::a247:27bf"]) assert.equal(await preveri(ip), true, ip);
+  });
+
+  it("naslov izdajatelja iz potrdila: navaden http brez seznama strani, preverba naslova IP ostane enaka", async () => {
+    const preveri = (url: string, ip: string, dovoliLokalniTest = false) => preveriUrlBrskalnika(url, { preveriStran: NE, razresiDns: async () => [ip], dovoliLokalniTest }, true);
+    const po = await preveri("http://izdajatelj.test/a.crt", "93.184.216.34");
+    assert.deepEqual(po.ok && po.ips, ["93.184.216.34"]);
+    for (const ip of ["127.0.0.1", "10.1.2.3", "169.254.169.254", "192.168.0.1", "::1", "fd00::1"]) assert.equal((await preveri("http://izdajatelj.test/a.crt", ip)).ok, false, ip);
+    for (const url of ["https://izdajatelj.test/a.crt", "file:///etc/passwd", "ldap://izdajatelj.test/a", "http://a:b@izdajatelj.test/a.crt"]) assert.equal((await preveri(url, "93.184.216.34")).ok, false, url);
+    for (const vrata of [22, 25, 443, 8080]) assert.equal((await preveri(`http://izdajatelj.test:${vrata}/a.crt`, "93.184.216.34")).ok, false, `vrata ${vrata}`);
+    assert.equal((await preveri("http://izdajatelj.test:80/a.crt", "93.184.216.34")).ok, true, "privzeta vrata, tudi izrecno");
+    assert.equal((await preveri("http://127.0.0.1:8080/a", "127.0.0.1")).ok, false);
+    assert.equal((await preveri("http://127.0.0.1:8080/a", "127.0.0.1", true)).ok, true, "samo izrecna preizkusna zanka");
+    assert.equal((await preveri("http://10.1.2.3/a", "10.1.2.3", true)).ok, false, "zanka je samo 127.0.0.1 in localhost");
+    assert.equal((await preveriUrlBrskalnika("http://izdajatelj.test/a.crt", { preveriStran: SME, razresiDns: async () => ["93.184.216.34"] })).ok, false, "za stran http ni dovoljen");
+    assert.equal((await preveriUrlBrskalnika("https://javna.test:8443/", { preveriStran: SME, razresiDns: async () => ["93.184.216.34"] })).ok, true, "vrata strani doloca seznam strani");
+  });
+
+  it("imena, ki ga razresi samo posrednik podjetja, Lina ne odpre in pove naslednji korak", async (t) => {
+    process.env.HTTPS_PROXY = "http://posrednik.test:8080";
+    t.after(() => {
+      delete process.env.HTTPS_PROXY;
+      delete process.env.NO_PROXY;
+    });
+    const preveri = async () => {
+      const r = await preveriUrlBrskalnika("https://javna.test/", { preveriStran: SME, razresiDns: async () => Promise.reject(new Error("ENOTFOUND")) });
+      return r.ok ? "dovoljeno" : r.razlog;
+    };
+    assert.match(await preveri(), /posrednik podjetja .*ne more preveriti.*skrbnik omrežja.*\nThis computer cannot resolve.*company proxy.*network administrator/i);
+    process.env.NO_PROXY = "javna.test";
+    assert.match(await preveri(), /^Razresitev DNS/);
+  });
+
+  it("sistemski DNS sprasuje po eno ime naenkrat: stran s pocasnim imenom ne ustavi DNS drugim delom Line", async (t) => {
+    let [tece, najvec] = [0, 0];
+    const vprasano: string[] = [];
+    const cakajo: (() => void)[] = [];
+    t.mock.method(dns, "lookup", async (ime: string) => {
+      vprasano.push(ime);
+      najvec = Math.max(najvec, ++tece);
+      if (ime.startsWith("pocasno")) await new Promise<void>((r) => cakajo.push(r));
+      tece--;
+      return [{ address: "93.184.216.34", family: 4 }];
+    });
+    syncBuiltinESMExports();
+    t.after(() => {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    });
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+    const krog = () => new Promise((r) => setImmediate(r));
+    const preveri = (ime: string) => preveriUrlBrskalnika(`https://${ime}.test/`, { preveriStran: SME }).then((r) => r.ok);
+    // vec zahtev za isto ime si deli eno poizvedbo, drugo ime caka
+    const isto = Array.from({ length: 200 }, () => preveri("pocasno"));
+    const drugo = preveri("hitro");
+    await krog();
+    assert.deepEqual([vprasano, najvec], [["pocasno.test"], 1]);
+    cakajo.pop()!();
+    assert.deepEqual([(await Promise.all(isto)).every(Boolean), await drugo, vprasano], [true, true, ["pocasno.test", "hitro.test"]]);
+    // poizvedba, ki ji v vrsti potece rok, niti ne porabi vec
+    const zapored = ["pocasno1", "pocasno2", "pocasno3"].map(preveri);
+    await krog();
+    t.mock.timers.tick(8_000);
+    assert.deepEqual(await Promise.all(zapored), [false, false, false]);
+    cakajo.pop()!();
+    await krog();
+    assert.equal(await preveri("hitro"), true);
+    assert.deepEqual([vprasano.slice(2), najvec], [["pocasno1.test", "hitro.test"], 1]);
+  });
+});
+
 /** Lazni Chromium: prestreze samo zagon in stran, posrednik in Linina koda sta prava. */
 function lazniChromium(
   t: TestContext,
-  o: { pokvari?: "newContext" | "newPage" | "route" | "close"; zagon?: () => never; goto?: () => Promise<void>; cakaj?: (stanje: string, rok: number) => Promise<void>; skok?: string; url?: string; naslov?: () => Promise<string>; besedilo?: () => Promise<string> } = {},
+  o: { pokvari?: "newContext" | "newPage" | "route" | "close" | "zapiranje"; brezZahtev?: boolean; zagon?: () => never; goto?: () => Promise<void>; cakaj?: (stanje: string, rok: number) => Promise<void>; skok?: string; url?: string; naslov?: () => Promise<string>; besedilo?: () => Promise<string> } = {},
 ) {
   const videno = { zagoni: [] as LaunchOptions[], cakanja: [] as [string, number][], zaprtij: 0 };
   const okvir = {};
@@ -181,7 +301,7 @@ function lazniChromium(
     route: async () => pade("route"),
     mainFrame: () => okvir,
     async goto(url: string) {
-      for (const u of [url, o.skok]) if (u) stran.emit("request", { url: () => u, isNavigationRequest: () => true, frame: () => okvir });
+      for (const u of o.brezZahtev ? [] : [url, o.skok]) if (u) stran.emit("request", { url: () => u, isNavigationRequest: () => true, frame: () => okvir });
       await o.goto?.();
     },
     async waitForLoadState(stanje: string, m: { timeout: number }) {
@@ -196,10 +316,11 @@ function lazniChromium(
     newContext: async () => (pade("newContext"), { newPage: async () => (pade("newPage"), stran), close: async () => undefined }),
     close: async () => {
       videno.zaprtij++;
-      if (o.pokvari === "close") throw new Error("close"); // brskalnik se ne odzove: brez »disconnected«
+      if (o.pokvari === "close" || o.pokvari === "zapiranje") throw new Error("close"); // brskalnik se ne odzove: brez »disconnected«
       brskalnik.emit("disconnected");
     },
   });
+  t.after(() => brskalnik.emit("disconnected")); // ce preizkus pade, odprt posrednik ne sme drzati procesa
   t.mock.method(chromium, "launch", async (m: LaunchOptions) => {
     videno.zagoni.push(m);
     o.zagon?.();
@@ -230,7 +351,8 @@ describe("brskalnik-orodje.server: pogon Playwright", { timeout: 20_000 }, () =>
     assert.ok(m.proxy?.username && m.proxy.password);
     assert.equal(m.proxy.bypass, "<-loopback>");
     assert.match(m.proxy.server, /^http:\/\/127\.0\.0\.1:\d+$/);
-    assert.deepEqual(m.args, ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"]);
+    // chrome-headless-shell pozna samo prvo ime, polni Chromium samo drugo (brskalnik-chromium.test.ts z obema)
+    assert.deepEqual(m.args, ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--webrtc-ip-handling-policy=disable_non_proxied_udp"]);
     // posrednik uporablja isto preverbo kot Lina: nedovoljene strani ne obisce niti s poverilnico
     const z = http.request(m.proxy.server, {
       method: "CONNECT",
@@ -255,7 +377,9 @@ describe("brskalnik-orodje.server: pogon Playwright", { timeout: 20_000 }, () =>
           throw new Error(`browserType.launch: Target page, context or browser has been closed\nBrowser logs:\n\n${izpis}`);
         },
       });
-      await assert.rejects(odpriJavno(), /peskovnik Chromiuma .*ni na voljo.*Lina ne zažene/);
+      const napaka = await odpriJavno().then(() => "odprto", (e: Error) => e.message);
+      assert.match(napaka, /peskovnika Chromiuma.*Lina ne zažene.*Naslednji korak v Ubuntuju.*profil AppArmor z dovoljenjem userns/);
+      assert.match(napaka, /Chromium security sandbox.*Next step on Ubuntu.*AppArmor profile with the userns permission/);
       assert.equal(videno.zagoni.length, 1);
       await vrataSoZaprta(videno.zagoni[0].proxy!.server);
       t.mock.restoreAll();
@@ -272,13 +396,52 @@ describe("brskalnik-orodje.server: pogon Playwright", { timeout: 20_000 }, () =>
     }
   });
 
-  it("druga napaka zagona ostane, kot je", async (t) => {
+  it("zapri() zapre posrednika in ga pocaka tudi, ko se brskalnik ne zapre in ne javi »disconnected«", async (t) => {
+    const videno = lazniChromium(t, { pokvari: "zapiranje" });
+    // posrednik je zaprt sele, ko se zaprejo vse njegove zveze: tu z zamudo
+    const zapri = http.Server.prototype.close;
+    let zaprt = false;
+    t.mock.method(http.Server.prototype, "close", function (this: http.Server, koncano?: () => void) {
+      const pozno = () => {
+        zaprt = true;
+        koncano?.();
+      };
+      return zapri.call(this, () => void setTimeout(pozno, 200));
+    });
+    await odpriJavno();
+    assert.equal(zaprt, true, "zapri() posrednika pocaka");
+    assert.equal(videno.zaprtij, 1);
+    await vrataSoZaprta(videno.zagoni[0].proxy!.server);
+  });
+
+  it("druga napaka zagona pove, da brskalnika ni, v obeh jezikih in brez domace mape uporabnika", async (t) => {
     lazniChromium(t, {
       zagon: () => {
-        throw new Error("Executable doesn't exist");
+        throw new Error(`Executable doesn't exist at ${os.homedir()}/.cache/ms-playwright/x\n╔═ Please run: npx playwright install`);
       },
     });
-    await assert.rejects(odpriJavno(), /Executable doesn't exist/);
+    const napaka = await odpriJavno().then(() => "odprto", (e: Error) => e.message);
+    assert.match(napaka, /ni nameščen ali se ni zagnal.*\n.*is not installed.*\(Executable doesn't exist at ~\/\.cache\/ms-playwright\/x\)$/);
+  });
+
+  it("zavrnitev posrednika podjetja pove naslednji korak, ne le, da predora ni", async (t) => {
+    const podjetje = http.createServer().on("connect", (_z, v) => v.end("HTTP/1.1 403 Ne\r\nContent-Length: 0\r\n\r\n")).listen(0, "127.0.0.1");
+    await once(podjetje, "listening");
+    process.env.HTTPS_PROXY = `http://127.0.0.1:${(podjetje.address() as net.AddressInfo).port}`;
+    t.after(() => {
+      delete process.env.HTTPS_PROXY;
+      podjetje.close();
+    });
+    const videno = lazniChromium(t, {
+      goto: async () => {
+        const p = videno.zagoni[0].proxy!;
+        const z = http.request(p.server, { method: "CONNECT", path: "javna.test:443", signal: AbortSignal.timeout(3000), headers: { "proxy-authorization": `Basic ${Buffer.from(`${p.username}:${p.password}`).toString("base64")}` } });
+        z.end();
+        const [o] = (await once(z, "connect")) as [http.IncomingMessage];
+        throw new Error(`page.goto: net::ERR_TUNNEL_CONNECTION_FAILED ${o.statusCode}`);
+      },
+    });
+    await assert.rejects(odpriJavno(), /Posrednik podjetja .*NO_PROXY\.\nThe company proxy .*NO_PROXY\. \(HTTP 403\)$/);
   });
 
   it("zavrnjen skok pove razlog Linine preverbe, druga napaka omrezja ostane", async (t) => {
@@ -296,6 +459,19 @@ describe("brskalnik-orodje.server: pogon Playwright", { timeout: 20_000 }, () =>
     // skripta strani odide sele po nalaganju: Chromium pokaze svojo stran z napako
     lazniChromium(t, { skok: "https://tuja.test/past", url: "chrome-error://chromewebdata/" });
     await assert.rejects(odpriJavno(), /Preusmeritev zavrnjena: .*ni na seznamu/);
+  });
+
+  it("napaka drugega odpiranja pove svoj razlog, ne razloga za naslov prejsnje strani", async (t) => {
+    const o: Parameters<typeof lazniChromium>[1] = { skok: "https://tuja.test/past" };
+    lazniChromium(t, o);
+    const b = new IzoliranBrskalnik(JAVNA);
+    t.after(() => b.zapri());
+    await b.odpriStran("https://javna.test/"); // skripta strani poskusi oditi na nedovoljen naslov, stran ostane
+    o.brezZahtev = true;
+    o.goto = async () => {
+      throw new Error("page.goto: Page crashed");
+    };
+    await assert.rejects(b.odpriStran("https://javna.test/druga"), /Page crashed/);
   });
 
   it("pred branjem pocaka na load in mirno omrezje, skupaj najvec 5 s in znotraj roka klica; iztek ni napaka", async (t) => {

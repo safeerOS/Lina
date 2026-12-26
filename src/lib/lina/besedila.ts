@@ -1764,6 +1764,23 @@ export const sl = {
     straniIzvorIp: "IP naslovi niso dovoljeni kot izvor spletne strani (izjema je 127.0.0.1 za preizkuse).",
     straniIzvorBrezPike: "Gostitelj mora vsebovati piko (na primer primer.si; izjema je localhost).",
     straniIzvorPredolg: "Gostitelj je predolg (največ 253 znakov).",
+    brskalnikBrezPeskovnika:
+      "Izolirani brskalnik se ni zagnal, ker sistem ne dovoli varnostnega peskovnika Chromiuma. Brez peskovnika ga Lina ne zažene. Naslednji korak v Ubuntuju 23.10 ali novejšem: skrbnik računalnika naj za ta Chromium doda profil AppArmor z dovoljenjem userns (navodila: https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md). V vsebniku naj dovoli uporabniške imenske prostore.",
+    brskalnikNiZagnan: "Izolirani brskalnik (Playwright s Chromiumom) na tem računalniku ni nameščen ali se ni zagnal.",
+    brskalnikPrebranoBrez: "Stran sem zato prebrala brez brskalnika. Vsebine, ki jo narišejo skripte strani, v besedilu ni.",
+    brskalnikPodjetjeZavrnil:
+      "Posrednik podjetja (HTTPS_PROXY) ni vzpostavil povezave s stranjo. Lina mu zaradi varnosti poda naslov IP, ki ga je sama preverila, ne imena strani. Naslednji korak: skrbnik omrežja naj dovoli povezave CONNECT na naslove IP ali stran doda v NO_PROXY.",
+    brskalnikPodjetjePrijava:
+      "Posrednik podjetja (HTTPS_PROXY) zahteva prijavo in podane ni sprejel. Naslednji korak: preverite uporabniško ime in geslo v naslovu posrednika (http://uporabnik:geslo@posrednik:vrata; posebni znaki naj bodo zakodirani, na primer @ kot %40). Lina podpira samo prijavo Basic.",
+    brskalnikPodjetjeNedosegljiv:
+      "Posrednik podjetja (HTTPS_PROXY) ni dosegljiv ali ni mogel do strani. Naslednji korak: preverite naslov in vrata posrednika ter ali posrednik deluje; če druge strani odpira, težava ni pri njem, ampak pri tej strani.",
+    brskalnikPodjetjePotrdilo:
+      "Stran ni poslala vmesnega potrdila, prek posrednika podjetja (HTTP_PROXY) pa ga ni bilo mogoče prenesti. Lina posredniku zaradi varnosti poda naslov IP, ki ga je sama preverila, ne imena izdajatelja, zato prenos pri nekaterih posrednikih ne uspe. Naslednji korak: skrbnik omrežja naj dovoli povezave CONNECT na vrata 80 ali skrbnik strani naj strežniku doda vmesno potrdilo.",
+    brskalnikPodjetjeBranje:
+      "Strani nisem prebrala niti brez brskalnika: to branje posrednika podjetja (HTTPS_PROXY) ne uporablja, mimo njega pa Lina ne gre. Naslednji korak: odpravite zgornji razlog ali naj skrbnik omrežja stran doda v NO_PROXY.",
+    brskalnikPodjetjeNapacen: "Naslov posrednika podjetja (HTTPS_PROXY) ni uporaben. Lina podpira samo http:// in https://.",
+    brskalnikPodjetjeDns:
+      "Ta računalnik ne razreši imena strani. Posrednik podjetja bi ga morda razrešil sam, vendar Lina takrat ne more preveriti, kam povezava pelje, zato strani ne odpre. Naslednji korak: skrbnik omrežja naj omogoči razreševanje javnih imen na tem računalniku.",
     straniMeja: "Zgornja meja dovoljenih strani je 200. Pred dodajanjem nove prekličite katero obstoječo.",
     zapisekDobesedno: "Dobeseden zapis (Soniox)",
     sonioxKljucOblika: "Ključ Soniox mora imeti med 8 in 200 znakov, brez presledkov in prelomov vrstic.",
@@ -3661,6 +3678,23 @@ export const en: { [K in Beseda]: string } = {
   straniIzvorIp: "IP addresses are not allowed as a website origin (except 127.0.0.1 for testing).",
   straniIzvorBrezPike: "The host must contain a dot (for example example.com; localhost is the exception).",
   straniIzvorPredolg: "The host is too long (at most 253 characters).",
+  brskalnikBrezPeskovnika:
+    "The isolated browser did not start because the system does not allow the Chromium security sandbox. Lina does not run it without the sandbox. Next step on Ubuntu 23.10 or later: ask the computer administrator to add an AppArmor profile with the userns permission for this Chromium (instructions: https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md). In a container, allow user namespaces.",
+  brskalnikNiZagnan: "The isolated browser (Playwright with Chromium) is not installed on this computer or did not start.",
+  brskalnikPrebranoBrez: "I therefore read the page without a browser. Content drawn by the page's scripts is missing from the text.",
+  brskalnikPodjetjeZavrnil:
+    "The company proxy (HTTPS_PROXY) did not connect to the page. For safety Lina gives it the IP address she has checked herself, not the page's name. Next step: ask the network administrator to allow CONNECT to IP addresses or to add the page to NO_PROXY.",
+  brskalnikPodjetjePrijava:
+    "The company proxy (HTTPS_PROXY) requires sign-in and did not accept the one given. Next step: check the username and password in the proxy address (http://user:password@proxy:port; encode special characters, for example @ as %40). Lina supports only Basic authentication.",
+  brskalnikPodjetjeNedosegljiv:
+    "The company proxy (HTTPS_PROXY) is unreachable or could not reach the page. Next step: check the proxy address and port and that the proxy is running; if it opens other pages, the problem is this page, not the proxy.",
+  brskalnikPodjetjePotrdilo:
+    "The page did not send its intermediate certificate, and it could not be downloaded through the company proxy (HTTP_PROXY). For safety Lina gives the proxy the IP address she has checked herself, not the issuer's name, so the download fails with some proxies. Next step: ask the network administrator to allow CONNECT to port 80, or the page's administrator to add the intermediate certificate to the server.",
+  brskalnikPodjetjeBranje:
+    "I did not read the page without a browser either: that reading does not use the company proxy (HTTPS_PROXY), and Lina does not go around it. Next step: fix the reason above, or ask the network administrator to add the page to NO_PROXY.",
+  brskalnikPodjetjeNapacen: "The company proxy address (HTTPS_PROXY) cannot be used. Lina supports only http:// and https://.",
+  brskalnikPodjetjeDns:
+    "This computer cannot resolve the page's name. The company proxy might resolve it itself, but then Lina cannot check where the connection leads, so she does not open the page. Next step: ask the network administrator to enable resolving public names on this computer.",
   straniMeja: "The limit of 200 allowed websites is reached. Revoke an existing one before adding another.",
   zapisekDobesedno: "Verbatim transcript (Soniox)",
   sonioxKljucOblika: "The Soniox key must be between 8 and 200 characters, without spaces or line breaks.",
@@ -3854,3 +3888,6 @@ export function lokalizacija(j: Jezik = trenutniJezik): string {
 export function t(kljuc: Beseda, jezik: Jezik = trenutniJezik): string {
   return besedila[jezik][kljuc];
 }
+
+/** Za dele streznika, ki jezika uporabnika ne poznajo (t bi tam vedno vrnil privzetega): sporocilo z naslednjim korakom v obeh. */
+export const vObehJezikih = (kljuc: Beseda) => `${t(kljuc, "sl")}\n${t(kljuc, "en")}`;
