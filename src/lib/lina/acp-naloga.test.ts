@@ -7,7 +7,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, describe, it } from "node:test";
-import { teceAcp, zazeniAcp } from "./acp-odjemalec.server.ts";
+import { SLED_NAPAKE, teceAcp, zazeniAcp } from "./acp-odjemalec.server.ts";
 import { setupOwner } from "./auth.server.ts";
 import { korakRazporejevalnika, najdiNaPoti, stanjeClaudeNalog, ukazClaudeNalog, type Odvisnosti } from "./claude-naloge.server.ts";
 import { ciljJavni } from "./grok-ozadje.ts";
@@ -21,7 +21,7 @@ after(() => {
   for (const z of posredniki) z();
   rmSync(KOREN, { recursive: true, force: true });
 });
-type Zagon = { ukaz: readonly string[]; okolje: NodeJS.ProcessEnv; poziv: string; obKoncu?: (uspeh?: boolean) => void | Promise<void>; zapri?: () => void };
+type Zagon = { model?: string | null; ukaz: readonly string[]; okolje: NodeJS.ProcessEnv; poziv: string; obKoncu?: (uspeh?: boolean) => void | Promise<void>; zapri?: () => void };
 
 async function okolje(ime: string, x: { bwrap?: boolean; prijava?: boolean } = {}) {
   // kratke mape: pot vticnice posrednika sme imeti 107 bajtov
@@ -40,7 +40,7 @@ async function okolje(ime: string, x: { bwrap?: boolean; prijava?: boolean } = {
     zazeni: async (p) => (terminal.push(p), 4_100_000),
     zazeniAcp: async (_r, _n, ukaz, _cwd, env, poziv, m) => {
       if (m.zapri) posredniki.push(m.zapri);
-      acp.push({ ukaz, okolje: env, poziv, obKoncu: (uspeh = false) => m.obKoncu?.({ uspeh, razlog: "x" }), zapri: m.zapri });
+      acp.push({ model: m.model, ukaz, okolje: env, poziv, obKoncu: (uspeh = false) => m.obKoncu?.({ uspeh, razlog: "x" }), zapri: m.zapri });
       return 4_200_000;
     },
   };
@@ -84,6 +84,25 @@ describe("naloga prek ACP", { skip: linux }, () => {
     assert.notEqual(zapisljivo[0]![1], e.projekt, "naloga tece v kopiji");
     assert.match(e.acp[0]!.poziv, /git commit/, "pravilo kopije");
     assert.ok(mesto(u, "--ro-bind", shramba, shramba) > 0);
+  });
+
+  it("opencode dobi model iz lastnikovih nastavitev, grok ne; brez izbire null", async () => {
+    const e = await okolje("mod");
+    await e.dodeli("opencode");
+    assert.equal(e.acp[0]!.model, null);
+    const f = await okolje("mod2");
+    writeFileSync(path.join(f.dom, ".config/opencode/opencode.json"), '{"model":"a/stari"}');
+    writeFileSync(path.join(f.dom, ".config/opencode/opencode.jsonc"), '{ // moj\n "model": "nvidia/qwen/q", }');
+    await f.dodeli("opencode");
+    assert.equal(f.acp[0]!.model, "nvidia/qwen/q");
+    const h = await okolje("mod4");
+    writeFileSync(path.join(h.dom, ".config/opencode/opencode.json"), '{"model":"a/stari"}');
+    writeFileSync(path.join(h.dom, ".config/opencode/opencode.jsonc"), '{"model":"{env:M}"}');
+    await h.dodeli("opencode");
+    assert.equal(h.acp[0]!.model, "", "starejsa izbira ne velja");
+    const g = await okolje("mod3");
+    await g.dodeli("grok");
+    assert.equal(g.acp[0]!.model, undefined);
   });
 
   it("grok: brez omrezja gostitelja, Linine nastavitve namesto lastnikovih", async () => {
@@ -194,6 +213,11 @@ describe("naloga prek ACP", { skip: linux }, () => {
     const v = { eth0: [{ family: "IPv6", address: "2a00:1:2:3::5" }, { family: "IPv4", address: "93.184.216.34" }] } as never;
     for (const x of ["2a00:1:2:3::99", "93.184.216.34", "::ffff:93.184.216.34"]) assert.equal(domaciNaslov(x, v), true, x);
     for (const x of ["2a00:1:2:4::5", "1.1.1.1"]) assert.equal(domaciNaslov(x, v), false, x);
+  });
+
+  it("sled klicev agenta ne gre v dnevnik naloge, sporocila ostanejo", () => {
+    for (const v of ["    at handleResponse (/$bunfs/root/chunk.js:4:7695)", "    at /a/b.js:1:2", "  code: -32601,", "  data: undefined,"]) assert.match(v, SLED_NAPAKE);
+    for (const v of ["Error: kvota je porabljena", "  at 10:30:00 start", "at a.js:1:2", "  data: { x: 1 }"]) assert.doesNotMatch(v, SLED_NAPAKE);
   });
 
   it("po ponovnem zagonu Line lastnik osirotelo nalogo preklice", async () => {

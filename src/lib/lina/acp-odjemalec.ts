@@ -96,20 +96,21 @@ const NEVELJAVEN = (r: Zapis | null): boolean => !!r && Object.keys(r).length ==
  * Kaj sme agent po »dovoli« narediti: vsako prikazano polje ostane enako, ukaz, pot in naslov (pod katerimkoli kljucem) tudi. Nova vsebina je
  * dovoljena samo, ce je lastnik videl razliko (OpenCode vprasa z »diff«, dela pa z oldString/newString).
  */
-/** Ista pot je lahko zapisana absolutno ali relativno na delovno mapo. */
-const enako = (a: unknown, b: unknown, pot: boolean): boolean =>
-  JSON.stringify(a) === JSON.stringify(b) ||
-  (pot && typeof a === "string" && typeof b === "string" && a.startsWith("/") !== b.startsWith("/") && !/(?:^|\/)\.\.(?:\/|$)/.test(a + b) && [[a, b], [b, a]].some(([x, y]) => !!y && x!.endsWith(`/${y.replace(/^\.\//, "")}`)));
-const drugacen = (dovoljen: Zapis, r: Zapis): boolean =>
+/** OpenCode vprasa z absolutno potjo, v vnosu orodja pa je lahko relativna na delovno mapo. */
+const enako = (a: unknown, b: unknown, cwd: string | null): boolean => {
+  const cela = (v: unknown) => (cwd !== null && typeof v === "string" && v && !v.startsWith("/") ? `${cwd}/${v.replace(/^(?:\.\/)+/, "")}` : v);
+  return JSON.stringify(cela(a)) === JSON.stringify(cela(b));
+};
+const drugacen = (dovoljen: Zapis, r: Zapis, cwd: string): boolean =>
   Object.keys(r).some((k) => dovoljen[k] !== undefined && JSON.stringify(dovoljen[k]) !== JSON.stringify(r[k])) ||
   [KLJUCI_UKAZA, KLJUCI_POTI, ["url"]].some((s) => {
     const prej = s.map((k) => dovoljen[k]).find((v) => v !== undefined);
-    return s.some((k) => r[k] !== undefined && !enako(prej, r[k], s === KLJUCI_POTI));
+    return s.some((k) => r[k] !== undefined && !enako(prej, r[k], s === KLJUCI_POTI ? cwd : null));
   }) ||
   (dovoljen.diff === undefined && KLJUCI_VSEBINE.some((k) => r[k] !== undefined && dovoljen[k] === undefined));
 
 /** Sled klicev orodij ene seje; vrne razlog krsitve ali null. [zacetniNacin] je iz odgovora na session/new. */
-export function sledKlicev(): { zacetniNacin: (n: string) => void; vprasan: (id: string) => void; dovoli: (id: string, vnos: unknown) => void; dogodek: (u: unknown) => string | null } {
+export function sledKlicev(): { delovnaMapa: (m: string) => void; zacetniNacin: (n: string) => void; vprasan: (id: string) => void; dovoli: (id: string, vnos: unknown) => void; dogodek: (u: unknown) => string | null } {
   /** true = agent ga je oznacil kot branje, false = ni branje (dokoncno), brez zapisa = se brez oznake. */
   const branja = new Map<string, boolean>();
   /** »Dovoli« velja za en klic: po koncu klica ga ni vec. */
@@ -117,7 +118,9 @@ export function sledKlicev(): { zacetniNacin: (n: string) => void; vprasan: (id:
   const vprasani = new Set<string>();
   const ukazi = new Set<string>();
   let nacin: string | null = null;
+  let mapa = "";
   return {
+    delovnaMapa: (m) => void (mapa = m),
     zacetniNacin: (n) => void (nacin = n || null),
     vprasan: (id) => void vprasani.add(id),
     dovoli: (id, vnos) => void (id && dovoljeni.set(id, zapis(vnos) ?? {})),
@@ -142,7 +145,7 @@ export function sledKlicev(): { zacetniNacin: (n: string) => void; vprasan: (id:
       else if (bralno && branja.get(id) !== false) branja.set(id, true);
       const ime = niz(u.title) || id || "brez imena";
       const dovoljen = id ? dovoljeni.get(id) : undefined;
-      if (dovoljen && r && drugacen(dovoljen, r)) return `agent je po dovoljenju spremenil dejanje (${ime})`;
+      if (dovoljen && r && drugacen(dovoljen, r, mapa)) return `agent je po dovoljenju spremenil dejanje (${ime})`;
       // OpenCode javi in_progress ze pred vprasanjem (izmerjeno), zato steje sele konec
       if (u.status !== "completed" && u.status !== "failed") return null;
       dovoljeni.delete(id);
@@ -157,12 +160,29 @@ export function sledKlicev(): { zacetniNacin: (n: string) => void; vprasan: (id:
   };
 }
 
+/** Lastnikova izbira modela iz opencode.json(c); iz datoteke vzame samo to polje (v njej so lahko kljuci). null = polja ni, "" = neberljivo. */
+export function modelIzNastavitev(jsonc: string): string | null {
+  try {
+    const cisto = jsonc.replace(/^\uFEFF/, "")
+      .replace(/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (_, n?: string) => n ?? "")
+      .replace(/("(?:\\.|[^"\\])*")|,(?=\s*[}\]])/g, (_, n?: string) => n ?? "");
+    const v = zapis(JSON.parse(cisto));
+    if (v && v.model === undefined) return null;
+    const m = niz(v?.model);
+    return /^[^\s/{}\p{Cc}]{1,60}\/[^\s{}\p{Cc}]{1,200}$/u.test(m) ? m : "";
+  } catch {
+    return "";
+  }
+}
+
 export type OdvisnostiAcp = {
   /** Poslje eno sporocilo agentu (vrstico zapise strezniski del). */
   poslji: (o: Zapis) => void;
   /** Vprasanje lastniku; vrne samo true za izrecni »dovoli«. */
   vprasaj: (orodje: string, vnos: Zapis) => Promise<boolean>;
   vrstica: (besedilo: string) => void;
+  /** Model, ki ga je lastnik izbral v agentovih nastavitvah (Lina jih agentu ne pokaze); null = ni izbran, "" = izbire ni mogoce prebrati. */
+  model?: string | null;
   /** Krsitev: agent se ustavi takoj. */
   krsitev: (razlog: string) => void;
 };
@@ -193,6 +213,20 @@ export function odjemalecAcp(o: OdvisnostiAcp): { sprejmi: (vrstica: string) => 
       o.vrstica(besedilo);
       besedilo = "";
     }
+  };
+  /** Brez izbire OpenCode sam vzame svoj brezplacni model (izmerjeno: opencode/big-pickle), koda projekta bi sla ponudniku, ki ga lastnik ni izbral. */
+  const izberiModel = async (n: Zapis): Promise<string | null> => {
+    if (o.model === undefined) return null;
+    if (o.model === "") return "modela v nastavitvah OpenCode (opencode.jsonc) ni mogoce prebrati";
+    const zdaj = (v: Zapis) => (Array.isArray(v.configOptions) ? niz(v.configOptions.map(zapis).find((c) => c?.id === "model")?.currentValue) : "");
+    let model = zdaj(n);
+    if (o.model !== null && model !== o.model) {
+      model = zdaj(await zahteva("session/set_config_option", { sessionId: seja, configId: "model", value: o.model }));
+      if (model !== o.model) return `agent ne uporablja izbranega modela ${o.model}`;
+    }
+    if (o.model === null && (!model || model.startsWith("opencode/"))) return "v OpenCode ni izbran model: v nastavitve opencode.jsonc dodaj polje model";
+    o.vrstica(`Model: ${model}`);
+    return null;
   };
   const prekrsi = (razlog: string) => {
     if (konec) return;
@@ -257,10 +291,13 @@ export function odjemalecAcp(o: OdvisnostiAcp): { sprejmi: (vrstica: string) => 
           protocolVersion: PROTOKOL_ACP, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: "lina", version: "1" },
         });
         if (z.protocolVersion !== PROTOKOL_ACP) return { uspeh: false, razlog: "agent govori drugo razlicico protokola" };
+        sled.delovnaMapa(cwd);
         const n = await zahteva("session/new", { cwd, mcpServers: [] });
         sled.zacetniNacin(niz(zapis(n.modes)?.currentModeId));
         seja = niz(n.sessionId);
         if (!seja) return { uspeh: false, razlog: "agent ni odprl seje" };
+        const razlogModela = await izberiModel(n);
+        if (razlogModela) return { uspeh: false, razlog: razlogModela };
         for (let i = 0; ; i++) {
           zavrnjeno = false;
           const r = await zahteva("session/prompt", { sessionId: seja, prompt: [{ type: "text", text: i ? NADALJUJ_PO_ZAVRNITVI : poziv }] });
