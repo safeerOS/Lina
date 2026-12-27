@@ -92,12 +92,13 @@ const pocakaj = async (pogoj: () => boolean) => {
   assert.ok(pogoj(), String(pogoj));
 };
 
-/** Zavrnjena skripta (npr. poln disk) znaka nikoli ne naredi: preizkus mora pasti, ne obstati. */
+/** Zavrnjena skripta (npr. poln disk) znaka nikoli ne naredi: preizkus mora pasti z razlogom, ne obstati. */
 async function zagnana(tek: Promise<unknown>, znak: string): Promise<void> {
   let konec = false;
-  void tek.finally(() => { konec = true; });
+  const naKoncu = () => { konec = true; };
+  void tek.then(naKoncu, naKoncu);
   while (!konec && !existsSync(znak)) await new Promise((r) => setTimeout(r, 20));
-  assert.ok(existsSync(znak), "skripta se je zagnala");
+  if (!existsSync(znak)) assert.fail(`skripta se ni zagnala: ${JSON.stringify(await tek)}`);
 }
 
 describe("pozeni_skripto: običajna naročila v celoti", SAMO, () => {

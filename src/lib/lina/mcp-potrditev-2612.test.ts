@@ -63,6 +63,9 @@ const model = (klici: Array<[string, Record<string, unknown>]>) => {
 const pravo = (root: string, ...imena: string[]) => orodjaLine(root).filter((o) => imena.includes(o.definicija.ime));
 const ARGUMENTI = { id: 7, filter: { mapa: "a", oznake: ["x", "y"] } };
 
+/** Koliko branj ure je pred oknom, je odvisno od casovnikov: ob obremenitvi en prelet okno vcasih zgresi (izmerjeno 2 od 12), zato se ponovi do zadetka. */
+const NAJVEC_PRELETOV = 10;
+
 describe("mcp_poklici: vsak klic potrdi lastnik", () => {
   for (const [nacin, turbo, enojna] of [["Turbo", true, false], ["enkratni »da« za nalogo", false, true]] as const) {
     it(`${nacin}: klic caka; po »da« gre na streznik natanko potrjen klic z argumenti`, async () => {
@@ -120,7 +123,7 @@ describe("mcp_poklici: vsak klic potrdi lastnik", () => {
   it("»Ustavi« v kateremkoli trenutku pred zacetkom orodja: orodje ne stece, izid je znan", async () => {
     // ura orkestratorja je edina tocka, ki jo koda obisce med odgovorom lastnika in zacetkom orodja: ustavi ob vsakem njenem branju posebej
     let zadetkov = 0;
-    for (let kdaj = 1; kdaj <= 40; kdaj++) {
+    for (let krog = 0; krog < NAJVEC_PRELETOV && !zadetkov; krog++) for (let kdaj = 1; kdaj <= 40; kdaj++) {
       let konec = false;
       await zMapo(async (root) => {
         let steje = false, branj = 0, ustavljeno = false, steklo = false, id = "";
@@ -168,7 +171,7 @@ describe("mcp_poklici: vsak klic potrdi lastnik", () => {
 
   it("»Ustavi« pred zacetkom orodja po treh neuspelih korakih (klic brez odlaganja): orodje ne stece, razlog je lastnik, ne ponavljanje", async () => {
     let zadetkov = 0;
-    for (let kdaj = 1; kdaj <= 40; kdaj++) {
+    for (let krog = 0; krog < NAJVEC_PRELETOV && !zadetkov; krog++) for (let kdaj = 1; kdaj <= 40; kdaj++) {
       let konec = false;
       await zMapo(async (root) => {
         let klicev = 0, steje = false, branj = 0, ustavljeno = false, id = "";
@@ -211,7 +214,7 @@ describe("mcp_poklici: vsak klic potrdi lastnik", () => {
   /** Ustavi ob vsakem branju ure po `prej` klicih; vrne stanja, v katerih je ustavitev padla v okno `zadel`. */
   const ustavljaj = async (odlozeno: boolean, izidi: ({ ok: true; rezultat: string } | { ok: false; napaka: string })[], prej: number, zadel: (sporocila: string) => boolean, preveri: (s: NonNullable<Awaited<ReturnType<ReturnType<typeof ustvariOrkestrator>["preberi"]>>>) => void) => {
     let zadetkov = 0;
-    for (let kdaj = 1; kdaj <= 60; kdaj++) {
+    for (let krog = 0; krog < NAJVEC_PRELETOV && !zadetkov; krog++) for (let kdaj = 1; kdaj <= 60; kdaj++) {
       let konec = false;
       await zMapo(async (root) => {
         let klicev = 0, steje = false, branj = 0, ustavljeno = false, id = "";
@@ -234,6 +237,8 @@ describe("mcp_poklici: vsak klic potrdi lastnik", () => {
         await ustavitev;
         if (!ustavljeno) { konec = true; return; }
         const s = (await o.preberi(id))!;
+        // pred zacetkom zadnjega klica »Ustavi« vedno velja; po njegovem uspehu se naloga lahko konca pred ustavitvijo
+        if (prej < izidi.length) assert.deepEqual([s.faza, klicev], ["ustavljeno", prej], `branje ure ${kdaj}`);
         if (s.faza !== "ustavljeno" || !zadel(JSON.stringify(s.sporocila))) return;
         zadetkov++;
         assert.equal(JSON.stringify(s.sporocila).includes("ODLOZENEGA koraka"), odlozeno, "pot koraka");
