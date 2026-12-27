@@ -9,7 +9,7 @@ type Projekt = StanjeOrkestratorja["projekti"][number];
 
 export type StanjeSeje = "caka" | "dela" | "narejeno" | "ustavljeno";
 export type OdlocitevSeje = "listina" | "odobritev" | "vprasanje" | "nadaljuj";
-export type VrsticaSeje = { id: string; naslov: string; stanje: StanjeSeje; cas: string; odlocitev: OdlocitevSeje | null };
+export type VrsticaSeje = { id: string; naslov: string; stanje: StanjeSeje; cas: string; odlocitev: OdlocitevSeje | null; /** Samo ziva seja: kaj Lina dela ali sprasuje ta hip in koliko casa ze dela. */ zdaj?: string; delaMs?: number };
 
 /** Naloga, ki se je sama končala kot neuspela (»NI NAREJENO«), ni narejena, čeprav je njena faza »koncano«. */
 export const nalogaNarejena = (n: { faza: string; razlog?: string | null }): boolean => n.faza === "koncano" && n.razlog !== "neuspeh";
@@ -72,21 +72,34 @@ export function nadaljevanjeSeje(n: Naloga | null, p: Projekt | null): "projekt"
   return n && !n.projekt ? "naloga" : null;
 }
 
+type Stavek = (orodje: string, predogled: string) => string | null;
+const kratko = (b: string) => { const s = b.replace(/\s+/g, " ").trim(); return s.length > 160 ? `${s.slice(0, 159).trimEnd()}…` : s; };
+
+/** Ena vrstica zive naloge: ob cakanju vprasanje v cloveskem jeziku, sicer zadnji dogodek. */
+function zdajNaloge(n: Naloga | null, caka: boolean, stavek: Stavek): string {
+  const p = n?.potrditev ? { orodje: n.cakanje?.orodje ?? "", predogled: n.potrditev.predogled } : n?.odlozene[0];
+  return kratko((caka ? (p ? stavek(p.orodje, p.predogled) : n?.cakanje?.vprasanje) : n?.dogodki.at(-1)?.besedilo) ?? "");
+}
+
+/** casMs se zapise ob koncu koraka: med dolgim klicem modela ali orodja doda cas od zadnjega zapisa (konec klica modela nima dogodka). Naloga v vrsti nima zacetega koraka. */
+function tekKoraka(n: Naloga, ura: number): number {
+  const d = [...n.dogodki].reverse().find((x) => x.vrsta === "korak-zacet" || x.vrsta === "korak-koncan");
+  if (d?.vrsta !== "korak-zacet" || (!d.klicId && !d.besedilo.startsWith("Klic modela"))) return 0;
+  return Math.max(0, ura - Math.max(Date.parse(d.cas), Date.parse(n.posodobljeno) || 0) || 0);
+}
+
 /** Zivo delo orkestratorja za Linin dok in kartico »Lina dela«: `cilj` in `vrstica` sta od naloge, ki caka
  * lastnika (vrstica = vprasanje v cloveskem jeziku), sicer od najnovejse (vrstica = zadnji dogodek). */
 export type DeloNalog = { caka: number; tece: number; cilj: string; vrstica: string; /** id edine zive naloge; pri vec nalogah null (dvoumno »Ustavi« se ne ponudi) */ ustavi: string | null };
 
-export function deloNalog(st: Pick<StanjeOrkestratorja, "naloge" | "projekti"> | null | undefined, stavek: (orodje: string, predogled: string) => string | null = () => null): DeloNalog | null {
+export function deloNalog(st: Pick<StanjeOrkestratorja, "naloge" | "projekti"> | null | undefined, stavek: Stavek = () => null): DeloNalog | null {
   if (!st) return null;
   // »nadaljuj« (zastal projekt) ni zivo delo: v doku bi stal v nedogled, ostane v Nalogah
   const vrste = sejeIzStanja(st).filter((s) => s.stanje === "dela" || (s.stanje === "caka" && s.odlocitev !== "nadaljuj"));
   const prva = vrste[0];
   if (!prva) return null;
   const zive = st.naloge.filter((n) => !n.nepreverjeno && !KONCNE.includes(n.faza));
-  const kratko = (b: string) => { const s = b.replace(/\s+/g, " ").trim(); return s.length > 160 ? `${s.slice(0, 159).trimEnd()}…` : s; };
-  const n = sejaPoId(st, prva.id).n;
-  const p = n?.potrditev ? { orodje: n.cakanje?.orodje ?? "", predogled: n.potrditev.predogled } : n?.odlozene[0];
-  const vrstica = kratko((prva.stanje === "caka" ? (p ? stavek(p.orodje, p.predogled) : n?.cakanje?.vprasanje) : n?.dogodki.at(-1)?.besedilo) ?? "");
+  const vrstica = zdajNaloge(sejaPoId(st, prva.id).n, prva.stanje === "caka", stavek);
   const caka = vrste.filter((s) => s.stanje === "caka").length;
   return { caka, tece: vrste.length - caka, cilj: kratko(prva.naslov), vrstica, ustavi: zive.length === 1 ? zive[0]!.id : null };
 }
@@ -107,13 +120,20 @@ export function sejaZaOdpri(st: Pick<StanjeOrkestratorja, "naloge" | "projekti">
 /** Naslov seje projekta je lastnikov cilj brez pripisa o pripravljeni mapi. */
 export const naslovProjekta = (p: Pick<Projekt, "cilj">) => p.cilj.split("\n\n[Pripravljena delovna mapa:")[0]!;
 
-export function sejeIzStanja(st: Pick<StanjeOrkestratorja, "naloge" | "projekti"> | null | undefined): VrsticaSeje[] {
+export function sejeIzStanja(st: Pick<StanjeOrkestratorja, "naloge" | "projekti"> | null | undefined, stavek: Stavek = () => null, ura = Date.now()): VrsticaSeje[] {
   if (!st) return [];
   const projekti = st.projekti ?? [];
+  const zdaj = (n: Naloga | null, stanje: StanjeSeje, odlocitev: OdlocitevSeje | null) => {
+    if (!n || n.nepreverjeno || KONCNE.includes(n.faza) || (stanje !== "dela" && stanje !== "caka")) return {};
+    // listina projekta caka lastnika: dogodek naloge zanjo ni vprasanje
+    if (odlocitev === "listina") return {};
+    return { zdaj: zdajNaloge(n, stanje === "caka", stavek), ...(stanje === "dela" ? { delaMs: n.casMs + tekKoraka(n, ura) } : {}) };
+  };
   // naloga brez projekta (ali s projektom, ki ga ni več na seznamu) je svoja seja
   const vrstice: VrsticaSeje[] = st.naloge.filter((n) => n.nepreverjeno || !projekti.some((p) => p.id === n.projekt)).map((n) => {
     const odlocitev = odlocitevSeje(n, null);
-    return { id: n.id, naslov: n.cilj, stanje: stanjeSeje(n, null, odlocitev), cas: n.posodobljeno, odlocitev };
+    const stanje = stanjeSeje(n, null, odlocitev);
+    return { id: n.id, naslov: n.cilj, stanje, cas: n.posodobljeno, odlocitev, ...zdaj(n, stanje, odlocitev) };
   });
   // projekt je ena seja, tudi ko ima po nadaljevanjih in popravkih več nalog; končan projekt brez naloge ni seja
   for (const p of projekti) {
@@ -121,7 +141,8 @@ export function sejeIzStanja(st: Pick<StanjeOrkestratorja, "naloge" | "projekti"
     const odlocitev = odlocitevSeje(n, p);
     if (!n && !odlocitev) continue;
     const cas = n && n.posodobljeno > p.posodobljeno ? n.posodobljeno : p.posodobljeno;
-    vrstice.push({ id: p.id, naslov: naslovProjekta(p), stanje: stanjeSeje(n, p, odlocitev), cas, odlocitev });
+    const stanje = stanjeSeje(n, p, odlocitev);
+    vrstice.push({ id: p.id, naslov: naslovProjekta(p), stanje, cas, odlocitev, ...zdaj(n, stanje, odlocitev) });
   }
   return vrstice.sort((a, b) => RED[a.stanje] - RED[b.stanje] || b.cas.localeCompare(a.cas));
 }

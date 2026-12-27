@@ -303,7 +303,7 @@ export function RacunalnikPanel({ vNalogah = false, zacetni }: { vNalogah?: bool
   const tecejoKl = stanje?.naloge.filter((n) => n.stanje === "tece" || n.stanje === "zaganja").length ?? 0;
   const aktivneRutine = rutineStanje?.rutine.filter((r) => r.vklopljena).length ?? 0;
 
-  const sejeOrk = sejeIzStanja(orkStanje);
+  const sejeOrk = sejeIzStanja(orkStanje, (orodje, predogled) => stavekDejanja(orodje, predogled, jezik));
   // naloge agentov (Claude Code, Codex …) so v istem seznamu; klik odpre zavihek Agenti, kjer so njihovi ukazi
   const sejeAgentov = sejeAgentovIz(stanje);
   const seja = izbranaSeja && sejeOrk.some((s) => s.id === izbranaSeja) ? izbranaSeja : sejeOrk[0]?.id ?? null;

@@ -16,7 +16,7 @@ import { activeBrain, pogovorBrain, razlogBrezAsistentke } from "./keys.server.t
 import { klicZNadomestnim, nacinZasebnega, lokalnoBrezModelaZdaj, nacrtMozganov, nastavitveIzbire, NALOGA_POGOVORA, opombaLokalnoBrezModela, opombaLokalnoPovedana, zasebnoBlokiraOblak, zasebnoPraviloVklopljeno, zasebnoVOblakDovoljeno, type NacrtMozganov, type OznakaMozganov } from "./izbira-mozganov.server.ts";
 import { razlogZasebno } from "./zasebno-varovala.server.ts";
 import { besediloPreklopa, klicPoVerigiZBesedilom, verigaAsistentke } from "./preklop-ponudnikov.server.ts";
-import { izlocitevVzrok, preskociNedelujocega, razlogNapakeModela, stanjeNedelujocega, zabeleziIzidModela } from "./preklop-ponudnikov.ts";
+import { izlocitevVzrok, jeIzlocen, preskociNedelujocega, razlogNapakeModela, stanjeNedelujocega, zabeleziIzidModela } from "./preklop-ponudnikov.ts";
 import type { Kandidat } from "./izbira-mozganov.ts";
 import { fold } from "./guards.ts";
 import { idKandidata, oceniModel, rokPogovora } from "./izbira-mozganov.ts";
@@ -38,7 +38,7 @@ import { naucIzDokumenta, odsekStrokPogovor, zabeleziPogovorLastnika } from "./s
 import { jeKonecUre, ucenjeLHEnoteBrezDodatka, ucenjeLHOdsek, ucenjeLHOpozorilo, ucenjeLHPogovor, ucenjeLHUraOdprta, ucenjeLHUraStoji } from "./ucenje-lh-vrata.server.ts";
 import type { Vodja } from "./svetovalec-vodja.server.ts";
 import { obdelajOznakeZnanja, odsekGrafaZnanja, trenutniRodGrafa } from "./graf-znanja.server.ts";
-import { izvediSodelovanjeModelov, jeZahtevaZaSodelovanje } from "./sodelovanje-modelov.ts";
+import { drugiModeli, izvediSodelovanjeModelov, opombaEnegaModela, izvediVsakZase, jeZahtevaVsakZase, jeZahtevaZaSodelovanje } from "./sodelovanje-modelov.ts";
 import { optimizirajVnos } from "./optimizacija-vnosa.ts";
 import { odsekNaprednihNacinov } from "./napredni-nacini.ts";
 import { jePotrditevIzdaje, jeZahtevaCevovodaIzdaje, jeZavrnitevIzdaje, vprasanjeZaPotrditevIzdaje } from "./cevovod-izdaje.ts";
@@ -1900,7 +1900,7 @@ async function asistentPogovorNotranji(
       if (iz.ok) iz.besedilo = await brezLazneRutine(root, iz.besedilo, (await razresiJezikUporabnika(root)) === "en", novo);
       // »(n8n ID: …)« v odgovoru bi lastnikov naslednji »da« vezal na star predlog (obdelajNeposredniN8n bere zadnje Linino sporočilo)
       const brezEnot = await ucenjeLHEnoteBrezDodatka(root, novo, zgodovina, (await razresiJezikUporabnika(root)) === "en");
-      const opombe = [brezEnot, iz.ok ? await opombaIzpuscenih(zaOblak) : null].filter((x) => x).map((x) => `\n\n(${x})`).join("");
+      const opombe = [brezEnot, iz.ok ? await opombaIzpuscenih(zaOblak) : null, jeZahtevaVsakZase(novo) ? opombaEnegaModela("svetovalci", (await razresiJezikUporabnika(root)) === "en") : null].filter((x) => x).map((x) => `\n\n(${x})`).join("");
       if (!iz.ok) return { ok: false, sporocilo: iz.sporocilo, zgodovina };
       const p = ocistiOdgovorSvetovalca(iz.besedilo + opombe, naslovaLastnika(zgodovina, izPovezaveOS ? "" : novo));
       return zakljuci(p.besedilo, celo, { ...(zaSvetovalce.some((s) => zasebna.has(s)) ? { zasebno: true } : {}), ...(p.nepreverjeno ? { brezPreverjenihVirov: true } : {}) });
@@ -2126,7 +2126,10 @@ async function asistentPogovorNotranji(
   // NALOGA-95: brez nacrta (rocna izbira, en kandidat, stikalo izklopljeno) ob napaki DOSTOPA (kljuc, potekla prijava, dobroimetje)
   // naslednji shranjeni kljuc po verigi; prehodne napake ostanejo na spodnjih rezervnih poteh kot doslej. Vsiljen sibkejsi (naloga 49) ne.
   let rezultat: Awaited<ReturnType<typeof klicGlavni>> & { povratek?: string };
+  /** Kdo je res napisal odgovor (po preklopu ni »brain«); potrebno za drugo mnenje. */
+  let odgovoril: { provider: string; model: string } = izbira?.izbran ?? brain;
   if (odSvetovalca?.ok) {
+    odgovoril = { provider: "svetovalec", model: odSvetovalca.kdo };
     // lastnik 19. 12. 2026: Vertex brez veljavne prijave - odgovori svetovalec, prijava je samo majhno obvestilo pod odgovorom
     const obvestilo = brain.provider === "vertex" ? (await import("./svetovalec-vodja.server.ts")).obvestiloEnkrat(odSvetovalca.kdo, zdravjePrijave(), jezik === "en", (await import("./google-prijava-stanje.ts")).rodDelujocePrijave()) : null;
     rezultat = { ok: true, text: odSvetovalca.besedilo.slice(0, 12_000), ...(obvestilo ? { povratek: obvestilo } : {}) } as typeof rezultat;
@@ -2135,6 +2138,7 @@ async function asistentPogovorNotranji(
   else if (vsiliKandidat !== undefined) rezultat = await klicGlavni(brain);
   else {
     const p = await klicPoVerigiZBesedilom(await verigaAsistentke(root, brain, { zaupno: podatekVOknu }), klicGlavni, "pogovor", znakovVhoda);
+    odgovoril = p.mozgani ?? brain;
     const iz = p.novaIzlocitev?.[0];
     // NALOGA-100a: nedelujoc glavni model ni bil klican - lastnik izve, kateri, od kdaj in zakaj (dejanski model, brez trditve o jeziku)
     const preskocen = p.preskoceni?.[0];
@@ -2171,6 +2175,7 @@ async function asistentPogovorNotranji(
           ...rezervni,
           povratek: napisPovratka(brain.model, rezModel, razlogGlavnega, jezik === "en"),
         };
+        odgovoril = { provider: brain.provider, model: rezModel };
         break;
       }
     }
@@ -2197,6 +2202,7 @@ async function asistentPogovorNotranji(
           ...poskusSlovenski,
           povratek: napisPovratka(brain.model, slovenski.model, razlogGlavnega),
         };
+        odgovoril = slovenski;
       }
     }
   }
@@ -2224,6 +2230,8 @@ async function asistentPogovorNotranji(
     }
     return { ok: false, sporocilo, zgodovina };
   }
+  /** Model, ki je prvi odgovor prevedel, ga je videl: za neodvisno mnenje ni primeren. */
+  let prevajalec: { provider: string; model: string } | null = null;
   let cisto = hideSecret(rezultat.text, izbira?.izbran.key ?? brain.key).replace(/^Lina:\s*/i, "").trim();
   if (/^mcp_[a-z0-9_]+\s*\([^)]*\)\s*$/i.test(cisto)) {
     cisto = "Model je namesto odgovora vrnil klic orodja. Poskusite znova ali izberite drug model v Nastavitve → Možgani.";
@@ -2232,6 +2240,7 @@ async function asistentPogovorNotranji(
     const slovenskiOdgovor = await pomagajZSlovenskimModelom(root, cisto, novo);
     if (slovenskiOdgovor) {
       cisto = slovenskiOdgovor;
+      prevajalec = await activeBrain(root);
     }
   }
   // naloga 69 (N54-3): model v pogovoru nima orodij - trditev o opravljenem dejanju je neizvedena; koda jo oznaci (velja za vse modele)
@@ -2301,44 +2310,81 @@ async function asistentPogovorNotranji(
   let sodelovanjeOpomba = "";
   const stikaloSod = (await nastavitveIzbire(root).catch(() => null))?.sodelovanje === true;
   const zahtevnoZaSod = stikaloSod && (novo.length >= 120 || /\b(na[cč]rt|arhitektur|primerjaj|analiziraj|preveri\s+kodo|popravi\s+napak|optimiziraj|strategij|architecture|compare|analyze|review\s+code|optimize)\b/i.test(novo));
-  if (brezDok && !podatekVOknu && obdelan && (jeZahtevaZaSodelovanje(novo) || zahtevnoZaSod)) {
-    const veriga = await verigaAsistentke(root, brain, { zaupno: podatekVOknu }).catch(() => []);
-    const trenutniProvider = izbira?.izbran.provider ?? brain.provider;
-    const trenutniModel = izbira?.izbran.model ?? brain.model;
-    const drugi = veriga.find((k) => k.provider !== trenutniProvider || k.model !== trenutniModel);
-    if (drugi) {
-      const izidSod = await izvediSodelovanjeModelov(
+  const vsakZase = jeZahtevaVsakZase(novo);
+  const izrecno = vsakZase || jeZahtevaZaSodelovanje(novo);
+  let neizvedenoDrugega = false;
+  const NAJVEC_DRUGEGA = 8_000;
+  let odrezanoDrugega = false;
+  if (obdelan && (izrecno || zahtevnoZaSod)) {
+    // Podatki tretjih, dokumenti in zasebni pogovor ne gredo se k drugemu modelu. Odgovor, ki je sprozil predlog ali nalogo, ostane, kot je:
+    // pregled bi izid naloge skril, drugemu ponudniku pa bi sli Linini pripisi.
+    const lokalni = brain.provider === "custom" && brain.model !== "svetovalec";
+    const razlog = !brezDok || podatekVOknu || zasebnoVOknu || vsebinaEnot !== "" ? "zasebno" : lokalni ? "lokalni" : !brezZagona || /\[\[\s*[\p{L}\p{N}_-]+\s*:(?!:)/u.test(cisto) ? "dejanje" : null;
+    const isti = (k: { provider: string; model: string }, m: typeof prevajalec) => k.provider === m?.provider && k.model === m.model;
+    const mozni = razlog
+      ? []
+      : drugiModeli(
+          await verigaAsistentke(root, brain).catch(() => []), odgovoril,
+          (k) => jeIzlocen(k) || stanjeNedelujocega("pogovor", k) !== null || isti(k, prevajalec) || (k.provider === "custom" && k.model === "svetovalec"),
+          (k) => jeBrezplacenModel(k.model),
+        );
+    // isti pogovor kot prvi model, brez trajnih shramb; povzetek samo, ce dokazano nima zasebnega
+    const kontekst = vsakZase && mozni.length
+      ? sestaviAsistenta(zaModel, celo, pravila.slog, undefined, [], "", "", { povzetek: await preberiPovzetek(root, false), jezik, najvecZnakov: okno }).text
+      : "";
+    const enJ = jezik === "en";
+    for (const drugi of mozni.slice(0, 2)) {
+      const izidSod = await (vsakZase ? izvediVsakZase : izvediSodelovanjeModelov)(
         novo,
         obdelan,
-        `${trenutniProvider}/${trenutniModel}`,
+        `${odgovoril.provider}/${odgovoril.model}`,
         `${drugi.provider}/${drugi.model}`,
         async (poziv) => {
-          const r2 = await callProvider({
+          const r2 = await klicSPrekinitvijo({
             ...drugi,
             system: poziv.system,
             text: poziv.text,
             maxTokens: 2048,
-            najvecZnakov: 8_000,
+            najvecZnakov: NAJVEC_DRUGEGA,
+            // privzeta meja (4000) bi odrezala konec vprasanja oziroma drugi odgovor v primerjavi
+            najvecVhoda: NAJVEC_ZNAKOV_VHODA,
             vsebinaKlica: false,
             timeoutMs: 25_000,
           });
-          return { ok: r2.ok, text: r2.ok ? hideSecret(r2.text, drugi.key) : "" };
+          // rok drugega mnenja je krajsi od roka glavnega modela: njegov iztek ni dokaz, da model ne dela
+          if (r2.ok || !/odgovoril pravočasno|aborted due to timeout/i.test(r2.sporocilo ?? "")) zabeleziIzidModela("pogovor", drugi, r2, poziv.system.length + poziv.text.length);
+          if (!r2.ok) return { ok: false, text: "" };
+          // ponudnik konec besedila nad mejo znakov odreze brez oznake
+          odrezanoDrugega ||= r2.odrezano === true || r2.text.length >= NAJVEC_DRUGEGA;
+          // tudi drugi model je samo besedilo: brez oznak predlogov, potrditev, notranjih podatkov in izmisljenih virov (koda [[ -f x ]] ostane)
+          const besedilo2 = brezNotranjihPodatkov(hideSecret(r2.text, drugi.key), novo, await razlicicaLine())
+            // atribut C++ [[gnu::hot]] ni oznaka: s presledkom ostane veljavna koda, oznaka pa ne more postati
+            .replace(/(?<!\[)\[{2,}(?=\s*[\p{L}\p{N}_-]+\s*::)/gu, "[ [")
+            .replace(/(?<!\[)\[{2,}\s*[\p{L}\p{N}_-]+\s*:[^\]]{0,500}\]{2,}/gu, "");
+          neizvedenoDrugega ||= trdiDejanje(besedilo2, novo);
+          return { ok: true, text: brezOznakePotrditveN8n(brezOznak(brezIzmisljenegaSpleta(besedilo2, jezik).besedilo)).trim() };
         },
-        jezik === "en" ? "en" : "sl",
+        enJ ? "en" : "sl",
+        ...(vsakZase ? [kontekst] : []),
       );
+      const ustavljeno = prekinitevALS.getStore()?.signal.aborted === true;
       if (izidSod.ok && izidSod.besedilo) {
         sodelovanjeBesedilo = izidSod.besedilo;
         sodelovanjeOpomba = izidSod.opomba;
       }
+      // »Ustavi« med drugim klicem: prvi odgovor je ze gotov in ostane, ustavi se samo drugo mnenje
+      if (ustavljeno && izidSod.sodelujoci.length < 2) sodelovanjeOpomba = enJ ? "Stopped at your request; the second model did not answer." : "Ustavljeno na tvojo zahtevo; drugi model ni odgovoril.";
+      if (ustavljeno || izidSod.sodelujoci.length > 1) break;
     }
+    if (izrecno && !mozni.length) sodelovanjeOpomba = opombaEnegaModela(razlog ?? "ni-drugega", enJ);
   }
   const sSodelovanjem = sodelovanjeOpomba ? `${sodelovanjeBesedilo}\n\n(${sodelovanjeOpomba})` : sodelovanjeBesedilo;
   // C6: ce je odgovoril rezervni brezplacni model istega ponudnika, lastnik to izve v odgovoru.
   const neizvedenaDatoteka = brezDok && trdiPisanjeDatoteke(sSodelovanjem);
   const sNeizvedenimDat = neizvedenaDatoteka && sSodelovanjem ? `${sSodelovanjem}\n\n${opombaNepisanjaDatoteke(jezik)}` : sSodelovanjem;
-  const sNeizvedenim = neizvedeno && sNeizvedenimDat ? `${sNeizvedenimDat}\n\n${opombaNeizvedenega(jezik)}` : sNeizvedenimDat;
+  const sNeizvedenim = (neizvedeno || neizvedenoDrugega) && sNeizvedenimDat ? `${sNeizvedenimDat}\n\n${opombaNeizvedenega(jezik)}` : sNeizvedenimDat;
   const sPreverbo = preverja ? `${sNeizvedenim}\n\n${opombaNepreverjenega(jezik)}`.trim() : sNeizvedenim;
-  const zOpombo = rezultat.ok && rezultat.odrezano && sPreverbo ? `${sPreverbo}\n\n${opombaNepopolnega(jezik)}` : sPreverbo;
+  const zOpombo = rezultat.ok && (rezultat.odrezano || odrezanoDrugega) && sPreverbo ? `${sPreverbo}\n\n${opombaNepopolnega(jezik)}` : sPreverbo;
   // prednastavitev »Lokalno« brez lokalnega modela: odgovoril je oblak, lastnik to izve pod odgovorom (ne samo v Nastavitvah)
   const opombaLokalno = opombaLokalnoBrezModela(nacrt?.lokalnoBrezModela ? nacrt : await lokalnoBrezModelaZdaj(root).catch(() => null), jezik === "en");
   if (opombaLokalno) rezultat.povratek = rezultat.povratek ? `${rezultat.povratek}) (${opombaLokalno}` : opombaLokalno;
@@ -2667,7 +2713,8 @@ async function pogovorSPriponkami(
   const obdelan = (await obdelajOrkestrator(root, await obdelajOznakeN8n(root, await obdelajGradnjo(root, await obdelajClaudeCode(root, await (priponkaTrajno ? Promise.resolve(izluciUci(brezZnanjaPriponke).besedilo || brezZnanjaPriponke) : obdelajUci(root, brezZnanjaPriponke, !prebrano && uc.vklopljeno)), false), false), false), false)) || "…";
   const zOpomboPriponke = rezultat.ok && rezultat.odrezano ? `${obdelan}\n\n${opombaNepopolnega(jezik)}` : obdelan;
   const enkrat = !prebrano && (await import("./ponavljanje.ts")).prosiZaPonavljanje(zahteva) ? `\n\n(${(await import("./openbot/routine-planner.ts")).PRIPONKA_ENKRAT[jezik === "en" ? "en" : "sl"]})` : "";
-  const zOpomboRutine = (await brezLazneRutine(root, zOpomboPriponke, jezik === "en", zahteva)) + enkrat;
+  const enModel = jeZahtevaVsakZase(zahteva) ? `\n\n(${opombaEnegaModela("zasebno", jezik === "en")})` : "";
+  const zOpomboRutine = (await brezLazneRutine(root, zOpomboPriponke, jezik === "en", zahteva)) + enkrat + enModel;
   // prednastavitev »Lokalno« brez lokalnega modela: tudi priponko je prebral oblak, lastnik to izve (kot na glavni poti)
   const opombaLokalno = opombaLokalnoBrezModela(plan?.lokalnoBrezModela ? plan : await lokalnoBrezModelaZdaj(root).catch(() => null), jezik === "en");
   if (opombaLokalno) rezultat.povratek = rezultat.povratek ? `${rezultat.povratek}) (${opombaLokalno}` : opombaLokalno;
