@@ -1093,6 +1093,8 @@
     <string name="pcq_not_recorded">Računalnik vašega dovoljenja ni mogel zapisati, zato dejanja ni izvedel. Preverite prostor na njegovem disku.</string>
     <string name="pcq_sent_unknown">Odgovor je poslan, izida še ni mogoče prebrati.</string>
     <string name="pcq_denied">Zavrnjeno.</string>
+    <string name="pcq_deny">Zavrni</string>
+    <string name="pcq_allow">Dovoli</string>
     <string name="pcq_closed">To vprašanje ni več odprto.</string>
     <string name="pcq_unreachable">Odgovor morda ni prišel do računalnika. Preverite povezavo in poskusite znova iz obvestila.</string>
     <string name="set_night">Nočni način</string>

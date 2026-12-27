@@ -24,6 +24,7 @@ import {
   ukazRutinFn,
 } from "@/lib/lina/functions.ts";
 import { t2, type Beseda2 } from "./besedila.ts";
+import { idElementaVprasanja } from "./obvestila-vprasanj.ts";
 import type { JavnaNaloga, JavnaZdruzitev, JavnoStanjeNalog, StanjeAgenta } from "@/lib/lina/claude-naloge.server.ts";
 import { OZNAKA_NACRTA, type AgentId, type RazlogNaloge, type StanjeNaloge } from "@/lib/lina/claude-naloge.ts";
 import type { StanjeOrkestratorja } from "@/lib/lina/orkestrator.server.ts";
@@ -566,8 +567,8 @@ const RAZLOG_NEVARNOSTI: Record<RazlogNevarnosti, Beseda> = {
  * Naloga 23: vprasanja Claude Code (Dovoli/Zavrni) in dnevnik dela. Med delom ali cakanjem se osvezuje vsake 3 s (agent stoji, dokler
  * lastnik ne odgovori), sicer vsakih 30 s. Predogled je samo besedilo (React ga ubeze).
  */
-/** `fokus` (C5): zahteva »Odpri«, naj kartica z vprasanjem dobi fokus, ko je prebrana; `onFokus` jo porabi. */
-export function VprasanjaAgentaKartica({ fokus = 0, onFokus }: { fokus?: number; onFokus?: () => void } = {}) {
+/** `fokus` (C5): zahteva »Odpri«, naj kartica z vprasanjem dobi fokus, ko je prebrana; `onFokus` jo porabi. `fokusId`: skok z obvestila na TO vrstico. */
+export function VprasanjaAgentaKartica({ fokus = 0, fokusId = "", onFokus }: { fokus?: number; fokusId?: string; onFokus?: () => void } = {}) {
   const koren = useRef<HTMLDivElement>(null);
   const [st, setSt] = useState<StanjeVprasanj | null>(null);
   const [napaka, setNapaka] = useState("");
@@ -603,12 +604,14 @@ export function VprasanjaAgentaKartica({ fokus = 0, onFokus }: { fokus?: number;
   useEffect(() => {
     if (!fokus || !st) return;
     if (jeOdprto) {
-      koren.current?.scrollIntoView({ block: "start" });
-      koren.current?.focus();
+      const vrstica = fokusId ? document.getElementById(idElementaVprasanja(fokusId)) : null;
+      const cilj = vrstica ?? koren.current;
+      cilj?.scrollIntoView({ block: vrstica ? "center" : "start" });
+      cilj?.focus();
     }
     onFokus?.(); // porabljena tudi, ko nic vec ne caka: poznejse vprasanje fokusa ne prestavi
     // eslint-disable-next-line react-hooks/exhaustive-deps -- onFokus je setState starsa
-  }, [fokus, st === null, jeOdprto]);
+  }, [fokus, fokusId, st === null, jeOdprto]);
   const teki = st?.teki ?? [];
   if (!teki.length && !odprta.length) return null;
   return (
@@ -619,7 +622,7 @@ export function VprasanjaAgentaKartica({ fokus = 0, onFokus }: { fokus?: number;
       {odprta.length === 0 ? <p className="mt-3 text-sm text-[var(--color-moss)]">{t("vaPrazno")}</p> : (
         <ul className="mt-3 flex flex-col gap-3" aria-live="polite">
           {odprta.map((v) => (
-            <li key={v.id} className="rounded-xl border border-[var(--color-rule)] p-3">
+            <li key={v.id} id={idElementaVprasanja(v.id)} tabIndex={-1} className="rounded-xl border border-[var(--color-rule)] p-3">
               <p className="text-sm font-medium">
                 {v.orodje === "vprasaj_lastnika" ? t("orkCakaLastnika") : stavekDejanja(v.orodje, v.predogled, jezikVmesnika() === "en" ? "en" : "sl") ?? v.orodje}
                 {v.nevarno ? <span className="ml-2 text-[var(--color-signal)]">{t("vaNevarno")}: {v.razlogi.map((r) => (r === "neznano" && v.orodje === "kernel_ukaz" ? t2("vaNeznanUkaz") : t(RAZLOG_NEVARNOSTI[r]))).join(", ")}</span> : null}

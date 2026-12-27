@@ -39,6 +39,8 @@ data class TekocaNaloga(val od: Long, val nazadnje: Long)
 data class StanjeVprasanj(
     val tece: Boolean, val caka: List<VprasanjeAgenta>, val zaslon: DeloZaslona? = null, val odgovori: Map<String, Boolean> = emptyMap(),
     val zed: List<DeloZeda> = emptyList(), val tekoce: Set<String> = emptySet(), val konci: Map<String, Boolean> = emptyMap(),
+    /** 27. 12. 2026: stevilka sprememb shrambe; null = starejsa Lina je ni poslala. [cakal] = odgovor je pocakal na spremembo. */
+    val zap: Long? = null, val cakal: Boolean = false,
 )
 
 /** [vidna] = odprta vprasanja za ta telefon; [nova] = obvesti; [zaprta] = id-ji, ki jim se umakneta obvestilo in okno. */
@@ -132,12 +134,15 @@ object VprasanjaLine {
             val tekoci = teki.filter { it.niz("stanje").vNaboru(STANJA_TEKA) == "tece" }
             fun vrstice(t: JsonObject) = (t["vrstice"] as? JsonArray).orEmpty().mapNotNull { v -> (v as? JsonPrimitive)?.takeIf { it.isString }?.content }
             val zed = tekoci.mapNotNull { ZedLine.delo(it.nizAliPrazno("naloga"), vrstice(it)) }
+            val zap = (o["zap"] as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toLongOrNull()?.takeIf { it >= -1 }
+            val cakal = (o["cakal"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull == true
             StanjeVprasanj(
                 tekoci.size > zed.size, caka, tekoci.firstNotNullOfOrNull { ZaslonLine.delo(it.nizAliPrazno("naloga"), vrstice(it)) },
                 teki.map { ZaslonLine.odgovori(it.nizAliPrazno("naloga"), vrstice(it)) }.fold(emptyMap()) { a, b -> a + b },
                 zed,
                 tekoci.map { it.nizAliPrazno("naloga") }.filterNot(ZedLine::jeZed).toSet(),
                 (teki - tekoci.toSet()).associate { it.nizAliPrazno("naloga") to (it.niz("stanje") == "koncano") }.filterKeys { !ZedLine.jeZed(it) },
+                zap, cakal,
             )
         } catch (_: Exception) {
             null
@@ -145,9 +150,10 @@ object VprasanjaLine {
     }
 
     /** null = racunalnik ni dosegljiv, ne pozna poti ali je odgovor neveljaven: o vprasanjih ne vemo nic, zato se nic ne zapre. */
-    fun stanje(pov: PovezavaZLino, posiljatelj: String, cas: Long, enkratni: String, podpisi: (Long, String) -> String?): StanjeVprasanj? {
+    fun stanje(pov: PovezavaZLino, posiljatelj: String, cas: Long, enkratni: String, podpisi: (Long, String) -> String?, odkar: Long? = null): StanjeVprasanj? {
         val podpis = podpisi(cas, enkratni) ?: return null
-        return (pov.stanjeVprasanj(posiljatelj, cas, enkratni, podpis) as? OdgovorLine.Ok)?.let { razcleni(it.telo) }
+        val odgovor = if (odkar == null) pov.stanjeVprasanj(posiljatelj, cas, enkratni, podpis) else pov.stanjeVprasanj(posiljatelj, cas, enkratni, podpis, odkar)
+        return (odgovor as? OdgovorLine.Ok)?.let { razcleni(it.telo) }
     }
 
     /** Naloge, ki tecejo, in cas, odkar jih telefon vidi teci. */

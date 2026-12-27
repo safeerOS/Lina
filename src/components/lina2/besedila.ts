@@ -1118,6 +1118,7 @@ export const sl2 = {
   potrVse: "Pokaži vse",
   potrManj: "Pokaži manj",
   dokOdloci: "Odpri potrditev",
+  obvestiloPotrditveTelo: "Lina čaka vašo odločitev. Klik odpre kartico s tem vprašanjem.",
 } as const;
 
 export type Beseda2 = keyof typeof sl2;
@@ -2227,6 +2228,7 @@ export const en2: { [K in Beseda2]: string } = {
   potrVse: "Show all",
   potrManj: "Show less",
   dokOdloci: "Open approval",
+  obvestiloPotrditveTelo: "Lina is waiting for your decision. Click opens the card for this question.",
 };
 
 /** F6 doctor: vrstica za vsak manjkajoci del (kaj omogoca in kako ga namestite sami); kartica na Domovu in scripts/lina-doctor.mts. */

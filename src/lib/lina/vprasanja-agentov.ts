@@ -36,6 +36,42 @@ export const NAJVEC_AGENTOVIH_POTI = 500;
 /** Daljsa pot se v sled ne zapise (500 poti ne sme zasesti pomnilnika); lazno negativno. */
 export const NAJVEC_ZNAKOV_AGENTOVE_POTI = 4096;
 
+/**
+ * Vrsta vprasanja (lastnik 27. 12. 2026, potrditve na obeh napravah). »agent« in »zaslon« sta obstojeci poti; ostale so PREMOSCENE: izvedba
+ * ostane pri izvirni poti, shramba jih samo pokaze in sprejme odlocitev. telefonDovoli: ali sme podpisana naprava odgovoriti »dovoli«
+ * (»zavrni« sme vedno). Za premoscene vrste je privzeto NE - na racunalniku zahtevajo geslo lastnika in telefon teh vrat ne sme znizati;
+ * vrednost se spremeni samo v kodi po lastnikovem izrecnem »da« za posamezno vrsto (namenoma ni nastavitev, ki bi jo agent lahko zapisal).
+ * rokMs: najdaljsi rok vrste; premoscena vrsta nikoli ne dobi daljsega od roka shrambe (rokVrste).
+ */
+export type VrstaVprasanja = "agent" | "zaslon" | "mcp" | "listina" | "avtonomija" | "kanal" | "n8n" | "gradnja";
+export const PRAVILA_VRST: Readonly<Record<VrstaVprasanja, { telefonDovoli: boolean; premoscena: boolean; rokMs: number }>> = {
+  agent: { telefonDovoli: true, premoscena: false, rokMs: ROK_VPRASANJA_MS },
+  zaslon: { telefonDovoli: true, premoscena: false, rokMs: ROK_VPRASANJA_MS },
+  mcp: { telefonDovoli: false, premoscena: true, rokMs: 60_000 },
+  listina: { telefonDovoli: false, premoscena: true, rokMs: ROK_VPRASANJA_MS },
+  avtonomija: { telefonDovoli: false, premoscena: true, rokMs: ROK_VPRASANJA_MS },
+  // Claudov kanal: telefon odloca po svoji podpisani poti kanala (potrdi/zavrni), ne prek shrambe
+  kanal: { telefonDovoli: false, premoscena: true, rokMs: ROK_VPRASANJA_MS },
+  // n8n: telefon ze odloca po podpisani poti /dodatki/n8n/potrdi
+  n8n: { telefonDovoli: false, premoscena: true, rokMs: ROK_VPRASANJA_MS },
+  // gradnje: telefon ze odloca po podpisani poti gradenj
+  gradnja: { telefonDovoli: false, premoscena: true, rokMs: ROK_VPRASANJA_MS },
+};
+export const jeVrstaVprasanja = (v: unknown): v is VrstaVprasanja => typeof v === "string" && Object.hasOwn(PRAVILA_VRST, v);
+/** Neznana vrsta: telefon ne dovoli. */
+export const smeTelefonDovoliti = (vrsta: unknown): boolean => jeVrstaVprasanja(vrsta) && PRAVILA_VRST[vrsta].telefonDovoli;
+export const jePremoscena = (vrsta: unknown): boolean => !jeVrstaVprasanja(vrsta) || PRAVILA_VRST[vrsta].premoscena;
+/** Odprtih premoscenih vprasanj na mapo podatkov (vse naloge skupaj); stejejo se loceno od vprasanj agentov, da jih ne izrinejo. */
+export const NAJVEC_PREMOSCENIH = 5;
+/** Rok ob nastanku (pozneje se ne premika). Premoscena vrsta: najkrajsi od roka vrste, roka shrambe in zahtevanega; obstojece vrste kot doslej. */
+export function rokVrste(vrsta: VrstaVprasanja, zahtevan: number | undefined): number {
+  if (!jePremoscena(vrsta)) return zahtevan ?? ROK_VPRASANJA_MS;
+  const z = typeof zahtevan === "number" && Number.isFinite(zahtevan) ? zahtevan : Infinity;
+  return Math.max(1, Math.min(PRAVILA_VRST[vrsta].rokMs, ROK_VPRASANJA_MS, z));
+}
+/** Kdo sme odgovoriti prek shrambe: lastnik na racunalniku (seja) ali naprava, katere podpis je streznik preveril. */
+export const jeOdgovarjalec = (kdo: unknown): boolean => kdo === "lastnik" || (typeof kdo === "string" && /^naprava:\S/.test(kdo));
+
 /** Tek zanke na Lininem zaslonu: »zaslon-<koda naloge>«; ime tekov agentov in nalog je drugacno, zato ga telefon prepozna po njem. */
 export const tekZaslona = (koda: string): string => `zaslon-${koda}`;
 export const jeTekZaslona = (naloga: string): boolean => /^zaslon-N-\d{4,}$/.test(naloga);
@@ -68,7 +104,7 @@ export type Odlocitev = "dovoli" | "zavrni";
 export type RazlogNevarnosti = "brisanje" | "git-push" | "sudo" | "omrezje" | "namescanje" | "zunaj-mape" | "nastavitve" | "sestavljen" | "neznano" | "agentova-datoteka" | "sumljiva-vsebina";
 
 export class VprasanjeNapaka extends Error {
-  readonly razlog: "ni-vprasanja" | "zgostitev" | "geslo" | "oblika" | "odrezano";
+  readonly razlog: "ni-vprasanja" | "zgostitev" | "geslo" | "oblika" | "odrezano" | "telefon-ne-dovoli" | "kdo";
   constructor(razlog: VprasanjeNapaka["razlog"]) {
     super(razlog);
     this.razlog = razlog;

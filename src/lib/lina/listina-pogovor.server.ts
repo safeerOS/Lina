@@ -15,6 +15,7 @@ export type CakajocaListina = { projekt: string; zgostitev: string; linaCas: str
 
 export async function zapomniListino(root: string, z: CakajocaListina): Promise<void> {
   await writeJson(root, CAKAJOCA_LISTINA, z);
+  await (await import("./listina-vprasanja.server.ts")).premostiListino(root, z).catch(() => undefined);
 }
 
 async function pozabi(root: string): Promise<void> {
@@ -47,16 +48,20 @@ export async function obdelajListinoVPogovoru(
   if (odlocitev === null) return null;
   await pozabi(root);
   const en = o.en === true;
+  const zapri = async (dovoli: boolean) => (await import("./listina-vprasanja.server.ts")).zapriPremoscenoListino(root, dovoli, "pogovor");
   try {
     if (odlocitev === "da") {
       await izvedi({ vrsta: "projekt-potrdi", projekt: z.projekt, zgostitev: z.zgostitev });
+      await zapri(true);
       return en
         ? `Charter confirmed - I am working on project ${z.projekt} now. I will only ask again before pushing, installing, deleting or using the network.`
         : `Listino sem potrdila in začela delo na projektu ${z.projekt}. Ponovno vprašam samo pred potiskom, namestitvijo, brisanjem ali uporabo omrežja.`;
     }
     await izvedi({ vrsta: "projekt-zavrni", projekt: z.projekt });
+    await zapri(false);
     return en ? `Cancelled - project ${z.projekt} will not start.` : `Preklicano - projekta ${z.projekt} ne začnem.`;
   } catch (e) {
+    await zapri(false);
     const koda = String(e instanceof Error ? e.message : e).slice(0, 200);
     const razlog = koda === "faza" ? (en
       ? "another task may still be working in the same folder, or the project has already moved on. When that task ends, press “Resume” on the project card under Tasks."

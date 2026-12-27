@@ -21,6 +21,7 @@ import {
   NAJVEC_AGENTOVIH_POTI,
   MAPA_VPRASANJ,
   NAJVEC_ODPRTIH_VPRASANJ,
+  NAJVEC_PREMOSCENIH,
   NAJVEC_PREDOGLED_TELEFON,
   NAJVEC_VRSTIC_DNEVNIKA,
   PROGRAM_POMOCNIKA,
@@ -29,17 +30,23 @@ import {
   VprasanjeNapaka,
   argvClaudeVLini,
   cisto,
+  jeOdgovarjalec,
   jeOrodjeZapisa,
+  jePremoscena,
+  jeTekZaslona,
   korakAgentoveDatoteke,
   NAJVEC_PREDOGLED, predogledVnosa,
   predogledZaDnevnik,
   razvrstiDejanje,
+  rokVrste,
+  smeTelefonDovoliti,
   vrsticaDnevnika,
   zapisanaPot,
   zgostitevVnosa,
   zgostitevVprasanja,
   type Odlocitev,
   type RazlogNevarnosti,
+  type VrstaVprasanja,
 } from "./vprasanja-agentov.ts";
 
 export type JavnoVprasanje = {
@@ -58,6 +65,9 @@ export type JavnoVprasanje = {
   zgostitev: string;
   stanje: "caka" | "dovoljeno" | "zavrnjeno";
   kdo: string | null;
+  /** Vrsta vprasanja in ali ga sme podpisana naprava dovoliti (PRAVILA_VRST); »zavrni« sme vedno. */
+  vrsta: VrstaVprasanja;
+  telefonDovoli: boolean;
 };
 
 export type JavniTek = {
@@ -85,12 +95,101 @@ const NAJVEC_VRSTICA_VTICNICE = 256 * 1024;
 const NAJVEC_VRSTICA_IZPISA = 256 * 1024;
 const NAJVEC_POT_VTICNICE = 100;
 
-type Shramba = { teki: Map<string, Tek>; vprasanja: Map<string, Vprasanje> };
+/**
+ * Dogodek shrambe (lastnik 27. 12. 2026: potrditev sproti na obeh napravah). Brez vsebine vprasanja: samo id, naloga, vrsta, izid in kdo.
+ * zap = zaporedna stevilka sprememb te mape podatkov v tem procesu (samo raste; po ponovnem zagonu Line se zacne znova).
+ */
+export type DogodekVprasanja =
+  | { zap: number; vrsta: "nastalo"; id: string; naloga: string; vrstaVprasanja: VrstaVprasanja }
+  | { zap: number; vrsta: "zaprto"; id: string; naloga: string; vrstaVprasanja: VrstaVprasanja; izid: "dovoljeno" | "zavrnjeno"; kdo: string }
+  | { zap: number; vrsta: "tek"; naloga: string };
+type BrezZap<T> = T extends unknown ? Omit<T, "zap"> : never;
+type Cakalec = { kljuc: string; konec: () => void };
+type Shramba = { teki: Map<string, Tek>; vprasanja: Map<string, Vprasanje>; zap: number; narocniki: Set<(d: DogodekVprasanja) => void>; cakalci: Set<Cakalec> };
 const shrambe = new Map<string, Shramba>();
 function shramba(root: string): Shramba {
   let s = shrambe.get(root);
-  if (!s) shrambe.set(root, (s = { teki: new Map(), vprasanja: new Map() }));
+  if (!s) shrambe.set(root, (s = { teki: new Map(), vprasanja: new Map(), zap: 0, narocniki: new Set(), cakalci: new Set() }));
   return s;
+}
+
+/** EDINA tocka, skozi katero gredo nastanek, vsako zaprtje vprasanja in sprememba teka: stevec, narocniki, cakalci. */
+function javi(s: Shramba, d: BrezZap<DogodekVprasanja>): void {
+  const dogodek = { ...d, zap: ++s.zap } as DogodekVprasanja;
+  for (const ob of [...s.narocniki]) {
+    try {
+      void Promise.resolve(ob(dogodek) as unknown).catch(() => undefined);
+    } catch {
+      /* narocnikova napaka ne ustavi shrambe */
+    }
+  }
+  for (const c of [...s.cakalci]) c.konec();
+}
+
+/** Narocnina na dogodke shrambe (vzorec naZanko); vrne odjavo. Klicejo jo samo deli Line v istem procesu. */
+export function naVprasanja(root0: string, ob: (d: DogodekVprasanja) => void): () => void {
+  const s = shramba(path.resolve(root0));
+  const moja = (d: DogodekVprasanja) => ob(d);
+  s.narocniki.add(moja);
+  return () => void s.narocniki.delete(moja);
+}
+
+export const zapVprasanj = (root0: string): number => shramba(path.resolve(root0)).zap;
+export const steviloCakalcev = (root0: string): number => shramba(path.resolve(root0)).cakalci.size;
+/** Cakajocih povezav na mapo podatkov skupaj in na kljuc (naprava ali okno); odvecna dobi takojsen odgovor (cakal: false). */
+export const NAJVEC_CAKALCEV_SKUPAJ = 8;
+export const NAJVEC_CAKALCEV_NA_KLJUC = 2;
+export const NAJVEC_CAKANJA_SPREMEMBE_MS = 25_000;
+
+/**
+ * Dolgo poizvedovanje: vrne takoj, ce se stevec razlikuje od `odkar`, sicer ob prvem dogodku, po roku, ob prekinitvi (signal: odklop
+ * odjemalca) ali ob prekiniCakanja. Roka vprasanj ne bere in ne spreminja. cakal: false = odgovor brez cakanja (tudi zaradi meje).
+ */
+export function cakajSpremembo(root0: string, odkar: number, ms: number, m: { kljuc?: string; signal?: AbortSignal } = {}): Promise<{ zap: number; cakal: boolean }> {
+  const s = shramba(path.resolve(root0));
+  const kljuc = m.kljuc ?? "";
+  if (s.zap !== odkar || m.signal?.aborted || s.cakalci.size >= NAJVEC_CAKALCEV_SKUPAJ || [...s.cakalci].filter((c) => c.kljuc === kljuc).length >= NAJVEC_CAKALCEV_NA_KLJUC) {
+    return Promise.resolve({ zap: s.zap, cakal: false });
+  }
+  return new Promise((r) => {
+    const c: Cakalec = {
+      kljuc,
+      konec: () => {
+        clearTimeout(t);
+        m.signal?.removeEventListener("abort", c.konec);
+        s.cakalci.delete(c);
+        r({ zap: s.zap, cakal: true });
+      },
+    };
+    const t = setTimeout(c.konec, Math.min(Math.max(Number.isFinite(ms) ? ms : 0, 1), NAJVEC_CAKANJA_SPREMEMBE_MS));
+    m.signal?.addEventListener("abort", c.konec, { once: true });
+    s.cakalci.add(c);
+  });
+}
+
+/** Konca vsa cakanja te mape (izklop streznika, »Ustavi vse«): brez visecih casovnikov. */
+export function prekiniCakanja(root0: string): void {
+  for (const c of [...shramba(path.resolve(root0)).cakalci]) c.konec();
+}
+
+/** Ali na racunalniku kaj tece ali caka lastnika (lastnikova izbira 5: telefon drzi povezavo samo takrat). */
+export function delaAliCaka(root0: string): boolean {
+  const s = shramba(path.resolve(root0));
+  return [...s.teki.values()].some((t) => t.stanje === "tece") || [...s.vprasanja.values()].some((v) => v.stanje === "caka");
+}
+
+/** Meja odprtih: vprasanja agentov na nalogo, premoscena skupaj na mapo podatkov - loceno, da premoscena agentov ne izrinejo (in obratno). */
+function jePolno(s: Shramba, naloga: string, vrsta: VrstaVprasanja): boolean {
+  const caka = [...s.vprasanja.values()].filter((x) => x.stanje === "caka");
+  return jePremoscena(vrsta)
+    ? caka.filter((x) => jePremoscena(x.vrsta)).length >= NAJVEC_PREMOSCENIH
+    : caka.filter((x) => x.naloga === naloga && !jePremoscena(x.vrsta)).length >= NAJVEC_ODPRTIH_VPRASANJ;
+}
+
+/** Vpis novega vprasanja (edina tocka nastanka). */
+function vpisi(s: Shramba, v: Vprasanje): void {
+  s.vprasanja.set(v.id, v);
+  javi(s, { vrsta: "nastalo", id: v.id, naloga: v.naloga, vrstaVprasanja: v.vrsta });
 }
 
 function javno(v: Vprasanje): JavnoVprasanje {
@@ -134,7 +233,7 @@ async function zapisiOdlocitev(root: string, v: Vprasanje): Promise<void> {
  * Zapre vprasanje (stanje se spremeni takoj, da drugi odgovor ne velja). »Dovoli« gre agentu SELE po zapisu v dnevnik odlocitev; ce zapis ne
  * uspe, je dejanje zavrnjeno (odobritev brez sledi ni mogoca - pregled 25. 11., S3).
  */
-async function zapriVprasanje(root: string, v: Vprasanje, odlocitev: Odlocitev, kdo: string, sporocilo: string): Promise<void> {
+async function zapriVprasanje(root: string, v: Vprasanje, odlocitev: Odlocitev, kdo: string, sporocilo: string, drugje = false): Promise<void> {
   if (v.stanje !== "caka") return;
   clearTimeout(v.casovnik);
   v.stanje = odlocitev === "dovoli" ? "dovoljeno" : "zavrnjeno";
@@ -142,7 +241,7 @@ async function zapriVprasanje(root: string, v: Vprasanje, odlocitev: Odlocitev, 
   try {
     await zapisiOdlocitev(root, v);
   } catch {
-    if (odlocitev === "dovoli") {
+    if (odlocitev === "dovoli" && !drugje) {
       v.stanje = "zavrnjeno";
       v.kdo = "dnevnik";
       odlocitev = "zavrni";
@@ -150,6 +249,10 @@ async function zapriVprasanje(root: string, v: Vprasanje, odlocitev: Odlocitev, 
     }
   }
   const s = shramba(root);
+  // drugje: odlocitev je sprejelo in izvedlo drugo mesto (okno zanke, kanal); stanje, dnevnik in dogodek nosijo resnicni izid, cakajoci
+  // pa dobi zavrnitev - po tej poti dejanje nikoli ne stece se enkrat
+  const izid = v.stanje;
+  if (drugje) odlocitev = "zavrni";
   // izvor datoteke: odobren zapis si naloga zapomni (pred odgovorom agentu, da ga naslednje vprasanje ze vidi)
   const t = odlocitev === "dovoli" ? s.teki.get(v.naloga) : undefined;
   const zapisana = t ? zapisanaPot(v.orodje, v.vnos, t.mapa) : null;
@@ -159,6 +262,7 @@ async function zapriVprasanje(root: string, v: Vprasanje, odlocitev: Odlocitev, 
     if (t.zapisane.size > NAJVEC_AGENTOVIH_POTI) t.zapisane.delete(t.zapisane.keys().next().value as string);
   }
   v.odgovori(odlocitev === "dovoli" ? { behavior: "allow", updatedInput: v.vnos } : { behavior: "deny", message: sporocilo });
+  javi(s, { vrsta: "zaprto", id: v.id, naloga: v.naloga, vrstaVprasanja: v.vrsta, izid: izid === "dovoljeno" ? "dovoljeno" : "zavrnjeno", kdo: v.kdo ?? kdo });
   const zaprta = [...s.vprasanja.values()].filter((x) => x.stanje !== "caka");
   for (const x of zaprta.slice(0, Math.max(0, zaprta.length - NAJVEC_ZAPRTIH))) s.vprasanja.delete(x.id);
 }
@@ -169,6 +273,8 @@ async function zapriVprasanje(root: string, v: Vprasanje, odlocitev: Odlocitev, 
  */
 export async function odgovoriNaVprasanje(root: string, id: unknown, odlocitev: unknown, zgostitev: unknown, kdo: string): Promise<void> {
   if (typeof id !== "string" || (odlocitev !== "dovoli" && odlocitev !== "zavrni") || typeof zgostitev !== "string") throw new VprasanjeNapaka("oblika");
+  // odgovori samo lastnik (seja racunalnika) ali podpisana naprava; odjemalec MCP, agent ali most po tej poti ne more
+  if (!jeOdgovarjalec(kdo)) throw new VprasanjeNapaka("kdo");
   const r = path.resolve(root);
   const v = shramba(r).vprasanja.get(id);
   if (!v || v.stanje !== "caka") throw new VprasanjeNapaka("ni-vprasanja");
@@ -176,6 +282,8 @@ export async function odgovoriNaVprasanje(root: string, id: unknown, odlocitev: 
   const b = Buffer.from(zgostitev);
   if (a.length !== b.length || !timingSafeEqual(a, b)) throw new VprasanjeNapaka("zgostitev");
   if (odlocitev === "dovoli" && v.odrezano) throw new VprasanjeNapaka("odrezano");
+  // kar na racunalniku zahteva geslo, telefon ne zniza: vrste brez lastnikovega »da« naprava samo zavrne (vprasanje ostane odprto)
+  if (odlocitev === "dovoli" && kdo !== "lastnik" && !smeTelefonDovoliti(v.vrsta)) throw new VprasanjeNapaka("telefon-ne-dovoli");
   await zapriVprasanje(r, v, odlocitev, kdo, odlocitev === "zavrni" ? "Lastnik je zavrnil." : "");
 }
 
@@ -237,7 +345,7 @@ function sprejmiVprasanje(root: string, t: Tek, zeton: Buffer, delovna: string, 
     const vnos = z.vnos && typeof z.vnos === "object" && !Array.isArray(z.vnos) ? (z.vnos as Record<string, unknown>) : null;
     if (!orodje || !vnos || t.stanje !== "tece") return poslji({ behavior: "deny", message: "Neveljavno vprasanje." });
     // meja na nalogo: zeton je berljiv istemu uporabniku; tuja naloga s ponarejenimi vprasanji ne zasede mest drugih nalog
-    if ([...s.vprasanja.values()].filter((x) => x.stanje === "caka" && x.naloga === t.naloga).length >= NAJVEC_ODPRTIH_VPRASANJ) {
+    if (jePolno(s, t.naloga, "agent")) {
       return poslji({ behavior: "deny", message: "Prevec odprtih vprasanj; dejanje je zavrnjeno." });
     }
     const id = randomBytes(8).toString("hex");
@@ -246,10 +354,10 @@ function sprejmiVprasanje(root: string, t: Tek, zeton: Buffer, delovna: string, 
     const zdaj = Date.now();
     const v: Vprasanje = {
       id, naloga: t.naloga, orodje, predogled, odrezano, razlogi, nevarno, ...(agentovaPredKoraki === undefined ? {} : { agentovaPredKoraki }), cas: new Date(zdaj).toISOString(), rok: new Date(zdaj + rokMs).toISOString(),
-      zgostitev: zgostitevVprasanja({ id, naloga: t.naloga, orodje, predogled, vnos: zgostitevVnosa(vnos) }), stanje: "caka", kdo: null, vnos,
+      zgostitev: zgostitevVprasanja({ id, naloga: t.naloga, orodje, predogled, vnos: zgostitevVnosa(vnos) }), stanje: "caka", kdo: null, vrsta: "agent", telefonDovoli: true, vnos,
       odgovori: poslji, casovnik: setTimeout(() => void zapriVprasanje(root, v, "zavrni", "rok", "Rok za odgovor lastnika je potekel; dejanje je zavrnjeno."), rokMs),
     };
-    s.vprasanja.set(id, v);
+    vpisi(s, v);
     dodajVrstico(t, `Vprasanje: ${orodje}${nevarno ? ` (${razlogi.join(", ")})` : ""}`);
     // pomocnik je prekinil (agent ustavljen): vprasanje se zapre kot zavrnjeno, ne visi
     sock.on("close", () => void zapriVprasanje(root, v, "zavrni", "prekinjeno", "Povezava je prekinjena."));
@@ -260,6 +368,8 @@ function sprejmiVprasanje(root: string, t: Tek, zeton: Buffer, delovna: string, 
 const zivi = new Set<ChildProcess>();
 let izhodPrijavljen = false;
 export function ustaviVseVLini(): void {
+  // »Ustavi vse« in izhod Line: nobena povezava ne caka vec na spremembo (naslednja zahteva dobi takojsen odgovor)
+  for (const s of shrambe.values()) for (const c of [...s.cakalci]) c.konec();
   for (const p of zivi) {
     try {
       process.kill(-(p.pid as number), "SIGTERM");
@@ -367,8 +477,10 @@ export async function zazeniVLini(
     t.proces = null;
     for (const v of s.vprasanja.values()) if (v.naloga === naloga) void zapriVprasanje(root, v, "zavrni", "konec", "Agent je koncal.");
     pocisti();
+    javi(s, { vrsta: "tek", naloga });
   });
   s.teki.set(naloga, t);
+  javi(s, { vrsta: "tek", naloga });
   prijaviAgenta(otrok);
   const koncani = [...s.teki.values()].filter((x) => x.stanje !== "tece");
   for (const x of koncani.slice(0, Math.max(0, s.teki.size - NAJVEC_TEKOV))) s.teki.delete(x.naloga);
@@ -389,8 +501,10 @@ export function odpriTekVLini(root0: string, naloga: string, mapa: string, geslo
   if (t) {
     t.stanje = "tece";
     t.konec = null;
+    javi(s, { vrsta: "tek", naloga });
     return;
   }
+  javi(s, { vrsta: "tek", naloga });
   s.teki.set(naloga, { naloga, mapa, stanje: "tece", zacetek: new Date().toISOString(), konec: null, vrstice: [], vticnica: null, proces: null, streznik: null, datoteke: [], gesloObZagonu, korak: 0, zapisane: new Map() });
   const koncani = [...s.teki.values()].filter((x) => x.stanje !== "tece");
   for (const x of koncani.slice(0, Math.max(0, s.teki.size - NAJVEC_TEKOV))) s.teki.delete(x.naloga);
@@ -410,6 +524,7 @@ export function koncajTekVLini(root0: string, naloga: string, ok: boolean): void
   t.stanje = ok ? "koncano" : "napaka";
   t.konec = new Date().toISOString();
   for (const v of s.vprasanja.values()) if (v.naloga === naloga) void zapriVprasanje(root, v, "zavrni", "konec", "Naloga je koncana.");
+  javi(s, { vrsta: "tek", naloga });
 }
 
 export type OdgovorVLini = { dovoli: boolean; kdo: string; sporocilo: string };
@@ -418,13 +533,16 @@ export type OdgovorVLini = { dovoli: boolean; kdo: string; sporocilo: string };
  * Vprasanje orkestratorja: enaka razvrstitev, predogled, zgostitev, rok (= zavrnitev) in dnevnik odlocitev kot pri Claude Code v Lini.
  * Vrne id (za vezavo v vmesniku) in obljubo odgovora. Brez odprtega teka ali nad mejo odprtih vprasanj = takojsnja zavrnitev.
  */
-export function zastaviVprasanjeVLini(root0: string, naloga: string, orodje0: string, vnos: Record<string, unknown>, rokMs = ROK_VPRASANJA_MS): { id: string; odgovor: Promise<OdgovorVLini> } {
+export function zastaviVprasanjeVLini(root0: string, naloga: string, orodje0: string, vnos: Record<string, unknown>, rokMs0?: number, vrsta0?: VrstaVprasanja): { id: string; odgovor: Promise<OdgovorVLini> } {
+  // vrsta: privzeto po imenu teka (zanka zaslona ali agent); premoscene vrste jo podajo izrecno in dobijo svoj rok in svojo mejo
+  const vrsta: VrstaVprasanja = vrsta0 ?? (jeTekZaslona(naloga) ? "zaslon" : "agent");
+  const rokMs = rokVrste(vrsta, rokMs0);
   const root = path.resolve(root0);
   const s = shramba(root);
   const t = s.teki.get(naloga);
   const orodje = cisto(orodje0, 100);
   const id = randomBytes(8).toString("hex");
-  if (!t || t.stanje !== "tece" || !orodje || [...s.vprasanja.values()].filter((x) => x.stanje === "caka" && x.naloga === naloga).length >= NAJVEC_ODPRTIH_VPRASANJ) {
+  if (!t || t.stanje !== "tece" || !orodje || jePolno(s, naloga, vrsta)) {
     return { id, odgovor: Promise.resolve({ dovoli: false, kdo: "lina", sporocilo: "Vprasanja ni mogoce zastaviti." }) };
   }
   let razresi!: (o: OdgovorVLini) => void;
@@ -437,12 +555,12 @@ export function zastaviVprasanjeVLini(root0: string, naloga: string, orodje0: st
   const zdaj = Date.now();
   const v: Vprasanje = {
     id, naloga, orodje, predogled, odrezano, razlogi, nevarno, ...(agentovaPredKoraki === undefined ? {} : { agentovaPredKoraki }), cas: new Date(zdaj).toISOString(), rok: new Date(zdaj + rokMs).toISOString(),
-    zgostitev: zgostitevVprasanja({ id, naloga, orodje, predogled, vnos: zgostitevVnosa(vnos) }), stanje: "caka", kdo: null, vnos,
+    zgostitev: zgostitevVprasanja({ id, naloga, orodje, predogled, vnos: zgostitevVnosa(vnos) }), stanje: "caka", kdo: null, vrsta, telefonDovoli: smeTelefonDovoliti(vrsta), vnos,
     odgovori: (o) => razresi(o.behavior === "allow" ? { dovoli: true, kdo: v.kdo ?? "", sporocilo: "" } : { dovoli: false, kdo: v.kdo ?? "", sporocilo: o.message }),
     casovnik: setTimeout(() => void zapriVprasanje(root, v, "zavrni", "rok", "Rok za odgovor lastnika je potekel; dejanje je zavrnjeno."), rokMs),
   };
   v.casovnik.unref?.();
-  s.vprasanja.set(id, v);
+  vpisi(s, v);
   dodajVrstico(t, `Vprasanje: ${orodje}${nevarno ? ` (${razlogi.join(", ")})` : ""}`);
   return { id, odgovor };
 }
@@ -454,7 +572,37 @@ export function prekliciVprasanjeVLini(root0: string, id: string): void {
   if (v) void zapriVprasanje(root, v, "zavrni", "preklic", "Naloga je ustavljena.");
 }
 
+/**
+ * Na vprasanje je lastnik odgovoril DRUGJE (okno zanke zaslona, kanal) in tam je odgovor ze veljal: shramba zapise resnicni izid in mesto
+ * (stanje, dnevnik odlocitev, dogodek), cakajoci v shrambi pa dobi zavrnitev - dejanje je ze izvedlo mesto, ki je odgovor sprejelo.
+ * Klice jo samo most, ki izid pozna iz svojega vira (zaslon-telefon.server.ts: zadnjiUkaz zanke); brez dokaza ostane prekliciVprasanjeVLini.
+ */
+export function zapriOdgovorjenoDrugje(root0: string, id: string, odlocitev: Odlocitev, kdo: string): void {
+  const root = path.resolve(root0);
+  const v = shramba(root).vprasanja.get(id);
+  if (v) void zapriVprasanje(root, v, odlocitev, kdo, "Na vprasanje je bilo odgovorjeno drugje.", true);
+}
+
 // ------------------------------------------------------------------ racunalnik (seja lastnika)
+
+export type CakajocaVprasanja = { zap: number; cakal: boolean; caka: Array<{ id: string; zaslon: boolean }>; tiho: boolean };
+const ROK_CAKANJA_OKNA_MS = 20_000;
+
+/**
+ * Okno racunalnika sproti (namesto 10-sekundnega povprasevanja): pocaka na spremembo shrambe in vrne ID-je cakajocih vprasanj VSEH vrst
+ * (tudi zanke zaslona) brez vsebine - za sistemsko obvestilo na ID. tiho: »Ne moti« ali ure miru (obvestilo brez zvoka).
+ */
+export async function cakajVprasanja(token: string | null, odkar: unknown, dir?: string): Promise<CakajocaVprasanja> {
+  const root = resolveDataDir(dir);
+  await requireOwner(token, root);
+  const { zap, cakal } = await cakajSpremembo(root, typeof odkar === "number" ? odkar : -1, ROK_CAKANJA_OKNA_MS, { kljuc: "okno" });
+  const [{ obvestilaBeri }, { vUrahMiru }] = await Promise.all([import("./obvestila.server.ts"), import("./obvestila-odlocitev.ts")]);
+  const n = await obvestilaBeri(root);
+  return {
+    zap, cakal, tiho: n.neMoti || vUrahMiru(n.ureMiru, new Date().getHours()),
+    caka: [...shramba(root).vprasanja.values()].filter((v) => v.stanje === "caka").map((v) => ({ id: v.id, zaslon: jeTekZaslona(v.naloga) })),
+  };
+}
 
 export async function stanjeVprasanj(token: string | null, dir?: string): Promise<StanjeVprasanj> {
   const root = resolveDataDir(dir);
@@ -485,8 +633,20 @@ export function telefonVprasanja(dir?: string): StanjeVprasanj {
   const st = stanjeVprasanjZaRoot(resolveDataDir(dir));
   return {
     teki: st.teki.map((t) => ({ ...t, vrstice: t.vrstice.slice(-30), vticnica: null })),
-    vprasanja: st.vprasanja.map((v) => (v.predogled.length > NAJVEC_PREDOGLED_TELEFON ? { ...v, predogled: v.predogled.slice(0, NAJVEC_PREDOGLED_TELEFON), odrezano: true } : v)),
+    // kanal, n8n in gradnja: telefon ze dobi isto zahtevo po svoji podpisani poti; dvojni prikaz bi dovolil drugo pot
+    vprasanja: st.vprasanja.filter((v) => v.vrsta !== "kanal" && v.vrsta !== "n8n" && v.vrsta !== "gradnja").map((v) => (v.predogled.length > NAJVEC_PREDOGLED_TELEFON ? { ...v, predogled: v.predogled.slice(0, NAJVEC_PREDOGLED_TELEFON), odrezano: true } : v)),
   };
+}
+
+/**
+ * Dolgo poizvedovanje telefona (klice ga streznik PO preverbi podpisa naprave). Povezavo drzi samo, dokler na racunalniku kaj tece ali caka
+ * (lastnikova izbira 5) in ni »Ustavi vse« - sicer odgovori takoj. Meja: NAJVEC_CAKALCEV_NA_KLJUC na napravo, NAJVEC_CAKALCEV_SKUPAJ skupaj.
+ */
+export async function cakajZaTelefon(dir: string | undefined, odkar: number, naprava: string, signal?: AbortSignal): Promise<{ zap: number; cakal: boolean }> {
+  const root = resolveDataDir(dir);
+  const ustavljeno = await import("./vrata-dejanj.server.ts").then((m) => m.ustavljenoVse(root)).catch(() => true);
+  if (ustavljeno || !delaAliCaka(root)) return { zap: zapVprasanj(root), cakal: false };
+  return cakajSpremembo(root, odkar, NAJVEC_CAKANJA_SPREMEMBE_MS, { kljuc: `naprava:${naprava}`, signal });
 }
 
 export async function telefonOdgovor(dir: string | undefined, id: unknown, odlocitev: unknown, zgostitev: unknown, naprava: string): Promise<void> {

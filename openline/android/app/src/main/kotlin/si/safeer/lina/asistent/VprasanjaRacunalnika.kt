@@ -61,6 +61,8 @@ object VprasanjaRacunalnika {
     const val EXTRA_DELO = "delo"
     const val EXTRA_UKAZ = "ukaz"
     internal const val USTAVI_DELO = "si.safeer.lina.USTAVI_DELO_NA_ZASLONU"
+    /** Zavrnitev z obvestila: takoj, tudi na zaklenjenem zaslonu. Dovolitev z obvestila ni: gumb samo odpre okno po odklepu. */
+    internal const val ZAVRNI_VPRASANJE = "si.safeer.lina.ZAVRNI_VPRASANJE_Z_RACUNALNIKA"
     private const val KANAL_DELA = "delo_na_lininem_zaslonu"
     private const val OBVESTILO_DELA = 7011
     /** Obvestilo vsaka poizvedba podaljsa; brez racunalnika samo izgine. */
@@ -102,6 +104,8 @@ object VprasanjaRacunalnika {
     private val zed = HashMap<String, List<DeloVZedu>>()
     /** Po odtisu racunalnika: naloge, ki so ob zadnji poizvedbi tekle. shortcut: samo v pomnilniku; konec med ponovnim zagonom procesa se ne javi. */
     private val tekoce = HashMap<String, Map<String, TekocaNaloga>>()
+    /** Zadnja stevilka sprememb shrambe vprasanj; dolgo poizvedovanje jo poslje kot »odkar«. */
+    private val zapVprasanj = HashMap<String, Long>()
     /** Naloga s tega telefona (racunalnik|id) -> ime njenega teka na racunalniku; po ponovnem zagonu ga znova preberejo dogodki naloge. */
     private val tekiNalog = HashMap<String, String>()
 
@@ -234,10 +238,13 @@ object VprasanjaRacunalnika {
         }
         val id = NapravaKljuc.id()
         var dela = false
+        var cakal = false
         for (r in racunalniki) {
             val pov = PovezavaLine.ustvari(app, prenosi.getOrPut(r.odtis) { PrenosPoPoti() }, r) ?: continue
+            // dolgo poizvedovanje samo, dokler na tem racunalniku ze vemo, da kaj tece ali caka (prva poizvedba ostane takojšnja)
+            val odkar = if (dejavni.containsKey(r.odtis) || odprta.keys.any { it.startsWith(kljuc(r.odtis, "")) }) zapVprasanj[r.odtis] ?: -1L else null
             val s = try {
-                VprasanjaLine.stanje(pov, id, System.currentTimeMillis(), NalogaLine.nakljucno(32)) { c, e -> NapravaKljuc.podpisiStanjeVprasanj(c, e) }
+                VprasanjaLine.stanje(pov, id, System.currentTimeMillis(), NalogaLine.nakljucno(32), { c, e -> NapravaKljuc.podpisiStanjeVprasanj(c, e) }, odkar)
             } finally {
                 pov.zapri()
             }
@@ -248,6 +255,9 @@ object VprasanjaRacunalnika {
                 continue
             }
             if (s.tece || s.caka.isNotEmpty()) dejavni[r.odtis] = 0 else dejavni.remove(r.odtis)
+            val zap = s.zap
+            if (zap != null) zapVprasanj[r.odtis] = zap else zapVprasanj.remove(r.odtis)
+            cakal = cakal || s.cakal
             dela = dela || s.tece
             uporabi(app, r, s.caka)
             uporabiDelo(app, r, s)
@@ -255,6 +265,8 @@ object VprasanjaRacunalnika {
             synchronized(this) { zed[r.odtis] = s.zed.map { DeloVZedu(r, it, SystemClock.elapsedRealtime()) } }
         }
         val gleda = app.getSystemService(PowerManager::class.java)?.isInteractive == true
+        // cakal: racunalnik je ze pocakal do spremembe ali roka; naslednja poizvedba takoj, sicer bi vprasanje zamudilo do starega razmika
+        if (cakal && (dela || odprta.isNotEmpty())) return 0L
         return synchronized(this) { VprasanjaLine.razmikMs(dela, odprta.isNotEmpty(), zaslon = zasloni.isNotEmpty() && gleda) }
     }
 
@@ -287,7 +299,7 @@ object VprasanjaRacunalnika {
         VprasanjeRacunalnikaActivity.zapri(kljuc)
     }
 
-    /** Besedilo je splosno (obvestila bere tudi zaklenjen zaslon in vsaka aplikacija z dostopom do njih); odgovori se samo v Lininem oknu. */
+    /** Besedilo je splosno (obvestila bere tudi zaklenjen zaslon). Zavrni gre takoj; Dovoli samo odpre okno po odklepu. */
     private fun obvesti(app: Context, kljuc: String, v: VprasanjeAgenta) {
         val m = upravljalec(app) ?: return
         val c = AppLocale.wrap(app)
@@ -306,6 +318,11 @@ object VprasanjaRacunalnika {
             // ura racunalnika je lahko malo drugacna: vsaj minuta, najvec malo nad najdaljsim rokom (vprasanje z Lininega zaslona caka 30 minut)
             .setTimeoutAfter((v.rok.toEpochMilli() - System.currentTimeMillis()).coerceIn(60_000L, 35 * 60_000L))
             .setContentIntent(odpri)
+            .addAction(Notification.Action.Builder(null, c.getString(R.string.pcq_deny), PendingIntent.getBroadcast(
+                app, "zavrni|$kljuc".hashCode(), Intent(app, VprasanjaPrejemnik::class.java).setAction(ZAVRNI_VPRASANJE).putExtra(EXTRA_ID, kljuc),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )).build())
+            .addAction(poOdklepu(c.getString(R.string.pcq_allow), odpri))
             .build())
     }
 
@@ -566,6 +583,12 @@ object VprasanjaRacunalnika {
 
     /** Nova koda, korak, vprasanje ali konec: kartica in obvestilo ne kazeta starega stanja do naslednje poizvedbe. */
     private fun takojPoizvedi(app: Context) = delavec.execute { runCatching { poizvedi(app, vAplikaciji = true) } }
+
+    /** Zavrnitev z obvestila. Dovolitve od tod ni. */
+    fun zavrniZObvestila(context: Context, kljuc: String, poIzidu: () -> Unit) {
+        val o = odprto(kljuc) ?: return poIzidu()
+        odgovori(context, o, false) { poIzidu() }
+    }
 }
 
 /** Budilka med delom na racunalniku in »Ustavi« z obvestila dela na Lininem zaslonu. Android jo drzi budno, dokler poizvedba ne konca; meja je pod casom, ko sistem sprejemnik steje za obstalega. */
@@ -576,7 +599,9 @@ class VprasanjaPrejemnik : BroadcastReceiver() {
         val zakljuci = { if (konec.compareAndSet(false, true)) oddaja.finish() }
         Handler(Looper.getMainLooper()).postDelayed({ zakljuci() }, 25_000L)
         val delo = intent.getStringExtra(VprasanjaRacunalnika.EXTRA_DELO)
-        if (intent.action == VprasanjaRacunalnika.USTAVI_DELO && delo != null) VprasanjaRacunalnika.ustaviDelo(context, delo) { zakljuci() }
+        val vprasanje = intent.getStringExtra(VprasanjaRacunalnika.EXTRA_ID)
+        if (intent.action == VprasanjaRacunalnika.ZAVRNI_VPRASANJE && vprasanje != null) VprasanjaRacunalnika.zavrniZObvestila(context, vprasanje) { zakljuci() }
+        else if (intent.action == VprasanjaRacunalnika.USTAVI_DELO && delo != null) VprasanjaRacunalnika.ustaviDelo(context, delo) { zakljuci() }
         else VprasanjaRacunalnika.obBudilki(context) { zakljuci() }
     }
 }

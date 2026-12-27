@@ -537,6 +537,7 @@ async function potrdi(root: string, id: unknown, zgostitev: unknown, o: Odv, bre
       g.potrjeno = zdaj.toISOString();
       g.stanje = "zaganja";
       await zapisi(root, s);
+      (await import("./gradnja-vprasanja.server.ts")).zapriPremoscenoGradnjo(g.id, true, "gradnja");
       return { tok: g.tok, veja: g.veja };
     } finally {
       zasedeni.delete(kljuc);
@@ -1015,9 +1016,11 @@ export async function ukazGradenj(token: string | null, ukaz: unknown, dir?: str
         await zapisi(root, s);
       });
       break;
-    case "pripravi":
-      await dodajPredlog(root, "lastnik", u.tok, u.veja, o);
+    case "pripravi": {
+      const predlog = await dodajPredlog(root, "lastnik", u.tok, u.veja, o);
+      if (predlog.stanje === "caka") (await import("./gradnja-vprasanja.server.ts")).premostiGradnjo(root, predlog, odvisnosti, IZVEDBA_SHRAMBE);
       break;
+    }
     case "potrdi": {
       // naloga 49: »Zgradi brez pregleda« samo kot izrecen ukaz lastnika v zavihku (strogo true), nikoli z dovoljenjem za podobne
       const brez = u.brezPregleda === true;
@@ -1035,6 +1038,7 @@ export async function ukazGradenj(token: string | null, ukaz: unknown, dir?: str
         if (!g) throw new GradnjaNapaka("ni-najdeno");
         g.stanje = "odklonjeno";
         await zapisi(root, s);
+        (await import("./gradnja-vprasanja.server.ts")).zapriPremoscenoGradnjo(g.id, false, "gradnja");
       });
       break;
     case "osvezi":
@@ -1109,7 +1113,31 @@ export async function opustiPredlog(dir: string | undefined, id: string): Promis
     g.stanje = "poteklo";
     g.razlog = "commit";
     await zapisi(root, s);
+    (await import("./gradnja-vprasanja.server.ts")).zapriPremoscenoGradnjo(g.id, false, "gradnja");
   });
+}
+
+/** Potrditev iz shrambe vprasanj: ista vrata kot zavihek, brez »brez pregleda« in brez dovoljenja za podobne. */
+export async function potrdiCakajocoGradnjo(dir: string | undefined, id: string, zgostitev: string, odvisnosti: Odvisnosti = {}): Promise<void> {
+  await potrdi(resolveDataDir(dir), id, zgostitev, odv(odvisnosti));
+}
+
+const IZVEDBA_SHRAMBE = {
+  potrdi: (dir: string, id: string, zgostitev: string, odvisnosti: unknown) => potrdiCakajocoGradnjo(dir, id, zgostitev, (odvisnosti ?? {}) as Odvisnosti),
+  odkloni: (dir: string, id: string) => odkloniCakajocoGradnjo(dir, id),
+};
+
+/** Odklonitev iz shrambe vprasanj: predlog ostane zapisan kot odklonjen, gradnja se ne zazene. */
+export async function odkloniCakajocoGradnjo(dir: string | undefined, id: string): Promise<void> {
+  const root = resolveDataDir(dir);
+  await vVrsti(root, async () => {
+    const s = await preberi(root);
+    const g = s.gradnje.find((x) => x.id === id && x.stanje === "caka");
+    if (!g) throw new GradnjaNapaka("ni-najdeno");
+    g.stanje = "odklonjeno";
+    await zapisi(root, s);
+  });
+  (await import("./gradnja-vprasanja.server.ts")).zapriPremoscenoGradnjo(id, false, "shramba");
 }
 
 /** Lina (asistentka) predlaga gradnjo iz oznake v odgovoru; izid je samo predlog. Napaka nikoli ne podre pogovora (null). */
@@ -1119,7 +1147,9 @@ export async function predlagajGradnjo(dir: string | undefined, tok: unknown, ve
     const o = odv(odvisnosti);
     const predlog = await dodajPredlog(root, izvor, tok, veja, o);
     // naloga 32 (slepi pregled K2-3): z nezaupano vsebino v oknu modela predlog caka lastnika (brez dovoljenja za podobne)
-    return brezDovoljenjaPodobnih ? predlog : await potrdiPoDovoljenju(root, predlog, o);
+    const z = brezDovoljenjaPodobnih ? predlog : await potrdiPoDovoljenju(root, predlog, o);
+    if (z.stanje === "caka") (await import("./gradnja-vprasanja.server.ts")).premostiGradnjo(root, z, odvisnosti, IZVEDBA_SHRAMBE);
+    return z;
   } catch {
     return null;
   }
@@ -1173,7 +1203,9 @@ export async function telefonPredlog(
   const root = resolveDataDir(dir);
   const o = odv(odvisnosti);
   const g = await dodajPredlog(root, "telefon", tok, veja, o);
-  return naprava ? potrdiPoDovoljenju(root, g, o, naprava) : g;
+  const z = naprava ? await potrdiPoDovoljenju(root, g, o, naprava) : g;
+  if (z.stanje === "caka") (await import("./gradnja-vprasanja.server.ts")).premostiGradnjo(root, z, odvisnosti, IZVEDBA_SHRAMBE);
+  return z;
 }
 
 /**

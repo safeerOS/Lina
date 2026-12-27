@@ -86,11 +86,28 @@ const stevilke = new Map<string, { cas: number; elementi: Element[]; okno: Okno 
 type Cakajoci = { cas: number; ukaz: UkazStreznika; vprasanje: string; /** Besedilo vprasanja MCP brez opomnika. */ izvorno?: string; /** Privzeto ROK_POTRDITVE_MS. */ rok?: number };
 const cakajociKlik = new Map<string, Cakajoci>();
 const seCaka = (c: Cakajoci) => Date.now() - c.cas < (c.rok ?? ROK_POTRDITVE_MS);
+/** Most v shrambo vprasanj (mcp-vprasanja.server.ts): konec cakanja MCP, da se kartica zapre z resnicnim izidom. */
+type IzidCakanjaMcp = "potrjeno" | "umaknjeno";
+let poslusalecMcp: ((root: string, ukaz: object, izid: IzidCakanjaMcp) => void) | null = null;
+export function nastaviPoslusalcaMcp(p: typeof poslusalecMcp): void {
+  poslusalecMcp = p;
+}
+function javiKonecMcp(root: string, c: Cakajoci | undefined, izid: IzidCakanjaMcp): void {
+  if (c?.izvorno && opazovani.has(c.ukaz)) poslusalecMcp?.(root, c.ukaz, izid);
+}
+function javiCeKoncanoMcp(root: string, c: Cakajoci | undefined, odgovor: UkazStreznika | null): void {
+  if (!c?.izvorno || !opazovani.has(c.ukaz)) return;
+  if (cakajociKlik.get(root)?.ukaz === c.ukaz) return;
+  javiKonecMcp(root, c, odgovor === c.ukaz ? "potrjeno" : "umaknjeno");
+}
 /** Vprasanje »… Odgovorite »da« (velja 3 minute)« za ukaz, ki ga lastnik potrdi v naslednjem sporocilu (lokalni-namizje.server.ts: uporabniski .desktop). */
 export const cakajNaDa = (dir: string | undefined, ukaz: UkazStreznika, vprasanje: string) => void cakajociKlik.set(resolveDataDir(dir), { cas: Date.now(), ukaz, vprasanje, rok: ROK_BRANJA_MS });
 /** Sporocilo, ki ne gre skozi lokalne ukaze (priponka, ponovitev s sibkejsim), zavrze cakajoci klik ali snemanje. */
 export function zavrziCakajociKlik(dir: string | undefined): void {
-  cakajociKlik.delete(resolveDataDir(dir));
+  const root = resolveDataDir(dir);
+  const c = cakajociKlik.get(root);
+  cakajociKlik.delete(root);
+  javiKonecMcp(root, c, "umaknjeno");
 }
 /** Proces oznak na zaslonu (PID in cas zagona: ustavi se samo isti proces, ne ponovno uporabljen PID). */
 const oznakeNaZaslonu = new Map<string, { pid: number; zagon: string }>();
@@ -112,11 +129,15 @@ export function lokalniUkazIzBesedila(dir: string | undefined, besedilo: string,
   cakajociKlik.delete(root);
   if (zadnjiLinin !== undefined) {
     const odgovor = odgovorNaMcp(root, besedilo, zadnjiLinin, c) ?? odgovorNaVprasanje(root, besedilo, zadnjiLinin, vidnoVprasanje ?? zadnjiLinin, c);
-    if (odgovor) return odgovor;
+    if (odgovor) {
+      javiCeKoncanoMcp(root, c, odgovor);
+      return odgovor;
+    }
   }
   const u = stanje(root).razberi(besedilo);
-  if (u) return u.vrsta === "postopek" && !jeUkazPostopka(root, u) ? null : u;
-  return ukazZaProgram(besedilo);
+  const izid = u ? (u.vrsta === "postopek" && !jeUkazPostopka(root, u) ? null : u) : ukazZaProgram(besedilo);
+  javiCeKoncanoMcp(root, c, izid);
+  return izid;
 }
 
 /** Celo sporocilo (brezLocil), ki je odgovor na vprasanje. */
@@ -282,7 +303,23 @@ export function cakajPotrditevMcp(dir: string | undefined, ukaz: UkazMcp, opis: 
 export function umakniPotrditevMcp(dir: string | undefined, ukaz?: object): void {
   const root = resolveDataDir(dir);
   const c = cakajociKlik.get(root);
-  if (c && (ukaz ? c.ukaz === ukaz : opazovani.has(c.ukaz))) cakajociKlik.delete(root);
+  if (c && (ukaz ? c.ukaz === ukaz : opazovani.has(c.ukaz))) {
+    cakajociKlik.delete(root);
+    javiKonecMcp(root, c, "umaknjeno");
+  }
+}
+
+/**
+ * Lastnik na racunalniku dovoli cakajoce dejanje MCP iz shrambe vprasanj (geslo ze preverjeno). Ista vrata kot fraza: premislek,
+ * rok in isto dejanje. null = ne caka vec, je prehitro ali je drugo dejanje. Izvedba ostane pri klicatelju.
+ */
+export function potrdiCakajociMcp(dir: string | undefined, ukaz: object): UkazMcp | null {
+  const root = resolveDataDir(dir);
+  const c = cakajociKlik.get(root);
+  if (!c?.izvorno || c.ukaz !== ukaz || !seCaka(c) || Date.now() - c.cas < PREMISLEK_MCP_MS) return null;
+  cakajociKlik.delete(root);
+  potrjeniMcp.set(c.ukaz, Date.now());
+  return c.ukaz as UkazMcp;
 }
 
 /** »klikni N« za odjemalca MCP: element s seznama stevilk in okno z naslovom, kot je bilo ob seznamu. */
@@ -303,11 +340,11 @@ export async function jeJavenGostitelj(url: string, odv: OdvisnostiLokalnih): Pr
 }
 
 /** Stanje dejanja MCP: se caka, izvedeno (z izidom) ali ni potrjeno (zavrzeno, poteklo, drugo sporocilo). */
-export function stanjePotrditveMcp(dir: string | undefined, ukaz: object): { stanje: "caka_potrditev" | "ni_potrjeno" } | { stanje: "izvedeno"; izid: IzidLokalnega } {
+export function stanjePotrditveMcp(dir: string | undefined, ukaz: object): { stanje: "caka_potrditev"; cas: number } | { stanje: "ni_potrjeno" } | { stanje: "izvedeno"; izid: IzidLokalnega } {
   const izid = izidiOpazovanih.get(ukaz);
   if (izid) return { stanje: "izvedeno", izid };
   const c = cakajociKlik.get(resolveDataDir(dir));
-  return c?.ukaz === ukaz && seCaka(c) ? { stanje: "caka_potrditev" } : { stanje: "ni_potrjeno" };
+  return c?.ukaz === ukaz && seCaka(c) ? { stanje: "caka_potrditev", cas: c.cas } : { stanje: "ni_potrjeno" };
 }
 
 /** Izvede lokalni ukaz; odgovor je kratek opis za pogovor (uspeh ali razlog z navodilom). */

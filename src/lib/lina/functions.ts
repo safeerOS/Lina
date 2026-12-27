@@ -63,7 +63,7 @@ import {
 import { dnevnikAvtonomije, stanjeAvtonomije, ukazAvtonomije } from "./avtonomija.server.ts";
 import { jeNacrtVklopljen, nacrtClaudeNaloge, nastaviNacrt, stanjeClaudeNalog, ukazClaudeNalog } from "./claude-naloge.server.ts";
 import { ClaudeNalogaNapaka } from "./claude-naloge.ts";
-import { odgovorVprasanja, stanjeVprasanj } from "./vprasanja-agentov.server.ts";
+import { cakajVprasanja, odgovorVprasanja, stanjeVprasanj } from "./vprasanja-agentov.server.ts";
 import { brezZaslona, VprasanjeNapaka } from "./vprasanja-agentov.ts";
 import { stanjeGradenj, ukazGradenj } from "./gradnje-github.server.ts";
 import { GradnjaNapaka } from "./gradnje-github.ts";
@@ -1578,6 +1578,18 @@ export const odgovorVprasanjaAgentaFn = createServerFn({ method: "POST" })
       if (e instanceof VprasanjeNapaka) return { ok: false as const, razlog: e.razlog };
       throw e;
     }
+  });
+
+/**
+ * Okno sproti (lastnik 27. 12. 2026): pocaka na spremembo shrambe vprasanj (najvec 20 s) in vrne ID-je cakajocih vprasanj vseh vrst, tudi
+ * zanke zaslona, brez vsebine - za sistemsko obvestilo na ID. odkar = zadnja znana stevilka sprememb (-1 = takoj).
+ */
+export const cakajVprasanjaAgentovFn = createServerFn({ method: "POST" })
+  .validator((data: { odkar?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    return cakajVprasanja(await sessionToken(), data?.odkar);
   });
 
 /** Pregledani klici: branje brez podatka, zapis s podatkom (samo lastnik). */

@@ -48,6 +48,12 @@ interface PovezavaZLino {
     /** GET /agent-vprasanja: vprasanja nalog, ki tecejo na racunalniku. Privzeto 404 kot stara Lina. */
     fun stanjeVprasanj(posiljatelj: String, cas: Long, enkratni: String, podpis: String): OdgovorLine = OdgovorLine.Napaka(404, "ni")
     /**
+     * 27. 12. 2026: dolgo poizvedovanje. [odkar] = zadnja znana stevilka sprememb; null = dosedanji takojšnji odgovor (starejsa Lina parameter prezre).
+     * Privzeto pade na klic brez [odkar], da starejse izvedbe ostanejo veljavne.
+     */
+    fun stanjeVprasanj(posiljatelj: String, cas: Long, enkratni: String, podpis: String, odkar: Long?): OdgovorLine =
+        stanjeVprasanj(posiljatelj, cas, enkratni, podpis)
+    /**
      * GET /agent-vprasanje/slika (L1b): slika okna, o kateri je odprto vprasanje [id]; [OdgovorLine.Ok.telo] so bajti PNG kot ISO-8859-1. [napredek]
      * dobi prejete in vse bajte (vse je -1, ce ni znano); false prekine prenos. Privzeto 404 kot stara Lina.
      */

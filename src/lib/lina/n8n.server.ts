@@ -342,6 +342,7 @@ export async function predlagajUstvarjanjeTokaN8n(
     };
     s.predlogi.push(p);
     await zapisiPredloge(root, s);
+    (await import("./n8n-vprasanja.server.ts")).premostiPredlogN8n(root, p, odvisnosti);
     return p;
   });
 }
@@ -387,6 +388,7 @@ export async function predlagajZagonTokaN8n(
     };
     s.predlogi.push(p);
     await zapisiPredloge(root, s);
+    (await import("./n8n-vprasanja.server.ts")).premostiPredlogN8n(root, p, odvisnosti);
     return p;
   });
 }
@@ -589,6 +591,7 @@ export async function predlagajPosiljanjeN8n(dir: string | undefined, izvor: Izv
     };
     s.predlogi.push(p);
     await zapisiPredloge(root, s);
+    (await import("./n8n-vprasanja.server.ts")).premostiPredlogN8n(root, p, odvisnosti);
     return p;
   });
 }
@@ -605,6 +608,7 @@ export async function odkloniPredlogN8n(dir: string | undefined, id: string, odv
     p.stanje = "odklonjeno";
     p.zakljuceno = o.zdaj().toISOString();
     await zapisiPredloge(root, s);
+    (await import("./n8n-vprasanja.server.ts")).zapriPremoscenPredlogN8n(p.id, false, "n8n");
     return p;
   });
 }
@@ -638,6 +642,7 @@ export async function potrdiPredlogN8n(
     // naloga 56: zgostitev posiljanja se izracuna znova iz vsebine (spremenjen prejemnik/besedilo v datoteki = neujemanje)
     if (p.vhod && zgostitevPredlogaN8n({ vrsta: p.vrsta, tokId: p.tokId, imeToka: p.imeToka, opis: p.opis, vhod: p.vhod }) !== zgostitev) throw new N8nNapaka("zgostitev");
     p.potrjeno = zdaj.toISOString();
+    (await import("./n8n-vprasanja.server.ts")).zapriPremoscenPredlogN8n(p.id, true, "n8n");
     // Zacasno oznaci kot zakljucen/v obdelavi, da ponovna potrditev takoj pade
     p.stanje = "napaka";
     // posta: sesutje po oddaji pusti »izid ni znan«, ne »ni uspelo« (koncni zapis ga prepise)

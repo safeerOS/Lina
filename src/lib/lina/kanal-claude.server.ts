@@ -683,6 +683,14 @@ export class KanalStreznik {
         || !this.uporabiOdobritev(zahtevaId, dovoli, posiljatelj)) return zavrni(zahtevaId);
       return;
     }
+    if (s.vrsta === "odobritev-lastnik") {
+      // Samo prijavljena Lina (ta funkcija tece sele po prijavi). Zgostitev veze odlocitev na prikaz, ki ga je lastnik videl.
+      const { zahtevaId, dovoli, zgostitev } = s;
+      const o = typeof zahtevaId === "string" ? this.odprte.get(zahtevaId) : undefined;
+      if (typeof zahtevaId !== "string" || typeof dovoli !== "boolean" || typeof zgostitev !== "string" || !o || o.zgostitev !== zgostitev
+        || !this.uporabiOdobritevLastnika(zahtevaId, dovoli)) return zavrni(zahtevaId);
+      return;
+    }
     if (s.vrsta === "nadaljuj") {
       // Nadaljevanje obstojece naloge (odgovor Line/lastnika na vprasanje Claude Code): ista vrata kot naloga, podpis naprave,
       // ki je nalogo dala, in nikoli za ustavljeno nalogo (lastnik 23. 11. 2026 »Lina sama odgovori Claude Code«).
@@ -768,6 +776,14 @@ export class KanalStreznik {
   private pocistiOdprte(): void {
     const t = this.zdaj();
     for (const [id, o] of this.odprte) if (t - o.cas > ROK_ODOBRITVE_MS) this.odprte.delete(id);
+  }
+
+  /** Lastnik na racunalniku: ista izvedba kot podpis naprave, brez vezave na napravo (klic samo iz odobritev-lastnik po preverbi zgostitve). */
+  private uporabiOdobritevLastnika(zahtevaId: string, dovoli: boolean): boolean {
+    this.pocistiOdprte();
+    const o = ID_ODOBRITVE.test(zahtevaId) ? this.odprte.get(zahtevaId) : undefined;
+    if (!o) return false;
+    return this.uporabiOdobritev(zahtevaId, dovoli, o.naprava);
   }
 
   /** Odlocitev velja samo za odprt ID, ki ga je izdal Claude Code, samo od naprave, ki je dala nalogo, in samo enkrat (N7). */

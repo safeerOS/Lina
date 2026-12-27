@@ -19,10 +19,15 @@ class VprasanjaRacunalnikaVirTest {
 
     @Test fun obvestiloSamoOdpreOknoInNeNosiVsebine() {
         val o = koda("asistent/VprasanjaRacunalnika.kt").substringAfter("private fun obvesti(").substringBefore("/** Odgovor na prikazano")
-        assertFalse("brez gumbov na obvestilu", o.contains("addAction") || o.contains("getBroadcast") || o.contains("getService("))
+        assertTrue("Zavrni z obvestila", o.contains("R.string.pcq_deny") && o.contains("ZAVRNI_VPRASANJE") && o.contains("getBroadcast"))
+        assertTrue("Dovoli samo odpre okno po odklepu", o.contains("poOdklepu(c.getString(R.string.pcq_allow), odpri)"))
+        assertFalse("obvestilo ne dovoli", o.contains("odgovori(") || o.contains("dovoli = true") || o.contains("getService("))
         for (polje in listOf("v.predogled", "v.orodje", "v.nevarno")) assertFalse(polje, o.contains(polje))
         assertTrue(o.contains("VISIBILITY_PRIVATE") && o.contains("setOnlyAlertOnce(true)") && o.contains("setTimeoutAfter("))
         assertTrue(o.contains("VprasanjeRacunalnikaActivity::class.java"))
+        val z = koda("asistent/VprasanjaRacunalnika.kt").substringAfter("fun zavrniZObvestila(").substringBefore("\n}")
+        assertTrue(z.contains("odgovori(context, o, false)"))
+        assertFalse(z.contains("true"))
     }
 
     @Test fun oknoPonudiGumbaPoPravilihInPreveriOdklenjenost() {

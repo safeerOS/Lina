@@ -1085,6 +1085,8 @@
     <string name="pcq_not_recorded">Il computer non ha potuto salvare il tuo permesso, quindi non ha eseguito l\'azione. Controlla lo spazio libero sul suo disco.</string>
     <string name="pcq_sent_unknown">La tua risposta è stata inviata, ma il risultato non può ancora essere letto.</string>
     <string name="pcq_denied">Rifiutato.</string>
+    <string name="pcq_deny">Rifiuta</string>
+    <string name="pcq_allow">Consenti</string>
     <string name="pcq_closed">Questa domanda non è più aperta.</string>
     <string name="pcq_unreachable">La risposta potrebbe non essere arrivata al computer. Controlla la connessione e riprova dalla notifica.</string>
     <string name="set_night">Modalità notturna</string>

@@ -189,8 +189,8 @@ class VprasanjaLineTest {
         assertTrue(potem.nova.isEmpty())
         assertEquals(listOf(b), potem.vidna.map { it.id })
         for (o in listOf(OdgovorLine.Nedosegljiva, OdgovorLine.Napaka(404, "ni"), OdgovorLine.Ok("{}")))
-            assertNull(VprasanjaLine.stanje(Pov(o), naprava, 1, e) { _, _ -> "podpis" })
-        assertEquals(1, VprasanjaLine.stanje(Pov(OdgovorLine.Ok(telo(vpr()))), naprava, 1, e) { _, _ -> "podpis" }!!.caka.size)
+            assertNull(VprasanjaLine.stanje(Pov(o), naprava, 1, e, { _, _ -> "podpis" }))
+        assertEquals(1, VprasanjaLine.stanje(Pov(OdgovorLine.Ok(telo(vpr()))), naprava, 1, e, { _, _ -> "podpis" })!!.caka.size)
     }
 
     /** Oznaki izracunani s hashlib po izvajalec-orkestrator.server.ts oznakaOdobritve. */
@@ -214,5 +214,35 @@ class VprasanjaLineTest {
         val v = eno(vpr())
         assertFalse(VprasanjaLine.jePoteklo(v, v.rok.plusSeconds(60)), "ura racunalnika je lahko drugacna")
         assertTrue(VprasanjaLine.jePoteklo(v, v.rok.plusSeconds(121)))
+    }
+
+    @Test
+    fun `E odgovor z zap in cakal se prebere, starejsi odgovor brez njiju ostane veljaven`() {
+        val staro = VprasanjaLine.razcleni(telo(vpr()))!!
+        assertEquals(null, staro.zap)
+        assertFalse(staro.cakal)
+        val novo = VprasanjaLine.razcleni(telo(vpr()).dropLast(1) + ""","zap":7,"cakal":true,"sprememba":true}""")!!
+        assertEquals(7L, novo.zap)
+        assertTrue(novo.cakal)
+        assertEquals(1, novo.caka.size)
+    }
+
+    @Test
+    fun `E stanje z odkar poklice dolgo poizvedovanje, brez odkar ostane dosedanji klic`() {
+        val klici = mutableListOf<Long?>()
+        val odgovor = OdgovorLine.Ok(telo(vpr()).dropLast(1) + ""","zap":3,"cakal":true}""")
+        val p = object : PovezavaZLino by Pov(odgovor) {
+            override fun stanjeVprasanj(posiljatelj: String, cas: Long, enkratni: String, podpis: String): OdgovorLine {
+                klici += null
+                return odgovor
+            }
+            override fun stanjeVprasanj(posiljatelj: String, cas: Long, enkratni: String, podpis: String, odkar: Long?): OdgovorLine {
+                klici += odkar
+                return odgovor
+            }
+        }
+        assertEquals(3L, VprasanjaLine.stanje(p, naprava, 1, e, { _, _ -> "podpis" }, 3)!!.zap)
+        assertEquals(3L, VprasanjaLine.stanje(p, naprava, 1, e, { _, _ -> "podpis" })!!.zap)
+        assertEquals(listOf<Long?>(3L, null), klici)
     }
 }

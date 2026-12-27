@@ -1085,6 +1085,8 @@
     <string name="pcq_not_recorded">El ordenador no pudo guardar su permiso, por lo que no ejecutó la acción. Compruebe el espacio libre en el disco del ordenador.</string>
     <string name="pcq_sent_unknown">Su respuesta se ha enviado, pero todavía no se puede leer el resultado.</string>
     <string name="pcq_denied">Rechazado.</string>
+    <string name="pcq_deny">Rechazar</string>
+    <string name="pcq_allow">Permitir</string>
     <string name="pcq_closed">Esta pregunta ya no está abierta.</string>
     <string name="pcq_unreachable">Puede que la respuesta no haya llegado al ordenador. Compruebe la conexión e inténtelo de nuevo desde la notificación.</string>
     <string name="set_night">Modo nocturno</string>

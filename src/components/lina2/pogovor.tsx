@@ -226,12 +226,19 @@ export function AsistentPanel({
   sejeStanje,
   odpriSejo = 0,
   onSejaOdprta,
+  odpriVprasanjeId = "",
+  odpriVprasanjeCas = 0,
+  onVprasanjeOdprto,
 }: {
   /** stanje nalog, ki ga okvir ze bere (dok); brez njega ga plosca bere sama */
   sejeStanje?: ReturnType<typeof useStanjeSej>;
   /** C5: zahteva (cas klika »Odpri«), naj se odpre seja, ki caka lastnika; `onSejaOdprta` jo porabi */
   odpriSejo?: number;
   onSejaOdprta?: () => void;
+  /** Skok z obvestila: ID vprasanja in cas klika; sejaZaOdpri se tedaj ne uporabi, da kartica TEGA vprasanja ostane vidna. */
+  odpriVprasanjeId?: string;
+  odpriVprasanjeCas?: number;
+  onVprasanjeOdprto?: () => void;
   /** Domov (kompakt): prepis, ki se ne poslje sam, gre v ukazno vrstico okvirja (tam je vnosno polje) */
   onPrepis?: (besedilo: string) => void;
   /** stanje mikrofona za dok v glavi */
@@ -288,8 +295,19 @@ export function AsistentPanel({
   // C5: po prvem branju stanja izbere sejo, ki caka; fokus dobi njeno vprasanje, sicer kartica vprasanj zunanjih agentov
   const [fokusSeje, setFokusSeje] = useState("");
   const [fokusAgenta, setFokusAgenta] = useState(0);
+  const [fokusAgentaId, setFokusAgentaId] = useState("");
+  useEffect(() => {
+    if (!odpriVprasanjeCas) return;
+    // skok z obvestila ima prednost pred sejo, ki caka: lastnik je kliknil TO vprasanje
+    setIzbranaSeja(null);
+    setFokusAgentaId(odpriVprasanjeId);
+    setFokusAgenta(odpriVprasanjeCas);
+    onVprasanjeOdprto?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- samo nova zahteva skoka
+  }, [odpriVprasanjeCas]);
   useEffect(() => {
     if (!odpriSejo || !stanjeSej) return;
+    if (odpriVprasanjeCas) return;
     const cilj = sejaZaOdpri(stanjeSej, cakaVprasanj);
     setIzbranaSeja(cilj?.seja ?? null);
     if (cilj) setFokusSeje(cilj.fokus);
@@ -1421,7 +1439,7 @@ export function AsistentPanel({
             <div className="flex flex-col gap-5">
               <OrkestratorKartica brezSeznama brezZunanjeKode onSeja={setIzbranaSeja} zunanjeStanje={stanjeSej} onStanje={setStanjeSej} />
               {/* Z11: en vnosni obrazec na vrhu; Hitra analiza kode in Zunanja koda sta v zavihku Orodja */}
-              <VprasanjaAgentaKartica fokus={fokusAgenta} onFokus={() => setFokusAgenta(0)} />
+              <VprasanjaAgentaKartica fokus={fokusAgenta} fokusId={fokusAgentaId} onFokus={() => { setFokusAgenta(0); setFokusAgentaId(""); }} />
             </div>
           )}
         </div>

@@ -421,6 +421,8 @@ export type ZaKanal =
   | { vrsta: "prijava"; dokaz: string }
   | { vrsta: "naloga"; naloga: { id: string; besedilo: string; posiljatelj: string; izvor: string; dokaz?: Dokaz } }
   | { vrsta: "odobritev"; zahtevaId: string; dovoli: boolean; posiljatelj: string; dokaz?: Dokaz }
+  /** 27. 12. 2026: lastnik na racunalniku (seja z geslom) odloci o isti zahtevi; kanal sprejme samo s prijavljene vticnice Line in samo, ce se zgostitev prikaza ujema. */
+  | { vrsta: "odobritev-lastnik"; zahtevaId: string; dovoli: boolean; zgostitev: string }
   | { vrsta: "ustavi"; id: string; posiljatelj: string; dokaz?: Dokaz }
   | { vrsta: "nadaljuj"; id: string; besedilo: string; posiljatelj: string; dokaz?: Dokaz; vir?: VirNadaljevanja }
   /** Izid orodja dodatki (Lina izvede, kanal vrne Claude Code). */

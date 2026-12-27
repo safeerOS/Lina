@@ -39,8 +39,9 @@ import si.safeer.lina.podpis.ZaslonLine
 import si.safeer.lina.pokaziVarno
 
 /**
- * Vprasanje naloge z racunalnika. Enaka pravila kot PotrditevDejanjaActivity: neizvozena, brez showWhenLocked, gumba sta samo tu (ne na
- * obvestilu), odklenjenost se prebere ob kliku. Namen nosi samo kljuc (racunalnik|id); vsebina pride iz podpisane poizvedbe.
+ * Vprasanje naloge z racunalnika. Enaka pravila kot PotrditevDejanjaActivity: neizvozena, brez showWhenLocked, odklenjenost se prebere ob
+ * kliku. Obvestilo sme zavrniti takoj; dovolitev je samo tu, po ogledu celega besedila. Namen nosi samo kljuc (racunalnik|id); vsebina
+ * pride iz podpisane poizvedbe.
  * Delo na Lininem zaslonu (lastnik 22. 12. 2026): isto okno pokaze tudi korak ter Ustavi, Dopolni in Spremeni, ob vprasanju in brez njega.
  */
 class VprasanjeRacunalnikaActivity : Activity() {

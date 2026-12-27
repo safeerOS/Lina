@@ -336,6 +336,7 @@ export async function ukazAvtonomije(token: string | null, ukaz: unknown, dir?: 
         s.cakajoca = [];
         return stara;
       });
+      (await import("./avtonomija-vprasanja.server.ts")).zapriVsePremosceneAvtonomije(root, "ustavi-vse");
       await zapisiDnevnik(root, { opravilo: "sistem", izid: "nastavitev", razlog: "ustavi-vse" }, zdaj);
       for (const c of preklicana) await zapisiDnevnik(root, { opravilo: c.vrsta, izid: "preklicano", razlog: "ustavljeno", povezavaId: c.povezavaId }, zdaj);
       await ustaviTekoce(root);

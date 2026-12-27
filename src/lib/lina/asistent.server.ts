@@ -35,6 +35,7 @@ import {
   type VrstaOdgovora,
   type ZaKanal,
 } from "./kanal-claude.ts";
+import { premostiOdobritevKanala, zapriPremosceneNaloge, zapriPremoscenoOdobritev } from "./kanal-vprasanja.server.ts";
 
 export type Izvor = "asistent" | "tajnica";
 
@@ -293,6 +294,8 @@ export type MoznostiClaudeCode = {
    * svoje shrambe in kljuca naprave, ne kanal. Za ustvarjanje toka takega dovoljenja ni.
    */
   dovoljenZagonN8n?: (tok: string, naprava: string) => Promise<boolean>;
+  /** Mapa podatkov: odobritev kanala gre tudi v shrambo vprasanj (racunalnik jo vidi sproti). Brez nje ostane samo pot telefona. */
+  root?: string;
 };
 
 type Aktivna = {
@@ -471,6 +474,7 @@ export class IzvajalecClaudeCode implements Izvajalec {
       while (this.koncane.size > NAJVEC_KONCANIH) this.koncane.delete(this.koncane.keys().next().value as string);
     }
     a.naDogodek(d);
+    if (this.m.root) zapriPremosceneNaloge(id, "naloga");
   }
 
   /** Rok naloge, ki se meri od `zacel` (ne od zdaj): ponovno odprtje ne podaljsa roka (A-6). */
@@ -531,7 +535,9 @@ export class IzvajalecClaudeCode implements Izvajalec {
     }
     if (sp.vrsta === "odobritev" && typeof sp.chatId === "string" && typeof sp.zahtevaId === "string" && ID_ODOBRITVE.test(sp.zahtevaId)) {
       // kanal odobritev veze na nalogo (in njeno napravo); ne ugibamo »zadnje« naloge
-      const a = this.veljavna(sp.chatId);
+      const chatId = sp.chatId;
+      const zahtevaId = sp.zahtevaId;
+      const a = this.veljavna(chatId);
       if (!a) return;
       const { orodje, opis, predogled, zgostitev } = sp;
       // R2-L: Lina zgostitev izracuna SAMA iz vsebine, ki jo poslje telefonu; polje kanala je samo za primerjavo. Neveljavno orodje
@@ -543,9 +549,12 @@ export class IzvajalecClaudeCode implements Izvajalec {
         return;
       }
       // telefon podpise to zgostitev prikazanega (kanal-claude.ts zgostitevPrikaza, nizOdobritve)
-      this.prikazane.set(sp.zahtevaId, { chatId: sp.chatId, orodje, predogled, zgostitev });
+      this.prikazane.set(zahtevaId, { chatId, orodje, predogled, zgostitev });
       while (this.prikazane.size > 200) this.prikazane.delete(this.prikazane.keys().next().value as string);
-      a.naDogodek({ vrsta: "odobritev", zahtevaId: sp.zahtevaId, orodje, opis, predogled, zgostitev });
+      if (this.m.root) {
+        premostiOdobritevKanala(this.m.root, { chatId, zahtevaId, orodje, opis, predogled, zgostitev }, (dovoli) => this.odobriLastnik(zahtevaId, dovoli, zgostitev));
+      }
+      a.naDogodek({ vrsta: "odobritev", zahtevaId, orodje, opis, predogled, zgostitev });
       return;
     }
     if (sp.vrsta === "dodatki" && typeof sp.zahteva === "string" && typeof sp.chatId === "string") {
@@ -678,6 +687,15 @@ export class IzvajalecClaudeCode implements Izvajalec {
       while (this.dovoljene.size > 200) this.dovoljene.delete(this.dovoljene.keys().next().value as string);
     } else this.dovoljene.delete(zahtevaId);
     this.poslji(s, { vrsta: "odobritev", zahtevaId, dovoli, posiljatelj, dokaz });
+    if (this.m.root) zapriPremoscenoOdobritev(zahtevaId, dovoli, `naprava:${posiljatelj}`);
+  }
+
+  /** Lastnik na racunalniku: kanal sprejme samo zgostitev prikaza, ki ga je Lina ze preverila. */
+  async odobriLastnik(zahtevaId: string, dovoli: boolean, zgostitev: string): Promise<void> {
+    const p = this.prikazane.get(zahtevaId);
+    if (!p || p.zgostitev !== zgostitev || !ID_ODOBRITVE.test(zahtevaId)) throw new Error("Odobritev ni dovoljena.");
+    const s = await this.povezi();
+    this.poslji(s, { vrsta: "odobritev-lastnik", zahtevaId, dovoli, zgostitev });
   }
 
   /**

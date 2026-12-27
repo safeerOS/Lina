@@ -8,6 +8,7 @@ import { nadzorNapove, potekZanke, trajanjeBesedilo, trajanjeKoraka } from "./do
 import { ZnackaStanja } from "./znacka-stanja.tsx";
 import { obEscUstavi } from "./esc-ustavi.ts";
 import { besediloKoraka, BesediloVprasanja, useCelaPotrditev, VrataDovoli, VrsticaPotrditve } from "./potrditev.tsx";
+import { ID_NADZORA_ZANKE } from "./obvestila-vprasanj.ts";
 
 type Stanje = Awaited<ReturnType<typeof zankaZaslonaStanjeFn>>;
 type Ukaz = "ustavi" | "dovoli" | "samo_prvi" | "zavrni" | "nadaljuj" | "naredil_sem" | "zapri_zaslon";
@@ -156,7 +157,7 @@ export function PloscaNadzora({ st, nId, namigId, zVnosom, gumbi, predogled, odp
   const koraki = potekZanke(st.potek);
   const trajanje = trajanjeKoraka(st.trajanje);
   return (
-    <section className="flex flex-col gap-2 rounded-lg border border-[var(--color-rule)] bg-[var(--color-sheet)] p-2 text-sm whitespace-pre-line [overflow-wrap:anywhere]" aria-labelledby={nId}>
+    <section id={ID_NADZORA_ZANKE} tabIndex={-1} className="flex flex-col gap-2 rounded-lg border border-[var(--color-rule)] bg-[var(--color-sheet)] p-2 text-sm whitespace-pre-line [overflow-wrap:anywhere]" aria-labelledby={nId}>
       <div className="flex flex-wrap items-center gap-2">
         <strong id={nId}>{t2("zankaNaslov")}</strong>
         <KodaNaloge koda={st.koda} />

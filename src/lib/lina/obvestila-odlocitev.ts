@@ -63,7 +63,7 @@ const zlozi = (s: string): string =>
   s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 const brezPresledkov = (s: string): string => zlozi(s).replace(/[\s\-()./]/g, "");
 
-function vUrahMiru(ure: NastavitveObvestil["ureMiru"], ura: number): boolean {
+export function vUrahMiru(ure: NastavitveObvestil["ureMiru"], ura: number): boolean {
   if (!ure || ure.od === ure.do) return false;
   return ure.od < ure.do ? ura >= ure.od && ura < ure.do : ura >= ure.od || ura < ure.do;
 }

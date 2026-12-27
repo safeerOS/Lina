@@ -40,7 +40,7 @@ import { apkZaTelefon, telefonPotrdi, telefonPredlog, telefonStanje } from "./gr
 import { telefonDodeli, telefonPreklici, telefonStanjeNalog } from "./claude-naloge.server.ts";
 import { odpriSejoClaude, zadnjiRazlogSeje, zapisiRazlogSeje, type RazlogSeje } from "./seja-claude.server.ts";
 import { opozoriloPotrjeno } from "./opozorilo.server.ts";
-import { telefonOdgovor, telefonVprasanja } from "./vprasanja-agentov.server.ts";
+import { cakajZaTelefon, telefonOdgovor, telefonVprasanja } from "./vprasanja-agentov.server.ts";
 import { najdiDovoljenje } from "./dovoljenja-podobne.server.ts";
 import { AgentReleja, dovoljeniIzKanala, kljucReleja, type MoznostiPovezave, type StanjeAgenta } from "./rele-lina.server.ts";
 
@@ -524,6 +524,7 @@ export function uskladiAsistenta(dir?: string, o: { zamenjajRezervoVrat?: boolea
       const kljucR = n.globalLink ? await kljucReleja(root).catch(() => { stanje().napakaKljucaReleja = true; return null; }) : null;
       let krog: ReadonlySet<string> = new Set(k.dovoljene.keys());
       const claudeIzvajalec = new IzvajalecClaudeCode({
+        root,
         // naloga 88: pot ob povezavi (na Windows ime cevi nastane sele s pripraviKanal; brez zetona se povezava sploh ne zacne)
         pot: async () => potVticnice(root, process.platform, (await preberiKanal(root)).imeCevi),
         zeton: async () => (await preberiKanal(root)).zeton,
@@ -591,6 +592,8 @@ export function uskladiAsistenta(dir?: string, o: { zamenjajRezervoVrat?: boolea
       const vprasanjaAgentov = {
         stanje: async () => telefonVprasanja(root),
         odgovori: (id: string, odlocitev: string, zgostitev: string, naprava: string) => telefonOdgovor(root, id, odlocitev, zgostitev, naprava),
+        // 27. 12. 2026: dolgo poizvedovanje (/agent-vprasanja?odkar=), vezano na dogodek shrambe vprasanj
+        cakaj: (odkar: number, naprava: string, signal: AbortSignal) => cakajZaTelefon(root, odkar, naprava, signal),
         // L1b (lastnik 22. 12. 2026): predogled slike za odprto vprasanje v imenu te naprave; zeton zanke pozna samo most
         slika: async (id: string, naprava: string) => (await import("./zaslon-telefon.server.ts")).slikaVprasanja(root, id, naprava),
       };

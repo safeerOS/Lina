@@ -137,7 +137,12 @@ class HttpPovezavaZLino(
     override fun dodeliAgentNalogo(telo: String) = post("agent-naloga/dodeli", telo, spreminja = true)
     override fun prekliciAgentNalogo(telo: String) = ustavitev("agent-naloga/preklici", telo)
     override fun stanjeVprasanj(posiljatelj: String, cas: Long, enkratni: String, podpis: String) =
-        get("agent-vprasanja", VprasanjaLine.NAJVEC_ODGOVORA, vec = podpisanaPoizvedba(posiljatelj, cas, enkratni, podpis))
+        stanjeVprasanj(posiljatelj, cas, enkratni, podpis, null)
+    override fun stanjeVprasanj(posiljatelj: String, cas: Long, enkratni: String, podpis: String, odkar: Long?) =
+        get("agent-vprasanja", VprasanjaLine.NAJVEC_ODGOVORA, vec = {
+            podpisanaPoizvedba(posiljatelj, cas, enkratni, podpis)()
+            if (odkar != null) addQueryParameter("odkar", odkar.toString())
+        })
     override fun slikaVprasanja(id: String, posiljatelj: String, cas: Long, enkratni: String, podpis: String, napredek: (Long, Long) -> Boolean) =
         get("agent-vprasanje/slika", ZaslonLine.NAJVEC_SLIKE_B, napredek) { addQueryParameter("id", id); podpisanaPoizvedba(posiljatelj, cas, enkratni, podpis)() }
     override fun odgovorVprasanja(telo: String) = post("agent-vprasanje/odgovor", telo, spreminja = true)

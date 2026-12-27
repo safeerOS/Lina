@@ -30,6 +30,7 @@ import { enakoKonstantno, MAPA_KANALA, predolgaPot } from "./kanal-claude.ts";
 import { dokazMcp, ID_ZAHTEVE, IZZIV_MCP, KODA_NALOGE, NAJVEC_OKEN, NAJVEC_SLIKE_B, NAJVEC_V_VRSTI, NAJVEC_VRSTICA_ZAHTEVE, nastavitveOdjemalcev, razberiKlic, REZERVA_VRSTE_MS, RezalnikVrstic, ROK_KLICA_MS, ROK_PRIJAVE_MS, veljavenIdKlica, vMeji, type IzidMcp, type KlicMcp, type NastavitveMcp, type VlogaMcp } from "./lina-mcp.ts";
 import { dopolniBralniZetonMcp, potVticniceMcp, preberiZetonMcp, zapisiZetonMcp } from "./lina-mcp.server.ts";
 import { cakajPotrditevMcp, izvediLokalniUkaz, cakaPotrditevLokalnih, jeJavenGostitelj, klikMcp, seIzvajaMcp, stanjePotrditveMcp, umakniPotrditevMcp, type IzidLokalnega, type OdvisnostiLokalnih, type UkazMcp } from "./lokalni-ukazi.server.ts";
+import { premostiPotrditevMcp } from "./mcp-vprasanja.server.ts";
 import { CAKAJOCA_LISTINA, ROK_LISTINE_V_POGOVORU_MS, type CakajocaListina } from "./listina-pogovor.server.ts";
 import { CAKA_N8N_MS } from "./n8n.ts";
 import { okoljeLininegaZaslona } from "./navidezni-zaslon.server.ts";
@@ -306,6 +307,8 @@ async function dejanje(root: string, k: ReturnType<typeof kontekstUpravljanja>, 
   if (zastarel()) return ZASTAREL;
   const vprasanje = cakajPotrditevMcp(root, u, opis, okno);
   if (!vprasanje) return zeOdloca;
+  // shramba vprasanj: racunalnik in telefon vidita isto cakanje; izvedba ostane pri frazi ali lastnikovem Dovoli z geslom
+  premostiPotrditevMcp(root, u, vprasanje, odv);
   // vprasanje (besedilo odjemalca v njem je podatek) gre v pogovor Line; lastnik odgovori s frazo ali karkoli drugega (= ne)
   try {
     await (odv.sporociLastniku ?? privzetoSporoci)(root, vprasanje);

@@ -23,7 +23,7 @@ import { jeLastnikovVir, type VirNadaljevanja } from "./kanal-claude.ts";
 import { ORODJA_ZASLONA, ORODJE_SAMO_PRVI, ORODJE_SLIKA, stavekZaslona, type VrstaVprasanjaZaslona } from "./stavek-dejanja.ts";
 import { resolveDataDir } from "./store.server.ts";
 import { zakrijZaPosiljanje } from "./varovala-agentov.ts";
-import { koncajTekVLini, odpriTekVLini, prekliciVprasanjeVLini, stanjeVprasanjZaRoot, telefonOdgovor, vrsticaTekaVLini, zastaviVprasanjeVLini, type OdgovorVLini } from "./vprasanja-agentov.server.ts";
+import { koncajTekVLini, odpriTekVLini, prekliciVprasanjeVLini, zapriOdgovorjenoDrugje, stanjeVprasanjZaRoot, telefonOdgovor, vrsticaTekaVLini, zastaviVprasanjeVLini, type OdgovorVLini } from "./vprasanja-agentov.server.ts";
 import { DNEVNIK_ODLOCITEV, NAJVEC_PREDOGLED_TELEFON, predogledVnosa, ROK_VPRASANJA_MS, tekZaslona, VnosZaslona } from "./vprasanja-agentov.ts";
 import { ustavljenoVse } from "./vrata-dejanj.server.ts";
 
@@ -34,6 +34,8 @@ export type StanjeZaslona = {
   /** vprasanje je o sliki okna (predogledZanke) */
   predogled?: boolean;
   /** rok (ISO): takrat zanka nalogo ustavi sama; koraki: pri nacrtu vsak klik posebej */
+  /** zadnji SPREJETI lastnikov ukaz (zanka ga zapise sama): iz njega most izve, kaj je okno odgovorilo */
+  zadnjiUkaz?: { cas: string; vrsta: string; odgovor?: OdgovorZaslona; kdo: string; koda: string };
   vprasanje?: { zeton: string; vrsta: VrstaVprasanjaZaslona; besedilo: string; moznosti: readonly OdgovorZaslona[]; rok?: string; koraki?: readonly string[] };
 };
 export type UkazZaslona = { vrsta: "dopolni" | "cilj" | "ustavi" | "odgovor"; besedilo?: string; odgovor?: OdgovorZaslona; zeton?: string; kdo: "okno" | `naprava:${string}` };
@@ -52,7 +54,7 @@ type IzidUkaza = Awaited<ReturnType<VmesnikZanke["ukazZanke"]>>["izid"];
  * samoPrvi: vprasanje ponuja tudi »samo prvi korak« nacrta; izbran = naprava ga je izbrala namesto vsega. izid: kaj je na odgovor rekla zanka.
  * slika (L1b): katere naprave so jo dobile in SHA-256 njenih bajtov; undefined = telefon tega vprasanja ne more dovoliti.
  */
-type Zastavljeno = { zeton: string; id: string; naloga: string; samoPrvi: boolean; izbran?: "samo_prvi"; izid?: Promise<IzidUkaza>; slika?: { poslane: Set<string>; odtis: string } };
+type Zastavljeno = { zeton: string; id: string; naloga: string; /** zadnjiUkaz zanke ob nastanku vprasanja (JSON) */ prejUkaz: string; samoPrvi: boolean; izbran?: "samo_prvi"; izid?: Promise<IzidUkaza>; slika?: { poslane: Set<string>; odtis: string } };
 type Zveza = {
   root: string; z: VmesnikZanke; jezik: "sl" | "en"; stanje: StanjeZaslona;
   /** odprti tek v shrambi vprasanj (prazno = zanka ne tece) */
@@ -111,10 +113,19 @@ function besediloVprasanja(v: Vprasanje, s: StanjeZaslona, jezik: "sl" | "en", s
   ].filter(Boolean).join("\n\n");
 }
 
+/**
+ * Vprasanje gre iz shrambe (zeton se je zamenjal, konec, nov cilj, odklop). Ce zanka po nastanku tega vprasanja izkazuje NOV sprejet odgovor okna v
+ * isti nalogi, je to odgovor nanj (zeton je enkraten, novo vprasanje nastane sele po odgovoru) - shramba zapise resnicni izid in »okno«
+ * (lastnik 27. 12. 2026). Brez tega dokaza ostane preklic; »dovoli« se nikoli ne zapise na ugibanje.
+ */
 function umakniVprasanje(zv: Zveza): void {
   const v = zv.vprasanje;
   zv.vprasanje = null;
-  if (v) prekliciVprasanjeVLini(zv.root, v.id);
+  if (!v) return;
+  const u = zv.stanje.zadnjiUkaz;
+  if (u?.vrsta === "odgovor" && u.kdo === "okno" && u.odgovor && tekZaslona(u.koda) === v.naloga && JSON.stringify(u) !== v.prejUkaz) {
+    zapriOdgovorjenoDrugje(zv.root, v.id, u.odgovor === "zavrni" ? "zavrni" : "dovoli", "okno");
+  } else prekliciVprasanjeVLini(zv.root, v.id);
 }
 
 /** `naprej`: nov cilj med delom - nova koda, zanka tece naprej (kanali naprav in njihov konec pocakajo). */
@@ -174,7 +185,7 @@ function zastavi(zv: Zveza, s: StanjeZaslona, v: Vprasanje, odobritev = ""): voi
   const zSliko = slika && !brezDela && besedilo.length <= NAJVEC_PREDOGLED_TELEFON - 200 + odobritev.length && !predogledVnosa(new VnosZaslona({ ...vnos, samoZavrni: false })).odrezano;
   const rok = Date.parse(v.rok ?? "") - Date.now();
   const { id, odgovor } = zastaviVprasanjeVLini(zv.root, zv.naloga, zSliko ? ORODJE_SLIKA : samoPrvi ? ORODJE_SAMO_PRVI : ORODJA_ZASLONA[v.vrsta], vnos, Number.isFinite(rok) ? Math.min(Math.max(rok, 1), NAJVEC_ROK_MS) : ROK_VPRASANJA_MS);
-  const moje: Zastavljeno = (zv.vprasanje = { zeton: v.zeton, id, naloga: zv.naloga, samoPrvi, ...(zSliko ? { slika: { poslane: new Set<string>(), odtis: "" } } : {}) });
+  const moje: Zastavljeno = (zv.vprasanje = { zeton: v.zeton, id, naloga: zv.naloga, prejUkaz: JSON.stringify(s.zadnjiUkaz), samoPrvi, ...(zSliko ? { slika: { poslane: new Set<string>(), odtis: "" } } : {}) });
   moje.izid = odgovor.then(async (o) => {
     const izid = await predajOdgovor(zv, moje, v, o).catch(() => "neveljavno" as const);
     // telefon dobi 202 ze ob zapisu odgovora; ali je odgovor res veljal, pove ta vrstica (dogovor z ZaslonLine.kt), tudi v koncanem teku

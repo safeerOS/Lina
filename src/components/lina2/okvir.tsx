@@ -2,7 +2,7 @@ import { useRouter } from "@tanstack/react-router";
 import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { namestiMostNareka } from "./narek-most.ts";
 import { LinaDesk } from "@/components/lina-desk.tsx";
-import { izberiModelFn, listCalls, logoutFn, obvestiloPosodobitveFn, stanjeOrkestratorjaFn, stanjePosodobitveFn, stanjeVprasanjAgentovFn, telefonZaLinijoFn, ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
+import { cakajVprasanjaAgentovFn, izberiModelFn, listCalls, logoutFn, obvestiloPosodobitveFn, stanjeOrkestratorjaFn, stanjePosodobitveFn, stanjeVprasanjAgentovFn, telefonZaLinijoFn, ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
 import type { ObvestiloPosodobitve } from "@/lib/lina/posodobitev-samodejno.server.ts";
 import { jezikVmesnika, t } from "@/lib/lina/besedila.ts";
 import { stavekDejanja } from "@/lib/lina/stavek-dejanja.ts";
@@ -29,6 +29,7 @@ import { jeBliznjicaPlatna, odprtoPogovornoOkno, shraniPlatno, zacetnoPlatno } f
 import { PrevzetiKliciPanel } from "./prevzeti-klici.tsx";
 import { usePreverjeniKlici } from "@/lib/lina/preverjeni-klici.ts";
 import { t2 } from "./besedila.ts";
+import { ciljKlikaObvestila, moznostiObvestila, poisciKarticoZaslona, uskladiObvestila, type ObvestiloNamizja } from "./obvestila-vprasanj.ts";
 import { cakajocaVprasanja, jeStran, menijStrani, najdiStran, skupineMenija, veljavnaStran, type Stran } from "./okvir-meni.ts";
 import { zabeleziObiskZaslona } from "./predlogi-odjemalec.ts";
 import { naloziSpomin, rodSpomina, zapomniSi } from "./spomin.ts";
@@ -318,6 +319,16 @@ export function Lina2Okvir(props: Props) {
   // C5: »Odpri« odpre sejo, ki caka (sveze stanje PRED izbiro), ne praznega obrazca nove naloge
   const [odpriSejo, setOdpriSejo] = useState(0);
   useEffect(() => { if (aktivnaStran !== "racunalnik") setOdpriSejo(0); }, [aktivnaStran]);
+  // Skok z obvestila na TO vprasanje (ne sejaZaOdpri): ID in cas, da plosca Nalog odpre kartico in fokusira vrstico.
+  const [odpriVprasanjeId, setOdpriVprasanjeId] = useState("");
+  const [odpriVprasanjeCas, setOdpriVprasanjeCas] = useState(0);
+  const [fokusZanke, setFokusZanke] = useState(0);
+  useEffect(() => {
+    if (aktivnaStran !== "racunalnik") {
+      setOdpriVprasanjeId("");
+      setOdpriVprasanjeCas(0);
+    }
+  }, [aktivnaStran]);
   async function odpriVprasanje() {
     const st = await stanjeOrkestratorjaFn().catch(() => null);
     if (st) setStanjeSej(st);
@@ -350,26 +361,44 @@ export function Lina2Okvir(props: Props) {
 
   // Pregled 0213 B7: agent (Claude Code v Lini) stoji, dokler lastnik ne odgovori - znacka na Racunalniku in obvestilo namizja
   // (ce ga je lastnik dovolil), tudi ko zavihek Racunalnik ni odprt; brez odgovora je vprasanje cez 10 min zavrnjeno.
+  // 27. 12. 2026 (potrditve sproti): namesto 10-sekundnega povprasevanja okno caka na spremembo shrambe (cakajVprasanjaAgentovFn). Vsako
+  // cakajoce vprasanje - tudi zanke zaslona - dobi SVOJE obvestilo (oznaka = ID), ki se zapre, ko je vprasanje zaprto na katerikoli napravi.
+  // Klik samo odpre kartico TEGA vprasanja; odloci lastnik tam (geslo za »dovoli« ostane). Besedilo je splosno, ob »Ne moti« tiho.
   const [vprasanj, setVprasanj] = useState(0);
-  const prejVprasanj = useRef(0);
+  const odpriKarticoRef = useRef<(id: string, zaslon: boolean) => void>(() => undefined);
   useEffect(() => {
     let ziv = true;
-    const osvezi = () => {
-      void stanjeVprasanjAgentovFn().then((st) => {
+    let zap = -1;
+    const odprta = new Map<string, ObvestiloNamizja>();
+    const krog = async () => {
+      while (ziv) {
+        const st = await cakajVprasanjaAgentovFn({ data: { odkar: zap } }).catch(() => null);
         if (!ziv) return;
-        const n = cakajocaVprasanja(st);
-        if (n > prejVprasanj.current && typeof Notification !== "undefined" && Notification.permission === "granted") {
-          new Notification(t2("obvestiloVprasanjaNaslov"), { body: t2("obvestiloVprasanjaTelo") });
+        if (st) {
+          setVprasanj(st.caka.filter((v) => !v.zaslon).length);
+          uskladiObvestila(odprta, st.caka, (id) => {
+            if (typeof Notification === "undefined" || Notification.permission !== "granted") return null;
+            const obv = new Notification(t2("obvestiloVprasanjaNaslov"), moznostiObvestila(id, st.tiho));
+            const zaslon = Boolean(st.caka.find((v) => v.id === id)?.zaslon);
+            obv.onclick = () => {
+              window.focus();
+              odpriKarticoRef.current(id, zaslon);
+            };
+            return obv;
+          });
+        } else {
+          // cakanje ni uspelo: znacka po stari poti, da stevilo ne zastari
+          await stanjeVprasanjAgentovFn().then((s) => ziv && setVprasanj(cakajocaVprasanja(s))).catch(() => undefined);
         }
-        prejVprasanj.current = n;
-        setVprasanj(n);
-      }).catch(() => undefined);
+        // napaka ali odgovor brez cakanja in brez spremembe (meja cakajocih povezav): pocasi kot prej, nikoli tesna zanka
+        if (!st || (!st.cakal && st.zap === zap)) await new Promise((r) => setTimeout(r, 10_000));
+        if (st) zap = st.zap;
+      }
     };
-    osvezi();
-    const c = setInterval(osvezi, 10_000);
+    void krog();
     return () => {
       ziv = false;
-      clearInterval(c);
+      for (const o of odprta.values()) o.close();
     };
   }, []);
 
@@ -436,6 +465,37 @@ export function Lina2Okvir(props: Props) {
   }
 
   pojdiRef.current = pojdi;
+  odpriKarticoRef.current = (id, zaslon) => {
+    const cilj = ciljKlikaObvestila(zaslon);
+    if (zaslon) {
+      pojdi(cilj.stran);
+      setFokusZanke(Date.now());
+      return;
+    }
+    setOdpriVprasanjeId(id);
+    setOdpriVprasanjeCas(Date.now());
+    pojdi("racunalnik");
+  };
+  useEffect(() => {
+    if (!fokusZanke) return;
+    let ziv = true;
+    let poskus = 0;
+    const krog = () => {
+      if (!ziv) return;
+      const e = poisciKarticoZaslona();
+      if (e) {
+        e.scrollIntoView({ block: "center" });
+        e.focus();
+        return;
+      }
+      // kartica se nalozi po branju stanja zanke; brez ponovitve bi skok zgresil prazen Domov
+      if (poskus++ < 80) window.setTimeout(krog, 50);
+    };
+    krog();
+    return () => {
+      ziv = false;
+    };
+  }, [fokusZanke, aktivnaStran]);
 
   // en preklop mikrofona za dok in lupino (Ctrl+Alt+P, main.js preklopiMikrofonPogovora); brez te funkcije lupina javi, da mikrofona na strani ni
   function preklopiMikrofon() {
@@ -714,6 +774,9 @@ export function Lina2Okvir(props: Props) {
                 sejeStanje={sejeStanje}
                 odpriSejo={odpriSejo}
                 onSejaOdprta={() => setOdpriSejo(0)}
+                odpriVprasanjeId={odpriVprasanjeId}
+                odpriVprasanjeCas={odpriVprasanjeCas}
+                onVprasanjeOdprto={() => { setOdpriVprasanjeId(""); setOdpriVprasanjeCas(0); }}
                 dodatekStanja={platnoZDelom ? null : <NadzorZanke zVnosom={aktivnaStran === "racunalnik"} />}
                 onNaloge={(b) => pojdi(b ? "racunalnik" : "pogovor")}
                 cakaVprasanj={vprasanj}

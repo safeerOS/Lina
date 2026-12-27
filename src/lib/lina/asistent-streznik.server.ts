@@ -497,6 +497,11 @@ export type MoznostiStreznika = {
   vprasanjaAgentov?: {
     stanje(): Promise<unknown>;
     odgovori(id: string, odlocitev: string, zgostitev: string, naprava: string): Promise<void>;
+    /**
+     * 27. 12. 2026 (potrditve sproti): caka na spremembo shrambe vprasanj od stevilke `odkar` (dolgo poizvedovanje; meje cakajocih in rok
+     * doloci shramba, `signal` = odklop odjemalca ali izklop streznika). Brez nje parameter »odkar« nima ucinka.
+     */
+    cakaj?(odkar: number, naprava: string, signal: AbortSignal): Promise<{ zap: number; cakal: boolean }>;
     /** L1b: slika okna (PNG) za odprto vprasanje id, samo iz pomnilnika; `konec` ob koncu ali prekinitvi prenosa. Brez nje 404. */
     slika?(id: string, naprava: string): Promise<{ png: Buffer; konec: () => void } | { napaka: "ni" | "prevec" | "prevelika" }>;
   };
@@ -726,6 +731,7 @@ export class AsistentStreznik {
     this.streznik = null;
     for (const n of this.naloge.values()) for (const c of n.cakajo) c();
     for (const t of this.oddaljeneVticnice) t.destroy();
+    for (const c of this.cakanjaVprasanj) c.abort();
     if (!s) return Promise.resolve();
     s.closeAllConnections?.();
     // zapisi dnevnika nalog se dokoncajo pred koncem (brez tega bi ustavitev prekinila zapis na disk)
@@ -788,7 +794,7 @@ export class AsistentStreznik {
       if (req.method === "GET" && url.pathname === `${POT}/slike`) return this.poslji(res, 200, await this.seznamSlik(url));
       if (req.method === "GET" && url.pathname === `${POT}/slika`) return await this.slikaKnjiznice(url, res);
       if (req.method === "GET" && url.pathname === `${POT}/agent-naloge`) return this.poslji(res, 200, await this.stanjeAgentNalog(url));
-      if (req.method === "GET" && url.pathname === `${POT}/agent-vprasanja`) return this.poslji(res, 200, await this.stanjeVprasanjAgentov(url));
+      if (req.method === "GET" && url.pathname === `${POT}/agent-vprasanja`) return this.poslji(res, 200, await this.stanjeVprasanjAgentov(url, res));
       if (req.method === "GET" && url.pathname === `${POT}/agent-vprasanje/slika`) return await this.slikaVprasanjaAgenta(url, res);
       if (req.method !== "POST") throw new Napaka(url.pathname.startsWith(POT) ? 405 : 404, "ni", "Ni take poti.");
       if (url.pathname === POT_SLIKA_KONTROLE) return this.poslji(res, 200, await this.slikaKontrole(req));
@@ -2068,12 +2074,34 @@ export class AsistentStreznik {
     return this.m.vprasanjaAgentov;
   }
 
-  /** Vprasanja agentov in zadnje vrstice dela (podpisana poizvedba); samo branje. */
-  private async stanjeVprasanjAgentov(url: URL) {
+  /** Cakajoce poizvedbe /agent-vprasanja?odkar=: izklop streznika jih prekine (brez visecih casovnikov). */
+  private readonly cakanjaVprasanj = new Set<AbortController>();
+
+  /**
+   * Vprasanja agentov in zadnje vrstice dela (podpisana poizvedba); samo branje. 27. 12. 2026: z »odkar« (zadnja znana stevilka sprememb)
+   * odgovor pocaka na spremembo shrambe in doda `zap` in `sprememba`; podpis in ozji krog se preverita PRED cakanjem. Brez »odkar« je odgovor
+   * natanko dosedanji (starejsi telefon).
+   */
+  private async stanjeVprasanjAgentov(url: URL, res: ServerResponse) {
     const a = this.vprasanjaStreznika();
     const { posiljatelj, t } = this.podpisPoizvedbe(url);
     await this.preveri(posiljatelj, t, (c, e) => nizStanjaVprasanj(posiljatelj as string, c, e));
-    return await a.stanje();
+    const odkar = url.searchParams.get("odkar");
+    if (odkar === null || !a.cakaj) return await a.stanje();
+    if (!/^-?\d{1,15}$/.test(odkar)) throw new Napaka(400, "oblika", "Neveljaven odkar.");
+    const ac = new AbortController();
+    const prekini = () => ac.abort();
+    this.cakanjaVprasanj.add(ac);
+    res.once("close", prekini);
+    if (res.destroyed) ac.abort();
+    try {
+      // cakal: false = odgovor brez cakanja (nic ne tece, »Ustavi vse«, meja cakajocih): telefon naj ne vprasa takoj znova
+      const { zap, cakal } = await a.cakaj(Number(odkar), posiljatelj as string, ac.signal);
+      return { ...((await a.stanje()) as object), zap, sprememba: zap !== Number(odkar), cakal };
+    } finally {
+      this.cakanjaVprasanj.delete(ac);
+      res.off("close", prekini);
+    }
   }
 
   /**

@@ -271,6 +271,7 @@ export async function sprozi(
     if (!opcije.potrjeno && !zadrziZasebno && (await najdiDovoljenje(root, "avtonomija", obsegAvtonomije(opravilo, povezavaId ?? ""), {}, zdaj))) {
       return odobriCakajoce(root, odl.id, zdaj);
     }
+    await (await import("./avtonomija-vprasanja.server.ts")).premostiAvtonomijo(root, odl.id).catch(() => undefined);
     return { izid: "caka", razlog: razlogCakanja };
   }
   if (kavljePredUcinkom) await kavljePredUcinkom();
@@ -313,6 +314,7 @@ export async function odobriCakajoce(root: string, id: string, zdaj: Date = new 
     return { izid: "zavrnjeno", razlog: "stanje" };
   }
   if (!c) return { izid: "zavrnjeno", razlog: "cakalna-vrsta" };
+  (await import("./avtonomija-vprasanja.server.ts")).zapriPremoscenoAvtonomijo(id, true, "avtonomija");
   if (Date.parse(c.poteceDo) <= zdaj.getTime()) {
     await zapisiDnevnik(root, { opravilo: c.vrsta, izid: "poteklo", razlog: "poteklo", povezavaId: c.povezavaId }, zdaj);
     return { izid: "zavrnjeno", razlog: "poteklo" };
@@ -329,6 +331,7 @@ export async function odkloniCakajoce(root: string, id: string, zdaj: Date = new
     return { vrsta: x.vrsta, povezavaId: x.povezavaId };
   }).catch(() => null);
   if (!c) return false;
+  (await import("./avtonomija-vprasanja.server.ts")).zapriPremoscenoAvtonomijo(id, false, "avtonomija");
   await zapisiDnevnik(root, { opravilo: c.vrsta, izid: "odklonjeno", povezavaId: c.povezavaId }, zdaj);
   return true;
 }

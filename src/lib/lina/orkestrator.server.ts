@@ -3371,10 +3371,15 @@ export async function ukazOrkestratorja(token: string | null, ukaz: unknown, dir
           await pr.arhivirajProjekt(root, pid);
         } else if (u.vrsta === "projekt-merila") await pr.nastaviMerila(root, pid, u.merila);
         else if (u.vrsta === "projekt-koraki") await pr.nastaviKorake(root, pid, u.koraki);
-        else if (u.vrsta === "projekt-zavrni") await pr.zavrniListino(root, pid);
-        else if (u.vrsta === "projekt-potrdi" || u.vrsta === "projekt-nadaljuj" || u.vrsta === "projekt-popravek") {
+        else if (u.vrsta === "projekt-zavrni") {
+          await pr.zavrniListino(root, pid);
+          (await import("./listina-vprasanja.server.ts")).zapriPremoscenoListino(root, false, "kartica");
+        } else if (u.vrsta === "projekt-potrdi" || u.vrsta === "projekt-nadaljuj" || u.vrsta === "projekt-popravek") {
           if (await ustavljenoVse(root)) throw new OrkestratorNapaka("izklopljeno");
-          if (u.vrsta === "projekt-potrdi") await pr.potrdiListino(root, pid, typeof u.zgostitev === "string" ? u.zgostitev : "");
+          if (u.vrsta === "projekt-potrdi") {
+            await pr.potrdiListino(root, pid, typeof u.zgostitev === "string" ? u.zgostitev : "");
+            (await import("./listina-vprasanja.server.ts")).zapriPremoscenoListino(root, true, "kartica");
+          }
           else {
             const prej = await pr.preberiProjekt(root, pid);
             // popravek po koncu naloge: besedilo je lastnikovo (vrata zgoraj), nadaljuje se tudi narejen projekt
