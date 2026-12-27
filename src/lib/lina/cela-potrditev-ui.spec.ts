@@ -13,6 +13,8 @@ import { LinaDela } from "../../components/lina2/lina-dela.tsx";
 import type { DelZanke } from "../../components/lina2/nadzor-zanke.tsx";
 import { besediloKoraka, BesediloVprasanja, poMeritvi, spremljajBranje, videnoZa, VrataDovoli, VrsticaPotrditve, type Meritev, type VidenoBesedilo } from "../../components/lina2/potrditev.tsx";
 
+import { VrsticaVprasanja } from "../../components/lina2/racunalnik.tsx";
+
 const nic = () => undefined;
 const vir = (ime: string) => readFileSync(new URL(`../../components/lina2/${ime}`, import.meta.url), "utf8");
 const gumb = (ime: string) => createElement("button", { type: "button" }, ime);
@@ -50,6 +52,14 @@ describe("»Dovoli« sele po celem besedilu", () => {
       expect(h, kje).toContain(sl2.potrNajprejCelo);
     }
     expect(izris(createElement(VrataDovoli, { celo: true, children: gumb("Dovoli enkrat") }))).not.toContain("inert");
+  });
+  it("kartica vprasanja agenta: »Dovoli« za vrati, »Zavrni« prost, cel predogled; besedilo ima svoj element v okvirju, ki se pomika", () => {
+    const v = { id: "a1", orodje: "Bash", predogled: `{"command":"${"echo x; ".repeat(300)}KONEC"}`, odrezano: false, nevarno: false, razlogi: [], rok: "2026-12-27T22:00:00Z", zgostitev: "z" };
+    const h = izris(createElement(VrsticaVprasanja, { v: v as never, katero: "", zaposlen: false, onOdgovor: nic }));
+    expect(h).toMatch(/<span class="lina-potrditev-dovoli" inert=""><button/);
+    expect(h.split('inert=""').length - 1).toBe(1);
+    // brez vmesnega elementa bi spremljajBranje pritisk na drsnik okvirja stel kot pritisk v besedilo: poteg do dna bi odprl »Dovoli«
+    expect(h).toMatch(/<div role="group" tabindex="0"[^>]*><div><span>\{&quot;command[^<]*KONEC&quot;\}<\/span><\/div><\/div>/);
   });
   it("besedilo je lahko ze izrisano (children); slika okna (pred) je del vprasanja; manjkajoce ga ne izprazni", () => {
     const b = (x: object) => izris(createElement(BesediloVprasanja, { besedilo: "Kliknem?", ...x }));

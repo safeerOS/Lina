@@ -19,11 +19,25 @@ export const ID_NADZORA_ZANKE = "lina-nadzor-zanke";
  * Zanka na Pogovoru je lahko skrita (platno) ali se ni nalozena; na Domovu je kartica »Lina dela« vedno.
  * Klik ne odloca in ne klice streznika. Zamisel skoka na cakajoce vprasanje: Agent HUD (Apache-2.0), koda je nasa.
  */
-export function ciljKlikaObvestila(zaslon: boolean, id: string): { stran: "domov" | "racunalnik"; element: string } {
-  return zaslon
-    ? { stran: "domov", element: ID_NADZORA_ZANKE }
-    : { stran: "racunalnik", element: idElementaVprasanja(id) };
+export const ciljKlikaObvestila = (zaslon: boolean): "domov" | "racunalnik" => (zaslon ? "domov" : "racunalnik");
+
+/** Toliko casa je po skoku z obvestila obrobljena kartica, ki jo je obvestilo odprlo (lina2.css, data-poudarek). */
+const POUDAREK_MS = 2000;
+/** Skok z obvestila: pomik, fokus in kratek poudarek TE kartice. Ne odloca. */
+export function pokaziKartico(e: HTMLElement): void {
+  e.scrollIntoView({ block: "center" });
+  e.focus({ preventScroll: true });
+  e.dataset.poudarek = "";
+  setTimeout(() => delete e.dataset.poudarek, POUDAREK_MS);
 }
+
+type Zaprto = { stanje: "caka" | "dovoljeno" | "zavrnjeno"; kdo: string | null };
+/** Besedilo po sprejetem odgovoru, iz zapisa na strezniku: »Dovoljeno« samo, ce je res dovoljeno (dovoljenje brez zapisa v dnevnik se zavrne). */
+export const izidOdgovora = (v: Zaprto | undefined): "vaPoDovoljeno" | "vaPoZavrnjeno" | "vaPoNiZapisa" | null =>
+  !v || v.stanje === "caka" ? null : v.kdo === "dnevnik" ? "vaPoNiZapisa" : v.stanje === "dovoljeno" ? "vaPoDovoljeno" : "vaPoZavrnjeno";
+/** Zakaj odgovor ni vec veljal: lastnik je ze odgovoril drugje; potek roka in konec agenta nista njegov odgovor. */
+export const zeOdgovorjeno = (v: Zaprto | undefined): "vaZeNaNapravi" | "vaZeVOknu" | null =>
+  !v || v.stanje === "caka" ? null : v.kdo?.startsWith("naprava:") ? "vaZeNaNapravi" : v.kdo === "lastnik" ? "vaZeVOknu" : null;
 
 /** Kartica potrditve zanke: najprej drsno obmocje z besedilom, sicer plosca nadzora, ce je na strani. */
 export function poisciKarticoZaslona(koren: ParentNode = document): HTMLElement | null {

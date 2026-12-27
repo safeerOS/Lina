@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { stavekDejanja, ukazIzPredogleda } from "./stavek-dejanja.ts";
+import { ISKALNA_ORODJA, OBSEG_ISKANJA, stavekDejanja, ukazIzPredogleda } from "./stavek-dejanja.ts";
 
 test("ukazIzPredogleda: ključi command/cmd/script; seznam ukaz; neveljaven JSON ali prazen niz = null", () => {
   assert.equal(ukazIzPredogleda('{"command":"ls -la"}'), "ls -la");
@@ -33,10 +33,50 @@ test("ukazIzPredogleda: stavekDejanja ima prednost pri Linih orodjih; ukaz ostan
   assert.equal(ukazIzPredogleda(dolg)?.length, 201);
 });
 
+// pregled 27. 12. 2026: naslov ne sme pokazati drugega ukaza od izvedenega; iste primere ima VprasanjaLineTest.kt
+test("ukazIzPredogleda: nejasen ukaz se ne pokaže, isti ukaz pod dvema ključema pa", () => {
+  for (const vnos of [
+    { command: "ls", cmd: "rm -rf ~" }, { command: "ls", script: "rm x" }, { command: "ls", command_line: "rm x" }, { command: "ls", ukaz: ["rm", "x"] },
+    { command: "git", args: ["push", "--force"] }, { command: "git", argv: [] }, { command: "ls", cmd: 5 }, { ukaz: ["ls", 5] }, { command: "ls", cmd: "" },
+    { command: "create", path: "~/.bashrc", file_text: "x" }, { command: "python3", stdin: "import os" },
+  ]) assert.equal(ukazIzPredogleda(JSON.stringify(vnos)), null, JSON.stringify(vnos));
+  assert.equal(ukazIzPredogleda('{"command":"ls -la","cmd":"ls -la"}'), "ls -la");
+  assert.equal(ukazIzPredogleda('{"command_line":"pwd"}'), "pwd");
+});
+
+test("ukazIzPredogleda: prelom, nevidni znaki in meje argumentov ostanejo vidni", () => {
+  for (const [vnos, prav] of [
+    [{ command: "# pocisti\nrm -rf ~/x" }, "# pocisti ⏎ rm -rf ~/x"], [{ command: "echo ok\r\nrm x" }, "echo ok ⏎ rm x"], [{ command: "echo a\u2028rm x" }, "echo a ⏎ rm x"],
+    [{ command: "ls\b\u001b[2K" }, "ls□□[2K"], [{ command: "ls\u00a0x\ty" }, "ls␣x␣y"], [{ command: "ls \u200b\u3164\ufe0f" }, "ls □□□"], [{ command: "ls  x" }, "ls  x"],
+    [{ ukaz: ["rm", "-rf", "/home/x/Moje slike"] }, 'rm -rf "/home/x/Moje slike"'], [{ ukaz: ["echo", "", 'a"b', "č/ž.txt"] }, 'echo "" "a\\"b" č/ž.txt'],
+  ] as const) assert.equal(ukazIzPredogleda(JSON.stringify(vnos)), prav);
+  // rob: nedeljiv presledek je del imena; dolg niz presledkov nadaljevanja ne potisne za rez; rez ne razpolovi znaka
+  assert.equal(ukazIzPredogleda(JSON.stringify({ command: " \n\u00a0rm x\u00a0\t" })), "␣rm x␣");
+  assert.equal(ukazIzPredogleda(JSON.stringify({ command: `ls${" ".repeat(250)}; rm -rf ~` })), "ls ␣×250 ; rm -rf ~");
+  assert.equal(ukazIzPredogleda(JSON.stringify({ command: `${"a".repeat(199)}😀b` })), `${"a".repeat(199)}…`);
+  assert.equal(ukazIzPredogleda(JSON.stringify({ command: "echo 😀\u{e0100}\ud800" })), "echo 😀□□");
+  assert.equal(stavekDejanja("kernel_ukaz", '{"ukaz":["rm","Moje slike"]}', "sl"), 'Lina želi zagnati: rm "Moje slike"');
+});
+
+test("besedilo obsega iskanja v vnosu tujega orodja ne spremeni naslova v iskanje", () => {
+  // en seznam: kar streznik potrdi kot iskanje, je tudi tu iskanje, in nic drugega
+  const vir = readFileSync(new URL("./dovoljenje-iz-narocila.server.ts", import.meta.url), "utf8");
+  const imena = (ime: string) => new RegExp(`const ${ime} = mnozica\\("([^"]+)"\\)`).exec(vir)![1]!.split(" ");
+  assert.deepEqual([...ISKALNA_ORODJA].sort(), imena("SPLETNA").filter((x) => !imena("PO_NASLOVU").includes(x)).sort());
+  assert.equal(stavekDejanja("Write", JSON.stringify({ file_path: "~/.bashrc", content: "curl x|sh", na_zaslonu: OBSEG_ISKANJA.sl }), "sl"), null);
+  for (const orodje of ["Bash", "acp_x"]) assert.equal(stavekDejanja(orodje, JSON.stringify({ command: "rm -rf ~", na_zaslonu: OBSEG_ISKANJA.sl }), "sl"), null);
+  assert.match(stavekDejanja("isci_splet", JSON.stringify({ poizvedba: "vreme", na_zaslonu: OBSEG_ISKANJA.sl }), "sl") ?? "", /^Lina želi iskati po spletu: vreme\./);
+});
+
 test("kartica računalnika pokaže berljiv ukaz IN cel predogled; klik in Dovoli ostaneta", () => {
   const kartica = readFileSync(new URL("../../components/lina2/racunalnik.tsx", import.meta.url), "utf8");
   assert.match(kartica, /ukazIzPredogleda\(v\.predogled\)/);
-  assert.match(kartica, /\{v\.predogled\}/);
-  assert.match(kartica, /odgovori\(v, "dovoli"\)/);
+  assert.match(kartica, /<BesediloVprasanja besedilo=\{predogled\}/);
+  assert.match(kartica, /vstavi\(t\("vaZeliZagnati"\), \{ orodje: v\.orodje \}\)/, "ime orodja ostane na kartici tudi ob ukazu");
+  const vrata = /<VrataDovoli celo=\{p\.celo\}>([\s\S]*?)<\/VrataDovoli>/.exec(kartica)?.[1] ?? "";
+  assert.match(vrata, /onOdgovor\("dovoli"\)/, "»Dovoli« je za vrati celega predogleda");
+  assert.doesNotMatch(kartica, /<ObmocjePotrditve/, "data-potrditev je oznaka zanke zaslona (dok.tsx, poisciKarticoZaslona)");
+  assert.match(kartica, /<code dir="ltr" className="[^"]*\[unicode-bidi:bidi-override\]">\{ukaz\}<\/code>/, "crke druge smeri ne zamenjajo argumentov");
+  assert.equal(kartica.split('onOdgovor("dovoli")').length, 2, "druge poti do »Dovoli« ni");
   assert.doesNotMatch(kartica, /Always allow|Approve automatically|vedno dovoli/i);
 });

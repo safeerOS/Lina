@@ -29,7 +29,7 @@ import { jeBliznjicaPlatna, odprtoPogovornoOkno, shraniPlatno, zacetnoPlatno } f
 import { PrevzetiKliciPanel } from "./prevzeti-klici.tsx";
 import { usePreverjeniKlici } from "@/lib/lina/preverjeni-klici.ts";
 import { t2 } from "./besedila.ts";
-import { ciljKlikaObvestila, moznostiObvestila, poisciKarticoZaslona, uskladiObvestila, type ObvestiloNamizja } from "./obvestila-vprasanj.ts";
+import { ciljKlikaObvestila, moznostiObvestila, poisciKarticoZaslona, pokaziKartico, uskladiObvestila, type ObvestiloNamizja } from "./obvestila-vprasanj.ts";
 import { cakajocaVprasanja, jeStran, menijStrani, najdiStran, skupineMenija, veljavnaStran, type Stran } from "./okvir-meni.ts";
 import { zabeleziObiskZaslona } from "./predlogi-odjemalec.ts";
 import { naloziSpomin, rodSpomina, zapomniSi } from "./spomin.ts";
@@ -466,30 +466,24 @@ export function Lina2Okvir(props: Props) {
 
   pojdiRef.current = pojdi;
   odpriKarticoRef.current = (id, zaslon) => {
-    const cilj = ciljKlikaObvestila(zaslon, id);
-    if (zaslon) {
-      pojdi(cilj.stran);
-      setFokusZanke(Date.now());
-      return;
+    if (zaslon) setFokusZanke(Date.now());
+    else {
+      setOdpriVprasanjeId(id);
+      setOdpriVprasanjeCas(Date.now());
     }
-    setOdpriVprasanjeId(id);
-    setOdpriVprasanjeCas(Date.now());
-    pojdi(cilj.stran);
+    pojdi(ciljKlikaObvestila(zaslon));
   };
   useEffect(() => {
-    if (!fokusZanke) return;
+    if (!fokusZanke || aktivnaStran !== "domov") return; // na prejsnji strani je lahko druga plosca zanke
     let ziv = true;
     let poskus = 0;
     const krog = () => {
       if (!ziv) return;
       const e = poisciKarticoZaslona();
-      if (e) {
-        e.scrollIntoView({ block: "center" });
-        e.focus();
-        return;
-      }
+      if (e) pokaziKartico(e);
       // kartica se nalozi po branju stanja zanke; brez ponovitve bi skok zgresil prazen Domov
-      if (poskus++ < 80) window.setTimeout(krog, 50);
+      else if (poskus++ < 80) return void window.setTimeout(krog, 50);
+      setFokusZanke(0); // porabljeno: poznejsa menjava strani fokusa ne prestavi
     };
     krog();
     return () => {

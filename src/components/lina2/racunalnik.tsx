@@ -24,7 +24,8 @@ import {
   ukazRutinFn,
 } from "@/lib/lina/functions.ts";
 import { t2, type Beseda2 } from "./besedila.ts";
-import { idElementaVprasanja } from "./obvestila-vprasanj.ts";
+import { idElementaVprasanja, izidOdgovora, pokaziKartico, zeOdgovorjeno } from "./obvestila-vprasanj.ts";
+import { BesediloVprasanja, useCelaPotrditev, VrataDovoli, VrsticaPotrditve } from "./potrditev.tsx";
 import type { JavnaNaloga, JavnaZdruzitev, JavnoStanjeNalog, StanjeAgenta } from "@/lib/lina/claude-naloge.server.ts";
 import { OZNAKA_NACRTA, type AgentId, type RazlogNaloge, type StanjeNaloge } from "@/lib/lina/claude-naloge.ts";
 import type { StanjeOrkestratorja } from "@/lib/lina/orkestrator.server.ts";
@@ -572,25 +573,52 @@ export function VprasanjaAgentaKartica({ fokus = 0, fokusId = "", onFokus }: { f
   const koren = useRef<HTMLDivElement>(null);
   const [st, setSt] = useState<StanjeVprasanj | null>(null);
   const [napaka, setNapaka] = useState("");
+  const [izid, setIzid] = useState("");
   const [zaposlen, setZaposlen] = useState(false);
-  const osvezi = useCallback(() => {
-    void stanjeVprasanjAgentovFn().then(setSt).catch(() => undefined);
+  /** zahteva za skok, za katero je stanje ze sveze prebrano */
+  const [prebranoZa, setPrebranoZa] = useState(0);
+  // pocasnejsi starejsi odgovor ne prepise novejsega stanja (vrstica bi za hip izginila, z njo fokus in dokaz branja)
+  const branj = useRef({ zadnje: 0, sprejeto: 0 });
+  const sprejmi = useCallback((n: StanjeVprasanj, stevilka: number) => {
+    if (stevilka < branj.current.sprejeto) return;
+    branj.current.sprejeto = stevilka;
+    setSt(n);
   }, []);
-  useEffect(osvezi, [osvezi]);
+  const osvezi = useCallback(() => {
+    const stevilka = ++branj.current.zadnje;
+    return stanjeVprasanjAgentovFn().then((n) => (sprejmi(n, stevilka), n)).catch(() => null);
+  }, [sprejmi]);
+  useEffect(() => void osvezi(), [osvezi]);
+  // skok z obvestila: vprasanje je lahko novejse od zadnjega branja (do 30 s)
+  useEffect(() => {
+    if (fokus && fokusId) void osvezi().then(() => setPrebranoZa(fokus));
+  }, [fokus, fokusId, osvezi]);
+  useEffect(() => {
+    if (!izid) return;
+    const cas = setTimeout(() => setIzid(""), 6000);
+    return () => clearTimeout(cas);
+  }, [izid]);
   const dejavno = !!st && (st.teki.some((x) => x.stanje === "tece") || st.vprasanja.some((v) => v.stanje === "caka"));
   useEffect(() => {
-    return intervalVidno(osvezi, dejavno ? 3000 : 30_000);
+    return intervalVidno(() => void osvezi(), dejavno ? 3000 : 30_000);
   }, [dejavno, osvezi]);
 
   async function odgovori(v: JavnoVprasanje, odlocitev: "dovoli" | "zavrni") {
     setNapaka("");
+    setIzid("");
     setZaposlen(true);
+    const zapis = (n: StanjeVprasanj | null) => n?.vprasanja.find((x) => x.id === v.id);
     try {
       const r = await odgovorVprasanjaAgentaFn({ data: { id: v.id, odlocitev, zgostitev: v.zgostitev } });
-      if (r.ok) setSt(r.stanje);
-      else {
-        setNapaka(r.razlog === "geslo" ? t("vaGeslo") : r.razlog === "odrezano" ? t("vaOdrezano") : t("vaZastarelo"));
-        osvezi();
+      if (r.ok) {
+        sprejmi(r.stanje, ++branj.current.zadnje);
+        const kaj = izidOdgovora(zapis(r.stanje));
+        setIzid(kaj ? t(kaj) : "");
+      } else {
+        const q = zapis(await osvezi());
+        const drugje = r.razlog === "ni-vprasanja" ? zeOdgovorjeno(q) : null;
+        setNapaka(r.razlog === "geslo" ? t("vaGeslo") : r.razlog === "odrezano" ? t("vaOdrezano")
+          : drugje ? vstavi(t(drugje), { izid: t(q?.stanje === "dovoljeno" ? "vaIzidDovoljeno" : "vaIzidZavrnjeno") }) : t("vaZastarelo"));
       }
     } catch {
       setNapaka(t("rcRSplosno"));
@@ -602,52 +630,31 @@ export function VprasanjaAgentaKartica({ fokus = 0, fokusId = "", onFokus }: { f
   const odprta = st?.vprasanja.filter((v) => v.stanje === "caka") ?? [];
   const jeOdprto = odprta.length > 0;
   useEffect(() => {
-    if (!fokus || !st) return;
+    if (!fokus || !st || (fokusId && prebranoZa !== fokus)) return;
     if (jeOdprto) {
       const vrstica = fokusId ? document.getElementById(idElementaVprasanja(fokusId)) : null;
-      const cilj = vrstica ?? koren.current;
-      cilj?.scrollIntoView({ block: vrstica ? "center" : "start" });
-      cilj?.focus();
+      if (vrstica) pokaziKartico(vrstica);
+      else {
+        koren.current?.scrollIntoView({ block: "start" });
+        koren.current?.focus();
+      }
     }
     onFokus?.(); // porabljena tudi, ko nic vec ne caka: poznejse vprasanje fokusa ne prestavi
     // eslint-disable-next-line react-hooks/exhaustive-deps -- onFokus je setState starsa
-  }, [fokus, fokusId, st === null, jeOdprto]);
+  }, [fokus, fokusId, prebranoZa, st === null, jeOdprto]);
   const teki = st?.teki ?? [];
-  if (!teki.length && !odprta.length) return null;
+  if (!teki.length && !odprta.length && !izid && !napaka) return null;
   return (
     <div ref={koren} tabIndex={-1} className="lina-kartica min-w-0">
       <h3><Ikona ime="racunalnik" /> {t("vaNaslov")}</h3>
       <p className="text-sm text-[var(--color-moss)]">{t("vaNamig")}</p>
       {napaka ? <p role="alert" className="mt-2 text-sm text-[var(--color-signal)]">{napaka}</p> : null}
+      <p role="status" className={izid ? "mt-2 text-sm font-medium" : undefined}>{izid}</p>
       {odprta.length === 0 ? <p className="mt-3 text-sm text-[var(--color-moss)]">{t("vaPrazno")}</p> : (
         <ul className="mt-3 flex flex-col gap-3" aria-live="polite">
-          {odprta.map((v) => {
-            const jezik = jezikVmesnika() === "en" ? "en" : "sl";
-            const ukaz = ukazIzPredogleda(v.predogled);
-            const naslov = v.orodje === "vprasaj_lastnika" ? t("orkCakaLastnika") : stavekDejanja(v.orodje, v.predogled, jezik) ?? (ukaz ? `${jezik === "en" ? "Wants to run" : "Želi zagnati"}: ${ukaz}` : v.orodje);
-            return (
-            <li key={v.id} id={idElementaVprasanja(v.id)} tabIndex={-1} className="rounded-xl border border-[var(--color-rule)] p-3">
-              <p className="text-sm font-medium">
-                {naslov}
-                {v.nevarno ? <span className="ml-2 text-[var(--color-signal)]">{t("vaNevarno")}: {v.razlogi.map((r) => (r === "neznano" && v.orodje === "kernel_ukaz" ? t2("vaNeznanUkaz") : t(RAZLOG_NEVARNOSTI[r]))).join(", ")}</span> : null}
-              </p>
-              {v.agentovaPredKoraki !== undefined ? <p className="mt-1 text-sm text-[var(--color-signal)]">{vstavi(t("vaAgentova"), { n: v.agentovaPredKoraki })}</p> : null}
-              <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs">{v.predogled}</pre>
-              <p className="mt-1 text-xs text-[var(--color-moss)]">{t("vaRok")}: {ura(v.rok)}</p>
-              <div className="mt-2 flex gap-2">
-                {/* na vprašanje se odgovori z besedilom na kartici naloge: »Dovoli« tu nima pomena */}
-                {v.orodje === "vprasaj_lastnika" ? null : v.odrezano ? <p className="text-sm text-[var(--color-signal)]">{t("vaOdrezano")}</p> : (
-                  <button type="button" disabled={zaposlen} onClick={() => void odgovori(v, "dovoli")} className="rounded-full bg-[var(--color-ink)] px-4 py-1.5 text-sm text-[var(--color-paper)] disabled:opacity-50">
-                    {t("vaDovoli")}
-                  </button>
-                )}
-                <button type="button" disabled={zaposlen} onClick={() => void odgovori(v, "zavrni")} className="lina-gumb-majhen">
-                  {t("vaZavrni")}
-                </button>
-              </div>
-            </li>
-            );
-          })}
+          {odprta.map((v, i) => (
+            <VrsticaVprasanja key={v.id} v={v} katero={odprta.length > 1 ? vstavi(t("vaKatero"), { i: i + 1, n: odprta.length }) : ""} zaposlen={zaposlen} onOdgovor={(o) => void odgovori(v, o)} />
+          ))}
         </ul>
       )}
       {teki.map((x) => (
@@ -659,6 +666,46 @@ export function VprasanjaAgentaKartica({ fokus = 0, fokusId = "", onFokus }: { f
         </details>
       ))}
     </div>
+  );
+}
+
+/** Eno vprasanje. »Dovoli« velja sele, ko je bil cel predogled na zaslonu (isto pravilo kot zanka zaslona in telefon: potrditev.tsx); kratek je takoj. */
+export function VrsticaVprasanja({ v, katero, zaposlen, onOdgovor }: { v: JavnoVprasanje; katero: string; zaposlen: boolean; onOdgovor: (o: "dovoli" | "zavrni") => void }) {
+  // na vprašanje se odgovori z besedilom na kartici naloge: »Dovoli« tu nima pomena
+  const zaDovoli = v.orodje !== "vprasaj_lastnika" && !v.odrezano;
+  const predogled = v.predogled || v.orodje;
+  const p = useCelaPotrditev({ zeton: v.zgostitev, opis: predogled, zadnje: "", cilj: "" }, zaDovoli);
+  const stavek = v.orodje === "vprasaj_lastnika" ? t("orkCakaLastnika") : stavekDejanja(v.orodje, v.predogled, jezikVmesnika() === "en" ? "en" : "sl");
+  const ukaz = stavek ? null : ukazIzPredogleda(v.predogled);
+  return (
+    <li id={idElementaVprasanja(v.id)} tabIndex={-1} className="rounded-xl border border-[var(--color-rule)] p-3">
+      {katero ? <p className="mb-1 text-[0.8125rem] tabular-nums text-[var(--color-moss)]">{katero}</p> : null}
+      <p className="text-sm font-medium [overflow-wrap:anywhere]">
+        {stavek ?? (ukaz ? vstavi(t("vaZeliZagnati"), { orodje: v.orodje }) : v.orodje)}
+        {v.nevarno ? <span className="ml-2 text-[var(--color-signal)]">{t("vaNevarno")}: {v.razlogi.map((r) => (r === "neznano" && v.orodje === "kernel_ukaz" ? t2("vaNeznanUkaz") : t(RAZLOG_NEVARNOSTI[r]))).join(", ")}</span> : null}
+      </p>
+      {ukaz ? <code dir="ltr" className="mt-1 block whitespace-pre-wrap font-mono text-sm [overflow-wrap:anywhere] [unicode-bidi:bidi-override]">{ukaz}</code> : null}
+      {v.agentovaPredKoraki !== undefined ? <p className="mt-1 text-sm text-[var(--color-signal)]">{vstavi(t("vaAgentova"), { n: v.agentovaPredKoraki })}</p> : null}
+      {/* ne ObmocjePotrditve: njegov data-potrditev dok in skok bereta kot mesto odlocitve zanke zaslona */}
+      <div ref={p.obmocje} role="group" tabIndex={0} aria-label={t2("potrBesedilo")} className={`mt-2 overflow-auto whitespace-pre-wrap break-all font-mono text-xs ${p.vse ? "" : "max-h-48"}`}>
+        {/* lasten element: sicer bi bil pritisk na drsnik okvirja videti kot pritisk v besedilo in bi poteg do dna stel kot branje */}
+        <div><BesediloVprasanja besedilo={predogled} onBranje={zaDovoli ? p.onBranje : undefined} /></div>
+      </div>
+      {zaDovoli ? <VrsticaPotrditve p={p} /> : null}
+      <p className="mt-1 text-xs text-[var(--color-moss)]">{t("vaRok")}: {ura(v.rok)}</p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        {zaDovoli ? (
+          <VrataDovoli celo={p.celo}>
+            <button type="button" disabled={zaposlen} onClick={() => onOdgovor("dovoli")} className="min-h-[44px] min-w-[44px] rounded-full bg-[var(--color-ink)] px-4 text-sm text-[var(--color-paper)] disabled:opacity-50">
+              {t("vaDovoli")}
+            </button>
+          </VrataDovoli>
+        ) : v.odrezano ? <p className="text-sm text-[var(--color-signal)]">{t("vaOdrezano")}</p> : null}
+        <button type="button" disabled={zaposlen} onClick={() => onOdgovor("zavrni")} className="lina-gumb-majhen min-h-[44px] min-w-[44px]">
+          {t("vaZavrni")}
+        </button>
+      </div>
+    </li>
   );
 }
 

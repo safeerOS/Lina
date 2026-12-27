@@ -2265,6 +2265,8 @@ button.lina-domov-cip:hover { border-color: var(--color-moss); }
 .lina-potrditev-dovoli { display: inline-flex; flex-wrap: wrap; gap: .4rem; }
 .lina-potrditev-dovoli[inert] { opacity: .55; }
 .lina-potrditev-dopolnilo { flex: none; }
+/* skok z obvestila (obvestila-vprasanj.ts): miren obroc za 2 s, brez gibanja */
+.lina2 [data-poudarek] { outline: 3px solid var(--color-brass); outline-offset: 2px; }
 @media (width>900px) {
   /* korak caka odlocitev: zgornja vrsta (»Lina dela«) dobi vec visine kot koledar in klici */
   .lina-domov-kartice:has(.lina-dela[data-nacin="potrditev"]) { grid-template-rows: minmax(0, 1.8fr) minmax(0, 1fr); }

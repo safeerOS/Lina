@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { t2 } from "./besedila.ts";
-import { ciljKlikaObvestila, idElementaVprasanja, ID_NADZORA_ZANKE, moznostiObvestila, poisciKarticoZaslona, uskladiObvestila, type ObvestiloNamizja } from "./obvestila-vprasanj.ts";
+import { ciljKlikaObvestila, idElementaVprasanja, ID_NADZORA_ZANKE, izidOdgovora, moznostiObvestila, poisciKarticoZaslona, pokaziKartico, uskladiObvestila, zeOdgovorjeno, type ObvestiloNamizja } from "./obvestila-vprasanj.ts";
 
 function lazna() {
   const dnevnik: string[] = [];
@@ -55,8 +55,7 @@ test("B: besedilo je splosno (brez vsebine, poti in skrivnosti), »Ne moti« tih
 
 test("B: id kartice je ID vprasanja; zaslon gre na Domov (kartica potrditve), drugo na Racunalnik", () => {
   assert.equal(idElementaVprasanja("0123456789abcdef"), "lina-vprasanje-0123456789abcdef");
-  assert.deepEqual(ciljKlikaObvestila(false, "0123456789abcdef"), { stran: "racunalnik", element: "lina-vprasanje-0123456789abcdef" });
-  assert.deepEqual(ciljKlikaObvestila(true, "0123456789abcdef"), { stran: "domov", element: ID_NADZORA_ZANKE });
+  assert.deepEqual([ciljKlikaObvestila(false), ciljKlikaObvestila(true)], ["racunalnik", "domov"]);
 });
 
 test("B: kartica zanke se najde sele, ko je v drevesu; brez nje skok ne sme trditi, da je odprta", () => {
@@ -74,6 +73,26 @@ test("B: kartica zanke se najde sele, ko je v drevesu; brez nje skok ne sme trdi
   assert.equal(poisciKarticoZaslona(samoPlosca), plosca);
 });
 
+test("skok oznaci in fokusira TO kartico, oznaka po 2 s izgine", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const klici: string[] = [];
+  const e = { dataset: {} as Record<string, string>, scrollIntoView: () => klici.push("pomik"), focus: () => klici.push("fokus") };
+  pokaziKartico(e as unknown as HTMLElement);
+  assert.deepEqual([klici, e.dataset], [["pomik", "fokus"], { poudarek: "" }]);
+  t.mock.timers.tick(2000);
+  assert.deepEqual(e.dataset, {});
+});
+
+test("izid po odgovoru pride iz zapisa na strezniku, ne iz kliknjenega gumba", () => {
+  assert.equal(izidOdgovora({ stanje: "dovoljeno", kdo: "lastnik" }), "vaPoDovoljeno");
+  assert.equal(izidOdgovora({ stanje: "zavrnjeno", kdo: "lastnik" }), "vaPoZavrnjeno");
+  assert.equal(izidOdgovora({ stanje: "zavrnjeno", kdo: "dnevnik" }), "vaPoNiZapisa", "dovoljenje brez zapisa ni »Dovoljeno«");
+  for (const v of [undefined, { stanje: "caka", kdo: null } as const]) assert.deepEqual([izidOdgovora(v), zeOdgovorjeno(v)], [null, null]);
+  assert.equal(zeOdgovorjeno({ stanje: "dovoljeno", kdo: "naprava:abc" }), "vaZeNaNapravi");
+  assert.equal(zeOdgovorjeno({ stanje: "zavrnjeno", kdo: "lastnik" }), "vaZeVOknu");
+  for (const kdo of ["rok", "lina", "dnevnik", null]) assert.equal(zeOdgovorjeno({ stanje: "zavrnjeno", kdo }), null, "rok ali Lina ni lastnikov odgovor");
+});
+
 test("B: okvir caka na spremembo (brez 10-sekundnega povprasevanja), klik odpre kartico TEGA vprasanja in ne odloca", () => {
   const okvir = readFileSync(new URL("./okvir.tsx", import.meta.url), "utf8");
   assert.match(okvir, /cakajVprasanjaAgentovFn\(\{ data: \{ odkar: zap \} \}\)/);
@@ -83,10 +102,11 @@ test("B: okvir caka na spremembo (brez 10-sekundnega povprasevanja), klik odpre 
   assert.doesNotMatch(klik, /setOdpriPozornost|pojdiRef\.current\("domov"\)/, "klik ne gre vec samo na Domov / Čaka tebe");
   assert.doesNotMatch(klik, /odgovor|dovoli|Fn\(/i, "klik obvestila ne odloca in ne klice streznika");
   assert.match(okvir, /odpriKarticoRef\.current = \(id, zaslon\) => \{/);
-  assert.match(okvir, /ciljKlikaObvestila\(zaslon, id\)/);
-  assert.match(okvir, /setOdpriVprasanjeId\(id\)/);
-  assert.match(okvir, /pojdi\("racunalnik"\)/);
-  assert.match(okvir, /pojdi\(cilj\.stran\)/);
+  const skok = /odpriKarticoRef\.current = \(id, zaslon\) => \{([\s\S]*?)\n  \};/.exec(okvir)?.[1] ?? "";
+  assert.match(skok, /pojdi\(ciljKlikaObvestila\(zaslon\)\)/);
+  assert.match(skok, /setOdpriVprasanjeId\(id\)/);
+  assert.match(okvir, /if \(!fokusZanke \|\| aktivnaStran !== "domov"\) return;/, "skok ne prime plosce na prejsnji strani");
+  assert.match(okvir, /setFokusZanke\(0\);/, "porabljen skok ob poznejsi menjavi strani ne prestavi fokusa");
   assert.match(okvir, /poisciKarticoZaslona\(\)/, "skok na zanko pocaka, da je kartica v drevesu");
   const pogovor = readFileSync(new URL("./pogovor.tsx", import.meta.url), "utf8");
   assert.match(pogovor, /if \(odpriVprasanjeCas\) return;/, "skok z obvestila ima prednost pred sejo, ki caka");
@@ -95,7 +115,12 @@ test("B: okvir caka na spremembo (brez 10-sekundnega povprasevanja), klik odpre 
   const kartica = readFileSync(new URL("./racunalnik.tsx", import.meta.url), "utf8");
   assert.match(kartica, /id=\{idElementaVprasanja\(v\.id\)\}/);
   assert.match(kartica, /ukazIzPredogleda\(v\.predogled\)/, "berljiv ukaz je dodatek; predogled ostane cel");
-  assert.match(kartica, /\{v\.predogled\}/);
+  assert.match(kartica, /void osvezi\(\)\.then\(\(\) => setPrebranoZa\(fokus\)\)/, "skok najprej prebere sveze stanje");
+  assert.match(kartica, /\(fokusId && prebranoZa !== fokus\)\) return;/);
+  assert.match(kartica, /if \(vrstica\) pokaziKartico\(vrstica\);/);
+  assert.match(kartica, /if \(stevilka < branj\.current\.sprejeto\) return;/, "starejsi odgovor ne prepise novejsega");
+  assert.match(kartica, /const predogled = v\.predogled \|\| v\.orodje;/);
+  assert.match(kartica, /<BesediloVprasanja besedilo=\{predogled\}/);
   const zanka = readFileSync(new URL("./nadzor-zanke.tsx", import.meta.url), "utf8");
   assert.match(zanka, /id=\{ID_NADZORA_ZANKE\}/);
   const fn = readFileSync(new URL("../../lib/lina/functions.ts", import.meta.url), "utf8");
