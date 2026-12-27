@@ -111,12 +111,12 @@ const izArgumentov = (u: readonly string[]): string => u.map((a) => (/^[\p{L}\p{
 
 /** Ključi ukaza v JSON vnosu (zamisel: Agent HUD request-text.ts, Apache-2.0; koda je naša). ACP isti ukaz zapiše pod `command` in pod agentovim ključem. */
 const KLJUCI_UKAZA = ["command", "CommandLine", "commandLine", "command_line", "cmd", "script", "ukaz"] as const;
-/** Ob teh ključih `command` ni ves ukaz: argumenti ali vhod posebej, urejevalnik (`command: "create"` s potjo). */
-const KLJUCI_ARGUMENTOV = ["args", "arguments", "argv", "stdin", "path", "file_text"] as const;
+/** Ob ukazu smejo biti samo ti ključi. Vsak drug (argumenti, vhod, cilj, urejevalnik s potjo, izklop peskovnika) lahko spremeni, kaj se izvede. */
+const KLJUCI_OB_UKAZU: ReadonlySet<string> = new Set([...KLJUCI_UKAZA, "description", "timeout", "run_in_background", "cwd", "Cwd", "workdir", "variant", "mapa", "rok_s", "opozorilo_line"]);
 
 /**
  * Berljiv ukaz iz predogleda za kartico potrditve; samo dodatek, predogled ostane cel. `null` = ni ukaza ali ni jasno, kaj se izvede (različna
- * ukaza, argumenti posebej): prikaz dela ukaza bi lastnika zavedel. Ista pravila: VprasanjaLine.kt.
+ * ukaza, neznan ključ): prikaz dela ukaza bi lastnika zavedel. Ista pravila: VprasanjaLine.kt.
  */
 export function ukazIzPredogleda(predogled: string): string | null {
   let v: unknown;
@@ -127,7 +127,7 @@ export function ukazIzPredogleda(predogled: string): string | null {
   }
   if (!v || typeof v !== "object" || Array.isArray(v)) return null;
   const o = v as Record<string, unknown>;
-  if (KLJUCI_ARGUMENTOV.some((k) => o[k] !== undefined)) return null;
+  if (Object.keys(o).some((k) => !KLJUCI_OB_UKAZU.has(k))) return null;
   const ukazi = new Set(KLJUCI_UKAZA.filter((k) => o[k] !== undefined).map((k) => {
     const x = o[k];
     if (typeof x === "string") return obrezi(x);
@@ -136,6 +136,9 @@ export function ukazIzPredogleda(predogled: string): string | null {
   const [ukaz] = ukazi;
   return ukazi.size === 1 && ukaz ? vidno(ukaz) : null;
 }
+
+/** Vprašanje Linine naloge. Ime teka določi Lina, ne agent, zato si tuj agent z imenom Lininega orodja njenega stavka ne more izbrati. */
+export const jeLininaNaloga = (naloga: string): boolean => /^o-[a-f0-9]{16}$/.test(naloga);
 
 /** Kaj Lina želi, v enem stavku; `null` = drugo orodje ali neberljiv predogled (kartica pokaže obstoječi predogled). */
 export function stavekDejanja(orodje: string, predogled: string, jezik: "sl" | "en"): string | null {

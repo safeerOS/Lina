@@ -147,7 +147,14 @@ class VprasanjaLineTest {
             """{"command":"ls","cmd":"rm -rf ~"}""", """{"command":"ls","script":"rm x"}""", """{"command":"ls","command_line":"rm x"}""", """{"command":"ls","ukaz":["rm","x"]}""",
             """{"command":"git","args":["push","--force"]}""", """{"command":"git","argv":[]}""", """{"command":"ls","cmd":5}""", """{"ukaz":["ls",5]}""", """{"command":"ls","cmd":""}""",
             """{"command":"create","path":"~/.bashrc","file_text":"x"}""", """{"command":"python3","stdin":"import os"}""",
+            // zaprt seznam: kljuc, ki ga ne poznamo, lahko spremeni, kaj se izvede
+            """{"command":"ls","target":"~","delete_all":true}""", """{"command":"ls","dangerouslyDisableSandbox":true}""", """{"command":"ls","env":{"PATH":"/tmp"}}""", """{"command":"ls","__proto__":1}""", """{"ukaz":["reboot"],"naslov":"router.local"}""",
         )) assertNull(VprasanjaLine.ukazIzPredogleda(vnos), vnos)
+        // vnosi pravih agentov in Lininega Kernela ukaz obdrzijo
+        for (vnos in listOf(
+            """{"command":"ls","description":"Seznam","timeout":5000,"run_in_background":false}""", """{"command":"ls","variant":"Bash","cwd":"/d"}""", """{"command":"ls","CommandLine":"ls","Cwd":"/d"}""",
+            """{"command":"ls","workdir":"/d"}""", """{"opozorilo_line":"x","ukaz":["ls"],"mapa":"/d","rok_s":60}""",
+        )) assertEquals("ls", VprasanjaLine.ukazIzPredogleda(vnos), vnos)
         assertEquals("ls -la", VprasanjaLine.ukazIzPredogleda("""{"command":"ls -la","cmd":"ls -la"}"""))
         assertEquals("pwd", VprasanjaLine.ukazIzPredogleda("""{"command_line":"pwd"}"""))
     }

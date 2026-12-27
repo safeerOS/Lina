@@ -34,7 +34,7 @@ import { nejasenUrnik, razcleniUrnikRutine, vprasanjeRutine } from "@/lib/lina/o
 import { cakaLastnika, stanjeIzFazeOrkestratorja } from "@/lib/lina/openbot/task-groups.ts";
 import type { PovzetekTock, RazlogTocke } from "@/lib/lina/tocke-naloge.ts";
 import type { JavnoVprasanje, StanjeVprasanj } from "@/lib/lina/vprasanja-agentov.server.ts";
-import { stavekDejanja, ukazIzPredogleda } from "@/lib/lina/stavek-dejanja.ts";
+import { jeLininaNaloga, stavekDejanja, ukazIzPredogleda } from "@/lib/lina/stavek-dejanja.ts";
 import type { RazlogNevarnosti } from "@/lib/lina/vprasanja-agentov.ts";
 import type { FazaVodje, OpisNapake, RazlogVodje, VlogaNaloge, VodjaNaloge } from "@/lib/lina/claude-naloge-vodja.ts";
 import type { JavnaGradnja, JavnoStanjeGradenj } from "@/lib/lina/gradnje-github.server.ts";
@@ -675,7 +675,7 @@ export function VrsticaVprasanja({ v, katero, zaposlen, onOdgovor }: { v: JavnoV
   const zaDovoli = v.orodje !== "vprasaj_lastnika" && !v.odrezano;
   const predogled = v.predogled || v.orodje;
   const p = useCelaPotrditev({ zeton: v.zgostitev, opis: predogled, zadnje: "", cilj: "" }, zaDovoli);
-  const stavek = v.orodje === "vprasaj_lastnika" ? t("orkCakaLastnika") : stavekDejanja(v.orodje, v.predogled, jezikVmesnika() === "en" ? "en" : "sl");
+  const stavek = v.orodje === "vprasaj_lastnika" ? t("orkCakaLastnika") : jeLininaNaloga(v.naloga) ? stavekDejanja(v.orodje, v.predogled, jezikVmesnika() === "en" ? "en" : "sl") : null;
   const ukaz = stavek ? null : ukazIzPredogleda(v.predogled);
   return (
     <li id={idElementaVprasanja(v.id)} tabIndex={-1} className="rounded-xl border border-[var(--color-rule)] p-3">

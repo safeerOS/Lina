@@ -90,15 +90,15 @@ object VprasanjaLine {
 
     /** Kljuci ukaza v JSON vnosu (zamisel: Agent HUD request-text.ts, Apache-2.0; koda je nasa). Ista pravila: stavek-dejanja.ts. */
     private val KLJUCI_UKAZA = listOf("command", "CommandLine", "commandLine", "command_line", "cmd", "script", "ukaz")
-    /** Ob teh kljucih command ni ves ukaz: argumenti ali vhod posebej, urejevalnik (command: "create" s potjo). */
-    private val KLJUCI_ARGUMENTOV = listOf("args", "arguments", "argv", "stdin", "path", "file_text")
+    /** Ob ukazu smejo biti samo ti kljuci. Vsak drug (argumenti, vhod, cilj, urejevalnik s potjo, izklop peskovnika) lahko spremeni, kaj se izvede. */
+    private val KLJUCI_OB_UKAZU = KLJUCI_UKAZA.toSet() + setOf("description", "timeout", "run_in_background", "cwd", "Cwd", "workdir", "variant", "mapa", "rok_s", "opozorilo_line")
     private val PRESLEDKI = Regex(" {8,}")
     private val GOL_ARGUMENT = Regex("^[\\p{L}\\p{N}_@%+=:,./~-]+$")
     private val PRELOM = Regex("\r\n?|[\n\u2028\u2029]")
 
     /**
      * Berljiv ukaz iz predogleda za okno potrditve; samo dodatek, predogled ostane cel. null = ni ukaza ali ni jasno, kaj se izvede (razlicna
-     * ukaza, argumenti posebej): prikaz dela ukaza bi lastnika zavedel.
+     * ukaza, neznan kljuc): prikaz dela ukaza bi lastnika zavedel.
      */
     fun ukazIzPredogleda(predogled: String): String? {
         val o = try {
@@ -106,7 +106,7 @@ object VprasanjaLine {
         } catch (_: Exception) {
             null
         } ?: return null
-        if (KLJUCI_ARGUMENTOV.any { it in o }) return null
+        if (o.keys.any { it !in KLJUCI_OB_UKAZU }) return null
         val ukazi = KLJUCI_UKAZA.mapNotNull { o[it] }.map { x ->
             niz(x)?.trim(' ', '\t', '\r', '\n') ?: (x as? JsonArray)?.map { niz(it) ?: return null }?.takeIf { u -> u.any(String::isNotBlank) }?.let(::izArgumentov).orEmpty()
         }.toSet()

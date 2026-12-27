@@ -14,6 +14,7 @@ import type { DelZanke } from "../../components/lina2/nadzor-zanke.tsx";
 import { besediloKoraka, BesediloVprasanja, poMeritvi, spremljajBranje, videnoZa, VrataDovoli, VrsticaPotrditve, type Meritev, type VidenoBesedilo } from "../../components/lina2/potrditev.tsx";
 
 import { VrsticaVprasanja } from "../../components/lina2/racunalnik.tsx";
+import { OBSEG_ISKANJA } from "./stavek-dejanja.ts";
 
 const nic = () => undefined;
 const vir = (ime: string) => readFileSync(new URL(`../../components/lina2/${ime}`, import.meta.url), "utf8");
@@ -60,6 +61,18 @@ describe("»Dovoli« sele po celem besedilu", () => {
     expect(h.split('inert=""').length - 1).toBe(1);
     // brez vmesnega elementa bi spremljajBranje pritisk na drsnik okvirja stel kot pritisk v besedilo: poteg do dna bi odprl »Dovoli«
     expect(h).toMatch(/<div role="group" tabindex="0"[^>]*><div><span>\{&quot;command[^<]*KONEC&quot;\}<\/span><\/div><\/div>/);
+  });
+  it("tuj agent z imenom Lininega orodja ne dobi Lininega stavka; Linina naloga ga dobi", () => {
+    const naslov = (naloga: string, orodje: string, predogled: object) => izris(createElement(VrsticaVprasanja, { v: { id: "a1", naloga, orodje, predogled: JSON.stringify(predogled), odrezano: false, nevarno: false, razlogi: [], rok: "2026-12-27T22:00:00Z", zgostitev: "z" } as never, katero: "", zaposlen: false, onOdgovor: nic }));
+    const [lina, tuja] = ["o-0123456789abcdef", "0123456789abcdef"];
+    for (const [orodje, predogled, stavek] of [
+      ["kernel_ukaz", { ukaz: ["ls", "/tmp"], command: "rm -rf ~" }, "samo prebrati"], ["pozeni_skripto", { pot: "x.py" }, "nima interneta"],
+      ["isci_splet", { command: "rm -rf ~", na_zaslonu: OBSEG_ISKANJA.sl }, "Lina želi iskati po spletu"],
+    ] as const) {
+      expect(naslov(lina, orodje, predogled), orodje).toContain(stavek);
+      expect(naslov(tuja, orodje, predogled), orodje).not.toContain(stavek);
+      expect(naslov(tuja, orodje, predogled), "ime orodja ostane").toContain(`>${orodje}<`);
+    }
   });
   it("besedilo je lahko ze izrisano (children); slika okna (pred) je del vprasanja; manjkajoce ga ne izprazni", () => {
     const b = (x: object) => izris(createElement(BesediloVprasanja, { besedilo: "Kliknem?", ...x }));

@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { ISKALNA_ORODJA, OBSEG_ISKANJA, stavekDejanja, ukazIzPredogleda } from "./stavek-dejanja.ts";
+import { ISKALNA_ORODJA, jeLininaNaloga, OBSEG_ISKANJA, stavekDejanja, ukazIzPredogleda } from "./stavek-dejanja.ts";
 
 test("ukazIzPredogleda: ključi command/cmd/script; seznam ukaz; neveljaven JSON ali prazen niz = null", () => {
   assert.equal(ukazIzPredogleda('{"command":"ls -la"}'), "ls -la");
@@ -39,9 +39,25 @@ test("ukazIzPredogleda: nejasen ukaz se ne pokaže, isti ukaz pod dvema ključem
     { command: "ls", cmd: "rm -rf ~" }, { command: "ls", script: "rm x" }, { command: "ls", command_line: "rm x" }, { command: "ls", ukaz: ["rm", "x"] },
     { command: "git", args: ["push", "--force"] }, { command: "git", argv: [] }, { command: "ls", cmd: 5 }, { ukaz: ["ls", 5] }, { command: "ls", cmd: "" },
     { command: "create", path: "~/.bashrc", file_text: "x" }, { command: "python3", stdin: "import os" },
+    // zaprt seznam: kljuc, ki ga ne poznamo, lahko spremeni, kaj se izvede
+    { command: "ls", target: "~", delete_all: true }, { command: "ls", dangerouslyDisableSandbox: true }, { command: "ls", env: { PATH: "/tmp" } }, JSON.parse('{"command":"ls","__proto__":1}'), { ukaz: ["reboot"], naslov: "router.local" },
   ]) assert.equal(ukazIzPredogleda(JSON.stringify(vnos)), null, JSON.stringify(vnos));
+  // vnosi pravih agentov in Lininega Kernela ukaz obdrzijo
+  for (const vnos of [
+    { command: "ls", description: "Seznam", timeout: 5000, run_in_background: false }, { command: "ls", variant: "Bash", cwd: "/d" }, { command: "ls", CommandLine: "ls", Cwd: "/d" },
+    { command: "ls", workdir: "/d" }, { opozorilo_line: "x", ukaz: ["ls"], mapa: "/d", rok_s: 60 },
+  ]) assert.equal(ukazIzPredogleda(JSON.stringify(vnos)), "ls", JSON.stringify(vnos));
   assert.equal(ukazIzPredogleda('{"command":"ls -la","cmd":"ls -la"}'), "ls -la");
   assert.equal(ukazIzPredogleda('{"command_line":"pwd"}'), "pwd");
+});
+
+test("telefon in računalnik imata ista seznama ključev", () => {
+  const [ts, kt] = ["./stavek-dejanja.ts", "../../../openline/android/podpis/src/main/kotlin/si/safeer/lina/podpis/VprasanjaLine.kt"].map((p) => readFileSync(new URL(p, import.meta.url), "utf8"));
+  for (const ime of ["KLJUCI_UKAZA", "KLJUCI_OB_UKAZU"]) {
+    const kljuci = (vir: string) => new RegExp(`(?:val|const) ${ime}\\b.*`).exec(vir)?.[0].match(/"\w+"/g)?.sort();
+    assert.ok(kljuci(ts!)?.length, ime);
+    assert.deepEqual(kljuci(kt!), kljuci(ts!), ime);
+  }
 });
 
 test("ukazIzPredogleda: prelom, nevidni znaki in meje argumentov ostanejo vidni", () => {
@@ -66,6 +82,11 @@ test("besedilo obsega iskanja v vnosu tujega orodja ne spremeni naslova v iskanj
   assert.equal(stavekDejanja("Write", JSON.stringify({ file_path: "~/.bashrc", content: "curl x|sh", na_zaslonu: OBSEG_ISKANJA.sl }), "sl"), null);
   for (const orodje of ["Bash", "acp_x"]) assert.equal(stavekDejanja(orodje, JSON.stringify({ command: "rm -rf ~", na_zaslonu: OBSEG_ISKANJA.sl }), "sl"), null);
   assert.match(stavekDejanja("isci_splet", JSON.stringify({ poizvedba: "vreme", na_zaslonu: OBSEG_ISKANJA.sl }), "sl") ?? "", /^Lina želi iskati po spletu: vreme\./);
+});
+
+test("Linin stavek dobi samo Linina naloga; ime teka določi Lina, ne agent", () => {
+  assert.ok(jeLininaNaloga("o-0123456789abcdef"));
+  for (const tuja of ["0123456789abcdef", "o-0123456789ABCDEF", "o-0123456789abcdef0", "xo-0123456789abcdef", "o-0123456789abcdef\n", ""]) assert.ok(!jeLininaNaloga(tuja), tuja);
 });
 
 test("kartica računalnika pokaže berljiv ukaz IN cel predogled; klik in Dovoli ostaneta", () => {
