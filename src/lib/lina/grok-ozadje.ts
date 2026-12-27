@@ -66,6 +66,15 @@ export function ciljPosrednika(glava: string): { gostitelj: string; vrata: 443 }
   return (GROK_GOSTITELJI as readonly string[]).includes(g) ? { gostitelj: g, vrata: 443 } : null;
 }
 
+/** Osvezitev prijave prek posrednika ne gre: agent ima prijavo samo za branje in bi nov zeton, ki starega razveljavi, izgubil. */
+const PRIJAVNI_STREZNIK = /^(?:auth|oauth2?|login|accounts|sso|id)\./;
+/** OpenCode zna vec deset ponudnikov, zato seznama gostiteljev ni: javno ime na vratih 443 (zasebne naslove zavrne poveziJavno). */
+export function ciljJavni(glava: string): { gostitelj: string; vrata: 443 } | null {
+  const m = /^CONNECT ((?:[A-Za-z0-9-]{1,63}\.){1,8}[A-Za-z][A-Za-z0-9-]{1,62}):443 HTTP\/1\.[01]\r?$/.exec(glava.split("\n")[0] ?? "");
+  const g = m?.[1]!.toLowerCase();
+  return g && !PRIJAVNI_STREZNIK.test(g) ? { gostitelj: g, vrata: 443 } : null;
+}
+
 /**
  * Posredovalnik v peskovniku (node -e; argv: <vticnica> <program> <argumenti...>). Ne odloca nicesar: vse povezave gredo na vticnico, kjer
  * seznam preveri Lina zunaj peskovnika. Koda izhoda = koda Groka (signal -> 128 + st.); SIGTERM/SIGINT/SIGHUP gre otroku.
@@ -77,7 +86,7 @@ const s = net.createServer((c) => { const u = net.connect(vticnica); c.pipe(u); 
 s.on("error", (e) => { console.error("Lina: posredovalnik omrezja ni zagnan: " + e.code); process.exit(126); });
 s.listen(${VRATA_POSREDNIKA}, "127.0.0.1", () => {
   const p = "http://127.0.0.1:${VRATA_POSREDNIKA}";
-  const env = { ...process.env, ELECTRON_RUN_AS_NODE: undefined, HTTPS_PROXY: p, HTTP_PROXY: p, ALL_PROXY: p, https_proxy: p, http_proxy: p, all_proxy: p, NO_PROXY: "", no_proxy: "" };
+  const env = { ...process.env, ELECTRON_RUN_AS_NODE: undefined, HTTPS_PROXY: p, HTTP_PROXY: p, ALL_PROXY: p, https_proxy: p, http_proxy: p, all_proxy: p, NO_PROXY: "127.0.0.1,localhost", no_proxy: "127.0.0.1,localhost" };
   const o = spawn(program, args, { stdio: "inherit", env });
   for (const g of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(g, () => o.kill(g));
   o.on("error", () => process.exit(127));
@@ -147,9 +156,11 @@ export type IzidGroka = {
 // razlicic in prazne crke (drugi slepi pregled); izpis je ena vrstica, zato tudi tabulator
 const NADZORNI = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\uFE00-\uFE0F\u034F\u115F\u1160\u3164\uFFA0\u{E0100}-\u{E01EF}]/gu;
 
+/** Ukazi terminala (barve): brez tega bi za izbrisanim znakom ESC ostal »[31m«. */
+const BARVE = /\u001b\[[0-9;?]*[A-Za-z]/g;
 /** Vrstica izpisa agenta za prikaz ali model: brez nadzornih znakov in oznak z ucinkom ([[ -> [), skrivnosti zakrite, z mejo dolzine. */
 export function ocistiIzpis(v: string, dom?: string, meja = NAJVEC_ZNAKOV_ZADNJE): { besedilo: string; zadetki: ZadetekSkrivnosti[] } {
-  const brez = v.replace(NADZORNI, "").replace(/\[\[+/g, "[").replace(/\]\]+/g, "]").trim();
+  const brez = v.replace(BARVE, "").replace(NADZORNI, "").replace(/\[\[+/g, "[").replace(/\]\]+/g, "]").trim();
   const z = zakrijZaPosiljanje(brez, dom);
   return { besedilo: z.besedilo.slice(0, meja), zadetki: z.zadetki };
 }

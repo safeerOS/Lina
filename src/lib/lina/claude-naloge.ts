@@ -53,6 +53,8 @@ export const RAZLOGI = [
   "kopija", "izvirnik", "zaposleno", "ni-zdruzitve",
   // naloga 59: agent v ozadju se je koncal brez porocila (izid v dnevniku teka)
   "ozadje-konec",
+  // agent ACP je bil ustavljen (krsitev, cas) ali ni koncal, porocilo pa je: dela Lina ne prevzame sama
+  "agent-ustavljen",
   // naloga 60: naloga caka na vejo tekoce naloge z istimi datotekami (odcep) ali na prostor na disku za kopijo; mapa ni Linina kopija
   "caka-odcep", "prostor", "ni-lina-kopija",
   // NALOGA-76: Linina zaveza ali »Ustavi vse« je zavrnila zagon (vrata-dejanj.server.ts)
@@ -82,6 +84,8 @@ export type ZapisNaloge = {
   pid?: number;
   /** Cas zagona procesa terminala (/proc/<pid>/stat polje 22, pregled 0225 B8); brez njega (Windows) se preveri samo PID. */
   pidZagon?: string;
+  /** Agent ACP: izid je zapisan (»koncano«) ali se ni (»tece«; po ponovnem zagonu Line pomeni prekinjeno delo). */
+  acp?: "tece" | "koncano";
   /** dev:ino mape naloge ob zagonu (N4): porocilo se bere samo iz iste mape. */
   mapaId?: string;
   /** Agent (24. 11. 2026); brez polja = claude (zapisi pred razsiritvijo). */
@@ -476,7 +480,7 @@ export const OPIS_AGENTOV: Readonly<Record<AgentId, OpisAgenta>> = {
   agy: { ime: "Antigravity", program: "agy", kanal: false, zacetniPoziv: true, omejeneMape: true, nastavitve: [".gemini"] },
   // opencode 1.19.5: »opencode [project]  start opencode tui [default]«, »--prompt  prompt to use«
   opencode: {
-    ime: "opencode (Gemini)", program: "opencode", kanal: false, zacetniPoziv: true, omejeneMape: true,
+    ime: "OpenCode", program: "opencode", kanal: false, zacetniPoziv: true, omejeneMape: true,
     nastavitve: [".config/opencode", ".local/share/opencode", ".local/state/opencode", ".cache/opencode"],
   },
   // OpenAI Codex CLI: »codex [prompt]« - privzeto interaktivno
@@ -490,7 +494,7 @@ export const OPIS_AGENTOV: Readonly<Record<AgentId, OpisAgenta>> = {
   // pi 1.4.0: »# Interactive mode with initial prompt: pi "List all .ts files in src/"«
   pi: { ime: "Pi", program: "pi", kanal: false, zacetniPoziv: true, omejeneMape: false },
   // grok 1.0.13: »[PROMPT] Initial prompt for the interactive session« - interaktivno v terminalu (lastnik potrdi vsako dejanje)
-  grok: { ime: "Grok Build (terminal)", program: "grok", kanal: false, zacetniPoziv: true, omejeneMape: false, prijava: ["models"] },
+  grok: { ime: "Grok Build", program: "grok", kanal: false, zacetniPoziv: true, omejeneMape: false, prijava: ["models"] },
   // grok 1.0.13: »-p, --single <PROMPT> Single-turn prompt« z --max-turns izvede celo nalogo v enem pozivu (naloga 59, grok-ozadje.ts)
   "grok-ozadje": { ime: "Grok Build (v ozadju)", program: "grok", kanal: false, zacetniPoziv: true, omejeneMape: false, prijava: ["models"], ozadje: true },
 };

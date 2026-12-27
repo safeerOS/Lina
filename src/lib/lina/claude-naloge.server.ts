@@ -133,8 +133,11 @@ import { jeTveganoDejanje } from "./dovoljenja-podobne.ts";
 import { ustavljenoVse, vrataDejanja } from "./vrata-dejanj.server.ts";
 import { presodiDejanje } from "./zaveza.ts";
 import { zazeniVLini } from "./vprasanja-agentov.server.ts";
-import { GROK_DOVOLJENO, MAPA_OMREZJA_V_PESKOVNIKU, argvGrokOzadje, mapaSejeGroka, ukazZPosredovalnikom } from "./grok-ozadje.ts";
-import { potiTeka, ustaviGrokVOzadju, zazeniGrokVOzadju } from "./grok-ozadje.server.ts";
+import { NASTAVITVE_GROKA, OKOLJE_OPENCODE, argvAcp, jeAgentAcp, type AgentAcp } from "./acp-odjemalec.ts";
+import type { IzidAcp } from "./acp-odjemalec.ts";
+import { teceAcp, ustaviAcp, zazeniAcp } from "./acp-odjemalec.server.ts";
+import { GROK_DOVOLJENO, MAPA_OMREZJA_V_PESKOVNIKU, PRAVILO_GROKA, argvGrokOzadje, ciljJavni, mapaSejeGroka, ukazZPosredovalnikom } from "./grok-ozadje.ts";
+import { potiTeka, ustaviGrokVOzadju, zazeniGrokVOzadju, poveziJavno, zazeniPosrednikGroka } from "./grok-ozadje.server.ts";
 import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 export const DATOTEKA_STANJA = "claude-naloge.json";
@@ -268,6 +271,8 @@ export type Odvisnosti = {
    */
   zazeniVLini?: (root: string, naloga: string, program: string, poziv: string, cwd: string, okolje: NodeJS.ProcessEnv) => Promise<number>;
   /** Naloga 59: zagon agenta v ozadju (ukaz = peskovnik + program + argv); privzeto zazeniGrokVOzadju. */
+  /** Agenti ACP (acp-odjemalec.ts): brez terminala, vprasanja v Lini. Kdor poda svoj »zazeni«, dobi terminal kot prej. */
+  zazeniAcp?: typeof zazeniAcp;
   zazeniOzadje?: (root: string, naloga: string, ukaz: readonly string[], cwd: string, okolje: NodeJS.ProcessEnv, obKoncu?: () => void) => Promise<number>;
 };
 
@@ -282,6 +287,8 @@ export type JavnaNaloga = {
   ustvarjeno: string;
   potrjeno: string | null;
   razlog: RazlogNaloge | null;
+  /** Agent ACP tece v tem procesu Line: lastnik ga lahko ustavi. */
+  ustavljiva?: true;
   porocilo: string | null;
   pogoj: Pogoj | null;
   ocena: { konec: string; groba: boolean } | null;
@@ -1001,6 +1008,56 @@ async function ovojPeskovnika(root: string, agent: AgentId, z: ZapisNaloge, delo
 }
 
 /**
+ * V izvirniku je git samo za branje: nastavitev v .git (config, hooks, commondir) bi ob naslednjem lastnikovem ukazu git tekla zunaj peskovnika.
+ * Vezan je cel .git (tudi datoteka delovnega drevesa), ker se priklopna tocka ne da preimenovati. Podmoduli imajo svoj .git, git status v
+ * izvirniku pa jih obisce: vezana je njihova vrhnja mapa.
+ */
+async function gitSamoZaBranje(mapa: string): Promise<string[]> {
+  const git = path.join(mapa, ".git");
+  const vrsta = await lstat(git).catch(() => null);
+  if (!vrsta) return [];
+  // povezave bwrap ne zavaruje: agent bi jo preimenoval in naredil svoj .git
+  if (vrsta.isSymbolicLink()) throw new ClaudeNalogaNapaka("peskovnik");
+  const podmoduli = [...(await readFile(path.join(mapa, ".gitmodules"), "utf8").catch(() => "")).matchAll(/^\s*path\s*=\s*"?([^/"\n]+)/gm)].map((m) => path.join(mapa, m[1]!.trim()));
+  return [git, ...new Set(podmoduli.filter((p) => path.dirname(p) === mapa && existsSync(p)))].flatMap((p) => ["--ro-bind", p, p]);
+}
+
+/** Prijava agenta ACP v domu; edino, kar agent iz lastnikovega doma vidi (samo za branje). */
+const PRIJAVA_ACP: Readonly<Record<AgentAcp, string>> = { opencode: ".local/share/opencode/auth.json", grok: ".grok/auth.json" };
+
+/**
+ * Peskovnik agenta ACP: dom, /mnt, /media in podatki Line so prazni, agent dobi samo prijavo za branje, svoj program in nastavitve, ki jih
+ * napise Lina (nikoli lastnikovih: te lahko dovolijo dejanja brez vprasanja). Zapisljiva je samo delovna mapa naloge.
+ * shortcut: orodja iz doma (nvm, cargo) agent ne vidi in potekle prijave ne osvezi; dodaj jih, ko jih bo naloga potrebovala.
+ */
+async function ovojAcp(root: string, agent: AgentAcp, program: string, z: ZapisNaloge, delovna: string, s: Stanje, o: Odvisnosti): Promise<string[]> {
+  const bwrap = programPeskovnika(o.najdi ?? ((ime: string) => najdiNaPoti(ime)), o.platforma ?? platformaZdaj());
+  if (!bwrap) throw new ClaudeNalogaNapaka("peskovnik");
+  const dom = (await kanonicna(o.dom ?? homedir())) ?? (o.dom ?? homedir());
+  const prijava = path.join(dom, PRIJAVA_ACP[agent]);
+  if (!(await lstat(prijava).catch(() => null))?.isFile()) throw new ClaudeNalogaNapaka("agent-ni-pripravljen");
+  // dom drugih uporabnikov in priklopi agenta ne zanimajo; program, ki je tam, dobi svojo vezavo
+  const praznePoti = [...new Set([...KORENI_UPORABNIKA, ...(await vrhoviTujihPriklopov()), "/timeshift", dom])].filter((p) => existsSync(p) && !lstatSync(p).isSymbolicLink());
+  const programi = [(await kanonicna(program)) ?? program, await kanonicna(process.execPath)].filter((p): p is string => !!p && vPrepovedani(p, praznePoti));
+  const nastavitve: string[] = [];
+  if (agent === "grok") {
+    const mapa = path.join(root, "acp");
+    await mkdir(mapa, { recursive: true, mode: 0o700 });
+    const datoteka = path.join(mapa, "grok.toml");
+    await writeFile(datoteka, NASTAVITVE_GROKA, { mode: 0o600 });
+    nastavitve.push("--ro-bind", datoteka, path.join(dom, ".grok", "config.toml"));
+  }
+  nastavitve.push("--ro-bind", potiTeka(root, z.id).omrezje, MAPA_OMREZJA_V_PESKOVNIKU);
+  const git = await kanonicna(path.join(z.mapa, ".git"));
+  const ukaz = [
+    bwrap, ...osnovaPeskovnika(), ...praznePoti.flatMap((p) => ["--tmpfs", p]),
+    ...(await prekrij([root])), "--ro-bind", prijava, prijava, ...programi.flatMap((p) => ["--ro-bind", p, p]), ...(z.kopija && git ? ["--ro-bind", git, git] : []),
+    "--bind", delovna, delovna, ...nastavitve, ...(z.kopija ? [] : await gitSamoZaBranje(delovna)), ...(await prekrij(await prepovedaneInKljuci(root, s))),
+  ];
+  return [...ukaz, ...(await maskeVticnic(ukaz)), "--chdir", delovna, "--"];
+}
+
+/**
  * Naloga 59: Grok v ozadju. Iz ~/.grok samo GROK_DOVOLJENO in mapa programa, samo za branje (N10: zapis bi se izvedel zunaj peskovnika ob
  * naslednjem interaktivnem zagonu; naloga 97d/7: ostalo - tudi vticnica vodje, dnevniki, agent_id, worktrees.db - je prazen tmpfs);
  * zapisljiva je samo mapa seje za to kopijo (-p se ne poveze na vodjo zunaj peskovnika; argv ima --leader-socket v /tmp peskovnika).
@@ -1293,7 +1350,11 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
   if (vrata.odlocitev === "zavrni" || (vrata.odlocitev === "vprasaj" && z.vloga !== undefined)) throw new ClaudeNalogaNapaka("zaveza");
   // naloga 59: agent v ozadju ne potrebuje terminala
   const ozadje = OPIS_AGENTOV[agent].ozadje === true;
-  const razlog = ozadje ? null : razlogTerminala(o);
+  // agent ACP tece v Lini v peskovniku; Grok brez bwrap (macOS, Windows) ostane v terminalu, opencode brez njega ne tece (omejeneMape)
+  const acp = jeAgentAcp(agent) && programPeskovnika(o.najdi ?? ((ime: string) => najdiNaPoti(ime)), o.platforma ?? platformaZdaj())
+    ? (o.zazeniAcp ?? (o.zazeni ? null : zazeniAcp))
+    : null;
+  const razlog = ozadje || acp ? null : razlogTerminala(o);
   if (razlog) throw new ClaudeNalogaNapaka(razlog);
   const program = await agentZaNalogo(agent, s, o, root);
   // Opozorilo ob prvem zagonu (lastnik 24. 11. 2026): brez potrditve »Razumem« Lina ne zazene nobenega agenta (tudi iz razporejevalnika).
@@ -1350,7 +1411,7 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
   if (z.kopija !== undefined && !vDelu(root, z.kopija)) throw new ClaudeNalogaNapaka("kopija");
   const delovna = z.kopija ?? z.mapa;
   // A4: agent z omejenimi mapami samo v peskovniku (tudi s praznim seznamom prepovedanih); pred NALOGA.md, da zavrnitev ne pusti sledi
-  const peskovnik = OPIS_AGENTOV[agent].omejeneMape || ozadje ? await ovojPeskovnika(root, agent, z, delovna, s, o) : [];
+  const peskovnik = acp && jeAgentAcp(agent) ? await ovojAcp(root, agent, program, z, delovna, s, o) : OPIS_AGENTOV[agent].omejeneMape || ozadje ? await ovojPeskovnika(root, agent, z, delovna, s, o) : [];
   if (ozadje && (z.kopija === undefined || !peskovnik.length)) throw new ClaudeNalogaNapaka("peskovnik");
 
   // slepi pregled: pregledovalec dobi samo diff (brez pregleda projekta in spomina prejsnjih nalog)
@@ -1386,7 +1447,7 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
   const vLini = agent === "claude" && !peskovnik.length && !jeWindows(o.platforma ?? platformaZdaj())
     ? (o.zazeniVLini ?? (o.zazeni ? null : zazeniVLini))
     : null;
-  if (!ozadje && ("razlog" in terminal || !argv)) throw new ClaudeNalogaNapaka("ni-terminala");
+  if (!ozadje && !acp && ("razlog" in terminal || !argv)) throw new ClaudeNalogaNapaka("ni-terminala");
   z.potrjeno = zdaj.toISOString();
   z.mapaId = await idMape(mapaNaloge);
   const ocena = ocenaTrajanja(s.naloge, agent, z.besedilo.length);
@@ -1414,12 +1475,15 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
       // naloga 72: v paketu je process.execPath Electron (lupina/main.js), posredovalnik -e zato potrebuje ELECTRON_RUN_AS_NODE (grok ga ne dobi)
       ? await zazeniOzadje(root, z.id, [...peskovnik, ...ukazZPosredovalnikom(process.execPath, program, argvGrokOzadje(pozivZaClaude(z.id), delovna))], delovna,
         { ...okoljeZaAgenta(), ...(process.env.ELECTRON_RUN_AS_NODE ? { ELECTRON_RUN_AS_NODE: "1" } : {}) }, () => void konecOzadja(root, z.id))
+      : acp && jeAgentAcp(agent)
+        ? await zazeniAgentaAcp(root, z, agent, acp, peskovnik, program, delovna)
       : vLini
         ? await vLini(root, z.id, program, pozivZaClaude(z.id), delovna, okoljeZaAgenta())
         : "razlog" in terminal || !argv
           ? Promise.reject(new ClaudeNalogaNapaka("ni-terminala"))
           : await (o.zazeni ?? privzetiZagonTerminala)(terminal.program, [...terminal.predpona, ...peskovnik, program, ...argv], delovna, okoljeZaAgenta());
     z.stanje = "tece";
+    if (acp && jeAgentAcp(agent)) z.acp = "tece";
     if (typeof pid === "number") {
       z.pid = pid;
       z.pidZagon = (o.casZagona ?? casZagonaProcesa)(pid) ?? undefined;
@@ -1431,17 +1495,37 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
   await zapisi(root, s);
 }
 
+async function zazeniAgentaAcp(root: string, z: ZapisNaloge, agent: AgentAcp, zazeni: typeof zazeniAcp, peskovnik: readonly string[], program: string, delovna: string): Promise<number> {
+  const resnicni = (await kanonicna(program)) ?? program;
+  const poziv = `${pozivZaClaude(z.id)}${z.kopija ? ` ${PRAVILO_GROKA}` : ""}`;
+  const m = { ime: OPIS_AGENTOV[agent].ime, obKoncu: (i: IzidAcp) => konecOzadja(root, z.id, i) };
+  // Agent nima omrezja gostitelja: ven samo prek Lininega posrednika (naloga 70), ki mora teci pred peskovnikom. »opencode acp« odpre tudi
+  // streznik HTTP brez gesla (izmerjeno); v lastnem omreznem prostoru ga drugi programi na racunalniku ne dosezejo.
+  const omrezje = potiTeka(root, z.id).omrezje;
+  await mkdir(path.dirname(omrezje), { recursive: true, mode: 0o700 });
+  const posrednik = agent === "grok" ? await zazeniPosrednikGroka(omrezje) : await zazeniPosrednikGroka(omrezje, poveziJavno(), ciljJavni);
+  const okolje = { ...okoljeZaAgenta(), ...(agent === "opencode" ? OKOLJE_OPENCODE : {}), ...(process.env.ELECTRON_RUN_AS_NODE ? { ELECTRON_RUN_AS_NODE: "1" } : {}) };
+  return await zazeni(root, z.id, [...peskovnik, ...ukazZPosredovalnikom((await kanonicna(process.execPath)) ?? process.execPath, resnicni, argvAcp(agent))], delovna, okolje, poziv, { ...m, zapri: posrednik.zapri });
+}
+
 /**
  * Naloga 59: konec agenta v ozadju je gotov (izhod procesa). Brez porocila naloga ne sme zasedati mesta do roka 2 h (stejeMedHkratne):
- * stanje »napaka«, razlog »ozadje-konec«, vodja k lastniku; s porocilom ostane obicajna pot (razporejevalnik: koncano/nepopolno, vodja).
+ * stanje »napaka«, razlog »ozadje-konec«, vodja k lastniku. Agenta ACP, ki ga je Lina ustavila ali se je ustavil sam, tudi porocilo ne resi:
+ * delo po krsitvi ne sme v pregled in zdruzitev. Sicer s porocilom ostane obicajna pot (razporejevalnik: koncano/nepopolno, vodja).
  */
-async function konecOzadja(root: string, id: string): Promise<void> {
+async function konecOzadja(root: string, id: string, izid?: IzidAcp): Promise<void> {
   await vVrsti(root, async () => {
     const s = await preberi(root);
     const z = s.naloge.find((n) => n.id === id);
-    if (!z || (z.stanje !== "tece" && z.stanje !== "zaganja") || (await preberiPorocilo(root, z))) return;
+    if (!z || (z.stanje !== "tece" && z.stanje !== "zaganja")) return;
+    const porocilo = await preberiPorocilo(root, z);
+    if (porocilo && izid?.uspeh !== false) {
+      if (!z.acp) return;
+      z.acp = "koncano";
+      return await zapisi(root, s);
+    }
     z.stanje = "napaka";
-    z.razlog = "ozadje-konec";
+    z.razlog = porocilo ? "agent-ustavljen" : "ozadje-konec";
     // delo v kopiji ostane: odloci lastnik (koncna faza, zato projekt ni zaklenjen v kopije); preklic pa je ze lastnikova odlocitev (prazno)
     if (z.vodja && !jeKoncnaFaza(z.vodja.faza)) vLastnika(z, "korak");
     await zapisi(root, s);
@@ -1869,7 +1953,14 @@ export async function korakRazporejevalnika(dir: string | undefined, o: Odvisnos
     for (const z of s.naloge) {
       if (z.stanje !== "tece" && z.stanje !== "zaganja") continue;
       const p = await porociloVSpomin(root, z);
-      const ziv = zivi(z, o.casZagona ?? casZagonaProcesa);
+      const ziv = teceAcp(root, z.id) || zivi(z, o.casZagona ?? casZagonaProcesa);
+      if (z.acp === "tece" && !ziv && z.stanje === "tece") {
+        // Lina se je med delom ustavila: izida agenta ni, zato porocilo ni dokaz, da je koncal
+        z.stanje = "napaka";
+        z.razlog = p ? "agent-ustavljen" : "ozadje-konec";
+        if (z.vodja && !jeKoncnaFaza(z.vodja.faza)) vLastnika(z, "korak");
+        continue;
+      }
       if (p && !terminalZaseda(z, ziv, zdaj)) {
         // A2: konec sele, ko je porocilo IN terminal ne dela (ziv PID ali neznan PID pred rokom). Cas = ko ga je razporejevalnik opazil,
         // nikoli mtime porocila (v rokah agenta: z njim bi premaknil zamujeno/zazeni ali skrcil oceno trajanja in s tem rok). Dogodek enkrat.
@@ -1963,14 +2054,15 @@ async function javno(root: string, s: Stanje, o: Odvisnosti, zdaj: Date): Promis
     const p = zagnana ? await porociloVSpomin(root, z) : null;
     const nacrt = zagnana && !!z.mapaId && (await preberiDatotekoNaloge(root, z, DATOTEKA_NACRTA, NAJVEC_BAJTOV_NACRTA, "preveri")) !== null;
     // A2: »koncano« samo, ko porocilo obstaja IN terminal ne dela (enako kot razporejevalnik)
-    const dela = terminalZaseda(z, zivi(z, casZagona), zdaj);
-    const konec = (z.stanje === "tece" || z.stanje === "zaganja") && p !== null && !dela;
+    const dela = teceAcp(root, z.id) || terminalZaseda(z, zivi(z, casZagona), zdaj);
+    const konec = (z.stanje === "tece" || z.stanje === "zaganja") && p !== null && !dela && z.acp !== "tece";
     // vmesnik lahko bere pred korakom razporejevalnika: ista preverba tock (zapise jo sele razporejevalnik)
     const izidTock = z.izidTock ?? (konec && z.tocke?.length ? await preveriTocke(root, z, p!.besedilo, o) : undefined);
     const stanje: StanjeNaloge = konec ? stanjeKonca(z, izidTock) : jePotekel(z, zdaj) ? "poteklo" : z.stanje;
     const koncal = stanje === "koncano" || stanje === "nepopolno";
     naloge.push({
       id: z.id, izvor: z.izvor, agent: z.agent ?? "claude", mapa: z.mapa, besedilo: z.besedilo, zgostitev: z.zgostitev, stanje,
+      ...(teceAcp(root, z.id) || osirotela(z, casZagona) ? { ustavljiva: true as const } : {}),
       ustvarjeno: z.ustvarjeno, potrjeno: z.potrjeno, razlog: z.razlog, porocilo: p?.besedilo ?? null, pogoj: z.pogoj ?? null,
       ocena: z.ocena ?? null, opomnik: z.opomnik ?? null, koncano: z.koncano ?? (konec ? zdaj.toISOString() : null), nacrt,
       kopija: z.kopija ?? null, vloga: z.vloga ?? null, za: z.za ?? null, vodja: z.vodja ?? null,
@@ -2441,15 +2533,19 @@ export async function ukazClaudeNalog(token: string | null, ukaz: unknown, dir?:
 }
 
 /** Preklic dodeljene ali zamujene naloge (tekoce naloge Lina ne ustavi: terminal zapre lastnik). */
+/** Naloga agenta ACP, ki je ostala »tece« po ponovnem zagonu Line: procesa ni vec, lastnik jo mora lahko preklicati. */
+const osirotela = (z: ZapisNaloge, casZagona: (pid: number) => string | null): boolean => z.stanje === "tece" && jeAgentAcp(z.agent ?? "claude") && Number.isInteger(z.pid) && !zivi(z, casZagona);
+
 async function preklici(root: string, id: unknown, tudiPredlog = false): Promise<void> {
   if (!jeIdNaloge(id)) throw new ClaudeNalogaNapaka("ni-najdeno");
   await vVrsti(root, async () => {
     const s = await preberi(root);
     // naloga 59 (P2): tekoco nalogo v ozadju (ni terminala, ki bi ga lastnik zaprl) preklic ustavi
     const ozadje = (n: ZapisNaloge) => (n.stanje === "tece" || n.stanje === "zaganja") && OPIS_AGENTOV[n.agent ?? "claude"]?.ozadje === true;
-    const z = s.naloge.find((n) => n.id === id && (n.stanje === "dodeljeno" || n.stanje === "zamujeno" || ozadje(n) || (tudiPredlog && n.stanje === "caka")));
+    const z = s.naloge.find((n) => n.id === id && (n.stanje === "dodeljeno" || n.stanje === "zamujeno" || ozadje(n) || teceAcp(root, n.id) || osirotela(n, casZagonaProcesa) || (tudiPredlog && n.stanje === "caka")));
     if (!z) throw new ClaudeNalogaNapaka("ni-najdeno");
     if (ozadje(z)) ustaviGrokVOzadju(root, z.id);
+    ustaviAcp(root, z.id);
     z.stanje = "preklicano";
     // preklicano delo se ne pregleda in ne zdruzi: faza vodje koncna, sicer bi vsaka nova naloga v projektu sla v kopijo (potrebujeKopijo)
     if (z.vodja && !jeKoncnaFaza(z.vodja.faza)) z.vodja.faza = "prazno";

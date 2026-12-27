@@ -9,9 +9,11 @@
 import { spawn } from "node:child_process";
 import { chmod, lstat, mkdir, open, writeFile } from "node:fs/promises";
 import net from "node:net";
-import { homedir } from "node:os";
+import { lookup } from "node:dns/promises";
+import { homedir, networkInterfaces } from "node:os";
 import path from "node:path";
 import { ownerExists } from "./auth.server.ts";
+import { jeZasebniIp } from "./splet.ts";
 import {
   NAJVEC_BAJTOV_DNEVNIKA,
   NAJVEC_BAJTOV_GLAVE,
@@ -77,13 +79,32 @@ export function potiTeka(root: string, naloga: string): { dnevnik: string; izid:
 const ROK_GLAVE_MS = 10_000;
 export const NAJVEC_POVEZAV = 64;
 export type Povezi = (gostitelj: string, vrata: number) => net.Socket;
+/** Javni naslovi tega racunalnika; pri IPv6 celo domace omrezje (/64), ker je tam vsaka naprava javno naslovljena. */
+export const domaciNaslov = (ip: string, vmesniki = networkInterfaces()): boolean =>
+  Object.values(vmesniki).flat().some((v) => {
+    if (!v) return false;
+    if (v.family === "IPv4") return v.address === ip.replace(/^::ffff:/i, "");
+    if (!net.isIPv6(ip)) return false;
+    const omrezje = new net.BlockList();
+    omrezje.addSubnet(v.address.replace(/%.*/, ""), 64, "ipv6");
+    return omrezje.check(ip.replace(/%.*/, ""), "ipv6");
+  });
+type Razresi = (ime: string) => Promise<{ address: string; family: number }[]>;
+/** Povezava na natanko tisti naslov, ki je bil preverjen: ime, ki kaze v domace omrezje ali na ta racunalnik, je zavrnjeno. */
+export const poveziJavno = (razresi: Razresi = (ime) => lookup(ime, { all: true }), domac: (ip: string) => boolean = domaciNaslov): Povezi => (gostitelj, vrata) =>
+  net.connect({
+    host: gostitelj, port: vrata, autoSelectFamily: true,
+    lookup: (ime, _o, vrni) => {
+      razresi(ime).then((n) => (n.length && !n.some((x) => jeZasebniIp(x.address) || domac(x.address)) ? vrni(null, n) : vrni(new Error("naslov ni javen"), [])), (e: Error) => vrni(e, []));
+    },
+  });
 
 /**
  * Naloga 70: posrednik CONNECT na vticnici Unix v NOVI mapi (0700; obstojeca = napaka). Peskovnik jo veze samo za branje
  * (MAPA_OMREZJA_V_PESKOVNIKU); vse, kar ni ciljPosrednika (gostitelj s seznama, vrata 443), dobi 403. Glava najvec NAJVEC_BAJTOV_GLAVE in
  * ROK_GLAVE_MS; bajti za glavo (zacetek TLS) gredo naprej. Napaka poslusanja = izjema (zagon Groka se ne zgodi, nikoli omrezje gostitelja).
  */
-export async function zazeniPosrednikGroka(mapa: string, povezi: Povezi = (g, v) => net.connect(v, g)): Promise<{ vticnica: string; zapri: () => void }> {
+export async function zazeniPosrednikGroka(mapa: string, povezi: Povezi = (g, v) => net.connect(v, g), najdiCilj = ciljPosrednika): Promise<{ vticnica: string; zapri: () => void }> {
   const vticnica = path.join(mapa, VTICNICA_POSREDNIKA);
   // sun_path ima 108 bajtov (z nicelnim znakom)
   if (Buffer.byteLength(vticnica) > 107) throw new Error("pot vticnice posrednika je predolga");
@@ -104,7 +125,7 @@ export async function zazeniPosrednikGroka(mapa: string, povezi: Povezi = (g, v)
       }
       c.off("data", beri);
       c.pause();
-      const cilj = konec <= NAJVEC_BAJTOV_GLAVE ? ciljPosrednika(glava.subarray(0, konec).toString("latin1")) : null;
+      const cilj = konec <= NAJVEC_BAJTOV_GLAVE ? najdiCilj(glava.subarray(0, konec).toString("latin1")) : null;
       if (!cilj) return void c.end("HTTP/1.1 403 Forbidden\r\n\r\n");
       const ostanek = glava.subarray(konec + 4);
       const t = povezi(cilj.gostitelj, cilj.vrata);
