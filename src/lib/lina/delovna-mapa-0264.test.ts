@@ -240,6 +240,8 @@ describe("programerska pot dela v povedani mapi", () => {
 describe("ena naloga na mapo, tudi ko mapa ni jasna (najdba 8)", () => {
   const trk = async (prva: [string, string | null], druga: [string, string | null]): Promise<boolean> => {
     const dir = await mkdtemp(path.join(tmpdir(), "lina-g4-"));
+    const dom = process.env.HOME;
+    process.env.HOME = dir; // prava domača mapa z ~/Slike spremeni izid in čas
     try {
       const a = await odpriProjekt(dir, prva[0], { delovnaMapa: prva[1], potrdiTakoj: true });
       await zapisiProjekt(dir, { ...(await preberiProjekt(dir, a.id))!, faza: "izvajam", nalogaOrkestratorja: "o-0123456789abcdef" });
@@ -247,6 +249,8 @@ describe("ena naloga na mapo, tudi ko mapa ni jasna (najdba 8)", () => {
       assert.equal(await drugiAktivniVMapi(dir, b.id, druga[1], async () => false), null, "zastarel zapis ne zapre poti");
       return (await drugiAktivniVMapi(dir, b.id, druga[1]))?.id === a.id;
     } finally {
+      if (dom === undefined) delete process.env.HOME;
+      else process.env.HOME = dom;
       await rm(dir, { recursive: true, force: true });
     }
   };
