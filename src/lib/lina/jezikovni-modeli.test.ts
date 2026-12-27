@@ -58,6 +58,12 @@ describe("jezikovni modeli", () => {
     for (const ne of ["pošlji mi csv", "imam excel", "pivot v košarki", "kaj je žeton za dostop", "baza za šotor"]) assert.equal(znanjeTeme(ne), "", ne);
   });
 
+  it("izdelava programa: svoj razdelek, samo ob izdelavi nove stvari", () => {
+    for (const da of ["naredi mi aplikacijo za račune", "zgradi spletno stran za kavarno", "izdelaj mi majhno igro", "rad bi prototip", "napiši program za inventuro", "build me an app", "naredi maketo zaslona"]) assert.match(znanjeTeme(da), /ZNANJE O IZDELAVI.*na stari kodi pade/, da);
+    assert.doesNotMatch(znanjeTeme("napiši funkcijo v Pythonu"), /ZNANJE O IZDELAVI/);
+    for (const ne of ["make sure the app is closed", "odpri aplikacijo za vreme", "kateri program je na televiziji", "naredi povzetek strani", "igra se začne ob osmih", "spletna stran ne dela", "naredi stran 3 večjo", "naredi varnostno kopijo programa"]) assert.doesNotMatch(znanjeTeme(ne), /ZNANJE O IZDELAVI/, ne);
+  });
+
   it("temperatura: samo Gemini 1 in 2", () => {
     for (const m of ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-pro"]) assert.equal(geminiSprejmeTemperaturo(m), true, m);
     for (const m of ["gemini-3-flash-preview", "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-neon", "gemini-20-x"]) assert.equal(geminiSprejmeTemperaturo(m), false, m);

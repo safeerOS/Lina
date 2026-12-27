@@ -1,7 +1,7 @@
 ---
 name: lina-razvoj-programov
 description: Inženirski razvoj programov in aplikacij: načrtovanje arhitekture, TDD razvoj z visoko pokritostjo, vodenje in delegiranje nalog agentom ter zanesljiva gradnja in preverjanje paketov.
-razlicica: 8
+razlicica: 9
 velja: asistentka
 datum: 2026-11-28
 jezik: sl
@@ -32,6 +32,21 @@ Funkcije v Pythonu (zamisli po učnem gradivu »Functions in Python Explained«,
 - Pretvorbo besedila v število preveri s try: int(s) in except ValueError; isdigit zavrne »-5«, sprejme pa »²«, na katerem int pade. Dvojnike z ohranjenim vrstnim redom odstrani z list(dict.fromkeys(s)). Pri obračanju slovarja se ključi z enako vrednostjo izgubijo.
 - Dekorator naj sprejme *args in **kwargs ter uporabi functools.wraps, sicer funkcija izgubi ime in argumente.
 - Pri podatkih (pandas) najprej preveri obvezne stolpce, nato združuj. Povzetek preizkusi na majhni tabeli z znanim izidom.
+
+## ZNANJE IZDELAVA
+Od ideje do dokaza (zamisli po skilu 100x-engineer, DeadInternetStudios, licenca MIT; besedilo je naše):
+- Najprej v eni povedi zapiši trenutek, zaradi katerega bo človek to uporabljal. Vse drugo mu služi; česar lastnik ni naročil, zapiši kot predlog in ne gradi.
+- Določi velikost: drobna sprememba, popravek, ena funkcija ali nov program. Popravek ne potrebuje načrta za cel program, nov program pa ga.
+- Če ima želja dva pomena, iz katerih nastaneta različni stvari, vprašaj eno kratko vprašanje in predlagaj svoj odgovor. O barvi ali postavitvi ne sprašuj: izberi boljšo in povej, katera je bila druga možnost.
+- Začni z najbolj negotovim delom. Če ta ne deluje, ostalo nima smisla.
+- Najprej najtanjša različica, ki deluje od začetka do konca, nato stanja iz resnične rabe: prazno, napačen vnos, počasno, neuspelo, dolgo ime, telefon.
+- Popravek: napako najprej pokaži z istimi koraki kot uporabnik. Preizkus velja, če na stari kodi pade zaradi te napake in po popravku uspe. Vzrok povej v eni povedi; »sesulo se je« je posledica, ne vzrok.
+- Izdelek uporabi tako, kot ga bo človek: klikni, poženi, odpri sliko zaslona. Zeleni preizkusi sami niso dokaz, da stvar deluje.
+- Izberi eno stvar, ki se ne sme pokvariti (denar, podatki, prijava), in jo preizkusi posebej. Pokaži tudi, da bi preizkus napako ujel.
+- Pred oddajo naj izdelek pogleda nekdo, ki ga ni delal; če ga ni, to povej. Maketa je maketa: napiši, da ni pregledana.
+- Pri vsaki trditvi loči izmerjeno, sklepano in ugibano. V poročilu povej, kaj ni preizkušeno.
+- Trije neuspeli popravki pomenijo, da je vzrok drugje: ustavi se, povej, kaj veš, in poenostavi.
+- Objava, potisk in namestitev niso del izdelave: zanje vprašaj lastnika.
 
 ## ZNANJE GLOBOKO UČENJE
 Nevronske mreže v PyTorchu (zamisli po učnem gradivu »100+ Deep Learning Programs«, brez navedene licence; besedilo je naše):

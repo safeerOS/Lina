@@ -108,6 +108,13 @@ const TEME: ReadonlyArray<{ skil: string; razdelek?: string; naslov: string; tem
   },
   {
     skil: "lina-razvoj-programov",
+    razdelek: "ZNANJE IZDELAVA",
+    naslov: "ZNANJE O IZDELAVI",
+    // samo izdelava nove stvari: »odpri aplikacijo« in »program na televiziji« nista tema
+    tema: /(?<![\p{L}\p{N}])(?:prototip\p{L}*|maket(?:a|e|o|i)|MVP|mock-?up|(?:naredi|zgradi|izdelaj|ustvari|razvij|napiši|sprogramiraj|build|create|make)\p{L}*\s+(?!sure\s)(?:\p{L}+\s+){0,2}(?:aplikacij\p{L}*|program(?:ček)?|spletn\p{L}+\s+stran|igr(?:o|ico)|app|website|game))(?![\p{L}\p{N}])/iu,
+  },
+  {
+    skil: "lina-razvoj-programov",
     razdelek: "ZNANJE GLOBOKO UČENJE",
     naslov: "ZNANJE O GLOBOKEM UČENJU",
     tema: /(?<![\p{L}\p{N}])(?:pytorch|torch|tensorflow|keras|deep\s+learning|neural\s+net\p{L}*|nevronsk\p{L}+\s+mre[žz]\p{L}*|globok\p{L}+\s+u[čc]enj\p{L}*|strojn\p{L}+\s+u[čc]enj\p{L}*|machine\s+learning|overfit\p{L}*|LSTM)(?![\p{L}\p{N}])/iu,

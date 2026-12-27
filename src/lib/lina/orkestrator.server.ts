@@ -1457,6 +1457,11 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     s.razlog = razlog;
     s.odprti = [];
     s.cakanje = null;
+    // odlozen korak, ki se ni zacel (tudi ze odobren), se ne bo izvedel: brez izida bi dnevnik kazal »neznano«
+    for (const e of s.odlozeni ?? []) if (!e.zacet) {
+      s.sporocila.push({ vloga: "uporabnik", besedilo: `Odlozeni korak ${e.klic.ime} (klic ${e.klic.id}) NI izveden: naloga se je koncala pred njegovim zacetkom.`, izid: { ime: e.klic.ime, id: e.klic.id, napaka: true } });
+      dogodek(s, "izid-orodja", "Odlozeni korak ni izveden (konec naloge).", { orodje: e.klic.ime, klicId: e.klic.id });
+    }
     // naloga 49: vprasanja odlozenih korakov zapre koncajTekVLini spodaj (vsa vprasanja naloge); kasnejsi »dovoli« nima cesa izvesti
     delete s.odlozeni;
     const ucinki = ucinkiTeka(s);
@@ -1798,7 +1803,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       // klic tujega orodja, ki se ni bil poslan, ima znan izid; r in abort sta v istem koraku, zato ga po tem ne more vec poslati
       const prekinjen = (napaka: string): IzidOrodja => (klicNiPoslan(ac.signal) ? { ok: false, napaka: `${napaka.replace(" (izid neznan)", "")} Klic ni bil poslan.` } : ({ ok: false, napaka, negotov: true } as IzidOrodja));
       try {
-        izid = await Promise.race([
+        // »Ustavi« med vrati in zacetkom: poslusalec na ze prekinjenem signalu se ne sprozi, orodje bi steklo; med to preverbo in izvedi ni cakanja
+        izid = signal.aborted ? { ok: false, napaka: "Orodje je bilo prekinjeno. Klic ni bil poslan." } : await Promise.race([
           orodje.izvedi(k.argumenti, { nalogaId: s.id, klicId: k.id, signal: ac.signal, potrjeno, obvesti: (b) => dogodek(s, "vmesno", b, { orodje: k.ime, klicId: k.id }) }),
           new Promise<IzidOrodja>((r) => {
             rok = setTimeout(() => { r(prekinjen("Orodje ni koncalo v roku.")); ac.abort(); }, orodje.rokMs ?? ROK_ORODJA_MS);
@@ -1927,7 +1933,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       await zapomniDrevoPoTeku(s, k);
       zapomniIzidPoTeku(s, k, orodje, izid);
       dogodek(s, "korak-koncan", `${k.ime} (odlozeni korak)`, { orodje: k.ime, klicId: k.id });
-      if (await zastoj(s, k, orodje, izid)) return true;
+      // prekinitev ni neuspel poskus: razlog konca pove ustavi(); uspeh ob njej pa stevec napak vseeno ponastavi
+      if (!(signal.aborted && "napaka" in izid) && (await zastoj(s, k, orodje, izid))) return true;
       await zapisi(s);
     }
     return obdelano;
@@ -2219,6 +2226,12 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         await zapomniDrevoPoTeku(s, k);
         zapomniIzidPoTeku(s, k, orodje, izid);
         dogodek(s, "korak-koncan", k.ime, { orodje: k.ime, klicId: k.id });
+        // prekinitev ni neuspel poskus: razlog konca (»lastnik je ustavil«) pove ustavi(), ne prekinjevalec zanke; uspeh ob njej se vseeno steje
+        const prekinjen = signal.aborted;
+        if (prekinjen && !izid.ok) {
+          await zapisi(s);
+          return false;
+        }
         if (await zastoj(s, k, orodje, izid)) return false;
         const poDrevoSkripte = k.ime === "pozeni_skripto" ? (s.drevesaPreizkusov?.[odtis] ?? null) : null;
         const spremenjenaSkripta = k.ime === "pozeni_skripto" && prejDrevoSkripte !== null && poDrevoSkripte !== null && poDrevoSkripte !== prejDrevoSkripte;
@@ -2241,7 +2254,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
           },
           { najvecEnakihNapak: mejaPon, najvecBrezNapredka: mejaPon, najvecZaporednihNapak: 5 },
         );
-        if (stanjeZanke?.prekinjeno) {
+        if (stanjeZanke?.prekinjeno && !prekinjen) {
           await koncaj(s, "ustavljeno", "ponovitev", `Ustavljeno (prekinjevalec zanke): ${stanjeZanke.sporocilo}`);
           return false;
         }

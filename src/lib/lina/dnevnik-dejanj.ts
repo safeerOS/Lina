@@ -105,7 +105,7 @@ export function ucinkiNaloge(s: Pick<Stanje, "sporocila">, razred: (ime: string)
 /** Premik z napako je lahko del datotek vseeno premaknil: besedili delnega in prekinjenega izida (premiki.server.ts, orkestrator.server.ts). */
 // zadnja moznost: izid, ki ga je stiskanje stanja zamenjalo z oznako (orkestrator.ts skrciZgodovino), je lahko delen premik;
 // gumb ga pokaze, kaj je res premaknjeno, ve dnevnik premikov na strezniku
-const DELNI_PREMIK = /DELNO PREMAKNJENO|Orodje je bilo prekinjeno|Orodje ni koncalo v roku|^\[star izid izpuscen zaradi dolzine\]$/;
+const DELNI_PREMIK = /DELNO PREMAKNJENO|(?:Orodje je bilo prekinjeno|Orodje ni koncalo v roku)(?!\. Klic ni bil poslan\.)|^\[star izid izpuscen zaradi dolzine\]$/;
 
 /**
  * Zadnji USPELI zapis datoteke v nalogi (izid po id klica, tudi pozni izid odlozenega koraka); ista logika za gumb in razveljavitev.

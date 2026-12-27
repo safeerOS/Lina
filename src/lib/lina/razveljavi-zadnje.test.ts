@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import { asistentPogovor } from "./asistent-pogovor.server.ts";
 import { setupOwner } from "./auth.server.ts";
 import { podpisSeznama } from "./claude-naloge.server.ts";
-import { dejanjaNaloge, izberiRazveljavitev } from "./dnevnik-dejanj.ts";
+import { zadnjiZapis, dejanjaNaloge, izberiRazveljavitev } from "./dnevnik-dejanj.ts";
 import { ovijNavodiloRutine } from "./openbot/routine-planner.ts";
 import type { IzidOrodja, OrodjeOrkestratorja, RazredTveganja } from "./orkestrator.ts";
 import { povrniKopijo, seznamKopij } from "./kopije-prepisov.server.ts";
@@ -784,6 +784,10 @@ describe("zaporedna klika: gumb kaze dejanje, ki je res na vrsti", () => {
     // klic, ki dokazano ni bil poslan (poslan-klic.ts), ni dejanje: zapis pred njim ostane vrnljiv
     for (const [besedilo, zadnje] of [["Orodje je bilo prekinjeno. Klic ni bil poslan.", ["z", "z"]], ["Orodje ni koncalo v roku. Klic ni bil poslan.", ["z", "z"]], ["Orodje je bilo prekinjeno (izid neznan). Ali se je dejanje izvedlo, NI ZNANO", ["m", "z"]]] as const) {
       assert.deepEqual(izberi([...zapisa.slice(0, 2), klic("m", "mcp_poklici"), { ...izid("m", "mcp_poklici"), napaka: true, rezultat: besedilo }], [], []), zadnje, besedilo);
+    }
+    // enako za premik brez podatkov dnevnika premikov
+    for (const [besedilo, id] of [["Orodje je bilo prekinjeno. Klic ni bil poslan.", "z"], ["Orodje je bilo prekinjeno (izid neznan).", "m"]] as const) {
+      assert.equal(zadnjiZapis({ sporocila: [...zapisa.slice(0, 2), klic("m", "premakni_datoteke"), { ...izid("m", "premakni_datoteke"), napaka: true, rezultat: besedilo }] as never })?.id, id, besedilo);
     }
     assert.ok(readFileSync(path.join(import.meta.dirname, "orkestrator.server.ts"), "utf8").includes(neznano), "besedilo izida se je spremenilo");
   });

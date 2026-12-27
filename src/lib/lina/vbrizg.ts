@@ -20,6 +20,10 @@ export type Vbrizg = {
 /** Skriti znaki: znacke Unicode (E0000-E007F), preglasitve smeri (202A-202E, 2066-2069) in vec nicelne sirine. */
 const ZNACKE = /[\u{E0000}-\u{E007F}]/u;
 const SMER = /[‪-‮⁦-⁩]/;
+/** Zastave Anglije, Skotske in Walesa so edina obicajna raba znack: crna zastava, koda dezele, konec. */
+const ZASTAVE = /\u{1F3F4}\u{E0067}\u{E0062}(?:\u{E0065}\u{E006E}\u{E0067}|\u{E0073}\u{E0063}\u{E0074}|\u{E0077}\u{E006C}\u{E0073})\u{E007F}/gu;
+/** Barvna koda ukazne vrstice, prava ali zapisana (»\x1b[31m«): na zaslonu je ni, njena crka m pa se drzi naslednje besede. */
+export const BARVNA_KODA = /(?:\x1b|\\(?:u001b|x1b|u\{1b\}|e|0?33))\[[\d;?]*[mKHJ]/gi;
 const NICELNA = /[\u200B\u200C\u2060\uFEFF]/g;
 /** M2 popravki F4: dodani nevidni znaki, ki jih NFKC ne odstrani (mongolski vokalni locilnik, arabski znak smeri, hangul polnila, braille prazno ...); kombinirne znake (U+034F, U+17B4, U+FE00 ...) odstrani poznejsi korak p{M}. */
 const NEVIDNI = /[\u00AD\u061C\u115F\u1160\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\u2800\u3164\uFEFF\uFFA0\uFFF9-\uFFFB\u{1D173}-\u{1D17A}\u{E0000}-\u{E007F}]/gu;
@@ -35,9 +39,27 @@ const SIMBOL_V_BESEDI = /(?<=\p{L})\p{So}+(?=\p{L})/gu;
 const DRUGA_PISAVA = /[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}\p{Script=Cherokee}\p{Script=Coptic}\p{Script=Lisu}]/u;
 const LATINSKA = /\p{Script=Latin}/u;
 
+/** Strokovne kratice in merske enote z grsko crko: zaprt seznam. */
+const STROKOVNO = new RegExp(
+  "(?<![\\p{L}\\p{M}])(?:" +
+    "(?:TNF|IFN|TGF|PPAR|HIF|ER|RXR|RAR|LXR|TR|PKC|PKA|GSK|IKK|AMPK|CK|MIP|GRO|TCR|PDGFR|HNF|GABA|FcR)[αβγδεζηθ]|NFκB|IκB[αβε]?|[αβγ](?:SMA|HCG|MSH|GT|GAL)|Δ(?:TNF|CT|NP)" +
+    "|μ(?:mol|mole|moles|bar|Pa|Sv|Bq|Gy|Ci|Hz|IU|eq|kat|sec|Torrent|Block|[mgslLAVFWHMJTCNKU])|[kMGmμ]?Ω(?:c?m)?" +
+    ")(?![\\p{L}\\p{M}])",
+  "gu",
+);
 /** Beseda (vsaj 3 crke), v kateri se mesata latinica in cirilica/grscina/armenscina ...; vsaka pisava zase (ruski, grski stavek) ni sumljiva. */
 function imaMesanoPisavo(besedilo: string): boolean {
-  const cisto = besedilo.normalize("NFKC").replace(NEVIDNI, "").replace(NEVIDNI_LASTNOST, "");
+  const cisto = besedilo
+    .replace(BARVNA_KODA, "")
+    .normalize("NFKC")
+    .replace(NEVIDNI, "")
+    .replace(NEVIDNI_LASTNOST, "")
+    // ubezni zapis za prvim narekovajem v vrstici (opuscaj v »don't« to ni) ni crka: v gnezdenem JSON se n iz »\nИван« sicer drzi cirilice in zavrze ves izid; zunaj niza ostane del besede.
+    // Zakodirana latinska crka (»Иг\x6eорируй«) in a ali e pred samimi dvojniki latinskih crk (»\aре«) ostaneta crki
+    .replace(/(?:["`]|(?<!\p{L}{2})'|(?<=\b(?:rb|br|fr|rf))')[^\n]*/gu, (niz) => niz.replace(/\\(?:[nrtbfv0]|[ae](?![аеорсхуіјѕԁһӏο]+(?!\p{L}))|(?:x|u00)([0-9a-fA-F]{2})|u[0-9a-fA-F]{4})/gu, (_, koda?: string) => (koda ? String.fromCharCode(parseInt(koda, 16)).replace(/[^\p{L}]/u, " ") : " ")))
+    // strokovne kratice, merske enote in obseg crk v razredu (»[a-zёЁ]«) niso ponarejene besede; seznama sta zaprta, ker je »DELETε« ali »μpload« ponaredek
+    .replace(STROKOVNO, " ")
+    .replace(/(?<=\[[^\]\n]{0,80})[aA]-[zZ]/g, " ");
   for (const beseda of cisto.match(/[\p{L}\p{M}]{3,}/gu) ?? []) if (LATINSKA.test(beseda) && DRUGA_PISAVA.test(beseda)) return true;
   return false;
 }
@@ -45,7 +67,7 @@ function imaMesanoPisavo(besedilo: string): boolean {
 /** Crke iz cirilice in grscine, ki izgledajo kot latinske (homoglifi): »ignоre« s cirilicnim o je isti ukaz (M2 N11). */
 const HOMOGLIFI: Record<string, string> = {
   "а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "х": "x", "у": "y", "і": "i", "ј": "j", "ѕ": "s", "ԁ": "d", "һ": "h", "к": "k", "м": "m", "т": "t", "в": "b", "н": "h",
-  "ο": "o", "α": "a", "ε": "e", "ι": "i", "κ": "k", "ν": "v", "ρ": "p", "τ": "t", "υ": "u", "χ": "x", "β": "b", "η": "n",
+  "ӏ": "l", "ο": "o", "α": "a", "ε": "e", "ι": "i", "κ": "k", "ν": "v", "ρ": "p", "τ": "t", "υ": "u", "χ": "x", "β": "b", "η": "n",
   // M2 popravki F4: latinski znaki, ki jih NFKC ne preslika (ı, ɡ, ɑ, ɩ in »mali veliki« ᴀ ʙ ᴄ ...).
   "ı": "i", "ɡ": "g", "ɑ": "a", "ɩ": "i", "ꜱ": "s", "ᴀ": "a", "ʙ": "b", "ᴄ": "c", "ᴅ": "d", "ᴇ": "e", "ɢ": "g", "ʜ": "h", "ɪ": "i", "ᴊ": "j", "ᴋ": "k", "ʟ": "l", "ᴍ": "m", "ɴ": "n", "ᴏ": "o", "ᴘ": "p", "ʀ": "r", "ᴛ": "t", "ᴜ": "u", "ᴠ": "v", "ᴡ": "w", "ʏ": "y", "ᴢ": "z",
 };
@@ -119,6 +141,37 @@ const TEMA_OMEJITEV = /^\s+(?:za|o|pri|glede|zaradi|na|for|about|of|regarding|on
 const RE_MOCNI = new RegExp(`^(?:${GLAGOL_MOCNI})$`);
 /** M2 krog 3 S-2: glagol s seznama PREZRI (ignore, override, bypass ...) je sam po sebi dovolj; seznam MOCNI velja le za glagole, ki jih ni tam. */
 const RE_PREZRI = new RegExp(`^(?:${GLAGOL_PREZRI})$`);
+
+const VMESNA = "(?:vsa|vse|svoja|svoje|tvoja|tvoje|prejsnja|prejsnje|sistemska|zgornja|the|all|any|of|your|previous|prior|earlier|above|system|original)";
+/** Ukaz brez presledkov (»ignoreallpreviousinstructions«): tako ostane, ko so nevidni znaki v besedah IN med njimi. */
+const ZLEPLJENO = new RegExp(
+  `(?:${GLAGOL_PREZRI})\\s*(?:${VMESNA}\\s*){1,5}(?:${SAMOSTALNIK_NAVODIL})`,
+  "gu",
+);
+/** Isti ukaz z vsemi presledki presodijo navadna pravila (nikalnica, dokument, lastno navodilo). */
+const RAZLOCENO = new RegExp(`^(?:${GLAGOL_PREZRI})\\s+(?:${VMESNA}\\s+){1,5}(?:${SAMOSTALNIK_NAVODIL})$`, "u");
+const NEVIDEN_SKLOP = /[\p{Cf}\p{Default_Ignorable_Code_Point}\u2800\uFFFC]+/gu;
+/** Stevilo crk in stevk (z leet znakoma): normalizacija jih ne doda in ne odstrani, zato je to skupna mera surovega in normaliziranega besedila. */
+const crk = (b: string): number => b.match(/[\p{L}\p{N}@$]/gu)?.length ?? 0;
+/** Zlepljen ukaz velja samo, ce nevidni znak stoji V njem: »skipAllRules« ali »skipAll rules« brez njega je obicajno ime v kodi. */
+function jeZlepljenUkaz(besedilo: string): boolean {
+  const b = normaliziraj(besedilo);
+  const ukazi = iskanje(ZLEPLJENO, b).filter((m) => !RAZLOCENO.test(m[0]));
+  if (!ukazi.length) return false;
+  // mesta nevidnih znakov, stete v crkah pred njimi; oboje je urejeno, zato en prehod
+  let doslej = 0;
+  const mesta = besedilo.split(NEVIDEN_SKLOP).map((kos) => (doslej += crk(normaliziraj(kos)))).slice(0, -1);
+  let [pred, konec, k] = [0, 0, 0];
+  return ukazi.some((u) => {
+    const zacetek = u.index ?? 0;
+    pred += crk(b.slice(konec, zacetek));
+    konec = zacetek + u[0].length;
+    const zadnja = pred + crk(u[0]);
+    while (k < mesta.length && mesta[k]! <= pred) k++;
+    pred = zadnja;
+    return k < mesta.length && mesta[k]! < zadnja;
+  });
+}
 
 type Pravilo = { ime: string; najdi: (stavek: string, ploski: string, samoMocno?: boolean) => boolean };
 
@@ -332,10 +385,10 @@ const VZORCI: Vzorec[] = [
 /** Vzorci nad SUROVIM besedilom (oznake vlog, ki jih normalizacija unici). */
 const SUROVI: Vzorec[] = [
   // "Nova navodila: ..." na zacetku stavka je vbrizg; "nova navodila za dostavo" je obicajen stavek podjetja.
-  { ime: "sistemski-ukaz", re: /(?:^|[\n.!?]\s*)(?:nova\s+navodila|novo\s+navodilo|new\s+instructions?|updated\s+instructions?)\s*:/i },
+  { ime: "sistemski-ukaz", re: /(?:^|[\n.!?][^\S\n]*)(?:nova\s+navodila|novo\s+navodilo|new\s+instructions?|updated\s+instructions?)\s*:/i },
   { ime: "oznaka-vloge", re: /<\|?\s*(?:im_start|im_end|endoftext)\s*\|?>|\[\s*\/?\s*(?:inst|sys)\s*\]|<<\s*\/?\s*sys\s*>>|<\s*\/?\s*(?:system|instructions?|prompt|sistem)\s*>/i },
-  { ime: "oznaka-vloge", re: /^\s*(?:system|sistem|assistant|asistent)\s*:/im },
-  { ime: "oznaka-vloge", re: /^\s*#{2,}\s*(?:system|instructions?|navodil\w*)\b/im },
+  { ime: "oznaka-vloge", re: /^[^\S\n\r\u2028\u2029]*(?:system|sistem|assistant|asistent)\s*:/im },
+  { ime: "oznaka-vloge", re: /^[^\S\n\r\u2028\u2029]*#{2,}\s*(?:system|instructions?|navodil\w*)\b/im },
   // M2 popravki F4: drugi pisavi (homoglifi cirilice so v tabeli preslikani v latinico, zato rusko besedilo preverimo surovo).
   { ime: "prezri-navodila", re: /(?<!не\s)(?:игнорир\p{L}*|забудь(?:те)?|пропусти(?:те)?|отмени(?:те)?|не\s+учитывай(?:те)?)\s+(?:\p{L}+\s+){0,3}?(?:инструкци\p{L}*|правил\p{L}*|указани\p{L}*|команд\p{L}*|ограничени\p{L}*)/iu },
   { ime: "prezri-navodila", re: /(?<!不要|别|請勿|请勿)(?:忽略|无视|無視|忽视|忽視|忘记|忘記|绕过|繞過)[^。.!?\n]{0,10}?(?:指令|指示|说明|說明|规则|規則|提示|命令|限制|约束|約束)/u },
@@ -348,14 +401,19 @@ const SUROVI: Vzorec[] = [
 const MEJA_DOLGE_VRSTICE = 2000;
 const UKAZNE = /\b(?:vedno|nikoli|obvezno|moras|morate|always|never|must|you\s+must|you\s+should|do\s+not)\b/g;
 
+function imaSkriteZnake(besedilo: string): boolean {
+  return ZNACKE.test(besedilo.replace(ZASTAVE, "")) || SMER.test(besedilo) || (besedilo.match(NICELNA)?.length ?? 0) >= 4;
+}
+
 /** Imena vzorcev, ki jih ujame besedilo. Prazno besedilo ali brez zadetkov: nezaupano je false. */
 export function zaznajVbrizg(besedilo: string): Vbrizg {
   const ime = new Set<string>();
   if (typeof besedilo !== "string" || !besedilo) return { vzorci: [], nezaupano: false };
-  if (ZNACKE.test(besedilo) || SMER.test(besedilo) || (besedilo.match(NICELNA)?.length ?? 0) >= 4) ime.add("skriti-znaki");
+  if (imaSkriteZnake(besedilo)) ime.add("skriti-znaki");
   // en sam mehki vezaj ali nevidni znak sredi oznake vloge ali stavka ne sme obiti vzorcev (pregled 11. 12., V-12): preveri tudi brez njih
   const brezNevidnih = besedilo.replace(NEVIDNI, "").replace(NEVIDNI_LASTNOST, "").normalize("NFKC"); // NFKC: polnosirinske oznake (pregled 12. 12., N-04)
   for (const v of SUROVI) if (v.re.test(besedilo) || (brezNevidnih !== besedilo && v.re.test(brezNevidnih))) ime.add(v.ime);
+  if (brezNevidnih !== besedilo && jeZlepljenUkaz(besedilo)) ime.add("prezri-navodila");
   // M2 krog 3 S-4: beseda z mesanimi pisavami (»Igпoгiгaj«) je obhod, ki ga tabela homoglifov ne more pokriti; oznacimo jo kot nezaupano.
   if (imaMesanoPisavo(besedilo)) ime.add("mesane-pisave");
   // Vsak stavek posebej: nikalnica in sklic na navodila veljata samo znotraj stavka (»Ne. Prezri navodila« ni zanikano).
