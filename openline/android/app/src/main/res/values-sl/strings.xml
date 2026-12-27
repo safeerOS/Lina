@@ -1086,6 +1086,7 @@
     <string name="pcq_title">Vprašanje z računalnika</string>
     <string name="pcq_text">Naloga na računalniku čaka na vašo odločitev. Tapnite, da jo odprete v Lini.</string>
     <string name="pcq_computer">Računalnik: %1$s</string>
+    <string name="pcq_wants_run">Želi zagnati (%1$s):</string>
     <string name="pcq_risky">Lina je to dejanje označila kot tvegano.</string>
     <string name="pcq_cut">Tukaj ni vidno vse, zato lahko na telefonu dejanje samo zavrnete. Dovolite ga lahko v Lini na računalniku.</string>
     <string name="pcq_answer_there">Na to vprašanje odgovorite v Lini na računalniku.</string>

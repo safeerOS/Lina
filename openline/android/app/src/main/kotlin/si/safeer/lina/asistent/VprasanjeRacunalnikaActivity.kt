@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Typeface
 import android.os.Bundle
 import android.speech.RecognizerIntent
 import android.text.Editable
@@ -100,6 +101,9 @@ class VprasanjeRacunalnikaActivity : Activity() {
 
     private fun sporoci(besedilo: Int) = Toast.makeText(this, besedilo, Toast.LENGTH_LONG).show()
 
+    /** En del besedila vprasanja; koda = ukaz ali vnos orodja, s pisavo enake sirine. */
+    private class Del(val besedilo: String, val slog: Int = R.style.Gw_Body, val koda: Boolean = false)
+
     private fun pokazi(namen: Intent, poPoizvedbi: Boolean = false) {
         zapriOkno()
         namen.getStringExtra(VprasanjaRacunalnika.EXTRA_DELO)?.let { pokaziDelo(namen, it, poPoizvedbi); return }
@@ -116,15 +120,17 @@ class VprasanjeRacunalnikaActivity : Activity() {
         val zaslon = v.zaslon
         val slika = if (zaslon == VrstaVprasanjaZaslona.SLIKA) ImageView(this) else null
         val ukaz = if (v.zaRacunalnik || zaslon != null) null else VprasanjaLine.ukazIzPredogleda(v.predogled)
+        // vsi deli so v istem drsnem delu: lastno drsenje predogleda bi zaobslo dokaz branja (koJePrebrano)
         val deli = listOfNotNull(
-            getString(R.string.pcq_computer, o.racunalnik.ime),
-            getString(R.string.assistant_approval_tool, v.orodje).takeUnless { v.zaRacunalnik || zaslon != null },
-            ukaz,
-            getString(R.string.pcq_risky).takeIf { v.nevarno },
+            Del(getString(R.string.pcq_computer, o.racunalnik.ime), R.style.Gw_Muted),
+            Del(getString(if (ukaz != null) R.string.pcq_wants_run else R.string.assistant_approval_tool, v.orodje)).takeUnless { v.zaRacunalnik || zaslon != null },
+            ukaz?.let { Del("\u202D$it\u202C", koda = true) }, // od leve proti desni: crke druge smeri ne zamenjajo argumentov
+            Del(getString(R.string.pcq_risky)).takeIf { v.nevarno },
             // slika pride posebej (naloziSliko); brez nje to pove njen napis
-            if (v.zaRacunalnik) getString(R.string.pcq_answer_there) else if (v.odrezano && slika == null) getString(R.string.pcq_cut) else null,
+            if (v.zaRacunalnik) Del(getString(R.string.pcq_answer_there)) else if (v.odrezano && slika == null) Del(getString(R.string.pcq_cut)) else null,
             // vprasanje z Lininega zaslona je ze stavek za lastnika, ne vnos orodja; predogled ostane cel
-            if (v.zaRacunalnik || zaslon != null) v.predogled else getString(R.string.assistant_approval_preview) + "\n" + v.predogled,
+            Del(getString(R.string.assistant_approval_preview), R.style.Gw_Muted).takeUnless { v.zaRacunalnik || zaslon != null },
+            Del(v.predogled, koda = !v.zaRacunalnik && zaslon == null),
         )
         val (da, ne) = gumba(zaslon)
         // delo tega vprasanja: »Ustavi« iz okna velja zanj, tudi ce je telefon medtem izvedel za novejse
@@ -140,7 +146,11 @@ class VprasanjeRacunalnikaActivity : Activity() {
         }
         val stran = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(TextView(context, null, 0, R.style.Gw_Body).apply { text = deli.joinToString("\n\n"); setPadding(dp(24), dp(12), dp(24), dp(4)) })
+            for (del in deli) addView(TextView(context, null, 0, del.slog).apply {
+                text = del.besedilo
+                if (del.koda) typeface = Typeface.MONOSPACE
+                setPadding(dp(24), dp(if (del.koda) 2 else 12), dp(24), dp(4))
+            })
             if (slika != null) addView(slika)
             addView(napisSlike)
             addView(konec)

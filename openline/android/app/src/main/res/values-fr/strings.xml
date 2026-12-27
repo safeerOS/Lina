@@ -1078,6 +1078,7 @@
     <string name="pcq_title">Question de l\'ordinateur</string>
     <string name="pcq_text">Une tâche sur l\'ordinateur attend votre décision. Touchez pour l\'ouvrir dans Lina.</string>
     <string name="pcq_computer">Ordinateur : %1$s</string>
+    <string name="pcq_wants_run">Souhaite exécuter (%1$s) :</string>
     <string name="pcq_risky">Lina a signalé cette action comme risquée.</string>
     <string name="pcq_cut">Tout n\'est pas visible ici : sur le téléphone, vous pouvez seulement la refuser. Pour l\'autoriser, ouvrez Lina sur l\'ordinateur.</string>
     <string name="pcq_answer_there">Répondez à cette question dans Lina sur l\'ordinateur.</string>

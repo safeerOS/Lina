@@ -34,10 +34,25 @@ class VprasanjaRacunalnikaVirTest {
         val a = koda("asistent/VprasanjeRacunalnikaActivity.kt")
         assertTrue(a.contains("if (v.smeDovoliti) gradnja.setPositiveButton("))
         assertTrue(a.contains("if (v.smeZavrniti) gradnja.setNegativeButton("))
-        assertTrue("berljiv ukaz je dodatek; predogled ostane cel", a.contains("VprasanjaLine.ukazIzPredogleda(v.predogled)") && a.contains("v.predogled"))
+        assertTrue("berljiv ukaz je dodatek; predogled ostane cel", a.contains("VprasanjaLine.ukazIzPredogleda(v.predogled)") && a.contains("Del(v.predogled, koda = !v.zaRacunalnik && zaslon == null)"))
         assertFalse(a.contains("Always allow") || a.contains("Approve automatically"))
         assertTrue(a.contains("ZAMIK_GUMBA_MS") && a.contains(".pokaziVarno()"))
         assertTrue("odklenjenost ob kliku", a.substringAfter("private fun odgovori(").trimStart().substringBefore("val app").contains("if (!odklenjena())"))
+    }
+
+    /** Isti stavek kot na racunalniku (vaZeliZagnati); ukaz in cel predogled sta locena dela istega drsnega besedila, predogled zadnji. */
+    @Test fun ukazImaStavekInLocenPredogled() {
+        val p = koda("asistent/VprasanjeRacunalnikaActivity.kt").substringAfter("private fun pokazi(").substringBefore("private fun naloziSliko(")
+        assertTrue("ime orodja ostane v obeh primerih", p.contains("Del(getString(if (ukaz != null) R.string.pcq_wants_run else R.string.assistant_approval_tool, v.orodje))"))
+        assertTrue(p.contains("ukaz?.let { Del(\"\\u202D\$it\\u202C\", koda = true) }") && p.contains("if (del.koda) typeface = Typeface.MONOSPACE") && p.contains("text = del.besedilo"))
+        val deli = p.substringAfter("val deli = listOfNotNull(").substringBefore("\n        )")
+        assertTrue("oznaka, nato predogled, nato nic", deli.trim().endsWith("Del(v.predogled, koda = !v.zaRacunalnik && zaslon == null),") && deli.indexOf("assistant_approval_preview") in 0 until deli.indexOf("Del(v.predogled"))
+        for (x in listOf("maxLines", "movementMethod", "ellipsize")) assertFalse(x, p.contains(x))
+        assertEquals("en sam drsni del", 1, Regex("ScrollView\\(").findAll(p).count())
+        for (j in listOf("", "-sl", "-de", "-es", "-fr", "-it")) {
+            val s = Regex("<string name=\"pcq_wants_run\">([^<]*)</string>").findAll(vir("res/values$j/strings.xml")).map { it.groupValues[1] }.toList()
+            assertTrue("$j $s", s.size == 1 && s[0].contains("(%1\$s)"))
+        }
     }
 
     @Test fun vprasanjeJeVezanoNaRacunalnikInPoteklegaNeOdda() {

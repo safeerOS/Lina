@@ -1085,6 +1085,7 @@
     <string name="pcq_title">Question from the computer</string>
     <string name="pcq_text">A task on the computer is waiting for your decision. Tap to open it in Lina.</string>
     <string name="pcq_computer">Computer: %1$s</string>
+    <string name="pcq_wants_run">Wants to run (%1$s):</string>
     <string name="pcq_risky">Lina marked this action as risky.</string>
     <string name="pcq_cut">Not everything is visible here, so you can only deny it on the phone. To allow it, open Lina on the computer.</string>
     <string name="pcq_answer_there">Answer this question in Lina on the computer.</string>

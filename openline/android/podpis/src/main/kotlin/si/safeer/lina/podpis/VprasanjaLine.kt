@@ -88,32 +88,56 @@ object VprasanjaLine {
     /** Rok po uri racunalnika z rezervo za razliko ur; do takrat odloca racunalnik. */
     fun jePoteklo(v: VprasanjeAgenta, zdaj: Instant): Boolean = zdaj.isAfter(v.rok.plusSeconds(120))
 
-    /** Kljuci ukaza v JSON vnosu (Agent HUD request-text.ts, Apache-2.0). Prikaz DODA berljiv ukaz; predogled ostane cel. */
-    private val KLJUCI_UKAZA = listOf("command", "CommandLine", "commandLine", "cmd", "script")
+    /** Kljuci ukaza v JSON vnosu (zamisel: Agent HUD request-text.ts, Apache-2.0; koda je nasa). Ista pravila: stavek-dejanja.ts. */
+    private val KLJUCI_UKAZA = listOf("command", "CommandLine", "commandLine", "command_line", "cmd", "script", "ukaz")
+    /** Ob teh kljucih command ni ves ukaz: argumenti ali vhod posebej, urejevalnik (command: "create" s potjo). */
+    private val KLJUCI_ARGUMENTOV = listOf("args", "arguments", "argv", "stdin", "path", "file_text")
+    private val PRESLEDKI = Regex(" {8,}")
+    private val GOL_ARGUMENT = Regex("^[\\p{L}\\p{N}_@%+=:,./~-]+$")
+    private val PRELOM = Regex("\r\n?|[\n\u2028\u2029]")
 
     /**
-     * Berljiv ukaz iz predogleda za okno potrditve. null = ni JSON ukaza. Ne nadomesti predogleda: lastnik odobri tisto, kar je videl.
+     * Berljiv ukaz iz predogleda za okno potrditve; samo dodatek, predogled ostane cel. null = ni ukaza ali ni jasno, kaj se izvede (razlicna
+     * ukaza, argumenti posebej): prikaz dela ukaza bi lastnika zavedel.
      */
     fun ukazIzPredogleda(predogled: String): String? {
-        val v = try {
-            json.parseToJsonElement(predogled)
+        val o = try {
+            json.parseToJsonElement(predogled) as? JsonObject
         } catch (_: Exception) {
-            return null
-        }
-        val o = v as? JsonObject ?: return null
-        for (k in KLJUCI_UKAZA) {
-            val x = (o[k] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: continue
-            kratkoUkaz(x)?.let { return it }
-        }
-        val ukaz = o["ukaz"] as? JsonArray ?: return null
-        if (ukaz.isEmpty() || ukaz.any { it !is JsonPrimitive || !it.isString }) return null
-        return kratkoUkaz(ukaz.joinToString(" ") { (it as JsonPrimitive).content })
+            null
+        } ?: return null
+        if (KLJUCI_ARGUMENTOV.any { it in o }) return null
+        val ukazi = KLJUCI_UKAZA.mapNotNull { o[it] }.map { x ->
+            niz(x)?.trim(' ', '\t', '\r', '\n') ?: (x as? JsonArray)?.map { niz(it) ?: return null }?.takeIf { u -> u.any(String::isNotBlank) }?.let(::izArgumentov).orEmpty()
+        }.toSet()
+        return ukazi.singleOrNull()?.takeIf { it.isNotEmpty() }?.let(::vidno)
     }
 
-    private fun kratkoUkaz(x: String): String? {
-        val c = x.replace(Regex("\\s+"), " ").trim()
-        if (c.isEmpty()) return null
-        return if (c.length > 200) c.take(200) + "…" else c
+    private fun niz(x: JsonElement): String? = (x as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+    /** Argument s presledkom ali posebnim znakom je v narekovajih, da ena pot ni videti kot dve. */
+    private fun izArgumentov(u: List<String>): String =
+        u.joinToString(" ") { a -> if (GOL_ARGUMENT.matches(a)) a else "\"" + a.replace("\\", "\\\\").replace("\"", "\\\"") + "\"" }
+
+    /** Prikaz ne sme skriti, kaj se izvede: prelom je ⏎ (za # se v novi vrstici zacne nov ukaz), nenavaden presledek ␣, neviden znak □, dolg niz presledkov ␣×n. */
+    private fun vidno(x: String): String {
+        val c = StringBuilder()
+        PRELOM.replace(x, " ⏎ ").codePoints().forEach { z ->
+            when {
+                z == ' '.code -> c.append(' ')
+                z in 9..13 || z == 0xFEFF || Character.getType(z) == Character.SPACE_SEPARATOR.toInt() -> c.append('␣')
+                neviden(z) -> c.append('□')
+                else -> c.appendCodePoint(z)
+            }
+        }
+        val s = PRESLEDKI.replace(c) { " ␣×${it.value.length} " }
+        return if (s.length > 200) s.substring(0, 200).trimEnd { it.isHighSurrogate() } + "…" else s
+    }
+
+    /** Krmilni, oblikovni in nedodeljeni znaki ter crke in oznake brez podobe (Default_Ignorable_Code_Point, prazna brajica). */
+    private fun neviden(z: Int): Boolean = when (Character.getType(z).toByte()) {
+        Character.CONTROL, Character.FORMAT, Character.PRIVATE_USE, Character.SURROGATE, Character.UNASSIGNED -> true
+        else -> z == 0x034F || z in 0x115F..0x1160 || z in 0x17B4..0x17B5 || z in 0x180B..0x180F || z == 0x2800 || z == 0x3164 || z in 0xFE00..0xFE0F || z == 0xFFA0 || z in 0xE0100..0xE01EF
     }
 
     /** Oznaka, s katero pride isto vprasanje telefonu kot odobritev lastne naloge (izvajalec-orkestrator.server.ts oznakaOdobritve). */

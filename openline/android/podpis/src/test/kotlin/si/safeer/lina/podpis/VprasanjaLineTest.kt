@@ -140,6 +140,29 @@ class VprasanjaLineTest {
         assertTrue(u.endsWith("…"))
     }
 
+    /** Pregled 27. 12. 2026: okno ne sme pokazati drugega ukaza od izvedenega; iste primere ima stavek-dejanja.test.ts. */
+    @Test
+    fun `nejasen ukaz se ne pokaze, isti ukaz pod dvema kljucema pa`() {
+        for (vnos in listOf(
+            """{"command":"ls","cmd":"rm -rf ~"}""", """{"command":"ls","script":"rm x"}""", """{"command":"ls","command_line":"rm x"}""", """{"command":"ls","ukaz":["rm","x"]}""",
+            """{"command":"git","args":["push","--force"]}""", """{"command":"git","argv":[]}""", """{"command":"ls","cmd":5}""", """{"ukaz":["ls",5]}""", """{"command":"ls","cmd":""}""",
+            """{"command":"create","path":"~/.bashrc","file_text":"x"}""", """{"command":"python3","stdin":"import os"}""",
+        )) assertNull(VprasanjaLine.ukazIzPredogleda(vnos), vnos)
+        assertEquals("ls -la", VprasanjaLine.ukazIzPredogleda("""{"command":"ls -la","cmd":"ls -la"}"""))
+        assertEquals("pwd", VprasanjaLine.ukazIzPredogleda("""{"command_line":"pwd"}"""))
+    }
+
+    @Test
+    fun `prelom, nevidni znaki in meje argumentov ostanejo vidni`() {
+        for ((vnos, prav) in listOf(
+            """{"command":"# pocisti\nrm -rf ~/x"}""" to "# pocisti ⏎ rm -rf ~/x", """{"command":"echo ok\r\nrm x"}""" to "echo ok ⏎ rm x", """{"command":"echo a\u2028rm x"}""" to "echo a ⏎ rm x",
+            """{"command":"ls\b\u001b[2K"}""" to "ls□□[2K", """{"command":"ls\u00a0x\ty"}""" to "ls␣x␣y", """{"command":"ls \u200b\u3164\ufe0f"}""" to "ls □□□", """{"command":"ls  x"}""" to "ls  x",
+            """{"ukaz":["rm","-rf","/home/x/Moje slike"]}""" to "rm -rf \"/home/x/Moje slike\"", """{"ukaz":["echo","","a\"b","č/ž.txt"]}""" to "echo \"\" \"a\\\"b\" č/ž.txt",
+            """{"command":" \n\u00a0rm x\u00a0\t"}""" to "␣rm x␣", """{"command":"ls${" ".repeat(250)}; rm -rf ~"}""" to "ls ␣×250 ; rm -rf ~",
+            """{"command":"${"a".repeat(199)}\ud83d\ude00b"}""" to "a".repeat(199) + "…", """{"command":"echo \ud83d\ude00\udb40\udd00"}""" to "echo \ud83d\ude00□",
+        )) assertEquals(prav, VprasanjaLine.ukazIzPredogleda(vnos), vnos)
+    }
+
     @Test
     fun `odrezan ali skrit predogled ne ponudi Dovoli in ga ne poslje`() {
         val cel = eno(vpr())
