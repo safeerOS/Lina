@@ -9,7 +9,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { after, beforeEach, describe, it, mock } from "node:test";
+import { after, afterEach, beforeEach, describe, it, mock } from "node:test";
 import { inspect } from "node:util";
 
 const KOREN = mkdtempSync(path.join(tmpdir(), "lina-trajna-"));
@@ -1326,6 +1326,10 @@ describe("klici, za katere minimalna vloga ne zadosca, gredo z uporabnikovo prij
   });
 });
 
+/** Zaprti tudi, ce trditev pade: odprt streznik je v CI 27. 12. 2026 proces drzal do roka in ustavil cel nabor. */
+const lazniStrezniki: (() => void)[] = [];
+afterEach(() => lazniStrezniki.splice(0).forEach((z) => z()));
+
 /** Lazni Live: racun storitve zavrne ob povezavi (403) ali po njej (zapre pred setupComplete); uporabnika sprejme. */
 const lazniLive = async (nacin: "povezava" | "po-povezavi" | "padec" | "molci" | "brez-priprave" | "zapre-1000" | "zapre-1005") => {
   const zetoni: string[] = [];
@@ -1353,7 +1357,9 @@ const lazniLive = async (nacin: "povezava" | "po-povezavi" | "padec" | "molci" |
     seja.zapri();
     return i;
   };
-  return { zetoni, odpri, zapri: () => (vticnice.forEach((v) => v.destroy()), streznik.close()) };
+  const zapri = () => (vticnice.forEach((v) => v.destroy()), streznik.close());
+  lazniStrezniki.push(zapri);
+  return { zetoni, odpri, zapri };
 };
 
 describe("najdbe tretjega pregleda", () => {
@@ -1698,8 +1704,8 @@ describe("najdbe cetrtega pregleda", () => {
     assert.deepEqual(o.zetoni, ["storitev", "storitev"], "zaprtje po odlozitvi");
     o.zapri();
     const p = await lazniLive("padec");
-    assert.equal(await p.odpri(), "koda-1006");
-    assert.equal(await p.odpri(), "koda-1006");
+    // Node 24 (paket) prekinitev najprej javi kot napako, Node 22 samo kot zaprtje 1006
+    for (let i = 0; i < 2; i++) assert.match(await p.odpri(), /^(?:napaka|koda-1006)$/);
     assert.deepEqual(p.zetoni, ["storitev", "storitev"], "povezava je padla");
     p.zapri();
     for (const koda of [1000, 1005] as const) {
