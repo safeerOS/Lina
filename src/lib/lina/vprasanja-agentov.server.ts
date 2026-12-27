@@ -278,6 +278,17 @@ function obSignalu(sig: NodeJS.Signals): void {
   if (process.listenerCount(sig) === 0) process.kill(process.pid, sig);
 }
 
+/** Agent, ki ga je zagnala Lina (vodja svoje skupine procesov): »Ustavi vse« in izhod Line ga ustavita. */
+export function prijaviAgenta(otrok: ChildProcess): void {
+  zivi.add(otrok);
+  otrok.once("close", () => zivi.delete(otrok));
+  if (!izhodPrijavljen) {
+    izhodPrijavljen = true;
+    process.once("exit", ustaviVseVLini);
+    for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.once(sig, obSignalu);
+  }
+}
+
 export type MoznostiVLini = { rokMs?: number; node?: string };
 
 /**
@@ -358,13 +369,7 @@ export async function zazeniVLini(
     pocisti();
   });
   s.teki.set(naloga, t);
-  zivi.add(otrok);
-  otrok.once("close", () => zivi.delete(otrok));
-  if (!izhodPrijavljen) {
-    izhodPrijavljen = true;
-    process.once("exit", ustaviVseVLini);
-    for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.once(sig, obSignalu);
-  }
+  prijaviAgenta(otrok);
   const koncani = [...s.teki.values()].filter((x) => x.stanje !== "tece");
   for (const x of koncani.slice(0, Math.max(0, s.teki.size - NAJVEC_TEKOV))) s.teki.delete(x.naloga);
   return otrok.pid as number;
