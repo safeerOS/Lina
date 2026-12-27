@@ -56,6 +56,24 @@ export const NOV_UKAZ = /(?<!\p{L})(?:in|ter|zato|nato|potem)[ \t]+(?=(?:(?:ga|j
 const jeZanikano = (pred: string): boolean => ZANIKANO.test(pred.slice([...pred.matchAll(NOV_UKAZ)].at(-1)?.index ?? 0));
 
 const NAREKOVAJI: Readonly<Record<string, string>> = { '"': '"', "'": "'", "`": "`", "»": "«", "«": "»", "„": "“”", "“": "”" };
+/** »v mapi "moje stvari"«, »folder named Reports«: beseda, za katero stoji ime mape, in ime (2: v narekovajih, 3: beseda, 4: »the Reports folder«). */
+const UVOD_MAPE = /(?<!\p{L})(map(?:a|e|i|o|ah)|imenik\p{L}*|direktorij\p{L}*|folder|directory)[ \t]+(?:z imenom[ \t]+|named[ \t]+|called[ \t]+)?/u;
+const IME_MAPE = /(?:["'»„“`]([^"'«»“”„`\n]{1,60})["'«”“`]|([\p{L}\p{N}][\p{L}\p{N}_-]*))|(?<=\bthe[ \t]+)(\p{Lu}[\p{L}\p{N}_-]*)[ \t]+(?:folder|directory)\b/u;
+const MAPA_Z_IMENOM = new RegExp(UVOD_MAPE.source + IME_MAPE.source, "gu");
+/** Ime mape v narekovajih tik za besedo mapa: kot IME_MAPE (do 60 znakov, zaprto v vrstici) in brez »/« ali »~« - narekovan opis s potjo (»folder "that reads ~/a"«) ostane opis. */
+const MAPA_V_NAREKOVAJIH = new RegExp(`${UVOD_MAPE.source}["'»„“\`]([^"'«»“”„\`\n/~]{1,60})(?=["'«”“\`])`, "gu");
+/**
+ * Mesto zakljucnega narekovaja pred mejo, samo za razponiPoti (ali je veznik del imena): prvi. Enojni, ki mu sledi crka, je apostrof v imenu
+ * (»'/srv/x'da y/nova'«): zakljuci tisti pred presledkom, locilom ali koncem, razen ce se vmes za presledkom zacne nova pot ali narekovaj.
+ * poti() tega ne uporablja: tam bi zlitje dveh poti skrilo drugo (prepovedano) mapo. najdi: prvo mesto vzorca od danega mesta naprej ali Infinity.
+ */
+function konecNarekovaja(najdi: (vzorec: string, od: number) => number, od: number, zapri: string, meja: number): number | undefined {
+  const prvi = najdi(`[${zapri}]`, od);
+  if (prvi >= meja) return undefined;
+  if (zapri !== "'" || najdi("'(?=\\p{L})", prvi) !== prvi) return prvi;
+  const pravi = najdi("'(?![^\\s.,;:!?)\\]])", prvi);
+  return pravi < meja && najdi("(?<=\\s)(?:['/~$]|\\.\\.\\/|[A-Za-z]:\\\\|[A-Za-z][A-Za-z\\d+.-]{1,20}:\\/\\/)", prvi) > pravi ? pravi : prvi;
+}
 const ZACETEK_POTI = /(?<![^\s("'»«„“`:=[])(?:~(?=[\s/]|$)|~[a-z_][\w.-]*(?=\/)|\$HOME(?!\w)|\$\{HOME\}|\.\.(?=\/)|[a-z]:(?=\\)|(?=\/[^\s/]))/giu;
 /** Vec omemb poti ali map ni ukaz, ki bi ga lahko zanesljivo razbrala: vprasanje (in meja za cas branja). */
 const NAJVEC_KRAJEV = 100;
@@ -106,7 +124,7 @@ function poti(b: string, dom: string, vpisane: readonly string[]): ZapisanaPot[]
     if (izid.length > NAJVEC_KRAJEV) break;
     const vrstica = b.slice(m.index + m[0].length).split("\n", 1)[0]!;
     const zapri = NAREKOVAJI[b[m.index - 1] ?? ""];
-    const doKonca = zapri ? vrstica.search(new RegExp(`[${zapri}]`, "u")) : -1;
+    const doKonca = zapri ? vrstica.search(new RegExp(`[${zapri}]`, "u")) : -1; // vedno prvi: z apostrofom v imenu (konecNarekovaja) bi se dve poti zlili v eno
     const cela = doKonca >= 0;
     let rep = cela ? vrstica.slice(0, doKonca) : vrstica;
     const dolzina = rep.length;
@@ -352,7 +370,7 @@ export function krajiVBesedilu(cilj: string, dovoljene: readonly string[], dom: 
   if (izid.length > NAJVEC_KRAJEV) return prevec();
   if (izid.length || omembe.length) return { b, kraji: izid };
   // »v mapi Zaprto«, »v mapi racuni«, »v mapi "moje stvari"«, »the Reports folder«: mape s tem imenom ni nikjer
-  for (const m of b.matchAll(/(?<!\p{L})(map(?:a|e|i|o|ah)|imenik\p{L}*|direktorij\p{L}*|folder|directory)[ \t]+(?:z imenom[ \t]+|named[ \t]+|called[ \t]+)?(?:["'»„“`]([^"'«»“”„`\n]{1,60})["'«”“`]|([\p{L}\p{N}][\p{L}\p{N}_-]*))|(?<=\bthe[ \t]+)(\p{Lu}[\p{L}\p{N}_-]*)[ \t]+(?:folder|directory)\b/gu)) {
+  for (const m of b.matchAll(MAPA_Z_IMENOM)) {
     const ime = (m[2] ?? m[3] ?? m[4])!.trim();
     const zacetek = m.index + m[0].length - (m[2] ? m[2].length + 1 : m[3] ? m[3].length : m[0].length);
     const pred = predOmembo(b, zacetek);
@@ -393,8 +411,47 @@ export function izberiDelovnoMapo(cilj: string, dovoljene: readonly string[], do
   return dovoljene.find((m) => znotrajPoti(path.join(dom, "Lina-naloge"), m, true)) ?? (dovoljene.length === 1 ? dovoljene[0]! : null);
 }
 
-/** Podredni veznik za narocilom programa zacne opis, kaj naj program dela. */
+/**
+ * Podredni veznik za narocilom programa zacne opis, kaj naj program dela. Meja je ohlapna (»skripto-ki«, »da/ne«, »...ki« so vezniki); da »da« v
+ * imenu mape (»/tmp/dom-Da9C7Y«, »"~/slike ki jih imam"«) ni veznik, pove razponiPoti, ne meja.
+ */
 const OPIS = /(?<!\p{L})(?:ki|da|kater\p{L}*|that|which|to)(?!\p{L})/giu;
+const ZETON = /(?:\\ |\S)*/y;
+/**
+ * Kje v besedilu so zapisane poti, naslovi in imena map v narekovajih (»v mapi "moja da mapa"«): [od, do, v narekovajih]. Isti zacetek in narekovaji
+ * kot poti(), brez branja diska: v narekovajih do zakljucnega v isti vrstici, sicer do presledka (»\\ « je del imena). Veznik v takem razponu je del imena, ne zacetek opisa.
+ * shortcut: nenarekovana pot s presledki (»~/to do/x«) in gola relativna (»Dokumenti/da/x«, »x.da«) nista locljivi od stavka, ime, ki se konca na locilo in veznik (»a,da«, »a:ki«, »a..ki«) pred presledkom, velja za veznik, »~/a.Ki bere« in »~/a-ki bere« pa ne (»x.da«, »dom-Da9«); ko bo to motilo, naj razpone da poti() z diska.
+ */
+function razponiPoti(b: string): Array<[number, number, boolean]> {
+  const izid: Array<[number, number, boolean]> = [];
+  const naslednji = new Map<string, number>(); // iskanje zakljucka gre samo naprej, zato je skupaj linearno
+  const najdi = (vzorec: string, od: number): number => {
+    let i = naslednji.get(vzorec) ?? -2;
+    if (i !== -1 && i < od) {
+      const re = new RegExp(vzorec, "gu");
+      re.lastIndex = od;
+      naslednji.set(vzorec, (i = re.exec(b)?.index ?? -1));
+    }
+    return i === -1 ? Infinity : i;
+  };
+  const zacetki: Array<[number, number]> = [ // [mesto, konec imena mape, 0 ali -1 za URL]
+    ...[...b.matchAll(ZACETEK_POTI)].map((m): [number, number] => [m.index, 0]),
+    ...[...b.matchAll(/(?<![\p{L}\d])[a-z][a-z\d+.-]{1,20}:\/\//giu)].map((m): [number, number] => [m.index, m[0].toLowerCase() === "file://" ? 0 : -1]), // naslov URL (razen file://, ki je pot) ni mapa: brez razpona do narekovaja, sicer pot iz opisa za njim tiho postane mapa programa
+    ...[...b.matchAll(MAPA_V_NAREKOVAJIH)].map((m): [number, number] => [m.index + m[0].length - m[2]!.length, m.index + m[0].length]),
+  ].sort((x, y) => x[0] - y[0]);
+  let konec = 0;
+  for (const [od, ime] of zacetki) {
+    if (od < konec) continue;
+    const zapri = ime < 0 ? undefined : NAREKOVAJI[b[od - 1] ?? ""];
+    const doNarekovaja = (ime > 0 && ime) || (zapri ? konecNarekovaja(najdi, od, zapri, najdi("\n", od)) : undefined);
+    ZETON.lastIndex = od;
+    konec = doNarekovaja ?? od + ZETON.exec(b)![0].length;
+    // veznik kot ZADNJI del naslova URL (»https://x.si/ki odpre ~/a«) ni del naslova: razpon se konca pred njim, da zacne opis kot prej
+    const rep = ime < 0 ? (/\/(?:ki|da|kater\p{L}*|that|which|to)$/iu.exec(b.slice(od, konec))?.[0].length ?? 1) - 1 : 0;
+    izid.push([od, konec - rep, doNarekovaja !== undefined]);
+  }
+  return izid;
+}
 /** »ki naj bo v ~/a«, »that lives in ~/a« je mesto programa; »to the folder ~/a« ni opis. */
 const NI_OPIS = /^(?:\s+(?:naj|bo|bodo|je|bi|bil[aoi]?|se|[zž]ivi|stoji|nahaja|shranjen\p{L}*|should|must|will|can|is|be|lives?|stays?|stored|saved|placed|located|goes|sits?))+\s+(?:v|pod|na|in|into|under|at|to|inside)\s/iu;
 const TO_KRAJ = /^\s+(?:(?:the|my|an?|this|that|it|me|us|disk|file|console|stdout|folder|directory)(?!\p{L})|[^a-z\s])/u;
@@ -421,11 +478,16 @@ export function brezOpisaPrograma(cilj: string, od: number): string {
   const en = jeAngleski(cilj);
   let b = cilj;
   let i = od;
+  const razponi = razponiPoti(cilj); // dolzina besedila ostane ista, zato mesta veljajo do konca
+  let r = 0;
   for (;;) {
     OPIS.lastIndex = i;
     const m = OPIS.exec(b);
     if (!m) return b;
     i = m.index + m[0].length;
+    while (r < razponi.length && razponi[r]![1] <= m.index) r++;
+    // del poti ni veznik; »~/a,ki bere«, »~/a(ki bere«, »~/a...ki bere« brez presledka pred veznikom pa je
+    if (r < razponi.length && razponi[r]![0] <= m.index && (razponi[r]![2] || !/(?:[,;:!?(…]|\.\.)$/.test(b.slice(m.index - 2, m.index)) || /\S/.test(b[i] ?? " "))) continue;
     const [za, nedolocnik] = [b.slice(i, i + 200), /^to$/i.test(m[0])];
     if (NI_OPIS.test(za) || (nedolocnik && (!en || TO_KRAJ.test(za)))) continue;
     const konec = konecOpisa(b, i, en, nedolocnik);

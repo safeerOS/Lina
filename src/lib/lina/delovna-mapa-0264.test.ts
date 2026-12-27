@@ -10,7 +10,8 @@ import { ukazClaudeNalog } from "./claude-naloge.server.ts";
 import { IzvajalecOrkestrator } from "./izvajalec-orkestrator.server.ts";
 import { shraniLastniStreznik } from "./keys.server.ts";
 import { orkestrator } from "./orkestrator.server.ts";
-import { izberiDelovnoMapo, zapisanePoti } from "./delovna-mapa.server.ts";
+import { brezOpisaPrograma, izberiDelovnoMapo, mapeCilja, zapisanePoti } from "./delovna-mapa.server.ts";
+import { dovoljenZapis, krajiNarocila } from "./dovoljenje-iz-narocila.server.ts";
 import { nastaviProgramerskoNalogoZaPreizkus, pocakajProgramerskoNalogo, zacniProgramerskoNalogo, zaznajDatotecnoNalogo, zaznajProgramerskoNalogo } from "./programerska-naloga.server.ts";
 import { ciljNalogeIzPogovora, mapaProgramerske, pripraviHitriZagon, zeliNovProjekt } from "./hiter-zagon-orkestratorja.server.ts";
 import { drugiAktivniVMapi, odpriProjekt, preberiProjekt, zapisiProjekt } from "./projekt.server.ts";
@@ -238,15 +239,21 @@ describe("programerska pot dela v povedani mapi", () => {
 });
 
 describe("ena naloga na mapo, tudi ko mapa ni jasna (najdba 8)", () => {
-  const trk = async (prva: [string, string | null], druga: [string, string | null]): Promise<boolean> => {
+  /** domace: mape v domači mapi. Privzeto prazna: »v mapi Slike« sicer pomeni ~/Slike računalnika, ki preizkus poganja (lokalno je št. 29 padla, v CI ne). */
+  const trk = async (prva: [string, string | null], druga: [string, string | null], domace: readonly string[] = []): Promise<boolean> => {
     const dir = await mkdtemp(path.join(tmpdir(), "lina-g4-"));
+    const prej = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
     try {
+      const dom = path.join(dir, "dom");
+      for (const m of ["", ...domace]) await mkdir(path.join(dom, m), { recursive: true });
+      Object.assign(process.env, { HOME: dom, USERPROFILE: dom });
       const a = await odpriProjekt(dir, prva[0], { delovnaMapa: prva[1], potrdiTakoj: true });
       await zapisiProjekt(dir, { ...(await preberiProjekt(dir, a.id))!, faza: "izvajam", nalogaOrkestratorja: "o-0123456789abcdef" });
       const b = await odpriProjekt(dir, druga[0], { delovnaMapa: druga[1], potrdiTakoj: true });
       assert.equal(await drugiAktivniVMapi(dir, b.id, druga[1], async () => false), null, "zastarel zapis ne zapre poti");
       return (await drugiAktivniVMapi(dir, b.id, druga[1]))?.id === a.id;
     } finally {
+      for (const [k, v] of Object.entries(prej)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
       await rm(dir, { recursive: true, force: true });
     }
   };
@@ -278,6 +285,11 @@ describe("ena naloga na mapo, tudi ko mapa ni jasna (najdba 8)", () => {
       "Ali zbriševa stare datoteke?", "Ali bomo pobrisali stare datoteke?", "Ali izbrišete stare datoteke?", "Kaj je v mapi Slike, počedi jo", "Kaj je v mapi Slike? Počedi jo.", "Kaj je v datoteki pismo.txt? Popravi napake.", "Koliko slik imam? In izbriši dvojnike.", "Kaj je v mapi Slike?\n\nZnebi se dvojnikov.",
       "Odpri dokument pogodba.pdf in dodaj podpis", "Odpri datoteko pismo.txt in vanjo dopiši datum", "Kaj je v datoteki pismo.txt in vanjo dopiši datum", "Odpri nov dokument", "Odpri arhiv slike.zip", "Can you rename the pictures?", "What about deleting old files?", "Do clean my files", "Which files are old? Delete them.",
     ]) assert.equal(await trk(["uredi datoteke", null], [cilj, null]), true, cilj);
+  });
+  it("»v mapi Slike« je povedana mapa samo, če ~/Slike obstaja: izid ni odvisen od domače mape računalnika", async () => {
+    assert.equal(await trk(["uredi datoteke", null], ["Kaj je v mapi Slike, počedi jo", null]), true, "mape ni: nova piše kamor koli");
+    assert.equal(await trk(["uredi datoteke", null], ["Kaj je v mapi Slike, počedi jo", null], ["Slike"]), false, "mapa je: kot »nova z zapisano mapo ob nalogi brez mape«");
+    assert.equal(await trk(["počedi mapo Slike", null], ["Kaj je v mapi Slike, počedi jo", null], ["Slike"]), true, "obe pišeta v ~/Slike");
   });
   it("nalogo, ki samo bere, lastnikov popravek spremeni v pisanje; »hvala« in »da« ne", async () => {
     for (const [sporocilo, prav] of [["Izbriši dvojnike", true], ["Počedi jo", true], ["Hvala lepa", false], ["Da", false]] as const) {
@@ -472,4 +484,172 @@ describe("ime podmape, ime z napako in sovražno dolgo besedilo (tretji pregled)
     }
     assert.equal((await pripraviHitriZagon(dir, "preglej ~/Prejeto/a.txt ".repeat(90), dom)).vprasanje, undefined);
   }));
+});
+
+describe("opis programa: veznik v zapisani poti je del imena, veznik ob ločilu je še vedno veznik (pregleda 27. 12. 2026)", () => {
+  /** Kar ostane od naročila; »⏎« je odrezani opis. */
+  const ostane = (c: string): string => brezOpisaPrograma(c, 0).replace(/\n+/g, "⏎");
+  it("naslov URL v narekovajih ni mapa: opis za njim se odreže, tudi z apostrofom (pregled 27. 12., LOW)", () => {
+    for (const c of ["napiši skripto za 'http://x.si/a'ov vir, ki bere Dokumenti/x.txt in slike otrok'.", "write a script for 'http://x.si/a that reads ~/Dokumenti/x.txt' please"]) {
+      assert.doesNotMatch(ostane(c), /Dokumenti/, c);
+      assert.match(ostane(c), /⏎/, c);
+    }
+    for (const c of ['napiši skripto v "file:///srv/moja da mapa/x"', 'write a script in "file:///srv/k/plan that works/x"']) assert.equal(ostane(c), c, "file:// je pot: veznik v njej ni opis");
+    assert.equal(ostane("napiši skripto v '/srv/a'ki bere ~/b'"), "napiši skripto v '/srv/a'⏎", "varovalo: nova pot z ~ za presledkom konča izjemo apostrofa");
+  });
+  it("nova pot za apostrofom in veznik v naslovu URL še vedno začneta opis (Grok 27. 12., potrjeno proti HEAD)", () => {
+    for (const [c, pricakovano] of [
+      ["Odpri '/opt/x'da preberi ../Skrivno'", "Odpri '/opt/x'⏎"],
+      ["Open '/opt/x'that reads ../Secret'", "Open '/opt/x'⏎"],
+      ["Odpri '/opt/x'da preberi D:\\Skrivno'", "Odpri '/opt/x'⏎"],
+      ["Odpri '/opt/x'da preberi file:///Skrivno/a'", "Odpri '/opt/x'⏎"],
+      ["Preberi https://navodila.si/ki odpre ~/Skrivno", "Preberi https://navodila.si/⏎"],
+      ["Read https://docs.example.com/that explains ~/Secret", "Read https://docs.example.com/⏎"],
+      ["napiši skripto za https://navodila.si/ki bere ~/Skrivno", "napiši skripto za https://navodila.si/⏎"],
+    ] as const) assert.equal(ostane(c), pricakovano, c);
+  });
+  it("(R) veznik brez presledka ob ločilu začne opis: pot iz opisa ni mapa programa", () => {
+    for (const [c, pricakovano] of [
+      ["napiši skripto-ki bere /srv/b", "napiši skripto-⏎"],
+      ["write a script that-reads /srv/b", "write a script ⏎"],
+      ["write a script to/from /srv/b in ~/a", "write a script ⏎"],
+      ["napiši skripto v ~/a, da/ne bere /srv/b", "napiši skripto v ~/a, ⏎"],
+      ["napiši skripto v ~/a ki/ko bere /srv/b", "napiši skripto v ~/a ⏎"],
+      ["write a script in ~/a which/when reads /srv/b", "write a script in ~/a ⏎"],
+      ["napiši skripto v ~/a ...ki bere /srv/b", "napiši skripto v ~/a ...⏎"],
+      ["napiši skripto v ~/a,ki bere /srv/b", "napiši skripto v ~/a,⏎"], // veznik prilepljen na pot: žeton poti ga ne sme pogoltniti
+      ["napiši skripto v ~/a(ki bere /srv/b)", "napiši skripto v ~/a(⏎"],
+      ["napiši skripto v ~/a...ki bere /srv/b", "napiši skripto v ~/a...⏎"],
+      ["napiši skripto v ~/a…ki bere /srv/b", "napiši skripto v ~/a…⏎"],
+      ["napiši skripto v ~/a:ki bere /srv/b", "napiši skripto v ~/a:⏎"],
+      ["napiši skripto v ~/a!da bere /srv/b", "napiši skripto v ~/a!⏎"],
+    ] as const) assert.equal(ostane(c), pricakovano, c);
+    assert.deepEqual(zapisanePoti(brezOpisaPrograma("napiši skripto-ki bere /srv/b", 0), DOM), []);
+  });
+  it("(O) veznik v poti v narekovajih ali s posebnimi znaki ne odreže poti", () => {
+    for (const c of [
+      'napiši skripto v "~/slike ki jih imam/nova"', 'napiši skripto v "~/a (da)/nova"', "napiši skripto v ~/zaprto/x'da/nova", 'write a script in "/srv/k/plan that works/zaprto"',
+      'napiši skripto v "/srv/moja da mapa/x"', "napiši skripto v /srv/a+da+b/x", "napiši skripto v '/srv/a ki b/x'", "napiši skripto v »~/a da b/x«", "napiši skripto v „~/a da b/x“",
+      'write a script in "C:\\to do\\x"', "napiši skripto v ~/to\\ do/x", "napiši skripto v $HOME/da/x", "napiši skripto v file:///srv/da/x", "napiši skripto za https://x.si/da/b",
+      // ostati morajo (CI 27. 12. 2026 in prej)
+      "napiši skripto v /srv/k/dom-Da9C7Y/zaprto/nova.", "napiši skripto v /srv/da/x", "napiši skripto v ~/.da/x", "napiši skripto v /srv/x.da", "write a script and save it to ~/a", 'write a script in "~/Things to do/x"',
+    ]) assert.equal(ostane(c), c, c);
+    assert.deepEqual(zapisanePoti(brezOpisaPrograma('napiši skripto v "/srv/moja da mapa/x", ki bere /srv/b', 0), DOM), ["/srv/moja da mapa/x"]);
+  });
+  it("pravi veznik za potjo, narekovajem ali oklepajem še vedno začne opis", () => {
+    for (const [c, pricakovano] of [
+      ["napiši skripto v ~/a, ki naj bere /srv/b", "napiši skripto v ~/a, ⏎"],
+      ["napiši skripto v ~/a/ da bere /srv/b", "napiši skripto v ~/a/ ⏎"],
+      ['napiši skripto v "~/a" ki bere /srv/b', 'napiši skripto v "~/a" ⏎'],
+      ["napiši skripto (v ~/a) da bere /srv/b", "napiši skripto (v ~/a) ⏎"],
+      ["napiši skripto v »~/a da b/x«, ki bere /srv/b", "napiši skripto v »~/a da b/x«, ⏎"],
+      ['napiši skripto v "~/a ki bere /srv/b', 'napiši skripto v "~/a ⏎'], // narekovaj brez zaključka: pot sega do presledka
+      ['napiši skripto v "~/a ki\nbere "/srv/b"', 'napiši skripto v "~/a ⏎bere "/srv/b"'], // zaključek v drugi vrstici ne šteje
+    ] as const) assert.equal(ostane(c), pricakovano, c);
+  });
+  it("ime mape v narekovajih za besedo mapa/folder je ime, narekovan opis programa pa opis", () => {
+    for (const [c, pricakovano] of [
+      ['napiši skripto v mapi "moja da mapa"', 'napiši skripto v mapi "moja da mapa"'],
+      ["napiši skripto v mapi z imenom 'to do'", "napiši skripto v mapi z imenom 'to do'"],
+      ["napiši skripto v mapo »slike ki jih imam«, ki bere /srv/b", "napiši skripto v mapo »slike ki jih imam«, ⏎"],
+      ['write a script in the folder "plan that works" that reads /srv/b', 'write a script in the folder "plan that works" ⏎'],
+      ['write a script in a directory named "which one" which reads /srv/b', 'write a script in a directory named "which one" ⏎'],
+      // ni ime mape: opis v narekovajih, narekovaj brez zaključka, ime čez vrstico
+      ['napiši program "ki pozdravi"', 'napiši program "⏎'],
+      ['napiši skripto v ~/a "ki bere /srv/b"', 'napiši skripto v ~/a "⏎'],
+      ['napiši skripto v mapi "da bere /srv/b', 'napiši skripto v mapi "⏎'],
+      ['napiši skripto v mapi "moja\nda bere "/srv/b"', 'napiši skripto v mapi "moja⏎'], // prelom se zlije z odrezanim opisom
+    ] as const) assert.equal(ostane(c), pricakovano, c);
+  });
+  // RAZLOG: apostrof v poti z enojnimi narekovaji ni ločljiv od zaključnega narekovaja brez tveganja, da se dve poti zlijeta; opis se ne odreže v imenu, pot pa bere poti() kot prej
+  it("apostrof v poti v enojnih narekovajih: veznik za njim ni začetek opisa, zapisana pot ostane kot prej (do prvega narekovaja)", () => {
+    for (const [c, pricakovano, pot] of [
+      ["napiši skripto v '/srv/x'da y/nova', ki bere /srv/b", "napiši skripto v '/srv/x'da y/nova', ⏎", "/srv/x"],
+      ["napiši skripto v '/srv/x'da y/nova'", "napiši skripto v '/srv/x'da y/nova'", "/srv/x"],
+      ["napiši skripto v '/srv/a' ki bere '/srv/b'", "napiši skripto v '/srv/a' ⏎", "/srv/a"],
+      ["napiši skripto v '/srv/a', '/srv/c' ki bere '/srv/b'", "napiši skripto v '/srv/a', '/srv/c' ⏎", "/srv/a"],
+      ["napiši skripto v '/srv/a'ki bere /srv/b", "napiši skripto v '/srv/a'⏎", "/srv/a"], // takega zaključka ni: velja prvi narekovaj kot prej
+      // za narekovajem se začne nova pot ali nov narekovaj: prvi narekovaj je zaključni, veznik za njim začne opis
+      ["napiši skripto v '/srv/a'ki bere '/srv/b'", "napiši skripto v '/srv/a'⏎", "/srv/a"],
+      ["napiši skripto v '/srv/a'da /srv/b' bere", "napiši skripto v '/srv/a'⏎", "/srv/a"],
+      ["napiši skripto v '/srv/a'ki bere 'b.txt'", "napiši skripto v '/srv/a'⏎", "/srv/a"],
+    ] as const) {
+      assert.equal(ostane(c), pricakovano, c);
+      assert.equal(zapisanePoti(brezOpisaPrograma(c, 0), DOM)[0], pot, c);
+    }
+  });
+  it("zaključni narekovaj ne pogoltne druge poti: dve narekovani poti ostaneta dve", () => {
+    for (const [c, pricakovano] of [
+      ['zbriši "~/Dokumenti"-je in "~/zaprto/x"', [`${DOM}/Dokumenti`, `${DOM}/zaprto/x`]],
+      ['{"a":"/srv/a"}, "/srv/b"', ["/srv/a", "/srv/b"]],
+      ['**"/srv/a"** in "/srv/b"', ["/srv/a", "/srv/b"]],
+      ['"/srv/a"ki bere "/srv/b"', ["/srv/a", "/srv/b"]],
+      ["'/srv/a'ki bere '/srv/b'", ["/srv/a", "/srv/b"]],
+      ["'/srv/a'ki bere '~/b'", ["/srv/a", `${DOM}/b`]],
+      ["poglej '/srv/a'-jevo mapo in 'b'", ["/srv/a"]],
+      ["'/srv/a'ki bere 'b.txt'", ["/srv/a"]],
+      ["'/srv/a'da /srv/b' ki bere /srv/c", ["/srv/a", "/srv/b", "/srv/c"]],
+      ["'/srv/x'da y/nova' in '/srv/b'", ["/srv/x", "/srv/b"]],
+      ["'/srv/it's mine/x' in '/srv/b'", ["/srv/it", "/srv/b"]],
+    ] as const) assert.deepEqual(zapisanePoti(c, DOM), pricakovano, c);
+  });
+  it("neodvisni pregled 27. 12. 2026: apostrof za narekovano mapo ne zlije poti (mape cilja in prepoved ostanejo vidne)", async () => {
+    const dom = await realpath(await mkdtemp(path.join(tmpdir(), "lina-apostrof-")));
+    try {
+      const [delo, zaprto] = [path.join(dom, "delo"), path.join(dom, "zaprto")];
+      for (const m of [delo, zaprto]) { await mkdir(m); await writeFile(path.join(m, "a.txt"), "x\n"); }
+      for (const [c, mape] of [
+        ["clean up '~/delo's files, keep the kids' photos", [delo]],
+        ["uredi '~/delo'in (~/zaprto) b'", [delo, zaprto]],
+        ["uredi ~/delo, a '~/zaprto'ne diraj, kids' stvari", [delo, zaprto]],
+      ] as const) {
+        assert.deepEqual(zapisanePoti(c, dom), mape, c);
+        assert.deepEqual(mapeCilja(c, [delo, zaprto], dom, []), mape, c);
+        const n = krajiNarocila([c], { dovoljene: [delo, zaprto], dom, vpisane: [] });
+        assert.deepEqual([dovoljenZapis(n, path.join(delo, "a.txt")), dovoljenZapis(n, path.join(zaprto, "a.txt"))], [false, false], c);
+      }
+    } finally {
+      await rm(dom, { recursive: true, force: true });
+    }
+  });
+  it("neodvisni pregled: druga pot v narekovajih, ločilo z veznikom v narekovani poti, narekovan opis s potjo za besedo mapa", () => {
+    for (const [c, pricakovano] of [
+      ['napiši skripto v "/srv/a" in "/srv/moja da mapa/x", ki bere /srv/b', 'napiši skripto v "/srv/a" in "/srv/moja da mapa/x", ⏎'], // zaključek druge poti se išče znova
+      ['napiši skripto v "~/a,da b/x"', 'napiši skripto v "~/a,da b/x"'], // »,da « je veznik samo zunaj narekovajev
+      ["napiši skripto v '/srv/a,da b/x' ki bere /srv/b", "napiši skripto v '/srv/a,da b/x' ⏎"],
+      ['write a script in the folder "that reads ~/delo/x" and saves', 'write a script in the folder "⏎'], // opis s potjo ni ime mape
+      ['napiši skripto v mapi "da bere ~/zaprto/x" in ~/delo', 'napiši skripto v mapi "⏎'],
+      [`napiši skripto v mapi "${"da ".repeat(21)}"`, 'napiši skripto v mapi "⏎'], // nad 60 znakov ni ime
+    ] as const) assert.equal(ostane(c), pricakovano, c);
+  });
+  it("naključni stavki (seme 2712): znana pot ostane znak za znakom, opis z drugo potjo je odrezan; brez diska", () => {
+    let seme = 2712;
+    const nakljucno = (n: number): number => { // mulberry32
+      seme = (seme + 0x6d2b79f5) | 0;
+      let t = Math.imul(seme ^ (seme >>> 15), 1 | seme);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return (((t ^ (t >>> 14)) >>> 0) % n);
+    };
+    const izberi = <T>(a: readonly T[]): T => a[nakljucno(a.length)]!;
+    const GOLI = ["da", "ki", "to", "that", "which", "kateri", ".da", "x.da", "dom-Da9C7Y", "dom-ki74lv", "a+da+b", "x'da", "to-do", "dom_da9", "(da)", "nova", "Slike"];
+    const S_PRESLEDKI = [...GOLI, "ki jih imam", "plan that works", "moja da mapa", "Things to do", "a (da) b", "to which", "a,ki"]; // »a,ki« brez narekovajev na koncu poti je »~/a,ki bere«: velja za veznik
+    const KOREN = ["~/", "/srv/", "$HOME/", "/"];
+    const NAREKOVAJI = [['"', '"'], ["'", "'"], ["»", "«"], ["„", "“"]] as const;
+    const pot = (imena: readonly string[]): string => izberi(KOREN) + Array.from({ length: 1 + nakljucno(4) }, () => izberi(imena)).join("/");
+    for (let k = 0; k < 400; k++) {
+      const [odpri, zapri] = izberi(NAREKOVAJI);
+      const znana = nakljucno(2) ? pot(GOLI) : `${odpri}${pot(S_PRESLEDKI.filter((i) => !i.includes(zapri)))}${zapri}`;
+      const en = nakljucno(2) === 1;
+      const glava = `${en ? "write a script in" : "napiši skripto v mapi"} ${znana}${izberi([" ", ", "])}`;
+      const opis = `${izberi(en ? ["that", "which"] : ["ki", "da", "katera"])} ${en ? "reads" : "bere"} ${pot(GOLI)}`;
+      assert.equal(brezOpisaPrograma(glava + opis, 0), glava + "\n".repeat(opis.length), `${k}: ${glava}${opis}`);
+    }
+  });
+  it("100 000 poti z odprtim narekovajem ne upočasni branja (razponi so linearni)", () => {
+    const t = performance.now();
+    brezOpisaPrograma(' "/a'.repeat(100_000), 0); // brez pomnjenja zaključka bi vsaka pot iskala do konca besedila
+    brezOpisaPrograma(" »/a".repeat(100_000), 0);
+    brezOpisaPrograma("/da-".repeat(20_000), 0);
+    assert.ok(performance.now() - t < 2000, `${Math.round(performance.now() - t)} ms`);
+  });
 });

@@ -1,6 +1,6 @@
 import { intervalVidno } from "@/components/vidno-interval.ts";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { t, type Beseda } from "@/lib/lina/besedila.ts";
+import { t, vrsticaBrezKopije, vrsticaPregleda, type Beseda } from "@/lib/lina/besedila.ts";
 import { PodobneIzbira } from "@/components/podobne-izbira.tsx";
 import {
   nacrtClaudeNalogeFn,
@@ -25,7 +25,7 @@ import {
 } from "@/lib/lina/functions.ts";
 import { t2, type Beseda2 } from "./besedila.ts";
 import type { JavnaNaloga, JavnaZdruzitev, JavnoStanjeNalog, StanjeAgenta } from "@/lib/lina/claude-naloge.server.ts";
-import { OZNAKA_NACRTA, type AgentId, type RazlogNaloge, type StanjeNaloge } from "@/lib/lina/claude-naloge.ts";
+import { OPIS_AGENTOV, OZNAKA_NACRTA, type AgentId, type RazlogNaloge, type StanjeNaloge } from "@/lib/lina/claude-naloge.ts";
 import type { StanjeOrkestratorja } from "@/lib/lina/orkestrator.server.ts";
 import type { Rutina, StanjeRutin } from "@/lib/lina/rutine.server.ts";
 import { nejasenUrnik, razcleniUrnikRutine, vprasanjeRutine } from "@/lib/lina/openbot/routine-planner.ts";
@@ -84,6 +84,8 @@ function opisRazloga(r: RazlogNaloge): string {
     case "agent":
     case "agent-ni-pripravljen":
       return t("agRNiPripravljen");
+    case "ni-agenta":
+      return t("agRNiAgenta");
     case "agent-izklopljen":
       return t("agRIzklopljen");
     case "agent-brez-poziva":
@@ -682,7 +684,23 @@ export function NalogaVrstica({ n, zaposlen, onUkaz }: { n: JavnaNaloga; zaposle
           {t("vdKopija")}: <span className="font-mono">{n.kopija}</span>
         </p>
       ) : null}
+      {n.brezKopije ? <p className="mt-1 text-xs text-[var(--color-signal)]">{vrsticaBrezKopije(n.brezKopije, n.brezKopijeVzrok)}</p> : null}
+      {n.nadomestil ? <p className="mt-1 text-xs text-[var(--color-signal)]">{t("nmNadomestil")}: {OPIS_AGENTOV[n.nadomestil.agent].ime} ({opisRazloga(n.nadomestil.razlog)})</p> : null}
+      {n.posnetek ? (
+        <p className="mt-1 break-all text-xs">
+          {t("vdPosnetek")}: <span className="font-mono">{n.posnetek}</span>
+        </p>
+      ) : null}
       {n.vodja ? <VodjaStanje v={n.vodja} /> : null}
+      {/* T1: spor pri prenosu agentovega deleza iz posnetka - lastnik zapise svoje spremembe in poskusi znova */}
+      {n.vodja?.faza === "lastnik" && n.vodja.razlog === "spor" && n.vodja.sporPrenosa && !n.vodja.odstranjeno ? (
+        <>
+          <p className="mt-1 text-xs">{t("vdSporPosnetek")}</p>
+          <button type="button" className="lina-gumb-majhen mt-2" disabled={zaposlen} onClick={() => void onUkaz({ ukaz: "vodja-zdruzi", id: n.id })}>
+            {t("vdPoskusiZnova")}
+          </button>
+        </>
+      ) : null}
       {n.vodja?.faza === "lastnik" && n.vodja.razlog === "krogi" ? (
         <button type="button" className="lina-gumb-majhen mt-2" disabled={zaposlen} onClick={() => void onUkaz({ ukaz: "vodja-zdruzi", id: n.id })}>
           {t("vdZdruziKljub")}
@@ -839,6 +857,7 @@ const RAZLOG_VODJE: Record<RazlogVodje, Beseda> = {
   obrati: "vdRObrati",
   skrivnost: "vdRSkrivnost",
   odcep: "vdROdcep",
+  "brez-pregleda": "vdRBrezPregleda",
 };
 
 /** Tocka 7: besedilo razloga (SL/EN) namesto kode. */
@@ -878,11 +897,14 @@ const RAZLOG_ZDRUZITVE: Record<NonNullable<JavnaZdruzitev["razlog"]>, Beseda> = 
 
 /** Faza pregleda in zdruzitve: krog N od 3, najdbe zadnjega pregleda, razlog, zakaj odloci lastnik. */
 export function VodjaStanje({ v }: { v: VodjaNaloge }) {
+  // T13/T19: »pregleduje« samo med pregledom, prikazno ime agenta, brez pregledovalca pri »Pregleda ni bilo«
+  const pregled = vrsticaPregleda({ faza: v.faza, krog: v.krog, razlog: v.razlog, ime: OPIS_AGENTOV[v.pregledovalec]?.ime ?? v.pregledovalec, sam: v.pregledSam, neLocen: v.pregledNeLocen });
   return (
     <p className={`mt-1 text-xs ${v.faza === "lastnik" ? "text-[var(--color-signal)]" : ""}`}>
       {t(FAZA[v.faza])}
       {v.krog > 0 ? ` · ${t("vdKrog")} ${v.krog}/3` : ""}
       {v.najdbe !== null ? ` · ${v.najdbe < 0 ? t("vdNajdbeNeberljivo") : `${t("vdNajdbe")}: ${v.najdbe}`}` : ""}
+      {pregled ? ` · ${pregled}` : ""}
       {v.razlog ? ` · ${t(RAZLOG_VODJE[v.razlog])}` : ""}
       <OpisRazloga opis={v.opis} podrobnost={v.podrobnost} />
       {v.sporDatoteke?.length ? <span className="block break-all font-mono text-xs">{t("vdSporDatoteke")}: {v.sporDatoteke.join(", ")}</span> : null}
@@ -1027,6 +1049,7 @@ function ProjektVodje({ projekt, naloge, zdruzitev, preizkusi, zaposlen, onUkaz 
             <span className="font-semibold">{n.agent}</span> · {t(STANJE[n.stanje])}
             {n.vodja ? <VodjaStanje v={n.vodja} /> : null}
             {n.kopija ? <p className="break-all font-mono text-xs">{n.kopija}</p> : null}
+            {n.brezKopije ? <p className="text-xs text-[var(--color-signal)]">{vrsticaBrezKopije(n.brezKopije, n.brezKopijeVzrok)}</p> : null}
           </li>
         ))}
       </ul>
@@ -1069,6 +1092,10 @@ function ProjektVodje({ projekt, naloge, zdruzitev, preizkusi, zaposlen, onUkaz 
           {zdruzitev.zgostitev && zdruzitev.naloge.length && !zdruzitev.osvezi ? (
             <>
               <p className="text-[var(--color-moss)]">{t("vdUveljaviNamig")}</p>
+              {/* lastnik 27. 12. 2026: delo brez locenega pregleda ni oznaceno kot pregledano - opozorilo tik ob »Uveljavi« */}
+              {naloge.some((n) => zdruzitev.naloge.includes(n.id) && n.vodja?.pregledNeLocen) ? (
+                <p className="text-[var(--color-signal)]">{t("vdZdruzitevBrezLocenegaPregleda")}</p>
+              ) : null}
               <button
                 type="button"
                 className="lina-gumb-majhen self-start"

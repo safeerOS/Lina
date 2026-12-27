@@ -84,7 +84,7 @@ describe("NalogaVrstica: stanje, agent, ura, ocena in opomnik", () => {
     id: "0123456789abcdef", izvor: "telefon", agent: "pi", mapa: "/home/a/p", besedilo: "Naloga.", zgostitev: "a".repeat(64), stanje: "tece",
     ustvarjeno: "2026-11-24T08:00:00.000Z", potrjeno: "2026-11-24T08:00:00.000Z", razlog: null, porocilo: null, pogoj: { vrsta: "zdaj" },
     ocena: { konec: "2026-11-24T08:30:00.000Z", groba: true }, opomnik: { cas: "2026-11-24T08:45:00.000Z", razlog: "terminal-zaprt", krog: 1 }, koncano: null, nacrt: false,
-    kopija: null, vloga: null, za: null, vodja: null, tocke: null, predlogTock: null,
+    kopija: null, brezKopije: null, brezKopijeVzrok: null, posnetek: null, nadomestil: null, vloga: null, za: null, vodja: null, tocke: null, predlogTock: null,
   };
   it("pokaze agenta, oceno konca (groba), opomnik z razlogom v ljubljanskem casu", () => {
     const html = renderToStaticMarkup(createElement("ul", null, createElement(NalogaVrstica, { n, zaposlen: false, onUkaz: ni })));
@@ -136,7 +136,7 @@ describe("Lina kot vodja: vrsta agentov po projektu, pregled, zdruzitev in »Uve
   const glavna: JavnaNaloga = {
     id: "1111111111111111", izvor: "lastnik", agent: "pi", mapa: "/home/a/p", besedilo: "A.", zgostitev: "b".repeat(64), stanje: "koncano",
     ustvarjeno: "2026-11-24T08:00:00.000Z", potrjeno: "2026-11-24T08:00:00.000Z", razlog: null, porocilo: null, pogoj: null, ocena: null,
-    opomnik: null, koncano: "2026-11-24T08:20:00.000Z", nacrt: false, kopija: "/home/a/.local/share/lina/delo/1111111111111111/delo", vloga: null, za: null,
+    opomnik: null, koncano: "2026-11-24T08:20:00.000Z", nacrt: false, kopija: "/home/a/.local/share/lina/delo/1111111111111111/delo", brezKopije: null, brezKopijeVzrok: null, posnetek: null, nadomestil: null, vloga: null, za: null,
     vodja: { ...vodja, faza: "pregled", krog: 2, najdbe: 3 }, tocke: null, predlogTock: null,
   };
   const pregled: JavnaNaloga = {

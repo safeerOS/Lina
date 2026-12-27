@@ -1525,9 +1525,26 @@ export const sl = {
   vdRObrati: "dosežena je meja sporočil med agenti brez vas (Nastavitve > Agenti)",
   vdRSkrivnost: "najdbe pregleda vsebujejo nekaj, kar je videti kot skrivnost (ključ, geslo); agentu jih nisem poslala",
   vdROdcep: "naloga, od katere veje je ta odcepljena, ni bila združena; odločite vi",
+  vdRBrezPregleda: "pregleda ni bilo: noben pregledovalec ni dosegljiv. Spremembe čakajo v kopiji; nič ni združeno",
+  vdPregledal: "pregleduje",
+  vdPregledSam: "isti agent v ločeni seji",
+  vdPregledalJe: "pregledal",
+  vdPregledNiLocen: "ločenega pregleda ni bilo; razlike je prebral isti agent",
+  vdPregledNeLocenNastavitve: "z izvajalcem deli zapisljive nastavitve",
+  vdPregledBrezPeskovnika: "teče brez peskovnika in lahko bere tudi druge mape",
+  vdZdruzitevBrezLocenegaPregleda: "V tej združitvi je delo, ki ni imelo ločenega pregleda (razlike je prebral isti agent). Pred »Uveljavi« jih preglejte sami.",
+  nmNadomestil: "Izbrani agent ni bil dosegljiv, zato nalogo izvaja nadomestni. Izbran je bil",
+  vdPosnetek: "Posnetek sprememb",
   vdSporDatoteke: "Datoteke spora",
   mpNaslov: "Delovne mape agentov",
-  mpNamig: "Lina vsaki nalogi agenta (in sebi) ustvari svojo delovno mapo z vejo lina/<agent>-<naloga>. Po uspešni uveljavitvi jo odstrani sama; vaših map nikoli.",
+  mpNamig: "Lina vsaki nalogi agenta (in sebi) ustvari svojo delovno mapo z vejo lina/<agent>-<naloga>. Če kopije ni mogoče narediti, naloga dela v izvirni mapi projekta in Lina to pove z razlogom. Po uspešni uveljavitvi kopijo odstrani sama; vaših map nikoli.",
+  bkUvod: "Delam v izvirni mapi projekta, ne v kopiji:",
+  bkNiMeje: "na tem računalniku ni omejitve pomnilnika za preizkuse (systemd-run).",
+  bkNiCistGit: "mapa ni koren git repozitorija (ali git zanjo ni uporaben).",
+  bkNiProstora: "na disku ni dovolj prostora za kopijo.",
+  bkNiUspela: "kopije ali posnetka neshranjenih sprememb ni bilo mogoče narediti.",
+  bkVzrokFilter: "Spremenjena datoteka uporablja git filter (na primer LFS), ki ga Lina ne sme zagnati.",
+  bkVzrokVgnezden: "V projektu je nov vgnezden git repozitorij; posnetek bi shranil samo kazalec brez vsebine.",
   mpStikalo: "Lina sama dodeli delovne mape",
   mpPrag: "Najmanj prostega prostora za novo mapo (MB)",
   mpShrani: "Shrani",
@@ -1551,6 +1568,8 @@ export const sl = {
   vdUveljavi: "Uveljavi v izvirniku",
   vdUveljaviNamig: "Pred uveljavitvijo preglej spremembe v datoteki zgoraj. Uveljavi se natanko vsebina s to zgostitvijo.",
   vdZdruziKljub: "Vseeno združi (s preizkusi)",
+  vdPoskusiZnova: "Poskusi združiti znova",
+  vdSporPosnetek: "Agentovo delo se prekriva z vašimi spremembami, ki ob začetku naloge niso bile shranjene. Shranite jih (commit) in poskusite znova ali pa delo prenesite ročno iz kopije.",
   vdPreizkusi: "Ukazi preizkusov (en na vrstico; prazno = samodejno npm test in tsc)",
   vdShraniPreizkuse: "Shrani ukaze",
   vdRKopija: "Kopije projekta ni bilo mogoče narediti.",
@@ -1592,6 +1611,7 @@ export const sl = {
   rcRNevidni: "Besedilo vsebuje nevidne ali skrite znake. Napišite ga znova (brez kopiranja), da potrdite natanko to, kar vidite.",
   agIzklopljen: "izklopljen (se ne preverja)",
   agRNiPripravljen: "Agent ni nameščen, ni prijavljen ali preizkusni zagon ni uspel.",
+  agRNiAgenta: "Noben agent ni pripravljen za to nalogo: vsi so izklopljeni, nenameščeni ali neprijavljeni.",
   agRIzklopljen: "Agent je izklopljen.",
   agRPogoj: "Pogoj zagona ni veljaven (čas v preteklosti ali čez več kot 7 dni, ali prejšnja naloga ni uspela).",
   ghNaslov: "Gradnje na GitHubu",
@@ -3484,9 +3504,26 @@ export const en: { [K in Beseda]: string } = {
   vdRObrati: "the limit of messages between agents without you was reached (Settings > Agents)",
   vdRSkrivnost: "the review findings contain something that looks like a secret (key, password); I did not send them to the agent",
   vdROdcep: "the task this one branched from was not merged; you decide",
+  vdRBrezPregleda: "no review took place: no reviewer is available. The changes wait in the copy; nothing was merged",
+  vdPregledal: "reviewing",
+  vdPregledSam: "same agent in a separate session",
+  vdPregledalJe: "reviewed by",
+  vdPregledNiLocen: "no separate review; the same agent read the diff",
+  vdPregledNeLocenNastavitve: "it shares writable settings with the executor",
+  vdPregledBrezPeskovnika: "it runs without a sandbox and can read other folders",
+  vdZdruzitevBrezLocenegaPregleda: "This merge contains work that had no separate review (the same agent read the diff). Review the changes yourself before applying.",
+  nmNadomestil: "The chosen agent was not available, so a substitute runs the task. Chosen was",
+  vdPosnetek: "Snapshot of changes",
   vdSporDatoteke: "Conflicting files",
   mpNaslov: "Agent working folders",
-  mpNamig: "Lina creates a separate working folder with branch lina/<agent>-<task> for every agent task (and for herself). She removes it after a successful apply; never your folders.",
+  mpNamig: "Lina creates a separate working folder with branch lina/<agent>-<task> for every agent task (and for herself). If a copy cannot be made, the task works in the original folder of the project and Lina says so with the reason. She removes the copy after a successful apply; never your folders.",
+  bkUvod: "I am working in the original project folder, not in a copy:",
+  bkNiMeje: "this computer has no memory limit for tests (systemd-run).",
+  bkNiCistGit: "the folder is not the root of a git repository (or git cannot be used for it).",
+  bkNiProstora: "there is not enough disk space for a copy.",
+  bkNiUspela: "the copy or the snapshot of unsaved changes could not be made.",
+  bkVzrokFilter: "A changed file uses a git filter (for example LFS) that Lina must not run.",
+  bkVzrokVgnezden: "The project contains a new nested git repository; a snapshot would store only a pointer without its content.",
   mpStikalo: "Lina assigns working folders herself",
   mpPrag: "Minimum free space for a new folder (MB)",
   mpShrani: "Save",
@@ -3510,6 +3547,8 @@ export const en: { [K in Beseda]: string } = {
   vdUveljavi: "Apply to the original",
   vdUveljaviNamig: "Review the changes in the file above before applying. Exactly the content with this hash is applied.",
   vdZdruziKljub: "Merge anyway (with tests)",
+  vdPoskusiZnova: "Try merging again",
+  vdSporPosnetek: "The agent's work overlaps with your changes that were unsaved when the task started. Commit them and try again, or carry the work over by hand from the copy.",
   vdPreizkusi: "Test commands (one per line; empty = automatic npm test and tsc)",
   vdShraniPreizkuse: "Save commands",
   vdRKopija: "The project copy could not be made.",
@@ -3551,6 +3590,7 @@ export const en: { [K in Beseda]: string } = {
   rcRNevidni: "The text contains invisible or hidden characters. Type it again (without copying) so you confirm exactly what you see.",
   agIzklopljen: "switched off (not checked)",
   agRNiPripravljen: "The agent is not installed, not signed in, or its test start failed.",
+  agRNiAgenta: "No agent is ready for this task: all are turned off, not installed or not signed in.",
   agRIzklopljen: "The agent is switched off.",
   agRPogoj: "The start condition is not valid (time in the past or more than 7 days ahead, or the previous task failed).",
   ghNaslov: "Builds on GitHub",
@@ -3977,6 +4017,35 @@ export function lokalizacija(j: Jezik = trenutniJezik): string {
 /** Privzeto jezik vmesnika (na strezniku vedno slovenscina). en pusti anglescino. */
 export function t(kljuc: Beseda, jezik: Jezik = trenutniJezik): string {
   return besedila[jezik][kljuc];
+}
+
+/**
+ * Razlog dela v izvirni mapi in vzrok neuspele kopije -> kljuc besedila (isti za kartico naloge in odgovor v pogovoru). Kljuci so
+ * RAZLOGI_BREZ_KOPIJE in VZROKI_BREZ_KOPIJE; modula nalog ta datoteka NE uvaza (tudi tipa ne: bere jo pot klica, kanal-claude.test.ts 4.4).
+ */
+export const BESEDA_BREZ_KOPIJE = {
+  "ni-meje-pomnilnika": "bkNiMeje", "ni-cist-git": "bkNiCistGit", "ni-prostora": "bkNiProstora", "kopija-ni-uspela": "bkNiUspela",
+} as const satisfies Record<string, Beseda>;
+export const BESEDA_VZROKA_KOPIJE = {
+  povezava: "vdOpisPovezava", "kopija-velika": "vdOpisKopijaVelika", filter: "bkVzrokFilter", vgnezden: "bkVzrokVgnezden", neznano: "vdOpisNeznano",
+} as const satisfies Record<string, Beseda>;
+/**
+ * Vrstica o pregledovalcu na nalogi (T13/T19): med pregledom »pregleduje«, po njem »pregledal«; brez pregleda (»brez-pregleda«) ali pred
+ * prvim krogom prazno. `ime` je prikazno ime agenta (klicatelj; ta modul ne uvaza claude-naloge).
+ */
+export function vrsticaPregleda(
+  v: { faza: string; krog: number; razlog?: string | null; ime: string; sam?: boolean; neLocen?: "nastavitve" | "brez-peskovnika" | null },
+  jezik: Jezik = trenutniJezik,
+): string {
+  if (v.krog <= 0 || v.razlog === "brez-pregleda") return "";
+  const b = jezik === "en" ? en : sl;
+  // pogoji locene seje niso izpolnjeni: to NI oznaceno kot pregled (lastnik 27. 12. 2026), pove se, zakaj
+  if (v.neLocen) return `${b.vdPregledNiLocen}: ${v.ime} (${v.neLocen === "nastavitve" ? b.vdPregledNeLocenNastavitve : b.vdPregledBrezPeskovnika})`;
+  return `${v.faza === "pregled" ? b.vdPregledal : b.vdPregledalJe}: ${v.ime}${v.sam ? ` (${b.vdPregledSam})` : ""}`;
+}
+
+export function vrsticaBrezKopije(razlog: keyof typeof BESEDA_BREZ_KOPIJE, vzrok?: keyof typeof BESEDA_VZROKA_KOPIJE | null, jezik: Jezik = trenutniJezik): string {
+  return `${t("bkUvod", jezik)} ${t(BESEDA_BREZ_KOPIJE[razlog], jezik)}${vzrok ? ` ${t(BESEDA_VZROKA_KOPIJE[vzrok], jezik)}` : ""}`;
 }
 
 /** Za dele streznika, ki jezika uporabnika ne poznajo (t bi tam vedno vrnil privzetega): sporocilo z naslednjim korakom v obeh. */

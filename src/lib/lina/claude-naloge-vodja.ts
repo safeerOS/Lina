@@ -23,7 +23,7 @@ export type FazaVodje = (typeof FAZE)[number];
 /** Faze, v katerih Lina z nalogo nima vec dela (lastnik odloci ali je konec). */
 export const KONCNE_FAZE: readonly FazaVodje[] = ["zdruzeno", "prazno", "lastnik", "uveljavljeno"];
 
-export const RAZLOGI_VODJE = ["diff", "korak", "krogi", "spor", "preizkusi", "brez-meje", "brez-preizkusov", "zdruzitev", "brez-peskovnika", "obrati", "skrivnost", "odcep"] as const;
+export const RAZLOGI_VODJE = ["diff", "korak", "krogi", "spor", "preizkusi", "brez-meje", "brez-preizkusov", "zdruzitev", "brez-peskovnika", "obrati", "skrivnost", "odcep", "brez-pregleda"] as const;
 export type RazlogVodje = (typeof RAZLOGI_VODJE)[number];
 
 /**
@@ -73,6 +73,20 @@ export type VodjaNaloge = {
   /** Najdbe zadnjega pregleda; -1 = porocila pregleda ni bilo mogoce razbrati (steje kot najdbe). */
   najdbe: number | null;
   pregledovalec: AgentId;
+  /** T3: kolikokrat je spor ob zdruzitvi sel agentu v razresitev; po NAJVEC_KROGOV odloci lastnik (sicer zanka spor-pregled-zdruzi). */
+  spori?: number;
+  /** T1: spor je nastal pri prenosu deleza naloge iz posnetka (ne zaradi varoval): lastnik zapise svoje spremembe in poskusi znova. */
+  sporPrenosa?: true;
+  /** Pregledal je isti agent, ki je nalogo izvajal (v loceni seji, samo diff): lastnik to vidi na nalogi. */
+  pregledSam?: true;
+  /**
+   * Pregled istega agenta NI locen pregled (lastnik 27. 12. 2026): »nastavitve« = pregledovalec in izvajalec delita zapisljivo mapo
+   * nastavitev (izvajalec ji lahko podtakne navodila); »brez-peskovnika« = pregledovalec tece brez peskovnika, zato to, da vidi samo
+   * razlike, drzi le po navodilu. Lastnik to vidi na nalogi.
+   */
+  pregledNeLocen?: "nastavitve" | "brez-peskovnika";
+  /** Pregledovalci, katerih pregled tega kroga se ni izvedel (zagon padel, potekel): v tem krogu ne dobijo pregleda znova. */
+  odpovedali?: AgentId[];
   /** Id naloge, ki trenutno dela za to nalogo (pregled, popravek, spor). */
   korak?: string;
   /** sha256 zadnjega pregledanega diffa (pregledano = zdruzeno). */

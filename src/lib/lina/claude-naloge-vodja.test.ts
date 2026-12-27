@@ -5,14 +5,14 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { jeWindows } from "./platforma.server.ts";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
-import { describe, it } from "node:test";
+import { after, describe, it } from "node:test";
 import { setupOwner } from "./auth.server.ts";
 import { potrdiOpozorilo } from "./opozorilo.server.ts";
-import { AGENTI, zgostitevNaloge } from "./claude-naloge.ts";
+import { AGENTI, OPIS_AGENTOV, zgostitevNaloge } from "./claude-naloge.ts";
 import { korakRazporejevalnika, korakVodje, najdiNaPoti, stanjeClaudeNalog, ukazClaudeNalog, type JavnaNaloga, type Odvisnosti } from "./claude-naloge.server.ts";
 import {
   NAJVEC_KROGOV,
@@ -27,6 +27,8 @@ import { ukazZMejo, type Izvedi } from "./claude-naloge-vodja.server.ts";
 // pravi zacasni repozitoriji pod domom (preizkusi tecejo s HOME v mapi naloge); brez doma v /tmp
 const DOM_PREIZKUSA = process.env.HOME && existsSync(process.env.HOME) ? process.env.HOME : homedir();
 const KOREN = mkdtempSync(path.join(DOM_PREIZKUSA || tmpdir(), "lina-vodja-"));
+// T20: preizkus pocisti SVOJO mapo (samo to, ki jo je naredil ta tek)
+after(() => rmSync(KOREN, { recursive: true, force: true }));
 const MIN = 60_000;
 const T0 = new Date("2026-11-24T08:00:00.000Z");
 const ZAGON = new Date("2026-11-24T07:00:00.000Z");
@@ -437,12 +439,12 @@ describe("vodja: slepi pregled (najvec 3 krogi)", { concurrency: 1 }, () => {
     const druga = await nalogaVKopiji(e);
     const prej = e.klici.length;
     await koncaj(e, druga, (k) => writeFileSync(path.join(k, "b.txt"), "prva\ny\n"));
-    assert.equal(e.klici.length, prej, "opencode ni smel biti zagnan");
-    const r = (await e.stanje()).naloge.find((n) => n.za === druga.id && n.vloga === "pregled")!;
-    assert.equal(r.stanje, "napaka");
-    assert.equal(r.razlog, "mapa-prepovedana");
-    await e.korak();
-    assert.equal((await naloga(e, druga.id)).vodja?.faza, "lastnik");
+    assert.ok(!e.klici.slice(prej).some((k) => [k.program, ...k.args].some((x) => /opencode/.test(x))), "opencode ni smel biti zagnan");
+    // lastnik 27. 12. 2026 (pregled se vedno opravi): pregled dobi nadomestni agent BREZ omejenih map; agent z omejenimi mapami nikoli
+    const pregledi = (await e.stanje()).naloge.filter((n) => n.za === druga.id && n.vloga === "pregled");
+    assert.equal(pregledi.length, 1);
+    assert.equal(OPIS_AGENTOV[pregledi[0]!.agent].omejeneMape, false, pregledi[0]!.agent);
+    assert.equal((await naloga(e, druga.id)).vodja?.pregledovalec, pregledi[0]!.agent);
   });
 });
 

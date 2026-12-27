@@ -6,16 +6,17 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
 import { samoLinux } from "./preizkus-platforma.ts";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
-import { describe, it } from "node:test";
+import { after, describe, it } from "node:test";
 import { setupOwner } from "./auth.server.ts";
 import { potrdiOpozorilo } from "./opozorilo.server.ts";
-import { AGENTI } from "./claude-naloge.ts";
+import { AGENTI, OPIS_AGENTOV, RAZLOGI_BREZ_KOPIJE, VZROKI_BREZ_KOPIJE } from "./claude-naloge.ts";
+import { BESEDA_BREZ_KOPIJE, BESEDA_VZROKA_KOPIJE, en, sl, vrsticaBrezKopije } from "./besedila.ts";
 import { korakRazporejevalnika, korakVodje, najdiNaPoti, stanjeClaudeNalog, ukazClaudeNalog, type JavnaNaloga, type Odvisnosti } from "./claude-naloge.server.ts";
-import { oceniPrekrivanje, vejaNaloge } from "./claude-naloge-vodja.ts";
+import { RAZLOGI_VODJE, oceniPrekrivanje, vejaNaloge } from "./claude-naloge-vodja.ts";
 import { odstraniKopijo, poskusnaZdruzitev, privzetoIzvedi, spremenjeneDatoteke, type DepsVodje } from "./claude-naloge-vodja.server.ts";
 import { podpisSeznama } from "./claude-naloge.server.ts";
 import { orodjaLine } from "./orkestrator-orodja.server.ts";
@@ -39,7 +40,7 @@ function git(cwd: string, ...args: string[]): string {
 
 const najdi = (x: string) => (PROGRAMI.includes(x) ? (PRAVI.has(x) ? najdiNaPoti(x) : `/usr/bin/${x}`) : null);
 
-async function okolje(ime: string, o: { prosto?: number; brez?: string } = {}) {
+async function okolje(ime: string, o: { prosto?: number; brez?: string | readonly string[] } = {}) {
   const osnova = path.join(KOREN, ime);
   const dom = path.join(osnova, "dom");
   const podatki = path.join(osnova, "podatki");
@@ -61,7 +62,7 @@ async function okolje(ime: string, o: { prosto?: number; brez?: string } = {}) {
     dom,
     platforma: "linux",
     zagonLine: ZAGON,
-    najdi: (x) => (x === o.brez ? null : najdi(x)),
+    najdi: (x) => (x === o.brez || (Array.isArray(o.brez) && o.brez.includes(x)) ? null : najdi(x)),
     prostoMB: async () => o.prosto ?? 50_000,
     preveriZagon: async (_p, args) => ({ koda: 0, izpis: args[0] === "models" ? "logged in" : "1.0.0", potekel: false }),
     // zivi = terminal se dela (PID tega procesa), sicer znan PID, ki ne zivi
@@ -114,6 +115,9 @@ async function koncajInPreglej(e: E, n: JavnaNaloga, sprememba: (k: string) => v
 function deps(): DepsVodje {
   return { najdi, platforma: "linux", izvedi: privzetoIzvedi, izvediPreizkus: privzetoIzvedi, okolje: { ...process.env, GIT_CONFIG_NOSYSTEM: "1" } };
 }
+
+// T20: preizkus pocisti SVOJO mapo (samo to, ki jo je naredil ta tek)
+after(() => rmSync(KOREN, { recursive: true, force: true }));
 
 describe("naloga 60: cista logika", () => {
   it("veja naloge je lina/<agent>-<id>", () => {
@@ -517,12 +521,12 @@ describe("naloga 60: najdbe slepega pregleda (krog 2)", () => {
     assert.ok(existsSync(path.join(e.projekt, "a.txt")));
   });
 
-  it("#5 umazan izvirnik (ni cist git): samodejna kopija se ne ustvari, naloga sama v projektu dela v izvirniku kot prej", async () => {
+  it("#5 umazan izvirnik: kopija mape (velika, neodstranljiva) ne nastane; od 27. 12. 2026 naloga tece v kopiji iz oznacenega posnetka", async () => {
     const e = await okolje("k2-umazan");
     writeFileSync(path.join(e.projekt, "a.txt"), "lastnikovo nezapisano\n");
     const a = await dodeli(e, "claude", "Naloga ena.");
-    assert.equal(a.kopija, null);
-    assert.equal(e.klici[0]!.cwd, e.projekt);
+    assert.ok(a.kopija && a.vodja?.git);
+    assert.equal(e.klici[0]!.cwd, a.kopija);
     assert.ok(!existsSync(path.join(e.podatki, "delo", a.id, "osnova")), "kopija mape ni nastala");
   });
 });
@@ -575,12 +579,13 @@ describe("naloga 60: brez slepe ulice (svetovalec)", () => {
     assert.equal(e.klici[0]!.cwd, e.projekt);
   });
 
-  it("pregledovalec (claude) izklopljen: samodejne kopije ni, naloga drugega agenta v izvirniku", async () => {
+  it("pregledovalec (claude) izklopljen: od 27. 12. 2026 naloga VSEENO dobi kopijo (pregleda nadomestni pregledovalec)", async () => {
     const e = await okolje("sv-brez-pregleda");
     await e.ukaz({ ukaz: "agenti", agenti: { claude: false } });
     const a = await dodeli(e, "pi", "Naloga ena.");
-    assert.equal(a.kopija, null);
-    assert.equal(e.klici[0]!.cwd, e.projekt);
+    assert.ok(a.kopija);
+    assert.equal(a.brezKopije, null);
+    assert.equal(e.klici[0]!.cwd, a.kopija);
   });
 
   it("lastnikov »Odstrani« (potrditev) za koncano nalogo pri lastniku: kopija izgine, porocilo se bere iz arhiva, veja ostane", async () => {
@@ -727,5 +732,340 @@ describe("naloga 60: agent z omejenimi mapami v samodejni kopiji (svetovalec)", 
     const i = k.args.indexOf("--bind");
     assert.ok(k.args.some((x, j) => x === "--bind" && k.args[j + 1] === a.kopija && k.args[j + 2] === a.kopija), JSON.stringify(k.args.slice(Math.max(0, i - 2), i + 6)));
     assert.ok(!k.args.some((x, j) => x === "--bind" && k.args[j + 1] === e.projekt), "izvirnik ni zapisljiv");
+  });
+});
+
+// Lastnik 27. 12. 2026: »Naloga se more vedno narediti« - brez kopije naloga tece v izvirniku, a Lina to ZAPISE in POVE (razlog iz zaprtega nabora).
+describe("naloga se vedno izvede: delo v izvirniku ima zapisan razlog", () => {
+  it("brez systemd-run: razlog ni-meje-pomnilnika, naloga tece", async () => {
+    const e = await okolje("bk-meja", { brez: "systemd-run" });
+    const a = await dodeli(e, "claude", "Naloga ena.");
+    assert.deepEqual([a.stanje, a.kopija, a.brezKopije], ["tece", null, "ni-meje-pomnilnika"]);
+  });
+
+  it("mapa brez gita: razlog ni-cist-git, naloga tece v izvirniku", async () => {
+    const e = await okolje("bk-nigit");
+    rmSync(path.join(e.projekt, ".git"), { recursive: true });
+    const a = await dodeli(e, "claude", "Naloga ena.");
+    assert.deepEqual([a.stanje, a.kopija, a.brezKopije], ["tece", null, "ni-cist-git"]);
+    assert.equal(e.klici[0]!.cwd, e.projekt);
+  });
+
+  it("umazan izvirnik in premalo prostora za kopijo: razlog ni-prostora, naloga tece (ne caka)", async () => {
+    const e = await okolje("bk-prostor", { prosto: 10 });
+    writeFileSync(path.join(e.projekt, "a.txt"), "nezapisano\n");
+    const a = await dodeli(e, "claude", "Naloga ena.");
+    assert.deepEqual([a.stanje, a.kopija, a.brezKopije], ["tece", null, "ni-prostora"]);
+  });
+
+  it("B3 kopija ni uspela (simbolna povezava ven): razlog kopija-ni-uspela z vzrokom iz zaprtega nabora, brez poti; naloga tece", async () => {
+    const e = await okolje("bk-povezava");
+    symlinkSync("/etc/hostname", path.join(e.projekt, "skrivna-pot-ven"));
+    git(e.projekt, "add", "-A");
+    git(e.projekt, "commit", "-q", "-m", "povezava");
+    const a = await dodeli(e, "claude", "Naloga ena.");
+    assert.deepEqual([a.stanje, a.kopija, a.brezKopije, a.brezKopijeVzrok], ["tece", null, "kopija-ni-uspela", "povezava"]);
+    assert.equal(e.klici[0]!.cwd, e.projekt);
+    assert.doesNotMatch(readFileSync(path.join(e.podatki, "claude-naloge.json"), "utf8"), /povezava ven|skrivna-pot-ven/);
+    // nujna kopija (v projektu ze dela agent) ob istem neuspehu se vedno zavrne s »kopija« (obstojece vedenje)
+    e.zivi(true);
+    const b = await dodeli(e, "pi", "Naloga dve.").catch((n: Error) => ({ stanje: "napaka", razlog: n.message, brezKopije: null }));
+    assert.equal(b.razlog, "kopija");
+    // T16: trditev preveri SHRANJENI zapis (kontrola: naloga dve je v stanju), ne predmeta iz catch
+    const shranjena = JSON.parse(readFileSync(path.join(e.podatki, "claude-naloge.json"), "utf8")).naloge.find((n: { besedilo: string }) => n.besedilo === "Naloga dve.");
+    assert.ok(shranjena, "naloga dve ni zapisana");
+    assert.deepEqual([shranjena.stanje, shranjena.razlog, shranjena.brezKopije ?? null, shranjena.kopija ?? null], ["napaka", "kopija", null, null]);
+    assert.equal(e.klici.length, 1, "naloga dve se ni zagnala");
+  });
+
+  it("naloga v kopiji nima razloga", async () => {
+    const e = await okolje("bk-kopija");
+    const a = await dodeli(e, "claude", "Naloga ena.");
+    assert.ok(a.kopija);
+    assert.equal(a.brezKopije, null);
+    assert.equal(a.brezKopijeVzrok, null);
+  });
+
+  it("besedilo za vsak razlog in vzrok obstaja v vseh jezikih; vrstica pove izvirno mapo in razlog", () => {
+    for (const r of RAZLOGI_BREZ_KOPIJE) {
+      for (const [ime, j] of [["sl", sl], ["en", en]] as const) assert.ok((j as Record<string, string>)[BESEDA_BREZ_KOPIJE[r]]?.length > 10, `${ime} ${r}`);
+    }
+    for (const v of VZROKI_BREZ_KOPIJE) for (const j of [sl, en]) assert.ok((j as Record<string, string>)[BESEDA_VZROKA_KOPIJE[v]], v);
+    assert.equal(vrsticaBrezKopije("ni-meje-pomnilnika", null, "sl"), `${sl.bkUvod} ${sl.bkNiMeje}`);
+    assert.match(vrsticaBrezKopije("kopija-ni-uspela", "povezava", "en"), /original project folder.*symbolic link/);
+    assert.match(sl.mpNamig, /izvirni mapi/);
+    assert.match(en.mpNamig, /original folder/);
+  });
+});
+
+// Lastnik 27. 12. 2026: »Spremebe se morejo shraniti označeno« - neshranjene spremembe gredo v oznacen posnetek, kopija nastane iz njega.
+describe("oznacen posnetek neshranjenih sprememb", () => {
+  const stanjeLastnika = (p: string) => [
+    git(p, "status", "--porcelain"), git(p, "rev-parse", "HEAD"), git(p, "symbolic-ref", "HEAD"), git(p, "ls-files", "-s"),
+    readFileSync(path.join(p, ".git", "index")).toString("base64"), git(p, "stash", "list"), git(p, "tag"), git(p, "branch", "--list", "glavna"),
+  ];
+  function umazi(e: E) {
+    writeFileSync(path.join(e.projekt, ".gitignore"), "node_modules/\n.env\n");
+    git(e.projekt, "add", "-A");
+    git(e.projekt, "commit", "-q", "-m", "prezri");
+    writeFileSync(path.join(e.projekt, "a.txt"), "lastnikovo nezapisano\n");
+    writeFileSync(path.join(e.projekt, "nova.txt"), "nesledena\n");
+    writeFileSync(path.join(e.projekt, ".env"), "SKRIVNOST=1\n");
+    git(e.projekt, "status"); // osvezi stat v indeksu pred meritvijo
+  }
+
+  it("umazan repozitorij: naloga v kopiji s sledeno in nesledeno spremembo, brez prezrte; lastnikovo drevo, indeks, veja in HEAD nespremenjeni", async () => {
+    const e = await okolje("po-umazan");
+    umazi(e);
+    const prej = stanjeLastnika(e.projekt);
+    const a = await dodeli(e, "claude", "Naloga ena.");
+    assert.equal(a.stanje, "tece", `razlog: ${a.razlog}`);
+    assert.ok(a.kopija, `brezKopije: ${a.brezKopije} ${a.brezKopijeVzrok}`);
+    assert.equal(a.brezKopije, null);
+    assert.equal(a.posnetek, `refs/lina/posnetek/${a.id}`);
+    assert.equal(readFileSync(path.join(a.kopija, "a.txt"), "utf8"), "lastnikovo nezapisano\n");
+    assert.equal(readFileSync(path.join(a.kopija, "nova.txt"), "utf8"), "nesledena\n");
+    assert.ok(!existsSync(path.join(a.kopija, ".env")), "prezrta datoteka ne sme v kopijo");
+    assert.deepEqual(stanjeLastnika(e.projekt), prej);
+    const commit = git(e.projekt, "rev-parse", "--verify", a.posnetek!);
+    assert.equal(git(e.projekt, "rev-parse", `${commit}^`), git(e.projekt, "rev-parse", "HEAD"), "stars posnetka je HEAD");
+    assert.match(git(e.projekt, "log", "-1", "--format=%an|%s", commit), new RegExp(`^Lina\\|.*${a.id}.*\\d{4}-\\d\\d-\\d\\dT`));
+    assert.doesNotMatch(git(e.projekt, "ls-tree", "-r", "--name-only", commit), /\.env|lina-naloge/);
+    assert.equal(a.vodja?.osnova, commit, "osnova pregleda je posnetek (diff = samo agentove spremembe)");
+    assert.equal(git(e.projekt, "for-each-ref", "refs/tags", "refs/stash"), "");
+  });
+
+  it("oznaka z istim id ze obstaja (tuja ali prejsnji zagon): ni prepisana, posnetek zavrne", async () => {
+    const e = await okolje("po-oznaka");
+    umazi(e);
+    const { posnetekSprememb } = await import("./claude-naloge-vodja.server.ts");
+    const glava = git(e.projekt, "rev-parse", "HEAD");
+    git(e.projekt, "update-ref", "refs/lina/posnetek/ab12cd34ef567890", glava);
+    await assert.rejects(posnetekSprememb(deps(), e.podatki, "ab12cd34ef567890", e.projekt), /posnetek|update-ref/);
+    assert.equal(git(e.projekt, "rev-parse", "refs/lina/posnetek/ab12cd34ef567890"), glava);
+    const p = await posnetekSprememb(deps(), e.podatki, "ab12cd34ef567891", e.projekt);
+    await assert.rejects(posnetekSprememb(deps(), e.podatki, "ab12cd34ef567891", e.projekt));
+    assert.equal(git(e.projekt, "rev-parse", p.ref), p.commit);
+    await assert.rejects(posnetekSprememb(deps(), e.podatki, "../x", e.projekt), /posnetek: id/);
+  });
+
+  it("nesledena simbolna povezava ven ne uide v kopijo: naloga tece v izvirniku z zapisanim razlogom, posnetek ostane kot varnostna kopija", async () => {
+    const e = await okolje("po-povezava");
+    symlinkSync("/etc/hostname", path.join(e.projekt, "ven"));
+    const a = await dodeli(e, "claude", "Naloga ena.");
+    assert.deepEqual([a.stanje, a.kopija, a.brezKopije, a.brezKopijeVzrok], ["tece", null, "kopija-ni-uspela", "povezava"]);
+    assert.equal(a.posnetek, `refs/lina/posnetek/${a.id}`);
+    assert.ok(!existsSync(path.join(e.podatki, "delo", a.id, "delo")), "worktree s povezavo ne sme ostati");
+    assert.equal(e.klici[0]!.cwd, e.projekt);
+  });
+
+  it("nesledene datoteke nad mejo: brez posnetka, naloga tece v izvirniku (kopija-ni-uspela, kopija-velika)", async () => {
+    const e = await okolje("po-velika");
+    const { NAJVEC_BAJTOV_NESLEDENIH } = await import("./claude-naloge-vodja.server.ts");
+    const fd = openSync(path.join(e.projekt, "velika.bin"), "w");
+    ftruncateSync(fd, NAJVEC_BAJTOV_NESLEDENIH + 1);
+    closeSync(fd);
+    const a = await dodeli(e, "claude", "Naloga ena.");
+    assert.deepEqual([a.stanje, a.kopija, a.brezKopije, a.brezKopijeVzrok, a.posnetek], ["tece", null, "kopija-ni-uspela", "kopija-velika", null]);
+  });
+
+  it("druga naloga v umazanem projektu, ko prva ze dela v kopiji iz posnetka: tudi ta dobi git kopijo iz svojega posnetka (ne kopije mape)", async () => {
+    const e = await okolje("po-druga");
+    umazi(e);
+    const a = await dodeli(e, "claude", "Naloga ena.");
+    assert.ok(a.vodja?.git);
+    e.zivi(true);
+    const b = await dodeli(e, "pi", "Naloga dve.");
+    assert.equal(b.stanje, "tece", `razlog: ${b.razlog}`);
+    assert.ok(b.kopija && b.kopija !== a.kopija);
+    assert.deepEqual([b.vodja?.git, b.posnetek], [true, `refs/lina/posnetek/${b.id}`]);
+    assert.equal(readFileSync(path.join(b.kopija, "nova.txt"), "utf8"), "nesledena\n");
+  });
+
+  // T1 (krog popravkov 27. 12. 2026): na zdruzitev gre samo agentov delez (posnetek..glava); spor s posnetkom odloci lastnik
+  async function doKonca(e: E, a: JavnaNaloga, sprememba: (k: string) => void) {
+    sprememba(a.kopija!);
+    porocilo(a.kopija!, a.id, "Narejeno.");
+    for (let i = 0; i < 3; i++) await e.korak();
+    const r = await korakZa(e, a.id, "pregled");
+    porocilo(r!.kopija!, r!.id, "NAJDBE: 0");
+    for (let i = 0; i < 3; i++) await e.korak();
+    return (await naloga(e, a.id)).vodja!;
+  }
+
+  it("samo nesledena lastnikova datoteka, agent jo spremeni: spor odloci lastnik, datoteka ni prepisana, nic ni zdruzeno", async () => {
+    const e = await okolje("po-nesledena");
+    writeFileSync(path.join(e.projekt, "nova.txt"), "lastnikova nesledena\n");
+    const prej = stanjeLastnika(e.projekt);
+    const a = await dodeli(e, "claude", "Naloga ena.");
+    assert.ok(a.posnetek);
+    const v = await doKonca(e, a, (k) => writeFileSync(path.join(k, "nova.txt"), "agent jo je prepisal\n"));
+    assert.deepEqual([v.faza, v.razlog, v.sporDatoteke], ["lastnik", "spor", ["nova.txt"]]);
+    assert.equal(readFileSync(path.join(e.projekt, "nova.txt"), "utf8"), "lastnikova nesledena\n");
+    assert.deepEqual(stanjeLastnika(e.projekt), prej);
+    assert.equal((await e.stanje()).zdruzitve.filter((z) => z.naloge.length).length, 0);
+  });
+
+  it("agent doda svojo datoteko ob lastnikovih neshranjenih spremembah: »Uveljavi« prinese samo agentovo delo, lastnikovo ostane neshranjeno", async () => {
+    const e = await okolje("po-izhod");
+    umazi(e);
+    const a = await dodeli(e, "claude", "Naloga ena.");
+    const v = await doKonca(e, a, (k) => writeFileSync(path.join(k, "c.txt"), "agent\n"));
+    assert.equal(v.faza, "zdruzeno");
+    const zd = (await e.stanje()).zdruzitve[0]!;
+    await e.ukaz({ ukaz: "uveljavi", projekt: e.projekt, zgostitev: zd.zgostitev });
+    assert.equal(readFileSync(path.join(e.projekt, "c.txt"), "utf8"), "agent\n");
+    assert.equal(readFileSync(path.join(e.projekt, "a.txt"), "utf8"), "lastnikovo nezapisano\n");
+    assert.equal(readFileSync(path.join(e.projekt, "nova.txt"), "utf8"), "nesledena\n");
+    assert.match(git(e.projekt, "status", "--porcelain"), /M a\.txt/);
+    assert.equal((await naloga(e, a.id)).vodja?.faza, "uveljavljeno");
+  });
+
+  it("agent prepise iste vrstice kot lastnikova neshranjena sprememba: spor odloci lastnik, lastnikove datoteke ostanejo nedotaknjene", async () => {
+    const e = await okolje("po-vrnitev");
+    umazi(e);
+    const prej = stanjeLastnika(e.projekt);
+    const a = await dodeli(e, "claude", "Naloga ena.");
+    const v = await doKonca(e, a, (k) => writeFileSync(path.join(k, "a.txt"), "agent je vse prepisal\n"));
+    assert.deepEqual([v.faza, v.razlog], ["lastnik", "spor"]);
+    assert.equal(readFileSync(path.join(e.projekt, "a.txt"), "utf8"), "lastnikovo nezapisano\n");
+    assert.deepEqual(stanjeLastnika(e.projekt), prej);
+  });
+});
+
+// B1 (varnostni pregled 27. 12. 2026): agent z omejenimi mapami v IZVIRNIKU ne sme pisati v .git (hooks, config bi tekli zunaj peskovnika).
+describe("B1: .git izvirnika samo za branje tudi v terminalskem peskovniku (agy, gemini)", { skip: samoLinux("peskovnik bwrap je samo na Linuxu") }, () => {
+  for (const agent of ["agy", "gemini"]) {
+    it(`${agent} brez kopije: projekt zapisljiv, .git za njim vezan samo za branje; naloga tece`, async () => {
+      const e = await okolje(`b1-${agent}`, { brez: "systemd-run" });
+      const a = await dodeli(e, agent, "Naloga ena.");
+      assert.deepEqual([a.stanje, a.kopija], ["tece", null], `razlog: ${a.razlog}`);
+      const u = e.klici[0]!.args;
+      const mesto = (...d: string[]) => u.findIndex((_, i) => d.every((x, j) => u[i + j] === x));
+      const git = path.join(e.projekt, ".git");
+      const projekt = mesto("--bind", e.projekt, e.projekt);
+      assert.ok(projekt >= 0, "projekt ni zapisljiv");
+      assert.ok(mesto("--ro-bind", git, git) > projekt, "ni --ro-bind .git za vezavo projekta");
+    });
+  }
+
+  it("agy v kopiji: nespremenjeno (izvirnik ni vezan za pisanje, dodatne vezave .git ni)", async () => {
+    const e = await okolje("b1-kopija");
+    const a = await dodeli(e, "agy", "Naloga ena.");
+    assert.ok(a.kopija);
+    const u = e.klici[0]!.args;
+    assert.ok(!u.some((x, j) => x === "--bind" && u[j + 1] === e.projekt));
+  });
+
+  it(".git kot simbolna povezava: naloga se NE zavrne (lastnik: vedno se izvede), cilj povezave je vezan samo za branje", async () => {
+    const e = await okolje("b1-povezava", { brez: "systemd-run" });
+    // T4: cilj je ZNOTRAJ projekta (cilj zunaj projekta: tok-nalog-popravki.test.ts)
+    const pravi = path.join(e.projekt, ".pravi-git");
+    renameSync(path.join(e.projekt, ".git"), pravi);
+    symlinkSync(pravi, path.join(e.projekt, ".git"));
+    const a = await dodeli(e, "agy", "Naloga ena.");
+    assert.equal(a.stanje, "tece", `razlog: ${a.razlog}`);
+    const u = e.klici[0]!.args;
+    assert.ok(u.some((x, j) => x === "--ro-bind" && u[j + 1] === pravi && u[j + 2] === pravi));
+  });
+});
+
+// Lastnik 27. 12. 2026: »Tudi ce claude ni dosegljiv se more naloga izvesti« in »Naloga se more tudi pregledati tudi če ni drugega
+// pregledovalca«: nastavljeni pregledovalec -> drug pripravljen agent -> isti agent v loceni seji (oznaceno); nikoli zdruzitev brez pregleda.
+describe("pregled se vedno opravi: nadomestni pregledovalec", () => {
+  const programi = [...new Set(AGENTI.map((a) => OPIS_AGENTOV[a].program))];
+  const samo = (...pripravljeni: string[]) => programi.filter((p) => !pripravljeni.includes(p));
+  async function doPregleda(e: E, a: JavnaNaloga) {
+    writeFileSync(path.join(a.kopija!, "c.txt"), "nova\n");
+    porocilo(a.kopija!, a.id, "Narejeno.");
+    await e.korak();
+    await e.korak();
+    return korakZa(e, a.id, "pregled");
+  }
+
+  it("claude ni pripravljen, grok je: naloga v kopiji, pregleda grok", async () => {
+    const e = await okolje("np-grok", { brez: samo("pi", "grok") });
+    const a = await dodeli(e, "pi", "Naloga ena.");
+    assert.ok(a.kopija, `brezKopije: ${a.brezKopije}`);
+    const r = await doPregleda(e, a);
+    assert.equal(r?.agent, "grok");
+    const v = (await naloga(e, a.id)).vodja!;
+    assert.deepEqual([v.faza, v.pregledovalec, v.pregledSam ?? false], ["pregled", "grok", false]);
+  });
+
+  it("drug agent je pripravljen: nadomestni pregledovalec ni nikoli izvajalec sam", async () => {
+    const e = await okolje("np-drug", { brez: ["claude"] });
+    const a = await dodeli(e, "agy", "Naloga ena.");
+    const r = await doPregleda(e, a);
+    assert.ok(r && r.agent !== "agy" && r.agent !== "claude", r?.agent);
+    assert.equal((await naloga(e, a.id)).vodja!.pregledSam ?? false, false);
+    // deterministicno: prvi pripravljeni po vrstnem redu AGENTI
+    assert.equal(r.agent, AGENTI.find((x) => x !== "claude" && x !== "agy"));
+  });
+
+  it("pripravljen je samo izvajalec: pregleda isti agent v loceni seji (nova naloga, samo diff), oznaceno; zdruzitev sele po pregledu", async () => {
+    const e = await okolje("np-sam", { brez: samo("pi") });
+    const a = await dodeli(e, "pi", "Naloga ena.");
+    assert.ok(a.kopija);
+    const r = await doPregleda(e, a);
+    assert.equal(r?.agent, "pi");
+    assert.notEqual(r.id, a.id);
+    assert.notEqual(r.kopija, a.kopija, "pregled tece v loceni mapi z diffom, ne v kopiji izvajalca");
+    assert.doesNotMatch(r.besedilo, /Naloga ena|Narejeno/, "brez konteksta izvajalca");
+    const v = (await naloga(e, a.id)).vodja!;
+    assert.deepEqual([v.faza, v.pregledovalec, v.pregledSam], ["pregled", "pi", true]);
+    assert.equal((await e.stanje()).zdruzitve.length, 0);
+  });
+
+  it("pregledovalec odpove med nalogo (zagon pregleda pade): pregled prevzame naslednji pripravljeni", async () => {
+    const e = await okolje("np-odpove");
+    const a = await dodeli(e, "pi", "Naloga ena.");
+    writeFileSync(path.join(a.kopija!, "c.txt"), "nova\n");
+    porocilo(a.kopija!, a.id, "Narejeno.");
+    await korakRazporejevalnika(e.podatki, e.o, new Date(T0.getTime() + 500 * MIN));
+    await korakVodje(e.podatki, e.o, new Date(T0.getTime() + 501 * MIN));
+    const prvi = (await e.stanje()).naloge.find((n) => n.za === a.id && n.vloga === "pregled")!;
+    assert.deepEqual([prvi.agent, prvi.stanje], ["claude", "dodeljeno"]);
+    await e.ukaz({ ukaz: "agenti", agenti: { claude: false } });
+    await e.korak();
+    await e.korak();
+    assert.equal((await naloga(e, prvi.id)).stanje, "napaka");
+    const drugi = await korakZa(e, a.id, "pregled");
+    assert.equal(drugi?.agent, "agy");
+    const v = (await naloga(e, a.id)).vodja!;
+    assert.deepEqual([v.faza, v.pregledovalec, v.odpovedali], ["pregled", "agy", ["claude"]]);
+  });
+
+  it("pregledovalec umre med pregledom (terminal mrtev, porocila ni, odlog mine): pregled ne obtici, prevzame ga naslednji pripravljeni", async () => {
+    const e = await okolje("np-umre");
+    const a = await dodeli(e, "pi", "Naloga ena.");
+    const prvi = await doPregleda(e, a);
+    assert.deepEqual([prvi?.agent, prvi?.stanje], ["claude", "tece"]);
+    const pozneje = new Date(T0.getTime() + 24 * 60 * MIN);
+    await korakVodje(e.podatki, e.o, pozneje);
+    const v = (await naloga(e, a.id)).vodja!;
+    assert.deepEqual([v.faza, v.pregledovalec, v.odpovedali], ["pregled", "agy", ["claude"]]);
+    assert.equal((await naloga(e, prvi!.id)).stanje, "napaka");
+  });
+
+  it("zagon pregleda spodleti pri vseh: naloga ostane v kopiji z zapisanim razlogom, nic se ne zdruzi in nic ne vrne v projekt", async () => {
+    const e = await okolje("np-nihce");
+    const a = await dodeli(e, "pi", "Naloga ena.");
+    writeFileSync(path.join(a.kopija!, "c.txt"), "nova\n");
+    porocilo(a.kopija!, a.id, "Narejeno.");
+    await korakRazporejevalnika(e.podatki, e.o, new Date(T0.getTime() + 500 * MIN));
+    await korakVodje(e.podatki, e.o, new Date(T0.getTime() + 501 * MIN));
+    await e.ukaz({ ukaz: "agenti", agenti: Object.fromEntries(AGENTI.map((x) => [x, false])) });
+    for (let i = 0; i < 4; i++) await e.korak();
+    const g = await naloga(e, a.id);
+    assert.deepEqual([g.vodja?.faza, g.vodja?.razlog], ["lastnik", "brez-pregleda"]);
+    assert.ok(g.kopija && existsSync(path.join(g.kopija, "c.txt")), "delo ostane v kopiji");
+    assert.ok(!existsSync(path.join(e.projekt, "c.txt")), "nic vrnjeno v projekt");
+    assert.equal((await e.stanje()).zdruzitve.length, 0);
+  });
+
+  it("besedila: razlog brez pregleda, kdo je pregledal in oznaka istega agenta v vseh jezikih", () => {
+    for (const j of [sl, en] as Record<string, string>[]) for (const k of ["vdRBrezPregleda", "vdPregledal", "vdPregledSam"]) assert.ok(j[k]?.length > 5, k);
+    assert.ok((RAZLOGI_VODJE as readonly string[]).includes("brez-pregleda"));
   });
 });
