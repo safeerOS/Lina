@@ -149,6 +149,9 @@ describe("OpenBot / OpenDuet delavnica", () => {
 
   it("obdelajOrkestrator zazene nalogo ob dovoljeni oznaki in jo ob nedovoljenem pogovoru odstrani S SLEDJO (A2, ne tiho)", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "lina-pog-ork-"));
+    // v pravi ~/Lina-naloge so lahko starejse naloge s preizkusi: projekt bi dobil se njihovo merilo
+    const dom = process.env.HOME;
+    process.env.HOME = dir;
     try {
       const token = await setupOwner("geslo-openbot-1234", dir);
       const surovo = "Zapisujem datoteko.\n[[orkestrator: Ustvari build.yml v ~/Lina-naloge/test]]";
@@ -178,6 +181,7 @@ describe("OpenBot / OpenDuet delavnica", () => {
       assert.equal((await orkestrator(dir).preberi(st.naloge[0]!.id))?.odobrenaNaloga, true);
       await orkestrator(dir).ustavi(st.naloge[0]!.id).catch(() => undefined);
     } finally {
+      if (dom === undefined) delete process.env.HOME; else process.env.HOME = dom;
       rmSync(dir, { recursive: true, force: true });
     }
   });
