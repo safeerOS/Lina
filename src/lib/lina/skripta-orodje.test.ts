@@ -92,6 +92,14 @@ const pocakaj = async (pogoj: () => boolean) => {
   assert.ok(pogoj(), String(pogoj));
 };
 
+/** Zavrnjena skripta (npr. poln disk) znaka nikoli ne naredi: preizkus mora pasti, ne obstati. */
+async function zagnana(tek: Promise<unknown>, znak: string): Promise<void> {
+  let konec = false;
+  void tek.finally(() => { konec = true; });
+  while (!konec && !existsSync(znak)) await new Promise((r) => setTimeout(r, 20));
+  assert.ok(existsSync(znak), "skripta se je zagnala");
+}
+
 describe("pozeni_skripto: običajna naročila v celoti", SAMO, () => {
   it("preimenuje 300 slik po datumu, brez kopiranja (isti inode) in brez izgube", async () => {
     const m = path.join(mapa, "Slike");
@@ -256,7 +264,7 @@ open(p + ".tmp", "w").write("2\\n"); os.replace(p + ".tmp", p)`, { argumenti: [p
 Path(sys.argv[2]).write_text("1")
 time.sleep(1.5)
 (m / "a.txt").write_text("skripta"); (m / "b.txt").write_text("skripta"); (m / "nova.txt").write_text("skripta")`, { argumenti: [mapa, znak], spreminja: [mapa] });
-    while (!existsSync(znak)) await new Promise((r) => setTimeout(r, 20));
+    await zagnana(tek, znak);
     await writeFile(a, "lastnik");
     await writeFile(path.join(mapa, "nova.txt"), "lastnik");
     const r = await tek;
@@ -332,7 +340,7 @@ for x in ("zaveza.ts", "a.txt"): (m / x).write_text("x")`, { argumenti: [mapa], 
     const tek = pozeni(`${PY}Path(sys.argv[2]).write_text("1"); time.sleep(1.2); m = Path(sys.argv[1])
 (m / "a.txt").write_text("b"); (m / "nova.txt").write_text("b"); (m / "p.txt").rename(m / "q.txt")`, { argumenti: [mapa, znak], spreminja: [mapa] });
     await pisi("p", "p.txt").then(() => undefined);
-    while (!existsSync(znak)) await new Promise((r) => setTimeout(r, 20));
+    await zagnana(tek, znak);
     await ustaviVseZNaprave(root, "telefon-1");
     const r = await tek;
     assert.ok(!r.ok);
