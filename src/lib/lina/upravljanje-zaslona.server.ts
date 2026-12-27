@@ -80,7 +80,7 @@ export const skriptaOkvirja = () => datotekaPaketa("lina-okvir.py", path.join(pa
 /* ------------------------------------------------------------------ stikalo */
 
 /**
- * Nacin upravljanja (F2 16. 12. 2026): »vodenje« (privzeto, kot doslej: vsako dejanje v oknu z »Dovoli enkrat«), »dry-run« (dejanja v oknih
+ * Nacin upravljanja (F2 16. 12. 2026): »vodenje« (privzeto: orodja za okna vsako dejanje z »Dovoli enkrat«; v zanki na Lininem zaslonu od 27. 12. 2026 prva potrditev okna, nato tiho samo pomik, proste tipke in vnos v prazna polja - zanka-zaslona.server.ts), »dry-run« (dejanja v oknih
  * se NIKOLI ne izvedejo, Lina samo opise, kaj bi naredila; brez vprasanj) in »ozadje« (Lina dela samo na svojem zaslonu: brez njega orodja za okna
  * ne delujejo, uporabnikov zaslon ostane nedotaknjen).
  */
@@ -872,7 +872,9 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
         if (typeof po === "string") return napaka(po);
         // zanka (klic brez oznake posnetka) pove, ali besedilo dopise, popravi ali zamenja, in kako dolgo je polje, ki ga je lastnik videl
         const izZanke = a.posnetek === undefined ? { nacin: a.nacin, znakov: a.znakov, staro: a.staro, vsebina: a.vsebina } : {};
-        const h = await pomocnik("dejanje", { ...(await argVezave(v)), ...po, id: a.id, vloga: a.vloga, ime: a.ime, vrsta: a.dejanje, ...(a.dejanje === "vnesi" ? { besedilo: a.besedilo, zamenjaj: a.zamenjaj === true, ...izZanke } : {}), rokMs: Math.max(rokIskanja(), ROK_DEJANJA_MS) });
+        // izvor strani poda samo zanka (brez posnetka): pomocnik zavrne element, ki ni vec na strani, ki jo je lastnik potrdil
+        const izvor = a.posnetek === undefined && typeof a.izvor === "string" ? { izvor: a.izvor } : {};
+        const h = await pomocnik("dejanje", { ...(await argVezave(v)), ...po, ...izvor, id: a.id, vloga: a.vloga, ime: a.ime, vrsta: a.dejanje, ...(a.dejanje === "vnesi" ? { besedilo: a.besedilo, zamenjaj: a.zamenjaj === true, ...izZanke } : {}), rokMs: Math.max(rokIskanja(), ROK_DEJANJA_MS) });
         if (h.ok !== true) return h.koda === "negotov" ? negotovIzid() : napaka(razlogPomocnika(h));
         const opis = `[${kratko(a.vloga, 40)}] »${kratko(a.ime)}«`;
         return { ok: true, rezultat: a.dejanje === "klik" ? `Klik na ${opis} v oknu »${kratko(v.naslov, 200)}« (potrdil lastnik).` : `Vnos v ${opis} v oknu »${kratko(v.naslov, 200)}«${h.enako === true ? "" : " (besedilo v polju se razlikuje od vnesenega)"} (potrdil lastnik).` };
