@@ -133,7 +133,7 @@ import { jeTveganoDejanje } from "./dovoljenja-podobne.ts";
 import { ustavljenoVse, vrataDejanja } from "./vrata-dejanj.server.ts";
 import { presodiDejanje } from "./zaveza.ts";
 import { zazeniVLini } from "./vprasanja-agentov.server.ts";
-import { NASTAVITVE_GROKA, OKOLJE_OPENCODE, argvAcp, jeAgentAcp, type AgentAcp } from "./acp-odjemalec.ts";
+import { NASTAVITVE_GROKA, OKOLJE_OPENCODE, argvAcp, jeAgentAcp, modelIzNastavitev, type AgentAcp } from "./acp-odjemalec.ts";
 import type { IzidAcp } from "./acp-odjemalec.ts";
 import { teceAcp, ustaviAcp, zazeniAcp } from "./acp-odjemalec.server.ts";
 import { GROK_DOVOLJENO, MAPA_OMREZJA_V_PESKOVNIKU, PRAVILO_GROKA, argvGrokOzadje, ciljJavni, mapaSejeGroka, ukazZPosredovalnikom } from "./grok-ozadje.ts";
@@ -1476,7 +1476,7 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
       ? await zazeniOzadje(root, z.id, [...peskovnik, ...ukazZPosredovalnikom(process.execPath, program, argvGrokOzadje(pozivZaClaude(z.id), delovna))], delovna,
         { ...okoljeZaAgenta(), ...(process.env.ELECTRON_RUN_AS_NODE ? { ELECTRON_RUN_AS_NODE: "1" } : {}) }, () => void konecOzadja(root, z.id))
       : acp && jeAgentAcp(agent)
-        ? await zazeniAgentaAcp(root, z, agent, acp, peskovnik, program, delovna)
+        ? await zazeniAgentaAcp(root, o.dom ?? homedir(), z, agent, acp, peskovnik, program, delovna)
       : vLini
         ? await vLini(root, z.id, program, pozivZaClaude(z.id), delovna, okoljeZaAgenta())
         : "razlog" in terminal || !argv
@@ -1495,10 +1495,20 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
   await zapisi(root, s);
 }
 
-async function zazeniAgentaAcp(root: string, z: ZapisNaloge, agent: AgentAcp, zazeni: typeof zazeniAcp, peskovnik: readonly string[], program: string, delovna: string): Promise<number> {
+/** Izbrani model OpenCode; pri vec datotekah velja zadnja (tak vrstni red ima tudi OpenCode). */
+async function modelOpenCode(dom: string): Promise<string | null> {
+  let model: string | null = null;
+  for (const ime of ["config.json", "opencode.json", "opencode.jsonc"]) {
+    const v = await readFile(path.join(dom, ".config", "opencode", ime), "utf8").catch((e: NodeJS.ErrnoException) => (e.code === "ENOENT" ? "{}" : ""));
+    model = modelIzNastavitev(v) ?? model;
+  }
+  return model;
+}
+
+async function zazeniAgentaAcp(root: string, dom: string, z: ZapisNaloge, agent: AgentAcp, zazeni: typeof zazeniAcp, peskovnik: readonly string[], program: string, delovna: string): Promise<number> {
   const resnicni = (await kanonicna(program)) ?? program;
   const poziv = `${pozivZaClaude(z.id)}${z.kopija ? ` ${PRAVILO_GROKA}` : ""}`;
-  const m = { ime: OPIS_AGENTOV[agent].ime, obKoncu: (i: IzidAcp) => konecOzadja(root, z.id, i) };
+  const m = { ime: OPIS_AGENTOV[agent].ime, ...(agent === "opencode" ? { model: await modelOpenCode(dom) } : {}), obKoncu: (i: IzidAcp) => konecOzadja(root, z.id, i) };
   // Agent nima omrezja gostitelja: ven samo prek Lininega posrednika (naloga 70), ki mora teci pred peskovnikom. »opencode acp« odpre tudi
   // streznik HTTP brez gesla (izmerjeno); v lastnem omreznem prostoru ga drugi programi na racunalniku ne dosezejo.
   const omrezje = potiTeka(root, z.id).omrezje;

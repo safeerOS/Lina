@@ -160,12 +160,29 @@ export function sledKlicev(): { delovnaMapa: (m: string) => void; zacetniNacin: 
   };
 }
 
+/** Lastnikova izbira modela iz opencode.json(c); iz datoteke vzame samo to polje (v njej so lahko kljuci). null = polja ni, "" = neberljivo. */
+export function modelIzNastavitev(jsonc: string): string | null {
+  try {
+    const cisto = jsonc.replace(/^\uFEFF/, "")
+      .replace(/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (_, n?: string) => n ?? "")
+      .replace(/("(?:\\.|[^"\\])*")|,(?=\s*[}\]])/g, (_, n?: string) => n ?? "");
+    const v = zapis(JSON.parse(cisto));
+    if (v && v.model === undefined) return null;
+    const m = niz(v?.model);
+    return /^[^\s/{}\p{Cc}]{1,60}\/[^\s{}\p{Cc}]{1,200}$/u.test(m) ? m : "";
+  } catch {
+    return "";
+  }
+}
+
 export type OdvisnostiAcp = {
   /** Poslje eno sporocilo agentu (vrstico zapise strezniski del). */
   poslji: (o: Zapis) => void;
   /** Vprasanje lastniku; vrne samo true za izrecni »dovoli«. */
   vprasaj: (orodje: string, vnos: Zapis) => Promise<boolean>;
   vrstica: (besedilo: string) => void;
+  /** Model, ki ga je lastnik izbral v agentovih nastavitvah (Lina jih agentu ne pokaze); null = ni izbran, "" = izbire ni mogoce prebrati. */
+  model?: string | null;
   /** Krsitev: agent se ustavi takoj. */
   krsitev: (razlog: string) => void;
 };
@@ -196,6 +213,20 @@ export function odjemalecAcp(o: OdvisnostiAcp): { sprejmi: (vrstica: string) => 
       o.vrstica(besedilo);
       besedilo = "";
     }
+  };
+  /** Brez izbire OpenCode sam vzame svoj brezplacni model (izmerjeno: opencode/big-pickle), koda projekta bi sla ponudniku, ki ga lastnik ni izbral. */
+  const izberiModel = async (n: Zapis): Promise<string | null> => {
+    if (o.model === undefined) return null;
+    if (o.model === "") return "modela v nastavitvah OpenCode (opencode.jsonc) ni mogoce prebrati";
+    const zdaj = (v: Zapis) => (Array.isArray(v.configOptions) ? niz(v.configOptions.map(zapis).find((c) => c?.id === "model")?.currentValue) : "");
+    let model = zdaj(n);
+    if (o.model !== null && model !== o.model) {
+      model = zdaj(await zahteva("session/set_config_option", { sessionId: seja, configId: "model", value: o.model }));
+      if (model !== o.model) return `agent ne uporablja izbranega modela ${o.model}`;
+    }
+    if (o.model === null && (!model || model.startsWith("opencode/"))) return "v OpenCode ni izbran model: v nastavitve opencode.jsonc dodaj polje model";
+    o.vrstica(`Model: ${model}`);
+    return null;
   };
   const prekrsi = (razlog: string) => {
     if (konec) return;
@@ -265,6 +296,8 @@ export function odjemalecAcp(o: OdvisnostiAcp): { sprejmi: (vrstica: string) => 
         sled.zacetniNacin(niz(zapis(n.modes)?.currentModeId));
         seja = niz(n.sessionId);
         if (!seja) return { uspeh: false, razlog: "agent ni odprl seje" };
+        const razlogModela = await izberiModel(n);
+        if (razlogModela) return { uspeh: false, razlog: razlogModela };
         for (let i = 0; ; i++) {
           zavrnjeno = false;
           const r = await zahteva("session/prompt", { sessionId: seja, prompt: [{ type: "text", text: i ? NADALJUJ_PO_ZAVRNITVI : poziv }] });

@@ -26,7 +26,7 @@ export function ustaviAcp(root: string, naloga: string): boolean {
   return u !== undefined;
 }
 
-export type MoznostiAcp = { ime: string; najvecMs?: number; rokVprasanjaMs?: number; obKoncu?: (i: IzidAcp) => void | Promise<void>; zapri?: () => void };
+export type MoznostiAcp = { ime: string; model?: string | null; najvecMs?: number; rokVprasanjaMs?: number; obKoncu?: (i: IzidAcp) => void | Promise<void>; zapri?: () => void };
 
 /** OpenCode po vsakem zapisu poskusi se fs/write_text_file, ki ga Lina ne podpira; sled klicev lastniku nic ne pove. */
 export const SLED_NAPAKE = /^\s+(?:at .+:\d+:\d+\)?|code: -?\d+,?|data: undefined,?)$/;
@@ -74,6 +74,7 @@ export async function zazeniAcp(root0: string, naloga: string, ukaz: readonly st
     },
     vprasaj: async (orodje, vnos) => (await zastaviVprasanjeVLini(root, naloga, orodje, vnos, m.rokVprasanjaMs).odgovor).dovoli,
     vrstica: odAgenta,
+    model: m.model,
     krsitev: (razlog) => {
       vrstica(`Lina je ustavila agenta: ${ocistiIzpis(razlog).besedilo}`);
       ustavi({ uspeh: false, razlog });

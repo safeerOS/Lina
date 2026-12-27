@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { teceAcp, ustaviAcp, zazeniAcp } from "./acp-odjemalec.server.ts";
-import { NAJVEC_NADALJEVANJ, NASTAVITVE_GROKA, OKOLJE_OPENCODE, argvAcp, dejanjeIzVprasanja, izberiMoznost, jeAgentAcp, odjemalecAcp, sledKlicev, type IzidAcp } from "./acp-odjemalec.ts";
+import { NAJVEC_NADALJEVANJ, NASTAVITVE_GROKA, OKOLJE_OPENCODE, argvAcp, dejanjeIzVprasanja, izberiMoznost, jeAgentAcp, modelIzNastavitev, odjemalecAcp, sledKlicev, type IzidAcp } from "./acp-odjemalec.ts";
 import { odgovoriNaVprasanje, stanjeVprasanjZaRoot, ustaviVseVLini } from "./vprasanja-agentov.server.ts";
 import { razvrstiDejanje } from "./vprasanja-agentov.ts";
 
@@ -149,11 +149,12 @@ describe("ACP: nastavitve agentov", () => {
 });
 
 /** Pogovor v pomnilniku: agent je funkcija, ki dobi sporocila Line. */
-function pogovor(agent: (m: Record<string, unknown>, odgovori: (o: object) => void) => void, dovoli: (orodje: string) => Promise<boolean> | boolean) {
+function pogovor(agent: (m: Record<string, unknown>, odgovori: (o: object) => void) => void, dovoli: (orodje: string) => Promise<boolean> | boolean, model?: string | null) {
   const poslano: Record<string, unknown>[] = [];
   const krsitve: string[] = [];
   const vprasanja: string[] = [];
   const o = odjemalecAcp({
+    model,
     poslji: (m) => {
       poslano.push(m);
       queueMicrotask(() => agent(m, (x) => o.sprejmi(JSON.stringify({ jsonrpc: "2.0", ...x }))));
@@ -174,6 +175,39 @@ const rokovanje = (m: Record<string, unknown>, odg: (o: object) => void): boolea
 };
 
 describe("ACP: pogovor", () => {
+  it("model: velja lastnikova izbira; brezplacni model OpenCode brez izbire in neznan model ustavita nalogo pred pozivom", async () => {
+    const tek = async (izbran: string | null | undefined, zacetni: string, uboga = true) => {
+      const p = pogovor((m, odg) => {
+        const nastavitve = (v: string) => ({ configOptions: [{ id: "mode", currentValue: "build" }, { id: "model", currentValue: v }] });
+        if (m.method === "session/new") return odg({ id: m.id, result: { sessionId: "s", ...nastavitve(zacetni) } });
+        if (rokovanje(m, odg)) return;
+        if (m.method === "session/set_config_option") {
+          const v = (m.params as { value: string }).value;
+          return v === "ni/ga" ? odg({ id: m.id, error: { code: -32602, message: "model not found" } }) : odg({ id: m.id, result: nastavitve(uboga ? v : zacetni) });
+        }
+        if (m.method === "session/prompt") odg({ id: m.id, result: { stopReason: "end_turn" } });
+      }, () => true, izbran);
+      const i = await p.o.teci("/d", "naredi");
+      return [i.uspeh, p.poslano.some((m) => m.method === "session/set_config_option"), p.poslano.some((m) => m.method === "session/prompt")];
+    };
+    assert.deepEqual(await tek("nvidia/q", "opencode/big-pickle"), [true, true, true]);
+    assert.deepEqual(await tek("nvidia/q", "nvidia/q"), [true, false, true]);
+    assert.deepEqual(await tek("nvidia/q", "opencode/big-pickle", false), [false, true, false]);
+    assert.deepEqual(await tek("ni/ga", "opencode/big-pickle"), [false, true, false]);
+    assert.deepEqual(await tek(null, "opencode/big-pickle"), [false, false, false]);
+    assert.deepEqual(await tek(null, ""), [false, false, false], "neznan model");
+    assert.deepEqual(await tek("", "openai/gpt"), [false, false, false], "neberljiva izbira");
+    assert.deepEqual(await tek(null, "openai/gpt"), [true, false, true]);
+    assert.deepEqual(await tek(undefined, ""), [true, false, true], "grok");
+  });
+
+  it("model iz opencode.jsonc: komentarji in vejice ne motijo, vrednost v drugem polju ne steje", () => {
+    assert.equal(modelIzNastavitev('{ "$schema": "https://x.si/a", /* "model": "a/b", */ "model": "nvidia/qwen/q-1", // tu\n }'), "nvidia/qwen/q-1");
+    assert.equal(modelIzNastavitev('\uFEFF{"model":"openrouter/~nov/m+1"}'), "openrouter/~nov/m+1");
+    for (const v of ["{}", '{"agent":{"model":"a/b"}}']) assert.equal(modelIzNastavitev(v), null, v);
+    for (const v of ["", "{", "[]", '{"model":5}', '{"model":"brez"}', '{"model":"{env:M}"}', '{"model":"a/b\\nc"}']) assert.equal(modelIzNastavitev(v), "", v);
+  });
+
   it("po zavrnitvi, ki konca potezo (grok), Lina naroci nadaljevanje brez tega dejanja", async () => {
     let poziv: unknown;
     const p = pogovor((m, odg) => {
