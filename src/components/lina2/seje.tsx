@@ -184,8 +184,10 @@ export function SejeSeznam({
                   <span className="flex gap-2 text-xs tabular-nums text-[var(--color-moss)]">
                     {/* v skupini »Zadnje« sta dve stanji, zato ustavljena seja to pove z besedo */}
                     {s.stanje === "ustavljeno" ? <span>{t2("sejeSUstavljeno")}</span> : null}
-                    <span>{datumInUra(new Date(s.cas))}</span>
+                    {s.delaMs !== undefined && s.delaMs >= 60_000 ? <span>{t2("sejeDelaMin").replace("{n}", String(Math.floor(s.delaMs / 60_000)))}</span> : <span>{datumInUra(new Date(s.cas))}</span>}
                   </span>
+                  {/* zamisel »Now« iz dsh-Go (AGPL-3.0); koda je nasa. Besedilo je podatek naloge, zato samo izpis */}
+                  {s.zdaj ? <span className="line-clamp-2 break-words text-xs text-[var(--color-moss)]">{s.zdaj}</span> : null}
                 </button>
               </li>
             ))}

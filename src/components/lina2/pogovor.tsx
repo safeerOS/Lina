@@ -31,6 +31,7 @@ import { naloziSpomin, zapomniSi } from "./spomin.ts";
 import { DOGODEK_POZABI } from "@/lib/lina/spomin-vmesnika.ts";
 import { t2, type Beseda2 } from "./besedila.ts";
 import { sejaZaOdpri, sejeIzStanja } from "@/lib/lina/seje.ts";
+import { stavekDejanja } from "@/lib/lina/stavek-dejanja.ts";
 import { odpriVir } from "./kaj-potrebuje-tebe.tsx";
 import { OrkestratorKartica } from "./orkestrator-kartica.tsx";
 import { PreklopNacina, SejeSeznam, useStanjeSej } from "./seje.tsx";
@@ -312,7 +313,7 @@ export function AsistentPanel({
     utisaj(); // skrit pogovor: Lina utihne, mikrofon za prekinjanje se zapre
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nacin]);
-  const sejeOrk = sejeIzStanja(stanjeSej);
+  const sejeOrk = sejeIzStanja(stanjeSej, (orodje, predogled) => stavekDejanja(orodje, predogled, jezikVmesnika()));
   const seje = [...sejeOrk, ...useSejeAgentov(!kompakt)];
   const seja = izbranaSeja && sejeOrk.some((s) => s.id === izbranaSeja) ? izbranaSeja : null;
   // rutine, agenti in nastavitve (prej zavihek Računalnik); seja zunanjega agenta odpre njegove ukaze na zavihku Agenti

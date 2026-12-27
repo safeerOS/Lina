@@ -6,7 +6,7 @@ import { izidDela, nadaljevanjeSeje, odlocitevSeje, sejaPoId, sejeIzStanja } fro
 type St = Parameters<typeof sejeIzStanja>[0];
 const naloga = (id: string, faza: string, d: Record<string, unknown> = {}) => ({
   id, cilj: `Cilj ${id}`, faza, projekt: null, nepreverjeno: false, zacetek: "2026-12-06T10:00:00.000Z", posodobljeno: "2026-12-06T10:00:00.000Z",
-  potrditev: null, odlozene: [], cakanje: null, primerCaka: false, ...d,
+  potrditev: null, odlozene: [], cakanje: null, primerCaka: false, dogodki: [], casMs: 0, ...d,
 });
 const projekt = (id: string, faza: string, d: Record<string, unknown> = {}) => ({
   id, cilj: `Projekt ${id}`, faza, razlog: null, naloga: null, zastal: false, listina: { potrjeno: "2026-12-06T10:00:00.000Z" }, posodobljeno: "2026-12-06T09:00:00.000Z", ...d,
@@ -33,6 +33,36 @@ describe("seje: ena odločitev na sejo", () => {
 });
 
 describe("seje: seznam", () => {
+  it("»Zdaj«: živa seja pove, kaj dela ali sprašuje in koliko časa dela; končana in nepreverjena tega nimata", () => {
+    const cas = "2026-12-06T10:00:00.000Z";
+    const korak = (vrsta: string, besedilo: string, x = {}) => ({ st: 1, cas, vrsta, besedilo, ...x });
+    const d = { dogodki: [korak("korak-zacet", "Klic modela 3"), korak("korak-zacet", "beri_datoteko\n  poročilo.txt", { klicId: "k" })], casMs: 125_000 };
+    const s = sejeIzStanja(st([
+      naloga("o-dela", "tece", d),
+      naloga("o-vprasa", "caka-lastnika", { ...d, cakanje: { orodje: "vprasaj_lastnika", vprasanje: "Katero barvo?" } }),
+      naloga("o-potrdi", "caka-potrditev", { ...d, cakanje: { orodje: "poslji" }, potrditev: { vprasanjeId: "v", predogled: "Ana" } }),
+      naloga("o-konec", "koncano", d),
+      naloga("o-tuja", "tece", { ...d, nepreverjeno: true }),
+      naloga("o-proj", "tece", { ...d, projekt: "p1" }),
+      naloga("o-vrsta", "tece", { dogodki: [korak("korak-zacet", "Naloga sprejeta.")] }),
+      naloga("o-med", "tece", { ...d, dogodki: [...d.dogodki, korak("korak-koncan", "beri_datoteko", { klicId: "k" })] }),
+      naloga("o-prihodnost", "tece", { ...d, dogodki: [korak("korak-zacet", "Klic modela 4", { cas: "2027-01-01T00:00:00.000Z" })] }),
+      // klic modela je koncan in njegov cas ze zapisan, naslednjega dogodka pa se ni
+      naloga("o-zapisan", "tece", { ...d, posodobljeno: "2026-12-06T10:00:50.000Z" }),
+      naloga("o-listina", "tece", { ...d, projekt: "p2" }),
+    ], [projekt("p1", "izvajam", { naloga: "o-proj" }), projekt("p2", "cakam-listino", { naloga: "o-listina", listina: { potrjeno: null } })]), (orodje, predogled) => `${orodje} -> ${predogled}`, Date.parse("2026-12-06T10:01:00.000Z"));
+    const po = Object.fromEntries(s.map((x) => [x.id, [x.zdaj, x.delaMs]]));
+    assert.deepEqual(po, {
+      // v vrsti in med korakoma se cas ne pristeva, ura nazaj ga ne zmanjsa
+      "o-vrsta": ["Naloga sprejeta.", 0], "o-med": ["beri_datoteko", 125_000], "o-prihodnost": ["Klic modela 4", 125_000],
+      // minuta od zacetka koraka se pristeje; seja, ki caka lastnika, ne »dela«
+      "o-dela": ["beri_datoteko poročilo.txt", 185_000], p1: ["beri_datoteko poročilo.txt", 185_000],
+      "o-zapisan": ["beri_datoteko poročilo.txt", 135_000],
+      "o-vprasa": ["Katero barvo?", undefined], "o-potrdi": ["poslji -> Ana", undefined], p2: [undefined, undefined],
+      "o-konec": [undefined, undefined], "o-tuja": [undefined, undefined],
+    });
+  });
+
   it("čakajoče so prve, nato delo v teku, nato končane; znotraj skupine novejše prej", () => {
     const s = sejeIzStanja(st([
       naloga("o-konec", "koncano", { posodobljeno: "2026-12-06T12:00:00.000Z" }),

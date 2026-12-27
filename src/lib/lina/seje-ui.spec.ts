@@ -38,6 +38,15 @@ describe("seznam sej", () => {
     expect(renderToStaticMarkup(createElement(SejeSeznam, { seje: seje.slice(1, 2), izbrana: null, onIzberi: () => undefined }))).not.toContain(`>${sl2.sejeZadnje}<`);
   });
 
+  it("»Zdaj«: živa seja pokaže dejanje kot besedilo in minute dela namesto ure; brez podatka ostane ura", () => {
+    const h = (d: Partial<VrsticaSeje>) => renderToStaticMarkup(createElement(SejeSeznam, { seje: [{ ...seje[1]!, ...d }], izbrana: null, onIzberi: () => undefined }));
+    const zivo = h({ zdaj: "Berem <b>poročilo</b>", delaMs: 125_000 });
+    expect(zivo).toContain("Berem &lt;b&gt;poročilo&lt;/b&gt;");
+    expect(zivo).toContain(sl2.sejeDelaMin.replace("{n}", "2"));
+    expect(h({ zdaj: "", delaMs: 59_000 })).toBe(h({}));
+    expect(en2.sejeDelaMin).toContain("{n}");
+  });
+
   it("prazen seznam pove, kako seja nastane; prva vrstica je izbrana, ko ni izbrane seje", () => {
     expect(renderToStaticMarkup(createElement(SejeSeznam, { seje: [], izbrana: null, onIzberi: () => undefined }))).toContain(sl2.sejePrazno);
     expect(seznam(null, "Pogovor")).toMatch(/aria-current="page"[^>]*>(?:(?!<\/button>).)*Pogovor/s);
