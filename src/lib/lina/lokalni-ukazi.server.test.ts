@@ -894,6 +894,16 @@ describe("ukazna vrstica (OpenSky opensky-cli)", () => {
     assert.equal(await ukaznaVrstica([], { ...o, vrstice: ["klikni 1", "da", "snemaj 3"] }), 2, "»da« ni lokalni ukaz");
     assert.ok(!l.pomocnik.some((p) => p.ukaz === "dejanje") && !l.klici.some((k) => k[0] === "ffmpeg"));
     assert.equal(await ukaznaVrstica([], { ...o, vrstice: ["snemaj 3"] }), 1);
+    // klik po imenu v pogovoru vprasa in caka »da«: v ukazni vrstici »da« ni, zato je to neizvedeno dejanje, ne uspeh
+    izpis.length = napake.length = 0;
+    const pred = l.pomocnik.length, predKlici = l.klici.length;
+    assert.equal(await ukaznaVrstica(["klikni", "gumb", "Shrani"], o), 1);
+    assert.equal(l.klici.length, predKlici, "noben program ni tekel");
+    for (const da of ["DA", "da.", " da ", "Da!"]) assert.notEqual(lokalniUkazIzBesedila(r, da, "Kliknem [gumb] »Shrani«?  Odgovorite »da« (velja 1 minuto).")?.vrsta, "potrdi_klik", da);
+    assert.deepEqual(izpis, [], "vprasanje ni izid ukaza");
+    assert.match(napake.join(), /Klik.*»da«.*pogovor/);
+    assert.equal(l.pomocnik.length, pred, "drevesa okna niti ne bere");
+    assert.notEqual(lokalniUkazIzBesedila(r, "da", "Kliknem [gumb] »Shrani«? Odgovorite »da« (velja 1 minuto).")?.vrsta, "potrdi_klik", "cakajocega klika ni");
   });
 });
 

@@ -238,3 +238,78 @@ describe("OpenSky (Abhishek764): »še enkrat« in »klikni <ime>«", () => {
     assert.deepEqual(razberiLokalniUkaz("klikni desno"), { vrsta: "klik", gumb: 3, krat: 1 });
   });
 });
+
+// Vrzel do DeskDriverja: razporeditev okna brez modela; beseda »okno« je obvezna (»povečaj stran« je povecava strani).
+describe("razberiLokalniUkaz: okno (povecaj, pomanjsaj, obnovi, polovica zaslona)", () => {
+  const o = (dejanje: string) => ({ vrsta: "okno", dejanje });
+  it("slovensko in anglesko", () => {
+    const primeri: Record<string, string[]> = {
+      povecaj: ["povečaj okno", "Lina, povečaj okno.", "maksimiraj okno", "maximize window", "maximize the window", "maximise this window"],
+      pomanjsaj: ["pomanjšaj okno", "minimiraj okno", "minimize window", "minimize the window"],
+      obnovi: ["obnovi okno", "restore window", "restore the window"],
+      levo: ["okno levo", "okno na levo", "pripni okno levo", "snap window left", "snap the window to the left"],
+      desno: ["okno desno", "okno na desno", "snap window right", "snap this window to the right"],
+    };
+    for (const [dejanje, stavki] of Object.entries(primeri)) for (const s of stavki) assert.deepEqual(razberiLokalniUkaz(s), o(dejanje), s);
+  });
+  it("brez besede okno ostanejo stari ukazi; nic ni ukradeno", () => {
+    assert.deepEqual(razberiLokalniUkaz("povečaj stran"), { vrsta: "tipke", tipke: "ctrl+plus" });
+    assert.deepEqual(razberiLokalniUkaz("pomanjšaj stran"), { vrsta: "tipke", tipke: "ctrl+minus" });
+    assert.deepEqual(razberiLokalniUkaz("zoom in"), { vrsta: "tipke", tipke: "ctrl+plus" });
+    assert.deepEqual(razberiLokalniUkaz("preklopi na okno levo"), { vrsta: "preklopi_okno", ime: "levo", izrecno: true });
+    assert.equal(razberiLokalniUkaz("preklopi okno")?.vrsta, "tipke");
+    assert.equal(razberiLokalniUkaz("restore the volume")?.vrsta, "glasnost");
+    assert.equal(razberiLokalniUkaz("povečaj glasnost")?.vrsta, "glasnost");
+    for (const s of ["povečaj", "pomanjšaj", "obnovi", "levo", "desno", "okno", "maximize", "minimize", "restore", "snap left", "povečaj okno brskalnika", "okno levo in desno", "zapri okno", "odpri okno", "obnovi stran", "minimize all windows"]) assert.notEqual(razberiLokalniUkaz(s)?.vrsta, "okno", s);
+    for (const s of ["povečaj okno", "pomanjšaj okno", "okno levo", "maximize window"]) assert.equal(varenZaGlas(razberiLokalniUkaz(s)), false, s);
+  });
+});
+
+// Vrzel do Ultrona/OpenSky: predvajanje medijev brez modela (MPRIS); zamisel iz primerjave, koda in preizkusi so nasi.
+describe("razberiLokalniUkaz: predvajanje medijev", () => {
+  const p = (dejanje: string) => ({ vrsta: "predvajanje", dejanje });
+  it("premor, nadaljevanje, naslednja in prejsnja skladba v slovenscini in anglescini", () => {
+    const primeri: Record<string, string[]> = {
+      premor: ["ustavi predvajanje", "Lina, ustavi predvajanje.", "pavza glasbo", "ustavi glasbo", "zaustavi predvajanje", "premor predvajanja", "pause playback", "pause the music", "Pause music, please"],
+      nadaljuj: ["nadaljuj predvajanje", "predvajaj naprej", "nadaljuj glasbo", "nadaljuj s predvajanjem", "resume playback", "resume the music", "resume music"],
+      naslednja: ["naslednja pesem", "naslednja skladba", "Naslednja pesem!", "predvajaj naslednjo skladbo", "next track", "next song", "play the next song"],
+      prejsnja: ["prejšnja pesem", "prejšnja skladba", "prejsnja pesem", "previous track", "previous song"],
+    };
+    for (const [dejanje, stavki] of Object.entries(primeri)) for (const s of stavki) assert.deepEqual(razberiLokalniUkaz(s), p(dejanje), s);
+  });
+  it("brez predmeta, z imenom ali z drugo napravo ni ta ukaz", () => {
+    for (const s of [
+      "premor", "Premor.", "Lina, premor", "naslednja", "prejšnja", "ustavi", "nadaljuj", "pavza", "pause", "resume", "next", "previous", "predvajaj", "play",
+      "predvajaj Siddharto", "predvajaj naprej Siddharto", "play some jazz", "predvajaj glasbo", "play music",
+      "ustavi predvajanje na televizorju", "pause the music on the TV", "naslednja pesem na telefonu", "ustavi snemanje", "ustavi nalogo", "nadaljuj nalogo", "nadaljuj z delom",
+      "naslednja stran", "naslednji teden", "premor za kavo", "ustavi predvajanje in zakleni računalnik",
+    ]) assert.equal(razberiLokalniUkaz(s), null, s); // cel stavek gre modelu: tudi del stavka ne sme postati drug ukaz
+    assert.deepEqual(razberiLokalniUkaz("naslednji zavihek"), { vrsta: "tipke", tipke: "ctrl+Tab" }, "zavihki ostanejo tipke");
+    assert.equal(razberiLokalniUkaz("vsak dan ob 22h ustavi predvajanje"), null, "ponavljanje gre modelu");
+  });
+  it("hitra glasovna pot: samo premor (okoliski zvok ne sme nicesar zagnati)", () => {
+    assert.equal(varenZaGlas(razberiLokalniUkaz("ustavi predvajanje")), true);
+    assert.equal(varenZaGlas(razberiLokalniUkaz("pause the music")), true);
+    // vsak zapis premora ima predmet; golo »premor« (zvok iz videa, odgovor v pogovoru) ni ukaz (krog 2)
+    assert.equal(varenZaGlas(razberiLokalniUkaz("premor")), false);
+    for (const s of ["pavza glasbo", "ustavi glasbo", "zaustavi predvajanje", "premor predvajanja", "pause playback", "Pause music, please"]) {
+      assert.deepEqual(razberiLokalniUkaz(s), p("premor"), s);
+      assert.equal(varenZaGlas(razberiLokalniUkaz(s)), true, s);
+    }
+    for (const s of ["nadaljuj predvajanje", "naslednja pesem", "prejšnja skladba", "resume playback", "next track"]) {
+      assert.equal(razberiLokalniUkaz(s)?.vrsta, "predvajanje", s);
+      assert.equal(varenZaGlas(razberiLokalniUkaz(s)), false, s);
+    }
+  });
+});
+
+describe("krog 4: vprašanje ni ukaz (nove vrste: okno, predvajanje)", () => {
+  it("stavek, ki se konča z vprašajem, ni ukaz za okno ali predvajanje; brez vprašaja ostane ukaz", () => {
+    for (const s of ["Povečaj okno?", "Maximize window?", "pomanjšaj okno ?", "okno levo?", "obnovi okno??", "Naslednja pesem?", "next track?", "ustavi predvajanje?", "nadaljuj predvajanje?!", "prejšnja pesem ？", "Povečaj okno؟", "naslednja pesem?\n"]) {
+      assert.equal(razberiLokalniUkaz(s), null, s);
+    }
+    assert.deepEqual(razberiLokalniUkaz("Povečaj okno."), { vrsta: "okno", dejanje: "povecaj" });
+    assert.deepEqual(razberiLokalniUkaz("Maximize window!"), { vrsta: "okno", dejanje: "povecaj" });
+    assert.deepEqual(razberiLokalniUkaz("Naslednja pesem"), { vrsta: "predvajanje", dejanje: "naslednja" });
+  });
+});

@@ -141,6 +141,21 @@ describe("vir zaklepa", () => {
       const g = await izvediLokalniUkaz(r, { vrsta: "glasnost", dejanje: "utisaj" }, l.odv);
       assert.match(tekst(g), /Glasnosti nisem spremenila.*zaklenjen/);
       assert.equal(l.ima("pactl"), false);
+      // predvajanje je prav tako v lastnikovi seji: zakrit lastnikov zaslon ga ustavi tudi ob Lininem zaslonu
+      // (premor je izjema: lastnik 27. 12. 2026, spodaj)
+      for (const dejanje of ["nadaljuj", "naslednja", "prejsnja"] as const) {
+        const p = await izvediLokalniUkaz(r, { vrsta: "predvajanje", dejanje }, l.odv);
+        assert.match(tekst(p), /Predvajanja nisem spremenila.*zaklenjen/, dejanje);
+      }
+      assert.equal(l.ima("gdbus"), false);
+      // angleski uporabnik dobi razlog (zaklep), ne splosnega stavka
+      await writeJson(r, DATOTEKA_JEZIKA, { izbira: "en" });
+      assert.match(tekst(await izvediLokalniUkaz(r, { vrsta: "predvajanje", dejanje: "nadaljuj" }, l.odv)), /^I did not change playback\. The computer's screen is locked/);
+      assert.equal(l.ima("gdbus"), false);
+      // premor zaklep ne ustavi: pride do vodila seje (lastnik 27. 12. 2026: »Premor predvajanja naj deluje tudi ob zaklenjenem zaslonu«)
+      const premor = await izvediLokalniUkaz(r, { vrsta: "predvajanje", dejanje: "premor" }, l.odv);
+      assert.ok(!/locked|zaklenjen/.test(tekst(premor)), tekst(premor));
+      assert.equal(l.ima("gdbus"), true);
       assert.deepEqual(l.okoljaVodila[0], { PATH: "/usr/bin:/bin", LC_ALL: "C", XDG_RUNTIME_DIR: "/run/user/lastnik" });
     });
   });

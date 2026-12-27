@@ -4,15 +4,20 @@
  * odpre se SAMO ob istem izgovorjenem imenu (gtk-launch, brez lupine); sicer Lina pove, da ga ni, in predlaga do tri podobne.
  */
 import { execFile, spawn } from "node:child_process";
-import { readdir, readFile, realpath } from "node:fs/promises";
+import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
 import { razresiJezikUporabnika } from "./jezik.server.ts";
 import { prosiZaPonavljanje } from "./ponavljanje.ts";
+import { en2, sl2 } from "../../components/lina2/besedila.ts";
 import { homedir } from "node:os";
 import path from "node:path";
 
 /** potrditev: Exec uporabniskega vnosa, ki se odpre sele po lastnikovem »da« (prekrije sistemskega ali zazene program zunaj sistemskih map). */
-export type Program = { id: string; ime: string; opis?: string; potrditev?: string };
+/** prevod: Name[<jezik uporabnika>] iz .desktop, kadar se razlikuje od Name (ime, ki ga lastnik vidi v svojem meniju); samo za iskanje po imenu. */
+/** nejasno: zakaj potrditve ni mogoce pokazati (potrditev je takrat oznaka nejasnega vnosa): vnos = datoteka, ki jo GLib bere drugace; podmapa = vnos v podmapi prekrije id; drevo = podmape niso pregledane do konca; storitev = storitev D-Bus ni znana ali berljiva. */
+export type Program = { id: string; ime: string; prevod?: string; opis?: string; potrditev?: string; nejasno?: "vnos" | "podmapa" | "drevo" | "storitev" };
+/** Imena, po katerih se program najde: izvirno in prevedeno. */
+export const imenaPrograma = (p: Program): string[] => (p.prevod ? [p.ime, p.prevod] : [p.ime]);
 const SISTEMSKE_MAPE = /^\/(?:usr|opt|snap|var\/lib\/flatpak)\//;
 /**
  * Exec za lastnikovo vprasanje: celoten surov ukaz, zakrite samo znane skrivnosti (»da« se veze na surovega). null = ga ni mogoce pokazati
@@ -128,14 +133,36 @@ function razdalja(a: string, b: string): number {
   return prej[b.length];
 }
 
-/** Najden ob istem izgovorjenem celem imenu ali id; po prvi besedi imena (»firefox«) samo, ce je enolicna. Sicer do 3 predlogi. */
-export function najdiProgram(ime: string, programi: readonly Program[]): { najden: Program | null; predlogi: string[] } {
+/**
+ * Besede, ki so po prevodu ime programa (»Okna«, »Datoteke«, »Namizje« so nastavitve namizja), v stavku Lini pa navadno kaj drugega:
+ * po prevodu zadenejo samo z besedo »program«. Odlocitev lastnika, kaj je na seznamu.
+ * shortcut: samo slovenske besede; za drug jezik menija dopolni seznam.
+ */
+const SPLOSNE_BESEDE = ["okno", "okna", "datoteka", "datoteke", "mapa", "mape", "namizje", "zaslon", "jezik", "jeziki", "tema", "teme", "barva", "barve",
+  "dejanja", "učinki", "beležke", "dostopnost", "nastavitve", "sistem", "pomoč", "orodje", "orodja", "programi"];
+let rezervirano: Set<string> | undefined;
+/** Splosna beseda ali napis v Lini (razdelek, stran, gumb; do tri besede): »odpri obvestila« je Linin razdelek, ne nastavitve namizja. */
+export function jeRezerviranoIme(ime: string): boolean {
+  rezervirano ??= new Set([...SPLOSNE_BESEDE, ...[...Object.values(sl2), ...Object.values(en2)].filter((v) => v.length <= 40 && v.split(/\s+/).length <= 3)].map(izIzgovorjave));
+  return rezervirano.has(izIzgovorjave(ime));
+}
+
+/**
+ * Najden ob istem izgovorjenem celem IZVIRNEM imenu ali id; po prvi besedi izvirnega imena (»firefox«) samo, ce je enolicna. Sele nato
+ * prevod (Name[jezik]): samo celo ime, samo ob natanko enem programu in - brez besede »program« (izrecno) - ne za rezervirana imena.
+ * Prevod tako nikoli ne prekrije izvirnega imena ali id drugega programa. Sicer do 3 predlogi.
+ */
+export function najdiProgram(ime: string, programi: readonly Program[], o: { izrecno?: boolean } = {}): { najden: Program | null; predlogi: string[]; poPrevodu?: true } {
   const q = izIzgovorjave(ime);
   if (!q) return { najden: null, predlogi: [] };
   const prva = (p: Program) => izIzgovorjave(p.ime.split(/\s+/)[0] ?? "");
   const celo = programi.find((p) => izIzgovorjave(p.ime) === q || izIzgovorjave(p.id) === q);
   const poPrvi = programi.filter((p) => prva(p) === q);
   const najden = celo ?? (poPrvi.length === 1 ? poPrvi[0] : null);
+  if (!najden && (o.izrecno || !jeRezerviranoIme(ime))) {
+    const prevedeni = programi.filter((p) => p.prevod && izIzgovorjave(p.prevod) === q);
+    if (prevedeni.length === 1) return { najden: prevedeni[0]!, predlogi: [], poPrevodu: true };
+  }
   if (najden) return { najden, predlogi: [] };
   const meja = Math.max(2, Math.floor(q.length / 3));
   const predlogi = [...new Set(programi
@@ -201,30 +228,218 @@ export function mapeProgramov(dom = homedir(), dataHome = process.env.XDG_DATA_H
   ];
 }
 
-/** Storitve D-Bus v uporabniskih mapah (vodilo jih isce po Name=, ne po imenu datoteke): Name -> opis za potrditev; nejasno = kaj ni berljivo. */
-async function storitveDBus(mape: readonly string[]): Promise<{ imena: Map<string, string>; nejasno: string | null }> {
-  const imena = new Map<string, string>();
-  let nejasno: string | null = null;
-  for (const m of mape) {
-    const mapa = path.join(path.dirname(m), "dbus-1", "services");
-    for (const f of (await readdir(mapa).catch(() => [] as string[])).filter((x) => x.endsWith(".service"))) {
-      const pot = path.join(mapa, f);
-      const v = await readFile(pot, "utf8").catch(() => null);
-      const ime = v && /^Name=(.*)$/m.exec(v)?.[1]?.trim();
-      if (!v || !ime) { nejasno ??= `D-Bus: neberljiva storitev ${pot}`; continue; }
-      const polje = (k: string) => new RegExp(`^${k}=(.*)$`, "m").exec(v)?.[1]?.trim();
-      imena.set(ime, `D-Bus ${pot}: Exec=${polje("Exec") ?? ""}${polje("SystemdService") ? `; SystemdService=${polje("SystemdService")}` : ""}`);
+/** Oznaka namesto Exec za uporabniski vnos, ki ga Lina ne zna prebrati enako kot GLib: prikazExec je ne pokaze, zato se vnos nikoli ne odpre. */
+const NEJASEN_VNOS = "\0";
+/**
+ * Skupina datoteke kljucev (.desktop, .service), brana kot GLib (GKeyFile): vrstice loci SAMO \n (\r pred njim odpade), vodilni presledki
+ * se preskocijo, kljuc se konca pred presledki pred =, zadnja vrednost istega kljuca velja, enako imenovane skupine se zdruzijo.
+ * (Regularni izraz z ^ in $ bi kot konec vrstice stel tudi \r, U+2028 in U+2029 in bral drug Exec, kot ga zazene gtk-launch.)
+ * nejasno = zaprt svet: karkoli razen natanko ene take skupine s cistimi vrsticami Kljuc=vrednost brez podvojenih kljucev. Datoteki, ki jo
+ * lahko napise vsak program lastnika, se takrat ne zaupa.
+ */
+export function beriSkupino(vsebina: string, skupina: string): { polje: (k: string) => string | undefined; kljuci: () => string[]; nejasno: boolean } {
+  const v = new Map<string, string>();
+  let nejasno = /\r(?!\n)|[\u0000\u2028\u2029]/.test(vsebina);
+  let [glav, tu, vSkupini] = [0, false, false];
+  for (const surova of vsebina.split("\n")) {
+    const vrstica = surova.replace(/\r$/, "");
+    const l = vrstica.replace(/^[ \t\f\v\r]+/, "");
+    if (!l || l.startsWith("#")) continue;
+    if (l !== vrstica) nejasno = true;
+    if (l.startsWith("[")) {
+      const ime = /^\[([^\[\]]+)\][ \t]*$/.exec(l)?.[1];
+      if (ime === undefined) nejasno = true;
+      vSkupini = true;
+      tu = (ime ?? l.slice(1).split("]")[0]) === skupina;
+      if (tu) glav++;
+      continue;
     }
+    const m = /^([^=]*?)([ \t]*)=[ \t]*(.*)$/s.exec(l);
+    if (!m || !vSkupini) { nejasno = true; continue; }
+    if (!tu) continue;
+    if (m[2] || !/^[A-Za-z0-9-]+(?:\[[A-Za-z0-9_@.-]+\])?$/.test(m[1]!) || v.has(m[1]!)) nejasno = true;
+    // GLib odreze samo presledke ASCII (String.trim bi odrezal tudi U+00A0 in U+FEFF in pokazal drug ukaz, kot ga GLib zazene)
+    v.set(m[1]!, m[3]!.replace(/^[ \t\v\f\r]+|[ \t\v\f\r]+$/g, ""));
   }
-  return { imena, nejasno };
+  return { polje: (k) => v.get(k), kljuci: () => [...v.keys()], nejasno: nejasno || glav !== 1 };
 }
 
-/** Programi iz .desktop (Type=Application, brez NoDisplay/Hidden); manjkajoča ali neberljiva mapa se preskoči. */
-export async function preberiPrograme(mape: readonly string[] = mapeProgramov(), uporabniske = uporabniskeMape().length): Promise<Program[]> {
+/** Logicni kljuc kot GLib (g_key_file_get_boolean): true in 1 sta resnica, false, 0 in odsoten kljuc ne; null = karkoli drugega (nejasno). */
+const logicno = (v: string | undefined): boolean | null => (v === undefined || v === "false" || v === "0" ? false : v === "true" || v === "1" ? true : null);
+/** Vrednost, ki jo GLib bere ali zazene drugace, kot bi jo Lina pokazala: ubeznice (\s, \n, \t, \r, \\ se razvezejo) in nevidni ali neobicajni presledki. */
+const drugacnaVrednost = (v: string | undefined) => v !== undefined && /\\|(?! )[\p{Z}\p{C}]/u.test(v);
+
+type Lastnistvo = { uid: number; gid: number; mode: number };
+const mojeSkupine = (): number[] => [...(process.getgroups?.() ?? []), process.getgid?.() ?? -1];
+/**
+ * Rootovo = vanj ne more pisati noben program lastnika: lastnik je root, ni odprto za pisanje vsem, skupini pa samo, ce ta uporabnik ni v njej
+ * (Debian: /usr/local je root:staff 2775).
+ */
+export const rootovStat = (s: Lastnistvo, skupine: readonly number[] = mojeSkupine()): boolean =>
+  s.uid === 0 && (s.mode & 0o002) === 0 && ((s.mode & 0o020) === 0 || !skupine.includes(s.gid));
+/**
+ * Vsa veriga do poti je rootova: razresene povezave in vsaka nadrejena mapa do /. Neobstojeca pot: veriga najblizje obstojece nadrejene mape
+ * (v rootovi mapi je lastnikov program ne more ustvariti). spomin: izid po mapi za en klic branja.
+ */
+export async function rootovaVeriga(pot: string, spomin: Map<string, boolean> = new Map()): Promise<boolean> {
+  let p = path.resolve(pot);
+  let prava: string | null = null;
+  for (;;) {
+    prava = await realpath(p).catch(() => null);
+    if (prava || p === "/") break;
+    p = path.dirname(p);
+  }
+  if (!prava) return false;
+  for (let d = prava; ; d = path.dirname(d)) {
+    let v = spomin.get(d);
+    if (v === undefined) {
+      const s = await stat(d).catch(() => null);
+      v = !!s && rootovStat(s);
+      spomin.set(d, v);
+    }
+    if (!v) return false;
+    if (d === "/") return true;
+  }
+}
+
+/** PATH procesa gtk-launch (okoljeZagona): po njem GLib razresi Exec z golim imenom. Lastnikove mape (~/.local/bin) v njem ni. */
+const PATH_ZAGONA = ["/usr/local/bin", "/usr/bin", "/bin", "/snap/bin"] as const;
+/** Prvi argument Exec v preprosti obliki (gol ali v narekovajih brez ubeznic in razsiritev); null = oblika, ki je ne razresujem. */
+function prviArgument(exec: string): string | null {
+  const m = /^"([^"\\$`]+)"(?= |$)|^'([^']+)'(?= |$)|^([^\s"'\\$`]+)(?= |$)/.exec(exec.trim());
+  return m ? (m[1] ?? m[2] ?? m[3])! : null;
+}
+/**
+ * Program, ki bi ga zagnal gtk-launch za ta Exec, in ali je vsa veriga do njega rootova. Golo ime se razresi po PATH_ZAGONA; mapa na poti, ki
+ * ni rootova, je ze odgovor »ne« (vanjo lahko kdo podtakne program z istim imenom). Programa ni: GLib vnosa ne zazene (varno, pot null).
+ */
+async function programZagona(exec: string, rootovo: (pot: string) => Promise<boolean>): Promise<{ pot: string | null; varno: boolean }> {
+  const a = prviArgument(exec);
+  if (a === null) return { pot: null, varno: false };
+  if (a.includes("/")) return { pot: a, varno: path.isAbsolute(a) && (await rootovo(a)) };
+  for (const m of PATH_ZAGONA) {
+    const p = path.join(m, a);
+    if (!(await rootovo(m))) return { pot: p, varno: false };
+    if ((await stat(p).catch(() => null))?.isFile()) return { pot: p, varno: await rootovo(p) };
+  }
+  return { pot: null, varno: true };
+}
+
+const NAJVEC_GLOBINA_PODMAP = 8;
+const NAJVEC_VNOSOV_PODMAP = 5000;
+/**
+ * Vnosi .desktop v podmapah mape programov: GLib mapo bere rekurzivno (tudi skozi povezave na mape) in kde/foo.desktop je id »kde-foo«, ki
+ * prekrije sistemskega. nepregledane = vrhnje podmape, ce je bila dosezena meja globine ali stevila (tudi zanka povezav), sicer []:
+ * klicatelj takrat ne zaupa nobenemu id, ki se zacne z imenom katere od njih in vezajem (samo tak id lahko nastane v podmapi).
+ */
+async function vnosiPodmap(koren: string): Promise<{ vnosi: Array<{ id: string; pot: string }>; nepregledane: string[] }> {
+  const vnosi: Array<{ id: string; pot: string }> = [];
+  const vrhnje: string[] = [];
+  let [st, nepregledano] = [0, false];
+  const hodi = async (mapa: string, predpona: string, globina: number): Promise<void> => {
+    for (const ime of await readdir(mapa).catch(() => [] as string[])) {
+      // vrh mape se prebere ves (tudi glavna zanka ga): meja stevila velja za podmape
+      if (globina > 0 && ++st > NAJVEC_VNOSOV_PODMAP) { nepregledano = true; return; }
+      const pot = path.join(mapa, ime);
+      if ((await stat(pot).catch(() => null))?.isDirectory()) {
+        if (globina === 0) vrhnje.push(ime);
+        if (globina >= NAJVEC_GLOBINA_PODMAP) nepregledano = true;
+        else await hodi(pot, `${predpona}${ime}-`, globina + 1);
+      } else if (globina > 0 && ime.endsWith(".desktop")) vnosi.push({ id: `${predpona}${ime.slice(0, -".desktop".length)}`, pot });
+    }
+  };
+  await hodi(koren, "", 0);
+  return { vnosi, nepregledane: nepregledano ? vrhnje : [] };
+}
+
+/**
+ * Mape storitev, ki jih vodilo seje bere poleg sistemskih, v vrstnem redu vodila: $XDG_RUNTIME_DIR/dbus-1/services (brez spremenljivke
+ * privzeta mapa seje /run/user/<uid>), $XDG_DATA_HOME (privzeto $HOME/.local/share) in <vnos XDG_DATA_DIRS seje>. Samo absolutne poti.
+ * Prvi dve sta vedno uporabniski; katere od zadnjih so, odloci klicatelj (lastnistvo).
+ */
+export function mapeStoritevSeje(e: NodeJS.ProcessEnv, uid: number = process.getuid?.() ?? -1): { uporabniske: string[]; poLastnistvu: string[] } {
+  const abs = (m: string | undefined): m is string => !!m && path.isAbsolute(m);
+  const storitve = (m: string) => path.join(m, "dbus-1", "services");
+  const dom = abs(e.XDG_DATA_HOME) ? [e.XDG_DATA_HOME] : abs(e.HOME) ? [path.join(e.HOME, ".local/share")] : [];
+  return { uporabniske: [abs(e.XDG_RUNTIME_DIR) ? e.XDG_RUNTIME_DIR : `/run/user/${uid}`, ...dom].map(storitve), poLastnistvu: (e.XDG_DATA_DIRS ?? "").split(":").filter(abs).map(storitve) };
+}
+
+/**
+ * Storitve D-Bus v mapah, kamor lahko pise vsak program lastnika (vodilo jih isce po Name=, ne po imenu datoteke). imena: Name -> opis za
+ * potrditev (ukaz, ki ga vodilo zazene). nejasna: imena, pri katerih ukaza ni mogoce pokazati - isto ime v dveh datotekah z razlicnim ukazom
+ * (v eni mapi vodilo izbere po vrstnem redu branja mape; med mapami je izbira odvisna od pravic mape seje in imena datoteke v njej, kar je
+ * izmerjeno 27. 12. 2026 na zasebnem vodilu: Lina vrstnega reda ne ugiba) ali SystemdService (zazene se enota systemd, ne Exec).
+ * nejasno: datoteka brez berljivega imena (velja za vsako ime).
+ */
+async function storitveDBus(mape: readonly string[]): Promise<{ imena: Map<string, string>; nejasna: Set<string>; nejasno: string | null }> {
+  const najdene = new Map<string, { opis: string; ukaz: string } | null>();
+  let nejasno: string | null = null;
+  for (const mapa of mape) {
+    for (const f of (await readdir(mapa).catch(() => [] as string[])).filter((x) => x.endsWith(".service")).sort()) {
+      const pot = path.join(mapa, f);
+      const v = await readFile(pot, "utf8").catch(() => null);
+      // katero od podvojenih vrednosti vzame vodilo, ne ugibamo: nejasna storitev velja za vsako ime
+      const s = v ? beriSkupino(v, "D-BUS Service") : null;
+      const ime = s?.polje("Name");
+      if (!s || !ime || s.nejasno) { nejasno ??= `D-Bus: neberljiva storitev ${pot}`; continue; }
+      const ukaz = s.polje("Exec") ?? "";
+      const prej = najdene.get(ime);
+      const jasna = !s.polje("SystemdService") && !drugacnaVrednost(ukaz) && (prej === undefined || prej?.ukaz === ukaz);
+      najdene.set(ime, jasna ? prej ?? { opis: `D-Bus ${pot}: Exec=${ukaz}`, ukaz } : null);
+    }
+  }
+  const imena = new Map<string, string>();
+  const nejasna = new Set<string>();
+  for (const [ime, s] of najdene) if (s) imena.set(ime, s.opis); else nejasna.add(ime);
+  return { imena, nejasna, nejasno };
+}
+
+/**
+ * Programi iz .desktop (Type=Application, brez NoDisplay/Hidden); manjkajoča ali neberljiva mapa se preskoči.
+ * Zaprti svet: brez potrditve se odpre samo vnos, pri katerem je VSA veriga do izvedljive datoteke rootova - mapa in datoteka vnosa, program
+ * (razresen po PATH procesa gtk-launch) in, pri DBusActivatable, storitev. Vse drugo dobi potrditev (niz, ki ga lastnik vidi in potrdi) ali
+ * NEJASEN_VNOS (Lina ne zna pokazati, kaj bi se zagnalo).
+ */
+export async function preberiPrograme(
+  mape: readonly string[] = mapeProgramov(), uporabniske = uporabniskeMape().length,
+  // jezik: zapis krajevnih nastavitev namesto okolja (LANGUAGE, LC_ALL, LC_MESSAGES, LANG); namizje: XDG_CURRENT_DESKTOP (prazno = OnlyShowIn/NotShowIn se ne uposteva)
+  o: { jezik?: string; namizje?: string; /** okolje lastnikove seje; privzeto okolje procesa */ okolje?: NodeJS.ProcessEnv; /** preizkusi: namesto lastnistva na disku */ rootovo?: (pot: string) => Promise<boolean> } = {},
+): Promise<Program[]> {
   const ven = new Map<string, Program>();
-  // uporabniske mape so prve: id -> surov Exec (z oznakami, ki zahtevajo potrditev)
+  const e = o.okolje ?? process.env;
+  const spomin = new Map<string, boolean>();
+  const rootovo = o.rootovo ?? ((pot: string) => rootovaVeriga(pot, spomin));
+  // kot GLib (g_get_language_names; meni namizja): neprazen LANGUAGE (seznam po dvopicjih) nadomesti LC_ALL/LC_MESSAGES/LANG, jezik brez
+  // prevoda se preskoci. sl_SI.UTF-8@x -> Name[sl_SI], nato Name[sl]; C, POSIX in neveljaven zapis: brez kljuca (ostane Name=)
+  const jeziki = (o.jezik !== undefined ? [o.jezik] : e.LANGUAGE ? e.LANGUAGE.split(":") : [e.LC_ALL || e.LC_MESSAGES || e.LANG || ""]).flatMap((x) => {
+    const j = /^([a-z]{2,3})(_[A-Z]{2})?(?:[.@][A-Za-z0-9@._-]*)?$/.exec(x);
+    return j ? [...(j[2] ? [`${j[1]}${j[2]}`] : []), j[1]!] : [];
+  });
+  // Cinnamon se predstavi kot »X-Cinnamon« ali »Cinnamon« (odvisno od izdaje), vnosi pa pisejo eno ali drugo: predpona X- se ne steje
+  const brezX = (n: string) => n.replace(/^X-/, "");
+  const namizja = (o.namizje ?? e.XDG_CURRENT_DESKTOP ?? "").split(":").filter(Boolean).map(brezX);
+  // mapa je uporabniska po dogovoru (prve) ali po lastnistvu: tudi mapa med »sistemskimi«, ki ni rootova (uporabniski izvoz Flatpak v XDG_DATA_DIRS)
+  const mapaUp: boolean[] = [];
+  for (const [st, m] of mape.entries()) mapaUp.push(st < uporabniske || !(await rootovo(m)));
+  // id -> surov niz potrditve prvega uporabniskega vnosa s tem id (ali NEJASEN_VNOS) in razlog nejasnosti
   const uporabniski = new Map<string, string>();
-  const dbus = await storitveDBus(mape.slice(0, uporabniske));
+  const razlogi = new Map<string, NonNullable<Program["nejasno"]>>();
+  const nejasen = (id: string, razlog: NonNullable<Program["nejasno"]>) => { uporabniski.set(id, NEJASEN_VNOS); if (!razlogi.has(id)) razlogi.set(id, razlog); };
+  // vse mape storitev, ki jih bere vodilo seje in vanje lahko pise uporabnik: mapa seje, podatkovna mapa seje, mape ob uporabniskih vnosih
+  // in vsak vnos XDG_DATA_DIRS seje, ki ni rootov
+  const seja = mapeStoritevSeje(e);
+  const zapisljive: string[] = [];
+  for (const m of seja.poLastnistvu) if (!(await rootovo(m))) zapisljive.push(m);
+  const dbus = await storitveDBus([...new Set([...seja.uporabniske, ...mape.filter((_, st) => mapaUp[st]).map((m) => path.join(path.dirname(m), "dbus-1", "services")), ...zapisljive])]);
+  /** Storitev za id: opis (ukaz, ki ga vodilo zazene), null = uporabniske storitve s tem imenom ni, "nejasno" = ni je mogoce pokazati. */
+  const storitev = (id: string): string | null | "nejasno" => (dbus.nejasna.has(id) ? "nejasno" : dbus.imena.get(id) ?? (dbus.nejasno ? "nejasno" : null));
+  // vnos v podmapi prekrije id (tudi vrhnjo datoteko): katerega GLib izbere, ne ugibamo. V rootovi mapi steje samo vnos, ki sam ni rootov
+  const nepregledane: string[] = [];
+  for (const [st, m] of mape.entries()) {
+    const pod = await vnosiPodmap(m);
+    if (mapaUp[st]) nepregledane.push(...pod.nepregledane);
+    for (const v of pod.vnosi) if (mapaUp[st] || !(await rootovo(v.pot))) nejasen(v.id, "podmapa");
+  }
   // programi (realpath), ki jih ponujajo sistemski vnosi, in uporabniski vnosi, ki se odlocijo po njih
   const sistemski = new Set<string>();
   const odlozeni: Array<[Program, string]> = [];
@@ -232,12 +447,15 @@ export async function preberiPrograme(mape: readonly string[] = mapeProgramov(),
     const imena = await readdir(mapa).catch(() => [] as string[]);
     for (const f of imena.filter((x) => x.endsWith(".desktop")).sort()) {
       const id = f.slice(0, -".desktop".length);
+      // uporabniski je tudi vnos v rootovi mapi, ki sam ni rootov (datoteka ali cilj povezave, v katerega lahko pise lastnik)
+      const up = mapaUp[st]! || !(await rootovo(path.join(mapa, f)));
       const exec = uporabniski.get(id);
-      if (ven.has(id) && st < uporabniske) continue;
+      if (ven.has(id) && up) continue;
       const vsebina = await readFile(path.join(mapa, f), "utf8").catch(() => "");
-      const vnos = vsebina.split(/^\[/m).find((d) => d.startsWith("Desktop Entry]")) ?? "";
-      const polje = (k: string) => new RegExp(`^${k}=(.*)$`, "m").exec(vnos)?.[1]?.trim();
-      if (st >= uporabniske) {
+      const vnos = beriSkupino(vsebina, "Desktop Entry");
+      const polje = vnos.polje;
+      const [vodilo, terminal] = [logicno(polje("DBusActivatable")), logicno(polje("Terminal"))];
+      if (!up) {
         const prog = await programSistema(polje("Exec") ?? "");
         if (prog) sistemski.add(prog);
       }
@@ -247,35 +465,55 @@ export async function preberiPrograme(mape: readonly string[] = mapeProgramov(),
         continue;
       }
       // tudi skrit ali nepopoln uporabniski vnos prekrije sistemskega z istim id
-      if (st < uporabniske && exec === undefined) {
+      if (up && exec === undefined) {
+        // pri DBusActivatable GLib Exec iz .desktop prezre in zazene storitev s tem imenom: v potrditvi je ukaz storitve (z njim se niz spremeni)
+        const sv = vodilo ? storitev(id) : null;
         // Path= (delovna mapa) in Terminal=true spremenita zagon: del niza, na katerega se veze »da«
-        const oznake = [polje("DBusActivatable") === "true" ? "DBusActivatable=true" : "", polje("SystemdService") ? `SystemdService=${polje("SystemdService")}` : "",
-          polje("Path") ? `Path=${polje("Path")}` : "", polje("Terminal") === "true" ? "Terminal=true" : ""].filter(Boolean);
-        uporabniski.set(id, `${oznake.length ? `${oznake.join("; ")}; Exec=` : ""}${polje("Exec") ?? ""}`);
+        const oznake = [vodilo ? `DBusActivatable=true; ${sv}` : "", polje("SystemdService") ? `SystemdService=${polje("SystemdService")}` : "",
+          polje("Path") ? `Path=${polje("Path")}` : "", terminal ? "Terminal=true" : ""].filter(Boolean);
+        // nejasen ali prazen vnos: brez niza, ki bi ga lastnik lahko potrdil (prazen niz bi veljal za »brez potrditve«)
+        const drugace = vodilo === null || terminal === null || ["Exec", "Path", "SystemdService"].some((k) => drugacnaVrednost(polje(k)));
+        // storitve za uporabniski DBusActivatable ni med uporabniskimi ali je ni mogoce pokazati: kaj bi vodilo zagnalo, Lina ne ve
+        if (vodilo && (sv === null || sv === "nejasno")) nejasen(id, "storitev");
+        else if (vnos.nejasno || drugace || (!oznake.length && !polje("Exec"))) nejasen(id, "vnos");
+        else uporabniski.set(id, `${oznake.length ? `${oznake.join("; ")}; Exec=` : ""}${polje("Exec") ?? ""}`);
       }
       const ime = polje("Name");
-      if (!ime || polje("NoDisplay") === "true" || polje("Hidden") === "true" || (polje("Type") ?? "Application") !== "Application") continue;
+      if (!ime || logicno(polje("NoDisplay")) || logicno(polje("Hidden")) || (polje("Type") ?? "Application") !== "Application") continue;
+      // kot meni namizja: nastavitve drugega namizja (isti Name=Sound pri Cinnamonu in MATE) niso program tega racunalnika
+      const vNamizju = (k: string) => (polje(k) ?? "").split(";").some((n) => namizja.includes(brezX(n)));
+      if (namizja.length && ((polje("OnlyShowIn") !== undefined && !vNamizju("OnlyShowIn")) || vNamizju("NotShowIn"))) continue;
+      const prevod = jeziki.map((x) => polje(`Name[${x}]`)).find(Boolean);
       // opis za iskanje po namenu: GenericName, Comment, Keywords brez prevodov (prevodi dajo lazne zadetke, npr. »sonrisa«)
       const sistemskiVnos = /(?:^|;)(?:Settings|System|PackageManager|Security|Monitor|TerminalEmulator)(?:;|$)/.test(polje("Categories") ?? "") ||
         /settings|discover|diskutility|timeshift|backup|terminal|konsole|synaptic|gparted|software|update|mintinstall/i.test(id);
-      const opis = sistemskiVnos ? "" : [...vnos.matchAll(/^(?:GenericName|Comment|Keywords)=(.*)$/gm)].map((x) => x[1].trim()).join(" ").toLowerCase();
-      const p: Program = opis ? { id, ime, opis } : { id, ime };
+      const opis = sistemskiVnos ? "" : vnos.kljuci().filter((k) => /^(?:GenericName|Comment|Keywords)$/.test(k)).map((k) => polje(k)).join(" ").toLowerCase();
+      const p: Program = { id, ime, ...(prevod && prevod !== ime ? { prevod } : {}), ...(opis ? { opis } : {}) };
       const ue = uporabniski.get(id);
       if (ue !== undefined) {
-        if (st >= uporabniske || !dovoljenExec(ue)) p.potrditev = ue;
+        if (!up || !dovoljenExec(ue)) p.potrditev = ue;
         else odlozeni.push([p, ue]);
-      } else if (polje("DBusActivatable") === "true") {
-        const sv = dbus.imena.get(id) ?? dbus.nejasno;
-        if (sv) p.potrditev = sv;
+      } else {
+        // rootov vnos v rootovi mapi: potrditev, kjer veriga do izvedljive datoteke zapusti rootove mape
+        const ukaz = polje("Exec") ?? "";
+        const sv = vodilo !== false ? storitev(id) : null;
+        const prog = ukaz ? await programZagona(ukaz, rootovo) : { pot: null, varno: true };
+        // Terminal=true: Gio ukaz ovije v terminal, ki ga izbere sam (xdg-terminal-exec bere lastnikove nastavitve)
+        const oznake = [sv && sv !== "nejasno" ? sv : "", terminal !== false ? "Terminal=true" : "", prog.varno ? "" : `Program=${prog.pot ?? "?"}`].filter(Boolean);
+        if (sv === "nejasno") { p.potrditev = NEJASEN_VNOS; razlogi.set(id, "storitev"); }
+        else if (oznake.length) p.potrditev = drugacnaVrednost(ukaz) ? NEJASEN_VNOS : `${oznake.join("; ")}; Exec=${ukaz}`;
       }
       ven.set(id, p);
     }
   }
-  // brez potrditve samo program, ki ga sistem ze ponuja (isti realpath)
+  // brez potrditve samo program, ki ga sistem ze ponuja (isti realpath) in je do njega vsa veriga rootova
   for (const [p, ue] of odlozeni) {
     const prog = dovoljenExec(ue)!;
-    if (!sistemski.has(await realpath(prog).catch(() => prog))) p.potrditev = ue;
+    if (!sistemski.has(await realpath(prog).catch(() => prog)) || !(await rootovo(prog))) p.potrditev = ue;
   }
+  // nepregledana podmapa (meja globine ali stevila): nejasen je vsak id, ki bi lahko nastal v njej (zacne se z njenim imenom in vezajem)
+  for (const p of ven.values()) if (nepregledane.some((m) => p.id.startsWith(`${m}-`))) { p.potrditev = NEJASEN_VNOS; razlogi.set(p.id, "drevo"); }
+  for (const p of ven.values()) if (p.potrditev === NEJASEN_VNOS) p.nejasno = razlogi.get(p.id) ?? "vnos";
   return [...ven.values()];
 }
 
@@ -362,19 +600,20 @@ export async function odpriProgramPoImenu(
     const se = ostali.length === 1 ? "je še" : ostali.length === 2 ? "sta še" : "so še";
     return { ok: true, besedilo: ostali.length ? `Odprla sem ${prvi.ime}. Za ${n.ime} ${se}: ${ostali.join(", ")}.` : `Odprla sem ${prvi.ime}.` };
   }
-  const { najden, predlogi } = najdiProgram(ime, await (odv.programi ?? preberiPrograme)());
+  const { najden, predlogi } = najdiProgram(ime, await (odv.programi ?? preberiPrograme)(), { izrecno: odv.izrecno });
   if (najden) {
     // telefon nima vprasanja s potrditvijo za ta vnos
     if (najden.potrditev) {
       const [ime_, exec] = [cisto(najden.ime, 60), prikazExec(najden.potrditev)];
       return { ok: false, besedilo: (await (odv.jezik ?? razresiJezikUporabnika)()) === "en"
-        ? `"${ime_}" is a user entry (runs: ${exec ?? "(cannot be shown in full)"}), so I will not open it from the phone. Open it in Lina's window, where I ask you to confirm, or open it yourself.`
-        : `»${ime_}« je uporabniški vnos (zažene: ${exec ?? "(ni mogoče pokazati v celoti)"}), zato ga s telefona ne odprem. Odprite ga v oknu Line, kjer vas vprašam za potrditev, ali sami.` };
+        ? `"${ime_}" needs your confirmation because it is not entirely a system entry (runs: ${exec ?? "(cannot be shown in full)"}), so I will not open it from the phone. Open it in Lina's window, where I ask you to confirm, or open it yourself.`
+        : `»${ime_}« potrebuje vašo potrditev, ker ni v celoti sistemski vnos (zažene: ${exec ?? "(ni mogoče pokazati v celoti)"}), zato ga s telefona ne odprem. Odprite ga v oknu Line, kjer vas vprašam za potrditev, ali sami.` };
     }
     if (odv.lahko && !odv.lahko()) return null;
     return (await odpriProgram(najden.id, odv.zagon))
-      ? { ok: true, besedilo: `Odprla sem ${najden.ime}.` }
-      : { ok: false, besedilo: `${najden.ime} je nameščen, a se ni odprl.` };
+      // ime, kot ga lastnik vidi v svojem meniju
+      ? { ok: true, besedilo: `Odprla sem ${najden.prevod ?? najden.ime}.` }
+      : { ok: false, besedilo: `${najden.prevod ?? najden.ime} je nameščen, a se ni odprl.` };
   }
   if (odv.izrecno && !/\s/.test(ime.trim())) {
     // ni namescen: ponudba s Flathuba samo za isto izgovorjeno ime (celo ime ali zadnji del id), nikoli priblizek ali prva beseda

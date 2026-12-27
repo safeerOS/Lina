@@ -722,10 +722,16 @@ test("»Ustavi vse« na računalniku med namestitvijo: program se namesti, a ne 
     const o = d.dogodki.find((x) => x.vrsta === "odobritev") as Extract<Dogodek, { vrsta: "odobritev" }>;
     const zg = zgostitevPrikaza(o.orodje, o.predogled, o.opis);
     assert.equal((await s.z("POST", `${POT}/odobritev`, { nalogaId: n.id, zahtevaId: o.zahtevaId, dovoli: true, posiljatelj: ANA.id, ...podpisi(ANA, (c, e) => nizOdobritve(o.zahtevaId, true, ANA.id, c, e, n.id, zg)) })).status, 202);
-    await new Promise((r) => setTimeout(r, 100));
+    // čakanje na pogoj (izid naloge), ne fiksen premor: namestitev teče po odgovoru 202 in pod obremenitvijo 100 ms ni dovolj
+    // (sorodni.sh 27. 12. 2026: 25/1; s premorom 0 ms pade vsakič)
+    let izidi = "";
+    for (let i = 0; i < 250 && !/nisem odprla/.test(izidi); i++) {
+      if (i) await new Promise((r) => setTimeout(r, 20));
+      const k = (await s.z("GET", dogodkiUrl(ANA, n.id, "&od=0"))).telo as { dogodki: Array<{ vrsta: string; besedilo?: string }> };
+      izidi = k.dogodki.filter((x) => x.vrsta === "izid").map((x) => x.besedilo).join("|");
+    }
     assert.equal(odprt, false, "program se po »Ustavi vse« ne odpre");
-    const k = (await s.z("GET", dogodkiUrl(ANA, n.id, "&od=0"))).telo as { dogodki: Array<{ vrsta: string; besedilo?: string }> };
-    assert.match(k.dogodki.filter((x) => x.vrsta === "izid").map((x) => x.besedilo).join("|"), /zaradi »Ustavi vse« nisem odprla/);
+    assert.match(izidi, /zaradi »Ustavi vse« nisem odprla/);
   } finally {
     await s.pospravi();
   }

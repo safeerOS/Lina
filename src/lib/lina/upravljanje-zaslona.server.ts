@@ -441,7 +441,7 @@ export function kontekstUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {
   };
   /**
    * Razlog, da zaradi zaklepa dejanja ni; null = naprej. Na Lininem zaslonu lastnikov ohranjevalnik ne moti (velja samo LockedHint, kot
-   * doslej); lastnikova = dejanje je kljub Lininemu zaslonu v lastnikovi seji (glasnost, zaklep).
+   * doslej); lastnikova = dejanje je kljub Lininemu zaslonu v lastnikovi seji (glasnost, predvajanje, zaklep).
    */
   const zaklep = async (lastnikova = false): Promise<string | null> => {
     const s = await stanjeZaklepa(lastnikova || !okoljeLininegaZaslona());

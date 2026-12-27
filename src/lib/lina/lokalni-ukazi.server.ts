@@ -36,7 +36,7 @@ import { jeZaslonVklopljen, zasebnoNaRacunalniku } from "./zaslon-naprave.server
 import { SPLETNE_APLIKACIJE } from "./spletne-aplikacije.ts";
 import { razresiJezikUporabnika } from "./jezik.server.ts";
 import { pozeni, type Program } from "./odpri-program.server.ts";
-import { edenProgram, glasnostZavrnjena, dovoljeniProgrami, izvediUkazNamizja, jeZapomnjen, jeUkazNamizja, namesceniProgrami, oknaZaPreklop, ukazZaProgram } from "./lokalni-namizje.server.ts";
+import { edenProgram, glasnostZavrnjena, predvajanjeZavrnjeno, dovoljeniProgrami, izvediUkazNamizja, jeZapomnjen, jeUkazNamizja, namesceniProgrami, oknaZaPreklop, ukazZaProgram } from "./lokalni-namizje.server.ts";
 
 export type OdvisnostiLokalnih = OdvisnostiUpravljanja & {
   /** Ukaz z vticnice OS (lahko telefon ali glas): uporabniskega vnosa .desktop ne ponudi za potrditev (lokalni-namizje.server.ts). */
@@ -184,14 +184,14 @@ export async function brezModela(dir: string | undefined, u: UkazStreznika, odv:
     return !!(await vrata(k, u)) || typeof (await elementZImenom(k, u.ime, odv)) !== "string";
   }
   // »odpri poročilo« ali »preklopi na angleščino«: brez zadetka (ali ob zaprtih vratih za okna) stavek ni bil ta ukaz in gre modelu
-  if (u.vrsta === "odpri_program") return !!edenProgram(u.ime, await namesceniProgrami(odv));
+  if (u.vrsta === "odpri_program") return !!edenProgram(u.ime, await namesceniProgrami(odv), u.izrecno);
   if (u.vrsta === "dovoljeni_programi" && u.pozabi !== undefined) return jeZapomnjen(resolveDataDir(dir), u.pozabi);
   if (u.vrsta === "preklopi_okno" && !u.izrecno) {
     const k = kontekstUpravljanja(dir, odv);
     return !(await vrata(k, u)) && (await oknaZaPreklop(k, u)).length > 0;
   }
-  // navigacija (drsenje, varne tipke), glasnost in zaklep; stevilke ostanejo lokalne, sicer bi »pokaži številke« sel modelu, »klikni N« pa ne
-  const takojsnji = ["drsi", "odpri_url", "glasnost", "zakleni"].includes(u.vrsta) || (u.vrsta === "tipke" && varenZaGlas(u));
+  // navigacija (drsenje, varne tipke), razporeditev okna, glasnost, predvajanje in zaklep; stevilke ostanejo lokalne, sicer bi »pokaži številke« sel modelu, »klikni N« pa ne
+  const takojsnji = ["drsi", "odpri_url", "okno", "glasnost", "predvajanje", "zakleni"].includes(u.vrsta) || (u.vrsta === "tipke" && varenZaGlas(u));
   return !takojsnji || (await takojsnjiUkaziVklopljeni(dir));
 }
 
@@ -233,7 +233,7 @@ const OPIS: Record<UkazStreznika["vrsta"], string> = {
   stevilke: "številke elementov", klikni_st: "klik po številki", klikni_ime: "klik po imenu", pokazi: "kazalec na element", potrdi_klik: "potrjen klik",
   drsi: "drsenje", tipke: "tipke", klik: "klik", vpisi: "vpis", oznaka: "oznaka na zaslonu", odpri: "odpiranje", posnetek: "posnetek zaslona v odložišče", snemaj: "snemanje zaslona",
   skrij_stevilke: "skrij številke", postopek: "postopek", potrdi_snemanje: "potrjeno snemanje zaslona", pricakuj: "čakanje na element", odpri_url: "odpiranje strani v brskalniku", sporocilo_mcp: "odgovor zunanjemu pomočniku", sporocilo: "odgovor na vprašanje",
-  odpri_program: "odpiranje programa", preklopi_okno: "preklop na okno", glasnost: "glasnost računalnika", zakleni: "zaklep računalnika",
+  odpri_program: "odpiranje programa", preklopi_okno: "preklop na okno", okno: "razporeditev okna (povečanje, pomanjšanje, polovica zaslona)", glasnost: "glasnost računalnika", predvajanje: "predvajanje medijev", zakleni: "zaklep računalnika",
   dovoljeni_programi: "zapomnjene potrditve programov",
 };
 
@@ -344,7 +344,12 @@ async function izvediUkaz(dir: string | undefined, u: UkazStreznika, odv: Odvisn
     return { ok: true, rezultat: "Številke sem skrila." };
   }
   const zaprto = await vrata(k, u);
-  if (zaprto) return u.vrsta === "glasnost" && !zaprto.ok ? glasnostZavrnjena(k, zaprto.napaka) : zaprto;
+  if (zaprto) {
+    if (zaprto.ok) return zaprto;
+    // razlog zaklepa je ze v jeziku uporabnika; da je razlog zaklep, povedo vrata (brez drugega branja zaklepa, ki bi lahko vrnilo drugo stanje)
+    const { zaklep, ...izid } = zaprto;
+    return u.vrsta === "glasnost" ? glasnostZavrnjena(k, izid.napaka, !!zaklep) : u.vrsta === "predvajanje" ? predvajanjeZavrnjeno(k, izid.napaka, !!zaklep) : izid;
+  }
   if (jeUkazNamizja(u)) return izvediUkazNamizja(k, u, odv);
   if (u.vrsta === "odpri") return odpri(k, u.kaj, odv);
   if (u.vrsta === "odpri_url") return odpriUrl(k, u.url, odv, opazovani.has(u));
@@ -367,8 +372,8 @@ async function izvediUkaz(dir: string | undefined, u: UkazStreznika, odv: Odvisn
   return izid;
 }
 
-/** Vrata pred vsakim dejanjem na zaslonu (okolje, stikali, dry-run, zaklep); null = naprej. */
-async function vrata(k: Kontekst, u: UkazStreznika): Promise<IzidLokalnega | null> {
+/** Vrata pred vsakim dejanjem na zaslonu (okolje, stikali, dry-run, zaklep); null = naprej. zaklep: razlog zavrnitve je zaklep zaslona. */
+async function vrata(k: Kontekst, u: UkazStreznika): Promise<(IzidLokalnega & { zaklep?: true }) | null> {
   const r = k.okoljeRazlog();
   if (r) return { ok: false, napaka: r };
   // tudi »odpri«: v nacinu »Ozadje« brez Lininega zaslona bi se program odprl na lastnikovem zaslonu
@@ -378,9 +383,10 @@ async function vrata(k: Kontekst, u: UkazStreznika): Promise<IzidLokalnega | nul
   const namen = JSON.stringify(u.vrsta === "vpisi" ? { vrsta: u.vrsta, znakov: u.besedilo.length } : u);
   const suho = await k.suhoZagon(`lokalni ukaz (${OPIS[u.vrsta]})`, { namen }, true, u.vrsta !== "zakleni");
   if (suho) return izVrat(suho);
-  // »zakleni« gre tudi ob zaklenjenem ali neznanem stanju (varna smer)
-  const zaklep = u.vrsta === "zakleni" ? null : await k.zaklep();
-  return zaklep ? napaka(zaklep) : null;
+  // »zakleni« gre tudi ob zaklenjenem ali neznanem stanju (varna smer); premor predvajanja prav tako (lastnik 27. 12. 2026: »Premor
+  // predvajanja naj deluje tudi ob zaklenjenem zaslonu«) - samo premor, ne nadaljevanje ali preskok
+  const zaklep = u.vrsta === "zakleni" || (u.vrsta === "predvajanje" && u.dejanje === "premor") ? null : await k.zaklep();
+  return zaklep ? { ok: false, napaka: zaklep, zaklep: true } : null;
 }
 
 /** Okno pod kazalcem (xdotool getmouselocation); null = ni ga mogoce ugotoviti. */
@@ -901,7 +907,7 @@ function prevediKorak(s: unknown, programi: readonly Program[]): Korak | string 
   const ep = p && edenProgram(p.ime, programi);
   const u = razberiLokalniUkaz(t) ?? (ep && !ep.potrditev ? p : null);
   if (!u) return "ni lokalni ukaz";
-  if (jeUkazNamizja(u) && u.vrsta !== "odpri_program") return "preklop na okno, glasnost in zaklep niso korak postopka";
+  if (jeUkazNamizja(u) && u.vrsta !== "odpri_program") return "preklop in razporeditev oken, glasnost, predvajanje in zaklep niso korak postopka";
   if (u.vrsta === "vpisi") return "vpis v postopku je samo »vpiši: {{polje}}« (besedilo se ne shrani)";
   if (u.vrsta === "klikni_st" || u.vrsta === "klikni_ime" || u.vrsta === "snemaj") return "ta ukaz potrebuje vaš »da«, zato ga ni v postopku";
   if (u.vrsta === "postopek") return "postopek ne more zagnati postopka";
@@ -1053,7 +1059,7 @@ async function zazeniPostopek(dir: string | undefined, ime: string, koraki: Kora
 const NAVODILO_UKAZNE_VRSTICE = `Uporaba: node --experimental-strip-types scripts/lina-ukaz.mts [ukaz ...]
 Izvede lokalni ukaz Line (npr. »pomakni dol«, »nov zavihek«, »zaženi postopek iskanje z ...«) z istimi vrati kot pogovor.
 Brez ukaza bere en ukaz na vrstico s standardnega vhoda. Ukazi brez modela; česar Lina ne pozna, se ne izvede.
-Klik po številki in snemanje potrebujeta »da«, zato sta samo v pogovoru z Lino.
+Klik (po številki ali imenu) in snemanje potrebujeta »da«, zato sta samo v pogovoru z Lino.
 Standardni vhod velja kot lastnikov vnos (zaupan): ne preusmerjajte vanj besedila iz drugih virov.
 Izhod: 0 vse uspelo, 1 ukaz ni uspel, 2 ni lokalni ukaz ali napačna uporaba.`;
 
@@ -1076,8 +1082,9 @@ export async function ukaznaVrstica(
       koda = Math.max(koda, 2);
       continue;
     }
-    if (u.vrsta === "klikni_st" || u.vrsta === "snemaj") {
-      o.napake("Klik po številki in snemanje potrebujeta vaš »da«: uporabite pogovor z Lino.");
+    // klik po imenu bi samo vprasal in cakal »da«, ki ga tu ni: vprasanje ni izvedeno dejanje (in ne sme pustiti cakajocega klika)
+    if (u.vrsta === "klikni_st" || u.vrsta === "klikni_ime" || u.vrsta === "snemaj") {
+      o.napake("Klik (po številki ali imenu) in snemanje potrebujeta vaš »da«, zato dejanje NI izvedeno: uporabite pogovor z Lino.");
       koda = Math.max(koda, 1);
       continue;
     }
