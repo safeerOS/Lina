@@ -28,6 +28,9 @@ export function ustaviAcp(root: string, naloga: string): boolean {
 
 export type MoznostiAcp = { ime: string; najvecMs?: number; rokVprasanjaMs?: number; obKoncu?: (i: IzidAcp) => void | Promise<void>; zapri?: () => void };
 
+/** OpenCode po vsakem zapisu poskusi se fs/write_text_file, ki ga Lina ne podpira; sled klicev lastniku nic ne pove. */
+export const SLED_NAPAKE = /^\s+(?:at .+:\d+:\d+\)?|code: -?\d+,?|data: undefined,?)$/;
+
 export async function zazeniAcp(root0: string, naloga: string, ukaz: readonly string[], cwd: string, okolje: NodeJS.ProcessEnv, poziv: string, m: MoznostiAcp): Promise<number> {
   const root = path.resolve(root0);
   const vrstica = (v: string) => vrsticaTekaVLini(root, naloga, v);
@@ -106,7 +109,7 @@ export async function zazeniAcp(root0: string, naloga: string, ukaz: readonly st
     napake += d;
     const deli = napake.split("\n");
     napake = (deli.pop() ?? "").slice(-2000);
-    for (const v of deli) if (v.trim()) odAgenta(v);
+    for (const v of deli) if (v.trim() && !SLED_NAPAKE.test(v)) odAgenta(v);
   });
 
   otrok.once("close", (koda, s) => {

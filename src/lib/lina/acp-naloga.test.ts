@@ -7,7 +7,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, describe, it } from "node:test";
-import { teceAcp, zazeniAcp } from "./acp-odjemalec.server.ts";
+import { SLED_NAPAKE, teceAcp, zazeniAcp } from "./acp-odjemalec.server.ts";
 import { setupOwner } from "./auth.server.ts";
 import { korakRazporejevalnika, najdiNaPoti, stanjeClaudeNalog, ukazClaudeNalog, type Odvisnosti } from "./claude-naloge.server.ts";
 import { ciljJavni } from "./grok-ozadje.ts";
@@ -194,6 +194,11 @@ describe("naloga prek ACP", { skip: linux }, () => {
     const v = { eth0: [{ family: "IPv6", address: "2a00:1:2:3::5" }, { family: "IPv4", address: "93.184.216.34" }] } as never;
     for (const x of ["2a00:1:2:3::99", "93.184.216.34", "::ffff:93.184.216.34"]) assert.equal(domaciNaslov(x, v), true, x);
     for (const x of ["2a00:1:2:4::5", "1.1.1.1"]) assert.equal(domaciNaslov(x, v), false, x);
+  });
+
+  it("sled klicev agenta ne gre v dnevnik naloge, sporocila ostanejo", () => {
+    for (const v of ["    at handleResponse (/$bunfs/root/chunk.js:4:7695)", "    at /a/b.js:1:2", "  code: -32601,", "  data: undefined,"]) assert.match(v, SLED_NAPAKE);
+    for (const v of ["Error: kvota je porabljena", "  at 10:30:00 start", "at a.js:1:2", "  data: { x: 1 }"]) assert.doesNotMatch(v, SLED_NAPAKE);
   });
 
   it("po ponovnem zagonu Line lastnik osirotelo nalogo preklice", async () => {

@@ -106,6 +106,9 @@ describe("ACP: »dovoli« velja za en klic in natanko prikazano dejanje", () => 
     s.dovoli("k1", { command: "ls" });
     assert.equal(s.dogodek(k({ rawInput: { command: "ls", variant: "Bash", cwd: "/d" }, status: "completed" })), null);
     const o = sledKlicev();
+    o.delovnaMapa("/d");
+    o.dovoli("k1", { filepath: "/d/sub/a", diff: "+x" });
+    assert.ok(o.dogodek(k({ kind: "edit", rawInput: { filePath: "a" }, status: "in_progress" })), "istoimenska datoteka v drugi mapi");
     o.dovoli("k1", { filepath: "/d/a", diff: "+x" });
     assert.equal(o.dogodek(k({ kind: "edit", rawInput: { filePath: "a", oldString: "", newString: "x" }, status: "completed" })), null, "relativna pot iste datoteke");
     assert.equal(sledKlicev().dogodek(k({ kind: "other", title: "Invalid Tool", rawInput: { tool: "x", error: "y" }, status: "completed" })), null);
