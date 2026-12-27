@@ -18,7 +18,10 @@ DATOTEKE = "com.google.android.documentsui"
 class LazniTelefon:
     """Emulator z Lino v spominu; [okvara] pove, kaj na njem ne dela."""
 
-    def __init__(self, okvara: str = ""):
+    izdana = "0.2.63"
+
+    def __init__(self, okvara: str = "", nova: str = "0.2.64"):
+        self.nova = nova
         self.okvara, self.ura = okvara, 0.0
         self.jezik, self.razlicica, self.stari_seznam, self.blokirane, self.vloga = "en", "", "", "", False
         self.izpis = ""  # datoteka zadnjega uspelega »uiautomator dump«
@@ -34,6 +37,8 @@ class LazniTelefon:
         # zasuk se na zaslonu pozna sele cez nekaj sekund; samodejni zasuk je lahko izklopljen ali (null) ni nastavljen
         self.zasuk, self.prejsnji_zasuk, self.zasukan_ob, self.samodejno = 0, 0, 0.0, "null" if okvara == "samodejni zasuk ni nastavljen" else "0"
         self.odpovedi = {"dnevnik se ne odzove": "logcat", "slike ni": "exec-out"}.get(okvara)  # enkrat, nato spet dela
+        self.ime_vprasano, self.ime_okno, self.ime_zamik = True, False, 0  # okno z imenom in spolom ima sele nova razlicica, pokaze pa se tik za zavihki (CI 27. 12. 2026, tek 52059013354)
+        self.ime_zavrnjeno = False
         self.potrjeno = False  # opozorilo ob prvi uporabi je ob vsakem odprtju cez zavihke, dokler ga uporabnik ne potrdi
 
     def elementi(self) -> list[tuple]:
@@ -42,6 +47,8 @@ class LazniTelefon:
         if self.zaslon == "lina" and not self.potrjeno:
             zadaj = [(n[k], "", p.PAKET, True, None) for k in ("tab_home", "tab_calls", "tab_chat")] if self.okvara == "izgubljena potrditev, zavihki vidni" else []
             return zadaj + [(n["first_run_title"], "", p.PAKET, True, None), (n["first_run_later"], "", p.PAKET, True, None), (n["first_run_ok"], "", p.PAKET, True, ("razumem", ""))]
+        if self.zaslon == "lina" and self.ime_okno and not self.ime_zamik:
+            return [(n["name_title"], "", p.PAKET, True, None)] + ([] if self.okvara == "imena ni mogoce zavrniti" else [(n["not_now"], "", p.PAKET, True, ("ne zdaj", ""))])
         if self.zaslon == "lina":
             z = [(n[k], "", p.PAKET, True, ("zavihek", k)) for k in ("tab_home", "tab_calls", "tab_chat")]
             z += [("", n["settings_title"], p.PAKET, True, ("zavihek", "nastavitve"))]
@@ -92,6 +99,9 @@ class LazniTelefon:
             self.zavihek = ime
         elif kaj == "razumem":
             self.potrjeno = self.okvara != "potrditev ne prime"
+            self.ime_okno, self.ime_zamik = not self.ime_vprasano, 1
+        elif kaj == "ne zdaj":
+            self.ime_okno, self.ime_vprasano, self.ime_zavrnjeno = self.okvara == "ime ostane odprto", self.okvara != "ime vprasa znova", True
         elif kaj == "izbirnik":
             self.zaslon, self.mapa, self.namen, self.iskano = "datoteke", "Recent", "izberi", None
         elif kaj in ("koreni", "prenosi"):
@@ -118,12 +128,14 @@ class LazniTelefon:
     def adb(self, a: list[str], vhod: bytes | None) -> str:
         if a[0] == "install":
             nova = "-r" in a
-            stara = self.okvara.removeprefix("izdana ") if self.okvara.startswith("izdana ") else "0.2.63"
-            self.razlicica = "0.2.64" if nova and self.okvara != "stara razlicica" else stara
+            stara = self.okvara.removeprefix("izdana ") if self.okvara.startswith("izdana ") else self.izdana
+            self.razlicica = self.nova if nova and self.okvara != "stara razlicica" else stara
             if nova and self.okvara != "seznam ni prenesen":  # NezeleniTelefon.prenesiStare: samo stevke, kot jih je hranila 0.2.63
                 self.blokirane = self.stari_seznam
             if nova and self.okvara.startswith("izgubljena potrditev"):
                 self.potrjeno = False
+            if (nova or p.cifre(self.razlicica) >= (0, 2, 65)) and (not self.ime_zavrnjeno or self.okvara == "odgovor izgubljen"):
+                self.ime_vprasano = self.okvara == "imena ne vprasa"
             if nova and self.okvara == "izgubljen jezik":
                 self.jezik = "en"
             return "Success"
@@ -178,6 +190,7 @@ class LazniTelefon:
             self.zaslon, self.mapa, self.namen = ("datoteke", "prenosi", "") if nova else ("lina", self.mapa, "")
             self.zavihek = self.zavihek if nova else "tab_home"
             self.zaganjalnik = not nova
+            self.ime_okno, self.ime_zamik = not nova and self.potrjeno and not self.ime_vprasano, 1
         if m := re.search(r"wm size (\d+x\d+|reset)", u):
             self.velikost = "1080x2400" if m[1] == "reset" else m[1]
             self.velikosti.add(self.velikost)
@@ -217,6 +230,7 @@ class LazniTelefon:
                 k = zavihki.index(dejanje[1]) if dejanje and dejanje[0] == "zavihek" and dejanje[1] in zavihki else None
                 levo, desno = (0, 1000) if k is None else (0, 130) if stranski else (k * 333, k * 333 + 333)  # spodaj so zavihki drug ob drugem
                 ET.SubElement(h, "node", {"text": b, "content-desc": o, "package": paket, "enabled": str(da).lower(), "selected": str(dejanje == ("zavihek", self.zavihek)).lower(), "resource-id": f"{DATOTEKE}:id/search_src_text" if dejanje == ("polje", "") else "", "bounds": f"[{levo},{i * 100}][{desno},{i * 100 + 90}]"})
+            self.ime_zamik = 0 if not tuje else self.ime_zamik
             self.izpis = "<?xml version='1.0' ?>" + ET.tostring(h, encoding="unicode")
         if u.startswith("cat /sdcard/lina-zaslon.xml"):
             return self.izpis or "cat: /sdcard/lina-zaslon.xml: No such file or directory"
@@ -232,11 +246,11 @@ class LazniTelefon:
         self.ura += s
 
 
-def pozeni(okvara: str = "") -> tuple[int, str]:
-    t, izpis = LazniTelefon(okvara), io.StringIO()
+def pozeni(okvara: str = "", nova: str = "0.2.64") -> tuple[int, str]:
+    t, izpis = LazniTelefon(okvara, nova), io.StringIO()
     pozeni.telefon = t
     with tempfile.TemporaryDirectory() as mapa:
-        argi = ["preveri.py", "--serijska", "emulator-5584", "--stara", "stara.apk", "--nova", "nova.apk", "--slike", mapa, "--razlicica", "0.2.64"]
+        argi = ["preveri.py", "--serijska", "emulator-5584", "--stara", "stara.apk", "--nova", "nova.apk", "--slike", mapa, "--razlicica", nova]
         # 47 MB datoteka za potek ni pomembna; ura tece s spanjem in z vsakim pogledom nanjo
         with mock.patch.object(p.subprocess, "run", t.run), mock.patch.object(p.time, "sleep", t.spi), \
                 mock.patch.object(p.time, "monotonic", lambda: t.spi(0.2) or t.ura), mock.patch.object(sys, "argv", argi), \
@@ -290,6 +304,17 @@ class Potek(unittest.TestCase):
                 self.assertIn(vrstica, izpis)
                 self.assertRegex(izpis, rf"SKUPAJ 18 od 18, neuspelih {neuspeli}\n")
 
+    def test_posodobitev_z_razlicice_ki_za_ime_ze_vprasa(self):
+        """Po izdaji 0.2.65 za ime vprasa ze stara razlicica; »Ne zdaj« mora posodobitev preziveti."""
+        koda, izpis = pozeni("izdana 0.2.65", "0.2.66")
+        self.assertEqual(koda, 0, izpis)
+        with mock.patch.object(LazniTelefon, "izdana", "0.2.65"):
+            for okvara, razlog in {"odgovor izgubljen": "kljub »Ne zdaj« znova vprasa", "imena ne vprasa": "stara razlicica: Lina ne vprasa"}.items():
+                with self.subTest(okvara):
+                    koda, izpis = pozeni(okvara, "0.2.66")
+                    self.assertEqual(koda, 1, izpis)
+                    self.assertIn(razlog, izpis)
+
     def test_starejsa_izdaja_po_stevilih(self):
         self.assertEqual(pozeni("izdana 0.2.9")[0], 0)
 
@@ -306,6 +331,8 @@ class Potek(unittest.TestCase):
         for okvara, (koraki, razlog) in {
             "velika kopica": (["kopica aplikacije"], "najvec sme biti 192m"), "neznana kopica": (["kopica aplikacije"], "najvec sme biti 192m"), "stara razlicica": (["posodobitev cez izdano razlicico"], "po posodobitvi razlicica ni 0.2.64"),
             "izgubljen jezik": (["posodobitev cez izdano razlicico"], "izgubila izbrani jezik"),
+            "imena ne vprasa": (["posodobitev cez izdano razlicico"], "ne vprasa za ime"), "imena ni mogoce zavrniti": (["posodobitev cez izdano razlicico"], "ni mogoce zavrniti"),
+            "ime ostane odprto": (["posodobitev cez izdano razlicico"], "ime ostane"), "ime vprasa znova": (["posodobitev cez izdano razlicico"], "znova vprasa za ime"),
             "potrditev ne prime": (["posodobitev cez izdano razlicico"], "po potrditvi opozorila"), **{o: (["posodobitev cez izdano razlicico"], "znova zahteva potrditev opozorila") for o in ("izgubljena potrditev", "izgubljena potrditev, zavihki vidni")},
             "izdana 0.2.64": (["posodobitev cez izdano razlicico"], "ni starejsa od preizkusane"), "izdana 0.10.1": (["posodobitev cez izdano razlicico"], "ni starejsa od preizkusane"),
             "zavihek se ne odpre": (["jezik de"], "se zavihek ne odpre"), **{o: (["blokiran in obicajen klic"], "konzola emulatorja") for o in ("KO: unknown command", "error: device offline", "adb: device 'emulator-5584' not found")},

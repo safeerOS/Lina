@@ -173,6 +173,17 @@ def kopica(e: Emulator) -> str | None:
     return None if re.fullmatch(r"\d+m", meja) and int(meja[:-1]) <= 192 else f"kopica aplikacije je »{meja}«, najvec sme biti 192m"
 
 
+def zavrni_ime(e: Emulator, sl: dict[str, str]) -> str | None:
+    """Okno za ime in spol (od 0.2.65) pride enkrat, tik za zavihki in cez nje, dokler ga uporabnik ne zapre (ImeUporabnika.trebaVprasati)."""
+    if not e.pocakaj(besedilo_je(sl["name_title"]), 20):
+        return "Lina ne vprasa za ime in spol"
+    e.shrani("vprasanje za ime")
+    if not (ne_zdaj := e.pocakaj(besedilo_je(sl["not_now"]), 10)):
+        return "vprasanja za ime ni mogoce zavrniti"
+    e.tapni(ne_zdaj)
+    return None if e.pocakaj(besedilo_je(sl["tab_calls"]), 30) else "po »Ne zdaj« okno z vprasanjem za ime ostane"
+
+
 def posodobitev(e: Emulator, stara: Path, nova: Path, razlicica: str) -> str | None:
     e.adb("uninstall", PAKET)
     if "Success" not in (r := e.adb("install", "-g", str(stara), rok=300)):
@@ -180,7 +191,9 @@ def posodobitev(e: Emulator, stara: Path, nova: Path, razlicica: str) -> str | N
     izdana = re.search(r"versionName=(\S+)", e.lupina(f"dumpsys package {PAKET}"))
     if not izdana or not cifre(izdana[1]) or cifre(izdana[1]) >= cifre(razlicica):
         return f"zadnja izdaja ({izdana[1] if izdana else 'neznana'}) ni starejsa od preizkusane ({razlicica}): posodobitev ne bi bila preizkusena"
+    stara_vprasa = cifre(izdana[1]) >= (0, 2, 65)
     sl = napisi("sl")
+    ime, zavihek = besedilo_je(sl["name_title"]), besedilo_je(sl["tab_calls"])
     e.nastavi("app_locale", {"mode": "sl"})
     e.nastavi("lina_scam", {"blocked": BLOKIRANA.removeprefix("+")})  # 0.2.63 je hranila samo stevke; nova jih prenese v skupni seznam
     e.odpri()
@@ -189,8 +202,10 @@ def posodobitev(e: Emulator, stara: Path, nova: Path, razlicica: str) -> str | N
         return "stara razlicica ne pokaze opozorila ob prvi uporabi"
     e.shrani("opozorilo ob prvi uporabi")
     e.tapni(razumem)
-    if not e.pocakaj(besedilo_je(sl["tab_calls"]), 60):
+    if not e.pocakaj(lambda x: ime(x) or zavihek(x), 60):
         return "stara razlicica se po potrditvi opozorila ne odpre"
+    if stara_vprasa and (napaka := zavrni_ime(e, sl)):
+        return f"stara razlicica: {napaka}"
     e.shrani("stara")
     e.ustavi()
     if "Success" not in (r := e.adb("install", "-r", "-g", str(nova), rok=300)):
@@ -198,11 +213,18 @@ def posodobitev(e: Emulator, stara: Path, nova: Path, razlicica: str) -> str | N
     if f"versionName={razlicica}" not in e.lupina(f"dumpsys package {PAKET}"):
         return f"po posodobitvi razlicica ni {razlicica}"
     e.odpri()
-    zavihek = e.pocakaj(besedilo_je(sl["tab_calls"]), 60)
+    viden = e.pocakaj(lambda x: ime(x) or zavihek(x), 60)
     if any(besedilo_je(n["first_run_ok"])(x) for x in e.vidno for n in (sl, napisi("en"))):
         return "po posodobitvi Lina znova zahteva potrditev opozorila (prav je to samo, ce ima opozorilo novo besedilo)"
-    if not zavihek:
+    if not viden:
         return "po posodobitvi se Lina ne odpre ali je izgubila izbrani jezik"
+    if not stara_vprasa:
+        if napaka := zavrni_ime(e, sl):
+            return f"po posodobitvi: {napaka}"
+        e.ustavi()
+        e.odpri()
+    if not e.pocakaj(zavihek, 60) or e.pocakaj(ime, 5):
+        return "Lina kljub »Ne zdaj« znova vprasa za ime"
     e.shrani("po posodobitvi")
     return None
 
