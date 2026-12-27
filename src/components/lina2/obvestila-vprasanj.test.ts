@@ -55,8 +55,8 @@ test("B: besedilo je splosno (brez vsebine, poti in skrivnosti), »Ne moti« tih
 
 test("B: id kartice je ID vprasanja; zaslon gre na Domov (kartica potrditve), drugo na Racunalnik", () => {
   assert.equal(idElementaVprasanja("0123456789abcdef"), "lina-vprasanje-0123456789abcdef");
-  assert.deepEqual(ciljKlikaObvestila(false), { stran: "racunalnik", element: "" });
-  assert.deepEqual(ciljKlikaObvestila(true), { stran: "domov", element: "" });
+  assert.deepEqual(ciljKlikaObvestila(false, "0123456789abcdef"), { stran: "racunalnik", element: "lina-vprasanje-0123456789abcdef" });
+  assert.deepEqual(ciljKlikaObvestila(true, "0123456789abcdef"), { stran: "domov", element: ID_NADZORA_ZANKE });
 });
 
 test("B: kartica zanke se najde sele, ko je v drevesu; brez nje skok ne sme trditi, da je odprta", () => {
@@ -83,7 +83,7 @@ test("B: okvir caka na spremembo (brez 10-sekundnega povprasevanja), klik odpre 
   assert.doesNotMatch(klik, /setOdpriPozornost|pojdiRef\.current\("domov"\)/, "klik ne gre vec samo na Domov / Čaka tebe");
   assert.doesNotMatch(klik, /odgovor|dovoli|Fn\(/i, "klik obvestila ne odloca in ne klice streznika");
   assert.match(okvir, /odpriKarticoRef\.current = \(id, zaslon\) => \{/);
-  assert.match(okvir, /ciljKlikaObvestila\(zaslon\)/);
+  assert.match(okvir, /ciljKlikaObvestila\(zaslon, id\)/);
   assert.match(okvir, /setOdpriVprasanjeId\(id\)/);
   assert.match(okvir, /pojdi\("racunalnik"\)/);
   assert.match(okvir, /pojdi\(cilj\.stran\)/);
@@ -94,6 +94,8 @@ test("B: okvir caka na spremembo (brez 10-sekundnega povprasevanja), klik odpre 
   assert.match(pogovor, /fokusId=\{fokusAgentaId\}/);
   const kartica = readFileSync(new URL("./racunalnik.tsx", import.meta.url), "utf8");
   assert.match(kartica, /id=\{idElementaVprasanja\(v\.id\)\}/);
+  assert.match(kartica, /ukazIzPredogleda\(v\.predogled\)/, "berljiv ukaz je dodatek; predogled ostane cel");
+  assert.match(kartica, /\{v\.predogled\}/);
   const zanka = readFileSync(new URL("./nadzor-zanke.tsx", import.meta.url), "utf8");
   assert.match(zanka, /id=\{ID_NADZORA_ZANKE\}/);
   const fn = readFileSync(new URL("../../lib/lina/functions.ts", import.meta.url), "utf8");

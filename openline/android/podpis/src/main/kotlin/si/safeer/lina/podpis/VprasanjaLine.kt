@@ -88,6 +88,34 @@ object VprasanjaLine {
     /** Rok po uri racunalnika z rezervo za razliko ur; do takrat odloca racunalnik. */
     fun jePoteklo(v: VprasanjeAgenta, zdaj: Instant): Boolean = zdaj.isAfter(v.rok.plusSeconds(120))
 
+    /** Kljuci ukaza v JSON vnosu (Agent HUD request-text.ts, Apache-2.0). Prikaz DODA berljiv ukaz; predogled ostane cel. */
+    private val KLJUCI_UKAZA = listOf("command", "CommandLine", "commandLine", "cmd", "script")
+
+    /**
+     * Berljiv ukaz iz predogleda za okno potrditve. null = ni JSON ukaza. Ne nadomesti predogleda: lastnik odobri tisto, kar je videl.
+     */
+    fun ukazIzPredogleda(predogled: String): String? {
+        val v = try {
+            json.parseToJsonElement(predogled)
+        } catch (_: Exception) {
+            return null
+        }
+        val o = v as? JsonObject ?: return null
+        for (k in KLJUCI_UKAZA) {
+            val x = (o[k] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: continue
+            kratkoUkaz(x)?.let { return it }
+        }
+        val ukaz = o["ukaz"] as? JsonArray ?: return null
+        if (ukaz.isEmpty() || ukaz.any { it !is JsonPrimitive || !it.isString }) return null
+        return kratkoUkaz(ukaz.joinToString(" ") { (it as JsonPrimitive).content })
+    }
+
+    private fun kratkoUkaz(x: String): String? {
+        val c = x.replace(Regex("\\s+"), " ").trim()
+        if (c.isEmpty()) return null
+        return if (c.length > 200) c.take(200) + "…" else c
+    }
+
     /** Oznaka, s katero pride isto vprasanje telefonu kot odobritev lastne naloge (izvajalec-orkestrator.server.ts oznakaOdobritve). */
     fun oznakaOdobritve(vprasanjeId: String): String =
         MessageDigest.getInstance("SHA-256").digest(vprasanjeId.toByteArray(Charsets.UTF_8)).take(5)

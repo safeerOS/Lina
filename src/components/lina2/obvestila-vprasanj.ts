@@ -19,8 +19,10 @@ export const ID_NADZORA_ZANKE = "lina-nadzor-zanke";
  * Zanka na Pogovoru je lahko skrita (platno) ali se ni nalozena; na Domovu je kartica »Lina dela« vedno.
  * Klik ne odloca in ne klice streznika. Zamisel skoka na cakajoce vprasanje: Agent HUD (Apache-2.0), koda je nasa.
  */
-export function ciljKlikaObvestila(zaslon: boolean): { stran: "domov" | "racunalnik"; element: string } {
-  return zaslon ? { stran: "domov", element: "" } : { stran: "racunalnik", element: "" };
+export function ciljKlikaObvestila(zaslon: boolean, id: string): { stran: "domov" | "racunalnik"; element: string } {
+  return zaslon
+    ? { stran: "domov", element: ID_NADZORA_ZANKE }
+    : { stran: "racunalnik", element: idElementaVprasanja(id) };
 }
 
 /** Kartica potrditve zanke: najprej drsno obmocje z besedilom, sicer plosca nadzora, ce je na strani. */

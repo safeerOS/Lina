@@ -34,6 +34,8 @@ class VprasanjaRacunalnikaVirTest {
         val a = koda("asistent/VprasanjeRacunalnikaActivity.kt")
         assertTrue(a.contains("if (v.smeDovoliti) gradnja.setPositiveButton("))
         assertTrue(a.contains("if (v.smeZavrniti) gradnja.setNegativeButton("))
+        assertTrue("berljiv ukaz je dodatek; predogled ostane cel", a.contains("VprasanjaLine.ukazIzPredogleda(v.predogled)") && a.contains("v.predogled"))
+        assertFalse(a.contains("Always allow") || a.contains("Approve automatically"))
         assertTrue(a.contains("ZAMIK_GUMBA_MS") && a.contains(".pokaziVarno()"))
         assertTrue("odklenjenost ob kliku", a.substringAfter("private fun odgovori(").trimStart().substringBefore("val app").contains("if (!odklenjena())"))
     }

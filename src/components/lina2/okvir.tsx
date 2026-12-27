@@ -466,7 +466,7 @@ export function Lina2Okvir(props: Props) {
 
   pojdiRef.current = pojdi;
   odpriKarticoRef.current = (id, zaslon) => {
-    const cilj = ciljKlikaObvestila(zaslon);
+    const cilj = ciljKlikaObvestila(zaslon, id);
     if (zaslon) {
       pojdi(cilj.stran);
       setFokusZanke(Date.now());
@@ -474,7 +474,7 @@ export function Lina2Okvir(props: Props) {
     }
     setOdpriVprasanjeId(id);
     setOdpriVprasanjeCas(Date.now());
-    pojdi("racunalnik");
+    pojdi(cilj.stran);
   };
   useEffect(() => {
     if (!fokusZanke) return;

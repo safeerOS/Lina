@@ -112,12 +112,32 @@ class VprasanjaLineTest {
         assertEquals(listOf(a), s.caka.map { it.id })
         assertTrue(s.caka[0].nevarno)
         assertEquals("{\"command\":\"ls\"}", s.caka[0].predogled)
+        assertEquals("ls", VprasanjaLine.ukazIzPredogleda(s.caka[0].predogled), "berljiv ukaz je dodatek; predogled ostane JSON")
         assertEquals(Instant.parse("2026-12-21T10:10:00Z"), s.caka[0].rok)
         assertFalse(VprasanjaLine.razcleni(telo(tek = "koncano"))!!.tece)
         for (slabo in listOf(
             "ni json", "{}", telo(vpr(id = "../x")), telo(vpr(stanje = "novo")), telo(vpr(odrezano = "\"false\"")), telo(vpr(odrezano = "null")),
             telo(vpr(zgostitev = "x")), telo(vpr(orodje = "")), telo(vpr(), vpr()), telo(vpr(), tek = "neznano"),
         )) assertNull(VprasanjaLine.razcleni(slabo), slabo)
+    }
+
+    @Test
+    fun `ukazIzPredogleda bere kljuce ukaza in ne nadomesti predogleda`() {
+        assertEquals("ls -la", VprasanjaLine.ukazIzPredogleda("""{"command":"ls -la"}"""))
+        assertEquals("git status", VprasanjaLine.ukazIzPredogleda("""{"CommandLine":"git status"}"""))
+        assertEquals("pwd", VprasanjaLine.ukazIzPredogleda("""{"commandLine":"pwd"}"""))
+        assertEquals("whoami", VprasanjaLine.ukazIzPredogleda("""{"cmd":"whoami"}"""))
+        assertEquals("echo 1", VprasanjaLine.ukazIzPredogleda("""{"script":"echo 1"}"""))
+        assertEquals("ls /tmp", VprasanjaLine.ukazIzPredogleda("""{"ukaz":["ls","/tmp"]}"""))
+        assertNull(VprasanjaLine.ukazIzPredogleda("ls"))
+        assertNull(VprasanjaLine.ukazIzPredogleda("[]"))
+        assertNull(VprasanjaLine.ukazIzPredogleda("""{"command":"   "}"""))
+        assertNull(VprasanjaLine.ukazIzPredogleda("""{"pot":"/tmp"}"""))
+        assertNull(VprasanjaLine.ukazIzPredogleda("""{"ukaz":["  "]}"""))
+        val u = VprasanjaLine.ukazIzPredogleda("""{"command":"${"x".repeat(220)}"}""")
+        assertNotNull(u)
+        assertEquals(201, u!!.length)
+        assertTrue(u.endsWith("…"))
     }
 
     @Test

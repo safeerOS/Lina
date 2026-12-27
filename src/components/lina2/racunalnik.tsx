@@ -33,7 +33,7 @@ import { nejasenUrnik, razcleniUrnikRutine, vprasanjeRutine } from "@/lib/lina/o
 import { cakaLastnika, stanjeIzFazeOrkestratorja } from "@/lib/lina/openbot/task-groups.ts";
 import type { PovzetekTock, RazlogTocke } from "@/lib/lina/tocke-naloge.ts";
 import type { JavnoVprasanje, StanjeVprasanj } from "@/lib/lina/vprasanja-agentov.server.ts";
-import { stavekDejanja } from "@/lib/lina/stavek-dejanja.ts";
+import { stavekDejanja, ukazIzPredogleda } from "@/lib/lina/stavek-dejanja.ts";
 import type { RazlogNevarnosti } from "@/lib/lina/vprasanja-agentov.ts";
 import type { FazaVodje, OpisNapake, RazlogVodje, VlogaNaloge, VodjaNaloge } from "@/lib/lina/claude-naloge-vodja.ts";
 import type { JavnaGradnja, JavnoStanjeGradenj } from "@/lib/lina/gradnje-github.server.ts";
@@ -621,10 +621,14 @@ export function VprasanjaAgentaKartica({ fokus = 0, fokusId = "", onFokus }: { f
       {napaka ? <p role="alert" className="mt-2 text-sm text-[var(--color-signal)]">{napaka}</p> : null}
       {odprta.length === 0 ? <p className="mt-3 text-sm text-[var(--color-moss)]">{t("vaPrazno")}</p> : (
         <ul className="mt-3 flex flex-col gap-3" aria-live="polite">
-          {odprta.map((v) => (
+          {odprta.map((v) => {
+            const jezik = jezikVmesnika() === "en" ? "en" : "sl";
+            const ukaz = ukazIzPredogleda(v.predogled);
+            const naslov = v.orodje === "vprasaj_lastnika" ? t("orkCakaLastnika") : stavekDejanja(v.orodje, v.predogled, jezik) ?? (ukaz ? `${jezik === "en" ? "Wants to run" : "Želi zagnati"}: ${ukaz}` : v.orodje);
+            return (
             <li key={v.id} id={idElementaVprasanja(v.id)} tabIndex={-1} className="rounded-xl border border-[var(--color-rule)] p-3">
               <p className="text-sm font-medium">
-                {v.orodje === "vprasaj_lastnika" ? t("orkCakaLastnika") : stavekDejanja(v.orodje, v.predogled, jezikVmesnika() === "en" ? "en" : "sl") ?? v.orodje}
+                {naslov}
                 {v.nevarno ? <span className="ml-2 text-[var(--color-signal)]">{t("vaNevarno")}: {v.razlogi.map((r) => (r === "neznano" && v.orodje === "kernel_ukaz" ? t2("vaNeznanUkaz") : t(RAZLOG_NEVARNOSTI[r]))).join(", ")}</span> : null}
               </p>
               {v.agentovaPredKoraki !== undefined ? <p className="mt-1 text-sm text-[var(--color-signal)]">{vstavi(t("vaAgentova"), { n: v.agentovaPredKoraki })}</p> : null}
@@ -642,7 +646,8 @@ export function VprasanjaAgentaKartica({ fokus = 0, fokusId = "", onFokus }: { f
                 </button>
               </div>
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
       {teki.map((x) => (

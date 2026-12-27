@@ -89,6 +89,36 @@ export const prikazanoIskanje = (a: Readonly<Record<string, unknown>>): string =
 
 const kratko = (x: string) => { const c = x.replace(/\s+/g, " ").trim(); return c.length > 200 ? `${c.slice(0, 200)}…` : c; };
 
+/** Ključi ukaza v JSON vnosu (Agent HUD request-text.ts, Apache-2.0). Prikaz DODA berljiv ukaz; predogled ostane cel, ker lastnik odobri tisto, kar je videl. */
+const KLJUCI_UKAZA = ["command", "CommandLine", "commandLine", "cmd", "script"] as const;
+
+/**
+ * Berljiv ukaz iz predogleda za kartico potrditve. `null` = ni JSON ukaza (kartica ostane pri imenu orodja).
+ * Ne nadomesti predogleda: zgostitev veze cel predogled, odrezanega lastnik ne sme dovoliti.
+ */
+export function ukazIzPredogleda(predogled: string): string | null {
+  let v: unknown;
+  try {
+    v = JSON.parse(predogled) as unknown;
+  } catch {
+    return null;
+  }
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  for (const k of KLJUCI_UKAZA) {
+    const x = o[k];
+    if (typeof x === "string") {
+      const c = kratko(x);
+      if (c) return c;
+    }
+  }
+  if (jeSeznam(o.ukaz)) {
+    const c = kratko(o.ukaz.join(" "));
+    return c || null;
+  }
+  return null;
+}
+
 /** Kaj Lina želi, v enem stavku; `null` = drugo orodje ali neberljiv predogled (kartica pokaže obstoječi predogled). */
 export function stavekDejanja(orodje: string, predogled: string, jezik: "sl" | "en"): string | null {
   let v: Record<string, unknown>;

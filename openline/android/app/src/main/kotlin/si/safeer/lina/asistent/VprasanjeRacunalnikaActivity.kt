@@ -115,13 +115,15 @@ class VprasanjeRacunalnikaActivity : Activity() {
         val v = o.vprasanje
         val zaslon = v.zaslon
         val slika = if (zaslon == VrstaVprasanjaZaslona.SLIKA) ImageView(this) else null
+        val ukaz = if (v.zaRacunalnik || zaslon != null) null else VprasanjaLine.ukazIzPredogleda(v.predogled)
         val deli = listOfNotNull(
             getString(R.string.pcq_computer, o.racunalnik.ime),
             getString(R.string.assistant_approval_tool, v.orodje).takeUnless { v.zaRacunalnik || zaslon != null },
+            ukaz,
             getString(R.string.pcq_risky).takeIf { v.nevarno },
             // slika pride posebej (naloziSliko); brez nje to pove njen napis
             if (v.zaRacunalnik) getString(R.string.pcq_answer_there) else if (v.odrezano && slika == null) getString(R.string.pcq_cut) else null,
-            // vprasanje z Lininega zaslona je ze stavek za lastnika, ne vnos orodja
+            // vprasanje z Lininega zaslona je ze stavek za lastnika, ne vnos orodja; predogled ostane cel
             if (v.zaRacunalnik || zaslon != null) v.predogled else getString(R.string.assistant_approval_preview) + "\n" + v.predogled,
         )
         val (da, ne) = gumba(zaslon)
