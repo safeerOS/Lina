@@ -4,6 +4,7 @@ build/
 .gradle/
 local.properties
 node_modules/
+node_modules
 .naloge/
 *.keystore
 *.jks

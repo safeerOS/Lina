@@ -10,6 +10,8 @@
  * Potrditev: varni ukazi (varenZaGlas: drsenje, navigacijske tipke) na Lininem zaslonu tecejo takoj; vse drugo vrne caka_potrditev, vprasanje sestavi
  * koda in ga doda v pogovor Line, izvede pa se samo po lastnikovi frazi »da, pomočnik« v Lini (lokalni-ukazi.server.ts cakajociKlik; goli »da« ne velja). Odjemalec MCP
  * nima poti do potrditve: ne pise v pogovor kot lastnik, ne more poslati potrdi_klik in ne potrjeno: true (pravilo vticnice OS).
+ * naroci_nalogo (27. 12. 2026): predlog naloge gre po isti potrditvi; po frazi stece po poti naloge iz pogovora kot cilj, ki ga ni napisal
+ * lastnik (asistent-pogovor zazeniNalogoZunanjegaPomocnika), stanje_naloge pa odjemalcu vrne samo fazo projekta in stalen izid.
  *
  * Dva kljuca (lastnik 20. 12. 2026): vloga visi na PRIJAVLJENI povezavi. Odjemalec jo navede v pozdravu, ker Lina dokaze zeton prva in mora
  * ze takrat vedeti, kateri velja; preveri se samo zeton te vloge (bralni zeton se ne prijavi kot dejanja in obratno). Bralna povezava sme
@@ -29,7 +31,7 @@ import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
 import { enakoKonstantno, MAPA_KANALA, predolgaPot } from "./kanal-claude.ts";
 import { dokazMcp, ID_ZAHTEVE, IZZIV_MCP, KODA_NALOGE, NAJVEC_OKEN, NAJVEC_SLIKE_B, NAJVEC_V_VRSTI, NAJVEC_VRSTICA_ZAHTEVE, nastavitveOdjemalcev, razberiKlic, REZERVA_VRSTE_MS, RezalnikVrstic, ROK_KLICA_MS, ROK_PRIJAVE_MS, veljavenIdKlica, vMeji, type IzidMcp, type KlicMcp, type NastavitveMcp, type VlogaMcp } from "./lina-mcp.ts";
 import { dopolniBralniZetonMcp, potVticniceMcp, preberiZetonMcp, zapisiZetonMcp } from "./lina-mcp.server.ts";
-import { cakajPotrditevMcp, izvediLokalniUkaz, cakaPotrditevLokalnih, jeJavenGostitelj, klikMcp, seIzvajaMcp, stanjePotrditveMcp, umakniPotrditevMcp, type IzidLokalnega, type OdvisnostiLokalnih, type UkazMcp } from "./lokalni-ukazi.server.ts";
+import { cakajPotrditevMcp, izvediLokalniUkaz, cakaPotrditevLokalnih, jeJavenGostitelj, klikMcp, projektNalogeMcp, seIzvajaMcp, stanjePotrditveMcp, umakniPotrditevMcp, type IzidLokalnega, type OdvisnostiLokalnih, type UkazMcp } from "./lokalni-ukazi.server.ts";
 import { CAKAJOCA_LISTINA, ROK_LISTINE_V_POGOVORU_MS, type CakajocaListina } from "./listina-pogovor.server.ts";
 import { CAKA_N8N_MS } from "./n8n.ts";
 import { okoljeLininegaZaslona } from "./navidezni-zaslon.server.ts";
@@ -239,11 +241,13 @@ async function dejanje(root: string, k: ReturnType<typeof kontekstUpravljanja>, 
   const zeOdloca = zavrnjeno("Lastnik v Lini že odloča o drugem vprašanju; poskusi, ko odgovori ali ko vprašanje poteče.");
   // odjemalec ne zamenja vprasanja, na katero lastnik ravno odgovarja, in ne premakne okna pod njim
   if (await lastnikOdloca(root, odv)) return zeOdloca;
-  const vsebina = klic.orodje === "vpisi_besedilo" ? klic.besedilo : klic.orodje === "odpri_naslov" ? klic.url : klic.orodje === "takojsnji_ukaz" ? JSON.stringify(klic.ukaz) : "";
+  const vsebina = klic.orodje === "vpisi_besedilo" ? klic.besedilo : klic.orodje === "naroci_nalogo" ? klic.naloga : klic.orodje === "odpri_naslov" ? klic.url : klic.orodje === "takojsnji_ukaz" ? JSON.stringify(klic.ukaz) : "";
   // shortcut: vhod "kanal-claude" (VhodDejanja in VEZAVE v zaveza-vrata.test.ts sta varovani datoteki); lasten vhod "lina-mcp" po lastnikovem »da«
   const vrata = await vrataDejanja(root, "kanal-claude", `lina-mcp ${klic.orodje}`, vsebina);
   if (vrata.odlocitev !== "dovoli") return zavrnjeno(vrata.besedilo || "Linina zaveza: dejanje ni dovoljeno.");
-  const pred = await predDejanjem(k, klic.orodje);
+  // predlog naloge ni dejanje na zaslonu: stikali zaslona (videti, upravljati), okolje X11 in dry-run zanj ne veljajo (tudi za nalogo, ki jo
+  // lastnik vpise sam, ne); velja zaklep lastnikove seje, ker mora lastnik predlog prebrati in potrditi
+  const pred = klic.orodje === "naroci_nalogo" ? await predNalogo(root, k) : await predDejanjem(k, klic.orodje);
   if (pred) return pred;
 
   // takoj samo na Lininem zaslonu; na lastnikovem tudi Linin model vsako okno in dejanje vprasa (»Dovoli enkrat«)
@@ -262,7 +266,12 @@ async function dejanje(root: string, k: ReturnType<typeof kontekstUpravljanja>, 
   let u: UkazMcp;
   let opis: string;
   let okno: { xid: string; pid: number; zagon: string; naslov?: string } | null = null;
-  if (klic.orodje === "klikni_element") {
+  if (klic.orodje === "naroci_nalogo") {
+    const z = zakrijZaPosiljanje(klic.naloga).zadetki;
+    if (z.length) return zavrnjeno(`Besedilo vsebuje skrivnost (${opisZadetkov(z)}): Lina predloga ne sprejme.`);
+    u = { vrsta: "naloga_mcp", besedilo: klic.naloga };
+    opis = `predlog naloge za Lino (besedilo je napisal zunanji pomočnik, ne vi; po potrditvi teče kot Linina naloga): »${klic.naloga}«`;
+  } else if (klic.orodje === "klikni_element") {
     const v = klikMcp(root, klic.stevilka);
     if ("napaka" in v) return zavrnjeno(v.napaka);
     ({ ukaz: u, opis, okno } = v);
@@ -316,8 +325,31 @@ async function dejanje(root: string, k: ReturnType<typeof kontekstUpravljanja>, 
   ponudbe.set(root, [...prej, { cas: Date.now(), kljuc, ukaz: u }]);
   // med zapisom v pogovor je lastnik lahko dal svoj ukaz: njegovo vprasanje je zamenjalo to
   if (stanjePotrditveMcp(root, u).stanje === "ni_potrjeno") return zavrnjeno("Lastnik je medtem začel nekaj drugega; dejanje ne čaka več in ni izvedeno.");
+  if (u.vrsta === "naloga_mcp") predane.set(root, u);
   const zahteva = zapomni(root, u);
   return { koda: "caka_potrditev", zahteva, besedilo: "Dejanje čaka lastnikovo potrditev v Lini (1 minuta). Stanje: stanje_naloge z zahteva.", nezaupano: true };
+}
+
+/** Zadnja predana naloga odjemalca MCP na mapo (naroci_nalogo): dokler caka lastnika (fraza, zagon, listina), nove ni. */
+const predane = new Map<string, object>();
+const fazaPredane = async (root: string, ukaz: object): Promise<string | undefined> => {
+  const pid = projektNalogeMcp(ukaz);
+  return pid ? (await (await import("./projekt.server.ts")).preberiProjekt(root, pid).catch(() => null))?.faza : undefined;
+};
+/** Kratek STALEN izid po fazi projekta: odjemalec ne dobi cilja, mape, meril, poteka ali odgovora naloge (lastnik 20. 12. 2026). */
+const IZID_PREDANE: Record<string, string> = {
+  razumem: "Lina pripravlja nalogo.", "cakam-listino": "Čaka lastnikovo potrditev listine v Lini.", izvajam: "Naloga teče.", preverjam: "Lina preverja izid.",
+  "cakam-lastnika": "Čaka lastnika v Lini.", narejeno: "Narejeno; izid vidi lastnik v Lini.", "ni-narejeno": "Ni narejeno; razlog vidi lastnik v Lini.",
+  "ni-zagnano": "Lina naloge ni začela; razlog vidi lastnik v Lini. Predloga ne pošiljaj znova brez lastnika.",
+};
+/** Vrata pred predlogom naloge: vklopljen orkestrator, zaklep lastnikove seje in najvec ena predana naloga, ki se caka lastnika. */
+async function predNalogo(root: string, k: ReturnType<typeof kontekstUpravljanja>): Promise<IzidMcp | null> {
+  if (!(await (await import("./orkestrator.server.ts")).jeOrkestratorVklopljen(root))) return zavrnjeno("Linine samostojne naloge so izklopljene (lastnik jih vklopi v Lini): predlog ni sprejet.");
+  const zaklep = await k.zaklep(true);
+  if (zaklep) return zavrnjeno(zaklep);
+  const prej = predane.get(root);
+  if (prej && (seIzvajaMcp(prej) || (await fazaPredane(root, prej)) === "cakam-listino")) return zavrnjeno("Prejšnja predana naloga še čaka lastnika v Lini; nove ne sprejmem, dokler ne odloči.");
+  return null;
 }
 
 /** Hkratna cakanja na mapo in vlogo (zahteva in koda skupaj) in korak branja stanja zahteve (brez vrtenja v prazno). */
@@ -386,6 +418,11 @@ async function stanje(root: string, k: ReturnType<typeof kontekstUpravljanja>, {
     const s = stanjePotrditveMcp(root, z.ukaz);
     if (s.stanje !== "izvedeno") return { koda: "ok", besedilo: s.stanje === "caka_potrditev" ? "caka_potrditev: lastnik še ni odgovoril." : "ni_potrjeno: lastnik ni potrdil (drugo sporocilo, rok ali novo dejanje); nic ni izvedeno." };
     if (await ustavljenoVse(root)) return zavrnjeno("Lastnik je ustavil vse (»Ustavi vse«).");
+    if ((z.ukaz as { vrsta?: string }).vrsta === "naloga_mcp") {
+      // sporocilo zagona (s.izid) nosi cilj, mapo in merila: odjemalec dobi samo fazo projekta in stalen izid
+      const faza = (await fazaPredane(root, z.ukaz)) ?? "ni-zagnano";
+      return { koda: "ok", besedilo: `zahteva: ${zahteva}\nfaza: ${Object.hasOwn(IZID_PREDANE, faza) ? faza : "neznano"}\nizid: ${IZID_PREDANE[faza] ?? "-"}` };
+    }
     const iz = izLokalnega("stanje_naloge", s.izid);
     return { ...iz, koda: "ok", besedilo: `${s.izid.ok ? "izvedeno" : "napaka"}: ${iz.besedilo}` };
   }

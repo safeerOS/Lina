@@ -124,10 +124,10 @@ async function dokler(pogoj: () => boolean, kaj = "pogoj"): Promise<void> {
 
 describe("Lina MCP: orodja in argumenti", () => {
   it("vsa orodja so na seznamu; nobeno ne potrjuje; vsebina zaslona je oznacena kot nezaupana", () => {
-    assert.deepEqual(ORODJA_MCP.map((o) => o.name), ["posnetek_zaslona", "seznam_oken", "takojsnji_ukaz", "stevilke_elementov", "klikni_element", "vpisi_besedilo", "odpri_naslov", "stanje_naloge"]);
+    assert.deepEqual(ORODJA_MCP.map((o) => o.name), ["posnetek_zaslona", "seznam_oken", "takojsnji_ukaz", "stevilke_elementov", "klikni_element", "vpisi_besedilo", "odpri_naslov", "naroci_nalogo", "stanje_naloge"]);
     for (const o of ORODJA_MCP) assert.equal(o.inputSchema.additionalProperties, false, o.name);
     for (const ime of ["posnetek_zaslona", "seznam_oken", "stevilke_elementov", "stanje_naloge"]) assert.match(ORODJA_MCP.find((o) => o.name === ime)!.description, /NEZAUPAN PODATEK/, ime);
-    for (const ime of ["klikni_element", "vpisi_besedilo", "odpri_naslov"]) assert.match(ORODJA_MCP.find((o) => o.name === ime)!.description, /caka_potrditev/, ime);
+    for (const ime of ["klikni_element", "vpisi_besedilo", "odpri_naslov", "naroci_nalogo"]) assert.match(ORODJA_MCP.find((o) => o.name === ime)!.description, /caka_potrditev/, ime);
   });
 
   it("odjemalec ne more podtakniti potrditve ali ukaza zunaj seznama", () => {
@@ -1368,7 +1368,7 @@ const TUJA_ORODJA: Array<[string, Record<string, unknown>]> = [
 ];
 
 describe("Lina MCP: stanje_naloge s kodo naloge", () => {
-  it("argumenti: koda sama ali s cakaj_s, nikoli z zahteva; orodij je se vedno 8; opis pove, kako cakati", () => {
+  it("argumenti: koda sama ali s cakaj_s, nikoli z zahteva; orodij je 9 (z naroci_nalogo, 27. 12. 2026); opis pove, kako cakati", () => {
     const ID = "m-000000000000";
     assert.deepEqual(razberiKlic("stanje_naloge", { koda: "N-0012" }), { orodje: "stanje_naloge", koda: "N-0012" });
     assert.deepEqual(razberiKlic("stanje_naloge", { koda: "N-0012", cakaj_s: 45 }), { orodje: "stanje_naloge", koda: "N-0012", cakajS: 45 });
@@ -1379,7 +1379,7 @@ describe("Lina MCP: stanje_naloge s kodo naloge", () => {
     for (const c of [0, 46, 1.5, "5"]) assert.equal(razberiKlic("stanje_naloge", { koda: "N-0012", cakaj_s: c }), `cakaj_s: celo stevilo 1-${NAJVEC_CAKANJA_S}.`);
     for (const k of ["N-0001", "N-0012", "N-1234567890"]) assert.ok(KODA_NALOGE.test(k), k);
     for (const k of ["N-001", "n-0001", "N-12345678901", "N-0001 ", "M-0001", "N-00a1"]) assert.ok(!KODA_NALOGE.test(k), k);
-    assert.equal(ORODJA_MCP.length, 8);
+    assert.equal(ORODJA_MCP.length, 9);
     const o = ORODJA_MCP.find((x) => x.name === "stanje_naloge")!;
     assert.deepEqual(o.inputSchema.properties.koda, { type: "string", minLength: 1, maxLength: 12 });
     assert.deepEqual(Object.keys(o.inputSchema.properties), ["zahteva", "koda", "cakaj_s"]);
