@@ -70,7 +70,7 @@ describe("kartica Google v oknu", () => {
   const MIRNO: StanjeGoogleRacuna = {
     gcloudNajden: true, namestljiv: true, namestitev: { faza: "mirno", sporocilo: null }, prijavljen: true,
     prijava: { faza: "mirno", povezava: null, potrebnaKoda: false, kodaPoslana: false, vzrok: null, podrobnosti: [] } as unknown as StanjeGoogleRacuna["prijava"],
-    klicTece: false, zdravje: "deluje", preverba: "mirno", vrstaPrijave: "trajna", trajniKljuc: true, obnoviObicajno: false,
+    klicTece: false, zdravje: "deluje", preverba: "mirno", vrstaPrijave: "trajna", trajniKljuc: true, obnoviObicajno: false, prejeta: false, neUporabljam: false,
     trajna: { faza: "mirno", razlog: null, koda: null, projekt: "moj-projekt-12", kljucOstal: [] },
   };
   const z = (s: Partial<Omit<StanjeGoogleRacuna, "trajna">> = {}, trajna: Partial<StanjeGoogleRacuna["trajna"]> = {}): StanjeGoogleRacuna => ({ ...MIRNO, ...s, trajna: { ...MIRNO.trajna, ...trajna } });

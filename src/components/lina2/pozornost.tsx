@@ -4,6 +4,7 @@ import { GooglePrijavaObvestilo } from "@/components/google-prijava.tsx";
 import { t } from "@/lib/lina/besedila.ts";
 import { tF } from "@/lib/lina/besedila-founderos.ts";
 import { kajPotrebujeTebeFn, stanjeGoogleFn } from "@/lib/lina/functions.ts";
+import { googleTezava } from "@/lib/lina/google-prijava-stanje.ts";
 import { jeNapakaVira, jePrijavaObvezna } from "@/lib/lina/kaj-potrebuje-tebe.ts";
 import { NAPIS_OKOLJA, t2, type Beseda2 } from "./besedila.ts";
 import { napisVrstice, odpriVir } from "./kaj-potrebuje-tebe.tsx";
@@ -77,13 +78,13 @@ export function PozornostPlosca({ nepregledaniKlici, onOdpri, strani, kdaj, vrst
   const id = useId();
   const [poskus, setPoskus] = useState(0);
   const viri = useViriPozornosti(true, poskus);
-  const [google, setGoogle] = useState(false);
+  const [google, setGoogle] = useState<false | "racunalnik" | "telefon">(false);
   useEffect(() => {
     let ziv = true;
     const osvezi = () => {
-      // isti pogoj kot GooglePrijavaObvestilo: prijava je potekla ali manjka in preverba je ne potrjuje
+      // isti pogoj kot GooglePrijavaObvestilo (googleTezava): potekla ali manjka, preverba je ne potrjuje, lastnik Google uporablja
       void stanjeGoogleFn()
-        .then((s) => (ziv ? setGoogle(s.preverba !== "deluje" && (s.zdravje === "potekla" || s.zdravje === "manjka")) : undefined))
+        .then((s) => (ziv ? setGoogle(googleTezava(s) && (s.prejeta && s.zdravje === "potekla" ? "telefon" : "racunalnik")) : undefined))
         .catch(() => undefined);
     };
     osvezi();
@@ -95,7 +96,7 @@ export function PozornostPlosca({ nepregledaniKlici, onOdpri, strani, kdaj, vrst
   }, []);
 
   const seznam = viriZaPlosco(viri, nepregledaniKlici);
-  const skupine = poSkupinah(postavkePozornosti({ viri: seznam, vrstice, zanka, cakaPotrditev: potrditev !== null, googlePotekla: google }));
+  const skupine = poSkupinah(postavkePozornosti({ viri: seznam, vrstice, zanka, cakaPotrditev: potrditev !== null, googlePotekla: google !== false }));
   const skupaj = RED_SKUPIN.reduce((n, s) => n + skupine[s].length, 0);
   // rocna izbira ima prednost pred privzetim (odprta najvec ena skupina); »vnos« stevca nima, zato je odprt vedno, kadar kaj caka
   const [rocno, setRocno] = useState<Partial<Record<Skupina, boolean>>>({});
@@ -181,7 +182,7 @@ export function PozornostPlosca({ nepregledaniKlici, onOdpri, strani, kdaj, vrst
               <Vrstica key={p.id} p={p} id={`${id}-${p.id}`} odprto={jeOdprta(podrobno, p.id, kljuc(p))} onPreklop={() => setPodrobno(jeOdprta(podrobno, p.id, kljuc(p)) ? null : { id: p.id, besedilo: kljuc(p) })}
                 pregledano={podrobno?.besedilo ?? ""}
                 zamenjano={jeZamenjana(podrobno, p.id, kljuc(p))}
-                onOdpri={onOdpri} onVprasanja={onVprasanja} strani={strani} kdaj={kdaj} potrditev={potrditev} onPotrdi={onPotrdi} />
+                onOdpri={onOdpri} onVprasanja={onVprasanja} strani={strani} kdaj={kdaj} potrditev={potrditev} onPotrdi={onPotrdi} googleTelefon={google === "telefon"} />
             ))}
           </ul>
         ) : null,
@@ -191,7 +192,9 @@ export function PozornostPlosca({ nepregledaniKlici, onOdpri, strani, kdaj, vrst
   );
 }
 
-function Vrstica({ p, id, odprto, pregledano, zamenjano, onPreklop, onOdpri, onVprasanja, strani, kdaj, potrditev, onPotrdi }: {
+function Vrstica({ p, id, odprto, pregledano, zamenjano, onPreklop, onOdpri, onVprasanja, strani, kdaj, potrditev, onPotrdi, googleTelefon }: {
+  /** potekla je prijava, prejeta s telefona: obnovi se tam */
+  googleTelefon: boolean;
   p: Postavka;
   id: string;
   odprto: boolean;
@@ -250,7 +253,7 @@ function Vrstica({ p, id, odprto, pregledano, zamenjano, onPreklop, onOdpri, onV
     const opis = [p.zanka.cilj, p.zanka.opis, p.zanka.izid].filter(Boolean);
     if (opis.length) podrobnosti = <>{opis.map((o, i) => <p key={i}>{o}</p>)}</>;
   } else {
-    besedilo = t2("pozGoogle");
+    besedilo = t2(googleTelefon ? "pozGoogleTelefon" : "pozGoogle");
     dejanje = <button type="button" className={gumb} aria-describedby={opisId} onClick={() => odpriVir("preklop", onOdpri)}>{t2("pozGooglePrijava")}</button>;
     // polno obvestilo (prijava z enim gumbom, potek preverbe) samo ob razsiritvi
     podrobnosti = <GooglePrijavaObvestilo onNastavitve={() => onOdpri("nastavitve")} />;

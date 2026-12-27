@@ -20,6 +20,7 @@ import { jeIzlocen } from "./preklop-ponudnikov.ts";
 import { preveriOkolje } from "./okolje-racunalnika.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { googleNeUporabljam } from "./google-ne-uporabljam.server.ts";
+import { prejetaPrijavaVertex } from "./keys.server.ts";
 import { stanjeVprasanjZaRoot } from "./vprasanja-agentov.server.ts";
 import { jeTekZaslona } from "./vprasanja-agentov.ts";
 
@@ -179,7 +180,7 @@ const kljucNastavljen = (ime: string, polje: (f: Record<string, unknown>) => unk
   (await imaSifriranKljuc(root, ime, polje)) ? "nastavljeno" : "ni_nastavljeno";
 
 export const BRALCI_POVEZAV: Record<IdPovezave, BralecPovezave> = {
-  google: async (root) => stanjeGoogla(zdravjePrijave(), adcDatotekaLine(root) !== null, await googleNeUporabljam(root)),
+  google: async (root) => stanjeGoogla(zdravjePrijave(), adcDatotekaLine(root) !== null || (await prejetaPrijavaVertex(root).catch(() => null)) !== null, await googleNeUporabljam(root)),
   // sluzba SIP obstaja sele po uskladiSip; brez nje »izklopljen« ne pomeni »ni nastavitev« (slepi pregled 90, 3)
   sip: async (root, token) => {
     const z = stanjeSipa((await stanjeRegistracijeSip(token, root)).stanje);

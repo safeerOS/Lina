@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { samodejniProjekt } from "@/lib/lina/google-projekti.ts";
 import { t } from "@/lib/lina/besedila.ts";
+import { googleTezava } from "@/lib/lina/google-prijava-stanje.ts";
 import { KorakiSlika } from "@/components/koraki-slika.tsx";
 import { jeVeljavnaKodaPrijave } from "@/lib/lina/prijava-koda.ts";
 import {
@@ -458,6 +459,9 @@ function TrajnaPrijava({ s, blokirano, zaposlen, gumb, onNaredi, onPreklici, onP
   );
 }
 
+/** Potekla prijava s telefona se obnovi na telefonu (lastnik 27. 12. 2026); sicer besedilo za prijavo na racunalniku. */
+const besediloTezave = (s: Pick<StanjeGoogleRacuna, "zdravje" | "prejeta">) => (s.zdravje !== "potekla" ? "gpManjka" : s.prejeta ? "gpTelefonPotekla" : "gpPotekla");
+
 /** Naloga 71: potekla ali manjkajoca prijava in izid preverbe po prijavi, v navadnem jeziku. */
 function StanjePreverbe({ s }: { s: StanjeGoogleRacuna }) {
   const tezava = s.prijava.faza !== "caka" && s.preverba !== "tece" && s.preverba !== "deluje" && (s.zdravje === "potekla" || s.zdravje === "manjka");
@@ -465,8 +469,10 @@ function StanjePreverbe({ s }: { s: StanjeGoogleRacuna }) {
     <>
       {tezava ? (
         <p role="alert" className="mb-2 font-medium text-[var(--color-brass)]">
-          {t(s.zdravje === "potekla" ? "gpPotekla" : "gpManjka")}
+          {t(besediloTezave(s))}
         </p>
+      ) : s.prejeta && s.zdravje === "deluje" ? (
+        <p className="mb-2">{t("gpTelefonDeluje")}</p>
       ) : null}
       <div role="status">
         {s.preverba === "tece" ? <p className="mb-2">{t("gpPreverjam")}</p> : s.preverba === "deluje" ? <p className="mb-2 font-medium">{t("gpDeluje")}</p> : null}
@@ -500,7 +506,7 @@ export function GooglePrijavaObvestilo({ onNastavitve }: { onNastavitve: () => v
     const id = setInterval(() => void osvezi(), tece ? 1500 : 60_000);
     return () => clearInterval(id);
   }, [tece, osvezi]);
-  const tezava = !!s && s.preverba !== "deluje" && (s.zdravje === "potekla" || s.zdravje === "manjka");
+  const tezava = !!s && googleTezava(s);
   useEffect(() => {
     if (tezava) setVidel(true);
   }, [tezava]);
@@ -532,7 +538,7 @@ export function GooglePrijavaObvestilo({ onNastavitve }: { onNastavitve: () => v
       <>
         {s.prijava.faza === "napaka" ? <p role="alert">{besediloNapakePrijave(s.prijava.vzrok)}</p> : null}
         {s.preverba === "napaka" ? <p role="alert">{t("gpPreverbaNapaka")}</p> : null}
-        <p role="alert" className="font-medium">{t(s.zdravje === "potekla" ? "gpPotekla" : "gpManjka")}</p>
+        <p role="alert" className="font-medium">{t(besediloTezave(s))}</p>
         <p className="text-xs">{t("gpMedPrijavo")}</p>
         {enGumb ? (
           <button
