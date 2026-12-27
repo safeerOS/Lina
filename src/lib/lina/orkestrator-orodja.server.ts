@@ -2162,7 +2162,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
       potrditev: false,
       potrditevPoZasebnih: true,
       samoBere: true,
-      rokMs: 15_000,
+      rokMs: 190_000, // povezava, initialize in seznam, vsak do 60 s (kot mcp_poklici)
       definicija: {
         ime: "mcp_seznam_orodij",
         opis: "Vrne seznam dovoljenih orodij lokalnega MCP streznika s seznama dovoljenih streznikov (privzeto prazen).",
@@ -2183,7 +2183,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
       potrditev: true,
       potrditevPoZasebnih: true,
       samoBere: false,
-      rokMs: 15_000,
+      rokMs: 190_000, // odjemalec: povezava, initialize in klic, vsak do 60 s; krajsi rok bi tudi neposlan klic oznacil kot neznan
       definicija: {
         ime: "mcp_poklici",
         opis: "Poklice dovoljeno orodje na lokalnem MCP strezniku s seznama dovoljenih streznikov (zahteva potrditev lastnika; izid je nezaupan podatek).",

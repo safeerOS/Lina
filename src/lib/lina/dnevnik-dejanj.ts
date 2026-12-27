@@ -138,7 +138,7 @@ export function casKlica(s: { dogodki: ReadonlyArray<{ st: number; cas: string; 
 }
 
 /** Orodje z napako je lahko delo vseeno opravilo (koda izhoda, prekinitev, iztek roka, ponovni zagon Line: »ni znano«); zavrnjen ukaz tega nima. */
-const UKAZ_JE_TEKEL = /Izhodna koda: |Orodje je bilo prekinjeno|Orodje ni koncalo v roku|Lina se je ponovno zagnala med izvajanjem|^\[star izid izpuscen zaradi dolzine\]$/;
+const UKAZ_JE_TEKEL = /Izhodna koda: |(?:Orodje je bilo prekinjeno|Orodje ni koncalo v roku)(?!\. Klic ni bil poslan\.)|Lina se je ponovno zagnala med izvajanjem|^\[star izid izpuscen zaradi dolzine\]$/;
 
 /** Skripta šteje, kadar je v lastnikovih mapah res kaj ostalo (izid skripta-orodje.server.ts; skrčen izid tega ne pove več). */
 const SKRIPTA_PRENESLA = /^(?:DELNO\. )?Preneseno: |^\[star izid izpuscen zaradi dolzine\]$/m;

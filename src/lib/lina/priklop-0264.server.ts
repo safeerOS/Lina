@@ -40,11 +40,12 @@ import {
   preveriKonfiguracijoStreznika,
   type DovoljenMcpStreznik,
 } from "./mcp-odjemalec.server.ts";
+import { najaviKlic } from "./poslan-klic.ts";
 import { poveziHttps } from "./splet-povezava.server.ts";
 import { preberiEnoStran, type SpletPovezava } from "./splet.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { vsebinaStraniKotPodatek } from "./strani-dovoljenja.ts";
-import { brezVbrizga } from "./vbrizg.ts";
+import { brezVbrizga, zaznajVbrizg } from "./vbrizg.ts";
 
 export const MAPA_LEKCIJ = "lekcije";
 export const MCP_ODJEMALCI_DATOTEKA = "mcp-odjemalci.json";
@@ -271,7 +272,10 @@ function ovijIzidMcp(celo: string, izvor: string): {
   const oc = brezVbrizga(filtrirajIzhod(surovo, { vsebinaKlica: true }).besedilo);
   // zeton za »Bearer« zakrije sele ovoj, zato gre z rezervo tudi prerezana zadnja beseda
   const varno = celo.length > surovo.length ? oc.besedilo.slice(0, -MCP_REZERVA_ZNAKOV).replace(/(?:(?<!\S)\S{1,512}|[\uD800-\uDBFF])$/, "") : oc.besedilo;
-  return { besedilo: vsebinaStraniKotPodatek(varno, izvor, 8000), nezaupano: oc.vzorci.length > 0, vzorciVbrizga: oc.vzorci };
+  // krmilni znak pred navodilom (pravi ali zapisan »\\b« v gnezdenem JSON) ovoj izbrise ali ga pusti kot crko, zato se isce ze tu
+  const prelomi = surovo.replace(/(\\\\)|\\b|[\0-\x08\v\f\x0e-\x1f]+/g, (_, par?: string) => par ?? "\n");
+  const vzorci = prelomi === surovo ? oc.vzorci : [...new Set([...oc.vzorci, ...zaznajVbrizg(prelomi).vzorci])];
+  return { besedilo: vsebinaStraniKotPodatek(varno, izvor, 8000), nezaupano: vzorci.length > 0, vzorciVbrizga: vzorci };
 }
 
 /** Besedilo napake, ki ga je poslal streznik, je nezaupano enako kot izid orodja; Linina lastna napaka ostane navadno besedilo. */
@@ -316,6 +320,7 @@ export async function pokliciMcpOrodje(
   dir?: string,
   moznosti: { potrjeno?: boolean; /** »Ustavi« ali rok naloge: neposlan klic ne gre vec na streznik */ signal?: AbortSignal } = {},
 ): Promise<IzidMcpKlica> {
+  najaviKlic(moznosti.signal);
   const dovoljeni = await preberiDovoljeneMcpStreznike(dir);
   let odj: Awaited<ReturnType<typeof odpriMcpOdjemalca>> | null = null;
   try {

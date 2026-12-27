@@ -91,6 +91,7 @@ import { dodajBesede, veljavneBesede } from "./projekt.ts";
 import { ustvariSled } from "./sled-dejanj.server.ts";
 import { SPOROCILO_UGASNILA, orodjaKernela, sprostiKernelNaloge } from "./lina-kernel.server.ts";
 import { branjePreveri, ciljiKlica } from "./negotov-korak.ts";
+import { klicNiPoslan } from "./poslan-klic.ts";
 import { ucinkiNaloge } from "./dnevnik-dejanj.ts";
 import { dopolniOdgovor, namenCilja, naslovBrezDejanja, opombaBrezUcinka, prosnjaZaDejanje, smeOpomniti, type SporociloLastnika, type UcinkiNaloge, zOdgovori } from "./namen-cilja.ts";
 import { jeBralniUkaz, jeMerilniUkaz } from "./stavek-dejanja.ts";
@@ -1794,17 +1795,19 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       const naPrekinitev = () => ac.abort();
       signal.addEventListener("abort", naPrekinitev, { once: true });
       let rok: ReturnType<typeof setTimeout> | undefined;
+      // klic tujega orodja, ki se ni bil poslan, ima znan izid; r in abort sta v istem koraku, zato ga po tem ne more vec poslati
+      const prekinjen = (napaka: string): IzidOrodja => (klicNiPoslan(ac.signal) ? { ok: false, napaka: `${napaka.replace(" (izid neznan)", "")} Klic ni bil poslan.` } : ({ ok: false, napaka, negotov: true } as IzidOrodja));
       try {
         izid = await Promise.race([
           orodje.izvedi(k.argumenti, { nalogaId: s.id, klicId: k.id, signal: ac.signal, potrjeno, obvesti: (b) => dogodek(s, "vmesno", b, { orodje: k.ime, klicId: k.id }) }),
           new Promise<IzidOrodja>((r) => {
-            rok = setTimeout(() => { r({ ok: false, napaka: "Orodje ni koncalo v roku.", negotov: true } as IzidOrodja); ac.abort(); }, orodje.rokMs ?? ROK_ORODJA_MS);
+            rok = setTimeout(() => { r(prekinjen("Orodje ni koncalo v roku.")); ac.abort(); }, orodje.rokMs ?? ROK_ORODJA_MS);
             rok.unref?.(); // rok ne drzi procesa Line pri zaustavitvi
           }),
           // B2: Ustavi razresi dirko takoj, tudi ce orodje signala ne upošteva; izid po prekinitvi je neznan
           new Promise<IzidOrodja>((r) => {
-            if (ac.signal.aborted) return r({ ok: false, napaka: "Orodje je bilo prekinjeno (izid neznan).", negotov: true } as IzidOrodja);
-            ac.signal.addEventListener("abort", () => r({ ok: false, napaka: "Orodje je bilo prekinjeno (izid neznan).", negotov: true } as IzidOrodja), { once: true });
+            if (ac.signal.aborted) return r(prekinjen("Orodje je bilo prekinjeno (izid neznan)."));
+            ac.signal.addEventListener("abort", () => r(prekinjen("Orodje je bilo prekinjeno (izid neznan).")), { once: true });
           }),
         ]);
       } finally {

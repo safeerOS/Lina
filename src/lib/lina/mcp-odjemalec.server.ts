@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import net, { type Socket } from "node:net";
 import path from "node:path";
 import { jeWindows } from "./platforma.server.ts";
+import { klicGreNaStreznik } from "./poslan-klic.ts";
 
 export const MCP_ODJEMALEC_ROK_MS = 10_000;
 export const MCP_ODJEMALEC_NAJVEC_BAJTOV = 256 * 1024;
@@ -528,6 +529,7 @@ export class McpOdjemalec {
       casovnik.unref?.();
       this.cakajoci.set(id, { resolve, reject, casovnik });
       try {
+        if (method === "tools/call") klicGreNaStreznik(signal);
         this.posljiVrstico({ jsonrpc: "2.0", id, method, ...(params !== undefined ? { params } : {}) });
         if (method === "tools/call") this.klicPoslan = true;
       } catch (err) {

@@ -330,7 +330,14 @@ export function ovijPodatek(ime: string, besedilo: string, zakrij: (s: string) =
   // zaznava na surovem besedilu: skriti znaki so sami znak vbrizga, po vidniZnaki jih ne bi vec videla
   const kos = besedilo.slice(0, NAJVEC_ZNAKOV_IZIDA_ORODJA);
   // izid v obliki JSON (npr. MCP): prelom vrstice je zapisan kot »\n« (drugi krmilni znaki kot »\u000b«), crka n se drzi naslednje besede in vzorec je ne prepozna; model jo prebere
-  const razvit = kos.replace(/\\(?:[nrt]|u00[01][0-9a-f])/gi, "\n");
+  // »\b« je v regularnem izrazu meja besede, zato velja za ubezni znak samo v nizu z dvojnimi narekovaji (tam je meja besede »\\b«; r"..." je surov niz)
+  const brezB = kos
+    .replace(/([rR][bB]?|[bB][rR]|)"(?:[^"\\\n]|\\.)*"?/g, (niz, surov: string) => (surov ? niz : niz.replace(/(\\\\)|\\b/g, (_, par?: string) => par ?? "\n")))
+    .replace(/[\0-\x08\v\f\x0e-\x1f]/g, "\n");
+  // presledki in nevidni znaki, zapisani kot »\u0020«, »\u00a0«, »\u200b« ..., so za model presledek
+  const razvit = brezB
+    .replace(/\\(?:[fnrtNRT]|[uU](?:00[01][0-9a-fA-F]|0085|202[89]))/g, "\n")
+    .replace(/\\[uU](?:0020|00[aA][0dD]|1680|180[eE]|200[0-9a-fA-F]|202[a-fA-F]|205[fF]|206[0-9a-fA-F]|3000|[fF][eE](?:[fF][fF]|0[0-9a-fA-F])|[dD][bB]40\\[uU][dD][cCdD][0-9a-fA-F]{2})/g, " ");
   const oblike = razvit === kos ? [kos] : [kos, razvit];
   const najdeni = oblike.map((o) => zaznajVbrizg(o)).map((v) => (v.nezaupano ? v.vzorci : []));
   // crka n iz »\n« pred cirilico ali grscino ni mesana pisava: ta vzorec velja samo, ce ostane tudi v razvitem besedilu

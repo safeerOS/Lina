@@ -781,6 +781,10 @@ describe("zaporedna klika: gumb kaze dejanje, ki je res na vrsti", () => {
     const zapisa = [klic("z", "zapisi_datoteko"), izid("z", "zapisi_datoteko"), klic("d", "zapisi_datoteko"), { ...izid("d", "zapisi_datoteko"), napaka: true, rezultat: neznano }];
     assert.deepEqual(izberi(zapisa, [], []), ["d", "d", "z"]);
     assert.deepEqual(izberi([...zapisa.slice(0, 2), klic("u", "kernel_ukaz"), { ...izid("u", "kernel_ukaz"), napaka: true, rezultat: neznano }], [], []), ["u", "z"]);
+    // klic, ki dokazano ni bil poslan (poslan-klic.ts), ni dejanje: zapis pred njim ostane vrnljiv
+    for (const [besedilo, zadnje] of [["Orodje je bilo prekinjeno. Klic ni bil poslan.", ["z", "z"]], ["Orodje ni koncalo v roku. Klic ni bil poslan.", ["z", "z"]], ["Orodje je bilo prekinjeno (izid neznan). Ali se je dejanje izvedlo, NI ZNANO", ["m", "z"]]] as const) {
+      assert.deepEqual(izberi([...zapisa.slice(0, 2), klic("m", "mcp_poklici"), { ...izid("m", "mcp_poklici"), napaka: true, rezultat: besedilo }], [], []), zadnje, besedilo);
+    }
     assert.ok(readFileSync(path.join(import.meta.dirname, "orkestrator.server.ts"), "utf8").includes(neznano), "besedilo izida se je spremenilo");
   });
 
