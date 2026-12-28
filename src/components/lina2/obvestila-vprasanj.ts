@@ -23,13 +23,15 @@ export const ciljKlikaObvestila = (zaslon: boolean): "domov" | "racunalnik" => (
 
 /** Toliko casa je po skoku obrobljena kartica, na katero je skok pripeljal (lina2.css, data-poudarek). */
 const POUDAREK_MS = 2000;
+const ugasne = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
 /** Skok na mesto, ki caka odlocitev (obvestilo, »Čaka tebe«): pomik na zacetek, fokus in kratek poudarek TE kartice. Ne odloca. */
 export function pokaziKartico(e: HTMLElement): void {
   e.dataset.poudarek = ""; // pred pomikom: nosi odmik, da zgornja obroba ni odrezana
   // vedno na zacetek: kartica je lahko visja od svojega drsnega okvirja, branje pa steje od zacetka
   e.scrollIntoView({ block: "start" });
   e.focus({ preventScroll: true });
-  setTimeout(() => delete e.dataset.poudarek, POUDAREK_MS);
+  clearTimeout(ugasne.get(e)); // prejsnji skok na isto kartico ne ugasne novega poudarka
+  ugasne.set(e, setTimeout(() => delete e.dataset.poudarek, POUDAREK_MS));
 }
 
 type Zaprto = { stanje: "caka" | "dovoljeno" | "zavrnjeno"; kdo: string | null };

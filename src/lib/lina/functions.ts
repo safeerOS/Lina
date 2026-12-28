@@ -1990,11 +1990,13 @@ export const shraniSpominVmesnikaFn = createServerFn({ method: "POST" })
     return shraniSpominVmesnika(data, await sessionToken());
   });
 
-export const pozabiSpominVmesnikaFn = createServerFn({ method: "POST" }).handler(async () => {
-  noStore();
-  const { pozabiSpominVmesnika } = await import("./spomin-vmesnika.server.ts");
-  return pozabiSpominVmesnika(await sessionToken());
-});
+export const pozabiSpominVmesnikaFn = createServerFn({ method: "POST" })
+  .validator((klik: unknown) => klik)
+  .handler(async ({ data }) => {
+    noStore();
+    const { pozabiSpominVmesnika } = await import("./spomin-vmesnika.server.ts");
+    return pozabiSpominVmesnika(await sessionToken(), undefined, data);
+  });
 
 export const dnevnaMotivacijaFn = createServerFn({ method: "GET" }).handler(async () => {
   noStore();

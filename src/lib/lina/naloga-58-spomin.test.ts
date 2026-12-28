@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { assertNacin } from "./preizkus-nacin.ts";
 import { chmod, mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { createRequire } from "node:module";
+import { createRequire, stripTypeScriptTypes } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,6 +18,7 @@ import {
   pocistiPodokna,
   PREDPONA_LOKALNIH,
   pocistiLokalnoShrambo,
+  pozabiSpomin,
   prazenSpomin,
   razberiSpomin,
   uporabiPopravek,
@@ -132,6 +133,33 @@ describe("NALOGA-58 tocka 1: zapomni si zaslon, podokno, osnutek, drsnik in filt
     assert.deepEqual(s.drsniki, { imenik: 840 });
     assert.deepEqual(s.filtri, { "klici.filter": "nujno" });
   });
+  it("pocasi nalozen spomin ne prepise filtra in osnutka, ki ju je lastnik ze izbral ali vpisal", () => {
+    // pozene pravi odziv zaslona na nalozen spomin (brez React)
+    const vir = (datoteka: string) => readFileSync(path.join(SRC, "components/lina2", datoteka), "utf8");
+    const obNalozenem = (datoteka: string, okolje: Record<string, unknown>) => {
+      const m = /naloziSpomin\(\)\.then\((\(sp\) => \{[\s\S]*?\n    \})\);/.exec(vir(datoteka));
+      assert.ok(m, datoteka);
+      return new Function(...Object.keys(okolje), `return ${stripTypeScriptTypes(`(${m[1]})`)}`)(...Object.values(okolje)) as (sp: unknown) => void;
+    };
+    const stanje = <T,>(v: T) => ({ v, nastavi(n: T | ((prej: T) => T)) { this.v = typeof n === "function" ? (n as (prej: T) => T)(this.v) : n; } });
+    const brezIzbire = JSON.parse(/setFilter\] = useState<[^>]*>\(([^)]*)\)/.exec(vir("prevzeti-klici.tsx"))![1]!) as string | null;
+    for (const [izbran, prav] of [[brezIzbire, "telefon"], ["racunalnik", "racunalnik"], ["vsi", "vsi"]] as const) {
+      const filter = stanje<string | null>(izbran);
+      obNalozenem("prevzeti-klici.tsx", { zivo: true, FILTRI_KLICEV: ["vsi", "telefon", "racunalnik"], setFilter: filter.nastavi.bind(filter), setKratkiKlici() {}, setFilterNalozen() {} })({ filtri: { "klici.filter": "telefon" } });
+      assert.equal(filter.v, prav);
+    }
+    for (const [vpisano, vidno, shranjeno] of [["", "star", []], ["nov", "nov", [{ osnutek: "nov" }]]] as Array<[string, string, unknown[]]>) {
+      const besedilo = stanje(vpisano);
+      const zapisi: unknown[] = [];
+      const obnovljen = { current: null };
+      obNalozenem("pogovor.tsx", { zivo: true, kompakt: true, osnutekNalozen: {}, obnovljen, polje: { current: { value: vpisano } }, setBesedilo: besedilo.nastavi.bind(besedilo), zapomniSi: (p: unknown) => zapisi.push(p) })({ osnutek: "star", filtri: {} });
+      assert.deepEqual([besedilo.v, zapisi], [vidno, shranjeno], "vpisano med nalaganjem se shrani takoj, ne sele ob naslednji tipki");
+      assert.equal(obnovljen.current, vpisano ? null : "star");
+    }
+    // polje je ob kliku na »Pozabi« zaprto (Nastavitve so druga stran): ob dogodku je v njem samo besedilo, napisano po kliku
+    assert.doesNotMatch(vir("pogovor.tsx"), /DOGODEK_POZABI/, "novega besedila »Pozabi« ne izbrise");
+  });
+
   it("prazen osnutek (po poslanem sporocilu) izbrise prejsnjega", async () => {
     const { dir, token } = await nova();
     await shraniSpominVmesnika({ osnutek: "pol stavka" }, token, dir);
@@ -154,12 +182,136 @@ describe("NALOGA-58 tocka 2: samo lastnik, bel seznam polj, meje", () => {
   it("neznana polja, __proto__, NaN in predolge vrednosti se zavrzejo", () => {
     const zlo = JSON.parse('{"__proto__":{"x":1},"kljuc":"sk-skrivnost","stran":"../etc","drsniki":{"a":-1,"b":1e99,"c":12.4},"filtri":{"__proto__":"x","Velike":"x","f":"' + "z".repeat(300) + '"}}');
     const s = uporabiPopravek(prazenSpomin(), zlo);
-    assert.deepEqual(Object.keys(s).sort(), ["drsniki", "filtri", "osnutek", "podokna", "stran", "v", "zapomni"]);
+    assert.deepEqual(Object.keys(s).sort(), ["drsniki", "filtri", "izbrisano", "osnutek", "podokna", "stikalo", "stran", "v", "vpisan", "zapomni"]);
     assert.equal(s.stran, null);
     assert.deepEqual(s.drsniki, { c: 12 });
     assert.deepEqual(s.filtri, {});
     assert.equal(({} as Record<string, unknown>).x, undefined);
     assert.equal(uporabiPopravek(prazenSpomin(), { osnutek: "a".repeat(NAJDALJSI_OSNUTEK + 50) }).osnutek.length, NAJDALJSI_OSNUTEK);
+  });
+  it("osnutek sprejme toliko znakov kot polje v Pogovoru; krajsa meja bi dolgo besedilo ob vrnitvi na zaslon skrajsala", async () => {
+    const { dir, token } = await nova();
+    const dolg = "č".repeat(90_000);
+    await shraniSpominVmesnika({ osnutek: dolg }, token, dir);
+    assert.equal((await preberiSpominVmesnika(token, dir)).osnutek, dolg);
+    assert.match(readFileSync(path.join(SRC, "components/lina2/pogovor.tsx"), "utf8"), /maxLength=\{NAJDALJSI_OSNUTEK\}/);
+  });
+  it("starejsi osnutek (obtical zapis, druga stran iste Line) ne prepise novejsega, pozabljenega ali izklopljenega; ostalo iz istega zapisa velja", async () => {
+    const { dir, token } = await nova();
+    const shrani = (p: unknown) => shraniSpominVmesnika(p, token, dir);
+    const osnutek = async (besedilo: string, vpisan: unknown) => (await shrani({ osnutek: besedilo, vpisan })).osnutek;
+    const t = Date.now() - 1000;
+    assert.equal(await osnutek("novejsi", t + 2), "novejsi");
+    const s = await shrani({ osnutek: "starejsi", vpisan: t + 1, stran: "imenik" });
+    assert.deepEqual([s.osnutek, s.stran], ["novejsi", "imenik"]);
+    await pozabiSpominVmesnika(token, dir, t + 4);
+    assert.equal(await osnutek("vpisan pred klikom »Pozabi«", t + 3), "");
+    assert.deepEqual((await shrani({ filtri: { "klici.filter": "skrivno" }, vpisan: t + 3 })).filtri, {}, "tudi iskanje, vpisano pred klikom");
+    assert.equal((await shrani({ stran: "klici" })).stran, "klici", "zapis brez casa velja za najnovejsega");
+    assert.equal(await osnutek("vpisan po kliku", t + 5), "vpisan po kliku");
+    await pozabiSpominVmesnika(token, dir, t); // zapoznel klik druge strani: kar je vpisano po njem, ostane, meja se ne premakne nazaj
+    assert.equal(await osnutek("starejsi od izbrisanega", t + 4), "vpisan po kliku");
+    await shrani({ zapomni: false, vpisan: t + 7 });
+    await shrani({ zapomni: true, vpisan: t + 9 });
+    assert.equal(await osnutek("vpisan ob izklopljenem stikalu", t + 8), "");
+    assert.equal(await osnutek("vpisan po vklopu", t + 10), "vpisan po vklopu");
+    await shrani({ zapomni: false, vpisan: t + 13 });
+    await shrani({ zapomni: true, vpisan: t + 11 }); // zapoznel klik druge strani
+    assert.equal(await osnutek("vpisan pred izklopom", t + 12), "");
+    await pozabiSpominVmesnika(token, dir, t + 20);
+    await shrani({ zapomni: false, vpisan: t + 15 }); // tudi zapoznel izklop meje ne premakne nazaj
+    await shrani({ zapomni: true, vpisan: t + 16 });
+    assert.equal(await osnutek("vpisan pred zadnjim »Pozabi«", t + 18), "");
+    await shrani({ osnutek: "vpisan med izklopom in vklopom", vpisan: t + 21 });
+    await shrani({ zapomni: true, vpisan: t + 23 });
+    await writeFile(path.join(dir, DATOTEKA_OKNA), "{}");
+    const po = await shrani({ zapomni: false, vpisan: t + 20 }); // izklop, ki ga je vklop prehitel
+    assert.deepEqual([po.zapomni, po.osnutek, readdirSync(dir).includes(DATOTEKA_OKNA)], [true, "", false]);
+    assert.equal(await osnutek("vpisan po vklopu", t + 24), "vpisan po vklopu");
+  });
+  it("vrstni red prihoda (zaprtje strani, dve okni) ne spremeni izida: velja zadnji klik na stikalo, izbrisano se ne vrne", () => {
+    let x = 7;
+    const nak = (n: number) => (x = (x * 48271) % 2147483647) % n;
+    const zdaj = Date.now();
+    const VRSTE = ["osnutek", "osnutek", "stran", "pozabi", "izklop", "vklop"] as const;
+    for (let krog = 0; krog < 6000; krog++) {
+      const dejanja = Array.from({ length: 2 + nak(5) }, (_, i) => ({ cas: zdaj - 100 + i, vrsta: VRSTE[nak(6)]! }));
+      // resnica po casu klikov in vpisov
+      let vklopljeno = true;
+      const veljavno: Record<"osnutek" | "stran", number[]> = { osnutek: [], stran: [] }; // cesar ni nic izbrisalo; ostati mora zadnji osnutek
+      for (const { cas, vrsta } of dejanja) {
+        if (vrsta === "osnutek" || vrsta === "stran") veljavno[vrsta].push(...(vklopljeno ? [cas] : []));
+        else if (vrsta !== "vklop") [veljavno.osnutek, veljavno.stran] = [[], []];
+        if (vrsta === "vklop" || vrsta === "izklop") vklopljeno = vrsta === "vklop";
+      }
+      const prav = veljavno.osnutek.at(-1) ?? 0;
+      const prihod = [...dejanja];
+      for (let i = krog % 4 ? prihod.length - 1 : 0; i > 0; i--) {
+        const j = nak(i + 1);
+        [prihod[i], prihod[j]] = [prihod[j]!, prihod[i]!];
+      }
+      let [s, smeIzostati, trijeKliki] = [prazenSpomin(), false, false];
+      for (const { cas, vrsta } of prihod) {
+        // ob izklopljenem stikalu se nic ne shrani: osnutek sme izostati samo, ce je prisel takrat ali pred starejsim izklopom
+        // (ali ce sta izklop prehitela dva vklopa: trije kliki na poti hkrati so mogoci samo iz treh oken)
+        if (cas === prav) smeIzostati = !s.zapomni;
+        else if (vrsta === "izklop") [smeIzostati, trijeKliki] = [smeIzostati || cas < prav, trijeKliki || (cas < s.stikalo && prav < s.stikalo)];
+        const vpis = { [vrsta]: `x${cas}`, vpisan: cas };
+        s = vrsta === "pozabi" ? pozabiSpomin(s, cas) : uporabiPopravek(s, vrsta === "osnutek" || vrsta === "stran" ? vpis : { zapomni: vrsta === "vklop", vpisan: cas });
+      }
+      const opis = `krog ${krog}: ${prihod.map((d) => `${d.vrsta}@${d.cas - zdaj + 100}`).join(" ")}`;
+      const [osnutek, stran] = [s.osnutek, s.stran ?? ""].map((x) => Number(x.slice(1)));
+      assert.equal(s.zapomni, vklopljeno, `stikalo; ${opis}`);
+      assert.ok(osnutek === prav || ((smeIzostati || trijeKliki) && [0, ...veljavno.osnutek].includes(osnutek!)), `osnutek ${s.osnutek}; ${opis}`);
+      assert.ok([0, ...veljavno.stran].includes(stran!) && (krog % 4 || stran === (veljavno.stran.at(-1) ?? 0)), `stran ${s.stran}; ${opis}`);
+    }
+    const izklopljen = uporabiPopravek(prazenSpomin(), { zapomni: false, vpisan: zdaj });
+    assert.equal(uporabiPopravek(izklopljen, { zapomni: true }).zapomni, true, "klik brez casa pomeni zdaj");
+  });
+
+  it("prestavljena ura ali neveljaven cas ne ustavi shranjevanja osnutka", async () => {
+    const { dir, token } = await nova();
+    const osnutek = async (besedilo: string, vpisan: unknown) => (await shraniSpominVmesnika({ osnutek: besedilo, vpisan }, token, dir)).osnutek;
+    const jutri = Date.now() + 86_400_000;
+    await writeFile(path.join(dir, DATOTEKA_SPOMINA), JSON.stringify({ ...prazenSpomin(), osnutek: "ura je prehitevala", vpisan: jutri }));
+    const t = Date.now() - 1000; // vpisano pred branjem datoteke: cas iz nje v prihodnosti ne pomeni zdaj
+    assert.equal(await osnutek("ura je spet prava", t), "ura je spet prava");
+    for (const vpisan of [jutri, -1, 1.5, "x", null, undefined]) assert.equal(await osnutek(`cas ${vpisan}`, vpisan), `cas ${vpisan}`);
+    assert.equal(await osnutek("star", t - 1), "cas undefined", "zadnji veljavni cas ostane");
+  });
+  it("cas iz prihodnosti (ura je bila vmes prestavljena nazaj) ali »Pozabi« brez casa pomeni zdaj: kar je bilo vpisano prej, ne velja vec", async () => {
+    const jutri = Date.now() + 86_400_000;
+    for (const [ime, klik] of [["jutri", jutri], ["brez", undefined], ["neveljaven", "x"], ["prazen", null], ["niz", "1"]] as const) {
+      const { dir, token } = await nova();
+      await pozabiSpominVmesnika(token, dir, klik);
+      assert.equal((await shraniSpominVmesnika({ osnutek: "skrivno", vpisan: Date.now() - 1000 }, token, dir)).osnutek, "", `»Pozabi«, cas ${ime}`);
+    }
+    const { dir, token } = await nova();
+    const osnutek = async (besedilo: string, vpisan: number) => (await shraniSpominVmesnika({ osnutek: besedilo, vpisan }, token, dir)).osnutek;
+    assert.equal(await osnutek("novejsi", jutri), "novejsi");
+    assert.equal(await osnutek("starejsi", Date.now() - 1000), "novejsi");
+    assert.equal(await osnutek("najnovejsi", Date.now()), "najnovejsi");
+  });
+  it("ura se po »Pozabi« prestavi ali racunalnik spi: kar je bilo vpisano pred njim, ne velja, kar pozneje, velja", async (t) => {
+    const { dir, token } = await nova();
+    const osnutek = async (besedilo: string, vpisan: number) => (await shraniSpominVmesnika({ osnutek: besedilo, vpisan }, token, dir)).osnutek;
+    const prej = Date.now();
+    await pozabiSpominVmesnika(token, dir, prej - 10);
+    const prava = Date.now;
+    let premik = -3_600_000; // enakomerna ura (performance.now) se ne premakne
+    t.after(() => void (Date.now = prava));
+    Date.now = () => prava() + premik;
+    assert.equal(await osnutek("skrivno", prej - 20 + premik), "");
+    assert.equal(await osnutek("novo", prej - 5 + premik), "novo");
+    premik -= 3_600_000; // se enkrat; vmes je bil zapis
+    assert.equal(await osnutek("starejse", prej - 7 + premik), "novo");
+    premik = 3_600_000; // naprej ali spanje
+    assert.equal(await osnutek("starejse", prej - 7 + premik), "novo");
+    assert.equal(await osnutek("najnovejse", prej - 4 + premik), "najnovejse");
+    const stikalo = async (zapomni: boolean, vpisan: number) => (await shraniSpominVmesnika({ zapomni, vpisan }, token, dir)).zapomni;
+    assert.equal(await stikalo(true, prej - 20 + premik), true);
+    premik = 0;
+    assert.deepEqual([await stikalo(false, prej - 30), await stikalo(false, prej - 10)], [true, false], "starejsi in novejsi izklop");
   });
   it("pregled velikega popravka je omejen tudi pri neveljavnih kljucih", () => {
     const drsniki: Record<string, number> = {};
@@ -215,15 +367,17 @@ describe("NALOGA-58 tocka 4: stikalo in »Pozabi«", () => {
     const { dir, token } = await nova();
     await shraniSpominVmesnika({ stran: "pogovor", osnutek: "skrivni osnutek", drsniki: { imenik: 5 }, filtri: { "klici.filter": "nujno" } }, token, dir);
     await writeFile(path.join(dir, DATOTEKA_OKNA), "{}");
-    await pozabiSpominVmesnika(token, dir);
-    assert.deepEqual(await preberiSpominVmesnika(token, dir), prazenSpomin(true));
+    const klik = Date.now();
+    await pozabiSpominVmesnika(token, dir, klik);
+    assert.deepEqual(await preberiSpominVmesnika(token, dir), prazenSpomin(true, { izbrisano: klik }));
     assert.doesNotMatch(await readFile(path.join(dir, DATOTEKA_SPOMINA), "utf8"), /skrivni osnutek/);
     await assert.rejects(stat(path.join(dir, DATOTEKA_OKNA)), { code: "ENOENT" });
   });
   it("»Pozabi« pri izklopljenem stikalu stikalo pusti izklopljeno", async () => {
     const { dir, token } = await nova();
     await shraniSpominVmesnika({ zapomni: false }, token, dir);
-    assert.deepEqual(await pozabiSpominVmesnika(token, dir), prazenSpomin(false));
+    const klik = Date.now();
+    assert.deepEqual(await pozabiSpominVmesnika(token, dir, klik), prazenSpomin(false, { izbrisano: klik }));
     assert.equal((await preberiSpominVmesnika(token, dir)).zapomni, false);
   });
   it("izklop v brskalniku odstrani samo zapomnjena podokna (tema, meni ostanejo)", () => {

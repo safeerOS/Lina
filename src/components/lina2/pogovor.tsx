@@ -27,8 +27,8 @@ import { UcenjeIzkusenjKartica } from "./ucenje-izkusenj-kartica.tsx";
 import { odpriSnemanje, type Zaklep } from "./odpiranje-mikrofona.ts";
 import { kopirajBesedilo } from "@/lib/lina/odlozisca.ts";
 import { oznakaMozganov } from "./izbira-mozganov.tsx";
+import { NAJDALJSI_OSNUTEK } from "@/lib/lina/spomin-vmesnika.ts";
 import { naloziSpomin, zapomniSi } from "./spomin.ts";
-import { DOGODEK_POZABI } from "@/lib/lina/spomin-vmesnika.ts";
 import { t2, type Beseda2 } from "./besedila.ts";
 import { sejaZaOdpri, sejeIzStanja } from "@/lib/lina/seje.ts";
 import { stavekDejanja } from "@/lib/lina/stavek-dejanja.ts";
@@ -521,12 +521,18 @@ export function AsistentPanel({
 
   // NALOGA-58: nedokoncan osnutek prezivi zapiranje Line; po poslanem sporocilu je prazen (zapis ""), »Pozabi« ga izbrise.
   const osnutekNalozen = useRef(false);
+  // Obnovljenega besedila ne zapise nazaj: ni nov vpis, druga stran iste Line pa ga je medtem morda pozabila ali pisala naprej.
+  const obnovljen = useRef<string | null>(null);
   useEffect(() => {
     let zivo = true;
     void naloziSpomin().then((sp) => {
       if (!zivo) return;
-      if (sp.osnutek) setBesedilo((prej) => prej || sp.osnutek);
       osnutekNalozen.current = true;
+      if (polje.current?.value) zapomniSi({ osnutek: polje.current.value }); // vpisano med nalaganjem
+      else if (sp.osnutek) {
+        obnovljen.current = sp.osnutek;
+        setBesedilo((prej) => prej || sp.osnutek);
+      }
       // U1: samo po posodobitvi Line se enkrat odpre ista seja nalog; »Nova naloga« ima prednost
       if (!kompakt && !sejaObnovljena) {
         sejaObnovljena = true;
@@ -538,18 +544,16 @@ export function AsistentPanel({
     };
   }, []);
   useEffect(() => {
-    if (osnutekNalozen.current) zapomniSi({ osnutek: besedilo });
+    if (osnutekNalozen.current && besedilo !== obnovljen.current) {
+      obnovljen.current = null;
+      zapomniSi({ osnutek: besedilo });
+    }
     const el = polje.current;
     if (!kompakt && el) {
       el.style.height = "auto";
       el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
     }
   }, [besedilo, kompakt]);
-  useEffect(() => {
-    const pozabi = () => setBesedilo("");
-    window.addEventListener(DOGODEK_POZABI, pozabi);
-    return () => window.removeEventListener(DOGODEK_POZABI, pozabi);
-  }, []);
 
   useEffect(() => {
     ziv.current = true;
@@ -1804,7 +1808,7 @@ export function AsistentPanel({
                 ref={polje}
                 value={besedilo}
                 rows={1}
-                maxLength={90_000}
+                maxLength={NAJDALJSI_OSNUTEK}
                 aria-label={t("pogovorPolje")}
                 aria-keyshortcuts={ARIA_BLIZNJICA_UKAZA}
                 data-ukazno-polje=""

@@ -53,7 +53,8 @@ const FILTRI_KLICEV = ["vsi", "nepreverjeni", "telefon", "racunalnik", "nujno"] 
 type FilterKlicev = (typeof FILTRI_KLICEV)[number];
 
 export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vdelanProps, zacetniKlic = null, onVAsistentko }: Props) {
-  const [filter, setFilter] = useState<FilterKlicev>("vsi");
+  const [izbranFilter, setFilter] = useState<FilterKlicev | null>(null);
+  const filter = izbranFilter ?? "vsi";
   const [iskanje, setIskanje] = useState("");
   const [odprtiPrepisi, setOdprtiPrepisi] = useState<Record<string, boolean>>(() => (zacetniKlic ? { [zacetniKlic]: true } : {}));
   const vrsticaIzbranega = useRef<HTMLLIElement>(null);
@@ -123,7 +124,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
     void naloziSpomin().then((sp) => {
       if (!zivo) return;
       const f = sp.filtri["klici.filter"];
-      if (FILTRI_KLICEV.includes(f as FilterKlicev)) setFilter(f as FilterKlicev);
+      if (FILTRI_KLICEV.includes(f as FilterKlicev)) setFilter((prej) => prej ?? (f as FilterKlicev)); // izbira med nalaganjem ostane
       if (sp.filtri["klici.kratki"] === "1") setKratkiKlici(true);
       setFilterNalozen(true);
     });

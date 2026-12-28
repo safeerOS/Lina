@@ -6,7 +6,7 @@ import { readFile, unlink } from "node:fs/promises";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
 import { resolveDataDir, writeJson } from "./store.server.ts";
-import { DATOTEKA_OKNA, DATOTEKA_SPOMINA, prazenSpomin, razberiSpomin, uporabiPopravek, type SpominVmesnika } from "./spomin-vmesnika.ts";
+import { DATOTEKA_OKNA, DATOTEKA_SPOMINA, pozabiSpomin, prazenSpomin, razberiSpomin, uporabiPopravek, type SpominVmesnika } from "./spomin-vmesnika.ts";
 
 /** U1: znak »po posodobitvi odpri pogovor«. */
 const DATOTEKA_ODPRI = "posodobitev-odpri.json";
@@ -17,6 +17,24 @@ function zaporedno<T>(root: string, delo: () => Promise<T>): Promise<T> {
   const zdaj = prej.then(delo, delo);
   vrste.set(root, zdaj.catch(() => undefined));
   return zdaj;
+}
+
+/** Ura racunalnika proti enakomerni uri (ms), ki je prestavitev ure in spanje ne premakneta; ob zadnjem zapisu, po mapi podatkov. */
+const odmikUre = () => Date.now() - performance.now();
+const odmikZapisa = new Map<string, number>();
+
+/** Shranjeni casi po zdajsnji uri racunalnika, kot jih izracuna odjemalec (spomin-odjemalec.ts). */
+// shortcut: po ponovnem zagonu streznika odmik ni znan in velja cas iz datoteke; ce bi motilo, zapisi v datoteko se uro od zagona racunalnika
+function poZdajsnjiUri(root: string, z: unknown): unknown {
+  const premik = Math.round(odmikUre() - (odmikZapisa.get(root) ?? odmikUre()));
+  const { vpisan, izbrisano, stikalo } = (z ?? {}) as Record<string, unknown>;
+  // pod sekundo je sum merjenja (Date.now je zaokrozen na milisekundo)
+  return Math.abs(premik) < 1000 || typeof vpisan !== "number" ? z : { ...(z as object), vpisan: vpisan + premik, izbrisano: Number(izbrisano) + premik, stikalo: Number(stikalo) + premik };
+}
+
+async function zapisi(root: string, spomin: SpominVmesnika): Promise<void> {
+  await writeJson(root, DATOTEKA_SPOMINA, spomin);
+  odmikZapisa.set(root, odmikUre());
 }
 
 /**
@@ -33,7 +51,7 @@ async function beri(root: string): Promise<{ spomin: SpominVmesnika; neberljiv: 
   }
   try {
     const z: unknown = JSON.parse(besedilo);
-    return { spomin: razberiSpomin(z === null ? "pokvarjen" : z), neberljiv: false };
+    return { spomin: razberiSpomin(z === null ? "pokvarjen" : poZdajsnjiUri(root, z)), neberljiv: false };
   } catch {
     return { spomin: prazenSpomin(false), neberljiv: false };
   }
@@ -73,19 +91,19 @@ export async function shraniSpominVmesnika(popravek: unknown, token: string | nu
   await requireOwner(token, root);
   return zaporedno(root, async () => {
     const izklop = !!popravek && typeof popravek === "object" && (popravek as { zapomni?: unknown }).zapomni === false;
-    // Izrecen izklop ne potrebuje starega zapisa: zapise cist izklop tudi cez neberljivo ali pokvarjeno datoteko.
-    const star = izklop ? prazenSpomin(false) : await beriZaZapis(root);
+    // Izrecen izklop se zapise tudi cez neberljivo ali pokvarjeno datoteko.
+    const star = izklop ? (await beri(root)).spomin : await beriZaZapis(root);
     const nov = uporabiPopravek(star, popravek);
     // Najprej stikalo na disk, sele nato brisanje okna: lupina pred zapisom okna bere stikalo (pregled N2).
-    if (izklop || JSON.stringify(nov) !== JSON.stringify(star)) await writeJson(root, DATOTEKA_SPOMINA, nov);
+    if (izklop || JSON.stringify(nov) !== JSON.stringify(star)) await zapisi(root, nov);
     // Stikalo je ze izklopljeno na disku; lupina pri izklopu okna ne bere ne pise, zato napaka brisanja izklopa ne razveljavi.
-    if (!nov.zapomni) await odstraniOkno(root).catch(() => undefined);
+    if (izklop || !nov.zapomni) await odstraniOkno(root).catch(() => undefined);
     return nov;
   });
 }
 
-/** »Pozabi«: izbrise vse zapomnjeno (tudi okno lupine); stikalo ostane, kot je. Seja (piskotek) ostane. */
-export async function pozabiSpominVmesnika(token: string | null, dir?: string): Promise<SpominVmesnika> {
+/** »Pozabi« (`klik`: cas klika, ms): izbrise vse zapomnjeno (tudi okno lupine); stikalo ostane, kot je. Seja (piskotek) ostane. */
+export async function pozabiSpominVmesnika(token: string | null, dir?: string, klik?: unknown): Promise<SpominVmesnika> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   return zaporedno(root, async () => {
@@ -95,8 +113,8 @@ export async function pozabiSpominVmesnika(token: string | null, dir?: string): 
       import("./opazovanje.server.ts").then((m) => m.pozabiPovzetke(root)),
       import("./predlogi.server.ts").then((m) => m.pozabiProfilPredlogov(root)),
       (async () => {
-        const nov = prazenSpomin((await beriZaZapis(root)).zapomni);
-        await writeJson(root, DATOTEKA_SPOMINA, nov);
+        const nov = pozabiSpomin(await beriZaZapis(root), klik);
+        await zapisi(root, nov);
         await odstraniOkno(root);
         return nov;
       })(),

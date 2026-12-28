@@ -4,6 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
 import { test } from "node:test";
 import { t2 } from "./besedila.ts";
 import { ciljKlikaObvestila, idElementaVprasanja, ID_NADZORA_ZANKE, izidOdgovora, moznostiObvestila, poisciKarticoZaslona, pokaziKartico, uskladiObvestila, zeOdgovorjeno, type ObvestiloNamizja } from "./obvestila-vprasanj.ts";
@@ -87,12 +88,25 @@ test("skok oznaci in fokusira TO kartico, oznaka po 2 s izgine", (t) => {
     assert.ok(readFileSync(new URL(`./${ime}.tsx`, import.meta.url), "utf8").includes(klic!), ime);
 });
 
+test("ponovni skok na isto kartico podaljsa poudarek; vsaka kartica ima svojega", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const kartica = () => ({ dataset: {} as Record<string, string>, scrollIntoView() {}, focus() {} });
+  const [a, b] = [kartica(), kartica()];
+  const skoci = (e: ReturnType<typeof kartica>) => pokaziKartico(e as unknown as HTMLElement);
+  skoci(a);
+  t.mock.timers.tick(1500);
+  skoci(a);
+  skoci(b);
+  t.mock.timers.tick(1999);
+  assert.deepEqual([a.dataset, b.dataset], [{ poudarek: "" }, { poudarek: "" }]);
+  t.mock.timers.tick(1);
+  assert.deepEqual([a.dataset, b.dataset], [{}, {}]);
+});
+
 test("kar odpre doloceno vsebino, prezre zapomnjeni polozaj strani: obnova drsnika pride za skokom in bi ga prestavila drugam", () => {
   const okvir = readFileSync(new URL("./okvir.tsx", import.meta.url), "utf8");
-  const pojdi = /\n  function pojdi\(cilj: Stran, skok = false\) \{([\s\S]*?)\n  \}/.exec(okvir)?.[1] ?? "";
-  assert.ok(pojdi.indexOf("if (skok) drsniki.current[v] = 0;") >= 0 && pojdi.indexOf("if (skok)") < pojdi.indexOf("obnoviDrsnik(v)"), "pozaba pred obnovo");
   // vsak klic s svojo okolico: enaka vrstica drugje bi sicer skrila klic brez skoka
-  for (const klic of ['pojdi("klic", true)', 'setOdpriSejo(Date.now());\n    pojdi("racunalnik", true)', 'pojdi("domov", true);\n    setOdpriPozornost(', "pojdi(ciljKlikaObvestila(zaslon), true)", 'setNovaNaloga(Date.now()); pojdi("racunalnik", true)', 'if (aktivnaStran !== "domov") pojdi("domov", true);\n                setOdpriPozornost(', 'pojdi(z, z === "racunalnik")'])
+  for (const klic of ['setIzbranKlic(sid);\n    pojdi("klic", true)', ': t2("obvestilaNic")} onClick={() => pojdi("klic", true)}>', 'setOdpriSejo(Date.now());\n    pojdi("racunalnik", true)', 'pojdi("domov", true);\n    setOdpriPozornost(', "pojdi(ciljKlikaObvestila(zaslon), true)", 'setNovaNaloga(Date.now()); pojdi("racunalnik", true)', 'if (aktivnaStran !== "domov") pojdi("domov", true);\n                setOdpriPozornost(', 'pojdi(z, z === "racunalnik" || z === "klic")'])
     assert.ok(okvir.includes(klic), klic);
   assert.doesNotMatch(okvir, /pojdiRef\.current\("domov"\)/, "tudi obvestilo o posodobitvi pokaze pas na vrhu Domova");
 });
@@ -113,6 +127,41 @@ test("obnova polozaja strani: meni in zagon ga vrneta, sidro ali druga stran v v
   assert.deepEqual(pomiki("", ""), [0, 700], "zagon: naslov je prazen, Lina se vrne na staro mesto");
   assert.deepEqual(pomiki("#nastavitve", "#nast-mozgani"), [0], "»Kaj potrebuje tebe« in izbira mozganov odpreta razdelek s sidrom");
   assert.deepEqual(pomiki("#nastavitve", "#domov"), [0], "vmes odprta druga stran");
+});
+
+test("skok pozabi stari polozaj tudi v shrambi; pocasi nalozen spomin ne prestavi strani, ki jo je lastnik ze odprl", () => {
+  const okvir = readFileSync(new URL("./okvir.tsx", import.meta.url), "utf8");
+  const pojdi = /\n  function pojdi\(cilj: Stran, skok = false\) \{([\s\S]*?)\n  \}/.exec(okvir)?.[1] ?? "";
+  const [, prej, obNalozenem] = /\n  useEffect\(\(\) => \{((?:(?!\n  \}, )[\s\S])*?)\n    void naloziSpomin\(\)\.then\(\(sp\) => \{([\s\S]*?)\n    \}\);/.exec(okvir) ?? [];
+  // zagon Line: spomin pozna Nastavitve na 700 in Klice na 233; kliki se zgodijo, preden se nalozi
+  const strani = ["domov", "klic", "nastavitve"];
+  const zagon = (naslov: string, kliki: Array<[string, boolean]> = [], pozneje: Array<[string, boolean]> = [], sidro = "") => {
+    let hash = naslov.startsWith("#") ? naslov : "";
+    const window = { location: { search: naslov.startsWith("?") ? naslov : "", get hash() { return hash; }, set hash(v: string) { hash = `#${v}`; } } };
+    const [drsniki, prikazana, shranjeno, obnovljeno]: [{ current: Record<string, number> }, { current: string }, object[], Array<[string, number]>] = [{ current: {} }, { current: strani.find((s) => [`#${s}`, `?stran=${s}`].includes(naslov)) ?? "domov" }, [], []];
+    const okolje = {
+      window, drsniki, prikazana, aktivnaStran: prikazana.current, spominNalozen: { current: false }, preskociObisk: { current: null }, nacin: "", veljavnaStran: (c: string) => c, zapomniSi: (p: object) => shranjeno.push(p),
+      setStran: (v: string) => { prikazana.current = v; }, obnoviDrsnik: (v: string) => obnovljeno.push([v, drsniki.current[v] ?? 0]),
+    };
+    const pozeni = (telo: string, se: object) => new Function(...Object.keys({ ...okolje, ...se }), `return ${stripTypeScriptTypes(`(() => {${telo}\n})()`)}`)(...Object.values({ ...okolje, ...se }));
+    const nalozi = pozeni(`${prej}\nreturn (sp) => {${obNalozenem}\n};`, {});
+    for (const [cilj, skok] of kliki) pozeni(pojdi, { cilj, skok });
+    if (sidro) window.location.hash = sidro;
+    nalozi({ stran: "nastavitve", drsniki: { nastavitve: 700, klic: 233 } });
+    for (const [cilj, skok] of pozneje) pozeni(pojdi, { cilj, skok });
+    return { stran: prikazana.current, shranjeno, obnovljeno, drsniki: drsniki.current };
+  };
+  assert.deepEqual(zagon(""), { stran: "nastavitve", shranjeno: [], obnovljeno: [["nastavitve", 700]], drsniki: { nastavitve: 700, klic: 233 } }, "brez izbire: kjer je lastnik ostal");
+  assert.deepEqual(zagon("", [["klic", false]]), { stran: "klic", shranjeno: [{ stran: "klic" }], obnovljeno: [["klic", 0]], drsniki: { nastavitve: 700, klic: 233 } }, "klik v meniju med nalaganjem");
+  assert.deepEqual([zagon("", [["domov", false]]).stran, zagon("", [["domov", false]]).shranjeno], ["domov", [{ stran: "domov" }]], "tudi klik na stran, ki je ze odprta");
+  assert.deepEqual(zagon("", [["klic", true]]), { stran: "klic", shranjeno: [{ drsniki: { klic: 0 } }, { stran: "klic" }], obnovljeno: [["klic", 0]], drsniki: { nastavitve: 700, klic: 0 } }, "skok: stari polozaj je pozabljen tudi v shrambi");
+  for (const oblika of ["#", "?stran="]) {
+    assert.deepEqual([zagon(`${oblika}klic`).stran, zagon(`${oblika}klic`).shranjeno], ["klic", [{ stran: "klic" }]], "izrecen zacetek je stran, kjer je lastnik zdaj");
+    assert.deepEqual([zagon(`${oblika}neznano`).stran, zagon(`${oblika}neznano`).shranjeno], ["domov", []], "neznan naslov pokaze Domov, zapomnjene strani pa ne prepise");
+  }
+  assert.deepEqual(zagon("#neznano", [["klic", false]]).shranjeno, [{ stran: "klic" }], "klik po neznanem naslovu je izbira");
+  for (const izbrano of [zagon("", [["nastavitve", false]], [], "podokno"), zagon("#nastavitve", [], [], "podokno")]) assert.deepEqual([izbrano.stran, izbrano.shranjeno], ["nastavitve", [{ stran: "nastavitve" }]], "sidro znotraj strani izbire ne prekrije");
+  assert.deepEqual(zagon("", [], [["klic", false], ["klic", true]]).obnovljeno, [["nastavitve", 700], ["klic", 233], ["klic", 0]], "po nalaganju: meni vrne polozaj, skok ga pozabi pred obnovo");
 });
 
 test("izid po odgovoru pride iz zapisa na strezniku, ne iz kliknjenega gumba", () => {

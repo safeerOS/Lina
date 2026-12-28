@@ -140,14 +140,17 @@ export function Lina2Okvir(props: Props) {
   const preskociObisk = useRef<string | null>(aktivnaStran);
   const drsniki = useRef<Record<string, number>>({});
   useEffect(() => {
-    const izrecno = window.location.hash.length > 1 || new URLSearchParams(window.location.search).has("stran");
     let ziv = true;
+    const naslov = window.location.hash;
+    const vNaslovu = [naslov.slice(1), new URLSearchParams(window.location.search).get("stran")];
     void naloziSpomin().then((sp) => {
       if (!ziv) return;
-      drsniki.current = { ...sp.drsniki };
+      drsniki.current = { ...sp.drsniki, ...drsniki.current };
       spominNalozen.current = true;
       const cilj = sp.stran as Stran | null;
-      if (!izrecno && cilj && veljavnaStran(cilj, nacin) === cilj) {
+      // stran, ki jo je lastnik izbral z naslovom okna ali s klikom med nalaganjem, ima prednost; neznan naslov ni izbira in spomina ne prepise
+      if (vNaslovu.includes(aktivnaStran) || window.location.hash !== naslov) zapomniSi({ stran: prikazana.current });
+      else if (!vNaslovu.some(Boolean) && cilj && veljavnaStran(cilj, nacin) === cilj) {
         if (cilj !== prikazana.current) preskociObisk.current = cilj;
         setStran(cilj);
         obnoviDrsnik(cilj);
@@ -452,7 +455,10 @@ export function Lina2Okvir(props: Props) {
   /** skok: odpre doloceno vsebino (klic, vprasanje, polje); zapomnjeni polozaj strani je ne sme preglasiti, obnova pride sele za pomikom nanjo */
   function pojdi(cilj: Stran, skok = false) {
     const v = veljavnaStran(cilj, nacin);
-    if (skok) drsniki.current[v] = 0;
+    if (skok) {
+      drsniki.current[v] = 0;
+      zapomniSi({ drsniki: { [v]: 0 } }); // sicer se po ponovnem zagonu vrne stari polozaj
+    }
     setStran(v);
     if (typeof window !== "undefined") {
       try {
@@ -703,7 +709,7 @@ export function Lina2Okvir(props: Props) {
               }}
             />
             <div className="lina2-vrh-desno">
-              <button type="button" className="lina2-ikona-gumb lina2-zvonec" aria-label={`${t2("obvestilaAria")}: ${novihKlicev > 0 ? `${novihKlicev} ${t2("obvestilaKlici")}` : t2("obvestilaNic")}`} title={novihKlicev > 0 ? `${novihKlicev} ${t2("obvestilaKlici")}` : t2("obvestilaNic")} onClick={() => pojdi("klic")}>
+              <button type="button" className="lina2-ikona-gumb lina2-zvonec" aria-label={`${t2("obvestilaAria")}: ${novihKlicev > 0 ? `${novihKlicev} ${t2("obvestilaKlici")}` : t2("obvestilaNic")}`} title={novihKlicev > 0 ? `${novihKlicev} ${t2("obvestilaKlici")}` : t2("obvestilaNic")} onClick={() => pojdi("klic", true)}>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0" />
                 </svg>
@@ -731,8 +737,8 @@ export function Lina2Okvir(props: Props) {
                 calls={klici}
                 podjetje={props.line.catalog.company.name}
                 linija={oznaka}
-                // gumb na Domovu odpre Naloge zaradi »Nova naloga« ali tega, kar caka: oboje je na vrhu
-                onOdpri={(z) => (jeStran(z, nacin) ? pojdi(z, z === "racunalnik") : undefined)}
+                // gumb na Domovu odpre Naloge zaradi »Nova naloga« ali tega, kar caka, Klice zaradi novih: vse to je na vrhu
+                onOdpri={(z) => (jeStran(z, nacin) ? pojdi(z, z === "racunalnik" || z === "klic") : undefined)}
                 brain={props.brain}
                 ukaz={ukaz}
                 glas={glas}
