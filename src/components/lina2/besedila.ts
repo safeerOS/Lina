@@ -1086,7 +1086,6 @@ export const sl2 = {
   // 0.2.64 (C2, C4): branje za nalogo in vprasanje v cloveskem jeziku
   orkDovoliBranje: "Dovoli branje za to nalogo",
   orkDovoliBranjeNamig: "Do konca te naloge brez vprašanja samo seznami in velikosti datotek, map in diskov. Vsebino datotek, brisanje, pisanje, omrežje in sudo Lina še vedno vpraša.",
-  vaNeznanUkaz: "ukaz, ki ni samo branje",
   // 0.2.64 sklop D: vmesnik
   kliciVAsistentki: "Odpri v asistentki",
   kliciOsnutek: "Klic: {glava}. Klicatelj je sporočil: »{sporocilo}« Pripravi predlog odgovora.",
@@ -2197,7 +2196,6 @@ export const en2: { [K in Beseda2]: string } = {
   navRazlicica: "Lina {r}",
   orkDovoliBranje: "Allow reading for this task",
   orkDovoliBranjeNamig: "Until this task ends, only lists and sizes of files, folders and disks run without asking. Lina still asks before file contents, deleting, writing, network and sudo.",
-  vaNeznanUkaz: "a command that does more than read",
   kliciVAsistentki: "Open in the assistant",
   kliciOsnutek: "Call: {glava}. The caller said: »{sporocilo}« Draft a reply.",
   kliciAkcijaNarocilo: "Order",

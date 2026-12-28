@@ -2,6 +2,8 @@
  * Besedila vmesnika. sl je slovenscina, en je anglescina in taka tudi ostane.
  * t() privzeto vrne slovenscino.
  */
+import type { RazlogNevarnosti } from "./vprasanja-agentov.ts";
+
 export const sl = {
     povprasevanje:
       "Po oddaji povpraševanja bo sodelavec povpraševanje preveril in vam v najkrajšem možnem času poslal ponudbo.",
@@ -1462,13 +1464,17 @@ export const sl = {
   vaRsudo: "sudo",
   vaRomrezje: "omrežje",
   vaRnamescanje: "nameščanje",
-  vaRzunajMape: "pisanje zunaj mape",
+  vaRzunajMape: "zunaj mape naloge",
+  vaRobcutljivaPot: "občutljiva pot",
+  vaRskrivnosti: "ključi ali gesla",
   vaRsestavljen: "sestavljen ukaz",
   vaRneznano: "neznano orodje",
+  vaRniSamoBranje: "ukaz, ki ni samo branje",
+  vaRniVsakdanji: "ukaz, ki ni med vsakdanjimi",
   vaRagentova: "agentova datoteka",
   vaRsumljiva: "sumljiva vsebina datoteke",
   vaAgentova: "To datoteko je v tej nalogi ustvaril ali spremenil agent (korakov nazaj: {n}).",
-  vaRnastavitve: "nastavitve agenta ali gita",
+  vaRnastavitve: "nastavitve agenta, gita ali gradnje",
   vaOdrezano: "Vnos je predolg za prikaz: Lina ga lahko samo zavrne.",
   agNaslov: "Agenti na računalniku",
   agNamig: "Lina odpre izbranega agenta v terminalu v izbrani mapi z vašo nalogo. Dodelitev je vaša potrditev za en zagon: ob izbranem času ali ko konča druga naloga ga Lina zažene sama, če se agent, mapa in besedilo niso spremenili.",
@@ -3430,13 +3436,17 @@ export const en: { [K in Beseda]: string } = {
   vaRsudo: "sudo",
   vaRomrezje: "network",
   vaRnamescanje: "installing",
-  vaRzunajMape: "writing outside the folder",
+  vaRzunajMape: "outside the task folder",
+  vaRobcutljivaPot: "sensitive path",
+  vaRskrivnosti: "keys or passwords",
   vaRsestavljen: "compound command",
   vaRneznano: "unknown tool",
+  vaRniSamoBranje: "a command that does more than read",
+  vaRniVsakdanji: "not an everyday command",
   vaRagentova: "file written by the agent",
   vaRsumljiva: "suspicious file content",
   vaAgentova: "The agent created or changed this file in this task (steps ago: {n}).",
-  vaRnastavitve: "agent or git settings",
+  vaRnastavitve: "agent, git or build settings",
   vaOdrezano: "The input is too long to show in full: Lina can only deny it.",
   agNaslov: "Agents on this computer",
   agNamig: "Lina opens the chosen agent in a terminal in the chosen folder with your task. Assigning is your approval for one run: at the chosen time or when another task finishes, Lina starts it on her own if the agent, folder and text have not changed.",
@@ -3994,6 +4004,16 @@ export function lokalizacija(j: Jezik = trenutniJezik): string {
 export function t(kljuc: Beseda, jezik: Jezik = trenutniJezik): string {
   return besedila[jezik][kljuc];
 }
+
+const RAZLOGI: Record<RazlogNevarnosti, Beseda> = {
+  brisanje: "vaRbrisanje", "git-push": "vaRgitPush", sudo: "vaRsudo", omrezje: "vaRomrezje", namescanje: "vaRnamescanje",
+  "zunaj-mape": "vaRzunajMape", "obcutljiva-pot": "vaRobcutljivaPot", nastavitve: "vaRnastavitve", skrivnosti: "vaRskrivnosti", sestavljen: "vaRsestavljen", neznano: "vaRneznano",
+  "agentova-datoteka": "vaRagentova", "sumljiva-vsebina": "vaRsumljiva",
+};
+const NEZNAN_UKAZ: Readonly<Record<string, Beseda>> = { kernel_ukaz: "vaRniSamoBranje", Bash: "vaRniVsakdanji" };
+/** Razlogi oznake »Nevarno« z istimi besedami na kartici in v pogovoru. */
+export const razlogiZBesedo = (razlogi: readonly RazlogNevarnosti[], orodje: string, jezik: Jezik = trenutniJezik): string =>
+  razlogi.map((r) => t((r === "neznano" && NEZNAN_UKAZ[orodje]) || RAZLOGI[r], jezik)).join(", ");
 
 /** Za dele streznika, ki jezika uporabnika ne poznajo (t bi tam vedno vrnil privzetega): sporocilo z naslednjim korakom v obeh. */
 export const vObehJezikih = (kljuc: Beseda) => `${t(kljuc, "sl")}\n${t(kljuc, "en")}`;

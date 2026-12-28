@@ -13,6 +13,7 @@ import path from "node:path";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
 import { jeBralniUkaz, jeMerilniUkaz } from "./stavek-dejanja.ts";
 import { sumljivZapis } from "./sumljiva-vsebina.ts";
+import { besedeBash, deliPoti, jeSkrivnostna, jeVsakdanjiUkaz, jeZunaj, nisoPoti, potiVzorcev, vzorciRg } from "./vsakdanji-ukaz.ts";
 
 /** Ime MCP streznika (ne »lina«: to je kanal Claude Code, IME_KANALA). Samo crke, da ga Claude Code ne preimenuje v imenu orodja. */
 export const IME_STREZNIKA_VPRASANJ = "linavprasanja";
@@ -101,7 +102,7 @@ export class VnosZaslona {
 }
 
 export type Odlocitev = "dovoli" | "zavrni";
-export type RazlogNevarnosti = "brisanje" | "git-push" | "sudo" | "omrezje" | "namescanje" | "zunaj-mape" | "nastavitve" | "sestavljen" | "neznano" | "agentova-datoteka" | "sumljiva-vsebina";
+export type RazlogNevarnosti = "brisanje" | "git-push" | "sudo" | "omrezje" | "namescanje" | "zunaj-mape" | "obcutljiva-pot" | "nastavitve" | "skrivnosti" | "sestavljen" | "neznano" | "agentova-datoteka" | "sumljiva-vsebina";
 
 export class VprasanjeNapaka extends Error {
   readonly razlog: "ni-vprasanja" | "zgostitev" | "geslo" | "oblika" | "odrezano" | "telefon-ne-dovoli" | "kdo";
@@ -135,12 +136,39 @@ export function argvClaudeVLini(poziv: string, mcpKonfig: string): string[] {
 }
 
 const BRISANJE = /(^|[\s;&|(`$\\/"'])(rm|rmdir|unlink|shred|truncate|dd|wipefs|mkfs[.\w]*)(\s|$)|\s-delete\b|\bgit\s+(clean|reset\s+--hard|checkout\s+--|restore)\b|(^|\s)mv\s/;
-const PUSH = /\bgit\b[^\n]*\bpush\b/;
+/** »git ... push« v isti vrstici neberljivega ukaza, razen »git stash push«; brez vzorca »git.*push«, ki je na dolgem vnosu kvadraten. */
+const jePush = (c: string) => c.split("\n").some((v) => /(?<!\bstash\s)\bpush\b/.test(v.slice(v.search(/\bgit\b|$/))));
 const SUDO = /(^|[\s;&|(`$\\/])(sudo|su|doas|pkexec|run0)(\s|$)/;
 const OMREZJE = /(^|[\s;&|(`$\\/])(curl|wget|nc|ncat|netcat|ssh|scp|rsync|sftp|ftp|telnet|socat|gh)(\s|$)|https?:\/\//;
 const NAMESCANJE = /\b(npm|pnpm|yarn|bun)\s+(i|install|add|ci)\b|\bnpx\b|\b(pip3?|pipx|uv)\s+(install|add)\b|\b(apt|apt-get|dnf|yum|pacman|snap|flatpak|brew|cargo|go)\s+(install|get|-S)\b|\bdpkg\s+-i\b/;
 /** Lupina v lupini, tolmaci, preusmeritve in verige: vsebine ne moremo zanesljivo razbrati, zato vedno nevarno. */
-const SESTAVLJEN = /[|;&`<>]|\$\(|\b(bash|sh|zsh|dash|fish|eval|exec|xargs|tee|env|python\d*|node|perl|ruby|php|deno|lua)\b|\b(awk|gawk|sed\s+-i|find\b.*-exec)\b|(^|\s)(-c|-e)\s/;
+const SESTAVLJEN = /[|;&`<>\n]|\$\(|(?<!\.)\b(bash|sh|zsh|dash|fish|eval|exec|xargs|tee|env|python\d*|node|perl|ruby|php|deno|lua)\b|\b(awk|gawk|sed\s+-i)\b|\s-(?:exec|ok)(?:dir)?\b|(^|\s)(-c|-e)\s/;
+/** Besede ukaza, ki ni na seznamu vsakdanjih in nima drugega razloga: lastniku povedo, zakaj je oznacen. */
+type Razlogi = readonly (readonly [RazlogNevarnosti, RegExp])[];
+const BESEDE_RAZLOGA: Razlogi = [
+  ["brisanje", /^(?:delete|destroy|drop|dropdb|purge|prune|remove|rm|uninstall|reset|flushall|clear|expire|wipe|erase|--delete)$/],
+  ["omrezje", /^(?:publish|unpublish|push|deploy|apply|upload|release|login|fetch|pull|clone)$/],
+  ["namescanje", /^(?:install|upgrade)$/],
+];
+/** Pri gitu odloca podukaz: »reset« v sporocilu ali za »--grep« ni brisanje, »apply« ni mreza. */
+const RAZLOGI_GITA: Razlogi = [
+  ["git-push", /^(?:push|send-pack|subtree push)(?= |$)/],
+  ["brisanje", /^(?:clean|rm|gc|prune|filter-branch|stash (?:drop|clear)|worktree (?:remove|prune)|reflog (?:expire|delete)|remote (?:rm|remove)|submodule deinit|restore(?! (?:--staged|-S)(?: [^-]\S*)+$)|reset(?: \S+)* --(?:hard|merge|keep)|(?:checkout|switch)(?: \S+)* (?:-f|--force|--discard-changes|--|\.)|mv(?: \S+)* (?:-(?=\w*f)\w+|--force)|(?:branch|tag)(?: \S+)* (?:-(?=\w*[dD])\w+|--delete)|update-ref(?: \S+)* -d)(?= |$)/],
+  ["omrezje", /^(?:fetch|pull|clone|ls-remote|remote update|submodule (?:add|update)|lfs|svn|send-email)(?= |$)/],
+];
+/** Podukazi, ki zazenejo ukaz iz svojih argumentov. */
+const ZAGANJA_GIT = /^(?:submodule foreach|bisect run|difftool|mergetool|rebase(?: \S+)* (?:-x|--exec\S*))(?= |$)/;
+/** Podukaz z argumenti, brez splosnih zastavic pred njim (»git -C a push« je »push«), in kar git zazene: nastavitev (-c core.pager=…) ali argumenti podukaza. */
+function beriGit(besede: readonly string[]): { od: number; podukaz: string; zaganja: string[] | null } {
+  const nastavitve: string[] = [];
+  let i = 1;
+  while (besede[i]?.startsWith("-")) {
+    if (besede[i] === "-c") nastavitve.push(besede[i + 1] ?? "");
+    i += /^(?:-[cC]|--git-dir|--work-tree|--namespace)$/.test(besede[i]!) ? 2 : 1;
+  }
+  const podukaz = besede.slice(i).map((b) => b.replace(/\s/g, "_")).join(" "), zaganja = [...nastavitve, ...(ZAGANJA_GIT.test(podukaz) ? besede.slice(i) : [])];
+  return { od: i, podukaz, zaganja: zaganja.length ? zaganja : null };
+}
 const ORODJA_PISANJA = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 const ORODJA_OMREZJA = new Set(["WebFetch", "WebSearch"]);
 const ORODJA_BRANJA = new Set(["Read", "Glob", "Grep", "LS", "kernel_preberi"]);
@@ -154,8 +182,8 @@ const IZVRSLJIVO = /\.(?:sh|bash|zsh|fish|ps1|psm1|bat|cmd|exe|com|py|js|mjs|cjs
 /** Pisanje sem spremeni, kako se agent ali git obnasata pozneje (kljuke, pravila, MCP), zato je vedno nevarno. */
 // NALOGA-97: locilo »/« ali »\« (path.normalize na Windows da »\«; prej na Windows nobena pot ni bila »nastavitve«), brez razlikovanja
 // velikih crk in s pikami/presledki na koncu imena (NTFS ».git. « odpre .git). Na Linuxu je to strozje (vec oznak), nikoli manj.
-// Datoteke, ki jih CI, git, pytest ali orodje okolja izvede pozneje brez imena v ukazu. Ideja: OpenWorker (MIT), coworker/permissions.py.
-const NASTAVITVENE = /(^|[\\/])(\.claude|\.git|\.vscode|\.husky|\.devcontainer|\.circleci|\.github[\\/](workflows|actions))[. ]*([\\/]|$)|(^|[\\/])(\.mcp\.json|CLAUDE\.md|AGENTS\.md|\.envrc|package\.json|\.gitlab-ci\.yml|\.gitattributes|\.pre-commit-config\.yaml|tox\.ini|conftest\.py|pytest\.ini|setup\.py)[. ]*$/i;
+// Datoteke, ki jih CI, git, pytest, gradnja ali orodje okolja izvede pozneje brez imena v ukazu. Ideja: OpenWorker (MIT), coworker/permissions.py.
+const NASTAVITVENE = /(^|[\\/])(\.claude|\.git|\.vscode|\.husky|\.devcontainer|\.circleci|\.cargo|\.github[\\/](workflows|actions))[. ]*([\\/]|$)|(^|[\\/])(\.mcp\.json|CLAUDE\.md|AGENTS\.md|\.envrc|package\.json|\.gitlab-ci\.yml|\.gitattributes|\.pre-commit-config\.yaml|tox\.ini|conftest\.py|pytest\.ini|setup\.py|(?:GNU)?Makefile|[^\\/]+\.mk|CMakeLists\.txt|gradlew(?:\.bat)?|gradle-wrapper\.properties|[^\\/]+\.gradle(?:\.kts)?|build\.rs|\.npmrc|\.(?:eslint|prettier|mocha|babel)rc(?:\.[a-z]+)?|[^\\/]+\.config\.[cm]?[jt]s)[. ]*$/i;
 // NALOGA-97 (slepi pregled): na NTFS ista mapa/datoteka tudi prek toka (».git::$INDEX_ALLOCATION«, »CLAUDE.md::$DATA«) in kratkega imena
 // 8.3 (»GIT~1«, »CLAUDE~1.MD«); ime ni preverljivo, zato je vsak del poti z »:« (razen diska na zacetku) ali »~<stevka>« »nastavitve«
 const NTFS_DRUGO_IME = /:|~\d/;
@@ -169,9 +197,20 @@ function vMapi(p: string, delovna: string): boolean {
   return n === d || n.startsWith(d.endsWith(path.sep) ? d : d + path.sep);
 }
 
+/** Brez delovne mape (orkestrator): domaca kratica, skrite in sistemske poti, ne vsaka datoteka. */
+const jeObcutljiva = (p: string): boolean => /^~|(?:^|\/)\.[^/]/.test(p) || /^\/(?:proc|sys|dev|etc|root|run)(?:\/|$)/.test(path.normalize(p));
+const nizi = (x: unknown): string[] => (typeof x === "string" ? [x] : Array.isArray(x) ? x.filter((y): y is string => typeof y === "string") : []);
+
+/** Poti in vzorci poti, ki jih orodje imenuje. */
+function potiVnosa(orodje: string, vnos: Record<string, unknown>): string[] {
+  const premiki = Array.isArray(vnos.premiki) ? vnos.premiki.flatMap((x: { iz?: unknown; v?: unknown } | null) => [x?.iz, x?.v]) : [];
+  const vzorci = potiVzorcev(nizi(vnos.glob), true).concat(orodje === "Glob" ? potiVzorcev(nizi(vnos.pattern)) : []);
+  return [vnos.file_path, vnos.notebook_path, vnos.path, vnos.pot, vnos.mapa, vnos.viri, vnos.ime, vnos.spreminja, vnos.ustvarja, premiki].flatMap(nizi).concat(vzorci);
+}
+
 /**
- * Oznaka za prikaz in dnevnik, NE odlocitev: vprasanje vedno caka lastnika. Bash: vsak sestavljen ukaz je nevaren (bash -c, xargs,
- * preusmeritve ...), ker zavrnitveni seznam obide ze najmanjsa ovojnica. Pisanje: samo absolutna pot v delovni mapi je varna.
+ * Oznaka za prikaz in dnevnik, NE odlocitev: vprasanje vedno caka lastnika. Bash: brez oznake je samo ukaz z zaprtega seznama vsakdanjih
+ * (vsakdanji-ukaz.ts), ker seznam nevarnih obide ze najmanjsa ovojnica. Pisanje: samo absolutna pot v delovni mapi je varna.
  */
 export function razvrstiDejanje(orodje: string, vnos: Record<string, unknown>, delovna: string): { nevarno: boolean; razlogi: RazlogNevarnosti[] } {
   // zanka je korak ze ocenila sama (oceniKorak) in razlog je v besedilu vprasanja; ni »neznano orodje«
@@ -181,24 +220,39 @@ export function razvrstiDejanje(orodje: string, vnos: Record<string, unknown>, d
   if (jeKernel || orodje === "Bash") {
     const argv = Array.isArray(vnos.ukaz) && vnos.ukaz.every((x) => typeof x === "string") ? (vnos.ukaz as string[]) : [];
     const [bralni, merilni]: boolean[] = [jeBralniUkaz(argv), jeMerilniUkaz(argv)];
-    const c = (jeKernel ? argv.join(" ") : typeof vnos.command === "string" ? vnos.command : "").normalize("NFKC");
-    if (!c) r.add("neznano");
-    if (BRISANJE.test(c)) r.add("brisanje");
-    if (PUSH.test(c)) r.add("git-push");
-    if (SUDO.test(c)) r.add("sudo");
-    if (OMREZJE.test(c)) r.add("omrezje");
-    if (NAMESCANJE.test(c)) r.add("namescanje");
-    // Kernel nima lupine: znaki |, ; in > v argumentu niso veriga; ukaz zunaj bralnega seznama brez drugega razloga ostane označen
-    if (jeKernel ? !bralni && SESTAVLJEN.test(c) : SESTAVLJEN.test(c)) r.add("sestavljen");
-    if (jeKernel && c && !r.size && !bralni) r.add("neznano");
+    const surovo = typeof vnos.command === "string" ? vnos.command : "";
+    const besede = jeKernel ? argv : besedeBash(surovo), git = besede?.[0] === "git" ? beriGit(besede) : null;
+    // git: samo ukaz, ki ga zazene (core.pager='rm -rf a', alias.x='!rm a'); besede sporocila ali iskanega niza niso ukaz.
+    // locilo v prebrani besedi je bilo v narekovajih ali gre v Kernel brez lupine: ni veriga
+    const c = (besede ? (git ? git.zaganja ?? [] : besede).join(" ").replace(/[|;&`<>\n$=!]/g, " ") : surovo).normalize("NFKC");
+    const vsakdanji = !!besede && jeVsakdanjiUkaz(besede);
+    const znan = jeKernel ? bralni : vsakdanji;
+    // vsakdanji ukaz: beseda »rm« ali »curl« v sporocilu ali iskanem nizu ni razlog
+    if (!vsakdanji && git) {
+      for (const [razlog, v] of RAZLOGI_GITA) if (v.test(git.podukaz)) r.add(razlog);
+      if (git.zaganja) r.add("sestavljen");
+    }
+    if (!vsakdanji && (!git || git.zaganja)) {
+      if (BRISANJE.test(c)) r.add("brisanje");
+      if (jePush(c)) r.add("git-push");
+      if (SUDO.test(c)) r.add("sudo");
+      if (OMREZJE.test(c)) r.add("omrezje");
+      if (NAMESCANJE.test(c)) r.add("namescanje");
+      if (SESTAVLJEN.test(c)) r.add("sestavljen");
+      if (!r.size && besede) for (const [razlog, v] of BESEDE_RAZLOGA) if (besede.some((b) => v.test(b))) r.add(razlog);
+    }
+    const niPot = besede ? nisoPoti(besede, git?.od ?? 0) : null, poti = besede?.filter((_, i) => i && !niPot!.has(i));
+    if (!jeKernel && poti?.some((b) => jeZunaj(b, delovna))) r.add("zunaj-mape");
     // vsebina datotek kot pri Read: vsaka pot (tudi po »=« in relativna v podani mapi) mora biti v delovni mapi; brez znane mape je zunaj
     if (jeKernel && bralni && !merilni) {
       const mapa = absolutna(typeof vnos.mapa === "string" ? vnos.mapa : delovna, delovna);
-      const poti = argv.slice(1).map((a) => (a.startsWith("-") ? a.split("=").slice(1).join("=") : a));
-      // orkestrator nima delovne mape: takrat oznaci domaco kratico, skrite in sistemske poti, ne vsake datoteke
-      const obcutljiva = (p: string) => /(?:^|\/)\.[^/]/.test(p) || /^\/(?:proc|sys|dev|etc|root|run)(?:\/|$)/.test(path.normalize(p));
-      if ((delovna ? [mapa, ...poti] : poti).some((p) => p.startsWith("~") || (delovna ? !vMapi(absolutna(p, mapa), delovna) : obcutljiva(p) || obcutljiva(absolutna(p, mapa))))) r.add("zunaj-mape");
+      const imena = argv.slice(1).map((a) => (a.startsWith("-") ? a.split("=").slice(1).join("=") : a));
+      if (delovna ? [mapa, ...imena].some((p) => p.startsWith("~") || !vMapi(absolutna(p, mapa), delovna)) : imena.some((p) => jeObcutljiva(p) || jeObcutljiva(absolutna(p, mapa)))) r.add(delovna ? "zunaj-mape" : "obcutljiva-pot");
     }
+    // v neberljivem ukazu se »process.env« ne loci od datoteke; oznako ukaz ze ima, napacen razlog bi zavedel
+    const imenaDatotek = poti ?? c.split(/[\s'"`;|&<>(){}\\]+/).filter((b) => !/\b(?:process|meta|bun|deno)\.env$/i.test(b));
+    if (imenaDatotek.concat(nizi(vnos.mapa)).some((b) => deliPoti(b).some(jeSkrivnostna)) || potiVzorcev(vzorciRg(besede ?? []), true).some(jeSkrivnostna)) r.add("skrivnosti");
+    if (!r.size && !znan) r.add("neznano");
   } else if (ORODJA_PISANJA.has(orodje)) {
     const p = typeof vnos.file_path === "string" ? vnos.file_path : typeof vnos.notebook_path === "string" ? vnos.notebook_path : "";
     // shortcut: primerjava po zapisu (normalize), ne po realpath; povezava v mapi, ki kaze ven, ni zaznana - oznaka je samo prikaz, odloca lastnik
@@ -207,7 +261,7 @@ export function razvrstiDejanje(orodje: string, vnos: Record<string, unknown>, d
   } else if (ORODJA_BRANJA.has(orodje)) {
     // branje zunaj mape (~/.ssh, mapa podatkov Line ...) lastnik vidi oznaceno; brez poti = delovna mapa
     const p = typeof vnos.file_path === "string" ? vnos.file_path : typeof vnos.path === "string" ? vnos.path : typeof vnos.pot === "string" ? vnos.pot : delovna;
-    if (!vMapi(p, delovna)) r.add("zunaj-mape");
+    if (delovna ? !vMapi(p, delovna) || potiVnosa(orodje, { glob: vnos.glob, pattern: vnos.pattern }).some((g) => jeZunaj(g, delovna)) : jeObcutljiva(p)) r.add(delovna ? "zunaj-mape" : "obcutljiva-pot");
   } else if (orodje === "zapisi_datoteko" || orodje === "kernel_zapisi") {
     const p = typeof vnos.pot === "string" ? vnos.pot : "";
     if (!p) r.add("neznano");
@@ -229,6 +283,7 @@ export function razvrstiDejanje(orodje: string, vnos: Record<string, unknown>, d
   } else if (!ZNANA_DRUGA.has(orodje)) {
     r.add("neznano");
   }
+  if (!jeKernel && orodje !== "Bash" && potiVnosa(orodje, vnos).some(jeSkrivnostna)) r.add("skrivnosti");
   if (jeOrodjeZapisa(orodje) && sumljivZapis(vnos, zapisanaPot(orodje, vnos, delovna)).length) r.add("sumljiva-vsebina");
   const razlogi = [...r];
   return { nevarno: razlogi.length > 0, razlogi };
@@ -265,7 +320,6 @@ export const jeOrodjeZapisa = (orodje: string): boolean => ORODJA_PISANJA.has(or
  */
 export function korakAgentoveDatoteke(vnos: Record<string, unknown>, delovna: string, zapisane: ReadonlyMap<string, number>): number | null {
   if (!zapisane.size) return null;
-  const nizi = (x: unknown): string[] => (typeof x === "string" ? [x] : Array.isArray(x) ? x.filter((y): y is string => typeof y === "string") : []);
   const kandidati = [
     ...[vnos.file_path, vnos.notebook_path, vnos.pot, vnos.path].flatMap(nizi),
     ...[vnos.command, vnos.ukaz].flatMap(nizi).flatMap((u) => u.normalize("NFKC").split(/[\s;&|()<>`"'=,]+/)),

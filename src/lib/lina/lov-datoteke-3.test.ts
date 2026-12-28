@@ -54,10 +54,16 @@ test("mapa s 46 dokumenti: prvi odgovor ne trdi, da podatka v dokumentih ni, nas
   const VPRASANJE = "Kakšen je odpovedni rok v pogodbi s podjetjem Omega?";
   const prvi = await vprasaj(VPRASANJE);
   assert.doesNotMatch(prvi, /Tega v vaših dokumentih ne najdem/);
-  assert.match(prvi, /Neprebranih dokumentov je še 26/);
-  // branje se med pogovorom nadaljuje samo; iskanje caka v isti vrsti
-  for (let i = 0; i < 3; i++) await zadetkiDokumentov(dir, "skladišča");
-  assert.match(await vprasaj(VPRASANJE), /odpovedni rok je 90 dni \(vir: pogodba-omega\.txt, odsek 1\)/);
+  // krog prebere najvec 20 datotek ali bere 3 s: na pocasnem racunalniku jih ostane vec, stevilo mora ostati resnicno
+  const ostalo = Number(/Neprebranih dokumentov je še (\d+)/.exec(prvi)?.[1]);
+  assert.ok(ostalo >= 26 && ostalo <= 46, prvi);
+  // branje se med pogovorom nadaljuje samo; iskanje caka v isti vrsti (hiter racunalnik je gotov po treh krogih)
+  let naslednji = "";
+  for (let i = 1; i <= 40 && !naslednji.includes("90 dni"); i++) {
+    await zadetkiDokumentov(dir, "skladišča");
+    if (i >= 3) naslednji = await vprasaj(VPRASANJE);
+  }
+  assert.match(naslednji, /odpovedni rok je 90 dni \(vir: pogodba-omega\.txt, odsek 1\)/);
 });
 
 test("cenik v CSV: obicajna vprasanja o ceni najdejo vrstico", async () => {

@@ -104,7 +104,7 @@ const IZPUSCENE_MAPE = /(?:^|\/)(?:node_modules|\.git|dist|build|out|\.output|\.
 const BINARNO = /\.(?:png|jpe?g|gif|webp|ico|bmp|svgz|pdf|zip|gz|tgz|bz2|xz|7z|rar|jar|aar|apk|aab|deb|rpm|exe|dll|so|dylib|a|o|class|dex|keystore|jks|p12|pfx|pem|key|ttf|otf|woff2?|eot|mp3|mp4|m4a|wav|ogg|flac|webm|mov|avi|mkv|bin|dat|db|sqlite|wasm|lock)$/i;
 const ZAKLENJENE = /(?:^|\/)(?:package-lock\.json|yarn\.lock|pnpm-lock\.yaml|Cargo\.lock|poetry\.lock|composer\.lock|Gemfile\.lock|gradle-wrapper\.jar)$/;
 /** Datoteke s skrivnostmi (enako kot preberi_datoteko): se ne berejo niti iz javnega repozitorija. */
-const SKRIVNOSTNO = /(?:^|\/)(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:\.[^/]+)?|[^/]+\.(?:pem|key|p12|pfx|jks|keystore|gpg|kdbx|tfvars|tfstate)|credentials[^/]*\.json|secrets?\.[^/]+|\.env[^/]*|\.netrc|\.pgpass|local\.properties)$/i;
+export const SKRIVNOSTNO = /(?:^|\/)(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:\.[^/]+)?|[^/]+\.(?:pem|key|p12|pfx|jks|keystore|gpg|kdbx|tfvars|tfstate)|credentials[^/]*\.json|secrets?\.[^/]+|\.env[^/]*|\.netrc|\.pgpass|local\.properties)$/i;
 const KODA = /\.(?:ts|tsx|js|jsx|mjs|cjs|kt|kts|java|py|go|rs|rb|php|c|h|cc|cpp|hpp|cs|swift|m|scala|dart|vue|svelte|sh|sql|lua|ex|exs|clj|hs|ml|zig)$/i;
 const POMEMBNO_IME = /(?:^|\/)(?:README(?:\.[a-z]+)?|AGENTS\.md|CLAUDE\.md|CONTRIBUTING\.md|package\.json|tsconfig\.json|build\.gradle(?:\.kts)?|settings\.gradle(?:\.kts)?|AndroidManifest\.xml|pyproject\.toml|setup\.py|requirements\.txt|Cargo\.toml|go\.mod|pom\.xml|Makefile|Dockerfile|vite\.config\.[jt]s)$/i;
 

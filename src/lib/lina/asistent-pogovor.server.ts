@@ -58,7 +58,7 @@ import { NAVODILO_OZNAKE_GRADNJE } from "./gradnje-github.ts";
 import { obdelajNeposredniN8n, obdelajOznakeN8n } from "./n8n.server.ts";
 import { NAVODILO_OZNAKE_N8N, brezOznakInPotrditve, brezOznakePotrditveN8n, razberiNameroN8n } from "./n8n.ts";
 import { paketKlepet, zavrziPaketPredlog } from "./paket-klepet.server.ts";
-import { en as besedilaEn, sl as besedilaSl } from "./besedila.ts";
+import { en as besedilaEn, razlogiZBesedo, sl as besedilaSl } from "./besedila.ts";
 /** vprasanje o paketu v obeh jezikih vmesnika (paket-klepet.server.ts ga zapise na konec predloga) */
 const JEZIKI_PAKETA = [besedilaSl, besedilaEn];
 import { navodiloOSebi, odgovorOPosodobitvah, odgovorORazlicici, odgovorOZmoznostih, razlicicaLine, vprasanjeOPosodobitvah, vprasanjeORazlicici, vprasanjeOZmoznostih } from "./o-sebi.server.ts";
@@ -952,7 +952,7 @@ export async function obdelajPotrditevOrkestratorja(
   const veljavna = !!napovedano && napovedano.id === v.id && napovedano.zgostitev === v.zgostitev && starost >= 0 && starost <= ROK_NAPOVEDI_MS;
   if (odlocitev === "da" && !veljavna) {
     return {
-      besedilo: `${PREDPONA_PREDOGLEDA}${v.orodje}«${v.nevarno ? ` (${v.razlogi.join(", ")})` : ""}:${v.agentovaPredKoraki !== undefined ? `\nTo datoteko je v tej nalogi ustvaril ali spremenil agent (korakov nazaj: ${v.agentovaPredKoraki}).` : ""}\n${v.predogled.slice(0, NAJVEC_PREDOGLEDA)}${predolg ? "\n[predogled ni cel - potrdite v zavihku Računalnik]" : "\nČe ga želite izvesti, odgovorite »da« (velja samo za to dejanje), sicer »ne«."}`,
+      besedilo: `${PREDPONA_PREDOGLEDA}${v.orodje}«${v.nevarno ? ` (${razlogiZBesedo(v.razlogi, v.orodje, "sl")})` : ""}:${v.agentovaPredKoraki !== undefined ? `\nTo datoteko je v tej nalogi ustvaril ali spremenil agent (korakov nazaj: ${v.agentovaPredKoraki}).` : ""}\n${v.predogled.slice(0, NAJVEC_PREDOGLEDA)}${predolg ? "\n[predogled ni cel - potrdite v zavihku Računalnik]" : "\nČe ga želite izvesti, odgovorite »da« (velja samo za to dejanje), sicer »ne«."}`,
       napoved: { id: v.id, zgostitev: v.zgostitev, cas: zdaj.getTime() },
     };
   }

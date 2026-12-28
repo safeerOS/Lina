@@ -268,16 +268,19 @@ describe("C4: vprašanje v človeškem jeziku", () => {
     const kljuc = "/home/u/.ssh/id_rsa";
     // orkestrator nima delovne mape (""): označeno je občutljivo branje, navadna datoteka ne
     assert.deepEqual(r("kernel_ukaz", { ukaz: ["cat", "/home/u/Dokumenti/a.txt"] }, ""), []);
-    for (const p of ["../../etc/passwd", "..skrito", ".env", "/home/x/../../etc/passwd", "~/a"]) assert.deepEqual(r("kernel_ukaz", { ukaz: ["cat", p] }, ""), ["zunaj-mape"], p);
+    for (const p of ["../../etc/passwd", "..skrito", "/home/x/../../etc/passwd", "~/a"]) assert.deepEqual(r("kernel_ukaz", { ukaz: ["cat", p] }, ""), ["obcutljiva-pot"], p);
+    assert.deepEqual(r("kernel_ukaz", { ukaz: ["cat", ".env"] }, ""), ["obcutljiva-pot", "skrivnosti"]);
     for (const delovna of ["", "/home/u/delo"]) {
-      assert.deepEqual(r("Read", { file_path: kljuc }, delovna), ["zunaj-mape"]);
-      assert.deepEqual(r("kernel_preberi", { pot: kljuc }, delovna), ["zunaj-mape"]);
-      for (const p of ["cat", "head", "tail", "wc", "sha256sum"]) assert.deepEqual(r("kernel_ukaz", { ukaz: [p, kljuc] }, delovna), ["zunaj-mape"], p);
+      // brez delovne mape ni »zunaj mape naloge«
+      const zunaj = [delovna ? "zunaj-mape" : "obcutljiva-pot", "skrivnosti"];
+      assert.deepEqual(r("Read", { file_path: kljuc }, delovna), zunaj);
+      assert.deepEqual(r("kernel_preberi", { pot: kljuc }, delovna), zunaj);
+      for (const p of ["cat", "head", "tail", "wc", "sha256sum"]) assert.deepEqual(r("kernel_ukaz", { ukaz: [p, kljuc] }, delovna), zunaj, p);
       assert.deepEqual(r("kernel_ukaz", { ukaz: ["ls", "/home/u"] }, delovna), [], "seznam ni vsebina");
     }
     const d = "/home/u/delo";
-    for (const u of [["cat", "../.ssh/id_rsa"], ["cat", "~/.ssh/id_rsa"], ["cat", "a.txt", kljuc], ["wc", `--files0-from=${kljuc}`], ["du", `--files0-from=${kljuc}`], ["cat", "--", kljuc]]) assert.deepEqual(r("kernel_ukaz", { ukaz: u }, d), ["zunaj-mape"], u.join(" "));
-    assert.deepEqual(r("kernel_ukaz", { ukaz: ["cat", "id_rsa"], mapa: "/home/u/.ssh" }, d), ["zunaj-mape"], "relativna pot v podani mapi");
+    for (const u of [["cat", "../.ssh/id_rsa"], ["cat", "~/.ssh/id_rsa"], ["cat", "a.txt", kljuc], ["wc", `--files0-from=${kljuc}`], ["du", `--files0-from=${kljuc}`], ["cat", "--", kljuc]]) assert.deepEqual(r("kernel_ukaz", { ukaz: u }, d), ["zunaj-mape", "skrivnosti"], u.join(" "));
+    assert.deepEqual(r("kernel_ukaz", { ukaz: ["cat", "id_rsa"], mapa: "/home/u/.ssh" }, d), ["zunaj-mape", "skrivnosti"], "relativna pot v podani mapi");
     assert.deepEqual(r("kernel_ukaz", { ukaz: ["head", "-n", "5", `${d}/a.txt`] }, d), []);
     assert.deepEqual(r("kernel_ukaz", { ukaz: ["cat", "a.txt"], mapa: `${d}/pod` }, d), []);
     assert.deepEqual(r("kernel_preberi", { pot: `${d}/a.txt` }, d), []);

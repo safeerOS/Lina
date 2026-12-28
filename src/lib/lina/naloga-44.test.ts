@@ -432,7 +432,7 @@ describe("naloga 44 (tocka 8): »da« v namiznem pogovoru na vprasanje orkestrat
     void v1.odgovor.then(() => (odgovorjeno = true));
     // prvi »da« (lastnik predogleda se ni videl) samo pokaze predogled - slepi pregled 44 #3
     const n1 = await obdelajPotrditevOrkestratorja(root, token, "da", null);
-    assert.match(String(n1?.besedilo), /Čaka potrditev dejanja »kernel_ukaz«[\s\S]*git[\s\S]*odgovorite »da«/);
+    assert.match(String(n1?.besedilo), /Čaka potrditev dejanja »kernel_ukaz« \(ukaz, ki ni samo branje\):[\s\S]*git[\s\S]*odgovorite »da«/);
     await new Promise((r) => setTimeout(r, 10));
     assert.equal(odgovorjeno, false, "brez napovedi ni potrditve");
     const d1 = await obdelajPotrditevOrkestratorja(root, token, "da", n1!.napoved);

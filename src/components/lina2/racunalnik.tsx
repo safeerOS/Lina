@@ -1,6 +1,6 @@
 import { intervalVidno } from "@/components/vidno-interval.ts";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { t, type Beseda } from "@/lib/lina/besedila.ts";
+import { razlogiZBesedo, t, type Beseda } from "@/lib/lina/besedila.ts";
 import { PodobneIzbira } from "@/components/podobne-izbira.tsx";
 import {
   nacrtClaudeNalogeFn,
@@ -35,7 +35,6 @@ import { cakaLastnika, stanjeIzFazeOrkestratorja } from "@/lib/lina/openbot/task
 import type { PovzetekTock, RazlogTocke } from "@/lib/lina/tocke-naloge.ts";
 import type { JavnoVprasanje, StanjeVprasanj } from "@/lib/lina/vprasanja-agentov.server.ts";
 import { jeLininaNaloga, mapaUkaza, stavekDejanja, ukazIzPredogleda } from "@/lib/lina/stavek-dejanja.ts";
-import type { RazlogNevarnosti } from "@/lib/lina/vprasanja-agentov.ts";
 import type { FazaVodje, OpisNapake, RazlogVodje, VlogaNaloge, VodjaNaloge } from "@/lib/lina/claude-naloge-vodja.ts";
 import type { JavnaGradnja, JavnoStanjeGradenj } from "@/lib/lina/gradnje-github.server.ts";
 import type { RazlogGradnje, StanjeGradnje, Tok } from "@/lib/lina/gradnje-github.ts";
@@ -559,11 +558,6 @@ export function RacunalnikPanel({ vNalogah = false, zacetni }: { vNalogah?: bool
   );
 }
 
-const RAZLOG_NEVARNOSTI: Record<RazlogNevarnosti, Beseda> = {
-  brisanje: "vaRbrisanje", "git-push": "vaRgitPush", sudo: "vaRsudo", omrezje: "vaRomrezje", namescanje: "vaRnamescanje",
-  "zunaj-mape": "vaRzunajMape", nastavitve: "vaRnastavitve", sestavljen: "vaRsestavljen", neznano: "vaRneznano", "agentova-datoteka": "vaRagentova", "sumljiva-vsebina": "vaRsumljiva",
-};
-
 /**
  * Naloga 23: vprasanja Claude Code (Dovoli/Zavrni) in dnevnik dela. Med delom ali cakanjem se osvezuje vsake 3 s (agent stoji, dokler
  * lastnik ne odgovori), sicer vsakih 30 s. Predogled je samo besedilo (React ga ubeze).
@@ -683,7 +677,7 @@ export function VrsticaVprasanja({ v, katero, zaposlen, onOdgovor }: { v: JavnoV
       {katero ? <p className="mb-1 text-[0.8125rem] tabular-nums text-[var(--color-moss)]">{katero}</p> : null}
       <p className="text-sm font-medium [overflow-wrap:anywhere]">
         {stavek ?? (ukaz ? vstavi(t("vaZeliZagnati"), { orodje: v.orodje }) : v.orodje)}
-        {v.nevarno ? <span className="ml-2 text-[var(--color-signal)]">{t("vaNevarno")}: {v.razlogi.map((r) => (r === "neznano" && v.orodje === "kernel_ukaz" ? t2("vaNeznanUkaz") : t(RAZLOG_NEVARNOSTI[r]))).join(", ")}</span> : null}
+        {v.nevarno ? <span className="ml-2 text-[var(--color-signal)]">{t("vaNevarno")}: {razlogiZBesedo(v.razlogi, v.orodje)}</span> : null}
       </p>
       {ukaz && !stavek ? <code dir="ltr" className="mt-1 block whitespace-pre-wrap font-mono text-sm [overflow-wrap:anywhere] [unicode-bidi:bidi-override]">{ukaz}</code> : null}
       {mapa ? <p className="mt-1 text-xs [overflow-wrap:anywhere]">{t2("orkMapa")}: <bdo dir="ltr" className="font-mono">{mapa}</bdo></p> : null}

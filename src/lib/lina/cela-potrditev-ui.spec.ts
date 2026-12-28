@@ -62,6 +62,13 @@ describe("»Dovoli« sele po celem besedilu", () => {
     // brez vmesnega elementa bi spremljajBranje pritisk na drsnik okvirja stel kot pritisk v besedilo: poteg do dna bi odprl »Dovoli«
     expect(h).toMatch(/<div role="group" tabindex="0"[^>]* dir="ltr"[^>]*><div class="\[unicode-bidi:bidi-override\]"><span>\{&quot;command[^<]*KONEC&quot;\}<\/span><\/div><\/div>/);
   });
+  it("razlogi oznake »Nevarno« so z besedami, neznan ukaz pove, zakaj je oznacen", () => {
+    const oznaka = (orodje: string, razlogi: string[]) => /Nevarno: ([^<]*)</.exec(izris(createElement(VrsticaVprasanja, { v: { id: "a1", naloga: "n", orodje, predogled: "{}", odrezano: false, nevarno: true, razlogi, rok: "2026-12-27T22:00:00Z", zgostitev: "z" } as never, katero: "", zaposlen: false, onOdgovor: nic })))?.[1];
+    expect(oznaka("Bash", ["neznano", "skrivnosti", "zunaj-mape"])).toBe("ukaz, ki ni med vsakdanjimi, ključi ali gesla, zunaj mape naloge");
+    expect(oznaka("kernel_ukaz", ["neznano"])).toBe("ukaz, ki ni samo branje");
+    expect(oznaka("kernel_ukaz", ["obcutljiva-pot", "nastavitve"])).toBe("občutljiva pot, nastavitve agenta, gita ali gradnje");
+    expect(oznaka("mcp__drugo__x", ["neznano", "omrezje"])).toBe("neznano orodje, omrežje");
+  });
   it("tuj agent z imenom Lininega orodja ne dobi Lininega stavka; Linina naloga ga dobi", () => {
     const naslov = (naloga: string, orodje: string, predogled: object) => izris(createElement(VrsticaVprasanja, { v: { id: "a1", naloga, orodje, predogled: JSON.stringify(predogled), odrezano: false, nevarno: false, razlogi: [], rok: "2026-12-27T22:00:00Z", zgostitev: "z" } as never, katero: "", zaposlen: false, onOdgovor: nic }));
     const [lina, tuja] = ["o-0123456789abcdef", "0123456789abcdef"];
