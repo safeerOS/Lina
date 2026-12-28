@@ -202,8 +202,9 @@ export function Lina2Okvir(props: Props) {
   function obnoviDrsnik(cilj: Stran) {
     window.scrollTo({ top: 0 });
     const y = drsniki.current[cilj] ?? 0;
-    // Vsebina zaslona se nalozi po izrisu; brskalnik polozaj omeji na visino strani.
-    if (y > 0) window.requestAnimationFrame(() => window.setTimeout(() => window.scrollTo({ top: y }), 120));
+    const naslov = window.location.hash;
+    // Vsebina zaslona se nalozi po izrisu; brskalnik polozaj omeji na visino strani. Sidro ali druga stran v vmesnem casu ima prednost.
+    if (y > 0) window.requestAnimationFrame(() => window.setTimeout(() => { if (window.location.hash === naslov) window.scrollTo({ top: y }); }, 120));
   }
   const [zmanjsan, setZmanjsan] = useState(false);
   const [iskanje, setIskanje] = useState("");
@@ -697,7 +698,7 @@ export function Lina2Okvir(props: Props) {
               onOdpriNalogo={() => void odpriVprasanje()}
               onUstaviNalogo={() => void ustaviNalogo()}
               onPozornost={() => {
-                if (aktivnaStran !== "domov") pojdi("domov");
+                if (aktivnaStran !== "domov") pojdi("domov", true);
                 setOdpriPozornost(Date.now());
               }}
             />
@@ -730,7 +731,8 @@ export function Lina2Okvir(props: Props) {
                 calls={klici}
                 podjetje={props.line.catalog.company.name}
                 linija={oznaka}
-                onOdpri={(z) => (jeStran(z, nacin) ? pojdi(z) : undefined)}
+                // gumb na Domovu odpre Naloge zaradi »Nova naloga« ali tega, kar caka: oboje je na vrhu
+                onOdpri={(z) => (jeStran(z, nacin) ? pojdi(z, z === "racunalnik") : undefined)}
                 brain={props.brain}
                 ukaz={ukaz}
                 glas={glas}

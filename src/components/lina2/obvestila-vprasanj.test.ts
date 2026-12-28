@@ -91,9 +91,28 @@ test("kar odpre doloceno vsebino, prezre zapomnjeni polozaj strani: obnova drsni
   const okvir = readFileSync(new URL("./okvir.tsx", import.meta.url), "utf8");
   const pojdi = /\n  function pojdi\(cilj: Stran, skok = false\) \{([\s\S]*?)\n  \}/.exec(okvir)?.[1] ?? "";
   assert.ok(pojdi.indexOf("if (skok) drsniki.current[v] = 0;") >= 0 && pojdi.indexOf("if (skok)") < pojdi.indexOf("obnoviDrsnik(v)"), "pozaba pred obnovo");
-  for (const klic of ['pojdi("klic", true)', 'pojdi("racunalnik", true)', 'pojdi("domov", true)', "pojdi(ciljKlikaObvestila(zaslon), true)", 'pojdiRef.current("domov", true)', 'setNovaNaloga(Date.now()); pojdi("racunalnik", true)'])
+  // vsak klic s svojo okolico: enaka vrstica drugje bi sicer skrila klic brez skoka
+  for (const klic of ['pojdi("klic", true)', 'setOdpriSejo(Date.now());\n    pojdi("racunalnik", true)', 'pojdi("domov", true);\n    setOdpriPozornost(', "pojdi(ciljKlikaObvestila(zaslon), true)", 'setNovaNaloga(Date.now()); pojdi("racunalnik", true)', 'if (aktivnaStran !== "domov") pojdi("domov", true);\n                setOdpriPozornost(', 'pojdi(z, z === "racunalnik")'])
     assert.ok(okvir.includes(klic), klic);
   assert.doesNotMatch(okvir, /pojdiRef\.current\("domov"\)/, "tudi obvestilo o posodobitvi pokaze pas na vrhu Domova");
+});
+
+test("obnova polozaja strani: meni in zagon ga vrneta, sidro ali druga stran v vmesnem casu pa imata prednost", () => {
+  const okvir = readFileSync(new URL("./okvir.tsx", import.meta.url), "utf8");
+  const telo = /\n  function obnoviDrsnik\(cilj: Stran\) \{([\s\S]*?)\n  \}/.exec(okvir)?.[1] ?? "";
+  const pomiki = (naslov: string, poznejsiNaslov: string) => {
+    const y: number[] = [];
+    let zamik = () => {};
+    const okno = { location: { hash: naslov }, scrollTo: (m: { top: number }) => y.push(m.top), requestAnimationFrame: (f: () => void) => f(), setTimeout: (f: () => void) => { zamik = f; } };
+    new Function("window", "drsniki", "cilj", telo)(okno, { current: { nastavitve: 700 } }, "nastavitve");
+    okno.location.hash = poznejsiNaslov;
+    zamik();
+    return y;
+  };
+  assert.deepEqual(pomiki("#nastavitve", "#nastavitve"), [0, 700], "meni");
+  assert.deepEqual(pomiki("", ""), [0, 700], "zagon: naslov je prazen, Lina se vrne na staro mesto");
+  assert.deepEqual(pomiki("#nastavitve", "#nast-mozgani"), [0], "»Kaj potrebuje tebe« in izbira mozganov odpreta razdelek s sidrom");
+  assert.deepEqual(pomiki("#nastavitve", "#domov"), [0], "vmes odprta druga stran");
 });
 
 test("izid po odgovoru pride iz zapisa na strezniku, ne iz kliknjenega gumba", () => {

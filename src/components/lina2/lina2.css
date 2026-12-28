@@ -1880,6 +1880,7 @@ fieldset.lina-ime-polje {
    ni bilo mogoce prebrati do konca in »Dovoli« je ostal zaprt. Naloga dobi svojo polno visino, pomika se cela stran. */
 @media (width<1024px) and (height<48rem) {
   .lina-pogovor-okvir[data-nacin="naloge"] { flex: none; height: auto; }
+  .lina2-vsebina > .lina2-pogovor-platno:has(> div > .lina-pogovor-okvir[data-nacin="naloge"]) { flex: none; }
 }
 .lina2-pogovor-platno[data-platno="1"] { grid-template-rows: minmax(0, 1fr); }
 .lina2-pogovor-platno[data-platno="1"] > .lina2-platno { max-height: 100%; }
