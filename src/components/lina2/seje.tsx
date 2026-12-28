@@ -7,6 +7,7 @@ import { datumInUra } from "@/lib/lina/ui-videz.ts";
 import { t } from "@/lib/lina/besedila.ts";
 import { intervalVidno } from "@/components/vidno-interval.ts";
 import { besediloOcene, t2, type Beseda2 } from "./besedila.ts";
+import { pokaziKartico } from "./obvestila-vprasanj.ts";
 
 /**
  * Seje: vsaka naloga je ena vrstica v seznamu (naslov in čas), razvrščene v skupine »Čaka tebe«, »Dela« in »Zadnje«;
@@ -204,8 +205,7 @@ export function SejeSeznam({
 export function CakaTebe({ odlocitev, n, p, zaposlen, onUkaz }: { odlocitev: OdlocitevSeje; n: Naloga | null; p: Projekt | null; zaposlen: boolean; onUkaz: Ukaz }) {
   const naOdlocitev = (id: string) => {
     const e = document.getElementById(id);
-    e?.scrollIntoView({ block: "center" });
-    e?.focus();
+    if (e) pokaziKartico(e);
   };
   return (
     <section id="seja-caka" tabIndex={-1} aria-label={t2("cakaNaslov")} className="rounded-2xl bg-[var(--color-surface)] p-4 sm:p-5">

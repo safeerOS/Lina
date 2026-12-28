@@ -1876,6 +1876,11 @@ fieldset.lina-ime-polje {
 .lina2-pogovor-platno > div:has(> .lina-pogovor-okvir) { height: 100%; min-height: 0; display: flex; flex-direction: column; }
 .lina2-pogovor-platno > div > :not(.lina-pogovor-okvir) { flex: none; }
 .lina-pogovor-okvir { flex: 1 1 0; min-height: 0; }
+/* Naloge v enem stolpcu (pod Tailwind lg) in nizkem oknu: pod seznamom je nalogi ostala reza (1000x620: 94 px) ali nic (1000x520), zato vprasanja
+   ni bilo mogoce prebrati do konca in »Dovoli« je ostal zaprt. Naloga dobi svojo polno visino, pomika se cela stran. */
+@media (width<1024px) and (height<48rem) {
+  .lina-pogovor-okvir[data-nacin="naloge"] { flex: none; height: auto; }
+}
 .lina2-pogovor-platno[data-platno="1"] { grid-template-rows: minmax(0, 1fr); }
 .lina2-pogovor-platno[data-platno="1"] > .lina2-platno { max-height: 100%; }
 @media (width<1100px) {
@@ -2265,8 +2270,8 @@ button.lina-domov-cip:hover { border-color: var(--color-moss); }
 .lina-potrditev-dovoli { display: inline-flex; flex-wrap: wrap; gap: .4rem; }
 .lina-potrditev-dovoli[inert] { opacity: .55; }
 .lina-potrditev-dopolnilo { flex: none; }
-/* skok z obvestila (obvestila-vprasanj.ts): miren obroc za 2 s, brez gibanja */
-.lina2 [data-poudarek] { outline: 3px solid var(--color-brass); outline-offset: 2px; }
+/* skok na mesto odlocitve (obvestila-vprasanj.ts): miren obroc za 2 s, brez gibanja; odmik, da zgornja obroba ni odrezana */
+.lina2 [data-poudarek] { outline: 3px solid var(--color-brass); outline-offset: 2px; scroll-margin-top: .5rem; }
 @media (width>900px) {
   /* korak caka odlocitev: zgornja vrsta (»Lina dela«) dobi vec visine kot koledar in klici */
   .lina-domov-kartice:has(.lina-dela[data-nacin="potrditev"]) { grid-template-rows: minmax(0, 1.8fr) minmax(0, 1fr); }

@@ -194,6 +194,10 @@ describe("Vezave (izvorna koda)", () => {
     expect(pogovor).toContain('<section className="lina-pogovor-okvir flex flex-1 flex-col lg:flex-row w-full gap-4 overflow-hidden" data-nacin={nacin}>');
     expect(css).toMatch(/\.lina2-glavni:has\(\.lina-pogovor-okvir\) \{ height: 100dvh;/);
     expect(css).toMatch(/\.lina2-okvir:has\(\.lina-pogovor-okvir\[data-nacin="pogovor"\]\) \{ height: 100dvh;/);
+    // Naloge v enem stolpcu in nizkem oknu: naloga dobi polno visino (za pravilom z visino okna, sicer bi to zmagalo)
+    const nizko = css.search(/@media \(width<1024px\) and \(height<48rem\) \{\n  \.lina-pogovor-okvir\[data-nacin="naloge"\] \{ flex: none; height: auto; \}/);
+    expect(nizko).toBeGreaterThan(css.indexOf('.lina-pogovor-okvir[data-nacin="naloge"] { height: calc(100vh'));
+    expect(nizko).toBeGreaterThan(css.indexOf(".lina-pogovor-okvir { flex: 1 1 0; min-height: 0; }"));
   });
   it("ozko okno: vnosi menija so ikone, ime ostane za bralnik zaslona; rob vrste je zabrisan", () => {
     const ozko = css.slice(css.indexOf(".lina2-stranska .lina2-nav-gumb:not([aria-current]) .lina2-nav-besedilo {"));

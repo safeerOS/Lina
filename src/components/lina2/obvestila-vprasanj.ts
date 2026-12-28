@@ -21,13 +21,14 @@ export const ID_NADZORA_ZANKE = "lina-nadzor-zanke";
  */
 export const ciljKlikaObvestila = (zaslon: boolean): "domov" | "racunalnik" => (zaslon ? "domov" : "racunalnik");
 
-/** Toliko casa je po skoku z obvestila obrobljena kartica, ki jo je obvestilo odprlo (lina2.css, data-poudarek). */
+/** Toliko casa je po skoku obrobljena kartica, na katero je skok pripeljal (lina2.css, data-poudarek). */
 const POUDAREK_MS = 2000;
-/** Skok z obvestila: pomik, fokus in kratek poudarek TE kartice. Ne odloca. */
+/** Skok na mesto, ki caka odlocitev (obvestilo, »Čaka tebe«): pomik na zacetek, fokus in kratek poudarek TE kartice. Ne odloca. */
 export function pokaziKartico(e: HTMLElement): void {
-  e.scrollIntoView({ block: "center" });
+  e.dataset.poudarek = ""; // pred pomikom: nosi odmik, da zgornja obroba ni odrezana
+  // vedno na zacetek: kartica je lahko visja od svojega drsnega okvirja, branje pa steje od zacetka
+  e.scrollIntoView({ block: "start" });
   e.focus({ preventScroll: true });
-  e.dataset.poudarek = "";
   setTimeout(() => delete e.dataset.poudarek, POUDAREK_MS);
 }
 

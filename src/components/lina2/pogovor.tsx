@@ -33,6 +33,7 @@ import { t2, type Beseda2 } from "./besedila.ts";
 import { sejaZaOdpri, sejeIzStanja } from "@/lib/lina/seje.ts";
 import { stavekDejanja } from "@/lib/lina/stavek-dejanja.ts";
 import { odpriVir } from "./kaj-potrebuje-tebe.tsx";
+import { pokaziKartico } from "./obvestila-vprasanj.ts";
 import { OrkestratorKartica } from "./orkestrator-kartica.tsx";
 import { PreklopNacina, SejeSeznam, useStanjeSej } from "./seje.tsx";
 import { PrejsnjiPogovori } from "./prejsnji-pogovori.tsx";
@@ -318,8 +319,7 @@ export function AsistentPanel({
   useEffect(() => {
     if (!fokusSeje) return;
     const e = document.getElementById(fokusSeje);
-    e?.scrollIntoView({ block: "center" });
-    e?.focus();
+    if (e) pokaziKartico(e);
     setFokusSeje("");
   }, [fokusSeje]);
   useEffect(() => {

@@ -298,9 +298,8 @@ export function Lina2Okvir(props: Props) {
   const [izbranKlic, setIzbranKlic] = useState<string | null>(null);
   useEffect(() => { if (aktivnaStran !== "klic") setIzbranKlic(null); }, [aktivnaStran]);
   function odpriKlic(sid: string) {
-    drsniki.current.klic = 0; // zapomnjeni polozaj strani ne sme preglasiti izbranega klica
     setIzbranKlic(sid);
-    pojdi("klic");
+    pojdi("klic", true);
   }
   const { nepreverjeniCount: novihKlicev } = usePreverjeniKlici(klici);
 
@@ -333,11 +332,11 @@ export function Lina2Okvir(props: Props) {
     const st = await stanjeOrkestratorjaFn().catch(() => null);
     if (st) setStanjeSej(st);
     setOdpriSejo(Date.now());
-    pojdi("racunalnik");
+    pojdi("racunalnik", true);
   }
   // UI-7: pokaze, kaj je obstalo, in v prazno ukazno polje da OSNUTEK prosnje (poslje ga lastnik)
   function zataknilo() {
-    pojdi("domov");
+    pojdi("domov", true);
     setOdpriPozornost(Date.now());
     setIskanje((prej) => (prej.trim() ? prej : t2("zatVprasanje")));
   }
@@ -405,7 +404,7 @@ export function Lina2Okvir(props: Props) {
   // Naloga 28: streznik sam preverja GitHub (6 h); tu samo beremo njegovo stanje. Obvestilo namizja enkrat na razlicico (ce je
   // dovoljeno); klik nanj odpre Domov s pasom in gumbom Posodobi (obvestilo brskalnika na Linuxu gumba ne nosi).
   const [posodobitev, setPosodobitev] = useState<ObvestiloPosodobitve | null>(null);
-  const pojdiRef = useRef<(s: Stran) => void>(() => undefined);
+  const pojdiRef = useRef<(s: Stran, skok?: boolean) => void>(() => undefined);
   useEffect(() => {
     let ziv = true;
     // brez preskoka skritega okna: Lina v pladnju mora obvestiti (branje je iz pomnilnika streznika, brez omrezja)
@@ -424,7 +423,7 @@ export function Lina2Okvir(props: Props) {
         const obv = new Notification(t2("posObvestiloNaslov").replace("{r}", () => r), { body: t2("posObvestiloTelo") });
         obv.onclick = () => {
           window.focus();
-          pojdiRef.current("domov");
+          pojdiRef.current("domov", true);
         };
       }).catch(() => undefined);
     };
@@ -449,8 +448,10 @@ export function Lina2Okvir(props: Props) {
     return () => window.removeEventListener("hashchange", obSpremembiHash);
   }, [nacin]);
 
-  function pojdi(cilj: Stran) {
+  /** skok: odpre doloceno vsebino (klic, vprasanje, polje); zapomnjeni polozaj strani je ne sme preglasiti, obnova pride sele za pomikom nanjo */
+  function pojdi(cilj: Stran, skok = false) {
     const v = veljavnaStran(cilj, nacin);
+    if (skok) drsniki.current[v] = 0;
     setStran(v);
     if (typeof window !== "undefined") {
       try {
@@ -471,7 +472,7 @@ export function Lina2Okvir(props: Props) {
       setOdpriVprasanjeId(id);
       setOdpriVprasanjeCas(Date.now());
     }
-    pojdi(ciljKlikaObvestila(zaslon));
+    pojdi(ciljKlikaObvestila(zaslon), true);
   };
   useEffect(() => {
     if (!fokusZanke || aktivnaStran !== "domov") return; // na prejsnji strani je lahko druga plosca zanke
@@ -513,7 +514,7 @@ export function Lina2Okvir(props: Props) {
       polje.focus();
       return;
     }
-    pojdiRef.current("domov");
+    pojdiRef.current("domov", true);
     window.requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-ukazno-polje]")?.focus());
   }
   useEffect(() => {
@@ -590,7 +591,7 @@ export function Lina2Okvir(props: Props) {
                   <>
                     <li className="lina2-nav-naslov" role="presentation"><span className="lina2-nav-besedilo">{t2("navHitriDostop")}</span></li>
                     <li>
-                      <button type="button" className="lina2-nav-gumb" data-hitri="naloga" title={zmanjsan ? t2("domNovaNaloga") : undefined} onClick={() => { setNovaNaloga(Date.now()); pojdi("racunalnik"); }}>
+                      <button type="button" className="lina2-nav-gumb" data-hitri="naloga" title={zmanjsan ? t2("domNovaNaloga") : undefined} onClick={() => { setNovaNaloga(Date.now()); pojdi("racunalnik", true); }}>
                         <Ikona ime="opravilo" />
                         <span className="lina2-nav-besedilo">{t2("domNovaNaloga")}</span>
                       </button>

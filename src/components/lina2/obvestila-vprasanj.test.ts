@@ -76,11 +76,24 @@ test("B: kartica zanke se najde sele, ko je v drevesu; brez nje skok ne sme trdi
 test("skok oznaci in fokusira TO kartico, oznaka po 2 s izgine", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const klici: string[] = [];
-  const e = { dataset: {} as Record<string, string>, scrollIntoView: () => klici.push("pomik"), focus: () => klici.push("fokus") };
+  const e = { dataset: {} as Record<string, string>, scrollIntoView: (m: { block: string }) => klici.push(`pomik ${m.block} ${e.dataset.poudarek === ""}`), focus: () => klici.push("fokus") };
   pokaziKartico(e as unknown as HTMLElement);
-  assert.deepEqual([klici, e.dataset], [["pomik", "fokus"], { poudarek: "" }]);
+  assert.deepEqual([klici, e.dataset], [["pomik start true", "fokus"], { poudarek: "" }], "na zacetek kartice (lahko je visja od svojega okvirja, branje steje od zacetka); oznaka je ze pred pomikom, ker nosi odmik za obrobo");
   t.mock.timers.tick(2000);
   assert.deepEqual(e.dataset, {});
+  assert.match(readFileSync(new URL("./lina2.css", import.meta.url), "utf8"), /\[data-poudarek\] \{[^}]*scroll-margin-top: /);
+  // vsi skoki na mesto, ki caka odlocitev, gredo skozi isto funkcijo (obvestilo, »Čaka tebe« na Domovu, »Čaka tebe« v seji)
+  for (const [ime, klic] of [["okvir", "pokaziKartico(e);"], ["racunalnik", "pokaziKartico(vrstica);"], ["pogovor", "if (e) pokaziKartico(e);"], ["seje", "if (e) pokaziKartico(e);"]])
+    assert.ok(readFileSync(new URL(`./${ime}.tsx`, import.meta.url), "utf8").includes(klic!), ime);
+});
+
+test("kar odpre doloceno vsebino, prezre zapomnjeni polozaj strani: obnova drsnika pride za skokom in bi ga prestavila drugam", () => {
+  const okvir = readFileSync(new URL("./okvir.tsx", import.meta.url), "utf8");
+  const pojdi = /\n  function pojdi\(cilj: Stran, skok = false\) \{([\s\S]*?)\n  \}/.exec(okvir)?.[1] ?? "";
+  assert.ok(pojdi.indexOf("if (skok) drsniki.current[v] = 0;") >= 0 && pojdi.indexOf("if (skok)") < pojdi.indexOf("obnoviDrsnik(v)"), "pozaba pred obnovo");
+  for (const klic of ['pojdi("klic", true)', 'pojdi("racunalnik", true)', 'pojdi("domov", true)', "pojdi(ciljKlikaObvestila(zaslon), true)", 'pojdiRef.current("domov", true)', 'setNovaNaloga(Date.now()); pojdi("racunalnik", true)'])
+    assert.ok(okvir.includes(klic), klic);
+  assert.doesNotMatch(okvir, /pojdiRef\.current\("domov"\)/, "tudi obvestilo o posodobitvi pokaze pas na vrhu Domova");
 });
 
 test("izid po odgovoru pride iz zapisa na strezniku, ne iz kliknjenega gumba", () => {
@@ -103,7 +116,7 @@ test("B: okvir caka na spremembo (brez 10-sekundnega povprasevanja), klik odpre 
   assert.doesNotMatch(klik, /odgovor|dovoli|Fn\(/i, "klik obvestila ne odloca in ne klice streznika");
   assert.match(okvir, /odpriKarticoRef\.current = \(id, zaslon\) => \{/);
   const skok = /odpriKarticoRef\.current = \(id, zaslon\) => \{([\s\S]*?)\n  \};/.exec(okvir)?.[1] ?? "";
-  assert.match(skok, /pojdi\(ciljKlikaObvestila\(zaslon\)\)/);
+  assert.match(skok, /pojdi\(ciljKlikaObvestila\(zaslon\), true\)/);
   assert.match(skok, /setOdpriVprasanjeId\(id\)/);
   assert.match(okvir, /if \(!fokusZanke \|\| aktivnaStran !== "domov"\) return;/, "skok ne prime plosce na prejsnji strani");
   assert.match(okvir, /setFokusZanke\(0\);/, "porabljen skok ob poznejsi menjavi strani ne prestavi fokusa");
