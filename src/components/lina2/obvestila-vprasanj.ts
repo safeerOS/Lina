@@ -47,9 +47,12 @@ export function poisciKarticoZaslona(koren: ParentNode = document): HTMLElement 
   return koren.querySelector<HTMLElement>("[data-potrditev]") ?? koren.querySelector<HTMLElement>(`#${ID_NADZORA_ZANKE}`);
 }
 
-/** Oznaka (tag) je ID vprasanja: obvestili dveh vprasanj se nikoli ne zamenjata. tiho: »Ne moti« ali ure miru. Nikoli vsiljivo. */
-export function moznostiObvestila(id: string, tiho: boolean, jezik?: "sl" | "en"): { tag: string; body: string; silent: boolean; requireInteraction: false } {
-  return { tag: `lina-vprasanje-${id}`, body: t2("obvestiloPotrditveTelo", jezik), silent: tiho, requireInteraction: false };
+/**
+ * Oznaka (tag) je ID vprasanja: obvestili dveh vprasanj se nikoli ne zamenjata. Ostane, dokler vprasanje caka (lastnik 28. 12. 2026);
+ * tiho (»Ne moti« ali ure miru): brez zvoka in ne ostane, ker potrditve »Ne moti« ne prebijejo.
+ */
+export function moznostiObvestila(id: string, tiho: boolean, jezik?: "sl" | "en"): { tag: string; body: string; silent: boolean; requireInteraction: boolean } {
+  return { tag: `lina-vprasanje-${id}`, body: t2("obvestiloPotrditveTelo", jezik), silent: tiho, requireInteraction: !tiho };
 }
 
 /**

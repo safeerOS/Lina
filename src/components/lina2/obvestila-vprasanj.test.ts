@@ -43,13 +43,27 @@ test("B/Grok 10: vsako vprasanje ima svoje obvestilo (svoja oznaka), poplava nob
   assert.deepEqual([...m.keys()], ["y"]);
 });
 
-test("B: besedilo je splosno (brez vsebine, poti in skrivnosti), »Ne moti« tiho, nikoli vsiljivo", () => {
+test("obvestilo, ki ostane, ne ostane za Lino: ob zaprtju okna ali strani se zapre", () => {
+  const okvir = readFileSync(new URL("./okvir.tsx", import.meta.url), "utf8");
+  const { dnevnik, odprta, ustvari } = lazna();
+  uskladiObvestila(odprta, [{ id: "a" }, { id: "b" }], ustvari);
+  const telo = /\n    const zapriVsa = \(\) => (uskladiObvestila\([^\n]*\));\n/.exec(okvir)?.[1] ?? "";
+  new Function("uskladiObvestila", "odprta", telo)(uskladiObvestila, odprta);
+  assert.deepEqual([dnevnik.slice(2), odprta.size], [["zapri a", "zapri b"], 0]);
+  assert.match(okvir, /window\.addEventListener\("pagehide", zapriVsa\);/);
+  // streznik ne odgovarja: vprasanje lahko medtem potece in na obvestilo ni mogoce odgovoriti; ko se vrne, cakajoce dobi novo
+  assert.match(okvir, /await stanjeVprasanjAgentovFn\(\)[^\n]*\.catch\(zapriVsa\);/);
+  assert.match(okvir, /ziv = false;\n      window\.removeEventListener\("pagehide", zapriVsa\);\n      zapriVsa\(\);/);
+});
+
+test("B: besedilo je splosno (brez vsebine, poti in skrivnosti), ostane do odgovora; ob »Ne moti« tiho in ne ostane", () => {
   for (const jezik of ["sl", "en"] as const) {
     const m = moznostiObvestila("0123456789abcdef", true, jezik);
     assert.deepEqual([m.silent, m.requireInteraction, m.tag], [true, false, "lina-vprasanje-0123456789abcdef"]);
     assert.equal(m.body, t2("obvestiloPotrditveTelo", jezik));
     assert.doesNotMatch(m.body, /Računalnik|Computer|10 min|\//);
-    assert.equal(moznostiObvestila("a", false, jezik).silent, false);
+    const navadno = moznostiObvestila("a", false, jezik);
+    assert.deepEqual([navadno.silent, navadno.requireInteraction], [false, true], "lastnik 28. 12. 2026: ostane, dokler vprasanje caka");
   }
   assert.notEqual(t2("obvestiloPotrditveTelo", "sl"), t2("obvestiloPotrditveTelo", "en"));
 });
@@ -182,6 +196,7 @@ test("B: okvir caka na spremembo (brez 10-sekundnega povprasevanja), klik odpre 
   assert.match(klik, /odpriKarticoRef\.current\(id, zaslon\)/);
   assert.doesNotMatch(klik, /setOdpriPozornost|pojdiRef\.current\("domov"\)/, "klik ne gre vec samo na Domov / Čaka tebe");
   assert.doesNotMatch(klik, /odgovor|dovoli|Fn\(/i, "klik obvestila ne odloca in ne klice streznika");
+  assert.match(klik, /obv\.close\(\)/, "obvestilo, ki ostane, po kliku ne prekriva kartice");
   assert.match(okvir, /odpriKarticoRef\.current = \(id, zaslon\) => \{/);
   const skok = /odpriKarticoRef\.current = \(id, zaslon\) => \{([\s\S]*?)\n  \};/.exec(okvir)?.[1] ?? "";
   assert.match(skok, /pojdi\(ciljKlikaObvestila\(zaslon\), true\)/);

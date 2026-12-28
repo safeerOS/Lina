@@ -367,12 +367,15 @@ export function Lina2Okvir(props: Props) {
   // 27. 12. 2026 (potrditve sproti): namesto 10-sekundnega povprasevanja okno caka na spremembo shrambe (cakajVprasanjaAgentovFn). Vsako
   // cakajoce vprasanje - tudi zanke zaslona - dobi SVOJE obvestilo (oznaka = ID), ki se zapre, ko je vprasanje zaprto na katerikoli napravi.
   // Klik samo odpre kartico TEGA vprasanja; odloci lastnik tam (geslo za »dovoli« ostane). Besedilo je splosno, ob »Ne moti« tiho.
+  // Obvestilo ostane do odgovora (lastnik 28. 12. 2026), zato se zapre tudi ob kliku in ob zaprtju okna.
   const [vprasanj, setVprasanj] = useState(0);
   const odpriKarticoRef = useRef<(id: string, zaslon: boolean) => void>(() => undefined);
   useEffect(() => {
     let ziv = true;
     let zap = -1;
     const odprta = new Map<string, ObvestiloNamizja>();
+    const zapriVsa = () => uskladiObvestila(odprta, [], () => null);
+    window.addEventListener("pagehide", zapriVsa);
     const krog = async () => {
       while (ziv) {
         const st = await cakajVprasanjaAgentovFn({ data: { odkar: zap } }).catch(() => null);
@@ -384,6 +387,7 @@ export function Lina2Okvir(props: Props) {
             const obv = new Notification(t2("obvestiloVprasanjaNaslov"), moznostiObvestila(id, st.tiho));
             const zaslon = Boolean(st.caka.find((v) => v.id === id)?.zaslon);
             obv.onclick = () => {
+              obv.close();
               window.focus();
               odpriKarticoRef.current(id, zaslon);
             };
@@ -391,7 +395,7 @@ export function Lina2Okvir(props: Props) {
           });
         } else {
           // cakanje ni uspelo: znacka po stari poti, da stevilo ne zastari
-          await stanjeVprasanjAgentovFn().then((s) => ziv && setVprasanj(cakajocaVprasanja(s))).catch(() => undefined);
+          await stanjeVprasanjAgentovFn().then((s) => ziv && setVprasanj(cakajocaVprasanja(s))).catch(zapriVsa); // streznik ne odgovarja: ne ostane obvestilo, na katero ni mogoce odgovoriti
         }
         // napaka ali odgovor brez cakanja in brez spremembe (meja cakajocih povezav): pocasi kot prej, nikoli tesna zanka
         if (!st || (!st.cakal && st.zap === zap)) await new Promise((r) => setTimeout(r, 10_000));
@@ -401,7 +405,8 @@ export function Lina2Okvir(props: Props) {
     void krog();
     return () => {
       ziv = false;
-      for (const o of odprta.values()) o.close();
+      window.removeEventListener("pagehide", zapriVsa);
+      zapriVsa();
     };
   }, []);
 
