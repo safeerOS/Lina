@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { ISKALNA_ORODJA, jeLininaNaloga, OBSEG_ISKANJA, stavekDejanja, ukazIzPredogleda } from "./stavek-dejanja.ts";
+import { ISKALNA_ORODJA, jeLininaNaloga, mapaUkaza, OBSEG_ISKANJA, stavekDejanja, ukazIzPredogleda } from "./stavek-dejanja.ts";
 
 test("ukazIzPredogleda: ključi command/cmd/script; seznam ukaz; neveljaven JSON ali prazen niz = null", () => {
   assert.equal(ukazIzPredogleda('{"command":"ls -la"}'), "ls -la");
@@ -51,9 +51,31 @@ test("ukazIzPredogleda: nejasen ukaz se ne pokaže, isti ukaz pod dvema ključem
   assert.equal(ukazIzPredogleda('{"command_line":"pwd"}'), "pwd");
 });
 
-test("telefon in računalnik imata ista seznama ključev", () => {
+// iste primere ima VprasanjaLineTest.kt
+test("mapa ukaza je vidna ob ukazu; dve različni ali nebesedilna mapa pomenita, da ni jasno, kje se ukaz izvede", () => {
+  for (const [vnos, prav] of [
+    [{ command: "rm -r build", cwd: "/home/x/projekt" }, "/home/x/projekt"], [{ command: "ls", Cwd: "/d", cwd: "/d" }, "/d"], [{ ukaz: ["ls"], mapa: "/a\nb" }, "/a ⏎ b"],
+    [{ command: "ls", workdir: "" }, null], [{ command: "ls", cwd: null }, null], [{ command: "ls" }, null],
+  ] as const) {
+    assert.equal(mapaUkaza(JSON.stringify(vnos)), prav, JSON.stringify(vnos));
+    assert.ok(ukazIzPredogleda(JSON.stringify(vnos)), JSON.stringify(vnos));
+  }
+  for (const vnos of [{ command: "ls", cwd: "/a", workdir: "/b" }, { command: "ls", cwd: ["/a"] }, { command: "ls", mapa: 5 }]) {
+    assert.deepEqual([ukazIzPredogleda(JSON.stringify(vnos)), mapaUkaza(JSON.stringify(vnos))], [null, null], JSON.stringify(vnos));
+  }
+  assert.equal(mapaUkaza("ls"), null);
+});
+
+test("črke, ki se berejo z desne na levo, ne zamenjajo vrstnega reda poti; skrit znak za smer je viden", () => {
+  assert.equal(ukazIzPredogleda('{"command":"cp /a/\u05d0 /b/\u05d1"}'), "\u202Dcp /a/\u05d0 /b/\u05d1\u202C");
+  assert.equal(stavekDejanja("kernel_preberi", '{"pot":"/a/\u0627/b"}', "sl"), "Lina želi prebrati vsebino datoteke \u202D/a/\u0627/b\u202C.");
+  assert.equal(stavekDejanja("kernel_zapisi", '{"pot":"/a/\u202egpj.sh"}', "sl"), "Lina želi zapisati datoteko /a/□gpj.sh.");
+  assert.equal(ukazIzPredogleda('{"command":"cp /č/ж /ł/漢"}'), "cp /č/ж /ł/漢", "druge pisave ostanejo brez dodatnih znakov");
+});
+
+test("telefon in računalnik imata iste sezname ključev", () => {
   const [ts, kt] = ["./stavek-dejanja.ts", "../../../openline/android/podpis/src/main/kotlin/si/safeer/lina/podpis/VprasanjaLine.kt"].map((p) => readFileSync(new URL(p, import.meta.url), "utf8"));
-  for (const ime of ["KLJUCI_UKAZA", "KLJUCI_OB_UKAZU"]) {
+  for (const ime of ["KLJUCI_UKAZA", "KLJUCI_MAPE", "KLJUCI_OB_UKAZU"]) {
     const kljuci = (vir: string) => new RegExp(`(?:val|const) ${ime}\\b.*`).exec(vir)?.[0].match(/"\w+"/g)?.sort();
     assert.ok(kljuci(ts!)?.length, ime);
     assert.deepEqual(kljuci(kt!), kljuci(ts!), ime);
@@ -92,7 +114,7 @@ test("Linin stavek dobi samo Linina naloga; ime teka določi Lina, ne agent", ()
 test("kartica računalnika pokaže berljiv ukaz IN cel predogled; klik in Dovoli ostaneta", () => {
   const kartica = readFileSync(new URL("../../components/lina2/racunalnik.tsx", import.meta.url), "utf8");
   assert.match(kartica, /ukazIzPredogleda\(v\.predogled\)/);
-  assert.match(kartica, /<BesediloVprasanja besedilo=\{predogled\}/);
+  assert.match(kartica, /<PredogledDejanja p=\{p\} besedilo=\{predogled\} meri=\{zaDovoli\}/);
   assert.match(kartica, /vstavi\(t\("vaZeliZagnati"\), \{ orodje: v\.orodje \}\)/, "ime orodja ostane na kartici tudi ob ukazu");
   const vrata = /<VrataDovoli celo=\{p\.celo\}>([\s\S]*?)<\/VrataDovoli>/.exec(kartica)?.[1] ?? "";
   assert.match(vrata, /onOdgovor\("dovoli"\)/, "»Dovoli« je za vrati celega predogleda");

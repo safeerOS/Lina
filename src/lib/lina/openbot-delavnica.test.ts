@@ -80,6 +80,8 @@ describe("OpenBot / OpenDuet delavnica", () => {
     const predogled = oblikujPredogledDejanja("zapisi_datoteko", JSON.stringify({ pot: "/home/u/Lina-naloge/a.yml", vsebina: "name: CI" }));
     assert.equal(predogled.pot, "/home/u/Lina-naloge/a.yml");
     assert.match(predogled.podrobnosti, /Pot: \/home\/u\/Lina-naloge\/a\.yml/);
+    // en argument s presledkom ni videti kot dva (isti prikaz kot v stavku)
+    assert.equal(oblikujPredogledDejanja("kernel_ukaz", JSON.stringify({ ukaz: ["rm", "-r", "a b", "c"] })).podrobnosti, 'Ukaz: rm -r "a b" c');
   });
 
   it("upravlja rutine (dodajanje, preklop, rocni zagon in urnik) brez zunanjih stranskih ucinkov", async () => {

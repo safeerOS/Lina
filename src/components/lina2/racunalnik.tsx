@@ -25,7 +25,7 @@ import {
 } from "@/lib/lina/functions.ts";
 import { t2, type Beseda2 } from "./besedila.ts";
 import { idElementaVprasanja, izidOdgovora, pokaziKartico, zeOdgovorjeno } from "./obvestila-vprasanj.ts";
-import { BesediloVprasanja, useCelaPotrditev, VrataDovoli, VrsticaPotrditve } from "./potrditev.tsx";
+import { PredogledDejanja, useCelaPotrditev, VrataDovoli } from "./potrditev.tsx";
 import type { JavnaNaloga, JavnaZdruzitev, JavnoStanjeNalog, StanjeAgenta } from "@/lib/lina/claude-naloge.server.ts";
 import { OZNAKA_NACRTA, type AgentId, type RazlogNaloge, type StanjeNaloge } from "@/lib/lina/claude-naloge.ts";
 import type { StanjeOrkestratorja } from "@/lib/lina/orkestrator.server.ts";
@@ -34,7 +34,7 @@ import { nejasenUrnik, razcleniUrnikRutine, vprasanjeRutine } from "@/lib/lina/o
 import { cakaLastnika, stanjeIzFazeOrkestratorja } from "@/lib/lina/openbot/task-groups.ts";
 import type { PovzetekTock, RazlogTocke } from "@/lib/lina/tocke-naloge.ts";
 import type { JavnoVprasanje, StanjeVprasanj } from "@/lib/lina/vprasanja-agentov.server.ts";
-import { jeLininaNaloga, stavekDejanja, ukazIzPredogleda } from "@/lib/lina/stavek-dejanja.ts";
+import { jeLininaNaloga, mapaUkaza, stavekDejanja, ukazIzPredogleda } from "@/lib/lina/stavek-dejanja.ts";
 import type { RazlogNevarnosti } from "@/lib/lina/vprasanja-agentov.ts";
 import type { FazaVodje, OpisNapake, RazlogVodje, VlogaNaloge, VodjaNaloge } from "@/lib/lina/claude-naloge-vodja.ts";
 import type { JavnaGradnja, JavnoStanjeGradenj } from "@/lib/lina/gradnje-github.server.ts";
@@ -674,9 +674,10 @@ export function VrsticaVprasanja({ v, katero, zaposlen, onOdgovor }: { v: JavnoV
   // na vprašanje se odgovori z besedilom na kartici naloge: »Dovoli« tu nima pomena
   const zaDovoli = v.orodje !== "vprasaj_lastnika" && !v.odrezano;
   const predogled = v.predogled || v.orodje;
-  const p = useCelaPotrditev({ zeton: v.zgostitev, opis: predogled, zadnje: "", cilj: "" }, zaDovoli);
+  const p = useCelaPotrditev({ zeton: v.zgostitev, opis: predogled }, zaDovoli);
   const stavek = v.orodje === "vprasaj_lastnika" ? t("orkCakaLastnika") : jeLininaNaloga(v.naloga) ? stavekDejanja(v.orodje, v.predogled, jezikVmesnika() === "en" ? "en" : "sl") : null;
-  const ukaz = stavek ? null : ukazIzPredogleda(v.predogled);
+  const ukaz = ukazIzPredogleda(v.predogled);
+  const mapa = ukaz ? mapaUkaza(v.predogled) : null;
   return (
     <li id={idElementaVprasanja(v.id)} tabIndex={-1} className="rounded-xl border border-[var(--color-rule)] p-3">
       {katero ? <p className="mb-1 text-[0.8125rem] tabular-nums text-[var(--color-moss)]">{katero}</p> : null}
@@ -684,14 +685,10 @@ export function VrsticaVprasanja({ v, katero, zaposlen, onOdgovor }: { v: JavnoV
         {stavek ?? (ukaz ? vstavi(t("vaZeliZagnati"), { orodje: v.orodje }) : v.orodje)}
         {v.nevarno ? <span className="ml-2 text-[var(--color-signal)]">{t("vaNevarno")}: {v.razlogi.map((r) => (r === "neznano" && v.orodje === "kernel_ukaz" ? t2("vaNeznanUkaz") : t(RAZLOG_NEVARNOSTI[r]))).join(", ")}</span> : null}
       </p>
-      {ukaz ? <code dir="ltr" className="mt-1 block whitespace-pre-wrap font-mono text-sm [overflow-wrap:anywhere] [unicode-bidi:bidi-override]">{ukaz}</code> : null}
+      {ukaz && !stavek ? <code dir="ltr" className="mt-1 block whitespace-pre-wrap font-mono text-sm [overflow-wrap:anywhere] [unicode-bidi:bidi-override]">{ukaz}</code> : null}
+      {mapa ? <p className="mt-1 text-xs [overflow-wrap:anywhere]">{t2("orkMapa")}: <bdo dir="ltr" className="font-mono">{mapa}</bdo></p> : null}
       {v.agentovaPredKoraki !== undefined ? <p className="mt-1 text-sm text-[var(--color-signal)]">{vstavi(t("vaAgentova"), { n: v.agentovaPredKoraki })}</p> : null}
-      {/* ne ObmocjePotrditve: njegov data-potrditev dok in skok bereta kot mesto odlocitve zanke zaslona */}
-      <div ref={p.obmocje} role="group" tabIndex={0} aria-label={t2("potrBesedilo")} className={`mt-2 overflow-auto whitespace-pre-wrap break-all font-mono text-xs ${p.vse ? "" : "max-h-48"}`}>
-        {/* lasten element: sicer bi bil pritisk na drsnik okvirja videti kot pritisk v besedilo in bi poteg do dna stel kot branje */}
-        <div><BesediloVprasanja besedilo={predogled} onBranje={zaDovoli ? p.onBranje : undefined} /></div>
-      </div>
-      {zaDovoli ? <VrsticaPotrditve p={p} /> : null}
+      <PredogledDejanja p={p} besedilo={predogled} meri={zaDovoli} />
       <p className="mt-1 text-xs text-[var(--color-moss)]">{t("vaRok")}: {ura(v.rok)}</p>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         {zaDovoli ? (

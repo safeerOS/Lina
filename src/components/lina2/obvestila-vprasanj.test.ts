@@ -120,7 +120,7 @@ test("B: okvir caka na spremembo (brez 10-sekundnega povprasevanja), klik odpre 
   assert.match(kartica, /if \(vrstica\) pokaziKartico\(vrstica\);/);
   assert.match(kartica, /if \(stevilka < branj\.current\.sprejeto\) return;/, "starejsi odgovor ne prepise novejsega");
   assert.match(kartica, /const predogled = v\.predogled \|\| v\.orodje;/);
-  assert.match(kartica, /<BesediloVprasanja besedilo=\{predogled\}/);
+  assert.match(kartica, /<PredogledDejanja p=\{p\} besedilo=\{predogled\}/);
   const zanka = readFileSync(new URL("./nadzor-zanke.tsx", import.meta.url), "utf8");
   assert.match(zanka, /id=\{ID_NADZORA_ZANKE\}/);
   const fn = readFileSync(new URL("../../lib/lina/functions.ts", import.meta.url), "utf8");

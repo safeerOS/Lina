@@ -60,7 +60,7 @@ describe("»Dovoli« sele po celem besedilu", () => {
     expect(h).toMatch(/<span class="lina-potrditev-dovoli" inert=""><button/);
     expect(h.split('inert=""').length - 1).toBe(1);
     // brez vmesnega elementa bi spremljajBranje pritisk na drsnik okvirja stel kot pritisk v besedilo: poteg do dna bi odprl »Dovoli«
-    expect(h).toMatch(/<div role="group" tabindex="0"[^>]*><div><span>\{&quot;command[^<]*KONEC&quot;\}<\/span><\/div><\/div>/);
+    expect(h).toMatch(/<div role="group" tabindex="0"[^>]* dir="ltr"[^>]*><div class="\[unicode-bidi:bidi-override\]"><span>\{&quot;command[^<]*KONEC&quot;\}<\/span><\/div><\/div>/);
   });
   it("tuj agent z imenom Lininega orodja ne dobi Lininega stavka; Linina naloga ga dobi", () => {
     const naslov = (naloga: string, orodje: string, predogled: object) => izris(createElement(VrsticaVprasanja, { v: { id: "a1", naloga, orodje, predogled: JSON.stringify(predogled), odrezano: false, nevarno: false, razlogi: [], rok: "2026-12-27T22:00:00Z", zgostitev: "z" } as never, katero: "", zaposlen: false, onOdgovor: nic }));
@@ -73,6 +73,11 @@ describe("»Dovoli« sele po celem besedilu", () => {
       expect(naslov(tuja, orodje, predogled), orodje).not.toContain(stavek);
       expect(naslov(tuja, orodje, predogled), "ime orodja ostane").toContain(`>${orodje}<`);
     }
+    // mapa odloca, kaj ukaz izbrise: ob ukazu tujega agenta in ob Lininem stavku; brez ukaza je ni
+    const mapa = (h: string) => /<p[^>]*>Mapa: <bdo dir="ltr"[^>]*>([^<]*)<\/bdo><\/p>/.exec(h)?.[1];
+    expect(mapa(naslov(tuja, "Bash", { command: "rm -r build", cwd: "/home/u/projekt" }))).toBe("/home/u/projekt");
+    expect(mapa(naslov(lina, "kernel_ukaz", { ukaz: ["rm", "-r", "build"], mapa: "/home/u/projekt" }))).toBe("/home/u/projekt");
+    for (const brez of [{ command: "ls" }, { command: "ls", cwd: "/a", workdir: "/b" }, { mapa: "/a" }]) expect(mapa(naslov(tuja, "Bash", brez))).toBeUndefined();
   });
   it("besedilo je lahko ze izrisano (children); slika okna (pred) je del vprasanja; manjkajoce ga ne izprazni", () => {
     const b = (x: object) => izris(createElement(BesediloVprasanja, { besedilo: "Kliknem?", ...x }));
@@ -485,6 +490,15 @@ describe("vsa mesta odlocitve, vsa okna", () => {
   it("pravilo je samo v potrditev.tsx (drugo pravilo bi »Dovoli« pustilo trajno zaprt ali ga odprlo mimo tega)", () => {
     const drugje = readdirSync(new URL("../../components/lina2/", import.meta.url)).filter((f) => /\.tsx?$/.test(f) && !/\.test\.ts$|^potrditev\.tsx$/.test(f));
     expect(drugje.filter((f) => /IntersectionObserver|obCelem|nacrtViden|celZeton/.test(vir(f)))).toEqual([]);
+  });
+  it("vsak gumb, ki odobri prikazan predogled, je za vrati, na vseh karticah", () => {
+    const ODOBRI = /vrsta: "(?:potrdi|odobri-pravilo|dovoli-branje)"|onOdgovor\("dovoli"\)/g;
+    const stevilo = (b: string) => b.match(ODOBRI)?.length ?? 0;
+    const mesta = readdirSync(new URL("../../components/lina2/", import.meta.url)).filter((f) => f.endsWith(".tsx") && stevilo(vir(f)));
+    expect(mesta).toEqual(["orkestrator-kartica.tsx", "racunalnik.tsx"]);
+    for (const f of mesta) expect(stevilo((vir(f).match(/<VrataDovoli[\s\S]*?<\/VrataDovoli>/g) ?? []).join("")), f).toBe(stevilo(vir(f)));
+    // zgostitev vsebuje id vprasanja: novo vprasanje z istim besedilom ni ze prebrano
+    for (const f of mesta) expect(vir(f).match(/useCelaPotrditev\([^;]*?\{ zeton: [\w.]+\.zgostitev, opis/g), f).toHaveLength(vir(f).split("useCelaPotrditev(").length - 1);
   });
   it("klik na dok pripelje na zacetek besedila, ki je visje od okna (ne na sredino)", () => {
     const v = vir("dok.tsx");

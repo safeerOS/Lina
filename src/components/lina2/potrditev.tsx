@@ -130,7 +130,7 @@ export function BesediloVprasanja({ besedilo, onBranje, pred, children }: { bese
   return <span ref={koren}>{pred}{children ?? besedilo}</span>;
 }
 
-type Korak = { zeton: string; opis: string; zadnje: string; cilj: string };
+type Korak = { zeton: string; opis: string; zadnje?: string; cilj?: string };
 export const besediloKoraka = (st: Korak | undefined): string => st?.opis || st?.zadnje || st?.cilj || "";
 
 /**
@@ -224,6 +224,25 @@ export function VrsticaPotrditve({ p, children }: { p: CelaPotrditev; children?:
       {stavek ? <p role="status">{t2(p.celo ? "potrVideno" : "potrNajprejCelo")}</p> : null}
       {p.drsi ? <button type="button" className="lina-dok-gumb" aria-expanded={p.vse} onClick={p.onVse}>{t2(p.vse ? "potrManj" : "potrVse")}</button> : children}
     </div>
+  );
+}
+
+/**
+ * Predogled dejanja s pravilom branja; `meri` = ob njem je »Dovoli«. `pred`: berljiv povzetek istega vnosa (kadar ni kar vnos sam), v istem
+ * okvirju, ker bi drug drsnik branje razdelil. Znaki stojijo po vrsti (bidi-override): crke, ki se berejo z desne, bi sicer zamenjale vrstni red poti v ukazu.
+ */
+export function PredogledDejanja({ p, besedilo, meri, pred }: { p: CelaPotrditev; besedilo: string; meri: boolean; pred?: string }) {
+  return (
+    <>
+      {/* ne ObmocjePotrditve: njegov data-potrditev dok in skok bereta kot mesto odlocitve zanke zaslona */}
+      <div ref={p.obmocje} role="group" tabIndex={0} aria-label={t2("potrBesedilo")} dir="ltr" className={`mb-1 mt-2 overflow-auto whitespace-pre-wrap break-all font-mono text-xs ${p.vse ? "" : "max-h-48"}`}>
+        {/* lasten element: sicer bi bil pritisk na drsnik okvirja videti kot pritisk v besedilo in bi poteg do dna stel kot branje */}
+        <div className="[unicode-bidi:bidi-override]">
+          <BesediloVprasanja besedilo={besedilo} onBranje={meri ? p.onBranje : undefined} pred={pred && pred !== besedilo.trim() ? <span className="mb-1 block font-sans [overflow-wrap:anywhere] [unicode-bidi:bidi-override] [word-break:normal]">{pred}</span> : null} />
+        </div>
+      </div>
+      {meri ? <VrsticaPotrditve p={p} /> : null}
+    </>
   );
 }
 

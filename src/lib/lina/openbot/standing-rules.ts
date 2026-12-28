@@ -5,6 +5,8 @@
  * `shared/tool-name.ts`), MIT License, Copyright (c) 2026 CopilotKit.
  */
 
+import { izArgumentov } from "../stavek-dejanja.ts";
+
 export type NacinOdobritve = "enkrat" | "naloga" | "mapa" | "prevzemi" | "zavrni";
 
 /** Orodja/dejanja, kjer OpenBot nikoli ne ponudi stalnega dovoljenja "Vedno/Za to nalogo". */
@@ -76,7 +78,7 @@ export function oblikujPredogledDejanja(
       // cela skripta in vsi seznami (predogledZa orodja): lastnik potrdi natanko to
       if (orodje === "pozeni_skripto" && typeof obj.na_zaslonu === "string") return { povzetek: pocloveciImeOrodja(orodje), podrobnosti: obj.na_zaslonu };
       const pot = typeof obj.pot === "string" ? obj.pot : typeof obj.mapa === "string" ? obj.mapa : undefined;
-      const ukaz = Array.isArray(obj.ukaz) ? obj.ukaz.join(" ") : typeof obj.ukaz === "string" ? obj.ukaz : undefined;
+      const ukaz = Array.isArray(obj.ukaz) ? izArgumentov(obj.ukaz.map(String)) : typeof obj.ukaz === "string" ? obj.ukaz : undefined;
       const naslov = typeof obj.naslov === "string" ? obj.naslov : typeof obj.cilj === "string" ? obj.cilj : undefined;
       const deli: string[] = [];
       if (pot) deli.push(`${jezik === "en" ? "Path" : "Pot"}: ${pot}`);

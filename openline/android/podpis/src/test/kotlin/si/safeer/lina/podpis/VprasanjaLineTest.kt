@@ -159,6 +159,34 @@ class VprasanjaLineTest {
         assertEquals("pwd", VprasanjaLine.ukazIzPredogleda("""{"command_line":"pwd"}"""))
     }
 
+    /** Iste primere ima stavek-dejanja.test.ts. */
+    @Test
+    fun `mapa ukaza je vidna ob ukazu in nejasna mapa ukaz skrije`() {
+        for ((vnos, prav) in listOf(
+            """{"command":"rm -r build","cwd":"/home/x/projekt"}""" to "/home/x/projekt", """{"command":"ls","Cwd":"/d","cwd":"/d"}""" to "/d", """{"ukaz":["ls"],"mapa":"/a\nb"}""" to "/a ⏎ b",
+            """{"command":"ls","workdir":""}""" to null, """{"command":"ls","cwd":null}""" to null, """{"command":"ls"}""" to null,
+        )) {
+            assertEquals(prav, VprasanjaLine.mapaUkaza(vnos), vnos)
+            assertNotNull(VprasanjaLine.ukazIzPredogleda(vnos), vnos)
+        }
+        for (vnos in listOf("""{"command":"ls","cwd":"/a","workdir":"/b"}""", """{"command":"ls","cwd":["/a"]}""", """{"command":"ls","mapa":5}""")) {
+            assertNull(VprasanjaLine.ukazIzPredogleda(vnos), vnos)
+            assertNull(VprasanjaLine.mapaUkaza(vnos), vnos)
+        }
+        assertNull(VprasanjaLine.mapaUkaza("ls"))
+    }
+
+    @Test
+    fun `crke z desne na levo ne zamenjajo vrstnega reda poti`() {
+        assertEquals("\u202Dcp /a/\u05d0 /b/\u05d1\u202C", VprasanjaLine.ukazIzPredogleda("{\"command\":\"cp /a/\u05d0 /b/\u05d1\"}"))
+        assertEquals("cp /č/ж /ł/漢", VprasanjaLine.ukazIzPredogleda("""{"command":"cp /č/ж /ł/漢"}"""), "druge pisave ostanejo brez dodatnih znakov")
+        // smer velja do konca vrstice, zato ima vsaka taka vrstica predogleda svojo
+        assertEquals("a\n\u202D/\u0627/b\u202C\nc", VprasanjaLine.poVrsti("a\n/\u0627/b\nc"))
+        // predogled lastne naloge pride surov: znak, ki smer konca ali obrne, je viden in brez ucinka
+        assertEquals("\u202D/a/\u05d0 □ /b/\u05d1\u202C", VprasanjaLine.poVrsti("/a/\u05d0 \u202C /b/\u05d1"))
+        assertEquals("a□b□c□d□e□\nf", VprasanjaLine.poVrsti("a\u202Eb\u2029c\u2067d\re\u001C\r\nf"))
+    }
+
     @Test
     fun `prelom, nevidni znaki in meje argumentov ostanejo vidni`() {
         for ((vnos, prav) in listOf(

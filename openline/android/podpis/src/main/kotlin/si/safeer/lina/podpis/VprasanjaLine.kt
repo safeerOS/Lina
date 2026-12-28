@@ -3,6 +3,7 @@ package si.safeer.lina.podpis
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -90,27 +91,49 @@ object VprasanjaLine {
 
     /** Kljuci ukaza v JSON vnosu (zamisel: Agent HUD request-text.ts, Apache-2.0; koda je nasa). Ista pravila: stavek-dejanja.ts. */
     private val KLJUCI_UKAZA = listOf("command", "CommandLine", "commandLine", "command_line", "cmd", "script", "ukaz")
+    /** Kje se izvede: od mape je odvisno, kaj izbrise `rm -r build`. */
+    private val KLJUCI_MAPE = listOf("cwd", "Cwd", "workdir", "mapa")
     /** Ob ukazu smejo biti samo ti kljuci. Vsak drug (argumenti, vhod, cilj, urejevalnik s potjo, izklop peskovnika) lahko spremeni, kaj se izvede. */
-    private val KLJUCI_OB_UKAZU = KLJUCI_UKAZA.toSet() + setOf("description", "timeout", "run_in_background", "cwd", "Cwd", "workdir", "variant", "mapa", "rok_s", "opozorilo_line")
+    private val KLJUCI_OB_UKAZU = (KLJUCI_UKAZA + KLJUCI_MAPE).toSet() + setOf("description", "timeout", "run_in_background", "variant", "rok_s", "opozorilo_line")
     private val PRESLEDKI = Regex(" {8,}")
     private val GOL_ARGUMENT = Regex("^[\\p{L}\\p{N}_@%+=:,./~-]+$")
     private val PRELOM = Regex("\r\n?|[\n\u2028\u2029]")
 
-    /**
-     * Berljiv ukaz iz predogleda za okno potrditve; samo dodatek, predogled ostane cel. null = ni ukaza ali ni jasno, kaj se izvede (razlicna
-     * ukaza, neznan kljuc): prikaz dela ukaza bi lastnika zavedel.
-     */
-    fun ukazIzPredogleda(predogled: String): String? {
+    /** Vnos z ukazom, ob katerem ni nic nejasnega, in mapa v njem ("" = je ni); null = neznan kljuc ali razlicni mapi. */
+    private fun vnosUkaza(predogled: String): Pair<JsonObject, String>? {
         val o = try {
             json.parseToJsonElement(predogled) as? JsonObject
         } catch (_: Exception) {
             null
         } ?: return null
         if (o.keys.any { it !in KLJUCI_OB_UKAZU }) return null
+        val mape = KLJUCI_MAPE.mapNotNull { o[it] }.filter { it !is JsonNull }.map { niz(it) ?: return null }.filter { it.isNotEmpty() }.toSet()
+        return if (mape.size > 1) null else o to mape.firstOrNull().orEmpty()
+    }
+
+    /**
+     * Berljiv ukaz iz predogleda za okno potrditve; samo dodatek, predogled ostane cel. null = ni ukaza ali ni jasno, kaj in kje se izvede
+     * (razlicna ukaza ali mapi, neznan kljuc): prikaz dela ukaza bi lastnika zavedel.
+     */
+    fun ukazIzPredogleda(predogled: String): String? {
+        val (o) = vnosUkaza(predogled) ?: return null
         val ukazi = KLJUCI_UKAZA.mapNotNull { o[it] }.map { x ->
             niz(x)?.trim(' ', '\t', '\r', '\n') ?: (x as? JsonArray)?.map { niz(it) ?: return null }?.takeIf { u -> u.any(String::isNotBlank) }?.let(::izArgumentov).orEmpty()
         }.toSet()
         return ukazi.singleOrNull()?.takeIf { it.isNotEmpty() }?.let(::vidno)
+    }
+
+    /** Mapa, v kateri se ta ukaz izvede; null = ni zapisana. */
+    fun mapaUkaza(predogled: String): String? = vnosUkaza(predogled)?.second?.let(::vidno)?.takeIf { it.isNotEmpty() }
+
+    private val Z_DESNE = setOf(Character.DIRECTIONALITY_RIGHT_TO_LEFT, Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC, Character.DIRECTIONALITY_ARABIC_NUMBER)
+
+    /** Znaki, ki smer pisave obrnejo ali koncajo (tudi konec odstavka): v predogledu so □, sicer bi iznicili poVrsti. */
+    private val SMER = Regex("[\r\u001C-\u001E\u0085\u2028\u2029\u202A-\u202E\u2066-\u2069]")
+
+    /** Crke, ki se berejo z desne na levo, bi na zaslonu zamenjale vrstni red poti: taka vrstica gre v U+202D … U+202C (znak za znakom od leve). */
+    fun poVrsti(b: String): String = b.replace("\r\n", "\n").replace(SMER, "□").split("\n").joinToString("\n") { v ->
+        if (v.codePoints().anyMatch { Character.getDirectionality(it) in Z_DESNE }) "\u202D$v\u202C" else v
     }
 
     private fun niz(x: JsonElement): String? = (x as? JsonPrimitive)?.takeIf { it.isString }?.content
@@ -122,7 +145,7 @@ object VprasanjaLine {
     /** Prikaz ne sme skriti, kaj se izvede: prelom je ⏎ (za # se v novi vrstici zacne nov ukaz), nenavaden presledek ␣, neviden znak □, dolg niz presledkov ␣×n. */
     private fun vidno(x: String): String {
         val c = StringBuilder()
-        PRELOM.replace(x, " ⏎ ").codePoints().forEach { z ->
+        PRELOM.replace(x.trim(' ', '\t', '\r', '\n'), " ⏎ ").codePoints().forEach { z ->
             when {
                 z == ' '.code -> c.append(' ')
                 z in 9..13 || z == 0xFEFF || Character.getType(z) == Character.SPACE_SEPARATOR.toInt() -> c.append('␣')
@@ -131,7 +154,7 @@ object VprasanjaLine {
             }
         }
         val s = PRESLEDKI.replace(c) { " ␣×${it.value.length} " }
-        return if (s.length > 200) s.substring(0, 200).trimEnd { it.isHighSurrogate() } + "…" else s
+        return poVrsti(if (s.length > 200) s.substring(0, 200).trimEnd { it.isHighSurrogate() } + "…" else s)
     }
 
     /** Krmilni, oblikovni in nedodeljeni znaki ter crke in oznake brez podobe (Default_Ignorable_Code_Point, prazna brajica). */

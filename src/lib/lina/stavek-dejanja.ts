@@ -89,8 +89,6 @@ export const prikazanoIskanje = (a: Readonly<Record<string, unknown>>): string =
   return c.length > 200 ? `${c.slice(0, 200).replace(/\s\S*$/, "")} …` : c;
 };
 
-const kratko = (x: string) => { const c = x.replace(/\s+/g, " ").trim(); return c.length > 200 ? `${c.slice(0, 200)}…` : c; };
-
 /** Rob brez presledkov lupine; nenavaden presledek na robu je del imena in ostane. Brez regularnega izraza: vnos ima do 200.000 znakov. */
 const obrezi = (x: string): string => {
   let [a, b] = [0, x.length];
@@ -100,25 +98,26 @@ const obrezi = (x: string): string => {
 };
 /**
  * Prikaz ukaza ne sme skriti, kaj se izvede: prelom je ⏎ (za `#` se v novi vrstici začne nov ukaz), nenavaden presledek ␣, neviden znak □,
- * dolg niz presledkov ␣×n (sicer bi nadaljevanje ukaza potisnil za rez).
+ * dolg niz presledkov ␣×n (sicer bi nadaljevanje ukaza potisnil za rez). Crke, ki se berejo z desne na levo, bi na zaslonu zamenjale vrstni red
+ * poti, zato gre tako besedilo v U+202D … U+202C (znak za znakom od leve).
  */
 const vidno = (x: string): string => {
   const c = obrezi(x).replace(/\r\n?|[\n\u2028\u2029]/g, " ⏎ ").replace(/[^\S ]/gu, "␣").replace(/[\p{C}\p{Default_Ignorable_Code_Point}\u2800]/gu, "□").replace(/ {8,}/g, (m) => ` ␣×${m.length} `);
-  return c.length > 200 ? `${c.slice(0, 200).replace(/[\uD800-\uDBFF]$/, "")}…` : c;
+  const r = c.length > 200 ? `${c.slice(0, 200).replace(/[\uD800-\uDBFF]$/, "")}…` : c;
+  return /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/u.test(r) ? `\u202D${r}\u202C` : r;
 };
 /** Seznam argumentov: argument s presledkom ali posebnim znakom je v narekovajih, da ena pot ni videti kot dve. */
-const izArgumentov = (u: readonly string[]): string => u.map((a) => (/^[\p{L}\p{N}_@%+=:,./~-]+$/u.test(a) ? a : `"${a.replace(/["\\]/g, "\\$&")}"`)).join(" ");
+export const izArgumentov = (u: readonly string[]): string => u.map((a) => (/^[\p{L}\p{N}_@%+=:,./~-]+$/u.test(a) ? a : `"${a.replace(/["\\]/g, "\\$&")}"`)).join(" ");
 
 /** Ključi ukaza v JSON vnosu (zamisel: Agent HUD request-text.ts, Apache-2.0; koda je naša). ACP isti ukaz zapiše pod `command` in pod agentovim ključem. */
 const KLJUCI_UKAZA = ["command", "CommandLine", "commandLine", "command_line", "cmd", "script", "ukaz"] as const;
+/** Kje se izvede: od mape je odvisno, kaj izbrise `rm -r build`. */
+const KLJUCI_MAPE = ["cwd", "Cwd", "workdir", "mapa"] as const;
 /** Ob ukazu smejo biti samo ti ključi. Vsak drug (argumenti, vhod, cilj, urejevalnik s potjo, izklop peskovnika) lahko spremeni, kaj se izvede. */
-const KLJUCI_OB_UKAZU: ReadonlySet<string> = new Set([...KLJUCI_UKAZA, "description", "timeout", "run_in_background", "cwd", "Cwd", "workdir", "variant", "mapa", "rok_s", "opozorilo_line"]);
+const KLJUCI_OB_UKAZU: ReadonlySet<string> = new Set([...KLJUCI_UKAZA, ...KLJUCI_MAPE, "description", "timeout", "run_in_background", "variant", "rok_s", "opozorilo_line"]);
 
-/**
- * Berljiv ukaz iz predogleda za kartico potrditve; samo dodatek, predogled ostane cel. `null` = ni ukaza ali ni jasno, kaj se izvede (različna
- * ukaza, neznan ključ): prikaz dela ukaza bi lastnika zavedel. Ista pravila: VprasanjaLine.kt.
- */
-export function ukazIzPredogleda(predogled: string): string | null {
+/** Vnos z ukazom, ob katerem ni nič nejasnega, in mapa v njem ("" = je ni); `null` = neznan ključ ali različni mapi. */
+function vnosUkaza(predogled: string): { o: Record<string, unknown>; mapa: string } | null {
   let v: unknown;
   try {
     v = JSON.parse(predogled) as unknown;
@@ -128,6 +127,18 @@ export function ukazIzPredogleda(predogled: string): string | null {
   if (!v || typeof v !== "object" || Array.isArray(v)) return null;
   const o = v as Record<string, unknown>;
   if (Object.keys(o).some((k) => !KLJUCI_OB_UKAZU.has(k))) return null;
+  const mape = new Set(KLJUCI_MAPE.map((k) => o[k] ?? "").filter((x) => x !== ""));
+  const [mapa = ""] = mape;
+  return mape.size > 1 || typeof mapa !== "string" ? null : { o, mapa };
+}
+
+/**
+ * Berljiv ukaz iz predogleda za kartico potrditve; samo dodatek, predogled ostane cel. `null` = ni ukaza ali ni jasno, kaj in kje se izvede
+ * (različna ukaza ali mapi, neznan ključ): prikaz dela ukaza bi lastnika zavedel. Ista pravila: VprasanjaLine.kt.
+ */
+export function ukazIzPredogleda(predogled: string): string | null {
+  const o = vnosUkaza(predogled)?.o;
+  if (!o) return null;
   const ukazi = new Set(KLJUCI_UKAZA.filter((k) => o[k] !== undefined).map((k) => {
     const x = o[k];
     if (typeof x === "string") return obrezi(x);
@@ -136,6 +147,9 @@ export function ukazIzPredogleda(predogled: string): string | null {
   const [ukaz] = ukazi;
   return ukazi.size === 1 && ukaz ? vidno(ukaz) : null;
 }
+
+/** Mapa, v kateri se ta ukaz izvede; `null` = ni zapisana. */
+export const mapaUkaza = (predogled: string): string | null => vidno(vnosUkaza(predogled)?.mapa ?? "") || null;
 
 /** Vprašanje Linine naloge. Ime teka določi Lina, ne agent, zato si tuj agent z imenom Lininega orodja njenega stavka ne more izbrati. */
 export const jeLininaNaloga = (naloga: string): boolean => /^o-[a-f0-9]{16}$/.test(naloga);
@@ -151,11 +165,11 @@ export function stavekDejanja(orodje: string, predogled: string, jezik: "sl" | "
   if (!v || typeof v !== "object") return null;
   const en = jezik === "en";
   const bere = (sl: string, eng: string) => (en ? `Lina only wants to read ${eng}.` : `Lina želi samo prebrati ${sl}.`);
-  if (orodje === "kernel_preberi" && typeof v.pot === "string") return en ? `Lina wants to read the contents of the file ${kratko(v.pot)}.` : `Lina želi prebrati vsebino datoteke ${kratko(v.pot)}.`;
-  if (orodje === "kernel_zapisi" && typeof v.pot === "string") return en ? `Lina wants to write the file ${kratko(v.pot)}.` : `Lina želi zapisati datoteko ${kratko(v.pot)}.`;
+  if (orodje === "kernel_preberi" && typeof v.pot === "string") return en ? `Lina wants to read the contents of the file ${vidno(v.pot)}.` : `Lina želi prebrati vsebino datoteke ${vidno(v.pot)}.`;
+  if (orodje === "kernel_zapisi" && typeof v.pot === "string") return en ? `Lina wants to write the file ${vidno(v.pot)}.` : `Lina želi zapisati datoteko ${vidno(v.pot)}.`;
   if (orodje === "premakni_datoteke" && Array.isArray(v.premiki)) return en ? `Lina wants to move files or give them new names: ${v.premiki.length}. The whole list is below; nothing is overwritten.` : `Lina želi premakniti ali preimenovati datoteke: ${v.premiki.length}. Cel seznam je spodaj; nič ne bo prepisano.`;
   if (orodje === "kopiraj_datoteke" && Array.isArray(v.viri)) return en ? `Lina wants to copy files: ${v.viri.length}. The originals stay; nothing is overwritten.` : `Lina želi kopirati datoteke: ${v.viri.length}. Izvirniki ostanejo, nič se ne prepiše.`;
-  if (orodje === "pozeni_skripto" && typeof v.pot === "string") return en ? `Lina wants to run the script ${kratko(v.pot)}. It is shown below; it has no internet and deletes nothing in your folders.` : `Lina želi pognati skripto ${kratko(v.pot)}. Vidiš jo spodaj; nima interneta in v tvojih mapah ničesar ne izbriše.`;
+  if (orodje === "pozeni_skripto" && typeof v.pot === "string") return en ? `Lina wants to run the script ${vidno(v.pot)}. It is shown below; it has no internet and deletes nothing in your folders.` : `Lina želi pognati skripto ${vidno(v.pot)}. Vidiš jo spodaj; nima interneta in v tvojih mapah ničesar ne izbriše.`;
   if (ISKALNA_ORODJA.has(orodje) && (v.na_zaslonu === OBSEG_ISKANJA.sl || v.na_zaslonu === OBSEG_ISKANJA.en)) {
     const kaj = prikazanoIskanje(v);
     return `${en ? "Lina wants to search the web" : "Lina želi iskati po spletu"}${kaj ? `: ${kaj}` : ""}. ${OBSEG_ISKANJA[jezik]}`;
@@ -165,7 +179,7 @@ export function stavekDejanja(orodje: string, predogled: string, jezik: "sl" | "
   const [bralni, merilni]: boolean[] = [jeBralniUkaz(ukaz), jeMerilniUkaz(ukaz)];
   if (!bralni && jeDiskovni(ukaz[0]!)) return null; // zastavica ni na seznamu bralnih: kartica pokaže predogled
   if (!bralni) return `${en ? "Lina wants to run" : "Lina želi zagnati"}: ${vidno(izArgumentov(ukaz))}`;
-  const poti = kratko(ukaz.slice(1).filter((a) => !a.startsWith("-") && /[/~]/.test(a)).join(", "));
+  const poti = vidno(ukaz.slice(1).filter((a) => !a.startsWith("-") && /[/~]/.test(a)).join(", "));
   const kje = poti ? ` ${en ? "in" : "v"} ${poti}` : "";
   if (!merilni) return en ? `Lina wants to read file contents${kje}.` : `Lina želi prebrati vsebino datotek${kje}.`;
   switch (ukaz[0]) {
