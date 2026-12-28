@@ -44,7 +44,8 @@ class VprasanjaRacunalnikaVirTest {
     @Test fun ukazImaStavekInLocenPredogled() {
         val p = koda("asistent/VprasanjeRacunalnikaActivity.kt").substringAfter("private fun pokazi(").substringBefore("private fun naloziSliko(")
         assertTrue("ime orodja ostane v obeh primerih", p.contains("Del(getString(if (ukaz != null) R.string.pcq_wants_run else R.string.assistant_approval_tool, v.orodje))"))
-        assertTrue(p.contains("ukaz?.let { Del(\"\\u202D\$it\\u202C\", koda = true) }") && p.contains("if (del.koda) typeface = Typeface.MONOSPACE") && p.contains("text = del.besedilo"))
+        assertTrue(p.contains("ukaz?.let { Del(it, koda = true) }") && p.contains("if (del.koda) typeface = Typeface.MONOSPACE") && p.contains("text = if (del.koda) VprasanjaLine.poVrsti(del.besedilo) else del.besedilo"))
+        assertTrue("mapa takoj pod ukazom", p.indexOf("ukaz?.let { Del(it") in 0 until p.indexOf("ukaz?.let { VprasanjaLine.mapaUkaza(v.predogled) }?.let { Del(getString(R.string.docs_folder_fmt, it)) }"))
         val deli = p.substringAfter("val deli = listOfNotNull(").substringBefore("\n        )")
         assertTrue("oznaka, nato predogled, nato nic", deli.trim().endsWith("Del(v.predogled, koda = !v.zaRacunalnik && zaslon == null),") && deli.indexOf("assistant_approval_preview") in 0 until deli.indexOf("Del(v.predogled"))
         for (x in listOf("maxLines", "movementMethod", "ellipsize")) assertFalse(x, p.contains(x))
@@ -168,13 +169,35 @@ class VprasanjaRacunalnikaVirTest {
         assertTrue(p.contains("listOfNotNull(d.getButton(AlertDialog.BUTTON_POSITIVE)?.takeIf { v.smeDovoliti || slika != null }, prvi)") && p.contains("dovoljenja.forEach { it.isEnabled = false }"))
         assertTrue(p.contains("koJePrebrano(besedilo, konec, namig) { dovoljenja.forEach { it.isEnabled = true } }"))
         assertEquals("edina pot do omogocenega dovoljenja", 1, Regex("isEnabled = true").findAll(a).count())
-        val k = a.substringAfter("private fun koJePrebrano(").substringBefore("private fun zapriOkno(")
+        val k = koda("asistent/BranjeVprasanja.kt").substringAfter("internal fun koJePrebrano(")
         assertTrue("neizrisano okno ni videno", k.indexOf("if (!besedilo.isLaidOut)") in 0 until k.indexOf("if (viden() || bralnik() && konec.isAccessibilityFocused) { prebrano(); return }"))
         // bralnik zaslona: vidnost ni dokaz, dokaz je njegov fokus na oznaki konca
         assertTrue(k.contains("fun viden() = !bralnik() && !besedilo.canScrollVertically(1)"))
         assertTrue(k.contains("if (eventType == AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED) prebrano()") && k.contains("konec.accessibilityDelegate ="))
-        assertEquals("do »prebrano« vodijo samo vidnost ob odprtju, pomik in fokus", 3, Regex("(?<!fun )prebrano\\(\\)").findAll(k).count())
-        assertTrue(p.contains("setText(R.string.zas_end)") && p.contains("if (bralnik()) View.VISIBLE else View.GONE") && p.indexOf("addView(TextView(context") in 0 until p.indexOf("addView(konec)"))
+        // vrata se ne zataknejo: obrat brez pomika, bralnik vklopljen ob odprtem oknu, nizko okno z veliko pisavo
+        val v = k.substringAfter("fun preveri() {").substringBefore("\n    }")
+        assertTrue(v.contains("if (viden()) prebrano()") && v.contains("else if (bralnik()) konec.visibility = View.VISIBLE") && v.contains("namig.visibility = View.GONE"))
+        assertTrue(k.contains("besedilo.setOnScrollChangeListener { _, _, _, _, _ -> preveri() }") && k.contains("besedilo.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> besedilo.post { preveri() } }"))
+        assertEquals("do »prebrano« vodijo samo vidnost (ob odprtju, po pomiku ali novem razporedu) in fokus", 3, Regex("(?<!fun )prebrano\\(\\)").findAll(k).count())
+        assertTrue(p.contains("setText(R.string.zas_end)") && p.contains("if (bralnik(context)) View.VISIBLE else View.GONE") && p.indexOf("addView(TextView(context") in 0 until p.indexOf("addView(konec)"))
+    }
+
+    /** Odobritev lastne naloge: okno ima isto pravilo branja; kartica pod njim ima »Dovoli« tik pod koncem istega besedila, brez svojega drsnika. */
+    @Test fun oknoLastneNalogeDovoliSelePoKoncuBesedila() {
+        val p = koda("DialerActivity.kt").substringAfter("val besediloOkna = buildString {").substringBefore("zadnjaOdobritevId = null\n        }")
+        assertTrue("besedilo je v svojem drsnem delu", p.contains(".setView(vsebina)") && !p.contains("setMessage("))
+        assertTrue(p.contains("addView(vrstica(besediloOkna, R.style.Gw_Body)); addView(konec)") && p.contains("addView(namig)"))
+        assertTrue(p.contains("besedilo.postDelayed({ koJePrebrano(besedilo, konec, namig) { g.isEnabled = true } }, ZAMIK_GUMBA_MS)"))
+        assertTrue(p.indexOf("g.isEnabled = false") in 0 until p.indexOf("g.isEnabled = true"))
+        assertEquals("edina pot do omogocenega »Dovoli«", 1, Regex("isEnabled = true").findAll(p).count())
+        assertTrue(koda("DialerActivity.kt").contains("val predogled = VprasanjaLine.poVrsti(o.predogled)"))
+        // z bralnikom zaslona vidnost ni dokaz: »Dovoli« na kartici isto okno odpre znova
+        assertTrue(koda("DialerActivity.kt").substringAfter("R.id.assistantAllowButton).setOnClickListener {").substringBefore("\n        }")
+            .contains("if (bralnik(this)) { zadnjaOdobritevId = null; renderAssistant() } else asistent.odgovori(dovoli = true)"))
+        val k = vir("res/layout/activity_dialer.xml").substringAfter("android:id=\"@+id/assistantApproval\"").substringBefore("android:id=\"@+id/assistantChoices\"")
+        val red = listOf("Tool", "Preview", "Description").map { k.indexOf("android:id=\"@+id/assistantApproval$it\"") } + k.indexOf("android:id=\"@+id/assistantAllowButton\"")
+        assertTrue("$red", red.first() >= 0 && red == red.sorted())
+        for (x in listOf("ScrollView", "maxLines", "ellipsize", "maxHeight")) assertFalse(x, k.contains(x))
     }
 
     /** L1b (lastnik 22. 12. 2026): slika okna v odklenjeni Lini, samo v pomnilniku, brez posnetkov; dovoli se sele po njej. */
@@ -200,7 +223,7 @@ class VprasanjaRacunalnikaVirTest {
         assertTrue("odtis prejete slike TEGA vprasanja", r.contains("prejetaSlika = o.vprasanje.id to NamestitevApk.odtis(it.bajti)") && koda("asistent/VprasanjaRacunalnika.kt").contains("prejetaSlika.takeIf { it.first == o.vprasanje.id }?.second ?: return"))
         assertTrue(n.indexOf("setImageBitmap(bmp)") in 0 until n.indexOf("potem()"))
         assertEquals(1, Regex("\\bpotem\\(\\)").findAll(n).count())
-        val c = a.substringAfter("private fun povecajSliko(").substringBefore("private fun bralnik(")
+        val c = a.substringAfter("private fun povecajSliko(").substringBefore("private fun zapriOkno(")
         assertTrue(c.contains("FLAG_SECURE") && c.contains("SlikaOknaPogled(context, bmp)"))
         assertTrue("zaprto okno zapre tudi povecavo", a.substringAfter("private fun zapriOkno()").substringBefore("\n    }").contains("povecava?.dismiss()") && a.substringAfter("override fun onDestroy()").trimStart(' ', '{', '\n').startsWith("zapriOkno()"))
         // nikoli na disk, v obvestilo ali dnevnik

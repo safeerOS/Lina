@@ -27,6 +27,7 @@ import android.widget.AdapterView
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Button
 import android.widget.Toast
@@ -47,9 +48,13 @@ import si.safeer.lina.podpis.NapravaKljuc
 import si.safeer.lina.asistent.AsistentKontroler
 import si.safeer.lina.asistent.AsistentShramba
 import si.safeer.lina.asistent.OzjiKrogSafeerLepilo
+import si.safeer.lina.asistent.ZAMIK_GUMBA_MS
+import si.safeer.lina.asistent.bralnik
+import si.safeer.lina.asistent.koJePrebrano
 import si.safeer.lina.podpis.OzjiKrogSafeer
 import si.safeer.lina.podpis.AsistentPrikaz
 import si.safeer.lina.podpis.SporociloNapake
+import si.safeer.lina.podpis.VprasanjaLine
 import si.safeer.lina.seznanitev.AsistentVabilo
 import si.safeer.lina.seznanitev.QrSeznanitev
 import si.safeer.lina.protocol.LinePicker
@@ -867,7 +872,10 @@ class DialerActivity : Activity() {
         findViewById<Button>(R.id.assistantAutoStopButton).setOnClickListener { asistent.ustaviSamodejne(); renderAssistant() }
         asistent.naVprasanje = { id, naloga, vprasanje -> samodejnoOdgovori(id, naloga, vprasanje) }
         asistent.naIzid = { id, naloga, izid -> samodejnoOdgovori(id, naloga, izid, izid = true) }
-        findViewById<Button>(R.id.assistantAllowButton).setOnClickListener { asistent.odgovori(dovoli = true) }
+        findViewById<Button>(R.id.assistantAllowButton).setOnClickListener {
+            // z bralnikom zaslona je gumb dosegljiv, ne da bi lastnik besedilo slisal: isto okno se odpre znova, tam je pravilo branja
+            if (bralnik(this)) { zadnjaOdobritevId = null; renderAssistant() } else asistent.odgovori(dovoli = true)
+        }
         findViewById<Button>(R.id.assistantDenyButton).setOnClickListener { asistent.odgovori(dovoli = false) }
         // Zacetni zaslon je Domov po skici Lina 2.0 (lastnik 22. 11. 2026); klicanje (ACTION_DIAL) odpre Klice.
         showTab(Zavihek.DOMOV)
@@ -1118,9 +1126,10 @@ class DialerActivity : Activity() {
         }
         assistantApproval.visibility = if (p.odobritev && o != null) View.VISIBLE else View.GONE
         if (o != null) {
-            // Prikazano je natanko to, kar podpis zgosti (orodje, predogled, opis); opis modela je loceno oznacen.
+            // Prikazano je natanko to, kar podpis zgosti (orodje, predogled, opis; znak, ki obrne smer pisave, je □); opis modela je loceno oznacen.
             assistantApprovalTool.text = getString(R.string.assistant_approval_tool, o.orodje)
-            assistantApprovalPreview.text = o.predogled
+            val predogled = VprasanjaLine.poVrsti(o.predogled)
+            assistantApprovalPreview.text = predogled
             // skrajšanega predogleda računalnik s telefona ne sprejme (lastnik ne vidi celote)
             val skrajsan = o.predogled.endsWith("\u2026 [skrajšano]")
             findViewById<View>(R.id.assistantAllowButton).visibility = if (skrajsan) View.GONE else View.VISIBLE
@@ -1131,15 +1140,35 @@ class DialerActivity : Activity() {
                 val besediloOkna = buildString {
                     append(getString(R.string.assistant_approval_dialog_note)).append("\n\n")
                     append(getString(R.string.assistant_approval_tool, o.orodje)).append("\n")
-                    if (o.predogled.isNotBlank()) append(o.predogled).append("\n")
+                    if (predogled.isNotBlank()) append(predogled).append("\n")
                     if (o.opis.isNotBlank()) append("\n").append(getString(R.string.assistant_approval_desc)).append("\n").append(o.opis)
+                }
+                // isto pravilo kot v oknu vprasanja z racunalnika: »Dovoli« sele, ko je na zaslonu konec besedila (kratko je takoj). Na kartici pod
+                // oknom je »Dovoli« tik pod koncem istega besedila, zato je tam izpolnjeno s postavitvijo; bralnik zaslona vodi nazaj v okno.
+                fun vrstica(b: String, slog: Int = R.style.Gw_Muted) = TextView(this, null, 0, slog).apply { text = b; setPadding(dp(24), dp(8), dp(24), dp(4)) }
+                val konec = vrstica(getString(R.string.zas_end)).apply { visibility = if (bralnik(context)) View.VISIBLE else View.GONE }
+                val namig = vrstica(getString(R.string.zas_read_all)).apply { visibility = View.GONE }
+                val besedilo = ScrollView(this).apply {
+                    addView(LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; addView(vrstica(besediloOkna, R.style.Gw_Body)); addView(konec) })
+                }
+                val vsebina = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    // drsi samo besedilo; namig in gumba ostanejo vidni
+                    addView(besedilo, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+                    addView(namig)
                 }
                 zadnjiOknoOdobritve = AlertDialog.Builder(this, R.style.Gw_Dialog)
                     .setTitle(R.string.assistant_approval_dialog_title)
-                    .setMessage(besediloOkna)
+                    .setView(vsebina)
                     .apply { if (!skrajsan) setPositiveButton(R.string.assistant_allow) { _, _ -> asistent.odgovori(dovoli = true) } }
                     .setNegativeButton(R.string.assistant_deny) { _, _ -> asistent.odgovori(dovoli = false) }
                     .pokaziVarno()
+                    .also { okno ->
+                        if (!skrajsan) okno.getButton(AlertDialog.BUTTON_POSITIVE)?.let { g ->
+                            g.isEnabled = false
+                            besedilo.postDelayed({ koJePrebrano(besedilo, konec, namig) { g.isEnabled = true } }, ZAMIK_GUMBA_MS)
+                        }
+                    }
             }
         } else {
             zadnjiOknoOdobritve?.dismiss()

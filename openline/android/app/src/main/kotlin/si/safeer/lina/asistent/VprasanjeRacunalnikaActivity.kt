@@ -17,8 +17,6 @@ import android.text.InputType
 import android.text.TextWatcher
 import android.view.View
 import android.view.WindowManager
-import android.view.accessibility.AccessibilityEvent
-import android.view.accessibility.AccessibilityManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageView
@@ -89,7 +87,6 @@ class VprasanjeRacunalnikaActivity : Activity() {
 
     companion object {
         @Volatile private var odprta: VprasanjeRacunalnikaActivity? = null
-        private const val ZAMIK_GUMBA_MS = 500L
         private const val BESEDILO = "besedilo"
         private const val ZAHTEVA_NAREK = 1
 
@@ -124,7 +121,9 @@ class VprasanjeRacunalnikaActivity : Activity() {
         val deli = listOfNotNull(
             Del(getString(R.string.pcq_computer, o.racunalnik.ime), R.style.Gw_Muted),
             Del(getString(if (ukaz != null) R.string.pcq_wants_run else R.string.assistant_approval_tool, v.orodje)).takeUnless { v.zaRacunalnik || zaslon != null },
-            ukaz?.let { Del("\u202D$it\u202C", koda = true) }, // od leve proti desni: crke druge smeri ne zamenjajo argumentov
+            ukaz?.let { Del(it, koda = true) },
+            // od mape je odvisno, kaj ukaz izbrise
+            ukaz?.let { VprasanjaLine.mapaUkaza(v.predogled) }?.let { Del(getString(R.string.docs_folder_fmt, it)) },
             Del(getString(R.string.pcq_risky)).takeIf { v.nevarno },
             // slika pride posebej (naloziSliko); brez nje to pove njen napis
             if (v.zaRacunalnik) Del(getString(R.string.pcq_answer_there)) else if (v.odrezano && slika == null) Del(getString(R.string.pcq_cut)) else null,
@@ -138,7 +137,7 @@ class VprasanjeRacunalnikaActivity : Activity() {
             ?: VprasanjaRacunalnika.Delo(o.racunalnik, DeloZaslona(v.koda.orEmpty(), "", null, null, ""), true)
         val prvi = if (zaslon?.samoPrvi == true && v.smeDovoliti) gumb(R.string.zas_allow_first) { dovoliSamoPrvi(o) } else null
         // bralnik zaslona pomika ne potrebuje, zato je njegov dokaz fokus na tej oznaki za besedilom (koJePrebrano)
-        val konec = TextView(this, null, 0, R.style.Gw_Muted).apply { setText(R.string.zas_end); setPadding(dp(24), dp(4), dp(24), dp(4)); visibility = if (bralnik()) View.VISIBLE else View.GONE }
+        val konec = TextView(this, null, 0, R.style.Gw_Muted).apply { setText(R.string.zas_end); setPadding(dp(24), dp(4), dp(24), dp(4)); visibility = if (bralnik(context)) View.VISIBLE else View.GONE }
         val napisSlike = TextView(this, null, 0, R.style.Gw_Muted).apply {
             setText(R.string.zas_picture_loading); setPadding(dp(24), dp(4), dp(24), dp(4))
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -147,7 +146,7 @@ class VprasanjeRacunalnikaActivity : Activity() {
         val stran = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             for (del in deli) addView(TextView(context, null, 0, del.slog).apply {
-                text = del.besedilo
+                text = if (del.koda) VprasanjaLine.poVrsti(del.besedilo) else del.besedilo
                 if (del.koda) typeface = Typeface.MONOSPACE
                 setPadding(dp(24), dp(if (del.koda) 2 else 12), dp(24), dp(4))
             })
@@ -221,33 +220,6 @@ class VprasanjeRacunalnikaActivity : Activity() {
         })
         povecava = cel
         cel.show()
-    }
-
-    private fun bralnik(): Boolean = getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
-
-    /**
-     * Enkrat [potem], ko je lastnik prisel do konca besedila: konec je na zaslonu, z bralnikom zaslona pa je njegov fokus na oznaki [konec]
-     * (vidnost zanj ni dokaz, da je besedilo slisal). Do takrat [namig] pove, zakaj gumba ne delata.
-     */
-    private fun koJePrebrano(besedilo: ScrollView, konec: View, namig: View, potem: () -> Unit) {
-        if (!besedilo.isLaidOut) { besedilo.postDelayed({ koJePrebrano(besedilo, konec, namig, potem) }, ZAMIK_GUMBA_MS); return }
-        var caka = true
-        fun prebrano() {
-            if (!caka) return
-            caka = false
-            namig.visibility = View.GONE
-            potem()
-        }
-        fun viden() = !bralnik() && !besedilo.canScrollVertically(1)
-        if (viden() || bralnik() && konec.isAccessibilityFocused) { prebrano(); return }
-        namig.visibility = View.VISIBLE
-        besedilo.setOnScrollChangeListener { _, _, _, _, _ -> if (viden()) prebrano() }
-        konec.accessibilityDelegate = object : View.AccessibilityDelegate() {
-            override fun sendAccessibilityEvent(host: View, eventType: Int) {
-                super.sendAccessibilityEvent(host, eventType)
-                if (eventType == AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED) prebrano()
-            }
-        }
     }
 
     private fun zapriOkno() {
