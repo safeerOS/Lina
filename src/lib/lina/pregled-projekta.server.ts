@@ -9,7 +9,8 @@
  * - Tajnica (klici) te datoteke ne uvaza.
  */
 import { constants } from "node:fs";
-import { lstat, open, readdir } from "node:fs/promises";
+import { lstat, open, readdir, realpath } from "node:fs/promises";
+import { homedir } from "node:os";
 import path from "node:path";
 import { jeSkrivnost } from "./spomin.ts";
 import { resolveDataDir, writeJson } from "./store.server.ts";
@@ -114,8 +115,15 @@ export function jeNovProjekt(naloge: ReadonlyArray<{ id: string; mapa: string; p
 
 const DOVOLJENI_SKRIPTI = /^(?:test(?::[a-z0-9_-]+)?|check|typecheck|tsc|lint|build|verify|e2e|unit)$/i;
 
+/** Koren ~/Lina-naloge ni projekt: v njem so mape vseh nalog, zato bi `node --test` ali `pytest` tam pognal preizkuse drugih nalog. */
+export async function jeKorenNalog(mapa: string): Promise<boolean> {
+  const [tu, koren] = await Promise.all([mapa, path.join(homedir(), "Lina-naloge")].map((p) => realpath(p).catch(() => p)));
+  return tu === koren;
+}
+
 /** Pregleda mapo projekta (samo branje) in vrne zaznane jezike, testna orodja in ukaze za preverbo. */
 export async function zaznajPregledProjekta(mapa: string): Promise<PregledProjekta> {
+  if (await jeKorenNalog(mapa)) return { jeziki: [], testnaOrodja: [], ukaziZaPreverbo: [] };
   const jeziki = new Set<string>();
   const testnaOrodja = new Set<string>();
   const ukaziZaPreverbo: string[] = [];

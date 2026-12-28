@@ -14,6 +14,7 @@ import { samoBere } from "./ponavljanje.ts";
 import { oblika } from "./ponavljanje-besede.ts";
 import { brezStresic } from "./ponavljanje-cas.ts";
 import { znotrajPoti } from "./pot-znotraj.ts";
+import { jeKorenNalog } from "./pregled-projekta.server.ts";
 import { POTRDITEV_RE } from "./ukaz-zagona.ts";
 import {
   ID_PROJEKTA_RE,
@@ -340,9 +341,20 @@ async function datotekeMape(mapa: string, globina = 4, meja = 3000): Promise<str
   return izhod;
 }
 
-/** Ali ima mapa preizkuse, ki jih `node --test` najde sam (brez nastavitev). */
+/** Ali je mapa projekt ali del projekta (package.json ali .git v njej ali v nadmapi pod domom); mapa Linine naloge je projekt. */
+async function jeVProjektu(mapa: string): Promise<boolean> {
+  const [tu, dom] = await Promise.all([mapa, homedir()].map((p) => realpath(p).catch(() => path.resolve(p)))) as [string, string];
+  for (let m = tu; m !== dom && m !== path.dirname(m); m = path.dirname(m)) {
+    if (await jeKorenNalog(path.dirname(m))) return true;
+    for (const ime of ["package.json", ".git"]) if (await stat(path.join(m, ime)).catch(() => null)) return true;
+  }
+  return false;
+}
+
+/** Ali ima mapa preizkuse, ki jih `node --test` najde sam (brez nastavitev). Zunaj projekta (npr. v Dokumentih) so tisti v podmapah od drugih projektov. */
 async function imaNodePreizkuse(mapa: string): Promise<boolean> {
-  return (await datotekeMape(mapa)).some((d) => /\.test\.(?:js|mjs|cjs)$/.test(d) || /(?:^|[\\/])test[\\/][^\\/]+\.(?:js|mjs|cjs)$/.test(d));
+  const preizkusi = (await datotekeMape(mapa)).map((d) => path.relative(mapa, d)).filter((d) => /(?:\.test|(?:^|[\\/])test[\\/][^\\/]+)\.(?:js|mjs|cjs)$/.test(d));
+  return preizkusi.length > 0 && (preizkusi.every((d) => /^(?:test[\\/])?[^\\/]+$/.test(d)) || (await jeVProjektu(mapa)));
 }
 
 const SPREMINJA_RE = /(?:^|[\s,.;:(])(?:naredi|ustvari|zgradi|napi[sš]i|popravi|implementiraj|refaktoriraj|posodobi|dodaj|spremeni|odpravi|create|build|make|write|fix|implement|refactor|update|add|change)(?=$|[\s,.;:)])/iu;
@@ -396,7 +408,7 @@ function zadnjiPadecDokazov(dokazi: Dokaz[], meril: number): string | null {
   return (krog.find((d) => d.vrsta !== "sprememba") ?? padli[0])?.izpis ?? null;
 }
 
-export function izpeljiZacetnaMerila(cilj: string, mapa?: { imaPreizkuse: boolean; od: string; pot?: string; obstojece?: ReadonlyArray<string> } | null): Merilo[] {
+export function izpeljiZacetnaMerila(cilj: string, mapa?: { imaPreizkuse: boolean; tujiPreizkusi?: boolean; od: string; pot?: string; obstojece?: ReadonlyArray<string> } | null): Merilo[] {
   // brez delovne mape meril ni mogoče izmeriti (vsako bi padlo z »nima delovne mape«): projekt se konča kot brez-meril
   if (!mapa) return [];
   // branje nima izdelka: beseda (»krvnih testov«, »tipe pogodb«) ali ime iskane datoteke ni merilo, opravljeno branje bi končalo kot nenarejeno
@@ -433,7 +445,7 @@ async function obstojeceDatoteke(cilj: string, delovnaMapa: string): Promise<str
   return poti.filter((_, i) => st[i]?.isFile() && st[i]!.size > 0);
 }
 
-export function izpeljiIzCilja(cilj: string, mapa?: { pot?: string; obstojece?: ReadonlyArray<string> }): Merilo[] {
+export function izpeljiIzCilja(cilj: string, mapa?: { tujiPreizkusi?: boolean; pot?: string; obstojece?: ReadonlyArray<string> }): Merilo[] {
   // poti ne štejejo kot omemba preizkusov (»~/Lina-naloge/test« ni zahteva po testih)
   // brez poti, imen datotek in map: »preizkus.txt« ali »mapo preizkus« ni zahteva po preizkusih
   const c = cilj.toLowerCase().replace(/\S*\/\S*/g, " ").replace(/(?<![\p{L}])map[aoi]\s+(?:test|preizkus)[\p{L}]*/gu, " ").replace(/[\p{L}\p{N}_.-]+\.(?:html|css|js|mjs|ts|tsx|py|kt|json|md|txt)(?![\p{L}\p{N}])/gu, " ");
@@ -454,7 +466,9 @@ export function izpeljiIzCilja(cilj: string, mapa?: { pot?: string; obstojece?: 
     });
   }
 
-  if (/\b(?:pytest|python)\b/i.test(c) && /\b(?:test|preizkus)/i.test(c)) {
+  if (mapa?.tujiPreizkusi) {
+    // koren ~/Lina-naloge: preizkusi v podmapah niso od te naloge, z njimi ne bi bila nikoli koncana
+  } else if (/\b(?:pytest|python)\b/i.test(c) && /\b(?:test|preizkus)/i.test(c)) {
     merila.push({
       id: `m${idx++}`,
       besedilo: "Pytest preizkusi so uspešni",
@@ -523,9 +537,10 @@ export async function odpriProjekt(
 
   const id = novIdProjekta();
   const zdaj = new Date().toISOString();
+  const tujiPreizkusi = !!moznosti.delovnaMapa && (await jeKorenNalog(moznosti.delovnaMapa));
   const merila = moznosti.merila ?? izpeljiZacetnaMerila(
     narocilo,
-    moznosti.delovnaMapa ? { imaPreizkuse: await imaNodePreizkuse(moznosti.delovnaMapa), od: zdaj, pot: moznosti.delovnaMapa, obstojece: await obstojeceDatoteke(narocilo, moznosti.delovnaMapa) } : null,
+    moznosti.delovnaMapa ? { imaPreizkuse: !tujiPreizkusi && (await imaNodePreizkuse(moznosti.delovnaMapa)), tujiPreizkusi, od: zdaj, pot: moznosti.delovnaMapa, obstojece: await obstojeceDatoteke(narocilo, moznosti.delovnaMapa) } : null,
   );
   const neBom = moznosti.neBom ?? ["git push brez potrditve", "brisanje zunaj delovne mape"];
   const vprasalBomZa = ["git push", "brisanje zunaj kopije", "zunanje pošiljanje"];

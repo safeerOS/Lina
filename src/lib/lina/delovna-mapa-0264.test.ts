@@ -10,9 +10,10 @@ import { ukazClaudeNalog } from "./claude-naloge.server.ts";
 import { IzvajalecOrkestrator } from "./izvajalec-orkestrator.server.ts";
 import { shraniLastniStreznik } from "./keys.server.ts";
 import { orkestrator } from "./orkestrator.server.ts";
-import { izberiDelovnoMapo, zapisanePoti } from "./delovna-mapa.server.ts";
+import { izberiDelovnoMapo, povedaneMape, zapisanePoti } from "./delovna-mapa.server.ts";
 import { nastaviProgramerskoNalogoZaPreizkus, pocakajProgramerskoNalogo, zacniProgramerskoNalogo, zaznajDatotecnoNalogo, zaznajProgramerskoNalogo } from "./programerska-naloga.server.ts";
 import { ciljNalogeIzPogovora, mapaProgramerske, pripraviHitriZagon, zeliNovProjekt } from "./hiter-zagon-orkestratorja.server.ts";
+import { zaznajPregledProjekta } from "./pregled-projekta.server.ts";
 import { drugiAktivniVMapi, odpriProjekt, preberiProjekt, zapisiProjekt } from "./projekt.server.ts";
 
 const DOM = "/home/lastnik";
@@ -24,13 +25,13 @@ type Okolje = { mape?: string[]; prepovedane?: string[]; pripravi?: (dom: string
 const vDomu = (delo: (dir: string, dom: string, token: string) => Promise<void>, o: Okolje = {}) => async (): Promise<void> => {
   const koren = await realpath(await mkdtemp(path.join(tmpdir(), "lina-mapa-")));
   const [dir, dom] = [path.join(koren, "d"), path.join(koren, "h")];
-  const prej = { HOME: process.env.HOME, LINA_DATA: process.env.LINA_DATA };
+  const prej = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, LINA_DATA: process.env.LINA_DATA };
   try {
     const mape = (o.mape ?? ["Dokumenti", "Prejeto", "Slike"]).map((m) => path.join(dom, m));
     await mkdir(dir, { recursive: true });
     await o.pripravi?.(dom);
     for (const m of mape) await mkdir(m, { recursive: true });
-    Object.assign(process.env, { HOME: dom, LINA_DATA: dir });
+    Object.assign(process.env, { HOME: dom, USERPROFILE: dom, LINA_DATA: dir }); // naloga 88: os.homedir() v Windows bere USERPROFILE
     const token = await setupOwner("geslo-test-1234", dir);
     await ukazClaudeNalog(token, { ukaz: "mape", mape }, dir);
     await ukazClaudeNalog(token, { ukaz: "prepovedane", mape: (o.prepovedane ?? []).map((m) => path.join(dom, m)) }, dir);
@@ -51,6 +52,82 @@ describe("delovna mapa", () => {
     assert.equal(mapa("preberi ~/Dokumenti2/a.txt"), null, "podobno ime ni ista mapa");
     assert.equal(mapa("primerjaj ~/Dokumenti/a.txt in ~/Slike/b.txt"), null, "dve mapi: nobena ni »delovna«");
   });
+  it("besede narocila pripravi enkrat, ne za vsako mapo posebej (dolgo narocilo bi sicer za sekunde ustavilo Lino)", async () => {
+    const osnova = await mkdtemp(path.join(tmpdir(), "lina-mapa-")), dom = path.join(osnova, "dom"); // sosede doma se tudi berejo: v skupni zacasni mapi jih je lahko vec deset tisoc
+    const normaliziraj = String.prototype.normalize, izrezi = String.prototype.slice, preveri = RegExp.prototype.test;
+    try {
+      const mape = Array.from({ length: 300 }, (_x, i) => path.join(dom, `Projekt${i}`));
+      for (const m of mape) await mkdir(path.join(m, "src"), { recursive: true });
+      let klicev = 0;
+      String.prototype.normalize = function (...a: [string?]) { klicev++; return normaliziraj.apply(this, a as []); };
+      povedaneMape("programi ".repeat(2000), [mape[0]!], dom);
+      assert.ok(klicev < 30_000, `${klicev} normalizacij za 2000 besed in 300 map`);
+      String.prototype.normalize = normaliziraj;
+      klicev = 0;
+      String.prototype.slice = function (...a) { klicev++; return izrezi.apply(this, a); };
+      const [povedana] = povedaneMape(`v mapi ${"src ".repeat(300)}`, [dom], dom);
+      assert.ok(klicev < 30_000, `${klicev} rezov za 300 ponovitev in 200 enako imenovanih podmap`);
+      assert.equal(povedana?.vprasaj, "enake", "enako imenovane podmape ostanejo vprasanje");
+      String.prototype.slice = izrezi;
+      klicev = 0;
+      RegExp.prototype.test = function (b) { klicev++; return preveri.call(this, b); };
+      const [prevec] = povedaneMape(Array.from({ length: 2000 }, (_x, i) => `v Projekr${i % 300}`).join(" "), [mape[0]!], dom);
+      assert.ok(klicev < 10_000, `${klicev} preverb za 2000 imen s tipkarsko napako: po meji krajev je izid ze znan`);
+      assert.equal(prevec?.vprasaj, "prevec");
+      assert.equal(povedaneMape(`${Array.from({ length: 100 }, (_x, i) => `v Projekr${i}`).join(" ")} potem`, [mape[0]!], dom).length, 100, "sto krajev se ni prevec");
+    } finally {
+      RegExp.prototype.test = preveri;
+      String.prototype.normalize = normaliziraj;
+      String.prototype.slice = izrezi;
+      await rm(osnova, { recursive: true, force: true });
+    }
+  });
+  it("mapa in podmapa z istim imenom se presodita vsaka zase (podmapa po strozjem pravilu)", vDomu(async (_dir, dom) => {
+    await mkdir(path.join(dom, "Arhiv", "Projekti"), { recursive: true });
+    await mkdir(path.join(dom, "Projekti"));
+    assert.equal(povedaneMape("uredi datoteke v Projekti stranke", [path.join(dom, "Arhiv")], dom)[0]?.moznosti?.[0], path.join(dom, "Arhiv", "Projekti"));
+  }));
+  it("naloga v korenu ~/Lina-naloge ne podeduje preizkusov drugih nalog", vDomu(async (dir, dom) => {
+    const pravi = path.join(dom, "disk"), prejsnja = path.join(pravi, "stevilke");
+    await mkdir(prejsnja, { recursive: true });
+    await symlink(pravi, path.join(dom, "Lina-naloge"));
+    for (const d of ["b.test.mjs", "pytest.ini"]) await writeFile(path.join(pravi, d), "");
+    const koreni = [path.join(dom, "Lina-naloge"), `${path.join(dom, "Lina-naloge")}/`, pravi];
+    const vrste = async (delovnaMapa: string, cilj: string) => (await odpriProjekt(dir, cilj, { delovnaMapa })).merila.map((m) => m.vrsta);
+    assert.deepEqual(await vrste(pravi, "Ustvari seznam.txt"), ["datoteka", "sprememba"], "tudi prej: preizkusi drugih nalog lahko pridejo med delom");
+    await writeFile(path.join(prejsnja, "a.test.mjs"), "");
+    // drugo in tretje narocilo preizkuse omenita: tudi takrat bi node --test ali pytest v korenu pognal vse
+    for (const cilj of ["Ustvari seznam.txt", "Ustvari seznam.txt in zaženi preizkuse", "Ustvari seznam.txt v python in zaženi test"]) {
+      for (const koren of koreni) assert.deepEqual(await vrste(koren, cilj), ["datoteka", "sprememba"], `${cilj}: ${koren}`);
+      assert.deepEqual(await vrste(prejsnja, cilj), ["datoteka", "preizkus", "sprememba"], `${cilj}: v mapi naloge so njeni preizkusi se vedno merilo`);
+    }
+    // isto pravilo za nasvet agentu v NALOGA.md
+    for (const koren of koreni) assert.deepEqual((await zaznajPregledProjekta(koren)).ukaziZaPreverbo, [], koren);
+    assert.deepEqual((await zaznajPregledProjekta(prejsnja)).ukaziZaPreverbo, ["node --test"]);
+  }));
+  it("preizkusi v podmapah stejejo samo v projektu: »v Dokumentih ustvari seznam« ne caka na tuje", vDomu(async (dir, dom) => {
+    // package.json v domu ni projekt, tudi ce je dom povezava
+    await writeFile(path.join(dom, "package.json"), "{}");
+    await symlink(dom, `${dom}-povezava`);
+    process.env.HOME = process.env.USERPROFILE = `${dom}-povezava`;
+    for (const [mapa, datoteke, ima] of [
+      ["Dokumenti", ["star/program/a.test.mjs"], false],
+      ["Prejeto", ["a.test.mjs", "program/b.test.mjs"], false], // node --test bi pognal tudi tujega
+      ["Slike", ["program/test/a.mjs"], false],
+      ["nov", ["a.test.mjs", "test/b.mjs"], true],
+      ["projekt", ["package.json", "src/a.test.mjs"], true],
+      ["repo", [".git/HEAD", "src/a.test.mjs"], true],
+      ["repo/paket", ["src/a.test.mjs"], true], // del projekta
+      ["bliznjica", ["src/a.test.mjs"], true], // povezava v repo/paket
+      ["Lina-naloge/stevilke", ["src/a.test.mjs"], true],
+      ["test", ["a.mjs"], false], // ime mape se ni preizkus
+    ] as const) {
+      const delovnaMapa = path.join(dom, mapa);
+      if (mapa === "bliznjica") await symlink(path.join(dom, "repo/paket"), delovnaMapa);
+      for (const d of datoteke) { await mkdir(path.dirname(path.join(delovnaMapa, d)), { recursive: true }); await writeFile(path.join(delovnaMapa, d), ""); }
+      assert.equal((await odpriProjekt(dir, "Ustvari seznam.txt", { delovnaMapa })).merila.some((m) => m.vrsta === "preizkus"), ima, mapa);
+    }
+  }));
   it("mapa, omenjena po imenu", () => {
     assert.equal(mapa("povej, katera mapa v Prejeto zaseda največ"), V[1]);
     assert.equal(mapa("preglej mapo prejeto."), V[1]);

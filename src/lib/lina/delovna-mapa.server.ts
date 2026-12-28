@@ -172,20 +172,20 @@ function oblikeImena(beseda: string): ReadonlySet<string> {
  * dalje: beseda, s katero je ime lahko daljse (»Slike stare«, »Slikah starih«, »Slike 2020«), ne predmet (»ustvari v Slike datoteko«).
  */
 type Omemba = { od: number; do: number; tocno: boolean; moc: 1 | 2 | 3; pred: string; dalje?: string };
-/** Najmocnejsa omemba imena mape; »napiši dokument o prejetih slikah«, »v dokumentih stranke«, »Slike.xlsx« in nagovor »Lina, ...« niso omembe. */
-function omemba(b: string, z: readonly RegExpExecArray[], ime: string, en: boolean, podmapa: boolean): Omemba | null {
+/** Najmocnejsa omemba imena mape; »napiši dokument o prejetih slikah«, »v dokumentih stranke«, »Slike.xlsx« in nagovor »Lina, ...« niso omembe. `osn`: osnovno() besed `z`, enkrat za vse mape. */
+function omemba(b: string, z: readonly RegExpExecArray[], osn: readonly string[], ime: string, en: boolean, podmapa: boolean): Omemba | null {
   const deli = besede(ime).map(([d]) => d);
   const oblike = deli.map(oblikeImena);
   let naj: Omemba | null = null;
   for (let i = 0; deli.length && i + deli.length <= z.length; i++) {
-    if (!oblike.every((o, k) => o.has(osnovno(z[i + k]![0])))) continue;
+    if (!oblike.every((o, k) => o.has(osn[i + k]!))) continue;
     const zadnja = z[i + deli.length - 1]!;
     const pred = predOmembo(b, z[i]!.index);
     const rep = b.slice(zadnja.index + zadnja[0].length);
     if (/[,;:!?\n"»«]/.test(b.slice(z[i]!.index, zadnja.index)) || /[/\\.@]$/.test(pred) || /^\.[\p{L}\p{N}]/u.test(rep)) continue;
     let k = i - 1;
-    while (/^(?:my|the|moj\p{L}{0,3}|svoj\p{L}{0,3})$/u.test(osnovno(z[k]?.[0] ?? ""))) k--;
-    const prej = osnovno(z[k]?.[0] ?? "");
+    while (/^(?:my|the|moj\p{L}{0,3}|svoj\p{L}{0,3})$/u.test(osn[k] ?? "")) k--;
+    const prej = osn[k] ?? "";
     const zacetek = !/[^\s("'»„“]/u.test(pred) || /[.!?:\n]\s*[("'»„“]?$/u.test(pred);
     const velika = [z[i]![0], ime].every((x) => /^\p{Lu}/u.test(x)) && !zacetek && osnovno(ime) !== "lina";
     const kraj = KRAJ.test(prej) || (/^(?:na|on|onto|to)$/.test(prej) && /^(?:namizj|desktop)/.test(osnovno(ime))) || (prej === "in" && en);
@@ -195,7 +195,7 @@ function omemba(b: string, z: readonly RegExpExecArray[], ime: string, en: boole
       : /[^\p{L}]/u.test(ime) || (kraj && !za) ? 2
       : velika && !/^(?:za|o|s|z|for|about|with)$/.test(prej) ? 1 : 0;
     if (!moc || moc <= (naj?.moc ?? 0)) continue;
-    const tocno = deli.every((d, k) => osnovno(d) === osnovno(z[i + k]![0]));
+    const tocno = deli.every((d, k) => osnovno(d) === osn[i + k]);
     const predmet = predmetSledi(pred, en);
     const dalje = za && (za.pot || /^(?:\d|\p{Lu}\p{Ll})/u.test(za.beseda) || (tocno && !predmet)
       || (osnovno(zadnja[0]).at(-1) === osnovno(za.beseda).at(-1) && !(predmet && ZNANE_STVARI.test(osnovno(za.beseda))))) ? za.beseda : undefined;
@@ -293,6 +293,7 @@ export function krajiVBesedilu(cilj: string, dovoljene: readonly string[], dom: 
   }
 
   const z = besede(b);
+  const osn = z.map(([w]) => osnovno(w));
   const en = jeAngleski(b);
   // najmanjsa moc omembe: 1 mapa s seznama, 2 sosednja (pove, da je ime daljse ali da mapa ni dovoljena) ali splosna, ki je ni, 3 podmapa dovoljene
   const prag = new Map<string, number>(dovoljene.flatMap((d) => podmape(d, IMENUJE_PODMAPO.test(b))).map((p): [string, number] => [p, 3]));
@@ -301,11 +302,14 @@ export function krajiVBesedilu(cilj: string, dovoljene: readonly string[], dom: 
   const prave = druga_imena(dom);
   for (const i of SPLOSNE_MAPE) if (!prag.has(path.join(dom, i))) prag.set(path.join(dom, i), prave.has(path.join(dom, i)) ? 1 : 2);
   for (const m of naSeznamu) prag.set(m, 1);
-  const crke = new Set(z.map(([w]) => osnovno(w)[0]));
+  const crke = new Set(osn.map((w) => w[0]));
+  const poImenu = new Map<string, Omemba | null>(); // podmape z istim imenom (src, docs) imajo isto omembo
   const omembe = [...prag].flatMap(([povedana, najmanj]) => {
     const ime = path.basename(povedana);
     const pot = prave.get(povedana) ?? povedana;
-    const o = crke.has(osnovno(besede(ime)[0]?.[0] ?? "")[0]) ? omemba(b, z, ime, en, najmanj === 3) : null;
+    const kljuc = `${najmanj === 3}/${ime}`;
+    if (!poImenu.has(kljuc)) poImenu.set(kljuc, crke.has(osnovno(besede(ime)[0]?.[0] ?? "")[0]) ? omemba(b, z, osn, ime, en, najmanj === 3) : null);
+    const o = poImenu.get(kljuc);
     if (!o) return [];
     const znana = naSeznamu.has(pot) || dovoljene.includes(kanonicno(pot)); // seznam hrani pravo pot, lastnik pozna ime povezave (~/Dokumenti)
     return o.moc >= (znana ? 1 : najmanj) && (znana || pot !== lastna) ? [{ ...o, pot, ime, podmapa: !znana && najmanj === 3 }] : [];
@@ -335,7 +339,8 @@ export function krajiVBesedilu(cilj: string, dovoljene: readonly string[], dom: 
   let znane: ReturnType<typeof imena> | undefined;
   let ponovitev = 0;
   for (const [i, m] of z.entries()) {
-    const [w, prej] = [osnovno(m[0]), osnovno(z[i - 1]?.[0] ?? "")];
+    if (izid.length > NAJVEC_KRAJEV) return prevec();
+    const [w, prej] = [osn[i]!, osn[i - 1] ?? ""];
     if (w.length < 5 || zasedene.has(i) || !(BESEDA_MAPA.test(prej) || (/^\p{Lu}/u.test(m[0]) && (KRAJ.test(prej) || prej === "in")))) continue; // »in Prejto« je v obeh jezikih lahko mapa
     const max = w.length < 7 ? 1 : 2;
     // »v Projektni skupini«, »v Prenosnem računalniku«: pridevnik ob samostalniku ni ime mape s tipkarsko napako
