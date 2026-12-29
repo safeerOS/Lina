@@ -3,7 +3,7 @@
 // Vhod je besedilo po `zaVzorce` ali ime po `normiraj` (male crke brez stresic). Zadetek samo doda vprasanje ali razlog, nikoli ga ne vzame.
 
 const VALUTA = String.raw`(?:[€$£]|(?:eur(?:o[svm]?|i|a)?|evr(?:[aieo]|o[vm]|ih|oma)?|usd|gbp|chf|dollars?|pounds?)(?!\p{L}))`;
-const STEVILO = String.raw`(?=[\d.,' ]{0,12}[1-9])(?:\d{1,3}(?: \d{3}){1,3}(?:[.,]\d{1,2})?|\d[\d.,']{0,12})`;
+const STEVILO = String.raw`(?=(?:[\d.,']| (?=\d{3}(?!\d))){0,12}[1-9])(?:\d{1,3}(?: \d{3}){1,3}(?:[.,]\d{1,2})?|\d[\d.,']{0,12})`;
 /** Znesek nad nic: »0,00 €« ni placilo. */
 const ZNESEK = String.raw`(?:(?:us)?${VALUTA} ?${STEVILO}|${STEVILO} ?${VALUTA})`;
 const OBDOBJE = String.raw`(?:mesec\p{L}*|mes|let(?:o|a|no|ni|na)|teden\p{L}*|months?|monthly|mo|years?|yearly|yr|annum|annually|weeks?|weekly|wk|monat\p{L}*|mtl|jahr\p{L}*|wochen?|wochentlich|mes[ei]|mensil\p{L}*|anno|annu[ai]\p{L}*|settiman\p{L}*|mjesec\p{L}*|mj|godin\p{L}*|godisnj\p{L}*|tjedan|tjedn\p{L}*|quarter(?:ly)?|quartal\p{L}*|\p{L}*jahrlich|cetrtlet\p{L}*|pollet\p{L}*|trimestr\p{L}*|semestr\p{L}*|tromjesec\p{L}*|polugodi\p{L}*|bi-?weekly|fortnight(?:ly)?|semi-?annual(?:ly)?)(?!\p{L})`;

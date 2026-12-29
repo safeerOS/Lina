@@ -729,25 +729,36 @@ const noviNapisi = (d: Drevo, el?: ObElementu): ElementDrevesa[] => [...new Set(
 })])];
 /** Napisi nove presoje imajo v vprasanju svojo mejo: en napis NAJVEC_NOVIH znakov, vec napisov si jo deli (vsaj NAJMANJ_NOVEGA), vsi skupaj NAJVEC_VSEH_NOVIH. */
 const NAJVEC_NOVIH = 150, NAJMANJ_NOVEGA = 80, NAJVEC_VSEH_NOVIH = 400;
-/** Ali nova presoja besedilo sama zase prepozna. */
-const zadene = (x: string): boolean => {
-  const b = zaVzorce(x);
-  return [TVEGANJE, TVEGAN_GUMB, TVEGAN_NAPIS].some((r) => r.test(b)) || zaracunavanje([b]).length > 0 || cenaObGumbu([b], false).length > 0;
-};
-/** Dolg napis skrajsa okoli mesta, zaradi katerega vprasamo: najkrajsi zacetek po besedah, ki ga presoja ze prepozna, pove, kje se mesto konca. */
+/** Presoje, ki besedilo same zase prepoznajo; vsaka ima v izrezu svoje mesto (»Payment history« na zacetku ne sme skriti stavka o zaracunanju). */
+const PRESOJE: ((b: string) => boolean)[] = [
+  (b) => zaracunavanje([b]).length > 0,
+  (b) => cenaObGumbu([b], false).length > 0,
+  (b) => [TVEGANJE, TVEGAN_GUMB, TVEGAN_NAPIS].some((r) => r.test(b)),
+];
+/** Dolg napis skrajsa okoli mest, zaradi katerih vprasamo: najkrajsi zacetek po besedah, ki ga presoja ze prepozna, pove, kje se njeno mesto konca. */
 const izrez = (b: string, n: number): string => {
   if (b.length <= n) return b;
   const konci = [...b.matchAll(/\s+|$/g)].map((m) => m.index).filter((i) => i > 0);
-  let a = 0, z = konci.length - 1;
-  while (a < z) {
-    const s = (a + z) >> 1;
-    if (zadene(b.slice(0, konci[s]))) z = s;
-    else a = s + 1;
-  }
-  const konec = zadene(b.slice(0, konci[a])) ? konci[a]! : 0, od = Math.max(0, Math.min(konec + 30, b.length) - n);
+  const mesta = PRESOJE.flatMap((presoja) => {
+    const zadene = (x: string) => presoja(zaVzorce(x));
+    if (!zadene(b)) return [];
+    let a = 0, z = konci.length - 1;
+    while (a < z) {
+      const s = (a + z) >> 1;
+      if (zadene(b.slice(0, konci[s]))) z = s;
+      else a = s + 1;
+    }
+    return [Math.max(0, Math.min(konci[a]! + 30, b.length) - n)];
+  });
   // konec napisa ostane: »Skupaj:« na koncu odstavka ima znesek sele v naslednjem elementu
-  const rep = Math.max(od + n, b.length - 30);
-  return `${od ? "…" : ""}${b.slice(od, od + n)}${rep > od + n ? "…" : ""}${b.slice(rep)}`;
+  const kosi = [...(mesta.length ? mesta : [0]).map((od) => [od, od + n]), [b.length - 30, b.length]].sort((x, y) => x[0]! - y[0]!);
+  const zlito: number[][] = [];
+  for (const [od, d0] of kosi as [number, number][]) {
+    const zadnji = zlito.at(-1);
+    if (zadnji && od <= zadnji[1]!) zadnji[1] = Math.max(zadnji[1]!, d0);
+    else zlito.push([od, d0]);
+  }
+  return `${zlito[0]![0] ? "…" : ""}${zlito.map(([od, d0]) => b.slice(od, d0)).join("…")}`;
 };
 /** Pred izpis stare presoje, ki ostane cel, postavi nove napise, ki v njem niso celi. */
 const zNovimi = (d: Drevo, pritisnjeni: readonly (ObElementu | undefined)[], stari: string): string => {
@@ -1738,6 +1749,8 @@ export class ZankaZaslona {
     const odtis = (gen: number, d: Drevo) => `${gen} ${slikaOkna(d)}`;
     /** Koraki kazalca zapored brez spremembe; `kazalec` = zadnji korak je bil uspel klik ali pomik, ki ga naslednje branje se ni preverilo. */
     let miruje = 0;
+    let videnihPrenosov = 0;
+    let teceBrezNovih = 0;
     let kazalec = false;
     let zadnjeBranje = "";
     let napake = 0;
@@ -2037,10 +2050,11 @@ export class ZankaZaslona {
     };
 
     /** Prenos, ki ga je lastnik narocil: dokoncane datoteke, ki jih se nima (na prenos v teku kratko pocaka). */
+    const narocilPrenos = (): boolean => !!dejanj && !!this.odv.datoteke?.prenosi && this.narocilo.some((x) => CILJ_PRENOSA.test(normiraj(x)));
     const narocenPrenos = async (): Promise<Prenos[]> => {
-      if (!dejanj || !this.odv.datoteke?.prenosi || !this.narocilo.some((x) => CILJ_PRENOSA.test(normiraj(x)))) return [];
+      if (!narocilPrenos()) return [];
       for (let i = 0; ; i++) {
-        const r = await this.odv.datoteke.prenosi().catch(() => null);
+        const r = await this.odv.datoteke!.prenosi!().catch(() => null);
         if (!r?.tece || i >= 20 || ustavljen()) return (r?.datoteke ?? []).filter((x) => x.bajtov > 0).slice(0, NAJVEC_PRENOSOV);
         await premor(1000, signal);
       }
@@ -2135,6 +2149,7 @@ export class ZankaZaslona {
         [osnove, znanaOkna, dejanj, preveril, neizvedeni, osnovaZa, odprt, niOdprl, oknoNarocila, vbrizg, izvedenih, pritiski] = [new Map(), new Set(), 0, false, [], this.koda, null, "", { ime: "" }, false, new Map(), new Set()];
         Object.assign(sklep, { prva: false, gen: -1, nacin: "", zavrnjena: false, odprl: null, zunaj: "" });
         sklep.okna.clear();
+        videnihPrenosov = teceBrezNovih = 0;
         [lastniDok, tihi, poljStrani, znakovStrani, brezStrani, tihihKorakov] = [new Set(), [], 0, 0, false, 0];
       }
       // okno dokumenta, ki ga je Lina odprla: novo okno (ne tako, ki je bilo odprto ze prej), naslov se zacne z imenom datoteke,
@@ -2163,7 +2178,29 @@ export class ZankaZaslona {
       miruje = branje !== zadnjeBranje ? 0 : miruje + (kazalec ? 1 : 0);
       kazalec = false;
       zadnjeBranje = branje;
-      if (miruje >= NAJVEC_MIRUJE) return this.koncaj("ustavljeno", b.miruje, "brez_spremembe");
+      if (miruje >= NAJVEC_MIRUJE) {
+        // prenos strani ne spremeni: narocen prenos, ki je od zadnjic napredoval, ni mirovanje; ob ustavitvi gre preneseno vseeno lastniku
+        const gen = this.generacija;
+        const p = await narocenPrenos();
+        const tece = narocilPrenos() && !!(await this.odv.datoteke!.prenosi!().catch(() => null))?.tece;
+        if (ustavljen()) return;
+        // nov cilj med cakanjem: prenosi so bili od starega (mirovanje ponastavi ze odtis z novo generacijo)
+        if (gen !== this.generacija) continue;
+        if (p.length > videnihPrenosov) {
+          videnihPrenosov = p.length;
+          teceBrezNovih = 0;
+          miruje = 0;
+        } else if (tece && teceBrezNovih < 2) {
+          // nedokoncan prenos je lahko tudi zapuscena datoteka: brez nove datoteke steje najvec dvakrat
+          teceBrezNovih++;
+          miruje = 0;
+        } else {
+          const o = await dostavi(p, b);
+          if (o === "konec") return;
+          if (o === "znova") continue;
+          return this.koncaj("ustavljeno", b.miruje, "brez_spremembe");
+        }
+      }
       if (predKorakom && this.mejnik === "izvedeno" && predKorakom !== slikaOkna(d, poTipki)) {
         this.mejnik = "potrjeno";
         if (vrsticaNacrta >= 0) dnevnik[vrsticaNacrta] = dnevnik[vrsticaNacrta]!.replace(/: izvedeno\)$/, ": potrjeno)");
@@ -2246,7 +2283,9 @@ export class ZankaZaslona {
         this.opis = "Berem okno.";
         const sveze = await this.odv.beriDrevo(signal);
         if (ustavljen()) return;
-        if (typeof sveze === "string") return this.koncaj("ustavljeno", jeProsnja(sveze) ? b.prosnja : sveze);
+        // sistemska prosnja: tocka odpade, zanka pocaka lastnika
+        if (jeProsnja(sveze)) continue;
+        if (typeof sveze === "string") return this.koncaj("ustavljeno", sveze);
         const s = tocka && (!izSlike || sveze.kljuc === izSlike.slika.okno.xid) && sTocko(sveze, tocka);
         if (!s) {
           if (sveze.brezDrevesa) opombaTocke = "točka je zunaj okna. ";
@@ -2645,6 +2684,13 @@ export class ZankaZaslona {
           const prebrano = await this.odv.beriDrevo(signal, pogled);
           if (ustavljen()) return;
           this.trajanje = { ...this.trajanje, branje: this.trajanje.branje + zdaj() - zacetekPonovnega };
+          // sistemska prosnja: potrjeni korak odpade (ne ponovi se), zanka pocaka lastnika
+          if (jeProsnja(prebrano)) {
+            ugasniNacrt("okno zahteva tebe");
+            dnevnik.push(`${opis} (okno zahteva tebe, ni izvedeno)`);
+            zadnjiIzid = "sistem zahteva lastnika; korak ni bil izveden";
+            continue;
+          }
           // tocka: okno mora biti isto po naslovu in legi, ker drevesa za primerjavo ni
           const istoOkno = !tocka || (typeof prebrano !== "string" && prebrano.okno === d.okno && String(prebrano.okvir) === String(d.okvir));
           const po = tocka && typeof prebrano !== "string" ? (sTocko(prebrano, tocka) ?? "") : prebrano;

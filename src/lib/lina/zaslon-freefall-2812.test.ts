@@ -1051,8 +1051,9 @@ describe("S4: odstevalnik v napisu stare presoje razveljavi potrditev, v napisu 
     const f = ["Rezervacija T", "Izbrisati rezervacijo T?", "Termin T", "Reservation T", "Delete booking T?", "Reservierung T", "Prenotazione T", "Rezervacija T, stol 4", "Še 2 prosti mesti. Odhod T", "Vlak T; čez most"];
     for (const x of f) for (const [a, b, ms] of [["20:01", "20:03", 2000], ["20:01", "20:03", 0], ["20:03", "20:01", 2000]] as const) assert.equal((await tek((n) => x.replace(/(?<!\p{L})T(?!\p{L})/u, n ? b : a), ms, true))[1], 0, `${x} ${a} -> ${b} po ${ms} ms`);
   });
-  it("S-5: odstevalnik sme samo padati, snemanje samo rasti", async () => {
-    for (const [x, a, b, klikov] of [["Ponudba poteče čez T", "04:41", "04:39", 1], ["Ponudba poteče čez T", "04:39", "04:41", 0], ["Offer ends in T", "04:39", "04:41", 0], ["Snemam T", "04:39", "04:41", 1], ["Snemam T", "04:41", "04:39", 0], ["Recording T", "04:41", "04:39", 0]] as const) assert.deepEqual([(await tek((n) => x.replace(/T$/, n ? b : a), 2000))[1], (await tek((n) => x.replace(/T$/, n ? b : a), 2000, true))[1]], [0, klikov || (await tek((n) => x.replace(/T$/, n ? b : a), 2000, true))[1]], `${x} ${a} -> ${b}`);
+  it("S-5: v napisu stare presoje vsaka sprememba ure razveljavi; v napisu samo nove smeri ure nic ne preverja", async () => {
+    // omejitev: napisa samo nove presoje HEAD ne primerja, zato tam tece ura v obe smeri (drugi stolpec je 1 tudi za napacno smer)
+    for (const [x, a, b] of [["Ponudba poteče čez T", "04:41", "04:39"], ["Ponudba poteče čez T", "04:39", "04:41"], ["Offer ends in T", "04:39", "04:41"], ["Snemam T", "04:39", "04:41"], ["Snemam T", "04:41", "04:39"], ["Recording T", "04:41", "04:39"]] as const) assert.deepEqual([(await tek((n) => x.replace(/T$/, n ? b : a), 2000))[1], (await tek((n) => x.replace(/T$/, n ? b : a), 2000, true))[1]], [0, 1], `${x} ${a} -> ${b}`);
   });
   it("znesek, stevilo, ura termina, datum in obseg ur se se vedno primerjajo", async () => {
     for (const b of [(n: number) => `You will be charged $${n ? 50 : 5}. Offer ends in ${mm(n)}`, (n: number) => `Izbrisati ${n ? 1200 : 12} datotek? Še ${mm(n)}`, (n: number) => `Izbrisati termin ob 1${n ? 1 : 0}:00?`, (n: number) => `Termin 1${n ? 1 : 0}:00 bo izbrisan`, (n: number) => `Delete the meeting at 1${n ? 1 : 0}:00?`, (n: number) => `Rezervacija za 1${n ? 1 : 0}:00`, (n: number) => `Izbriši posnetek 1${n ? 1 : 0}:15:30`, (n: number) => `21. 12. 1${n ? 1 : 0}:00`, (n: number) => `Izbrisati termin? Čas: 1${n ? 1 : 0}:00`, (n: number) => `Delete event? Time: 1${n ? 1 : 0}:00`, (n: number) => `Izbriši opomnika ob 9:00 in 1${n ? 1 : 0}:00`, (n: number) => `Izbriši termin od 1${n ? 1 : 0}:00 do konca dneva`, (n: number) => `Elimina l'evento tra 1${n ? 1 : 0}:00 e 12:00`, (n: number) => `Izbriši posnetek, dolg ${n ? 50 : 5} s`]) assert.equal((await tek(b))[1], 0, b(0));
@@ -1733,5 +1734,71 @@ describe("potrditveni pregled", () => {
     const d = okno([gumb("Nadaljuj"), el("a", "static", `${"Besedilo clanka brez posebnosti. ".repeat(10)}Total:`, { klik: true }), napis("45 €")]);
     const q = (await naloga("Uredi", ["[[korak: klik 2]]"], { d })).besedila[0] ?? "";
     assert.match(q, /posebnosti\. Total:/);
+  });
+});
+
+/* CodeRabbit nad 1566126d. */
+describe("pregled CodeRabbit", () => {
+  const PROSNJA = "V ospredju je sistemska prošnja za geslo ali dovoljenje: Lina je ne bere in ne upravlja.\n9 polkit\tOveritev";
+  const prenosi = (stevilo: () => number, tece = () => false) => {
+    const shranjeno: number[] = [];
+    return {
+      shranjeno,
+      datoteke: {
+        prenosi: async () => ({ datoteke: Array.from({ length: stevilo() }, (_, i) => ({ rel: `d${i}.pdf`, bajtov: 10 })), tece: tece() }),
+        mapaPrenosov: async () => "/dom/Prenosi", shraniPrenose: async (p: readonly unknown[]) => (shranjeno.push(p.length), { shranjene: ["/dom/Prenosi/d0.pdf"], napake: [] }), shrani: async () => ({ shranjene: [], spori: [], napake: [], izbrisane: [] }), koncaj: async () => "",
+      } as never,
+    };
+  };
+  const d = okno([gumb("Prenesi"), napis("Račun 12")]), K = "[[korak: klik 1]]".replace("1", "2");
+  it("prenos, ki strani ne spremeni, ni mirovanje: po treh klikih sme model koncati in datoteka gre lastniku", async () => {
+    const m = prenosi(() => 1);
+    const r = await naloga("Prenesi račun", (n) => (n < 3 ? K : "[[korak: konec 3 | preneseno]]"), { d, odv: { datoteke: m.datoteke } });
+    assert.deepEqual([r.faza, m.shranjeno], ["koncano", [1]], r.izid);
+  });
+  it("brez novega prenosa se po naslednjih treh klikih ustavi, preneseno pa vseeno preda", async () => {
+    const m = prenosi(() => 1);
+    const r = await naloga("Prenesi račun", () => K, { d, odv: { datoteke: m.datoteke } });
+    assert.deepEqual([MIRUJE.test(r.izid), r.izvedeno.length, m.shranjeno], [true, 6, [1]], r.izid);
+  });
+  it("prenos v teku ni mirovanje", async () => {
+    let n = 0;
+    const m = prenosi(() => 0, () => n < 6);
+    const r = await naloga("Prenesi račun", () => K, { d, odv: { datoteke: m.datoteke }, izvedi: () => (n++, { ok: true, opis: "ok" }) });
+    assert.deepEqual([MIRUJE.test(r.izid), r.izvedeno.length > 3], [true, true], r.izid);
+  });
+  it("zapuscena nedokoncana datoteka ne drzi naloge v nedogled: najvec dve ponastavitvi", async () => {
+    const m = prenosi(() => 0, () => true);
+    const r = await naloga("Prenesi račun", () => K, { d, odv: { datoteke: m.datoteke } });
+    assert.deepEqual([MIRUJE.test(r.izid), r.izvedeno.length], [true, 9], r.izid);
+  });
+  it("nov cilj med cakanjem na prenose: stara ustavitev in predaja ne veljata", async () => {
+    let z: X["z"] | undefined, novo = false;
+    const m = prenosi(() => 0, () => {
+      if (!novo) novo = true, z!.ukaz("Drug cilj", true);
+      return false;
+    });
+    const r = await naloga("Prenesi račun", (n) => (n < 3 ? K : "[[korak: konec 0 | konec]]"), { d, odv: { datoteke: m.datoteke }, vmes: (_n, x) => void (z = x.z) });
+    assert.deepEqual([MIRUJE.test(r.izid), r.sporocila.length > 3, m.shranjeno], [false, true, []], r.izid);
+  });
+  it("sistemska prosnja ob branju po »Dovoli«: korak ni izveden, Lina pocaka in nadaljuje", async () => {
+    const r = await naloga("Uredi", [K], { d, nacin: "vodenje", beri: (n, x) => (n === 1 || n === 2 ? (PROSNJA as never) : x) });
+    assert.deepEqual([r.izvedeno.length, r.vprasanja.map((v) => v.faza)], [0, ["caka_potrditev", "caka_tebe"]], r.izid);
+    assert.doesNotMatch(r.izid, /po potrditvi spremenilo/);
+  });
+  it("sistemska prosnja, medtem ko lastnik kaze tocko: naloga pocaka, ne konca", async () => {
+    const platno: Drevo = { okno: "Platno", kljuc: "202", elementi: [], brezDrevesa: true, okvir: [100, 50, 400, 300] };
+    const r = await naloga("Nariši krog", () => "[[korak: konec 0 | konec]]", { d: platno, tock: 1, beri: (n, x) => (n === 1 || n === 2 ? (PROSNJA as never) : x) });
+    assert.ok(r.besedila.some((b) => /Sistem zahteva geslo/.test(b)), JSON.stringify([r.besedila, r.izid]));
+  });
+  it("izrez pokaze stavek o zaracunanju, tudi ko je prej v odstavku druga beseda tveganja", async () => {
+    const vmes = "Besedilo clanka brez posebnosti. ".repeat(8);
+    const q = (await naloga("Uredi", ["[[korak: klik 2]]"], { d: okno([gumb("Nadaljuj"), el("a", "static", `Payment history. ${vmes}You will be charged $499 today. ${vmes}`, { klik: true })]) })).besedila[0] ?? "";
+    assert.match(q, /You will be charged \$499 today/);
+  });
+  it("nicelni znesek pred drugim stevilom ni placilo; centi in tisocice ostanejo", () => {
+    const placa = (x: string) => razlogKlika(oknoZ([x]), "g-Naprej") === RAZLOG_PLACILA;
+    assert.deepEqual(["total: $0 2 photos", "Skupaj: 0 € 3 slike"].filter(placa), []);
+    assert.deepEqual(["total: $0.50", "total: 1 200 €", "total: $10 2 photos", "Skupaj: 0,05 €"].filter((x) => !placa(x)), []);
   });
 });
