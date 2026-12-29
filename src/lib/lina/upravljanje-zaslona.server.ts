@@ -312,9 +312,30 @@ const negotovIzid = (): IzidOrodja => {
 export const jeNegotov = (i: IzidOrodja): boolean => (i as { negotov?: unknown }).negotov === true;
 /** Okna Line in Safeerja (tudi okno s potrditvijo »Dovoli enkrat«): Lina jih nikoli ne upravlja. */
 const LASTNO_OKNO = /\blina\b|safeer/i;
-/** Zasebno (posta, klepet, gesla - vzorec naloge 43) ali lastno okno Line. */
-export const prepovedanoOkno = (razred: string, naslov: string) => zasebnoNaRacunalniku(`${razred}\t${naslov}`) || LASTNO_OKNO.test(`${razred}\t${naslov}`);
-const VZOREC_ZA_POMOCNIKA = `(?:${ZASEBNO_OKNO_RACUNALNIKA.source})|${LASTNO_OKNO.source}`;
+/** Okna brskalnikov (kot JE_BRSKALNIK_OKNA v zanka-zaslona.server.ts); naslov takega okna doloci stran. */
+const BRSKALNIKI = "firefox|librewolf|waterfox|chrom|brave|vivaldi|opera|edge|epiphany|midori|falkon|qutebrowser";
+/** Prosnja sistema za geslo ali dovoljenje: odgovori samo lastnik (zamisel: Freefall (MIT, 9c899c04) safety/permission_prompts.py). Vzorec bere tudi Python. */
+const SISTEMSKO_OKNO = new RegExp([
+  String.raw`^(?:[^\t]*(?:polkit|policykit|pinentry|gcr-prompter|askpass|kwalletd|kdesu|gksu|lxqt-sudo|auth-dialog)[^\t]*|consent|credentialuibroker)\t`,
+  // programcek za omrezje ima tudi navadna okna: steje samo prosnja za geslo
+  String.raw`^[^\t]*nm-applet[^\t]*\t.*(?:authenti|autenti|legitimi|overit|ovjer|pristnost|gesl|lozink|passwor[dt]|kennwort)`,
+  // samo cel naslov: stran ali datoteka z istimi besedami ostane dovoljena; naslov brskalnika doloci stran, zato pri njem ne steje
+  String.raw`^(?![^\t]*(?:${BRSKALNIKI}))[^\t]*\t\s*(?:${[
+    String.raw`(?:overitev|preverjanje pristnosti)(?:(?: je)? (?:obvezn|zahtevan|potrebn)[ao])?|(?:zahtevan|potrebn|obvezn)[ao](?: je)? (?:overitev|preverjanje pristnosti)|(?:odkleni(?:te)?|odklepanje) (?:\S+ )?zbirk[eo] klju[cč]ev`,
+    String.raw`authenticate|authentication(?: (?:is )?required(?: (?:by|for) (?:the |an? )?(?:application|app|program|system))?)?|authori[sz]ation (?:is )?required|unlock (?:\S+ )?keyring`,
+    String.raw`legitimi(?:er|sier)ung (?:ist )?(?:erforderlich|notwendig)|authenti(?:fi)?[zs]ier(?:en|ung(?: (?:ist )?(?:erforderlich|notwendig|n[oö]tig))?)|(?:\S+ )?schl[uü]sselbund entsperren`,
+    String.raw`autenticazione(?: (?:è )?(?:richiesta|necessaria))?|(?:(?:è|e['’]) )?(?:richiesta|necessaria) (?:(?:di|una) |l['’])?autenticazione|autorizzazione (?:richiesta|necessaria)|sblocca(?: il)? portachiavi`,
+    String.raw`potrebna(?: je)? (?:autentifikacija|autorizacija|ovjera|provjera autenti[cč]nosti)|autentifikacija|(?:autentifikacija|ovjera|provjera autenti[cč]nosti) (?:je )?(?:potrebna|obavezna)|otklju[cč]aj(?:te)? (?:\S+ )?(?:privjesak|zbirku) klju[cč]eva`,
+    String.raw`(?:une )?authentification(?: (?:est )?(?:requise|n[eé]cessaire))?|s['’]authentifier|(?:une )?autorisation (?:est )?requise|d[eé]verrouiller (?:le |votre )?trousseau(?: de cl[eé]s)?`,
+    String.raw`(?:se (?:requiere|necesita) )?(?:la )?autenticaci[oó]n(?: (?:requerida|necesaria|obligatoria))?|autenticar(?:se)?|(?:se (?:requiere|necesita) )autorizaci[oó]n|autorizaci[oó]n requerida|desbloquear (?:el )?(?:dep[oó]sito|anillo|llavero)(?: de claves)?`,
+  ].join("|")})\s*$`,
+  // portal izbira in tiska tudi datoteke: tako okno ostane dovoljeno, kadar naslov to pove in ne omenja dostopa ali zaslona
+  String.raw`^[^\t]*xdg-desktop-portal[^\t]*\t(?:(?=.*(?:allow|permission|access|screen(?!shot)|remote|camera|microphone|control|\b(?:monitor|window|devices?)\b|shortcut|dovol|dostop|(?<!posnetek )(?<!posnetka )(?<!posnetke )(?<!snimku )(?<!snimke )zaslon|kamer|mikrofon|okn[oa]|naprav|bli[zž]njic|erlaub|zugriff|bildschirm(?!foto)|fenster|ger[aä]t|k[uü]rzel|consent|accesso|schermo|finestra|dispositiv|scorciato|dopust|pristup|prozor|ure[dđ]aj|pre[cč]ac))|(?=.*(?:\b(?:shar(?:e|ing)|sources?|stream|deli(?:ti|te)|vir|teilen|quelle|izvor|sorgente)\b|deljenj|freigeb|condivi|dijel))(?!.*(?:file|folder|datotek|map[aeo]|datei|ordner|cartell))|(?!.*(?:open|save|select|choose|browse|locate|load|insert|\badd\b|file|folder|import|export|attach|print|page setup|image|picture|photo|document|odpr|shran|izb[ei]r|datotek|map[aeo]|nalo[zž]i|uvoz|izvoz|natis|vstav|doda[jt]|pripon|prilo[zž]|slik|dokument|fotograf|öffnen|speicher|w[aä]hl|datei|ordner|druck|einf[uü]g|hinzuf[uü]g|anh[aä]ng|bild(?!schirm)|apri|salva|scegli|selezion|cartella|stampa|inseri|aggiung|allega|carica|immagin|otvori|spremi|odaberi|ispis|umetn|u[cč]itaj)))`,
+].join("|"), "i");
+export const sistemskaProsnja = (razred: string, naslov: string) => SISTEMSKO_OKNO.test(`${razred}\t${naslov}`);
+/** Zasebno (posta, klepet, gesla - vzorec naloge 43), prosnja sistema ali lastno okno Line. */
+export const prepovedanoOkno = (razred: string, naslov: string) => zasebnoNaRacunalniku(`${razred}\t${naslov}`) || sistemskaProsnja(razred, naslov) || LASTNO_OKNO.test(`${razred}\t${naslov}`);
+const VZOREC_ZA_POMOCNIKA = `(?:${ZASEBNO_OKNO_RACUNALNIKA.source})|(?:${SISTEMSKO_OKNO.source})|${LASTNO_OKNO.source}`;
 /** Naslov okna, ime ali razlog za izpis (skrivnosti zakrite na enem mestu: zakrivanje-zaslona.server.ts). */
 export const kratko = (s: unknown, n = 120) => zaIzpis(s, n);
 

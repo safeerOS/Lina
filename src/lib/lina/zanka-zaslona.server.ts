@@ -28,7 +28,7 @@
  * - ukaze in odgovore da okno Line ali seznanjena naprava po isti poti (ukazZanke); prvi veljaven odgovor zmaga, zeton velja enkrat;
  * - cakanje na lastnika se ne steje v casovno mejo dela; brez odgovora v 30 min se naloga ustavi in vprasanega ne izvede;
  * - na polovici meje (korakov ali casa) zanka vprasa; nadaljuje samo izrecni »Nadaljuj«;
- * - CAPTCHA ali prijava: »Cakam nate«, dokler lastnik ne rece »Naredil sem, nadaljuj«.
+ * - CAPTCHA, prijava ali sistemska prosnja za geslo ali dovoljenje: »Cakam nate«, dokler lastnik ne rece »Naredil sem, nadaljuj«.
  * Komentarji brez sumnikov.
  * Okvir cilja med cakanjem na potrditev, potek zadnjih korakov in cas koraka: zamisli iz OpenSky (github.com/Abhishek764/opensky @aebc0f7d72, MIT); koda je nasa.
  */
@@ -43,6 +43,7 @@ import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
 import { besediloVNarocilu, imeVNarocilu, potVNarocilu, vCilju } from "./narocilo-zanke.ts";
 import { jeLininZaslon, obUstavitviZaslona, okoljeLininegaZaslona, ustaviZaslon, zOkoljemLininegaZaslona } from "./navidezni-zaslon.server.ts";
 import type { IzidOrodja } from "./orkestrator.ts";
+import { cenaObGumbu, nadaljuje, nePlaca, novoTveganje, novTveganGumb, placilnoIme, sistemskoIme, TVEGAN_NAPIS, zaracunavanje } from "./placilni-namig.ts";
 import { razlogNapakeModela, vrstaNapake, type IzidKlica } from "./preklop-ponudnikov.ts";
 import type { ProviderCall } from "./providers.ts";
 import { pocakajPoDejanju } from "./spremembe-zaslona.server.ts";
@@ -57,7 +58,7 @@ import { zapisiRevizijo } from "./revizija.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { GUMB_KOLESCA, istiFokus, JE_GESLO, NAJVEC_POMIKA, NASTAVITVENE_VLOGE, opisTipke, presodiTipko, SEZNAM_TIPK, tipkaIzImena, VLOGE_DIALOGA, zaXdotool, type Fokus, type Smer, type TipkaZanke } from "./tipke-zanke.ts";
 import { jeBrezplacenModel } from "./types.ts";
-import { DOVOLJENI_PROGRAMI, HITROSTI_KAZALCA, KLIK_DEJANJA, NAJVEC_BESEDILA, jeNegotov, koncajSPotjo, kontekstUpravljanja, nacinUpravljanja, nastavitveZanke, orodjaUpravljanja, prepovedanoOkno, privzetiIzvajalec, skriptaOkvirja, ukazNaZaslonu, vezavaNaloge, zaporednoMiska, type HitrostKazalca, type NacinUpravljanja, type OdvisnostiUpravljanja, type ProgramiZanke, type VezavaOkna } from "./upravljanje-zaslona.server.ts";
+import { DOVOLJENI_PROGRAMI, HITROSTI_KAZALCA, KLIK_DEJANJA, NAJVEC_BESEDILA, jeNegotov, koncajSPotjo, kontekstUpravljanja, nacinUpravljanja, nastavitveZanke, orodjaUpravljanja, prepovedanoOkno, privzetiIzvajalec, sistemskaProsnja, skriptaOkvirja, ukazNaZaslonu, vezavaNaloge, zaporednoMiska, type HitrostKazalca, type NacinUpravljanja, type OdvisnostiUpravljanja, type ProgramiZanke, type VezavaOkna } from "./upravljanje-zaslona.server.ts";
 import { opisZadetkov, zakrijZaPosiljanje } from "./varovala-agentov.ts";
 import { zaznajVbrizg } from "./vbrizg.ts";
 import { ustavljenoVse } from "./vrata-dejanj.server.ts";
@@ -74,6 +75,11 @@ const NAJVEC_ZAVRNJENIH = 3;
 const NAJVEC_SPREMENJENIH = 3;
 /** Zaporednih branj okna, ki ne uspejo (1 s narazen), preden zanka konca z razlogom. */
 const NAJVEC_NEBERLJIVIH = 3;
+/** beriDrevo ji v novi vrstici doda okno prosnje, da zanka loci drugo prosnjo od iste; tega lastnik in model ne vidita. */
+const SISTEMSKA_PROSNJA = "V ospredju je sistemska prošnja za geslo ali dovoljenje: Lina je ne bere in ne upravlja.";
+const jeProsnja = (d: Drevo | string): d is string => typeof d === "string" && d.startsWith(SISTEMSKA_PROSNJA);
+/** Razlicnih prosenj zapored (brez prebranega okna vmes), na katere Lina caka. */
+const NAJVEC_PROSENJ = 3;
 /** Premor pred ponovnim klicem po prehodni napaki ponudnika. */
 const PREMOR_PONUDNIKA_MS = 1000;
 const NAJVEC_ELEMENTOV = 160;
@@ -128,11 +134,12 @@ const kajKaze = (p: Pogled) => (p.isci === undefined ? "samo del okna, v katereg
 /** Vnos v neprazno polje: dopis na konec, popravek enega odseka (`staro`) ali zamenjava vse vsebine. Brez = samo prazno polje. */
 export type NacinVnosa = "dopisi" | "popravi" | "zamenjaj";
 export type Korak =
-  | { vrsta: "klik"; st: number }
+  /** denar: model je klik oznacil z »| denar« (kaj placa, naroci ali podaljsa); oznaka vprasanje ali razlog samo doda */
+  | { vrsta: "klik"; st: number; denar?: true }
   /** kratek nacrt: 2 do NAJVEC_KLIKOV_NACRTA zaporednih klikov v istem oknu */
   | { vrsta: "kliki"; st: number[] }
   /** druga potrditev: 2 do NAJVEC_KLIKOV_NACRTA klikov, ki kaj oddajo, izbrisejo, shranijo ali nastavijo; lastnik jih potrdi skupaj */
-  | { vrsta: "nepovratna"; st: number[] }
+  | { vrsta: "nepovratna"; st: number[]; denar?: true }
   | { vrsta: "vnesi"; st: number; besedilo: string; nacin?: NacinVnosa; staro?: string }
   /** 2 do NAJVEC_POLJ polj istega obrazca z eno potrditvijo; oddaja je vedno poseben korak */
   | { vrsta: "obrazec"; polja: { st: number; besedilo: string }[] }
@@ -268,9 +275,10 @@ export type KonecZanke = { koda: string; faza: FazaZanke; izid: string; znana: b
  * Vrsta konca »ustavljeno«, zapisana TAM, kjer zanka konca (koncaj, ustavi, zamenjava cilja). Zunanji agent (MCP) dobi samo stalno besedilo
  * te vrste (IZID_ZA_MCP), nikoli besedila izida: v njem so lahko napaka pomocnika dostopnosti, razlog ponudnika ali naslov okna.
  */
-export type RazlogKonca = "meja" | "napaka" | "lastnik" | "zavrnjen" | "dry_run" | "zamenjan" | "model" | "ustavi_vse" | "brez_dokaza" | "brez_odgovora" | "ni_koledarja" | "ni_okna" | "ni_office" | "drugo";
+export type RazlogKonca = "meja" | "brez_spremembe" | "napaka" | "lastnik" | "zavrnjen" | "dry_run" | "zamenjan" | "model" | "ustavi_vse" | "brez_dokaza" | "brez_odgovora" | "ni_koledarja" | "ni_okna" | "ni_office" | "drugo";
 const IZID_ZA_MCP: Record<RazlogKonca, string> = {
   meja: "Dosežena meja korakov ali časa.",
+  brez_spremembe: "Trije koraki zapored (klik ali pomik) na zaslonu niso pokazali spremembe.",
   napaka: "Zanka se je ustavila zaradi napake.",
   lastnik: "Lastnik je ustavil Lino.",
   zavrnjen: "Lastnik je zavrnil korak.",
@@ -357,6 +365,8 @@ const lastnikovo = (s: string, n: number) => vVrstico(zakrijZnaneSkrivnosti(vidn
 /* ------------------------------------------------------------------ razbiranje in vrata */
 
 const VRSTICA = /\[\[korak:\s*(kliki|klik|nepovratna|vnesi|dopisi|zamenjaj|popravi|obrazec|odpri|drsi|tipka|isci|poglej|okno|datoteka|cakam|konec)\s*([^\]]*)\]\]/i;
+/** Klik, ki ga je model oznacil z »| denar«: nikoli brez vprasanja. */
+const zDenarjem = (k: Korak): boolean => "denar" in k && k.denar === true;
 /** En korak iz odgovora modela; vse drugo = null (napaka modela). */
 export function razberiKorak(odgovor: string): Korak | null {
   const m = VRSTICA.exec(odgovor);
@@ -367,11 +377,13 @@ export function razberiKorak(odgovor: string): Korak | null {
   const st = Number(glava.trim());
   /** Besedilo za locilom; »⏎« je nova vrstica, kot jo model vidi v vsebini polja. */
   const vnos = () => rep.join("|").replace(/⏎/g, "\n");
-  if (vrsta === "klik") return Number.isInteger(st) && st > 0 ? { vrsta, st } : null;
+  const placa = /(?<!\p{L})denar(?!\p{L})/iu.test(rep.join("|")), denar = placa ? { denar: true as const } : {};
+  if (vrsta === "klik") return Number.isInteger(st) && st > 0 ? { vrsta, st, ...denar } : null;
   if (vrsta === "kliki" || vrsta === "nepovratna") {
-    const vsi = ostalo.split(",").map((x) => Number(x.trim() || NaN));
+    const vsi = (placa ? glava : ostalo).split(",").map((x) => Number(x.trim() || NaN));
     if (!vsi.every((x) => Number.isInteger(x) && x > 0) || vsi.length > NAJVEC_KLIKOV_NACRTA) return null;
-    return vsi.length > 1 ? { vrsta, st: vsi } : { vrsta: "klik", st: vsi[0]! };
+    // nacrt opozorila o placilu nima, zato klik z oznako vanj ne gre: prvi se vprasa sam
+    return vsi.length < 2 || (placa && vrsta === "kliki") ? { vrsta: "klik", st: vsi[0]!, ...denar } : { vrsta, st: vsi, ...denar };
   }
   if (vrsta === "tipka") {
     const tipka = tipkaIzImena(ostalo);
@@ -417,6 +429,18 @@ const NEVIDNI = /[\p{Cf}\p{Cc}]/u;
 /** NFKC (polnosirinske crke), brez nevidnih in kombinirnih znakov, male crke. */
 export const normiraj = (s: string) =>
   s.normalize("NFKC").replace(/[\p{Cf}\p{Cc}]/gu, "").normalize("NFD").replace(/\p{M}/gu, "").normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim();
+/** Prazni znaki, ki jih NEVIDNI nima (U+3164, U+034F, U+2800); izbirnik oblike emodzija je navaden. */
+const PRAZEN_ZNAK = /\u2800|(?![\ufe0e\ufe0f])\p{Default_Ignorable_Code_Point}/u;
+/** Prazni znaki po NFKC, ki se izrisejo kot presledek ali nic. */
+const PRAZNI = /[\u115f\u1160\u2800]/g, BREZ_CRNILA = /[\p{Default_Ignorable_Code_Point}\u2800]/gu;
+/**
+ * Besedilo okna za novo presojo: doloci ga stran, zato so cirilicni in grski dvojniki v latinici, ob praznih znakih pa sta v njem obe branji
+ * (»ch<prazno>arged« in »be<prazno>charged«). Za ime gumba ostane `normiraj`: tuja pisava v njem je razlog zase.
+ */
+const zaVzorce = (s: string): string => {
+  const x = poenoti(s.normalize("NFKC").replace(/\s+/g, " ")), beri = (y: string) => normiraj(y.replace(BREZ_CRNILA, "")), presledki = x.replace(PRAZNI, " ");
+  return presledki === x ? beri(x) : [...new Set([beri(x), beri(presledki)])].filter(Boolean).join(" . ");
+};
 /**
  * Ozadje: brez potrditve SAMO drsnik za pomik. Vloge zavihek, meni, element menija in gumb lahko doloci spletna stran (ARIA), njen
  * onclick pa izvede karkoli; menijske vrstice programa AT-SPI ne loci zanesljivo od strani, zato tudi te potrdi lastnik.
@@ -454,6 +478,8 @@ const vidni = (d: Drevo) => brezGesel(d.seznam ?? d.elementi).slice(0, NAJVEC_EL
 const isti = (d: Drevo, e: Pick<ElementDrevesa, "id" | "vloga" | "ime">): ElementDrevesa | undefined =>
   brezGesel(vsiElementi(d)).find((x) => x.id === e.id && x.vloga === e.vloga && x.ime === e.ime);
 
+const PLACILO = "lahko pomeni plačilo";
+const SISTEMSKO = "lahko ugasne, znova zažene, zaklene ali odjavi računalnik";
 /** Zakaj je klik na ta element tvegan ali neznan (vprasa se posebej, nikoli v nacrtu); null = znan in netvegan po imenu in vlogi. */
 function tveganKlik(el: ElementDrevesa): string | null {
   if (el.tocka) return "točka, ki si jo pokazal; Lina ne ve, kaj je na njej";
@@ -462,7 +488,14 @@ function tveganKlik(el: ElementDrevesa): string | null {
   if (!ime) return "neznan gumb (brez imena)";
   if (TVEGANJE.test(ime)) return "pošiljanje, brisanje, plačilo, prijava ali nastavitev";
   if (TUJA_PISAVA.test(ime)) return "ime z neznano pisavo";
-  return NASTAVITVENE_VLOGE.test(el.vloga) ? "nastavitev" : null;
+  if (NASTAVITVENE_VLOGE.test(el.vloga)) return "nastavitev";
+  // nova presoja samo doda: razlog stare ostane, natancnejsega vprasanje pokaze poleg (posebniRazlogi)
+  return posebniRazlogi(el)[0] ?? (novoTveganje(ime) ? "pošiljanje, brisanje, plačilo, prijava ali nastavitev" : null);
+}
+/** Natancnejsi razlogi nove presoje po imenu; prazen seznam = nima kaj dodati. */
+function posebniRazlogi(el: ElementDrevesa): string[] {
+  const ime = normiraj(el.ime);
+  return [PRAZEN_ZNAK.test(el.ime) && "ime z nevidnimi znaki", placilnoIme(ime) && PLACILO, sistemskoIme(ime) && SISTEMSKO].filter((r): r is string => !!r);
 }
 /** Besedilo, ki ga lastnik vidi natanko takega, kot je v programu: ne odrezano, zakrito, ociceno ali z narekovaji, ki bi zaprli navedek. */
 const vidnoCelo = (s: string, najvec: number): boolean => kratko(s, Infinity) === s.replace(/\s+/g, " ").trim() && s.length <= najvec && !/[»«"\n]/.test(s);
@@ -481,7 +514,7 @@ const zaNacrt = (el: ElementDrevesa, d: Drevo): boolean => {
   const ime = normiraj(el.ime);
   if (NEDOLZNE_VLOGE.test(el.vloga)) return true;
   if (!el.dok && (/^(?:page tab|menu)$/.test(el.vloga) || (/^(?:push )?button$/.test(el.vloga) && /^\d$/.test(ime)))) return true;
-  return /^(?:push button|button|link)$/.test(el.vloga) && GUMB_PREMIKA.test(ime) && !d.elementi.some((e) => e.polje && !!e.dok === !!el.dok);
+  return /^(?:push button|button|link)$/.test(el.vloga) && GUMB_PREMIKA.test(ime) && !d.elementi.some((e) => e.polje && !!e.dok === !!el.dok) && !napisiPlacila(d, el).length;
 };
 /**
  * Sme biti klik v paketu nepovratnih dejanj (druga potrditev)? Gumb, kljukica ali element menija programa s celim prikazanim imenom; na strani samo
@@ -589,7 +622,7 @@ export function oceniKorak(k: Korak, d: Drevo, nacin: NacinUpravljanja): Ocena {
     // vsak vnos potrdi lastnik (besedilo lahko odide prek polja in naslednjega klika); izjema je besedilo iz narocila (dovoliKorak)
     return { vrsta: "potrdi", razlog: TVEGANJE.test(normiraj(el.ime)) ? "polje za prijavo ali plačilo" : "vnos besedila" };
   }
-  const t = tveganKlik(el);
+  const t = tveganKlik(el) ?? (k.denar || napisiPlacila(d, el).length ? PLACILO : null);
   if (t) return { vrsta: "potrdi", razlog: t };
   if (nacin === "vodenje") return { vrsta: "potrdi", razlog: "način Vodenje" };
   if (NEDOLZNE_VLOGE.test(el.vloga)) return { vrsta: "dovoli" };
@@ -607,7 +640,7 @@ const celVnos = (b: string): string => zakrijZaslon(vidniZnaki(b.replace(/\r\n?|
 
 /**
  * Kaj program pise ob dejanju, ki ga lastnik potrjuje, npr. »Trajno izbrisati 12 datotek?« ob gumbu »V redu«. Nezaupan navedek SAMO za lastnika:
- * ne gre v dnevnik ali modelu zunaj <<< >>> in nikoli ne vpliva na oceniKorak.
+ * ne gre v dnevnik ali modelu zunaj <<< >>>. Na oceniKorak vpliva samo v eno smer: napis o zaracunavanju klik poslje v vprasanje (napisiPlacila).
  */
 const VLOGE_NAPISOV = /^(label|static|paragraph|heading|alert|dialog|notification|info bar)$/;
 const NAPISI_STRANI = /^(?:list item|table cell|row header|column header|table (?:column|row) header|description (?:term|value)|caption)$/;
@@ -618,14 +651,16 @@ const NAPISOV_OB_ELEMENTU = 6;
 /** Napis: besedilo, ki ga ni mogoce klikniti ali izpolniti; "" = element ni napis. */
 const napisElementa = (e: ElementDrevesa): string =>
   e.polje || (e.klik && !e.napis) ? "" : [VLOGE_NAPISOV.test(e.vloga) || e.izBesedila || (e.dok && NAPISI_STRANI.test(e.vloga)) ? e.ime : "", e.napis ?? ""].filter((x) => x.trim()).join(": ");
+/** Element, ob katerem so napisi; vloga in ime povesta, ali ga korak pritisne (napisiPlacila). */
+type ObElementu = Pick<ElementDrevesa, "id" | "obseg"> & Partial<Pick<ElementDrevesa, "dialog" | "dok" | "vloga" | "ime">>;
 const razdalja = (a: readonly number[], b: readonly number[]) =>
   Math.max(0, a[0]! - b[0]! - b[2]!, b[0]! - a[0]! - a[2]!) + Math.max(0, a[1]! - b[1]! - b[3]!, b[1]! - a[1]! - a[3]!);
 /**
  * Napisi za vprasanje o elementu `el`, ne glede na velikost okna: besedilo pogovornega okna, v katerem je; sicer besedilo vseh odprtih pogovornih
  * oken in majhnega okna v celoti ali (v velikem) napisov, ki so elementu najblizji. Bralni vrstni red ostane.
  */
-function napisiOb(d: Drevo, el?: Pick<ElementDrevesa, "id" | "obseg"> & { dialog?: string }): ElementDrevesa[] {
-  const okno = oknoSamo(d)?.id, vsi = vsiElementi(d), n = vsi.filter((e) => e.id !== okno && e.id !== el?.id && napisElementa(e));
+function napisiOb(d: Drevo, el?: ObElementu, besedilo = napisElementa): ElementDrevesa[] {
+  const okno = oknoSamo(d)?.id, vsi = vsiElementi(d), n = vsi.filter((e) => e.id !== okno && e.id !== el?.id && besedilo(e));
   const dialogi = new Set(dialogiOkna(d).filter((x) => x !== okno));
   const v = (x: (id: string) => boolean) => n.filter((e) => x(e.id) || (e.dialog !== undefined && x(e.dialog)));
   const moj = el?.dialog ?? vsi.find((e) => e.id === el?.id)?.dialog;
@@ -652,6 +687,94 @@ const istiNapisi = (prej: Drevo, zdaj: Drevo, el?: Parameters<typeof napisiOb>[1
     zacetek += napisElementa(e).length + 3;
     return !viden || n.has(kljuc(e));
   });
+};
+
+/* Nova presoja napisov (28. 12. 2026): stara zgoraj (kaj je napis, sest najblizjih, 400 znakov, istiNapisi) ostane, ta ji samo doda vprasanje, napis v izpisu ali razveljavitev. */
+
+/** Gumbi kot v GUMB_ALI_MENI, povezava in element menija. */
+const PLACA = /^(?:push button|button|push button menu|link|menu item)$/;
+const NI_BESEDILO = /^(?:push button|button|push button menu|link|menu|menu bar|(?:check |radio )?menu item)$/;
+/** Besedilna vloga, ki ji je stran dodala klik: stara presoja je nima za napis. */
+const klikljivNapis = (e: ElementDrevesa): string => (e.klik && !e.napis && !e.polje && VLOGE_NAPISOV.test(e.vloga) ? e.ime : "");
+/** Vse drugo besedilo, ki ni gumb, povezava, meni ali polje (kljukica, vrstica, klikljiv odstavek). */
+const drugoBesedilo = (e: ElementDrevesa): string => (napisElementa(e) || e.polje || (e.klik && NI_BESEDILO.test(e.vloga)) ? "" : e.ime);
+const besediloNapisa = (e: ElementDrevesa): string => napisElementa(e) || drugoBesedilo(e);
+/** Izbor stare presoje in POLEG njega, ne na racun njenih sestih mest, enako velik izbor drugih besedil; bralni vrstni red ostane. */
+const tudiOb = (d: Drevo, el: ObElementu | undefined, drugo: (e: ElementDrevesa) => string): ElementDrevesa[] => {
+  const vsi = vsiElementi(d), dialog = el?.dialog ?? vsi.find((e) => e.id === el?.id)?.dialog, moj = dialog === oknoSamo(d)?.id ? undefined : dialog;
+  // v pogovornem oknu steje samo njegovo besedilo, tudi ko drugih besedil v njem ni
+  const oba = new Set([...napisiOb(d, el), ...napisiOb(d, el, (e) => drugo(e) || (moj && (e.id === moj || e.dialog === moj) ? napisElementa(e) : ""))]);
+  return vsi.filter((e) => oba.has(e));
+};
+/** Napisi, po katerih bo pritisk na `el` stal denar; oddaljen dokument za gumb programa ne steje (racun v pregledovalniku ni placilo), cena in stavek z zneskom samo ob gumbu. */
+function napisiPlacila(d: Drevo, el?: ObElementu): ElementDrevesa[] {
+  const ime = normiraj(el?.ime ?? "");
+  if (!PLACA.test(el?.vloga ?? "") || nePlaca(ime)) return [];
+  const ob = tudiOb(d, el, drugoBesedilo), blizu = new Set(ob), okno = oknoSamo(d)?.id;
+  const vsi = el!.dialog && el!.dialog !== okno ? ob : vsiElementi(d).filter((e) => blizu.has(e) || (e.id !== okno && !!e.dok === !!el!.dok && besediloNapisa(e)));
+  // prazen napis ali sam okras (»|«, »•«) med deli cene ne steje
+  const isci = (e: ElementDrevesa[], najdi: (n: string[], obGumbu: Set<number>, x: ElementDrevesa[]) => number[]) => {
+    const n = e.map((x) => [x, zaVzorce(besediloNapisa(x))] as const).filter(([, b]) => /[\p{L}\p{N}\p{Sc}.,/%]/u.test(b));
+    return najdi(n.map(([, b]) => b), new Set(n.flatMap(([x], i) => (blizu.has(x) ? [i] : []))), n.map(([x]) => x)).map((i) => n[i]![0]);
+  };
+  const premik = GUMB_PREMIKA.test(ime), povezava = el!.vloga === "link", naredi = povezava ? nadaljuje(ime) : !premik;
+  // v velikem oknu je dokument tik ob gumbu programa stran pod orodno vrstico: njene cene stejejo, vsak njen stavek z zneskom pa ne
+  const vseSteje = !!el!.dialog || vsiElementi(d).length <= NAJVEC_ELEMENTOV_DIALOGA;
+  return [...new Set([...isci(vsi, zaracunavanje), ...isci(ob, (n, _, x) => cenaObGumbu(n, povezava || premik, (i) => naredi && (vseSteje || !!x[i]!.dok === !!el!.dok)))])];
+}
+/** Napisi, zaradi katerih nova presoja vprasa: placilo ter besede tveganja, ki jih stara ne vidi (klikljiv napis, prikrojene crke, drug jezik). Isti se pokazejo in po »Dovoli« primerjajo. */
+const noviNapisi = (d: Drevo, el?: ObElementu): ElementDrevesa[] => [...new Set([...napisiPlacila(d, el), ...tudiOb(d, el, klikljivNapis).filter((e) => {
+  const b = zaVzorce(besediloNapisa(e));
+  return [TVEGANJE, TVEGAN_GUMB, TVEGAN_NAPIS].some((r) => r.test(b));
+})])];
+/** Napisi nove presoje imajo v vprasanju svojo mejo: en napis NAJVEC_NOVIH znakov, vec napisov si jo deli (vsaj NAJMANJ_NOVEGA), vsi skupaj NAJVEC_VSEH_NOVIH. */
+const NAJVEC_NOVIH = 150, NAJMANJ_NOVEGA = 80, NAJVEC_VSEH_NOVIH = 400;
+/** Ali nova presoja besedilo sama zase prepozna. */
+const zadene = (x: string): boolean => {
+  const b = zaVzorce(x);
+  return [TVEGANJE, TVEGAN_GUMB, TVEGAN_NAPIS].some((r) => r.test(b)) || zaracunavanje([b]).length > 0 || cenaObGumbu([b], false).length > 0;
+};
+/** Dolg napis skrajsa okoli mesta, zaradi katerega vprasamo: najkrajsi zacetek po besedah, ki ga presoja ze prepozna, pove, kje se mesto konca. */
+const izrez = (b: string, n: number): string => {
+  if (b.length <= n) return b;
+  const konci = [...b.matchAll(/\s+|$/g)].map((m) => m.index).filter((i) => i > 0);
+  let a = 0, z = konci.length - 1;
+  while (a < z) {
+    const s = (a + z) >> 1;
+    if (zadene(b.slice(0, konci[s]))) z = s;
+    else a = s + 1;
+  }
+  const konec = zadene(b.slice(0, konci[a])) ? konci[a]! : 0, od = Math.max(0, Math.min(konec + 30, b.length) - n);
+  // konec napisa ostane: »Skupaj:« na koncu odstavka ima znesek sele v naslednjem elementu
+  const rep = Math.max(od + n, b.length - 30);
+  return `${od ? "…" : ""}${b.slice(od, od + n)}${rep > od + n ? "…" : ""}${b.slice(rep)}`;
+};
+/** Pred izpis stare presoje, ki ostane cel, postavi nove napise, ki v njem niso celi. */
+const zNovimi = (d: Drevo, pritisnjeni: readonly (ObElementu | undefined)[], stari: string): string => {
+  const celi = new Set(stari.split(" · ")), n = [...new Set(pritisnjeni.flatMap((el) => noviNapisi(d, el)).map((e) => navedek(besediloNapisa(e), Infinity)))].filter((b) => b && !celi.has(b));
+  const na = Math.max(NAJMANJ_NOVEGA, Math.floor(NAJVEC_NOVIH / (n.length || 1))), novi: string[] = [];
+  for (const b of n) {
+    if (novi.join(" · ").length >= NAJVEC_VSEH_NOVIH) break;
+    novi.push(izrez(b, na));
+  }
+  if (novi.length < n.length) novi.push(`(+${n.length - novi.length})`);
+  return [...novi, stari].filter(Boolean).join(" · ");
+};
+/** Cas v stavku: »04:59«, »1:04:59«, »4 min 59 s«, »59 s.«; goli »s« sredi stavka je predlog (»12 s seznama«), za predlogom pa je ura termina (»ob 10:00«). */
+const CAS = /(?=\d)(?<!(?<!\p{L})(?:ob|od|do|at|from|to|until|um|von|bis|d?alle|ore|u|à|las) )(?<![\d:.,])(?:\d{1,2}:\d\d(?::\d\d)?|(?:\d{1,3} ?(?:h|m|min) ){1,2}\d{1,3} ?s(?!\p{L})|\d{1,3} ?s(?= ?(?:$|[.,;:!?…)\]]))|(?:\d{1,3} ?(?:h|m|min) ){0,2}\d{1,3} ?(?:sec(?:ond[sio]?|s)?|sek(?:und\p{L}*)?)(?!\p{L}))(?![\d:])/giu;
+/** Besede ob casu, ki tece (odstevalnik, snemanje), v besedilu s stresicami (»se« ni »še«); brez njih je cas ura termina (»Rezervacija 20:01«). */
+const TECE = /(?<!\p{L})(?:še|[čc]ez|pote[čc]ej?o?|izte(?:[čc]e|k\p{L}{0,3})|osta(?:ne|nejo|ja|lo)|preosta\p{L}*|do konca|velja|od[šs]tev\p{L}*|(?:rezerviran|reserv(?:ed|iert)|riservat)\p{L}*|held|znova|ponovno|left|remain\p{L}*|expir\p{L}*|ends?|ending|within|countdown|resend|(?:code|again|starts?|begins?|available|retry|continue|closes?|refresh\p{L}*) in|noch|verbleib\p{L}*|restzeit|übrig|endet|l[äa]uft|abl[äa]uft|erneut|ancora|rima(?:st|n)\p{L}*|resta(?:no)?|scad\p{L}*|manca(?:no)?|entro|di nuovo|jo[šs]|iste[kč]\p{L}*|istje[čc]\p{L}*|ostal\p{L}*|snema(?:m|mo|te|nje)|minilo|preteklo|poteklo|traja|recording|elapsed|aufnahme|vergangen|verstrichen|registrazione|trascors[oi]|snima(?:m|mo|te|nje)|proteklo)(?!\p{L})/iu;
+/** Napis, v katerem je vsak tekoci cas »cas«; beseda, ki to pove, mora biti v istem delu stavka. */
+const brezOdstevalnika = (x: string): string => {
+  const deli = (y: string) => y.split(/[;!?·•]|[.,](?!\d)/);
+  return brezUre(x).replace(CAS, (c: string, i: number, s: string) => (TECE.test(`${deli(s.slice(Math.max(0, i - 60), i)).at(-1)} ${deli(s.slice(i + c.length, i + c.length + 60))[0]}`) ? "cas" : c));
+};
+/** Po »Dovoli«: stara preverba in napisi nove presoje: kar je lastnik videl, je se v oknu, novega ni; odstevalnik, ki ga stara ne gleda, sme teci. */
+const istoBesedilo = (prej: Drevo, zdaj: Drevo, el?: ObElementu): boolean => {
+  if (!istiNapisi(prej, zdaj, el)) return false;
+  const kljuc = (e: ElementDrevesa) => `${brezOdstevalnika(navedek(besediloNapisa(e), Infinity))}\n${e.zakrito ?? ""}`;
+  const novi = noviNapisi(prej, el), znani = new Set(novi.map(kljuc)), so = new Set(vsiElementi(zdaj).map(kljuc));
+  return novi.every((e) => so.has(kljuc(e))) && noviNapisi(zdaj, el).every((e) => znani.has(kljuc(e)));
 };
 /** Besedilo programa v narekovajih: narekovajev samo ne more zapreti. */
 const navedek = (s: string, n: number) => kratko(s, n).replace(/[»«]/g, "'");
@@ -699,7 +822,7 @@ const zaLastnika = (i: IzvedljivKorak, d: Drevo): string => {
   if (!("element" in i)) return "";
   const v: string[] = [];
   if (!i.element.tocka && navedek(d.okno, 80)) v.push(`V oknu »${navedek(d.okno, 80)}«.`);
-  const pise = i.element.tocka ? "" : izpisNapisov(d, i.element);
+  const pise = i.element.tocka ? "" : zNovimi(d, [i.element], izpisNapisov(d, i.element));
   if (pise) v.push(`Program piše: »${pise}«.`);
   if (i.vrsta === "vnesi" && celVnos(i.besedilo) !== kratko(i.besedilo, KRATEK_VNOS)) v.push(`Celo besedilo (${i.besedilo.length} znakov): »${celVnos(i.besedilo)}«`);
   return v.length ? ` ${v.join(" ")}` : "";
@@ -748,9 +871,21 @@ const POKAZI_TOCKO = "Okna Lina ne more brati (program nima dostopnosti). V ogle
 
 /**
  * P-2.4: po uspelem kliku je drevo okna enako. Nevtralno, ker enako drevo ne pomeni neuspelega klika (kljukica, izbira, platno, pocasna stran);
- * samo za model, zanka se zaradi tega ne ustavi.
+ * samo za model. Zanka se ustavi sele po NAJVEC_MIRUJE takih korakih zapored.
  */
 const BREZ_SPREMEMBE = "; v drevesu okna po kliku ni vidne spremembe. Istega klika ne ponavljaj na slepo";
+/** Kliki in pomiki zapored brez vidne spremembe okna ali seznama oken (zamisel: Freefall (MIT, 9c899c04) brain/loop.py). */
+const NAJVEC_MIRUJE = 3;
+/** Kaj je na platnu, drevo okna ne pove (slika v spletni strani ni platno: okrog nje je besedilo). */
+const jePlatno = (e: ElementDrevesa): boolean => /^(?:drawing area|canvas|animation|video)$/.test(e.vloga) || (e.vloga === "image" && !e.dok);
+/** Pomik se v drevesu pozna: pod kolescem je poleg okna znan element in to ni platno (sama orodna vrstica pregledovalnika ne pove nicesar). */
+const pomikSeVidi = (d: Drevo, t: { x: number; y: number }): boolean => {
+  const pod = vsiElementi(d).filter((e) => e !== oknoSamo(d) && (!e.obseg || vObsegu(e.obseg, t)));
+  return pod.length > 0 && !pod.some(jePlatno);
+};
+/** Gumb, ki po imenu samo poveca ali pomanjsa pogled; nad platnom ucinka v drevesu ni. */
+const POVECAVA = /^(?:povecaj|pomanjsaj|priblizaj|oddalji|zoom (?:in|out|avant|arriere)|(?:(?:ansicht|bild|seite) )?(?:vergroßern|verkleinern)|(?:hinein|heraus)zoomen|ingrandisci|rimpicciolisci|riduci|uvecaj|umanji|smanji|agrandir|reduire|ampliar|reducir|acercar|alejar)(?: (?:pogled|prikaz|sliko|sliku|stran|stranicu|view|image|page|ansicht|bild|seite|vista|immagine|pagina|vue|imagen))?$/u;
+const ZADNJI_POSKUS = "; že dva koraka zapored (klik ali pomik) okna nista spremenila, po še enem takem se naloga ustavi: izberi drugačen korak ali [[korak: cakam | <razlog>]]";
 
 /** N3: naslov okna brez stevca neprebranega in oznake neshranjenega dela, ki se spremenita sama. */
 const naslovOkna = (s: string) => s.replace(/^\s*(?:\(\d+\)|[*•●])\s*/, "").replace(/\s*[*•●]$/, "").trim();
@@ -827,15 +962,31 @@ const obcutljivo = (s: string): boolean => OBCUTLJIVO_POLJE.test(poenoti(normira
 /** Ime in opis/placeholder polja: kar koli od tega je placilni ali uradni podatek, polje ni tiho. */
 const obcutljivoPolje = (el: Pick<ElementDrevesa, "ime" | "opis">, napisi: readonly string[] = []): boolean =>
   [el.ime, el.opis ?? "", ...napisi].some(obcutljivo);
+/** Klikljiv napis ob polju (»Vpišite geslo«), ki ga stara presoja nima za napis. */
+const obcutljivObPolju = (d: Drevo, el: ElementDrevesa): boolean => tudiOb(d, el, klikljivNapis).some((e) => obcutljivo(besediloNapisa(e)));
 /** d: ime gumba ali menija je v narocilu, ni tvegano in ob njem ne pise nic tveganega. Enolicnost v oknu preveri zanka (pregledOkna). */
 const klikPoNarocilu = (el: ElementDrevesa, d: Drevo, narocilo: readonly string[], izvedenih: number): boolean =>
   GUMB_ALI_MENI.test(el.vloga) && el.klik === true && !el.onemogocen && !el.skrito && !el.zakrito && !el.imeDel && !el.izBesedila && !tveganKlik(el) && !TVEGAN_GUMB.test(normiraj(el.ime)) && vidnoCelo(el.ime, 80)
-  && imeVNarocilu(narocilo, el.ime) > izvedenih && !napisiOb(d, el).some((e) => [TVEGANJE, TVEGAN_GUMB].some((r) => r.test(normiraj(napisElementa(e)))));
+  && imeVNarocilu(narocilo, el.ime) > izvedenih && !napisiOb(d, el).some((e) => [TVEGANJE, TVEGAN_GUMB].some((r) => r.test(normiraj(napisElementa(e)))))
+  && !novTveganGumb(normiraj(el.ime)) && !noviNapisi(d, el).length;
 /** Korak, ki ga narocilo dovoli samo enkrat (klik: enkrat na omembo): ponovitev je lahko dvojna oddaja ali podvojeno besedilo, zato vprasa. */
 const kljucIzvedbe = (i: IzvedljivKorak): string => (i.vrsta === "klik" ? `klik ${normiraj(i.element.ime)}` : i.vrsta === "vnesi" ? `vnos ${i.element.id} ${i.nacin ?? ""} ${i.staro ?? ""} ${i.besedilo.trim()}` : "");
+/**
+ * Klik ali Enter na istem imenu v istem oknu in ob istem besedilu pogovornega okna, Enter v istem polju: ali je ta pritisk v nalogi ze bil (zamisel:
+ * Freefall (MIT, 9c899c04) brain/loop.py); "" = brez imena.
+ */
+const kljucPritiska = (i: IzvedljivKorak, d: Drevo): string => {
+  if (i.vrsta !== "klik" && !(i.vrsta === "tipka" && i.tipka === "Enter")) return "";
+  if (i.vrsta === "tipka" && i.fokus.polje) return `polje\n${i.fokus.id}`;
+  const { id, ime } = i.vrsta === "klik" ? i.element : i.fokus;
+  if ((i.vrsta === "klik" && i.element.tocka) || !normiraj(ime)) return "";
+  const dialog = vsiElementi(d).find((x) => x.id === id)?.dialog;
+  return JSON.stringify([normiraj(ime), d.kljuc, naslovOkna(d.okno), ...(dialog ? [dialog, ...tudiOb(d, { id, obseg: null, dialog }, klikljivNapis).map((x) => brezOdstevalnika(besediloNapisa(x)))] : [])]);
+};
 /** b: besedilo in vse, kar se z njim izgubi, dobesedno stojita v narocilu; polje ni za geslo, kodo, kartico, prijavo ali placilo (po imenu in napisih ob njem). */
 const vnosPoNarocilu = (k: Extract<Korak, { vrsta: "vnesi" }>, el: ElementDrevesa, d: Drevo, narocilo: readonly string[]): boolean => {
   if (el.znakov === undefined || el.skrito || el.zakrito || TVEGANJE.test(normiraj(el.ime)) || obcutljivoPolje(el, napisiOb(d, el).map(napisElementa))) return false;
+  if (obcutljivObPolju(d, el)) return false;
   // polje brez imena je lahko karkoli; brez imena sta samo odstavek dokumenta in veliko polje za besedilo
   if (!normiraj(el.ime) && !el.vecVrstic && !/^(?:paragraph|heading|table cell)$/.test(el.vloga)) return false;
   const izguba = k.nacin === "popravi" ? k.staro! : k.nacin === "zamenjaj" && el.znakov ? (el.besedilo ?? "") : null;
@@ -895,13 +1046,14 @@ export const tihKandidat = (k: Korak, i: IzvedljivKorak, d: Drevo, izvedenih: Re
   }
   if (i.vrsta === "klik") {
     const el = i.element;
-    if (el.dok || el.onemogocen) return false;
+    if (el.dok || el.onemogocen || zDenarjem(k)) return false;
     if (ok.nacin === "vodenje" && NEDOLZNE_VLOGE.test(el.vloga) && tveganKlik(el) === null) return true;
     if (d.nepopolno || el.dialog || !zaNacrt(el, d) || TVEGAN_GUMB.test(normiraj(el.ime))) return false;
+    if (novTveganGumb(normiraj(el.ime))) return false;
     if (el.vloga === "page tab") return !vsi.some((e) => e.dok);
     if (!/^(?:push button|button|link)$/.test(el.vloga) || /^\d$/.test(normiraj(el.ime))) return true;
     // gumb premika: v oknu ni polja ne nastavitve (»Naprej« v carovniku odda korak) in ob njem ne pise nic tveganega
-    return !vsi.some((e) => e.polje || NASTAVITVENE_VLOGE.test(e.vloga)) && !napisiOb(d, el).some((e) => [TVEGANJE, TVEGAN_GUMB].some((r) => r.test(normiraj(napisElementa(e)))));
+    return !vsi.some((e) => e.polje || NASTAVITVENE_VLOGE.test(e.vloga)) && !napisiOb(d, el).some((e) => [TVEGANJE, TVEGAN_GUMB].some((r) => r.test(normiraj(napisElementa(e))))) && !noviNapisi(d, el).length;
   }
   if (i.vrsta !== "vnesi" || k.vrsta !== "vnesi") return false;
   const el = i.element;
@@ -915,7 +1067,7 @@ export const tihKandidat = (k: Korak, i: IzvedljivKorak, d: Drevo, izvedenih: Re
   }
   if (d.nepopolno || k.nacin || el.znakov !== 0 || !/^(?:text|entry)$/.test(el.vloga) || PRELOM.test(i.besedilo)) return false;
   const ime = normiraj(el.ime);
-  if (!ime || !vidnoCelo(el.ime, 200) || POLJE_ISKANJA.test(ime) || obcutljivoPolje(el, napisiOb(d, el).map(napisElementa))) return false;
+  if (!ime || !vidnoCelo(el.ime, 200) || POLJE_ISKANJA.test(ime) || obcutljivoPolje(el, napisiOb(d, el).map(napisElementa)) || obcutljivObPolju(d, el)) return false;
   // B1: polje programa v oknu brez vsebine dokumenta
   if (!el.dok) return !vsi.some((e) => e.dok);
   // B3: polje obrazca strani, ki ga odda locen, vprasan gumb (polje brez obrazca lahko odda samo: iskanje v zivo, samodejno shranjevanje)
@@ -940,6 +1092,8 @@ const NOVA = {
     drugDokument: (pot: string) => `Odprla sem »${pot}«, v naročilu pa te datoteke ni, zato ne morem reči, da je naloga opravljena.`,
     dovoljeno: "Dovoljeno z naročilom",
     poPrvi: "Po prvi potrditvi",
+    prosnja: SISTEMSKA_PROSNJA,
+    miruje: "Trije koraki zapored (klik ali pomik) v oknu niso pokazali spremembe, zato sem se ustavila. To ne pomeni nujno, da klik ni deloval. Poglej okno na mojem zaslonu in mi povej, kako naprej.",
     zunaj: (okno: string, razred: string) => `okno »${okno}« (program: ${razred}) ni v prvi potrditvi te naloge`,
     zunajKonec: (okno: string) => `Okno »${okno}« ni v prvi potrditvi te naloge; v njem ne delam brez tebe. Naloga je ustavljena.`,
     zapisemTihe: (vrstice: string) => `V dokument sem brez vprašanja vpisala:\n${vrstice}\nZapišem to v tvoj izvirnik? Prejšnja različica ostane v kopijah. »Zavrni«: ostane samo v Linini kopiji.`,
@@ -973,6 +1127,8 @@ const NOVA = {
     drugDokument: (pot: string) => `I opened "${pot}", but your request does not name this file, so I cannot say the task is done.`,
     dovoljeno: "Allowed by your request",
     poPrvi: "After your first approval",
+    prosnja: "A system request for a password or permission is in front: Lina does not read or control it.",
+    miruje: "Three steps in a row (click or scroll) showed no change in the window, so I stopped. This does not necessarily mean that the click did not work. Look at the window on my screen and tell me how to continue.",
     zunaj: (okno: string, razred: string) => `the window "${okno}" (program: ${razred}) is not in the first approval of this task`,
     zunajKonec: (okno: string) => `The window "${okno}" is not in the first approval of this task; I do not work in it without you. The task is stopped.`,
     zapisemTihe: (vrstice: string) => `I typed this into the document without asking:\n${vrstice}\nShall I write it to your original? The previous version stays in the copies. "Deny": it stays only in Lina's copy.`,
@@ -1014,6 +1170,7 @@ const OPOZORILA_EN: Record<string, string> = {
   "v večvrstičnem polju Tab spremeni besedilo": "in a multi-line field Tab changes the text", "Escape lahko zapre pogovorno okno in zavrže vnos": "Escape can close a dialog and discard what was entered",
   "Escape lahko zavrže vnos v polju": "Escape can discard what was entered in the field", "tipka lahko spremeni nastavitev": "the key can change a setting", "tipka v polju za vnos": "the key acts in an input field",
   "ni znano, kaj tipka naredi v tem elementu": "it is not known what the key does in this element",
+  [PLACILO]: "this may mean a payment", [SISTEMSKO]: "this may turn off, restart, lock or sign out of the computer",
 };
 const OPOMBE_TOCKE_EN: Record<string, string> = {
   "model mesta na sliki ni našel. ": "The model did not find the place in the picture. ", "točka je zunaj okna. ": "The point is outside the window. ", "klika ni bilo. ": "Nothing was clicked. ",
@@ -1032,6 +1189,7 @@ const VPRASANJA = {
     polovica: (k: number, n: number) => `Porabila sem polovico meje (korak ${k} od ${n}). Nadaljujem?`,
     captcha: "Stran preverja, da si človek (CAPTCHA). To naredi sam na Lininem zaslonu, nato pritisni »Naredil sem, nadaljuj«.",
     prijava: "Okno zahteva prijavo. Geslo vpiši sam na Lininem zaslonu, nato pritisni »Naredil sem, nadaljuj«.",
+    sistem: "Sistem zahteva geslo ali dovoljenje. Odgovori sam na Lininem zaslonu, nato pritisni »Naredil sem, nadaljuj«.",
     prva: (cilj: string, okno: string, stran: string, vrste: string) => `Prva potrditev naloge.\nCilj: »${cilj}«\nOkno: ${okno}\n${stran && `Stran: ${stran}. Velja samo za polja te strani; kam stran podatke pošlje, Lina ne vidi.\n`}V tem oknu bom brez vprašanja:\n${vrste}\nPosebej vprašam: pošiljanje, brisanje, plačilo, prijavo, objavo, namestitev, shranjevanje, Enter in bližnjice. Kar vpišem brez vprašanja, pokažem v naslednjem vprašanju. V drugem oknu počakam nate.\nVelja za to nalogo, dokler sta okno in njegov naslov ista. »Zavrni«: nalogo nadaljujem in vprašam pred vsakim korakom.`,
     paket: (okno: string, koraki: string, stanje: string, pise: string) => `Nepovratna dejanja skupaj v oknu »${okno}«. Jih izvedem po vrsti?\n${koraki}\n${stanje}${pise && `${pise.trim()}\n`}Velja enkrat, ${ROK_NACRTA_MS / 60_000} minuti. Če se okno ali katero polje vmes spremeni, preostalo izpustim in vprašam znova.`,
     stanjeOkna: (vrstice: string) => `Trenutno v oknu:\n${vrstice}\n`,
@@ -1062,6 +1220,7 @@ const VPRASANJA = {
     opozorilo: (r: string) => ` Pozor: ${r}.`,
     pise: (n: string) => ` Program piše: »${n}«.`,
     neznan: (k: string) => ` Pozor: izid koraka »${k}« ni znan, morda se je že izvedel.`,
+    ze: (ime: string | null) => (ime === null ? " Enter sem v tem polju v tej nalogi že pritisnila." : ` »${ime}« sem v tej nalogi že kliknila.`),
     nacrt: (okno: string, koraki: string, pise: string) => `Kliknem po vrsti v oknu »${okno}«?\n${koraki}\n${pise && `${pise.trim()}\n`}Velja enkrat, ${ROK_NACRTA_MS / 60_000} minuti. Če se okno med tem spremeni, preostalega ne naredim in vprašam znova.`,
     obrazec: (okno: string, koraki: string, pise: string) => `Izpolnim ta polja v oknu »${okno}«?\n${koraki}\n${pise && `${pise.trim()}\n`}Obrazca s tem ne oddam: za oddajo vprašam posebej. Velja enkrat, ${ROK_NACRTA_MS / 60_000} minuti. Če se okno med tem spremeni, preostalega ne vpišem in vprašam znova.`,
     polje: (kaj: string, prej: string, b: string) => (prej ? `${kaj}: ZAMENJAM »${prej}« z »${b}«` : `${kaj}: »${b}«`),
@@ -1072,6 +1231,7 @@ const VPRASANJA = {
     polovica: (k: number, n: number) => `I have used half of the limit (step ${k} of ${n}). Shall I continue?`,
     captcha: "The page checks that you are human (CAPTCHA). Do it yourself on Lina's screen, then press \"Done, continue\".",
     prijava: "The window asks you to sign in. Type the password yourself on Lina's screen, then press \"Done, continue\".",
+    sistem: "The system asks for a password or permission. Answer it yourself on Lina's screen, then press \"Done, continue\".",
     prva: (cilj: string, okno: string, stran: string, vrste: string) => `First approval of the task.\nGoal: "${cilj}"\nWindow: ${okno}\n${stran && `Page: ${stran}. It covers only the fields of this page; Lina cannot see where the page sends data.\n`}In this window I will, without asking:\n${vrste}\nI ask separately about: sending, deleting, paying, signing in, publishing, installing, saving, Enter and shortcuts. What I type without asking, I show in the next question. In another window I wait for you.\nValid for this task while the window and its title stay the same. "Deny": I continue the task and ask before every step.`,
     paket: (okno: string, koraki: string, stanje: string, pise: string) => `Irreversible actions together in the window "${okno}". Shall I do them in order?\n${koraki}\n${stanje}${pise && `${pise.trim()}\n`}Valid once, for ${ROK_NACRTA_MS / 60_000} minutes. If the window or a field changes meanwhile, I skip the rest and ask again.`,
     stanjeOkna: (vrstice: string) => `Currently in the window:\n${vrstice}\n`,
@@ -1102,6 +1262,7 @@ const VPRASANJA = {
     opozorilo: (r: string) => ` Careful: ${OPOZORILA_EN[r] ?? r}.`,
     pise: (n: string) => ` The program says: "${n}".`,
     neznan: (k: string) => ` Careful: the outcome of the step "${k}" is unknown, it may have already happened.`,
+    ze: (ime: string | null) => (ime === null ? " I have already pressed Enter in this field in this task." : ` I have already clicked "${ime.replace(/"/g, "'")}" in this task.`),
     nacrt: (okno: string, koraki: string, pise: string) => `Shall I click these in order in the window "${okno}"?\n${koraki}\n${pise && `${pise.trim()}\n`}Valid once, for ${ROK_NACRTA_MS / 60_000} minutes. If the window changes meanwhile, I skip the rest and ask again.`,
     obrazec: (okno: string, koraki: string, pise: string) => `Shall I fill in these fields in the window "${okno}"?\n${koraki}\n${pise && `${pise.trim()}\n`}This does not submit the form: I ask about that separately. Valid once, for ${ROK_NACRTA_MS / 60_000} minutes. If the window changes meanwhile, I skip the rest and ask again.`,
     polje: (kaj: string, prej: string, b: string) => (prej ? `${kaj}: I REPLACE "${prej}" with "${b}"` : `${kaj}: "${b}"`),
@@ -1113,17 +1274,29 @@ const elementClovesko = (e: Pick<ElementDrevesa, "vloga" | "ime" | "skrito">, je
   const vloga = imeVloge(e.vloga, jezik === "en"), ime = navedek(e.ime, 200), kje = e.skrito ? VPRASANJA[jezik].vMeniju : "";
   return ime ? (jezik === "en" ? `${vloga} "${ime.replace(/"/g, "'")}"${kje}` : `${vloga} »${ime}«${kje}`) : VPRASANJA[jezik].brezImena(vloga) + kje;
 };
+/** Kaj korak pritisne: klik svoj element, Enter gumb s fokusom, v enovrsticnem polju pa neimenovani privzeti gumb obrazca; druge tipke in Enter v dokumentu nicesar. */
+const pritisnjen = (i: IzvedljivKorak, d: Drevo): ObElementu | undefined => {
+  if (i.vrsta !== "tipka") return "element" in i && !i.element.tocka ? i.element : undefined;
+  const { id, polje, vecVrstic, vloga, ime } = i.fokus, e = vsiElementi(d).find((x) => x.id === id);
+  return { ...(e ?? { id, obseg: null }), ...(i.tipka !== "Enter" || vecVrstic ? { vloga: "" } : polje ? { vloga: "push button", ime: "" } : { vloga, ime }) };
+};
 /** Vprasanje »Dovoli enkrat« v cloveskem jeziku: isto dejanje kot `opisKoraka`, cel obseg (vnos nikoli odrezan). */
 const vprasanjeKoraka = (i: IzvedljivKorak, d: Drevo, razlog: string, neznan: string, izSlike: string | null, jezik: "sl" | "en"): string => {
   const v = VPRASANJA[jezik], okno = navedek(d.okno, 120);
   const rep = neznan && v.neznan(navedek(neznan, 300));
   if (i.vrsta === "odpri") return v.odpri(i.program, i.kaj === "posta") + rep;
   const napisi = izpisNapisov(d, i.vrsta === "tipka" ? vsiElementi(d).find((e) => e.id === i.fokus.id) : "element" in i && !i.element.tocka ? i.element : undefined);
-  const pise = napisi && v.pise(napisi);
+  const vsi = zNovimi(d, [pritisnjen(i, d)], napisi), pise = vsi && v.pise(vsi);
   const pozor = (r: string | null) => (r && Object.hasOwn(OPOZORILA_EN, r) ? v.opozorilo(r) : "");
+  const poleg = (el: ElementDrevesa, ze: string | null) => posebniRazlogi(el).filter((r) => r !== ze).map(pozor).join("");
   if (i.vrsta === "drsi") return v.drsi(i.smer, i.krat, okno) + pozor(razlog) + rep;
-  // Enter na gumbu je klik nanj: isto opozorilo (posiljanje, brisanje, neznan gumb)
-  if (i.vrsta === "tipka") return `${v.tipka(i.tipka, opisTipke(i.tipka, jezik), okno, elementClovesko(i.fokus, jezik))}${i.prilepi === undefined ? "" : v.prilepi(i.prilepi.length, celVnos(i.prilepi))}${pozor(razlog)}${i.tipka === "Enter" && !i.fokus.polje ? pozor(tveganKlik({ ...i.fokus, obseg: null })) : ""}${pise}${rep}`;
+  // Enter na gumbu je klik nanj: isto opozorilo (posiljanje, brisanje, neznan gumb, placilo)
+  let enter = "";
+  if (i.vrsta === "tipka" && i.tipka === "Enter") {
+    const g = { ...i.fokus, obseg: null }, po = i.fokus.polje ? null : tveganKlik(g), r = po ?? (napisiPlacila(d, pritisnjen(i, d)).length ? PLACILO : null);
+    enter = pozor(r) + (i.fokus.polje ? "" : poleg(g, r));
+  }
+  if (i.vrsta === "tipka") return `${v.tipka(i.tipka, opisTipke(i.tipka, jezik), okno, elementClovesko(i.fokus, jezik))}${i.prilepi === undefined ? "" : v.prilepi(i.prilepi.length, celVnos(i.prilepi))}${pozor(razlog)}${enter}${pise}${rep}`;
   if (i.vrsta === "okno") return v.preklop(navedek(i.naslov, 120)) + rep;
   if (i.vrsta === "vnesi" && i.nacin && i.element.znakov) {
     const kje = v.vOknu(elementClovesko(i.element, jezik), okno), z = i.element.znakov, b = celVnos(i.besedilo), prej = i.element.besedilo ?? "";
@@ -1132,7 +1305,7 @@ const vprasanjeKoraka = (i: IzvedljivKorak, d: Drevo, razlog: string, neznan: st
   }
   if (i.vrsta === "vnesi") return `${v.vnos(elementClovesko(i.element, jezik), okno, i.besedilo.length, celVnos(i.besedilo))}${razlog === "polje za prijavo ali plačilo" ? v.opozorilo(razlog) : ""}${pise}${rep}`;
   const kaj = i.element.tocka ? v.mesto(i.element.tocka[0], i.element.tocka[1], izSlike) : elementClovesko(i.element, jezik);
-  return `${v.klik(kaj, okno)}${izSlike === null ? "" : v.izSlike(izSlike || "?")}${Object.hasOwn(OPOZORILA_EN, razlog) ? v.opozorilo(razlog) : ""}${pise}${rep}`;
+  return `${v.klik(kaj, okno)}${izSlike === null ? "" : v.izSlike(izSlike || "?")}${Object.hasOwn(OPOZORILA_EN, razlog) ? v.opozorilo(razlog) : ""}${i.element.tocka ? "" : poleg(i.element, razlog)}${pise}${rep}`;
 };
 
 /** Korak, ki ga je dovolilo narocilo, za dogodke naloge v jeziku lastnika. */
@@ -1158,9 +1331,9 @@ export type IzidObStrani = { odgovor?: string; napaka?: "ni_modela" | "napaka" |
 
 export const NAVODILO = [
   "Si Lina in upravljaš program na SVOJEM navideznem zaslonu (ne na lastnikovem). V vsakem odgovoru vrni NATANKO ENO vrstico:",
-  "[[korak: klik <številka>]] - klikni element s to številko z zadnjega drevesa",
+  "[[korak: klik <številka>]] - klikni element s to številko z zadnjega drevesa. Klik, ki kaj plača, kupi, naroči ali podaljša (tudi začetek naročnine ali preizkusa, ki se nadaljuje v plačljivo), zapiši kot [[korak: klik <številka> | denar]]; ob dvomu oznako dodaj",
   `[[korak: kliki <številka>, <številka>, ...]] - 2 do ${NAJVEC_KLIKOV_NACRTA} zaporednih klikov v TEM oknu, ki jih lastnik potrdi naenkrat; samo zavihki in meniji programa, številke ter gumbi, ki premaknejo pogled (Naprej, Nazaj, Danes ...). Vse drugo, tudi »V redu« in »Shrani«, predlagaj posebej`,
-  `[[korak: nepovratna <številka>, <številka>, ...]] - 2 do ${NAJVEC_KLIKOV_NACRTA} klikov v TEM oknu, ki kaj oddajo, izbrišejo, shranijo ali nastavijo (gumbi, kljukice, elementi menija programa); predlagaj jih šele, ko so vsa polja izpolnjena; lastnik jih potrdi skupaj; gumbi spletne strani gredo v nepovratna samo, kadar stran potrdi prva potrditev; povezave, Enter in bližnjice gredo vedno posebej`,
+  `[[korak: nepovratna <številka>, <številka>, ...]] - 2 do ${NAJVEC_KLIKOV_NACRTA} klikov v TEM oknu, ki kaj oddajo, izbrišejo, shranijo ali nastavijo (gumbi, kljukice, elementi menija programa); predlagaj jih šele, ko so vsa polja izpolnjena; lastnik jih potrdi skupaj; če kateri od njih kaj plača, kupi, naroči ali podaljša, dodaj na konec | denar; gumbi spletne strani gredo v nepovratna samo, kadar stran potrdi prva potrditev; povezave, Enter in bližnjice gredo vedno posebej`,
   "[[korak: vnesi <številka> | <besedilo>]] - vpiši besedilo v PRAZNO polje. Če polje ni prazno: [[korak: dopisi <številka> | <besedilo>]] doda na konec (v isti vrstici dodaj pred besedilom še en presledek), [[korak: popravi <številka> | <staro> => <novo>]] popravi en odsek, [[korak: zamenjaj <številka> | <besedilo>]] zamenja vse; lastnikovega besedila ne izgubi po nepotrebnem. Znak ⏎ v vsebini polja in v tvojem besedilu pomeni novo vrstico",
   `[[korak: obrazec <številka> | <besedilo> || <številka> | <besedilo> ...]] - izpolni 2 do ${NAJVEC_POLJ} polj ISTEGA obrazca, ki jih lastnik vidi in potrdi naenkrat (vsebina polja, ki ni prazno, se zamenja); gesel, kod in plačilnih podatkov ne. Oddaja obrazca je vedno poseben klik`,
   "[[korak: isci <napis>]] - v celem oknu (tudi v zaprtih menijih in sredi dolgih besedil) poišči elemente s tem napisom; [[korak: poglej <številka>]] - pokaži samo ta del okna in njegovo celo besedilo. »… (še N znakov)« pomeni, da besedilo ni celo; naprej ga bereš z [[korak: poglej <številka> | <od znaka>]]; [[korak: poglej vse]] - spet celo okno",
@@ -1563,6 +1736,10 @@ export class ZankaZaslona {
     /** Fokus steje samo po tipki: po kliku se premakne tudi, kadar klik ni naredil nicesar. */
     const slikaOkna = (d: Drevo, zFokusom = false) => JSON.stringify({ ...d, okna: undefined, seznam: undefined, ...(zFokusom ? {} : { fokus: undefined }) });
     const odtis = (gen: number, d: Drevo) => `${gen} ${slikaOkna(d)}`;
+    /** Koraki kazalca zapored brez spremembe; `kazalec` = zadnji korak je bil uspel klik ali pomik, ki ga naslednje branje se ni preverilo. */
+    let miruje = 0;
+    let kazalec = false;
+    let zadnjeBranje = "";
     let napake = 0;
     let zavrnjenih = 0;
     let spremenjenih = 0;
@@ -1585,6 +1762,7 @@ export class ZankaZaslona {
       const p = await this.cakaj(...a);
       cakalMs += zdaj() - od;
       zavrnjenih = 0;
+      if (p === "naredil_sem") miruje = 0;
       return p;
     };
     /** Dopolnilo naloge ni odgovor na »nadaljujem?« ali »naredil sem«: tako vprasanje ostane. */
@@ -1642,7 +1820,7 @@ export class ZankaZaslona {
         const izvedeni = new Set(x.koraki.slice(0, x.i).map((y) => y.element.id));
         // stran: obrazec je isti kot ob potrditvi (stran lahko zamenja vse razen gumbov, ki jih je lastnik videl)
         const obrazec = (t: Drevo) => vsiElementi(t).filter((y) => y.dok && kje(y) === kje(k.element) && !izvedeni.has(y.id)).map(podpis).sort().join("\n");
-        if (!istoStanje(x.drevo!, d, izvedeni, true) || !istiNapisi(x.drevo!, d, k.element) || (e.dok && obrazec(x.drevo!) !== obrazec(d))) return "vsebina okna se je spremenila";
+        if (!istoStanje(x.drevo!, d, izvedeni, true) || !istoBesedilo(x.drevo!, d, k.element) || (e.dok && obrazec(x.drevo!) !== obrazec(d))) return "vsebina okna se je spremenila";
         const p = await pregledOkna(d, [e]);
         if (!p) return "okna ni mogoče pregledati v celoti";
         if (!p.enolicni[0]) return "v oknu je več enakih gumbov";
@@ -1743,6 +1921,8 @@ export class ZankaZaslona {
         const e = vsiElementi(d).find((y) => y.id === x.id);
         return `${x.vrstica}${!e ? v.poljaNi : `${e.besedilo ?? ""}\n${e.konec ?? ""}`.includes(x.besedilo) ? "" : v.zdajVPolju(celVnos((e.besedilo ?? "").slice(0, 300)))}`;
       }).join("\n");
+    const zePritisnjeno = (i: IzvedljivKorak, d: Drevo, v: (typeof VPRASANJA)["sl" | "en"]): string =>
+      !pritiski.has(kljucPritiska(i, d)) ? "" : v.ze(i.vrsta === "tipka" && i.fokus.polje ? null : navedek("element" in i ? i.element.ime : i.vrsta === "tipka" ? i.fokus.ime : "", 200));
     /** Dodatek posamicnemu vprasanju po tihih korakih: nevideni vnosi in izbrane vrstice (tiha puscica izbiro premakne). */
     const dodatekVprasanja = (d: Drevo, v: (typeof VPRASANJA)["sl" | "en"]): string => {
       const t = tihiTu(d), iz = tihihKorakov ? izbrane(d) : [];
@@ -1752,6 +1932,8 @@ export class ZankaZaslona {
     /** Izvedeni koraki te naloge (kljucIzvedbe, odprta datoteka): koliko omemb v narocilu je ze porabljenih. */
     let izvedenih = new Map<string, number>();
     const izveden = (kljuc: string) => izvedenih.set(kljuc, (izvedenih.get(kljuc) ?? 0) + 1);
+    /** Uspeli pritiski te naloge (kljucPritiska): samo za besedilo vprasanja. */
+    let pritiski = new Set<string>();
     /** N5: drevo pred zadnjim izvedenim korakom (za »potrjeno«); poTipki: steje tudi premik fokusa. */
     let predKorakom = "";
     let poTipki = false;
@@ -1768,6 +1950,8 @@ export class ZankaZaslona {
     /** Zaporedna branja praznega Lininega zaslona pred prvim dejanjem (program se morda se odpira) in branja, ki niso uspela. */
     let praznih = 0;
     let neberljivih = 0;
+    /** Odprte prosnje sistema, na katere je lastnik ze odgovoril: ce ista ostane, se naloga ustavi. */
+    const prosnje = new Set<string>();
     // N2: zapis na disku; `neznan` ostane v njem, dokler ga lastnik ne razresi (tudi cez ustavitev in ponovni zagon Line)
     let neznanZapis = ""; // kot `neznan`, a brez besedila, ki se vpisuje
     const zapisi = (nov: string) => this.odv.zapisKoraka!.zapisi([neznanZapis, nov].filter(Boolean).join("; ") || null);
@@ -1803,7 +1987,7 @@ export class ZankaZaslona {
       // nova vrstica v klepetu ali obrazcu lahko odda; v odprtem dokumentu je samo vrstica
       const ze = izvedenih.get(kljucIzvedbe(i)) ?? 0;
       if (i.vrsta === "vnesi") return !ze && k.vrsta === "vnesi" && (!!x.ime || !/\n/.test(i.besedilo)) && vnosPoNarocilu(k, i.element, d, this.narocilo);
-      if (i.vrsta !== "klik" || !klikPoNarocilu(i.element, d, this.narocilo, ze)) return false;
+      if (i.vrsta !== "klik" || zDenarjem(k) || !klikPoNarocilu(i.element, d, this.narocilo, ze)) return false;
       const p = await pregledOkna(d, [i.element]);
       return p?.enolicni[0] === true && !p.dialogi.length;
     };
@@ -1916,13 +2100,26 @@ export class ZankaZaslona {
       if (ustavljen()) return;
       // med odpiranjem dokumenta ali strani se naslov okna in drevo za hip razideta, okno LibreOffice pa je lahko na zaslonu pred svojim drevesom:
       // nekaj branj, sele nato konec (brez modela in brez ugibanja po sliki)
-      const ni = typeof d === "string" ? d : d.brezDrevesa && JE_OFFICE.test(d.razred ?? "") ? b.office : "";
+      const ni = jeProsnja(d) ? b.prosnja : typeof d === "string" ? d : d.brezDrevesa && JE_OFFICE.test(d.razred ?? "") ? b.office : "";
       if (typeof d === "string" || ni) {
+        if (jeProsnja(d) && !prosnje.has(d) && prosnje.size < NAJVEC_PROSENJ) {
+          ugasniNacrt("okno zahteva tebe");
+          const o = await vprasaj("caka_tebe", "Čakam nate: sistem zahteva geslo ali dovoljenje.", ["naredil_sem"], v.sistem);
+          if (o === "ustavljeno") return;
+          if (o === "naredil_sem") {
+            prosnje.add(d);
+            neberljivih = 0;
+          }
+          this.kazalecLine = null; // lastnik je premikal misko
+          konecGen = -1;
+          continue;
+        }
         if (neberljivih++ >= NAJVEC_NEBERLJIVIH) return this.koncaj("ustavljeno", ni, typeof d === "string" ? undefined : "ni_office");
         await premor(1000, signal);
         continue;
       }
       neberljivih = 0;
+      prosnje.clear();
       if (d.razred && JE_KOLEDAR.test(d.razred)) return this.koncaj("ustavljeno", b.koledar, "ni_koledarja");
       if (!d.kljuc && !dejanj) {
         if (praznih++ < 3) {
@@ -1935,7 +2132,7 @@ export class ZankaZaslona {
       if (osnovaZa !== this.koda) {
         // nov cilj je nova naloga
         ugasniNacrt("naloga ima novo smer");
-        [osnove, znanaOkna, dejanj, preveril, neizvedeni, osnovaZa, odprt, niOdprl, oknoNarocila, vbrizg, izvedenih] = [new Map(), new Set(), 0, false, [], this.koda, null, "", { ime: "" }, false, new Map()];
+        [osnove, znanaOkna, dejanj, preveril, neizvedeni, osnovaZa, odprt, niOdprl, oknoNarocila, vbrizg, izvedenih, pritiski] = [new Map(), new Set(), 0, false, [], this.koda, null, "", { ime: "" }, false, new Map(), new Set()];
         Object.assign(sklep, { prva: false, gen: -1, nacin: "", zavrnjena: false, odprl: null, zunaj: "" });
         sklep.okna.clear();
         [lastniDok, tihi, poljStrani, znakovStrani, brezStrani, tihihKorakov] = [new Set(), [], 0, 0, false, 0];
@@ -1962,6 +2159,11 @@ export class ZankaZaslona {
       }
       const enako = predKlikom === odtis(this.generacija, d);
       predKlikom = "";
+      const branje = `${odtis(this.generacija, d)} ${JSON.stringify(d.okna)}`;
+      miruje = branje !== zadnjeBranje ? 0 : miruje + (kazalec ? 1 : 0);
+      kazalec = false;
+      zadnjeBranje = branje;
+      if (miruje >= NAJVEC_MIRUJE) return this.koncaj("ustavljeno", b.miruje, "brez_spremembe");
       if (predKorakom && this.mejnik === "izvedeno" && predKorakom !== slikaOkna(d, poTipki)) {
         this.mejnik = "potrjeno";
         if (vrsticaNacrta >= 0) dnevnik[vrsticaNacrta] = dnevnik[vrsticaNacrta]!.replace(/: izvedeno\)$/, ": potrjeno)");
@@ -2044,7 +2246,7 @@ export class ZankaZaslona {
         this.opis = "Berem okno.";
         const sveze = await this.odv.beriDrevo(signal);
         if (ustavljen()) return;
-        if (typeof sveze === "string") return this.koncaj("ustavljeno", sveze);
+        if (typeof sveze === "string") return this.koncaj("ustavljeno", jeProsnja(sveze) ? b.prosnja : sveze);
         const s = tocka && (!izSlike || sveze.kljuc === izSlike.slika.okno.xid) && sTocko(sveze, tocka);
         if (!s) {
           if (sveze.brezDrevesa) opombaTocke = "točka je zunaj okna. ";
@@ -2056,7 +2258,7 @@ export class ZankaZaslona {
       this.opis = "Izbiram naslednji korak.";
       const zacetekModela = zdaj();
       // tocko je izbral lastnik: modela ni treba (in slike okna nikoli ne dobi)
-      const odziv: unknown = elNacrta || tocka ? "[[korak: klik 1]]" : await this.odv.model(NAVODILO, this.sporocilo(d, n.programi, dnevnik, enako ? zadnjiIzid + BREZ_SPREMEMBE : zadnjiIzid, zadnjiKorak, pogled), signal).catch((e: unknown) => e);
+      const odziv: unknown = elNacrta || tocka ? "[[korak: klik 1]]" : await this.odv.model(NAVODILO, this.sporocilo(d, n.programi, dnevnik, `${zadnjiIzid}${enako ? BREZ_SPREMEMBE : ""}${miruje === NAJVEC_MIRUJE - 1 ? ZADNJI_POSKUS : ""}`, zadnjiKorak, pogled), signal).catch((e: unknown) => e);
       const msModela = zdaj() - zacetekModela;
       if (ustavljen()) return;
       if (odziv instanceof RazlogZanke) return this.koncaj("ustavljeno", odziv.message);
@@ -2168,13 +2370,13 @@ export class ZankaZaslona {
           const iz = izbrane(d), izbranoCelo = iz.length <= 5 && iz.every((e) => vidnoCelo(e.ime, 80));
           const vrstice = stanje.map((e) => (e.polje ? `${elementClovesko(e, this.jezik)}: »${zVrsticami(e.besedilo ?? "", Infinity)}«` : `${elementClovesko(e, this.jezik)}: ${(e.stanja ?? []).join(", ") || "–"}`)).join("\n");
           const izpis = `${vrstice && v.stanjeOkna(vrstice)}${tihiTu(d).length ? v.tihi(izpisTihih(d, v)) : ""}${iz.length ? v.izbrano(iz.map((e) => elementClovesko(e, this.jezik)).join(", ")) : ""}${dobri[0]!.izvor ? v.naStrani(dobri[0]!.izvor, domenaIzvora(dobri[0]!.izvor)) : ""}`;
-          const pise = izpisNapisov(d, dobri[0]!);
-          const besedilo = v.paket(navedek(d.okno, 120), dobri.map((e, i) => `${i + 1}. ${elementClovesko(e, this.jezik)}`).join("\n"), izpis, pise && v.pise(pise));
+          const pise = zNovimi(d, dobri, izpisNapisov(d, dobri[0]!)), placa = !!k.denar || dobri.some((e) => napisiPlacila(d as Drevo, e).length);
+          const besedilo = v.paket(navedek(d.okno, 120), dobri.map((e, i) => `${i + 1}. ${elementClovesko(e, this.jezik)}`).join("\n"), izpis, `${[PLACILO, SISTEMSKO].filter((r) => (r === PLACILO && placa) || dobri.some((e) => tveganKlik(e) === r || posebniRazlogi(e).includes(r))).map(v.opozorilo).join("")}${pise && v.pise(pise)}`);
           // telefon dovoli samo vprasanje, ki ga pokaze celo (4000): daljsega paketa ni
           if (celo && izbranoCelo && izpis.length <= NAJVEC_STANJA_PAKETA && besedilo.length <= 3800) predlog = { ...osnutek("paket", dobri.map((element) => ({ element })), dialogiOkna(d)), izvori, nacin: n.nacin, besedilo } as Nacrt & { besedilo: string };
           }
         }
-        k = { vrsta: "klik", st: k.st[0]! };
+        k = { vrsta: "klik", st: k.st[0]!, ...(k.denar ? { denar: true } : {}) };
       } else if (k.vrsta === "obrazec") {
         const polja = poljaObrazca(k, d);
         if (typeof polja !== "string") {
@@ -2315,6 +2517,7 @@ export class ZankaZaslona {
           continue;
         }
         zavrnjenih = 0;
+        miruje = 0;
         izveden(kljuc);
         if (naroceno && k.obseg === "spreminjanje") poNarocilu.add(pot);
         const kako = k.obseg === "branje" ? "samo branje" : "tudi spreminjanje; shrani na isto mesto";
@@ -2415,7 +2618,7 @@ export class ZankaZaslona {
           ? predlog.ime === "paket"
             ? await vprasaj("caka_potrditev", `${opis}. V oknu »${predlog.okno}«.`, ["dovoli", "zavrni"], (predlog as Nacrt & { besedilo: string }).besedilo, koraki)
             : await vprasaj("caka_potrditev", `${opis}. V oknu »${predlog.okno}«.`, ["dovoli", "samo_prvi", "zavrni"], v[predlog.ime === "obrazec" ? "obrazec" : "nacrt"](predlog.okno, koraki.map((x, i) => `${i + 1}. ${x}`).join("\n"), pise && v.pise(pise)), koraki)
-          : await vprasaj("caka_potrditev", `${opis} (${o.razlog}).${neznan ? ` Pozor: izid koraka »${neznan}« ni znan, morda se je že izvedel.` : ""}${zaLastnika(izv, d)}`, ["dovoli", "zavrni"], vprasanjeKoraka(izv, d, o.razlog, neznanZapis || neznan, izSlike?.opis ?? null, this.jezik) + (tocka ? "" : dodatekVprasanja(d, v)));
+          : await vprasaj("caka_potrditev", `${opis} (${o.razlog}).${neznan ? ` Pozor: izid koraka »${neznan}« ni znan, morda se je že izvedel.` : ""}${zaLastnika(izv, d)}`, ["dovoli", "zavrni"], vprasanjeKoraka(izv, d, o.razlog, neznanZapis || neznan, izSlike?.opis ?? null, this.jezik) + (zDenarjem(k) && o.razlog !== PLACILO ? v.opozorilo(PLACILO) : "") + zePritisnjeno(izv, d, v) + (tocka ? "" : dodatekVprasanja(d, v)));
         okvir.abort();
         if (this.nadzor?.signal === signal) this.trajanje = { ...this.trajanje, lastnik: zdaj() - zacetekCakanja };
         if (p === "ustavljeno") return;
@@ -2449,7 +2652,7 @@ export class ZankaZaslona {
           const zdajIzv = typeof po === "string" ? po : this.izvedljiv(k, po, n.programi, prilepi, "element" in izv ? izv.element : undefined);
           const odl = prilepi === undefined ? null : await this.odlozisce(signal);
           if (ustavljen()) return;
-          if ((odl && !("besedilo" in odl && odl.besedilo === prilepi)) || typeof po === "string" || typeof zdajIzv === "string" || !istoOkno || po.kljuc !== d.kljuc || !istiElement(izv, zdajIzv) || (!tocka && !istiNapisi(d, po, "element" in izv ? izv.element : izv.vrsta === "tipka" ? { id: izv.fokus.id, obseg: null } : undefined)) || (!tocka && !istoStanje(d, po)) || (naroceno && (opaziVbrizg(po, b), !(poNar ? await dovoliKorak(k, zdajIzv, po, n.nacin) : await tihoPoSklepu(k, zdajIzv, po, n.nacin))))) {
+          if ((odl && !("besedilo" in odl && odl.besedilo === prilepi)) || typeof po === "string" || typeof zdajIzv === "string" || !istoOkno || po.kljuc !== d.kljuc || !istiElement(izv, zdajIzv) || (!tocka && !istiNapisi(d, po, "element" in izv ? izv.element : izv.vrsta === "tipka" ? { id: izv.fokus.id, obseg: null } : undefined)) || (!tocka && !istoBesedilo(d, po, pritisnjen(izv, d))) || (!tocka && !istoStanje(d, po)) || (naroceno && (opaziVbrizg(po, b), !(poNar ? await dovoliKorak(k, zdajIzv, po, n.nacin) : await tihoPoSklepu(k, zdajIzv, po, n.nacin))))) {
             if (spremenjenihGen !== gen) spremenjenih = 0;
             spremenjenihGen = gen;
             // potrditev je porabljena: korak se ne izvede nikoli, za novo okno model izbere znova in lastnik dobi novo vprasanje z novim zetonom
@@ -2559,6 +2762,7 @@ export class ZankaZaslona {
       if (izv.vrsta === "odpri" && r.ok && !this.odprto.includes(izv.program)) this.odprto.push(izv.program);
       this.mejnik = r.ok ? "izvedeno" : negotov ? "negotovo" : "ni_uspelo";
       if ((r.ok || negotov) && izv.vrsta !== "drsi" && izv.vrsta !== "okno") dejanj++, (preveril = false), izveden(kljucIzvedbe(izv));
+      if (r.ok && kljucPritiska(izv, d)) pritiski.add(kljucPritiska(izv, d));
       if (sklep.okna.has(d.kljuc)) sklep.zunaj = "";
       if (tiho && (r.ok || negotov)) {
         tihihKorakov++;
@@ -2590,6 +2794,9 @@ export class ZankaZaslona {
       }
       if (!nacrt && pogled) pogled = undefined; // dejanje je okno lahko spremenilo: model spet vidi celo
       if (r.ok && izv.vrsta === "klik" && !tocka && !NASTAVITVENE_VLOGE.test(izv.element.vloga)) predKlikom = odtis(gen, zadnjeDrevo);
+      // potrjen nacrt je lastnikov en korak; okno brez drevesa sprememb ne pokaze
+      if (izv.vrsta === "klik" || izv.vrsta === "drsi") kazalec = r.ok && !d.brezDrevesa && !nacrt && (izv.vrsta === "klik" ? !(POVECAVA.test(normiraj(izv.element.ime)) && vsiElementi(zadnjeDrevo).some(jePlatno)) : pomikSeVidi(zadnjeDrevo, izv));
+      else if (r.ok || negotov) miruje = 0;
     }
   }
 
@@ -2839,6 +3046,7 @@ export function odvisnostiZanke(root: string, odv: OdvisnostiPraveZanke = {}): O
       const o = await k.oknoVOspredju();
       // prazen Linin zaslon (ni okna v ospredju): model lahko izbere »odpri« ali »konec«
       if (typeof o === "string") return { okno: "", kljuc: "", elementi: [] };
+      if (sistemskaProsnja(o.razred, o.naslov)) return `${SISTEMSKA_PROSNJA}\n${o.xid} ${o.razred}\t${o.naslov}`;
       if (prepovedanoOkno(o.razred, o.naslov)) return "Okno je zasebno (pošta, klepet, gesla, banka): Lina ga ne bere in ne upravlja.";
       const preberi = async (v: VezavaOkna) => k.pomocnik("drevo", { ...(await k.argVezave(v)), najvec: 300, rokMs: Math.max(k.rokIskanja(), ROK_BRANJA_MS), ...pogled });
       const zOkni = async (v: VezavaOkna, h: Awaited<ReturnType<typeof preberi>>) => {
