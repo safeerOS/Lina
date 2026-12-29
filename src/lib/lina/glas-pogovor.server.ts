@@ -58,8 +58,11 @@ export function wavIzPcm(pcm: Buffer, hitrost = 24_000): Buffer {
   return Buffer.concat([glava, pcm]);
 }
 
-/** pot: ali je bil uporabljen namig RSDO (»gemini-rsdo«) in zakaj ne (razlog); samo za dnevnik in preizkuse. */
-export type IzidPrepisa = { ok: true; besedilo: string; pot?: string; razlog?: string; surovo?: string } | { ok: false; sporocilo: string };
+/**
+ * pot: ali je bil uporabljen namig RSDO (»gemini-rsdo«) in zakaj ne (razlog); samo za dnevnik in preizkuse.
+ * oblak: zakaj oblak ni prepisal, kadar je namesto njega prepisal racunalnik; pogovor to pove lastniku.
+ */
+export type IzidPrepisa = { ok: true; besedilo: string; pot?: string; razlog?: string; surovo?: string; oblak?: string } | { ok: false; sporocilo: string };
 
 export async function prepisiZvok(zvokB64: string, mime: string, token: string | null, dir?: string, rsdo: OdvisnostiRsdo = {}, whisper: OdvisnostiWhisper = {}): Promise<IzidPrepisa> {
   const root = resolveDataDir(dir);
@@ -98,9 +101,12 @@ export async function prepisiZvok(zvokB64: string, mime: string, token: string |
     if (namig && varenZaGlas(razberiLokalniUkaz(namig)) && (await (await import("./upravljanje-zaslona.server.ts")).takojsnjiUkaziVklopljeni(root))) return { ok: true, besedilo: namig, pot: "rsdo-ukaz" };
     const stroke = await preberiStanjeStrok(root).catch(() => null);
     const izid = await callProvider({ ...brain, text: navodiloZNamigom(navodiloPrepisa(stroke ? namigiPrepoznave(stroke, 40) : []), namig), audio: { mime, data: zvokB64 }, maxTokens: 600, timeoutMs: 20_000 });
-    // lastnik 19. 12. 2026: brez prijave Google mikrofon dela z lokalnim prepisom; napaka prijave ni izid prepisa
-    if (!izid.ok && izid.vzrok === "prijava") return prepisBrezOblaka(zvokB64, mime, root, rsdo, whisper.jezik, namig);
-    if (!izid.ok) return { ok: false, sporocilo: izid.sporocilo };
+    if (!izid.ok) {
+      // lastnik 19. 12. 2026: brez prijave Google mikrofon dela z lokalnim prepisom; ob drugih napakah oblaka enako, sicer posnetek propade. Potekla prijava ima svoje sporocilo
+      const lokalni = await prepisBrezOblaka(zvokB64, mime, root, rsdo, whisper.jezik, namig);
+      if (lokalni.ok) return { ...lokalni, oblak: izid.sporocilo };
+      return izid.vzrok === "prijava" ? lokalni : { ok: false, sporocilo: izid.sporocilo };
+    }
     // Lastnikov narek: znane napake prepoznave stroke se zamenjajo z izrazom (besedilo gre v vnosno polje, lastnik ga vidi pred posiljanjem).
     const surovo = izid.text.replace(/^["»„]|["«“]$/g, "").trim();
     const cist = ocistiNarek(stroke ? popraviPrepoznavoIzrazov(stroke, surovo) : surovo);
@@ -119,14 +125,16 @@ export async function prepisiZvok(zvokB64: string, mime: string, token: string |
       if (kljucne.length) obrazec.append("prompt", kljucne.join(", ").slice(0, 800));
       obrazec.append("file", new Blob([Buffer.from(zvokB64, "base64")], { type: mime.split(";")[0] }), "govor.webm");
       const odgovor = await httpsFetch("https://api.openai.com/v1/audio/transcriptions", { method: "POST", headers: { authorization: `Bearer ${brain.key}` }, body: obrazec }, 25_000);
-      if (!odgovor.ok) return { ok: false, sporocilo: `Ponudnik je zavrnil prepis (${odgovor.status}).` };
+      if (!odgovor.ok) throw new Error(`Ponudnik je zavrnil prepis (${odgovor.status}).`);
       const json = (await odgovor.json()) as { text?: unknown };
       const surovo = typeof json.text === "string" ? hideSecret(json.text, brain.key).trim() : "";
       const cist = ocistiNarek(strokeOai ? popraviPrepoznavoIzrazov(strokeOai, surovo) : surovo);
       const besedilo = cist.besedilo;
       return besedilo ? { ok: true, besedilo, ...(cist.surovo ? { surovo: cist.surovo } : {}) } : { ok: false, sporocilo: "Nisem slišala govora. Poskusite znova." };
     } catch (e) {
-      return { ok: false, sporocilo: hideSecret(e instanceof Error ? e.message : "Prepis ni uspel.", brain.key) };
+      const sporocilo = hideSecret(e instanceof Error ? e.message : "Prepis ni uspel.", brain.key);
+      const lokalni = await prepisBrezOblaka(zvokB64, mime, root, rsdo, whisper.jezik, null);
+      return lokalni.ok ? { ...lokalni, oblak: sporocilo } : { ok: false, sporocilo };
     }
   }
   const brezOblaka = await prepisBrezOblaka(zvokB64, mime, root, rsdo, whisper.jezik, null);
@@ -134,7 +142,7 @@ export async function prepisiZvok(zvokB64: string, mime: string, token: string |
 }
 
 /**
- * Prepis brez oblaka, ko ponudnik govora ne more (potekla prijava Google, ponudnik brez zvoka): lokalni RSDO, ce je namescen in je dovolj
+ * Prepis brez oblaka, ko ponudnik govora ne more (napaka oblaka, potekla prijava Google, ponudnik brez zvoka): lokalni RSDO, ce je namescen in je dovolj
  * RAM (ista vrata kot namig). Velja tudi ob izklopljenem dodatku »slovenski«: zvok ostane na racunalniku. RSDO je samo slovenski, zato
  * angleski vmesnik dobi samo sporocilo. Brez lokalnega prepisa jasno sporocilo v jeziku vmesnika (sl in en tabela besedil).
  */

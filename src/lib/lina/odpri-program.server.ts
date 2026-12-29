@@ -575,7 +575,7 @@ export async function odpriProgram(id: string, zagon: Zagon = privzetZagon): Pro
   return zagon("/usr/bin/gtk-launch", [id]).then(() => true, () => false);
 }
 
-/** Celotna pot za nalogo s telefona: besedilo izida za lastnika. */
+/** Celotna pot za nalogo s telefona: besedilo izida za lastnika. »Zagnala«, ne »Odprla«: okna na racunalniku ta pot ne preveri. */
 /** null = ni programa ne podobnega: ukaz ni bil za program (npr. »odpri poročilo«), naloga gre po običajni poti. */
 export async function odpriProgramPoImenu(
   ime: string,
@@ -598,7 +598,7 @@ export async function odpriProgramPoImenu(
     const mocni = new Set(najdiPoNamenu(odv.namen, drugi, 2).map((p) => p.id));
     const ostali = drugi.filter((p) => mocni.has(p.id)).slice(0, 3).map((p) => p.ime);
     const se = ostali.length === 1 ? "je še" : ostali.length === 2 ? "sta še" : "so še";
-    return { ok: true, besedilo: ostali.length ? `Odprla sem ${prvi.ime}. Za ${n.ime} ${se}: ${ostali.join(", ")}.` : `Odprla sem ${prvi.ime}.` };
+    return { ok: true, besedilo: ostali.length ? `Zagnala sem ${prvi.ime}. Za ${n.ime} ${se}: ${ostali.join(", ")}.` : `Zagnala sem ${prvi.ime}.` };
   }
   const { najden, predlogi } = najdiProgram(ime, await (odv.programi ?? preberiPrograme)(), { izrecno: odv.izrecno });
   if (najden) {
@@ -612,7 +612,7 @@ export async function odpriProgramPoImenu(
     if (odv.lahko && !odv.lahko()) return null;
     return (await odpriProgram(najden.id, odv.zagon))
       // ime, kot ga lastnik vidi v svojem meniju
-      ? { ok: true, besedilo: `Odprla sem ${najden.prevod ?? najden.ime}.` }
+      ? { ok: true, besedilo: `Zagnala sem ${najden.prevod ?? najden.ime}.` }
       : { ok: false, besedilo: `${najden.prevod ?? najden.ime} je nameščen, a se ni odprl.` };
   }
   if (odv.izrecno && !/\s/.test(ime.trim())) {

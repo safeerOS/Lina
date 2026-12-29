@@ -77,7 +77,7 @@ test("pregled delte 2 (varnost): samodejni posnetek zanke se med cakajoco potrdi
   assert.match(en2.mikZankaCakaPotrditev, /did not send.*stopped listening/);
   const vir = readFileSync(new URL("./pogovor.tsx", import.meta.url), "utf8");
   assert.match(vir, /cakaNateRef\.current = Boolean\(cakaNate\);/, "zaprtje rec.onstop bere trenutno vrednost prek ref");
-  assert.match(vir, /if \(kam === "polje_potrditev"\) setNamig\(t2\("mikZankaCakaPotrditev"\)\);/);
+  assert.match(vir, /const obvestilo = obvestiloPrepisa\(kam, izid\.oblak\);[^\n]*\n\s*if \(obvestilo\) setNamig\(vstavi\(t2\(obvestilo\), \{ razlog: sporociloStreznika\(izid\.oblak\) \}\)\);/);
   // Domov: vnosno polje je ukazna vrstica okvirja, zato gre prepis tja (sicer bi obvestilo kazalo na prazno polje)
   assert.match(vir, /const vPolje = \(b: string\) => \(onPrepis \? onPrepis\(b\) : setBesedilo\(\(prej\) => dodajVPolje\(prej, b\)\)\);/);
   assert.match(readFileSync(new URL("./okvir.tsx", import.meta.url), "utf8"), /onPrepis=\{\(b\) => setIskanje\(\(prej\) => dodajVPolje\(prej, b\)\)\}/);

@@ -213,9 +213,9 @@ describe("prevedena imena (krog 2: H1, H2) - fiksna tabela, ne seznam tega raču
     const o = (ime: string, izrecno = false) => odpriProgramPoImenuT(ime, { izrecno, programi: async () => T, iskanje: async () => [], zagon: async (_p, a) => { zagnani.push(a[0]!); } });
     for (const q of ["upravljalnik arhivov", "namizje", "zaslon", "obvestila", "orodje"]) assert.equal(await o(q), null, `${q}: naloga, ne program`);
     assert.deepEqual(zagnani, []);
-    assert.deepEqual(await o("zvok"), { ok: true, besedilo: "Odprla sem Zvok." });
-    assert.deepEqual(await o("obvestila", true), { ok: true, besedilo: "Odprla sem Obvestila." });
-    assert.deepEqual(await o("sound"), { ok: true, besedilo: "Odprla sem Zvok." });
+    assert.deepEqual(await o("zvok"), { ok: true, besedilo: "Zagnala sem Zvok." });
+    assert.deepEqual(await o("obvestila", true), { ok: true, besedilo: "Zagnala sem Obvestila." });
+    assert.deepEqual(await o("sound"), { ok: true, besedilo: "Zagnala sem Zvok." });
     assert.deepEqual(zagnani, ["cinnamon-settings-sound", "cinnamon-settings-notifications", "cinnamon-settings-sound"]);
   });
 });
@@ -224,7 +224,7 @@ describe("izid za telefon", () => {
   it("najden: odpre in pove; ni: pove in predlaga", async () => {
     let odprt = "";
     const a = await odpriProgramPoImenuT("foto suite", { programi: async () => P, zagon: async (_p, a) => { odprt = a[0]; } });
-    assert.deepEqual(a, { ok: true, besedilo: "Odprla sem PhotoSuite." });
+    assert.deepEqual(a, { ok: true, besedilo: "Zagnala sem PhotoSuite." });
     assert.equal(odprt, "PhotoSuite");
     const b = await odpriProgramPoImenuT("Photosuit", { izrecno: true, iskanje: async () => [], programi: async () => P, zagon: async () => { throw new Error("ne sme"); } });
     assert.equal(b?.ok, false);
@@ -276,7 +276,7 @@ describe("odpiranje po namenu (lastnik 20. 12.: »odpri program, kjer lahko riš
     odprt = "";
     await odpriProgramPoImenuT("kjer lahko rišem", { namen: "risanje", programi: async () => Z.map((p) => (p.id === "com.github.maoschanz.drawing" ? { ...p, potrditev: "/home/x/a.sh" } : p)), zagon: async (_p, a) => { odprt = a[0]; } });
     assert.notEqual(odprt, "com.github.maoschanz.drawing");
-    assert.deepEqual(r, { ok: true, besedilo: "Odprla sem Drawing." }, "sibki zadetki (ena beseda) niso nasteti");
+    assert.deepEqual(r, { ok: true, besedilo: "Zagnala sem Drawing." }, "sibki zadetki (ena beseda) niso nasteti");
     const s = await odpriProgramPoImenuT("za urejanje slik", { namen: "slike", programi: async () => Z, zagon: async (_p, a) => { odprt = a[0]; } });
     assert.equal(odprt, "ai.storyteller.photocraft");
     assert.equal(s?.ok, true);

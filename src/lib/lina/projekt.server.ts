@@ -46,6 +46,7 @@ import {
   type VrstaMerila,
   type RazlogProjekta,
   razclemiCiljNaKorake,
+  odprtiDel,
   dodajBesede,
   dodajDopolnilo,
   narocilaKroga,
@@ -518,13 +519,13 @@ export async function odpriProjekt(
   if (!narocilo) throw new Error("Cilj projekta je prazen.");
   // 500 znakov rezerve za pripis delovne mape (asistent-pogovor.server.ts)
   if (narocilo.length > NAJVEC_NAROCILA + 500) throw new Error(`Naročilo je daljše od ${NAJVEC_NAROCILA} znakov.`);
-  // merila in koraki iz celega narocila, da nacrt nikoli nima samo dela tock
-  const { cilj: cistCilj, nadaljevanje } = razdeliNarocilo(narocilo, moznosti.jezik === "en");
+  // merila in koraki iz celega narocila, da nacrt nikoli nima samo dela tock; odkljukane so opravljene, zato ne dajo ne merila ne koraka
+  const { cilj: cistCilj, nadaljevanje } = razdeliNarocilo(narocilo, moznosti.jezik === "en"), { odprto } = odprtiDel(narocilo);
 
   const id = novIdProjekta();
   const zdaj = new Date().toISOString();
   const merila = moznosti.merila ?? izpeljiZacetnaMerila(
-    narocilo,
+    odprto,
     moznosti.delovnaMapa ? { imaPreizkuse: await imaNodePreizkuse(moznosti.delovnaMapa), od: zdaj, pot: moznosti.delovnaMapa, obstojece: await obstojeceDatoteke(narocilo, moznosti.delovnaMapa) } : null,
   );
   const neBom = moznosti.neBom ?? ["git push brez potrditve", "brisanje zunaj delovne mape"];
@@ -683,7 +684,7 @@ export function nastaviMerila(root: string, projektId: string, preverjanja: unkn
 
 /**
  * G5: lastnik pred potrditvijo uredi nacrt: pove, KATERI koraki ostanejo, v KAKSNEM vrstnem redu, lahko jim spremeni besedilo
- * ali doda novega (najvec 6). Besedilo je njegovo (ne modelovo); nov ali urejen korak dobi navodilo iz tega besedila. Odvisnosti se zgradijo po novem vrstnem redu,
+ * ali doda novega (najvec 6, daljsega nacrta ne podaljsa). Besedilo je njegovo (ne modelovo); nov ali urejen korak dobi navodilo iz tega besedila. Odvisnosti se zgradijo po novem vrstnem redu,
  * merila zadnjega koraka so vsa, vmesni nosijo samo datoteke, ki jih omenjajo (kot G7). Zgostitev se spremeni: stari »da« ne velja.
  */
 async function nastaviKorakeNotranje(root: string, projektId: string, vrstniRed: unknown): Promise<Projekt> {
@@ -692,7 +693,7 @@ async function nastaviKorakeNotranje(root: string, projektId: string, vrstniRed:
   if (p.faza !== "cakam-listino" || p.listina.potrjeno) throw new Error("Koraki se popravijo samo pred potrditvijo listine.");
   // vnos: id obstojecega koraka (nespremenjen) ali { id?, besedilo } (urejen obstojeci ali nov korak, besedilo je lastnikovo)
   type Vnos = string | { id?: string; besedilo: string };
-  const NAJVEC_KORAKOV_NACRTA = 6;
+  const NAJVEC_KORAKOV_NACRTA = Math.max(6, p.koraki.length);
   if (!Array.isArray(vrstniRed) || vrstniRed.length < 1 || vrstniRed.length > NAJVEC_KORAKOV_NACRTA) throw new Error("Neveljaven seznam korakov.");
   const vnosi = vrstniRed as Vnos[];
   const idVnosa = (v: Vnos) => (typeof v === "string" ? v : v?.id);
@@ -783,7 +784,7 @@ export function sporociloIzida(st: { faza: string; odgovor?: string | null; dogo
 
 /** Programiranje je samo naloga, ki kaj spremeni ali preizkusi ali jo lastnik opiše s kodo; pregled ne sprašuje za primer vhod/izhod. */
 export const tipNalogeProjekta = (p: Pick<Projekt, "merila" | "ciljLastnika">): "programiranje" | "splosno" =>
-  p.merila.some((m) => m.vrsta === "sprememba" || m.vrsta === "preizkus") || jeProgramerskaNaloga(p.ciljLastnika, "") ? "programiranje" : "splosno";
+  p.merila.some((m) => m.vrsta === "sprememba" || m.vrsta === "preizkus") || jeProgramerskaNaloga(odprtiDel(p.ciljLastnika).odprto, "") ? "programiranje" : "splosno";
 
 /**
  * En sam zagon potrjenega projekta (pogovor, gumb na kartici, telefon): pripne nalogo orkestratorja in jo požene v ozadju.

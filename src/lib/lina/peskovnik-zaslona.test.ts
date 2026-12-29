@@ -610,6 +610,8 @@ while True:
       assert.deepEqual(await z("exit 1"), { ok: false });
       odpri = true;
       assert.deepEqual(await z("sleep 5"), { ok: true });
+      naslovi.length = 0;
+      assert.deepEqual(await zazeniNaZaslonu(k, { rokOkna: 20_000 }, true, "/usr/bin/sleep", ["0.1"], o.env), { ok: false }, "program brez dokumenta: nov naslov starega okna ni njegovo okno");
       const zagnano: string[][] = [];
       assert.deepEqual(await zazeniNaZaslonu(k, { pozeni: async (_p, a) => (zagnano.push(a), true) }, true, "/usr/bin/gtk-launch", ["libreoffice-writer"], o.env), { ok: true }, "LibreOffice gre v peskovnik kot vsak drug program");
       assert.deepEqual(zagnano.map((a) => a.slice(-2)), [["/usr/bin/gtk-launch", "libreoffice-writer"]]);

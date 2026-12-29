@@ -21,6 +21,11 @@ export function kamSPrepisom(nacin: NacinPlosce, posnetek?: { brezKlika: boolean
   return posnetek?.brezKlika && posnetek.cakaPotrditev ? "polje_potrditev" : "poslji";
 }
 
+/** Obvestilo ob prepisu: cakajoca potrditev, sicer zakaj je namesto oblaka prepisal racunalnik (napake ponudnika lastnik drugje ne bi videl). */
+export function obvestiloPrepisa(kam: ReturnType<typeof kamSPrepisom>, oblak?: string): "mikZankaCakaPotrditev" | "mikPrepisRacunalnik" | null {
+  return kam === "polje_potrditev" ? "mikZankaCakaPotrditev" : oblak ? "mikPrepisRacunalnik" : null;
+}
+
 /** Prepis v vnosno polje: osnutek, ki ga lastnik ze pise, ostane in prepis se doda za njim (nic se ne izgubi). */
 export function dodajVPolje(prej: string, prepis: string): string {
   return prej.trim() ? `${prej.trimEnd()} ${prepis}` : prepis;

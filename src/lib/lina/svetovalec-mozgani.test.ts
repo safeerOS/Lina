@@ -69,6 +69,8 @@ test("ura učenja med svetovalci-možgani: sporočilo obdela modul učenja, ne s
     assert.equal(klici.length, 0, "med uro učenja svetovalec ne odgovarja");
     const r2 = await asistentPogovor("Koliko je dve plus dve?", token, dir);
     assert.equal(klici.length, 1);
+    await asistentPogovor("- [x] Popravi glavo strani", token, dir);
+    assert.match(klici.pop()!.args.join(" "), /Popravi glavo strani[^]*je že opravljena/, "tudi svetovalec ve, da je odkljukano opravljeno");
     assert.ok(!r2.zgodovina.at(-1)!.besedilo.includes("n8n ID"), r2.zgodovina.at(-1)!.besedilo);
     // odstranjena oznaka ne sme sestaviti povezave, ki je preverba virov ni videla
     sv.nastaviZagonZaPreizkus(async () => "Glej https:/(n8n ID: 1)/tuje.example/a");

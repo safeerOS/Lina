@@ -8,7 +8,6 @@ import { jeDovoljen, nikoliZapomni, pozabiDovoljen, preberiDovoljene, ujemaIme, 
 import { razresiJezikUporabnika } from "./jezik.server.ts";
 import type { LokalniUkaz } from "./lokalni-ukazi.ts";
 import type { IzidLokalnega, OdvisnostiLokalnih } from "./lokalni-ukazi.server.ts";
-import { okoljeLininegaZaslona } from "./navidezni-zaslon.server.ts";
 import { cisto, izIzgovorjave, najdiProgram, odpriProgram, okoljeZagona, prikazExec, preberiPrograme, zaznajOdpiranjePrograma, type Program } from "./odpri-program.server.ts";
 import { kratko, prepovedanoOkno, zaporednoMiska, type kontekstUpravljanja, type StanjeZaklepa } from "./upravljanje-zaslona.server.ts";
 import { ustavljenoVse } from "./vrata-dejanj.server.ts";
@@ -145,8 +144,7 @@ async function odpriNamescen(k: Kontekst, u: Extract<UkazNamizja, { vrsta: "odpr
   if (!odprto) return napaka(b(`${prikaz} je nameščen, a se ni odprl.`, `${prikaz} is installed but did not open.`));
   // samo »da« iz okna Line (asistent-pogovor); vticnica OS, telefon, MCP in postopek tega niso
   if (potrjeno && zapomni && odv.izOknaLine && !odv.izPovezaveOS) await zapomniDovoljen(k.root, { id: p.id, ime: p.ime, potrditev: p.potrditev! });
-  if (zagnan.brezOkna) return uspeh(b(`Zagnala sem ${prikaz} na Lininem zaslonu, okna pa še ni.`, `I started ${prikaz} on Lina's screen, but there is no window yet.`));
-  return uspeh(okoljeLininegaZaslona() ? b(`Odprla sem ${prikaz} na Lininem zaslonu.`, `I opened ${prikaz} on Lina's screen.`) : b(`Odprla sem ${prikaz}.`, `I opened ${prikaz}.`));
+  return (await import("./lokalni-ukazi.server.ts")).izidOdpiranja(k, zagnan.brezOkna, [`Odprla sem ${prikaz}`, `Zagnala sem ${prikaz}`], [`I opened ${prikaz}`, `I started ${prikaz}`]);
 }
 
 /** »pokaži dovoljene programe« in »pozabi dovoljenje za <program>« (sl/en). */
