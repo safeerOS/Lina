@@ -1607,10 +1607,10 @@ class Brisanje(unittest.TestCase):
         kopija = "/mnt/usb/kopija/ana"
         skrite = [f"{kopija}/{p}" for p in (".ssh/config", ".ssh/moj-kljuc", ".claude/.credentials.json", ".codex/auth.json", ".gemini/oauth_creds.json", ".config/Lina/podatki/a.json", ".aws/config", ".gnupg/pubring.kbx", ".bash_history", ".local/share/keyrings/login.keyring", "snap/firefox/common/.mozilla/x", ".var/app/x/data/a")]
         skrite += [f"{self.dom}/snap/chromium/common/chromium/Default/{p}" for p in ("Cookies", "Web Data", "Local State")] + [f"{self.dom}/.var/app/org.x/config/x/Default/Cookies"]
-        skrite += [f"{m}/{p}" for m in (self.delo, "/mnt/usb") for p in ("token.txt", "geslo.txt", "gesla.txt", "password", "passwords.csv", "client_secret_1.json", "service-account.json", "wg0.conf", "dom.ovpn")]
+        skrite += [f"{m}/{p}" for m in (self.delo, "/mnt/usb") for p in ("token.txt", "geslo.txt", "gesla.txt", "password", "passwords.csv", "client_secret_1.json", "service-account.json", "wg0.conf", "dom.ovpn", "gesla/banka.txt", "Moja gesla/a/b", "tokens/a.json")]
         # zaprti svet: skrit del poti je lahko skrivnost, tudi ce programa ne poznamo; obicajne datoteke projekta niso
         skrite += [f"/srv/kopija/{p}" for p in (".electrum/wallets/a", ".azure/a", ".vnc/passwd", ".mysql_history", ".vault-token", ".neznano/a", ".git/config")]
-        navadne = [f"{m}/{p}" for m in (self.delo, "/mnt/usb") for p in ("tokens.css", "password.ts", "tokenizer.json", "a.conf", "swg0.txt", "snap/README.md")] + ["/etc/passwd", "/usr/share/doc/x"]
+        navadne = [f"{m}/{p}" for m in (self.delo, "/mnt/usb") for p in ("tokens.css", "password.ts", "tokenizer.json", "a.conf", "swg0.txt", "snap/README.md", "gesla/obrazec.ts", "tokenizer/a.json", "geslovnik/a.txt", "brez-gesla/a.txt", "vodja-geslo/a.txt")] + ["/etc/passwd", "/usr/share/doc/x"]
         navadne += [f"/srv/projekt/{p}" for p in (".github/workflows/ci.yml", ".gitignore", ".vscode/settings.json", ".eslintrc.json", ".editorconfig")]
         for poti, brez in ((skrite, False), (navadne, True)):
             for p in poti:

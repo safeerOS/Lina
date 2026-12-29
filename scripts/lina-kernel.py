@@ -26,6 +26,7 @@ import stat
 import subprocess
 import sys
 import time
+import unicodedata
 from collections.abc import Callable
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -328,6 +329,17 @@ NAVADNO_SKRITO = re.compile(r"\.(?:git(?:hub|ignore|attributes|modules|lab-ci\.y
 PODATKI_SNAPA = re.compile(r"(?<=[^/])/snap/[^/]+/(?:common|current|x?\d+)(?:/|$)")
 ZGOVORNO_IME = re.compile(r"(?i)(?=.*(?<![a-z])(?:tokens?|gesl[oa]|passwords?|client[-_]?secrets?|service[-_]?accounts?)(?![a-z]))(?:\.?[^.*?\[]+|[^*?\[]+\.(?:txt|csv|tsv|json|ya?ml|ini|conf|cfg"
                           r"|toml|xml|xlsx?|od[st]|docx?|pdf|md|rtf|log|bak|old|dat|db|zip|7z))|[^*?\[]*\.ovpn|wg[\w-]*\.conf")
+_PODATKI = (r"(?:\.?[^.*?\[]+|[^*?\[]+\.(?:txt|csv|tsv|json|ya?ml|ini|conf|cfg"
+            r"|toml|xml|xlsx?|od[st]|docx?|pdf|md|rtf|log|bak|old|dat|db|zip|7z))")
+# ta imena so tudi pogosti iskani nizi (grep process.env): stejejo samo, kadar je datoteka res tam
+ZGOVORNA_DATOTEKA = re.compile(r"(?i)[^*?\[]+\.env(?:\.[\w-]+)?|(?=.*(?:ges(?:l[oa]|el)|passwords?(?!less)|(?<![a-z])(?:credentials?|poverilnice|(?:api|private|access)[-_ ]?keys?"
+                               r"|klju(?:č|c\u030c?)[ie]?|(?:recovery|backup)[-_ ]?codes?|secrets?|skrivnosti|pin(?:[-_ ]?kod[ae]|[-_ ]?codes?)?|2fa|otp|totp|(?:seed|recovery)[-_ ]?phrases?|mnemonics?|wallet|denarnica)(?![a-z])))" + _PODATKI)
+# mapa »gesla«, »mojagesla«, »banka-gesla-2026«, »ssh-keys« ali samo »geslo«; »brez-gesla« in »vodja-geslo« gesla le omenjata
+_GESLA = (r"(?:gesla|passwords|(?<![a-z])(?:tokens|keys|klju(?:č|c\u030c?)[ie]|credentials|poverilnice|(?:client[-_ ]?)?secrets|skrivnosti|service[-_ ]?accounts"
+          r"|(?:recovery|backup)[-_ ]?codes)(?![a-z]))")
+ZGOVORNA_MAPA = re.compile(r"(?i)(?!.*(?<![a-z])(?:brez|without|no|ne)[ _.-]+" + _GESLA + r")[^*?\[]*" + _GESLA + r"[^*?\[]*"
+                           r"|\.?(?:(?:moj[ea]?|my)[ _.-]+)?(?:token|geslo|password|(?:client[-_ ]?)?secret|service[-_ ]?account|private|zasebn[aeio])(?:[ _.-]*\d)*")
+PODATKOVNO_IME = re.compile(r"(?i)" + _PODATKI)
 # sistemske psevdo-mape: okolje drugih procesov (/proc/<pid>/environ), naprave - nikoli kot branje brez vprasanja
 SISTEMSKE_PREDPONE = ("/proc", "/sys", "/dev")
 
@@ -368,18 +380,34 @@ def prepovedane_mape(dom: Path, podatki: Path | None) -> list[Path]:
     return mape
 
 
+def brez_nevidnih(ime: str) -> str:
+    """Ime brez nevidnih oblikovnih znakov (kategorija Cf): »ge<ZWSP>sla« je za lastnika »gesla«."""
+    return "".join(z for z in ime if unicodedata.category(z) != "Cf")
+
+
 def skrita_v_domu(pot: Path, dom: Path, izjeme: list[Path] | None = None) -> bool:
     """Pot v domaci mapi s skritim delom (.config, .local ...): tam so poverilnice programov - branje samo s potrditvijo (F8). Enako skrit del poti
-    drugje (kopija doma) in datoteka z zgovornim imenom.
+    drugje (kopija doma) in datoteka z zgovornim imenom ali podatkovna datoteka v mapi z njim (~/Dokumenti/gesla/banka.txt; src/gesla/obrazec.ts ni).
     Delovne mape naloge (izjeme, npr. ~/.local/share/lina/delo) se merijo od svojega korena (drugi krog slepega pregleda N1)."""
-    if ZGOVORNO_IME.fullmatch(pot.name) and not os.path.isdir(pot):
+    imena = {pot.name, brez_nevidnih(pot.name)}
+    if os.path.isfile(pot):
+        imena.add(re.sub(r"[*?\[]", "_", brez_nevidnih(pot.name)))  # »gesla[1].csv« je tu ime datoteke, ne vzorec
+    if any(ZGOVORNO_IME.fullmatch(i) for i in imena) and not os.path.isdir(pot):
         return True
+    if any(ZGOVORNA_DATOTEKA.fullmatch(i) for i in imena) and os.path.isfile(pot):
+        return True
+
+    def v_zgovorni_mapi(deli: tuple[str, ...]) -> bool:
+        return (any(ZGOVORNA_MAPA.fullmatch(x) for d in deli[:-1] for x in (d, brez_nevidnih(d)))
+                and any(PODATKOVNO_IME.fullmatch(i) for i in imena) and not os.path.isdir(pot))
+
     for iz in izjeme or []:
         iz = iz.resolve()
         if _znotraj(iz, pot):
-            return any(d.startswith(".") for d in pot.relative_to(iz).parts)
+            deli = pot.relative_to(iz).parts
+            return any(d.startswith(".") for d in deli) or v_zgovorni_mapi(deli)
     deli = [d for d in (pot.relative_to(dom).parts if _znotraj(dom, pot) else [d for d in pot.parts if not NAVADNO_SKRITO.fullmatch(d)]) if d.startswith(".")]
-    return bool(deli or PODATKI_SNAPA.search(str(pot)))
+    return bool(deli or PODATKI_SNAPA.search(str(pot))) or v_zgovorni_mapi(pot.relative_to(dom).parts if _znotraj(dom, pot) else pot.parts)
 
 
 def izjeme_branja(podatki: Path | None, dovoljene: list[Path]) -> list[Path]:
@@ -388,7 +416,7 @@ def izjeme_branja(podatki: Path | None, dovoljene: list[Path]) -> list[Path]:
 
 def razlog_prepovedane_poti(pot: Path, dom: Path, podatki: Path | None, mape: list[Path] | None = None) -> str | None:
     """Pot (ze razresena) je prepovedana: mapa s skrivnostmi, mapa podatkov Line (razen delo/), datoteka s skrivnostjo."""
-    if SKRIVNOSTNO_IME.match(pot.name):
+    if SKRIVNOSTNO_IME.match(pot.name) or SKRIVNOSTNO_IME.match(brez_nevidnih(pot.name)):
         return "datoteka s skrivnostmi (kljuc, poverilnice, okolje)"
     for m in mape or prepovedane_mape(dom, podatki):
         if _znotraj(m, pot):
@@ -1747,15 +1775,20 @@ def razvrsti_ukaz(argv: list[str], mapa: Path, dom: Path, podatki: Path | None, 
     izjeme, prepovedane = izjeme_branja(podatki, dovoljene or []), prepovedane_mape(dom, podatki)
     sistemska = skrita_v_domu(mapa, dom, izjeme)
     obstojece: list[Path] = []
-    for a in argv[1:]:
-        for k in _kandidati_poti(a):
+    for i, a in enumerate(argv[1:]):
+        # ukaz tece brez lupine: »~« je lahko ime mape v delovni mapi in »-x« za »--« ime datoteke, oboje povezava na kljuc - zato tudi dobesedno
+        dodatni = [a] if "--" in argv[1:i + 1] else []
+        if program == "du":  # -aX<datoteka>: vrednost v sklopu zastavic
+            dodatni += re.findall(r"^-[^-X]*X(.+)", a)
+        for k in dict.fromkeys(oblika for d in (*_kandidati_poti(a), *dodatni) for oblika in (os.path.expanduser(d), d)):
             try:
-                p = _razresi(os.path.expanduser(k), mapa)
+                p = _razresi(k, mapa)
             except NeznanaPot as e:
                 return "prepovedano", str(e)
             try:
                 if p.exists():
                     obstojece.append(p)
+                    sistemska = sistemska or not (p.is_file() or p.is_dir())  # cev, vticnica ali naprava: branje lahko caka v nedogled
             except OSError:  # predolgo ime ni pot
                 pass
             r = razlog_prepovedane_poti(p, dom, podatki, prepovedane)
@@ -1774,6 +1807,8 @@ def razvrsti_ukaz(argv: list[str], mapa: Path, dom: Path, podatki: Path | None, 
     # seznam poti iz datoteke obide preverjanje poti zgoraj; vsebino datoteke poleg tega izpise v napakah (tudi okrajsano --f)
     if (program in ("du", "wc") and any(a.startswith("--f") for a in argv[1:])) or (program == "find" and any(a.startswith("-files0") for a in argv[1:])):
         return "potrditev", f"{program} s seznamom poti iz datoteke"
+    if program == "sha256sum" and any(re.match(r"-[^-]*c|--c", a) for a in argv[1:]):
+        return "potrditev", "sha256sum s seznamom poti iz datoteke"
     if program in ZASTAVICE_DISKOV and not varne_zastavice_diskov(program, argv[1:]):
         return "potrditev", f"{program} z zastavico, ki ni na seznamu bralnih"
     if program == "git":

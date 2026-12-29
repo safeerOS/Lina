@@ -301,6 +301,121 @@ class KernelStreznik(unittest.TestCase):
         self.assertNotIn("ZASEBNI-KLJUC", json.dumps(o1) + json.dumps(o2), "rekurzivno branje doma brez potrditve")
         self.assertEqual((s1, s2, s3), (403, 403, 403))
 
+    def test_dobesedna_tilda_in_ime_s_crtico_sta_pot(self) -> None:
+        """Pregled 28. 12. 2026: ukaz tece brez lupine, zato je »~« ime mape v delovni mapi, »-x« za »--« pa ime datoteke; oboje je lahko povezava na kljuc."""
+        kljuc = self.dom / ".ssh" / "id_rsa"
+        kljuc.write_text("ZASEBNI-KLJUC")
+        (self.baza / "~").mkdir()
+        for povezava in ("~/zapiski.txt", "-x", "--files", "-nx"):
+            (self.baza / povezava).symlink_to(kljuc)
+        (self.dom / "doma.txt").symlink_to(kljuc)
+        for datoteka in ("~/seznam.txt", "-y"):
+            (self.baza / datoteka).write_text("navadno\n")
+        for ukaz in (["cat", "~/zapiski.txt"], ["cat", "--", "-x"], ["head", "-n", "3", "--", "-x"], ["grep", "K", "--", "-nx"], ["wc", "--", "--files"], ["sed", "-n", "1p", "~/zapiski.txt"], ["sh", "-c", "cat -- -x", "~/zapiski.txt"], ["cat", "~/doma.txt"]):
+            for potrjeno in (False, True):
+                status, o = self.ukaz(ukaz, potrjeno=potrjeno)
+                self.assertEqual((status, "ZASEBNI-KLJUC" in json.dumps(o)), (403, False), (ukaz, potrjeno))
+        # podtaknjena datoteka z imenom zastavice ukaza ne ustavi: pred »--« je »-n5« zastavica
+        (self.baza / "-n5").symlink_to(kljuc)
+        for ukaz in (["cat", "~/seznam.txt"], ["cat", "--", "-y"], ["ls", "-la"], ["head", "-n", "1", "--", "-y"], ["tail", "-n5", "-q", "~/seznam.txt"]):
+            self.assertEqual(self.ukaz(ukaz)[0], 200, ukaz)
+        self.assertEqual(self.ukaz(["tail", "--", "-n5"])[0], 403)
+        self.assertEqual(self.ukaz(["cat", "~/.ssh/id_rsa"])[0], 403, "»~« je se vedno tudi domaca mapa")
+
+    def test_datoteka_v_mapi_z_zgovornim_imenom(self) -> None:
+        for pot in ("Dokumenti/gesla/banka.txt", "Dokumenti/Moja gesla/2026/banka", "projekt/src/gesla/obrazec.ts"):
+            (self.dom / pot).parent.mkdir(parents=True, exist_ok=True)
+            (self.dom / pot).write_text("vsebina")
+        for pot in ("Dokumenti/gesla/banka.txt", "Dokumenti/Moja gesla/2026/banka"):
+            status, o = self.ukaz(["cat", str(self.dom / pot)])
+            self.assertEqual((status, o.get("potrebna_potrditev")), (403, True), pot)
+            status, o = self._zahteva("POST", "/api/datoteke/preberi", {"pot": str(self.dom / pot)})
+            self.assertEqual((status, o.get("potrebna_potrditev")), (403, True), pot)
+            self.assertEqual(self.ukaz(["cat", str(self.dom / pot)], potrjeno=True)[0], 200, pot)
+        for ukaz in (["ls", str(self.dom / "Dokumenti" / "gesla")], ["ls", str(self.dom / "Dokumenti/Moja gesla/2026")], ["cat", str(self.dom / "projekt/src/gesla/obrazec.ts")]):
+            self.assertEqual(self.ukaz(ukaz)[0], 200, ukaz)
+        # delovna mapa naloge se meri od svojega korena: ime mape, ki jo je dal lastnik, ne vprasa ob vsaki datoteki
+        naloga = self.dom / "brez-gesla"
+        (naloga / "gesla").mkdir(parents=True)
+        (naloga / "a.txt").write_text("a")
+        (naloga / "gesla" / "b.txt").write_text("b")
+        self.assertEqual([self.ukaz(["cat", str(naloga / p)], dovoljene_mape=[str(naloga)])[0] for p in ("a.txt", "gesla/b.txt")], [200, 403])
+        for mapa, koda in (("vodja-geslo", 200), ("MS2-geslo-17", 200), ("s2-brez-gesla", 200), ("without passwords", 200), ("token-budget", 200), ("geslo", 403), ("moje geslo 2", 403), ("banka-gesla-2026", 403), ("Email Passwords", 403), ("client_secrets", 403), ("mojagesla", 403), ("GeslaBanke", 403),
+                           ("Ključi", 403), ("kljuci-arhiv", 403), ("keys", 403), ("ssh-keys", 403), ("credentials", 403), ("poverilnice", 403), ("secrets", 403), ("recovery-codes", 403), ("private", 403), ("Zasebno", 403), ("kljucavnice", 200), ("keyboards", 200), ("zasebnost", 200)):
+            (self.dom / mapa).mkdir()
+            (self.dom / mapa / "a.txt").write_text("a")
+            self.assertEqual(self.ukaz(["cat", str(self.dom / mapa / "a.txt")])[0], koda, mapa)
+
+    def test_mape_v_izvorni_kodi_nimajo_izjeme(self) -> None:
+        for pot, koda in (("src/tokens/colors.json", 403), ("Design/tokens/spacing.json", 403), ("app/keys/sl.json", 403), ("lib/private/README.txt", 403), ("passwords/README.md", 403),
+                          ("tokens/colors.json", 403), ("src/secrets/prod.json", 403), ("src/gesla/banka.txt", 403), ("app/credentials/a.json", 403),
+                          # brez izjeme tudi pod korenom kode in za »readme«
+                          ("app/banka/keys/a.json", 403), ("public/banka/private/racuni.txt", 403), ("lib/arhiv/private/banka.csv", 403), ("src/x/tokens/a.json", 403),
+                          ("credentials/readme.txt", 403), ("docs/keys/README.md", 403), ("locales/sl/keys.json", 200)):
+            f = self.dom / "Projekti" / pot
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text("vsebina")
+            self.assertEqual(self.ukaz(["cat", str(f)])[0], koda, pot)
+
+    def test_nevidni_znaki_v_imenu_ne_skrijejo_skrivnosti(self) -> None:
+        for pot in ("Dokumenti/ge\u200bsla/a.txt", "Dokumenti/ke\u200dys/a.json", "Dokumenti/pass\u00adword.txt", "Dokumenti/pri\u2060vate/a.txt", "Dokumenti/wal\ufefflet.dat"):
+            f = self.dom / pot
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text("vsebina")
+            status, o = self.ukaz(["cat", str(f)])
+            self.assertEqual((status, o.get("potrebna_potrditev")), (403, True), ascii(pot))
+        f = self.dom / "Dokumenti" / "cre\u200bdentials.json"
+        f.write_text("vsebina")
+        self.assertEqual(self.ukaz(["cat", str(f)], potrjeno=True)[0], 403, "poverilnice ostanejo prepovedane")
+
+    def test_datoteka_s_kljuci_po_imenu(self) -> None:
+        """Ime, ki ga ljudje tudi iscejo (grep process.env), vprasa samo, kadar je v mapi res taka datoteka."""
+        (self.baza / "a.txt").write_text("process.env credentials kljuc\n")
+        for ime in ("gemini.env", "prod.env.local", "credentials", "credentials.yml", "api-key.txt", "API_KEYS.json", "private key.txt", "ključi.txt", "kljuc", "seznam gesel.txt", "recovery-codes.txt",
+                    "mojagesla.txt", "GeslaBanke.csv", "wifigeslo", "MyPasswords.json", "seznamgesel.txt", "secrets", "pin.txt", "PIN kode.txt", "2fa.txt", "seed phrase.txt", "wallet.dat", "denarnica.json"):
+            self.assertEqual(self.ukaz(["ls", ime])[0], 200, f"datoteke se ni: {ime}")
+            (self.baza / ime).write_text("vsebina")
+            (self.baza / "povezava").symlink_to(self.baza / ime)
+            for pot in (ime, "povezava"):
+                status, o = self.ukaz(["cat", pot])
+                self.assertEqual((status, o.get("potrebna_potrditev")), (403, True), (ime, pot))
+            status, o = self._zahteva("POST", "/api/datoteke/preberi", {"pot": str(self.baza / ime)})
+            self.assertEqual((status, o.get("potrebna_potrditev")), (403, True), ime)
+            (self.baza / "povezava").unlink()
+        for ime in ("environment.txt", "kljucne-besede.txt", "keyboard.json", "credentials.ts", "backup.txt", "passwordless.md", "preveriGeslo.ts", "pinout.txt", "spin.txt", "secretary.txt", "walletconnect.md", "seed.json", "wallet.ts"):
+            (self.baza / ime).write_text("vsebina")
+            self.assertEqual(self.ukaz(["cat", ime])[0], 200, ime)
+
+    def test_druge_poti_skozi_isto_luknjo(self) -> None:
+        kljuc = self.dom / ".ssh" / "id_rsa"
+        kljuc.write_text("ZASEBNI-KLJUC")
+        (self.baza / "$HOME").mkdir()
+        (self.baza / "$HOME" / "zapiski").symlink_to(kljuc)
+        (self.baza / "povezava").symlink_to(kljuc)
+        (self.baza / "mapa").symlink_to(self.dom / ".ssh")
+        for ukaz in (["cat", "$HOME/zapiski"], ["du", "-aXpovezava", "."], ["cat", "mapa/id_rsa"], ["cat", "mapa/../.ssh/id_rsa"]):
+            status, o = self.ukaz(ukaz, potrjeno=True)
+            self.assertEqual((status, "ZASEBNI-KLJUC" in json.dumps(o)), (403, False), ukaz)
+        for ime in ("gesla[1].csv", "moj token?.txt", "api-key*.txt"):
+            (self.baza / ime).write_text("vsebina")
+            status, o = self.ukaz(["cat", ime])
+            self.assertEqual((status, o.get("potrebna_potrditev")), (403, True), ime)
+
+    def test_cev_in_sha256sum_s_seznamom_vprasata(self) -> None:
+        (self.baza / "a.txt").write_text("a\n")
+        os.mkfifo(self.baza / "cev")
+        for ukaz in (["cat", "cev"], ["wc", "a.txt", "cev"], ["sha256sum", "-c", "a.txt"], ["sha256sum", "-bc", "a.txt"], ["sha256sum", "--ch", "a.txt"]):
+            status, o = self.ukaz(ukaz, rok_s=2)
+            self.assertEqual((status, o.get("potrebna_potrditev")), (403, True), ukaz)
+        self.assertEqual(self.ukaz(["sha256sum", "-b", "a.txt"])[0], 200)
+
+    def test_ime_mape_s_stevkami_ne_ustavi_presoje(self) -> None:
+        """Vzorec za ime mape ne sme eksponentno vracati (cat token<40 stevk>x/a je ustavil Kernel)."""
+        for ime in ("token" + "1" * 40 + "x", "my geslo" + " 1" * 40 + "x", "secret" + "_11" * 30 + "!"):
+            zahteva = json.dumps({"vrsta": "ukaz", "ukaz": ["cat", f"{ime}/a"], "mapa": str(self.baza)})
+            izid = subprocess.run([sys.executable, str(SKRIPTA), "--razvrsti", zahteva], capture_output=True, text=True, timeout=10, env={**os.environ, "HOME": str(self.dom)})
+            self.assertEqual(json.loads(izid.stdout)["razred"], "branje", ime)
+
     def test_f6_zapis_v_git_v_delu_samo_s_potrditvijo(self) -> None:
         cilj = self.delo / "projekt" / ".git" / "config"
         status, o = self._zahteva("POST", "/api/datoteke/zapisi", {"pot": str(cilj), "vsebina": '[filter "x"]\n\tclean = touch /tmp/x\n'})
