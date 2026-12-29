@@ -7,11 +7,18 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import si.safeer.lina.samostojna.DnevnikKlicev
+import si.safeer.lina.samostojna.IzbiraMozganov
+import si.safeer.lina.samostojna.OdgovorHttp
+import si.safeer.lina.samostojna.OpenAiOdjemalec
+import si.safeer.lina.samostojna.PomnilniskiShranjevalnik
+import si.safeer.lina.samostojna.Prenos
 import si.safeer.lina.samostojna.GOVOREC_LINA
 import si.safeer.lina.samostojna.ImeTozilnik
 import si.safeer.lina.samostojna.IzlocitveKljucev
 import si.safeer.lina.samostojna.KandidatMozganov
 import si.safeer.lina.samostojna.KljucGemini
+import si.safeer.lina.samostojna.NAPAKA_KLJUC_BLOKIRAN
+import si.safeer.lina.samostojna.NAPAKA_KLJUC_NEVELJAVEN
 import si.safeer.lina.samostojna.PomnilniskaShramba
 import si.safeer.lina.samostojna.PonudnikOdjemalec
 import si.safeer.lina.samostojna.Rezultat
@@ -23,6 +30,7 @@ import java.time.ZonedDateTime
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -49,6 +57,8 @@ class BesedilniPogovorTest {
         roki: BesedilniPogovor.Roki = ROKI,
         samoZnanim: Boolean = false,
         rokOdzivaMs: Long = 5_000L,
+        rokPozdravaMs: Long = 15_000L,
+        zadrzanKlic: () -> Boolean = { true },
         /** Kar lupina odgovori na ukaz za razpoznavo; null = nic. */
         private val lupina: String? = PRIPRAVLJENA,
         /** Zvok telefona: 2 okvirja na znak. */
@@ -61,13 +71,14 @@ class BesedilniPogovorTest {
         val koncev = AtomicInteger()
         val slisnost = AtomicInteger()
         val okvirjev = AtomicInteger()
+        val odpovedi = AtomicInteger()
         val zaprtijGlasu = AtomicInteger()
         private val pogovor = BesedilniPogovor(
             prepis, { ponudniki.map { KandidatMozganov(it.ime, "model", odtis = "odtis-${it.ime}") to it } },
             object : SintetizatorPozdrava {
                 override fun sintetiziraj(besedilo: String) = glas(besedilo)
                 override fun koncaj() { zaprtijGlasu.incrementAndGet() }
-            }, roki,
+            }, roki, naOdpoved = { odpovedi.incrementAndGet() }, zadrzanKlic = zadrzanKlic,
         )
         val odj = OpenAiRealtimeOdjemalec(
             kljuc = object : ShranjevalnikKljuca {
@@ -75,8 +86,8 @@ class BesedilniPogovorTest {
                 override fun preberi() = KljucGemini("odtisi")
                 override fun izbrisi() {}
             },
-            dnevnik = dnevnik, imeUporabnika = { "Zofija" to "Zofijo" }, imeSamoZnanim = { samoZnanim }, rokOdzivaMs = rokOdzivaMs,
-            ime = "Besedilna pot", dobesedniPozdrav = true,
+            dnevnik = dnevnik, imeUporabnika = { "Zofija" to "Zofijo" }, imeSamoZnanim = { samoZnanim }, rokOdzivaMs = rokOdzivaMs, rokPozdravaMs = rokPozdravaMs,
+            ime = "Besedilna pot", glasTelefona = true,
             wsFabrika = object : WsFabrika {
                 override fun odpri(url: String, glave: Map<String, String>, poslusalec: WsPoslusalec) =
                     pogovor.odpri(url, glave, object : WsPoslusalec by poslusalec {
@@ -274,28 +285,128 @@ class BesedilniPogovorTest {
     }
 
     @Test
-    fun `po NE_MOREM se dolga tisina ne more prekiniti s 2-sekundnim stavkom preden je sporočilo dobesedno izrečeno`() {
-        val claude = LazniPonudnik("claude") { Rezultat.Napaka(500, "x") }
-        val k = Klic(claude).poPozdravu()
-        // prvi izrek: našte ime in sporočilo, a ponudnik brez dostopa, zato se Lina opravi
+    fun `po zavrnitvi narekovano sporocilo s premorom ostane celo`() {
+        val k = Klic(LazniPonudnik("claude") { Rezultat.Napaka(500, "x") }).poPozdravu()
         k.rece("Dober dan, kličem zaradi računa.")
-        pocakaj("prosnja za sporočilo") { BesedilniPogovor.NE_MOREM in k.izreceno() }
-        // klicatelj pomisli in pisne v reči dobesedno sporočilo
-        Thread.sleep(1_200) // > tisina (2 s) v REDU, ali se bi 2-sekundni premor znebil
-        k.rece("Tukaj Ana izmišljena, me zanima cena za ključe.")
-        k.rece("Povejte, da vam platim z računa.")
-        Thread.sleep(500)
-        k.rece("Povejte, da vam platim z računa.", koncno = false)
-        pocakaj("besedilo je dobesedno izrečeno") { runCatching { k.potek().any { it.startsWith("K: ") } }.getOrDefault(false) }
+        pocakaj("prosnja za sporocilo") { k.obratov() == 2 }
+        k.rece("Tukaj Ana Izmišljena.")
+        Thread.sleep((ROKI.tisina + ROKI.nedokoncan) / 2)
+        assertFalse(BesedilniPogovor.SLOVO_DOBESEDNO.substringAfter(". ") in k.izreceno(), "premor med narekovanjem ni konec: ${k.izreceno()}")
+        k.rece("Povejte, da je ključ pri sosedi.")
+        pocakaj("konec klica") { k.koncev.get() == 1 }
+        assertEquals(
+            listOf("K: Tukaj Ana Izmišljena. Povejte, da je ključ pri sosedi.", "L: " + BesedilniPogovor.SLOVO_DOBESEDNO),
+            k.potek().takeLast(2),
+        )
+    }
+
+    @Test
+    fun `glas telefona enkrat odpove - drugi poskus, klic tece naprej`() {
+        val poskusov = AtomicInteger()
+        val k = Klic(glas = { if (poskusov.incrementAndGet() == 1) null else ByteArray(it.length * 2 * 640) }).poPozdravu()
+        assertEquals(1 to 0, k.izreceno().size to k.koncev.get())
+    }
+
+    @Test
+    fun `razpoznava, ki ne deluje ali ni nared, klicatelja ne pusti v tisini`() {
+        val manjka = GovorLupine.sporocilo(GovorLupine.Stanje.ODPOVED, GovorLupine.MANJKA)
+        for (k in listOf(Klic(lupina = manjka), Klic(lupina = null, roki = roki(razpoznava = 300)))) {
+            val od = zdaj()
+            k.dvigni()
+            pocakaj("konec klica") { k.odj.vKlic(okvir(10)); k.koncev.get() == 1 }
+            assertEquals(BesedilniPogovor.NE_SLISIM_ZACETEK, k.izreceno().joinToString(" "))
+            assertTrue("umetna inteligenca" in k.izreceno().first())
+            assertEquals(1, k.odpovedi.get(), "zdravje to izve")
+            assertTrue(zdaj() - od < 4_000)
+        }
+    }
+
+    @Test
+    fun `lupina, ki se zaganja dlje od roka odziva, klica ne prekine`() {
+        val k = Klic(lupina = null, rokOdzivaMs = 300).dvigni()
+        Thread.sleep(600) // zvoka klica se ni
+        k.odj.vKlic(okvir(10))
+        k.prepis.sporocilo(PRIPRAVLJENA)
+        pocakaj("pozdrav") { k.obratov() == 1 }
+        assertEquals(0, k.koncev.get())
+    }
+
+    @Test
+    fun `gol 403 kljuca ne izloci, sporocilo o kljucu pa ga`() {
+        for ((sporocilo, izlocen) in listOf("moderation" to false, NAPAKA_KLJUC_BLOKIRAN to true, NAPAKA_KLJUC_NEVELJAVEN to true)) {
+            IzlocitveKljucev.pocisti()
+            val k = Klic(LazniPonudnik("claude") { Rezultat.Napaka(403, sporocilo) }).poPozdravu()
+            k.rece("Povejte, da pridem jutri.")
+            pocakaj("zavrnitev") { k.obratov() == 2 }
+            pocakaj("$sporocilo") { IzlocitveKljucev.jeIzlocen("claude", "odtis-claude") == izlocen }
+            Thread.sleep(100)
+            assertEquals(izlocen, IzlocitveKljucev.jeIzlocen("claude", "odtis-claude"), sporocilo)
+        }
+    }
+
+    @Test
+    fun `zavrnjena vsebina z besedo blocked kljuca ne izloci, blokiran kljuc pa ga`() {
+        for ((sporocilo, izlocen) in listOf(
+            "Your request is blocked by our content filter." to false,
+            "Requests like these are blocked." to false,
+            "API_KEY_SERVICE_BLOCKED: requests are blocked." to true,
+            "Your API key is blocked." to true,
+        )) {
+            IzlocitveKljucev.pocisti()
+            val odgovor = OpenAiOdjemalec(
+                PomnilniskiShranjevalnik().apply { shrani(KljucGemini("sk-" + "izmisljen-".repeat(3))) },
+                prenos = object : Prenos {
+                    override fun post(url: String, glave: Map<String, String>, telo: String, casMs: Long) = OdgovorHttp(403, """{"error":{"message":"$sporocilo"}}""")
+                },
+            ).poslji(listOf(Sporocilo("user", "a")), "") as Rezultat.Napaka
+            assertEquals(NAPAKA_KLJUC_BLOKIRAN, odgovor.sporocilo, "asistentka kot doslej")
+            assertTrue(IzbiraMozganov.jeDostopNapake(odgovor))
+            val k = Klic(LazniPonudnik("claude") { odgovor }).poPozdravu()
+            k.rece("Povejte, da pridem jutri.")
+            pocakaj("zavrnitev") { k.obratov() == 2 }
+            pocakaj(sporocilo) { IzlocitveKljucev.jeIzlocen("claude", "odtis-claude") == izlocen }
+            Thread.sleep(100)
+            assertEquals(izlocen, IzlocitveKljucev.jeIzlocen("claude", "odtis-claude"), sporocilo)
+        }
+    }
+
+    @Test
+    fun `ko noben ponudnik ne odgovori, to izve zdravje`() {
+        val dela = Klic(LazniPonudnik("claude") { odgovor("Razumem.") }).poPozdravu()
+        dela.rece("Povejte, da pridem jutri.")
+        pocakaj("odgovor") { dela.obratov() == 2 }
+        assertEquals(0, dela.odpovedi.get())
+        val k = Klic(LazniPonudnik("claude") { Rezultat.Napaka(400, "credit balance is too low") }).poPozdravu()
+        k.rece("Povejte, da pridem jutri.")
+        pocakaj("zavrnitev") { k.obratov() == 2 }
+        assertEquals(1, k.odpovedi.get())
+    }
+
+    @Test
+    fun `klic ima najvec toliko zahtev ponudnikom`() {
+        assertEquals(120, BesedilniPogovor.Roki().zahtev)
+        val claude = LazniPonudnik("claude") { odgovor("Razumem.") }
+        val k = Klic(claude, roki = roki(zahtev = 1)).poPozdravu()
+        k.rece("Povejte, da pridem jutri.")
+        pocakaj("odgovor") { k.obratov() == 2 }
+        k.rece("Pokličite me nazaj.")
+        pocakaj("zavrnitev") { k.obratov() == 3 }
+        assertEquals(BesedilniPogovor.NE_MOREM to 1, k.izreceno().last() to claude.vhodi.size)
+        assertEquals(0, k.odpovedi.get(), "meja klica ni okvara ponudnika")
+    }
+
+    @Test
+    fun `po Lininem govoru glas brez prepisa steje znova`() {
+        val k = Klic(LazniPonudnik("claude") { odgovor("Razumem.") }, roki = roki(opomnik = 1_500, preslisano = 300, slovo = 20_000)).poPozdravu()
+        fun glas() = repeat(12) { k.odj.vKlic(okvir(3_000)); Thread.sleep(2) }
+        repeat(5) { k.odj.vKlic(okvir(10)) } // tiho ozadje: brez njega je prvi glas sam »ozadje«
         Thread.sleep(1_000)
-        assertTrue(k.prekinjenih() == 0, "zadnji izrek ni zavrnjen z besedo: ${k.izreceno()}")
-        assertTrue(k.koncev.get() == 0, "klic se ne konca, dokler ni dolga tisina: ${k.izreceno()}")
-        assertTrue(k.potek().any { it.startsWith("K: ") && it.contains("Povejte, da vam platim") }, "izrek v zapisu: ${k.potek()}")
-        // po dolgi tisini koncaj, če še ne dogovor
-        pocakaj("konec po dolgi tisini") { k.koncev.get() == 1 }
-        assertTrue(k.izreceno().last() == BesedilniPogovor.SLOVO_DOBESEDNO, "${k.izreceno()}")
-        Thread.sleep(2_500)
-        assertTrue(k.koncev.get() == 1, "preden je imel klicatelj 5 s pred koncem")
+        glas()
+        pocakaj("opomnik") { k.obratov() == 2 }
+        Thread.sleep(1_000)
+        glas()
+        Thread.sleep(700)
+        assertEquals(BesedilniPogovor.OPOMNIK, k.izreceno().drop(1).joinToString(" "))
     }
 
     @Test
@@ -418,7 +529,7 @@ class BesedilniPogovorTest {
         fun glas(okvirjev: Int) = repeat(okvirjev) { k.odj.vKlic(okvir(3_000)); Thread.sleep(2) }
         repeat(5) { k.odj.vKlic(okvir(10)) }
         glas(30) // takoj za Lininim glasom: odmev
-        Thread.sleep(700)
+        Thread.sleep(1_000)
         glas(5)
         Thread.sleep(500)
         assertEquals(1, k.izreceno().size, "${k.izreceno()}")
@@ -427,12 +538,12 @@ class BesedilniPogovorTest {
         pocakaj("prosnja") { k.obratov() == 2 }
         assertEquals(BesedilniPogovor.NISEM_RAZUMELA, k.izreceno().last())
         assertTrue(k.casStavka(1) - zadnji in 280..900, "${k.casStavka(1) - zadnji} ms")
-        Thread.sleep(700); glas(30); Thread.sleep(700)
+        Thread.sleep(1_000); glas(30); Thread.sleep(1_000)
         assertEquals(2, k.izreceno().size, "brez razumljene besede samo enkrat")
         k.rece("Povejte, da pridem jutri.")
         pocakaj("odgovor") { k.obratov() == 3 }
         assertEquals("Razumem.", k.izreceno().last())
-        Thread.sleep(700); glas(30)
+        Thread.sleep(1_000); glas(30)
         pocakaj("spet preslisano") { k.obratov() == 4 }
         assertEquals(BesedilniPogovor.NISEM_RAZUMELA, k.izreceno().last())
     }
@@ -455,16 +566,143 @@ class BesedilniPogovorTest {
     }
 
     @Test
-    fun `brez razpoznave, brez njenega odziva ali brez glasu se klic takoj konca, pot je v premoru`() {
-        val manjka = GovorLupine.sporocilo(GovorLupine.Stanje.ODPOVED, GovorLupine.MANJKA)
-        for (k in listOf(Klic(lupina = manjka), Klic(lupina = null, rokOdzivaMs = 300), Klic(glas = { null }))) {
-            assertTrue(k.odj.imaPot())
-            k.dvigni()
-            pocakaj("konec klica") { k.odj.vKlic(okvir(10)); k.koncev.get() == 1 }
-            assertEquals(0, k.izreceno().size)
-            assertFalse(k.odj.imaPot(), "naslednji klic zvoni lastniku")
-            assertTrue(k.dnevnik.seznam().any { it.stevilka == "Sistem" && it.povzetek.startsWith("Besedilna pot: ") })
+    fun `brez glasu ze pred prvo besedo klicatelj slisi posneto opravicilo, nato se klic konca`() {
+        val k = Klic(glas = { null }).dvigni()
+        pocakaj("konec klica") { k.odj.vKlic(okvir(10)); k.koncev.get() == 1 }
+        assertEquals(listOf(BesedilniPogovor.GLAS_NE_DELA), k.izreceno())
+        assertTrue("umetna inteligenca" in BesedilniPogovor.GLAS_NE_DELA)
+        val posnetek = checkNotNull(javaClass.getResourceAsStream("/govor-opravicilo.pcm")).use { it.readBytes() }
+        assertTrue(posnetek.size in 250_000..450_000 && posnetek.size % 2 == 0, "${posnetek.size}")
+        assertTrue(k.okvirjev.get() in posnetek.size / 640 - 2..posnetek.size / 640 + 2, "cel posnetek: ${k.okvirjev.get()}")
+        assertEquals(1, k.odpovedi.get(), "zdravje to izve")
+        assertEquals("L: " + BesedilniPogovor.GLAS_NE_DELA, k.potek().last())
+    }
+
+    @Test
+    fun `glas, ki visi dlje od roka pozdrava - klicatelj slisi posnetek`() {
+        assertEquals(8_000, BesedilniPogovor.Roki().prviGlas)
+        val nikoli = CountDownLatch(1)
+        val k = Klic(glas = { nikoli.await(10, TimeUnit.SECONDS); null }, roki = roki(prviGlas = 400), rokPozdravaMs = 1_500).dvigni()
+        pocakaj("konec klica") { k.odj.vKlic(okvir(10)); k.koncev.get() == 1 }
+        nikoli.countDown()
+        assertEquals(listOf(BesedilniPogovor.GLAS_NE_DELA), k.izreceno())
+    }
+
+    private fun posnetekOkvirjev() = checkNotNull(javaClass.getResourceAsStream("/govor-opravicilo.pcm")).use { it.readBytes().size } / 640
+
+    @Test
+    fun `klic, zadrzan med opravicilom, ostane - po vrnitvi ga slisi od zacetka`() {
+        // zadrzan dlje od roka pozdrava in od roka brez zvoka
+        val k = Klic(glas = { null }, roki = roki(brezZvoka = 200), rokPozdravaMs = 600).dvigni()
+        pocakaj("opravicilo tece") { k.okvirjev.get() > 20 }
+        k.odj.zadrzi(); k.prepis.zaprto()
+        Thread.sleep(1_200)
+        assertEquals(0, k.koncev.get(), "zadrzanega klica ne prekine")
+        val pred = k.okvirjev.get()
+        assertTrue(pred < posnetekOkvirjev() - 20, "med zadrzanjem posnetek ne tece naprej: $pred")
+        assertTrue(k.odj.nadaljuj { k.okvirjev.incrementAndGet() })
+        k.odpriZvok()
+        pocakaj("konec klica") { k.odj.vKlic(okvir(10)); k.koncev.get() == 1 }
+        assertTrue(k.okvirjev.get() - pred >= posnetekOkvirjev() - 2, "cel posnetek po vrnitvi: ${k.okvirjev.get() - pred}")
+    }
+
+    @Test
+    fun `klic, zadrzan pred prvim zvokom, po vrnitvi ne pade zaradi roka pozdrava`() {
+        val zacel = CountDownLatch(1); val spusti = CountDownLatch(1)
+        val k = Klic(glas = { zacel.countDown(); spusti.await(5, TimeUnit.SECONDS); null }, rokPozdravaMs = 500).dvigni()
+        assertTrue(zacel.await(3, TimeUnit.SECONDS))
+        k.odj.zadrzi(); k.prepis.zaprto()
+        Thread.sleep(900)
+        assertTrue(k.odj.nadaljuj { k.okvirjev.incrementAndGet() })
+        k.odj.vKlic(okvir(10))
+        k.odpriZvok(); spusti.countDown()
+        pocakaj("konec klica") { k.odj.vKlic(okvir(10)); k.koncev.get() == 1 }
+        assertEquals(listOf(BesedilniPogovor.GLAS_NE_DELA), k.izreceno())
+        assertTrue(k.okvirjev.get() >= posnetekOkvirjev() - 2, "${k.okvirjev.get()}")
+    }
+
+    @Test
+    fun `zadrzan klic, ki se ne vrne, ima mejo`() {
+        val k = Klic(glas = { null }, roki = roki(zadrzan = 1_200)).dvigni()
+        pocakaj("opravicilo tece") { k.okvirjev.get() > 0 }
+        k.odj.zadrzi(); k.prepis.zaprto()
+        pocakaj("konec klica") { k.koncev.get() == 1 }
+    }
+
+    @Test
+    fun `povezava z lupino, ki pred sejo pade in se ne vrne, klica ne pusti v tisini`() {
+        assertEquals(30_000, BesedilniPogovor.Roki().brezZvoka)
+        for (zadrzan in listOf(true, false)) {
+            val k = Klic(lupina = null, roki = roki(razpoznava = 300, brezZvoka = 400), zadrzanKlic = { zadrzan }).dvigni()
+            pocakaj("ukaz lupini") { k.ukazi.isNotEmpty() }
+            k.odj.zadrzi(); k.prepis.zaprto()
+            if (zadrzan) Thread.sleep(GeminiLiveOdjemalec.KONEC_PO_OBRATU_MS + 1_000) else pocakaj("konec klica") { k.koncev.get() == 1 }
+            assertEquals(if (zadrzan) 0 else 1, k.koncev.get(), "zadrzan $zadrzan")
+            assertEquals(k.koncev.get(), k.odpovedi.get())
         }
+    }
+
+    @Test
+    fun `po dolgem zadrzanju rok brez zvoka tece od vrnitve klica - pred sejo`() {
+        val zadrzan = AtomicBoolean()
+        val k = Klic(lupina = null, roki = roki(brezZvoka = 400), zadrzanKlic = { zadrzan.get() }).dvigni()
+        pocakaj("ukaz lupini") { k.ukazi.isNotEmpty() }
+        zadrzan.set(true); k.odj.zadrzi(); k.prepis.zaprto()
+        Thread.sleep(1_000)
+        zadrzan.set(false) // klic je spet aktiven, lupina se se ni povezala
+        Thread.sleep(150)
+        assertTrue(k.odj.nadaljuj { k.okvirjev.incrementAndGet() })
+        k.odpriZvok()
+        k.prepis.sporocilo(PRIPRAVLJENA)
+        pocakaj("pozdrav") { k.obratov() == 1 }
+        assertEquals(0 to 0, k.koncev.get() to k.odpovedi.get())
+    }
+
+    @Test
+    fun `po dolgem zadrzanju rok brez zvoka tece od vrnitve klica - med opravicilom`() {
+        val zadrzan = AtomicBoolean()
+        val k = Klic(glas = { null }, roki = roki(brezZvoka = 400), zadrzanKlic = { zadrzan.get() }).dvigni()
+        pocakaj("opravicilo tece") { k.okvirjev.get() > 20 }
+        zadrzan.set(true); k.odj.zadrzi(); k.prepis.zaprto()
+        Thread.sleep(1_000)
+        val pred = k.okvirjev.get()
+        zadrzan.set(false)
+        Thread.sleep(150)
+        assertTrue(k.odj.nadaljuj { k.okvirjev.incrementAndGet() })
+        k.odpriZvok()
+        pocakaj("konec klica") { k.odj.vKlic(okvir(10)); k.koncev.get() == 1 }
+        assertTrue(k.okvirjev.get() - pred >= posnetekOkvirjev() - 2, "cel posnetek po vrnitvi: ${k.okvirjev.get() - pred}")
+    }
+
+    @Test
+    fun `seja, sprejeta med zadrzanjem, roka pozdrava ne potisne v prihodnost`() {
+        val spusti = CountDownLatch(1)
+        val k = Klic(lupina = null, glas = { spusti.await(20, TimeUnit.SECONDS); null }, roki = roki(prviGlas = 30_000), rokPozdravaMs = 600).dvigni()
+        pocakaj("ukaz lupini") { k.ukazi.isNotEmpty() }
+        k.odj.zadrzi()
+        Thread.sleep(2_500)
+        k.prepis.sporocilo(PRIPRAVLJENA)
+        pocakaj("seja sprejeta") { k.dogodki.any { it.second["type"]!!.jsonPrimitive.content == "session.updated" } }
+        Thread.sleep(100)
+        assertTrue(k.odj.nadaljuj { k.okvirjev.incrementAndGet() })
+        val od = zdaj()
+        pocakaj("rok pozdrava") { k.odj.vKlic(okvir(10)); k.koncev.get() == 1 }
+        spusti.countDown()
+        assertTrue(zdaj() - od < 1_800, "${zdaj() - od} ms")
+    }
+
+    @Test
+    fun `klic, zadrzan preden je razpoznava nared, ostane`() {
+        val k = Klic(lupina = null, roki = roki(razpoznava = 300)).dvigni()
+        pocakaj("ukaz lupini") { k.ukazi.isNotEmpty() }
+        k.odj.zadrzi(); k.prepis.zaprto()
+        Thread.sleep(700)
+        assertEquals(0 to 0, k.koncev.get() to k.izreceno().size, "${k.izreceno()}")
+        assertTrue(k.odj.nadaljuj { k.okvirjev.incrementAndGet() })
+        k.odpriZvok()
+        k.prepis.sporocilo(PRIPRAVLJENA)
+        pocakaj("pozdrav") { k.obratov() == 1 }
+        assertEquals(0, k.koncev.get())
     }
 
     @Test
@@ -530,8 +768,8 @@ class BesedilniPogovorTest {
         const val ODMEV = 1_600L
         val PRIPRAVLJENA = GovorLupine.sporocilo(GovorLupine.Stanje.PRIPRAVLJENA)
 
-        fun roki(opomnik: Long = 4_000, brezGlasu: Long = 60, trenutek: Long = 500, preslisano: Long = 60_000, odgovor: Long = 3_000) = BesedilniPogovor.Roki(
-            zgodaj = 40, tisina = 200, nedokoncan = 1_000, brezGlasu = brezGlasu, trenutek = trenutek, drugiPonudnik = 250, odgovor = odgovor, opomnik = opomnik, preslisano = preslisano, slovo = 300, okvir = 2,
+        fun roki(opomnik: Long = 4_000, brezGlasu: Long = 60, trenutek: Long = 500, preslisano: Long = 60_000, odgovor: Long = 3_000, slovo: Long = 300, razpoznava: Long = 6_000, zahtev: Int = 120, prviGlas: Long = 8_000, brezZvoka: Long = 30_000, zadrzan: Long = 600_000) = BesedilniPogovor.Roki(
+            zgodaj = 40, tisina = 200, nedokoncan = 1_000, brezGlasu = brezGlasu, trenutek = trenutek, drugiPonudnik = 250, odgovor = odgovor, opomnik = opomnik, preslisano = preslisano, slovo = slovo, okvir = 2, razpoznava = razpoznava, zahtev = zahtev, prviGlas = prviGlas, brezZvoka = brezZvoka, zadrzan = zadrzan,
         )
         fun zdaj() = System.nanoTime() / 1_000_000
         fun okvir(raven: Int) = ByteArray(640) { if (it % 2 == 0) (raven and 0xFF).toByte() else (raven shr 8).toByte() }

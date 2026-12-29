@@ -173,6 +173,18 @@ object RingTimeoutGate {
     const val NI_POTI = "Lina klica ni prevzela: ni povezave z računalnikom in samostojni način ni pripravljen."
     const val LINA_NE_SPREJEMA = "Lina klica ni prevzela: v Lini je nastavljeno, da klicev zdaj ne sprejema (linija zaprta, potrditev opozorila, ure ali način prevzema). Klic je zvonil vam."
     const val NI_GLASU_RACUNALNIKA = "Lina klica ni prevzela: računalnik je povezan, a Lina na njem nima glasu za klic, samostojni način pa ni pripravljen."
+    const val MODEL_NEDOSEGLJIV = "Lina klica ni prevzela: glasovni model trenutno ni dosegljiv, klici zvonijo tebi."
+    const val DRUGA_APLIKACIJA = "Lina klica ni prevzela: v drugi aplikaciji je tekel pogovor, zato je klic zvonil tebi."
+    const val PO_KLICU_V_SILI = "Lina klica ni prevzela: 24 ur po klicu v sili ne prevzema neznanih številk, prvih 5 minut pa nobene."
+    // Zakaj Lina na telefonu nima glasu: izmerjeno po neprevzetem klicu (MissedCallNotice).
+    const val GOOGLE_NE_DELUJE = "Lina klica ni prevzela: prijava Google ne deluje. Popravek: Nastavitve > Možgani in ključi."
+    const val GOOGLE_ZAVRACA = "Lina klica ni prevzela: Google je prejšnji klic zavrnil (projekt, obračun ali model). Popravek: Nastavitve > Možgani in ključi."
+    const val GEMINI_NE_DELUJE = "Lina klica ni prevzela: ključ Gemini ne deluje. Popravek: Nastavitve > Možgani in ključi."
+    const val OPENAI_NE_ODGOVARJA = "Lina klica ni prevzela: OpenAI ob prejšnjem klicu ni odgovoril (ključ, dobroimetje ali povezava). Popravek: Nastavitve > Možgani in ključi."
+    const val PONUDNIKI_NE_ODGOVARJAJO = "Lina klica ni prevzela: noben ključ za možgane ne odgovarja (ključ, dobroimetje ali povezava). Popravek: Nastavitve > Možgani in ključi."
+    const val GOVOR_NE_DELUJE = "Lina klica ni prevzela: razpoznava govora ali slovenski glas na telefonu ne deluje. Popravek: Nastavitve > Možgani in ključi."
+    const val GOVOR_NEIZMERJEN = "Lina klica ni prevzela: razpoznave govora na telefonu še ni mogla preizkusiti. Preizkusi jo sama, ko teče zvok klica."
+    const val NI_GLASU_TELEFONA = "Lina klica ni prevzela: računalnik ga ni mogel prevzeti, na telefonu pa nima glasu za klice (prijava Google, ključ Gemini ali OpenAI ali drug ključ z razpoznavo govora v telefonu). Popravek: Nastavitve > Možgani in ključi."
 }
 
 /** Naslov prehoda. Predpona wss:// ni dovolj: prazen, presledek ali odprt oklepaj sesuje OkHttp. */

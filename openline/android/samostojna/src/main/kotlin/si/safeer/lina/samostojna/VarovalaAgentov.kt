@@ -2,6 +2,14 @@ package si.safeer.lina.samostojna
 
 import java.text.Normalizer
 
+/** Kot PRED_KLJUCEM v izhodni-filter.ts: zacetek besede ali ubezni zapis (dobesedni »\n« in »\u0026« v JSON, »%3D«, barvna koda). */
+internal const val PRED_KLJUCEM =
+    "(?:(?<![A-Za-z0-9_])|(?<=\\\\(?:[nrtbf]|u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{2})|%[0-9A-Fa-f]{2}|\\[[0-9;]{0,16}[mK]))"
+
+/** Kot KLJUC_GOOGLE v izhodni-filter.ts: »AIza…«, od 28. 5. 2026 »AQ.…«; velika crka ga loci od imena (»AQ.porocilo-2026.pdf«).
+ * Nevidnega znaka sredi kljuca, za razliko od racunalnika, ne prezre. */
+internal const val KLJUC_GOOGLE = "AIza[0-9A-Za-z_-]{20,}|AQ\\.(?=[0-9a-z._-]*[A-Z])[0-9A-Za-z_-][0-9A-Za-z._-]{19,}"
+
 /**
  * Naloga 41 (29. 11. 2026): varovala za sporocila med Lino in agenti ali napravami. Zamisli iz github.com/mrlegendary25/slopstream
  * (Apache-2.0; README, docs/autonomy.md, docs/security.md, THREAT_MODEL.md) - koda ni prevzeta. Isto pravilo kot racunalnik
@@ -80,7 +88,7 @@ object VarovalaAgentov {
     private val ZETON_GLAVE = Regex("\\b(?:Bearer|Basic|Token)\\s+[A-Za-z0-9._~+/=-]{16,}")
     /** Isti vzorci kot izhodni-filter.ts (ZNANI_KLJUCI, KLJUC_PO_BESEDI, GESLO_VZOREC). */
     private val ZNANI_KLJUCI = Regex(
-        "(?<![A-Za-z0-9_])(?:sk-ant-[A-Za-z0-9_-]{10,}|sk-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|ya29\\.[0-9A-Za-z._-]{15,}[0-9A-Za-z_-]|" +
+        "$PRED_KLJUCEM(?:sk-ant-[A-Za-z0-9_-]{10,}|sk-[A-Za-z0-9_-]{12,}|$KLJUC_GOOGLE|ya29\\.[0-9A-Za-z._-]{15,}[0-9A-Za-z_-]|" +
             "gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{20,}|xox[A-Za-z]-[0-9A-Za-z-]{10,}|AKIA[0-9A-Z]{16}|" +
             "eyJ[A-Za-z0-9_-]{10,}\\.eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})(?![A-Za-z0-9_-])",
     )

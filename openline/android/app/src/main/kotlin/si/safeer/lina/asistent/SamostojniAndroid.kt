@@ -4,14 +4,19 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import si.safeer.lina.samostojna.KandidatMozganov
 import si.safeer.lina.samostojna.KljucGemini
 import si.safeer.lina.samostojna.ModelShramba
 import si.safeer.lina.samostojna.OdgovorHttp
+import si.safeer.lina.samostojna.PomnilniskiShranjevalnik
 import si.safeer.lina.samostojna.Ponudnik
+import si.safeer.lina.samostojna.PonudnikOdjemalec
 import si.safeer.lina.samostojna.Prenos
+import si.safeer.lina.samostojna.SamodejniOdjemalec
 import si.safeer.lina.samostojna.ShranjevalnikKljuca
 import si.safeer.lina.samostojna.Shramba
 import si.safeer.lina.samostojna.SifriranaShramba
+import si.safeer.lina.samostojna.UsmerjanjeObrata
 import si.safeer.lina.samostojna.Zapisek
 import si.safeer.lina.samostojna.zapiskiIzJsona
 import si.safeer.lina.samostojna.zapiskiVJson
@@ -286,6 +291,26 @@ object SkupniKljuci {
     
     fun preberiKljucAktivnegaPonudnika(context: Context): KljucGemini? {
         return shrambaZaPonudnika(context, aktivniPonudnik(context)).preberi()
+    }
+}
+
+/**
+ * Ponudniki, katerih trenutni kljuc je lastnik potrdil na tem telefonu ([AsistentkaShramba.potrjeniOdtisi]); kljuca samo za asistentko in
+ * prijave Google ni med njimi. [zaKlic]: tudi izbrani ponudnik s kljucem, ki je prisel z uskladitvijo (Lina mu pogovor ze posilja), kljuci,
+ * ki jih je ponudnik zavrnil, in hitrejsi odgovor.
+ */
+internal fun potrjeniPonudniki(c: Context, prenos: Prenos, zaKlic: Boolean = false): List<Pair<KandidatMozganov, PonudnikOdjemalec>> {
+    val modeli = ModelShrambaAndroid(c)
+    fun kljuc(p: Ponudnik) = runCatching { SkupniKljuci.shrambaZaPonudnika(c, p).preberi()?.izpostavi() }.getOrNull()
+    val izbrani = SkupniKljuci.aktivniPonudnik(c).takeIf { zaKlic }?.let { p -> kljuc(p)?.let { p.id to UsmerjanjeObrata.odtis(it) } }
+    return UsmerjanjeObrata.kandidati(
+        AsistentkaShramba(c).potrjeniOdtisi() + listOfNotNull(izbrani),
+        ::kljuc,
+        { p -> modeli.beri(p) ?: p.model },
+        tudiIzloceni = zaKlic,
+    ).map { (k, kljuc) ->
+        // preverjena vrednost v pomnilniku (ne zivo mesto Keystore): uporabi se natanko kljuc, ki je imel potrjen odtis
+        k to SamodejniOdjemalec(Ponudnik.izId(k.ponudnik), PomnilniskiShranjevalnik().also { it.shrani(kljuc) }, prenos, modeli, hitro = zaKlic)
     }
 }
 

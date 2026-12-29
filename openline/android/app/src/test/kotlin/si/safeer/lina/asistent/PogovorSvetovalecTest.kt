@@ -472,11 +472,13 @@ class PogovorSvetovalecTest {
             s.`when`<View> { karticaSvetovalca(a) }.thenReturn(kartica)
             mockConstruction(LokalniGgufPogled::class.java) { _, k -> plosceMozganov += k.arguments()[1] as LinearLayout }.use {
                 val zaprti = drugi.map { mockConstruction(it) }
-                try { NastavitveMeni(a, {}, {}, {}) } finally { zaprti.forEach { it.close() } }
+                try { NastavitveMeni(a, {}, {}, {}, { izmerjeno++ }).odpri(NastavitveMeni.Podmeni.MOZGANI) } finally { zaprti.forEach { it.close() } }
             }
         }
         verify(plosceMozganov.single()).addView(kartica)
+        assertEquals(1, izmerjeno, "odprti Mozgani izmerijo prijavo in glas za klice")
     }
+    private var izmerjeno = 0
     private val plosceMozganov = ArrayList<LinearLayout>()
 
     @Test fun `stikali svetovalca se shranita vsako zase`() {

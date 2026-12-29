@@ -103,7 +103,10 @@ class KljuciNaNapravahPogled(
                 }
                 if (napaka == null) { oznaka.setText(""); kljuc.setText(""); obSpremembi() }
                 narisi()
-                if (napaka == null) UskladitevKljucev.zazeni(a) { glavna.post { if (!a.isFinishing) { narisi(); obSpremembi() } } }
+                val prej = UskladitevKljucev.sprememb.get()
+                if (napaka == null) UskladitevKljucev.zazeni(a) {
+                    glavna.post { if (!a.isFinishing) { narisi(); if (UskladitevKljucev.sprememb.get() != prej) obSpremembi() } }
+                }
             }
         }
     }

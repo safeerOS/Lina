@@ -1,5 +1,6 @@
 package si.safeer.lina.shell
 
+import android.os.Looper
 import android.os.Process
 import android.util.Log
 import si.safeer.lina.audio.CallAudioEngine
@@ -9,6 +10,7 @@ import si.safeer.lina.protocol.ShellAuth
 import si.safeer.lina.protocol.ShellCrashGuard
 import si.safeer.lina.protocol.ShellEndpoint
 import si.safeer.lina.protocol.StartReply
+import si.safeer.lina.samostojna.live.PreizkusRazpoznave
 import org.json.JSONObject
 import kotlin.system.exitProcess
 
@@ -46,6 +48,8 @@ object ShellServerMain {
         System.out.flush()
         Log.i(TAG, "listening uid=${Process.myUid()} version=$version port=${endpoint.port}")
         try {
+            // Razpoznava govora potrebuje glavno zanko. Napaka v njej lupine ne konca: zvok klica tece naprej.
+            while (Looper.myLooper() != null) runCatching { Looper.loop() }.onFailure { Log.e(TAG, "glavna zanka", it) }
             Thread.currentThread().join()
         } finally {
             endpoint.close()
@@ -108,6 +112,12 @@ object ShellServerMain {
                 }
             }
             "stop" -> engine.stop(op["callId"]?.takeIf { it.isNotEmpty() })
+            // samopreizkus tretje glasovne poti; vsaka povezava ima svojo nit, zato cakanje drugih ukazov ne ustavi, klic pa ga prekine
+            "govor" -> ok.put(
+                "govor",
+                (engine.govor?.let { PreizkusRazpoznave.pozeni(it, PreizkusRazpoznave.stavek(), prekinjen = { engine.activeCallId() != null }) }
+                    ?: PreizkusRazpoznave.Izid.MANJKA).name,
+            )
             // Naloga 94: geslo izbere Lina, gre samo po overjenem 127.0.0.1 in nikoli v dnevnik.
             AdbPairingRenewal.OP_OPEN -> {
                 val secret = AdbPairingRenewal.parseOpen(raw)

@@ -2,6 +2,7 @@ import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { KLJUC_GOOGLE, PRED_KLJUCEM, prerezanGoogle, repZa } from "./izhodni-filter.ts";
 import { jeWindows, ukazZagona, type Platforma } from "./platforma.server.ts";
 import { jeVeljavnaKodaPrijave } from "./prijava-koda.ts";
 
@@ -46,6 +47,7 @@ const SPOROCILA: Readonly<Record<VzrokNapake, string>> = {
   neznano: "Prijava ni uspela ali je bila prekinjena.",
 };
 
+const NOV_GOOGLE = new RegExp(`${PRED_KLJUCEM}(?:${prerezanGoogle("<skrito>")}|${KLJUC_GOOGLE})`, "gu"), REP = repZa("<(?:žeton|ključ|koda|skrito)>");
 /**
  * Izpis gcloud za uporabnika: izrezi zetone, kode, povezave, kljuce in domaco mapo; ohrani razlog napake. Zadnjih 20 nepraznih
  * vrstic, vsaka najvec 240 znakov. `znaneKode` so kode, ki jih je uporabnik vpisal (izrezejo se dobesedno, tudi ce niso v obliki 4/...).
@@ -56,14 +58,17 @@ export function ocistiIzpis(izpis: string, domaMapa: string, znaneKode: readonly
   if (domaMapa) t = t.split(domaMapa).join("<domača mapa>");
   t = t
     .replace(/https?:\/\/[^\s"'<>]+/gi, "<povezava>")
-    .replace(/\beyJ[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){1,2}/g, "<žeton>")
+    // kot /\beyJ[\w-]+(?:\.[\w-]+){1,2}/, a v linearnem casu tudi za »eyJ-eyJ-…« (prim. JWT v izhodni-filter.ts)
+    .replace(/(?<![\w-])(?=[\w-]+\.[\w-])((?:[\w-]*?-)??)eyJ[\w-]+(?:\.[\w-]+){1,2}/g, "$1<žeton>")
     .replace(/\bya29\.[A-Za-z0-9._-]+/g, "<žeton>")
     .replace(/\b1\/\/[A-Za-z0-9._-]{8,}/g, "<žeton>")
     .replace(/\bAIza[0-9A-Za-z_-]{20,}/g, "<ključ>")
     .replace(/\b4\/[A-Za-z0-9._~-]{10,}/g, "<koda>")
     .replace(/\b(access_token|refresh_token|id_token|client_secret|token|password|secret)\b\s*[=:]\s*\S+/gi, "$1=<skrito>")
     .replace(/\b[0-9a-f]{20,}\b/gi, "<skrito>")
-    .replace(/[A-Za-z0-9_-]{40,}/g, "<skrito>");
+    .replace(/[A-Za-z0-9_-]{40,}/g, "<skrito>")
+    .replace(NOV_GOOGLE, "<ključ>")
+    .replace(REP, "$1");
   return t
     .split("\n")
     .map((v) => v.trim())

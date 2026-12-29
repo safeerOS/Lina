@@ -6,6 +6,8 @@ import android.util.Log
 import si.safeer.lina.protocol.CommandAction
 import si.safeer.lina.protocol.GatewayCommand
 import si.safeer.lina.samostojna.live.GlasovnaPot
+import si.safeer.lina.samostojna.live.VodenjeGlasu
+import si.safeer.lina.samostojna.live.naslednjaGlasovnaPot
 
 class LokalniKrmilnik(private val context: Context) : CallEventSink {
     override fun emitCallAdded(callId: String, call: Call) {
@@ -29,22 +31,25 @@ class LokalniKrmilnik(private val context: Context) : CallEventSink {
         // Lastnik 22. 11. 2026: mikrofon telefona se zaradi tezave s slisnostjo NE vklopi nazaj (Lina je program in ne potrebuje mikrofona telefona).
         // Orodje klicatelj_ne_slisi samo zapise tezavo v dnevnik; Lina ponovi zadnji stavek. Vzrok (utisanje) se odpravi v kodi, ne z vklopom mikrofona.
         val slisnost: () -> Unit = { Log.w("LokalniKrmilnik", "klicatelj javlja, da Line ne slisi (mikrofon ostane utisan)") }
-        // Lastnik 8. 12. 2026: Gemini, nato OpenAI Realtime (rezerva); brez poti onRingTimeout klica sploh ne preda sem.
-        val openai = LokalniPrehodUpravljalnik.openai
-        val gemini = LokalniPrehodUpravljalnik.gemini
-        val pripravi: () -> Unit = if (openai != null && glasovnaPot == GlasovnaPot.OPENAI) {
-            openai.stevilkaNaslednjegaKlica = stevilka
-            openai.naKonecPogovora = prekini
-            openai.naTezavoSlisnosti = slisnost
-            LokalniPrehodUpravljalnik.most?.cilj = openai
-            ({ openai.pripraviKlic() })
-        } else {
-            gemini?.stevilkaNaslednjegaKlica = stevilka
-            gemini?.naKonecPogovora = prekini
-            gemini?.naTezavoSlisnosti = slisnost
-            if (gemini != null) LokalniPrehodUpravljalnik.most?.cilj = gemini
-            ({ gemini?.pripraviKlic(); Unit })
+        // Lastnik 8. 12. 2026: Gemini, nato OpenAI Realtime (rezerva), nato drug ponudnik z glasom telefona; brez poti onRingTimeout klica
+        // sploh ne preda sem. Ko pot odpove pri klicatelju, ki je ze na zvezi, isti klic prevzame naslednja (lastnik 28. 12. 2026).
+        val pripravi = LokalniPrehodUpravljalnik.most?.let { most ->
+            VodenjeGlasu(
+                most,
+                odjemalec = { pot ->
+                    when (pot) {
+                        GlasovnaPot.GEMINI -> LokalniPrehodUpravljalnik.gemini
+                        GlasovnaPot.OPENAI -> LokalniPrehodUpravljalnik.openai
+                        GlasovnaPot.BESEDILO -> LokalniPrehodUpravljalnik.besedilo
+                    }
+                },
+                naslednja = { po ->
+                    naslednjaGlasovnaPot(po, openAi = LokalniPrehodUpravljalnik.openai?.imaPot() == true, besedilo = SamostojnaPripravljenost.imaBesedilnoPot(context))
+                },
+            ).zacni(glasovnaPot, VodenjeGlasu.Klic(stevilka, prekini, slisnost))
         }
+        // brez odjemalca Lina ne dvigne: telefon zvoni naprej uporabniku
+        if (pripravi == null) { Log.w("LokalniKrmilnik", "Call $callId: no voice client, not answering"); return }
         val answerCmd = GatewayCommand(
             commandId = "loc_ans_$callId",
             callId = callId,

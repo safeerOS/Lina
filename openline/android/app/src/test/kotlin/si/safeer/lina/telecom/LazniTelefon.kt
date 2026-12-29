@@ -4,17 +4,24 @@ import android.app.role.RoleManager
 import android.content.ContentResolver
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
 import android.telecom.Call
+import android.telecom.TelecomManager
 import android.telephony.TelephonyManager
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyInt
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.mockConstruction
 import org.mockito.Mockito.mockStatic
 import org.mockito.Mockito.`when`
+import org.mockito.invocation.InvocationOnMock
+import si.safeer.lina.R
+import si.safeer.lina.audio.CallAudioBridge
+import si.safeer.lina.protocol.CaptureDriver
 
 /** SharedPreferences v pomnilniku; [disk] = false: commit ne uspe in ne zapise nicesar (poln disk). */
 class LaznePrefs : SharedPreferences {
@@ -73,15 +80,28 @@ class LazniTelefon {
     /** Drzave omrezij po karticah SIM (»« = brez omrezja); [android10]: sistem pove samo za privzeto (prvo) kartico. */
     @Volatile var omrezja: List<String> = listOf("si")
     @Volatile var android10 = false
+    /** Telefon (vloga za klice obstaja); sicer tablica brez telefonije. */
+    @Volatile var imaKlice = false
+    /** Pogovor na telefonu tece (tudi v drugi aplikaciji); privzeto kot telefon, ki tega ne pove. */
+    @Volatile var klicTece = true
     val ctx: Context = mock(Context::class.java)
 
+    private companion object {
+        /** Zvocni most si gonilnik ustvari ob prvi rabi, enkrat za vse razrede preizkusov: pravi bi iz svoje niti posegal v klice naslednjih. */
+        init { mockConstruction(CaptureDriver::class.java).use { CallAudioBridge.hashCode() } }
+    }
+
     init {
+        val paketi = mock(PackageManager::class.java)
+        `when`(paketi.getPackageInfo(any<String>(), anyInt())).thenReturn(PackageInfo())
+        `when`(ctx.packageManager).thenReturn(paketi)
         val zadetki = mock(Cursor::class.java)
         `when`(zadetki.count).thenAnswer { if (stik == true) 1 else 0 }
         val imenik = mock(ContentResolver::class.java)
         `when`(imenik.query(any(), any(), any(), any(), any())).thenAnswer { if (napakaImenika) throw SecurityException("imenik") else zadetki }
         val upravljalecVlog = mock(RoleManager::class.java)
         `when`(upravljalecVlog.isRoleHeld(anyString())).thenAnswer { it.getArgument<String>(0) in vloge }
+        `when`(upravljalecVlog.isRoleAvailable(anyString())).thenAnswer { imaKlice }
         val telefonija = mock(TelephonyManager::class.java)
         `when`(telefonija.isEmergencyNumber(anyString())).thenAnswer { if (napakaTelefonije) throw IllegalStateException("telefonija") else it.getArgument<String>(0) in vSili }
         `when`(telefonija.activeModemCount).thenAnswer { if (android10) throw NoSuchMethodError("getActiveModemCount") else omrezja.size }
@@ -89,6 +109,9 @@ class LazniTelefon {
         `when`(telefonija.networkCountryIso).thenAnswer { omrezja.first() }
         `when`(ctx.getSystemService(RoleManager::class.java)).thenReturn(upravljalecVlog)
         `when`(ctx.getSystemService(TelephonyManager::class.java)).thenReturn(telefonija)
+        val klici = mock(TelecomManager::class.java)
+        `when`(klici.isInCall).thenAnswer { klicTece }
+        `when`(ctx.getSystemService(TelecomManager::class.java)).thenReturn(klici)
         `when`(ctx.contentResolver).thenReturn(imenik)
         `when`(ctx.applicationContext).thenReturn(ctx)
         `when`(ctx.getSharedPreferences(anyString(), anyInt())).thenAnswer { prefs(it.getArgument(0)) }
@@ -102,6 +125,17 @@ class LazniTelefon {
         this.stik = stik
         return mockStatic(Uri::class.java).use { delo() }
     }
+}
+
+/** Prava besedila aplikacije (res/values<jezik>): preizkus vidi, kar bere uporabnik, in vsako mesto %1$s je napolnjeno. */
+fun praviNizi(c: Context, jezik: String = "-sl") {
+    val d = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(java.io.File("src/main/res/values$jezik/strings.xml")).getElementsByTagName("string")
+    val vsi = (0 until d.length).map { d.item(it) as org.w3c.dom.Element }.associate { it.getAttribute("name") to it.textContent.replace("\\'", "'") }
+    val imena = R.string::class.java.fields.associate { it.getInt(null) to it.name }
+    fun niz(k: InvocationOnMock) = vsi.getValue(imena.getValue(k.getArgument(0))).let { if (k.arguments.size > 1) it.format(*k.arguments.drop(1).toTypedArray()) else it }
+    `when`(c.getString(anyInt())).thenAnswer(::niz)
+    `when`(c.getString(anyInt(), any())).thenAnswer(::niz)
+    `when`(c.getString(anyInt(), any(), any())).thenAnswer(::niz)
 }
 
 /** Podrobnosti dohodnega klica z oznakami omrezja (Call.Details.PROPERTY_*). */

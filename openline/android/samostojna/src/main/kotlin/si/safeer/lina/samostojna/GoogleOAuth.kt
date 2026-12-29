@@ -187,34 +187,41 @@ class GoogleZetonOsvezevalnik(
 
     fun prijavljen(): Boolean = shramba.preberi() != null
 
+    // Omrezje tece zunaj zaklepa primerka: obticala zahteva (do 30 s) ne sme zadrzati naslednjega klica, ki bi zeton morda dobil takoj.
+    override fun odtisPrijave(): String? = shramba.preberi()?.izpostavi()?.let(UsmerjanjeObrata::odtis)
+
     /** Naloga 93: preverba prijave za zdravje tajnice; veljaven odgovor ostane kot dostopni zeton (prihrani naslednjo osvezitev). */
-    @Synchronized fun preveri(): GoogleOAuth.IzidPreverbe {
+    fun preveri(): GoogleOAuth.IzidPreverbe {
         val os = shramba.preberi()?.izpostavi() ?: return GoogleOAuth.IzidPreverbe.NEZNANO
         val (izid, z) = GoogleOAuth.preveriPrijavo(prenos, os)
         // uskladitev kljucev je prijavo med zahtevo zamenjala ali odjavila: odgovor stare prijave ne velja za novo
         // primerjava in zapis pod zaklepom uskladitve (razsodba 6): uskladitev ne vpise prijave med njima; omrezje ni pod zaklepom
-        synchronized(SinhronKljucev.zaklep) {
-            if (shramba.preberi()?.izpostavi() != os) return GoogleOAuth.IzidPreverbe.NEZNANO
-            z?.let { nastavi(it, os.substringAfter('|', ""), os) }
+        synchronized(this) {
+            synchronized(SinhronKljucev.zaklep) {
+                if (shramba.preberi()?.izpostavi() != os) return GoogleOAuth.IzidPreverbe.NEZNANO
+                z?.let { nastavi(it, os.substringAfter('|', ""), os) }
+            }
         }
         return izid
     }
 
-    @Synchronized override fun zeton(): String? {
+    override fun zeton(): String? {
         repeat(2) {
             val os = shramba.preberi()?.izpostavi() ?: return null
             // predpomnjen zeton velja samo za prijavo, iz katere je nastal (po usklajeni odjavi ali zamenjavi racuna ne sme vec veljati)
-            if (os == dostopZa) dostop?.takeIf { zdaj() < pretece - 60_000 }?.let { return it }
+            synchronized(this) { if (os == dostopZa) dostop?.takeIf { zdaj() < pretece - 60_000 }?.let { return it } }
             val nov = GoogleOAuth.osvezi(prenos, os) // IOException gre naprej: brez povezave
             // uskladitev kljucev je prijavo med zahtevo zamenjala ali odjavila: odgovor stare prijave se ne shrani cez novo in ne
             // pomeni, da je nova zavrnjena - poskusi z novo
             // primerjava in zapis pod zaklepom uskladitve (razsodba 6), omrezje (osvezi) zunaj njega
-            synchronized(SinhronKljucev.zaklep) {
-                if (shramba.preberi()?.izpostavi() == os) {
-                    if (nov == null) return null
-                    // Nov osvezitveni zeton (redko) zamenja starega; sicer ostane star.
-                    nastavi(nov, os.substringAfter('|', ""), os)
-                    return dostop
+            synchronized(this) {
+                synchronized(SinhronKljucev.zaklep) {
+                    if (shramba.preberi()?.izpostavi() == os) {
+                        if (nov == null) return null
+                        // Nov osvezitveni zeton (redko) zamenja starega; sicer ostane star.
+                        nastavi(nov, os.substringAfter('|', ""), os)
+                        return dostop
+                    }
                 }
             }
         }

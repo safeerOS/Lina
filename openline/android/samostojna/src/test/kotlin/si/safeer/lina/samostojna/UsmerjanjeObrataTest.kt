@@ -111,6 +111,20 @@ class UsmerjanjeObrataTest {
         assertTrue("vertex" !in k())
     }
 
+    /** Klic zavrnjen kljuc preskoci sam in pove, da ne dela; asistentka ga ne dobi, dokler ga lastnik ne zamenja. */
+    @Test
+    fun `zavrnjen kljuc je kandidat samo na zahtevo, nepotrjen nikoli`() {
+        val odtis = UsmerjanjeObrata.odtis("claude-kljuc-lastnika-1234")
+        fun k(tudi: Boolean, potrjeni: Map<String, String> = mapOf("claude" to odtis)) =
+            UsmerjanjeObrata.kandidati(potrjeni, { if (it == Ponudnik.CLAUDE) "claude-kljuc-lastnika-1234" else null }, { it.model }, tudi).map { it.first.ponudnik }
+        IzlocitveKljucev.izloci("claude", odtis, 401)
+        try {
+            assertEquals(emptyList<String>(), k(false)); assertEquals(listOf("claude"), k(true))
+            assertEquals(emptyList<String>(), k(true, emptyMap()))
+        } finally { IzlocitveKljucev.pocisti() }
+        assertEquals(listOf("claude"), k(false))
+    }
+
     @Test
     fun `preverjena vrednost je ista kot uporabljena (branje enkrat)`() {
         var branj = 0

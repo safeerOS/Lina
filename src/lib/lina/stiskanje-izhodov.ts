@@ -14,16 +14,19 @@ import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, mkdir, open, readdir, unlink } from "node:fs/promises";
 import path from "node:path";
+import { JE_KLJUC_GOOGLE } from "./izhodni-filter.ts";
 import { resolveDataDir, writeJson } from "./store.server.ts";
 import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
+/** Kot /\beyJ[\w-]{10,}\.[\w-]{10,}\./, a v linearnem casu: niz »eyJ-eyJ-…« (200 kB) je zaposlil streznik za 27 s. Prim. JWT v izhodni-filter.ts. */
+const JWT_ZACETEK = /(?<![\w-])(?=[\w-]+\.[\w-]{10,}\.)(?:[\w-]*?-)??eyJ[\w-]{10,}\./;
 /** Prepozna prave skrivnosti (zasebni kljuci, API kljuci, zetoni, dodelitve gesel) brez laznih zadetkov na besedi »kljuc: Tip«. */
 export function imaSkrivnostIzhoda(s: string): boolean {
   if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(s)) return true;
   if (/\b(?:ghp|gho|ghs|ghu)_[A-Za-z0-9]{20,}/.test(s) || /github_pat_[A-Za-z0-9_]{20,}/.test(s)) return true;
-  if (/\bAIza[0-9A-Za-z_-]{20,}/.test(s) || /\bAKIA[0-9A-Z]{12,}/.test(s)) return true;
+  if (/\bAIza[0-9A-Za-z_-]{20,}/.test(s) || JE_KLJUC_GOOGLE.test(s) || /\bAKIA[0-9A-Z]{12,}/.test(s)) return true;
   if (/\bsk-[A-Za-z0-9_-]{16,}/.test(s) || /\bxox[abprs]-[A-Za-z0-9-]{8,}/.test(s)) return true;
-  if (/\bBearer\s+[A-Za-z0-9._~+/-]{16,}/i.test(s) || /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\./.test(s)) return true;
+  if (/\bBearer\s+[A-Za-z0-9._~+/-]{16,}/i.test(s) || JWT_ZACETEK.test(s)) return true;
   if (/\b(?:api[ _-]?key|apikey|password|passwd|secret|access[ _-]?token|auth[ _-]?token)\b\s*(?:=|:)\s*["']?\S{6,}/i.test(s)) return true;
   if (/\bgeslo\b\s*(?:je|=|:)\s*(?=\S*\d)\S{4,}/i.test(s)) return true;
   return false;

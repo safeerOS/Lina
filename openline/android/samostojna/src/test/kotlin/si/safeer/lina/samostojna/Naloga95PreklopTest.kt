@@ -117,6 +117,9 @@ class Naloga95PreklopTest {
     @Test
     fun liveSamoKljucGoogleApi() {
         assertTrue(jeKljucGoogleApi("AIzaIzmisljen0000000000000000000000095"))
-        for (k in listOf("sk-ant-izmisljen-kljuc-claude-0095", "sk-proj-izmisljen", "xai-izmisljen", "AIza", "AIza kratek")) assertFalse(jeKljucGoogleApi(k), k)
+        // Google od 28. 5. 2026 izdaja kljuce z zacetkom »AQ.«; klic jih je do 28. 12. 2026 tiho zavrnil
+        assertTrue(jeKljucGoogleApi("AQ." + "Ab8Izmisljen_0000-0000000000000000000000000000095"))
+        for (k in listOf("sk-ant-izmisljen-kljuc-claude-0095", "sk-proj-izmisljen", "xai-izmisljen", "AIza", "AIza kratek",
+            "AQ.", "AQ.kratek", "AQ" + "x".repeat(40), "AQ. " + "x".repeat(40), "AQ." + "x".repeat(40) + "\nx", "")) assertFalse(jeKljucGoogleApi(k), k)
     }
 }

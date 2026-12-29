@@ -22,7 +22,11 @@ sealed class Rezultat {
     data class Besedilo(val besedilo: String, val odrezano: Boolean = false, val samoIzPogovora: Boolean = false, val uvod: String? = null) : Rezultat()
     data class Zavrnjeno(val razlog: String) : Rezultat()
     /** [dodatek] = se en stavek za lastnika (zakaj ni odgovoril niti svetovalec z racunalnika). */
-    data class Napaka(val koda: Int?, val sporocilo: String, val dodatek: String? = null) : Rezultat()
+    data class Napaka(
+        val koda: Int?, val sporocilo: String, val dodatek: String? = null,
+        /** »Kljuc blokiran« samo po besedah »is/are blocked«: lahko je zavrnjena vsebina. Upostevajo ga samo klici. */
+        val mordaVsebina: Boolean = false,
+    ) : Rezultat()
 }
 
 class KljucGemini(private val vrednost: String) {

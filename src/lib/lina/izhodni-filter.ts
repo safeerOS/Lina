@@ -142,6 +142,31 @@ const ZNANI_KLJUCI =
  */
 export const JWT = /(?<![\w-])(?=[\w-]+\.[\w-]{5,}\.[\w-]{5,})((?:[\w-]*?-)??)eyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]{5,}(?:\.[\w-]{5,})*/g;
 
+/** Ubezni zapis, za katerim se zacne nova beseda: dobesedni »\n« in »\u0026« v JSON, »%3D« v naslovu, barvna koda ukazne vrstice. */
+const UBEZNI = String.raw`\\(?:[nrtbf]|u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{2})|%[0-9A-Fa-f]{2}|\[[0-9;]{0,16}[mK]`;
+/** Zacetek kljuca. »_« ni meja: »FAQ_AQ.…« je ime. */
+export const PRED_KLJUCEM = `(?:(?<![A-Za-z0-9_])|(?<=${UBEZNI}))`;
+const NEVIDEN = String.raw`[\p{Cf}\p{Default_Ignorable_Code_Point}\uFFFC]`, N = `${NEVIDEN}*`;
+/** Kljuc API Google: »AIza…«, od 28. 5. 2026 »AQ.…«; velika crka ga loci od imena (»AQ.porocilo-2026.pdf«), nevidni znaki ga ne razdelijo. Rabi zastavico u. */
+export const KLJUC_GOOGLE = String.raw`A${N}(?:I${N}z${N}a(?:${N}[0-9A-Za-z_-]){20,}|Q${N}\.(?=(?:${N}[0-9a-z._-])*${N}[A-Z])${N}[0-9A-Za-z_-](?:${N}[0-9A-Za-z._-]){19,})`;
+export const JE_KLJUC_GOOGLE = new RegExp(PRED_KLJUCEM + KLJUC_GOOGLE, "u");
+/** Kljuc Google, ki mu je pravilo za dolge nize sredino ze skrilo (»AQ.<skrito>.…«); meja 200 drzi cas linearen. */
+export const prerezanGoogle = (oznaka: string) => String.raw`A${N}Q${N}\.(?:(?:[\w.-]|${NEVIDEN}){0,200}${oznaka})+(?:[\w.-]|${NEVIDEN})*`;
+/** Rep kljuca, ki ga je pravilo brez nevidnih znakov prerezalo: »[zakrito]<U+200B>rep« -> »[zakrito]«. */
+export const repZa = (oznaka: string) => new RegExp(`(${oznaka})(?:${NEVIDEN}+[\\w.-]+)+`, "gu");
+// »sk-ant-« samo s stevko, goli »sk-« samo z dolgim nizom brez vezajev: »Ri<mehki vezaj>sk-proj-management-plan« ni kljuc
+const ZETONI = String.raw`(?:sk-(?:(?:ant|proj|or)-(?=[\w-]*\d)[\w-]{10,}|[A-Za-z0-9]{32,})|ya29\.[\w.-]{15,}[\w-]|gh[pousr]_\w{16,}|github_pat_\w{20,}|xox[A-Za-z]-[\w-]{10,}|AKIA[0-9A-Z]{16}|eyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]{5,}(?:\.[\w-]{5,})*)(?![\w-])`;
+/**
+ * Kar pravila zgoraj spregledajo: kljuc Google »AQ.…«, dostopni zeton Google (»ya29.«, v cilj-naloge.ts prej neznan) in zetoni za ubeznim zapisom. Vedno tece ZA njimi: pred njimi bi jim vzelo besedo (»<kljuc>-geslo: x«),
+ * tako pa lahko samo doda.
+ */
+export const DODATNI_KLJUCI = new RegExp(`${PRED_KLJUCEM}(?:${KLJUC_GOOGLE}|ya29\\.[\\w.-]{15,}[\\w-])|(?<=${UBEZNI})(?:${ZETONI}|sk-[\\w-]{12,})`, "gu");
+/**
+ * Nevidni znak med besedo in celim zetonom je meja, njegovo brisanje pa zeton prilepi k besedi. Oznaka iz crk mejo ohrani, pravilom zgoraj pa pusti isto
+ * obliko besedila. Nakljucna je, da je besedilo samo ne vsebuje.
+ */
+const MEJA = `x0meja${Math.random().toString(36).slice(2)}x`, ZA_BESEDO = new RegExp(`(?<=\\w)${NEVIDEN}+(${KLJUC_GOOGLE}|${ZETONI})`, "gu"), ZA_MEJO = new RegExp(`${MEJA}[\\w.-]*[\\w-]`, "g");
+
 /** Dolgi nizi 32+ znakov hex/base64 takoj za besedami kljuc/ključ/token/key/secret/zeton/žeton. */
 const KLJUC_PO_BESEDI =
   /(?<![A-Za-z0-9_])((?:api[_ -]?)?(?:klju[cč]|žeton|zeton|token|key|secret)["']?(?:[ \t]*[:=][ \t]*|[ \t]+)["']?)([A-Za-z0-9+/=_-]{32,})(?![A-Za-z0-9+/=_-])/gi;
@@ -277,7 +302,7 @@ export function filtrirajIzhod(besedilo: string, moznosti: MoznostiFiltra): Izid
   const kategorije = prazneKategorije();
   const stanje = moznosti.stanje ?? ustvariStanjePsevdonimov();
   // nevidni znaki sredi kljuca ali IBAN ne smejo obiti zakrivanja (pregled 11. 12. 2026, V-7)
-  let izhod = besedilo.replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}\uFFFC]/gu, "");
+  let izhod = besedilo.replace(ZA_BESEDO, `${MEJA}$1`).replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}\uFFFC]/gu, "");
 
   // 0. Zasebni kljuci PEM (cel blok ali samo glava), poverilnice v naslovu in glave Authorization (vedno, brez obnove).
   izhod = izhod.replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|$)/g, () => {
@@ -327,6 +352,12 @@ export function filtrirajIzhod(besedilo: string, moznosti: MoznostiFiltra): Izid
     kategorije.geslo += 1;
     return `${predpona}[GESLO]${zakljucek}`;
   });
+
+  const dodaten = () => {
+    kategorije.kljuc += 1;
+    return "[KLJUC]";
+  };
+  izhod = izhod.replace(ZA_MEJO, dodaten).replaceAll(MEJA, "").replace(DODATNI_KLJUCI, dodaten);
 
   // 4. IBAN (veljavna dolzina in mod 97; pred karticami, da stevke IBAN ne postanejo kartica).
   izhod = zakrijIban(izhod, kategorije);

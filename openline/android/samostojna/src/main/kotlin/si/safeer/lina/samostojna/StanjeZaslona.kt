@@ -30,7 +30,7 @@ sealed class Dogodek {
     object Preklic : Dogodek()
 }
 
-private val vzorecKljuca = Regex("AIza[A-Za-z0-9_\\-]*")
+private val vzorecKljuca = Regex("AIza[A-Za-z0-9_\\-]*|$PRED_KLJUCEM(?:$KLJUC_GOOGLE)")
 
 private fun ocistiKljuc(sporocilo: String): String {
     return vzorecKljuca.replace(sporocilo, "***")

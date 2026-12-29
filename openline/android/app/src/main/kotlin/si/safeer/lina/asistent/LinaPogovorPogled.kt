@@ -228,6 +228,7 @@ class LinaPogovorPogled(
     private fun imaKljucAsistentke() = SkupniKljuci.shrambaAsistentke(a).preberi() != null
 
     fun obdelajPovezavo(povezava: String): Boolean = nastavitveKljuci.obdelajPovezavo(povezava)
+    fun izmeriGlas() = nastavitveKljuci.izmeri()
 
     private fun dp(v: Int) = si.safeer.lina.vPx(v, a.resources.displayMetrics.density)
 
@@ -928,16 +929,7 @@ class LinaPogovorPogled(
         // kljuc samo za asistentko (A4) ima prednost - tudi ce ga Keystore ta hip ne odpre (zapis obstaja): takrat ne usmerjamo drugam
         val kljucAsistentke = SkupniKljuci.shrambaAsistentke(a)
         if (!n.samodejnaIzbira() || (kljucAsistentke as? KeystoreShranjevalnik)?.imaZapis() == true || kljucAsistentke.preberi() != null) return emptyList()
-        val modeli = ModelShrambaAndroid(a)
-        return si.safeer.lina.samostojna.UsmerjanjeObrata.kandidati(
-            n.potrjeniOdtisi(),
-            { p -> runCatching { SkupniKljuci.shrambaZaPonudnika(a, p).preberi()?.izpostavi() }.getOrNull() },
-            { p -> modeli.beri(p) ?: p.model },
-        ).map { (k, kljuc) ->
-            // preverjena vrednost v pomnilniku (ne zivo mesto Keystore): uporabi se natanko kljuc, ki je imel potrjen odtis
-            val p = Ponudnik.izId(k.ponudnik)
-            k to SamodejniOdjemalec(p, si.safeer.lina.samostojna.PomnilniskiShranjevalnik().also { it.shrani(kljuc) }, prenos, modeli)
-        }
+        return potrjeniPonudniki(a, prenos)
     }
 
     private fun trenutniAsistent(): Asistent {

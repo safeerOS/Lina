@@ -177,13 +177,14 @@ class SamodejniOdjemalec(
     private val shramba: ShranjevalnikKljuca,
     private val prenos: Prenos,
     private val modeli: ModelShramba,
+    private val hitro: Boolean = false,
 ) : PonudnikOdjemalec {
     var spanje: (Long) -> Unit = { Thread.sleep(it) }
 
     override fun poslji(zgodovina: List<Sporocilo>, sistemsko: String): Rezultat {
         val model = modeli.beri(ponudnik) ?: ponudnik.model
         val sledi = SlediPrenos(prenos)
-        val r = ustvariOdjemalca(ponudnik, shramba, sledi, model).also { SamodejniModel.nastaviSpanje(it, spanje) }.poslji(zgodovina, sistemsko)
+        val r = ustvariOdjemalca(ponudnik, shramba, sledi, model, hitro).also { SamodejniModel.nastaviSpanje(it, spanje) }.poslji(zgodovina, sistemsko)
         if (r !is Rezultat.Napaka || SamodejniModel.vzrok(sledi.koda, sledi.telo) != VzrokNapake.MODEL) return r
         // Brezplacni modeli OpenRouter imajo svoja sporocila (B6); zamenjava samo za placljive.
         if (ponudnik == Ponudnik.OPENROUTER && jeBrezplacenModel(model)) return r
@@ -193,7 +194,7 @@ class SamodejniOdjemalec(
             is SamodejniModel.Izbira.Napaka -> Rezultat.Napaka(sledi.koda, izbira.sporocilo)
             is SamodejniModel.Izbira.Model -> {
                 modeli.shrani(ponudnik, izbira.model)
-                val r2 = ustvariOdjemalca(ponudnik, shramba, prenos, izbira.model).also { SamodejniModel.nastaviSpanje(it, spanje) }.poslji(zgodovina, sistemsko)
+                val r2 = ustvariOdjemalca(ponudnik, shramba, prenos, izbira.model, hitro).also { SamodejniModel.nastaviSpanje(it, spanje) }.poslji(zgodovina, sistemsko)
                 if (r2 is Rezultat.Besedilo) Rezultat.Besedilo("${r2.besedilo}\n\n(Model $model pri ponudniku ${ponudnik.oznaka} ni več na voljo, zato je Lina preklopila na ${izbira.model}.)") else r2
             }
         }

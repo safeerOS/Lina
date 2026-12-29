@@ -14,6 +14,8 @@ import kotlinx.serialization.json.putJsonObject
 import si.safeer.lina.samostojna.IzbiraMozganov
 import si.safeer.lina.samostojna.IzlocitveKljucev
 import si.safeer.lina.samostojna.KandidatMozganov
+import si.safeer.lina.samostojna.NAPAKA_KLJUC_BLOKIRAN
+import si.safeer.lina.samostojna.NAPAKA_KLJUC_NEVELJAVEN
 import si.safeer.lina.samostojna.PonudnikOdjemalec
 import si.safeer.lina.samostojna.Rezultat
 import si.safeer.lina.samostojna.SintetizatorPozdrava
@@ -21,6 +23,8 @@ import si.safeer.lina.samostojna.Sporocilo
 import si.safeer.lina.samostojna.razrezaviOkvirje
 import java.io.IOException
 import java.util.Base64
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 
 /**
  * Tretja glasovna pot (lastnik 28. 12. 2026: »ce je drugi ponudnik mozganov deloval, bi se morala Lina oglasiti«): klic vodi ponudnik, ki
@@ -35,6 +39,10 @@ class BesedilniPogovor(
     /** Klice ga vec niti hkrati. */
     private val glas: SintetizatorPozdrava,
     private val roki: Roki = Roki(),
+    /** Noben ponudnik ni odgovoril ali razpoznava ni nared: izid samopreizkusa ne velja vec. */
+    private val naOdpoved: () -> Unit = {},
+    /** Ali je klic res zadrzan (zajem ni dovoljen). Padla povezava z lupino je sicer videti enako. */
+    private val zadrzanKlic: () -> Boolean = { true },
 ) : WsFabrika {
     /** Vsi casi so v ms. */
     class Roki(
@@ -56,6 +64,16 @@ class BesedilniPogovor(
         val slovo: Long = 10_000,
         /** Trajanje enega okvirja zvoka. */
         val okvir: Long = 20,
+        /** Toliko po ukazu lupini mora razpoznava slisati klicatelja. */
+        val razpoznava: Long = 6_000,
+        /** Najvec zahtev ponudnikom v enem klicu (10-minutni klic ima najvec okrog 60 obratov po dve). */
+        val zahtev: Int = 120,
+        /** Skupni rok obeh poskusov glasu za prvo poved; mora biti pod rokom pozdrava odjemalca (15 s). */
+        val prviGlas: Long = 8_000,
+        /** Toliko brez zvocne povezave pred sejo, ko klic ni zadrzan: povezave ne bo vec. */
+        val brezZvoka: Long = 30_000,
+        /** Najdlje toliko opravicilo caka na zadrzan klic. */
+        val zadrzan: Long = 600_000,
     )
 
     /** [povej] prazno = klicatelj se ni koncal, Lina poslusa naprej. */
@@ -105,6 +123,11 @@ class BesedilniPogovor(
         private var vTeku = 0
         private var zaporednihOdpovedi = 0
         private var zapisano = false
+        private var spregovorila = false
+        private var zahtevanaOd = 0L
+        /** Od takrat ni zvocne povezave z lupino; 0 = je. */
+        private var prekinjenOd = 0L
+        private var zahtev = 0
 
         private var govori = false
         /** Do takrat klicatelj slisi, kar je Lina ze poslala. */
@@ -155,13 +178,18 @@ class BesedilniPogovor(
 
         // ---- razpoznava ----
 
+        override fun zahtevana() = synchronized(zaklep) { prekinjenOd = 0L; if (zahtevanaOd == 0L) zahtevanaOd = zdaj() }
+
         override fun pripravljen() = synchronized(zaklep) {
             if (!naZvezi) mirOd = zdaj()
+            prekinjenOd = 0L
             naZvezi = true
         }
 
         override fun prekinjen() = synchronized(zaklep) {
             naZvezi = false
+            prekinjenOd = zdaj()
+            zahtevanaOd = 0L // med zadrzanim klicem rok priprave ne tece; znova ga zacne [zahtevana]
             zakljuciOdsek()
         }
 
@@ -218,8 +246,14 @@ class BesedilniPogovor(
 
         private fun naslednji(zdaj: Long): (() -> Unit)? {
             if (poslovljen) return null
-            odpoved?.let { razlog -> return { if (sprejet) slovo(NE_SLISIM, prekinitev = 0) else throw IOException("razpoznava govora: $razlog") } }
-            if (!naZvezi) return null
+            val nePripravljena = !sprejet && !naZvezi && zahtevanaOd > 0 && zdaj - zahtevanaOd >= roki.razpoznava
+            if (odpoved != null || nePripravljena) return {
+                naOdpoved()
+                val predSejo = !sprejet
+                if (predSejo) { sprejet = true; p.onText("""{"type":"session.updated"}""") }
+                slovo(if (predSejo) NE_SLISIM_ZACETEK else NE_SLISIM, prekinitev = 0)
+            }
+            if (!naZvezi) return if (!sprejet && zvokIzgubljen(zdaj)) ({ naOdpoved(); koncajKlic() }) else null
             if (!sprejet) { sprejet = true; return { p.onText("""{"type":"session.updated"}""") } }
             uvod?.let { u -> uvod = null; return { pozdravi(u) } }
             val klicatelj = (koncani + odsek).joinToString(" ")
@@ -228,7 +262,7 @@ class BesedilniPogovor(
             val tiho = zdaj - spremenjeno
             // ista vsebina z drugimi locili (koncni prepis odseka) ni novo vprasanje
             val isto = vprasanje?.takeIf { it.besede == besede(klicatelj) }
-            val potrebna = if (isto?.poslusaj() == true || jeNedokoncan(klicatelj)) roki.nedokoncan else if (zaporednihOdpovedi > 0) roki.nedokoncan else roki.tisina
+            val potrebna = if (isto?.poslusaj() == true || zaporednihOdpovedi > 0 || jeNedokoncan(klicatelj)) roki.nedokoncan else roki.tisina
             if (isto == null && (tiho < roki.zgodaj || (vTeku >= NAJVEC_VPRASANJ && tiho < potrebna))) return null
             val v = isto ?: Vprasanje(klicatelj, zdaj).also { vprasanje = it }
             v.korak(zdaj)
@@ -238,6 +272,20 @@ class BesedilniPogovor(
             v.trenutek = true
             val izrek = zaZapis()
             return { zapisi(izrek); obrat(listOf(TRENUTEK), prekinitev = 0) }
+        }
+
+        /** Povezave z lupino ni ze predolgo, klic pa ni zadrzan (pod zaklepom): klicatelj bi ostal v tisini brez konca. */
+        private fun zvokIzgubljen(zdaj: Long): Boolean {
+            if (prekinjenOd == 0L) return false
+            // rok tece sele od zadnjega trenutka zadrzanja: lupina po vrnitvi klica se potrebuje cas, da se poveze
+            if (zadrzanKlic()) { prekinjenOd = zdaj; return false }
+            return zdaj - prekinjenOd >= roki.brezZvoka
+        }
+
+        private fun koncajKlic() {
+            synchronized(zaklep) { poslovljen = true }
+            p.onText(orodje(GeminiLiveOdjemalec.ORODJE_KONEC, "{}"))
+            p.onText(konecObrata(true))
         }
 
         /** Klicatelj molci vsaj [meja]; glas brez prepisa (ta zamuja) to podaljsa, a ne brez konca (hrup). */
@@ -279,6 +327,7 @@ class BesedilniPogovor(
 
         private fun odgovori(o: Odgovor) {
             if (o === ODPOVED) {
+                if (zahtev < roki.zahtev) naOdpoved()
                 if (++zaporednihOdpovedi > 1) slovo(SLOVO_DOBESEDNO) else obrat(listOf(NE_MOREM))
                 return
             }
@@ -308,26 +357,61 @@ class BesedilniPogovor(
             }
             try {
                 for ((i, stavek) in stavki.withIndex()) {
-                    val pcm = zvok.takeIf { i == 0 } ?: glas.sintetiziraj(stavek) ?: throw IOException("glas telefona ni na voljo")
+                    val pcm = zvok.takeIf { i == 0 } ?: (if (spregovorila) dvakrat(stavek) else prvaPoved(stavek))
+                        // sredi pogovora klic preda ali prekine odjemalec; pred prvo besedo klicatelj ne sme dobiti tisine
+                        ?: if (spregovorila) throw IOException("glas telefona ni na voljo") else { opraviciSe(); return true }
                     synchronized(zaklep) {
                         if (prekinjena()) return false
                         linineBesede = (if (i == 0) emptyList() else linineBesede) + besede(stavek)
                         govori = true
+                        spregovorila = true
                         pogovor += "Lina: $stavek"
                     }
                     p.onText(dogodek("response.output_audio_transcript.done", "transcript", if (i == 0) stavek else " $stavek"))
-                    for (okvir in razrezaviOkvirje(pcm)) {
-                        // zvok gre v klic sproti: po prekinitvi klicatelj slisi najvec se PREDNOST_MS
-                        val cakaj = synchronized(zaklep) { if (prekinjena()) return false; govorDo = maxOf(govorDo, zdaj()); govorDo - zdaj() - PREDNOST_MS }
-                        if (cakaj > 0) Thread.sleep(cakaj)
-                        p.onText(dogodek("response.output_audio.delta", "delta", Base64.getEncoder().encodeToString(navzgor.obdelaj(okvir))))
-                        synchronized(zaklep) { govorDo += roki.okvir }
-                    }
+                    if (!predvajaj(pcm, ::prekinjena)) return false
                 }
                 return true
             } finally {
                 synchronized(zaklep) { govori = false; mirOd = govorDo; brezPrepisa = 0 }
             }
+        }
+
+        /** Motor, ki ni uspel, se zapre: drugi poskus dobi novega. */
+        private fun dvakrat(stavek: String) = glas.sintetiziraj(stavek) ?: glas.sintetiziraj(stavek)
+
+        /** Pred prvo besedo motor lahko visi dlje, kot sme klicatelj cakati: oba poskusa imata skupen rok, nato posnetek. */
+        private fun prvaPoved(stavek: String): ByteArray? {
+            val naloga = FutureTask { dvakrat(stavek) }
+            Thread(naloga, "lina-govor").start()
+            return runCatching { naloga.get(roki.prviGlas, TimeUnit.MILLISECONDS) }.getOrNull()
+        }
+
+        /** Zvok gre v klic sproti: po prekinitvi klicatelj slisi najvec se PREDNOST_MS. [prekinjena] se klice pod zaklepom. */
+        private fun predvajaj(pcm: ByteArray, prekinjena: () -> Boolean): Boolean {
+            for (okvir in razrezaviOkvirje(pcm)) {
+                val cakaj = synchronized(zaklep) { if (prekinjena()) return false; govorDo = maxOf(govorDo, zdaj()); govorDo - zdaj() - PREDNOST_MS }
+                if (cakaj > 0) Thread.sleep(cakaj)
+                p.onText(dogodek("response.output_audio.delta", "delta", Base64.getEncoder().encodeToString(navzgor.obdelaj(okvir))))
+                synchronized(zaklep) { govorDo += roki.okvir }
+            }
+            return true
+        }
+
+        /** Glas telefona odpove se pred prvo besedo: posneto opravicilo (ne da se prekiniti), nato konec klica. */
+        private fun opraviciSe() {
+            naOdpoved()
+            synchronized(zaklep) { poslovljen = true; govori = true }
+            p.onText(dogodek("response.output_audio_transcript.done", "transcript", GLAS_NE_DELA))
+            val posnetek = checkNotNull(BesedilniPogovor::class.java.getResourceAsStream("/govor-opravicilo.pcm")).use { it.readBytes() }
+            val rok = zdaj() + roki.zadrzan
+            // zadrzan klic: po vrnitvi posnetek se enkrat od zacetka, najvec trikrat
+            for (poskus in 1..3) {
+                if (predvajaj(posnetek) { zaprt || prekinjenOd > 0L }) break
+                while (synchronized(zaklep) { !zaprt && prekinjenOd > 0L && !zvokIzgubljen(zdaj()) } && zdaj() < rok) Thread.sleep(roki.okvir)
+                if (synchronized(zaklep) { zaprt }) return
+                if (synchronized(zaklep) { prekinjenOd > 0L }) break
+            }
+            p.onText(orodje(GeminiLiveOdjemalec.ORODJE_KONEC, "{}"))
         }
 
         /** Eno besedilo klicatelja pri ponudnikih: prvi, ki odgovori; naslednji ob napaki ali po [Roki.drugiPonudnik]. */
@@ -347,7 +431,7 @@ class BesedilniPogovor(
             fun korak(zdaj: Long) {
                 val vRoku = zdaj - od < roki.odgovor
                 if (odgovor != null || (caka > 0 && vRoku && zdaj - zadnjiOd < roki.drugiPonudnik)) return
-                if (vRoku && moji.hasNext()) {
+                if (vRoku && zahtev < roki.zahtev && moji.hasNext()) {
                     zadnji?.let { odpadli += it }
                     val naslednji = moji.next()
                     zadnji = naslednji.first.id; zadnjiOd = zdaj
@@ -357,7 +441,7 @@ class BesedilniPogovor(
 
             private fun poslji(ponudnik: Pair<KandidatMozganov, PonudnikOdjemalec>) {
                 val (k, odjemalec) = ponudnik
-                caka++; vTeku++
+                caka++; vTeku++; zahtev++
                 val sistemsko = navodilo + NAVODILO_ODGOVORA
                 Thread({
                     val r = runCatching { odjemalec.poslji(listOf(Sporocilo("user", vhod)), sistemsko) }.getOrElse { Rezultat.Napaka(null, it.javaClass.simpleName) }
@@ -369,7 +453,9 @@ class BesedilniPogovor(
                         if (odgovor == null) odgovor = o
                     }
                     // enako kot asistentka: kljuc brez dostopa se do popravka ne uporablja vec
-                    if (r is Rezultat.Napaka && IzbiraMozganov.jeDostopNapake(r) && k.odtis != null) IzlocitveKljucev.izloci(k.ponudnik, k.odtis, IzbiraMozganov.kodaIzlocitve(r))
+                    // gol 403 je lahko zavrnjena vsebina: z besedami klicatelja lastniku ne sme izlociti kljuca
+                    if (r is Rezultat.Napaka && IzbiraMozganov.jeDostopNapake(r) && k.odtis != null &&
+                        (r.koda != 403 || r.sporocilo == NAPAKA_KLJUC_NEVELJAVEN || r.sporocilo == NAPAKA_KLJUC_BLOKIRAN && !r.mordaVsebina)) IzlocitveKljucev.izloci(k.ponudnik, k.odtis, IzbiraMozganov.kodaIzlocitve(r))
                 }, "lina-besedilo-ponudnik").start()
             }
         }
@@ -401,6 +487,9 @@ class BesedilniPogovor(
         const val NISEM_RAZUMELA = "Oprostite, nisem vas razumela. Prosim, ponovite."
         const val NE_MOREM = "Oprostite, trenutno vam ne morem odgovarjati. Prosim, povejte ime in sporočilo, zapisala ga bom dobesedno."
         const val NE_SLISIM = "Oprostite, žal vas ne slišim več. Prosim, pokličite pozneje. Nasvidenje."
+        const val NE_SLISIM_ZACETEK = "Oprostite, tukaj Lina, umetna inteligenca. Trenutno vas ne slišim. Prosim, pokličite pozneje. Nasvidenje."
+        /** Besedilo posnetka govor-opravicilo.pcm (eSpeak NG, sl). */
+        const val GLAS_NE_DELA = "Oprostite, tukaj Lina, umetna inteligenca. Trenutno ne morem govoriti z vami. Prosim, pokličite pozneje. Nasvidenje."
         const val SLOVO = "Hvala za klic. Nasvidenje."
         const val SLOVO_ZAPISANO = "Hvala, sporočilo bom posredovala. Nasvidenje."
         const val SLOVO_DOBESEDNO = "Hvala, zapisala sem, kar ste povedali. Nasvidenje."

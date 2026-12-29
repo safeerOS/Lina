@@ -49,7 +49,7 @@ class KljuciTest {
     }
 
     @Test
-    fun `samo kljuc OpenAI zadostuje za klic (rezerva OpenAI Realtime), kljuc Claude ali OpenRouter ne`() {
+    fun `brez razpoznave govora v telefonu za klic zadostuje kljuc OpenAI, kljuc Claude ali OpenRouter ne`() {
         // lastnik 8. 12. 2026: »ce ima uporabnik vnesen drugi api lahko uporabi model drugega api«; prej je bil to vedno false
         val shrambe = mutableMapOf<Ponudnik, LaznaShramba>()
         SkupniKljuci.shrambaZaPonudnikaTest = { p -> shrambe.getOrPut(p) { LaznaShramba() } }

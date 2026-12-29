@@ -418,7 +418,7 @@ class GatewayInCallService : InCallService() {
                         preklicPredgretja(callId)
                         SamostojnaPripravljenost.razlogNeprevzema(
                             RingTimeoutGate.razlogNeprevzema(verdict, fresh, pot, zdaj), racunalnik, samostojnaPripravljena, potLive,
-                            getString(si.safeer.lina.R.string.call_not_taken_model_unavailable), glas, sprejema,
+                            RingTimeoutGate.MODEL_NEDOSEGLJIV, glas, sprejema,
                         )?.let { neprevzetiRazlog[callId] = it }
                         return@post
                     }
@@ -426,7 +426,7 @@ class GatewayInCallService : InCallService() {
                     val glasovna = if (pot == si.safeer.lina.protocol.PotPrevzema.SAMOSTOJNO) {
                         SamostojnaPripravljenost.glasovnaPot(this) ?: run {
                             preklicPredgretja(callId)
-                            neprevzetiRazlog[callId] = getString(si.safeer.lina.R.string.call_not_taken_model_unavailable)
+                            neprevzetiRazlog[callId] = RingTimeoutGate.MODEL_NEDOSEGLJIV
                             return@post
                         }
                     } else { preklicPredgretja(callId); null } // pot ni samostojna (racunalnik): predgreta seja ni potrebna
@@ -448,9 +448,9 @@ class GatewayInCallService : InCallService() {
             TakeoverVerdict.WAIT -> armRingTimer(callId, call, reschedule = true)
             // ustavil jo je samo pogovor v drugi aplikaciji ali nedaven klic v sili: uporabnik naj v seznamu klicev vidi, zakaj Lina ni dvignila
             TakeoverVerdict.REFUSE -> if (evaluate(callId, call, drugaAplikacija = false) == TakeoverVerdict.TAKE) {
-                neprevzetiRazlog[callId] = getString(si.safeer.lina.R.string.call_not_taken_other_app)
+                neprevzetiRazlog[callId] = RingTimeoutGate.DRUGA_APLIKACIJA
             } else if (evaluate(callId, call, drugaAplikacija = false, poKlicuVSili = false) == TakeoverVerdict.TAKE) {
-                neprevzetiRazlog[callId] = getString(si.safeer.lina.R.string.call_not_taken_emergency)
+                neprevzetiRazlog[callId] = RingTimeoutGate.PO_KLICU_V_SILI
             }
         }
     }
@@ -467,14 +467,8 @@ class GatewayInCallService : InCallService() {
             brezSporocilaRazlog = razlog,
         )
         val app = applicationContext
-        Thread {
-            fun poskus() = runCatching { si.safeer.lina.asistent.DnevnikKlicevSkupni.dobi(app).dodaj(zapis) }.getOrDefault(false)
-            // En ponovni poskus: zapis na disk lahko pade prehodno, klic pa ne sme izginiti s seznama.
-            val zapisan = poskus() || run { Thread.sleep(1_000); poskus() }
-            if (!zapisan) Log.w(TAG, "neprevzet klic ni zapisan v dnevnik klicev")
-            // Iskanje imena v imeniku je IO: ne na glavni niti.
-            runCatching { MissedCallNotice.show(app, callId, stevilka, MissedCallNotice.besediloNeprevzetega(zapisan)) }
-        }.start()
+        // Zapis, meritev glasu in ime iz imenika so IO: ne na glavni niti.
+        Thread { MissedCallNotice.neprevzet(app, callId, stevilka, zapis) }.start()
     }
 
     private fun armRingTimer(callId: String, call: Call, reschedule: Boolean = false) {
@@ -499,7 +493,10 @@ class GatewayInCallService : InCallService() {
         if (!pozdravPripravljen.add(callId)) return
         val gemini = LokalniPrehodUpravljalnik.gemini ?: return
         val stevilka = numberOf(call)
-        Thread({ runCatching { gemini.pripraviLokalniPozdrav(stevilka) } }, "lina-pozdrav-priprava").start()
+        Thread({
+            runCatching { gemini.pripraviLokalniPozdrav(stevilka) }
+            runCatching { BesedilnaPot.potrdiGlas(this) }
+        }, "lina-pozdrav-priprava").start()
     }
 
     /** 1 s pred potekom casovnika odpre sejo Gemini, da je Lina ob dvigu ze nared. Brez poti Gemini, z racunalnikom ali ob zavrnitvi ne naredi nicesar. */

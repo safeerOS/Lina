@@ -852,6 +852,32 @@
                     android:text="@string/local_key_save" />
             </LinearLayout>
 
+            <TextView
+                android:id="@+id/assistantCallsStatus"
+                style="@style/Gw.Body"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:accessibilityLiveRegion="polite" />
+
+            <!-- Tretja glasovna pot (28. 12. 2026): privzeto vklopljeno, vidno samo na telefonu z Androidom 13 ali novejsim. -->
+            <Switch
+                android:id="@+id/assistantCallsOthers"
+                style="@style/Gw.Body"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:minHeight="48dp"
+                android:text="@string/brains_calls_others" />
+
+            <TextView
+                android:id="@+id/assistantCallsOthersNote"
+                style="@style/Gw.Muted"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/brains_calls_others_note" />
+
             <LinearLayout
                 android:id="@+id/assistantGoogleBlock"
                 android:layout_width="match_parent"

@@ -16,7 +16,16 @@ import si.safeer.lina.asistent.GoogleShramba
 import si.safeer.lina.asistent.SkupniKljuci
 import si.safeer.lina.samostojna.GoogleZetonOsvezevalnik
 import si.safeer.lina.samostojna.Ponudnik
+import si.safeer.lina.samostojna.ShranjevalnikKljuca
+import si.safeer.lina.samostojna.SintetizatorPozdrava
+import si.safeer.lina.samostojna.live.BesedilniPogovor
 import si.safeer.lina.samostojna.live.GeminiLiveOdjemalec
+import si.safeer.lina.samostojna.live.OpenAiRealtimeOdjemalec
+import si.safeer.lina.samostojna.live.PotLive
+import si.safeer.lina.samostojna.live.PrepisLupine
+import si.safeer.lina.samostojna.live.WsFabrika
+import si.safeer.lina.samostojna.live.ZAPIS_NI_SHRANJEN
+import si.safeer.lina.protocol.ZdravjeTajnice.Pot
 import si.safeer.lina.samostojna.prehod.LokalniPrehod
 import java.security.cert.X509Certificate
 
@@ -25,7 +34,9 @@ object LokalniPrehodUpravljalnik {
     @Volatile var prehod: LokalniPrehod? = null
     @Volatile var most: si.safeer.lina.samostojna.live.PreklopniMost? = null
     @Volatile var gemini: GeminiLiveOdjemalec? = null
-    @Volatile var openai: si.safeer.lina.samostojna.live.OpenAiRealtimeOdjemalec? = null
+    @Volatile var openai: OpenAiRealtimeOdjemalec? = null
+    /** Ponudnik brez govora: razpoznava govora in glas telefona ([BesedilnaPot]). */
+    @Volatile var besedilo: OpenAiRealtimeOdjemalec? = null
 
     fun tece(): Boolean = prehod?.getPort()?.let { it > 0 } ?: false
 
@@ -93,23 +104,10 @@ object LokalniPrehodUpravljalnik {
             // Naloga 93: neuspel klic sprozi preverbo zdravja (npr. potekla prijava Google), da vzrok ni tih.
             naNeuspehMozganov = { si.safeer.lina.shell.TajnicaZdravje.poNeuspelemKlicu(context) }
             // NALOGA-113: zdravje pove, kar klic res dozivi (zavrnjen kljuc Gemini ali Vertex), ne izlocitev asistentke
-            naIzidPoti = { pot, sprejeta, odtis -> si.safeer.lina.shell.TajnicaZdravje.poIzidu(context, pot, sprejeta, odtis) }
-            naNapako = { razlog ->
-                si.safeer.lina.shell.TajnicaZdravje.poNeuspelemKlicu(context)
-                val manager = context.getSystemService(android.app.NotificationManager::class.java)
-                val channel = android.app.NotificationChannel(
-                    "lina_errors",
-                    "Lina napake",
-                    android.app.NotificationManager.IMPORTANCE_LOW
-                )
-                manager.createNotificationChannel(channel)
-                val notification = android.app.Notification.Builder(context, "lina_errors")
-                    .setSmallIcon(si.safeer.lina.R.drawable.ic_stat_lina)
-                    .setContentTitle("Lina")
-                    .setContentText(razlog)
-                    .build()
-                manager.notify(7005, notification)
+            naIzidPoti = { pot, sprejeta, dostop ->
+                si.safeer.lina.shell.TajnicaZdravje.poIzidu(context, if (pot == PotLive.VERTEX) Pot.VERTEX else Pot.KLJUC_GEMINI, sprejeta, dostop)
             }
+            naNapako = { razlog -> obNapaki(context, razlog) }
         }
         gemini = zvocniMost
         // Zapis klica: ob koncu klica gre v datoteko v mapi uporabnika (z ozadne niti; neuspeh zapisa ne izgubi zapisa v dnevniku).
@@ -120,27 +118,72 @@ object LokalniPrehodUpravljalnik {
                 si.safeer.lina.asistent.SinhronizacijaZLino.zazeni(context, takoj = true)
             }, "klic-izvoz").start()
         }
-        // Rezervna glasovna pot (lastnik 8. 12. 2026): samo kljuc ponudnika OpenAI, nikoli kljuc asistentke ali OpenRouter.
-        openai = si.safeer.lina.samostojna.live.OpenAiRealtimeOdjemalec(
-            kljuc = SkupniKljuci.shrambaZaPonudnika(context, Ponudnik.OPENAI),
+        fun realtime(kljuc: ShranjevalnikKljuca, fabrika: WsFabrika, ime: String, rokOdzivaMs: Long, glasTelefona: Boolean) = OpenAiRealtimeOdjemalec(
+            kljuc = kljuc,
             dnevnik = dnevnik,
-            wsFabrika = OkHttpWsFabrika(),
+            wsFabrika = fabrika,
+            ime = ime,
+            rokOdzivaMs = rokOdzivaMs,
+            glasTelefona = glasTelefona,
             imeUporabnika = { si.safeer.lina.asistent.ImeUporabnika.preberi(context) },
             spolUporabnika = { si.safeer.lina.asistent.ImeUporabnika.spol(context) },
             imeIzImenika = { st -> si.safeer.lina.ContactSearch(context).nameOf(st) },
             zaupanKlicatelj = { st -> si.safeer.lina.protocol.TakeoverPolicy.onAllowlist(st, si.safeer.lina.config.LinaSettingsStore(context).load().allowlist) },
             imeSamoZnanim = { si.safeer.lina.asistent.ImeUporabnika.samoZnanim(context) },
         ).apply {
-            naNapako = zvocniMost.naNapako
+            naNapako = { razlog -> obNapaki(context, razlog) }
             naKlicZakljucen = zvocniMost.naKlicZakljucen
+        }
+        // Rezervna glasovna pot (lastnik 8. 12. 2026): samo kljuc ponudnika OpenAI, nikoli kljuc asistentke ali OpenRouter.
+        openai = realtime(SkupniKljuci.shrambaZaPonudnika(context, Ponudnik.OPENAI), OkHttpWsFabrika(), "OpenAI Realtime", rokOdzivaMs = 5_000L, glasTelefona = false).apply {
+            naIzidPoti = { sprejeta, odtis -> si.safeer.lina.shell.TajnicaZdravje.poIzidu(context, Pot.KLJUC_OPENAI, sprejeta, odtis) }
+        }
+        // Tretja glasovna pot (lastnik 28. 12. 2026). Sejo sprejme sele, ko razpoznava v lupini slisi klicatelja, zato daljsi rok.
+        val prepis = PrepisLupine(naOdpoved = { razlog ->
+            android.util.Log.w("BesedilnaPot", "razpoznava govora: $razlog")
+            preizkusZnova(context)
+        })
+        val pogovor = besedilniPogovor(context, prepis)
+        besedilo = realtime(BesedilnaPot.odtisi(context), pogovor, "Glas telefona", rokOdzivaMs = 8_000L, glasTelefona = true).apply {
+            naNapako = { razlog ->
+                if (razlog != ZAPIS_NI_SHRANJEN) BesedilnaPot.pozabiPreizkus(context)
+                obNapaki(context, razlog)
+            }
         }
         val preklopni = si.safeer.lina.samostojna.live.PreklopniMost(zvocniMost)
         most = preklopni
 
-        val novPrehod = LokalniPrehod(sslContext, zeton, preklopni, klicTece = CallLine::linaVodi)
+        val novPrehod = LokalniPrehod(sslContext, zeton, preklopni, klicTece = CallLine::linaVodi, besedila = prepis)
         novPrehod.start()
         prehod = novPrehod
     }
+
+    /** Pogovor tretje poti; ko noben ponudnik, razpoznava ali glas ne dela, izid samopreizkusa ne velja vec. */
+    internal fun besedilniPogovor(
+        context: Context, prepis: PrepisLupine, glas: SintetizatorPozdrava = AndroidSintetizatorPozdrava.zaTretjoPot(context),
+    ) = BesedilniPogovor(prepis, { BesedilnaPot.ponudniki(context) }, glas, naOdpoved = { preizkusZnova(context) }, zadrzanKlic = { klicZadrzan() })
+
+    /** Linin klic, ki mu je zajem prepovedan (na cakanju, drug klic). Brez Lininega klica velja za zadrzanega: raje cakamo. */
+    private fun klicZadrzan(): Boolean {
+        val linin = CallLine.snapshot().firstOrNull { it.ownedByLina } ?: return true
+        return !CallLine.permitsCapture(linin.callId)
+    }
+
+    private fun preizkusZnova(context: Context) {
+        BesedilnaPot.pozabiPreizkus(context)
+        si.safeer.lina.shell.TajnicaZdravje.izmeri(context)
+    }
+
+    /** Klic brez glasu: vzrok in popravek pove zdravje (izmerjeno znova), klic pa njegov zapis. Zapis, ki ga ni bilo mogoce shraniti, pove samo to obvestilo. */
+    internal fun obNapaki(context: Context, razlog: String) {
+        if (razlog != ZAPIS_NI_SHRANJEN) return si.safeer.lina.shell.TajnicaZdravje.izmeri(context)
+        si.safeer.lina.shell.TajnicaZdravje.objavi(
+            context, ID_NESHRANJENEGA, context.getString(si.safeer.lina.R.string.call_record_not_saved),
+            android.content.Intent(context, si.safeer.lina.DialerActivity::class.java), napaka = false,
+        )
+    }
+
+    private const val ID_NESHRANJENEGA = 7008
 
     @Synchronized
     fun ustavi() {

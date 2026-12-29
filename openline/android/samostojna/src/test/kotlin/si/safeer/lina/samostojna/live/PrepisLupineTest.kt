@@ -1,0 +1,33 @@
+package si.safeer.lina.samostojna.live
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+
+/** Rok priprave razpoznave tece od trenutka, ko gre ukaz res lupini, ne glede na to, ali je bila povezava prej odprta ali se odpre pozneje. */
+class PrepisLupineTest {
+    private val potek = ArrayList<String>()
+    private val poslusalec = object : PrepisKlica.Poslusalec {
+        override fun zahtevana() { potek += "zahtevana" }
+        override fun pripravljen() {}
+        override fun besedilo(besedilo: String, koncno: Boolean) {}
+        override fun prekinjen() {}
+        override fun odpoved(razlog: String) {}
+    }
+    private val lupina: (String) -> Unit = { potek += "ukaz " + GovorLupine.preberiUkaz(it) }
+
+    @Test fun `povezava z lupino se odpre po zacetku klica`() {
+        val p = PrepisLupine()
+        p.zacni(poslusalec)
+        assertEquals(emptyList<String>(), potek)
+        p.odprto(lupina)
+        assertEquals(listOf("zahtevana", "ukaz true"), potek)
+    }
+
+    @Test fun `povezava z lupino je odprta ze pred klicem`() {
+        val p = PrepisLupine()
+        p.odprto(lupina)
+        assertEquals(emptyList<String>(), potek)
+        p.zacni(poslusalec)
+        assertEquals(listOf("zahtevana", "ukaz true"), potek)
+    }
+}

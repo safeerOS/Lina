@@ -35,7 +35,7 @@ class SpominPogovorov(
 
         private val VZORCI_SKRIVNOSTI = listOf(
             Regex("\\bsk-(?:ant-)?[A-Za-z0-9_\\-]{20,}"),
-            Regex("\\bAIza[0-9A-Za-z_\\-]{30,}"),
+            Regex("$PRED_KLJUCEM(?:$KLJUC_GOOGLE)"),
             Regex("\\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}"),
             Regex("\\bgithub_pat_[A-Za-z0-9_]{30,}"),
             Regex("\\bxox[abprs]-[A-Za-z0-9\\-]{10,}"),

@@ -146,6 +146,6 @@ class VarovalaAgentovTest {
     }
 
     companion object {
-        const val SHA_VEKTORJEV = "cc669087889afa0479bb0444e3d75e98ef9835d79662990b9d222494c95aa316"
+        const val SHA_VEKTORJEV = "228476d4bb7cf7ee48ffb508ed0d0a980af18bb463854cf3aad69c3054d3d68d"
     }
 }

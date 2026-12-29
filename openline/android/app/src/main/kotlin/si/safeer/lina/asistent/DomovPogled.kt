@@ -27,7 +27,6 @@ class DomovPogled(
     private val a: Activity,
     private val odpri: (PloscaDomov) -> Unit,
     private val vprasaj: () -> Unit,
-    private val odpriPripravo: () -> Unit,
     /** Odpre mapo z datotekami klicev (lastnik 22. 11. 2026: gumb »Odpri mapo« mora biti na domaci strani). */
     private val odpriMapoKlicev: () -> Unit = {},
 ) {
@@ -53,7 +52,6 @@ class DomovPogled(
         a.findViewById<Button>(R.id.homeChat).setOnClickListener { vprasaj() }
         a.findViewById<View>(R.id.homeToday).setOnClickListener { odpri(PloscaDomov.POVZETEK) }
         a.findViewById<Button>(R.id.homeAllCalls).setOnClickListener { odpri(PloscaDomov.POVZETEK) }
-        a.findViewById<View>(R.id.connectionRow).setOnClickListener { odpriPripravo() }
         a.findViewById<Button>(R.id.homeOpenFolder).setOnClickListener { odpriMapoKlicev() }
         if (!klici) for (id in listOf(R.id.homeToday, R.id.homeOpenFolder)) a.findViewById<View>(id).visibility = View.GONE
         zgradiGumbe(AsistentShramba.beri(a) != null)

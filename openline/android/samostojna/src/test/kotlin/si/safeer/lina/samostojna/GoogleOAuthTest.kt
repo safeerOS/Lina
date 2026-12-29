@@ -125,6 +125,29 @@ class GoogleOAuthTest {
     }
 
     @Test
+    fun `obticala zahteva pri Googlu ne zadrzi naslednjega klica`() {
+        for (obtici in listOf<(GoogleZetonOsvezevalnik) -> Unit>({ it.zeton() }, { it.preveri() })) {
+            val vZahtevi = java.util.concurrent.CountDownLatch(1); val spusti = java.util.concurrent.CountDownLatch(1)
+            val zahtev = java.util.concurrent.atomic.AtomicInteger()
+            val o = GoogleZetonOsvezevalnik(PomnilniskiShranjevalnik(), object : Prenos {
+                override fun post(url: String, glave: Map<String, String>, telo: String, casMs: Long): OdgovorHttp {
+                    val n = zahtev.incrementAndGet()
+                    if (n == 1) { vZahtevi.countDown(); spusti.await(10, java.util.concurrent.TimeUnit.SECONDS) }
+                    return OdgovorHttp(200, """{"access_token":"ya29.$n","expires_in":3600}""")
+                }
+            }) { 1_000_000L }
+            o.nastavi(GoogleOAuth.Zetona("star", "1//r", 0))
+            val prvi = Thread { obtici(o) }.apply { isDaemon = true; start() }
+            assertTrue(vZahtevi.await(3, java.util.concurrent.TimeUnit.SECONDS))
+            var drugi: String? = null
+            Thread { drugi = o.zeton() }.apply { isDaemon = true; start(); join(3000) }
+            assertEquals("ya29.2", drugi)
+            assertTrue(prvi.isAlive, "prva zahteva se vedno caka")
+            spusti.countDown()
+        }
+    }
+
+    @Test
     fun `G10 odjava caka na zaklep uskladitve kljucev`() {
         val shramba = PomnilniskiShranjevalnik()
         val o = GoogleZetonOsvezevalnik(shramba, Lazen(listOf(OdgovorHttp(200, "{}"))))

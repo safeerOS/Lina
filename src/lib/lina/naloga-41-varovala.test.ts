@@ -242,7 +242,7 @@ describe("naloga 41: razvrstitev, skrivnosti in samodejni odgovori (skupni vekto
   it("vektorji so enaki kot na telefonu (skupni-vektorji/varovala-agentov-v1.json, VarovalaAgentovTest.SHA_VEKTORJEV)", async () => {
     const { createHash } = await import("node:crypto");
     const b = await readFile(new URL("./varovala-agentov-vektorji.json", import.meta.url));
-    assert.equal(createHash("sha256").update(b).digest("hex"), "cc669087889afa0479bb0444e3d75e98ef9835d79662990b9d222494c95aa316");
+    assert.equal(createHash("sha256").update(b).digest("hex"), "228476d4bb7cf7ee48ffb508ed0d0a980af18bb463854cf3aad69c3054d3d68d");
     assert.equal(v.razlogObcutljivo("Korak 1 je narejen."), null);
     assert.equal(v.razlogObcutljivo("Narejeno, geslo za bazo je v .env."), "skrivnost");
   });

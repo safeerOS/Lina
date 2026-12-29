@@ -170,12 +170,13 @@ class Naloga98aUplinkPacerTest {
     @Test
     fun `CallAudioEngine posilja zajem samo skozi UplinkPacer`() {
         val koda = java.io.File("../app/src/main/kotlin/si/safeer/lina/audio/CallAudioEngine.kt").readText()
-        assertFalse(Regex("""\.send\(""").containsMatchIn(koda), "neposreden send mimo vrste")
+        // brez vrste gre samo besedilo (prepis klicatelja, 28. 12. 2026), nikoli zvok
+        assertEquals(listOf("private fun posljiBesedilo(besedilo: String) { openedSocket?.send(besedilo) }"), koda.lines().filter { ".send(" in it }.map { it.trim() })
         assertTrue(koda.contains("uplinkPacer.offer(current, bytes, now, opened = current != null && openedSocket === current)"))
         assertTrue(Regex("""override fun onOpen\(webSocket: WebSocket, response: Response\) \{\s*openedSocket = webSocket""").containsMatchIn(koda))
         // Ob koncu klica (running=false) zaprta vticnica ni zagata.
         assertTrue(koda.contains("outcome == UplinkPacer.Outcome.STALLED && current != null && running"))
-        assertTrue(koda.contains("sendUplink(frame.copyOf(read))"), "okvir zajema se ponovno uporablja: kopija je obvezna")
+        assertTrue(Regex("""val okvir = frame\.copyOf\(read\)\s*sendUplink\(okvir\)""").containsMatchIn(koda), "okvir zajema se ponovno uporablja: kopija je obvezna")
         // Trajna zagata gre po obstojeci poti napake (stevec AudioWatchdog), nato prekine staro vticnico.
         val zagata = koda.substringAfter("UplinkPacer.Outcome.STALLED").substringBefore("private val tisina")
         assertTrue(zagata.indexOf("onSocketFault(current)") in 0 until zagata.indexOf("current.cancel()"), zagata)

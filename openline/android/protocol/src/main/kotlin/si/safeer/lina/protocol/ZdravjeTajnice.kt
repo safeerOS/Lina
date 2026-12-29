@@ -15,14 +15,27 @@ object ZdravjeTajnice {
 
     enum class Stanje { POVEZANO, NI_NASTAVLJENO, NAPAKA, NEZNANO }
 
-    /** Prijava Google (Vertex): izid osvezitve zetona, brez klica modela. */
-    enum class Google { NI_V_RABI, NI_PRIJAVLJEN, VELJA, ZAVRNJENO, NEZNANO }
+    /**
+     * Prijava Google (Vertex): izid osvezitve zetona, brez klica modela. KLIC_ZAVRNJEN = prijava ni zavrnjena, zadnjega klica s to prijavo
+     * in projektom pa Google ni sprejel (API, obracun ali model projekta).
+     */
+    enum class Google { NI_V_RABI, NI_PRIJAVLJEN, VELJA, ZAVRNJENO, NEZNANO, KLIC_ZAVRNJEN }
 
-    /** NALOGA-105: kljuc Gemini (edini kljuc API, ki ga sprejme klic Gemini Live): ni / velja (oblika, ni izlocen) / izlocen po 401/403. */
-    enum class Kljuc { NI, VELJA, IZLOCEN }
+    /**
+     * Kljuc glasovne poti: ni / velja (oblika, ni izlocen) / izlocen (streznik ga je ob klicu zavrnil ali ni odgovoril) / shranjen, a
+     * oblike klic ne pozna (Google je 28. 5. 2026 zamenjal »AIza« z »AQ.«; tak kljuc je bil tiho prezrt).
+     */
+    enum class Kljuc { NI, VELJA, IZLOCEN, NEPREPOZNAN }
 
-    /** NALOGA-105: poti klica (GeminiLiveOdjemalec: najprej Vertex, nato kljuc Gemini). */
-    enum class Pot { VERTEX, KLJUC_GEMINI }
+    /**
+     * Tretja glasovna pot (lastnik 28. 12. 2026): klicatelja poslusa Googlova razpoznava govora v telefonu, odgovori katerikoli potrjen
+     * ponudnik mozganov, izgovori glas telefona. NI = izklopljena, starejsi Android ali ni potrjenega kljuca; PONUDNIKI = noben kljuc ne
+     * odgovarja; GOVOR = razpoznava ali slovenski glas telefona ne dela; NEZNANO = samopreizkusa se ni bilo.
+     */
+    enum class Besedilo { NI, VELJA, PONUDNIKI, GOVOR, NEZNANO }
+
+    /** Poti klica po vrsti: GeminiLiveOdjemalec (najprej Vertex, nato kljuc Gemini), OpenAiRealtimeOdjemalec, nato [Besedilo]. */
+    enum class Pot { VERTEX, KLJUC_GEMINI, KLJUC_OPENAI, BESEDILO }
 
     /** Kljuc ADB po kratki NOVI povezavi z lastnim kljucem. */
     enum class Adb { NI_SEZNANJENO, VELJA, PREKLICAN, NEZNANO }
@@ -30,11 +43,23 @@ object ZdravjeTajnice {
     /** Vrstni red = prednost obvestila (prvi najprej). */
     enum class Vzrok {
         PRIJAVA_GOOGLE_POTEKLA,
+        /** Google je zadnji klic zavrnil (projekt, obracun, model), prijava sama pa ne, in ni druge delujoce poti. */
+        KLIC_GOOGLE_ZAVRNJEN,
         /** NALOGA-105: kljuc Gemini je izlocen (401/403) in ni druge delujoce poti. */
         KLJUC_GEMINI_NE_DELUJE,
+        /** Shranjen kljuc Gemini nima oblike, ki jo klic pozna, in ni druge delujoce poti. */
+        KLJUC_GEMINI_NEPREPOZNAN,
+        /** OpenAI Realtime ob zadnjem klicu ni spregovoril (kljuc, dobroimetje, povezava) in ni druge delujoce poti. */
+        OPENAI_NE_ODGOVARJA,
+        /** Klic bi vodil drug ponudnik (Claude, Grok, OpenRouter ...), a noben potrjen kljuc ne odgovarja in ni druge delujoce poti. */
+        PONUDNIKI_NE_ODGOVARJAJO,
+        /** Klic bi vodil drug ponudnik, a razpoznava govora ali slovenski glas telefona ne dela in ni druge delujoce poti. */
+        GOVOR_TELEFONA_NE_DELA,
         MOZGANI_NISO_NASTAVLJENI,
         /** NALOGA-113b: nobena pot klica ni izmerjena kot delujoca, prijava Google pa ni izmerjena (brez omrezja) - ni zeleno, ni rdece. */
         MOZGANI_NEIZMERJENI,
+        /** Klic bi vodil drug ponudnik, samopreizkusa razpoznave govora pa se ni bilo (zvok klica ne tece). */
+        GOVOR_NEIZMERJEN,
         KLJUC_ADB_PREKLICAN,
         /** Seznanjena, zvok klica pa ne tece in ga ni mogoce zagnati (npr. po ponovnem zagonu telefona brez Wi-Fi): klici zvonijo lastniku. */
         ZVOK_KLICA_NE_TECE,
@@ -62,28 +87,69 @@ object ZdravjeTajnice {
         val zdajMs: Long,
         /** Sprejem klicev je vklopljen in klic ne tece (zasedena lupina na ping ne odgovori); sicer ustavljen zvok ni napaka. */
         val zvokPotreben: Boolean = true,
+        /** Kljuc OpenAI (rezervna glasovna pot, lastnik 8. 12. 2026). */
+        val kljucOpenAi: Kljuc = Kljuc.NI,
+        val besedilo: Besedilo = Besedilo.NI,
     )
 
     data class Tezava(val vzrok: Vzrok, val stanje: Stanje)
 
     private fun potekla(d: Dejstva) = d.google == Google.ZAVRNJENO || (d.google == Google.VELJA && d.googleRokMs > 0 && d.zdajMs >= d.googleRokMs)
     private fun vertexDela(d: Dejstva) = d.google == Google.VELJA && !potekla(d)
-    private fun kljucDela(d: Dejstva) = d.kljucGemini == Kljuc.VELJA
-    // Slepi pregled 105 (8): brez vnesenega kljuca Gemini (aktiven npr. Claude) je za klic glavna pot Vertex, ne »nadomestek«
-    private fun glavnaDela(d: Dejstva) = if (d.vertex) vertexDela(d) else kljucDela(d) || (d.kljucGemini == Kljuc.NI && vertexDela(d))
-
-    /**
-     * NALOGA-105: pot, prek katere klic dela, ko glavna (aktivni ponudnik: Vertex ali kljuc) dokazano ne dela; null = glavna dela,
-     * glavna ni izmerjena (NEZNANO) ali ni nobene delujoce poti. Glavna Vertex brez izmere (ni omrezja) ni »prek nadomestka«.
-     */
-    fun nadomestek(d: Dejstva): Pot? = when {
-        glavnaDela(d) -> null
-        d.vertex -> if (d.google != Google.NEZNANO && kljucDela(d)) Pot.KLJUC_GEMINI else null
-        else -> if (vertexDela(d)) Pot.VERTEX else null
+    private fun dela(d: Dejstva, p: Pot) = when (p) {
+        Pot.VERTEX -> vertexDela(d)
+        Pot.KLJUC_GEMINI -> d.kljucGemini == Kljuc.VELJA
+        Pot.KLJUC_OPENAI -> d.kljucOpenAi == Kljuc.VELJA
+        Pot.BESEDILO -> d.besedilo == Besedilo.VELJA
     }
 
-    /** Glavna ne dela, nadomestka ni, a prijava Google ni izmerjena: posteno NEZNANO (ni zeleno, ni rdece). */
-    private fun neznano(d: Dejstva) = !glavnaDela(d) && nadomestek(d) == null && d.google == Google.NEZNANO
+    /**
+     * Glavna pot klica po nastavljenem: aktivni Vertex, sicer vnesen kljuc Gemini, sicer prijava Google (slepi pregled 105, 8: aktiven
+     * je npr. Claude), brez obojega OpenAI, brez vsega drug ponudnik z glasom telefona.
+     */
+    fun glavna(d: Dejstva): Pot = when {
+        d.vertex -> Pot.VERTEX
+        d.kljucGemini != Kljuc.NI -> Pot.KLJUC_GEMINI
+        d.google != Google.NI_PRIJAVLJEN && d.google != Google.NI_V_RABI -> Pot.VERTEX
+        d.kljucOpenAi != Kljuc.NI -> Pot.KLJUC_OPENAI
+        d.besedilo != Besedilo.NI -> Pot.BESEDILO
+        else -> Pot.VERTEX
+    }
+
+    private fun glavnaDela(d: Dejstva) = dela(d, glavna(d))
+
+    /**
+     * NALOGA-105: pot, prek katere klic dela, ko [glavna] dokazano ne dela; null = glavna dela, glavna ni izmerjena (NEZNANO) ali ni
+     * nobene delujoce poti. Glavna Vertex brez izmere (ni omrezja) ni »prek nadomestka«.
+     */
+    fun nadomestek(d: Dejstva): Pot? = when {
+        glavnaDela(d) || (glavna(d) == Pot.VERTEX && d.google == Google.NEZNANO) -> null
+        else -> potGlasu(d)
+    }
+
+    /** Glavna ne dela, nadomestka ni, a prijava Google (ali edina pot, [Besedilo]) ni izmerjena: posteno NEZNANO (ni zeleno, ni rdece). */
+    private fun neznano(d: Dejstva) = !glavnaDela(d) && nadomestek(d) == null &&
+        (d.google == Google.NEZNANO || (glavna(d) == Pot.BESEDILO && d.besedilo == Besedilo.NEZNANO))
+
+    /** Vzroki, zaradi katerih klic nima glasu (popravek je v Nastavitve > Mozgani in kljuci). */
+    val GLASOVNI = setOf(
+        Vzrok.PRIJAVA_GOOGLE_POTEKLA, Vzrok.KLIC_GOOGLE_ZAVRNJEN, Vzrok.KLJUC_GEMINI_NE_DELUJE, Vzrok.KLJUC_GEMINI_NEPREPOZNAN,
+        Vzrok.OPENAI_NE_ODGOVARJA, Vzrok.PONUDNIKI_NE_ODGOVARJAJO, Vzrok.GOVOR_TELEFONA_NE_DELA, Vzrok.MOZGANI_NISO_NASTAVLJENI,
+        Vzrok.MOZGANI_NEIZMERJENI, Vzrok.GOVOR_NEIZMERJEN,
+    )
+
+    /** Pot, prek katere bi Lina na telefonu ta hip prevzela klic; null = glasu nima ([vzrokGlasu]). */
+    fun potGlasu(d: Dejstva): Pot? = Pot.values().firstOrNull { dela(d, it) }
+
+    /** Poti, za katere je ze znano, da klic z njimi ne dela, poleg prijave Google. */
+    fun nedelujoce(d: Dejstva): List<Pot> = listOfNotNull(
+        Pot.KLJUC_GEMINI.takeIf { d.kljucGemini == Kljuc.IZLOCEN || d.kljucGemini == Kljuc.NEPREPOZNAN },
+        Pot.KLJUC_OPENAI.takeIf { d.kljucOpenAi == Kljuc.IZLOCEN || d.kljucOpenAi == Kljuc.NEPREPOZNAN },
+        Pot.BESEDILO.takeIf { d.besedilo == Besedilo.PONUDNIKI || d.besedilo == Besedilo.GOVOR },
+    )
+
+    /** Zakaj klic nima glasu; null = pot je ([potGlasu]). */
+    fun vzrokGlasu(d: Dejstva): Vzrok? = tezave(d).firstOrNull { it.vzrok in GLASOVNI }?.vzrok
 
     fun tezave(d: Dejstva): List<Tezava> {
         val out = mutableListOf<Tezava>()
@@ -94,12 +160,19 @@ object ZdravjeTajnice {
         // NALOGA-105: rdece samo, ko ni nobene delujoce poti klica; prek nadomestka ni tezave (prvi zaslon pove nadomestek)
         if (!glavnaDela(d) && nadomestek(d) == null && !neznano(d)) {
             if (potekla(d)) out += Tezava(Vzrok.PRIJAVA_GOOGLE_POTEKLA, Stanje.NAPAKA)
+            if (d.google == Google.KLIC_ZAVRNJEN) out += Tezava(Vzrok.KLIC_GOOGLE_ZAVRNJEN, Stanje.NAPAKA)
             if (d.kljucGemini == Kljuc.IZLOCEN) out += Tezava(Vzrok.KLJUC_GEMINI_NE_DELUJE, Stanje.NAPAKA)
-            if (!potekla(d) && d.kljucGemini != Kljuc.IZLOCEN) out += Tezava(Vzrok.MOZGANI_NISO_NASTAVLJENI, Stanje.NI_NASTAVLJENO)
+            if (d.kljucGemini == Kljuc.NEPREPOZNAN) out += Tezava(Vzrok.KLJUC_GEMINI_NEPREPOZNAN, Stanje.NAPAKA)
+            if (d.kljucOpenAi == Kljuc.IZLOCEN) out += Tezava(Vzrok.OPENAI_NE_ODGOVARJA, Stanje.NAPAKA)
+            if (d.besedilo == Besedilo.PONUDNIKI) out += Tezava(Vzrok.PONUDNIKI_NE_ODGOVARJAJO, Stanje.NAPAKA)
+            if (d.besedilo == Besedilo.GOVOR) out += Tezava(Vzrok.GOVOR_TELEFONA_NE_DELA, Stanje.NAPAKA)
+            if (out.none { it.vzrok in GLASOVNI }) out += Tezava(Vzrok.MOZGANI_NISO_NASTAVLJENI, Stanje.NI_NASTAVLJENO)
         }
         // NALOGA-113b (CodeRabbit 4): shranjena vrednost za prvi zaslon - skupno NEZNANO je lahko tudi samo neizmerjen ADB (mobilni podatki)
-        // (z delujocim kljucem Gemini ima klic pot tudi ob neizmerjeni prijavi: ostane zeleno)
-        if (neznano(d) && !kljucDela(d)) out += Tezava(Vzrok.MOZGANI_NEIZMERJENI, Stanje.NEZNANO)
+        // (z delujocim kljucem Gemini ali OpenAI ima klic pot tudi ob neizmerjeni prijavi: ostane zeleno)
+        if (neznano(d) && potGlasu(d) == null) {
+            out += Tezava(if (d.google == Google.NEZNANO) Vzrok.MOZGANI_NEIZMERJENI else Vzrok.GOVOR_NEIZMERJEN, Stanje.NEZNANO)
+        }
         if (d.adb == Adb.PREKLICAN) out += Tezava(Vzrok.KLJUC_ADB_PREKLICAN, Stanje.NAPAKA)
         // Slepi pregled n93 (4): brez seznanitve in brez tekoce lupine ni zvoka klica - nikoli zeleno.
         if (d.adb == Adb.NI_SEZNANJENO && !d.zvokTece) out += Tezava(Vzrok.ZVOK_KLICA_NI_NASTAVLJEN, Stanje.NI_NASTAVLJENO)
@@ -125,25 +198,26 @@ object ZdravjeTajnice {
         t.firstOrNull { it.stanje == Stanje.NAPAKA || (opomniki && (it.vzrok == Vzrok.PRIJAVA_GOOGLE_KMALU)) }?.vzrok
 
     /** NALOGA-113: vrstica prvega zaslona za lokalni sprejem klicev (racunalnik ni povezan, Lina je privzeta za klice). */
-    enum class Vrstica { NAPAKA, NADOMESTEK, LOKALNO, BREZ_MOZGANOV, NEZNANO }
+    enum class Vrstica { NAPAKA, NADOMESTEK, LOKALNO, BREZ_MOZGANOV, NEZNANO, PREVERJAM }
 
     /**
      * NALOGA-113: DialerActivity.renderConnection. [pripravljena] = SamostojnaPripravljenost.jePripravljena (shranjena prijava ALI
-     * kljuc); zadnja meritev ([skupno], [vzroki], [nadomestek]) pove, ali klic res ima pot.
+     * kljuc); zadnja meritev ([skupno], [vzroki], [nadomestek]) pove, ali klic res ima pot. [izmerjeno] = meritev je ze bila.
      */
-    fun vrsticaLokalno(pripravljena: Boolean, skupno: Stanje, vzroki: List<Vzrok>, nadomestek: Pot?): Vrstica = when {
+    fun vrsticaLokalno(pripravljena: Boolean, skupno: Stanje, vzroki: List<Vzrok>, nadomestek: Pot?, izmerjeno: Boolean = true): Vrstica = when {
         skupno == Stanje.NAPAKA -> Vrstica.NAPAKA
         // shranjena prijava brez projekta (ali brez kljuca) je »pripravljena«, klic pa nima poti: ni zeleno
         !pripravljena || Vzrok.MOZGANI_NISO_NASTAVLJENI in vzroki -> Vrstica.BREZ_MOZGANOV
+        !izmerjeno -> Vrstica.PREVERJAM
         // NALOGA-113b (CodeRabbit 4): pot klica ni izmerjena - neznano nikoli ni zeleno
-        Vzrok.MOZGANI_NEIZMERJENI in vzroki -> Vrstica.NEZNANO
+        Vzrok.MOZGANI_NEIZMERJENI in vzroki || Vzrok.GOVOR_NEIZMERJEN in vzroki -> Vrstica.NEZNANO
         nadomestek != null -> Vrstica.NADOMESTEK
         else -> Vrstica.LOKALNO
     }
 
     /**
-     * NALOGA-113b: nov shranjen odtis kljuca Gemini, ki ga je zavrnil streznik Live, po izidu poskusa s kljucem [odtisPoskusa]
-     * (odtis, ki ga je klic prebral ob povezavi). null = ni zavrnjenega kljuca.
+     * NALOGA-113b: nov shranjen odtis dostopa (kljuc ali prijava s projektom), ki ga je ob klicu zavrnil streznik, po izidu poskusa z
+     * dostopom [odtisPoskusa] (odtis, ki ga je klic prebral ob povezavi). null = ni zavrnjenega dostopa.
      */
     fun zavrnjenKljucPoIzidu(shranjen: String?, odtisPoskusa: String?, sprejeta: Boolean): String? =
         when {

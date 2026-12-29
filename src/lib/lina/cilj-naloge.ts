@@ -4,7 +4,7 @@
  * Samo cisto pravilo: vezave na izvajalca ni (caka odlocitev lastnika o vodenju agentov, nacrt_nadgradnje_lina.md tocka 1).
  * Nadaljevanje nikoli ne razsiri obsega: velja ista podpisana naloga, potrditve na telefonu ostanejo.
  */
-import { JWT } from "./izhodni-filter.ts";
+import { DODATNI_KLJUCI, JWT, repZa } from "./izhodni-filter.ts";
 
 export const OVIRE = ["dosezeno", "cilj-se-ni-dosezen", "manjka-dokaz", "potrebuje-lastnika", "zunanje-cakanje", "napaka-izvedbe"] as const;
 export type Ovira = (typeof OVIRE)[number];
@@ -77,6 +77,10 @@ export function dokazIzOrodij(dokaz: string, porocilo: string, izidi: readonly s
   });
 }
 
+const REP = repZa("\\[zakrito\\]");
+/** Novo pravilo tece za vsemi starimi, da jim ne vzame besede (prim. DODATNI_KLJUCI). */
+const zakrijDodatne = (besedilo: string): string => besedilo.replace(DODATNI_KLJUCI, "[zakrito]").replace(REP, "$1");
+
 /**
  * Zakrije skrivnosti in domaco pot v besedilu, preden gre k ponudniku modela (drugi pregled 0.2.10, S1). Splosni vzorci: zasebni kljuci PEM,
  * zetoni znanih ponudnikov (sk-, ghp_/github_pat_, AKIA, xox?-, JWT), poverilnice za shemo Bearer/Basic/Token, vrednosti za imeni kot
@@ -85,7 +89,7 @@ export function dokazIzOrodij(dokaz: string, porocilo: string, izidi: readonly s
  * shortcut: seznam vzorcev ni popoln (lasten format zetona ostane viden); ce lastnik zeli vec, naj izklopi oceno izida.
  */
 export function zakrijSkrivnosti(besedilo: string): string {
-  return zakrijZnaneSkrivnosti(besedilo)
+  return zakrijDodatne(zakrijStare(besedilo)
     // 0.2.64: podpis v povezavi (Azure sig, S3, Google Cloud) da dostop vsakomur, ki ima povezavo; gostitelj in pot ostaneta kot dokaz
     .replace(/((?:[?&;]|\\u0026)(?:sig|signature|x-(?:amz|goog)-(?:signature|credential))=)[^&\s"'<>#;]{16,}/gi, "$1[zakrito]")
     .replace(/\b((?:Account|SharedAccess)Key\s*=\s*)[A-Za-z0-9+/=]{16,}/gi, "$1[zakrito]")
@@ -97,7 +101,7 @@ export function zakrijSkrivnosti(besedilo: string): string {
     // »geslo je X« / »password is X«: samo vrednost, ki je videti kot geslo (stevka ali znak, ki ni crka), sicer bi se zakrilo »geslo je napacno«
     .replace(/\b(geslo|password|passwd)(\s+(?:je|is)\s+)([^\s,;]+?)([.)}\]"']*)(?=[\s,;]|$)/gi, (m, ime: string, vmes: string, v: string, konec: string) =>
       ((j) => j.length >= 4 && (/\d/.test(j) || /[^\p{L}\p{N}_.-]/u.test(j)))(v.replace(/[!?:]+$/, "")) ? `${ime}${vmes}[zakrito]${konec}` : m)
-    .replace(/(^|[\s(\[{=:,;"'`<])(?:file:\/\/)?(?:[A-Za-z]:[\\/]+|\/|~[\\/])(?:[^\s\\/"'`<>|]+[\\/]+)+/g, "$1…/");
+    .replace(/(^|[\s(\[{=:,;"'`<])(?:file:\/\/)?(?:[A-Za-z]:[\\/]+|\/|~[\\/])(?:[^\s\\/"'`<>|]+[\\/]+)+/g, "$1…/"));
 }
 
 /**
@@ -106,6 +110,10 @@ export function zakrijSkrivnosti(besedilo: string): string {
  * model potrebuje za naslednji klic.
  */
 export function zakrijZnaneSkrivnosti(besedilo: string): string {
+  return zakrijDodatne(zakrijStare(besedilo));
+}
+
+function zakrijStare(besedilo: string): string {
   return besedilo
     // naloga 45: tudi OpenPGP (»PRIVATE KEY BLOCK«), sicer bi zasebni kljuc gpg sel v izid nezakrit
     .replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|$)/g, "[zakrit zasebni kljuc]")
