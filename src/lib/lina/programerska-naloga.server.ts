@@ -36,6 +36,8 @@ const NAJVEC_DATOTEK = 10;
 /** NALOGA-100c A8: odgovor modela (maxTokens 4000 ~ 16 000 znakov) in najvecja datoteka sta usklajena - datoteke, ki je model ne more vrniti cele, ni. */
 export const NAJVEC_ZNAKOV_ODGOVORA = 16_000;
 export const NAJVEC_ZNAKOV_DATOTEKE = NAJVEC_ZNAKOV_ODGOVORA;
+/** Privzeta meja vhoda: najstrozji klicatelj (naloga s telefona, asistent-streznik.server.ts). */
+const NAJVEC_VHODA_NALOGE = 24_000;
 const ROK_PREIZKUSOV_MS = 120_000;
 /** Meja kopice V8 za preizkuse (MB); skupaj z rokom in peskovnikom. */
 export const MEJA_KOPICE_MB = 512;
@@ -138,6 +140,8 @@ export type OdvisnostiNaloge = {
   model: (sistem: string, besedilo: string) => Promise<OdgovorModela>;
   /** Ime modela za porocilo. */
   imeModela?: string;
+  /** Koliko znakov besedila `model` poslje ponudniku; daljse bi ta tiho odrezal. Privzeto NAJVEC_VHODA_NALOGE. */
+  najvecVhoda?: number;
   /** Zagon preizkusov v omejeni mapi; privzeto node --test v peskovniku. */
   zazeni?: (mapa: string, datoteke: string[]) => Promise<IzidZagona | { napaka: string }>;
   /** NALOGA-100c A17: poskusni zagon peskovnika PRED prvim klicem modela; vrne vzrok ali null. Privzeto samo s privzetim zagonom. */
@@ -413,12 +417,20 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
   let ustavljeno: string | null = preveri ? await preveri() : null;
   const navodiloModela = brezTestov ? NAVODILO_DATOTEK : NAVODILO_PROGRAMERKE;
   for (let obrat = 1; obrat <= meja && !ustavljeno; obrat++) {
-    obratov = obrat;
     const trenutne = [...datoteke].map(([ime, v]) => `=== DATOTEKA: ${ime} ===\n${v}=== KONEC ===`).join("\n");
     const besedilo = obrat === 1
       ? `Naloga lastnika:\n${ciljZaModel(naloga)}`
       // NALOGA-100c A8: padci in navodilo PRED datotekami (rezanje vhoda pri najvecVhoda odreze konec datotek, ne navodila)
       : `Naloga lastnika:\n${ciljZaModel(naloga)}\n\n${povratna}\n${brezTestov ? "Popravi datoteke in vrni celotne popravljene bloke." : "Popravi KODO tako, da preizkusi uspejo (pričakovanj v preizkusih ne spreminjaj, razen če so v nasprotju z nalogo). Vrni celotne popravljene datoteke."}\n\nTrenutne datoteke:\n${trenutne}`;
+    // odrezane datoteke bi model vrnil kot cele in z njimi prepisal kodo; ponudnik reze sele po izhodnem filtru, ta lahko besedilo podaljsa
+    const znakov = Math.max(besedilo.length, filtrirajIzhod(besedilo, { vsebinaKlica: false }).besedilo.length), mejaVhoda = odv.najvecVhoda ?? NAJVEC_VHODA_NALOGE;
+    if (znakov > mejaVhoda) {
+      ustavljeno = odv.en
+        ? `the task and the files together are too long for the model (${znakov} characters, limit ${mejaVhoda}), so it would get them cut off; split the task into smaller ones`
+        : `naloga in datoteke so skupaj predolge za model (${znakov} znakov, meja ${mejaVhoda}), zato bi jih dobil odrezane; nalogo razdeli na manjše`;
+      break;
+    }
+    obratov = obrat;
     // oznako je v nalogo zapisal lastnik (»geslo nadomesti z [GESLO]«) in v pozivu ni nic zakrito: tudi vsaka oznaka v odgovoru je dobesedna
     const dobesedne = steviloOznak(naloga) > 0 && !zakrijeVrednost(besedilo);
     const r = await odv.model(navodiloModela, besedilo);

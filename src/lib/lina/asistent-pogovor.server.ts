@@ -1605,7 +1605,7 @@ async function asistentPogovorNotranji(
   // paket, n8n, delovna kopija ...) se ob ponovitvi ne izvede (sicer bi stari »da« potrdil predlog, ki ga lastnik ni videl)
   // Odkljukana tocka (»- [x] …«) je opravljena: iz nje ne nastane ne ukaz ne rutina ne vnos ne naloga; model, zapis in cilj naloge dobijo celo sporocilo.
   // Povsem odkljukan seznam gre samo modelu, izrecen zagon naloge pa pove, da ni kaj zaceti.
-  const { odprtiDel, UKAZ_ZAGON_NALOGE_RE, VSE_ODKLJUKANO } = await import("./projekt.ts");
+  const { NAJVEC_NAROCILA, odprtiDel, UKAZ_ZAGON_NALOGE_RE, VSE_ODKLJUKANO } = await import("./projekt.ts");
   const { odprto, koncano } = odprtiDel(besedilo.trim()), zaUkaz = koncano ? "" : odprto.slice(0, MEJA_BESEDILA);
   if (vsiliKandidat === undefined && koncano && UKAZ_ZAGON_NALOGE_RE.test(besedilo)) return zakljuci(VSE_ODKLJUKANO[(await razresiJezikUporabnika(root)) === "en" ? "en" : "sl"]);
   if (vsiliKandidat === undefined && !koncano) {
@@ -1725,7 +1725,8 @@ async function asistentPogovorNotranji(
   // NALOGA-100a (lastnik 30. 11. 2026: »Lina mora nalogo izvesti sama«): programerska naloga (TS/JS s preizkusi) ali neposredna priprava datotek v ~/Lina-naloge/...
   const zaznana = zaznajProgramerskoNalogo(novo) ?? (!lastnikZahtevaZunanjegaAgenta(novo) ? zaznajDatotecnoNalogo(novo) : null);
   // bližnjica dela samo v novi ali prazni mapi; v mapi z vsebino, ki jo je lastnik povedal, dela orkestrator po naročilu
-  const programerska = zaznana?.mapa && (await readdir(zaznana.mapa.replace(/^~(?=\/)/, homedir())).catch(() => [])).length ? null : zaznana;
+  // bliznjica dobi celo nalogo (odprta tocka je lahko za mejo klepeta); nad mejo narocila jo vodi orkestrator, ki mejo pove
+  const programerska = celo.length > NAJVEC_NAROCILA || zaznana?.mapa && (await readdir(zaznana.mapa.replace(/^~(?=\/)/, homedir())).catch(() => [])).length ? null : zaznana;
   // brez ponudnika, a s svetovalcem-vodjo: bližnjica ga ne zna uporabiti, naloga gre k orkestratorju (vodi in dela z orodji)
   // lastnik 19. 12. 2026: enako ob Vertexu brez veljavne prijave Google (bližnjica bi končala z napako prijave); orkestrator nalogo ob
   // napaki prijave preda svetovalcu in pove obvestilo. Stanje prijave se pred odločitvijo izmeri (žeton v pomnilniku ali ena pridobitev z rokom).
@@ -1750,12 +1751,13 @@ async function asistentPogovorNotranji(
     }
     if (!kandidat) return zakljuci(await razlogBrezAsistentke(root));
     const m = brezBrezplacnih(kandidat);
-    const model = (system: string, text: string) => callProvider({ ...m, text, system, maxTokens: 4000, najvecZnakov: NAJVEC_ZNAKOV_ODGOVORA, najvecVhoda: 30_000, vsebinaKlica: false, timeoutMs: 120_000 });
+    const najvecVhoda = Math.min(NAJVEC_ZNAKOV_VHODA, 30_000 + zaVhod.length);
+    const model = (system: string, text: string) => callProvider({ ...m, text, system, maxTokens: 4000, najvecZnakov: NAJVEC_ZNAKOV_ODGOVORA, najvecVhoda, vsebinaKlica: false, timeoutMs: 120_000 });
     const en = (await razresiJezikUporabnika(root)) === "en";
-    return zakljuci(await zacniProgramerskoNalogo(root, celo.slice(0, MEJA_BESEDILA), programerska, { imeModela: m.model, model, en }, (b) => dodajSporociloLine(root, b, { izVirov: true })));
+    return zakljuci(await zacniProgramerskoNalogo(root, celo, programerska, { imeModela: m.model, model, en, najvecVhoda }, (b) => dodajSporociloLine(root, b, { izVirov: true })));
   }
   // Neposreden zagon Lininega avtonomnega orkestratorja prek plasti Projekt (ena vrata: razvrstiNamero + deterministična pot)
-  const [{ jeCistUkaz, jeNeposrednoDeloVOrkestratorju }, { ciljIzUkazaZagona, NAJVEC_NAROCILA, razvrstiNamereZRazlogom }] = await Promise.all([
+  const [{ jeCistUkaz, jeNeposrednoDeloVOrkestratorju }, { ciljIzUkazaZagona, razvrstiNamereZRazlogom }] = await Promise.all([
     import("./hiter-zagon-orkestratorja.server.ts"),
     import("./projekt.ts"),
   ]);

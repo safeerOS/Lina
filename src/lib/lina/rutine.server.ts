@@ -816,12 +816,14 @@ export async function rutinaIzBesed(
   }
   const navodilo = celo.normalize("NFC").trim();
   if (navodilo.length > NAJVEC_ZNAKOV_CILJA) return { besedilo: en ? `Routine instructions can have at most ${NAJVEC_ZNAKOV_CILJA} characters; please shorten it. Nothing was saved.` : `Navodilo rutine ima lahko največ ${NAJVEC_ZNAKOV_CILJA} znakov; prosim, skrajšaj ga. Nič ni shranjeno.` };
-  const samoPovej = SAMO_POROCAJ.test(navodilo) || (PREGLED.test(navodilo) && samoBere(navodilo)) || (samoObSpremembi(navodilo) && samoBere(navodilo.replace(SE_SPREMENI, "se$1 drugače")));
+  // nacin in »zdaj« povejo samo odprte tocke (prepovedi med opravljenimi seznama ne prepoznajo, takrat je `besedilo` celo)
+  const odprto = besedilo.normalize("NFC").trim();
+  const samoPovej = SAMO_POROCAJ.test(odprto) || (PREGLED.test(odprto) && samoBere(odprto)) || (samoObSpremembi(odprto) && samoBere(odprto.replace(SE_SPREMENI, "se$1 drugače")));
   try {
     const { rutina } = await dodajRutino(root, { navodilo, urnik, samoPovej, lastnik });
     const r = razumiPonavljanje(besedilo);
     const privzeta = urnik.vrsta === "dnevno" && (!uraPovedana || (r.izid === "urnik" && r.urnik.vrsta === "dnevno" && r.urnik.privzeta)) ? `${urnik.ura}.${String(urnik.minuta).padStart(2, "0")}` : "";
-    const zdaj = ZDAJ.test(navodilo);
+    const zdaj = ZDAJ.test(odprto);
     return {
       rutina,
       besedilo: en

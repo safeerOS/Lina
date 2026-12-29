@@ -508,11 +508,11 @@ async function vOknu(k: Kontekst, u: VOknu): Promise<IzidLokalnega> {
   return { ok: true, rezultat: `Vpisala sem ${vpisanih} znakov v okno pod Lino.` };
 }
 
-/** Okna upravljalnika (_NET_CLIENT_LIST_STACKING, od spodaj navzgor), desetiski id; [] = seznama ni. */
-async function idjiOken(k: Kontekst): Promise<string[]> {
+/** Okna upravljalnika (_NET_CLIENT_LIST_STACKING, od spodaj navzgor), desetiski id; [] = ni oken, null = seznama ni mogoce prebrati. */
+async function idjiOken(k: Kontekst): Promise<string[] | null> {
   const xp = k.program("xprop");
   const seznam = xp ? await k.izvedi(xp, ["-root", "_NET_CLIENT_LIST_STACKING"], { timeout: 5000, env: k.ozkoOkolje() }).then((r) => k.besedilo(r.stdout)).catch(() => "") : "";
-  return [...seznam.matchAll(/0x[0-9a-fA-F]{1,10}/g)].map((m) => String(parseInt(m[0], 16)));
+  return seznam.includes("window id #") ? [...seznam.matchAll(/0x[0-9a-fA-F]{1,10}/g)].map((m) => String(parseInt(m[0], 16))) : null;
 }
 
 /** Lastnik program vidi sam, zato na odgovor ne caka dolgo; na Lininem zaslonu velja daljsi rok peskovnika. */
@@ -556,7 +556,7 @@ export async function zazeniNaZaslonu(k: Kontekst, odv: OdvisnostiLokalnih, caka
   // rok klicatelja velja Lininemu zaslonu: zanka tam caka tudi 90 s
   for (const rok = performance.now() + Math.min(odv.rokOkna ?? ROK_OKNA_MS, ROK_OKNA_MS); ; await pocakajPrivzeto(200)) {
     // aktivnega okna pred zagonom ni bilo mogoce prebrati: odloca samo seznam oken, ce je
-    if (((prej || !prejOkna.length) && (await novoAktivno())) || (prejOkna.length && (await idjiOken(k)).some((id) => !prejOkna.includes(id)))) return { ok: true };
+    if (((prej || !prejOkna?.length) && (await novoAktivno())) || (prejOkna && (await idjiOken(k))?.some((id) => !prejOkna.includes(id)))) return { ok: true };
     if (performance.now() >= rok) return { ok: true, brezOkna: true };
   }
 }
@@ -820,7 +820,7 @@ async function prekrito(k: Kontekst, xid: string): Promise<string | null> {
   const g = await k.obsegOkna(xid);
   if (!g) return "Velikosti okna ni mogoče ugotoviti (xwininfo).";
   const beri = (args: string[]) => k.izvedi(xp, args, { timeout: 5000, env: k.ozkoOkolje() }).then((r) => k.besedilo(r.stdout)).catch(() => "");
-  const idji = await idjiOken(k);
+  const idji = (await idjiOken(k)) ?? [];
   const i = idji.indexOf(xid);
   if (i < 0) return "Okna ni na seznamu upravljalnika oken, zato Lina ne ve, ali ga kaj prekriva.";
   for (const id of idji.slice(i + 1)) {

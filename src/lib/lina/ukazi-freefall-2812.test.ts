@@ -3,7 +3,7 @@
  * strani, manjkajoce fraze, lokalni prepis ob napaki oblaka in »Odprla sem« sele ob vidnem oknu. Namizje, govor in omrezje so lazni.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, afterEach, describe, it } from "node:test";
@@ -40,7 +40,7 @@ const anglesko = (dir: string) => writeJson(dir, "jezik-vmesnika.json", { izbira
 type Element = { id: string; vloga: string; ime: string; obseg: number[]; dejanja?: string[]; stanje?: string[] };
 const gumb = (id: string, ime: string, o: Partial<Element> = {}): Element => ({ id, vloga: "push button", ime, obseg: [310, 194, 180, 64], dejanja: ["press"], ...o });
 const LINA = "100", UREJEVALNIK = "200";
-type Namizje = { drevo?: Element[]; prekinjeno?: string; programi?: Program[]; xdg?: string; /** Zaporedja branj, zadnje ostane. */ aktivna?: string[]; naslovi?: string[]; skladi?: string[][]; /** Program, ki se res zazene namesto laznega zagona. */ zagon?: string };
+type Namizje = { drevo?: Element[]; prekinjeno?: string; programi?: Program[]; xdg?: string; /** Zaporedja branj, zadnje ostane. */ aktivna?: string[]; naslovi?: string[]; skladi?: Array<string[] | null>; /* null = seznama ni mogoce prebrati */ /** Program, ki se res zazene namesto laznega zagona. */ zagon?: string };
 
 /** Okno Line (100) nad urejevalnikom (200); nic se ne odpre in ne klikne. */
 function namizje(o: Namizje = {}) {
@@ -58,7 +58,10 @@ function namizje(o: Namizje = {}) {
       return ok("");
     }
     if (ime === "xprop") {
-      if (args[0] === "-root") return ok(`_NET_CLIENT_LIST_STACKING(WINDOW): window id # ${beri(skladi).join(", ")}\n`);
+      if (args[0] === "-root") {
+        const sklad = beri(skladi);
+        return ok(sklad ? `_NET_CLIENT_LIST_STACKING(WINDOW): window id # ${sklad.join(", ")}\n` : "_NET_CLIENT_LIST_STACKING:  not found.\n");
+      }
       return ok(args[2] === "_NET_WM_STATE" ? "_NET_WM_STATE(ATOM) = \n" : urejevalnik ? 'WM_CLASS(STRING) = "xed", "Xed"\n' : 'WM_CLASS(STRING) = "lina", "Lina"\n');
     }
     if (ime === "xwininfo") return ok("  Absolute upper-left X:  100\n  Absolute upper-left Y:  100\n  Width: 600\n  Height: 400\n");
@@ -266,6 +269,99 @@ describe("1: seznam opravil s kljukicami", () => {
     assert.equal(pozivi.length, 2, "po popravku en preizkus zadosca, 50 jih je bilo opravljenih");
   });
 
+  it("dolg seznam: programerska bliznjica iz pogovora dobi celo nalogo, tudi odprto tocko za mejo klepeta", async () => {
+    const [{ asistentPogovor }, { setupOwner }, pr, { izberiModelPogovora, shraniKljucAsistentke }] = await Promise.all([
+      import("./asistent-pogovor.server.ts"), import("./auth.server.ts"), import("./programerska-naloga.server.ts"), import("./keys.server.ts")]);
+    const root = mapa(), token = await setupOwner("geslo-test-1234", root), pozivi: string[] = [];
+    await shraniKljucAsistentke({ key: "sk-or-v1-izmisljen-test-kljuc-0003", model: "anthropic/claude-sonnet-4.5", provider: "openrouter", soglasje: true }, token, root);
+    await izberiModelPogovora({ provider: "openrouter", model: "anthropic/claude-sonnet-4.5" }, token, root);
+    globalThis.fetch = (async () => new Response("{}", { status: 500 })) as typeof fetch;
+    const naloga = `Napiši program v TypeScriptu s preizkusi:\n- [ ] Dodaj razčlenjevalnik datumov\n${seznam(80, () => "- [x]")}\n- [ ] Dodaj izpis v obliki CSV`;
+    assert.ok(naloga.indexOf("CSV") > 2000, "predpogoj");
+    pr.nastaviProgramerskoNalogoZaPreizkus({
+      dom: mapa(), preveriPeskovnik: async () => null, odpriUrejevalnik: async () => false, meje: async () => ({ prepovedane: [], podatki: path.join(KOREN, "podatki") }),
+      model: async (_s, b) => { pozivi.push(b); return { ok: false, sporocilo: "konec" }; },
+    });
+    try {
+      await asistentPogovor(naloga, token, root, undefined, undefined, undefined, undefined, false, true, true, namizje().odv);
+      await pr.pocakajProgramerskoNalogo(root);
+    } finally {
+      pr.nastaviProgramerskoNalogoZaPreizkus(null);
+    }
+    assert.ok(pozivi[0]?.includes(naloga), `model ni dobil cele naloge: ${pozivi[0]?.length}`);
+  });
+
+  /** Pogovor do programerske bliznjice s pravim klicem ponudnika (lazen je samo fetch), da velja prava meja vhoda. */
+  const bliznjica = async (naloga: string) => {
+    const [{ asistentPogovor }, { setupOwner }, pr, { orkestrator }, { izberiModelPogovora, shraniKljucAsistentke }] = await Promise.all([
+      import("./asistent-pogovor.server.ts"), import("./auth.server.ts"), import("./programerska-naloga.server.ts"), import("./orkestrator.server.ts"), import("./keys.server.ts")]);
+    const root = mapa(), token = await setupOwner("geslo-test-1234", root), pozivi: string[] = [];
+    await shraniKljucAsistentke({ key: "sk-or-v1-izmisljen-test-kljuc-0003", model: "anthropic/claude-sonnet-4.5", provider: "openrouter", soglasje: true }, token, root);
+    await izberiModelPogovora({ provider: "openrouter", model: "anthropic/claude-sonnet-4.5" }, token, root);
+    (orkestrator(root) as unknown as { teci: () => Promise<void> }).teci = async () => undefined;
+    const datoteka = `import { it } from "node:test";\n${"// vrstica kode\n".repeat(800)}it("zadnja", () => undefined);\n`;
+    globalThis.fetch = (async (_u: unknown, init?: RequestInit) => {
+      const vhod = (JSON.parse(String(init?.body ?? "{}")) as { messages?: Array<{ content: string }> }).messages?.at(-1)?.content ?? "";
+      if (vhod.startsWith("Naloga lastnika:")) pozivi.push(vhod);
+      return new Response(JSON.stringify({ choices: [{ message: { content: `=== DATOTEKA: a.test.ts ===\n${datoteka}=== KONEC ===` }, finish_reason: "stop" }] }), { status: 200 });
+    }) as typeof fetch;
+    pr.nastaviProgramerskoNalogoZaPreizkus({
+      // svoj dom: privzeta mapa naloge je poimenovana po sekundi, druga naloga v isti sekundi bi bila zavrnjena
+      dom: mapa(), preveriPeskovnik: async () => null, odpriUrejevalnik: async () => false, meje: async () => ({ prepovedane: [], podatki: path.join(KOREN, "podatki") }),
+      zazeni: async () => (pozivi.length < 2 ? { izpis: "not ok 1 - a\n  type: 'test'\n# tests 1\n# pass 0\n# fail 1\n", koda: 1 } : { izpis: "ok 1 - a\n  type: 'test'\n# tests 1\n# pass 1\n# fail 0\n", koda: 0 }),
+    });
+    try {
+      const odgovor = (await asistentPogovor(naloga, token, root, undefined, undefined, undefined, undefined, false, true, true, namizje().odv)).zgodovina.at(-1)?.besedilo ?? "";
+      return { izid: await pr.pocakajProgramerskoNalogo(root), pozivi, datoteka, odgovor };
+    } finally {
+      pr.nastaviProgramerskoNalogoZaPreizkus(null);
+    }
+  };
+  const dolga = (tock: number) => `Napiši program v TypeScriptu s preizkusi:\n- [ ] Dodaj razčlenjevalnik datumov\n${seznam(tock, () => "- [x]")}\n- [ ] Dodaj izpis v obliki CSV`;
+
+  it("dolga naloga: v popravnem krogu model dobi celo nalogo in cele datoteke", async () => {
+    const naloga = dolga(850), { pozivi, datoteka, odgovor } = await bliznjica(naloga);
+    assert.ok(naloga.length > 20_000 && naloga.length <= 24_000 && naloga.length + datoteka.length > 30_000, `predpogoj ${naloga.length} ${datoteka.length}`);
+    assert.equal(pozivi.length, 2, odgovor);
+    assert.ok(pozivi[1]!.includes(naloga), "cela naloga");
+    assert.ok(pozivi[1]!.endsWith(`=== DATOTEKA: a.test.ts ===\n${datoteka}=== KONEC ===`), `datoteka je odrezana: ${pozivi[1]!.length}`);
+  });
+
+  it("naloga nad mejo narocila ne gre po programerski bliznjici", async () => {
+    const naloga = dolga(1000);
+    assert.ok(naloga.length > 24_000, `predpogoj ${naloga.length}`);
+    const { izid, pozivi, odgovor } = await bliznjica(naloga);
+    assert.deepEqual([izid, pozivi.length], [null, 0], odgovor);
+  });
+
+  /** Dva kroga brez pogovora: model vrne dve datoteki (vsaka pod mejo ene datoteke), prvi tek preizkusov pade. */
+  const dvaKroga = async (vrstic: number, o: { najvecVhoda?: number; en?: boolean } = {}) => {
+    const { izvediProgramerskoNalogo } = await import("./programerska-naloga.server.ts");
+    const kam = mapa(), datoteka = `import { it } from "node:test";\n${"// vrstica kode\n".repeat(vrstic)}it("zadnja", () => undefined);\n`, pozivi: string[] = [];
+    let teki = 0;
+    const izid = await izvediProgramerskoNalogo("Napiši program v TypeScriptu s preizkusi", kam, {
+      ...o, zazeni: async () => (++teki < 2 ? { izpis: "not ok 1 - a\n  type: 'test'\n# tests 1\n# pass 0\n# fail 1\n", koda: 1 } : { izpis: "ok 1 - a\n  type: 'test'\nok 2 - b\n  type: 'test'\n# tests 2\n# pass 2\n# fail 0\n", koda: 0 }),
+      model: async (_s, b) => { pozivi.push(b); return { ok: true, text: ["a", "b"].map((i) => `=== DATOTEKA: ${i}.test.ts ===\n${datoteka}=== KONEC ===`).join("\n") }; },
+    });
+    return { izid, pozivi, datoteka, naDisku: ["a", "b"].map((i) => readFileSync(path.join(kam, `${i}.test.ts`), "utf8")) };
+  };
+
+  it("popravni krog nad mejo vhoda: model ne dobi odrezanih datotek, lastnik izve zakaj", async () => {
+    for (const [en, razlog] of [[false, /Ustavljeno: naloga in datoteke so skupaj predolge za model/], [true, /Stopped: the task and the files together are too long for the model/]] as const) {
+      const { izid, pozivi, datoteka, naDisku } = await dvaKroga(850, { en });
+      assert.deepEqual([pozivi.length, izid.uspelo, izid.obratov, naDisku], [1, false, 1, [datoteka, datoteka]]);
+      assert.match(izid.besedilo, razlog);
+    }
+  });
+
+  it("popravni krog pod mejo vhoda tece kot doslej, tudi z visjo mejo klicatelja", async () => {
+    for (const [vrstic, najvecVhoda] of [[100, undefined], [850, 100_000]] as const) {
+      const { izid, pozivi, datoteka } = await dvaKroga(vrstic, { najvecVhoda });
+      assert.deepEqual([pozivi.length, izid.uspelo], [2, true], izid.besedilo);
+      assert.ok(pozivi[1]!.endsWith(`=== DATOTEKA: b.test.ts ===\n${datoteka}=== KONEC ===`));
+    }
+  });
+
   it("nacrt z vec kot 6 koraki lastnik lahko preuredi, ne pa podaljsa", async () => {
     const { nastaviKorake, odpriProjekt } = await import("./projekt.server.ts");
     const root = mapa(), p = await odpriProjekt(root, seznam(8), { delovnaMapa: root });
@@ -280,6 +376,9 @@ describe("1: seznam opravil s kljukicami", () => {
     const root = mapa(), shrani = async (b: string) => (await rutinaIzBesed(root, odprtiDel(b).odprto, { celo: b }))?.rutina?.navodilo;
     for (const b of ["Vsak dan ob 7h pripravi poročilo o strani.\n- [x] Nikoli ne pošiljaj pošte", `- [x] ${GLAVA}\n- [ ] Preveri stran primer.si vsak dan ob 7h`]) assert.equal(await shrani(b), b);
     assert.equal(await shrani(`- [x] ${STARA}\n- [ ] ${NOGA}\n- [ ] ${MENI}`), undefined, "urnik opravljene tocke");
+    const b = "- [x] Popravi check-in obrazec zdaj\n- [ ] Ustvari poročilo vsak dan ob 8h", r = await rutinaIzBesed(mapa(), odprtiDel(b).odprto, { celo: b });
+    assert.equal(r?.rutina?.samoPovej, false, "opravljena tocka ne naredi rutine samo porocevalne");
+    assert.doesNotMatch(r!.besedilo, /Zdaj je nisem zagnala/);
   });
 
   it("naloga iz pogovora: vse odkljukano ne zacne nicesar in to pove; sicer koraki samo iz odprtega, cilj in dovoljenje iz celega", async () => {
@@ -637,7 +736,7 @@ describe("6: »Odprla sem« sele, ko je okno res vidno", () => {
       ["drugo okno pride v ospredje", { aktivna: [LINA, "300"] }, true],
       ["novo okno v ozadju", { skladi: [["0xc8", "0x64"], ["0x190", "0xc8", "0x64"]] }, true],
       ["okno se je samo zaprlo", { skladi: [["0xc8", "0x64"], ["0x64"]] }, false],
-      ["seznama na zacetku ni bilo", { skladi: [[], ["0xc8", "0x64"]] }, false],
+      ["seznama na zacetku ni bilo", { skladi: [null, ["0xc8", "0x64"]] }, false],
       ["aktivnega okna za hip ni", { aktivna: [LINA, ""] }, false],
       ["v naslovu se spremeni samo stevec", { naslovi: ["Pošta", "(1) Pošta", "(2) Pošta"] }, false],
       ["v naslovu tece cas predvajanja", { naslovi: ["Film 0:01", "Film 0:02", "Film 0:03"] }, false],
@@ -665,6 +764,8 @@ describe("6: »Odprla sem« sele, ko je okno res vidno", () => {
     assert.deepEqual(await brez(["xdotool", "xprop"], {}), [odpiram, true]);
     assert.equal((await brez(["xprop"], { aktivna: [LINA, "400"] }))[0], odprla);
     assert.equal((await brez(["xdotool"], { skladi: [["0xc8", "0x64"], ["0x190", "0xc8", "0x64"]] }))[0], odprla);
+    assert.equal((await brez(["xdotool"], { skladi: [[], ["0x190"]] }))[0], odprla, "prvo okno po praznem seznamu");
+    assert.equal((await brez(["xdotool"], { skladi: [null, ["0x190"]] }))[0], odpiram, "neprebran seznam ni prazen seznam");
   });
 
   it("program se ne zazene: napaka, tudi ce se medtem pokaze novo okno", async () => {
