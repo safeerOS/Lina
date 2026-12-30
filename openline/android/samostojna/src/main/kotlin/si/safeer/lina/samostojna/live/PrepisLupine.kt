@@ -78,20 +78,37 @@ class PrepisLupine(private val naOdpoved: (String) -> Unit = {}) : PrepisKlica, 
     private var poslusalec: PrepisKlica.Poslusalec? = null
     private var poslji: ((String) -> Unit)? = null
 
+    /** Ukazi gredo v vrstnem redu prijav: posilja jih ena nit naenkrat, zunaj zaklepa. Sicer zapoznel konec ustavi nov klic. */
+    private val ukazi = ArrayDeque<Pair<(String) -> Unit, Boolean>>()
+    private var posiljam = false
+
     override fun zacni(poslusalec: PrepisKlica.Poslusalec) {
-        val poslji = synchronized(this) { this.poslusalec = poslusalec; poslji } ?: return
+        synchronized(this) { this.poslusalec = poslusalec; poslji?.also { ukazi.addLast(it to true) } } ?: return
         poslusalec.zahtevana()
-        poslji(GovorLupine.ukaz(true))
+        izprazni()
     }
 
     override fun koncaj(poslusalec: PrepisKlica.Poslusalec) {
-        synchronized(this) { if (this.poslusalec !== poslusalec) return; this.poslusalec = null; poslji }?.invoke(GovorLupine.ukaz(false))
+        synchronized(this) {
+            if (this.poslusalec !== poslusalec) return
+            this.poslusalec = null
+            poslji?.let { ukazi.addLast(it to false) }
+        }
+        izprazni()
     }
 
     override fun odprto(poslji: (String) -> Unit) {
-        val p = synchronized(this) { this.poslji = poslji; poslusalec } ?: return
+        val p = synchronized(this) { this.poslji = poslji; poslusalec?.also { ukazi.addLast(poslji to true) } } ?: return
         p.zahtevana()
-        poslji(GovorLupine.ukaz(true))
+        izprazni()
+    }
+
+    private fun izprazni() {
+        synchronized(this) { if (posiljam) return; posiljam = true }
+        while (true) {
+            val (poslji, vklop) = synchronized(this) { ukazi.removeFirstOrNull() ?: run { posiljam = false; return } }
+            runCatching { poslji(GovorLupine.ukaz(vklop)) }
+        }
     }
 
     // klici poslusalca so zunaj zaklepa: ta med svojim zaklepom klice zacni in koncaj

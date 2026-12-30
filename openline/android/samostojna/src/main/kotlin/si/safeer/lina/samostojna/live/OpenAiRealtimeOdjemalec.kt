@@ -379,7 +379,7 @@ class OpenAiRealtimeOdjemalec(
 
     /** Brez modela (napaka, 5 s, rok klica): sistemski zapis, napaka in HANGUP enkrat in samo za klic [st]. */
     private fun prekiniBrezModela(st: Long, napaka: String, povzetek: String, smeDrugaPot: Boolean = true) {
-        val (prekini, rezerva) = synchronized(zaklep) {
+        val (prekini, rezerva, predaja) = synchronized(zaklep) {
             if (st != stKlica || prekinjen || zaprt || slovoKonec) return // po slovesu klic konca casovnik (sproziKonec)
             // zadrzan klic: klicatelj caka, zato ne premor poti ne prekinitev
             if (zadrzanOd > 0L) { izgubljena = true; ws = null; return }
@@ -390,11 +390,11 @@ class OpenAiRealtimeOdjemalec(
                 zaporedniNeuspehi++
                 premorDo = ura() + (300_000L shl (zaporedniNeuspehi - 1).coerceAtMost(3)).coerceAtMost(1_800_000L)
             }
-            (prekiniTaKlic ?: {}) to rezervaTaKlic.takeIf { smeDrugaPot }
+            // predaja v istem zaklepu kot povratna klica: nov klic med zapisom spodaj ne sme podtakniti svoje seje
+            Triple(prekiniTaKlic ?: {}, rezervaTaKlic.takeIf { smeDrugaPot }, seja?.let { PredajaKlica(it, samoPozdrav = cakaKlicatelja, klicOd = klicOd) })
         }
         dnevnik.sistemskiZapis(povzetek)
         runCatching { naNapako?.invoke(napaka) }
-        val predaja = synchronized(zaklep) { seja?.let { PredajaKlica(it, samoPozdrav = cakaKlicatelja, klicOd = klicOd) } }
         val predan = runCatching { rezerva?.invoke(predaja) }.getOrNull() == true
         if (predan) synchronized(zaklep) { if (st == stKlica) seja = null } // isti klic zapise pot, ki ga je prevzela
         else if (smeDrugaPot) predaja?.seja?.brezGlasu()

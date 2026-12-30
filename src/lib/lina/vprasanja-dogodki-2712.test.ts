@@ -7,6 +7,7 @@ import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import * as S from "./vprasanja-agentov.server.ts";
 import * as V from "./vprasanja-agentov.ts";
 
@@ -204,7 +205,7 @@ test("D: odgovori samo lastnik ali podpisana naprava - odjemalec MCP prek shramb
     S.prekliciVprasanjeVLini(root, a.id);
   });
   // varuh uvozov: streznik MCP in njegova izvedba ne poznata poti odgovora
-  const mapa = path.dirname(new URL(import.meta.url).pathname);
+  const mapa = path.dirname(fileURLToPath(import.meta.url));
   const mcp = (await readdir(mapa)).filter((d) => /^lina-mcp.*\.ts$/.test(d) && !d.includes(".test."));
   assert.ok(mcp.length > 0);
   for (const d of mcp) assert.doesNotMatch(await readFile(path.join(mapa, d), "utf8"), /odgovoriNaVprasanje|odgovorVprasanja|telefonOdgovor|zapriOdgovorjenoDrugje/, d);
@@ -273,7 +274,7 @@ test("B (streznik): okno dobi ID-je cakajocih VSEH vrst (tudi zanke zaslona) bre
 });
 
 test("Grok 11: dostava potrditev ne gre skozi pravilo »racunalnik aktiven -> samo tja« (odlociObvestilo)", async () => {
-  const mapa = path.dirname(new URL(import.meta.url).pathname);
+  const mapa = path.dirname(fileURLToPath(import.meta.url));
   for (const d of ["vprasanja-agentov.server.ts", "vprasanja-agentov.ts", "zaslon-telefon.server.ts"]) assert.doesNotMatch(await readFile(path.join(mapa, d), "utf8"), /odlociObvestilo|racunalnikAktiven/, d);
   // telefon caka in dobi vprasanje ne glede na to, ali okno racunalnika hkrati caka (oba sta zbujena z istim dogodkom)
   await zRoot(async (root) => {

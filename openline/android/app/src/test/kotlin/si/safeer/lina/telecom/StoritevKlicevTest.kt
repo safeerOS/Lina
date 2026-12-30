@@ -722,10 +722,12 @@ class StoritevKlicevTest {
                 }
                 pocakaj("pozdrav") { okvirjev.get() > 0 }
                 Mockito.verify(k.c).answer(anyInt())
+                // meja pred prepisom, po koncu pozdrava: odgovor, ki prispe takoj, ne sme steti vanjo
+                var pozdrav = 0
+                pocakaj("konec pozdrava") { pozdrav = okvirjev.get(); Thread.sleep(500); okvirjev.get() == pozdrav }
                 prepis.sporocilo(GovorLupine.sporocilo(GovorLupine.Stanje.BESEDILO, "Povejte, da pridem jutri.", koncno = true))
                 pocakaj("vprasanje ponudniku") { vprasan.isNotEmpty() }
                 assertTrue("Povejte, da pridem jutri." in vprasan.first(), vprasan.first())
-                val pozdrav = okvirjev.get()
                 pocakaj("klicatelj slisi odgovor") { okvirjev.get() > pozdrav }
                 assertEquals(0, koncev, "klicatelj ostane na zvezi")
                 LokalniKrmilnik(c).emitCallRemoved(k.id, k.c)

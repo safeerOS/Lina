@@ -1803,7 +1803,7 @@ export class ZankaZaslona {
      * A in D: potrjen nacrt klikov ali polj obrazca (samo v tem teku in za to smer; nikoli na disku). Vsak naslednji korak gre skozi
      * `naslednjiKorak`; karkoli je drugace, preostanek ugasne in lastnik dobi novo vprasanje.
      */
-    type Nacrt = { ime: "načrt" | "obrazec" | "paket"; /** paket: okno ob potrditvi; z njim se primerja stanje pred vsakim korakom */ drevo?: Drevo; izvori?: ReadonlySet<string>; nacin?: NacinUpravljanja; gen: number; velja: number; kljuc: string; pid: number | undefined; okno: string; koraki: KorakNacrta[]; i: number; dialogi: Set<string> };
+    type Nacrt = { ime: "načrt" | "obrazec" | "paket"; /** paket: okno, kot ga je lastnik videl v vprasanju; z njim se primerja stanje pred vsakim korakom */ drevo?: Drevo; izvori?: ReadonlySet<string>; nacin?: NacinUpravljanja; gen: number; velja: number; kljuc: string; pid: number | undefined; okno: string; koraki: KorakNacrta[]; i: number; dialogi: Set<string> };
     let nacrt: Nacrt | null = null;
     /** Vrstica dnevnika zadnjega koraka iz nacrta (poslano -> izvedeno -> potrjeno); -1 = zadnje dejanje ni bilo iz nacrta. */
     let vrsticaNacrta = -1;
@@ -2711,9 +2711,9 @@ export class ZankaZaslona {
           zadnjeDrevo = po;
           if (predlog && p === "dovoli") {
             // N3 za ves nacrt: vsak prikazan gumb ali polje je tam, kjer in kakrsen je bil v vprasanju
-            const st = predlog.koraki.every((x) => String(isti(po, x.element)?.obseg ?? "ni") === String(x.element.obseg)) ? await naslednjiKorak(predlog.ime === "paket" ? { ...predlog, drevo: po } : predlog, po) : "okno se je po potrditvi spremenilo";
+            const st = predlog.koraki.every((x) => String(isti(po, x.element)?.obseg ?? "ni") === String(x.element.obseg)) ? await naslednjiKorak(predlog.ime === "paket" ? { ...predlog, drevo: d } : predlog, po) : "okno se je po potrditvi spremenilo";
             if (ustavljen()) return;
-            nacrt = { ...predlog, velja: zdaj() + ROK_NACRTA_MS, ...(predlog.ime === "paket" ? { drevo: po } : {}) };
+            nacrt = { ...predlog, velja: zdaj() + ROK_NACRTA_MS, ...(predlog.ime === "paket" ? { drevo: d } : {}) };
             if (typeof st === "string") {
               ugasniNacrt(st);
               continue;

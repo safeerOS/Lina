@@ -527,7 +527,9 @@ async function predvajanjeOdklenjeno(k: Kontekst, u: Extract<UkazNamizja, { vrst
     k.izvedi(gd, ["call", "--session", "--dest", cilj, "--object-path", pot, "--method", metoda, ...args], { timeout: 5000, env }).then((r) => k.besedilo(r.stdout).trim());
   const klic = (cilj: string, pot: string, metoda: string, ...args: string[]) => zazeni(cilj, pot, metoda, ...args).catch(() => null);
   const surova = (ime: string, vmesnik: string, l: string) => klic(ime, POT_MPRIS, "org.freedesktop.DBus.Properties.Get", vmesnik, l);
-  const lastnost = async (ime: string, vmesnik: string, l: string) => /^\(<(['"])(.*)\1>,\)$/s.exec((await surova(ime, vmesnik, l)) ?? "")?.[2] ?? null;
+  // gdbus niz izpise z ubeznicami GVariant (\n, \u001b, \\); brez razclenitve bi v imenu predvajalnika ostale njihove crke
+  const lastnost = async (ime: string, vmesnik: string, l: string) => /^\(<(['"])(.*)\1>,\)$/s.exec((await surova(ime, vmesnik, l)) ?? "")?.[2]
+    ?.replace(/\\(?:u([0-9a-f]{4})|U([0-9a-f]{8})|(.))/gs, (_, u?: string, U?: string, z?: string) => (z === undefined ? String.fromCodePoint(parseInt((u ?? U)!, 16)) : (({ n: "\n", r: "\r", t: "\t", b: "\b", f: "\f", v: "\v", a: "\x07" }) as Record<string, string>)[z] ?? z)) ?? null;
   const stanje = (ime: string) => lastnost(ime, "org.mpris.MediaPlayer2.Player", "PlaybackStatus");
   // identiteta je besedilo tujega programa: v odgovoru je CITAT v narekovajih (brez krmilnih znakov, ubeznic in lastnih narekovajev, skrajsan);
   // brez nje konec imena z vodila

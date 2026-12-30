@@ -46,7 +46,11 @@ type Predvajalnik = { ime: string; stanje: string; identiteta?: string; gluh?: b
   /** stalenId = Next/Previous id pusti (Firefox) in zamenja naslov ali, z menjaUrl, samo xesam:url */
   stalenId?: boolean; url?: string; menjaUrl?: boolean; cakaSkladba?: { id: string; branj: number } };
 /** Niz, kot ga izpise gdbus (GVariant, preverjeno z GLib.Variant.print_): z apostrofom v dvojnih narekovajih, dvojni narekovaj v njih z ubeznico. */
-const gv = (s: string) => (s.includes("'") ? `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"` : `'${s}'`);
+const gv = (s: string) => {
+  const u = s.replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t")
+    .replace(/[\p{Cc}\p{Cf}]/gu, (z) => `\\u${z.codePointAt(0)!.toString(16).padStart(4, "0")}`);
+  return s.includes("'") ? `"${u.replace(/"/g, '\\"')}"` : `'${u}'`;
+};
 function lazno(o: { okna?: Okno[]; brezAktivacije?: boolean; naslovi?: Record<string, string[]>; ravni?: number[]; utisan?: boolean; gluh?: boolean; brezZvoka?: boolean; zaklenjen?: boolean; zaklepDela?: boolean; ohranjevalnik?: boolean; pozeni?: boolean; predvajalniki?: Predvajalnik[]; brezVodila?: boolean; gluhWm?: boolean; /** upravljalnik oken ne odstrani in ne doda povecanja, premik pa izvede */ okvir?: [number, number, number, number]; /** upravljalnik okno postavi toliko pik desno od ukaza */ zamikLege?: number; /** stanje okna (povecano, skrito) se spremeni sele po toliko branjih _NET_WM_STATE */ zakasniWm?: number; gluhMax?: boolean; monitorji?: string[]; povecano?: string[]; /** branja PlaybackStatus odgovorijo sele, ko jih tece toliko hkrati */ hkrati?: number } = {}) {
   // kopije: preizkus sme oknu med ukazom zamenjati pid ali naslov
   const okna = (o.okna ?? [UREJ, BRSK, LINA]).map((w) => ({ ...w }));
@@ -1945,26 +1949,32 @@ describe("krog 4: okna in predvajalniki (pregled Grok), sporočila nejasnih vnos
     }
   });
   it("C5: iztek roka pri Next/Previous -> »ne morem potrditi« (ok), ne »ni sprejel«; napaka vodila ostane zavrnitev; premor po izteku roka pove resnično stanje", async () => {
+    /** Stevec poskusov (ukaz, ki potece, v `klici` ne pride): ponovljen Next bi preskocil dve skladbi. */
     const iztek = (l: ReturnType<typeof lazno>, izvede: boolean) => {
+      const n = { poskusov: 0 };
       l.kavelj.pred = (ime, a) => {
         const m = ime === "gdbus" ? /\.Player\.(Next|Previous|Pause)$/.exec(a.at(-1) ?? "")?.[1] : undefined;
         if (!m) return;
+        n.poskusov++;
         const p = l.predvajalniki[0]!;
         if (izvede && m === "Pause") p.stanje = "Paused";
         else if (izvede) p.skladba = `${p.skladba}x`;
         throw Object.assign(new Error("Command failed: gdbus call"), { killed: true, signal: "SIGTERM" });
       };
+      return n;
     };
     for (const s of ["naslednja pesem", "prejšnja pesem"]) {
       const l = lazno({ predvajalniki: [igra()] });
-      iztek(l, false);
+      const nl = iztek(l, false);
       const i = await reci(await koren(), l, s);
+      assert.equal(nl.poskusov, 1, s);
       assert.equal(i?.ok, true, JSON.stringify(i));
       assert.match(besedilo(i!), /ne morem potrditi, ali se je skladba zamenjala/, s);
       // ukaz je kljub izteku prišel: sprememba skladbe je potrjena
       const d = lazno({ predvajalniki: [igra()] });
-      iztek(d, true);
+      const nd = iztek(d, true);
       assert.match(besedilo((await reci(await koren(), d, s))!), /predvaja (naslednjo|prejšnjo) skladbo/, s);
+      assert.equal(nd.poskusov, 1, s);
       // gdbusov lastni iztek (brez prekinitve procesa)
       const g = lazno({ predvajalniki: [igra()] });
       g.kavelj.pred = (ime, a) => { if (ime === "gdbus" && /\.Player\.(Next|Previous)$/.test(a.at(-1) ?? "")) throw new Error("Error: Timeout was reached"); };
@@ -1979,13 +1989,15 @@ describe("krog 4: okna in predvajalniki (pregled Grok), sporočila nejasnih vnos
       }
     }
     const p = lazno({ predvajalniki: [igra()] });
-    iztek(p, true);
+    const np = iztek(p, true);
     assert.match(besedilo((await reci(await koren(), p, "ustavi predvajanje"))!), /je na premoru/);
+    assert.equal(np.poskusov, 1);
     const q = lazno({ predvajalniki: [igra()] });
-    iztek(q, false);
+    const nq = iztek(q, false);
     const iq = await reci(await koren(), q, "ustavi predvajanje");
     assert.equal(iq?.ok, false);
     assert.match(besedilo(iq!), /še vedno predvaja/);
+    assert.equal(nq.poskusov, 1);
   });
   it("C7: xdotool odpove (izjema) pri pomanjšanju ali obnovi -> odgovor z resničnim stanjem, ne izjema", async () => {
     const r = await koren();

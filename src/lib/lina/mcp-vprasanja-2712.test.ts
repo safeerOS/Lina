@@ -90,14 +90,18 @@ test("MCP: lastnik na racunalniku dovoli; dejanje se izvede enkrat", async () =>
     await S.odgovoriNaVprasanje(root, v.id, "dovoli", v.zgostitev, "lastnik");
     await cakaj(() => stanjePotrditveMcp(root, ukaz).stanje === "izvedeno");
     assert.equal(S.stanjeVprasanjZaRoot(root).vprasanja.find((x) => x.id === v.id)?.stanje, "dovoljeno");
-    assert.equal(lokalniUkazIzBesedila(root, "da, pomočnik", v.predogled)?.vrsta, "sporocilo_mcp");
-    assert.ok(ucinki.length <= 1);
+    await cakaj(() => ucinki.length > 0);
+    assert.deepEqual(ucinki, ["type -"]);
+    const spet = lokalniUkazIzBesedila(root, "da, pomočnik", v.predogled);
+    assert.equal(spet?.vrsta, "sporocilo_mcp");
+    await izvediLokalniUkaz(root, spet!, odv);
+    assert.deepEqual(ucinki, ["type -"], "ponovljena potrditev ne izvede drugic");
   });
 });
 
 test("MCP: fraza v pogovoru zapre kartico in dejanja ne izvede drugic", async () => {
   await zRoot(async (root) => {
-    const { odv } = lazno();
+    const { odv, ucinki } = lazno();
     const { ukaz, vprasanje } = zacni(root, odv);
     await new Promise((r) => setTimeout(r, 2100));
     const u = lokalniUkazIzBesedila(root, "da, pomočnik", vprasanje);
@@ -107,6 +111,10 @@ test("MCP: fraza v pogovoru zapre kartico in dejanja ne izvede drugic", async ()
     const v = S.stanjeVprasanjZaRoot(root).vprasanja.find((x) => x.vrsta === "mcp");
     assert.equal(v?.kdo, "pogovor");
     assert.equal(stanjePotrditveMcp(root, ukaz).stanje, "izvedeno");
+    assert.deepEqual(ucinki, ["type -"]);
+    const spet = lokalniUkazIzBesedila(root, "da, pomočnik", vprasanje);
+    if (spet) await izvediLokalniUkaz(root, spet, odv);
+    assert.deepEqual(ucinki, ["type -"], "ponovljena potrditev ne izvede drugic");
   });
 });
 

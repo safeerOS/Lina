@@ -107,6 +107,18 @@ class BesedilnaPotTest {
         assertEquals(2, d.preizkusov)
     }
 
+    /** Glas odpove med zvonjenjem, medtem ko redni preizkus se caka ponudnika: starejsi preizkus poti ne sme obuditi. */
+    @Test fun `razveljavitev med preizkusom ostane, dokler ne uspe poznejsi`() {
+        d.kljuc(Ponudnik.CLAUDE, d.drugi)
+        val lazni = BesedilnaPot.odgovarja
+        BesedilnaPot.odgovarja = { BesedilnaPot.pozabiPreizkus(c); true }
+        assertFalse(BesedilnaPot.preizkusi(c))
+        assertEquals(Besedilo.NEZNANO, stanje())
+        BesedilnaPot.odgovarja = lazni
+        assertTrue(BesedilnaPot.preizkusi(c))
+        assertEquals(Besedilo.VELJA, stanje())
+    }
+
     @Test fun `neuspel preizkus je napaka telefona, dokler popravek ne uspe`() {
         d.kljuc(Ponudnik.CLAUDE, d.drugi)
         for ((razpoznava, glas) in listOf(Izid.MANJKA to true, Izid.NE_SLISI to true, Izid.DELA to false)) {

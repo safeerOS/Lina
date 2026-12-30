@@ -3,7 +3,7 @@
  * ni bilo. Kratka pot: najdi program po imenu (.desktop), odpri ga ali povej, da ga ni, in predlagaj podobne.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
@@ -590,6 +590,8 @@ for c in sorted(os.listdir(koren)):
       assert.equal(py.status, 0, py.stderr);
       type G = { file: string; exec: string; dbus: boolean; term: boolean; path: string } | null;
       const razlike: string[] = [];
+      // pogoj zgoraj: brez vprasanja samo, ce program res zazene tudi kak sistemski vnos te postavitve
+      const imaSistemskegaTrue = (c: string) => readdirSync(path.join(c, "S", "applications")).some((f) => /^Exec=\/usr\/bin\/true(?: %[fFuU])*$/m.test(readFileSync(path.join(c, "S", "applications", f), "utf8")));
       const stevci = { uporabniskih: 0, brezVprasanja: 0, sPotrditvijo: 0, nejasnih: 0, podmapa: 0 };
       for (let n = 0; n < N; n++) {
         const ime = `c${String(n).padStart(4, "0")}`;
@@ -606,7 +608,7 @@ for c in sorted(os.listdir(koren)):
           if (p.potrditev === undefined) {
             stevci.brezVprasanja++;
             // brez vprašanja sme samo vrhnji uporabniški vnos, ki zažene program sistemskega vnosa (v postavitvi je to /usr/bin/true) brez vodila, terminala in delovne mape
-            if (g.dbus || g.term || g.path || !/^\/usr\/bin\/true(?: %[fFuU])*$/.test(g.exec) || path.dirname(g.file) !== path.join(c, "U", "applications")) napaka("brez potrditve");
+            if (g.dbus || g.term || g.path || !/^\/usr\/bin\/true(?: %[fFuU])*$/.test(g.exec) || path.dirname(g.file) !== path.join(c, "U", "applications") || !imaSistemskegaTrue(c)) napaka("brez potrditve");
             continue;
           }
           stevci.sPotrditvijo++;
@@ -802,7 +804,7 @@ for c in sorted(os.listdir(koren)):
       const r0 = await preberiPrograme([dom, sis], 1, { jezik: "", namizje: "", okolje: { XDG_RUNTIME_DIR: run, XDG_DATA_DIRS: dd } });
       assert.equal(r0.find((q) => q.id === "org.x.Drug")?.potrditev, undefined);
       // sistemska mapa storitev (v lasti sistema) ni uporabniška: storitev v /usr/share ne zahteva potrditve
-      const { readdirSync, statSync } = await import("node:fs");
+      const { statSync } = await import("node:fs");
         const sistemska = "/usr/share/dbus-1/services";
       const prava = (() => { try { return statSync(sistemska).uid !== process.getuid!() ? readdirSync(sistemska).map((f) => /^Name=(\S+)$/m.exec(readFileSync(path.join(sistemska, f), "utf8"))?.[1]).find(Boolean) : undefined; } catch { return undefined; } })();
       if (prava) {
@@ -1059,7 +1061,8 @@ for c in sorted(os.listdir(koren)):
         writeFileSync(path.join(sis, "org.x.Cist.desktop"), "[Desktop Entry]\nType=Application\nName=Cist\nExec=/usr/bin/cist\nDBusActivatable=true\n");
         assert.equal((await preberiPrograme([dom, sis], 1, { jezik: "", namizje: "" }))[0]?.potrditev, undefined, "brez storitve v domu: brez vprašanja");
         writeFileSync(path.join(sv, "a.service"), telo);
-        assert.ok((await preberiPrograme([dom, sis], 1, { jezik: "", namizje: "" }))[0]?.potrditev, opis);
+        const q = (await preberiPrograme([dom, sis], 1, { jezik: "", namizje: "" }))[0];
+        assert.deepEqual([q?.potrditev, q?.nejasno], ["\0", "storitev"], opis);
       } finally {
         rmSync(d, { recursive: true, force: true });
       }

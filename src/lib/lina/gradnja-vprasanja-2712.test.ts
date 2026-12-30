@@ -80,7 +80,8 @@ test("gradnja: dovoljenje s telefona most ne izvede, tudi ce bi ga shramba sprej
     const z = await predlagajGradnjo(e.root, "racunalnik.yml", "dev", e.o);
     const v = S.stanjeVprasanjZaRoot(e.root).vprasanja.find((x) => x.stanje === "caka")!;
     await S.odgovoriNaVprasanje(e.root, v.id, "dovoli", v.zgostitev, "naprava:tel-1");
-    await new Promise((r) => setTimeout(r, 80));
+    // cakanje na NEzeleni ucinek traja toliko kot pri pozitivni poti (2,5 s), da pozna izvedba ne uide
+    for (let i = 0; i < 250 && !e.klici.some((a) => a.includes("workflow run")); i++) await new Promise((r) => setTimeout(r, 10));
     const s = await readJsonFile<{ gradnje: Array<{ id: string; stanje: string }> }>(e.root, DATOTEKA_STANJA);
     assert.equal(s?.gradnje.find((x) => x.id === z!.id)?.stanje, "caka");
     assert.ok(!e.klici.some((a) => a.includes("workflow run")));

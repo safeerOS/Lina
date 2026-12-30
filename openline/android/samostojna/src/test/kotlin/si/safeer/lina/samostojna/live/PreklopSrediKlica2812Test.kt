@@ -430,7 +430,8 @@ class PreklopSrediKlica2812Test {
         k.zvokDokler("seja Gemini") { k.google.odprtij.get() == 1 }
         k.geminiSpregovori()
         assertTrue(k.okvirji.isNotEmpty(), "klicatelj slisi Lino")
-        k.zvokDokler("zvok klicatelja gre modelu") { k.google.poslano.any { "audio/pcm;rate=16000" in it } || k.google.poslano.any { "Lina se predstavi." in it } }
+        k.google.poslusalec!!.onText("""{"serverContent":{"turnComplete":true}}""") // med pozdravom zvok klicatelja ne gre modelu
+        k.zvokDokler("zvok klicatelja gre modelu") { k.google.poslano.any { "audio/pcm;rate=16000" in it } }
         assertEquals(emptyList(), napake)
         k.most.konecKlica()
         assertEquals(0, k.koncev.get()); assertEquals(1, k.klici().size); assertEquals(0, k.brezGlasu()); assertEquals(1, k.google.odprtij.get())
@@ -604,6 +605,20 @@ class PreklopSrediKlica2812Test {
         pocakaj("seja") { open.poslano.isNotEmpty() }
         o.vKlic(ByteArray(640))
         assertEquals(1, prekinjen.get())
+    }
+
+    @Test fun `OpenAI predaja po neuspehu nosi sejo svojega klica, tudi ce se medtem zacne nov`() {
+        val f = Fabrika()
+        val predaje = CopyOnWriteArrayList<PredajaKlica>()
+        val o = OpenAiRealtimeOdjemalec(kljuc = shramba("sk-test-izmisljen-0123456789"), dnevnik = DnevnikKlicev(PomnilniskaShramba()), wsFabrika = f)
+        o.naBrezModela = { predaje += it!!; false }
+        val nov = AtomicInteger()
+        o.naNapako = { if (nov.getAndIncrement() == 0) { o.stevilkaNaslednjegaKlica = "040222222"; o.pripraviKlic() } }
+        o.stevilkaNaslednjegaKlica = "040111111"; o.pripraviKlic()
+        pocakaj("povezava") { f.poslusalec != null }
+        f.poslusalec!!.onClose(1011, "izpad")
+        assertEquals("040111111", predaje.first().seja!!.stevilka)
+        o.konecKlica()
     }
 
     @Test fun `OpenAI klic, ki je ostal odprt, zapise, preden zacne novega`() {

@@ -130,7 +130,8 @@ test("avtonomija: dovoljenje s telefona most ne izvede, tudi ce bi ga shramba sp
     try {
       const v = S.stanjeVprasanjZaRoot(dir).vprasanja.find((x) => x.stanje === "caka")!;
       await S.odgovoriNaVprasanje(dir, v.id, "dovoli", v.zgostitev, "naprava:tel-1");
-      await new Promise((r) => setTimeout(r, 80));
+      // cakanje na NEzeleni ucinek traja toliko kot pri pozitivni poti (2,5 s), da pozna izvedba ne uide
+      for (let i = 0; i < 250 && !sms().length; i++) await new Promise((r) => setTimeout(r, 10));
       assert.equal((await stanjeAvtonomije(token, dir)).cakajoca.length, 1);
       assert.equal(sms().length, 0);
     } finally {

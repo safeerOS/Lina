@@ -40,6 +40,9 @@ object BesedilnaPot {
     private const val PONOVI_MS = 43_200_000L
 
     private val zaklep = Any()
+    /** Razveljavitve izida; loceno od [zaklep], da [pozabiPreizkus] ne caka tekocega preizkusa. */
+    private val vpis = Any()
+    private var razveljavitve = 0
 
     // Preizkusi tecejo brez Androida, lupine in govornega motorja.
     internal var sdk = Build.VERSION.SDK_INT
@@ -126,6 +129,7 @@ object BesedilnaPot {
     fun preizkusi(c: Context): Boolean = synchronized(zaklep) {
         val vsi = ponudniki(c)
         if (vsi.isEmpty() || izid(c, vsi, PONOVI_MS) == DELA || TajnicaZdravje.vKlicu(c)) return false
+        val prej = synchronized(vpis) { razveljavitve }
         val govor = razpoznava(c) ?: return false
         if (govor == PreizkusRazpoznave.Izid.PREKINJEN) return false
         val izid = when {
@@ -135,10 +139,16 @@ object BesedilnaPot {
         }
         if (izid != DELA && brezOmrezja(c)) return false
         Log.i("BesedilnaPot", "samopreizkus: razpoznava $govor, izid $izid")
-        shramba(c).edit().putString(K_IZID, izid).putLong(K_CAS, System.currentTimeMillis()).putString(K_ZA, okolje(c, vsi)).apply()
+        synchronized(vpis) {
+            if (razveljavitve != prej) return false // med preizkusom je klic ali zvonjenje pot ovrglo
+            shramba(c).edit().putString(K_IZID, izid).putLong(K_CAS, System.currentTimeMillis()).putString(K_ZA, okolje(c, vsi)).apply()
+        }
         return true
     }
 
     /** Klic po tej poti ni uspel: dokler je preizkus ne potrdi znova, klicev ne prevzame. */
-    fun pozabiPreizkus(c: Context) = shramba(c).edit().remove(K_IZID).apply()
+    fun pozabiPreizkus(c: Context) = synchronized(vpis) {
+        razveljavitve++
+        shramba(c).edit().remove(K_IZID).apply()
+    }
 }

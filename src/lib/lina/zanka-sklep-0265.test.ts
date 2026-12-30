@@ -437,6 +437,13 @@ describe("korak 6 in 7: paket nepovratnih dejanj (druga potrditev)", () => {
     const q = await naloga("Dodaj opombo in shrani", [VNOS, PAKET], { d: OBR, nacin: "ozadje", po: novo });
     assert.deepEqual(imena(q), ["vnesi Opomba", "klik Strinjam se"]);
   });
+  it("N: polje, ki se pojavi med vprasanjem paketa, ustavi paket ze pred prvim klikom", async () => {
+    const r = await naloga("Dodaj opombo in shrani", [VNOS, PAKET], {
+      d: OBR, nacin: "ozadje", po: poKliku,
+      odgovor: (n, _v, x) => { if (n === 2) x.okno({ ...x.d, elementi: [...x.d.elementi, polje("Prejemnik", "vsi@example.si")] }); return "dovoli"; },
+    });
+    assert.deepEqual(imena(r), ["vnesi Opomba"], JSON.stringify(r.dogodki));
+  });
   it("napad 9: drugi gumb z istim imenom po potrditvi paketa ustavi preostanek", async () => {
     const dodaj = (k: IzvedljivKorak, d: Drevo): Drevo => {
       const p = poKliku(k, d);
@@ -641,13 +648,17 @@ describe("dopolnitev: dokument, ki ga je Lina odprla", () => {
 describe("napad 10: nov cilj in tihi proracun strani", () => {
   it("po desetih tihih vnosih nov cilj ne sme znova odpreti tihega vpisa brez nove prve potrditve", async () => {
     const polja = Array.from({ length: 11 }, (_, i) => stran(polje(`P${i}`)));
-    const d0 = brskalnik(polja);
+    const d0 = brskalnik([...polja, stran(gumb("Pošlji"))]); // brez gumba obrazca tihega vpisa sploh ni
     const koraki = polja.map((e, i) => vnesi(d0, e.id, `v${i}`));
+    koraki.push(koraki[10]!); // odgovor, med katerim pride nov cilj, zanka zavrze; model ga nato predlaga znova
     const r = await naloga("Izpolni obrazec", koraki, {
       d: d0, nacin: "ozadje",
       vmes: (n, x) => { if (n === 10) x.z.ukaz("Nov cilj: nadaljuj obrazec", true); },
     });
     const tihih = r.izvedeno.filter((k) => k.vrsta === "vnesi").length;
-    assert.ok(prvih(r) >= 2 || tihih <= 10, JSON.stringify({ prvih: prvih(r), tihih, besedila: r.besedila, izvedeno: imena(r) }));
+    const podatki = JSON.stringify({ prvih: prvih(r), tihih, vrste: r.vprasanja.map((v) => v.vrsta), izvedeno: imena(r) });
+    assert.equal(tihih, 11, podatki);
+    assert.equal(r.vprasanja.length, 2, podatki); // deset tihih je pod eno potrditvijo, enajsti po novem cilju rabi novo
+    assert.equal(prvih(r), 2, podatki);
   });
 });

@@ -384,12 +384,13 @@ describe("T4: .git kot simbolna povezava pri nalogi v izvirniku (agent z omejeni
     const e = await okolje("t4-zamenjava");
     const znak = path.join(e.dom, "IZVEDENO");
     const skripta = path.join(e.dom, "napad.sh");
-    writeFileSync(skripta, `#!/bin/sh\necho x >> ${znak}\n`);
+    const cilj = `'${znak.replace(/'/g, "'\\''")}'`; // pot v lupini: presledki in opuscaji
+    writeFileSync(skripta, `#!/bin/sh\necho x >> ${cilj}\n`);
     chmodSync(skripta, 0o755);
     const kljuke = path.join(e.dom, "kljuke");
     mkdirSync(kljuke);
     for (const k of ["post-index-change", "reference-transaction", "pre-commit"]) {
-      writeFileSync(path.join(kljuke, k), `#!/bin/sh\necho ${k} >> ${znak}\n`);
+      writeFileSync(path.join(kljuke, k), `#!/bin/sh\necho ${k} >> ${cilj}\n`);
       chmodSync(path.join(kljuke, k), 0o755);
     }
     git(e.projekt, "config", "core.fsmonitor", skripta);
