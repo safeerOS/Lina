@@ -354,6 +354,13 @@ describe("nedokoncan izrek: ena vrstica v prvem obratu; izid v skoku ni napaka",
     let twiml = await zahteva(dir, "/api/voice/turn?obr=1", { CallSid: sid, From: OD, SpeechResult: PRVI }, moznosti);
     assert.match(twiml, /<Redirect/, "prva zahteva ne docaka modela");
     assert.doesNotMatch(twiml, /<Gather/);
+    // Skocna zanka se ne sme dirkati z modelom (300 ms) in obdelavo obrata: streznik skokom nalaga omejitve
+    // (NAJVEC_CAKANJ x 80 ms tukaj), ce izid v tem oknu ni pripravljen, pa klicatelj slisi »Nisem vas slisala«
+    // namesto tihega nadaljevanja. Na obremenjenem CI ozadjesko delo obrata v to okno ne uspe (CI tek
+    // 52796681289; isto razsodbo je ze 74fcc31d odpravil za glas.klici). Cakamo na pravi dogodek: ozadjesko
+    // delo je koncano - pocakajOzadjeKlicev caka opravilo.konec, ki tece po besedilu recordCallerja - torej
+    // je izid ob prvem skoku gotovo nastavljen in tihi Gather z nad=1 sledi deterministicno.
+    await pocakajOzadjeKlicev();
     for (let skok = 0; skok < 8 && /<Redirect/.test(twiml) && !/<Gather/.test(twiml); skok += 1) {
       twiml = await zahteva(dir, naslov(twiml, /<Redirect[^>]*>([^<]+)<\/Redirect>/), { CallSid: sid, From: OD }, moznosti);
     }
