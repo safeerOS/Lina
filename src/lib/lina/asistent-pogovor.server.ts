@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { nastaviZapisovalcaOdobritev } from "./kanal-vprasanja.server.ts";
 import type { IzidLokalnega, UkazStreznika } from "./lokalni-ukazi.server.ts";
 import { OsnutekPretoka } from "./osnutek-pretoka.ts";
 import { createHash } from "node:crypto";
@@ -524,6 +525,8 @@ export async function dodajSporociloLine(dir: string, besedilo: string, o: { izV
     if (napaka !== undefined) throw napaka;
   });
 }
+
+nastaviZapisovalcaOdobritev((root, besedilo) => dodajSporociloLine(root, besedilo, { zasebno: false }));
 
 export async function asistentZgodovina(token: string | null, dir?: string): Promise<SporociloAsistenta[]> {
   const root = resolveDataDir(dir);

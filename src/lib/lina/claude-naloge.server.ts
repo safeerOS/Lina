@@ -2074,7 +2074,9 @@ async function izberiDeloVodje(root: string, s: Stanje, o: Odvisnosti, zdaj: Dat
       // T1: naloga iz posnetka (ali odcepljena od take, katere delez je ze prenesen) - prenese se samo delez osnova..glava
       // (odcepljena naloga od prenesene: zdruzi sam ugotovi, da je osnova odcepa v prenesenem commitu, in prenese tudi njen delez)
       const prenos = v.git && m.posnetek !== undefined && !v.odcep ? v.osnova : undefined;
-      const r = await zdruzi(d, root, prej, { id: m.id, vodja: v, omejeno, ...(prenos ? { prenos } : v.odcep ? { odcepOsnova: v.osnova } : {}) }, diff, nastavljeni);
+      const prva = v.odcep ? s.naloge.find((n) => n.id === v.odcep)?.vodja : undefined;
+      const uveljavljenPrenos = prva?.faza === "uveljavljeno" && prva.glava && prva.prenesenoV ? { glava: prva.glava, v: prva.prenesenoV } : undefined;
+      const r = await zdruzi(d, root, prej, { id: m.id, vodja: v, omejeno, ...(prenos ? { prenos } : v.odcep ? { odcepOsnova: v.osnova, ...(uveljavljenPrenos ? { uveljavljenPrenos } : {}) } : {}) }, diff, nastavljeni);
       const spor = r.izid === "spor" && !r.zd.git ? await pripraviSporMape(root, m.id, r.zd, diff) : null;
       return { r, spor };
     },
@@ -2630,7 +2632,11 @@ export async function ukazClaudeNalog(token: string | null, ukaz: unknown, dir?:
           await zapisi(root, s);
           throw new ClaudeNalogaNapaka("izvirnik");
         }
-        for (const m of s.naloge) if (m.vodja?.faza === "zdruzeno" && zd.naloge.includes(m.id)) m.vodja.faza = "uveljavljeno";
+        for (const m of s.naloge) {
+          if (m.vodja?.faza !== "zdruzeno" || !zd.naloge.includes(m.id)) continue;
+          m.vodja.faza = "uveljavljeno";
+          if (m.vodja.glava && zd.preneseni?.includes(m.vodja.glava)) m.vodja.prenesenoV = zd.glava;
+        }
         // naloga 60, tocka 4: po uspesni zdruzitvi v izvirnik Lina odstrani SVOJE kopije teh nalog (vsak pogoj v odstraniKopijo; neuspeh
         // pusti kopijo, lastnik jo vidi v seznamu map)
         for (const m of s.naloge) {

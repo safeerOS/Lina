@@ -40,6 +40,8 @@ import {
 } from "./kanal-claude.server.ts";
 import { sifrirajSkrivnost } from "./keys.server.ts";
 import { writeJson } from "./store.server.ts";
+import { stanjeVprasanjZaRoot } from "./vprasanja-agentov.server.ts";
+import "./asistent-pogovor.server.ts"; // prijavi zapisovalca sporocil o odobritvah
 import { setupOwner } from "./auth.server.ts";
 import { nizDovoljenjaOdobritve } from "./dovoljenja-podobne.ts";
 import { najdiDovoljenje, obsegIzPrikaza, prekliciDovoljenje, zapisiDovoljenje } from "./dovoljenja-podobne.server.ts";
@@ -1670,6 +1672,35 @@ test("naloga 27r CRR4-2: ustavitev, ki pade pred dostavo, ne porabi enkratnega n
     await l.ustavi(id, d);                                                                       // ista ponovitev, isti dokaz
     await caka(() => k.obvestila(KANALSKO).some((o) => o.params?.meta?.ustavi === "da"));
     assert.equal(k.obvestila(KANALSKO).filter((o) => o.params?.meta?.ustavi === "da").length, 1);
+  } finally {
+    l.zapri();
+    await k.pospravi();
+  }
+});
+
+test("odobritve brez podpisa naprave ni (lastnik 30. 12. 2026): proces z zetonom, ko Line ni, ne more sam dovoliti; racunalnik pove, kje se odloci", async () => {
+  const k = await zazeniKanal();
+  const l = lina(k, [ANA, BOR, TUJA], { root: k.dir } as { rokNalogeMs?: number });
+  try {
+    const dogodki: Dogodek[] = [];
+    await l.zacni(naloga(ANA, "naloga-brezp-01", "izpisi git status"), (d) => dogodki.push(d));
+    await caka(() => k.obvestila(KANALSKO).length === 1);
+    zahteva(k, "abcde");
+    await caka(() => dogodki.some((d) => d.vrsta === "odobritev"));
+    await caka(() => existsSync(path.join(k.dir, "asistent.json")) && /na telefonu/.test(readFileSync(path.join(k.dir, "asistent.json"), "utf8")));
+    assert.equal(stanjeVprasanjZaRoot(k.dir).vprasanja.length, 0, "brez gumbov, ki ne bi delovali");
+    l.zapri();
+    await premor(200);
+    const r = surovo(k.pot);
+    await r.prijavi(await zetonOd(k));
+    await caka(() => r.prejeto.some((x) => x.vrsta === "odobritev"));
+    const o = r.prejeto.find((x) => x.vrsta === "odobritev")!;
+    r.vrstica({ vrsta: "odobritev-lastnik", zahtevaId: o.zahtevaId, dovoli: true, zgostitev: o.zgostitev });
+    // naslednje sporocilo dobi odgovor, zato je prejsnje ze obdelano
+    r.vrstica({ vrsta: "odobritev", zahtevaId: "abcde", dovoli: true, posiljatelj: ANA.id });
+    await caka(() => r.prejeto.some((x) => x.vrsta === "zavrnjeno"));
+    assert.equal(k.obvestila(DOVOLJENJE).length, 0);
+    r.s.destroy();
   } finally {
     l.zapri();
     await k.pospravi();

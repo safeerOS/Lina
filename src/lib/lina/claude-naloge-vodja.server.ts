@@ -325,7 +325,7 @@ export const NAJVEC_BAJTOV_NESLEDENIH = 200 * 1024 * 1024;
 async function lastnikovaPot(d: DepsVodje, projekt: string, kljuc: "core.excludesFile" | "core.attributesFile", privzeta: string): Promise<string | null> {
   const g = d.najdi("git");
   if (!g) return null;
-  const r = await d.izvedi(g, ["config", "--global", "--type=path", "--get", kljuc], { cwd: projekt, rokMs: ROK_GIT_MS, okolje: d.okolje });
+  const r = await d.izvedi(g, ["config", "--global", "--includes", "--type=path", "--get", kljuc], { cwd: projekt, rokMs: ROK_GIT_MS, okolje: d.okolje });
   const dom = d.okolje.HOME ?? "";
   const pot = r.koda === 0 && r.izpis.trim() ? r.izpis.trim() : path.join(d.okolje.XDG_CONFIG_HOME || path.join(dom, ".config"), "git", privzeta);
   return path.isAbsolute(pot) && !/[\n\0]/.test(pot) ? pot : null;
@@ -915,7 +915,7 @@ export async function zdruzi(
   d: DepsVodje,
   root: string,
   prej: Zdruzitev | undefined,
-  z: { id: string; vodja: VodjaNaloge; omejeno?: boolean; odcepOsnova?: string; prenos?: string },
+  z: { id: string; vodja: VodjaNaloge; omejeno?: boolean; odcepOsnova?: string; prenos?: string; /** ze uveljavljen prenos prve naloge: njen commit in commit, ki ga je prinesel v izvirnik */ uveljavljenPrenos?: { glava: string; v: string } },
   diff: string,
   nastavljeni?: readonly string[][],
 ): Promise<IzidZdruzitve> {
@@ -949,6 +949,12 @@ export async function zdruzi(
         // odcepljene se prenese (njena veja nosi posnetek prve)
         let vPrenesenem = false;
         if (jeCommit(z.odcepOsnova)) for (const g of zd.preneseni ?? []) vPrenesenem ||= (await git(d, zd.pot, ["merge-base", "--is-ancestor", z.odcepOsnova, g])).koda === 0;
+        // prva je ze uveljavljena in zapisa zdruzitve ni vec: dokaz velja samo, dokler je uveljavljeni commit v osnovi te zdruzitve
+        const u = z.uveljavljenPrenos;
+        if (!vPrenesenem && u && jeCommit(z.odcepOsnova) && jeCommit(u.glava) && jeCommit(u.v)) {
+          vPrenesenem = (await git(d, zd.pot, ["merge-base", "--is-ancestor", u.v, zd.glava])).koda === 0
+            && (await git(d, zd.pot, ["merge-base", "--is-ancestor", z.odcepOsnova, u.glava])).koda === 0;
+        }
         if (!vPrenesenem) return { izid: "odcep", zd, izpis: "" };
         prenos = z.odcepOsnova;
       }

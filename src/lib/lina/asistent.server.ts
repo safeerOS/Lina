@@ -35,7 +35,7 @@ import {
   type VrstaOdgovora,
   type ZaKanal,
 } from "./kanal-claude.ts";
-import { premostiOdobritevKanala, zapriPremosceneNaloge, zapriPremoscenoOdobritev } from "./kanal-vprasanja.server.ts";
+import { sporociOdobritevKanala } from "./kanal-vprasanja.server.ts";
 
 export type Izvor = "asistent" | "tajnica";
 
@@ -474,7 +474,6 @@ export class IzvajalecClaudeCode implements Izvajalec {
       while (this.koncane.size > NAJVEC_KONCANIH) this.koncane.delete(this.koncane.keys().next().value as string);
     }
     a.naDogodek(d);
-    if (this.m.root) zapriPremosceneNaloge(id, "naloga");
   }
 
   /** Rok naloge, ki se meri od `zacel` (ne od zdaj): ponovno odprtje ne podaljsa roka (A-6). */
@@ -549,11 +548,11 @@ export class IzvajalecClaudeCode implements Izvajalec {
         return;
       }
       // telefon podpise to zgostitev prikazanega (kanal-claude.ts zgostitevPrikaza, nizOdobritve)
+      // ob ponovni prijavi kanal zahtevo poslje se enkrat: lastniku na racunalniku jo povemo samo prvic
+      const nova = this.prikazane.get(zahtevaId)?.zgostitev !== zgostitev;
       this.prikazane.set(zahtevaId, { chatId, orodje, predogled, zgostitev });
       while (this.prikazane.size > 200) this.prikazane.delete(this.prikazane.keys().next().value as string);
-      if (this.m.root) {
-        premostiOdobritevKanala(this.m.root, { chatId, zahtevaId, orodje, opis, predogled, zgostitev }, (dovoli) => this.odobriLastnik(zahtevaId, dovoli, zgostitev));
-      }
+      if (this.m.root && nova) void sporociOdobritevKanala(this.m.root, orodje).catch(() => undefined);
       a.naDogodek({ vrsta: "odobritev", zahtevaId, orodje, opis, predogled, zgostitev });
       return;
     }
@@ -687,15 +686,6 @@ export class IzvajalecClaudeCode implements Izvajalec {
       while (this.dovoljene.size > 200) this.dovoljene.delete(this.dovoljene.keys().next().value as string);
     } else this.dovoljene.delete(zahtevaId);
     this.poslji(s, { vrsta: "odobritev", zahtevaId, dovoli, posiljatelj, dokaz });
-    if (this.m.root) zapriPremoscenoOdobritev(zahtevaId, dovoli, `naprava:${posiljatelj}`);
-  }
-
-  /** Lastnik na racunalniku: kanal sprejme samo zgostitev prikaza, ki ga je Lina ze preverila. */
-  async odobriLastnik(zahtevaId: string, dovoli: boolean, zgostitev: string): Promise<void> {
-    const p = this.prikazane.get(zahtevaId);
-    if (!p || p.zgostitev !== zgostitev || !ID_ODOBRITVE.test(zahtevaId)) throw new Error("Odobritev ni dovoljena.");
-    const s = await this.povezi();
-    this.poslji(s, { vrsta: "odobritev-lastnik", zahtevaId, dovoli, zgostitev });
   }
 
   /**

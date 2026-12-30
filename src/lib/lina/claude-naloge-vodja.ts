@@ -105,6 +105,8 @@ export type VodjaNaloge = {
   lastnistvo?: string;
   /** Naloga 60: datoteke spora iz poskusne zdruzitve (git merge-tree), za porocilo lastniku. */
   sporDatoteke?: string[];
+  /** T1: delez naloge je bil PRENESEN in uveljavljen s tem commitom (njen commit ni prednik izvirnika); rabi ga odcepljena naloga. */
+  prenesenoV?: string;
   /** Naloga 60: kopija je odstranjena po uspesni uveljavitvi (porocila so v arhivu). */
   odstranjeno?: string;
 };

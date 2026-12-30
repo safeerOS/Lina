@@ -1,55 +1,27 @@
 /**
- * Potrditve kanala Claude na obeh napravah (lastnik 27. 12. 2026): zahteva za odobritev gre tudi v shrambo vprasanj, da jo racunalnik
- * pokaze sproti in v obvestilu. Izvedba ostane pri kanalu. Telefon se odloca po podpisani poti kanala; shramba telefona ne pusti »dovoli«
- * (vrsta kanal). Lastnik na racunalniku sme dovoliti z geslom. Odgovor drugje zapre vprasanje z resnicnim izidom.
+ * Zahteva za odobritev kanala Claude na racunalniku (lastnik 30. 12. 2026): odobritve brez podpisa kanal ne sprejme vec (program z
+ * zetonom kanala bi si lahko dovolil sam), zato racunalnik ne ponuja gumbov, ki ne bi delovali; pove, kje se odloci. Besedilo je stalno:
+ * iz zahteve gre vanj samo ze preverjeno ime orodja.
  */
-import { odpriTekVLini, prekliciVprasanjeVLini, zapriOdgovorjenoDrugje, zastaviVprasanjeVLini } from "./vprasanja-agentov.server.ts";
-import { ROK_VPRASANJA_MS, VnosZaslona } from "./vprasanja-agentov.ts";
+import { razresiJezikUporabnika } from "./jezik.server.ts";
+import { ORODJE_DODATKI } from "./kanal-claude.ts";
 
-const tekKanala = (chatId: string) => `kanal-${chatId}`;
-const odprta = new Map<string, { id: string; root: string; chatId: string }>();
-
-export function premostiOdobritevKanala(
-  root: string,
-  o: { chatId: string; zahtevaId: string; orodje: string; opis: string; predogled: string; zgostitev: string },
-  odloci: (dovoli: boolean) => Promise<void>,
-): void {
-  const naloga = tekKanala(o.chatId);
-  odpriTekVLini(root, naloga, "", true);
-  const besedilo = `${o.opis}\n${o.orodje}: ${o.predogled}`;
-  const { id, odgovor } = zastaviVprasanjeVLini(root, naloga, o.orodje, new VnosZaslona({ besedilo, zeton: o.zgostitev, tvegano: true, samoZavrni: false }), ROK_VPRASANJA_MS, "kanal");
-  odprta.set(o.zahtevaId, { id, root, chatId: o.chatId });
-  void odgovor.then(async (r) => {
-    const moje = odprta.get(o.zahtevaId);
-    if (!moje || moje.id !== id) return;
-    odprta.delete(o.zahtevaId);
-    // »dovoli« z naprave shramba za vrsto kanal ne sprejme; ce pride, ga ne izvedemo
-    if (r.kdo !== "lastnik" && r.dovoli) return;
-    if (r.kdo === "lastnik" || r.kdo.startsWith("naprava:")) await odloci(r.dovoli).catch(() => undefined);
-    else if (!r.dovoli) await odloci(false).catch(() => undefined);
-  });
+type Zapisovalec = (root: string, besedilo: string) => Promise<void>;
+// zapisovalca prijavi pogovor ob nalaganju: ta modul je na poti asistenta, ki pogovora (in z njim GitHuba) ne sme uvazati
+let zapisovalec: Zapisovalec | undefined;
+const cakajoca: Array<[root: string, besedilo: string]> = [];
+export function nastaviZapisovalcaOdobritev(z: Zapisovalec): void {
+  zapisovalec = z;
+  for (const [root, besedilo] of cakajoca.splice(0)) void z(root, besedilo).catch(() => undefined);
 }
 
-/** Podpisana odlocitev telefona ali potek: shramba zapise izid, cakajoci most pa kanala ne klice znova. */
-export function zapriPremoscenoOdobritev(zahtevaId: string, dovoli: boolean, kdo: string): void {
-  const moje = odprta.get(zahtevaId);
-  if (!moje) return;
-  odprta.delete(zahtevaId);
-  zapriOdgovorjenoDrugje(moje.root, moje.id, dovoli ? "dovoli" : "zavrni", kdo);
-}
-
-export function prekliciPremoscenoOdobritev(zahtevaId: string): void {
-  const moje = odprta.get(zahtevaId);
-  if (!moje) return;
-  odprta.delete(zahtevaId);
-  prekliciVprasanjeVLini(moje.root, moje.id);
-}
-
-/** Konec ali umik naloge: odprte zahteve kanala se zaprejo, da racunalnik ne odloca o ze koncani nalogi. */
-export function zapriPremosceneNaloge(chatId: string, kdo: string): void {
-  for (const [zahtevaId, moje] of [...odprta]) {
-    if (moje.chatId !== chatId) continue;
-    odprta.delete(zahtevaId);
-    zapriOdgovorjenoDrugje(moje.root, moje.id, "zavrni", kdo);
-  }
+export async function sporociOdobritevKanala(root: string, orodje: string): Promise<void> {
+  const en = (await razresiJezikUporabnika(root)) === "en";
+  // zahtevo za dodatke odpre kanal sam: terminal Claude Code zanjo nima svojega vprasanja
+  const terminal = orodje !== ORODJE_DODATKI;
+  const besedilo = en
+    ? `Claude Code is asking for your permission (tool ${orodje}). It can no longer be allowed or denied on this computer: decide on your phone${terminal ? " or in the Claude Code terminal" : ""}.`
+    : `Claude Code čaka na tvoje dovoljenje (orodje ${orodje}). Na računalniku ga ni več mogoče dovoliti ali zavrniti: odloči na telefonu${terminal ? " ali v terminalu Claude Code" : ""}.`;
+  if (zapisovalec) await zapisovalec(root, besedilo);
+  else cakajoca.push([root, besedilo]);
 }

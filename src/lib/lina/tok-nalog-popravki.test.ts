@@ -144,6 +144,21 @@ function zVarovalom(e: E) {
 }
 
 describe("T1: »Uveljavi« prenese samo agentov delez, posnetek ni prednik lastnikove veje", () => {
+  it("globalni core.excludesFile iz vkljucene datoteke nastavitev velja tudi za posnetek", async () => {
+    const e = await okolje("t1-include");
+    const dom = path.join(e.dom, "dom-include");
+    mkdirSync(dom, { recursive: true });
+    writeFileSync(path.join(dom, "zasebno.ignore"), "zasebno.txt\n");
+    writeFileSync(path.join(dom, "vkljuceno"), `[core]\n\texcludesFile = "${path.join(dom, "zasebno.ignore")}"\n`);
+    writeFileSync(path.join(dom, ".gitconfig"), `[include]\n\tpath = "${path.join(dom, "vkljuceno")}"\n`);
+    writeFileSync(path.join(e.projekt, "zasebno.txt"), "samo moje\n");
+    writeFileSync(path.join(e.projekt, "a.txt"), "sprememba\n");
+    const d = deps();
+    const p = await posnetekSprememb({ ...d, okolje: { ...d.okolje, HOME: dom, XDG_CONFIG_HOME: path.join(dom, ".config"), GIT_CONFIG_GLOBAL: undefined } }, e.podatki, "ab12cd34ef567891", e.projekt);
+    const datoteke = git(e.projekt, "ls-tree", "-r", "--name-only", p.commit).split("\n");
+    assert.ok(datoteke.includes("a.txt"));
+    assert.ok(!datoteke.includes("zasebno.txt"), datoteke.join(", "));
+  });
   it("lastnik zavrze a.txt in .env: »Uveljavi« ju ne vrne, v zgodovini veje ni posnetka ne .env; agentov c.txt pride", async () => {
     const e = await okolje("t1-zavrze");
     writeFileSync(path.join(e.projekt, "a.txt"), "lastnikovo nezapisano\n");
@@ -252,6 +267,47 @@ describe("T1: odcepljena naloga od naloge iz posnetka", () => {
     assert.equal(git(e.projekt, "log", "--format=%h", "glavna", "--", "a.txt").split("\n").length, 1, "lastnikova neshranjena sprememba ni v zgodovini");
     // kopiji obeh nalog sta odstranjeni (prenesen delez ni prednik HEAD: dokaz je zapis zdruzitve)
     for (const id of [a.id, b.id]) assert.ok((await naloga(e, id)).vodja?.odstranjeno, `kopija ${id} ni odstranjena`);
+  });
+});
+
+describe("T1: odcepljena naloga konca sele po »Uveljavi« prve", () => {
+  async function prvaUveljavljena(ime: string) {
+    const e = await okolje(ime);
+    writeFileSync(path.join(e.projekt, "a.txt"), "lastnikovo nezapisano\n");
+    const a = await dodeli(e, "claude", "Popravi b.txt.");
+    writeFileSync(path.join(a.kopija!, "b.txt"), "prva\nA\n");
+    const b = await dodeli(e, "pi", "Dopolni b.txt se z vrstico B.");
+    porocilo(a.kopija!, a.id, "Narejeno.");
+    for (let i = 0; i < 3; i++) await e.korak();
+    const b2 = await naloga(e, b.id);
+    assert.equal(b2.vodja?.odcep, a.id, JSON.stringify([b2.stanje, b2.razlog]));
+    const p = await korakZa(e, a.id, "pregled");
+    porocilo(p!.kopija!, p!.id, "NAJDBE: 0");
+    for (let i = 0; i < 4; i++) await e.korak();
+    assert.equal((await naloga(e, a.id)).vodja?.faza, "zdruzeno");
+    await e.ukaz({ ukaz: "uveljavi", projekt: e.projekt, zgostitev: (await e.stanje()).zdruzitve[0]!.zgostitev });
+    assert.equal((await naloga(e, a.id)).vodja?.faza, "uveljavljeno");
+    return { e, b: b2 };
+  }
+  const koncajDrugo = (e: E, b: JavnaNaloga) => koncajInPreglej(e, b, (k) => writeFileSync(path.join(k, "b.txt"), "prva\nA\nB\n"));
+
+  it("druga se zdruzi in uveljavi (dokaz o prenosu prve ostane)", async () => {
+    const { e, b } = await prvaUveljavljena("t1-pozno");
+    await koncajDrugo(e, b);
+    const g = await naloga(e, b.id);
+    assert.equal(g.vodja?.faza, "zdruzeno", JSON.stringify([g.vodja?.faza, g.vodja?.razlog]));
+    await e.ukaz({ ukaz: "uveljavi", projekt: e.projekt, zgostitev: (await e.stanje()).zdruzitve[0]!.zgostitev });
+    assert.equal(readFileSync(path.join(e.projekt, "b.txt"), "utf8"), "prva\nA\nB\n");
+    assert.equal(readFileSync(path.join(e.projekt, "a.txt"), "utf8"), "lastnikovo nezapisano\n");
+    assert.doesNotMatch(git(e.projekt, "log", "--format=%s", "glavna"), /posnetek/);
+  });
+
+  it("lastnik je uveljavljeno prvo odstranil iz veje: druga gre k lastniku (odcep)", async () => {
+    const { e, b } = await prvaUveljavljena("t1-umaknjeno");
+    git(e.projekt, "reset", "-q", "--keep", "HEAD~1");
+    await koncajDrugo(e, b);
+    const g = await naloga(e, b.id);
+    assert.deepEqual([g.vodja?.faza, g.vodja?.razlog], ["lastnik", "odcep"]);
   });
 });
 
