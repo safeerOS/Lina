@@ -375,7 +375,8 @@ function dosegljive(vstopi: string[]): Set<string> {
     const f = vrsta.pop()!;
     if (videno.has(f) || !existsSync(f)) continue;
     videno.add(f);
-    const src = readFileSync(f, "utf8");
+    // »import type« se ob prevajanju izbrise in modula ne nalozi
+    const src = readFileSync(f, "utf8").replace(/^import type [^;]*;/gm, "");
     for (const m of src.matchAll(/(?:from|import)\s*\(?\s*["']((?:\.{1,2}|@)\/[^"']+)["']/g)) {
       const osnova = m[1].startsWith("@/") ? path.join(KOREN_PROJEKTA, "src", m[1].slice(2)) : path.resolve(path.dirname(f), m[1]);
       for (const kand of [osnova, osnova + ".ts", osnova + ".tsx", path.join(osnova, "index.ts")]) {
