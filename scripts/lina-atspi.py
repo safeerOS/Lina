@@ -114,7 +114,7 @@ V_DBUS, V_REGISTER = "org.freedesktop.DBus", "org.a11y.atspi.Registry"
 V_OBJEKT, V_LASTNOSTI = "org.a11y.atspi.Accessible", "org.freedesktop.DBus.Properties"
 V_SESTAVINA, V_DEJANJE, V_BESEDILO, V_UREJANJE = (
     "org.a11y.atspi.Component", "org.a11y.atspi.Action", "org.a11y.atspi.Text", "org.a11y.atspi.EditableText")
-V_TABELA, V_VREDNOST = "org.a11y.atspi.Table", "org.a11y.atspi.Value"
+V_TABELA, V_VREDNOST, V_DOKUMENT = "org.a11y.atspi.Table", "org.a11y.atspi.Value", "org.a11y.atspi.Document"
 ROK_KLICA_MS = 1000
 # Safeer OS po ukazni vrstici ali programu: /usr/lib/safeer-os/..., safeer_os.py, /usr/lib/safeer-webkit/...; tudi Safeer Browser (isti GTK4 + WebKitGTK)
 # shortcut: vzorec gleda celo ukazno vrstico, zato zavrne tudi tujo aplikacijo z »safeer-os« v argumentu (npr. pot datoteke);
@@ -239,6 +239,9 @@ class Vozl:
     def get_attributes(self):
         return self._k("GetAttributes")[0]
 
+    def get_document_attributes(self):
+        return self._k("GetAttributes", vmesnik=V_DOKUMENT)[0] if self._vmesnik(V_DOKUMENT) is not None else {}
+
     def get_process_id(self):
         return klic(V_DBUS, "/org/freedesktop/DBus", V_DBUS, "GetConnectionUnixProcessID", "(s)", self.app.bus_name)[0]
 
@@ -318,7 +321,7 @@ def ime_vloge(Atspi, o):
 
 
 IME_GESLA = re.compile(r"gesl|password|passwort|passwd|\bpwd\b|passphrase|mot de passe|contrase|kennwort|\bparol[aeiou]?\b|парол|\bpin\b|lozink|kod[ae]? za|security code|"
-                       r"cvv|cvc|secret|skrivn|token|zeton|žeton|\botp\b|[sš]ifr|api[ _-]?key|kljuc api|ključ api", re.IGNORECASE)
+                       r"cvv|cvc|\bcsc\b|\btan\b|\bpan\b|imetnik|cardholder|znesek|\bamount\b|secret|skrivn|token|zeton|žeton|\botp\b|[sš]ifr|api[ _-]?key|kljuc api|ključ api", re.IGNORECASE)
 
 
 def je_geslo(Atspi, o, strogo=False):
@@ -594,6 +597,95 @@ def lastno_besedilo(Atspi, o, ime):
     return deli[0] + "".join((vmes[i] if i < len(vmes) else " ") + d for i, d in enumerate(deli[1:]))
 
 
+def url_dokumenta(o):
+    """Naslov dokumenta iz vmesnika Document (DocURL: Firefox, Chromium, WebKitGTK; URI: nekateri programi); neberljivo ali brez = ""."""
+    try:
+        at = dict(o.get_document_attributes() or {})
+    except Exception:  # noqa: BLE001
+        return ""
+    return str(at.get("DocURL") or at.get("URI") or "")
+
+
+IZVOR = re.compile(r"https://([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)(?::(\d{1,5}))?(?:[/?#][^\s\\]*)?")
+
+
+def izvor_strani(url):
+    """https://gostitelj[:vrata] ali "": samo https, gostitelj v ASCII brez punycode (lastnik ga mora znati primerjati), brez uporabnika in gesla."""
+    m = IZVOR.fullmatch(url.strip().lower()) if isinstance(url, str) else None
+    if not m or "xn--" in m[1] or ".." in m[1] or len(m[1]) > 253:
+        return ""
+    return f"https://{m[1]}" + (f":{int(m[2])}" if m[2] and int(m[2]) != 443 else "")
+
+
+def pot_strani(url):
+    """Pot dokumenta za vezavo prve potrditve; brez poizvedbe in drobca. Prazno = poti ni."""
+    if not isinstance(url, str) or not izvor_strani(url):
+        return ""
+    m = re.match(r"https://[^/?#]+(/[^?#]*)?", url.strip(), re.I)
+    p = (m.group(1) if m and m.group(1) else "/")[:200]
+    return p
+
+
+def izvor_pod(izvor, vloga, o):
+    """Izvor strani za potomce elementa `o`. None = ni v spletnem dokumentu; "" = splet brez preverljivega izvora (http, file, about, vgnezden
+    okvir, vgnezden dokument z drugim izvorom); niz = vsi dokumenti nad elementom imajo ta izvor."""
+    if vloga == "internal frame":
+        return izvor if izvor is None else ""  # vsebina okvirja je druga stran: lastnik potrdi samo zunanjo
+    if not vloga.startswith("document"):
+        return izvor
+    u = url_dokumenta(o)
+    if not u and vloga != "document web":
+        return izvor
+    iz = izvor_strani(u)
+    return iz if izvor is None else izvor if iz and iz == izvor else ""
+
+
+def izvor_elementa(Atspi, okno, o):
+    """Izvor strani, v kateri je element (po njegovih starsih, isto pravilo kot pri branju drevesa); "" = ni stran ali izvora ni."""
+    pot, p = [], o
+    for _ in range(200):
+        try:
+            p = p.get_parent()
+        except Exception:  # noqa: BLE001
+            return ""
+        if p is None:
+            break
+        pot.append(p)
+        if vid(p) == vid(okno):
+            break
+    izvor = None
+    for p in reversed(pot):
+        izvor = izvor_pod(izvor, ime_vloge(Atspi, p), p)
+    return izvor or ""
+
+
+def izvor_okna_zdaj(Atspi, okno):
+    """Izvor zunanjega dokumenta okna zdaj; "" = okna ni mogoce prebrati ali izvora ni. Po dejanju element lahko izgine, okno ostane."""
+    try:
+        d, _ = vidno_drevo(Atspi, okno, time.monotonic() + 2, 300)
+    except Exception:  # noqa: BLE001
+        return ""
+    return (d[0].get("izvor") or "") if d else ""
+
+
+def izvor_po_dejanju(Atspi, okno, o, potrjen):
+    """Po oddanem dejanju: True, ce je stran se tista, ki jo je lastnik potrdil. Element, ki je izginil, ni sprememba, ce okno drzi isti izvor."""
+    po = izvor_elementa(Atspi, okno, o)
+    if po == potrjen:
+        return True
+    return po == "" and izvor_okna_zdaj(Atspi, okno) == potrjen
+
+
+# polje, ki odda ali isce ze med tipkanjem: vrsta vnosa, vloga ARIA, samodokoncanje, pojavni seznam
+def je_iskanje(o):
+    try:
+        at = {str(k).lower(): str(v).lower() for k, v in dict(o.get_attributes() or {}).items()}
+    except Exception:  # noqa: BLE001
+        return True  # neberljivo: raje vprasanje kot tihi vnos
+    return (at.get("text-input-type") == "search" or bool({"searchbox", "combobox", "search"} & set(at.get("xml-roles", "").split()))
+            or at.get("autocomplete", "none") not in ("none", "off", "") or at.get("haspopup", "false") not in ("false", ""))
+
+
 STANJA = (("fokus", "FOCUSED"), ("urejljivo", "EDITABLE"), ("vecvrsticno", "MULTI_LINE"), ("obkljukano", "CHECKED"), ("pritisnjeno", "PRESSED"), ("izbrano", "SELECTED"), ("razprto", "EXPANDED"))
 # vloge, pri katerih je besedilo vsebina (polje) ali napis brez imena (odstavek)
 VLOGE_BESEDILA = ("text", "entry", "terminal", "paragraph", "editbar", "combo box", "spin button")
@@ -647,6 +739,17 @@ def opis_vozlisca(Atspi, o, g, obseg=None, stanja=None, dok=False, najvec=None, 
     # besedilo polj samo, ce ni geslo (vloga, atribut, ime polja) - pri geslu se get_text nikoli ne poklice
     # vloga je prva: pri gumbih in ovojih se drugih pet klicev ne naredi (branje drevesa)
     polje = "urejljivo" in v["stanje"]
+    if polje and je_iskanje(o):
+        v["stanje"].append("iskanje")
+    if polje:
+        opis = ""
+        with contextlib.suppress(Exception):  # noqa: BLE001
+            opis = (o.get_description() or "").strip()
+        with contextlib.suppress(Exception):  # noqa: BLE001
+            at = {str(k).lower(): str(v) for k, v in dict(o.get_attributes() or {}).items()}
+            opis = opis or (at.get("placeholder") or at.get("placeholder-text") or "").strip()
+        if opis and opis != ime:
+            v["opis"] = opis[:200]
     stran = dok and not polje and (v["vloga"] == "paragraph" or v["vloga"] not in VLOGE_BESEDILA) and v["vloga"] != "geslo"
     if not stran and (v["vloga"] in VLOGE_BESEDILA or v["vloga"] == "table cell" and polje) and not je_geslo(Atspi, o, strogo=True) and not ime_gesla(o):
         with contextlib.suppress(Exception):  # noqa: BLE001 - element lahko medtem izgine; polje je neobvezno
@@ -887,7 +990,8 @@ VLOGE_DIALOGA = ("alert", "dialog", "file chooser", "color chooser", "font choos
 # kos strani samo iz teh znakov (pika alineje) je okrasje
 LOCILA = "•◦▪‣·|–—-:;,.() "
 # mesto vozlisca: globina, besedilo prikazanega vozlisca nad njim, v dokumentu, v zaprtem meniju, id pogovornega okna in obrazca nad njim
-Mesto = namedtuple("Mesto", "g nad dok zaprt dialog obrazec")
+# izvor: glej izvor_pod (pogled v del okna ga ne doloca: None)
+Mesto = namedtuple("Mesto", "g nad dok zaprt dialog obrazec izvor", defaults=(None,))
 
 
 def nad_elementom(Atspi, okno, o):
@@ -934,6 +1038,7 @@ def vidno_drevo(Atspi, okno, rok, najvec, isci=None, koren=None):
     izid, pregledano, poln = [opis_vozlisca(Atspi, okno, 0, w)], 0, False
     okno_dialog = vid(okno) if izid[0]["vloga"] in VLOGE_DIALOGA else None  # okno samo je pogovorno: vse v njem je njegovo besedilo
     zacetek = Mesto(1, "", False, False, okno_dialog, None) if koren is None else nad_elementom(Atspi, okno, koren)
+    zunanji = set()  # izvori zunanjih spletnih dokumentov okna: natanko eden neprazen = izvor okna
     vrste[DOKUMENT if zacetek.dok else VIDNO].extend((o, zacetek) for o in otroci(koren or okno, bus))
     while any(vrste):
         if time.monotonic() > rok:
@@ -973,7 +1078,7 @@ def vidno_drevo(Atspi, okno, rok, najvec, isci=None, koren=None):
             besedilo = " ".join((v["ime"] if v["ime"].strip() else v.get("besedilo", "")).split())
             brez = vloga in (OKRASJE_STRANI if m.dok else OKRASJE) and not klik and "urejljivo" not in v["stanje"] and "fokus" not in v["stanje"]
             ponovljeno = brez and besedilo in m.nad and not (v["ime"].strip() and v.get("besedilo", "").strip())
-            for kljuc, x in (("dok", m.dok), ("skrito", m.zaprt), ("dialog", m.dialog), ("obrazec", m.obrazec)):
+            for kljuc, x in (("dok", m.dok), ("skrito", m.zaprt), ("dialog", m.dialog), ("obrazec", m.obrazec), ("izvor", m.izvor), ("splet", m.izvor is not None)):
                 if x:
                     v[kljuc] = x
             if vloga != "separator" and not ponovljeno and not (brez and m.dok and not besedilo.strip(LOCILA)) and (zadetek if iskano else besedilo or not brez):
@@ -993,7 +1098,12 @@ def vidno_drevo(Atspi, okno, rok, najvec, isci=None, koren=None):
             v_imenu = klik or m.dok and vloga not in VSEBNIKI and not vloga.startswith("document")
             svoje = " ".join(((v["ime"] if v_imenu else "") + " " + v.get("besedilo", "")).split())
             m = m._replace(nad=svoje or m.nad)
-        m = m._replace(dok=m.dok or vloga.startswith("document"), dialog=vid(o) if vloga in VLOGE_DIALOGA else m.dialog, obrazec=vid(o) if vloga == "form" else m.obrazec)
+        izvor = izvor_pod(m.izvor, vloga, o) if koren is None and (vloga.startswith("document") or vloga == "internal frame") else m.izvor
+        if m.izvor is None and izvor is not None:
+            zunanji.add(izvor)
+            izid[0]["izvor"] = izvor if len(zunanji) == 1 else ""
+            izid[0]["pot"] = pot_strani(url_dokumenta(o)) if len(zunanji) == 1 and izvor else ""
+        m = m._replace(dok=m.dok or vloga.startswith("document"), dialog=vid(o) if vloga in VLOGE_DIALOGA else m.dialog, obrazec=vid(o) if vloga == "form" else m.obrazec, izvor=izvor)
         otr = [(c, m) for c in otroci(o, bus)]
         if r != ZUNAJ and (m.dok or m.dialog != okno_dialog):
             vrste[DIALOG if m.dialog != okno_dialog else DOKUMENT].extendleft(reversed(otr))  # bralni vrstni red: vrstica tabele ostane skupaj
@@ -1209,6 +1319,12 @@ def ukaz_dejanje(Atspi, arg):
     # odloca vsebina, ki jo je lastnik prebral v vprasanju, pri celici preglednice pa njen naslov (LibreOffice lege vsega okna popravi za visino
     # menija sele ob prvem premiku kazalca nad oknom)
     vsebina = arg.get("vsebina") if vrsta == "vnesi" else None
+    # dve potrditvi: lastnik je potrdil stran (izvor); element mora biti se vedno na njej
+    if arg.get("izvor") is not None:
+        if not isinstance(arg["izvor"], str):
+            napaka("argumenti", "izvor strani ni niz")
+        if izvor_elementa(Atspi, okno, o) != arg["izvor"]:
+            napaka("drug_element", "stran ni vec tista, ki jo je lastnik potrdil (izvor se razlikuje)")
     if je_geslo(Atspi, o, strogo=(vrsta == "vnesi")):
         napaka("geslo", "polje z geslom: Lina gesel ne vnasa in ne bere")
     celica = vrsta == "vnesi" and vloga == "table cell" and o.get_editable_text_iface() is None and o._vmesnik(V_VREDNOST) is not None
@@ -1242,7 +1358,12 @@ def ukaz_dejanje(Atspi, arg):
         # brez znanega dejanja klika se ne izvede dejanje 0 (lahko je »delete« ali »close«)
         if idx is None:
             napaka("brez_dejanja", "element nima dejanja klika (ima: " + ", ".join(imena[:5])[:120] + ")")
+        # tik pred dejanjem znova: med prvim branjem izvora in klikom se stran lahko zamenja
+        if arg.get("izvor") is not None and izvor_elementa(Atspi, okno, o) != arg["izvor"]:
+            napaka("drug_element", "stran ni vec tista, ki jo je lastnik potrdil (izvor se razlikuje)")
         ok = oddaj(lambda: Atspi.Action.do_action(o, idx))
+        if arg.get("izvor") is not None and not oddaj(lambda: izvor_po_dejanju(Atspi, okno, o, arg["izvor"])):
+            napaka("negotov", "klik je morda zadel drug naslov: izvor strani se je po dejanju spremenil")
         izhod({"ok": bool(ok), "dejanje": imena[idx], "element": opis_vozlisca(Atspi, o, -1)})
     if vrsta == "vnesi":
         besedilo = arg.get("besedilo")
@@ -1273,8 +1394,12 @@ def ukaz_dejanje(Atspi, arg):
             if nacin not in ("prazno", "zamenjaj"):
                 napaka("ni_vnosa", "celico preglednice je mogoce samo izpolniti ali zamenjati")
             x = stevilo(besedilo)
+            if arg.get("izvor") is not None and izvor_elementa(Atspi, okno, o) != arg["izvor"]:
+                napaka("drug_element", "stran ni vec tista, ki jo je lastnik potrdil (izvor se razlikuje)")
             oddaj(lambda: Atspi.Value.set_current_value(o, x))
             po = oddaj(lambda: Atspi.Text.get_text(o, 0, Atspi.Text.get_character_count(o)))
+            if arg.get("izvor") is not None and not oddaj(lambda: izvor_po_dejanju(Atspi, okno, o, arg["izvor"])):
+                napaka("negotov", "vnos je morda zadel drug naslov: izvor strani se je po dejanju spremenil")
             izhod({"ok": True, "enako": stevilo(po) == x, "element": {"id": vid(o), "vloga": vloga, "ime": pravo}})
         if nacin == "popravi":
             iskano = arg.get("staro")
@@ -1286,14 +1411,22 @@ def ukaz_dejanje(Atspi, arg):
             j = i + len(iskano)
             if Atspi.Text.get_text(o, i, j) != iskano:
                 napaka("ni_enolicno", "program mesta v besedilu steje drugace (posebni znaki); popravka ni bilo")
+            if arg.get("izvor") is not None and izvor_elementa(Atspi, okno, o) != arg["izvor"]:
+                napaka("drug_element", "stran ni vec tista, ki jo je lastnik potrdil (izvor se razlikuje)")
             ok = oddaj(lambda: (not besedilo or Atspi.EditableText.insert_text(o, j, besedilo)) and Atspi.EditableText.delete_text(o, i, j))
         elif nacin == "dopisi":
             pricakovano = staro + besedilo
+            if arg.get("izvor") is not None and izvor_elementa(Atspi, okno, o) != arg["izvor"]:
+                napaka("drug_element", "stran ni vec tista, ki jo je lastnik potrdil (izvor se razlikuje)")
             ok = oddaj(lambda: Atspi.EditableText.insert_text(o, prej, besedilo))
         else:
             pricakovano = besedilo
+            if arg.get("izvor") is not None and izvor_elementa(Atspi, okno, o) != arg["izvor"]:
+                napaka("drug_element", "stran ni vec tista, ki jo je lastnik potrdil (izvor se razlikuje)")
             ok = oddaj(lambda: Atspi.EditableText.set_text_contents(o, besedilo))
         zdaj = oddaj(lambda: Atspi.Text.get_text(o, 0, Atspi.Text.get_character_count(o)) if o.get_text_iface() is not None else None)
+        if arg.get("izvor") is not None and not oddaj(lambda: izvor_po_dejanju(Atspi, okno, o, arg["izvor"])):
+            napaka("negotov", "vnos je morda zadel drug naslov: izvor strani se je po dejanju spremenil")
         izhod({"ok": bool(ok), "enako": zdaj == pricakovano, "element": {"id": vid(o), "vloga": ime_vloge(Atspi, o), "ime": pravo}})
     napaka("argumenti", "vrsta mora biti klik ali vnesi")
 

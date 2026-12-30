@@ -387,6 +387,25 @@ describe("0.2.64 merilo: kaj zanka posreduje pomocniku", () => {
       }
     } finally { p.konec(); }
   });
+  it("0.2.65: izvor strani gre iz pomocnika v drevo (samo https izvor brez poti) in z dejanjem nazaj k pomocniku", async () => {
+    const v = (id: string, vloga: string, ime: string, o: object = {}) => ({ id, vloga, ime, obseg: [1, 1, 9, 9], stanje: [], ...o });
+    const IZVOR = "https://a.example.si";
+    const p = await pravaZanka({ vozlisca: [v("o", "frame", "Brskalnik", { izvor: IZVOR }), v("p", "entry", "Ime", { dok: true, splet: true, izvor: IZVOR, obrazec: "f", stanje: ["urejljivo"], besedilo: "", znakov: 0, vsebina: "aa" }),
+      v("q", "entry", "Izdelek", { dok: true, splet: true, izvor: "https://a.example.si/pot", stanje: ["urejljivo", "iskanje"] }), v("g", "push button", "Shrani", { dejanja: ["click"], izvor: IZVOR })], dejanje: () => JSON.stringify({ ok: true, enako: true }) });
+    try {
+      const d = await p.z.beriDrevo(p.signal);
+      assert.ok(typeof d !== "string", String(d));
+      const e = (id: string) => d.elementi.find((x) => x.id === id)!;
+      assert.equal(d.izvor, IZVOR);
+      assert.deepEqual([e("p").izvor, e("p").splet, e("p").iskanje], [IZVOR, true, undefined]);
+      assert.deepEqual([e("q").izvor, e("q").splet, e("q").iskanje], [undefined, true, true], "naslov s potjo ni izvor; iskalno polje je oznaceno");
+      assert.equal(e("g").izvor, undefined, "izvor ima samo element strani");
+      assert.equal((await p.z.izvedi({ vrsta: "vnesi", element: e("p"), besedilo: "a" }, p.signal)).ok, true);
+      assert.equal(p.poslano.filter((x) => x.ukaz === "dejanje").at(-1)!.arg.izvor, IZVOR, "pomocnik pred vnosom preveri stran");
+      assert.equal((await p.z.izvedi({ vrsta: "klik", element: e("g") }, p.signal)).ok, true);
+      assert.equal("izvor" in p.poslano.filter((x) => x.ukaz === "dejanje").at(-1)!.arg, false);
+    } finally { p.konec(); }
+  });
   it("pogled gre pomocniku; dokument in preglednica kot celota nista polje; vrstni red: okno, polja in dokument, gumbi, meniji, brez imena", async () => {
     const v = (id: string, vloga: string, ime: string, o: object = {}) => ({ id, vloga, ime, obseg: [1, 1, 9, 9], stanje: [], ...o });
     const p = await pravaZanka({ vozlisca: [v("o", "frame", "Dokument"), v("m", "menu", "Datoteka"), v("x", "toggle button", ""), v("g", "push button", "Shrani"), v("s", "document web", "Stran", { stanje: ["urejljivo"] }), v("t", "table", "List", { stanje: ["urejljivo"] }), v("a", "heading", "Naslov", { dok: true }),

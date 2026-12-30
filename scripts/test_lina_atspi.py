@@ -1254,5 +1254,109 @@ class BesediloStrani(unittest.TestCase):
             self.assertEqual((j["ok"], len(e.sprozeno)), (ok, int(ok)), (pravo[:20], ime[:20]))
 
 
+class IzvorStrani(unittest.TestCase):
+    """0.2.65, dve potrditvi: izvor strani in oznaka iskalnega polja; samo lazno drevo, brez pravih oken."""
+
+    el = staticmethod(BranjeOkna.el)
+
+    def dok(self, url, otroci, pot="d", vloga="document web"):
+        d = self.el(vloga, "Stran", pot, otroci, okno=(0, 0, 99, 99))
+        d.get_document_attributes = lambda: {"DocURL": url} if url is not None else {}
+        return d
+
+    def polje(self, pot="p", **atributi):
+        e = self.el("entry", "Ime", pot, stanja=(7, 8, 25))
+        e.get_attributes = lambda: atributi
+        return e
+
+    def drevo(self, *otroci):
+        okno = self.el("frame", "Brskalnik", "okno", list(otroci), okno=(0, 0, 400, 300))
+        return {x["id"]: x for x in la.vidno_drevo(_A4, okno, 1e18, 300)[0]}, okno
+
+    def test_h1_izvor_samo_https_gostitelj_in_vrata(self):
+        for u, p in (("https://Posta.Example.si/pot?x=1#y", "https://posta.example.si"), ("https://a.si:8443/x", "https://a.si:8443"), ("https://a.si:443/", "https://a.si"),
+                     ("http://a.si/", ""), ("file:///dom/x.html", ""), ("about:blank", ""), ("data:text/html,x", ""), ("https://u:p@a.si/", ""), ("https://pošta.si/", ""),
+                     ("https://xn--pota-2va.si/", ""), ("https://a.si\n.zlo.example/", ""), ("https://a.si:x/", ""), ("https:///pot", ""), ("", ""), (None, ""), (7, "")):
+            self.assertEqual(la.izvor_strani(u), p, u)
+
+    def test_h2_elementi_strani_in_okno_dobijo_izvor(self):
+        v, _ = self.drevo(self.dok("https://obrazci.example.si/prijava?korak=2", [self.polje()]), self.el("push button", "Nazaj", "g", dejanja=["click"]))
+        self.assertEqual((v["p"].get("izvor"), v["p"].get("splet"), v["okno"].get("izvor")), ("https://obrazci.example.si", True, "https://obrazci.example.si"))
+        self.assertEqual((v["g"].get("izvor"), v["g"].get("splet")), (None, None), "gumb programa ni del strani")
+
+    def test_h2_stran_brez_preverljivega_izvora_je_splet_brez_izvora(self):
+        for url in ("http://a.si/", "file:///dom/x.html", "about:blank", None):
+            v, _ = self.drevo(self.dok(url, [self.polje()]))
+            self.assertEqual((v["p"].get("izvor"), v["p"].get("splet"), v["okno"].get("izvor")), (None, True, ""), url)
+        # dokument programa (pisalnik) brez naslova ni splet
+        v, _ = self.drevo(self.dok(None, [self.polje()], vloga="document text"))
+        self.assertEqual((v["p"].get("splet"), "izvor" in v["okno"]), (None, False))
+        # pisalnik z dokumentom z diska: naslov file: pomeni, da izvora ni, in okno ni Linin dokument za tiho pisanje
+        v, _ = self.drevo(self.dok("file:///dom/zapisnik.odt", [self.polje()], vloga="document text"))
+        self.assertEqual((v["p"].get("splet"), v["okno"].get("izvor")), (True, ""))
+
+    def test_h3_okvir_v_strani_nima_izvora_okno_obdrzi_zunanjega(self):
+        okvir = self.el("internal frame", "", "okvir", [self.dok("https://oglasi.example.com/x", [self.polje("notri")], pot="d2")])
+        v, _ = self.drevo(self.dok("https://obrazci.example.si/", [self.polje(), okvir]))
+        self.assertEqual((v["notri"].get("izvor"), v["notri"].get("splet"), v["p"].get("izvor"), v["okno"].get("izvor")), (None, True, "https://obrazci.example.si", "https://obrazci.example.si"))
+        # vgnezden dokument brez okvirja: drug izvor ali brez naslova = brez izvora, isti izvor ostane
+        v, _ = self.drevo(self.dok("https://obrazci.example.si/", [self.dok("https://drugje.example.com/", [self.polje("a")], pot="d2"), self.dok("https://obrazci.example.si/del", [self.polje("b")], pot="d3")]))
+        self.assertEqual((v["a"].get("izvor"), v["b"].get("izvor")), (None, "https://obrazci.example.si"))
+
+    def test_h4_dve_zunanji_strani_razlicnih_izvorov_okno_nima_izvora(self):
+        v, _ = self.drevo(self.dok("https://a.example.si/", [self.polje("a")]), self.dok("https://b.example.si/", [self.polje("b")], pot="d2"))
+        self.assertEqual((v["okno"].get("izvor"), v["a"].get("izvor")), ("", "https://a.example.si"))
+
+    def test_p2_pot_okna_in_placeholder_polja(self):
+        v, _ = self.drevo(self.dok("https://obrazci.example.si/prijava?x=1", [self.polje()]))
+        self.assertEqual(v["okno"].get("pot"), "/prijava")
+        p = self.polje()
+        p.get_description = lambda: "CSC"
+        v, _ = self.drevo(self.dok("https://obrazci.example.si/", [p]))
+        self.assertEqual(v["p"].get("opis"), "CSC")
+        q = self.polje(**{"placeholder-text": "TAN"})
+        v, _ = self.drevo(self.dok("https://obrazci.example.si/", [q]))
+        self.assertEqual(v["p"].get("opis"), "TAN")
+        self.assertEqual(la.pot_strani("https://a.si/x/y"), "/x/y")
+        self.assertEqual(la.pot_strani("http://a.si/x"), "")
+
+    def test_h5_iskalno_polje_in_samodokoncanje(self):
+        for atributi, je in (({"text-input-type": "search"}, True), ({"xml-roles": "searchbox"}, True), ({"xml-roles": "combobox"}, True), ({"autocomplete": "list"}, True), ({"haspopup": "listbox"}, True),
+                             ({"text-input-type": "text"}, False), ({"autocomplete": "none"}, False), ({"haspopup": "false"}, False), ({}, False)):
+            v, _ = self.drevo(self.dok("https://a.example.si/", [self.polje(**atributi)]))
+            self.assertEqual("iskanje" in v["p"]["stanje"], je, atributi)
+
+    def test_dejanje_zavrne_element_z_drugim_izvorom(self):
+        p = self.polje()
+        _, okno = self.drevo(self.dok("https://drugje.example.com/", [p]))
+        arg = {"id": "p", "vloga": "entry", "ime": "Ime", "vrsta": "vnesi", "besedilo": "a"}
+        with mock.patch.object(la, "dovoljeno_okno", lambda A, a: (None, okno)), mock.patch.object(la, "najdi_po_id", lambda *a: p):
+            j = izhod(la.ukaz_dejanje, _A4, {**arg, "izvor": "https://obrazci.example.si"})
+            self.assertEqual(j["koda"], "drug_element")
+            self.assertIn("stran", j["napaka"])
+            p.get_editable_text_iface = lambda: None
+            self.assertEqual(izhod(la.ukaz_dejanje, _A4, {**arg, "izvor": "https://drugje.example.com"})["koda"], "ni_vnosa", "isti izvor gre naprej do vnosa")
+            self.assertEqual(izhod(la.ukaz_dejanje, _A4, {**arg, "izvor": 7})["koda"], "argumenti")
+
+    def test_h_razmik_izvor_po_dejanju_ni_uspeh(self):
+        """Napad 8: med potrjenim izvorom in dejanjem se stran zamenja; dejanje se ne steje za uspeh."""
+        g = self.el("push button", "Plačaj", "g", dejanja=["click"])
+        dok = self.dok("https://obrazci.example.si/", [g])
+        _, okno = self.drevo(dok)
+        arg = {"id": "g", "vloga": "push button", "ime": "Plačaj", "vrsta": "klik", "izvor": "https://obrazci.example.si"}
+        with mock.patch.object(la, "dovoljeno_okno", lambda A, a: (None, okno)), mock.patch.object(la, "najdi_po_id", lambda *a: g):
+            j = izhod(la.ukaz_dejanje, _A4, arg)
+            self.assertEqual((j.get("ok"), g.sprozeno), (True, [0]), "isti izvor ostane uspeh")
+            g.sprozeno.clear()
+            staro = _A4.Action.do_action
+            def zamenjaj(o, i):
+                dok.get_document_attributes = lambda: {"DocURL": "https://drugje.example.com/"}
+                return staro(o, i)
+            with mock.patch.object(_A4.Action, "do_action", staticmethod(zamenjaj)):
+                j = izhod(la.ukaz_dejanje, _A4, arg)
+            self.assertEqual((j.get("ok"), j.get("koda"), g.sprozeno), (False, "negotov", [0]))
+            self.assertIn("drug naslov", j.get("napaka", ""))
+
+
 if __name__ == "__main__":
     unittest.main()
