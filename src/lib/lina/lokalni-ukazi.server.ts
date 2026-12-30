@@ -43,6 +43,8 @@ export type OdvisnostiLokalnih = OdvisnostiUpravljanja & {
   izPovezaveOS?: true;
   /** »da« je prisel iz okna Line na racunalniku (asistent-pogovor): samo takrat si Lina zapomni potrditev zaganjalnika. */
   izOknaLine?: true;
+  /** Zagon potrjene naloge odjemalca MCP (privzeto pot naloge iz pogovora: asistent-pogovor zazeniNalogoZunanjegaPomocnika); preizkus: lazen. */
+  zazeniNalogoMcp?: (root: string, besedilo: string) => Promise<{ ok: boolean; sporocilo: string; projektId?: string }>;
   /** Zagon programa v ozadju (preizkus: lazen); vrne true, ce je proces zagnan. */
   zazeni?: (program: string, args: string[], env: NodeJS.ProcessEnv) => Promise<boolean>;
   /** Slika v odlozisce (xclip ostane lastnik odlozisca v ozadju); preizkus: lazno. */
@@ -72,7 +74,9 @@ type Element = { id: string; vloga: string; ime: string; obseg: number[] | null 
 type Potrditev = { vrsta: "potrdi_klik"; el: Element; okno: Okno } | { vrsta: "potrdi_snemanje"; sekund: number; okno: Okno };
 /** pricakuj: korak postopka »počakaj na X« / »pričakuj X« (en element s tem imenom v oknu pod Lino). */
 /** sporocilo_mcp, sporocilo: odgovor kode na »da« ali »ne« ob vprasanju MCP oziroma lastnem vprasanju (brez dejanja). */
-export type UkazStreznika = LokalniUkaz | Potrditev | { vrsta: "pricakuj"; ime: string; ms: number } | { vrsta: "sporocilo_mcp"; besedilo: string } | { vrsta: "sporocilo"; besedilo: string; samoPrikaz?: true };
+export type UkazStreznika = LokalniUkaz | Potrditev | { vrsta: "pricakuj"; ime: string; ms: number } | { vrsta: "sporocilo_mcp"; besedilo: string } | { vrsta: "sporocilo"; besedilo: string; samoPrikaz?: true }
+  /** naloga_mcp: predlog naloge odjemalca MCP (naroci_nalogo); nastane samo v lina-mcp-izvedba in stece samo po lastnikovi frazi. */
+  | { vrsta: "naloga_mcp"; besedilo: string };
 /** Lokalni ukazi imajo svojo »nalogo« za vezavo okna, eno na mapo podatkov (vezava se ob vsakem ukazu naredi znova za okno pod Lino). */
 const nalogaLokalnih = (root: string) => `o-${createHash("sha256").update(`lokalni:${root}`).digest("hex").slice(0, 16)}`;
 /** Okno, iz katerega je seznam: klik po »da« samo, ce je vezano isto okno (isti id, PID in cas zagona procesa). */
@@ -260,7 +264,7 @@ const privzetZagon = (program: string, args: string[], env: NodeJS.ProcessEnv) =
 const OPIS: Record<UkazStreznika["vrsta"], string> = {
   stevilke: "številke elementov", klikni_st: "klik po številki", klikni_ime: "klik po imenu", pokazi: "kazalec na element", potrdi_klik: "potrjen klik",
   drsi: "drsenje", tipke: "tipke", klik: "klik", vpisi: "vpis", oznaka: "oznaka na zaslonu", odpri: "odpiranje", posnetek: "posnetek zaslona v odložišče", snemaj: "snemanje zaslona",
-  skrij_stevilke: "skrij številke", postopek: "postopek", potrdi_snemanje: "potrjeno snemanje zaslona", pricakuj: "čakanje na element", odpri_url: "odpiranje strani v brskalniku", sporocilo_mcp: "odgovor zunanjemu pomočniku", sporocilo: "odgovor na vprašanje",
+  skrij_stevilke: "skrij številke", postopek: "postopek", potrdi_snemanje: "potrjeno snemanje zaslona", pricakuj: "čakanje na element", odpri_url: "odpiranje strani v brskalniku", sporocilo_mcp: "odgovor zunanjemu pomočniku", sporocilo: "odgovor na vprašanje", naloga_mcp: "naloga zunanjega pomočnika",
   odpri_program: "odpiranje programa", preklopi_okno: "preklop na okno", okno: "razporeditev okna (povečanje, pomanjšanje, polovica zaslona)", glasnost: "glasnost računalnika", predvajanje: "predvajanje medijev", zakleni: "zaklep računalnika",
   dovoljeni_programi: "zapomnjene potrditve programov",
 };
@@ -291,7 +295,10 @@ export function cakaPotrditevLokalnih(dir: string | undefined): boolean {
   return !!c && seCaka(c);
 }
 
-export type UkazMcp = Extract<UkazStreznika, { vrsta: "drsi" | "tipke" | "vpisi" | "odpri" | "odpri_url" | "stevilke" | "potrdi_klik" }>;
+export type UkazMcp = Extract<UkazStreznika, { vrsta: "drsi" | "tipke" | "vpisi" | "odpri" | "odpri_url" | "stevilke" | "potrdi_klik" | "naloga_mcp" }>;
+/** Projekt, ki je nastal iz potrjene naloge odjemalca MCP (stanje_naloge bere samo njegovo fazo). */
+const projektiNalogMcp = new WeakMap<object, string>();
+export const projektNalogeMcp = (ukaz: object): string | undefined => projektiNalogMcp.get(ukaz);
 
 /**
  * Dejanje odjemalca MCP caka lastnikovo frazo (ponudba-potrditve.ts FRAZA_MCP) v Lini (velja samo za zadnje Linino sporocilo in eno minuto). Vprasanje sestavi koda;
@@ -377,6 +384,14 @@ async function izvediUkaz(dir: string | undefined, u: UkazStreznika, odv: Odvisn
   stanje(k.root).pozabi(); // »še enkrat« velja samo za ukaz, ki se je izvedel zadnji
   if (u.vrsta === "sporocilo_mcp") return { ok: true, rezultat: u.besedilo, izVirov: true }; // opomnik ponovi besedilo odjemalca
   if (u.vrsta === "sporocilo") return { ok: true, rezultat: u.besedilo, ...(u.samoPrikaz ? { izVirov: true, samoPrikaz: true } : {}) };
+  // naloga odjemalca MCP: samo potrjena z lastnikovo frazo (lokalniUkazIzBesedila je iz besedila ne razbere; brez vprasanja MCP je ni)
+  if (u.vrsta === "naloga_mcp") {
+    if (!potrjeniMcp.has(u)) return napaka("Naloga zunanjega pomočnika ni potrjena.");
+    const r = await (odv.zazeniNalogoMcp ?? (async (root, b) => (await import("./asistent-pogovor.server.ts")).zazeniNalogoZunanjegaPomocnika(root, b)))(k.root, u.besedilo);
+    if (r.projektId) projektiNalogMcp.set(u, r.projektId);
+    // sporocilo nosi besedilo odjemalca (cilj): v pogovoru je podatek
+    return r.ok ? { ok: true, rezultat: r.sporocilo, izVirov: true } : { ok: false, napaka: r.sporocilo, izVirov: true };
+  }
   // urejanje postopkov je datoteka v Linini mapi (ne dejanje na zaslonu); zagon gre skozi vrata pri vsakem koraku
   if (u.vrsta === "postopek") return postopek(dir, u, odv);
   // seznam in preklic zapomnjenih potrditev: datoteka v Linini mapi, ne dejanje na zaslonu (preklic deluje tudi ob zaprtih vratih)

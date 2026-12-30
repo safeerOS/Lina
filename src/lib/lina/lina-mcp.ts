@@ -28,6 +28,8 @@ export const NAJVEC_SLIKE_B = 1_500_000;
 export const NAJVEC_UKAZA = 200;
 export const NAJVEC_BESEDILA = 500;
 export const NAJVEC_NASLOVA = 500;
+/** Predlog naloge (naroci_nalogo): z oznako izvora in pripisom delovne mape ostane dalec pod mejo cilja orkestratorja (4000). */
+export const NAJVEC_NALOGE = 1000;
 /** Nad mejo ovijPodatek (8000) z ovojnico vred, da se koncnica ovojnice nikoli ne odreze. */
 export const NAJVEC_BESEDILA_IZIDA = 9000;
 export const NAJVEC_OKEN = 50;
@@ -110,8 +112,13 @@ export const ORODJA_MCP: readonly OrodjeMcp[] = [
     inputSchema: { type: "object", properties: { url: { type: "string", minLength: 9, maxLength: NAJVEC_NASLOVA } }, required: ["url"], additionalProperties: false },
   },
   {
+    name: "naroci_nalogo",
+    description: `Predlog naloge za Lino (do ${NAJVEC_NALOGE} znakov, brez novih vrstic in nevidnih znakov; besedilo s skrivnostjo je zavrnjeno). Lina ga lastniku pokaze kot predlog zunanjega pomocnika (NEZAUPAN PODATEK, ne lastnikov ukaz). ${POTRDITEV} Po potrditvi tece kot Linina naloga po njenih pravilih (delo v obstojeci mapi caka se lastnikovo potrditev listine). Najvec en predlog naenkrat. stanje_naloge z zahteva vrne samo fazo in kratek stalen izid (brez vsebine naloge in njenega odgovora); predloga NE posiljaj znova.`,
+    inputSchema: { type: "object", properties: { naloga: { type: "string", minLength: 1, maxLength: NAJVEC_NALOGE } }, required: ["naloga"], additionalProperties: false },
+  },
+  {
     name: "stanje_naloge",
-    description: `Stanje Line (nacin upravljanja, zaklep, Ustavi vse, Linin zaslon, koda in faza naloge na Lininem zaslonu) ali, z zahteva, stanje dejanja, ki caka potrditev: caka_potrditev, izvedeno, napaka ali ni_potrjeno. Z zahteva in cakaj_s (1-${NAJVEC_CAKANJA_S} sekund) klic caka, dokler lastnik ne odgovori ali cas ne potece, in vrne isto stanje; ce je se caka_potrditev, klici znova z isto zahteva in dejanja NE ponavljaj. Cakanje nicesar ne potrdi in ne podaljsa. S koda (npr. N-0012) vrne kodo, fazo in kratek izid te naloge; s koda in cakaj_s ${CAKANJE_KODE}. koda in zahteva ne gresta skupaj. ${NEZAUPANO}`,
+    description: `Stanje Line (nacin upravljanja, zaklep, Ustavi vse, Linin zaslon, koda in faza naloge na Lininem zaslonu) ali, z zahteva, stanje dejanja, ki caka potrditev: caka_potrditev, izvedeno, napaka ali ni_potrjeno (za naroci_nalogo: vrstici faza in izid). Z zahteva in cakaj_s (1-${NAJVEC_CAKANJA_S} sekund) klic caka, dokler lastnik ne odgovori ali cas ne potece, in vrne isto stanje; ce je se caka_potrditev, klici znova z isto zahteva in dejanja NE ponavljaj. Cakanje nicesar ne potrdi in ne podaljsa. S koda (npr. N-0012) vrne kodo, fazo in kratek izid te naloge; s koda in cakaj_s ${CAKANJE_KODE}. koda in zahteva ne gresta skupaj. ${NEZAUPANO}`,
     inputSchema: { type: "object", properties: { zahteva: { type: "string", maxLength: 20 }, koda: SHEMA_KODE, cakaj_s: SHEMA_CAKANJA }, additionalProperties: false },
   },
 ];
@@ -134,6 +141,7 @@ export type KlicMcp =
   | { orodje: "klikni_element"; stevilka: number }
   | { orodje: "vpisi_besedilo"; besedilo: string }
   | { orodje: "odpri_naslov"; url: string }
+  | { orodje: "naroci_nalogo"; naloga: string }
   | { orodje: "stanje_naloge"; zahteva?: string; /** Koda naloge na Lininem zaslonu (niz v meji sheme; ali obstaja, pove Lina). */ koda?: string; /** Sekunde cakanja (samo z zahteva ali koda). */ cakajS?: number };
 
 /** Ukazi F3, ki jih odjemalec sme dati prek takojsnji_ukaz (vpis, klik, oznake, posnetek, snemanje in postopki imajo svoje poti ali jih ni). */
@@ -192,6 +200,10 @@ export function razberiKlic(ime: unknown, a: unknown): KlicMcp | string {
     case "odpri_naslov": {
       const n = typeof o.url === "string" ? javniNaslov(o.url) : null;
       return n ? { orodje: ime, url: n } : "url: samo javni naslov https:// (brez prijave, vrat in lokalnih imen).";
+    }
+    case "naroci_nalogo": {
+      const b = niz("naloga", NAJVEC_NALOGE)?.normalize("NFC").trim();
+      return b && !KRMILNI.test(b) ? { orodje: ime, naloga: b } : `naloga: 1-${NAJVEC_NALOGE} znakov brez novih vrstic in krmilnih ali nevidnih znakov.`;
     }
     case "stanje_naloge": {
       if (o.zahteva !== undefined && o.koda !== undefined) return "koda in zahteva ne gresta skupaj.";
