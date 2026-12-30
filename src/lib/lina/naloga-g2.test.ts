@@ -740,6 +740,12 @@ describe("naloga G2 TwiML: Play, vmesni stavek, cakanje, rezerva", { concurrency
       assert.match(vmes, /turn\?obr=2&amp;cak=1<\/Redirect>/);
       assert.doesNotMatch(vmes, /<Gather/);
       await pocakajZapisObrata(dir, SID, 3);
+      // Zapis klica je vreden samo, ko je izid obrata res na voljo: zahteva med zapisom in nastavitvijo izida bi
+      // dobila tih skok (cak+1) namesto rezerve. Cakamo na dogodek (ne cas): sinteza naslova se je zacela - veriga
+      // konca tece po besedilu, torej je izid in kosi ze nastavljena.
+      const zacelaSinteza = () => glas.klici.some((besedilo) => /Naslov je/.test(besedilo));
+      for (let i = 0; i < 2_000 && !zacelaSinteza(); i += 1) await new Promise((resolve) => setTimeout(resolve, 2));
+      assert.ok(zacelaSinteza(), "sinteza naslova se ni zacela (izid obrata ni na voljo)");
       zdaj += 12_001;
       const rezerva = await klic(dir, "/api/voice/turn?obr=2&cak=1", { CallSid: SID, From: OD }, moznosti);
       assert.match(rezerva, /<Say language="sl-SI">[^<]*Obrtna[^<]*<\/Say>/);
