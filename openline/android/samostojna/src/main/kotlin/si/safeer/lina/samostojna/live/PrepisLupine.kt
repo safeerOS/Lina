@@ -79,12 +79,12 @@ class PrepisLupine(private val naOdpoved: (String) -> Unit = {}) : PrepisKlica, 
     private var poslji: ((String) -> Unit)? = null
 
     /** Ukazi gredo v vrstnem redu prijav: posilja jih ena nit naenkrat, zunaj zaklepa. Sicer zapoznel konec ustavi nov klic. */
-    private val ukazi = ArrayDeque<Pair<(String) -> Unit, Boolean>>()
+    private class Ukaz(val poslji: (String) -> Unit, val vklop: Boolean, val zahteva: PrepisKlica.Poslusalec? = null)
+    private val ukazi = ArrayDeque<Ukaz>()
     private var posiljam = false
 
     override fun zacni(poslusalec: PrepisKlica.Poslusalec) {
-        synchronized(this) { this.poslusalec = poslusalec; poslji?.also { ukazi.addLast(it to true) } } ?: return
-        poslusalec.zahtevana()
+        synchronized(this) { this.poslusalec = poslusalec; poslji?.also { ukazi.addLast(Ukaz(it, true, poslusalec)) } } ?: return
         izprazni()
     }
 
@@ -92,22 +92,23 @@ class PrepisLupine(private val naOdpoved: (String) -> Unit = {}) : PrepisKlica, 
         synchronized(this) {
             if (this.poslusalec !== poslusalec) return
             this.poslusalec = null
-            poslji?.let { ukazi.addLast(it to false) }
+            poslji?.let { ukazi.addLast(Ukaz(it, false)) }
         }
         izprazni()
     }
 
     override fun odprto(poslji: (String) -> Unit) {
-        val p = synchronized(this) { this.poslji = poslji; poslusalec?.also { ukazi.addLast(poslji to true) } } ?: return
-        p.zahtevana()
+        synchronized(this) { this.poslji = poslji; poslusalec?.also { ukazi.addLast(Ukaz(poslji, true, it)) } } ?: return
         izprazni()
     }
 
     private fun izprazni() {
         synchronized(this) { if (posiljam) return; posiljam = true }
         while (true) {
-            val (poslji, vklop) = synchronized(this) { ukazi.removeFirstOrNull() ?: run { posiljam = false; return } }
-            runCatching { poslji(GovorLupine.ukaz(vklop)) }
+            val u = synchronized(this) { ukazi.removeFirstOrNull() ?: run { posiljam = false; return } }
+            // »zahtevana« tik pred svojim ukazom: »pripravljen« ga ne more prehiteti
+            runCatching { u.zahteva?.zahtevana() }
+            runCatching { u.poslji(GovorLupine.ukaz(u.vklop)) }
         }
     }
 

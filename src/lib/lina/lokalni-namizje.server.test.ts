@@ -48,7 +48,10 @@ type Predvajalnik = { ime: string; stanje: string; identiteta?: string; gluh?: b
 /** Niz, kot ga izpise gdbus (GVariant, preverjeno z GLib.Variant.print_): z apostrofom v dvojnih narekovajih, dvojni narekovaj v njih z ubeznico. */
 const gv = (s: string) => {
   const u = s.replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t")
-    .replace(/[\p{Cc}\p{Cf}]/gu, (z) => `\\u${z.codePointAt(0)!.toString(16).padStart(4, "0")}`);
+    .replace(/[\p{Cc}\p{Cf}]/gu, (z) => {
+      const k = z.codePointAt(0)!;
+      return k > 0xffff ? `\\U${k.toString(16).padStart(8, "0")}` : `\\u${k.toString(16).padStart(4, "0")}`;
+    });
   return s.includes("'") ? `"${u.replace(/"/g, '\\"')}"` : `'${u}'`;
 };
 function lazno(o: { okna?: Okno[]; brezAktivacije?: boolean; naslovi?: Record<string, string[]>; ravni?: number[]; utisan?: boolean; gluh?: boolean; brezZvoka?: boolean; zaklenjen?: boolean; zaklepDela?: boolean; ohranjevalnik?: boolean; pozeni?: boolean; predvajalniki?: Predvajalnik[]; brezVodila?: boolean; gluhWm?: boolean; /** upravljalnik oken ne odstrani in ne doda povecanja, premik pa izvede */ okvir?: [number, number, number, number]; /** upravljalnik okno postavi toliko pik desno od ukaza */ zamikLege?: number; /** stanje okna (povecano, skrito) se spremeni sele po toliko branjih _NET_WM_STATE */ zakasniWm?: number; gluhMax?: boolean; monitorji?: string[]; povecano?: string[]; /** branja PlaybackStatus odgovorijo sele, ko jih tece toliko hkrati */ hkrati?: number } = {}) {
@@ -1781,7 +1784,7 @@ describe("predvajanje: najdbe zunanjega pregleda 27. 12.", () => {
     assert.deepEqual(prazno.poslano(), []);
   });
   it("identiteta z apostrofom, krmilnimi in smernimi znaki: citat brez njih", async () => {
-    for (const [identiteta, pricakovano] of [["O'Brien Player", "»O'Brien Player« je na premoru."], ["Zlo\r\u001b[31m\u202eabc\u2028def »x« \"y\"", "»Zlo [31m abc def x y« je na premoru."]] as const) {
+    for (const [identiteta, pricakovano] of [["O'Brien Player", "»O'Brien Player« je na premoru."], ["a\u{e0001}b", "»a b« je na premoru."], ["Zlo\r\u001b[31m\u202eabc\u2028def »x« \"y\"", "»Zlo [31m abc def x y« je na premoru."]] as const) {
       const l = lazno({ predvajalniki: [{ ime: VLC, stanje: "Playing", identiteta }] });
       const i = await reci(await koren(), l, "ustavi predvajanje");
       assert.deepEqual([i?.ok, i?.izVirov, besedilo(i!)], [true, true, pricakovano]);

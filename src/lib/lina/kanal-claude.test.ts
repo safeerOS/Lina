@@ -1697,8 +1697,9 @@ test("odobritve brez podpisa naprave ni (lastnik 30. 12. 2026): proces z zetonom
     const o = r.prejeto.find((x) => x.vrsta === "odobritev")!;
     r.vrstica({ vrsta: "odobritev-lastnik", zahtevaId: o.zahtevaId, dovoli: true, zgostitev: o.zgostitev });
     // naslednje sporocilo dobi odgovor, zato je prejsnje ze obdelano
-    r.vrstica({ vrsta: "odobritev", zahtevaId: "abcde", dovoli: true, posiljatelj: ANA.id });
-    await caka(() => r.prejeto.some((x) => x.vrsta === "zavrnjeno"));
+    // drug ID kot pri zahtevi: zavrnitev prvega sporocila se s to ne more zamenjati
+    r.vrstica({ vrsta: "odobritev", zahtevaId: "fghij", dovoli: true, posiljatelj: ANA.id });
+    await caka(() => r.prejeto.some((x) => x.vrsta === "zavrnjeno" && x.id === "fghij"));
     assert.equal(k.obvestila(DOVOLJENJE).length, 0);
     r.s.destroy();
   } finally {

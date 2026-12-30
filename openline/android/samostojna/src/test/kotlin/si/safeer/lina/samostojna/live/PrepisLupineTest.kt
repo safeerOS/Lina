@@ -54,4 +54,24 @@ class PrepisLupineTest {
         ustavi.join(3_000); nov.join(3_000)
         assertEquals(listOf(true, false, true), ukazi.toList())
     }
+
+    /** Sicer ukaz poslje ze druga nit in »pripravljen« prehiti »zahtevana«. */
+    @Test fun `zahtevana pride tik pred svojim ukazom, tudi ko ukaz poslje druga nit`() {
+        val p = PrepisLupine()
+        val vUstavitvi = CountDownLatch(1)
+        val spusti = CountDownLatch(1)
+        p.odprto {
+            val vklop = GovorLupine.preberiUkaz(it)!!
+            if (!vklop) { vUstavitvi.countDown(); spusti.await(3, TimeUnit.SECONDS) }
+            potek += "ukaz $vklop"
+        }
+        p.zacni(poslusalec)
+        val ustavi = thread { p.koncaj(poslusalec) }
+        vUstavitvi.await(3, TimeUnit.SECONDS)
+        val nov = thread { p.zacni(object : PrepisKlica.Poslusalec by poslusalec { override fun zahtevana() { potek += "zahtevana nov" } }) }
+        nov.join(500)
+        spusti.countDown()
+        ustavi.join(3_000); nov.join(3_000)
+        assertEquals(listOf("zahtevana", "ukaz true", "ukaz false", "zahtevana nov", "ukaz true"), potek)
+    }
 }
