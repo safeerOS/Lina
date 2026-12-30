@@ -134,7 +134,7 @@ export async function lina(m: { hash?: string; mozgani?: boolean; priprava?: (s:
   // stanje modulov prejsnjega preizkusa (izloceni ponudniki, sporocilo v vrsti, osnutek) ne sme pomagati ali motiti
   (await import("./preklop-ponudnikov.ts")).pocistiIzlocitve();
   (await import("@/components/lina2/vrsta-sporocila.ts")).shraniVrsto(null);
-  (await import("@/components/lina2/spomin.ts")).zapomniSi({ osnutek: "" });
+  (await import("@/components/lina2/spomin.ts")).zapomniSi({ osnutek: "", stran: null }); // brez tega se na pocasnem stroju odpre stran prejsnjega preizkusa
   const o = await celaLina(F, m.hash ?? "");
   konec.push(o.odmontiraj);
   await o.pocakaj(400);

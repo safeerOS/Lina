@@ -155,7 +155,7 @@ jobs:
 
   preizkusi:
     runs-on: windows-latest
-    timeout-minutes: 75
+    timeout-minutes: 180
     defaults:
       run:
         shell: bash
@@ -181,7 +181,8 @@ jobs:
         run: npm ci --no-audit --no-fund
 
       - name: Preizkusi (node --test prek scripts/test.mjs, LINA_PODROBNI_POTEK=1)
-        timeout-minutes: 50
+        # 30. 12. 2026: 14.000 preizkusov v 50 minutah na Windows ne pride do konca in seznama padlih ni
+        timeout-minutes: 150
         run: |
           set +e
           npm test 2>&1 | tee preizkusi.log

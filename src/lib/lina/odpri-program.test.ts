@@ -809,7 +809,9 @@ for c in sorted(os.listdir(koren)):
       const prava = (() => { try { return statSync(sistemska).uid !== process.getuid!() ? readdirSync(sistemska).map((f) => /^Name=(\S+)$/m.exec(readFileSync(path.join(sistemska, f), "utf8"))?.[1]).find(Boolean) : undefined; } catch { return undefined; } })();
       if (prava) {
         pisi(sis, prava, `${DOBER}\nDBusActivatable=true\n`);
-        const s2 = await preberiPrograme([dom, sis], 1, { jezik: "", namizje: "", rootovo: lastnistvo, okolje: { XDG_RUNTIME_DIR: run, XDG_DATA_DIRS: "/usr/share" } });
+        // lastnistvo sistema je tu dano: na nekaterih strojih (tekac CI) v /usr/share sme pisati uporabnik, takrat mapa upravicno velja za njegovo
+        const sistemsko = async (pot: string) => !pot.startsWith(dd);
+        const s2 = await preberiPrograme([dom, sis], 1, { jezik: "", namizje: "", rootovo: sistemsko, okolje: { XDG_RUNTIME_DIR: run, XDG_DATA_DIRS: "/usr/share" } });
         assert.equal(s2.find((q) => q.id === prava)?.potrditev, undefined, prava);
       }
       // brez XDG_RUNTIME_DIR v okolju: privzeta mapa seje /run/user/<uid> (ne »nič«)
