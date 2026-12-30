@@ -48,6 +48,8 @@ export const RAZLOGI = [
   "ukaz", "mapa", "mapa-zunaj", "mapa-skrita", "mapa-podatki", "mapa-ni", "besedilo", "ni-najdeno", "zgostitev", "poteklo",
   "polno-cakajoce", "polno-hkratne", "ni-na-voljo", "ni-terminala", "ni-claude", "naloga-obstaja", "zagon", "geslo", "opozorilo",
   "agent", "agent-izklopljen", "agent-ni-pripravljen", "agent-brez-poziva", "mapa-prepovedana", "pogoj",
+  // T6 (27. 12. 2026): izbrani agent ni dosegljiv in tudi nobenega drugega pripravljenega ni
+  "ni-agenta",
   "mapa-zasedena", "mapa-povezava", "besedilo-nevidni", "peskovnik",
   // Lina kot vodja (claude-naloge-vodja): kopija ni uspela, izvirnik se je spremenil od osnove, zdruzitev tece, ni zdruzitve
   "kopija", "izvirnik", "zaposleno", "ni-zdruzitve",
@@ -103,6 +105,13 @@ export type ZapisNaloge = {
    * tam (cwd, NALOGA.md, POROCILO.md); mapa ostane izvirni projekt (preverbe mape in prepovedanih map veljajo zanj).
    */
   kopija?: string;
+  /** Naloga tece v izvirni mapi, ker kopije ni bilo mogoce narediti (razlog; vzrok samo pri »kopija-ni-uspela«). Zapise se ob zagonu. */
+  brezKopije?: RazlogBrezKopije;
+  brezKopijeVzrok?: VzrokBrezKopije;
+  /** T6: izbrani agent ni bil dosegljiv (koda razloga); nalogo izvaja `agent`, tu je zapisano, koga nadomesca in zakaj. */
+  nadomestil?: { agent: AgentId; razlog: RazlogNaloge };
+  /** Oznaka posnetka lastnikovih neshranjenih sprememb pred nalogo (refs/lina/posnetek/<id>); kopija in osnova pregleda sta iz njega. */
+  posnetek?: string;
   /** Pregled in zdruzitev dela te naloge (samo naloge s kopijo). */
   vodja?: VodjaNaloge;
   /** Naloga, ki jo je Lina sama dodelila za drugo nalogo (za): slepi pregled, popravek najdb ali razresitev spora. */
@@ -441,6 +450,15 @@ export const NAVODILO_OZNAKE =
 // ------------------------------------------------------------------ Lina vodi vse agente (lastnik 24. 11. 2026)
 
 /** Dovoljeni agenti. Freebuff je odstranjen (vodja 24. 11. 03:15: nima ukazne vrstice, --help obvisi v oknu). */
+/**
+ * Lastnik 27. 12. 2026 (»Naloga se more vedno narediti«): naloga brez kopije tece v izvirni mapi, Lina pa zapise in pove, zakaj.
+ * Zaprt nabor; vzrok neuspele kopije je koda (nikoli sporocilo napake: to lahko vsebuje pot).
+ */
+export const RAZLOGI_BREZ_KOPIJE = ["ni-meje-pomnilnika", "ni-cist-git", "ni-prostora", "kopija-ni-uspela"] as const;
+export type RazlogBrezKopije = (typeof RAZLOGI_BREZ_KOPIJE)[number];
+export const VZROKI_BREZ_KOPIJE = ["povezava", "kopija-velika", "filter", "vgnezden", "neznano"] as const;
+export type VzrokBrezKopije = (typeof VZROKI_BREZ_KOPIJE)[number];
+
 export const AGENTI = ["claude", "agy", "opencode", "codex", "gemini", "aider", "kimi", "pi", "grok", "grok-ozadje"] as const;
 export type AgentId = (typeof AGENTI)[number];
 export function jeAgent(v: unknown): v is AgentId {

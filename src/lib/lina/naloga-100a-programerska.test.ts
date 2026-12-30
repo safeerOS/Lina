@@ -118,9 +118,10 @@ afterEach(() => {
   }
 });
 
-async function pripravi(): Promise<{ dir: string; token: string; dom: string }> {
+async function pripravi(imeDoma?: string): Promise<{ dir: string; token: string; dom: string }> {
   const dir = await mkdtemp(path.join(KOREN, "d-"));
-  const dom = await mkdtemp(path.join(KOREN, "dom-"));
+  const dom = imeDoma ? path.join(KOREN, imeDoma) : await mkdtemp(path.join(KOREN, "dom-"));
+  if (imeDoma) mkdirSync(dom);
   mkdirSync(path.join(dom, "safeer-delo"));
   process.env.LINA_DATA = dir;
   const token = await setupOwner("geslo-test-1234", dir);
@@ -739,6 +740,27 @@ describe("NALOGA-100c A13: prepovedane mape veljajo za pripravo mape tudi brez p
     mkdirSync(zaprto);
     writeFileSync(path.join(dir, "claude-naloge.json"), JSON.stringify({ v: 1, mape: [], naloge: [], agenti: {}, prepovedane: [zaprto] }));
     nastaviProgramerskoNalogoZaPreizkus({ dom, zazeni: nodeTest }); // brez meje: privzete iz nastavitev (mejeOrodijOrkestratorja)
+    const r = await asistentPogovor(`Napiši TypeScript funkcijo vsota(a, b) in preizkuse z node:test v mapi ${zaprto}/nova.`, token, dir);
+    assert.match(besedilaLine(r).at(-1)!, /prepovedana/);
+    assert.equal(existsSync(path.join(zaprto, "nova")), false);
+  });
+  // CI 27. 12. 2026: nakljucno ime mkdtemp »dom-Da9C7Y« - »Da« za vezajem je veljal za veznik »da« (opis programa) in pot je bila odrezana pri »dom-«
+  it("»da«, »ki«, »to« v imenu mape niso vezniki: pot ostane cela (prepovedana je zavrnjena kot prepovedana, dovoljena nastane tam, kjer je povedana)", async () => {
+    const { brezOpisaPrograma, zapisanePoti } = await import("./delovna-mapa.server.ts");
+    for (const ime of ["dom-Da9C7Y", "dom-ki74lv", "x.da", "dom-9da", "dom_da9", "a-kateri-b"]) {
+      for (const c of [`Napiši TypeScript funkcijo vsota(a, b) in preizkuse z node:test v mapi /srv/k/${ime}/zaprto/nova.`, `Write a TypeScript function sum(a, b) and node:test tests in the folder /srv/k/${ime}/to-do/nova.`]) {
+        const cela = /\/srv\/\S+nova/.exec(c)![0];
+        assert.deepEqual(zapisanePoti(brezOpisaPrograma(c, 0), "/home/x"), [cela], c);
+      }
+    }
+    // kontrola: pravi veznik se vedno odreze opis (pot iz opisa ni mapa programa)
+    assert.deepEqual(zapisanePoti(brezOpisaPrograma("napiši skripto, ki premakne slike iz /srv/a v /srv/b", 0), "/home/x"), []);
+    assert.deepEqual(zapisanePoti(brezOpisaPrograma("write a script that moves files from /srv/a", 0), "/home/x"), []);
+    const { dir, token, dom } = await pripravi("dom-Da9C7Y");
+    const zaprto = path.join(dom, "zaprto");
+    mkdirSync(zaprto);
+    writeFileSync(path.join(dir, "claude-naloge.json"), JSON.stringify({ v: 1, mape: [], naloge: [], agenti: {}, prepovedane: [zaprto] }));
+    nastaviProgramerskoNalogoZaPreizkus({ dom, zazeni: nodeTest });
     const r = await asistentPogovor(`Napiši TypeScript funkcijo vsota(a, b) in preizkuse z node:test v mapi ${zaprto}/nova.`, token, dir);
     assert.match(besedilaLine(r).at(-1)!, /prepovedana/);
     assert.equal(existsSync(path.join(zaprto, "nova")), false);

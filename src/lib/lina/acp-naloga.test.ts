@@ -30,13 +30,14 @@ async function okolje(ime: string, x: { bwrap?: boolean; prijava?: boolean } = {
   for (const m of [projekt, podatki, path.join(dom, ".grok"), path.join(dom, ".local/share/opencode"), path.join(dom, ".config/opencode"), path.join(dom, "bin")]) mkdirSync(m, { recursive: true });
   if (x.prijava !== false) for (const p of [".grok/auth.json", ".local/share/opencode/auth.json"]) writeFileSync(path.join(dom, p), "{}");
   writeFileSync(path.join(dom, ".grok/config.toml"), "[permission]\nallow = [\"Bash(*)\"]\n");
-  for (const p of ["opencode", "grok"]) writeFileSync(path.join(dom, "bin", p), "#!/bin/sh\n", { mode: 0o755 });
+  for (const p of ["opencode", "grok", "claude"]) writeFileSync(path.join(dom, "bin", p), "#!/bin/sh\n", { mode: 0o755 });
   const token = await setupOwner("geslo-test-1234", podatki);
   await potrdiOpozorilo(podatki);
   const [acp, terminal]: [Zagon[], string[]] = [[], []];
   const o: Odvisnosti = {
     dom, platforma: "linux", preveriZagon: async (_p, a) => ({ koda: 0, izpis: a[0] === "models" ? "You are logged in with grok.com." : "grok 1.0.13", potekel: false }),
-    najdi: (p) => (p === "bwrap" ? (x.bwrap === false ? null : "/usr/bin/bwrap") : p === "opencode" || p === "grok" ? path.join(dom, "bin", p) : p === "xterm" ? "/usr/bin/xterm" : najdiNaPoti(p)),
+    // claude (pregledovalec) in systemd-run sta pogoj samodejne kopije: brez nadomestka bi bil izid odvisen od racunalnika (CI nima claude)
+    najdi: (p) => (p === "bwrap" ? (x.bwrap === false ? null : "/usr/bin/bwrap") : p === "opencode" || p === "grok" || p === "claude" ? path.join(dom, "bin", p) : p === "xterm" || p === "systemd-run" ? `/usr/bin/${p}` : najdiNaPoti(p)),
     zazeni: async (p) => (terminal.push(p), 4_100_000),
     zazeniAcp: async (_r, _n, ukaz, _cwd, env, poziv, m) => {
       if (m.zapri) posredniki.push(m.zapri);

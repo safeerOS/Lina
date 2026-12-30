@@ -283,11 +283,12 @@ describe("claude-naloge: streznik", { concurrency: 1 }, () => {
     assert.equal(e.klici.length, 0);
   });
 
-  it("brez ukaza claude ni zagona", async () => {
+  // T6 (27. 12. 2026): brez claude nalogo izvede drug pripravljen agent (tok-nalog-popravki.test.ts); tu ni namescen NOBEN agent
+  it("brez ukaza claude in brez drugega agenta ni zagona (razlog ni-agenta)", async () => {
     const e = await okolje("brez-claude");
     const o = { ...e.o, najdi: (p: string) => (p === "xterm" ? "/usr/bin/xterm" : null) };
     const n = await pripravi(e);
-    await assert.rejects(ukazClaudeNalog(e.token, { ukaz: "potrdi", id: n.id, zgostitev: n.zgostitev }, e.podatki, o), { razlog: "ni-claude" });
+    await assert.rejects(ukazClaudeNalog(e.token, { ukaz: "potrdi", id: n.id, zgostitev: n.zgostitev }, e.podatki, o), { razlog: "ni-agenta" });
     assert.equal(e.klici.length, 0);
   });
 

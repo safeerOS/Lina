@@ -36,6 +36,7 @@ import {
   NAJVEC_ZNAKOV_POTI,
   NI_PRIJAVLJEN,
   OPIS_AGENTOV,
+  ROK_NALOGE_MS,
   argvAgenta,
   dogodekKoncana,
   imaNevidne,
@@ -66,8 +67,10 @@ import {
   type IzvorNaloge,
   type Opomnik,
   type Pogoj,
+  type RazlogBrezKopije,
   type RazlogNaloge,
   type StanjeNaloge,
+  type VzrokBrezKopije,
   type ZapisNaloge,
 } from "./claude-naloge.ts";
 import {
@@ -91,10 +94,12 @@ import {
   git as gitVodje,
   idMapeKopije,
   izvoziZdruzitev,
-  jeCistGit,
+  posnetekSprememb,
+  stanjeGita,
   jeZdruzitev,
   odstraniKopijo,
   osveziZIzvirnikom,
+  odstraniPosnetek,
   pripraviPregled,
   pripraviSporMape,
   privzetoIzvedi,
@@ -298,6 +303,13 @@ export type JavnaNaloga = {
   nacrt: boolean;
   /** Lina kot vodja: polna pot kopije, vloga (pregled/popravek/spor) in za katero nalogo, faza pregleda in zdruzitve. */
   kopija: string | null;
+  /** Naloga tece v izvirni mapi: zakaj kopije ni (in koda vzroka, ce kopija ni uspela); null = v kopiji ali se ni zagnana. */
+  brezKopije: RazlogBrezKopije | null;
+  brezKopijeVzrok: VzrokBrezKopije | null;
+  /** Oznaka posnetka lastnikovih neshranjenih sprememb pred nalogo (refs/lina/posnetek/<id>) ali null. */
+  posnetek: string | null;
+  /** T6: koga nadomesca dejanski izvajalec in zakaj (koda razloga); null = nalogo izvaja izbrani agent. */
+  nadomestil: { agent: AgentId; razlog: RazlogNaloge } | null;
   vloga: VlogaNaloge | null;
   za: string | null;
   vodja: VodjaNaloge | null;
@@ -1002,6 +1014,8 @@ async function ovojPeskovnika(root: string, agent: AgentId, z: ZapisNaloge, delo
   const net = ozadje ? { pred: [], dns: [] } : await omrezjeAgenta(root, o);
   const ukaz = [
     bwrap, ...osnovaPeskovnika(process.env, ozadje), ...net.dns, ...nastavitve, ...(await skritoVPeskovniku(root, o, agent)), ...pisanje,
+    // B1: naloga brez kopije pise v izvirnik - njegov .git (hooks, config) samo za branje, kot pri agentih ACP; git status in diff delata
+    ...(z.kopija ? [] : await gitSamoZaBranje(z.mapa, false)),
     ...(ozadje ? [...(await vezaveGroka(dom, delovna, (o.najdi ?? ((ime: string) => najdiNaPoti(ime)))(OPIS_AGENTOV[agent].program))), "--ro-bind", potiTeka(root, z.id).omrezje, MAPA_OMREZJA_V_PESKOVNIKU] : []), ...skrij,
   ];
   return [...net.pred, ...ukaz, ...(await maskeVticnic(ukaz)), "--chdir", delovna, "--"];
@@ -1012,12 +1026,21 @@ async function ovojPeskovnika(root: string, agent: AgentId, z: ZapisNaloge, delo
  * Vezan je cel .git (tudi datoteka delovnega drevesa), ker se priklopna tocka ne da preimenovati. Podmoduli imajo svoj .git, git status v
  * izvirniku pa jih obisce: vezana je njihova vrhnja mapa.
  */
-async function gitSamoZaBranje(mapa: string): Promise<string[]> {
+async function gitSamoZaBranje(mapa: string, zavrniPovezavo = true): Promise<string[]> {
   const git = path.join(mapa, ".git");
   const vrsta = await lstat(git).catch(() => null);
   if (!vrsta) return [];
   // povezave bwrap ne zavaruje: agent bi jo preimenoval in naredil svoj .git
-  if (vrsta.isSymbolicLink()) throw new ClaudeNalogaNapaka("peskovnik");
+  if (vrsta.isSymbolicLink()) {
+    if (zavrniPovezavo) throw new ClaudeNalogaNapaka("peskovnik");
+    // B1/T4 (27. 12. 2026): cilj se veze samo, ce je po razresitvi ZNOTRAJ projekta. Cilj zunaj projekta (npr. .git -> ~/.ssh) bi vezava
+    // za maskami odkrila (skrite mape, kljuci), brez vezave pa .git izvirnika ni zavarovan: agent z omejenimi mapami se tu ne zazene.
+    // shortcut: povezavo samo agent se lahko zamenja s svojim .git; Linin git take nastavitve ne izvede (GIT_NASTAVITVE, preizkus T4),
+    // lastnikov lastni git pa bi jo - zaprto sele z zavrnitvijo vsake povezave (odloci lastnik); ACP ostane strog
+    const [cilj, koren] = [await kanonicna(git), await kanonicna(mapa)];
+    if (!cilj || !koren || !cilj.startsWith(koren + path.sep)) throw new ClaudeNalogaNapaka("peskovnik");
+    return ["--ro-bind", cilj, cilj];
+  }
   const podmoduli = [...(await readFile(path.join(mapa, ".gitmodules"), "utf8").catch(() => "")).matchAll(/^\s*path\s*=\s*"?([^/"\n]+)/gm)].map((m) => path.join(mapa, m[1]!.trim()));
   return [git, ...new Set(podmoduli.filter((p) => path.dirname(p) === mapa && existsSync(p)))].flatMap((p) => ["--ro-bind", p, p]);
 }
@@ -1340,9 +1363,68 @@ async function steviloHkratnih(root: string, s: Stanje, o: Odvisnosti, zdaj: Dat
  * EN zagon potrjene ali dodeljene naloge (klice se samo znotraj vVrsti): ista meja hkratnih za potrditev in razporejevalnik. Pred zagonom
  * znova: zgostitev (besedilo, mapa, agent), agent vklopljen in preverjen, terminal, meja hkratnih, mapa po realpath, prepovedane mape.
  */
+/** T6: razlogi, pri katerih agent ni dosegljiv (ni namescen, ni prijavljen, preizkusni zagon pade); izklop je lastnikova odlocitev in ni med njimi. */
+const AGENT_NEDOSEGLJIV: readonly RazlogNaloge[] = ["ni-claude", "agent-ni-pripravljen"];
+
+/** T18: razlogi neuspelega koraka pregleda, ki pomenijo odpoved AGENTA (pregled dobi naslednji); vse drugo odloci lastnik. */
+const ODPOVED_AGENTA: readonly RazlogNaloge[] = [...AGENT_NEDOSEGLJIV, "agent-izklopljen", "agent-brez-poziva", "peskovnik", "zagon", "ozadje-konec", "agent-ustavljen", "mapa-prepovedana", "ni-terminala", "poteklo"];
+
+/**
+ * T6 (lastnik 27. 12. 2026: »Tudi ce claude ni dosegljiv se more naloga izvesti«): izbrani agent, ce je pripravljen. Ce je izbran claude
+ * in ni dosegljiv: prvi pripravljeni v vrstnem redu AGENTI (brez agentov v ozadju: drug nacin dovoljenj), ki sme v mapo; nihce: »ni-agenta«.
+ * Drug izrecno izbrani agent se ne nadomesca (lastnik je izbral ponudnika; zavrnitev z razlogom kot prej). Kvote pred zagonom ni mogoce
+ * izmeriti (stanjeAgentov pozna samo namestitev, prijavo in preizkusni zagon).
+ */
+async function izvajalecZaNalogo(root: string, s: Stanje, o: Odvisnosti, agent: AgentId, mapa: string | null): Promise<{ agent: AgentId; razlog?: RazlogNaloge }> {
+  try {
+    await agentZaNalogo(agent, s, o, root);
+    return { agent };
+  } catch (e) {
+    if (!(e instanceof ClaudeNalogaNapaka) || !AGENT_NEDOSEGLJIV.includes(e.razlog) || agent !== "claude") throw e;
+    for (const a of AGENTI) {
+      if (a === agent || OPIS_AGENTOV[a].ozadje || !(await agentZaNalogo(a, s, o, root).then(() => true, () => false))) continue;
+      if (mapa === null || (await preveriPrepoved(a, mapa, s).then(() => true, () => false))) return { agent: a, razlog: e.razlog };
+    }
+    throw new ClaudeNalogaNapaka("ni-agenta");
+  }
+}
+
+/**
+ * Zagon naloge. Neuspel zagon ne pusti sledi (T6, T14, T17): nadomestni izvajalec, razlog dela v izvirniku in posnetek brez kopije iz tega
+ * poskusa se razveljavijo, da naslednji poskus zacne enako kot prvi (svez posnetek, izbrani agent, ce je spet dosegljiv).
+ */
 async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnosti, zdaj: Date): Promise<void> {
-  const agent = z.agent ?? "claude";
-  if (!jeAgent(agent) || zgostitevNaloge(z.mapa, z.besedilo, agent) !== z.zgostitev) throw new ClaudeNalogaNapaka("zgostitev");
+  const prej = { agent: z.agent, zgostitev: z.zgostitev, posnetek: z.posnetek, nadomestil: z.nadomestil };
+  try {
+    await zazeniZapisJedro(root, s, z, o, zdaj);
+  } catch (e) {
+    if (prej.agent === undefined) delete z.agent;
+    else z.agent = prej.agent;
+    z.zgostitev = prej.zgostitev;
+    if (prej.nadomestil) z.nadomestil = prej.nadomestil;
+    else delete z.nadomestil;
+    delete z.brezKopije;
+    delete z.brezKopijeVzrok;
+    if (z.posnetek !== undefined && z.posnetek !== prej.posnetek && z.kopija === undefined) {
+      await odstraniPosnetek(depsVodje(o), z.mapa, z.posnetek).catch(() => undefined);
+      delete z.posnetek;
+    }
+    throw e;
+  }
+}
+
+async function zazeniZapisJedro(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnosti, zdaj: Date): Promise<void> {
+  const izbrani = z.agent ?? "claude";
+  if (!jeAgent(izbrani) || zgostitevNaloge(z.mapa, z.besedilo, izbrani) !== z.zgostitev) throw new ClaudeNalogaNapaka("zgostitev");
+  // T6: glavna naloga (ne korak vodje - pregledovalca izbere izberiPregledovalca) dobi nadomestnega izvajalca, ce izbrani ni dosegljiv
+  const izvajalec = z.vloga === undefined ? await izvajalecZaNalogo(root, s, o, izbrani, z.mapa) : { agent: izbrani };
+  const agent = izvajalec.agent;
+  if (izvajalec.razlog) {
+    z.nadomestil = { agent: izbrani, razlog: izvajalec.razlog };
+    z.agent = agent;
+    // zgostitev veze agenta: ponovni poskus in nadaljnji koraki racunajo z dejanskim izvajalcem
+    z.zgostitev = zgostitevNaloge(z.mapa, z.besedilo, agent);
+  }
   // NALOGA-76: »Ustavi vse« in Linina zaveza pred zagonom agenta (tudi naloga, ki jo je lastnik ze potrdil, in razporejevalnik)
   // korak, ki ga je dodala Lina sama (pregled, popravek - besedilo vsebuje najdbe, nezaupano), ob »vprasaj« ne tece brez lastnika
   const vrata = await vrataDejanja(root, OPIS_AGENTOV[agent].ozadje === true ? "grok-ozadje" : "agent-claude", `${agent}\n${z.mapa}`, z.besedilo);
@@ -1368,14 +1450,26 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
   // projektu sama, dela v izvirniku kot pred nalogo 60 (A1 se vedno prepreci drugo nalogo v isti mapi)
   const nujnaKopija = ozadje || z.kopija !== undefined || (!z.vloga && potrebujeKopijo(s, z));
   let vKopiji = nujnaKopija || (!z.vloga && s.samodejneMape !== false);
+  // lastnik 27. 12. 2026: naloga brez kopije VSEENO tece v izvirniku, razlog pa se zapise ob zagonu (ne prej: zagon lahko se caka ali pade)
+  let brezKopije: { razlog: RazlogBrezKopije; vzrok?: VzrokBrezKopije } | null = null;
+  let izPosnetka = false;
   // svetovalec: samodejna kopija (ne nujna) samo, ce jo tok vodje lahko pripelje do konca - cist git, meja pomnilnika za preizkuse
   // (systemd-run, ne Windows) in pripravljen pregledovalec; sicer naloga, ki je v projektu sama, dela v izvirniku kot prej (brez slepe ulice)
   if (z.kopija === undefined && vKopiji && !nujnaKopija) {
     const d = depsVodje(o);
-    const pregledovalec = s.pregledovalec ?? "claude";
-    const doKonca = ukazZMejo(d.najdi, d.platforma, ["true"]) !== null && (await jeCistGit(d, z.mapa))
-      && (await agentZaNalogo(pregledovalec, s, o, root).then(() => true, () => false));
-    if (!doKonca) vKopiji = false;
+    // isti vrstni red in kratek stik kot prej ; razlog gre v zapis naloge
+    if (ukazZMejo(d.najdi, d.platforma, ["true"]) === null) brezKopije = { razlog: "ni-meje-pomnilnika" };
+    else {
+      const stanje = await stanjeGita(d, z.mapa);
+      if (stanje === null) brezKopije = { razlog: "ni-cist-git" };
+      else if (stanje === "umazan") {
+        // neshranjene spremembe: kopija iz oznacenega posnetka; brez prostora zanjo naloga ne caka (dela v izvirniku kot prej)
+        const prosto = await (o.prostoMB ?? prostoMBPrivzeto)(root);
+        if (prosto === null || prosto < (s.pragProstoraMB ?? PRIVZETI_PRAG_MB)) brezKopije = { razlog: "ni-prostora" };
+        else izPosnetka = true;
+      }
+    }
+    if (brezKopije) vKopiji = false;
   }
   // A1: v isti mapi, nad- ali podmapi ze dela drug agent (ziv terminal ali neznan PID do roka) - ne hkrati na istih datotekah.
   // Velja za nalogo brez kopije (tudi ce sosednja dela v kopiji: previdno); naloga v svoji kopiji ne dela na izvirniku.
@@ -1391,9 +1485,33 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
     const prosto = await (o.prostoMB ?? prostoMBPrivzeto)(root);
     if (prosto === null || prosto < (s.pragProstoraMB ?? PRIVZETI_PRAG_MB)) throw new ClaudeNalogaNapaka("prostor");
     // naloga 60: tekoca naloga v istem projektu spreminja iste datoteke -> odcep od njene veje ali cakanje
+    // T1: odcep ima prednost tudi v umazanem projektu (veja prve naloge ze nosi njen posnetek); svoj posnetek samo brez odcepa
     const odcep = await izberiOdcep(d, s, z);
+    if (odcep) izPosnetka = false;
     try {
-      const k = await ustvariKopijo(d, root, z.id, z.mapa, { veja: vejaNaloge(agent, z.id), ...(odcep ? { od: odcep.od } : {}), ...(nujnaKopija ? {} : { samoGit: true }) });
+      let posnetek: string | undefined;
+      // nujna kopija v umazanem git projektu tudi iz posnetka: kopija mape se z git nalogami istega projekta ne zdruzi; ce posnetek
+      // ne uspe, ostane kopija mape kot prej (nujna kopija se zaradi posnetka nikoli ne zavrne)
+      const nujniPosnetek = !izPosnetka && !odcep && (await stanjeGita(d, z.mapa)) === "umazan";
+      // T14: oznaka iz prejsnjega poskusa te naloge (zagon se je ustavil pred agentom, kopije ni) - nov poskus naredi SVEZ posnetek
+      if (z.posnetek !== undefined) {
+        await odstraniPosnetek(d, z.mapa, z.posnetek).catch(() => undefined);
+        delete z.posnetek;
+      }
+      if (izPosnetka || nujniPosnetek) {
+        const p = await posnetekSprememb(d, root, z.id, z.mapa, zdaj).catch((e) => {
+          if (izPosnetka) throw e;
+          return null;
+        });
+        if (p) {
+          // zapisano tudi, ce kopija potem ne uspe: posnetek ostane kot varnostna kopija stanja pred nalogo
+          z.posnetek = p.ref;
+          posnetek = p.commit;
+        }
+      }
+      const k = await ustvariKopijo(d, root, z.id, z.mapa, {
+        veja: vejaNaloge(agent, z.id), ...(odcep ? { od: odcep.od } : {}), ...(nujnaKopija ? {} : { samoGit: true }), ...(posnetek ? { posnetek } : {}),
+      });
       z.kopija = k.kopija;
       z.vodja = {
         projekt: z.mapa, git: k.git, osnova: k.osnova, faza: "dela", krog: 0, najdbe: null, pregledovalec: s.pregledovalec ?? "claude",
@@ -1401,9 +1519,14 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
       };
       const lastnistvo = await idMapeKopije(k.kopija);
       if (lastnistvo) z.vodja.lastnistvo = lastnistvo;
-    } catch {
+    } catch (e) {
       if (nujnaKopija || odcep) throw new ClaudeNalogaNapaka("kopija");
       vKopiji = false;
+      // B3: napaka se ne pogoltne - v zapis gre KODA vzroka (opisNapake: zaprt nabor), nikoli sporocilo (vsebuje pot povezave ali izpis gita)
+      const sporocilo = e instanceof Error ? e.message : "";
+      const opis = opisNapake(sporocilo).opis;
+      const vzrok: VzrokBrezKopije = sporocilo === "posnetek: filter" ? "filter" : sporocilo === "posnetek: vgnezden" ? "vgnezden" : opis === "povezava" || opis === "kopija-velika" ? opis : "neznano";
+      brezKopije = { razlog: "kopija-ni-uspela", vzrok };
       // nazaj v izvirnik: A1 kot za nalogo brez kopije (zgornja preverba je veljala za kopijo)
       if (s.naloge.some((n) => n !== z && ista(n) && terminalZaseda(n, zivi(n, casZagona), zdaj))) throw new ClaudeNalogaNapaka("mapa-zasedena");
     }
@@ -1458,11 +1581,19 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
   // Rezervacija PRED zagonom (CodeRabbit): ce zapis po zagonu ne uspe, ostane »zaganja« - ni drugega zagona, mesto je zasedeno, porocilo se bere.
   z.stanje = "zaganja";
   z.razlog = null;
+  // (razlog iz prejsnjega neuspelega poskusa pobrise ovoj zazeniZapis; tu se zapise samo razlog TEGA zagona)
+  if (brezKopije) {
+    z.brezKopije = brezKopije.razlog;
+    if (brezKopije.vzrok) z.brezKopijeVzrok = brezKopije.vzrok;
+  }
   await zapisi(root, s);
   // NALOGA-76 (3. slepi pregled B3): »Ustavi vse« med vrati in zagonom (kopija, peskovnik) - preveri znova tik pred zagonom
   if (await ustavljenoVse(root)) {
     z.stanje = "dodeljeno";
     z.razlog = "zaveza";
+    // T17: naloga se ni zagnala - razlog dela v izvirniku velja sele ob zagonu
+    delete z.brezKopije;
+    delete z.brezKopijeVzrok;
     await zapisi(root, s);
     // naslednji zagon mapo naloge ustvari znova (sicer mkdir vrze »naloga-obstaja«); samo nasa NALOGA.md in prazna mapa, brez rekurzije
     await unlink(path.join(mapaNaloge, DATOTEKA_NALOGE)).catch(() => undefined);
@@ -1491,6 +1622,9 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
   } catch {
     z.stanje = "napaka";
     z.razlog = "zagon";
+    // T17: agent se ni zagnal, v izvirniku ni delal nihce
+    delete z.brezKopije;
+    delete z.brezKopijeVzrok;
   }
   await zapisi(root, s);
 }
@@ -1632,6 +1766,11 @@ async function odstraniKopijoNaloge(root: string, s: Stanje, m: ZapisNaloge, o: 
   const stara = m.kopija;
   const arhiv = await odstraniKopijo(depsVodje(o), root, m.id, { projekt: v.projekt, kopija: stara, lastnistvo: v.lastnistvo, glava: v.glava, osnova: v.osnova, zahtevajZdruzeno });
   v.odstranjeno = zdaj.toISOString();
+  // T11: oznaka posnetka je sluzila kopiji; z njo se odstrani (veja naloge lina/<agent>-<id> posnetek se vedno doseze, dokler obstaja)
+  if (m.posnetek !== undefined) {
+    await odstraniPosnetek(depsVodje(o), v.projekt, m.posnetek).catch(() => undefined);
+    delete m.posnetek;
+  }
   for (const n of s.naloge) {
     if (n.kopija !== stara) continue;
     n.kopija = arhiv;
@@ -1761,6 +1900,48 @@ function potDiffa(root: string, m: ZapisNaloge): string {
   return path.join(root, MAPA_DELA_VODJE, m.id, `krog-${m.vodja!.krog}.diff`);
 }
 
+/**
+ * Lastnik 27. 12. 2026 (»Naloga se more tudi pregledati tudi če ni drugega pregledovalca«): pregled se vedno opravi.
+ * (a) nastavljeni pregledovalec (lastnikova izbira, tudi ce je isti kot izvajalec - kot do zdaj); (b) drug pripravljen agent, nikoli
+ * izvajalec; (c) izvajalec sam v loceni seji (pregled je vedno nova naloga, ki dobi samo diff). Vrstni red v (b) je vrstni red seznama
+ * AGENTI: stalen in isti kot v nastavitvah, da je izbira ponovljiva in jo lastnik lahko predvidi. Pripravljenost presodi agentZaNalogo,
+ * prepovedane mape preveriPrepoved (ista vrata kot ob zagonu koraka); nobenega dodatnega filtra vsebine.
+ */
+async function izberiPregledovalca(root: string, s: Stanje, o: Odvisnosti, m: ZapisNaloge, brez: readonly AgentId[] = []): Promise<AgentId | null> {
+  const izvajalec = m.agent ?? "claude";
+  const nastavljeni = s.pregledovalec ?? "claude";
+  const pripravljen = async (a: AgentId) => !brez.includes(a) && !!OPIS_AGENTOV[a].zacetniPoziv
+    && (await agentZaNalogo(a, s, o, root).then(() => true, () => false)) && (await preveriPrepoved(a, m.mapa, s).then(() => true, () => false));
+  // lastnik 27. 12. 2026: dosegljiv nastavljeni pregledovalec pregleda tudi, ko je sam izvajalec (locena seja); drug ponudnik razlik
+  // samo zato ne dobi. Drug agent pride na vrsto sele, ko nastavljeni ni dosegljiv.
+  if (await pripravljen(nastavljeni)) return nastavljeni;
+  // T7/T8: agent, ki je z izvajalcem ista identiteta (isti program ali skupna mapa nastavitev), sele za vsemi drugimi
+  const drugi = AGENTI.filter((a) => a !== nastavljeni && a !== izvajalec);
+  for (const a of [...drugi.filter((a) => !istaIdentiteta(a, izvajalec)), ...drugi.filter((a) => istaIdentiteta(a, izvajalec))]) if (await pripravljen(a)) return a;
+  return (await pripravljen(izvajalec)) ? izvajalec : null;
+}
+
+const skupneNastavitve = (a: AgentId, b: AgentId) => (OPIS_AGENTOV[a].nastavitve ?? []).some((n) => (OPIS_AGENTOV[b].nastavitve ?? []).includes(n));
+/** T7/T8: isti agent, isti program (grok in grok-ozadje) ali skupna mapa nastavitev (agy in gemini: ~/.gemini). */
+const istaIdentiteta = (a: AgentId, b: AgentId) => a === b || OPIS_AGENTOV[a].program === OPIS_AGENTOV[b].program || skupneNastavitve(a, b);
+
+/**
+ * Pregled dobi `agent`. Ista identiteta kot izvajalec se oznaci (pregledSam); taka locena seja steje kot pregled samo, ce drzijo pogoji
+ * lastnika (27. 12. 2026) - kar ne drzi, se zapise (pregledNeLocen): skupna zapisljiva mapa nastavitev ali tek brez peskovnika.
+ */
+function nastaviPregledovalca(m: ZapisNaloge, agent: AgentId, o: Odvisnosti): void {
+  const izvajalec = m.agent ?? "claude";
+  const v = m.vodja!;
+  v.pregledovalec = agent;
+  delete v.pregledSam;
+  delete v.pregledNeLocen;
+  if (!istaIdentiteta(agent, izvajalec)) return;
+  v.pregledSam = true;
+  const bwrap = programPeskovnika(o.najdi ?? ((ime: string) => najdiNaPoti(ime)), o.platforma ?? platformaZdaj());
+  if (skupneNastavitve(agent, izvajalec)) v.pregledNeLocen = "nastavitve";
+  else if (!bwrap || !(OPIS_AGENTOV[agent].omejeneMape || OPIS_AGENTOV[agent].ozadje || jeAgentAcp(agent))) v.pregledNeLocen = "brez-peskovnika";
+}
+
 type IzidDela = { ok: true; v: unknown } | { ok: false; napaka: string };
 type DeloVodje = { id: string; izvedi: () => Promise<unknown>; zapisi: (s: Stanje, m: ZapisNaloge, izid: IzidDela) => void };
 
@@ -1777,22 +1958,24 @@ async function izberiDeloVodje(root: string, s: Stanje, o: Odvisnosti, zdaj: Dat
       izvedi: async () => {
         const krog = v.krog + 1;
         const df = await diffKopije(d, root, m.id, kopija, v, krog);
-        return { df, krog, mapa: df.prazen ? null : await pripraviPregled(root, m.id, krog, df.pot) };
+        return { df, krog, mapa: df.prazen ? null : await pripraviPregled(root, m.id, krog, df.pot), agent: df.prazen ? null : await izberiPregledovalca(root, s, o, m) };
       },
-      zapisi: (s2, m2, izid) => {
+      zapisi: (_s2, m2, izid) => {
         if (!izid.ok) return vLastnika(m2, "diff", izid.napaka);
-        const r = izid.v as { df: { sha: string; prazen: boolean; glava?: string }; krog: number; mapa: string | null };
+        const r = izid.v as { df: { sha: string; prazen: boolean; glava?: string }; krog: number; mapa: string | null; agent: AgentId | null };
         if (r.df.prazen || !r.mapa) {
           m2.vodja!.faza = "prazno";
           return;
         }
-        const agent = s2.pregledovalec ?? "claude";
         m2.vodja!.krog = r.krog;
         m2.vodja!.diff = r.df.sha;
         if (r.df.glava) m2.vodja!.glava = r.df.glava;
-        m2.vodja!.pregledovalec = agent;
+        delete m2.vodja!.odpovedali;
+        // noben agent ni pripravljen (tudi izvajalec ne): delo ostane v kopiji, odloci lastnik - nikoli zdruzitev brez pregleda
+        if (!r.agent) return vLastnika(m2, "brez-pregleda");
+        nastaviPregledovalca(m2, r.agent, o);
         m2.vodja!.faza = "pregled";
-        dodajKorak(s2, m2, "pregled", agent, navodiloPregleda(), r.mapa, zdaj);
+        dodajKorak(_s2, m2, "pregled", r.agent, navodiloPregleda(), r.mapa, zdaj);
       },
     });
     if (v.faza === "dela") {
@@ -1803,6 +1986,39 @@ async function izberiDeloVodje(root: string, s: Stanje, o: Odvisnosti, zdaj: Dat
     }
     if (v.faza === "pregled" || v.faza === "popravek" || v.faza === "spor") {
       const k = s.naloge.find((n) => n.id === v.korak);
+      // pregledovalec je odpovedal po dodelitvi (zagon padel ali potekel; ne lastnikov preklic): pregled istega diffa dobi naslednji
+      // pripravljeni, vsak najvec enkrat na krog; ce ni nikogar, delo ostane v kopiji (lastnik, »brez-pregleda«)
+      // umrl med pregledom: tece, proces ne zivi, porocila ni in rok naloge (2 h) je minil - sicer bi pregled za vedno obtical v »tece«
+      // shortcut: caka poln rok naloge (porocilo lahko pride tudi po zaprtju terminala); hitreje z odlogom pomocnikBrezPorocila, ce bo treba
+      // T5: rok velja tudi za ziv proces brez porocila (agent brez kvote z odprtim terminalom): korak se oznaci kot neuspel, pozno porocilo ne velja
+      const umrl = v.faza === "pregled" && k?.stanje === "tece" && !teceAcp(root, k.id)
+        && zdaj.getTime() - Date.parse(k.potrjeno ?? "") > ROK_NALOGE_MS && (await preberiPorocilo(root, k).catch(() => null)) === null;
+      // T18: naprej samo, ko je odpovedal AGENT (ni pripravljen, zagon padel, ustavljen, potekel); zavrnitev po vsebini (zaveza, opozorilo) odloci lastnik
+      const odpovedal = k?.stanje === "poteklo" || umrl || (k?.stanje === "napaka" && ODPOVED_AGENTA.includes(k.razlog ?? "zagon"));
+      if (v.faza === "pregled" && k?.kopija && odpovedal) {
+        const odpovedali = [...new Set([...(v.odpovedali ?? []), k.agent ?? "claude"])];
+        const krog = v.krog;
+        return {
+          id: m.id,
+          // T9: nadomestni dobi SVOJO mapo s svezo kopijo Lininega diffa (ne mape odpovedanega, v katero je ta lahko pisal)
+          izvedi: async () => {
+            const agent = await izberiPregledovalca(root, s, o, m, odpovedali);
+            return agent ? { agent, mapa: await pripraviPregled(root, m.id, `${krog}-${odpovedali.length}`, potDiffa(root, m)) } : null;
+          },
+          zapisi: (s2, m2, izid) => {
+            const mrtev = umrl ? s2.naloge.find((n) => n.id === k.id && n.stanje === "tece") : undefined;
+            if (mrtev) {
+              mrtev.stanje = "napaka";
+              mrtev.razlog = "ozadje-konec";
+            }
+            m2.vodja!.odpovedali = odpovedali;
+            const r = izid.ok ? (izid.v as { agent: AgentId; mapa: string } | null) : null;
+            if (!r) return vLastnika(m2, "brez-pregleda");
+            nastaviPregledovalca(m2, r.agent, o);
+            dodajKorak(s2, m2, "pregled", r.agent, navodiloPregleda(), r.mapa, zdaj);
+          },
+        };
+      }
       if (!k || NEUSPELI_KORAK.includes(k.stanje)) return { id: m.id, izvedi: async () => null, zapisi: (_s, m2) => vLastnika(m2, "korak") };
       if (k.stanje !== "koncano") continue;
       if (v.faza !== "pregled") return diffInPregled();
@@ -1855,7 +2071,10 @@ async function izberiDeloVodje(root: string, s: Stanje, o: Odvisnosti, zdaj: Dat
     id: m.id,
     izvedi: async () => {
       const omejeno = OPIS_AGENTOV[jeAgent(m.agent) ? m.agent : "claude"].omejeneMape;
-      const r = await zdruzi(d, root, prej, { id: m.id, vodja: v, omejeno, ...(v.odcep ? { odcepOsnova: v.osnova } : {}) }, diff, nastavljeni);
+      // T1: naloga iz posnetka (ali odcepljena od take, katere delez je ze prenesen) - prenese se samo delez osnova..glava
+      // (odcepljena naloga od prenesene: zdruzi sam ugotovi, da je osnova odcepa v prenesenem commitu, in prenese tudi njen delez)
+      const prenos = v.git && m.posnetek !== undefined && !v.odcep ? v.osnova : undefined;
+      const r = await zdruzi(d, root, prej, { id: m.id, vodja: v, omejeno, ...(prenos ? { prenos } : v.odcep ? { odcepOsnova: v.osnova } : {}) }, diff, nastavljeni);
       const spor = r.izid === "spor" && !r.zd.git ? await pripraviSporMape(root, m.id, r.zd, diff) : null;
       return { r, spor };
     },
@@ -1869,10 +2088,13 @@ async function izberiDeloVodje(root: string, s: Stanje, o: Odvisnosti, zdaj: Dat
       else if (r.izid === "brez-peskovnika") vLastnika(m2, "brez-peskovnika");
       else if (r.izid === "odcep") vLastnika(m2, "odcep");
       // slepi pregled #6: kopija je odstranjena (porocila v arhivu, ni worktree) - razresitve ne dobi agent, odloci lastnik
-      else if (m2.vodja!.odstranjeno && r.zd.git) {
+      // T1/T3: spor, ki ga agent ne more razresiti (prenos deleza iz posnetka), ali presezena meja krogov spora -> lastnik
+      else if ((m2.vodja!.odstranjeno && r.zd.git) || r.lastnik || (m2.vodja!.spori ?? 0) >= NAJVEC_KROGOV) {
         if (r.datoteke?.length) m2.vodja!.sporDatoteke = r.datoteke;
         vLastnika(m2, "spor");
+        if (r.prenos) m2.vodja!.sporPrenosa = true;
       } else {
+        m2.vodja!.spori = (m2.vodja!.spori ?? 0) + 1;
         if (spor) {
           m2.kopija = spor.kopija;
           m2.vodja!.osnova = spor.osnova;
@@ -2075,7 +2297,7 @@ async function javno(root: string, s: Stanje, o: Odvisnosti, zdaj: Date): Promis
       ...(teceAcp(root, z.id) || osirotela(z, casZagona) ? { ustavljiva: true as const } : {}),
       ustvarjeno: z.ustvarjeno, potrjeno: z.potrjeno, razlog: z.razlog, porocilo: p?.besedilo ?? null, pogoj: z.pogoj ?? null,
       ocena: z.ocena ?? null, opomnik: z.opomnik ?? null, koncano: z.koncano ?? (konec ? zdaj.toISOString() : null), nacrt,
-      kopija: z.kopija ?? null, vloga: z.vloga ?? null, za: z.za ?? null, vodja: z.vodja ?? null,
+      kopija: z.kopija ?? null, brezKopije: z.brezKopije ?? null, brezKopijeVzrok: z.brezKopijeVzrok ?? null, posnetek: z.posnetek ?? null, nadomestil: z.nadomestil ?? null, vloga: z.vloga ?? null, za: z.za ?? null, vodja: z.vodja ?? null,
       tocke: koncal && z.tocke?.length && izidTock ? povzetekTock(z.tocke, izidTock) : null, predlogTock: veljavenPredlog(s, z, zdaj),
     });
   }
@@ -2153,10 +2375,11 @@ async function dodeli(root: string, izvor: IzvorNaloge, u: Record<string, unknow
   if (!(await opozoriloPotrjeno(root))) throw new ClaudeNalogaNapaka("opozorilo");
   const z = await vVrsti(root, async () => {
     const s = await preberi(root);
-    await agentZaNalogo(agent, s, o, root);
     pricakuj(preveriMapo(u.mapa, meje(root, s, o)));
     const mapa = await resnicnaMapa(String(u.mapa).trim(), root, s, o);
-    await preveriPrepoved(agent, mapa, s);
+    // T6: izbrani agent ni dosegljiv -> dodelitev velja, ce nalogo lahko izvede drug pripravljen agent (izbere ga zagon)
+    const izvajalec = await izvajalecZaNalogo(root, s, o, agent, mapa);
+    if (!izvajalec.razlog) await preveriPrepoved(agent, mapa, s);
     if (s.naloge.filter((n) => n.stanje === "dodeljeno" || n.stanje === "zamujeno").length >= NAJVEC_DODELJENIH) throw new ClaudeNalogaNapaka("polno-cakajoce");
     const z: ZapisNaloge = {
       id: randomBytes(8).toString("hex"), izvor, agent, mapa, besedilo, zgostitev: zgostitevNaloge(mapa, besedilo, agent), stanje: "dodeljeno",
@@ -2242,7 +2465,7 @@ async function potrdi(root: string, id: string, zgostitev: unknown, o: Odvisnost
     }
     // Linin predlog z uro ali »ko konca«: potrditev ga uvrsti v vrsto (dodeljeno), zagon ob pogoju
     if (z.stanje === "caka" && z.pogoj && z.pogoj.vrsta !== "zdaj") {
-      await agentZaNalogo(z.agent ?? "claude", s, o, root);
+      await izvajalecZaNalogo(root, s, o, z.agent ?? "claude", z.mapa);
       if (!(await opozoriloPotrjeno(root))) throw new ClaudeNalogaNapaka("opozorilo");
       z.stanje = "dodeljeno";
       await zapisi(root, s);
@@ -2260,7 +2483,8 @@ async function potrdi(root: string, id: string, zgostitev: unknown, o: Odvisnost
  */
 async function dovoliPodobne(root: string, podobne: unknown, z: ZapisNaloge, zdaj: Date): Promise<void> {
   if (podobne !== true) return;
-  await zapisiDovoljenje(root, "naloga-agentu", { agent: z.agent ?? "claude", mapa: z.mapa }, { kdo: "lastnik" }, zdaj);
+  // T6: dovoljenje velja za agenta, ki ga je lastnik izbral, ne za nadomestnega
+  await zapisiDovoljenje(root, "naloga-agentu", { agent: z.nadomestil?.agent ?? z.agent ?? "claude", mapa: z.mapa }, { kdo: "lastnik" }, zdaj);
 }
 
 function obj(v: unknown): Record<string, unknown> {
@@ -2377,10 +2601,12 @@ export async function ukazClaudeNalog(token: string | null, ukaz: unknown, dir?:
       if (!jeIdNaloge(id)) throw new ClaudeNalogaNapaka("ni-najdeno");
       await vVrsti(root, async () => {
         const s = await preberi(root);
-        const m = s.naloge.find((n) => n.id === id && n.vodja?.faza === "lastnik" && n.vodja.razlog === "krogi");
+        // T1: spor pri prenosu deleza naloge iz posnetka - lastnik svoje spremembe zapise sam in poskusi znova (nikoli samodejno)
+        const m = s.naloge.find((n) => n.id === id && n.vodja?.faza === "lastnik" && (n.vodja.razlog === "krogi" || (n.vodja.razlog === "spor" && n.vodja.sporPrenosa === true && !n.vodja.odstranjeno)));
         if (!m) throw new ClaudeNalogaNapaka("ni-najdeno");
         m.vodja!.faza = "zdruzi";
         delete m.vodja!.razlog;
+        delete m.vodja!.sporPrenosa;
         await zapisi(root, s);
       });
       break;
@@ -2409,7 +2635,8 @@ export async function ukazClaudeNalog(token: string | null, ukaz: unknown, dir?:
         // pusti kopijo, lastnik jo vidi v seznamu map)
         for (const m of s.naloge) {
           if (m.vodja?.faza === "uveljavljeno" && zd.naloge.includes(m.id) && m.vodja.git && !m.vodja.odstranjeno) {
-            await odstraniKopijoNaloge(root, s, m, o, true, zdaj).catch(() => undefined);
+            // T1: delez prenesene naloge je v izvirniku, njen commit pa ni prednik HEAD (dokaz je zapis zdruzitve, ne zgodovina)
+            await odstraniKopijoNaloge(root, s, m, o, !(m.vodja.glava && zd.preneseni?.includes(m.vodja.glava)), zdaj).catch(() => undefined);
           }
         }
         const ostale = { ...s.zdruzitve };

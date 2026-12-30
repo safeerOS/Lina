@@ -17,7 +17,7 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { constants, createWriteStream } from "node:fs";
-import { chmod, copyFile, cp, lstat, mkdir, open, readdir, readFile, readlink, realpath, symlink, unlink } from "node:fs/promises";
+import { chmod, copyFile, cp, lstat, mkdir, open, readdir, readFile, readlink, realpath, rm, symlink, unlink } from "node:fs/promises";
 import path from "node:path";
 import { MAPA_NALOG } from "./claude-naloge.ts";
 import { jeWindows, ukazUstavitveDrevesa } from "./platforma.server.ts";
@@ -70,6 +70,11 @@ export type Zdruzitev = {
   izvoz?: string;
   /** N4: v zdruzitvi je delo agenta z omejenimi mapami - preizkusi samo v peskovniku (za vedno, tudi po neuspelem poskusu). */
   omejeno?: boolean;
+  /**
+   * T1 (27. 12. 2026): pregledani commiti nalog iz posnetka, katerih delez (posnetek..glava) je bil PRENESEN na zdruzitev (posnetek sam ni
+   * prednik zdruzitve). Dokaz za odcepljene naloge in za odstranitev kopije; »Uveljavi« sme ob lastnikovih neshranjenih spremembah samo tu.
+   */
+  preneseni?: string[];
 };
 
 const NAJVEC_IZPISA = 64 * 1024;
@@ -295,6 +300,106 @@ async function poveziOdvisnosti(projekt: string, kopija: string): Promise<void> 
   }
 }
 
+/** Stanje izvirnika za samodejno kopijo: cist git, git z neshranjenimi spremembami (kopija iz oznacenega posnetka) ali null (ni git, ni koren). */
+export async function stanjeGita(d: DepsVodje, projekt: string): Promise<"cist" | "umazan" | null> {
+  if ((await cistGit(d, projekt)) !== null) return "cist";
+  return (await glavaKorena(d, projekt).catch(() => null)) ? "umazan" : null;
+}
+
+/** HEAD, ce je mapa koren git repozitorija (ne glede na neshranjene spremembe); sicer napaka. */
+async function glavaKorena(d: DepsVodje, projekt: string): Promise<string> {
+  const top = await gitOk(d, projekt, ["rev-parse", "--show-toplevel"]);
+  if ((await realpath(top)) !== (await realpath(projekt))) throw new Error("posnetek: ni koren");
+  const glava = await gitOk(d, projekt, ["rev-parse", "--verify", "HEAD"]);
+  if (!jeCommit(glava)) throw new Error("posnetek: HEAD");
+  return glava;
+}
+
+/** Meja skupne velikosti spremenjenih in novih datotek v posnetku (vsaka gre kot objekt v .git izvirnika in ostane tam): nad njo naloga dela v izvirniku. */
+export const NAJVEC_BAJTOV_NESLEDENIH = 200 * 1024 * 1024;
+
+/**
+ * Lastnikova GLOBALNA nastavitev gita (samo branje ene vrednosti poti; nic se ne izvede) - Linin git globalne nastavitve sicer ne vidi
+ * (GIT_OKOLJE). Privzeta pot po gitu, ce ni nastavljena; null = ni uporabne poti.
+ */
+async function lastnikovaPot(d: DepsVodje, projekt: string, kljuc: "core.excludesFile" | "core.attributesFile", privzeta: string): Promise<string | null> {
+  const g = d.najdi("git");
+  if (!g) return null;
+  const r = await d.izvedi(g, ["config", "--global", "--type=path", "--get", kljuc], { cwd: projekt, rokMs: ROK_GIT_MS, okolje: d.okolje });
+  const dom = d.okolje.HOME ?? "";
+  const pot = r.koda === 0 && r.izpis.trim() ? r.izpis.trim() : path.join(d.okolje.XDG_CONFIG_HOME || path.join(dom, ".config"), "git", privzeta);
+  return path.isAbsolute(pot) && !/[\n\0]/.test(pot) ? pot : null;
+}
+
+/**
+ * Lastnik 27. 12. 2026 (»Spremebe se morejo shraniti označeno«): neshranjene spremembe izvirnika kot commit pod refs/lina/posnetek/<id>
+ * (stars HEAD, avtor Lina). Lastnikovo delovno drevo, indeks, veja in HEAD se NE spremenijo: zacasni indeks v Linini mapi naloge je KOPIJA
+ * lastnikovega (nespremenjene datoteke se ne zgostijo znova, zastavice skip-worktree veljajo), nato `add -A`, write-tree, commit-tree.
+ * `add -A` spostuje .gitignore projekta IN lastnikov globalni core.excludesFile (T2); kar ni prezrto, GRE v posnetek (tudi datoteka s
+ * skrivnostjo, ki je lastnik ni prezrl) - posnetek zato nikoli ne postane prednik lastnikove veje (T1, zdruzi) in pregledovalec ga ne vidi.
+ * Posnetka NI (naloga dela v izvirniku z razlogom): spremenjena ali nova pot z atributom filter (LFS - Linin git gonilnika nima, v
+ * objekte bi sla surova vsebina), nov vgnezden repozitorij (bil bi kazalec brez vsebine), spremembe nad mejo velikosti, nerazreseni spori
+ * v indeksu. Brez stash, veje ali taga. Obstojeca oznaka se nikoli ne prepise (update-ref s praznim pricakovanim stanjem).
+ */
+export async function posnetekSprememb(d: DepsVodje, root: string, id: string, projekt: string, zdaj = new Date()): Promise<{ ref: string; commit: string }> {
+  if (!/^[a-f0-9]{8,32}$/.test(id)) throw new Error("posnetek: id");
+  const glava = await glavaKorena(d, projekt);
+  const mapa = path.join(root, MAPA_DELA, id);
+  await mkdir(mapa, { recursive: true, mode: 0o700 });
+  const indeks = path.join(mapa, "posnetek.index");
+  const prezri = await lastnikovaPot(d, projekt, "core.excludesFile", "ignore");
+  const atributi = await lastnikovaPot(d, projekt, "core.attributesFile", "attributes");
+  const c = prezri ? ["-c", `core.excludesFile=${prezri}`] : [];
+  // GIT_OPTIONAL_LOCKS=0: noben ukaz posnetka ne osvezi lastnikovega indeksa
+  const di: DepsVodje = { ...d, okolje: { ...d.okolje, GIT_INDEX_FILE: indeks, GIT_OPTIONAL_LOCKS: "0" } };
+  try {
+    const lastnikov = path.resolve(projekt, await gitOk(d, projekt, ["rev-parse", "--git-path", "index"]));
+    if (await lstat(lastnikov).then((x) => x.isFile(), () => false)) await copyFile(lastnikov, indeks);
+    else await gitOk(di, projekt, ["read-tree", glava]);
+    // poti, ki bodo v posnetku drugacne kot v HEAD: spremenjene in izbrisane sledene, nove neprezrte, ze pripravljene v indeksu
+    const [delovne, pripravljene] = [
+      await git(di, projekt, [...c, "ls-files", "-z", "--modified", "--deleted", "--others", "--exclude-standard"]),
+      await git(di, projekt, ["diff", "--cached", "--no-renames", "--name-only", "-z", glava]),
+    ];
+    // odrezan izpis = seznama ni mogoce preveriti
+    if (delovne.koda !== 0 || pripravljene.koda !== 0 || delovne.izpis.length >= NAJVEC_IZPISA || pripravljene.izpis.length >= NAJVEC_IZPISA) throw new Error("kopija: prevec datotek");
+    const poti = [...new Set([...delovne.izpis.split("\0"), ...pripravljene.izpis.split("\0")])]
+      .filter((rel) => rel.trim() && !rel.startsWith(`${MAPA_NALOG}/`) && !rel.startsWith("node_modules/"));
+    let bajtov = 0;
+    for (const rel of poti) {
+      const st = await lstat(path.join(projekt, rel)).catch(() => null);
+      if (st?.isFile()) bajtov += st.size;
+      if (bajtov > NAJVEC_BAJTOV_NESLEDENIH) throw new Error("kopija: prevelika");
+    }
+    // T2: atribut filter na spremenjeni poti (LFS): Linin git gonilnika ne pozna, v objekte bi sla surova vsebina namesto kazalca
+    for (let i = 0; i < poti.length; i += 200) {
+      const r = await git(di, projekt, [...(atributi ? ["-c", `core.attributesFile=${atributi}`] : []), "check-attr", "-z", "filter", "--", ...poti.slice(i, i + 200)]);
+      if (r.koda !== 0 || r.izpis.length >= NAJVEC_IZPISA) throw new Error("posnetek: filter");
+      const deli = r.izpis.split("\0");
+      for (let j = 2; j < deli.length; j += 3) if (deli[j] !== "unspecified" && deli[j] !== "unset") throw new Error("posnetek: filter");
+    }
+    await gitOk(di, projekt, [...c, "add", "-A", "--", ".", ...(await izlocitveZaAdd(di, projekt, [MAPA_NALOG, "node_modules"]))]);
+    // T12: nov vgnezden repozitorij bi bil v posnetku samo kazalec (gitlink) brez vsebine - zacasni indeks se zavrze, posnetka ni
+    const surovo = await git(di, projekt, ["diff", "--cached", "--no-renames", "--raw", glava]);
+    if (surovo.koda !== 0 || surovo.izpis.length >= NAJVEC_IZPISA || /^:000000 160000 /m.test(surovo.izpis)) throw new Error("posnetek: vgnezden");
+    const drevo = await gitOk(di, projekt, ["write-tree"]);
+    const commit = await gitOk(di, projekt, ["commit-tree", drevo, "-p", glava, "-m", `Lina: posnetek neshranjenih sprememb pred nalogo ${id} (${zdaj.toISOString()})`]);
+    if (!jeCommit(commit)) throw new Error("posnetek: commit");
+    const ref = `refs/lina/posnetek/${id}`;
+    await gitOk(di, projekt, ["update-ref", ref, commit, "0".repeat(commit.length)]);
+    return { ref, commit };
+  } finally {
+    await rm(indeks, { force: true }).catch(() => undefined);
+    await rm(`${indeks}.lock`, { force: true }).catch(() => undefined);
+  }
+}
+
+/** T11/T14: izbrise Linino oznako posnetka (samo refs/lina/posnetek/<id>); commit ostane v objektih do gitovega ciscenja. */
+export async function odstraniPosnetek(d: DepsVodje, projekt: string, ref: string): Promise<void> {
+  if (!/^refs\/lina\/posnetek\/[a-f0-9]{8,32}$/.test(ref)) throw new Error("posnetek: oznaka");
+  await gitOk(d, projekt, ["update-ref", "-d", ref]);
+}
+
 export type Kopija = { kopija: string; git: boolean; osnova: string; veja?: string };
 
 /**
@@ -324,8 +429,11 @@ async function preveriPovezave(koren: string): Promise<void> {
  * Kopija za nalogo: git worktree na veji `veja` (privzeto lina/<id>; naloga 60: lina/<agent>-<id>) iz vrha izvirnika ali iz commita `od`
  * (naloga 60: odcep od veje tekoce naloge, ki spreminja iste datoteke - osnova je potem `od`), sicer kopija mape v <podatki>/delo/<id>/.
  */
-export async function ustvariKopijo(d: DepsVodje, root: string, id: string, projekt: string, o: { veja?: string; od?: string; samoGit?: boolean } = {}): Promise<Kopija> {
-  const glava = await cistGit(d, projekt);
+export async function ustvariKopijo(d: DepsVodje, root: string, id: string, projekt: string, o: { veja?: string; od?: string; samoGit?: boolean; posnetek?: string } = {}): Promise<Kopija> {
+  // posnetek (commit iz posnetekSprememb): izvirnik ima neshranjene spremembe, kopija in osnova pregleda sta posnetek
+  // T1: odcep v git projektu z neshranjenimi spremembami: osnova je commit prve naloge (njena veja ze nosi njen posnetek), izvirnik se ne bere
+  const glava = o.posnetek !== undefined ? (jeCommit(o.posnetek) ? o.posnetek : null)
+    : (await cistGit(d, projekt)) ?? (jeCommit(o.od) && (await stanjeGita(d, projekt)) === "umazan" ? o.od : null);
   // pregled krog 2 #5: samodejna kopija (naloga 60) samo za cist git - kopija mape je velika in se ne odstrani
   if (o.samoGit && !glava) throw new Error("kopija: ni git");
   const mapa = path.join(root, MAPA_DELA, id);
@@ -336,10 +444,18 @@ export async function ustvariKopijo(d: DepsVodje, root: string, id: string, proj
     const veja = o.veja ?? `lina/${id}`;
     if (!/^lina\/[a-z0-9-]+$/.test(veja)) throw new Error("kopija: veja");
     const osnova = o.od ?? glava;
+    // T14: veja prejsnjega poskusa iste naloge, ki ni pustil kopije, drugi `worktree add -b` zavrne z »already exists«
+    if ((await git(d, projekt, ["show-ref", "--verify", "--quiet", `refs/heads/${veja}`])).koda === 0) {
+      const drevesa = await gitOk(d, projekt, ["worktree", "list", "--porcelain"]);
+      if (drevesa.split("\n").includes(`branch refs/heads/${veja}`)) throw new Error("kopija: veja");
+      await gitOk(d, projekt, ["branch", "-D", veja]);
+    }
     await gitOk(d, projekt, ["worktree", "add", "-q", "-b", veja, kopija, osnova]);
-    // slepi pregled #5: neuspela preverba ne pusti worktreeja (pravkar ga je ustvarila Lina, v njem je samo checkout); veja ostane
+    // slepi pregled #5: neuspela preverba ne pusti worktreeja (pravkar ga je ustvarila Lina, v njem je samo checkout)
+    // T14: veja neuspele kopije tudi ne ostane - ponovni poskus iste naloge jo znova potrebuje za svez posnetek
     await preveriPovezave(kopija).catch(async (e) => {
       await git(d, projekt, ["worktree", "remove", "--force", kopija]);
+      await git(d, projekt, ["branch", "-D", veja]);
       throw e;
     });
     await poveziOdvisnosti(projekt, kopija);
@@ -432,7 +548,8 @@ export async function diffKopije(d: DepsVodje, root: string, id: string, kopija:
 }
 
 /** Mapa za slepi pregled: samo diff (pregledovalec ne dobi porocila, besedila naloge ali spomina). */
-export async function pripraviPregled(root: string, id: string, krog: number, diff: string): Promise<string> {
+export async function pripraviPregled(root: string, id: string, krog: number | string, diff: string): Promise<string> {
+  if (!/^\d{1,4}(-\d{1,3})?$/.test(String(krog))) throw new Error("pregled: krog");
   const mapa = path.join(root, MAPA_DELA, id, `pregled-${krog}`);
   await mkdir(mapa, { recursive: true, mode: 0o700 });
   await copyFile(diff, path.join(mapa, DATOTEKA_DIFFA));
@@ -534,7 +651,8 @@ async function diffZdruzitve(d: DepsVodje, root: string, zd: Zdruzitev): Promise
   return { pot, zgostitev: zgostitevUveljavitve(zd.projekt, zd.osnova, (await shaDatoteke(pot)).sha) };
 }
 
-export type IzidZdruzitve = { izid: "ok" | "spor" | "padlo" | "brez-meje" | "brez-peskovnika" | "odcep"; zd: Zdruzitev; izpis: string; datoteke?: string[] };
+/** lastnik: spor, ki ga agent ne more razresiti (delez naloge iz posnetka se ne da prenesti, datoteke varoval) - odloci lastnik. */
+export type IzidZdruzitve = { izid: "ok" | "spor" | "padlo" | "brez-meje" | "brez-peskovnika" | "odcep"; zd: Zdruzitev; izpis: string; datoteke?: string[]; lastnik?: true; prenos?: true };
 
 /**
  * Naloga 60: poskusna zdruzitev `git merge-tree --write-tree` (git >= 2.38; ne spremeni drevesa, indeksa ne vej). Izhod 0 = brez spora,
@@ -797,11 +915,14 @@ export async function zdruzi(
   d: DepsVodje,
   root: string,
   prej: Zdruzitev | undefined,
-  z: { id: string; vodja: VodjaNaloge; omejeno?: boolean; odcepOsnova?: string },
+  z: { id: string; vodja: VodjaNaloge; omejeno?: boolean; odcepOsnova?: string; prenos?: string },
   diff: string,
   nastavljeni?: readonly string[][],
 ): Promise<IzidZdruzitve> {
-  const zd: Zdruzitev = prej ? { ...prej, naloge: [...prej.naloge] } : await novaZdruzitev(d, root, z.vodja.projekt, z.vodja.git);
+  // T1: prazna zdruzitev (se nobene naloge) na stari osnovi se ne uporabi vec, ce je izvirnik sel naprej (lastnik je po sporu zapisal svoje
+  // spremembe): nova zdruzitev od trenutnega vrha; stara ostane na disku (brez brisanja), kot pri »zdruzitev-znova«
+  const zastarela = !!prej?.git && prej.naloge.length === 0 && (await gitOk(d, prej.projekt, ["rev-parse", "--verify", "HEAD"]).catch(() => prej.osnova)) !== prej.osnova;
+  const zd: Zdruzitev = prej && !zastarela ? { ...prej, naloge: [...prej.naloge] } : await novaZdruzitev(d, root, z.vodja.projekt, z.vodja.git);
   if (zd.git !== z.vodja.git) throw new Error("zdruzitev: git in kopija mape se ne mesata");
   if (z.omejeno) zd.omejeno = true;
   if (zd.omejeno && !d.peskovnik) return { izid: "brez-peskovnika", zd, izpis: "" };
@@ -812,31 +933,61 @@ export async function zdruzi(
     await preveriWorktree(zd.projekt, zd.pot);
     // prekinjen prejsnji poskus (ponovni zagon Line): nazaj na zadnjo uspelo zdruzitev
     await git(d, zd.pot, ["merge", "--abort"]);
+    await git(d, zd.pot, ["cherry-pick", "--abort"]);
     await gitOk(d, zd.pot, ["reset", "-q", "--hard", zd.glava]);
     // natanko pregledani commit (agent je lahko po pregledu na veji se kaj zapisal)
     if (!jeCommit(z.vodja.glava)) throw new Error("zdruzitev: ni pregledanega commita");
     // naloga 60: najprej poskusna zdruzitev brez dotika drevesa; spor = brez zdruzitve, datoteke spora za porocilo
     // slepi pregled #1: odcepljena naloga nosi commite prve naloge - zdruzi se samo, ce je njena osnova (pregledani commit prve) ze v
     // zdruzitvi; prva je med tem lahko prepisala zgodovino in zdruzila drug commit
+    // T1: naloga iz posnetka lastnikovih neshranjenih sprememb (prenos = posnetek) - na zdruzitev gre SAMO agentov delez prenos..glava
+    let prenos = z.prenos;
     if (z.odcepOsnova !== undefined) {
       const vZdruzitvi = jeCommit(z.odcepOsnova) ? await git(d, zd.pot, ["merge-base", "--is-ancestor", z.odcepOsnova, zd.glava]) : null;
-      if (vZdruzitvi?.koda !== 0) return { izid: "odcep", zd, izpis: "" };
+      if (vZdruzitvi?.koda !== 0) {
+        // T1: prva naloga je bila PRENESENA (njen commit ni prednik zdruzitve): osnova odcepa mora biti v prenesenem commitu; tudi delez
+        // odcepljene se prenese (njena veja nosi posnetek prve)
+        let vPrenesenem = false;
+        if (jeCommit(z.odcepOsnova)) for (const g of zd.preneseni ?? []) vPrenesenem ||= (await git(d, zd.pot, ["merge-base", "--is-ancestor", z.odcepOsnova, g])).koda === 0;
+        if (!vPrenesenem) return { izid: "odcep", zd, izpis: "" };
+        prenos = z.odcepOsnova;
+      }
     }
-    const poskus = await poskusnaZdruzitev(d, zd.pot, zd.glava, z.vodja.glava);
+    if (prenos !== undefined && !jeCommit(prenos)) throw new Error("zdruzitev: prenos");
+    const poskus = prenos !== undefined ? { spor: null, datoteke: [] } : await poskusnaZdruzitev(d, zd.pot, zd.glava, z.vodja.glava);
     if (poskus.spor) return { izid: "spor", zd, izpis: poskus.datoteke.join("\n"), datoteke: poskus.datoteke };
     // NALOGA-76 (zaveza d): delo agenta, ki spremeni datoteke varoval, Lina ne zdruzi sama - odloci lastnik (kot spor); napaka = ne zdruzi.
     // Od skupne osnove (tri pike: samo spremembe naloge) in brez zaznave preimenovanj (premik datoteke varoval je tudi sprememba).
-    const spremenjene = await git(d, zd.pot, ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", `${zd.glava}...${z.vodja.glava}`]);
+    // T3: pri prenosu od posnetka (dve piki) - lastnikova neshranjena sprememba datoteke varoval ni delo naloge.
+    // Tri pike ostanejo v istem klicu kot --no-renames --name-only: vrata zaveze berejo prav ta niz.
+    const spremenjene = prenos !== undefined
+      ? await git(d, zd.pot, ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", prenos, z.vodja.glava])
+      : await git(d, zd.pot, ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", `${zd.glava}...${z.vodja.glava}`]);
     // odrezan izpis (64 KiB, izhod 0) ali rok = ni mogoce preveriti (3. slepi pregled B1: tisoc datotek pred src/ skrije datoteko varoval)
     const celo = spremenjene.koda === 0 && !spremenjene.potekel && spremenjene.izpis.length < NAJVEC_IZPISA;
     const varovala = celo ? spremenjene.izpis.split("\n").map((v) => v.trim()).filter((v) => v && jeDatotekaVaroval(v)) : null;
     if (varovala === null || varovala.length) {
-      return { izid: "spor", zd, izpis: `Linina zaveza: delo spremeni datoteke varoval (${(varovala ?? ["ni mogoce preveriti"]).join(", ")}); zdruzi samo lastnik.`, datoteke: varovala ?? [] };
+      return { izid: "spor", zd, izpis: `Linina zaveza: delo spremeni datoteke varoval (${(varovala ?? ["ni mogoce preveriti"]).join(", ")}); zdruzi samo lastnik.`, datoteke: varovala ?? [], ...(prenos !== undefined ? { lastnik: true as const } : {}) };
     }
-    const m = await git(d, zd.pot, ["merge", "--no-ff", "--no-edit", "-m", `Lina: zdruzi nalogo ${z.id}`, z.vodja.glava]);
-    if (m.koda !== 0) {
-      await git(d, zd.pot, ["merge", "--abort"]);
-      return { izid: "spor", zd, izpis: m.izpis };
+    if (prenos !== undefined) {
+      // en commit z drevesom pregledane glave in starsem posnetek; cherry-pick ga prenese na zdruzitev (tristranska zdruzitev z osnovo
+      // posnetek), zato posnetek NI prednik zdruzitve in lastnikove neshranjene spremembe ne pridejo v zgodovino. Spor: odloci lastnik.
+      const delez = await gitOk(d, zd.pot, ["commit-tree", `${z.vodja.glava}^{tree}`, "-p", prenos, "-m", `Lina: delez naloge ${z.id}`]);
+      const cp = jeCommit(delez) ? await git(d, zd.pot, ["cherry-pick", "--no-commit", "--allow-empty", delez]) : { koda: 1, izpis: "", potekel: false };
+      if (cp.koda !== 0) {
+        const u = await git(d, zd.pot, ["diff", "--name-only", "--diff-filter=U"]);
+        const datoteke = u.koda === 0 ? [...new Set(u.izpis.split("\n").map((v) => v.replace(/[^\x20-\x7e\u00a0-\u024f]/g, "").trim()).filter(Boolean))].slice(0, 50) : [];
+        await git(d, zd.pot, ["cherry-pick", "--abort"]);
+        await gitOk(d, zd.pot, ["reset", "-q", "--hard", zd.glava]);
+        return { izid: "spor", zd, izpis: datoteke.join("\n"), datoteke, lastnik: true, prenos: true };
+      }
+      await gitOk(d, zd.pot, ["commit", "-q", "--allow-empty", "--no-verify", "-m", `Lina: zdruzi nalogo ${z.id}`]);
+    } else {
+      const m = await git(d, zd.pot, ["merge", "--no-ff", "--no-edit", "-m", `Lina: zdruzi nalogo ${z.id}`, z.vodja.glava]);
+      if (m.koda !== 0) {
+        await git(d, zd.pot, ["merge", "--abort"]);
+        return { izid: "spor", zd, izpis: m.izpis };
+      }
     }
     const zdruzeno = await gitOk(d, zd.pot, ["rev-parse", "HEAD"]);
     const p = await preizkusi(d, zd.pot, ukazi, zd.omejeno);
@@ -850,6 +1001,7 @@ export async function zdruzi(
       return { izid: "spor", zd, izpis: "Linina zaveza: preizkusi so spremenili zgodovino zdruzitve (nov commit); zdruzi samo lastnik.", datoteke: [] };
     }
     zd.glava = zdruzeno;
+    if (prenos !== undefined) zd.preneseni = [...(zd.preneseni ?? []), z.vodja.glava];
   } else {
     const prog = d.najdi("patch");
     if (!prog) throw new Error("patch ni na voljo");
@@ -966,8 +1118,22 @@ export async function uveljavi(d: DepsVodje, root: string, zd: Zdruzitev, zgosti
     if (!jeCommit(zd.glava)) throw new Error("izvirnik: veja");
     const glava = await gitOk(d, zd.projekt, ["rev-parse", "--verify", "HEAD"]).catch(() => "");
     if (glava !== zd.osnova) throw new Error("izvirnik: premaknjen");
-    const status = await git(d, zd.projekt, ["status", "--porcelain", "--untracked-files=no"]);
-    if (status.koda !== 0 || status.izpis.trim() !== "") throw new Error("izvirnik: umazan");
+    if (zd.preneseni?.length) {
+      // T1: zdruzitev nosi delez naloge iz posnetka, lastnikove spremembe so lahko se neshranjene. »Uveljavi« sme samo, ce se poti
+      // zdruzitve in lastnikove neshranjene ali nesledene poti NE prekrivajo (preverba tu, ne zanasanje na zavrnitev gita); sicer »umazan«.
+      const [nase, njegove] = [
+        await git(d, zd.pot, ["diff", "--no-renames", "--name-only", "-z", zd.osnova, zd.glava]),
+        // normal: nesledena mapa je ena vrstica »mapa/« (velika nesledena mapa ne preseze meje izpisa); primerjava spodaj je po predponi
+        await git(d, zd.projekt, ["status", "--porcelain", "--no-renames", "-z", "--untracked-files=normal"]),
+      ];
+      if (nase.koda !== 0 || njegove.koda !== 0 || nase.izpis.length >= NAJVEC_IZPISA || njegove.izpis.length >= NAJVEC_IZPISA) throw new Error("izvirnik: umazan");
+      const poti = new Set(nase.izpis.split("\0").filter(Boolean));
+      const lastnikove = njegove.izpis.split("\0").filter(Boolean).map((v) => v.slice(3)).filter((v) => !v.startsWith(`${MAPA_NALOG}/`));
+      if (lastnikove.some((l) => poti.has(l) || [...poti].some((x) => x.startsWith(`${l.replace(/\/$/, "")}/`) || l.startsWith(`${x}/`)))) throw new Error("izvirnik: umazan");
+    } else {
+      const status = await git(d, zd.projekt, ["status", "--porcelain", "--untracked-files=no"]);
+      if (status.koda !== 0 || status.izpis.trim() !== "") throw new Error("izvirnik: umazan");
+    }
     // N2: veja zdruzitve mora biti se na pregledanem commitu (agent bi jo lahko premaknil); zdruzi se natanko zd.glava, ne veja
     const veja = await gitOk(d, zd.projekt, ["rev-parse", "--verify", "-q", `refs/heads/${zd.veja}^{commit}`]).catch(() => "");
     if (veja !== zd.glava) throw new Error("izvirnik: veja");
@@ -1025,6 +1191,7 @@ export function jeZdruzitev(v: unknown, root: string): v is Zdruzitev {
     Array.isArray(z.naloge) &&
     z.naloge.every((x) => typeof x === "string") &&
     typeof z.n === "number" &&
-    (z.omejeno === undefined || typeof z.omejeno === "boolean")
+    (z.omejeno === undefined || typeof z.omejeno === "boolean") &&
+    (z.preneseni === undefined || (Array.isArray(z.preneseni) && z.preneseni.every(jeCommit)))
   );
 }

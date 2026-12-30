@@ -58,7 +58,7 @@ import { NAVODILO_OZNAKE_GRADNJE } from "./gradnje-github.ts";
 import { obdelajNeposredniN8n, obdelajOznakeN8n } from "./n8n.server.ts";
 import { NAVODILO_OZNAKE_N8N, brezOznakInPotrditve, brezOznakePotrditveN8n, razberiNameroN8n } from "./n8n.ts";
 import { paketKlepet, zavrziPaketPredlog } from "./paket-klepet.server.ts";
-import { en as besedilaEn, razlogiZBesedo, sl as besedilaSl } from "./besedila.ts";
+import { en as besedilaEn, razlogiZBesedo, sl as besedilaSl, vrsticaBrezKopije } from "./besedila.ts";
 /** vprasanje o paketu v obeh jezikih vmesnika (paket-klepet.server.ts ga zapise na konec predloga) */
 const JEZIKI_PAKETA = [besedilaSl, besedilaEn];
 import { navodiloOSebi, odgovorOPosodobitvah, odgovorORazlicici, odgovorOZmoznostih, razlicicaLine, vprasanjeOPosodobitvah, vprasanjeORazlicici, vprasanjeOZmoznostih } from "./o-sebi.server.ts";
@@ -1003,6 +1003,8 @@ export async function obdelajPotrditevNaloge(
   /** zadnje Linino sporocilo: »da« velja samo, ce je to vprasanje TE naloge (pregled delte 3, 20. 12. 2026); sicer Lina vprasanje pokaze.
    *  vprasanje: zadnje vidno vprasanje; ce ni od nobene cakajoce naloge, »da« in »ne« nista zanjo */
   vidno?: { zadnjiLinin: string; en: boolean; vprasanje?: string },
+  /** T16: odvisnosti nalog (preizkus z nadomestki); privzeto prave */
+  odvisnosti: Odvisnosti = {},
 ): Promise<string | { vprasanje: string } | null> {
   const odlocitev = potrditevVPogovoru(novo);
   const jeDa = odlocitev === "da";
@@ -1011,7 +1013,7 @@ export async function obdelajPotrditevNaloge(
   if (!jeDa && !jeNe) return null;
 
   try {
-    const s = await stanjeClaudeNalog(token, root, {}, zdaj);
+    const s = await stanjeClaudeNalog(token, root, odvisnosti, zdaj);
     const vseCakajoce = s.naloge.filter((n) => n.stanje === "caka");
     const cakajoca = vseCakajoce.at(-1);
     if (!cakajoca) return null;
@@ -1028,8 +1030,13 @@ export async function obdelajPotrditevNaloge(
 
     if (jeDa) {
       const komu = cakajoca.agent ?? "Claude Code";
-      await ukazClaudeNalog(token, { ukaz: "potrdi", id: cakajoca.id, zgostitev: cakajoca.zgostitev }, root, {}, zdaj);
-      return `Potrdila sem nalogo za ${komu} v mapi »${cakajoca.mapa}«:\n»${cakajoca.besedilo}«\n\nNaloga se zdaj izvaja. Izpis in potek spremljam ter vam poročam.`;
+      const po = (await ukazClaudeNalog(token, { ukaz: "potrdi", id: cakajoca.id, zgostitev: cakajoca.zgostitev }, root, odvisnosti, zdaj)).naloge.find((n) => n.id === cakajoca.id);
+      // lastnik 27. 12. 2026: naloga se vedno izvede; ce tece v izvirni mapi (brez kopije), Lina to pove z razlogom
+      const izvirnik = po?.brezKopije ? `\n\n${vrsticaBrezKopije(po.brezKopije, po.brezKopijeVzrok, vidno?.en ? "en" : "sl")}` : "";
+      const posnetek = po?.posnetek ? `\n\n${(vidno?.en ? besedilaEn : besedilaSl).vdPosnetek}: ${po.posnetek}` : "";
+      // T6: nalogo izvaja nadomestni agent (izbrani ni bil dosegljiv) - Lina to pove
+      const nadomestni = po?.nadomestil ? `\n\n${(vidno?.en ? besedilaEn : besedilaSl).nmNadomestil}: ${po.nadomestil.agent} → ${po.agent}.` : "";
+      return `Potrdila sem nalogo za ${komu} v mapi »${cakajoca.mapa}«:\n»${cakajoca.besedilo}«\n\nNaloga se zdaj izvaja. Izpis in potek spremljam ter vam poročam.${nadomestni}${izvirnik}${posnetek}`;
     }
 
     if (jeNe) {
