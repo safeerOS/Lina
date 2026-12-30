@@ -643,21 +643,12 @@ class DialerActivity : Activity() {
         vrsticaZdravja.accessibilityDelegate = object : View.AccessibilityDelegate() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
                 super.onInitializeAccessibilityNodeInfo(host, info)
-                // dejanje samo, ko dotik res kaj odpre (napaka ali nadomestek)
-                val popravek = si.safeer.lina.shell.TajnicaZdravje.skupno(this@DialerActivity) == si.safeer.lina.protocol.ZdravjeTajnice.Stanje.NAPAKA ||
-                    si.safeer.lina.shell.TajnicaZdravje.nadomestek(this@DialerActivity) != null
-                if (popravek) info.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
+                if (popravekVrstice != null) info.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
                     android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, getString(R.string.health_row_fix_action)))
             }
         }
-        vrsticaZdravja.setOnClickListener {
-            if (si.safeer.lina.shell.TajnicaZdravje.skupno(this) == si.safeer.lina.protocol.ZdravjeTajnice.Stanje.NAPAKA) {
-                si.safeer.lina.shell.TajnicaZdravje.prvaNapaka(this)?.let { odpriResitevZdravja(it.name) }
-            } else if (si.safeer.lina.shell.TajnicaZdravje.nadomestek(this) != null) {
-                // NALOGA-105: »prek nadomestka ... Tapnite za popravek« odpre kljuce in prijavo Google
-                odpriNastavitveKljucev()
-            }
-        }
+        // Edini poslusalec te vrstice (28. 12. 2026: drugi, na Domovu, je popravek prepisal s Pripravo); brez popravka odpre Pripravo.
+        vrsticaZdravja.setOnClickListener { popravekVrstice?.invoke() ?: showTab(Zavihek.TELEFON) }
         stepRole = Step(findViewById(R.id.stepRole), 1, getString(R.string.step_role_title))
         // Tablica brez telefonije: ostaneta samo koraka, ki tam kaj naredita.
         if (!imaKlice) for (id in listOf(R.id.stepRole, R.id.stepAudio, R.id.navCalls)) findViewById<View>(id).visibility = View.GONE
@@ -797,7 +788,7 @@ class DialerActivity : Activity() {
         tabHome = findViewById(R.id.tabHome)
         tabNotes = findViewById(R.id.tabNotes)
         tabSummary = findViewById(R.id.tabSummary)
-        domov = si.safeer.lina.asistent.DomovPogled(this, { odpriIzDomova(it) }, { vprasajLino() }, { showTab(Zavihek.TELEFON) }, { linaKlici.odpriMapo() })
+        domov = si.safeer.lina.asistent.DomovPogled(this, { odpriIzDomova(it) }, { vprasajLino() }, { linaKlici.odpriMapo() })
         findViewById<View>(R.id.topSettings).setOnClickListener { showTab(Zavihek.NASTAVITVE); nastavitveMeni.pokaziMeni() }
         findViewById<View>(R.id.topComputer).setOnClickListener { showTab(Zavihek.RACUNALNIK) }
         navButtons = mapOf(
@@ -839,7 +830,7 @@ class DialerActivity : Activity() {
             posnetekCakanja = { if (::asistent.isInitialized) asistent.posnetekCakanja() else 0 },
             racunalnikCaka = { ::asistent.isInitialized && asistent.cakaOdgovor })
         // Podmeniji nastavitev (lastnik 22. 11. 2026); po LinaPogovorPogled, ker ta v nastavitve vstavi razdelka Ime in Spomin.
-        nastavitveMeni = si.safeer.lina.asistent.NastavitveMeni(this, { showTab(Zavihek.TELEFON) }, { showTab(Zavihek.RACUNALNIK) }, { opozorilo.pokazi() })
+        nastavitveMeni = si.safeer.lina.asistent.NastavitveMeni(this, { showTab(Zavihek.TELEFON) }, { showTab(Zavihek.RACUNALNIK) }, { opozorilo.pokazi() }, { samostojniPogled.izmeriGlas() })
         assistantApproval = findViewById(R.id.assistantApproval)
         assistantApprovalTool = findViewById(R.id.assistantApprovalTool)
         assistantApprovalPreview = findViewById(R.id.assistantApprovalPreview)
@@ -915,10 +906,16 @@ class DialerActivity : Activity() {
     private fun odpriResitevZdravja(vzrok: String?) {
         when (runCatching { si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.valueOf(vzrok ?: "") }.getOrNull()) {
             si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.PRIJAVA_GOOGLE_POTEKLA,
+            si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.KLIC_GOOGLE_ZAVRNJEN,
             si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.PRIJAVA_GOOGLE_KMALU,
             si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.MOZGANI_NISO_NASTAVLJENI,
             si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.MOZGANI_NEIZMERJENI,
             si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.KLJUC_GEMINI_NE_DELUJE,
+            si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.KLJUC_GEMINI_NEPREPOZNAN,
+            si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.OPENAI_NE_ODGOVARJA,
+            si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.PONUDNIKI_NE_ODGOVARJAJO,
+            si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.GOVOR_TELEFONA_NE_DELA,
+            si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.GOVOR_NEIZMERJEN,
             -> odpriNastavitveKljucev()
             si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.KLJUC_ADB_PREKLICAN,
             si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.ZVOK_KLICA_NI_NASTAVLJEN,
@@ -1559,12 +1556,20 @@ class DialerActivity : Activity() {
         val sprejemKlicev: Boolean,
         val pcConnected: Boolean,
         val localReady: Boolean,
+        /** Kljuc ali prijava za klice je shranjena, sprejem klicev na telefonu pa ne tece. */
+        val seNiZagnal: Boolean,
         val skupno: si.safeer.lina.protocol.ZdravjeTajnice.Stanje,
         val vzroki: List<si.safeer.lina.protocol.ZdravjeTajnice.Vzrok>,
         val nadomestekPot: si.safeer.lina.protocol.ZdravjeTajnice.Pot?,
         val nadomestek: String?,
+        val napaka: si.safeer.lina.protocol.ZdravjeTajnice.Vzrok?,
         val besediloStanja: String?,
+        val izmerjeno: Boolean,
+        val neizmerjeno: String,
     )
+
+    /** Popravek, ki ga ponuja prikazano besedilo vrstice stanja (dotik in dejanje za bralnik zaslona); null = popravka ni. Nastavi ga izris. */
+    private var popravekVrstice: (() -> Unit)? = null
 
     private fun preberiStanjeVrstice() = StanjeVrstice(
         klici = imaKlice,
@@ -1572,17 +1577,23 @@ class DialerActivity : Activity() {
         sprejemKlicev = linaSettings.load().sprejemKlicev,
         pcConnected = GatewayRuntime.racunalnikPrevzame(), // shortcut: osvezi se ob naslednjem osvezevanju vrstice, ne ob spremembi glasu
         localReady = si.safeer.lina.telecom.SamostojnaPripravljenost.jePripravljena(this),
+        seNiZagnal = !si.safeer.lina.telecom.LokalniPrehodUpravljalnik.tece() && si.safeer.lina.telecom.SamostojnaPripravljenost.imaNastavljenKljuc(this) &&
+            si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.MOZGANI_NISO_NASTAVLJENI !in si.safeer.lina.shell.TajnicaZdravje.vzroki(this),
         skupno = si.safeer.lina.shell.TajnicaZdravje.skupno(this),
         vzroki = si.safeer.lina.shell.TajnicaZdravje.vzroki(this),
         nadomestekPot = si.safeer.lina.shell.TajnicaZdravje.nadomestek(this),
         nadomestek = si.safeer.lina.shell.TajnicaZdravje.besediloNadomestka(this),
+        napaka = si.safeer.lina.shell.TajnicaZdravje.prvaNapaka(this),
         besediloStanja = si.safeer.lina.shell.TajnicaZdravje.besediloStanja(this),
+        izmerjeno = si.safeer.lina.shell.TajnicaZdravje.izmerjeno(this),
+        neizmerjeno = si.safeer.lina.shell.TajnicaZdravje.besediloNeizmerjenega(this),
     )
 
     private fun renderConnection(s: StanjeVrstice) {
         // Na glavni niti: load() ob praznem deviceId tudi pise (preveri-nato-zapisi), zato ne na niti bralnika (slepi pregled 98c).
         val config = configStore.load()
         val host = config.wsUrl.let { runCatching { Uri.parse(it).host }.getOrNull() } ?: config.wsUrl
+        var lokalna: si.safeer.lina.protocol.ZdravjeTajnice.Vrstica? = null
         val (color, text) = when {
             pairingMessage != null -> R.color.ring to pairingMessage!!
             // Naloga 93: napaka zdravja je rdeca tudi, ce je kljuc "nastavljen" (prej zeleno ob potekli prijavi Google).
@@ -1597,17 +1608,29 @@ class DialerActivity : Activity() {
             GatewayRuntime.sprejemaRacunalnik() == false && !s.localReady -> R.color.line to getString(R.string.lina_ne_sprejema)
             !s.isDefault -> R.color.bad to getString(R.string.lina_silent_no_role)
             // NALOGA-105/113: pravilo v ZdravjeTajnice.vrsticaLokalno (preizkus vseh kombinacij prijave Google in kljuca Gemini)
-            else -> when (si.safeer.lina.protocol.ZdravjeTajnice.vrsticaLokalno(s.localReady, s.skupno, s.vzroki, s.nadomestekPot)) {
+            else -> when (si.safeer.lina.protocol.ZdravjeTajnice.vrsticaLokalno(s.localReady, s.skupno, s.vzroki, s.nadomestekPot, s.izmerjeno).also { lokalna = it }) {
                 si.safeer.lina.protocol.ZdravjeTajnice.Vrstica.NAPAKA ->
                     R.color.bad to (s.besediloStanja ?: getString(R.string.zdravje_napaka))
                 si.safeer.lina.protocol.ZdravjeTajnice.Vrstica.NADOMESTEK ->
                     R.color.live to (s.nadomestek ?: getString(R.string.lina_answers_local))
                 si.safeer.lina.protocol.ZdravjeTajnice.Vrstica.LOKALNO -> R.color.live to getString(
                     if (GatewayRuntime.sprejemaRacunalnik() == false) R.string.lina_ne_sprejema_racunalnik else R.string.lina_answers_local)
-                si.safeer.lina.protocol.ZdravjeTajnice.Vrstica.BREZ_MOZGANOV -> R.color.line to getString(R.string.lina_silent_no_key)
+                si.safeer.lina.protocol.ZdravjeTajnice.Vrstica.BREZ_MOZGANOV ->
+                    R.color.line to getString(if (s.seNiZagnal) R.string.lina_silent_not_running else R.string.lina_silent_no_key)
                 // CodeRabbit 113b-4: pot klica ni izmerjena (brez omrezja) - ni zeleno
-                si.safeer.lina.protocol.ZdravjeTajnice.Vrstica.NEZNANO -> R.color.line to getString(R.string.zdravje_mozgani_neizmerjeni)
+                si.safeer.lina.protocol.ZdravjeTajnice.Vrstica.NEZNANO -> R.color.line to s.neizmerjeno
+                si.safeer.lina.protocol.ZdravjeTajnice.Vrstica.PREVERJAM -> R.color.line to getString(R.string.tool_checking)
             }
+        }
+        popravekVrstice = when {
+            pairingMessage != null -> null
+            s.skupno == si.safeer.lina.protocol.ZdravjeTajnice.Stanje.NAPAKA -> ({ odpriResitevZdravja(s.napaka?.name) })
+            lokalna == si.safeer.lina.protocol.ZdravjeTajnice.Vrstica.BREZ_MOZGANOV && s.seNiZagnal ->
+                ({ Thread({ GatewayRuntime.checkLokalniPrehod() }, "lokalni-prehod-zagon").start() })
+            // nadomestek, brez glasu ali neizmerjen glas: popravek je v »Mozgani in kljuci«
+            lokalna != null && lokalna != si.safeer.lina.protocol.ZdravjeTajnice.Vrstica.LOKALNO &&
+                lokalna != si.safeer.lina.protocol.ZdravjeTajnice.Vrstica.PREVERJAM -> ::odpriNastavitveKljucev
+            else -> null
         }
         // Samo spremembe: enak napis in barva ne sprozita nove postavitve vsakih 1,5 s.
         val barva = ColorStateList.valueOf(getColor(color))

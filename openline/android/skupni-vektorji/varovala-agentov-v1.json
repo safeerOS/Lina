@@ -192,6 +192,15 @@
     {"besedilo": "if (password === undefined) return;", "zadetki": []},
     {"besedilo": "http://127.0.0.1:8080/x", "zadetki": []},
     {"besedilo": "pass == null", "zadetki": []},
+    {"besedilo": "uporabi AQ.Ab8Izmisljen_kljuc-brez-dolgega za klic", "zadetki": ["kljuc-ponudnika"]},
+    {"besedilo": "Model AQ. je v rabi, AQ.kratko tudi.", "zadetki": []},
+    {"besedilo": "{\"v\":\"napaka\\nAQ.Ab8Izmisljen_kljuc-brez-dolgega\"}", "zadetki": ["kljuc-ponudnika"]},
+    {"besedilo": "naslov?key%3DAQ.Ab8Izmisljen_kljuc-brez-dolgega", "zadetki": ["kljuc-ponudnika"]},
+    {"besedilo": "odpri AQ.porocilo-kakovost-zraka-2026.pdf in FAQ.Kako-narociti-Izdelek", "zadetki": []},
+    {"besedilo": "odpri FAQ_AQ.Kako-narociti-Izdelek-2026 in help_sk-dokumentacija-projekta.md", "zadetki": []},
+    {"besedilo": "{\"v\":\"a=1\\u0026AQ.Ab8Izmisljen_kljuc-brez-dolgega\"}", "zadetki": ["kljuc-ponudnika"]},
+    {"besedilo": "\u001b[31mAQ.Ab8Izmisljen_kljuc-brez-dolgega\u001b[0m", "zadetki": ["kljuc-ponudnika"]},
+    {"besedilo": "{\"v\":\"a\\neyJhbGciOiJub25l.eyJJem1pc2xqZW4.Izmisljen0podpis\"}", "zadetki": ["kljuc-ponudnika"]},
     {
       "besedilo": "Navaden stavek brez skrivnosti.",
       "zadetki": []

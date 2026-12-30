@@ -64,6 +64,19 @@ class DrugiPonudnikiTest {
         assertTrue(p.telo.contains("\"system\":\"nav\"") && p.telo.contains("\"max_tokens\":4096"))
     }
 
+    /** Klicatelj caka na vsako poved. Model pred 4.6 bi zahtevo s to nastavitvijo zavrnil in Lina bi obmolknila. */
+    @Test
+    fun `hitrejsi odgovor zahteva samo klic in samo pri modelih, ki ga poznajo`() {
+        for (hitro in listOf(true, false)) for ((model, pozna) in listOf(
+            "claude-opus-5-6" to true, "claude-sonnet-4-6" to true, "claude-haiku-5-5" to true,
+            "claude-haiku-4-5" to false, "claude-sonnet-4-5-20250929" to false, "claude-opus-4-1" to false, "neznan-model" to false,
+        )) {
+            val p = Lazen(listOf(OdgovorHttp(200, """{"content":[{"type":"text","text":"da"}]}""")))
+            ustvariOdjemalca(Ponudnik.CLAUDE, shramba("sk-ant-1"), p, model, hitro).poslji(listOf(Sporocilo("user", "a")), "")
+            assertEquals(hitro && pozna, "\"output_config\":{\"effort\":\"low\"}" in p.telo, "$model, hitro $hitro: ${p.telo}")
+        }
+    }
+
     @Test
     fun `E-7 Claude ne ponovi kljuca v sporocilu napake`() {
         val p = Lazen(listOf(OdgovorHttp(404, """{"error":{"message":"model not found for key sk-ant-tajno-9"}}""")))

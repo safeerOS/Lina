@@ -10,6 +10,7 @@ object RazlogBrezSporocila {
     const val DOSTAVA = "Klicala je dostava paketa; Lina je povedala, kje naj pusti paket."
     const val BREZ_ZVOKA = "Zvoka klicatelja ni bilo mogoče zapisati (prepis je prazen): klicatelj ni nič povedal ali zvok klica ni deloval."
     const val DOBESEDNO = "Lina sporočila ni zapisala. Spodaj je dobesedno, kar je povedal klicatelj."
+    const val BREZ_GLASU = "Lina je med klicem ostala brez glasu, zato je klic prekinila. Stanje glasu pokaže Lina na telefonu: Nastavitve > Možgani in ključi."
 }
 
 /**
@@ -32,6 +33,7 @@ class SejaKlica(val casZacetka: Long, val stevilka: String, private val ura: () 
     private var podjetje = ""
     private var sporocilo = ""
     private var zvokSlisan = false
+    private var ostalBrezGlasu = false
     /** Izrek klicatelja v tem obratu (od zadnjega konca obrata Line); za zaznavo dostave paketa. */
     private val obratKlicatelja = StringBuilder()
     private var paketPovedan = false
@@ -127,6 +129,25 @@ class SejaKlica(val casZacetka: Long, val stevilka: String, private val ura: () 
 
     @Synchronized fun imaSporocilo(): Boolean = sporocilo.isNotEmpty()
 
+    @Synchronized fun jeKlicateljGovoril(): Boolean = zvokSlisan
+
+    /** Klic se prekine, ker glasu nima nobena pot vec: zapis pove to, ne »klicatelj ni nic povedal«. */
+    @Synchronized fun brezGlasu() { ostalBrezGlasu = true }
+
+    /** Kar je bilo ze povedano, za pot, ki klic prevzame sredi pogovora; prazno = nic. */
+    @Synchronized fun dosedanjiPogovor(): String = izmenjave.joinToString("\n") { (govorec, _, b) -> "$govorec: $b" }.takeLast(MEJA_PREDAJE)
+
+    /**
+     * Zapis klica ob koncu, z imenom iz imenika telefona (lastnik 23. 11. 2026); brez dovoljenja ali ob napaki ostane brez njega. Enkratna
+     * napaka shrambe (tudi izjema) zapisa ne sme izgubiti: do trikrat isti zapis. null = ni shranjen.
+     */
+    internal fun zapisi(dnevnik: DnevnikKlicev, imeIzImenika: (String) -> String?): ZapisKlica? {
+        val osnova = zakljuci(System.currentTimeMillis())
+        val imenik = if (stevilka.isBlank()) "" else runCatching { imeIzImenika(stevilka) }.getOrNull()?.trim()?.take(MEJA_IMENA).orEmpty()
+        val zapis = if (imenik.isEmpty()) osnova else osnova.copy(imeImenik = imenik)
+        return zapis.takeIf { (0 until 3).any { runCatching { dnevnik.dodaj(zapis) }.getOrDefault(false) } }
+    }
+
     @Synchronized
     fun zakljuci(konec: Long): ZapisKlica {
         val klicatelj = listOf(ime, priimek).filter { it.isNotEmpty() }.joinToString(" ")
@@ -135,6 +156,7 @@ class SejaKlica(val casZacetka: Long, val stevilka: String, private val ura: () 
         val razlog = when {
             sporocilo.isNotEmpty() -> ""
             paketPovedan -> RazlogBrezSporocila.DOSTAVA
+            ostalBrezGlasu -> RazlogBrezSporocila.BREZ_GLASU
             !zvokSlisan -> RazlogBrezSporocila.BREZ_ZVOKA
             else -> RazlogBrezSporocila.DOBESEDNO
         }
@@ -165,6 +187,7 @@ class SejaKlica(val casZacetka: Long, val stevilka: String, private val ura: () 
         const val MEJA_SPOROCILA = 2000
         const val MEJA_DOBESEDNO = 6000
         const val MEJA_OBRATA = 600
+        const val MEJA_PREDAJE = 4000
         const val MEJA_SUROVO = 2 * MEJA_DOBESEDNO
         /**
          * Meje prepisa pogovora: izmenjava do 2000 znakov (kot sporocilo), najvec 400 izmenjav in MEJA_PREPISA_B bajtov JSON UTF-8 (N8: bajti,
@@ -177,6 +200,14 @@ class SejaKlica(val casZacetka: Long, val stevilka: String, private val ura: () 
         const val MEJA_PREPISA_B = MEJA_PREPISA_SINHRON_B
         const val OVOJ_IZMENJAVE = 60
     }
+}
+
+private val stevecSistemskih = AtomicLong(0)
+
+/** Zapis o glasovni poti (brez vsebine klica). Napaka shrambe ne sme ustaviti klica ali podreti niti vticnice. */
+internal fun DnevnikKlicev.sistemskiZapis(povzetek: String) {
+    val cas = System.currentTimeMillis()
+    runCatching { dodaj(ZapisKlica(id = "sys-$cas-${stevecSistemskih.incrementAndGet()}", casZacetka = cas, stevilka = "Sistem", trajanjeS = 0, povzetek = povzetek, prepis = "")) }
 }
 
 /** Bajti znaka v JSON UTF-8, kot ga zapise kotlinx.serialization (pobeg ", \\ in kontrolnih znakov). */

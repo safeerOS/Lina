@@ -34,6 +34,18 @@ class LokalniPozdravTest {
         assertEquals(2, klici, "prazno besedilo se ne sintetizira")
     }
 
+    /** Odprt govorni motor drzi vezo do sistemske storitve: med klici ga ne sme biti, tudi po neuspeli sintezi ne. */
+    @Test
+    fun `po pripravi pozdrava se glas zapre`() {
+        val potek = mutableListOf<String>()
+        val p = PozdravPredpomnilnik(object : SintetizatorPozdrava {
+            override fun sintetiziraj(besedilo: String): ByteArray? { potek += besedilo; return if (besedilo == "ok") ByteArray(1280) else error("motor") }
+            override fun koncaj() { potek += "zaprt" }
+        }, zazeni = { it.run() })
+        p.pripravi("ok"); p.pripravi("slab"); p.pripravi("ok")
+        assertEquals(listOf("ok", "zaprt", "slab", "zaprt"), potek)
+    }
+
     private fun wav(hitrost: Int, kanali: Int, vzorci: ShortArray, oblika: Int = 1): ByteArray {
         val b = java.io.ByteArrayOutputStream()
         fun w16(v: Int) { b.write(v and 0xFF); b.write((v shr 8) and 0xFF) }

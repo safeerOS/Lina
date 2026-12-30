@@ -17,6 +17,8 @@ class NastavitveMeni(
     private val a: Activity, private val odpriPripravo: () -> Unit, private val odpriRacunalnik: () -> Unit,
     /** Nastavitve > O Lini: opozorilo (osebna raba, odgovornost, nadzor), vedno dosegljivo (24. 11. 2026). */
     private val odpriOLini: () -> Unit,
+    /** Odprla so se »Mozgani in kljuci«: stanje prijave in glasu se izmeri znova. */
+    private val izmeriGlas: () -> Unit,
 ) {
     enum class Podmeni { IME, MOZGANI, SPOMIN, ORODJA, KLICI, ZAPISKI, DOVOLJENJA, DOKUMENTI, POSODOBITEV }
 
@@ -306,6 +308,7 @@ class NastavitveMeni(
 
     fun odpri(p: Podmeni) {
         odprt = p
+        if (p == Podmeni.MOZGANI) izmeriGlas()
         if (p == Podmeni.DOVOLJENJA) dovoljenja.osvezi()
         if (p == Podmeni.KLICI) nezeleni.osvezi() // seznam se lahko spremeni z racunalnika
         if (p == Podmeni.DOKUMENTI) dokumenti.osvezi()

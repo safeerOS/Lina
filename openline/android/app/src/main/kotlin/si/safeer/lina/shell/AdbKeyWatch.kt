@@ -36,7 +36,7 @@ object AdbKeyWatch {
     private const val K_ZADNJE = "zadnje_obvestilo"
     private const val K_IZGUBLJENO = "izgubljeno"
     private const val ID_NALOGE = 8901
-    // 7005 ze uporablja LokalniPrehodUpravljalnik (slepi pregled n89, najdba 1): obvestili bi se prepisali.
+    // 7001-7006 in 7008 rabijo druga obvestila Line (slepi pregled n89, najdba 1): obvestili bi se prepisali.
     private const val ID_OBVESTILA = 7007
     private const val K_ZETON = "zeton_namena"
     const val EXTRA_ZETON = "si.safeer.lina.extra.ZETON_SEZNANITVE"

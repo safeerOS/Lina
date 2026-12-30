@@ -8,9 +8,9 @@ object SamostojnaPripravljenost {
     /**
      * NALOGA-95: tajnica na telefonu dela s prijavo Google (Vertex) ALI s kljucem Gemini, ne glede na aktivnega ponudnika asistentke.
      * Lastnik 8. 12. 2026 (»ce ima uporabnik vnesen drugi api lahko uporabi model drugega api«): tudi s kljucem ponudnika OpenAI
-     * (OpenAI Realtime). Kljuc Claude, Grok ali OpenRouter za klic ne zadostuje.
+     * (OpenAI Realtime). Lastnik 28. 12. 2026: tudi z vsakim drugim potrjenim ponudnikom ([BesedilnaPot]).
      */
-    fun imaNastavljenKljuc(context: Context): Boolean = imaKljucGemini(context) || imaKljucOpenAi(context)
+    fun imaNastavljenKljuc(context: Context): Boolean = imaKljucGemini(context) || imaKljucOpenAi(context) || BesedilnaPot.nastavljena(context)
 
     fun imaKljucGemini(context: Context): Boolean {
         val gemini = SkupniKljuci.shrambaZaPonudnika(context, Ponudnik.GEMINI).preberi()?.izpostavi()
@@ -21,12 +21,17 @@ object SamostojnaPripravljenost {
     fun imaKljucOpenAi(context: Context): Boolean =
         !SkupniKljuci.shrambaZaPonudnika(context, Ponudnik.OPENAI).preberi()?.izpostavi().isNullOrBlank()
 
-    /** Glasovna pot za ta klic: Gemini (kljuc in pot zunaj premora) -> OpenAI Realtime (kljuc in pot zunaj premora) -> null (Lina ne dvigne). */
-    fun glasovnaPot(context: Context): si.safeer.lina.samostojna.live.GlasovnaPot? = si.safeer.lina.samostojna.live.izberiGlasovnoPot(
-        gemini = runCatching { imaKljucGemini(context) && LokalniPrehodUpravljalnik.gemini?.imaPotLive() == true }.getOrDefault(false),
+    /** Glasovna pot za ta klic: Gemini -> OpenAI Realtime (kljuc in pot zunaj premora) -> [BesedilnaPot] -> null (Lina ne dvigne). */
+    fun glasovnaPot(context: Context): si.safeer.lina.samostojna.live.GlasovnaPot? {
+        val gemini = runCatching { imaKljucGemini(context) && LokalniPrehodUpravljalnik.gemini?.imaPotLive() == true }.getOrDefault(false)
         // imaPot() bere isto shrambo OPENAI in vrne false med premorom po zavrnjeni seji
-        openAi = runCatching { LokalniPrehodUpravljalnik.openai?.imaPot() == true }.getOrDefault(false),
-    )
+        val openAi = runCatching { LokalniPrehodUpravljalnik.openai?.imaPot() == true }.getOrDefault(false)
+        // tretjo pot (desifrira vse kljuce) preveri samo, kadar je potrebna
+        return si.safeer.lina.samostojna.live.izberiGlasovnoPot(gemini, openAi, besedilo = !gemini && !openAi && imaBesedilnoPot(context))
+    }
+
+    fun imaBesedilnoPot(context: Context): Boolean =
+        runCatching { LokalniPrehodUpravljalnik.besedilo != null && BesedilnaPot.stanje(context) == si.safeer.lina.protocol.ZdravjeTajnice.Besedilo.VELJA }.getOrDefault(false)
 
     /**
      * T2d (lastnik: »Naj zvoni«): racunalnik ima prednost; samostojno samo, ce ima Live pot zunaj premora (IzbiraPotiLive).

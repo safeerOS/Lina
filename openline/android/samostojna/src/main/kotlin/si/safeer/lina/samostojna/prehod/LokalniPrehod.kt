@@ -12,6 +12,7 @@ import java.util.Base64
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import si.safeer.lina.samostojna.live.BesedilniKanal
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import javax.net.ssl.SSLContext
@@ -84,6 +85,8 @@ class LokalniPrehod(
     private val kanalPoslusalec: KanalPoslusalec? = null,
     /** Klic s tem callId se vodi Lina: zaprta zvocna pot takrat ni konec pogovora. */
     private val klicTece: (String) -> Boolean = { false },
+    /** Prepis klicatelja iz lupine; brez njega se besedilni okvirji zvocne povezave prezrejo. */
+    private val besedila: BesedilniKanal? = null,
 ) {
     private val running = AtomicBoolean(false)
     private var serverSocket: ServerSocket? = null
@@ -248,6 +251,7 @@ class LokalniPrehod(
                         zadrzan = activeCallId?.takeIf { running.get() && klicTece(it) }
                         activeCallId = null
                         if (zadrzan != null) zvocniMost.zadrzi() else zvocniMost.konecKlica()
+                        besedila?.zaprto()
                         mediaConnection.compareAndSet(client, null)
                     } else {
                         channelConnection.compareAndSet(client, null)
@@ -280,6 +284,7 @@ class LokalniPrehod(
                     val nadaljuje = zadrzan == activeCallId && zvocniMost.nadaljuj(izhod)
                     zadrzan = null
                     if (!nadaljuje) zvocniMost.nastaviIzhod(izhod)
+                    besedila?.odprto { b -> runCatching { sendFrame(output, 0x01, b.toByteArray()) } }
                 }
                 readFrames(client, input, output, isChannel)
             } finally {
@@ -422,7 +427,7 @@ class LokalniPrehod(
                             socket.close()
                             break
                         }
-                    }
+                    } else besedila?.sporocilo(String(payload))
                 }
                 0x02 -> {
                     if (!isChannel) {

@@ -20,6 +20,9 @@ import si.safeer.lina.protocol.ShellLease
 import si.safeer.lina.protocol.UplinkGate
 import si.safeer.lina.protocol.UplinkPacer
 import si.safeer.lina.protocol.TlsPin as MediaPin
+import si.safeer.lina.samostojna.live.GovorLupine
+import si.safeer.lina.samostojna.live.RazpoznavaSeje
+import si.safeer.lina.samostojna.live.VodenjeRazpoznave
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -36,7 +39,13 @@ import java.util.concurrent.TimeUnit
  * Brez potrditve aplikacije se zajem sam ustavi.
  * Na streznik se seja poveze sele po ukazu open (N12-1): start samo pripravi zajem.
  */
-class CallAudioEngine(private val context: Context?) {
+class CallAudioEngine(
+    private val context: Context?,
+    /** Razpoznava govora za tretjo glasovno pot; null = tega telefon ne zmore. */
+    val govor: VodenjeRazpoznave.Motor? = GooglovaRazpoznava.motor(context),
+    /** Izhod v klic; preizkusi nimajo skritega API-ja AudioManager. */
+    private val izhodVKlic: () -> AudioDeviceInfo? = ::telephonyOutput,
+) {
     data class Target(
         val callId: String,
         val mediaUrl: String,
@@ -86,7 +95,7 @@ class CallAudioEngine(private val context: Context?) {
             client = TlsPin.client(pin)
             clientPin = pin
         }
-        val s = Session(target, checkNotNull(client))
+        val s = Session(target, checkNotNull(client), lokalna = okLocal)
         session = s
         try {
             s.start()
@@ -126,7 +135,7 @@ class CallAudioEngine(private val context: Context?) {
         if (session === failed) session = null
     }
 
-    private inner class Session(val target: Target, private val client: OkHttpClient) : WebSocketListener() {
+    private inner class Session(val target: Target, private val client: OkHttpClient, lokalna: Boolean) : WebSocketListener() {
         private val record: AudioRecord
         private val track: AudioTrack
 
@@ -164,6 +173,9 @@ class CallAudioEngine(private val context: Context?) {
         private val threads = mutableListOf<Thread>()
         private val faults = AudioWatchdog.FaultCounter()
 
+        /** Klicateljeve besede za aplikacijo; tece samo, ko jo ta zahteva (Gemini in OpenAI klicatelja slisita sama). */
+        private val razpoznava = RazpoznavaSeje(govor, lokalna, ::posljiBesedilo)
+
         fun confirm() {
             confirmedAt = SystemClock.elapsedRealtime()
         }
@@ -195,6 +207,7 @@ class CallAudioEngine(private val context: Context?) {
                 threads.forEach { if (it !== self) it.interrupt() }
                 toJoin = threads.filter { it !== self }
             }
+            razpoznava.zapri()
             current?.close(1000, "call_ended")
             runCatching { record.stop() }
             runCatching { track.stop() }
@@ -233,7 +246,11 @@ class CallAudioEngine(private val context: Context?) {
                     read += n
                 }
                 if (!dead) {
-                    if (running && read > 0) sendUplink(frame.copyOf(read))
+                    if (running && read > 0) {
+                        val okvir = frame.copyOf(read)
+                        sendUplink(okvir)
+                        razpoznava.zvok(okvir)
+                    }
                     continue
                 }
                 val action = takeAction() ?: return
@@ -261,6 +278,9 @@ class CallAudioEngine(private val context: Context?) {
                 current.cancel()
             }
         }
+
+        /** Prepis za aplikacijo. Zvok gre na vticnico samo skozi [sendUplink]. */
+        private fun posljiBesedilo(besedilo: String) { openedSocket?.send(besedilo) }
 
         private val tisina = ByteArray(MediaStream.FRAME_BYTES)
 
@@ -291,6 +311,10 @@ class CallAudioEngine(private val context: Context?) {
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
+            GovorLupine.preberiUkaz(text)?.let { vklop ->
+                razpoznava.ukaz(vklop)
+                return
+            }
             if (!MediaStream.isClearMessage(text)) return
             playbackQueue.clear()
             runCatching {
@@ -390,7 +414,7 @@ class CallAudioEngine(private val context: Context?) {
                 builder.setContext(context)
             }
             val built = builder.build()
-            val telephony = telephonyOutput() ?: run {
+            val telephony = izhodVKlic() ?: run {
                 built.release()
                 throw IllegalStateException("TELEPHONY output device not found")
             }

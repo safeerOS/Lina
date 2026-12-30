@@ -10,7 +10,16 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import si.safeer.lina.R
+import si.safeer.lina.protocol.ZdravjeTajnice
+import si.safeer.lina.protocol.ZdravjeTajnice.Google
+import si.safeer.lina.protocol.ZdravjeTajnice.Kljuc
+import si.safeer.lina.protocol.ZdravjeTajnice.Pot
+import si.safeer.lina.shell.TajnicaZdravje
+import si.safeer.lina.telecom.BesedilnaPot
+import si.safeer.lina.transport.GatewayRuntime
 import si.safeer.lina.samostojna.IzidOrodja
+import si.safeer.lina.samostojna.IzlocitveKljucev
+import si.safeer.lina.samostojna.UsmerjanjeObrata
 import si.safeer.lina.samostojna.KljucGemini
 import si.safeer.lina.samostojna.PomnilniskiShranjevalnik
 import si.safeer.lina.samostojna.SamodejniModel
@@ -47,6 +56,13 @@ class NastavitveKljuciPogled(
     private val google = GoogleZetonOsvezevalnik(SkupniKljuci.shrambaZaPonudnika(a, Ponudnik.VERTEX), prenos)
     private var googleSporocilo: String? = null
     private var caka = false
+    /** Klice sprejema samo telefon; tablica brez telefonije vrstice o glasu nima. */
+    private val klici = TajnicaZdravje.imaKlice(a)
+    /** Izmerjena prijava Google in glas za klice; null = po odprtju ali spremembi se ni izida. */
+    private var glas: ZdravjeTajnice.Dejstva? = null
+    private var meritev = 0
+    /** Stanje [UskladitevKljucev.sprememb] ob zadnji meritvi. */
+    private var izmerjenih = 0
 
     private val kljucBlok: View = a.findViewById(R.id.assistantKeyBlock)
     private val kljucVnos: EditText = a.findViewById(R.id.assistantKeyInput)
@@ -55,6 +71,8 @@ class NastavitveKljuciPogled(
     private val ponudnikVrstica: LinearLayout = a.findViewById(R.id.assistantProviderRow)
     private val ponudnikStanje: TextView = a.findViewById(R.id.assistantProviderStatus)
     private val kljucZaPonudnika: TextView = a.findViewById(R.id.assistantKeyProviderInfo)
+    private val kliciStanje: TextView = a.findViewById(R.id.assistantCallsStatus)
+    private val kliciDrugi: Switch = a.findViewById(R.id.assistantCallsOthers)
     private val googleBlok: View = a.findViewById(R.id.assistantGoogleBlock)
     private val googleInfo: TextView = a.findViewById(R.id.assistantGoogleInfo)
     private val googleGumb: Button = a.findViewById(R.id.assistantGoogleSignIn)
@@ -99,17 +117,16 @@ class NastavitveKljuciPogled(
                     glavna.post {
                         if (a.isFinishing) return@post
                         if (izid == "napaka") googleSporocilo = a.getString(R.string.local_google_err_fmt, "sync")
-                        obSpremembi(); osvezi()
-                        UskladitevKljucev.zazeni(a) { glavna.post { if (!a.isFinishing) osvezi() } }
+                        spremenjeno()
+                        uskladi()
                     }
                 }
                 return
             }
             else { SkupniKljuci.shrambaZaPonudnika(a, p).izbrisi(); nastavitveAsistentke.prekliciKljuc(p.id) } // naloga 52: pozabljen ni kandidat
-            obSpremembi()
-            osvezi()
+            spremenjeno()
             // NALOGA-35: odstranitev kljuca gre na vse seznanjene naprave (zazna jo uskladitev, brez gumba)
-            UskladitevKljucev.zazeni(a) { glavna.post { if (!a.isFinishing) osvezi() } }
+            uskladi()
         }
         kljucPozabi.setOnClickListener {
             android.app.AlertDialog.Builder(a, R.style.Gw_Dialog)
@@ -117,6 +134,18 @@ class NastavitveKljuciPogled(
                 .setPositiveButton(R.string.assistant_confirm_remove) { _, _ -> pozabi() }
                 .setNegativeButton(R.string.assistant_confirm_cancel, null)
                 .pokaziVarno()
+        }
+
+        // samo telefon s klici in razpoznavo, ki sprejme zvok iz programa
+        val drugi = if (klici && BesedilnaPot.naVoljo()) View.VISIBLE else View.GONE
+        kliciDrugi.visibility = drugi
+        a.findViewById<View>(R.id.assistantCallsOthersNote).visibility = drugi
+        kliciDrugi.isChecked = BesedilnaPot.vklopljena(a)
+        kliciDrugi.setOnCheckedChangeListener { _, v ->
+            BesedilnaPot.nastavi(a, v)
+            // velja za naslednji klic; pogovor z asistentko tece naprej
+            Thread({ GatewayRuntime.checkLokalniPrehod() }, "lokalni-prehod-zagon").start()
+            izmeri()
         }
 
         for (p in Ponudnik.entries) {
@@ -128,7 +157,7 @@ class NastavitveKljuciPogled(
         }
 
         // NALOGA-35: kljuci za mozgane na vseh seznanjenih napravah (oznake, uporabi, odstrani)
-        val naNapravah = KljuciNaNapravahPogled(a, vsebnik, nit, glavna) { obSpremembi(); osvezi() }
+        val naNapravah = KljuciNaNapravahPogled(a, vsebnik, nit, glavna) { spremenjeno() }
         osveziVse.add(naNapravah::narisi)
         razdelekAsistentke()
         razdelek(
@@ -165,14 +194,51 @@ class NastavitveKljuciPogled(
     fun orodja(): SpletnaOrodja =
         SpletnaOrodja(prenos, { brave.preberi()?.izpostavi() }, { tinyfish.preberi()?.izpostavi() })
 
+    /**
+     * Kljuc, prijava ali ponudnik se je spremenil: pogovor zacne znova, [izmeri] pa pove novo stanje tu in na prvem zaslonu. Stari izid ob
+     * novem dostopu ne velja; ob sami menjavi ponudnika ([novDostop] = false) se glas za klice ne spremeni in razdelek Google ne utripne.
+     */
+    private fun spremenjeno(novDostop: Boolean = true) {
+        if (novDostop) glas = null
+        obSpremembi()
+        izmeri()
+        osvezi()
+    }
+
+    /** Dostop, ki pride z druge naprave, je nov in se izmeri znova; brez spremembe velja zadnja meritev. */
+    private fun uskladi() = UskladitevKljucev.zazeni(a) {
+        glavna.post {
+            if (a.isFinishing) return@post
+            if (UskladitevKljucev.sprememb.get() != izmerjenih) izmeri()
+            osvezi()
+        }
+    }
+
+    /**
+     * Ob odprtju »Mozgani in kljuci« in po vsaki spremembi dostopa. Lastnik 28. 12. 2026: »prijava Google ni delovala, Lina v mozganih to ni
+     * javila« - shranjena prijava ni delujoca prijava. Svoja nit: brez interneta meritev traja do 20 s, pogovor pa nanjo ne caka. Samopreizkus
+     * razpoznave govora traja nekaj sekund, zato je najprej prikazano, kar je znano ze brez njega.
+     */
+    fun izmeri() {
+        val m = ++meritev
+        izmerjenih = UskladitevKljucev.sprememb.get()
+        Thread({
+            fun pokazi() {
+                val d = runCatching { TajnicaZdravje.izmeriGlas(a) }.getOrNull()
+                glavna.post { if (m == meritev && !a.isFinishing) { glas = d; osvezi() } }
+            }
+            pokazi()
+            if (klici && runCatching { BesedilnaPot.preizkusi(a) }.getOrDefault(false)) pokazi()
+        }, "lina-glas").start()
+    }
+
     private fun izberiPonudnika(p: Ponudnik) {
         if (p == SkupniKljuci.aktivniPonudnik(a) || caka) return
         SkupniKljuci.nastaviAktivnegaPonudnika(a, p)
         kljucVnos.setText("")
         kljucVnos.error = null
         googleSporocilo = null
-        obSpremembi()
-        osvezi()
+        spremenjeno(novDostop = false)
     }
 
     private fun jeVertex() = SkupniKljuci.aktivniPonudnik(a) == Ponudnik.VERTEX
@@ -200,14 +266,17 @@ class NastavitveKljuciPogled(
                     is SamodejniModel.Izbira.Napaka -> if (izbira.vzrok == null) p.model else { kljucVnos.error = izbira.sporocilo; return@post }
                 }
                 SkupniKljuci.shrambaZaPonudnika(a, p).shrani(KljucGemini(k))
+                if (izbira is SamodejniModel.Izbira.Model) {
+                    IzlocitveKljucev.sprosti(p.id, UsmerjanjeObrata.odtis(k))
+                    TajnicaZdravje.poPotrjenemKljucu(a, p, k)
+                }
                 nastavitveAsistentke.potrdiKljuc(p.id, k) // naloga 52: lastnik je ta kljuc vpisal na tem telefonu
                 ModelShrambaAndroid(a).shrani(p, model)
                 val sporocilo = if (izbira is SamodejniModel.Izbira.Model) a.getString(R.string.local_key_model_fmt, model) else a.getString(R.string.local_key_model_unchecked_fmt, model)
                 android.widget.Toast.makeText(a, sporocilo, android.widget.Toast.LENGTH_LONG).show()
                 kljucVnos.setText("")
-                obSpremembi()
-                osvezi()
-                UskladitevKljucev.zazeni(a) { glavna.post { if (!a.isFinishing) osvezi() } }
+                spremenjeno()
+                uskladi()
             }
         }
     }
@@ -250,7 +319,7 @@ class NastavitveKljuciPogled(
                 val prejsnjiProjekt = googleShramba.projekt()
                 google.novaPrijava(zetona) { googleShramba.shraniProjekt(null) }
                 // Naloga 93: rok prijave (ce ga Google pove) za opomnik vnaprej; preverba zdravja pobrise rdece stanje.
-                si.safeer.lina.shell.TajnicaZdravje.poPrijaviGoogle(a, zetona.osvezitveniPotecePoS)
+                TajnicaZdravje.poPrijaviGoogle(a, zetona.osvezitveniPotecePoS)
                 poPrijaviGoogle(zetona.dostop, prenos, prejsnjiProjekt)
             }
             glavna.post { if (!a.isFinishing) obdelajIzid(izid, zetona?.dostop) }
@@ -261,11 +330,12 @@ class NastavitveKljuciPogled(
     private fun obdelajIzid(izid: PrijavaGoogle, zeton: String?) {
         when (izid) {
             is PrijavaGoogle.Pripravljeno -> {
-                googleShramba.shraniProjekt(izid.projekt.id); googleSporocilo = null; obSpremembi()
-                // Naloga 93: sele s shranjenim projektom je prijava popolna - zdaj preveri zdravje (rdece izgine takoj).
-                si.safeer.lina.shell.TajnicaZdravje.poPripravljenemProjektu(a)
-                // prijava je popolna (zeton + projekt): gre na seznanjene naprave
-                UskladitevKljucev.zazeni(a) { glavna.post { if (!a.isFinishing) osvezi() } }
+                googleShramba.shraniProjekt(izid.projekt.id); googleSporocilo = null
+                // Naloga 93: sele s shranjenim projektom je prijava popolna - zdaj se zdravje izmeri (rdece izgine takoj) in prijava gre na
+                // seznanjene naprave
+                spremenjeno()
+                uskladi()
+                return
             }
             is PrijavaGoogle.Napaka -> { google.odjava(); googleSporocilo = a.getString(R.string.local_google_err_fmt, izid.sporocilo) }
             is PrijavaGoogle.Izbira -> { izberiProjekt(izid.projekti, zeton ?: return); return }
@@ -292,8 +362,13 @@ class NastavitveKljuciPogled(
     fun osvezi() {
         val imaKljuc = imaDostop()
         val ponudnik = SkupniKljuci.aktivniPonudnik(a)
+        val brezGlasu = klici && glas?.let { ZdravjeTajnice.potGlasu(it) == null } == true
+        val zaKlic = when (ponudnik) { Ponudnik.GEMINI -> glas?.kljucGemini; Ponudnik.OPENAI -> glas?.kljucOpenAi; else -> null }
+        val prikaz = prikazMozganov(imaKljuc, jeVertex(), kljucZavrnjen(ponudnik), glas?.google, brezGlasu, zaKlic)
         kljucVnos.hint = a.getString(R.string.local_key_hint_fmt, ponudnik.oznaka)
-        ponudnikStanje.text = a.getString(if (imaKljuc) R.string.assistant_provider_ready_fmt else R.string.assistant_provider_missing_fmt, ponudnik.oznaka)
+        ponudnikStanje.text = a.getString(prikaz.stanje, ponudnik.oznaka)
+        kliciStanje.visibility = if (klici) View.VISIBLE else View.GONE
+        kliciStanje.text = glas?.let(::besediloKlicev) ?: a.getString(R.string.tool_checking)
         kljucZaPonudnika.text = a.getString(R.string.assistant_key_provider_fmt, ponudnik.oznaka)
         
         for (i in 0 until ponudnikVrstica.childCount) {
@@ -307,14 +382,25 @@ class NastavitveKljuciPogled(
             b.isEnabled = !caka
         }
 
-        kljucBlok.visibility = if (imaKljuc || jeVertex()) View.GONE else View.VISIBLE
-        googleBlok.visibility = if (!imaKljuc && jeVertex()) View.VISIBLE else View.GONE
-        googleInfo.text = googleSporocilo ?: a.getString(R.string.local_google_info)
+        kljucBlok.visibility = if (prikaz.kljucBlok) View.VISIBLE else View.GONE
+        googleBlok.visibility = if (prikaz.googleBlok) View.VISIBLE else View.GONE
+        googleInfo.text = googleSporocilo ?: a.getString(prikaz.googleInfo)
         googleGumb.isEnabled = !caka
         kljucPozabi.text = if (jeVertex()) a.getString(R.string.local_google_sign_out) else a.getString(R.string.local_key_forget)
         kljucPozabi.visibility = if (imaKljuc) View.VISIBLE else View.GONE
 
         osveziVse.forEach { it() }
+    }
+
+    /** Asistentka shranjenega kljuca ne uporablja, ker ga je ponudnik zavrnil (kljuc ali dobroimetje). */
+    private fun kljucZavrnjen(p: Ponudnik) = p != Ponudnik.VERTEX &&
+        SkupniKljuci.shrambaZaPonudnika(a, p).preberi()?.izpostavi()?.let { IzlocitveKljucev.jeIzlocen(p.id, UsmerjanjeObrata.odtis(it)) } == true
+
+    /** Glas za klice; kljuc, ki ga je ponudnik zavrnil v pogovoru, je za klic nedokazan (klic izlocitev asistentke ne bere in ga poskusi). */
+    private fun besediloKlicev(d: ZdravjeTajnice.Dejstva): String {
+        val p = when (ZdravjeTajnice.potGlasu(d)) { Pot.KLJUC_GEMINI -> Ponudnik.GEMINI; Pot.KLJUC_OPENAI -> Ponudnik.OPENAI; else -> null }
+        if (p == null || !kljucZavrnjen(p)) return TajnicaZdravje.besediloGlasu(a, d)
+        return a.getString(R.string.brains_calls_unproven_fmt, p.oznaka) + TajnicaZdravje.nedelujociKljuci(a, d)
     }
 
     private fun dp(v: Int) = (v * a.resources.displayMetrics.density).toInt()
@@ -491,4 +577,39 @@ class NastavitveKljuciPogled(
         }
         gumbPozabi.setOnClickListener { pozabi(); sporocilo = null; obSpremembi(); narisi() }
     }
+}
+
+/** Kaj »Mozgani in kljuci« pokazejo za izbranega ponudnika in prijavo Google (nizi in vidnost razdelkov). */
+internal data class PrikazMozganov(val stanje: Int, val kljucBlok: Boolean, val googleBlok: Boolean, val googleInfo: Int)
+
+/**
+ * Ponudnik je pripravljen, ko dostop res dela, ne ko je samo shranjen. Prijava Google, ki ne dela, je povedana z gumbom za novo prijavo pri
+ * VSAKEM izbranem ponudniku, ker jo uporabljajo klici; gumb je tudi, ko klici nimajo nobenega glasu ([brezGlasu]). [zaKlic] = kljuc
+ * izbranega ponudnika, kot ga vidi klic: kljuc, ki dela v pogovoru, za klic pa ne, je povedan in ga je mogoce takoj vpisati znova.
+ * [prijava] null = meritev se tece.
+ */
+internal fun prikazMozganov(imaDostop: Boolean, vertex: Boolean, kljucZavrnjen: Boolean, prijava: Google?, brezGlasu: Boolean, zaKlic: Kljuc?): PrikazMozganov {
+    val opozorilo = when (prijava) {
+        Google.ZAVRNJENO -> R.string.brains_google_bad
+        Google.KLIC_ZAVRNJEN -> R.string.brains_google_call
+        Google.NEZNANO -> R.string.brains_google_unknown
+        else -> null
+    }
+    val klicNe = when (zaKlic) {
+        Kljuc.IZLOCEN -> R.string.assistant_provider_call_failed_fmt
+        Kljuc.NEPREPOZNAN -> R.string.assistant_provider_key_unknown_fmt
+        else -> null
+    }
+    return PrikazMozganov(
+        stanje = when {
+            !imaDostop -> R.string.assistant_provider_missing_fmt
+            vertex && prijava == null -> R.string.tool_checking
+            vertex && opozorilo != null -> opozorilo
+            kljucZavrnjen -> R.string.assistant_provider_rejected_fmt
+            else -> klicNe ?: R.string.assistant_provider_ready_fmt
+        },
+        kljucBlok = !vertex && (!imaDostop || kljucZavrnjen || klicNe != null),
+        googleBlok = opozorilo != null || brezGlasu || (vertex && !imaDostop),
+        googleInfo = opozorilo?.takeIf { !vertex } ?: R.string.local_google_info,
+    )
 }

@@ -183,6 +183,10 @@ function brezZadnjeBesede(s) {
 }
 const IMENA_SKRIVNOSTI = "password|passwd|geslo|passphrase|pwd|\\bpw|secret|token|zeton|api[_-]?key|apikey|[_-]key|\\bkey|\\bcookie|\\bauthorization|\\bauth|credentials?|sess(?:ion)?[_-]?id|[_-]pass\\b";
 const LOCILO = "([\"']?\\s*(?:[=:]|%3[dD])\\s*)";
+// kopija PRED_KLJUCEM, KLJUC_GOOGLE in prerezanGoogle iz izhodni-filter.ts (lupina ne uvaza src); enakost preveri kljuc-google-nov-2812.test.ts
+const PRED_KLJUCEM = "(?:(?<![A-Za-z0-9_])|(?<=\\\\(?:[nrtbf]|u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{2})|%[0-9A-Fa-f]{2}|\\[[0-9;]{0,16}[mK]))", NEVIDEN = "[\\p{Cf}\\p{Default_Ignorable_Code_Point}\\uFFFC]", N = `${NEVIDEN}*`;
+/** Nov kljuc Google, tudi s piko, kadar je pravilo za dolge nize prvi del ze skrilo (»AQ.[skrito].…«). */
+const NOV_GOOGLE = new RegExp(`${PRED_KLJUCEM}(?:A${N}Q${N}\\.(?:(?:[\\w.-]|${NEVIDEN}){0,200}\\[skrito\\])+(?:[\\w.-]|${NEVIDEN})*|A${N}(?:I${N}z${N}a(?:${N}[0-9A-Za-z_-]){20,}|Q${N}\\.(?=(?:${N}[0-9a-z._-])*${N}[A-Z])${N}[0-9A-Za-z_-](?:${N}[0-9A-Za-z._-]){19,}))`, "gu"), REP = new RegExp(`(\\[skrito\\])(?:${NEVIDEN}+[\\w.-]+)+`, "gu");
 function zakrijVrstico(v) {
   let s = String(v);
   // ECC 0.2.45 R2: dolzina omejena (regexi so na izdelani vrstici kvadratni); zadnja nedokoncana beseda pade, da ne ostane kos kljuca
@@ -206,7 +210,9 @@ function zakrijVrstico(v) {
     .replace(new RegExp(`(${IMENA_SKRIVNOSTI})${LOCILO}(["']?)(?!\\[skrito\\])[^\\s"',;&]+`, "gi"), "$1$2$3[skrito]")
     .replace(/\b(pass)(\s*=\s*)[^\s"',;&]+/gi, "$1$2[skrito]")
     .replace(/\b[0-9a-fA-F]{32,}\b/g, "[skrito]")
-    .replace(/\b[A-Za-z0-9+/_-]{40,}={0,2}(?![A-Za-z0-9])/g, "[skrito]");
+    .replace(/\b[A-Za-z0-9+/_-]{40,}={0,2}(?![A-Za-z0-9])/g, "[skrito]")
+    .replace(NOV_GOOGLE, "[skrito]")
+    .replace(REP, "$1");
 }
 
 /** Dnevnik napak strezniku (stderr): <mapa>/streznik-napake.log, 0600, ob prekoracitvi najvecB se preimenuje v .log.1 (ena rezerva). */
@@ -466,4 +472,4 @@ function sporociloUstavitve(izid) {
   return "Ustavitev ni potrjena. Odpri Lino in pritisni »Ustavi vse« (Nastavitve > Avtonomija).";
 }
 
-module.exports = { pritisnjenoNaNovo, sporociloUstavitve, sejaJeNamizna, opisSeje, ukazZaSejo, posljiPomocnikuSeje, prepoznajUkazOznacenega, odlocitevLepljenja, pocakajStreznik, odlocitevPonovnegaZagona, zakrijVrstico, dnevnikStreznika, prostaVrata, stalnaVrata, APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO };
+module.exports = { pritisnjenoNaNovo, sporociloUstavitve, sejaJeNamizna, opisSeje, ukazZaSejo, posljiPomocnikuSeje, prepoznajUkazOznacenega, odlocitevLepljenja, pocakajStreznik, odlocitevPonovnegaZagona, zakrijVrstico, NOV_GOOGLE, REP, dnevnikStreznika, prostaVrata, stalnaVrata, APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO };

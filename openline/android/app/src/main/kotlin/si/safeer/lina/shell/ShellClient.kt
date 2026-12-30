@@ -7,6 +7,7 @@ import si.safeer.lina.protocol.ShellHandshake
 import si.safeer.lina.protocol.ShellLaunchVerdict
 import si.safeer.lina.protocol.ShellProbe
 import si.safeer.lina.protocol.ShellSessionWrite
+import si.safeer.lina.samostojna.live.PreizkusRazpoznave
 import org.json.JSONObject
 import java.security.SecureRandom
 import java.util.Base64
@@ -113,6 +114,10 @@ class ShellClient(context: Context) {
     }
 
     fun exit(): JSONObject? = request(JSONObject().put("op", "exit"))
+
+    /** Ali Googlova razpoznava v lupini razume preizkusni stavek; null = lupina ne odgovori. Blokira do 15 s. */
+    fun govor(): PreizkusRazpoznave.Izid? = request(JSONObject().put("op", "govor"), 15_000)?.optString("govor")
+        ?.let { n -> PreizkusRazpoznave.Izid.entries.firstOrNull { it.name == n } }
 
     /** Naloga 94: lupina odpre seznanjanje z geslom Line; zahteva ni JSONObject, da geslo ne gre skozi toString v dnevnik. */
     fun openPairing(secret: si.safeer.lina.protocol.AdbPairingRenewal.Secret): Boolean =

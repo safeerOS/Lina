@@ -106,6 +106,7 @@ class Naloga24Test {
         assertEquals(MEJA_IZBRISANIH + 1, d.izbrisiZaRacunalnik().size, "nepotrjeni izbrisi so bili odrezani")
         assertTrue(a.id in d.izbrisiZaRacunalnik(), "izbris A je izginil, racunalnik ga ne bo nikoli dobil")
         assertEquals(0, d.sprejmiIzRacunalnika(listOf(a.zaSinhronizacijo())), "racunalnik je izbrisani klic A vrnil na telefon")
+        assertFalse(d.dodaj(a), "pozna dopolnitev je izbrisani klic A vrnila")
         val znova = DnevnikKlicev(shramba, ura = { zacetek })
         assertTrue(a.id in znova.izbrisiZaRacunalnik(), "po nalaganju izbrisa A ni vec")
         assertEquals(0, znova.sprejmiIzRacunalnika(listOf(a.zaSinhronizacijo())), "po nalaganju je racunalnik vrnil izbrisani A")

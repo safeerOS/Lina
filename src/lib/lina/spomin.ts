@@ -7,6 +7,7 @@
  */
 import { istiKoren } from "./citat.ts";
 import { fold } from "./guards.ts";
+import { JE_KLJUC_GOOGLE } from "./izhodni-filter.ts";
 import { normalizirajBesedilo } from "./vbrizg.ts";
 
 export const SPOMIN_NAJVEC_DEJSTEV = 100;
@@ -158,7 +159,7 @@ export function jeSkrivnost(besedilo: string): boolean {
   const s = besedilo;
   if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(s)) return true;
   if (/\b(?:ghp|gho|ghs|ghu)_[A-Za-z0-9]{20,}/.test(s) || /github_pat_[A-Za-z0-9_]{20,}/.test(s)) return true;
-  if (/\bAIza[0-9A-Za-z_-]{20,}/.test(s) || /\bAKIA[0-9A-Z]{12,}/.test(s)) return true;
+  if (/\bAIza[0-9A-Za-z_-]{20,}/.test(s) || JE_KLJUC_GOOGLE.test(s) || /\bAKIA[0-9A-Z]{12,}/.test(s)) return true;
   if (/\bsk-[A-Za-z0-9_-]{16,}/.test(s) || /\bxox[abprs]-[A-Za-z0-9-]{8,}/.test(s)) return true;
   if (/\bBearer\s+[A-Za-z0-9._~+/-]{16,}/i.test(s) || /(?:(?<![\w-])eyJ[A-Za-z0-9_-]{10,}|\beyJ[A-Za-z0-9_-]{10,300})\.[A-Za-z0-9_-]{10,}\./.test(s)) return true;
   if (/\b[a-z][a-z0-9+.-]{0,40}:\/\/[^\s:@/]{1,100}:[^\s/@]{1,200}@/i.test(s) || /\bAuthorization["']?\s*[:=]\s*["']?(?:Basic|Token)\s+[A-Za-z0-9+/=._-]{8,}/i.test(s)) return true;

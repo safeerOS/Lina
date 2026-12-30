@@ -43,6 +43,9 @@ object IzlocitveKljucev {
         return true
     }
 
+    /** Ponudnik je kljuc pravkar sprejel (preizkusni klic ob shranjevanju): prejsnja zavrnitev istega kljuca ne velja vec. */
+    fun sprosti(ponudnik: String, odtis: String) { izloceni.remove("$ponudnik|$odtis"); obvesceni.remove("$ponudnik|$odtis") }
+
     fun steviloIzlocenih(): Int = izloceni.keys.count { k -> jeIzlocen(k.substringBefore('|'), k.substringAfter('|')) }
 
     fun pocisti() { izloceni.clear(); obvesceni.clear() }
@@ -174,15 +177,18 @@ object UsmerjanjeObrata {
      * ([potrjeni]: ponudnik -> odtis; vpis kljuca, »Uporabi« na seznamu kljucev). Kljuc, ki ga je v mesto vpisala ali zamenjala
      * uskladitev z racunalnikom, nima potrjenega odtisa in ni kandidat (zlonamerni racunalnik v paru ne doloci, kam gre pogovor);
      * pozabljen kljuc ni kandidat. Brez Vertexa (prijava Google) in brez brezplacnih modelov (ti so samo za kljuc asistentke, C6).
+     * [tudiIzloceni]: tudi kljuci, ki jih je ponudnik zavrnil (klic jih preskoci sam, zdravje pa pove, da ne delajo).
      */
-    fun kandidati(potrjeni: Map<String, String>, vrednost: (Ponudnik) -> String?, model: (Ponudnik) -> String): List<Pair<KandidatMozganov, KljucGemini>> =
+    fun kandidati(
+        potrjeni: Map<String, String>, vrednost: (Ponudnik) -> String?, model: (Ponudnik) -> String, tudiIzloceni: Boolean = false,
+    ): List<Pair<KandidatMozganov, KljucGemini>> =
         Ponudnik.entries.filter { it != Ponudnik.VERTEX }.mapNotNull { p ->
             // vrednost se prebere ENKRAT: preverjena vrednost je tista, ki jo dobi odjemalec (uskladitev med obratom je ne zamenja)
             val v = vrednost(p) ?: return@mapNotNull null
             val o = odtis(v)
             if (potrjeni[p.id] != o) return@mapNotNull null
             // NALOGA-95: kljuc z napako dostopa ni kandidat, dokler ga lastnik ne zamenja
-            if (IzlocitveKljucev.jeIzlocen(p.id, o)) return@mapNotNull null
+            if (!tudiIzloceni && IzlocitveKljucev.jeIzlocen(p.id, o)) return@mapNotNull null
             KandidatMozganov(p.id, model(p), odtis = o) to KljucGemini(v)
         }.filter { !jeBrezplacenModel(it.first.model) }
 }

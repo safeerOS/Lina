@@ -3,6 +3,19 @@ package si.safeer.lina.samostojna.prehod
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import si.safeer.lina.samostojna.DnevnikKlicev
+import si.safeer.lina.samostojna.KandidatMozganov
+import si.safeer.lina.samostojna.KljucGemini
+import si.safeer.lina.samostojna.PomnilniskaShramba
+import si.safeer.lina.samostojna.PomnilniskiShranjevalnik
+import si.safeer.lina.samostojna.PonudnikOdjemalec
+import si.safeer.lina.samostojna.Rezultat
+import si.safeer.lina.samostojna.SintetizatorPozdrava
+import si.safeer.lina.samostojna.Sporocilo
+import si.safeer.lina.samostojna.live.BesedilniPogovor
+import si.safeer.lina.samostojna.live.GovorLupine
+import si.safeer.lina.samostojna.live.OpenAiRealtimeOdjemalec
+import si.safeer.lina.samostojna.live.PrepisLupine
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.Socket
@@ -463,6 +476,47 @@ class LokalniPrehodTest {
         assertEquals(listOf("nov", "zadrzan"), listOf(b.naslednji(), b.naslednji()))
         prehod.stop()
         assertEquals("konec", b.naslednji(), "ustavljen prehod zadrzanega klica ne more nadaljevati")
+    }
+
+    // Lastnik 28. 12. 2026: Lina se oglasi z vsakim delujocim ponudnikom. Od prepisa v lupini do odgovora v klicu, cez pravi prehod in odjemalca.
+    @Test
+    fun `besedilna pot - prepis iz lupine, odgovor ponudnika, glas telefona nazaj v lupino`() {
+        fun zvok(raven: Int) = ByteArray(30 * 640) { if (it % 2 == 0) (raven and 0xFF).toByte() else (raven shr 8).toByte() }
+        val ponudnik = object : PonudnikOdjemalec {
+            override fun poslji(zgodovina: List<Sporocilo>, sistemsko: String) = Rezultat.Besedilo("{\"povej\":\"Razumem.\"}")
+        }
+        val glas = object : SintetizatorPozdrava { override fun sintetiziraj(besedilo: String) = zvok(if (besedilo == "Razumem.") 2_000 else 1_000) }
+        val prepis = PrepisLupine()
+        val dnevnik = DnevnikKlicev(PomnilniskaShramba())
+        val odjemalec = OpenAiRealtimeOdjemalec(
+            kljuc = PomnilniskiShranjevalnik().also { it.shrani(KljucGemini("odtisi")) }, dnevnik = dnevnik, glasTelefona = true,
+            wsFabrika = BesedilniPogovor(prepis, { listOf(KandidatMozganov("claude", "model") to ponudnik) }, glas, BesedilniPogovor.Roki(tisina = 800)),
+        )
+        prehod.stop()
+        prehod = LokalniPrehod(sslContextServer, "zeton123", odjemalec, besedila = prepis).also { it.start() }
+        odjemalec.pripraviKlic()
+
+        val lupina = connect("/v1/device-media?callId=1", "zeton123")
+        while (readResponseLine(lupina).isNotEmpty()) { }
+        val prejeto = java.util.concurrent.CopyOnWriteArrayList<ByteArray>()
+        Thread { runCatching { while (true) prejeto += readWsFrame(lupina.inputStream) } }.start()
+        fun okvirjev(raven: Int) = prejeto.count { it.size == 640 && ((it[320].toInt() and 0xFF) or (it[321].toInt() shl 8)) in raven - 50..raven + 50 }
+        fun pocakaj(kaj: String, pogoj: () -> Boolean) {
+            val rok = System.currentTimeMillis() + 8_000
+            while (!pogoj() && System.currentTimeMillis() < rok) Thread.sleep(10)
+            assertTrue(pogoj(), kaj)
+        }
+        pocakaj("ukaz za razpoznavo") { prejeto.isNotEmpty() }
+        Thread.sleep(300)
+        assertEquals(listOf(GovorLupine.ukaz(true)), prejeto.map { String(it) }, "dokler razpoznava ne slisi, Lina ne govori")
+        sendWsFrame(lupina.outputStream, 0x01, GovorLupine.sporocilo(GovorLupine.Stanje.PRIPRAVLJENA).toByteArray())
+        pocakaj("pozdrav v klicu") { okvirjev(1_000) >= 28 }
+        repeat(20) { sendWsFrame(lupina.outputStream, 0x02, ByteArray(640)); Thread.sleep(20) }
+        sendWsFrame(lupina.outputStream, 0x01, GovorLupine.sporocilo(GovorLupine.Stanje.BESEDILO, "Povejte, da pridem čez uro.", koncno = true).toByteArray())
+        pocakaj("odgovor v klicu") { okvirjev(2_000) >= 28 }
+        lupina.close()
+        pocakaj("zapis klica") { dnevnik.seznam().size == 1 }
+        assertEquals(listOf("Povejte, da pridem čez uro.", "Razumem."), dnevnik.seznam().single().prepisPogovora.takeLast(2).map { it.besedilo.trim() })
     }
 
     private fun sendWsFrame(output: OutputStream, opcode: Int, payload: ByteArray) {

@@ -8,10 +8,20 @@ import kotlin.test.assertTrue
 
 class IzbiraGlasovnePotiTest {
     @Test
-    fun `vrstni red - Gemini, nato OpenAI, sicer Lina ne dvigne`() {
-        assertEquals(GlasovnaPot.GEMINI, izberiGlasovnoPot(gemini = true, openAi = true))
-        assertEquals(GlasovnaPot.OPENAI, izberiGlasovnoPot(gemini = false, openAi = true), "Gemini v premoru ali brez kljuca, kljuc OpenAI je")
-        assertNull(izberiGlasovnoPot(gemini = false, openAi = false))
+    fun `vrstni red - Gemini, OpenAI, ponudnik brez govora, sicer Lina ne dvigne`() {
+        assertEquals(GlasovnaPot.GEMINI, izberiGlasovnoPot(gemini = true, openAi = true, besedilo = true))
+        assertEquals(GlasovnaPot.OPENAI, izberiGlasovnoPot(gemini = false, openAi = true, besedilo = true), "Gemini v premoru ali brez kljuca, kljuc OpenAI je")
+        assertEquals(GlasovnaPot.BESEDILO, izberiGlasovnoPot(gemini = false, openAi = false, besedilo = true), "lastnik 28. 12. 2026: dela samo Claude")
+        assertNull(izberiGlasovnoPot(gemini = false, openAi = false, besedilo = false))
+    }
+
+    @Test
+    fun `po odpovedi gre klic samo naprej`() {
+        assertEquals(GlasovnaPot.OPENAI, naslednjaGlasovnaPot(GlasovnaPot.GEMINI, openAi = true, besedilo = true))
+        assertEquals(GlasovnaPot.BESEDILO, naslednjaGlasovnaPot(GlasovnaPot.GEMINI, openAi = false, besedilo = true))
+        assertEquals(GlasovnaPot.BESEDILO, naslednjaGlasovnaPot(GlasovnaPot.OPENAI, openAi = true, besedilo = true))
+        assertNull(naslednjaGlasovnaPot(GlasovnaPot.BESEDILO, openAi = true, besedilo = true))
+        assertNull(naslednjaGlasovnaPot(GlasovnaPot.GEMINI, openAi = false, besedilo = false))
     }
 
     @Test

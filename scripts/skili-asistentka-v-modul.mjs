@@ -36,13 +36,15 @@ export const PREGLEDANI_SKILI = [
   "lina-vodja-projektov",
   "safeer-odprto-znanje",
 ];
+// kopija PRED_KLJUCEM in KLJUC_GOOGLE iz izhodni-filter.ts; enakost preveri kljuc-google-nov-2812.test.ts
+const PRED_KLJUCEM = "(?:(?<![A-Za-z0-9_])|(?<=\\\\(?:[nrtbf]|u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{2})|%[0-9A-Fa-f]{2}|\\[[0-9;]{0,16}[mK]))", N = "[\\p{Cf}\\p{Default_Ignorable_Code_Point}\\uFFFC]*";
 /** Prepovedani vzorci na celem besedilu skila: [imeVzorca, RegExp]. */
 export const PREPOVEDANI_VZORCI = [
   ["osebno-ime-j", new RegExp(["ja", "nez"].join(""), "i")],
   ["osebno-ime-m", new RegExp(["ma", "tej"].join(""), "i")],
   ["domaca-pot", new RegExp(["\\/ho", "me\\/"].join(""))],
   ["naslov-ipv4", /\b\d{1,3}(\.\d{1,3}){3}\b/],
-  ["kljuc-google", /AIza[0-9A-Za-z_-]{20,}/],
+  ["kljuc-google", new RegExp(`AIza[0-9A-Za-z_-]{20,}|${PRED_KLJUCEM}A${N}(?:I${N}z${N}a(?:${N}[0-9A-Za-z_-]){20,}|Q${N}\\.(?=(?:${N}[0-9a-z._-])*${N}[A-Z])${N}[0-9A-Za-z_-](?:${N}[0-9A-Za-z._-]){19,})`, "u")],
   ["kljuc-zeton", /\b(?:sk|ghp|gho)[-_][A-Za-z0-9_-]{16,}/],
   ["kljuc-slack", /\bxox[bap]-[A-Za-z0-9-]{10,}/],
   ["oznaka-klica", /\bCA[0-9a-f]{6,}\b/],

@@ -62,7 +62,24 @@ object GatewayRuntime : si.safeer.lina.telecom.CallEventSink {
         checkLokalniPrehod()
     }
 
+    /** Cakajoci ponovni zagon lokalnega prehoda, najvec eden. */
+    internal var ponovniZagon: java.util.concurrent.ScheduledFuture<*>? = null
+        private set
+
+    /**
+     * Zazene ali ustavi sprejem klicev na telefonu po shranjenih kljucih. Shramba kljucev (AndroidKeyStore) je lahko za hip nedosegljiva, npr.
+     * po zagonu telefona: brez prehoda Lina klicev ne prevzame, zato se zagon cez minuto ponovi.
+     */
     fun checkLokalniPrehod() {
+        val napaka = runCatching(::uskladiLokalniPrehod).exceptionOrNull()
+        synchronized(lock) {
+            ponovniZagon?.cancel(false)
+            ponovniZagon = if (napaka == null) null else healthWorker.schedule(::checkLokalniPrehod, 1, TimeUnit.MINUTES)
+        }
+        if (napaka != null) android.util.Log.w("GatewayRuntime", "lokalni prehod se ni zagnal", napaka)
+    }
+
+    private fun uskladiLokalniPrehod() {
         val context = synchronized(lock) { appContext } ?: return
         val wasRunning = si.safeer.lina.telecom.LokalniPrehodUpravljalnik.tece()
         if (si.safeer.lina.telecom.SamostojnaPripravljenost.imaNastavljenKljuc(context)) {

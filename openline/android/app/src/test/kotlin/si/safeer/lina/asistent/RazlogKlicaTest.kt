@@ -30,7 +30,7 @@ class RazlogKlicaTest {
     }
 
     @Test fun `vsak razlog je v seznamu klicev v jeziku telefona`() {
-        assertEquals("razlogov je sedem", 7, razlogi.size)
+        assertEquals("razlogov je devetnajst", 19, razlogi.size)
         for (jezik in mape.keys - "sl") {
             val izpisi = razlogi.map { razlogVJeziku(zapis(it), nizi(jezik)) }
             for ((razlog, z) in razlogi.zip(izpisi)) {

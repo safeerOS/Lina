@@ -7,6 +7,7 @@ import si.safeer.lina.samostojna.KljucGemini
 import si.safeer.lina.samostojna.PomnilniskaShramba
 import si.safeer.lina.samostojna.ShranjevalnikKljuca
 import si.safeer.lina.samostojna.ZapisKlica
+import si.safeer.lina.samostojna.jeKlicZapis
 import si.safeer.lina.samostojna.prehod.ZvocniMost
 import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
@@ -54,6 +55,8 @@ class ZadrzanKlicTest {
         abstract fun klicatelj(v: Vticnica, besedilo: String)
         abstract fun pozdravov(v: Vticnica): Int
         abstract fun potDeluje(): Boolean
+        /** Zapisi klicev, brez sistemskih (»Zaprto (koda 1001)«). */
+        fun klici() = dnevnik.seznam().filter(::jeKlicZapis)
         fun zvokovKlicatelja(v: Vticnica) = v.poslano.count { "audio/pcm;rate=16000" in it || "input_audio_buffer.append" in it }
 
         /** Klic A do konca pozdrava, z odprto zvocno potjo [izhod]. */
@@ -147,7 +150,7 @@ class ZadrzanKlicTest {
         most.konecKlica()
     }
 
-    @Test fun `ce se povezava z modelom med cakanjem prekine, klica ne prekine, pot ostane, pogovor se zacne znova`() = obePoti {
+    @Test fun `ce se povezava z modelom med cakanjem prekine, klica ne prekine, pot ostane, zapis je en`() = obePoti {
         val v = zacni()
         most.zadrzi()
         v.poslusalec.onClose(1001, "seja je potekla")
@@ -155,15 +158,63 @@ class ZadrzanKlicTest {
         assertEquals(1, f.odprte.size, "$ime: med cakanjem brez nove povezave")
         assertEquals(0, prekinitev.get(), "$ime: klicatelj caka, Lina ga ne odlozi")
         assertTrue(potDeluje(), "$ime: poti ne kaznujemo")
-        assertFalse(most.nadaljuj { }, ime)
-        most.nastaviIzhod { }
+        assertTrue(most.nadaljuj { }, ime)
         most.vKlic(ByteArray(640))
         val nova = f.cakaj(2)
         nova.poslusalec.onOpen(nova); sejaSprejeta(nova)
-        assertEquals(1, pozdravov(nova), ime)
+        // Gemini zacne znova s pozdravom, OpenAI ve, kaj je bilo povedano, in se znova predstavi
+        assertEquals(1, pozdravov(nova) + nova.poslano.count { "Tukaj spet Lina, umetna inteligenca." in it && "Tukaj Ana." in it }, ime)
         klicatelj(nova, "Halo?")
         most.konecKlica()
-        assertEquals(listOf(true, true), listOf("Tukaj Ana.", "Halo?").map { del -> dnevnik.seznam().any { del in prepis(it) } }, "$ime: oba dela sta zapisana")
+        val prepis = prepis(klici().single())
+        for (del in listOf("Tukaj Ana.", "Halo?")) assertTrue(del in prepis, "$ime: $del v $prepis")
+        assertEquals(0, prekinitev.get(), ime)
+    }
+
+    @Test fun `seja, izgubljena med cakanjem klica, ki se nato konca, ne velja naslednjemu`() = obePoti {
+        val prva = zacni()
+        most.zadrzi(); prva.poslusalec.onClose(1001, "seja je potekla"); most.konecKlica()
+        pripravi()
+        val druga = f.cakaj(2)
+        druga.poslusalec.onOpen(druga); sejaSprejeta(druga); most.nastaviIzhod { }
+        lina(druga, "Pozdravljeni, tukaj Lina."); klicatelj(druga, "Tukaj Berta.")
+        most.zadrzi()
+        assertTrue(most.nadaljuj { }, ime)
+        most.vKlic(ByteArray(640))
+        Thread.sleep(50)
+        assertEquals(2, f.odprte.size, "$ime: pogovor tece naprej v isti seji")
+        most.konecKlica()
+        assertEquals(listOf(true, true), klici().map { z -> listOf("Ana", "Berta").count { it in prepis(z) } == 1 }, ime)
+    }
+
+    @Test fun `rok klica se po izgubljeni seji ne zacne znova`() = obePoti(najdaljsiKlicMs = 1_500L) {
+        val v = zacni()
+        Thread.sleep(1_000)
+        most.zadrzi(); v.poslusalec.onClose(1001, "seja je potekla"); Thread.sleep(50)
+        assertTrue(most.nadaljuj { }, ime)
+        most.vKlic(ByteArray(640))
+        val nova = f.cakaj(2)
+        nova.poslusalec.onOpen(nova); sejaSprejeta(nova)
+        assertEquals(0, prekinitev.get(), ime)
+        Thread.sleep(700)
+        most.vKlic(ByteArray(640))
+        assertEquals(1, prekinitev.get(), "$ime: pogovor traja 1,7 s, rok je 1,5 s")
+    }
+
+    /** Zvoni drug klic, 1 s pred prevzemom se predgreje njegova seja: klic, ki caka brez modela, je se vedno Linin. */
+    @Test fun `predgretje drugega klica ne prevzame klica, ki caka brez modela`() {
+        val p = gemini()
+        with(p) {
+            val v = zacni()
+            most.stevilkaNaslednjegaKlica = "040111111"
+            most.zadrzi()
+            v.poslusalec.onClose(1001, "seja je potekla")
+            most.predgrej("040222222")
+            assertEquals("040111111", most.stevilkaNaslednjegaKlica)
+            assertTrue(most.nadaljuj { })
+            most.konecKlica()
+            assertEquals(1, klici().size)
+        }
     }
 
     /** Lupina zapre povezavo pred rokovanjem: klic je ze pripravljen, pogovor pa se ne. */

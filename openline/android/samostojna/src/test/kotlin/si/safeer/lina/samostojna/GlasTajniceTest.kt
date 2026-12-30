@@ -76,6 +76,13 @@ class GlasTajniceTest {
         assertTrue(zahtevaGlasuKljuc(kljuc, "Dober dan.", GLAS_MODEL_PREDOGLED)!!.url.endsWith("/gemini-2.5-flash-preview-tts:generateContent"))
     }
 
+    @Test fun novaOblikaKljucaGoogleGreVGlavi() {
+        val kljuc = "AQ." + "Ab8" + "x".repeat(47)
+        val z = zahtevaGlasuKljuc(kljuc, "Dober dan.")!!
+        assertEquals(kljuc, z.glave["x-goog-api-key"])
+        assertFalse(z.url.contains(kljuc))
+    }
+
     @Test fun kljucDrugegaPonudnikaNeGreGooglu() {
         assertNull(zahtevaGlasuKljuc("sk-ant-skrivnost-1234567890", "Dober dan."))
     }

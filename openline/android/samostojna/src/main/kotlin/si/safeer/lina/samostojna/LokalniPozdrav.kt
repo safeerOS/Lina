@@ -10,6 +10,9 @@ import java.util.concurrent.ConcurrentHashMap
 interface SintetizatorPozdrava {
     /** Blokirajoce; PCM16 16 kHz mono ali null, ce naprava nima glasu za slovenscino. Poklice se z ozadne niti. */
     fun sintetiziraj(besedilo: String): ByteArray?
+
+    /** Glasu nekaj casa ne bo treba: govorni motor, ki med povedmi ostane odprt, se zapre. */
+    fun koncaj() = Unit
 }
 
 const val OKVIR_POZDRAVA_B = 640
@@ -34,6 +37,7 @@ class PozdravPredpomnilnik(
                 }
             } finally {
                 vTeku.remove(besedilo)
+                sintetizator.koncaj()
             }
         })
     }

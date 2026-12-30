@@ -90,6 +90,12 @@ class StanjeZaslonaTest {
         assertEquals("Napaka avtentikacije za kljuc *** pri klicu", zNapako.napaka)
         assertFalse(zNapako.napaka!!.contains("AIza"))
 
+        // nova oblika kljuca (od 28. 5. 2026)
+        val nov = naslednje(poslusa, Dogodek.Napaka("Napaka avtentikacije za kljuc AQ." + "Ab8Izmisljen_0000-1111.2222 pri klicu"))
+        assertEquals("Napaka avtentikacije za kljuc *** pri klicu", nov.napaka)
+        // navadno besedilo z AQ ostane
+        for (b in listOf("Model AQ. ni na voljo", "AQ.porocilo-kakovost-zraka-2026.pdf ni na voljo")) assertEquals(b, naslednje(poslusa, Dogodek.Napaka(b)).napaka)
+
         // Samostojen kljuc in prazen niz
         val samoKljuc = naslednje(zacetno, Dogodek.Napaka("AIzaTajniKljuc999"))
         assertEquals(Faza.NAPAKA, samoKljuc.faza)

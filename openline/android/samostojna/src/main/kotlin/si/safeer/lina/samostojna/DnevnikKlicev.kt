@@ -475,6 +475,7 @@ class DnevnikKlicev(
         if (seZaprto()) {
             return false
         }
+        if (zapis.id in izbrisani) return false // dopolnitev klica, ki ga je uporabnik medtem izbrisal, ga ne vrne
         val predlaganiZapisi = zapisi.toMutableMap()
         val predlaganiCakajoci = vrstaSinhronizacije.toMutableMap()
         predlaganiZapisi[zapis.id] = zapis

@@ -15,6 +15,9 @@ import java.io.IOException
 fun interface GoogleZeton {
     /** Veljaven dostopni zeton (obseg cloud-platform) ali null, ce je potrebna nova prijava; IOException brez povezave. Iz delovne niti. */
     fun zeton(): String?
+
+    /** Odtis shranjene prijave (ne njena vrednost); null = ni prijave ali ni znan. */
+    fun odtisPrijave(): String? = null
 }
 
 /** [obracun]: true/false iz Cloud Billing, null = ni znano (API ni dosegljiv ali ni preverjeno). */

@@ -214,7 +214,10 @@ class OpenAiOdjemalec(
         val r = posljiZPonovitvami(sledi, url, glave, gradiTelo(zgodovina, sistemsko, m), spanje, ::razberi)
         if (r !is Rezultat.Napaka) return r
         if (openRouter) razlogOpenRouter(koda, m)?.let { return Rezultat.Napaka(koda, it) }
-        napakaKljuca(koda, r.sporocilo)?.let { return Rezultat.Napaka(koda, it) }
+        napakaKljuca(koda, r.sporocilo)?.let {
+            val morda = it == NAPAKA_KLJUC_BLOKIRAN && "API_KEY_SERVICE_BLOCKED" !in r.sporocilo && !KLJUC_V_SPOROCILU.containsMatchIn(r.sporocilo)
+            return Rezultat.Napaka(koda, it, mordaVsebina = morda)
+        }
         // C10: ponudnik lahko v sporocilu napake ponovi kljuc - kljuc nikoli v sporocilo (kot hideSecret na racunalniku).
         return Rezultat.Napaka(r.koda, r.sporocilo.replace(kljuc.izpostavi(), "••••"))
     }
@@ -249,12 +252,16 @@ class ClaudeOdjemalec(
     private val osnovniNaslov: String = "https://api.anthropic.com",
     private val model: String = Ponudnik.CLAUDE.model,
     private val prenos: Prenos = JavaHttpPrenos(),
+    /** Klicatelj caka na odgovor: manj razmisljanja. */
+    private val hitro: Boolean = false,
 ) : PonudnikOdjemalec {
     var spanje: (Long) -> Unit = { Thread.sleep(it) }
 
     fun gradiTelo(zgodovina: List<Sporocilo>, sistemsko: String): String = buildJsonObject {
         put("model", model)
         put("max_tokens", 4096)
+        // starejsi modeli (npr. Sonnet 4.5) polja effort ne poznajo in zahtevo zavrnejo
+        if (hitro && IzbiraMozganov.generacijaModela(model) >= 4.6) put("output_config", buildJsonObject { put("effort", "low") })
         if (sistemsko.isNotEmpty()) put("system", sistemsko)
         put("messages", buildJsonArray {
             for (s in zgodovina) add(buildJsonObject {
@@ -291,10 +298,10 @@ class ClaudeOdjemalec(
 }
 
 /** Odjemalec za izbranega ponudnika; naslovi so vgrajeni (Grok: xAI). Model je samodejno izbran ali privzeti. */
-fun ustvariOdjemalca(p: Ponudnik, shramba: ShranjevalnikKljuca, prenos: Prenos, model: String = p.model): PonudnikOdjemalec = when (p) {
+fun ustvariOdjemalca(p: Ponudnik, shramba: ShranjevalnikKljuca, prenos: Prenos, model: String = p.model, hitro: Boolean = false): PonudnikOdjemalec = when (p) {
     Ponudnik.GEMINI -> GeminiOdjemalec(shramba, model = model, prenos = prenos)
     Ponudnik.OPENAI -> OpenAiOdjemalec(shramba, "https://api.openai.com", model, prenos)
-    Ponudnik.CLAUDE -> ClaudeOdjemalec(shramba, model = model, prenos = prenos)
+    Ponudnik.CLAUDE -> ClaudeOdjemalec(shramba, model = model, prenos = prenos, hitro = hitro)
     Ponudnik.GROK -> OpenAiOdjemalec(shramba, "https://api.x.ai", model, prenos)
     Ponudnik.OPENROUTER -> OpenAiOdjemalec(shramba, "https://openrouter.ai/api", model, prenos, openRouter = true)
     // Vertex ne uporablja kljuca: odjemalca gradi aplikacija z zetonom Google (glej VertexOdjemalec).

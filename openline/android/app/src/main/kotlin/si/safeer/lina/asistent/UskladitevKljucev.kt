@@ -93,24 +93,39 @@ object UskladitevKljucev {
         }, "lina-kljuci").start()
     }
 
+    /** Koliko izmenjav je spremenilo kljuc ali prijavo; »Mozgani in kljuci« ob novi izmerijo glas znova. */
+    val sprememb = java.util.concurrent.atomic.AtomicInteger()
+
+    /** Kljuc ali prijava z druge naprave (ali odjava tam) velja takoj: sprejem klicev na telefonu se zazene ali ustavi, zdravje se izmeri. */
+    internal fun inUporabi(context: Context, izmenjaj: () -> Unit) {
+        val prej = sloti(context).preberi()
+        runCatching(izmenjaj) // napaka po zapisu kljuca (npr. stanje se ne shrani) ucinka ne ustavi
+        if (sloti(context).preberi() == prej) return
+        sprememb.incrementAndGet()
+        si.safeer.lina.transport.GatewayRuntime.checkLokalniPrehod()
+        si.safeer.lina.shell.TajnicaZdravje.izmeri(context)
+    }
+
     // naloga 38 (CodeRabbit): izmenjava z VSEMI racunalniki (Antigravity 8ec20da) je bila povrnjena - ShrambaUskladitve hrani en
     // javniRacunalnika in eno stanje poslanih, zato bi zanka cez vec racunalnikov z isto shrambo prepisovala kljuc racunalnika in
     // potrditve; vec racunalnikov sele s shrambo na racunalnik (porocilo 38)
-    internal fun izvedi(context: Context): Boolean {
-        if (AsistentShramba.beri(context) == null) return false
+    internal fun izvedi(context: Context) {
+        if (AsistentShramba.beri(context) == null) return
         // kot SinhronizacijaZLino: nikoli med klicem (oddaljen izbris ne izprazni slota sredi klica)
-        if (runCatching { context.getSystemService(TelecomManager::class.java)?.isInCall == true }.getOrDefault(false)) return false
-        val id = runCatching { NapravaKljuc.id() }.getOrNull() ?: return false
-        val pov = PovezavaLine.ustvari(context, si.safeer.lina.samostojna.SkupniPrenosi.za(null)) ?: return false
+        if (runCatching { context.getSystemService(TelecomManager::class.java)?.isInCall == true }.getOrDefault(false)) return
+        val id = runCatching { NapravaKljuc.id() }.getOrNull() ?: return
+        val pov = PovezavaLine.ustvari(context, si.safeer.lina.samostojna.SkupniPrenosi.za(null)) ?: return
         try {
-            return SinhronKljucev.izmenjaj(shramba(context), sloti(context), id, System::currentTimeMillis) { vsebina ->
-                val cas = System.currentTimeMillis()
-                val enkratni = NalogaLine.nakljucno(32)
-                val podpis = runCatching { NapravaKljuc.podpisiKljuce(vsebina, cas, enkratni) }.getOrNull()
-                if (podpis == null) null else {
-                    val telo = JSONObject().put("posiljatelj", id).put("vsebina", vsebina).put("cas", cas)
-                        .put("enkratni", enkratni).put("podpis", podpis).toString()
-                    (pov.kljuci(telo) as? OdgovorLine.Ok)?.telo
+            inUporabi(context) {
+                SinhronKljucev.izmenjaj(shramba(context), sloti(context), id, System::currentTimeMillis) { vsebina ->
+                    val cas = System.currentTimeMillis()
+                    val enkratni = NalogaLine.nakljucno(32)
+                    val podpis = runCatching { NapravaKljuc.podpisiKljuce(vsebina, cas, enkratni) }.getOrNull()
+                    if (podpis == null) null else {
+                        val telo = JSONObject().put("posiljatelj", id).put("vsebina", vsebina).put("cas", cas)
+                            .put("enkratni", enkratni).put("podpis", podpis).toString()
+                        (pov.kljuci(telo) as? OdgovorLine.Ok)?.telo
+                    }
                 }
             }
         } finally {

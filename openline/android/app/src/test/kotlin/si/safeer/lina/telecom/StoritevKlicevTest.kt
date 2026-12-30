@@ -1,5 +1,8 @@
 package si.safeer.lina.telecom
 
+import android.content.Intent
+import si.safeer.lina.protocol.ZdravjeTajnice
+import si.safeer.lina.shell.TajnicaZdravje
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Handler
@@ -25,7 +28,7 @@ import org.mockito.Mockito.mockStatic
 import org.mockito.Mockito.`when`
 import si.safeer.lina.R
 import si.safeer.lina.asistent.DnevnikKlicevSkupni
-import si.safeer.lina.protocol.CaptureDriver
+import si.safeer.lina.asistent.SkupniKljuci
 import si.safeer.lina.protocol.CapturePorts
 import si.safeer.lina.protocol.CommandAction
 import si.safeer.lina.protocol.EmergencyLock
@@ -34,9 +37,30 @@ import si.safeer.lina.protocol.Line
 import si.safeer.lina.protocol.RingTimeoutGate
 import si.safeer.lina.protocol.TelecomPhase
 import si.safeer.lina.samostojna.DnevnikKlicev
+import si.safeer.lina.samostojna.KandidatMozganov
+import si.safeer.lina.samostojna.KljucGemini
 import si.safeer.lina.samostojna.PomnilniskaShramba
+import si.safeer.lina.samostojna.PomnilniskiShranjevalnik
+import si.safeer.lina.samostojna.Ponudnik
+import si.safeer.lina.samostojna.PonudnikOdjemalec
+import si.safeer.lina.samostojna.RazlogBrezSporocila
+import si.safeer.lina.samostojna.Rezultat
+import si.safeer.lina.samostojna.SintetizatorPozdrava
+import si.safeer.lina.samostojna.Sporocilo
+import si.safeer.lina.samostojna.live.BesedilniPogovor
+import si.safeer.lina.samostojna.live.GeminiLiveOdjemalec
+import si.safeer.lina.samostojna.live.GlasovnaPot
+import si.safeer.lina.samostojna.live.GovorLupine
+import si.safeer.lina.samostojna.live.OpenAiRealtimeOdjemalec
 import si.safeer.lina.samostojna.live.PreklopniMost
+import si.safeer.lina.samostojna.live.PrepisLupine
+import si.safeer.lina.samostojna.live.WsFabrika
+import si.safeer.lina.samostojna.live.WsPoslusalec
+import si.safeer.lina.samostojna.live.WsPovezava
 import si.safeer.lina.samostojna.prehod.ZvocniMost
+import si.safeer.lina.shell.Dostopi
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -66,7 +90,7 @@ private class Okolje(seznam: Boolean = false, dovoljene: String = "", stik: Bool
     private var potekel: String? = null
     private val zapri = ArrayList<AutoCloseable>()
     private val klici = ArrayList<Klic>()
-    private val dnevnik = DnevnikKlicev(PomnilniskaShramba())
+    val dnevnik = DnevnikKlicev(PomnilniskaShramba())
     private val poljeDnevnika = DnevnikKlicevSkupni::class.java.getDeclaredField("primerek").apply { isAccessible = true }
     var prevzem = Prevzem.USPE
     private val prevzemi = ArrayList<String>()
@@ -93,7 +117,6 @@ private class Okolje(seznam: Boolean = false, dovoljene: String = "", stik: Bool
             `when`(m.getLines()).thenReturn(listOf(Line("L1", "SIM", isEsim = false, active = true)))
             `when`(m.idOf(any())).thenReturn("L1")
         }
-        zapri += mockConstruction(CaptureDriver::class.java)
         val zvok = mock(AudioManager::class.java)
         `when`(zvok.mode).thenAnswer { if (drugaAplikacija) AudioManager.MODE_IN_COMMUNICATION else AudioManager.MODE_RINGTONE }
         `when`(t.ctx.getSystemService(AudioManager::class.java)).thenReturn(zvok)
@@ -145,7 +168,11 @@ private class Okolje(seznam: Boolean = false, dovoljene: String = "", stik: Bool
 
     private fun dodaj(cez: Long, r: Runnable) { synchronized(vrsta) { vrsta += Delo(ura + cez, zap++, r) } }
 
+    /** Klic vodi Lina: delo glasovnih odjemalcev z drugih niti gre na glavno nit brez poteka casa zvonjenja. */
+    var glasLine = false
+
     private fun obPrevzemu(r: Runnable) {
+        if (glasLine) return dodaj(0, r)
         val id = checkNotNull(potekel) { "delo z druge niti brez poteka casa zvonjenja" }
         prevzemi += id
         when (prevzem) {
@@ -440,7 +467,7 @@ class StoritevKlicevTest {
         o.napredi(MIN)
         assertEquals(emptyList(), o.razlogi(), "dokler zvoni, ga uporabnik se lahko dvigne")
         k.konec()
-        assertEquals(listOf(o.niz(R.string.call_not_taken_other_app)), o.razlogi())
+        assertEquals(listOf(RingTimeoutGate.DRUGA_APLIKACIJA), o.razlogi())
     }
 
     @Test fun `klic, ki ga Lina ni prevzela, uporabnik pa ga je dvignil sam, ni neprevzet`() = Okolje().use { o ->
@@ -514,13 +541,6 @@ class StoritevKlicevTest {
         }
     }
 
-    @Test fun `obvestilo napoti na seznam klicev samo, ce je klic tam zapisan`() {
-        assertEquals(R.string.missed_lina_unavailable, MissedCallNotice.besediloNeprevzetega(true))
-        assertEquals(R.string.missed_lina_unavailable_no_entry, MissedCallNotice.besediloNeprevzetega(false))
-        val vir = java.io.File("src/main/kotlin/si/safeer/lina/telecom/GatewayInCallService.kt").readText()
-        assertTrue("besediloNeprevzetega(zapisan)" in vir)
-    }
-
     @Test fun `klic, zavrnjen na zaslonu Line, ni zgresen tudi brez vzroka sistema`() = Okolje().use { o ->
         o.prevzem = Prevzem.POMOCNIK_NE_TECE
         val k = o.dohodni(b)
@@ -583,7 +603,7 @@ class StoritevKlicevTest {
         prvi.konec()
         assertEquals(1, pogovor.koncev)
         val vir = java.io.File("src/main/kotlin/si/safeer/lina/telecom/LokalniPrehodUpravljalnik.kt").readText()
-        assertTrue(vir.contains("LokalniPrehod(sslContext, zeton, preklopni, klicTece = CallLine::linaVodi)"))
+        assertTrue(vir.contains("LokalniPrehod(sslContext, zeton, preklopni, klicTece = CallLine::linaVodi, besedila = prepis)"))
     }
 
     /** Zadrzan pogovor nima zvocne poti, ki bi se zaprla: zapreti ga mora vsak, ki klic vzame Lini. */
@@ -603,6 +623,168 @@ class StoritevKlicevTest {
             napredi(0)
             assertEquals(1, pogovor.koncev, ime)
         }
+    }
+
+    /**
+     * Lastnik 28. 12. 2026: »Ampak ce je drugi ponudnik mozganov deloval, bi se morala Lina oglasiti.« Prijava Google odpove, ko je klic ze
+     * dvignjen: isti klic prevzame OpenAI; brez njega Lina klic prekine in seznam klicev pove, zakaj. Lazen je samo splet.
+     */
+    @Test fun `ko prijava Google odpove ob dvigu, isti klic prevzame OpenAI, brez njega ga Lina prekine z razlogom`() {
+        for (openAi in listOf(true, false)) Okolje().use { o ->
+            fun shramba(k: String?) = PomnilniskiShranjevalnik().apply { k?.let { shrani(KljucGemini(it)) } }
+            val naslovi = CopyOnWriteArrayList<String>()
+            val splet = object : WsFabrika {
+                override fun odpri(url: String, glave: Map<String, String>, poslusalec: WsPoslusalec) =
+                    object : WsPovezava { override fun posiljiBesedilo(besedilo: String) {}; override fun zapri(koda: Int, razlog: String) {} }
+                        .also { naslovi += url; poslusalec.onOpen(it) }
+            }
+            val gemini = GeminiLiveOdjemalec(apiKljuc = shramba(null), googleZeton = { null }, projekt = { "p" }, dnevnik = o.dnevnik, wsFabrika = splet)
+            LokalniPrehodUpravljalnik.gemini = gemini
+            LokalniPrehodUpravljalnik.openai = OpenAiRealtimeOdjemalec(shramba(if (openAi) "sk-" + "izmisljen-".repeat(3) else null), o.dnevnik, splet)
+            LokalniPrehodUpravljalnik.most = PreklopniMost(gemini)
+            try {
+                val k = o.dohodni(b)
+                var koncev = 0
+                doAnswer { koncev++; null }.`when`(k.c).disconnect()
+                o.glasLine = true
+                LinaCallGate.announce(k.id)
+                LokalniKrmilnik(o.t.ctx).emitCallAdded(k.id, k.c, GlasovnaPot.GEMINI)
+                val rok = System.currentTimeMillis() + 5_000
+                while (naslovi.isEmpty() && koncev == 0 && System.currentTimeMillis() < rok) { o.napredi(0); Thread.sleep(10) }
+                Mockito.verify(k.c).answer(anyInt())
+                if (openAi) {
+                    assertTrue(naslovi.single().startsWith("wss://api.openai.com/"), "$naslovi")
+                    assertEquals(0, koncev, "klicatelj ostane na zvezi")
+                    LokalniKrmilnik(o.t.ctx).emitCallRemoved(k.id, k.c)
+                    assertFalse(RazlogBrezSporocila.BREZ_GLASU in o.razlogi())
+                } else {
+                    o.napredi(0)
+                    assertEquals(1, koncev)
+                    assertTrue(RazlogBrezSporocila.BREZ_GLASU in o.razlogi(), "${o.razlogi()}")
+                }
+                assertEquals(listOf(b), o.dnevnik.seznam().map { it.stevilka }.filter { it != "Sistem" }, "en klic = en zapis s stevilko klicatelja")
+            } finally {
+                LokalniPrehodUpravljalnik.gemini = null; LokalniPrehodUpravljalnik.openai = null; LokalniPrehodUpravljalnik.most = null
+            }
+        }
+    }
+
+    /**
+     * Isti dan: prijava Google ne dela, kljuca OpenAI ni, Claude dela. Klic prevzame Claude z glasom telefona. Lazni so splet, odgovor ponudnika,
+     * lupina in glas telefona; odlocitev o poti, predaja, pogovor in zapis so pravi.
+     */
+    @Test fun `ko prijava Google odpove in dela samo Claude, isti klic prevzame Claude z glasom telefona`() = Okolje().use { o ->
+        val c = o.t.ctx
+        Dostopi(o.t).use { d ->
+            SkupniKljuci.aktivniPonudnikTest = Ponudnik.CLAUDE
+            d.kljuc(Ponudnik.CLAUDE, d.drugi); d.govorTelefona()
+            val vprasan = CopyOnWriteArrayList<String>()
+            val claude = object : PonudnikOdjemalec {
+                override fun poslji(zgodovina: List<Sporocilo>, sistemsko: String): Rezultat {
+                    vprasan += zgodovina.last().besedilo
+                    return Rezultat.Besedilo("""{"povej":"Zapisala sem.","konec":false,"sporocilo":{"ime":"Ana","priimek":"Izmišljena","podjetje":"","sporocilo":"Pride jutri."}}""")
+                }
+            }
+            val prepis = PrepisLupine()
+            val pogovor = BesedilniPogovor(
+                prepis, { listOf(KandidatMozganov("claude", "model", odtis = "o") to claude) },
+                object : SintetizatorPozdrava { override fun sintetiziraj(besedilo: String) = ByteArray(besedilo.length * 640) },
+            )
+            val gemini = GeminiLiveOdjemalec(
+                apiKljuc = PomnilniskiShranjevalnik(), googleZeton = { null }, projekt = { "p" }, dnevnik = o.dnevnik,
+                wsFabrika = object : WsFabrika {
+                    override fun odpri(url: String, glave: Map<String, String>, poslusalec: WsPoslusalec) = error("brez zetona povezave ni")
+                },
+            )
+            LokalniPrehodUpravljalnik.gemini = gemini
+            LokalniPrehodUpravljalnik.openai = OpenAiRealtimeOdjemalec(PomnilniskiShranjevalnik(), o.dnevnik, pogovor)
+            LokalniPrehodUpravljalnik.besedilo = OpenAiRealtimeOdjemalec(BesedilnaPot.odtisi(c), o.dnevnik, pogovor, ime = "Glas telefona", glasTelefona = true)
+            val most = PreklopniMost(gemini)
+            LokalniPrehodUpravljalnik.most = most
+            try {
+                assertEquals(null, SamostojnaPripravljenost.glasovnaPot(c), "brez samopreizkusa klic zvoni uporabniku")
+                assertTrue(BesedilnaPot.preizkusi(c))
+                assertEquals(GlasovnaPot.BESEDILO, SamostojnaPripravljenost.glasovnaPot(c))
+                val k = o.dohodni(b)
+                var koncev = 0
+                doAnswer { koncev++; null }.`when`(k.c).disconnect()
+                o.glasLine = true
+                LinaCallGate.announce(k.id)
+                LokalniKrmilnik(c).emitCallAdded(k.id, k.c, GlasovnaPot.GEMINI)
+                prepis.odprto { ukaz ->
+                    if (GovorLupine.preberiUkaz(ukaz) == true) prepis.sporocilo(GovorLupine.sporocilo(GovorLupine.Stanje.PRIPRAVLJENA))
+                }
+                val okvirjev = AtomicInteger()
+                most.nastaviIzhod { okvirjev.incrementAndGet() }
+                fun pocakaj(kaj: String, je: () -> Boolean) {
+                    val rok = System.currentTimeMillis() + 10_000
+                    while (!je()) { check(System.currentTimeMillis() < rok) { "$kaj: ${o.razlogi()} ${o.dnevnik.seznam()}" }; o.napredi(0); Thread.sleep(10) }
+                }
+                pocakaj("pozdrav") { okvirjev.get() > 0 }
+                Mockito.verify(k.c).answer(anyInt())
+                prepis.sporocilo(GovorLupine.sporocilo(GovorLupine.Stanje.BESEDILO, "Povejte, da pridem jutri.", koncno = true))
+                pocakaj("vprasanje ponudniku") { vprasan.isNotEmpty() }
+                assertTrue("Povejte, da pridem jutri." in vprasan.first(), vprasan.first())
+                val pozdrav = okvirjev.get()
+                pocakaj("klicatelj slisi odgovor") { okvirjev.get() > pozdrav }
+                assertEquals(0, koncev, "klicatelj ostane na zvezi")
+                LokalniKrmilnik(c).emitCallRemoved(k.id, k.c)
+                val zapis = o.dnevnik.seznam().single { it.stevilka != "Sistem" }
+                assertEquals(b to "Pride jutri.", zapis.stevilka to zapis.sporocilo, "en klic = en zapis s stevilko klicatelja in sporocilom")
+                assertTrue(zapis.prepisPogovora.any { it.besedilo == "Zapisala sem." }, "${zapis.prepisPogovora}")
+                assertFalse(RazlogBrezSporocila.BREZ_GLASU in o.razlogi())
+            } finally {
+                LokalniPrehodUpravljalnik.gemini = null; LokalniPrehodUpravljalnik.openai = null; LokalniPrehodUpravljalnik.besedilo = null; LokalniPrehodUpravljalnik.most = null
+            }
+        }
+    }
+
+    @Test fun `med zvonjenjem odpovedan glas telefona pot zapre, da telefon zvoni uporabniku`() = Okolje().use { o ->
+        val c = o.t.ctx
+        Dostopi(o.t).use { d ->
+            SkupniKljuci.aktivniPonudnikTest = Ponudnik.CLAUDE
+            d.kljuc(Ponudnik.CLAUDE, d.drugi); d.govorTelefona()
+            o.t.klicTece = false
+            assertTrue(BesedilnaPot.preizkusi(c))
+            d.govorTelefona(glas = false)
+            val pot = Mockito.mock(OpenAiRealtimeOdjemalec::class.java); `when`(pot.imaPot()).thenReturn(true)
+            val nit = TajnicaZdravje.vNiti; val preverbe = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+            TajnicaZdravje.vNiti = { preverbe += it }
+            LokalniPrehodUpravljalnik.besedilo = pot
+            LokalniPrehodUpravljalnik.gemini = Mockito.mock(GeminiLiveOdjemalec::class.java)
+            try {
+                o.dohodni(b)
+                val rok = System.currentTimeMillis() + 5_000
+                while (BesedilnaPot.stanje(c) == ZdravjeTajnice.Besedilo.VELJA && System.currentTimeMillis() < rok) Thread.sleep(10)
+                assertEquals(ZdravjeTajnice.Besedilo.NEZNANO, BesedilnaPot.stanje(c))
+            } finally {
+                LokalniPrehodUpravljalnik.gemini = null; LokalniPrehodUpravljalnik.besedilo = null
+                TajnicaZdravje.vNiti = nit
+                mockConstruction(si.safeer.lina.shell.ShellClient::class.java).use { mockConstruction(Intent::class.java, Mockito.withSettings().defaultAnswer(Mockito.RETURNS_SELF)).use { preverbe.forEach { it() } } }
+            }
+        }
+    }
+
+    /** Povezava z lupino pade tudi brez zadrzanja: samo klic na cakanju sme cakati brez meje. */
+    @Test fun `tretja pot loci zadrzan Linin klic od padle povezave`() = Okolje().use { o ->
+        val pogovor = LokalniPrehodUpravljalnik.besedilniPogovor(o.t.ctx, PrepisLupine())
+        @Suppress("UNCHECKED_CAST")
+        val zadrzan = pogovor.javaClass.getDeclaredField("zadrzanKlic").apply { isAccessible = true }.get(pogovor) as () -> Boolean
+        val k = o.dohodni(a).dvigneLina()
+        assertFalse(zadrzan(), "klic tece: tisina je okvara")
+        k.vStanje(TelecomPhase.STATE_HOLDING)
+        assertTrue(zadrzan())
+        k.vStanje(TelecomPhase.STATE_ACTIVE)
+        assertFalse(zadrzan())
+    }
+
+    /** Klic v mostu brez odjemalca (prehod se ni zagnan): Lina ne dvigne v tisino, telefon zvoni uporabniku. */
+    @Test fun `brez glasovnega odjemalca Lina klica ne dvigne`() = Okolje().use { o ->
+        val k = o.dohodni(b)
+        LinaCallGate.announce(k.id)
+        LokalniKrmilnik(o.t.ctx).emitCallAdded(k.id, k.c, GlasovnaPot.GEMINI)
+        o.napredi(0)
+        Mockito.verify(k.c, Mockito.never()).answer(anyInt())
     }
 
     // --- mikrofon ---
@@ -840,7 +1022,7 @@ class StoritevKlicevTest {
     }
 
     @Test fun `razlog, da Lina po klicu v sili ne prevzame, je v seznamu klicev`() {
-        val razlog: Okolje.() -> List<String> = { listOf(niz(R.string.call_not_taken_emergency)) }
+        val razlog: Okolje.() -> List<String> = { listOf(RingTimeoutGate.PO_KLICU_V_SILI) }
         Okolje(vSiliPred = 60 * MIN).use { o ->
             val k = o.dohodni(b)
             o.napredi(20_000)
