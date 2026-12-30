@@ -89,8 +89,12 @@ export class IzvajalecOrkestrator implements Izvajalec {
     // isti id pod drugo napravo ali ustavljen: nova naloga ne sme prepisati žive
     if (this.aktivne.has(naloga.id)) throw new Error("Naloga s tem id ze tece.");
 
+    // odkljukana tocka seznama je opravljena: ne izvede se znova in ne izbere mape (isto kot pogovor na racunalniku)
+    const { odprtiDel, VSE_ODKLJUKANO } = await import("./projekt.ts");
+    const { odprto, koncano } = odprtiDel(naloga.besedilo);
+    if (koncano) return naDogodek({ vrsta: "izid", ok: true, besedilo: VSE_ODKLJUKANO[(await razresiJezikUporabnika(this.root)) === "en" ? "en" : "sl"] });
     // ponavljanje (»vsak dan ob 7h ...«) je rutina ali vprasanje, nikoli enkratna naloga (ista pot kot pogovor na racunalniku)
-    const rutina = await (await import("./rutine.server.ts")).rutinaIzBesed(this.root, naloga.besedilo, { naloga: true, signal: new AbortController().signal });
+    const rutina = await (await import("./rutine.server.ts")).rutinaIzBesed(this.root, odprto, { naloga: true, celo: naloga.besedilo, signal: new AbortController().signal });
     if (rutina) return naDogodek({ vrsta: "izid", ok: true, besedilo: rutina.besedilo });
 
     const o = orkestrator(this.root);
@@ -98,7 +102,7 @@ export class IzvajalecOrkestrator implements Izvajalec {
     // Naloga s telefona dobi isti podpisani Projekt kot naloga z računalnika (ena kartica, ista listina in dokazi). Listina se
     // podpiše takoj: lastnik je nalogo sprožil z enim klikom na svoji napravi.
     const pr = await import("./projekt.server.ts");
-    const zagon = await import("./hiter-zagon-orkestratorja.server.ts").then((m) => m.pripraviHitriZagon(this.root, naloga.besedilo)).catch(() => null);
+    const zagon = await import("./hiter-zagon-orkestratorja.server.ts").then((m) => m.pripraviHitriZagon(this.root, odprto)).catch(() => null);
     if (zagon?.vprasanje) return naDogodek({ vrsta: "izid", ok: true, besedilo: zagon.vprasanje[(await razresiJezikUporabnika(this.root)) === "en" ? "en" : "sl"] });
     // delavec mora vedeti, katero mapo sodnik meri (enako kot pri zagonu iz pogovora)
     const cilj = zagon?.delovnaMapa ? `${naloga.besedilo}\n\n[Pripravljena delovna mapa: ${zagon.delovnaMapa}]` : naloga.besedilo;
@@ -122,7 +126,7 @@ export class IzvajalecOrkestrator implements Izvajalec {
     if (!pripeta) return;
     const s = pripeta.naloga;
 
-    const enkrat = (await import("./openbot/routine-planner.ts")).opombaEnkrat([naloga.besedilo], (await razresiJezikUporabnika(this.root)) === "en");
+    const enkrat = (await import("./openbot/routine-planner.ts")).opombaEnkrat([odprto], (await razresiJezikUporabnika(this.root)) === "en");
     naDogodek({
       vrsta: "stanje",
       besedilo: `Lina je prevzela nalogo in vzpostavlja avtonomni cikel programiranja.${enkrat && ` ${enkrat}`}`,

@@ -63,6 +63,7 @@ describe("prepis govora brez prijave Google", () => {
     assert.equal(r.ok, true, r.ok ? "" : r.sporocilo);
     assert.match(r.ok ? r.besedilo : "", /odpri pošto/i);
     assert.equal(r.ok && r.pot, "rsdo-brez-oblaka");
+    assert.equal(r.ok && r.oblak, PRIJAVA_POTEKLA, "lastnik izve, da prijava v Google ne dela");
     assert.equal(klicevOmrezja, 0);
   });
 
@@ -86,7 +87,7 @@ describe("prepis govora brez prijave Google", () => {
     const rsdo = { izvajalec: ffmpegOk, streznik: { pripravljen: () => true, prepisi: async () => "odpri pošto" } };
     const r = await prepisiZvok(ZVOK, "audio/webm", token, dir, rsdo, { jezik: "sl" });
     assert.equal(r.ok, true, r.ok ? "" : r.sporocilo);
-    assert.equal(r.ok && r.pot, "rsdo-brez-oblaka");
+    assert.deepEqual(r.ok && [r.pot, r.oblak], ["rsdo-brez-oblaka", undefined], "oblak ni bil izbran");
     const brez = await prepisiZvok(ZVOK, "audio/webm", token, dir, { izvajalec: async () => ({ koda: 1, izhod: "" }), streznik: { pripravljen: () => false, prepisi: async () => null }, prostiRamMB: () => 64 }, { jezik: "sl" });
     assert.match(brez.ok ? "" : brez.sporocilo, /še nima možganov/);
     assert.equal(klicevOmrezja, 0);

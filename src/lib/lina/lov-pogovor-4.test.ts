@@ -52,9 +52,9 @@ const ZAPISNIK = `Preberi zapisnik in si zapomni podrobnosti.\n${Array.from({ le
 async function povzeto(dir: string) {
   for (let i = 0; i < 60 && !(await preberiPovzetek(dir, true)); i++) await new Promise((r) => setTimeout(r, 50));
 }
-async function vhodNadaljevanja(prvo: string, odgovor: string, nadaljevanje: string): Promise<string> {
+async function vhodNadaljevanja(prvo: string, odgovor: string, nadaljevanje: string, povzetek = "Lastnik in Lina sta delala z daljšim besedilom."): Promise<string> {
   let vhod = "";
-  await vOkolju((telo) => (telo.includes("Povzemi starejši del pogovora") ? "Lastnik in Lina sta delala z daljšim besedilom." : telo.includes(prvo.slice(0, 40)) && !telo.includes(nadaljevanje) ? odgovor : "V redu."), async (l) => {
+  await vOkolju((telo) => (telo.includes("Povzemi starejši del pogovora") ? povzetek : telo.includes(prvo.slice(0, 40)) && !telo.includes(nadaljevanje) ? odgovor : "V redu."), async (l) => {
     assert.equal((await asistentPogovor(prvo, l.token, l.dir)).ok, true);
     await povzeto(l.dir);
     assert.equal((await asistentPogovor(nadaljevanje, l.token, l.dir)).ok, true);
@@ -67,6 +67,14 @@ async function vhodNadaljevanja(prvo: string, odgovor: string, nadaljevanje: str
 it("»Prevedi to« po dolgem odgovoru: model vidi celo besedilo, ki ga je pravkar napisal", async () => {
   const vhod = await vhodNadaljevanja("Napiši osnutek najemne pogodbe za dvanajst prostorov.", POGODBA, "Prevedi to v angleščino.");
   assert.ok(vhod.includes("12. člen: Najemnik"), `pogodba (${POGODBA.length} znakov) ni v vhodu: model nima česa prevesti in besedilo si izmisli ali vpraša »kaj naj prevedem«`);
+});
+
+it("pojasnilo odkljukanih tock in najdaljsi povzetek ne izrineta zadnje izmenjave", async () => {
+  const povzetek = "Povzetek dela. ".repeat(54).slice(0, 799), dolg = `${POGODBA}\n${POGODBA.replaceAll("člen", "odstavek")}`;
+  const vhod = await vhodNadaljevanja("Napiši osnutek najemne pogodbe za dvanajst prostorov.", dolg, "- [x] Popravi glavo strani", povzetek);
+  assert.match(vhod, /je že opravljena/);
+  assert.ok(vhod.includes(povzetek), "predpogoj: cel povzetek je v vhodu");
+  assert.deepEqual([vhod.includes("Lastnik: Napiši osnutek najemne pogodbe"), vhod.includes("12. člen: Najemnik")], [true, true]);
 });
 
 it("vprasanje o besedilu, ki ga je lastnik pravkar prilepil: model ga se vidi", async () => {

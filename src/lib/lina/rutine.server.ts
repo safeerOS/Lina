@@ -775,7 +775,7 @@ const ZDAJ = /(?<!\p{L})(?<!(?:od|from)\s+)(?:zdaj|sedaj|takoj|now|right away|im
 export async function rutinaIzBesed(
   root: string,
   besedilo: string,
-  { naloga = false, lastnik = false, signal }: { naloga?: boolean; /** Dokazano lastnikov stavek z računalnika. */ lastnik?: boolean; /** Pogovorni stavek, ki ga razčlenjevalnik ne razume, prebere model; brez signala Lina takoj vpraša. */ signal?: AbortSignal } = {},
+  { naloga = false, celo = besedilo, lastnik = false, signal }: { naloga?: boolean; /** Celo sporocilo, kadar je `besedilo` samo neopravljeni del seznama: urnik pove `besedilo`, shrani se celo. */ celo?: string; /** Dokazano lastnikov stavek z računalnika. */ lastnik?: boolean; /** Pogovorni stavek, ki ga razčlenjevalnik ne razume, prebere model; brez signala Lina takoj vpraša. */ signal?: AbortSignal } = {},
 ): Promise<{ besedilo: string; rutina?: Rutina } | null> {
   // ucna ura (»nauči se ...«) in neposreden ukaz n8n (»ustvari n8n tok: vsak dan ...«) imata svojo pot
   // »Popravek: ob jutrih najprej ...« je popravek navodila (ucenje-popravkov.ts); naloga s telefona teh dveh poti nima
@@ -814,14 +814,16 @@ export async function rutinaIzBesed(
     if (vprasanje !== VPRASANJE_URNIKA) return { besedilo: vprasanje[jezik] };
     return pogovor ? null : { besedilo: (brezModela ? VPRASANJE_BREZ_MODELA : vprasanje)[jezik] };
   }
-  const navodilo = besedilo.normalize("NFC").trim();
+  const navodilo = celo.normalize("NFC").trim();
   if (navodilo.length > NAJVEC_ZNAKOV_CILJA) return { besedilo: en ? `Routine instructions can have at most ${NAJVEC_ZNAKOV_CILJA} characters; please shorten it. Nothing was saved.` : `Navodilo rutine ima lahko največ ${NAJVEC_ZNAKOV_CILJA} znakov; prosim, skrajšaj ga. Nič ni shranjeno.` };
-  const samoPovej = SAMO_POROCAJ.test(navodilo) || (PREGLED.test(navodilo) && samoBere(navodilo)) || (samoObSpremembi(navodilo) && samoBere(navodilo.replace(SE_SPREMENI, "se$1 drugače")));
+  // nacin in »zdaj« povejo samo odprte tocke (prepovedi med opravljenimi seznama ne prepoznajo, takrat je `besedilo` celo)
+  const odprto = besedilo.normalize("NFC").trim();
+  const samoPovej = SAMO_POROCAJ.test(odprto) || (PREGLED.test(odprto) && samoBere(odprto)) || (samoObSpremembi(odprto) && samoBere(odprto.replace(SE_SPREMENI, "se$1 drugače")));
   try {
     const { rutina } = await dodajRutino(root, { navodilo, urnik, samoPovej, lastnik });
     const r = razumiPonavljanje(besedilo);
     const privzeta = urnik.vrsta === "dnevno" && (!uraPovedana || (r.izid === "urnik" && r.urnik.vrsta === "dnevno" && r.urnik.privzeta)) ? `${urnik.ura}.${String(urnik.minuta).padStart(2, "0")}` : "";
-    const zdaj = ZDAJ.test(navodilo);
+    const zdaj = ZDAJ.test(odprto);
     return {
       rutina,
       besedilo: en

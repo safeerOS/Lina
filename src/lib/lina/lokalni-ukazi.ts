@@ -24,7 +24,7 @@ export type LokalniUkaz =
   /** »klikni N« po seznamu stevilk: vedno z lastnikovim »da«. */
   | { vrsta: "klikni_st"; st: number }
   /** »klikni gumb Shrani«: streznik klikne samo, ce je v oknu natanko en omogocen element s tem imenom, in vedno po lastnikovem »da«. */
-  | { vrsta: "klikni_ime"; ime: string }
+  | { vrsta: "klikni_ime"; ime: string; /** Brez besede vloge (»klikni Shrani«): kar ni natanko en element v oknu, gre modelu. */ golo?: true }
   /** OpenSky »point to« in »kje je gumb X«: kazalec in okvir okoli elementa (brez klika). */
   | { vrsta: "pokazi"; ime: string }
   /** OpenSky »hide numbers«: skrije oznake na zaslonu in porabi seznam. */
@@ -32,17 +32,19 @@ export type LokalniUkaz =
   /** OpenSky »save/run/delete/list workflow«: ostanek (ime in koraki ali vrednost) preveri streznik. */
   | { vrsta: "postopek"; dejanje: "shrani" | "zazeni" | "izbrisi" | "seznam"; ostanek: string }
   /** »odpri <nameščen program>«: razbere ga samo streznik (ukazZaProgram), zato ga MCP, glas in povezava OS ne dobijo. */
-  | { vrsta: "odpri_program"; ime: string; /** Po lastnikovem »da« za uporabniski vnos .desktop: isti id in Exec. */ potrjeno?: { id: string; exec: string } }
+  | { vrsta: "odpri_program"; ime: string; /** Stavek ima besedo »program« (»odpri program obvestila«): sme zadeti tudi rezervirano prevedeno ime. */ izrecno?: boolean; /** Znana javna stran z istim imenom: odpre se, ko takega programa ni. */ stran?: string; /** Po lastnikovem »da« za uporabniski vnos .desktop: isti id in Exec. */ potrjeno?: { id: string; exec: string } }
   /** »preklopi na <okno>«; izrecno = z besedo okno/window (takrat velja tudi naslov okna, ne samo ime programa). */
   | { vrsta: "preklopi_okno"; ime: string; izrecno: boolean }
   /** Glasnost lastnikovega racunalnika (ne Lininega govora). */
   | { vrsta: "glasnost"; dejanje: "nastavi"; raven: number }
   | { vrsta: "glasnost"; dejanje: "znizaj" | "zvisaj" | "utisaj" | "vklopi" | "nazaj" }
+  | { vrsta: "okno"; dejanje: "povecaj" | "pomanjsaj" | "obnovi" | "levo" | "desno" }
+  | { vrsta: "predvajanje"; dejanje: "premor" | "nadaljuj" | "naslednja" | "prejsnja" }
   | { vrsta: "zakleni" }
   /** Zapomnjene potrditve zaganjalnikov: seznam ali preklic (pozabi = ime programa). */
   | { vrsta: "dovoljeni_programi"; pozabi?: string };
 
-export const MAPE = ["prenosi", "dokumenti", "slike", "videi", "namizje"] as const;
+export const MAPE = ["prenosi", "dokumenti", "slike", "videi", "namizje", "glasba", "javno", "predloge", "domov"] as const;
 export const PROGRAMI = ["brskalnik", "datoteke", "kalkulator", "urejevalnik", "nastavitve"] as const;
 export type CiljOdpiranja = (typeof MAPE)[number] | (typeof PROGRAMI)[number];
 
@@ -52,12 +54,22 @@ const IMENA: Record<string, CiljOdpiranja> = {
   dokumente: "dokumenti", dokumenti: "dokumenti", documents: "dokumenti",
   slike: "slike", pictures: "slike", photos: "slike",
   videe: "videi", videi: "videi", videos: "videi",
-  namizje: "namizje", desktop: "namizje",
+  namizje: "namizje", desktop: "namizje", glasbo: "glasba",
   brskalnik: "brskalnik", browser: "brskalnik", "web browser": "brskalnik", chrome: "brskalnik", firefox: "brskalnik",
   datoteke: "datoteke", files: "datoteke", "upravitelj datotek": "datoteke", "file manager": "datoteke",
   kalkulator: "kalkulator", calculator: "kalkulator", racunalo: "kalkulator",
   urejevalnik: "urejevalnik", "urejevalnik besedil": "urejevalnik", "text editor": "urejevalnik", notepad: "urejevalnik", notes: "urejevalnik", beleznica: "urejevalnik",
   nastavitve: "nastavitve", settings: "nastavitve", "system settings": "nastavitve",
+};
+/** Vsakdanje besede (»odpri predloge«, »open music«) so mapa samo z besedo »mapo« ali »folder«. */
+const IMENA_MAP: Record<string, CiljOdpiranja> = {
+  glasba: "glasba", music: "glasba", javno: "javno", public: "javno", predloge: "predloge", templates: "predloge", domov: "domov", domaco: "domov", home: "domov",
+};
+/** Znane javne strani; posta, banke in druge zasebne strani namenoma niso na seznamu. Zamisel: Freefall (MIT, 9c899c04) open_sites.py. */
+const STRANI: Record<string, string> = {
+  youtube: "https://www.youtube.com/", wikipedijo: "https://sl.wikipedia.org/", wikipedia: "https://www.wikipedia.org/", github: "https://github.com/", google: "https://www.google.com/",
+  zemljevide: "https://www.google.com/maps", "google zemljevide": "https://www.google.com/maps", maps: "https://www.google.com/maps", "google maps": "https://www.google.com/maps", openstreetmap: "https://www.openstreetmap.org/",
+  "google prevajalnik": "https://translate.google.com/", "google translate": "https://translate.google.com/", "rtv slo": "https://www.rtvslo.si/", "24ur": "https://www.24ur.com/",
 };
 
 /** Frazni ukazi -> tipke xdotool (Linux: primary = ctrl). Brez samostojnih besed (»nazaj«, »kopiraj«, »povečaj«, »krepko« ...): v klepetu z Lino pomenijo kaj drugega. */
@@ -95,6 +107,11 @@ const TIPKE: Record<string, string> = {
   "izberi do zacetka vrstice": "shift+Home", "select to the start of the line": "shift+Home",
   "izberi do konca vrstice": "shift+End", "select to the end of the line": "shift+End",
 };
+/** Kot TIPKE, a vprasaj na koncu jih ne sprozi. */
+const TIPKE_BREZ_VPRASANJA: Record<string, string> = {
+  "osvezi stran": "F5", "znova nalozi stran": "F5", "refresh page": "F5", "refresh the page": "F5", "refresh this page": "F5", "reload page": "F5", "reload the page": "F5", "reload this page": "F5",
+  "se eno stran dol": "Next", "one more page down": "Next", "another page down": "Next", "se eno stran gor": "Prior", "one more page up": "Prior", "another page up": "Prior",
+};
 
 const PUSCICE: Record<string, string> = { levo: "Left", left: "Left", desno: "Right", right: "Right", gor: "Up", up: "Up", dol: "Down", down: "Down" };
 const MODIFIKATORJI: Record<string, string> = { ctrl: "ctrl", control: "ctrl", primary: "ctrl", cmd: "ctrl", alt: "alt", option: "alt", shift: "shift", meta: "super", super: "super", win: "super" };
@@ -109,10 +126,10 @@ const IMENA_TIPK: Record<string, string> = {
 export function tipkeIzBesedila(s: string): string | null {
   const deli = s.toLowerCase().replace(/\s*\+\s*/g, "+").trim().split("+");
   const tipka = deli.pop() ?? "";
-  if (deli.length > 4 || deli.some((d) => !MODIFIKATORJI[d])) return null;
+  if (deli.length > 4 || deli.some((d) => !Object.hasOwn(MODIFIKATORJI, d))) return null;
   // ctrl+alt+... (Delete, BackSpace, F1-F12) odjavi ali preklopi konzolo: ni lokalni ukaz
   if (deli.some((d) => MODIFIKATORJI[d] === "ctrl") && deli.some((d) => MODIFIKATORJI[d] === "alt")) return null;
-  const ks = /^[a-z0-9]$/.test(tipka) ? tipka : /^f([1-9]|1[0-2])$/.test(tipka) ? tipka.toUpperCase() : IMENA_TIPK[tipka];
+  const ks = /^[a-z0-9]$/.test(tipka) ? tipka : /^f([1-9]|1[0-2])$/.test(tipka) ? tipka.toUpperCase() : Object.hasOwn(IMENA_TIPK, tipka) ? IMENA_TIPK[tipka] : null;
   if (!ks) return null;
   return [...new Set(deli.map((d) => MODIFIKATORJI[d]!)), ks].join("+");
 }
@@ -170,7 +187,7 @@ export function urlZaOdpiranje(s: string): string | null {
   return u.href;
 }
 
-/** Vedno s predmetom (glasnost, zvok, racunalnik): »utišaj Lino« ali golo »tišje« ni ukaz za racunalnik. */
+/** Vedno s predmetom (glasnost, zvok, racunalnik): »utišaj Lino« ni ukaz za racunalnik, golo »tišje« pa samo v pogovoru (razberiVPogovoru). */
 const NA_RACUNALNIKU = "(?: racunalnika| na racunalniku)";
 const GLASNOST: ReadonlyArray<["znizaj" | "zvisaj" | "utisaj" | "vklopi" | "nazaj", RegExp]> = [
   ["znizaj", new RegExp(`^(?:(?:zmanjsaj|znizaj|stisaj) (?:glasnost|zvok)${NA_RACUNALNIKU}?|stisaj racunalnik|(?:lower|decrease|reduce|turn down) (?:the )?(?:computer )?(?:volume|sound)|turn (?:the )?(?:computer )?(?:volume|sound) down|volume down)$`)],
@@ -179,12 +196,32 @@ const GLASNOST: ReadonlyArray<["znizaj" | "zvisaj" | "utisaj" | "vklopi" | "naza
   ["vklopi", new RegExp(`^(?:vklopi zvok${NA_RACUNALNIKU}|unmute (?:the |my )?(?:computer|(?:computer )?(?:sound|volume)))$`)],
   ["nazaj", /^(?:glasnost nazaj|vrni glasnost|(?:restore|put back) (?:the )?volume)$/],
 ];
+/** Vedno s predmetom (predvajanje, glasba, pesem, skladba): golo »ustavi« je Linin Ustavi, golo »premor« beseda iz videa ali pogovora, »predvajaj <ime>« in druga naprava gresta modelu. */
+const PREDVAJANJE: ReadonlyArray<["premor" | "nadaljuj" | "naslednja" | "prejsnja", RegExp]> = [
+  ["premor", /^(?:(?:ustavi|zaustavi|pavziraj|pavza|premor) (?:predvajanje|glasbo|pesem|skladbo)|(?:premor|pavza) (?:predvajanja|glasbe)|pause (?:the )?(?:playback|music|song|track))$/],
+  ["nadaljuj", /^(?:nadaljuj (?:predvajanje|glasbo|pesem|skladbo)|nadaljuj s predvajanjem|predvajaj naprej|resume (?:the )?(?:playback|music|song|track))$/],
+  ["naslednja", /^(?:(?:predvajaj )?naslednj[ao] (?:pesem|skladb[ao])|(?:play (?:the )?)?next (?:track|song))$/],
+  ["prejsnja", /^(?:(?:predvajaj )?prejsnj[ao] (?:pesem|skladb[ao])|(?:play (?:the )?)?previous (?:track|song))$/],
+];
+/** Okno pod Lino; beseda »okno« je obvezna (»povečaj stran« je povecava strani, »preklopi na okno levo« je preklop). */
+const OKNO: ReadonlyArray<["povecaj" | "pomanjsaj" | "obnovi" | "levo" | "desno", RegExp]> = [
+  ["povecaj", /^(?:(?:povecaj|maksimiraj) okno|maximi[sz]e (?:the |this )?window)$/],
+  ["pomanjsaj", /^(?:(?:pomanjsaj|minimiraj) okno|minimi[sz]e (?:the |this )?window)$/],
+  ["obnovi", /^(?:obnovi okno|restore (?:the |this )?window)$/],
+  ["levo", /^(?:(?:pripni |postavi )?okno (?:na )?levo|snap (?:the |this )?window (?:to the )?left)$/],
+  ["desno", /^(?:(?:pripni |postavi )?okno (?:na )?desno|snap (?:the |this )?window (?:to the )?right)$/],
+];
 const RAVEN = new RegExp(`^(?:(?:nastavi )?glasnost${NA_RACUNALNIKU}?(?: na)? |(?:(?:set|turn) )?(?:the )?(?:computer )?volume (?:to|at) )(\\d{1,3})(?: ?%| odstotkov| percent)?$`);
+
+const VPRASAJ = /[?？؟\u037e՞][\s!?？؟.…"'»“”)]*$/u;
 
 export function razberiLokalniUkaz(vnos: string): LokalniUkaz | null {
   const u = razberiUkaz(vnos);
   // ime je prosto besedilo: »zaženi postopek X z Y vsak dan ob 7h« bi stekel enkrat; vpis, oznaka in shranjen postopek so dobesedni
   const dobesedno = u?.vrsta === "vpisi" || u?.vrsta === "oznaka" || (u?.vrsta === "postopek" && u.dejanje === "shrani");
+  // vprasanje ni ukaz (»Povečaj okno?«, »Naslednja pesem?«): okno in predvajanje gresta takrat modelu. Starejse vrste ukazov imajo isto
+  // izpostavljenost in ostanejo nespremenjene do lastnikove razsodbe
+  if ((u?.vrsta === "okno" || u?.vrsta === "predvajanje" || Object.hasOwn(TIPKE_BREZ_VPRASANJA, govorjeno(vnos))) && VPRASAJ.test(vnos)) return null;
   return u && (dobesedno || !prosiZaPonavljanje(vnos)) ? u : null;
 }
 
@@ -210,6 +247,7 @@ function razberiUkaz(vnos: string): LokalniUkaz | null {
   const pozabi = /^(?:(?:pozabi|preklici) dovoljenje za|(?:forget|revoke) (?:the )?permission for) (.{1,60})$/.exec(t);
   if (pozabi) return { vrsta: "dovoljeni_programi", pozabi: pozabi[1]! };
   if (Object.hasOwn(TIPKE, t)) return { vrsta: "tipke", tipke: TIPKE[t]! };
+  if (Object.hasOwn(TIPKE_BREZ_VPRASANJA, t)) return { vrsta: "tipke", tipke: TIPKE_BREZ_VPRASANJA[t]! };
   const zavihek = /^(?:(?:pojdi|preklopi) na |go to |switch to )?(?:zavihek|tab) ([1-9])$/.exec(t);
   if (zavihek) return { vrsta: "tipke", tipke: `ctrl+${zavihek[1]}` };
   const okno = /^(?:(?:preklopi|pojdi) na okno|(?:switch|go) to (?:the )?window) (.{1,80})$/.exec(t) ?? /^(?:switch|go) to (?:the )?(?!(?:the|next|previous|last|other) )(.{1,80}) window$/.exec(t);
@@ -220,6 +258,10 @@ function razberiUkaz(vnos: string): LokalniUkaz | null {
   if (raven) return Number(raven[1]) <= 100 ? { vrsta: "glasnost", dejanje: "nastavi", raven: Number(raven[1]) } : null;
   const zvok = GLASNOST.find(([, re]) => re.test(t));
   if (zvok) return { vrsta: "glasnost", dejanje: zvok[0] };
+  const okno2 = OKNO.find(([, re]) => re.test(t));
+  if (okno2) return { vrsta: "okno", dejanje: okno2[0] };
+  const predvajaj = PREDVAJANJE.find(([, re]) => re.test(t));
+  if (predvajaj) return { vrsta: "predvajanje", dejanje: predvajaj[0] };
   if (/^(?:zakleni (?:racunalnik|zaslon)|lock (?:the |my )?(?:computer|screen))$/.test(t)) return { vrsta: "zakleni" };
   const puscica = /^(?:pritisni|press) (?:the )?(?:puscico )?(levo|desno|gor|dol|left|right|up|down)(?: arrow)?(?: key| tipko)?$/.exec(t);
   if (puscica) return { vrsta: "tipke", tipke: PUSCICE[puscica[1]!]! };
@@ -281,12 +323,31 @@ function razberiUkaz(vnos: string): LokalniUkaz | null {
     const url = izvirnik ? urlZaOdpiranje(izvirnik) : null;
     return url ? { vrsta: "odpri_url", url } : null;
   }
-  const odpri = /^(?:odpri|open)(?: up)? (?:(?:moj[eia]?|my|the) )?(?:(?:mapo|aplikacijo|program|folder|app) )?([a-z ]+?)(?: (?:mapo|aplikacijo|program|folder|app))?$/.exec(t);
+  const odpri = /^(?:odpri|open)(?: up)? (?:(?:moj[eiao]?|my|the) )?(?:(mapo|folder|aplikacijo|program|app) )?([a-z ]+?)(?: (?:(mapo|folder)|aplikacijo|program|app))?$/.exec(t);
   if (odpri) {
-    const kaj = IMENA[odpri[1]!];
-    return kaj ? { vrsta: "odpri", kaj } : null;
+    const ime = odpri[2]!, mapa = odpri[3] !== undefined || odpri[1] === "mapo" || odpri[1] === "folder";
+    const imena = mapa && Object.hasOwn(IMENA_MAP, ime) ? IMENA_MAP : IMENA;
+    return Object.hasOwn(imena, ime) ? { vrsta: "odpri", kaj: imena[ime]! } : null;
   }
   return null;
+}
+
+/** Kaze na mesto, ne na ime elementa (»klikni tukaj«), ali pa imena ni (»click on«). */
+const KAZALNO = /^(?:na|tu|tukaj|tam|sem|to|ta|on|the|here|there|it|this|that)$/;
+/** Samo za lastnikov vnos (pogovor in ukazna vrstica): hitra glasovna pot razbira ze delni prepis ob premoru (»Tisje … mora biti glasba«), MCP in postopki pa teh oblik ne dobijo. */
+export function razberiVPogovoru(vnos: string): LokalniUkaz | null {
+  if (VPRASAJ.test(vnos)) return null;
+  const t = govorjeno(vnos);
+  if (/^(?:glasneje|louder)$/.test(t)) return { vrsta: "glasnost", dejanje: "zvisaj" };
+  if (/^(?:tisje|quieter)$/.test(t)) return { vrsta: "glasnost", dejanje: "znizaj" };
+  const odpri = /^(?:odpri|zazeni|open|launch)(?: mi| up)? (?:the )?((?:spletno )?stran |website |page )?(.+?)( website| page)?$/.exec(t);
+  if (odpri && Object.hasOwn(STRANI, odpri[2]!)) {
+    const url = STRANI[odpri[2]!]!;
+    return odpri[1] || odpri[3] ? { vrsta: "odpri_url", url } : { vrsta: "odpri_program", ime: odpri[2]!, stran: url };
+  }
+  // zamisel: Freefall (MIT, 9c899c04) instant.py
+  const klik = /^(?:pritisni|klikni|press|click)(?: (?:na|on))? (?:the )?[»„“"']?(?=.{1,60}$)(\S+(?: \S+){0,5})$/.exec(t);
+  return klik && !KAZALNO.test(klik[1]!) && !/^(?:(?:stevilko|st\.?|number) )?\d+$/.test(klik[1]!) ? { vrsta: "klikni_ime", ime: klik[1]!, golo: true } : null;
 }
 
 /**
@@ -340,11 +401,12 @@ export class LokalniUkazi {
 const VARNE_TIPKE = /^(?:Escape|Next|Prior|Home|End|Left|Right|Up|Down|ctrl\+(?:Tab|shift\+Tab|[1-9]|Home|End|plus|minus|0|t|l|f)|alt\+(?:Left|Right|Tab))$/;
 /**
  * Hitra glasovna pot (OpenSky fast voice): okoliski zvok ali napacen prepis ne sme vpisati besedila, zagnati postopka, klikniti,
- * posneti ali snemati (glasnost sme samo znizati ali utisati) - taki ukazi gredo po obicajni poti pogovora (prepis ponudnika).
+ * posneti ali snemati (glasnost sme samo znizati ali utisati, predvajanje samo ustaviti) - taki ukazi gredo po obicajni poti pogovora (prepis ponudnika).
  */
 export function varenZaGlas(u: LokalniUkaz | null): boolean {
   if (!u) return false;
   if (u.vrsta === "drsi" || u.vrsta === "stevilke" || u.vrsta === "skrij_stevilke") return true;
   if (u.vrsta === "glasnost") return u.dejanje === "znizaj" || u.dejanje === "utisaj";
+  if (u.vrsta === "predvajanje") return u.dejanje === "premor";
   return u.vrsta === "tipke" && VARNE_TIPKE.test(u.tipke);
 }

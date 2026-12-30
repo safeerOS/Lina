@@ -133,7 +133,7 @@ test("odrezana vrstica stanja na Domovu ima celo besedilo v namigu (title)", () 
 });
 
 test("vikanje: novi in spremenjeni kljuci Domova in doka so v isti obliki (prej »vaše dovoljenje« ob »tvojo potrditev«)", () => {
-  const kljuci = ["dokCaka", "domPrazno", "dokPoslusam", "mikZankaKonec", "mikZankaUstavljena", "mikZankaCakaPotrditev", "pozPotrditev", "domStanjeMirno", "vrstaZadrzanaPotrditev", "pozPotrditevSpremenjena", "domDelaPripravljena", "sdCaka", "pozPrazno"] as const;
+  const kljuci = ["dokCaka", "domPrazno", "dokPoslusam", "mikZankaKonec", "mikZankaUstavljena", "mikZankaCakaPotrditev", "mikPrepisRacunalnik", "pozPotrditev", "domStanjeMirno", "vrstaZadrzanaPotrditev", "pozPotrditevSpremenjena", "domDelaPripravljena", "sdCaka", "pozPrazno"] as const;
   for (const k of kljuci) {
     // ime kartice »Čaka tebe« (naslov iz skice lastnika) je v narekovajih in ni nagovor
     assert.doesNotMatch(sl2[k].replace(/»[^«]*«/g, ""), /\btvoj|\b[Tt]i\b|\bnate\b|\btebe\b|\bPreberi\b|\bPoglej\b|\bpošlji\b|\bzavrzi\b|naložiš|\bKlikni\b/u, `${k}: ${sl2[k]}`);

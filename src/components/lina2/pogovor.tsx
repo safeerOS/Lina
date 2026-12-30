@@ -12,7 +12,7 @@ import { stanjeKoledarja } from "./domov-povzetek.ts";
 import { ZnackaStanja } from "./znacka-stanja.tsx";
 import { kamSSporocilom, korakVrste, obnoviVrsto, ponoviIskanjeOsnutka, shraniVrsto, type RazlogZadrzanja, type VVrsti } from "./vrsta-sporocila.ts";
 import { obEscUstavi } from "./esc-ustavi.ts";
-import { kamSPrepisom, klikMikrofonaDoka, izvediEsc, dodajVPolje, poGlasovnemOdgovoru, poPraznemKrogu, poTakojsnjemUkazu, smeNaMirno, smeSnemati, zZaznavoGovora } from "./zanka-poslusanja.ts";
+import { kamSPrepisom, obvestiloPrepisa, klikMikrofonaDoka, izvediEsc, dodajVPolje, poGlasovnemOdgovoru, poPraznemKrogu, poTakojsnjemUkazu, smeNaMirno, smeSnemati, zZaznavoGovora } from "./zanka-poslusanja.ts";
 import { smePotrditi } from "./pozornost.ts";
 import { asistentFn, glasovniPogovorFn, ukazAvtonomijeFn, napredekNalogFn, osnutekOdgovoraFn, zgodovinaZaOsvezitevFn, ustaviPogovorFn, pripraviPonovitevFn, asistentSibkejsiFn, dovoliZasebnoFn, nadaljujPorabaDanesFn, asistentZgodovinaFn, govorFn, koledarSeznamFn, koledarSpremeniFn, nastavitveObvestilFn, nastavitveZvokaFn, prepisFn, zacniGlasTokFn, kosGlasTokaFn, koncajGlasTokFn } from "@/lib/lina/functions.ts";
 import { ustvariTok } from "./glas-tok-odjemalec.ts";
@@ -30,6 +30,7 @@ import { oznakaMozganov } from "./izbira-mozganov.tsx";
 import { NAJDALJSI_OSNUTEK } from "@/lib/lina/spomin-vmesnika.ts";
 import { naloziSpomin, zapomniSi } from "./spomin.ts";
 import { t2, type Beseda2 } from "./besedila.ts";
+import { vstavi } from "@/lib/lina/ui-videz.ts";
 import { sejaZaOdpri, sejeIzStanja } from "@/lib/lina/seje.ts";
 import { stavekDejanja } from "@/lib/lina/stavek-dejanja.ts";
 import { odpriVir } from "./kaj-potrebuje-tebe.tsx";
@@ -1253,10 +1254,9 @@ export function AsistentPanel({
           // pogovor je medtem skrit (Naloge) ali posnetek brez klika med cakajoco potrditvijo: prepis se NE poslje, pocaka v polju (zanka se s tem konca)
           const kam = kamSPrepisom(nacinRef.current, { brezKlika, cakaPotrditev: cakaNateRef.current });
           if (kam === "poslji") sprejmi(izid.besedilo, true);
-          else {
-            vPolje(izid.besedilo);
-            if (kam === "polje_potrditev") setNamig(t2("mikZankaCakaPotrditev"));
-          }
+          else vPolje(izid.besedilo);
+          const obvestilo = obvestiloPrepisa(kam, izid.oblak); // za posiljanjem, ki staro obvestilo pobrise
+          if (obvestilo) setNamig(vstavi(t2(obvestilo), { razlog: sporociloStreznika(izid.oblak) }));
         }
       } catch (e) {
         if (ziv.current) {

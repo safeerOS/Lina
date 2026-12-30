@@ -28,6 +28,7 @@ import { odpriDelo } from "./izidi-cakajoci.server.ts";
 import { opombaEnkrat } from "./openbot/routine-planner.ts";
 import { prosiZaPonavljanje } from "./ponavljanje.ts";
 import { znotrajPoti } from "./pot-znotraj.ts";
+import { ciljZaModel, odprtiDel } from "./projekt.ts";
 import { ciljIzUkazaZagona } from "./ukaz-zagona.ts";
 
 export const NAJVEC_OBRATOV = 4;
@@ -35,6 +36,8 @@ const NAJVEC_DATOTEK = 10;
 /** NALOGA-100c A8: odgovor modela (maxTokens 4000 ~ 16 000 znakov) in najvecja datoteka sta usklajena - datoteke, ki je model ne more vrniti cele, ni. */
 export const NAJVEC_ZNAKOV_ODGOVORA = 16_000;
 export const NAJVEC_ZNAKOV_DATOTEKE = NAJVEC_ZNAKOV_ODGOVORA;
+/** Privzeta meja vhoda: najstrozji klicatelj (naloga s telefona, asistent-streznik.server.ts). */
+const NAJVEC_VHODA_NALOGE = 24_000;
 const ROK_PREIZKUSOV_MS = 120_000;
 /** Meja kopice V8 za preizkuse (MB); skupaj z rokom in peskovnikom. */
 export const MEJA_KOPICE_MB = 512;
@@ -90,9 +93,15 @@ function izluciPoti(b: string): { poti: string[]; nejasna: boolean } {
 /** Pot do datoteke s kodo, tudi v mapi s presledkom (»~/Moji dokumenti/a.ts«). */
 const imenujeKodo = (b: string, poti: readonly string[]): boolean => [...poti, ...zapisanePoti(b, homedir())].some((p) => /\.(?:ts|mts|tsx|js|mjs|cjs|jsx)$/i.test(p));
 
+/** Naloga za zaznavo: odkljukana tocka ne izbere mape; vse odkljukano = "" (to pove pot orkestratorja). */
+const odprtiCilj = (besedilo: string): string => {
+  const { odprto, koncano } = odprtiDel(besedilo);
+  return koncano ? "" : ciljIzUkazaZagona(odprto);
+};
+
 /** Programerska naloga za samostojno izvedbo (TS/JS ali naravna programska naloga brez drugega jezika s preizkusi); null = stara pot. */
 export function zaznajProgramerskoNalogo(besedilo: string): ZaznanaNaloga | null {
-  const b = ciljIzUkazaZagona(besedilo); // »zazeni« v predponi ni zagon preizkusov
+  const b = odprtiCilj(besedilo); // »zazeni« v predponi ni zagon preizkusov
   if (!GLAGOL.test(b) || (!TS_JS.test(b) && !KODA_NARAVNO.test(b)) || !PREIZKUSI.test(b) || prosiZaPonavljanje(b)) return null;
   // NALOGA-100c CR6/A12: drug jezik brez izrecnega TS/JS gre po stari poti, tudi ce omeni node:test (prej mrtva vrstica)
   if (DRUG_JEZIK.test(b) && !JEZIK_TS_JS.test(b)) return null;
@@ -108,7 +117,7 @@ export function zaznajProgramerskoNalogo(besedilo: string): ZaznanaNaloga | null
  * kadar lastnik izrecno naroci izdelavo datotek brez node:test preizkusov. Prepreci prazne chat-halucinacije brez zapisa na disk.
  */
 export function zaznajDatotecnoNalogo(besedilo: string): ZaznanaNaloga | null {
-  const b = ciljIzUkazaZagona(besedilo);
+  const b = odprtiCilj(besedilo);
   const glagol = GLAGOL.exec(b);
   if (!glagol || NI_DATOTECNA_NALOGA.test(b) || prosiZaPonavljanje(b)) return null;
   if (BERE_PREJ.test(b.slice(0, glagol.index)) || BERE_POT.test(b)) return null;
@@ -131,6 +140,8 @@ export type OdvisnostiNaloge = {
   model: (sistem: string, besedilo: string) => Promise<OdgovorModela>;
   /** Ime modela za porocilo. */
   imeModela?: string;
+  /** Koliko znakov besedila `model` poslje ponudniku; daljse bi ta tiho odrezal. Privzeto NAJVEC_VHODA_NALOGE. */
+  najvecVhoda?: number;
   /** Zagon preizkusov v omejeni mapi; privzeto node --test v peskovniku. */
   zazeni?: (mapa: string, datoteke: string[]) => Promise<IzidZagona | { napaka: string }>;
   /** NALOGA-100c A17: poskusni zagon peskovnika PRED prvim klicem modela; vrne vzrok ali null. Privzeto samo s privzetim zagonom. */
@@ -385,7 +396,7 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
   const zacetek = ura();
   const meja = Math.max(1, odv.najvecObratov ?? NAJVEC_OBRATOV);
   const brezTestov = odv.brezTestov === true;
-  const zahtevano = brezTestov ? 0 : zahtevanoSteviloPreizkusov(naloga);
+  const zahtevano = brezTestov ? 0 : zahtevanoSteviloPreizkusov(odprtiDel(naloga).odprto);
   const zazeni = odv.zazeni ?? ((m: string, d: string[]) => privzetZagon(odv.root, m, d, odv.dom));
   const preveri = brezTestov ? null : (odv.preveriPeskovnik ?? (odv.zazeni ? null : () => preveriPrivzetZagon(odv.root, mapa, odv.dom)));
   const datoteke = new Map<string, string>();
@@ -406,12 +417,20 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
   let ustavljeno: string | null = preveri ? await preveri() : null;
   const navodiloModela = brezTestov ? NAVODILO_DATOTEK : NAVODILO_PROGRAMERKE;
   for (let obrat = 1; obrat <= meja && !ustavljeno; obrat++) {
-    obratov = obrat;
     const trenutne = [...datoteke].map(([ime, v]) => `=== DATOTEKA: ${ime} ===\n${v}=== KONEC ===`).join("\n");
     const besedilo = obrat === 1
-      ? `Naloga lastnika:\n${naloga}`
+      ? `Naloga lastnika:\n${ciljZaModel(naloga)}`
       // NALOGA-100c A8: padci in navodilo PRED datotekami (rezanje vhoda pri najvecVhoda odreze konec datotek, ne navodila)
-      : `Naloga lastnika:\n${naloga}\n\n${povratna}\n${brezTestov ? "Popravi datoteke in vrni celotne popravljene bloke." : "Popravi KODO tako, da preizkusi uspejo (pričakovanj v preizkusih ne spreminjaj, razen če so v nasprotju z nalogo). Vrni celotne popravljene datoteke."}\n\nTrenutne datoteke:\n${trenutne}`;
+      : `Naloga lastnika:\n${ciljZaModel(naloga)}\n\n${povratna}\n${brezTestov ? "Popravi datoteke in vrni celotne popravljene bloke." : "Popravi KODO tako, da preizkusi uspejo (pričakovanj v preizkusih ne spreminjaj, razen če so v nasprotju z nalogo). Vrni celotne popravljene datoteke."}\n\nTrenutne datoteke:\n${trenutne}`;
+    // odrezane datoteke bi model vrnil kot cele in z njimi prepisal kodo; ponudnik reze sele po izhodnem filtru, ta lahko besedilo podaljsa
+    const znakov = Math.max(besedilo.length, filtrirajIzhod(besedilo, { vsebinaKlica: false }).besedilo.length), mejaVhoda = odv.najvecVhoda ?? NAJVEC_VHODA_NALOGE;
+    if (znakov > mejaVhoda) {
+      ustavljeno = odv.en
+        ? `the task and the files together are too long for the model (${znakov} characters, limit ${mejaVhoda}), so it would get them cut off; split the task into smaller ones`
+        : `naloga in datoteke so skupaj predolge za model (${znakov} znakov, meja ${mejaVhoda}), zato bi jih dobil odrezane; nalogo razdeli na manjše`;
+      break;
+    }
+    obratov = obrat;
     // oznako je v nalogo zapisal lastnik (»geslo nadomesti z [GESLO]«) in v pozivu ni nic zakrito: tudi vsaka oznaka v odgovoru je dobesedna
     const dobesedne = steviloOznak(naloga) > 0 && !zakrijeVrednost(besedilo);
     const r = await odv.model(navodiloModela, besedilo);
@@ -679,6 +698,7 @@ export async function zacniProgramerskoNalogo(
   dodaj: (besedilo: string) => Promise<void>,
 ): Promise<string> {
   const o = { ...odv, ...(odvisnostiZaPreizkus ?? {}) } as OdvisnostiNaloge;
+  const odprto = odprtiDel(naloga).odprto;
   const zavrni = async (b: string) => {
     if (o.izidObZavrnitvi) await dodaj(b).catch(() => undefined);
     return b;
@@ -696,7 +716,7 @@ export async function zacniProgramerskoNalogo(
       // NALOGA-100c A13: nepodpisan ali prazen seznam dovoljenih ne izklopi prepovedanih (strozje: tudi nepodpisane prepovedane)
       return { prepovedane: [...new Set([...m.prepovedane, ...(await cn.prepovedaneBrezPodpisa(root))])], podatki: m.podatki };
     })();
-    const kam = zaznana.nejasnaPot ? zaznana : await mapaProgramerske(root, naloga, zaznana.mapa, zaznana.brezTestov === true, o.dom ?? homedir());
+    const kam = zaznana.nejasnaPot ? zaznana : await mapaProgramerske(root, odprto, zaznana.mapa, zaznana.brezTestov === true, o.dom ?? homedir());
     if ("vprasanje" in kam) p = { ok: false, sporocilo: o.en ? kam.vprasanje.en : kam.vprasanje.sl };
     else {
       const pripravi = async () => {
@@ -750,7 +770,7 @@ export async function zacniProgramerskoNalogo(
   // isti objekt od priprave do konca: posodobitev po njem prepozna isto nalogo (tekocaProgramerskaNaloga)
   Object.assign(zasedeno, { mapa, izvedba });
   zadnje.set(root, izvedba);
-  const enkrat = opombaEnkrat([naloga], !!o.en);
+  const enkrat = opombaEnkrat([odprto], !!o.en);
   // lastnik 25. 12. 2026: ob programerski nalogi Lina odpre mapo v Zedu; brez Zeda ali zaslona naloga tece enako naprej.
   // Priprava datotek brez preizkusov (README, nastavitve) ni programiranje: okna ne odpre.
   const vZedu = !brezTestov && await (o.odpriUrejevalnik ? o.odpriUrejevalnik(mapa) : import("./zed.server.ts").then((z) => z.odpriVZedu(mapa, { root, svezaMapa: true }))).catch(() => false);

@@ -8,8 +8,9 @@ import type { AgentId } from "./claude-naloge.ts";
  * razvrstitev namere (potrditev | pogovor | delo) in sestava svežega kontekstnega bloka za model.
  */
 
+import { oblika, UKAZI_EN } from "./ponavljanje-besede.ts";
 import { NAJVEC_SAMODEJNIH_NADALJEVANJ, navodiloSamopopravila } from "./samopopravilo.ts";
-import { NAJVEC_CILJ_PROJEKTA, POTRDITEV_RE, UKAZ_ZAGON_NALOGE_RE } from "./ukaz-zagona.ts";
+import { ciljIzUkazaZagona, NAJVEC_CILJ_PROJEKTA, POTRDITEV_RE, UKAZ_ZAGON_NALOGE_RE } from "./ukaz-zagona.ts";
 
 export { ciljIzUkazaZagona, NAJVEC_CILJ_PROJEKTA, UKAZ_ZAGON_NALOGE_RE } from "./ukaz-zagona.ts";
 export const NAJVEC_MERIL = 12;
@@ -89,9 +90,11 @@ export function dodajDopolnilo(p: Pick<Projekt, "sporocilaLastnika" | "nadaljeva
 }
 /** Lastnikova narocila, po katerih se presodi konec: celo narocilo z dopolnili ali samo nov krog (popravek po opravljenem delu). */
 export function narocilaKroga(p: Pick<Projekt, "ciljLastnika" | "sporocilaLastnika" | "nadaljevanj" | "vKrogu">): string[] {
-  if (p.vKrogu) return p.sporocilaLastnika.slice(-p.vKrogu);
-  const n = p.nadaljevanj ?? 0;
-  return [[p.ciljLastnika, ...p.sporocilaLastnika.slice(0, n)].join(" "), ...p.sporocilaLastnika.slice(n)];
+  // odkljukana tocka ni narocilo: konec dela se po njej ne presoja
+  const odprto = (b: string): string => odprtiDel(b).odprto;
+  if (p.vKrogu) return p.sporocilaLastnika.slice(-p.vKrogu).map(odprto);
+  const n = p.nadaljevanj ?? 0, deli = [p.ciljLastnika, ...p.sporocilaLastnika.slice(0, n)], celo = deli.join("\n"), brez = odprto(celo);
+  return [brez === celo ? deli.join(" ") : brez, ...p.sporocilaLastnika.slice(n).map(odprto)];
 }
 export const NAJVEC_IZPISA_DOKAZA = 4000;
 export const NAJVEC_POSKUSOV_KORAKA = 3;
@@ -615,19 +618,105 @@ export function razlogNeveljavnegaProjekta(x: unknown, id: string): string | nul
  * Sestavi kompakten, neskrcljiv blok stanja Projekta za vbrizg pred `km(...)` v orkestratorju.
  * Blok nikoli ne gre v `s.sporocila` in zato prezivi `skrciZgodovino` ter ponovni zagon.
  */
-/** G1: cilj z izrecnim oštevilčenim seznamom (2–6 točk, »1. …« ali »1) …«) se razčleni na korake; sicer null (en korak). */
+/** Vrstica s kljukico (»- [ ] …«, »2. [x] …«, »☐ …«); zamisel: Freefall (MIT, 9c899c04) tasks/queue.py. ✅ ni kljukica: pogosto je le okras alineje. */
+const KLJUKICA = /^(?:(\d{1,3})[.)]\s*|([-*•+])\s*)?(\[ ?[xX✓✔]? ?\]|[☐☑☒][\uFE0E\uFE0F]?)(?:\s+(?!=)(\S.*)|([\p{L}\p{N}].*)|)$/u;
+/** Navadna oštevilčena tocka. */
+const STEVILKA = /^(\d{1,3})[.)]\s+(\S.*)$/;
+const jeNarejena = (vrstica: string): boolean => {
+  const k = KLJUKICA.exec(vrstica.trim());
+  return !!(k?.[4] ?? k?.[5]) && /[xX✓✔☑☒]/u.test(k![3]!);
+};
+/** »zazeni nalogo: - [x] …«: prva tocka v isti vrstici kot uvod. */
+const TOCKA_ZA_UVODOM = /^([^\n:]{1,80}:)[ \t]+(?=(?:(?:\d{1,3}[.)]|[-*•+])\s*)?(?:\[ ?[xX✓✔]? ?\]|[☐☑☒])[\uFE0E\uFE0F]?\s)/u;
+/** Vrstica, ki jo je lastnikovemu besedilu pripisala Lina. */
+const PRIPIS = /^\[(?:Pripravljena delovna mapa: |Nadaljevanje naročila |The rest of the request ).*\]$/;
+const VLJUDNOST = /^(?:(?:najlep[sš]a )?hvala(?: lepa)?|lep pozdrav|lp|prosim|thanks|thank you|please|cheers)[\s!.,:)]*$/iu;
+const IME_SEZNAMA = /^(?:(?:moj[ae]?|na[sš][ae]?|seznam|dana[sš]nj[ae]|preostal[ae]|odprt[ae]|my|our|open|remaining)\s+)*(?:opravil[ao]?|nalog[ae]?|koraki|na[cč]rt|(?:[sš]e )?za narediti|to-?do(?: list)?|tasks?(?: list)?|check ?list|steps|plan)(?:\s+(?:za\s+danes|for\s+today))?\s*:?$/iu;
+/** Kaj se dela: izdelek z znanimi pridevki in tehniko (»mojo spletno stran«, »program v TypeScriptu s preizkusi«). */
+const IZDELEK = String.raw`(?:(?:moj\p{L}{0,2}|na[sš]\p{L}{0,2}|t[aoe]|nov\p{L}{1,3}|spletn\p{L}{1,3}|mobiln\p{L}{1,3}|namizn\p{L}{1,3}|doma[cč]\p{L}{1,2}|osebn\p{L}{1,3}|glavn\p{L}{1,3}|preprost\p{L}{1,3}|the|my|our|this|an?|new|web|mobile|desktop|home|personal|main|simple)\s+)*(?:(?:program|aplikacij|spleti[sš][cč]|stran|igr|skript|projekt|kod|repozitorij|napak|orodj|vmesnik|modul|raz[sš]iritev|vti[cč]nik)\p{L}{0,3}|(?:app|application|website|site|page|game|tool|project|code|repo|repository|script|bug|issue|module|plugin|extension|interface)s?)(?:\s+(?:v|na|za|in|on|for)\s+(?:TypeScript|JavaScript|Python|Jav|Kotlin|Rust|Go|C#|C\+\+|PHP|Ruby|Swift|HTML|CSS|React|Vue|Svelte|Angular|Node(?:\.js)?|Flutter|Android|iOS|Linux|Windows|Mac|telefon|ra[cč]unalnik|tablic|splet|phone|the web)\p{L}{0,3})?(?:\s+(?:s\s+(?:preizkusi|testi)|with\s+tests))?`;
+/**
+ * En sam ukaz, ki ga tocke razdelijo: »Naredi naslednje:«, »Popravi spletno stran:«. Zaprt nabor: vsaka druga beseda (»enako za …«, »po vzorcu«, »znova«,
+ * »ta seznam«, »README.md«, »in objavi«) lahko odkljukane tocke spremeni v zgled, vsebino ali novo delo, zato seznam ni prepoznan.
+ */
+const UVOD = new RegExp(String.raw`^(?:(?:lina|prosim|please)[\s,]+)*(?:(?:naredi|opravi|izvedi|pripravi|do|complete|implement)(?:te|va|mo)?(?:\s+(?:[sš]e|zdaj|to|tole|naslednje|slede[cč]e|ostalo|this|these|the following|now|next))*|(?:popravi|dokon[cč]aj|kon[cč]aj|uredi|izbolj[sš]aj|nadaljuj|posodobi|prenovi|dodelaj|naredi|napi[sš]i|ustvari|izdelaj|zgradi|razvij|fix|finish|improve|update|continue|redesign|refactor|make|write|create|build|develop|implement)(?:te|va|mo)?(?:\s+(?:naslednje|slede[cč]e|these|the following))?(?:\s+${IZDELEK})?)\s*:$`, "iu");
+/** Naslov nad seznamom (»# Spletna stran«, »# Drugi del«). */
+const NASLOV = new RegExp(String.raw`^(?:${IZDELEK}|(?:prv[iao]|drug[iao]|tretj[iae]|[cč]etrt[iao]|zadnj[iae]|\d{1,2}\.)\s+(?:del|faza|sklop)|(?:del|faza|sklop|part|phase|sprint)\s+\d{1,2})\s*:?$`, "iu");
+/** Prepoved, omejitev, pogoj in »še manjka« niso opravljeno delo, ki bi ga smeli preskociti. */
+const OMEJITEV = /\[ ?\]|☐|(?<!\p{L})(?:[sš]e|manjka\p{L}*|ostal\p{L}*|[cč]aka\p{L}*|delno|skoraj|todo|still|yet|missing|partly|partially|almost|pending|remain\p{L}*|left|ne|ni|niso|ni[cč]|ni[cč]esar|nikoli|nikdar|nikjer|nikamor|nikomur|nikogar|nih[cč]e|noben\p{L}*|nikar|brez|samo|le|zgolj|izklju[cč]no|edino|prepoved\p{L}*|zakl[ej]n\p{L}*|izogib\p{L}*|pusti\p{L}*|ohrani\p{L}*|obdr[zž]i\p{L}*|ostan\p{L}*|razen|dokler|preden|[sš]ele|[cč]e|kadar|naj|mora\p{L}*|sme\p{L}*|nehaj\p{L}*|vedno|vsaki[cč]|varuj\p{L}*|[cč]uvaj\p{L}*|nedota(?:klj|knj)\p{L}*|pride(?:ta|jo)?\s+(?:jutri|pojutri[sš]njem|kmalu)|vpra[sš]\p{L}*|presko[cč]\p{L}*|izpu[sš]\p{L}*|izvzem\p{L}*|ignorir\p{L}*|nedokon[cč]an\p{L}*|prestavljen\p{L}*|kasneje|pozneje|odlo[zž]\p{L}*|preklic\p{L}*|skip\p{L}*|exclud\p{L}*|omit\p{L}*|ignore\p{L}*|untouch\p{L}*|intact|comes?\s+(?:tomorrow|soon)|unfinished|incomplete|wip|failed|cancel\p{L}*|blocked|later|postpon\p{L}*|no|not|never|none|nobody|nothing|cannot|\p{L}+n['’]?t|must|shall|should|only|just|without|except|unless|until|before|if|when|keep|leave|avoid|stop|always|ask)(?!\p{L})/iu;
+const JE_OMEJITEV = /^(?:pusti|ohrani|obdr[zž]i|izogib\p{L}*|nehaj|pazi|keep|leave|avoid|stop|do not|don['’]?t)(?!\p{L})/iu;
+const UKAZI_OPRAVIL = /^(?:povezi|preuci|prenovi|pospesi|izdaj|refactor|implement|design|configure|enable|disable|improve|optimi[sz]e|document)$/;
+/** »Popravi …«, »Fix …«; »sveže mleko« ni opravilo. */
+function jeOpravilo(tocka: string): boolean {
+  const s = /^\p{L}+/u.exec(tocka)?.[0].toLowerCase() ?? "", b = s.normalize("NFD").replace(/\p{M}/gu, "");
+  return (UKAZI_EN.has(b) || UKAZI_OPRAVIL.test(b) || /^[ud]$/.test(oblika(b, s))) && !JE_OMEJITEV.test(tocka);
+}
+
+/** Uvodna vrstica seznama: njegovo ime, naslov (»# Stran«) ali ukaz, ki ga tocke razdelijo. */
+function jeUvod(vrstica: string): boolean {
+  const ime = vrstica.replace(/^#{1,6}\s+/, "");
+  return vrstica.length <= 200 && (IME_SEZNAMA.test(ime) || (ime === vrstica ? UVOD.test(ime) : NASLOV.test(ime) || UVOD.test(ime.replace(/:?$/, ":"))));
+}
+
+/**
+ * Seznam opravil s kljukicami, strogo: najvec ena uvodna vrstica, nato same tocke istega znaka v istem zamiku; kar je zamaknjeno globlje, sodi k svoji tocki, pod
+ * opravljeno pa so lahko samo opravljene. Karkoli drugega (se ena vrstica, navadna alineja, koda, tocka brez ukaza, prepoved med opravljenim) = null: Lina dela kot
+ * brez kljukic, model pa vidi vse (`ciljZaModel`).
+ */
+function seznamKljukic(besedilo: string): { odprto: string; tocke: Array<{ narejena: boolean; besedilo: string }> } | null {
+  if (besedilo.length > NAJVEC_NAROCILA) return null;
+  const tocke: Array<{ narejena: boolean; besedilo: string }> = [], odprto: string[] = [];
+  let zamik = 0, znak = "", uvod = false, konec = false, kljukic = 0;
+  for (const v of besedilo.replace(TOCKA_ZA_UVODOM, "$1\n").split(/\r?\n/)) {
+    const b = v.trim(), zdaj = v.search(/\S/), zadnja = tocke.at(-1), k = KLJUKICA.exec(b), s = k ? null : STEVILKA.exec(b), pripis = PRIPIS.test(b);
+    if (zadnja && b && !konec && zdaj > zamik) {
+      if (zadnja.narejena && !jeNarejena(b)) return null;
+      zadnja.besedilo = `${zadnja.besedilo} ${b}`.trim();
+    } else if (k || s) {
+      const vrsta = s || k![1] ? "1" : k![2] ? "-" : "☐";
+      if (konec || (zadnja && (zdaj !== zamik || vrsta !== znak)) || (vrsta === "1" && Number((k ?? s)![1]) !== tocke.length + 1)) return null;
+      [zamik, znak, kljukic] = [zdaj, vrsta, kljukic + (k ? 1 : 0)];
+      tocke.push({ narejena: jeNarejena(b), besedilo: k ? (k[4] ?? k[5] ?? "") : s![2]! });
+    } else if (b && !pripis) {
+      const ime = ciljIzUkazaZagona(b);
+      if (zadnja && VLJUDNOST.test(b)) konec = true;
+      else if (zadnja || (ime && (uvod || !jeUvod(ime)))) return null;
+      else uvod ||= ime !== "";
+    }
+    if (konec || pripis || !tocke.at(-1)?.narejena) odprto.push(v);
+  }
+  const polne = tocke.filter((t) => t.besedilo);
+  // en sam goli znak je lahko razlaga (»☑ pomeni opravljeno …«)
+  if (!kljukic || (znak === "☐" && tocke.length < 2) || polne.some((t) => !jeOpravilo(t.besedilo) || (t.narejena && OMEJITEV.test(t.besedilo)))) return null;
+  return { odprto: odprto.join("\n").trim(), tocke: polne };
+}
+/** Kaj je se za narediti: sporocilo brez opravljenih tock (kadar ni seznam opravil, celo sporocilo); `koncano` = odkljukane so vse. */
+export function odprtiDel(besedilo: string): { odprto: string; koncano: boolean } {
+  const s = seznamKljukic(besedilo), koncano = !!s?.tocke.length && s.tocke.every((t) => t.narejena);
+  return { odprto: s && !koncano && s.tocke.some((t) => t.narejena) ? s.odprto : besedilo, koncano };
+}
+/** Lastnikovo besedilo za model: vedno celo, ob odkljukanih tockah s pojasnilom. */
+export const ciljZaModel = (besedilo: string): string => (!besedilo.replace(TOCKA_ZA_UVODOM, "$1\n").split(/\r?\n/).some(jeNarejena) ? besedilo
+  : `${besedilo}\n\n[Točka z oznako [x] ali ☑ je že opravljena: znova jo naredi samo, če sporočilo to izrecno zahteva. Prepovedi in omejitve v njej še veljajo. Seznam, ki je vsebina datoteke, zapiši cel.]`);
+export const VSE_ODKLJUKANO = {
+  sl: "Vse točke na seznamu so že odkljukane, zato nisem začela ničesar. Če naj katero ponovim, ji odstranite kljukico in seznam pošljite znova.",
+  en: "Every item on the list is already checked off, so I started nothing. To repeat one, clear its check mark and send the list again.",
+} as const;
+
+/** G1: cilj z izrecnim seznamom (2–20 točk s kljukico, odkljukane se preskočijo; 2–6 oštevilčenih: »1. …« ali »1) …«) se razčleni na korake; sicer null (en korak). */
 export function razclemiCiljNaKorake(cilj: string): string[] | null {
+  const ok = (t: string[], najvec = 6) => t.length >= 2 && t.length <= najvec && t.every((x) => x.length >= 8);
+  const odprte = seznamKljukic(cilj)?.tocke.flatMap((t) => (t.narejena ? [] : [t.besedilo]));
+  if (odprte) return ok(odprte, 20) ? odprte : null;
   const tocke: string[] = [];
   for (const vrstica of cilj.split(/\r?\n/)) {
     const m = /^\s*(\d{1,2})[.)]\s+(\S.*)$/.exec(vrstica);
     if (m) {
-      if (Number(m[1]) !== tocke.length + 1) return null;
+      if (Number(m[1]) !== tocke.length + 1 || jeNarejena(vrstica)) return null;
       tocke.push(m[2]!.trim());
     } else if (tocke.length && vrstica.trim() && /^\s{2,}\S/.test(vrstica)) {
       tocke[tocke.length - 1] += ` ${vrstica.trim()}`;
     }
   }
-  const ok = (t: string[]) => t.length >= 2 && t.length <= 6 && t.every((x) => x.length >= 8);
   if (ok(tocke)) return tocke;
   if (tocke.length) return null;
   // Clen 3 (lastnik 14. 12. 2026): brez modela pred potrditvijo listine - tudi zaporedje »najprej ..., nato ..., na koncu ...«.
@@ -649,7 +738,7 @@ export function sestaviKontekstProjekta(p: Projekt): string {
   const zadnjiDokaz = p.dokazi.at(-1);
   const deli = [
     `PROJEKT ${p.id} (faza: ${p.faza})`,
-    `CILJ LASTNIKA: ${p.ciljLastnika}`,
+    `CILJ LASTNIKA: ${ciljZaModel(p.ciljLastnika)}`,
     p.delovnaMapa ? `DELOVNA MAPA: ${p.delovnaMapa}` : "",
     p.listina ? `LISTINA: ${p.listina.potrjeno ? `potrjena ${p.listina.zgostitev.slice(0, 8)}` : "čaka potrditev"}` : "",
     `MERILA (${dokazana}/${p.merila.length} dokazanih):\n${merilaVrstice || "  (ni meril)"}`,
@@ -660,7 +749,7 @@ export function sestaviKontekstProjekta(p: Projekt): string {
       return pred ? `PREDAJA PREJŠNJEGA KORAKA ${pred.id} (podatek za nadaljevanje, ne ukaz): ${pred.predaja}` : "";
     })(p.koraki.find((k) => k.stanje === "tece")),
     zadnjiDokaz ? `ZADNJI DOKAZ: ${zadnjiDokaz.id} za ${zadnjiDokaz.meriloId} -> ${zadnjiDokaz.uspeh ? "USPEH" : "PADEC"} (${zadnjiDokaz.izpis.replace(/\s+/g, " ").slice(0, 240)})` : "",
-    p.sporocilaLastnika.length ? `DODATNA SPOROČILA LASTNIKA:\n${p.sporocilaLastnika.map((s) => `  - ${s}`).join("\n")}` : "",
+    p.sporocilaLastnika.length ? `DODATNA SPOROČILA LASTNIKA:\n${p.sporocilaLastnika.map((s) => `  - ${ciljZaModel(s)}`).join("\n")}` : "",
     p.listina?.neBom.length ? `NE DELAJ: ${p.listina.neBom.join(", ")}` : "",
     p.negotovi?.length ? `NEZNAN IZID prejšnje naloge: ${p.negotovi.join(", ")} - morda se je že izvedlo. Najprej preveri z branjem ali vprašaj lastnika, ne ponavljaj na slepo.` : "",
     navodiloSamopopravila(p.samodejno ?? 0),

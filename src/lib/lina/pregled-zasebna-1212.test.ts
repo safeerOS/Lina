@@ -49,7 +49,7 @@ describe("pregled zasebne veje 2.4-2.10 (izvor)", () => {
     assert.match(b("./svetovalec.server.ts"), /"--chdir", cwd, "--", prava/);
     // nadomestek brain (brez naslova) ne gre v izluscenje: pravi model ali vodja svetovalec (19. 12. 2026)
     assert.match(b("./asistent-pogovor.server.ts"), /\(izbran \|\| vodja\) && jeKoledarskaNamera/);
-    assert.match(b("./asistent-pogovor.server.ts"), /callProvider\(\{ \.\.\.izbran, text: novo, system: navodiloIzluscenja/);
+    assert.match(b("./asistent-pogovor.server.ts"), /callProvider\(\{ \.\.\.izbran, text: zaUkaz, system: navodiloIzluscenja/);
     assert.match(b("./live/telefon-lokalni.ts"), /prekinitev med pripravo pozdrava/);
     // stikali proti branju datotek iz besedila morata ostati (pregled: noben test ju ni preverjal)
     assert.match(b("./svetovalec.server.ts"), /CLAUDE_CODE_DISABLE_FILE_MENTIONS = "1"/);
