@@ -66,6 +66,6 @@ test("krog 5: listina - sporocilo, na katero se veze ponujena listina, dobi ozna
   const vir = readFileSync(new URL("./asistent-pogovor.server.ts", import.meta.url), "utf8");
   const zapis = vir.slice(vir.indexOf("function dodajVPogovor("), vir.indexOf("export async function zapisiLokalniUkaz"));
   // ista svezina za oznako in za zapomniListino; cas vezave je cas zadnjega Lininega sporocila
-  assert.match(zapis, /const vezana = ponudba !== undefined && Date\.now\(\) - ponudba\.od <= ROK_PONUDBE_ZAPISA_MS;\s*const oznacena = oznaciCakajoce\(nova, vezana\);/);
-  assert.match(zapis, /if \(vezana\) await \(await import\("\.\/listina-pogovor\.server\.ts"\)\)\.zapomniListino\(root, \{ projekt: ponudba\.projekt, zgostitev: ponudba\.zgostitev, linaCas \}\)/);
+  assert.match(zapis, /const vezana = veljavna && zadnja !== undefined && zadnja\.besedilo\.includes\(ponudba\.projekt\);\s*const oznacena = oznaciCakajoce\(nova, vezana\);/);
+  assert.match(zapis, /if \(vezana\) await \(await import\("\.\/listina-pogovor\.server\.ts"\)\)\.zapomniListino\(root, \{ projekt: ponudba\.projekt, zgostitev: ponudba\.zgostitev, linaCas: zadnja!\.cas \}\)/);
 });

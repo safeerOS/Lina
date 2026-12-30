@@ -49,7 +49,13 @@ export function premostiPotrditevMcp(root: string, ukaz: UkazMcp, vprasanje: str
     if (r.dovoli && r.kdo === "lastnik") {
       await pocakajPremislek(root, ukaz);
       const u = potrdiCakajociMcp(root, ukaz);
-      if (u) await izvediLokalniUkaz(root, u, moje.odv).catch(() => undefined);
+      if (!u) return;
+      const iz = await izvediLokalniUkaz(root, u, moje.odv).catch(() => undefined);
+      // naloga pripravi listino, ki jo lastnik potrdi z »da«: sporocilo z njo mora v pogovor, kot po frazi
+      if (iz && u.vrsta === "naloga_mcp") {
+        const { zapisiLokalniUkaz } = await import("./asistent-pogovor.server.ts");
+        await zapisiLokalniUkaz(root, u, "Dovoljeno na kartici: naloga zunanjega pomočnika", iz).catch(() => undefined);
+      }
       return;
     }
     if (!r.dovoli) umakniPotrditevMcp(root, ukaz);

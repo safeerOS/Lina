@@ -8,12 +8,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, afterEach, describe, it, mock } from "node:test";
 import { setupOwner } from "./auth.server.ts";
-import { asistentPogovor, dodajSporociloLine, IZVOR_ZUNANJEGA_POMOCNIKA, preberiZgodovino } from "./asistent-pogovor.server.ts";
+import { asistentPogovor, dodajSporociloLine, IZVOR_ZUNANJEGA_POMOCNIKA, preberiZgodovino, zapisiLokalniUkaz, zazeniNalogoZunanjegaPomocnika } from "./asistent-pogovor.server.ts";
 import { NAJVEC_NALOGE, ORODJA_MCP, orodjaZaVlogo, razberiKlic, type KlicMcp } from "./lina-mcp.ts";
 import { izvediKlicMcp, type OdvMcp } from "./lina-mcp-izvedba.server.ts";
 import { izvediLokalniUkaz, lokalniUkazIzBesedila } from "./lokalni-ukazi.server.ts";
 import { orkestrator } from "./orkestrator.server.ts";
 import { preberiProjekt, seznamProjektov } from "./projekt.server.ts";
+import * as S from "./vprasanja-agentov.server.ts";
 
 const NALOGA = "Preglej dnevnik gradnje in povzemi napake.";
 const SPOROCILO_ZAGONA = "Pripravila sem projekt p-0000000000000000 v mapi /skrivna/mapa. Cilj: tajna vsebina.";
@@ -241,4 +242,59 @@ describe("naroci_nalogo: prava pot naloge (pogovor -> projekt)", () => {
       if (prej === undefined) delete process.env.HOME; else process.env.HOME = prej;
     }
   });
+});
+
+describe("naroci_nalogo: ponudba listine se veze samo na sporocilo, ki jo pokaze", () => {
+  async function okolje(delo: (r: string, token: string) => Promise<void>) {
+    const koren0 = await koren();
+    const [r, dom] = [path.join(koren0, "d"), path.join(koren0, "h")];
+    for (const m of [r, dom]) await mkdir(m, { recursive: true });
+    const prej = process.env.HOME;
+    process.env.HOME = dom;
+    try {
+      await delo(r, await setupOwner("geslo-test-1234", r));
+    } finally {
+      if (prej === undefined) delete process.env.HOME; else process.env.HOME = prej;
+    }
+  }
+  const faza = async (r: string) => (await preberiProjekt(r, (await seznamProjektov(r, []))[0]!.id))!.faza;
+  /** Linino vprasanje o necem drugem, po isti poti zapisa kot vsak odgovor v pogovoru. */
+  const drugoVprasanje = (r: string) => zapisiLokalniUkaz(r, { vrsta: "sporocilo", besedilo: "" }, "luč", { ok: true, rezultat: "Ali naj prižgem luč?" });
+  async function dovoliNaKartici(r: string) {
+    const l = lazno();
+    l.odv.sporociLastniku = (root, b) => dodajSporociloLine(root, b, { izVirov: true });
+    l.odv.zadnjeLinino = undefined;
+    l.odv.zazeniNalogoMcp = undefined;
+    assert.equal((await poklici(r, l, "naroci_nalogo", { naloga: NALOGA })).koda, "caka_potrditev");
+    const v = S.stanjeVprasanjZaRoot(r).vprasanja.find((x) => x.vrsta === "mcp" && x.stanje === "caka")!;
+    await new Promise((ok) => setTimeout(ok, 2100));
+    await S.odgovoriNaVprasanje(r, v.id, "dovoli", v.zgostitev, "lastnik");
+    for (let i = 0; i < 500; i++) {
+      // kartica listine nastane sele, ko je ponudba vezana na sporocilo v pogovoru
+      if (S.stanjeVprasanjZaRoot(r).vprasanja.some((x) => x.vrsta === "listina" && x.stanje === "caka") && (await preberiZgodovino(r)).some((x) => /Pripravila sem projekt p-/.test(x.besedilo))) return;
+      await new Promise((ok) => setTimeout(ok, 10));
+    }
+    assert.fail("po dovoljenju na kartici listine v pogovoru ni");
+  }
+
+  it("po kartici »da« na nepovezano vprasanje listine ne potrdi", () => okolje(async (r, token) => {
+    await dovoliNaKartici(r);
+    await drugoVprasanje(r);
+    await asistentPogovor("da", token, r);
+    assert.equal(await faza(r), "cakam-listino");
+  }));
+
+  it("po kartici »da« takoj za sporocilom z listino projekt potrdi", () => okolje(async (r, token) => {
+    await dovoliNaKartici(r);
+    const o = await asistentPogovor("da", token, r);
+    assert.match(o.zgodovina.at(-1)!.besedilo, /Listino sem potrdila/);
+    assert.notEqual(await faza(r), "cakam-listino");
+  }));
+
+  it("ponudba, ki je nihce ni zapisal, se ne veze na sporocilo brez ID projekta", () => okolje(async (r, token) => {
+    assert.equal((await zazeniNalogoZunanjegaPomocnika(r, NALOGA)).ok, true);
+    await drugoVprasanje(r);
+    await asistentPogovor("da", token, r);
+    assert.equal(await faza(r), "cakam-listino");
+  }));
 });

@@ -451,7 +451,10 @@ async function dodajVPogovor(root: string, nova: SporociloAsistenta[], odlocitev
   return vVrstiPogovora(root, async () => {
     // listina se veze po casu zadnjega Lininega sporocila (spodaj): oznako dobi isto sporocilo, ne samo tisto z vabilom v besedilu
     const ponudba = ponujenaListina.get(root);
-    const vezana = ponudba !== undefined && Date.now() - ponudba.od <= ROK_PONUDBE_ZAPISA_MS;
+    // samo na sporocilo, ki projekt pokaze (njegov ID): »da« na drugo vprasanje ne sme potrditi nevidene listine
+    const veljavna = ponudba !== undefined && Date.now() - ponudba.od <= ROK_PONUDBE_ZAPISA_MS;
+    const zadnja = [...nova].reverse().find((x) => x.vloga === "lina");
+    const vezana = veljavna && zadnja !== undefined && zadnja.besedilo.includes(ponudba.projekt);
     const oznacena = oznaciCakajoce(nova, vezana);
     const { zgodovina, napaka } = await zapisiNova(root, oznacena, zasebno);
     if (napaka !== undefined) {
@@ -463,10 +466,9 @@ async function dodajVPogovor(root: string, nova: SporociloAsistenta[], odlocitev
     }
     // v isti vrsti, s casi sporocil in samo, ce je izmenjava v pogovoru: izbris pogovora ali umik izmenjave zapis vedno najde
     if (spomin) await zapisiIzmenjavo(root, spomin[0], spomin[1], [casSporocila("lastnik"), casSporocila("lina")], zasebno === undefined ? undefined : !zasebno);
-    const linaCas = [...oznacena].reverse().find((x) => x.vloga === "lina")?.cas;
-    if (ponudba && linaCas) {
+    if (ponudba && (!veljavna || vezana)) {
       ponujenaListina.delete(root);
-      if (vezana) await (await import("./listina-pogovor.server.ts")).zapomniListino(root, { projekt: ponudba.projekt, zgostitev: ponudba.zgostitev, linaCas }).catch(() => undefined);
+      if (vezana) await (await import("./listina-pogovor.server.ts")).zapomniListino(root, { projekt: ponudba.projekt, zgostitev: ponudba.zgostitev, linaCas: zadnja!.cas }).catch(() => undefined);
     }
     return zgodovina;
   });
