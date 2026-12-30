@@ -21,6 +21,8 @@ import { resolveDataDir } from "./store.server.ts";
 import { pozabiTrajnoStanje, zabeleziZdravjePrijave, zdravjePrijave, type ZdravjePrijave } from "./google-prijava-stanje.ts";
 import { medOdjavo, obnoviObicajno, poNoviPrijavi, potrdiNeznanKljuc, prekliciTrajno, stanjeTrajne, trajnaTece, ustaviTrajno, uvoziTrajno, vrstaPrijave, vzpostaviTrajno, zetonUporabnika, type StanjeTrajne } from "./google-trajna-prijava.server.ts";
 import { klicTece } from "./aktivni-klic.ts";
+import { googleNeUporabljam } from "./google-ne-uporabljam.server.ts";
+import { prejetaPrijavaVertex } from "./keys.server.ts";
 
 /**
  * Googlov racun Line (lastnik 11. 11. 2026): en gumb, privzeti brskalnik, gcloud v Lini lastni mapi, dovoljenje za
@@ -46,6 +48,10 @@ export type StanjeGoogleRacuna = {
   /** Ob trajni prijavi uporabnikove ni ali ne velja: gumb za prijavo brez »Pozabi«. */
   obnoviObicajno: boolean;
   trajna: StanjeTrajne;
+  /** Racunalnik nima lastne prijave in dela s prijavo, prejeto s telefona (lastnik 27. 12. 2026); potekla se obnovi na telefonu. */
+  prejeta: boolean;
+  /** Odlocitev »Googla ne uporabljam«: potekla ali manjkajoca prijava ni napaka (googleTezava). */
+  neUporabljam: boolean;
 };
 
 export type StanjePreverbe = "mirno" | "tece" | "deluje" | "napaka";
@@ -95,9 +101,9 @@ let zadnjiPoskus = 0;
  * Vertex (slepi pregled 3: uporabnik brez Vertexa ne dobi obvestila zaradi stare prijave drugega orodja). Potekle prijave ne
  * preverjamo znova (kot pregled A5): spremeni jo nova prijava ali prvi uspesen klic Vertex.
  */
-async function preveriZdravje(root: string): Promise<void> {
+async function preveriZdravje(root: string, prejeta: boolean): Promise<void> {
   if (zdravjePrijave() !== "neznano" || Date.now() - zadnjiPoskus < ODMOR_PREVERBE_MS) return;
-  if (!adcDatotekaLine(root)) return;
+  if (!adcDatotekaLine(root) && !prejeta) return;
   zadnjiPoskus = Date.now();
   // vertexAccessToken zabelezi zdravje sam (deluje, manjka, potekla); omrezna napaka ni potekla prijava. Pocasen Google stanja ne
   // zadrzi (tudi po »Preklici«): kartica ga ob neznanem zdravju prebere znova.
@@ -109,7 +115,8 @@ export async function stanjeGoogleRacuna(token: string | null, dir?: string): Pr
   await requireOwner(token, root);
   const prijava = prijavaPoUspehu(root);
   // med vzpostavljanjem trajne prijave bi ista zahteva za zeton zadrzala odgovor in s tem gumb »Preklici«
-  if (prijava.faza !== "caka" && !trajnaTece()) await preveriZdravje(root);
+  const prejeta = (await prejetaPrijavaVertex(root).catch(() => null)) !== null;
+  if (prijava.faza !== "caka" && !trajnaTece()) await preveriZdravje(root, prejeta);
   const trajna = await stanjeTrajne(root);
   // »Prijava deluje« velja, dokler je zadnji znani izid prijave uspeh (slepi pregled 1: kasnejsi potek se mora pokazati).
   if (preverba === "deluje" && zdravjePrijave() !== "deluje") preverba = "mirno";
@@ -127,6 +134,8 @@ export async function stanjeGoogleRacuna(token: string | null, dir?: string): Pr
     trajniKljuc: existsSync(potTrajne(root)),
     obnoviObicajno: obnoviObicajno(root),
     trajna,
+    prejeta,
+    neUporabljam: await googleNeUporabljam(root),
   };
 }
 

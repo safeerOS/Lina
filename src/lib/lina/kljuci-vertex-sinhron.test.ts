@@ -77,7 +77,9 @@ test("vertex: zapis telefona gre drugemu telefonu; izbira za klice, projekt in l
   const drugi = await b(dir, [], null);
   assert.deepEqual(drugi.zapisi.filter((z) => z.ponudnik === "vertex").map((z) => z.vrednost), [VREDNOST]);
   assert.equal(await readFile(path.join(dir, "kljuci.json"), "utf8"), KLICI, "kljuci.json se ne sme spremeniti");
-  assert.deepEqual(await activeBrain(dir), pred);
+  // lastnik 27. 12. 2026: racunalnik brez lastne prijave, na katerem je lastnik izbral Vertex, prejeto prijavo uporablja - s projektom iz
+  // zapisa (zeton in projekt sta prisla skupaj). Izbira, model in kljuci.json ostanejo nedotaknjeni (vertex-prejeta.test.ts).
+  assert.deepEqual(await activeBrain(dir), { ...pred, project: "projekt-telefona-1" });
   assert.equal((await slotiKljucev(dir)).sloti.vertex, VREDNOST);
   // na disku ni zetona v cistem besedilu; datoteki sta 0600
   for (const ime of ["kljuci-mozganov.json", "vertex-sinhron.json"]) {

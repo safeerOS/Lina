@@ -18,5 +18,7 @@ export async function nastaviGoogleNeUporabljam(ne: unknown, token: string | nul
   await requireOwner(token, root);
   const v = ne === true;
   await writeJson(root, DATOTEKA_GOOGLE_NE_UPORABLJAM, { ne: v });
+  // zastavica odloca, ali velja prijava, prejeta s telefona (prejetaPrijavaVertex): zeton prejsnje odlocitve ne sme ostati v pomnilniku
+  (await import("./adc.server.ts")).pozabiZeton();
   return { ne: v };
 }

@@ -1,6 +1,6 @@
 import { GoogleAuth } from "google-auth-library";
 import { adcDatotekaLine, adcUporabnika, potTrajne } from "./google-poti.server.ts";
-import { ADC_MANJKA, brezDostopa, PRIJAVA_POTEKLA, trajnaZavrnjena, vrstaNapakePrijave, zabeleziTrajnoZavrnjeno, zabeleziZdravjePrijave, zabeleziZetonStoritve } from "./google-prijava-stanje.ts";
+import { ADC_MANJKA, brezDostopa, PRIJAVA_POTEKLA, PRIJAVA_TELEFONA_POTEKLA, trajnaZavrnjena, vrstaNapakePrijave, zabeleziTrajnoZavrnjeno, zabeleziZdravjePrijave, zabeleziZetonStoritve } from "./google-prijava-stanje.ts";
 import { resolveDataDir } from "./store.server.ts";
 
 /**
@@ -17,6 +17,12 @@ async function izAdc(): Promise<PridobljenZeton> {
   // Lina lastna prijava (google-prijava) ima prednost; brez nje privzeti ADC uporabnika kot doslej.
   const root = resolveDataDir();
   const lastna = adcDatotekaLine();
+  if (lastna === null) {
+    // Brez lastne prijave: prijava, prejeta s telefona, ce jo lastnik tu uporablja (pogoji v prejetaPrijavaVertex). Dinamicen uvoz: keys.server uvaza ta modul.
+    const prejeta = await (await import("./keys.server.ts")).prejetaPrijavaVertex(root).catch(() => null); // neberljiva shramba: kot brez prejete
+    // Brez rezerve na prijavo drugega orodja (privzeti ADC): njen zeton bi sel s projektom iz zapisa telefona, iskanje pa v isti rok 5 s.
+    if (prejeta) return izPrejete(prejeta);
+  }
   if (lastna !== potTrajne(root)) return izDatoteke(lastna);
   const obicajna = adcUporabnika(root);
   if (brezDostopa() && obicajna) {
@@ -46,6 +52,41 @@ async function izDatoteke(lastna: string | null): Promise<PridobljenZeton> {
   const token = typeof got === "string" ? got : got?.token || "";
   const pretece = (client as { credentials?: { expiry_date?: number | null } }).credentials?.expiry_date;
   return { token, pretece: typeof pretece === "number" && Number.isFinite(pretece) ? pretece : null };
+}
+
+/** Odjemalec Line na telefonu (GoogleOAuth.kt, ID_ODJEMALCA): javen, brez skrivnosti. Velja za zapis prijave brez odjemalca. */
+const ODJEMALEC_TELEFONA = "292650165087-vqd78tu81h2o55i9vfa3uobs64m58hv4.apps.googleusercontent.com";
+const NASLOV_ZETONA = "https://oauth2.googleapis.com/token";
+type Izdajatelj = (telo: string) => Promise<{ status: number; telo: unknown }>;
+const praviIzdajatelj: Izdajatelj = async (telo) => {
+  const { httpsFetch } = await import("./providers.ts");
+  const o = await httpsFetch(NASLOV_ZETONA, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: telo }, ROK_ZETONA_MS);
+  return { status: o.status, telo: await o.json().catch(() => null) };
+};
+let izdajatelj = praviIzdajatelj;
+
+/** Samo za preizkuse: lazni izdajatelj zetonov namesto oauth2.googleapis.com. */
+export function nastaviIzdajateljaZaPreizkus(lazni: Izdajatelj | null): void {
+  izdajatelj = lazni ?? praviIzdajatelj;
+}
+
+/**
+ * Zeton iz prejete prijave: osvezitveni zeton je odsifriran samo tu, v pomnilniku, in gre samo Googlu (kot teloOsvezitve v
+ * GoogleOAuth.kt). Napaka nikoli ne nosi telesa zahteve ali odgovora. Samo invalid_grant pomeni potek (RFC 6749 5.2).
+ * shortcut: zamenjan osvezitveni zeton v odgovoru se ne shrani (Google ga ob osvezitvi ne menja); ce ga zacne, ga objavi telefon.
+ */
+async function izPrejete(p: { osvezitveni: string; odjemalec?: { id: string; skrivnost: string } }): Promise<PridobljenZeton> {
+  const telo = new URLSearchParams({ client_id: p.odjemalec?.id ?? ODJEMALEC_TELEFONA, refresh_token: p.osvezitveni, grant_type: "refresh_token" });
+  if (p.odjemalec) telo.set("client_secret", p.odjemalec.skrivnost);
+  const zacetek = Date.now();
+  const o = await izdajatelj(telo.toString()).catch(() => null);
+  if (!o) throw new Error("Googlov izdajatelj žetonov ni dosegljiv.");
+  const d = (o.telo ?? {}) as { access_token?: unknown; expires_in?: unknown; error?: unknown };
+  if (o.status === 200 && typeof d.access_token === "string" && d.access_token) {
+    return { token: d.access_token, pretece: typeof d.expires_in === "number" && d.expires_in > 0 ? zacetek + d.expires_in * 1000 : null };
+  }
+  if (d.error === "invalid_grant") throw new Error(PRIJAVA_TELEFONA_POTEKLA);
+  throw new Error(`Googlov izdajatelj žetonov je zahtevo zavrnil (${o.status}).`);
 }
 
 /** Zeton zivi samo v pomnilniku procesa, do dveh minut pred iztekom. */
@@ -246,7 +287,7 @@ export async function vertexAccessToken(
     // Naloga 71: potekla (zavrnjena, pokvarjena) in manjkajoca prijava imata vsaka svoje besedilo; omrezje ni napaka prijave.
     const vrsta = vrstaNapakePrijave(error);
     if (vrsta && rod === rodZetona) zabeleziZdravjePrijave(vrsta);
-    if (vrsta === "potekla") throw new Error(PRIJAVA_POTEKLA);
+    if (vrsta === "potekla") throw new Error(error instanceof Error && error.message === PRIJAVA_TELEFONA_POTEKLA ? PRIJAVA_TELEFONA_POTEKLA : PRIJAVA_POTEKLA);
     if (vrsta === "manjka") throw new Error(ADC_MANJKA);
     throw new Error("Prijava Google Cloud ni uspela.");
   } finally {

@@ -5,7 +5,8 @@ import path from "node:path";
 import { obnoviOsvezevanjePoMenjavi, pozabiZeton } from "./adc.server.ts";
 import { requireOwner } from "./auth.server.ts";
 import { callProvider, gcpLocation, gcpProject, hideSecret, PRAZEN_ODGOVOR, razlogVzroka, type RezultatPonudnika } from "./providers.ts";
-import { PONUDNIKI_KLJUCEV, sestaviVertex, type PonudnikKljuca, type Sloti } from "./kljuci-mozganov.ts";
+import { PONUDNIKI_KLJUCEV, razberiVertex, sestaviVertex, type PonudnikKljuca, type PrijavaVertex, type Sloti } from "./kljuci-mozganov.ts";
+import { zabeleziZdravjePrijave } from "./google-prijava-stanje.ts";
 import { normirajNaslov } from "./lastni-streznik.ts";
 import { OMNIROUTE_NE_TECE, OMNIROUTE_PRIVZETI_NASLOV, veljavenNaslovOmniroute } from "./omniroute.ts";
 import { imaPosixDovoljenja } from "./platforma.server.ts";
@@ -371,7 +372,8 @@ async function pogledPonudnikov(root: string): Promise<{
       continue;
     }
     if (provider === "vertex") {
-      if (zapis.project) shranjeni.push({ provider, namig: null, model, modeli, projekt: zapis.project });
+      // prikaz kaze projekt, ki ga klici res uporabijo (ob prejeti prijavi projekt zapisa)
+      if (zapis.project) shranjeni.push({ provider, namig: null, model, modeli, projekt: (await prejetaPrijavaVertex(root).catch(() => null))?.projekt ?? zapis.project });
       continue;
     }
     const skrivnost = skrivnostZapisa(provider, zapis, kljuc);
@@ -535,7 +537,7 @@ async function readBrainOsnova(root: string): Promise<BrainPublic> {
   }
   if (!saved || !isProvider(saved.provider) || saved.provider === "nvidia") return emptyBrain();
   if (saved.provider === "omniroute" && saved.klici !== true) return emptyBrain();
-  if (saved.provider === "vertex") return publicVertex(saved);
+  if (saved.provider === "vertex") return publicVertex({ ...saved, project: (await prejetaPrijavaVertex(root).catch(() => null))?.projekt ?? saved.project });
   const secret = decrypt(saved, await masterKey(root));
   return {
     provider: saved.provider,
@@ -723,8 +725,35 @@ export async function naslovOmniroute(dir?: string): Promise<string | null> {
  * NALOGA-35: kljuci za mozgane, kot jih vidi uskladitev med napravami (en »slot« na ponudnika = zapis v ponudniki.json oz. kljuci.json).
  * Samo ponudniki s kljucem API (PONUDNIKI_KLJUCEV); naslov, projekt in OmniRoute ostanejo lokalni.
  */
-/** Prijava Vertex, prejeta z uskladitvijo (sifrirana z glavnim kljucem, 0600). Racunalnik jo hrani in daje telefonom; sam je se ne uporablja. */
+/** Prijava Vertex, prejeta z uskladitvijo (sifrirana z glavnim kljucem, 0600). Racunalnik jo hrani, daje telefonom in jo brez lastne prijave uporablja sam (prejetaPrijavaVertex). */
 export const DATOTEKA_VERTEX_SINHRON = "vertex-sinhron.json";
+
+/**
+ * Lastnik 27. 12. 2026 (»Mozgani bi se morali preko samsunga sinhronizirati«): prejeta prijava, ki jo ta racunalnik uporablja za klice
+ * Vertex, sicer null. Samo branje; odsifrirana vrednost zivi le v vrnjenem predmetu. Pogoji (vsi):
+ * - racunalnik nima lastne prijave (ta ima prednost),
+ * - lastnik je NA TEM racunalniku izbral Vertex za klice ali asistentko (uskladitev te izbire nikoli ne nastavi, B9) - prazno mesto
+ *   se s prijavo telefona zapolni samo (zaUporabo), zato samo zapis v datoteki ni lastnikova potrditev,
+ * - odlocitev »Googla ne uporabljam« ni vklopljena.
+ * Odjava na telefonu (grob) datoteko izprazni (uporabiSlote) in prijava tu takoj neha veljati.
+ */
+export async function prejetaPrijavaVertex(dir?: string): Promise<PrijavaVertex | null> {
+  const root = resolveDataDir(dir);
+  const zapis = await readJsonFile<KeyFile>(root, DATOTEKA_VERTEX_SINHRON).catch(() => null);
+  if (!zapis?.ciphertext) return null;
+  const { adcDatotekaLine } = await import("./google-poti.server.ts");
+  if (adcDatotekaLine(root) !== null) return null;
+  const izbira = [(await readFileState(root).catch(() => null))?.provider, (await readJsonFile<PonudnikiFile>(root, PONUDNIKI_DATOTEKA).catch(() => null))?.pogovor?.provider];
+  if (!izbira.includes("vertex")) return null;
+  if (await (await import("./google-ne-uporabljam.server.ts")).googleNeUporabljam(root)) return null;
+  return razberiVertex(decrypt(zapis, await masterKey(root)));
+}
+
+/** Projekt za klic Vertex: ob prejeti prijavi njen projekt (zeton in projekt sta prisla skupaj in na telefonu delujeta), sicer shranjeni. */
+async function projektVertex(root: string, shranjen: string | undefined): Promise<string> {
+  const projekt = (await prejetaPrijavaVertex(root))?.projekt ?? shranjen;
+  return projekt ? gcpProject(projekt) : "";
+}
 
 /** Lastna prijava Google te naprave (datoteka ADC v mapi Line) kot vrednost zapisa za uskladitev. */
 async function lastnaPrijavaVertex(root: string, projekt: string | undefined): Promise<{ stanje: "ni" | "neznana" } | { stanje: "je"; vrednost: string }> {
@@ -814,6 +843,9 @@ export async function uporabiSlote(spremembe: Partial<Record<PonudnikKljuca, { p
         }
         await writeJson(root, DATOTEKA_VERTEX_SINHRON, s.novo === null ? {} : encrypt(s.novo, kljuc));
         await lock(path.join(root, DATOTEKA_VERTEX_SINHRON));
+        // odjava na telefonu ali druga prijava: zeton stare prijave v pomnilniku in veriga osvezitev ne smeta ziveti naprej
+        pozabiZeton();
+        zabeleziZdravjePrijave("neznano");
         zapisanVertex = true;
         continue;
       }
@@ -892,7 +924,7 @@ export async function activeBrain(
     // Brezplacen zapis: samo kljuc istega ponudnika in placljivi privzeti model. Tuj kljuc iz okolja ne pride v postev.
     if (jeBrezplacenModel(saved.model || "")) {
       if (saved.provider === "vertex") {
-        const project = saved.project ? gcpProject(saved.project) : "";
+        const project = await projektVertex(root, saved.project);
         if (!project) return null;
         return {
           provider: "vertex",
@@ -908,7 +940,7 @@ export async function activeBrain(
       return { provider: saved.provider, model: DEFAULT_BRAIN_MODELS[saved.provider], key };
     }
     if (saved.provider === "vertex") {
-      const project = saved.project ? gcpProject(saved.project) : "";
+      const project = await projektVertex(root, saved.project);
       if (!project) return null;
       return {
         provider: "vertex",
@@ -946,7 +978,9 @@ export async function checkBrain(
   // Preverba prijave Google Cloud je trenutek (ponovne) prijave: stari zeton ne sme odgovoriti namesto novega racuna.
   if (provider === "vertex") pozabiZeton();
   if (provider === "vertex") {
-    const project = gcpProject(input.project ?? saved?.project);
+    // ob prejeti prijavi velja projekt zapisa (kot pri klicih): preverba z drugim projektom bi preverjala nekaj, cesar klici ne uporabijo
+    const vnesen = input.project ?? saved?.project;
+    const project = await projektVertex(root, typeof vnesen === "string" ? vnesen : undefined);
     const location = gcpLocation(input.location ?? saved?.location);
     if (!project) return { ok: false, sporocilo: "Vpišite ID projekta Google Cloud." };
     // Trajna prijava je vezana na shranjeni projekt; z drugim bi Google klic zavrnil in lastnik bi iskal napako v pravicah.
@@ -1089,7 +1123,7 @@ export async function pogovorBrain(
   if (!model) return null;
   try {
     if (pogovor.provider === "vertex") {
-      const project = zapis.project ? gcpProject(zapis.project) : "";
+      const project = await projektVertex(root, zapis.project);
       return project ? { provider: "vertex", model, key: "", project, location: gcpLocation(zapis.location) } : null;
     }
     if (pogovor.provider === "omniroute") {
@@ -1126,7 +1160,7 @@ export async function kandidatiAsistentke(dir?: string): Promise<{ rocni: boolea
     try {
       let osnova: { key: string; project?: string; location?: string; naslov?: string } | null = null;
       if (provider === "vertex") {
-        const project = zapis.project ? gcpProject(zapis.project) : "";
+        const project = await projektVertex(root, zapis.project);
         osnova = project ? { key: "", project, location: gcpLocation(zapis.location) } : null;
       } else if (provider === "omniroute" || provider === "custom") {
         const n = provider === "omniroute" ? veljavenNaslovOmniroute(zapis.naslov) : normirajNaslov(zapis.naslov);

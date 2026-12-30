@@ -155,6 +155,8 @@ async function zeton(auth: GoogleAuth): Promise<string> {
  * vloga racuna storitve ne zadosca. shortcut: ob trajni prijavi brez predpomnjenja (redki klici), ce bo klicev vec, ga dodaj.
  */
 export async function zetonUporabnika(root: string): Promise<string> {
+  // prijava, prejeta s telefona, je samo za klice Vertex: racuna storitve, kljucev in projektov Lina z njo ne ureja
+  if (!adcDatotekaLine(root) && (await (await import("./keys.server.ts")).prejetaPrijavaVertex(root).catch(() => null))) throw new Error(ADC_MANJKA);
   if (adcDatotekaLine(root) !== potTrajne(root)) return vertexAccessToken();
   const obicajna = adcUporabnika(root);
   // prijava drugega orodja na racunalniku ni prijava v Lino: brez Linine tu ni nikogar

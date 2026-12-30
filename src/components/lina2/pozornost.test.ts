@@ -162,3 +162,15 @@ test("koncana ali ustavljena zanka, ki jo je lastnik skril, se v plosci ne steje
   assert.match(n, /\}, \[st\?\.faza, st\?\.cilj, st\?\.opis, st\?\.izid, koncanPrikaz\]\);/, "»Skrij« sprozi novo sporocilo plosci");
   assert.ok(n.indexOf("const [koncanPrikaz, setKoncanPrikaz]") < n.indexOf("onStanje?.("), "stanje je doloceno pred ucinkom, ki ga bere");
 });
+
+test("Google: kartica in obvestilo uporabljata isti pogoj googleTezava (zastavica »Googla ne uporabljam« ni napaka); potekla prijava s telefona ima svoje besedilo", () => {
+  const plosca = readFileSync(new URL("./pozornost.tsx", import.meta.url), "utf8");
+  const obvestilo = readFileSync(new URL("../google-prijava.tsx", import.meta.url), "utf8");
+  assert.match(plosca, /setGoogle\(googleTezava\(s\)/);
+  assert.match(obvestilo, /const tezava = !!s && googleTezava\(s\);/);
+  assert.match(plosca, /googleTelefon \? "pozGoogleTelefon" : "pozGoogle"/);
+  assert.match(obvestilo, /s\.prejeta \? "gpTelefonPotekla" : "gpPotekla"/);
+  const besedila = readFileSync(new URL("./besedila.ts", import.meta.url), "utf8") + readFileSync(new URL("../../lib/lina/besedila.ts", import.meta.url), "utf8");
+  for (const k of ["pozGoogleTelefon", "gpTelefonPotekla", "gpTelefonDeluje"]) assert.equal(besedila.split(`${k}:`).length - 1, 2, `${k} v sl in en`);
+  assert.doesNotMatch(besedila.match(/gpTelefonPotekla: "[^"]+"/g)!.join(" "), /gcloud|terminal/i);
+});

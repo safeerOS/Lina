@@ -6,10 +6,21 @@
 export const ADC_MANJKA = "Na tem računalniku ni prijave v Google. V Nastavitvah → Možgani kliknite »Prijava z Google«.";
 export const PRIJAVA_POTEKLA =
   "Prijava v Google je potekla. V Nastavitvah → Možgani kliknite »Prijava z Google«; Lina odpre Googlovo prijavo v brskalniku.";
+/** Lastnik 27. 12. 2026: racunalnik brez lastne prijave dela s prijavo, prejeto s telefona; ko jo Google zavrne, se obnovi na telefonu. */
+export const PRIJAVA_TELEFONA_POTEKLA =
+  "Prijava v Google, prejeta s telefona, je potekla. Na telefonu se v Lini pri možganih Google Cloud znova prijavite v Google; ali v Nastavitvah → Možgani na tem računalniku kliknite »Prijava z Google«.";
 
 /** Napaka prijave Google (manjka ali potekla): klicatelj jo pokaze uporabniku in mozgani poskusijo drug kljuc. */
 export function jeNapakaPrijave(sporocilo: string): boolean {
-  return sporocilo === ADC_MANJKA || sporocilo === PRIJAVA_POTEKLA;
+  return sporocilo === ADC_MANJKA || sporocilo === PRIJAVA_POTEKLA || sporocilo === PRIJAVA_TELEFONA_POTEKLA;
+}
+
+/**
+ * Ali Domov pokaze napako prijave (kartica in obvestilo, en pogoj za oba). Z odlocitvijo »Googla ne uporabljam« (lastnik 14. 12. 2026)
+ * potekla ali manjkajoca prijava ni napaka; do 27. 12. 2026 je to uposteval samo seznam povezav, kartica pa ne.
+ */
+export function googleTezava(s: { preverba: string; zdravje: ZdravjePrijave; neUporabljam?: boolean }): boolean {
+  return !s.neUporabljam && s.preverba !== "deluje" && (s.zdravje === "potekla" || s.zdravje === "manjka");
 }
 
 /** neznano = se ni bilo poskusa; manjka = ni datoteke; potekla = Google je prijavo zavrnil ali je datoteka pokvarjena. */
@@ -104,7 +115,7 @@ export function vrstaNapakePrijave(napaka: unknown): "manjka" | "potekla" | null
   if (typeof odgovor === "string" && /^(invalid_grant|invalid_client|unauthorized_client)$/.test(odgovor)) return "potekla";
   if (napaka instanceof SyntaxError) return "potekla";
   const sporocilo = napaka instanceof Error ? napaka.message : "";
-  if (sporocilo === PRIJAVA_POTEKLA || /invalid_grant|^Invalid JSON key file/i.test(sporocilo)) return "potekla";
+  if (sporocilo === PRIJAVA_POTEKLA || sporocilo === PRIJAVA_TELEFONA_POTEKLA || /invalid_grant|^Invalid JSON key file/i.test(sporocilo)) return "potekla";
   if (!sporocilo || sporocilo === ADC_MANJKA || /could not load the default credentials|application_default_credentials|enoent|no_adc/i.test(sporocilo)) {
     return "manjka";
   }
