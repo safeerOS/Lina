@@ -374,10 +374,14 @@ describe("naloga G3 V2: nestalni posnetki", { concurrency: 1 }, () => {
     assert.ok(naslovi.length >= 1, odgovor);
     const imenaPrej = await readdir(mapaZvoka(dir));
     const stalnih = imenaPrej.filter((ime) => ime.endsWith(".stalno")).length;
-    const nestalni = imenaPrej.filter((ime) => ime.endsWith(".wav") && !imenaPrej.includes(ime.replace(".wav", ".stalno")));
+    const kljucImena = (ime: string) => (ime.endsWith(".16k.wav") ? ime.slice(0, -8) : ime.slice(0, -4));
+    const stalniKljuci = new Set(imenaPrej.filter((ime) => ime.endsWith(".stalno")).map((ime) => ime.slice(0, -7)));
+    const jeNestalna = (ime: string) => ime.endsWith(".wav") && !stalniKljuci.has(kljucImena(ime));
     // Razred A (23. 11. 2026): odgovor se razreze na kose (G3c, meritev vodje 10. 11. 2026: prvi stavek posebej) in povzetek se
     // predpripravi med klicem (G4b): »Alba ne delamo iz materiala Oreh.«, »Na voljo je: Hrast, Jesen.«, »Ime je Ana Primer.«.
-    assert.equal(nestalni.length, 3);
+    assert.equal(imenaPrej.filter((ime) => jeNestalna(ime) && !ime.endsWith(".16k.wav")).length, 3);
+    // Nestalni posnetki so zdaj tudi z 16-kHz razlicico za pot telefona; vse skupaj gredo ven ob koncu klica.
+    const nestalni = imenaPrej.filter(jeNestalna);
     assert.equal((await handleZvokRequest(new Request(naslovi[0]), dir)).status, 200);
     assert.equal(steviloKlicevZZvokom(), 1);
 
@@ -385,7 +389,8 @@ describe("naloga G3 V2: nestalni posnetki", { concurrency: 1 }, () => {
     const imenaPotem = await readdir(mapaZvoka(dir));
     for (const ime of nestalni) assert.equal(imenaPotem.includes(ime), false, ime);
     assert.equal(imenaPotem.filter((ime) => ime.endsWith(".stalno")).length, stalnih);
-    assert.equal(imenaPotem.filter((ime) => ime.endsWith(".wav")).length, stalnih);
+    assert.equal(imenaPotem.filter((ime) => ime.endsWith(".wav") && !ime.endsWith(".16k.wav")).length, stalnih);
+    assert.equal(imenaPotem.filter((ime) => ime.endsWith(".16k.wav")).length, stalnih);
     assert.equal((await handleZvokRequest(new Request(naslovi[0]), dir)).status, 404);
     assert.equal(steviloKlicevZZvokom(), 0);
   });
@@ -408,7 +413,7 @@ describe("naloga G3 V2: nestalni posnetki", { concurrency: 1 }, () => {
     assert.equal(STAROST_NESTALNIH_MS, 10 * 60 * 1000);
     const izid = await pocistiZvok(dir);
     assert.equal(izid.pobrisanih, 1);
-    assert.deepEqual((await readdir(mapaZvoka(dir))).sort(), [`${stalni}.stalno`, `${stalni}.wav`].sort());
+    assert.deepEqual((await readdir(mapaZvoka(dir))).sort(), [`${stalni}.16k.wav`, `${stalni}.stalno`, `${stalni}.wav`].sort());
   });
 
   it("V2 casovnik cisti ob zagonu in zaustavitvi, ne samo ob novi sintezi", async () => {
@@ -436,7 +441,7 @@ describe("naloga G3 V2: nestalni posnetki", { concurrency: 1 }, () => {
     const svez = await pripraviZvok("Gospod Primer, hvala.", dir, { klic: "CA-KONEC" });
     assert.equal((await readdir(mapaZvoka(dir))).includes(`${svez}.wav`), true);
     ustaviCiscenjeZvoka(dir);
-    assert.deepEqual((await readdir(mapaZvoka(dir))).sort(), [`${stalni}.stalno`, `${stalni}.wav`].sort());
+    assert.deepEqual((await readdir(mapaZvoka(dir))).sort(), [`${stalni}.16k.wav`, `${stalni}.stalno`, `${stalni}.wav`].sort());
     assert.equal(pobrisiNestalneSinhrono(dir), 0);
   });
 
@@ -1586,7 +1591,7 @@ describe("naloga G3 meritve vodje: glas za odgovore modela", { concurrency: 1 },
     // Razred A (23. 11. 2026): nestalna sta dva posnetka - »Seveda.« (odgovor se razreze, prvi stavek posebej: G3c, meritev vodje
     // 10. 11. 2026; preostanek je stalni stavek iz kataloga, G4a) in predpripravljen »Ime je Ana Primer.« (G4b: material steje kot
     // povprasevanje, povzetek.ts imaPovprasevanje).
-    assert.equal(imena.filter((ime) => ime.endsWith(".wav")).length, stalnih + 2);
+    assert.equal(imena.filter((ime) => ime.endsWith(".wav") && !ime.endsWith(".16k.wav")).length, stalnih + 2);
   });
 
   it("priprava: ista mnozica se med klicem ne pripravlja znova, pripraviStalne z delno mnozico ne odznaci ostalih", async () => {

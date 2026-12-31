@@ -25,6 +25,7 @@ import {
   kljucZvoka,
   MEJA_SINTEZE,
   naslovGlasu,
+  pcm24VWav16,
   pcm24VWav8,
   pcmIzOdgovora,
   razdeliZaGlas,
@@ -203,6 +204,32 @@ describe("naloga G2 glas: pretvorba, kljuc, predpomnilnik", { concurrency: 1 }, 
     assert.equal(pcm24VWav8(Buffer.alloc(48000)).length, 44 + 16000);
   });
 
+  it("A2 PCM 24 kHz postane tudi WAV 16-bit mono 16 kHz z glavo RIFF (pot telefona, Live seja)", () => {
+    const pcm = Buffer.alloc(14);
+    [300, 600, 900, -300, -600, -900, 1234].forEach((v, i) => pcm.writeInt16LE(v, i * 2));
+    // 13 bajtov = 6 celi vzorci; 2:3 -> 4 izhodnih vzorcev na legah 0, 1.5, 3, 4.5.
+    const wav = pcm24VWav16(pcm.subarray(0, 13));
+    assert.equal(wav.length, 44 + 8);
+    assert.equal(wav.toString("ascii", 0, 4), "RIFF");
+    assert.equal(wav.readUInt32LE(4), 36 + 8);
+    assert.equal(wav.toString("ascii", 8, 16), "WAVEfmt ");
+    assert.equal(wav.readUInt32LE(16), 16);
+    assert.equal(wav.readUInt16LE(20), 1);
+    assert.equal(wav.readUInt16LE(22), 1);
+    assert.equal(wav.readUInt32LE(24), 16000);
+    assert.equal(wav.readUInt32LE(28), 32000);
+    assert.equal(wav.readUInt16LE(32), 2);
+    assert.equal(wav.readUInt16LE(34), 16);
+    assert.equal(wav.toString("ascii", 36, 40), "data");
+    assert.equal(wav.readUInt32LE(40), 8);
+    assert.equal(wav.readInt16LE(44), 300);
+    assert.equal(wav.readInt16LE(46), 750);
+    assert.equal(wav.readInt16LE(48), -300);
+    assert.equal(wav.readInt16LE(50), -750);
+    // 1 s zvoka: 24000 vzorcev -> 16000 vzorcev.
+    assert.equal(pcm24VWav16(Buffer.alloc(48000)).length, 44 + 32000);
+  });
+
   it("A3 kljuc je 32 hex znakov HMAC s soljo: brez soli ga iz besedila ni mogoce izracunati", () => {
     const sol = randomBytes(32);
     const kljuc = kljucZvoka(sol, "Hvala. Kako vam lahko pomagam?");
@@ -247,11 +274,16 @@ describe("naloga G2 glas: pretvorba, kljuc, predpomnilnik", { concurrency: 1 }, 
     // Tretjic iz predpomnilnika.
     assert.equal(await pripraviZvok("Zapisala sem mizo.", dir), a);
     assert.equal(glas.klici.length, 1);
-    const imena = await readdir(mapaZvoka(dir));
-    assert.deepEqual(imena, [`${a}.wav`]);
+    const imena = (await readdir(mapaZvoka(dir))).sort();
+    // S sintezo se zapišeta obe različici: 8 kHz za Twilio in 16 kHz za pot telefona.
+    assert.deepEqual(imena, [`${a}.16k.wav`, `${a}.wav`]);
     const wav = await readFile(path.join(mapaZvoka(dir), `${a}.wav`));
     assert.equal(wav.toString("ascii", 0, 4), "RIFF");
     assert.equal(wav.length, 44 + 1600);
+    const wav16 = await readFile(path.join(mapaZvoka(dir), `${a}.16k.wav`));
+    assert.equal(wav16.toString("ascii", 0, 4), "RIFF");
+    assert.equal(wav16.readUInt32LE(24), 16000);
+    assert.equal(wav16.length, 44 + 3200);
     assert.equal(steviloSintezVTeku(), 0);
   });
 

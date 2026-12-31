@@ -22,6 +22,7 @@ import {
   naslovGlasu,
   NAVODILO_SLOGA_HITREJE,
   oceniPosnetek,
+  pcm24VWav16,
   pcm24VWav8,
   pcmIzOdgovora,
   razdeliZaGlas,
@@ -384,6 +385,11 @@ function potWav(root: string, kljuc: string): string {
   return path.join(mapaZvoka(root), `${kljuc}.wav`);
 }
 
+function potWav16(root: string, kljuc: string): string {
+  if (!jeKljucZvoka(kljuc)) throw new Error("Neveljaven kljuc zvoka.");
+  return path.join(mapaZvoka(root), `${kljuc}.16k.wav`);
+}
+
 function potOznake(root: string, kljuc: string): string {
   if (!jeKljucZvoka(kljuc)) throw new Error("Neveljaven kljuc zvoka.");
   return path.join(mapaZvoka(root), `${kljuc}.stalno`);
@@ -436,6 +442,28 @@ async function zapisiAtomarno(root: string, kljuc: string, vsebina: Buffer): Pro
   }
 }
 
+async function zapisiAtomarno16(root: string, kljuc: string, vsebina: Buffer): Promise<void> {
+  const mapa = mapaZvoka(root);
+  await mkdir(mapa, { recursive: true, mode: 0o700 });
+  const tmp = path.join(mapa, `.${kljuc}.16k.${process.pid}.${randomBytes(4).toString("hex")}.tmp`);
+  const rocaj = await open(tmp, "wx", 0o600);
+  try {
+    await rocaj.writeFile(vsebina);
+    await rocaj.sync();
+  } catch (error) {
+    await rocaj.close().catch(() => undefined);
+    await unlink(tmp).catch(() => undefined);
+    throw error;
+  }
+  await rocaj.close();
+  try {
+    await zamenjajDatoteko(tmp, potWav16(root, kljuc));
+  } catch (error) {
+    await unlink(tmp).catch(() => undefined);
+    throw error;
+  }
+}
+
 /**
  * Ciscenje mape zvoka: nestalni posnetki, starejsi od 10 minut, gredo ven; ce je mapa vecja od meje,
  * gredo ven najstarejsi nestalni. Stalnih stavkov ne brise.
@@ -465,6 +493,8 @@ export async function pocistiZvok(
       continue;
     }
     if (!ime.endsWith(".wav")) continue;
+    // 16-kHz datoteka je priloga 8-kHz posnetka: ne zbira prostora sama, pobrise pa se skupaj z njim.
+    if (ime.endsWith(".16k.wav")) continue;
     const kljuc = ime.slice(0, -4);
     if (!jeKljucZvoka(kljuc)) continue;
     const info = await stat(file).catch(() => null);
@@ -472,6 +502,7 @@ export async function pocistiZvok(
     const stalno = stalni.has(kljuc);
     if (!stalno && zdaj - info.mtimeMs >= STAROST_NESTALNIH_MS) {
       await unlink(file).catch(() => undefined);
+      await unlink(potWav16(root, kljuc)).catch(() => undefined);
       pobrisanih += 1;
       continue;
     }
@@ -481,6 +512,7 @@ export async function pocistiZvok(
   for (const posnetek of posnetki.filter((p) => !p.stalno).sort((a, b) => a.cas - b.cas)) {
     if (bajtov <= meja) break;
     await unlink(potWav(root, posnetek.kljuc)).catch(() => undefined);
+    await unlink(potWav16(root, posnetek.kljuc)).catch(() => undefined);
     bajtov -= posnetek.velikost;
     pobrisanih += 1;
   }
@@ -521,6 +553,7 @@ export async function pobrisiZvokKlica(dir: string | undefined, klic: string, od
     if (await obstaja(potOznake(root, kljuc))) continue;
     try {
       await unlink(potWav(root, kljuc));
+      await unlink(potWav16(root, kljuc)).catch(() => undefined);
       pobrisanih += 1;
     } catch {
       /* Ze pobrisan (rok) ali nikoli zapisan. */
@@ -541,7 +574,8 @@ export function pobrisiNestalneSinhrono(dir?: string): number {
   const stalni = new Set(imena.filter((ime) => ime.endsWith(".stalno")).map((ime) => ime.slice(0, -7)));
   let pobrisanih = 0;
   for (const ime of imena) {
-    const nestalni = ime.endsWith(".wav") && jeKljucZvoka(ime.slice(0, -4)) && !stalni.has(ime.slice(0, -4));
+    const kljuc = ime.endsWith(".16k.wav") ? ime.slice(0, -8) : ime.endsWith(".wav") ? ime.slice(0, -4) : null;
+    const nestalni = kljuc !== null && jeKljucZvoka(kljuc) && !stalni.has(kljuc);
     if (!nestalni && !ime.endsWith(".tmp")) continue;
     try {
       unlinkSync(path.join(mapa, ime));
@@ -671,13 +705,18 @@ export async function pripraviZvok(
           mnozice.get(root)?.delete(cisto);
           await unlink(potOznake(root, kljuc)).catch(() => undefined);
           await unlink(potWav(root, kljuc)).catch(() => undefined);
+          await unlink(potWav16(root, kljuc)).catch(() => undefined);
           if (!stalnaStanja.get(root)?.stanje.vTeku) await zapisiRazlogGlasu(root, "glasNapaka", null, "priprava", "kakovost");
           throw new NapakaGlasu("glasNapaka", null, "kakovost");
         }
       } else {
         pcm = await sintezaSPonovitvijo(sinteza, cisto, root, moznosti.zamiki ?? ZAMIKI_KLICA_MS, navodilo);
       }
-      await merjeno("zapisWav", async () => zapisiAtomarno(root, kljuc, skrciTisine8k(ocistiTisino8k(pcm24VWav8(izenaciGovor(pcm))), moznosti.robMs)), "najvec");
+      await merjeno("zapisWav", async () => {
+        await zapisiAtomarno(root, kljuc, skrciTisine8k(ocistiTisino8k(pcm24VWav8(izenaciGovor(pcm))), moznosti.robMs));
+        // Razlicica 16 kHz za pot telefona (Live seja): ista sinteza, decimirana 24 kHz -> 16 kHz.
+        await zapisiAtomarno16(root, kljuc, pcm24VWav16(izenaciGovor(pcm)));
+      }, "najvec");
       return kljuc;
     })().finally(() => vTeku.delete(oznaka));
     vTeku.set(oznaka, tek);
@@ -1221,6 +1260,24 @@ export async function preberiWavPosnetka(root: string, kljuc: string): Promise<U
   let rocaj: Awaited<ReturnType<typeof open>> | null = null;
   try {
     rocaj = await odpriBrezPovezave(potWav(root, kljuc), FS.O_RDONLY | (FS.O_NOFOLLOW ?? 0));
+    const info = await rocaj.stat();
+    if (!info.isFile() || info.size < 44 || info.size > NAJVEC_POSNETKA) return null;
+    return new Uint8Array(await rocaj.readFile());
+  } catch {
+    return null;
+  } finally {
+    await rocaj?.close().catch(() => undefined);
+  }
+}
+
+/**
+ * Isti kot preberiWavPosnetka, a za 16-kHz razlicico (pot telefona). Null, ce razlicice ni (star posnetek) ali ni veljavna.
+ */
+export async function preberiWavPosnetka16(root: string, kljuc: string): Promise<Uint8Array | null> {
+  if (!jeKljucZvoka(kljuc)) return null;
+  let rocaj: Awaited<ReturnType<typeof open>> | null = null;
+  try {
+    rocaj = await odpriBrezPovezave(potWav16(root, kljuc), FS.O_RDONLY | (FS.O_NOFOLLOW ?? 0));
     const info = await rocaj.stat();
     if (!info.isFile() || info.size < 44 || info.size > NAJVEC_POSNETKA) return null;
     return new Uint8Array(await rocaj.readFile());

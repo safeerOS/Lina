@@ -247,8 +247,9 @@ describe("naloga G2 glas: pretvorba, kljuc, predpomnilnik", { concurrency: 1 }, 
     // Tretjic iz predpomnilnika.
     assert.equal(await pripraviZvok("Zapisala sem mizo.", dir), a);
     assert.equal(glas.klici.length, 1);
-    const imena = await readdir(mapaZvoka(dir));
-    assert.deepEqual(imena, [`${a}.wav`]);
+    const imena = (await readdir(mapaZvoka(dir))).sort();
+    // S sintezo se zapišeta obe različici: 8 kHz za Twilio in 16 kHz za pot telefona.
+    assert.deepEqual(imena, [`${a}.16k.wav`, `${a}.wav`]);
     const wav = await readFile(path.join(mapaZvoka(dir), `${a}.wav`));
     assert.equal(wav.toString("ascii", 0, 4), "RIFF");
     assert.equal(wav.length, 44 + 1600);

@@ -117,7 +117,8 @@ describe("naloga G3b: priprava glasu ob zagonu", { concurrency: 1 }, () => {
     assert.deepEqual([...glas.klici].sort(), [...stavki].sort());
     assert.deepEqual(stanjeGlasu(dir), { pripravljen: true, vTeku: false, razlog: "", pripravljenih: 65, vseh: 65 });
     const imena = await readdir(mapaZvoka(dir));
-    assert.equal(imena.filter((ime) => ime.endsWith(".wav")).length, 65);
+    assert.equal(imena.filter((ime) => ime.endsWith(".wav") && !ime.endsWith(".16k.wav")).length, 65);
+    assert.equal(imena.filter((ime) => ime.endsWith(".16k.wav")).length, 65);
     assert.equal(imena.filter((ime) => ime.endsWith(".stalno")).length, 65);
     // Prvi klic po zagonu: pozdrav so trije posnetki, brez rezerve in brez nove sinteze.
     const pozdrav = await klic(dir, "/api/voice/incoming", { CallSid: "CA-G3B-1", From: "+38640000000" });

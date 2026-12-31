@@ -81,7 +81,10 @@ export const MEJA_SINTEZE = 600;
 
 /** Vertex vrne PCM 16-bit mono 24 kHz brez glave; Twilio <Play> predvaja WAV 8 kHz. */
 export const VHODNA_FREKVENCA = 24_000;
+/** Izhodna frekvenca za Twilio (mu-law 8 kHz). */
 export const IZHODNA_FREKVENCA = 8_000;
+/** Izhodna frekvenca za pot telefona (Live seja) - 16 kHz za boljšo kakovost. */
+export const IZHODNA_FREKVENCA_TELEFON = 16_000;
 
 const KLJUC = /^[0-9a-f]{32}$/;
 /** Edina oblika poti, ki jo javna pot zvoka sprejme. Nic iz zahteve ne gre v pot na disku razen teh 32 znakov. */
@@ -162,6 +165,40 @@ export function pcm24VWav8(pcm: Uint8Array): Buffer {
   glava.writeUInt16LE(1, 22);
   glava.writeUInt32LE(IZHODNA_FREKVENCA, 24);
   glava.writeUInt32LE(IZHODNA_FREKVENCA * 2, 28);
+  glava.writeUInt16LE(2, 32);
+  glava.writeUInt16LE(16, 34);
+  glava.write("data", 36, "ascii");
+  glava.writeUInt32LE(podatki.length, 40);
+  return Buffer.concat([glava, podatki]);
+}
+
+/**
+ * PCM 16-bit mono 24 kHz -> WAV 16-bit mono 16 kHz z glavo RIFF.
+ * Razmerje 2:3: izhodni vzorec i je na legi 1,5*i v vhodu, zato linearna interpolacija med dvema sosednjima
+ * vzorcema (blago nizko sito), za pot telefona (Live seja). Cisti JS, brez ffmpeg: dela enako na Linuxu in Windows.
+ */
+export function pcm24VWav16(pcm: Uint8Array): Buffer {
+  const vhod = Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+  const vzorcev = Math.floor(vhod.length / 2);
+  const izhodnih = Math.floor((vzorcev * 2) / 3);
+  const podatki = Buffer.alloc(izhodnih * 2);
+  for (let i = 0; i < izhodnih; i += 1) {
+    const leg = (i * 3) / 2;
+    const k = Math.floor(leg);
+    const a = vhod.readInt16LE(k * 2);
+    const b = k + 1 < vzorcev ? vhod.readInt16LE((k + 1) * 2) : a;
+    podatki.writeInt16LE(Math.round(a + (b - a) * (leg - k)), i * 2);
+  }
+  const glava = Buffer.alloc(44);
+  glava.write("RIFF", 0, "ascii");
+  glava.writeUInt32LE(36 + podatki.length, 4);
+  glava.write("WAVE", 8, "ascii");
+  glava.write("fmt ", 12, "ascii");
+  glava.writeUInt32LE(16, 16);
+  glava.writeUInt16LE(1, 20);
+  glava.writeUInt16LE(1, 22);
+  glava.writeUInt32LE(IZHODNA_FREKVENCA_TELEFON, 24);
+  glava.writeUInt32LE(IZHODNA_FREKVENCA_TELEFON * 2, 28);
   glava.writeUInt16LE(2, 32);
   glava.writeUInt16LE(16, 34);
   glava.write("data", 36, "ascii");

@@ -1,7 +1,6 @@
-import { preberiWavPosnetka, pripravljeniKljuci, zvokZaBesedilo } from "../glas.server.ts";
-import { IZHODNA_FREKVENCA } from "../glas.ts";
-import { pcm8VPcm16 } from "./pozdrav-telefon.ts";
-import { pcmVMulaw, wavVPcm } from "./zvok.ts";
+import { preberiWavPosnetka, preberiWavPosnetka16, pripravljeniKljuci, zvokZaBesedilo } from "../glas.server.ts";
+import { IZHODNA_FREKVENCA, IZHODNA_FREKVENCA_TELEFON } from "../glas.ts";
+import { Prevzorcevalnik, pcmVBajte, pcmVMulaw, wavVPcm } from "./zvok.ts";
 
 /** Rok sinteze stalnega stavka, ce posnetka se ni: pozdrav ob prvem klicu ne sme viseti (sinteza brez pretoka 3-9 s). */
 export const ROK_SINTEZE_POSNETKA_MS = 8_000;
@@ -20,13 +19,14 @@ export function posnetekMulaw(root: string): (besedilo: string) => Promise<Uint8
 
 /**
  * Isti stalni posnetek kot PCM 16-bit little-endian 16 kHz za pot telefona (surov PCM, odlocitev L1 15. 11. 2026): brez mu-law
- * (ta ni potreben), 8 kHz posnetek Line se prevzorci na 16 kHz. Null: posnetka ni (potem Live ne sme zaceti).
+ * (ta ni potreben). Posnetki se shranjujejo pri 16 kHz za boljšo kakovost (ne 8 kHz -> 16 kHz upscale); ce 16-kHz
+ * razlicice ni (star posnetek), se 8 kHz prevzorci na 16 kHz. Null: posnetka ni (potem Live ne sme zaceti).
  */
 export function posnetekPcm16(root: string): (besedilo: string) => Promise<Uint8Array | null> {
   return async (besedilo) => {
-    const deli = await deliPosnetka(root, besedilo);
+    const deli = await deliPosnetka(root, besedilo, IZHODNA_FREKVENCA_TELEFON);
     if (!deli) return null;
-    return zlepi(deli.map((pcm) => pcm8VPcm16(pcm)));
+    return zlepi(deli.map((pcm) => pcmVBajte(pcm)));
   };
 }
 
@@ -40,8 +40,8 @@ function zlepi(deli: Uint8Array[]): Uint8Array {
   return skupaj;
 }
 
-/** Deli stalnega posnetka kot PCM 8 kHz (isti kljuci in sinteza z rokom za obe poti). */
-async function deliPosnetka(root: string, besedilo: string): Promise<Int16Array[] | null> {
+/** Deli stalnega posnetka kot PCM na ciljni frekvenci (8 kHz za Twilio, 16 kHz za telefon; isti kljuci in sinteza z rokom za obe poti). */
+async function deliPosnetka(root: string, besedilo: string, ciljnaFrekvenca = IZHODNA_FREKVENCA): Promise<Int16Array[] | null> {
   let kljuci = await pripravljeniKljuci(besedilo, root);
   if (!kljuci) {
     let casovnik: ReturnType<typeof setTimeout> | undefined;
@@ -60,10 +60,20 @@ async function deliPosnetka(root: string, besedilo: string): Promise<Int16Array[
   if (!kljuci || kljuci.length === 0) return null;
   const deli: Int16Array[] = [];
   for (const kljuc of kljuci) {
-    const wav = await preberiWavPosnetka(root, kljuc);
+    // Pot telefona najprej bere 16-kHz razlicico; ce ni (star posnetek), pade na 8 kHz in prevzorci.
+    const wav =
+      ciljnaFrekvenca === IZHODNA_FREKVENCA_TELEFON
+        ? ((await preberiWavPosnetka16(root, kljuc)) ?? (await preberiWavPosnetka(root, kljuc)))
+        : await preberiWavPosnetka(root, kljuc);
     const pcm = wav ? wavVPcm(wav) : null;
-    if (!pcm || pcm.frekvenca !== IZHODNA_FREKVENCA) return null;
-    deli.push(pcm.pcm);
+    if (!pcm) return null;
+    if (pcm.frekvenca === ciljnaFrekvenca) {
+      deli.push(pcm.pcm);
+    } else if (ciljnaFrekvenca === IZHODNA_FREKVENCA_TELEFON && pcm.frekvenca === IZHODNA_FREKVENCA) {
+      deli.push(new Prevzorcevalnik(IZHODNA_FREKVENCA, IZHODNA_FREKVENCA_TELEFON).process(pcm.pcm));
+    } else {
+      return null;
+    }
   }
   return deli;
 }
