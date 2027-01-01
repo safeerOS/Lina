@@ -1,6 +1,6 @@
 // 16. 12. 2026: glas za klic s telefona (Lina -> OpenLine stdin). Samo glas: zaprta linija in opozorilo nista »brez glasu«.
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -30,6 +30,27 @@ test("glasZaKlicTelefona: stikalo izklopljeno = brez glasu; z glasom tudi ob zap
   } finally {
     nastaviSintezoZaPreizkus(null);
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+// T1 (pregled izdaje po v0.2.65): lokalna tajnica + NVIDIA možgani — klic s telefona mora dobiti glas, ker ga prevzame LOKALNA pot
+// (Whisper/Piper), ki ne potrebuje Vertex možganov. Brez popravka (samo liveNaVoljo) bi telefonu rekli glas:false in klic bi se izgubil.
+test("T1: lokalna tajnica + NVIDIA možgani → glas je na voljo (lokalna pot ne rabi Vertexa)", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "lina-t1-"));
+  const glasMapa = await mkdtemp(path.join(tmpdir(), "lina-t1-glas-"));
+  await mkdir(path.join(glasMapa, "venv", "bin"), { recursive: true });
+  await writeFile(path.join(glasMapa, "venv", "bin", "python"), "");
+  await writeFile(path.join(glasMapa, "sl_SI-artur-medium.onnx"), "");
+  await writeFile(path.join(root, "svetovalec.json"), JSON.stringify({ tajnica: true }));
+  await writeFile(path.join(root, "kljuci.json"), JSON.stringify({ provider: "nvidia", model: "qwen/qwen4-35b-a3b" }));
+  const staroGlas = process.env.LINA_GLAS;
+  process.env.LINA_GLAS = glasMapa;
+  try {
+    assert.equal((await glasZaKlicTelefona(root, () => true)).glas, true, "lokalna tajnica + NVIDIA: lokalna pot ima glas brez Vertexa");
+  } finally {
+    if (staroGlas === undefined) delete process.env.LINA_GLAS; else process.env.LINA_GLAS = staroGlas;
+    await rm(root, { recursive: true, force: true });
+    await rm(glasMapa, { recursive: true, force: true });
   }
 });
 

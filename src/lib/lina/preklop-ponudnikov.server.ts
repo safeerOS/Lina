@@ -36,7 +36,9 @@ export async function verigaAsistentke(dir: string | undefined, izbrani: Mozgani
   // tudi lokalni mozgani Line (NALOGA-77) so lastnikova izbira zasebnosti: ob napaki ne gredo v oblak
   if (izbrani.provider === "custom") return [izbrani];
   const kandidati = (await shranjeni(root)).filter((k) => !(o.zaupno && jeBrezplacenModel(k.model)));
-  return verigaPreklopa(izbrani, kandidati, await urejenaVeriga(root));
+  // P1: ob zaupno je izložen tudi IZBRANI, če je brezplačen — sicer bi brezplačni pogovorni možgani prejemal zaupno vsebino (kljub obljubi zgoraj).
+  const primarni = o.zaupno && jeBrezplacenModel(izbrani.model) ? null : izbrani;
+  return verigaPreklopa(primarni, kandidati, await urejenaVeriga(root));
 }
 
 /**

@@ -451,6 +451,15 @@ describe("rdeca ekipa: ponarejena napaka ne preusmeri izven lastnikovih kljucev"
     const { dir } = await pripravi({ rocno: undefined });
     assert.ok((await verigaKlica(dir)).every((m) => !m.model.endsWith(":free")));
   });
+
+  it("P1: ob zaupno je brezplačni izbrani asistentke izločen (zaupna vsebina ne gre brezplačnemu modelu)", async () => {
+    const { dir } = await pripravi({ rocno: undefined });
+    const prosti = { provider: "openrouter" as const, model: "meta-llama/llama-3.3-70b-instruct:free", key: "sk-izmisljen-asistentke-0095" };
+    const brez = await verigaAsistentke(dir, prosti);
+    assert.ok(brez.some((m) => m.model === prosti.model), "brez zaupno: brezplačni izbrani je na čelu verige");
+    const zZaup = await verigaAsistentke(dir, prosti, { zaupno: true });
+    assert.ok(!zZaup.some((m) => m.model === prosti.model), "z zaupno: brezplačni izbrani je izločen");
+  });
 });
 
 // ------------------------------------------------------------------ dolg vnos v pogovoru (lastnik 6. 12. 2026: omejitev vnosa odpravljena)

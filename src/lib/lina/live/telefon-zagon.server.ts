@@ -65,7 +65,8 @@ export async function linaSprejemaKlice(root: string, zdaj: () => Date = () => n
 export async function glasZaKlicTelefona(root: string, tece?: () => boolean): Promise<{ glas: boolean; sprejema: boolean }> {
   const teceGlas = tece ?? (await import("../glas-telefon.server.ts")).glasTelefonaTece; // `tece` samo v preizkusih
   const sprejema = await linaSprejemaKlice(root);
-  const glas = teceGlas() && (await (await import("../glas.server.ts")).liveNaVoljo(root));
+  // T1: telefon dobi »glas«, ko ga bo sprejela LOCALNA tajnica (lokalni Whisper/Piper, brez Vertex možganov) ALI most Live (Vertex možgani + projekt) — ista izbira kot priključek spodaj.
+  const glas = teceGlas() && ((lokalniGlasNaVoljo() && tajnicaLokalno(root)) || (await (await import("../glas.server.ts")).liveNaVoljo(root)));
   return { glas, sprejema };
 }
 
