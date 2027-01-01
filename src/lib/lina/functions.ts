@@ -3458,6 +3458,23 @@ export const nastaviGoogleNeUporabljamFn = createServerFn({ method: "POST" })
     return nastaviGoogleNeUporabljam(data.ne, await sessionToken());
   });
 
+/** Lastnik 1. 1. 2027: prijava Google s telefona samo za Linin glas (mozgani za klice so lahko drugi). Samo lastnik. */
+export const glasSTelefonaFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { stanjeGlasaSTelefona } = await import("./glas-s-telefona.server.ts");
+  return stanjeGlasaSTelefona(await sessionToken());
+});
+
+export const nastaviGlasSTelefonaFn = createServerFn({ method: "POST" })
+  .validator((data: { da?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nastaviGlasSTelefona } = await import("./glas-s-telefona.server.ts");
+    return nastaviGlasSTelefona(data.da, await sessionToken());
+  });
+
 /** NALOGA-90: pregled »Stanje povezav« (deluje / nastavljeno / ni nastavljeno / napaka; brez kljucev, brez omrezja). */
 export const stanjePovezavFn = createServerFn({ method: "GET" }).handler(async () => {
   noStore();

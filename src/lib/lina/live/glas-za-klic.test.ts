@@ -1,6 +1,6 @@
 // 16. 12. 2026: glas za klic s telefona (Lina -> OpenLine stdin). Samo glas: zaprta linija in opozorilo nista »brez glasu«.
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -13,10 +13,15 @@ import { savePravila } from "../pravila.server.ts";
 import { publishLine } from "../service.server.ts";
 import { glasZaKlicTelefona, linaSprejemaKlice } from "./telefon-zagon.server.ts";
 
+// privzeti ADC (gcloud razvijalca) je vir zetona za glas: preizkus ga ne sme brati
+process.env.GOOGLE_APPLICATION_CREDENTIALS = path.join(tmpdir(), "lina-ni-privzetega-adc.json");
+
 test("glasZaKlicTelefona: stikalo izklopljeno = brez glasu; z glasom tudi ob zaprti liniji in nepotrjenem opozorilu", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "lina-glas-klic-"));
   try {
     nastaviSintezoZaPreizkus(async () => Buffer.alloc(0));
+    assert.equal((await glasZaKlicTelefona(root, () => true)).glas, false, "glas brez mozganov Vertex: most Live bi klic zavrnil");
+    await writeFile(path.join(root, "kljuci.json"), JSON.stringify({ provider: "vertex", model: "m", project: "izmisljen-projekt" }));
     assert.equal((await glasZaKlicTelefona(root, () => false)).glas, false);
     assert.equal((await loadLine(root)).open, false, "preizkus predpostavlja zaprto linijo");
     assert.deepEqual(await glasZaKlicTelefona(root, () => true), { glas: true, sprejema: false }, "zaprta linija: glas je, sprejema ne");

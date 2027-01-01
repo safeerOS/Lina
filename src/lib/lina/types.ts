@@ -540,7 +540,7 @@ export const OKNA_MODELOV: Readonly<Record<string, number>> = {
   "gpt-6.2-astra": 922_000, "gpt-4o": 128_000,
   "claude-sonnet-5-5": 1_000_000, "claude-haiku-5-5": 1_000_000, "claude-sonnet-5": 1_000_000, "claude-opus-5-5": 1_000_000, "claude-opus-5": 1_000_000,
   "grok-4.5": 500_000, "grok-4.6": 500_000, "grok-4.7": 500_000,
-  "muse-ember": 1_048_576, "qwen4-35b-a3b": 1_048_576, "nemotron-3-ultra-550b-a55b": 262_144,
+  "muse-ember": 1_048_576, "qwen4-35b-a3b": 1_048_576, "kimi-k3.1-pro": 1_048_576, "nemotron-3-ultra-550b-a55b": 262_144,
 };
 
 /**

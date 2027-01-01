@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { GoogleAuth } from "google-auth-library";
 import { adcDatotekaLine, adcUporabnika, potTrajne } from "./google-poti.server.ts";
 import { ADC_MANJKA, brezDostopa, PRIJAVA_POTEKLA, PRIJAVA_TELEFONA_POTEKLA, trajnaZavrnjena, vrstaNapakePrijave, zabeleziTrajnoZavrnjeno, zabeleziZdravjePrijave, zabeleziZetonStoritve } from "./google-prijava-stanje.ts";
@@ -89,6 +90,42 @@ async function izPrejete(p: { osvezitveni: string; odjemalec?: { id: string; skr
   throw new Error(`Googlov izdajatelj žetonov je zahtevo zavrnil (${o.status}).`);
 }
 
+/**
+ * Zeton prijave, ki jo je lastnik dovolil SAMO za glas (glas-s-telefona.server.ts). Locen od `shranjen`: mozgani (vertexAccessToken) ga ne
+ * morejo dobiti in njegova napaka ne spremeni zdravja njihove prijave. Zapis je vezan na odtis prijave, zato druga prijava zacne na novo.
+ */
+let zetonGlasu: { odtis: string; potekla: boolean; do: number; token: string; leti: Promise<string> | null } | null = null;
+type PrijavaGlasu = { osvezitveni: string; odjemalec?: { id: string; skrivnost: string } };
+const odtisPrijave = (p: PrijavaGlasu): string => createHash("sha256").update(`${p.osvezitveni}|${p.odjemalec?.id ?? ""}`, "utf8").digest("hex");
+
+/** Google je to prijavo ze zavrnil (invalid_grant): glas do nove prijave s telefona ni na voljo. */
+export function prijavaGlasuPotekla(p: PrijavaGlasu): boolean {
+  return zetonGlasu?.potekla === true && zetonGlasu.odtis === odtisPrijave(p);
+}
+
+export async function zetonSamoZaGlas(p: PrijavaGlasu): Promise<string> {
+  const odtis = odtisPrijave(p);
+  if (zetonGlasu?.odtis !== odtis) zetonGlasu = { odtis, potekla: false, do: 0, token: "", leti: null };
+  const z = zetonGlasu;
+  if (z.token && Date.now() < z.do) return z.token;
+  // hkratni kosi glasu cakajo isto pridobitev; zapis `z` po pozabiZeton ni vec dosegljiv, zato pozen izid nicesar ne vrne v pomnilnik
+  z.leti ??= izPrejete(p)
+    .then(({ token, pretece }) => {
+      z.potekla = false;
+      z.token = pretece === null ? "" : token;
+      z.do = (pretece ?? 0) - REZERVA_IZTEKA_MS;
+      return token;
+    })
+    .catch((napaka: unknown) => {
+      if (napaka instanceof Error && napaka.message === PRIJAVA_TELEFONA_POTEKLA) z.potekla = true;
+      throw napaka;
+    })
+    .finally(() => {
+      z.leti = null;
+    });
+  return z.leti;
+}
+
 /** Zeton zivi samo v pomnilniku procesa, do dveh minut pred iztekom. */
 const REZERVA_IZTEKA_MS = 120_000;
 let shranjen: { token: string; do: number } | null = null;
@@ -98,6 +135,7 @@ let rodZetona = 0;
 /** Po zavrnitvi (401), odjavi, (ponovni) prijavi ali menjavi mozganov/projekta: naslednji klic zeton pridobi znova. */
 export function pozabiZeton(): void {
   shranjen = null;
+  zetonGlasu = null;
   rodZetona += 1;
   leti = null;
   prekliciOsvezitev();

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { beriKljuc } from "./google-kljuc-storitve.server.ts";
+import { jeWindows } from "./platforma.server.ts";
 import { potAdc } from "./prijava-google.server.ts";
 import { resolveDataDir } from "./store.server.ts";
 
@@ -52,4 +53,17 @@ export function adcDatotekaLine(dir?: string): string | null {
   const trajna = beriKljuc(potTrajne(root));
   if (trajna && shranjeniProjekti(root).every((p) => p === trajna.projekt)) return potTrajne(root);
   return adcUporabnika(root);
+}
+
+/**
+ * Privzeti ADC, ki ga brez lastne in prejete prijave uporabi izAdc (adc.server): iste poti kot google-auth-library
+ * (GOOGLE_APPLICATION_CREDENTIALS, CLOUDSDK_CONFIG, sicer mapa gcloud uporabnika). Brez omrezja.
+ */
+export function privzetiAdcObstaja(): boolean {
+  const izrecna = process.env.GOOGLE_APPLICATION_CREDENTIALS || process.env.google_application_credentials;
+  if (izrecna) return existsSync(izrecna);
+  const mapa =
+    process.env.CLOUDSDK_CONFIG ||
+    (jeWindows() ? process.env.APPDATA && path.join(process.env.APPDATA, "gcloud") : process.env.HOME && path.join(process.env.HOME, ".config", "gcloud"));
+  return Boolean(mapa) && existsSync(path.join(mapa as string, "application_default_credentials.json"));
 }

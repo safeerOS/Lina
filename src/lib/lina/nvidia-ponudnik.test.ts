@@ -3,7 +3,7 @@
  * privzeti Qwen4); glas (TTS, Kore) je neodvisen od izbranega LLM-ponudnika. Lazni ponudnik, brez omrezja.
  */
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -23,6 +23,8 @@ import { DEFAULT_BRAIN_MODELS, IME_PONUDNIKA, type BrainProvider } from "./types
 
 const KOREN = mkdtempSync(path.join(tmpdir(), "lina-nvidia-"));
 process.on("exit", () => rmSync(KOREN, { recursive: true, force: true }));
+// privzeti ADC (gcloud razvijalca) je vir zetona za glas: preizkus ga ne sme brati
+process.env.GOOGLE_APPLICATION_CREDENTIALS = path.join(KOREN, "ni-privzetega-adc.json");
 const praviFetch = globalThis.fetch;
 const KLJUC = "nvapi-izmisljen-test-kljuc-0001";
 const OKOLJE = ["OPENROUTER_API_KEY", "XAI_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "NVIDIA_API_KEY", "LINA_DATA"];
@@ -439,6 +441,33 @@ describe("Glas (TTS) je neodvisen od možganov (lastnik 1. 1. 2027)", () => {
     await saveBrain({ provider: "nvidia", key: KLJUC }, token, dir);
     assert.equal(await projektZaGlas(dir), "moj-glas-projekt", "projekt je shranjen (neodvisno od možganov)");
     assert.equal(await glasNaVoljo(dir), false, "brez vira žetona (ADC/sinhron) glas ni na voljo");
+  });
+
+  it("V2: privzeti ADC (GOOGLE_APPLICATION_CREDENTIALS) je vir žetona tudi za preverbo glasu, kot v izAdc", async () => {
+    const { dir, token } = await nova();
+    process.env.LINA_LLM = "1";
+    const pot = path.join(dir, "privzeti-adc.json");
+    writeFileSync(pot, JSON.stringify({ type: "authorized_user", client_id: "x", client_secret: "s", refresh_token: "1//izmisljen" }));
+    const prej = process.env.GOOGLE_APPLICATION_CREDENTIALS;
+    process.env.GOOGLE_APPLICATION_CREDENTIALS = pot;
+    try {
+      await saveBrain({ provider: "vertex", model: "gemini-3-flash", project: "moj-glas-projekt" }, token, dir);
+      assert.equal(await glasNaVoljo(dir), true);
+    } finally {
+      if (prej === undefined) delete process.env.GOOGLE_APPLICATION_CREDENTIALS;
+      else process.env.GOOGLE_APPLICATION_CREDENTIALS = prej;
+    }
+  });
+
+  it("S2: brez vpisanega ključa, a s ključem v okolju, shranjevanje za klice uspe", async () => {
+    const { dir, token } = await nova();
+    process.env.OPENAI_API_KEY = "sk-izmisljen-okolje-0001";
+    await saveBrain({ provider: "openai" }, token, dir);
+    assert.equal((await activeBrain(dir))?.provider, "openai");
+  });
+
+  it("nastavitve klicev ponudijo NVIDIA (lina-desk.tsx)", () => {
+    assert.match(readFileSync(new URL("../../components/lina-desk.tsx", import.meta.url), "utf8"), /<option value="nvidia">/);
   });
 });
 

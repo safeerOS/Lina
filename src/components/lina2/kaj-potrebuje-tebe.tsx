@@ -7,9 +7,10 @@ import { intervalVidno } from "@/components/vidno-interval.ts";
 import { useEffect, useState } from "react";
 import { NAMIG, Podrazdelek } from "@/components/ui-lina.tsx";
 import { tF, type BesedaF } from "@/lib/lina/besedila-founderos.ts";
+import type { StanjeGlasaSTelefona } from "@/lib/lina/glas-s-telefona.server.ts";
 import { IME_PONUDNIKA, type BrainProvider } from "@/lib/lina/types.ts";
 import { NAPIS_OKOLJA, t2 } from "./besedila.ts";
-import { googleNeUporabljamFn, kajPotrebujeTebeFn, nastaviGoogleNeUporabljamFn, nastaviKajPotrebujeFn, nastaviOkoljeKajPotrebujeFn, stanjeKajPotrebujeFn, stanjePovezavFn } from "@/lib/lina/functions.ts";
+import { glasSTelefonaFn, googleNeUporabljamFn, kajPotrebujeTebeFn, nastaviGlasSTelefonaFn, nastaviGoogleNeUporabljamFn, nastaviKajPotrebujeFn, nastaviOkoljeKajPotrebujeFn, stanjeKajPotrebujeFn, stanjePovezavFn } from "@/lib/lina/functions.ts";
 import {
   SIDRO_VIRA, STRAN_VIRA, jeNapakaVira, jePrijavaObvezna, skupajPotreb, vrsticePotreb, zKlici,
   type IdPovezave, type IzidVira, type KajPotrebujeTebe, type Povezava, type StanjePovezave, type VirPotrebe,
@@ -232,10 +233,18 @@ export function StanjePovezavPregled() {
   useEffect(() => {
     void googleNeUporabljamFn().then((r) => setNeGoogle(r.ne)).catch(() => {});
   }, []);
+  const [glas, setGlas] = useState<StanjeGlasaSTelefona | null>(null);
+  useEffect(() => {
+    void glasSTelefonaFn().then(setGlas).catch(() => {});
+  }, []);
+  const preklopiGlas = (da: boolean) => {
+    void nastaviGlasSTelefonaFn({ data: { da } }).then(setGlas).catch(() => setNapaka(true));
+  };
   const preklopi = (ne: boolean) => {
     void nastaviGoogleNeUporabljamFn({ data: { ne } })
       .then((r) => {
         setNeGoogle(r.ne);
+        void glasSTelefonaFn().then(setGlas).catch(() => {});
         return stanjePovezavFn();
       })
       .then((r) => setPovezave(r.povezave))
@@ -249,6 +258,12 @@ export function StanjePovezavPregled() {
         {tF("googleNeUporabljam")}
       </label>
       <p className={NAMIG}>{tF("googleNeUporabljamOpis")}</p>
+      <label className="flex min-h-9 items-center gap-2 text-sm">
+        <input type="checkbox" checked={glas?.da === true} disabled={!glas} onChange={(e) => preklopiGlas(e.target.checked)} />
+        {tF("glasSTelefona")}
+      </label>
+      <p className={NAMIG}>{tF("glasSTelefonaOpis")}</p>
+      {glas && glas.stanje !== "izklopljeno" ? <p className="text-sm" role="status">{tF(`glasSTelefona_${glas.stanje}`)}</p> : null}
     </>
   );
 }

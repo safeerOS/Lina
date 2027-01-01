@@ -7,7 +7,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { constants as FS, readdirSync, unlinkSync } from "node:fs";
 import { chmod, link, mkdir, open, readdir, readFile, realpath, stat, unlink } from "node:fs/promises";
 import path from "node:path";
-import { ADC_MANJKA, vertexAccessToken } from "./adc.server.ts";
+import { ADC_MANJKA, prijavaGlasuPotekla, vertexAccessToken, zetonSamoZaGlas } from "./adc.server.ts";
 import { jeNapakaPrijave, zdravjePrijave } from "./google-prijava-stanje.ts";
 import { zRezervoUporabnika } from "./google-rezerva.server.ts";
 import {
@@ -31,7 +31,7 @@ import {
   VHODNA_FREKVENCA,
 } from "./glas.ts";
 import { izenaciGovor, meriTisine8k, ocistiTisino8k, PREMOR_NAJVEC_MS, skrciTisine8k, TISINA_KONEC_MS, TISINA_ZACETEK_MS } from "./glas-izenacenje.ts";
-import { projektZaGlas, virZetonaZaGlas } from "./keys.server.ts";
+import { activeBrain, prijavaSamoZaGlas, projektZaGlas, virZetonaZaGlas } from "./keys.server.ts";
 import { llmOn } from "./llm.server.ts";
 import { readJsonFile, resolveDataDir, writeJson, zamenjajDatoteko, zasedenoIme } from "./store.server.ts";
 import { merjeno, zabeleziOdgovor } from "./meritve.server.ts";
@@ -261,6 +261,17 @@ async function izvajalec(root: string): Promise<Sinteza | KodaGlasu> {
   if (!llmOn()) return "glasNiVertex";
   try {
     // Lastnik 1. 1. 2027: glas (TTS) je neodvisen od možganov — Google Cloud projekt iz prijave za glas, ne iz activeBrain.
+    // Prijava s telefona, dovoljena samo za glas (stikalo glas-s-telefona.server.ts): zeton in projekt sta prisla skupaj.
+    const samoGlas = await prijavaSamoZaGlas(root).catch(() => null);
+    if (samoGlas) {
+      if (prijavaGlasuPotekla(samoGlas)) return "glasNiVertex";
+      return (besedilo, _root, navodilo, seme) =>
+        sintetizirajVertex(besedilo, samoGlas.projekt, {
+          zeton: () => zetonSamoZaGlas(samoGlas),
+          ...(navodilo ? { navodilo } : {}),
+          ...(seme !== undefined ? { seme } : {}),
+        });
+    }
     const projekt = await projektZaGlas(root);
     if (!projekt) return "glasNiVertex";
     // CodeRabbit V2: projekt sam ne pomeni dosegljivega žetona — brez ADC/sinhronizirane prijave sinteza pade (lažna razpoložljivost).
@@ -288,6 +299,13 @@ export async function sintezaZaBranje(root: string): Promise<Sinteza | KodaGlasu
 /** Ali ima ta namestitev Linin glas (prijava Google Cloud). Brez omrezja. */
 export async function glasNaVoljo(dir?: string): Promise<boolean> {
   return typeof (await izvajalec(resolveDataDir(dir))) !== "string";
+}
+
+/** Ali klic sme na pot Live: poleg glasu potrebuje mozgane Vertex (live/vstop.server.ts, nalozi). Glas sam od 1. 1. 2027 tega ne pomeni vec. */
+export async function liveNaVoljo(dir?: string): Promise<boolean> {
+  const root = resolveDataDir(dir);
+  const mozgani = await activeBrain(root).catch(() => null);
+  return mozgani?.provider === "vertex" && Boolean(mozgani.project) && (await glasNaVoljo(root));
 }
 
 export function mapaZvoka(root: string): string {

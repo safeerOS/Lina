@@ -85,6 +85,7 @@ describe("naloga 97d/9: drugi hkratni klic", () => {
 
   it("Live: dva hkratna /incoming - natanko en <Connect>, drugi slisi zasedenost in konec", async () => {
     const dir = await nov({ naPot: "live" });
+    await writeJson(dir, "kljuci.json", { provider: "vertex", model: "m", project: "izmisljen-projekt" }); // pot Live zahteva mozgane Vertex
     nastaviSintezoZaPreizkus(async () => Buffer.alloc(4800));
     // posnetek pozdrava z razkritjem mora biti pripravljen (sicer klic ostane na poti Gather)
     await pripraviStalne(dir, stalniStavki(await loadPravila(dir), katalog.company.name, katalog));
@@ -105,5 +106,15 @@ describe("naloga 97d/9: drugi hkratni klic", () => {
     assert.equal(predvajano.length, kljuci.length, drugi);
     kljuci.forEach((k, i) => assert.ok(predvajano[i]!.includes(k), `posnetek ${i + 1} ni del napovedi zasedenosti: ${predvajano[i]}`));
     assert.match(drugi, /<Hangup\/><\/Response>$/);
+  });
+
+  it("naPot live, glas je, mozgani pa niso Vertex: klic ostane na poti Gather (most Live bi ga zavrnil z opravicilom)", async () => {
+    const dir = await nov({ naPot: "live" });
+    await writeJson(dir, "kljuci.json", { provider: "nvidia", model: "qwen/qwen4-35b-a3b" });
+    nastaviSintezoZaPreizkus(async () => Buffer.alloc(4800));
+    await pripraviStalne(dir, stalniStavki(await loadPravila(dir), katalog.company.name, katalog));
+    const x = await klic(dir, "/api/voice/incoming", { CallSid: "CA-97D-NV", From: "+38640000003" });
+    assert.doesNotMatch(x, /<Connect>/);
+    assert.match(x, /<Gather/);
   });
 });

@@ -1206,6 +1206,7 @@ function Settings({
             <option value="claude">Claude</option>
             <option value="grok">Grok</option>
             <option value="openrouter">OpenRouter</option>
+            <option value="nvidia">NVIDIA</option>
             <option value="omniroute">OmniRoute</option>
           </select>
         </label>

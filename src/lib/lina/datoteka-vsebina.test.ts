@@ -28,6 +28,8 @@ import { ustvariZip } from "./zunanja-koda.ts";
 
 // ---------------------------------------------------------------- okolje
 
+// pravi kljuci iz terminala bi bili nastavljeni mozgani (activeBrain): »brez nastavljenega modela« bi na takem racunalniku padel
+for (const ime of ["GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "XAI_API_KEY", "OPENROUTER_API_KEY"]) delete process.env[ime];
 const praviFetch = globalThis.fetch;
 const zacasneMape = () => readdirSync(tmpdir()).filter((i) => i.startsWith("lina-branje-"));
 const prejZacasne = new Set(zacasneMape());

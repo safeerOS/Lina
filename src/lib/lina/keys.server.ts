@@ -619,7 +619,7 @@ export async function saveBrain(
   }
   const secret = typed || previous;
   // Brez ključa ne prepiši delujočih možganov z zapisom brez šifre (CodeRabbit S2); enak vzorec kot izrecna napaka OmniRoute.
-  if (!secret) throw new Error(`Vpišite ključ za ${IME_PONUDNIKA[provider]}.`);
+  if (!secret && !envKey(provider)) throw new Error(`Vpišite ključ za ${IME_PONUDNIKA[provider]}.`);
   if (samodejno && secret) {
     const izbira = await samodejniModel({ provider, key: secret });
     if (izbira) ({ model, sporocilo: sporociloModela } = izbira);
@@ -739,12 +739,30 @@ export const DATOTEKA_VERTEX_SINHRON = "vertex-sinhron.json";
  */
 export async function prejetaPrijavaVertex(dir?: string): Promise<PrijavaVertex | null> {
   const root = resolveDataDir(dir);
+  return (await vertexIzbran(root)) ? beriPrejetoPrijavo(root) : null;
+}
+
+/**
+ * Prejeta prijava SAMO za glas (lastnik 1. 1. 2027, stikalo glas-s-telefona.server.ts): lastnik Vertexa ni izbral, stikalo pa je vklopil.
+ * null tudi, ko je Vertex izbran (takrat velja skupna pot, prejetaPrijavaVertex). Lastna prijava in »Googla ne uporabljam« imata prednost.
+ */
+export async function prijavaSamoZaGlas(dir?: string): Promise<PrijavaVertex | null> {
+  const root = resolveDataDir(dir);
+  if (!(await (await import("./glas-s-telefona.server.ts")).glasSTelefona(root)) || (await vertexIzbran(root))) return null;
+  return beriPrejetoPrijavo(root);
+}
+
+async function vertexIzbran(root: string): Promise<boolean> {
+  const izbira = [(await readFileState(root).catch(() => null))?.provider, (await readJsonFile<PonudnikiFile>(root, PONUDNIKI_DATOTEKA).catch(() => null))?.pogovor?.provider];
+  return izbira.includes("vertex");
+}
+
+/** Zapis prejete prijave brez pogoja izbire; klicatelja zgoraj preverita lastnikovo privolitev. */
+async function beriPrejetoPrijavo(root: string): Promise<PrijavaVertex | null> {
   const zapis = await readJsonFile<KeyFile>(root, DATOTEKA_VERTEX_SINHRON).catch(() => null);
   if (!zapis?.ciphertext) return null;
   const { adcDatotekaLine } = await import("./google-poti.server.ts");
   if (adcDatotekaLine(root) !== null) return null;
-  const izbira = [(await readFileState(root).catch(() => null))?.provider, (await readJsonFile<PonudnikiFile>(root, PONUDNIKI_DATOTEKA).catch(() => null))?.pogovor?.provider];
-  if (!izbira.includes("vertex")) return null;
   if (await (await import("./google-ne-uporabljam.server.ts")).googleNeUporabljam(root)) return null;
   return razberiVertex(decrypt(zapis, await masterKey(root)));
 }
@@ -776,9 +794,11 @@ export async function projektZaGlas(root: string): Promise<string> {
  * zato glas ne sme trditi razpoložljivosti samo na podlagi projekta (lažna razpoložljivost → glasNiVertex).
  */
 export async function virZetonaZaGlas(root: string): Promise<boolean> {
-  const { adcDatotekaLine } = await import("./google-poti.server.ts");
-  if (adcDatotekaLine(root) !== null) return true;
-  return (await prejetaPrijavaVertex(root).catch(() => null)) !== null;
+  const { adcDatotekaLine, privzetiAdcObstaja } = await import("./google-poti.server.ts");
+  if (adcDatotekaLine(root) !== null || privzetiAdcObstaja()) return true;
+  if ((await prejetaPrijavaVertex(root).catch(() => null)) !== null) return true;
+  // zeton je ta proces ze dobil (npr. streznik metapodatkov Google Cloud, kjer datoteke ni)
+  return (await import("./google-prijava-stanje.ts")).zdravjePrijave() === "deluje";
 }
 
 /** Lastna prijava Google te naprave (datoteka ADC v mapi Line) kot vrednost zapisa za uskladitev. */
