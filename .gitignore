@@ -26,3 +26,11 @@ openline-paket/
 # jazz-paket: package.json in package-lock.json sta v repozitoriju (naloga 9, V8), node_modules ne
 jazz-paket/node_modules/
 .preizkus-zaslona/
+# Pregled 1. 1. 2027 (sklop 8, .gitignore vrzel): skrivnosti, ki jih doslej ni pokrival
+.env.*
+!.env.example
+keystore.properties
+*.pfx
+.npmrc
+*.apk
+*.aab
