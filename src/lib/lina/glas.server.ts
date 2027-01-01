@@ -31,7 +31,7 @@ import {
   VHODNA_FREKVENCA,
 } from "./glas.ts";
 import { izenaciGovor, meriTisine8k, ocistiTisino8k, PREMOR_NAJVEC_MS, skrciTisine8k, TISINA_KONEC_MS, TISINA_ZACETEK_MS } from "./glas-izenacenje.ts";
-import { activeBrain } from "./keys.server.ts";
+import { projektZaGlas } from "./keys.server.ts";
 import { llmOn } from "./llm.server.ts";
 import { readJsonFile, resolveDataDir, writeJson, zamenjajDatoteko, zasedenoIme } from "./store.server.ts";
 import { merjeno, zabeleziOdgovor } from "./meritve.server.ts";
@@ -260,12 +260,12 @@ async function izvajalec(root: string): Promise<Sinteza | KodaGlasu> {
   if (sintezaPreizkusa) return sintezaPreizkusa;
   if (!llmOn()) return "glasNiVertex";
   try {
-    const brain = await activeBrain(root);
-    if (brain?.provider !== "vertex" || !brain.project) return "glasNiVertex";
+    // Lastnik 1. 1. 2027: glas (TTS) je neodvisen od možganov — Google Cloud projekt iz prijave za glas, ne iz activeBrain.
+    const projekt = await projektZaGlas(root);
+    if (!projekt) return "glasNiVertex";
     // NALOGA-95: znano potekla ali manjkajoca prijava Google - glasu Vertex (in poti Live) ni; klic gre na pot Gather (<Say>, drug kljuc)
     const zdravje = zdravjePrijave();
     if (zdravje === "potekla" || zdravje === "manjka") return "glasNiVertex";
-    const projekt = brain.project;
     return (besedilo, _root, navodilo, seme) =>
       sintetizirajVertex(besedilo, projekt, {
         ...(navodilo ? { navodilo } : {}),

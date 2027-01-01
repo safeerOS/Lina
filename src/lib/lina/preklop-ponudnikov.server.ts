@@ -56,7 +56,7 @@ export async function verigaKlica(dir?: string): Promise<Mozgani[]> {
       .map(([p]) => p),
   );
   const kandidati = (await shranjeni(root)).filter(
-    (k) => !samoAsistentka.has(k.provider) && !jeBrezplacenModel(k.model) && k.provider !== "omniroute" && k.provider !== "nvidia" && (k.provider !== "custom" || k.model === ALIAS_LOKALNIH),
+    (k) => !samoAsistentka.has(k.provider) && !jeBrezplacenModel(k.model) && k.provider !== "omniroute" && (k.provider !== "custom" || k.model === ALIAS_LOKALNIH),
   );
   const veriga = verigaPreklopa(glavni, kandidati, await urejenaVeriga(root));
   // 0.2.44 S1: uporabnik Googla ne uporablja - Vertex ni v verigi klica (ne izloci se, ne steje, ne vleče prijave)

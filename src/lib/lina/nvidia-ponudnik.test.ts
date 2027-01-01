@@ -4,13 +4,14 @@
  */
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
-import { chmod, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { setupOwner } from "./auth.server.ts";
 import { nacrtMozganov } from "./izbira-mozganov.server.ts";
-import { activeBrain, checkBrain, izberiModelPogovora, kljucLastnika, odstraniKljucAsistentke, preveriAsistentko, saveBrain, shraniKljucAsistentke } from "./keys.server.ts";
+import { activeBrain, checkBrain, izberiModelPogovora, kljucLastnika, odstraniKljucAsistentke, preveriAsistentko, projektZaGlas, saveBrain, shraniKljucAsistentke } from "./keys.server.ts";
+import { glasNaVoljo } from "./glas.server.ts";
 import { DOVOLJENI_MOZGANI_PROGRAMIRANJA, klicModelaProgramiranja, nastaviMozganeProgramiranja } from "./orkestrator.server.ts";
 import { nastaviOgrevanjeZaPreizkus } from "./ogrevanje-klica.server.ts";
 import { shraniOmniroute } from "./omniroute.server.ts";
@@ -18,7 +19,7 @@ import { nastaviToplePovezave } from "./povezave.server.ts";
 import { verigaKlica } from "./preklop-ponudnikov.server.ts";
 import { callProvider, callProviderZOrodji, preizkusiModel, providerRequest, providerRequestZOrodji } from "./providers.ts";
 import { zahtevaSeznama } from "./samodejni-model.server.ts";
-import { DEFAULT_BRAIN_MODELS, IME_PONUDNIKA, NVIDIA_SAMO_ASISTENTKA, type BrainProvider } from "./types.ts";
+import { DEFAULT_BRAIN_MODELS, IME_PONUDNIKA, type BrainProvider } from "./types.ts";
 
 const KOREN = mkdtempSync(path.join(tmpdir(), "lina-nvidia-"));
 process.on("exit", () => rmSync(KOREN, { recursive: true, force: true }));
@@ -126,9 +127,17 @@ describe("NVIDIA: na častno odgovornost tudi za tajnico", () => {
     assert.equal(new URL(zahteve[0].url).hostname, "integrate.api.nvidia.com");
   });
 
-  it("saveBrain (možgani za klice) NVIDIA zavrne; ključ iz okolja se ne uporabi", async () => {
+  it("saveBrain (možgani za klice) NVIDIA dovoli: NVIDIA postane možgani za klice (lastnik 1. 1. 2027: častna odgovornost)", async () => {
     const { dir, token } = await nova();
-    await assert.rejects(saveBrain({ provider: "nvidia", key: KLJUC }, token, dir), new RegExp(NVIDIA_SAMO_ASISTENTKA));
+    const b = await saveBrain({ provider: "nvidia", key: KLJUC }, token, dir);
+    assert.equal(b.provider, "nvidia");
+    assert.equal(b.model, "qwen/qwen4-35b-a3b");
+    assert.equal((await activeBrain(dir))?.provider, "nvidia");
+    assert.equal(zahteve.length, 0);
+  });
+
+  it("slepi pregled: ključ NVIDIA iz okolja se ne uporabi; checkBrain brez shranjenega ključa NVIDIA pove, da manjka", async () => {
+    const { dir, token } = await nova();
     process.env.NVIDIA_API_KEY = KLJUC;
     assert.equal(await activeBrain(dir), null);
     assert.equal(await kljucLastnika(dir), null);
@@ -167,14 +176,11 @@ describe("NVIDIA: na častno odgovornost tudi za tajnico", () => {
     assert.equal(new URL(providerRequestZOrodji({ provider: "custom", model: "m", key: "", naslov: "https://integrate.api.nvidia.com/v1" }, [{ vloga: "uporabnik", besedilo: "zdravo" }], []).url).hostname, "integrate.api.nvidia.com");
   });
 
-  it("slepi pregled: ročno vpisan nvidia v kljuci.json ne postane možgani za klice", async () => {
+  it("NVIDIA, shranjen prek saveBrain, je polnovreden ponudnik za klice: možgani in v verigi klica (lastnik 1. 1. 2027)", async () => {
     const { dir, token } = await nova();
-    await saveBrain({ provider: "openai", key: "sk-izmisljen-test-kljuc-0002" }, token, dir);
-    const pot = path.join(dir, "kljuci.json");
-    const zapis = JSON.parse(await readFile(pot, "utf8")) as Record<string, unknown>;
-    await chmod(pot, 0o600);
-    await writeFile(pot, JSON.stringify({ ...zapis, provider: "nvidia", model: "qwen/qwen4-35b-a3b" }));
-    assert.equal(await activeBrain(dir), null);
+    await saveBrain({ provider: "nvidia", key: KLJUC }, token, dir);
+    assert.equal((await activeBrain(dir))?.provider, "nvidia");
+    assert.ok((await verigaKlica(dir)).some((m) => m.provider === "nvidia"), "NVIDIA mora biti v verigi klica");
   });
 
   it("slepi pregled: preverba ključa NVIDIA gre naravnost k NVIDIA, ne prek prehoda", async () => {
@@ -186,7 +192,7 @@ describe("NVIDIA: na častno odgovornost tudi za tajnico", () => {
     assert.deepEqual(zahteve.map((z) => new URL(z.url).hostname), ["integrate.api.nvidia.com"]);
   });
 
-  it("svetovalec: gumb »Preveri« (preveriAsistentko) ob prehodu preveri ključ pri NVIDIA; veriga klica NVIDIA nima tudi brez oznake", async () => {
+  it("svetovalec: gumb »Preveri« (preveriAsistentko) ob prehodu preveri ključ pri NVIDIA; ključ samo za asistentko ne v verigo klica", async () => {
     const { dir, token } = await nova();
     await saveBrain({ provider: "openai", key: "sk-izmisljen-test-kljuc-0002" }, token, dir);
     await shraniKljucAsistentke({ provider: "nvidia", key: KLJUC }, token, dir);
@@ -194,12 +200,7 @@ describe("NVIDIA: na častno odgovornost tudi za tajnico", () => {
     zahteve = [];
     assert.equal((await preveriAsistentko(token, dir)).ok, true);
     assert.deepEqual(zahteve.map((z) => new URL(z.url).hostname), ["integrate.api.nvidia.com"]);
-    // zapis brez oznake samoAsistentka (npr. po ročnem posegu) ne sme v verigo klica
-    const pot = path.join(dir, "ponudniki.json");
-    const p = JSON.parse(await readFile(pot, "utf8")) as { ponudniki: Record<string, Record<string, unknown>> };
-    delete p.ponudniki.nvidia.samoAsistentka;
-    await chmod(pot, 0o600);
-    await writeFile(pot, JSON.stringify(p));
+    // ključ NVIDIA, shranjen SAMO za asistentko (samoAsistentka), ne v verigo klica
     assert.deepEqual((await verigaKlica(dir)).map((m) => m.provider), ["openai"]);
   });
 
@@ -386,5 +387,30 @@ describe("NVIDIA v orkestratorju (programiranje)", () => {
     assert.equal(r.ok, false);
     assert.match(r.ok ? "" : r.sporocilo, /NVIDIA/);
     assert.deepEqual(zahteve, []);
+  });
+});
+
+describe("Glas (TTS) je neodvisen od možganov (lastnik 1. 1. 2027)", () => {
+  it("projekt za glas iz Google konfiguracije, ne iz activeBrain: NVIDIA možgani ne onemogočijo glasu in preživi menjavo", async () => {
+    const { dir, token } = await nova();
+    process.env.LINA_LLM = "1";
+    await saveBrain({ provider: "vertex", model: "gemini-3-flash", project: "moj-glas-projekt" }, token, dir);
+    await saveBrain({ provider: "nvidia", key: KLJUC }, token, dir);
+    // možgani za klice so NVIDIA, a projekt za glas in glas sta na voljo (iz Google konfiguracije, ne iz activeBrain)
+    assert.equal(await projektZaGlas(dir), "moj-glas-projekt");
+    assert.equal(await glasNaVoljo(dir), true, "glas mora biti na voljo z NVIDIA možgani");
+    // preklapljanje možganov med Vertex in NVIDIA ne onemogoči glasu
+    await saveBrain({ provider: "vertex", model: "gemini-3-flash", project: "moj-glas-projekt" }, token, dir);
+    assert.equal(await glasNaVoljo(dir), true);
+    await saveBrain({ provider: "nvidia", key: KLJUC }, token, dir);
+    assert.equal(await glasNaVoljo(dir), true);
+  });
+
+  it("brez Google projekta projekt za glas je prazen: glas ni na voljo (klic gre na <Say> rezervo, nikoli tiho)", async () => {
+    const { dir, token } = await nova();
+    process.env.LINA_LLM = "1";
+    await saveBrain({ provider: "nvidia", key: KLJUC }, token, dir);
+    assert.equal(await projektZaGlas(dir), "");
+    assert.equal(await glasNaVoljo(dir), false);
   });
 });

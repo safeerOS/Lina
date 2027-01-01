@@ -21,7 +21,6 @@ import {
   type BrainProvider,
   type BrainPublic,
   type ShranjenPonudnik,
-  NVIDIA_SAMO_ASISTENTKA,
   IME_PONUDNIKA,
 } from "./types.ts";
 
@@ -580,8 +579,7 @@ export async function saveBrain(
   const provider = parseProvider(input.provider);
   // Lastnik 21. 11. 2026: lasten streznik je samo za pogovor; kljuci.json (mozgani za klice) ga ne sme vsebovati.
   if (provider === "custom") throw new Error("Lasten strežnik se nastavi v svojem razdelku (samo za pogovor).");
-  // Lastnik 7. 12. 2026: NVIDIA nikoli v kljuci.json (mozgani za klice).
-  if (provider === "nvidia") throw new Error(NVIDIA_SAMO_ASISTENTKA);
+  // Lastnik 1. 1. 2027: NVIDIA je legitimen ponudnik možganov za klice (častna odgovornost); glas (TTS) je odvisen od Google prijave, ne od možganov.
   const rocni = typeof input.model === "string" && input.model.trim() ? input.model.trim().slice(0, 80) : "";
   // Samodejno samo, ce uporabnik modela ni vpisal sam (Napredno); saveBrain brez zastavice ostane brez omrezja.
   const samodejno = input.samodejno === true && !rocni;
@@ -755,6 +753,21 @@ async function projektVertex(root: string, shranjen: string | undefined): Promis
   return projekt ? gcpProject(projekt) : "";
 }
 
+/**
+ * Google Cloud projekt za glas (TTS), neodvisen od aktivnih možganov (lastnik 1. 1. 2027: možgani in glas sta ločena sistema).
+ * Vrh: sinhronizirana prijava (telefon), nato shranjeni vertex projekt (ponudniki.json), nato vertex možgani (nazaj združljivo).
+ * "" = projekta ni oziroma »Googla ne uporabljam«, glas ni na voljo.
+ */
+export async function projektZaGlas(root: string): Promise<string> {
+  if (await (await import("./google-ne-uporabljam.server.ts")).googleNeUporabljam(root)) return "";
+  const prejeta = (await prejetaPrijavaVertex(root).catch(() => null))?.projekt;
+  if (prejeta) return prejeta;
+  const { ponudniki } = await preberiPonudnike(root);
+  if (ponudniki.vertex?.project) return ponudniki.vertex.project;
+  const brain = await activeBrain(root);
+  return brain?.provider === "vertex" && brain.project ? brain.project : "";
+}
+
 /** Lastna prijava Google te naprave (datoteka ADC v mapi Line) kot vrednost zapisa za uskladitev. */
 async function lastnaPrijavaVertex(root: string, projekt: string | undefined): Promise<{ stanje: "ni" | "neznana" } | { stanje: "je"; vrednost: string }> {
   const { potAdc } = await import("./prijava-google.server.ts");
@@ -910,8 +923,6 @@ export async function activeBrain(
   // NALOGA-77 (lastnik 29. 11. 2026): custom za klice samo, ce je naslov uporabnikova naprava (moje-naprave.server.ts);
   // sicer brez mozganov za klice, nikoli ponudnik iz okolja.
   if (saved && isProvider(saved.provider) && saved.provider === "custom") return lokalniZaKlice(root, { naslov: saved.naslov });
-  // NVIDIA nikoli za klice, tudi ce je zapis v kljuci.json vpisan mimo saveBrain; nikoli drug ponudnik iz okolja.
-  if (saved?.provider === "nvidia") return null;
   // OmniRoute za klice samo z izrecno izbiro (klici: true) in veljavnim naslovom; sicer brez mozganov (ne drug ponudnik).
   if (saved && saved.provider === "omniroute") {
     const naslov = veljavenNaslovOmniroute(saved.naslov);
