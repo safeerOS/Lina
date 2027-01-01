@@ -2030,8 +2030,10 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         if (prej && zdajDrevo && zdajDrevo !== prej) s.ponovitve[odtis] = 0;
       }
       s.ponovitve[odtis] = (s.ponovitve[odtis] ?? 0) + (k.zacet ? 0 : 1);
-      // Varovalka preusmeritve strategije (po vzoru Taje): pred koncno ustavitvijo (ob >= 3 ponovitvah) prestrezi zanko in preusmeri agenta
-      if (s.ponovitve[odtis]! === s.proracun.najvecPonovitev && s.proracun.najvecPonovitev >= 3) {
+      // Varovalka preusmeritve strategije (po vzoru Taje): pred koncno ustavitvijo (ob >= 3 ponovitvah) prestrezi zanko in preusmeri agenta.
+      // Izjema: zazeni_preizkuse in pozeni_skripto se shtevata po drevesu (naloga 53) — njuna preusmeritev (ok:false) bi prek razveljaviIzjavo
+      // izbrisala stevec ponovitev in motila drevesno logiko, zato ju preusmeritev ne zadene (preberi_datoteko in podobna berja pa dobi).
+      if (s.ponovitve[odtis]! === s.proracun.najvecPonovitev && s.proracun.najvecPonovitev >= 3 && k.ime !== "zazeni_preizkuse" && k.ime !== "pozeni_skripto") {
         dogodek(s, "vmesno", `Preusmeritev strategije: klic ${k.ime} z enakimi argumenti se ponavlja.`, { orodje: k.ime, klicId: k.id });
         await dodajIzid(s, k, {
           ok: false,
