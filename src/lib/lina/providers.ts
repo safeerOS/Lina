@@ -470,6 +470,8 @@ const NVIDIA_GOSTITELJ = "integrate.api.nvidia.com";
 const NVIDIA_NASLOV = `https://${NVIDIA_GOSTITELJ}/v1/chat/completions`;
 /** Kljuc NVIDIA gre samo k NVIDIA in noben drug kljuc ne gre tja (zgresena veja v verigi ponudnikov ne sme poslati kljuca drugam). */
 const NVIDIA_SAMO_SVOJ_GOSTITELJ = "Ključ NVIDIA sme samo na integrate.api.nvidia.com.";
+/** NVIDIA modeli berejo besedilo in slike, ne zvoka: jasna zavrnitev namesto tihega izpada zvoka (CodeRabbit 1. krog, 1. 1. 2027). */
+const NVIDIA_BREZ_ZVOKA = "NVIDIA ne sprejema zvoka; za prepis zvoka izberite Google (Gemini ali Vertex) ali OpenAI.";
 /** Naslov, ki ga vpise lastnik (lasten streznik, OmniRoute), ni vgrajena veriga: tam odloca lastnik, kot pred NVIDIA. */
 const jeTujGostiteljNvidia = (p: BrainProvider, gostitelj: string): boolean =>
   p === "nvidia" ? gostitelj !== NVIDIA_GOSTITELJ : p !== "custom" && p !== "omniroute" && gostitelj === NVIDIA_GOSTITELJ;
@@ -790,6 +792,8 @@ async function zagotoviLokalneVRoku(naslov: string | undefined, rokMs: number): 
 
 export async function callProvider(input: ProviderCall): Promise<RezultatPonudnika> {
   const modelKlica = cleanModel(input.model, input.provider);
+  // Lastnik 1. 1. 2027: NVIDIA je dovoljena za klicno vsebino, a zvoka ne sprejema — zavrnitev, da zvok ne izpade tiho.
+  if (input.provider === "nvidia" && input.audio) return { ok: false, sporocilo: NVIDIA_BREZ_ZVOKA };
   // B3 (lastnik 24. 11. 2026): brezplacen model (lahko uci na pozivih) nikoli ne dobi vsebine klica, ne glede na ponudnika ali prehod.
   if (jeBrezplacenModel(modelKlica) && (input.vsebinaKlica !== false || input.audio)) {
     return { ok: false, sporocilo: BREZPLACNI_SAMO_ASISTENTKA };
@@ -1026,6 +1030,7 @@ export function pozabiZamenjaveModelov(): void {
 export async function preizkusiModel(input: ProviderCall): Promise<RezultatPonudnika> {
   if (input.provider === "custom") return { ok: false, sporocilo: "Lasten strežnik nima samodejne izbire modela." };
   const modelKlica = cleanModel(input.model, input.provider);
+  if (input.provider === "nvidia" && input.audio) return { ok: false, sporocilo: NVIDIA_BREZ_ZVOKA };
   if (jeBrezplacenModel(modelKlica) && (input.vsebinaKlica !== false || input.audio)) {
     return { ok: false, sporocilo: BREZPLACNI_SAMO_ASISTENTKA };
   }

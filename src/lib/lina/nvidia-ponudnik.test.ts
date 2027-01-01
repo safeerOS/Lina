@@ -119,6 +119,21 @@ describe("NVIDIA: na častno odgovornost tudi za tajnico", () => {
     for (const z of zahteve) assert.equal(new URL(z.url).hostname, "integrate.api.nvidia.com");
   });
 
+  it("NVIDIA ne sprejema zvoka: jasna zavrnitev pred omrežjem (CodeRabbit 1. krog; zvok prepisujejo Gemini/Vertex/OpenAI)", async () => {
+    await nova();
+    zahteve = [];
+    const zvok = { mime: "audio/wav", data: "AAAA" };
+    for (const r of [
+      await callProvider({ provider: "nvidia", model: "", key: KLJUC, text: "zdravo", vsebinaKlica: true, audio: zvok }),
+      await callProvider({ provider: "nvidia", model: "", key: KLJUC, text: "zdravo", audio: zvok }),
+      await preizkusiModel({ provider: "nvidia", model: "", key: KLJUC, text: "zdravo", audio: zvok }),
+    ]) {
+      assert.equal(r.ok, false);
+      assert.match(r.ok ? "" : r.sporocilo, /zvoka/);
+    }
+    assert.equal(zahteve.length, 0);
+  });
+
   it("pogovor z asistentko gre na NVIDIA", async () => {
     await nova();
     const r = await callProvider({ provider: "nvidia", model: "", key: KLJUC, text: "zdravo", vsebinaKlica: false });
