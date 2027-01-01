@@ -366,12 +366,15 @@ const STRAZAR = 'IFS=: read -r _ _ c < /proc/self/cgroup; d="/sys/fs/cgroup$c/me
 const nadMejo = (dogodki: string) => /^oom [1-9]/m.test(dogodki) && /^oom_kill [1-9]/m.test(dogodki);
 type Meje = { pomnilnik: number; procesov: number };
 /** Lasten obseg uporabniškega systemd z mejami za vse procese skupaj. Teče zunaj peskovnika, zato samo sistemski programi, ne PATH; setpriv: umre z Lino. */
-const ukazObsega = (m: Meje) => [
+const ukazObsega = (m: Meje, rokMs: number) => [
   "/usr/bin/setpriv", "--pdeathsig", "KILL", "/usr/bin/systemd-run", "--user", "--scope", "--quiet", "--collect", "--description=Lina: skripta",
   // Delegate: systemd ob prekoračitvi obsega ne ustavlja sam (privzeti OOMPolicy=stop ob drugi prekoračitvi s SIGKILL ustavi tudi stražarja)
   "-p", "Delegate=yes",
   // rezerva procesov: lupina in bwrap
-  "-p", `MemoryMax=${m.pomnilnik}`, "-p", "MemorySwapMax=0", "-p", `TasksMax=${m.procesov + 16}`, "/bin/sh", "-c", STRAZAR, "lina",
+  "-p", `MemoryMax=${m.pomnilnik}`, "-p", "MemorySwapMax=0", "-p", `TasksMax=${m.procesov + 16}`,
+  // Varovalka pred zombie scope-i: ko procesna skupina umre s SIGKILL (rok/preklic/tek), scope pogosto ostane zataknen »active«
+  // (prazen, cgroup.procs=0) in se ne poseke (--collect seka samo neaktivne); RuntimeMaxSec ga po roku+rezervi sam ustavi, da se ne kopiči.
+  "-p", `RuntimeMaxSec=${Math.ceil(rokMs / 1000) + 30}`, "/bin/sh", "-c", STRAZAR, "lina",
 ];
 let poskusObsega: { izid: Promise<boolean>; cas: number } | null = null;
 /** Ali obseg z mejo pomnilnika tu zares deluje. Uspeh velja do konca procesa, neuspeh minuto (poskus lahko zamudi zaradi obremenitve, kot omejitevEnote). */
@@ -391,7 +394,7 @@ function pozeniVPeskovniku(ukaz: string[], dom: string, rokMs: number, signal: A
     let ustavil: Tek["ustavil"] = null, bajtov = 0, napaka = "";
     const okolje = { PATH: "/usr/local/bin:/usr/bin:/bin", HOME: dom, LANG: "C.UTF-8", PYTHONDONTWRITEBYTECODE: "1", PYTHONUNBUFFERED: "1" };
     // vodilo seje potrebuje samo systemd-run: od obsega naprej je okolje natanko isto kot brez njega
-    const cel = obseg ? [...ukazObsega(obseg), "/usr/bin/env", "-i", ...Object.entries(okolje).map((x) => x.join("=")), ...ukaz] : ukaz;
+    const cel = obseg ? [...ukazObsega(obseg, rokMs), "/usr/bin/env", "-i", ...Object.entries(okolje).map((x) => x.join("=")), ...ukaz] : ukaz;
     const { XDG_RUNTIME_DIR, DBUS_SESSION_BUS_ADDRESS } = process.env;
     const p = spawn(cel[0]!, cel.slice(1), {
       cwd: "/", detached: true, stdio: ["ignore", "pipe", "pipe", ...(obseg ? ["pipe" as const] : [])],
