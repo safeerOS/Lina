@@ -2031,7 +2031,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       }
       s.ponovitve[odtis] = (s.ponovitve[odtis] ?? 0) + (k.zacet ? 0 : 1);
       // Varovalka preusmeritve strategije (po vzoru Taje): pred koncno ustavitvijo (ob >= 3 ponovitvah) prestrezi zanko in preusmeri agenta
-      if (s.ponovitve[odtis]! === s.proracun.najvecPonovitev && s.proracun.najvecPonovitev >= 3 && orodje.razred !== "branje") {
+      if (s.ponovitve[odtis]! === s.proracun.najvecPonovitev && s.proracun.najvecPonovitev >= 3) {
         dogodek(s, "vmesno", `Preusmeritev strategije: klic ${k.ime} z enakimi argumenti se ponavlja.`, { orodje: k.ime, klicId: k.id });
         await dodajIzid(s, k, {
           ok: false,

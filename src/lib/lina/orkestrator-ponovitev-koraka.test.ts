@@ -375,4 +375,32 @@ describe("orkestrator: kratka ponovitev koraka ob motnji ponudnika", { concurren
       process.env.PATH = pot;
     }
   });
+
+  it("bralno orodje (branje) dobi preusmeritev pred ustavitvijo: 4. klic prebere, 5. ustavi", async () => {
+    // preberi_datoteko je razred "branje"; po popravku dobi preusmeritev kot vsa druga orodja
+    const beriVec: OrodjeOrkestratorja = {
+      razred: "branje",
+      definicija: { ime: "beriVec", opis: "beri", parametri: { type: "object", properties: { pot: { type: "string" } } } },
+      izvedi: async (a) => (prebrano.push(String(a.pot)), { ok: true, rezultat: `vsebina ${a.pot}` }),
+    };
+    odgovori(
+      () => Response.json({ candidates: [{ content: { parts: [{ functionCall: { name: "beriVec", args: { pot: "x" } } }] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 600, candidatesTokenCount: 140 } }),
+      // 4. klic: preusmeritev strategije (ne ustavi)
+      () => Response.json({ candidates: [{ content: { parts: [{ functionCall: { name: "beriVec", args: { pot: "x" } } }] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 600, candidatesTokenCount: 140 } }),
+      // 5. klic: preusmeritev
+      () => Response.json({ candidates: [{ content: { parts: [{ functionCall: { name: "beriVec", args: { pot: "x" } } }] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 600, candidatesTokenCount: 140 } }),
+      // 6. klic: preusmeritev
+      () => Response.json({ candidates: [{ content: { parts: [{ functionCall: { name: "beriVec", args: { pot: "x" } } }] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 600, candidatesTokenCount: 140 } }),
+      // 7. klic: ustavitev (presekeno)
+      () => Response.json({ candidates: [{ content: { parts: [{ functionCall: { name: "beriVec", args: { pot: "x" } } }] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 600, candidatesTokenCount: 140 } }),
+    );
+    const o = ustvariOrkestrator(dir, { ...brez, orodja: [beriVec], premor: async (ms) => void premori.push(ms) });
+    const s = await o.teci((await o.nova({ cilj: "Preberi x." })).id);
+    // preveri, da je bila preusmeritev poslana (ne da bi takoj ustavili)
+    const preusmeritve = s.dogodki.filter((d) => d.besedilo.includes("PREUSMERITEV STRATEGIJE"));
+    assert.ok(preusmeritve.length >= 1, "preusmeritev mora biti poslana pred ustavitvijo");
+    // preveri, da je naloga koncana z razlogom "ponovitev"
+    assert.equal(s.faza, "ustavljeno");
+    assert.equal(s.razlog, "ponovitev");
+  });
 });
