@@ -1,16 +1,16 @@
 /**
- * Ponudnik NVIDIA (build.nvidia.com; lastnik 7. 12. 2026): samo za asistentko, nikoli za klice tajnice
- * (»Trenutno samo asistenka ker tajnica še ni preverjeno razumevanjem slovenščine«). Lazni ponudnik, brez omrezja.
+ * Ponudnik NVIDIA (build.nvidia.com). Lastnik 1. 1. 2027: polnovreden ponudnik možganov tudi za tajnico (častna odgovornost,
+ * privzeti Qwen4); glas (TTS, Kore) je neodvisen od izbranega LLM-ponudnika. Lazni ponudnik, brez omrezja.
  */
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { setupOwner } from "./auth.server.ts";
 import { nacrtMozganov } from "./izbira-mozganov.server.ts";
-import { activeBrain, checkBrain, izberiModelPogovora, kljucLastnika, odstraniKljucAsistentke, preveriAsistentko, projektZaGlas, saveBrain, shraniKljucAsistentke } from "./keys.server.ts";
+import { activeBrain, checkBrain, izberiModelPogovora, kljucLastnika, odstraniKljucAsistentke, preveriAsistentko, projektZaGlas, readBrain, saveBrain, shraniKljucAsistentke } from "./keys.server.ts";
 import { glasNaVoljo } from "./glas.server.ts";
 import { DOVOLJENI_MOZGANI_PROGRAMIRANJA, klicModelaProgramiranja, nastaviMozganeProgramiranja } from "./orkestrator.server.ts";
 import { nastaviOgrevanjeZaPreizkus } from "./ogrevanje-klica.server.ts";
@@ -409,6 +409,9 @@ describe("Glas (TTS) je neodvisen od možganov (lastnik 1. 1. 2027)", () => {
   it("projekt za glas iz Google konfiguracije, ne iz activeBrain: NVIDIA možgani ne onemogočijo glasu in preživi menjavo", async () => {
     const { dir, token } = await nova();
     process.env.LINA_LLM = "1";
+    // Vir žetona za glas: lastna ADC prijava te naprave (datoteka; glasNaVoljo preveri samo vir žetona, ne pridobi ga).
+    await mkdir(path.join(dir, "google-prijava"), { recursive: true });
+    await writeFile(path.join(dir, "google-prijava", "application_default_credentials.json"), "{}");
     await saveBrain({ provider: "vertex", model: "gemini-3-flash", project: "moj-glas-projekt" }, token, dir);
     await saveBrain({ provider: "nvidia", key: KLJUC }, token, dir);
     // možgani za klice so NVIDIA, a projekt za glas in glas sta na voljo (iz Google konfiguracije, ne iz activeBrain)
@@ -427,5 +430,63 @@ describe("Glas (TTS) je neodvisen od možganov (lastnik 1. 1. 2027)", () => {
     await saveBrain({ provider: "nvidia", key: KLJUC }, token, dir);
     assert.equal(await projektZaGlas(dir), "");
     assert.equal(await glasNaVoljo(dir), false);
+  });
+
+  it("V2: Google projekt brez prijave ne dovoljuje glasu — lažne razpoložljivosti ni (sinteza bi sicer padla z glasNiPrijave)", async () => {
+    const { dir, token } = await nova();
+    process.env.LINA_LLM = "1";
+    await saveBrain({ provider: "vertex", model: "gemini-3-flash", project: "moj-glas-projekt" }, token, dir);
+    await saveBrain({ provider: "nvidia", key: KLJUC }, token, dir);
+    assert.equal(await projektZaGlas(dir), "moj-glas-projekt", "projekt je shranjen (neodvisno od možganov)");
+    assert.equal(await glasNaVoljo(dir), false, "brez vira žetona (ADC/sinhron) glas ni na voljo");
+  });
+});
+
+describe("Neodvisni pregled 1. krog: vrata in ključi (V1, N1, S1, S2, S8)", () => {
+  it("V1: readBrain pokaže NVIDIA kot možgane za klice (četrta vrata odpravljena)", async () => {
+    const { dir, token } = await nova();
+    await saveBrain({ provider: "nvidia", key: KLJUC }, token, dir);
+    const b = await readBrain(token, dir);
+    assert.equal(b.provider, "nvidia");
+    assert.equal(b.nastavljen, true);
+    assert.ok(b.namig, "namig (zadnji 4 znaki ključa) mora biti viden");
+  });
+
+  it("N1: kljucLastnika vrne ključ NVIDIA, ko je NVIDIA možgan za klice (peta vrata odpravljena)", async () => {
+    const { dir, token } = await nova();
+    await saveBrain({ provider: "nvidia", key: KLJUC }, token, dir);
+    const k = await kljucLastnika(dir);
+    assert.equal(k?.provider, "nvidia");
+    assert.equal(k?.key, KLJUC);
+  });
+
+  it("S1: checkBrain preverja ključ klicev (ne ključa asistentke), ko je NVIDIA možgan za klice", async () => {
+    const { dir, token } = await nova();
+    await shraniKljucAsistentke({ provider: "nvidia", key: "nvapi-asistentka-razlicen-kljuc" }, token, dir);
+    await saveBrain({ provider: "nvidia", key: "nvapi-klici-glavni-kljuc" }, token, dir);
+    zahteve = [];
+    const r = await checkBrain({ provider: "nvidia" }, token, dir);
+    assert.equal(r.ok, true, r.ok ? "" : r.sporocilo);
+    assert.equal(zahteve[0].glave.get("authorization"), "Bearer nvapi-klici-glavni-kljuc", "mora preveriti ključ klicev, ne asistentke");
+  });
+
+  it("S2: saveBrain za NVIDIA brez ključa jasno zavrne in ne prepiše delujočih možganov", async () => {
+    const { dir, token } = await nova();
+    await saveBrain({ provider: "openai", key: "sk-izmisljen-test-kljuc-0002" }, token, dir);
+    await shraniKljucAsistentke({ provider: "nvidia", key: KLJUC }, token, dir);
+    const pot = path.join(dir, "kljuci.json");
+    const prej = await readFile(pot, "utf8");
+    await assert.rejects(saveBrain({ provider: "nvidia" }, token, dir), /Vpišite ključ za NVIDIA/);
+    assert.equal(await readFile(pot, "utf8"), prej, "kljuci.json nespremenjen");
+    assert.equal((await activeBrain(dir))?.provider, "openai", "delujoči možgani (openai) ostanejo");
+  });
+
+  it("S8: NVIDIA je kandidat v verigi klica, ko glavni ni NVIDIA", async () => {
+    const { dir, token } = await nova();
+    await saveBrain({ provider: "nvidia", key: KLJUC }, token, dir);
+    await saveBrain({ provider: "openai", key: "sk-izmisljen-test-kljuc-0002" }, token, dir);
+    const veriga = (await verigaKlica(dir)).map((m) => m.provider);
+    assert.equal(veriga[0], "openai", "glavni je openai (zadnji saveBrain)");
+    assert.ok(veriga.includes("nvidia"), "NVIDIA mora biti med kandidati, tudi ko glavni ni NVIDIA");
   });
 });

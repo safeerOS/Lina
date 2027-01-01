@@ -256,9 +256,10 @@ describe("C: kljuc OpenRouter samo za asistentko", () => {
     const b = await nova();
     await saveBrain({ provider: "grok", key: KLJUC_KLICI }, b.token, b.dir);
     await shraniKljucAsistentke({ key: KLJUC_ASIST, soglasje: true }, b.token, b.dir);
-    const izid = await saveBrain({ provider: "openrouter", model: "openai/gpt-4o" }, b.token, b.dir);
-    assert.equal(izid.nastavljen, false);
+    // Prazen saveBrain za OpenRouter ne podeduje ključa asistentke: jasno zavrne (S2) in NE prepiše možganov grok z zapisom brez šifre.
+    await assert.rejects(saveBrain({ provider: "openrouter", model: "openai/gpt-4o" }, b.token, b.dir), /Vpišite ključ za OpenRouter/);
     const klici = await activeBrain(b.dir);
+    assert.equal(klici?.provider, "grok", "možgani za klice (grok) ostanejo — ne prepiše se jih z zapisom brez ključa");
     assert.notEqual(klici?.key, KLJUC_ASIST);
   });
 

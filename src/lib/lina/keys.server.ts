@@ -493,7 +493,7 @@ export async function kljucLastnika(
 ): Promise<{ provider: BrainProvider; model: string; key: string } | null> {
   const root = resolveDataDir(dir);
   const saved = await readFileState(root);
-  if (!saved || !isProvider(saved.provider) || saved.provider === "vertex" || saved.provider === "custom" || saved.provider === "nvidia") return null;
+  if (!saved || !isProvider(saved.provider) || saved.provider === "vertex" || saved.provider === "custom") return null;
   if (saved.provider === "omniroute" && saved.klici !== true) return null;
   const key = decrypt(saved, await masterKey(root));
   if (!key) return null;
@@ -534,7 +534,7 @@ async function readBrainOsnova(root: string): Promise<BrainPublic> {
     const lokalni = await lokalniZaKlice(root, { naslov: saved.naslov });
     return lokalni ? { provider: "custom", model: lokalni.model, nastavljen: true, namig: null, projekt: null, lokacija: null } : emptyBrain();
   }
-  if (!saved || !isProvider(saved.provider) || saved.provider === "nvidia") return emptyBrain();
+  if (!saved || !isProvider(saved.provider)) return emptyBrain();
   if (saved.provider === "omniroute" && saved.klici !== true) return emptyBrain();
   if (saved.provider === "vertex") return publicVertex({ ...saved, project: (await prejetaPrijavaVertex(root).catch(() => null))?.projekt ?? saved.project });
   const secret = decrypt(saved, await masterKey(root));
@@ -618,6 +618,8 @@ export async function saveBrain(
     throw new Error("Ključ mora imeti med 8 in 400 znakov.");
   }
   const secret = typed || previous;
+  // Brez ključa ne prepiši delujočih možganov z zapisom brez šifre (CodeRabbit S2); enak vzorec kot izrecna napaka OmniRoute.
+  if (!secret) throw new Error(`Vpišite ključ za ${IME_PONUDNIKA[provider]}.`);
   if (samodejno && secret) {
     const izbira = await samodejniModel({ provider, key: secret });
     if (izbira) ({ model, sporocilo: sporociloModela } = izbira);
@@ -766,6 +768,17 @@ export async function projektZaGlas(root: string): Promise<string> {
   if (ponudniki.vertex?.project) return ponudniki.vertex.project;
   const brain = await activeBrain(root);
   return brain?.provider === "vertex" && brain.project ? brain.project : "";
+}
+
+/**
+ * Ali je žeton za Vertex TTS dosegljiv brez omrežja (CodeRabbit V2, lastnik 1. 1. 2027): lastna ADC prijava te naprave
+ * (adcDatotekaLine pokriva Linin ADC in uporabnikov ADC) ali sinhronizirana prijava (B9). Brez nje sinteza zagotovo pade,
+ * zato glas ne sme trditi razpoložljivosti samo na podlagi projekta (lažna razpoložljivost → glasNiVertex).
+ */
+export async function virZetonaZaGlas(root: string): Promise<boolean> {
+  const { adcDatotekaLine } = await import("./google-poti.server.ts");
+  if (adcDatotekaLine(root) !== null) return true;
+  return (await prejetaPrijavaVertex(root).catch(() => null)) !== null;
 }
 
 /** Lastna prijava Google te naprave (datoteka ADC v mapi Line) kot vrednost zapisa za uskladitev. */
@@ -1026,12 +1039,15 @@ export async function checkBrain(
     if (!r.ok) return { ok: false, sporocilo: r.vzrok === "model" ? razlogVzroka(provider, "model") : r.sporocilo };
     return { ok: true, sporocilo: "OmniRoute deluje." };
   }
+  // Preverba možganov za klice: ključ iz kljuci.json (ko je NVIDIA možgan za klice), šele nato zapis asistentke —
+  // sicer bi »Preveri« preverjal ključ asistentke in lažno potrdil, medtem ko klici padejo na preklican ključ klicev (CodeRabbit S1).
   const zapisNvidia = provider === "nvidia" ? (await preberiPonudnike(root)).ponudniki.nvidia : undefined;
-  const stored = zapisNvidia
-    ? skrivnostZapisa("nvidia", zapisNvidia, await masterKey(root))
-    : saved && saved.provider === provider
+  const stored =
+    saved && saved.provider === provider
       ? decrypt(saved, await masterKey(root))
-      : null;
+      : zapisNvidia
+        ? skrivnostZapisa("nvidia", zapisNvidia, await masterKey(root))
+        : null;
   const key = typed || stored || envKey(provider);
   if (!key) return { ok: false, sporocilo: "Ključ ni nastavljen." };
   const result = prazenJeOdziv(
