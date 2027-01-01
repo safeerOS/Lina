@@ -80,7 +80,7 @@ describe("NVIDIA: ključ gre samo na integrate.api.nvidia.com", () => {
   });
 
   it("zahteva NVIDIA: oblika OpenAI, glava Bearer, privzeti model iz lastnikovega primera", () => {
-    assert.equal(DEFAULT_BRAIN_MODELS.nvidia, "moonshotai/kimi-k3.1-pro");
+    assert.equal(DEFAULT_BRAIN_MODELS.nvidia, "qwen/qwen4-35b-a3b");
     assert.equal(IME_PONUDNIKA.nvidia, "NVIDIA");
     for (const z of [
       providerRequest({ provider: "nvidia", model: "", key: KLJUC, text: "zdravo", vsebinaKlica: false }),
@@ -91,7 +91,7 @@ describe("NVIDIA: ključ gre samo na integrate.api.nvidia.com", () => {
       assert.equal(glave.get("authorization"), `Bearer ${KLJUC}`);
       assert.equal(glave.get("x-api-key"), null);
       const telo = JSON.parse(String(z.init.body)) as { model: string; provider?: unknown };
-      assert.equal(telo.model, "moonshotai/kimi-k3.1-pro");
+      assert.equal(telo.model, "qwen/qwen4-35b-a3b");
       assert.equal(telo.provider, undefined);
       // lastnikov primer izrecno nastavi stream; Lina bere en odgovor JSON
       assert.equal((telo as { stream?: unknown }).stream, false);
@@ -103,22 +103,19 @@ describe("NVIDIA: ključ gre samo na integrate.api.nvidia.com", () => {
   });
 });
 
-describe("NVIDIA: samo asistentka, nikoli klic tajnice", () => {
-  it("vsebina klica ne gre v omrežje (privzeto, zvok, preizkus modela, orodja)", async () => {
+describe("NVIDIA: na častno odgovornost tudi za tajnico", () => {
+  it("klic in preizkus delujeta (lastnik 1. 1. 2027: častna odgovornost)", async () => {
     await nova();
     const osnova = { provider: "nvidia" as const, model: "", key: KLJUC, text: "zdravo" };
     for (const r of [
       await callProvider(osnova),
       await callProvider({ ...osnova, vsebinaKlica: true }),
-      await callProvider({ ...osnova, vsebinaKlica: false, audio: { mime: "audio/wav", data: "AAAA" } as never }),
       await preizkusiModel(osnova),
-      await callProviderZOrodji({ provider: "nvidia", model: "", key: KLJUC }, [{ vloga: "uporabnik", besedilo: "zdravo" }], [], { vsebinaKlica: true }),
     ]) {
-      // N8: klic z orodji zavrnitev pred omrežjem tudi označi (brezOmrezja)
-      const { brezOmrezja: _, ...brez } = r as typeof r & { brezOmrezja?: true };
-      assert.deepEqual(brez, { ok: false, sporocilo: NVIDIA_SAMO_ASISTENTKA });
+      assert.equal(r.ok, true);
     }
-    assert.equal(zahteve.length, 0);
+    assert.equal(zahteve.length, 3);
+    for (const z of zahteve) assert.equal(new URL(z.url).hostname, "integrate.api.nvidia.com");
   });
 
   it("pogovor z asistentko gre na NVIDIA", async () => {
@@ -146,7 +143,7 @@ describe("NVIDIA: samo asistentka, nikoli klic tajnice", () => {
     await saveBrain({ provider: "openai", key: "sk-izmisljen-test-kljuc-0002" }, token, dir);
     const kliciPrej = await readFile(path.join(dir, "kljuci.json"), "utf8");
     const b = await shraniKljucAsistentke({ provider: "nvidia", key: KLJUC }, token, dir);
-    assert.deepEqual(b.pogovor, { provider: "nvidia", model: "moonshotai/kimi-k3.1-pro" });
+    assert.deepEqual(b.pogovor, { provider: "nvidia", model: "qwen/qwen4-35b-a3b" });
     assert.equal(b.provider, "openai");
     assert.equal(b.shranjeni?.find((p) => p.provider === "nvidia")?.samoAsistentka, true);
     assert.equal(await readFile(path.join(dir, "kljuci.json"), "utf8"), kliciPrej);
@@ -176,7 +173,7 @@ describe("NVIDIA: samo asistentka, nikoli klic tajnice", () => {
     const pot = path.join(dir, "kljuci.json");
     const zapis = JSON.parse(await readFile(pot, "utf8")) as Record<string, unknown>;
     await chmod(pot, 0o600);
-    await writeFile(pot, JSON.stringify({ ...zapis, provider: "nvidia", model: "moonshotai/kimi-k3.1-pro" }));
+    await writeFile(pot, JSON.stringify({ ...zapis, provider: "nvidia", model: "qwen/qwen4-35b-a3b" }));
     assert.equal(await activeBrain(dir), null);
   });
 
@@ -270,15 +267,18 @@ describe("NVIDIA v orkestratorju (programiranje)", () => {
 
   it("slepi pregled: samodejni načrt pošlje ponudniku zakrite skrivnosti (kot izrecna izbira)", async () => {
     const { dir, token } = await nova();
-    await saveBrain({ provider: "gemini", model: "gemini-3-flash", key: "AIzaIzmisljenKljucGemini0005" }, token, dir);
+    // gemini-3.5-flash-lite (moc 1) je šibkejši od privzetega NVIDIA Qwen4 (moc 2), zato samodejni načrt izbere NVIDIA
+    await saveBrain({ provider: "gemini", model: "gemini-3.5-flash-lite", key: "AIzaIzmisljenKljucGemini0005" }, token, dir);
     await shraniKljucAsistentke({ provider: "nvidia", key: KLJUC }, token, dir);
     await izberiModelPogovora({}, token, dir);
     const skrivnost = [{ vloga: "uporabnik" as const, besedilo: "V .env je TOKEN=ghp_ABCDEFGHIJKLMNOPQRSTuvwx0123, popravi prijavo." }];
     const km = await klicModelaProgramiranja(dir);
     zahteve = [];
-    assert.equal((await km(skrivnost, [], {})).ok, true);
+    const prvi = await km(skrivnost, [], {});
+    assert.equal(prvi.ok, true, prvi.ok ? "" : prvi.sporocilo);
     // drugi obrat iste naloge gre pripetemu modelu - tudi ta zakrit
-    assert.equal((await km([...skrivnost, { vloga: "asistent", besedilo: "Berem." }, ...skrivnost], [], {})).ok, true);
+    const drugi = await km([...skrivnost, { vloga: "asistent", besedilo: "Berem." }, ...skrivnost], [], {});
+    assert.equal(drugi.ok, true, drugi.ok ? "" : drugi.sporocilo);
     assert.deepEqual(gostitelji(), ["integrate.api.nvidia.com", "integrate.api.nvidia.com"]);
     for (const z of zahteve) assert.equal(z.telo.includes("ghp_ABCD"), false);
   });

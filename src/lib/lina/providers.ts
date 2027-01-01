@@ -12,7 +12,7 @@ import {
   type Kategorija,
 } from "./izhodni-filter.ts";
 import { zapisiDnevnikFiltra } from "./izhodni-filter.server.ts";
-import { BREZPLACNI_PODATEK_TRETJIH, BREZPLACNI_SAMO_ASISTENTKA, NVIDIA_SAMO_ASISTENTKA, DEFAULT_BRAIN_MODELS, DEFAULT_VERTEX_LOCATION, IME_PONUDNIKA, jeBrezplacenModel, jeTocnoBrezplacen, type BrainProvider } from "./types.ts";
+import { BREZPLACNI_PODATEK_TRETJIH, BREZPLACNI_SAMO_ASISTENTKA, DEFAULT_BRAIN_MODELS, DEFAULT_VERTEX_LOCATION, IME_PONUDNIKA, jeBrezplacenModel, jeTocnoBrezplacen, type BrainProvider } from "./types.ts";
 import { zabeleziOdgovor } from "./meritve.server.ts";
 import { topliFetch } from "./povezave.server.ts";
 import { naslovKlica, OMNIROUTE_PRIVZETI_NASLOV, smePrekPrehoda, veljavenNaslovOmniroute, veljavenNaslovPrehoda, type PrehodNastavitve } from "./omniroute.ts";
@@ -790,7 +790,6 @@ async function zagotoviLokalneVRoku(naslov: string | undefined, rokMs: number): 
 
 export async function callProvider(input: ProviderCall): Promise<RezultatPonudnika> {
   const modelKlica = cleanModel(input.model, input.provider);
-  if (input.provider === "nvidia" && (input.vsebinaKlica !== false || input.audio)) return { ok: false, sporocilo: NVIDIA_SAMO_ASISTENTKA };
   // B3 (lastnik 24. 11. 2026): brezplacen model (lahko uci na pozivih) nikoli ne dobi vsebine klica, ne glede na ponudnika ali prehod.
   if (jeBrezplacenModel(modelKlica) && (input.vsebinaKlica !== false || input.audio)) {
     return { ok: false, sporocilo: BREZPLACNI_SAMO_ASISTENTKA };
@@ -1027,7 +1026,6 @@ export function pozabiZamenjaveModelov(): void {
 export async function preizkusiModel(input: ProviderCall): Promise<RezultatPonudnika> {
   if (input.provider === "custom") return { ok: false, sporocilo: "Lasten strežnik nima samodejne izbire modela." };
   const modelKlica = cleanModel(input.model, input.provider);
-  if (input.provider === "nvidia" && (input.vsebinaKlica !== false || input.audio)) return { ok: false, sporocilo: NVIDIA_SAMO_ASISTENTKA };
   if (jeBrezplacenModel(modelKlica) && (input.vsebinaKlica !== false || input.audio)) {
     return { ok: false, sporocilo: BREZPLACNI_SAMO_ASISTENTKA };
   }
@@ -1878,7 +1876,6 @@ async function klicZOrodji(
 
   const model = cleanModel(ponudnik.model, ponudnik.provider);
   const vsebinaKlica = moznosti.vsebinaKlica === true;
-  if (ponudnik.provider === "nvidia" && vsebinaKlica) return { ok: false, sporocilo: NVIDIA_SAMO_ASISTENTKA };
   if (jeBrezplacenModel(model) && vsebinaKlica) {
     return { ok: false, sporocilo: BREZPLACNI_SAMO_ASISTENTKA };
   }

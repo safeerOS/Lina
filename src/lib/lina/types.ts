@@ -502,8 +502,8 @@ export const DEFAULT_BRAIN_MODELS: Record<BrainProvider, string> = {
   openrouter: "openai/gpt-4o",
   /** Lokalni prehod OmniRoute: »auto« prepusti izbiro prehodu (seznam iz /v1/models). */
   omniroute: "auto",
-  /** NVIDIA (build.nvidia.com, oblika OpenAI); model iz lastnikovega primera 7. 12. 2026. Samo asistentka (NVIDIA_SAMO_ASISTENTKA). */
-  nvidia: "moonshotai/kimi-k3.1-pro",
+  /** NVIDIA (build.nvidia.com, oblika OpenAI); Qwen4 za zanesljivejše odgovore (lastnik 1. 1. 2027). Na častno odgovornost tudi za tajnico. */
+  nvidia: "qwen/qwen4-35b-a3b",
   /** Lasten OpenAI-zdruzljiv streznik (freellmapi, LM Studio, Ollama): »auto« prepusti izbiro strezniku. Samo za pogovor. */
   custom: "auto",
 };
@@ -540,7 +540,7 @@ export const OKNA_MODELOV: Readonly<Record<string, number>> = {
   "gpt-6.2-astra": 922_000, "gpt-4o": 128_000,
   "claude-sonnet-5-5": 1_000_000, "claude-haiku-5-5": 1_000_000, "claude-sonnet-5": 1_000_000, "claude-opus-5-5": 1_000_000, "claude-opus-5": 1_000_000,
   "grok-4.5": 500_000, "grok-4.6": 500_000, "grok-4.7": 500_000,
-  "muse-ember": 1_048_576, "kimi-k3.1-pro": 1_048_576, "nemotron-3-ultra-550b-a55b": 262_144,
+  "muse-ember": 1_048_576, "qwen4-35b-a3b": 1_048_576, "nemotron-3-ultra-550b-a55b": 262_144,
 };
 
 /**
@@ -606,8 +606,8 @@ export const PREDLOGI_BREZPLACNIH = [
 ] as const;
 export const PRIVZETI_BREZPLACNI = PREDLOGI_BREZPLACNIH[0];
 export const BREZPLACNI_SAMO_ASISTENTKA = "Brezplačni modeli so samo za asistentko.";
-/** Lastnik 7. 12. 2026: NVIDIA samo za asistentko, dokler razumevanje slovenščine pri klicih ni izmerjeno. */
-export const NVIDIA_SAMO_ASISTENTKA = "NVIDIA je samo za asistentko.";
+/** Lastnik 1. 1. 2027: NVIDIA na častno odgovornost tudi za tajnico (Qwen4 je zanesljivejši). */
+export const NVIDIA_SAMO_ASISTENTKA = "NVIDIA je na častno odgovornost tudi za tajnico.";
 /** Naloga 81 (POROCILO-56, odprto 0): s podatkom tretjih v oknu (dokumenti, posta, novice, priponke) brezplacni model ni dovoljen tudi s stikalom. */
 export const BREZPLACNI_PODATEK_TRETJIH = "Brezplačni model ni dovoljen, ko so v pogovoru podatki tretjih (dokumenti, pošta, novice ali priponke). Izberite plačljiv model asistentke.";
 
