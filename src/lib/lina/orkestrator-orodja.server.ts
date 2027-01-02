@@ -1577,6 +1577,12 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
           // naloga 82: funkcija kot zamenjava - sicer replace razsiri $&, $$, $` in $' v novi vsebini (lupina, regex)
           celotnaNova = obstojeca.replace(staraVsebina, () => novaVsebina);
         } else {
+          // 6/V1: celoten prepisace datoteke, vecje od meje branja (2 MB), bi bil slep (model je ni bereccele v celoti) — zavrnite;
+          // za točnejšo zamenjavo dela je nacin 'zamenjaj' (ta zahteva, da se staraVsebina natančno najde). Potrditev T-12 + kopija že veljata.
+          const stZ = await lstat(p.pot).catch(() => null);
+          if (stZ && stZ.isFile() && stZ.size > NAJVEC_BAJTOV_DATOTEKE) {
+            return napaka(`Datoteka je prevelika (${stZ.size} B, najvec ${NAJVEC_BAJTOV_DATOTEKE} B) za celoten prepis z nacinom 'zapisi' — model je ne more prebrati v celoti. Uporabite nacin 'zamenjaj' za zamenjavo dela datoteke.`);
+          }
           celotnaNova = novaVsebina;
         }
 
