@@ -22,6 +22,12 @@ export async function nastavitveIzbire(dir?: string): Promise<Nastavitve> {
   } catch {
     return { samodejno: false, prvi: {} };
   }
+  return razsifrirajIzbiro(d);
+}
+
+/** 4/Z1: edini razčlenjevalec surovih nastavitev — uporabljata ga nastavitveIzbire IN varovalo (izbiraZaVarvalo), tako varovalo ne naredi
+ *  drugega branja, ki bi ob napaki tiho vrnilo privzeto (fail-open brez pravila). */
+function razsifrirajIzbiro(d: unknown): Nastavitve {
   if (d === null) return { samodejno: true, prvi: {} };
   if (typeof d !== "object" || Array.isArray(d)) return { samodejno: false, prvi: {} };
   const o = d as { samodejno?: unknown; sodelovanje?: unknown; zasebnoLokalno?: unknown; klicTajniceVOblak?: unknown; sprejemTwilioObZasebnem?: unknown; vprasajZasebno?: unknown; prvi?: unknown; prednastavitev?: unknown };
@@ -46,7 +52,7 @@ async function izbiraZaVarovalo(dir: string | undefined): Promise<Nastavitve> {
     const v = d === null ? undefined : (d as Record<string, unknown>)[k];
     if (v !== undefined && typeof v !== "boolean") throw new Error("pokvarjene nastavitve izbire");
   }
-  return nastavitveIzbire(dir);
+  return razsifrirajIzbiro(d);
 }
 
 /**
