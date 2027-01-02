@@ -95,6 +95,10 @@ export const NAJVEC_STARTOV_NA_URO = 60;
 export const NAJVEC_MINUT_NA_DAN = 240;
 /** Zaostanek pisanja proti telefonu, nad katerim povezavo prekinemo (pocasen bralec ne sme polniti pomnilnika). */
 export const NAJVEC_ZAOSTANEK_PISANJA = 1024 * 1024;
+/** 3/1: izhodni zvok v okvirih po 20 ms (640 B pri 16 kHz s16le mono — telefonski MediaStream.FRAME_BYTES) in odvajanje
+ *  v tempu realnega casa, da telefon ne dobi 60 s zvoka vnaprej in »clear« ob prekinitvi ne uide za nizke bajte, ki so ze v cevi. */
+export const OKVIR_ZVOK_BAJTOV = 640;
+const TEMPO_KORAK_MS = 20;
 export const NAJKRAJSI_ZETON = 32;
 export const NAJDALJSI_ZETON = 256;
 const OBLIKA_ZETONA = /^[A-Za-z0-9._~+/=-]+$/;
@@ -191,6 +195,9 @@ class Seja {
   private readonly okna: Array<{ t: number; n: number }> = [];
   private readonly casovniki: Array<ReturnType<typeof setTimeout>> = [];
   private tisina: ReturnType<typeof setTimeout> | null = null;
+  /** 3/1: odzivni zvok (okvirji po OKVIR_ZVOK_BAJTOV), ki caka na odvajanje v tempu realnega casa. */
+  private readonly zvokZaloga: Buffer[] = [];
+  private tempoTimer: ReturnType<typeof setInterval> | null = null;
   private readonly vrata: VrataTelefona;
   private readonly vticnica: Socket;
   private readonly priklop: PrikljucekTelefona;
@@ -213,10 +220,17 @@ class Seja {
     this.vrata = {
       posljiZvok: (pcm) => {
         if (this.stanje !== "tece") return;
-        for (let i = 0; i < pcm.length; i += NAJVEC_OKVIR) this.pisi(okvir(OP_DVOJISKO, pcm.subarray(i, i + NAJVEC_OKVIR)));
+        // 3/1: ne pisi vsega naenkrat — okvirje zadrzi in odvajaj v tempu realnega casa (en 20 ms okvir na 20 ms korak),
+        // da telefon ne dobi 60 s zvoka vnaprej in »clear« ob prekinitvi ne uide za bajte, ki so ze v cevi.
+        for (let i = 0; i < pcm.length; i += OKVIR_ZVOK_BAJTOV) this.zvokZaloga.push(okvir(OP_DVOJISKO, pcm.subarray(i, Math.min(i + OKVIR_ZVOK_BAJTOV, pcm.length))));
+        this.zagonTempa();
       },
       posljiClear: () => {
-        if (this.stanje === "tece") this.pisi(okvir(OP_BESEDILO, Buffer.from('{"type":"clear"}')));
+        if (this.stanje !== "tece") return;
+        // 3/1: clear je prednosen — zavzi ves se neslani odzivni zvok, potem telefon zavze svoje predzaloge.
+        this.zvokZaloga.length = 0;
+        this.ustaviTempa();
+        this.pisi(okvir(OP_BESEDILO, Buffer.from('{"type":"clear"}')));
       },
       zapri: () => this.zakljuci(KODA.normalno, "konec klica", "stop"),
     };
@@ -249,6 +263,34 @@ class Seja {
       return;
     }
     this.vticnica.write(b);
+  }
+
+  /** 3/1: odvajanje odzivnega zvoka v tempu realnega casa — en 20 ms okvir na TEMPO_KORAK_MS. */
+  private zagonTempa(): void {
+    if (this.tempoTimer) return;
+    this.tempoTimer = setInterval(() => this.odvajajZvok(), TEMPO_KORAK_MS);
+    this.tempoTimer.unref?.();
+  }
+
+  private ustaviTempa(): void {
+    if (this.tempoTimer) {
+      clearInterval(this.tempoTimer);
+      this.tempoTimer = null;
+    }
+  }
+
+  private odvajajZvok(): void {
+    const okvir = this.zvokZaloga.shift();
+    if (!okvir) {
+      this.ustaviTempa();
+      return;
+    }
+    if (this.stanje !== "tece") {
+      this.zvokZaloga.length = 0;
+      this.ustaviTempa();
+      return;
+    }
+    this.pisi(okvir);
   }
 
   private naPodatkih(kos: Buffer): void {
@@ -406,6 +448,8 @@ class Seja {
     for (const c of this.casovniki.splice(0)) clearTimeout(c);
     if (this.tisina) clearTimeout(this.tisina);
     this.tisina = null;
+    this.ustaviTempa();
+    this.zvokZaloga.length = 0;
   }
 }
 

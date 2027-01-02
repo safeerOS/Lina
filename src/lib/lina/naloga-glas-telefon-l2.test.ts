@@ -338,6 +338,50 @@ test("N-7 en vir stanja aktivniKlici: dve instanci modula voice.server.ts vidita
   }
 });
 
+// ================================================================== 3/1 (celotni pregled 2027-01-01): tempo izhodnega zvoka
+
+// RFC 6455 opcode okvirjev: 0x1 = besedilo (clear), 0x2 = binarno (zvok) — enako OP_BESEDILO/OP_DVOJISKO iz
+// glas-telefon-ws.ts. Odjemalec v okvirji shrani surov opcode (o[0] & 0x0f), zato tu uporabimo številski vrednosti.
+const OP_ZVOK = 0x2;
+const OP_NIZ = 0x1;
+
+test("3/1: posljiZvok ne pise vsega naenkrat — okvirje se odvajajo v tempu realnega casa", async () => {
+  const z = await zazeni();
+  try {
+    const od = await klic(z);
+    const zvokBajtov = () => od.okvirji.filter((o) => o.op === OP_ZVOK).reduce((n, o) => n + o.podatki.length, 0);
+    // 10 s odgovora (320 000 B PCM) naenkrat, kot ga poda Live most brez tempa.
+    z.d.vrata!.posljiZvok(pcm(320_000));
+    await premor(200);
+    const dobljenih = zvokBajtov();
+    // S tempom (640 B na 20 ms) je v 200 ms največ ~7 kB; brez tempa bi bilo vseh 320 kB naenkrat.
+    assert.ok(dobljenih > 0, "zvok se ne odvaja proti telefonu");
+    assert.ok(dobljenih < 50_000, `zvok ni v tempu realnega casa: ${dobljenih} B v 200 ms (moralo bi biti < 50 kB)`);
+    od.besedilo({ type: "stop" });
+    await od.cakajZaprtje();
+  } finally {
+    await z.zapri();
+  }
+});
+
+test("3/1: clear je prednosten — zavrze ves zvok, ki ga se ni bilo poslan", async () => {
+  const z = await zazeni();
+  try {
+    const od = await klic(z);
+    z.d.vrata!.posljiZvok(pcm(320_000));
+    z.d.vrata!.posljiClear(); // prekinitev klicatelja takoj za zacetkom odgovora
+    await premor(150);
+    const zvokOkvirji = od.okvirji.filter((o) => o.op === OP_ZVOK).length;
+    const clear = od.okvirji.some((o) => o.op === OP_NIZ && o.podatki.toString().includes('"clear"'));
+    assert.equal(zvokOkvirji, 0, `ob clear je uspelo poslati ${zvokOkvirji} okvirjev zvoka (moralo bi biti 0)`);
+    assert.ok(clear, "clear sporocilo ni bilo poslano telefonu");
+    od.besedilo({ type: "stop" });
+    await od.cakajZaprtje();
+  } finally {
+    await z.zapri();
+  }
+});
+
 test("L2-popravki po preizkusih ni ostalo nic: ni vrat, ni priklopa", async () => {
   nastaviPrikljucekTelefona(null);
   await ustaviGlasTelefona();
