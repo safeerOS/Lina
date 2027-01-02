@@ -483,6 +483,22 @@ class GeminiLiveOdjemalecTest {
         odj.konecKlica()
     }
 
+    // T3 (pregled): predgreta seja za klicatelja A se ne sme poslati B-ju (B bi slišal A-ov pozdrav z imenom).
+    @Test
+    fun `predgretje za A se ne prevzame za B-ja - nova seja, ne tuj pozdrav`() {
+        val f = LaznaFabrika()
+        val odj = odjemalecZ(f)
+        odj.predgrej("+38640111222")   // A pokliče: seja predgreta za A
+        Thread.sleep(300)
+        assertEquals(1, f.odprtij)
+        // A odloži brez prevzema; pokliče B — usmerilnik nastavi B-ovo številko (kot nastavi pred pripraviKlic)
+        odj.stevilkaNaslednjegaKlica = "+38655566677"
+        odj.pripraviKlic()             // dvig za B
+        Thread.sleep(300)
+        assertEquals(2, f.odprtij, "B mora dobiti NOVO sejo (A-ino predgretje se mu ne posluži)")
+        odj.konecKlica()
+    }
+
     @Test
     fun `predgretje, ki je ob dvigu prestaro, se ne uporabi`() {
         val f = LaznaFabrika()

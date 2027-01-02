@@ -253,6 +253,8 @@ class GeminiLiveOdjemalec(
     //  - uvod (»Lina se predstavi.«) gre modelu sele, ko je zvocna pot nared (nastaviIzhod), in samo enkrat na klic;
     //  - med pozdravom zvok klicatelja ne gre modelu (sum, »halo« ali odmev bi pozdrav prekinil in model bi zacel znova).
     @Volatile private var predpripravaOd = 0L
+    /** T3: številka, za katero je pripravljena predpripravljena seja — predgretje za A se ne sme poslati B (preveri se ob prevzemu). */
+    @Volatile private var predpripravaStevilka = ""
     @Volatile private var uvodPoslan = false
     @Volatile private var prviZvokLine = false
     @Volatile private var uvodDo = 0L
@@ -321,7 +323,8 @@ class GeminiLiveOdjemalec(
         if (od != 0L) {
             predgretOd = 0L
             val sveze = System.currentTimeMillis() - od < predgretjeVeljaMs
-            if (sveze && !isClosed.get() && stanje != StanjePovezave.ZAPRT) {
+            // T3: predgretjo uporabi samo za iste klicatelja; druga številka -> nova seja (predgretje za A ne sme B-ju).
+            if (sveze && stevilkaNaslednjegaKlica == predpripravaStevilka && !isClosed.get() && stanje != StanjePovezave.ZAPRT) {
                 // seja je ze odprta: samo osvezi prekinitev klica (LokalniKrmilnik jo nastavi sele po predgretju)
                 synchronized(vhodniMutex) { prekiniTaKlic = naKonecPogovora; rezervaTaKlic = naBrezModela; prekinjenBrezModela = false }
                 casovniZapis("dvig: seja je ze predgreta")
@@ -369,6 +372,7 @@ class GeminiLiveOdjemalec(
             prviZvokLine = false
             uvodDo = 0L
             predpripravaOd = System.currentTimeMillis()
+            predpripravaStevilka = stevilkaNaslednjegaKlica
             r
         }
         casovniZapis("dvig klica, priprava seje")
@@ -946,7 +950,7 @@ class GeminiLiveOdjemalec(
         // odjemalec se zato vrne v izhodiščno stanje in ga je mogoče uporabiti znova.
         // Sveza predpripravljena seja (pripraviKlic ob dvigu) se ohrani; sicer izhodiscno stanje kot prej.
         val (ohrani, zePrekinjen) = synchronized(vhodniMutex) {
-            val istiKlic = predpripravaOd > 0L && System.currentTimeMillis() - predpripravaOd < PREDPRIPRAVA_VELJA_MS
+            val istiKlic = predpripravaOd > 0L && System.currentTimeMillis() - predpripravaOd < PREDPRIPRAVA_VELJA_MS && stevilkaNaslednjegaKlica == predpripravaStevilka
             val sveza = istiKlic && stanje != StanjePovezave.ZAPRT && !isClosed.get()
             // T2c: klic, ki ga je pripraviKlic ze prekinil (ni modela), ostane zaprt - prvi okvir ne sme ponoviti zapisa in HANGUP;
             // dokler ga [BrezModela] se predaja drugi poti, ostane odprt, da ga nova pot dobi z zvocno potjo in zapisom
