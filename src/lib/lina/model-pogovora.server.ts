@@ -30,12 +30,19 @@ export function modelPogovora(root: string, besedilo: string, signal: AbortSigna
     const potekel = new Promise<null>((r) => konec.addEventListener("abort", () => r(null), { once: true }));
     const tece = { kdo: "", od: 0 };
     const klic = async (): Promise<RezultatOrodij> => {
-      // »zasebno samo lokalno« z lokalnim modelom: samo ta, kot v nalogi
-      const nacrt = await nacrtMozganov(root, { besedilo }, { zaupno: true, zasebno: true, naloga: NALOGA_POGOVORA }).catch(() => null);
-      const vodja = nacrt?.zasebno && nacrt.red.length ? null : await vodjaSvetovalec(root);
+      // 5/1: napaka branja nacrta NE sme v oblak (glava datoteke) — fail-closed; zakoniti null (lastnik dovoljuje oblak) ostane na dosedaji poti.
+      const nacrtRez = await nacrtMozganov(root, { besedilo }, { zaupno: true, zasebno: true, naloga: NALOGA_POGOVORA }).then(
+        (n) => ({ napaka: false as const, n }),
+        () => ({ napaka: true as const, n: null }),
+      );
+      if (nacrtRez.napaka) return { ok: false, sporocilo: "Modela za pogovor ni.", brezOmrezja: true };
+      const nacrt = nacrtRez.n;
+      // 5/1: zasebno pravilo (nacrt.zasebno) = SAMO lokalno — brez svetovalca, brez oblaknih možganov; prazen red = brezOmrezja, nikoli oblak.
+      const zasebno = nacrt?.zasebno === true;
+      const vodja = zasebno ? null : await vodjaSvetovalec(root);
       const odVodje = await vodja?.zOrodji(vprasanje, orodja, { ...moznosti, signal: konec });
       if (odVodje?.ok) return odVodje;
-      const izbran = nacrt?.red.length ? null : await pogovorBrain(root);
+      const izbran = zasebno || nacrt?.red.length ? null : await pogovorBrain(root);
       const red = (izbran ? await verigaAsistentke(root, izbran, { zaupno: true }) : nacrt?.red.length ? [nacrt.red[0]!, ...nadomestki(nacrt.red)] : [])
         .filter((m) => !openaiBrezOrodij(m.provider, m.model));
       // brezOmrezja: modela, ki bi ga lahko vprašala, ni (ne: ni odgovoril)
