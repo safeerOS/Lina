@@ -133,7 +133,6 @@ const NAJVEC_PREDPOMNILNIKA_VHODA = 250;
 const NAJVEC_IZREKOV = 60;
 const ROK_ODPRTJA_LIVE_MS = 12_000;
 const ROK_ORODJA_MS = 12_000;
-const ROK_ZAPORE_VAROVALKE_MS = 20_000;
 const MIRNO_PRED_OPOZORILOM_MS = 800;
 const NAJVEC_ZAMIKA_SLOVA_MS = 5_000;
 const OSVEZI_ZASEDENOST_MS = 30_000;
@@ -210,7 +209,6 @@ export class LiveMost {
   private obratModela = false;
   /** Izreki klicatelja od zadnjega konca obrata modela (presoja vprasanja cez razdrobljen prepis). */
   private besediloObrata = "";
-  private zapora: ReturnType<typeof setTimeout> | null = null;
   private stevecMark = 0;
   private cakamMark: { ime: string; potem: () => void } | null = null;
   private zakljucekPoTurnu = false;
@@ -919,18 +917,13 @@ export class LiveMost {
       },
       () => this.dnevnik("varovalka-posnetek-napaka"),
     );
-    if (this.zapora) clearTimeout(this.zapora);
-    this.zapora = setTimeout(() => {
-      this.blokiran = false;
-      this.zapora = null;
-    }, ROK_ZAPORE_VAROVALKE_MS);
-    this.zapora.unref?.();
+    // 3/2 (pregled 2027-01-01): blokada SE NE odklepa sama — časovnik (ROK_ZAPORE_VAROVALKE_MS) je odstranjen, ker bi sredi
+    // dolgega obrata ali ob manjkajočem turnComplete spustil ostanek prepovedanega odgovora do klicatelja. Odpira jo samo
+    // konec obrata (naKonecObrata) ali preklic (naPrekinitev) prek sprostiZaporo.
   }
 
   private sprostiZaporo(): void {
     this.blokiran = false;
-    if (this.zapora) clearTimeout(this.zapora);
-    this.zapora = null;
   }
 
   private naPrekinitev(): void {
@@ -1133,7 +1126,6 @@ export class LiveMost {
     this.konecObljuba = (async () => {
       if (this.tikCasovnik) clearInterval(this.tikCasovnik);
       this.tikCasovnik = null;
-      if (this.zapora) clearTimeout(this.zapora);
       if (this.zakljucekCasovnik) clearTimeout(this.zakljucekCasovnik);
       this.cakamMark = null;
       if (this.vhodPrepis) this.zakljuciIzrek();
