@@ -24,7 +24,6 @@ describe("4/Z1: varovalo bere nastavitve dosledno (eno branje, fail-closed)", ()
     assert.equal(await zasebnoPraviloVklopljeno(dir), true);
     assert.equal(await zasebnoVOblakDovoljeno(dir, "pogovor"), false);
     assert.equal(await zasebnoBlokiraOblak(dir, "gemini", "pogovor"), true);
-    assert.equal(await zasebnoBlokiraOblak(dir, "custom", "pogovor"), false, "custom (lasten strežnik) je izvzet");
   });
 
   it("pokvarjena datoteka => fail-closed (pravilo velja, ni tihe izklopljenosti)", async () => {

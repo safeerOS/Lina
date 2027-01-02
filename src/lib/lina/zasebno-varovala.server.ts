@@ -4,6 +4,7 @@
  */
 import { jePrednastavitev, jeStopnja, type Prednastavitev, type Stopnja } from "./izbira-mozganov.ts";
 import { readJsonFile, resolveDataDir } from "./store.server.ts";
+import { normirajNaslov } from "./lastni-streznik.ts";
 
 export const NASTAVITVE_IZBIRE = "izbira-mozganov.json";
 
@@ -104,8 +105,29 @@ export async function zasebnoPraviloVklopljeno(dir: string | undefined): Promise
   return izbiraZaVarovalo(dir).then((n) => n.zasebnoLokalno === true, () => true);
 }
 
-export async function zasebnoBlokiraOblak(dir: string | undefined, ponudnik: string, naloga?: string): Promise<boolean> {
-  if (ponudnik === "custom") return false;
+/** 4/Z3: lasten strežnik (»custom“) je izvzet iz zasebnega pravila SAMO, če je njegov naslov res lokalen (loopback/zasebni IP —
+ *  ista razsodba kot normirajNaslov). Oddaljen (tuj https) ali neznan naslov ni dokazana lokalnost => blokira kot oblak (fail-closed). */
+function jeLokalniCustom(naslov: string | null | undefined): boolean {
+  if (typeof naslov !== "string" || !naslov) return false;
+  const izid = normirajNaslov(naslov);
+  return izid.ok && izid.lokalen;
+}
+
+/** 4/Z3: naslov custom (»lasten strežnik«) iz ponudniki.json — vir resnice (naslov je v cleartextu; šifriran ključ se ne bere).
+ *  Brez zapisa/naslova/napaka branja => undefined => jeLokalniCustom false => oddaljen custom se obravnava kot oblak (fail-safe). */
+async function customNaslovIzNastavitev(dir: string | undefined): Promise<string | undefined> {
+  try {
+    const p = await readJsonFile<{ ponudniki?: { custom?: { naslov?: unknown } } }>(resolveDataDir(dir), "ponudniki.json");
+    const naslov = p?.ponudniki?.custom?.naslov;
+    return typeof naslov === "string" ? naslov : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function zasebnoBlokiraOblak(dir: string | undefined, ponudnik: string, naloga?: string, naslov?: string | null): Promise<boolean> {
+  // 4/Z3: lasten strežnik (custom) je izvzet SAMO, če je res lokalen (naslov kandidata ali ponudniki.json); oddaljen custom = kot oblak.
+  if (ponudnik === "custom" && jeLokalniCustom(naslov ?? (await customNaslovIzNastavitev(dir)))) return false;
   return !(await zasebnoVOblakDovoljeno(dir, naloga));
 }
 
@@ -118,8 +140,9 @@ export async function zavrniTwilioObPravilu(dir: string | undefined): Promise<bo
 }
 
 /** S7 (a), lastnik 14. 12. 2026: pravilo velja tudi za zive klice tajnice; edina izjema je izrecna nastavitev klicTajniceVOblak. */
-export async function zasebnoBlokiraKlic(dir: string | undefined, ponudnik: string): Promise<boolean> {
-  if (ponudnik === "custom") return false;
+export async function zasebnoBlokiraKlic(dir: string | undefined, ponudnik: string, naslov?: string | null): Promise<boolean> {
+  // 4/Z3: lasten strežnik (custom) je izvzet SAMO, če je res lokalen; oddaljen custom = kot oblak (blokira ga pravilo za klice).
+  if (ponudnik === "custom" && jeLokalniCustom(naslov ?? (await customNaslovIzNastavitev(dir)))) return false;
   return izbiraZaVarovalo(dir).then((n) => n.zasebnoLokalno === true && n.klicTajniceVOblak !== true, () => true);
 }
 
