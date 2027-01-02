@@ -2071,6 +2071,12 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         "potisni_vejo",
         "namesti_apk_na_telefon",
         "odstrani_delovno_kopijo",
+        // 6/V2 (celotni pregled 2027-01-01): gradnja izvede kodo projekta, commit in nov ZIP pisata v git/zip - Turbo, enojna
+        // potrditev in odobren nacrt jih ne preskočijo, enako kot orodja zgoraj
+        "shrani_nov_zip",
+        "zgradi_deb_paket",
+        "zgradi_apk",
+        "shrani_commit",
         "sifriraj_mapo",
         "pripravi_zaupno_gradnjo",
         "preberi_zaupni_izid",
