@@ -1,5 +1,10 @@
 name: Gradnja Lina
 
+# Pregled 1. 1. 2027 (8/V1+V2): podpis je LOČEN posel BREZ checkouta (nobena tuja koda/odvisnost ne teče v poslu s ključem —
+# vzorec podpis-izdaje.yml); izdaja je RELEASE gradnja (assembleRelease + debuggable=false), ne debug.
+# OKOLJE `apk-podpis`: MUSTI ga lastnik ustvariti z varovalom (omejitev na oznake v* /veja + obvezen pregledovalec) — sicer
+# skrivnosti LINA_PODPIS_JKS/GESLO niso varovane in ta tok ni varen za pravo izdajo.
+
 on:
   workflow_dispatch:
 
@@ -12,7 +17,8 @@ defaults:
     working-directory: openline/android
 
 jobs:
-  teste-in-apk:
+  # Gradnja: checkout + odvisnosti + testi + assembleRelease (NEVPODPISAN). Brez skrivnosti.
+  gradnja:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -31,40 +37,27 @@ jobs:
           python3 -m pytest -q tests
       - name: Testi (JVM, brez prave seje in brez skrivnosti)
         run: ./gradlew :protocol:test :podpis:test :seznanitev:test :samostojna:test :app:testDebugUnitTest --no-daemon --stacktrace
-      - name: Gradnja APK (debug, nepodpisan)
-        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
-      - name: Podpis APK s stalnim kljucem (posodobitve cez staro brez izgube podatkov)
-        env:
-          LINA_PODPIS_JKS: ${{ secrets.LINA_PODPIS_JKS }}
-          LINA_PODPIS_GESLO: ${{ secrets.LINA_PODPIS_GESLO }}
+      - name: Gradnja APK (release, nevpodpisan)
+        run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
+      - name: Preverba debuggable=false (8/V2 — release APK ni debuggradnja)
         run: |
           set -euo pipefail
-          # Brez stalnega kljuca gradnja PADE: APK s podpisom debug (drug odtis) se ne namesti cez Lino in ne sme v izdajo.
-          if [ -z "${LINA_PODPIS_JKS}" ] || [ -z "${LINA_PODPIS_GESLO}" ]; then echo "::error::Stalni kljuc (LINA_PODPIS_JKS, LINA_PODPIS_GESLO) ni na voljo: gradnja ustavljena"; exit 1; fi
-          # Javni odtis certifikata Line (ni skrivnost); vsak drug odtis ustavi gradnjo.
-          PRICAKOVAN=166efb0a3c4afd12b036010eac681581d6821256ffb21565109074e52e8247bd
-          KS="$RUNNER_TEMP/lina-podpis.jks"
-          echo "${LINA_PODPIS_JKS}" | base64 -d > "$KS"
-          AS="$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/*/apksigner | sort -V | tail -1)"
-          shopt -s nullglob
-          apki=(app/build/outputs/apk/debug/*.apk)
-          [ ${#apki[@]} -gt 0 ] || { echo "::error::Ni APK za podpis"; rm -f "$KS"; exit 1; }
-          for apk in "${apki[@]}"; do
-            "$AS" sign --ks "$KS" --ks-key-alias lina --ks-pass env:LINA_PODPIS_GESLO --key-pass env:LINA_PODPIS_GESLO "$apk"
-            odtis="$("$AS" verify --print-certs "$apk" | grep -m1 'certificate SHA-256 digest:' | sed 's/.*digest: //' | tr -d ':' | tr 'A-F' 'a-f')"
-            [ "$odtis" = "$PRICAKOVAN" ] || { echo "::error::Napacen odtis podpisa ($odtis) v $apk"; rm -f "$KS"; exit 1; }
-            echo "Podpis OK: $apk"
-          done
-          rm -f "$KS"
-      - name: Izid
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          BT="$(ls -d "$SDK"/build-tools/*/ | sort -V | tail -1)"
+          APK="$(ls app/build/outputs/apk/release/*.apk 2>/dev/null | head -1)"
+          [ -n "$APK" ] || { echo "::error::Ni release APK po assembleRelease"; exit 1; }
+          if "$BT/aapt" dump xmltree "$APK" AndroidManifest.xml 2>/dev/null | grep -q 'debuggable.*true'; then
+            echo "::error::APK je debuggable=true — assembleRelease ni dal release gradnje"; exit 1
+          fi
+          echo "debuggable ≠ true (release) ✓"
+      - name: Pripravi nevpodpisan izid
         run: |
           mkdir -p ../../izid
-          cp app/build/outputs/apk/debug/*.apk ../../izid/
-          sha256sum ../../izid/*.apk | tee ../../izid/SHA256SUMS
+          cp app/build/outputs/apk/release/*.apk ../../izid/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: lina-apk-debug
-          path: izid/
+          name: lina-apk-nevpodpisan
+          path: izid/*.apk
           retention-days: 14
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -75,9 +68,67 @@ jobs:
             openline/android/**/build/test-results/
           retention-days: 14
 
-  # Isti podpisani APK na emulatorju: posodobitev cez zadnjo izdajo, sest jezikov, priponke, deljenje, blokiran klic.
+  # Podpis: LOČEN posel, BREZ checkouta (v poslu s ključem ne teče nobena koda/odvisnost iz repozitorija).
+  # Ključ samo v začasni datoteki 600 (trap), odtis javnega dela preverjen pred uporabo — vzorec podpis-izdaje.yml:82-100.
+  podpis:
+    needs: gradnja
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: apk-podpis
+    permissions:
+      contents: read
+      actions: read
+    defaults:
+      run:
+        working-directory: ${{ runner.temp }}
+    steps:
+      - name: Prenos nevpodpisanega release APK (gh CLI, brez akcij tretjih)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n lina-apk-nevpodpisan -D "$RUNNER_TEMP/nevpodpisan"
+      - name: Podpis APK s stalnim ključem (posodobitve čez staro brez izgube podatkov)
+        env:
+          LINA_PODPIS_JKS: ${{ secrets.LINA_PODPIS_JKS }}
+          LINA_PODPIS_GESLO: ${{ secrets.LINA_PODPIS_GESLO }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if [ -z "${LINA_PODPIS_JKS:-}" ] || [ -z "${LINA_PODPIS_GESLO:-}" ]; then echo "::error::Stalni ključ (LINA_PODPIS_JKS, LINA_PODPIS_GESLO) ni na voljo: gradnja ustavljena"; exit 1; fi
+          # Javni odtis certifikata Line (ni skrivnost); vsak drug odtis ustavi gradnjo.
+          PRICAKOVAN=166efb0a3c4afd12b036010eac681581d6821256ffb21565109074e52e8247bd
+          KS="$(mktemp "$RUNNER_TEMP/lina-podpis.XXXXXX")"
+          trap 'rm -f "$KS"' EXIT
+          chmod 600 "$KS"
+          printf '%s' "$LINA_PODPIS_JKS" | base64 -d > "$KS"
+          # Fiksna pot apksigner (buildToolsVersion 36.0.0 iz build.gradle.kts). Če je ni na runnerju, fallback naIts newest
+          # build-tools — varno SAMO tukaj: ta posel nima checkouta, zato tuje kode (ki bi podtaknila lažen apksigner) ni.
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          AS="$SDK/build-tools/36.0.0/apksigner"
+          [ -x "$AS" ] || AS="$(ls -d "$SDK"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)"
+          { [ -n "$AS" ] && [ -x "$AS" ]; } || { echo "::error::apksigner ni na voljo v runnerjevem Android SDK"; exit 1; }
+          shopt -s nullglob
+          apki=("$RUNNER_TEMP/nevpodpisan"/*.apk)
+          [ ${#apki[@]} -gt 0 ] || { echo "::error::Ni APK za podpis"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/izid"
+          for apk in "${apki[@]}"; do
+            "$AS" sign --ks "$KS" --ks-key-alias lina --ks-pass env:LINA_PODPIS_GESLO --key-pass env:LINA_PODPIS_GESLO "$apk"
+            odtis="$("$AS" verify --print-certs "$apk" | grep -m1 'certificate SHA-256 digest:' | sed 's/.*digest: //' | tr -d ':' | tr 'A-F' 'a-f')"
+            [ "$odtis" = "$PRICAKOVAN" ] || { echo "::error::Napacen odtis podpisa ($odtis) v $apk"; exit 1; }
+            cp "$apk" "$RUNNER_TEMP/izid/"
+            echo "Podpis OK: $(basename "$apk")"
+          done
+          ( cd "$RUNNER_TEMP/izid" && sha256sum ./*.apk > SHA256SUMS )
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lina-apk-podpisan
+          path: ${{ runner.temp }}/izid/
+          retention-days: 14
+
+  # Isti podpisani APK na emulatorju: posodobitev čez zadnjo izdajo, sest jezikov, priponke, deljenje, blokiran klic.
   emulator:
-    needs: teste-in-apk
+    needs: podpis
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     permissions:
@@ -94,7 +145,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n lina-apk-debug -D "$RUNNER_TEMP/nova"
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n lina-apk-podpisan -D "$RUNNER_TEMP/nova"
           gh release download -R "$GITHUB_REPOSITORY" -p 'lina-[0-9]*.apk' -D "$RUNNER_TEMP/stara"
           for m in nova stara; do
             mapfile -t APK < <(find "$RUNNER_TEMP/$m" -name '*.apk')

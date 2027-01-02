@@ -33,6 +33,14 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
+    // Pregled 1. 1. 2027 (8/V2): izdaja je release gradnja — izrecno ne-debuggable (adb run-as ne bere zasebnih podatkov).
+    // CI (gradnja.yml) poleg tega preveri debuggable=false v APK; assembleDebug v izdajo ne sme več.
+    buildTypes {
+        getByName("release") {
+            isDebuggable = false
+        }
+    }
 }
 
 kotlin {
