@@ -80,7 +80,7 @@ jobs:
       actions: read
     defaults:
       run:
-        working-directory: ${{ runner.temp }}
+        working-directory: ${{ github.workspace }}
     steps:
       - name: Prenos nevpodpisanega release APK (gh CLI, brez akcij tretjih)
         env:
