@@ -5,6 +5,13 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.atomic.AtomicLong
 
+/** T3: deterministična redakcija plačilnih podatkov iz prepisa klicatelja — 13–19-mestna števila (kartice, z presledki/pomišljaji) in PIN/koda za ključno besedo.
+ *  Sistemsko navodilo (SistemskoNavodilo) modelu prepoveduje, da bi jih zapisal, a STT prepis prireče surov; to je deterministična zadnja obramba pred zapisom/sinhro. */
+private val REGEX_STEVILKO_KARTICE = Regex("""(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)""")
+private val REGEX_PIN_OB_BESEDI = Regex("""(?i)\b(PIN|geslo|koda|CVV)\b[\s:]*\d{3,8}""")
+internal fun redactirajPlacilno(besedilo: String): String =
+    besedilo.replace(REGEX_STEVILKO_KARTICE, "[zasebno]").replace(REGEX_PIN_OB_BESEDI, "[zasebno]")
+
 /** Zakaj zapis klica nima sporocila. Dnevnik (in racunalnik) hrani ta stavek; aplikacija ga ob prikazu prevede (razlogVJeziku). */
 object RazlogBrezSporocila {
     const val DOSTAVA = "Klicala je dostava paketa; Lina je povedala, kje naj pusti paket."
@@ -40,10 +47,11 @@ class SejaKlica(val casZacetka: Long, val stevilka: String, private val ura: () 
 
     @Synchronized fun dodajVhod(besedilo: String) {
         if (besedilo.isEmpty()) return
+        val z = redactirajPlacilno(besedilo)   // T3: plačilni podatki ne smejo v zapis/Prepis/sinhro
         zvokSlisan = true
-        dodajLocenoZaNovStavek(vhod, besedilo)
-        dodajVPrepis(GOVOREC_KLICATELJ, besedilo)
-        if (obratKlicatelja.length < MEJA_OBRATA) obratKlicatelja.append(besedilo)
+        dodajLocenoZaNovStavek(vhod, z)
+        dodajVPrepis(GOVOREC_KLICATELJ, z)
+        if (obratKlicatelja.length < MEJA_OBRATA) obratKlicatelja.append(z)
     }
 
     @Synchronized fun izrekObrata(): String = obratKlicatelja.toString()

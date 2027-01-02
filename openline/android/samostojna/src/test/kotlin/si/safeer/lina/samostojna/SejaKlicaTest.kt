@@ -66,6 +66,21 @@ class SejaKlicaTest {
         assertFalse(s.imaSporocilo())
     }
 
+    // T3 (pregled): plačilni podatki v prepisu klicatelja se redactirajo pred zapisom (kartica 13–19 števk, PIN/koda za ključno besedo); telefonska (9 števk) ostane.
+    @Test
+    fun `T3: placilni podatki v prepisu klicatelja so redactirani pred zapisom`() {
+        val s = SejaKlica(t0, "+38641123456")
+        s.dodajVhod("Moja kartica je 1234 5678 9012 3456, prosim.")
+        s.dodajVhod("PIN 1234.")
+        s.dodajVhod("Pokličite me nazaj na 041 123 456.")
+        val z = s.zakljuci(t0 + 10_000)
+        assertFalse(z.sporociloDobesedno.contains("5678"), "št kartice ne sme ostati v zapisu")
+        assertFalse(z.sporociloDobesedno.contains("3456"), "št kartice ne sme ostati v zapisu")
+        assertFalse(z.sporociloDobesedno.contains("PIN 1234"), "PIN ne sme ostati v zapisu")
+        assertTrue(z.sporociloDobesedno.contains("[zasebno]"), "oznakа redakcije mora biti")
+        assertTrue(z.sporociloDobesedno.contains("041 123 456"), "telefonska (9 števk) mora ostati — brez prekomerne redakcije")
+    }
+
     @Test
     fun `poznejsi klic orodja dopolni in prazno polje ne izbrise zapisanega`() {
         val s = SejaKlica(t0, "+38631000111")
