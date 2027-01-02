@@ -218,6 +218,14 @@ describe("naloga 19b N2: dovoljene in prepovedane mape samo s podpisom ukaza las
     assert.match(napakaIz(await orodje(root, "preberi_datoteko").izvedi({ pot: path.join(proj, "beri.txt") }, ctx())), /Ni dovoljenih map/);
   });
 
+  it("6/V1: pisalno orodje do datoteke s skrivnostmi je zavrnjeno (ne samo branje)", async () => {
+    const { root, proj } = await okolje();
+    for (const ime of ["secrets.json", "kljuc.pem", "id_rsa", "credentials.json"]) {
+      const r = await orodje(root, "zapisi_datoteko").izvedi({ pot: path.join(proj, ime), vsebina: "x" }, ctx());
+      assert.match(napakaIz(r), /skrivnostmi/, `zapis v ${ime} mora biti zavrnjen`);
+    }
+  });
+
   it("P-5.2: pokvarjeno stanje nalog pred naslednjim zapisom ostane v .pokvarjen (vrsta, mape in podpisi se ne izgubijo)", async () => {
     const { baza, root } = await okolje();
     const token = await setupOwner("geslo-test-1234", root);

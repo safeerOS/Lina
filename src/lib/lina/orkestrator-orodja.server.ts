@@ -128,7 +128,7 @@ const SKRIVNOSTNO_IME = /^(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:\..+)?|.+\.(?:pem|ke
 
 /**
  * Pot za orodje: absolutna, brez .. in kontrolnih znakov; v dovoljeni mapi lastnika, brez skritega dela, ne v mapi podatkov Line ali nad
- * njo, ne v prepovedani mapi, pri branju ne datoteka s skrivnostmi. Naloga 19b N7: vse preverbe NAJPREJ po zapisu (brez dostopa do diska),
+ * njo, ne v prepovedani mapi, ne datoteka s skrivnostmi (beri IN pisi — 6/V1: pisalna orodja ne smejo bypassati zaščite). Naloga 19b N7: vse preverbe NAJPREJ po zapisu (brez dostopa do diska),
  * sele nato po realpath (beri) ali realpath nadmape (pisi): odgovor za pot zunaj dovoljenih map ne izda, ali tam kaj obstaja.
  */
 async function dovoljenaPot(
@@ -172,7 +172,7 @@ async function dovoljenaPot(
     if (path.relative(koren, p).split(/[\\/]+/).some((d) => d.startsWith("."))) return "Skrite poti (ime s piko) niso dovoljene.";
     if (!zkMapa && (znotraj(m.podatki, p) || znotraj(p, m.podatki))) return "Mapa podatkov Line ni dovoljena.";
     if (m.prepovedane.some((x) => znotraj(x, p))) return "Mapa je prepovedana.";
-    if (nacin === "beri" && SKRIVNOSTNO_IME.test(path.basename(p))) return "Datoteka s skrivnostmi (kljuc, poverilnice, okolje) ni dovoljena.";
+    if (SKRIVNOSTNO_IME.test(path.basename(p))) return "Datoteka s skrivnostmi (kljuc, poverilnice, okolje) ni dovoljena (beri in pisi).";
     return null;
   };
   // shortcut: dovoljene so kanonicne poti, zato je pot prek druge povezave (alias) zavrnjena; model dobi prave poti iz seznam_mape
